@@ -19,12 +19,15 @@ import {
 	Terminals,
 	type TerminalConnectionArgs,
 	type TerminalIdentity,
+	type TerminalProfile,
 	type TerminalReadout,
 } from "../contracts";
 import { implementTerminalTools } from "./agent-tools";
 import { createTerminalCwdResolver } from "./cwd";
 import { importOriginHistory } from "./import-origin";
 import { createTerminalPortHandler } from "./port";
+import { ProfileService, type ShellDiscovery } from "./profiles/ProfileService";
+import type { ShellCandidate } from "./sessions/shell-launch";
 import type { TerminalExit } from "./sessions/TerminalSessionManager";
 import {
 	KnownTerminalPanes,
@@ -46,6 +49,8 @@ export interface TerminalManagerDeps {
 	readonly storageDir: string;
 	/** Settles once the process environment is complete; shells start after it. */
 	readonly environmentReady: () => Promise<void>;
+	/** The shells a start tries, best first: the default profile, then automatic ones. */
+	readonly resolveLaunch: () => Promise<readonly ShellCandidate[]>;
 	readonly resolveCwd: (cwd?: string) => Promise<string>;
 	readonly onSessionExited: (identity: TerminalIdentity, exit: TerminalExit) => void;
 	readonly onLabelChanged: (identity: TerminalIdentity, label: string) => void;
@@ -54,6 +59,8 @@ export interface TerminalManagerDeps {
 
 export interface TerminalMainOptions {
 	readonly createManager: (deps: TerminalManagerDeps) => TerminalManagerLike;
+	/** How shells are found on this machine (canned in tests). */
+	readonly shells: ShellDiscovery;
 	/** Where terminals start when no folder is asked for. */
 	readonly homeDirectory?: string;
 	/** Origin's storage folder, whose transcripts are imported once. */
@@ -76,7 +83,9 @@ interface Persisted extends Record<string, unknown> {
  * pane; its label becomes the pane's title. Frames stream over the `session`
  * port, which waits for origin's transcripts to be imported (once, retried on
  * failure) so a reconnecting pane finds its history. Its agent tools open,
- * list and read the calling chat's work session's terminals.
+ * list and read the calling chat's work session's terminals. Shell profiles
+ * (detected shells, the person's own, the default) live in `terminals`' state;
+ * detection warms at activation and every shell start asks for the default.
  */
 export function createTerminalMainEntry(options: TerminalMainOptions): PluginEntry {
 	return definePlugin({
@@ -109,9 +118,35 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 				});
 
 			sdk.domainObjects.provide(Terminals, (ctx) => {
+				const profiles = new ProfileService({
+					storage: host.storage,
+					discovery: options.shells,
+					ready: () => environmentReady(ctx),
+					logger: ctx.logger,
+				});
+				let disposed = false;
+				ctx.onDispose(() => {
+					disposed = true;
+				});
+				// Detection runs can overlap (a rescan while warming up); only the latest is published.
+				let detectionRun = 0;
+				const publishProfiles = (detection: Promise<TerminalProfile[]>) => {
+					const run = ++detectionRun;
+					return detection.then((list) => {
+						if (run === detectionRun && !disposed)
+							ctx.update((state) => ({ ...state, profiles: list }));
+						return list;
+					});
+				};
+				const warnDetectionFailed = (error: unknown) =>
+					ctx.logger.warn(
+						`Could not detect the installed shells: ${error instanceof Error ? error.message : String(error)}`,
+					);
+
 				manager = options.createManager({
 					storageDir: host.storage.dir,
 					environmentReady: () => environmentReady(ctx),
+					resolveLaunch: () => profiles.resolveLaunch(),
 					resolveCwd: createTerminalCwdResolver(
 						() => ctx.domainObjects.get(Workspaces),
 						options.homeDirectory,
@@ -145,8 +180,15 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 				ctx.onDispose(() => manager.dispose());
 
 				return {
-					initialState: {},
+					initialState: { profiles: [], settings: profiles.settings() },
 					methods: {
+						updateSettings: (patch) => {
+							const settings = profiles.updateSettings(patch);
+							ctx.update((state) => ({ ...state, settings }));
+							void publishProfiles(profiles.profiles()).catch(warnDetectionFailed);
+							return settings;
+						},
+						refreshProfiles: () => publishProfiles(profiles.refresh()),
 						list: ({ workSessionId }) => listTerminals(workSessionId),
 						read: ({ workSessionId, terminalId, lines }) =>
 							readTerminal(workSessionId, terminalId, lines ?? DEFAULT_TERMINAL_READ_LINES),
@@ -163,6 +205,7 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 						},
 					},
 					start() {
+						void publishProfiles(profiles.profiles()).catch(warnDetectionFailed);
 						ctx.domainObjects.track(Panes, {
 							added: (handle) => {
 								panes = handle;

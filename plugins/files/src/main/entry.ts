@@ -3,6 +3,7 @@ import {
 	environmentReady,
 	KernelError,
 	type DomainObjectAccess,
+	KernelTrash,
 	type PluginEntry,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
@@ -15,7 +16,7 @@ import { ExternalEditorService } from "./external-editors";
 import { FilesService } from "./files-service";
 import { createGitStatusLookup } from "./git-status";
 import { implementOpenTool } from "./open-tool";
-import { foldersOfWorkSession } from "./session-folders";
+import { foldersOfWorkSession } from "../shared/session-folders";
 
 export interface ExternalEditorLauncher {
 	listAvailable(): Promise<readonly ExternalEditorId[]>;
@@ -85,6 +86,12 @@ export function createFilesMainEntry(options: FilesMainOptions = {}): PluginEntr
 			sdk.domainObjects.provide(Documents, (ctx) => {
 				service = new FilesService({
 					authorize: authorizeFolder(ctx),
+					trash: async (absolutePath) => {
+						const trash = ctx.domainObjects.get(KernelTrash);
+						if (!trash)
+							throw new KernelError("UNAVAILABLE", "Moving files to the trash is unavailable.");
+						await trash.methods.moveToTrash({ path: absolutePath });
+					},
 					gitStatus: createGitStatusLookup(
 						() => ctx.extensions.exclusive(Vcs).winner?.implementation,
 						ctx.logger,
@@ -116,10 +123,14 @@ export function createFilesMainEntry(options: FilesMainOptions = {}): PluginEntr
 						},
 						openExternalEditor: async ({ workspaceDirectory, relativePath, editor }) => {
 							await environmentReady(ctx);
-							const targetPath = await service.resolveFilePath(workspaceDirectory, relativePath);
+							const targetPath = await service.resolveEntryPath(workspaceDirectory, relativePath);
 							await editorLauncher.open(editor, targetPath);
 							return { opened: true as const };
 						},
+						rename: ({ workspaceDirectory, relativePath, newName }) =>
+							service.rename(workspaceDirectory, relativePath, newName),
+						trash: ({ workspaceDirectory, relativePath }) =>
+							service.trash(workspaceDirectory, relativePath),
 					},
 					start() {
 						nameOpenedFilePanes(ctx);

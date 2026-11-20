@@ -17,9 +17,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/compon
 import { fileManagerName, revealInOsLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
 import { Documents } from "../../contracts/index.js";
-import { EXTERNAL_EDITORS, type ExternalEditorId } from "../../contracts/models.js";
+import type { ExternalEditorId } from "../../contracts/models.js";
 import { absoluteFilePath } from "../../contracts/panes.js";
 import { documentsUnavailable } from "../documents.js";
+import {
+	externalEditorLabel,
+	externalEditorsQuery,
+	installedInOrder,
+} from "./external-editor-list.js";
 import { EXTERNAL_EDITOR_ICONS, fileManagerIcon } from "./ExternalEditorIcons.js";
 
 const PREFERRED_EXTERNAL_EDITOR_STORAGE_KEY = "files.preferredExternalEditor";
@@ -71,17 +76,13 @@ export function useExternalEditorActions({
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [preferredTargetOverride, setPreferredTargetOverride] = useState<OpenTarget | null>(null);
 	const editorsQuery = useQuery({
-		queryKey: ["kilo.files", "external-editors"],
-		queryFn: () => documents?.methods.listExternalEditors(undefined) ?? documentsUnavailable(),
+		...externalEditorsQuery(documents),
 		enabled: documents !== null,
-		staleTime: Number.POSITIVE_INFINITY,
-		gcTime: 5 * 60_000,
 	});
-	const installedEditors = editorsQuery.data ? new Set(editorsQuery.data.editors) : null;
 	const offersFileManager = Boolean(desktop) && workspaces !== null;
-	const availableTargets: readonly OpenTarget[] | null = installedEditors
+	const availableTargets: readonly OpenTarget[] | null = editorsQuery.data
 		? [
-				...EXTERNAL_EDITORS.filter(({ id }) => installedEditors.has(id)).map(({ id }) => id),
+				...installedInOrder(editorsQuery.data.editors),
 				...(offersFileManager ? [FILE_MANAGER_TARGET as OpenTarget] : []),
 			]
 		: null;
@@ -138,9 +139,7 @@ function OpenTargetIcon({
 }
 
 function targetLabel(target: OpenTarget): string {
-	return isFileManager(target)
-		? fileManagerName()
-		: (EXTERNAL_EDITORS.find(({ id }) => id === target)?.label ?? target);
+	return isFileManager(target) ? fileManagerName() : externalEditorLabel(target);
 }
 
 function openLabelFor(target: OpenTarget | null): string {

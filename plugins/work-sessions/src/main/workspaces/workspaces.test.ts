@@ -469,7 +469,7 @@ describe("revealing paths in the file manager", () => {
 			const unused = () => {
 				throw new Error("unused");
 			};
-			booted.kernel.kernelSdk.domainObjects.provide(KernelOs, {
+			booted.kernel.kernelSdk.domainObjects.provide(KernelOs, () => ({
 				initialState: {},
 				methods: {
 					openExternal: unused,
@@ -477,7 +477,7 @@ describe("revealing paths in the file manager", () => {
 					showLogs: unused,
 					logFilePath: unused,
 				},
-			});
+			}));
 		}
 		const reveal = (target: string) =>
 			booted.workspaces.methods.revealInFileManager({ path: target });

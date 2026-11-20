@@ -1,5 +1,5 @@
 import { resolveTheme } from "@pierre/diffs";
-import { themeToTreeStyles } from "@pierre/trees";
+import { themeToTreeStyles, type ContextMenuItem } from "@pierre/trees";
 import { FileTree, useFileTree, useFileTreeSearch } from "@pierre/trees/react";
 import { CircleAlertIcon, FolderIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
 import {
@@ -11,6 +11,16 @@ import {
 	type MouseEvent as ReactMouseEvent,
 } from "react";
 
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@kilo-desktop/ui/components/alert-dialog";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
 	Empty,
@@ -38,6 +48,12 @@ import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 import type { FileGitStatusEntry } from "../../contracts/models.js";
 import { FILE_ICONS } from "../file-icons/file-icons.js";
 import { explorerRootTitle, folderName } from "./explorer-title.js";
+import {
+	entryPath,
+	ExplorerContextMenu,
+	type ExplorerEntryCommands,
+} from "./ExplorerContextMenu.js";
+import { useExplorerEntryActions } from "./use-explorer-entry-actions.js";
 import { captureExpandedPaths } from "./tree-expansion.js";
 import { useFileTreeWatcher } from "./file-tree-watcher.js";
 import { useFilesTheme } from "../theme.js";
@@ -57,12 +73,17 @@ interface FilesTreeProps {
 	readonly workspaceDirectory: string;
 	readonly workspaceFolders: readonly FilesWorkspaceFolder[];
 	readonly selectionSyncVersion: number;
+	readonly workSessionId: string;
 	readonly onOpenFile: (relativePath: string) => void;
 	readonly onSelectWorkspaceFolder: (path: string) => void;
 	readonly onRefresh: () => void;
+	/** An entry was renamed or trashed here; the list should be read again. */
+	readonly onEntriesChanged: () => void;
 }
 
 export function FilesTree({
+	workSessionId,
+	onEntriesChanged,
 	paths,
 	loading,
 	truncated,
@@ -78,6 +99,24 @@ export function FilesTree({
 }: FilesTreeProps) {
 	const openFileRef = useLatestRef(onOpenFile);
 	const syncingSelectionRef = useRef(false);
+	/** Ignores the tree's selection changes until the current task ends. */
+	const holdSelection = () => {
+		syncingSelectionRef.current = true;
+		queueMicrotask(() => {
+			syncingSelectionRef.current = false;
+		});
+	};
+	const entryActions = useExplorerEntryActions({ workSessionId, workspaceDirectory });
+	const [pendingDelete, setPendingDelete] = useState<ContextMenuItem | null>(null);
+	/** Bumped to put the tree back to `paths` (a failed rename already shows the new name). */
+	const [resetVersion, setResetVersion] = useState(0);
+	const renameEntryRef = useLatestRef((sourcePath: string, destinationPath: string) => {
+		const newName = destinationPath.split("/").at(-1) ?? destinationPath;
+		void entryActions.rename(sourcePath, newName).then((renamed) => {
+			if (!renamed) setResetVersion((version) => version + 1);
+			onEntriesChanged();
+		});
+	});
 	const { model } = useFileTree({
 		paths: [],
 		density: "compact",
@@ -129,6 +168,17 @@ export function FilesTree({
 			const selected = selectedPaths.at(-1);
 			if (selected && !selected.endsWith("/")) openFileRef.current(selected);
 		},
+		renaming: {
+			// Starting and finishing a rename select the row; that is not the person opening it.
+			canRename: () => {
+				holdSelection();
+				return true;
+			},
+			onRename: ({ sourcePath, destinationPath }) => {
+				holdSelection();
+				renameEntryRef.current(sourcePath, destinationPath);
+			},
+		},
 	});
 	const search = useFileTreeSearch(model);
 	const [treeStyles, setTreeStyles] = useState<CSSProperties>({});
@@ -139,11 +189,16 @@ export function FilesTree({
 		label: explorerRootTitle(path, workspaceFolders),
 	}));
 
+	// resetPaths collapses to the baseline, so re-plant the expansion the
+	// model had before the new list lands (first mount captures nothing).
+	const resetTree = useEffectEvent(
+		(tree: typeof model, next: readonly string[], _resetVersion: number) => {
+			tree.resetPaths(next, { initialExpandedPaths: captureExpandedPaths(tree) });
+		},
+	);
 	useEffect(() => {
-		// resetPaths collapses to the baseline, so re-plant the expansion the
-		// model had before the new list lands (first mount captures nothing).
-		model.resetPaths(paths, { initialExpandedPaths: captureExpandedPaths(model) });
-	}, [model, paths]);
+		resetTree(model, paths, resetVersion);
+	}, [model, paths, resetVersion]);
 
 	useEffect(() => {
 		model.setGitStatus(gitStatusEntries ?? undefined);
@@ -186,6 +241,26 @@ export function FilesTree({
 	// file (e.g. after its pane was closed) would otherwise do nothing. Capture
 	// runs before the tree's own row handler, while the selection is still the
 	// pre-click one.
+	const entryCommands: ExplorerEntryCommands = {
+		open: (item) => {
+			if (item.kind === "file") {
+				openFileRef.current(item.path);
+				return;
+			}
+			const folder = model.getItem(item.path);
+			if (folder && "toggle" in folder) folder.toggle();
+		},
+		rename: (item) => {
+			model.startRenaming(item.path);
+		},
+		delete: setPendingDelete,
+	};
+	const trashPendingDelete = () => {
+		const item = pendingDelete;
+		setPendingDelete(null);
+		if (item) void entryActions.trash(entryPath(item)).then(onEntriesChanged);
+	};
+
 	const reopenSelectedFileOnClick = (event: ReactMouseEvent) => {
 		if (!isPlainSingleClick(event)) return;
 		const path = clickedFileRowPath(event.nativeEvent);
@@ -308,6 +383,15 @@ export function FilesTree({
 					className="min-h-0 flex-1 overflow-hidden py-2"
 					data-qa-id="files-tree"
 					model={model}
+					renderContextMenu={(item, context) => (
+						<ExplorerContextMenu
+							commands={entryCommands}
+							context={context}
+							item={item}
+							workSessionId={workSessionId}
+							workspaceDirectory={workspaceDirectory}
+						/>
+					)}
 					style={{
 						...treeStyles,
 						backgroundColor: "transparent",
@@ -327,7 +411,59 @@ export function FilesTree({
 					}}
 				/>
 			)}
+			<DeleteEntryDialog
+				item={pendingDelete}
+				onCancel={() => setPendingDelete(null)}
+				onConfirm={trashPendingDelete}
+			/>
 		</div>
+	);
+}
+
+/** "Move to Recycle Bin" on Windows, "Move to Trash" elsewhere (VS Code's wording). */
+function trashLabel(platform = globalThis.navigator?.platform ?? ""): string {
+	return /Win/i.test(platform) ? "Move to Recycle Bin" : "Move to Trash";
+}
+
+function DeleteEntryDialog({
+	item,
+	onCancel,
+	onConfirm,
+}: {
+	readonly item: ContextMenuItem | null;
+	readonly onCancel: () => void;
+	readonly onConfirm: () => void;
+}) {
+	const folder = item?.kind === "directory";
+	return (
+		<AlertDialog
+			open={item !== null}
+			onOpenChange={(open) => {
+				if (!open) onCancel();
+			}}
+		>
+			<AlertDialogContent data-qa-id="files-delete-dialog">
+				<AlertDialogHeader>
+					<AlertDialogTitle>
+						Delete {folder ? "folder" : "file"} “{item?.name}”?
+					</AlertDialogTitle>
+					<AlertDialogDescription>
+						{folder ? "The folder and everything in it" : "The file"} will be moved to the trash.
+						You can restore it from there.
+					</AlertDialogDescription>
+				</AlertDialogHeader>
+				<AlertDialogFooter>
+					<AlertDialogCancel data-qa-id="files-delete-cancel">Cancel</AlertDialogCancel>
+					<AlertDialogAction
+						data-qa-id="files-delete-confirm"
+						onClick={onConfirm}
+						variant="destructive"
+					>
+						{trashLabel()}
+					</AlertDialogAction>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
 	);
 }
 

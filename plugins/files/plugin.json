@@ -16,9 +16,16 @@
 		"kilo.work-sessions/window": "optional",
 		"kilo.work-sessions/pane-kind": "optional",
 		"kilo.work-sessions/opener": "optional",
+		"kilo.work-sessions/resource-action": "optional",
+		"kilo.chat/composer": "optional",
 		"kilo.chat/composer-mention": "optional",
 		"kilo.chat/markdown-extension": "optional",
-		"kilo.shell/theme": "optional"
+		"kilo.shell/theme": "optional",
+		"kilo.shell/notifications": "optional",
+		"kernel/trash": "optional"
+	},
+	"permissions": {
+		"host": ["trash"]
 	},
 	"domainObjects": [
 		{
@@ -70,6 +77,20 @@
 					"id": "files",
 					"trigger": "@",
 					"title": "Files"
+				}
+			],
+			"kilo.work-sessions/resource-action": [
+				{
+					"id": "open-with",
+					"title": "Open with",
+					"group": "open",
+					"order": 10
+				},
+				{
+					"id": "add-to-chat",
+					"title": "Add to chat",
+					"group": "chat",
+					"order": 10
 				}
 			],
 			"kilo.chat/markdown-extension": [

@@ -10,13 +10,14 @@ import { FilesPane, withFilesRuntime, type FilesRuntime } from "./FilesPane.js";
 import { refetchOnWindowFocus } from "./focus-refetch.js";
 import { createFilesMarkdownExtension } from "./markdown/FilesMarkdownExtension.js";
 import { createFileMentionSource } from "./mentions/file-mention-source.js";
+import { implementFilesResourceActions } from "./resource-actions.js";
 
 /**
  * kilo.files' renderer entry: the Files pane kind (explorer and file panes,
  * with a close guard for unsaved edits) and Open Files (⌘⇧E, shown or opened
- * through kilo.work-sessions' window), `@` file mentions in the composer and file links
- * in the agent's replies. The window keeps one cache of
- * kilo.files reads for them.
+ * through kilo.work-sessions' window), `@` file mentions in the composer, file links
+ * in the agent's replies, and the "Open with" and "Add to chat" actions on
+ * files and folders. The window keeps one cache of kilo.files reads for them.
  */
 export const filesWebEntry = definePlugin({
 	activate(sdk) {
@@ -38,6 +39,7 @@ export const filesWebEntry = definePlugin({
 			"files",
 			createFileMentionSource(runtime.queries, () => sdk.domainObjects.get(Documents)),
 		);
+		implementFilesResourceActions(sdk, runtime.queries);
 		sdk.extensions.implement(
 			MarkdownExtension,
 			"file-links",

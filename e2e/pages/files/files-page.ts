@@ -44,6 +44,36 @@ export class FilesPage {
 		await click(getLocator(`[data-item-path="${fileName}"]`));
 	}
 
+	/** Right-clicks a row of the explorer and waits for its menu. */
+	async openContextMenu(fileName: string): Promise<void> {
+		await getLocator(`[data-item-path="${fileName}"]`).click({ button: "right" });
+		await expectElementToBeVisible(
+			getLocatorByTestId("files-context-menu"),
+			`Right-clicking ${fileName} should open its menu`,
+		);
+	}
+
+	async verifyContextMenuOffers(itemIds: readonly string[]): Promise<void> {
+		for (const id of itemIds) {
+			await expectElementToBeVisible(
+				getLocatorByTestId(`files-context-menu-${id}`),
+				`The explorer's menu should offer ${id}`,
+			);
+		}
+	}
+
+	async chooseContextMenuItem(itemId: string): Promise<void> {
+		await click(getLocatorByTestId(`files-context-menu-${itemId}`));
+	}
+
+	/** Renames the row being renamed inline to `newName`. */
+	async typeNewName(newName: string): Promise<void> {
+		const input = getLocator("[data-qa-id='files-tree'] input");
+		await expectElementToBeVisible(input, "Rename should show an input in the tree");
+		await input.fill(newName);
+		await input.press("Enter");
+	}
+
 	async expectEditorToContain(relativePath: string, text: string): Promise<void> {
 		await expectElementToBeVisible(
 			getLocatorByRole("textbox", { name: relativePath }),

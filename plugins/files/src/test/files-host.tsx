@@ -2,7 +2,8 @@
 // with stand-ins (their real manifests and contracts) for kilo.work-sessions
 // (workspaces, file changes, the `hasVcs` key, work sessions, panes, their
 // openers reduced to "files open here, notebooks in a notebook pane", and the
-// window's `window` object), kilo.shell's theme, a telemetry sink with
+// window's `window` object), kilo.shell's theme, kilo.chat's composer when a
+// test asks for it, a telemetry sink with
 // consent, and kilo.files' `documents` in
 // main faked from the test's methods. kilo.core and kilo.chat are present for
 // their manifests. Panes render as kilo.work-sessions' canvas renders them,
@@ -24,7 +25,7 @@ import {
 import { createTestHost, createTestKernelPair, testPlugin } from "@kilo-desktop/kernel/testing";
 import { KernelProvider, RenderContribution, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import chatManifest from "@kilo-desktop/plugin-chat/plugin.json";
-import { CHAT_DEFINITIONS } from "@kilo-desktop/plugin-chat/contracts";
+import { CHAT_DEFINITIONS, Composer } from "@kilo-desktop/plugin-chat/contracts";
 import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import { CORE_DEFINITIONS } from "@kilo-desktop/plugin-core/contracts";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
@@ -91,6 +92,13 @@ export interface FilesHostOptions {
 	readonly desktop?: boolean;
 	/** `Workspaces.revealInFileManager` rejects with this message. */
 	readonly revealFails?: string;
+	/** Provides kilo.chat's composer in the window, its `insertMention` calling this. */
+	readonly insertMention?: (input: {
+		workSessionId?: string | undefined;
+		source: string;
+		id: string;
+		label: string;
+	}) => void;
 	readonly main?: readonly PluginRegistration[];
 	readonly renderer?: readonly PluginRegistration[];
 }
@@ -273,6 +281,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 								...(input.title === undefined ? {} : { title: input.title }),
 								...(input.iconKey === undefined ? {} : { iconKey: input.iconKey }),
 								...(input.metadata ? { metadata: input.metadata } : {}),
+								...(input.object ? { object: input.object } : {}),
 							},
 							false,
 						);
@@ -366,6 +375,22 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 		},
 	});
 
+	const insertMention = options.insertMention;
+	const chatWeb: PluginEntry = definePlugin({
+		activate(sdk) {
+			if (!insertMention) return;
+			sdk.domainObjects.provide(Composer, () => ({
+				initialState: { focusedWorkSessionId: null },
+				methods: {
+					focus: unused("focus"),
+					insert: unused("insert"),
+					insertMention: (input) => insertMention(input),
+					startChat: unused("startChat"),
+				},
+			}));
+		},
+	});
+
 	const { main, renderer } = await createTestKernelPair({
 		host: createTestHost(options.desktop ? { desktop: true } : {}),
 		main: [
@@ -389,7 +414,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 				definitions: WORK_SESSIONS_DEFINITIONS,
 				entry: workSessionsWeb,
 			},
-			{ manifest: chatManifest, definitions: CHAT_DEFINITIONS },
+			{ manifest: chatManifest, definitions: CHAT_DEFINITIONS, entry: chatWeb },
 			{ manifest, definitions: FILES_DEFINITIONS, entry: filesWebEntry },
 			...(options.renderer ?? []),
 		],

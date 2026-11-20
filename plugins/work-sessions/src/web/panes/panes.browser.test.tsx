@@ -23,6 +23,7 @@ import {
 import {
 	EMPTY_WORK_SESSION_PANES,
 	Panes,
+	ResourceAction,
 	type Pane,
 	type PaneProps,
 	type WorkSessionPanes,
@@ -1001,6 +1002,48 @@ describe("copying a tab's path", () => {
 		await vi.waitFor(() => expect(copied).toEqual(["src/a.ts"]));
 	});
 
+	it("adds plugins' resource actions for the tab's file, as submenus when they offer choices", async () => {
+		const ran = vi.fn();
+		const actionsPlugin = paneKindPlugin("test.actions", [], {
+			extensions: {
+				"kilo.work-sessions/resource-action": [
+					{ id: "open-with", title: "Open with", group: "open", order: 10 },
+					{ id: "skip", title: "Never shown", group: "chat" },
+				],
+			},
+			activate(sdk) {
+				sdk.extensions.implement(ResourceAction, "open-with", {
+					choices: () => [{ id: "zed", title: "Zed" }],
+					run: (target, choiceId) => ran(target, choiceId),
+				});
+				sdk.extensions.implement(ResourceAction, "skip", {
+					appliesTo: () => false,
+					run: () => undefined,
+				});
+			},
+		});
+		await renderPanes({
+			panes: withPanes([file("a", "/projects/app/src/a.ts")]),
+			extraPlugins: [actionsPlugin],
+		});
+		await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+
+		await openTabMenu("a");
+		await expect.element(page.getByTestId("pane-tab-menu-skip")).not.toBeInTheDocument();
+		await page.getByTestId("pane-tab-menu-open-with").click();
+		await page.getByTestId("pane-tab-menu-open-with-zed").click();
+
+		await vi.waitFor(() =>
+			expect(ran).toHaveBeenCalledWith(
+				{
+					workSessionId: SESSION.id,
+					resources: [{ ref: { type: "kilo.work-sessions/file", id: "/projects/app/src/a.ts" } }],
+				},
+				"zed",
+			),
+		);
+	});
+
 	it("says so when no clipboard is available", async () => {
 		const original = Object.getOwnPropertyDescriptor(globalThis.navigator, "clipboard");
 		Object.defineProperty(globalThis.navigator, "clipboard", {
@@ -1063,12 +1106,14 @@ describe("copying a tab's path", () => {
 
 			for (const outside of ["n", "t"]) {
 				await openTabMenu(outside);
-				await expect.element(page.getByTestId("pane-tab-menu-reveal")).not.toBeInTheDocument();
+				await expect
+					.element(page.getByTestId("pane-tab-menu-reveal-in-file-manager"))
+					.not.toBeInTheDocument();
 				await userEvent.keyboard("{Escape}");
 			}
 
 			await openTabMenu("a");
-			const reveal = page.getByTestId("pane-tab-menu-reveal");
+			const reveal = page.getByTestId("pane-tab-menu-reveal-in-file-manager");
 			await expect.element(reveal).toHaveTextContent(revealInOsLabel());
 			await reveal.click();
 			await vi.waitFor(() =>
@@ -1083,7 +1128,9 @@ describe("copying a tab's path", () => {
 			await openTabMenu("a");
 
 			await expect.element(page.getByTestId("pane-tab-menu-copy-path")).toBeVisible();
-			await expect.element(page.getByTestId("pane-tab-menu-reveal")).not.toBeInTheDocument();
+			await expect
+				.element(page.getByTestId("pane-tab-menu-reveal-in-file-manager"))
+				.not.toBeInTheDocument();
 		});
 
 		it("says so when the file can't be revealed", async () => {

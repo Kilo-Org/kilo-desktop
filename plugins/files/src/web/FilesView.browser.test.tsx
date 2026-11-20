@@ -141,6 +141,10 @@ const handlers = (): DocumentMethods => ({
 	}),
 	listExternalEditors: async () => ({ editors: ["cursor", "vscode"] }),
 	openExternalEditor: async () => ({ opened: true }),
+	rename: async ({ relativePath, newName }) => ({
+		relativePath: [...relativePath.split("/").slice(0, -1), newName].join("/"),
+	}),
+	trash: async () => ({ trashed: true }),
 	write: async () => ({ status: "saved", revision: "b".repeat(64) }),
 	gitStatus: async () => null,
 });

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import { open, realpath, stat } from "node:fs/promises";
+import { lstat, open, realpath, rename, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { writeFile as atomicWriteFile } from "atomically";
@@ -84,6 +84,8 @@ export interface FilesServiceOptions {
 	readonly tableLimitBytes?: number;
 	/** Maximum basename hits collected per link lookup before the search reports truncation. */
 	readonly resolveScanLimit?: number;
+	/** Moves an authorized absolute path to the OS trash; without it `trash` is unavailable. */
+	readonly trash?: (absolutePath: string) => Promise<void>;
 }
 
 function sha256(contents: Uint8Array): string {
@@ -105,6 +107,23 @@ function validRelativePath(relativePath: string): boolean {
 	}
 	const segments = relativePath.split(/[\\/]+/u);
 	return segments.length > 0 && segments.every((segment) => segment !== "" && segment !== "..");
+}
+
+/** A name for an entry inside a folder: not blank, not `.`/`..`, no separators or line breaks. */
+function validEntryName(name: string): boolean {
+	return name.trim() !== "" && name !== "." && name !== ".." && !/[\\/\r\n\0]/u.test(name);
+}
+
+/**
+ * Entries rename and trash refuse: the root itself, anything in git metadata
+ * and Kilo's worktree folder or anything under it.
+ */
+function isProtectedEntry(root: string, target: string): boolean {
+	const relative = path.relative(root, target);
+	if (relative === "") return true;
+	// Lower-cased: on case-insensitive filesystems `.GIT` is `.git`.
+	const segments = relative.toLowerCase().split(path.sep);
+	return segments.includes(".git") || (segments[0] === ".kilo" && segments[1] === "worktrees");
 }
 
 function normalizeLinkPath(relativePath: string): string {
@@ -148,6 +167,13 @@ function featureErrorForFilesystem(error: unknown, message: string): KernelError
  * Git status is the one best-effort operation: it shares the authorization
  * boundary (authorization failures still reject), while a failure of the
  * injected lookup itself degrades to `null` instead of failing the operation.
+ * Rename and trash act on the entry itself rather than what a symlink points
+ * at: only its folder is canonicalized and kept inside the root. They refuse
+ * the root itself, git metadata and Kilo's worktrees (what the listing hides),
+ * so neither can move a workspace, corrupt a repository or pull a worktree
+ * out from under its work session. A rename's "name taken" check precedes the
+ * rename, so a destination created in between is replaced (Node has no
+ * no-replace rename); the window is accepted.
  * Binary table files (Parquet) are all-or-nothing under a byte cap
  * and container-magic checked; decoding stays in the renderer so no file
  * contents are parsed in main.
@@ -387,6 +413,67 @@ export class FilesService {
 		return this.fileTarget(workspaceDirectory, relativePath);
 	}
 
+	/** A file or folder inside the workspace, symlinks resolved (what an external editor opens). */
+	async resolveEntryPath(workspaceDirectory: string, relativePath: string): Promise<string> {
+		if (!validRelativePath(relativePath)) {
+			throw new KernelError("VALIDATION", "File path must stay within the workspace.");
+		}
+		const root = await this.authorizedRoot(workspaceDirectory);
+		try {
+			const target = await realpath(path.resolve(root, ...relativePath.split(/[\\/]+/u)));
+			if (!inside(root, target)) {
+				throw new KernelError("VALIDATION", "File path escapes the workspace.");
+			}
+			return target;
+		} catch (error) {
+			throw featureErrorForFilesystem(error, "File path is invalid.");
+		}
+	}
+
+	/**
+	 * Renames a file or folder inside its folder. The entry itself is renamed
+	 * (a symlink stays a symlink); a name already taken is refused, except
+	 * the entry's own under another case on a case-insensitive filesystem.
+	 */
+	async rename(
+		workspaceDirectory: string,
+		relativePath: string,
+		newName: string,
+	): Promise<{ relativePath: string }> {
+		if (!validEntryName(newName)) {
+			throw new KernelError("VALIDATION", "Enter a name without slashes.");
+		}
+		const { root, target } = await this.entryTarget(workspaceDirectory, relativePath);
+		const destination = path.join(path.dirname(target), newName);
+		if (isProtectedEntry(root, destination)) {
+			throw new KernelError("VALIDATION", `An item can't be named "${newName}" here.`);
+		}
+		try {
+			const [source, existing] = await Promise.all([
+				lstat(target),
+				lstat(destination).catch(() => null),
+			]);
+			const sameEntry = existing?.ino === source.ino && existing.dev === source.dev;
+			if (existing && !sameEntry) {
+				throw new KernelError("VALIDATION", `"${newName}" already exists in this folder.`);
+			}
+			// Not atomic with the check above: see the class comment.
+			await rename(target, destination);
+		} catch (error) {
+			throw featureErrorForFilesystem(error, "The item could not be renamed.");
+		}
+		return { relativePath: path.relative(root, destination).split(path.sep).join("/") };
+	}
+
+	/** Moves a file or folder inside the workspace to the OS trash. */
+	async trash(workspaceDirectory: string, relativePath: string): Promise<{ trashed: true }> {
+		const trash = this.options.trash;
+		if (!trash) throw new KernelError("UNAVAILABLE", "Moving files to the trash is unavailable.");
+		const { target } = await this.entryTarget(workspaceDirectory, relativePath);
+		await trash(target);
+		return { trashed: true };
+	}
+
 	async write(
 		workspaceDirectory: string,
 		relativePath: string,
@@ -426,6 +513,36 @@ export class FilesService {
 			return root;
 		} catch (error) {
 			throw featureErrorForFilesystem(error, "Workspace directory is invalid.");
+		}
+	}
+
+	/**
+	 * An existing file or folder inside the workspace, named without
+	 * following it: its folder is resolved and kept inside the root, so a
+	 * symlink is itself the target and can't lead an operation outside.
+	 */
+	private async entryTarget(
+		workspaceDirectory: string,
+		relativePath: string,
+	): Promise<{ root: string; target: string }> {
+		if (!validRelativePath(relativePath)) {
+			throw new KernelError("VALIDATION", "File path must stay within the workspace.");
+		}
+		const root = await this.authorizedRoot(workspaceDirectory);
+		const segments = relativePath.split(/[\\/]+/u);
+		try {
+			const parent = await realpath(path.resolve(root, ...segments.slice(0, -1)));
+			if (parent !== root && !inside(root, parent)) {
+				throw new KernelError("VALIDATION", "File path escapes the workspace.");
+			}
+			const target = path.join(parent, segments.at(-1)!);
+			if (isProtectedEntry(root, target)) {
+				throw new KernelError("VALIDATION", "That item can't be renamed or deleted.");
+			}
+			await lstat(target);
+			return { root, target };
+		} catch (error) {
+			throw featureErrorForFilesystem(error, "File path is invalid.");
 		}
 	}
 

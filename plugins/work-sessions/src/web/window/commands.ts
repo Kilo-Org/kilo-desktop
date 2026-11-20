@@ -1,9 +1,4 @@
-import {
-	KernelClipboard,
-	KernelCommand,
-	KernelWindows,
-	type PluginSdk,
-} from "@kilo-desktop/kernel";
+import { KernelCommand, KernelWindows, type PluginSdk } from "@kilo-desktop/kernel";
 import type { PaneKind as LayoutKind } from "@kilo-desktop/pane-layout";
 
 import {
@@ -11,7 +6,6 @@ import {
 	Panes,
 	paneWindows,
 	WorkSessionsWindow,
-	Workspaces,
 	type Pane,
 	type PaneImplementation,
 	type WorkSessionPanes,
@@ -30,7 +24,8 @@ import {
 	setArrangement,
 	type CloseScope,
 } from "../shared/pane-actions";
-import { foldersOfWorkSession, paneFilePath, relativePanePath } from "../shared/pane-path";
+import { paneFilePath } from "../shared/pane-path";
+import { copyPath, revealPath } from "../shared/path-actions";
 import { notify, reportFailure } from "../shared/report-failure";
 import { sessionLayout } from "../shared/session-layout";
 import { trackerFor } from "../shared/telemetry";
@@ -179,36 +174,18 @@ export function implementPaneCommands(sdk: PluginSdk): void {
 	command("close-other-panes", closeGroup("others"));
 	command("close-panes-to-the-right", closeGroup("right"));
 	command("close-all-panes", closeGroup("all"));
-	const copyPath = (relative: boolean) => (args?: unknown) => {
+	const copyPanePath = (relative: boolean) => (args?: unknown) => {
 		const { session, pane } = target(args) ?? {};
 		const path = pane && paneFilePath(pane, implementationOf(sdk, pane.kind));
 		if (!session || !path) return;
-		const text = relative
-			? relativePanePath(path, foldersOfWorkSession(sdk, session.workSessionId))
-			: path;
-		const clipboard = sdk.domainObjects.get(KernelClipboard);
-		// Inside `then`, so a missing navigator.clipboard (a sync throw) is reported too.
-		void Promise.resolve()
-			.then(() =>
-				clipboard
-					? clipboard.methods.writeText({ text })
-					: globalThis.navigator.clipboard.writeText(text),
-			)
-			.catch(reportFailure("Could not copy the path", "The clipboard isn't available."));
+		void copyPath(sdk, { path, workSessionId: session.workSessionId, relative });
 	};
-	command("copy-pane-path", copyPath(false));
-	command("copy-pane-relative-path", copyPath(true));
+	command("copy-pane-path", copyPanePath(false));
+	command("copy-pane-relative-path", copyPanePath(true));
 	command("reveal-pane-in-file-manager", (args) => {
 		const { pane } = target(args) ?? {};
 		const path = pane && paneFilePath(pane, implementationOf(sdk, pane.kind));
-		if (!path) return;
-		const workspaces = sdk.domainObjects.get(Workspaces);
-		void Promise.resolve()
-			.then(() => {
-				if (!workspaces) throw new Error("Workspaces are unavailable.");
-				return workspaces.methods.revealInFileManager({ path });
-			})
-			.catch(reportFailure("Could not reveal the file", "The file manager isn't available."));
+		if (path) void revealPath(sdk, path);
 	});
 	for (const direction of ["up", "down", "left", "right"] as const) {
 		command(`move-pane-${direction}`, (args) => {

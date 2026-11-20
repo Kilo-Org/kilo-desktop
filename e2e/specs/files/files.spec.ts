@@ -1,7 +1,9 @@
-import { rm, writeFile } from "node:fs/promises";
+import { access, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { test } from "../../fixtures/files.js";
+
+const { expect } = test;
 
 test.use({ appIsolationKey: "files" });
 
@@ -33,6 +35,47 @@ test.describe("Files @packaged", () => {
 
 		await rm(path.join(filesWorkspace.path, fileName));
 		await filesPage.verifyFileIsNotExposed(fileName);
+	});
+
+	test("renames a file from the explorer's context menu @smoke", async ({
+		appShellPage,
+		filesPage,
+		filesWorkspace,
+	}) => {
+		await appShellPage.verifyShellIsLoaded();
+		await filesPage.startSessionInWorkspace(filesWorkspace.path, filesWorkspace.name);
+		await filesPage.openFilesPane();
+		const fileName = "files-plugin-context-menu.txt";
+		const renamed = "files-plugin-context-menu-renamed.txt";
+		await writeFile(path.join(filesWorkspace.path, fileName), "rename me\n");
+		await filesPage.verifyFileIsExposed(fileName);
+
+		await filesPage.openContextMenu(fileName);
+		await filesPage.verifyContextMenuOffers([
+			"open",
+			"reveal-in-file-manager",
+			"copy-path",
+			"copy-relative-path",
+			"rename",
+			"delete",
+		]);
+		await filesPage.chooseContextMenuItem("rename");
+		await filesPage.typeNewName(renamed);
+
+		await filesPage.verifyFileIsExposed(renamed);
+		await expect
+			.poll(
+				() =>
+					access(path.join(filesWorkspace.path, renamed)).then(
+						() => true,
+						() => false,
+					),
+				{
+					message: "Main should rename the file on disk",
+				},
+			)
+			.toBe(true);
+		await rm(path.join(filesWorkspace.path, renamed));
 	});
 
 	test("reloads an open file when it changes on disk", async ({

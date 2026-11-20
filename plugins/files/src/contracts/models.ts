@@ -118,3 +118,9 @@ export const writeInputSchema = fileRequestSchema.extend({
 	force: z.boolean().optional(),
 });
 export type WriteInput = z.input<typeof writeInputSchema>;
+export const renameInputSchema = fileRequestSchema.extend({
+	/** The new name inside the same folder: no path separators. */
+	newName: z.string().min(1).max(255),
+});
+export const renameResultSchema = z.object({ relativePath: z.string() });
+export type RenameResult = z.infer<typeof renameResultSchema>;

@@ -463,6 +463,49 @@ describe("the composer-mention point", () => {
 			]);
 		expect(search.mock.calls[0]![1]).toMatchObject({ directory: "/projects/app" });
 	});
+
+	it("takes a mention from another plugin as a chip that resolves on send", async () => {
+		const resolve = vi.fn(async (item: { id: string; label: string }) => ({
+			text: `@${item.id}`,
+		}));
+		const host = await renderChat({
+			plugins: [
+				contributor(
+					{ "kilo.chat/composer-mention": [{ id: "notes", trigger: "#", title: "Notes" }] },
+					{
+						activate(sdk) {
+							sdk.extensions.implement(ComposerMention, "notes", {
+								search: async () => [],
+								resolve,
+							});
+						},
+					},
+				),
+			],
+		});
+		const composer = host.host.renderer.kernelSdk.domainObjects.get(Composer)!;
+		await expect.element(input()).toBeVisible();
+
+		await composer.methods.insert({ text: "Look at" });
+		await composer.methods.insertMention({
+			source: "acme.tools/notes",
+			id: "src/a b.ts",
+			label: "a b.ts",
+		});
+		await expect.element(input()).toHaveTextContent("Look at a b.ts");
+		await expect.element(input()).toHaveFocus();
+		await sendButton().click();
+
+		await expect
+			.poll(() => promptBody(host, "ses_new_1")?.parts)
+			.toEqual([
+				expect.objectContaining({
+					type: "text",
+					text: expect.stringContaining("Look at @src/a b.ts"),
+				}),
+			]);
+		expect(resolve).toHaveBeenCalledWith({ id: "src/a b.ts", label: "a b.ts" }, expect.anything());
+	});
 });
 
 describe("the composer-action point", () => {

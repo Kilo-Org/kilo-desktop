@@ -87,6 +87,10 @@ export interface FilesHostOptions {
 	readonly openFails?: string;
 	/** What `WorkSessionsWindow.openPane` does; by default it opens the pane in the work session. */
 	readonly openPane?: (input: { kind: string }) => void;
+	/** Boots as the desktop app (`kernel/desktop`). */
+	readonly desktop?: boolean;
+	/** `Workspaces.revealInFileManager` rejects with this message. */
+	readonly revealFails?: string;
 	readonly main?: readonly PluginRegistration[];
 	readonly renderer?: readonly PluginRegistration[];
 }
@@ -130,6 +134,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	const openedObjects: { workSessionId: string; ref: { type: string; id: string } }[] = [];
 	const updates: UpdateInput[] = [];
 	const tracked: TrackedEvent[] = [];
+	const revealed: string[] = [];
 	let files!: DomainObjectProvider<typeof FileWatcher>;
 	let panes!: DomainObjectProvider<typeof Panes>;
 	let workspaces!: DomainObjectProvider<typeof Workspaces>;
@@ -188,7 +193,11 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 						throw new Error("newFolderPath is not faked here.");
 					},
 					rememberNewFolderLocation: () => undefined,
-					revealInFileManager: () => ({ revealed: true }),
+					revealInFileManager: ({ path }) => {
+						if (options.revealFails) throw new KernelError("BUSINESS", options.revealFails);
+						revealed.push(path);
+						return { revealed: true };
+					},
 				},
 			}));
 			files = sdk.domainObjects.provide(FileWatcher, () => ({
@@ -358,7 +367,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	});
 
 	const { main, renderer } = await createTestKernelPair({
-		host: createTestHost(),
+		host: createTestHost(options.desktop ? { desktop: true } : {}),
 		main: [
 			{ manifest: coreManifest, definitions: CORE_DEFINITIONS },
 			{ manifest: shellManifest, definitions: SHELL_DEFINITIONS },
@@ -410,6 +419,8 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 		updates,
 		/** Telemetry events sent. */
 		tracked,
+		/** Paths `Workspaces.revealInFileManager` revealed, in order. */
+		revealed,
 		sessionPanes: current,
 		pane: (paneId: string) => current().panes.find((pane) => pane.id === paneId),
 		/** Adds or replaces a pane, as another window or an opener would. */

@@ -546,7 +546,7 @@ open, delete what it settles.
 | Workspace sources follow-ups                                    | The New workspace dialog's sources can't yet show clone progress or cancel a clone (git-client's `exec` takes a signal but no progress); self-hosted GitHub Enterprise isn't listed (the GitHub CLI's default host only).                        |
 | Panes and work sessions                                         | Choosing among several openers ("Open with"); a pane status contract so a Browser pane's loading feeds work session status; a dirty indicator for Files and Notebook tabs; clicking a notification to open its work session; a dock badge.       |
 | Pane tab menu                                                   | Opening it from the keyboard (Shift+F10) and showing keybindings in its items. Close others / to the right / all close one `Panes.close` at a time (so close guards ask in turn); a `Panes.closeMany` would save the broadcasts.                 |
-| More places to reveal a file in the file manager                | The tab menu reveals through `kilo.work-sessions/workspaces.revealInFileManager` (paths inside workspace folders only). Not yet: the Files header menu, a tree context menu, an agent tool, and files outside the session's folders.             |
+| More places to reveal a file in the file manager                | The tab menu and the Files "open in" dropdown reveal through `kilo.work-sessions/workspaces.revealInFileManager` (paths inside workspace folders only). Not yet: a tree context menu, an agent tool, and files outside the session's folders.    |
 
 ---
 

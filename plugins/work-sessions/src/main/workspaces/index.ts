@@ -30,6 +30,7 @@ import {
 	type SqliteLoader,
 } from "../origin-database";
 import { readOriginWorkspaces } from "./import-origin";
+import { revealInFileManager } from "./reveal";
 
 export interface WorkspacesOptions {
 	readonly createId?: () => string;
@@ -104,6 +105,8 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 				rememberNewFolderLocation: ({ path: parentPath }) => {
 					newFolderLocation.remember(parentPath);
 				},
+				revealInFileManager: ({ path: target }) =>
+					revealInFileManager(sdk, store.snapshot().workspaces, target),
 			},
 		}),
 	);

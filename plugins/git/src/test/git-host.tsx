@@ -228,6 +228,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 					newFolderLocation: () => ({ path: options.newFolderLocation ?? null }),
 					newFolderPath: unused("newFolderPath"),
 					rememberNewFolderLocation: unused("rememberNewFolderLocation"),
+					revealInFileManager: () => ({ revealed: true }),
 				},
 			}));
 			files = sdk.domainObjects.provide(FileWatcher, () => ({

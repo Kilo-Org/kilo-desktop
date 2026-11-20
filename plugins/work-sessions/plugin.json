@@ -23,10 +23,11 @@
 		"kernel/windows": "optional",
 		"kernel/clipboard": "optional",
 		"kernel/notifications": "optional",
-		"kernel/keybindings": "optional"
+		"kernel/keybindings": "optional",
+		"kernel/os": "optional"
 	},
 	"permissions": {
-		"host": ["dialogs", "windows", "notifications", "clipboard"]
+		"host": ["dialogs", "windows", "notifications", "clipboard", "os"]
 	},
 	"contextKeys": [
 		{
@@ -667,6 +668,16 @@
 					"order": 54,
 					"when": {
 						"all": ["kilo.work-sessions/workSessionActive"],
+						"none": ["kernel/secondaryWindow"]
+					}
+				},
+				{
+					"id": "reveal-pane-in-file-manager",
+					"title": "Reveal tab in file manager",
+					"category": "Tabs",
+					"order": 54.5,
+					"when": {
+						"all": ["kilo.work-sessions/workSessionActive", "kernel/desktop"],
 						"none": ["kernel/secondaryWindow"]
 					}
 				},

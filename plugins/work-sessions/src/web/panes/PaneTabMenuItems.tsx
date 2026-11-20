@@ -1,4 +1,4 @@
-import { useExtensions, useKernel } from "@kilo-desktop/kernel/web";
+import { useContextKey, useExtensions, useKernel } from "@kilo-desktop/kernel/web";
 import {
 	DropdownMenuGroup,
 	DropdownMenuItem,
@@ -7,6 +7,7 @@ import {
 	DropdownMenuSubContent,
 	DropdownMenuSubTrigger,
 } from "@kilo-desktop/ui/components/dropdown-menu";
+import { revealInOsLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
 import {
 	CLOSE_ALL_PANES_COMMAND,
@@ -21,10 +22,12 @@ import {
 	MOVE_PANE_TO_NEW_WINDOW_COMMAND,
 	MOVE_PANE_UP_COMMAND,
 	PaneKind,
+	REVEAL_PANE_IN_FILE_MANAGER_COMMAND,
 } from "../../contracts";
 import type { PaneTabMenuTarget } from "../canvas/PaneTabStrip";
+import { useWorkSessionFolders } from "../shared/use-active-work-session";
 import { implementationOf } from "../shared/pane-kinds";
-import { paneFilePath } from "../shared/pane-path";
+import { isInFolders, paneFilePath } from "../shared/pane-path";
 import { useWorkSessionPanes } from "./use-work-session-panes";
 
 const MOVES: readonly {
@@ -42,7 +45,9 @@ const MOVES: readonly {
  * A pane tab's right-click menu, mounted while it is open. Each item runs a
  * tab command for the tab; an item is disabled only when that is cheap to
  * tell, otherwise a command with nothing to do does nothing. The copy-path
- * group shows only for a tab that shows a file.
+ * group shows only for a tab that shows a file; its reveal item only in the
+ * desktop app and for a file inside the session's folders, the only paths
+ * the workspaces' reveal accepts.
  */
 export function PaneTabMenuItems({
 	workSessionId,
@@ -58,7 +63,11 @@ export function PaneTabMenuItems({
 	const paneId = tab.pane.id;
 	const pane = useWorkSessionPanes(workSessionId).panes.find((entry) => entry.id === paneId);
 	const kind = useExtensions(PaneKind).find((entry) => entry.key === pane?.kind);
-	const hasPath = pane !== undefined && paneFilePath(pane, implementationOf(kind)) !== undefined;
+	const path = pane && paneFilePath(pane, implementationOf(kind));
+	const hasPath = path !== undefined;
+	const desktop = useContextKey("kernel/desktop");
+	const folders = useWorkSessionFolders(workSessionId);
+	const canReveal = desktop && path !== undefined && isInFolders(path, folders);
 	const run = (command: string, args?: object) =>
 		void kernel.commands.execute(command, { paneId, ...args }).catch(() => undefined);
 	// The group as the strip shows it, which may not be saved yet.
@@ -109,6 +118,14 @@ export function PaneTabMenuItems({
 						>
 							Copy relative path
 						</DropdownMenuItem>
+						{canReveal ? (
+							<DropdownMenuItem
+								data-qa-id="pane-tab-menu-reveal"
+								onClick={() => run(REVEAL_PANE_IN_FILE_MANAGER_COMMAND)}
+							>
+								{revealInOsLabel()}
+							</DropdownMenuItem>
+						) : null}
 					</DropdownMenuGroup>
 				</>
 			) : null}

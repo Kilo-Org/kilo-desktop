@@ -188,6 +188,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 						throw new Error("newFolderPath is not faked here.");
 					},
 					rememberNewFolderLocation: () => undefined,
+					revealInFileManager: () => ({ revealed: true }),
 				},
 			}));
 			files = sdk.domainObjects.provide(FileWatcher, () => ({

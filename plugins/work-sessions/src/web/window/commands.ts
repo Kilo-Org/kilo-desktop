@@ -11,6 +11,7 @@ import {
 	Panes,
 	paneWindows,
 	WorkSessionsWindow,
+	Workspaces,
 	type Pane,
 	type PaneImplementation,
 	type WorkSessionPanes,
@@ -197,6 +198,18 @@ export function implementPaneCommands(sdk: PluginSdk): void {
 	};
 	command("copy-pane-path", copyPath(false));
 	command("copy-pane-relative-path", copyPath(true));
+	command("reveal-pane-in-file-manager", (args) => {
+		const { pane } = target(args) ?? {};
+		const path = pane && paneFilePath(pane, implementationOf(sdk, pane.kind));
+		if (!path) return;
+		const workspaces = sdk.domainObjects.get(Workspaces);
+		void Promise.resolve()
+			.then(() => {
+				if (!workspaces) throw new Error("Workspaces are unavailable.");
+				return workspaces.methods.revealInFileManager({ path });
+			})
+			.catch(reportFailure("Could not reveal the file", "The file manager isn't available."));
+	});
 	for (const direction of ["up", "down", "left", "right"] as const) {
 		command(`move-pane-${direction}`, (args) => {
 			const { session, pane } = target(args) ?? {};

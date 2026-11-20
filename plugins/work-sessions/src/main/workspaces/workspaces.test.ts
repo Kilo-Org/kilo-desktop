@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
 	KernelDataCollection,
+	KernelError,
+	KernelOs,
 	KernelTelemetrySink,
 	type KernelLogger,
 	type PluginRegistration,
@@ -446,6 +448,99 @@ describe("authorizing paths", () => {
 		expect(await allowed(link, "inside")).toBe(true);
 		expect(await allowed(outside, "inside")).toBe(false);
 		expect(await allowed(`${nested}/../../elsewhere`, "inside")).toBe(false);
+	});
+});
+
+describe("revealing paths in the file manager", () => {
+	async function setUp(options: { withoutOs?: boolean } = {}) {
+		const app = await folder("app");
+		await folder("app/src");
+		await writeFile(path.join(app, "src", "a.ts"), "export {};");
+		const worktree = await folder("app/.kilo/worktrees/feature");
+		await writeFile(path.join(worktree, "b.ts"), "export {};");
+		const outside = await folder("elsewhere");
+		await writeFile(path.join(outside, "secret.txt"), "secret");
+		await symlink(path.join(outside, "secret.txt"), path.join(app, "escaped.txt"));
+		await symlink(path.join(app, "src", "a.ts"), path.join(app, "alias.ts"));
+		const booted = await boot();
+		await booted.workspaces.methods.create({ folders: [{ path: app, isPrimary: true }] });
+		const showItemInFolder = vi.fn((_input: { path: string }): void => undefined);
+		if (!options.withoutOs) {
+			const unused = () => {
+				throw new Error("unused");
+			};
+			booted.kernel.kernelSdk.domainObjects.provide(KernelOs, {
+				initialState: {},
+				methods: {
+					openExternal: unused,
+					showItemInFolder: (input) => showItemInFolder(input),
+					showLogs: unused,
+					logFilePath: unused,
+				},
+			});
+		}
+		const reveal = (target: string) =>
+			booted.workspaces.methods.revealInFileManager({ path: target });
+		return { ...booted, app, worktree, outside, showItemInFolder, reveal };
+	}
+
+	it("reveals files and folders inside workspace folders and their worktrees", async () => {
+		const { app, worktree, reveal, showItemInFolder } = await setUp();
+
+		await expect(reveal(path.join(app, "src", "a.ts"))).resolves.toEqual({ revealed: true });
+		await reveal(app);
+		await reveal(path.join(worktree, "b.ts"));
+
+		expect(showItemInFolder.mock.calls.map(([input]) => input.path)).toEqual([
+			path.join(app, "src", "a.ts"),
+			app,
+			path.join(worktree, "b.ts"),
+		]);
+	});
+
+	it("reveals a symlink inside a folder as itself rather than its target", async () => {
+		const { app, reveal, showItemInFolder } = await setUp();
+
+		await reveal(path.join(app, "alias.ts"));
+
+		expect(showItemInFolder).toHaveBeenCalledWith({ path: path.join(app, "alias.ts") });
+	});
+
+	it("refuses paths outside every folder, escaping symlinks and missing files", async () => {
+		const { app, outside, reveal, showItemInFolder } = await setUp();
+
+		await expect(reveal(path.join(outside, "secret.txt"))).rejects.toMatchObject({
+			code: "VALIDATION",
+		});
+		await expect(reveal(path.join(app, "escaped.txt"))).rejects.toMatchObject({
+			code: "VALIDATION",
+		});
+		await expect(reveal("relative/a.ts")).rejects.toMatchObject({ code: "VALIDATION" });
+		await expect(reveal(path.join(app, "missing.ts"))).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		expect(showItemInFolder).not.toHaveBeenCalled();
+	});
+
+	it("is unavailable without the host's kernel/os", async () => {
+		const { app, reveal } = await setUp({ withoutOs: true });
+
+		await expect(reveal(app)).rejects.toMatchObject({
+			code: "UNAVAILABLE",
+			message: "Revealing files is unavailable.",
+		});
+	});
+
+	it("passes on the host's refusal to reveal", async () => {
+		const { app, reveal, showItemInFolder } = await setUp();
+		showItemInFolder.mockImplementationOnce(() => {
+			throw new KernelError("BUSINESS", "The file could not be shown in the file manager.");
+		});
+
+		await expect(reveal(app)).rejects.toMatchObject({
+			code: "BUSINESS",
+			message: "The file could not be shown in the file manager.",
+		});
 	});
 });
 

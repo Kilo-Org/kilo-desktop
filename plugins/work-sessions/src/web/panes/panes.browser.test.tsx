@@ -6,6 +6,7 @@ import { KernelWindowView, KernelWindows } from "@kilo-desktop/kernel";
 import type { MainKernel, MainKernelHost } from "@kilo-desktop/kernel/main";
 import { KernelProvider, RenderContribution, useDomainObject } from "@kilo-desktop/kernel/web";
 import { flattenPanes, parseLayoutJson } from "@kilo-desktop/pane-layout";
+import { revealInOsLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 import { render } from "@testing-library/react";
 
 import {
@@ -126,10 +127,12 @@ async function renderPanes(
 		extraPlugins?: readonly GuestPlugin[];
 		beforeRender?: (main: MainKernel) => void;
 		clipboard?: boolean;
+		desktop?: boolean;
 	} = {},
 ) {
 	const rendered = await renderWorkSessions({
 		...(options.clipboard === false ? { clipboard: false } : {}),
+		...(options.desktop ? { desktop: true } : {}),
 		workSessions: [SESSION],
 		workspaces: [APP],
 		activeWorkspaceId: APP.id,
@@ -1029,6 +1032,72 @@ describe("copying a tab's path", () => {
 
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		expect(copied).toEqual([]);
+	});
+
+	describe("revealing a tab's file in the file manager", () => {
+		it("reveals the file a tab shows through the workspaces' reveal", async () => {
+			const { run, calls } = await renderPanes({
+				panes: withPanes([file("a", "/projects/app/src/a.ts")]),
+				desktop: true,
+			});
+			await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+
+			await run("reveal-pane-in-file-manager", { paneId: "a" });
+
+			await vi.waitFor(() =>
+				expect(calls.revealInFileManager).toHaveBeenCalledWith("/projects/app/src/a.ts"),
+			);
+		});
+
+		it("offers the reveal, labelled for the platform, only for a file inside the session's folders", async () => {
+			const { calls } = await renderPanes({
+				panes: withPanes([
+					file("a", "/projects/app/src/a.ts"),
+					note("n", "/elsewhere/notes.md"),
+					pane("t"),
+				]),
+				extraPlugins: [notesPlugin],
+				desktop: true,
+			});
+			await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+
+			for (const outside of ["n", "t"]) {
+				await openTabMenu(outside);
+				await expect.element(page.getByTestId("pane-tab-menu-reveal")).not.toBeInTheDocument();
+				await userEvent.keyboard("{Escape}");
+			}
+
+			await openTabMenu("a");
+			const reveal = page.getByTestId("pane-tab-menu-reveal");
+			await expect.element(reveal).toHaveTextContent(revealInOsLabel());
+			await reveal.click();
+			await vi.waitFor(() =>
+				expect(calls.revealInFileManager).toHaveBeenCalledWith("/projects/app/src/a.ts"),
+			);
+		});
+
+		it("is not offered outside the desktop app", async () => {
+			await renderPanes({ panes: withPanes([file("a", "/projects/app/src/a.ts")]) });
+			await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+
+			await openTabMenu("a");
+
+			await expect.element(page.getByTestId("pane-tab-menu-copy-path")).toBeVisible();
+			await expect.element(page.getByTestId("pane-tab-menu-reveal")).not.toBeInTheDocument();
+		});
+
+		it("says so when the file can't be revealed", async () => {
+			const { run, main } = await renderPanes({
+				panes: withPanes([file("a", "/projects/app/src/a.ts")]),
+				desktop: true,
+			});
+			await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+			main.failNextWith("The file could not be shown in the file manager.");
+
+			await run("reveal-pane-in-file-manager", { paneId: "a" });
+
+			await expect.element(page.getByText("Could not reveal the file")).toBeVisible();
+		});
 	});
 });
 

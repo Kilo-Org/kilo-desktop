@@ -118,6 +118,7 @@ function fakeWorkSessionsMain(initial: Record<string, WorkSessionPanes>, primary
 						throw new Error("newFolderPath is not faked here.");
 					},
 					rememberNewFolderLocation: () => undefined,
+					revealInFileManager: () => ({ revealed: true }),
 				},
 			}));
 			workSessions = sdk.domainObjects.provide(WorkSessions, () => ({

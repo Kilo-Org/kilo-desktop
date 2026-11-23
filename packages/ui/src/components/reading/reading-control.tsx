@@ -102,6 +102,14 @@ const MOVES_WITH_OPTIONS: readonly SegmentedOption<FocusMovesWith>[] = [
  * Given `presets`, the header also offers saved reading presets (see
  * reading-presets.tsx).
  */
+/**
+ * Where the Aa control sits, in Focus and out of it: 24px in from the
+ * bottom-right corner of what it reads (the window in Focus, the pane
+ * otherwise), so turning Focus on from it doesn't move it. Apply to a
+ * wrapper positioned in that corner's container.
+ */
+export const READING_CONTROL_POSITION = "absolute right-6 bottom-6 z-10";
+
 export function ReadingControl(props: ReadingControlProps) {
 	const { className, qaId = "reading", onOpenChange, presets } = props;
 	const [open, setOpen] = useState(false);

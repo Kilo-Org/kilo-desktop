@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 
 import { useContextKey } from "@kilo-desktop/kernel/web";
 import { useFindScopeOpen } from "@kilo-desktop/ui/components/find-bar";
+import { READING_CONTROL_POSITION } from "@kilo-desktop/ui/components/reading/reading-control";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { ComposerHeader } from "../checkpoints/composer-header";
@@ -240,11 +241,6 @@ export const Thread: FC = () => {
 								<div className="contents peer-[:not(:empty)]:hidden">
 									<ThreadScrollToBottom />
 								</div>
-								{reading.available ? (
-									<div className="absolute -top-12 right-1 z-10">
-										<TranscriptReadingControl enter={reading.enter} />
-									</div>
-								) : null}
 								<div className="relative flex w-full flex-col">
 									<ComposerDockMask />
 									<ComposerHeader />
@@ -269,6 +265,20 @@ export const Thread: FC = () => {
 				// Clear of the scrollbar gutters, and clipped across so the full-bleed pane fills stop there too.
 				className="pointer-events-none absolute inset-x-[var(--transcript-scrollbar-gutter,0px)] bottom-0 z-20 flex justify-center overflow-x-clip"
 			/>
+			{reading.available ? (
+				// Focus's corner, over the dock. A pane too narrow for it beside the
+				// centred composer (48rem + the control's 60px each side) lifts it just
+				// above the composer instead, keeping the same right inset.
+				<div
+					className={cn(
+						READING_CONTROL_POSITION,
+						"z-30 @max-[56rem]:bottom-[calc(var(--composer-inset,0px)+0.75rem)]",
+					)}
+					data-qa-id="chat-reading-corner"
+				>
+					<TranscriptReadingControl enter={reading.enter} />
+				</div>
+			) : null}
 		</ThreadPrimitive.Root>
 	);
 };

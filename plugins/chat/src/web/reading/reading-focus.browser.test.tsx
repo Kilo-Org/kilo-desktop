@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { definePlugin, KernelTelemetrySink, type TelemetryEnvelope } from "@kilo-desktop/kernel";
@@ -160,6 +160,41 @@ describe("Focus in the chat", () => {
 		await expect.element(inFocus().getByText("First we read the login handler.")).toBeVisible();
 		await page.getByTestId("focus-exit").click();
 		await expect.element(page.getByTestId("shell-takeover")).not.toBeInTheDocument();
+	});
+
+	it("keeps the Aa control in Focus's corner, in Focus and out of it", async () => {
+		await page.viewport(1400, 900);
+		onTestFinished(() => page.viewport(1280, 720));
+		await showReply();
+		const fromCorner = (element: Element, box: DOMRect) => {
+			const control = element.getBoundingClientRect();
+			return { right: box.right - control.right, bottom: box.bottom - control.bottom };
+		};
+		const trigger = () => page.getByTestId("chat-reading-chat-trigger").element();
+		const pane = page.getByTestId("kilo-chat-thread").element().getBoundingClientRect();
+
+		expect(fromCorner(trigger(), pane)).toEqual({ right: 24, bottom: 24 });
+
+		await page.getByTestId("chat-reading-chat-trigger").click();
+		await page.getByRole("switch", { name: "Focus" }).click();
+		await expect.element(page.getByTestId("shell-takeover")).toBeVisible();
+		const reader = page.getByTestId("focus-reader").element().getBoundingClientRect();
+		expect(fromCorner(page.getByTestId("chat-reading-focus-trigger").element(), reader)).toEqual({
+			right: 24,
+			bottom: 24,
+		});
+	});
+
+	it("lifts the Aa control above the composer when the pane is too narrow for both", async () => {
+		await page.viewport(820, 700);
+		onTestFinished(() => page.viewport(1280, 720));
+		await showReply();
+		const control = page.getByTestId("chat-reading-chat-trigger").element().getBoundingClientRect();
+		const composer = page.getByTestId("kilo-composer-dock").element().getBoundingClientRect();
+		const pane = page.getByTestId("kilo-chat-thread").element().getBoundingClientRect();
+
+		expect(control.bottom).toBeLessThanOrEqual(composer.top);
+		expect(pane.right - control.right).toBe(24);
 	});
 
 	it("says so when a reading setting can't be saved, and reports it only once saved", async () => {

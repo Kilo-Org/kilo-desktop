@@ -14,6 +14,7 @@ import {
 	readingBlocks,
 	type ReadingBlock,
 } from "@kilo-desktop/ui/lib/reading/blocks";
+import { READING_CONTROL_POSITION } from "@kilo-desktop/ui/components/reading/reading-control";
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 import { useStableCallback } from "@kilo-desktop/ui/hooks/use-stable";
 import { blockOpacity } from "@kilo-desktop/ui/lib/reading/dimming";
@@ -431,7 +432,7 @@ export function FocusReader({
 						↑ ↓ to move between paragraphs
 					</p>
 				</div>
-				{control ? <div className="absolute right-6 bottom-6 z-10">{control}</div> : null}
+				{control ? <div className={READING_CONTROL_POSITION}>{control}</div> : null}
 			</div>
 			<div ref={setPopupLayer} className="contents" data-qa-id="focus-reader-popups" />
 		</FocusReaderContext>

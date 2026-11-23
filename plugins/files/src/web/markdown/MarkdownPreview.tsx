@@ -3,7 +3,10 @@ import type { MarkdownRendererComponents } from "@kilo-desktop/ui/lib/markdown-e
 import { createMermaidMarkdownExtension } from "@kilo-desktop/ui/components/mermaid-diagram";
 import { useContextKey } from "@kilo-desktop/kernel/web";
 import { FocusRail } from "@kilo-desktop/ui/components/reading/focus-rail";
-import { ReadingControl } from "@kilo-desktop/ui/components/reading/reading-control";
+import {
+	READING_CONTROL_POSITION,
+	ReadingControl,
+} from "@kilo-desktop/ui/components/reading/reading-control";
 import { blockIndexAt, readingBlocks } from "@kilo-desktop/ui/lib/reading/blocks";
 import { readingSurfaceTheme } from "@kilo-desktop/ui/lib/reading/reading-theme";
 import { readingTypography } from "@kilo-desktop/ui/lib/reading/typography";
@@ -207,7 +210,7 @@ function ReadingMarkdownPreview({ hasText, children }: { hasText: boolean; child
 				) : null}
 			</div>
 			{reading && hasText ? (
-				<div className="absolute right-4 bottom-4 z-10">
+				<div className={READING_CONTROL_POSITION}>
 					<ReadingControl
 						settings={preferences.settings}
 						onChange={(patch, setting) => preferences.update(patch, setting, "file")}

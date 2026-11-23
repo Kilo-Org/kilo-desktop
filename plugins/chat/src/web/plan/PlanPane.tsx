@@ -24,6 +24,7 @@ import {
 	useFocusSession,
 	type ChatReading,
 } from "../reading/chat-reading";
+import { READING_CONTROL_POSITION } from "@kilo-desktop/ui/components/reading/reading-control";
 import {
 	PaneFocusRail,
 	PaneReadingControl,
@@ -218,7 +219,7 @@ function PlanRevision({
 					) : null}
 				</div>
 				{body ? (
-					<div className="absolute right-4 bottom-4 z-10">
+					<div className={READING_CONTROL_POSITION}>
 						<PaneReadingControl
 							surface="plan"
 							base="ui"

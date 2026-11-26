@@ -83,15 +83,31 @@ describe("shell frame", () => {
 		await expect.element(page.getByText(/no enabled plugin contributes a main view/)).toBeVisible();
 	});
 
-	it("opens settings from the gear and returns with Back to app", async () => {
+	it("opens settings as a modal over the home view and closes it", async () => {
 		await renderShell([product()]);
+		await expect.element(page.getByText("Home body")).toBeVisible();
+		const homeBody = page.getByText("Home body").element();
 
 		await page.getByTestId("nav-settings").click();
-		await expect.element(page.getByTestId("settings-page")).toBeVisible();
-		await expect.element(page.getByTestId("shell-top-bar-title")).toHaveTextContent("Settings");
+		await expect
+			.element(page.getByRole("dialog", { name: "Settings" }))
+			.toContainElement(page.getByTestId("settings-page").element());
+		expect(homeBody.isConnected).toBe(true);
 
-		await page.getByTestId("settings-back").click();
-		await expect.element(page.getByText("Home body")).toBeVisible();
+		await page.getByTestId("settings-close").click();
+		await expect.element(page.getByTestId("settings-page")).not.toBeInTheDocument();
+		expect(page.getByText("Home body").element()).toBe(homeBody);
+	});
+
+	it("closes settings when the backdrop is clicked", async () => {
+		await renderShell([product()]);
+		await page.getByTestId("nav-settings").click();
+		await expect.element(page.getByTestId("settings-page")).toBeVisible();
+
+		const backdrop = document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]')!;
+		await page.elementLocator(backdrop).click({ position: { x: 4, y: 4 } });
+
+		await expect.element(page.getByTestId("settings-page")).not.toBeInTheDocument();
 	});
 
 	it("moves between home and settings with the open-settings and go-home commands", async () => {
@@ -220,14 +236,14 @@ describe("top bar", () => {
 		await expect.poll(headerHeight).toBeGreaterThanOrEqual(40);
 	});
 
-	it("leaves out the home view's title and actions in Settings", async () => {
+	it("keeps the home view's actions behind the Settings modal", async () => {
 		const { renderer } = await renderShell([home(["action"])]);
 		await openSession(renderer, true);
 		await expect.element(header().getByText("Share")).toBeVisible();
 
 		await renderer.commands.execute("kilo.shell/open-settings");
-		await expect.element(page.getByTestId("shell-top-bar-title")).toHaveTextContent("Settings");
-		await expect.element(header().getByText("Share")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("settings-page")).toBeVisible();
+		await expect.element(header().getByText("Share")).toBeInTheDocument();
 	});
 });
 

@@ -131,20 +131,22 @@ describe("settings host", () => {
 		await renderShell([settingsPlugin()]);
 		await page.getByTestId("nav-settings").click();
 		await page.getByTestId("settings-section-models").click();
-		await page.getByTestId("settings-back").click();
+		await page.getByTestId("settings-close").click();
+		await expect.element(page.getByTestId("settings-page")).not.toBeInTheDocument();
 
 		await page.getByTestId("nav-settings").click();
 
 		await expect.element(page.getByText("Model list")).toBeVisible();
 	});
 
-	it("leaves settings with Escape", async () => {
+	it("closes settings with Escape", async () => {
 		await renderShell([settingsPlugin()]);
 		await page.getByTestId("nav-settings").click();
 		await expect.element(page.getByTestId("settings-page")).toBeVisible();
 
 		await userEvent.keyboard("{Escape}");
 
+		await expect.element(page.getByTestId("settings-page")).not.toBeInTheDocument();
 		await expect.element(page.getByTestId("shell-home-empty")).toBeVisible();
 	});
 

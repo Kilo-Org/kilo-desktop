@@ -1,7 +1,10 @@
-import { useEffect, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useNavigate, useParams } from "@tanstack/react-router";
+import { XIcon } from "lucide-react";
 
 import { RenderContribution } from "@kilo-desktop/kernel/web";
+import { Button } from "@kilo-desktop/ui/components/button";
+import { Dialog, DialogClose, DialogContent } from "@kilo-desktop/ui/components/dialog";
 import {
 	Empty,
 	EmptyDescription,
@@ -21,49 +24,65 @@ import {
 	useSettingsSections,
 	writeLastSettingsSection,
 } from "./sections";
-
-// Esc belongs to these first: closing a dialog or menu, or editing a field.
-const OWNS_ESCAPE =
-	'select, [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
-const OPEN_OVERLAY =
-	'[data-slot="dialog-content"][data-open], [data-slot="alert-dialog-content"][data-open], [role="menu"], [role="listbox"]';
+import { SettingsSidebar } from "./SettingsSidebar";
 
 const selectComponent = (implementation: SettingsSectionImplementation) => implementation.component;
 
-/** Esc leaves Settings, like "Back to app", unless something on screen owns it. */
-function useEscapeLeavesSettings() {
-	const navigate = useNavigate();
-	useEffect(() => {
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== "Escape" || event.defaultPrevented) return;
-			if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-			const target = event.target;
-			if (target instanceof Element && target.closest(OWNS_ESCAPE)) return;
-			// An empty field has nothing to lose, so Esc still leaves.
-			const field = target instanceof Element ? target.closest("input, textarea") : null;
-			if (
-				(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) &&
-				field.value !== ""
-			) {
-				return;
-			}
-			if (document.querySelector(OPEN_OVERLAY)) return;
-			void navigate({ to: "/" });
-		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [navigate]);
-}
-
-/** The Settings content pane; section navigation lives in the sidebar. */
+/**
+ * Settings, a modal over the home view at `/settings/<section>`: the section
+ * rail on the left and the section on the right. It is the shared
+ * DialogContent, so it looks and dismisses like every other modal; closing
+ * animates out, then returns to "/".
+ */
 export function SettingsLayout() {
-	useEscapeLeavesSettings();
+	const navigate = useNavigate();
+	const popup = useRef<HTMLDivElement>(null);
+	const [open, setOpen] = useState(true);
+	// The modal paints and starts animating before the section renders.
+	const contentReady = useDeferredValue(true, false);
+
 	return (
-		<div className="flex min-h-0 min-w-0 flex-1 flex-col" data-qa-id="settings-page">
-			<div className="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-x-hidden overflow-y-auto p-6">
-				<Outlet />
-			</div>
-		</div>
+		<Dialog
+			open={open}
+			// Focus trap without Base UI's scroll lock: the shell never scrolls the document, and the
+			// lock rewrites <html>/<body> overflow, relaying out the whole app on open and close.
+			modal="trap-focus"
+			onOpenChange={(next) => {
+				if (next) return;
+				// Closing unmounts a focused field without a blur; blur first so commit-on-blur fields save.
+				const focused = document.activeElement;
+				if (focused instanceof HTMLElement && popup.current?.contains(focused)) focused.blur();
+				setOpen(false);
+			}}
+			onOpenChangeComplete={(next) => {
+				if (!next) void navigate({ to: "/" });
+			}}
+		>
+			<DialogContent
+				ref={popup}
+				initialFocus={popup}
+				aria-label="Settings"
+				showCloseButton={false}
+				data-qa-id="settings-modal"
+				className="top-[calc(50%+var(--shell-titlebar-height,2.5rem)/2)] flex h-[min(60rem,calc(100dvh-var(--shell-titlebar-height,2.5rem)-2rem))] w-[min(80rem,calc(100vw-2rem))] max-w-none gap-0 overflow-hidden p-0 sm:max-w-none"
+			>
+				<SettingsSidebar />
+				<div className="flex min-h-0 min-w-0 flex-1 flex-col" data-qa-id="settings-page">
+					<header className="flex h-12 shrink-0 items-center justify-end px-2">
+						<DialogClose
+							aria-label="Close settings"
+							data-qa-id="settings-close"
+							render={<Button variant="ghost" size="icon-sm" />}
+						>
+							<XIcon />
+						</DialogClose>
+					</header>
+					<div className="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-x-hidden overflow-y-auto px-6 pb-6">
+						{contentReady ? <Outlet /> : null}
+					</div>
+				</div>
+			</DialogContent>
+		</Dialog>
 	);
 }
 

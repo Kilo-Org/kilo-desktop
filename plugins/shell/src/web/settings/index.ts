@@ -21,7 +21,6 @@ import { PrivacySettings } from "./PrivacySettings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
 
 export { SettingsLanding, SettingsLayout, SettingsSectionRoute } from "./SettingsLayout";
-export { SettingsSidebar } from "./SettingsSidebar";
 
 /**
  * The settings area: the host (routes, layout and sidebar, exported for the

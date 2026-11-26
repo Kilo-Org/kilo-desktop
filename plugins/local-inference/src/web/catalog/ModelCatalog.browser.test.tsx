@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -52,7 +53,7 @@ async function renderCatalog(
 	capabilities: ModelCatalogCapabilities | undefined,
 	memoryTotalBytes = 24 * 1024 ** 3,
 	extraModels: ModelCatalogEntry[] = [],
-	onSelectModel: (model: ModelCatalogEntry) => void = () => undefined,
+	onSelectModel: (model: ModelCatalogEntry | undefined) => void = () => undefined,
 	containerWidth = "60rem",
 ) {
 	const host = await bootLocalInferenceHost({
@@ -103,7 +104,7 @@ async function renderCatalog(
 }
 
 describe("LocalModelCatalog", () => {
-	it("shows catalog models in a table", async () => {
+	it("lists catalog models as collapsible rows", async () => {
 		const { baseElement } = await renderCatalog(supportedCapabilities);
 		const screen = page.elementLocator(baseElement);
 		const table = screen.getByTestId("model-catalog-table");
@@ -112,11 +113,6 @@ describe("LocalModelCatalog", () => {
 		await expect
 			.element(screen.getByTestId("model-catalog-sort"))
 			.toHaveAccessibleName("Sort models: Newest");
-		expect([...baseElement.querySelectorAll("th")].map((header) => header.innerText)).toEqual([
-			"Model",
-			"Capabilities",
-			"Estimated performance",
-		]);
 		await expect.element(screen.getByText("Recommended Models")).toBeVisible();
 		await expect.element(screen.getByText("Chat & coding")).toBeVisible();
 		await expect.element(screen.getByText("Lightweight models")).toBeVisible();
@@ -238,7 +234,7 @@ describe("LocalModelCatalog", () => {
 			.toBeVisible();
 	});
 
-	it("uses two columns when the catalog pane is narrow", async () => {
+	it("hides capabilities when the catalog pane is narrow", async () => {
 		const { baseElement } = await renderCatalog(
 			supportedCapabilities,
 			32 * 1024 ** 3,
@@ -248,10 +244,10 @@ describe("LocalModelCatalog", () => {
 		);
 		const screen = page.elementLocator(baseElement);
 
-		await expect.element(screen.getByRole("columnheader", { name: "Performance" })).toBeVisible();
-		const capabilitiesHeader = baseElement.querySelectorAll("th")[1];
-		expect(capabilitiesHeader).toBeInstanceOf(HTMLElement);
-		expect(getComputedStyle(capabilitiesHeader as HTMLElement).display).toBe("none");
+		await expect.element(screen.getByTestId("model-catalog-select-qwen-3.8")).toBeInTheDocument();
+		await expect
+			.element(screen.getByTestId("model-catalog-capabilities-qwen-3.8"))
+			.not.toBeVisible();
 		const recommendationPerformance = baseElement.querySelector(
 			'[data-qa-id="recommended-model-qwen-3.8"] [data-slot="model-performance"]',
 		);
@@ -259,21 +255,50 @@ describe("LocalModelCatalog", () => {
 		expect(getComputedStyle(recommendationPerformance as HTMLElement).flexDirection).toBe("column");
 	});
 
-	it("selects a recommended model for its detail view", async () => {
-		const onSelectModel = vi.fn();
-		const { baseElement } = await renderCatalog(
-			supportedCapabilities,
-			32 * 1024 ** 3,
-			[recommendedCatalogModel],
-			onSelectModel,
+	it("jumps from a recommended model to its row, with its details open", async () => {
+		function Catalog() {
+			const [selected, setSelected] = useState<string>();
+			return (
+				<LocalModelCatalog
+					selectedModelId={selected}
+					onSelectModel={(model) => setSelected(model?.id)}
+					renderDetail={(model) => <p>{model.name} details</p>}
+				/>
+			);
+		}
+		const host = await bootLocalInferenceHost({
+			handlers: {
+				"catalog.list": async () => ({ models: [recommendedCatalogModel], total: 1 }),
+				"hardware.profile": async (): Promise<LocalInferenceHardwareProfile> => ({
+					name: "Apple M4 Pro",
+					kind: "unified-memory",
+					accelerator: "metal",
+					memoryTotalBytes: 32 * 1024 ** 3,
+					systemMemoryTotalBytes: 32 * 1024 ** 3,
+					memoryBandwidthGBps: 273,
+				}),
+			},
+		});
+		const { baseElement } = host.render(
+			<div style={{ width: "60rem" }}>
+				<Catalog />
+			</div>,
 		);
-		const recommendation = page
-			.elementLocator(baseElement)
-			.getByTestId("recommended-model-qwen-3.8");
+		const screen = page.elementLocator(baseElement);
+		const recommendation = screen.getByTestId("recommended-model-qwen-3.8");
+		// A jump link: it never shows as selected.
+		await expect.element(recommendation).not.toHaveAttribute("aria-pressed");
 
 		await recommendation.click();
 
-		expect(onSelectModel).toHaveBeenCalledWith(expect.objectContaining({ id: "qwen-3.8" }));
+		const row = screen.getByTestId("model-catalog-select-qwen-3.8");
+		await expect.element(row).toHaveAttribute("aria-expanded", "true");
+		await expect.element(screen.getByText(`${recommendedCatalogModel.name} details`)).toBeVisible();
+		await expect.element(recommendation).not.toHaveAttribute("aria-pressed");
+
+		// Again, it keeps the details open rather than closing them.
+		await recommendation.click();
+		await expect.element(row).toHaveAttribute("aria-expanded", "true");
 	});
 
 	it("handles catalog rows created before capabilities were added", async () => {
@@ -363,12 +388,14 @@ describe("LocalModelCatalog", () => {
 
 		await expect.element(table.getByText("Llama 3.1 8B Instruct")).toBeVisible();
 		await expect
-			.poll(() => baseElement.querySelector("tbody tr")?.textContent)
+			.poll(() => baseElement.querySelector('[data-qa-id^="model-catalog-item-"]')?.textContent)
 			.toContain("Llama 3.1 8B Instruct");
 
 		await screen.getByRole("button", { name: "Sort models: Newest" }).click();
 		await page.getByRole("menuitemradio", { name: "Fastest" }).click();
-		await expect.poll(() => baseElement.querySelector("tbody tr")?.textContent).toContain("gpt2");
+		await expect
+			.poll(() => baseElement.querySelector('[data-qa-id^="model-catalog-item-"]')?.textContent)
+			.toContain("gpt2");
 		await expect
 			.element(screen.getByTestId("model-catalog-sort"))
 			.toHaveAccessibleName("Sort models: Fastest");
@@ -403,7 +430,7 @@ describe("LocalModelCatalog", () => {
 			)
 			.toBe("recommended-model-qwen-3.8");
 		await expect
-			.poll(() => baseElement.querySelector("tbody tr")?.textContent)
+			.poll(() => baseElement.querySelector('[data-qa-id^="model-catalog-item-"]')?.textContent)
 			.toContain("Qwen3.8-27B");
 	});
 });

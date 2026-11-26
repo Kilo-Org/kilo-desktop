@@ -1,4 +1,4 @@
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
 	BinaryIcon,
@@ -25,9 +25,11 @@ import {
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
 } from "@kilo-desktop/ui/components/dropdown-menu";
-import { TableCell, TableRow } from "@kilo-desktop/ui/components/table";
+import { Collapsible, CollapsibleContent } from "@kilo-desktop/ui/components/collapsible";
+import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
+import { scrollIntoNearestView } from "@kilo-desktop/ui/lib/scroll-into-view";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type {
@@ -48,11 +50,10 @@ import {
 	ModelCatalogNoResults,
 	ModelCatalogSignIn,
 } from "./CatalogStates";
-import { catalogTableCellClassNames, ModelCatalogTableFrame } from "./ModelCatalogTableLayout";
-import { ModelIdentity } from "./ModelIdentity";
+import { ModelCatalogListFrame } from "./ModelCatalogListFrame";
 import { ModelPerformance } from "./ModelPerformance";
 import { ModelRecommendations } from "./ModelRecommendations";
-import { getPublisherDisplayName } from "./ModelPublisherIcon";
+import { getPublisherDisplayName, ModelPublisherIcon } from "./ModelPublisherIcon";
 import { catalogListQueryOptions } from "./catalog-query";
 import { localInferenceQueryOptions, useLocalInference } from "../local-inference";
 import { useCatalogAccess } from "./use-catalog-access";
@@ -78,12 +79,19 @@ const modelCapabilityIndicators = [
 	icon: LucideIcon;
 }>;
 
+/**
+ * The catalog: recommendations, then the searchable table. Choosing a model
+ * expands its row to show `renderDetail` beneath it; choosing it again (or
+ * `onSelectModel(undefined)`) collapses it.
+ */
 export function LocalModelCatalog({
 	onSelectModel,
 	selectedModelId,
+	renderDetail,
 }: {
-	onSelectModel: (model: ModelCatalogEntry) => void;
+	onSelectModel: (model: ModelCatalogEntry | undefined) => void;
 	selectedModelId?: string | undefined;
+	renderDetail?: ((model: ModelCatalogEntry) => ReactNode) | undefined;
 }) {
 	const client = useLocalInference();
 	const [search, setSearch] = useState("");
@@ -140,8 +148,12 @@ export function LocalModelCatalog({
 						<ModelRecommendations
 							models={catalog.data.models}
 							hardware={hardware.data}
-							onSelectModel={onSelectModel}
-							selectedModelId={selectedModelId}
+							onOpenModel={(model) => {
+								// The row it jumps to must be in the table.
+								setSearch("");
+								if (model.id === selectedModelId) scrollToModelRow(model.id);
+								else onSelectModel(model);
+							}}
 						/>
 					) : null}
 					<ModelCatalogTable
@@ -151,6 +163,7 @@ export function LocalModelCatalog({
 						onSearchChange={setSearch}
 						onSelectModel={onSelectModel}
 						selectedModelId={selectedModelId}
+						renderDetail={renderDetail}
 					/>
 				</>
 			)}
@@ -212,13 +225,15 @@ function ModelCatalogTable({
 	onSearchChange,
 	onSelectModel,
 	selectedModelId,
+	renderDetail,
 }: {
 	models: ModelCatalogEntry[];
 	hardware: LocalInferenceHardwareProfile | undefined;
 	search: string;
 	onSearchChange: (value: string) => void;
-	onSelectModel: (model: ModelCatalogEntry) => void;
+	onSelectModel: (model: ModelCatalogEntry | undefined) => void;
 	selectedModelId?: string | undefined;
+	renderDetail?: ((model: ModelCatalogEntry) => ReactNode) | undefined;
 }) {
 	const [sort, setSort] = useState<CatalogSort>(defaultCatalogSort);
 	const rows = sortCatalogModels(models, hardware, sort);
@@ -269,6 +284,7 @@ function ModelCatalogTable({
 				onClear={() => onSearchChange("")}
 				onSelectModel={onSelectModel}
 				selectedModelId={selectedModelId}
+				renderDetail={renderDetail}
 			/>
 		</div>
 	);
@@ -284,60 +300,115 @@ function ModelCatalogResults({
 	onClear,
 	onSelectModel,
 	selectedModelId,
+	renderDetail,
 }: {
 	rows: readonly CatalogModelEvaluation[];
 	hardware: LocalInferenceHardwareProfile | undefined;
 	onClear: () => void;
-	onSelectModel: (model: ModelCatalogEntry) => void;
+	onSelectModel: (model: ModelCatalogEntry | undefined) => void;
 	selectedModelId?: string | undefined;
+	renderDetail?: ((model: ModelCatalogEntry) => ReactNode) | undefined;
 }) {
 	return rows.length === 0 ? (
 		<ModelCatalogNoResults onClear={onClear} />
 	) : (
-		<ModelCatalogTableFrame data-qa-id="model-catalog-table">
-			{rows.map(({ model, compatibility }) => {
-				return (
-					<TableRow
-						key={model.id}
-						className={cn(
-							"focus-visible:bg-muted cursor-pointer focus-visible:outline-none",
-							model.id === selectedModelId && "bg-muted",
-						)}
-						tabIndex={0}
-						aria-selected={model.id === selectedModelId}
+		<ModelCatalogListFrame data-qa-id="model-catalog-table">
+			{rows.map(({ model, compatibility }) => (
+				<CatalogModelRow
+					key={model.id}
+					model={model}
+					expanded={model.id === selectedModelId}
+					onExpandedChange={(open) => onSelectModel(open ? model : undefined)}
+					detail={renderDetail}
+				>
+					<span className="hidden @xl:flex">
+						<ModelCapabilityIndicators
+							capabilities={model.capabilities}
+							modelId={model.id}
+							modelType={model.modelType}
+						/>
+					</span>
+					<ModelPerformance
+						compatibility={compatibility}
+						hasHardware={Boolean(hardware)}
+						hasQuantizations={hasRecommendationQuantization(model)}
+						fixedFitWidth
+						wrap
+					/>
+				</CatalogModelRow>
+			))}
+		</ModelCatalogListFrame>
+	);
+}
+
+function scrollToModelRow(modelId: string): void {
+	const row = document.querySelector(`[data-qa-id="model-catalog-item-${CSS.escape(modelId)}"]`);
+	if (row) scrollIntoNearestView(row, { margin: 16 });
+}
+
+/**
+ * One catalog model as a collapsible row, like the Local Model Server's model
+ * list: its summary, then its details beneath when expanded. Expanding it (a
+ * click, a recommendation, a link) scrolls it to the top so the details are
+ * in view.
+ */
+function CatalogModelRow({
+	model,
+	expanded,
+	onExpandedChange,
+	detail,
+	children,
+}: {
+	model: ModelCatalogEntry;
+	expanded: boolean;
+	onExpandedChange: (open: boolean) => void;
+	detail: ((model: ModelCatalogEntry) => ReactNode) | undefined;
+	/** The row's facts beside the toggle (capabilities, performance). */
+	children: ReactNode;
+}) {
+	const ref = useRef<HTMLLIElement>(null);
+	useEffect(() => {
+		if (expanded && ref.current) scrollIntoNearestView(ref.current, { margin: 16 });
+	}, [expanded]);
+	return (
+		<li ref={ref} className="min-w-0" data-qa-id={`model-catalog-item-${model.id}`}>
+			<Collapsible open={expanded && detail !== undefined} onOpenChange={onExpandedChange}>
+				<SummaryCard.Row>
+					<SummaryCard.Trigger
+						type="button"
 						aria-label={`View ${model.name} details`}
 						data-qa-id={`model-catalog-select-${model.id}`}
-						onClick={() => onSelectModel(model)}
-						onKeyDown={(event) => {
-							if (event.key === "Enter" || event.key === " ") {
-								event.preventDefault();
-								onSelectModel(model);
-							}
-						}}
 					>
-						<TableCell className={catalogTableCellClassNames.model}>
-							<ModelIdentity model={model} />
-						</TableCell>
-						<TableCell className={catalogTableCellClassNames.capabilities}>
-							<ModelCapabilityIndicators
-								capabilities={model.capabilities}
-								modelId={model.id}
-								modelType={model.modelType}
-							/>
-						</TableCell>
-						<TableCell className={catalogTableCellClassNames.performance}>
-							<ModelPerformance
-								compatibility={compatibility}
-								hasHardware={Boolean(hardware)}
-								hasQuantizations={hasRecommendationQuantization(model)}
-								fixedFitWidth
-								wrap
-							/>
-						</TableCell>
-					</TableRow>
-				);
-			})}
-		</ModelCatalogTableFrame>
+						<SummaryCard.Icon>
+							<ModelPublisherIcon publisher={model.publisher} size="lg" />
+						</SummaryCard.Icon>
+						<SummaryCard.Content>
+							<SummaryCard.Title>
+								<span className="truncate">{model.name}</span>
+							</SummaryCard.Title>
+							<SummaryCard.Description data-qa-id="model-publisher">
+								{getPublisherDisplayName(model.publisher)}
+							</SummaryCard.Description>
+						</SummaryCard.Content>
+					</SummaryCard.Trigger>
+					<SummaryCard.Actions className="gap-4">
+						{children}
+						<SummaryCard.Toggle label={`Toggle ${model.name} details`} open={expanded} />
+					</SummaryCard.Actions>
+				</SummaryCard.Row>
+				{detail ? (
+					<CollapsibleContent>
+						<section
+							aria-label="Model details"
+							className="border-border bg-background/60 border-t p-4"
+							data-qa-id="model-catalog-detail-section"
+						>
+							{expanded ? detail(model) : null}
+						</section>
+					</CollapsibleContent>
+				) : null}
+			</Collapsible>
+		</li>
 	);
 }
 

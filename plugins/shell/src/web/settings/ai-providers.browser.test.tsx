@@ -68,10 +68,11 @@ describe("AI Providers settings", () => {
 		const panels = page.getByTestId("ai-provider-panels");
 		await expect.element(panels.getByText("Local model server")).toBeVisible();
 		await expect.element(panels.getByText("Acme Gateway")).toBeVisible();
-		// As origin: "Add AI Provider" sits in the page header, and the panels
-		// are the first rows of the one providers panel, not a card above it.
-		const header = page.getByTestId("settings-section-heading").element().closest("header")!;
-		expect(header.contains(page.getByTestId("kilo-providers-add-provider").element())).toBe(true);
+		// As origin: "Add AI Provider" is the page's action, and the panels are
+		// the first rows of the one providers panel, not a card above it.
+		await expect
+			.element(page.getByTestId("settings-section-actions"))
+			.toContainElement(page.getByTestId("kilo-providers-add-provider").element());
 		const inventory = page.getByTestId("kilo-providers-inventory").element();
 		expect(inventory.firstElementChild).toBe(panels.element());
 	});

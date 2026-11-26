@@ -21,7 +21,10 @@ import { ProviderIcon } from "@kilo-desktop/ui/components/provider-icon";
 import { Skeleton, SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SettingsPageHeader,
+	useSettingsTarget,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
 import { AddProviderDialog } from "./AddProviderDialog";
@@ -310,8 +313,11 @@ function ListShell({
 	action?: ReactNode;
 	children?: ReactNode;
 }) {
+	// The page's first control is Add AI Provider, which a jump to the setting focuses.
+	const addTarget = useSettingsTarget("kilo.shell/add-ai-provider");
 	return (
 		<div
+			{...addTarget}
 			className="flex min-w-0 flex-col gap-6"
 			data-qa-id="kilo-providers-page"
 			data-state={state}

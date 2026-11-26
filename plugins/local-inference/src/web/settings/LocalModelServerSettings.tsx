@@ -28,7 +28,6 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@kilo-desktop/ui/components/alert-dialog";
-import { Dialog, DialogContent } from "@kilo-desktop/ui/components/dialog";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -52,8 +51,6 @@ import {
 	InputGroupAddon,
 	InputGroupInput,
 } from "@kilo-desktop/ui/components/input-group";
-import { ScrollArea } from "@kilo-desktop/ui/components/scroll-area";
-import { Separator } from "@kilo-desktop/ui/components/separator";
 import { Skeleton } from "@kilo-desktop/ui/components/skeleton";
 import { Switch } from "@kilo-desktop/ui/components/switch";
 import { cn } from "@kilo-desktop/ui/lib/utils";
@@ -78,9 +75,8 @@ import {
 	usePathForFile,
 	useTrack,
 } from "../local-inference";
-import { LocalModelCatalog } from "../catalog/ModelCatalog";
-import { ModelCatalogDialogHeader } from "../catalog/ModelCatalogAccess";
-import { ModelDetailPane, ModelDetailSkeleton } from "../catalog/ModelDetailPane";
+import { ModelCatalogView } from "../catalog/ModelCatalogView";
+import { ModelDetailPane } from "../catalog/ModelDetailPane";
 import { catalogListQueryOptions } from "../catalog/catalog-query";
 import { CatalogAccessBoundary, useCatalogAccess } from "../catalog/use-catalog-access";
 import {
@@ -108,21 +104,23 @@ import {
 	type ServerStatusPresentation,
 } from "../server/server-status-presentation";
 
-const interactiveScrollbarClassName =
-	"[&_[data-slot=scroll-area-scrollbar]]:opacity-0 hover:[&_[data-slot=scroll-area-scrollbar]]:opacity-100 focus-within:[&_[data-slot=scroll-area-scrollbar]]:opacity-100";
+const EMPTY_SEARCH: Readonly<Record<string, string>> = {};
 
-/** The catalog model a `model-catalog` deep link opened (`?catalogModel=`). */
-function useCatalogModelId(): string | undefined {
+/**
+ * This window's search parameters. The catalog is a drill-down of this page:
+ * `?view=catalog` shows it and `?catalogModel=<id>` (also what a
+ * `model-catalog` deep link sets) selects a model in it.
+ */
+function useWindowSearch(): Readonly<Record<string, string>> {
 	const windowId = useKernel().window.id;
-	return useDomainObjectState(
-		Navigation,
-		(state) => state.windows[windowId]?.search["catalogModel"] || undefined,
+	return (
+		useDomainObjectState(Navigation, (state) => state.windows[windowId]?.search) ?? EMPTY_SEARCH
 	);
 }
 
 /**
  * The Model Catalog stays hidden behind the `local-model-catalog` flag.
- * Off by default: no "From catalog" entry, deep links stay inert, and the catalog dialog never opens.
+ * Off by default: no "From catalog" entry, and catalog links show the page itself.
  */
 export function LocalModelServerSettings() {
 	return (
@@ -206,11 +204,10 @@ function LocalModelServerSettingsContent() {
 	const catalogEnabled = useFlag(MODEL_CATALOG_FLAG);
 	const modelFileInput = useRef<HTMLInputElement>(null);
 	const modelSaveQueue = useRef<Promise<void> | null>(null);
-	const [catalogOpen, setCatalogOpen] = useState(false);
-	const [catalogModel, setCatalogModel] = useState<ModelCatalogEntry>();
-	const catalogModelId = useCatalogModelId();
-	const [appliedCatalogModelId, setAppliedCatalogModelId] = useState<string>();
-	const [openedCatalogLink, setOpenedCatalogLink] = useState<string>();
+	const search = useWindowSearch();
+	const catalogModelId = catalogEnabled ? search["catalogModel"] || undefined : undefined;
+	const catalogOpen =
+		catalogEnabled && (search["view"] === "catalog" || catalogModelId !== undefined);
 	const [expandedModelIds, setExpandedModelIds] = useState<ReadonlySet<string>>(() => new Set());
 	const [lastExpandedModelId, setLastExpandedModelId] = useState<string>();
 	const [modelSearch, setModelSearch] = useState("");
@@ -258,29 +255,20 @@ function LocalModelServerSettingsContent() {
 		invalidates: ["listModels", "status"],
 	});
 
+	/** Moves through the catalog by URL, so back returns to where the user was. */
+	function showCatalog(params: {
+		readonly view?: "catalog";
+		readonly catalogModel?: string;
+	}): void {
+		const { view: _view, catalogModel: _model, ...rest } = search;
+		const path = navigation?.getState().windows[windowId]?.path ?? "/settings/local-model-server";
+		void navigation?.methods
+			.navigate({ path, search: { ...rest, ...params } })
+			.catch(() => undefined);
+	}
 	function openCatalog(model?: ModelCatalogEntry): void {
 		if (!catalogEnabled) return;
-		setCatalogModel(model);
-		setCatalogOpen(true);
-	}
-
-	const catalogLink = catalogEnabled ? catalogModelId : undefined;
-	if (openedCatalogLink !== catalogLink) {
-		setOpenedCatalogLink(catalogLink);
-		if (catalogLink) setCatalogOpen(true);
-	}
-
-	// Apply a catalogModel deep link during render, in the same pass where
-	// catalog metadata arrives: the details skeleton hands straight over to the
-	// pane with no commit in between where the pane unmounts. Each link id is
-	// applied once so the user can then browse to other models.
-	if (appliedCatalogModelId !== catalogModelId) {
-		if (!catalogModelId) {
-			setAppliedCatalogModelId(undefined);
-		} else if (catalogMetadata.data) {
-			setAppliedCatalogModelId(catalogModelId);
-			setCatalogModel(catalogMetadata.data.models.find((model) => model.id === catalogModelId));
-		}
+		showCatalog({ view: "catalog", ...(model ? { catalogModel: model.id } : {}) });
 	}
 
 	const serverStatus = status.data?.status;
@@ -325,8 +313,6 @@ function LocalModelServerSettingsContent() {
 	const catalogModels = new Map(
 		catalogMetadata.data?.models.map((model) => [model.id, model] as const) ?? [],
 	);
-	const resolvingCatalogModelLink = catalogModelId !== undefined && catalogMetadata.isPending;
-	const catalogDetailOpen = catalogModel !== undefined || resolvingCatalogModelLink;
 	const catalogDownloadRows = catalogDownloads.data ?? [];
 	const addedCatalogArtifacts = new Map(
 		modelRows.flatMap((model) =>
@@ -405,6 +391,68 @@ function LocalModelServerSettingsContent() {
 		);
 		modelSaveQueue.current = save.catch(() => undefined);
 	};
+
+	const deleteDialog = (
+		<AlertDialog
+			open={modelPendingDeletion !== undefined}
+			onOpenChange={(open) => {
+				if (!open && !removeModel.isPending) setModelPendingDeletion(undefined);
+			}}
+		>
+			<AlertDialogContent data-qa-id="local-model-delete-dialog">
+				<AlertDialogHeader>
+					<AlertDialogTitle>Delete downloaded model?</AlertDialogTitle>
+					<AlertDialogDescription>
+						This permanently deletes{" "}
+						{modelPendingDeletion ? modelDisplayName(modelPendingDeletion) : "this model"}
+						{modelPendingDeletion?.sizeBytes
+							? ` (${formatFileSize(modelPendingDeletion.sizeBytes)})`
+							: ""}{" "}
+						from this computer. You can download it again later.
+					</AlertDialogDescription>
+					{removeModel.error ? <FieldError>{removeModel.error.message}</FieldError> : null}
+				</AlertDialogHeader>
+				<AlertDialogFooter>
+					<AlertDialogCancel disabled={removeModel.isPending}>Cancel</AlertDialogCancel>
+					<AlertDialogAction
+						variant="destructive"
+						disabled={removeModel.isPending}
+						data-qa-id="local-model-delete-confirm"
+						onClick={deleteModel}
+					>
+						{removeModel.isPending ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
+						{removeModel.isPending ? "Deleting…" : "Delete file"}
+					</AlertDialogAction>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
+	);
+
+	if (catalogOpen) {
+		return (
+			<>
+				<ModelCatalogView
+					selectedModelId={catalogModelId}
+					onBack={() => showCatalog({})}
+					onSelectModel={(model) =>
+						showCatalog({ view: "catalog", ...(model ? { catalogModel: model.id } : {}) })
+					}
+					renderDetail={(model) => (
+						<ModelDetailPane
+							model={model}
+							hardware={catalogHardware.data}
+							downloads={catalogDownloadRows}
+							addedCatalogArtifacts={addedCatalogArtifacts}
+							onStartDownload={startCatalogDownload}
+							onCancelDownload={cancelCatalogDownload}
+							onDeleteModel={requestModelDeletion}
+						/>
+					)}
+				/>
+				{deleteDialog}
+			</>
+		);
+	}
 
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="local-model-server-page">
@@ -632,112 +680,7 @@ function LocalModelServerSettingsContent() {
 					</div>
 				</FieldSet>
 			</div>
-			<Dialog
-				open={catalogOpen}
-				onOpenChange={(open) => {
-					setCatalogOpen(open);
-					if (!open) {
-						setCatalogModel(undefined);
-						const location = navigation?.getState().windows[windowId];
-						if (location && typeof location.search["catalogModel"] === "string") {
-							const { catalogModel: _ignored, ...search } = location.search;
-							void navigation?.methods
-								.navigate({ path: location.path, search })
-								.catch(() => undefined);
-						}
-					}
-				}}
-			>
-				<DialogContent
-					className="h-[min(48rem,calc(100dvh-4rem))] grid-rows-[minmax(0,1fr)] overflow-hidden sm:w-[calc(100%-4rem)] sm:max-w-6xl"
-					data-qa-id="local-model-catalog-dialog"
-				>
-					<div
-						className={cn(
-							"-m-4 grid min-h-0",
-							catalogDetailOpen
-								? "grid-cols-[minmax(0,3fr)_auto_minmax(22rem,2fr)]"
-								: "grid-cols-[minmax(0,1fr)]",
-						)}
-					>
-						<div className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
-							<ModelCatalogDialogHeader />
-							<ScrollArea
-								className={cn(
-									"min-h-0 min-w-0 [&_[data-slot=scroll-area-viewport]]:scroll-fade-y [&_[data-slot=scroll-area-viewport]]:overflow-x-hidden",
-									// Let the catalog fill the pane so full-pane states (sign-in,
-									// error, empty) can center vertically.
-									"[&_[data-slot=scroll-area-viewport]>div]:flex [&_[data-slot=scroll-area-viewport]>div]:min-h-full [&_[data-slot=scroll-area-viewport]>div]:flex-col",
-									interactiveScrollbarClassName,
-								)}
-								data-qa-id="model-catalog-pane"
-							>
-								<div className="flex w-full min-w-0 flex-1 flex-col overflow-x-hidden px-4 pr-3 pb-4">
-									<LocalModelCatalog
-										onSelectModel={setCatalogModel}
-										selectedModelId={catalogModel?.id}
-									/>
-								</div>
-							</ScrollArea>
-						</div>
-						{catalogDetailOpen ? (
-							<>
-								<Separator orientation="vertical" />
-								<section className="bg-background/60 min-h-0 min-w-0" aria-label="Model details">
-									{catalogModel ? (
-										<ModelDetailPane
-											model={catalogModel}
-											hardware={catalogHardware.data}
-											downloads={catalogDownloadRows}
-											addedCatalogArtifacts={addedCatalogArtifacts}
-											onStartDownload={startCatalogDownload}
-											onCancelDownload={cancelCatalogDownload}
-											onDeleteModel={requestModelDeletion}
-										/>
-									) : (
-										<ModelDetailSkeleton />
-									)}
-								</section>
-							</>
-						) : null}
-					</div>
-				</DialogContent>
-			</Dialog>
-			<AlertDialog
-				open={modelPendingDeletion !== undefined}
-				onOpenChange={(open) => {
-					if (!open && !removeModel.isPending) setModelPendingDeletion(undefined);
-				}}
-			>
-				<AlertDialogContent data-qa-id="local-model-delete-dialog">
-					<AlertDialogHeader>
-						<AlertDialogTitle>Delete downloaded model?</AlertDialogTitle>
-						<AlertDialogDescription>
-							This permanently deletes{" "}
-							{modelPendingDeletion ? modelDisplayName(modelPendingDeletion) : "this model"}
-							{modelPendingDeletion?.sizeBytes
-								? ` (${formatFileSize(modelPendingDeletion.sizeBytes)})`
-								: ""}{" "}
-							from this computer. You can download it again later.
-						</AlertDialogDescription>
-						{removeModel.error ? <FieldError>{removeModel.error.message}</FieldError> : null}
-					</AlertDialogHeader>
-					<AlertDialogFooter>
-						<AlertDialogCancel disabled={removeModel.isPending}>Cancel</AlertDialogCancel>
-						<AlertDialogAction
-							variant="destructive"
-							disabled={removeModel.isPending}
-							data-qa-id="local-model-delete-confirm"
-							onClick={deleteModel}
-						>
-							{removeModel.isPending ? (
-								<Spinner data-icon="inline-start" aria-hidden="true" />
-							) : null}
-							{removeModel.isPending ? "Deleting…" : "Delete file"}
-						</AlertDialogAction>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			</AlertDialog>
+			{deleteDialog}
 		</div>
 	);
 }

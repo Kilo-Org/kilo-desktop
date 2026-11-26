@@ -18,6 +18,7 @@ import { AccountSettings } from "./AccountSettings";
 import { AiProvidersSettings } from "./AiProvidersSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { PrivacySettings } from "./PrivacySettings";
+import { registerShortcutSettings } from "./shortcut-settings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
 
 export { SettingsLanding, SettingsLayout, SettingsSectionRoute } from "./SettingsLayout";
@@ -38,4 +39,5 @@ export function activateSettings(sdk: PluginSdk): void {
 	section("privacy", PrivacySettings, ShieldIcon);
 	section("ai-providers", AiProvidersSettings, CpuIcon);
 	sdk.extensions.implement(AboutSection, "support", AboutSupportSection);
+	registerShortcutSettings(sdk);
 }

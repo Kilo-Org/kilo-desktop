@@ -1,14 +1,20 @@
-import { useAuiState, useThreadViewport, type ThreadMessage } from "@assistant-ui/react";
+import { useThreadViewport } from "@assistant-ui/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 import { useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import { useChatStore, useHiddenMessages } from "../runtime/store/hooks";
+import {
+	useChatStore,
+	useOlderHistory,
+	useRevertBoundary,
+	useSessionMessages,
+} from "../runtime/store/hooks";
 import { useThreadSessionId } from "../runtime/use-optional-opencode-runtime-extras";
 import { ConversationMap, type ConversationMapEntry } from "./conversation-map";
-import { cleanLines, describeTurnText, storedTurnEntries } from "./conversation-map-turns";
+import { storedTurnEntries, storedTurnOwners } from "../timeline/conversation-map-turns";
+import { shownMessages } from "../timeline/timeline-rows";
 
 /**
  * A message scrolled to the top of the viewport lands a fraction of a pixel
@@ -56,109 +62,19 @@ const gutterOf = (viewport: HTMLElement): Gutter => {
 const offsetOf = (element: HTMLElement, viewport: HTMLElement) =>
 	element.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
 
-const textOf = (message: ThreadMessage) =>
-	message.content
-		.map((part) => (part.type === "text" ? part.text : ""))
-		.join("\n")
-		.trim();
-
-const labelOf = (message: ThreadMessage) => {
-	const parts = [...message.content];
-	const tools = parts.flatMap((part) => (part.type === "tool-call" ? [part.toolName] : []));
-	if (tools.length === 1) return tools[0]!;
-	if (tools.length > 1) return `${tools.length} tool calls`;
-	if (parts.some((part) => part.type === "reasoning")) return "Reasoning";
-
-	// A composer submission carries its files in `attachments` and leaves
-	// `content` empty, so both places decide an attachment-only turn's label.
-	const carriers = [...parts, ...(message.attachments ?? [])];
-	if (carriers.some((carrier) => carrier.type === "image")) return "Image";
-	if (carriers.some((carrier) => carrier.type === "file")) return "File";
-	if (carriers.length > 0) return "Attachment";
-	return message.role === "user" ? "Message" : "Response";
-};
-
-const linesOf = (message: ThreadMessage) => cleanLines(textOf(message));
-
-/** A user message and the assistant messages answering it. */
-type Turn = {
-	head: ThreadMessage;
-	members: ThreadMessage[];
-};
-
-const groupIntoTurns = (messages: readonly ThreadMessage[]) => {
-	const turns: Turn[] = [];
-	for (const message of messages) {
-		if (message.role !== "user" && message.role !== "assistant") continue;
-
-		const current = turns.at(-1);
-		if (message.role === "user" || !current) {
-			turns.push({ head: message, members: [message] });
-			continue;
-		}
-		current.members.push(message);
-	}
-	return turns;
-};
-
-const describeTurn = ({ head, members }: Turn): ConversationMapEntry => {
-	const answer = members.find((member) => member !== head && textOf(member));
-	return describeTurnText(
-		head.id,
-		linesOf(head),
-		answer ? linesOf(answer) : undefined,
-		labelOf(head),
-	);
-};
-
-const sameEntry = (left: ConversationMapEntry, right: ConversationMapEntry) =>
-	left.id === right.id && left.title === right.title && left.preview === right.preview;
-
-const sameMembers = (left: readonly ThreadMessage[], right: readonly ThreadMessage[]) =>
-	left.length === right.length && left.every((member, index) => member === right[index]);
-
-/*
- * A streamed token gives the thread a new messages array while every settled
- * message keeps its object, so a turn's entry is kept while its messages are
- * unchanged, and while what it shows is: describing every turn on every
- * token would cost the whole conversation's text per token.
- */
-const describedTurns = new WeakMap<
-	ThreadMessage,
-	{ members: readonly ThreadMessage[]; entry: ConversationMapEntry }
->();
-
-const describeTurnOnce = (turn: Turn): ConversationMapEntry => {
-	const cached = describedTurns.get(turn.head);
-	if (cached && sameMembers(cached.members, turn.members)) return cached.entry;
-	const described = describeTurn(turn);
-	const entry = cached && sameEntry(cached.entry, described) ? cached.entry : described;
-	describedTurns.set(turn.head, { members: [...turn.members], entry });
-	return entry;
-};
-
 const sameEntries = (
 	previous: readonly ConversationMapEntry[],
 	next: readonly ConversationMapEntry[],
 ) => previous.length === next.length && previous.every((entry, index) => entry === next[index]);
 
-/** Which turn each message belongs to, so a message in view marks its turn. */
-function turnOwners(turns: ReturnType<typeof groupIntoTurns>): ReadonlyMap<string, string> {
-	const owners = new Map<string, string>();
-	for (const turn of turns) {
-		for (const member of turn.members) owners.set(member.id, turn.head.id);
-	}
-	return owners;
-}
-
 /**
  * The conversation map docked to the thread viewport's edge: one tick per user
  * turn of the whole loaded history, from the second turn on, that marks the
  * turn being read and those in view and scrolls to a turn when clicked.
- * Turns the transcript doesn't show yet (older ones the store read in the
- * background) are described from the stored messages; clicking one shows the
- * history down to it first. Hidden in panes too narrow to leave room beside
- * the message column.
+ * Every turn is described from the session's stored messages, including
+ * those the transcript doesn't show yet (older ones the store read in the
+ * background); clicking one of those shows the history down to it first.
+ * Hidden in panes too narrow to leave room beside the message column.
  */
 export function ConversationMapRail({
 	side = "left",
@@ -167,7 +83,6 @@ export function ConversationMapRail({
 	side?: "left" | "right";
 	className?: string;
 }) {
-	const messages = useAuiState((s) => s.thread.messages);
 	const viewport = useThreadViewport((s) => s.element.viewport);
 	const viewportHeight = useThreadViewport((s) => s.height.viewport);
 	const [activeId, setActiveId] = useState<string | undefined>(undefined);
@@ -177,12 +92,15 @@ export function ConversationMapRail({
 
 	const sessionId = useThreadSessionId();
 	const store = useChatStore();
-	const hiddenMessages = useHiddenMessages(sessionId);
-	const turns = groupIntoTurns(messages);
-	const describedEntries = [...storedTurnEntries(hiddenMessages), ...turns.map(describeTurnOnce)];
-	const turnKey = turns.map((turn) => turn.head.id).join(" ");
-	const turnOf = turnOwners(turns);
-	const entries = useStableValue(describedEntries, sameEntries);
+	const messages = shownMessages({
+		messages: useSessionMessages(sessionId),
+		revertBoundary: useRevertBoundary(sessionId),
+	});
+	const entries = useStableValue(storedTurnEntries(messages), sameEntries);
+	// What the transcript renders changes with the turns and with how many
+	// stay hidden; the map's entries cover the hidden ones too.
+	const shownKey = `${useOlderHistory(sessionId).hidden} ${entries.map((entry) => entry.id).join(" ")}`;
+	const turnOf = storedTurnOwners(messages);
 	const turnOfRef = useLatestRef(turnOf);
 
 	useEffect(() => {
@@ -254,8 +172,8 @@ export function ConversationMapRail({
 	}, [viewport, turnOfRef]);
 
 	// New or removed turns move the reading line's turn without a scroll or resize.
-	const remeasureTurns = useEffectEvent((_turnKey: string) => scheduleRef.current?.());
-	useEffect(() => remeasureTurns(turnKey), [turnKey]);
+	const remeasureTurns = useEffectEvent((_shownKey: string) => scheduleRef.current?.());
+	useEffect(() => remeasureTurns(shownKey), [shownKey]);
 
 	// Switching between overlay and classic scrollbars resizes the content box,
 	// so the observer also catches a gutter that appears or disappears.
@@ -291,13 +209,18 @@ export function ConversationMapRail({
 	// transcript growing) has run, and at once, as a smooth scroll across the
 	// newly shown history would mount every message it passes.
 	const pendingScrollRef = useRef<string | undefined>(undefined);
-	const scrollToRevealed = useEffectEvent((_turnKey: string) => {
+	const scrollToRevealed = useEffectEvent((_shownKey: string) => {
 		const id = pendingScrollRef.current;
-		if (!id || !turnOfRef.current.has(id)) return;
-		pendingScrollRef.current = undefined;
-		requestAnimationFrame(() => requestAnimationFrame(() => scrollToMessage(id, "instant")));
+		if (!id) return;
+		requestAnimationFrame(() =>
+			requestAnimationFrame(() => {
+				if (pendingScrollRef.current === id && scrollToMessage(id, "instant")) {
+					pendingScrollRef.current = undefined;
+				}
+			}),
+		);
 	});
-	useEffect(() => scrollToRevealed(turnKey), [turnKey]);
+	useEffect(() => scrollToRevealed(shownKey), [shownKey]);
 
 	const select = (id: string) => {
 		if (scrollToMessage(id)) return;

@@ -66,6 +66,10 @@ function useSessionSlice<T>(
 export const useSessionMessages = (sessionId: string | null | undefined): Transcript =>
 	useSessionSlice(sessionId, (session) => session.messages, NO_MESSAGES);
 
+/** The message a staged revert would remove from on (it and everything after), if one is staged. */
+export const useRevertBoundary = (sessionId: string | null | undefined): string | undefined =>
+	useSessionSlice(sessionId, (session) => session.info?.revert?.messageID, undefined);
+
 /** Whether the session is loaded, running, and has older messages to load. */
 export const useSessionStatus = (sessionId: string | null | undefined): SessionStatus =>
 	useSessionSlice(sessionId, (session) => session.status, NO_STATUS);

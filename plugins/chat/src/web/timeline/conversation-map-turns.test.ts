@@ -1,7 +1,26 @@
 import { describe, expect, it } from "vitest";
 
 import { assistant, text, tool, user } from "../runtime/store/test-fixtures";
-import { storedTurnEntries } from "./conversation-map-turns";
+import { storedTurnEntries, storedTurnOwners } from "./conversation-map-turns";
+
+describe("storedTurnOwners", () => {
+	it("maps every prompt and step to its turn's head, the history's first steps to their own", () => {
+		const messages = [
+			assistant("msg_0", [text("Earlier")]),
+			user("msg_1", "Ask"),
+			assistant("msg_2", [tool("call_1", "read")]),
+			assistant("msg_3", [text("Answer")]),
+		];
+
+		expect([...storedTurnOwners(messages)]).toEqual([
+			["msg_0", "msg_0"],
+			["msg_1", "msg_1"],
+			["msg_2", "msg_1"],
+			["msg_3", "msg_1"],
+		]);
+		expect(storedTurnOwners(messages)).toBe(storedTurnOwners(messages));
+	});
+});
 
 describe("storedTurnEntries", () => {
 	it("names each prompt's turn by what it asked and previews what it answered", () => {

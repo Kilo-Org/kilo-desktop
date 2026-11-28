@@ -1,6 +1,6 @@
 import type { SessionMessageInfo } from "@kilocode/client";
 
-import type { ConversationMapEntry } from "./conversation-map";
+import type { ConversationMapEntry } from "../thread/conversation-map";
 
 export const TITLE_LENGTH = 72;
 export const PREVIEW_LENGTH = 240;
@@ -94,13 +94,7 @@ const describeStoredTurn = ({ head, answers }: StoredTurn): ConversationMapEntry
 	return entry;
 };
 
-/**
- * The map entries of messages the transcript doesn't show yet, straight from
- * the stored v2 messages (assistant-ui never sees them): one per prompt, as
- * the shown turns are described. Steps that answer no prompt (the history's
- * first) make a turn of their own, as they do in the transcript.
- */
-export function storedTurnEntries(messages: readonly SessionMessageInfo[]): ConversationMapEntry[] {
+function storedTurns(messages: readonly SessionMessageInfo[]): StoredTurn[] {
 	const turns: StoredTurn[] = [];
 	for (const message of messages) {
 		if (message.type === "user") {
@@ -111,5 +105,33 @@ export function storedTurnEntries(messages: readonly SessionMessageInfo[]): Conv
 			else turns.push({ head: message, answers: [] });
 		}
 	}
-	return turns.map(describeStoredTurn);
+	return turns;
 }
+
+/**
+ * The conversation map's entries for a session's whole loaded history,
+ * straight from its stored v2 messages, whether the transcript shows them
+ * yet or not: one per prompt, named by what it asked. Steps that answer no
+ * prompt (the history's first) make a turn of their own, as they do in the
+ * transcript. A turn's entry keeps its identity while its messages do.
+ */
+export function storedTurnEntries(messages: readonly SessionMessageInfo[]): ConversationMapEntry[] {
+	return storedTurns(messages).map(describeStoredTurn);
+}
+
+/** Which turn each message belongs to (by its head's id), so a message in view marks its turn. */
+export function storedTurnOwners(
+	messages: readonly SessionMessageInfo[],
+): ReadonlyMap<string, string> {
+	const cached = turnOwners.get(messages);
+	if (cached) return cached;
+	const owners = new Map<string, string>();
+	for (const { head, answers } of storedTurns(messages)) {
+		owners.set(head.id, head.id);
+		for (const answer of answers) owners.set(answer.id, head.id);
+	}
+	turnOwners.set(messages, owners);
+	return owners;
+}
+
+const turnOwners = new WeakMap<readonly SessionMessageInfo[], ReadonlyMap<string, string>>();

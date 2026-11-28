@@ -1,6 +1,10 @@
 import { parseDiffFromFile, type FileDiffMetadata } from "@pierre/diffs";
 
-import type { FileDiffInfo, SessionMessageInfo } from "@kilocode/client";
+import type {
+	FileDiffInfo,
+	SessionMessageAssistantTool,
+	SessionMessageInfo,
+} from "@kilocode/client";
 
 import { findOpenCodeTool, openCodeToolMetadata } from "./opencode-tool";
 import type { ActivityPart } from "./tool-categories";
@@ -112,15 +116,36 @@ export const getPartDiffStats = (
 ): FileDiffStats | null => {
 	if (part.type !== "tool-call" || !part.toolName) return null;
 	if (part.status?.type === "running") return null;
-	const toolName = part.toolName.toLowerCase();
+	const toolCallId = typeof part.toolCallId === "string" ? part.toolCallId : "";
+	return diffStatsFor(
+		part.toolName,
+		(part.args ?? undefined) as Record<string, unknown> | undefined,
+		() => (toolCallId ? getToolFileDiffs(opencodeMessages, toolCallId) : []),
+	);
+};
+
+/** Line-change stats for a settled v2 tool call; null while it runs or for non-mutation tools. */
+export const getToolDiffStats = (tool: SessionMessageAssistantTool): FileDiffStats | null => {
+	if (tool.state.status === "streaming" || tool.state.status === "running") return null;
+	const input = tool.state.input;
+	return diffStatsFor(tool.name, input, () => {
+		const files = openCodeToolMetadata(tool)?.files;
+		return Array.isArray(files) ? files.filter(isFileDiffInfo) : [];
+	});
+};
+
+function diffStatsFor(
+	name: string,
+	args: Record<string, unknown> | undefined,
+	fileDiffs: () => readonly FileDiffInfo[],
+): FileDiffStats | null {
+	const toolName = name.toLowerCase();
 	const isPatch = toolName === "patch";
 	const isEdit = toolName === "edit" || toolName === "notebook_edit";
 	const isWrite = toolName === "write";
 	if (!isPatch && !isEdit && !isWrite) return null;
-	const args = (part.args ?? undefined) as Record<string, unknown> | undefined;
 
-	const toolCallId = typeof part.toolCallId === "string" ? part.toolCallId : "";
-	const files = toolCallId ? getToolFileDiffs(opencodeMessages, toolCallId) : [];
+	const files = fileDiffs();
 	if (files.length > 0) {
 		return {
 			added: files.reduce((sum, file) => sum + file.additions, 0),
@@ -150,7 +175,7 @@ export const getPartDiffStats = (
 			{ name: "edit", contents: newString ?? "" },
 		),
 	]);
-};
+}
 
 /** Aggregate line-change stats across a tool group's file-mutation parts. */
 export const getGroupDiffStats = (

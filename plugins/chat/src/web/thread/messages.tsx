@@ -86,11 +86,7 @@ import { activityKindFromGroupKey, isDelegationTool } from "../tools/tool-catego
 import { ToolCallSignInGate } from "../tools/tool-sign-in-card";
 import { ToolCallFallback } from "../tools/tool-ui-inline";
 import { TurnWorkFoldContext } from "../tools/turn-work-fold-context";
-import {
-	assistantWorkingIndicatorMode,
-	messageHasInFlightActivity,
-	openCodeTextIsStreaming,
-} from "./assistant-working-indicator-mode";
+import { turnPhaseOf, viewTurnPhase } from "../timeline/turn-phase-machine";
 import { UserMessageAttachments } from "./attachment";
 import { displayChatError, isKiloSignInError, messageErrorText } from "./chat-error";
 import { MarkdownText } from "./markdown-text";
@@ -396,10 +392,7 @@ const AssistantMessage: FC = () => {
 	const pendingInteractions = usePendingInteractions();
 	const pendingUserInteractions =
 		pendingInteractions.questions.length + pendingInteractions.permissions.length;
-	const hasInFlightActivity = useAuiState((s) => messageHasInFlightActivity(s.message.parts));
-	const isStreamingText = useAuiState((s) =>
-		openCodeTextIsStreaming(openCodeMessagesOf(s.message.metadata)),
-	);
+	const turnMessages = useAuiState((s) => openCodeMessagesOf(s.message.metadata));
 	const hasRenderablePart = useAuiState((s) =>
 		s.message.parts.some(
 			(part) =>
@@ -534,12 +527,14 @@ const AssistantMessage: FC = () => {
 						<AssistantWorkingIndicator
 							overlay={hasRenderablePart}
 							active={
-								assistantWorkingIndicatorMode({
-									pendingUserInteractions,
-									hasInFlightActivity,
-									isStreamingText,
-									hasActiveSubagents,
-								}) !== "never"
+								viewTurnPhase(
+									turnPhaseOf({
+										live: true,
+										messages: turnMessages,
+										pendingUserInteractions,
+										activeSubagents: hasActiveSubagents,
+									}),
+								).showsWorkingIndicator
 							}
 						/>
 					) : null}

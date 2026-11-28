@@ -1,9 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import {
-	useOptionalOpenCodeSession,
-	usePendingQuestions,
-} from "../runtime/use-optional-opencode-runtime-extras";
+import { useChatSessionInfo, usePendingQuestions } from "../runtime/store/chat-session";
 import { useOptionalChatAgentSelection } from "../selection/ChatAgentSelectionContext";
 import { findPlanFollowupForm } from "./plan-followup";
 
@@ -17,7 +14,7 @@ const isPlanningAgent = (agent: string) => agent === "plan" || agent === "archit
 export function FollowPlanApproval() {
 	const selection = useOptionalChatAgentSelection();
 	const followupId = findPlanFollowupForm(usePendingQuestions())?.id;
-	const kiloAgent = useOptionalOpenCodeSession()?.agent;
+	const kiloAgent = useChatSessionInfo()?.agent;
 	const agentWhileAsked = useRef<string | undefined>(undefined);
 	const answeredFrom = useRef<string | undefined>(undefined);
 	const asked = useRef(followupId);

@@ -5,7 +5,6 @@ import { Skeleton } from "@kilo-desktop/ui/components/skeleton";
 
 import { HTML_RENDER_MAX_HEIGHT, readHtmlRenderArgs, type HtmlRenderInput } from "../../contracts";
 import { useLightboxItem, type LightboxItemInput } from "../thread/lightbox/chat-lightbox";
-import { showsHoistedPage } from "../tools/activity-grouping";
 import { ToolStatusIcon, resultText, truncate } from "../tools/tool-ui-shared";
 import { useIsInTurnWorkFold } from "../tools/turn-work-fold-context";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
@@ -88,12 +87,19 @@ export const HtmlRenderPart = ({ toolCallId, args, status, result }: HtmlRenderP
 HtmlRenderPart.displayName = "HtmlRenderPart";
 
 /**
+ * Whether a page call has a page to show. One that failed has none; it stays
+ * in a settled turn's fold as an ordinary row.
+ */
+export const showsHoistedPage = (part: Pick<ToolCallView, "args" | "status">): boolean =>
+	part.status.type === "complete" && readHtmlRenderArgs(part.args) !== undefined;
+
+/**
  * Chat UI for the `html_render` tool: the agent's page, as part of its answer.
- * It shows in place while the turn runs. Once the turn settles the call sits
- * inside the "Worked for …" fold (see `isFoldHoistedPart`); a shown page then
- * renders nothing there, because the message shows it right below the fold
- * (`FoldHoistedParts`), so work on either side of it folds as one. A failed
- * call stays in the fold with the rest of the work.
+ * It shows in place while the turn runs. Once the turn settles, a shown page
+ * is a row of its own right below the "Worked for …" fold (the timeline's
+ * `HoistedPart`), so work on either side of it folds as one; inside the fold
+ * it renders nothing. A failed call stays in the fold with the rest of the
+ * work.
  */
 export const HtmlRenderToolUI: ToolCallComponent = (props) =>
 	useIsInTurnWorkFold() && showsHoistedPage(props) ? null : <HtmlRenderPart {...props} />;

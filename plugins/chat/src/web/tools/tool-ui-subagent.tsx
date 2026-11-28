@@ -1,11 +1,11 @@
 import { useEffect, useRef } from "react";
-import { getOpenCodeTaskSessionId } from "@kilo-desktop/react-opencode";
 import { SquareIcon } from "lucide-react";
 
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import { useOpenCodeExtrasSlice } from "../runtime/use-optional-opencode-runtime-extras";
+import { childSessionIdOf } from "../runtime/store/chat-store";
+import { useSessionSlice } from "../runtime/store/hooks";
 import {
 	useDelegationRevealNonce,
 	useDelegationRevealStore,
@@ -19,7 +19,7 @@ import {
 } from "../subagents/subagent-state";
 import { useOpenSubagentPane } from "../subagents/use-open-subagent-pane";
 import { useIsDelegationRowHidden } from "./delegation-group";
-import { useOpenCodeTool } from "./opencode-tool";
+import { useKiloTool } from "./kilo-tool";
 import { ToolActivityRow } from "./tool-ui-activity-row";
 import { str, truncate, type ToolCallStatusLike } from "./tool-ui-shared";
 import type { ToolCallComponent } from "./tool-call";
@@ -67,15 +67,14 @@ const ROW_STATUS: Record<SubagentDisplayStatus, NonNullable<ToolCallStatusLike>>
 /** A `subagent` call as a one-line delegation row inside its {@link DelegationGroup}. */
 export const SubagentActivity: ToolCallComponent = ({ args, status, toolCallId }) => {
 	const hidden = useIsDelegationRowHidden(toolCallId);
-	const tool = useOpenCodeTool(toolCallId);
+	const tool = useKiloTool(toolCallId);
 	const { activityByToolCallId, stoppingIds, stopSubagent } = useSubagentActivity();
 	const activity = activityByToolCallId.get(toolCallId);
-	const childSessionId =
-		activity?.childSessionId ?? (tool ? getOpenCodeTaskSessionId(tool) : undefined);
-	const childDirectory = useOpenCodeExtrasSlice((extras) =>
-		childSessionId
-			? extras.state?.childSessionsById?.[childSessionId]?.session?.location.directory
-			: undefined,
+	const childSessionId = activity?.childSessionId ?? (tool ? childSessionIdOf(tool) : undefined);
+	const childDirectory = useSessionSlice(
+		childSessionId,
+		(session) => session.info?.location.directory,
+		undefined,
 	);
 	const openPane = useOpenSubagentPane();
 	const ref = useRevealRow(toolCallId, hidden);

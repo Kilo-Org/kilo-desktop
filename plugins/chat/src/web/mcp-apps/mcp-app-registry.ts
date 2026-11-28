@@ -36,6 +36,11 @@ export function hostableMcpAppByResource(resourceUri: string): HostableMcpApp | 
 	return undefined;
 }
 
+/** The hostable widget for this tool name. */
+export function hostableMcpApp(toolName: string): HostableMcpApp | undefined {
+	return hostable.get(toolName);
+}
+
 /** True when chat has a hostable MCP App widget for this tool name. */
 export function isHostableMcpAppTool(toolName: string): boolean {
 	return hostable.has(toolName);

@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-	createOpenCodeThreadState,
-	type FormInfo,
-	type OpenCodeThreadState,
-	type PermissionRequest,
-} from "@kilo-desktop/react-opencode";
+import type { FormInfo, PermissionRequest } from "@kilocode/client";
+import type { OpenCodeThreadState } from "@kilo-desktop/react-opencode";
 
 import { assistantMessage, session as sessionInfo, tool } from "../../test/kilo2/fixtures";
 import { collectPendingInteractions, subagentOriginOf } from "./pending-interactions";
@@ -23,6 +19,22 @@ const question = (id: string, sessionID: string): FormInfo => ({
 	title: "Questions",
 	metadata: { kind: "question" },
 	fields: [{ key: "q0", title: "Pick", type: "string" }] as never,
+});
+
+const emptyState = (sessionId: string): OpenCodeThreadState => ({
+	sessionId,
+	session: null,
+	running: false,
+	loadState: { type: "ready" },
+	runState: { type: "idle" },
+	messages: [],
+	childSessionsById: {},
+	pendingUserMessages: {},
+	interactions: {
+		permissions: { pending: {}, resolved: {} },
+		questions: { pending: {}, answered: {}, rejected: {} },
+	},
+	sync: {},
 });
 
 const subagentCall = (childSessionId: string, description: string) => {
@@ -44,7 +56,7 @@ const session = (
 		subagentCalls?: Record<string, string>;
 	} = {},
 ): OpenCodeThreadState => {
-	const base = createOpenCodeThreadState(sessionId);
+	const base = emptyState(sessionId);
 	const calls = Object.entries(subagentCalls).map(([childSessionId, description]) =>
 		subagentCall(childSessionId, description),
 	);
@@ -106,18 +118,10 @@ describe("collectPendingInteractions", () => {
 		expect(subagentOriginOf(interactions, "child")).toEqual({ title: "Child session" });
 	});
 
-	it("uses the runtime's own root prompts instead of the root state's records", () => {
-		const own = { permissions: [permission("per_4", "root")], questions: [] };
-		const interactions = collectPendingInteractions({ state: tree(), own });
-
-		expect(interactions.permissions.map((request) => request.id)).toEqual(["per_2", "per_4"]);
-	});
-
 	it("narrows to one subagent's subtree", () => {
 		const interactions = collectPendingInteractions({
 			state: tree(),
 			scopeSessionId: "child",
-			own: { permissions: [permission("per_4", "root")], questions: [] },
 		});
 
 		expect(interactions.permissions.map((request) => request.id)).toEqual(["per_2"]);

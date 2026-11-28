@@ -2,7 +2,7 @@ import { CheckIcon, CircleXIcon } from "lucide-react";
 
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import { useOpenCodeTool } from "./opencode-tool";
+import { useKiloTool } from "./kilo-tool";
 import { readShellResult } from "./shell-result";
 import { SoloAwareExpandableRow } from "./tool-ui-activity-row";
 import {
@@ -15,9 +15,10 @@ import type { ToolCallComponent } from "./tool-call";
 
 export const ShellTerminal: ToolCallComponent = ({ args, result, status, toolCallId }) => {
 	const command = typeof args?.command === "string" ? args.command : "";
-	const isRunning = status?.type === "running";
+	// A call waiting on a permission has not run yet: it still shows the command it asks to run.
+	const isRunning = status?.type === "running" || status?.type === "requires-action";
 	const isCancelled = isCancelledToolStatus(status);
-	const shell = readShellResult(useOpenCodeTool(toolCallId), result);
+	const shell = readShellResult(useKiloTool(toolCallId), result);
 
 	const output = shell.output ? normalizeBashOutput(shell.output) : undefined;
 	// A backgrounded command's notice tells the model to wait; the output already says it moved.

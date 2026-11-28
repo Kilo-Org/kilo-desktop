@@ -1,18 +1,14 @@
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
 	createContext,
 	memo,
 	useContext,
-	useEffect,
-	useState,
 	type CSSProperties,
 	type FC,
 	type PropsWithChildren,
 	type ReactNode,
 } from "react";
-import { useAuiState } from "@assistant-ui/react";
-import { questionToolCallId, type SessionMessageInfo } from "@kilo-desktop/react-opencode";
-import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
 import {
 	Avatar,
@@ -20,104 +16,50 @@ import {
 	AvatarGroup,
 	AvatarGroupCount,
 } from "@kilo-desktop/ui/components/avatar";
-import {
-	Collapsible,
-	CollapsibleContent,
-	CollapsibleTrigger,
-} from "@kilo-desktop/ui/components/collapsible";
+import { CollapsibleContent, CollapsibleTrigger } from "@kilo-desktop/ui/components/collapsible";
+import { Trace, TraceCollapsible } from "@kilo-desktop/ui/components/trace";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
+import { MarkdownText } from "../thread/markdown-text";
+import { ReasoningText } from "../thread/reasoning";
+import { ToolCall } from "../thread/tool-call-row";
+import { useParts, useTurnScope } from "../thread/transcript-hooks";
+import { reasoningText, type AssistantContent, type PartRef } from "../timeline/timeline-parts";
+import type {
+	ActivityGroupRow,
+	ActivitySegment as TimelineSegment,
+} from "../timeline/timeline-rows";
+import { useDisclosure, useManualDisclosure } from "./activity-disclosure";
+
+export { useDisclosure };
+import { toolCallProps } from "./tool-call";
 import {
 	getKindMeta,
-	getActivityKind,
-	getPartToolCallId,
 	getSegmentStats,
-	indicesHavePendingAsk,
-	lastAskingPartIndex,
 	soloRowHidesItself,
-	summarizeActivity,
 	type ActivityIconItem,
 	type ActivityKind,
 	type ActivityPart,
-	type ActivitySegment,
 } from "./tool-categories";
-import { usePendingInteractions } from "../interactions/PendingInteractionsContext";
-import { openCodeStepIds, useOpenCodeMessages } from "./opencode-tool";
-import { ReasoningText } from "../thread/reasoning";
-import { getGroupDiffStats } from "./tool-diff-stats";
 import { DiffCounts } from "./tool-ui-shared";
 
-/**
- * Thinking segments reuse the reasoning scroll box — capped height with
- * bottom-pinning while streaming and scroll-aware edge fades — inside the
- * subgroup's bordered rail.
+export {
+	DisclosureMemoryProvider,
+	ManualDisclosureProvider,
+	useHasOpenManualDisclosure,
+	useManualDisclosure,
+} from "./activity-disclosure";
+
+/*
+ * A run of consecutive activity in a turn (a timeline `ActivityGroup` row) on
+ * shadcn's `Trace`: one subgroup per run of one kind ("Edited 2 files",
+ * "Thought"), under an "N tools used" header when it holds several. While it
+ * runs it previews the live subgroup; once it settles it folds. When each
+ * disclosure opens comes from the pure `disclosure-machine`. Every mode
+ * renders one element tree, so a tool settling never remounts the rows
+ * under it.
  */
-const ThinkingStreamText: FC<PropsWithChildren<{ streaming: boolean }>> = ({
-	streaming,
-	children,
-}) => (
-	<ReasoningText
-		pinning={streaming}
-		className="scroll-fade border-border-subtle text-muted-foreground mt-0.5 mb-1 ml-[12.5px] border-l ps-3 text-sm"
-	>
-		{children}
-	</ReasoningText>
-);
 
-const pendingAskCallIds = (questions: readonly { metadata?: unknown }[]): Set<string> => {
-	const ids = new Set<string>();
-	for (const question of questions) {
-		const callId = questionToolCallId(question);
-		if (callId) ids.add(callId);
-	}
-	return ids;
-};
-
-/** Whether these indices own the in-flight questionnaire (not a prior ask). */
-const ownsPendingAsk = (
-	parts: readonly ActivityPart[],
-	indices: readonly number[],
-	pendingQuestions: readonly { metadata?: unknown }[],
-	messageRequiresAction: boolean,
-): boolean => {
-	if (pendingQuestions.length === 0) return false;
-	const callIds = pendingAskCallIds(pendingQuestions);
-	if (callIds.size > 0) return indicesHavePendingAsk(parts, indices, callIds);
-	// Questions without a tool call: only the message's last ask while awaiting input.
-	if (!messageRequiresAction) return false;
-	const lastAsk = lastAskingPartIndex(parts);
-	return lastAsk >= 0 && indices.includes(lastAsk);
-};
-
-/** Whether a permission asked by one of these steps names a tool call among these indices. */
-const ownsPendingPermission = (
-	parts: readonly ActivityPart[],
-	indices: readonly number[],
-	permissions: readonly { source?: { messageID?: string; id?: string } | undefined }[],
-	stepIds: ReadonlySet<string>,
-): boolean => {
-	for (const permission of permissions) {
-		const source = permission.source;
-		if (!source?.id || (source.messageID && !stepIds.has(source.messageID))) continue;
-		for (const index of indices) {
-			const part = parts[index];
-			if (part && getPartToolCallId(part) === source.id) return true;
-		}
-	}
-	return false;
-};
-
-/**
- * The step ids behind a transcript message: consecutive assistant steps are
- * projected as one message under the first step's id, while a permission
- * names the step whose tool asked.
- */
-const messageStepIds = (
-	messageId: string,
-	messages: readonly SessionMessageInfo[],
-): ReadonlySet<string> => openCodeStepIds(messages).add(messageId);
-
-const AUTO_COLLAPSE_DELAY = 1600;
 const GROUP_ANIMATION_DURATION = 200;
 export const SUBGROUP_ANIMATION_DURATION = 200;
 const MAX_VISIBLE_ICONS = 5;
@@ -129,10 +71,6 @@ const LABEL_ONLY_ACTIVITY_KINDS: ReadonlySet<ActivityKind> = new Set([
 	"reading",
 	"planning",
 ]);
-
-type GroupLike = {
-	indices: readonly number[];
-};
 
 export const ActivityIconStack: FC<{
 	items: ActivityIconItem[];
@@ -250,27 +188,8 @@ const ActivityTriggerLabel: FC<{ label: string; children: ReactNode }> = ({ labe
 export const ACTIVITY_CONTENT_ANIMATION =
 	"h-(--collapsible-panel-height) overflow-hidden transition-[height] ease-[cubic-bezier(0.32,0.72,0,1)] data-[ending-style]:h-0 data-[starting-style]:h-0 motion-reduce:transition-none";
 
-export const useDelayedActivityOpen = (active: boolean, enabled: boolean): boolean => {
-	const [heldOpen, setHeldOpen] = useState(active);
-	if (!enabled && heldOpen) setHeldOpen(false);
-	if (enabled && active && !heldOpen) setHeldOpen(true);
-
-	useEffect(() => {
-		if (!enabled || active || !heldOpen) return;
-
-		const timeout = setTimeout(() => {
-			setHeldOpen(false);
-		}, AUTO_COLLAPSE_DELAY);
-
-		return () => clearTimeout(timeout);
-	}, [active, enabled, heldOpen]);
-
-	return enabled && (active || heldOpen);
-};
-
-const ActivityStreamContext = createContext(false);
-const ActivitySettlingSegmentContext = createContext<number | null>(null);
-const ActivityProgressIndexContext = createContext(-1);
+const GROUP_TRIGGER_CLASS_NAME =
+	"text-muted-foreground hover:text-foreground flex max-w-full items-center gap-2 py-1 text-sm transition-colors";
 
 export type ActivitySubgroupContextValue = {
 	kind: ActivityKind;
@@ -278,239 +197,164 @@ export type ActivitySubgroupContextValue = {
 };
 
 const ActivitySubgroupContext = createContext<ActivitySubgroupContextValue | null>(null);
-
-type ManualDisclosureContextValue = {
-	openById: ReadonlyMap<string, boolean>;
-	setOpen: (id: string, open: boolean) => void;
-};
-
-const ManualDisclosureContext = createContext<ManualDisclosureContextValue | null>(null);
-const ActivityGroupManualOpenContext = createContext<(() => void) | null>(null);
 const ActivitySubgroupManualOpenContext = createContext<(() => void) | null>(null);
-
-/**
- * What each message's disclosures were left as, kept for the thread: a
- * windowed transcript unmounts messages scrolled far away, and one scrolled
- * back keeps what the reader opened or closed.
- */
-const ManualDisclosureMemoryContext = createContext<Map<
-	string,
-	ReadonlyMap<string, boolean>
-> | null>(null);
-
-export const ManualDisclosureMemoryProvider: FC<PropsWithChildren> = ({ children }) => {
-	const [memory] = useState(() => new Map<string, ReadonlyMap<string, boolean>>());
-	return (
-		<ManualDisclosureMemoryContext.Provider value={memory}>
-			{children}
-		</ManualDisclosureMemoryContext.Provider>
-	);
-};
-
-/** Disclosure state for one message; `scope` (its id) keeps it in the thread's memory. */
-export const ManualDisclosureProvider: FC<PropsWithChildren<{ scope?: string }>> = ({
-	scope,
-	children,
-}) => {
-	const memory = useContext(ManualDisclosureMemoryContext);
-	const [openById, setOpenById] = useState<ReadonlyMap<string, boolean>>(
-		() => (scope !== undefined ? memory?.get(scope) : undefined) ?? new Map(),
-	);
-	const setOpen = (id: string, open: boolean) => {
-		setOpenById((current) => {
-			if (current.get(id) === open) return current;
-			const next = new Map(current);
-			next.set(id, open);
-			return next;
-		});
-	};
-	// Entries are only ever added, so an empty map means nothing was toggled yet.
-	useEffect(() => {
-		if (scope !== undefined && openById.size > 0) memory?.set(scope, openById);
-	}, [memory, scope, openById]);
-	const value = { openById, setOpen };
-	return (
-		<ManualDisclosureContext.Provider value={value}>{children}</ManualDisclosureContext.Provider>
-	);
-};
-
-export const useManualDisclosure = (
-	id: string,
-): readonly [boolean | undefined, (open: boolean) => void] => {
-	const context = useContext(ManualDisclosureContext);
-	const setOpen = (open: boolean) => context?.setOpen(id, open);
-	return [context?.openById.get(id), setOpen];
-};
-
-export const useHasOpenManualDisclosure = (): boolean => {
-	const context = useContext(ManualDisclosureContext);
-	return context ? [...context.openById.values()].some(Boolean) : false;
-};
-
-export const useKeepActivityGroupOpen = (): (() => void) | null =>
-	useContext(ActivityGroupManualOpenContext);
-
-export const useKeepActivitySubgroupOpen = (): (() => void) | null =>
-	useContext(ActivitySubgroupManualOpenContext);
 
 /** Size/kind of the enclosing activity subgroup, when a tool is nested under one. */
 export const useActivitySubgroup = (): ActivitySubgroupContextValue | null =>
 	useContext(ActivitySubgroupContext);
 
-/** Separates a top-level group from adjacent message text; adjacent groups sit flush. */
-export const useActivityGroupSpacing = (group: GroupLike): string | undefined => {
-	const startIndex = group.indices[0] ?? 0;
-	const endIndex = group.indices.at(-1) ?? 0;
-	const textBefore = useAuiState((s) => {
-		for (let i = startIndex - 1; i >= 0; i--) {
-			const type = s.message.parts[i]?.type;
-			if (type === "data") continue;
-			return type === "text";
-		}
-		return false;
-	});
-	const textAfter = useAuiState((s) => {
-		for (let i = endIndex + 1; i < s.message.parts.length; i++) {
-			const type = s.message.parts[i]?.type;
-			if (type === "data") continue;
-			return type === "text";
-		}
-		return false;
-	});
-	return cn(textBefore && "mt-3", textAfter && "mb-3") || undefined;
-};
+export const useKeepActivitySubgroupOpen = (): (() => void) | null =>
+	useContext(ActivitySubgroupManualOpenContext);
 
-/**
- * The furthest segment that has been live in a group. Progress only moves
- * forward: an earlier segment never becomes the live row again.
- */
-interface LastActiveSegment {
-	readonly furthestIndex: number;
-	readonly start: number | null;
-	readonly shouldExpand: boolean;
+/** What the group tells its subgroups. */
+interface GroupMode {
+	/** The furthest segment that has been live; earlier ones are done. -1 when headless. */
+	readonly progress: number;
+	/** The segment whose label holds while it settles. */
+	readonly settlingSegment: number | null;
+	/** Only the live (or settling) subgroup shows, without its own header. */
+	readonly streamCollapsed: boolean;
+	readonly keepOpen: (() => void) | null;
 }
 
-const NO_ACTIVE_SEGMENT: LastActiveSegment = {
-	furthestIndex: -1,
-	start: null,
-	shouldExpand: false,
+const NO_GROUP: GroupMode = {
+	progress: -1,
+	settlingSegment: null,
+	streamCollapsed: false,
+	keepOpen: null,
 };
+const GroupModeContext = createContext<GroupMode>(NO_GROUP);
 
-/** The group's activity summary, and whether it owns a pending question or permission. */
-function useActivityGroupSummary(group: GroupLike) {
-	const parts = useAuiState((s) => s.message.parts);
-	const messageId = useAuiState((s) => s.message.id);
-	const messageRequiresAction = useAuiState((s) => s.message.status?.type === "requires-action");
-	const opencodeMessages = useOpenCodeMessages();
-	const { questions, permissions } = usePendingInteractions();
-	return {
-		parts,
-		opencodeMessages,
-		summary: summarizeActivity(parts, group.indices),
-		hasPendingAsk: ownsPendingAsk(parts, group.indices, questions, messageRequiresAction),
-		hasPendingPermission: ownsPendingPermission(
-			parts,
-			group.indices,
-			permissions,
-			messageStepIds(messageId, opencodeMessages),
-		),
+/** A stored part as the category helpers read it. */
+const activityPartCache = new WeakMap<object, Map<string, ActivityPart>>();
+export function activityPartOf(
+	part: AssistantContent | undefined,
+	live: boolean,
+): ActivityPart | undefined {
+	if (!part) return undefined;
+	if (part.type !== "tool") return { type: part.type === "reasoning" ? "reasoning" : "text" };
+	const key = live ? "live" : "settled";
+	let cached = activityPartCache.get(part);
+	const hit = cached?.get(key);
+	if (hit) return hit;
+	const props = toolCallProps(part, { live, waiting: false });
+	const view: ActivityPart = {
+		type: "tool-call",
+		toolName: props.toolName,
+		toolCallId: props.toolCallId,
+		args: props.args,
+		result: props.result,
+		isError: props.isError,
+		status: props.status,
 	};
-}
-
-const ActivityGroupImpl: FC<PropsWithChildren<{ group: GroupLike }>> = ({ group, children }) => {
-	const { parts, opencodeMessages, summary, hasPendingAsk, hasPendingPermission } =
-		useActivityGroupSummary(group);
-
-	const disclosureId = `activity:${group.indices[0] ?? 0}`;
-	const [persistedUserOpen, setPersistedUserOpen] = useManualDisclosure(disclosureId);
-	const [localUserOpen, setLocalUserOpen] = useState<boolean | null>(null);
-	const userOpen = persistedUserOpen ?? localUserOpen;
-	const setUserOpen = (open: boolean) => {
-		setLocalUserOpen(open);
-		setPersistedUserOpen(open);
-	};
-	const keepActivityGroupOpen = () => setUserOpen(true);
-	const [lastActive, setLastActive] = useState(NO_ACTIVE_SEGMENT);
-	const activeCandidate = [...summary.segments]
-		.reverse()
-		.find(
-			(segment) =>
-				segment.running || segment.requiresAction || (hasPendingAsk && segment.kind === "asking"),
-		);
-	const activeCandidateIndex = activeCandidate?.indices.at(-1) ?? -1;
-	const activeSegment =
-		activeCandidateIndex >= lastActive.furthestIndex ? activeCandidate : undefined;
-	if (activeSegment) {
-		const start = activeSegment.indices[0] ?? null;
-		const shouldExpand =
-			activeSegment.kind === "thinking" || activeSegment.indices.length > 1 || hasPendingPermission;
-		if (
-			lastActive.furthestIndex !== activeCandidateIndex ||
-			lastActive.start !== start ||
-			lastActive.shouldExpand !== shouldExpand
-		) {
-			setLastActive({ furthestIndex: activeCandidateIndex, start, shouldExpand });
-		}
+	if (!cached) {
+		cached = new Map();
+		activityPartCache.set(part, cached);
 	}
-	// Only the activity group that owns the in-flight questionnaire should look
-	// "live". The message can remain running between tools while it considers
-	// its next step, but that gap should settle the tool group that just finished.
-	const streaming = activeSegment !== undefined;
-	const activeSegmentShouldExpand =
-		activeSegment?.kind === "thinking" ||
-		(activeSegment?.indices.length ?? 0) > 1 ||
-		hasPendingPermission;
-	const automaticOpen = useDelayedActivityOpen(
-		streaming,
-		lastActive.shouldExpand && userOpen === null,
+	cached.set(key, view);
+	return view;
+}
+
+/** A segment's refs as positions in the group's flat part list. */
+interface PlacedSegment {
+	readonly segment: TimelineSegment;
+	readonly index: number;
+	readonly indices: readonly number[];
+}
+
+function placeSegments(segments: readonly TimelineSegment[]): {
+	refs: PartRef[];
+	placed: PlacedSegment[];
+} {
+	const refs: PartRef[] = [];
+	const placed = segments.map((segment, index) => {
+		const indices = segment.refs.map((ref) => refs.push(ref) - 1);
+		return { segment, index, indices };
+	});
+	return { refs, placed };
+}
+
+const isSegmentLive = (segment: TimelineSegment) =>
+	segment.running || segment.pendingPermission || segment.pendingQuestion;
+
+const segmentStats = (parts: readonly (ActivityPart | undefined)[], placed: PlacedSegment) =>
+	getSegmentStats(parts as ActivityPart[], {
+		kind: placed.segment.kind,
+		indices: [...placed.indices],
+		running: placed.segment.running,
+		requiresAction: placed.segment.pendingPermission || placed.segment.pendingQuestion,
+	});
+
+const plural = (n: number, singular: string) => `${n} ${n === 1 ? singular : `${singular}s`}`;
+
+/** An `ActivityGroup` timeline row. `rowKey` scopes what it remembers. */
+export const ActivityGroup = memo(function ActivityGroup({ row }: { row: ActivityGroupRow }) {
+	const { live } = useTurnScope();
+	const { refs, placed } = placeSegments(row.segments);
+	const stored = useParts(refs);
+	const parts = stored.map((part) => activityPartOf(part, live));
+	const pendingPermission = row.segments.some((segment) => segment.pendingPermission);
+
+	const activeSegment = placed.findLast((entry) => isSegmentLive(entry.segment));
+	const activeShouldExpand =
+		activeSegment !== undefined &&
+		(activeSegment.segment.kind === "thinking" ||
+			activeSegment.segment.refs.length > 1 ||
+			pendingPermission);
+	const { state, view, toggle } = useDisclosure(
+		row.key,
+		activeSegment
+			? { start: activeSegment.index, end: activeSegment.index, expands: activeShouldExpand }
+			: null,
 	);
-	// Two holds with different gates: automaticOpen keeps an expanded segment's
-	// content visible, while settlingHold only keeps the finished segment's
-	// label on the trigger — so a single tool call, which never expanded,
-	// doesn't jump straight to the "N tools used" summary either.
-	const settlingHold = useDelayedActivityOpen(
-		streaming,
-		lastActive.start !== null && userOpen === null,
-	);
-	const open = userOpen ?? automaticOpen;
-	const spacing = useActivityGroupSpacing(group);
+	const [, setManual] = useManualDisclosure(row.key);
+	const setUserOpen = (open: boolean) => {
+		toggle(open);
+		setManual(open);
+	};
+	// Only a segment at or past the furthest one that has been live is live.
+	const streaming = view.live;
+	const liveSegment = streaming
+		? placed.find((entry) => entry.index === state.lastActive.furthest)
+		: undefined;
+	const manual = state.manual;
+	const open = view.open;
 
 	// One subgroup is already a collapsible (thinking, or a single tool kind).
 	// Wrapping it in "N tools used" would force a second expand for the same row.
-	const headless = summary.segments.length <= 1;
-	const preview = !headless && streaming && userOpen !== true;
-
-	const activeLoading = Boolean(
-		activeSegment?.running ||
-		activeSegment?.requiresAction ||
-		(hasPendingAsk && activeSegment?.kind === "asking"),
+	const headless = placed.length <= 1;
+	const preview = !headless && streaming && manual !== true;
+	const compactSegment = !headless && !streaming && manual !== true ? state.lastActive.start : null;
+	const settlingSegment = view.settlingStart !== null ? compactSegment : null;
+	const settling =
+		settlingSegment !== null ? placed.find((entry) => entry.index === settlingSegment) : undefined;
+	const toolCount = placed.reduce(
+		(n, entry) => (entry.segment.kind === "thinking" ? n : n + entry.indices.length),
+		0,
 	);
-	const compactSegmentStart =
-		!headless && !streaming && userOpen !== true ? lastActive.start : null;
-	const settlingSegmentStart = settlingHold ? compactSegmentStart : null;
-	const settlingSegment =
-		settlingSegmentStart !== null
-			? summary.segments.find((segment) => segment.indices[0] === settlingSegmentStart)
-			: undefined;
-	const triggerLabel = settlingSegment
-		? getKindMeta(settlingSegment.kind).doneLabel(getSegmentStats(parts, settlingSegment))
+	const summaryLabel = `${plural(toolCount, "tool")} used`;
+	const triggerLabel = settling
+		? getKindMeta(settling.segment.kind).doneLabel(segmentStats(parts, settling))
 		: open
 			? "Show less"
-			: summary.label;
+			: summaryLabel;
+	const iconItems = placed.map((entry) => {
+		const meta = getKindMeta(entry.segment.kind);
+		return { icon: meta.icon, label: meta.label, className: meta.circleClassName };
+	});
+	const mode: GroupMode = {
+		progress: headless ? -1 : state.lastActive.furthest,
+		settlingSegment: compactSegment,
+		streamCollapsed: preview || compactSegment !== null,
+		keepOpen: preview ? null : () => setUserOpen(true),
+	};
 
-	// One element tree for every mode (headless, streaming preview, settled):
-	// a tool finishing flips the mode, and a different tree would remount the
-	// tool rows under it, replaying their entrance and dropping their state.
 	return (
-		<ActivityGroupManualOpenContext.Provider value={preview ? null : keepActivityGroupOpen}>
-			<div data-slot="activity-group" className={spacing}>
-				<Collapsible
-					open={headless || (preview ? activeSegmentShouldExpand : open)}
-					style={
-						{
-							"--animation-duration": `${GROUP_ANIMATION_DURATION}ms`,
-						} as CSSProperties
-					}
+		<GroupModeContext.Provider value={mode}>
+			<Trace data-slot="activity-group" className="gap-0">
+				<TraceCollapsible
+					open={headless || (preview ? activeShouldExpand : open)}
+					style={{ "--animation-duration": `${GROUP_ANIMATION_DURATION}ms` } as CSSProperties}
 					onOpenChange={(next) => {
 						// The streaming preview's header pins the group open.
 						setUserOpen(preview || next);
@@ -518,24 +362,49 @@ const ActivityGroupImpl: FC<PropsWithChildren<{ group: GroupLike }>> = ({ group,
 				>
 					{headless ? null : preview ? (
 						<CollapsibleTrigger className={GROUP_TRIGGER_CLASS_NAME}>
-							<StreamingGroupHeader
-								summary={summary}
-								parts={parts}
-								activeSegment={activeSegment}
-								activeLoading={activeLoading}
-								open={activeSegmentShouldExpand}
+							<ActivityIconStack
+								items={iconItems.map((item, index) => ({
+									...item,
+									colored: index === liveSegment?.index,
+									loading: index === liveSegment?.index,
+								}))}
+								className="-space-x-1"
 							/>
+							<span className="min-w-0 truncate font-medium">
+								<ActivityLabel
+									label={
+										liveSegment
+											? getKindMeta(liveSegment.segment.kind).liveLabel(
+													segmentStats(parts, liveSegment),
+												)
+											: summaryLabel
+									}
+									shimmer={liveSegment !== undefined}
+								/>
+							</span>
+							<ActivityDisclosureIcon open={activeShouldExpand} />
 						</CollapsibleTrigger>
 					) : (
 						<CollapsibleTrigger aria-label={triggerLabel} className={GROUP_TRIGGER_CLASS_NAME}>
-							<SettledGroupHeader
-								summary={summary}
-								parts={parts}
-								opencodeMessages={opencodeMessages}
-								open={open}
-								label={triggerLabel}
-								settlingSegment={settlingSegment}
-							/>
+							{open && !settling ? null : (
+								<ActivityIconStack
+									items={
+										settling
+											? iconItems.map((item, index) => ({
+													...item,
+													colored: index === settling.index,
+													loading: false,
+												}))
+											: iconItems
+									}
+									className="-space-x-1"
+								/>
+							)}
+							<ActivityTriggerLabel label={triggerLabel}>
+								{open && !settling ? "Show less" : <ActivityLabel label={triggerLabel} />}
+							</ActivityTriggerLabel>
+							{settling?.segment.diffStats ? <DiffCounts {...settling.segment.diffStats} /> : null}
+							<ActivityDisclosureIcon open={open} />
 						</CollapsibleTrigger>
 					)}
 					<CollapsibleContent
@@ -545,238 +414,113 @@ const ActivityGroupImpl: FC<PropsWithChildren<{ group: GroupLike }>> = ({ group,
 								: cn(ACTIVITY_CONTENT_ANIMATION, "duration-(--animation-duration)")
 						}
 					>
-						<ActivityProgressIndexContext.Provider value={headless ? -1 : lastActive.furthestIndex}>
-							<ActivitySettlingSegmentContext.Provider value={compactSegmentStart}>
-								<ActivityStreamContext.Provider value={preview || compactSegmentStart !== null}>
-									<div className={headless ? undefined : "mt-1 flex flex-col gap-0.5 pb-1"}>
-										{children}
-									</div>
-								</ActivityStreamContext.Provider>
-							</ActivitySettlingSegmentContext.Provider>
-						</ActivityProgressIndexContext.Provider>
+						<div className={headless ? undefined : "mt-1 flex flex-col gap-0.5 pb-1"}>
+							{placed.map((entry) => (
+								<ActivitySubgroup
+									key={entry.index}
+									rowKey={row.key}
+									placed={entry}
+									parts={parts}
+									stored={stored}
+								/>
+							))}
+						</div>
 					</CollapsibleContent>
-				</Collapsible>
-			</div>
-		</ActivityGroupManualOpenContext.Provider>
+				</TraceCollapsible>
+			</Trace>
+		</GroupModeContext.Provider>
 	);
-};
+});
 
-const GROUP_TRIGGER_CLASS_NAME =
-	"text-muted-foreground hover:text-foreground flex max-w-full items-center gap-2 py-1 text-sm transition-colors";
-
-type ActivitySummary = ReturnType<typeof summarizeActivity>;
-
-const StreamingGroupHeader: FC<{
-	summary: ActivitySummary;
-	parts: readonly ActivityPart[];
-	activeSegment: ActivitySegment | undefined;
-	activeLoading: boolean;
-	open: boolean;
-}> = ({ summary, parts, activeSegment, activeLoading, open }) => {
-	const label = activeSegment
-		? getKindMeta(activeSegment.kind).liveLabel(getSegmentStats(parts, activeSegment))
-		: summary.label;
-	const activeIndex = activeSegment ? summary.segments.indexOf(activeSegment) : -1;
-	const stackItems = summary.iconItems.map((item, index) => ({
-		...item,
-		colored: index === activeIndex,
-		loading: index === activeIndex && activeLoading,
-	}));
-	return (
-		<>
-			<ActivityIconStack items={stackItems} className="-space-x-1" />
-			<span className="min-w-0 truncate font-medium">
-				<ActivityLabel label={label} shimmer={activeLoading} />
-			</span>
-			<ActivityDisclosureIcon open={open} />
-		</>
+/** One run of one kind inside an activity group. */
+const ActivitySubgroup = memo(function ActivitySubgroup({
+	rowKey,
+	placed,
+	parts,
+	stored,
+}: {
+	rowKey: string;
+	placed: PlacedSegment;
+	parts: readonly (ActivityPart | undefined)[];
+	stored: readonly (AssistantContent | undefined)[];
+}) {
+	const { segment, index, indices } = placed;
+	const { kind } = segment;
+	const group = useContext(GroupModeContext);
+	const canBeActive = index >= group.progress;
+	const requiresAction = segment.pendingPermission || segment.pendingQuestion;
+	const statusActive = canBeActive && (segment.running || requiresAction);
+	const expands = kind === "thinking" || indices.length > 1;
+	const { state, view, toggle } = useDisclosure(
+		`${rowKey}:${index}`,
+		statusActive ? { start: index, end: index, expands } : null,
 	);
-};
-
-const SettledGroupHeader: FC<{
-	summary: ActivitySummary;
-	parts: readonly ActivityPart[];
-	opencodeMessages: readonly SessionMessageInfo[];
-	open: boolean;
-	label: string;
-	settlingSegment: ActivitySegment | undefined;
-}> = ({ summary, parts, opencodeMessages, open, label, settlingSegment }) => {
-	const settlingIndex = settlingSegment ? summary.segments.indexOf(settlingSegment) : -1;
-	const settlingDiffStats =
-		settlingSegment?.kind === "editing" || settlingSegment?.kind === "writing"
-			? getGroupDiffStats(parts, settlingSegment.indices, opencodeMessages)
-			: null;
-	return (
-		<>
-			{open && !settlingSegment ? null : (
-				<ActivityIconStack
-					items={
-						settlingSegment
-							? summary.iconItems.map((item, index) => ({
-									...item,
-									colored: index === settlingIndex,
-									loading: false,
-								}))
-							: summary.iconItems
-					}
-					className="-space-x-1"
-				/>
-			)}
-			<ActivityTriggerLabel label={label}>
-				{open && !settlingSegment ? "Show less" : <ActivityLabel label={label} />}
-			</ActivityTriggerLabel>
-			{settlingDiffStats ? <DiffCounts {...settlingDiffStats} /> : null}
-			<ActivityDisclosureIcon open={open} />
-		</>
-	);
-};
-export const ActivityGroup = memo(ActivityGroupImpl);
-ActivityGroup.displayName = "ActivityGroup";
-
-/** The group's parts of one kind, their stats, and whether they own a pending question or permission. */
-function useActivitySegment(group: GroupLike, kind: ActivityKind) {
-	const parts = useAuiState((s) => s.message.parts);
-	const messageId = useAuiState((s) => s.message.id);
-	const messageRequiresAction = useAuiState((s) => s.message.status?.type === "requires-action");
-	const opencodeMessages = useOpenCodeMessages();
-	const { questions, permissions } = usePendingInteractions();
-	const segment = activitySegment(
-		parts,
-		group.indices,
-		kind,
-		questions.length + permissions.length > 0,
-	);
-	return {
-		parts,
-		segment,
-		hasPendingAsk:
-			kind === "asking" && ownsPendingAsk(parts, segment.indices, questions, messageRequiresAction),
-		hasPendingPermission: ownsPendingPermission(
-			parts,
-			segment.indices,
-			permissions,
-			messageStepIds(messageId, opencodeMessages),
-		),
-		stats: getSegmentStats(parts, segment),
-		diffStats:
-			kind === "editing" || kind === "writing"
-				? getGroupDiffStats(parts, segment.indices, opencodeMessages)
-				: null,
-	};
-}
-
-function activitySegment(
-	parts: readonly ActivityPart[],
-	groupIndices: readonly number[],
-	kind: ActivityKind,
-	promptShowing: boolean,
-): ActivitySegment {
-	const indices = groupIndices.filter((index) => {
-		const part = parts[index];
-		return part !== undefined && getActivityKind(part) === kind;
-	});
-	let running = false;
-	let requiresAction = false;
-	for (const index of indices) {
-		const status = parts[index]?.status;
-		if (status?.type === "running") running = true;
-		// "requires-action" with no prompt showing is a request auto-approve is
-		// answering: the tool is still running, and treating it as waiting would
-		// swap its row for an open disclosure until the answer lands.
-		if (status?.type === "requires-action") {
-			if (promptShowing) requiresAction = true;
-			else running = true;
-		}
-	}
-	return { kind, indices, running, requiresAction };
-}
-
-const ActivitySubgroupImpl: FC<PropsWithChildren<{ group: GroupLike; kind: ActivityKind }>> = ({
-	group,
-	kind,
-	children,
-}) => {
-	const { parts, segment, hasPendingAsk, hasPendingPermission, stats, diffStats } =
-		useActivitySegment(group, kind);
-
-	const disclosureId = `subgroup:${kind}:${group.indices[0] ?? 0}`;
-	const [persistedToggled, setPersistedToggled] = useManualDisclosure(disclosureId);
-	const keepActivityGroupOpen = useKeepActivityGroupOpen();
-	const [localToggled, setLocalToggled] = useState<boolean | null>(null);
-	const toggled = persistedToggled ?? localToggled;
 	const setToggled = (open: boolean) => {
-		setLocalToggled(open);
-		setPersistedToggled(open);
-		if (open) keepActivityGroupOpen?.();
+		toggle(open);
+		if (open) group.keepOpen?.();
 	};
-	const keepActivitySubgroupOpen = () => setToggled(true);
-
-	const progressIndex = useContext(ActivityProgressIndexContext);
-	const segmentEndIndex = segment.indices.at(-1) ?? -1;
-	const canBeActive = segmentEndIndex >= progressIndex;
-	const statusActive = canBeActive && (segment.running || segment.requiresAction || hasPendingAsk);
-	const automaticOpen = useDelayedActivityOpen(
-		statusActive,
-		(kind === "thinking" || segment.indices.length > 1) && toggled === null,
-	);
-	const settlingSegmentStart = useContext(ActivitySettlingSegmentContext);
-	const isSettlingSegment = settlingSegmentStart === (segment.indices[0] ?? null);
+	const isSettlingSegment = group.settlingSegment === index;
 	const open =
-		(canBeActive && (segment.requiresAction || hasPendingAsk || hasPendingPermission)) ||
-		(toggled ?? (isSettlingSegment || automaticOpen));
-
-	const streamCollapsed = useContext(ActivityStreamContext);
-
+		(canBeActive && (requiresAction || segment.pendingPermission)) ||
+		(state.manual ?? (isSettlingSegment || view.open));
+	const streamCollapsed = group.streamCollapsed;
+	const stats = segmentStats(parts, placed);
 	const meta = getKindMeta(kind);
-	const subgroupContext: ActivitySubgroupContextValue = { kind, size: segment.indices.length };
-
 	const active = statusActive;
-	const soloPart = segment.indices.length === 1 ? parts[segment.indices[0]!] : undefined;
+	const soloPart = indices.length === 1 ? parts[indices[0]!] : undefined;
 	const runningTerminalHasCommand =
 		kind === "terminal" &&
 		segment.running &&
 		soloPart?.type === "tool-call" &&
-		typeof soloPart.args?.command === "string" &&
-		soloPart.args.command.trim().length > 0;
+		typeof (soloPart.args as { command?: unknown } | undefined)?.command === "string" &&
+		((soloPart.args as { command: string }).command.trim().length ?? 0) > 0;
 
 	if (streamCollapsed && !active && !isSettlingSegment) return null;
 
 	// A single label-only activity is fully described by its header. Multiple
 	// items need a disclosure for their child list; asking is the exception
 	// because its questionnaire renders outside the activity group.
-	// While the stream row is collapsed, the parent ActivityGroup owns the icon.
 	const labelOnly =
 		(LABEL_ONLY_ACTIVITY_KINDS.has(kind) && (kind === "asking" || stats.count === 1)) ||
 		(kind !== "thinking" && segment.running && !runningTerminalHasCommand) ||
-		(stats.count === 1 &&
-			!runningTerminalHasCommand &&
-			soloRowHidesItself(kind, parts[segment.indices[0]!]));
-	if (labelOnly && streamCollapsed && segment.indices.length <= 1) return null;
+		(stats.count === 1 && !runningTerminalHasCommand && soloRowHidesItself(kind, soloPart));
+	if (labelOnly && streamCollapsed && indices.length <= 1) return null;
 
 	const label = active ? meta.liveLabel(stats) : meta.doneLabel(stats);
 	const disclosure = !labelOnly && !streamCollapsed;
 	const contentOpen = streamCollapsed
 		? true
 		: labelOnly
-			? kind !== "asking" && segment.indices.length > 1
+			? kind !== "asking" && indices.length > 1
 			: open;
+	const children = indices.map((at) => {
+		const part = stored[at];
+		if (!part) return null;
+		if (part.type === "reasoning") {
+			return <MarkdownText key={at} text={reasoningText(part.text)} streaming={segment.running} />;
+		}
+		if (part.type !== "tool") return null;
+		return (
+			<ToolCall
+				key={part.id}
+				tool={part}
+				stepId={placed.segment.refs[indices.indexOf(at)]!.messageID}
+			/>
+		);
+	});
 
 	// One element tree whether the subgroup is a bare row, a streamed list or a
 	// disclosure: a tool finishing turns its label-only row into a disclosure,
 	// and a different tree would remount the rows under it.
 	return (
-		<ActivitySubgroupContext.Provider value={subgroupContext}>
-			<ActivitySubgroupManualOpenContext.Provider value={keepActivitySubgroupOpen}>
-				<Collapsible
+		<ActivitySubgroupContext.Provider value={{ kind, size: indices.length }}>
+			<ActivitySubgroupManualOpenContext.Provider value={() => setToggled(true)}>
+				<TraceCollapsible
 					open={contentOpen}
-					style={
-						{
-							"--animation-duration": `${SUBGROUP_ANIMATION_DURATION}ms`,
-						} as CSSProperties
-					}
-					onOpenChange={(next) => {
-						setToggled(next);
-					}}
+					style={{ "--animation-duration": `${SUBGROUP_ANIMATION_DURATION}ms` } as CSSProperties}
+					onOpenChange={setToggled}
+					data-slot="activity-subgroup"
+					data-kind={kind}
 				>
 					{streamCollapsed ? null : disclosure ? (
 						<CollapsibleTrigger className="text-muted-foreground hover:text-foreground flex max-w-full items-center gap-2 py-1 text-sm transition-colors">
@@ -794,7 +538,7 @@ const ActivitySubgroupImpl: FC<PropsWithChildren<{ group: GroupLike; kind: Activ
 							<span className="min-w-0 truncate font-medium">
 								<ActivityLabel label={label} shimmer={segment.running} />
 							</span>
-							{diffStats ? <DiffCounts {...diffStats} /> : null}
+							{segment.diffStats ? <DiffCounts {...segment.diffStats} /> : null}
 							<ActivityDisclosureIcon open={open} />
 						</CollapsibleTrigger>
 					) : (
@@ -834,11 +578,25 @@ const ActivitySubgroupImpl: FC<PropsWithChildren<{ group: GroupLike; kind: Activ
 							</div>
 						)}
 					</CollapsibleContent>
-				</Collapsible>
+				</TraceCollapsible>
 			</ActivitySubgroupManualOpenContext.Provider>
 		</ActivitySubgroupContext.Provider>
 	);
-};
+});
 
-export const ActivitySubgroup = memo(ActivitySubgroupImpl);
-ActivitySubgroup.displayName = "ActivitySubgroup";
+/**
+ * Thinking segments reuse the reasoning scroll box — capped height with
+ * bottom-pinning while streaming and scroll-aware edge fades — inside the
+ * subgroup's bordered rail.
+ */
+const ThinkingStreamText: FC<PropsWithChildren<{ streaming: boolean }>> = ({
+	streaming,
+	children,
+}) => (
+	<ReasoningText
+		pinning={streaming}
+		className="scroll-fade border-border-subtle text-muted-foreground mt-0.5 mb-1 ml-[12.5px] border-l ps-3 text-sm"
+	>
+		{children}
+	</ReasoningText>
+);

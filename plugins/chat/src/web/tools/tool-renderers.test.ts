@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Contribution, QualifiedId } from "@kilo-desktop/kernel";
 
 import { McpApp, ToolRenderer } from "../../contracts";
-import { buildToolkit, hostableMcpApps, toolNameOf } from "./toolkit";
+import { buildToolRenderers, hostableMcpApps, toolNameOf } from "./tool-renderers";
 
 const NOTHING = { component: () => null };
 
@@ -32,9 +32,9 @@ describe("toolNameOf", () => {
 	});
 });
 
-describe("buildToolkit", () => {
+describe("buildToolRenderers", () => {
 	it("renders desktop tools under the names Kilo calls them by", () => {
-		const { toolkit, categories } = buildToolkit([
+		const { renderers, categories } = buildToolRenderers([
 			renderer("kilo.terminal/terminal", {
 				tools: ["kilo.terminal/open_terminal"],
 				category: "terminal",
@@ -42,24 +42,24 @@ describe("buildToolkit", () => {
 			renderer("kilo.chat/bash", { tools: ["shell"] }),
 		]);
 
-		expect(Object.keys(toolkit).sort()).toEqual(["desktop_terminal_open_terminal", "shell"]);
+		expect([...renderers.keys()].sort()).toEqual(["desktop_terminal_open_terminal", "shell"]);
 		expect(categories.get("desktop_terminal_open_terminal")).toBe("terminal");
 		expect(categories.has("shell")).toBe(false);
 	});
 
 	it("shows standalone tools outside activity groups, as their first renderer says", () => {
-		const { toolkit } = buildToolkit([
+		const { renderers } = buildToolRenderers([
 			renderer("kilo.chat/plan-exit", { tools: ["plan_exit"], standalone: true }),
 			renderer("kilo.other/plan-exit", { tools: ["plan_exit"] }),
 		]);
 
-		expect(toolkit.plan_exit).toMatchObject({ type: "backend", display: "standalone" });
+		expect(renderers.get("plan_exit")?.standalone).toBe(true);
 	});
 
 	it("leaves out contributions bound in another process", () => {
 		const { implementation: _bound, ...remote } = renderer("kilo.other/x", { tools: ["x"] });
 
-		expect(buildToolkit([{ ...remote, implementedRemotely: true }]).toolkit).toEqual({});
+		expect(buildToolRenderers([{ ...remote, implementedRemotely: true }]).renderers.size).toBe(0);
 	});
 });
 

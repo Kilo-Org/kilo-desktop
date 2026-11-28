@@ -1,60 +1,50 @@
-import { type useAui, useAuiState, type ThreadMessage } from "@assistant-ui/react";
-import type {
-	SessionInfo,
-	SessionMessageInfo,
-	SessionMessageUser,
-} from "@kilo-desktop/react-opencode";
-import type { CreateAttachment } from "@assistant-ui/core";
+import type { SessionInfo, SessionMessageInfo, SessionMessageUser } from "@kilocode/client";
 
-import { selectOpenCodeExtras } from "../runtime/use-optional-opencode-runtime-extras";
-import { userPromptText } from "./retry-failed-prompt";
+import type { ChatActions, ComposerPrompt, ComposerPromptFile } from "../runtime/chat-actions";
+import type { ChatStore } from "../runtime/store/chat-store";
+import { useChatSessionId } from "../runtime/store/chat-session";
+import { useSessionMessages, useSessionSlice } from "../runtime/store/hooks";
 
-export type AuiClient = ReturnType<typeof useAui>;
+type SessionRevert = NonNullable<SessionInfo["revert"]>;
 
-/** Primitive subscription — subscribing to the extras object would re-render every action bar on each streaming delta. */
-export const useHasOpenCodeExtras = (): boolean =>
-	useAuiState((s) => selectOpenCodeExtras(s.thread.extras) != null);
+const revertOf = (info: SessionInfo | null): SessionRevert | undefined => info?.revert;
 
 export const useRevertBoundaryId = (): string | undefined =>
-	useAuiState((s) => selectOpenCodeExtras(s.thread.extras)?.session?.revert?.messageID);
+	useSessionSlice(useChatSessionId(), (session) => revertOf(session.info)?.messageID, undefined);
 
 /**
  * Primitive selectors (messageID / workspace) rather than one object selector:
- * `useAuiState` compares by `Object.is`, so object literals would re-render on
- * every store update — separate primitives notice workspace-only updates
- * without churn.
+ * the store compares by `Object.is`, so separate primitives notice
+ * workspace-only updates without churn.
  */
-export const useRevertWorkspace = ():
-	| "restored"
-	| "snapshots-disabled"
-	| "unavailable"
-	| "not-a-git-repo"
-	| undefined =>
-	useAuiState((s) => selectOpenCodeExtras(s.thread.extras)?.session?.revert?.workspace);
+export const useRevertWorkspace = (): SessionRevert["workspace"] | undefined =>
+	useSessionSlice(useChatSessionId(), (session) => revertOf(session.info)?.workspace, undefined);
 
-type FileDiff = NonNullable<NonNullable<SessionInfo["revert"]>["files"]>[number];
+type FileDiff = NonNullable<SessionRevert["files"]>[number];
 
 /**
  * The staged revert's file changes (`session.revert.files`), by reference —
- * safe for `Object.is` because the runtime replaces `session.revert` only on
- * revert events, never on streaming deltas. Callers sum during render.
+ * stable because the store replaces `info.revert` only on revert events,
+ * never on streaming deltas. Callers sum during render.
  */
 export const useRevertDiffs = (): readonly FileDiff[] | undefined =>
-	useAuiState((s) => selectOpenCodeExtras(s.thread.extras)?.session?.revert?.files);
+	useSessionSlice(useChatSessionId(), (session) => revertOf(session.info)?.files, undefined);
 
 /**
- * Whether any user turn at or after this message changed files. Gates
+ * Whether any user turn at or after `messageId` changed files. Gates
  * RevertToHereButton so ranges without workspace changes keep the button
  * hidden. Boolean primitive — safe for `Object.is`.
  */
-export const useRevertRangeHasFileChanges = (): boolean =>
-	useAuiState((s) => {
-		const extras = selectOpenCodeExtras(s.thread.extras);
-		if (!extras) return false;
-		const { indexById, lastChangedUserIndex } = fileChangeIndex(extras.state.messages);
-		const messageIndex = indexById.get(s.message.id);
-		return messageIndex !== undefined && messageIndex <= lastChangedUserIndex;
-	});
+export const useRevertRangeHasFileChanges = (messageId: string): boolean =>
+	useSessionSlice(
+		useChatSessionId(),
+		(session) => {
+			const { indexById, lastChangedUserIndex } = fileChangeIndex(session.messages);
+			const messageIndex = indexById.get(messageId);
+			return messageIndex !== undefined && messageIndex <= lastChangedUserIndex;
+		},
+		false,
+	);
 
 /** What a user turn changed on disk, summed over its edits' diffs. */
 export interface TurnFileChanges {
@@ -138,49 +128,6 @@ function fileChangeIndex(messages: readonly SessionMessageInfo[]): FileChangeInd
 	return index;
 }
 
-export type ComposerPrompt = {
-	text: string;
-	attachments: readonly CreateAttachment[];
-};
-
-export async function restoreToComposer(aui: AuiClient, prompt: ComposerPrompt): Promise<void> {
-	const composer = aui.thread.composer();
-	// Replace, not prepend: the reverted prompt becomes the new draft.
-	composer.setText(prompt.text);
-
-	const restoredIds = new Set(prompt.attachments.map(({ id }) => id).filter(Boolean));
-
-	// Remove stale attachments whose id is absent from the restored prompt.
-	// `clearAttachments()` is safe here because we re-add the restored set below.
-	const hasStale = composer.getState().attachments.some(({ id }) => id && !restoredIds.has(id));
-	if (hasStale) {
-		// A failed clear must not block the revert.
-		await composer.clearAttachments().catch(() => undefined);
-	}
-
-	const currentIds = new Set(composer.getState().attachments.map(({ id }) => id));
-	for (const attachment of prompt.attachments) {
-		// A failed attachment must not block the revert.
-		if (attachment.id && currentIds.has(attachment.id)) continue;
-		// Serial on purpose: the composer appends attachments, so this keeps the original order.
-		// react-doctor-disable-next-line react-doctor/async-await-in-loop
-		await composer.addAttachment(attachment).catch(() => undefined);
-	}
-}
-
-export function messageToComposerPrompt(message: ThreadMessage): ComposerPrompt {
-	return {
-		text: userPromptText(message) ?? "",
-		attachments: (message.attachments ?? []).map((attachment) => ({
-			id: attachment.id,
-			type: attachment.type,
-			name: attachment.name,
-			...(attachment.contentType != null ? { contentType: attachment.contentType } : {}),
-			content: attachment.content,
-		})),
-	};
-}
-
 /**
  * Restores the conversation through the target user message: moves the
  * boundary forward to the next user message and stages its prompt into the
@@ -189,32 +136,41 @@ export function messageToComposerPrompt(message: ThreadMessage): ComposerPrompt 
  * Click-time read (no render subscription); no-op when no revert is pending;
  * throws on failure so callers can toast.
  */
-export async function restoreThroughUserMessage(aui: AuiClient, targetId: string): Promise<void> {
-	const extras = selectOpenCodeExtras(aui.thread.getState().extras);
-	const boundaryId = extras?.session?.revert?.messageID;
-	if (!extras || !boundaryId) return;
-	const { messages } = extras.state;
+export async function restoreThroughUserMessage({
+	store,
+	sessionId,
+	actions,
+	targetId,
+}: {
+	store: ChatStore;
+	sessionId: string;
+	actions: ChatActions | null;
+	targetId: string;
+}): Promise<void> {
+	const session = store.getSession(sessionId);
+	if (!session?.info?.revert?.messageID) return;
+	const { messages } = session;
 	const targetIndex = messages.findIndex((message) => message.id === targetId);
 	if (targetIndex === -1) return;
 	const next = messages
 		.slice(targetIndex + 1)
 		.find((message): message is SessionMessageUser => message.type === "user");
 	if (next) {
-		await extras.revert(next.id);
-		await restoreToComposer(aui, userMessageToComposerPrompt(next));
+		await store.revert(sessionId, next.id);
+		await actions?.restorePrompt(userMessageToComposerPrompt(next));
 	} else {
-		await extras.unrevert();
+		await store.unrevert(sessionId);
 		// Full undo clears text only — attachments added by an earlier restore
 		// stay in the composer (deliberate divergence: the extension's
 		// `unrevertSession` clears the entire prompt input including all
 		// attachment kinds; desktop keeps all attachments).
-		aui.thread.composer().setText("");
+		actions?.clearComposerText();
 	}
 }
 
 type PromptFile = NonNullable<SessionMessageUser["files"]>[number];
 
-/** A stored prompt file as the projection shows it: a data URL (inline files) or its URI. */
+/** A stored prompt file as the transcript shows it: a data URL (inline files) or its URI. */
 const promptFileUrl = (file: PromptFile): string =>
 	file.source.type === "uri"
 		? file.source.uri
@@ -222,35 +178,19 @@ const promptFileUrl = (file: PromptFile): string =>
 			? file.data
 			: `data:${file.mime};base64,${file.data}`;
 
-// Mirrors the projection's user attachments so restored ones match how the
-// original message rendered them.
-export const attachmentFromPromptFile = (file: PromptFile, id: string): CreateAttachment => {
-	const url = promptFileUrl(file);
-	const name = file.name ?? "file";
-	if (file.mime.startsWith("image/")) {
-		return {
-			id,
-			type: "image",
-			name,
-			contentType: file.mime,
-			content: [{ type: "image", image: url }],
-		};
-	}
-	return {
-		id,
-		type: "file",
-		name,
-		contentType: file.mime,
-		content: [{ type: "file", data: url, mimeType: file.mime }],
-	};
-};
+const composerPromptFile = (file: PromptFile, id: string): ComposerPromptFile => ({
+	id,
+	name: file.name ?? "file",
+	mime: file.mime,
+	url: promptFileUrl(file),
+});
 
 /** A v2 user message's prompt (`text` and `files`) for the composer. */
 export function userMessageToComposerPrompt(message: SessionMessageUser): ComposerPrompt {
 	return {
 		text: message.text.trim(),
-		attachments: (message.files ?? []).map((file, index) =>
-			attachmentFromPromptFile(file, `${message.id}:${index}`),
+		files: (message.files ?? []).map((file, index) =>
+			composerPromptFile(file, `${message.id}:${index}`),
 		),
 	};
 }
@@ -294,22 +234,26 @@ export function deriveRevertedUserRows(
  */
 export const useRevertedUserRows = (): RevertedUserRow[] => {
 	const boundaryId = useRevertBoundaryId();
-	const messages = useAuiState((s) => selectOpenCodeExtras(s.thread.extras)?.state.messages);
+	const messages = useSessionMessages(useChatSessionId());
 	return deriveRevertedUserRows(boundaryId, messages);
 };
 
 /**
- * Whether this message is strictly after the pending revert boundary in the
+ * Whether `messageId` is strictly after the pending revert boundary in the
  * transcript. Uses position, not id comparison, so it holds for any id
  * scheme. Returns false when there is no pending revert.
  */
-export const useIsAfterPendingBoundary = (pendingId: string | null): boolean =>
-	useAuiState((s) => {
-		if (pendingId === null) return false;
-		const messages = selectOpenCodeExtras(s.thread.extras)?.state.messages;
-		if (!messages) return false;
-		const { indexById } = fileChangeIndex(messages);
-		const pendingIndex = indexById.get(pendingId);
-		const messageIndex = indexById.get(s.message.id);
-		return pendingIndex !== undefined && messageIndex !== undefined && messageIndex > pendingIndex;
-	});
+export const useIsAfterPendingBoundary = (pendingId: string | null, messageId: string): boolean =>
+	useSessionSlice(
+		useChatSessionId(),
+		(session) => {
+			if (pendingId === null) return false;
+			const { indexById } = fileChangeIndex(session.messages);
+			const pendingIndex = indexById.get(pendingId);
+			const messageIndex = indexById.get(messageId);
+			return (
+				pendingIndex !== undefined && messageIndex !== undefined && messageIndex > pendingIndex
+			);
+		},
+		false,
+	);

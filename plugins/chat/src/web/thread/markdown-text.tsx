@@ -4,6 +4,7 @@ import {
 	useIsMarkdownCodeBlock,
 	type CodeHeaderProps,
 } from "@assistant-ui/react-markdown";
+import { TextMessagePartProvider } from "@assistant-ui/react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { memo, useState, type ComponentProps, type FC } from "react";
 import { defaultUrlTransform, type UrlTransform } from "react-markdown";
@@ -43,8 +44,19 @@ const chatUrlTransform: UrlTransform = (url, key, node) =>
 		? url
 		: defaultUrlTransform(url);
 
-/** An agent reply as markdown, with `kilo.chat/markdown-extension` contributions applied. */
-const MarkdownTextImpl = () => {
+/**
+ * Markdown `text` (an agent reply, reasoning) with `kilo.chat/markdown-extension`
+ * contributions applied; `streaming` while it is still being written.
+ * TEMPORARY: renders through assistant-ui's markdown primitive, handed the
+ * text as a standalone part, until Phase 5 moves it to `@pierre/words`.
+ */
+const MarkdownTextImpl = ({ text, streaming = false }: { text: string; streaming?: boolean }) => (
+	<TextMessagePartProvider text={text} isRunning={streaming}>
+		<MarkdownBody />
+	</TextMessagePartProvider>
+);
+
+const MarkdownBody = () => {
 	const context = useChatMarkdownContext() ?? NO_MARKDOWN_CONTEXT;
 	const extensions = useChatMarkdownExtensions(context);
 	const renderer = composeMarkdownRenderer(

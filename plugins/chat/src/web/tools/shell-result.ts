@@ -1,6 +1,6 @@
-import type { SessionMessageAssistantTool } from "@kilo-desktop/react-opencode";
+import type { SessionMessageAssistantTool } from "@kilocode/client";
 
-import { openCodeToolMetadata } from "./opencode-tool";
+import { kiloToolMetadata } from "./kilo-tool";
 
 /**
  * What a `shell` call shows: its output, and the notice Kilo appends for the
@@ -61,7 +61,7 @@ export const readShellResult = (
 	tool: SessionMessageAssistantTool | undefined,
 	result: unknown,
 ): ShellResult => {
-	const metadata = openCodeToolMetadata(tool) ?? {};
+	const metadata = kiloToolMetadata(tool) ?? {};
 	if (tool?.state.status === "completed") return settledResult(tool, metadata);
 	if (tool?.state.status === "error") {
 		const message = tool.state.error.message;

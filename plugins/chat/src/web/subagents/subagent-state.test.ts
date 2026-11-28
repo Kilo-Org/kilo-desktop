@@ -10,12 +10,13 @@ import {
 } from "../../test/kilo2/fixtures";
 import {
 	delegationStatus,
-	selectSubagentTranscript,
 	subagentAgent,
 	subagentCallForChild,
 	subagentDisplayStatus,
 	subagentTaskTitle,
+	subagentTranscriptState,
 } from "./subagent-state";
+import type { LoadState } from "../runtime/store/types";
 
 const subagentCall = (childSessionId: string | undefined, input: Record<string, unknown>) => {
 	const call = tool("subagent", input, "done");
@@ -48,35 +49,20 @@ describe("subagent state", () => {
 		expect(subagentCallForChild(messages, "ses_other")).toBeUndefined();
 	});
 
-	it("distinguishes loading, unavailable, error, and ready transcripts", () => {
-		const parent = {
-			...createOpenCodeThreadState("parent"),
-			loadState: { type: "ready" as const },
-		};
-		expect(selectSubagentTranscript(undefined, "child")).toEqual({ type: "loading" });
-		expect(selectSubagentTranscript(parent, "child")).toEqual({ type: "unavailable" });
-		expect(
-			selectSubagentTranscript(
-				{ ...parent, loadState: { type: "error", error: new Error("failed") } },
-				"child",
-			),
-		).toEqual({ type: "error" });
+	it("shows a child only once it loaded and its delegating chat runs it", () => {
+		const ready = { type: "ready" as const };
+		const loading = { type: "loading" as const };
+		const failed = { type: "error" as const, error: new Error("failed") };
+		const state = (child: LoadState, parent: LoadState | undefined, delegated: boolean) =>
+			subagentTranscriptState({ child, parent, delegated });
 
-		const errorChild = {
-			...createOpenCodeThreadState("child"),
-			loadState: { type: "error" as const, error: new Error("failed") },
-		};
-		expect(
-			selectSubagentTranscript({ ...parent, childSessionsById: { child: errorChild } }, "child"),
-		).toEqual({ type: "error" });
-
-		const readyChild = {
-			...createOpenCodeThreadState("child"),
-			loadState: { type: "ready" as const },
-		};
-		expect(
-			selectSubagentTranscript({ ...parent, childSessionsById: { child: readyChild } }, "child"),
-		).toMatchObject({ type: "ready", messages: [] });
+		expect(state(ready, ready, true)).toBe("ready");
+		expect(state(loading, ready, true)).toBe("loading");
+		expect(state(ready, loading, false)).toBe("loading");
+		expect(state(ready, ready, false)).toBe("unavailable");
+		expect(state(failed, ready, true)).toBe("unavailable");
+		expect(state(ready, failed, true)).toBe("unavailable");
+		expect(state(ready, undefined, false)).toBe("ready");
 	});
 
 	it("prefers live child lifecycle over the parent tool status", () => {

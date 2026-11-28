@@ -813,8 +813,7 @@ describe("forking a chat", () => {
 	const forkButtons = () => page.getByTestId("kilo-fork-from-here-button");
 	const forkButtonOf = (text: string) =>
 		[...document.querySelectorAll<HTMLElement>('[data-qa-id="kilo-fork-from-here-button"]')].find(
-			(button) =>
-				button.closest('[data-slot="aui_user-message-root"]')?.textContent?.includes(text),
+			(button) => button.closest('[data-slot="user-message"]')?.textContent?.includes(text),
 		);
 	const progress = () => page.getByTestId("kilo-fork-progress");
 
@@ -897,9 +896,7 @@ describe("forking a chat", () => {
 		const fork = page.getByTestId(`pane-${forkedPane(host)!.pane.id}`);
 		await expect.element(fork.getByText("Fixed login.")).toBeVisible();
 		await vi.waitFor(() =>
-			expect(fork.element().querySelectorAll('[data-slot="aui_user-message-root"]')).toHaveLength(
-				1,
-			),
+			expect(fork.element().querySelectorAll('[data-slot="user-message"]')).toHaveLength(1),
 		);
 		expect(fork.getByText(/forked from an existing session/).elements()).toHaveLength(0);
 	});

@@ -45,7 +45,11 @@ import { ChatConnectionProvider } from "./runtime/chat-connection";
 import type { ChatServices } from "./runtime/chat-services";
 import type { PromptPart } from "./runtime/prompt-options";
 import { chatSystemPrompt, sessionFolders, type PromptFolder } from "./runtime/system-prompt";
-import { useChatRuntime } from "./runtime/use-chat-runtime";
+import { ChatActionsProvider, type ChatActions } from "./runtime/chat-actions";
+import { PromptQueueViewProvider } from "./runtime/prompt-queue-view";
+import { ChatSessionProvider } from "./runtime/store/chat-session";
+import { useChatRuntimeWithQueue } from "./runtime/use-chat-runtime";
+import { clearComposerText, restorePromptToComposer } from "./composer/composer-restore";
 import { ComposerSelectionProvider, type PromptSelection } from "./selection/composer-selection";
 import { prepareForPrompt, useModelSourcesRef } from "./selection/model-source";
 import {
@@ -57,7 +61,7 @@ import { ChatPaneOpeners } from "./panes/chat-pane-openers";
 import { FollowPlanApproval } from "./plan/follow-plan-approval";
 import { useTracker } from "./shared/telemetry";
 import { Thread } from "./thread/thread";
-import { TranscriptProviders, useTranscriptAui } from "./thread/transcript-scope";
+import { TranscriptProviders } from "./thread/transcript-scope";
 
 /** The agent tab's icon: a speech bubble while the agent waits for the person's answer. */
 export const AgentIcon: FC<{ className?: string; status?: PaneStatus }> = ({ className, status }) =>
@@ -218,7 +222,7 @@ function AgentPane({
 				inert={forkPhase !== null}
 				aria-busy={forkPhase !== null}
 				className="flex min-h-0 flex-1 flex-col"
-				searchRootSelector='[data-slot="aui_message-group"]'
+				searchRootSelector='[data-slot="transcript-rows"]'
 				qaPrefix="chat-find"
 				placeholder="Find in transcript"
 			>
@@ -380,7 +384,7 @@ export function ChatThread({
 	const sources = useLatestRef<readonly MentionSource[]>(useMentionSources());
 	const latestComposer = useLatestRef(composer);
 	const modelSources = useModelSourcesRef();
-	const runtime = useChatRuntime({
+	const { runtime, queue } = useChatRuntimeWithQueue({
 		...options,
 		onCreateFailed: reportStartFailure,
 		getAgent: () => selection.current.agent,
@@ -401,46 +405,77 @@ export function ChatThread({
 				}
 			: {}),
 	});
-	const aui = useTranscriptAui();
 	const getSelection = () => selection.current;
 	return (
-		<AssistantRuntimeProvider aui={aui} runtime={runtime}>
-			<ComposerContextProvider composer={composer}>
-				<ComposerSelectionProvider
-					draft={options.chatId === null}
-					onSelection={(next) => {
-						selection.current = next;
-					}}
-				>
-					<ClientSlashSelectionProvider getSelection={getSelection}>
-						<CommandNames
-							directory={composer.directory}
-							onNames={(names) => {
-								commandNames.current = names;
+		<AssistantRuntimeProvider runtime={runtime}>
+			<PromptQueueViewProvider view={queue}>
+				<RuntimeChatSession>
+					<ComposerContextProvider composer={composer}>
+						<ComposerSelectionProvider
+							draft={options.chatId === null}
+							onSelection={(next) => {
+								selection.current = next;
 							}}
-						/>
-						{composer.workSessionId ? (
-							<ComposerRegistration
-								focus={focus}
-								workSessionId={composer.workSessionId}
-								paneId={paneId}
-								chatId={options.chatId}
-								focusRoot={focusRoot}
-							/>
-						) : null}
-						<FollowPlanApproval />
-						<ThreadPaneOpeners>
-							<TranscriptProviders
-								workSessionId={composer.workSessionId}
-								workspaceFolders={composer.workspaceFolders}
-							>
-								{children}
-							</TranscriptProviders>
-						</ThreadPaneOpeners>
-					</ClientSlashSelectionProvider>
-				</ComposerSelectionProvider>
-			</ComposerContextProvider>
+						>
+							<ClientSlashSelectionProvider getSelection={getSelection}>
+								<CommandNames
+									directory={composer.directory}
+									onNames={(names) => {
+										commandNames.current = names;
+									}}
+								/>
+								{composer.workSessionId ? (
+									<ComposerRegistration
+										focus={focus}
+										workSessionId={composer.workSessionId}
+										paneId={paneId}
+										chatId={options.chatId}
+										focusRoot={focusRoot}
+									/>
+								) : null}
+								<FollowPlanApproval />
+								<ThreadPaneOpeners>
+									<TranscriptProviders
+										workSessionId={composer.workSessionId}
+										workspaceFolders={composer.workspaceFolders}
+									>
+										{children}
+									</TranscriptProviders>
+								</ThreadPaneOpeners>
+							</ClientSlashSelectionProvider>
+						</ComposerSelectionProvider>
+					</ComposerContextProvider>
+				</RuntimeChatSession>
+			</PromptQueueViewProvider>
 		</AssistantRuntimeProvider>
+	);
+}
+
+/**
+ * Names the chat the runtime shows (none for a draft until its first send
+ * creates it) for the transcript, and gives it the pane's composer: sends,
+ * restored prompts and the like go through the runtime until Phase 4 moves
+ * the composer onto the store.
+ */
+function RuntimeChatSession({ children }: { children: ReactNode }) {
+	const aui = useAui();
+	const remoteId = useAuiState((state) => state.threadListItem.remoteId) ?? null;
+	const actions: ChatActions = {
+		sendText: async (text) => {
+			aui.thread().append(text);
+		},
+		sendComposer: () => {
+			if (!aui.composer.getState().canSend) return false;
+			aui.composer.send();
+			return true;
+		},
+		restorePrompt: (prompt) => restorePromptToComposer(aui, prompt),
+		clearComposerText: () => clearComposerText(aui),
+	};
+	return (
+		<ChatSessionProvider sessionId={remoteId}>
+			<ChatActionsProvider actions={actions}>{children}</ChatActionsProvider>
+		</ChatSessionProvider>
 	);
 }
 

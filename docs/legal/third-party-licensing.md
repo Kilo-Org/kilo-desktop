@@ -107,9 +107,8 @@ kilo.terminal and kilo.shell. All are credited under t3code's MIT license in
 the packages' notices. Shared shadcn/ui stock components are shadcn's, not
 t3code's.
 
-**opencode.** kilo.chat's transcript scroll-follow and older-history paging
-state machines (`plugins/chat/src/web/timeline/follow-machine.ts`,
-`history-machine.ts`) are adapted from opencode desktop's timeline machines
+**opencode.** kilo.chat's older-history paging state machine
+(`plugins/chat/src/web/timeline/history-machine.ts`) is adapted from opencode desktop's timeline machines
 (MIT, Copyright (c) 2025 opencode) and credited in kilo.chat's notices. The
 rest of the timeline projection follows opencode's architecture without
 copying its code.

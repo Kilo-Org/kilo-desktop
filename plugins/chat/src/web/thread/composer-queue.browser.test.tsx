@@ -1,84 +1,129 @@
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { chatPaneObject } from "../../contracts";
-import { agentPane, chatSummary } from "../../test/chat-host";
-import { FakeKilo2Server } from "../../test/kilo2/fake-kilo2-server";
-import { session, userMessage } from "../../test/kilo2/fixtures";
-import { renderChat } from "../../test/render-chat";
+import type { PromptQueueItem } from "../../contracts";
+import {
+	PromptQueueViewProvider,
+	type PromptQueueState,
+	type PromptQueueView,
+} from "../runtime/prompt-queue-view";
+import { ComposerQueue } from "./composer-queue";
 
-const input = () => page.getByTestId("kilo-composer-input");
 const items = () => page.getByTestId("kilo-composer-queue-item");
 const itemText = (index: number) => items().nth(index).getByTestId("kilo-composer-queue-text");
+const toggle = () => page.getByTestId("kilo-composer-queue-toggle");
 
-const promptTexts = (server: FakeKilo2Server) =>
-	server.promptsTo("ses_a").map((prompt) => prompt.text);
-
-/** A chat that is working, with `texts` queued behind its turn. */
-async function queueBehindTurn(texts: readonly string[]) {
-	const server = new FakeKilo2Server();
-	server.addChat(session("ses_a", { title: "Chat" }), [userMessage("Hello")]);
-	await renderChat({
-		server,
-		pane: agentPane({ object: chatPaneObject("ses_a") }),
-		chats: [chatSummary("ses_a")],
-	});
-	await expect.element(page.getByText("Hello")).toBeVisible();
-	await vi.waitFor(() => expect(server.openStreams).toBe(1));
-	server.startTurn("ses_a");
-	await expect.element(page.getByTestId("kilo-composer-stop")).toBeVisible();
-	for (const text of texts) {
-		await userEvent.fill(input(), text);
-		await page.getByTestId("kilo-composer-queue-submit").click();
-	}
-	await expect
-		.element(page.getByTestId("kilo-composer-queue-toggle"))
-		.toHaveTextContent(`${texts.length} queued`);
-	return server;
+/** An in-memory queue behaving as main's does for the actions the bar takes. */
+function fakeQueue(texts: readonly string[]) {
+	const listeners = new Set<() => void>();
+	let draft: string | undefined;
+	let state: PromptQueueState = {
+		items: texts.map((text, index): PromptQueueItem => ({ id: `q${index}`, prompt: text, text })),
+		paused: false,
+		editingId: undefined,
+	};
+	const update = (next: Partial<PromptQueueState>) => {
+		state = { ...state, ...next };
+		for (const listener of listeners) listener();
+	};
+	const view: PromptQueueView = {
+		subscribe(listener) {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+		getSnapshot: () => state,
+		sendNow: vi.fn(),
+		remove: vi.fn((id: string) => update({ items: state.items.filter((item) => item.id !== id) })),
+		pause: () => update({ paused: true }),
+		resume: () => update({ paused: false }),
+		reorder: vi.fn((ids: readonly string[]) =>
+			update({ items: ids.map((id) => state.items.find((item) => item.id === id)!) }),
+		),
+		beginEdit(id) {
+			const item = state.items.find((candidate) => candidate.id === id);
+			if (!item) return undefined;
+			draft = item.text;
+			update({ editingId: id });
+			return draft;
+		},
+		setEditDraft: (text) => {
+			draft = text;
+		},
+		getEditDraft: () => draft,
+		commitEdit(id, text) {
+			if (!text.trim()) return false;
+			draft = undefined;
+			update({
+				editingId: undefined,
+				items: state.items.map((item) => (item.id === id ? { ...item, prompt: text, text } : item)),
+			});
+			return true;
+		},
+		cancelEdit: () => {
+			draft = undefined;
+			update({ editingId: undefined });
+		},
+	};
+	return { view, texts: () => state.items.map((item) => item.text) };
 }
 
-const endTurn = (server: FakeKilo2Server) => server.turn("ses_a")?.succeed();
+async function renderQueue(texts: readonly string[], { steerOnEnter = false } = {}) {
+	const queue = fakeQueue(texts);
+	render(
+		<PromptQueueViewProvider view={queue.view}>
+			<ComposerQueue steerOnEnter={steerOnEnter} />
+		</PromptQueueViewProvider>,
+	);
+	await expect.element(toggle()).toHaveTextContent(`${texts.length} queued`);
+	return queue;
+}
+
+afterEach(cleanup);
 
 describe("the composer's queue", () => {
+	it("shows nothing while nothing is queued", async () => {
+		render(
+			<PromptQueueViewProvider view={fakeQueue([]).view}>
+				<ComposerQueue steerOnEnter={false} />
+			</PromptQueueViewProvider>,
+		);
+		await expect.element(page.getByTestId("kilo-composer-queue")).not.toBeInTheDocument();
+	});
+
 	it("collapses and expands its list", async () => {
-		await queueBehindTurn(["First"]);
+		await renderQueue(["First"]);
 		await expect.element(items().getByText("First")).toBeVisible();
 
-		await page.getByTestId("kilo-composer-queue-toggle").click();
+		await toggle().click();
 		expect(items().query()).toBeNull();
-		await page.getByTestId("kilo-composer-queue-toggle").click();
+		await toggle().click();
 
 		await expect.element(items().getByText("First")).toBeVisible();
 	});
 
-	it("deletes a queued prompt before it is sent", async () => {
-		const server = await queueBehindTurn(["First", "Second"]);
+	it("deletes a queued prompt", async () => {
+		const queue = await renderQueue(["First", "Second"]);
 
 		await items().first().getByTestId("kilo-composer-queue-delete").click();
-		await expect
-			.element(page.getByTestId("kilo-composer-queue-toggle"))
-			.toHaveTextContent("1 queued");
-		endTurn(server);
 
-		await vi.waitFor(() => expect(promptTexts(server)).toEqual(["Second"]));
+		await expect.element(toggle()).toHaveTextContent("1 queued");
+		expect(queue.texts()).toEqual(["Second"]);
 	});
 
-	it("holds what waits while paused and sends it once resumed", async () => {
-		const server = await queueBehindTurn(["First"]);
+	it("pauses and resumes the queue", async () => {
+		await renderQueue(["First"]);
 
 		await page.getByTestId("kilo-composer-queue-pause").click();
 		await expect.element(page.getByTestId("kilo-composer-queue-paused")).toBeVisible();
-		endTurn(server);
-		await expect.element(page.getByTestId("kilo-composer-stop")).not.toBeInTheDocument();
-		expect(server.promptsTo("ses_a")).toEqual([]);
 
 		await page.getByRole("button", { name: "Resume queue" }).click();
 
-		await vi.waitFor(() => expect(promptTexts(server)).toEqual(["First"]));
+		await expect.element(page.getByTestId("kilo-composer-queue-paused")).not.toBeInTheDocument();
 	});
 
 	it("edits a queued prompt in place, or leaves it as it was on cancel", async () => {
-		const server = await queueBehindTurn(["First", "Second"]);
+		const queue = await renderQueue(["First", "Second"]);
 
 		await items().first().getByTestId("kilo-composer-queue-edit").click();
 		await expect.element(page.getByTestId("kilo-composer-queue-editing")).toBeVisible();
@@ -89,15 +134,14 @@ describe("the composer's queue", () => {
 		await items().first().getByTestId("kilo-composer-queue-edit").click();
 		await userEvent.fill(page.getByTestId("kilo-composer-queue-edit-input"), "First, edited");
 		await page.getByTestId("kilo-composer-queue-edit-save").click();
+
 		await expect.element(itemText(0)).toHaveTextContent("First, edited");
 		await expect.element(page.getByTestId("kilo-composer-queue-editing")).not.toBeInTheDocument();
-
-		endTurn(server);
-		await vi.waitFor(() => expect(promptTexts(server)[0]).toBe("First, edited"));
+		expect(queue.texts()).toEqual(["First, edited", "Second"]);
 	});
 
 	it("moves a queued prompt with the keyboard", async () => {
-		await queueBehindTurn(["First", "Second"]);
+		const queue = await renderQueue(["First", "Second"]);
 
 		const grip = items().nth(1).getByTestId("kilo-composer-queue-grip");
 		(grip.element() as HTMLElement).focus();
@@ -107,15 +151,19 @@ describe("the composer's queue", () => {
 			.element(page.getByTestId("kilo-composer-queue-announcer"))
 			.toHaveTextContent("Moved to position 1 of 2");
 		await expect.element(itemText(0)).toHaveTextContent("Second");
+		expect(queue.view.reorder).toHaveBeenCalledWith(["q1", "q0"]);
 	});
 
-	it("sends a queued prompt now, stopping the turn", async () => {
-		const server = await queueBehindTurn(["First"]);
+	it("sends a queued prompt now, with the Enter hint on the first", async () => {
+		const queue = await renderQueue(["First", "Second"], { steerOnEnter: true });
 
-		await items().first().getByTestId("kilo-composer-queue-send-now").click();
+		const sendNow = items().first().getByTestId("kilo-composer-queue-send-now");
+		expect(sendNow.element().querySelector("svg")).not.toBeNull();
+		expect(
+			items().nth(1).getByTestId("kilo-composer-queue-send-now").element().querySelector("svg"),
+		).toBeNull();
+		await sendNow.click();
 
-		await vi.waitFor(() =>
-			expect(server.requestsTo("POST", "/api/session/ses_a/interrupt").length).toBeGreaterThan(0),
-		);
+		expect(queue.view.sendNow).toHaveBeenCalledWith("q0");
 	});
 });

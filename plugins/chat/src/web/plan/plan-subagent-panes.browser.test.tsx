@@ -1,13 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import type { Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
+import type { FormInfo, SessionMessageAssistantTool, SessionMessageInfo } from "@kilocode/client";
 
-import type {
-	FormInfo,
-	SessionMessageAssistantTool,
-	SessionMessageInfo,
-} from "@kilo-desktop/react-opencode";
+import type { Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
 	chatPaneObject,

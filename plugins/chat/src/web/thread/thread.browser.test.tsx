@@ -260,19 +260,21 @@ describe("the transcript", () => {
 		await renderChat();
 		await expect.element(page.getByTestId("kilo-composer-dock")).toBeVisible();
 
-		const viewport = document.querySelector<HTMLElement>('[data-slot="aui_thread-viewport"]')!;
+		const viewport = document.querySelector<HTMLElement>('[data-slot="thread-viewport"]')!;
 		expect(viewport.scrollHeight).toBe(viewport.clientHeight);
 	});
 
 	it("leaves the transcript's scrollbar gutters beside the docked composer to the scrollbar", async () => {
 		// Classic scrollbars, as on Windows and Linux; headless Chromium's overlay ones take no gutter.
+		// Chromium styles them only where `scrollbar-width` is unset, and the scroller sets it thin.
 		const classicScrollbars = document.createElement("style");
-		classicScrollbars.textContent = "::-webkit-scrollbar { width: 12px; }";
+		classicScrollbars.textContent =
+			'[data-slot="thread-viewport"] { scrollbar-width: auto !important; } ::-webkit-scrollbar { width: 12px; }';
 		document.head.append(classicScrollbars);
 		onTestFinished(() => classicScrollbars.remove());
 		await renderChat();
 		await expect.element(page.getByTestId("kilo-composer-dock")).toBeVisible();
-		const viewport = document.querySelector<HTMLElement>('[data-slot="aui_thread-viewport"]')!;
+		const viewport = document.querySelector<HTMLElement>('[data-slot="thread-viewport"]')!;
 		const gutter = (viewport.offsetWidth - viewport.clientWidth) / 2;
 		expect(gutter).toBeGreaterThan(0);
 		viewport.scrollIntoView();
@@ -339,7 +341,7 @@ describe("the conversation map", () => {
 		await showWideChat(twoTurns());
 		await vi.waitFor(() => expect(rail()).not.toBeNull());
 
-		const viewport = document.querySelector<HTMLElement>('[data-slot="aui_thread-viewport"]')!;
+		const viewport = document.querySelector<HTMLElement>('[data-slot="thread-viewport"]')!;
 		await vi.waitFor(() => {
 			const view = viewport.getBoundingClientRect();
 			const box = rail()!.getBoundingClientRect();
@@ -377,7 +379,7 @@ describe("the conversation map", () => {
 			userMessage("Second prompt", { id: "msg_3" }),
 			...answer([text(long)]),
 		]);
-		const viewport = document.querySelector<HTMLElement>('[data-slot="aui_thread-viewport"]')!;
+		const viewport = document.querySelector<HTMLElement>('[data-slot="thread-viewport"]')!;
 		const first = () => viewport.querySelector<HTMLElement>('[data-message-id="msg_1"]')!;
 		await vi.waitFor(() =>
 			expect(first().getBoundingClientRect().bottom).toBeLessThan(

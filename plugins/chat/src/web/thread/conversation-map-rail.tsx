@@ -1,4 +1,3 @@
-import { useThreadViewport } from "@assistant-ui/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
@@ -11,7 +10,8 @@ import {
 	useRevertBoundary,
 	useSessionMessages,
 } from "../runtime/store/hooks";
-import { useThreadSessionId } from "../runtime/use-optional-opencode-runtime-extras";
+import { useChatSessionId } from "../runtime/store/chat-session";
+import { useTranscriptViewport } from "./transcript-viewport";
 import { ConversationMap, type ConversationMapEntry } from "./conversation-map";
 import { storedTurnEntries, storedTurnOwners } from "../timeline/conversation-map-turns";
 import { shownMessages } from "../timeline/timeline-rows";
@@ -53,14 +53,12 @@ const NO_GUTTER: Gutter = { left: 0, right: 0 };
  */
 const gutterOf = (viewport: HTMLElement): Gutter => {
 	const style = getComputedStyle(viewport);
-	const borders = parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+	const borders =
+		(parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.borderRightWidth) || 0);
 	const total = Math.max(0, viewport.offsetWidth - viewport.clientWidth - borders);
 	const left = style.scrollbarGutter.includes("both-edges") ? total / 2 : 0;
 	return { left, right: total - left };
 };
-
-const offsetOf = (element: HTMLElement, viewport: HTMLElement) =>
-	element.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
 
 const sameEntries = (
 	previous: readonly ConversationMapEntry[],
@@ -83,14 +81,15 @@ export function ConversationMapRail({
 	side?: "left" | "right";
 	className?: string;
 }) {
-	const viewport = useThreadViewport((s) => s.element.viewport);
-	const viewportHeight = useThreadViewport((s) => s.height.viewport);
+	const transcript = useTranscriptViewport();
+	const viewport = transcript.element;
+	const viewportHeight = transcript.height;
 	const [activeId, setActiveId] = useState<string | undefined>(undefined);
 	const [visibleIds, setVisibleIds] = useState<readonly string[]>([]);
 	const [gutter, setGutter] = useState<Gutter>(NO_GUTTER);
 	const scheduleRef = useRef<(() => void) | undefined>(undefined);
 
-	const sessionId = useThreadSessionId();
+	const sessionId = useChatSessionId();
 	const store = useChatStore();
 	const messages = shownMessages({
 		messages: useSessionMessages(sessionId),
@@ -191,23 +190,13 @@ export function ConversationMapRail({
 	}, [viewport]);
 
 	/** Scrolls to message `id`; false when the transcript doesn't render it (yet). */
-	const scrollToMessage = (id: string, behavior: ScrollBehavior = "smooth") => {
-		if (!viewport) return false;
-		const element = [...viewport.querySelectorAll<HTMLElement>("[data-message-id]")].find(
-			(candidate) => candidate.dataset["messageId"] === id,
-		);
-		if (!element) return false;
+	const scrollToMessage = (id: string, behavior: ScrollBehavior = "smooth") =>
+		transcript.scrollToTurn(id, behavior);
 
-		// `scrollIntoView` aligns every scrollable ancestor, which drags the
-		// page a thread is embedded in; only this viewport should move.
-		viewport.scrollTo({ top: viewport.scrollTop + offsetOf(element, viewport), behavior });
-		return true;
-	};
-
-	// A turn not shown yet is shown first, and scrolled to once it renders:
-	// after two frames, so the viewport's follow-to-bottom (which reacts to the
-	// transcript growing) has run, and at once, as a smooth scroll across the
-	// newly shown history would mount every message it passes.
+	// A turn not shown yet is shown first, and scrolled to once it is listed:
+	// after two frames, so the newly shown rows are measured, and at once, as
+	// a smooth scroll across the newly shown history would mount every row it
+	// passes.
 	const pendingScrollRef = useRef<string | undefined>(undefined);
 	const scrollToRevealed = useEffectEvent((_shownKey: string) => {
 		const id = pendingScrollRef.current;

@@ -9,12 +9,11 @@ import {
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import type { FC } from "react";
 
+import { useChatActions } from "../runtime/chat-actions";
+import { useChatSessionId } from "../runtime/store/chat-session";
+import { useChatStore } from "../runtime/store/hooks";
 import { COMPOSER_SHELF_ROW_CLASS } from "../thread/composer-shelf";
-import {
-	restoreThroughUserMessage,
-	type AuiClient,
-	type RevertedUserRow,
-} from "./checkpoint-revert";
+import { restoreThroughUserMessage, type RevertedUserRow } from "./checkpoint-revert";
 
 // Raw green/red diff-stat colors are the deliberate exception to the semantic
 // token rule — they mirror GitDiffHeader, the app's diff-stat convention.
@@ -25,18 +24,14 @@ export const DiffStat = ({ additions, deletions }: { additions: number; deletion
 	</span>
 );
 
-const RevertMessageRow = ({
-	aui,
-	row,
-	isRunning,
-}: {
-	aui: AuiClient;
-	row: RevertedUserRow;
-	isRunning: boolean;
-}) => {
+const RevertMessageRow = ({ row, isRunning }: { row: RevertedUserRow; isRunning: boolean }) => {
+	const store = useChatStore();
+	const sessionId = useChatSessionId();
+	const actions = useChatActions();
 	const restore = async () => {
+		if (!store || !sessionId) return;
 		try {
-			await restoreThroughUserMessage(aui, row.id);
+			await restoreThroughUserMessage({ store, sessionId, actions, targetId: row.id });
 		} catch {
 			toast.error("Could not restore the reverted messages.");
 		}
@@ -77,10 +72,9 @@ const RevertMessageRow = ({
 
 /** Bounded list of a pending revert's reverted user messages. */
 export const RevertMessageRows: FC<{
-	aui: AuiClient;
 	rows: RevertedUserRow[];
 	isRunning: boolean;
-}> = ({ aui, rows, isRunning }) => {
+}> = ({ rows, isRunning }) => {
 	return (
 		<ItemGroup
 			aria-label="Reverted messages"
@@ -88,7 +82,7 @@ export const RevertMessageRows: FC<{
 			className="has-data-[size=xs]:gap-0"
 		>
 			{rows.map((row) => (
-				<RevertMessageRow key={row.id} aui={aui} row={row} isRunning={isRunning} />
+				<RevertMessageRow key={row.id} row={row} isRunning={isRunning} />
 			))}
 		</ItemGroup>
 	);

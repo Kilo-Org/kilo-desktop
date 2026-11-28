@@ -42,7 +42,6 @@ SOFTWARE.
 
 Adapted from [opencode](https://github.com/anomalyco/opencode)'s desktop app.
 
-- `src/web/timeline/follow-machine.ts` ← `packages/app/src/session/timeline/machine.ts`
 - `src/web/timeline/history-machine.ts` ← `packages/app/src/session/timeline/history-machine.ts`
 
 License: MIT. Copyright (c) 2025 opencode.

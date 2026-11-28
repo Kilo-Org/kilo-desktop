@@ -32,6 +32,12 @@ export interface MainPromptQueueOptions {
 	readonly onError: (error: unknown) => void;
 }
 
+/** The queue controller react-opencode drives, plus what the window's queue bar reads. */
+export interface MainPromptQueue extends OpenCodeMessageQueueController {
+	/** Main's items, then prompts handed over that main doesn't list yet. */
+	readonly listedItems: () => readonly PromptQueueItem[];
+}
+
 const NO_QUEUE: ChatQueue = { items: [], paused: false, editing: null, sending: false };
 
 type QueueAction = (queue: PromptQueueHandle, chatId: string) => Promise<unknown>;
@@ -70,9 +76,7 @@ interface Handover {
  * - Edits answer at once from the mirrored state (the runtime asks
  *   synchronously); main holds the queue while one is open.
  */
-export function createMainPromptQueue(
-	options: MainPromptQueueOptions,
-): OpenCodeMessageQueueController {
+export function createMainPromptQueue(options: MainPromptQueueOptions): MainPromptQueue {
 	const listeners = new Set<() => void>();
 	let driver: OpenCodeMessageQueueDriver | undefined;
 	let running = false;
@@ -80,6 +84,7 @@ export function createMainPromptQueue(
 	let handovers: Handover[] = [];
 	let version = 0;
 	let localDraft: { id: string; text: string } | undefined;
+	let queued: readonly PromptQueueItem[] = [];
 
 	// assistant-ui routes every send made during a run through `steer`; only a
 	// message marked `steer` asks to stop the turn. Main has one lane: moving an
@@ -142,7 +147,8 @@ export function createMainPromptQueue(
 	function publish(): void {
 		const listed = new Set(view.items.map((item) => item.id));
 		const unlisted = handovers.filter((handover) => !listed.has(handover.item.id));
-		adapter.items = [...view.items, ...unlisted.map((handover) => handover.item)].map(toItemState);
+		queued = [...view.items, ...unlisted.map((handover) => handover.item)];
+		adapter.items = queued.map(toItemState);
 		version += 1;
 		for (const listener of listeners) listener();
 	}
@@ -252,6 +258,7 @@ export function createMainPromptQueue(
 
 	return {
 		adapter,
+		listedItems: () => queued,
 		subscribe(listener) {
 			if (listeners.size === 0) refresh();
 			listeners.add(listener);

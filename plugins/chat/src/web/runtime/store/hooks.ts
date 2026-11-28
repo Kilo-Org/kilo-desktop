@@ -47,7 +47,7 @@ const noSubscription = () => () => undefined;
  * return a value that keeps its identity while unchanged (a slice of the
  * session's state, a primitive).
  */
-function useSessionSlice<T>(
+export function useSessionSlice<T>(
 	sessionId: string | null | undefined,
 	select: (session: ChatSession) => T,
 	fallback: T,

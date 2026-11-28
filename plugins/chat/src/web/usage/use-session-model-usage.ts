@@ -1,7 +1,7 @@
-import { useAuiState } from "@assistant-ui/react";
-import type { OpenCodeRuntimeExtras } from "@kilo-desktop/react-opencode";
+import type { SessionMessageInfo } from "@kilocode/client";
 
-import { useOpenCodeExtrasSlice } from "../runtime/use-optional-opencode-runtime-extras";
+import { useChatSessionId, useChatTreeState } from "../runtime/store/chat-session";
+import { useSessionSlice } from "../runtime/store/hooks";
 import { useChatModelSelection } from "../selection/ChatModelSelectionContext";
 import {
 	fallbackTotalsFromMessages,
@@ -15,44 +15,55 @@ import {
 } from "./session-model-usage";
 
 const usageByState = new WeakMap<object, SessionModelUsage>();
+const usageMessagesByList = new WeakMap<readonly SessionMessageInfo[], ThreadUsageMessage[]>();
 
-/** The thread's usage, kept per thread state so a re-render reads the same object. */
-function selectUsage(extras: OpenCodeRuntimeExtras): SessionModelUsage {
-	let usage = usageByState.get(extras.state);
-	if (!usage) {
-		usage = sessionModelUsageOf(extras.state);
-		usageByState.set(extras.state, usage);
-	}
+/** A transcript's steps in the shape the usage helpers read (cost and tokens as custom metadata). */
+function usageMessagesOf(messages: readonly SessionMessageInfo[]): readonly ThreadUsageMessage[] {
+	const cached = usageMessagesByList.get(messages);
+	if (cached) return cached;
+	const usage = messages.flatMap((message): ThreadUsageMessage[] =>
+		message.type === "assistant"
+			? [
+					{
+						role: "assistant",
+						id: message.id,
+						metadata: { custom: { cost: message.cost, tokens: message.tokens } },
+					},
+				]
+			: [],
+	);
+	usageMessagesByList.set(messages, usage);
 	return usage;
 }
 
+const NO_MESSAGES: readonly ThreadUsageMessage[] = [];
+
 export function useComposerUsageView(): ComposerUsageView | undefined {
-	const isDraft = useAuiState(
-		(state) => state.thread.messages.length === 0 && state.threadListItem.status === "new",
+	const sessionId = useChatSessionId();
+	const tree = useChatTreeState();
+	const messages = useSessionSlice(
+		sessionId,
+		(session) => usageMessagesOf(session.messages),
+		NO_MESSAGES,
 	);
-	const usage = useOpenCodeExtrasSlice(selectUsage);
 	const { model, catalog } = useChatModelSelection();
-	const tokens = useAuiState((state) =>
-		lastAssistantTokens(state.thread.messages as readonly ThreadUsageMessage[]),
-	);
-	const fallback = useAuiState((state) =>
-		fallbackTotalsFromMessages(state.thread.messages as readonly ThreadUsageMessage[]),
-	);
-	const runCost = useAuiState((state) =>
-		lastAssistantCost(state.thread.messages as readonly ThreadUsageMessage[]),
-	);
+	if (!sessionId || !tree) return undefined;
+	let usage = usageByState.get(tree);
+	if (!usage) {
+		usage = sessionModelUsageOf(tree);
+		usageByState.set(tree, usage);
+	}
+	const tokens = lastAssistantTokens(messages);
 	const contextWindow = catalog?.models.find(
 		(entry) => entry.providerID === model?.providerID && entry.modelID === model?.modelID,
 	)?.contextWindow;
 
-	if (isDraft) return undefined;
-
 	return toComposerUsageView({
 		usage,
-		fallback,
+		fallback: fallbackTotalsFromMessages(messages),
 		...(tokens === undefined ? {} : { tokens }),
 		contextWindow,
 		catalog: catalog?.models,
-		runCost,
+		runCost: lastAssistantCost(messages),
 	});
 }

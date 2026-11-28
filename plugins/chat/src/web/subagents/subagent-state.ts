@@ -1,11 +1,8 @@
-import type { ThreadMessage } from "@assistant-ui/react";
-import {
-	getOpenCodeTaskSessionId,
-	toolInput,
-	type OpenCodeThreadState,
-	type SessionMessageAssistantTool,
-	type SessionMessageInfo,
-} from "@kilo-desktop/react-opencode";
+import type { SessionMessageAssistantTool, SessionMessageInfo } from "@kilocode/client";
+import { toolInput, type OpenCodeThreadState } from "@kilo-desktop/react-opencode";
+
+import { childSessionIdOf } from "../runtime/store/chat-store";
+import type { LoadState } from "../runtime/store/types";
 
 const normalizedText = (value: unknown) =>
 	typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
@@ -32,7 +29,7 @@ export function* subagentCalls(messages: readonly SessionMessageInfo[]): Generat
 		if (message.type !== "assistant") continue;
 		for (const item of message.content) {
 			if (item.type !== "tool") continue;
-			const childSessionId = getOpenCodeTaskSessionId(item);
+			const childSessionId = childSessionIdOf(item);
 			if (childSessionId) yield { tool: item, childSessionId };
 		}
 	}
@@ -82,30 +79,25 @@ export function sessionTreeHasPendingInteractions(root: OpenCodeThreadState): bo
 	return false;
 }
 
-export type SubagentTranscript =
-	| { type: "loading" }
-	| { type: "unavailable" }
-	| { type: "error" }
-	| {
-			type: "ready";
-			messages: readonly ThreadMessage[];
-			state: OpenCodeThreadState;
-	  };
+export type SubagentTranscriptState = "loading" | "unavailable" | "ready";
 
-export function selectSubagentTranscript(
-	parentState: OpenCodeThreadState | undefined,
-	childSessionId: string,
-	messages: readonly ThreadMessage[] = [],
-): SubagentTranscript {
-	if (!parentState) return { type: "loading" };
-	const child = parentState.childSessionsById[childSessionId];
-	if (!child) {
-		if (parentState.loadState.type === "error") return { type: "error" };
-		return parentState.loadState.type === "ready" ? { type: "unavailable" } : { type: "loading" };
-	}
-	if (child.loadState.type === "error") return { type: "error" };
-	if (child.loadState.type !== "ready") return { type: "loading" };
-	return { type: "ready", messages, state: child };
+/**
+ * Whether a subagent pane can show its child: the child must load, and the
+ * delegating chat (when known) must have a `subagent` call running it.
+ * `parent` is undefined when no delegating chat is known.
+ */
+export function subagentTranscriptState({
+	child,
+	parent,
+	delegated,
+}: {
+	child: LoadState;
+	parent: LoadState | undefined;
+	delegated: boolean;
+}): SubagentTranscriptState {
+	if (child.type === "error" || parent?.type === "error") return "unavailable";
+	if (parent && !delegated) return parent.type === "ready" ? "unavailable" : "loading";
+	return child.type === "ready" ? "ready" : "loading";
 }
 
 export type SubagentDisplayStatus = "working" | "waiting" | "done" | "failed" | "cancelled";

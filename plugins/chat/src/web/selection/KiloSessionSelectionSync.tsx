@@ -1,8 +1,7 @@
-import { useAuiState } from "@assistant-ui/react";
 import { useEffect } from "react";
 
 import type { KiloModelRef } from "../selection/model-catalog";
-import { useOptionalOpenCodeSession } from "../runtime/use-optional-opencode-runtime-extras";
+import { useChatSessionId, useChatSessionInfo } from "../runtime/store/chat-session";
 
 type KiloSessionSelectionSyncProps = {
 	hydrateAgent: (threadId: string, agent: string) => void;
@@ -27,16 +26,16 @@ export function KiloSessionSelectionSync({
 	hydrateModel,
 	markLoaded,
 }: KiloSessionSelectionSyncProps) {
-	const remoteId = useAuiState((state) => state.threadListItem.remoteId);
-	const session = useOptionalOpenCodeSession();
+	const remoteId = useChatSessionId();
+	const session = useChatSessionInfo();
 	const sessionId = session?.id;
 	const agent = session?.agent;
 	const providerID = session?.model?.providerID;
 	const modelID = session?.model?.id;
 	const effort = normalizeVariant(session?.model?.variant);
 
-	// Syncs the parent's selection with Kilo's session, an external store the runtime owns that
-	// only resolves below the runtime provider; the parent keeps local overrides authoritative.
+	// Syncs the parent's selection with Kilo's session, an external store that only resolves
+	// below the chat session provider; the parent keeps local overrides authoritative.
 	useEffect(() => {
 		if (!remoteId || remoteId !== sessionId) return;
 		// react-doctor-disable-next-line react-doctor/no-pass-data-to-parent

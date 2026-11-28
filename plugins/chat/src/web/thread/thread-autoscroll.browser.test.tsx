@@ -15,7 +15,7 @@ afterEach(() => {
 
 const TURNS = 20;
 
-const viewport = () => document.querySelector<HTMLElement>('[data-slot="aui_thread-viewport"]')!;
+const viewport = () => document.querySelector<HTMLElement>('[data-slot="thread-viewport"]')!;
 const distanceFromBottom = () => {
 	const element = viewport();
 	return element.scrollHeight - element.clientHeight - element.scrollTop;
@@ -119,7 +119,7 @@ describe("following a streamed reply", () => {
 
 	it("stops following after a scroll up shorter than the docked composer", async () => {
 		const { stream } = await openStreamingChat();
-		const footer = document.querySelector<HTMLElement>(".aui-thread-viewport-footer")!;
+		const footer = document.querySelector<HTMLElement>('[data-slot="thread-dock"]')!;
 
 		await userEvent.wheel(viewport(), { delta: { y: -footer.offsetHeight / 2 } });
 		await stream(40);

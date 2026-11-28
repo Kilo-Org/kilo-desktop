@@ -268,7 +268,7 @@ async function streamBursts(server: FakeKilo2Server, turns: number) {
 }
 
 async function scrollToTop(turns: number) {
-	const viewport = document.querySelector<HTMLElement>('[data-slot="aui_thread-viewport"]')!;
+	const viewport = document.querySelector<HTMLElement>('[data-slot="thread-viewport"]')!;
 	viewport.style.scrollBehavior = "auto";
 	await frame();
 	const tasks = observeLongTasks();
@@ -295,7 +295,7 @@ async function scrollToTop(turns: number) {
 
 /** Jumps from the bottom to the first turn through the conversation map, showing the whole history. */
 async function jumpToOldest(turns: number) {
-	const viewport = document.querySelector<HTMLElement>('[data-slot="aui_thread-viewport"]')!;
+	const viewport = document.querySelector<HTMLElement>('[data-slot="thread-viewport"]')!;
 	viewport.scrollTop = viewport.scrollHeight;
 	for (let index = 0; index < 5; index += 1) await frame();
 	const tasks = observeLongTasks();

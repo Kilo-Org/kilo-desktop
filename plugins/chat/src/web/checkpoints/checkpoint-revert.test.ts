@@ -1,8 +1,15 @@
-import { describe, expect, it } from "vitest";
-import type { SessionMessageAssistantTool } from "@kilo-desktop/react-opencode";
+import type { SessionMessageAssistantTool } from "@kilocode/client";
+import { describe, expect, it, vi } from "vitest";
 
 import { assistantMessage, idleMessage, tool, userMessage } from "../../test/kilo2/fixtures";
-import { deriveRevertedUserRows, userMessageToComposerPrompt } from "./checkpoint-revert";
+import type { ChatActions } from "../runtime/chat-actions";
+import { ChatStore } from "../runtime/store/chat-store";
+import { createFakeClient, SESSION_ID } from "../runtime/store/test-fixtures";
+import {
+	deriveRevertedUserRows,
+	restoreThroughUserMessage,
+	userMessageToComposerPrompt,
+} from "./checkpoint-revert";
 
 const diff = (file: string, additions: number, deletions: number) => ({
 	file,
@@ -76,22 +83,66 @@ describe("userMessageToComposerPrompt", () => {
 
 		expect(userMessageToComposerPrompt(message)).toEqual({
 			text: "Look at this",
-			attachments: [
-				{
-					id: "msg_1:0",
-					type: "image",
-					name: "shot.png",
-					contentType: "image/png",
-					content: [{ type: "image", image: "data:image/png;base64,aGk=" }],
-				},
-				{
-					id: "msg_1:1",
-					type: "file",
-					name: "file",
-					contentType: "text/plain",
-					content: [{ type: "file", data: "file:///a.txt", mimeType: "text/plain" }],
-				},
+			files: [
+				{ id: "msg_1:0", name: "shot.png", mime: "image/png", url: "data:image/png;base64,aGk=" },
+				{ id: "msg_1:1", name: "file", mime: "text/plain", url: "file:///a.txt" },
 			],
 		});
+	});
+});
+
+describe("restoreThroughUserMessage", () => {
+	const transcript = [
+		userMessage("one", { id: "m-1" }),
+		assistantMessage([]),
+		userMessage("two", {
+			id: "m-2",
+			files: [{ data: "aGk=", mime: "image/png", source: { type: "inline" } }],
+		}),
+		assistantMessage([]),
+	];
+
+	async function revertedStore() {
+		const fake = createFakeClient();
+		fake.transcripts.set(SESSION_ID, transcript);
+		const store = new ChatStore({
+			client: fake.client,
+			onError: () => undefined,
+			backgroundReads: false,
+		});
+		store.retain(SESSION_ID);
+		await vi.waitFor(() =>
+			expect(store.getSession(SESSION_ID)?.status.loadState.type).toBe("ready"),
+		);
+		await store.revert(SESSION_ID, "m-1");
+		const actions = {
+			sendText: vi.fn(),
+			sendComposer: vi.fn(),
+			restorePrompt: vi.fn(async () => undefined),
+			clearComposerText: vi.fn(),
+		} satisfies ChatActions;
+		return { store, actions };
+	}
+
+	it("moves the boundary to the next user message and stages its prompt", async () => {
+		const { store, actions } = await revertedStore();
+
+		await restoreThroughUserMessage({ store, sessionId: SESSION_ID, actions, targetId: "m-1" });
+
+		expect(store.getSession(SESSION_ID)?.info?.revert?.messageID).toBe("m-2");
+		expect(actions.restorePrompt).toHaveBeenCalledWith({
+			text: "two",
+			files: [{ id: "m-2:0", name: "file", mime: "image/png", url: "data:image/png;base64,aGk=" }],
+		});
+	});
+
+	it("unreverts and clears the composer's text through the last reverted message", async () => {
+		const { store, actions } = await revertedStore();
+
+		await restoreThroughUserMessage({ store, sessionId: SESSION_ID, actions, targetId: "m-2" });
+
+		expect(store.getSession(SESSION_ID)?.info?.revert).toBeUndefined();
+		expect(actions.clearComposerText).toHaveBeenCalled();
+		expect(actions.restorePrompt).not.toHaveBeenCalled();
 	});
 });

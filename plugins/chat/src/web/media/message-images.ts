@@ -1,6 +1,6 @@
-import type { SessionMessageAssistantTool, SessionMessageInfo } from "@kilo-desktop/react-opencode";
+import type { SessionMessageAssistantTool, SessionMessageInfo } from "@kilocode/client";
 
-import { findOpenCodeTool } from "../tools/opencode-tool";
+import { findKiloTool } from "../tools/kilo-tool";
 import { getToolFilePath } from "../tools/tool-diff-stats";
 
 const IMAGE_MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
@@ -40,7 +40,11 @@ export function toolImageAttachments(
 	messages: readonly SessionMessageInfo[],
 	toolCallId: string,
 ): ImageAttachment[] {
-	const tool = findOpenCodeTool(messages, toolCallId);
+	return toolImages(findKiloTool(messages, toolCallId));
+}
+
+/** The images a completed tool call returned (see `toolImageAttachments`). */
+export function toolImages(tool: SessionMessageAssistantTool | undefined): ImageAttachment[] {
 	if (tool?.state.status !== "completed") return [];
 	return tool.state.content.flatMap((item) =>
 		item.type === "file" && item.uri && item.mime.startsWith("image/")

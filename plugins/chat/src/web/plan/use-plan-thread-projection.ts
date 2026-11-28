@@ -1,11 +1,50 @@
-import { useOpenCodeThreadState } from "@kilo-desktop/react-opencode";
+import { useSessionSlice } from "../runtime/store/hooks";
+import { useChatSessionId } from "../runtime/store/chat-session";
+import type { ChatSession } from "../runtime/store/types";
 import { useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 
-import { getPlanProjectionForMessage, projectPlanThread } from "./plan-projection";
+import {
+	getPlanProjectionForMessage,
+	projectPlanThread,
+	type PlanThreadProjection,
+	type PlanThreadSource,
+} from "./plan-projection";
 
-/** The chat's plans, projected once per thread state (empty outside a chat runtime). */
-export function usePlanThreadProjection() {
-	return useOpenCodeThreadState(projectPlanThread);
+const sources = new WeakMap<ChatSession, PlanThreadSource>();
+
+/** What the plan projection reads of a stored session, kept per session object. */
+export function planSourceOf(session: ChatSession): PlanThreadSource {
+	const cached = sources.get(session);
+	if (cached) return cached;
+	const source: PlanThreadSource = {
+		messages:
+			session.hiddenCount > 0 ? session.messages.slice(session.hiddenCount) : session.messages,
+		...(session.hiddenCount > 0 ? { allMessages: session.messages } : {}),
+		running: session.status.running,
+		runState: session.status.runState,
+	};
+	sources.set(session, source);
+	return source;
+}
+
+const NO_PLANS: PlanThreadProjection = {
+	byMessageId: new Map(),
+	byAnchorCallId: new Map(),
+	newest: undefined,
+};
+
+/** A session's plans, projected once per stored session. */
+export function usePlanProjectionOf(sessionId: string | null | undefined): PlanThreadProjection {
+	return useSessionSlice(
+		sessionId,
+		(session) => projectPlanThread(planSourceOf(session)),
+		NO_PLANS,
+	);
+}
+
+/** The shown chat's plans (none outside a chat). */
+export function usePlanThreadProjection(): PlanThreadProjection {
+	return usePlanProjectionOf(useChatSessionId());
 }
 
 const sameMembers = (
@@ -18,21 +57,38 @@ const sameMembers = (
 		left.size === right.size &&
 		[...left].every((id) => right.has(id)));
 
-/**
- * The plan tool calls a message hides, kept while their ids don't change. The
- * thread is re-projected on every streamed token; selecting the whole
- * projection would re-render every message with it.
- */
-export function usePlanHiddenCallIds(messageId: string): ReadonlySet<string> | undefined {
-	const selected = useOpenCodeThreadState(
-		(state) => getPlanProjectionForMessage(projectPlanThread(state), messageId)?.hiddenCallIds,
-	);
-	return useStableValue(selected, sameMembers);
+const NO_CALLS: ReadonlySet<string> = new Set();
+const hiddenCallSets = new WeakMap<PlanThreadProjection, ReadonlySet<string>>();
+
+/** Every plan tool call the plan cards stand in for, across the session's turns. */
+export function planHiddenCallIdsOf(projection: PlanThreadProjection): ReadonlySet<string> {
+	const cached = hiddenCallSets.get(projection);
+	if (cached) return cached;
+	const ids = new Set<string>();
+	for (const plan of projection.byAnchorCallId.values()) {
+		for (const id of plan.hiddenCallIds) ids.add(id);
+	}
+	const set = ids.size === 0 ? NO_CALLS : ids;
+	hiddenCallSets.set(projection, set);
+	return set;
 }
 
-/** Whether the message's plan is ready, which ends its turn. */
-export function usePlanReady(messageId: string): boolean {
-	return useOpenCodeThreadState(
-		(state) => getPlanProjectionForMessage(projectPlanThread(state), messageId)?.status === "ready",
+/**
+ * The plan tool calls the session's plan cards stand in for, kept while their
+ * ids don't change: the plans are projected again on every streamed token.
+ */
+export function usePlanHiddenCallIds(sessionId: string | null | undefined): ReadonlySet<string> {
+	return (
+		useStableValue(planHiddenCallIdsOf(usePlanProjectionOf(sessionId)), sameMembers) ?? NO_CALLS
+	);
+}
+
+/** Whether the plan in the step `stepId` belongs to is ready, which ends its turn. */
+export function isPlanReadyAt(
+	projection: PlanThreadProjection,
+	stepId: string | undefined,
+): boolean {
+	return (
+		stepId !== undefined && getPlanProjectionForMessage(projection, stepId)?.status === "ready"
 	);
 }

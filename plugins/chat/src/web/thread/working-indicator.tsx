@@ -1,4 +1,4 @@
-import { useAuiState } from "@assistant-ui/react";
+import type { SessionMessageInfo } from "@kilocode/client";
 import { useEffect, useState, type FC } from "react";
 
 import { Avatar, AvatarFallback, AvatarGroup } from "@kilo-desktop/ui/components/avatar";
@@ -19,15 +19,9 @@ export function formatTurnDuration(durationMs: number) {
 	return `${Math.floor(totalSeconds / 60)}m ${totalSeconds % 60}s`;
 }
 
-/** When the turn this assistant message answers began: its user message, else itself. */
-export function useTurnStartedAt(): number {
-	return useAuiState((s) => {
-		for (let index = s.message.index - 1; index >= 0; index--) {
-			const message = s.thread.messages[index];
-			if (message?.role === "user") return message.createdAt.getTime();
-		}
-		return s.message.createdAt.getTime();
-	});
+/** When a turn began: its prompt's creation, else its first step's. */
+export function turnStartedAt(messages: readonly SessionMessageInfo[]): number {
+	return messages[0]?.time.created ?? Date.now();
 }
 
 /**
@@ -52,7 +46,7 @@ export const AssistantWorkingIndicator: FC<{ active: boolean; overlay: boolean }
 
 	return (
 		<div
-			data-slot="aui_assistant-message-indicator"
+			data-slot="assistant-working-indicator"
 			className={cn(
 				"text-muted-foreground flex w-fit items-center gap-2 py-1 text-sm",
 				overlay && "absolute mt-3",

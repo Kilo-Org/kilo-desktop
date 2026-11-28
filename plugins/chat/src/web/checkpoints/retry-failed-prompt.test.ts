@@ -1,68 +1,53 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { assistantMessage, idleMessage, userMessage } from "../../test/kilo2/fixtures";
 import { previousUserMessage, retryFailedPrompt, userPromptText } from "./retry-failed-prompt";
 
-const user = {
-	id: "user-1",
-	role: "user",
-	content: [{ type: "text", text: "Fix the banner" }],
-};
-
-const assistant = {
-	id: "asst-1",
-	role: "assistant",
-	content: [{ type: "text", text: "" }],
-};
+const user = userMessage("  Fix the banner ", { id: "user-1" });
+const step = { ...assistantMessage([]), id: "asst-1" };
+const laterStep = { ...assistantMessage([]), id: "asst-2" };
 
 describe("previousUserMessage", () => {
-	it("returns the message immediately before the assistant turn", () => {
-		expect(previousUserMessage([user, assistant], "asst-1")).toEqual(user);
+	it("returns the user message that starts the turn", () => {
+		expect(previousUserMessage([user, step], "asst-1")).toBe(user);
+		expect(previousUserMessage([user, step, idleMessage(), laterStep], "asst-2")).toBe(user);
 	});
 
 	it("returns undefined without a preceding user turn", () => {
-		expect(previousUserMessage([assistant], "asst-1")).toBeUndefined();
-		expect(previousUserMessage([user, assistant], "missing")).toBeUndefined();
+		expect(previousUserMessage([step], "asst-1")).toBeUndefined();
+		expect(previousUserMessage([user, step], "missing")).toBeUndefined();
 	});
 });
 
 describe("userPromptText", () => {
-	it("joins text parts and ignores empty content", () => {
+	it("trims the prompt and ignores an empty one", () => {
 		expect(userPromptText(user)).toBe("Fix the banner");
-		expect(userPromptText({ content: [{ type: "image" }] })).toBeUndefined();
+		expect(userPromptText(userMessage("  "))).toBeUndefined();
 	});
 });
 
 describe("retryFailedPrompt", () => {
-	it("retries in place through the previous user message id without appending", async () => {
+	it("retries through the turn's user message id without appending", async () => {
 		const retry = vi.fn(async () => undefined);
 		const append = vi.fn();
 
 		await expect(
-			retryFailedPrompt({
-				messages: [user, assistant],
-				assistantId: "asst-1",
-				retry,
-				append,
-			}),
+			retryFailedPrompt({ messages: [user, step], failedMessageId: "asst-1", retry, append }),
 		).resolves.toBe(true);
 
 		expect(retry).toHaveBeenCalledWith("user-1");
 		expect(append).not.toHaveBeenCalled();
 	});
 
-	it("returns false when the failed assistant is not the last message", async () => {
+	it("returns false when the failed turn is not the last one", async () => {
 		const retry = vi.fn(async () => undefined);
 		const append = vi.fn();
-		const laterUser = {
-			id: "user-2",
-			role: "user",
-			content: [{ type: "text", text: "later" }],
-		};
+		const laterUser = userMessage("later", { id: "user-2" });
 
 		await expect(
 			retryFailedPrompt({
-				messages: [user, assistant, laterUser],
-				assistantId: "asst-1",
+				messages: [user, step, laterUser],
+				failedMessageId: "asst-1",
 				retry,
 				append,
 			}),
@@ -76,11 +61,7 @@ describe("retryFailedPrompt", () => {
 		const append = vi.fn();
 
 		await expect(
-			retryFailedPrompt({
-				messages: [user, assistant],
-				assistantId: "asst-1",
-				append,
-			}),
+			retryFailedPrompt({ messages: [user, step], failedMessageId: "asst-1", append }),
 		).resolves.toBe(true);
 
 		expect(append).toHaveBeenCalledWith("Fix the banner");
@@ -93,12 +74,7 @@ describe("retryFailedPrompt", () => {
 		const append = vi.fn();
 
 		await expect(
-			retryFailedPrompt({
-				messages: [user, assistant],
-				assistantId: "asst-1",
-				retry,
-				append,
-			}),
+			retryFailedPrompt({ messages: [user, step], failedMessageId: "asst-1", retry, append }),
 		).rejects.toThrow("refused");
 
 		expect(append).not.toHaveBeenCalled();
@@ -107,11 +83,7 @@ describe("retryFailedPrompt", () => {
 	it("does nothing without a user prompt", async () => {
 		const append = vi.fn();
 		await expect(
-			retryFailedPrompt({
-				messages: [assistant],
-				assistantId: "asst-1",
-				append,
-			}),
+			retryFailedPrompt({ messages: [step], failedMessageId: "asst-1", append }),
 		).resolves.toBe(false);
 		expect(append).not.toHaveBeenCalled();
 	});

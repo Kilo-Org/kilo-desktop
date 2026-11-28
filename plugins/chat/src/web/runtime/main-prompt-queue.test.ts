@@ -161,6 +161,14 @@ describe("createMainPromptQueue", () => {
 				attachmentPreview: { name: "shot.png", src: "data:image/png;base64,AA==" },
 			}),
 		]);
+		expect(queue.listedItems()).toEqual([
+			{
+				id: queue.adapter.items[0]!.id,
+				prompt: "Read this",
+				text: "Read this",
+				attachmentPreview: { name: "shot.png", src: "data:image/png;base64,AA==" },
+			},
+		]);
 
 		const id = queue.adapter.items[0]!.id;
 		await flush();

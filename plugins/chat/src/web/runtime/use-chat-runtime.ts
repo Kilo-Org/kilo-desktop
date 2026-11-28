@@ -20,6 +20,7 @@ import {
 	type ChatBackendOptions,
 } from "./chat-backend";
 import { createMainPromptQueue } from "./main-prompt-queue";
+import { createPromptQueueView, type PromptQueueView } from "./prompt-queue-view";
 import type { QueuePromptOptions } from "./queued-prompt";
 
 const isWorking = (status: string | undefined) => status === "busy" || status === "retry";
@@ -122,6 +123,17 @@ function chatRuntimeBackend(
  * (`createMainPromptQueue`), so it outlives the runtime.
  */
 export function useChatRuntime(options: ChatRuntimeOptions): AssistantRuntime {
+	return useChatRuntimeWithQueue(options).runtime;
+}
+
+export interface ChatRuntimeWithQueue {
+	readonly runtime: AssistantRuntime;
+	/** The chat's prompt queue for the composer's queue bar (`PromptQueueViewProvider`). */
+	readonly queue: PromptQueueView;
+}
+
+/** `useChatRuntime`, with a stable handle on the runtime's prompt queue. */
+export function useChatRuntimeWithQueue(options: ChatRuntimeOptions): ChatRuntimeWithQueue {
 	const latest = useLatestRef(options);
 	const queue = useDomainObject(PromptQueues);
 	const conversations = useDomainObject(Chats);
@@ -141,8 +153,9 @@ export function useChatRuntime(options: ChatRuntimeOptions): AssistantRuntime {
 	const [adapters] = useState(() => ({ attachments: new KiloAttachmentAdapter() }));
 	const [initialChatId] = useState(options.chatId);
 	const threadChatId = useRef(initialChatId);
-	const createQueue = () =>
-		createMainPromptQueue({
+	const [queueView] = useState(createPromptQueueView);
+	const createQueue = () => {
+		const controller = createMainPromptQueue({
 			queue: () => domains.current.queue,
 			chatId: () => threadChatId.current,
 			chatWorking: () => {
@@ -153,6 +166,9 @@ export function useChatRuntime(options: ChatRuntimeOptions): AssistantRuntime {
 			prompt: () => queuePromptOptions(latest.current),
 			onError: (error) => console.error("[kilo.chat] Queued prompt", error),
 		});
+		queueView.attach(controller);
+		return controller;
+	};
 	const runtime = useOpenCodeRuntime({
 		backend,
 		...(initialChatId ? { initialSessionId: initialChatId } : {}),
@@ -179,5 +195,5 @@ export function useChatRuntime(options: ChatRuntimeOptions): AssistantRuntime {
 			backend.threads.draft.detach();
 		};
 	}, [backend, handsOver, runtime]);
-	return runtime;
+	return { runtime, queue: queueView };
 }

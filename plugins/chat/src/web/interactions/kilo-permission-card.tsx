@@ -1,10 +1,18 @@
 import { useEffect, useState } from "react";
-import { useAuiState } from "@assistant-ui/react";
-import type { OpenCodePermissionResponse, PermissionRequest } from "@kilo-desktop/react-opencode";
+import type { PermissionRequest } from "@kilocode/client";
 import { CircleAlertIcon, ShieldAlertIcon } from "lucide-react";
 
 import { Badge } from "@kilo-desktop/ui/components/badge";
 import { Button } from "@kilo-desktop/ui/components/button";
+import {
+	Item,
+	ItemActions,
+	ItemContent,
+	ItemDescription,
+	ItemMedia,
+	ItemTitle,
+} from "@kilo-desktop/ui/components/item";
+import { Kbd } from "@kilo-desktop/ui/components/kbd";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 
 import type { DomainObjectHandle } from "@kilo-desktop/kernel";
@@ -17,6 +25,8 @@ import type {
 	PermissionRendererImplementation,
 } from "../../contracts";
 import { useSettlePermission } from "../runtime/chat-connection";
+import { useChatStore, useSessionMessages } from "../runtime/store/hooks";
+import type { PermissionReply } from "../runtime/store/types";
 import { ComposerShell } from "../thread/composer-shelf";
 import {
 	findPermissionToolArgs,
@@ -39,9 +49,10 @@ const toolNameOf = (request: PermissionRequest): string | undefined => {
 
 /** Whether the server still lists `request`; true when it can't be asked. */
 async function stillPending(
-	chats: DomainObjectHandle<typeof Chats>,
+	chats: DomainObjectHandle<typeof Chats> | null,
 	request: PermissionRequest,
 ): Promise<boolean> {
+	if (!chats) return true;
 	try {
 		const pending = await chats.methods.permissionRequests({ id: request.sessionID });
 		return pending.some((candidate) => candidate.id === request.id);
@@ -50,15 +61,28 @@ async function stillPending(
 	}
 }
 
+const isPlainEnter = (event: KeyboardEvent) =>
+	event.key === "Enter" &&
+	!event.shiftKey &&
+	!event.ctrlKey &&
+	!event.metaKey &&
+	!event.altKey &&
+	!event.repeat &&
+	!event.isComposing;
+
+const INTERACTIVE_TARGET =
+	'button, input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+
 /**
- * A permission request waiting on the person, answered through kilo.core's
- * chats (to the chat that asked: a subagent's request goes to its chat). The
- * card leaves when the server
- * announces the reply on the stream, or when a reply fails and the server no
- * longer lists the request (it was answered while the window wasn't
- * listening).
+ * A permission request waiting on the person, in the Confirmation style
+ * (what asks, what for, then Reject / Always allow / Allow once). The reply
+ * goes through the window's `ChatStore` to the session that asked (a
+ * subagent's request to its own session), which settles the request when
+ * the server takes it. When a reply fails and the server no longer lists the
+ * request (it was answered while the window wasn't listening), the card is
+ * dropped as stale.
  */
-export const OpenCodePermissionCard = ({
+export const KiloPermissionCard = ({
 	request,
 	origin,
 	acceptOnEnter = true,
@@ -66,15 +90,17 @@ export const OpenCodePermissionCard = ({
 	request: PermissionRequest;
 	/** Set when a subagent, not the chat's own session, raised the request. */
 	origin?: SubagentOrigin | undefined;
+	/** Whether this card owns the Enter shortcut (only one visible surface may). */
 	acceptOnEnter?: boolean;
 }) => {
+	const store = useChatStore();
 	const chats = useDomainObject(Chats);
 	const settlePermission = useSettlePermission();
-	const [submittingReply, setSubmittingReply] = useState<OpenCodePermissionResponse | null>(null);
+	const [submittingReply, setSubmittingReply] = useState<PermissionReply | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
-	const submitReply = async (nextReply: OpenCodePermissionResponse) => {
-		if (!chats) {
+	const submitReply = async (nextReply: PermissionReply) => {
+		if (!store) {
 			setError("Kilo isn't available right now.");
 			return;
 		}
@@ -82,11 +108,7 @@ export const OpenCodePermissionCard = ({
 		setError(null);
 
 		try {
-			await chats.methods.replyPermission({
-				chatId: request.sessionID,
-				permissionId: request.id,
-				decision: nextReply,
-			});
+			await store.replyToPermission(request.sessionID, request.id, nextReply);
 		} catch (err) {
 			if (settlePermission && !(await stillPending(chats, request))) {
 				// Answered or dropped while this window wasn't listening: the card is stale.
@@ -103,28 +125,8 @@ export const OpenCodePermissionCard = ({
 	useEffect(() => {
 		if (!acceptOnEnter) return;
 		const acceptOnEnterKey = (event: KeyboardEvent) => {
-			if (
-				event.key !== "Enter" ||
-				event.shiftKey ||
-				event.ctrlKey ||
-				event.metaKey ||
-				event.altKey ||
-				event.repeat ||
-				event.isComposing ||
-				submittingReply !== null
-			) {
-				return;
-			}
-
-			if (
-				event.target instanceof Element &&
-				event.target.closest(
-					'button, input, textarea, select, [contenteditable]:not([contenteditable="false"])',
-				)
-			) {
-				return;
-			}
-
+			if (!isPlainEnter(event) || submittingReply !== null) return;
+			if (event.target instanceof Element && event.target.closest(INTERACTIVE_TARGET)) return;
 			event.preventDefault();
 			void submitReply("once");
 		};
@@ -134,10 +136,9 @@ export const OpenCodePermissionCard = ({
 	});
 
 	const permissionLabel = toolNameOf(request) ?? request.action;
-	// The request carries no arguments, so read them from the call in the thread.
-	const args = useAuiState((state) =>
-		findPermissionToolArgs(state.thread.messages, request.source),
-	);
+	// The request carries no arguments, so read them from the call it names.
+	const messages = useSessionMessages(request.sessionID);
+	const args = findPermissionToolArgs(messages, request.source);
 	const renderers = usePermissionRenderers();
 	const tools = useDesktopTools();
 	const toolKey = toolKeyOf(tools, request.action);
@@ -165,30 +166,37 @@ export const OpenCodePermissionCard = ({
 			? `The subagent “${origin.title}” is`
 			: "A subagent is"
 		: "The agent is";
+	const busy = submittingReply !== null;
+	const replySpinner = (reply: PermissionReply) =>
+		submittingReply === reply ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null;
 
 	return (
 		<ComposerShell className="text-card-foreground gap-4 p-4" data-qa-id="kilo-permission-card">
-			<div className="flex flex-col gap-4">
-				<div className="flex min-h-[1lh] items-center justify-between gap-3">
-					<div className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs font-medium">
-						<ShieldAlertIcon className="text-warning size-3.5" />
-						<span className="truncate">
+			<Item size="sm" className="items-start p-0">
+				<ItemMedia variant="icon" className="text-warning mt-0.5">
+					<ShieldAlertIcon />
+				</ItemMedia>
+				<ItemContent className="min-w-0 gap-1.5">
+					<div className="flex min-h-[1lh] items-center justify-between gap-3">
+						<span className="text-muted-foreground truncate text-xs font-medium">
 							{origin ? "Subagent permission request" : "Permission request"}
 						</span>
+						<Badge variant="outline">{permissionLabel}</Badge>
 					</div>
-					<Badge variant="outline">{permissionLabel}</Badge>
-				</div>
-				<div className="space-y-1.5">
-					<h3 className="text-base leading-snug font-medium tracking-tight text-pretty">
+					<ItemTitle
+						role="heading"
+						aria-level={3}
+						className="line-clamp-none w-full text-base tracking-tight text-pretty"
+					>
 						{request.message ?? `Allow ${presentation.title ?? permissionLabel}?`}
-					</h3>
-					<p className="text-muted-foreground text-sm text-pretty">
+					</ItemTitle>
+					<ItemDescription className="line-clamp-none text-pretty">
 						{typeof description === "string"
 							? description
 							: `${requester} requesting permission to use ${permissionLabel}.`}
-					</p>
-				</div>
-			</div>
+					</ItemDescription>
+				</ItemContent>
+			</Item>
 
 			{shownPatterns.length > 0 && (
 				<div className="grid min-w-0 gap-2">
@@ -217,39 +225,42 @@ export const OpenCodePermissionCard = ({
 					<Button
 						variant="ghost"
 						onClick={() => void submitReply("reject")}
-						disabled={submittingReply !== null}
+						disabled={busy}
 						data-qa-id="kilo-permission-reject"
 					>
-						{submittingReply === "reject" ? (
-							<Spinner data-icon="inline-start" aria-hidden="true" />
-						) : null}
+						{replySpinner("reject")}
 						Reject
 					</Button>
-					<div className="flex items-center gap-2">
+					<ItemActions>
 						{canRemember ? (
 							<Button
 								variant="outline"
 								onClick={() => void submitReply("always")}
-								disabled={submittingReply !== null}
+								disabled={busy}
 								data-qa-id="kilo-permission-always"
 							>
-								{submittingReply === "always" ? (
-									<Spinner data-icon="inline-start" aria-hidden="true" />
-								) : null}
+								{replySpinner("always")}
 								Always allow
 							</Button>
 						) : null}
 						<Button
 							onClick={() => void submitReply("once")}
-							disabled={submittingReply !== null}
+							disabled={busy}
 							data-qa-id="kilo-permission-once"
 						>
-							{submittingReply === "once" ? (
-								<Spinner data-icon="inline-start" aria-hidden="true" />
-							) : null}
+							{replySpinner("once")}
 							Allow once
+							{acceptOnEnter ? (
+								<Kbd
+									aria-hidden="true"
+									data-icon="inline-end"
+									className="bg-primary-foreground/15 text-primary-foreground"
+								>
+									↵
+								</Kbd>
+							) : null}
 						</Button>
-					</div>
+					</ItemActions>
 				</div>
 				{error ? (
 					<div className="text-destructive flex min-w-0 items-center gap-2 text-xs">

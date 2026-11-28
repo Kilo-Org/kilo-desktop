@@ -1,13 +1,13 @@
-import { useAuiState } from "@assistant-ui/react";
-
 import { PlanCard } from "../plan/PlanCard";
 import { getPlanProjectionForMessage } from "../plan/plan-projection";
 import { usePlanThreadProjection } from "../plan/use-plan-thread-projection";
+import { useToolStepId } from "./kilo-tool";
 import type { ToolCallComponent, ToolCallView } from "./tool-call";
 
 const useMessagePlanProjection = () => {
-	const messageId = useAuiState((s) => s.message.id);
-	return getPlanProjectionForMessage(usePlanThreadProjection(), messageId);
+	const stepId = useToolStepId();
+	const projection = usePlanThreadProjection();
+	return stepId ? getPlanProjectionForMessage(projection, stepId) : undefined;
 };
 
 /**

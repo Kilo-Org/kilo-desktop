@@ -1,8 +1,6 @@
-import type {
-	FormInfo,
-	OpenCodeThreadState,
-	PermissionRequest,
-} from "@kilo-desktop/react-opencode";
+import type { FormInfo, PermissionRequest } from "@kilocode/client";
+// TEMPORARY (until phase 6): the store's session tree in react-opencode's shape (`useSessionTreeState`).
+import type { OpenCodeThreadState } from "@kilo-desktop/react-opencode";
 
 import {
 	subagentCallForChild,
@@ -13,9 +11,8 @@ import {
 /**
  * Prompts (permissions + questions) waiting on the user across a chat's
  * session family: the chat's own session plus every subagent below it.
- * Kilo raises a subagent's prompt on the child session, and the runtime
- * only exposes the root session's prompts, so without this walk a subagent
- * blocks silently. Questions are the question tool's forms.
+ * Kilo raises a subagent's prompt on the child session, so without this
+ * walk a subagent blocks silently. Questions are the question tool's forms.
  */
 export type PendingInteractions = {
 	/** The chat's own session; prompts from any other session came from a subagent. */
@@ -31,11 +28,6 @@ export const EMPTY_PENDING_INTERACTIONS: PendingInteractions = {
 	permissions: [],
 	questions: [],
 	subagentTitles: new Map(),
-};
-
-type OwnPendingInteractions = {
-	permissions: readonly PermissionRequest[];
-	questions: readonly FormInfo[];
 };
 
 const sameItems = <T>(left: readonly T[], right: readonly T[]) =>
@@ -83,26 +75,17 @@ function taskTitleForChild(
  *
  * - `scopeSessionId` narrows the walk to one subagent and its descendants
  *   (the subagent pane); omit it for the whole family (the chat composer).
- * - `own` is the root session's prompts as the runtime reports them; when
- *   given (unscoped only) it replaces the root state's own pending records.
  */
 export function collectPendingInteractions({
 	state,
 	scopeSessionId,
-	own,
 }: {
 	state: OpenCodeThreadState | undefined;
 	scopeSessionId?: string | undefined;
-	own?: OwnPendingInteractions | undefined;
 }): PendingInteractions {
 	const permissions: PermissionRequest[] = [];
 	const questions: FormInfo[] = [];
 	const subagentTitles = new Map<string, string>();
-
-	if (!scopeSessionId && own) {
-		permissions.push(...own.permissions);
-		questions.push(...own.questions);
-	}
 
 	if (state) {
 		const inScope = new Set<string>();
@@ -114,7 +97,6 @@ export function collectPendingInteractions({
 				(parent !== undefined && inScope.has(parent.sessionId));
 			if (!scoped) continue;
 			inScope.add(session.sessionId);
-			if (isRoot && own) continue;
 
 			const ownPermissions = Object.values(session.interactions.permissions.pending);
 			const ownQuestions = Object.values(session.interactions.questions.pending);

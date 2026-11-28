@@ -126,7 +126,7 @@ const answersOf = (form: FormInfo, answer: unknown): string[][] => {
 };
 
 /** The tool that runs a subagent in a child session (kilo2's `subagent`). */
-const SUBAGENT_TOOL = "subagent";
+export const SUBAGENT_TOOL = "subagent";
 
 /** The child session a subagent call runs in (`state.metadata.sessionID`, set once it starts). */
 export const childSessionIdOf = (

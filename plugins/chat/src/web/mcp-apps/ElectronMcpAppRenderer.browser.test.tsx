@@ -1,8 +1,9 @@
-import type { McpAppResource, McpAppsHost, ToolCallMessagePartProps } from "@assistant-ui/react";
+import type { McpAppResource, McpAppsHost } from "@assistant-ui/react";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MCP_APP_SHELL_HTML_MESSAGE, MCP_APP_SHELL_READY_MESSAGE } from "../../contracts";
+import type { ToolCallProps } from "../tools/tool-call";
 import { McpAppToolCall } from "./ElectronMcpAppRenderer";
 import { setHostableMcpApps } from "./mcp-app-registry";
 import { McpAppsHostContext } from "./mcp-apps-host";
@@ -14,37 +15,21 @@ const host: McpAppsHost = {
 	listResources: vi.fn(),
 };
 
-const notebookToolPart = {
-	type: "tool-call",
+const notebookToolPart: ToolCallProps = {
 	toolCallId: "notebook-call-1",
 	toolName: "notebooks_create_cell",
 	args: { cell_type: "code" },
 	argsText: JSON.stringify({ cell_type: "code" }),
-	status: { type: "complete" as const },
-	addResult: vi.fn(),
-	resume: vi.fn(),
-	respondToApproval: vi.fn(),
-	mcp: {
-		app: {
-			resourceUri: "ui://notebooks/create-cell",
-			serverId: "notebooks",
-		},
-	},
-} as ToolCallMessagePartProps;
+	status: { type: "complete" },
+};
 
-const localMcpAppPart = {
+const localMcpAppPart: ToolCallProps = {
 	...notebookToolPart,
 	toolCallId: "environment-call-1",
 	toolName: "desktop_environments_conda_envs_list",
-	mcp: {
-		app: {
-			resourceUri: "ui://environments/conda-envs-list",
-			serverId: "desktop",
-		},
-	},
-} as ToolCallMessagePartProps;
+};
 
-function TestRenderer({ part }: { part: ToolCallMessagePartProps }) {
+function TestRenderer({ part }: { part: ToolCallProps }) {
 	return (
 		<McpAppsHostContext.Provider value={host}>
 			<McpAppToolCall {...part} />
@@ -52,11 +37,14 @@ function TestRenderer({ part }: { part: ToolCallMessagePartProps }) {
 	);
 }
 
-function mcpAppPartFor(resourceUri: string): ToolCallMessagePartProps {
-	return {
-		...localMcpAppPart,
-		mcp: { app: { resourceUri, serverId: "desktop" } },
-	} as ToolCallMessagePartProps;
+/**
+ * A call to a local tool whose contributed widget is at `resourceUri`. Each
+ * widget is its own tool: contributions are fixed while a call renders.
+ */
+function mcpAppPartFor(resourceUri: string): ToolCallProps {
+	const toolName = `${localMcpAppPart.toolName}_${resourceUri.slice(resourceUri.lastIndexOf("/") + 1)}`;
+	setHostableMcpApps(new Map([[toolName, { resourceUri, serverId: "desktop" }]]));
+	return { ...localMcpAppPart, toolName };
 }
 
 function widgetResource(html: string): McpAppResource {
@@ -198,7 +186,7 @@ describe("ElectronMcpAppRenderer", () => {
 						...mcpAppPartFor("ui://environments/a"),
 						result: "MCP error -32000: Connection closed",
 						isError: true,
-					} as ToolCallMessagePartProps
+					} as ToolCallProps
 				}
 			/>,
 		);
@@ -278,7 +266,7 @@ describe("ElectronMcpAppRenderer", () => {
 					{
 						...mcpAppPartFor("ui://environments/a"),
 						result: { ok: true },
-					} as ToolCallMessagePartProps
+					} as ToolCallProps
 				}
 			/>,
 		);

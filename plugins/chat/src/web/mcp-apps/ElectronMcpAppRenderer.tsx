@@ -4,13 +4,11 @@ import { CircleAlertIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@kilo-desktop/ui/components/empty";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
-import { resource } from "@assistant-ui/tap";
 import type {
 	McpAppResource,
 	McpAppsHost,
 	McpAppHostContext,
 	McpAppHostInfo,
-	ToolCallMessagePartProps,
 } from "@assistant-ui/react";
 
 import {
@@ -19,8 +17,9 @@ import {
 	MCP_APP_SHELL_READY_MESSAGE,
 	MCP_APP_WIDGET_DOCUMENT_PATH,
 } from "../../contracts";
+import type { ToolCallProps } from "../tools/tool-call";
 import { ToolCallFallback } from "../tools/tool-ui-inline";
-import { isHostableMcpAppTool } from "./mcp-app-registry";
+import { hostableMcpApp, type HostableMcpApp } from "./mcp-app-registry";
 import { useMcpAppsHost } from "./mcp-apps-host";
 
 /**
@@ -359,19 +358,19 @@ function ElectronMcpAppFrame({
 	);
 }
 
-function getMcpAppFromPart(part: ToolCallMessagePartProps) {
-	const app = (part as unknown as { mcp?: { app?: { resourceUri?: string; serverId?: string } } })
-		.mcp?.app;
-	if (!app?.resourceUri?.startsWith("ui://")) return undefined;
-	return app;
-}
-
-function InlineRenderer({ part, host }: { part: ToolCallMessagePartProps; host: McpAppsHost }) {
-	const app = getMcpAppFromPart(part);
+function InlineRenderer({
+	part,
+	app,
+	host,
+}: {
+	part: ToolCallProps;
+	app: HostableMcpApp;
+	host: McpAppsHost;
+}) {
 	const [loadedHtml, setLoadedHtml] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
-	const resourceUri = app?.resourceUri;
-	const serverId = app?.serverId;
+	const resourceUri = app.resourceUri.startsWith("ui://") ? app.resourceUri : undefined;
+	const serverId = app.serverId;
 
 	useEffect(() => {
 		if (!resourceUri) return;
@@ -389,7 +388,7 @@ function InlineRenderer({ part, host }: { part: ToolCallMessagePartProps; host: 
 		};
 	}, [host, resourceUri, serverId]);
 
-	if (!app) return null;
+	if (!resourceUri) return null;
 	if (error)
 		return (
 			<Alert variant="destructive">
@@ -426,14 +425,13 @@ function InlineRenderer({ part, host }: { part: ToolCallMessagePartProps; host: 
 
 /**
  * A call to a tool with a contributed MCP App, as its widget (framed in the
- * isolated `mcp-app` host), over the pane's {@link useMcpAppsHost}. Other
- * calls carrying `mcp.app` render as the one-line fallback.
+ * isolated `mcp-app` host), over the pane's {@link useMcpAppsHost}. Without a
+ * host, or for a tool with no contributed widget, the call renders as the
+ * one-line fallback.
  */
-export function McpAppToolCall(props: ToolCallMessagePartProps) {
+export function McpAppToolCall(props: ToolCallProps) {
 	const host = useMcpAppsHost();
-	if (!host || !isHostableMcpAppTool(props.toolName)) return <ToolCallFallback {...props} />;
-	return <InlineRenderer part={props} host={host} />;
+	const app = hostableMcpApp(props.toolName);
+	if (!host || !app) return <ToolCallFallback {...props} />;
+	return <InlineRenderer part={props} app={app} host={host} />;
 }
-
-/** assistant-ui's MCP App slot in `Tools`: renders tool calls whose part carries `mcp.app`. */
-export const ElectronMcpAppRenderer = resource(() => ({ render: McpAppToolCall }));

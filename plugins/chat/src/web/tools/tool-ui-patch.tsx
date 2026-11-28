@@ -1,10 +1,9 @@
-import { useAuiState } from "@assistant-ui/react";
 import { FileDiff, PatchDiff } from "@pierre/diffs/react";
 
 import { parseChatPatchFiles, usePierreDiffOptions } from "./pierre-diff";
 import { usePrimePierreDiffs } from "./use-prime-pierre-diffs";
-import { openCodeMessagesOf } from "./opencode-tool";
-import { getToolUnifiedDiff, sumFileDiffStats } from "./tool-diff-stats";
+import { useKiloTool } from "./kilo-tool";
+import { sumFileDiffStats, toolUnifiedDiff } from "./tool-diff-stats";
 import { SoloAwareExpandableRow } from "./tool-ui-activity-row";
 import { basename, DiffCounts, getPatchInfo, str } from "./tool-ui-shared";
 import type { ToolCallComponent } from "./tool-call";
@@ -112,9 +111,7 @@ function claudeBlockToUnifiedDiff(block: PatchBlock): string {
  * for highlighting.
  */
 function usePatchDiffs(patchText: string, isRunning: boolean, toolCallId: string) {
-	const backendDiff = useAuiState((s) =>
-		getToolUnifiedDiff(openCodeMessagesOf(s.message.metadata), toolCallId),
-	);
+	const backendDiff = toolUnifiedDiff(useKiloTool(toolCallId));
 	const unifiedPatch =
 		backendDiff ??
 		(patchText ? parseClaudePatchBlocks(patchText).map(claudeBlockToUnifiedDiff).join("\n") : "");

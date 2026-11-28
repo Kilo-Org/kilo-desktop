@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { FormInfo, PermissionRequest } from "@kilo-desktop/react-opencode";
+import type { FormInfo, PermissionRequest } from "@kilocode/client";
 
 import { isPlanFollowupForm } from "../plan/plan-followup";
 import { usePendingInteractions } from "./PendingInteractionsContext";
@@ -9,8 +9,8 @@ import {
 	type PendingInteractions,
 	type SubagentOrigin,
 } from "./pending-interactions";
-import { OpenCodePermissionCard } from "./opencode-permission-card";
-import { OpenCodeQuestionQuestionnaire } from "./opencode-question-card";
+import { KiloPermissionCard } from "./kilo-permission-card";
+import { KiloQuestionQuestionnaire } from "./kilo-question-card";
 
 type PendingComposerInteraction =
 	| { kind: "permission"; request: PermissionRequest; origin: SubagentOrigin | undefined }
@@ -36,7 +36,8 @@ function oldestPendingInteraction(
 	return pending.toSorted((a, b) => byCreation(a.request, b.request))[0] ?? null;
 }
 
-export const OpenCodeComposerInteraction = ({ fallback }: { fallback: ReactNode }) => (
+/** The dock's prompt: the chat family's oldest pending prompt in place of the composer (`fallback`). */
+export const KiloComposerInteraction = ({ fallback }: { fallback: ReactNode }) => (
 	<PendingInteractionPrompt fallback={fallback} />
 );
 
@@ -60,7 +61,7 @@ export const PendingInteractionPrompt = ({
 	switch (activeInteraction.kind) {
 		case "permission":
 			return (
-				<OpenCodePermissionCard
+				<KiloPermissionCard
 					key={activeInteraction.request.id}
 					request={activeInteraction.request}
 					origin={activeInteraction.origin}
@@ -69,7 +70,7 @@ export const PendingInteractionPrompt = ({
 			);
 		case "question":
 			return (
-				<OpenCodeQuestionQuestionnaire
+				<KiloQuestionQuestionnaire
 					key={activeInteraction.request.id}
 					request={activeInteraction.request}
 					origin={activeInteraction.origin}

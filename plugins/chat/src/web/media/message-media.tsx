@@ -1,40 +1,24 @@
-import type { PartState } from "@assistant-ui/react";
+import type { SessionMessageAssistantTool, SessionMessageInfo } from "@kilocode/client";
 
-import { HtmlRenderPart } from "../html-render/HtmlRenderToolUI";
-import { isFoldHoistedPart, showsHoistedPage } from "../tools/activity-grouping";
-import { useOpenCodeMessages } from "../tools/opencode-tool";
 import { useIsInTurnWorkFold } from "../tools/turn-work-fold-context";
 import { ChatImage } from "./ChatImage";
-import { fileName, savedImages, toolImageAttachments } from "./message-images";
-
-/**
- * An image the assistant attached to its reply. Inside a settled turn's fold
- * it renders nothing: the message shows it below the fold (`FoldHoistedParts`).
- */
-export function AssistantImagePart({
-	image,
-	filename,
-}: {
-	readonly image: string;
-	readonly filename?: string | undefined;
-}) {
-	if (useIsInTurnWorkFold()) return null;
-	return (
-		<div className="my-3" data-qa-id="chat-assistant-image">
-			<ChatImage source={{ url: image }} filename={filename} />
-		</div>
-	);
-}
+import { fileName, savedImages, toolImages } from "./message-images";
 
 /**
  * The images a tool call returned, under its row. Inside a settled turn's fold
- * they render nothing: the message shows them below the fold.
+ * they render nothing: the turn shows them below the fold (the timeline's
+ * `HoistedPart`), unless `hoisted` says this is that row.
  */
-export function ToolImageAttachments({ toolCallId }: { readonly toolCallId: string }) {
-	const messages = useOpenCodeMessages();
+export function ToolImageAttachments({
+	tool,
+	hoisted = false,
+}: {
+	readonly tool: SessionMessageAssistantTool | undefined;
+	readonly hoisted?: boolean;
+}) {
 	const folded = useIsInTurnWorkFold();
-	const attachments = toolImageAttachments(messages, toolCallId);
-	if (folded || attachments.length === 0) return null;
+	const attachments = toolImages(tool);
+	if ((folded && !hoisted) || attachments.length === 0) return null;
 	return (
 		<div className="my-2 flex flex-wrap gap-2" data-qa-id="chat-tool-images">
 			{attachments.map((attachment, index) => (
@@ -52,11 +36,14 @@ export function ToolImageAttachments({ toolCallId }: { readonly toolCallId: stri
 }
 
 /**
- * The image files the turn wrote (a plot a script saved, an SVG the agent
- * wrote), read from the workspace and shown at the end of the message.
+ * The image files a turn wrote (a plot a script saved, an SVG the agent
+ * wrote), read from the workspace and shown at the end of the turn.
  */
-export function TurnSavedImages() {
-	const messages = useOpenCodeMessages();
+export function TurnSavedImages({
+	messages,
+}: {
+	readonly messages: readonly SessionMessageInfo[];
+}) {
 	const { images, more } = savedImages(messages);
 	if (images.length === 0) return null;
 	return (
@@ -78,38 +65,4 @@ export function TurnSavedImages() {
 			{more > 0 ? <span className="text-muted-foreground pb-1 text-xs">+{more} more</span> : null}
 		</div>
 	);
-}
-
-/**
- * What a settled turn's fold shows below it, in order: the agent's pages, the
- * images it attached, and the images its tools returned — the parts of the
- * answer that shouldn't hide with the work around them.
- */
-export function FoldHoistedParts({ parts }: { parts: readonly PartState[] }) {
-	return parts.map((part, index) => {
-		if (part.type === "image") {
-			return (
-				<AssistantImagePart
-					// The index is the part's position in the append-only message stream, so it is stable.
-					// react-doctor-disable-next-line react-doctor/no-array-index-as-key
-					key={`image-${String(index)}`}
-					image={part.image}
-					filename={part.filename}
-				/>
-			);
-		}
-		if (part.type !== "tool-call") return null;
-		if (isFoldHoistedPart(part)) {
-			return showsHoistedPage(part) ? (
-				<HtmlRenderPart
-					key={part.toolCallId}
-					toolCallId={part.toolCallId}
-					args={part.args}
-					status={part.status}
-					result={part.result}
-				/>
-			) : null;
-		}
-		return <ToolImageAttachments key={part.toolCallId} toolCallId={part.toolCallId} />;
-	});
 }

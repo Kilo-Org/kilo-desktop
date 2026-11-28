@@ -8,6 +8,7 @@ import {
 	toolKeyOf,
 	type PermissionRendererContribution,
 } from "./permission-renderers";
+import { assistantMessage, text, tool, userMessage } from "../../test/kilo2/fixtures";
 
 function contribution(
 	key: string,
@@ -34,19 +35,21 @@ const request = {
 };
 
 describe("finding a permission request's tool arguments", () => {
+	const messages = [
+		userMessage("Install it", { id: "msg_1" }),
+		assistantMessage([text("hi")], { id: "msg_2" }),
+		assistantMessage([tool("install", { a: 1 }, "", { id: "call_1" })], { id: "msg_3" }),
+	];
+
 	it("reads the arguments of the call the request names", () => {
-		const messages = [
-			{ content: [{ type: "text", text: "hi" }] },
-			{ content: [{ type: "tool-call", toolCallId: "call_1", args: { a: 1 } }] },
-		];
-		expect(findPermissionToolArgs(messages, { messageID: "m", id: "call_1" })).toEqual({
+		expect(findPermissionToolArgs(messages, { messageID: "msg_3", id: "call_1" })).toEqual({
 			a: 1,
 		});
-		expect(findPermissionToolArgs(messages, { messageID: "m", id: "call_2" })).toBeUndefined();
+		expect(findPermissionToolArgs(messages, { messageID: "other", id: "call_1" })).toEqual({
+			a: 1,
+		});
+		expect(findPermissionToolArgs(messages, { messageID: "msg_3", id: "call_2" })).toBeUndefined();
 		expect(findPermissionToolArgs(messages, undefined)).toBeUndefined();
-		expect(findPermissionToolArgs([null, { content: "x" }], { messageID: "m", id: "c" })).toBe(
-			undefined,
-		);
 	});
 });
 

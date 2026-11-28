@@ -1,9 +1,6 @@
 import { type FormEvent, useState } from "react";
-import { questionsOfForm, type FormInfo, type QuestionPrompt } from "@kilo-desktop/react-opencode";
-import { CircleAlertIcon, ShieldAlertIcon } from "lucide-react";
-
-import { useDomainObject } from "@kilo-desktop/kernel/web";
-import { Chats } from "@kilo-desktop/plugin-core/contracts";
+import type { FormInfo } from "@kilocode/client";
+import { CircleAlertIcon, MessageCircleQuestionMarkIcon, ShieldAlertIcon } from "lucide-react";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
@@ -21,13 +18,15 @@ import {
 	QuestionnaireTitle,
 } from "@kilo-desktop/ui/components/questionnaire";
 
+import { useChatStore } from "../runtime/store/hooks";
 import { ComposerShell } from "../thread/composer-shelf";
 import { questionOptionWarnings, usePermissionRenderers } from "./permission-renderers";
 import type { SubagentOrigin } from "./pending-interactions";
+import { questionsOfForm, type KiloQuestion } from "./questions-of-form";
 
 const questionName = (index: number) => `question-${index}`;
 
-const buildQuestionnaireItems = (questions: readonly QuestionPrompt[]) =>
+const buildQuestionnaireItems = (questions: readonly KiloQuestion[]) =>
 	questions.map((question, index) => ({
 		name: questionName(index),
 		required: true as const,
@@ -35,7 +34,7 @@ const buildQuestionnaireItems = (questions: readonly QuestionPrompt[]) =>
 	}));
 
 export const encodeAnswersFromFormData = (
-	questions: readonly QuestionPrompt[],
+	questions: readonly KiloQuestion[],
 	formData: FormData,
 ): string[][] =>
 	questions.map((question, index) => {
@@ -50,10 +49,14 @@ export const encodeAnswersFromFormData = (
 		});
 	});
 
-const NO_CHATS = "Kilo isn't available right now.";
+const NO_STORE = "Kilo isn't available right now.";
 
-/** An agent question (the question tool's form), answered or dismissed through kilo.core's chats. */
-export const OpenCodeQuestionQuestionnaire = ({
+/**
+ * An agent question (the question tool's form) in the Questionnaire style,
+ * answered or dismissed through the window's `ChatStore` on the session that
+ * asked (a subagent's question on its own session).
+ */
+export const KiloQuestionQuestionnaire = ({
 	request,
 	origin,
 }: {
@@ -61,7 +64,7 @@ export const OpenCodeQuestionQuestionnaire = ({
 	/** Set when a subagent, not the chat's own session, asked the question. */
 	origin?: SubagentOrigin | undefined;
 }) => {
-	const chats = useDomainObject(Chats);
+	const store = useChatStore();
 	const [submissionState, setSubmissionState] = useState<"reply" | "reject" | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
@@ -76,8 +79,8 @@ export const OpenCodeQuestionQuestionnaire = ({
 		const answers = encodeAnswersFromFormData(questions, new FormData(event.currentTarget));
 		if (answers.some((answer) => answer.length === 0)) return;
 
-		if (!chats) {
-			setError(NO_CHATS);
+		if (!store) {
+			setError(NO_STORE);
 			return;
 		}
 		setSubmissionState("reply");
@@ -85,11 +88,7 @@ export const OpenCodeQuestionQuestionnaire = ({
 
 		void (async () => {
 			try {
-				await chats.methods.replyQuestion({
-					chatId: request.sessionID,
-					questionId: request.id,
-					answers,
-				});
+				await store.replyToQuestion(request.sessionID, request.id, answers);
 			} catch (err) {
 				setError(err instanceof Error ? err.message : "Could not submit answers.");
 				setSubmissionState(null);
@@ -98,15 +97,15 @@ export const OpenCodeQuestionQuestionnaire = ({
 	};
 
 	const rejectRequest = async () => {
-		if (!chats) {
-			setError(NO_CHATS);
+		if (!store) {
+			setError(NO_STORE);
 			return;
 		}
 		setSubmissionState("reject");
 		setError(null);
 
 		try {
-			await chats.methods.rejectQuestion({ chatId: request.sessionID, questionId: request.id });
+			await store.rejectQuestion(request.sessionID, request.id);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Could not reject the request.");
 			setSubmissionState(null);
@@ -117,11 +116,19 @@ export const OpenCodeQuestionQuestionnaire = ({
 
 	return (
 		<ComposerShell data-qa-id="kilo-question-questionnaire" className="gap-4 p-4">
-			{origin ? (
-				<p className="text-muted-foreground truncate text-xs font-medium">
-					{origin.title ? `Question from subagent: ${origin.title}` : "Question from a subagent"}
-				</p>
-			) : null}
+			<p className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs font-medium">
+				<MessageCircleQuestionMarkIcon
+					className="text-primary size-3.5 shrink-0"
+					aria-hidden="true"
+				/>
+				<span className="truncate">
+					{origin
+						? origin.title
+							? `Question from subagent: ${origin.title}`
+							: "Question from a subagent"
+						: "Question from the agent"}
+				</span>
+			</p>
 			<Questionnaire
 				items={items}
 				onSubmit={handleSubmit}

@@ -15,7 +15,7 @@ import {
 	WrenchIcon,
 } from "lucide-react";
 
-import { SUBAGENT_TOOL } from "@kilo-desktop/react-opencode";
+import { SUBAGENT_TOOL } from "../runtime/store/chat-store";
 
 import type { ToolCategory } from "../../contracts";
 import { getToolFilePath } from "./tool-diff-stats";

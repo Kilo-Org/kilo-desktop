@@ -1,59 +1,50 @@
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { toast } from "@kilo-desktop/ui/components/sonner";
-import { useAui, useAuiState } from "@assistant-ui/react";
 import { Undo2Icon } from "lucide-react";
 import type { FC } from "react";
 
-import { selectOpenCodeExtras } from "../runtime/use-optional-opencode-runtime-extras";
-import {
-	messageToComposerPrompt,
-	restoreToComposer,
-	userMessageToComposerPrompt,
-	useHasOpenCodeExtras,
-	useRevertRangeHasFileChanges,
-} from "./checkpoint-revert";
+import { useChatActions } from "../runtime/chat-actions";
+import { useChatSessionId } from "../runtime/store/chat-session";
+import { isChatSessionRunning } from "../runtime/store/chat-store";
+import { useChatStore, useSessionSlice } from "../runtime/store/hooks";
+import type { ChatSession } from "../runtime/store/types";
+import { userMessageToComposerPrompt, useRevertRangeHasFileChanges } from "./checkpoint-revert";
 import { useRevertPending } from "./revert-pending";
 import { TooltipIconButton } from "../thread/tooltip-icon-button";
 
-export const RevertToHereButton: FC = () => {
-	const hasExtras = useHasOpenCodeExtras();
-	// Consecutive assistant messages are fused by the projection, so the
-	// immediate-next-message check is equivalent to the extension's
-	// `turn.assistant.length > 0` answered gating.
-	const answered = useAuiState((s) => s.thread.messages[s.message.index + 1]?.role === "assistant");
-	const hasFileChanges = useRevertRangeHasFileChanges();
-	const isRunning = useAuiState((s) => s.thread.isRunning);
-	const messageId = useAuiState((s) => s.message.id);
-	const { pendingId, setPendingId } = useRevertPending();
-	const aui = useAui();
+/** Whether the turn `messageId` starts has an answer: the next loaded message is an assistant step. */
+const isAnswered = (session: ChatSession, messageId: string): boolean => {
+	const position = session.messageIndex.get(messageId);
+	return position !== undefined && session.messages[position + 1]?.type === "assistant";
+};
 
-	if (!hasExtras || !answered || !hasFileChanges) return null;
+export const RevertToHereButton: FC<{ messageId: string }> = ({ messageId }) => {
+	const sessionId = useChatSessionId();
+	const store = useChatStore();
+	const actions = useChatActions();
+	const answered = useSessionSlice(sessionId, (session) => isAnswered(session, messageId), false);
+	const hasFileChanges = useRevertRangeHasFileChanges(messageId);
+	const isRunning = useSessionSlice(sessionId, isChatSessionRunning, false);
+	const { pendingId, setPendingId } = useRevertPending();
+
+	if (!store || !sessionId || !answered || !hasFileChanges) return null;
 
 	const reverting = pendingId === messageId;
 
 	const revertNow = async () => {
-		const extras = selectOpenCodeExtras(aui.thread.getState().extras);
-		const message = aui.message.getState();
-		if (!extras) return;
-		setPendingId(message.id);
+		setPendingId(messageId);
 		try {
-			await extras.revert(message.id);
-			const landed = selectOpenCodeExtras(aui.thread.getState().extras)?.session?.revert?.messageID;
-			if (landed !== message.id) {
+			await store.revert(sessionId, messageId);
+			const session = store.getSession(sessionId);
+			if (session?.info?.revert?.messageID !== messageId) {
 				// The boundary moved while our request was in flight (e.g. another
 				// pane of the same session reverted elsewhere). Our clear-by-match in
 				// RevertPendingProvider will never fire — clear manually.
 				setPendingId(null);
 			}
-			// The v2 user message is the prompt as sent; the click-time projection
-			// stands in for one the transcript does not hold.
-			const sent = extras.state.messages.find((candidate) => candidate.id === message.id);
-			await restoreToComposer(
-				aui,
-				sent?.type === "user"
-					? userMessageToComposerPrompt(sent)
-					: messageToComposerPrompt(message),
-			);
+			const position = session?.messageIndex.get(messageId);
+			const sent = position === undefined ? undefined : session?.messages[position];
+			if (sent?.type === "user") await actions?.restorePrompt(userMessageToComposerPrompt(sent));
 		} catch {
 			// Clears on revert failure AND on post-revert composer-restore failure.
 			// In the latter case the revert already landed; RevertPendingProvider

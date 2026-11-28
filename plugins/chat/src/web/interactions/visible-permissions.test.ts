@@ -1,4 +1,4 @@
-import type { PermissionRequest } from "@kilo-desktop/react-opencode";
+import type { PermissionRequest } from "@kilocode/client";
 import { describe, expect, it } from "vitest";
 
 import { PERMISSION_AUTO_ANSWER_TIMEOUT_MS } from "@kilo-desktop/plugin-work-sessions/contracts";

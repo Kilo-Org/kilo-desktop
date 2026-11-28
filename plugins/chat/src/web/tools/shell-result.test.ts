@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { SessionMessageAssistantTool } from "@kilo-desktop/react-opencode";
+import type { SessionMessageAssistantTool } from "@kilocode/client";
 
 import { tool } from "../../test/kilo2/fixtures";
 import { readShellResult } from "./shell-result";

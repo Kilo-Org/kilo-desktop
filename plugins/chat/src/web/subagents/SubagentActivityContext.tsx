@@ -5,7 +5,9 @@ import { Chats } from "@kilo-desktop/plugin-core/contracts";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { useStableCallback, useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 
-import { useOptionalOpenCodeRuntimeExtras } from "../runtime/use-optional-opencode-runtime-extras";
+import type { OpenCodeThreadState } from "@kilo-desktop/react-opencode";
+
+import { useChatSessionId, useChatTreeState } from "../runtime/store/chat-session";
 import {
 	isActiveSubagentStatus,
 	subagentAgent,
@@ -27,10 +29,7 @@ export type SubagentActivity = {
 const NO_ACTIVITIES: readonly SubagentActivity[] = [];
 
 /** Joins subagent calls (in delegation order) with their child sessions. */
-function deriveActivities(
-	extras: ReturnType<typeof useOptionalOpenCodeRuntimeExtras>,
-): readonly SubagentActivity[] {
-	const state = extras?.state;
+function deriveActivities(state: OpenCodeThreadState | undefined): readonly SubagentActivity[] {
 	if (!state) return NO_ACTIVITIES;
 	const calls = new Map<string, { toolCallId: string; title: string; typeLabel: string }>();
 	for (const { tool, childSessionId } of subagentCalls(state.messages)) {
@@ -92,18 +91,18 @@ const Context = createContext<Value>({
 });
 
 export function SubagentActivityProvider({ children }: { children: ReactNode }) {
-	const extras = useOptionalOpenCodeRuntimeExtras();
+	const tree = useChatTreeState();
 	const chats = useDomainObject(Chats);
-	// Extras change with every streamed token; the activities rarely do. Keeping
+	// The tree changes with every streamed token; the activities rarely do. Keeping
 	// them (and the context value) while unchanged spares every message a render.
-	const activities = useStableValue(deriveActivities(extras), sameActivities);
+	const activities = useStableValue(deriveActivities(tree), sameActivities);
 	const activeActivities = activities.filter(isSubagentActive);
 	const activityByToolCallId = new Map(
 		activities.map((activity) => [activity.toolCallId, activity]),
 	);
 	const hasActiveSubagents = activeActivities.length > 0;
 	const [stoppingIds, setStoppingIds] = useState<ReadonlySet<string>>(() => new Set());
-	const parentSessionId = extras?.session?.id;
+	const parentSessionId = useChatSessionId();
 
 	// kilo.core stops every chat, subagent sessions included; without it
 	// nothing here can reach the server.

@@ -1,4 +1,4 @@
-import type { PermissionRequest } from "@kilo-desktop/react-opencode";
+import type { PermissionRequest } from "@kilocode/client";
 import { useEffect, useState } from "react";
 
 import type { Contribution, DomainObjectState, PluginSdk } from "@kilo-desktop/kernel";

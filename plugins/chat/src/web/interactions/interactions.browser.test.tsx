@@ -1,235 +1,324 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import type { FormInfo, PermissionRequest, SessionMessageInfo } from "@kilocode/client";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import type { PluginEntry } from "@kilo-desktop/kernel";
+import { definePlugin, type PluginEntry } from "@kilo-desktop/kernel";
 import { defineTool, Tool, toolWireName } from "@kilo-desktop/plugin-core/contracts";
 import { PermissionAutoAnswer } from "@kilo-desktop/plugin-work-sessions/contracts";
 
+import { AutoApprove, PermissionRenderer, type PermissionDetailProps } from "../../contracts";
+import { activateAutoApprove } from "../../main/auto-approve";
+import { renderInKernel } from "../../test/kernel-harness";
+import { assistantMessage, questionForm, text, userMessage } from "../../test/kilo2/fixtures";
+import { ChatStore } from "../runtime/store/chat-store";
+import { ChatSessionProvider } from "../runtime/store/chat-session";
+import { ChatStoreProvider } from "../runtime/store/hooks";
 import {
-	AutoApprove,
-	chatPaneObject,
-	PermissionRenderer,
-	type PermissionDetailProps,
-} from "../../contracts";
-import type {
-	FormInfo,
-	SessionMessageAssistant,
-	SessionMessageInfo,
-} from "@kilo-desktop/react-opencode";
-
-import { agentPane, chatSummary } from "../../test/chat-host";
-import { FakeKilo2Server } from "../../test/kilo2/fake-kilo2-server";
+	createFakeClient,
+	runningTool,
+	serverEvent,
+	type FakeClient,
+} from "../runtime/store/test-fixtures";
+import { KiloComposerInteraction, PendingInteractionPrompt } from "./kilo-composer-interaction";
 import {
-	assistantMessage,
-	questionForm,
-	session,
-	text,
-	tool,
-	userMessage,
-} from "../../test/kilo2/fixtures";
-import { renderChat } from "../../test/render-chat";
+	PendingInteractionsProvider,
+	PendingInteractionsScope,
+} from "./PendingInteractionsContext";
+import { implementPermissionAutoAnswer } from "./visible-permissions";
 
-afterEach(() => {
-	vi.unstubAllGlobals();
+const CHAT = "ses_a";
+const CHILD = "ses_child";
+const INSTALL_TOOL = "acme.tools/install";
+const INSTALL_WIRE_NAME = toolWireName(INSTALL_TOOL);
+
+const COMPOSER = <p data-qa-id="kilo-composer-input">Composer</p>;
+
+/** A subagent call running `CHILD`, described as `description`. */
+const subagentCall = (description: string) =>
+	runningTool(
+		"call_sub",
+		"subagent",
+		{ agent: "explore", description, prompt: "Go" },
+		{ sessionID: CHILD },
+	);
+
+const permission = (id: string, patch: Partial<PermissionRequest> = {}): PermissionRequest => ({
+	id,
+	sessionID: CHAT,
+	action: "shell",
+	resources: ["ls"],
+	metadata: {},
+	...patch,
 });
 
-const QUESTION = "What does login do?";
-const INSTALL_TOOL = "acme.tools/install";
+/** `PermissionRequest` as the v2 stream announces it. */
+const asked = (request: PermissionRequest) =>
+	serverEvent("permission.asked", { ...request } as Record<string, unknown>);
 
-function chatWith(content: SessionMessageAssistant["content"]): SessionMessageInfo[] {
-	return [userMessage(QUESTION, { id: "msg_1" }), assistantMessage(content, { id: "msg_2" })];
-}
+const formCreated = (form: FormInfo) =>
+	serverEvent("form.created", { sessionID: form.sessionID, form });
 
-const permissionReplies = (server: FakeKilo2Server, id: string) =>
-	server.requestsTo("POST", `/api/session/ses_a/permission/${id}/reply`).map(({ body }) => body);
+/** A form whose questions take only the offered answers. */
+const withoutCustomAnswers = (form: FormInfo): FormInfo => ({
+	...form,
+	fields: form.fields.map((field) => ({ ...field, custom: false })) as FormInfo["fields"],
+});
 
-const formReplies = (server: FakeKilo2Server, id: string) =>
-	server.requestsTo("POST", `/api/session/ses_a/form/${id}/reply`).map(({ body }) => body);
-
-async function showChat(
-	messages: SessionMessageInfo[],
-	options: Omit<Parameters<typeof renderChat>[0] & object, "server"> = {},
-) {
-	const server = new FakeKilo2Server();
-	server.addChat(session("ses_a", { title: "Chat" }), messages);
-	const host = await renderChat({
-		server,
-		pane: agentPane({ object: chatPaneObject("ses_a") }),
-		chats: [chatSummary("ses_a")],
-		...options,
-	});
-	await expect.element(page.getByText(QUESTION).first()).toBeInTheDocument();
-	return host;
-}
-
-/** A plugin contributing `extensions`, with renderer and main entries. */
+/** A plugin contributing `extensions`, with window and main entries. */
 function contributor(
 	extensions: Record<string, unknown[]>,
 	entries: { web?: PluginEntry; main?: PluginEntry },
 ) {
-	return {
-		manifest: {
-			manifestVersion: 1,
-			id: "acme.tools",
-			displayName: "Acme tools",
-			version: "1.0.0",
-			requires: {
-				"kilo.chat/permission-renderer": "optional",
-				"kilo.core/tool": "optional",
-			},
-			contributes: { extensions },
+	const manifest = {
+		manifestVersion: 1,
+		id: "acme.tools",
+		displayName: "Acme tools",
+		version: "1.0.0",
+		requires: {
+			"kilo.chat/permission-renderer": "optional",
+			"kilo.core/tool": "optional",
 		},
-		...entries,
+		contributes: { extensions },
+	};
+	return {
+		main: { manifest, ...(entries.main ? { entry: entries.main } : {}) },
+		renderer: { manifest, ...(entries.web ? { entry: entries.web } : {}) },
 	};
 }
 
-async function liveChat() {
-	const host = await showChat(chatWith([text("Ready.")]));
-	await vi.waitFor(() => expect(host.server.openStreams).toBe(1));
-	return host;
+interface ShowOptions {
+	readonly messages?: SessionMessageInfo[];
+	readonly childMessages?: SessionMessageInfo[];
+	readonly permissions?: Record<string, PermissionRequest[]>;
+	readonly forms?: Record<string, FormInfo[]>;
+	readonly plugin?: ReturnType<typeof contributor>;
+	readonly autoApprove?: boolean;
+	/** Show only `CHILD`'s prompts, as the subagent pane does. */
+	readonly scope?: string;
+}
+
+/**
+ * The dock's prompt over a real `ChatStore` holding `CHAT` (and `CHILD`
+ * when a subagent call runs it), its prompts read from the fake client
+ * when the chat loads and announced on the store afterwards.
+ */
+async function showPrompt(options: ShowOptions = {}) {
+	const fake: FakeClient = createFakeClient();
+	fake.transcripts.set(
+		CHAT,
+		options.messages ?? [userMessage("Go", { id: "msg_1" }), assistantMessage([text("Ready.")])],
+	);
+	if (options.childMessages) fake.transcripts.set(CHILD, options.childMessages);
+	for (const [sessionId, requests] of Object.entries(options.permissions ?? {})) {
+		fake.permissions.set(sessionId, requests);
+	}
+	for (const [sessionId, forms] of Object.entries(options.forms ?? {})) {
+		fake.forms.set(sessionId, forms);
+	}
+	const store = new ChatStore({
+		client: fake.client,
+		onError: () => undefined,
+		backgroundReads: false,
+	});
+	store.retain(CHAT);
+	await vi.waitFor(() => expect(store.getSession(CHAT)?.status.loadState.type).toBe("ready"));
+	if (options.childMessages) {
+		await vi.waitFor(() => expect(store.getSession(CHILD)?.status.loadState.type).toBe("ready"));
+	}
+
+	const prompt = options.scope ? (
+		<PendingInteractionsScope sessionId={options.scope}>
+			<PendingInteractionPrompt fallback={COMPOSER} acceptOnEnter={false} />
+		</PendingInteractionsScope>
+	) : (
+		<PendingInteractionsProvider>
+			<KiloComposerInteraction fallback={COMPOSER} />
+		</PendingInteractionsProvider>
+	);
+	const host = await renderInKernel(
+		<ChatStoreProvider store={store}>
+			<ChatSessionProvider sessionId={CHAT}>{prompt}</ChatSessionProvider>
+		</ChatStoreProvider>,
+		{
+			...(options.autoApprove
+				? { chatMain: definePlugin({ activate: (sdk) => activateAutoApprove(sdk) }) }
+				: {}),
+			chatWeb: definePlugin({ activate: (sdk) => implementPermissionAutoAnswer(sdk) }),
+			...(options.plugin
+				? { plugins: [options.plugin.main], rendererPlugins: [options.plugin.renderer] }
+				: {}),
+		},
+	);
+	return { ...host, fake, store };
 }
 
 describe("permission requests", () => {
 	it("replace the composer with a permission card until the person answers", async () => {
-		const host = await liveChat();
+		const { screen, store, fake } = await showPrompt();
+		await expect.element(screen.getByTestId("kilo-composer-input")).toBeVisible();
 
-		const request = host.server.askPermission("ses_a", {
-			action: "shell",
-			resources: ["rm -rf build", "*"],
-			save: ["rm *"],
-			metadata: { description: "Clean the build" },
-		});
+		store.applyBatch([
+			asked(
+				permission("per_1", {
+					resources: ["rm -rf build", "*"],
+					save: ["rm *"],
+					metadata: { description: "Clean the build" },
+				}),
+			),
+		]);
 
-		await expect.element(page.getByTestId("kilo-permission-card")).toBeVisible();
-		await expect.element(page.getByText("rm -rf build")).toBeVisible();
-		await expect.element(page.getByText("Clean the build")).toBeVisible();
-		await expect.element(page.getByTestId("kilo-composer-input")).not.toBeInTheDocument();
-		await page.getByTestId("kilo-permission-always").click();
+		const card = screen.getByTestId("kilo-permission-card");
+		await expect.element(card).toBeVisible();
+		await expect.element(card.getByText("rm -rf build")).toBeVisible();
+		await expect.element(card.getByText("Clean the build")).toBeVisible();
+		await expect.element(card.getByRole("heading", { name: "Allow shell?" })).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-composer-input")).not.toBeInTheDocument();
+		await screen.getByTestId("kilo-permission-always").click();
 
-		await expect
-			.poll(() => permissionReplies(host.server, request.id)[0])
-			.toMatchObject({ decision: "always" });
-		expect(host.agent.calls.replyPermission).toHaveBeenCalledWith({
-			chatId: "ses_a",
-			permissionId: request.id,
+		expect(fake.permission.reply).toHaveBeenCalledWith({
+			sessionID: CHAT,
+			requestID: "per_1",
 			decision: "always",
 		});
-		// The server announces the reply on the stream, which the transcript follows.
-		await expect.element(page.getByTestId("kilo-permission-card")).not.toBeInTheDocument();
-		await expect.element(page.getByTestId("kilo-composer-input")).toBeInTheDocument();
+		await expect.element(card).not.toBeInTheDocument();
+		await expect.element(screen.getByTestId("kilo-composer-input")).toBeVisible();
 	});
 
-	describe("asked while the chat wasn't open", () => {
-		async function openAfter(ask: (server: FakeKilo2Server) => void) {
-			const server = new FakeKilo2Server();
-			server.addChat(session("ses_a", { title: "Chat" }), chatWith([text("Ready.")]));
-			ask(server);
-			return renderChat({
-				server,
-				pane: agentPane({ object: chatPaneObject("ses_a") }),
-				chats: [chatSummary("ses_a")],
-			});
-		}
-
-		it("shows the waiting permission card once the chat opens", async () => {
-			const host = await openAfter((server) =>
-				server.permissions.push({
-					id: "per_away",
-					sessionID: "ses_a",
-					action: "shell",
-					resources: ["git grep maxBytes"],
-					metadata: {},
-				}),
-			);
-
-			await expect.element(page.getByTestId("kilo-permission-card")).toBeVisible();
-			await expect.element(page.getByText("git grep maxBytes")).toBeVisible();
-			await page.getByTestId("kilo-permission-once").click();
-			await expect
-				.poll(() => permissionReplies(host.server, "per_away")[0])
-				.toMatchObject({ decision: "once" });
+	it("show the permission waiting when the chat opens", async () => {
+		const { screen, fake } = await showPrompt({
+			permissions: { [CHAT]: [permission("per_away", { resources: ["git grep maxBytes"] })] },
 		});
 
-		it("shows the waiting question once the chat opens", async () => {
-			await openAfter((server) =>
-				server.forms.push(
-					questionForm("ses_a", [
-						{
-							question: "Which branch should I review?",
-							header: "Branch",
-							options: [{ label: "main", description: "The default branch" }],
-						},
-					]),
-				),
-			);
-
-			await expect.element(page.getByText("Which branch should I review?")).toBeVisible();
-		});
-
-		it("leaves another chat's prompts to that chat", async () => {
-			await openAfter((server) =>
-				server.permissions.push({
-					id: "per_other",
-					sessionID: "ses_other",
-					action: "shell",
-					resources: ["ls"],
-					metadata: {},
-				}),
-			);
-
-			await expect.element(page.getByTestId("kilo-composer-input")).toBeInTheDocument();
-			await expect.element(page.getByTestId("kilo-permission-card")).not.toBeInTheDocument();
-		});
+		await expect.element(screen.getByText("git grep maxBytes")).toBeVisible();
+		await screen.getByTestId("kilo-permission-once").click();
+		expect(fake.permission.reply).toHaveBeenCalledWith(
+			expect.objectContaining({ requestID: "per_away", decision: "once" }),
+		);
 	});
 
-	it("accepts once on Enter, and says why a reply failed", async () => {
-		const host = await liveChat();
-		host.server.failing.add("POST /api/session/ses_a/permission/per_3/reply");
+	it("leave another chat's prompts to that chat", async () => {
+		const { screen, store } = await showPrompt();
+		store.applyBatch([asked(permission("per_other", { sessionID: "ses_other" }))]);
 
-		host.server.askPermission("ses_a", { id: "per_3", action: "shell", resources: ["ls"] });
-		await expect.element(page.getByTestId("kilo-permission-card")).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-composer-input")).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-permission-card")).not.toBeInTheDocument();
+	});
+
+	it("accept once on Enter, and say why a reply failed", async () => {
+		const { screen, store, fake } = await showPrompt();
+		fake.permission.reply.mockRejectedValueOnce(new Error("Could not answer the permission."));
+		store.applyBatch([asked(permission("per_3"))]);
+		await expect.element(screen.getByTestId("kilo-permission-card")).toBeVisible();
+
 		(document.activeElement as HTMLElement | null)?.blur();
 		document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 
 		await expect
-			.poll(() => permissionReplies(host.server, "per_3")[0])
-			.toMatchObject({ decision: "once" });
+			.poll(() => fake.permission.reply.mock.calls.map(([input]) => input))
+			.toContainEqual(expect.objectContaining({ requestID: "per_3", decision: "once" }));
+		await expect.element(screen.getByText("Could not answer the permission.")).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-permission-card")).toBeVisible();
+	});
+
+	it("leave Enter to the surface that owns it", async () => {
+		const { screen, store, fake } = await showPrompt({
+			messages: [userMessage("Go", { id: "msg_1" }), assistantMessage([subagentCall("Explore")])],
+			childMessages: [userMessage("Look", { id: "msg_c1" })],
+			scope: CHILD,
+		});
+		store.applyBatch([
+			serverEvent("permission.asked", { ...permission("per_child", { sessionID: CHILD }) }),
+		]);
+		await expect.element(screen.getByTestId("kilo-permission-card")).toBeVisible();
+
+		(document.activeElement as HTMLElement | null)?.blur();
+		document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+
+		await expect.element(screen.getByTestId("kilo-permission-card")).toBeVisible();
+		expect(fake.permission.reply).not.toHaveBeenCalled();
+	});
+
+	it("name the subagent that asked, and answer on its session", async () => {
+		const { screen, store, fake } = await showPrompt({
+			messages: [
+				userMessage("Go", { id: "msg_1" }),
+				assistantMessage([subagentCall("Explore the repo")]),
+			],
+			childMessages: [userMessage("Look", { id: "msg_c1" })],
+		});
+		store.applyBatch([
+			serverEvent("permission.asked", { ...permission("per_child", { sessionID: CHILD }) }),
+		]);
+
+		const card = screen.getByTestId("kilo-permission-card");
+		await expect.element(card.getByText("Subagent permission request")).toBeVisible();
 		await expect
-			.element(page.getByText(/Could not answer the permission request/).first())
+			.element(
+				card.getByText("The subagent “Explore the repo” is requesting permission to use shell."),
+			)
 			.toBeVisible();
-		await expect.element(page.getByTestId("kilo-permission-card")).toBeVisible();
+		await screen.getByTestId("kilo-permission-reject").click();
+
+		expect(fake.permission.reply).toHaveBeenCalledWith({
+			sessionID: CHILD,
+			requestID: "per_child",
+			decision: "reject",
+		});
+		await expect.element(card).not.toBeInTheDocument();
+	});
+
+	it("show only the scoped subagent's prompts in its pane", async () => {
+		const { screen, store } = await showPrompt({
+			messages: [userMessage("Go", { id: "msg_1" }), assistantMessage([subagentCall("Explore")])],
+			childMessages: [userMessage("Look", { id: "msg_c1" })],
+			scope: CHILD,
+		});
+		store.applyBatch([asked(permission("per_1", { resources: ["root only"] }))]);
+		await expect.element(screen.getByTestId("kilo-composer-input")).toBeVisible();
+
+		store.applyBatch([
+			serverEvent("permission.asked", {
+				...permission("per_2", { sessionID: CHILD, resources: ["child only"] }),
+			}),
+		]);
+		await expect.element(screen.getByText("child only")).toBeVisible();
+		await expect.element(screen.getByText("root only")).not.toBeInTheDocument();
 	});
 
 	it("stay hidden while Auto answers them, and show the ones that need the person", async () => {
-		const host = await liveChat();
-		await host.host.renderer
+		const host = await showPrompt({ autoApprove: true });
+		await vi.waitFor(() =>
+			expect(host.renderer.sdkFor("kilo.chat").domainObjects.get(AutoApprove)).not.toBeNull(),
+		);
+		await host.renderer
 			.sdkFor("kilo.chat")
 			.domainObjects.get(AutoApprove)!
 			.methods.setMode({ mode: "auto" });
 
-		host.server.askPermission("ses_a", { id: "per_auto", action: "shell", resources: ["ls"] });
-		await expect
-			.poll(() => host.agent.calls.replyPermission.mock.calls.map(([input]) => input))
-			.toContainEqual(expect.objectContaining({ permissionId: "per_auto", decision: "once" }));
-		await expect.element(page.getByTestId("kilo-permission-card")).not.toBeInTheDocument();
+		host.store.applyBatch([asked(permission("per_auto", { resources: ["hidden ls"] }))]);
+		host.store.applyBatch([
+			asked(
+				permission("per_escalate", {
+					resources: ["sudo ls"],
+					metadata: { sandboxEscalation: true },
+				}),
+			),
+		]);
 
-		host.server.askPermission("ses_a", {
-			id: "per_escalate",
-			action: "shell",
-			resources: ["sudo ls"],
-			metadata: { sandboxEscalation: true },
-		});
-		await expect.element(page.getByText("sudo ls")).toBeVisible();
+		await expect.element(host.screen.getByText("sudo ls")).toBeVisible();
+		await expect.element(host.screen.getByText("hidden ls")).not.toBeInTheDocument();
 	});
 
 	it("tell the notifier which ones Auto answers, so only the rest sound", async () => {
-		const host = await liveChat();
+		const host = await showPrompt({ autoApprove: true });
+		await vi.waitFor(() =>
+			expect(host.renderer.sdkFor("kilo.chat").domainObjects.get(AutoApprove)).not.toBeNull(),
+		);
 		const answeredForPerson = (metadata: Record<string, unknown> = {}) =>
-			host.host.renderer.extensions.list(PermissionAutoAnswer).some((contribution) =>
+			host.renderer.extensions.list(PermissionAutoAnswer).some((contribution) =>
 				contribution.implementation?.({
 					id: "per_1",
-					chatId: "ses_a",
+					chatId: CHAT,
 					action: "external_directory",
 					resources: ["/tmp/*"],
 					metadata,
@@ -237,7 +326,7 @@ describe("permission requests", () => {
 			);
 		expect(answeredForPerson()).toBe(false);
 
-		await host.host.renderer
+		await host.renderer
 			.sdkFor("kilo.chat")
 			.domainObjects.get(AutoApprove)!
 			.methods.setMode({ mode: "auto" });
@@ -246,101 +335,89 @@ describe("permission requests", () => {
 		expect(answeredForPerson({ sandboxEscalation: true })).toBe(false);
 	});
 
-	it("offers only Allow once when Kilo has nothing to remember", async () => {
-		const host = await liveChat();
+	it("offer only Allow once when Kilo has nothing to remember", async () => {
+		const { screen, store, fake } = await showPrompt();
+		store.applyBatch([asked(permission("per_2", { action: "edit" }))]);
 
-		host.server.askPermission("ses_a", { id: "per_2", action: "edit" });
-
-		await expect.element(page.getByTestId("kilo-permission-once")).toBeVisible();
-		await expect.element(page.getByTestId("kilo-permission-always")).not.toBeInTheDocument();
-		await page.getByTestId("kilo-permission-reject").click();
-		await expect
-			.poll(() => permissionReplies(host.server, "per_2")[0])
-			.toMatchObject({ decision: "reject" });
+		await expect.element(screen.getByTestId("kilo-permission-once")).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-permission-always")).not.toBeInTheDocument();
+		await screen.getByTestId("kilo-permission-reject").click();
+		expect(fake.permission.reply).toHaveBeenCalledWith(
+			expect.objectContaining({ requestID: "per_2", decision: "reject" }),
+		);
 	});
 
-	it("show what permission renderers for the requesting tool add, matched on its contribution key", async () => {
+	it("show what permission renderers for the requesting tool add, with the call's arguments", async () => {
 		const seen: PermissionDetailProps["request"][] = [];
 		const InstallDetail = ({ request }: PermissionDetailProps) => {
 			seen.push(request);
 			const packages = (request.args as { packages?: string[] } | undefined)?.packages ?? [];
 			return <p data-qa-id="acme-install-detail">Packages: {packages.join(", ")}</p>;
 		};
-		const wireName = toolWireName(INSTALL_TOOL);
-		const host = await showChat(
-			chatWith([
+		const installCall = runningTool("call_install", INSTALL_WIRE_NAME, { packages: ["numpy"] });
+		const host = await showPrompt({
+			messages: [
+				userMessage("Install numpy", { id: "msg_1" }),
+				assistantMessage([installCall], { id: "msg_2" }),
+			],
+			plugin: contributor(
 				{
-					...tool(wireName, {}, "", { id: "call_install" }),
-					state: { status: "running", input: { packages: ["numpy"] }, metadata: {} },
+					"kilo.core/tool": [{ id: "install", title: "Install packages" }],
+					"kilo.chat/permission-renderer": [
+						{ id: "install", tools: [INSTALL_TOOL] },
+						{ id: "elsewhere", tools: ["acme.tools/other"] },
+					],
 				},
-			]),
-			{
-				plugins: [
-					contributor(
-						{
-							"kilo.core/tool": [{ id: "install", title: "Install packages" }],
-							"kilo.chat/permission-renderer": [
-								{ id: "install", tools: [INSTALL_TOOL] },
-								{ id: "elsewhere", tools: ["acme.tools/other"] },
-							],
+				{
+					main: {
+						activate(sdk) {
+							sdk.extensions.implement(
+								Tool,
+								"install",
+								defineTool({
+									description: "Installs packages.",
+									input: z.object({ packages: z.array(z.string()) }),
+									run: () => "Installed.",
+								}),
+							);
 						},
-						{
-							main: {
-								activate(sdk) {
-									sdk.extensions.implement(
-										Tool,
-										"install",
-										defineTool({
-											description: "Installs packages.",
-											input: z.object({ packages: z.array(z.string()) }),
-											run: () => "Installed.",
-										}),
-									);
-								},
-							},
-							web: {
-								activate(sdk) {
-									sdk.extensions.implement(PermissionRenderer, "install", {
-										permissionTitle: () => "installing packages",
-										PermissionDetail: InstallDetail,
-										allowAlways: () => false,
-									});
-									sdk.extensions.implement(PermissionRenderer, "elsewhere", {
-										permissionTitle: () => "running a command",
-									});
-								},
-							},
+					},
+					web: {
+						activate(sdk) {
+							sdk.extensions.implement(PermissionRenderer, "install", {
+								permissionTitle: () => "installing packages",
+								PermissionDetail: InstallDetail,
+								allowAlways: () => false,
+							});
+							sdk.extensions.implement(PermissionRenderer, "elsewhere", {
+								permissionTitle: () => "running a command",
+							});
 						},
-					),
-				],
-			},
-		);
-		await vi.waitFor(() => expect(host.server.openStreams).toBe(1));
-
-		host.server.askPermission("ses_a", {
-			id: "per_install",
-			action: wireName,
-			resources: ["*"],
-			save: ["*"],
-			metadata: { channel: "conda-forge" },
-			source: { type: "tool", messageID: "msg_2", id: "call_install" },
+					},
+				},
+			),
 		});
 
-		const card = page.getByTestId("kilo-permission-card");
+		host.store.applyBatch([
+			asked(
+				permission("per_install", {
+					action: INSTALL_WIRE_NAME,
+					resources: ["*"],
+					save: ["*"],
+					metadata: { channel: "conda-forge" },
+					source: { type: "tool", messageID: "msg_2", id: "call_install" },
+				}),
+			),
+		]);
+
+		const card = host.screen.getByTestId("kilo-permission-card");
 		await expect.element(card.getByText("Allow installing packages?")).toBeVisible();
 		await expect
-			.poll(
-				() =>
-					[...document.querySelectorAll('[data-qa-id="acme-install-detail"]')].map(
-						(element) => element.textContent,
-					),
-				{ timeout: 10_000 },
-			)
-			.toContain("Packages: numpy");
-		await expect.element(page.getByTestId("kilo-permission-once")).toBeVisible();
-		await expect.element(page.getByTestId("kilo-permission-always")).not.toBeInTheDocument();
+			.element(host.screen.getByTestId("acme-install-detail"))
+			.toHaveTextContent("Packages: numpy");
+		await expect.element(host.screen.getByTestId("kilo-permission-always")).not.toBeInTheDocument();
 		expect(seen.at(-1)).toEqual({
-			action: wireName,
+			action: INSTALL_WIRE_NAME,
 			toolKey: INSTALL_TOOL,
 			resources: [],
 			save: ["*"],
@@ -350,183 +427,201 @@ describe("permission requests", () => {
 	});
 
 	it("show what permission renderers for a Kilo action add, matched on its name, not the card's label", async () => {
-		const host = await showChat(chatWith([text("Ready.")]), {
-			plugins: [
-				contributor(
-					{ "kilo.chat/permission-renderer": [{ id: "run", actions: ["acme_execute"] }] },
-					{
-						web: {
-							activate(sdk) {
-								sdk.extensions.implement(PermissionRenderer, "run", {
-									PermissionDetail: ({ request }: PermissionDetailProps) => (
-										<p data-qa-id="acme-run-detail">{request.action}</p>
-									),
-								});
-							},
+		const { screen, store } = await showPrompt({
+			plugin: contributor(
+				{ "kilo.chat/permission-renderer": [{ id: "run", actions: ["acme_execute"] }] },
+				{
+					web: {
+						activate(sdk) {
+							sdk.extensions.implement(PermissionRenderer, "run", {
+								PermissionDetail: ({ request }: PermissionDetailProps) => (
+									<p data-qa-id="acme-run-detail">{request.action}</p>
+								),
+							});
 						},
 					},
-				),
-			],
+				},
+			),
 		});
-		await vi.waitFor(() => expect(host.server.openStreams).toBe(1));
+		store.applyBatch([
+			asked(
+				permission("per_run", {
+					action: "acme_execute",
+					resources: ["notebook-1"],
+					metadata: { toolName: "Run code" },
+				}),
+			),
+		]);
 
-		host.server.askPermission("ses_a", {
-			id: "per_run",
-			action: "acme_execute",
-			resources: ["notebook-1"],
-			metadata: { toolName: "Run code" },
-		});
-
-		const card = page.getByTestId("kilo-permission-card");
+		const card = screen.getByTestId("kilo-permission-card");
 		await expect.element(card.getByText("Run code", { exact: true })).toBeVisible();
-		await expect.element(page.getByTestId("acme-run-detail")).toHaveTextContent("acme_execute");
+		await expect.element(screen.getByTestId("acme-run-detail")).toHaveTextContent("acme_execute");
 	});
 
 	it("hide the request's resources when a renderer summarizes its metadata instead", async () => {
-		const host = await showChat(chatWith([text("Ready.")]), {
-			plugins: [
-				contributor(
-					{ "kilo.chat/permission-renderer": [{ id: "run", actions: ["acme_execute"] }] },
-					{
-						web: {
-							activate(sdk) {
-								sdk.extensions.implement(PermissionRenderer, "run", {
-									showResources: () => false,
-									PermissionDetail: ({ request }: PermissionDetailProps) => (
-										<p data-qa-id="acme-run-detail">{String(request.metadata["notebook"])}</p>
-									),
-								});
-							},
+		const { screen, store } = await showPrompt({
+			plugin: contributor(
+				{ "kilo.chat/permission-renderer": [{ id: "run", actions: ["acme_execute"] }] },
+				{
+					web: {
+						activate(sdk) {
+							sdk.extensions.implement(PermissionRenderer, "run", {
+								showResources: () => false,
+								PermissionDetail: ({ request }: PermissionDetailProps) => (
+									<p data-qa-id="acme-run-detail">{String(request.metadata["notebook"])}</p>
+								),
+							});
 						},
 					},
-				),
-			],
+				},
+			),
 		});
-		await vi.waitFor(() => expect(host.server.openStreams).toBe(1));
+		store.applyBatch([
+			asked(
+				permission("per_run", {
+					action: "acme_execute",
+					resources: ["notebook-1"],
+					save: ["notebook-1"],
+					metadata: { toolName: "Run code", notebook: "analysis.ipynb" },
+				}),
+			),
+		]);
 
-		host.server.askPermission("ses_a", {
-			id: "per_run",
-			action: "acme_execute",
-			resources: ["notebook-1"],
-			save: ["notebook-1"],
-			metadata: { toolName: "Run code", notebook: "analysis.ipynb" },
-		});
-
-		const card = page.getByTestId("kilo-permission-card");
-		await expect.element(page.getByTestId("acme-run-detail")).toHaveTextContent("analysis.ipynb");
+		const card = screen.getByTestId("kilo-permission-card");
+		await expect.element(screen.getByTestId("acme-run-detail")).toHaveTextContent("analysis.ipynb");
 		await expect.element(card.getByText("notebook-1")).not.toBeInTheDocument();
-		await expect.element(page.getByTestId("kilo-permission-always")).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-permission-always")).toBeVisible();
 	});
-});
-
-/** A question form whose questions take only the offered answers. */
-const withoutCustomAnswers = (form: FormInfo): FormInfo => ({
-	...form,
-	fields: form.fields.map((field) => ({ ...field, custom: false })) as FormInfo["fields"],
 });
 
 describe("agent questions", () => {
 	it("warn under a question's answers that a renderer flags", async () => {
-		const host = await showChat(chatWith([text("Ready.")]), {
-			plugins: [
-				contributor(
-					{ "kilo.chat/permission-renderer": [{ id: "guard" }] },
-					{
-						web: {
-							activate(sdk) {
-								sdk.extensions.implement(PermissionRenderer, "guard", {
-									optionWarning: (option) =>
-										option.description?.includes("local file") ? "Risky." : undefined,
-								});
-							},
+		const { screen, store } = await showPrompt({
+			plugin: contributor(
+				{ "kilo.chat/permission-renderer": [{ id: "guard" }] },
+				{
+					web: {
+						activate(sdk) {
+							sdk.extensions.implement(PermissionRenderer, "guard", {
+								optionWarning: (option) =>
+									option.description?.includes("local file") ? "Risky." : undefined,
+							});
 						},
 					},
-				),
-			],
-		});
-		await vi.waitFor(() => expect(host.server.openStreams).toBe(1));
-
-		host.server.createForm(
-			withoutCustomAnswers(
-				questionForm("ses_a", [
-					{
-						question: "How should I install it?",
-						header: "Install",
-						options: [
-							{ label: "From a channel", description: "conda-forge" },
-							{ label: "From disk", description: "Install the local file" },
-						],
-					},
-				]),
+				},
 			),
-		);
+		});
+		store.applyBatch([
+			formCreated(
+				withoutCustomAnswers(
+					questionForm(CHAT, [
+						{
+							question: "How should I install it?",
+							header: "Install",
+							options: [
+								{ label: "From a channel", description: "conda-forge" },
+								{ label: "From disk", description: "Install the local file" },
+							],
+						},
+					]),
+				),
+			),
+		]);
 
-		await expect.element(page.getByText("How should I install it?")).toBeVisible();
-		await expect.element(page.getByText("Risky.")).toBeVisible();
+		await expect.element(screen.getByText("How should I install it?")).toBeVisible();
+		await expect.element(screen.getByText("Risky.")).toBeVisible();
 		expect(document.querySelectorAll('[data-slot="questionnaire-choice-warning"]')).toHaveLength(1);
 	});
 
-	it("are asked in place of the composer and answered through kilo.core", async () => {
-		const host = await liveChat();
-
-		const form = host.server.createForm(
-			withoutCustomAnswers(
-				questionForm("ses_a", [
-					{
-						question: "Which environment?",
-						header: "Environment",
-						options: [{ label: "Development", description: "Local services" }, "Staging"],
-					},
-				]),
-			),
-		);
-
-		await expect.element(page.getByText("Which environment?")).toBeVisible();
-		document.querySelector<HTMLInputElement>('input[value="Development"]')!.click();
-		await page.getByRole("button", { name: "Submit" }).click();
-
-		await expect.poll(() => formReplies(host.server, form.id)[0]).toBeDefined();
-		expect(host.agent.calls.replyQuestion).toHaveBeenCalledWith({
-			chatId: "ses_a",
-			questionId: form.id,
-			answers: [["Development"]],
+	it("show the question waiting when the chat opens", async () => {
+		const { screen } = await showPrompt({
+			forms: {
+				[CHAT]: [
+					questionForm(CHAT, [
+						{
+							question: "Which branch should I review?",
+							header: "Branch",
+							options: [{ label: "main", description: "The default branch" }],
+						},
+					]),
+				],
+			},
 		});
-		// The server announces the answer on the stream, which the transcript follows.
-		await expect.element(page.getByTestId("kilo-composer-input")).toBeInTheDocument();
+
+		await expect.element(screen.getByText("Which branch should I review?")).toBeVisible();
+	});
+
+	it("are asked in place of the composer and answered through the store", async () => {
+		const { screen, store, fake } = await showPrompt();
+		const form = withoutCustomAnswers(
+			questionForm(CHAT, [
+				{
+					question: "Which environment?",
+					header: "Environment",
+					options: [{ label: "Development", description: "Local services" }, "Staging"],
+				},
+			]),
+		);
+		store.applyBatch([formCreated(form)]);
+
+		await expect.element(screen.getByText("Which environment?")).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-composer-input")).not.toBeInTheDocument();
+		document.querySelector<HTMLInputElement>('input[value="Development"]')!.click();
+		await screen.getByRole("button", { name: "Submit" }).click();
+
+		await expect.poll(() => fake.session.form.reply.mock.calls.length).toBe(1);
+		expect(fake.session.form.reply.mock.calls[0]![0]).toMatchObject({
+			sessionID: CHAT,
+			formID: form.id,
+		});
+		await expect.element(screen.getByTestId("kilo-composer-input")).toBeVisible();
 	});
 
 	it("take a typed answer when the question allows one", async () => {
-		const host = await liveChat();
+		const { screen, store } = await showPrompt();
+		const form = questionForm(CHAT, [
+			{ question: "Which branch?", header: "Branch", options: ["main"] },
+		]);
+		store.applyBatch([formCreated(form)]);
+		const replyToQuestion = vi.spyOn(store, "replyToQuestion");
 
-		const form = host.server.createForm(
-			questionForm("ses_a", [{ question: "Which branch?", header: "Branch", options: ["main"] }]),
-		);
+		await expect.element(screen.getByText("Which branch?")).toBeVisible();
+		await screen.getByRole("textbox").last().fill("release");
+		await screen.getByRole("button", { name: "Submit" }).click();
 
-		await expect.element(page.getByText("Which branch?")).toBeVisible();
-		const custom = page.getByRole("textbox").last();
-		await custom.fill("release");
-		await page.getByRole("button", { name: "Submit" }).click();
-		await expect.poll(() => formReplies(host.server, form.id)[0]).toBeDefined();
-		expect(host.agent.calls.replyQuestion).toHaveBeenCalledWith(
-			expect.objectContaining({ questionId: form.id, answers: [["release"]] }),
-		);
+		await expect.poll(() => replyToQuestion.mock.calls[0]).toEqual([CHAT, form.id, [["release"]]]);
 	});
 
 	it("can be dismissed, and say why a reply failed", async () => {
-		const host = await liveChat();
-		const form = questionForm("ses_a", [{ question: "Go on?", header: "Go", options: ["Yes"] }]);
-		host.server.failing.add(`DELETE /api/session/ses_a/form/${form.id}`);
-		host.server.createForm(form);
+		const { screen, store, fake } = await showPrompt();
+		fake.session.form.cancel.mockRejectedValueOnce(new Error("Could not dismiss the question."));
+		const form = questionForm(CHAT, [{ question: "Go on?", header: "Go", options: ["Yes"] }]);
+		store.applyBatch([formCreated(form)]);
 
-		await page.getByRole("button", { name: "Dismiss" }).click();
-		await expect
-			.poll(() => host.server.requestsTo("DELETE", `/api/session/ses_a/form/${form.id}`).length)
-			.toBe(1);
-		expect(host.agent.calls.rejectQuestion).toHaveBeenCalledWith({
-			chatId: "ses_a",
-			questionId: form.id,
-		});
-		await expect.element(page.getByText(/Could not dismiss the question/).first()).toBeVisible();
-		await expect.element(page.getByText("Go on?")).toBeVisible();
+		await screen.getByRole("button", { name: "Dismiss" }).click();
+
+		await expect.poll(() => fake.session.form.cancel.mock.calls.length).toBe(1);
+		expect(fake.session.form.cancel).toHaveBeenCalledWith({ sessionID: CHAT, formID: form.id });
+		await expect.element(screen.getByText("Could not dismiss the question.")).toBeVisible();
+		await expect.element(screen.getByText("Go on?")).toBeVisible();
+	});
+
+	it("leave the plan follow-up to the plan card", async () => {
+		const { screen, store } = await showPrompt();
+		const followup = questionForm(CHAT, [
+			{ question: "Ready to implement?", header: "Plan", options: ["Continue here"] },
+		]);
+		const kilocode = {
+			options: { q0: { "Continue here": { labelKey: "plan.followup.answer.continue" } } },
+		};
+		store.applyBatch([formCreated({ ...followup, metadata: { ...followup.metadata, kilocode } })]);
+		store.applyBatch([
+			formCreated(
+				questionForm(CHAT, [{ question: "Which file?", header: "File", options: ["a"] }]),
+			),
+		]);
+
+		await expect.element(screen.getByText("Which file?")).toBeVisible();
+		await expect.element(screen.getByText("Ready to implement?")).not.toBeInTheDocument();
 	});
 });

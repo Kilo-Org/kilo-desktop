@@ -1,22 +1,12 @@
-import {
-	createContext,
-	memo,
-	useContext,
-	useEffect,
-	useState,
-	type CSSProperties,
-	type FC,
-	type PropsWithChildren,
-} from "react";
-import { useAuiState, type PartState } from "@assistant-ui/react";
+import { createContext, memo, useContext, useEffect, useState, type CSSProperties } from "react";
 
-import {
-	Collapsible,
-	CollapsibleContent,
-	CollapsibleTrigger,
-} from "@kilo-desktop/ui/components/collapsible";
+import { CollapsibleContent, CollapsibleTrigger } from "@kilo-desktop/ui/components/collapsible";
+import { Trace, TraceCollapsible } from "@kilo-desktop/ui/components/trace";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
+import { ToolCall } from "../thread/tool-call-row";
+import { useParts, useTurnScope } from "../thread/transcript-hooks";
+import type { DelegationGroupRow } from "../timeline/timeline-rows";
 import { useDelegationRevealNonce } from "../subagents/delegation-reveal-store";
 import { useSubagentActivity } from "../subagents/SubagentActivityContext";
 import {
@@ -30,11 +20,16 @@ import {
 	ActivityIconStack,
 	ActivityLabel,
 	SUBGROUP_ANIMATION_DURATION,
-	useActivityGroupSpacing,
-	useDelayedActivityOpen,
+	activityPartOf,
+	useDisclosure,
 	useManualDisclosure,
 } from "./activity-group";
-import { getKindMeta, getSegmentStats, isDelegationTool } from "./tool-categories";
+import {
+	getKindMeta,
+	getSegmentStats,
+	isDelegationTool,
+	type ActivityPart,
+} from "./tool-categories";
 export const MAX_UNEXPANDED_DELEGATION_ROWS = 5;
 
 type DelegationRowState = { toolCallId: string; status: SubagentDisplayStatus };
@@ -65,23 +60,25 @@ export function hiddenDelegationRows(
 	return hidden.size > 1 ? hidden : NO_HIDDEN_ROWS;
 }
 
-/** The group's delegation rows and their part indices. */
+/** The group's delegation rows, in order. */
 function delegationRows(
-	parts: readonly PartState[],
-	groupIndices: readonly number[],
+	parts: readonly (ActivityPart | undefined)[],
 	activityByToolCallId: ReturnType<typeof useSubagentActivity>["activityByToolCallId"],
 ) {
 	const rows: DelegationRowState[] = [];
 	const indices: number[] = [];
-	for (const index of groupIndices) {
-		const part = parts[index];
-		if (part?.type !== "tool-call" || !isDelegationTool(part.toolName)) continue;
+	parts.forEach((part, index) => {
+		if (part?.type !== "tool-call" || !part.toolName || !isDelegationTool(part.toolName)) return;
+		const toolCallId = part.toolCallId ?? "";
 		indices.push(index);
 		rows.push({
-			toolCallId: part.toolCallId,
-			status: delegationStatus(activityByToolCallId.get(part.toolCallId)?.status, part.status),
+			toolCallId,
+			status: delegationStatus(
+				activityByToolCallId.get(toolCallId)?.status,
+				part.status as Parameters<typeof delegationStatus>[1],
+			),
 		});
-	}
+	});
 	return { rows, indices };
 }
 
@@ -92,33 +89,32 @@ export const useIsDelegationRowHidden = (toolCallId: string): boolean =>
 	useContext(HiddenDelegationRowsContext).has(toolCallId);
 
 /**
- * A run of subagent delegations, sealed off from activity groups but styled
- * as a subagent activity subgroup. It is open exactly while one of its
- * subagents is working or waiting, and settles closed once they all finish;
- * a manual toggle overrides both.
+ * A run of subagent delegations (a timeline `DelegationGroup` row), sealed off
+ * from activity groups but styled as a subagent activity subgroup. It is open
+ * exactly while one of its subagents is working or waiting, and settles
+ * closed once they all finish; a manual toggle overrides both.
  */
-const DelegationGroupImpl: FC<PropsWithChildren<{ group: { indices: readonly number[] } }>> = ({
-	group,
-	children,
-}) => {
-	const parts = useAuiState((s) => s.message.parts);
+export const DelegationGroup = memo(function DelegationGroup({ row }: { row: DelegationGroupRow }) {
+	const { live } = useTurnScope();
+	const stored = useParts(row.refs);
+	const parts = stored.map((part) => activityPartOf(part, live));
 	const { activityByToolCallId } = useSubagentActivity();
-	const [toggled, setToggled] = useManualDisclosure(`delegation:${group.indices[0] ?? 0}`);
+	const [toggled, setToggled] = useManualDisclosure(`delegation:${row.key}`);
 	const [showAll, setShowAll] = useState(false);
-	const spacing = useActivityGroupSpacing(group);
-	const { rows, indices } = delegationRows(parts, group.indices, activityByToolCallId);
-	const stats = getSegmentStats(parts, {
+	const { rows, indices } = delegationRows(parts, activityByToolCallId);
+	const stats = getSegmentStats(parts as ActivityPart[], {
 		kind: "subagent",
 		indices,
 		running: false,
 		requiresAction: false,
 	});
-	const active = rows.some((row) => isActiveSubagentStatus(row.status));
+	const active = rows.some((entry) => isActiveSubagentStatus(entry.status));
 	const meta = getKindMeta("subagent");
 	const label = active ? meta.liveLabel(stats) : meta.doneLabel(stats);
-	const rowIds = rows.map((row) => row.toolCallId);
+	const rowIds = rows.map((entry) => entry.toolCallId);
 	const hiddenRows = showAll ? NO_HIDDEN_ROWS : hiddenDelegationRows(rows);
-	const automaticOpen = useDelayedActivityOpen(active, toggled === undefined);
+	const automaticOpen = useDisclosure(row.key, active ? { start: 0, end: 0, expands: true } : null)
+		.view.open;
 	const revealNonce = useDelegationRevealNonce(rowIds);
 	if (revealNonce !== null && !showAll) setShowAll(true);
 	useEffect(() => {
@@ -129,8 +125,8 @@ const DelegationGroupImpl: FC<PropsWithChildren<{ group: { indices: readonly num
 	const open = revealNonce !== null || (toggled ?? automaticOpen);
 
 	return (
-		<div data-slot="activity-group" className={spacing}>
-			<Collapsible
+		<Trace data-slot="activity-group" className="gap-0">
+			<TraceCollapsible
 				open={open}
 				onOpenChange={setToggled}
 				data-slot="delegation-group"
@@ -165,7 +161,11 @@ const DelegationGroupImpl: FC<PropsWithChildren<{ group: { indices: readonly num
 						className="border-border-subtle mt-0.5 mb-1 ml-[12.5px] flex flex-col border-l pl-3"
 					>
 						<HiddenDelegationRowsContext.Provider value={hiddenRows}>
-							{children}
+							{stored.map((part, index) =>
+								part?.type === "tool" ? (
+									<ToolCall key={part.id} tool={part} stepId={row.refs[index]!.messageID} />
+								) : null,
+							)}
 						</HiddenDelegationRowsContext.Provider>
 						{hiddenRows.size > 0 ? (
 							<button
@@ -179,10 +179,7 @@ const DelegationGroupImpl: FC<PropsWithChildren<{ group: { indices: readonly num
 						) : null}
 					</div>
 				</CollapsibleContent>
-			</Collapsible>
-		</div>
+			</TraceCollapsible>
+		</Trace>
 	);
-};
-
-export const DelegationGroup = memo(DelegationGroupImpl);
-DelegationGroup.displayName = "DelegationGroup";
+});

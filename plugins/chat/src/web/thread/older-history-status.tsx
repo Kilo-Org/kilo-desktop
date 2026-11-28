@@ -1,27 +1,10 @@
-import { createContext, useContext, useEffect, useRef, type FC, type ReactNode } from "react";
+import { useEffect, useRef, type FC } from "react";
 
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 
 import { useChatStore, useOlderHistory } from "../runtime/store/hooks";
-import { useThreadSessionId } from "../runtime/use-optional-opencode-runtime-extras";
-
-const OlderHistorySessionContext = createContext<string | undefined>(undefined);
-
-/** Names the session whose older messages a transcript without its own runtime (a subagent's) loads. */
-export function OlderHistorySession({
-	sessionId,
-	children,
-}: {
-	sessionId: string;
-	children: ReactNode;
-}) {
-	return (
-		<OlderHistorySessionContext.Provider value={sessionId}>
-			{children}
-		</OlderHistorySessionContext.Provider>
-	);
-}
+import { useChatSessionId } from "../runtime/store/chat-session";
 
 type OlderStatus = "complete" | "available" | "loading" | "failed";
 
@@ -33,9 +16,7 @@ type OlderStatus = "complete" | "available" | "loading" | "failed";
  * bar searches, everything loaded is shown.
  */
 export const OlderHistoryStatus: FC<{ readonly showAll?: boolean }> = ({ showAll = false }) => {
-	const scoped = useContext(OlderHistorySessionContext);
-	const threadSessionId = useThreadSessionId();
-	const sessionId = scoped ?? threadSessionId;
+	const sessionId = useChatSessionId();
 	const store = useChatStore();
 	const older = useOlderHistory(sessionId);
 	// Hidden messages show at once, so a background read on its way doesn't hold the reader up.

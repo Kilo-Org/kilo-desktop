@@ -1,13 +1,9 @@
-import { useAui } from "@assistant-ui/react";
-import type { OpenCodeRuntimeExtras } from "@kilo-desktop/react-opencode";
 import { useState } from "react";
 import { create } from "zustand";
 
-import {
-	selectOpenCodeExtras,
-	useOpenCodeExtrasSlice,
-	usePendingQuestions,
-} from "../runtime/use-optional-opencode-runtime-extras";
+import { useChatActions } from "../runtime/chat-actions";
+import { useChatSessionId, usePendingQuestions } from "../runtime/store/chat-session";
+import { useChatStore } from "../runtime/store/hooks";
 import { useOptionalChatAgentSelection } from "../selection/ChatAgentSelectionContext";
 import {
 	PLAN_IMPLEMENT_FALLBACK_PROMPT,
@@ -53,22 +49,21 @@ const errorText = (caught: unknown, fallback: string) =>
  * question. Without one (an older server), approving sends origin's
  * implement prompt instead.
  */
-const selectCanReply = () => true;
-
 export function useApprovePlan(options?: { fallbackApprovalScope?: string }) {
-	const aui = useAui();
+	const store = useChatStore();
+	const sessionId = useChatSessionId();
+	const actions = useChatActions();
 	const selection = useOptionalChatAgentSelection();
 	const pendingQuestions = usePendingQuestions();
-	// Read at reply time: the extras (and their functions) change with every streamed token.
-	const canReplyToQuestions = useOpenCodeExtrasSlice(selectCanReply) === true;
-	const replyToQuestion = canReplyToQuestions
-		? (...args: Parameters<OpenCodeRuntimeExtras["replyToQuestion"]>) =>
-				selectOpenCodeExtras(aui.thread.getState().extras)!.replyToQuestion(...args)
-		: undefined;
-	const rejectQuestion = canReplyToQuestions
-		? (...args: Parameters<OpenCodeRuntimeExtras["rejectQuestion"]>) =>
-				selectOpenCodeExtras(aui.thread.getState().extras)!.rejectQuestion(...args)
-		: undefined;
+	const replyToQuestion =
+		store && sessionId
+			? (questionId: string, answers: Parameters<typeof store.replyToQuestion>[2]) =>
+					store.replyToQuestion(sessionId, questionId, answers)
+			: undefined;
+	const rejectQuestion =
+		store && sessionId
+			? (questionId: string) => store.rejectQuestion(sessionId, questionId)
+			: undefined;
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -81,18 +76,21 @@ export function useApprovePlan(options?: { fallbackApprovalScope?: string }) {
 	const markApproved = usePlanApprovalUiStore((state) => state.markApproved);
 	const canReply = Boolean(planFollowup && replyToQuestion);
 
+	const implement =
+		planFollowup && replyToQuestion
+			? () => replyToQuestion(planFollowup.id, buildPlanImplementAnswers(planFollowup))
+			: actions
+				? () => actions.sendText(PLAN_IMPLEMENT_FALLBACK_PROMPT)
+				: undefined;
+
 	const approve = () => {
-		if (submitting || approved) return;
+		if (submitting || approved || !implement) return;
 		setSubmitting(true);
 		setError(null);
 		selection?.setAgent(IMPLEMENTING_AGENT);
 		void (async () => {
 			try {
-				if (planFollowup && replyToQuestion) {
-					await replyToQuestion(planFollowup.id, buildPlanImplementAnswers(planFollowup));
-				} else {
-					aui.thread().append(PLAN_IMPLEMENT_FALLBACK_PROMPT);
-				}
+				await implement();
 				// Both keys, so Approved stays once the answered question leaves the list.
 				if (key) markApproved(key);
 				if (fallbackKey && fallbackKey !== key) markApproved(fallbackKey);
@@ -116,7 +114,7 @@ export function useApprovePlan(options?: { fallbackApprovalScope?: string }) {
 		void (async () => {
 			try {
 				await rejectQuestion(planFollowup.id);
-				aui.composer.send();
+				actions?.sendComposer();
 			} catch (caught) {
 				setError(errorText(caught, "Could not refine the plan."));
 			}

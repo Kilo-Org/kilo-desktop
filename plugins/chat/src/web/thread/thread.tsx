@@ -1,27 +1,19 @@
-import {
-	ThreadPrimitive,
-	useAuiEvent,
-	useAuiState,
-	useThreadViewport,
-	type AssistantState,
-} from "@assistant-ui/react";
 import { ArrowDownIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type FC, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type FC, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
-import { useFindScopeOpen } from "@kilo-desktop/ui/components/find-bar";
+import { MessageScrollerViewport } from "@kilo-desktop/ui/components/message-scroller";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { ComposerHeader } from "../checkpoints/composer-header";
 import { Composer } from "../composer/composer";
 import { ComposerFooter } from "../composer/composer-footer";
-import { OpenCodeComposerInteraction } from "../interactions/opencode-composer-interaction";
-import { ManualDisclosureMemoryProvider } from "../tools/activity-group";
+import { KiloComposerInteraction } from "../interactions/kilo-composer-interaction";
+import { useChatSessionId } from "../runtime/store/chat-session";
 import { ConversationMapRail } from "./conversation-map-rail";
-import { WindowedMessages } from "./message-window";
-import { ThreadMessage } from "./messages";
-import { OlderHistoryStatus } from "./older-history-status";
 import { TooltipIconButton } from "./tooltip-icon-button";
+import { Transcript, TRANSCRIPT_VIEWPORT_CLASS } from "./transcript";
+import { useTranscriptViewport } from "./transcript-viewport";
 
 import "./composer.css";
 
@@ -30,23 +22,9 @@ const CHAT_TYPOGRAPHY_CLASS =
 	"[--app-ui-text-size:var(--app-chat-text-size)] [--leading-relaxed:1.5]";
 
 /**
- * Block layout, not a flex column: a streamed token grows the last message,
- * and a flex container lays out every one of its children again, the
- * windowing's placeholders included, so each token's layout cost grew with
- * the session's length. Block layout leaves the messages above untouched.
- */
-const MESSAGE_GROUP_CLASS = "space-y-4 empty:hidden";
-
-const THREAD_VIEWPORT_CLASS =
-	"relative flex flex-1 flex-col items-center overflow-x-hidden overflow-y-auto scroll-smooth";
-
-// A chat that doesn't exist yet: its composer is focused until the first
-// message creates the chat.
-const isDraftView = (s: AssistantState) =>
-	s.thread.messages.length === 0 && s.threadListItem.status === "new";
-
-/**
- * A session's transcript and composer, over the pane's runtime. A new chat
+ * A session's transcript and composer, for the chat the `ChatSessionProvider`
+ * names (none for a draft: its composer is focused until the first message
+ * creates the chat). A new chat
  * opens as it will look once it has messages, with the composer docked at
  * the bottom; the launcher is where a session is greeted.
  */
@@ -123,7 +101,7 @@ function useScrollbarGutterVariable(
 }
 
 export const Thread: FC = () => {
-	const isDraft = useAuiState(isDraftView);
+	const isDraft = useChatSessionId() === undefined;
 	const rootRef = useRef<HTMLDivElement>(null);
 	const viewportRef = useRef<HTMLDivElement>(null);
 	const [dock, setDock] = useState<HTMLDivElement | null>(null);
@@ -132,10 +110,10 @@ export const Thread: FC = () => {
 	useScrollbarGutterVariable(rootRef, viewportRef);
 
 	return (
-		<ThreadPrimitive.Root
+		<div
 			ref={rootRef}
 			className={cn(
-				"aui-root aui-thread-root bg-pane @container relative flex h-full flex-col",
+				"bg-pane @container relative flex h-full flex-col",
 				CHAT_TYPOGRAPHY_CLASS,
 				"[--composer-bg:var(--pane-raised)]",
 				// A backdrop root: the composer glass blurs only this opaque pane. Reaching
@@ -147,81 +125,75 @@ export const Thread: FC = () => {
 				["--composer-radius" as string]: "1rem",
 				["--composer-padding" as string]: "8px",
 			}}
+			data-slot="thread-root"
 			data-qa-id="kilo-chat-thread"
 			data-draft={isDraft || undefined}
 		>
-			<ThreadPrimitive.Viewport
-				ref={viewportRef}
-				turnAnchor="bottom"
-				autoScroll
-				scrollToBottomOnRunStart={false}
-				data-slot="aui_thread-viewport"
-				className={cn(THREAD_VIEWPORT_CLASS, "[scrollbar-gutter:stable_both-edges]")}
+			<Transcript
+				viewportRef={viewportRef}
+				footer={
+					<>
+						<div aria-hidden className="h-16 shrink-0" />
+						<div aria-hidden className="h-(--composer-inset) shrink-0" />
+					</>
+				}
 			>
-				<ScrollToBottomOnSend />
-				<div
-					aria-hidden
-					className="from-pane pointer-events-none sticky top-0 z-10 -mb-6 h-6 w-full shrink-0 bg-linear-to-b to-transparent"
-				/>
-				{isDraft ? null : <ConversationMapRail />}
-				<div
-					data-slot="aui_thread-column"
-					className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-1 pt-4"
-				>
-					<div data-slot="aui_message-group" className={cn("mb-16", MESSAGE_GROUP_CLASS)}>
-						<TranscriptMessages />
-					</div>
-					<div aria-hidden className="h-(--composer-inset) shrink-0" />
-				</div>
-				{/* Not ThreadPrimitive.ViewportFooter: autoscroll counts the footer's height as
-				    still at the bottom, so a reader scrolling up less than that is pulled back by
-				    the next streamed token.
-				    Portaled out of the scroller (keeping the viewport's context) so the glass
-				    sits over it like t3code's: a sticky backdrop-filter inside the scroller
-				    flickers on macOS while it scrolls. */}
-				{dock
-					? createPortal(
-							<div className="aui-thread-viewport-footer pointer-events-auto relative flex w-full max-w-(--thread-max-width) flex-col gap-4 px-1 pb-1.5">
-								<ThreadScrollToBottom />
-								<div className="relative flex w-full flex-col">
-									<ComposerDockMask />
-									<ComposerHeader />
-									<div className="flex flex-col" data-qa-id="kilo-composer-dock">
-										<div className="relative flex flex-col gap-3">
-											<OpenCodeComposerInteraction fallback={<Composer isDraft={isDraft} />} />
-											<ComposerCornerFills />
+				{(_viewport, body) => (
+					<>
+						<MessageScrollerViewport
+							ref={viewportRef}
+							data-slot="thread-viewport"
+							className={cn(TRANSCRIPT_VIEWPORT_CLASS, "outline-none")}
+						>
+							<div
+								aria-hidden
+								className="from-pane pointer-events-none sticky top-0 z-10 -mb-6 h-6 w-full shrink-0 bg-linear-to-b to-transparent"
+							/>
+							{isDraft ? null : <ConversationMapRail />}
+							<div
+								data-slot="thread-column"
+								className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-1 pt-4"
+							>
+								{body}
+							</div>
+						</MessageScrollerViewport>
+						{/* Portaled out of the scroller so the glass sits over it like t3code's: a
+						    sticky backdrop-filter inside the scroller flickers on macOS while it
+						    scrolls. */}
+						{dock
+							? createPortal(
+									<div
+										data-slot="thread-dock"
+										className="pointer-events-auto relative flex w-full max-w-(--thread-max-width) flex-col gap-4 px-1 pb-1.5"
+									>
+										<ThreadScrollToBottom />
+										<div className="relative flex w-full flex-col">
+											<ComposerDockMask />
+											<ComposerHeader />
+											<div className="flex flex-col" data-qa-id="kilo-composer-dock">
+												<div className="relative flex flex-col gap-3">
+													<KiloComposerInteraction fallback={<Composer isDraft={isDraft} />} />
+													<ComposerCornerFills />
+												</div>
+												{/* Padding, not a gap: the transcript scrolls under the dock and showed through. */}
+												<div className="bg-pane -mx-4 px-4 pt-1.5">
+													<ComposerFooter />
+												</div>
+											</div>
 										</div>
-										{/* Padding, not a gap: the transcript scrolls under the dock and showed through. */}
-										<div className="bg-pane -mx-4 px-4 pt-1.5">
-											<ComposerFooter />
-										</div>
-									</div>
-								</div>
-							</div>,
-							dock,
-						)
-					: null}
-			</ThreadPrimitive.Viewport>
+									</div>,
+									dock,
+								)
+							: null}
+					</>
+				)}
+			</Transcript>
 			<div
 				ref={setDock}
 				// Clear of the scrollbar gutters, and clipped across so the full-bleed pane fills stop there too.
 				className="pointer-events-none absolute inset-x-[var(--transcript-scrollbar-gutter,0px)] bottom-0 z-20 flex justify-center overflow-x-clip"
 			/>
-		</ThreadPrimitive.Root>
-	);
-};
-
-/**
- * The transcript's messages, windowed to those near the viewport (see
- * message-window.tsx); all loaded ones while the find bar searches.
- */
-const TranscriptMessages: FC = () => {
-	const finding = useFindScopeOpen();
-	return (
-		<ManualDisclosureMemoryProvider>
-			<OlderHistoryStatus showAll={finding} />
-			<WindowedMessages Message={ThreadMessage} disabled={finding} />
-		</ManualDisclosureMemoryProvider>
+		</div>
 	);
 };
 
@@ -245,10 +217,9 @@ const ComposerCornerFills: FC = () => (
 	</>
 );
 
-// Long distances jump instead of gliding: the messages a long glide crosses
-// mount and are measured as it passes (windowing), and
-// every height change restarts the smooth scroll toward the new bottom, so it
-// stutters all the way down.
+// Long distances jump instead of gliding: the rows a long glide crosses
+// mount and are measured as it passes, and every height change restarts the
+// smooth scroll toward the new bottom, so it stutters all the way down.
 const SMOOTH_SCROLL_VIEWPORT_HEIGHTS = 1.5;
 
 const scrollToBottomBehavior = (viewport: HTMLElement | null): ScrollBehavior => {
@@ -258,78 +229,43 @@ const scrollToBottomBehavior = (viewport: HTMLElement | null): ScrollBehavior =>
 };
 
 const ThreadScrollToBottom: FC = () => {
-	const isAtBottom = useThreadViewport((s) => s.isAtBottom);
-	const scrollToBottom = useThreadViewport((s) => s.scrollToBottom);
-	const viewport = useThreadViewport((s) => s.element.viewport);
+	const { atEnd, element, scrollToEnd } = useTranscriptViewport();
 	return (
 		<TooltipIconButton
 			tooltip="Scroll to bottom"
 			variant="outline"
-			className="aui-thread-scroll-to-bottom dark:border-border dark:bg-background dark:hover:bg-muted absolute -top-12 z-10 self-center rounded-full p-4 disabled:invisible"
+			className="dark:border-border dark:bg-background dark:hover:bg-muted absolute -top-12 z-10 self-center rounded-full p-4 disabled:invisible"
 			data-qa-id="chat-scroll-to-bottom"
-			disabled={isAtBottom}
-			onClick={() => scrollToBottom({ behavior: scrollToBottomBehavior(viewport) })}
+			disabled={atEnd}
+			onClick={() => scrollToEnd(scrollToBottomBehavior(element))}
 		>
 			<ArrowDownIcon />
 		</TooltipIconButton>
 	);
 };
 
-/**
- * `composer.send` fires only for sends the person makes; queued prompts that
- * drain on their own never pull the viewport away from someone reading.
- */
-const ScrollToBottomOnSend: FC = () => {
-	const scrollToBottom = useThreadViewport((s) => s.scrollToBottom);
-	const viewport = useThreadViewport((s) => s.element.viewport);
-	const isRunning = useAuiState((s) => s.thread.isRunning);
-	const runStartScrollBehavior = useRef<ScrollBehavior | null>(null);
-	const runStartFrame = useRef<number | null>(null);
-	useEffect(
-		() => () => {
-			if (runStartFrame.current !== null) window.cancelAnimationFrame(runStartFrame.current);
-		},
-		[],
-	);
-	useAuiEvent("composer.send", () => {
-		// The scroll is reasserted when the run starts so its status rows are included.
-		const behavior = scrollToBottomBehavior(viewport);
-		runStartScrollBehavior.current = isRunning ? null : behavior;
-		scrollToBottom({ behavior });
-	});
-	useAuiEvent("thread.runStart", () => {
-		const behavior = runStartScrollBehavior.current;
-		if (!behavior) return;
-		runStartScrollBehavior.current = null;
-		runStartFrame.current = window.requestAnimationFrame(() => {
-			runStartFrame.current = null;
-			scrollToBottom({ behavior });
-		});
-	});
-	return null;
-};
-
-/** A transcript without a composer (a subagent's), over a readonly thread provider. */
-export const ReadonlyThread: FC = () => (
-	<ThreadPrimitive.Root
-		className={cn(
-			"aui-root aui-thread-root bg-pane @container flex h-full min-h-0 flex-col",
-			CHAT_TYPOGRAPHY_CLASS,
-		)}
-		style={{ ["--thread-max-width" as string]: "48rem" }}
-		data-qa-id="kilo-readonly-thread"
-	>
-		<ThreadPrimitive.Viewport
-			autoScroll
-			turnAnchor="bottom"
-			data-slot="aui_readonly-thread-viewport"
-			className={cn(THREAD_VIEWPORT_CLASS, "[scrollbar-gutter:stable_both-edges]")}
+/** A transcript without a composer (a subagent's), for the chat the `ChatSessionProvider` names. */
+export const ReadonlyThread: FC = () => {
+	const viewportRef = useRef<HTMLDivElement>(null);
+	return (
+		<div
+			className={cn("bg-pane @container flex h-full min-h-0 flex-col", CHAT_TYPOGRAPHY_CLASS)}
+			style={{ ["--thread-max-width" as string]: "48rem" }}
+			data-qa-id="kilo-readonly-thread"
 		>
-			<div className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-1 pt-4">
-				<div data-slot="aui_message-group" className={MESSAGE_GROUP_CLASS}>
-					<TranscriptMessages />
-				</div>
-			</div>
-		</ThreadPrimitive.Viewport>
-	</ThreadPrimitive.Root>
-);
+			<Transcript viewportRef={viewportRef}>
+				{(_viewport, body) => (
+					<MessageScrollerViewport
+						ref={viewportRef}
+						data-slot="readonly-thread-viewport"
+						className={cn(TRANSCRIPT_VIEWPORT_CLASS, "outline-none")}
+					>
+						<div className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-1 pt-4">
+							{body}
+						</div>
+					</MessageScrollerViewport>
+				)}
+			</Transcript>
+		</div>
+	);
+};

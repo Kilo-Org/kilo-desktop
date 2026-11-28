@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { useChatConnection } from "../runtime/chat-connection";
 import { kiloClient } from "../runtime/kilo-client";
-import { useOptionalOpenCodeSession } from "../runtime/use-optional-opencode-runtime-extras";
+import { useChatSessionInfo } from "../runtime/store/chat-session";
 import type { PlanProjection } from "./plan-projection";
 
 export type PlanContentState = {
@@ -17,7 +17,7 @@ export type PlanContentState = {
  */
 export function usePlanContent(projection: PlanProjection): PlanContentState {
 	const { connection } = useChatConnection();
-	const session = useOptionalOpenCodeSession();
+	const session = useChatSessionInfo();
 	const directory = session?.location.directory;
 	const needsFile = Boolean(projection.path) && !projection.markdown;
 

@@ -1,9 +1,9 @@
 import { createContext, useContext, type ReactNode } from "react";
-import { useOpenCodePermissions, useOpenCodeQuestions } from "@kilo-desktop/react-opencode";
 
 import { useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 
-import { useOptionalOpenCodeRuntimeExtras } from "../runtime/use-optional-opencode-runtime-extras";
+import { useChatSessionId, useSessionTreeState } from "../runtime/store/chat-session";
+import { useChatStore } from "../runtime/store/hooks";
 import {
 	collectPendingInteractions,
 	EMPTY_PENDING_INTERACTIONS,
@@ -15,15 +15,17 @@ import { useVisiblePermissionRequests } from "./visible-permissions";
 const ScopedPendingInteractionsContext = createContext<PendingInteractions | null>(null);
 const FamilyPendingInteractionsContext = createContext<PendingInteractions | null>(null);
 
+/**
+ * The window's store holds the chat's family by its root session (the chat
+ * the pane shows; for a subagent's scope, the chat that ran it), so a prompt
+ * a child raises knows which subagent it came from.
+ */
 function useSessionFamilyInteractions(scopeSessionId?: string): PendingInteractions {
-	const state = useOptionalOpenCodeRuntimeExtras()?.state;
-	const { pending: permissions } = useOpenCodePermissions();
-	const questions = useOpenCodeQuestions();
-	const collected = collectPendingInteractions({
-		state,
-		scopeSessionId,
-		own: { permissions, questions },
-	});
+	const store = useChatStore();
+	const sessionId = useChatSessionId() ?? scopeSessionId;
+	const rootSessionId = sessionId && store ? store.rootOf(sessionId) : sessionId;
+	const state = useSessionTreeState(rootSessionId);
+	const collected = collectPendingInteractions({ state, scopeSessionId });
 	// Auto-approve answers subagent requests too, so the whole family is filtered.
 	const visiblePermissions = useVisiblePermissionRequests(collected.permissions);
 	const value =
@@ -35,9 +37,9 @@ function useSessionFamilyInteractions(scopeSessionId?: string): PendingInteracti
 
 /**
  * The chat family's prompts, read once for the whole transcript. Every
- * message and activity group asks for them; reading the runtime's extras in
- * each would re-render every message on every streamed token, as extras
- * change with the thread state. The value only changes when a prompt does.
+ * message and activity group asks for them; reading the session tree in each
+ * would re-render every message on every streamed token, as the tree changes
+ * with every event. The value only changes when a prompt does.
  */
 export function PendingInteractionsProvider({ children }: { children: ReactNode }) {
 	const value = useSessionFamilyInteractions();
@@ -49,9 +51,8 @@ export function PendingInteractionsProvider({ children }: { children: ReactNode 
 }
 
 /**
- * Pins prompts to one subagent's subtree. Must sit outside any readonly
- * thread provider: the family is read from the live chat runtime, which a
- * readonly transcript hides.
+ * Pins prompts to one subagent's subtree, read from the window's store
+ * (the subagent's chat family, by its root session).
  */
 export function PendingInteractionsScope({
 	sessionId,

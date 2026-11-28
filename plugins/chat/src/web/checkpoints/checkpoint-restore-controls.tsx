@@ -7,7 +7,6 @@ import {
 } from "@kilo-desktop/ui/components/collapsible";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { cn } from "@kilo-desktop/ui/lib/utils";
-import { useAui, useAuiState } from "@assistant-ui/react";
 import { ChevronDownIcon } from "lucide-react";
 import { useEffect, useState, type FC } from "react";
 
@@ -20,7 +19,10 @@ import {
 	useRevertedUserRows,
 	useRevertWorkspace,
 } from "./checkpoint-revert";
-import { selectOpenCodeExtras } from "../runtime/use-optional-opencode-runtime-extras";
+import { useChatActions } from "../runtime/chat-actions";
+import { useChatSessionId } from "../runtime/store/chat-session";
+import { isChatSessionRunning } from "../runtime/store/chat-store";
+import { useChatStore, useSessionSlice } from "../runtime/store/hooks";
 import { DiffStat, RevertMessageRows } from "./checkpoint-revert-messages";
 import { COMPOSER_SHELF_CLASS, COMPOSER_SHELF_LIST_CLASS } from "../thread/composer-shelf";
 
@@ -38,10 +40,11 @@ const WORKSPACE_NOT_RESTORED_COPY = {
 } as const;
 
 export const CheckpointRestoreControls: FC = () => {
-	const aui = useAui();
-	const isRunning = useAuiState((s) => s.thread.isRunning);
+	const store = useChatStore();
+	const actions = useChatActions();
+	const sessionId = useChatSessionId();
+	const isRunning = useSessionSlice(sessionId, isChatSessionRunning, false);
 	const boundaryId = useRevertBoundaryId();
-	const sessionId = useAuiState((s) => selectOpenCodeExtras(s.thread.extras)?.session?.id);
 	const rows = useRevertedUserRows();
 	const workspace = useRevertWorkspace();
 	const diffs = useRevertDiffs();
@@ -69,14 +72,13 @@ export const CheckpointRestoreControls: FC = () => {
 	const [isOpen, setIsOpen] = useState(false);
 	const [isUndoing, setIsUndoing] = useState(false);
 	const undo = async () => {
-		const extras = selectOpenCodeExtras(aui.thread.getState().extras);
-		if (!extras?.session?.revert?.messageID) return;
+		if (!store || !sessionId || !store.getSession(sessionId)?.info?.revert?.messageID) return;
 		setIsUndoing(true);
 		try {
-			await extras.unrevert();
+			await store.unrevert(sessionId);
 			// Undo clears text only — attachments added by an earlier restore
 			// stay in the composer (deliberate; extension clears all attachment kinds).
-			aui.thread.composer().setText("");
+			actions?.clearComposerText();
 		} catch {
 			toast.error("Could not restore the reverted messages.");
 		}
@@ -144,7 +146,7 @@ export const CheckpointRestoreControls: FC = () => {
 			{rows.length > 0 && (
 				<CollapsibleContent className="w-full overflow-hidden">
 					<div className={COMPOSER_SHELF_LIST_CLASS}>
-						<RevertMessageRows aui={aui} rows={rows} isRunning={isRunning} />
+						<RevertMessageRows rows={rows} isRunning={isRunning} />
 					</div>
 				</CollapsibleContent>
 			)}

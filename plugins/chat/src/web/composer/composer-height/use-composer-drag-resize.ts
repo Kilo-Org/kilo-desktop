@@ -17,7 +17,7 @@ import { type CSSProperties, type RefObject, useLayoutEffect, useState } from "r
 
 import { NATURAL_RATIO, fillsNaturalCap, paneShare } from "./composer-height";
 
-const THREAD_ROOT_SELECTOR = ".aui-thread-root";
+const THREAD_ROOT_SELECTOR = '[data-slot="thread-root"]';
 const EDITABLE_SELECTOR = "[contenteditable]";
 
 export interface ComposerDragStart {

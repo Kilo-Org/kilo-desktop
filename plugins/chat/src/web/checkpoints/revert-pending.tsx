@@ -9,29 +9,26 @@ type RevertPendingValue = {
 
 /**
  * In-flight revert feedback, scoped per Thread. A module-global store would
- * leak across chat panes (pane-canvas mounts several Threads), and the aui
- * store cannot carry the boundary message id (`thread.isRunning` does not
- * identify which message was clicked), so this React context is the channel.
- * `pendingId` is the id of the message whose Revert-to-here click is awaiting
- * the server: the clicked button renders a spinner, and messages strictly
- * after it dim until the revert lands.
+ * leak across chat panes (pane-canvas mounts several Threads), and the chat
+ * store cannot carry the boundary message id (the session's run state does
+ * not identify which message was clicked), so this React context is the
+ * channel. `pendingId` is the id of the message whose Revert-to-here click is
+ * awaiting the server: the clicked button renders a spinner, and messages
+ * strictly after it dim until the revert lands.
  *
  * Concurrency invariant: `pendingId` can only be set by `RevertToHereButton`.
- * While it is set, `thread.isRunning` is true — the forked controller
- * dispatches `run.reverting` for both `revert` and `unrevert`, and
- * `isOpenCodeStateRunning` includes `"reverting"` — which disables the
- * row-restore buttons, the Revert-to-here button itself, and the undo
- * control.  No other flow can therefore move the boundary while a
- * click-initiated revert is in flight.
+ * While it is set, the session shows as running — `ChatStore.revert` and
+ * `unrevert` put the run state in `reverting`, which `isChatSessionRunning`
+ * includes — which disables the row-restore buttons, the Revert-to-here
+ * button itself, and the undo control. No other flow can therefore move the
+ * boundary while a click-initiated revert is in flight.
  *
  * Clearing channel: `pendingId` is cleared either here (when `boundaryId`
- * matches the clicked message) or in the click handler on HTTP error or
- * boundary mismatch. The forked controller throws when the REST response
- * carries no data, so a resolved `extras.revert()` guarantees that the
- * `session.updated` dispatch already happened synchronously — the boundary
- * lands before this provider re-renders and clears `pendingId` in the same
- * microtask batch. SSE delivery of `session.updated` may still arrive first
- * on a fast server and is also handled correctly.
+ * matches the clicked message) or in the click handler on error or boundary
+ * mismatch. A resolved `ChatStore.revert()` has already written the staged
+ * revert into the session's info, so the boundary lands before this provider
+ * re-renders and clears `pendingId`. An event-stream `session.revert.staged`
+ * may still arrive first on a fast server and is also handled correctly.
  */
 const RevertPendingContext = createContext<RevertPendingValue | null>(null);
 

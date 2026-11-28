@@ -6,8 +6,7 @@ import type {
 	SessionMessageInfo,
 } from "@kilocode/client";
 
-import { findOpenCodeTool, openCodeToolMetadata } from "./opencode-tool";
-import type { ActivityPart } from "./tool-categories";
+import { findKiloTool, kiloToolMetadata } from "./kilo-tool";
 import { getPatchInfo, str } from "./tool-ui-shared";
 
 /**
@@ -34,24 +33,34 @@ const isFileDiffInfo = (value: unknown): value is FileDiffInfo =>
 	typeof (value as FileDiffInfo).patch === "string";
 
 /** The file diffs a settled edit or patch call reports (`metadata.files`). */
-export const getToolFileDiffs = (
-	messages: readonly SessionMessageInfo[],
-	toolCallId: string,
+export const toolFileDiffs = (
+	tool: SessionMessageAssistantTool | undefined,
 ): readonly FileDiffInfo[] => {
-	const files = openCodeToolMetadata(findOpenCodeTool(messages, toolCallId))?.files;
+	const files = kiloToolMetadata(tool)?.files;
 	return Array.isArray(files) ? files.filter(isFileDiffInfo) : [];
 };
 
 /** The backend's unified diff for a tool call: its file patches joined. */
-export const getToolUnifiedDiff = (
-	messages: readonly SessionMessageInfo[],
-	toolCallId: string,
+export const toolUnifiedDiff = (
+	tool: SessionMessageAssistantTool | undefined,
 ): string | undefined => {
-	const patches = getToolFileDiffs(messages, toolCallId)
+	const patches = toolFileDiffs(tool)
 		.map((file) => file.patch)
 		.filter((patch) => patch.length > 0);
 	return patches.length > 0 ? patches.join("\n") : undefined;
 };
+
+/** `toolFileDiffs` for the call with this id among a turn's steps. */
+export const getToolFileDiffs = (
+	messages: readonly SessionMessageInfo[],
+	toolCallId: string,
+): readonly FileDiffInfo[] => toolFileDiffs(findKiloTool(messages, toolCallId));
+
+/** `toolUnifiedDiff` for the call with this id among a turn's steps. */
+export const getToolUnifiedDiff = (
+	messages: readonly SessionMessageInfo[],
+	toolCallId: string,
+): string | undefined => toolUnifiedDiff(findKiloTool(messages, toolCallId));
 
 export type FileDiffStats = { added: number; removed: number };
 
@@ -104,32 +113,12 @@ export const getWriteContent = (args: Record<string, unknown> | undefined): stri
 	return "";
 };
 
-/**
- * Line-change stats for a single tool part; null for non-mutation tools.
- * Mirrors the row components: the backend's file diffs win when present,
- * a patch counts its patch text otherwise, and in-flight calls are skipped
- * because streaming args would make the counts jitter.
- */
-export const getPartDiffStats = (
-	part: ActivityPart,
-	opencodeMessages: readonly SessionMessageInfo[],
-): FileDiffStats | null => {
-	if (part.type !== "tool-call" || !part.toolName) return null;
-	if (part.status?.type === "running") return null;
-	const toolCallId = typeof part.toolCallId === "string" ? part.toolCallId : "";
-	return diffStatsFor(
-		part.toolName,
-		(part.args ?? undefined) as Record<string, unknown> | undefined,
-		() => (toolCallId ? getToolFileDiffs(opencodeMessages, toolCallId) : []),
-	);
-};
-
 /** Line-change stats for a settled v2 tool call; null while it runs or for non-mutation tools. */
 export const getToolDiffStats = (tool: SessionMessageAssistantTool): FileDiffStats | null => {
 	if (tool.state.status === "streaming" || tool.state.status === "running") return null;
 	const input = tool.state.input;
 	return diffStatsFor(tool.name, input, () => {
-		const files = openCodeToolMetadata(tool)?.files;
+		const files = kiloToolMetadata(tool)?.files;
 		return Array.isArray(files) ? files.filter(isFileDiffInfo) : [];
 	});
 };
@@ -176,24 +165,3 @@ function diffStatsFor(
 		),
 	]);
 }
-
-/** Aggregate line-change stats across a tool group's file-mutation parts. */
-export const getGroupDiffStats = (
-	parts: readonly ActivityPart[],
-	indices: readonly number[],
-	opencodeMessages: readonly SessionMessageInfo[],
-): FileDiffStats | null => {
-	let added = 0;
-	let removed = 0;
-	let found = false;
-	for (const index of indices) {
-		const part = parts[index];
-		if (!part) continue;
-		const stats = getPartDiffStats(part, opencodeMessages);
-		if (!stats) continue;
-		found = true;
-		added += stats.added;
-		removed += stats.removed;
-	}
-	return found ? { added, removed } : null;
-};

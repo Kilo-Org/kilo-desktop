@@ -121,13 +121,13 @@ async function show(messages: SessionMessageInfo[], options: ShowOptions = {}) {
 	store.retain(CHAT);
 	await vi.waitFor(() => expect(store.getSession(CHAT)?.status.loadState.type).toBe("ready"));
 
-	const tree = (revision: number): ReactNode => (
+	const tree = (revision: number | null): ReactNode => (
 		<ChatStoreProvider store={store}>
 			<ChatSessionProvider sessionId={CHAT}>
 				<ToolRenderersProvider>
 					<PendingInteractionsProvider>
 						<DisclosureMemoryProvider>
-							<ActivityGroups revision={revision} />
+							{revision === null ? null : <ActivityGroups revision={revision} />}
 						</DisclosureMemoryProvider>
 					</PendingInteractionsProvider>
 				</ToolRenderersProvider>
@@ -149,6 +149,12 @@ async function show(messages: SessionMessageInfo[], options: ShowOptions = {}) {
 	});
 	if (options.fakeTimers) vi.useFakeTimers();
 	let revision = 0;
+	const rerender = (next: number | null) =>
+		host.view.rerender(
+			<KernelProvider kernel={host.renderer} as="kilo.chat">
+				{tree(next)}
+			</KernelProvider>,
+		);
 	return {
 		...host.view,
 		host,
@@ -159,12 +165,10 @@ async function show(messages: SessionMessageInfo[], options: ShowOptions = {}) {
 		/** Unmounts and remounts the rows, as the virtualized transcript does. */
 		remount: () => {
 			revision += 1;
-			host.view.rerender(
-				<KernelProvider kernel={host.renderer} as="kilo.chat">
-					{tree(revision)}
-				</KernelProvider>,
-			);
+			rerender(revision);
 		},
+		/** Unmounts the rows, as the virtualized transcript does for rows scrolled away. */
+		unmount: () => rerender(null),
 	};
 }
 
@@ -445,6 +449,26 @@ describe("Notebooks activity subgroup", () => {
 		});
 		expect(getByRole("button", { name: /tools used/ })).toBeDefined();
 		expect(queryByText("Show less")).toBeNull();
+	});
+
+	it("lands a collapse that fell due while the group was unmounted", async () => {
+		const create = running(tool("notebooks_create_notebook", {}));
+		const connect = running(tool("notebooks_connect_notebook", {}));
+		const step = streamingStep([read("/src/mark.svg"), create, connect]);
+		const { apply, getByRole, queryByText, remount, unmount } = await show(liveTurn(step), {
+			running: true,
+			fakeTimers: true,
+		});
+
+		apply(succeeded(step, create), succeeded(step, connect));
+		unmount();
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(5_000);
+		});
+		remount();
+
+		expect(getByRole("button", { name: /tools used/ }).getAttribute("aria-expanded")).toBe("false");
+		expect(queryByText("Create notebook")).toBeNull();
 	});
 
 	it("shows notebook tool display names without the notebooks prefix", async () => {

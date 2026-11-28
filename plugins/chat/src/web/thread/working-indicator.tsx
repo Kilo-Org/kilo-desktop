@@ -49,7 +49,7 @@ export const AssistantWorkingIndicator: FC<{ active: boolean; overlay: boolean }
 			data-slot="assistant-working-indicator"
 			className={cn(
 				"text-muted-foreground flex w-fit items-center gap-2 py-1 text-sm",
-				overlay && "absolute mt-3",
+				overlay && "absolute",
 				!isVisible && "invisible",
 			)}
 			role={isVisible ? "status" : undefined}
@@ -95,7 +95,7 @@ const WorkingTimer: FC<{ startedAt: number }> = ({ startedAt }) => {
 /** "Working for 12s" above a running turn. */
 export const TurnWorkHeader: FC<{ startedAt: number }> = ({ startedAt }) => (
 	<div
-		className="text-muted-foreground border-border-subtle mb-2 flex w-full items-center border-b pt-2 pb-2 text-xs"
+		className="text-muted-foreground border-border-subtle flex w-full items-center border-b pt-2 pb-2 text-xs"
 		role="status"
 		data-qa-id="kilo-turn-working"
 	>

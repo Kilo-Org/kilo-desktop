@@ -414,11 +414,14 @@ const TurnEnd = memo(function TurnEnd({ item }: { item: TurnEndItem }) {
 		<AssistantRow>
 			{item.live ? null : <TurnSavedImages messages={messages} />}
 			{item.live ? (
-				<AssistantWorkingIndicator overlay={false} active={phase.showsWorkingIndicator} />
+				// Over the footer once the turn has output, so the turn's end doesn't
+				// shrink the row (and, pinned to the end, drop the whole transcript).
+				<AssistantWorkingIndicator overlay={item.answered} active={phase.showsWorkingIndicator} />
 			) : null}
 			<div
 				data-slot="assistant-message-footer"
-				className="mt-3 flex min-h-7.5 items-center pt-1.5"
+				// The row above already leaves the transcript's row gap.
+				className="flex min-h-7.5 items-center pt-0.5"
 				aria-hidden={!showsActions || undefined}
 			>
 				{showsActions ? (

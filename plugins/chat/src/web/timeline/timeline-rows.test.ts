@@ -597,6 +597,28 @@ describe("buildTimelineRows: v2 facts on rows", () => {
 		});
 	});
 
+	it("settles activity once the turn moves past it to text", () => {
+		const [, group, answerRow] = rows(
+			[
+				user("msg_u"),
+				streamingAssistant("msg_a", [
+					reasoning("Hmm", false),
+					runningTool("read-1", "read"),
+					text("Here is what I found"),
+				]),
+			],
+			live,
+		);
+		expect(group).toMatchObject({
+			type: "ActivityGroup",
+			segments: [
+				{ kind: "thinking", running: false },
+				{ kind: "reading", running: false },
+			],
+		});
+		expect(answerRow).toMatchObject({ type: "AssistantText" });
+	});
+
 	it("names the calls pending permissions and questions belong to", () => {
 		const interactions: SessionInteractions = {
 			permissions: {

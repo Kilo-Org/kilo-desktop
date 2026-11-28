@@ -209,6 +209,44 @@ function useFollowOnSend(outboxCount: number, scrollToEnd: (behavior?: ScrollBeh
 	}, [outboxCount, scrollToEnd]);
 }
 
+/**
+ * Holds the view on the end while it follows, in the same frame the rows
+ * grow. The scroller follows too, but a frame later (it reacts to its
+ * content's resize in an animation frame), so each streamed token painted
+ * once with the end below the fold before the scroller caught up, and the
+ * scrollbar flickered with it. A reader's upward scroll releases the hold
+ * until they are back at the end; the scroller's `following` covers jumps.
+ */
+function useStickToEnd(
+	viewportRef: RefObject<HTMLDivElement | null>,
+	following: () => boolean,
+): () => void {
+	const pinned = useRef(true);
+	useLayoutEffect(() => {
+		const viewport = viewportRef.current;
+		if (!viewport) return;
+		let lastTop = viewport.scrollTop;
+		let lastHeight = viewport.scrollHeight;
+		const onScroll = () => {
+			const atEnd = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1;
+			if (atEnd) pinned.current = true;
+			else if (viewport.scrollTop < lastTop && viewport.scrollHeight === lastHeight) {
+				pinned.current = false;
+			}
+			lastTop = viewport.scrollTop;
+			lastHeight = viewport.scrollHeight;
+		};
+		viewport.addEventListener("scroll", onScroll, { passive: true });
+		return () => viewport.removeEventListener("scroll", onScroll);
+	}, [viewportRef]);
+	return useStableCallback(() => {
+		const viewport = viewportRef.current;
+		if (!viewport || !pinned.current || !following()) return;
+		const end = viewport.scrollHeight - viewport.clientHeight;
+		if (end - viewport.scrollTop > 0.5) viewport.scrollTop = end;
+	});
+}
+
 interface TranscriptProps {
 	/** The `MessageScrollerViewport` the caller renders `body` in. */
 	viewportRef: RefObject<HTMLDivElement | null>;
@@ -228,6 +266,22 @@ export const Transcript: FC<TranscriptProps> = (props) => (
 	</MessageScrollerProvider>
 );
 
+/**
+ * The space below a row. A turn's header sits close to what it heads: the
+ * live "Working for …" banner over its work, and the settled "Worked for …"
+ * fold (which carries its own margin) over the answer.
+ */
+function rowSpacing(item: TranscriptItem): string {
+	switch (item.type) {
+		case "TurnWorking":
+			return "pb-2";
+		case "TurnWorkFold":
+			return "pb-0";
+		default:
+			return "pb-4";
+	}
+}
+
 const toScrollBehavior = (behavior: ScrollBehavior): ScrollBehavior =>
 	behavior === "instant" ? "auto" : behavior;
 
@@ -246,6 +300,7 @@ const TranscriptBody: FC<TranscriptProps> = ({ viewportRef, header, footer, chil
 	const scrollToEnd = useStableCallback((behavior: ScrollBehavior = "auto") => {
 		scroller.scrollToEnd({ behavior: toScrollBehavior(behavior) });
 	});
+	const stickToEnd = useStickToEnd(viewportRef, following);
 	const [height, setHeight] = useState(0);
 	const [element, setElement] = useState<HTMLDivElement | null>(null);
 	// TanStack Virtual in a component that opts out of React Compiler with "use no memo" above.
@@ -264,6 +319,14 @@ const TranscriptBody: FC<TranscriptProps> = ({ viewportRef, header, footer, chil
 			return last >= 0 && !indexes.includes(last) ? [...indexes, last] : indexes;
 		},
 		enabled: !finding,
+		// Row positions and the total height are written as rows resize, in the
+		// frame they resize, rather than in a later render.
+		directDomUpdates: true,
+		onChange: stickToEnd,
+	});
+	// New rows render before they are measured; hold the end through that too.
+	useLayoutEffect(() => {
+		if (!finding) stickToEnd();
 	});
 	usePreserveOnPrepend(viewportRef, virtualizer, items, following);
 	useFollowOnSend(outboxCount, scrollToEnd);
@@ -349,22 +412,19 @@ const TranscriptBody: FC<TranscriptProps> = ({ viewportRef, header, footer, chil
 			{header}
 			<OlderHistoryStatus showAll={finding} />
 			{finding ? (
-				<div data-slot="transcript-rows" className="flex flex-col gap-4">
-					{items.map((item, index) => frame(item.key, index, item, {}))}
+				<div data-slot="transcript-rows" className="flex flex-col">
+					{items.map((item, index) =>
+						frame(item.key, index, item, { className: rowSpacing(item) }),
+					)}
 				</div>
 			) : (
-				<div
-					data-slot="transcript-rows"
-					className="relative w-full"
-					style={{ height: virtualizer.getTotalSize() }}
-				>
+				<div data-slot="transcript-rows" className="relative w-full" ref={virtualizer.containerRef}>
 					{virtualizer.getVirtualItems().map((virtual) => {
 						const item = items[virtual.index];
 						if (!item) return null;
 						return frame(virtual.key, virtual.index, item, {
 							ref: virtualizer.measureElement,
-							className: "absolute top-0 left-0 w-full pb-4",
-							style: { transform: `translateY(${virtual.start}px)` },
+							className: cn("absolute top-0 left-0 w-full", rowSpacing(item)),
 						});
 					})}
 				</div>
@@ -393,10 +453,13 @@ const TranscriptBody: FC<TranscriptProps> = ({ viewportRef, header, footer, chil
 /**
  * For a `MessageScrollerViewport` holding a transcript. Important where it
  * replaces the viewport's own utility, which `cn` can't drop: its `contain`
- * would trap the rail's popovers, and the docked composer is laid out for
- * gutters on both edges.
+ * would trap the rail's popovers, the docked composer is laid out for
+ * gutters on both edges, and its scroll-driven bottom fade masks the
+ * scrollbar too: following a streaming turn nudges the scroll position off
+ * and back onto the end every frame, so the fade (and the thumb under it)
+ * flickered. The dock's glass already covers the transcript's bottom edge.
  */
 export const TRANSCRIPT_VIEWPORT_CLASS = cn(
 	"relative flex size-auto flex-1 flex-col items-center overflow-x-hidden overflow-y-auto contain-none! [overflow-anchor:none]",
-	"[scrollbar-gutter:stable_both-edges]!",
+	"[scrollbar-gutter:stable_both-edges]! mask-none! animate-none!",
 );

@@ -321,12 +321,21 @@ const addStats = (left: FileDiffStats | null, right: FileDiffStats | null) =>
 			? left
 			: { added: left.added + right.added, removed: left.removed + right.removed };
 
-function segmentsOf(items: readonly Item[], context: TurnContext): ActivitySegment[] {
+/**
+ * A group's segments. Once the turn has moved past the group (`followed`:
+ * text or other rows come after it) nothing in it runs any more, whatever
+ * its parts still report.
+ */
+function segmentsOf(
+	items: readonly Item[],
+	context: TurnContext,
+	followed: boolean,
+): ActivitySegment[] {
 	const segments: ActivitySegment[] = [];
 	for (const item of items) {
 		if (item.role.type !== "activity") continue;
 		const kind = item.role.kind;
-		const running = isItemRunning(item, context);
+		const running = !followed && isItemRunning(item, context);
 		const pendingPermission = ownsPendingPermission(item, context);
 		const pendingQuestion = ownsPendingQuestion(item, context);
 		const diffStats =
@@ -371,13 +380,13 @@ function groupInline(
 	const rows: FoldedRow[] = [];
 	let activity: Item[] = [];
 	let delegation: Item[] = [];
-	const flush = () => {
+	const flush = (followed: boolean) => {
 		if (activity.length > 0) {
 			rows.push({
 				type: "ActivityGroup",
 				key: `activity:${partRefKey(activity[0]!.ref)}`,
 				turnId: context.turnId,
-				segments: segmentsOf(activity, context),
+				segments: segmentsOf(activity, context, followed),
 			});
 			activity = [];
 		}
@@ -395,13 +404,13 @@ function groupInline(
 		if (invisible.has(item)) continue;
 		const { role, ref } = item;
 		if (role.type === "activity") {
-			if (delegation.length > 0) flush();
+			if (delegation.length > 0) flush(true);
 			activity.push(item);
 		} else if (role.type === "delegation") {
-			if (activity.length > 0) flush();
+			if (activity.length > 0) flush(true);
 			delegation.push(item);
 		} else {
-			flush();
+			flush(true);
 			rows.push(
 				role.type === "text"
 					? { type: "AssistantText", key: `text:${partRefKey(ref)}`, turnId: context.turnId, ref }
@@ -409,7 +418,7 @@ function groupInline(
 			);
 		}
 	}
-	flush();
+	flush(false);
 	return rows;
 }
 

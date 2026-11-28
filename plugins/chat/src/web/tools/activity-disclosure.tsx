@@ -2,6 +2,7 @@ import {
 	createContext,
 	useContext,
 	useEffect,
+	useRef,
 	useState,
 	type FC,
 	type PropsWithChildren,
@@ -23,7 +24,9 @@ import {
  * in the component, is fed what is live on every render, and is kept in the
  * thread's `DisclosureMemory` so a row the virtualized transcript unmounts
  * comes back as the reader left it. The machine's collapse effect is a timer
- * that exists exactly while `collapseAt` is set.
+ * that exists exactly while `collapseAt` is set. Memory keeps a pending
+ * collapse's wall-clock due time, so one that fell due while a row was
+ * unmounted lands on remount.
  *
  * Tool rows keep a simpler memory: whether the reader opened each one
  * (`useManualDisclosure`), scoped per transcript row.
@@ -54,24 +57,36 @@ export interface Disclosure {
 	toggle(open: boolean): void;
 }
 
+/**
+ * A remembered state as a mounted one: a collapse that fell due while the row
+ * was unmounted lands now, and one still pending counts down what remains.
+ */
+function restore(remembered: DisclosureState, now: number): DisclosureState {
+	const state = transitionDisclosure(remembered, { type: "mounted", now }).state;
+	return state.collapseAt === null ? state : { ...state, collapseAt: state.collapseAt - now };
+}
+
 /** A disclosure driven by `candidate` (what is live in it now), remembered under `id`. */
 export function useDisclosure(id: string, candidate: DisclosureCandidate | null): Disclosure {
 	const memory = useContext(DisclosureMemoryContext);
-	const [state, setState] = useState<DisclosureState>(
-		() => memory?.get(id) ?? createDisclosureState(candidate),
-	);
+	const [state, setState] = useState<DisclosureState>(() => {
+		const remembered = memory?.get(id);
+		return remembered ? restore(remembered, Date.now()) : createDisclosureState(candidate);
+	});
 	const key = candidateKey(candidate);
 	const [observedKey, setObservedKey] = useState<string | null>(null);
 	if (observedKey !== key) {
 		setObservedKey(key);
-		// Times are logical: a scheduled collapse is due its delay after it was
-		// scheduled, which the timer below counts from then.
+		// While mounted, times are logical: a scheduled collapse is due its delay
+		// after it was scheduled, which the timer below counts from then.
 		const next = transitionDisclosure(state, { type: "observed", now: 0, candidate }).state;
 		if (next !== state) setState(next);
 	}
 	const { collapseAt } = state;
+	const dueAt = useRef<number | null>(null);
 	useEffect(() => {
 		if (collapseAt === null) return;
+		dueAt.current = Date.now() + collapseAt;
 		const timer = setTimeout(
 			() =>
 				setState(
@@ -82,8 +97,15 @@ export function useDisclosure(id: string, candidate: DisclosureCandidate | null)
 		);
 		return () => clearTimeout(timer);
 	}, [collapseAt]);
+	// Remembered with the wall-clock time a pending collapse is due, so it
+	// still lands on time if the row is unmounted before then.
 	useEffect(() => {
-		memory?.set(id, state);
+		memory?.set(
+			id,
+			state.collapseAt === null || dueAt.current === null
+				? state
+				: { ...state, collapseAt: dueAt.current },
+		);
 	}, [id, memory, state]);
 	const toggle = (open: boolean) =>
 		setState((current) => transitionDisclosure(current, { type: "toggled", open }).state);

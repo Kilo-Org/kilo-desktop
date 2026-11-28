@@ -1,7 +1,8 @@
 import type { FunctionComponent } from "react";
 
 import type { ToolCallProps, ToolCallStatus } from "../../contracts";
-import { reasoningText, toolArgs, type AssistantTool } from "../timeline/timeline-parts";
+import { reasoningText, type AssistantTool } from "../timeline/timeline-parts";
+import { toolArgs } from "../timeline/tool-args";
 
 export type { ToolCallProps };
 

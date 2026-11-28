@@ -1,6 +1,6 @@
 import type { SessionMessageInfo } from "@kilocode/client";
 
-import { useChatSessionId, useChatTreeState } from "../runtime/store/chat-session";
+import { useChatSessionId, useChatSessionTree } from "../runtime/store/chat-session";
 import { useSessionSlice } from "../runtime/store/hooks";
 import { useChatModelSelection } from "../selection/ChatModelSelectionContext";
 import {
@@ -40,7 +40,7 @@ const NO_MESSAGES: readonly ThreadUsageMessage[] = [];
 
 export function useComposerUsageView(): ComposerUsageView | undefined {
 	const sessionId = useChatSessionId();
-	const tree = useChatTreeState();
+	const tree = useChatSessionTree();
 	const messages = useSessionSlice(
 		sessionId,
 		(session) => usageMessagesOf(session.messages),

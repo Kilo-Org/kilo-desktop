@@ -1,8 +1,7 @@
 /*
  * The rich input's content as the composer's text, and back. One paragraph
- * per line; a chip's text is its formatter's (`DirectiveNode`). The caret
- * offsets are adapted from @assistant-ui/react-lexical's runtime offsets
- * (MIT, see THIRD_PARTY_NOTICES.md).
+ * per line; a chip's text is its formatter's (`DirectiveNode`). A caret
+ * offset counts characters of that text, a chip counting as its whole text.
  */
 import {
 	$createParagraphNode,
@@ -12,6 +11,7 @@ import {
 	$isElementNode,
 	$isRangeSelection,
 	$isTextNode,
+	type ElementNode,
 	type LexicalNode,
 } from "lexical";
 
@@ -70,59 +70,73 @@ export function $writeEditorText(text: string, formatter: DirectiveFormatter): v
 	}
 }
 
+interface Span {
+	readonly paragraph: LexicalNode;
+	readonly node: LexicalNode;
+	/** Where the node's text starts in the editor's text. */
+	readonly start: number;
+	readonly length: number;
+}
+
+/** Every inline node with where its text sits in the editor's text (paragraph breaks count one). */
+function $spans(): { spans: Span[]; paragraphStarts: Map<string, number>; length: number } {
+	const spans: Span[] = [];
+	const paragraphStarts = new Map<string, number>();
+	let position = 0;
+	const paragraphs = $getRoot().getChildren().filter($isElementNode);
+	paragraphs.forEach((paragraph, index) => {
+		if (index > 0) position += 1;
+		paragraphStarts.set(paragraph.getKey(), position);
+		for (const node of paragraph.getChildren()) {
+			const length = node.getTextContent().length;
+			spans.push({ paragraph, node, start: position, length });
+			position += length;
+		}
+	});
+	return { spans, paragraphStarts, length: position };
+}
+
 /** The collapsed caret's offset in the editor's text; undefined for a range selection. */
 export function $caretOffset(): number | undefined {
 	const selection = $getSelection();
 	if (!$isRangeSelection(selection) || !selection.isCollapsed()) return undefined;
 	const { anchor } = selection;
-	let offset = 0;
-	const paragraphs = $getRoot().getChildren();
-	for (const [index, paragraph] of paragraphs.entries()) {
-		if (!$isElementNode(paragraph)) continue;
-		const children = paragraph.getChildren();
-		if (anchor.type === "element" && anchor.key === paragraph.getKey()) {
-			for (const child of children.slice(0, anchor.offset)) offset += child.getTextContent().length;
-			return offset;
-		}
-		for (const child of children) {
-			if (anchor.key === child.getKey())
-				return offset + (anchor.type === "text" ? anchor.offset : 0);
-			offset += child.getTextContent().length;
-		}
-		if (index < paragraphs.length - 1) offset += 1;
+	const { spans, paragraphStarts } = $spans();
+	const paragraphStart = paragraphStarts.get(anchor.key);
+	if (anchor.type === "element" && paragraphStart !== undefined) {
+		const before = spans.filter((span) => span.paragraph.getKey() === anchor.key);
+		return before
+			.slice(0, anchor.offset)
+			.reduce((offset, span) => offset + span.length, paragraphStart);
 	}
-	return undefined;
-}
-
-function $selectBefore(parent: LexicalNode, child: LexicalNode, after: boolean): void {
-	if (!$isElementNode(parent)) return;
-	const index = child.getIndexWithinParent() + (after ? 1 : 0);
-	parent.select(index, index);
+	const span = spans.find((candidate) => candidate.node.getKey() === anchor.key);
+	if (!span) return undefined;
+	return span.start + (anchor.type === "text" ? anchor.offset : 0);
 }
 
 /** Puts the caret at `offset` in the editor's text, before or after a chip it falls inside. */
 export function $selectOffset(offset: number): void {
-	let remaining = offset;
-	const paragraphs = $getRoot().getChildren();
-	for (const [index, paragraph] of paragraphs.entries()) {
-		if (!$isElementNode(paragraph)) continue;
-		for (const child of paragraph.getChildren()) {
-			const length = child.getTextContent().length;
-			if ($isTextNode(child) && remaining <= length) {
-				child.select(remaining, remaining);
-				return;
-			}
-			if (!$isTextNode(child) && remaining < length) {
-				$selectBefore(paragraph, child, remaining * 2 > length);
-				return;
-			}
-			remaining -= length;
-		}
-		if (remaining === 0 || index === paragraphs.length - 1) {
-			paragraph.selectEnd();
+	const { spans, paragraphStarts, length } = $spans();
+	const target = Math.max(0, Math.min(offset, length));
+	for (const span of spans) {
+		const within = target - span.start;
+		if (within < 0) break;
+		if ($isTextNode(span.node) && within <= span.length) {
+			span.node.select(within, within);
 			return;
 		}
-		remaining -= 1;
+		if (!$isTextNode(span.node) && within < span.length) {
+			const index = span.node.getIndexWithinParent() + (within * 2 > span.length ? 1 : 0);
+			(span.paragraph as ElementNode).select(index, index);
+			return;
+		}
 	}
-	$getRoot().selectEnd();
+	// No text node holds the offset: an empty paragraph, or the end of one after a chip.
+	let paragraph: ElementNode | undefined;
+	for (const candidate of $getRoot().getChildren().filter($isElementNode)) {
+		const start = paragraphStarts.get(candidate.getKey());
+		if (start !== undefined && start <= target) paragraph = candidate;
+	}
+	if (paragraph) paragraph.selectEnd();
+	else $getRoot().selectEnd();
 }

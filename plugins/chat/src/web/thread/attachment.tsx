@@ -1,8 +1,3 @@
-import {
-	resolveFileMediaType,
-	resolveImageMediaType,
-	toMediaWireUrl,
-} from "@assistant-ui/core/internal";
 import type { SessionMessageUser } from "@kilocode/client";
 import { CircleAlertIcon, FileTextIcon, XIcon } from "lucide-react";
 import type { FC, ReactNode, Ref } from "react";
@@ -52,30 +47,14 @@ export function userMessageFiles(message: SessionMessageUser): MessageFile[] {
  * resolves them (`toPromptInput`), so the pending and stored copies agree.
  */
 export function outboxFiles(clientId: string, parts: readonly PromptMessagePart[]): MessageFile[] {
-	const files: MessageFile[] = [];
-	for (const part of parts) {
-		if (part.type === "image") {
-			const mime = resolveImageMediaType(
-				part.image,
-				(part as { contentType?: string }).contentType,
-			);
-			files.push({
-				id: `${clientId}:${files.length}`,
-				name: part.filename ?? "file",
-				mime,
-				url: toMediaWireUrl(part.image, mime),
-			});
-		} else if (part.type === "file") {
-			const mime = resolveFileMediaType(part.data, part.mimeType);
-			files.push({
-				id: `${clientId}:${files.length}`,
-				name: part.filename ?? "file",
-				mime,
-				url: part.sourceType === "id" ? part.data : toMediaWireUrl(part.data, mime),
-			});
-		}
-	}
-	return files;
+	return parts
+		.filter((part) => part.type === "file")
+		.map((part, index) => ({
+			id: `${clientId}:${index}`,
+			name: part.filename ?? "file",
+			mime: part.mime,
+			url: part.url,
+		}));
 }
 
 export type AttachmentKind = "image" | "document" | "file";
@@ -132,11 +111,7 @@ export const AttachmentTile: FC<AttachmentTileProps> = ({
 				size="xs"
 				orientation={isImage ? "vertical" : "horizontal"}
 				state={status}
-				className={cn(
-					"aui-attachment-root",
-					isImage ? "w-14 border-0 p-0!" : "h-14 min-w-0",
-					className,
-				)}
+				className={cn(isImage ? "w-14 border-0 p-0!" : "h-14 min-w-0", className)}
 			>
 				<AttachmentMedia
 					variant={src ? "image" : "icon"}
@@ -145,18 +120,14 @@ export const AttachmentTile: FC<AttachmentTileProps> = ({
 					)}
 				>
 					{src ? (
-						<img
-							src={src}
-							alt="Attachment preview"
-							className="aui-attachment-tile-image size-full object-cover"
-						/>
+						<img src={src} alt="Attachment preview" className="size-full object-cover" />
 					) : (
-						<FileTextIcon className="aui-attachment-tile-fallback-icon text-muted-foreground/80 stroke-[1.5]" />
+						<FileTextIcon className="text-muted-foreground/80 stroke-[1.5]" />
 					)}
 					{isUploading ? (
 						<span
 							aria-hidden="true"
-							className="aui-attachment-tile-uploading bg-background/60 absolute inset-0 flex items-center justify-center backdrop-blur-[2px]"
+							className="bg-background/60 absolute inset-0 flex items-center justify-center backdrop-blur-[2px]"
 						>
 							<Spinner className="text-muted-foreground size-4" />
 						</span>
@@ -164,7 +135,7 @@ export const AttachmentTile: FC<AttachmentTileProps> = ({
 					{isError ? (
 						<span
 							aria-hidden="true"
-							className="aui-attachment-tile-error bg-background/70 absolute inset-0 flex items-center justify-center backdrop-blur-[2px]"
+							className="bg-background/70 absolute inset-0 flex items-center justify-center backdrop-blur-[2px]"
 						>
 							<CircleAlertIcon className="text-destructive size-4" />
 						</span>
@@ -184,7 +155,7 @@ export const AttachmentTile: FC<AttachmentTileProps> = ({
 							aria-label={label}
 							data-qa-id="chat-attachment-tile"
 							className={cn(
-								"aui-attachment-tile focus-visible:ring-ring/50 rounded-[inherit] focus-visible:ring-3",
+								"focus-visible:ring-ring/50 rounded-[inherit] focus-visible:ring-3",
 								openable ? "cursor-zoom-in" : "cursor-default",
 							)}
 						/>
@@ -196,9 +167,9 @@ export const AttachmentTile: FC<AttachmentTileProps> = ({
 							tooltip="Remove file"
 							side="top"
 							onClick={onRemove}
-							className="aui-attachment-tile-remove size-5 rounded-full bg-black/50! text-white backdrop-blur-sm after:absolute after:-inset-1.5 hover:bg-black/70! hover:text-white! active:scale-[0.96] motion-reduce:transition-none"
+							className="size-5 rounded-full bg-black/50! text-white backdrop-blur-sm after:absolute after:-inset-1.5 hover:bg-black/70! hover:text-white! active:scale-[0.96] motion-reduce:transition-none"
 						>
-							<XIcon className="aui-attachment-remove-icon size-3 stroke-[2.5]" />
+							<XIcon className="size-3 stroke-[2.5]" />
 						</TooltipIconButton>
 					</AttachmentActions>
 				) : null}
@@ -206,7 +177,7 @@ export const AttachmentTile: FC<AttachmentTileProps> = ({
 			</Attachment>
 			<TooltipContent side="top">
 				{name}
-				{errorMessage ? <p className="aui-attachment-error-message">{errorMessage}</p> : null}
+				{errorMessage ? <p>{errorMessage}</p> : null}
 			</TooltipContent>
 		</Tooltip>
 	);
@@ -227,7 +198,7 @@ const SentAttachment: FC<{ file: MessageFile }> = ({ file }) => {
 			onOpen={open}
 			openable={available}
 			viewer={lightbox}
-			className={cn(isImage && "aui-attachment-root-message only:w-24 only:*:first:size-24")}
+			className={cn(isImage && "only:w-24 only:*:first:size-24")}
 		/>
 	);
 };
@@ -235,7 +206,10 @@ const SentAttachment: FC<{ file: MessageFile }> = ({ file }) => {
 /** A user message's sent files; images join the transcript's lightbox gallery. */
 export const UserMessageAttachments: FC<{ files: readonly MessageFile[] }> = ({ files }) => {
 	return (
-		<div className="aui-user-message-attachments-end col-span-full col-start-1 row-start-1 flex w-full flex-row flex-wrap justify-end gap-2">
+		<div
+			data-slot="user-message-attachments"
+			className="col-span-full col-start-1 row-start-1 flex w-full flex-row flex-wrap justify-end gap-2"
+		>
 			{files.map((file) => (
 				<SentAttachment key={file.id} file={file} />
 			))}

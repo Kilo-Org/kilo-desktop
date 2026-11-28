@@ -1,4 +1,4 @@
-import type { FormInfo } from "@kilo-desktop/react-opencode";
+import type { FormInfo } from "@kilocode/client";
 
 /** Kilo's English labels for the plan follow-up's answers, for a form that lacks its label keys. */
 export const PLAN_FOLLOWUP_ANSWER_CONTINUE = "Continue here";

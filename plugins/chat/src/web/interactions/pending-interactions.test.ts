@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { FormInfo, PermissionRequest } from "@kilocode/client";
-import type { OpenCodeThreadState } from "@kilo-desktop/react-opencode";
 
 import { assistantMessage, session as sessionInfo, tool } from "../../test/kilo2/fixtures";
+import { createChatSession } from "../runtime/store/chat-store";
+import type { SessionTree } from "../runtime/store/session-tree";
 import { collectPendingInteractions, subagentOriginOf } from "./pending-interactions";
 
 const permission = (id: string, sessionID: string): PermissionRequest => ({
@@ -21,22 +22,6 @@ const question = (id: string, sessionID: string): FormInfo => ({
 	fields: [{ key: "q0", title: "Pick", type: "string" }] as never,
 });
 
-const emptyState = (sessionId: string): OpenCodeThreadState => ({
-	sessionId,
-	session: null,
-	running: false,
-	loadState: { type: "ready" },
-	runState: { type: "idle" },
-	messages: [],
-	childSessionsById: {},
-	pendingUserMessages: {},
-	interactions: {
-		permissions: { pending: {}, resolved: {} },
-		questions: { pending: {}, answered: {}, rejected: {} },
-	},
-	sync: {},
-});
-
 const subagentCall = (childSessionId: string, description: string) => {
 	const call = tool("subagent", { agent: "explore", description, prompt: "Go" }, "done");
 	return { ...call, state: { ...call.state, metadata: { sessionID: childSessionId } } };
@@ -47,34 +32,36 @@ const session = (
 	{
 		permissions = [],
 		questions = [],
-		children = {},
+		children = [],
 		subagentCalls = {},
 	}: {
 		permissions?: PermissionRequest[];
 		questions?: FormInfo[];
-		children?: Record<string, OpenCodeThreadState>;
+		children?: SessionTree[];
 		subagentCalls?: Record<string, string>;
 	} = {},
-): OpenCodeThreadState => {
-	const base = emptyState(sessionId);
+): SessionTree => {
+	const base = createChatSession(sessionId);
 	const calls = Object.entries(subagentCalls).map(([childSessionId, description]) =>
 		subagentCall(childSessionId, description),
 	);
 	return {
-		...base,
-		messages: calls.length > 0 ? [assistantMessage(calls)] : [],
-		childSessionsById: children,
-		interactions: {
-			...base.interactions,
-			permissions: {
-				...base.interactions.permissions,
-				pending: Object.fromEntries(permissions.map((request) => [request.id, request])),
-			},
-			questions: {
-				...base.interactions.questions,
-				pending: Object.fromEntries(questions.map((form) => [form.id, form])),
+		session: {
+			...base,
+			messages: calls.length > 0 ? [assistantMessage(calls)] : [],
+			interactions: {
+				...base.interactions,
+				permissions: {
+					...base.interactions.permissions,
+					pending: Object.fromEntries(permissions.map((request) => [request.id, request])),
+				},
+				questions: {
+					...base.interactions.questions,
+					pending: Object.fromEntries(questions.map((form) => [form.id, form])),
+				},
 			},
 		},
+		children,
 	};
 };
 
@@ -83,21 +70,21 @@ describe("collectPendingInteractions", () => {
 		session("root", {
 			permissions: [permission("per_3", "root")],
 			subagentCalls: { child: "Explore the repo" },
-			children: {
-				child: session("child", {
+			children: [
+				session("child", {
 					permissions: [permission("per_2", "child")],
 					subagentCalls: { grandchild: "List scoped dirs" },
-					children: {
-						grandchild: session("grandchild", {
+					children: [
+						session("grandchild", {
 							questions: [question("frm_1", "grandchild")],
 						}),
-					},
+					],
 				}),
-			},
+			],
 		});
 
 	it("collects the whole family oldest-first (by id) with subagent titles", () => {
-		const interactions = collectPendingInteractions({ state: tree() });
+		const interactions = collectPendingInteractions({ tree: tree() });
 
 		expect(interactions.rootSessionId).toBe("root");
 		expect(interactions.permissions.map((request) => request.id)).toEqual(["per_2", "per_3"]);
@@ -108,19 +95,20 @@ describe("collectPendingInteractions", () => {
 	});
 
 	it("falls back to the child session's title when no subagent call names it", () => {
+		const child = session("child", { permissions: [permission("per_1", "child")] });
 		const titled = {
-			...session("child", { permissions: [permission("per_1", "child")] }),
-			session: sessionInfo("child", { title: "Child session" }),
+			...child,
+			session: { ...child.session, info: sessionInfo("child", { title: "Child session" }) },
 		};
 		const interactions = collectPendingInteractions({
-			state: session("root", { children: { child: titled } }),
+			tree: session("root", { children: [titled] }),
 		});
 		expect(subagentOriginOf(interactions, "child")).toEqual({ title: "Child session" });
 	});
 
 	it("narrows to one subagent's subtree", () => {
 		const interactions = collectPendingInteractions({
-			state: tree(),
+			tree: tree(),
 			scopeSessionId: "child",
 		});
 
@@ -131,8 +119,8 @@ describe("collectPendingInteractions", () => {
 
 	it("returns nothing for an unknown scope or missing state", () => {
 		expect(
-			collectPendingInteractions({ state: tree(), scopeSessionId: "missing" }).permissions,
+			collectPendingInteractions({ tree: tree(), scopeSessionId: "missing" }).permissions,
 		).toEqual([]);
-		expect(collectPendingInteractions({ state: undefined }).permissions).toEqual([]);
+		expect(collectPendingInteractions({ tree: undefined }).permissions).toEqual([]);
 	});
 });

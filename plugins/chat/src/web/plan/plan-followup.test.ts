@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FormInfo } from "@kilo-desktop/react-opencode";
+import type { FormInfo } from "@kilocode/client";
 
 import { questionForm } from "../../test/kilo2/fixtures";
 import {

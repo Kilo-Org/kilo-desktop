@@ -17,7 +17,7 @@ const input = () => page.getByTestId("kilo-composer-input");
 const handle = () => page.getByRole("separator", { name: "Resize message input" });
 
 function inputBox(): HTMLElement {
-	const box = document.querySelector<HTMLElement>(".aui-composer-input");
+	const box = document.querySelector<HTMLElement>(".kilo-composer-input");
 	if (!box) throw new Error("Composer input was not rendered");
 	return box;
 }

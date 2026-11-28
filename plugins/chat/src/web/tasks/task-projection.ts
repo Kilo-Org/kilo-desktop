@@ -1,9 +1,14 @@
-import { toolInput, type OpenCodeThreadState } from "@kilo-desktop/react-opencode";
+import type { RunState, Transcript } from "../runtime/store/types";
+import { toolArgs } from "../timeline/tool-args";
 
 import type { TaskItem, TaskStatus } from "./task-list";
 
-/** What the task projection reads of a thread: its transcript and whether it runs. */
-export type TaskThreadSource = Pick<OpenCodeThreadState, "messages" | "running" | "runState">;
+/** What the task projection reads of a session: its transcript and whether it runs. */
+export interface TaskThreadSource {
+	readonly messages: Transcript;
+	readonly running: boolean;
+	readonly runState: RunState;
+}
 
 export type TaskThreadProjection = {
 	items: readonly TaskItem[];
@@ -64,7 +69,7 @@ export function projectTaskThread(source: TaskThreadSource): TaskThreadProjectio
 		if (message.type !== "assistant") continue;
 		for (const item of message.content) {
 			if (item.type !== "tool" || item.name !== "todowrite") continue;
-			const items = parseTaskItems(toolInput(item).todos);
+			const items = parseTaskItems(toolArgs(item).todos);
 			if (items) projection = { items };
 		}
 	}

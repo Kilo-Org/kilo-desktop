@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { createOpenCodeThreadState } from "@kilo-desktop/react-opencode";
 
 import {
 	assistantMessage,
@@ -16,7 +15,9 @@ import {
 	subagentTaskTitle,
 	subagentTranscriptState,
 } from "./subagent-state";
-import type { LoadState } from "../runtime/store/types";
+import { createChatSession } from "../runtime/store/chat-store";
+import type { SessionTree } from "../runtime/store/session-tree";
+import type { ChatSession, LoadState } from "../runtime/store/types";
 
 const subagentCall = (childSessionId: string | undefined, input: Record<string, unknown>) => {
 	const call = tool("subagent", input, "done");
@@ -66,13 +67,21 @@ describe("subagent state", () => {
 	});
 
 	it("prefers live child lifecycle over the parent tool status", () => {
-		const child = createOpenCodeThreadState("child");
-		expect(subagentDisplayStatus({ ...child, running: true }, { type: "complete" })).toBe(
+		const child = createChatSession("child");
+		const tree = (session: ChatSession, children: readonly SessionTree[] = []): SessionTree => ({
+			session,
+			children,
+		});
+		const withStatus = (patch: Partial<ChatSession["status"]>): ChatSession => ({
+			...child,
+			status: { ...child.status, ...patch },
+		});
+		expect(subagentDisplayStatus(tree(withStatus({ running: true })), { type: "complete" })).toBe(
 			"working",
 		);
 		expect(
 			subagentDisplayStatus(
-				{
+				tree({
 					...child,
 					interactions: {
 						...child.interactions,
@@ -81,29 +90,29 @@ describe("subagent state", () => {
 							pending: { per_1: permissionRequest("child", { action: "shell" }) },
 						},
 					},
-				},
+				}),
 				{ type: "complete" },
 			),
 		).toBe("waiting");
 		const form = questionForm("grandchild", [{ question: "Which?", header: "Pick", options: [] }]);
-		const grandchild = {
-			...createOpenCodeThreadState("grandchild"),
+		const grandchild = tree({
+			...createChatSession("grandchild"),
 			interactions: {
 				...child.interactions,
 				questions: { ...child.interactions.questions, pending: { [form.id]: form } },
 			},
-		};
-		expect(
-			subagentDisplayStatus({ ...child, running: true, childSessionsById: { grandchild } }),
-		).toBe("waiting");
+		});
+		expect(subagentDisplayStatus(tree(withStatus({ running: true }), [grandchild]))).toBe(
+			"waiting",
+		);
 		expect(subagentDisplayStatus(undefined, { type: "incomplete", reason: "cancelled" })).toBe(
 			"cancelled",
 		);
 		expect(
-			subagentDisplayStatus(
-				{ ...child, runState: { type: "cancelling" } },
-				{ type: "incomplete", reason: "cancelled" },
-			),
+			subagentDisplayStatus(tree(withStatus({ runState: { type: "cancelling" } })), {
+				type: "incomplete",
+				reason: "cancelled",
+			}),
 		).toBe("working");
 	});
 });

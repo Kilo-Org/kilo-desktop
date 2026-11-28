@@ -45,16 +45,12 @@ export function isSessionRunning(session: ChatSession | undefined): boolean {
 
 /** A prompt's parts as the store sends and shows them: its text, then its files. */
 export function promptParts(prompt: ComposerPrompt): PromptMessagePart[] {
-	const files = prompt.files.map((file): PromptMessagePart =>
-		file.mime.startsWith("image/")
-			? ({
-					type: "image",
-					image: file.url,
-					filename: file.name,
-					contentType: file.mime,
-				} as PromptMessagePart)
-			: { type: "file", data: file.url, mimeType: file.mime, filename: file.name },
-	);
+	const files = prompt.files.map((file): PromptMessagePart => ({
+		type: "file",
+		url: file.url,
+		mime: file.mime,
+		filename: file.name,
+	}));
 	return prompt.text ? [{ type: "text", text: prompt.text }, ...files] : files;
 }
 
@@ -200,7 +196,6 @@ export class ChatThreadController {
 
 	#createChat(): Promise<CreatedChat> {
 		this.#creating ??= (async () => {
-			this.#draft.creating();
 			try {
 				const chat = await this.#options().createChat();
 				this.#draft.created(chat.id);

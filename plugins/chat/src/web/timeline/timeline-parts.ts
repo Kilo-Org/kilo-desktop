@@ -15,6 +15,7 @@ import {
 	type ActivityKind,
 } from "../tools/tool-categories";
 import { isSignInRefusal } from "../tools/tool-sign-in";
+import { toolArgs } from "./tool-args";
 
 /**
  * How the timeline reads Kilo v2 assistant content: which parts it shows,
@@ -69,21 +70,6 @@ export function resolvePart(
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
-
-/** A tool call's input; a streaming call's partial JSON parsed when it parses. */
-export function toolArgs(tool: AssistantTool): Record<string, unknown> {
-	const input = tool.state.input;
-	if (isRecord(input)) return input;
-	if (typeof input === "string" && input.length > 0) {
-		try {
-			const parsed: unknown = JSON.parse(input);
-			if (isRecord(parsed)) return parsed;
-		} catch {
-			// Still streaming.
-		}
-	}
-	return {};
-}
 
 /** Reasoning as shown: the provider's redaction markers and escaped newlines cleaned up. */
 export const reasoningText = (text: string | undefined): string =>

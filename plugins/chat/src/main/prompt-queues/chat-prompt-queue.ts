@@ -23,7 +23,7 @@ export interface QueueHost {
 }
 
 /**
- * One chat's queue: origin's react-opencode client queue, moved to main. It
+ * One chat's queue, kept in main so it outlives the window's panes. It
  * sends when the chat is known to be idle, one prompt per turn.
  *
  * - `working` is kilo.core's status for the chat; null while unknown (not

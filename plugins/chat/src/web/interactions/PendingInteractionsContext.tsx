@@ -2,7 +2,7 @@ import { createContext, useContext, type ReactNode } from "react";
 
 import { useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 
-import { useChatSessionId, useSessionTreeState } from "../runtime/store/chat-session";
+import { useChatSessionId, useSessionTree } from "../runtime/store/chat-session";
 import { useChatStore } from "../runtime/store/hooks";
 import {
 	collectPendingInteractions,
@@ -24,8 +24,8 @@ function useSessionFamilyInteractions(scopeSessionId?: string): PendingInteracti
 	const store = useChatStore();
 	const sessionId = useChatSessionId() ?? scopeSessionId;
 	const rootSessionId = sessionId && store ? store.rootOf(sessionId) : sessionId;
-	const state = useSessionTreeState(rootSessionId);
-	const collected = collectPendingInteractions({ state, scopeSessionId });
+	const tree = useSessionTree(rootSessionId);
+	const collected = collectPendingInteractions({ tree, scopeSessionId });
 	// Auto-approve answers subagent requests too, so the whole family is filtered.
 	const visiblePermissions = useVisiblePermissionRequests(collected.permissions);
 	const value =

@@ -94,8 +94,7 @@ findings were reviewed and accepted, because none of the material ships:
 All ported code found is MIT, BSD-3-Clause or Apache-2.0 and is now credited:
 dugite and GitHub Desktop (`packages/git-client`, kilo.git, kilo.work-sessions),
 Visual Studio Code (kilo.git, kilo.work-sessions), Kilo Code (kilo.git, kilo.core,
-kilo.chat, kilo.marketplace), Pierre diffshub (kilo.git), assistant-ui
-(kilo.chat), opencode (kilo.chat), nteract (kilo.notebook), shadcn/ui
+kilo.chat, kilo.marketplace), Pierre diffshub (kilo.git), opencode (kilo.chat), nteract (kilo.notebook), shadcn/ui
 (`packages/ui`) and t3code.
 
 **t3code.** More than the editor icons was copied. A line, token and prose
@@ -112,11 +111,3 @@ t3code's.
 (MIT, Copyright (c) 2025 opencode) and credited in kilo.chat's notices. The
 rest of the timeline projection follows opencode's architecture without
 copying its code.
-
-**assistant-ui's `react-opencode`.** kilo.chat's chat runtime
-(`plugins/chat/react-opencode`) is a fork of `@assistant-ui/react-opencode`
-0.2.17 (MIT), taken from assistant-ui's repository at tag
-`@assistant-ui/react-opencode@0.2.17`. Upstream's `LICENSE` is kept in the
-package, and the fork is credited in kilo.chat's notices. It ships compiled
-into the renderer bundle like the rest of kilo.chat; the npm package no longer
-ships.

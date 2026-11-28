@@ -1,4 +1,7 @@
-import type { OpenCodeThreadState, SessionMessageAssistant } from "@kilo-desktop/react-opencode";
+import type { SessionMessageAssistant } from "@kilocode/client";
+
+import type { SessionTree } from "../runtime/store/session-tree";
+import type { Transcript } from "../runtime/store/types";
 
 import type { KiloCatalogModel } from "../selection/model-catalog";
 import type { CostLine } from "./cost-meter";
@@ -249,28 +252,10 @@ export function toComposerUsageView(input: {
 	};
 }
 
-// Session IDs on the wire are always server-assigned (`ses_...`). Before the
-// assistant-ui thread list swaps a new thread's optimistic `__LOCALID_...`
-// placeholder for the remote id, any session-scoped request carrying the
-// placeholder is rejected by the server, so callers must resolve
-// through this instead of falling back to the local thread id.
-export function resolveServerSessionId(input: {
-	sessionId?: string | undefined;
-	remoteId?: string | undefined;
-	threadId?: string | undefined;
-}): string | undefined {
-	for (const candidate of [input.sessionId, input.remoteId]) {
-		if (candidate && candidate.startsWith("ses_")) return candidate;
-	}
-	return undefined;
-}
-
 const usageByTranscript = new WeakMap<object, readonly SessionModelUsageModel[]>();
 
 /** One session's steps summed per model, kept per transcript array (a new one per change). */
-function transcriptUsage(
-	messages: OpenCodeThreadState["messages"],
-): readonly SessionModelUsageModel[] {
+function transcriptUsage(messages: Transcript): readonly SessionModelUsageModel[] {
 	const cached = usageByTranscript.get(messages);
 	if (cached) return cached;
 	const byModel = new Map<string, SessionModelUsageModel>();
@@ -304,12 +289,12 @@ function addStep(
 }
 
 function collectUsage(
-	state: OpenCodeThreadState,
+	tree: SessionTree,
 	sessionIDs: string[],
 	byModel: Map<string, SessionModelUsageModel>,
 ): void {
-	sessionIDs.push(state.sessionId);
-	for (const model of transcriptUsage(state.allMessages ?? state.messages)) {
+	sessionIDs.push(tree.session.sessionId);
+	for (const model of transcriptUsage(tree.session.messages)) {
 		const key = `${model.providerID}\n${model.modelID}`;
 		const current = byModel.get(key);
 		byModel.set(
@@ -324,8 +309,7 @@ function collectUsage(
 				: model,
 		);
 	}
-	for (const child of Object.values(state.childSessionsById))
-		collectUsage(child, sessionIDs, byModel);
+	for (const child of tree.children) collectUsage(child, sessionIDs, byModel);
 }
 
 /**
@@ -333,10 +317,10 @@ function collectUsage(
  * steps (assistant messages) their loaded transcripts hold: v2 has no
  * session model-usage call, and a step carries its model, cost and tokens.
  */
-export function sessionModelUsageOf(state: OpenCodeThreadState): SessionModelUsage {
+export function sessionModelUsageOf(tree: SessionTree): SessionModelUsage {
 	const sessionIDs: string[] = [];
 	const byModel = new Map<string, SessionModelUsageModel>();
-	collectUsage(state, sessionIDs, byModel);
+	collectUsage(tree, sessionIDs, byModel);
 	const models = [...byModel.values()];
 	const totals = models.reduce<SessionModelUsageTotals>(
 		(sum, model) => ({

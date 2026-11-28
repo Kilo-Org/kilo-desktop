@@ -40,7 +40,7 @@ function StarterComposer() {
 		<div
 			data-qa-id="kilo-session-starter"
 			className={cn(
-				"aui-root @container chat-starter-flat flex w-full flex-col [--composer-bg:var(--composer-draft,var(--color-card))]",
+				"@container chat-starter-flat flex w-full flex-col [--composer-bg:var(--composer-draft,var(--color-card))]",
 				CHAT_TYPOGRAPHY_CLASS,
 			)}
 			style={{

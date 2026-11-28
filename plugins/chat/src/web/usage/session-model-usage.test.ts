@@ -1,7 +1,9 @@
-import { createOpenCodeThreadState, type OpenCodeThreadState } from "@kilo-desktop/react-opencode";
 import { describe, expect, it } from "vitest";
 
 import { assistantMessage, text, userMessage } from "../../test/kilo2/fixtures";
+import { createChatSession } from "../runtime/store/chat-store";
+import type { SessionTree } from "../runtime/store/session-tree";
+import type { Transcript } from "../runtime/store/types";
 
 import {
 	fallbackTotalsFromMessages,
@@ -10,7 +12,6 @@ import {
 	lastAssistantCost,
 	lastAssistantTokens,
 	modelUsageName,
-	resolveServerSessionId,
 	sessionModelUsageOf,
 	toComposerUsageView,
 	toCostLines,
@@ -273,13 +274,9 @@ describe("sessionModelUsageOf", () => {
 		});
 	const thread = (
 		sessionId: string,
-		messages: OpenCodeThreadState["messages"],
-		children: readonly OpenCodeThreadState[] = [],
-	): OpenCodeThreadState => ({
-		...createOpenCodeThreadState(sessionId),
-		messages,
-		childSessionsById: Object.fromEntries(children.map((child) => [child.sessionId, child])),
-	});
+		messages: Transcript,
+		children: readonly SessionTree[] = [],
+	): SessionTree => ({ session: { ...createChatSession(sessionId), messages }, children });
 
 	it("sums every step of the session and its subagents' sessions per model", () => {
 		const child = thread("ses_child", [step("kilo", "fast", 0.5, 100, 10)]);
@@ -330,39 +327,5 @@ describe("sessionModelUsageOf", () => {
 				tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
 			},
 		});
-	});
-});
-
-describe("resolveServerSessionId", () => {
-	it("prefers the runtime extras session id", () => {
-		expect(
-			resolveServerSessionId({
-				sessionId: "ses_abc",
-				remoteId: "ses_other",
-				threadId: "__LOCALID_x",
-			}),
-		).toBe("ses_abc");
-	});
-
-	it("falls back to the remote id once initialization swaps it in", () => {
-		expect(resolveServerSessionId({ remoteId: "ses_remote", threadId: "__LOCALID_x" })).toBe(
-			"ses_remote",
-		);
-	});
-
-	it("refuses the optimistic local placeholder before the remote id resolves", () => {
-		expect(resolveServerSessionId({ threadId: "__LOCALID_mcuBplO" })).toBeUndefined();
-	});
-
-	it("refuses every placeholder-like id regardless of which source carries it", () => {
-		expect(
-			resolveServerSessionId({ sessionId: "__LOCALID_a", remoteId: "__LOCALID_b" }),
-		).toBeUndefined();
-	});
-
-	it("refuses ids that merely start with the ses substring", () => {
-		expect(
-			resolveServerSessionId({ remoteId: "session-1", threadId: "session-1" }),
-		).toBeUndefined();
 	});
 });

@@ -60,15 +60,7 @@ export default defineConfig({
 				],
 				resolve: {
 					alias,
-					dedupe: [
-						"react",
-						"react-dom",
-						"@kilo-desktop/kernel",
-						"@assistant-ui/react",
-						"@assistant-ui/core",
-						"@assistant-ui/store",
-						"@assistant-ui/tap",
-					],
+					dedupe: ["react", "react-dom", "@kilo-desktop/kernel"],
 				},
 				assetsInclude: ["**/*.lottie"],
 				// kilo.shell's, kilo.work-sessions' and kilo.chat's renderer graphs are in every app test;
@@ -82,9 +74,6 @@ export default defineConfig({
 						"react-dom",
 						"react/jsx-runtime",
 						"react/jsx-dev-runtime",
-						"@assistant-ui/core",
-						"@assistant-ui/core/react",
-						"@assistant-ui/react",
 						"@kilocode/client",
 						"@lexical/react/LexicalComposer",
 						"@lexical/react/LexicalComposerContext",

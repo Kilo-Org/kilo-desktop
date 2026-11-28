@@ -8,10 +8,10 @@ import { warmMcp } from "../runtime/with-mcp-warmup";
  * Retries a failed turn by sending its user prompt again: the text and files
  * of `messageID` as a new `session.prompt`, with the pane's model switched
  * in first. v2 rewrites no message in place (v1 re-prompted the same message
- * id) and offers no retry, so the prompt shows again in the transcript. The
- * assistant-ui runtime is bypassed; the forked controller picks the new turn
- * up from the event stream like an externally-driven one. The chat's system
- * prompt fresh prompts carry is not re-sent (it lives in the runtime's prompt
+ * id) and offers no retry, so the prompt shows again in the transcript. It
+ * goes straight to the server: the window's `ChatStore` picks the new turn up
+ * from the event stream like an externally-driven one. The chat's system
+ * prompt fresh prompts carry is not re-sent (it lives in the pane's prompt
  * options).
  */
 export async function retryFailedTurn({

@@ -20,15 +20,10 @@
 		"perf:profile": "KILO_PERF_PROFILE=1 pnpm perf"
 	},
 	"dependencies": {
-		"@assistant-ui/core": "^0.3.35",
-		"@assistant-ui/react": "0.15.35",
-		"@assistant-ui/react-lexical": "0.2.21",
-		"@assistant-ui/tap": "0.9.25",
 		"@kilo-desktop/kernel": "workspace:*",
 		"@kilo-desktop/plugin-core": "workspace:*",
 		"@kilo-desktop/plugin-shell": "workspace:*",
 		"@kilo-desktop/plugin-work-sessions": "workspace:*",
-		"@kilo-desktop/react-opencode": "workspace:*",
 		"@kilo-desktop/ui": "workspace:*",
 		"@kilocode/client": "catalog:",
 		"@kilocode/schema": "catalog:",

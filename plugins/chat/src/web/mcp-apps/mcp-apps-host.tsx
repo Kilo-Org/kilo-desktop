@@ -1,5 +1,6 @@
-import type { McpAppsHost } from "@assistant-ui/react";
 import { createContext, useContext, type ReactNode } from "react";
+
+import type { McpAppsHost } from "./mcp-app-host-types";
 
 /**
  * The pane's MCP App host, which widgets load their HTML, call their tools

@@ -18,7 +18,7 @@ describe("listWorkspacePackageNames", () => {
 				"@kilo-desktop/bundled-plugins",
 				"@kilo-desktop/plugin-core",
 				"@kilo-desktop/plugin-chat",
-				"@kilo-desktop/react-opencode",
+				"@kilo-desktop/git-client",
 				"@kilo-desktop/example-hello",
 			]),
 		);

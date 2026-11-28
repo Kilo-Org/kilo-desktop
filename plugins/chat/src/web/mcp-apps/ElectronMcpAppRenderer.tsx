@@ -4,13 +4,6 @@ import { CircleAlertIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@kilo-desktop/ui/components/empty";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
-import type {
-	McpAppResource,
-	McpAppsHost,
-	McpAppHostContext,
-	McpAppHostInfo,
-} from "@assistant-ui/react";
-
 import {
 	MCP_APP_HOST,
 	MCP_APP_SHELL_HTML_MESSAGE,
@@ -19,6 +12,12 @@ import {
 } from "../../contracts";
 import type { ToolCallProps } from "../tools/tool-call";
 import { ToolCallFallback } from "../tools/tool-ui-inline";
+import type {
+	McpAppHostContext,
+	McpAppHostInfo,
+	McpAppResource,
+	McpAppsHost,
+} from "./mcp-app-host-types";
 import { hostableMcpApp, type HostableMcpApp } from "./mcp-app-registry";
 import { useMcpAppsHost } from "./mcp-apps-host";
 

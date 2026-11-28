@@ -1,38 +1,38 @@
-"use client";
+import type { ComponentProps } from "react";
 
-import { type ComponentPropsWithRef, forwardRef } from "react";
-
-import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { Button } from "@kilo-desktop/ui/components/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-export type TooltipIconButtonProps = ComponentPropsWithRef<typeof Button> & {
-	tooltip: string;
-	side?: "top" | "bottom" | "left" | "right";
-};
+export interface TooltipIconButtonProps extends ComponentProps<typeof Button> {
+	/** The button's name, shown as its tooltip and read by screen readers. */
+	readonly tooltip: string;
+	readonly side?: "top" | "bottom" | "left" | "right";
+}
 
-export const TooltipIconButton = forwardRef<HTMLButtonElement, TooltipIconButtonProps>(
-	({ children, tooltip, side = "bottom", className, ...rest }, ref) => {
-		return (
-			<Tooltip>
-				<TooltipTrigger
-					render={
-						<Button
-							variant="ghost"
-							size="icon-xs"
-							{...rest}
-							className={cn("aui-button-icon active:scale-90", className)}
-							ref={ref}
-						/>
-					}
-				>
-					{children}
-					<span className="aui-sr-only sr-only">{tooltip}</span>
-				</TooltipTrigger>
-				<TooltipContent side={side}>{tooltip}</TooltipContent>
-			</Tooltip>
-		);
-	},
-);
-
-TooltipIconButton.displayName = "TooltipIconButton";
+/** A small ghost icon button named by its tooltip. */
+export function TooltipIconButton({
+	tooltip,
+	side = "bottom",
+	className,
+	children,
+	...buttonProps
+}: TooltipIconButtonProps) {
+	const button = (
+		<Button
+			variant="ghost"
+			size="icon-xs"
+			{...buttonProps}
+			className={cn("active:scale-90", className)}
+		/>
+	);
+	return (
+		<Tooltip>
+			<TooltipTrigger render={button}>
+				{children}
+				<span className="sr-only">{tooltip}</span>
+			</TooltipTrigger>
+			<TooltipContent side={side}>{tooltip}</TooltipContent>
+		</Tooltip>
+	);
+}

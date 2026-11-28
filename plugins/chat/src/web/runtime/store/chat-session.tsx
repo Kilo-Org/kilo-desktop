@@ -1,10 +1,9 @@
 import type { FormInfo, SessionInfo } from "@kilocode/client";
-import type { OpenCodeThreadState } from "@kilo-desktop/react-opencode";
 import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
 
 import type { ChatStore } from "./chat-store";
-import { threadStateOf } from "./compat-threads";
 import { useChatStore, useSessionInteractions, useSessionSlice } from "./hooks";
+import { sessionTreeOf, type SessionTree } from "./session-tree";
 import type { SessionInteractions } from "./types";
 
 /*
@@ -55,25 +54,20 @@ export const usePendingQuestions = (): readonly FormInfo[] =>
 const noSubscription = () => () => undefined;
 
 /**
- * TEMPORARY (until phase 6 ports its readers onto `ChatSession`): the
- * session and the sessions below it in react-opencode's thread state shape,
- * re-rendering on any change in the tree. Readers that need one slice
- * should select it with `useSessionSlice` instead.
+ * The session and the loaded sessions below it, re-rendering on any change
+ * in the tree. Readers that need one slice should select it with
+ * `useSessionSlice` instead.
  */
-export function useSessionTreeState(
-	sessionId: string | null | undefined,
-): OpenCodeThreadState | undefined {
+export function useSessionTree(sessionId: string | null | undefined): SessionTree | undefined {
 	const store = useChatStore();
 	const subscribe = (listener: () => void) =>
 		store && sessionId ? store.subscribeTree(sessionId, listener) : noSubscription();
-	const read = () =>
-		store && sessionId && store.getSession(sessionId) ? threadStateOf(store, sessionId) : undefined;
+	const read = () => (store && sessionId ? sessionTreeOf(store, sessionId) : undefined);
 	return useSyncExternalStore(subscribe, read, read);
 }
 
-/** The shown chat and its subagents as thread state (see `useSessionTreeState`). */
-export const useChatTreeState = (): OpenCodeThreadState | undefined =>
-	useSessionTreeState(useChatSessionId());
+/** The shown chat and its subagents (see `useSessionTree`). */
+export const useChatSessionTree = (): SessionTree | undefined => useSessionTree(useChatSessionId());
 
 /**
  * Holds the session in the window's store while the calling pane shows it

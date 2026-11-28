@@ -1,9 +1,8 @@
-import type { ThreadUserMessagePart } from "@assistant-ui/react";
 import type { ModelRef, OpenCodeClient, SessionInfo } from "@kilocode/client";
 
 import { slashCommandFromPromptArgs } from "../slash-commands/kilo-slash-command";
 import { toPromptInput } from "./prompt-input";
-import type { KiloPromptSender } from "./store/types";
+import type { KiloPromptSender, PromptMessagePart } from "./store/types";
 import { warmMcp } from "./with-mcp-warmup";
 
 export interface PromptModelRef {
@@ -78,9 +77,9 @@ export async function applySelection(
 
 /** The text parts as mentions resolve them, back as message parts, the rest after them. */
 async function resolvedParts(
-	parts: readonly ThreadUserMessagePart[],
+	parts: readonly PromptMessagePart[],
 	resolveParts: PromptOptions["resolveParts"],
-): Promise<ThreadUserMessagePart[]> {
+): Promise<PromptMessagePart[]> {
 	if (!resolveParts) return [...parts];
 	const texts: PromptPart[] = parts.flatMap((part) =>
 		part.type === "text" ? [{ type: "text", text: part.text }] : [],
@@ -89,7 +88,7 @@ async function resolvedParts(
 	return [...resolved.flatMap(toMessagePart), ...parts.filter((part) => part.type !== "text")];
 }
 
-function toMessagePart(part: PromptPart): ThreadUserMessagePart[] {
+function toMessagePart(part: PromptPart): PromptMessagePart[] {
 	if (part.type === "text" && typeof part.text === "string") {
 		return [{ type: "text", text: part.text }];
 	}
@@ -97,8 +96,8 @@ function toMessagePart(part: PromptPart): ThreadUserMessagePart[] {
 		return [
 			{
 				type: "file",
-				data: part.url,
-				mimeType: part.mime,
+				url: part.url,
+				mime: part.mime,
 				...(typeof part.filename === "string" ? { filename: part.filename } : {}),
 			},
 		];

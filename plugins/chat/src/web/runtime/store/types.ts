@@ -1,4 +1,3 @@
-import type { ThreadUserMessagePart } from "@assistant-ui/react";
 import type { FormInfo, PermissionRequest, SessionInfo } from "@kilocode/client";
 
 import type { Transcript } from "./kilo-transcript";
@@ -68,8 +67,16 @@ export interface SessionInteractions {
 	};
 }
 
-/** A part of a prompt as the composer sends it. */
-export type PromptMessagePart = ThreadUserMessagePart;
+/** A file sent with a prompt, by URL (a data URL for inline content). */
+export interface PromptFilePart {
+	readonly type: "file";
+	readonly url: string;
+	readonly mime: string;
+	readonly filename?: string | undefined;
+}
+
+/** A part of a prompt as the composer sends it: its text, or one of its files. */
+export type PromptMessagePart = { readonly type: "text"; readonly text: string } | PromptFilePart;
 
 export type OutboxKind = "prompt" | "command" | "compaction";
 

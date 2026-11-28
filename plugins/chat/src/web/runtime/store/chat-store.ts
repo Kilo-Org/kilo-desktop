@@ -503,10 +503,12 @@ interface SessionEntry {
 	evicted: boolean;
 }
 
-interface DraftMessage {
+interface HeldMessage {
 	readonly parts: readonly PromptMessagePart[];
 	readonly options: PromptSendOptions;
 	readonly sender: KiloPromptSender;
+	readonly resolve: () => void;
+	readonly reject: (error: unknown) => void;
 }
 
 /**
@@ -514,13 +516,9 @@ interface DraftMessage {
  * store: the pane that wrote them may be gone by then.
  */
 export interface ChatDraft {
-	/** The composer's latest draft with something in it: what a send would send. */
-	note(message: DraftMessage | undefined): void;
-	/** The draft's session is being created: the message noted last is kept for it. */
-	creating(): void;
 	/**
-	 * The thread takes a message to send: nothing noted or kept is sent for
-	 * it. Settles once it was sent, or creating its session failed.
+	 * Sends a message to the draft's session, held until the session exists.
+	 * Settles once it was sent, or creating its session failed.
 	 */
 	hold(
 		parts: readonly PromptMessagePart[],
@@ -531,21 +529,6 @@ export interface ChatDraft {
 	created(sessionId: string, info?: SessionInfo): void;
 	/** The draft's session couldn't be created: what is held is dropped. */
 	failed(error: unknown): void;
-	/** Whether a pane shows the draft's thread (true until `detach`). */
-	readonly attached: boolean;
-	/** A pane shows the draft's thread (again). */
-	attach(): void;
-	/** Nothing shows the draft's thread: a kept message it never took is sent once its session exists. */
-	detach(): void;
-}
-
-export interface ChatDraftOptions {
-	/** A kept message sent after its thread was gone failed: nothing shows it. */
-	readonly onOrphanedFailure?: (
-		sessionId: string,
-		parts: readonly PromptMessagePart[],
-		error: unknown,
-	) => void;
 }
 
 export interface ChatStoreOptions {
@@ -833,45 +816,12 @@ export class ChatStore {
 		);
 	}
 
-	/**
-	 * A draft's first messages, held until its session exists and then sent
-	 * from here, in order; once it exists, a message is sent at once.
-	 *
-	 * assistant-ui holds a draft's first send until its session exists, and
-	 * drops it if the thread unmounted meanwhile (the New Session page closing
-	 * while the work session's worktree is made). For such a thread the
-	 * composer's draft is noted as it changes (a send empties the composer
-	 * before the session is asked for), kept when the session is asked for,
-	 * and sent once the session exists if nothing shows the thread and the
-	 * thread never took it. A message the thread takes is its own: what was
-	 * kept is forgotten, so the thread and the draft never both send it.
-	 */
-	createDraft(draftOptions: ChatDraftOptions = {}): ChatDraft {
+	/** A draft's first messages, held until its session exists and then sent from here, in order. */
+	createDraft(): ChatDraft {
 		let sessionId: string | undefined;
-		let attached = true;
-		let noted: DraftMessage | undefined;
-		let kept: DraftMessage | undefined;
-		let held: (DraftMessage & { resolve: () => void; reject: (error: unknown) => void })[] = [];
-		const sendKept = () => {
-			const message = kept;
-			kept = undefined;
-			noted = undefined;
-			if (!message || !sessionId) return;
-			const target = sessionId;
-			this.send(target, message.parts, message.options, message.sender).catch((error: unknown) => {
-				draftOptions.onOrphanedFailure?.(target, message.parts, error);
-			});
-		};
+		let held: HeldMessage[] = [];
 		return {
-			note: (message) => {
-				noted = message;
-			},
-			creating: () => {
-				kept = noted;
-			},
 			hold: (parts, options, sender) => {
-				noted = undefined;
-				kept = undefined;
 				if (sessionId) return this.send(sessionId, parts, options, sender);
 				return new Promise<void>((resolve, reject) => {
 					held.push({ parts, options, sender, resolve, reject });
@@ -888,23 +838,11 @@ export class ChatStore {
 						message.reject,
 					);
 				}
-				if (!attached) sendKept();
 			},
 			failed: (error) => {
-				kept = undefined;
 				const messages = held;
 				held = [];
 				for (const message of messages) message.reject(error);
-			},
-			get attached() {
-				return attached;
-			},
-			attach: () => {
-				attached = true;
-			},
-			detach: () => {
-				attached = false;
-				if (sessionId) sendKept();
 			},
 		};
 	}

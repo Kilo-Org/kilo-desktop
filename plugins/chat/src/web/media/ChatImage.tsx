@@ -1,4 +1,3 @@
-import { bytesToBase64 } from "@assistant-ui/core/internal";
 import { useQuery } from "@tanstack/react-query";
 import { ImageOffIcon } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
@@ -11,6 +10,7 @@ import { useChatConnection } from "../runtime/chat-connection";
 import { kiloClient } from "../runtime/kilo-client";
 import { useChatMarkdownContext } from "../thread/chat-markdown";
 import { useLightboxItem, type LightboxItemInput } from "../thread/lightbox/chat-lightbox";
+import { bytesToBase64 } from "./base64";
 import { fileName, fileUrlPath, imageDataUrl } from "./message-images";
 
 /** Where an image comes from: a URL the agent gave, or a workspace file it wrote. */

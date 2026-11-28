@@ -28,7 +28,7 @@ import {
 
 /*
  * The transcript as rows, projected purely from a session's stored v2
- * messages: no React, no assistant-ui. Rows hold refs to parts
+ * messages, without React. Rows hold refs to parts
  * (`{ messageID, partID }`), never the parts themselves, so a streamed token
  * changes no row: a renderer reads the part it names from the store. Rows
  * change only when the structure does (a part starts showing, a tool settles,

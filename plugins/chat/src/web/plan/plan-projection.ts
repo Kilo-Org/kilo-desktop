@@ -1,10 +1,7 @@
-import {
-	toolInput,
-	type OpenCodeThreadState,
-	type SessionMessageAssistant,
-	type SessionMessageAssistantTool,
-} from "@kilo-desktop/react-opencode";
+import type { SessionMessageAssistant, SessionMessageAssistantTool } from "@kilocode/client";
 
+import type { RunState, Transcript } from "../runtime/store/types";
+import { toolArgs } from "../timeline/tool-args";
 import { isPlanFilePath, normalizePlanPath, pathsMatch } from "./plan-paths";
 
 type Tool = SessionMessageAssistantTool;
@@ -20,11 +17,15 @@ export type PlanProjection = {
 	hiddenCallIds: ReadonlySet<string>;
 };
 
-/** What the plan projection reads of a thread: its transcript and whether it runs. */
-export type PlanThreadSource = Pick<
-	OpenCodeThreadState,
-	"messages" | "allMessages" | "running" | "runState"
->;
+/** What the plan projection reads of a session: its transcript and whether it runs. */
+export interface PlanThreadSource {
+	/** The messages the transcript shows. */
+	readonly messages: Transcript;
+	/** Every loaded message, hidden older ones first; `messages` when absent. */
+	readonly allMessages?: Transcript | undefined;
+	readonly running: boolean;
+	readonly runState: RunState;
+}
 
 export type PlanThreadProjection = {
 	byMessageId: ReadonlyMap<string, PlanProjection>;
@@ -48,15 +49,15 @@ const getToolPath = (tool: Tool): string =>
 	normalizePlanPath(
 		tool.name === "plan_exit"
 			? stringField(toolMetadata(tool), "plan")
-			: stringField(toolInput(tool), "path"),
+			: stringField(toolArgs(tool), "path"),
 	);
 
-const getWriteContent = (tool: Tool): string => stringField(toolInput(tool), "content");
+const getWriteContent = (tool: Tool): string => stringField(toolArgs(tool), "content");
 
-const getEditOldString = (tool: Tool): string => stringField(toolInput(tool), "oldString");
+const getEditOldString = (tool: Tool): string => stringField(toolArgs(tool), "oldString");
 
 const getEditNewString = (tool: Tool): string | undefined => {
-	const candidate = toolInput(tool).newString;
+	const candidate = toolArgs(tool).newString;
 	return typeof candidate === "string" ? candidate : undefined;
 };
 

@@ -99,12 +99,12 @@ describe("a draft agent pane", () => {
 		await expect.element(page.getByRole("button", { name: "Add attachment" })).toBeVisible();
 		expect(page.getByTestId("chat-welcome-headline").elements()).toHaveLength(0);
 
-		const composer = document.querySelector(".aui-composer-root")!.getBoundingClientRect();
+		const composer = document.querySelector('[data-slot="composer"]')!.getBoundingClientRect();
 		const pane = thread.element().getBoundingClientRect();
 		// Docked: the composer sits in the bottom quarter, not centred in the pane.
 		expect(composer.bottom).toBeGreaterThan(pane.bottom - pane.height / 4);
 		await vi.waitFor(
-			() => expect(document.activeElement?.closest(".aui-composer-root")).not.toBeNull(),
+			() => expect(document.activeElement?.closest('[data-slot="composer"]')).not.toBeNull(),
 			{ timeout: 5_000 },
 		);
 	});
@@ -362,7 +362,7 @@ describe("an agent pane with a chat", () => {
 
 		const transfer = new DataTransfer();
 		transfer.items.add(new File(["# Notes"], "notes.md", { type: "text/markdown" }));
-		const dropzone = document.querySelector('[data-slot="aui_composer-shell"]')!;
+		const dropzone = document.querySelector('[data-slot="composer-shell"]')!;
 		for (const type of ["dragenter", "dragover", "drop"]) {
 			dropzone.dispatchEvent(
 				new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }),
@@ -371,7 +371,7 @@ describe("an agent pane with a chat", () => {
 		await expect.element(page.getByRole("button", { name: "Remove file" })).toBeInTheDocument();
 		await vi.waitFor(() =>
 			expect(
-				document.querySelector('.aui-attachment-tile[aria-label$=" attachment"]'),
+				document.querySelector('[data-qa-id="chat-attachment-tile"][aria-label$=" attachment"]'),
 			).not.toBeNull(),
 		);
 
@@ -531,7 +531,7 @@ describe("a prompt queued while the agent works", () => {
 	async function queueWithAttachment(text: string) {
 		const transfer = new DataTransfer();
 		transfer.items.add(new File(["# Notes"], "notes.md", { type: "text/markdown" }));
-		const dropzone = document.querySelector('[data-slot="aui_composer-shell"]')!;
+		const dropzone = document.querySelector('[data-slot="composer-shell"]')!;
 		for (const type of ["dragenter", "dragover", "drop"]) {
 			dropzone.dispatchEvent(
 				new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }),

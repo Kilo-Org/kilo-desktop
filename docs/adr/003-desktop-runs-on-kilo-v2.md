@@ -1,6 +1,6 @@
 # ADR-003: Desktop Runs on Kilo v2
 
-**Status:** Accepted
+**Status:** Accepted; its "kilo.chat's runtime is a fork" decision is superseded by [ADR-004](004-kilo-chat-owns-its-chat-runtime.md).
 
 ## Context
 

@@ -10,7 +10,7 @@ export const ComposerHeader: FC = () => {
 
 	return (
 		<div
-			data-slot="aui_composer-header"
+			data-slot="composer-header"
 			data-qa-id="kilo-composer-header"
 			className="relative z-0 mb-2 flex w-full"
 		>

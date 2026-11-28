@@ -1,21 +1,22 @@
 import type { SessionMessageAssistantTool, SessionMessageInfo } from "@kilocode/client";
-import { toolInput, type OpenCodeThreadState } from "@kilo-desktop/react-opencode";
 
 import { childSessionIdOf } from "../runtime/store/chat-store";
-import type { LoadState } from "../runtime/store/types";
+import { walkSessionTree, type SessionTree } from "../runtime/store/session-tree";
+import type { ChatSession, LoadState } from "../runtime/store/types";
+import { toolArgs } from "../timeline/tool-args";
 
 const normalizedText = (value: unknown) =>
 	typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
 
 /** The delegation's description (or prompt) as the parent's `subagent` call phrased it. */
 export function subagentTaskTitle(tool: SessionMessageAssistantTool): string | undefined {
-	const input = toolInput(tool);
+	const input = toolArgs(tool);
 	return normalizedText(input.description) || normalizedText(input.prompt) || undefined;
 }
 
 /** The agent a `subagent` call delegated to (`input.agent`). */
 export function subagentAgent(tool: SessionMessageAssistantTool): string {
-	return normalizedText(toolInput(tool).agent);
+	return normalizedText(toolArgs(tool).agent);
 }
 
 export type SubagentCall = {
@@ -46,35 +47,14 @@ export function subagentCallForChild(
 	return undefined;
 }
 
-export type SessionTreeEntry = {
-	state: OpenCodeThreadState;
-	parent: OpenCodeThreadState | undefined;
-};
-
-/** Depth-first walk over a session and every (nested) subagent session below it. */
-export function* walkSessionTree(root: OpenCodeThreadState): Generator<SessionTreeEntry> {
-	const seen = new Set<string>();
-	const stack: SessionTreeEntry[] = [{ state: root, parent: undefined }];
-	while (stack.length > 0) {
-		const entry = stack.pop()!;
-		if (seen.has(entry.state.sessionId)) continue;
-		seen.add(entry.state.sessionId);
-		yield entry;
-		const children = Object.values(entry.state.childSessionsById ?? {});
-		for (let index = children.length - 1; index >= 0; index--) {
-			stack.push({ state: children[index]!, parent: entry.state });
-		}
-	}
-}
-
-const hasOwnPendingInteractions = (state: OpenCodeThreadState) =>
-	Object.keys(state.interactions.permissions.pending).length > 0 ||
-	Object.keys(state.interactions.questions.pending).length > 0;
+const hasOwnPendingInteractions = ({ interactions }: ChatSession) =>
+	Object.keys(interactions.permissions.pending).length > 0 ||
+	Object.keys(interactions.questions.pending).length > 0;
 
 /** True when the session or any subagent below it is waiting on a permission or question. */
-export function sessionTreeHasPendingInteractions(root: OpenCodeThreadState): boolean {
-	for (const { state } of walkSessionTree(root)) {
-		if (hasOwnPendingInteractions(state)) return true;
+export function sessionTreeHasPendingInteractions(root: SessionTree): boolean {
+	for (const { tree } of walkSessionTree(root)) {
+		if (hasOwnPendingInteractions(tree.session)) return true;
 	}
 	return false;
 }
@@ -103,22 +83,23 @@ export function subagentTranscriptState({
 export type SubagentDisplayStatus = "working" | "waiting" | "done" | "failed" | "cancelled";
 
 export function subagentDisplayStatus(
-	child: OpenCodeThreadState | undefined,
+	child: SessionTree | undefined,
 	fallback?: { type: string; reason?: string },
 ): SubagentDisplayStatus {
 	// A session parked on a prompt still runs, so the prompt check goes first.
 	if (child && sessionTreeHasPendingInteractions(child)) return "waiting";
-	if (child?.running) return "working";
+	const status = child?.session.status;
+	if (status?.running) return "working";
 	if (
-		child?.runState.type === "error" ||
+		status?.runState.type === "error" ||
 		(fallback?.type === "incomplete" && fallback.reason === "error")
 	) {
 		return "failed";
 	}
 	if (
-		child?.runState.type === "streaming" ||
-		child?.runState.type === "cancelling" ||
-		child?.runState.type === "reverting"
+		status?.runState.type === "streaming" ||
+		status?.runState.type === "cancelling" ||
+		status?.runState.type === "reverting"
 	) {
 		return "working";
 	}

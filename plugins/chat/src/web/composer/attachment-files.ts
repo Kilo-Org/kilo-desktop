@@ -6,6 +6,8 @@
  * refused.
  */
 
+import { bytesToBase64 } from "../media/base64";
+
 /** The file picker's accept list, with extension entries for source files whose browser MIME type is empty. */
 export const ATTACHMENT_ACCEPT = [
 	"image/png",
@@ -126,15 +128,7 @@ export async function attachmentMime(file: File): Promise<string | undefined> {
 	return looksLikeText(bytes) ? "text/plain" : undefined;
 }
 
-/** Bytes per `String.fromCharCode` call, under engines' argument limits. */
-const BASE64_CHUNK = 0x8000;
-
 /** The file as a base64 data URL with `mime` as its media type (the one it is sent with). */
 export async function readDataUrl(file: Blob, mime: string): Promise<string> {
-	const bytes = new Uint8Array(await file.arrayBuffer());
-	let binary = "";
-	for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK) {
-		binary += String.fromCharCode(...bytes.subarray(offset, offset + BASE64_CHUNK));
-	}
-	return `data:${mime};base64,${btoa(binary)}`;
+	return `data:${mime};base64,${bytesToBase64(new Uint8Array(await file.arrayBuffer()))}`;
 }

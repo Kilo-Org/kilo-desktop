@@ -5,9 +5,8 @@ import { Chats } from "@kilo-desktop/plugin-core/contracts";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { useStableCallback, useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 
-import type { OpenCodeThreadState } from "@kilo-desktop/react-opencode";
-
-import { useChatSessionId, useChatTreeState } from "../runtime/store/chat-session";
+import { useChatSessionId, useChatSessionTree } from "../runtime/store/chat-session";
+import type { SessionTree } from "../runtime/store/session-tree";
 import {
 	isActiveSubagentStatus,
 	subagentAgent,
@@ -29,10 +28,10 @@ export type SubagentActivity = {
 const NO_ACTIVITIES: readonly SubagentActivity[] = [];
 
 /** Joins subagent calls (in delegation order) with their child sessions. */
-function deriveActivities(state: OpenCodeThreadState | undefined): readonly SubagentActivity[] {
-	if (!state) return NO_ACTIVITIES;
+function deriveActivities(tree: SessionTree | undefined): readonly SubagentActivity[] {
+	if (!tree) return NO_ACTIVITIES;
 	const calls = new Map<string, { toolCallId: string; title: string; typeLabel: string }>();
-	for (const { tool, childSessionId } of subagentCalls(state.messages)) {
+	for (const { tool, childSessionId } of subagentCalls(tree.session.messages)) {
 		calls.set(childSessionId, {
 			toolCallId: tool.id,
 			title: subagentTaskTitle(tool) ?? "Delegated task",
@@ -40,15 +39,16 @@ function deriveActivities(state: OpenCodeThreadState | undefined): readonly Suba
 		});
 	}
 	if (calls.size === 0) return NO_ACTIVITIES;
+	const children = new Map(tree.children.map((child) => [child.session.sessionId, child]));
 	const activities: SubagentActivity[] = [];
 	for (const [childSessionId, call] of calls) {
-		const child = state.childSessionsById[childSessionId];
+		const child = children.get(childSessionId);
 		if (!child) continue;
 		activities.push({
 			childSessionId,
 			...call,
 			status: subagentDisplayStatus(child),
-			directory: child.session?.location.directory,
+			directory: child.session.info?.location.directory,
 		});
 	}
 	return activities;
@@ -91,7 +91,7 @@ const Context = createContext<Value>({
 });
 
 export function SubagentActivityProvider({ children }: { children: ReactNode }) {
-	const tree = useChatTreeState();
+	const tree = useChatSessionTree();
 	const chats = useDomainObject(Chats);
 	// The tree changes with every streamed token; the activities rarely do. Keeping
 	// them (and the context value) while unchanged spares every message a render.

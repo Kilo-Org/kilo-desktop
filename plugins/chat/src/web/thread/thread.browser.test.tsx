@@ -228,7 +228,7 @@ describe("the transcript", () => {
 		const image = await (await fetch(pngDataUrl(40, 20))).blob();
 		const transfer = new DataTransfer();
 		transfer.items.add(new File([image], "draft.png", { type: "image/png" }));
-		const dropzone = document.querySelector('[data-slot="aui_composer-shell"]')!;
+		const dropzone = document.querySelector('[data-slot="composer-shell"]')!;
 		for (const type of ["dragenter", "dragover", "drop"]) {
 			dropzone.dispatchEvent(
 				new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }),
@@ -287,7 +287,7 @@ describe("the transcript", () => {
 		await renderChat();
 		const transfer = new DataTransfer();
 		transfer.items.add(new File(["a,b"], "data.csv", { type: "text/csv" }));
-		const dropzone = document.querySelector('[data-slot="aui_composer-shell"]')!;
+		const dropzone = document.querySelector('[data-slot="composer-shell"]')!;
 		for (const type of ["dragenter", "dragover", "drop"]) {
 			dropzone.dispatchEvent(
 				new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }),

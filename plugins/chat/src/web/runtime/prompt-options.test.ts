@@ -1,10 +1,9 @@
-import type { ThreadUserMessagePart } from "@assistant-ui/react";
-import type { SessionInfo } from "@kilo-desktop/react-opencode";
-import type { OpenCodeClient } from "@kilocode/client";
+import type { OpenCodeClient, SessionInfo } from "@kilocode/client";
 import { describe, expect, it, vi } from "vitest";
 
 import { session } from "../../test/kilo2/fixtures";
 import { createPromptSender, type PromptOptions } from "./prompt-options";
+import type { PromptMessagePart } from "./store/types";
 
 function fakeClient(info: Partial<SessionInfo> = {}) {
 	const calls: string[] = [];
@@ -31,7 +30,7 @@ function fakeClient(info: Partial<SessionInfo> = {}) {
 function send(
 	client: OpenCodeClient,
 	options: PromptOptions,
-	parts: readonly ThreadUserMessagePart[] = [{ type: "text", text: "hi" }],
+	parts: readonly PromptMessagePart[] = [{ type: "text", text: "hi" }],
 	defaults = {},
 ) {
 	return createPromptSender(client, options)(
@@ -119,7 +118,7 @@ describe("createPromptSender", () => {
 
 		await send(client, { resolveParts }, [
 			{ type: "text", text: "see @notes" },
-			{ type: "image", image: "data:image/png;base64,aGk=", filename: "shot.png" },
+			{ type: "file", url: "data:image/png;base64,aGk=", mime: "image/png", filename: "shot.png" },
 		]);
 
 		expect(resolveParts).toHaveBeenCalledWith([{ type: "text", text: "see @notes" }]);

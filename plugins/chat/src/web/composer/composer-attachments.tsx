@@ -45,7 +45,10 @@ export const ComposerAttachments: FC = () => {
 	const { composer } = useChatThread();
 	const { attachments } = useComposerDraft();
 	return (
-		<div className="aui-composer-attachments flex w-full flex-row items-center gap-2 overflow-x-auto empty:hidden">
+		<div
+			data-slot="composer-attachments"
+			className="flex w-full flex-row items-center gap-2 overflow-x-auto empty:hidden"
+		>
 			{attachments.map((attachment) => (
 				<ComposerAttachment
 					key={attachment.id}

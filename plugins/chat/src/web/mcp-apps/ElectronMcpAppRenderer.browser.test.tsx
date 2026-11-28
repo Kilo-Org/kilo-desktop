@@ -1,10 +1,10 @@
-import type { McpAppResource, McpAppsHost } from "@assistant-ui/react";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MCP_APP_SHELL_HTML_MESSAGE, MCP_APP_SHELL_READY_MESSAGE } from "../../contracts";
 import type { ToolCallProps } from "../tools/tool-call";
 import { McpAppToolCall } from "./ElectronMcpAppRenderer";
+import type { McpAppResource, McpAppsHost } from "./mcp-app-host-types";
 import { setHostableMcpApps } from "./mcp-app-registry";
 import { McpAppsHostContext } from "./mcp-apps-host";
 
@@ -12,7 +12,6 @@ const host: McpAppsHost = {
 	loadResource: vi.fn(),
 	callTool: vi.fn(),
 	readResource: vi.fn(),
-	listResources: vi.fn(),
 };
 
 const notebookToolPart: ToolCallProps = {

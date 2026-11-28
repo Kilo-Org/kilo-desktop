@@ -57,15 +57,16 @@ export class ChatComposerPage {
 	// so it is targeted by its one stable attribute, deliberately unfiltered
 	// by visibility.
 	private readonly hiddenFileInput = () => getLocator('input[type="file"]', { onlyVisible: false });
-	// Scoped to `.aui-composer-attachments` so these see only unsent composer
-	// attachments, never a sent message's (`.aui-user-message-attachments-end`).
-	// Specs attach one file per send, so strict mode throws if a future scenario
-	// attaches more without disambiguating.
+	// Scoped to the composer's attachment row so these see only unsent composer
+	// attachments, never a sent message's. Specs attach one file per send, so
+	// strict mode throws if a future scenario attaches more without
+	// disambiguating.
 	private readonly attachmentRoots = () =>
-		this.composerRoot().locator(".aui-composer-attachments .aui-attachment-root");
-	// `AttachmentPrimitive.Root` renders the tile and its Remove button as
-	// siblings, so both are addressed via the shared root.
-	private readonly attachmentTile = () => this.attachmentRoots().locator(".aui-attachment-tile");
+		this.composerRoot().locator('[data-slot="composer-attachments"] [data-slot="attachment"]');
+	// An attachment renders its tile and its Remove button as siblings, so both
+	// are addressed via the shared root.
+	private readonly attachmentTile = () =>
+		this.attachmentRoots().getByTestId("chat-attachment-tile");
 	// The Remove button's accessible name comes from TooltipIconButton's
 	// sr-only span ("Remove file"), not an aria-label attribute.
 	private readonly attachmentRemoveButton = () =>

@@ -38,14 +38,7 @@ export default defineConfig({
 					"import.meta.env.KILO_PERF_PROFILE": JSON.stringify(process.env.KILO_PERF_PROFILE ?? ""),
 				},
 				resolve: {
-					dedupe: [
-						"react",
-						"react-dom",
-						"@assistant-ui/react",
-						"@assistant-ui/core",
-						"@assistant-ui/store",
-						"@assistant-ui/tap",
-					],
+					dedupe: ["react", "react-dom"],
 				},
 				// Pre-bundle every dep discovered during a run so Vite never
 				// re-optimizes mid-run ("Vitest failed to find the current suite").
@@ -62,9 +55,6 @@ export default defineConfig({
 						"react-dom",
 						"react/jsx-runtime",
 						"react/jsx-dev-runtime",
-						"@assistant-ui/core",
-						"@assistant-ui/core/react",
-						"@assistant-ui/react",
 						"@kilocode/client",
 						"@pierre/diffs",
 						"@lexical/react/LexicalComposer",

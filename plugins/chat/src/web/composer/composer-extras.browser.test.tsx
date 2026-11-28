@@ -153,7 +153,7 @@ describe("the footer", () => {
 		});
 		await expect.element(page.getByTestId("kilo-composer-session-mode")).toBeVisible();
 
-		const composer = document.querySelector(".aui-composer-root")!.getBoundingClientRect();
+		const composer = document.querySelector('[data-slot="composer"]')!.getBoundingClientRect();
 		const footer = page.getByTestId("kilo-composer-footer").element().getBoundingClientRect();
 		// The footer's backdrop reaches 6px (`-top-1.5`) above it: that must stay in the gap.
 		expect(footer.top - composer.bottom).toBeGreaterThanOrEqual(6);

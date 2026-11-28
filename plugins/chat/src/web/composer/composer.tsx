@@ -121,7 +121,8 @@ const ComposerForm: FC<{ isDraft: boolean }> = ({ isDraft }) => {
 	return (
 		<MentionIconsContext.Provider value={icons}>
 			<form
-				className="aui-composer-root relative flex w-full flex-col gap-2"
+				data-slot="composer"
+				className="relative flex w-full flex-col gap-2"
 				onSubmit={(event: FormEvent<HTMLFormElement>) => {
 					event.preventDefault();
 					submit({ fromEnter: false });
@@ -131,7 +132,7 @@ const ComposerForm: FC<{ isDraft: boolean }> = ({ isDraft }) => {
 				<ComposerTaskList />
 				<ComposerQueue steerOnEnter={isComposerEmpty} />
 				<PromptInput
-					data-slot="aui_composer-shell"
+					data-slot="composer-shell"
 					data-dragging={dragging}
 					className="chat-composer-surface chat-composer-glass shadow-composer relative z-10 rounded-(--composer-radius) px-(--composer-padding) pb-(--composer-padding)"
 					onDragEnter={(event) => {
@@ -172,7 +173,7 @@ const ComposerForm: FC<{ isDraft: boolean }> = ({ isDraft }) => {
 							onEnter={() => submit({ fromEnter: true })}
 							onShiftTab={cycleAgent}
 							style={inputHeight.inputStyle}
-							className="aui-composer-input caret-foreground max-h-32 w-full bg-transparent px-1 pt-0 pb-1 text-sm"
+							className="kilo-composer-input caret-foreground max-h-32 w-full bg-transparent px-1 pt-0 pb-1 text-sm"
 						/>
 					</PromptInputBody>
 					<KiloSlashTrigger slash={slash} formatter={formatter} />
@@ -215,7 +216,7 @@ const ComposerActionBar: FC<{
 	};
 
 	return (
-		<PromptInputFooter className="aui-composer-action-wrapper">
+		<PromptInputFooter className="kilo-composer-actions">
 			{/* Only the selectors absorb overflow; the action buttons keep their size. */}
 			<PromptInputTools data-qa-id="kilo-composer-toolbar">
 				<ComposerActionSlotView slot="toolbar" />
@@ -257,7 +258,7 @@ const ComposerActionBar: FC<{
 							type="button"
 							variant={!hasActiveSubagents && !isComposerEmpty ? "outline" : "default"}
 							size="icon"
-							className="aui-composer-cancel size-7 rounded-full"
+							className="size-7 rounded-full"
 							aria-label="Stop generating"
 							data-qa-id="kilo-composer-stop"
 							disabled={hasActiveSubagents ? stoppingAll : !isRunning}
@@ -274,13 +275,13 @@ const ComposerActionBar: FC<{
 						type="button"
 						variant="default"
 						size="icon"
-						className="aui-composer-send bg-primary-brand text-primary-brand-foreground border-primary-brand-edge hover:bg-primary-brand/85 size-7 rounded-full"
+						className="bg-primary-brand text-primary-brand-foreground border-primary-brand-edge hover:bg-primary-brand/85 size-7 rounded-full"
 						aria-label="Send message"
 						data-qa-id="kilo-composer-send"
 						disabled={!canSend}
 						onClick={onSend}
 					>
-						<ArrowUpIcon className="aui-composer-send-icon size-4.5" />
+						<ArrowUpIcon className="size-4.5" />
 					</TooltipIconButton>
 				) : null}
 			</div>

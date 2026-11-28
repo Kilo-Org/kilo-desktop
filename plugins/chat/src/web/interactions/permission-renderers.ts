@@ -11,7 +11,7 @@ import {
 	type QuestionOptionInteraction,
 } from "../../contracts";
 import { useOptionalExtensions } from "../optional-extensions";
-import { toolArgs } from "../timeline/timeline-parts";
+import { toolArgs } from "../timeline/tool-args";
 import { findKiloTool } from "../tools/kilo-tool";
 
 export type PermissionRendererContribution = Contribution<typeof PermissionRenderer>;

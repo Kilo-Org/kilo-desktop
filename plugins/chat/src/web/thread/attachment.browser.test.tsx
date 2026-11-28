@@ -25,12 +25,12 @@ describe("user message files", () => {
 		]);
 	});
 
-	it("reads an outbox prompt's image and file parts, skipping text", () => {
+	it("reads an outbox prompt's files, skipping text", () => {
 		expect(
 			outboxFiles("c1", [
 				{ type: "text", text: "Look" },
-				{ type: "image", image: PNG, filename: "shot.png" },
-				{ type: "file", data: "data:text/plain;base64,aGk=", mimeType: "text/plain" },
+				{ type: "file", url: PNG, mime: "image/png", filename: "shot.png" },
+				{ type: "file", url: "data:text/plain;base64,aGk=", mime: "text/plain" },
 			]),
 		).toEqual([
 			{ id: "c1:0", name: "shot.png", mime: "image/png", url: PNG },

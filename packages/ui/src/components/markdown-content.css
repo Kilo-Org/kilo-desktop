@@ -355,8 +355,8 @@
 		margin-bottom: 0;
 	}
 
-	/* The caret shows a pulsing dot while the reply streams in, as the old
-	   assistant-ui markdown did; its glyph is CSS so it never enters copied text. */
+	/* The caret shows a pulsing dot while the reply streams in; its glyph is
+	   CSS so it never enters copied text. */
 	.kilo-markdown [data-markdown="caret"] {
 		display: inline-block;
 		width: 0;

@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-	createOpenCodeThreadState,
-	type SessionMessageAssistantTool,
-	type SessionMessageInfo,
-} from "@kilo-desktop/react-opencode";
+import type { SessionMessageAssistantTool, SessionMessageInfo } from "@kilocode/client";
 
 import { assistantMessage, idleMessage, tool, userMessage } from "../../test/kilo2/fixtures";
 import { projectTaskThread, type TaskThreadSource } from "./task-projection";
@@ -21,7 +17,7 @@ const source = (
 		running: true,
 		runState: { type: "streaming" },
 	},
-): TaskThreadSource => ({ ...createOpenCodeThreadState("ses_1"), messages, ...lifecycle });
+): TaskThreadSource => ({ messages, running: false, runState: { type: "idle" }, ...lifecycle });
 
 describe("projectTaskThread", () => {
 	it("projects only the latest task write and maps Kilo statuses", () => {

@@ -25,7 +25,7 @@ describe("the New Session page's composer", () => {
 		await expect.element(page.getByTestId("kilo-composer-send")).toBeDisabled();
 		await expect.element(page.getByTestId("kilo-composer-draft-footer")).not.toBeVisible();
 		await vi.waitFor(
-			() => expect(document.activeElement?.closest(".aui-composer-root")).not.toBeNull(),
+			() => expect(document.activeElement?.closest('[data-slot="composer"]')).not.toBeNull(),
 			{ timeout: 5_000 },
 		);
 	});
@@ -42,7 +42,7 @@ describe("the New Session page's composer", () => {
 			host.starter.requestFocus();
 
 			await vi.waitFor(
-				() => expect(document.activeElement?.closest(".aui-composer-root")).not.toBeNull(),
+				() => expect(document.activeElement?.closest('[data-slot="composer"]')).not.toBeNull(),
 				{ timeout: 5_000 },
 			);
 		} finally {
@@ -55,7 +55,7 @@ describe("the New Session page's composer", () => {
 
 		const footer = page.getByTestId("kilo-composer-draft-footer");
 		await expect.element(footer.getByTestId("kilo-composer-unavailable-folders")).toBeVisible();
-		const composer = document.querySelector(".aui-composer-root")!.getBoundingClientRect();
+		const composer = document.querySelector('[data-slot="composer"]')!.getBoundingClientRect();
 		// Tucked: the strip starts under the composer's rounded bottom edge.
 		expect(footer.element().getBoundingClientRect().top).toBeLessThan(composer.bottom);
 	});

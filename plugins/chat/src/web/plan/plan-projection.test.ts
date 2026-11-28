@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
-import {
-	createOpenCodeThreadState,
-	type SessionMessageAssistant,
-	type SessionMessageAssistantTool,
-	type SessionMessageInfo,
-} from "@kilo-desktop/react-opencode";
+import type {
+	SessionMessageAssistant,
+	SessionMessageAssistantTool,
+	SessionMessageInfo,
+} from "@kilocode/client";
 
 import { assistantMessage, idleMessage, tool, userMessage } from "../../test/kilo2/fixtures";
 import {
@@ -98,7 +97,7 @@ const user = (id: string) => userMessage("go", { id });
 const threadSource = (
 	messages: readonly SessionMessageInfo[],
 	lifecycle: Partial<Pick<PlanThreadSource, "running" | "runState">> = {},
-): PlanThreadSource => ({ ...createOpenCodeThreadState("ses_1"), messages, ...lifecycle });
+): PlanThreadSource => ({ messages, running: false, runState: { type: "idle" }, ...lifecycle });
 
 /** A thread still running (so a run without a closing step stays open). */
 const running = { running: true, runState: { type: "streaming" } } as const;

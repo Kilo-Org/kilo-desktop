@@ -1,12 +1,7 @@
 import type { FormInfo, PermissionRequest } from "@kilocode/client";
-// TEMPORARY (until phase 6): the store's session tree in react-opencode's shape (`useSessionTreeState`).
-import type { OpenCodeThreadState } from "@kilo-desktop/react-opencode";
 
-import {
-	subagentCallForChild,
-	subagentTaskTitle,
-	walkSessionTree,
-} from "../subagents/subagent-state";
+import { walkSessionTree, type SessionTree } from "../runtime/store/session-tree";
+import { subagentCallForChild, subagentTaskTitle } from "../subagents/subagent-state";
 
 /**
  * Prompts (permissions + questions) waiting on the user across a chat's
@@ -62,39 +57,37 @@ export function byCreation(a: { id: string }, b: { id: string }): number {
 	return left < right ? -1 : left > right ? 1 : 0;
 }
 
-function taskTitleForChild(
-	parent: OpenCodeThreadState,
-	childSessionId: string,
-): string | undefined {
-	const call = subagentCallForChild(parent.messages, childSessionId);
+function taskTitleForChild(parent: SessionTree, childSessionId: string): string | undefined {
+	const call = subagentCallForChild(parent.session.messages, childSessionId);
 	return call ? subagentTaskTitle(call) : undefined;
 }
 
 /**
- * Collects pending prompts for the chat rooted at `state`.
+ * Collects pending prompts for the chat rooted at `tree`.
  *
  * - `scopeSessionId` narrows the walk to one subagent and its descendants
  *   (the subagent pane); omit it for the whole family (the chat composer).
  */
 export function collectPendingInteractions({
-	state,
+	tree,
 	scopeSessionId,
 }: {
-	state: OpenCodeThreadState | undefined;
+	tree: SessionTree | undefined;
 	scopeSessionId?: string | undefined;
 }): PendingInteractions {
 	const permissions: PermissionRequest[] = [];
 	const questions: FormInfo[] = [];
 	const subagentTitles = new Map<string, string>();
 
-	if (state) {
+	const rootSessionId = tree?.session.sessionId;
+	if (tree) {
 		const inScope = new Set<string>();
-		for (const { state: session, parent } of walkSessionTree(state)) {
-			const isRoot = session === state;
+		for (const { tree: entry, parent } of walkSessionTree(tree)) {
+			const { session } = entry;
 			const scoped =
 				!scopeSessionId ||
 				session.sessionId === scopeSessionId ||
-				(parent !== undefined && inScope.has(parent.sessionId));
+				(parent !== undefined && inScope.has(parent.session.sessionId));
 			if (!scoped) continue;
 			inScope.add(session.sessionId);
 
@@ -103,19 +96,17 @@ export function collectPendingInteractions({
 			if (ownPermissions.length === 0 && ownQuestions.length === 0) continue;
 			permissions.push(...ownPermissions);
 			questions.push(...ownQuestions);
-			if (isRoot || !parent) continue;
-			const title = taskTitleForChild(parent, session.sessionId) ?? session.session?.title;
+			if (entry === tree || !parent) continue;
+			const title = taskTitleForChild(parent, session.sessionId) ?? session.info?.title;
 			if (title) subagentTitles.set(session.sessionId, title);
 		}
 	}
 
 	if (permissions.length === 0 && questions.length === 0) {
-		return state
-			? { ...EMPTY_PENDING_INTERACTIONS, rootSessionId: state.sessionId }
-			: EMPTY_PENDING_INTERACTIONS;
+		return tree ? { ...EMPTY_PENDING_INTERACTIONS, rootSessionId } : EMPTY_PENDING_INTERACTIONS;
 	}
 	return {
-		rootSessionId: state?.sessionId,
+		rootSessionId,
 		permissions: permissions.toSorted(byCreation),
 		questions: questions.toSorted(byCreation),
 		subagentTitles,

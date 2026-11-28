@@ -18,12 +18,6 @@ export function setHostableMcpApps(apps: ReadonlyMap<string, HostableMcpApp>): v
 	hostable = apps;
 }
 
-/** The hostable widget served from `resourceUri`. */
-export function hostableMcpAppByResource(resourceUri: string): HostableMcpApp | undefined {
-	for (const app of hostable.values()) if (app.resourceUri === resourceUri) return app;
-	return undefined;
-}
-
 /** The hostable widget for this tool name. */
 export function hostableMcpApp(toolName: string): HostableMcpApp | undefined {
 	return hostable.get(toolName);

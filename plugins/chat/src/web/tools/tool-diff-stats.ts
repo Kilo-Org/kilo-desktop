@@ -1,12 +1,8 @@
 import { parseDiffFromFile, type FileDiffMetadata } from "@pierre/diffs";
 
-import type {
-	FileDiffInfo,
-	SessionMessageAssistantTool,
-	SessionMessageInfo,
-} from "@kilocode/client";
+import type { FileDiffInfo, SessionMessageAssistantTool } from "@kilocode/client";
 
-import { findKiloTool, kiloToolMetadata } from "./kilo-tool";
+import { kiloToolMetadata } from "./kilo-tool";
 import { getPatchInfo, str } from "./tool-ui-shared";
 
 /**
@@ -49,18 +45,6 @@ export const toolUnifiedDiff = (
 		.filter((patch) => patch.length > 0);
 	return patches.length > 0 ? patches.join("\n") : undefined;
 };
-
-/** `toolFileDiffs` for the call with this id among a turn's steps. */
-export const getToolFileDiffs = (
-	messages: readonly SessionMessageInfo[],
-	toolCallId: string,
-): readonly FileDiffInfo[] => toolFileDiffs(findKiloTool(messages, toolCallId));
-
-/** `toolUnifiedDiff` for the call with this id among a turn's steps. */
-export const getToolUnifiedDiff = (
-	messages: readonly SessionMessageInfo[],
-	toolCallId: string,
-): string | undefined => toolUnifiedDiff(findKiloTool(messages, toolCallId));
 
 export type FileDiffStats = { added: number; removed: number };
 

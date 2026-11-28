@@ -61,18 +61,3 @@ export async function expandAll(): Promise<void> {
 		{ timeout: 15_000, interval: 400 },
 	);
 }
-
-/**
- * Loads every older page of the shown transcript (a chat opens on its newest
- * page): clicks "Load earlier messages" until there is nothing earlier.
- */
-export async function loadWholeHistory(): Promise<void> {
-	await vi.waitFor(
-		() => {
-			const status = document.querySelector('[data-slot="older-history-status"]');
-			status?.querySelector<HTMLButtonElement>("button")?.click();
-			expect(status).toBeNull();
-		},
-		{ timeout: 15_000, interval: 100 },
-	);
-}

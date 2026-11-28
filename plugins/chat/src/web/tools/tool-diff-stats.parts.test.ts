@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { assistantMessage, tool, userMessage } from "../../test/kilo2/fixtures";
+import { tool } from "../../test/kilo2/fixtures";
 import {
 	getEditNewString,
 	getEditOldString,
 	getToolFilePath,
-	getToolFileDiffs,
-	getToolUnifiedDiff,
 	getWriteContent,
 	hasEditStringArgs,
+	toolFileDiffs,
+	toolUnifiedDiff,
 } from "./tool-diff-stats";
 
 const DIFF = [
@@ -51,12 +51,10 @@ describe("reading tool args", () => {
 			},
 		});
 		const read = tool("read", { path: "a.ts" }, "contents");
-		const messages = [userMessage("fix it"), assistantMessage([read]), assistantMessage([edited])];
 
-		expect(getToolFileDiffs(messages, edited.id)).toEqual([fileDiff]);
-		expect(getToolUnifiedDiff(messages, edited.id)).toBe(DIFF);
-		expect(getToolUnifiedDiff(messages, read.id)).toBeUndefined();
-		expect(getToolUnifiedDiff(messages, "missing")).toBeUndefined();
-		expect(getToolUnifiedDiff([], edited.id)).toBeUndefined();
+		expect(toolFileDiffs(edited)).toEqual([fileDiff]);
+		expect(toolUnifiedDiff(edited)).toBe(DIFF);
+		expect(toolUnifiedDiff(read)).toBeUndefined();
+		expect(toolUnifiedDiff(undefined)).toBeUndefined();
 	});
 });

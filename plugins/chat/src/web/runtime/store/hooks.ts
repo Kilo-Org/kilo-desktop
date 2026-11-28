@@ -101,23 +101,6 @@ export const useOlderHistory = (sessionId: string | null | undefined): OlderHist
 		NO_OLDER_HISTORY,
 	);
 
-const hiddenSlices = new WeakMap<Transcript, { hidden: number; slice: Transcript }>();
-
-/** The loaded messages the transcript doesn't show yet (oldest first), for the conversation map. */
-export const hiddenMessagesOf = (
-	session: Pick<ChatSession, "messages" | "hiddenCount">,
-): Transcript => {
-	if (session.hiddenCount === 0) return NO_MESSAGES;
-	const cached = hiddenSlices.get(session.messages);
-	if (cached?.hidden === session.hiddenCount) return cached.slice;
-	const slice = session.messages.slice(0, session.hiddenCount);
-	hiddenSlices.set(session.messages, { hidden: session.hiddenCount, slice });
-	return slice;
-};
-
-export const useHiddenMessages = (sessionId: string | null | undefined): Transcript =>
-	useSessionSlice(sessionId, hiddenMessagesOf, NO_MESSAGES);
-
 /** One of the session's messages by id; re-renders only when that message changes. */
 export const useMessage = (
 	sessionId: string | null | undefined,

@@ -6,7 +6,6 @@ import type { SessionTree } from "../runtime/store/session-tree";
 import type { Transcript } from "../runtime/store/types";
 
 import {
-	fallbackTotalsFromMessages,
 	formatCompactCount,
 	formatUsd,
 	lastAssistantCost,
@@ -16,7 +15,6 @@ import {
 	toComposerUsageView,
 	toCostLines,
 	type SessionModelUsage,
-	type ThreadUsageMessage,
 } from "./session-model-usage";
 
 const usage: SessionModelUsage = {
@@ -99,83 +97,36 @@ describe("session-model-usage mapper", () => {
 		expect(modelUsageName(usage.models[1]!, undefined)).toBe("kimi-k2.7-code");
 	});
 
-	it("uses last-assistant occupancy for the ring, not billed totals", () => {
-		const messages: ThreadUsageMessage[] = [
-			{
-				role: "user",
-				content: [{ type: "text" }],
-			},
-			{
-				role: "assistant",
-				metadata: { steps: [{ usage: { inputTokens: 8_000, outputTokens: 500 } }] },
-			},
-			{
-				role: "assistant",
-				parts: [
-					{
-						type: "data",
-						name: "opencode-step-finish",
-						data: {
-							tokens: { input: 1_200, output: 300, reasoning: 100, cache: { read: 50, write: 0 } },
-						},
-					},
-				],
-			},
-		];
-		expect(lastAssistantTokens(messages)).toEqual({
-			input: 1_200,
-			output: 300,
-			reasoning: 100,
-			cache: { read: 50, write: 0 },
-		});
-		expect(fallbackTotalsFromMessages(messages)).toEqual({
-			input: 9_200,
-			output: 800,
-			reasoning: 100,
-			cache: { read: 50, write: 0 },
-		});
-	});
-
-	it("reads OpenCode metadata.custom tokens and last-turn cost", () => {
-		const messages: ThreadUsageMessage[] = [
-			{
-				role: "assistant",
-				metadata: {
-					custom: {
-						cost: 0.1,
-						tokens: { input: 37_700, output: 200, reasoning: 0, cache: { read: 0, write: 0 } },
-					},
-				},
-			},
-			{
-				role: "assistant",
-				metadata: {
-					custom: {
-						cost: 0.07,
-						tokens: { input: 60_700, output: 232, reasoning: 0, cache: { read: 0, write: 0 } },
-					},
-				},
-			},
+	it("uses the latest assistant step's tokens and cost", () => {
+		const messages: Transcript = [
+			userMessage("hi"),
+			assistantMessage([text("first")], {
+				cost: 0.1,
+				tokens: { input: 37_700, output: 200, reasoning: 0, cache: { read: 0, write: 0 } },
+			}),
+			assistantMessage([text("second")], {
+				cost: 0.07,
+				tokens: { input: 60_700, output: 232, reasoning: 100, cache: { read: 50, write: 0 } },
+			}),
 		];
 		expect(lastAssistantCost(messages)).toBe(0.07);
 		expect(lastAssistantTokens(messages)).toEqual({
 			input: 60_700,
 			output: 232,
-			reasoning: 0,
-			cache: { read: 0, write: 0 },
+			reasoning: 100,
+			cache: { read: 50, write: 0 },
 		});
 
 		const lastTokens = lastAssistantTokens(messages);
 		const view = toComposerUsageView({
 			usage,
-			fallback: { input: 0, output: 0 },
 			...(lastTokens === undefined ? {} : { tokens: lastTokens }),
 			contextWindow: 500_000,
 			catalog: undefined,
 			runCost: 0.07,
 		});
 		expect(view.context).toEqual({
-			used: 60_932,
+			used: 61_082,
 			total: 500_000,
 		});
 		expect(view.tokenUsage).toEqual({
@@ -189,7 +140,7 @@ describe("session-model-usage mapper", () => {
 		expect(view.sessionCost).toBe("$0.01");
 	});
 
-	it("builds the composer view from API totals and occupancy", () => {
+	it("builds the composer view from session totals and occupancy", () => {
 		const view = toComposerUsageView({
 			usage: {
 				...usage,
@@ -203,7 +154,6 @@ describe("session-model-usage mapper", () => {
 					},
 				},
 			},
-			fallback: { input: 1, output: 2 },
 			tokens: {
 				input: 10_000,
 				output: 2_000,
@@ -235,27 +185,6 @@ describe("session-model-usage mapper", () => {
 			cacheWrite: 400,
 		});
 		expect(view.lines).toHaveLength(2);
-	});
-
-	it("falls back to message tokens when the API payload is missing", () => {
-		const view = toComposerUsageView({
-			usage: undefined,
-			fallback: { input: 1_200, output: 800 },
-			contextWindow: undefined,
-			catalog: undefined,
-		});
-		expect(view.tokensIn).toBe(1_200);
-		expect(view.tokensOut).toBe(800);
-		expect(view.costLabel).toBe("$0.00");
-		expect(view.context).toEqual({ used: 0, total: 0 });
-		expect(view.tokenUsage).toEqual({
-			input: 1_200,
-			output: 800,
-			reasoning: 0,
-			cacheRead: 0,
-			cacheWrite: 0,
-		});
-		expect(view.lines).toEqual([]);
 	});
 });
 

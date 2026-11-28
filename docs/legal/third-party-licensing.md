@@ -94,7 +94,7 @@ findings were reviewed and accepted, because none of the material ships:
 All ported code found is MIT, BSD-3-Clause or Apache-2.0 and is now credited:
 dugite and GitHub Desktop (`packages/git-client`, kilo.git, kilo.work-sessions),
 Visual Studio Code (kilo.git, kilo.work-sessions), Kilo Code (kilo.git, kilo.core,
-kilo.chat, kilo.marketplace), Pierre diffshub (kilo.git), opencode (kilo.chat), nteract (kilo.notebook), shadcn/ui
+kilo.chat, kilo.marketplace), Pierre diffshub (kilo.git), nteract (kilo.notebook), shadcn/ui
 (`packages/ui`) and t3code.
 
 **t3code.** More than the editor icons was copied. A line, token and prose
@@ -105,9 +105,3 @@ markdown file-link detection (kilo.files) and the page loading progress
 kilo.terminal and kilo.shell. All are credited under t3code's MIT license in
 the packages' notices. Shared shadcn/ui stock components are shadcn's, not
 t3code's.
-
-**opencode.** kilo.chat's older-history paging state machine
-(`plugins/chat/src/web/timeline/history-machine.ts`) is adapted from opencode desktop's timeline machines
-(MIT, Copyright (c) 2025 opencode) and credited in kilo.chat's notices. The
-rest of the timeline projection follows opencode's architecture without
-copying its code.

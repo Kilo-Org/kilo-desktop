@@ -33,8 +33,7 @@ fork remains.
   through `useSyncExternalStore` selectors.
 - **Pure projection and state machines.** The transcript is a pure projection
   of stored messages into rows that reference parts
-  (`src/web/timeline/`), and scrolling, history loading, disclosure and turn
-  phase are pure machines.
+  (`src/web/timeline/`), and disclosure and turn phase are pure machines.
 - **UI on shadcn AI Elements.** Transcript rows, attachments and the composer
   chrome are built on shadcn components copied into `packages/ui` (`Trace`,
   `Message`, `Attachment`, `MessageScroller`, `PromptInput`). The composer
@@ -44,8 +43,7 @@ fork remains.
   `kilo.chat/markdown-extension`, which became renderer-neutral for Words.
 
 The store's design follows opencode desktop's client (window-wide data,
-connection handling, timeline projection); `history-machine.ts` is adapted
-from it and credited in `plugins/chat/THIRD_PARTY_NOTICES.md`.
+connection handling, timeline projection).
 
 ## Consequences
 

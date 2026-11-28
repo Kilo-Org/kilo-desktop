@@ -131,45 +131,6 @@ export const getMcpToolLocalName = (toolName: string): string | undefined => {
 	return toolName.slice(toolName.indexOf("_") + 1);
 };
 
-export type ActivityGroupKey =
-	| `group-${ToolCategory | "tools" | "thinking"}`
-	| `group-mcp-${string}`;
-
-export const getGroupKeyForTool = (toolName: string): ActivityGroupKey => {
-	const category = getToolCategory(toolName);
-	if (category) return `group-${category}`;
-	const mcp = getMcpServerFromToolName(toolName);
-	if (mcp) return `group-mcp-${mcp}`;
-	return "group-tools";
-};
-
-/** Resolve a `group-*` key from GroupedParts back to an {@link ActivityKind}. */
-export const activityKindFromGroupKey = (groupKey: string): ActivityKind | undefined => {
-	if (!groupKey.startsWith("group-")) return undefined;
-	const rest = groupKey.slice("group-".length);
-	if (rest.startsWith("mcp-")) {
-		const serverId = rest.slice("mcp-".length);
-		return serverId ? `mcp:${serverId}` : undefined;
-	}
-	if (
-		rest === "thinking" ||
-		rest === "tools" ||
-		rest === "editing" ||
-		rest === "writing" ||
-		rest === "reading" ||
-		rest === "searching" ||
-		rest === "web" ||
-		rest === "terminal" ||
-		rest === "planning" ||
-		rest === "asking" ||
-		rest === "skill" ||
-		rest === "subagent"
-	) {
-		return rest;
-	}
-	return undefined;
-};
-
 /**
  * Minimal structural view of a message part, so the helpers stay pure and
  * accept the store's `PartState` union without importing it.
@@ -184,84 +145,12 @@ export type ActivityPart = {
 	status?: { type: string } | undefined;
 };
 
-/** Grouping kind for a part; undefined for parts that pass through (hidden data parts). */
-export const getActivityKind = (part: ActivityPart): ActivityKind | undefined => {
-	if (part.type === "reasoning") return "thinking";
-	if (part.type === "tool-call") {
-		if (!part.toolName) return "tools";
-		if (isComposerProjectedTool(part.toolName) || isDelegationTool(part.toolName)) return undefined;
-		const category = getToolCategory(part.toolName);
-		if (category) return category;
-		const mcp = getMcpServerFromToolName(part.toolName);
-		if (mcp) return `mcp:${mcp}`;
-		return "tools";
-	}
-	return undefined;
-};
-
-export const getPartToolCallId = (part: ActivityPart): string | undefined =>
-	typeof part.toolCallId === "string" ? part.toolCallId : undefined;
-
-/** True when any asking part in `indices` matches a pending question tool call. */
-export const indicesHavePendingAsk = (
-	parts: readonly ActivityPart[],
-	indices: readonly number[],
-	pendingCallIds: ReadonlySet<string>,
-): boolean => {
-	if (pendingCallIds.size === 0) return false;
-	for (const index of indices) {
-		const part = parts[index];
-		if (!part || getActivityKind(part) !== "asking") continue;
-		const callId = getPartToolCallId(part);
-		if (callId && pendingCallIds.has(callId)) return true;
-	}
-	return false;
-};
-
-/** Index of the last asking tool part in the message, or -1. */
-export const lastAskingPartIndex = (parts: readonly ActivityPart[]): number => {
-	for (let i = parts.length - 1; i >= 0; i--) {
-		if (getActivityKind(parts[i]!) === "asking") return i;
-	}
-	return -1;
-};
-
 export type ActivitySegment = {
 	kind: ActivityKind;
 	/** Indices into the message's parts array. */
 	indices: number[];
 	running: boolean;
 	requiresAction: boolean;
-};
-
-/**
- * Run-length encode parts into consecutive same-kind segments. Mirrors the
- * adjacency coalescing of `MessagePrimitive.GroupedParts` (whose groupBy
- * derives from the same `getActivityKind`), so segment boundaries match the
- * rendered subgroup rows one-to-one.
- */
-const buildActivitySegments = (
-	parts: readonly ActivityPart[],
-	indices: readonly number[],
-): ActivitySegment[] => {
-	const segments: ActivitySegment[] = [];
-	for (const index of indices) {
-		const part = parts[index];
-		if (!part) continue;
-		const kind = getActivityKind(part);
-		if (!kind) continue;
-		const running = part.status?.type === "running";
-		const requiresAction = part.status?.type === "requires-action";
-		const last = segments[segments.length - 1];
-		if (last && last.kind === kind) {
-			last.indices.push(index);
-			last.running ||= running;
-			last.requiresAction ||= requiresAction;
-		} else {
-			segments.push({ kind, indices: [index], running, requiresAction });
-		}
-	}
-	return segments;
 };
 
 const plural = (n: number, singular: string, pluralForm = `${singular}s`) =>
@@ -666,42 +555,4 @@ export type ActivityIconItem = {
 	colored?: boolean | undefined;
 	/** Orbiting loading ring around the circle while its group streams. */
 	loading?: boolean | undefined;
-};
-
-export type ActivitySummary = {
-	segments: ActivitySegment[];
-	toolCount: number;
-	requiresAction: boolean;
-	label: string;
-	iconItems: ActivityIconItem[];
-};
-
-export const summarizeActivity = (
-	parts: readonly ActivityPart[],
-	indices: readonly number[],
-): ActivitySummary => {
-	const segments = buildActivitySegments(parts, indices);
-	const toolCount = segments.reduce(
-		(n, segment) => (segment.kind === "thinking" ? n : n + segment.indices.length),
-		0,
-	);
-	const requiresAction = segments.some((segment) => segment.requiresAction);
-
-	return {
-		segments,
-		toolCount,
-		requiresAction,
-		label: `${plural(toolCount, "tool")} used`,
-		// One circle per subgroup run, in order of appearance — a kind that
-		// recurs later in the turn (thinking → editing → thinking) gets a
-		// circle per run.
-		iconItems: segments.map((segment) => {
-			const meta = getKindMeta(segment.kind);
-			return {
-				icon: meta.icon,
-				label: meta.label,
-				className: meta.circleClassName,
-			};
-		}),
-	};
 };

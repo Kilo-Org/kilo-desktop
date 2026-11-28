@@ -7,8 +7,6 @@ import type {
 
 import { assistantMessage, idleMessage, tool, userMessage } from "../../test/kilo2/fixtures";
 import {
-	findNewestPlanProjection,
-	findPlanProjectionByAnchorCallId,
 	getPlanProjectionForMessage,
 	getPlanProjectionFromTools,
 	isCurrentPlanVersion,
@@ -330,7 +328,7 @@ describe("projectPlanThread", () => {
 		expect(getPlanProjectionForMessage(projected, "msg-refine-2")?.markdown).toBe(
 			"# Ship it faster\n\n- step 1\n- step 2",
 		);
-		expect(findNewestPlanProjection(projected)?.anchorCallId).toBe("edit-b");
+		expect(projected.newest?.anchorCallId).toBe("edit-b");
 		expect(projectPlanThread(source)).toBe(projected);
 	});
 
@@ -442,12 +440,8 @@ describe("projectPlanThread", () => {
 	it("indexes historical and current plan versions", () => {
 		const projected = projectPlanThread(refinedPlanSource());
 
-		expect(findPlanProjectionByAnchorCallId(projected, "write-1")?.markdown).toBe(
-			"# Ship it\n\n- step 1",
-		);
-		expect(findPlanProjectionByAnchorCallId(projected, "edit-2")?.markdown).toBe(
-			"# Ship it faster\n\n- step 1",
-		);
+		expect(projected.byAnchorCallId.get("write-1")?.markdown).toBe("# Ship it\n\n- step 1");
+		expect(projected.byAnchorCallId.get("edit-2")?.markdown).toBe("# Ship it faster\n\n- step 1");
 		expect(isCurrentPlanVersion(projected, "write-1")).toBe(false);
 		expect(isCurrentPlanVersion(projected, "edit-2")).toBe(true);
 	});

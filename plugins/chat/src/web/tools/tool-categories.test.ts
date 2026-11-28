@@ -2,37 +2,16 @@ import { NotebookIcon } from "lucide-react";
 import { describe, expect, it } from "vitest";
 
 import {
-	activityKindFromGroupKey,
 	formatMcpServerLabel,
 	formatToolDisplayName,
-	getActivityKind,
-	getGroupKeyForTool,
 	getKindMeta,
 	getMcpServerFromToolName,
 	getSegmentStats,
-	indicesHavePendingAsk,
-	lastAskingPartIndex,
-	summarizeActivity,
+	getToolCategory,
+	isComposerProjectedTool,
+	isDelegationTool,
 	type ActivityPart,
 } from "./tool-categories";
-
-describe("task-list activity presentation", () => {
-	it("omits projected task-list calls from tool counts and icon stacks", () => {
-		const parts: ActivityPart[] = [
-			{ type: "reasoning", status: { type: "complete" } },
-			{ type: "tool-call", toolName: "todowrite", status: { type: "complete" } },
-			{ type: "tool-call", toolName: "read", status: { type: "complete" } },
-		];
-
-		expect(parts.map(getActivityKind)).toEqual(["thinking", undefined, "reading"]);
-		const summary = summarizeActivity(
-			parts,
-			parts.map((_, index) => index),
-		);
-		expect(summary.toolCount).toBe(1);
-		expect(summary.iconItems.map((item) => item.label)).toEqual(["Thinking", "Reading"]);
-	});
-});
 
 describe("getMcpServerFromToolName", () => {
 	it("extracts the server prefix from MCP-style tool names", () => {
@@ -56,9 +35,9 @@ describe("getMcpServerFromToolName", () => {
 });
 
 describe("asking activity grouping", () => {
-	it("maps question tools into the asking subgroup", () => {
-		expect(getGroupKeyForTool("question")).toBe("group-asking");
-		expect(activityKindFromGroupKey("group-asking")).toBe("asking");
+	it("maps question tools into the asking category", () => {
+		expect(getToolCategory("question")).toBe("asking");
+		expect(isComposerProjectedTool("todowrite")).toBe(true);
 	});
 
 	it("labels live and completed question states", () => {
@@ -102,27 +81,6 @@ describe("asking activity grouping", () => {
 		expect(question({ prompt: "Go on?" })).toBe("Go on?");
 		expect(question("nope")).toBeUndefined();
 	});
-
-	it("matches only the pending ask tool call, not prior asks", () => {
-		const parts: ActivityPart[] = [
-			{
-				type: "tool-call",
-				toolName: "question",
-				toolCallId: "call-old",
-				status: { type: "complete" },
-			},
-			{ type: "text" },
-			{
-				type: "tool-call",
-				toolName: "question",
-				toolCallId: "call-new",
-				status: { type: "complete" },
-			},
-		];
-		expect(indicesHavePendingAsk(parts, [0], new Set(["call-new"]))).toBe(false);
-		expect(indicesHavePendingAsk(parts, [2], new Set(["call-new"]))).toBe(true);
-		expect(lastAskingPartIndex(parts)).toBe(2);
-	});
 });
 
 describe("terminal activity labels", () => {
@@ -149,11 +107,9 @@ describe("terminal activity labels", () => {
 });
 
 describe("skill activity grouping", () => {
-	it("maps the skill tool into its own subgroup", () => {
-		expect(getGroupKeyForTool("skill")).toBe("group-skill");
-		expect(getGroupKeyForTool("Skill")).toBe("group-skill");
-		expect(activityKindFromGroupKey("group-skill")).toBe("skill");
-		expect(getActivityKind({ type: "tool-call", toolName: "skill" })).toBe("skill");
+	it("maps the skill tool into its own category", () => {
+		expect(getToolCategory("skill")).toBe("skill");
+		expect(getToolCategory("Skill")).toBe("skill");
 	});
 
 	it("does not treat skill as an MCP server prefix", () => {
@@ -202,36 +158,21 @@ describe("skill activity grouping", () => {
 		expect(stats.skill).toBeUndefined();
 		expect(getKindMeta("skill").doneLabel(stats)).toBe("Read 2 Skills");
 	});
-
-	it("keeps skill calls out of the generic tools group", () => {
-		const parts: ActivityPart[] = [
-			{ type: "tool-call", toolName: "skill", args: { id: "write-vitest" } },
-			{ type: "tool-call", toolName: "mystery" },
-		];
-		expect(parts.map(getActivityKind)).toEqual(["skill", "tools"]);
-		const summary = summarizeActivity(
-			parts,
-			parts.map((_, i) => i),
-		);
-		expect(summary.segments.map((s) => s.kind)).toEqual(["skill", "tools"]);
-		expect(summary.iconItems.map((i) => i.label)).toEqual(["Skill", "Tools"]);
-	});
 });
 
 describe("subagent activity grouping", () => {
 	it("presents board coordination as subagent activity rather than MCP tools", () => {
-		expect(getGroupKeyForTool("board_read")).toBe("group-subagent");
-		expect(getGroupKeyForTool("board_post")).toBe("group-subagent");
+		expect(getToolCategory("board_read")).toBe("subagent");
+		expect(getToolCategory("board_post")).toBe("subagent");
 		expect(getMcpServerFromToolName("board_read")).toBeUndefined();
 		expect(getMcpServerFromToolName("board_post")).toBeUndefined();
 		expect(formatToolDisplayName("board_read")).toBe("Read agent messages");
 		expect(formatToolDisplayName("board_post")).toBe("Message agents");
 	});
 
-	it("keeps subagent calls out of activity kinds so they render as delegation rows", () => {
-		expect(activityKindFromGroupKey("group-subagent")).toBe("subagent");
-		expect(getActivityKind({ type: "tool-call", toolName: "subagent" })).toBeUndefined();
-		expect(getActivityKind({ type: "tool-call", toolName: "Subagent" })).toBeUndefined();
+	it("marks subagent calls as delegation tools", () => {
+		expect(isDelegationTool("subagent")).toBe(true);
+		expect(isDelegationTool("Subagent")).toBe(true);
 	});
 
 	it("labels live and completed subagent states", () => {
@@ -306,20 +247,6 @@ describe("subagent activity grouping", () => {
 		expect(stats.task).toBeUndefined();
 		expect(getKindMeta("subagent").doneLabel(stats)).toBe("Delegated 2 subagents");
 	});
-
-	it("omits subagent calls from activity counts and icon stacks", () => {
-		const parts: ActivityPart[] = [
-			{ type: "tool-call", toolName: "skill", args: { id: "write-vitest" } },
-			{ type: "tool-call", toolName: "subagent", args: { description: "Explore auth" } },
-		];
-		expect(parts.map(getActivityKind)).toEqual(["skill", undefined]);
-		const summary = summarizeActivity(
-			parts,
-			parts.map((_, i) => i),
-		);
-		expect(summary.segments.map((s) => s.kind)).toEqual(["skill"]);
-		expect(summary.iconItems.map((i) => i.label)).toEqual(["Skill"]);
-	});
 });
 
 describe("terminal activity labels", () => {
@@ -342,12 +269,6 @@ describe("terminal activity labels", () => {
 });
 
 describe("MCP activity grouping", () => {
-	it("maps consecutive same-server tools into one mcp subgroup key", () => {
-		expect(getGroupKeyForTool("atlassian_getJiraIssue")).toBe("group-mcp-atlassian");
-		expect(getGroupKeyForTool("atlassian_search")).toBe("group-mcp-atlassian");
-		expect(activityKindFromGroupKey("group-mcp-atlassian")).toBe("mcp:atlassian");
-	});
-
 	it("labels MCP servers in title case", () => {
 		expect(formatMcpServerLabel("atlassian")).toBe("Atlassian");
 		expect(formatMcpServerLabel("my-server")).toBe("My Server");
@@ -356,10 +277,7 @@ describe("MCP activity grouping", () => {
 	});
 
 	it("presents notebooks as a Notebook group with the notebook tab icon", () => {
-		expect(getGroupKeyForTool("notebooks_create_cell")).toBe("group-mcp-notebooks");
-		expect(getActivityKind({ type: "tool-call", toolName: "notebooks_create_cell" })).toBe(
-			"mcp:notebooks",
-		);
+		expect(getMcpServerFromToolName("notebooks_create_cell")).toBe("notebooks");
 		const meta = getKindMeta("mcp:notebooks");
 		expect(meta.label).toBe("Notebook");
 		expect(meta.icon).toBe(NotebookIcon);
@@ -412,42 +330,5 @@ describe("MCP activity grouping", () => {
 		expect(formatToolDisplayName("notebooks_brand_new_tool")).toBe("Brand new tool");
 		expect(formatToolDisplayName("atlassian_getJiraIssue")).toBe("Get jira issue");
 		expect(formatToolDisplayName("shell")).toBe("shell");
-	});
-
-	it("coalesces thinking / Atlassian / thinking / Atlassian into four segments", () => {
-		const parts: ActivityPart[] = [
-			{ type: "reasoning", status: { type: "complete" } },
-			{ type: "tool-call", toolName: "atlassian_getJiraIssue", status: { type: "complete" } },
-			{ type: "tool-call", toolName: "atlassian_search", status: { type: "complete" } },
-			{ type: "reasoning", status: { type: "complete" } },
-			{ type: "tool-call", toolName: "atlassian_getJiraIssue", status: { type: "complete" } },
-		];
-
-		expect(parts.map(getActivityKind)).toEqual([
-			"thinking",
-			"mcp:atlassian",
-			"mcp:atlassian",
-			"thinking",
-			"mcp:atlassian",
-		]);
-
-		const summary = summarizeActivity(
-			parts,
-			parts.map((_, i) => i),
-		);
-		expect(summary.segments.map((s) => s.kind)).toEqual([
-			"thinking",
-			"mcp:atlassian",
-			"thinking",
-			"mcp:atlassian",
-		]);
-		expect(summary.segments[1]?.indices).toEqual([1, 2]);
-		expect(summary.segments[3]?.indices).toEqual([4]);
-		expect(summary.iconItems.map((i) => i.label)).toEqual([
-			"Thinking",
-			"Atlassian",
-			"Thinking",
-			"Atlassian",
-		]);
 	});
 });

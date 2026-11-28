@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
-	activityKindFromGroupKey,
-	getActivityKind,
-	getGroupKeyForTool,
 	getKindMeta,
+	getToolCategory,
 	setContributedToolCategories,
 	soloRowHidesItself,
 	type ActivityKind,
@@ -77,20 +75,8 @@ describe("contributed categories", () => {
 			]),
 		);
 
-		expect(getActivityKind(call("desktop_acme_ping"))).toBe("web");
-		expect(getGroupKeyForTool("desktop_acme_ping")).toBe("group-web");
-		expect(getActivityKind(call("read"))).toBe("reading");
-	});
-});
-
-describe("group keys", () => {
-	it("maps keys back to kinds", () => {
-		expect(activityKindFromGroupKey("group-mcp-github")).toBe("mcp:github");
-		expect(activityKindFromGroupKey("group-mcp-")).toBeUndefined();
-		expect(activityKindFromGroupKey("group-nonsense")).toBeUndefined();
-		expect(activityKindFromGroupKey("activity")).toBeUndefined();
-		expect(getActivityKind({ type: "tool-call" })).toBe("tools");
-		expect(getActivityKind({ type: "data" })).toBeUndefined();
+		expect(getToolCategory("desktop_acme_ping")).toBe("web");
+		expect(getToolCategory("read")).toBe("reading");
 	});
 });
 

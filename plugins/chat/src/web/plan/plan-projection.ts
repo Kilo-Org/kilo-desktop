@@ -296,15 +296,6 @@ export const getPlanProjectionForMessage = (
 	messageId: string,
 ): PlanProjection | undefined => thread.byMessageId.get(messageId);
 
-export const findNewestPlanProjection = (
-	thread: PlanThreadProjection,
-): PlanProjection | undefined => thread.newest;
-
-export const findPlanProjectionByAnchorCallId = (
-	thread: PlanThreadProjection,
-	anchorCallId: string,
-): PlanProjection | undefined => thread.byAnchorCallId.get(anchorCallId);
-
 /**
  * The plan the tab should show: the snapshot the user opened, until a newer plan
  * than the one that was newest at open time finishes. Writing revisions never

@@ -1327,15 +1327,6 @@ importers:
       '@kilocode/client':
         specifier: 'catalog:'
         version: 0.0.0-v2-273(effect@4.1.0)
-      '@kilocode/schema':
-        specifier: 'catalog:'
-        version: 0.0.0-v2-273
-      '@lexical/history':
-        specifier: ^0.53.0
-        version: 0.53.0(typescript@7.0.2)
-      '@lexical/plain-text':
-        specifier: ^0.53.0
-        version: 0.53.0(typescript@7.0.2)
       '@lexical/react':
         specifier: ^0.53.0
         version: 0.53.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)

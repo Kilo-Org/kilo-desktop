@@ -1,10 +1,8 @@
-import { defaultRangeExtractor, useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import {
-	useEffect,
+	memo,
 	useLayoutEffect,
 	useRef,
 	useState,
-	type ComponentProps,
 	type FC,
 	type ReactNode,
 	type RefObject,
@@ -15,10 +13,7 @@ import {
 	MessageScrollerContent,
 	MessageScrollerItem,
 	MessageScrollerProvider,
-	useMessageScroller,
-	useMessageScrollerScrollable,
 } from "@kilo-desktop/ui/components/message-scroller";
-import { useStableCallback } from "@kilo-desktop/ui/hooks/use-stable";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { PlanThreadProjection } from "../plan/plan-projection";
@@ -42,39 +37,46 @@ import { TranscriptViewportContext, type TranscriptViewport } from "./transcript
 
 /*
  * The transcript: the shown chat's timeline rows from the window's
- * `ChatStore`, virtualized (TanStack Virtual) inside the pane's scroller.
- * Rows keep their identity while they show the same thing, so a streamed
- * token re-renders one row. The scroller is shadcn's `MessageScroller`, set
- * up as its docs describe for virtualization: its viewport is the
- * virtualizer's scroll element and the virtualizer owns the rows, so the
- * scroller owns following the live edge (`autoScroll`: it follows while the
- * reader is at the end, the reader's own scrolling releases it) and the
- * jump-to-end control, while the transcript keeps the per-row work the
- * scroller does only for its own items: holding the first shown row when
- * older ones are prepended, and jumping to a turn. While the find bar
- * searches every row renders, so the browser's find sees the whole loaded
- * transcript.
+ * `ChatStore`, in shadcn's `MessageScroller` as its docs set it up. Every
+ * turn is one `MessageScrollerItem` (its `messageId` is the turn id) that
+ * is a direct child of the content, and a turn opened by a prompt is a
+ * `scrollAnchor`. The scroller then owns every scroll behavior: a new turn
+ * settles near the top with a peek of the one before and stays there while
+ * its reply streams in below (it never follows the live edge), a saved chat
+ * reopens at its last prompt, older history shows
+ * above without moving the reader, and jumps go to a turn by id. Rows keep
+ * their identity while they show the same thing, so a streamed token
+ * re-renders one row. Every turn is a real item (no virtualization: it
+ * would hide them from the scroller); older turns are built as the reader
+ * nears them (`useBuiltTurns`).
  */
 
-const ESTIMATED_ROW_HEIGHT = 96;
-const OVERSCAN = 8;
+const NO_GROUPS: readonly TranscriptGroup[] = [];
 
-const NO_ITEMS: readonly TranscriptItem[] = [];
+/** One `MessageScrollerItem`: a turn's items, or a marker between turns. */
+interface TranscriptGroup {
+	/** The item's `messageId`: the turn id, or a marker's own key. */
+	readonly id: string;
+	readonly turnId: string;
+	/** A prompt opens it, so it starts a new exchange. */
+	readonly anchor: boolean;
+	readonly items: readonly TranscriptItem[];
+}
 
 interface TranscriptModel {
-	readonly items: readonly TranscriptItem[];
+	readonly groups: readonly TranscriptGroup[];
 	readonly scopes: ReadonlyMap<string, TurnScope>;
 	readonly firstTurnId: string | undefined;
-	readonly outboxCount: number;
 }
 
 const isTurnRow = (row: TimelineRow) => row.type !== "Compaction" && row.type !== "TurnDivider";
+const isTurnItem = (item: TranscriptItem) =>
+	item.type !== "Compaction" && item.type !== "TurnDivider";
 
 const EMPTY_MODEL: TranscriptModel = {
-	items: NO_ITEMS,
+	groups: NO_GROUPS,
 	scopes: new Map(),
 	firstTurnId: undefined,
-	outboxCount: 0,
 };
 
 interface ModelInput {
@@ -85,10 +87,46 @@ interface ModelInput {
 	readonly hasActiveSubagents: boolean;
 }
 
+const sameItems = (a: readonly TranscriptItem[], b: readonly TranscriptItem[]) =>
+	a.length === b.length && a.every((item, index) => item === b[index]);
+
+/** Splits items into scroller items, reusing a previous group while it holds the same items. */
+function groupItems(
+	items: readonly TranscriptItem[],
+	previous: ReadonlyMap<string, TranscriptGroup>,
+): readonly TranscriptGroup[] {
+	const groups: TranscriptGroup[] = [];
+	let index = 0;
+	while (index < items.length) {
+		const first = items[index]!;
+		const slice: TranscriptItem[] = [first];
+		index += 1;
+		if (isTurnItem(first)) {
+			while (
+				index < items.length &&
+				isTurnItem(items[index]!) &&
+				items[index]!.turnId === first.turnId
+			) {
+				slice.push(items[index]!);
+				index += 1;
+			}
+		}
+		const id = isTurnItem(first) ? first.turnId : first.key;
+		const anchor = first.type === "UserMessage";
+		const before = previous.get(id);
+		groups.push(
+			before && before.anchor === anchor && sameItems(before.items, slice)
+				? before
+				: { id, turnId: first.turnId, anchor, items: slice },
+		);
+	}
+	return groups;
+}
+
 /**
  * Builds a transcript's model from each input, reusing the previous build's
- * rows, items and turn scopes where they show the same thing; one per
- * mounted transcript.
+ * rows, items, groups and turn scopes where they show the same thing; one
+ * per mounted transcript.
  */
 class TranscriptModelBuilder {
 	#rows: readonly TimelineRow[] | undefined;
@@ -143,12 +181,14 @@ class TranscriptModelBuilder {
 					: { turnId: item.turnId, live, latest },
 			);
 		}
-		this.#model = { items, scopes, firstTurnId, outboxCount: session.outbox.length };
+		const previousGroups = new Map<string, TranscriptGroup>();
+		for (const group of this.#model?.groups ?? NO_GROUPS) previousGroups.set(group.id, group);
+		this.#model = { groups: groupItems(items, previousGroups), scopes, firstTurnId };
 		return this.#model;
 	}
 }
 
-/** The transcript items for the session, rebuilt on each change while reusing unchanged ones. */
+/** The transcript model for the session, rebuilt on each change while reusing unchanged parts. */
 function useTranscriptModel(sessionId: string | undefined): TranscriptModel {
 	const [builder] = useState(() => new TranscriptModelBuilder());
 	return builder.build({
@@ -160,108 +200,51 @@ function useTranscriptModel(sessionId: string | undefined): TranscriptModel {
 	});
 }
 
-interface ScrollAnchor {
-	readonly key: string;
-	readonly offset: number;
-}
-
-/** Keeps the first row in view where it was when older rows are shown above it. */
-function usePreserveOnPrepend(
-	viewportRef: RefObject<HTMLDivElement | null>,
-	virtualizer: Virtualizer<HTMLDivElement, Element>,
-	items: readonly TranscriptItem[],
-	following: () => boolean,
-) {
-	const anchor = useRef<ScrollAnchor | null>(null);
-	const firstKey = useRef<string | undefined>(items[0]?.key);
+/** The viewport element and its height, for the views docked to it. */
+function useViewportSize(viewportRef: RefObject<HTMLDivElement | null>): TranscriptViewport {
+	const [height, setHeight] = useState(0);
+	const [element, setElement] = useState<HTMLDivElement | null>(null);
 	useLayoutEffect(() => {
 		const viewport = viewportRef.current;
-		if (!viewport) return;
-		const record = () => {
-			const top = viewport.scrollTop;
-			const first = virtualizer.getVirtualItems().find((item) => item.end > top);
-			const item = first ? items[first.index] : undefined;
-			anchor.current = item && first ? { key: item.key, offset: first.start - top } : null;
-		};
-		viewport.addEventListener("scroll", record, { passive: true });
-		return () => viewport.removeEventListener("scroll", record);
-	}, [items, viewportRef, virtualizer]);
-	useLayoutEffect(() => {
-		const previousFirst = firstKey.current;
-		firstKey.current = items[0]?.key;
-		const held = anchor.current;
-		const viewport = viewportRef.current;
-		if (!held || !viewport || following() || previousFirst === items[0]?.key) return;
-		const index = items.findIndex((item) => item.key === held.key);
-		if (index <= 0) return;
-		const start = virtualizer.getOffsetForIndex(index, "start")?.[0];
-		if (start !== undefined) viewport.scrollTop = start - held.offset;
-	}, [following, items, viewportRef, virtualizer]);
-}
-
-/** Follows the end again when the person sends a prompt from this window. */
-function useFollowOnSend(outboxCount: number, scrollToEnd: (behavior?: ScrollBehavior) => void) {
-	const seen = useRef(outboxCount);
-	useEffect(() => {
-		const grew = outboxCount > seen.current;
-		seen.current = outboxCount;
-		if (grew) scrollToEnd("smooth");
-	}, [outboxCount, scrollToEnd]);
-}
-
-/**
- * Holds the view on the end while it follows, in the same frame the rows
- * grow. The scroller follows too, but a frame later (it reacts to its
- * content's resize in an animation frame), so each streamed token painted
- * once with the end below the fold before the scroller caught up, and the
- * scrollbar flickered with it. A reader's upward scroll releases the hold
- * until they are back at the end; the scroller's `following` covers jumps.
- */
-function useStickToEnd(
-	viewportRef: RefObject<HTMLDivElement | null>,
-	following: () => boolean,
-): () => void {
-	const pinned = useRef(true);
-	useLayoutEffect(() => {
-		const viewport = viewportRef.current;
-		if (!viewport) return;
-		let lastTop = viewport.scrollTop;
-		let lastHeight = viewport.scrollHeight;
-		const onScroll = () => {
-			const atEnd = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1;
-			if (atEnd) pinned.current = true;
-			else if (viewport.scrollTop < lastTop && viewport.scrollHeight === lastHeight) {
-				pinned.current = false;
-			}
-			lastTop = viewport.scrollTop;
-			lastHeight = viewport.scrollHeight;
-		};
-		viewport.addEventListener("scroll", onScroll, { passive: true });
-		return () => viewport.removeEventListener("scroll", onScroll);
+		setElement(viewport);
+		if (!viewport || typeof ResizeObserver === "undefined") return;
+		const publish = () => setHeight(viewport.clientHeight);
+		publish();
+		const observer = new ResizeObserver(publish);
+		observer.observe(viewport);
+		return () => observer.disconnect();
 	}, [viewportRef]);
-	return useStableCallback(() => {
-		const viewport = viewportRef.current;
-		if (!viewport || !pinned.current || !following()) return;
-		const end = viewport.scrollHeight - viewport.clientHeight;
-		if (end - viewport.scrollTop > 0.5) viewport.scrollTop = end;
-	});
+	return { element, height };
 }
 
 interface TranscriptProps {
 	/** The `MessageScrollerViewport` the caller renders `body` in. */
 	viewportRef: RefObject<HTMLDivElement | null>;
-	header?: ReactNode;
-	/** After the rows, inside the scroller's content (the composer inset). */
-	footer?: ReactNode;
-	children: (viewport: TranscriptViewport, body: ReactNode) => ReactNode;
+	/** For the scroller's content, such as padding the docked composer covers. */
+	contentClassName?: string;
+	children: (body: ReactNode) => ReactNode;
 }
 
 /**
  * The shown chat's transcript inside `viewportRef`'s scroller: `children`
- * place `body` in a `MessageScrollerViewport`.
+ * place `body` in a `MessageScrollerViewport` within a `MessageScroller`.
  */
+/**
+ * How much shows above a settled prompt: the divider (40px with its row
+ * spacing), the turn above's action-bar row (46px, its buttons hidden once
+ * it isn't the latest turn), its last line of answer (37px) and the
+ * transcript's top fade (24px), so that line shows clear of the fade.
+ */
+const TURN_PEEK = 148;
+
 export const Transcript: FC<TranscriptProps> = (props) => (
-	<MessageScrollerProvider autoScroll defaultScrollPosition="end">
+	// No `autoScroll`: with it, the scroller drops a turn's anchor and follows
+	// the live edge as soon as the reply fills the viewport, so the reader
+	// loses the top of the answer while it streams. Without it the turn stays
+	// where it settled and the reply streams in below, behind the jump button.
+	// The default 64px peek showed only the divider and the turn above's
+	// hidden action bar: blank space (see `TURN_PEEK`).
+	<MessageScrollerProvider defaultScrollPosition="last-anchor" scrollPreviousItemPeek={TURN_PEEK}>
 		<TranscriptBody {...props} />
 	</MessageScrollerProvider>
 );
@@ -282,169 +265,340 @@ function rowSpacing(item: TranscriptItem): string {
 	}
 }
 
-const toScrollBehavior = (behavior: ScrollBehavior): ScrollBehavior =>
-	behavior === "instant" ? "auto" : behavior;
+/**
+ * Where the turns the scroller measures start: the last prompt's turn and
+ * everything after it (it places a new or reopened turn from their real
+ * height), the divider above it, and the turn above that, whose end shows
+ * in the peek. These are always built and laid out: a turn left to
+ * `content-visibility: auto` keeps its estimated size until the browser
+ * finds it on screen, so the peek showed a blank estimate that then snapped
+ * to the turn's real size.
+ */
+function measuredFrom(groups: readonly TranscriptGroup[]): number {
+	const lastAnchor = groups.findLastIndex((group) => group.anchor);
+	return Math.max(0, (lastAnchor < 0 ? groups.length - 1 : lastAnchor) - 2);
+}
 
-const TranscriptBody: FC<TranscriptProps> = ({ viewportRef, header, footer, children }) => {
-	"use no memo"; // useVirtualizer mutates one instance in place; memoized readers would show stale rows.
-	const sessionId = useChatSessionId();
-	const { items, scopes, firstTurnId, outboxCount } = useTranscriptModel(sessionId);
-	const finding = useFindScopeOpen();
-	const scroller = useMessageScroller();
-	const atEnd = !useMessageScrollerScrollable().end;
-	const atEndRef = useRef(atEnd);
-	useLayoutEffect(() => {
-		atEndRef.current = atEnd;
-	}, [atEnd]);
-	const following = useStableCallback(() => atEndRef.current);
-	const scrollToEnd = useStableCallback((behavior: ScrollBehavior = "auto") => {
-		scroller.scrollToEnd({ behavior: toScrollBehavior(behavior) });
-	});
-	const stickToEnd = useStickToEnd(viewportRef, following);
-	const [height, setHeight] = useState(0);
-	const [element, setElement] = useState<HTMLDivElement | null>(null);
-	// TanStack Virtual in a component that opts out of React Compiler with "use no memo" above.
-	// react-doctor-disable-next-line react-hooks-js/incompatible-library
-	const virtualizer = useVirtualizer<HTMLDivElement, Element>({
-		count: items.length,
-		getScrollElement: () => viewportRef.current,
-		estimateSize: () => ESTIMATED_ROW_HEIGHT,
-		overscan: OVERSCAN,
-		getItemKey: (index) => items[index]?.key ?? index,
-		// The last row (the live turn's end) stays mounted, so its timers and
-		// disclosures keep running while the reader is scrolled away.
-		rangeExtractor: (range) => {
-			const indexes = defaultRangeExtractor(range);
-			const last = range.count - 1;
-			return last >= 0 && !indexes.includes(last) ? [...indexes, last] : indexes;
-		},
-		enabled: !finding,
-		// Row positions and the total height are written as rows resize, in the
-		// frame they resize, rather than in a later render.
-		directDomUpdates: true,
-		onChange: stickToEnd,
-	});
-	// New rows render before they are measured; hold the end through that too.
-	useLayoutEffect(() => {
-		if (!finding) stickToEnd();
-	});
-	usePreserveOnPrepend(viewportRef, virtualizer, items, following);
-	useFollowOnSend(outboxCount, scrollToEnd);
-	useLayoutEffect(() => {
-		const viewport = viewportRef.current;
-		setElement(viewport);
-		if (!viewport || typeof ResizeObserver === "undefined") return;
-		const publish = () => setHeight(viewport.clientHeight);
-		publish();
-		const observer = new ResizeObserver(publish);
-		observer.observe(viewport);
-		return () => observer.disconnect();
-	}, [viewportRef]);
+/** A row's height before its turn is built: the old virtualizer's estimate. */
+const ESTIMATED_ROW_HEIGHT = 96;
 
-	// A jump goes through the scroller (`scrollToMessage` on the turn's first
-	// row, a `MessageScrollerItem`), which releases its follow. A row the
-	// virtualizer hasn't mounted is scrolled into range first, with the follow
-	// released (`scrollToStart` frees it) so a growing end can't pull the
-	// view back before the row mounts.
-	const scrollToTurn = (turnId: string, behavior: ScrollBehavior = "smooth") => {
-		const index = items.findIndex((item) => item.turnId === turnId);
-		if (index < 0) return false;
-		const options = { align: "start", behavior: toScrollBehavior(behavior) } as const;
-		if (scroller.scrollToMessage(turnId, options)) return true;
-		if (finding) return false;
-		scroller.scrollToStart({ behavior: "auto" });
-		virtualizer.scrollToIndex(index, { align: "start" });
-		requestAnimationFrame(() => {
-			scroller.scrollToMessage(turnId, { ...options, behavior: "auto" });
-		});
-		return true;
-	};
+/** How far past the viewport, above and below, a turn is built ahead of the reader. */
+const BUILD_MARGIN = "100% 0px";
 
-	const firstRowOfTurn = new Set<number>();
-	{
-		let previousTurn: string | undefined;
-		items.forEach((item, index) => {
-			if (item.turnId !== previousTurn) firstRowOfTurn.add(index);
-			previousTurn = item.turnId;
-		});
+const NO_BUILT: ReadonlySet<string> = new Set();
+
+/**
+ * The older turns built so far in the shown chat. A turn before
+ * `measuredFrom` mounts as an empty item of its estimated height, and is
+ * built once it comes within `BUILD_MARGIN` of the viewport, then stays
+ * built. Opening a long chat or showing its whole history then mounts only
+ * what is near the reader; a turn's estimate turns into its real height as
+ * it is built, ahead of the reader, and the browser's scroll anchoring
+ * holds the view while one above it grows. One observer serves every turn.
+ */
+function useBuiltTurns(sessionId: string | undefined, viewport: HTMLDivElement | null) {
+	const [built, setBuilt] = useState<{ session: string | undefined; ids: ReadonlySet<string> }>({
+		session: sessionId,
+		ids: NO_BUILT,
+	});
+	const [observer] = useState(
+		() =>
+			new NearViewportObserver((near) =>
+				setBuilt((previous) => ({
+					session: previous.session,
+					ids: new Set([...previous.ids, ...near]),
+				})),
+			),
+	);
+	useLayoutEffect(() => (viewport ? observer.attach(viewport) : undefined), [observer, viewport]);
+	if (built.session !== sessionId) setBuilt({ session: sessionId, ids: NO_BUILT });
+	const ids = built.session === sessionId ? built.ids : NO_BUILT;
+	// Without an observer (tests without one) nothing waits to be built.
+	const everything = typeof IntersectionObserver === "undefined";
+	return { isBuilt: (id: string) => everything || ids.has(id), observer };
+}
+
+/**
+ * Reports items (by `data-message-id`) that come within `BUILD_MARGIN` of
+ * the viewport, once each. Items register before the viewport is known and
+ * are observed once it is attached.
+ */
+class NearViewportObserver {
+	readonly #onNear: (ids: readonly string[]) => void;
+	readonly #elements = new Set<Element>();
+	#observer: IntersectionObserver | null = null;
+
+	constructor(onNear: (ids: readonly string[]) => void) {
+		this.#onNear = onNear;
 	}
 
-	/** A row's frame; a turn's first row is the scroller's item for jumps to the turn. */
-	const frame = (
-		key: string | number | bigint,
-		index: number,
-		item: TranscriptItem,
-		props: ComponentProps<"div">,
-	) =>
-		firstRowOfTurn.has(index) ? (
-			<MessageScrollerItem
-				key={String(key)}
-				{...props}
-				data-index={index}
-				messageId={item.turnId}
-				className={cn(
-					"[contain-intrinsic-size:none] [content-visibility:visible]",
-					props.className,
-				)}
-			>
-				{row(item)}
-			</MessageScrollerItem>
-		) : (
-			<div key={String(key)} {...props} data-index={index} data-message-id={item.turnId}>
-				{row(item)}
-			</div>
+	attach(root: HTMLElement): () => void {
+		if (typeof IntersectionObserver === "undefined") return () => undefined;
+		const observer = new IntersectionObserver(
+			(entries) => {
+				const near: string[] = [];
+				for (const entry of entries) {
+					const id = (entry.target as HTMLElement).dataset["messageId"];
+					if (!entry.isIntersecting || id === undefined) continue;
+					near.push(id);
+					this.unobserve(entry.target);
+				}
+				if (near.length > 0) this.#onNear(near);
+			},
+			{ root, rootMargin: BUILD_MARGIN },
 		);
+		this.#observer = observer;
+		for (const element of this.#elements) observer.observe(element);
+		return () => {
+			observer.disconnect();
+			if (this.#observer === observer) this.#observer = null;
+		};
+	}
 
-	const row = (item: TranscriptItem) => (
-		<TranscriptRow
-			item={item}
-			scope={scopes.get(item.turnId)!}
-			first={item.turnId === firstTurnId}
-		/>
-	);
+	observe(element: Element) {
+		this.#elements.add(element);
+		this.#observer?.observe(element);
+	}
 
-	const body = (
-		<MessageScrollerContent
-			data-slot="transcript-content"
-			className="h-auto min-h-0 gap-0"
-			aria-busy={[...scopes.values()].some((scope) => scope.live) || undefined}
-		>
-			{header}
-			<OlderHistoryStatus showAll={finding} />
-			{finding ? (
-				<div data-slot="transcript-rows" className="flex flex-col">
-					{items.map((item, index) =>
-						frame(item.key, index, item, { className: rowSpacing(item) }),
-					)}
-				</div>
-			) : (
-				<div data-slot="transcript-rows" className="relative w-full" ref={virtualizer.containerRef}>
-					{virtualizer.getVirtualItems().map((virtual) => {
-						const item = items[virtual.index];
-						if (!item) return null;
-						return frame(virtual.key, virtual.index, item, {
-							ref: virtualizer.measureElement,
-							className: cn("absolute top-0 left-0 w-full", rowSpacing(item)),
-						});
-					})}
-				</div>
-			)}
-			{footer}
-		</MessageScrollerContent>
-	);
+	unobserve(element: Element) {
+		this.#elements.delete(element);
+		this.#observer?.unobserve(element);
+	}
+}
 
-	const viewport: TranscriptViewport = {
-		element,
-		height,
-		scrollToTurn,
-		scrollToEnd,
-		atEnd,
+/**
+ * Keeps the scroller's anchor spacer exactly as tall as the current scroll
+ * position needs, within the frame its turns resize in. The scroller sizes
+ * the spacer below a held turn so its prompt can sit at the top, but fixes
+ * it up a frame late (its resize observer waits for an animation frame):
+ * when a turn shrinks (a thought folding away), the browser first clamps
+ * the scroll position to the shorter content, and that frame paints the
+ * held turn pushed down with the one above in view. This observer runs
+ * before paint, grows the spacer back and restores the position, so the
+ * scroller's own fix-up finds nothing to change. A layout forced earlier in
+ * the frame reports the clamp as a scroll event first, which is restored
+ * the same way. It restores only while the scroller holds the latest
+ * prompt: from each new prompt until the reader scrolls (wheel, touch,
+ * keys, a scrollbar press) or presses the jump-to-end button.
+ * After that, shorter content just leaves the reader at the new end;
+ * restoring would grow a gap below it. It also trims the spacer as turns
+ * grow, which the scroller stops doing once the reader scrolls, so no empty
+ * room stays below a finished reply. Trimming only removes room below the
+ * view, so it never moves it.
+ * Turns are observed, not the content, which the spacer itself resizes.
+ */
+function useSteadySpacer(viewport: HTMLDivElement | null) {
+	useLayoutEffect(() => {
+		const content = viewport?.querySelector<HTMLElement>('[data-slot="transcript-content"]');
+		const spacer = content?.querySelector<HTMLElement>("[data-message-scroller-spacer]");
+		if (!viewport || !content || !spacer || typeof ResizeObserver === "undefined") return;
+		return keepSpacerSteady(viewport, content, spacer);
+	}, [viewport]);
+}
+
+/** Runs `useSteadySpacer`'s work on the scroller's elements; returns its cleanup. */
+function keepSpacerSteady(
+	viewport: HTMLElement,
+	content: HTMLElement,
+	spacer: HTMLElement,
+): () => void {
+	let position = viewport.scrollTop;
+	// Whether the scroller holds the latest prompt: from a new prompt (or
+	// opening at one) until the reader scrolls or jumps to the end.
+	let holding = true;
+	/** The browser pulled the position up because a held turn got shorter. */
+	const wasClamped = () =>
+		holding &&
+		viewport.scrollTop < position - 1 &&
+		viewport.scrollTop >= viewport.scrollHeight - viewport.clientHeight - 1;
+	const setSpacer = (height: number) => {
+		spacer.style.height = `${height}px`;
+		spacer.hidden = height === 0;
+		if (height === 0) spacer.style.marginTop = "";
 	};
+	const steady = () => {
+		const current = spacer.hidden ? 0 : spacer.offsetHeight;
+		const clamped = wasClamped();
+		const target = clamped ? position : viewport.scrollTop;
+		const needed = Math.max(
+			0,
+			Math.ceil(target + viewport.clientHeight - (viewport.scrollHeight - current)),
+		);
+		// Grown only to restore a clamped held turn. Otherwise only trimmed: the
+		// scroll position can read a fraction past the end (fractional device
+		// pixels), so growing to "needed" added a pixel at every scroll end and
+		// ratcheted the view up, a growing gap below it.
+		if (clamped ? needed > current : needed < current) setSpacer(needed);
+		if (clamped) viewport.scrollTop = target;
+		position = viewport.scrollTop;
+	};
+	const onScroll = () => {
+		// A layout forced before this frame's resize observers clamps the
+		// position and reports it here first: restore it before paint.
+		if (wasClamped()) {
+			steady();
+			return;
+		}
+		position = viewport.scrollTop;
+	};
+	const resized = new ResizeObserver(steady);
+	const observeTurns = () => {
+		for (const child of content.children) if (child !== spacer) resized.observe(child);
+	};
+	observeTurns();
+	const added = new MutationObserver((records) => {
+		observeTurns();
+		const prompted = records.some((record) =>
+			[...record.addedNodes].some(
+				(node) => node instanceof HTMLElement && node.dataset["scrollAnchor"] === "true",
+			),
+		);
+		if (prompted) holding = true;
+	});
+	added.observe(content, { childList: true });
+	const onIntent = () => {
+		holding = false;
+	};
+	/**
+	 * A press on the viewport itself is its scrollbar (or bare gutter). The
+	 * scroller lets go of a held turn only on wheel, touch or keys, so a
+	 * scrollbar drag left it holding: the next resize scrolled back to the
+	 * prompt and regrew the spacer. A wheel event with no delta is its own
+	 * signal that the reader took over, and scrolls nothing.
+	 */
+	const onScrollbarPress = (event: PointerEvent) => {
+		if (event.target !== viewport) return;
+		holding = false;
+		viewport.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+	};
+	/** A press on this transcript's jump button (it may be portaled out of the scroller). */
+	const onPress = (event: PointerEvent) => {
+		// The scroller button's own attributes: a wrapper (a tooltip trigger) may replace its data-slot.
+		const button = (event.target as Element | null)?.closest('[data-direction="end"][data-active]');
+		if (!button) return;
+		const mine =
+			viewport.parentElement?.contains(button) ||
+			button.closest('[data-slot="thread-root"]')?.contains(viewport);
+		if (mine) holding = false;
+	};
+	const listeners = new AbortController();
+	const options = { passive: true, signal: listeners.signal };
+	viewport.addEventListener("wheel", onIntent, options);
+	viewport.addEventListener("touchmove", onIntent, options);
+	viewport.addEventListener("keydown", onIntent, options);
+	viewport.addEventListener("pointerdown", onScrollbarPress, options);
+	viewport.addEventListener("scroll", onScroll, options);
+	document.addEventListener("pointerdown", onPress, { capture: true, signal: listeners.signal });
+	return () => {
+		listeners.abort();
+		resized.disconnect();
+		added.disconnect();
+	};
+}
+
+/** One scroller item: a turn's rows under its scope, or a marker between turns. */
+const TranscriptTurn = memo(function TranscriptTurn({
+	group,
+	scope,
+	first,
+	measured: measuredNow,
+	built: builtNow,
+	observer,
+}: {
+	group: TranscriptGroup;
+	scope: TurnScope;
+	first: boolean;
+	/** Laid out even off screen (see `measuredFrom`). */
+	measured: boolean;
+	/** Its rows are mounted (see `useBuiltTurns`). */
+	built: boolean;
+	/** Reports when an unbuilt turn nears the viewport. */
+	observer: NearViewportObserver;
+}) {
+	// Once built or laid out, a turn stays so: a new prompt moves the measured
+	// boundary past the turns above it, and tearing those down to placeholders
+	// (or to an estimated size) flashes them while the scroller anchors the new one.
+	const [stayBuilt, setStayBuilt] = useState(builtNow);
+	const [stayMeasured, setStayMeasured] = useState(measuredNow);
+	if (builtNow && !stayBuilt) setStayBuilt(true);
+	if (measuredNow && !stayMeasured) setStayMeasured(true);
+	const built = builtNow || stayBuilt;
+	const measured = measuredNow || stayMeasured;
+	const ref = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		const element = ref.current;
+		if (built || !element) return;
+		observer.observe(element);
+		return () => observer.unobserve(element);
+	}, [built, observer]);
+	const estimate = group.items.length * ESTIMATED_ROW_HEIGHT;
+	return (
+		<MessageScrollerItem
+			ref={ref}
+			messageId={group.id}
+			scrollAnchor={group.anchor}
+			className={measured ? "[content-visibility:visible]" : undefined}
+			// An older turn not painted yet measures as its estimate, built or not.
+			style={
+				measured
+					? undefined
+					: {
+							containIntrinsicSize: `auto ${estimate}px`,
+							minHeight: built ? undefined : estimate,
+						}
+			}
+		>
+			{built
+				? group.items.map((item) => (
+						<div key={item.key} className={rowSpacing(item)}>
+							<TranscriptRow item={item} scope={scope} first={first} />
+						</div>
+					))
+				: null}
+		</MessageScrollerItem>
+	);
+});
+
+const TranscriptBody: FC<TranscriptProps> = ({ viewportRef, contentClassName, children }) => {
+	const sessionId = useChatSessionId();
+	const { groups, scopes, firstTurnId } = useTranscriptModel(sessionId);
+	const finding = useFindScopeOpen();
+	const viewport = useViewportSize(viewportRef);
+	const live = [...scopes.values()].some((scope) => scope.live);
+	const measured = measuredFrom(groups);
+	const { isBuilt, observer } = useBuiltTurns(sessionId, viewport.element);
+	useSteadySpacer(viewport.element);
+
+	// Older history sits above the content, not in it: every child of the
+	// content is a turn the scroller measures, anchors and keeps in place.
+	const body = (
+		<>
+			<OlderHistoryStatus showAll={finding} />
+			<MessageScrollerContent
+				data-slot="transcript-content"
+				className={cn("h-auto min-h-0 gap-0", contentClassName)}
+				aria-busy={live || undefined}
+			>
+				{groups.map((group, index) => (
+					<TranscriptTurn
+						key={group.id}
+						group={group}
+						scope={scopes.get(group.turnId)!}
+						first={group.turnId === firstTurnId}
+						measured={index >= measured}
+						// While the find bar searches, every turn is built so find sees them all.
+						built={index >= measured || finding || isBuilt(group.id)}
+						observer={observer}
+					/>
+				))}
+			</MessageScrollerContent>
+		</>
+	);
 
 	return (
 		<TranscriptViewportContext.Provider value={viewport}>
 			<DisclosureMemoryProvider>
-				<LiveTurnsProvider>{children(viewport, body)}</LiveTurnsProvider>
+				<LiveTurnsProvider>{children(body)}</LiveTurnsProvider>
 			</DisclosureMemoryProvider>
 		</TranscriptViewportContext.Provider>
 	);
@@ -454,12 +608,12 @@ const TranscriptBody: FC<TranscriptProps> = ({ viewportRef, header, footer, chil
  * For a `MessageScrollerViewport` holding a transcript. Important where it
  * replaces the viewport's own utility, which `cn` can't drop: its `contain`
  * would trap the rail's popovers, the docked composer is laid out for
- * gutters on both edges, and its scroll-driven bottom fade masks the
- * scrollbar too: following a streaming turn nudges the scroll position off
- * and back onto the end every frame, so the fade (and the thumb under it)
- * flickered. The dock's glass already covers the transcript's bottom edge.
+ * gutters on both edges, and the dock's glass already covers the
+ * transcript's bottom edge, so the scroll-driven bottom fade only masked
+ * the scrollbar under it.
  */
 export const TRANSCRIPT_VIEWPORT_CLASS = cn(
-	"relative flex size-auto flex-1 flex-col items-center overflow-x-hidden overflow-y-auto contain-none! [overflow-anchor:none]",
+	"relative flex size-auto flex-1 flex-col items-center overflow-x-hidden overflow-y-auto contain-none!",
 	"[scrollbar-gutter:stable_both-edges]! mask-none! animate-none!",
+	"outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
 );

@@ -571,6 +571,12 @@ function outboxRow(entry: OutboxEntry): TimelineRow {
 	};
 }
 
+const turnDivider = (turnId: string): TimelineRow => ({
+	type: "TurnDivider",
+	key: `divider:${turnId}`,
+	turnId,
+});
+
 /**
  * The transcript's rows. Pure: the same input gives equal rows, and with
  * `options.previous` every unchanged row (and the array, when nothing
@@ -595,9 +601,14 @@ export function buildTimelineRows(
 				status: block.message.status,
 			});
 		} else if (block.type === "outbox") {
+			// A pending prompt starts a turn: it shows the divider it will have once
+			// admitted (same key), so nothing is inserted above it when it is.
+			if (!first && block.entry.kind !== "compaction") {
+				rows.push(turnDivider(block.entry.clientId));
+			}
 			rows.push(outboxRow(block.entry));
 		} else {
-			if (!first) rows.push({ type: "TurnDivider", key: `divider:${block.id}`, turnId: block.id });
+			if (!first) rows.push(turnDivider(block.id));
 			const latest = block === latestTurn;
 			rows.push(
 				...turnRows(block, latest && input.running === true, latest, input.interactions, options),

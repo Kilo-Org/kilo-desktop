@@ -102,7 +102,7 @@ import {
 
 /*
  * One transcript item (a timeline row, or a turn's live header and end) as
- * the virtualized scroller renders it. Every row reads what it shows from
+ * the transcript's scroller renders it. Every row reads what it shows from
  * the window's `ChatStore` by id, so a streamed token re-renders only the
  * row whose part changed.
  */
@@ -304,12 +304,14 @@ const UserMessage = memo(function UserMessage({
 					<div
 						data-slot="user-action-bar"
 						className={cn(
-							"text-muted-foreground absolute right-0 bottom-0 flex justify-end gap-1 transition-opacity duration-200",
+							// Fades in, hides at once: when a new prompt is sent the scroller moves
+							// this turn up past the viewport's top, and a fade-out showed it going.
+							"text-muted-foreground absolute right-0 bottom-0 flex justify-end gap-1 transition-opacity duration-0",
 							pending
 								? "pointer-events-none opacity-0"
 								: revealOnHover
-									? "pointer-events-none opacity-0 group-focus-within/user-message:pointer-events-auto group-focus-within/user-message:opacity-100 group-hover/user-message:pointer-events-auto group-hover/user-message:opacity-100"
-									: "opacity-100",
+									? "pointer-events-none opacity-0 group-focus-within/user-message:pointer-events-auto group-focus-within/user-message:opacity-100 group-focus-within/user-message:duration-200 group-hover/user-message:pointer-events-auto group-hover/user-message:opacity-100 group-hover/user-message:duration-200"
+									: "opacity-100 duration-200",
 						)}
 					>
 						{pending ? null : (
@@ -428,8 +430,11 @@ const TurnEnd = memo(function TurnEnd({ item }: { item: TurnEndItem }) {
 					<div
 						data-slot="assistant-action-bar"
 						className={cn(
-							"text-muted-foreground -ms-1 flex gap-1 transition-opacity duration-200",
-							latest ? "opacity-100" : "opacity-0 focus-within:opacity-100 hover:opacity-100",
+							// Fades in, hides at once (see the user message's action bar).
+							"text-muted-foreground -ms-1 flex gap-1 transition-opacity duration-0",
+							latest
+								? "opacity-100 duration-200"
+								: "opacity-0 focus-within:opacity-100 focus-within:duration-200 hover:opacity-100 hover:duration-200",
 						)}
 					>
 						<CopyButton text={text} />

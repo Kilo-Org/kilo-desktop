@@ -2,7 +2,12 @@ import { ArrowDownIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type FC, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
-import { MessageScrollerViewport } from "@kilo-desktop/ui/components/message-scroller";
+import {
+	MessageScroller,
+	MessageScrollerButton,
+	MessageScrollerViewport,
+} from "@kilo-desktop/ui/components/message-scroller";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { ComposerHeader } from "../checkpoints/composer-header";
@@ -11,9 +16,7 @@ import { ComposerFooter } from "../composer/composer-footer";
 import { KiloComposerInteraction } from "../interactions/kilo-composer-interaction";
 import { useChatSessionId } from "../runtime/store/chat-session";
 import { ConversationMapRail } from "./conversation-map-rail";
-import { TooltipIconButton } from "./tooltip-icon-button";
 import { Transcript, TRANSCRIPT_VIEWPORT_CLASS } from "./transcript";
-import { useTranscriptViewport } from "./transcript-viewport";
 
 import "./composer.css";
 
@@ -131,19 +134,15 @@ export const Thread: FC = () => {
 		>
 			<Transcript
 				viewportRef={viewportRef}
-				footer={
-					<>
-						<div aria-hidden className="h-16 shrink-0" />
-						<div aria-hidden className="h-(--composer-inset) shrink-0" />
-					</>
-				}
+				// Room past the last turn for the docked composer, which floats over the scroller.
+				contentClassName="pb-[calc(4rem+var(--composer-inset,0px))]"
 			>
-				{(_viewport, body) => (
-					<>
+				{(body) => (
+					<MessageScroller className="flex-1">
 						<MessageScrollerViewport
 							ref={viewportRef}
 							data-slot="thread-viewport"
-							className={cn(TRANSCRIPT_VIEWPORT_CLASS, "outline-none")}
+							className={TRANSCRIPT_VIEWPORT_CLASS}
 						>
 							<div
 								aria-hidden
@@ -166,7 +165,7 @@ export const Thread: FC = () => {
 										data-slot="thread-dock"
 										className="pointer-events-auto relative flex w-full max-w-(--thread-max-width) flex-col gap-4 px-1 pb-1.5"
 									>
-										<ThreadScrollToBottom />
+										<ThreadScrollToEnd />
 										<div className="relative flex w-full flex-col">
 											<ComposerDockMask />
 											<ComposerHeader />
@@ -185,7 +184,7 @@ export const Thread: FC = () => {
 									dock,
 								)
 							: null}
-					</>
+					</MessageScroller>
 				)}
 			</Transcript>
 			<div
@@ -217,32 +216,25 @@ const ComposerCornerFills: FC = () => (
 	</>
 );
 
-// Long distances jump instead of gliding: the rows a long glide crosses
-// mount and are measured as it passes, and every height change restarts the
-// smooth scroll toward the new bottom, so it stutters all the way down.
-const SMOOTH_SCROLL_VIEWPORT_HEIGHTS = 1.5;
-
-const scrollToBottomBehavior = (viewport: HTMLElement | null): ScrollBehavior => {
-	if (!viewport) return "smooth";
-	const distance = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
-	return distance > viewport.clientHeight * SMOOTH_SCROLL_VIEWPORT_HEIGHTS ? "instant" : "smooth";
-};
-
-const ThreadScrollToBottom: FC = () => {
-	const { atEnd, element, scrollToEnd } = useTranscriptViewport();
-	return (
-		<TooltipIconButton
-			tooltip="Scroll to bottom"
-			variant="outline"
-			className="dark:border-border dark:bg-background dark:hover:bg-muted absolute -top-12 z-10 self-center rounded-full p-4 disabled:invisible"
-			data-qa-id="chat-scroll-to-bottom"
-			disabled={atEnd}
-			onClick={() => scrollToEnd(scrollToBottomBehavior(element))}
+/** The scroller's jump to the end, docked above the composer. */
+const ThreadScrollToEnd: FC = () => (
+	<Tooltip>
+		<TooltipTrigger
+			render={
+				<MessageScrollerButton
+					variant="outline"
+					size="icon-xs"
+					data-qa-id="chat-scroll-to-bottom"
+					className="-top-12 z-10 rounded-full p-4 data-[direction=end]:bottom-auto"
+				/>
+			}
 		>
 			<ArrowDownIcon />
-		</TooltipIconButton>
-	);
-};
+			<span className="sr-only">Scroll to bottom</span>
+		</TooltipTrigger>
+		<TooltipContent side="top">Scroll to bottom</TooltipContent>
+	</Tooltip>
+);
 
 /** A transcript without a composer (a subagent's), for the chat the `ChatSessionProvider` names. */
 export const ReadonlyThread: FC = () => {
@@ -254,16 +246,19 @@ export const ReadonlyThread: FC = () => {
 			data-qa-id="kilo-readonly-thread"
 		>
 			<Transcript viewportRef={viewportRef}>
-				{(_viewport, body) => (
-					<MessageScrollerViewport
-						ref={viewportRef}
-						data-slot="readonly-thread-viewport"
-						className={cn(TRANSCRIPT_VIEWPORT_CLASS, "outline-none")}
-					>
-						<div className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-1 pt-4">
-							{body}
-						</div>
-					</MessageScrollerViewport>
+				{(body) => (
+					<MessageScroller className="flex-1">
+						<MessageScrollerViewport
+							ref={viewportRef}
+							data-slot="readonly-thread-viewport"
+							className={TRANSCRIPT_VIEWPORT_CLASS}
+						>
+							<div className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-1 pt-4">
+								{body}
+							</div>
+						</MessageScrollerViewport>
+						<MessageScrollerButton />
+					</MessageScroller>
 				)}
 			</Transcript>
 		</div>

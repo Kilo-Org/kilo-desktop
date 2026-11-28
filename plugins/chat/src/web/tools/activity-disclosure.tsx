@@ -22,8 +22,8 @@ import {
 /*
  * React glue for the pure `disclosure-machine`: a disclosure's state lives
  * in the component, is fed what is live on every render, and is kept in the
- * thread's `DisclosureMemory` so a row the virtualized transcript unmounts
- * comes back as the reader left it. The machine's collapse effect is a timer
+ * thread's `DisclosureMemory` so a row the transcript remounts (it moves
+ * into its turn's fold as the turn settles) comes back as the reader left it. The machine's collapse effect is a timer
  * that exists exactly while `collapseAt` is set. Memory keeps a pending
  * collapse's wall-clock due time, so one that fell due while a row was
  * unmounted lands on remount.

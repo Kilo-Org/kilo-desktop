@@ -30,9 +30,8 @@ const SHELL_READY_TIMEOUT_MS = 10_000;
 
 /**
  * Last height each page reported, so a frame remounted for the same page (it
- * moves below the turn fold when the turn settles, or scrolls back into a
- * virtualized thread) opens at its real size instead of jumping from the
- * placeholder.
+ * moves below the turn fold when the turn settles) opens at its real size
+ * instead of jumping from the placeholder.
  */
 const reportedHeights = new Map<string, number>();
 const MAX_REPORTED_HEIGHTS = 500;

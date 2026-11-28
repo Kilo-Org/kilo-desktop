@@ -162,12 +162,12 @@ async function show(messages: SessionMessageInfo[], options: ShowOptions = {}) {
 		/** Applies v2 stream events to the chat. */
 		apply: (...events: Parameters<ChatStore["applyBatch"]>[0]) =>
 			act(() => store.applyBatch(events)),
-		/** Unmounts and remounts the rows, as the virtualized transcript does. */
+		/** Unmounts and remounts the rows, as the transcript does when a row moves. */
 		remount: () => {
 			revision += 1;
 			rerender(revision);
 		},
-		/** Unmounts the rows, as the virtualized transcript does for rows scrolled away. */
+		/** Unmounts the rows, as the transcript does when a row moves. */
 		unmount: () => rerender(null),
 	};
 }

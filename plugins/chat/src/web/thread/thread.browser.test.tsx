@@ -376,9 +376,10 @@ describe("the conversation map", () => {
 		]);
 		const viewport = document.querySelector<HTMLElement>('[data-slot="thread-viewport"]')!;
 		const first = () => viewport.querySelector<HTMLElement>('[data-message-id="msg_1"]')!;
+		// The chat opens at its last prompt, its first turn's start scrolled away.
 		await vi.waitFor(() =>
-			expect(first().getBoundingClientRect().bottom).toBeLessThan(
-				viewport.getBoundingClientRect().top,
+			expect(first().getBoundingClientRect().top).toBeLessThan(
+				viewport.getBoundingClientRect().top - 100,
 			),
 		);
 

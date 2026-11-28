@@ -230,7 +230,7 @@ function AgentPane({
 				inert={forkPhase !== null}
 				aria-busy={forkPhase !== null}
 				className="flex min-h-0 flex-1 flex-col"
-				searchRootSelector='[data-slot="transcript-rows"]'
+				searchRootSelector='[data-slot="transcript-content"]'
 				qaPrefix="chat-find"
 				placeholder="Find in transcript"
 			>

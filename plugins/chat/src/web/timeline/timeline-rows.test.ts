@@ -544,14 +544,19 @@ describe("buildTimelineRows: turns", () => {
 		expect(outline(result)).toEqual([
 			"user msg_u1",
 			"text msg_a#0",
+			"divider",
 			"pending prompt msg_late",
 			"compaction msg_cmp failed-to-send",
 		]);
-		// A prompt is sent with its client id as its message id, so its row keeps its key once admitted.
+		// A prompt is sent with its client id as its message id, so its row and the divider above it
+		// keep their keys once admitted: nothing is inserted above the sent prompt.
 		const admitted = rows([prompt, answer, user("msg_late")]);
-		expect(
-			admitted.find((row) => row.type === "UserMessage" && row.messageID === "msg_late")?.key,
-		).toBe(result.find((row) => row.type === "UserMessage" && row.messageID === "msg_late")?.key);
+		const keysOf = (shown: readonly TimelineRow[]) =>
+			shown
+				.filter((row) => row.turnId === "msg_late")
+				.filter((row) => row.type === "UserMessage" || row.type === "TurnDivider")
+				.map((row) => row.key);
+		expect(keysOf(admitted)).toEqual(keysOf(result));
 	});
 });
 

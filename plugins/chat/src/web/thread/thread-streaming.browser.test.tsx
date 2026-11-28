@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 
 import { chatPaneObject } from "../../contracts";
 import { agentPane, chatSummary } from "../../test/chat-host";
@@ -40,8 +40,7 @@ async function openStreamingChat() {
 	server.replies.push((turn) => {
 		live = turn;
 	});
-	// Prompted from another client, as v1's test had the server deliver it: a
-	// prompt sent from this composer would scroll its turn to the top instead.
+	// Prompted from another client: it anchors near the top like one sent here.
 	const { username, password } = server.connection;
 	await server.fetch(`${KILO2_BASE_URL}/api/session/ses_a/prompt`, {
 		method: "POST",
@@ -79,51 +78,45 @@ async function openStreamingChat() {
 			await nextFrame();
 		}
 	};
-	await stream(40);
-	await vi.waitFor(() => expect(distanceFromBottom()).toBeLessThan(2));
 	return { stream };
 }
 
-describe("following a streamed reply", () => {
-	it("follows the reply while the reader stays at the bottom", async () => {
+const promptTop = () => {
+	const prompt = [...viewport().querySelectorAll<HTMLElement>('[data-scroll-anchor="true"]')].at(
+		-1,
+	)!;
+	return prompt.getBoundingClientRect().top - viewport().getBoundingClientRect().top;
+};
+
+describe("a streamed reply", () => {
+	it("streams in below its turn, which holds near the top instead of following the live edge", async () => {
 		const { stream } = await openStreamingChat();
+		await vi.waitFor(() => expect(promptTop()).toBeLessThan(170));
+		const settled = promptTop();
 
-		await stream(40);
+		await stream(120);
+		for (let frame = 0; frame < 5; frame += 1) await nextFrame();
 
-		await vi.waitFor(() => expect(distanceFromBottom()).toBeLessThan(2));
+		expect(distanceFromBottom()).toBeGreaterThan(200);
+		expect(promptTop()).toBeCloseTo(settled, -1);
+		await expect
+			.element(page.getByTestId("chat-scroll-to-bottom"))
+			.toHaveAttribute("data-active", "true");
 	});
 
-	it("stops following once the reader scrolls up, while tokens keep arriving", async () => {
+	it("keeps the last message clear of the docked composer at the end", async () => {
 		const { stream } = await openStreamingChat();
+		await stream(120);
 
-		await Promise.all([userEvent.wheel(viewport(), { direction: "up", times: 6 }), stream(30)]);
-		const away = distanceFromBottom();
-		await stream(60);
+		await page.getByTestId("chat-scroll-to-bottom").click();
 
-		expect(away).toBeGreaterThan(400);
-		expect(distanceFromBottom()).toBeGreaterThanOrEqual(away);
-	});
-
-	it("keeps the last message clear of the docked composer", async () => {
-		const { stream } = await openStreamingChat();
-		await stream(40);
 		const composer = document.querySelector<HTMLElement>("[data-qa-id='kilo-composer-dock']")!;
 		const lastMessage = [...document.querySelectorAll<HTMLElement>("[data-message-id]")].at(-1)!;
-
-		await vi.waitFor(() =>
+		await vi.waitFor(() => {
+			expect(distanceFromBottom()).toBeLessThan(2);
 			expect(lastMessage.getBoundingClientRect().bottom).toBeLessThanOrEqual(
 				composer.getBoundingClientRect().top,
-			),
-		);
-	});
-
-	it("stops following after a scroll up shorter than the docked composer", async () => {
-		const { stream } = await openStreamingChat();
-		const footer = document.querySelector<HTMLElement>('[data-slot="thread-dock"]')!;
-
-		await userEvent.wheel(viewport(), { delta: { y: -footer.offsetHeight / 2 } });
-		await stream(40);
-
-		expect(distanceFromBottom()).toBeGreaterThan(footer.offsetHeight / 4);
+			);
+		});
 	});
 });

@@ -37,9 +37,9 @@ fork remains.
   phase are pure machines.
 - **UI on shadcn AI Elements.** Transcript rows, attachments and the composer
   chrome are built on shadcn components copied into `packages/ui` (`Trace`,
-  `Message`, `Attachment`, `MessageScroller`, `PromptInput`), virtualized with
-  `@tanstack/react-virtual`. The composer is kilo.chat's own Lexical editor
-  with a typeahead menu, and markdown renders with `@pierre/words`.
+  `Message`, `Attachment`, `MessageScroller`, `PromptInput`). The composer
+  is kilo.chat's own Lexical editor with a typeahead menu, and markdown
+  renders with `@pierre/words`.
 - **Contracts unchanged** for contributing plugins, except
   `kilo.chat/markdown-extension`, which became renderer-neutral for Words.
 
@@ -53,8 +53,8 @@ from it and credited in `plugins/chat/THIRD_PARTY_NOTICES.md`.
   (reconnect backoff, per-event notifications, snapshots overwriting live
   events, eager history reads, missing child-session resync, unadmitted
   `/command` bubbles) are gone with it.
-- kilo.chat maintains its own composer, typeahead and virtualized transcript,
-  which assistant-ui provided before.
+- kilo.chat maintains its own composer, typeahead and transcript, which
+  assistant-ui provided before.
 - The pnpm overrides, Vitest dedupe entries and Dependabot ignore for
   assistant-ui are removed, along with its agent skills and licence notices.
 
@@ -65,3 +65,18 @@ from it and credited in `plugins/chat/THIRD_PARTY_NOTICES.md`.
 - **Replacing only the UI** and keeping assistant-ui's runtime: the
   per-pane runtime and its thread list caused the duplicate loads and lost
   first messages.
+
+## Amendment: the transcript is not virtualized
+
+The transcript was first virtualized with `@tanstack/react-virtual`, following
+`MessageScroller`'s virtualization recipe. That recipe hides the rows from the
+scroller, so turn anchoring, reopening at the last prompt, keeping the reader's
+place on prepend and visibility tracking could not run, and kilo.chat
+re-implemented them. The transcript now renders every turn as a real
+`MessageScrollerItem`, as the component's docs set it up, and the scroller owns
+those behaviors. The last prompt's turn and the item above it are always built
+and laid out, because the scroller places a turn from their real height. Older
+turns mount as empty items of an estimated height and are built as the reader
+nears them; once built they keep `content-visibility: auto`. Opening, switching
+and showing a long chat's whole history cost about what the virtualized list
+did, or less.

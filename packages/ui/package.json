@@ -40,7 +40,6 @@
 		"motion": "^14.14.0",
 		"pele": "1.13.0",
 		"react-use": "catalog:",
-		"shiki": "^4.6.0",
 		"sonner": "^2.0.7",
 		"tailwind-merge": "^3.6.0"
 	},

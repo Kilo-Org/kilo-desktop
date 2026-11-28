@@ -1,4 +1,3 @@
-import { AssistantRuntimeProvider, useAui, useAuiEvent, useAuiState } from "@assistant-ui/react";
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { BotIcon, BotMessageSquareIcon } from "lucide-react";
 import {
@@ -31,6 +30,7 @@ import {
 	paneChatId,
 	chatPaneObject,
 	CHAT_TELEMETRY_EVENTS,
+	PromptQueues,
 	type ComposerContext,
 	type PromptPart as MentionPart,
 } from "../contracts";
@@ -40,16 +40,24 @@ import { useMentionSources } from "./composer/mention-triggers";
 import { focusComposerIn, SESSION_ATTRIBUTE, type ComposerFocus } from "./composer-focus";
 import { forkChat, type ForkPhase } from "./fork/fork-chat";
 import { ForkProvider, type ForkRequest, type ForkValue } from "./fork/fork-context";
-import type { CreatedChat } from "./runtime/chat-backend";
 import { ChatConnectionProvider } from "./runtime/chat-connection";
 import type { ChatServices } from "./runtime/chat-services";
 import type { PromptPart } from "./runtime/prompt-options";
 import { chatSystemPrompt, sessionFolders, type PromptFolder } from "./runtime/system-prompt";
 import { ChatActionsProvider, type ChatActions } from "./runtime/chat-actions";
+import {
+	ChatThreadController,
+	type ChatThreadOptions,
+	type CreatedChat,
+} from "./runtime/chat-thread";
+import {
+	ChatThreadProvider,
+	useComposerDraft,
+	useThreadSessionId,
+} from "./runtime/chat-thread-context";
 import { PromptQueueViewProvider } from "./runtime/prompt-queue-view";
-import { ChatSessionProvider } from "./runtime/store/chat-session";
-import { useChatRuntimeWithQueue } from "./runtime/use-chat-runtime";
-import { clearComposerText, restorePromptToComposer } from "./composer/composer-restore";
+import { ChatSessionProvider, useRetainedSession } from "./runtime/store/chat-session";
+import { useChatStore } from "./runtime/store/hooks";
 import { ComposerSelectionProvider, type PromptSelection } from "./selection/composer-selection";
 import { prepareForPrompt, useModelSourcesRef } from "./selection/model-source";
 import {
@@ -351,32 +359,29 @@ export interface ChatThreadProps {
 	readonly composer: ComposerContext;
 	readonly createChat: () => Promise<CreatedChat>;
 	readonly getSystem: (chatId: string) => Promise<string | undefined>;
-	readonly onChatId: (chatId: string | undefined) => void;
+	readonly onChatId: (chatId: string) => void;
 	readonly onPrompted?: (chatId: string) => void;
 	readonly onPromptFailed?: (chatId: string) => void;
-	/**
-	 * The thread's unmount is final (the New Session page): a first message it
-	 * hadn't sent yet goes to main's prompt queue, or else to the work
-	 * session's draft. Not for a pane a hidden Activity keeps sending.
-	 */
-	readonly handOverFirstPrompt?: boolean;
 	readonly focusRoot: () => void;
 	/** What shows the thread: the transcript and composer, or the New Session page's composer. */
 	readonly children: ReactNode;
 }
 
+const isWorking = (status: string | undefined) => status === "busy" || status === "retry";
+
 /**
- * A chat's runtime and the providers its transcript and composer read, around
- * `children`. Registered with the window's composer domain while it belongs
- * to a work session.
+ * A chat's thread (`ChatThreadController`) and the providers its transcript
+ * and composer read, around `children`. Registered with the window's
+ * composer domain while it belongs to a work session.
  */
 export function ChatThread({
 	composer,
 	focus,
 	paneId,
 	focusRoot,
-	handOverFirstPrompt,
 	children,
+	services,
+	chatId,
 	...options
 }: ChatThreadProps) {
 	const selection = useRef<PromptSelection>({});
@@ -384,8 +389,12 @@ export function ChatThread({
 	const sources = useLatestRef<readonly MentionSource[]>(useMentionSources());
 	const latestComposer = useLatestRef(composer);
 	const modelSources = useModelSourcesRef();
-	const { runtime, queue } = useChatRuntimeWithQueue({
+	const promptQueues = useDomainObject(PromptQueues);
+	const chats = useDomainObject(Chats);
+	const threadOptions: ChatThreadOptions = {
 		...options,
+		promptQueues,
+		chatWorking: (id) => isWorking(chats?.getState().chats[id]?.activity.status),
 		onCreateFailed: reportStartFailure,
 		getAgent: () => selection.current.agent,
 		getModel: () => selection.current.model,
@@ -397,101 +406,74 @@ export function ChatThread({
 			// Only text parts are rewritten; the rest pass through as they came.
 			return resolveMentionParts(parts as readonly MentionPart[], sources.current, context);
 		},
-		...(handOverFirstPrompt
-			? {
-					firstPromptHandover: {
-						keepDraft: (workSessionId: string, text: string) => focus.setDraft(workSessionId, text),
-					},
-				}
-			: {}),
-	});
+	};
+	const latestOptions = useLatestRef(threadOptions);
+	const [thread] = useState(
+		() => new ChatThreadController(services, chatId, () => latestOptions.current),
+	);
+	const sessionId = useThreadSessionId(thread);
+	useEffect(() => {
+		thread.attach();
+		return () => thread.detach();
+	}, [thread]);
+	useRetainedSession(useChatStore(), sessionId, () => services.connectEvents());
+	const actions: ChatActions = {
+		sendText: (text) => thread.send({ text, files: [] }),
+		sendComposer: () => thread.sendComposer(),
+		restorePrompt: async (prompt) => thread.composer.restore(prompt),
+		clearComposerText: () => thread.composer.setText(""),
+	};
 	const getSelection = () => selection.current;
 	return (
-		<AssistantRuntimeProvider runtime={runtime}>
-			<PromptQueueViewProvider view={queue}>
-				<RuntimeChatSession>
-					<ComposerContextProvider composer={composer}>
-						<ComposerSelectionProvider
-							draft={options.chatId === null}
-							onSelection={(next) => {
-								selection.current = next;
-							}}
+		<ChatThreadProvider thread={thread}>
+			<PromptQueueViewProvider view={thread.queueView}>
+				<ChatSessionProvider sessionId={sessionId}>
+					<ChatActionsProvider actions={actions}>
+						<ComposerContextContext.Provider
+							value={
+								sessionId && sessionId !== composer.chatId
+									? { ...composer, chatId: sessionId }
+									: composer
+							}
 						>
-							<ClientSlashSelectionProvider getSelection={getSelection}>
-								<CommandNames
-									directory={composer.directory}
-									onNames={(names) => {
-										commandNames.current = names;
-									}}
-								/>
-								{composer.workSessionId ? (
-									<ComposerRegistration
-										focus={focus}
-										workSessionId={composer.workSessionId}
-										paneId={paneId}
-										chatId={options.chatId}
-										focusRoot={focusRoot}
+							<ComposerSelectionProvider
+								draft={chatId === null}
+								onSelection={(next) => {
+									selection.current = next;
+								}}
+							>
+								<ClientSlashSelectionProvider getSelection={getSelection}>
+									<CommandNames
+										directory={composer.directory}
+										onNames={(names) => {
+											commandNames.current = names;
+										}}
 									/>
-								) : null}
-								<FollowPlanApproval />
-								<ThreadPaneOpeners>
-									<TranscriptProviders
-										workSessionId={composer.workSessionId}
-										workspaceFolders={composer.workspaceFolders}
-									>
-										{children}
-									</TranscriptProviders>
-								</ThreadPaneOpeners>
-							</ClientSlashSelectionProvider>
-						</ComposerSelectionProvider>
-					</ComposerContextProvider>
-				</RuntimeChatSession>
+									{composer.workSessionId ? (
+										<ComposerRegistration
+											thread={thread}
+											focus={focus}
+											workSessionId={composer.workSessionId}
+											paneId={paneId}
+											focusRoot={focusRoot}
+										/>
+									) : null}
+									<FollowPlanApproval />
+									<ThreadPaneOpeners>
+										<TranscriptProviders
+											workSessionId={composer.workSessionId}
+											workspaceFolders={composer.workspaceFolders}
+										>
+											{children}
+										</TranscriptProviders>
+									</ThreadPaneOpeners>
+								</ClientSlashSelectionProvider>
+							</ComposerSelectionProvider>
+						</ComposerContextContext.Provider>
+					</ChatActionsProvider>
+				</ChatSessionProvider>
 			</PromptQueueViewProvider>
-		</AssistantRuntimeProvider>
-	);
-}
-
-/**
- * Names the chat the runtime shows (none for a draft until its first send
- * creates it) for the transcript, and gives it the pane's composer: sends,
- * restored prompts and the like go through the runtime until Phase 4 moves
- * the composer onto the store.
- */
-function RuntimeChatSession({ children }: { children: ReactNode }) {
-	const aui = useAui();
-	const remoteId = useAuiState((state) => state.threadListItem.remoteId) ?? null;
-	const actions: ChatActions = {
-		sendText: async (text) => {
-			aui.thread().append(text);
-		},
-		sendComposer: () => {
-			if (!aui.composer.getState().canSend) return false;
-			aui.composer.send();
-			return true;
-		},
-		restorePrompt: (prompt) => restorePromptToComposer(aui, prompt),
-		clearComposerText: () => clearComposerText(aui),
-	};
-	return (
-		<ChatSessionProvider sessionId={remoteId}>
-			<ChatActionsProvider actions={actions}>{children}</ChatActionsProvider>
-		</ChatSessionProvider>
-	);
-}
-
-/** The composer's context, with the chat the thread shows once a draft has created it. */
-function ComposerContextProvider({
-	composer,
-	children,
-}: {
-	composer: ComposerContext;
-	children: ReactNode;
-}) {
-	const remoteId = useAuiState((state) => state.threadListItem.remoteId) ?? null;
-	const value =
-		remoteId && remoteId !== composer.chatId ? { ...composer, chatId: remoteId } : composer;
-	return (
-		<ComposerContextContext.Provider value={value}>{children}</ComposerContextContext.Provider>
+		</ChatThreadProvider>
 	);
 }
 
@@ -527,59 +509,44 @@ function CommandNames({
 
 /**
  * Registers the pane's composer with the window's composer domain and keeps
- * its draft, once the runtime shows the pane's chat: a chat's thread loads
- * after a placeholder thread whose composer is thrown away (and emptied)
- * when it does.
+ * its unsent text there as it changes (emptied by a send).
  */
 function ComposerRegistration({
-	chatId,
-	...props
-}: {
-	focus: ComposerFocus;
-	workSessionId: string;
-	paneId: string;
-	/** The chat the pane opened, or null for a draft. */
-	chatId: string | null;
-	focusRoot: () => void;
-}) {
-	const showsChat = useAuiState(
-		(state) => chatId === null || state.threadListItem.remoteId === chatId,
-	);
-	return showsChat ? <ShownComposerRegistration {...props} /> : null;
-}
-
-function ShownComposerRegistration({
+	thread,
 	focus,
 	workSessionId,
 	paneId,
 	focusRoot,
 }: {
+	thread: ChatThreadController;
 	focus: ComposerFocus;
 	workSessionId: string;
 	paneId: string;
 	focusRoot: () => void;
 }) {
-	const aui = useAui();
-	const text = useAuiState((state) => state.composer.text);
+	const { text } = useComposerDraft();
 	// Registering prefills an empty composer with the pane's draft, so it
 	// must happen once per mount: a re-run while a send has just emptied the
 	// composer (before its draft is cleared) would put the sent text back.
 	const latestFocusRoot = useLatestRef(focusRoot);
-	useEffect(
-		() =>
-			focus.register({
-				workSessionId,
-				paneId,
-				focus: () => latestFocusRoot.current(),
-				getText: () => aui.composer.getState().text,
-				setText: (next) => aui.composer.setText(next),
-			}),
-		[aui, focus, paneId, workSessionId, latestFocusRoot],
-	);
+	useEffect(() => {
+		const { composer } = thread;
+		const unregister = focus.register({
+			workSessionId,
+			paneId,
+			focus: () => latestFocusRoot.current(),
+			getText: () => composer.getSnapshot().text,
+			setText: (next) => composer.setText(next),
+		});
+		const stopSent = composer.onSent(() => focus.reportDraft(workSessionId, paneId, ""));
+		return () => {
+			stopSent();
+			unregister();
+		};
+	}, [focus, paneId, thread, workSessionId, latestFocusRoot]);
 	useEffect(
 		() => focus.reportDraft(workSessionId, paneId, text),
 		[focus, paneId, workSessionId, text],
 	);
-	useAuiEvent("composer.send", () => focus.reportDraft(workSessionId, paneId, ""));
 	return null;
 }

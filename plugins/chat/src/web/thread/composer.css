@@ -90,7 +90,7 @@
 	background-color: color-mix(in oklab, var(--foreground) 7%, transparent);
 }
 
-.aui-lexical-editor {
+.kilo-composer-editor {
 	position: relative;
 }
 
@@ -98,29 +98,29 @@
 	height: fit-content;
 }
 
-.aui-lexical-input {
+.kilo-composer-editable {
 	min-height: 2.75rem;
 	outline: none;
 }
 
 /* Lexical wraps the placeholder in an unstyled aria-hidden div; position that
    wrapper so it inherits the editor's padding and lines up with the caret. */
-.aui-lexical-editor > :has(> .aui-lexical-placeholder) {
+.kilo-composer-editor > :has(> .kilo-composer-placeholder) {
 	pointer-events: none;
 	position: absolute;
 	inset: 0;
 	padding: inherit;
 }
 
-.aui-lexical-placeholder {
+.kilo-composer-placeholder {
 	color: color-mix(in oklab, var(--color-muted-foreground) 80%, transparent);
 }
 
-.aui-lexical-input span[contenteditable="false"]:has(.aui-directive-chip) {
+.kilo-composer-editable span[contenteditable="false"]:has(.kilo-directive-chip) {
 	vertical-align: baseline;
 }
 
-.aui-directive-chip {
+.kilo-directive-chip {
 	display: inline-flex;
 	align-items: baseline;
 	gap: 0.2em;
@@ -136,14 +136,14 @@
 	white-space: nowrap;
 }
 
-.aui-directive-chip svg {
+.kilo-directive-chip svg {
 	width: 0.85em;
 	height: 0.85em;
 	flex-shrink: 0;
 	align-self: center;
 }
 
-.aui-directive-chip[data-directive-type="file"] {
+.kilo-directive-chip[data-directive-type="file"] {
 	margin-inline-end: 0.25em;
 	background: color-mix(in oklab, var(--color-accent) 40%, transparent);
 	box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-border) 70%, transparent);

@@ -79,6 +79,27 @@ describe("the / menu", () => {
 				.map((request) => request.search.get("location[directory]")),
 		).toContain("/projects/app");
 	});
+
+	it("is browsed by category from the keyboard, leaving focus in the input", async () => {
+		await renderChat();
+		await input().click();
+		await userEvent.keyboard("/");
+		const menu = page.getByRole("listbox", { name: "Commands" });
+		await expect.element(menu.getByRole("option", { name: "Actions" })).toBeVisible();
+
+		await userEvent.keyboard("{Enter}");
+		await expect.element(menu.getByRole("option", { name: "Back" })).toBeVisible();
+		await expect
+			.element(menu.getByRole("option", { name: /Summarize the chat so far/ }))
+			.toBeVisible();
+		await userEvent.keyboard("{Enter}");
+		await expect.element(menu.getByRole("option", { name: "Actions" })).toBeVisible();
+
+		await userEvent.keyboard("{Escape}");
+		await expect.element(menu).not.toBeInTheDocument();
+		await expect.element(input()).toHaveFocus();
+		await expect.element(input()).toHaveTextContent("/");
+	});
 });
 
 describe("Enter while the agent works", () => {

@@ -30,75 +30,30 @@ export interface PromptQueueView {
 	readonly cancelEdit: () => void;
 }
 
-/** A view whose queue controller is attached later, when the runtime makes one. */
-export interface AttachablePromptQueueView extends PromptQueueView {
-	readonly attach: (controller: MainPromptQueue) => void;
-}
-
-const EMPTY_STATE: PromptQueueState = { items: [], paused: false, editingId: undefined };
-
-/**
- * Follows the latest controller the runtime made (`messageQueue.create`), so
- * the view object stays stable while the runtime makes one per thread. All
- * of a pane's controllers read the same chat queue in main.
- *
- * The runtime attaches during render, so a new controller is announced in a
- * microtask rather than while another component renders.
- */
-export function createPromptQueueView(): AttachablePromptQueueView {
-	const listeners = new Set<() => void>();
-	let controller: MainPromptQueue | undefined;
-	let stopController: (() => void) | undefined;
-	let cached: { controller: MainPromptQueue; version: number; state: PromptQueueState } | undefined;
-
-	const notify = () => {
-		for (const listener of listeners) listener();
-	};
-
-	const follow = () => {
-		stopController?.();
-		stopController = controller?.subscribe(notify);
-	};
-
+/** A queue bar's view of `queue`, its state kept by identity while it is the same. */
+export function promptQueueView(queue: MainPromptQueue): PromptQueueView {
+	let cached: { version: number; state: PromptQueueState } | undefined;
 	const getSnapshot = (): PromptQueueState => {
-		if (!controller) return EMPTY_STATE;
-		const version = controller.getSnapshot();
-		if (cached?.controller === controller && cached.version === version) return cached.state;
-		const { paused, editingId } = controller.getControlsState();
-		const state = { items: controller.listedItems(), paused, editingId };
-		cached = { controller, version, state };
+		const version = queue.getSnapshot();
+		if (cached?.version === version) return cached.state;
+		const { paused, editingId } = queue.getControlsState();
+		const state = { items: queue.listedItems(), paused, editingId };
+		cached = { version, state };
 		return state;
 	};
-
 	return {
-		attach(next) {
-			if (next === controller) return;
-			controller = next;
-			if (listeners.size === 0) return;
-			follow();
-			queueMicrotask(notify);
-		},
-		subscribe(listener) {
-			listeners.add(listener);
-			if (listeners.size === 1) follow();
-			return () => {
-				listeners.delete(listener);
-				if (listeners.size > 0) return;
-				stopController?.();
-				stopController = undefined;
-			};
-		},
+		subscribe: (listener) => queue.subscribe(listener),
 		getSnapshot,
-		sendNow: (id) => controller?.adapter.move(id, { lane: "steer" }),
-		remove: (id) => controller?.adapter.remove(id),
-		pause: () => controller?.pause(),
-		resume: () => controller?.resume(),
-		reorder: (ids) => controller?.reorder(ids),
-		beginEdit: (id) => controller?.beginEdit(id),
-		setEditDraft: (text) => controller?.setEditDraft(text),
-		getEditDraft: () => controller?.getEditDraft(),
-		commitEdit: (id, text) => controller?.commitEdit(id, text) ?? false,
-		cancelEdit: () => controller?.cancelEdit(),
+		sendNow: (id) => queue.sendNow(id),
+		remove: (id) => queue.remove(id),
+		pause: () => queue.pause(),
+		resume: () => queue.resume(),
+		reorder: (ids) => queue.reorder(ids),
+		beginEdit: (id) => queue.beginEdit(id),
+		setEditDraft: (text) => queue.setEditDraft(text),
+		getEditDraft: () => queue.getEditDraft(),
+		commitEdit: (id, text) => queue.commitEdit(id, text),
+		cancelEdit: () => queue.cancelEdit(),
 	};
 }
 
@@ -109,6 +64,7 @@ export const PromptQueueViewProvider: FC<{ view: PromptQueueView; children: Reac
 	children,
 }) => <PromptQueueViewContext value={view}>{children}</PromptQueueViewContext>;
 
+const EMPTY_STATE: PromptQueueState = { items: [], paused: false, editingId: undefined };
 const subscribeToNothing = () => () => undefined;
 const getEmptyState = () => EMPTY_STATE;
 

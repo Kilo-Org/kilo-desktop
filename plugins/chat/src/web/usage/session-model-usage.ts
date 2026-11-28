@@ -106,7 +106,7 @@ export function formatCompactCount(value: number): string {
 	return String(count);
 }
 
-// Cache per message object / thread so useAuiState snapshots keep a stable reference.
+// Cache per message object / thread so store selector snapshots keep a stable reference.
 const tokensByMessage = new WeakMap<object, SessionModelUsageTokens>();
 const totalsByMessages = new WeakMap<object, SessionModelUsageTokens>();
 

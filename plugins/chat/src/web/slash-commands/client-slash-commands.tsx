@@ -1,4 +1,3 @@
-import { useAui } from "@assistant-ui/react";
 import { createContext, useContext, type ReactNode } from "react";
 
 import { KernelCommand } from "@kilo-desktop/kernel";
@@ -9,6 +8,7 @@ import { useStableCallback } from "@kilo-desktop/ui/hooks/use-stable";
 import { ClientSlashCommand, type ClientSlashCommandContext } from "../../contracts";
 import { useComposerContext } from "../composer/composer-actions";
 import { useChatConnection } from "../runtime/chat-connection";
+import { useChatThread } from "../runtime/chat-thread-context";
 import type { PromptSelection } from "../selection/composer-selection";
 import { isLeadingSlashQuery, parseSlashDraft } from "./kilo-slash-command";
 import {
@@ -95,7 +95,7 @@ export function useRunClientSlashCommand(): (
 	key: string,
 	options?: { readonly clearAttachments?: boolean },
 ) => void {
-	const aui = useAui();
+	const thread = useChatThread();
 	const kernel = useKernel();
 	const composer = useComposerContext();
 	const getSelection = useContext(SelectionContext);
@@ -105,12 +105,12 @@ export function useRunClientSlashCommand(): (
 		const placement = placements.find((entry) => entry.key === key);
 		if (!placement) return;
 		const { command, name } = placement.metadata;
-		aui.composer.setText("");
-		if (options?.clearAttachments) void aui.composer.clearAttachments().catch(() => undefined);
+		thread.composer.setText("");
+		if (options?.clearAttachments) thread.composer.clearAttachments();
 		const context: ClientSlashCommandContext = {
 			...composer,
 			selection: toCommandSelection(getSelection?.() ?? {}),
-			running: aui.thread.getState().isRunning,
+			running: thread.isRunning(),
 		};
 		kernel.commands.execute(command, context).catch((error: unknown) => {
 			console.error(`[kilo.chat] /${name} failed`, error);
@@ -130,10 +130,10 @@ export function useRunClientSlashCommand(): (
 export function useRunTypedClientSlashCommand(
 	commands: readonly SlashMenuCommand[],
 ): (options: { readonly fromEnter: boolean }) => boolean {
-	const aui = useAui();
+	const thread = useChatThread();
 	const run = useRunClientSlashCommand();
 	return useStableCallback(({ fromEnter }: { readonly fromEnter: boolean }) => {
-		const text = aui.composer.getState().text;
+		const { text } = thread.composer.getSnapshot();
 		if (fromEnter && isLeadingSlashQuery(text)) return false;
 		const draft = parseSlashDraft(text);
 		if (!draft) return false;

@@ -19,7 +19,7 @@ import { ChatThread, type AgentPaneServices } from "../AgentPane";
 import { Composer } from "../composer/composer";
 import { ComposerActionSlotView } from "../composer/composer-actions";
 import { focusComposerIn } from "../composer-focus";
-import type { CreatedChat } from "../runtime/chat-backend";
+import type { CreatedChat } from "../runtime/chat-thread";
 import { ChatConnectionProvider } from "../runtime/chat-connection";
 import { chatSystemPrompt, sessionFolders } from "../runtime/system-prompt";
 
@@ -84,9 +84,9 @@ function workspaceFolders(
  * can't be created is discarded again, the message going back to the
  * composer. Either way the starter ends a start with `open` or `discard`,
  * which the New Session page waits for. The page may close first (another
- * session opened while a worktree is made): the message then goes to main's
- * prompt queue once the chat exists, or else to the new work session's draft,
- * and the work session isn't opened. Each `focusRequest` (New session)
+ * session opened while a worktree is made): the window's chat store still
+ * sends the message once the chat exists (main's prompt queue keeps it if
+ * the server refuses it), and the work session isn't opened. Each `focusRequest` (New session)
  * focuses the composer.
  */
 export function createChatSessionStarter(services: AgentPaneServices): FC<WorkSessionStarterProps> {
@@ -181,7 +181,6 @@ function ChatSessionStarter({
 						onChatId={() => undefined}
 						onPrompted={openStarted}
 						onPromptFailed={openStarted}
-						handOverFirstPrompt
 						focusRoot={() => focusComposerIn(rootRef.current)}
 					>
 						<StarterComposer />

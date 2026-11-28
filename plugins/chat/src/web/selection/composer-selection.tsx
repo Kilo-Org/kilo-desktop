@@ -1,4 +1,3 @@
-import { useAuiState } from "@assistant-ui/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
@@ -11,6 +10,7 @@ import {
 } from "@kilo-desktop/plugin-core/contracts";
 import { useChatConnection, useChatSelections } from "../runtime/chat-connection";
 import type { PromptModelRef } from "../runtime/prompt-options";
+import { useChatSessionId } from "../runtime/store/chat-session";
 import { findCatalogAgent, type KiloAgentCatalog } from "./agent-catalog";
 import { ChatAgentSelectionProvider } from "./ChatAgentSelectionContext";
 import { ChatModelSelectionProvider, type ActiveModelSource } from "./ChatModelSelectionContext";
@@ -117,7 +117,7 @@ export function ComposerSelectionProvider({
 	readonly children: ReactNode;
 }) {
 	const { connection } = useChatConnection();
-	const chatId = useAuiState((state) => state.threadListItem.remoteId);
+	const chatId = useChatSessionId();
 	const agentCatalog = useKiloAgentCatalog(connection);
 	const modelCatalog = useModelCatalog();
 	const { catalog, handle: modelsHandle } = modelCatalog;

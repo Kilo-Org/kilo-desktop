@@ -1,46 +1,23 @@
-import { ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
 import type { FC } from "react";
 
-import { AttachmentTile, type AttachmentKind } from "../thread/attachment";
+import { useChatThread, useComposerDraft } from "../runtime/chat-thread-context";
+import { AttachmentTile } from "../thread/attachment";
 import { useFileObjectUrl } from "../thread/file-object-url";
 import { useLightboxItem, type LightboxItemInput } from "../thread/lightbox/chat-lightbox";
+import type { ComposerAttachment as Attachment } from "./composer-draft";
 
-const kindOf = (type: string): AttachmentKind =>
-	type === "image" || type === "document" ? type : "file";
+const STATUS = { reading: "uploading", ready: "done", error: "error" } as const;
 
 /** One unsent attachment: an image opens on its own in the viewer, not the transcript's gallery. */
-const ComposerAttachment: FC = () => {
-	const aui = useAui();
-	const kind = useAuiState((s) => kindOf(s.attachment.type));
-	const name = useAuiState((s) => s.attachment.name);
-	const file = useAuiState((s) =>
-		s.attachment.type === "image" ? (s.attachment.file ?? undefined) : undefined,
-	);
-	const contentSrc = useAuiState((s) =>
-		s.attachment.type === "image" && !s.attachment.file
-			? s.attachment.content?.find((part) => part.type === "image")?.image
-			: undefined,
-	);
-	const src = useFileObjectUrl(file) ?? contentSrc;
-	const status = useAuiState((s) =>
-		s.attachment.status.type === "running"
-			? "uploading"
-			: s.attachment.status.type === "incomplete" && s.attachment.status.reason === "error"
-				? "error"
-				: "done",
-	);
-	const errorMessage = useAuiState((s) =>
-		s.attachment.status.type === "incomplete" && s.attachment.status.reason === "error"
-			? (s.attachment.status.message ?? "Upload failed")
-			: undefined,
-	);
+const ComposerAttachment: FC<{ attachment: Attachment; onRemove: () => void }> = ({
+	attachment,
+	onRemove,
+}) => {
+	const { name, kind, file } = attachment;
+	const image = kind === "image";
+	const src = useFileObjectUrl(image ? file : undefined) ?? (image ? attachment.url : undefined);
 	const input: LightboxItemInput | null = src
-		? {
-				kind: "image",
-				src,
-				...(file ? { file } : {}),
-				...(name ? { alt: name, filename: name } : {}),
-			}
+		? { kind: "image", src, ...(file ? { file } : {}), alt: name, filename: name }
 		: null;
 	const { ref, open, lightbox, available } = useLightboxItem(input, { gallery: false });
 
@@ -49,23 +26,33 @@ const ComposerAttachment: FC = () => {
 			name={name}
 			kind={kind}
 			src={src}
-			status={status}
-			errorMessage={errorMessage}
+			status={STATUS[attachment.status]}
+			errorMessage={
+				attachment.status === "error" ? (attachment.error ?? "Upload failed") : undefined
+			}
 			triggerRef={ref}
 			onOpen={open}
 			openable={available}
 			viewer={lightbox}
-			onRemove={() => aui.attachment.remove()}
+			onRemove={onRemove}
 			className="animate-in fade-in-0 zoom-in-95 duration-200 motion-reduce:animate-none"
 		/>
 	);
 };
 
-/** The composer's attachments, from its own attachment state (assistant-ui until Phase 4). */
+/** The files the composer will send. */
 export const ComposerAttachments: FC = () => {
+	const { composer } = useChatThread();
+	const { attachments } = useComposerDraft();
 	return (
 		<div className="aui-composer-attachments flex w-full flex-row items-center gap-2 overflow-x-auto empty:hidden">
-			<ComposerPrimitive.Attachments>{() => <ComposerAttachment />}</ComposerPrimitive.Attachments>
+			{attachments.map((attachment) => (
+				<ComposerAttachment
+					key={attachment.id}
+					attachment={attachment}
+					onRemove={() => composer.removeAttachment(attachment.id)}
+				/>
+			))}
 		</div>
 	);
 };

@@ -1,16 +1,7 @@
-import type {
-	AppendMessage,
-	ExternalThreadQueueAdapter,
-	QueueItemState,
-} from "@assistant-ui/react";
-import type {
-	OpenCodeMessageQueueController,
-	OpenCodeMessageQueueDriver,
-} from "@kilo-desktop/react-opencode";
-
 import type { DomainObjectHandle } from "@kilo-desktop/kernel";
 
 import type { ChatQueue, PromptQueues, PromptQueueItem } from "../../contracts";
+import type { ComposerPrompt } from "./chat-actions";
 import {
 	prepareQueuedPrompt,
 	prepareText,
@@ -20,22 +11,53 @@ import {
 
 type PromptQueueHandle = DomainObjectHandle<typeof PromptQueues>;
 
+/** How a prompt nothing is in the way of is sent: as any send, by the pane's thread. */
+export interface PromptQueueDriver {
+	/** Sends `message`; `"returned-to-composer"` when it went back to the composer instead. */
+	send(message: ComposerPrompt): Promise<void | "returned-to-composer">;
+}
+
 export interface MainPromptQueueOptions {
 	readonly queue: () => PromptQueueHandle | null;
 	/** The chat the thread shows; null while a draft has none. */
 	readonly chatId: () => string | null;
 	/** Whether kilo.core reports the chat working (the queue in main waits on the same). */
 	readonly chatWorking: () => boolean;
+	/** Whether the thread shows the chat running (it may know before kilo.core does). */
+	readonly threadRunning?: () => boolean;
 	readonly prompt: () => QueuePromptOptions;
-	/** The thread handed a message over to be sent or queued. */
-	readonly onTaken?: () => void;
 	readonly onError: (error: unknown) => void;
 }
 
-/** The queue controller react-opencode drives, plus what the window's queue bar reads. */
-export interface MainPromptQueue extends OpenCodeMessageQueueController {
+export interface PromptQueueControls {
+	readonly paused: boolean;
+	readonly editingId: string | undefined;
+}
+
+/** A thread's handle on its chat's prompt queue in main. */
+export interface MainPromptQueue {
+	/** Sends `message` now when nothing is in the way, else queues it in main. */
+	send(message: ComposerPrompt): Promise<void>;
+	setDriver(driver: PromptQueueDriver): void;
 	/** Main's items, then prompts handed over that main doesn't list yet. */
-	readonly listedItems: () => readonly PromptQueueItem[];
+	listedItems(): readonly PromptQueueItem[];
+	subscribe(listener: () => void): () => void;
+	/** A version that changes with every change to what `listedItems` and `getControlsState` say. */
+	getSnapshot(): number;
+	getControlsState(): PromptQueueControls;
+	/** Stops the turn and sends `id` next. */
+	sendNow(id: string): void;
+	remove(id: string): void;
+	/** The person stopped the turn: main pauses the queue. */
+	stopped(): void;
+	pause(): void;
+	resume(): void;
+	reorder(ids: readonly string[]): void;
+	beginEdit(id: string): string | undefined;
+	setEditDraft(text: string): void;
+	getEditDraft(): string | undefined;
+	commitEdit(id: string, text: string): boolean;
+	cancelEdit(): void;
 }
 
 const NO_QUEUE: ChatQueue = { items: [], paused: false, editing: null, sending: false };
@@ -54,15 +76,14 @@ interface Handover {
 }
 
 /**
- * A thread's view of its chat's queue in main (`kilo.chat/prompt-queue`), in
- * the shape react-opencode's runtime drives (`messageQueue.create`). Main
- * owns what waits and sends it; this only forwards the composer's actions
- * and mirrors main's state, so the queue outlives the runtime: a session
- * switch, a pop-out or a reload shows it again, from any window.
+ * A thread's view of its chat's queue in main (`kilo.chat/prompt-queue`).
+ * Main owns what waits and sends it; this only forwards the composer's
+ * actions and mirrors main's state, so the queue outlives the pane: a
+ * session switch, a pop-out or a reload shows it again, from any window.
  *
  * - A message sent while nothing is in the way (the thread idle, the chat
  *   idle in kilo.core, nothing queued or being sent) goes straight through
- *   the runtime (`driver`), as any send: shown at once, a draft's first send
+ *   the thread (`driver`), as any send: shown at once, a draft's first send
  *   creates its chat, and a failure returns it to the composer. A send that
  *   fails otherwise is queued in main, paused.
  * - Anything else is prepared here (what the composer chose, mentions,
@@ -73,61 +94,17 @@ interface Handover {
  *   it, so it never leaves the composer without showing in the queue. What
  *   the person does to its row meanwhile waits for main to have it; a delete
  *   before then keeps it from being queued at all.
- * - Edits answer at once from the mirrored state (the runtime asks
- *   synchronously); main holds the queue while one is open.
+ * - Edits answer at once from the mirrored state; main holds the queue while
+ *   one is open.
  */
 export function createMainPromptQueue(options: MainPromptQueueOptions): MainPromptQueue {
 	const listeners = new Set<() => void>();
-	let driver: OpenCodeMessageQueueDriver | undefined;
-	let running = false;
+	let driver: PromptQueueDriver | undefined;
 	let view = NO_QUEUE;
 	let handovers: Handover[] = [];
 	let version = 0;
 	let localDraft: { id: string; text: string } | undefined;
 	let queued: readonly PromptQueueItem[] = [];
-
-	// assistant-ui routes every send made during a run through `steer`; only a
-	// message marked `steer` asks to stop the turn. Main has one lane: moving an
-	// item into the steer lane sends it now, any other move reorders.
-	const adapter: OpenCodeMessageQueueController["adapter"] = {
-		items: [],
-		steerItems: [],
-		enqueue: (message) => void enqueue(message, false),
-		steer: (message) => void enqueue(message, message.steer === true),
-		move: (id, placement) => {
-			if (placement.lane === "steer") {
-				forward(id, (queue, chatId) => queue.methods.steer({ chatId, id }));
-				return;
-			}
-			const ids = reorderedIds(
-				view.items.map((item) => item.id),
-				id,
-				placement,
-			);
-			if (ids) call((queue, chatId) => queue.methods.reorder({ chatId, ids }));
-		},
-		edit: (id, message) => {
-			const text = message.content
-				.flatMap((part) => (part.type === "text" ? [part.text] : []))
-				.join("");
-			forward(id, async (queue, chatId) => {
-				const prepared = await prepareText(text.trim(), options.prompt());
-				await queue.methods.commitEdit({ chatId, id, text: prepared });
-			});
-		},
-		remove: (id) => {
-			const removal: QueueAction = (queue, chatId) => queue.methods.remove({ chatId, id });
-			const handover = waitingHandover(id);
-			if (!handover) {
-				call(removal);
-				return;
-			}
-			handover.removed = true;
-			handover.held.push(removal);
-			dropHandover(handover);
-		},
-		__internal_notifyCancelled: () => call((queue, chatId) => queue.methods.stopped({ chatId })),
-	};
 
 	function readView(): ChatQueue {
 		const chatId = options.chatId();
@@ -148,7 +125,6 @@ export function createMainPromptQueue(options: MainPromptQueueOptions): MainProm
 		const listed = new Set(view.items.map((item) => item.id));
 		const unlisted = handovers.filter((handover) => !listed.has(handover.item.id));
 		queued = [...view.items, ...unlisted.map((handover) => handover.item)];
-		adapter.items = queued.map(toItemState);
 		version += 1;
 		for (const listener of listeners) listener();
 	}
@@ -162,7 +138,7 @@ export function createMainPromptQueue(options: MainPromptQueueOptions): MainProm
 		return current !== answered || current.items.some(({ id }) => id === item.id);
 	}
 
-	function handOver(message: AppendMessage): Handover {
+	function handOver(message: ComposerPrompt): Handover {
 		const handover: Handover = {
 			item: { id: crypto.randomUUID(), ...queueItemOf(message) },
 			held: [],
@@ -197,36 +173,23 @@ export function createMainPromptQueue(options: MainPromptQueueOptions): MainProm
 		else call(action);
 	}
 
-	function sendsDirectly(steer: boolean): boolean {
+	function sendsDirectly(): boolean {
 		if (!driver) return false;
 		if (!options.chatId()) return true;
-		if (steer || running || options.chatWorking()) return false;
+		if (options.threadRunning?.() || options.chatWorking()) return false;
 		return view.items.length === 0 && handovers.length === 0 && !view.sending && !view.editing;
 	}
 
-	async function enqueue(message: AppendMessage, steer: boolean): Promise<void> {
-		options.onTaken?.();
-		if (message.startRun === false || sendsDirectly(steer)) {
-			await sendDirectly(message);
-			return;
-		}
-		await queueInMain(message, { steer });
-	}
-
-	async function sendDirectly(message: AppendMessage): Promise<void> {
+	async function sendDirectly(message: ComposerPrompt): Promise<void> {
 		try {
-			const outcome = await driver!.send(message);
-			if (outcome === "returned-to-composer") return;
+			await driver!.send(message);
 		} catch (error) {
 			options.onError(error);
 			await queueInMain(message, { failed: true });
 		}
 	}
 
-	async function queueInMain(
-		message: AppendMessage,
-		flags: { steer?: boolean; failed?: boolean },
-	): Promise<void> {
+	async function queueInMain(message: ComposerPrompt, flags: { failed?: boolean }): Promise<void> {
 		const queue = options.queue();
 		const chatId = options.chatId();
 		if (!queue || !chatId) {
@@ -244,7 +207,6 @@ export function createMainPromptQueue(options: MainPromptQueueOptions): MainProm
 				chatId,
 				id: handover.item.id,
 				prompt,
-				...(flags.steer ? { steer: true } : {}),
 				...(flags.failed ? { failed: true } : {}),
 			});
 			handover.answered = readView();
@@ -257,7 +219,14 @@ export function createMainPromptQueue(options: MainPromptQueueOptions): MainProm
 	}
 
 	return {
-		adapter,
+		async send(message) {
+			refresh();
+			if (sendsDirectly()) await sendDirectly(message);
+			else await queueInMain(message, {});
+		},
+		setDriver(next) {
+			driver = next;
+		},
 		listedItems: () => queued,
 		subscribe(listener) {
 			if (listeners.size === 0) refresh();
@@ -273,13 +242,19 @@ export function createMainPromptQueue(options: MainPromptQueueOptions): MainProm
 			return version;
 		},
 		getControlsState: () => ({ paused: view.paused, editingId: view.editing?.id }),
-		setOptions: () => undefined,
-		setDriver(next) {
-			driver = next;
+		sendNow: (id) => forward(id, (queue, chatId) => queue.methods.steer({ chatId, id })),
+		remove(id) {
+			const removal: QueueAction = (queue, chatId) => queue.methods.remove({ chatId, id });
+			const handover = waitingHandover(id);
+			if (!handover) {
+				call(removal);
+				return;
+			}
+			handover.removed = true;
+			handover.held.push(removal);
+			dropHandover(handover);
 		},
-		setRunning(next) {
-			running = next;
-		},
+		stopped: () => call((queue, chatId) => queue.methods.stopped({ chatId })),
 		pause: () => call((queue, chatId) => queue.methods.pause({ chatId })),
 		resume: () => call((queue, chatId) => queue.methods.resume({ chatId })),
 		reorder: (ids) => call((queue, chatId) => queue.methods.reorder({ chatId, ids: [...ids] })),
@@ -313,33 +288,4 @@ export function createMainPromptQueue(options: MainPromptQueueOptions): MainProm
 			call((queue, chatId) => queue.methods.cancelEdit({ chatId }));
 		},
 	};
-}
-
-/** `ids` with `id` moved to `placement`, or null when it isn't queued. */
-function reorderedIds(
-	ids: readonly string[],
-	id: string,
-	{ insertAfter, insertBefore }: Parameters<ExternalThreadQueueAdapter["move"]>[1],
-): string[] | null {
-	const rest = ids.filter((candidate) => candidate !== id);
-	const anchor = insertAfter ?? insertBefore;
-	if (rest.length === ids.length || (anchor != null && !rest.includes(anchor))) return null;
-	const index =
-		insertAfter !== undefined
-			? insertAfter === null
-				? 0
-				: rest.indexOf(insertAfter) + 1
-			: insertBefore !== undefined && insertBefore !== null
-				? rest.indexOf(insertBefore)
-				: rest.length;
-	return [...rest.slice(0, index), id, ...rest.slice(index)];
-}
-
-function toItemState(item: PromptQueueItem): QueueItemState {
-	return {
-		id: item.id,
-		prompt: item.prompt,
-		parts: [{ type: "text", text: item.prompt }],
-		...(item.attachmentPreview ? { attachmentPreview: item.attachmentPreview } : {}),
-	} as QueueItemState;
 }

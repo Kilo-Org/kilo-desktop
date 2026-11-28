@@ -1,4 +1,4 @@
-import type { Unstable_DirectiveFormatter, Unstable_DirectiveSegment } from "@assistant-ui/react";
+import type { DirectiveFormatter, DirectiveSegment } from "../composer/directive";
 
 export type SlashDraft = {
 	command: string;
@@ -42,7 +42,7 @@ export function isLeadingSlashQuery(text: string): boolean {
 
 export function createKiloSlashFormatter(
 	known: ReadonlyMap<string, SlashCategory>,
-): Unstable_DirectiveFormatter {
+): DirectiveFormatter {
 	return {
 		serialize(item) {
 			return `/${item.id}`;
@@ -54,7 +54,7 @@ export function createKiloSlashFormatter(
 			const name = match?.[1];
 			const category = name ? known.get(name) : undefined;
 			if (!name || !category) return [{ kind: "text", text }];
-			const segments: Unstable_DirectiveSegment[] = [
+			const segments: DirectiveSegment[] = [
 				{
 					kind: "mention",
 					type: category,

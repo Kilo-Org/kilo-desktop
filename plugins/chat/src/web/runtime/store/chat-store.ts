@@ -1279,6 +1279,8 @@ export class ChatStore {
 		if (initial) this.#setStatus(entry, { loadState: { type: "loading" } });
 		entry.overlay = [];
 		try {
+			// The guard checks eviction, which can only happen during the read.
+			// react-doctor-disable-next-line react-doctor/async-defer-await
 			const snapshot = await this.#readSnapshot(entry);
 			if (entry.evicted) return;
 			const overlay = entry.overlay ?? [];
@@ -1470,6 +1472,8 @@ export class ChatStore {
 		const limit = hide ? BACKGROUND_PAGE_SIZE : OLDER_PAGE_SIZE;
 		this.#setStatus(entry, { olderHistory: { type: "loading", cursor: older.cursor } });
 		try {
+			// The guards check eviction and a newer read, which can only happen during the read.
+			// react-doctor-disable-next-line react-doctor/async-defer-await
 			const page = await this.#client.message.list({
 				sessionID: sessionId,
 				cursor: older.cursor,

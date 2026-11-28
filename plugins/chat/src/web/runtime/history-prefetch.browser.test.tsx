@@ -80,6 +80,9 @@ describe("prefetching a work session's chats", () => {
 		await sessionRow.hover();
 		await vi.waitFor(() => expect(historyReads()).toBe(1));
 		server.emit("session.renamed", { title: "Renamed" }, "ses_b");
+		// The stream is ordered: once the shown chat runs, the window has the rename too.
+		server.startTurn("ses_a");
+		await expect.element(page.getByTestId("kilo-composer-stop")).toBeVisible();
 		await host.host.renderer.kernelSdk.domainObjects
 			.get(WorkSessionsWindow)!
 			.methods.openWorkSession({ workSessionId: "wses_b" });

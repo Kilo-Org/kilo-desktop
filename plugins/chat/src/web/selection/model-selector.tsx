@@ -13,7 +13,6 @@ import {
 } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { ChevronDownIcon } from "lucide-react";
-import { useAui } from "@assistant-ui/react";
 
 import {
 	Command,
@@ -707,28 +706,6 @@ export type ModelSelectorProps = Omit<ModelSelectorRootProps, "children"> &
 		contentClassName?: string;
 	};
 
-/** Registers the selection with assistant-ui's ModelContext system. The
- * context's effort is already resolved against the selected model. */
-function ModelSelectorModelContext() {
-	const { value, effort } = useModelSelectorContext();
-	const api = useAui();
-
-	useEffect(() => {
-		if (value === undefined) return;
-		const config = {
-			config: {
-				modelName: value,
-				...(effort !== undefined ? { reasoningEffort: effort } : undefined),
-			},
-		};
-		return api.modelContext.register({
-			getModelContext: () => config,
-		});
-	}, [api, value, effort]);
-
-	return null;
-}
-
 const ModelSelectorImpl = ({
 	searchable,
 	variant,
@@ -740,7 +717,6 @@ const ModelSelectorImpl = ({
 }: ModelSelectorProps) => {
 	return (
 		<ModelSelectorRoot {...rootProps}>
-			<ModelSelectorModelContext />
 			<ModelSelectorTrigger variant={variant} size={size} className={className} />
 			<ModelSelectorContent
 				{...(align !== undefined ? { align } : {})}

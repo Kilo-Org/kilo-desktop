@@ -36,6 +36,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@kilo-desktop/ui/components/dropdown-menu";
+import { Marker, MarkerContent } from "@kilo-desktop/ui/components/marker";
 import { Message, MessageContent } from "@kilo-desktop/ui/components/message";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
@@ -538,23 +539,25 @@ const TurnWorkFold = memo(function TurnWorkFold({ row }: { row: TurnWorkFoldRow 
 				className="mb-3 w-full pt-1"
 				data-qa-id="kilo-turn-work"
 			>
-				<CollapsibleTrigger
-					className="text-muted-foreground hover:text-foreground border-border-subtle flex w-full items-center gap-1 border-b pt-1 pb-3 text-xs transition-colors"
+				<Marker
+					variant="border"
+					render={<CollapsibleTrigger />}
+					className="hover:text-foreground border-border-subtle gap-1 pt-1 pb-3 text-xs transition-colors"
 					data-qa-id="kilo-turn-work-toggle"
 				>
-					<span>
+					<MarkerContent>
 						<SettledTurnSummaryLabel
 							interrupted={row.interrupted}
 							startedAt={row.startedAt}
 							completedAt={row.completedAt}
 						/>
-					</span>
+					</MarkerContent>
 					{open ? (
 						<ChevronDownIcon aria-hidden className="size-3.5" />
 					) : (
 						<ChevronRightIcon aria-hidden className="size-3.5" />
 					)}
-				</CollapsibleTrigger>
+				</Marker>
 				<CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] data-[ending-style]:h-0 data-[starting-style]:h-0 motion-reduce:transition-none">
 					<div className="pt-2 [&>[data-slot=activity-group]:last-child]:mb-0">
 						<TurnWorkFoldContext.Provider value>
@@ -589,17 +592,19 @@ const TurnStoppedNote: FC = () => {
 	const steps = messages.filter((message) => message.type === "assistant");
 	const last = steps.at(-1);
 	return (
-		<p className="text-muted-foreground mt-2 text-xs" data-qa-id="kilo-turn-stopped">
-			{messages.length > 0 ? (
-				<SettledTurnSummaryLabel
-					interrupted
-					startedAt={turnStartedAt(messages)}
-					completedAt={last?.type === "assistant" ? last.time.completed : undefined}
-				/>
-			) : (
-				turnSummaryLabel(true, null)
-			)}
-		</p>
+		<Marker className="mt-2 text-xs" data-qa-id="kilo-turn-stopped">
+			<MarkerContent>
+				{messages.length > 0 ? (
+					<SettledTurnSummaryLabel
+						interrupted
+						startedAt={turnStartedAt(messages)}
+						completedAt={last?.type === "assistant" ? last.time.completed : undefined}
+					/>
+				) : (
+					turnSummaryLabel(true, null)
+				)}
+			</MarkerContent>
+		</Marker>
 	);
 };
 
@@ -706,14 +711,13 @@ const COMPACTION_LABEL: Record<CompactionRow["status"], ReactNode> = {
 } as Record<CompactionRow["status"], ReactNode>;
 
 const Compaction: FC<{ row: CompactionRow }> = ({ row }) => (
-	<div
+	<Marker
+		variant="separator"
 		role="separator"
 		data-qa-id="kilo-compaction"
 		data-status={row.status}
-		className="text-muted-foreground flex items-center gap-3 px-2 py-3 text-xs"
+		className="before:bg-border-subtle after:bg-border-subtle px-2 py-3 text-xs"
 	>
-		<span className="bg-border-subtle h-px flex-1" />
-		<span>{COMPACTION_LABEL[row.status] ?? "Conversation compacted"}</span>
-		<span className="bg-border-subtle h-px flex-1" />
-	</div>
+		<MarkerContent>{COMPACTION_LABEL[row.status] ?? "Conversation compacted"}</MarkerContent>
+	</Marker>
 );

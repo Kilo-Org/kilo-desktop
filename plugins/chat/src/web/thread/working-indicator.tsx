@@ -2,6 +2,7 @@ import type { SessionMessageInfo } from "@kilocode/client";
 import { useEffect, useState, type FC } from "react";
 
 import { Avatar, AvatarFallback, AvatarGroup } from "@kilo-desktop/ui/components/avatar";
+import { Marker, MarkerContent } from "@kilo-desktop/ui/components/marker";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import "./assistant-working-indicator.css";
@@ -91,13 +92,14 @@ const WorkingTimer: FC<{ startedAt: number }> = ({ startedAt }) => {
 
 /** "Working for 12s" above a running turn. */
 export const TurnWorkHeader: FC<{ startedAt: number }> = ({ startedAt }) => (
-	<div
-		className="text-muted-foreground border-border-subtle flex w-full items-center border-b pt-2 pb-2 text-xs"
+	<Marker
+		variant="border"
 		role="status"
 		data-qa-id="kilo-turn-working"
+		className="border-border-subtle pt-2 text-xs"
 	>
-		<span>
+		<MarkerContent>
 			Working for <WorkingTimer startedAt={startedAt} />
-		</span>
-	</div>
+		</MarkerContent>
+	</Marker>
 );

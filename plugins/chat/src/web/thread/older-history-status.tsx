@@ -1,6 +1,7 @@
 import { useEffect, useRef, type FC } from "react";
 
 import { Button } from "@kilo-desktop/ui/components/button";
+import { Marker, MarkerContent, MarkerIcon } from "@kilo-desktop/ui/components/marker";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 
 import { useChatStore, useOlderHistory } from "../runtime/store/hooks";
@@ -46,14 +47,14 @@ export const OlderHistoryStatus: FC<{ readonly showAll?: boolean }> = ({ showAll
 	if (status === "complete") return null;
 
 	return (
-		<div
+		<Marker
 			ref={row}
 			data-slot="older-history-status"
 			role="status"
-			className="text-muted-foreground flex items-center justify-center gap-2 py-2 text-sm"
+			className="justify-center py-2"
 		>
 			<OlderHistoryRow status={status} onLoad={loadOlder} />
-		</div>
+		</Marker>
 	);
 };
 
@@ -67,17 +68,19 @@ function OlderHistoryRow({
 	if (status === "loading") {
 		return (
 			<>
-				<Spinner className="size-3.5" />
-				Loading earlier messages…
+				<MarkerIcon className="flex items-center justify-center">
+					<Spinner className="size-3.5" />
+				</MarkerIcon>
+				<MarkerContent>Loading earlier messages…</MarkerContent>
 			</>
 		);
 	}
 	return (
-		<>
+		<MarkerContent className="flex items-center gap-2">
 			{status === "failed" ? "Couldn't load earlier messages." : null}
 			<Button variant="link" size="sm" className="h-auto p-0" onClick={onLoad}>
 				{status === "failed" ? "Retry" : "Load earlier messages"}
 			</Button>
-		</>
+		</MarkerContent>
 	);
 }

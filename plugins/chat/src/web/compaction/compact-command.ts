@@ -20,7 +20,8 @@ function failureMessage(error: unknown): string | undefined {
  * model and takes none of its own, so the pane's choice isn't sent. It
  * refuses, with a toast, on a chat that hasn't started or is mid-turn: the
  * server would fold the compaction into the running turn and end it early.
- * Once the server accepts, its progress and errors show in the transcript.
+ * It goes through the window's chat store, in the chat's send order; once
+ * the server accepts, its progress and errors show in the transcript.
  */
 export function createCompactCommand(chat: ChatServices): CommandHandler {
 	return slashCommandHandler(async ({ chatId, running }) => {
@@ -35,8 +36,7 @@ export function createCompactCommand(chat: ChatServices): CommandHandler {
 			return;
 		}
 		try {
-			const client = await chat.kiloClient();
-			await client.session.compact({ sessionID: chatId });
+			await chat.store.compact(chatId);
 		} catch (error) {
 			toast.error("Couldn't compact the chat", { description: failureMessage(error) });
 		}

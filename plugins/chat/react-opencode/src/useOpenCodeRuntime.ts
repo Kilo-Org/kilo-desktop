@@ -24,7 +24,6 @@ import type {
 	QuestionAnswer,
 } from "./types";
 import { toOpenCodePermissionResponse } from "./openCodePermissionApproval";
-import { OpenCodeThreadController } from "./OpenCodeThreadController";
 import {
 	createOpenCodeProjectionCache,
 	projectOpenCodeThreadRepository,
@@ -40,42 +39,20 @@ import {
 import { useOpenCodeControllerState } from "./useOpenCodeControllerState";
 import { useOpenCodeStreamingTiming } from "./useOpenCodeStreamingTiming";
 
+/**
+ * A runtime's controllers and queues, kept across React StrictMode cleanup
+ * and remount. The controllers come from the backend's thread source, which
+ * owns their state; a real unmount drops the registry.
+ */
 type OpenCodeControllerRegistry = {
-	getEventSource(): ReturnType<OpenCodeRuntimeBackend["createEventSource"]>;
-	controllers: Map<string, OpenCodeThreadController>;
+	controllers: Map<string, OpenCodeThreadControllerLike>;
 	queues: Map<string, OpenCodeMessageQueueController>;
-	dispose(): void;
 };
 
-const createRegistry = (backend: OpenCodeRuntimeBackend): OpenCodeControllerRegistry => {
-	let eventSource: ReturnType<OpenCodeRuntimeBackend["createEventSource"]> | null = null;
-	const controllers = new Map<string, OpenCodeThreadController>();
-	const queues = new Map<string, OpenCodeMessageQueueController>();
-
-	const getEventSource = () => {
-		eventSource ??= backend.createEventSource();
-		return eventSource;
-	};
-
-	return {
-		getEventSource,
-		controllers,
-		queues,
-		dispose() {
-			for (const controller of controllers.values()) {
-				controller.dispose();
-			}
-			// Keep controllers cached across React StrictMode cleanup/remount.
-			// Cleanup only detaches subscriptions; a real unmount drops this registry.
-			// A running controller keeps applying its events until its run ends, so
-			// the source it listens to stays open meanwhile.
-			const inUse = [...controllers.values()].some((controller) => controller.isAttachedToEvents());
-			if (inUse) return;
-			eventSource?.dispose();
-			eventSource = null;
-		},
-	};
-};
+const createRegistry = (): OpenCodeControllerRegistry => ({
+	controllers: new Map(),
+	queues: new Map(),
+});
 
 const getQueue = (
 	registry: OpenCodeControllerRegistry,
@@ -130,13 +107,7 @@ const getController = (
 ) => {
 	const existing = registry.controllers.get(sessionId);
 	if (existing) return existing;
-
-	const controller = new OpenCodeThreadController(
-		backend.client,
-		registry.getEventSource,
-		sessionId,
-		backend.sendPrompt,
-	);
+	const controller = backend.threads.controllerFor(sessionId);
 	registry.controllers.set(sessionId, controller);
 	return controller;
 };
@@ -146,6 +117,7 @@ const NOOP_CONTROLLER: OpenCodeThreadControllerLike = {
 	subscribe: () => () => {},
 	load: async () => {},
 	refresh: async () => {},
+	loadOlder: async () => {},
 	sendMessage: async () => {},
 	stageMessage: async () => {},
 	sendStagedMessage: async () => false,
@@ -267,6 +239,7 @@ const useOpenCodeThreadStore = (
 				unrevert: () => controller.unrevert(),
 				cancel: () => controller.cancel(),
 				refresh: () => controller.refresh(),
+				loadOlder: () => controller.loadOlder(),
 				replyToPermission: (permissionId: string, response: "once" | "always" | "reject") =>
 					controller.replyToPermission(permissionId, response),
 				replyToQuestion: (questionId: string, answers: readonly QuestionAnswer[]) =>
@@ -426,16 +399,21 @@ const useRuntimeHook = (
 			onNew: async (message: AppendMessage) => {
 				const optimistic = toOptimisticThreadMessage(message, optimisticIdRef.current++);
 				setOptimisticMessages((messages) => [...messages, optimistic]);
-				let initialized = false;
 				try {
-					const initializedController = await initializeController();
-					await sendMessage(initializedController, message, options);
-					initialized = true;
+					// The backend's thread source sends the message once the session
+					// exists, so a runtime unmounted meanwhile doesn't lose it.
+					const sent = backend.threads.holdFirstMessage(message, {
+						model: options.defaultModel,
+						agent: options.defaultAgent,
+					});
+					sent.catch(() => undefined);
+					await initializeController();
+					await sent;
 					// Optimistics clear once the live controller projects the user
 					// message — clearing earlier blanks the thread across remount.
 				} catch (error) {
 					setOptimisticMessages((messages) => messages.filter((entry) => entry !== optimistic));
-					if (!initialized && !scheduledRestorationsRef.current.has(message)) {
+					if (!scheduledRestorationsRef.current.has(message)) {
 						scheduledRestorationsRef.current.add(message);
 						setTimeout(() => {
 							void restoreMessage(message).catch((restoreError: unknown) => {
@@ -448,7 +426,7 @@ const useRuntimeHook = (
 				}
 			},
 		}),
-		[optimisticRepository, options, threadStatus],
+		[backend, optimisticRepository, options, threadStatus],
 	);
 
 	const selectedStore = !sessionId || optimisticMessages.length > 0 ? newThreadStore : threadStore;
@@ -509,19 +487,16 @@ const useRuntimeHook = (
 
 export const useOpenCodeRuntime = (options: OpenCodeRuntimeOptions): AssistantRuntime => {
 	const { backend } = options;
-	const registry = useMemo(() => createRegistry(backend), [backend]);
-
-	useEffect(() => {
-		return () => {
-			registry.dispose();
-		};
-	}, [registry]);
+	// One registry per backend: a new one would swap the runtime's controllers.
+	const registry = useMemo(() => createRegistry(), [backend]);
 
 	const adapter = useMemo(
 		() =>
 			createOpenCodeThreadListAdapter(
 				backend,
-				(sessionId) => registry.controllers.get(sessionId)?.getState().session?.title,
+				(sessionId) =>
+					backend.threads.sessionTitle?.(sessionId) ??
+					registry.controllers.get(sessionId)?.getState().session?.title,
 			),
 		[backend, registry],
 	);

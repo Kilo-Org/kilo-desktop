@@ -21,7 +21,10 @@ export type PlanProjection = {
 };
 
 /** What the plan projection reads of a thread: its transcript and whether it runs. */
-export type PlanThreadSource = Pick<OpenCodeThreadState, "messages" | "running" | "runState">;
+export type PlanThreadSource = Pick<
+	OpenCodeThreadState,
+	"messages" | "allMessages" | "running" | "runState"
+>;
 
 export type PlanThreadProjection = {
 	byMessageId: ReadonlyMap<string, PlanProjection>;
@@ -255,7 +258,8 @@ export function projectPlanThread(source: PlanThreadSource): PlanThreadProjectio
 		assistantRun = undefined;
 	};
 
-	for (const message of source.messages) {
+	// Every loaded message: the plan pane lists plans from turns not shown yet too.
+	for (const message of source.allMessages ?? source.messages) {
 		if (message.type === "user" || message.type === "idle") {
 			if (assistantRun) assistantRun.settled = true;
 			projectAssistantRun();

@@ -213,14 +213,17 @@ export const Thread: FC = () => {
 
 /**
  * The transcript's messages, windowed to those near the viewport (see
- * message-window.tsx); all of them while the find bar searches.
+ * message-window.tsx); all loaded ones while the find bar searches.
  */
-const TranscriptMessages: FC = () => (
-	<ManualDisclosureMemoryProvider>
-		<OlderHistoryStatus />
-		<WindowedMessages Message={ThreadMessage} disabled={useFindScopeOpen()} />
-	</ManualDisclosureMemoryProvider>
-);
+const TranscriptMessages: FC = () => {
+	const finding = useFindScopeOpen();
+	return (
+		<ManualDisclosureMemoryProvider>
+			<OlderHistoryStatus showAll={finding} />
+			<WindowedMessages Message={ThreadMessage} disabled={finding} />
+		</ManualDisclosureMemoryProvider>
+	);
+};
 
 // The fill under the dock is exactly the footer's pb-1.5, so it reaches the
 // pane's bottom edge without overflowing it.

@@ -1,5 +1,4 @@
 import type * as AssistantUiReact from "@assistant-ui/react";
-import type * as ThreadControllerModule from "./OpenCodeThreadController";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -24,44 +23,39 @@ vi.mock("@assistant-ui/react", async (importOriginal) => ({
 	useRemoteThreadListRuntime: (options: { runtimeHook: () => unknown }) => options.runtimeHook(),
 }));
 
-vi.mock("./OpenCodeThreadController", async (importOriginal) => {
-	const original = await importOriginal<typeof ThreadControllerModule>();
-
-	class OpenCodeThreadController {
-		getState = () => mocks.state;
-		subscribe = () => () => {};
-		load = mocks.controller.load;
-		refresh = vi.fn().mockResolvedValue(undefined);
-		sendMessage = vi.fn().mockResolvedValue(undefined);
-		stageMessage = vi.fn().mockResolvedValue(undefined);
-		sendStagedMessage = vi.fn().mockResolvedValue(false);
-		cancel = vi.fn().mockResolvedValue(undefined);
-		revert = vi.fn().mockResolvedValue(undefined);
-		unrevert = vi.fn().mockResolvedValue(undefined);
-		fork = vi.fn().mockResolvedValue("");
-		replyToPermission = mocks.controller.replyToPermission;
-		replyToQuestion = vi.fn().mockResolvedValue(undefined);
-		rejectQuestion = vi.fn().mockResolvedValue(undefined);
-		dispose = vi.fn();
-		// Desktop's fork asks whether a released controller still follows events.
-		isAttachedToEvents = () => false;
-	}
-
-	return { ...original, OpenCodeThreadController };
-});
-
 import { createOpenCodeThreadState } from "./openCodeThreadState";
-import type { OpenCodeClient, OpenCodeRuntimeBackend } from "./types";
+import type { OpenCodeClient, OpenCodeRuntimeBackend, OpenCodeThreadControllerLike } from "./types";
 import { useOpenCodeRuntime } from "./useOpenCodeRuntime";
 
 type ApprovalAdapter = {
 	onRespondToToolApproval?: (response: RespondToToolApprovalOptions) => Promise<void> | void;
 };
 
+const controller: OpenCodeThreadControllerLike = {
+	getState: () => mocks.state as never,
+	subscribe: () => () => {},
+	load: mocks.controller.load,
+	refresh: vi.fn().mockResolvedValue(undefined),
+	loadOlder: vi.fn().mockResolvedValue(undefined),
+	sendMessage: vi.fn().mockResolvedValue(undefined),
+	stageMessage: vi.fn().mockResolvedValue(undefined),
+	sendStagedMessage: vi.fn().mockResolvedValue(false),
+	cancel: vi.fn().mockResolvedValue(undefined),
+	revert: vi.fn().mockResolvedValue(undefined),
+	unrevert: vi.fn().mockResolvedValue(undefined),
+	fork: vi.fn().mockResolvedValue(""),
+	replyToPermission: (...args) => mocks.controller.replyToPermission(...args),
+	replyToQuestion: vi.fn().mockResolvedValue(undefined),
+	rejectQuestion: vi.fn().mockResolvedValue(undefined),
+};
+
 const backend: OpenCodeRuntimeBackend = {
 	client: {} as OpenCodeClient,
 	initializeSession: async () => ({ id: "session-1" }),
-	createEventSource: () => ({ subscribe: () => () => {}, dispose: () => {} }),
+	threads: {
+		controllerFor: () => controller,
+		holdFirstMessage: async () => undefined,
+	},
 };
 
 let root: Root | undefined;

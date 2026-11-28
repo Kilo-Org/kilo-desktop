@@ -17,7 +17,6 @@ import type {
 	SessionInfo,
 	SessionMessageInfo,
 } from "@kilocode/client";
-import type { KiloEventFrame, Transcript } from "./kiloTranscript";
 import type {
 	OpenCodeMessageQueueController,
 	OpenCodeMessageQueueControls,
@@ -38,7 +37,8 @@ export type {
 	SessionMessageUser,
 	ToolContent,
 } from "@kilocode/client";
-export type { KiloEventFrame, Transcript } from "./kiloTranscript";
+/** A session's messages in transcript order, as `message.list` serves them. */
+export type Transcript = readonly SessionMessageInfo[];
 
 /** A permission reply (v2 `PermissionReplyInput.decision`). */
 export type OpenCodePermissionResponse = "once" | "always" | "reject";
@@ -91,8 +91,13 @@ export type OpenCodeThreadState = {
 	/** Absent means complete. */
 	olderHistory?: OpenCodeOlderHistory;
 	runState: OpenCodeRunState;
-	/** The session's messages in transcript order, as `message.list` serves them. */
+	/** The messages the transcript shows, in transcript order, as `message.list` serves them. */
 	messages: Transcript;
+	/**
+	 * Every loaded message, older ones the transcript doesn't show yet first
+	 * (kilo.chat reads them in the background); `messages` when absent.
+	 */
+	allMessages?: Transcript;
 	childSessionsById: Readonly<Record<string, OpenCodeThreadState>>;
 	pendingUserMessages: Readonly<Record<string, PendingUserMessage>>;
 	interactions: {
@@ -137,39 +142,34 @@ export type OpenCodeSessionRef = {
 	directory?: string | undefined;
 };
 
-/** A v2 event for the thread layer: the frame plus the session it is about. */
-export type OpenCodeServerEvent = KiloEventFrame & {
-	readonly sessionId: string | undefined;
-	readonly location?: { readonly directory: string } | undefined;
-};
-
-export type OpenCodeEventSourceLike = {
-	subscribe(listener: (event: OpenCodeServerEvent) => void): () => void;
-	dispose(): void;
-};
-
 export type OpenCodeSessionListPage = {
 	sessions: readonly SessionInfo[];
 	/** Opaque cursor for the next page; absent when the listing is exhausted. */
 	nextCursor?: string | undefined;
 };
 
-/** How a prompt is sent: the host owns agent, model, mentions and system context. */
-export type OpenCodePromptSender = (prompt: {
-	readonly sessionId: string;
-	/** The id the server gives the prompt's message (`session.prompt` `id`). */
-	readonly messageId: string;
-	readonly parts: readonly ThreadUserMessagePart[];
-	readonly options: OpenCodeUserMessageOptions;
-}) => Promise<void>;
+/**
+ * Where a runtime's threads come from: one controller per session, whose
+ * state a host may share with other runtimes (kilo.chat's window-wide
+ * ChatStore).
+ */
+export type OpenCodeThreadSource = {
+	controllerFor(sessionId: string): OpenCodeThreadControllerLike;
+	/**
+	 * Holds a draft's first message until the backend's `initializeSession`
+	 * has made its session, then sends it, whether or not this runtime is
+	 * still mounted; settles once it was sent, or creating the session failed.
+	 */
+	holdFirstMessage(message: AppendMessage, options: OpenCodeUserMessageOptions): Promise<void>;
+	/** The session's own title, when known. */
+	sessionTitle?(sessionId: string): string | undefined;
+};
 
 export type OpenCodeRuntimeBackend = {
 	/** One v2 client: session calls take only the session id, the server resolves its location. */
 	client: OpenCodeClient;
 	initializeSession(): Promise<OpenCodeSessionRef>;
-	createEventSource(): OpenCodeEventSourceLike;
-	/** Sends a prompt; by default `session.prompt` after switching agent and model. */
-	sendPrompt?: OpenCodePromptSender | undefined;
+	threads: OpenCodeThreadSource;
 	/**
 	 * Paged session listing for the thread list. When present, the adapter
 	 * forwards `list({ after })` here and surfaces `nextCursor` so
@@ -221,6 +221,8 @@ export type OpenCodeRuntimeExtras = {
 	unrevert: () => Promise<void>;
 	cancel: () => Promise<void>;
 	refresh: () => Promise<void>;
+	/** Loads the next older page of the history. */
+	loadOlder: () => Promise<void>;
 	replyToPermission: (permissionId: string, response: OpenCodePermissionResponse) => Promise<void>;
 	replyToQuestion: (questionId: string, answers: readonly QuestionAnswer[]) => Promise<void>;
 	rejectQuestion: (questionId: string) => Promise<void>;
@@ -232,35 +234,6 @@ export type OpenCodeRuntime = AssistantRuntime;
 
 export type OpenCodeThreadStateSelector<T> = (state: OpenCodeThreadState) => T;
 
-/** What the thread state reduces: server events and the controller's own changes. */
-export type OpenCodeStateEvent =
-	| { type: "history.loading" }
-	| {
-			type: "history.loaded";
-			session: SessionInfo | null;
-			messages: Transcript;
-			running: boolean;
-			olderHistory?: OpenCodeOlderHistory;
-	  }
-	| { type: "history.olderLoading" }
-	| { type: "history.prepended"; messages: Transcript; olderHistory: OpenCodeOlderHistory }
-	| { type: "history.olderFailed"; error: unknown }
-	| { type: "history.failed"; error: unknown }
-	| { type: "session.info"; session: SessionInfo }
-	| { type: "status"; running: boolean }
-	| { type: "run.started" }
-	| { type: "run.cancelling" }
-	| { type: "run.reverting" }
-	| { type: "run.failed"; error: unknown }
-	| { type: "server.event"; event: KiloEventFrame }
-	| { type: "permissions.loaded"; requests: readonly PermissionRequest[] }
-	| { type: "questions.loaded"; forms: readonly FormInfo[] }
-	| { type: "permission.replied"; permissionId: string; reply: OpenCodePermissionResponse }
-	| { type: "question.replied"; questionId: string; answers: readonly QuestionAnswer[] }
-	| { type: "question.rejected"; questionId: string }
-	| { type: "local.message.queued"; pending: PendingUserMessage }
-	| { type: "local.message.failed"; clientId: string; error: unknown };
-
 export type OpenCodeThreadControllerSnapshot = OpenCodeThreadState;
 
 export type OpenCodeThreadControllerLike = {
@@ -268,6 +241,7 @@ export type OpenCodeThreadControllerLike = {
 	subscribe(listener: () => void): () => void;
 	load(force?: boolean): Promise<void>;
 	refresh(): Promise<void>;
+	loadOlder(): Promise<void>;
 	sendMessage(message: AppendMessage, options?: OpenCodeUserMessageOptions): Promise<void>;
 	stageMessage(message: AppendMessage, options?: OpenCodeUserMessageOptions): Promise<void>;
 	sendStagedMessage(parentId: string, options?: OpenCodeUserMessageOptions): Promise<boolean>;

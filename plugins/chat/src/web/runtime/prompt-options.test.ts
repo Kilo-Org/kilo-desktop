@@ -34,15 +34,15 @@ function send(
 	parts: readonly ThreadUserMessagePart[] = [{ type: "text", text: "hi" }],
 	defaults = {},
 ) {
-	return createPromptSender(
-		client,
-		options,
-	)({
-		sessionId: "ses_a",
-		messageId: "msg_1",
-		parts,
-		options: defaults,
-	});
+	return createPromptSender(client, options)(
+		{
+			sessionId: "ses_a",
+			messageId: "msg_1",
+			parts,
+			options: defaults,
+		},
+		() => undefined,
+	);
 }
 
 describe("createPromptSender", () => {

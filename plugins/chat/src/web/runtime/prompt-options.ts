@@ -1,13 +1,9 @@
 import type { ThreadUserMessagePart } from "@assistant-ui/react";
-import {
-	toPromptInput,
-	type ModelRef,
-	type OpenCodePromptSender,
-	type SessionInfo,
-} from "@kilo-desktop/react-opencode";
-import type { OpenCodeClient } from "@kilocode/client";
+import type { ModelRef, OpenCodeClient, SessionInfo } from "@kilocode/client";
 
 import { slashCommandFromPromptArgs } from "../slash-commands/kilo-slash-command";
+import { toPromptInput } from "./prompt-input";
+import type { KiloPromptSender } from "./store/types";
 import { warmMcp } from "./with-mcp-warmup";
 
 export interface PromptModelRef {
@@ -121,14 +117,16 @@ function toMessagePart(part: PromptPart): ThreadUserMessagePart[] {
  *   `session.prompt` with the runtime's message id and the chat's system
  *   prompt on its metadata (`PROMPT_METADATA_KEY`); a command carries none;
  * - the location's MCP servers are warmed first (`warmMcp`);
+ * - `departed` is told how the prompt left just before its request does (a
+ *   command's stays open while the command runs);
  * - `onPrompted` once the server accepted it, `onPromptFailed` when any of it
  *   rejects (the New Session page waits for a draft's first send).
  */
 export function createPromptSender(
 	client: OpenCodeClient,
 	options: PromptOptions,
-): OpenCodePromptSender {
-	return async ({ sessionId, messageId, parts, options: defaults }) => {
+): KiloPromptSender {
+	return async ({ sessionId, messageId, parts, options: defaults }, departed) => {
 		try {
 			const agent = options.getAgent?.() ?? defaults.agent;
 			const model = options.getModel?.() ?? defaults.model;
@@ -149,6 +147,7 @@ export function createPromptSender(
 				options.getKnownCommandNames?.() ?? [],
 			);
 			if (command) {
+				departed("command");
 				await client.session.command({
 					sessionID: sessionId,
 					name: command.command,
@@ -156,6 +155,7 @@ export function createPromptSender(
 					...files,
 				});
 			} else {
+				departed("prompt");
 				await client.session.prompt({
 					sessionID: sessionId,
 					id: messageId,

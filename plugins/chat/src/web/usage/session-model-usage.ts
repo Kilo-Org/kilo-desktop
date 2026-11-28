@@ -309,7 +309,7 @@ function collectUsage(
 	byModel: Map<string, SessionModelUsageModel>,
 ): void {
 	sessionIDs.push(state.sessionId);
-	for (const model of transcriptUsage(state.messages)) {
+	for (const model of transcriptUsage(state.allMessages ?? state.messages)) {
 		const key = `${model.providerID}\n${model.modelID}`;
 		const current = byModel.get(key);
 		byModel.set(

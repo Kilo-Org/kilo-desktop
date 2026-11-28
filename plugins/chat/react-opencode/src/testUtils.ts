@@ -1,6 +1,5 @@
 // Kilo v2 fixtures for the fork's tests: data in the shapes `@kilocode/client`
-// serves, a fake client whose methods are `vi.fn`s with v2 signatures, and a
-// fake event source emitting frames normalized as the real one normalizes them.
+// serves, and a fake client whose methods are `vi.fn`s with v2 signatures.
 import type {
 	FormInfo,
 	OpenCodeClient,
@@ -16,9 +15,8 @@ import type {
 } from "@kilocode/client";
 import { vi } from "vitest";
 
-import { normalizeEventPayload, STREAM_RECONNECTED_EVENT_TYPE } from "./OpenCodeEventSource";
 import { createOpenCodeThreadState } from "./openCodeThreadState";
-import type { OpenCodeServerEvent, OpenCodeThreadState, Transcript } from "./types";
+import type { OpenCodeThreadState, Transcript } from "./types";
 
 export const SESSION_ID = "ses_1";
 export const MODEL = { providerID: "acme", id: "fast-1" } as const;
@@ -213,29 +211,6 @@ export const threadState = (
 	...overrides,
 });
 
-let eventSequence = 0;
-
-/** A v2 frame as the event source delivers it to the thread layer. */
-export function serverEvent(
-	type: string,
-	data: Record<string, unknown> = {},
-	frame: { readonly id?: string; readonly created?: number } = {},
-): OpenCodeServerEvent {
-	eventSequence += 1;
-	return normalizeEventPayload({
-		id: frame.id ?? `evt_${String(eventSequence).padStart(6, "0")}`,
-		created: frame.created ?? nextTime(),
-		type,
-		data: { sessionID: SESSION_ID, ...data },
-	})!;
-}
-
-export const streamReconnected: OpenCodeServerEvent = {
-	type: STREAM_RECONNECTED_EVENT_TYPE,
-	data: {},
-	sessionId: undefined,
-};
-
 export type Deferred<T> = {
 	readonly promise: Promise<T>;
 	resolve(value: T): void;
@@ -331,27 +306,3 @@ export function createFakeClient() {
 }
 
 export type FakeClient = ReturnType<typeof createFakeClient>;
-
-type Listener = (event: OpenCodeServerEvent) => void;
-
-/** The shared stream: delivers to listeners live, as `OpenCodeEventSource` does. */
-export function createFakeEventSource() {
-	const listeners = new Set<Listener>();
-	const unsubscribe = vi.fn();
-	return {
-		listeners,
-		subscribe: vi.fn((listener: Listener) => {
-			listeners.add(listener);
-			return () => {
-				listeners.delete(listener);
-				unsubscribe();
-			};
-		}),
-		unsubscribe,
-		emit(event: OpenCodeServerEvent) {
-			for (const listener of listeners) listener(event);
-		},
-	};
-}
-
-export type FakeEventSource = ReturnType<typeof createFakeEventSource>;

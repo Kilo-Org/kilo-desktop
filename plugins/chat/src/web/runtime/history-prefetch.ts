@@ -1,4 +1,4 @@
-import { OPEN_CODE_HISTORY_PAGE_SIZE } from "@kilo-desktop/react-opencode";
+import { INITIAL_PAGE_SIZE } from "./store/chat-store";
 import type { OpenCodeClient } from "@kilocode/client";
 
 import { overrideMethod } from "./override-method";
@@ -39,7 +39,7 @@ export class HistoryPrefetch {
 		const entry: Entry = {
 			replies: new Map<HistoryReply, Promise<unknown>>([
 				["get", client.session.get({ sessionID: chatId })],
-				["list", client.message.list({ sessionID: chatId, limit: OPEN_CODE_HISTORY_PAGE_SIZE })],
+				["list", client.message.list({ sessionID: chatId, limit: INITIAL_PAGE_SIZE })],
 			]),
 			expires: Date.now() + PREFETCH_TTL_MS,
 		};
@@ -119,6 +119,6 @@ export function withPrefetchedHistory(
 		withGet,
 		"message",
 		"list",
-		served("list", (chatId) => ({ sessionID: chatId, limit: OPEN_CODE_HISTORY_PAGE_SIZE })),
+		served("list", (chatId) => ({ sessionID: chatId, limit: INITIAL_PAGE_SIZE })),
 	);
 }

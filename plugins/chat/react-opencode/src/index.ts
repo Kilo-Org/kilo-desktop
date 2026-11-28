@@ -5,12 +5,6 @@
 // steps 9-12) changes it in place, and nothing tracks upstream.
 export { useOpenCodeRuntime } from "./useOpenCodeRuntime";
 export {
-	applyTranscriptEvent,
-	applyTranscriptEvents,
-	type KiloEventFrame,
-	type Transcript,
-} from "./kiloTranscript";
-export {
 	OpenCodeAttachmentAdapter,
 	type OpenCodeAttachmentAdapterOptions,
 } from "./openCodeAttachmentAdapter";
@@ -25,21 +19,6 @@ export {
 
 export { useOpenCodeStreamingTiming } from "./useOpenCodeStreamingTiming";
 
-// Lower-level building blocks, deliberately public as advanced API and
-// documented in the docs site's OpenCode "lower-level building blocks" table.
-export {
-	OpenCodeEventSource,
-	STREAM_RECONNECTED_EVENT_TYPE,
-	type OpenCodeEventSubscriber,
-} from "./OpenCodeEventSource";
-export {
-	OPEN_CODE_HISTORY_PAGE_SIZE,
-	OpenCodeThreadController,
-	createDefaultPromptSender,
-	createMessageId,
-	toFormAnswer,
-	toPromptInput,
-} from "./OpenCodeThreadController";
 export {
 	createOpenCodeMessageQueue,
 	type OpenCodeMessageQueueController,
@@ -49,9 +28,9 @@ export {
 } from "./openCodeMessageQueue";
 export {
 	createOpenCodeThreadState,
+	EMPTY_OPENCODE_THREAD_STATE,
 	isQuestionForm,
 	questionsOfForm,
-	reduceOpenCodeThreadState,
 	type QuestionPrompt,
 } from "./openCodeThreadState";
 export {
@@ -67,7 +46,6 @@ export {
 	type OpenCodeProjectionCache,
 } from "./openCodeMessageProjection";
 export { getOpenCodeTaskSessionId, SUBAGENT_TOOL } from "./openCodeTaskSession";
-export { normalizeEventPayload, sessionIdOfEvent } from "./OpenCodeEventSource";
 
 export type {
 	FormInfo,
@@ -76,21 +54,18 @@ export type {
 	OpenCodeLoadState,
 	OpenCodeMessageSource,
 	OpenCodeOlderHistory,
-	OpenCodeEventSourceLike,
 	OpenCodePermissionResponse,
 	OpenCodeProjectedThreadMessage,
-	OpenCodePromptSender,
 	OpenCodeRunState,
 	OpenCodeRuntime,
 	OpenCodeRuntimeBackend,
 	OpenCodeRuntimeExtras,
 	OpenCodeRuntimeOptions,
-	OpenCodeServerEvent,
 	OpenCodeSessionListPage,
 	OpenCodeSessionRef,
-	OpenCodeStateEvent,
 	OpenCodeThreadControllerLike,
 	OpenCodeThreadControllerSnapshot,
+	OpenCodeThreadSource,
 	OpenCodeThreadState,
 	OpenCodeThreadStateSelector,
 	OpenCodeUserMessageOptions,
@@ -105,4 +80,5 @@ export type {
 	SessionMessageInfo,
 	SessionMessageUser,
 	ToolContent,
+	Transcript,
 } from "./types";

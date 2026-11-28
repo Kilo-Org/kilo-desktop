@@ -64,6 +64,7 @@ const provideExtras = (over: Record<string, unknown>) =>
 		unrevert: async () => {},
 		cancel: async () => {},
 		refresh: async () => {},
+		loadOlder: async () => {},
 		replyToPermission: async () => {},
 		replyToQuestion: async () => {},
 		rejectQuestion: async () => {},

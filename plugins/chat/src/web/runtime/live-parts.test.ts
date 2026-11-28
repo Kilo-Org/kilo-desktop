@@ -1,13 +1,9 @@
-import type {
-	OpenCodeServerEvent,
-	SessionMessageAssistant,
-	SessionMessageInfo,
-} from "@kilo-desktop/react-opencode";
-import type { OpenCodeClient } from "@kilocode/client";
+import type { OpenCodeClient, SessionMessageAssistant, SessionMessageInfo } from "@kilocode/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { assistantMessage, reasoning, text, userMessage } from "../../test/kilo2/fixtures";
 import { ENDED_PART_TTL_MS, LiveParts, withLiveParts } from "./live-parts";
+import type { KiloServerEvent } from "./store/events";
 
 const CHAT = "ses_1";
 const MESSAGE = "msg_1";
@@ -16,7 +12,7 @@ const event = (
 	type: string,
 	data: Record<string, unknown> = {},
 	sessionId: string | undefined = CHAT,
-): OpenCodeServerEvent => ({
+): KiloServerEvent => ({
 	type,
 	data: { sessionID: sessionId, ...data },
 	sessionId,

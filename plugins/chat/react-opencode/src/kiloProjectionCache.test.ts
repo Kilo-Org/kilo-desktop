@@ -4,18 +4,16 @@ import {
 	createOpenCodeProjectionCache,
 	projectOpenCodeThreadRepository,
 } from "./openCodeMessageProjection";
-import { reduceOpenCodeThreadState } from "./openCodeThreadState";
 import {
 	assistant,
 	permissionRequest,
-	serverEvent,
 	streamingAssistant,
 	text,
 	threadState,
 	tool,
 	user,
 } from "./testUtils";
-import type { OpenCodeStateEvent, OpenCodeThreadState } from "./types";
+import type { OpenCodeThreadState, SessionMessageAssistant } from "./types";
 
 /*
  * Projection cache (requirement R11 in docs/kilo-v2.md): a streamed token
@@ -37,14 +35,16 @@ const streaming = (): OpenCodeThreadState =>
 		{ running: true },
 	);
 
-const delta = (value: string): OpenCodeStateEvent => ({
-	type: "server.event",
-	event: serverEvent("session.text.delta", {
-		assistantMessageID: "msg_5",
-		ordinal: 0,
-		delta: value,
-	}),
-});
+/** `state` with `value` streamed into the last text of its last message, as kilo.chat's store folds a delta. */
+const withDelta = (state: OpenCodeThreadState, value: string): OpenCodeThreadState => {
+	const last = state.messages.at(-1) as SessionMessageAssistant;
+	const content = last.content.map((part, index) =>
+		index === last.content.length - 1 && part.type === "text"
+			? { ...part, text: part.text + value }
+			: part,
+	);
+	return { ...state, messages: [...state.messages.slice(0, -1), { ...last, content }] };
+};
 
 const threadMessages = (state: OpenCodeThreadState, cache = createOpenCodeProjectionCache()) =>
 	projectOpenCodeThreadRepository(state, {}, cache).messages.map(({ message }) => message);
@@ -54,7 +54,7 @@ describe("projectOpenCodeThreadRepository with a projection cache", () => {
 		const cache = createOpenCodeProjectionCache();
 		const state = streaming();
 		const before = threadMessages(state, cache);
-		const after = threadMessages(reduceOpenCodeThreadState(state, delta("ing")), cache);
+		const after = threadMessages(withDelta(state, "ing"), cache);
 
 		expect(after.map((message) => message.id)).toEqual(["msg_1", "msg_2", "msg_3", "msg_4"]);
 		after.slice(0, -1).forEach((message, index) => expect(message).toBe(before[index]));
@@ -68,7 +68,7 @@ describe("projectOpenCodeThreadRepository with a projection cache", () => {
 		const cache = createOpenCodeProjectionCache();
 		const state = streaming();
 		threadMessages(state, cache);
-		const next = reduceOpenCodeThreadState(state, delta("ing"));
+		const next = withDelta(state, "ing");
 
 		const strip = (list: ReturnType<typeof threadMessages>) =>
 			list.map(({ createdAt: _createdAt, ...message }) => message);
@@ -92,10 +92,7 @@ describe("projectOpenCodeThreadRepository with a projection cache", () => {
 		const cache = createOpenCodeProjectionCache();
 		const state = streaming();
 		const running = threadMessages(state, cache);
-		const stopped = threadMessages(
-			reduceOpenCodeThreadState(state, { type: "status", running: false }),
-			cache,
-		);
+		const stopped = threadMessages({ ...state, running: false, runState: { type: "idle" } }, cache);
 
 		expect(running.at(-1)?.status).toEqual({ type: "running" });
 		expect(stopped.at(-1)?.status).toEqual({ type: "incomplete", reason: "cancelled" });
@@ -106,14 +103,16 @@ describe("projectOpenCodeThreadRepository with a projection cache", () => {
 		const cache = createOpenCodeProjectionCache();
 		const state = streaming();
 		const before = threadMessages(state, cache);
-		const asked = reduceOpenCodeThreadState(state, {
-			type: "server.event",
-			event: serverEvent("permission.asked", {
-				...permissionRequest("per_1", {
-					source: { type: "tool", messageID: "msg_2", id: "call_a" },
-				}),
-			}),
+		const request = permissionRequest("per_1", {
+			source: { type: "tool", messageID: "msg_2", id: "call_a" },
 		});
+		const asked: OpenCodeThreadState = {
+			...state,
+			interactions: {
+				...state.interactions,
+				permissions: { ...state.interactions.permissions, pending: { per_1: request } },
+			},
+		};
 		const after = threadMessages(asked, cache);
 
 		expect(after[1]).not.toBe(before[1]);

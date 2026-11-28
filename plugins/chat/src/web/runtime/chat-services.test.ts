@@ -1,8 +1,3 @@
-import {
-	OPEN_CODE_HISTORY_PAGE_SIZE,
-	STREAM_RECONNECTED_EVENT_TYPE,
-	type OpenCodeServerEvent,
-} from "@kilo-desktop/react-opencode";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DomainObjectHandle } from "@kilo-desktop/kernel";
@@ -11,7 +6,8 @@ import type { KiloServer, ServerConnection } from "@kilo-desktop/plugin-core/con
 import { FakeKilo2Server } from "../../test/kilo2/fake-kilo2-server";
 import { session, userMessage } from "../../test/kilo2/fixtures";
 import { ChatServices } from "./chat-services";
-import { connectionKey, KiloClients } from "./kilo-client";
+import { connectionKey, KiloClients, limitReads } from "./kilo-client";
+import { INITIAL_PAGE_SIZE } from "./store/chat-store";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -105,46 +101,67 @@ function servicesFor(server: FakeKilo2Server): ChatServices {
 	return new ChatServices(() => handle);
 }
 
-function listen(services: ChatServices) {
-	const received: OpenCodeServerEvent[] = [];
-	const stop = services.events().subscribe((event) => received.push(event));
-	return { received, stop };
-}
-
-describe("ChatServices.events", () => {
-	it("delivers the server's v2 frames, and asks threads to resync once connected", async () => {
+describe("ChatServices events", () => {
+	it("folds the server's v2 frames into the window's chat store over one stream", async () => {
 		const server = new FakeKilo2Server();
 		server.addChat(session("ses_1"));
 		server.install();
 		const services = servicesFor(server);
-		const { received } = listen(services);
-
+		services.connectEvents();
+		const release = services.store.retain("ses_1");
 		await vi.waitFor(() =>
-			expect(received.map((event) => event.type)).toEqual([
-				"server.connected",
-				STREAM_RECONNECTED_EVENT_TYPE,
-			]),
+			expect(services.store.getSession("ses_1")?.status.loadState.type).toBe("ready"),
 		);
+		await vi.waitFor(() => expect(server.requestsTo("GET", "/api/event")).toHaveLength(1));
+
 		server.emit("session.renamed", { title: "Renamed" }, "ses_1");
 
-		await vi.waitFor(() => expect(received.at(-1)?.type).toBe("session.renamed"));
-		expect(received.at(-1)).toMatchObject({ sessionId: "ses_1", data: { title: "Renamed" } });
+		await vi.waitFor(() => expect(services.store.getSession("ses_1")?.info?.title).toBe("Renamed"));
 		expect(server.requestsTo("GET", "/api/event")).toHaveLength(1);
+		release();
 		services.dispose();
 	});
 
-	it("settles a permission for every thread as if its reply had arrived", () => {
-		const services = new ChatServices(() => null);
-		const received: OpenCodeServerEvent[] = [];
-		services.events().subscribe((event) => received.push(event));
+	it("reads every held chat again after the stream reconnects", async () => {
+		const server = new FakeKilo2Server();
+		server.addChat(session("ses_1"));
+		server.install();
+		const services = servicesFor(server);
+		services.connectEvents();
+		const release = services.store.retain("ses_1");
+		await vi.waitFor(() =>
+			expect(services.store.getSession("ses_1")?.status.loadState.type).toBe("ready"),
+		);
+		const reads = () => server.requestsTo("GET", "/api/session/ses_1/message").length;
+		await vi.waitFor(() => expect(server.requestsTo("GET", "/api/event")).toHaveLength(1));
+		const before = reads();
 
-		services.settlePermission("per_1", "ses_1");
+		services.resyncEvents("test");
 
-		expect(received.at(-1)).toEqual({
-			type: "permission.replied",
-			data: { sessionID: "ses_1", requestID: "per_1", reply: "once" },
-			sessionId: "ses_1",
-		});
+		await vi.waitFor(() => expect(reads()).toBeGreaterThan(before));
+		release();
+		services.dispose();
+	});
+
+	it("settles a permission for every chat as if its reply had arrived", async () => {
+		const server = new FakeKilo2Server();
+		server.addChat(session("ses_1"));
+		server.install();
+		const { id } = server.askPermission("ses_1", { action: "edit" });
+		const services = servicesFor(server);
+		const release = services.store.retain("ses_1");
+		await vi.waitFor(() =>
+			expect(
+				Object.keys(services.store.getSession("ses_1")?.interactions.permissions.pending ?? {}),
+			).toEqual([id]),
+		);
+
+		services.settlePermission(id, "ses_1");
+
+		await vi.waitFor(() =>
+			expect(services.store.getSession("ses_1")?.interactions.permissions.pending).toEqual({}),
+		);
+		release();
 		services.dispose();
 	});
 });
@@ -155,12 +172,11 @@ describe("ChatServices.prefetchHistory", () => {
 		server.addChat(session("ses_1"), [userMessage("hi")]);
 		server.install();
 		const services = servicesFor(server);
-		const page = { sessionID: "ses_1", limit: OPEN_CODE_HISTORY_PAGE_SIZE };
+		const page = { sessionID: "ses_1", limit: INITIAL_PAGE_SIZE };
 		// A (re)connect drops prefetched histories, so the stream connects first.
-		const { received } = listen(services);
-		await vi.waitFor(() =>
-			expect(received.map((event) => event.type)).toContain(STREAM_RECONNECTED_EVENT_TYPE),
-		);
+		services.connectEvents();
+		await vi.waitFor(() => expect(server.requestsTo("GET", "/api/event")).toHaveLength(1));
+		await vi.waitFor(() => expect(server.openStreams).toBe(1));
 
 		services.prefetchHistory("ses_1");
 		await vi.waitFor(() =>
@@ -172,6 +188,30 @@ describe("ChatServices.prefetchHistory", () => {
 		expect(read.data.map((message) => message.type)).toEqual(["user"]);
 		expect(server.requestsTo("GET", "/api/session/ses_1/message")).toHaveLength(2);
 		services.dispose();
+	});
+});
+
+describe("limitReads", () => {
+	it("holds reads beyond the limit, never the event stream or writes", async () => {
+		const pending: (() => void)[] = [];
+		const fetch = vi.fn(
+			() =>
+				new Promise<Response>((resolve) => {
+					pending.push(() => resolve(new Response("{}")));
+				}),
+		);
+		const limited = limitReads(fetch as unknown as typeof globalThis.fetch, 2);
+
+		void limited("http://kilo/api/session/a");
+		void limited("http://kilo/api/session/b");
+		void limited("http://kilo/api/session/c");
+		void limited("http://kilo/api/event");
+		void limited("http://kilo/api/session/a/prompt", { method: "POST" });
+		await Promise.resolve();
+		expect(fetch).toHaveBeenCalledTimes(4);
+
+		pending.shift()!();
+		await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(5));
 	});
 });
 

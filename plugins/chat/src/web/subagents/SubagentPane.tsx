@@ -1,7 +1,7 @@
 import { ReadonlyThreadProvider, useAuiState, type ThreadMessage } from "@assistant-ui/react";
 import type { OpenCodeMessageSource } from "@kilo-desktop/react-opencode";
 import { BotIcon, CircleAlertIcon } from "lucide-react";
-import type { FC, ReactNode } from "react";
+import { useEffect, type FC, type ReactNode } from "react";
 
 import type { DomainObjectState } from "@kilo-desktop/kernel";
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
@@ -17,7 +17,9 @@ import {
 } from "../interactions/PendingInteractionsContext";
 import { ChatPaneOpeners } from "../panes/chat-pane-openers";
 import { ChatMirror, type ChatMirrorServices } from "../runtime/chat-mirror";
+import { useChatStore } from "../runtime/store/hooks";
 import { useOptionalOpenCodeRuntimeExtras } from "../runtime/use-optional-opencode-runtime-extras";
+import { OlderHistorySession } from "../thread/older-history-status";
 import { ReadonlyThread } from "../thread/thread";
 import { TranscriptProviders } from "../thread/transcript-scope";
 import { selectSubagentTranscript, subagentCallForChild } from "./subagent-state";
@@ -127,8 +129,26 @@ function SubagentTranscript({ childSessionId }: { childSessionId: string | undef
 		}
 		return EMPTY_MESSAGES;
 	});
+	const store = useChatStore();
+	const parent = extras?.state;
+	// A call in a turn the transcript doesn't show yet (older history read in
+	// the background): its turn is shown, which loads the child.
+	const hiddenCall =
+		childSessionId && parent?.allMessages && !parent.childSessionsById[childSessionId]
+			? parent.allMessages.find(
+					(message) =>
+						message.type === "assistant" &&
+						subagentCallForChild([message], childSessionId) !== undefined,
+				)?.id
+			: undefined;
+	const parentSessionId = parent?.sessionId;
+	useEffect(() => {
+		if (hiddenCall && parentSessionId) store?.reveal(parentSessionId, hiddenCall);
+	}, [hiddenCall, parentSessionId, store]);
 	const transcript = childSessionId
-		? selectSubagentTranscript(extras?.state, childSessionId, messages)
+		? hiddenCall
+			? { type: "loading" as const }
+			: selectSubagentTranscript(parent, childSessionId, messages)
 		: { type: "unavailable" as const };
 
 	if (transcript.type === "loading") {
@@ -174,9 +194,11 @@ function SubagentTranscript({ childSessionId }: { childSessionId: string | undef
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col" data-qa-id="subagent-pane-transcript">
-			<ReadonlyThreadProvider messages={transcript.messages}>
-				<ReadonlyThread />
-			</ReadonlyThreadProvider>
+			<OlderHistorySession sessionId={childSessionId ?? ""}>
+				<ReadonlyThreadProvider messages={transcript.messages}>
+					<ReadonlyThread />
+				</ReadonlyThreadProvider>
+			</OlderHistorySession>
 		</div>
 	);
 }

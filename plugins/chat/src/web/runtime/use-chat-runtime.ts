@@ -1,4 +1,9 @@
-import type { AssistantRuntime, Attachment, CompleteAttachment } from "@assistant-ui/react";
+import type {
+	AppendMessage,
+	AssistantRuntime,
+	Attachment,
+	CompleteAttachment,
+} from "@assistant-ui/react";
 import { useOpenCodeRuntime } from "@kilo-desktop/react-opencode";
 import { useEffect, useRef, useState, type RefObject } from "react";
 
@@ -8,8 +13,12 @@ import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 
 import { PromptQueues } from "../../contracts";
 import { KiloAttachmentAdapter } from "./attachment-adapter";
-import { createChatBackend, type ChatBackendOptions } from "./chat-backend";
-import { createFirstPromptHandover, type UnsentMessage } from "./first-prompt-handover";
+import {
+	createChatBackend,
+	draftText,
+	type ChatBackend,
+	type ChatBackendOptions,
+} from "./chat-backend";
 import { createMainPromptQueue } from "./main-prompt-queue";
 import type { QueuePromptOptions } from "./queued-prompt";
 
@@ -22,10 +31,10 @@ export interface ChatRuntimeOptions extends Omit<ChatBackendOptions, "getSystem"
 	/** The thread's chat id once it is known (a draft's after its first send). */
 	readonly onChatId?: (chatId: string | undefined) => void;
 	/**
-	 * Read once, at mount. For a thread whose unmount is final (the New
-	 * Session page's): a draft's first message it hadn't sent when it
-	 * unmounted goes to main's prompt queue, else its text to the work
-	 * session's draft through `keepDraft` (`createFirstPromptHandover`).
+	 * For a thread whose unmount is final (the New Session page's): a draft's
+	 * first message, which the window's chat store sends once its chat exists,
+	 * that fails to send after the thread unmounted goes to the work
+	 * session's draft through `keepDraft`.
 	 */
 	readonly firstPromptHandover?: {
 		readonly keepDraft: (workSessionId: string, text: string) => void;
@@ -43,6 +52,7 @@ function queuePromptOptions(current: ChatRuntimeOptions): QueuePromptOptions {
 	};
 }
 
+/** The runtime's backend over `services`, calling the latest options through `latest`. */
 const isComplete = (attachment: Attachment): attachment is CompleteAttachment =>
 	attachment.status.type === "complete";
 
@@ -52,30 +62,36 @@ const isComplete = (attachment: Attachment): attachment is CompleteAttachment =>
  * requested the last one noted is the message being sent. (Kilo's attachments
  * are complete once added, so a send never waits on them.)
  */
-function followDraft(runtime: AssistantRuntime, note: (message: UnsentMessage) => void) {
+function followDraft(runtime: AssistantRuntime, backend: ChatBackend) {
 	const composer = runtime.thread.composer;
 	const noteCurrent = () => {
 		const { text, attachments } = composer.getState();
 		if (!text.trim() && attachments.length === 0) return;
-		note({ text, attachments: attachments.filter(isComplete) });
+		backend.threads.noteDraft({
+			role: "user",
+			content: text ? [{ type: "text", text }] : [],
+			attachments: attachments.filter(isComplete),
+		} as unknown as AppendMessage);
 	};
 	noteCurrent();
 	return composer.subscribe(noteCurrent);
 }
 
-type FirstPromptHandover = ReturnType<typeof createFirstPromptHandover>;
-
-/** The runtime's backend over `services`, calling the latest options through `latest`. */
 function chatRuntimeBackend(
 	services: ChatRuntimeOptions["services"],
 	latest: RefObject<ChatRuntimeOptions>,
-	handover: FirstPromptHandover | null,
-) {
-	return createChatBackend({
+): ChatBackend {
+	// A first message sent after its thread was gone reports to no one: the
+	// person has moved on (the New Session page would open its session).
+	const handedOver = () => !backend.threads.draft.attached;
+	const backend = createChatBackend({
 		services,
-		createChat: () => {
-			const create = () => latest.current.createChat();
-			return handover ? handover.createChat(create) : create();
+		createChat: () => latest.current.createChat(),
+		onOrphanedFirstMessage: (chat, parts) => {
+			const text = draftText(parts);
+			if (chat.workSessionId && text) {
+				latest.current.firstPromptHandover?.keepDraft(chat.workSessionId, text);
+			}
 		},
 		onCreateFailed: (error) => latest.current.onCreateFailed?.(error),
 		getSystem: (chatId) => latest.current.getSystem(chatId),
@@ -87,48 +103,38 @@ function chatRuntimeBackend(
 			await latest.current.prepareModel?.(model);
 		},
 		resolveParts: async (parts) => (await latest.current.resolveParts?.(parts)) ?? parts,
-		onPrompted: (chatId) => latest.current.onPrompted?.(chatId),
-		onPromptFailed: (chatId) => latest.current.onPromptFailed?.(chatId),
+		onPrompted: (chatId) => {
+			if (!handedOver()) latest.current.onPrompted?.(chatId);
+		},
+		onPromptFailed: (chatId) => {
+			if (!handedOver()) latest.current.onPromptFailed?.(chatId);
+		},
 	});
+	return backend;
 }
 
 /**
- * One pane's transcript runtime over react-opencode. The backend is made once
- * (callbacks are read through a ref) so a re-render never swaps the runtime's
- * registry; a different chat remounts the hook's owner instead. Its prompt
- * queue is the chat's queue in main (`createMainPromptQueue`), so it outlives
- * the runtime.
+ * One pane's transcript runtime over react-opencode, fed from the window's
+ * chat store (so panes showing the same chat share its state). The backend
+ * is made once (callbacks are read through a ref) so a re-render never swaps
+ * the runtime's registry; a different chat remounts the hook's owner
+ * instead. Its prompt queue is the chat's queue in main
+ * (`createMainPromptQueue`), so it outlives the runtime.
  */
 export function useChatRuntime(options: ChatRuntimeOptions): AssistantRuntime {
 	const latest = useLatestRef(options);
 	const queue = useDomainObject(PromptQueues);
 	const conversations = useDomainObject(Chats);
 	const domains = useLatestRef({ queue, conversations });
-	const [handover] = useState(() =>
-		options.firstPromptHandover
-			? createFirstPromptHandover({
-					queue: () => domains.current.queue,
-					prompt: () => queuePromptOptions(latest.current),
-					keepDraft: (workSessionId, text) =>
-						latest.current.firstPromptHandover?.keepDraft(workSessionId, text),
-					onError: (error) => console.error("[kilo.chat] First message handover", error),
-				})
-			: null,
-	);
-	useEffect(() => {
-		if (!handover) return;
-		handover.attach();
-		return () => handover.detach();
-	}, [handover]);
 	// One backend per services: a new one would swap the runtime's registry.
 	const [owned, setOwned] = useState(() => ({
 		services: options.services,
-		backend: chatRuntimeBackend(options.services, latest, handover),
+		backend: chatRuntimeBackend(options.services, latest),
 	}));
 	if (owned.services !== options.services) {
 		setOwned({
 			services: options.services,
-			backend: chatRuntimeBackend(options.services, latest, handover),
+			backend: chatRuntimeBackend(options.services, latest),
 		});
 	}
 	const backend = owned.backend;
@@ -145,7 +151,6 @@ export function useChatRuntime(options: ChatRuntimeOptions): AssistantRuntime {
 				return !!chatId && isWorking(chats?.[chatId]?.activity.status);
 			},
 			prompt: () => queuePromptOptions(latest.current),
-			...(handover ? { onTaken: () => handover.taken() } : {}),
 			onError: (error) => console.error("[kilo.chat] Queued prompt", error),
 		});
 	const runtime = useOpenCodeRuntime({
@@ -162,9 +167,17 @@ export function useChatRuntime(options: ChatRuntimeOptions): AssistantRuntime {
 		},
 		adapters,
 	});
-	useEffect(
-		() => (handover ? followDraft(runtime, (message) => handover.noteDraft(message)) : undefined),
-		[handover, runtime],
-	);
+	// Only for a thread whose unmount is final: a runtime a hidden Activity
+	// keeps still sends its draft's first message, which would then go twice.
+	const handsOver = useState(() => options.firstPromptHandover !== undefined)[0];
+	useEffect(() => {
+		if (!handsOver) return;
+		backend.threads.draft.attach();
+		const stop = followDraft(runtime, backend);
+		return () => {
+			stop();
+			backend.threads.draft.detach();
+		};
+	}, [backend, handsOver, runtime]);
 	return runtime;
 }

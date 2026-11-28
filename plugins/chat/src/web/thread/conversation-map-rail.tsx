@@ -5,11 +5,10 @@ import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 import { useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import { useOlderHistoryStatus } from "../runtime/use-optional-opencode-runtime-extras";
+import { useChatStore, useHiddenMessages } from "../runtime/store/hooks";
+import { useThreadSessionId } from "../runtime/use-optional-opencode-runtime-extras";
 import { ConversationMap, type ConversationMapEntry } from "./conversation-map";
-
-const TITLE_LENGTH = 72;
-const PREVIEW_LENGTH = 240;
+import { cleanLines, describeTurnText, storedTurnEntries } from "./conversation-map-turns";
 
 /**
  * A message scrolled to the top of the viewport lands a fraction of a pixel
@@ -79,19 +78,7 @@ const labelOf = (message: ThreadMessage) => {
 	return message.role === "user" ? "Message" : "Response";
 };
 
-/** Cuts on a word boundary so a title never splits a word. */
-const cutAtWord = (text: string, limit: number) => {
-	if (text.length <= limit) return text;
-	const head = text.slice(0, limit);
-	const boundary = head.lastIndexOf(" ");
-	return boundary > limit / 2 ? head.slice(0, boundary) : head;
-};
-
-const linesOf = (message: ThreadMessage) =>
-	textOf(message)
-		.split("\n")
-		.map((line) => line.replace(/^[\s#>*`-]+/, "").trim())
-		.filter(Boolean);
+const linesOf = (message: ThreadMessage) => cleanLines(textOf(message));
 
 /** A user message and the assistant messages answering it. */
 type Turn = {
@@ -115,24 +102,13 @@ const groupIntoTurns = (messages: readonly ThreadMessage[]) => {
 };
 
 const describeTurn = ({ head, members }: Turn): ConversationMapEntry => {
-	const lines = linesOf(head);
-	const first = lines[0] ?? "";
-	const title = cutAtWord(first, TITLE_LENGTH);
-
-	// What the turn asked names it; what it answered is the useful preview, and
-	// a turn still being answered falls back to the rest of its own text.
 	const answer = members.find((member) => member !== head && textOf(member));
-	const preview = (
-		answer ? linesOf(answer).join(" ") : [first.slice(title.length), ...lines.slice(1)].join(" ")
-	)
-		.trim()
-		.slice(0, PREVIEW_LENGTH);
-
-	return {
-		id: head.id,
-		title: title || labelOf(head),
-		...(preview ? { preview } : {}),
-	};
+	return describeTurnText(
+		head.id,
+		linesOf(head),
+		answer ? linesOf(answer) : undefined,
+		labelOf(head),
+	);
 };
 
 const sameEntry = (left: ConversationMapEntry, right: ConversationMapEntry) =>
@@ -177,9 +153,12 @@ function turnOwners(turns: ReturnType<typeof groupIntoTurns>): ReadonlyMap<strin
 
 /**
  * The conversation map docked to the thread viewport's edge: one tick per user
- * turn, from the second turn on, that marks the turn being read and those in
- * view and scrolls to a turn when clicked. Hidden in panes too narrow to leave
- * room beside the message column.
+ * turn of the whole loaded history, from the second turn on, that marks the
+ * turn being read and those in view and scrolls to a turn when clicked.
+ * Turns the transcript doesn't show yet (older ones the store read in the
+ * background) are described from the stored messages; clicking one shows the
+ * history down to it first. Hidden in panes too narrow to leave room beside
+ * the message column.
  */
 export function ConversationMapRail({
 	side = "left",
@@ -196,8 +175,11 @@ export function ConversationMapRail({
 	const [gutter, setGutter] = useState<Gutter>(NO_GUTTER);
 	const scheduleRef = useRef<(() => void) | undefined>(undefined);
 
+	const sessionId = useThreadSessionId();
+	const store = useChatStore();
+	const hiddenMessages = useHiddenMessages(sessionId);
 	const turns = groupIntoTurns(messages);
-	const describedEntries = turns.map(describeTurnOnce);
+	const describedEntries = [...storedTurnEntries(hiddenMessages), ...turns.map(describeTurnOnce)];
 	const turnKey = turns.map((turn) => turn.head.id).join(" ");
 	const turnOf = turnOwners(turns);
 	const entries = useStableValue(describedEntries, sameEntries);
@@ -290,25 +272,41 @@ export function ConversationMapRail({
 		return () => observer.disconnect();
 	}, [viewport]);
 
-	// A map of part of the session would misplace every tick once the rest lands.
-	const historyComplete = useOlderHistoryStatus() === "complete";
-
-	const select = (id: string) => {
-		if (!viewport) return;
+	/** Scrolls to message `id`; false when the transcript doesn't render it (yet). */
+	const scrollToMessage = (id: string, behavior: ScrollBehavior = "smooth") => {
+		if (!viewport) return false;
 		const element = [...viewport.querySelectorAll<HTMLElement>("[data-message-id]")].find(
 			(candidate) => candidate.dataset["messageId"] === id,
 		);
-		if (!element) return;
+		if (!element) return false;
 
 		// `scrollIntoView` aligns every scrollable ancestor, which drags the
 		// page a thread is embedded in; only this viewport should move.
-		viewport.scrollTo({
-			top: viewport.scrollTop + offsetOf(element, viewport),
-			behavior: "smooth",
-		});
+		viewport.scrollTo({ top: viewport.scrollTop + offsetOf(element, viewport), behavior });
+		return true;
 	};
 
-	if (turns.length < 2 || !historyComplete) return null;
+	// A turn not shown yet is shown first, and scrolled to once it renders:
+	// after two frames, so the viewport's follow-to-bottom (which reacts to the
+	// transcript growing) has run, and at once, as a smooth scroll across the
+	// newly shown history would mount every message it passes.
+	const pendingScrollRef = useRef<string | undefined>(undefined);
+	const scrollToRevealed = useEffectEvent((_turnKey: string) => {
+		const id = pendingScrollRef.current;
+		if (!id || !turnOfRef.current.has(id)) return;
+		pendingScrollRef.current = undefined;
+		requestAnimationFrame(() => requestAnimationFrame(() => scrollToMessage(id, "instant")));
+	});
+	useEffect(() => scrollToRevealed(turnKey), [turnKey]);
+
+	const select = (id: string) => {
+		if (scrollToMessage(id)) return;
+		if (!sessionId || !store) return;
+		pendingScrollRef.current = id;
+		store.reveal(sessionId, id);
+	};
+
+	if (entries.length < 2) return null;
 
 	return (
 		<div

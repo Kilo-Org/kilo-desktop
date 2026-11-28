@@ -14,6 +14,7 @@ import {
 } from "../../test/kilo2/fixtures";
 import { longSession } from "../../test/long-session";
 import { renderChat } from "../../test/render-chat";
+import { loadWholeHistory } from "../../test/transcript";
 import {
 	ManualDisclosureMemoryProvider,
 	ManualDisclosureProvider,
@@ -37,6 +38,7 @@ async function openLongChat() {
 	await expect
 		.element(page.getByText(`Final answer for turn ${TURNS}.`), { timeout: 15_000 })
 		.toBeInTheDocument();
+	await loadWholeHistory();
 	return host;
 }
 
@@ -113,6 +115,7 @@ describe("windowed transcript", () => {
 		await expect
 			.element(page.getByText(`Final answer for turn ${TURNS}.`), { timeout: 15_000 })
 			.toBeInTheDocument();
+		await loadWholeHistory();
 		await vi.waitFor(() => expect(placeholders().length).toBeGreaterThan(TURNS));
 
 		readonlyViewport().style.scrollBehavior = "auto";

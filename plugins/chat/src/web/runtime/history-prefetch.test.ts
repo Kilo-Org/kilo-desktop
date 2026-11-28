@@ -1,11 +1,11 @@
-import { OPEN_CODE_HISTORY_PAGE_SIZE } from "@kilo-desktop/react-opencode";
+import { INITIAL_PAGE_SIZE } from "./store/chat-store";
 import type { OpenCodeClient } from "@kilocode/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { HistoryPrefetch, PREFETCH_TTL_MS, withPrefetchedHistory } from "./history-prefetch";
 
 /** The thread's first history read: its newest page. */
-const FIRST_PAGE = { sessionID: "ses_1", limit: OPEN_CODE_HISTORY_PAGE_SIZE };
+const FIRST_PAGE = { sessionID: "ses_1", limit: INITIAL_PAGE_SIZE };
 
 function fakeClient() {
 	const get = vi.fn(async (parameters: { sessionID: string }) => ({ id: parameters.sessionID }));
@@ -96,7 +96,7 @@ describe("withPrefetchedHistory", () => {
 		const { prefetch, network, opened } = setup();
 		prefetch.prefetch("ses_2", network.client);
 
-		await opened.message.list({ sessionID: "ses_2", limit: OPEN_CODE_HISTORY_PAGE_SIZE });
+		await opened.message.list({ sessionID: "ses_2", limit: INITIAL_PAGE_SIZE });
 		await opened.message.list(FIRST_PAGE);
 
 		expect(network.messages).toHaveBeenCalledTimes(2);

@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 
-import { definePlugin, KernelCommand } from "@kilo-desktop/kernel";
+import { definePlugin, KernelCommand, KernelSystem } from "@kilo-desktop/kernel";
 import { KiloServer } from "@kilo-desktop/plugin-core/contracts";
 import {
 	PaneKind,
@@ -33,12 +33,15 @@ const LOCALLY_HANDLED_COMMANDS = ["send-message", "new-line", "cycle-agent"] as 
  * renderers, the composer's commands (`compact`, placed in the `/` menu by its
  * manifest), and which permission requests Auto approve answers
  * (`kilo.work-sessions/permission-auto-answer`). One `ChatServices` (the live
- * connection to the Kilo server and its event stream) and one query cache are
- * shared by every pane in the window.
+ * connection to the Kilo server, its event stream and the store of the chats
+ * the window shows) and one query cache are shared by every pane in the window.
  */
 export const chatWebEntry = definePlugin({
 	activate(sdk) {
-		const chat = new ChatServices(() => sdk.domainObjects.get(KiloServer));
+		const chat = new ChatServices(
+			() => sdk.domainObjects.get(KiloServer),
+			() => sdk.domainObjects.get(KernelSystem),
+		);
 		const focus = new ComposerFocus();
 		const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 		sdk.onDispose(() => chat.dispose());

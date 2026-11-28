@@ -344,9 +344,21 @@ pnpm patch applied as source. The patch, the `@opencode-ai/sdk` override and the
 
 ### The fork on v2 (steps 9–12)
 
-- `kiloTranscript.ts` folds v2 events into `SessionMessageInfo[]` as kilo2's
-  own client does; replaying the recorded golden turn gives exactly what
-  `message.list` serves (`golden-transcript.test.ts`).
+- Since phase 1 of the assistant-ui replacement, the window's sessions live in
+  kilo.chat's `ChatStore` (`src/web/runtime/store/`), modeled on kilo2's own
+  client: one `EventConnection` (handshake check, idle watchdog, backoff,
+  resync on wake / network / server ready), batches committed once, snapshot
+  plus overlay hydration, newest page first with the rest read in the
+  background while the chat is shown (hidden from the transcript until the
+  reader scrolls to it; the conversation map covers it all), gap bridging on
+  reconnect, retention of the shown and three most recent root
+  trees, an outbox with a per-session send chain, and drafts held in the store.
+  The fork's controller and event source are gone; `store/compat-threads.ts`
+  feeds the fork's runtime from the store until the transcript UI moves off
+  assistant-ui.
+- `store/kilo-transcript.ts` folds v2 events into `SessionMessageInfo[]` as
+  kilo2's own client does; replaying the recorded golden turn gives exactly
+  what `message.list` serves (`golden-transcript.test.ts`).
 - Thread state holds the session, `messages` (transcript order), `running`
   (from `session.active` on attach/reconnect/load and `session.execution.*`;
   a reply older than a newer execution event is ignored), the permission
@@ -363,7 +375,8 @@ pnpm patch applied as source. The patch, the `@opencode-ai/sdk` override and the
 - One `OpenCodeClient` per connection (`kilo-client.ts`); calls by session id,
   location-scoped calls (`agent.list`, `command.list`, `file.read`, `mcp.list`)
   take `{ location: { directory } }`. One `event.subscribe` stream per window;
-  the fork emits `stream.reconnected` after every `server.connected`.
+  every `server.connected` makes the store read its sessions again. Reads are
+  capped at four in flight (`limitReads`); the stream and writes never wait.
 - Prompts: kilo.chat's `sendPrompt` switches agent and model only when they
   differ from the session's (each switch is a transcript message), then
   `session.prompt({ id, text, files, metadata })` or `session.command` for a
@@ -393,23 +406,23 @@ What Desktop's former patch added to upstream, as requirements. Steps 9–12 kep
 each on v2 (tests in `plugins/chat/react-opencode/src`) except where marked
 dropped.
 
-| #   | Requirement                                                                                                                        | Where (fork)                                              | Guarded by                                                            | v2 step / note                                                                  |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| R1  | Pluggable backend: global and per-session clients, an injected event subscriber (kilo.chat owns the one stream)                    | `types.ts` `OpenCodeRuntimeBackend`, `useOpenCodeRuntime` | `OpenCodeThreadController.test.ts`                                    | 10, 12: one `@kilocode/client` and one `/api/event` stream                      |
-| R2  | History paging: newest 50, then older pages on demand                                                                              | `OpenCodeThreadController`, `openCodeThreadState`         | `OpenCodeThreadController.test.ts`, `openCodeThreadState.test.ts`     | 10: `message.list` cursors (`cursor.next` goes older in `desc`)                 |
-| R3  | Status sync on load and reconnect, ignoring a reply older than a newer one                                                         | `OpenCodeThreadController`                                | `OpenCodeThreadController.test.ts` (reconnect cases)                  | 10: `session.active` + execution events; no `session.status`                    |
-| R4  | A running thread stays attached when hidden; a hidden idle thread marks itself stale and reloads when shown                        | `OpenCodeThreadController`, `useOpenCodeRuntime`          | `kiloReattach.test.ts`, `useOpenCodeControllerState.browser.test.tsx` | 10                                                                              |
-| R5  | Revert and unrevert applied from the REST response; reverted messages hidden by id order                                           | `openCodeThreadState`, projection                         | `kiloRevert.test.ts`                                                  | 10: `session.revert.stage/commit/clear`, `session.revert.staged` events         |
-| R6  | Human permission approvals reply as interactive                                                                                    | –                                                         | –                                                                     | **Dropped (11):** v2's reply is `{ decision, message }`, with no such flag      |
-| R7  | MCP App registry: local apps and `mcpApp` metadata stamp `mcp.app` on tool calls                                                   | `openCodeMessageProjection` (`setLocalMcpApps`)           | `openCodeMessageProjection.test.ts`                                   | **Kept, apps hidden (12):** no v2 resource-read/tool-call route; host is null   |
-| R8  | A stopped, unfinished or halted-between-steps turn projects as `incomplete/cancelled` ("You stopped")                              | projection (`endsBetweenSteps`)                           | `kiloStopStatus.test.ts`                                              | 9: from `idle { outcome: "interrupted" }` and `session.execution.interrupted`   |
-| R9  | Stable step grouping (tool calls and reasoning under their step)                                                                   | projection (`parentId`)                                   | `openCodeMessageProjection.test.ts`                                   | 9: one assistant message per step                                               |
-| R10 | Hidden background and synthetic messages; synthetic text shows only while its step runs; synthetic text in user messages is hidden | projection                                                | `openCodeMessageProjection.test.ts`                                   | 9: v2 `synthetic` messages are their own type                                   |
-| R11 | Projection cache: a streamed token re-projects only the message it touched                                                         | `createOpenCodeProjectionCache`                           | `kiloProjectionCache.test.ts`                                         | 9                                                                               |
-| R12 | Snapshot progress shown as an `opencode-snapshot-progress` data part                                                               | –                                                         | –                                                                     | **Dropped (9):** v2 publishes no snapshot progress note                         |
-| R13 | Client-side message queue (pause, reorder, edit, steer), replaceable by the host                                                   | `openCodeMessageQueue`, `messageQueue.create`             | kilo.chat `prompt-queues.test.ts`, `composer-extras.browser.test.tsx` | 10: Desktop's main-process queue stays (decision); fork's built-in queue can go |
-| R14 | One runtime that switches from the optimistic new thread to the live one without remounting                                        | `useOpenCodeRuntime`                                      | kilo.chat `agent-pane.browser.test.tsx` (first send)                  | 10                                                                              |
-| R15 | Session titles mirrored into the thread list, without echoing them back                                                            | `useOpenCodeRuntime`, `openCodeThreadListAdapter`         | kilo.chat chat-pane tests                                             | 10: follow `session.renamed`                                                    |
+| #   | Requirement                                                                                                                        | Where (fork)                                      | Guarded by                                                            | v2 step / note                                                                  |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| R1  | Pluggable backend: global and per-session clients, an injected event subscriber (kilo.chat owns the one stream)                    | `types.ts` `OpenCodeRuntimeBackend` (`threads`)   | kilo.chat `chat-backend.test.ts`, `chat-services.test.ts`             | 10, 12: one `@kilocode/client` and one `/api/event` stream                      |
+| R2  | History paging: newest 50 first; the rest read in the background, rendered on demand                                               | kilo.chat `ChatStore` (`hiddenCount`)             | kilo.chat `chat-store.test.ts`                                        | 10: `message.list` cursors (`cursor.next` goes older in `desc`)                 |
+| R3  | Status sync on load and reconnect, ignoring a reply older than a newer one                                                         | kilo.chat `ChatStore` (snapshot overlay)          | kilo.chat `chat-store.test.ts`                                        | 10: `session.active` + execution events; no `session.status`                    |
+| R4  | A hidden thread stays current                                                                                                      | kilo.chat `ChatStore` (retention)                 | kilo.chat `chat-store.test.ts`                                        | Replaced: retained sessions keep following events; evicted ones are read again  |
+| R5  | Revert and unrevert applied from the REST response; reverted messages hidden by id order                                           | `openCodeThreadState`, projection                 | `kiloRevert.test.ts`                                                  | 10: `session.revert.stage/commit/clear`, `session.revert.staged` events         |
+| R6  | Human permission approvals reply as interactive                                                                                    | –                                                 | –                                                                     | **Dropped (11):** v2's reply is `{ decision, message }`, with no such flag      |
+| R7  | MCP App registry: local apps and `mcpApp` metadata stamp `mcp.app` on tool calls                                                   | `openCodeMessageProjection` (`setLocalMcpApps`)   | `openCodeMessageProjection.test.ts`                                   | **Kept, apps hidden (12):** no v2 resource-read/tool-call route; host is null   |
+| R8  | A stopped, unfinished or halted-between-steps turn projects as `incomplete/cancelled` ("You stopped")                              | projection (`endsBetweenSteps`)                   | `kiloStopStatus.test.ts`                                              | 9: from `idle { outcome: "interrupted" }` and `session.execution.interrupted`   |
+| R9  | Stable step grouping (tool calls and reasoning under their step)                                                                   | projection (`parentId`)                           | `openCodeMessageProjection.test.ts`                                   | 9: one assistant message per step                                               |
+| R10 | Hidden background and synthetic messages; synthetic text shows only while its step runs; synthetic text in user messages is hidden | projection                                        | `openCodeMessageProjection.test.ts`                                   | 9: v2 `synthetic` messages are their own type                                   |
+| R11 | Projection cache: a streamed token re-projects only the message it touched                                                         | `createOpenCodeProjectionCache`                   | `kiloProjectionCache.test.ts`                                         | 9                                                                               |
+| R12 | Snapshot progress shown as an `opencode-snapshot-progress` data part                                                               | –                                                 | –                                                                     | **Dropped (9):** v2 publishes no snapshot progress note                         |
+| R13 | Client-side message queue (pause, reorder, edit, steer), replaceable by the host                                                   | `openCodeMessageQueue`, `messageQueue.create`     | kilo.chat `prompt-queues.test.ts`, `composer-extras.browser.test.tsx` | 10: Desktop's main-process queue stays (decision); fork's built-in queue can go |
+| R14 | One runtime that switches from the optimistic new thread to the live one without remounting                                        | `useOpenCodeRuntime`                              | kilo.chat `agent-pane.browser.test.tsx` (first send)                  | 10                                                                              |
+| R15 | Session titles mirrored into the thread list, without echoing them back                                                            | `useOpenCodeRuntime`, `openCodeThreadListAdapter` | kilo.chat chat-pane tests                                             | 10: follow `session.renamed`                                                    |
 
 | v1                                                           | v2                                                                                                                 | Status  |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | ------- |

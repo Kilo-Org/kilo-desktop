@@ -1,6 +1,7 @@
-import { applyTranscriptEvents, type KiloEventFrame } from "@kilo-desktop/react-opencode";
 import { describe, expect, it } from "vitest";
 
+import type { KiloEventFrame } from "../../web/runtime/store/events";
+import { applyTranscriptEvents } from "../../web/runtime/store/kilo-transcript";
 import { GOLDEN_TURN } from "./golden";
 
 describe("the recorded kilo2 turn, streamed", () => {

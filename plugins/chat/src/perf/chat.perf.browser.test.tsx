@@ -118,13 +118,15 @@ async function openLongSession(turns: number) {
 		.element(page.getByText(`Final answer for turn ${turns}.`), { timeout: 60_000 })
 		.toBeInTheDocument();
 	const visible = performance.now() - started;
-	// The conversation map shows once the whole history is in.
+	// The whole history is in once the conversation map has a tick per turn
+	// (the store reads older pages in the background; the transcript renders
+	// only the newest).
 	await expect
-		.poll(() => document.querySelector('[data-slot="conversation-map-rail"]') !== null, {
+		.poll(() => document.querySelectorAll('[data-slot="conversation-map-tick"]').length, {
 			timeout: 60_000,
 			interval: 1,
 		})
-		.toBe(true);
+		.toBe(turns);
 	const complete = performance.now() - started;
 	// Settled: two quiet frames in a row after the last message shows.
 	let last = await frame();
@@ -291,14 +293,14 @@ async function scrollToTop(turns: number) {
 	});
 }
 
-/** Jumps from the bottom to the first turn, as the conversation map or a fast scroll does. */
+/** Jumps from the bottom to the first turn through the conversation map, showing the whole history. */
 async function jumpToOldest(turns: number) {
 	const viewport = document.querySelector<HTMLElement>('[data-slot="aui_thread-viewport"]')!;
 	viewport.scrollTop = viewport.scrollHeight;
 	for (let index = 0; index < 5; index += 1) await frame();
 	const tasks = observeLongTasks();
 	const started = performance.now();
-	viewport.scrollTop = 0;
+	document.querySelector<HTMLElement>('[data-slot="conversation-map-tick"]')!.click();
 	await expect
 		.poll(() => document.body.textContent?.includes("Final answer for turn 1."), {
 			timeout: 30_000,

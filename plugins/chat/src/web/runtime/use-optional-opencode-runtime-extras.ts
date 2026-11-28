@@ -56,21 +56,9 @@ export function usePendingQuestions(): readonly PendingQuestion[] {
 	return questions ? Object.values(questions) : NO_QUESTIONS;
 }
 
-type OlderHistoryStatus = "complete" | "loading" | "failed";
-
-const selectOlderHistory = (extras: OpenCodeRuntimeExtras): OlderHistoryStatus => {
-	const older = extras.state.olderHistory;
-	if (!older || older.type === "complete") return "complete";
-	return older.type === "failed" ? "failed" : "loading";
-};
-
-/**
- * Whether the thread still waits for its older messages: a session shows its
- * newest page first and the rest after (`available` until their read starts,
- * so loading too). Complete for threads without extras.
- */
-export const useOlderHistoryStatus = (): OlderHistoryStatus =>
-	useOpenCodeExtrasSlice(selectOlderHistory) ?? "complete";
+/** The thread's session id; undefined for threads without extras (a draft). */
+export const useThreadSessionId = (): string | undefined =>
+	useOpenCodeExtrasSlice((extras) => extras.state.sessionId);
 
 /**
  * OpenCode extras when available; `undefined` for empty/local/non-OpenCode

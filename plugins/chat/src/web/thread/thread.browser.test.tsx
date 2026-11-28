@@ -6,6 +6,7 @@ import type { AccountState } from "@kilo-desktop/plugin-core/contracts";
 
 import { chatPaneObject, MEDIA_PANE_KIND, mediaPaneId } from "../../contracts";
 import { agentPane, chatSummary } from "../../test/chat-host";
+import { longSession } from "../../test/long-session";
 import { renderChat } from "../../test/render-chat";
 import { SIGNED_OUT } from "../../test/kernel-harness";
 import { FakeKilo2Server } from "../../test/kilo2/fake-kilo2-server";
@@ -345,6 +346,27 @@ describe("the conversation map", () => {
 			expect(box.left).toBeCloseTo(view.left, 0);
 			expect(box.right).toBeCloseTo(view.right, 0);
 		});
+	});
+
+	it("covers the whole history, and shows a turn not rendered yet when clicked", async () => {
+		await showWideChat(longSession(60));
+		const map = page.getByRole("navigation", { name: "Conversation map" });
+
+		// The older turns come from the history read in the background, not the transcript.
+		await expect
+			.element(map.getByRole("button", { name: "Question 1: what does login do?" }), {
+				timeout: 15_000,
+			})
+			.toBeInTheDocument();
+		expect(document.querySelector('[data-message-id="msg_1_u"]')).toBeNull();
+
+		(
+			map.getByRole("button", { name: "Question 1: what does login do?" }).element() as HTMLElement
+		).click();
+
+		await vi.waitFor(() =>
+			expect(document.querySelector('[data-message-id="msg_1_u"]')).not.toBeNull(),
+		);
 	});
 
 	it("scrolls the viewport to the clicked turn", async () => {

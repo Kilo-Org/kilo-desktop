@@ -1,11 +1,7 @@
-import type {
-	OpenCodeServerEvent,
-	SessionMessageAssistant,
-	SessionMessageInfo,
-} from "@kilo-desktop/react-opencode";
-import type { OpenCodeClient } from "@kilocode/client";
+import type { OpenCodeClient, SessionMessageAssistant, SessionMessageInfo } from "@kilocode/client";
 
 import { overrideMethod } from "./override-method";
+import type { KiloServerEvent } from "./store/events";
 
 /*
  * The text of every text and reasoning part the window's stream is streaming,
@@ -24,9 +20,9 @@ import { overrideMethod } from "./override-method";
  * - A part still streaming is forgotten when its step ends or fails (it was
  *   cut off), when its session's execution ends, and every part of a deleted
  *   session.
- * - Fed by the same batched listener as the threads, so it holds exactly
- *   what a subscribed thread has been given: a read patched from it and the
- *   deltas delivered after it add up without overlap.
+ * - Fed each batch of the window's events just before the chat store, so it
+ *   holds exactly what the store has been given: a read patched from it and
+ *   the deltas delivered after it add up without overlap.
  * - A read's part is replaced only when the live text extends it.
  */
 
@@ -57,8 +53,13 @@ const keyOf = (sessionId: string, messageId: string, kind: Kind, ordinal: number
 export class LiveParts {
 	readonly #parts = new Map<string, LivePart>();
 
-	/** Applies one event from the window's (batched) stream. */
-	apply(event: OpenCodeServerEvent): void {
+	/** Applies a batch of the window's events. */
+	applyBatch(events: readonly KiloServerEvent[]): void {
+		for (const event of events) this.apply(event);
+	}
+
+	/** Applies one event from the window's stream. */
+	apply(event: KiloServerEvent): void {
 		this.#dropExpired();
 		const { sessionId, data } = event;
 		if (!sessionId) return;

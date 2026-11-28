@@ -1,14 +1,22 @@
 import type { SessionMessageAssistant, SessionMessageInfo } from "@kilocode/client";
 import { describe, expect, it } from "vitest";
 
+import type { KiloEventFrame } from "./events";
 import {
 	applyTranscriptEvent,
 	applyTranscriptEvents,
 	messageIdFromEvent,
-	type KiloEventFrame,
 	type Transcript,
-} from "./kiloTranscript";
-import { assistant, MODEL, streamingAssistant, text, tool, user, ZERO_TOKENS } from "./testUtils";
+} from "./kilo-transcript";
+import {
+	assistant,
+	MODEL,
+	streamingAssistant,
+	text,
+	tool,
+	user,
+	ZERO_TOKENS,
+} from "./test-fixtures";
 
 const event = (
 	type: string,

@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-	useOlderHistoryStatus,
-	useOptionalOpenCodeRuntimeExtras,
-} from "./use-optional-opencode-runtime-extras";
+import { useOptionalOpenCodeRuntimeExtras } from "./use-optional-opencode-runtime-extras";
 
 const useAuiState = vi.hoisted(() => vi.fn());
 
@@ -24,21 +21,6 @@ describe("useOptionalOpenCodeRuntimeExtras", () => {
 		useAuiState.mockImplementation((selector) => selector({ thread: { extras } }));
 
 		expect(useOptionalOpenCodeRuntimeExtras()).toBe(extras);
-	});
-});
-
-describe("useOlderHistoryStatus", () => {
-	it.each([
-		[undefined, "complete"],
-		[{ type: "complete" }, "complete"],
-		[{ type: "available", cursor: "c" }, "loading"],
-		[{ type: "loading", cursor: "c" }, "loading"],
-		[{ type: "failed", cursor: "c", error: new Error("x") }, "failed"],
-	])("reports %o as %s", (olderHistory, status) => {
-		const extras = extrasWith({ olderHistory });
-		useAuiState.mockImplementation((selector) => selector({ thread: { extras } }));
-
-		expect(useOlderHistoryStatus()).toBe(status);
 	});
 });
 

@@ -2,7 +2,7 @@ import type { SessionInfo } from "@kilocode/client";
 import { describe, expect, it, vi } from "vitest";
 
 import { createOpenCodeThreadListAdapter } from "./openCodeThreadListAdapter";
-import { createFakeClient, createFakeEventSource, session } from "./testUtils";
+import { createFakeClient, session } from "./testUtils";
 import type { OpenCodeRuntimeBackend } from "./types";
 
 function setup(
@@ -13,7 +13,12 @@ function setup(
 	const backend: OpenCodeRuntimeBackend = {
 		client: fake.client,
 		initializeSession: vi.fn(async () => ({ id: "ses_new" })),
-		createEventSource: () => ({ ...createFakeEventSource(), dispose: () => undefined }),
+		threads: {
+			controllerFor: () => {
+				throw new Error("No threads in the thread list's tests.");
+			},
+			holdFirstMessage: async () => undefined,
+		},
 		...overrides,
 	};
 	const adapter = createOpenCodeThreadListAdapter(backend, (sessionId) => titles[sessionId]);

@@ -2,11 +2,14 @@
 // does (`packages/client/src/solid/data.ts` on kilocode `v2`), so a transcript
 // built from the stream matches the one `message.list` serves.
 //
-// Reducers never mutate: every change replaces the message (and the array)
-// it touches, so identity is a sound cache key for the projection. Streaming
-// events address the latest part of a kind in one assistant message (text and
-// reasoning by recency, tools by call id); an event for a message that isn't
-// loaded is dropped, as kilo2's client drops it.
+// Events fold into a `TranscriptDraft`: the session's messages copied once
+// per batch however many events it holds, with the id → position index kept
+// beside them. Messages are never mutated: every change replaces the message
+// it touches, so a message's identity changes exactly when it does (the
+// projection's cache key). Streaming events address the latest part of a kind
+// in one assistant message (text and reasoning by recency, tools by call id);
+// an event for a message that isn't loaded is dropped, as kilo2's client
+// drops it.
 import type {
 	SessionMessageAssistant,
 	SessionMessageAssistantReasoning,
@@ -15,19 +18,105 @@ import type {
 	SessionMessageInfo,
 } from "@kilocode/client";
 
-/** A v2 event as the stream delivers it (`/api/event` frame). */
-export interface KiloEventFrame {
-	readonly id?: string | undefined;
-	readonly type: string;
-	readonly created?: number | undefined;
-	readonly data: Readonly<Record<string, unknown>>;
-	readonly metadata?: Readonly<Record<string, unknown>> | undefined;
-}
+import type { KiloEventFrame } from "./events";
 
 export type Transcript = readonly SessionMessageInfo[];
 
 type Assistant = SessionMessageAssistant;
 type Content = Assistant["content"][number];
+
+/** Each message's position by id. */
+export const indexMessages = (messages: Transcript): Map<string, number> =>
+	new Map(messages.map((message, position) => [message.id, position]));
+
+/**
+ * A session's messages being changed by a batch of events: copied on the
+ * first change, with the position index kept in step.
+ */
+export class TranscriptDraft {
+	readonly #base: Transcript;
+	#baseIndex: ReadonlyMap<string, number> | undefined;
+	#messages: SessionMessageInfo[] | undefined;
+	#index: Map<string, number> | undefined;
+
+	constructor(messages: Transcript, index?: ReadonlyMap<string, number>) {
+		this.#base = messages;
+		this.#baseIndex = index;
+	}
+
+	get messages(): Transcript {
+		return this.#messages ?? this.#base;
+	}
+
+	get changed(): boolean {
+		return this.#messages !== undefined;
+	}
+
+	/** The messages and their index (the ones given back when nothing changed). */
+	result(): { readonly messages: Transcript; readonly index: ReadonlyMap<string, number> } {
+		return { messages: this.messages, index: this.#readIndex() };
+	}
+
+	indexOf(id: string): number {
+		return this.#readIndex().get(id) ?? -1;
+	}
+
+	at(position: number): SessionMessageInfo | undefined {
+		return this.messages[position];
+	}
+
+	replace(position: number, message: SessionMessageInfo): void {
+		const messages = this.#write();
+		const previous = messages[position];
+		messages[position] = message;
+		if (previous && previous.id !== message.id) {
+			const index = this.#writeIndex();
+			index.delete(previous.id);
+			index.set(message.id, position);
+		}
+	}
+
+	/** Appends `message` unless one with its id is held. */
+	append(message: SessionMessageInfo): boolean {
+		if (this.indexOf(message.id) >= 0) return false;
+		const messages = this.#write();
+		this.#writeIndex().set(message.id, messages.length);
+		messages.push(message);
+		return true;
+	}
+
+	remove(position: number): void {
+		const messages = this.#write();
+		const [removed] = messages.splice(position, 1);
+		const index = this.#writeIndex();
+		if (removed) index.delete(removed.id);
+		for (let at = position; at < messages.length; at += 1) index.set(messages[at]!.id, at);
+	}
+
+	/** Keeps the first `length` messages. */
+	truncate(length: number): void {
+		if (length >= this.messages.length) return;
+		const messages = this.#write();
+		const index = this.#writeIndex();
+		for (const message of messages.splice(length)) index.delete(message.id);
+	}
+
+	#write(): SessionMessageInfo[] {
+		this.#messages ??= this.#base.slice();
+		return this.#messages;
+	}
+
+	#readIndex(): ReadonlyMap<string, number> {
+		if (this.#index) return this.#index;
+		this.#baseIndex ??= indexMessages(this.#base);
+		return this.#baseIndex;
+	}
+
+	#writeIndex(): Map<string, number> {
+		this.#index ??= new Map(this.#readIndex());
+		return this.#index;
+	}
+}
 
 /** A message id derived from its event's id, as kilo2's projector derives it. */
 export const messageIdFromEvent = (eventId: string | undefined): string =>
@@ -37,30 +126,17 @@ const data = <T>(event: KiloEventFrame) => event.data as unknown as T;
 
 const now = (event: KiloEventFrame) => event.created ?? Date.now();
 
-function replaceAt(messages: Transcript, index: number, next: SessionMessageInfo): Transcript {
-	const copy = messages.slice();
-	copy[index] = next;
-	return copy;
-}
-
-const findIndex = (messages: Transcript, id: string): number => {
-	for (let index = messages.length - 1; index >= 0; index -= 1) {
-		if (messages[index]!.id === id) return index;
-	}
-	return -1;
-};
-
 function editAssistant(
-	messages: Transcript,
+	draft: TranscriptDraft,
 	messageId: unknown,
 	edit: (assistant: Assistant) => Assistant | undefined,
-): Transcript {
-	if (typeof messageId !== "string") return messages;
-	const index = findIndex(messages, messageId);
-	const current = messages[index];
-	if (current?.type !== "assistant") return messages;
+): void {
+	if (typeof messageId !== "string") return;
+	const position = draft.indexOf(messageId);
+	const current = draft.at(position);
+	if (current?.type !== "assistant") return;
 	const next = edit(current);
-	return next && next !== current ? replaceAt(messages, index, next) : messages;
+	if (next && next !== current) draft.replace(position, next);
 }
 
 /** Replaces the last content item matching `match` with `edit(item)`. */
@@ -89,10 +165,7 @@ const isTool =
 	(item: Content): item is SessionMessageAssistantTool =>
 		item.type === "tool" && item.id === id;
 
-const append = (messages: Transcript, message: SessionMessageInfo): Transcript =>
-	findIndex(messages, message.id) >= 0 ? messages : [...messages, message];
-
-/** The step still streaming, if any. */
+/** The position of the step still streaming, if any. */
 const activeAssistantIndex = (messages: Transcript): number => {
 	for (let index = messages.length - 1; index >= 0; index -= 1) {
 		const message = messages[index]!;
@@ -101,13 +174,20 @@ const activeAssistantIndex = (messages: Transcript): number => {
 	return -1;
 };
 
-const withoutRetry = (messages: Transcript): Transcript => {
-	const index = activeAssistantIndex(messages);
-	const current = messages[index];
-	if (current?.type !== "assistant" || !current.retry) return messages;
-	const { retry: _retry, ...rest } = current;
-	return replaceAt(messages, index, rest);
+const lastIndexWhere = (messages: Transcript, match: (message: SessionMessageInfo) => boolean) => {
+	for (let index = messages.length - 1; index >= 0; index -= 1) {
+		if (match(messages[index]!)) return index;
+	}
+	return -1;
 };
+
+function dropRetry(draft: TranscriptDraft): void {
+	const position = activeAssistantIndex(draft.messages);
+	const current = draft.at(position);
+	if (current?.type !== "assistant" || !current.retry) return;
+	const { retry: _retry, ...rest } = current;
+	draft.replace(position, rest);
+}
 
 /** An item admitted to the session's inbox (`session.inbox.enqueued`). */
 export interface InboxItem {
@@ -132,8 +212,8 @@ export function inboxMessage(item: InboxItem): SessionMessageInfo | undefined {
 	} as SessionMessageInfo;
 }
 
-/** One event applied to a session's transcript; the same array back when it changes nothing. */
-export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame): Transcript {
+/** One event folded into `draft`. */
+export function foldTranscriptEvent(draft: TranscriptDraft, event: KiloEventFrame): void {
 	switch (event.type) {
 		case "session.inbox.enqueued": {
 			const { inboxID, item } = data<{
@@ -141,30 +221,33 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 				item: { type: string; payload: Record<string, unknown> };
 			}>(event);
 			const message = inboxMessage({ id: inboxID, ...item, created: now(event) });
-			if (!message) return messages;
-			const index = findIndex(messages, inboxID);
-			return index < 0 ? [...messages, message] : replaceAt(messages, index, message);
+			if (!message) return;
+			const position = draft.indexOf(inboxID);
+			if (position < 0) draft.append(message);
+			else draft.replace(position, message);
+			return;
 		}
 		case "session.inbox.delivered": {
 			const { inboxID } = data<{ inboxID: string }>(event);
-			const index = findIndex(messages, inboxID);
-			const current = messages[index];
-			if (!current) return messages;
+			const position = draft.indexOf(inboxID);
+			const current = draft.at(position);
+			if (!current) return;
 			// Delivered prompts join the transcript where the runner took them.
-			const moved = {
+			draft.remove(position);
+			draft.append({
 				...current,
 				time: { ...current.time, created: now(event) },
-			} as SessionMessageInfo;
-			return [...messages.slice(0, index), ...messages.slice(index + 1), moved];
+			} as SessionMessageInfo);
+			return;
 		}
 		case "session.inbox.cancelled": {
-			const { inboxID } = data<{ inboxID: string }>(event);
-			const index = findIndex(messages, inboxID);
-			return index < 0 ? messages : [...messages.slice(0, index), ...messages.slice(index + 1)];
+			const position = draft.indexOf(data<{ inboxID: string }>(event).inboxID);
+			if (position >= 0) draft.remove(position);
+			return;
 		}
 		case "session.synthetic": {
 			const { text, description } = data<{ text: string; description?: string }>(event);
-			return append(messages, {
+			draft.append({
 				id: messageIdFromEvent(event.id),
 				type: "synthetic",
 				text,
@@ -172,11 +255,12 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 				...(event.metadata ? { metadata: event.metadata as never } : {}),
 				time: { created: now(event) },
 			});
+			return;
 		}
 		case "session.instructions.updated": {
 			const { text, delta } = data<{ text?: string; delta?: Record<string, unknown> }>(event);
-			if (text === undefined) return messages;
-			return append(messages, {
+			if (text === undefined) return;
+			draft.append({
 				id: messageIdFromEvent(event.id),
 				type: "system",
 				text,
@@ -184,6 +268,7 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 				...(event.metadata ? { metadata: event.metadata as never } : {}),
 				time: { created: now(event) },
 			});
+			return;
 		}
 		case "session.shell.started": {
 			const { shell } = data<{
@@ -195,7 +280,7 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 					metadata?: Record<string, unknown>;
 				};
 			}>(event);
-			return append(messages, {
+			draft.append({
 				id: messageIdFromEvent(event.id),
 				type: "shell",
 				shellID: shell.id,
@@ -209,24 +294,27 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 						: {}),
 				time: { created: now(event) },
 			});
+			return;
 		}
 		case "session.shell.ended": {
 			const { shell, output } = data<{
 				shell: { id: string; status: string; exit?: number };
 				output?: unknown;
 			}>(event);
-			for (let index = messages.length - 1; index >= 0; index -= 1) {
-				const message = messages[index]!;
-				if (message.type !== "shell" || message.shellID !== shell.id) continue;
-				return replaceAt(messages, index, {
-					...message,
-					status: shell.status as never,
-					...(shell.exit !== undefined ? { exit: shell.exit } : {}),
-					...(output !== undefined ? { output: output as never } : {}),
-					time: { ...message.time, completed: now(event) },
-				});
-			}
-			return messages;
+			const position = lastIndexWhere(
+				draft.messages,
+				(message) => message.type === "shell" && message.shellID === shell.id,
+			);
+			const message = draft.at(position);
+			if (message?.type !== "shell") return;
+			draft.replace(position, {
+				...message,
+				status: shell.status as never,
+				...(shell.exit !== undefined ? { exit: shell.exit } : {}),
+				...(output !== undefined ? { output: output as never } : {}),
+				time: { ...message.time, completed: now(event) },
+			});
+			return;
 		}
 		case "session.step.started": {
 			const step = data<{
@@ -236,8 +324,8 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 				started: number;
 				snapshot?: string;
 			}>(event);
-			const index = findIndex(messages, step.assistantMessageID);
-			const existing = messages[index];
+			const position = draft.indexOf(step.assistantMessageID);
+			const existing = draft.at(position);
 			if (existing?.type === "assistant") {
 				// A retried step starts over in the same message.
 				const {
@@ -248,45 +336,40 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 					native: _native,
 					...rest
 				} = existing;
-				return replaceAt(messages, index, {
+				draft.replace(position, {
 					...rest,
 					agent: step.agent,
 					model: step.model,
 					time: { created: step.started },
 					...(step.snapshot ? { snapshot: { ...existing.snapshot, start: step.snapshot } } : {}),
 				});
+				return;
 			}
-			let next = messages;
-			const activeIndex = activeAssistantIndex(next);
-			const active = next[activeIndex];
+			const activePosition = activeAssistantIndex(draft.messages);
+			const active = draft.at(activePosition);
 			if (active?.type === "assistant") {
 				const { retry: _retry, ...rest } = active;
-				next = replaceAt(next, activeIndex, {
-					...rest,
-					time: { ...active.time, completed: now(event) },
-				});
+				draft.replace(activePosition, { ...rest, time: { ...active.time, completed: now(event) } });
 			}
-			return [
-				...next,
-				{
-					id: step.assistantMessageID,
-					type: "assistant",
-					agent: step.agent,
-					model: step.model,
-					...(event.metadata ? { metadata: event.metadata as never } : {}),
-					content: [],
-					...(step.snapshot ? { snapshot: { start: step.snapshot } } : {}),
-					time: { created: step.started },
-				},
-			];
+			draft.append({
+				id: step.assistantMessageID,
+				type: "assistant",
+				agent: step.agent,
+				model: step.model,
+				...(event.metadata ? { metadata: event.metadata as never } : {}),
+				content: [],
+				...(step.snapshot ? { snapshot: { start: step.snapshot } } : {}),
+				time: { created: step.started },
+			});
+			return;
 		}
 		case "session.step.first-token":
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) => ({
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) => ({
 				...assistant,
 				time: { ...assistant.time, firstToken: now(event) },
 			}));
 		case "session.step.streamed":
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) => ({
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) => ({
 				...assistant,
 				time: { ...assistant.time, streamed: now(event) },
 			}));
@@ -299,7 +382,7 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 				tokens?: Assistant["tokens"];
 				snapshot?: string;
 			}>(event);
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) => ({
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) => ({
 				...assistant,
 				...(ended.finish !== undefined ? { finish: ended.finish } : {}),
 				...(ended.rawFinish !== undefined ? { rawFinish: ended.rawFinish } : {}),
@@ -319,7 +402,7 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 				cost?: number;
 				tokens?: Assistant["tokens"];
 			}>(event);
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) => {
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) => {
 				const { retry: _retry, ...rest } = assistant;
 				const finish: NonNullable<Assistant["finish"]> = failed.finish ?? "error";
 				return {
@@ -337,25 +420,25 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 		}
 		case "session.retry.scheduled": {
 			const retry = data<{ attempt: number; at: number; error: unknown }>(event);
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) => ({
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) => ({
 				...assistant,
 				retry: { attempt: retry.attempt, at: retry.at, error: retry.error } as never,
 			}));
 		}
 		case "session.text.started":
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) => ({
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) => ({
 				...assistant,
 				content: [...assistant.content, { type: "text", text: "" }],
 			}));
 		case "session.text.delta":
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) =>
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) =>
 				editContent(assistant, isText, (text) => ({
 					...text,
 					text: text.text + String(event.data.delta ?? ""),
 				})),
 			);
 		case "session.text.ended":
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) =>
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) =>
 				editContent(assistant, isText, (text) => ({
 					...text,
 					text: String(event.data.text ?? ""),
@@ -363,7 +446,7 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 				})),
 			);
 		case "session.reasoning.started":
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) => ({
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) => ({
 				...assistant,
 				content: [
 					...assistant.content,
@@ -376,14 +459,14 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 				],
 			}));
 		case "session.reasoning.delta":
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) =>
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) =>
 				editContent(assistant, isOpenReasoning, (reasoning) => ({
 					...reasoning,
 					text: reasoning.text + String(event.data.delta ?? ""),
 				})),
 			);
 		case "session.reasoning.ended":
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) =>
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) =>
 				editContent(assistant, isOpenReasoning, (reasoning) => ({
 					...reasoning,
 					text: String(event.data.text ?? ""),
@@ -392,7 +475,7 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 				})),
 			);
 		case "session.tool.input.started":
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) => ({
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) => ({
 				...assistant,
 				content: [
 					...assistant.content,
@@ -406,7 +489,7 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 				],
 			}));
 		case "session.tool.input.delta":
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) =>
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) =>
 				editContent(assistant, isTool(event.data.id), (tool) =>
 					tool.state.status === "streaming"
 						? {
@@ -417,7 +500,7 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 				),
 			);
 		case "session.tool.input.ended":
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) =>
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) =>
 				editContent(assistant, isTool(event.data.id), (tool) =>
 					tool.state.status === "streaming"
 						? { ...tool, state: { ...tool.state, input: String(event.data.text ?? "") } }
@@ -425,7 +508,7 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 				),
 			);
 		case "session.tool.called":
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) =>
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) =>
 				editContent(assistant, isTool(event.data.id), (tool) => ({
 					...tool,
 					...(event.data.executed !== undefined
@@ -437,7 +520,7 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 				})),
 			);
 		case "session.tool.progress":
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) =>
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) =>
 				editContent(assistant, isTool(event.data.id), (tool) =>
 					tool.state.status === "running"
 						? { ...tool, state: { ...tool.state, metadata: event.data.metadata as never } }
@@ -445,7 +528,7 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 				),
 			);
 		case "session.tool.success":
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) =>
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) =>
 				editContent(assistant, isTool(event.data.id), (tool) => {
 					if (tool.state.status !== "running") return undefined;
 					return {
@@ -465,7 +548,7 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 				}),
 			);
 		case "session.tool.failed":
-			return editAssistant(messages, event.data.assistantMessageID, (assistant) =>
+			return editAssistant(draft, event.data.assistantMessageID, (assistant) =>
 				editContent(assistant, isTool(event.data.id), (tool) => {
 					if (tool.state.status !== "streaming" && tool.state.status !== "running")
 						return undefined;
@@ -488,17 +571,16 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 		case "session.execution.succeeded":
 		case "session.execution.failed":
 		case "session.execution.interrupted": {
-			const settled = withoutRetry(messages);
-			if (event.type === "session.execution.interrupted" && event.data.reason === "shutdown") {
-				return settled;
-			}
+			dropRetry(draft);
+			if (event.type === "session.execution.interrupted" && event.data.reason === "shutdown")
+				return;
 			const outcome =
 				event.type === "session.execution.succeeded"
 					? "succeeded"
 					: event.type === "session.execution.failed"
 						? "failed"
 						: "interrupted";
-			return append(settled, {
+			draft.append({
 				id: messageIdFromEvent(event.id),
 				type: "idle",
 				outcome,
@@ -507,10 +589,11 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 					: {}),
 				time: { created: now(event) },
 			});
+			return;
 		}
 		case "session.compaction.started": {
 			const started = data<{ inputID?: string; reason: string }>(event);
-			return append(messages, {
+			draft.append({
 				id: started.inputID ?? messageIdFromEvent(event.id),
 				type: "compaction",
 				status: "running",
@@ -518,30 +601,23 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 				summary: "",
 				time: { created: now(event) },
 			} as SessionMessageInfo);
+			return;
 		}
 		case "session.compaction.delta": {
-			for (let index = messages.length - 1; index >= 0; index -= 1) {
-				const message = messages[index]!;
-				if (message.type !== "compaction" || message.status !== "running") continue;
-				return replaceAt(messages, index, {
-					...message,
-					summary: message.summary + String(event.data.text ?? ""),
-				});
-			}
-			return messages;
+			const position = runningCompactionIndex(draft.messages);
+			const message = draft.at(position);
+			if (message?.type !== "compaction" || message.status !== "running") return;
+			draft.replace(position, {
+				...message,
+				summary: message.summary + String(event.data.text ?? ""),
+			});
+			return;
 		}
 		case "session.compaction.ended":
 		case "session.compaction.failed": {
 			const ended = event.data as Record<string, unknown>;
-			let index = -1;
-			for (let at = messages.length - 1; at >= 0; at -= 1) {
-				const message = messages[at]!;
-				if (message.type === "compaction" && message.status === "running") {
-					index = at;
-					break;
-				}
-			}
-			const current = messages[index];
+			const position = runningCompactionIndex(draft.messages);
+			const current = draft.at(position);
 			const base = {
 				id:
 					current?.id ??
@@ -561,21 +637,106 @@ export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame
 						summary: ended.text,
 					}
 				: { ...base, status: "failed", error: ended.error }) as unknown as SessionMessageInfo;
-			return current ? replaceAt(messages, index, next) : [...messages, next];
+			if (current) draft.replace(position, next);
+			else draft.append(next);
+			return;
 		}
 		case "session.revert.committed": {
 			const { to } = data<{ to: string }>(event);
-			let position = findIndex(messages, to);
-			if (position < 0) position = messages.findIndex((message) => message.id >= to);
-			return position < 0 ? messages : messages.slice(0, position);
+			let position = draft.indexOf(to);
+			if (position < 0) position = draft.messages.findIndex((message) => message.id >= to);
+			if (position >= 0) draft.truncate(position);
+			return;
 		}
 		default:
-			return messages;
+			return;
 	}
 }
 
+const runningCompactionIndex = (messages: Transcript) =>
+	lastIndexWhere(
+		messages,
+		(message) => message.type === "compaction" && message.status === "running",
+	);
+
+/** One event applied to a session's transcript; the same array back when it changes nothing. */
+export function applyTranscriptEvent(messages: Transcript, event: KiloEventFrame): Transcript {
+	const draft = new TranscriptDraft(messages);
+	foldTranscriptEvent(draft, event);
+	return draft.messages;
+}
+
 /** Every event of `events` applied in order. */
-export const applyTranscriptEvents = (
+export function applyTranscriptEvents(
 	messages: Transcript,
 	events: readonly KiloEventFrame[],
-): Transcript => events.reduce(applyTranscriptEvent, messages);
+): Transcript {
+	const draft = new TranscriptDraft(messages);
+	for (const event of events) foldTranscriptEvent(draft, event);
+	return draft.messages;
+}
+
+const textCount = (assistant: Assistant, kind: "text" | "reasoning") =>
+	assistant.content.reduce((count, item) => (item.type === kind ? count + 1 : count), 0);
+
+/**
+ * Whether folding `event` again over `draft` (a snapshot read while the event
+ * was on its way) leaves it as if the event were folded once: a snapshot may
+ * or may not reflect an event that arrived while it was being read. Setters
+ * are safe either way; events that add a part or a message are safe once the
+ * snapshot is checked not to hold it; streamed deltas never are (the text the
+ * snapshot lacks comes from `LiveParts`, which patches the read).
+ */
+export function isSafeToReplay(draft: TranscriptDraft, event: KiloEventFrame): boolean {
+	const assistantOf = () => {
+		const id = event.data.assistantMessageID;
+		const message = typeof id === "string" ? draft.at(draft.indexOf(id)) : undefined;
+		return message?.type === "assistant" ? message : undefined;
+	};
+	switch (event.type) {
+		case "session.text.delta":
+		case "session.reasoning.delta":
+		case "session.tool.input.delta":
+		case "session.compaction.delta":
+			return false;
+		case "session.step.started":
+			return assistantOf() === undefined;
+		case "session.text.started":
+		case "session.reasoning.started": {
+			const assistant = assistantOf();
+			if (!assistant) return false;
+			const kind = event.type === "session.text.started" ? "text" : "reasoning";
+			const ordinal = event.data.ordinal;
+			return typeof ordinal === "number"
+				? textCount(assistant, kind) <= ordinal
+				: !assistant.time.completed;
+		}
+		case "session.text.ended":
+		case "session.reasoning.ended": {
+			const assistant = assistantOf();
+			const ordinal = event.data.ordinal;
+			const kind = event.type === "session.text.ended" ? "text" : "reasoning";
+			// Only the latest part of its kind is addressed; an older one is already whole.
+			return (
+				!!assistant && (typeof ordinal !== "number" || textCount(assistant, kind) === ordinal + 1)
+			);
+		}
+		case "session.tool.input.started":
+			return !assistantOf()?.content.some(
+				(item) => item.type === "tool" && item.id === event.data.id,
+			);
+		case "session.tool.called":
+			return !!assistantOf()?.content.some(
+				(item) =>
+					item.type === "tool" && item.id === event.data.id && item.state.status === "streaming",
+			);
+		case "session.inbox.delivered":
+			// The snapshot holds a delivered prompt where the runner took it.
+			return false;
+		case "session.compaction.ended":
+		case "session.compaction.failed":
+			return runningCompactionIndex(draft.messages) >= 0;
+		default:
+			return true;
+	}
+}

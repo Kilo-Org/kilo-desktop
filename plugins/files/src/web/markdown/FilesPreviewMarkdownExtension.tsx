@@ -14,12 +14,9 @@ function PreviewFileLink({
 	fileTarget,
 	linkContext,
 	parentSuffix,
-	requiresWorkspaceFile: _requiresWorkspaceFile,
-	...props
 }: FileMarkdownLinkProps<PreviewFileLinkContext>) {
 	return (
 		<FileLinkChip
-			{...props}
 			fileTarget={fileTarget}
 			onOpenFile={(file) => linkContext.onOpenFile(file.relativePath)}
 			{...(parentSuffix ? { parentSuffix } : {})}
@@ -27,6 +24,10 @@ function PreviewFileLink({
 	);
 }
 
+/**
+ * The Files markdown preview's file links: links and inline code naming a
+ * workspace file (relative to the previewed file) become chips that open it.
+ */
 export function createFilesPreviewMarkdownExtension({
 	workspaceDirectory,
 	relativePath,

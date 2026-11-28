@@ -9,8 +9,12 @@ packages:
   - e2e
 
 catalog:
-  "@pierre/diffs": 1.6.4
+  "@pierre/diffs": 1.7.2
   "@pierre/trees": 1.0.0
+  "@pierre/words": 0.3.0
+  # The version @pierre/diffs pins, so @pierre/words (>=0.5.1) and diffs share one
+  # engine (`DIFFS_HIGHLIGHTER` in @kilo-desktop/ui); bump the two together.
+  "@pierre/highlights": 0.6.0
   # Kilo v2 server client and wire schema. Desktop tracks the `kilo-v2` dist-tag
   # (decision on the Kilo V2 plan); the lockfile fixes each build's version and
   # `pnpm update "@kilocode/*"` moves it forward. See docs/kilo-v2.md.

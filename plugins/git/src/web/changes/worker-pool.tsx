@@ -7,6 +7,8 @@ import {
 import PierreDiffWorker from "@pierre/diffs/worker/worker.js?worker";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { DIFFS_HIGHLIGHTER } from "@kilo-desktop/ui/lib/code-highlighter";
+
 import { useDiffTheme } from "./diff-theme";
 
 // The same pool kilo.chat's transcripts use: Pierre keeps one singleton per
@@ -19,7 +21,7 @@ const WORKER_POOL_OPTIONS = {
 
 const WORKER_HIGHLIGHTER_OPTIONS = {
 	langs: ["text"],
-	preferredHighlighter: "shiki-js",
+	preferredHighlighter: DIFFS_HIGHLIGHTER,
 	tokenizeMaxLineLength: 1_000,
 } satisfies WorkerInitializationRenderOptions;
 

@@ -264,7 +264,7 @@ describe("the transcript", () => {
 		// Chromium styles them only where `scrollbar-width` is unset, and the scroller sets it thin.
 		const classicScrollbars = document.createElement("style");
 		classicScrollbars.textContent =
-			'[data-slot="thread-viewport"] { scrollbar-width: auto !important; } ::-webkit-scrollbar { width: 12px; }';
+			'[data-slot="thread-viewport"] { scrollbar-width: auto !important; scrollbar-color: auto !important; } ::-webkit-scrollbar { width: 12px; }';
 		document.head.append(classicScrollbars);
 		onTestFinished(() => classicScrollbars.remove());
 		await renderChat();
@@ -281,6 +281,44 @@ describe("the transcript", () => {
 			expect(document.elementFromPoint(view.left + gutter / 2, midline)).toBe(viewport);
 			expect(document.elementFromPoint(view.right - gutter / 2, midline)).toBe(viewport);
 		});
+	});
+
+	it("keeps the same side inset on narrow panes with overlay and classic scrollbars", async () => {
+		await renderChat();
+		await expect.element(page.getByTestId("kilo-composer-dock")).toBeVisible();
+		const viewport = document.querySelector<HTMLElement>('[data-slot="thread-viewport"]')!;
+		const composer = page.getByTestId("kilo-composer-dock").element();
+		const content = document.querySelector<HTMLElement>('[data-slot="transcript-content"]')!;
+		const measure = () => {
+			const view = viewport.getBoundingClientRect();
+			const dockRect = composer.getBoundingClientRect();
+			const contentRect = content.getBoundingClientRect();
+			return {
+				composerLeft: Math.round(dockRect.left - view.left),
+				composerRight: Math.round(view.right - dockRect.right),
+				contentLeft: Math.round(contentRect.left - view.left),
+				contentRight: Math.round(view.right - contentRect.right),
+			};
+		};
+
+		const overlay = measure();
+		expect(overlay).toEqual({
+			composerLeft: 16,
+			composerRight: 16,
+			contentLeft: 16,
+			contentRight: 16,
+		});
+
+		const classicScrollbars = document.createElement("style");
+		classicScrollbars.textContent =
+			'[data-slot="thread-viewport"] { scrollbar-width: auto !important; scrollbar-color: auto !important; } ::-webkit-scrollbar { width: 12px; }';
+		document.head.append(classicScrollbars);
+		onTestFinished(() => classicScrollbars.remove());
+
+		await vi.waitFor(() =>
+			expect((viewport.offsetWidth - viewport.clientWidth) / 2).toBeGreaterThan(0),
+		);
+		await vi.waitFor(() => expect(measure()).toEqual(overlay));
 	});
 
 	it("removes an attachment before sending", async () => {

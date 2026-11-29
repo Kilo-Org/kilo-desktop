@@ -75,12 +75,17 @@ function useComposerInsetVariable(
 }
 
 const SCROLLBAR_GUTTER_VAR = "--transcript-scrollbar-gutter";
+const THREAD_SIDE_PADDING_VAR = "--thread-side-padding";
+/** Minimum visual inset from each pane edge to the chat column, regardless of scrollbar mode. */
+const THREAD_SIDE_INSET_PX = 16;
+/** Minimum padding kept inside the scrollbar gutter so content never touches a classic scrollbar. */
+const THREAD_MIN_SIDE_PADDING_PX = 4;
 
 /**
  * Publishes the width of each of the transcript's scrollbar gutters so the
- * dock can stop short of them: it floats over the scroller, so at full pane
- * width it covered the scrollbar's lower end, where the thumb sits while the
- * reader is at the bottom.
+ * dock can stop short of them, along with the remaining side padding needed to
+ * keep the chat column at the same distance from the pane edges whether OS
+ * scrollbars are classic (reserving a gutter) or overlay (0px gutter).
  */
 function useScrollbarGutterVariable(
 	rootRef: RefObject<HTMLDivElement | null>,
@@ -93,7 +98,9 @@ function useScrollbarGutterVariable(
 		const publish = () => {
 			// Both edges reserve a gutter (scrollbar-gutter: stable both-edges).
 			const gutter = (viewport.offsetWidth - viewport.clientWidth) / 2;
+			const sidePadding = Math.max(THREAD_MIN_SIDE_PADDING_PX, THREAD_SIDE_INSET_PX - gutter);
 			root.style.setProperty(SCROLLBAR_GUTTER_VAR, `${gutter}px`);
+			root.style.setProperty(THREAD_SIDE_PADDING_VAR, `${sidePadding}px`);
 		};
 		publish();
 		if (typeof ResizeObserver === "undefined") return;
@@ -102,6 +109,9 @@ function useScrollbarGutterVariable(
 		return () => observer.disconnect();
 	}, [rootRef, viewportRef]);
 }
+
+const THREAD_COLUMN_WIDTH_CLASS =
+	"w-full max-w-[calc(var(--thread-max-width)+2*var(--thread-side-padding,1rem))] px-[var(--thread-side-padding,1rem)]";
 
 export const Thread: FC = () => {
 	const isDraft = useChatSessionId() === undefined;
@@ -152,7 +162,7 @@ export const Thread: FC = () => {
 							{isDraft ? null : <ConversationMapRail />}
 							<div
 								data-slot="thread-column"
-								className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-1 pt-4"
+								className={cn("mx-auto flex flex-1 flex-col pt-4", THREAD_COLUMN_WIDTH_CLASS)}
 							>
 								{body}
 							</div>
@@ -164,7 +174,10 @@ export const Thread: FC = () => {
 							? createPortal(
 									<div
 										data-slot="thread-dock"
-										className="pointer-events-auto relative flex w-full max-w-(--thread-max-width) flex-col gap-4 px-1 pb-1.5"
+										className={cn(
+											"pointer-events-auto relative flex flex-col gap-4 pb-1.5",
+											THREAD_COLUMN_WIDTH_CLASS,
+										)}
 									>
 										<ThreadScrollToEnd />
 										<div className="relative flex w-full flex-col">
@@ -238,9 +251,12 @@ const ThreadScrollToEnd: FC = () => (
 
 /** A transcript without a composer (a subagent's), for the chat the `ChatSessionProvider` names. */
 export const ReadonlyThread: FC = () => {
+	const rootRef = useRef<HTMLDivElement>(null);
 	const viewportRef = useRef<HTMLDivElement>(null);
+	useScrollbarGutterVariable(rootRef, viewportRef);
 	return (
 		<div
+			ref={rootRef}
 			className={cn("bg-pane @container flex h-full min-h-0 flex-col", CHAT_TYPOGRAPHY_CLASS)}
 			style={{ ["--thread-max-width" as string]: "48rem" }}
 			data-qa-id="kilo-readonly-thread"
@@ -253,7 +269,7 @@ export const ReadonlyThread: FC = () => {
 							data-slot="readonly-thread-viewport"
 							className={TRANSCRIPT_VIEWPORT_CLASS}
 						>
-							<div className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-1 pt-4">
+							<div className={cn("mx-auto flex flex-1 flex-col pt-4", THREAD_COLUMN_WIDTH_CLASS)}>
 								{body}
 							</div>
 						</MessageScrollerViewport>

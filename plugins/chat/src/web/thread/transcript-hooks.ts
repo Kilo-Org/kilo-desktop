@@ -19,9 +19,16 @@ export interface TurnScope {
 	readonly live: boolean;
 	/** It is the session's latest turn. */
 	readonly latest: boolean;
+	/** The `AssistantTextRow.key` actively streaming in this turn, if any. */
+	readonly streamingTextKey?: string | undefined;
 }
 
-const NO_TURN: TurnScope = { turnId: "", live: false, latest: false };
+const NO_TURN: TurnScope = {
+	turnId: "",
+	live: false,
+	latest: false,
+	streamingTextKey: undefined,
+};
 
 export const TurnScopeContext = createContext<TurnScope>(NO_TURN);
 

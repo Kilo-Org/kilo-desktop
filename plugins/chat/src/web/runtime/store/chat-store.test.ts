@@ -240,15 +240,36 @@ describe("ChatStore snapshots", () => {
 		).toBe("completed");
 	});
 
-	it("opens on its newest page, one page more when that starts mid-turn", async () => {
+	it("opens in one page when it starts mid-turn, hiding the split tail until older history loads", async () => {
 		const transcript = longTranscript(INITIAL_PAGE_SIZE + OLDER_PAGE_SIZE + 10, 1);
 		const { fake, store } = await loadedStore(transcript);
 
+		expect(listLimits(fake)).toEqual([INITIAL_PAGE_SIZE]);
+		const session = store.getSession(SESSION_ID)!;
+		expect(session.messages).toHaveLength(INITIAL_PAGE_SIZE);
+		expect(session.hiddenCount).toBe(1);
+		expect(session.messages[session.hiddenCount]?.type).toBe("user");
+		expect(session.status.olderHistory.type).toBe("available");
+
+		await store.loadMore(SESSION_ID);
+		const afterLoadMore = store.getSession(SESSION_ID)!;
 		expect(listLimits(fake)).toEqual([INITIAL_PAGE_SIZE, OLDER_PAGE_SIZE]);
-		expect(store.getSession(SESSION_ID)?.messages).toHaveLength(
-			INITIAL_PAGE_SIZE + OLDER_PAGE_SIZE,
-		);
-		expect(store.getSession(SESSION_ID)?.status.olderHistory.type).toBe("available");
+		expect(afterLoadMore.messages).toHaveLength(INITIAL_PAGE_SIZE + OLDER_PAGE_SIZE);
+		expect(afterLoadMore.hiddenCount).toBe(0);
+	});
+
+	it("reads one older page upfront when the whole newest page belongs to a single turn", async () => {
+		const transcript: Transcript = [
+			user("msg_prompt"),
+			...Array.from({ length: INITIAL_PAGE_SIZE + 5 }, (_, index) =>
+				assistant(`msg_step_${index}`, [text(`step ${index}`)]),
+			),
+		];
+		const { fake, store } = await loadedStore(transcript);
+
+		expect(listLimits(fake)).toEqual([INITIAL_PAGE_SIZE, OLDER_PAGE_SIZE]);
+		expect(store.getSession(SESSION_ID)?.messages[0]?.id).toBe("msg_prompt");
+		expect(store.getSession(SESSION_ID)?.hiddenCount).toBe(0);
 	});
 
 	it("loads older pages only when asked", async () => {

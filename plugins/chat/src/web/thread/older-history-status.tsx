@@ -6,6 +6,7 @@ import { Spinner } from "@kilo-desktop/ui/components/spinner";
 
 import { useChatStore, useOlderHistory } from "../runtime/store/hooks";
 import { useChatSessionId } from "../runtime/store/chat-session";
+import { useTranscriptViewport } from "./transcript-viewport";
 
 type OlderStatus = "complete" | "available" | "loading" | "failed";
 
@@ -26,6 +27,7 @@ export const OlderHistoryStatus: FC<{ readonly showAll?: boolean }> = ({ showAll
 	useEffect(() => {
 		if (showAll && sessionId && older.hidden > 0) store?.revealAll(sessionId);
 	}, [older.hidden, sessionId, showAll, store]);
+	const viewport = useTranscriptViewport().element;
 	const row = useRef<HTMLDivElement>(null);
 	const loadOlder = () => {
 		if (sessionId) store?.loadMore(sessionId).catch(() => undefined);
@@ -33,16 +35,19 @@ export const OlderHistoryStatus: FC<{ readonly showAll?: boolean }> = ({ showAll
 
 	useEffect(() => {
 		const element = row.current;
-		if (status !== "available" || !element || !sessionId || !store) return;
+		if (status !== "available" || !element || !viewport || !sessionId || !store) return;
 		if (typeof IntersectionObserver === "undefined") return;
-		const observer = new IntersectionObserver((entries) => {
-			if (entries.some((entry) => entry.isIntersecting)) {
-				store.loadMore(sessionId).catch(() => undefined);
-			}
-		});
+		const observer = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((entry) => entry.isIntersecting && entry.intersectionRatio > 0)) {
+					store.loadMore(sessionId).catch(() => undefined);
+				}
+			},
+			{ root: viewport, threshold: 0.01 },
+		);
 		observer.observe(element);
 		return () => observer.disconnect();
-	}, [sessionId, status, store]);
+	}, [sessionId, status, store, viewport]);
 
 	if (status === "complete") return null;
 

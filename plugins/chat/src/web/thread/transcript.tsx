@@ -110,6 +110,12 @@ function groupItems(
 				slice.push(items[index]!);
 				index += 1;
 			}
+			// Keep the inter-turn divider at the end of the turn before it instead of
+			// spawning a separate scroller item: the next turn still aligns on its prompt.
+			if (index < items.length && items[index]!.type === "TurnDivider") {
+				slice.push(items[index]!);
+				index += 1;
+			}
 		}
 		const id = isTurnItem(first) ? first.turnId : first.key;
 		const anchor = first.type === "UserMessage";
@@ -123,24 +129,89 @@ function groupItems(
 	return groups;
 }
 
+/** Whether two sessions render the exact same visible slice and runtime state. */
+function sameShownSession(left: ChatSession | null, right: ChatSession | null): boolean {
+	if (left === right) return true;
+	if (!left || !right) return false;
+	if (
+		left.status.running !== right.status.running ||
+		left.outbox !== right.outbox ||
+		left.interactions !== right.interactions ||
+		left.info?.revert?.messageID !== right.info?.revert?.messageID
+	) {
+		return false;
+	}
+	const leftStart = Math.min(left.hiddenCount, left.messages.length);
+	const rightStart = Math.min(right.hiddenCount, right.messages.length);
+	const length = left.messages.length - leftStart;
+	if (length !== right.messages.length - rightStart) return false;
+	for (let offset = 0; offset < length; offset += 1) {
+		if (left.messages[leftStart + offset] !== right.messages[rightStart + offset]) return false;
+	}
+	return true;
+}
+
+/** The key of the single `AssistantText` row currently streaming in the live turn, if any. */
+function streamingTextKeyOf(
+	rows: readonly TimelineRow[],
+	session: ChatSession,
+	running: boolean,
+	latestTurn: string | undefined,
+): string | undefined {
+	if (!running || !latestTurn) return undefined;
+	let lastRow: TimelineRow | undefined;
+	for (let index = rows.length - 1; index >= 0; index -= 1) {
+		const row = rows[index]!;
+		if (row.turnId === latestTurn && isTurnRow(row)) {
+			lastRow = row;
+			break;
+		}
+	}
+	if (lastRow?.type !== "AssistantText") return undefined;
+	const messageIndex = session.messageIndex.get(lastRow.ref.messageID);
+	const step = messageIndex === undefined ? undefined : session.messages[messageIndex];
+	if (
+		step?.type !== "assistant" ||
+		step.time.streamed ||
+		step.time.completed ||
+		lastRow.ref.index !== step.content.length - 1
+	) {
+		return undefined;
+	}
+	return lastRow.key;
+}
+
 /**
  * Builds a transcript's model from each input, reusing the previous build's
  * rows, items, groups and turn scopes where they show the same thing; one
  * per mounted transcript.
  */
 class TranscriptModelBuilder {
+	#input: ModelInput | undefined;
 	#rows: readonly TimelineRow[] | undefined;
 	#items: readonly TranscriptItem[] | undefined;
 	#model: TranscriptModel | undefined;
 
-	build({
-		session,
-		hiddenPlanCallIds,
-		plans,
-		renderers,
-		hasActiveSubagents,
-	}: ModelInput): TranscriptModel {
-		if (!session) return EMPTY_MODEL;
+	build(input: ModelInput): TranscriptModel {
+		const { session, hiddenPlanCallIds, plans, renderers, hasActiveSubagents } = input;
+		if (!session) {
+			this.#input = input;
+			this.#model = EMPTY_MODEL;
+			return EMPTY_MODEL;
+		}
+		if (
+			this.#model &&
+			this.#input &&
+			sameShownSession(this.#input.session, session) &&
+			this.#input.hiddenPlanCallIds === hiddenPlanCallIds &&
+			this.#input.plans === plans &&
+			this.#input.renderers === renderers &&
+			this.#input.hasActiveSubagents === hasActiveSubagents
+		) {
+			this.#input = input;
+			return this.#model;
+		}
+		this.#input = input;
 		const lastStep = session.messages.findLast((message) => message.type === "assistant");
 		// A ready plan ends its turn: Kilo keeps the chat busy through the follow-up,
 		// but that run belongs to the next turn.
@@ -168,17 +239,22 @@ class TranscriptModelBuilder {
 			latestTurn = row.turnId;
 			firstTurnId ??= row.turnId;
 		}
+		const activeStreamingTextKey = streamingTextKeyOf(rows, session, running, latestTurn);
 		const scopes = new Map<string, TurnScope>();
 		for (const item of items) {
 			if (scopes.has(item.turnId)) continue;
 			const latest = item.turnId === latestTurn;
 			const live = running && latest;
+			const streamingTextKey = live ? activeStreamingTextKey : undefined;
 			const previous = this.#model?.scopes.get(item.turnId);
 			scopes.set(
 				item.turnId,
-				previous && previous.live === live && previous.latest === latest
+				previous &&
+					previous.live === live &&
+					previous.latest === latest &&
+					previous.streamingTextKey === streamingTextKey
 					? previous
-					: { turnId: item.turnId, live, latest },
+					: { turnId: item.turnId, live, latest, streamingTextKey },
 			);
 		}
 		const previousGroups = new Map<string, TranscriptGroup>();
@@ -279,7 +355,9 @@ function rowSpacing(item: TranscriptItem): string {
  */
 function measuredFrom(groups: readonly TranscriptGroup[]): number {
 	const lastAnchor = groups.findLastIndex((group) => group.anchor);
-	return Math.max(0, (lastAnchor < 0 ? groups.length - 1 : lastAnchor) - 2);
+	const at = lastAnchor < 0 ? groups.length - 1 : lastAnchor;
+	const above = at > 0 && !isTurnItem(groups[at - 1]!.items[0]!) ? 2 : 1;
+	return Math.max(0, at - above);
 }
 
 /** A row's height before its turn is built: the old virtualizer's estimate. */
@@ -304,21 +382,26 @@ function useBuiltTurns(sessionId: string | undefined, viewport: HTMLDivElement |
 		session: sessionId,
 		ids: NO_BUILT,
 	});
-	const [observer] = useState(
-		() =>
-			new NearViewportObserver((near) =>
-				setBuilt((previous) => ({
-					session: previous.session,
-					ids: new Set([...previous.ids, ...near]),
-				})),
-			),
-	);
+	const addBuilt = (near: readonly string[]) =>
+		setBuilt((previous) => {
+			if (near.every((id) => previous.ids.has(id))) return previous;
+			return {
+				session: previous.session,
+				ids: new Set([...previous.ids, ...near]),
+			};
+		});
+	const [observer] = useState(() => new NearViewportObserver(addBuilt));
 	useLayoutEffect(() => (viewport ? observer.attach(viewport) : undefined), [observer, viewport]);
 	if (built.session !== sessionId) setBuilt({ session: sessionId, ids: NO_BUILT });
 	const ids = built.session === sessionId ? built.ids : NO_BUILT;
 	// Without an observer (tests without one) nothing waits to be built.
 	const everything = typeof IntersectionObserver === "undefined";
-	return { isBuilt: (id: string) => everything || ids.has(id), observer };
+	const buildTurns = (near: readonly string[]): boolean => {
+		if (everything || near.every((id) => ids.has(id))) return false;
+		addBuilt(near);
+		return true;
+	};
+	return { isBuilt: (id: string) => everything || ids.has(id), buildTurns, observer };
 }
 
 /**
@@ -683,7 +766,7 @@ const TranscriptBody: FC<TranscriptProps> = ({ viewportRef, contentClassName, ch
 	const viewport = useViewportSize(viewportRef);
 	const live = [...scopes.values()].some((scope) => scope.live);
 	const measured = measuredFrom(groups);
-	const { isBuilt, observer } = useBuiltTurns(sessionId, viewport.element);
+	const { isBuilt, buildTurns, observer } = useBuiltTurns(sessionId, viewport.element);
 	useSteadySpacer(viewport.element);
 	useUserScrollingScrollbar(viewport.element);
 
@@ -713,8 +796,14 @@ const TranscriptBody: FC<TranscriptProps> = ({ viewportRef, contentClassName, ch
 		</>
 	);
 
+	const viewportContext: TranscriptViewport = {
+		element: viewport.element,
+		height: viewport.height,
+		buildTurns,
+	};
+
 	return (
-		<TranscriptViewportContext.Provider value={viewport}>
+		<TranscriptViewportContext.Provider value={viewportContext}>
 			<DisclosureMemoryProvider>
 				<LiveTurnsProvider>{children(body)}</LiveTurnsProvider>
 			</DisclosureMemoryProvider>

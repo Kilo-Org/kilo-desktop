@@ -50,8 +50,10 @@ import type {
  *   lacks comes from `LiveParts`, which patches the read when it is first
  *   looked at: deltas that arrived before that are in it, those after replay.
  *   A newer execution event wins over the `session.active` read this way.
- * - Paging. A session opens on its newest page (one more page when that page
- *   starts mid-turn, and everything up to a staged revert's boundary). While
+ * - Paging. A session opens on its newest page (hiding any leading mid-turn
+ *   messages before the first prompt until older pages arrive, reading one more
+ *   page upfront only when the whole newest page belongs to a single turn, plus
+ *   everything up to a staged revert's boundary). While
  *   a pane shows it, its older pages are then read in the background, hidden
  *   (`hiddenCount`): the conversation map covers the whole history, while the
  *   transcript renders only the newest page and what the reader scrolled back
@@ -219,6 +221,15 @@ const turnStartAtOrBefore = (messages: Transcript, hidden: number): number => {
 		if (messages[index]?.type === "user") return index;
 	}
 	return 0;
+};
+
+/** Whether the hidden prefix holds at least one complete turn's prompt. */
+const hasHiddenTurn = (session: ChatSession): boolean => {
+	if (session.hiddenCount === 0) return false;
+	for (let index = 0; index < session.hiddenCount; index += 1) {
+		if (session.messages[index]?.type === "user") return true;
+	}
+	return false;
 };
 
 /**
@@ -473,6 +484,7 @@ const interactionsLoaded = (
 interface Snapshot {
 	readonly info: SessionInfo;
 	readonly messages: Transcript;
+	readonly hiddenCount?: number | undefined;
 	readonly olderHistory: OlderHistory | undefined;
 	readonly running: boolean | undefined;
 	readonly permissions: readonly PermissionRequest[] | undefined;
@@ -677,9 +689,12 @@ export class ChatStore {
 	async loadMore(sessionId: string): Promise<void> {
 		const entry = this.#sessions.get(sessionId);
 		if (!entry) return;
-		if (entry.state.hiddenCount === 0 && entry.readingOlder) await entry.readingOlder;
+		const canReveal = () =>
+			hasHiddenTurn(entry.state) ||
+			(entry.state.hiddenCount > 0 && entry.state.status.olderHistory.type === "complete");
+		if (!canReveal() && entry.readingOlder) await entry.readingOlder;
 		if (entry.evicted) return;
-		if (entry.state.hiddenCount > 0) {
+		if (canReveal()) {
 			this.#reveal(entry, { count: OLDER_PAGE_SIZE });
 			return;
 		}
@@ -1266,6 +1281,7 @@ export class ChatStore {
 		// The newest page's streamed text is filled in (`LiveParts`) when its data is first read.
 		const overlayMark = entry.overlay?.length ?? 0;
 		let fetched = ascending();
+		let initialHiddenCount = 0;
 		if (history.length > 0) {
 			for (const limit of BRIDGE_PAGE_LIMITS) {
 				const cursor = nextCursor();
@@ -1276,17 +1292,23 @@ export class ChatStore {
 				limits.push(limit);
 				fetched = ascending();
 			}
-		} else if (fetched[0]?.type === "assistant" && nextCursor()) {
-			// The page starts mid-turn: the prompt that started it is one page older.
-			pages.push(
-				await client.message.list({
-					sessionID: sessionId,
-					cursor: nextCursor()!,
-					limit: OLDER_PAGE_SIZE,
-				}),
-			);
-			limits.push(OLDER_PAGE_SIZE);
-			fetched = ascending();
+		} else if ((fetched[0]?.type === "assistant" || fetched[0]?.type === "idle") && nextCursor()) {
+			const firstUser = fetched.findIndex((message) => message.type === "user");
+			if (firstUser > 0) {
+				// Hide the split turn's trailing messages rather than blocking first paint on a second RTT.
+				initialHiddenCount = firstUser;
+			} else {
+				// The entire newest page belongs to one long turn: read one page older for its prompt.
+				pages.push(
+					await client.message.list({
+						sessionID: sessionId,
+						cursor: nextCursor()!,
+						limit: OLDER_PAGE_SIZE,
+					}),
+				);
+				limits.push(OLDER_PAGE_SIZE);
+				fetched = ascending();
+			}
 		}
 		const kept = keptBefore(history, fetched);
 		let messages: Transcript = fetched;
@@ -1313,6 +1335,7 @@ export class ChatStore {
 		return {
 			info,
 			messages,
+			hiddenCount: initialHiddenCount,
 			olderHistory,
 			running: active ? sessionId in active : undefined,
 			permissions,
@@ -1338,8 +1361,8 @@ export class ChatStore {
 			info: snapshot.info,
 			messages: snapshot.messages,
 			messageIndex: indexMessages(snapshot.messages),
-			// Messages kept from before the read stay hidden; a fresh read shows everything it brought.
-			hiddenCount: snapshot.olderHistory ? 0 : current.hiddenCount,
+			// Messages kept from before the read stay hidden; a fresh read starts at its snapshot boundary.
+			hiddenCount: snapshot.olderHistory ? (snapshot.hiddenCount ?? 0) : current.hiddenCount,
 			interactions,
 			status: {
 				loadState: { type: "ready" },
@@ -1469,7 +1492,7 @@ export class ChatStore {
 				...session,
 				messages,
 				messageIndex: indexMessages(messages),
-				hiddenCount: session.hiddenCount + (hide ? added.length : 0),
+				hiddenCount: hide ? session.hiddenCount + added.length : 0,
 				status: { ...session.status, olderHistory },
 			});
 		});

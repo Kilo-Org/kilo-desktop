@@ -1,8 +1,9 @@
+import { parseDiffFromFile } from "@pierre/diffs";
 import type { SessionMessageAssistantTool } from "@kilocode/client";
 import { describe, expect, it } from "vitest";
 
 import { tool } from "../../test/kilo2/fixtures";
-import { getToolDiffStats } from "./tool-diff-stats";
+import { getToolDiffStats, sumFileDiffStats } from "./tool-diff-stats";
 
 const BACKEND_DIFF = `diff --git a/x.ts b/x.ts
 --- a/x.ts
@@ -85,5 +86,51 @@ describe("getToolDiffStats", () => {
 		expect(
 			getToolDiffStats(tool("patch", { patchText: "*** Begin Patch\n*** End Patch" })),
 		).toBeNull();
+	});
+
+	it("matches parseDiffFromFile across edit and write edge cases", () => {
+		const writeCases = ["a", "a\n", "a\nb", "a\nb\n", "\n", "\n\n", "x\n\ny\n"];
+		for (const content of writeCases) {
+			const expected = sumFileDiffStats([
+				parseDiffFromFile(null, { name: "write", contents: content }),
+			]);
+			expect(getToolDiffStats(tool("write", { path: "/w.txt", content }))).toEqual(expected);
+		}
+
+		const lines60 = Array.from(
+			{ length: 60 },
+			(_, i) => `export const v${i} = compute(${i});`,
+		).join("\n");
+		const editCases: readonly [string, string][] = [
+			["", ""],
+			["a", "a"],
+			["a\n", "a\n"],
+			["a\n", "a"],
+			["a", "a\n"],
+			["", "one\ntwo\n"],
+			["one\ntwo\n", ""],
+			["a\nb\nc\n", "a\nB\nc\n"],
+			["a\nc\n", "a\nb\nc\n"],
+			["a\nb\nc\n", "a\nc\n"],
+			["a\nb\nc", "a\nB\nc"],
+			["a\nb\nc", "a\nb\nc\nd"],
+			["a\nb\nc\nd", "a\nb\nc"],
+			["a\nb\nc\nd\ne\n", "a\nB\nc\nD\ne\n"],
+			["prefix\nold1\nold2\nsuffix\n", "prefix\nnew1\nsuffix\n"],
+			[lines60, lines60.replace("compute(1)", "computeFast(1)")],
+			[lines60 + "\n", lines60.replace("compute(1)", "computeFast(1)") + "\n"],
+		];
+		for (const [oldString, newString] of editCases) {
+			const expected = sumFileDiffStats([
+				parseDiffFromFile(
+					{ name: "edit", contents: oldString },
+					{ name: "edit", contents: newString },
+				),
+			]);
+			expect(
+				getToolDiffStats(tool("edit", { path: "/e.ts", oldString, newString })),
+				`old=${JSON.stringify(oldString)} new=${JSON.stringify(newString)}`,
+			).toEqual(expected);
+		}
 	});
 });

@@ -385,7 +385,7 @@ describe("the transcript's scroller", () => {
 		}
 
 		expect([...seen]).toHaveLength(1);
-		expect([...seen][0]).toMatch(/^divider:/u);
+		expect([...seen][0]).toBe("msg_2");
 	});
 
 	it("settles a sent prompt with the end of the turn above's answer in view, at its real size", async () => {

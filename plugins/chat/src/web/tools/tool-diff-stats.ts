@@ -97,15 +97,94 @@ export const getWriteContent = (args: Record<string, unknown> | undefined): stri
 	return "";
 };
 
+const toolDiffStatsCache = new WeakMap<
+	SessionMessageAssistantTool,
+	{ readonly state: SessionMessageAssistantTool["state"]; readonly stats: FileDiffStats | null }
+>();
+
 /** Line-change stats for a settled v2 tool call; null while it runs or for non-mutation tools. */
 export const getToolDiffStats = (tool: SessionMessageAssistantTool): FileDiffStats | null => {
 	if (tool.state.status === "streaming" || tool.state.status === "running") return null;
+	const cached = toolDiffStatsCache.get(tool);
+	if (cached && cached.state === tool.state) return cached.stats;
 	const input = tool.state.input;
-	return diffStatsFor(tool.name, input, () => {
+	const stats = diffStatsFor(tool.name, input, () => {
 		const files = kiloToolMetadata(tool)?.files;
 		return Array.isArray(files) ? files.filter(isFileDiffInfo) : [];
 	});
+	toolDiffStatsCache.set(tool, { state: tool.state, stats });
+	return stats;
 };
+
+/** Number of lines in non-empty text (matches unified-diff line counting). */
+function countLines(text: string): number {
+	if (text.length === 0) return 0;
+	let lines = 0;
+	let index = 0;
+	while (index < text.length) {
+		const nl = text.indexOf("\n", index);
+		lines += 1;
+		if (nl === -1) break;
+		index = nl + 1;
+	}
+	return lines;
+}
+
+/**
+ * Computes line-level diff stats between two strings by stripping identical
+ * leading and trailing lines first, falling back to `parseDiffFromFile` only
+ * for multi-line changed middles.
+ */
+function editDiffStats(oldText: string, newText: string): FileDiffStats | null {
+	if (oldText === newText) return { added: 0, removed: 0 };
+
+	// Strip identical leading lines.
+	const minLen = Math.min(oldText.length, newText.length);
+	let prefix = 0;
+	let lineStart = 0;
+	while (prefix < minLen && oldText.charCodeAt(prefix) === newText.charCodeAt(prefix)) {
+		if (oldText.charCodeAt(prefix) === 10) lineStart = prefix + 1;
+		prefix += 1;
+	}
+	// If one string is an exact prefix of the other and ends on a newline, the whole prefix matched.
+	if (prefix === minLen && (prefix === 0 || oldText.charCodeAt(prefix - 1) === 10)) {
+		lineStart = prefix;
+	}
+
+	// Strip identical trailing lines without overlapping `lineStart`.
+	let oldEnd = oldText.length;
+	let newEnd = newText.length;
+	let suffixOld = oldEnd;
+	let suffixNew = newEnd;
+	while (
+		suffixOld > lineStart &&
+		suffixNew > lineStart &&
+		oldText.charCodeAt(suffixOld - 1) === newText.charCodeAt(suffixNew - 1)
+	) {
+		suffixOld -= 1;
+		suffixNew -= 1;
+		if (
+			(suffixOld === lineStart || oldText.charCodeAt(suffixOld - 1) === 10) &&
+			(suffixNew === lineStart || newText.charCodeAt(suffixNew - 1) === 10)
+		) {
+			oldEnd = suffixOld;
+			newEnd = suffixNew;
+		}
+	}
+
+	const oldSlice = oldText.slice(lineStart, oldEnd);
+	const newSlice = newText.slice(lineStart, newEnd);
+	if (oldSlice.length === 0) return { added: countLines(newSlice), removed: 0 };
+	if (newSlice.length === 0) return { added: 0, removed: countLines(oldSlice) };
+
+	const oldLines = countLines(oldSlice);
+	const newLines = countLines(newSlice);
+	if (oldLines === 1 && newLines === 1) return { added: 1, removed: 1 };
+
+	return sumFileDiffStats([
+		parseDiffFromFile({ name: "edit", contents: oldSlice }, { name: "edit", contents: newSlice }),
+	]);
+}
 
 function diffStatsFor(
 	name: string,
@@ -136,16 +215,11 @@ function diffStatsFor(
 	if (isWrite) {
 		const content = getWriteContent(args);
 		if (!content) return null;
-		return sumFileDiffStats([parseDiffFromFile(null, { name: "write", contents: content })]);
+		return { added: countLines(content), removed: 0 };
 	}
 
 	const oldString = firstStringArg(args, EDIT_OLD_KEYS);
 	const newString = firstStringArg(args, EDIT_NEW_KEYS);
 	if (oldString === undefined && newString === undefined) return null;
-	return sumFileDiffStats([
-		parseDiffFromFile(
-			{ name: "edit", contents: oldString ?? "" },
-			{ name: "edit", contents: newString ?? "" },
-		),
-	]);
+	return editDiffStats(oldString ?? "", newString ?? "");
 }

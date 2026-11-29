@@ -123,29 +123,38 @@ export function ConversationMapRail({
 	const scrollToMessage = (id: string, behavior: ScrollBehavior = "smooth") =>
 		scroller.scrollToMessage(id, { align: "start", behavior });
 
-	// A turn not shown yet is shown first, and scrolled to once it is listed:
-	// after two frames, once the scroller has kept the reader in place above
-	// the newly shown history, and at once, as a smooth scroll across that
-	// history would lay out every turn it passes.
+	// A turn not shown or built yet is revealed/built first, then scrolled to
+	// in `useEffect` (after React commits and the scroller's MutationObserver
+	// prepend restore runs, and before the next frame's scroll + intersection
+	// observers so prepend-anchor state updates before older history loads).
+	const [pendingScroll, setPendingScroll] = useState<{ id: string; nonce: number } | undefined>(
+		undefined,
+	);
 	const pendingScrollRef = useRef<string | undefined>(undefined);
-	const scrollToRevealed = useEffectEvent((_shownKey: string) => {
+	const scrollToRevealed = useEffectEvent((_shownKey: string, _nonce: number | undefined) => {
 		const id = pendingScrollRef.current;
 		if (!id) return;
-		requestAnimationFrame(() =>
-			requestAnimationFrame(() => {
-				if (pendingScrollRef.current === id && scrollToMessage(id, "instant")) {
-					pendingScrollRef.current = undefined;
-				}
-			}),
-		);
+		if (scrollToMessage(id, "instant")) {
+			pendingScrollRef.current = undefined;
+		}
 	});
-	useEffect(() => scrollToRevealed(shownKey), [shownKey]);
+	useEffect(() => scrollToRevealed(shownKey, pendingScroll?.nonce), [shownKey, pendingScroll]);
 
 	const select = (id: string) => {
-		if (scrollToMessage(id)) return;
-		if (!sessionId || !store) return;
+		// Pre-build the landing turn and its immediate neighbors so the jump lands
+		// on rendered content in one pass instead of waiting for IntersectionObserver.
+		const at = entries.findIndex((entry) => entry.id === id);
+		const around =
+			at >= 0
+				? [entries[at - 1]?.id, id, entries[at + 1]?.id].filter(
+						(turnId): turnId is string => turnId !== undefined,
+					)
+				: [id];
+		const needsBuild = transcript.buildTurns?.(around) ?? false;
+		if (!needsBuild && scrollToMessage(id)) return;
 		pendingScrollRef.current = id;
-		store.reveal(sessionId, id);
+		setPendingScroll((previous) => ({ id, nonce: (previous?.nonce ?? 0) + 1 }));
+		if (sessionId && store) store.reveal(sessionId, id);
 	};
 
 	if (entries.length < 2) return null;

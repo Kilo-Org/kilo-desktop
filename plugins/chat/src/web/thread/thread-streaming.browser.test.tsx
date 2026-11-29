@@ -126,4 +126,57 @@ describe("a streamed reply", () => {
 			);
 		});
 	});
+
+	it("shows a streaming caret only on the actively streaming text part of a multi-step turn", async () => {
+		const server = new FakeKilo2Server();
+		server.addChat(session("ses_a", { title: "Multi-step" }), []);
+		await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_a") }),
+			chats: [chatSummary("ses_a")],
+		});
+		await vi.waitFor(() => expect(server.openStreams).toBeGreaterThan(0));
+
+		let live: Turn | undefined;
+		server.replies.push((turn) => {
+			live = turn;
+		});
+		const { username, password } = server.connection;
+		await server.fetch(`${KILO2_BASE_URL}/api/session/ses_a/prompt`, {
+			method: "POST",
+			headers: {
+				authorization: `Basic ${btoa(`${username}:${password}`)}`,
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({ text: "Run the steps" }),
+		});
+		await expect.element(page.getByText("Run the steps")).toBeInTheDocument();
+
+		// Step 1 finishes text + tool, Step 2 finishes text + tool, Step 3 is actively streaming text.
+		live!.step().text("Step 1 note.").tool("read", { path: "a.ts" }, "ok").end();
+		live!
+			.step()
+			.text("Step 2 note.")
+			.tool("edit", { path: "a.ts", oldString: "a", newString: "b" }, "ok")
+			.end();
+		const step3 = live!.step();
+		const step3Id = step3.message.id;
+		server.emit("session.text.started", { assistantMessageID: step3Id, ordinal: 0 }, "ses_a");
+		server.emit(
+			"session.text.delta",
+			{ assistantMessageID: step3Id, ordinal: 0, delta: "Step 3 streaming now." },
+			"ses_a",
+		);
+		await expect.element(page.getByText("Step 3 streaming now.")).toBeInTheDocument();
+
+		const carets = () => [...document.querySelectorAll<HTMLElement>('[data-markdown="caret"]')];
+		await vi.waitFor(() => expect(carets()).toHaveLength(1));
+		expect(carets()[0]!.closest('[data-qa-id="chat-markdown"]')?.textContent).toContain(
+			"Step 3 streaming now.",
+		);
+
+		// Once Step 3 finishes its text and starts a tool, no text block shows a pulsing caret.
+		step3.call("read", { path: "b.ts" });
+		await vi.waitFor(() => expect(carets()).toHaveLength(0));
+	});
 });

@@ -212,17 +212,23 @@ const FoldedRowContent: FC<{ row: FoldedRow }> = ({ row }) => {
 		case "DelegationGroup":
 			return <DelegationGroup row={row} />;
 		case "AssistantText":
-			return <AssistantText partRef={row.ref} />;
+			return <AssistantText partRef={row.ref} rowKey={row.key} />;
 		case "StandaloneTool":
 			return <ToolCallRef partRef={row.ref} />;
 	}
 };
 
-const AssistantText = memo(function AssistantText({ partRef }: { partRef: PartRef }) {
+const AssistantText = memo(function AssistantText({
+	partRef,
+	rowKey,
+}: {
+	partRef: PartRef;
+	rowKey: string;
+}) {
 	const part = usePart(partRef);
-	const { live } = useTurnScope();
+	const { streamingTextKey } = useTurnScope();
 	if (part?.type !== "text") return null;
-	return <MarkdownText text={part.text} streaming={live} />;
+	return <MarkdownText text={part.text} streaming={streamingTextKey === rowKey} />;
 });
 
 const HoistedPart: FC<{ row: HoistedPartRow }> = ({ row }) => {

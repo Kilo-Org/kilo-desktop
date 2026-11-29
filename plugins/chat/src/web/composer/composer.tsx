@@ -173,7 +173,7 @@ const ComposerForm: FC<{ isDraft: boolean }> = ({ isDraft }) => {
 							onEnter={() => submit({ fromEnter: true })}
 							onShiftTab={cycleAgent}
 							style={inputHeight.inputStyle}
-							className="kilo-composer-input caret-foreground max-h-32 w-full bg-transparent px-1 pt-0 pb-1 text-sm"
+							className="kilo-composer-input caret-foreground max-h-[min(45dvh,24rem)] w-full bg-transparent px-1 pt-0 pb-1 text-sm"
 						/>
 					</PromptInputBody>
 					<KiloSlashTrigger slash={slash} formatter={formatter} />

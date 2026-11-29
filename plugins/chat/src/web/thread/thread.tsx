@@ -222,10 +222,9 @@ const ThreadScrollToEnd: FC = () => (
 		<TooltipTrigger
 			render={
 				<MessageScrollerButton
-					variant="outline"
 					size="icon-xs"
 					data-qa-id="chat-scroll-to-bottom"
-					className="-top-12 z-10 rounded-full p-4 data-[direction=end]:bottom-auto"
+					className="-top-12 z-10 p-4 data-[direction=end]:bottom-auto"
 				/>
 			}
 		>

@@ -40,15 +40,15 @@ import { TranscriptViewportContext, type TranscriptViewport } from "./transcript
  * `ChatStore`, in shadcn's `MessageScroller` as its docs set it up. Every
  * turn is one `MessageScrollerItem` (its `messageId` is the turn id) that
  * is a direct child of the content, and a turn opened by a prompt is a
- * `scrollAnchor`. The scroller then owns every scroll behavior: a new turn
- * settles near the top with a peek of the one before and stays there while
- * its reply streams in below (it never follows the live edge), a saved chat
- * reopens at its last prompt, older history shows
- * above without moving the reader, and jumps go to a turn by id. Rows keep
- * their identity while they show the same thing, so a streamed token
- * re-renders one row. Every turn is a real item (no virtualization: it
- * would hide them from the scroller); older turns are built as the reader
- * nears them (`useBuiltTurns`).
+ * `scrollAnchor`. With `autoScroll` enabled, a new turn settles near the
+ * top with a peek of the one before, holds while its reply fills the
+ * viewport, and then hands off to follow-output at the live edge until the
+ * reader scrolls away; a saved chat reopens at its last prompt, older
+ * history shows above without moving the reader, and jumps go to a turn by
+ * id. Rows keep their identity while they show the same thing, so a
+ * streamed token re-renders one row. Every turn is a real item (no
+ * virtualization: it would hide them from the scroller); older turns are
+ * built as the reader nears them (`useBuiltTurns`).
  */
 
 const NO_GROUPS: readonly TranscriptGroup[] = [];
@@ -238,13 +238,16 @@ interface TranscriptProps {
 const TURN_PEEK = 148;
 
 export const Transcript: FC<TranscriptProps> = (props) => (
-	// No `autoScroll`: with it, the scroller drops a turn's anchor and follows
-	// the live edge as soon as the reply fills the viewport, so the reader
-	// loses the top of the answer while it streams. Without it the turn stays
-	// where it settled and the reply streams in below, behind the jump button.
+	// `autoScroll` composes with turn anchoring: a new turn settles near the
+	// top with a peek of the turn before, holds while its reply fills the
+	// viewport, and hands off to follow-output once it reaches the live edge.
 	// The default 64px peek showed only the divider and the turn above's
 	// hidden action bar: blank space (see `TURN_PEEK`).
-	<MessageScrollerProvider defaultScrollPosition="last-anchor" scrollPreviousItemPeek={TURN_PEEK}>
+	<MessageScrollerProvider
+		autoScroll
+		defaultScrollPosition="last-anchor"
+		scrollPreviousItemPeek={TURN_PEEK}
+	>
 		<TranscriptBody {...props} />
 	</MessageScrollerProvider>
 );
@@ -406,9 +409,15 @@ function keepSpacerSteady(
 	// Whether the scroller holds the latest prompt: from a new prompt (or
 	// opening at one) until the reader scrolls or jumps to the end.
 	let holding = true;
-	/** The browser pulled the position up because a held turn got shorter. */
+	/**
+	 * The browser pulled the position up because a held turn got shorter.
+	 * Once the spacer is hidden (`0px`), `autoScroll` has handed off to
+	 * following the live edge, so shrinking content should stay pinned to the
+	 * bottom rather than growing an empty spacer below it.
+	 */
 	const wasClamped = () =>
 		holding &&
+		!spacer.hidden &&
 		viewport.scrollTop < position - 1 &&
 		viewport.scrollTop >= viewport.scrollHeight - viewport.clientHeight - 1;
 	const setSpacer = (height: number) => {
@@ -496,6 +505,114 @@ function keepSpacerSteady(
 	};
 }
 
+/** How long the scrollbar stays visible after manual scroll input stops (matches macOS overlay fade). */
+const USER_SCROLL_IDLE_MS = 1_000;
+const SCROLLBAR_HIT_ZONE_PX = 16;
+const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+
+/**
+ * Reveals the transcript's scrollbar only while the reader is manually
+ * scrolling (wheel, touch, scroll keys) or hovering/dragging the scrollbar
+ * edge. Programmatic spacer/scroll adjustments during streaming leave
+ * `data-user-scrolling` unset so the scrollbar stays transparent instead of
+ * flashing as tokens expand the transcript.
+ */
+function useUserScrollingScrollbar(viewport: HTMLDivElement | null) {
+	useLayoutEffect(() => {
+		if (!viewport) return;
+		let hideTimer: ReturnType<typeof setTimeout> | undefined;
+		let dragging = false;
+		let overEdge = false;
+		const clearTimer = () => {
+			if (hideTimer !== undefined) {
+				clearTimeout(hideTimer);
+				hideTimer = undefined;
+			}
+		};
+		const show = () => {
+			viewport.dataset["userScrolling"] = "true";
+		};
+		const scheduleHide = () => {
+			clearTimer();
+			if (dragging || overEdge) return;
+			hideTimer = setTimeout(() => {
+				hideTimer = undefined;
+				if (!dragging && !overEdge) delete viewport.dataset["userScrolling"];
+			}, USER_SCROLL_IDLE_MS);
+		};
+		const markScrolling = () => {
+			show();
+			scheduleHide();
+		};
+		const isOverScrollbarEdge = (event: PointerEvent) => {
+			const rect = viewport.getBoundingClientRect();
+			const gutter = Math.max(SCROLLBAR_HIT_ZONE_PX, viewport.offsetWidth - viewport.clientWidth);
+			return event.clientX >= rect.right - gutter && event.clientX <= rect.right;
+		};
+		const onWheel = (event: WheelEvent) => {
+			if (event.deltaY === 0 && event.deltaX === 0) return;
+			markScrolling();
+		};
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (!SCROLL_KEYS.has(event.key)) return;
+			const target = event.target as HTMLElement | null;
+			if (
+				target &&
+				target !== viewport &&
+				(target.isContentEditable ||
+					target.tagName === "INPUT" ||
+					target.tagName === "TEXTAREA" ||
+					target.tagName === "SELECT")
+			) {
+				return;
+			}
+			markScrolling();
+		};
+		const onPointerMove = (event: PointerEvent) => {
+			const edge = isOverScrollbarEdge(event);
+			if (edge === overEdge) return;
+			overEdge = edge;
+			if (overEdge) {
+				clearTimer();
+				show();
+			} else {
+				scheduleHide();
+			}
+		};
+		const onPointerLeave = () => {
+			if (!overEdge) return;
+			overEdge = false;
+			scheduleHide();
+		};
+		const onPointerDown = (event: PointerEvent) => {
+			if (event.target !== viewport && !isOverScrollbarEdge(event)) return;
+			dragging = true;
+			clearTimer();
+			show();
+		};
+		const onPointerEnd = () => {
+			if (!dragging) return;
+			dragging = false;
+			scheduleHide();
+		};
+		const listeners = new AbortController();
+		const options = { passive: true, signal: listeners.signal };
+		viewport.addEventListener("wheel", onWheel, options);
+		viewport.addEventListener("touchmove", markScrolling, options);
+		viewport.addEventListener("keydown", onKeyDown, options);
+		viewport.addEventListener("pointermove", onPointerMove, options);
+		viewport.addEventListener("pointerleave", onPointerLeave, options);
+		viewport.addEventListener("pointerdown", onPointerDown, options);
+		window.addEventListener("pointerup", onPointerEnd, options);
+		window.addEventListener("pointercancel", onPointerEnd, options);
+		return () => {
+			clearTimer();
+			listeners.abort();
+			delete viewport.dataset["userScrolling"];
+		};
+	}, [viewport]);
+}
+
 /** One scroller item: a turn's rows under its scope, or a marker between turns. */
 const TranscriptTurn = memo(function TranscriptTurn({
 	group,
@@ -568,6 +685,7 @@ const TranscriptBody: FC<TranscriptProps> = ({ viewportRef, contentClassName, ch
 	const measured = measuredFrom(groups);
 	const { isBuilt, observer } = useBuiltTurns(sessionId, viewport.element);
 	useSteadySpacer(viewport.element);
+	useUserScrollingScrollbar(viewport.element);
 
 	// Older history sits above the content, not in it: every child of the
 	// content is a turn the scroller measures, anchors and keeps in place.
@@ -615,5 +733,6 @@ const TranscriptBody: FC<TranscriptProps> = ({ viewportRef, contentClassName, ch
 export const TRANSCRIPT_VIEWPORT_CLASS = cn(
 	"relative flex size-auto flex-1 flex-col items-center overflow-x-hidden overflow-y-auto contain-none!",
 	"[scrollbar-gutter:stable_both-edges]! mask-none! animate-none!",
+	"[scrollbar-color:transparent_transparent] data-user-scrolling:[scrollbar-color:var(--app-scrollbar-thumb)_transparent]",
 	"outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
 );

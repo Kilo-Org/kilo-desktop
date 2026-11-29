@@ -146,7 +146,8 @@ export const Thread: FC = () => {
 						>
 							<div
 								aria-hidden
-								className="from-pane pointer-events-none sticky top-0 z-10 -mb-6 h-6 w-full shrink-0 bg-linear-to-b to-transparent"
+								data-slot="thread-top-fade"
+								className='from-pane pointer-events-none sticky top-0 z-10 -mb-6 h-6 w-full shrink-0 bg-linear-to-b to-transparent opacity-0 transition-opacity duration-150 [[data-scrollable~="start"]_&]:opacity-100'
 							/>
 							{isDraft ? null : <ConversationMapRail />}
 							<div

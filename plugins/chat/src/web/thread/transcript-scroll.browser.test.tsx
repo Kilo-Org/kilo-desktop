@@ -89,7 +89,7 @@ describe("the transcript's scroller", () => {
 		});
 	});
 
-	it("holds the sent turn at the top while its reply streams past the viewport", async () => {
+	it("follows the live edge once a streamed reply fills past the viewport, and yields when the reader scrolls up", async () => {
 		const host = await openChat([...longTurn("msg_1", "First prompt")]);
 		await expect.element(page.getByText("First prompt")).toBeVisible();
 		let turn: Turn | undefined;
@@ -105,22 +105,31 @@ describe("the transcript's scroller", () => {
 				item.textContent?.includes("A new question"),
 			);
 		await vi.waitFor(() => expect(offsetFromTop(sent()!)).toBeLessThan(170));
-		const settled = offsetFromTop(sent()!);
 
 		await vi.waitFor(() => expect(turn).toBeDefined());
 		const lines = Array.from({ length: 60 }, (_, line) => `Streamed line ${line}.\n\n`);
 		turn!.step().text(lines.join(""), { deltas: lines });
 		await expect.element(page.getByText("Streamed line 59.")).toBeInTheDocument();
-		for (let frame = 0; frame < 10; frame += 1) await nextFrame();
+		await vi.waitFor(() => expect(distanceFromBottom()).toBeLessThan(2));
 
-		expect(distanceFromBottom()).toBeGreaterThan(200);
-		expect(offsetFromTop(sent()!)).toBeCloseTo(settled, -1);
+		// Scrolling up releases auto-scroll; further output does not pull the reader back.
+		await userEvent.wheel(viewport(), { direction: "up", times: 6 });
+		await vi.waitFor(() => expect(distanceFromBottom()).toBeGreaterThan(100));
+		const away = viewport().scrollTop;
+		const more = Array.from({ length: 15 }, (_, line) => `More line ${line}.\n\n`);
+		turn!.step().text(more.join(""), { deltas: more });
+		await expect.element(page.getByText("More line 14.")).toBeInTheDocument();
+		for (let frame = 0; frame < 5; frame += 1) await nextFrame();
+
+		expect(Math.abs(viewport().scrollTop - away)).toBeLessThan(2);
 		turn!.succeed();
 	});
 
 	it("never paints the held turn out of place when its reply shrinks", async () => {
 		const host = await openChat([...longTurn("msg_1", "First prompt")]);
 		await expect.element(page.getByText("First prompt")).toBeVisible();
+		// A desktop-tall pane so the open thought still fits below the anchor (spacer > 0) before autoScroll takes over.
+		document.querySelector<HTMLElement>('[data-qa-id="pane-pane_agent"]')!.style.height = "900px";
 		let running: Turn | undefined;
 		host.server.replies.push((next: Turn) => {
 			running = next;
@@ -134,8 +143,8 @@ describe("the transcript's scroller", () => {
 				item.textContent?.includes("A new question"),
 			)!;
 		const step = running!.step();
-		// A thought still streaming shows open; ending it folds it away.
-		const thought = "Thinking about it at length.\n\n".repeat(12);
+		// A thought still streaming shows open while the turn fits below the anchor; ending it folds it away.
+		const thought = "Thinking about it at length.\n\n".repeat(5);
 		const assistantMessageID = step.message.id;
 		host.server.emit("session.reasoning.started", { assistantMessageID, ordinal: 0 }, "ses_a");
 		host.server.emit(
@@ -172,6 +181,7 @@ describe("the transcript's scroller", () => {
 	it("never paints a later held turn out of place after the reader scrolled during an earlier one", async () => {
 		const host = await openChat([...longTurn("msg_1", "First prompt")]);
 		await expect.element(page.getByText("First prompt")).toBeVisible();
+		document.querySelector<HTMLElement>('[data-qa-id="pane-pane_agent"]')!.style.height = "900px";
 		let running: Turn | undefined;
 		host.server.replies.push((next: Turn) => {
 			running = next;
@@ -188,8 +198,8 @@ describe("the transcript's scroller", () => {
 				item.textContent?.includes("A new question"),
 			)!;
 		const step = running!.step();
-		// A thought still streaming shows open; ending it folds it away.
-		const thought = "Thinking about it at length.\n\n".repeat(12);
+		// A thought still streaming shows open while the turn fits below the anchor; ending it folds it away.
+		const thought = "Thinking about it at length.\n\n".repeat(5);
 		const assistantMessageID = step.message.id;
 		host.server.emit("session.reasoning.started", { assistantMessageID, ordinal: 0 }, "ses_a");
 		host.server.emit(
@@ -288,7 +298,9 @@ describe("the transcript's scroller", () => {
 		);
 		await expect.element(page.getByText("Thinking about it at length.").first()).toBeVisible();
 
-		// The reader jumps to the end.
+		// The reader scrolls up away from the live edge, then jumps back to the end.
+		await userEvent.wheel(viewport(), { direction: "up", times: 5 });
+		await vi.waitFor(() => expect(distanceFromBottom()).toBeGreaterThan(20));
 		await page.getByTestId("chat-scroll-to-bottom").click();
 		await vi.waitFor(() => expect(distanceFromBottom()).toBeLessThan(2));
 		const spacer = viewport().querySelector<HTMLElement>("[data-message-scroller-spacer]")!;
@@ -309,7 +321,7 @@ describe("the transcript's scroller", () => {
 		expect(distanceFromBottom()).toBeLessThan(2);
 	});
 
-	it("lets go of the sent turn when the reader drags the scrollbar to the end", async () => {
+	it("lets go of follow-output when the reader drags the scrollbar away", async () => {
 		const host = await openChat([...longTurn("msg_1", "First prompt")]);
 		await expect.element(page.getByText("First prompt")).toBeVisible();
 		let running: Turn | undefined;
@@ -333,19 +345,19 @@ describe("the transcript's scroller", () => {
 			}
 		};
 		await stream(40, 0);
-		await vi.waitFor(() => expect(distanceFromBottom()).toBeGreaterThan(200));
-
-		// A scrollbar drag: a press on the viewport itself, then the position moves; no wheel.
-		viewport().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-		viewport().scrollTop = viewport().scrollHeight;
 		await vi.waitFor(() => expect(distanceFromBottom()).toBeLessThan(2));
-		const atEnd = viewport().scrollTop;
+
+		// A scrollbar drag up: a press on the viewport itself, then the position moves; no wheel.
+		viewport().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+		viewport().scrollTop = 100;
+		await vi.waitFor(() => expect(distanceFromBottom()).toBeGreaterThan(200));
+		const dragged = viewport().scrollTop;
 		await stream(10, 40);
 		for (let frame = 0; frame < 10; frame += 1) await nextFrame();
 
 		const spacer = viewport().querySelector<HTMLElement>("[data-message-scroller-spacer]")!;
 		expect(spacer.hidden ? 0 : spacer.offsetHeight).toBe(0);
-		expect(viewport().scrollTop).toBeGreaterThanOrEqual(atEnd - 1);
+		expect(Math.abs(viewport().scrollTop - dragged)).toBeLessThanOrEqual(2);
 	});
 
 	it("never changes what shows above a sent prompt as the send is accepted", async () => {
@@ -578,5 +590,51 @@ describe("the transcript's scroller", () => {
 		);
 		for (let frame = 0; frame < 10; frame += 1) await nextFrame();
 		expect(Math.abs(offsetFromTop(target))).toBeLessThan(10);
+	});
+
+	it("keeps the scrollbar hidden while streaming expands the transcript and reveals it only on manual scroll", async () => {
+		const host = await openChat([...longTurn("msg_1", "First prompt")]);
+		await expect.element(page.getByText("First prompt")).toBeVisible();
+		let running: Turn | undefined;
+		host.server.replies.push((next: Turn) => {
+			running = next;
+		});
+
+		await page.getByTestId("kilo-composer-input").click();
+		await userEvent.keyboard("Stream without flashing");
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(running).toBeDefined());
+
+		const step = running!.step();
+		const lines = Array.from({ length: 40 }, (_, line) => `Streamed line ${line}.\n\n`);
+		step.text(lines.join(""), { deltas: lines });
+		await expect.element(page.getByText("Streamed line 39.")).toBeInTheDocument();
+		for (let frame = 0; frame < 5; frame += 1) await nextFrame();
+
+		// Streaming grew the transcript, but no manual scroll occurred: scrollbar stays transparent.
+		expect(viewport().dataset["userScrolling"]).toBeUndefined();
+		expect(getComputedStyle(viewport()).scrollbarColor).toBe("rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)");
+
+		// Manual wheel scroll reveals the scrollbar.
+		await userEvent.wheel(viewport(), { direction: "down", times: 2 });
+		expect(viewport().dataset["userScrolling"]).toBe("true");
+		expect(getComputedStyle(viewport()).scrollbarColor).not.toBe(
+			"rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)",
+		);
+		running!.succeed();
+	});
+
+	it("hides the top scroll fade at the top of the transcript and shows it once scrolled down", async () => {
+		await openChat([...longTurn("msg_1", "First prompt"), ...longTurn("msg_2", "Second prompt")]);
+		await expect.element(page.getByText("Second prompt")).toBeVisible();
+		const fade = () => viewport().querySelector<HTMLElement>('[data-slot="thread-top-fade"]')!;
+
+		// Reopened at the second prompt (scrolled down past the first): fade is visible.
+		await vi.waitFor(() => expect(getComputedStyle(fade()).opacity).toBe("1"));
+
+		// Scrolled all the way to the top: fade hides so it does not darken the first message.
+		viewport().scrollTop = 0;
+		viewport().dispatchEvent(new Event("scroll"));
+		await vi.waitFor(() => expect(getComputedStyle(fade()).opacity).toBe("0"));
 	});
 });

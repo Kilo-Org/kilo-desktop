@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { chatPaneObject } from "../../contracts";
 import { agentPane, chatSummary } from "../../test/chat-host";
@@ -89,16 +89,25 @@ const promptTop = () => {
 };
 
 describe("a streamed reply", () => {
-	it("streams in below its turn, which holds near the top instead of following the live edge", async () => {
+	it("settles the new turn near the top, follows the live edge once it fills the viewport, and yields when scrolled up", async () => {
 		const { stream } = await openStreamingChat();
 		await vi.waitFor(() => expect(promptTop()).toBeLessThan(170));
-		const settled = promptTop();
 
 		await stream(120);
+		await vi.waitFor(() => expect(distanceFromBottom()).toBeLessThan(2));
+		await expect
+			.element(page.getByTestId("chat-scroll-to-bottom"))
+			.toHaveAttribute("data-active", "false");
+
+		// Scrolling away releases follow-output and activates the jump button.
+		await userEvent.wheel(viewport(), { direction: "up", times: 6 });
+		await vi.waitFor(() => expect(distanceFromBottom()).toBeGreaterThan(100));
+		for (let frame = 0; frame < 5; frame += 1) await nextFrame();
+		const away = viewport().scrollTop;
+		await stream(20);
 		for (let frame = 0; frame < 5; frame += 1) await nextFrame();
 
-		expect(distanceFromBottom()).toBeGreaterThan(200);
-		expect(promptTop()).toBeCloseTo(settled, -1);
+		expect(Math.abs(viewport().scrollTop - away)).toBeLessThan(2);
 		await expect
 			.element(page.getByTestId("chat-scroll-to-bottom"))
 			.toHaveAttribute("data-active", "true");
@@ -107,8 +116,6 @@ describe("a streamed reply", () => {
 	it("keeps the last message clear of the docked composer at the end", async () => {
 		const { stream } = await openStreamingChat();
 		await stream(120);
-
-		await page.getByTestId("chat-scroll-to-bottom").click();
 
 		const composer = document.querySelector<HTMLElement>("[data-qa-id='kilo-composer-dock']")!;
 		const lastMessage = [...document.querySelectorAll<HTMLElement>("[data-message-id]")].at(-1)!;

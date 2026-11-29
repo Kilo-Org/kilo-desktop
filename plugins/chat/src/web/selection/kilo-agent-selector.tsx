@@ -179,11 +179,7 @@ export const KiloAgentSelectorView: FC = () => {
 								data-qa-id={`kilo-agent-selector-item-${entry.name}`}
 								className={cn(
 									"flex w-full cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors outline-none",
-									isCurrent
-										? "bg-primary/10"
-										: isHighlighted
-											? "bg-accent/80"
-											: "hover:bg-accent/80",
+									isHighlighted ? "bg-accent/80" : "hover:bg-accent/80",
 								)}
 								onMouseEnter={() => setHighlightIndex(index)}
 								onClick={() => selectAgent(entry.name)}
@@ -196,12 +192,7 @@ export const KiloAgentSelectorView: FC = () => {
 									/>
 								</span>
 								<span className="flex min-w-0 flex-1 flex-col">
-									<span
-										className={cn(
-											"truncate text-[12.5px] leading-4.5",
-											isCurrent ? "font-semibold" : "font-medium",
-										)}
-									>
+									<span className="truncate text-[12.5px] leading-4.5 font-medium">
 										{entry.displayName}
 									</span>
 									{entry.description ? (
@@ -211,7 +202,7 @@ export const KiloAgentSelectorView: FC = () => {
 									) : null}
 								</span>
 								{isCurrent ? (
-									<span className="text-primary mt-0.5 flex shrink-0 items-center justify-center">
+									<span className="text-foreground mt-0.5 flex shrink-0 items-center justify-center">
 										<CheckIcon className="size-3.5" aria-hidden="true" />
 										<span className="sr-only">Current agent</span>
 									</span>

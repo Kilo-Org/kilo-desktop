@@ -1961,7 +1961,7 @@ const CatalogModelItem: FC<{
 			model={model}
 			showCheck={false}
 			closeOnSelect={false}
-			className={cn("group/model-item h-8 gap-2 px-2 py-0", isCurrent && "bg-primary/10")}
+			className="group/model-item h-8 gap-2 px-2 py-0"
 			data-current={isCurrent || undefined}
 			data-auto-free={isFreeCatalogModel(model) ? "1" : undefined}
 			data-qa-id={`kilo-model-option-${model.id}`}
@@ -1985,13 +1985,13 @@ const CatalogModelItem: FC<{
 				<span
 					className={cn(
 						"truncate text-[12.5px] leading-5",
-						isCurrent ? "font-semibold" : "font-normal",
+						isCurrent ? "font-medium" : "font-normal",
 					)}
 				>
 					{model.name}
 				</span>
 				{isCurrent ? (
-					<span className="text-primary flex shrink-0 items-center justify-center">
+					<span className="text-foreground flex shrink-0 items-center justify-center">
 						<CheckIcon className="size-3.5" aria-hidden="true" />
 						<span className="sr-only">Current model</span>
 					</span>

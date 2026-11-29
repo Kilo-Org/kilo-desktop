@@ -637,4 +637,94 @@ describe("the transcript's scroller", () => {
 		viewport().dispatchEvent(new Event("scroll"));
 		await vi.waitFor(() => expect(getComputedStyle(fade()).opacity).toBe("0"));
 	});
+
+	it("waits to mount the scroller until a cold session loads while keeping the composer mounted and measured", async () => {
+		const server = new FakeKilo2Server();
+		server.addChat(session("ses_a", { title: "Chat" }), [
+			...longTurn("msg_1", "First prompt"),
+			...longTurn("msg_2", "Last prompt"),
+		]);
+		const release = server.hold("GET /api/session/ses_a/message");
+		onTestFinished(release);
+
+		await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_a") }),
+			chats: [chatSummary("ses_a")],
+		});
+
+		const composer = page.getByTestId("kilo-composer-dock").element();
+		await expect.element(page.getByTestId("kilo-composer-dock")).toBeVisible();
+		const root = document.querySelector<HTMLElement>('[data-slot="thread-root"]')!;
+		await vi.waitFor(() =>
+			expect(Number.parseFloat(root.style.getPropertyValue("--composer-inset"))).toBeGreaterThan(0),
+		);
+		expect(document.querySelector('[data-slot="thread-viewport"]')).toBeNull();
+
+		release();
+
+		await vi.waitFor(() => {
+			const last = turn("msg_2");
+			expect(last).not.toBeNull();
+			expect(offsetFromTop(last!)).toBeGreaterThanOrEqual(0);
+			expect(offsetFromTop(last!)).toBeLessThan(170);
+		});
+		// Loading the transcript must not remount the composer.
+		expect(page.getByTestId("kilo-composer-dock").element()).toBe(composer);
+	});
+
+	it("builds enough trailing short turns upfront to fill the opening viewport without blank placeholders", async () => {
+		const shortTurn = (id: string, prompt: string, reply: string): SessionMessageInfo[] => [
+			userMessage(prompt, { id }),
+			assistantMessage([text(reply)], { finish: "stop", rawFinish: "stop" }),
+			idleMessage(),
+		];
+		const messages = Array.from({ length: 20 }, (_, index) =>
+			shortTurn(`msg_${index + 1}`, `Prompt ${index + 1}`, `Reply ${index + 1}.`),
+		).flat();
+		const server = new FakeKilo2Server();
+		server.addChat(session("ses_a", { title: "Short turns" }), messages);
+		const release = server.hold("GET /api/session/ses_a/message");
+		onTestFinished(release);
+
+		await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_a") }),
+			chats: [chatSummary("ses_a")],
+		});
+		await expect.element(page.getByTestId("kilo-composer-dock")).toBeVisible();
+
+		// Capture the turns' state on the very first commit after messages arrive,
+		// before NearViewportObserver's IntersectionObserver can deliver.
+		let emptyVisibleOnFirstCommit: string[] | undefined;
+		let totalShownOnFirstCommit = 0;
+		const root = document.querySelector<HTMLElement>('[data-slot="thread-root"]')!;
+		const spy = new MutationObserver(() => {
+			const vp = root.querySelector<HTMLElement>('[data-slot="thread-viewport"]');
+			if (!vp) return;
+			const items = [
+				...vp.querySelectorAll<HTMLElement>('[data-slot="transcript-content"] > [data-message-id]'),
+			];
+			if (items.length === 0) return;
+			const viewRect = vp.getBoundingClientRect();
+			totalShownOnFirstCommit = items.length;
+			emptyVisibleOnFirstCommit = items
+				.filter((item) => {
+					const rect = item.getBoundingClientRect();
+					return (
+						rect.bottom > viewRect.top && rect.top < viewRect.bottom && item.childElementCount === 0
+					);
+				})
+				.map((item) => item.dataset["messageId"] ?? "");
+			spy.disconnect();
+		});
+		spy.observe(root, { childList: true, subtree: true });
+		onTestFinished(() => spy.disconnect());
+
+		release();
+
+		await vi.waitFor(() => expect(emptyVisibleOnFirstCommit).toBeDefined());
+		expect(totalShownOnFirstCommit).toBeGreaterThan(10);
+		expect(emptyVisibleOnFirstCommit).toEqual([]);
+	});
 });

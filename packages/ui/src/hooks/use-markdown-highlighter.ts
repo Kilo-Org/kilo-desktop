@@ -75,6 +75,15 @@ function loadPlugin(themeName: string): Promise<CodeHighlighterPlugin | undefine
 }
 
 /**
+ * Starts loading the `@pierre/words` highlighter and theme ahead of the first
+ * code block, so opening a chat doesn't paint plain code before highlighting.
+ */
+export function preloadMarkdownHighlighter(themeName: string | undefined): Promise<void> {
+	if (!themeName || plugins.has(themeName)) return Promise.resolve();
+	return loadPlugin(themeName).then(() => undefined);
+}
+
+/**
  * A `@pierre/words` code highlighter in the Shiki theme `themeName`, shared by
  * every renderer in the window. The highlighter, its grammars and the theme
  * load lazily, so markdown without code pays nothing; until they arrive

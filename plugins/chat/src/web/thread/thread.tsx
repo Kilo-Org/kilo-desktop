@@ -60,10 +60,11 @@ const COMPOSER_INSET_VAR = "--composer-inset";
  */
 function useComposerInsetVariable(
 	rootRef: RefObject<HTMLDivElement | null>,
-	dock: HTMLDivElement | null,
+	dockRef: RefObject<HTMLDivElement | null>,
 ) {
 	useLayoutEffect(() => {
 		const root = rootRef.current;
+		const dock = dockRef.current;
 		if (!root || !dock) return;
 		const publish = () => root.style.setProperty(COMPOSER_INSET_VAR, `${dock.offsetHeight}px`);
 		publish();
@@ -71,7 +72,7 @@ function useComposerInsetVariable(
 		const observer = new ResizeObserver(publish);
 		observer.observe(dock);
 		return () => observer.disconnect();
-	}, [rootRef, dock]);
+	}, [rootRef, dockRef]);
 }
 
 const SCROLLBAR_GUTTER_VAR = "--transcript-scrollbar-gutter";
@@ -89,11 +90,10 @@ const THREAD_MIN_SIDE_PADDING_PX = 4;
  */
 function useScrollbarGutterVariable(
 	rootRef: RefObject<HTMLDivElement | null>,
-	viewportRef: RefObject<HTMLDivElement | null>,
+	viewport: HTMLDivElement | null,
 ) {
 	useLayoutEffect(() => {
 		const root = rootRef.current;
-		const viewport = viewportRef.current;
 		if (!root || !viewport) return;
 		const publish = () => {
 			// Both edges reserve a gutter (scrollbar-gutter: stable both-edges).
@@ -107,7 +107,7 @@ function useScrollbarGutterVariable(
 		const observer = new ResizeObserver(publish);
 		observer.observe(viewport);
 		return () => observer.disconnect();
-	}, [rootRef, viewportRef]);
+	}, [rootRef, viewport]);
 }
 
 const THREAD_COLUMN_WIDTH_CLASS =
@@ -117,10 +117,17 @@ export const Thread: FC = () => {
 	const isDraft = useChatSessionId() === undefined;
 	const rootRef = useRef<HTMLDivElement>(null);
 	const viewportRef = useRef<HTMLDivElement>(null);
-	const [dock, setDock] = useState<HTMLDivElement | null>(null);
+	const dockRef = useRef<HTMLDivElement>(null);
+	const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+	const [scrollButtonHost, setScrollButtonHost] = useState<HTMLDivElement | null>(null);
 	useThreadHeightVariable(rootRef);
-	useComposerInsetVariable(rootRef, dock);
-	useScrollbarGutterVariable(rootRef, viewportRef);
+	useComposerInsetVariable(rootRef, dockRef);
+	useScrollbarGutterVariable(rootRef, viewport);
+
+	const bindViewport = (node: HTMLDivElement | null) => {
+		viewportRef.current = node;
+		setViewport(node);
+	};
 
 	return (
 		<div
@@ -144,13 +151,16 @@ export const Thread: FC = () => {
 		>
 			<Transcript
 				viewportRef={viewportRef}
+				// Wait for the dock's initial mount so `--composer-inset` is published
+				// before `MessageScroller` runs its opening scroll measurement.
+				ready={scrollButtonHost !== null}
 				// Room past the last turn for the docked composer, which floats over the scroller.
 				contentClassName="pb-[calc(4rem+var(--composer-inset,0px))]"
 			>
 				{(body) => (
 					<MessageScroller className="flex-1">
 						<MessageScrollerViewport
-							ref={viewportRef}
+							ref={bindViewport}
 							data-slot="thread-viewport"
 							className={TRANSCRIPT_VIEWPORT_CLASS}
 						>
@@ -167,45 +177,42 @@ export const Thread: FC = () => {
 								{body}
 							</div>
 						</MessageScrollerViewport>
-						{/* Portaled out of the scroller so the glass sits over it like t3code's: a
-						    sticky backdrop-filter inside the scroller flickers on macOS while it
-						    scrolls. */}
-						{dock
-							? createPortal(
-									<div
-										data-slot="thread-dock"
-										className={cn(
-											"pointer-events-auto relative flex flex-col gap-4 pb-1.5",
-											THREAD_COLUMN_WIDTH_CLASS,
-										)}
-									>
-										<ThreadScrollToEnd />
-										<div className="relative flex w-full flex-col">
-											<ComposerDockMask />
-											<ComposerHeader />
-											<div className="flex flex-col" data-qa-id="kilo-composer-dock">
-												<div className="relative flex flex-col gap-3">
-													<KiloComposerInteraction fallback={<Composer isDraft={isDraft} />} />
-													<ComposerCornerFills />
-												</div>
-												{/* Padding, not a gap: the transcript scrolls under the dock and showed through. */}
-												<div className="bg-pane -mx-4 px-4 pt-1.5">
-													<ComposerFooter />
-												</div>
-											</div>
-										</div>
-									</div>,
-									dock,
-								)
-							: null}
+						{scrollButtonHost ? createPortal(<ThreadScrollToEnd />, scrollButtonHost) : null}
 					</MessageScroller>
 				)}
 			</Transcript>
+			{/* Rendered outside the scroller so the glass sits over it (a sticky
+			    backdrop-filter inside the scroller flickers on macOS while it scrolls)
+			    and stays mounted while a cold session's transcript loads. */}
 			<div
-				ref={setDock}
+				ref={dockRef}
 				// Clear of the scrollbar gutters, and clipped across so the full-bleed pane fills stop there too.
 				className="pointer-events-none absolute inset-x-[var(--transcript-scrollbar-gutter,0px)] bottom-0 z-20 flex justify-center overflow-x-clip"
-			/>
+			>
+				<div
+					data-slot="thread-dock"
+					className={cn(
+						"pointer-events-auto relative flex flex-col gap-4 pb-1.5",
+						THREAD_COLUMN_WIDTH_CLASS,
+					)}
+				>
+					<div ref={setScrollButtonHost} className="contents" />
+					<div className="relative flex w-full flex-col">
+						<ComposerDockMask />
+						<ComposerHeader />
+						<div className="flex flex-col" data-qa-id="kilo-composer-dock">
+							<div className="relative flex flex-col gap-3">
+								<KiloComposerInteraction fallback={<Composer isDraft={isDraft} />} />
+								<ComposerCornerFills />
+							</div>
+							{/* Padding, not a gap: the transcript scrolls under the dock and showed through. */}
+							<div className="bg-pane -mx-4 px-4 pt-1.5">
+								<ComposerFooter />
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
 		</div>
 	);
 };
@@ -253,7 +260,14 @@ const ThreadScrollToEnd: FC = () => (
 export const ReadonlyThread: FC = () => {
 	const rootRef = useRef<HTMLDivElement>(null);
 	const viewportRef = useRef<HTMLDivElement>(null);
-	useScrollbarGutterVariable(rootRef, viewportRef);
+	const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+	useScrollbarGutterVariable(rootRef, viewport);
+
+	const bindViewport = (node: HTMLDivElement | null) => {
+		viewportRef.current = node;
+		setViewport(node);
+	};
+
 	return (
 		<div
 			ref={rootRef}
@@ -265,7 +279,7 @@ export const ReadonlyThread: FC = () => {
 				{(body) => (
 					<MessageScroller className="flex-1">
 						<MessageScrollerViewport
-							ref={viewportRef}
+							ref={bindViewport}
 							data-slot="readonly-thread-viewport"
 							className={TRANSCRIPT_VIEWPORT_CLASS}
 						>

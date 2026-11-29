@@ -1,10 +1,12 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, type ReactNode } from "react";
 
 import type { Contribution } from "@kilo-desktop/kernel";
 import { useExtensions } from "@kilo-desktop/kernel/web";
 import type { MarkdownRendererExtension } from "@kilo-desktop/ui/components/markdown-extension";
+import { preloadMarkdownHighlighter } from "@kilo-desktop/ui/hooks/use-markdown-highlighter";
 
 import { MarkdownExtension, type ChatMarkdownContext, type ComposerFolder } from "../../contracts";
+import { useDiffTheme } from "../tools/diff-theme";
 
 const ChatMarkdownContextValue = createContext<ChatMarkdownContext | null>(null);
 
@@ -18,6 +20,10 @@ export function ChatMarkdownProvider({
 	workspaceFolders: readonly ComposerFolder[];
 	children: ReactNode;
 }) {
+	const { shiki } = useDiffTheme();
+	useEffect(() => {
+		void preloadMarkdownHighlighter(shiki);
+	}, [shiki]);
 	const value = { workSessionId, workspaceFolders };
 	return (
 		<ChatMarkdownContextValue.Provider value={value}>{children}</ChatMarkdownContextValue.Provider>

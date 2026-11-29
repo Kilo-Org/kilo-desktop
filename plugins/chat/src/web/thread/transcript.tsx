@@ -23,7 +23,7 @@ import {
 	usePlanProjectionOf,
 } from "../plan/use-plan-thread-projection";
 import { useChatSessionId } from "../runtime/store/chat-session";
-import { useSessionSlice } from "../runtime/store/hooks";
+import { useChatStore, useSessionSlice } from "../runtime/store/hooks";
 import type { ChatSession } from "../runtime/store/types";
 import { useSubagentActivity } from "../subagents/SubagentActivityContext";
 import { buildTimelineRows, type TimelineRow } from "../timeline/timeline-rows";
@@ -298,13 +298,22 @@ interface TranscriptProps {
 	viewportRef: RefObject<HTMLDivElement | null>;
 	/** For the scroller's content, such as padding the docked composer covers. */
 	contentClassName?: string;
+	/**
+	 * False while the surrounding frame is still measuring layout inputs (such as
+	 * `--composer-inset`). `MessageScrollerProvider` mounts only once both this
+	 * and the session's initial snapshot are ready, so `data-pending-scroll` hides
+	 * the opening scroll instead of clearing on an empty mount.
+	 */
+	ready?: boolean;
 	children: (body: ReactNode) => ReactNode;
 }
 
-/**
- * The shown chat's transcript inside `viewportRef`'s scroller: `children`
- * place `body` in a `MessageScrollerViewport` within a `MessageScroller`.
- */
+const selectScrollerReady = (session: ChatSession): boolean =>
+	session.status.loadState.type === "ready" ||
+	session.status.loadState.type === "error" ||
+	session.messages.length > 0 ||
+	session.outbox.length > 0;
+
 /**
  * How much shows above a settled prompt: the divider (40px with its row
  * spacing), the turn above's action-bar row (46px, its buttons hidden once
@@ -313,20 +322,35 @@ interface TranscriptProps {
  */
 const TURN_PEEK = 148;
 
-export const Transcript: FC<TranscriptProps> = (props) => (
-	// `autoScroll` composes with turn anchoring: a new turn settles near the
-	// top with a peek of the turn before, holds while its reply fills the
-	// viewport, and hands off to follow-output once it reaches the live edge.
-	// The default 64px peek showed only the divider and the turn above's
-	// hidden action bar: blank space (see `TURN_PEEK`).
-	<MessageScrollerProvider
-		autoScroll
-		defaultScrollPosition="last-anchor"
-		scrollPreviousItemPeek={TURN_PEEK}
-	>
-		<TranscriptBody {...props} />
-	</MessageScrollerProvider>
-);
+/**
+ * The shown chat's transcript inside `viewportRef`'s scroller: `children`
+ * place `body` in a `MessageScrollerViewport` within a `MessageScroller`.
+ */
+export const Transcript: FC<TranscriptProps> = ({ ready = true, ...props }) => {
+	const store = useChatStore();
+	const sessionId = useChatSessionId();
+	const loaded = useSessionSlice(sessionId, selectScrollerReady, false);
+	const sessionReady = !store || sessionId === undefined || loaded;
+
+	if (!ready || !sessionReady) {
+		return <div className="min-h-0 flex-1" aria-hidden />;
+	}
+
+	return (
+		// `autoScroll` composes with turn anchoring: a new turn settles near the
+		// top with a peek of the turn before, holds while its reply fills the
+		// viewport, and hands off to follow-output once it reaches the live edge.
+		// The default 64px peek showed only the divider and the turn above's
+		// hidden action bar: blank space (see `TURN_PEEK`).
+		<MessageScrollerProvider
+			autoScroll
+			defaultScrollPosition="last-anchor"
+			scrollPreviousItemPeek={TURN_PEEK}
+		>
+			<TranscriptBody {...props} />
+		</MessageScrollerProvider>
+	);
+};
 
 /**
  * The space below a row. A turn's header sits close to what it heads: the
@@ -344,20 +368,32 @@ function rowSpacing(item: TranscriptItem): string {
 	}
 }
 
+/** Conservative per-row height floor used when covering the initial viewport upfront. */
+const MIN_INITIAL_ROW_HEIGHT = 64;
+/** Fallback viewport height before `ResizeObserver` reports the viewport's clientHeight. */
+const INITIAL_VIEWPORT_HEIGHT = 960;
+
 /**
- * Where the turns the scroller measures start: the last prompt's turn and
- * everything after it (it places a new or reopened turn from their real
- * height), the divider above it, and the turn above that, whose end shows
- * in the peek. These are always built and laid out: a turn left to
- * `content-visibility: auto` keeps its estimated size until the browser
- * finds it on screen, so the peek showed a blank estimate that then snapped
- * to the turn's real size.
+ * Where the turns the scroller measures start: at least the last prompt's turn,
+ * everything after it, the divider above it, and the turn above that (whose end
+ * shows in the peek) — plus enough trailing turns to cover the opening viewport
+ * when the newest turns are short. Building those upfront keeps the initial
+ * frame free of blank `content-visibility: auto` placeholders.
  */
-function measuredFrom(groups: readonly TranscriptGroup[]): number {
+function measuredFrom(groups: readonly TranscriptGroup[], viewportHeight: number): number {
+	if (groups.length === 0) return 0;
 	const lastAnchor = groups.findLastIndex((group) => group.anchor);
 	const at = lastAnchor < 0 ? groups.length - 1 : lastAnchor;
 	const above = at > 0 && !isTurnItem(groups[at - 1]!.items[0]!) ? 2 : 1;
-	return Math.max(0, at - above);
+	const floor = Math.max(0, at - above);
+	const target = viewportHeight > 0 ? viewportHeight : INITIAL_VIEWPORT_HEIGHT;
+	let covered = 0;
+	let start = groups.length;
+	for (let index = groups.length - 1; index >= 0 && covered < target; index -= 1) {
+		start = index;
+		covered += Math.max(1, groups[index]!.items.length) * MIN_INITIAL_ROW_HEIGHT;
+	}
+	return Math.min(floor, start);
 }
 
 /** A row's height before its turn is built: the old virtualizer's estimate. */
@@ -765,7 +801,7 @@ const TranscriptBody: FC<TranscriptProps> = ({ viewportRef, contentClassName, ch
 	const finding = useFindScopeOpen();
 	const viewport = useViewportSize(viewportRef);
 	const live = [...scopes.values()].some((scope) => scope.live);
-	const measured = measuredFrom(groups);
+	const measured = measuredFrom(groups, viewport.height);
 	const { isBuilt, buildTurns, observer } = useBuiltTurns(sessionId, viewport.element);
 	useSteadySpacer(viewport.element);
 	useUserScrollingScrollbar(viewport.element);

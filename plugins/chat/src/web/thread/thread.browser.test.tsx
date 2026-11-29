@@ -412,12 +412,12 @@ describe("the conversation map", () => {
 			userMessage("Second prompt", { id: "msg_3" }),
 			...answer([text(long)]),
 		]);
-		const viewport = document.querySelector<HTMLElement>('[data-slot="thread-viewport"]')!;
-		const first = () => viewport.querySelector<HTMLElement>('[data-message-id="msg_1"]')!;
+		const viewport = () => document.querySelector<HTMLElement>('[data-slot="thread-viewport"]')!;
+		const first = () => viewport().querySelector<HTMLElement>('[data-message-id="msg_1"]')!;
 		// The chat opens at its last prompt, its first turn's start scrolled away.
 		await vi.waitFor(() =>
 			expect(first().getBoundingClientRect().top).toBeLessThan(
-				viewport.getBoundingClientRect().top - 100,
+				viewport().getBoundingClientRect().top - 100,
 			),
 		);
 
@@ -428,7 +428,7 @@ describe("the conversation map", () => {
 		await vi.waitFor(
 			() =>
 				expect(first().getBoundingClientRect().top).toBeCloseTo(
-					viewport.getBoundingClientRect().top,
+					viewport().getBoundingClientRect().top,
 					-1,
 				),
 			{ timeout: 3_000 },

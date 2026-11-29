@@ -2,6 +2,7 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
+import { preloadMarkdownHighlighter } from "../hooks/use-markdown-highlighter.js";
 import type { MarkdownRendererExtension } from "../lib/markdown-extension.js";
 import { INLINE_DATA_IMAGES } from "../lib/markdown-inline-images.js";
 import { markdownIslandHtml } from "../lib/markdown-islands.js";
@@ -178,5 +179,13 @@ describe("MarkdownContent", () => {
 			.poll(() => document.querySelectorAll("pre code")[0]?.querySelector("span[style]"))
 			.not.toBeNull();
 		expect(document.querySelectorAll("pre code")[1]?.querySelector("span[style]")).toBeNull();
+	});
+
+	it("highlights code on the first commit once preloadMarkdownHighlighter resolves", async () => {
+		await preloadMarkdownHighlighter("github-dark");
+
+		render(<MarkdownContent codeTheme="github-dark" text={"```ts\nconst answer = 42;\n```\n"} />);
+
+		expect(document.querySelector("pre code span[style]")).not.toBeNull();
 	});
 });

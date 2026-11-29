@@ -201,6 +201,9 @@ export const briefFieldSchema = z.object({
 });
 export type BriefField = z.output<typeof briefFieldSchema>;
 
+/** How a person's own template's `source` starts; its folder follows. */
+export const USER_TEMPLATE_SOURCE_PREFIX = "your templates/";
+
 export const templateSummarySchema = z.object({
 	id: z.string(),
 	name: z.string(),

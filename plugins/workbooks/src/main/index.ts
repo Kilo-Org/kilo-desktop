@@ -8,7 +8,12 @@ import {
 import { KiloServer } from "@kilo-desktop/plugin-core/contracts";
 import { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { SectionTypePoint, WorkbookTemplatePoint, type WorkbookBackend } from "../contracts";
+import {
+	SectionTypePoint,
+	USER_TEMPLATE_SOURCE_PREFIX,
+	WorkbookTemplatePoint,
+	type WorkbookBackend,
+} from "../contracts";
 import { BUILT_IN_TEMPLATES } from "./built-in-templates";
 import { kiloPagesCaller } from "./kilo-pages";
 import type { PagesToolCaller } from "./pages-tools";
@@ -51,7 +56,7 @@ export function createWorkbooksMainEntry(options: WorkbooksMainOptions = {}): Pl
 			});
 			const templates = provideTemplates(sdk, sectionTypes, () =>
 				user.list().map((entry) => ({
-					source: `your templates/${entry.folder}`,
+					source: `${USER_TEMPLATE_SOURCE_PREFIX}${entry.folder}`,
 					read: () => {
 						if ("problem" in entry) throw new Error(entry.problem);
 						return entry.template;

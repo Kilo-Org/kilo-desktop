@@ -15,7 +15,8 @@
 		"kilo.work-sessions/work-session-action": "optional",
 		"kilo.chat/tool-renderer": "optional",
 		"kilo.work-sessions/new-work-session-setting": "optional",
-		"kilo.core/chat-config": "optional"
+		"kilo.core/chat-config": "optional",
+		"kilo.shell/settings-section": "optional"
 	},
 	"permissions": {
 		"host": ["os"]
@@ -274,6 +275,17 @@
 			"kilo.core/chat-config": [
 				{
 					"id": "workbook",
+					"when": {
+						"all": ["kernel/flag:workbooks"]
+					}
+				}
+			],
+			"kilo.shell/settings-section": [
+				{
+					"id": "workbooks",
+					"title": "Workbooks",
+					"description": "See the templates new workbooks are made from.",
+					"priority": 60,
 					"when": {
 						"all": ["kernel/flag:workbooks"]
 					}

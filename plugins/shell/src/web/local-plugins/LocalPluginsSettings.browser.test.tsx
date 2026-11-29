@@ -31,7 +31,7 @@ function plugin(overrides: Partial<ExternalPluginRecord> = {}): ExternalPluginRe
 function fakeExternalPlugins(initial: Partial<ExternalPluginsState> = {}) {
 	let state: ExternalPluginsState = {
 		enabled: true,
-		directory: "/Users/me/Library/Application Support/Kilo/plugins",
+		directory: "/Users/me/Library/Application Support/Kilo Desktop/local-plugins",
 		plugins: [],
 		restartNeeded: false,
 		...initial,
@@ -116,7 +116,7 @@ describe("Local plugins settings", () => {
 		const relaunch = vi.fn();
 		await openLocalPlugins(host, { relaunch });
 		const row = page.getByTestId("local-plugin-hello");
-		await expect.element(row.getByTestId("local-plugin-status")).toHaveTextContent("Disabled");
+		await expect.element(row.getByTestId("local-plugin-status")).not.toBeInTheDocument();
 
 		await expect
 			.element(row.getByTestId("local-plugin-allowed"))
@@ -256,5 +256,16 @@ describe("Local plugins settings", () => {
 		await expect
 			.element(page.getByTestId("local-plugins-error"))
 			.toHaveTextContent("The archive has no plugin.json at its top.");
+	});
+	it("shows the plugins folder on one line, keeping its name and the full path", async () => {
+		const host = fakeExternalPlugins();
+		await openLocalPlugins(host);
+		const path = page.getByTestId("local-plugins-directory");
+
+		await expect.element(path).toHaveAttribute("title", host.state().directory);
+		await expect.element(path).toHaveAccessibleName(host.state().directory);
+		await expect.element(path.getByText("/local-plugins", { exact: true })).toBeVisible();
+		const lineHeight = Number.parseFloat(getComputedStyle(path.element()).lineHeight);
+		expect(path.element().getBoundingClientRect().height).toBeLessThan(lineHeight * 1.5);
 	});
 });

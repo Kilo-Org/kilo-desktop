@@ -77,6 +77,13 @@ function useReveal() {
 	return { available: os !== undefined, reveal };
 }
 
+/**
+ * Statuses the row spells out. Active and Disabled are left to the switch,
+ * which already shows them; what it can't show is a problem, a change
+ * waiting for a restart, or a plugin that isn't running despite being on.
+ */
+const SHOWN_STATUS_KINDS: ReadonlySet<PluginStatusKind> = new Set(["problem", "pending", "idle"]);
+
 const STATUS_DOT_CLASS: Record<PluginStatusKind, string> = {
 	active: "bg-success",
 	// Blue like the restart banner: it changes when Kilo Desktop restarts.
@@ -179,9 +186,8 @@ export function LocalPluginsSettings() {
 					<TriangleAlertIcon aria-hidden="true" />
 					<AlertTitle>Only use plugins you wrote or trust!</AlertTitle>
 					<AlertDescription>
-						Local plugins have the same access to this computer as Kilo Desktop: your files, the
-						network, and the accounts you're signed in to here. Manage your installed local plugins
-						below.
+						Plugins installed from your local folder have the same access to this computer as Kilo
+						Desktop: your files, the network, and the accounts you're signed in to here.
 					</AlertDescription>
 				</Alert>
 				<Alert
@@ -210,10 +216,10 @@ export function LocalPluginsSettings() {
 					<SummaryCard.Row>
 						<SummaryCard.Content>
 							<SummaryCard.Title>
-								<label htmlFor="local-plugins-enabled">Allow local plugins</label>
+								<label htmlFor="local-plugins-enabled">Allow plugins</label>
 							</SummaryCard.Title>
 							<SummaryCard.Description className="line-clamp-none">
-								Load enabled local plugins when Kilo Desktop opens.
+								Load the plugins when Kilo Desktop opens.
 							</SummaryCard.Description>
 						</SummaryCard.Content>
 						<SummaryCard.Actions>
@@ -232,9 +238,7 @@ export function LocalPluginsSettings() {
 						<SummaryCard.Content>
 							<SummaryCard.Title>Plugins folder</SummaryCard.Title>
 							<SummaryCard.Description className="line-clamp-none">
-								<code className="text-2xs break-all" data-qa-id="local-plugins-directory">
-									{external.directory}
-								</code>
+								<MiddleTruncatedPath path={external.directory} />
 							</SummaryCard.Description>
 						</SummaryCard.Content>
 						<SummaryCard.Actions>
@@ -322,6 +326,32 @@ export function LocalPluginsSettings() {
 	);
 }
 
+/**
+ * A path on one line, shortened in the middle when it doesn't fit: the start
+ * gives way with an ellipsis, while the last segment (the folder's own name)
+ * always shows. The full path is in the tooltip and for screen readers.
+ */
+function MiddleTruncatedPath({ path }: { readonly path: string }) {
+	const split = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+	const head = split > 0 ? path.slice(0, split) : "";
+	const tail = split > 0 ? path.slice(split) : path;
+	return (
+		<code
+			className="text-2xs flex min-w-0 whitespace-nowrap"
+			title={path}
+			aria-label={path}
+			data-qa-id="local-plugins-directory"
+		>
+			<span className="min-w-0 truncate" aria-hidden="true">
+				{head}
+			</span>
+			<span className="shrink-0" aria-hidden="true">
+				{tail}
+			</span>
+		</code>
+	);
+}
+
 function PluginRow({
 	plugin,
 	status,
@@ -345,19 +375,21 @@ function PluginRow({
 			<SummaryCard.Content>
 				<SummaryCard.Title className="w-full min-w-0">
 					<span className="truncate">{name}</span>
-					<span
-						className={cn(
-							"text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs font-normal",
-							status.kind === "problem" && "text-destructive",
-						)}
-					>
+					{SHOWN_STATUS_KINDS.has(status.kind) ? (
 						<span
-							className={cn("size-2 shrink-0 rounded-full", STATUS_DOT_CLASS[status.kind])}
-							data-status={status.kind}
-							aria-hidden
-						/>
-						<span data-qa-id="local-plugin-status">{status.label}</span>
-					</span>
+							className={cn(
+								"text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs font-normal",
+								status.kind === "problem" && "text-destructive",
+							)}
+						>
+							<span
+								className={cn("size-2 shrink-0 rounded-full", STATUS_DOT_CLASS[status.kind])}
+								data-status={status.kind}
+								aria-hidden
+							/>
+							<span data-qa-id="local-plugin-status">{status.label}</span>
+						</span>
+					) : null}
 				</SummaryCard.Title>
 				{plugin.description ? (
 					<SummaryCard.Description title={plugin.description}>

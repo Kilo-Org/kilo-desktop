@@ -1,5 +1,6 @@
 import {
 	click,
+	expectElementToBeHidden,
 	expectElementToBeVisible,
 	expectElementToContainText,
 	expectElementToHaveAttribute,
@@ -10,6 +11,8 @@ import {
 export class LocalPluginsPage {
 	private readonly toggle = () => getLocatorByTestId("local-plugins-enabled");
 	private readonly pluginRow = (folder: string) => getLocatorByTestId(`local-plugin-${folder}`);
+	private readonly pluginSwitch = (folder: string) =>
+		this.pluginRow(folder).getByTestId("local-plugin-allowed");
 
 	async open(): Promise<void> {
 		await click(getLocatorByTestId("settings-section-local-plugins"));
@@ -27,10 +30,10 @@ export class LocalPluginsPage {
 	}
 
 	async approve(folder: string): Promise<void> {
-		await expectElementToContainText(this.pluginRow(folder), "Disabled", {
+		await expectElementToHaveAttribute(this.pluginSwitch(folder), "aria-checked", "false", {
 			message: `The "${folder}" plugin should be listed, disabled`,
 		});
-		await click(this.pluginRow(folder).getByTestId("local-plugin-allowed"));
+		await click(this.pluginSwitch(folder));
 		await expectElementToContainText(this.pluginRow(folder), "Starts after restart", {
 			message: `The "${folder}" plugin should start after a restart once approved`,
 		});
@@ -40,9 +43,13 @@ export class LocalPluginsPage {
 		);
 	}
 
+	/** Enabled, with no status to report: no problem and nothing waiting for a restart. */
 	async verifyActive(folder: string): Promise<void> {
-		await expectElementToContainText(this.pluginRow(folder), "Active", {
-			message: `The "${folder}" plugin should be active after the restart`,
+		await expectElementToHaveAttribute(this.pluginSwitch(folder), "aria-checked", "true", {
+			message: `The "${folder}" plugin should be enabled after the restart`,
+		});
+		await expectElementToBeHidden(this.pluginRow(folder).getByTestId("local-plugin-status"), {
+			message: `The "${folder}" plugin should be active after the restart, with no status to report`,
 		});
 	}
 

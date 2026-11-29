@@ -12,6 +12,7 @@ import {
 export type KiloCatalogAgent = {
 	name: string;
 	displayName: string;
+	description?: string;
 	icon: LucideIcon;
 	color?: string;
 	model?: { providerID: string; modelID: string };
@@ -26,10 +27,33 @@ export type KiloAgentCatalog = {
 export const DEFAULT_AGENT = "code";
 
 const SWITCHER_AGENTS = [
-	{ name: "code", displayName: "Code", icon: HammerIcon },
-	{ name: "plan", displayName: "Plan", color: "#f97316", icon: ListTodoIcon },
-	{ name: "ask", displayName: "Ask", color: "#22c55e", icon: MessageCircleQuestionMarkIcon },
-	{ name: "debug", displayName: "Debug", color: "#ef4444", icon: BugIcon },
+	{
+		name: "code",
+		displayName: "Code",
+		description: "Write, edit, and run tools in your workspace",
+		icon: HammerIcon,
+	},
+	{
+		name: "plan",
+		displayName: "Plan",
+		description: "Design and break down changes before coding",
+		color: "#f97316",
+		icon: ListTodoIcon,
+	},
+	{
+		name: "ask",
+		displayName: "Ask",
+		description: "Answer questions without modifying files",
+		color: "#22c55e",
+		icon: MessageCircleQuestionMarkIcon,
+	},
+	{
+		name: "debug",
+		displayName: "Debug",
+		description: "Trace failures, logs, and root causes",
+		color: "#ef4444",
+		icon: BugIcon,
+	},
 ] as const satisfies readonly KiloCatalogAgent[];
 
 /**
@@ -109,6 +133,7 @@ export function buildAgentCatalog(agents: readonly AgentInfo[]): KiloAgentCatalo
 		custom.push({
 			name,
 			displayName: agent.name && agent.name !== agent.id ? agent.name : prettifyAgentId(name),
+			...(agent.description ? { description: agent.description } : {}),
 			icon: BotIcon,
 			...(color ? { color } : {}),
 			...configuredDefaults(agent),

@@ -218,7 +218,7 @@ const ComposerActionBar: FC<{
 	return (
 		<PromptInputFooter className="kilo-composer-actions">
 			{/* Only the selectors absorb overflow; the action buttons keep their size. */}
-			<PromptInputTools data-qa-id="kilo-composer-toolbar">
+			<PromptInputTools className="gap-1.5" data-qa-id="kilo-composer-toolbar">
 				<ComposerActionSlotView slot="toolbar" />
 			</PromptInputTools>
 			<div className="flex shrink-0 items-center gap-1.5" data-qa-id="kilo-composer-toolbar-end">

@@ -58,10 +58,33 @@ describe("agent-catalog", () => {
 		]);
 
 		expect(catalog.agents).toEqual([
-			{ name: "code", displayName: "Code", icon: HammerIcon },
-			{ name: "plan", displayName: "Plan", color: "#f97316", icon: ListTodoIcon },
-			{ name: "ask", displayName: "Ask", color: "#22c55e", icon: MessageCircleQuestionMarkIcon },
-			{ name: "debug", displayName: "Debug", color: "#ef4444", icon: BugIcon },
+			{
+				name: "code",
+				displayName: "Code",
+				description: "Write, edit, and run tools in your workspace",
+				icon: HammerIcon,
+			},
+			{
+				name: "plan",
+				displayName: "Plan",
+				description: "Design and break down changes before coding",
+				color: "#f97316",
+				icon: ListTodoIcon,
+			},
+			{
+				name: "ask",
+				displayName: "Ask",
+				description: "Answer questions without modifying files",
+				color: "#22c55e",
+				icon: MessageCircleQuestionMarkIcon,
+			},
+			{
+				name: "debug",
+				displayName: "Debug",
+				description: "Trace failures, logs, and root causes",
+				color: "#ef4444",
+				icon: BugIcon,
+			},
 			{ name: "explore", displayName: "Explore", icon: BotIcon },
 			{ name: "orchestrator", displayName: "Orchestrator", icon: BotIcon },
 		]);

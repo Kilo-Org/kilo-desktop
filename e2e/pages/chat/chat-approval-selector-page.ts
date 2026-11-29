@@ -34,6 +34,8 @@ const SESSION_POLL_TIMEOUT_MS = 30_000;
 const SESSION_POLL_INTERVAL_MS = 500;
 
 export class ChatApprovalSelectorPage {
+	private readonly agentTrigger = () =>
+		getLocatorByTestId("kilo-agent-selector-trigger", { onlyVisible: true });
 	private readonly trigger = () =>
 		getLocatorByTestId("kilo-approval-selector-trigger", { onlyVisible: true });
 	private readonly triggerLabel = () =>
@@ -53,7 +55,7 @@ export class ChatApprovalSelectorPage {
 	private createdSessions: CreatedKiloSession[] = [];
 
 	async openApprovalSelector(): Promise<void> {
-		await click(this.trigger());
+		await click(this.agentTrigger());
 	}
 
 	async selectAutoApproval(): Promise<void> {

@@ -134,8 +134,17 @@ import {
 } from "./session-row-actions";
 import { useSessionActions } from "./session-renderers";
 import { SessionRelativeTime, SessionRowGlyph } from "./session-row-display";
+import {
+	createHoverCardHandle,
+	type HoverCardActions,
+	type HoverCardHandle,
+} from "@kilo-desktop/ui/components/hover-card";
 import { usePrefetchWorkSession } from "./use-prefetch-work-session";
-import { SessionRowHoverCard } from "./session-row-hover-card";
+import {
+	SessionListHoverCard,
+	SessionRowHoverCardTrigger,
+	type SessionRowHoverPayload,
+} from "./session-row-hover-card";
 import { useContributedGroupings } from "./use-contributed-groupings";
 import { usePullRequestFacet } from "./use-pull-request-facet";
 import { useSessionListView } from "./use-session-list-view";
@@ -218,7 +227,10 @@ interface SessionListChrome {
 	readonly clearSelection: () => void;
 	/** Opens the delete confirm for the selection. */
 	readonly deleteSelection: () => void;
+	readonly hoverCardHandle: HoverCardHandle<SessionRowHoverPayload>;
 }
+
+const DEFAULT_HOVER_CARD_HANDLE = createHoverCardHandle<SessionRowHoverPayload>();
 
 const SessionListChromeContext = createContext<SessionListChrome>({
 	show: [],
@@ -235,6 +247,7 @@ const SessionListChromeContext = createContext<SessionListChrome>({
 	selectRow: () => undefined,
 	clearSelection: () => undefined,
 	deleteSelection: () => undefined,
+	hoverCardHandle: DEFAULT_HOVER_CARD_HANDLE,
 });
 
 type VirtualSessionListEntry =
@@ -632,6 +645,8 @@ function SessionListContent() {
 		document.addEventListener("keydown", onKeyDown);
 		return () => document.removeEventListener("keydown", onKeyDown);
 	}, [clearSelection, hasSelection]);
+	const [hoverCardHandle] = useState(() => createHoverCardHandle<SessionRowHoverPayload>());
+	const hoverCardActionsRef = useRef<HoverCardActions>(null);
 	const chrome: SessionListChrome = {
 		show,
 		// A session behind a sessions view is not the one shown.
@@ -648,6 +663,7 @@ function SessionListContent() {
 		selectRow,
 		clearSelection,
 		deleteSelection,
+		hoverCardHandle,
 	};
 
 	return (
@@ -745,6 +761,7 @@ function SessionListContent() {
 							}
 							onKeyDown={onListKeyDown}
 							onClick={onListClick}
+							onScroll={() => hoverCardActionsRef.current?.close()}
 						>
 							{emptyLabel && sections.length === 0 ? (
 								<div
@@ -755,6 +772,7 @@ function SessionListContent() {
 								</div>
 							) : null}
 						</SessionListViewport>
+						<SessionListHoverCard handle={hoverCardHandle} actionsRef={hoverCardActionsRef} />
 						{selectedIds.size > 0 ? (
 							<div
 								data-qa-id="session-list-selection-hint"
@@ -1255,6 +1273,7 @@ function SessionListViewport({
 	renderEntry,
 	onKeyDown,
 	onClick,
+	onScroll,
 	children,
 }: {
 	readonly handleRef: Ref<SessionListViewportHandle>;
@@ -1263,6 +1282,7 @@ function SessionListViewport({
 	readonly renderEntry: (entry: VirtualSessionListEntry) => ReactNode;
 	readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
 	readonly onClick: (event: MouseEvent<HTMLDivElement>) => void;
+	readonly onScroll: () => void;
 	readonly children: ReactNode;
 }) {
 	"use no memo"; // useVirtualizer returns a mutable instance the compiler cannot memoize around.
@@ -1294,6 +1314,7 @@ function SessionListViewport({
 			data-qa-id="session-list-inbox"
 			onKeyDown={onKeyDown}
 			onClick={onClick}
+			onScroll={onScroll}
 			className="scroll-fade no-scrollbar relative min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
 		>
 			{entries.length > 0 ? (
@@ -1354,6 +1375,7 @@ function SessionRow({ session, indented }: { session: WorkSession; indented: boo
 		selectRow,
 		clearSelection,
 		deleteSelection,
+		hoverCardHandle,
 	} = use(SessionListChromeContext);
 	const isSelected = selectedIds.has(session.id);
 	const isBulk = isSelected && selectedIds.size > 1;
@@ -1510,12 +1532,15 @@ function SessionRow({ session, indented }: { session: WorkSession; indented: boo
 						/>
 					</div>
 				) : (
-					<SessionRowHoverCard
-						session={session}
-						title={session.title}
-						activity={activity}
-						locationLabel={locationLabel}
-						workspaceColor={workspaceColor}
+					<SessionRowHoverCardTrigger
+						handle={hoverCardHandle}
+						payload={{
+							session,
+							title: session.title,
+							activity,
+							locationLabel,
+							workspaceColor,
+						}}
 						trigger={
 							<button
 								ref={triggerRef}

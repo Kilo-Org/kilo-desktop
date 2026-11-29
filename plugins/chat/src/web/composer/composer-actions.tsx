@@ -190,7 +190,7 @@ const ActionButton: FC<
 				aria-label={label}
 				aria-busy={button.busy || undefined}
 				data-qa-id={`kilo-composer-action-${id}`}
-				className="dark:border-border me-1 size-7 rounded-full p-1 text-xs font-semibold active:scale-[0.96] motion-reduce:transition-none"
+				className="dark:border-border size-7 rounded-full p-1 text-xs font-semibold active:scale-[0.96] motion-reduce:transition-none"
 				onClick={run}
 			>
 				{button.busy ? (

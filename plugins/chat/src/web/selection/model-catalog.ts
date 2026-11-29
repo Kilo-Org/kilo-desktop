@@ -74,6 +74,12 @@ const EFFORT_LABELS: Record<string, string> = {
 	xhigh: "xHigh",
 	max: "Max",
 	minimal: "Minimal",
+	fast: "Fast",
+	ultracode: "UltraCode",
+	nitro: "Nitro",
+	exacto: "Exacto",
+	priority: "Priority",
+	flex: "Flex",
 };
 
 function formatEffortLabel(id: string): string {

@@ -1,45 +1,75 @@
 import {
-	PreviewCard,
-	PreviewCardContent,
-	PreviewCardTrigger,
-} from "@kilo-desktop/ui/components/preview-card";
+	HoverCard,
+	HoverCardContent,
+	HoverCardTrigger,
+	type HoverCardActions,
+	type HoverCardHandle,
+} from "@kilo-desktop/ui/components/hover-card";
 import { CircleAlertIcon, FolderIcon, GitBranchIcon, GitForkIcon, MonitorIcon } from "lucide-react";
-import type { FC, ReactElement, ReactNode } from "react";
+import type { FC, ReactElement, ReactNode, RefObject } from "react";
 
 import { RenderContribution, useExtensions } from "@kilo-desktop/kernel/web";
-import { type WorkSession } from "../../contracts";
+import { type WorkSession, WorkSessionDecoration } from "../../contracts";
 
+import { directoryBasename } from "../shared/directory";
 import type { SessionActivity } from "./session-activity";
 import { SessionRelativeTime } from "./session-row-display";
-import { directoryBasename } from "../shared/directory";
-import { WorkSessionDecoration } from "../../contracts";
 
-type SessionRowHoverCardProps = {
-	/** The row trigger; the card opens while it is hovered or focused. */
-	trigger: ReactElement;
-	session: WorkSession;
-	title: string;
-	activity: SessionActivity | undefined;
-	locationLabel: string | null;
-	workspaceColor: string | undefined;
+export type SessionRowHoverPayload = {
+	readonly session: WorkSession;
+	readonly title: string;
+	readonly activity: SessionActivity | undefined;
+	readonly locationLabel: string | null;
+	readonly workspaceColor: string | undefined;
 };
 
-export const SessionRowHoverCard: FC<SessionRowHoverCardProps> = ({ trigger, ...details }) => {
-	return (
-		<PreviewCard>
-			<PreviewCardTrigger delay={600} closeDelay={150} render={trigger} />
-			<PreviewCardContent
-				side="right"
-				align="start"
-				sideOffset={10}
-				data-qa-id="session-list-item-details"
-				className="w-80 gap-3 p-3"
-			>
-				<SessionRowDetails {...details} />
-			</PreviewCardContent>
-		</PreviewCard>
-	);
+type SessionRowHoverCardTriggerProps = {
+	readonly handle: HoverCardHandle<SessionRowHoverPayload>;
+	readonly payload: SessionRowHoverPayload;
+	/** The row trigger; the shared card opens while it is hovered or focused. */
+	readonly trigger: ReactElement;
 };
+
+export const SessionRowHoverCardTrigger: FC<SessionRowHoverCardTriggerProps> = ({
+	handle,
+	payload,
+	trigger,
+}) => (
+	<HoverCardTrigger
+		handle={handle}
+		payload={payload}
+		delay={600}
+		closeDelay={150}
+		render={trigger}
+	/>
+);
+
+/**
+ * Single shared hover card for the virtualized session list. Sharing one
+ * `HoverCard` handle lets the card transition smoothly between rows without
+ * restarting the hover delay or mounting a card root per row.
+ */
+export const SessionListHoverCard: FC<{
+	readonly handle: HoverCardHandle<SessionRowHoverPayload>;
+	readonly actionsRef: RefObject<HoverCardActions | null>;
+}> = ({ handle, actionsRef }) => (
+	<HoverCard handle={handle} actionsRef={actionsRef}>
+		{({ payload }) =>
+			payload ? (
+				<HoverCardContent
+					side="right"
+					align="start"
+					alignOffset={0}
+					sideOffset={10}
+					data-qa-id="session-list-item-details"
+					className="w-80 gap-3 p-3"
+				>
+					<SessionRowDetails {...payload} />
+				</HoverCardContent>
+			) : null
+		}
+	</HoverCard>
+);
 
 /**
  * The session's details on hover. `hover-branch` decorations (git's live
@@ -47,7 +77,7 @@ export const SessionRowHoverCard: FC<SessionRowHoverCardProps> = ({ trigger, ...
  * (git's pull request) follow the folder line; each renders its own line or
  * nothing. A chat's last failure shows until its next turn.
  */
-const SessionRowDetails: FC<Omit<SessionRowHoverCardProps, "trigger">> = ({
+const SessionRowDetails: FC<SessionRowHoverPayload> = ({
 	session,
 	title,
 	activity,

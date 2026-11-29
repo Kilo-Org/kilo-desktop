@@ -7,8 +7,7 @@ import type {
 } from "../../contracts";
 import { useChatThread } from "../runtime/chat-thread-context";
 import { agentAction } from "../selection/kilo-agent-selector";
-import { approvalAction } from "../selection/kilo-approval-selector";
-import { KiloModelSelectorContent, KiloModelTrigger } from "../selection/kilo-model-selector";
+import { KiloModelSelectorView } from "../selection/kilo-model-selector";
 import {
 	unavailableFoldersDraftAction,
 	unavailableFoldersFooterAction,
@@ -46,8 +45,7 @@ function AttachButton({ children }: ComposerActionStateProps<ComposerActionButto
 export const BUILTIN_COMPOSER_ACTIONS: Readonly<Record<string, ComposerActionImplementation>> = {
 	attach: { kind: "action", Button: AttachButton },
 	agent: agentAction,
-	model: { kind: "popover", Trigger: KiloModelTrigger, Content: KiloModelSelectorContent },
-	approval: approvalAction,
+	model: { kind: "view", Component: KiloModelSelectorView },
 	"unavailable-folders": unavailableFoldersFooterAction,
 	"unavailable-folders-draft": unavailableFoldersDraftAction,
 };

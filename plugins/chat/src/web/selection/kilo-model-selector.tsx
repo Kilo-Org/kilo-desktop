@@ -6,13 +6,18 @@ import {
 	BookOpenCheckIcon,
 	CheckIcon,
 	ChevronDownIcon,
-	ChevronUpIcon,
-	InfoIcon,
+	ChevronLeftIcon,
+	ChevronRightIcon,
+	CrosshairIcon,
+	GaugeIcon,
 	ListFilterIcon,
 	PlusIcon,
-	SettingsIcon,
-	StarIcon,
 	ServerIcon,
+	SettingsIcon,
+	SparklesIcon,
+	StarIcon,
+	XIcon,
+	ZapIcon,
 } from "lucide-react";
 import {
 	useEffect,
@@ -28,9 +33,12 @@ import {
 	type RefObject,
 } from "react";
 
+import { KernelOs } from "@kilo-desktop/kernel";
+import { useDomainObject } from "@kilo-desktop/kernel/web";
+import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 import { Badge } from "@kilo-desktop/ui/components/badge";
 import { Button, buttonVariants } from "@kilo-desktop/ui/components/button";
-import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
+import { CommandItem } from "@kilo-desktop/ui/components/command";
 import {
 	DropdownMenu,
 	DropdownMenuCheckboxItem,
@@ -51,28 +59,22 @@ import {
 	EmptyMedia,
 	EmptyTitle,
 } from "@kilo-desktop/ui/components/empty";
-import { Skeleton } from "@kilo-desktop/ui/components/skeleton";
+import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
 import {
-	Popover,
-	PopoverContent,
-	PopoverDescription,
-	PopoverHeader,
-	PopoverTitle,
-	PopoverTrigger,
-} from "@kilo-desktop/ui/components/popover";
+	createHoverCardHandle,
+	HoverCard,
+	HoverCardContent,
+	HoverCardTrigger,
+	type HoverCardActions,
+	type HoverCardHandle,
+} from "@kilo-desktop/ui/components/hover-card";
+import { Popover, PopoverTrigger } from "@kilo-desktop/ui/components/popover";
+import { ProviderIcon } from "@kilo-desktop/ui/components/provider-icon";
+import { Skeleton } from "@kilo-desktop/ui/components/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
-import { CommandItem } from "@kilo-desktop/ui/components/command";
 import { cn } from "@kilo-desktop/ui/lib/utils";
-import { KernelOs } from "@kilo-desktop/kernel";
-import { useDomainObject } from "@kilo-desktop/kernel/web";
-import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 
-import type {
-	ComposerActionPopoverProps,
-	ComposerActionStateProps,
-	ComposerActionTrigger,
-} from "../../contracts";
-import { KILO_PROVIDER_ID } from "./provider-ids";
+import type { ComposerActionPopoverProps } from "../../contracts";
 import { useChatModelSelection } from "./ChatModelSelectionContext";
 import {
 	isKiloGatewayProvider,
@@ -82,36 +84,43 @@ import {
 	type KiloModelRef,
 	type KiloProviderGroup,
 } from "./model-catalog";
-import { sortModelsWithFavoritesFirst } from "./model-favorites";
-import { filterModelsBySearchQuery } from "./model-search";
-import { ProviderIcon } from "@kilo-desktop/ui/components/provider-icon";
-import { useKiloSignIn } from "./use-kilo-sign-in";
-import { useModelFavorites } from "./use-model-favorites";
-import { effortsForOptimisticTrigger } from "./model-selection-utils";
 import type { ModelCostTier } from "./model-cost";
+import { sortModelsWithFavoritesFirst } from "./model-favorites";
+import {
+	buildModelModeIndex,
+	foldModeSiblings,
+	knownModelMode,
+	type ModelModeFamily,
+	type ModelModeIcon,
+	type ModelModeIndex,
+} from "./model-modes";
+import { filterModelsBySearchQuery } from "./model-search";
+import { effortsForOptimisticTrigger } from "./model-selection-utils";
 import {
 	ModelSelector,
 	ModelSelectorContent,
-	ModelSelectorEffort,
 	ModelSelectorEmpty,
 	ModelSelectorItem,
 	ModelSelectorList,
 	ModelSelectorRoot,
 	ModelSelectorSearch,
-	ModelSelectorValue,
+	getModelEfforts,
+	resolveModelEffort,
 	useModelSelectorContext,
 	type ModelSelectorEffortOption,
 } from "./model-selector";
+import { KILO_PROVIDER_ID, LOCAL_MODEL_SERVER_PROVIDER_ID } from "./provider-ids";
+import { useKiloSignIn } from "./use-kilo-sign-in";
+import { useModelFavorites } from "./use-model-favorites";
 
 type RailSelection = "favorites" | (string & {});
 
 const SIGN_IN_ITEM_ID = "kilo-sign-in";
-
-/** Approximate row heights (title, optional cost line, padding); measureElement corrects drift. */
-const MODEL_ROW_ESTIMATE_PX = 28;
-const MODEL_ROW_WITH_COST_ESTIMATE_PX = 46;
+const MODEL_ROW_ESTIMATE_PX = 32;
 const MODEL_LIST_OVERSCAN = 12;
 const KILO_MODEL_PAGE_BASE_URL = "https://kilo.ai/models/";
+const MODEL_INFO_HOVER_OPEN_DELAY_MS = 250;
+const MODEL_INFO_HOVER_CLOSE_DELAY_MS = 120;
 const MODEL_SELECTOR_COLLISION_AVOIDANCE = {
 	side: "flip",
 	align: "shift",
@@ -125,33 +134,43 @@ function suppressCmdkScrollIntoView(node: HTMLElement | null) {
 	}
 }
 
-type ScrollEdges = { top: boolean; bottom: boolean };
+type HorizontalScrollEdges = { left: boolean; right: boolean };
 
-/**
- * Tracks whether a scroll viewport has hidden content above/below, to drive
- * scroll arrows (the fade itself is the CSS `scroll-fade-y` utility).
- */
-function useScrollEdges(viewportRef: RefObject<HTMLElement | null>) {
-	const [edges, setEdges] = useState<ScrollEdges>({ top: false, bottom: false });
+function readHorizontalEdges(viewport: HTMLElement): HorizontalScrollEdges {
+	return {
+		left: viewport.scrollLeft > 1,
+		right: viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - 1,
+	};
+}
+
+/** Tracks horizontal overflow on the provider tab strip to show scroll arrows only when needed. */
+function useHorizontalScrollEdges(viewportRef: RefObject<HTMLElement | null>) {
+	const [edges, setEdges] = useState<HorizontalScrollEdges>({ left: false, right: false });
+
 	const update = () => {
 		const viewport = viewportRef.current;
 		if (!viewport) return;
-		const top = viewport.scrollTop > 1;
-		const bottom = viewport.scrollTop + viewport.clientHeight < viewport.scrollHeight - 1;
+		const next = readHorizontalEdges(viewport);
 		setEdges((current) =>
-			current.top === top && current.bottom === bottom ? current : { top, bottom },
+			current.left === next.left && current.right === next.right ? current : next,
 		);
 	};
 
 	useEffect(() => {
 		const viewport = viewportRef.current;
 		if (!viewport) return;
-		const observer = new ResizeObserver(update);
+		const sync = () => {
+			const next = readHorizontalEdges(viewport);
+			setEdges((current) =>
+				current.left === next.left && current.right === next.right ? current : next,
+			);
+		};
+		const observer = new ResizeObserver(sync);
 		observer.observe(viewport);
 		if (viewport.firstElementChild) observer.observe(viewport.firstElementChild);
-		update();
+		sync();
 		return () => observer.disconnect();
-	}, [update, viewportRef]);
+	}, [viewportRef]);
 
 	return { edges, update };
 }
@@ -264,6 +283,87 @@ const GATEWAY_COST_OPTIONS: readonly { id: GatewayCostFilter; label: string }[] 
 	{ id: "very-high", label: "Very high" },
 	{ id: "auto", label: "Auto" },
 ];
+
+const EFFORT_HINTS: Record<string, string> = {
+	none: "No extended thinking",
+	minimal: "Minimal thinking",
+	low: "Fast · minimal thinking",
+	medium: "Balanced speed & depth",
+	high: "Deeper multi-step reasoning",
+	xhigh: "Extra-deep reasoning",
+	max: "Maximum reasoning budget",
+};
+
+function effortBarsLevel(effortId: string, efforts: readonly ModelSelectorEffortOption[]): number {
+	switch (effortId) {
+		case "none":
+			return 0;
+		case "minimal":
+		case "low":
+			return 1;
+		case "medium":
+			return 2;
+		case "high":
+			return 3;
+		case "xhigh":
+		case "max":
+			return 4;
+		default: {
+			const index = efforts.findIndex((entry) => entry.id === effortId);
+			if (index < 0 || efforts.length <= 1) return 2;
+			return Math.max(1, Math.min(4, Math.round(((index + 1) / efforts.length) * 4)));
+		}
+	}
+}
+
+function effortHint(effortId: string | undefined): string {
+	if (!effortId) return "Not configurable";
+	return EFFORT_HINTS[effortId] ?? knownModelMode(effortId)?.hint ?? "Custom reasoning effort";
+}
+
+const ModeGlyph: FC<{ icon: ModelModeIcon; className?: string }> = ({ icon, className }) => {
+	const classes = cn("size-3 shrink-0", className);
+	switch (icon) {
+		case "zap":
+			return <ZapIcon className={classes} aria-hidden="true" />;
+		case "sparkles":
+			return <SparklesIcon className={classes} aria-hidden="true" />;
+		case "target":
+			return <CrosshairIcon className={classes} aria-hidden="true" />;
+		case "gauge":
+			return <GaugeIcon className={classes} aria-hidden="true" />;
+		default: {
+			const _exhaustive: never = icon;
+			return _exhaustive;
+		}
+	}
+};
+
+function compactProviderLabel(provider: KiloProviderGroup, sourceProviderId?: string): string {
+	if (isKiloGatewayProvider(provider)) return "Kilo";
+	if (provider.id === sourceProviderId || provider.id === LOCAL_MODEL_SERVER_PROVIDER_ID) {
+		return "Local";
+	}
+	return provider.name;
+}
+
+const EffortSignalBars: FC<{ level: number; className?: string }> = ({ level, className }) => {
+	const heights = ["h-1", "h-1.5", "h-2", "h-2.5"] as const;
+	return (
+		<span className={cn("inline-flex h-2.5 shrink-0 items-end gap-[1.5px]", className)} aria-hidden>
+			{heights.map((height, index) => (
+				<span
+					key={height}
+					className={cn(
+						"w-[2px] rounded-[1px] bg-current transition-opacity",
+						height,
+						index < level ? "opacity-95" : "opacity-25",
+					)}
+				/>
+			))}
+		</span>
+	);
+};
 
 function withProviderIcon(model: KiloCatalogModel): KiloCatalogModel {
 	return {
@@ -397,7 +497,6 @@ function filterVisibleModels(
 					);
 	if (!view.kiloRailSelected || !view.hasGatewayFilters) return scoped;
 	return scoped.filter((entry) => {
-		// Free is orthogonal to tier/auto: Auto Free matches both "free" and "auto".
 		const matchesCost =
 			selectedCosts.size === 0 ||
 			(selectedCosts.has("free") && isFreeCatalogModel(entry)) ||
@@ -412,11 +511,6 @@ function filterVisibleModels(
 	});
 }
 
-/**
- * The catalog for the selector root, which reads `selectedModel.icon` for the
- * trigger: an icon only on the selected row, so the whole catalog's JSX is not
- * rebuilt; an optimistic row for the remembered model while the catalog loads.
- */
 function selectorModels(
 	models: readonly KiloCatalogModel[],
 	selectedId: string | undefined,
@@ -481,68 +575,195 @@ function nextHighlightIndex(length: number, currentIndex: number, key: ListNavig
 	}
 }
 
-function selectedTriggerModel(models: readonly KiloCatalogModel[], selectedId: string | undefined) {
-	const entry = selectedId ? models.find((candidate) => candidate.id === selectedId) : undefined;
-	return entry ? [withProviderIcon(entry)] : [];
-}
-
-/** The model picker's button: the selected model, its provider's icon and effort. */
-export function KiloModelTrigger({ children }: ComposerActionStateProps<ComposerActionTrigger>) {
+/**
+ * Unified inference capsule: combines Provider, Model, Mode (`Fast`, `UltraCode`,
+ * etc.), and Reasoning Effort with inline 1-click Effort cycling and a
+ * single-column tuning popover.
+ */
+export const KiloModelSelectorView: FC = () => {
+	const [open, setOpen] = useState(false);
 	const {
 		model,
 		name,
 		effort,
 		efforts,
+		setEffort,
 		catalog,
 		isCatalogPending,
 		isSelectionPending = false,
 		isCatalogError,
 		modelSource,
 	} = useChatModelSelection();
-	const models = catalog?.models ?? [];
+
+	const models = catalog?.models ?? NO_MODELS;
+	const modeIndex = buildModelModeIndex(models);
 	const selectedId = model ? modelRefToId(model) : undefined;
-	const triggerModels =
+	const activeModel =
 		models.length === 0 && isCatalogPending && model
-			? [withProviderIcon(optimisticTriggerModel(model, { name, effort, efforts }))]
-			: selectedTriggerModel(models, selectedId);
+			? optimisticTriggerModel(model, { name, effort, efforts })
+			: selectedId
+				? models.find((candidate) => candidate.id === selectedId)
+				: undefined;
+	const activeMode = activeModel ? modeIndex.modeByModelId.get(activeModel.id) : undefined;
+	const activeModeFamily = activeModel ? modeIndex.familyByModelId.get(activeModel.id) : undefined;
+	const displayModelName =
+		activeMode && activeModeFamily ? activeModeFamily.baseModel.name : activeModel?.name;
+	const activeEfforts = getModelEfforts(activeModel);
+	const resolvedEffortId = resolveModelEffort(
+		activeModel ? [activeModel] : NO_MODELS,
+		activeModel?.id,
+		effort,
+	);
+	const activeEffortOption = resolvedEffortId
+		? activeEfforts?.find((entry) => entry.id === resolvedEffortId)
+		: undefined;
+	const activeEffortMode = activeEffortOption ? knownModelMode(activeEffortOption.id) : undefined;
 	const hasProviders = (catalog?.providers.length ?? 0) > 0 || modelSource !== undefined;
 	const showLoadingPlaceholder = (isCatalogPending || isSelectionPending) && !model;
-	return children({
-		label: (
-			<ModelSelectorRoot
-				embedded
-				models={triggerModels}
-				{...(selectedId === undefined ? {} : { value: selectedId })}
-				{...(effort === undefined ? {} : { effort })}
-			>
-				<ModelSelectorValue
-					placeholder={
-						showLoadingPlaceholder ? (
-							<>
-								<span className="flex min-w-0 items-center gap-1.5" aria-hidden>
-									<Skeleton className="size-3.5 shrink-0 rounded-sm" />
-									<Skeleton className="h-3 w-24" />
-								</span>
-								<span className="sr-only">Loading models…</span>
-							</>
-						) : (
-							"Select model"
-						)
-					}
-					showEffort
-				/>
-			</ModelSelectorRoot>
-		),
-		ariaLabel: showLoadingPlaceholder ? "Loading models" : "Select model",
-		busy: isCatalogPending,
-		disabled: isCatalogError || (!isCatalogPending && models.length === 0 && !hasProviders),
-	});
-}
+	const isTriggerDisabled =
+		isCatalogError || (!isCatalogPending && models.length === 0 && !hasProviders);
 
-/** The model picker's popup, inside the composer action's popover. */
+	const cycleEffort = () => {
+		if (!activeEfforts?.length) {
+			if (!isTriggerDisabled) setOpen((current) => !current);
+			return;
+		}
+		const currentIndex = activeEffortOption
+			? activeEfforts.findIndex((entry) => entry.id === activeEffortOption.id)
+			: -1;
+		const next = activeEfforts[(currentIndex + 1) % activeEfforts.length];
+		if (next) setEffort(next.id);
+	};
+
+	return (
+		<Popover open={open} onOpenChange={setOpen}>
+			<div
+				data-qa-id="kilo-model-selector-capsule"
+				className="bg-foreground/6 flex h-7 min-w-0 items-center overflow-hidden rounded-[9px] p-0.5"
+			>
+				<PopoverTrigger
+					type="button"
+					disabled={isTriggerDisabled}
+					aria-label={showLoadingPlaceholder ? "Loading models" : "Select model"}
+					aria-busy={isCatalogPending || undefined}
+					data-qa-id="kilo-model-selector-trigger"
+					className={cn(
+						"hover:bg-foreground/7 aria-expanded:bg-foreground/7 focus-visible:ring-ring/50 flex h-6 min-w-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-2 text-xs whitespace-nowrap transition-colors outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50",
+						open && "bg-foreground/7",
+					)}
+					onKeyDown={(event) => {
+						if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+							event.preventDefault();
+							setOpen(true);
+						}
+					}}
+				>
+					{showLoadingPlaceholder ? (
+						<span
+							data-slot="model-selector-value"
+							data-model-selected="false"
+							className="flex min-w-0 items-center gap-1.5"
+						>
+							<span className="flex min-w-0 items-center gap-1.5" aria-hidden>
+								<Skeleton className="size-3.5 shrink-0 rounded-sm" />
+								<Skeleton className="h-3 w-24" />
+							</span>
+							<span className="sr-only">Loading models…</span>
+						</span>
+					) : activeModel ? (
+						<span
+							data-slot="model-selector-value"
+							data-model-selected="true"
+							className="flex min-w-0 items-center gap-1.5"
+						>
+							<span className="flex size-3.5 shrink-0 items-center justify-center">
+								<ProviderIcon
+									provider={activeModel.providerID}
+									variant="color"
+									size={14}
+									fallbackLabel={activeModel.providerName ?? activeModel.providerID}
+								/>
+							</span>
+							<span
+								data-slot="model-selector-name"
+								title={activeModel.name}
+								className="min-w-0 truncate font-medium"
+							>
+								{displayModelName}
+							</span>
+							{activeMode ? (
+								<span
+									data-qa-id="kilo-model-selector-active-mode"
+									className="bg-background/70 text-foreground/85 inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] leading-none font-medium"
+								>
+									<ModeGlyph icon={activeMode.icon} className="size-2.5" />
+									<span>{activeMode.label}</span>
+								</span>
+							) : null}
+						</span>
+					) : (
+						<span
+							data-slot="model-selector-value"
+							data-model-selected="false"
+							className="text-muted-foreground"
+						>
+							Select model
+						</span>
+					)}
+					<ChevronDownIcon className="size-3.5 shrink-0 opacity-50" aria-hidden="true" />
+				</PopoverTrigger>
+
+				{!showLoadingPlaceholder && activeModel ? (
+					<>
+						<span
+							aria-hidden="true"
+							data-slot="model-selector-effort"
+							className="bg-foreground/15 mx-0.5 h-3.5 w-px shrink-0"
+						/>
+						<button
+							type="button"
+							data-slot="model-selector-effort"
+							data-qa-id="kilo-model-selector-effort-trigger"
+							aria-label={
+								activeEffortOption
+									? `Reasoning effort: ${activeEffortOption.name}`
+									: "Fixed reasoning"
+							}
+							title={activeEffortOption ? "Click to cycle reasoning effort" : "Open model settings"}
+							className={cn(
+								"hover:bg-foreground/7 focus-visible:ring-ring/50 flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-2 text-xs whitespace-nowrap transition-colors outline-none focus-visible:ring-2",
+								activeEffortOption
+									? "text-muted-foreground hover:text-foreground"
+									: "text-muted-foreground/60 hover:text-muted-foreground",
+							)}
+							onClick={cycleEffort}
+						>
+							{activeEffortOption && activeEfforts ? (
+								<>
+									{activeEffortMode ? (
+										<ModeGlyph icon={activeEffortMode.icon} />
+									) : (
+										<EffortSignalBars
+											level={effortBarsLevel(activeEffortOption.id, activeEfforts)}
+										/>
+									)}
+									<span>{activeEffortOption.name}</span>
+								</>
+							) : (
+								<span>Fixed</span>
+							)}
+						</button>
+					</>
+				) : null}
+			</div>
+			<KiloModelSelectorContent open={open} close={() => setOpen(false)} />
+		</Popover>
+	);
+};
+
 /**
  * What the picker lists for the person's rail, search and gateway filters:
- * the providers rail, the models (in sections on Kilo's rail), the local
+ * the providers strip, the models (in sections on Kilo's rail), the local
  * model source's states, and the catalog the selector root reads.
  */
 function useCatalogView(
@@ -580,19 +801,23 @@ function useCatalogView(
 		(provider) => provider.id === activeRail && isKiloGatewayProvider(provider),
 	);
 	const models = catalog?.models ?? NO_MODELS;
+	const modeIndex = buildModelModeIndex(models);
 	const isSearching = searchQuery.trim().length > 0;
 	const gatewayPublishers = gatewayPublisherOptions(models);
 	const activePublishers = selectedPublisherIds(gatewayPublishers, view.selectedPublishers);
 	const hasGatewayFilters = selectedCosts.size > 0 || activePublishers.size > 0;
-	const visibleModels = filterVisibleModels(models, {
-		activeRail,
-		activePublishers,
-		favoriteIds,
-		hasGatewayFilters,
-		kiloRailSelected,
-		searchQuery,
-		selectedCosts,
-	});
+	const visibleModels = foldModeSiblings(
+		filterVisibleModels(models, {
+			activeRail,
+			activePublishers,
+			favoriteIds,
+			hasGatewayFilters,
+			kiloRailSelected,
+			searchQuery,
+			selectedCosts,
+		}),
+		modeIndex,
+	);
 	const modelSections =
 		kiloRailSelected && !isSearching && !hasGatewayFilters
 			? kiloGatewayModelSections(visibleModels)
@@ -610,6 +835,8 @@ function useCatalogView(
 			(view.isStartingLocalProvider || (sourceRailSelected && view.localServerStarting))) ||
 		awaitingLocalCatalog;
 	const selectedId = model ? modelRefToId(model) : undefined;
+	const activeModeFamily = selectedId ? modeIndex.familyByModelId.get(selectedId) : undefined;
+	const currentListModelId = activeModeFamily?.baseModel.id ?? selectedId;
 	return {
 		favoriteIds,
 		toggleFavorite,
@@ -622,6 +849,9 @@ function useCatalogView(
 		hasGatewayFilters,
 		modelSections,
 		displayedModels,
+		modeIndex,
+		activeModeFamily,
+		currentListModelId,
 		showModelProviderIcons: isSearching || activeRail === "favorites" || activeRail === undefined,
 		showSignInItem,
 		showLocalModelLoading,
@@ -637,15 +867,13 @@ function useCatalogView(
 			? [SIGN_IN_ITEM_ID, ...displayedModels.map((entry) => entry.id)]
 			: displayedModels.map((entry) => entry.id),
 		selectedId,
-		// ModelSelectorValue reads `selectedModel.icon` for the trigger — attach an icon
-		// only for the selected row so we don't rebuild JSX for the whole catalog.
 		modelsForSelector: selectorModels(models, selectedId, {
 			pendingModel: isCatalogPending ? model : undefined,
 			name,
 			effort,
 			efforts,
 		}),
-		showSidebar: isCatalogPending || (!isSearching && providers.length > 0),
+		showProviderStrip: isCatalogPending || providers.length > 0,
 	};
 }
 
@@ -658,11 +886,10 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 	const selection = useChatModelSelection();
 	const { setModel, effort, setEffort, refreshCatalog, modelSource } = selection;
 	const isCatalogPending = selection.isCatalogPending;
-	// Providers added or removed in AI Providers (kilo.core) since the catalog
-	// was read show up when the picker opens.
 	useEffect(() => {
 		if (open) refreshCatalog?.();
 	}, [open, refreshCatalog]);
+
 	const sourceProviderId = modelSource?.providerId;
 	const sourceStatus = modelSource?.status;
 	const startSource = modelSource?.start;
@@ -687,6 +914,7 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 			setHighlightId(undefined);
 		}
 	}
+
 	const localServerRunning =
 		sourceStatus?.status === "ready" || sourceStatus?.status === "loading-model";
 	const localServerStarting =
@@ -703,6 +931,9 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 		hasGatewayFilters,
 		modelSections,
 		displayedModels,
+		modeIndex,
+		activeModeFamily,
+		currentListModelId,
 		showModelProviderIcons,
 		showSignInItem,
 		showLocalModelLoading,
@@ -711,7 +942,7 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 		navIds,
 		selectedId,
 		modelsForSelector,
-		showSidebar,
+		showProviderStrip,
 	} = useCatalogView(selection, {
 		railSelection,
 		searchQuery,
@@ -724,6 +955,8 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 
 	const selectRail = (nextRail: RailSelection) => {
 		setRailSelection(nextRail);
+		setSearchQuery("");
+		setHighlightId(undefined);
 		if (
 			nextRail !== sourceProviderId ||
 			localServerRunning ||
@@ -733,7 +966,6 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 		) {
 			return;
 		}
-
 		isStartingLocalProviderRef.current = true;
 		setIsStartingLocalProvider(true);
 		void startSource()
@@ -743,20 +975,23 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 				setIsStartingLocalProvider(false);
 			});
 	};
+
 	const clearGatewayFilters = () => {
 		setSelectedCosts(new Set());
 		setSelectedPublishers(new Set());
 		setHighlightId(undefined);
 	};
+
 	const sourceSettingsSection = modelSource?.settingsSection;
 	const openLocalModelServerSettings = () =>
 		void navigation?.methods
 			.openSettings({ ...(sourceSettingsSection ? { section: sourceSettingsSection } : {}) })
 			.catch(() => undefined);
+
 	const commandValue =
 		highlightId && navIds.includes(highlightId)
 			? highlightId
-			: (displayedModels.find((entry) => entry.id === selectedId)?.id ?? navIds[0]);
+			: (displayedModels.find((entry) => entry.id === currentListModelId)?.id ?? navIds[0]);
 
 	return (
 		<ModelSelectorRoot
@@ -784,42 +1019,33 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 				align="start"
 				side="bottom"
 				collisionAvoidance={MODEL_SELECTOR_COLLISION_AVOIDANCE}
-				className="ring-foreground/15 w-[min(100vw,26rem)] max-w-[min(100vw,26rem)] min-w-0 p-0"
+				className="ring-foreground/15 w-[min(100vw,25rem)] max-w-[min(100vw,25rem)] min-w-0 p-0"
 				data-qa-id="kilo-model-selector-content"
 				{...(commandValue !== undefined ? { commandValue } : {})}
 				onCommandValueChange={(next) => {
-					if (isListScrollingRef.current) {
-						return;
-					}
+					if (isListScrollingRef.current) return;
 					setHighlightId(next);
 				}}
 				onCommandKeyDown={(event) => {
-					if (!isListNavigationKey(event.key)) {
-						return;
-					}
+					if (!isListNavigationKey(event.key)) return;
 					if (
 						(event.key === "Home" || event.key === "End") &&
 						!shouldMoveListWithHomeEnd(event.target, event.key)
 					) {
 						return;
 					}
-					const list = navIds;
-					if (list.length === 0) {
-						return;
-					}
+					if (navIds.length === 0) return;
 					event.preventDefault();
-					const currentIndex = commandValue ? list.indexOf(commandValue) : -1;
-					const nextIndex = nextHighlightIndex(list.length, currentIndex, event.key);
-					const next = list[nextIndex];
-					if (!next) {
-						return;
-					}
+					const currentIndex = commandValue ? navIds.indexOf(commandValue) : -1;
+					const nextIndex = nextHighlightIndex(navIds.length, currentIndex, event.key);
+					const next = navIds[nextIndex];
+					if (!next) return;
 					setHighlightId(next);
 					scrollToHighlightedRef.current(next);
 				}}
 			>
 				<div
-					className="flex h-72 max-h-[calc(100dvh-2rem)] w-full min-w-0 overflow-hidden"
+					className="flex max-h-[calc(100dvh-2rem)] w-full min-w-0 flex-col overflow-hidden"
 					{...(isCatalogPending || showLocalModelLoading
 						? {
 								"data-qa-id": "kilo-model-selector-loading",
@@ -828,51 +1054,70 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 							}
 						: {})}
 				>
-					{isCatalogPending ? <ProviderRailSkeleton /> : null}
-					{!isCatalogPending && showSidebar ? (
-						<ProviderRail
+					{/* Band 1: Search bar */}
+					<div className="border-b px-3 py-2">
+						<div className="flex h-5 items-center gap-1 [&_[data-slot=command-input-wrapper]]:m-0 [&_[data-slot=command-input-wrapper]]:h-5 [&_[data-slot=command-input-wrapper]]:min-w-0 [&_[data-slot=command-input-wrapper]]:flex-1 [&_[data-slot=command-input-wrapper]]:gap-2 [&_[data-slot=command-input-wrapper]]:border-0 [&_[data-slot=command-input-wrapper]]:px-0 [&_[data-slot=command-input-wrapper]]:py-0">
+							<ModelSelectorSearch
+								placeholder="Search models"
+								value={searchQuery}
+								onValueChange={(next) => {
+									setSearchQuery(next);
+									setHighlightId(undefined);
+								}}
+								disabled={isCatalogPending || showLocalModelLoading}
+								className="h-5 text-sm leading-none"
+							/>
+							{searchQuery.length > 0 ? (
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-xs"
+									aria-label="Clear search"
+									onClick={() => {
+										setSearchQuery("");
+										setHighlightId(undefined);
+									}}
+									onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => event.stopPropagation()}
+								>
+									<XIcon className="size-3.5" aria-hidden="true" />
+								</Button>
+							) : null}
+							{showLocalModelActions ? (
+								<LocalModelServerSettingsButton onClick={openLocalModelServerSettings} />
+							) : null}
+							{!isCatalogPending && !isSearching && kiloRailSelected ? (
+								<GatewayModelFilter
+									selectedCosts={selectedCosts}
+									publishers={gatewayPublishers}
+									selectedPublishers={activePublishers}
+									onCostCheckedChange={(cost, checked) => {
+										setSelectedCosts((current) => toggledSet(current, cost, checked));
+										setHighlightId(undefined);
+									}}
+									onPublisherCheckedChange={(publisher, checked) => {
+										setSelectedPublishers((current) => toggledSet(current, publisher, checked));
+										setHighlightId(undefined);
+									}}
+									onClear={clearGatewayFilters}
+								/>
+							) : null}
+						</div>
+					</div>
+
+					{/* Band 2: Horizontal Provider Strip */}
+					{isCatalogPending ? (
+						<ProviderStripSkeleton />
+					) : showProviderStrip ? (
+						<ProviderStrip
 							providers={providers}
-							selectedRail={activeRail}
+							selectedRail={isSearching ? undefined : activeRail}
 							onSelectRail={selectRail}
 							sourceProviderId={sourceProviderId}
 						/>
 					) : null}
-					<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-						<div className="px-2 pt-2">
-							<div className="border-b pb-2">
-								<div className="flex h-7 items-center gap-1 [&_[data-slot=command-input-wrapper]]:m-0 [&_[data-slot=command-input-wrapper]]:h-7 [&_[data-slot=command-input-wrapper]]:min-w-0 [&_[data-slot=command-input-wrapper]]:flex-1 [&_[data-slot=command-input-wrapper]]:gap-1.5 [&_[data-slot=command-input-wrapper]]:border-0 [&_[data-slot=command-input-wrapper]]:px-1 [&_[data-slot=command-input-wrapper]]:py-0">
-									<ModelSelectorSearch
-										placeholder="Search models"
-										value={searchQuery}
-										onValueChange={(next) => {
-											setSearchQuery(next);
-											setHighlightId(undefined);
-										}}
-										disabled={isCatalogPending || showLocalModelLoading}
-										className="h-full text-sm leading-none"
-									/>
-									{showLocalModelActions ? (
-										<LocalModelServerSettingsButton onClick={openLocalModelServerSettings} />
-									) : null}
-									{!isCatalogPending && !isSearching && kiloRailSelected ? (
-										<GatewayModelFilter
-											selectedCosts={selectedCosts}
-											publishers={gatewayPublishers}
-											selectedPublishers={activePublishers}
-											onCostCheckedChange={(cost, checked) => {
-												setSelectedCosts((current) => toggledSet(current, cost, checked));
-												setHighlightId(undefined);
-											}}
-											onPublisherCheckedChange={(publisher, checked) => {
-												setSelectedPublishers((current) => toggledSet(current, publisher, checked));
-												setHighlightId(undefined);
-											}}
-											onClear={clearGatewayFilters}
-										/>
-									) : null}
-								</div>
-							</div>
-						</div>
+
+					{/* Band 3: Virtualized Grouped Model List */}
+					<div className="flex h-56 min-h-0 flex-col overflow-hidden">
 						{isCatalogPending || showLocalModelLoading ? (
 							<>
 								<span className="sr-only">Loading models…</span>
@@ -881,7 +1126,8 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 						) : (
 							<VirtualizedCatalogList
 								models={displayedModels}
-								currentModelId={selectedId}
+								currentModelId={currentListModelId}
+								modeIndex={modeIndex}
 								{...(modelSections ? { sections: modelSections } : {})}
 								favoriteIds={favoriteIds}
 								showProviderIcons={showModelProviderIcons}
@@ -911,6 +1157,7 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 								}
 								scrollToHighlightedRef={scrollToHighlightedRef}
 								isListScrollingRef={isListScrollingRef}
+								onCommitModel={close}
 								onToggleFavorite={(entry) => {
 									toggleFavorite({
 										providerID: entry.providerID,
@@ -920,12 +1167,324 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 							/>
 						)}
 					</div>
+
+					{/* Band 4: Bottom Execution Dock (Mode + Effort) */}
+					{!isCatalogPending && !showLocalModelLoading ? (
+						<ExecutionDock
+							modeFamily={activeModeFamily}
+							activeModelId={selectedId}
+							onSelectModeModel={(entry) => {
+								setModel({ providerID: entry.providerID, modelID: entry.modelID });
+							}}
+						/>
+					) : null}
 				</div>
-				{isCatalogPending || showLocalModelLoading ? null : (
-					<ModelSelectorEffort data-qa-id="kilo-model-selector-effort" />
-				)}
 			</ModelSelectorContent>
 		</ModelSelectorRoot>
+	);
+};
+
+const ProviderStripSkeleton: FC = () => (
+	<div className="flex items-center gap-1 border-b px-1.5 py-1.5" aria-hidden>
+		<Skeleton className="h-6 w-16 rounded-md" />
+		<Skeleton className="h-6 w-14 rounded-md" />
+		<Skeleton className="h-6 w-16 rounded-md" />
+		<Skeleton className="h-6 w-18 rounded-md" />
+	</div>
+);
+
+const ProviderStrip: FC<{
+	providers: readonly KiloProviderGroup[];
+	selectedRail: RailSelection | undefined;
+	onSelectRail: (rail: RailSelection) => void;
+	sourceProviderId?: string | undefined;
+}> = ({ providers, selectedRail, onSelectRail, sourceProviderId }) => {
+	const scrollRef = useRef<HTMLDivElement>(null);
+	const { edges, update } = useHorizontalScrollEdges(scrollRef);
+
+	const scrollByStep = (direction: -1 | 1) => {
+		const viewport = scrollRef.current;
+		if (!viewport) return;
+		viewport.scrollBy({
+			left: direction * Math.max(viewport.clientWidth - 64, 80),
+			behavior: "smooth",
+		});
+	};
+
+	return (
+		<div className="relative border-b">
+			<div
+				ref={scrollRef}
+				role="tablist"
+				aria-label="Providers"
+				data-qa-id="kilo-model-selector-rail"
+				className="no-scrollbar flex items-center gap-0.5 overflow-x-auto overscroll-x-contain px-1.5 py-1.5"
+				onScroll={update}
+			>
+				<ProviderTabButton
+					label="Favorites"
+					shortLabel="Pinned"
+					selected={selectedRail === "favorites"}
+					onSelect={() => onSelectRail("favorites")}
+					data-qa-id="kilo-model-selector-rail-favorites"
+				>
+					<StarIcon
+						className={cn(
+							"size-3 shrink-0",
+							selectedRail === "favorites" ? "fill-current text-yellow-500" : "fill-current",
+						)}
+						aria-hidden="true"
+					/>
+				</ProviderTabButton>
+
+				{providers.map((provider) => {
+					const isSelected = provider.id === selectedRail;
+					const isLocalProvider = provider.id === sourceProviderId;
+					const isSelectable = provider.connected || isLocalProvider;
+					const shortLabel = compactProviderLabel(provider, sourceProviderId);
+					return (
+						<ProviderTabButton
+							key={provider.id}
+							label={isSelectable ? provider.name : `${provider.name} — not connected`}
+							shortLabel={shortLabel}
+							selected={isSelected}
+							disabled={!isSelectable}
+							onSelect={() => onSelectRail(provider.id)}
+							data-qa-id={`kilo-model-selector-rail-${provider.id}`}
+						>
+							<ProviderIcon
+								provider={provider.id}
+								variant={isSelected ? "color" : "mono"}
+								size={13}
+								fallbackLabel={provider.name}
+								className="size-3.5 shrink-0"
+							/>
+						</ProviderTabButton>
+					);
+				})}
+			</div>
+
+			{edges.left ? (
+				<div
+					className="from-popover via-popover/90 absolute inset-y-0 left-0 z-10 flex items-center bg-gradient-to-r to-transparent pr-2 pl-0.5"
+					data-qa-id="kilo-model-selector-rail-more-left"
+				>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-xs"
+						aria-label="Scroll providers left"
+						onClick={() => scrollByStep(-1)}
+						onKeyDown={(event) => event.stopPropagation()}
+					>
+						<ChevronLeftIcon className="size-3.5" aria-hidden="true" />
+					</Button>
+				</div>
+			) : null}
+
+			{edges.right ? (
+				<div
+					className="from-popover via-popover/90 absolute inset-y-0 right-0 z-10 flex items-center bg-gradient-to-l to-transparent pr-0.5 pl-2"
+					data-qa-id="kilo-model-selector-rail-more-right"
+				>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-xs"
+						aria-label="Scroll providers right"
+						onClick={() => scrollByStep(1)}
+						onKeyDown={(event) => event.stopPropagation()}
+					>
+						<ChevronRightIcon className="size-3.5" aria-hidden="true" />
+					</Button>
+				</div>
+			) : null}
+		</div>
+	);
+};
+
+const ProviderTabButton: FC<{
+	label: string;
+	shortLabel: string;
+	selected: boolean;
+	disabled?: boolean;
+	onSelect: () => void;
+	children: ReactNode;
+	"data-qa-id"?: string;
+}> = ({
+	label,
+	shortLabel,
+	selected,
+	disabled = false,
+	onSelect,
+	children,
+	"data-qa-id": qaId,
+}) => (
+	<Tooltip>
+		<TooltipTrigger
+			render={
+				<button
+					type="button"
+					role="tab"
+					aria-label={label}
+					aria-selected={selected}
+					disabled={disabled}
+					data-qa-id={qaId}
+					className={cn(
+						"flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs whitespace-nowrap transition-colors outline-none",
+						selected
+							? "bg-foreground/10 text-foreground font-medium"
+							: "text-muted-foreground hover:bg-foreground/6 hover:text-foreground font-normal",
+						disabled && "cursor-not-allowed opacity-45 hover:bg-transparent",
+					)}
+					onClick={() => {
+						if (!disabled) onSelect();
+					}}
+					onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
+						if (isListNavigationKey(event.key)) return;
+						event.stopPropagation();
+					}}
+				>
+					{children}
+					<span>{shortLabel}</span>
+				</button>
+			}
+		/>
+		<TooltipContent side="top" sideOffset={6}>
+			{label}
+		</TooltipContent>
+	</Tooltip>
+);
+
+const ExecutionDock: FC<{
+	modeFamily: ModelModeFamily | undefined;
+	activeModelId: string | undefined;
+	onSelectModeModel: (model: KiloCatalogModel) => void;
+}> = ({ modeFamily, activeModelId, onSelectModeModel }) => {
+	const { efforts, effort, setEffort } = useModelSelectorContext();
+	const activeModeOption = modeFamily?.options.find((option) => option.model.id === activeModelId);
+	const stackModeRow = (modeFamily?.options.length ?? 0) > 3;
+	const stackEffortRow = (efforts?.length ?? 0) > 4;
+
+	const stopListNavigation = (event: KeyboardEvent<HTMLDivElement>) => {
+		if (isListNavigationKey(event.key)) {
+			event.stopPropagation();
+		}
+	};
+
+	return (
+		<div
+			data-qa-id="kilo-model-selector-dock"
+			className="bg-muted/35 flex flex-col gap-2 border-t px-3 py-2.5"
+			onKeyDown={stopListNavigation}
+		>
+			{/* Mode Row (shown when the active model has Fast / UltraCode / etc. siblings) */}
+			{modeFamily && modeFamily.options.length > 1 ? (
+				<div
+					data-qa-id="kilo-model-selector-mode"
+					className={cn(
+						"flex gap-2",
+						stackModeRow ? "flex-col" : "items-center justify-between gap-2.5",
+					)}
+				>
+					<div className="flex min-w-0 flex-col">
+						<span className="text-foreground text-xs leading-4 font-medium">Mode</span>
+						<span className="text-muted-foreground truncate text-[10.5px] leading-3.5">
+							{activeModeOption?.hint ?? "Default speed & pricing"}
+						</span>
+					</div>
+					<div
+						role="radiogroup"
+						aria-label="Model mode"
+						className={cn(
+							"bg-muted/85 border-border grid auto-cols-fr grid-flow-col rounded-md border p-0.5",
+							stackModeRow ? "w-full" : "min-w-52 shrink-0",
+						)}
+					>
+						{modeFamily.options.map((option) => {
+							const active = option.model.id === activeModelId;
+							return (
+								<button
+									key={option.id}
+									type="button"
+									role="radio"
+									aria-checked={active}
+									data-qa-id={`kilo-model-selector-mode-option-${option.id}`}
+									className={cn(
+										"flex h-6 cursor-pointer items-center justify-center gap-1 rounded-[5px] px-1.5 text-[11.5px] whitespace-nowrap transition-all outline-none",
+										active
+											? "bg-card text-foreground font-semibold shadow-xs"
+											: "text-muted-foreground hover:text-foreground font-medium",
+									)}
+									onClick={() => onSelectModeModel(option.model)}
+								>
+									{option.icon ? <ModeGlyph icon={option.icon} /> : null}
+									<span>{option.label}</span>
+								</button>
+							);
+						})}
+					</div>
+				</div>
+			) : null}
+
+			{/* Effort Row */}
+			<div
+				data-qa-id="kilo-model-selector-effort"
+				className={cn(
+					"flex gap-2",
+					stackEffortRow ? "flex-col" : "items-center justify-between gap-2.5",
+				)}
+			>
+				<div className="flex min-w-0 flex-col">
+					<span className="text-foreground text-xs leading-4 font-medium">Effort</span>
+					<span className="text-muted-foreground truncate text-[10.5px] leading-3.5">
+						{effortHint(efforts?.length ? effort : undefined)}
+					</span>
+				</div>
+				{efforts?.length ? (
+					<div
+						role="radiogroup"
+						aria-label="Reasoning effort"
+						className={cn(
+							"bg-muted/85 border-border grid auto-cols-fr grid-flow-col rounded-md border p-0.5",
+							stackEffortRow ? "w-full" : "min-w-52 shrink-0",
+						)}
+					>
+						{efforts.map((option) => {
+							const active = effort === option.id;
+							const mode = knownModelMode(option.id);
+							return (
+								<button
+									key={option.id}
+									type="button"
+									role="radio"
+									aria-checked={active}
+									data-qa-id={`kilo-model-selector-effort-option-${option.id}`}
+									className={cn(
+										"flex h-6 cursor-pointer items-center justify-center gap-1 rounded-[5px] px-1.5 text-[11.5px] whitespace-nowrap transition-all outline-none",
+										active
+											? "bg-card text-foreground font-semibold shadow-xs"
+											: "text-muted-foreground hover:text-foreground font-medium",
+									)}
+									onClick={() => setEffort(option.id)}
+								>
+									{mode ? (
+										<ModeGlyph icon={mode.icon} />
+									) : (
+										<EffortSignalBars level={effortBarsLevel(option.id, efforts)} />
+									)}
+									<span>{option.name}</span>
+								</button>
+							);
+						})}
+					</div>
+				) : (
+					<div className="border-border text-muted-foreground flex h-7 min-w-52 shrink-0 items-center justify-center rounded-md border border-dashed text-[11.5px]">
+						Fixed reasoning
+					</div>
+				)}
+			</div>
+		</div>
 	);
 };
 
@@ -1062,7 +1621,7 @@ function GatewaySignInItem({ onSignIn }: { onSignIn: () => void }) {
 				setOpen(false);
 				onSignIn();
 			}}
-			className="group/model-item items-start gap-2 rounded-md py-1 ps-1.5 pe-1.5 [&>svg:last-child]:hidden"
+			className="group/model-item items-start gap-2 rounded-md py-1.5 ps-2 pe-2 [&>svg:last-child]:hidden"
 		>
 			<span className="flex h-5 shrink-0 items-center [&_svg]:size-3.5">
 				<ProviderIcon provider="kilo" variant="color" size={14} fallbackLabel="Kilo" />
@@ -1071,7 +1630,7 @@ function GatewaySignInItem({ onSignIn }: { onSignIn: () => void }) {
 				<span className="truncate font-medium">Connect to Kilo</span>
 				<span className="text-muted-foreground truncate text-xs">Use your models and credits</span>
 			</span>
-			<span className="mt-0.5 flex size-6 shrink-0 items-center justify-center">
+			<span className="mt-0.5 flex size-5 shrink-0 items-center justify-center">
 				<ArrowRightIcon className="text-muted-foreground size-3.5" />
 			</span>
 		</CommandItem>
@@ -1079,59 +1638,24 @@ function GatewaySignInItem({ onSignIn }: { onSignIn: () => void }) {
 }
 
 const MODEL_CATALOG_SKELETON_ROWS = 5;
-const MODEL_CATALOG_SKELETON_RAIL_SLOTS = 4;
 const MODEL_LIST_SKELETON_NAME_WIDTHS = ["7.5rem", "9rem", "6.5rem", "8.25rem", "7rem"] as const;
-const MODEL_LIST_SKELETON_DESC_WIDTHS = [
-	"5.5rem",
-	"6.25rem",
-	"4.75rem",
-	"5.75rem",
-	"5rem",
-] as const;
 
-const ProviderRailSkeleton: FC = () => {
-	return (
-		<div className="bg-background/40 w-11 shrink-0" aria-hidden>
-			<div className="relative flex min-h-full flex-col gap-1 p-1">
-				<div className="bg-foreground/5 flex aspect-square w-full items-center justify-center rounded-md">
-					<Skeleton className="size-5 rounded-sm" />
-				</div>
-				<div className="border-b" />
-				{Array.from({ length: MODEL_CATALOG_SKELETON_RAIL_SLOTS }, (_, index) => (
-					<div
-						key={index}
-						className="flex aspect-square w-full items-center justify-center rounded-md"
-					>
-						<Skeleton className="size-5 rounded-sm" />
-					</div>
-				))}
+const ModelListSkeleton: FC = () => (
+	<div className="scroll-fade max-h-56 space-y-1 overflow-hidden px-2 py-2" aria-hidden>
+		{Array.from({ length: MODEL_CATALOG_SKELETON_ROWS }, (_, index) => (
+			<div key={index} className="flex h-8 items-center gap-2 rounded-md px-2">
+				<Skeleton className="size-3.5 shrink-0 rounded-sm" />
+				<Skeleton className="h-3.5" style={{ width: MODEL_LIST_SKELETON_NAME_WIDTHS[index] }} />
+				<Skeleton className="ml-auto size-3.5 shrink-0 rounded-sm" />
 			</div>
-		</div>
-	);
-};
-
-const ModelListSkeleton: FC = () => {
-	return (
-		<div className="scroll-fade max-h-52 space-y-0.5 overflow-hidden px-1 py-1" aria-hidden>
-			{Array.from({ length: MODEL_CATALOG_SKELETON_ROWS }, (_, index) => (
-				<div key={index} className="flex items-start gap-2 rounded-md px-2 py-2">
-					<span className="flex h-5 shrink-0 items-center">
-						<Skeleton className="size-3.5 rounded-sm" />
-					</span>
-					<span className="flex min-w-0 flex-1 flex-col gap-1.5">
-						<Skeleton className="h-3.5" style={{ width: MODEL_LIST_SKELETON_NAME_WIDTHS[index] }} />
-						<Skeleton className="h-3" style={{ width: MODEL_LIST_SKELETON_DESC_WIDTHS[index] }} />
-					</span>
-					<Skeleton className="mt-0.5 size-3.5 shrink-0 rounded-sm" />
-				</div>
-			))}
-		</div>
-	);
-};
+		))}
+	</div>
+);
 
 interface CatalogListProps {
 	models: readonly KiloCatalogModel[];
 	currentModelId: string | undefined;
+	modeIndex: ModelModeIndex;
 	favoriteIds: ReadonlySet<string>;
 	showProviderIcons: boolean;
 	showSignInItem: boolean;
@@ -1139,6 +1663,7 @@ interface CatalogListProps {
 	emptyContent: ReactNode;
 	scrollToHighlightedRef: MutableRefObject<(id: string) => void>;
 	isListScrollingRef: MutableRefObject<boolean>;
+	onCommitModel: () => void;
 	onToggleFavorite: (model: KiloCatalogModel) => void;
 }
 
@@ -1154,7 +1679,6 @@ function catalogListEntries(
 		: models.map((model) => ({ kind: "model", model }));
 }
 
-/** The catalog's rows, with section headings when it has sections. */
 const VirtualizedCatalogList: FC<
 	CatalogListProps & { sections?: readonly CatalogModelSection[] | undefined }
 > = ({ sections, ...props }) => (
@@ -1167,6 +1691,7 @@ const VirtualizedCatalogRows: FC<
 	models,
 	listEntries,
 	currentModelId,
+	modeIndex,
 	favoriteIds,
 	showProviderIcons,
 	showSignInItem,
@@ -1174,11 +1699,14 @@ const VirtualizedCatalogRows: FC<
 	emptyContent,
 	scrollToHighlightedRef,
 	isListScrollingRef,
+	onCommitModel,
 	onToggleFavorite,
 }) => {
 	"use no memo";
 	// TanStack's useVirtualizer mutates one instance in place, so memoizing its readers would show stale rows.
 	const listRef = useRef<HTMLDivElement>(null);
+	const [infoCardHandle] = useState(() => createHoverCardHandle<KiloCatalogModel>());
+	const infoCardActionsRef = useRef<HoverCardActions>(null);
 	// This component opts out of React Compiler with "use no memo" above.
 	// react-doctor-disable-next-line react-hooks-js/incompatible-library
 	const virtualizer = useVirtualizer({
@@ -1186,10 +1714,8 @@ const VirtualizedCatalogRows: FC<
 		getScrollElement: () => listRef.current,
 		estimateSize: (index) => {
 			const entry = listEntries[index];
-			if (entry?.kind === "section") return index === 0 ? 24 : 28;
-			return entry && showsCostIndicator(entry.model)
-				? MODEL_ROW_WITH_COST_ESTIMATE_PX
-				: MODEL_ROW_ESTIMATE_PX;
+			if (entry?.kind === "section") return index === 0 ? 28 : 32;
+			return MODEL_ROW_ESTIMATE_PX;
 		},
 		overscan: MODEL_LIST_OVERSCAN,
 		getItemKey: (index) => {
@@ -1199,10 +1725,10 @@ const VirtualizedCatalogRows: FC<
 		},
 		onChange: (instance) => {
 			isListScrollingRef.current = instance.isScrolling;
+			if (instance.isScrolling) infoCardActionsRef.current?.close();
 		},
 	});
 
-	// Only keyboard handlers call this, after commit, so the committed rows are the ones to scroll.
 	useLayoutEffect(() => {
 		scrollToHighlightedRef.current = (id) => {
 			if (id === SIGN_IN_ITEM_ID) {
@@ -1221,106 +1747,106 @@ const VirtualizedCatalogRows: FC<
 	const virtualItems = virtualizer.getVirtualItems();
 
 	return (
-		<ModelSelectorList
-			ref={listRef}
-			showScrollbar
-			className={cn(
-				"scroll-fade-y min-h-0 flex-1 px-1 py-1",
-				models.length === 0 && "[&_[cmdk-list-sizer]]:h-full",
-			)}
-			data-qa-id="kilo-model-selector-list"
-			onScroll={() => {
-				isListScrollingRef.current = true;
-			}}
-		>
-			{showSignInItem ? <GatewaySignInItem onSignIn={onSignIn} /> : null}
-			{models.length === 0 ? (
-				<ModelSelectorEmpty className="flex h-full items-center justify-center p-0">
-					{emptyContent}
-				</ModelSelectorEmpty>
-			) : null}
-			{models.length > 0 ? (
-				<div
-					className="relative w-full"
-					style={{ height: virtualizer.getTotalSize() }}
-					data-qa-id="kilo-model-selector-virtual-list"
-				>
-					{virtualItems.map((virtualRow) => {
-						const entry = listEntries[virtualRow.index];
-						if (!entry) {
-							return null;
-						}
-						if (entry.kind === "section") {
+		<>
+			<ModelSelectorList
+				ref={listRef}
+				showScrollbar
+				className={cn(
+					"scroll-fade-y min-h-0 flex-1 px-1.5 py-1.5",
+					models.length === 0 && "[&_[cmdk-list-sizer]]:h-full",
+				)}
+				data-qa-id="kilo-model-selector-list"
+				onScroll={() => {
+					isListScrollingRef.current = true;
+					infoCardActionsRef.current?.close();
+				}}
+			>
+				{showSignInItem ? <GatewaySignInItem onSignIn={onSignIn} /> : null}
+				{models.length === 0 ? (
+					<ModelSelectorEmpty className="flex h-full items-center justify-center p-0">
+						{emptyContent}
+					</ModelSelectorEmpty>
+				) : null}
+				{models.length > 0 ? (
+					<div
+						className="relative w-full"
+						style={{ height: virtualizer.getTotalSize() }}
+						data-qa-id="kilo-model-selector-virtual-list"
+					>
+						{virtualItems.map((virtualRow) => {
+							const entry = listEntries[virtualRow.index];
+							if (!entry) return null;
+							if (entry.kind === "section") {
+								return (
+									<div
+										key={`section:${entry.id}`}
+										data-index={virtualRow.index}
+										ref={virtualizer.measureElement}
+										className="absolute top-0 left-0 w-full"
+										style={{ transform: `translateY(${virtualRow.start}px)` }}
+									>
+										<h3
+											className={cn(
+												"text-muted-foreground px-2 py-1.5 text-xs font-medium",
+												virtualRow.index > 0 && "pt-2.5",
+											)}
+											data-qa-id={`kilo-model-section-${entry.id}`}
+										>
+											{entry.label}
+										</h3>
+									</div>
+								);
+							}
+							const model = entry.model;
 							return (
 								<div
-									key={`section:${entry.id}`}
+									key={model.id}
 									data-index={virtualRow.index}
 									ref={virtualizer.measureElement}
 									className="absolute top-0 left-0 w-full"
 									style={{ transform: `translateY(${virtualRow.start}px)` }}
 								>
-									<h3
-										className={cn(
-											// Same inset and type as CommandGroup headings, so labels line up with items.
-											"text-muted-foreground px-1.5 pb-1 text-xs font-medium",
-											virtualRow.index === 0 ? "pt-1" : "pt-2",
-										)}
-										data-qa-id={`kilo-model-section-${entry.id}`}
-									>
-										{entry.label}
-									</h3>
+									<CatalogModelItem
+										model={model}
+										isCurrent={model.id === currentModelId}
+										modeFamily={modeIndex.familyByModelId.get(model.id)}
+										isFavorite={favoriteIds.has(model.id)}
+										showProviderIcon={showProviderIcons}
+										tooltipsDisabled={virtualizer.isScrolling}
+										infoCardHandle={infoCardHandle}
+										onDoubleClick={onCommitModel}
+										onToggleFavorite={() => onToggleFavorite(model)}
+									/>
 								</div>
 							);
-						}
-						const model = entry.model;
-						return (
-							<div
-								key={model.id}
-								data-index={virtualRow.index}
-								ref={virtualizer.measureElement}
-								className="absolute top-0 left-0 w-full"
-								style={{ transform: `translateY(${virtualRow.start}px)` }}
-							>
-								<CatalogModelItem
-									model={model}
-									isCurrent={model.id === currentModelId}
-									isFavorite={favoriteIds.has(model.id)}
-									showProviderIcon={showProviderIcons}
-									tooltipsDisabled={virtualizer.isScrolling}
-									onToggleFavorite={() => {
-										onToggleFavorite(model);
-									}}
-								/>
-							</div>
-						);
-					})}
-				</div>
-			) : null}
-		</ModelSelectorList>
+						})}
+					</div>
+				) : null}
+			</ModelSelectorList>
+			<ModelInfoHoverCard handle={infoCardHandle} actionsRef={infoCardActionsRef} />
+		</>
 	);
 };
 
-const LocalModelServerEmptyState: FC<{ onAddModel: () => void }> = ({ onAddModel }) => {
-	return (
-		<Empty>
-			<EmptyHeader>
-				<EmptyMedia variant="icon">
-					<ServerIcon aria-hidden="true" />
-				</EmptyMedia>
-				<EmptyTitle>Run AI on your device</EmptyTitle>
-				<EmptyDescription>
-					Private local inference that keeps your prompts, outputs, and data under your control.
-				</EmptyDescription>
-			</EmptyHeader>
-			<EmptyContent>
-				<Button type="button" size="sm" onClick={onAddModel}>
-					<PlusIcon data-icon="inline-start" aria-hidden="true" />
-					Add a local model
-				</Button>
-			</EmptyContent>
-		</Empty>
-	);
-};
+const LocalModelServerEmptyState: FC<{ onAddModel: () => void }> = ({ onAddModel }) => (
+	<Empty className="py-4">
+		<EmptyHeader>
+			<EmptyMedia variant="icon">
+				<ServerIcon aria-hidden="true" />
+			</EmptyMedia>
+			<EmptyTitle>Run AI on your device</EmptyTitle>
+			<EmptyDescription>
+				Private local inference that keeps your prompts, outputs, and data under your control.
+			</EmptyDescription>
+		</EmptyHeader>
+		<EmptyContent>
+			<Button type="button" size="sm" onClick={onAddModel}>
+				<PlusIcon data-icon="inline-start" aria-hidden="true" />
+				Add a local model
+			</Button>
+		</EmptyContent>
+	</Empty>
+);
 
 const LocalModelServerSettingsButton: FC<{ onClick: () => void }> = ({ onClick }) => {
 	const label = "Server settings";
@@ -1331,14 +1857,11 @@ const LocalModelServerSettingsButton: FC<{ onClick: () => void }> = ({ onClick }
 					<Button
 						type="button"
 						variant="ghost"
-						size="sm"
+						size="icon-xs"
 						aria-label={label}
 						data-qa-id="kilo-local-model-settings"
-						className="px-2"
 						onClick={onClick}
-						onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
-							event.stopPropagation();
-						}}
+						onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => event.stopPropagation()}
 					/>
 				}
 			>
@@ -1349,166 +1872,7 @@ const LocalModelServerSettingsButton: FC<{ onClick: () => void }> = ({ onClick }
 	);
 };
 
-const ProviderRail: FC<{
-	providers: readonly KiloProviderGroup[];
-	selectedRail: RailSelection | undefined;
-	onSelectRail: (rail: RailSelection) => void;
-	/** A model source's provider: selectable before Kilo connects it. */
-	sourceProviderId?: string | undefined;
-}> = ({ providers, selectedRail, onSelectRail, sourceProviderId }) => {
-	const scrollRef = useRef<HTMLDivElement>(null);
-	const { edges: scrollHints, update: updateScrollHints } = useScrollEdges(scrollRef);
-	const scrollProviders = (direction: -1 | 1) => {
-		const viewport = scrollRef.current;
-		if (!viewport) return;
-		viewport.scrollBy({
-			top: direction * Math.max(viewport.clientHeight - 40, 40),
-			behavior: "smooth",
-		});
-	};
-
-	return (
-		<div className="bg-background/40 relative w-11 shrink-0 overflow-hidden">
-			<div
-				ref={scrollRef}
-				className="no-scrollbar scroll-fade-y h-full overflow-y-auto overscroll-contain"
-				data-qa-id="kilo-model-selector-rail"
-				onScroll={updateScrollHints}
-			>
-				<div className="relative flex min-h-full flex-col gap-1 p-1">
-					<RailButton
-						label="Favorites"
-						selected={selectedRail === "favorites"}
-						onSelect={() => {
-							onSelectRail("favorites");
-						}}
-						data-qa-id="kilo-model-selector-rail-favorites"
-					>
-						<StarIcon className="size-5 shrink-0 fill-current" aria-hidden />
-					</RailButton>
-					<div className="border-b" aria-hidden />
-					{providers.map((provider) => {
-						const isSelected = provider.id === selectedRail;
-						const isLocalProvider = provider.id === sourceProviderId;
-						const isSelectable = provider.connected || isLocalProvider;
-						const label = provider.name;
-						return (
-							<RailButton
-								key={provider.id}
-								label={isSelectable ? label : `${label} — not connected`}
-								selected={isSelected}
-								disabled={!isSelectable}
-								onSelect={() => {
-									onSelectRail(provider.id);
-								}}
-								data-qa-id={`kilo-model-selector-rail-${provider.id}`}
-							>
-								<ProviderIcon
-									provider={provider.id}
-									variant={isSelected ? "color" : "mono"}
-									size={20}
-									fallbackLabel={label}
-									className="size-5"
-								/>
-							</RailButton>
-						);
-					})}
-				</div>
-			</div>
-			{scrollHints.top ? (
-				<div
-					className="absolute inset-x-0 top-0 z-10 h-6"
-					data-qa-id="kilo-model-selector-rail-more-above"
-				>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon-xs"
-						// Same edge strip as the chat tab strip's scroll arrows, filled with
-						// the rail's own surface (background/40 over the popover).
-						className="size-full rounded-none border-0 bg-[color-mix(in_oklab,var(--background)_40%,var(--popover))] hover:bg-[color-mix(in_oklab,var(--background)_40%,var(--popover))] active:not-aria-[haspopup]:translate-y-0"
-						aria-label="Scroll providers up"
-						onClick={() => scrollProviders(-1)}
-						onKeyDown={(event) => event.stopPropagation()}
-					>
-						<ChevronUpIcon className="size-4" aria-hidden="true" />
-					</Button>
-				</div>
-			) : null}
-			{scrollHints.bottom ? (
-				<div
-					className="absolute inset-x-0 bottom-0 z-10 h-6"
-					data-qa-id="kilo-model-selector-rail-more-below"
-				>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon-xs"
-						// Same edge strip as the chat tab strip's scroll arrows, filled with
-						// the rail's own surface (background/40 over the popover).
-						className="size-full rounded-none border-0 bg-[color-mix(in_oklab,var(--background)_40%,var(--popover))] hover:bg-[color-mix(in_oklab,var(--background)_40%,var(--popover))] active:not-aria-[haspopup]:translate-y-0"
-						aria-label="Scroll providers down"
-						onClick={() => scrollProviders(1)}
-						onKeyDown={(event) => event.stopPropagation()}
-					>
-						<ChevronDownIcon className="size-4" aria-hidden="true" />
-					</Button>
-				</div>
-			) : null}
-		</div>
-	);
-};
-
-const RailButton: FC<{
-	label: string;
-	selected: boolean;
-	disabled?: boolean;
-	onSelect: () => void;
-	children: ReactNode;
-	"data-qa-id"?: string;
-}> = ({ label, selected, disabled = false, onSelect, children, "data-qa-id": qaId }) => {
-	return (
-		<Tooltip>
-			<TooltipTrigger
-				render={
-					<button
-						type="button"
-						aria-label={label}
-						aria-pressed={selected}
-						disabled={disabled}
-						data-qa-id={qaId}
-						className={cn(
-							"relative isolate flex aspect-square w-full cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none",
-							selected && "bg-muted text-primary-soft-foreground",
-							disabled && "cursor-not-allowed opacity-50 hover:bg-transparent",
-						)}
-						onClick={() => {
-							if (!disabled) {
-								onSelect();
-							}
-						}}
-						onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
-							// Let ↑/↓ bubble to cmdk so the model list stays keyboard-navigable
-							// when focus is on the rail. Block other keys (Enter) so they don't
-							// also select the highlighted model.
-							if (isListNavigationKey(event.key)) {
-								return;
-							}
-							event.stopPropagation();
-						}}
-					>
-						{children}
-					</button>
-				}
-			/>
-			<TooltipContent side="left" sideOffset={8}>
-				{label}
-			</TooltipContent>
-		</Tooltip>
-	);
-};
-
-const MODEL_BADGE_CLASS = "h-4.5 px-1.5 text-[10px] font-semibold tracking-wide uppercase";
+const MODEL_BADGE_CLASS = "h-4 px-1.5 text-[9.5px] font-semibold tracking-wide uppercase";
 
 function isFreeCatalogModel(model: KiloCatalogModel): boolean {
 	return model.isFree === true || model.details?.isFree === true;
@@ -1519,20 +1883,12 @@ function showsFreeLabel(model: KiloCatalogModel): boolean {
 	return isFreeCatalogModel(model) && model.hasByok !== true;
 }
 
-/** Rows with a second line (cost or Free) top-align the provider icon. */
-function hasSecondaryLine(model: KiloCatalogModel): boolean {
-	return showsCostIndicator(model) || showsFreeLabel(model);
-}
-
-/**
- * BYOK badge and data-training marker next to the model name; the marker
- * follows the free flag independently of BYOK.
- */
 const ModelNameBadges: FC<{ model: KiloCatalogModel; disabled: boolean }> = ({
 	model,
 	disabled,
 }) => {
 	const isFree = isFreeCatalogModel(model);
+	const showsFree = showsFreeLabel(model);
 	const hasByok = model.hasByok === true;
 	if (!isFree && !hasByok) return null;
 	return (
@@ -1549,6 +1905,14 @@ const ModelNameBadges: FC<{ model: KiloCatalogModel; disabled: boolean }> = ({
 					BYOK
 				</Badge>
 			) : null}
+			{showsFree ? (
+				<span
+					className="bg-success/15 text-success inline-flex h-4 items-center rounded px-1.5 text-[9.5px] font-semibold tracking-wide uppercase"
+					data-qa-id={`kilo-model-free-label-${model.id}`}
+				>
+					Free
+				</span>
+			) : null}
 			{isFree ? (
 				<Tooltip disabled={disabled}>
 					<TooltipTrigger
@@ -1558,7 +1922,7 @@ const ModelNameBadges: FC<{ model: KiloCatalogModel; disabled: boolean }> = ({
 								aria-label="Data may be used for training."
 								data-qa-id={`kilo-model-data-training-${model.id}`}
 							>
-								<BookOpenCheckIcon className="size-3.5" aria-hidden="true" />
+								<BookOpenCheckIcon className="size-3" aria-hidden="true" />
 							</span>
 						}
 					/>
@@ -1572,66 +1936,96 @@ const ModelNameBadges: FC<{ model: KiloCatalogModel; disabled: boolean }> = ({
 const CatalogModelItem: FC<{
 	model: KiloCatalogModel;
 	isCurrent: boolean;
+	modeFamily?: ModelModeFamily | undefined;
 	isFavorite: boolean;
 	showProviderIcon: boolean;
 	tooltipsDisabled: boolean;
+	infoCardHandle: HoverCardHandle<KiloCatalogModel>;
+	onDoubleClick: () => void;
 	onToggleFavorite: () => void;
-}> = ({ model, isCurrent, isFavorite, showProviderIcon, tooltipsDisabled, onToggleFavorite }) => {
-	return (
+}> = ({
+	model,
+	isCurrent,
+	modeFamily,
+	isFavorite,
+	showProviderIcon,
+	tooltipsDisabled,
+	infoCardHandle,
+	onDoubleClick,
+	onToggleFavorite,
+}) => {
+	const alternateModes = modeFamily?.options.slice(1) ?? [];
+	const primaryAlternateMode = alternateModes[0];
+	const item = (
 		<ModelSelectorItem
 			model={model}
 			showCheck={false}
-			className="group/model-item"
+			closeOnSelect={false}
+			className={cn("group/model-item h-8 gap-2 px-2 py-0", isCurrent && "bg-primary/10")}
 			data-current={isCurrent || undefined}
 			data-auto-free={isFreeCatalogModel(model) ? "1" : undefined}
 			data-qa-id={`kilo-model-option-${model.id}`}
 			ref={suppressCmdkScrollIntoView}
+			onDoubleClick={onDoubleClick}
 		>
 			{showProviderIcon ? (
 				<span
-					className={cn(
-						"flex h-5 shrink-0 items-center [&_svg]:size-3.5",
-						// Two-line rows: keep the icon on the name line, not the centre.
-						hasSecondaryLine(model) && "self-start",
-					)}
+					className="flex size-3.5 shrink-0 items-center justify-center"
 					data-qa-id={`kilo-model-option-provider-${model.id}`}
 				>
 					<ProviderIcon
 						provider={model.providerID}
 						variant="color"
-						size={14}
+						size={13}
 						fallbackLabel={model.providerName ?? model.providerID}
 					/>
 				</span>
 			) : null}
-			<span className="flex min-w-0 flex-1 flex-col gap-0.5 pr-3">
-				<span className="flex min-w-0 items-center gap-1.5">
-					<span className="min-w-0 truncate text-sm leading-5 font-normal">{model.name}</span>
-					<ModelNameBadges model={model} disabled={tooltipsDisabled} />
-					{isCurrent ? (
-						<span className="text-primary-ink inline-flex shrink-0 items-center">
-							<CheckIcon className="size-3.5" aria-hidden="true" />
-							<span className="sr-only">Current model</span>
-						</span>
-					) : null}
+			<span className="flex min-w-0 flex-1 items-center gap-1.5">
+				<span
+					className={cn(
+						"truncate text-[12.5px] leading-5",
+						isCurrent ? "font-semibold" : "font-normal",
+					)}
+				>
+					{model.name}
 				</span>
-				{showsFreeLabel(model) ? (
-					<span
-						className="text-primary-ink self-start text-xs leading-4 font-medium"
-						data-qa-id={`kilo-model-free-label-${model.id}`}
-					>
-						Free
+				{isCurrent ? (
+					<span className="text-primary flex shrink-0 items-center justify-center">
+						<CheckIcon className="size-3.5" aria-hidden="true" />
+						<span className="sr-only">Current model</span>
 					</span>
-				) : showsCostIndicator(model) ? (
+				) : null}
+			</span>
+			<span className="flex shrink-0 items-center gap-1.5">
+				<ModelNameBadges model={model} disabled={tooltipsDisabled} />
+				{primaryAlternateMode?.icon ? (
+					<Tooltip disabled={tooltipsDisabled}>
+						<TooltipTrigger
+							render={
+								<span
+									className="text-muted-foreground inline-flex items-center"
+									aria-label={`Modes available: ${alternateModes.map((m) => m.label).join(", ")}`}
+									data-qa-id={`kilo-model-modes-${model.id}`}
+								>
+									<ModeGlyph icon={primaryAlternateMode.icon} />
+								</span>
+							}
+						/>
+						<TooltipContent side="top">
+							{alternateModes.length === 1
+								? `${primaryAlternateMode.label} mode available`
+								: `Modes: ${alternateModes.map((m) => m.label).join(", ")}`}
+						</TooltipContent>
+					</Tooltip>
+				) : null}
+				{showsCostIndicator(model) ? (
 					<ModelCostIndicator
 						tier={model.costTier}
 						modelId={model.id}
 						disabled={tooltipsDisabled}
 					/>
 				) : null}
-			</span>
-			<span className="flex shrink-0 items-center gap-1">
-				{model.providerID === KILO_PROVIDER_ID ? <ModelInfoPopover model={model} /> : null}
 				<Tooltip disabled={tooltipsDisabled}>
 					<TooltipTrigger
 						render={
@@ -1640,7 +2034,7 @@ const CatalogModelItem: FC<{
 								size="icon-xs"
 								variant="ghost"
 								className={cn(
-									"shrink-0 opacity-64 transition-opacity hover:opacity-100 group-hover/model-item:opacity-100",
+									"size-5 shrink-0 opacity-0 transition-opacity hover:opacity-100 group-hover/model-item:opacity-100 focus-visible:opacity-100",
 									isFavorite && "opacity-100",
 								)}
 								aria-label={isFavorite ? "Remove from favorites" : "Add to favorites"}
@@ -1651,9 +2045,7 @@ const CatalogModelItem: FC<{
 									onToggleFavorite();
 								}}
 								onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
-									if (isListNavigationKey(event.key)) {
-										return;
-									}
+									if (isListNavigationKey(event.key)) return;
 									event.stopPropagation();
 								}}
 								onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
@@ -1661,7 +2053,7 @@ const CatalogModelItem: FC<{
 								}}
 							>
 								<StarIcon
-									className={cn("size-3.5", isFavorite && "fill-current text-yellow-500")}
+									className={cn("size-3", isFavorite && "fill-current text-yellow-500")}
 									aria-hidden="true"
 								/>
 							</Button>
@@ -1673,6 +2065,20 @@ const CatalogModelItem: FC<{
 				</Tooltip>
 			</span>
 		</ModelSelectorItem>
+	);
+
+	if (model.providerID !== KILO_PROVIDER_ID) return item;
+
+	return (
+		<HoverCardTrigger
+			handle={infoCardHandle}
+			payload={model}
+			delay={MODEL_INFO_HOVER_OPEN_DELAY_MS}
+			closeDelay={MODEL_INFO_HOVER_CLOSE_DELAY_MS}
+			render={<div className="w-full" />}
+		>
+			{item}
+		</HoverCardTrigger>
 	);
 };
 
@@ -1733,18 +2139,30 @@ const EnkryptRiskIndicator: FC<{ value: number }> = ({ value }) => {
 	);
 };
 
-const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
+const ModelInfoHoverCard: FC<{
+	handle: HoverCardHandle<KiloCatalogModel>;
+	actionsRef: RefObject<HoverCardActions | null>;
+}> = ({ handle, actionsRef }) => (
+	<HoverCard handle={handle} actionsRef={actionsRef}>
+		{({ payload: model }) =>
+			model ? (
+				<HoverCardContent
+					side="right"
+					align="center"
+					sideOffset={10}
+					collisionAvoidance={MODEL_SELECTOR_COLLISION_AVOIDANCE}
+					className="max-h-[calc(100dvh-2rem)] w-80 gap-3.5 overflow-y-auto p-3"
+					data-qa-id={`kilo-model-info-card-${model.id}`}
+				>
+					<ModelInfoCardBody model={model} />
+				</HoverCardContent>
+			) : null
+		}
+	</HoverCard>
+);
+
+const ModelInfoCardBody: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 	const os = useDomainObject(KernelOs);
-	const [open, setOpen] = useState(false);
-	const triggerRef = useRef<HTMLButtonElement>(null);
-	useEffect(() => {
-		if (!open) return;
-		const list = triggerRef.current?.closest('[data-qa-id="kilo-model-selector-list"]');
-		if (!list) return;
-		const closeOnScroll = () => setOpen(false);
-		list.addEventListener("scroll", closeOnScroll, { passive: true });
-		return () => list.removeEventListener("scroll", closeOnScroll);
-	}, [open]);
 	const details = model.details;
 	const primaryMetric = primaryModelMetric(model);
 	const publisher = gatewayPublisherId(model);
@@ -1781,95 +2199,68 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 		: [];
 
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger
-				render={
-					<Button
-						ref={triggerRef}
-						type="button"
-						size="icon-xs"
-						variant="ghost"
-						aria-label={`Information about ${model.name}`}
-						data-qa-id={`kilo-model-info-${model.id}`}
-						onClick={(event: MouseEvent<HTMLButtonElement>) => event.stopPropagation()}
-						onPointerDown={(event: PointerEvent<HTMLButtonElement>) => event.stopPropagation()}
-						onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
-							if (!isListNavigationKey(event.key)) event.stopPropagation();
-						}}
+		<>
+			<div className="flex flex-col gap-1.5 text-sm">
+				<div className="flex items-center gap-2">
+					<span
+						className="inline-flex shrink-0"
+						data-qa-id={`kilo-model-info-logo-${model.id}`}
+						data-provider={logoProvider}
 					>
-						<InfoIcon className="size-3.5" aria-hidden="true" />
-					</Button>
-				}
-			/>
-			<PopoverContent
-				side="right"
-				align="center"
-				collisionAvoidance={MODEL_SELECTOR_COLLISION_AVOIDANCE}
-				className="max-h-[calc(100dvh-2rem)] w-80 gap-3.5 overflow-y-auto p-3"
-				data-qa-id={`kilo-model-info-popover-${model.id}`}
-			>
-				<PopoverHeader className="gap-2">
-					<div className="flex items-center gap-2">
-						<span
-							className="inline-flex shrink-0"
-							data-qa-id={`kilo-model-info-logo-${model.id}`}
-							data-provider={logoProvider}
-						>
-							<ProviderIcon
-								provider={logoProvider}
-								variant="color"
-								size={14}
-								fallback={<ProviderIcon provider="kilo" variant="color" size={14} />}
-							/>
-						</span>
-						<PopoverTitle className="min-w-0 truncate text-sm">{model.name}</PopoverTitle>
-					</div>
-					<PopoverDescription className="text-xs leading-normal">
-						{details?.description ?? model.description ?? "Model details are unavailable."}
-					</PopoverDescription>
-				</PopoverHeader>
+						<ProviderIcon
+							provider={logoProvider}
+							variant="color"
+							size={14}
+							fallback={<ProviderIcon provider="kilo" variant="color" size={14} />}
+						/>
+					</span>
+					<h4 className="min-w-0 truncate text-sm font-medium">{model.name}</h4>
+				</div>
+				<p className="text-muted-foreground text-xs leading-normal">
+					{details?.description ?? model.description ?? "Model details are unavailable."}
+				</p>
+			</div>
 
-				{primaryMetric ? (
-					<div className="flex items-center justify-between gap-3 text-xs">
-						<span className="text-muted-foreground text-xs">{primaryMetric.label}</span>
-						<span className="text-sm font-medium tabular-nums">{primaryMetric.value}</span>
-					</div>
-				) : !details ? (
-					<p className="text-muted-foreground text-xs">Detailed metrics are unavailable.</p>
-				) : null}
+			{primaryMetric ? (
+				<div className="flex items-center justify-between gap-3 text-xs">
+					<span className="text-muted-foreground text-xs">{primaryMetric.label}</span>
+					<span className="text-sm font-medium tabular-nums">{primaryMetric.value}</span>
+				</div>
+			) : !details ? (
+				<p className="text-muted-foreground text-xs">Detailed metrics are unavailable.</p>
+			) : null}
 
-				{details?.enkryptRiskScore !== undefined ? (
-					<div className="flex items-center justify-between gap-3">
-						<div className="flex flex-col gap-0">
-							<span className="text-muted-foreground text-xs">Enkrypt risk score</span>
-							<span className="text-muted-foreground text-2xs leading-3">Lower is safer</span>
+			{details?.enkryptRiskScore !== undefined ? (
+				<div className="flex items-center justify-between gap-3">
+					<div className="flex flex-col gap-0">
+						<span className="text-muted-foreground text-xs">Enkrypt risk score</span>
+						<span className="text-muted-foreground text-2xs leading-3">Lower is safer</span>
+					</div>
+					<EnkryptRiskIndicator value={details.enkryptRiskScore} />
+				</div>
+			) : null}
+
+			{facts.length > 0 ? (
+				<dl className="grid grid-cols-2 gap-x-5 gap-y-3">
+					{facts.map((fact) => (
+						<div key={fact.label} className="flex min-w-0 flex-col gap-0.5">
+							<dt className="text-muted-foreground text-2xs">{fact.label}</dt>
+							<dd className="text-xs font-medium tabular-nums">{fact.value}</dd>
 						</div>
-						<EnkryptRiskIndicator value={details.enkryptRiskScore} />
-					</div>
-				) : null}
+					))}
+				</dl>
+			) : null}
 
-				{facts.length > 0 ? (
-					<dl className="grid grid-cols-2 gap-x-5 gap-y-3">
-						{facts.map((fact) => (
-							<div key={fact.label} className="flex min-w-0 flex-col gap-0.5">
-								<dt className="text-muted-foreground text-2xs">{fact.label}</dt>
-								<dd className="text-xs font-medium tabular-nums">{fact.value}</dd>
-							</div>
-						))}
-					</dl>
-				) : null}
-
-				{modelPageUrl ? (
-					<ExternalLink
-						href={modelPageUrl}
-						onOpen={(url) => void os?.methods.openExternal({ url }).catch(() => undefined)}
-						className={buttonVariants({ variant: "ghost", size: "xs", className: "ml-auto" })}
-					>
-						View on Kilo <ArrowRightIcon data-icon="inline-end" />
-					</ExternalLink>
-				) : null}
-			</PopoverContent>
-		</Popover>
+			{modelPageUrl ? (
+				<ExternalLink
+					href={modelPageUrl}
+					onOpen={(url) => void os?.methods.openExternal({ url }).catch(() => undefined)}
+					className={buttonVariants({ variant: "ghost", size: "xs", className: "ml-auto" })}
+				>
+					View on Kilo <ArrowRightIcon data-icon="inline-end" />
+				</ExternalLink>
+			) : null}
+		</>
 	);
 };
 
@@ -1884,7 +2275,7 @@ const ModelCostIndicator: FC<{ tier: ModelCostTier; modelId: string; disabled: b
 			<TooltipTrigger
 				render={
 					<span
-						className="text-muted-foreground inline-flex items-center self-start text-xs leading-4 font-normal"
+						className="text-muted-foreground font-mono text-[11px] tracking-tighter"
 						aria-label={indicator.tooltip}
 						data-qa-id={`kilo-model-cost-${modelId}`}
 					>

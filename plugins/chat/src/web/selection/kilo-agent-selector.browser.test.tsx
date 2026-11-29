@@ -1,11 +1,15 @@
-import { cleanup, render } from "@testing-library/react";
+import { cleanup } from "@testing-library/react";
 import { BotIcon, HammerIcon } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
 
+import { definePlugin } from "@kilo-desktop/kernel";
+
+import { AutoApprove } from "../../contracts";
+import { activateAutoApprove } from "../../main/auto-approve";
+import { renderInKernel, SIGNED_IN } from "../../test/kernel-harness";
+import { ComposerActionView } from "../composer/composer-actions";
 import { ChatAgentSelectionProvider } from "./ChatAgentSelectionContext";
 import type { KiloAgentCatalog } from "./agent-catalog";
-import { ComposerActionView } from "../composer/composer-actions";
 import { agentAction } from "./kilo-agent-selector";
 
 const CONTEXT = {
@@ -25,9 +29,9 @@ afterEach(() => {
 });
 
 describe("KiloAgentSelector", () => {
-	it("keeps the optimistic menu interactive while the catalog loads behind the scenes", async () => {
+	it("keeps the optimistic popover interactive while the catalog loads behind the scenes", async () => {
 		const setAgent = vi.fn();
-		const { baseElement } = render(
+		const { screen } = await renderInKernel(
 			<ChatAgentSelectionProvider
 				value={{
 					agent: "code",
@@ -39,8 +43,8 @@ describe("KiloAgentSelector", () => {
 			>
 				<KiloAgentSelector />
 			</ChatAgentSelectionProvider>,
+			{ core: { account: SIGNED_IN } },
 		);
-		const screen = page.elementLocator(baseElement);
 		const trigger = screen.getByTestId("kilo-agent-selector-trigger");
 
 		await expect.element(trigger).toBeVisible();
@@ -58,15 +62,21 @@ describe("KiloAgentSelector", () => {
 		await expect.element(screen.getByTestId("kilo-agent-selector-content")).not.toBeInTheDocument();
 	});
 
-	it("renders a custom agent in the dropdown and selects it on click", async () => {
+	it("renders a custom agent in the popover and selects it on click", async () => {
 		const setAgent = vi.fn();
 		const catalogWithCustom: KiloAgentCatalog = {
 			agents: [
 				{ name: "code", displayName: "Code", icon: HammerIcon },
-				{ name: "docs-writer", displayName: "Docs Writer", icon: BotIcon, color: "#8b5cf6" },
+				{
+					name: "docs-writer",
+					displayName: "Docs Writer",
+					description: "Draft and refine documentation",
+					icon: BotIcon,
+					color: "#8b5cf6",
+				},
 			],
 		};
-		const { baseElement } = render(
+		const { screen } = await renderInKernel(
 			<ChatAgentSelectionProvider
 				value={{
 					agent: "code",
@@ -78,8 +88,8 @@ describe("KiloAgentSelector", () => {
 			>
 				<KiloAgentSelector />
 			</ChatAgentSelectionProvider>,
+			{ core: { account: SIGNED_IN } },
 		);
-		const screen = page.elementLocator(baseElement);
 		const trigger = screen.getByTestId("kilo-agent-selector-trigger");
 
 		await trigger.click();
@@ -87,11 +97,49 @@ describe("KiloAgentSelector", () => {
 
 		const customItem = screen.getByTestId("kilo-agent-selector-item-docs-writer");
 		await expect.element(customItem).toBeVisible();
-		await expect.element(customItem).toHaveTextContent("Docs Writer");
+		await expect.element(customItem.getByText("Docs Writer")).toBeVisible();
+		await expect.element(customItem.getByText("Draft and refine documentation")).toBeVisible();
 
 		await customItem.click();
 		expect(setAgent).toHaveBeenCalled();
 		expect(setAgent.mock.calls[0]?.[0]).toBe("docs-writer");
 		await expect.element(screen.getByTestId("kilo-agent-selector-content")).not.toBeInTheDocument();
+	});
+
+	it("toggles approval mode inline from the capsule and from the agent popover dock", async () => {
+		const host = await renderInKernel(
+			<ChatAgentSelectionProvider
+				value={{
+					agent: "code",
+					setAgent: () => undefined,
+					catalog: undefined,
+					isCatalogPending: true,
+					isCatalogError: false,
+				}}
+			>
+				<KiloAgentSelector />
+			</ChatAgentSelectionProvider>,
+			{
+				core: { account: SIGNED_IN },
+				chatMain: definePlugin({ activate: (sdk) => activateAutoApprove(sdk) }),
+			},
+		);
+
+		await vi.waitFor(() =>
+			expect(host.renderer.sdkFor("kilo.chat").domainObjects.get(AutoApprove)).not.toBeNull(),
+		);
+		const autoApprove = host.renderer.sdkFor("kilo.chat").domainObjects.get(AutoApprove)!;
+
+		const approvalTrigger = host.screen.getByTestId("kilo-approval-selector-trigger");
+		await expect.element(approvalTrigger).toHaveTextContent("Manual");
+		await approvalTrigger.click();
+		await expect.poll(() => autoApprove.getState().mode).toBe("auto");
+		await expect.element(approvalTrigger).toHaveTextContent("Auto");
+
+		await host.screen.getByTestId("kilo-agent-selector-trigger").click();
+		await expect.element(host.screen.getByTestId("kilo-approval-selector-content")).toBeVisible();
+		await host.screen.getByTestId("kilo-approval-selector-item-manual").click();
+		await expect.poll(() => autoApprove.getState().mode).toBe("manual");
+		await expect.element(approvalTrigger).toHaveTextContent("Manual");
 	});
 });

@@ -253,23 +253,16 @@
 				{
 					"id": "agent",
 					"slot": "toolbar",
-					"kind": "menu",
+					"kind": "view",
 					"title": "Agent",
 					"priority": 300
 				},
 				{
 					"id": "model",
 					"slot": "toolbar",
-					"kind": "popover",
+					"kind": "view",
 					"title": "Model",
 					"priority": 200
-				},
-				{
-					"id": "approval",
-					"slot": "toolbar-end",
-					"kind": "menu",
-					"title": "Approval mode",
-					"priority": 100
 				},
 				{
 					"id": "unavailable-folders",

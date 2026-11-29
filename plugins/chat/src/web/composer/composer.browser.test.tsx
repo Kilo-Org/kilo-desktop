@@ -167,10 +167,13 @@ describe("the composer's pickers", () => {
 	it("switches the approval mode for every chat", async () => {
 		const host = await renderChat();
 		await page.getByTestId("kilo-approval-selector-trigger").click();
-		await page.getByTestId("kilo-approval-selector-item-auto").click();
 
 		const autoApprove = host.host.main.kernelSdk.domainObjects.get(AutoApprove)!;
 		await expect.poll(() => autoApprove.getState().mode).toBe("auto");
+
+		await page.getByTestId("kilo-agent-selector-trigger").click();
+		await page.getByTestId("kilo-approval-selector-item-manual").click();
+		await expect.poll(() => autoApprove.getState().mode).toBe("manual");
 	});
 });
 

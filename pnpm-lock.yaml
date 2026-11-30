@@ -1351,8 +1351,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
       '@kilocode/sdk':
-        specifier: 7.8.31
-        version: 7.8.31
+        specifier: 7.8.40
+        version: 7.8.40
       '@lexical/history':
         specifier: ^0.53.0
         version: 0.53.0(typescript@7.0.2)
@@ -1460,8 +1460,8 @@ importers:
   plugins/chat/opencode-sdk-compat:
     dependencies:
       '@kilocode/sdk':
-        specifier: 7.8.31
-        version: 7.8.31
+        specifier: 7.8.40
+        version: 7.8.40
     devDependencies:
       typescript:
         specifier: 'catalog:'
@@ -1473,8 +1473,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/kernel
       '@kilocode/sdk':
-        specifier: 7.8.31
-        version: 7.8.31
+        specifier: 7.8.40
+        version: 7.8.40
       '@launchdarkly/node-client-sdk':
         specifier: ^4.4.4
         version: 4.4.4
@@ -3474,8 +3474,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@kilocode/sdk@7.8.31':
-    resolution: {integrity: sha512-L51g9fdjQwYZj+FhBK6fU5BHXGKL6cMs4o5IzMRhzqQjoq1+0FZVfgGdzIZo6FERbZLFNObQFtkyHNr9wOWk/w==}
+  '@kilocode/sdk@7.8.40':
+    resolution: {integrity: sha512-8/bGG/bllVCDk9nUYH9AYPslznCcqcQKTwD/iait3zEj791IhwHVERhdHO2lTDMJTP4UJGvAcbMpnW0J8vqA8A==}
 
   '@koromix/koffi-android-arm64@3.3.8':
     resolution: {integrity: sha512-Y0lt2JexRGXlg1PxFuegfi5p6bIcLMj7Mig0WapZRKEM3Yv2L9J3Ej4XHPYMsB0TRNttBRHiliaJOH6EedEIXg==}
@@ -11276,7 +11276,7 @@ snapshots:
   '@kilocode/cli-windows-x64-baseline@7.8.40':
     optional: true
 
-  '@kilocode/sdk@7.8.31':
+  '@kilocode/sdk@7.8.40':
     dependencies:
       cross-spawn: 7.0.6
 

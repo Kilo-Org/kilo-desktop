@@ -40,7 +40,7 @@
 	},
 	"devDependencies": {
 		"@modelcontextprotocol/client": "^2.0.0",
-		"@types/lodash": "^4.17.20",
+		"@types/lodash": "^4.17.28",
 		"@types/node": "^26.0.0",
 		"@types/react": "^19.2.17",
 		"@vitest/coverage-v8": "catalog:",

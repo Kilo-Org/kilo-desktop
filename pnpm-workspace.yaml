@@ -6,6 +6,7 @@ packages:
   - examples/*
   - plugins/chat/opencode-sdk-compat
   - e2e
+  - e2e/vendor/playwright-utils
 
 catalog:
   "@pierre/diffs": 1.6.4
@@ -90,7 +91,6 @@ allowBuilds:
   macos-alias: true
   # Copies its shipped prebuild into build/Release.
   "@github/keytar": true
-  "@anaconda/playwright-utils": false
   unrs-resolver: false
   # Optional native addon pulled in transitively by @vscode/proxy-agent. We
   # never load it (addCertificatesV2 → false), so skip its native build.

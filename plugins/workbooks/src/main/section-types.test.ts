@@ -134,6 +134,7 @@ describe("section types", () => {
 
 		expect(state().types.map((type) => [type.id, type.source])).toEqual([
 			["goal", "kilo.workbooks/goal"],
+			["guide", "kilo.workbooks/guide"],
 			["plan", "kilo.workbooks/plan"],
 			["handoff", "kilo.workbooks/handoff"],
 			["activity", "kilo.workbooks/activity"],

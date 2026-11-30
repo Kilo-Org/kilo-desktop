@@ -2,6 +2,7 @@ import type { SectionTypeDefinition } from "../../contracts";
 import { activity } from "./activity";
 import { changeLog } from "./change-log";
 import { goal } from "./goal";
+import { guide } from "./guide";
 import { handoff } from "./handoff";
 import { log } from "./log";
 import { notes } from "./notes";
@@ -17,6 +18,7 @@ import { todo } from "./todo";
  */
 export const BUILT_IN_SECTION_TYPES: Readonly<Record<string, SectionTypeDefinition>> = {
 	goal,
+	guide,
 	plan,
 	handoff,
 	activity,

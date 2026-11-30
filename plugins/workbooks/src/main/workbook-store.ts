@@ -2,6 +2,8 @@ import { KernelError, mainHost, type PluginSdk } from "@kilo-desktop/kernel";
 
 import {
 	DEFAULT_PAGES_MCP_SERVER,
+	GUIDE_PAGE_TITLE,
+	NOTE_LINE,
 	Workbooks,
 	workbookSchema,
 	type AddWorkbookInput,
@@ -65,7 +67,8 @@ const DEFAULT_BACKEND: WorkbookBackend = { kind: "pages-mcp", server: DEFAULT_PA
  * Saved entries are re-validated on load and any that no longer parse are
  * dropped (with a warning) rather than failing the plugin. Older entries are
  * upgraded: those saved while a workbook belonged to one workspace read as
- * used there, and random ids become Pages project ids (`currentId` maps the
+ * used there, those saved while the guide was a page apart get it as a
+ * section, and random ids become Pages project ids (`currentId` maps the
  * old ones, for the session store).
  */
 export function provideWorkbooks(sdk: PluginSdk, deps: WorkbookStoreDeps): WorkbookStore {
@@ -78,7 +81,7 @@ export function provideWorkbooks(sdk: PluginSdk, deps: WorkbookStoreDeps): Workb
 	const formerIds = new Map<string, string>();
 	const loaded: Workbook[] = [];
 	for (const saved of store.get("workbooks")) {
-		const parsed = workbookSchema.safeParse(fromWorkspaceScoped(saved));
+		const parsed = workbookSchema.safeParse(withGuideSectionRef(fromWorkspaceScoped(saved)));
 		if (!parsed.success) {
 			sdk.logger.warn("Dropped a saved workbook that no longer matches its schema.");
 			continue;
@@ -214,7 +217,7 @@ export function provideWorkbooks(sdk: PluginSdk, deps: WorkbookStoreDeps): Workb
 				types: deps.sectionTypes,
 				known: (projectId) => {
 					const known = byId(projectId);
-					return known && (known.sections.length > 0 || known.guidePageId) ? known : undefined;
+					return known && known.sections.length > 0 ? known : undefined;
 				},
 			});
 			const foundIds = new Set(found.map((workbook) => workbook.id));
@@ -296,9 +299,17 @@ export function provideWorkbooks(sdk: PluginSdk, deps: WorkbookStoreDeps): Workb
 	async function instructions(workbookId: string): Promise<string> {
 		const workbook = find(workbookId);
 		const pages = deps.pages(workbook.backend);
+		const guideSection = workbook.sections.find((section) => section.type === "guide");
 		const [brief, guide] = await Promise.all([
 			readMarkdown(pages, { project_id: workbook.projectId }),
-			workbook.guidePageId ? readMarkdown(pages, { page_id: workbook.guidePageId }) : undefined,
+			guideSection
+				? readMarkdown(
+						pages,
+						guideSection.pageId
+							? { page_id: guideSection.pageId }
+							: { project_id: workbook.projectId },
+					).then((page) => page && withoutNote(sectionMarkdown(page, guideSection.heading)))
+				: undefined,
 		]);
 		return workbookInstructions(
 			workbook,
@@ -319,5 +330,29 @@ function fromWorkspaceScoped(saved: unknown): unknown {
 		...reference,
 		lastUsedAt: reference.createdAt,
 		usedIn: [{ workspaceId, lastUsedAt: reference.createdAt }],
+	};
+}
+
+/** A section's markdown without the italic line saying what belongs there. */
+function withoutNote(markdown: string): string {
+	const [first = "", ...rest] = markdown.split("\n");
+	return NOTE_LINE.test(first) ? rest.join("\n").trim() : markdown;
+}
+
+/** A reference saved while the guide was a page apart (`guidePageId`), with the guide as one of its sections. */
+function withGuideSectionRef(saved: unknown): unknown {
+	if (typeof saved !== "object" || saved === null || !("guidePageId" in saved)) return saved;
+	const { guidePageId, ...reference } = saved as { guidePageId?: unknown; sections?: unknown };
+	const sections = Array.isArray(reference.sections) ? reference.sections : [];
+	const hasGuide = sections.some(
+		(section: unknown) => (section as { type?: unknown } | null)?.type === "guide",
+	);
+	if (typeof guidePageId !== "string" || hasGuide) return reference;
+	return {
+		...reference,
+		sections: [
+			...sections,
+			{ id: "guide", type: "guide", title: GUIDE_PAGE_TITLE, pageId: guidePageId },
+		],
 	};
 }

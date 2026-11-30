@@ -6,7 +6,7 @@ import {
 	type SectionTypeLookup,
 	type WorkbookTemplate,
 } from "../contracts";
-import { GUIDE_TITLE, sectionRef } from "./create-workbook";
+import { sectionRef } from "./create-workbook";
 import type { PagesToolCaller } from "./pages-tools";
 
 /**
@@ -34,7 +34,7 @@ export function parseMarker(
 const normalized = (title: string) => title.trim().toLowerCase();
 
 /**
- * A workbook's guide and sections, found among its Project's pages by title:
+ * A workbook's sections (its guide's among them), found among its Project's pages by title:
  * the template's when it's known, otherwise any known template's (the first
  * to name a section wins). Each template page found brings its sections (the
  * part under each section's heading, or the whole page); a known template's
@@ -45,14 +45,13 @@ export function matchSections(
 	templates: readonly WorkbookTemplate[],
 	template: WorkbookTemplate | undefined,
 	types: SectionTypeLookup,
-): { guidePageId?: string; sections: WorkbookSectionRef[] } {
+): { sections: WorkbookSectionRef[] } {
 	const sources = template ? [template] : templates;
 	const pageByTitle = new Map<string, string>();
 	for (const page of pages) {
 		if (!pageByTitle.has(normalized(page.title)))
 			pageByTitle.set(normalized(page.title), page.page_id);
 	}
-	const guidePageId = pageByTitle.get(normalized(GUIDE_TITLE));
 
 	const sections: WorkbookSectionRef[] = [];
 	const taken = new Set<string>();
@@ -67,7 +66,7 @@ export function matchSections(
 			}
 		}
 	}
-	return { ...(guidePageId ? { guidePageId } : {}), sections };
+	return { sections };
 }
 
 /** A workbook as found in Pages: everything but where and when the person used it. */
@@ -77,7 +76,7 @@ export interface DiscoverDeps {
 	readonly templates: () => readonly WorkbookTemplate[];
 	readonly types: SectionTypeLookup;
 	/** What's already known of a workbook's pages, so they needn't be listed again. */
-	readonly known?: (projectId: string) => Pick<Workbook, "guidePageId" | "sections"> | undefined;
+	readonly known?: (projectId: string) => Pick<Workbook, "sections"> | undefined;
 }
 
 interface ListedProject {
@@ -130,7 +129,6 @@ export async function discoverWorkbooks(
 				...(template ? {} : { templateName: marker.templateName }),
 				backend: { kind: "pages-mcp", server: DEFAULT_PAGES_MCP_SERVER },
 				...(project.url ? { url: project.url } : {}),
-				...(parts.guidePageId ? { guidePageId: parts.guidePageId } : {}),
 				sections: parts.sections,
 				createdAt: project.created_at ?? new Date(0).toISOString(),
 			};

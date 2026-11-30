@@ -149,15 +149,7 @@ export function implementWorkbookTools(sdk: PluginSdk, deps: WorkbookToolDeps): 
 			workbookId: workbookIdInput,
 		}),
 		async ({ section }, writer, workbook) => {
-			if (section === "guide" && !workbook.guidePageId) {
-				throw new KernelError("NOT_FOUND", 'This workbook has no "How to work here" page.');
-			}
-			const target =
-				section === "guide"
-					? { pageId: workbook.guidePageId }
-					: section
-						? writer.section(section)
-						: {};
+			const target = section ? writer.section(section) : {};
 			return {
 				workbook: { id: workbook.id, name: workbook.name, url: workbook.url ?? null },
 				sections: workbook.sections.map(({ id, title, type, collects, instructions }) => {

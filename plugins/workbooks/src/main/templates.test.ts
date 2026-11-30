@@ -114,13 +114,14 @@ describe("workbook templates", () => {
 			["Brief", "context-and-links", "notes", "Context and links"],
 			["Brief", "constraints-and-non-goals", "todo", "Constraints and non-goals"],
 			["Brief", "acceptance-criteria", "todo", "Acceptance criteria"],
+			["How to work here", "guide", "guide", null],
 			["Plan", "plan", "plan", null],
 			["Follow-ups", "follow-ups", "todo", null],
 			["Decisions & findings", "decisions", "log", "Decisions"],
 			["Decisions & findings", "findings", "log", "Findings"],
 			["Change Log", "change-log", "change-log", null],
 		]);
-		const plan = resolveSections(coding, types)[1]!.sections[0]!;
+		const plan = resolveSections(coding, types)[2]!.sections[0]!;
 		expect(plan).toMatchObject({
 			collects: BUILT_IN_SECTION_TYPES.plan!.collects,
 			instructions: expect.stringContaining("Each step ends in one commit"),
@@ -136,6 +137,7 @@ describe("workbook templates", () => {
 		expect(summarise(blank)).toEqual([
 			["Brief", "goal", "goal", "What this is about"],
 			["Brief", "handoff", "handoff", "Where we left off"],
+			["How to work here", "guide", "guide", null],
 			["Notes", "notes", "log", null],
 		]);
 		await expect
@@ -164,6 +166,7 @@ describe("workbook templates", () => {
 		const template = await host.invoke(WorkbookTemplates, "get", { id: "recipe" });
 		expect(summarise(template).map(([, id, type, heading]) => [id, type, heading])).toEqual([
 			["goal", "goal", "What are we cooking?"],
+			["guide", "guide", null],
 			["plan", "plan", "Method"],
 			["tweaks", "log", "Tweaks"],
 			["shopping-list", "todo", null],
@@ -198,6 +201,7 @@ describe("workbook templates", () => {
 					pages: [{ title: "Brief", home: true, sections: [{ type: "notes" }] }],
 				}),
 				homeless: () => ({ ...recipe, id: "homeless", pages: recipe.pages.slice(1) }),
+				crowded: () => withKitchen("crowded", [{ type: "guide" }, { type: "log", title: "Tips" }]),
 			}),
 		);
 
@@ -213,6 +217,7 @@ describe("workbook templates", () => {
 				"example.templates/tweaked",
 				"example.templates/goalless",
 				"example.templates/homeless",
+				"example.templates/crowded",
 			]);
 		const messages = templates.getState().issues.map((issue) => issue.message);
 		expect(messages[0]).toContain("pages");
@@ -224,10 +229,29 @@ describe("workbook templates", () => {
 		expect(messages[6]).toContain('Unrecognized key: "fields"');
 		expect(messages[7]).toContain("a template needs a goal section");
 		expect(messages[8]).toContain("exactly one page must be the home page");
+		expect(messages[9]).toContain("the guide needs a page of its own");
 		expect(templates.getState().templates.map((template) => template.id)).toEqual([
 			"coding",
 			"blank",
 		]);
+	});
+
+	it("keeps a guide where its template places it", async () => {
+		const placed = {
+			...recipe,
+			id: "placed",
+			pages: [...recipe.pages, { title: "House rules", sections: [{ type: "guide" }] }],
+		};
+		const { host } = await boot(templatePlugin({ placed: () => placed }));
+
+		await expect
+			.poll(() =>
+				host
+					.invoke(WorkbookTemplates, "get", { id: "placed" })
+					.then((template) => template.pages.map((page) => page.title))
+					.catch(() => []),
+			)
+			.toEqual([...recipe.pages.map((page) => page.title), "House rules"]);
 	});
 
 	it("refuses an unknown template id", async () => {

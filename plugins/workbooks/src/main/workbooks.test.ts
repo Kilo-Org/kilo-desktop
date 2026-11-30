@@ -42,7 +42,6 @@ const input = (overrides: Partial<AddWorkbookInput> = {}): AddWorkbookInput => (
 	templateId: "coding",
 	backend: { kind: "pages-mcp", server: "pages" },
 	projectId: "prj_1",
-	guidePageId: "page-guide",
 	sections: [
 		{
 			id: "plan",
@@ -111,6 +110,32 @@ describe("workbooks", () => {
 		]);
 	});
 
+	it("reads workbooks saved while the guide was a page apart with the guide as a section", async () => {
+		const storage = createMemoryStorage("/memory/kilo.workbooks");
+		const { workspaceId: _, ...reference } = input();
+		storage.kv({ namespace: "workbooks", defaults: { workbooks: [] as unknown[] } }).set({
+			workbooks: [
+				{
+					...reference,
+					id: "prj_1",
+					guidePageId: "page-guide",
+					createdAt: "2026-11-16T00:00:00.000Z",
+					lastUsedAt: "2026-11-16T00:00:00.000Z",
+					usedIn: [],
+				},
+			],
+		});
+
+		const { workbooks } = await boot(storage);
+
+		const [workbook] = workbooks.getState().workbooks;
+		expect(workbook).not.toHaveProperty("guidePageId");
+		expect(workbook!.sections).toEqual([
+			...reference.sections,
+			{ id: "guide", type: "guide", title: "How to work here", pageId: "page-guide" },
+		]);
+	});
+
 	it("renames and forgets workbooks", async () => {
 		const { host, workbooks } = await boot();
 		const added = await host.invoke(Workbooks, "add", input());
@@ -165,7 +190,7 @@ describe("creating a workbook", () => {
 		});
 		expect(created.id).toBe(created.projectId);
 		expect(pages.projects.get(created.projectId)?.description).toBe("Workbook · Coding (coding)");
-		expect(created.sections).toHaveLength(12);
+		expect(created.sections).toHaveLength(13);
 		await expect.poll(() => workbooks.getState().workbooks).toEqual([created]);
 	});
 

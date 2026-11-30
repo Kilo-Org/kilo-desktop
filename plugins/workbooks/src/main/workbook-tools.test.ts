@@ -92,6 +92,7 @@ describe("workbook tools", () => {
 			["context-and-links", "notes"],
 			["constraints-and-non-goals", "todo"],
 			["acceptance-criteria", "todo"],
+			["guide", "guide"],
 			["plan", "plan"],
 			["follow-ups", "todo"],
 			["decisions", "log"],
@@ -382,6 +383,15 @@ describe("workbook tools", () => {
 			userConfirmed: true,
 		});
 		expect(section("goal")).toMatch(/^_[^\n]*_\n\nFix the bug for good$/);
+		await expect(
+			call("write_section", { section: "guide", markdown: "Do as you like" }),
+		).rejects.toThrow("changes only when the user asks");
+		await call("write_section", {
+			section: "guide",
+			markdown: "## Rules\n\nAsk first.",
+			userConfirmed: true,
+		});
+		expect(section("guide")).toMatch(/^_How agents work[^\n]*_\n\n## Rules\n\nAsk first\.$/);
 		await expect(call("write_section", { section: "plan", markdown: "x" })).rejects.toThrow(
 			"The plan holds steps",
 		);
@@ -577,7 +587,13 @@ describe("workbooks whose pages differ from their template", () => {
 			projectId: "prj_bare",
 			workspaceId: null,
 			name: "Bare",
-			sections: [{ id: "notes", type: "log", pageId: workbook.guidePageId! }],
+			sections: [
+				{
+					id: "notes",
+					type: "log",
+					pageId: workbook.sections.find((section) => section.type === "guide")!.pageId!,
+				},
+			],
 		});
 
 		await expect(call("add_task", { step: "1", text: "x", workbookId: bare.id })).rejects.toThrow(

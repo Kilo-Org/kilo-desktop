@@ -1,17 +1,12 @@
-import { ChevronDownIcon, CircleAlertIcon } from "lucide-react";
+import { CircleAlertIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import type { DomainObjectHandle } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Badge } from "@kilo-desktop/ui/components/badge";
-import {
-	Collapsible,
-	CollapsibleContent,
-	CollapsibleTrigger,
-} from "@kilo-desktop/ui/components/collapsible";
+import { Collapsible, CollapsibleContent } from "@kilo-desktop/ui/components/collapsible";
 import { FieldError } from "@kilo-desktop/ui/components/field";
-import { MarkdownContent } from "@kilo-desktop/ui/components/markdown-content";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 
@@ -52,8 +47,8 @@ const qaSlug = (text: string) =>
 /**
  * Settings → Workbooks' Templates: the workbook templates on offer, one card
  * each, folded to its name and description; expanding a card reads the whole
- * template and shows what a workbook made from it holds (its agent guide,
- * what the wizard asks for, then its pages and their sections). Read-only for
+ * template and shows what a workbook made from it holds (what the
+ * wizard asks for, then its pages and their sections). Read-only for
  * now. Templates skipped as invalid are listed above the cards with why.
  */
 export function TemplateCards() {
@@ -180,7 +175,6 @@ function TemplateDetails({ summary }: { readonly summary: TemplateSummary }) {
 	const pages = resolveSections(template, lookup);
 	return (
 		<div className="flex min-w-0 flex-col gap-5">
-			<AgentGuide guide={template.guide} />
 			{summary.fields.length > 0 ? (
 				<DetailBlock title="Asks for">
 					<ul
@@ -275,31 +269,3 @@ function Holds({ text }: { readonly text: string | undefined }) {
 }
 
 /** The template's agent guide, folded: it is long, and for agents more than people. */
-function AgentGuide({ guide }: { readonly guide: string }) {
-	return (
-		<Collapsible>
-			<div className="border-border overflow-hidden rounded-md border">
-				<CollapsibleTrigger
-					type="button"
-					className="group hover:bg-muted flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors"
-					data-qa-id="workbooks-settings-guide-toggle"
-				>
-					<span className="min-w-0">
-						<span className="block text-sm font-medium">Agent guide</span>
-						<span className="text-muted-foreground block text-xs">
-							How agents are told to work in workbooks made from this template.
-						</span>
-					</span>
-					<ChevronDownIcon className="text-muted-foreground size-4 shrink-0 transition-transform group-aria-expanded:rotate-180" />
-				</CollapsibleTrigger>
-				<CollapsibleContent>
-					<MarkdownContent
-						text={guide}
-						className="bg-card max-h-96 overflow-y-auto border-t p-3"
-						data-qa-id="workbooks-settings-guide"
-					/>
-				</CollapsibleContent>
-			</div>
-		</Collapsible>
-	);
-}

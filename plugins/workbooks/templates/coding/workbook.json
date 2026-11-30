@@ -36,6 +36,10 @@
 			]
 		},
 		{
+			"title": "How to work here",
+			"sections": [{ "type": "guide" }]
+		},
+		{
 			"title": "Plan",
 			"sections": [
 				{

@@ -61,7 +61,6 @@ describe("matchSections", () => {
 			types,
 		);
 
-		expect(matched.guidePageId).toBe("g");
 		expect(summary(matched.sections)).toEqual([
 			["goal", "goal", undefined, "Goal"],
 			["handoff", "handoff", undefined, "Where we left off"],
@@ -70,6 +69,7 @@ describe("matchSections", () => {
 			["context-and-links", "notes", undefined, "Context and links"],
 			["constraints-and-non-goals", "todo", undefined, "Constraints and non-goals"],
 			["acceptance-criteria", "todo", undefined, "Acceptance criteria"],
+			["guide", "guide", "g", undefined],
 			["plan", "plan", "p", undefined],
 			["follow-ups", "todo", "u", undefined],
 			["decisions", "log", "r", "Decisions"],
@@ -101,7 +101,6 @@ describe("matchSections", () => {
 			types,
 		);
 
-		expect(matched.guidePageId).toBeUndefined();
 		expect(matched.sections.map((section) => [section.id, section.pageId])).toEqual([
 			["decisions", "r"],
 			["findings", "r"],
@@ -137,10 +136,10 @@ describe("discoverWorkbooks", () => {
 			backend: { kind: "pages-mcp", server: "pages" },
 		});
 		expect(found[0]!.sections.slice(7)).toMatchObject([
+			{ id: "guide", type: "guide", pageId: expect.any(String) },
 			{ id: "plan", type: "plan" },
 			{ id: "follow-ups", type: "todo" },
 		]);
-		expect(found[0]!.guidePageId).toEqual(expect.any(String));
 		expect(Date.parse(found[0]!.createdAt)).not.toBeNaN();
 		expect(found[1]).toMatchObject({ templateId: "spike", templateName: "Spike" });
 		expect(found[1]!.sections.map((section) => section.id)).toEqual(["decisions", "findings"]);
@@ -151,7 +150,6 @@ describe("discoverWorkbooks", () => {
 		const pages = new FakePages();
 		const projectId = pages.addProject("Clock", "Workbook · Coding (coding)", ["Plan"]);
 		const known = {
-			guidePageId: "guide",
 			sections: [{ id: "plan", title: "Steps", type: "plan" as const, pageId: "p" }],
 		};
 

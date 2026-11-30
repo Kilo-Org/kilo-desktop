@@ -11,9 +11,6 @@ import {
 } from "../contracts";
 import type { PagesToolCaller } from "./pages-tools";
 
-/** The title of every workbook's guide page. */
-export const GUIDE_TITLE = "How to work here";
-
 type Types = (type: string) => SectionTypeDefinition | undefined;
 
 export interface NewWorkbookContent {
@@ -31,7 +28,6 @@ export interface NewWorkbookContent {
 export interface CreatedWorkbookContent {
 	readonly projectId: string;
 	readonly url?: string;
-	readonly guidePageId: string;
 	readonly sections: WorkbookSectionRef[];
 }
 
@@ -82,7 +78,7 @@ export function renderPage(
 		if (section.heading) parts.push(`## ${section.heading}`);
 		if (section.collects) parts.push(`_${oneLine(section.collects)}_`);
 		if (asked.has(section.id)) parts.push(values[section.id]?.trim() || NOT_GIVEN);
-		const starter = types(section.type)?.starter?.();
+		const starter = types(section.type)?.starter?.(template);
 		if (starter) parts.push(starter);
 	}
 	return parts.join("\n\n");
@@ -90,8 +86,8 @@ export function renderPage(
 
 /**
  * Copies a template into a new Pages Project, all at once: the Project, its
- * document replaced by the home page, then the guide and the other pages, in
- * template order. A failure part-way leaves a partial Project in Pages
+ * document replaced by the home page, then the other pages (the guide's
+ * among them), in template order. A failure part-way leaves a partial Project in Pages
  * (reported to the caller); nothing is recorded until the whole copy
  * succeeds.
  */
@@ -117,7 +113,6 @@ export async function createWorkbookContent(
 	const resolved = resolveSections(template, types);
 	const home = resolved.find((entry) => entry.page.home)!;
 	await writeHome(pages, projectId, renderPage(template, types, home.sections, values), nonce);
-	const guide = await createPage(pages, projectId, GUIDE_TITLE, template.guide, nonce);
 
 	const sections: WorkbookSectionRef[] = home.sections.map((section) => sectionRef(section, {}));
 	for (const { page, sections: pageSections } of resolved) {
@@ -133,7 +128,7 @@ export async function createWorkbookContent(
 		);
 		sections.push(...pageSections.map((section) => sectionRef(section, { pageId })));
 	}
-	return { projectId, ...(project.url ? { url: project.url } : {}), guidePageId: guide, sections };
+	return { projectId, ...(project.url ? { url: project.url } : {}), sections };
 }
 
 /** Replaces the Project document's seeded content with the home page. */

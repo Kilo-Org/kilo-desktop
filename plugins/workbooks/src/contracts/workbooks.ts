@@ -57,8 +57,6 @@ export const workbookSchema = z.object({
 	/** The Pages Project; its own document is the Brief. */
 	projectId: z.string().min(1),
 	url: z.string().optional(),
-	/** "How to work here"; missing when no page of that title was found. */
-	guidePageId: z.string().min(1).optional(),
 	sections: z.array(workbookSectionRefSchema),
 	createdAt: z.string(),
 	/** When a work session last started on it (its creation, until then). */

@@ -11,6 +11,10 @@
 			"sections": [{ "type": "goal", "title": "What this is about" }, { "type": "handoff" }]
 		},
 		{
+			"title": "How to work here",
+			"sections": [{ "type": "guide" }]
+		},
+		{
 			"title": "Notes",
 			"sections": [
 				{

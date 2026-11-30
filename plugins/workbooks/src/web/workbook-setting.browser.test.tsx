@@ -252,7 +252,12 @@ describe("the Workbook setting on the New Session page", () => {
 		await expect.poll(trigger).toContain("Scratch");
 		const [workbook] = host.renderer.kernelSdk.domainObjects.get(Workbooks)!.getState().workbooks;
 		expect(workbook).toMatchObject({ templateId: "blank", name: "Scratch" });
-		expect(workbook!.sections.map((section) => section.id)).toEqual(["goal", "handoff", "notes"]);
+		expect(workbook!.sections.map((section) => section.id)).toEqual([
+			"goal",
+			"handoff",
+			"guide",
+			"notes",
+		]);
 	});
 
 	it("lists workbooks with their template, and searches them", async () => {

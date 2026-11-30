@@ -42,11 +42,12 @@ describe("createWorkbookContent", () => {
 			"Decisions & findings",
 			"Change Log",
 		]);
-		expect(pages.markdown(created.guidePageId)).toContain("Extract, don't archive");
 		const [guide, plan, followUps, record, changeLog] = pages
 			.pagesOf(created.projectId)
 			.map((page) => page.id);
-		expect(guide).toBe(created.guidePageId);
+		expect(pages.markdown(guide!)).toMatch(
+			/^_How agents work[^\n]*_\n\n[\s\S]*Extract, don't archive/,
+		);
 		expect(
 			created.sections.map(({ id, type, pageId, heading }) => [id, type, pageId, heading]),
 		).toEqual([
@@ -57,6 +58,7 @@ describe("createWorkbookContent", () => {
 			["context-and-links", "notes", undefined, "Context and links"],
 			["constraints-and-non-goals", "todo", undefined, "Constraints and non-goals"],
 			["acceptance-criteria", "todo", undefined, "Acceptance criteria"],
+			["guide", "guide", guide, undefined],
 			["plan", "plan", plan, undefined],
 			["follow-ups", "todo", followUps, undefined],
 			["decisions", "log", record, "Decisions"],

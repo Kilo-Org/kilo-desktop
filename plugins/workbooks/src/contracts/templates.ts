@@ -147,13 +147,36 @@ export const workbookTemplateSchema = z
 export type WorkbookTemplate = z.output<typeof workbookTemplateSchema>;
 export type WorkbookTemplateInput = z.input<typeof workbookTemplateSchema>;
 
+/** The title of the page a template's guide goes on when the template doesn't place it. */
+export const GUIDE_PAGE_TITLE = "How to work here";
+
+/**
+ * The template with its guide placed: a template that has no `guide`
+ * section gets one on a page of its own straight after the home page, where
+ * every workbook's guide was before templates could place it. Templates are
+ * read through this, so a workbook's guide is always one of its sections.
+ */
+export function withGuideSection(template: WorkbookTemplate): WorkbookTemplate {
+	if (template.pages.some((page) => page.sections.some((section) => section.type === "guide"))) {
+		return template;
+	}
+	const home = template.pages.findIndex((page) => page.home);
+	const pages = [...template.pages];
+	pages.splice(home + 1, 0, {
+		title: GUIDE_PAGE_TITLE,
+		home: false,
+		sections: [{ type: "guide" }],
+	});
+	return { ...template, pages };
+}
+
 /** The section types on offer, by id. */
 export type SectionTypeLookup = (type: string) => SectionTypeFacts | undefined;
 
 /**
  * What's wrong with a template given the section types on offer: types
  * nobody offers, a one-per-workbook type used twice, two sections that would
- * share an id, or no goal. Empty when it can be used.
+ * share an id, no goal, or a guide sharing its page. Empty when it can be used.
  */
 export function templateIssues(template: WorkbookTemplate, types: SectionTypeLookup): string[] {
 	const issues: string[] = [];
@@ -171,6 +194,13 @@ export function templateIssues(template: WorkbookTemplate, types: SectionTypeLoo
 		issues.push(`two sections would both be "${id}": give them different titles`);
 	}
 	if (!used.includes("goal")) issues.push("a template needs a goal section");
+	// The guide has headings of its own, so a heading can't bound it: it needs a page to itself.
+	const guidePage = template.pages.find((page) =>
+		page.sections.some((section) => section.type === "guide"),
+	);
+	if (guidePage && (guidePage.home || guidePage.sections.length > 1)) {
+		issues.push("the guide needs a page of its own (not the home page)");
+	}
 	return issues;
 }
 

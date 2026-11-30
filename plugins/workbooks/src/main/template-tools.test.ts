@@ -77,7 +77,13 @@ describe("the user's own workbook templates", () => {
 			name: "Curry",
 			values: { goal: "A weeknight curry" },
 		});
-		expect(created.sections.map((section) => section.id)).toEqual(["goal", "plan", "tweaks"]);
+		// A template that doesn't place its guide gets it on a page of its own.
+		expect(created.sections.map((section) => section.id)).toEqual([
+			"goal",
+			"guide",
+			"plan",
+			"tweaks",
+		]);
 	});
 
 	it("are loaded when the plugin starts, reporting a broken one without hiding the rest", async () => {

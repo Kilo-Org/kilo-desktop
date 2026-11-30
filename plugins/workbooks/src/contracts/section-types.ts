@@ -116,8 +116,8 @@ export interface SectionTypeDefinition {
 	readonly collects: string;
 	/** How to work with it, given to every chat (a section's own instructions follow). */
 	readonly usage: string;
-	/** What a new section starts with, below its label. */
-	starter?(): string | undefined;
+	/** What a new section starts with, below its label; given the template it is made from. */
+	starter?(template: { readonly guide: string }): string | undefined;
 	add?(
 		context: SectionTypeContext,
 		section: WorkbookSectionRef,

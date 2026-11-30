@@ -6,6 +6,7 @@ import {
 	FIRST_MOVE,
 	templateIssues,
 	templateQuestions,
+	withGuideSection,
 	workbookTemplateSchema,
 	type SectionTypeLookup,
 	type TemplateSummary,
@@ -22,6 +23,7 @@ export interface ExtraTemplate {
 /**
  * Provides `kilo.workbooks/templates` from every `template` contribution
  * implemented in main, then any `extra` ones (the person's own templates),
+ * each with its guide placed (`withGuideSection`),
  * re-read whenever the point or the section types on offer change, or
  * `reread` is called. A template that uses a section type nobody offers is
  * skipped until one is.
@@ -127,8 +129,9 @@ function readTemplate(
 	try {
 		const result = workbookTemplateSchema.safeParse(read());
 		if (result.success) {
-			const issues = templateIssues(result.data, types);
-			return issues.length > 0 ? { problem: issues.join("; ") } : { template: result.data };
+			const template = withGuideSection(result.data);
+			const issues = templateIssues(template, types);
+			return issues.length > 0 ? { problem: issues.join("; ") } : { template };
 		}
 		return {
 			problem: result.error.issues

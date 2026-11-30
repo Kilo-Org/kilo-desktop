@@ -242,7 +242,7 @@ describe("Settings → Workbooks: templates", () => {
 		await expect.element(details("coding")).not.toBeInTheDocument();
 	});
 
-	it("expands a template to show its Brief questions, pages with their sections, and agent guide", async () => {
+	it("expands a template to show its Brief questions, and its pages with their sections", async () => {
 		await renderSettings();
 
 		await userEvent.click(page.getByTestId("workbooks-settings-template-toggle-coding"));
@@ -261,29 +261,34 @@ describe("Settings → Workbooks: templates", () => {
 		const pageOrder = [
 			...coding.element().querySelectorAll("[data-qa-id^='workbooks-settings-page-']"),
 		].map((group) => group.getAttribute("data-qa-id")!.replace("workbooks-settings-page-", ""));
-		expect(pageOrder).toEqual(["brief", "plan", "follow-ups", "decisions-findings", "change-log"]);
+		expect(pageOrder).toEqual([
+			"brief",
+			"how-to-work-here",
+			"plan",
+			"follow-ups",
+			"decisions-findings",
+			"change-log",
+		]);
 		await expect.element(coding.getByTestId("workbooks-settings-page-change-log")).toBeVisible();
 		await expect
 			.poll(() => text(coding.getByTestId("workbooks-settings-questions")))
 			.toBe("GoalrequiredContext and linksoptional");
 
-		await userEvent.click(coding.getByTestId("workbooks-settings-guide-toggle"));
 		await expect
-			.poll(() => text(coding.getByTestId("workbooks-settings-guide")))
-			.toContain("This is the agent guide for this workbook.");
+			.poll(() => text(coding.getByTestId("workbooks-settings-page-how-to-work-here")))
+			.toContain("guideHow agents work in this workbook");
 
 		await userEvent.click(page.getByTestId("workbooks-settings-template-toggle-coding"));
 		await expect.element(details("coding")).not.toBeInTheDocument();
 	});
 
-	it("renders a contributed template's guide as markdown", async () => {
+	it("shows a contributed template's pages, its guide placed after the Brief", async () => {
 		await renderSettings({ others: [exampleTemplates] });
 
 		await userEvent.click(page.getByTestId("workbooks-settings-template-toggle-research"));
-		await userEvent.click(details("research").getByTestId("workbooks-settings-guide-toggle"));
 
 		await expect
-			.element(details("research").getByRole("heading", { name: "Sources" }))
+			.element(details("research").getByTestId("workbooks-settings-page-how-to-work-here"))
 			.toBeVisible();
 		await expect
 			.poll(() => text(details("research").getByTestId("workbooks-settings-page-sources")))

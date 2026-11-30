@@ -28,7 +28,8 @@
 		"**/release/**",
 		"**/.agents/**",
 		"**/.claude/**",
-		"apps/web/src/routeTree.gen.ts"
+		"apps/web/src/routeTree.gen.ts",
+		"e2e/vendor/**"
 	],
 	"rules": {
 		"constructor-super": "error",

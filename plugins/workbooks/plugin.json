@@ -284,7 +284,7 @@
 				{
 					"id": "workbooks",
 					"title": "Workbooks",
-					"description": "See the templates new workbooks are made from.",
+					"description": "Your workbooks, and the templates new ones are made from.",
 					"priority": 60,
 					"when": {
 						"all": ["kernel/flag:workbooks"]

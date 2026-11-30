@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { page, userEvent, type Locator } from "vitest/browser";
 
-import { definePlugin } from "@kilo-desktop/kernel";
+import { definePlugin, KernelOs } from "@kilo-desktop/kernel";
 import type { PluginHost } from "@kilo-desktop/kernel/testing/plugin-host";
 import {
 	SettingsSection,
 	type SettingsSectionImplementation,
 } from "@kilo-desktop/plugin-shell/contracts";
 
-import { WorkbookTemplatePoint } from "../contracts";
+import { WorkbookTemplatePoint, Workbooks } from "../contracts";
+import { FakePages } from "../test/fake-pages";
 import { bootWorkbooks, type GuestPlugin } from "../test/hosts";
 
 const hosts: PluginHost[] = [];
@@ -53,12 +54,23 @@ const exampleTemplates: GuestPlugin = {
 	}),
 };
 
-async function renderSettings(options: { others?: readonly GuestPlugin[]; flag?: boolean } = {}) {
-	const { host } = await bootWorkbooks({
+interface SettingsOptions {
+	readonly others?: readonly GuestPlugin[];
+	readonly flag?: boolean;
+	readonly pages?: FakePages;
+}
+
+async function boot(options: SettingsOptions = {}) {
+	const booted = await bootWorkbooks({
 		...(options.others ? { others: options.others } : {}),
 		...(options.flag === undefined ? {} : { flag: options.flag }),
+		...(options.pages ? { pages: options.pages } : {}),
 	});
-	hosts.push(host);
+	hosts.push(booted.host);
+	return booted;
+}
+
+function render(host: PluginHost) {
 	host.renderSlot(
 		SettingsSection,
 		{},
@@ -66,16 +78,158 @@ async function renderSettings(options: { others?: readonly GuestPlugin[]; flag?:
 			select: (section: SettingsSectionImplementation) => section.component,
 		},
 	);
+}
+
+async function renderSettings(options: SettingsOptions = {}) {
+	const { host } = await boot(options);
+	render(host);
 	return host;
 }
 
+/** Records the URLs the window asks the OS to open. */
+function captureOpened(host: PluginHost): string[] {
+	const opened: string[] = [];
+	host.main.kernelSdk.domainObjects.provide(KernelOs, {
+		initialState: {},
+		methods: {
+			openExternal: ({ url }) => {
+				opened.push(url);
+				return true;
+			},
+			showItemInFolder: () => undefined,
+			showLogs: () => ({ revealed: false }),
+			logFilePath: () => "",
+		},
+	});
+	return opened;
+}
+
+const workbookRow = (id: string) => page.getByTestId(`workbooks-settings-workbook-${id}`);
 /** A locator's text, read whenever it is polled. */
 const text = (locator: Locator) => locator.query()?.textContent ?? "";
 
 const card = (id: string) => page.getByTestId(`workbooks-settings-template-${id}`);
 const details = (id: string) => page.getByTestId(`workbooks-settings-template-details-${id}`);
 
-describe("Settings → Workbooks", () => {
+describe("Settings → Workbooks: your workbooks", () => {
+	it("lists the workbooks found in Pages, most recently used first, with their template", async () => {
+		const pages = new FakePages();
+		const older = pages.addProject("From the old laptop", "Workbook · Spike · workspace: W", [
+			"Decisions",
+		]);
+		const newer = pages.addProject("Holiday plans", "Workbook · Blank (blank)", ["Notes"]);
+		pages.addProject("Not mine", "Not a workbook");
+		const { host } = await boot({ pages });
+		const created = await host.invoke(Workbooks, "create", {
+			workspaceId: "ws-1",
+			templateId: "coding",
+			name: "Fix the server bug",
+			values: { goal: "g" },
+		});
+		render(host);
+
+		await expect.poll(() => text(workbookRow(older))).toContain("From the old laptop");
+		expect(text(workbookRow(older))).toContain("Spike");
+		expect(text(workbookRow(newer))).toContain("Blank");
+		expect(text(workbookRow(created.id))).toContain("Coding");
+		const rows = page.getByTestId("workbooks-settings-workbooks").element();
+		const order = [...rows.querySelectorAll("[data-workbook-id]")].map((row) =>
+			row.getAttribute("data-workbook-id"),
+		);
+		expect(order).toHaveLength(3);
+		expect(order.indexOf(newer)).toBeLessThan(order.indexOf(older));
+		expect(rows.textContent).not.toContain("Not mine");
+	});
+
+	it("opens a workbook in Pages", async () => {
+		const { host } = await boot();
+		const opened = captureOpened(host);
+		const workbook = await host.invoke(Workbooks, "create", {
+			workspaceId: "ws-1",
+			templateId: "coding",
+			name: "Fix the server bug",
+			values: { goal: "g" },
+		});
+		render(host);
+
+		await userEvent.click(page.getByTestId(`workbooks-settings-workbook-open-${workbook.id}`));
+
+		await expect.poll(() => opened).toEqual([workbook.url]);
+	});
+
+	it("creates a workbook with the New workbook wizard, outside any workspace", async () => {
+		const pages = new FakePages();
+		const { host } = await boot({ pages });
+		render(host);
+
+		await userEvent.click(page.getByTestId("workbooks-settings-new"));
+		await userEvent.click(page.getByTestId("workbooks-template-coding"));
+		await userEvent.fill(page.getByTestId("workbooks-name").element(), "Fix the server bug");
+		await userEvent.fill(page.getByTestId("workbooks-field-goal").element(), "Fix it");
+		await userEvent.click(page.getByTestId("workbooks-create"));
+
+		await expect.element(page.getByTestId("workbooks-new-dialog")).not.toBeInTheDocument();
+		const [workbook] = host.renderer.kernelSdk.domainObjects.get(Workbooks)!.getState().workbooks;
+		expect(workbook).toMatchObject({
+			name: "Fix the server bug",
+			templateId: "coding",
+			usedIn: [],
+		});
+		await expect.poll(() => text(workbookRow(workbook!.id))).toContain("Fix the server bug");
+		expect(pages.projects.size).toBe(1);
+	});
+
+	it("keeps the wizard open, saying why, when the workbook can't be created", async () => {
+		const pages = new FakePages();
+		pages.failOn = "create_project";
+		const { host } = await boot({ pages });
+		render(host);
+
+		await userEvent.click(page.getByTestId("workbooks-settings-new"));
+		await userEvent.click(page.getByTestId("workbooks-template-blank"));
+		await userEvent.fill(page.getByTestId("workbooks-name").element(), "Holiday plans");
+		await userEvent.fill(page.getByTestId("workbooks-field-goal").element(), "Plan it");
+		await userEvent.click(page.getByTestId("workbooks-create"));
+
+		await expect.element(page.getByTestId("workbooks-start-error")).toBeVisible();
+		await expect.element(page.getByTestId("workbooks-new-dialog")).toBeVisible();
+		expect(host.renderer.kernelSdk.domainObjects.get(Workbooks)!.getState().workbooks).toEqual([]);
+	});
+
+	it("says when there are no workbooks yet", async () => {
+		await renderSettings();
+
+		await expect
+			.poll(() => text(page.getByTestId("workbooks-settings-no-workbooks")))
+			.toContain("No workbooks yet");
+	});
+
+	it("says why it couldn't read the workbooks from Pages, keeping the last list", async () => {
+		const pages = new FakePages();
+		const { host } = await boot({ pages });
+		const workbook = await host.invoke(Workbooks, "create", {
+			workspaceId: "ws-1",
+			templateId: "coding",
+			name: "Fix the server bug",
+			values: { goal: "g" },
+		});
+		pages.failOn = "list_projects";
+		render(host);
+
+		await expect
+			.poll(() => text(page.getByTestId("workbooks-settings-refresh-error")))
+			.toContain("list_projects failed");
+		expect(text(workbookRow(workbook.id))).toContain("Fix the server bug");
+
+		pages.failOn = null;
+		await userEvent.click(page.getByTestId("workbooks-settings-refresh"));
+		await expect
+			.element(page.getByTestId("workbooks-settings-refresh-error"))
+			.not.toBeInTheDocument();
+	});
+});
+
+describe("Settings → Workbooks: templates", () => {
 	it("shows a card for each template on offer, folded", async () => {
 		await renderSettings({ others: [exampleTemplates] });
 
@@ -88,7 +242,7 @@ describe("Settings → Workbooks", () => {
 		await expect.element(details("coding")).not.toBeInTheDocument();
 	});
 
-	it("expands a template to show its Brief questions, pages and sections, and agent guide", async () => {
+	it("expands a template to show its Brief questions, pages with their sections, and agent guide", async () => {
 		await renderSettings();
 
 		await userEvent.click(page.getByTestId("workbooks-settings-template-toggle-coding"));
@@ -101,11 +255,17 @@ describe("Settings → Workbooks", () => {
 		await expect
 			.poll(() => text(coding.getByTestId("workbooks-settings-page-brief")))
 			.toContain("Conditions that prove the goal is met");
-		await expect.element(coding.getByTestId("workbooks-settings-page-plan")).toBeVisible();
+		await expect
+			.poll(() => text(coding.getByTestId("workbooks-settings-page-plan")))
+			.toContain("PlanPlanplanThe work, in order");
+		const pageOrder = [
+			...coding.element().querySelectorAll("[data-qa-id^='workbooks-settings-page-']"),
+		].map((group) => group.getAttribute("data-qa-id")!.replace("workbooks-settings-page-", ""));
+		expect(pageOrder).toEqual(["brief", "plan", "follow-ups", "decisions-findings", "change-log"]);
 		await expect.element(coding.getByTestId("workbooks-settings-page-change-log")).toBeVisible();
 		await expect
 			.poll(() => text(coding.getByTestId("workbooks-settings-questions")))
-			.toContain("Goal");
+			.toBe("GoalrequiredContext and linksoptional");
 
 		await userEvent.click(coding.getByTestId("workbooks-settings-guide-toggle"));
 		await expect

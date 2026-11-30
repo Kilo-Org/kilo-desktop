@@ -172,6 +172,7 @@ runs:
           echo "plugins/chat/opencode-sdk-compat/node_modules"
           echo "examples/*/node_modules"
           echo "e2e/node_modules"
+          echo "e2e/vendor/playwright-utils/node_modules"
           echo "EOF"
         } >> "$GITHUB_OUTPUT"
 

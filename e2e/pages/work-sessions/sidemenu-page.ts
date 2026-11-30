@@ -6,13 +6,22 @@ import {
 	expectElementToBeVisible,
 	expectElementToHaveAttribute,
 	expectElementToHaveCount,
+	expectElementToHaveValue,
 	fill,
 	getAttribute,
 	getLocatorByRole,
 	getLocatorByText,
 	getLocatorByTestId,
+	pressLocatorKeyboard,
 	pressPageKeyboard,
 } from "@anaconda/playwright-utils";
+
+import type { KeyboardShortcutsPage } from "../shell/keyboard-shortcuts-page.js";
+import { shellSidebarData } from "../../testdata/shell/sidebar.js";
+import { sessionListData } from "../../testdata/work-sessions/session-list.js";
+
+const SESSION_LIST = sessionListData.locators;
+const SHELL_SIDEBAR = shellSidebarData.locators;
 
 /**
  * The side menu itself — the shell sidebar and the chrome around
@@ -23,26 +32,47 @@ import {
  * renaming, pinning, archiving and deleting sessions by title.
  */
 export class SidemenuPage {
-	private readonly sidemenu = () => getLocatorByTestId("app-sidebar");
-	private readonly titlebar = () => getLocatorByTestId("sidebar-titlebar");
-	private readonly primaryRail = () => getLocatorByTestId("app-sidebar-primary");
-	private readonly sessionList = () => getLocatorByTestId("kilo-thread-list");
-	private readonly chatActions = () => getLocatorByTestId("session-list-navigation");
-	private readonly newSession = () => getLocatorByTestId("new-chat");
-	private readonly search = () => getLocatorByTestId("session-list-search");
-	private readonly searchInput = () =>
-		getLocatorByRole("combobox", { name: "Search sessions and workspaces" });
-	private readonly searchScopeAll = () => getLocatorByTestId("session-search-filter-all");
-	private readonly groupingHeader = () => getLocatorByTestId("session-list-grouping-header");
-	private readonly viewMenu = () => getLocatorByTestId("session-list-view-menu");
+	// --- Locators ---
+
+	private readonly sidemenu = () => getLocatorByTestId(SHELL_SIDEBAR.sidebarTestId);
+	private readonly titlebar = () => getLocatorByTestId(SHELL_SIDEBAR.titlebarTestId);
+	private readonly primaryRail = () => getLocatorByTestId(SHELL_SIDEBAR.primaryRailTestId);
+	private readonly sessionList = () => getLocatorByTestId(SESSION_LIST.listTestId);
+	private readonly chatActions = () => getLocatorByTestId(SESSION_LIST.navigationTestId);
+	private readonly newSession = () => getLocatorByTestId(SESSION_LIST.newSessionTestId);
+	private readonly search = () => getLocatorByTestId(SESSION_LIST.searchTestId);
+	private readonly searchInput = () => getLocatorByTestId(SESSION_LIST.searchInputTestId);
+	private readonly searchScopeAll = () => getLocatorByTestId(SESSION_LIST.searchScopeAllTestId);
+	private readonly searchSessionResult = (title: string) =>
+		getLocatorByTestId(SESSION_LIST.searchSessionTestIdPattern).filter({ hasText: title });
+	private readonly searchWorkspaceResult = (name: string) =>
+		getLocatorByTestId(SESSION_LIST.searchWorkspaceTestIdPattern).filter({ hasText: name });
+	private readonly groupingHeader = () => getLocatorByTestId(SESSION_LIST.groupingHeaderTestId);
+	private readonly viewMenu = () => getLocatorByTestId(SESSION_LIST.viewMenuTestId);
 	private readonly viewMenuGrouping = () => getLocatorByRole("menuitem", { name: /^Grouping/ });
-	private readonly inbox = () => getLocatorByTestId("session-list-inbox");
-	private readonly virtualList = () => getLocatorByTestId("session-list-virtual-list");
-	private readonly settingsEntry = () => getLocatorByTestId("nav-settings");
-	private readonly signIn = () => getLocatorByTestId("sidebar-kilo-login");
-	private readonly pinnedShelf = () => getLocatorByTestId("session-list-pinned-toggle");
-	private readonly archivedShelf = () => getLocatorByTestId("session-list-archived-toggle");
-	private readonly activeRows = () => this.sessionList().getByTestId("session-list-item");
+	private readonly inbox = () => getLocatorByTestId(SESSION_LIST.inboxTestId);
+	private readonly virtualList = () => getLocatorByTestId(SESSION_LIST.virtualListTestId);
+	private readonly settingsEntry = () => getLocatorByTestId(SHELL_SIDEBAR.settingsEntryTestId);
+	private readonly signIn = () => getLocatorByTestId(SHELL_SIDEBAR.signInTestId);
+	private readonly pinnedShelf = () => getLocatorByTestId(SESSION_LIST.pinnedToggleTestId);
+	private readonly archivedShelf = () => getLocatorByTestId(SESSION_LIST.archivedToggleTestId);
+	private readonly activeRows = () => this.sessionList().getByTestId(SESSION_LIST.itemTestId);
+	private readonly searchScopeWorkspaces = () =>
+		getLocatorByTestId(SESSION_LIST.searchScopeWorkspacesTestId);
+	private readonly searchScopeSessions = () =>
+		getLocatorByTestId(SESSION_LIST.searchScopeSessionsTestId);
+	private readonly workspaceAllCommand = () =>
+		getLocatorByTestId(SESSION_LIST.workspaceAllCommandTestId);
+	private readonly workspaceUnscopedCommand = () =>
+		getLocatorByTestId(SESSION_LIST.workspaceUnscopedCommandTestId);
+	private readonly workspaceFormDialog = () =>
+		getLocatorByTestId(SESSION_LIST.workspaceFormDialogTestId);
+	private readonly workspaceFilter = () =>
+		getLocatorByRole("combobox", { name: sessionListData.workspaceFilterLabel });
+	private readonly unavailableWarning = () =>
+		getLocatorByTestId(SESSION_LIST.workspaceFilterUnavailableIndicatorTestId);
+
+	// --- Steps and assertions ---
 
 	async openSearch(): Promise<void> {
 		await click(this.search());
@@ -57,7 +87,7 @@ export class SidemenuPage {
 	}
 
 	async selectSearchScopeWorkspaces(): Promise<void> {
-		await click(getLocatorByTestId("session-search-filter-workspaces"));
+		await click(this.searchScopeWorkspaces());
 	}
 
 	/** The dialog's own explanation of an empty result list. */
@@ -73,10 +103,17 @@ export class SidemenuPage {
 		});
 	}
 
-	private readonly unavailableWarning = () =>
-		getLocatorByTestId("workspace-filter-unavailable-folders-indicator");
-	private readonly workspaceFilter = () =>
-		getLocatorByRole("combobox", { name: "Filter by workspace" });
+	/** Takes the filter back to every workspace's sessions. */
+	async focusAllWorkspacesInFilter(): Promise<void> {
+		await click(this.workspaceFilter());
+		await click(this.workspaceAllCommand());
+	}
+
+	/** Narrows the filter to the sessions that belong to no workspace. */
+	async focusUnscopedInFilter(): Promise<void> {
+		await click(this.workspaceFilter());
+		await click(this.workspaceUnscopedCommand());
+	}
 
 	/**
 	 * Points the list's workspace filter at one workspace. The filter's warning
@@ -113,7 +150,7 @@ export class SidemenuPage {
 
 	async verifyWorkspaceSettingsOpen(): Promise<void> {
 		await expectElementToBeVisible(
-			getLocatorByTestId("workspace-form-dialog").getByRole("heading", {
+			this.workspaceFormDialog().getByRole("heading", {
 				name: "Edit workspace",
 			}),
 			"The warning should open the workspace's settings",
@@ -122,6 +159,73 @@ export class SidemenuPage {
 
 	async openViewMenu(): Promise<void> {
 		await click(this.viewMenu());
+	}
+
+	/**
+	 * Picks an option from one of the view menu's radio submenus (Ordering,
+	 * Status, Grouping). The submenu is opened from the keyboard, as the
+	 * workspace board's row menu is: clicking its parent can land while the
+	 * menu is still animating, which leaves the submenu's items detaching
+	 * under the click. Two Escapes close the submenu and then the menu.
+	 */
+	async chooseFromViewMenu(menu: string, option: string): Promise<void> {
+		await this.openViewMenu();
+		await pressLocatorKeyboard(
+			getLocatorByRole("menuitem", { name: new RegExp(`^${menu}`) }),
+			"ArrowRight",
+		);
+		await click(getLocatorByRole("menuitemradio", { name: option }));
+		await pressPageKeyboard("Escape");
+		await pressPageKeyboard("Escape");
+	}
+
+	/**
+	 * Opens the session search with its own shortcut, delivered as the OS
+	 * delivers it: Mod+K on macOS, Ctrl+Shift+K elsewhere (its manifest
+	 * keybinding). Only the main process sees this chord, so the page object
+	 * that can reach main sends it.
+	 */
+	async openSearchWithShortcut(shortcuts: KeyboardShortcutsPage): Promise<void> {
+		await shortcuts.pressAppShortcut("K", { shift: process.platform !== "darwin" });
+		await this.verifySearchDialogOpen();
+	}
+
+	/** Narrows the search to sessions, leaving the workspaces out of the results. */
+	async selectSearchScopeSessions(): Promise<void> {
+		await click(this.searchScopeSessions());
+	}
+
+	async verifySearchListsSession(title: string): Promise<void> {
+		await expectElementToBeVisible(
+			this.searchSessionResult(title),
+			`The search should list the session ${title}`,
+		);
+	}
+
+	async verifySearchDoesNotListSession(title: string): Promise<void> {
+		await expectElementToBeHidden(this.searchSessionResult(title), {
+			message: `The search should not list the session ${title}`,
+		});
+	}
+
+	async verifySearchListsWorkspace(name: string): Promise<void> {
+		await expectElementToBeVisible(
+			this.searchWorkspaceResult(name),
+			`The search should list the workspace ${name}`,
+		);
+	}
+
+	async verifySearchDoesNotListWorkspace(name: string): Promise<void> {
+		await expectElementToBeHidden(this.searchWorkspaceResult(name), {
+			message: `The search should not list the workspace ${name}`,
+		});
+	}
+
+	/** Reopening the dialog starts from an empty query. */
+	async verifySearchQueryEmpty(): Promise<void> {
+		await expectElementToHaveValue(this.searchInput(), "", {
+			message: "The search should reopen with no query",
+		});
 	}
 
 	async closeWithEscape(): Promise<void> {

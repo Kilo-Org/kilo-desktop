@@ -39,7 +39,8 @@ const NO_CHANNELS: readonly string[] = [];
 export function useChannelSelection(configured: ConfiguredChannels, extra?: readonly string[]) {
 	const loadedChannels =
 		configured.status === "loaded" ? selectableChannels(configured.channels) : [];
-	const available = [...new Set([...(extra ?? []), ...loadedChannels])];
+	const availableSet = new Set([...(extra ?? []), ...loadedChannels]);
+	const available = [...availableSet];
 	const availableKey = available.join("\n");
 	const [selected, setSelected] = useState<string[]>(() => defaultChannelSelection(available));
 	const [seededFor, setSeededFor] = useState(availableKey);
@@ -59,12 +60,9 @@ export function useChannelSelection(configured: ConfiguredChannels, extra?: read
 		setTouched(true);
 		setSelected((prev) => {
 			if (prev.includes(channel)) return prev.filter((c) => c !== channel);
-			if (!available.includes(channel)) return [...prev, channel];
+			if (!availableSet.has(channel)) return [...prev, channel];
 			const next = new Set([...prev, channel]);
-			return [
-				...available.filter((c) => next.has(c)),
-				...prev.filter((c) => !available.includes(c)),
-			];
+			return [...available.filter((c) => next.has(c)), ...prev.filter((c) => !availableSet.has(c))];
 		});
 	};
 
@@ -76,7 +74,8 @@ export function useChannelSelection(configured: ConfiguredChannels, extra?: read
 
 	const ready = configured.status === "loaded";
 	const channelsArg = ready && selected.length > 0 ? selected : undefined;
-	const allSelected = available.length > 0 && available.every((c) => selected.includes(c));
+	const selectedSet = new Set(selected);
+	const allSelected = available.length > 0 && available.every((c) => selectedSet.has(c));
 	const summary = allSelected
 		? "All channels"
 		: selected.length === 0
@@ -84,7 +83,7 @@ export function useChannelSelection(configured: ConfiguredChannels, extra?: read
 			: `${selected.length} channel${selected.length === 1 ? "" : "s"}`;
 	const defaults = defaultChannelSelection(available);
 	const customized =
-		defaults.length !== selected.length || defaults.some((channel) => !selected.includes(channel));
+		defaults.length !== selected.length || defaults.some((channel) => !selectedSet.has(channel));
 
 	return {
 		/** Whether the configured channels are known; search and preview wait for it. */

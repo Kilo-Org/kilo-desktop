@@ -402,8 +402,8 @@ importers:
         specifier: ^2.6.0
         version: 2.6.0
       '@runtimed/node':
-        specifier: 0.8.1
-        version: 0.8.1
+        specifier: 0.9.0
+        version: 0.9.0
       '@sentry/electron':
         specifier: 'catalog:'
         version: 8.4.0
@@ -533,8 +533,8 @@ importers:
         version: 2.9.1
     optionalDependencies:
       '@runtimed/node-win32-arm64-msvc':
-        specifier: 0.8.1
-        version: 0.8.1
+        specifier: 0.9.0
+        version: 0.9.0
 
   apps/web:
     dependencies:
@@ -2176,8 +2176,8 @@ importers:
         specifier: ^26.2.1
         version: 26.6.0
       '@runtimed/node':
-        specifier: 0.8.1
-        version: 0.8.1
+        specifier: 0.9.0
+        version: 0.9.0
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -6051,35 +6051,35 @@ packages:
   '@rolldown/pluginutils@1.0.1':
     resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
 
-  '@runtimed/node-darwin-arm64@0.8.1':
-    resolution: {integrity: sha512-b1jgoFBjTqi4xEtxgHfW7fDfMlcl3gkbXw9pBMZpwIKtq7Y7WHg3VjaVjD4TJ1I62MimEHysKzDaCtEYe+8SBQ==}
+  '@runtimed/node-darwin-arm64@0.9.0':
+    resolution: {integrity: sha512-LGh03ee9VTgqRGp5jmtJdGNZUG76fgEzIoxV9PRzWKNV8CkyvCa2BS8hucoZtfsFcn+8aVX+E11KXNihAQsNJQ==}
     cpu: [arm64]
     os: [darwin]
 
-  '@runtimed/node-linux-arm64-gnu@0.8.1':
-    resolution: {integrity: sha512-LBMZnvfZQpdfCjIVTQeEIYKIPbqNWyiHujH+w8hRcySCchvh6Bw9wmf5sLU+Tpi0TV7ypyrIkrEAQiVuHLh1jA==}
+  '@runtimed/node-linux-arm64-gnu@0.9.0':
+    resolution: {integrity: sha512-I2PJAzWmkoO6KkfORTYnTohjx0zTF7K3cNA6g8y8Qsd9AjDdOq5BzVWwGoMX56zPRfEeTtVVuhBNCYgrpda1wg==}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@runtimed/node-linux-x64-gnu@0.8.1':
-    resolution: {integrity: sha512-1Yec/IUILG/SJsPORQss+VKsBt1eQTi/BIdas0mTjFB9UeQbWXAHWc3NHjjDcmdHFCl/pNR4DsC7czF1iTSdwg==}
+  '@runtimed/node-linux-x64-gnu@0.9.0':
+    resolution: {integrity: sha512-AiCzlRLlsWOel1h/XNwh/uMgcOUTGP6lnp9QqSDsWtkIlu85eEwQMcUUQDnURZMpvMv3MgAxEtQm4D4Ry90BAw==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@runtimed/node-win32-arm64-msvc@0.8.1':
-    resolution: {integrity: sha512-9sCp4rdVbTRVniaZ3wsmXgZ3TiZa6uoRgMhjjsXyf3lJfmxu0AcUte0D3dUZZwvR56MehgFPv/CzZlJ7V2OQOQ==}
+  '@runtimed/node-win32-arm64-msvc@0.9.0':
+    resolution: {integrity: sha512-RMxegQ/5DssCFi4aQ66zHhli5nB0QjkyJoAwWbU0eKoLZe/moN1SqJyRuJegQisWtnSy3U81yRp9tlMdYUDqTQ==}
     cpu: [arm64]
     os: [win32]
 
-  '@runtimed/node-win32-x64-msvc@0.8.1':
-    resolution: {integrity: sha512-PjU5gCuOna2Hy2tz0MYGw8xpw8/bSGqylaEyZVhRB8VH4wyhq6P5CbgSqAP6DISBo47QIfhcxlpaV+9tGWVmtQ==}
+  '@runtimed/node-win32-x64-msvc@0.9.0':
+    resolution: {integrity: sha512-32wB5W6F4o9ydNqkJBxsZJyNxga+/E31GPWw8oMElXgITofPwKy3OTGF7TqB/LdJDU6fonhPH7N7mAgriF43Sw==}
     cpu: [x64]
     os: [win32]
 
-  '@runtimed/node@0.8.1':
-    resolution: {integrity: sha512-NJIVbJkBVpxHAHsL91fK8CRDz6RtXkyJyr1iqvGtNyHZqSTXLzXx1ruht9N35x1/Z4RNcuJhcUy/3Mm36aOVLw==}
+  '@runtimed/node@0.9.0':
+    resolution: {integrity: sha512-x7OPYT7WO6NEOgh+HmHlPfnxXKKSHI0M3/fs5p9yJ6D9BljE4GUGcQk5cBKsk+ecQ/kQ83nS6FLg1ehotQvYHQ==}
 
   '@sec-ant/readable-stream@0.4.1':
     resolution: {integrity: sha512-831qok9r2t8AlxLko40y2ebgSDhenenCatLVeW/uBtnHPyhHOvG0C7TvfgecV+wHzIm5KUICgzmVpWS+IMEAeg==}
@@ -13265,30 +13265,30 @@ snapshots:
 
   '@rolldown/pluginutils@1.0.1': {}
 
-  '@runtimed/node-darwin-arm64@0.8.1':
+  '@runtimed/node-darwin-arm64@0.9.0':
     optional: true
 
-  '@runtimed/node-linux-arm64-gnu@0.8.1':
+  '@runtimed/node-linux-arm64-gnu@0.9.0':
     optional: true
 
-  '@runtimed/node-linux-x64-gnu@0.8.1':
+  '@runtimed/node-linux-x64-gnu@0.9.0':
     optional: true
 
-  '@runtimed/node-win32-arm64-msvc@0.8.1':
+  '@runtimed/node-win32-arm64-msvc@0.9.0':
     optional: true
 
-  '@runtimed/node-win32-x64-msvc@0.8.1':
+  '@runtimed/node-win32-x64-msvc@0.9.0':
     optional: true
 
-  '@runtimed/node@0.8.1':
+  '@runtimed/node@0.9.0':
     dependencies:
       rxjs: 7.8.2
     optionalDependencies:
-      '@runtimed/node-darwin-arm64': 0.8.1
-      '@runtimed/node-linux-arm64-gnu': 0.8.1
-      '@runtimed/node-linux-x64-gnu': 0.8.1
-      '@runtimed/node-win32-arm64-msvc': 0.8.1
-      '@runtimed/node-win32-x64-msvc': 0.8.1
+      '@runtimed/node-darwin-arm64': 0.9.0
+      '@runtimed/node-linux-arm64-gnu': 0.9.0
+      '@runtimed/node-linux-x64-gnu': 0.9.0
+      '@runtimed/node-win32-arm64-msvc': 0.9.0
+      '@runtimed/node-win32-x64-msvc': 0.9.0
 
   '@sec-ant/readable-stream@0.4.1': {}
 

@@ -1055,7 +1055,7 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 						: {})}
 				>
 					{/* Band 1: Search bar */}
-					<div className="border-b px-3 py-2">
+					<div className="border-b py-2 pr-1.5 pl-3">
 						<div className="flex h-5 items-center gap-1 [&_[data-slot=command-input-wrapper]]:m-0 [&_[data-slot=command-input-wrapper]]:h-5 [&_[data-slot=command-input-wrapper]]:min-w-0 [&_[data-slot=command-input-wrapper]]:flex-1 [&_[data-slot=command-input-wrapper]]:gap-2 [&_[data-slot=command-input-wrapper]]:border-0 [&_[data-slot=command-input-wrapper]]:px-0 [&_[data-slot=command-input-wrapper]]:py-0">
 							<ModelSelectorSearch
 								placeholder="Search models"
@@ -1211,6 +1211,15 @@ const ProviderStrip: FC<{
 		});
 	};
 
+	const maskImage =
+		edges.left && edges.right
+			? "linear-gradient(to right, transparent 0, transparent 30px, black 46px, black calc(100% - 46px), transparent calc(100% - 30px), transparent 100%)"
+			: edges.left
+				? "linear-gradient(to right, transparent 0, transparent 30px, black 46px)"
+				: edges.right
+					? "linear-gradient(to left, transparent 0, transparent 30px, black 46px)"
+					: undefined;
+
 	return (
 		<div className="relative border-b">
 			<div
@@ -1219,6 +1228,7 @@ const ProviderStrip: FC<{
 				aria-label="Providers"
 				data-qa-id="kilo-model-selector-rail"
 				className="no-scrollbar flex items-center gap-0.5 overflow-x-auto overscroll-x-contain px-1.5 py-1.5"
+				style={maskImage ? { maskImage } : undefined}
 				onScroll={update}
 			>
 				<ProviderTabButton
@@ -1266,13 +1276,14 @@ const ProviderStrip: FC<{
 
 			{edges.left ? (
 				<div
-					className="from-popover via-popover/90 absolute inset-y-0 left-0 z-10 flex items-center bg-gradient-to-r to-transparent pr-2 pl-0.5"
+					className="pointer-events-none absolute inset-y-0 left-1.5 z-10 flex items-center"
 					data-qa-id="kilo-model-selector-rail-more-left"
 				>
 					<Button
 						type="button"
 						variant="ghost"
 						size="icon-xs"
+						className="pointer-events-auto"
 						aria-label="Scroll providers left"
 						onClick={() => scrollByStep(-1)}
 						onKeyDown={(event) => event.stopPropagation()}
@@ -1284,13 +1295,14 @@ const ProviderStrip: FC<{
 
 			{edges.right ? (
 				<div
-					className="from-popover via-popover/90 absolute inset-y-0 right-0 z-10 flex items-center bg-gradient-to-l to-transparent pr-0.5 pl-2"
+					className="pointer-events-none absolute inset-y-0 right-1.5 z-10 flex items-center"
 					data-qa-id="kilo-model-selector-rail-more-right"
 				>
 					<Button
 						type="button"
 						variant="ghost"
 						size="icon-xs"
+						className="pointer-events-auto"
 						aria-label="Scroll providers right"
 						onClick={() => scrollByStep(1)}
 						onKeyDown={(event) => event.stopPropagation()}
@@ -1320,40 +1332,31 @@ const ProviderTabButton: FC<{
 	children,
 	"data-qa-id": qaId,
 }) => (
-	<Tooltip>
-		<TooltipTrigger
-			render={
-				<button
-					type="button"
-					role="tab"
-					aria-label={label}
-					aria-selected={selected}
-					disabled={disabled}
-					data-qa-id={qaId}
-					className={cn(
-						"flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs whitespace-nowrap transition-colors outline-none",
-						selected
-							? "bg-foreground/10 text-foreground font-medium"
-							: "text-muted-foreground hover:bg-foreground/6 hover:text-foreground font-normal",
-						disabled && "cursor-not-allowed opacity-45 hover:bg-transparent",
-					)}
-					onClick={() => {
-						if (!disabled) onSelect();
-					}}
-					onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
-						if (isListNavigationKey(event.key)) return;
-						event.stopPropagation();
-					}}
-				>
-					{children}
-					<span>{shortLabel}</span>
-				</button>
-			}
-		/>
-		<TooltipContent side="top" sideOffset={6}>
-			{label}
-		</TooltipContent>
-	</Tooltip>
+	<button
+		type="button"
+		role="tab"
+		aria-label={label}
+		aria-selected={selected}
+		disabled={disabled}
+		data-qa-id={qaId}
+		className={cn(
+			"flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs whitespace-nowrap transition-colors outline-none",
+			selected
+				? "bg-foreground/10 text-foreground font-medium"
+				: "text-muted-foreground hover:bg-foreground/6 hover:text-foreground font-normal",
+			disabled && "cursor-not-allowed opacity-45 hover:bg-transparent",
+		)}
+		onClick={() => {
+			if (!disabled) onSelect();
+		}}
+		onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
+			if (isListNavigationKey(event.key)) return;
+			event.stopPropagation();
+		}}
+	>
+		{children}
+		<span>{shortLabel}</span>
+	</button>
 );
 
 const ExecutionDock: FC<{

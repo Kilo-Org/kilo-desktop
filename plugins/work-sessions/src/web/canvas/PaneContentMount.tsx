@@ -1,9 +1,12 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+type SavedScroll = { top: number; left: number };
+
 type ContentHost = {
 	readonly element: HTMLDivElement;
 	readonly onTargetReady: () => void;
+	readonly restoreScrolls: () => void;
 };
 
 export type PaneContentMountRegistry = {
@@ -41,6 +44,14 @@ export function createPaneContentMountRegistry(): PaneContentMountRegistry {
 		parked.add(paneId);
 	};
 
+	const connectHostToTarget = (paneId: string, host: ContentHost, target: HTMLDivElement) => {
+		if (!target.isConnected) return;
+		moveConnectedHost(host.element, target);
+		parked.delete(paneId);
+		host.restoreScrolls();
+		host.onTargetReady();
+	};
+
 	return {
 		setParking(element) {
 			parkingElement = element;
@@ -49,9 +60,7 @@ export function createPaneContentMountRegistry(): PaneContentMountRegistry {
 			targets.set(paneId, target);
 			const host = hosts.get(paneId);
 			if (!host) return;
-			moveConnectedHost(host.element, target);
-			parked.delete(paneId);
-			host.onTargetReady();
+			connectHostToTarget(paneId, host, target);
 		},
 		parkPanes(paneIds) {
 			const parking = parkingElement;
@@ -68,17 +77,15 @@ export function createPaneContentMountRegistry(): PaneContentMountRegistry {
 		registerHost(paneId, host) {
 			hosts.set(paneId, host);
 			const target = targets.get(paneId);
-			if (!target?.isConnected) return;
-			moveConnectedHost(host.element, target);
-			host.onTargetReady();
+			if (!target) return;
+			connectHostToTarget(paneId, host, target);
 		},
 		restoreParked() {
-			for (const paneId of parked) {
-				const host = hosts.get(paneId)?.element;
+			for (const [paneId, host] of hosts) {
+				if (!parked.has(paneId) && host.element.isConnected) continue;
 				const target = targets.get(paneId);
-				if (!host || !target?.isConnected) continue;
-				moveConnectedHost(host, target);
-				parked.delete(paneId);
+				if (!target) continue;
+				connectHostToTarget(paneId, host, target);
 			}
 		},
 		unregisterHost(paneId, host) {
@@ -101,6 +108,7 @@ export function PaneContentMount({
 	children: ReactNode;
 }) {
 	const [ready, setReady] = useState(false);
+	const [savedScrolls] = useState(() => new Map<HTMLElement, SavedScroll>());
 	const [host] = useState(() => {
 		const element = document.createElement("div");
 		element.style.display = "contents";
@@ -108,12 +116,34 @@ export function PaneContentMount({
 	});
 
 	useLayoutEffect(() => {
+		const recordScroll = (event: Event) => {
+			const target = event.target;
+			if (!(target instanceof HTMLElement)) return;
+			if (target.clientHeight === 0 && target.clientWidth === 0) return;
+			savedScrolls.set(target, { top: target.scrollTop, left: target.scrollLeft });
+		};
+		const restoreScrolls = () => {
+			for (const [element, pos] of savedScrolls) {
+				if (!element.isConnected) {
+					savedScrolls.delete(element);
+					continue;
+				}
+				if (element.clientHeight === 0 && element.clientWidth === 0) continue;
+				if (element.scrollTop === 0 && pos.top > 0) element.scrollTop = pos.top;
+				if (element.scrollLeft === 0 && pos.left > 0) element.scrollLeft = pos.left;
+			}
+		};
+		host.addEventListener("scroll", recordScroll, { capture: true, passive: true });
 		registry.registerHost(paneId, {
 			element: host,
 			onTargetReady: () => setReady(true),
+			restoreScrolls,
 		});
-		return () => registry.unregisterHost(paneId, host);
-	}, [host, paneId, registry]);
+		return () => {
+			host.removeEventListener("scroll", recordScroll, { capture: true });
+			registry.unregisterHost(paneId, host);
+		};
+	}, [host, paneId, registry, savedScrolls]);
 
 	return ready ? createPortal(children, host) : null;
 }

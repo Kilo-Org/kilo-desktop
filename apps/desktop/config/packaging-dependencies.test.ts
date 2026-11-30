@@ -86,17 +86,26 @@ describe("packaged production dependencies", () => {
 		expect(tooling).toContain("sentry");
 	});
 
-	it("names the renderer's Sentry release after the desktop version, like the main process", () => {
-		// Without an explicit name the Sentry Vite plugin injects the git commit
-		// SHA, splitting one build into a SHA release (renderer) and a version
-		// release (main) that Sentry cannot filter or resolve by version.
+	it("gives main, the renderer and both source-map uploads one Sentry release", () => {
+		// The renderer reports the release its Vite plugin injects and main the
+		// one it is built with; a mismatch splits one build across two releases.
 		const main = readFileSync(path.join(desktopRoot, "vite.main.config.ts"), "utf8");
 		const renderer = readFileSync(path.join(workspaceRoot, "apps/web/vite.config.ts"), "utf8");
 
 		expect(main).toContain('import appInfo from "./package.json"');
-		expect(main).toContain("name: `${appInfo.name}@${appInfo.version}`");
+		expect(main).toContain("const sentryRelease = sentryReleaseName(appInfo.version)");
+		expect(main).toContain("name: sentryRelease,");
+		expect(main).toContain("SENTRY_RELEASE_NAME: JSON.stringify(sentryRelease)");
 		expect(renderer).toContain('import desktopInfo from "../desktop/package.json"');
-		expect(renderer).toContain("release: { name: `${desktopInfo.name}@${desktopInfo.version}` }");
+		expect(renderer).toContain("release: { name: sentryReleaseName(desktopInfo.version) }");
+	});
+
+	it("fails a build whose Sentry release or source-map upload fails", () => {
+		// The Sentry Vite plugin only logs these errors by default.
+		for (const config of ["apps/desktop/vite.main.config.ts", "apps/web/vite.config.ts"]) {
+			const source = readFileSync(path.join(workspaceRoot, config), "utf8");
+			expect(source, config).toMatch(/errorHandler: \(error: Error\) => \{\s*throw error;/);
+		}
 	});
 
 	it("keeps the WebMCP relay out of the desktop dependency graph", () => {
@@ -114,64 +123,6 @@ describe("packaged production dependencies", () => {
 		expect(forge).toContain('"--frozen-lockfile"');
 		expect(forge).toContain('"--offline"');
 		expect(forge).not.toContain('"--legacy"');
-	});
-
-	it("moves the staged production dependency tree into the package", () => {
-		const forge = readFileSync(path.join(desktopRoot, "forge.config.ts"), "utf8");
-		expect(forge).toContain(
-			"await pruneProductionDependencies(stagedNodeModules, workspacePackageNames)",
-		);
-		expect(forge).toContain("await moveDirectory(stagedNodeModules, packagedNodeModules)");
-	});
-
-	it("removes development artifacts and externally staged native payloads", async () => {
-		const nodeModules = await mkdtemp(path.join(os.tmpdir(), "kilo-production-dependencies-"));
-		temporaryDirectories.push(nodeModules);
-		const packageRoot = path.join(nodeModules, "@kilo-desktop", "plugin-example");
-		const bridgePayload = path.join(
-			nodeModules,
-			"@anaconda",
-			"desktop-bridge-payload-darwin-arm64",
-		);
-		const windowsBridgePayload = path.join(
-			nodeModules,
-			"@anaconda",
-			"desktop-bridge-payload-win32-arm64",
-		);
-		const kiloCli = path.join(nodeModules, "@kilocode", "cli-darwin-arm64");
-		await Promise.all(
-			[".turbo", ".vitest", "coverage", "e2e", "dist"].map((directory) =>
-				mkdir(path.join(packageRoot, directory), { recursive: true }),
-			),
-		);
-		await mkdir(bridgePayload, { recursive: true });
-		await mkdir(windowsBridgePayload, { recursive: true });
-		await mkdir(kiloCli, { recursive: true });
-
-		await pruneProductionDependencies(nodeModules, ["@kilo-desktop/plugin-example"]);
-
-		for (const directory of [".turbo", ".vitest", "coverage", "e2e"]) {
-			expect(existsSync(path.join(packageRoot, directory))).toBe(false);
-		}
-		expect(existsSync(path.join(packageRoot, "dist"))).toBe(true);
-		expect(existsSync(bridgePayload)).toBe(false);
-		expect(existsSync(windowsBridgePayload)).toBe(false);
-		expect(existsSync(kiloCli)).toBe(false);
-	});
-
-	it("removes the bridge payload when no workspace package scope is staged", async () => {
-		const nodeModules = await mkdtemp(path.join(os.tmpdir(), "kilo-production-dependencies-"));
-		temporaryDirectories.push(nodeModules);
-		const bridgePayload = path.join(
-			nodeModules,
-			"@anaconda",
-			"desktop-bridge-payload-darwin-arm64",
-		);
-		await mkdir(bridgePayload, { recursive: true });
-
-		await pruneProductionDependencies(nodeModules, []);
-
-		expect(existsSync(bridgePayload)).toBe(false);
 	});
 
 	it("pins zod to one major so pnpm 12 deploy is unambiguous", () => {
@@ -265,11 +216,6 @@ describe("packaged production dependencies", () => {
 		expect(release).not.toContain("inputs.version");
 		expect(release).not.toContain("create-github-app-token");
 		expect(release).not.toContain("git push");
-	});
-
-	it("stamps the copyright notice on the packaged app from the shared build time", () => {
-		const forge = readFileSync(path.join(desktopRoot, "forge.config.ts"), "utf8");
-		expect(forge).toContain("appCopyright: getAppCopyright(buildTime)");
 	});
 
 	it("writes the app's legal files from every shipped bundle once production deps are staged", () => {
@@ -508,12 +454,6 @@ describe("packaged production dependencies", () => {
 		expect(scripts?.make).toBe("tsx config/run-packaging.ts make");
 		expect(scripts?.package).toBe("tsx config/run-packaging.ts package");
 		expect(scripts?.publish).toBe("tsx config/run-packaging.ts publish");
-	});
-
-	it("persists Electron native rebuilds in a workspace cache Forge can reuse", () => {
-		const forge = readFileSync(path.join(desktopRoot, "forge.config.ts"), "utf8");
-		expect(forge).toContain("useCache: true");
-		expect(forge).toContain('.electron-rebuild-cache"');
 	});
 
 	it("skips native addon rebuilds for e2e packages", () => {

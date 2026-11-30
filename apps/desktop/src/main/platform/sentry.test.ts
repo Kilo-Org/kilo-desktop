@@ -1,15 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
-const { setUser, init, close, send } = vi.hoisted(() => ({
+const { setUser, init, send } = vi.hoisted(() => ({
 	setUser: vi.fn(),
 	init: vi.fn(),
-	close: vi.fn(async () => true),
 	send: vi.fn(async () => ({ statusCode: 200 })),
 }));
 vi.mock("@sentry/electron/main", () => ({
 	setUser,
 	init,
-	close,
 	spotlightIntegration: () => ({ name: "Spotlight" }),
 	IPCMode: { Classic: 1 },
 	makeElectronTransport: () => ({ send, flush: vi.fn() }),
@@ -32,7 +30,7 @@ import type { ElectronMainOptions } from "@sentry/electron/main";
 
 import { app } from "electron";
 
-import { flushSentry, identifySentryUser, initSentry } from "./sentry.js";
+import { identifySentryUser, initSentry } from "./sentry.js";
 import type { SentryEnvelope } from "./sentry-scrub.js";
 import type { PreferencesStore } from "./PreferencesStore.js";
 
@@ -47,6 +45,7 @@ function fakePreferences(overrides: Partial<PreferencesStore> = {}): Preferences
 function initWithPreferences(preferences: PreferencesStore): ElectronMainOptions {
 	vi.stubEnv("VITE_SENTRY_DSN", "https://key@sentry.example/1");
 	vi.stubGlobal("RELEASE_TRACK", "stable");
+	vi.stubGlobal("SENTRY_RELEASE_NAME", "kilo-desktop@1.2.3");
 	init.mockClear();
 	send.mockClear();
 	initSentry(preferences);
@@ -135,6 +134,12 @@ describe("initSentry", () => {
 		expect(send).not.toHaveBeenCalled();
 	});
 
+	it("reports the build's release, the one the renderer reports and source maps upload under", () => {
+		const { release } = initWithPreferences(fakePreferences());
+
+		expect(release).toBe("kilo-desktop@1.2.3");
+	});
+
 	it("keeps the restrictive v10 data-collection defaults (no user info, cookies, or bodies)", () => {
 		const { dataCollection } = initWithPreferences(fakePreferences());
 
@@ -162,6 +167,7 @@ describe("initSentry without a DSN", () => {
 	it("reports only to the local Spotlight sidecar in a dev build", () => {
 		vi.stubEnv("VITE_SENTRY_DSN", "");
 		vi.stubGlobal("RELEASE_TRACK", "preview");
+		vi.stubGlobal("SENTRY_RELEASE_NAME", "kilo-desktop@1.2.3");
 		init.mockClear();
 
 		initAsDevBuild(fakePreferences());
@@ -190,14 +196,6 @@ describe("initSentry beforeSend", () => {
 		);
 
 		expect(event).toMatchObject({ message: "failed to open /Users/<redacted>/notebook.ipynb" });
-	});
-});
-
-describe("flushSentry", () => {
-	it("closes the client with a bounded timeout so quitting is not blocked", async () => {
-		await flushSentry();
-
-		expect(close).toHaveBeenCalledWith(2000);
 	});
 });
 

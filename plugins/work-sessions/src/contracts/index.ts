@@ -21,11 +21,13 @@ import {
 	WorkSessionAction,
 	WorkSessionDecoration,
 	WorkSessionFacet,
+	WorkSessionGrouping,
 	WorkSessionListAction,
 	WorkSessionMenu,
 	WorkSessionStarter,
 	WorkSessionsView,
 	WorkSessionsWindow,
+	WorkspaceSource,
 } from "./ui";
 
 export * from "./model";
@@ -59,12 +61,14 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 		WorkSessionMenu,
 		WorkSessionDecoration,
 		WorkSessionFacet,
+		WorkSessionGrouping,
 		WorkSessionsView,
 		WorkSessionAction,
 		WorkSessionListAction,
 		NewWorkSessionOption,
 		WorkSessionStarter,
 		PermissionAutoAnswer,
+		WorkspaceSource,
 	],
 	domainObjects: [Workspaces, FileWatcher, WorkSessions, Panes, WorkSessionsWindow, LayoutPresets],
 	objectTypes: [

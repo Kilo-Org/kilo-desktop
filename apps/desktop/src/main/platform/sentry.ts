@@ -58,6 +58,10 @@ export function initSentry(preferences: PreferencesStore): void {
 
 	Sentry.init({
 		dsn,
+		// The SDK default is `<app.name>@<version>`, and app.name is the
+		// track's product name; this is the release the renderer reports and
+		// source maps upload under (config/sentry-release.ts).
+		release: SENTRY_RELEASE_NAME,
 		environment: RELEASE_TRACK,
 		tracesSampleRate: 0.1,
 		dataCollection: DATA_COLLECTION,
@@ -96,8 +100,4 @@ export function initSentry(preferences: PreferencesStore): void {
  */
 export function identifySentryUser(preferences: PreferencesStore): void {
 	Sentry.setUser({ id: preferences.getInstallationId() });
-}
-
-export async function flushSentry(): Promise<void> {
-	await Sentry.close(2000);
 }

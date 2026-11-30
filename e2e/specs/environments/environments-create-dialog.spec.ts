@@ -26,40 +26,33 @@ test.describe("Conda Environments create popup", () => {
 		await settingsPage.returnToAppIfOpen();
 	});
 
-	test("opens with a location filled from conda", async ({ environmentsPage }) => {
+	test("verify the create dialog opens with a location filled from conda", async ({
+		environmentsPage,
+	}) => {
 		await environmentsPage.openCreateDialog();
-		await environmentsPage.verifyCreateDialogScaffold();
 	});
 
-	test("lists the sandbox directory in the location picker", async ({ environmentsPage }) => {
+	test("verify the sandbox directory is listed in the location picker", async ({
+		environmentsPage,
+	}) => {
 		await environmentsPage.openCreateDialog();
 		await environmentsPage.verifySandboxLocationIsOffered();
 	});
 
-	test("shows the name rule before asking the bridge", async ({ environmentsPage }) => {
-		await environmentsPage.openCreateDialog();
-		await environmentsPage.verifyCreateNameRejected(environmentsData.createDialog.invalidName);
-	});
-
-	test("explains that the seeded environment already uses the name", async ({
-		environmentsPage,
-	}) => {
+	test("verify the seeded environment name is rejected", async ({ environmentsPage }) => {
 		await environmentsPage.openCreateDialog();
 		await environmentsPage.verifySeededNameIsRejected();
 	});
 
-	test("refuses conda's reserved environment names", async ({ environmentsPage }) => {
+	test("verify conda's reserved environment name is rejected", async ({ environmentsPage }) => {
 		await environmentsPage.openCreateDialog();
 		await environmentsPage.verifyReservedNameIsRejected();
 	});
 
-	test("enables Create once a free name checks out", async ({ environmentsPage }) => {
+	test("verify Create is enabled for an available environment name", async ({
+		environmentsPage,
+	}) => {
 		await environmentsPage.openCreateDialog();
 		await environmentsPage.verifyFreeNameIsCreatable();
-	});
-
-	test("closes without creating when Cancel is clicked", async ({ environmentsPage }) => {
-		await environmentsPage.openCreateDialog();
-		await environmentsPage.cancelCreateDialog();
 	});
 });

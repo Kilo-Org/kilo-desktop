@@ -1,5 +1,13 @@
 import { ArrowDownIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type FC, type RefObject } from "react";
+import {
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+	type FC,
+	type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 
 import {
@@ -24,57 +32,8 @@ import "./composer.css";
 const CHAT_TYPOGRAPHY_CLASS =
 	"[--app-ui-text-size:var(--app-chat-text-size)] [--leading-relaxed:1.5]";
 
-/**
- * A session's transcript and composer, for the chat the `ChatSessionProvider`
- * names (none for a draft: its composer is focused until the first message
- * creates the chat). A new chat
- * opens as it will look once it has messages, with the composer docked at
- * the bottom; the launcher is where a session is greeted.
- */
 const THREAD_HEIGHT_VAR = "--thread-height";
-
-/**
- * Publishes the thread's rendered height as a CSS variable so the composer can
- * cap itself at a share of its own pane (panes split the window, so viewport
- * units would be wrong). Set directly on the element: a resize must not
- * re-render the thread.
- */
-function useThreadHeightVariable(ref: RefObject<HTMLDivElement | null>) {
-	useLayoutEffect(() => {
-		const root = ref.current;
-		if (!root) return;
-		const publish = () => root.style.setProperty(THREAD_HEIGHT_VAR, `${root.clientHeight}px`);
-		publish();
-		if (typeof ResizeObserver === "undefined") return;
-		const observer = new ResizeObserver(publish);
-		observer.observe(root);
-		return () => observer.disconnect();
-	}, [ref]);
-}
-
 const COMPOSER_INSET_VAR = "--composer-inset";
-
-/**
- * Publishes the docked composer's height so the transcript reserves that much
- * space at its end; the composer floats over the scroller rather than in it.
- */
-function useComposerInsetVariable(
-	rootRef: RefObject<HTMLDivElement | null>,
-	dockRef: RefObject<HTMLDivElement | null>,
-) {
-	useLayoutEffect(() => {
-		const root = rootRef.current;
-		const dock = dockRef.current;
-		if (!root || !dock) return;
-		const publish = () => root.style.setProperty(COMPOSER_INSET_VAR, `${dock.offsetHeight}px`);
-		publish();
-		if (typeof ResizeObserver === "undefined") return;
-		const observer = new ResizeObserver(publish);
-		observer.observe(dock);
-		return () => observer.disconnect();
-	}, [rootRef, dockRef]);
-}
-
 const SCROLLBAR_GUTTER_VAR = "--transcript-scrollbar-gutter";
 const THREAD_SIDE_PADDING_VAR = "--thread-side-padding";
 /** Minimum visual inset from each pane edge to the chat column, regardless of scrollbar mode. */
@@ -83,17 +42,78 @@ const THREAD_SIDE_INSET_PX = 16;
 const THREAD_MIN_SIDE_PADDING_PX = 4;
 
 /**
- * Publishes the width of each of the transcript's scrollbar gutters so the
- * dock can stop short of them, along with the remaining side padding needed to
- * keep the chat column at the same distance from the pane edges whether OS
- * scrollbars are classic (reserving a gutter) or overlay (0px gutter).
+ * Publishes a portal host DOM node to a leaf subscriber without re-rendering
+ * `Thread` or `Composer` when the dock mounts.
  */
-function useScrollbarGutterVariable(
-	rootRef: RefObject<HTMLDivElement | null>,
-	viewport: HTMLDivElement | null,
-) {
+class PortalTarget {
+	#node: HTMLDivElement | null = null;
+	readonly #listeners = new Set<() => void>();
+
+	set(node: HTMLDivElement | null): void {
+		if (this.#node === node) return;
+		this.#node = node;
+		for (const listener of this.#listeners) listener();
+	}
+
+	readonly subscribe = (listener: () => void) => {
+		this.#listeners.add(listener);
+		return () => {
+			this.#listeners.delete(listener);
+		};
+	};
+
+	readonly getSnapshot = () => this.#node;
+}
+
+/**
+ * Publishes `--thread-height` and `--composer-inset` on `thread-root` before
+ * sibling `<Transcript>` mounts its `MessageScrollerProvider` layout effects,
+ * so the opening scroll already reserves room for the floating composer on
+ * the very first commit (no extra render pass).
+ */
+const ComposerLayoutSync: FC = () => {
+	const anchorRef = useRef<HTMLSpanElement>(null);
+
 	useLayoutEffect(() => {
-		const root = rootRef.current;
+		const root = anchorRef.current?.parentElement;
+		if (!root) return;
+		const dock = root.querySelector<HTMLElement>('[data-slot="thread-dock-frame"]');
+		const publishHeight = () => root.style.setProperty(THREAD_HEIGHT_VAR, `${root.clientHeight}px`);
+		const publishInset = () => {
+			if (dock) root.style.setProperty(COMPOSER_INSET_VAR, `${dock.offsetHeight}px`);
+		};
+		publishHeight();
+		publishInset();
+		if (typeof ResizeObserver === "undefined") return;
+		const heightObserver = new ResizeObserver(publishHeight);
+		heightObserver.observe(root);
+		const insetObserver = dock ? new ResizeObserver(publishInset) : undefined;
+		if (dock && insetObserver) insetObserver.observe(dock);
+		return () => {
+			heightObserver.disconnect();
+			insetObserver?.disconnect();
+		};
+	}, []);
+
+	return <span ref={anchorRef} className="hidden" aria-hidden />;
+};
+
+/**
+ * Publishes the transcript's scrollbar gutter variables and marks `thread-root`
+ * settled after `MessageScroller`'s opening `requestAnimationFrame` state
+ * commit, directly in the DOM so neither triggers a `Thread` re-render.
+ */
+const ViewportChromeSync: FC<{
+	viewportRef: RefObject<HTMLDivElement | null>;
+	trackSettled?: boolean;
+}> = ({ viewportRef, trackSettled = false }) => {
+	const anchorRef = useRef<HTMLSpanElement>(null);
+
+	useLayoutEffect(() => {
+		const viewport = viewportRef.current;
+		const root = anchorRef.current?.closest<HTMLElement>(
+			'[data-slot="thread-root"], [data-qa-id="kilo-readonly-thread"]',
+		);
 		if (!root || !viewport) return;
 		const publish = () => {
 			// Both edges reserve a gutter (scrollbar-gutter: stable both-edges).
@@ -107,31 +127,45 @@ function useScrollbarGutterVariable(
 		const observer = new ResizeObserver(publish);
 		observer.observe(viewport);
 		return () => observer.disconnect();
-	}, [rootRef, viewport]);
-}
+	}, [viewportRef]);
+
+	useEffect(() => {
+		if (!trackSettled) return;
+		const root = anchorRef.current?.closest<HTMLElement>('[data-slot="thread-root"]');
+		if (!root) return;
+		let inner = 0;
+		const outer = requestAnimationFrame(() => {
+			inner = requestAnimationFrame(() => {
+				root.dataset["scrollerSettled"] = "true";
+			});
+		});
+		return () => {
+			cancelAnimationFrame(outer);
+			cancelAnimationFrame(inner);
+			delete root.dataset["scrollerSettled"];
+		};
+	}, [trackSettled]);
+
+	return <span ref={anchorRef} className="hidden" aria-hidden />;
+};
 
 const THREAD_COLUMN_WIDTH_CLASS =
 	"w-full max-w-[calc(var(--thread-max-width)+2*var(--thread-side-padding,1rem))] px-[var(--thread-side-padding,1rem)]";
 
+/**
+ * A session's transcript and composer, for the chat the `ChatSessionProvider`
+ * names (none for a draft: its composer is focused until the first message
+ * creates the chat). A new chat opens as it will look once it has messages,
+ * with the composer docked at the bottom; the launcher is where a session is
+ * greeted.
+ */
 export const Thread: FC = () => {
 	const isDraft = useChatSessionId() === undefined;
-	const rootRef = useRef<HTMLDivElement>(null);
 	const viewportRef = useRef<HTMLDivElement>(null);
-	const dockRef = useRef<HTMLDivElement>(null);
-	const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
-	const [scrollButtonHost, setScrollButtonHost] = useState<HTMLDivElement | null>(null);
-	useThreadHeightVariable(rootRef);
-	useComposerInsetVariable(rootRef, dockRef);
-	useScrollbarGutterVariable(rootRef, viewport);
-
-	const bindViewport = (node: HTMLDivElement | null) => {
-		viewportRef.current = node;
-		setViewport(node);
-	};
+	const [scrollButtonTarget] = useState(() => new PortalTarget());
 
 	return (
 		<div
-			ref={rootRef}
 			className={cn(
 				"bg-pane @container relative flex h-full flex-col",
 				CHAT_TYPOGRAPHY_CLASS,
@@ -149,25 +183,23 @@ export const Thread: FC = () => {
 			data-qa-id="kilo-chat-thread"
 			data-draft={isDraft || undefined}
 		>
+			<ComposerLayoutSync />
 			<Transcript
 				viewportRef={viewportRef}
-				// Wait for the dock's initial mount so `--composer-inset` is published
-				// before `MessageScroller` runs its opening scroll measurement.
-				ready={scrollButtonHost !== null}
 				// Room past the last turn for the docked composer, which floats over the scroller.
 				contentClassName="pb-[calc(4rem+var(--composer-inset,0px))]"
 			>
 				{(body) => (
 					<MessageScroller className="flex-1">
 						<MessageScrollerViewport
-							ref={bindViewport}
+							ref={viewportRef}
 							data-slot="thread-viewport"
 							className={TRANSCRIPT_VIEWPORT_CLASS}
 						>
 							<div
 								aria-hidden
 								data-slot="thread-top-fade"
-								className='from-pane pointer-events-none sticky top-0 z-10 -mb-6 h-6 w-full shrink-0 bg-linear-to-b to-transparent opacity-0 transition-opacity duration-150 [[data-scrollable~="start"]_&]:opacity-100'
+								className='from-pane pointer-events-none sticky top-0 z-10 -mb-6 h-6 w-full shrink-0 bg-linear-to-b to-transparent opacity-0 transition-opacity duration-150 [[data-scrollable~="start"]_&]:opacity-100 [[data-slot="thread-root"]:not([data-scroller-settled])_&]:transition-none'
 							/>
 							{isDraft ? null : <ConversationMapRail />}
 							<div
@@ -177,7 +209,8 @@ export const Thread: FC = () => {
 								{body}
 							</div>
 						</MessageScrollerViewport>
-						{scrollButtonHost ? createPortal(<ThreadScrollToEnd />, scrollButtonHost) : null}
+						<ViewportChromeSync viewportRef={viewportRef} trackSettled />
+						<ThreadScrollToEndPortal target={scrollButtonTarget} />
 					</MessageScroller>
 				)}
 			</Transcript>
@@ -185,7 +218,7 @@ export const Thread: FC = () => {
 			    backdrop-filter inside the scroller flickers on macOS while it scrolls)
 			    and stays mounted while a cold session's transcript loads. */}
 			<div
-				ref={dockRef}
+				data-slot="thread-dock-frame"
 				// Clear of the scrollbar gutters, and clipped across so the full-bleed pane fills stop there too.
 				className="pointer-events-none absolute inset-x-[var(--transcript-scrollbar-gutter,0px)] bottom-0 z-20 flex justify-center overflow-x-clip"
 			>
@@ -196,7 +229,7 @@ export const Thread: FC = () => {
 						THREAD_COLUMN_WIDTH_CLASS,
 					)}
 				>
-					<div ref={setScrollButtonHost} className="contents" />
+					<div ref={(node) => scrollButtonTarget.set(node)} className="contents" />
 					<div className="relative flex w-full flex-col">
 						<ComposerDockMask />
 						<ComposerHeader />
@@ -237,6 +270,11 @@ const ComposerCornerFills: FC = () => (
 	</>
 );
 
+const ThreadScrollToEndPortal: FC<{ target: PortalTarget }> = ({ target }) => {
+	const host = useSyncExternalStore(target.subscribe, target.getSnapshot, target.getSnapshot);
+	return host ? createPortal(<ThreadScrollToEnd />, host) : null;
+};
+
 /** The scroller's jump to the end, docked above the composer. */
 const ThreadScrollToEnd: FC = () => (
 	<Tooltip>
@@ -245,7 +283,7 @@ const ThreadScrollToEnd: FC = () => (
 				<MessageScrollerButton
 					size="icon-xs"
 					data-qa-id="chat-scroll-to-bottom"
-					className="-top-12 z-10 p-4 data-[direction=end]:bottom-auto"
+					className='-top-12 z-10 p-4 data-[direction=end]:bottom-auto [[data-slot="thread-root"]:not([data-scroller-settled])_&]:transition-none'
 				/>
 			}
 		>
@@ -258,19 +296,10 @@ const ThreadScrollToEnd: FC = () => (
 
 /** A transcript without a composer (a subagent's), for the chat the `ChatSessionProvider` names. */
 export const ReadonlyThread: FC = () => {
-	const rootRef = useRef<HTMLDivElement>(null);
 	const viewportRef = useRef<HTMLDivElement>(null);
-	const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
-	useScrollbarGutterVariable(rootRef, viewport);
-
-	const bindViewport = (node: HTMLDivElement | null) => {
-		viewportRef.current = node;
-		setViewport(node);
-	};
 
 	return (
 		<div
-			ref={rootRef}
 			className={cn("bg-pane @container flex h-full min-h-0 flex-col", CHAT_TYPOGRAPHY_CLASS)}
 			style={{ ["--thread-max-width" as string]: "48rem" }}
 			data-qa-id="kilo-readonly-thread"
@@ -279,7 +308,7 @@ export const ReadonlyThread: FC = () => {
 				{(body) => (
 					<MessageScroller className="flex-1">
 						<MessageScrollerViewport
-							ref={bindViewport}
+							ref={viewportRef}
 							data-slot="readonly-thread-viewport"
 							className={TRANSCRIPT_VIEWPORT_CLASS}
 						>
@@ -287,6 +316,7 @@ export const ReadonlyThread: FC = () => {
 								{body}
 							</div>
 						</MessageScrollerViewport>
+						<ViewportChromeSync viewportRef={viewportRef} />
 						<MessageScrollerButton />
 					</MessageScroller>
 				)}

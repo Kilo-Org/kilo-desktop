@@ -127,6 +127,16 @@ export class ChatServices {
 	}
 
 	/**
+	 * Loads `chatId`'s snapshot directly into `store` ahead of opening so the
+	 * pane renders from memory on its first commit. Best effort: failures are
+	 * retried when the chat actually opens.
+	 */
+	prefetchSession(chatId: string): void {
+		this.connectEvents();
+		void this.store.prefetch(chatId);
+	}
+
+	/**
 	 * Loads `chatId`'s history ahead, so opening it shows the transcript
 	 * without a round trip. Best effort: a failure is the opening chat's to
 	 * report when it loads.

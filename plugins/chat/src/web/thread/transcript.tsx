@@ -298,13 +298,6 @@ interface TranscriptProps {
 	viewportRef: RefObject<HTMLDivElement | null>;
 	/** For the scroller's content, such as padding the docked composer covers. */
 	contentClassName?: string;
-	/**
-	 * False while the surrounding frame is still measuring layout inputs (such as
-	 * `--composer-inset`). `MessageScrollerProvider` mounts only once both this
-	 * and the session's initial snapshot are ready, so `data-pending-scroll` hides
-	 * the opening scroll instead of clearing on an empty mount.
-	 */
-	ready?: boolean;
 	children: (body: ReactNode) => ReactNode;
 }
 
@@ -326,13 +319,13 @@ const TURN_PEEK = 148;
  * The shown chat's transcript inside `viewportRef`'s scroller: `children`
  * place `body` in a `MessageScrollerViewport` within a `MessageScroller`.
  */
-export const Transcript: FC<TranscriptProps> = ({ ready = true, ...props }) => {
+export const Transcript: FC<TranscriptProps> = (props) => {
 	const store = useChatStore();
 	const sessionId = useChatSessionId();
 	const loaded = useSessionSlice(sessionId, selectScrollerReady, false);
 	const sessionReady = !store || sessionId === undefined || loaded;
 
-	if (!ready || !sessionReady) {
+	if (!sessionReady) {
 		return <div className="min-h-0 flex-1" aria-hidden />;
 	}
 
@@ -368,30 +361,78 @@ function rowSpacing(item: TranscriptItem): string {
 	}
 }
 
-/** Conservative per-row height floor used when covering the initial viewport upfront. */
-const MIN_INITIAL_ROW_HEIGHT = 64;
 /** Fallback viewport height before `ResizeObserver` reports the viewport's clientHeight. */
 const INITIAL_VIEWPORT_HEIGHT = 960;
+
+/** Conservative pixel floor for rendered markdown/plain text so short turns still fill the viewport. */
+function estimateTextHeight(text: string): number {
+	if (!text) return 0;
+	let lines = 0;
+	for (const line of text.split("\n")) {
+		lines += line.length === 0 ? 0.5 : Math.ceil(line.length / 80);
+	}
+	return Math.max(0, lines - 1) * 20;
+}
+
+/** Conservative height estimate for one item when deciding how many trailing turns fill the viewport. */
+function estimateItemHeight(item: TranscriptItem, session: ChatSession | null): number {
+	switch (item.type) {
+		case "TurnDivider":
+			return 32;
+		case "TurnEnd":
+			return 36;
+		case "TurnWorkFold":
+		case "TurnWorking":
+			return 32;
+		case "UserMessage": {
+			const index = session?.messageIndex.get(item.messageID);
+			const message = index === undefined ? undefined : session?.messages[index];
+			const text = message?.type === "user" ? message.text : "";
+			return 44 + estimateTextHeight(text);
+		}
+		case "AssistantText": {
+			const index = session?.messageIndex.get(item.ref.messageID);
+			const message = index === undefined ? undefined : session?.messages[index];
+			const part = message?.type === "assistant" ? message.content[item.ref.index] : undefined;
+			const text = part?.type === "text" ? part.text : "";
+			return 24 + estimateTextHeight(text);
+		}
+		default:
+			return 64;
+	}
+}
 
 /**
  * Where the turns the scroller measures start: at least the last prompt's turn,
  * everything after it, the divider above it, and the turn above that (whose end
  * shows in the peek) — plus enough trailing turns to cover the opening viewport
  * when the newest turns are short. Building those upfront keeps the initial
- * frame free of blank `content-visibility: auto` placeholders.
+ * frame free of blank `content-visibility: auto` placeholders without over-building
+ * turns when the last two already fill the viewport.
  */
-function measuredFrom(groups: readonly TranscriptGroup[], viewportHeight: number): number {
+function measuredFrom(
+	groups: readonly TranscriptGroup[],
+	viewportHeight: number,
+	session: ChatSession | null,
+): number {
 	if (groups.length === 0) return 0;
 	const lastAnchor = groups.findLastIndex((group) => group.anchor);
 	const at = lastAnchor < 0 ? groups.length - 1 : lastAnchor;
 	const above = at > 0 && !isTurnItem(groups[at - 1]!.items[0]!) ? 2 : 1;
 	const floor = Math.max(0, at - above);
-	const target = viewportHeight > 0 ? viewportHeight : INITIAL_VIEWPORT_HEIGHT;
+	const target =
+		viewportHeight > 0
+			? viewportHeight
+			: typeof window !== "undefined" && window.innerHeight > 0
+				? window.innerHeight
+				: INITIAL_VIEWPORT_HEIGHT;
 	let covered = 0;
 	let start = groups.length;
 	for (let index = groups.length - 1; index >= 0 && covered < target; index -= 1) {
 		start = index;
-		covered += Math.max(1, groups[index]!.items.length) * MIN_INITIAL_ROW_HEIGHT;
+		for (const item of groups[index]!.items) {
+			covered += estimateItemHeight(item, session);
+		}
 	}
 	return Math.min(floor, start);
 }
@@ -796,12 +837,14 @@ const TranscriptTurn = memo(function TranscriptTurn({
 });
 
 const TranscriptBody: FC<TranscriptProps> = ({ viewportRef, contentClassName, children }) => {
+	const store = useChatStore();
 	const sessionId = useChatSessionId();
 	const { groups, scopes, firstTurnId } = useTranscriptModel(sessionId);
 	const finding = useFindScopeOpen();
 	const viewport = useViewportSize(viewportRef);
 	const live = [...scopes.values()].some((scope) => scope.live);
-	const measured = measuredFrom(groups, viewport.height);
+	const session = store && sessionId !== undefined ? (store.getSession(sessionId) ?? null) : null;
+	const measured = measuredFrom(groups, viewport.height, session);
 	const { isBuilt, buildTurns, observer } = useBuiltTurns(sessionId, viewport.element);
 	useSteadySpacer(viewport.element);
 	useUserScrollingScrollbar(viewport.element);

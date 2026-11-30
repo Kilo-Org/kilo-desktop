@@ -92,6 +92,8 @@ export const BACKGROUND_DELAY_MS = 300;
 export const BRIDGE_PAGE_LIMITS = [20, 40, 140] as const;
 /** Root sessions kept after their panes close, besides those shown. */
 export const RECENT_ROOT_LIMIT = 3;
+/** Unretained prefetched root sessions kept warm for the hovered/pressed work session. */
+export const PREFETCH_ROOT_LIMIT = 4;
 /** Trailing window for a burst of events that each ask for the same read. */
 export const SETTLE_MS = 150;
 /** How long a send that stays open (a command) holds its session's next send after leaving. */
@@ -563,6 +565,8 @@ export class ChatStore {
 	readonly #sessions = new Map<string, SessionEntry>();
 	/** Root sessions by when they were last shown, latest first. */
 	#recentRoots: string[] = [];
+	/** Prefetched root sessions kept warm separately so hovering never evicts recent roots. */
+	#prefetchedRoots: string[] = [];
 	readonly #dirty = new Set<string>();
 	#disposed = false;
 
@@ -655,6 +659,26 @@ export class ChatStore {
 	}
 
 	/**
+	 * Reads `sessionId`'s snapshot ahead of opening so mounting a pane for it
+	 * renders from memory on the first commit. Kept outside `#recentRoots` so
+	 * hovering the session list never evicts recently opened sessions.
+	 */
+	prefetch(sessionId: string): Promise<void> {
+		const entry = this.#ensure(sessionId);
+		const root = this.rootOf(sessionId);
+		this.#prefetchedRoots = [root, ...this.#prefetchedRoots.filter((id) => id !== root)];
+		this.#evictUnretained();
+		if (entry.sync) return entry.sync;
+		if (entry.state.status.loadState.type === "ready") return Promise.resolve();
+		return this.#sync(entry).catch(() => {
+			// Best effort: an unretained prefetch failure resets to idle so opening retries cleanly.
+			if (!entry.evicted && !this.#isHeld(entry) && entry.state.status.loadState.type === "error") {
+				this.#setStatus(entry, { loadState: { type: "idle" } });
+			}
+		});
+	}
+
+	/**
 	 * A session this window just created: it has no history yet, so it is
 	 * ready at once, and a `message.list` racing its first prompt can't
 	 * replace what that prompt brings.
@@ -721,6 +745,7 @@ export class ChatStore {
 		}
 		this.#sessions.clear();
 		this.#recentRoots = [];
+		this.#prefetchedRoots = [];
 	}
 
 	// --- Events ---
@@ -1087,15 +1112,20 @@ export class ChatStore {
 		return entry.retainCount > 0 || entry.listeners.size > 0 || entry.treeListeners.size > 0;
 	}
 
-	/** Evicts every session outside the trees shown now and the recent roots. */
+	/** Evicts every session outside the trees shown now, the recent roots, and active prefetches. */
 	#evictUnretained(): void {
 		const heldRoots = new Set<string>();
 		for (const [sessionId, entry] of this.#sessions) {
 			if (this.#isHeld(entry)) heldRoots.add(this.rootOf(sessionId));
 		}
 		const recent = this.#recentRoots.filter((id) => !heldRoots.has(id)).slice(0, RECENT_ROOT_LIMIT);
-		const kept = new Set([...heldRoots, ...recent]);
+		const recentSet = new Set(recent);
+		const prefetched = this.#prefetchedRoots
+			.filter((id) => !heldRoots.has(id) && !recentSet.has(id))
+			.slice(0, PREFETCH_ROOT_LIMIT);
+		const kept = new Set([...heldRoots, ...recent, ...prefetched]);
 		this.#recentRoots = this.#recentRoots.filter((id) => kept.has(id));
+		this.#prefetchedRoots = this.#prefetchedRoots.filter((id) => kept.has(id));
 		const roots = new Map([...this.#sessions.keys()].map((id) => [id, this.rootOf(id)]));
 		for (const [sessionId, root] of roots) {
 			if (kept.has(root)) continue;
@@ -1191,6 +1221,13 @@ export class ChatStore {
 	}
 
 	#resyncAll(): void {
+		if (this.#prefetchedRoots.length > 0) {
+			// Drop idle prefetches that may have missed events while disconnected; keep in-flight ones.
+			this.#prefetchedRoots = this.#prefetchedRoots.filter(
+				(id) => this.#sessions.get(id)?.sync !== undefined,
+			);
+			this.#evictUnretained();
+		}
 		for (const entry of this.#sessions.values()) {
 			if (entry.state.status.loadState.type === "idle") continue;
 			void this.#sync(entry).catch(() => undefined);

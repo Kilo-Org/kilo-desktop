@@ -4,6 +4,7 @@ import type { Contribution } from "@kilo-desktop/kernel";
 import { useExtensions } from "@kilo-desktop/kernel/web";
 import type { MarkdownRendererExtension } from "@kilo-desktop/ui/components/markdown-extension";
 import { preloadMarkdownHighlighter } from "@kilo-desktop/ui/hooks/use-markdown-highlighter";
+import { preloadMarkdownMermaid } from "@kilo-desktop/ui/hooks/use-markdown-mermaid";
 
 import { MarkdownExtension, type ChatMarkdownContext, type ComposerFolder } from "../../contracts";
 import { useDiffTheme } from "../tools/diff-theme";
@@ -23,6 +24,7 @@ export function ChatMarkdownProvider({
 	const { shiki } = useDiffTheme();
 	useEffect(() => {
 		void preloadMarkdownHighlighter(shiki);
+		void preloadMarkdownMermaid(true);
 	}, [shiki]);
 	const value = { workSessionId, workspaceFolders };
 	return (

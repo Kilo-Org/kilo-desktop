@@ -2,11 +2,14 @@ import { QueryClient } from "@tanstack/react-query";
 
 import { definePlugin, KernelCommand, KernelSystem } from "@kilo-desktop/kernel";
 import { KiloServer } from "@kilo-desktop/plugin-core/contracts";
+import { Theme } from "@kilo-desktop/plugin-shell/contracts";
 import {
 	PaneKind,
 	WorkSessionAction,
 	WorkSessionStarter,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { preloadMarkdownHighlighter } from "@kilo-desktop/ui/hooks/use-markdown-highlighter";
+import { preloadMarkdownMermaid } from "@kilo-desktop/ui/hooks/use-markdown-mermaid";
 
 import { ComposerAction, paneChatId, ToolRenderer } from "../contracts";
 import { AgentIcon, createAgentPane } from "./AgentPane";
@@ -54,7 +57,9 @@ export const chatWebEntry = definePlugin({
 			// Loads the chat the pane would show, so opening the work session shows it at once.
 			prefetch: ({ pane }) => {
 				const chatId = paneChatId(pane);
-				if (chatId) chat.prefetchHistory(chatId);
+				if (chatId) chat.prefetchSession(chatId);
+				void preloadMarkdownHighlighter(sdk.domainObjects.get(Theme)?.getState().shiki);
+				void preloadMarkdownMermaid(true);
 			},
 		});
 		sdk.extensions.implement(PaneKind, "plan", {

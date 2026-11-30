@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { preloadMarkdownHighlighter } from "../hooks/use-markdown-highlighter.js";
+import { preloadMarkdownMermaid } from "../hooks/use-markdown-mermaid.js";
 import type { MarkdownRendererExtension } from "../lib/markdown-extension.js";
 import { INLINE_DATA_IMAGES } from "../lib/markdown-inline-images.js";
 import { markdownIslandHtml } from "../lib/markdown-islands.js";
@@ -187,5 +188,13 @@ describe("MarkdownContent", () => {
 		render(<MarkdownContent codeTheme="github-dark" text={"```ts\nconst answer = 42;\n```\n"} />);
 
 		expect(document.querySelector("pre code span[style]")).not.toBeNull();
+	});
+
+	it("renders mermaid diagrams on the first commit once preloadMarkdownMermaid resolves", async () => {
+		await preloadMarkdownMermaid(false);
+
+		render(<MarkdownContent text={"```mermaid\ngraph LR\n  A --> B\n```\n"} />);
+
+		expect(document.querySelector('[data-markdown="mermaid"] svg')).not.toBeNull();
 	});
 });

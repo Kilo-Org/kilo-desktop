@@ -74,15 +74,35 @@ describe("prefetching a work session's chats", () => {
 		expect(historyReads()).toBe(1);
 	});
 
-	it("reads the chat again when it changed after it was prefetched", async () => {
+	it("folds live updates into a prefetched chat without re-reading it on open", async () => {
 		const { host, server, sessionRow, historyReads } = await renderTwoSessions();
 
 		await sessionRow.hover();
 		await vi.waitFor(() => expect(historyReads()).toBe(1));
-		server.emit("session.renamed", { title: "Renamed" }, "ses_b");
-		// The stream is ordered: once the shown chat runs, the window has the rename too.
+		server.playTurn("ses_b", [[{ type: "text", text: "Updated Answer B" }]]);
+		// The stream is ordered: once the shown chat runs, the window has ses_b's turn too.
 		server.startTurn("ses_a");
 		await expect.element(page.getByTestId("kilo-composer-stop")).toBeVisible();
+		await host.host.renderer.kernelSdk.domainObjects
+			.get(WorkSessionsWindow)!
+			.methods.openWorkSession({ workSessionId: "wses_b" });
+
+		await expect.element(page.getByText("Updated Answer B")).toBeVisible();
+		expect(historyReads()).toBe(1);
+	});
+
+	it("reads the chat again when the event stream reconnects after it was prefetched", async () => {
+		const { host, server, sessionRow, historyReads } = await renderTwoSessions();
+
+		await sessionRow.hover();
+		await vi.waitFor(() => expect(historyReads()).toBe(1));
+		const readsABefore = server.requestsTo("GET", "/api/session/ses_a/message").length;
+		window.dispatchEvent(new Event("online"));
+		await vi.waitFor(() =>
+			expect(server.requestsTo("GET", "/api/session/ses_a/message").length).toBeGreaterThan(
+				readsABefore,
+			),
+		);
 		await host.host.renderer.kernelSdk.domainObjects
 			.get(WorkSessionsWindow)!
 			.methods.openWorkSession({ workSessionId: "wses_b" });

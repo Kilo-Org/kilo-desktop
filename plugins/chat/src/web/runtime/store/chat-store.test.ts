@@ -531,6 +531,30 @@ describe("ChatStore retention", () => {
 		expect(store.getSession(SESSION_ID)).toBeUndefined();
 		expect(store.getSession("ses_child")).toBeUndefined();
 	});
+
+	it("prefetches a session into the store without evicting recent roots and bounds prefetches", async () => {
+		const fake = createFakeClient();
+		fake.transcripts.set("ses_p1", [user("msg_1", "prefetched")]);
+		const store = new ChatStore({ client: fake.client, backgroundReads: false });
+		for (const id of ["ses_r1", "ses_r2", "ses_r3"]) store.retain(id)();
+		await settleMicrotasks();
+
+		await store.prefetch("ses_p1");
+		expect(store.getSession("ses_p1")?.status.loadState.type).toBe("ready");
+		expect(ids(store, "ses_p1")).toEqual(["msg_1"]);
+		expect(store.getSession("ses_r1")).toBeDefined();
+		expect(store.getSession("ses_r2")).toBeDefined();
+		expect(store.getSession("ses_r3")).toBeDefined();
+
+		for (const id of ["ses_p2", "ses_p3", "ses_p4", "ses_p5"]) await store.prefetch(id);
+		expect(store.getSession("ses_p1")).toBeUndefined();
+		expect(store.getSession("ses_p5")?.status.loadState.type).toBe("ready");
+		expect(store.getSession("ses_r1")).toBeDefined();
+
+		store.applyBatch([serverConnected()]);
+		expect(store.getSession("ses_p5")).toBeUndefined();
+		expect(store.getSession("ses_r1")).toBeDefined();
+	});
 });
 
 describe("ChatStore outbox", () => {

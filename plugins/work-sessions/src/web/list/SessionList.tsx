@@ -216,6 +216,8 @@ interface SessionListChrome {
 	readonly open: (sessionId: string) => void;
 	/** The pointer came to rest on a session's row: load it ahead (`usePrefetchWorkSession`). */
 	readonly intendToOpen: (sessionId: string) => void;
+	/** The pointer pressed a session's row: start loading immediately before `click` fires. */
+	readonly prefetchNow: (sessionId: string) => void;
 	readonly cancelIntentToOpen: () => void;
 	readonly activities: Readonly<Record<string, SessionActivity>>;
 	readonly visits: LastVisited;
@@ -239,6 +241,7 @@ const SessionListChromeContext = createContext<SessionListChrome>({
 	sessions: null,
 	open: () => undefined,
 	intendToOpen: () => undefined,
+	prefetchNow: () => undefined,
 	cancelIntentToOpen: () => undefined,
 	activities: {},
 	visits: { sessions: {}, originChats: {} },
@@ -655,6 +658,7 @@ function SessionListContent() {
 		sessions: sessionsHandle,
 		open,
 		intendToOpen: prefetch.intend,
+		prefetchNow: prefetch.now,
 		cancelIntentToOpen: prefetch.cancel,
 		activities,
 		visits,
@@ -1367,6 +1371,7 @@ function SessionRow({ session, indented }: { session: WorkSession; indented: boo
 		sessions,
 		open,
 		intendToOpen,
+		prefetchNow,
 		cancelIntentToOpen,
 		activities,
 		visits,
@@ -1513,6 +1518,13 @@ function SessionRow({ session, indented }: { session: WorkSession; indented: boo
 				data-active={isActive || undefined}
 				data-selected={isSelected || undefined}
 				onPointerEnter={isActive ? undefined : () => intendToOpen(session.id)}
+				onPointerDown={
+					isActive
+						? undefined
+						: (event) => {
+								if (event.button === 0) prefetchNow(session.id);
+							}
+				}
 				onPointerLeave={cancelIntentToOpen}
 				className={cn(
 					"group/sidebar-row @container/session-row relative mx-px min-w-0 cursor-pointer rounded-md text-left outline-none select-none",

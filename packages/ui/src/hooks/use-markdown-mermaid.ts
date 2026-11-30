@@ -27,6 +27,22 @@ function pluginFor(variant: Variant, renderer: typeof MermaidRenderer): MermaidP
 }
 
 /**
+ * Starts loading the Mermaid renderer ahead of the first diagram, so opening
+ * a chat with a `mermaid` fence doesn't paint raw code and bounce layout once
+ * the SVG arrives.
+ */
+export function preloadMarkdownMermaid(expandable = true): Promise<void> {
+	const variant: Variant = expandable ? "expandable" : "plain";
+	if (plugins.has(variant)) return Promise.resolve();
+	return loadRenderer().then(
+		(renderer) => {
+			pluginFor(variant, renderer);
+		},
+		() => undefined,
+	);
+}
+
+/**
  * The `@pierre/words` Mermaid plugin, shared by every renderer in the window.
  * Pele and the SVG sanitizer load the first time markdown `needed` it (has a
  * `mermaid` fence), so other markdown pays nothing; until they arrive the

@@ -77,4 +77,17 @@ describe("prefetching a work session on hover", () => {
 			vi.useRealTimers();
 		}
 	});
+
+	it("prefetches immediately on primary pointerdown before click fires", async () => {
+		const { prefetch } = await renderSessions();
+		await expect.element(row("Other one")).toBeVisible();
+		const item = row("Other one").element().closest('[data-qa-id="session-list-item"]')!;
+
+		item.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 2 }));
+		expect(prefetch).not.toHaveBeenCalled();
+
+		item.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+		expect(prefetch).toHaveBeenCalledOnce();
+		expect(prefetch.mock.calls[0]![0].workSession.id).toBe("b");
+	});
 });

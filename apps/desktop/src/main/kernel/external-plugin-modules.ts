@@ -34,10 +34,14 @@ const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 export function sharedModuleSource(specifier: string, exports: Record<string, unknown>): string {
 	const names = Object.keys(exports).filter((name) => name !== "default" && IDENTIFIER.test(name));
 	const instance = `globalThis[Symbol.for(${JSON.stringify(REGISTRY.description)})][${JSON.stringify(specifier)}]`;
+	// Export via aliases so reserved-word exports (e.g. zod's `catch`, `enum`, `null`) stay valid ESM.
+	const bindings = names.map((name, i) => `const _${i} = shared[${JSON.stringify(name)}];`);
+	const specifiers = names.map((name, i) => `_${i} as ${name}`);
 	return [
 		`const shared = ${instance};`,
 		"export default shared.default ?? shared;",
-		names.length > 0 ? `export const { ${names.join(", ")} } = shared;` : "",
+		...bindings,
+		specifiers.length > 0 ? `export { ${specifiers.join(", ")} };` : "",
 		"",
 	].join("\n");
 }

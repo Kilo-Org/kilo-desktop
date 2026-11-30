@@ -227,8 +227,10 @@ export class TerminalFrameController {
 		container.addEventListener("focusin", this.#onFocusChange);
 		container.addEventListener("focusout", this.#onFocusChange);
 		this.#window.addEventListener("focus", this.#onFocusChange);
+		this.#window.addEventListener("focus", this.#onWindowFocus);
 		this.#window.addEventListener("blur", this.#onFocusChange);
 		this.#focusListening = true;
+		this.#claimFrameFocus();
 		this.#syncFocus();
 	}
 
@@ -239,9 +241,26 @@ export class TerminalFrameController {
 		container.removeEventListener("focusin", this.#onFocusChange);
 		container.removeEventListener("focusout", this.#onFocusChange);
 		this.#window.removeEventListener("focus", this.#onFocusChange);
+		this.#window.removeEventListener("focus", this.#onWindowFocus);
 		this.#window.removeEventListener("blur", this.#onFocusChange);
 		if (this.#focusSyncTimer !== null) this.#window.clearTimeout(this.#focusSyncTimer);
 		this.#focusSyncTimer = null;
+	}
+
+	// The parent focuses the frame element (its pane's tab was selected, or Tab
+	// reached it), which focuses this document's body; hand that to the terminal.
+	// A click inside the frame focuses its own target first, which this keeps.
+	readonly #onWindowFocus = () => {
+		this.#window.setTimeout(() => this.#claimFrameFocus(), 0);
+	};
+
+	#claimFrameFocus(): void {
+		if (this.#disposed) return;
+		const document = this.#window.document;
+		const focused = document.activeElement;
+		if (document.hasFocus() && (focused === null || focused === document.body)) {
+			this.#terminal?.focus();
+		}
 	}
 
 	// A focus move fires focusout then focusin, with activeElement on <body> in

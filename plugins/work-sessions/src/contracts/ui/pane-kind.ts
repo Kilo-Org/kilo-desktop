@@ -17,6 +17,16 @@ export interface PaneProps {
 	readonly visible: boolean;
 }
 
+/**
+ * Marks the element in a pane that takes keyboard focus when the person
+ * selects the pane's tab: its editor, composer or terminal. Spread it onto
+ * that element. An iframe passes focus to its own document, which should then
+ * focus its input when its window gains focus. A pane without one leaves
+ * focus on the tab.
+ */
+export const PANE_FOCUS_TARGET_ATTRIBUTE = "data-pane-focus-target";
+export const paneFocusTarget = { [PANE_FOCUS_TARGET_ATTRIBUTE]: "" } as const;
+
 export interface PaneImplementation {
 	readonly component: ComponentType<PaneProps>;
 	/** The tab's icon; `status` lets a kind change its shape (the tab colours it by status). */

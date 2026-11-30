@@ -4,7 +4,7 @@ import { CircleAlertIcon, SquareTerminalIcon } from "lucide-react";
 import type { DomainObjectState } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState, useSdk } from "@kilo-desktop/kernel/web";
 import { Theme } from "@kilo-desktop/plugin-shell/contracts";
-import type { PaneProps } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { paneFocusTarget, type PaneProps } from "@kilo-desktop/plugin-work-sessions/contracts";
 import {
 	Empty,
 	EmptyDescription,
@@ -227,6 +227,7 @@ export function TerminalView({ workSessionId, pane, workspaceId, directory }: Pa
 				className="bg-pane min-h-0 flex-1 border-0"
 				allow="clipboard-read; clipboard-write"
 				data-qa-id="terminal-frame"
+				{...paneFocusTarget}
 			/>
 		</div>
 	);

@@ -67,6 +67,7 @@ import { PaneHost } from "./PaneHost";
 import { PaneTabStrip, type PaneTabMenuTarget } from "./PaneTabStrip";
 import type { PaneStatus } from "../../contracts";
 import type { CanvasPaneKind } from "../shared/pane-kinds";
+import { PANE_CONTENT_ATTRIBUTE, usePaneContentFocus } from "./use-pane-content-focus";
 import { usePaneFrameFocus } from "./use-pane-frame-focus";
 
 const FALLBACK_VIEWPORT_WIDTH = 960;
@@ -382,6 +383,8 @@ const PaneCanvasColumn: FC<{
 	poppedOutPaneIds?: ReadonlySet<string>;
 	onLayoutChange: (layout: PaneLayout) => void;
 	onSelectPane: (paneId: string) => void;
+	/** Hands keyboard focus to a pane's content once it shows. */
+	onFocusPaneContent: (paneId: string) => void;
 	onClosePane?: (paneId: string) => void;
 	onPopOutPane?: (paneId: string) => void;
 	onFocusPoppedOutPane?: (paneId: string) => void;
@@ -410,6 +413,7 @@ const PaneCanvasColumn: FC<{
 	poppedOutPaneIds,
 	onLayoutChange,
 	onSelectPane,
+	onFocusPaneContent,
 	onClosePane,
 	onPopOutPane,
 	onFocusPoppedOutPane,
@@ -503,6 +507,7 @@ const PaneCanvasColumn: FC<{
 									onSelect={(paneId) => {
 										onLayoutChange(setActivePane(layout, paneId));
 										onSelectPane(paneId);
+										onFocusPaneContent(paneId);
 									}}
 									onActivateGroup={() => {
 										onLayoutChange(setActivePane(layout, group.pane.id));
@@ -528,7 +533,11 @@ const PaneCanvasColumn: FC<{
 								>
 									<PaneHost kind={pane.kind} active={active} paneId={pane.id}>
 										{poppedOutPaneIds?.has(pane.id) ? (
-											<TabsContent value={pane.id} className="flex min-h-0 flex-col">
+											<TabsContent
+												value={pane.id}
+												className="flex min-h-0 flex-col"
+												{...{ [PANE_CONTENT_ATTRIBUTE]: pane.id }}
+											>
 												<PoppedOutPanePlaceholder
 													paneId={pane.id}
 													{...(onFocusPoppedOutPane ? { onFocus: onFocusPoppedOutPane } : {})}
@@ -545,6 +554,7 @@ const PaneCanvasColumn: FC<{
 														value={tab.id}
 														keepMounted
 														className="flex min-h-0 flex-1 flex-col overflow-hidden"
+														{...{ [PANE_CONTENT_ATTRIBUTE]: tab.id }}
 														data-qa-id={
 															shown ? `chat-pane-content-${tab.id}` : `chat-pane-parked-${tab.id}`
 														}
@@ -654,6 +664,8 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 		arrangement === "carousel"
 			? projection.columns.filter((column) => !column.pinned)
 			: projection.columns;
+
+	const focusPaneContent = usePaneContentFocus(viewportRef);
 
 	usePaneFrameFocus(viewportRef, (paneId) => {
 		if (layout.activePaneId === paneId) return;
@@ -797,6 +809,7 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 			layout={layout}
 			arrangement={arrangement}
 			activeGroupId={activeGroupId}
+			onFocusPaneContent={focusPaneContent}
 			{...(paneExpand.expandedGroupId ? { expandedGroupId: paneExpand.expandedGroupId } : {})}
 			showResize={
 				!paneExpand.isExpanded &&

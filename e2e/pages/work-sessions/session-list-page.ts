@@ -5,6 +5,7 @@ import {
 	expectElementToBeHidden,
 	expectElementToBeVisible,
 	expectElementToHaveAttribute,
+	expectElementToHaveText,
 	fill,
 	focus,
 	getAttribute,
@@ -17,6 +18,7 @@ import {
 	reloadPage,
 } from "@anaconda/playwright-utils";
 
+import { sessionListData } from "../../testdata/work-sessions/session-list.js";
 import { callDomainObject } from "../../utils/kernel-bridge.js";
 import {
 	createAndActivateWorkspace,
@@ -24,24 +26,52 @@ import {
 	WORK_SESSIONS_CALLER,
 } from "./new-work-session-page.js";
 
+const SESSION_LIST = sessionListData.locators;
+
 /** Page object for kilo.work-sessions' session list (the sidebar). */
 export class SessionListPage {
 	readonly #newWorkSession = new NewWorkSessionPage();
 
-	private readonly list = () => getLocatorByTestId("kilo-thread-list");
+	// --- Locators ---
+
+	private readonly list = () => getLocatorByTestId(SESSION_LIST.listTestId);
 	private readonly row = (title: string): Locator =>
-		this.list()
-			.getByTestId(/^session-list-(archived-)?item$/)
-			.filter({ hasText: title });
+		this.list().getByTestId(SESSION_LIST.itemTestIdPattern).filter({ hasText: title });
 	/**
 	 * The row only while it is active. `row` matches the archived variant too,
 	 * so it stays "visible" once the Archived shelf is expanded — which makes
 	 * any "it left the list" assertion depend on the shelf's state.
 	 */
 	private readonly activeRow = (title: string): Locator =>
-		this.list().getByTestId("session-list-item").filter({ hasText: title });
+		this.activeRows().filter({ hasText: title });
 
-	private readonly renameInput = () => getLocatorByTestId("session-list-item-rename");
+	private readonly renameInput = () => getLocatorByTestId(SESSION_LIST.itemRenameTestId);
+	private readonly activeRows = () => this.list().getByTestId(SESSION_LIST.itemTestId);
+	private readonly rowTitles = () => this.list().getByTestId(SESSION_LIST.itemTitleTestId);
+	private readonly archivedRow = (title: string): Locator =>
+		this.list().getByTestId(SESSION_LIST.archivedItemTestId).filter({ hasText: title });
+	private readonly rowTrigger = (title: string): Locator =>
+		this.row(title).getByTestId(SESSION_LIST.itemTriggerTestId);
+	private readonly rowMore = (title: string): Locator =>
+		this.row(title).getByTestId(SESSION_LIST.itemMoreTestId);
+	private readonly inbox = () => this.list().getByTestId(SESSION_LIST.inboxTestId);
+	private readonly virtualList = () => this.list().getByTestId(SESSION_LIST.virtualListTestId);
+	private readonly pinnedShelf = () => this.list().getByTestId(SESSION_LIST.pinnedToggleTestId);
+	private readonly archivedShelf = () => this.list().getByTestId(SESSION_LIST.archivedToggleTestId);
+	private readonly menuPin = () => getLocatorByTestId(SESSION_LIST.menuPinTestId);
+	private readonly menuRename = () => getLocatorByTestId(SESSION_LIST.menuRenameTestId);
+	private readonly menuArchive = () => getLocatorByTestId(SESSION_LIST.menuArchiveTestId);
+	private readonly menuDelete = () => getLocatorByTestId(SESSION_LIST.menuDeleteTestId);
+	private readonly deleteConfirm = () => getLocatorByTestId(SESSION_LIST.deleteConfirmTestId);
+	private readonly deleteCancel = () => getLocatorByTestId(SESSION_LIST.deleteCancelTestId);
+	private readonly deleteDialog = () => getLocatorByTestId(SESSION_LIST.deleteDialogTestId);
+	private readonly deleteChatPreview = () =>
+		getLocatorByTestId(SESSION_LIST.deleteChatPreviewTestId);
+	private readonly bulkRestore = () => getLocatorByTestId(SESSION_LIST.bulkRestoreTestId);
+	private readonly bulkArchive = () => getLocatorByTestId(SESSION_LIST.bulkArchiveTestId);
+	private readonly breadcrumb = () => getLocatorByTestId(SESSION_LIST.breadcrumbTestId);
+
+	// --- Steps and assertions ---
 
 	/** Opens the New Session page and starts an empty session from it. */
 	async startSessionFromNewSessionPage(): Promise<void> {
@@ -53,20 +83,61 @@ export class SessionListPage {
 	 * New Session page costs a second each, which a virtualized list needs far
 	 * too many of to be worth doing through the UI.
 	 */
-	async seedSessions(titles: readonly string[]): Promise<void> {
+	async seedSessions(titles: readonly string[]): Promise<string[]> {
+		const ids: string[] = [];
 		for (const title of titles) {
-			await callDomainObject({
+			const created = (await callDomainObject({
 				domainId: "kilo.work-sessions/work-sessions",
 				method: "create",
 				input: { title },
+				caller: WORK_SESSIONS_CALLER,
+			})) as { id: string };
+			ids.push(created.id);
+		}
+		return ids;
+	}
+
+	/** Registers a workspace and makes it the active one (test setup). */
+	async createWorkspaceAt(folderPath: string, name: string): Promise<string> {
+		return createAndActivateWorkspace(folderPath, name);
+	}
+
+	/**
+	 * Deletes seeded sessions straight through the domain object (test
+	 * teardown). The app is worker-scoped, so what a test seeds is still there
+	 * for the next one. By id rather than by row: it costs one call instead of
+	 * a row menu and a confirmation each, and it works for a session a failed
+	 * test never got on screen.
+	 */
+	async removeSessions(ids: readonly string[]): Promise<void> {
+		for (const id of ids) {
+			await callDomainObject({
+				domainId: "kilo.work-sessions/work-sessions",
+				method: "remove",
+				input: { id },
 				caller: WORK_SESSIONS_CALLER,
 			});
 		}
 	}
 
-	/** Registers a workspace and makes it the focused one (test setup). */
-	async createWorkspaceAt(folderPath: string, name: string): Promise<void> {
-		await createAndActivateWorkspace(folderPath, name);
+	/**
+	 * Unregisters a workspace (test teardown). The app is worker-scoped, so a
+	 * workspace a test leaves behind is still there for the next one — and a
+	 * second one of the same name makes a result locator ambiguous.
+	 */
+	async removeWorkspace(workspaceId: string): Promise<void> {
+		await callDomainObject({
+			domainId: "kilo.work-sessions/workspaces",
+			method: "setActive",
+			input: { id: null },
+			caller: WORK_SESSIONS_CALLER,
+		});
+		await callDomainObject({
+			domainId: "kilo.work-sessions/workspaces",
+			method: "remove",
+			input: { id: workspaceId },
+			caller: WORK_SESSIONS_CALLER,
+		});
 	}
 
 	/** Asks main to re-check which workspace folders it can still reach. */
@@ -78,10 +149,21 @@ export class SessionListPage {
 		});
 	}
 
+	/** Seeds one session inside a workspace, so the filter has both kinds to sort. */
+	async seedSessionInWorkspace(title: string, workspaceId: string): Promise<string> {
+		const created = (await callDomainObject({
+			domainId: "kilo.work-sessions/work-sessions",
+			method: "create",
+			input: { title, workspaceId },
+			caller: WORK_SESSIONS_CALLER,
+		})) as { id: string };
+		return created.id;
+	}
+
 	/** Starts an inline rename from the row menu, leaving the field open. */
 	async startRename(title: string): Promise<void> {
 		await this.openRowMenu(title);
-		await click(getLocatorByTestId("session-menu-rename"));
+		await click(this.menuRename());
 		await expectElementToBeVisible(this.renameInput(), "The rename field should open");
 	}
 
@@ -105,7 +187,7 @@ export class SessionListPage {
 
 	/** Adds a row to the selection without opening it. */
 	async selectWithMetaClick(title: string): Promise<void> {
-		await click(this.row(title).getByTestId("session-list-item-trigger"), {
+		await click(this.rowTrigger(title), {
 			modifiers: ["Meta"],
 		});
 	}
@@ -122,18 +204,18 @@ export class SessionListPage {
 	}
 
 	async restoreSelection(): Promise<void> {
-		await click(getLocatorByTestId("session-bulk-restore"));
+		await click(this.bulkRestore());
 	}
 
 	async verifyBulkArchiveAbsent(): Promise<void> {
-		await expectElementToBeHidden(getLocatorByTestId("session-bulk-archive"), {
+		await expectElementToBeHidden(this.bulkArchive(), {
 			message: "An already-archived selection should not offer Archive",
 		});
 	}
 
 	/** How many rows the virtualized list is holding in the DOM right now. */
 	async mountedRowCount(): Promise<number> {
-		return getLocatorCount(this.list().getByTestId("session-list-item"));
+		return getLocatorCount(this.activeRows());
 	}
 
 	async verifyFewerRowsMountedThan(total: number): Promise<void> {
@@ -157,7 +239,7 @@ export class SessionListPage {
 	}
 
 	async focusRow(title: string): Promise<void> {
-		await focus(this.row(title).getByTestId("session-list-item-trigger"));
+		await focus(this.rowTrigger(title));
 	}
 
 	async pressArrowDown(times: number): Promise<void> {
@@ -169,10 +251,7 @@ export class SessionListPage {
 	// The library has no focus assertion, so this uses Playwright's, as the
 	// chat find page object does.
 	async verifyRowFocused(title: string): Promise<void> {
-		await expect(
-			this.row(title).getByTestId("session-list-item-trigger"),
-			`${title} should hold the focus`,
-		).toBeFocused();
+		await expect(this.rowTrigger(title), `${title} should hold the focus`).toBeFocused();
 	}
 
 	/**
@@ -181,8 +260,8 @@ export class SessionListPage {
 	 * pixel have no wrapper in the library.
 	 */
 	async verifyRowListTallerThanViewport(): Promise<void> {
-		const rows = await this.list().getByTestId("session-list-virtual-list").boundingBox();
-		const inbox = await this.list().getByTestId("session-list-inbox").boundingBox();
+		const rows = await this.virtualList().boundingBox();
+		const inbox = await this.inbox().boundingBox();
 		expect(
 			rows?.height ?? 0,
 			"The row list should span more than the visible inbox",
@@ -190,9 +269,39 @@ export class SessionListPage {
 	}
 
 	async scrollToBottom(): Promise<void> {
-		await this.list()
-			.getByTestId("session-list-inbox")
-			.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+		await this.inbox().evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+	}
+
+	/**
+	 * The listed titles, in the order the list shows them. An array of exact
+	 * titles also pins how many rows are listed.
+	 */
+	async verifyRowOrder(titles: readonly string[]): Promise<void> {
+		await expectElementToHaveText(this.rowTitles(), [...titles], {
+			message: `The list should show ${titles.join(", ")} in that order`,
+		});
+	}
+
+	/** Asks to delete a session, leaving the confirmation open. */
+	async openDeleteDialog(title: string): Promise<void> {
+		await this.openRowMenu(title);
+		await click(this.menuDelete());
+		await expectElementToBeVisible(this.deleteDialog(), "Deleting a session should ask first");
+	}
+
+	/** The confirmation names the session it would delete, so a stray click is visible. */
+	async verifyDeleteDialogNames(title: string): Promise<void> {
+		await expectElementToBeVisible(
+			this.deleteChatPreview().getByText(title, { exact: true }),
+			`The delete confirmation should name ${title}`,
+		);
+	}
+
+	async cancelDelete(): Promise<void> {
+		await click(this.deleteCancel());
+		await expectElementToBeHidden(this.deleteDialog(), {
+			message: "Cancel should close the delete confirmation",
+		});
 	}
 
 	async verifyListed(title: string): Promise<void> {
@@ -201,14 +310,14 @@ export class SessionListPage {
 
 	async verifyOpen(title: string | RegExp): Promise<void> {
 		await expectElementToBeVisible(
-			getLocatorByTestId("session-breadcrumb").getByText(title, { exact: true }),
+			this.breadcrumb().getByText(title, { exact: true }),
 			`The header should name ${title}`,
 		);
 	}
 
 	/** Opens another session from its row in the list. */
 	async switchTo(title: string): Promise<void> {
-		await click(this.row(title).getByTestId("session-list-item-trigger"));
+		await click(this.rowTrigger(title));
 		await this.verifyOpen(title);
 	}
 
@@ -218,33 +327,25 @@ export class SessionListPage {
 		await expectElementToBeVisible(this.list(), "The session list should show after a reload");
 	}
 
-	private async openMenu(title: string): Promise<void> {
-		await this.row(title).hover();
-		await click(this.row(title).getByTestId("session-list-item-more"));
-	}
-
 	async rename(from: string, to: string): Promise<void> {
-		await this.openMenu(from);
-		await click(getLocatorByTestId("session-menu-rename"));
-		await fill(getLocatorByTestId("session-list-item-rename"), to);
+		await this.openRowMenu(from);
+		await click(this.menuRename());
+		await fill(this.renameInput(), to);
 		await pressPageKeyboard("Enter");
 		await this.verifyListed(to);
 	}
 
 	async pin(title: string): Promise<void> {
-		await this.openMenu(title);
-		await click(getLocatorByTestId("session-menu-pin"));
-		await expectElementToBeVisible(
-			this.list().getByTestId("session-list-pinned-toggle"),
-			"A pinned session should sit under Pinned",
-		);
+		await this.openRowMenu(title);
+		await click(this.menuPin());
+		await expectElementToBeVisible(this.pinnedShelf(), "A pinned session should sit under Pinned");
 	}
 
 	/** The same menu entry unpins; it reads "Unpin" once the session is pinned. */
 	async unpin(title: string): Promise<void> {
-		await this.openMenu(title);
-		await click(getLocatorByTestId("session-menu-pin"));
-		await expectElementToBeHidden(this.list().getByTestId("session-list-pinned-toggle"), {
+		await this.openRowMenu(title);
+		await click(this.menuPin());
+		await expectElementToBeHidden(this.pinnedShelf(), {
 			message: "Unpinning the only pinned session should drop the Pinned shelf",
 		});
 	}
@@ -254,7 +355,7 @@ export class SessionListPage {
 	 * the same modifier the list uses to extend a selection with the keyboard.
 	 */
 	async selectWithShiftClick(title: string): Promise<void> {
-		await click(this.row(title).getByTestId("session-list-item-trigger"), {
+		await click(this.rowTrigger(title), {
 			modifiers: ["Shift"],
 		});
 	}
@@ -273,26 +374,17 @@ export class SessionListPage {
 	 */
 	async openRowMenu(title: string): Promise<void> {
 		await hover(this.row(title));
-		await click(this.row(title).getByTestId("session-list-item-more"), { force: true });
+		await click(this.rowMore(title), { force: true });
 	}
 
 	async verifyRowMenuOffersSessionActions(): Promise<void> {
-		await expectElementToBeVisible(
-			getLocatorByTestId("session-menu-pin"),
-			"The row menu should offer Pin",
-		);
-		await expectElementToBeVisible(
-			getLocatorByTestId("session-menu-rename"),
-			"The row menu should offer Rename",
-		);
-		await expectElementToBeVisible(
-			getLocatorByTestId("session-menu-delete"),
-			"The row menu should offer Delete",
-		);
+		await expectElementToBeVisible(this.menuPin(), "The row menu should offer Pin");
+		await expectElementToBeVisible(this.menuRename(), "The row menu should offer Rename");
+		await expectElementToBeVisible(this.menuDelete(), "The row menu should offer Delete");
 	}
 
 	async verifyRowMenuClosed(): Promise<void> {
-		await expectElementToBeHidden(getLocatorByTestId("session-menu-rename"), {
+		await expectElementToBeHidden(this.menuRename(), {
 			message: "The row menu should be closed",
 		});
 	}
@@ -304,7 +396,7 @@ export class SessionListPage {
 	 * runs after either outcome.
 	 */
 	async deleteAnywhere(title: string): Promise<void> {
-		const archivedToggle = this.list().getByTestId("session-list-archived-toggle");
+		const archivedToggle = this.archivedShelf();
 		if (
 			(await isElementVisible(archivedToggle)) &&
 			(await getAttribute(archivedToggle, "aria-expanded")) !== "true"
@@ -312,8 +404,8 @@ export class SessionListPage {
 			await click(archivedToggle);
 		}
 		await this.openRowMenu(title);
-		await click(getLocatorByTestId("session-menu-delete"));
-		await click(getLocatorByTestId("session-delete-confirm"));
+		await click(this.menuDelete());
+		await click(this.deleteConfirm());
 		await expectElementToBeHidden(this.row(title), {
 			message: `${title} should leave the list once deleted`,
 		});
@@ -322,14 +414,14 @@ export class SessionListPage {
 	/** The row as it renders on the Archived shelf, which must be expanded first. */
 	async verifyArchivedListed(title: string): Promise<void> {
 		await expectElementToBeVisible(
-			this.list().getByTestId("session-list-archived-item").filter({ hasText: title }),
+			this.archivedRow(title),
 			`${title} should be listed on the Archived shelf`,
 		);
 	}
 
 	async archive(title: string): Promise<void> {
-		await this.openMenu(title);
-		await click(getLocatorByTestId("session-menu-archive"));
+		await this.openRowMenu(title);
+		await click(this.menuArchive());
 		await expectElementToBeHidden(this.activeRow(title), {
 			message: "An archived session should leave the active list",
 		});
@@ -337,13 +429,13 @@ export class SessionListPage {
 
 	/** Deletes an archived session, expanding the Archived shelf first when it is collapsed. */
 	async delete(title: string): Promise<void> {
-		const archivedToggle = this.list().getByTestId("session-list-archived-toggle");
+		const archivedToggle = this.archivedShelf();
 		if ((await getAttribute(archivedToggle, "aria-expanded")) !== "true") {
 			await click(archivedToggle);
 		}
-		await this.openMenu(title);
-		await click(getLocatorByTestId("session-menu-delete"));
-		await click(getLocatorByTestId("session-delete-confirm"));
+		await this.openRowMenu(title);
+		await click(this.menuDelete());
+		await click(this.deleteConfirm());
 		await expectElementToBeHidden(this.row(title), {
 			message: "A deleted session should leave the list",
 		});

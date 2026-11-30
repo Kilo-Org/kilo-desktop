@@ -263,7 +263,9 @@ describe("Local plugins settings", () => {
 		const path = page.getByTestId("local-plugins-directory");
 
 		await expect.element(path).toHaveAttribute("title", host.state().directory);
-		await expect.element(path).toHaveAccessibleName(host.state().directory);
+		await expect
+			.element(path.getByText(host.state().directory, { exact: true }))
+			.toBeInTheDocument();
 		await expect.element(path.getByText("/local-plugins", { exact: true })).toBeVisible();
 		const lineHeight = Number.parseFloat(getComputedStyle(path.element()).lineHeight);
 		expect(path.element().getBoundingClientRect().height).toBeLessThan(lineHeight * 1.5);

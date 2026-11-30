@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { TerminalIcon } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -1055,5 +1056,71 @@ describe("pane status", () => {
 
 		await panes.methods.update({ workSessionId: SESSION.id, paneId: "a", status: null });
 		await expect.element(page.getByTestId("chat-pane-tab-status-a")).not.toBeInTheDocument();
+	});
+});
+
+describe("pane focus requests", () => {
+	function FocusablePane({ pane: current, visible, focusRequest }: PaneProps) {
+		const inputRef = useRef<HTMLInputElement>(null);
+		const handledRef = useRef(0);
+		useEffect(() => {
+			if (!visible || !focusRequest || handledRef.current === focusRequest) return;
+			handledRef.current = focusRequest;
+			inputRef.current?.focus();
+		}, [focusRequest, visible]);
+		return (
+			<div data-qa-id={`focusable-${current.id}`}>
+				<input aria-label={`Input ${current.id}`} ref={inputRef} />
+				<button type="button" data-qa-id={`secondary-${current.id}`}>
+					Secondary {current.id}
+				</button>
+			</div>
+		);
+	}
+
+	const focusablePlugin = paneKindPlugin("test.focusable", [
+		{
+			id: "shell",
+			metadata: { title: "Shell", launch: { inSession: true } },
+			component: FocusablePane,
+		},
+	]);
+
+	it("requests focus when selecting a tab or switching via shortcut, but not when clicking inside pane content", async () => {
+		const { run, state } = await renderPanes({
+			panes: arranged([["a", "b"], ["c"]], "a", {
+				a: "test.focusable/shell",
+				b: "test.focusable/shell",
+				c: "test.focusable/shell",
+			}),
+			extraPlugins: [focusablePlugin],
+		});
+		await expect.element(page.getByTestId("focusable-a")).toBeVisible();
+
+		// Switching tabs in the same group gives focus to the newly selected pane.
+		await page.getByTestId("chat-pane-tab-b").click();
+		await expect.element(page.getByRole("textbox", { name: "Input b" })).toHaveFocus();
+
+		// Clicking an already-selected tab returns focus to its pane content.
+		await page.getByTestId("secondary-b").click();
+		await expect.element(page.getByTestId("secondary-b")).toHaveFocus();
+		await page.getByTestId("chat-pane-tab-b").click();
+		await expect.element(page.getByRole("textbox", { name: "Input b" })).toHaveFocus();
+
+		// Clicking directly inside another group's content does not steal focus from the clicked control.
+		await page.getByTestId("secondary-c").click();
+		await expect.element(page.getByTestId("secondary-c")).toHaveFocus();
+		await vi.waitFor(() => expect(state()?.activePaneId).toBe("c"));
+
+		// Switching panes with a keyboard command requests focus on the target pane.
+		await run("pane-1");
+		await expect.element(page.getByRole("textbox", { name: "Input a" })).toHaveFocus();
+
+		// Launching a new pane requests focus on the newly opened pane.
+		await run("new-pane");
+		await page.getByTestId("new-pane-picker-test.focusable/shell").click();
+		await vi.waitFor(() => expect(state()?.panes).toHaveLength(4));
+		const created = state()!.panes[3]!;
+		await expect.element(page.getByRole("textbox", { name: `Input ${created.id}` })).toHaveFocus();
 	});
 });

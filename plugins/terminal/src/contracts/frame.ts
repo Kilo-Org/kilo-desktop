@@ -49,6 +49,12 @@ export const terminalFrameClearSchema = z.object({
 	protocolVersion: z.literal(TERMINAL_PROTOCOL_VERSION),
 });
 
+/** Host → frame: give keyboard focus to the terminal emulator inside the frame. */
+export const terminalFrameFocusSchema = z.object({
+	type: z.literal("terminal:focus"),
+	protocolVersion: z.literal(TERMINAL_PROTOCOL_VERSION),
+});
+
 export const terminalFrameLabelSchema = z.object({
 	type: z.literal("terminal:label"),
 	protocolVersion: z.literal(TERMINAL_PROTOCOL_VERSION),

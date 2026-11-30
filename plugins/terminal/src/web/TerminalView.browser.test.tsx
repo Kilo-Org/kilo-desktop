@@ -191,4 +191,55 @@ describe("TerminalView", () => {
 
 		await expect.element(page.getByTestId("terminal-desktop-required")).toBeVisible();
 	});
+
+	it("focuses the terminal frame and notifies the emulator on focusRequest", async () => {
+		stubTerminalOrigin();
+		const { rerender, renderer } = await renderTerminalHost({ visible: true, focusRequest: 0 });
+		await expect.element(page.getByTestId("terminal-frame")).toBeVisible();
+		const { frame, postMessage } = await readyFrame();
+		postMessage.mockClear();
+
+		const outside = document.createElement("button");
+		document.body.append(outside);
+		outside.focus();
+		expect(document.activeElement).toBe(outside);
+
+		rerender({ visible: true, focusRequest: 1 });
+		await vi.waitFor(() => expect(document.activeElement).toBe(frame));
+		expect(postMessage).toHaveBeenCalledWith(
+			{ type: "terminal:focus", protocolVersion: TERMINAL_PROTOCOL_VERSION },
+			window.location.origin,
+		);
+		await vi.waitFor(() =>
+			expect(renderer.contextKeys.get("kilo.terminal/terminalFocused")).toBe(true),
+		);
+
+		// Re-rendering with the same focusRequest does not steal focus back.
+		postMessage.mockClear();
+		outside.focus();
+		rerender({ visible: true, focusRequest: 1 });
+		expect(document.activeElement).toBe(outside);
+		expect(postMessage).not.toHaveBeenCalled();
+
+		// A hidden terminal ignores focus requests.
+		rerender({ visible: false, focusRequest: 2 });
+		expect(document.activeElement).toBe(outside);
+		expect(postMessage).not.toHaveBeenCalled();
+
+		outside.remove();
+	});
+
+	it("defers terminal:focus until the frame connects when requested before terminal:ready", async () => {
+		stubTerminalOrigin();
+		await renderTerminalHost({ visible: true, focusRequest: 1 });
+		await expect.element(page.getByTestId("terminal-frame")).toBeVisible();
+
+		const { frame, postMessage } = await readyFrame();
+
+		await vi.waitFor(() => expect(document.activeElement).toBe(frame));
+		expect(postMessage).toHaveBeenCalledWith(
+			{ type: "terminal:focus", protocolVersion: TERMINAL_PROTOCOL_VERSION },
+			window.location.origin,
+		);
+	});
 });

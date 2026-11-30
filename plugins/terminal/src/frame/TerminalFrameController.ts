@@ -3,6 +3,7 @@ import { FitAddon, Terminal, init } from "ghostty-web";
 import {
 	terminalFrameClearSchema,
 	terminalFrameConnectSchema,
+	terminalFrameFocusSchema,
 	type TerminalTheme,
 } from "../contracts/frame.js";
 import {
@@ -58,6 +59,8 @@ export class TerminalFrameController {
 	#scrollbarDrag: { readonly pointerId: number; readonly offset: number } | null = null;
 	#focusListening = false;
 	#focusSyncTimer: number | null = null;
+	#claimFocusTimer: number | null = null;
+	#pendingFocus = false;
 
 	constructor(options: {
 		readonly hostWindow: Window;
@@ -121,6 +124,10 @@ export class TerminalFrameController {
 			if (this.#snapshotReceived) {
 				this.#send({ type: "clear", requestId: this.#window.crypto.randomUUID() });
 			}
+			return;
+		}
+		if (terminalFrameFocusSchema.safeParse(event.data).success) {
+			this.#focusTerminal();
 			return;
 		}
 		const connectMessage = terminalFrameConnectSchema.safeParse(event.data);
@@ -205,6 +212,7 @@ export class TerminalFrameController {
 		this.#terminal.loadAddon(this.#fitAddon);
 		this.#terminal.open(this.#elements.container);
 		this.#startFocusTracking();
+		if (this.#pendingFocus) this.#focusTerminal();
 		// Replay must use the visible geometry. Replaying into Ghostty's default
 		// 80-column buffer and fitting afterward corrupts restored alternate screens.
 		this.#fitAddon.fit();
@@ -227,8 +235,10 @@ export class TerminalFrameController {
 		container.addEventListener("focusin", this.#onFocusChange);
 		container.addEventListener("focusout", this.#onFocusChange);
 		this.#window.addEventListener("focus", this.#onFocusChange);
+		this.#window.addEventListener("focus", this.#onWindowFocus);
 		this.#window.addEventListener("blur", this.#onFocusChange);
 		this.#focusListening = true;
+		this.#claimFrameFocus();
 		this.#syncFocus();
 	}
 
@@ -239,9 +249,32 @@ export class TerminalFrameController {
 		container.removeEventListener("focusin", this.#onFocusChange);
 		container.removeEventListener("focusout", this.#onFocusChange);
 		this.#window.removeEventListener("focus", this.#onFocusChange);
+		this.#window.removeEventListener("focus", this.#onWindowFocus);
 		this.#window.removeEventListener("blur", this.#onFocusChange);
 		if (this.#focusSyncTimer !== null) this.#window.clearTimeout(this.#focusSyncTimer);
 		this.#focusSyncTimer = null;
+		if (this.#claimFocusTimer !== null) this.#window.clearTimeout(this.#claimFocusTimer);
+		this.#claimFocusTimer = null;
+	}
+
+	// Fallback when the frame gains focus without an explicit terminal:focus
+	// message (e.g. Tab navigation into the iframe): hand document-level focus to
+	// the terminal while preserving focus on specific controls like the scrollbar.
+	readonly #onWindowFocus = () => {
+		if (this.#claimFocusTimer !== null) this.#window.clearTimeout(this.#claimFocusTimer);
+		this.#claimFocusTimer = this.#window.setTimeout(() => {
+			this.#claimFocusTimer = null;
+			this.#claimFrameFocus();
+		}, 0);
+	};
+
+	#claimFrameFocus(): void {
+		if (this.#disposed) return;
+		const document = this.#window.document;
+		const focused = document.activeElement;
+		if (document.hasFocus() && (focused === null || focused === document.body)) {
+			this.#terminal?.focus();
+		}
 	}
 
 	// A focus move fires focusout then focusin, with activeElement on <body> in
@@ -254,6 +287,18 @@ export class TerminalFrameController {
 			this.#syncFocus();
 		}, 0);
 	};
+
+	/** Gives keyboard focus to the terminal emulator, or queues it until Ghostty opens. */
+	#focusTerminal(): void {
+		if (this.#disposed) return;
+		if (!this.#terminal) {
+			this.#pendingFocus = true;
+			return;
+		}
+		this.#pendingFocus = false;
+		this.#terminal.focus();
+		this.#syncFocus();
+	}
 
 	/**
 	 * Mirrors a native terminal's focus cue: the cursor blinks only while the

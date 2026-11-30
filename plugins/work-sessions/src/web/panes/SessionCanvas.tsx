@@ -22,6 +22,7 @@ import { useShortcutHints } from "../shared/shortcut-hints";
 import { useWorkSessionDirectory } from "../shared/use-active-work-session";
 import { PaneTabMenuItems } from "./PaneTabMenuItems";
 import { PaneView } from "./PaneView";
+import { requestPaneFocus, usePaneFocusRequest } from "./pane-focus";
 import { popOut, usePoppedOutPanes } from "./pop-outs";
 import { useWorkSessionPanes } from "./use-work-session-panes";
 
@@ -135,6 +136,7 @@ export function SessionCanvas({ workSession }: { readonly workSession: WorkSessi
 	const paneOrder = panesInOrder(layout);
 	const shortcutHints = useShortcutHints("pane", paneOrder);
 	const moveRequests = paneMoves.forWorkSession(workSession.id);
+	const focusRequest = usePaneFocusRequest(workSession.id);
 
 	const changeLayout = (next: PaneLayout) => {
 		if (!panes || serializeLayout(next) === serializeLayout(layout)) return;
@@ -154,6 +156,7 @@ export function SessionCanvas({ workSession }: { readonly workSession: WorkSessi
 				kinds={kinds}
 				directory={directory}
 				visible={findPaneGroup(layout, paneId)?.activePaneId === paneId}
+				focusRequest={focusRequest?.paneId === paneId ? focusRequest.nonce : 0}
 			/>
 		);
 	};
@@ -191,6 +194,7 @@ export function SessionCanvas({ workSession }: { readonly workSession: WorkSessi
 						.activate({ workSessionId: workSession.id, paneId })
 						.catch(failed("show the pane"));
 				}}
+				onFocusPane={(paneId) => requestPaneFocus(workSession.id, paneId)}
 				onClosePane={(paneId) => {
 					if (!panes) return;
 					void closePane(panes, workSession.id, paneId, (kind) =>

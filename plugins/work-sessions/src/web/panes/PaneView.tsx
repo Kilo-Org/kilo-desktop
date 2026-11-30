@@ -42,12 +42,14 @@ export const PaneView = memo(function PaneView({
 	kinds,
 	directory,
 	visible,
+	focusRequest,
 }: {
 	readonly workSession: WorkSession;
 	readonly pane: Pane;
 	readonly kinds: PaneKinds;
 	readonly directory: string | null;
 	readonly visible: boolean;
+	readonly focusRequest?: number;
 }) {
 	const kind = kinds.byKey.get(pane.kind);
 	if (!kind || !implementationOf(kind)) return <UnavailablePane title={pane.title} />;
@@ -58,6 +60,7 @@ export const PaneView = memo(function PaneView({
 		workspaceId: workSession.workspaceId,
 		directory,
 		visible,
+		...(focusRequest !== undefined ? { focusRequest } : {}),
 	};
 	return (
 		<RenderContribution

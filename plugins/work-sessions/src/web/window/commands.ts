@@ -34,6 +34,7 @@ import { notify, reportFailure } from "../shared/report-failure";
 import { sessionLayout } from "../shared/session-layout";
 import { trackerFor } from "../shared/telemetry";
 import { panePicker } from "../panes/pane-picker";
+import { requestPaneFocus } from "../panes/pane-focus";
 import { popOut } from "../panes/pop-outs";
 
 type Command = (id: string, handler: (args?: unknown) => void) => void;
@@ -137,6 +138,7 @@ export function implementPaneCommands(sdk: PluginSdk): void {
 		const session = current();
 		const paneId = session && pick(session.order, session.state.activePaneId);
 		if (!session || !paneId) return;
+		requestPaneFocus(session.workSessionId, paneId);
 		void session.panes.methods
 			.activate({ workSessionId: session.workSessionId, paneId })
 			.catch(() => undefined);
@@ -273,5 +275,8 @@ export async function openOrShowPane(
 			)
 		: undefined;
 	if (windows && popOut) await windows.methods.focus({ windowId: popOut.windowId });
-	else await panes.methods.activate({ workSessionId, paneId: existing.id });
+	else {
+		requestPaneFocus(workSessionId, existing.id);
+		await panes.methods.activate({ workSessionId, paneId: existing.id });
+	}
 }

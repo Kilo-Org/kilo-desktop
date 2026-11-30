@@ -339,9 +339,9 @@ function MiddleTruncatedPath({ path }: { readonly path: string }) {
 		<code
 			className="text-2xs flex min-w-0 whitespace-nowrap"
 			title={path}
-			aria-label={path}
 			data-qa-id="local-plugins-directory"
 		>
+			<span className="sr-only">{path}</span>
 			<span className="min-w-0 truncate" aria-hidden="true">
 				{head}
 			</span>

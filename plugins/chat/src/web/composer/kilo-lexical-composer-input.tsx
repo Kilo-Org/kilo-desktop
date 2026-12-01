@@ -23,6 +23,9 @@ import {
 } from "react";
 
 import { KiloDirectiveChip } from "./directive-chip";
+import { isSendEnter } from "./send-key";
+
+type SubmitMode = "enter" | "ctrlEnter" | "none";
 
 type KiloLexicalComposerInputProps = {
 	ref?: Ref<HTMLDivElement>;
@@ -31,9 +34,9 @@ type KiloLexicalComposerInputProps = {
 	placeholder?: string;
 	disabled?: boolean;
 	cancelOnEscape?: boolean;
-	submitMode?: "enter" | "ctrlEnter" | "none";
+	submitMode?: SubmitMode;
 	onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
-	/** Takes a plain Enter before sending or queueing does, when it returns true. */
+	/** Takes the send Enter (per `submitMode`) before sending or queueing does, when it returns true. */
 	onEnter?: () => boolean;
 	/** Inline sizing, e.g. a `maxHeight` replacing the default auto-grow cap. */
 	style?: CSSProperties | undefined;
@@ -41,8 +44,9 @@ type KiloLexicalComposerInputProps = {
 
 /**
  * The composer's rich input (Lexical): chips for slash commands and mentions,
- * Enter to send and Shift+Enter for a new line, pasted files as attachments,
- * and Enter on an empty composer to send the next queued prompt now.
+ * Enter (or ⌘/Ctrl+Enter, per `submitMode`) to send and Shift+Enter for a new
+ * line, pasted files as attachments, and the send key on an empty composer to
+ * send the next queued prompt now.
  */
 export const KiloLexicalComposerInput: FC<KiloLexicalComposerInputProps> = ({
 	ref,
@@ -85,8 +89,8 @@ export const KiloLexicalComposerInput: FC<KiloLexicalComposerInputProps> = ({
 			<PlaceholderThreadLockPlugin />
 			<AttachmentPastePlugin />
 			<SteerQueueOnEnterPlugin disabled={disabled} submitMode={submitMode} />
-			<QueueEnterWhileRunningPlugin />
-			{onEnter ? <EnterOverridePlugin onEnter={onEnter} /> : null}
+			<QueueEnterWhileRunningPlugin submitMode={submitMode} />
+			{onEnter ? <EnterOverridePlugin onEnter={onEnter} submitMode={submitMode} /> : null}
 		</LexicalComposerInput>
 	);
 };
@@ -221,7 +225,7 @@ function AttachmentPastePlugin() {
 	return null;
 }
 
-// With an empty composer and a non-empty queue, Enter steers the top queued
+// With an empty composer and a non-empty queue, the send key steers the top queued
 // message (same as its "Send now" button). Must run at CRITICAL priority: the
 // built-in HIGH handler preventDefaults Enter on an empty composer when idle,
 // so a LOW-priority handler would never see the idle case.
@@ -230,7 +234,7 @@ function SteerQueueOnEnterPlugin({
 	submitMode,
 }: {
 	disabled: boolean;
-	submitMode?: "enter" | "ctrlEnter" | "none" | undefined;
+	submitMode: SubmitMode | undefined;
 }) {
 	const [editor] = useLexicalComposerContext();
 	const aui = useAui();
@@ -240,11 +244,7 @@ function SteerQueueOnEnterPlugin({
 		return editor.registerCommand(
 			KEY_ENTER_COMMAND,
 			(event) => {
-				if (disabled || submitMode !== "enter") return false;
-				if (!event || event.shiftKey || event.isComposing || event.ctrlKey || event.metaKey) {
-					return false;
-				}
-				if (!canQueue) return false;
+				if (disabled || !canQueue || !isSendEnter(event, submitMode)) return false;
 				const composer = aui.composer.getState();
 				if (!composer.isEmpty || composer.queue.length === 0) return false;
 				event.preventDefault();
@@ -258,7 +258,13 @@ function SteerQueueOnEnterPlugin({
 	return null;
 }
 
-function EnterOverridePlugin({ onEnter }: { onEnter: () => boolean }) {
+function EnterOverridePlugin({
+	onEnter,
+	submitMode,
+}: {
+	onEnter: () => boolean;
+	submitMode: SubmitMode | undefined;
+}) {
 	const [editor] = useLexicalComposerContext();
 	const latest = useLatestRef(onEnter);
 	useEffect(
@@ -266,21 +272,18 @@ function EnterOverridePlugin({ onEnter }: { onEnter: () => boolean }) {
 			editor.registerCommand(
 				KEY_ENTER_COMMAND,
 				(event) => {
-					if (!event || event.shiftKey || event.isComposing || event.ctrlKey || event.metaKey) {
-						return false;
-					}
-					if (!latest.current()) return false;
+					if (!isSendEnter(event, submitMode) || !latest.current()) return false;
 					event.preventDefault();
 					return true;
 				},
 				COMMAND_PRIORITY_CRITICAL,
 			),
-		[editor, latest],
+		[editor, latest, submitMode],
 	);
 	return null;
 }
 
-function QueueEnterWhileRunningPlugin() {
+function QueueEnterWhileRunningPlugin({ submitMode }: { submitMode: SubmitMode | undefined }) {
 	const [editor] = useLexicalComposerContext();
 	const aui = useAui();
 	const canQueue = useAuiState((s) => s.thread.capabilities.queue);
@@ -289,9 +292,7 @@ function QueueEnterWhileRunningPlugin() {
 		return editor.registerCommand(
 			KEY_ENTER_COMMAND,
 			(event) => {
-				if (!event || event.shiftKey || event.isComposing || event.ctrlKey || event.metaKey) {
-					return false;
-				}
+				if (!isSendEnter(event, submitMode)) return false;
 				if (!canQueue || !aui.thread.getState().isRunning) return false;
 				if (aui.composer.getState().isEmpty) return false;
 				event.preventDefault();
@@ -300,7 +301,7 @@ function QueueEnterWhileRunningPlugin() {
 			},
 			COMMAND_PRIORITY_LOW,
 		);
-	}, [aui, canQueue, editor]);
+	}, [aui, canQueue, editor, submitMode]);
 
 	return null;
 }

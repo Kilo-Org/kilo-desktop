@@ -277,6 +277,38 @@ describe("resolveKeybindings", () => {
 		expect(result.conflicts).toEqual([]);
 	});
 
+	it("gives a following command its choice at the position of the leader's pick", () => {
+		const commands = [
+			{
+				key: "c/send",
+				scoped: false,
+				metadata: {
+					keybinding: "Enter",
+					keybindingChoices: ["Enter", "Mod+Enter"],
+					handledLocally: true,
+				},
+			},
+			{
+				key: "c/new-line",
+				scoped: false,
+				metadata: {
+					keybinding: "Shift+Enter",
+					keybindingChoices: ["Shift+Enter", "Enter"],
+					keybindingFollows: "c/send",
+					handledLocally: true,
+				},
+			},
+		];
+		const resolve = (overrides: Record<string, string | null>) =>
+			resolveKeybindings({ commands, overrides, platform: "mac" }).byCommand;
+
+		expect(resolve({})).toEqual({ "c/send": ["Enter"], "c/new-line": ["Shift+Enter"] });
+		expect(resolve({ "c/send": "Meta+Enter" })).toEqual({
+			"c/send": ["Meta+Enter"],
+			"c/new-line": ["Enter"],
+		});
+	});
+
 	it("binds conditional commands alongside the owner without contesting the chord", () => {
 		const result = resolveKeybindings({
 			commands: [command("a/clear", "Mod+K", true), command("b/search", "Mod+K")],

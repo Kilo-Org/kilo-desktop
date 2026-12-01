@@ -34,6 +34,7 @@ import { useComposerDragResize } from "./composer-height/use-composer-drag-resiz
 import { ComposerResizeHandle } from "./composer-resize-handle";
 import { KiloLexicalComposerInput } from "./kilo-lexical-composer-input";
 import { KiloSlashTrigger } from "./kilo-slash-trigger";
+import { useSendMode } from "./send-key";
 import { combineFormatters, composerPlaceholder, createMentionFormatter } from "./mention-codec";
 import {
 	MentionIconsContext,
@@ -60,6 +61,7 @@ export const Composer: FC<{ isDraft: boolean }> = ({ isDraft }) => {
 	const inputHeight = useComposerDragResize(inputRef, !isDraft);
 	const plan = useApprovePlan();
 	const refining = plan.canReply;
+	const sendMode = useSendMode();
 
 	const slash = useSlashCommands(context.directory);
 	const runTypedClientCommand = useRunTypedClientSlashCommand(slash.commands);
@@ -107,6 +109,7 @@ export const Composer: FC<{ isDraft: boolean }> = ({ isDraft }) => {
 			return;
 		}
 		if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+		if (sendMode === "ctrlEnter" && !event.ctrlKey && !event.metaKey) return;
 		if (event.defaultPrevented && hasMessageQueue) return;
 		// Queue only when a run was already in flight and Lexical skipped send.
 		if (aui.thread.getState().isRunning && hasMessageQueue && !isComposerEmpty) {
@@ -152,12 +155,12 @@ export const Composer: FC<{ isDraft: boolean }> = ({ isDraft }) => {
 							ref={inputRef}
 							formatter={formatter}
 							placeholder={composerPlaceholder(sources)}
-							submitMode="enter"
+							submitMode={sendMode}
 							onKeyDown={handleInputKeyDown}
 							style={inputHeight.inputStyle}
 							onEnter={() => {
 								if (runTypedClientCommand({ fromEnter: true })) return true;
-								// The follow-up keeps the thread running: Enter refines instead of queueing.
+								// The follow-up keeps the thread running: sending refines instead of queueing.
 								if (!refining) return false;
 								if (!aui.composer.getState().isEmpty) plan.refine();
 								return true;

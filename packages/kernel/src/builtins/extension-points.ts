@@ -66,6 +66,17 @@ export const KernelCommand = defineExtensionPoint({
 		 * is listed, never captured or dispatched, and contests no other binding.
 		 */
 		handledLocally: z.boolean().default(false),
+		/**
+		 * A locally handled command's supported keys, the default among them:
+		 * Settings → Shortcuts lets the user pick one, stored as the override.
+		 */
+		keybindingChoices: z.array(singleKeybinding).min(2).optional(),
+		/**
+		 * Another locally handled command whose pick this one mirrors: it takes
+		 * its own `keybindingChoices` entry at the same position (send on ⌘↩
+		 * makes new line ↩). Nothing is stored for it.
+		 */
+		keybindingFollows: z.string().optional(),
 	}),
 	implementation: implementation<CommandHandler>("any"),
 });

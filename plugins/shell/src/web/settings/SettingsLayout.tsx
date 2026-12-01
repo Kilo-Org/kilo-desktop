@@ -89,7 +89,7 @@ export function SettingsLayout() {
 				aria-label="Settings"
 				showCloseButton={false}
 				data-qa-id="settings-modal"
-				className="top-[calc(50%+var(--shell-titlebar-height,2.5rem)/2)] flex h-[min(60rem,calc(100dvh-var(--shell-titlebar-height,2.5rem)-2rem))] w-[min(80rem,calc(100vw-2rem))] max-w-none gap-0 overflow-hidden p-0 sm:max-w-none"
+				className="flex h-[min(60rem,calc(100dvh-2*var(--shell-titlebar-height,2.5rem)))] w-[min(80rem,calc(100vw-2rem))] max-w-none gap-0 overflow-hidden p-0 sm:max-w-none"
 			>
 				<SettingsSidebar />
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col" data-qa-id="settings-page">

@@ -22,13 +22,14 @@ describe("displayChatError", () => {
 		);
 	});
 
-	it("says the person was signed out when Kilo no longer accepts the sign-in", () => {
+	it("says the person was signed out only for Kilo Gateway's own message", () => {
 		expect(displayChatError("Your authentication token is invalid. Please sign in again.")).toBe(
 			"You've been signed out of Kilo",
 		);
+		// Another provider can return Kilo's error code too; only the Gateway's message means the sign-in.
 		expect(
 			displayChatError('{"error":{"code":"INVALID_TOKEN","message":"Please sign in again."}}'),
-		).toBe("You've been signed out of Kilo");
+		).toBe("Please sign in again.");
 		// Not a sign-in prompt to retry: until the account notices, it still reads signed in.
 		expect(isKiloSignInError("Your authentication token is invalid. Please sign in again.")).toBe(
 			false,

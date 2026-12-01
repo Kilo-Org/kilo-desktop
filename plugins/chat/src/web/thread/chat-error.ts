@@ -58,24 +58,25 @@ function embeddedMessage(body: JsonObject | undefined): string | undefined {
 	return undefined;
 }
 
-function isSignedOutError(message: string, body: JsonObject | undefined): boolean {
-	const nested = isObject(body?.error) ? body.error : undefined;
-	return (
-		(nested?.code ?? body?.code) === "INVALID_TOKEN" || message.includes(KILO_SIGNED_OUT_ERROR)
-	);
+/**
+ * The Gateway's own refusal message. Other providers can return Kilo's
+ * `INVALID_TOKEN` code, so the code alone doesn't mean the Kilo sign-in is gone.
+ */
+function isSignedOutError(message: string): boolean {
+	return message.includes(KILO_SIGNED_OUT_ERROR);
 }
 
 /** User-facing chat error text: Gateway JSON dumps unwrapped into tidy titles. */
 export function displayChatError(message: string | undefined): string {
 	if (!message) return "";
 	const body = embeddedJson(message);
-	if (isSignedOutError(message, body)) return KILO_SIGNED_OUT_TITLE;
+	if (isSignedOutError(message)) return KILO_SIGNED_OUT_TITLE;
 	return kiloErrorTitle(message, body) ?? embeddedMessage(body) ?? message;
 }
 
 /** What to do about a chat error, when the title alone doesn't say. */
 export function chatErrorHint(message: string | undefined): string | undefined {
-	if (!message || !isSignedOutError(message, embeddedJson(message))) return undefined;
+	if (!message || !isSignedOutError(message)) return undefined;
 	return "Sign in again, then resend your message.";
 }
 

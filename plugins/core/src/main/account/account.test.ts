@@ -60,6 +60,9 @@ class FakeKiloAccount implements KiloAccountClient {
 	profileResult: KiloProfile | Error = PROFILE;
 	readonly disposed = vi.fn(async () => {});
 	readonly organizations: (string | null)[] = [];
+	readonly cancelled: string[] = [];
+	attemptID: string | undefined;
+	callbackAttemptID: string | undefined;
 	#approve: (() => void) | undefined;
 	#reject: ((error: Error) => void) | undefined;
 	signOutError: Error | undefined;
@@ -75,14 +78,19 @@ class FakeKiloAccount implements KiloAccountClient {
 		return {
 			url: "https://app.kilo.ai/device",
 			instructions: "Enter code: ABCD-1234",
+			...(this.attemptID === undefined ? {} : { attemptID: this.attemptID }),
 		};
 	}
-	callback(signal: AbortSignal) {
+	callback(signal: AbortSignal, attemptID?: string) {
+		this.callbackAttemptID = attemptID;
 		return new Promise<void>((resolve, reject) => {
 			this.#approve = resolve;
 			this.#reject = reject;
 			signal.addEventListener("abort", () => reject(new Error("aborted")));
 		});
+	}
+	async cancel(attemptID: string) {
+		this.cancelled.push(attemptID);
 	}
 	/** The person approves the code in their browser. */
 	approve() {
@@ -426,6 +434,74 @@ describe("signing in to Kilo", () => {
 		expect(accountOf(kernel).getState().deviceSignIn).toEqual({ status: "idle" });
 		account.approve();
 		expect(accountOf(kernel).getState().deviceSignIn).toEqual({ status: "idle" });
+	});
+
+	it("cancels a managed attempt on the server by the id authorize returned", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-1";
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		await vi.waitFor(() => expect(account.cancelled).toEqual(["attempt-1"]));
+		account.approve();
+		expect(accountOf(kernel).getState().deviceSignIn).toEqual({ status: "idle" });
+	});
+
+	it("cancels the exact attempt when a managed authorize resolves after cancel", async () => {
+		const account = new FakeKiloAccount();
+		let release!: (value: { url: string; instructions: string; attemptID: string }) => void;
+		account.authorize = () => new Promise((resolve) => (release = resolve));
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("initiating"),
+		);
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+		release({ url: "https://app.kilo.ai/device", instructions: "code: ABCD-1234", attemptID: "attempt-late" });
+
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		await vi.waitFor(() => expect(account.cancelled).toEqual(["attempt-late"]));
+		expect(account.callbackAttemptID).toBeUndefined();
+		expect(accountOf(kernel).getState().deviceSignIn).toEqual({ status: "idle" });
+	});
+
+	it("does not call the server's cancel for a legacy attempt", async () => {
+		const { kernel, account } = await boot();
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		expect(account.cancelled).toEqual([]);
+	});
+
+	it("echoes the managed attempt id when it completes the sign-in", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-2";
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+
+		await expect(signingIn).resolves.toEqual({ signedIn: true });
+		expect(account.callbackAttemptID).toBe("attempt-2");
 	});
 
 	it("abandons a sign-in when the server goes away", async () => {

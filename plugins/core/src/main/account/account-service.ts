@@ -5,9 +5,16 @@ export interface KiloAccountClient {
 	authStatus(): Promise<{ readonly authenticated: boolean }>;
 	profile(): Promise<KiloProfile>;
 	/** Starts device sign-in; the server opens the browser itself. */
-	authorize(): Promise<{ readonly url: string; readonly instructions?: string | undefined }>;
+	authorize(): Promise<{
+		readonly url: string;
+		readonly instructions?: string | undefined;
+		/** Present only for a managed (UTS) attempt the server can cancel by id. */
+		readonly attemptID?: string | undefined;
+	}>;
 	/** Resolves once the person approves in the browser. */
-	callback(signal: AbortSignal): Promise<void>;
+	callback(signal: AbortSignal, attemptID?: string): Promise<void>;
+	/** Cancels a managed attempt on the server; a legacy attempt has no id. */
+	cancel(attemptID: string): Promise<void>;
 	signOut(): Promise<void>;
 	setOrganization(organizationId: string | null): Promise<void>;
 	/** Reloads the CLI's instance so it picks up new credentials. */
@@ -81,6 +88,8 @@ export class AccountService {
 	#state: AccountState = INITIAL_ACCOUNT;
 	#attempt = 0;
 	#abort: AbortController | undefined;
+	/** The server-side attempt a managed authorize returned, so cancel can end it there. */
+	#attemptID: string | undefined;
 	#signingIn: Promise<{ signedIn: boolean }> | undefined;
 
 	constructor(options: AccountServiceOptions) {
@@ -119,7 +128,11 @@ export class AccountService {
 	}
 
 	cancelSignIn(): void {
+		const attemptID = this.#attemptID;
+		const client = this.#options.client();
+		this.#attemptID = undefined;
 		this.#abandonSignIn();
+		if (attemptID !== undefined && client) void client.cancel(attemptID).catch(() => undefined);
 	}
 
 	async signOut(): Promise<void> {
@@ -159,11 +172,18 @@ export class AccountService {
 		const attempt = ++this.#attempt;
 		const abort = new AbortController();
 		this.#abort = abort;
+		this.#attemptID = undefined;
 		const current = () => attempt === this.#attempt;
 		this.#set({ deviceSignIn: { status: "initiating" } });
 		try {
-			const { url, instructions } = await client.authorize();
-			if (!current()) return { signedIn: false };
+			const { url, instructions, attemptID } = await client.authorize();
+			if (!current()) {
+				// Cancel while authorize was in flight: drop the late response without showing it,
+				// and end the exact server attempt it names.
+				if (attemptID !== undefined) void client.cancel(attemptID).catch(() => undefined);
+				return { signedIn: false };
+			}
+			this.#attemptID = attemptID;
 			const code = deviceUserCode({ url, instructions });
 			this.#set({
 				deviceSignIn: {
@@ -173,7 +193,7 @@ export class AccountService {
 					expiresIn: DEVICE_CODE_LIFETIME_SECONDS,
 				},
 			});
-			await client.callback(abort.signal);
+			await client.callback(abort.signal, attemptID);
 			if (!current()) return { signedIn: false };
 			// Approval happens in the browser; bring the person back to see it finish.
 			this.#options.focusApp();
@@ -192,6 +212,7 @@ export class AccountService {
 			}
 			return { signedIn: false };
 		} finally {
+			if (this.#attempt === attempt) this.#attemptID = undefined;
 			if (this.#abort === abort) this.#abort = undefined;
 		}
 	}

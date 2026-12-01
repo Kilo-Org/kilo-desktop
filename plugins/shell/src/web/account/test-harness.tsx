@@ -64,6 +64,7 @@ export const SIGNED_OUT: AccountState = {
 	signOutError: null,
 	managed: null,
 	managedWire: false,
+	legacyAccount: false,
 };
 
 export const SIGNED_IN: AccountState = { ...SIGNED_OUT, signedIn: true, profile: PROFILE };

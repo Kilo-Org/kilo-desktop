@@ -97,6 +97,7 @@ function accountState(signedIn: boolean): AccountState {
 		signOutError: null,
 		managed: null,
 		managedWire: false,
+		legacyAccount: false,
 	};
 }
 

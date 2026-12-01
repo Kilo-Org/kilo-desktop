@@ -69,6 +69,8 @@ class FakeKiloAccount implements KiloAccountClient {
 	readonly cancelled: string[] = [];
 	authStatusCalls = 0;
 	managed: ManagedAccountStatus | undefined;
+	legacyAccount = false;
+	readonly authorizeOptions: ({ readonly reconnect?: boolean } | undefined)[] = [];
 	attemptID: string | undefined;
 	callbackAttemptID: string | undefined;
 	projection: ManagedReconnectProjection | undefined;
@@ -83,6 +85,7 @@ class FakeKiloAccount implements KiloAccountClient {
 		return {
 			authenticated: this.authenticated,
 			managedWire: this.managed !== undefined,
+			legacyAccount: this.legacyAccount,
 			...(this.managed === undefined ? {} : { managed: this.managed }),
 		};
 	}
@@ -90,7 +93,8 @@ class FakeKiloAccount implements KiloAccountClient {
 		if (this.profileResult instanceof Error) throw this.profileResult;
 		return this.profileResult;
 	}
-	async authorize() {
+	async authorize(options?: { readonly reconnect?: boolean }) {
+		this.authorizeOptions.push(options);
 		return {
 			url: "https://app.kilo.ai/device",
 			instructions: "Enter code: ABCD-1234",
@@ -669,6 +673,7 @@ describe("signing in to Kilo", () => {
 						resolve({
 							authenticated: false,
 							managedWire: true,
+							legacyAccount: false,
 							managed: { state: "failed", reason: "revocation_pending" },
 						})),
 			);
@@ -693,7 +698,11 @@ describe("signing in to Kilo", () => {
 			expect(accountOf(kernel).getState().signOutError).toBe("Sign-out didn’t finish; retry"),
 		);
 
-		account.authStatus = async () => ({ authenticated: false, managedWire: true });
+		account.authStatus = async () => ({
+			authenticated: false,
+			managedWire: true,
+			legacyAccount: false,
+		});
 		await accountOf(kernel).methods.refresh(undefined);
 
 		expect(accountOf(kernel).getState()).toMatchObject({
@@ -715,7 +724,9 @@ describe("signing in to Kilo", () => {
 		account.authStatus = () => {
 			began();
 			return new Promise(
-				(resolve) => (release = () => resolve({ authenticated: true, managedWire: false })),
+				(resolve) =>
+					(release = () =>
+						resolve({ authenticated: true, managedWire: false, legacyAccount: false })),
 			);
 		};
 		const refreshing = accountOf(kernel).methods.refresh(undefined);
@@ -788,6 +799,75 @@ describe("signing in to Kilo", () => {
 });
 
 describe("reconnecting to the managed account wire", () => {
+	it("starts an explicit reconnect only for an eligible legacy account", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.managed = { state: "signed_out" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState()).toMatchObject({
+				legacyAccount: true,
+				managed: { state: "signed_out" },
+			}),
+		);
+
+		const reconnecting = accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.managed = { state: "signed_in", displayName: "Ada Lovelace" };
+		account.approve();
+
+		await expect(reconnecting).resolves.toEqual({ signedIn: true });
+		expect(account.authorizeOptions).toEqual([{ reconnect: true }]);
+		expect(accountOf(kernel).getState()).toMatchObject({ signedIn: true, profile: PROFILE });
+	});
+
+	it("refuses an explicit reconnect for active UTS, a mismatch, or a missing legacy entry", async () => {
+		for (const setup of [
+			{ legacyAccount: true, managed: { state: "signed_in", displayName: "Ada" } as const },
+			{ legacyAccount: true, managed: { state: "failed", reason: "account_mismatch" } as const },
+			{ legacyAccount: false, managed: { state: "signed_out" } as const },
+		]) {
+			const account = new FakeKiloAccount();
+			account.legacyAccount = setup.legacyAccount;
+			account.managed = setup.managed;
+			const { kernel } = await boot({ account });
+			await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).not.toBeNull());
+
+			await expect(accountOf(kernel).methods.reconnect(undefined)).resolves.toEqual({
+				signedIn: false,
+			});
+			expect(account.authorizeOptions).toEqual([]);
+		}
+	});
+
+	it("publishes a managed mismatch after the callback refuses, keeping the failure visible", async () => {
+		const account = new FakeKiloAccount();
+		account.managed = { state: "signed_out" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().managed).toEqual({ state: "signed_out" }),
+		);
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.managed = { state: "failed", reason: "account_mismatch" };
+		account.deny("That is a different Kilo account. This device stays disconnected.");
+
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: false,
+			managed: { state: "failed", reason: "account_mismatch" },
+			deviceSignIn: {
+				status: "error",
+				error: "That is a different Kilo account. This device stays disconnected.",
+			},
+		});
+	});
+
 	it("surfaces a known account mismatch the CLI reports", async () => {
 		const account = new FakeKiloAccount();
 		account.managed = { state: "failed", reason: "account_mismatch" };
@@ -826,7 +906,7 @@ describe("reconnecting to the managed account wire", () => {
 		const { kernel } = await boot({ account });
 		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
 
-		const reconnecting = accountOf(kernel).methods.reconnect(undefined);
+		const reconnecting = accountOf(kernel).methods.signIn(undefined);
 		await vi.waitFor(() =>
 			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
 		);
@@ -844,7 +924,7 @@ describe("reconnecting to the managed account wire", () => {
 		expect(account.confirmed).toEqual([]);
 
 		account.managed = { state: "signed_in", displayName: "Ada Lovelace" };
-		await accountOf(kernel).methods.confirmSignIn(undefined);
+		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-confirm" });
 
 		await expect(reconnecting).resolves.toEqual({ signedIn: true });
 		expect(account.confirmed).toEqual(["attempt-confirm"]);
@@ -854,6 +934,41 @@ describe("reconnecting to the managed account wire", () => {
 			deviceSignIn: { status: "idle" },
 			managed: { state: "signed_in", displayName: "Ada Lovelace" },
 		});
+	});
+
+	it("ignores a stale window's attempt id", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-current";
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: null },
+			confirmationRequired: true,
+		};
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({
+				status: "confirming",
+				attemptID: "attempt-current",
+				account: { email: "ada@example.com" },
+			}),
+		);
+
+		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-stale" });
+		expect(account.confirmed).toEqual([]);
+		expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming");
+
+		account.managed = { state: "signed_in", displayName: "Ada Lovelace" };
+		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-current" });
+
+		await expect(signingIn).resolves.toEqual({ signedIn: true });
+		expect(account.confirmed).toEqual(["attempt-current"]);
 	});
 
 	it("cancels a held attempt so a late confirmation cannot attach the account", async () => {
@@ -867,7 +982,7 @@ describe("reconnecting to the managed account wire", () => {
 		const { kernel } = await boot({ account });
 		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
 
-		const reconnecting = accountOf(kernel).methods.reconnect(undefined);
+		const reconnecting = accountOf(kernel).methods.signIn(undefined);
 		await vi.waitFor(() =>
 			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
 		);
@@ -880,7 +995,7 @@ describe("reconnecting to the managed account wire", () => {
 
 		await expect(reconnecting).resolves.toEqual({ signedIn: false });
 		await vi.waitFor(() => expect(account.cancelled).toEqual(["attempt-cancel"]));
-		await accountOf(kernel).methods.confirmSignIn(undefined);
+		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-cancel" });
 		expect(account.confirmed).toEqual([]);
 		expect(accountOf(kernel).getState()).toMatchObject({
 			signedIn: false,
@@ -900,7 +1015,7 @@ describe("reconnecting to the managed account wire", () => {
 		const { kernel } = await boot({ account });
 		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
 
-		const reconnecting = accountOf(kernel).methods.reconnect(undefined);
+		const reconnecting = accountOf(kernel).methods.signIn(undefined);
 		await vi.waitFor(() =>
 			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
 		);
@@ -909,7 +1024,7 @@ describe("reconnecting to the managed account wire", () => {
 			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
 		);
 
-		await accountOf(kernel).methods.confirmSignIn(undefined);
+		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-stale" });
 
 		await expect(reconnecting).resolves.toEqual({ signedIn: false });
 		expect(accountOf(kernel).getState().deviceSignIn).toEqual({
@@ -926,7 +1041,7 @@ describe("reconnecting to the managed account wire", () => {
 		const { kernel } = await boot({ account });
 		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
 
-		await accountOf(kernel).methods.reconnect(undefined);
+		await accountOf(kernel).methods.signIn(undefined);
 
 		expect(accountOf(kernel).getState().deviceSignIn).toEqual({
 			status: "error",

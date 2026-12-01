@@ -9,10 +9,12 @@ export interface KiloAccountClient {
 		/** The CLI sent a managed status field (even if its shape was not trusted). */
 		readonly managedWire?: boolean | undefined;
 		readonly managed?: ManagedAccountStatus | undefined;
+		/** The CLI's existing Kilo auth entry is present; presence only, never its values. */
+		readonly legacyAccount?: boolean | undefined;
 	}>;
 	profile(): Promise<KiloProfile>;
 	/** Starts device sign-in; the server opens the browser itself. */
-	authorize(): Promise<{
+	authorize(options?: { readonly reconnect?: boolean }): Promise<{
 		readonly url: string;
 		readonly instructions?: string | undefined;
 		/** Present only for a managed (UTS) attempt the server can cancel by id. */
@@ -48,6 +50,7 @@ export const INITIAL_ACCOUNT: AccountState = {
 	signOutError: null,
 	managed: null,
 	managedWire: false,
+	legacyAccount: false,
 };
 
 /** The user-enterable code in the CLI's device sign-in instructions. */
@@ -132,7 +135,7 @@ export class AccountService {
 			connection,
 			...(connection === "connected"
 				? {}
-				: { organizationError: null, managed: null, managedWire: false }),
+				: { organizationError: null, managed: null, managedWire: false, legacyAccount: false }),
 		});
 		if (connection === "connected") void this.refresh();
 	}
@@ -149,24 +152,34 @@ export class AccountService {
 	}
 
 	signIn(): Promise<{ signedIn: boolean }> {
-		this.#signingIn ??= this.#runSignIn().finally(() => (this.#signingIn = undefined));
+		this.#signingIn ??= this.#runSignIn(false).finally(() => (this.#signingIn = undefined));
 		return this.#signingIn;
 	}
 
 	/**
-	 * The guided same-account move onto the managed wire. It is the ordinary
-	 * device flow: the CLI keeps a trusted same account and reports any account
-	 * choice or mismatch as a managed failure this host renders.
+	 * Starts the explicit managed reconnect only for an eligible existing
+	 * account: a present legacy auth entry while the managed account is signed
+	 * out or failed. Active UTS, a mismatch, or a CLI without the field stays
+	 * on ordinary sign-in.
 	 */
 	reconnect(): Promise<{ signedIn: boolean }> {
-		return this.signIn();
+		const state = this.#state.managed?.state;
+		const failed = state === "failed" && this.#state.managed?.reason !== "account_mismatch";
+		if (!this.#state.legacyAccount || !(state === "signed_out" || failed)) {
+			return Promise.resolve({ signedIn: false });
+		}
+		this.#signingIn ??= this.#runSignIn(true).finally(() => (this.#signingIn = undefined));
+		return this.#signingIn;
 	}
 
-	/** Confirms the held managed attempt the person chose; ignores anything else. */
-	async confirmSignIn(): Promise<void> {
+	/**
+	 * Confirms the exact held managed attempt the caller names. A stale window's
+	 * attempt id never matches, so it cannot confirm a newer attempt.
+	 */
+	async confirmSignIn(attemptID: string): Promise<void> {
 		const pending = this.#confirmation;
 		const client = this.#options.client();
-		if (!pending || !client) return;
+		if (!pending || pending.attemptID !== attemptID || !client) return;
 		this.#confirmation = undefined;
 		try {
 			await client.confirm(pending.attemptID);
@@ -242,7 +255,7 @@ export class AccountService {
 		}
 	}
 
-	async #runSignIn(): Promise<{ signedIn: boolean }> {
+	async #runSignIn(reconnect: boolean): Promise<{ signedIn: boolean }> {
 		const client = this.#options.client();
 		if (!client || this.#state.connection !== "connected") return { signedIn: false };
 		const attempt = ++this.#attempt;
@@ -252,7 +265,9 @@ export class AccountService {
 		const current = () => attempt === this.#attempt;
 		this.#set({ deviceSignIn: { status: "initiating" } });
 		try {
-			const { url, instructions, attemptID } = await client.authorize();
+			const { url, instructions, attemptID } = await client.authorize(
+				reconnect ? { reconnect: true } : undefined,
+			);
 			if (!current()) {
 				// Cancel while authorize was in flight: drop the late response without showing it,
 				// and end the exact server attempt it names.
@@ -276,7 +291,7 @@ export class AccountService {
 					throw new Error("Kilo did not name the sign-in to confirm.");
 				}
 				this.#set({
-					deviceSignIn: { status: "confirming", account: projection.account },
+					deviceSignIn: { status: "confirming", account: projection.account, attemptID },
 				});
 				const approved = await new Promise<boolean>((resolve) => {
 					this.#confirmation = { attemptID, resolve };
@@ -304,6 +319,9 @@ export class AccountService {
 								: errorMessage(error, "Sign-in failed"),
 					},
 				});
+				// Publish the CLI's settled managed state (a mismatch becomes
+				// visible) without clearing the failure the person just saw.
+				await this.#read(client);
 			}
 			return { signedIn: false };
 		} finally {
@@ -337,6 +355,7 @@ export class AccountService {
 		if (read !== this.#reads) return;
 		const managed = status.managed ?? null;
 		const managedWire = status.managedWire === true;
+		const legacyAccount = status.legacyAccount === true;
 		const pending = managed?.state === "failed" && managed.reason === "revocation_pending";
 		// Clear the retry notice only on a confirmed outcome; a durable fence survives restarts.
 		const signOutError = pending
@@ -352,6 +371,7 @@ export class AccountService {
 				signOutError,
 				managed,
 				managedWire,
+				legacyAccount,
 			});
 			return;
 		}
@@ -367,11 +387,20 @@ export class AccountService {
 				signOutError,
 				managed,
 				managedWire,
+				legacyAccount,
 			});
 			return;
 		}
 		if (read !== this.#reads) return;
-		this.#set({ signedIn: true, profile, profileError: null, signOutError, managed, managedWire });
+		this.#set({
+			signedIn: true,
+			profile,
+			profileError: null,
+			signOutError,
+			managed,
+			managedWire,
+			legacyAccount,
+		});
 	}
 
 	#set(patch: Partial<AccountState>): void {

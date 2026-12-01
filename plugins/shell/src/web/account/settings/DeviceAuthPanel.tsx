@@ -54,8 +54,8 @@ export function DeviceAuthPanel({
 }: {
 	deviceAuth: DeviceSignInState;
 	onCancel: () => void;
-	onConfirm: () => void;
-	onRetry: () => void;
+	onConfirm: (attemptID: string) => void;
+	onRetry?: (() => void) | undefined;
 	onOpenBrowser: (url: string) => void;
 	onCopy: (text: string) => void;
 	/** Skip the outer frame when nested inside another bordered card. */
@@ -105,9 +105,11 @@ export function DeviceAuthPanel({
 							</p>
 						) : null}
 						<div className="mt-3 flex flex-wrap items-center gap-2">
-							<Button type="button" size="sm" onClick={onRetry} data-qa-id="kilo-account-retry">
-								Try again
-							</Button>
+							{onRetry ? (
+								<Button type="button" size="sm" onClick={onRetry} data-qa-id="kilo-account-retry">
+									Try again
+								</Button>
+							) : null}
 							<Button
 								type="button"
 								variant="ghost"
@@ -158,7 +160,13 @@ export function DeviceAuthPanel({
 						) : null}
 					</div>
 					<div className="flex items-center gap-2">
-						<Button type="button" size="sm" onClick={onConfirm} data-qa-id="kilo-account-confirm">
+						<Button
+							type="button"
+							size="sm"
+							disabled={!deviceAuth.attemptID}
+							onClick={() => deviceAuth.attemptID && onConfirm(deviceAuth.attemptID)}
+							data-qa-id="kilo-account-confirm"
+						>
 							Reconnect
 						</Button>
 						<Button

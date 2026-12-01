@@ -72,9 +72,14 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			const managedWire = "uts" in data && data.uts !== undefined;
 			const parsed = managedWire ? ManagedAccountState.safeParse(data.uts) : undefined;
 			const managed = parsed?.success === true ? parsed.data : undefined;
+			const legacyAccount =
+				"legacyAccount" in data && typeof data.legacyAccount === "boolean"
+					? data.legacyAccount
+					: undefined;
 			return {
 				authenticated: data.authenticated === true,
 				managedWire,
+				...(legacyAccount === undefined ? {} : { legacyAccount }),
 				...(managed === undefined ? {} : { managed }),
 			};
 		},
@@ -82,9 +87,49 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			const { data } = await client.kilo.profile({ directory }, options);
 			return data as KiloProfile;
 		},
-		async authorize() {
+		async authorize(options) {
+			if (options?.reconnect) {
+				const response = await fetch(
+					endpoint(
+						`/provider/${KILO_PROVIDER}/oauth/authorize?directory=${encodeURIComponent(directory)}`,
+					),
+					{
+						method: "POST",
+						headers: { Authorization: authorization, "Content-Type": "application/json" },
+						body: JSON.stringify({ method: DEVICE_METHOD, flow: "device", reconnect: true }),
+						signal: AbortSignal.timeout(30_000),
+					},
+				);
+				const body: unknown = await response.json().catch(() => undefined);
+				if (!response.ok) {
+					const reason = managedReason(body);
+					if (reason === "rate_limited") {
+						throw new ManagedRateLimited(retryAfterSeconds(body, response));
+					}
+					if (reason === "sign_in_in_progress") throw new ManagedSignInInProgress();
+					throw new Error(`Kilo did not start the reconnect (HTTP ${response.status}).`);
+				}
+				const data = typeof body === "object" && body !== null ? body : undefined;
+				if (data === undefined) {
+					throw new Error("Kilo did not start the reconnect.");
+				}
+				const url = wireField(data, "url");
+				const instructions = wireField(data, "instructions");
+				const attemptID = wireField(data, "attemptID");
+				if (typeof url !== "string") throw new Error("Kilo did not start the reconnect.");
+				return {
+					url,
+					...(typeof instructions === "string" ? { instructions } : {}),
+					...(typeof attemptID === "string" && attemptID !== "" ? { attemptID } : {}),
+				};
+			}
 			const result = await client.provider.oauth.authorize(
-				{ providerID: KILO_PROVIDER, method: DEVICE_METHOD, directory },
+				{
+					providerID: KILO_PROVIDER,
+					method: DEVICE_METHOD,
+					directory,
+					...(options?.reconnect ? { flow: "device" as const, reconnect: true } : {}),
+				},
 				{ throwOnError: false },
 			);
 			if (!result.data) {

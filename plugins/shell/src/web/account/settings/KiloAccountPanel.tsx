@@ -29,9 +29,12 @@ export function KiloAccountPanel() {
 	const showAccountDetails = signedIn || showDeviceAuth || profileFailed;
 	const email = auth.profile?.profile.email;
 	const managedFailure = auth.managed?.state === "failed" ? auth.managed : undefined;
-	const reconnectRequired = connected && auth.signedIn === true && !auth.managedWire;
 	const accountMismatch = managedFailure?.reason === "account_mismatch";
 	const signInInProgress = managedFailure?.reason === "sign_in_in_progress";
+	const reconnectEligible =
+		auth.legacyAccount &&
+		(auth.managed?.state === "signed_out" ||
+			(auth.managed?.state === "failed" && !accountMismatch));
 
 	if (initialLoading) return <KiloRowLoading connected={connected} />;
 
@@ -92,7 +95,7 @@ export function KiloAccountPanel() {
 							Sign out
 						</Button>
 					) : null}
-					{reconnectRequired && !showDeviceAuth ? (
+					{reconnectEligible && !showDeviceAuth ? (
 						<Button
 							type="button"
 							variant="outline"
@@ -109,7 +112,7 @@ export function KiloAccountPanel() {
 					!profileFailed &&
 					!showDeviceAuth &&
 					!auth.signOutError &&
-					!reconnectRequired &&
+					!reconnectEligible &&
 					!accountMismatch &&
 					!signInInProgress ? (
 						<Button
@@ -175,9 +178,9 @@ function kiloDescription(input: {
 	signInInProgress: boolean;
 }): string {
 	if (input.unavailableMessage) return input.unavailableMessage;
-	if (input.showDeviceAuth) return "Finish connecting your Kilo account.";
 	if (input.accountMismatch) return "This device was using a different Kilo account.";
 	if (input.signInInProgress) return "A Kilo sign-in is already in progress.";
+	if (input.showDeviceAuth) return "Finish connecting your Kilo account.";
 	if (input.profileFailed) return "Your account is connected, but its profile could not be loaded.";
 	if (input.signedIn) return `Signed in as ${input.email ?? "your Kilo account"}`;
 	return "Not signed in.";

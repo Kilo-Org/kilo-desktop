@@ -11,7 +11,7 @@ export type { ManagedAccountStatus } from "../../contracts";
 /** The account a managed attempt attached, or asks the person to confirm first. */
 export const ManagedReconnectProjection = z.object({
 	displayName: z.string(),
-	account: z.object({ email: z.string(), name: z.string() }),
+	account: z.object({ email: z.string(), name: z.string().nullable().optional() }),
 	confirmationRequired: z.boolean(),
 });
 export type ManagedReconnectProjection = z.output<typeof ManagedReconnectProjection>;

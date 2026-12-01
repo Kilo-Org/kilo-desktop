@@ -63,6 +63,7 @@ const SIGNED_OUT: AccountState = {
 	signOutError: null,
 	managed: null,
 	managedWire: false,
+	legacyAccount: false,
 };
 
 function signedIn(currentOrgId: string | null): AccountState {

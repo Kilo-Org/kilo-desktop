@@ -120,7 +120,7 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 		methods: {
 			signIn: () => service.signIn(),
 			reconnect: () => service.reconnect(),
-			confirmSignIn: () => service.confirmSignIn(),
+			confirmSignIn: ({ attemptID }) => service.confirmSignIn(attemptID),
 			cancelSignIn: () => service.cancelSignIn(),
 			signOut: () => service.signOut(),
 			refresh: () => service.refresh(),

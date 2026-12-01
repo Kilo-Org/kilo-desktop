@@ -80,6 +80,7 @@ export const SIGNED_IN: AccountState = {
 	signOutError: null,
 	managed: null,
 	managedWire: false,
+	legacyAccount: false,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };

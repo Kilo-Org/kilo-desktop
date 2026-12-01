@@ -352,6 +352,27 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		).resolves.toBeUndefined();
 	});
 
+	it("accepts a held account whose name is null", async () => {
+		const projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: null },
+			confirmationRequired: true,
+		};
+		const client = createKiloAccountClient(
+			await listen(
+				[],
+				{ url: "https://app.kilo.ai/device", instructions: "", attemptID: "attempt-null" },
+				{},
+				undefined,
+				projection,
+			),
+		);
+
+		await expect(client.callback(new AbortController().signal, "attempt-null")).resolves.toEqual(
+			projection,
+		);
+	});
+
 	it("reports a known account mismatch instead of completing", async () => {
 		const seen: Seen[] = [];
 		const client = createKiloAccountClient(
@@ -384,6 +405,40 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		await expect(client.confirm("attempt-stale")).rejects.toThrow(
 			"That sign-in is no longer available. Start again.",
 		);
+	});
+
+	it("reports the legacy auth-entry marker by presence only", async () => {
+		const legacy = createKiloAccountClient(
+			await listen(
+				[],
+				{},
+				{},
+				{ authenticated: false, legacyAccount: true, uts: { state: "signed_out" } },
+			),
+		);
+		await expect(legacy.authStatus()).resolves.toMatchObject({ legacyAccount: true });
+
+		const missing = createKiloAccountClient(
+			await listen([], {}, {}, { authenticated: false, uts: { state: "signed_out" } }),
+		);
+		await expect(missing.authStatus()).resolves.not.toHaveProperty("legacyAccount");
+	});
+
+	it("sends the explicit reconnect capability only when asked", async () => {
+		const seen: Seen[] = [];
+		const client = createKiloAccountClient(
+			await listen(seen, { url: "https://x", instructions: "" }),
+		);
+
+		await client.authorize();
+		await client.authorize({ reconnect: true });
+
+		const authorizes = seen.filter((entry) =>
+			entry.url.startsWith("/provider/kilo/oauth/authorize"),
+		);
+		expect(authorizes[0]?.body).toMatchObject({ method: 0 });
+		expect(authorizes[0]?.body).not.toHaveProperty("reconnect");
+		expect(authorizes[1]?.body).toMatchObject({ method: 0, flow: "device", reconnect: true });
 	});
 
 	it("turns a concurrent managed sign-in into its own message", async () => {

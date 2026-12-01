@@ -49,7 +49,9 @@ export const deviceSignInSchema = z.object({
 	/** Seconds the code stays valid. */
 	expiresIn: z.number().optional(),
 	/** The account the CLI asks the person to confirm before attaching it. */
-	account: z.object({ email: z.string(), name: z.string() }).optional(),
+	account: z.object({ email: z.string(), name: z.string().nullable().optional() }).optional(),
+	/** The exact opaque managed attempt awaiting confirmation. */
+	attemptID: z.string().optional(),
 	error: z.string().optional(),
 });
 export type DeviceSignInState = z.output<typeof deviceSignInSchema>;
@@ -106,6 +108,8 @@ export const accountStateSchema = z.object({
 	managed: ManagedAccountState.nullable(),
 	/** The CLI sent a managed status field, even when its shape was not trusted. */
 	managedWire: z.boolean(),
+	/** The CLI's existing Kilo auth entry is present; presence only. */
+	legacyAccount: z.boolean(),
 });
 export type AccountState = z.output<typeof accountStateSchema>;
 
@@ -123,13 +127,16 @@ export const KiloAccount = defineDomainObject({
 		/** Runs the device sign-in flow; resolves once it ends. Concurrent calls share one flow. */
 		signIn: method(nothing, z.object({ signedIn: z.boolean() })),
 		/**
-		 * Moves this device onto the managed (UTS) account wire through the same
-		 * device flow, preserving a trusted same account. The UI confirms the
-		 * account selection before calling it.
+		 * Explicit reconnect for an eligible existing account only: a present
+		 * legacy auth entry while the managed account is signed out or failed.
 		 */
 		reconnect: method(nothing, z.object({ signedIn: z.boolean() })),
-		/** Confirms the exact held managed attempt the person chose. */
-		confirmSignIn: method(nothing, nothing),
+		/**
+		 * Confirms the exact held managed attempt the person chose. Only a
+		 * managed-wire attempt is ever held, so this never runs the legacy
+		 * provider sign-in.
+		 */
+		confirmSignIn: method(z.object({ attemptID: z.string() }), nothing),
 		cancelSignIn: method(nothing, nothing),
 		signOut: method(nothing, nothing),
 		refresh: method(nothing, nothing),

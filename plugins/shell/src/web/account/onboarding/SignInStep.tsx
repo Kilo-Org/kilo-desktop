@@ -59,12 +59,14 @@ export function SignInStep({
 	}
 
 	if (auth.deviceSignIn.status !== "idle") {
+		const managedMismatch =
+			auth.managed?.state === "failed" && auth.managed.reason === "account_mismatch";
 		return (
 			<DeviceAuthPanel
 				deviceAuth={auth.deviceSignIn}
 				onCancel={auth.cancelSignIn}
 				onConfirm={auth.confirmSignIn}
-				onRetry={auth.signIn}
+				onRetry={managedMismatch ? undefined : auth.signIn}
 				onOpenBrowser={auth.openExternal}
 				onCopy={onCopy}
 			/>

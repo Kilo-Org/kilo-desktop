@@ -24,6 +24,8 @@ export interface KiloAccountView {
 	readonly organizationError: AccountState["organizationError"];
 	readonly refreshing: boolean;
 	readonly switchingOrganization: boolean;
+	/** A managed sign-out that needs another try; the account state is unchanged. */
+	readonly signOutError: string | null;
 	signIn(): void;
 	cancelSignIn(): void;
 	signOut(): void;
@@ -43,6 +45,7 @@ const UNAVAILABLE: AccountState = {
 	organizationError: null,
 	refreshing: false,
 	switchingOrganization: false,
+	signOutError: null,
 };
 
 const selectAccount = (state: AccountState) => state;
@@ -80,6 +83,7 @@ export function useKiloAccount(): KiloAccountView {
 		organizationError: state.organizationError,
 		refreshing: state.refreshing,
 		switchingOrganization: state.switchingOrganization,
+		signOutError: state.signOutError,
 		signIn: () => call((methods) => methods.signIn(undefined)),
 		cancelSignIn: () => call((methods) => methods.cancelSignIn(undefined)),
 		signOut: () => call((methods) => methods.signOut(undefined)),

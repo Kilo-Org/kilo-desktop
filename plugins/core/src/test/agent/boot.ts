@@ -95,6 +95,7 @@ function accountState(signedIn: boolean): AccountState {
 		organizationError: null,
 		refreshing: false,
 		switchingOrganization: false,
+		signOutError: null,
 	};
 }
 

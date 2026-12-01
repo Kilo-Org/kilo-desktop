@@ -35,6 +35,8 @@ import {
 	type KiloAccountClient,
 	type PersistedTerms,
 } from "./index";
+import type { ManagedAccountStatus } from "./managed-errors";
+import { ManagedRateLimited, ManagedSignOutFailed } from "./managed-errors";
 import { inMemoryTerms, TermsRecord } from "./terms";
 
 const KILO_GATEWAY_URL = "https://api.kilo.ai/api/gateway/v1/chat/completions";
@@ -71,12 +73,23 @@ class FakeKiloAccount implements KiloAccountClient {
 	profileResult: KiloProfile | Error = PROFILE;
 	readonly disposed = vi.fn(async () => {});
 	readonly organizations: (string | null)[] = [];
+	readonly cancelled: string[] = [];
+	authStatusCalls = 0;
+	managed: ManagedAccountStatus | undefined;
+	attemptID: string | undefined;
+	callbackAttemptID: string | undefined;
 	#approve: (() => void) | undefined;
 	#reject: ((error: Error) => void) | undefined;
 	signOutError: Error | undefined;
 
-	async authStatus() {
-		return { authenticated: this.authenticated, oauth: this.credential === "oauth" };
+	async authStatus(): ReturnType<KiloAccountClient["authStatus"]> {
+		this.authStatusCalls += 1;
+		return {
+			authenticated: this.authenticated,
+			oauth: this.credential === "oauth",
+			managedWire: this.managed !== undefined,
+			...(this.managed === undefined ? {} : { managed: this.managed }),
+		};
 	}
 	async profile() {
 		if (this.profileResult instanceof Error) throw this.profileResult;
@@ -86,14 +99,19 @@ class FakeKiloAccount implements KiloAccountClient {
 		return {
 			url: "https://app.kilo.ai/device",
 			instructions: "Enter code: ABCD-1234",
+			...(this.attemptID === undefined ? {} : { attemptID: this.attemptID }),
 		};
 	}
-	callback(signal: AbortSignal) {
+	callback(signal: AbortSignal, attemptID?: string) {
+		this.callbackAttemptID = attemptID;
 		return new Promise<void>((resolve, reject) => {
 			this.#approve = resolve;
 			this.#reject = reject;
 			signal.addEventListener("abort", () => reject(new Error("aborted")));
 		});
+	}
+	async cancel(attemptID: string) {
+		this.cancelled.push(attemptID);
 	}
 	/** The person approves the code in their browser. */
 	approve() {
@@ -587,6 +605,78 @@ describe("signing in to Kilo", () => {
 		expect(accountOf(kernel).getState().deviceSignIn).toEqual({ status: "idle" });
 	});
 
+	it("cancels a managed attempt on the server by the id authorize returned", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-1";
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		await vi.waitFor(() => expect(account.cancelled).toEqual(["attempt-1"]));
+		account.approve();
+		expect(accountOf(kernel).getState().deviceSignIn).toEqual({ status: "idle" });
+	});
+
+	it("cancels the exact attempt when a managed authorize resolves after cancel", async () => {
+		const account = new FakeKiloAccount();
+		let release!: (value: { url: string; instructions: string; attemptID: string }) => void;
+		account.authorize = () => new Promise((resolve) => (release = resolve));
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("initiating"),
+		);
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+		release({
+			url: "https://app.kilo.ai/device",
+			instructions: "code: ABCD-1234",
+			attemptID: "attempt-late",
+		});
+
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		await vi.waitFor(() => expect(account.cancelled).toEqual(["attempt-late"]));
+		expect(account.callbackAttemptID).toBeUndefined();
+		expect(accountOf(kernel).getState().deviceSignIn).toEqual({ status: "idle" });
+	});
+
+	it("does not call the server's cancel for a legacy attempt", async () => {
+		const { kernel, account } = await boot();
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		expect(account.cancelled).toEqual([]);
+	});
+
+	it("echoes the managed attempt id when it completes the sign-in", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-2";
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+
+		await expect(signingIn).resolves.toEqual({ signedIn: true });
+		expect(account.callbackAttemptID).toBe("attempt-2");
+	});
+
 	it("abandons a sign-in when the server goes away", async () => {
 		const { kernel, setServerStatus } = await boot();
 		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
@@ -713,6 +803,153 @@ describe("signing in to Kilo", () => {
 		expect(accountOf(kernel).getState()).toMatchObject({ signedIn: false, profile: null });
 		expect(kernel.kernelSdk.context.get(SIGNED_IN_KEY)).toBe(false);
 		await vi.waitFor(() => expect(events(tracked)).toContain("kilo.core/logged-out"));
+	});
+
+	it("renders a bounded retry interval when managed sign-in is rate limited", async () => {
+		const account = new FakeKiloAccount();
+		account.authorize = async () => {
+			throw new ManagedRateLimited(100_000);
+		};
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		await accountOf(kernel).methods.signIn(undefined);
+
+		expect(accountOf(kernel).getState().deviceSignIn).toEqual({
+			status: "error",
+			error: "Too many sign-in attempts. Try again in 600 seconds.",
+		});
+	});
+
+	it("keeps the account and asks for a retry when a managed sign-out fence reports signed out", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.signOutError = new ManagedSignOutFailed("revocation_pending");
+		const { kernel, tracked } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+		account.authenticated = false;
+		const readsBefore = account.authStatusCalls;
+
+		await accountOf(kernel).methods.signOut(undefined);
+
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: true,
+			signOutError: "Sign-out didn’t finish; retry",
+		});
+		expect(account.authStatusCalls).toBe(readsBefore);
+		expect(events(tracked)).not.toContain("kilo.core/logged-out");
+	});
+
+	it("keeps a durable revocation fence across a restart read and clears it only on confirmed success", async () => {
+		const account = new FakeKiloAccount();
+		account.managed = { state: "failed", reason: "revocation_pending" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: false,
+			signOutError: "Sign-out didn’t finish; retry",
+		});
+		await accountOf(kernel).methods.refresh(undefined);
+		expect(accountOf(kernel).getState().signOutError).toBe("Sign-out didn’t finish; retry");
+
+		account.managed = { state: "signed_out" };
+		await accountOf(kernel).methods.refresh(undefined);
+		expect(accountOf(kernel).getState().signOutError).toBeNull();
+	});
+
+	it("drops a late failed read after a confirmed sign-out", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+
+		let release!: () => void;
+		let began!: () => void;
+		const started = new Promise<void>((resolve) => (began = resolve));
+		const original = account.authStatus.bind(account);
+		account.authStatus = () => {
+			began();
+			return new Promise(
+				(resolve) =>
+					(release = () =>
+						resolve({
+							authenticated: false,
+							managedWire: true,
+							managed: { state: "failed", reason: "revocation_pending" },
+						})),
+			);
+		};
+		const refreshing = accountOf(kernel).methods.refresh(undefined);
+		await started;
+		account.authStatus = original;
+		account.authenticated = false;
+		account.managed = { state: "signed_out" };
+		await accountOf(kernel).methods.signOut(undefined);
+		release();
+		await refreshing;
+
+		expect(accountOf(kernel).getState().signOutError).toBeNull();
+	});
+
+	it("keeps the retry notice through a managed status it cannot classify", async () => {
+		const account = new FakeKiloAccount();
+		account.managed = { state: "failed", reason: "revocation_pending" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().signOutError).toBe("Sign-out didn’t finish; retry"),
+		);
+
+		account.authStatus = async () => ({ authenticated: false, managedWire: true });
+		await accountOf(kernel).methods.refresh(undefined);
+
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: false,
+			signOutError: "Sign-out didn’t finish; retry",
+		});
+	});
+
+	it("invalidates an in-flight read when a sign-out starts", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+
+		let release!: () => void;
+		let began!: () => void;
+		const started = new Promise<void>((resolve) => (began = resolve));
+		const original = account.authStatus.bind(account);
+		account.authStatus = () => {
+			began();
+			return new Promise(
+				(resolve) => (release = () => resolve({ authenticated: true, managedWire: false })),
+			);
+		};
+		const refreshing = accountOf(kernel).methods.refresh(undefined);
+		await started;
+		account.authStatus = original;
+		account.authenticated = false;
+		await accountOf(kernel).methods.signOut(undefined);
+		release();
+		await refreshing;
+
+		expect(accountOf(kernel).getState()).toMatchObject({ signedIn: false, profile: null });
+	});
+
+	it("clears the sign-out retry notice once a later sign-out succeeds", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.signOutError = new ManagedSignOutFailed("revocation_pending");
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+		await accountOf(kernel).methods.signOut(undefined);
+		expect(accountOf(kernel).getState().signOutError).toBe("Sign-out didn’t finish; retry");
+
+		account.signOutError = undefined;
+		account.authenticated = false;
+		await accountOf(kernel).methods.signOut(undefined);
+
+		expect(accountOf(kernel).getState().signOutError).toBeNull();
 	});
 
 	it("switches organization and reads the account again", async () => {

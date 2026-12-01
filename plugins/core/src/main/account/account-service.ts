@@ -9,7 +9,7 @@ import {
 
 /** The Kilo CLI's account API, reached through the running server. */
 export interface KiloAccountClient {
-	authStatus(): Promise<{
+	authStatus(signal?: AbortSignal): Promise<{
 		readonly authenticated: boolean;
 		/** The CLI sent a managed status field (even if its shape was not trusted). */
 		readonly managedWire?: boolean | undefined;
@@ -17,7 +17,7 @@ export interface KiloAccountClient {
 		/** The CLI's existing Kilo auth entry is present; presence only, never its values. */
 		readonly legacyAccount?: boolean | undefined;
 	}>;
-	profile(): Promise<KiloProfile>;
+	profile(signal?: AbortSignal): Promise<KiloProfile>;
 	/** Starts device sign-in; the server opens the browser itself. */
 	authorize(options?: { readonly reconnect?: boolean }): Promise<{
 		readonly url: string;
@@ -42,6 +42,7 @@ export interface KiloAccountClient {
 
 export const DEVICE_CODE_LIFETIME_SECONDS = 900;
 const IDLE: DeviceSignInState = { status: "idle" };
+type ConfirmationOutcome = "confirmed" | "reconciled" | "cancelled";
 
 export const INITIAL_ACCOUNT: AccountState = {
 	connection: "pending",
@@ -118,8 +119,10 @@ export class AccountService {
 	#confirmation:
 		| {
 				readonly attemptID: string;
-				readonly reconnect: boolean;
-				readonly resolve: (approved: boolean) => void;
+				readonly email: string;
+				readonly complete: (outcome: ConfirmationOutcome) => void;
+				readonly fail: (error: ManagedAccountMismatch) => void;
+				inFlight: boolean;
 		  }
 		| undefined;
 	#signingIn: Promise<{ signedIn: boolean }> | undefined;
@@ -161,8 +164,7 @@ export class AccountService {
 	}
 
 	signIn(): Promise<{ signedIn: boolean }> {
-		this.#signingIn ??= this.#runSignIn(false).finally(() => (this.#signingIn = undefined));
-		return this.#signingIn;
+		return this.#startSignIn(false);
 	}
 
 	/**
@@ -177,8 +179,22 @@ export class AccountService {
 		if (!this.#state.legacyAccount || !(state === "signed_out" || failed)) {
 			return Promise.resolve({ signedIn: false });
 		}
-		this.#signingIn ??= this.#runSignIn(true).finally(() => (this.#signingIn = undefined));
-		return this.#signingIn;
+		return this.#startSignIn(true);
+	}
+
+	#startSignIn(reconnect: boolean): Promise<{ signedIn: boolean }> {
+		if (this.#signingIn) return this.#signingIn;
+		const generation = this.#attempt;
+		const owned = Promise.resolve()
+			.then(() => {
+				if (generation !== this.#attempt) return { signedIn: false };
+				return this.#runSignIn(reconnect);
+			})
+			.finally(() => {
+				if (this.#signingIn === owned) this.#signingIn = undefined;
+			});
+		this.#signingIn = owned;
+		return owned;
 	}
 
 	/**
@@ -188,32 +204,40 @@ export class AccountService {
 	async confirmSignIn(attemptID: string): Promise<void> {
 		const pending = this.#confirmation;
 		const client = this.#options.client();
-		if (!pending || pending.attemptID !== attemptID || !client) return;
-		const generation = this.#attempt;
-		this.#confirmation = undefined;
+		if (!pending || pending.attemptID !== attemptID || pending.inFlight || !client) return;
+		pending.inFlight = true;
 		try {
 			await client.confirm(pending.attemptID);
-			pending.resolve(true);
+			if (this.#confirmation === pending) pending.complete("confirmed");
 		} catch (error) {
-			// A cancel or a newer attempt may have landed while the confirm was in
-			// flight; that outcome owns the state now.
-			if (generation === this.#attempt && this.#state.deviceSignIn.status === "confirming") {
-				this.#set({
-					deviceSignIn: {
-						status: "error",
-						error: errorMessage(error, "Could not confirm the account"),
-						...(pending.reconnect ? { reconnect: true } : {}),
-					},
-				});
+			if (this.#confirmation !== pending) return;
+			if (error instanceof ManagedAccountMismatch) {
+				pending.fail(error);
+				return;
 			}
-			pending.resolve(false);
+			// The POST may have committed before its response was lost. Adopt only
+			// the managed profile the person confirmed, with a single bounded read.
+			const signal = AbortSignal.timeout(10_000);
+			const reconciled = await this.#read(client, { email: pending.email, signal });
+			if (this.#confirmation !== pending) return;
+			if (reconciled) {
+				pending.complete("reconciled");
+				return;
+			}
+			// Keep the exact attempt available for Retry and Cancel.
+			pending.inFlight = false;
+			this.#set({
+				deviceSignIn: {
+					...this.#state.deviceSignIn,
+					error: errorMessage(error, "Could not confirm the account"),
+				},
+			});
 		}
 	}
 
 	cancelSignIn(): void {
 		const attemptID = this.#attemptID;
 		const client = this.#options.client();
-		this.#attemptID = undefined;
 		this.#abandonSignIn();
 		if (attemptID !== undefined && client) void client.cancel(attemptID).catch(() => undefined);
 	}
@@ -305,28 +329,38 @@ export class AccountService {
 			});
 			const projection = await client.callback(abort.signal, attemptID);
 			if (!current()) return { signedIn: false };
+			let reconciled = false;
 			if (projection?.confirmationRequired) {
 				if (attemptID === undefined) {
 					throw new Error("Kilo did not name the sign-in to confirm.");
 				}
-				this.#set({
-					deviceSignIn: {
-						status: "confirming",
-						account: projection.account,
+				const outcome = await new Promise<ConfirmationOutcome>((complete, fail) => {
+					this.#confirmation = {
 						attemptID,
-						...(reconnect ? { reconnect: true } : {}),
-					},
+						email: projection.account.email,
+						complete,
+						fail,
+						inFlight: false,
+					};
+					this.#set({
+						deviceSignIn: {
+							status: "confirming",
+							account: projection.account,
+							attemptID,
+							...(reconnect ? { reconnect: true } : {}),
+						},
+					});
 				});
-				const approved = await new Promise<boolean>((resolve) => {
-					this.#confirmation = { attemptID, reconnect, resolve };
-				});
-				if (!current() || !approved) return { signedIn: false };
+				if (!current() || outcome === "cancelled") return { signedIn: false };
+				this.#confirmation = undefined;
+				reconciled = outcome === "reconciled";
 			}
 			// Approval happens in the browser; bring the person back to see it finish.
 			this.#options.focusApp();
 			this.#set({ deviceSignIn: { status: "finishing" } });
 			await client.dispose().catch(() => undefined);
-			await this.#read(client);
+			if (!current()) return { signedIn: false };
+			if (!reconciled) await this.#read(client);
 			if (!current()) return { signedIn: false };
 			this.#set({ deviceSignIn: IDLE });
 			this.#set({ signOutError: null });
@@ -353,34 +387,39 @@ export class AccountService {
 			}
 			return { signedIn: false };
 		} finally {
-			this.#confirmation?.resolve(false);
-			this.#confirmation = undefined;
-			if (this.#attempt === attempt) this.#attemptID = undefined;
-			if (this.#abort === abort) this.#abort = undefined;
+			if (current()) {
+				this.#confirmation = undefined;
+				this.#attemptID = undefined;
+				this.#abort = undefined;
+			}
 		}
 	}
 
 	#abandonSignIn(): void {
 		this.#attempt += 1;
-		this.#confirmation?.resolve(false);
+		if (this.#signingIn) this.#reads += 1;
+		this.#signingIn = undefined;
+		this.#attemptID = undefined;
+		this.#confirmation?.complete("cancelled");
 		this.#confirmation = undefined;
 		this.#abort?.abort();
 		this.#abort = undefined;
 		if (this.#state.deviceSignIn.status !== "idle") this.#set({ deviceSignIn: IDLE });
 	}
 
-	async #read(client: KiloAccountClient): Promise<void> {
+	async #read(client: KiloAccountClient, held?: { email: string; signal: AbortSignal }) {
 		const read = ++this.#reads;
 		let status: Awaited<ReturnType<KiloAccountClient["authStatus"]>>;
 		try {
-			status = await client.authStatus();
+			status = await client.authStatus(held?.signal);
 		} catch {
-			if (read !== this.#reads) return;
+			if (read !== this.#reads || held) return;
 			// Unknown read errors keep any existing retry notice instead of clearing it.
 			this.#set({ signedIn: false, profile: null, profileError: null });
 			return;
 		}
 		if (read !== this.#reads) return;
+		if (held && (!status.authenticated || status.managed?.state !== "signed_in")) return;
 		const managed = status.managed ?? null;
 		const managedWire = status.managedWire === true;
 		const legacyAccount = status.legacyAccount === true;
@@ -405,9 +444,9 @@ export class AccountService {
 		}
 		let profile: KiloProfile;
 		try {
-			profile = await client.profile();
+			profile = await client.profile(held?.signal);
 		} catch (error) {
-			if (read !== this.#reads) return;
+			if (read !== this.#reads || held) return;
 			this.#set({
 				signedIn: true,
 				profile: null,
@@ -420,6 +459,7 @@ export class AccountService {
 			return;
 		}
 		if (read !== this.#reads) return;
+		if (held && profile?.profile?.email !== held.email) return;
 		this.#set({
 			signedIn: true,
 			profile,
@@ -429,6 +469,7 @@ export class AccountService {
 			managedWire,
 			legacyAccount,
 		});
+		return true;
 	}
 
 	#set(patch: Partial<AccountState>): void {

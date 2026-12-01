@@ -927,7 +927,7 @@ describe("reconnecting to the managed account wire", () => {
 		});
 	});
 
-	it("does not overwrite idle state when a deferred confirm rejects after cancel", async () => {
+	it("settles Cancel while confirm is held and ignores its late rejection", async () => {
 		const account = new FakeKiloAccount();
 		account.attemptID = "attempt-deferred";
 		account.projection = {
@@ -950,13 +950,38 @@ describe("reconnecting to the managed account wire", () => {
 			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
 		);
 
-		const confirming = accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-deferred" });
-		await accountOf(kernel).methods.cancelSignIn(undefined);
-		release();
-		await confirming;
-		await expect(reconnecting).resolves.toEqual({ signedIn: false });
-
-		expect(accountOf(kernel).getState().deviceSignIn).toEqual({ status: "idle" });
+		const service = accountOf(kernel);
+		const confirming = service.methods.confirmSignIn({ attemptID: "attempt-deferred" });
+		try {
+			await service.methods.confirmSignIn({ attemptID: "attempt-deferred" });
+			expect(account.confirmed).toEqual(["attempt-deferred"]);
+			const settled = vi.fn();
+			void reconnecting.then(settled);
+			await service.methods.cancelSignIn(undefined);
+			account.attemptID = "attempt-next";
+			const next = service.methods.signIn(undefined);
+			await vi.waitFor(() => expect(settled).toHaveBeenCalledWith({ signedIn: false }));
+			expect(account.cancelled).toEqual(["attempt-deferred"]);
+			await vi.waitFor(() => expect(service.getState().deviceSignIn.status).toBe("waiting"));
+			account.approve();
+			await vi.waitFor(() =>
+				expect(service.getState().deviceSignIn).toMatchObject({
+					status: "confirming",
+					attemptID: "attempt-next",
+				}),
+			);
+			release();
+			await confirming;
+			expect(service.getState().deviceSignIn).toMatchObject({
+				status: "confirming",
+				attemptID: "attempt-next",
+			});
+			await service.methods.cancelSignIn(undefined);
+			await expect(next).resolves.toEqual({ signedIn: false });
+			expect(account.cancelled).toEqual(["attempt-deferred", "attempt-next"]);
+		} finally {
+			release();
+		}
 	});
 
 	it("publishes a managed mismatch after the callback refuses, keeping the failure visible", async () => {
@@ -1120,34 +1145,87 @@ describe("reconnecting to the managed account wire", () => {
 		});
 	});
 
-	it("reports a confirmation that the CLI no longer accepts", async () => {
+	it("keeps the same reconnect cancellable when confirm fails before reaching the CLI", async () => {
 		const account = new FakeKiloAccount();
-		account.attemptID = "attempt-stale";
+		account.attemptID = "attempt-held";
+		account.legacyAccount = true;
+		account.managed = { state: "signed_out" };
 		account.projection = {
 			displayName: "Ada Lovelace",
 			account: { email: "ada@example.com", name: "Ada Lovelace" },
 			confirmationRequired: true,
 		};
-		account.confirmError = new Error("That sign-in is no longer available. Start again.");
+		account.confirmError = new Error("Connection lost");
 		const { kernel } = await boot({ account });
-		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+		const service = accountOf(kernel);
+		await vi.waitFor(() => expect(service.getState().managed).toEqual({ state: "signed_out" }));
 
-		const reconnecting = accountOf(kernel).methods.signIn(undefined);
-		await vi.waitFor(() =>
-			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
-		);
+		const reconnecting = service.methods.reconnect(undefined);
+		await vi.waitFor(() => expect(service.getState().deviceSignIn.status).toBe("waiting"));
 		account.approve();
-		await vi.waitFor(() =>
-			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
-		);
+		account.authenticated = false;
+		await vi.waitFor(() => expect(service.getState().deviceSignIn.status).toBe("confirming"));
+		const reads = account.authStatusCalls;
 
-		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-stale" });
-
-		await expect(reconnecting).resolves.toEqual({ signedIn: false });
-		expect(accountOf(kernel).getState().deviceSignIn).toEqual({
-			status: "error",
-			error: "That sign-in is no longer available. Start again.",
+		await service.methods.confirmSignIn({ attemptID: "attempt-held" });
+		expect(service.getState().deviceSignIn).toMatchObject({
+			status: "confirming",
+			attemptID: "attempt-held",
+			reconnect: true,
+			error: "Connection lost",
 		});
+		expect(account.authStatusCalls).toBe(reads + 1);
+		expect(account.confirmed).toEqual(["attempt-held"]);
+		expect(account.authorizeOptions).toEqual([{ reconnect: true }]);
+		await service.methods.cancelSignIn(undefined);
+		await expect(reconnecting).resolves.toEqual({ signedIn: false });
+		expect(account.cancelled).toEqual(["attempt-held"]);
+	});
+
+	it.each([true, false])("checks a lost confirm response (%s)", async (matches) => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-ambiguous";
+		account.legacyAccount = true;
+		account.managed = { state: "signed_out" };
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com" },
+			confirmationRequired: true,
+		};
+		account.confirmError = new Error("Response lost");
+		const { kernel } = await boot({ account });
+		const service = accountOf(kernel);
+		await vi.waitFor(() => expect(service.getState().managed).toEqual({ state: "signed_out" }));
+
+		const reconnecting = service.methods.reconnect(undefined);
+		await vi.waitFor(() => expect(service.getState().deviceSignIn.status).toBe("waiting"));
+		account.approve();
+		await vi.waitFor(() => expect(service.getState().deviceSignIn.status).toBe("confirming"));
+		account.managed = { state: "signed_in", displayName: "Ada Lovelace" };
+		if (!matches) {
+			account.profileResult = { ...PROFILE, profile: { email: "other@example.com" } };
+		}
+		const reads = account.authStatusCalls;
+		await service.methods.confirmSignIn({ attemptID: "attempt-ambiguous" });
+		if (matches) {
+			await expect(reconnecting).resolves.toEqual({ signedIn: true });
+			expect(service.getState().profile).toEqual(PROFILE);
+		} else {
+			expect(service.getState()).toMatchObject({
+				signedIn: false,
+				profile: null,
+				deviceSignIn: {
+					status: "confirming",
+					attemptID: "attempt-ambiguous",
+					error: "Response lost",
+				},
+			});
+			await service.methods.cancelSignIn(undefined);
+			await expect(reconnecting).resolves.toEqual({ signedIn: false });
+		}
+		expect(account.authStatusCalls).toBe(reads + 1);
+		expect(account.confirmed).toEqual(["attempt-ambiguous"]);
+		expect(account.authorizeOptions).toEqual([{ reconnect: true }]);
 	});
 
 	it("reports a managed sign-in that is already in progress", async () => {

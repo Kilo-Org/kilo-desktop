@@ -114,7 +114,7 @@ describe("Kilo account panel", () => {
 			.toHaveTextContent("Too many sign-in attempts. Try again in 42 seconds.");
 	});
 
-	it("asks the person to confirm the exact account and attempt the CLI held", async () => {
+	it.each([false, true])("confirms the exact held attempt (retry: %s)", async (retry) => {
 		const { methods } = await openAccountPanel({
 			account: {
 				...SIGNED_OUT,
@@ -122,6 +122,7 @@ describe("Kilo account panel", () => {
 					status: "confirming",
 					attemptID: "attempt-current",
 					account: { email: "ada@example.com", name: "Ada Lovelace" },
+					...(retry ? { error: "Connection lost" } : {}),
 				},
 			},
 		});
@@ -129,6 +130,10 @@ describe("Kilo account panel", () => {
 		await expect
 			.element(page.getByTestId("kilo-account-confirm-account"))
 			.toHaveTextContent("Ada Lovelace · ada@example.com");
+		await expect
+			.element(page.getByTestId("kilo-account-confirm"))
+			.toHaveTextContent(retry ? "Try again" : "Reconnect");
+		if (retry) await expect.element(page.getByRole("alert")).toHaveTextContent("Connection lost");
 		await page.getByTestId("kilo-account-confirm").click();
 		await vi.waitFor(() =>
 			expect(methods.confirmSignIn).toHaveBeenCalledWith(
@@ -136,6 +141,8 @@ describe("Kilo account panel", () => {
 				expect.anything(),
 			),
 		);
+		expect(methods.reconnect).not.toHaveBeenCalled();
+		expect(methods.signIn).not.toHaveBeenCalled();
 
 		await page.getByTestId("kilo-account-confirm-cancel").click();
 		await vi.waitFor(() => expect(methods.cancelSignIn).toHaveBeenCalled());

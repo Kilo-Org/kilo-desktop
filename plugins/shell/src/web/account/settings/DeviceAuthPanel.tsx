@@ -159,6 +159,11 @@ export function DeviceAuthPanel({
 							</p>
 						) : null}
 					</div>
+					{deviceAuth.error ? (
+						<p role="alert" className="text-destructive text-sm">
+							{deviceAuth.error}
+						</p>
+					) : null}
 					<div className="flex items-center gap-2">
 						<Button
 							type="button"
@@ -167,7 +172,7 @@ export function DeviceAuthPanel({
 							onClick={() => deviceAuth.attemptID && onConfirm(deviceAuth.attemptID)}
 							data-qa-id="kilo-account-confirm"
 						>
-							Reconnect
+							{deviceAuth.error ? "Try again" : "Reconnect"}
 						</Button>
 						<Button
 							type="button"

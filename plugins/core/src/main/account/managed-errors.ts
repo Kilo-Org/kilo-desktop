@@ -50,6 +50,14 @@ export class ManagedSignInInProgress extends Error {
 	}
 }
 
+/** The managed callback completed for a different account than the trusted prior one. */
+export class ManagedAccountMismatch extends Error {
+	constructor() {
+		super("That is a different Kilo account. This device stays disconnected.");
+		this.name = "ManagedAccountMismatch";
+	}
+}
+
 /** The managed sign-out failed; the account keeps whatever state the CLI reports. */
 export class ManagedSignOutFailed extends Error {
 	readonly reason: string;

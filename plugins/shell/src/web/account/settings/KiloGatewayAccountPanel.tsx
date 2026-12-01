@@ -94,7 +94,9 @@ export function KiloGatewayAccountPanel({
 					deviceAuth={auth.deviceSignIn}
 					onCancel={auth.cancelSignIn}
 					onConfirm={auth.confirmSignIn}
-					onRetry={managedMismatch ? undefined : auth.signIn}
+					onRetry={
+						managedMismatch ? undefined : auth.deviceSignIn.reconnect ? auth.reconnect : auth.signIn
+					}
 					onOpenBrowser={auth.openExternal}
 					onCopy={copyText}
 				/>

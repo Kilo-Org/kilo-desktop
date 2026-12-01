@@ -1,6 +1,11 @@
 import type { AccountState, DeviceSignInState, KiloProfile } from "../../contracts";
 import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
-import { ManagedRateLimited, ManagedSignOutFailed, SIGN_OUT_RETRY_MESSAGE } from "./managed-errors";
+import {
+	ManagedAccountMismatch,
+	ManagedRateLimited,
+	ManagedSignOutFailed,
+	SIGN_OUT_RETRY_MESSAGE,
+} from "./managed-errors";
 
 /** The Kilo CLI's account API, reached through the running server. */
 export interface KiloAccountClient {
@@ -111,7 +116,11 @@ export class AccountService {
 	#attemptID: string | undefined;
 	/** A held managed attempt waiting for the person to confirm the account. */
 	#confirmation:
-		| { readonly attemptID: string; readonly resolve: (approved: boolean) => void }
+		| {
+				readonly attemptID: string;
+				readonly reconnect: boolean;
+				readonly resolve: (approved: boolean) => void;
+		  }
 		| undefined;
 	#signingIn: Promise<{ signedIn: boolean }> | undefined;
 
@@ -180,17 +189,23 @@ export class AccountService {
 		const pending = this.#confirmation;
 		const client = this.#options.client();
 		if (!pending || pending.attemptID !== attemptID || !client) return;
+		const generation = this.#attempt;
 		this.#confirmation = undefined;
 		try {
 			await client.confirm(pending.attemptID);
 			pending.resolve(true);
 		} catch (error) {
-			this.#set({
-				deviceSignIn: {
-					status: "error",
-					error: errorMessage(error, "Could not confirm the account"),
-				},
-			});
+			// A cancel or a newer attempt may have landed while the confirm was in
+			// flight; that outcome owns the state now.
+			if (generation === this.#attempt && this.#state.deviceSignIn.status === "confirming") {
+				this.#set({
+					deviceSignIn: {
+						status: "error",
+						error: errorMessage(error, "Could not confirm the account"),
+						...(pending.reconnect ? { reconnect: true } : {}),
+					},
+				});
+			}
 			pending.resolve(false);
 		}
 	}
@@ -275,6 +290,9 @@ export class AccountService {
 				return { signedIn: false };
 			}
 			this.#attemptID = attemptID;
+			if (reconnect && attemptID === undefined) {
+				throw new Error("Kilo did not name the reconnect attempt.");
+			}
 			const code = deviceUserCode({ url, instructions });
 			this.#set({
 				deviceSignIn: {
@@ -282,6 +300,7 @@ export class AccountService {
 					...(code !== undefined ? { code } : {}),
 					verificationUrl: url,
 					expiresIn: DEVICE_CODE_LIFETIME_SECONDS,
+					...(reconnect ? { reconnect: true } : {}),
 				},
 			});
 			const projection = await client.callback(abort.signal, attemptID);
@@ -291,10 +310,15 @@ export class AccountService {
 					throw new Error("Kilo did not name the sign-in to confirm.");
 				}
 				this.#set({
-					deviceSignIn: { status: "confirming", account: projection.account, attemptID },
+					deviceSignIn: {
+						status: "confirming",
+						account: projection.account,
+						attemptID,
+						...(reconnect ? { reconnect: true } : {}),
+					},
 				});
 				const approved = await new Promise<boolean>((resolve) => {
-					this.#confirmation = { attemptID, resolve };
+					this.#confirmation = { attemptID, reconnect, resolve };
 				});
 				if (!current() || !approved) return { signedIn: false };
 			}
@@ -310,6 +334,7 @@ export class AccountService {
 			return { signedIn: this.#state.signedIn === true };
 		} catch (error) {
 			if (current()) {
+				const mismatch = error instanceof ManagedAccountMismatch;
 				this.#set({
 					deviceSignIn: {
 						status: "error",
@@ -317,10 +342,13 @@ export class AccountService {
 							error instanceof ManagedRateLimited
 								? error.userMessage
 								: errorMessage(error, "Sign-in failed"),
+						...(reconnect ? { reconnect: true } : {}),
 					},
+					...(mismatch ? { managed: { state: "failed", reason: "account_mismatch" } } : {}),
 				});
-				// Publish the CLI's settled managed state (a mismatch becomes
-				// visible) without clearing the failure the person just saw.
+				// Publish the CLI's settled managed state without clearing the
+				// failure the person just saw. A typed mismatch is already settled
+				// above, so a failed follow-up read cannot erase it.
 				await this.#read(client);
 			}
 			return { signedIn: false };

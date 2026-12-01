@@ -141,6 +141,25 @@ describe("Kilo account panel", () => {
 		await vi.waitFor(() => expect(methods.cancelSignIn).toHaveBeenCalled());
 	});
 
+	it("retries a failed reconnect as a reconnect, never as ordinary sign-in", async () => {
+		const { methods } = await openAccountPanel({
+			account: {
+				...SIGNED_OUT,
+				legacyAccount: true,
+				managed: { state: "signed_out" },
+				deviceSignIn: {
+					status: "error",
+					error: "Kilo is unreachable.",
+					reconnect: true,
+				},
+			},
+		});
+
+		await page.getByTestId("kilo-account-retry").click();
+		await vi.waitFor(() => expect(methods.reconnect).toHaveBeenCalledOnce());
+		expect(methods.signIn).not.toHaveBeenCalled();
+	});
+
 	it("keeps the email of a held account whose name is null", async () => {
 		await openAccountPanel({
 			account: {

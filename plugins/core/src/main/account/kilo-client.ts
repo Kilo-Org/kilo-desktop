@@ -5,6 +5,7 @@ import type { KiloAccountClient } from "./account-service";
 import {
 	DEFAULT_RETRY_AFTER_SECONDS,
 	ManagedAccountState,
+	ManagedAccountMismatch,
 	ManagedRateLimited,
 	ManagedReconnectProjection,
 	ManagedSignInInProgress,
@@ -171,9 +172,7 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			);
 			const body: unknown = await response.json().catch(() => undefined);
 			if (!response.ok) {
-				if (managedReason(body) === "account_mismatch") {
-					throw new Error("That is a different Kilo account. This device stays disconnected.");
-				}
+				if (managedReason(body) === "account_mismatch") throw new ManagedAccountMismatch();
 				throw new Error(`Kilo did not complete the sign-in (HTTP ${response.status}).`);
 			}
 			return reconnectProjection(body);
@@ -192,6 +191,7 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			);
 			const body: unknown = await response.json().catch(() => undefined);
 			if (!response.ok) {
+				if (managedReason(body) === "account_mismatch") throw new ManagedAccountMismatch();
 				if (managedReason(body) === "account_busy") {
 					throw new Error("That sign-in is no longer available. Start again.");
 				}

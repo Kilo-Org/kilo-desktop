@@ -52,6 +52,8 @@ export const deviceSignInSchema = z.object({
 	account: z.object({ email: z.string(), name: z.string().nullable().optional() }).optional(),
 	/** The exact opaque managed attempt awaiting confirmation. */
 	attemptID: z.string().optional(),
+	/** This attempt is the explicit managed reconnect, not an ordinary sign-in. */
+	reconnect: z.boolean().optional(),
 	error: z.string().optional(),
 });
 export type DeviceSignInState = z.output<typeof deviceSignInSchema>;

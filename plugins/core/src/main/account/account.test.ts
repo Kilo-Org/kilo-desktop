@@ -30,6 +30,7 @@ import {
 import { activateAccount, type KiloAccountClient, type PersistedTerms } from "./index";
 import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
 import {
+	ManagedAccountMismatch,
 	ManagedRateLimited,
 	ManagedSignInInProgress,
 	ManagedSignOutFailed,
@@ -76,6 +77,7 @@ class FakeKiloAccount implements KiloAccountClient {
 	projection: ManagedReconnectProjection | undefined;
 	readonly confirmed: string[] = [];
 	confirmError: Error | undefined;
+	confirmGate: Promise<void> | undefined;
 	#approve: (() => void) | undefined;
 	#reject: ((error: Error) => void) | undefined;
 	signOutError: Error | undefined;
@@ -111,6 +113,7 @@ class FakeKiloAccount implements KiloAccountClient {
 	}
 	async confirm(attemptID: string) {
 		this.confirmed.push(attemptID);
+		if (this.confirmGate) await this.confirmGate;
 		if (this.confirmError) throw this.confirmError;
 		return {
 			displayName: "Ada Lovelace",
@@ -126,8 +129,8 @@ class FakeKiloAccount implements KiloAccountClient {
 		this.authenticated = true;
 		this.#approve?.();
 	}
-	deny(message: string) {
-		this.#reject?.(new Error(message));
+	deny(error: string | Error) {
+		this.#reject?.(typeof error === "string" ? new Error(error) : error);
 	}
 	async signOut() {
 		if (this.signOutError) throw this.signOutError;
@@ -802,6 +805,7 @@ describe("reconnecting to the managed account wire", () => {
 	it("starts an explicit reconnect only for an eligible legacy account", async () => {
 		const account = new FakeKiloAccount();
 		account.legacyAccount = true;
+		account.attemptID = "attempt-reconnect";
 		account.managed = { state: "signed_out" };
 		const { kernel } = await boot({ account });
 		await vi.waitFor(() =>
@@ -840,6 +844,119 @@ describe("reconnecting to the managed account wire", () => {
 			});
 			expect(account.authorizeOptions).toEqual([]);
 		}
+	});
+
+	it("keeps the reconnect flow on a transient failure so Retry cannot fall back to sign-in", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.attemptID = "attempt-retry";
+		account.managed = { state: "signed_out" };
+		const authorize = account.authorize.bind(account);
+		account.authorize = async () => {
+			throw new Error("Kilo is unreachable.");
+		};
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().managed).toEqual({ state: "signed_out" }),
+		);
+
+		await expect(accountOf(kernel).methods.reconnect(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(accountOf(kernel).getState().deviceSignIn).toEqual({
+			status: "error",
+			error: "Kilo is unreachable.",
+			reconnect: true,
+		});
+
+		account.authorize = authorize;
+		const retrying = accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.managed = { state: "signed_in", displayName: "Ada Lovelace" };
+		account.approve();
+		await expect(retrying).resolves.toEqual({ signedIn: true });
+	});
+
+	it("refuses an explicit reconnect that has no managed attempt id", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.managed = { state: "signed_out" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().managed).toEqual({ state: "signed_out" }),
+		);
+
+		await expect(accountOf(kernel).methods.reconnect(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(account.callbackAttemptID).toBeUndefined();
+		expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({
+			status: "error",
+			error: "Kilo did not name the reconnect attempt.",
+			reconnect: true,
+		});
+	});
+
+	it("settles a typed mismatch even when the follow-up status read fails", async () => {
+		const account = new FakeKiloAccount();
+		account.managed = { state: "signed_out" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().managed).toEqual({ state: "signed_out" }),
+		);
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.authStatus = async () => {
+			throw new Error("status unavailable");
+		};
+		account.deny(new ManagedAccountMismatch());
+
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: false,
+			managed: { state: "failed", reason: "account_mismatch" },
+			deviceSignIn: {
+				status: "error",
+				error: "That is a different Kilo account. This device stays disconnected.",
+			},
+		});
+	});
+
+	it("does not overwrite idle state when a deferred confirm rejects after cancel", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-deferred";
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		let release!: () => void;
+		account.confirmGate = new Promise<void>((resolve) => (release = resolve));
+		account.confirmError = new Error("That sign-in is no longer available. Start again.");
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const reconnecting = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
+		);
+
+		const confirming = accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-deferred" });
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+		release();
+		await confirming;
+		await expect(reconnecting).resolves.toEqual({ signedIn: false });
+
+		expect(accountOf(kernel).getState().deviceSignIn).toEqual({ status: "idle" });
 	});
 
 	it("publishes a managed mismatch after the callback refuses, keeping the failure visible", async () => {

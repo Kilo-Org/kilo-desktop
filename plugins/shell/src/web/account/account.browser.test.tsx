@@ -96,6 +96,19 @@ describe("onboarding sign-in", () => {
 		expect(next).toHaveBeenCalled();
 	});
 
+	it("does not offer ordinary sign-in after a known account mismatch", async () => {
+		const { host } = await bootAccount({
+			account: {
+				...SIGNED_OUT,
+				managed: { state: "failed", reason: "account_mismatch" },
+			},
+		});
+		renderOnboardingStep(host, "sign-in", vi.fn());
+
+		await expect.element(page.getByTestId("onboarding-kilo-mismatch")).toBeVisible();
+		await expect.element(page.getByTestId("kilo-account-login")).not.toBeInTheDocument();
+	});
+
 	it("says it is connecting while the account is unknown", async () => {
 		await openSignInStep({ ...SIGNED_OUT, connection: "pending", signedIn: null });
 

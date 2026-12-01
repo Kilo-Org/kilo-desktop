@@ -66,7 +66,9 @@ export function SignInStep({
 				deviceAuth={auth.deviceSignIn}
 				onCancel={auth.cancelSignIn}
 				onConfirm={auth.confirmSignIn}
-				onRetry={managedMismatch ? undefined : auth.signIn}
+				onRetry={
+					managedMismatch ? undefined : auth.deviceSignIn.reconnect ? auth.reconnect : auth.signIn
+				}
 				onOpenBrowser={auth.openExternal}
 				onCopy={onCopy}
 			/>
@@ -81,6 +83,20 @@ export function SignInStep({
 			>
 				<Spinner />
 				Connecting to Kilo…
+			</div>
+		);
+	}
+
+	const managedMismatch =
+		auth.managed?.state === "failed" && auth.managed.reason === "account_mismatch";
+	if (managedMismatch) {
+		return (
+			<div
+				data-qa-id="onboarding-kilo-mismatch"
+				role="alert"
+				className="text-muted-foreground text-sm"
+			>
+				This device stays disconnected from that different Kilo account.
 			</div>
 		);
 	}

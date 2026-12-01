@@ -117,6 +117,7 @@ async function bootModels(options: BootOptions = {}) {
 									password: `pw-${connections.length}`,
 									version: "7.8.27",
 									globalDirectory: "/home",
+									gatewayOrigin: "https://api.kilo.ai",
 								};
 							},
 							restart: () => undefined,

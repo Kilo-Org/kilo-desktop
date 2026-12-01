@@ -171,11 +171,14 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 	// The server is provided by another kilo.core area, usually after this one,
 	// so the account stays `pending` until it appears.
 	let stopServer: (() => void) | undefined;
+	let gatewayOrigin: string | undefined;
 	sdk.domainObjects.track(KiloServer, {
 		added(server) {
 			const connect = async () => {
 				try {
-					client = options.createClient(await server.methods.connect(undefined));
+					const connection = await server.methods.connect(undefined);
+					client = options.createClient(connection);
+					gatewayOrigin = connection.gatewayOrigin;
 					service.setConnection("connected");
 				} catch {
 					service.setConnection("unavailable");
@@ -192,6 +195,7 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 			stopServer?.();
 			stopServer = undefined;
 			client = undefined;
+			gatewayOrigin = undefined;
 			service.setConnection("unavailable");
 		},
 	});
@@ -201,7 +205,7 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 	sdk.domainObjects.track(Chats, {
 		added(chats) {
 			stopChats = chats.on("turn-ended", ({ error }) => {
-				if (error && isSignInRefused(error)) void service.signInRefused();
+				if (error && isSignInRefused(error, gatewayOrigin)) void service.signInRefused();
 			});
 		},
 		removed() {
@@ -216,23 +220,20 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 	});
 }
 
-/** The Kilo Gateway's answer to a request made with a sign-in it no longer accepts. */
-function isSignInRefused(error: ChatError): boolean {
-	return (
-		error.status === 401 &&
-		error.code === "INVALID_TOKEN" &&
-		error.url !== undefined &&
-		gatewayHostOf(error.url) === KILO_GATEWAY_HOST
-	);
+/**
+ * The Kilo Gateway's answer to a request made with a sign-in it no longer accepts.
+ * A 401 with Kilo's code can come from any provider; only one that went to the
+ * Gateway the server was pointed at means the sign-in is dead.
+ */
+function isSignInRefused(error: ChatError, gatewayOrigin: string | undefined): boolean {
+	return error.status === 401 && error.code === "INVALID_TOKEN" && isAt(error.url, gatewayOrigin);
 }
 
-/** A 401 with Kilo's code can come from any provider; only the Gateway's means the sign-in is dead. */
-const KILO_GATEWAY_HOST = "api.kilo.ai";
-
-function gatewayHostOf(url: string): string | undefined {
+function isAt(url: string | undefined, origin: string | undefined): boolean {
+	if (!url || !origin) return false;
 	try {
-		return new URL(url).hostname;
+		return new URL(url).origin === new URL(origin).origin;
 	} catch {
-		return undefined;
+		return false;
 	}
 }

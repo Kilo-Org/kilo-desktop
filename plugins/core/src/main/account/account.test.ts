@@ -60,6 +60,7 @@ const CONNECTION: ServerConnection = {
 	password: "secret",
 	version: "7.8.27",
 	globalDirectory: "/home",
+	gatewayOrigin: "https://api.kilo.ai",
 };
 
 /** The Kilo CLI's account API: what the app can read and do through the server. */
@@ -76,7 +77,12 @@ class FakeKiloAccount implements KiloAccountClient {
 	#reject: ((error: Error) => void) | undefined;
 	signOutError: Error | undefined;
 
+	/** The next status read fails, as from a server still restarting. */
+	authStatusError: Error | undefined;
 	async authStatus() {
+		const error = this.authStatusError;
+		this.authStatusError = undefined;
+		if (error) throw error;
 		return { authenticated: this.authenticated, oauth: this.credential === "oauth" };
 	}
 	async profile() {
@@ -311,18 +317,6 @@ describe("the Kilo account", () => {
 		expect(kernel.kernelSdk.context.get(SIGNED_IN_KEY)).toBe(false);
 	});
 
-	it("signs out a sign-in whose profile Kilo refuses, even with a catalog that hides it", async () => {
-		const account = new FakeKiloAccount();
-		account.authenticated = true;
-		account.profileResult = new KiloUnauthorizedError("Unauthorized");
-		const { kernel } = await boot({ account });
-
-		await vi.waitFor(() =>
-			expect(accountOf(kernel).getState()).toMatchObject({ signedIn: false, signInExpired: true }),
-		);
-		expect(account.authenticated).toBe(false);
-	});
-
 	it("keeps an API key Kilo answers the profile read for with 401", async () => {
 		const account = new FakeKiloAccount();
 		account.authenticated = true;
@@ -338,6 +332,123 @@ describe("the Kilo account", () => {
 			}),
 		);
 		expect(account.authenticated).toBe(true);
+	});
+
+	it("counts only a refusal from the Gateway the server was pointed at", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		const { kernel, endTurn } = await boot({
+			account,
+			connect: async () => ({ ...CONNECTION, gatewayOrigin: "http://127.0.0.1:9" }),
+		});
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+		const refusal = { name: "APIError", message: "Signed out", status: 401, code: "INVALID_TOKEN" };
+
+		// Kilo's own Gateway isn't the one this server talks to, so its 401 is someone else's.
+		endTurn({ ...refusal, url: KILO_GATEWAY_URL });
+		await accountOf(kernel).methods.refresh(undefined);
+		expect(account.disposed).not.toHaveBeenCalled();
+
+		account.profileResult = new KiloUnauthorizedError("Unauthorized");
+		endTurn({ ...refusal, url: "http://127.0.0.1:9/api/gateway/v1/chat/completions" });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signInExpired).toBe(true));
+	});
+
+	it("keeps an API key when a chat request carries a Gateway 401", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.credential = "api";
+		const { kernel, endTurn } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+		// An API key can never answer the profile read: the server answers 401 for it, whatever Kilo still accepts.
+		account.profileResult = new KiloUnauthorizedError("Unauthorized");
+
+		endTurn({
+			name: "APIError",
+			message: "Signed out",
+			status: 401,
+			code: "INVALID_TOKEN",
+			url: KILO_GATEWAY_URL,
+		});
+
+		await vi.waitFor(() => expect(account.disposed).toHaveBeenCalled());
+		await vi.waitFor(() => expect(account.profileCalls).toBe(2));
+		expect(account.authenticated).toBe(true);
+		expect(accountOf(kernel).getState()).toMatchObject({ signedIn: true, signInExpired: false });
+	});
+
+	it("reloads the server for a sign-in it couldn't confirm only once", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		const { kernel, endTurn } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+		account.profileResult = new Error("Kilo is reloading");
+
+		const refusal = {
+			name: "APIError",
+			message: "Signed out",
+			status: 401,
+			code: "INVALID_TOKEN",
+			url: KILO_GATEWAY_URL,
+		};
+		endTurn(refusal);
+		await vi.waitFor(() => expect(account.profileCalls).toBe(2));
+		endTurn(refusal);
+		// The second refusal is known: it neither reloads nor reads the profile again.
+		await vi.waitFor(() => expect(account.disposed).toHaveBeenCalledTimes(1));
+		expect(account.profileCalls).toBe(2);
+		expect(account.authenticated).toBe(true);
+	});
+
+	it("rechecks again after the person signs in anew", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		const { kernel, endTurn } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+		const refusal = {
+			name: "APIError",
+			message: "Signed out",
+			status: 401,
+			code: "INVALID_TOKEN",
+			url: KILO_GATEWAY_URL,
+		};
+		account.profileResult = new Error("Kilo is reloading");
+		endTurn(refusal);
+		await vi.waitFor(() => expect(account.profileCalls).toBe(2));
+
+		account.profileResult = PROFILE;
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		await signingIn;
+		endTurn(refusal);
+
+		await vi.waitFor(() => expect(account.disposed).toHaveBeenCalledTimes(3));
+	});
+
+	it("rechecks again when the server could not even say whether it is signed in", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		const { kernel, endTurn } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+		const refusal = {
+			name: "APIError",
+			message: "Signed out",
+			status: 401,
+			code: "INVALID_TOKEN",
+			url: KILO_GATEWAY_URL,
+		};
+		account.authStatusError = new Error("Kilo is restarting");
+		endTurn(refusal);
+		await vi.waitFor(() => expect(account.disposed).toHaveBeenCalledTimes(1));
+		await vi.waitFor(() => expect(account.authStatusError).toBeUndefined());
+
+		account.profileResult = new KiloUnauthorizedError("Unauthorized");
+		endTurn(refusal);
+
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signInExpired).toBe(true));
 	});
 
 	it("signs out when a chat's request finds Kilo no longer accepts the sign-in", async () => {

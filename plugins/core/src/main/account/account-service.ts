@@ -105,6 +105,11 @@ export class AccountService {
 	#abort: AbortController | undefined;
 	#signingIn: Promise<{ signedIn: boolean }> | undefined;
 	#expiring: Promise<void> | undefined;
+	/**
+	 * Set once a refusal was rechecked without removing the sign-in, so it isn't
+	 * reloaded again; a successful read, a sign-in or losing the server forgets it.
+	 */
+	#rechecked: string | undefined;
 
 	constructor(options: AccountServiceOptions) {
 		this.#options = options;
@@ -117,7 +122,10 @@ export class AccountService {
 	/** Follows the server: read the account once it is ready. */
 	setConnection(connection: AccountState["connection"]): void {
 		if (connection === this.#state.connection) return;
-		if (connection !== "connected") this.#abandonSignIn();
+		if (connection !== "connected") {
+			this.#abandonSignIn();
+			this.#rechecked = undefined;
+		}
 		this.#set({
 			connection,
 			...(connection === "connected" ? {} : { organizationError: null }),
@@ -145,8 +153,17 @@ export class AccountService {
 		if (!client || this.#state.signedIn !== true || this.#signInInProgress()) {
 			return Promise.resolve();
 		}
-		this.#expiring ??= this.#recheckRefused(client).finally(() => (this.#expiring = undefined));
+		const signIn = this.#signInKey();
+		if (this.#rechecked === signIn) return Promise.resolve();
+		this.#expiring ??= this.#recheckRefused(client, signIn).finally(
+			() => (this.#expiring = undefined),
+		);
 		return this.#expiring;
+	}
+
+	/** Identifies the stored sign-in, so a recheck's result doesn't outlive it. */
+	#signInKey(): string {
+		return this.#state.profile?.profile.email ?? "signed-in";
 	}
 
 	/**
@@ -155,7 +172,7 @@ export class AccountService {
 	 * which removing would delete. So the server reloads first, and only a
 	 * sign-in that still fails is removed.
 	 */
-	async #recheckRefused(client: KiloAccountClient): Promise<void> {
+	async #recheckRefused(client: KiloAccountClient, signIn: string): Promise<void> {
 		await client.dispose().catch(() => undefined);
 		let status: Awaited<ReturnType<KiloAccountClient["authStatus"]>>;
 		try {
@@ -164,17 +181,25 @@ export class AccountService {
 			return;
 		}
 		if (status.authenticated !== true) {
+			this.#rechecked = undefined;
 			this.#set({ signedIn: false, profile: null, profileError: null });
 			return;
 		}
 		try {
 			const profile = await client.profile();
+			this.#rechecked = undefined;
 			this.#set({ signedIn: true, profile, profileError: null, signInExpired: false });
 		} catch (error) {
-			// Only Kilo refusing the sign-in takes it away; a server still coming back up does not.
-			if (error instanceof KiloUnauthorizedError && !this.#signInInProgress()) {
+			// Only Kilo refusing a device sign-in takes it away: an API key's profile read is
+			// always 401, so that says nothing about the key Kilo still accepts.
+			const refused = error instanceof KiloUnauthorizedError && status.oauth === true;
+			if (this.#refused(refused)) {
+				this.#rechecked = undefined;
 				await this.#signOutRefused(client);
+				return;
 			}
+			// A refusal the recheck couldn't confirm is not reloaded again for the same sign-in.
+			this.#rechecked = signIn;
 		}
 	}
 
@@ -282,6 +307,7 @@ export class AccountService {
 		}
 		try {
 			const profile = await client.profile();
+			this.#rechecked = undefined;
 			this.#set({ signedIn: true, profile, profileError: null, signInExpired: false });
 		} catch (error) {
 			const refusedProfile = error instanceof KiloUnauthorizedError && status.oauth === true;

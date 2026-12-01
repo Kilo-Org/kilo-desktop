@@ -2,10 +2,48 @@ import { createKiloClient } from "@kilocode/sdk/v2/client";
 
 import type { KiloProfile, ServerConnection } from "../../contracts";
 import type { KiloAccountClient } from "./account-service";
+import {
+	DEFAULT_RETRY_AFTER_SECONDS,
+	ManagedRateLimited,
+	ManagedSignOutFailed,
+} from "./managed-errors";
 
 const KILO_PROVIDER = "kilo";
 /** Kilo's device sign-in method for its own provider. */
 const DEVICE_METHOD = 0;
+
+function wireField(body: unknown, key: string): unknown {
+	if (typeof body !== "object" || body === null) return undefined;
+	return Reflect.has(body, key) ? Reflect.get(body, key) : undefined;
+}
+
+function managedReason(body: unknown): string | undefined {
+	const root = wireField(body, "error");
+	if (typeof root === "string") return root;
+	const data = wireField(body, "data");
+	const nested = wireField(data, "reason");
+	if (typeof nested === "string") return nested;
+	const nestedError = wireField(data, "error");
+	return typeof nestedError === "string" ? nestedError : undefined;
+}
+
+function headerSeconds(value: string | null): number | undefined {
+	if (value === null) return undefined;
+	const trimmed = value.trim();
+	if (/^\d+$/.test(trimmed)) return Number(trimmed);
+	const at = Date.parse(trimmed);
+	if (Number.isNaN(at)) return undefined;
+	return Math.max(0, (at - Date.now()) / 1000);
+}
+
+function retryAfterSeconds(body: unknown, response: Response | undefined): number {
+	const rootSeconds = wireField(body, "retryAfterSeconds");
+	const nestedSeconds = wireField(wireField(body, "data"), "retryAfterSeconds");
+	const bodySeconds = typeof rootSeconds === "number" ? rootSeconds : nestedSeconds;
+	if (typeof bodySeconds === "number" && Number.isFinite(bodySeconds)) return bodySeconds;
+	const header = headerSeconds(response?.headers.get("retry-after") ?? null);
+	return header ?? DEFAULT_RETRY_AFTER_SECONDS;
+}
 
 /** The account API of a running Kilo server, through its SDK. */
 export function createKiloAccountClient(connection: ServerConnection): KiloAccountClient {
@@ -29,10 +67,17 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			return data as KiloProfile;
 		},
 		async authorize() {
-			const { data } = await client.provider.oauth.authorize(
+			const result = await client.provider.oauth.authorize(
 				{ providerID: KILO_PROVIDER, method: DEVICE_METHOD, directory },
-				options,
+				{ throwOnError: false },
 			);
+			if (!result.data) {
+				if (managedReason(result.error) === "rate_limited") {
+					throw new ManagedRateLimited(retryAfterSeconds(result.error, result.response));
+				}
+				throw result.error ?? new Error("Sign-in failed");
+			}
+			const data = result.data;
 			const attemptID = "attemptID" in data ? data.attemptID : undefined;
 			return {
 				url: data.url,
@@ -78,7 +123,14 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			}
 		},
 		async signOut() {
-			await client.auth.remove({ providerID: KILO_PROVIDER }, options);
+			const result = await client.auth.remove(
+				{ providerID: KILO_PROVIDER },
+				{ throwOnError: false },
+			);
+			if (result.response?.ok) return;
+			const reason = managedReason(result.error);
+			if (typeof reason === "string") throw new ManagedSignOutFailed(reason);
+			throw result.error ?? new Error("Kilo did not sign out.");
 		},
 		async setOrganization(organizationId) {
 			await client.kilo.organization.set({ organizationId, directory }, options);

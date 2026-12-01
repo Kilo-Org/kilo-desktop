@@ -756,6 +756,8 @@ export class KiloServerManager {
 			KILO_API_URL: this.#kiloBaseUrl(),
 			KILO_ENABLE_QUESTION_TOOL: "true",
 			KILO_EXPERIMENTAL_MCP_APPS: "true",
+			// Capability advertisement for the managed (UTS) account wire; a legacy CLI ignores it.
+			KILO_CLI_MANAGED_ACCOUNT_WIRE: "1",
 			KILO_TREE_SITTER_WASM_DIR: this.#options.installation.treeSitterWasmDirectory,
 			// Merge Desktop's built-in config on top of the user's global Kilo config.
 			KILO_CONFIG_DIR: this.#options.configDirectory,

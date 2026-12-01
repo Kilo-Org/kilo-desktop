@@ -1,4 +1,5 @@
 import type { AccountState, DeviceSignInState, KiloProfile } from "../../contracts";
+import { ManagedRateLimited, ManagedSignOutFailed, SIGN_OUT_RETRY_MESSAGE } from "./managed-errors";
 
 /** The Kilo CLI's account API, reached through the running server. */
 export interface KiloAccountClient {
@@ -33,6 +34,7 @@ export const INITIAL_ACCOUNT: AccountState = {
 	organizationError: null,
 	refreshing: false,
 	switchingOrganization: false,
+	signOutError: null,
 };
 
 /** The user-enterable code in the CLI's device sign-in instructions. */
@@ -139,10 +141,26 @@ export class AccountService {
 		const client = this.#options.client();
 		if (!client) return;
 		this.#abandonSignIn();
-		await client.signOut().catch(() => undefined);
+		try {
+			await client.signOut();
+		} catch (error) {
+			if (error instanceof ManagedSignOutFailed) {
+				// A durable revocation fence can already report authenticated:false, so a read here
+				// would publish signed-out. Keep the last state and let the retry notice lead.
+				this.#set({ signOutError: SIGN_OUT_RETRY_MESSAGE });
+				return;
+			}
+			// Legacy sign-out errors keep the old outcome: the next read is the authority.
+		}
 		this.#options.onSignedOut();
 		await client.dispose().catch(() => undefined);
-		this.#set({ signedIn: false, profile: null, profileError: null, organizationError: null });
+		this.#set({
+			signedIn: false,
+			profile: null,
+			profileError: null,
+			organizationError: null,
+			signOutError: null,
+		});
 		await this.#read(client);
 	}
 
@@ -202,12 +220,19 @@ export class AccountService {
 			await this.#read(client);
 			if (!current()) return { signedIn: false };
 			this.#set({ deviceSignIn: IDLE });
+			this.#set({ signOutError: null });
 			if (this.#state.signedIn) this.#options.onSignedIn();
 			return { signedIn: this.#state.signedIn === true };
 		} catch (error) {
 			if (current()) {
 				this.#set({
-					deviceSignIn: { status: "error", error: errorMessage(error, "Sign-in failed") },
+					deviceSignIn: {
+						status: "error",
+						error:
+							error instanceof ManagedRateLimited
+								? error.userMessage
+								: errorMessage(error, "Sign-in failed"),
+					},
 				});
 			}
 			return { signedIn: false };

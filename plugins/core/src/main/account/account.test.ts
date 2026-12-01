@@ -392,6 +392,24 @@ describe("the Kilo account", () => {
 		expect(account.authenticated).toBe(true);
 	});
 
+	it("never marks an API key expired when a chat's request is refused", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.credential = "api";
+		const { kernel, endTurn } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+
+		endTurn({
+			name: "APIError",
+			message: "Signed out",
+			status: 401,
+			code: "INVALID_TOKEN",
+			url: KILO_GATEWAY_URL,
+		});
+
+		expect(accountOf(kernel).getState()).toMatchObject({ signedIn: true, signInExpired: false });
+	});
+
 	it("treats an unreadable sign-in status as signed out", async () => {
 		const account = new FakeKiloAccount();
 		account.authStatus = async () => {
@@ -638,6 +656,28 @@ describe("signing in to Kilo", () => {
 			signedIn: true,
 			signInExpired: false,
 			profile: PROFILE,
+		});
+	});
+
+	it("clears an expired sign-in once signed in again, even when the profile can't be read", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.profileResult = new KiloUnauthorizedError("Unauthorized");
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signInExpired).toBe(true));
+		account.profileResult = new Error("Kilo API unavailable");
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+
+		await expect(signingIn).resolves.toEqual({ signedIn: true });
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: true,
+			signInExpired: false,
+			profileError: "Kilo API unavailable",
 		});
 	});
 

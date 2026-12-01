@@ -9,6 +9,7 @@ import {
 	type ModelSelectionState as SelectionState,
 } from "./chat-selections";
 import {
+	AUTO_FREE_MODEL_ID,
 	modelRefToId,
 	pickDefaultModel,
 	toKiloModelRef,
@@ -140,7 +141,7 @@ function expiredSignInDefault(catalog: KiloModelCatalog): KiloModelRef {
 		? { providerID: "kilo", modelID: catalog.defaults.kilo }
 		: undefined;
 	const firstKilo = catalog.models.find((model) => model.providerID === "kilo");
-	if (!firstKilo) return recommended ?? { providerID: "kilo", modelID: "kilo-auto/free" };
+	if (!firstKilo) return recommended ?? { providerID: "kilo", modelID: AUTO_FREE_MODEL_ID };
 	const listed = resolveCatalogModel(catalog, recommended) ?? firstKilo;
 	return { providerID: listed.providerID, modelID: listed.modelID };
 }
@@ -184,7 +185,7 @@ function automaticDefault(
 		if (resolved) return resolved;
 	}
 	return (
-		resolveCatalogModel(catalog, { providerID: "kilo", modelID: "kilo-auto/free" }) ??
+		resolveCatalogModel(catalog, { providerID: "kilo", modelID: AUTO_FREE_MODEL_ID }) ??
 		pickDefaultModel(catalog)
 	);
 }

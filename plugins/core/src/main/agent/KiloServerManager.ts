@@ -594,6 +594,7 @@ export class KiloServerManager {
 				password,
 				version,
 				globalDirectory: this.#options.runtimeDirectory,
+				gatewayOrigin: this.#kiloBaseUrl(),
 				pid: child.pid,
 			};
 			this.#connection = connection;
@@ -990,6 +991,7 @@ export class KiloServerManager {
 			password: connection.password,
 			version: connection.version,
 			globalDirectory: connection.globalDirectory,
+			gatewayOrigin: connection.gatewayOrigin,
 		};
 	}
 }

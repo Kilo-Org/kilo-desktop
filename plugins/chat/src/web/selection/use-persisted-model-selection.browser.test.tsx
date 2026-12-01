@@ -245,6 +245,58 @@ describe("usePersistedModelSelection", () => {
 		expect(result.current.model).toEqual(defaultModel);
 	});
 
+	it("keeps a saved Kilo model once the Kilo sign-in expired", () => {
+		// An organization whose sign-in Kilo refused lists no Kilo models at all.
+		const expiredCatalog: KiloModelCatalog = { ...catalog, kiloSignInExpired: true };
+		const kiloModel = { providerID: "kilo", modelID: "anthropic/claude-sonnet-4.6" };
+		const preferences: PersistedModelPreferences = {
+			modelSelections: {},
+			preferred: { ...kiloModel, variant: "" },
+			variantSelections: {},
+			recentModels: [],
+			favorites: [],
+		};
+
+		const { result } = renderHook(() =>
+			usePersistedModelSelection(expiredCatalog, undefined, { agent: "code" }, preferences),
+		);
+
+		expect(result.current.model).toEqual(kiloModel);
+	});
+
+	it("still moves off a Kilo model Kilo doesn't offer, onto one it does, once the sign-in expired", () => {
+		// Kilo still lists the organization's models until its server restarts; Auto Free isn't one.
+		const balanced = { providerID: "kilo", modelID: "kilo-auto/balanced" };
+		const orgCatalog: KiloModelCatalog = {
+			...catalog,
+			models: [...catalog.models, { id: "kilo/kilo-auto/balanced", name: "Balanced", ...balanced }],
+			kiloSignInExpired: true,
+		};
+		const preferences: PersistedModelPreferences = {
+			modelSelections: {},
+			preferred: { providerID: "kilo", modelID: "kilo-auto/free", variant: "" },
+			variantSelections: {},
+			recentModels: [],
+			favorites: [],
+		};
+
+		const { result } = renderHook(() =>
+			usePersistedModelSelection(orgCatalog, undefined, { agent: "code" }, preferences),
+		);
+
+		expect(result.current.model).toEqual(balanced);
+	});
+
+	it("starts a new chat on Kilo, not another provider, once the Kilo sign-in expired", () => {
+		const expiredCatalog: KiloModelCatalog = { ...catalog, kiloSignInExpired: true };
+
+		const { result } = renderHook(() =>
+			usePersistedModelSelection(expiredCatalog, undefined, { agent: "code" }),
+		);
+
+		expect(result.current.model?.providerID).toBe("kilo");
+	});
+
 	it("treats a preferred default variant as authoritative", () => {
 		const preferences: PersistedModelPreferences = {
 			modelSelections: { code: alternateModel },

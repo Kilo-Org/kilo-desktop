@@ -102,6 +102,7 @@ export class FakeKiloServer {
 		password: "secret",
 		version: "7.8.17",
 		globalDirectory: "/kilo/runtime",
+		gatewayOrigin: "https://api.kilo.ai",
 	};
 	readonly chats = new Map<string, FakeChat>();
 	readonly requests: RecordedRequest[] = [];

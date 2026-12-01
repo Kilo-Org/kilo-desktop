@@ -332,7 +332,7 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		await expect(client.confirm("attempt-confirm")).resolves.toEqual(projection);
 		expect(
 			seen.find((entry) => entry.url.startsWith("/provider/kilo/oauth/confirm")),
-		).toMatchObject({ method: "POST", body: { method: 0, attemptID: "attempt-confirm" } });
+		).toMatchObject({ method: "POST", body: { attemptID: "attempt-confirm" } });
 	});
 
 	it("does not trust a callback body that is not the managed projection", async () => {

@@ -141,7 +141,7 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 				{
 					method: "POST",
 					headers: { Authorization: authorization, "Content-Type": "application/json" },
-					body: JSON.stringify({ method: DEVICE_METHOD, attemptID }),
+					body: JSON.stringify({ attemptID }),
 					signal: AbortSignal.timeout(30_000),
 				},
 			);

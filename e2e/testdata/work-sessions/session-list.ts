@@ -46,6 +46,7 @@ export const sessionListData = {
 		bulkDeleteDialogTestId: "session-bulk-delete-dialog",
 		bulkDeleteCancelTestId: "session-bulk-delete-cancel",
 		menuRestoreTestId: "session-menu-restore",
+		newSessionPageTestId: "workbench-launcher",
 		selectionHintTestId: "session-list-selection-hint",
 		bulkArchiveTestId: "session-bulk-archive",
 		breadcrumbTestId: "session-breadcrumb",
@@ -67,6 +68,12 @@ export const sessionListData = {
 	},
 	/** The filter's own accessible name, which has no test id of its own. */
 	workspaceFilterLabel: "Filter by workspace",
+	/** The filter trigger's label while it is focused on no workspace. */
+	allWorkspacesLabel: "All workspaces",
+	/** What the search dialog says when a query matches nothing, in any scope. */
+	searchNoResultsMessage: "No results.",
+	/** The row glyph's accessible name while its chat is working. */
+	workingStatusLabel: "Working",
 	/** Scripts, combining marks, an emoji and a tail the row has to truncate. */
 	awkwardTitle: "Ünïcode — 作業セッション 🚀 with a long trailing title the row has to truncate",
 } as const;

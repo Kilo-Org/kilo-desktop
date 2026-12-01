@@ -6,10 +6,12 @@ import {
 	expectElementToBeVisible,
 	expectElementToContainText,
 	expectElementToHaveAttribute,
+	expectElementToHaveCount,
 	expectElementToHaveText,
 	fill,
 	focus,
 	getAttribute,
+	getLocator,
 	getLocatorByTestId,
 	getLocatorByText,
 	getLocatorCount,
@@ -76,6 +78,12 @@ export class SessionListPage {
 	private readonly bulkDeleteCancel = () => getLocatorByTestId(SESSION_LIST.bulkDeleteCancelTestId);
 	private readonly menuRestore = () => getLocatorByTestId(SESSION_LIST.menuRestoreTestId);
 	private readonly selectionHint = () => getLocatorByTestId(SESSION_LIST.selectionHintTestId);
+	private readonly exactRowTitle = (title: string) =>
+		this.rowTitles().getByText(title, { exact: true });
+	private readonly newSessionPage = () => getLocatorByTestId(SESSION_LIST.newSessionPageTestId);
+	private readonly openRow = () => this.activeRows().and(getLocator(`[data-active="true"]`));
+	private readonly workingGlyph = (title: string) =>
+		this.row(title).getByRole("status", { name: sessionListData.workingStatusLabel });
 
 	// --- Steps and assertions ---
 
@@ -117,13 +125,36 @@ export class SessionListPage {
 	 */
 	async removeSessions(ids: readonly string[]): Promise<void> {
 		for (const id of ids) {
-			await callDomainObject({
-				domainId: "kilo.work-sessions/work-sessions",
-				method: "remove",
-				input: { id },
-				caller: WORK_SESSIONS_CALLER,
-			});
+			try {
+				await callDomainObject({
+					domainId: "kilo.work-sessions/work-sessions",
+					method: "remove",
+					input: { id },
+					caller: WORK_SESSIONS_CALLER,
+				});
+			} catch (error) {
+				// A test that deletes through the UI has already removed it.
+				if (!String(error).includes("NOT_FOUND")) throw error;
+			}
 		}
+	}
+
+	/**
+	 * Names the open session (test setup) and returns its id. A chat whose
+	 * reply never finishes never gets a title from Kilo, so the row would
+	 * otherwise keep a timestamped default no test can predict.
+	 */
+	async nameOpenSession(title: string): Promise<string> {
+		const id = await getAttribute(this.openRow(), "data-session-id");
+		if (!id) throw new Error("No session is open.");
+		await callDomainObject({
+			domainId: "kilo.work-sessions/work-sessions",
+			method: "rename",
+			input: { id, title },
+			caller: WORK_SESSIONS_CALLER,
+		});
+		await this.verifyListed(title);
+		return id;
 	}
 
 	/**
@@ -431,6 +462,44 @@ export class SessionListPage {
 		await expectElementToBeHidden(this.activeRow(title), {
 			message: "An archived session should leave the active list",
 		});
+	}
+
+	/** How many listed rows carry exactly this title, for titles two sessions share. */
+	async verifyRowsTitled(title: string, count: number): Promise<void> {
+		await expectElementToHaveCount(this.exactRowTitle(title), count, {
+			message: `${count} rows should be titled "${title}"`,
+		});
+	}
+
+	/** With no session left to show, the main area goes back to the New Session page. */
+	async verifyNewSessionPageShown(): Promise<void> {
+		await expectElementToBeVisible(
+			this.newSessionPage(),
+			"The New Session page should show once no session is open",
+		);
+	}
+
+	/** The selection menu's Archive entry, which names how many it would archive. */
+	async verifyBulkArchiveOffers(label: string): Promise<void> {
+		await expectElementToContainText(this.bulkArchive(), label, {
+			message: `The selection menu should offer to archive ${label}`,
+		});
+	}
+
+	async verifyBulkRestoreOffers(label: string): Promise<void> {
+		await expectElementToContainText(this.bulkRestore(), label, {
+			message: `The selection menu should offer to restore ${label}`,
+		});
+	}
+
+	/** The single row menu offers Archive for any session that is not archived yet. */
+	async verifyRowMenuOffersArchive(): Promise<void> {
+		await expectElementToBeVisible(this.menuArchive(), "The row menu should offer Archive");
+	}
+
+	/** The row shows the Working glyph while its chat has a turn in flight. */
+	async verifyWorking(title: string): Promise<void> {
+		await expectElementToBeVisible(this.workingGlyph(title), `${title} should show as working`);
 	}
 
 	/** Asks to delete the whole selection from its menu, leaving the dialog open. */

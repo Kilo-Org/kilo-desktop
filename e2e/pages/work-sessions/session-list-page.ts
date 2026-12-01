@@ -476,6 +476,19 @@ export class SessionListPage {
 		});
 	}
 
+	/**
+	 * The list is back at the top. Scroll position has no assertion in the
+	 * library, so this polls Playwright's, as the geometry assertion above
+	 * uses it: the reset runs in an effect after the new list renders.
+	 */
+	async verifyListScrolledToTop(): Promise<void> {
+		await expect
+			.poll(async () => this.inbox().evaluate((element) => element.scrollTop), {
+				message: "Changing the view should scroll the list back to the top",
+			})
+			.toBe(0);
+	}
+
 	/** The hint reads "<n> selected · Esc to clear" while a selection stands. */
 	async verifySelectionHintCount(count: number): Promise<void> {
 		await expectElementToContainText(this.selectionHint(), `${count} selected`, {

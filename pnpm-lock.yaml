@@ -288,8 +288,8 @@ importers:
         specifier: workspace:*
         version: link:plugins/chat/opencode-sdk-compat
       '@oxlint/plugins':
-        specifier: ^1.93.0
-        version: 1.94.0
+        specifier: ^1.96.0
+        version: 1.96.0
       '@types/node':
         specifier: ^26.0.0
         version: 26.6.6
@@ -973,8 +973,8 @@ importers:
   packages/oxlint-plugin:
     devDependencies:
       '@oxlint/plugins':
-        specifier: ^1.93.0
-        version: 1.94.0
+        specifier: ^1.96.0
+        version: 1.96.0
       '@types/node':
         specifier: ^26.0.0
         version: 26.6.6
@@ -4985,8 +4985,8 @@ packages:
     resolution: {integrity: sha512-HhD8kd3r6XpelZkhxhRty/po8V6yK1VV63Eq4kSsOS2IoHUywG3DV2EX+z/ZHw46aLI74Y6aA604NRiAqLKW9w==}
     engines: {node: ^12.22.0 || ^14.17.0 || >=16.0.0}
 
-  '@oxlint/plugins@1.94.0':
-    resolution: {integrity: sha512-YT6htikBOBQ00XDxZpRZLZ0anEDo7h9s4+YvjRU0/Ng/cLd0D6SZQ3tsms4g/GDer/z8UKlegC5iptEfyRXJcw==}
+  '@oxlint/plugins@1.96.0':
+    resolution: {integrity: sha512-BeFxs0TMVwJgHRbGGRsnTqgCgs3nst0VcCirPJAlxxezvJekrL321ZIpyQ5TwP3QomZtYzeL494gys/kmeM1ZQ==}
     engines: {node: ^12.22.0 || ^14.17.0 || >=16.0.0}
 
   '@parcel/watcher-android-arm64@2.6.0':
@@ -12242,7 +12242,7 @@ snapshots:
 
   '@oxlint/plugins@1.81.0': {}
 
-  '@oxlint/plugins@1.94.0': {}
+  '@oxlint/plugins@1.96.0': {}
 
   '@parcel/watcher-android-arm64@2.6.0':
     optional: true

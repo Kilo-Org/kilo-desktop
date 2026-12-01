@@ -119,6 +119,8 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 		initialState: INITIAL_ACCOUNT,
 		methods: {
 			signIn: () => service.signIn(),
+			reconnect: () => service.reconnect(),
+			confirmSignIn: () => service.confirmSignIn(),
 			cancelSignIn: () => service.cancelSignIn(),
 			signOut: () => service.signOut(),
 			refresh: () => service.refresh(),

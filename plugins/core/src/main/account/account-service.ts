@@ -1,5 +1,5 @@
 import type { AccountState, DeviceSignInState, KiloProfile } from "../../contracts";
-import type { ManagedAccountStatus } from "./managed-errors";
+import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
 import { ManagedRateLimited, ManagedSignOutFailed, SIGN_OUT_RETRY_MESSAGE } from "./managed-errors";
 
 /** The Kilo CLI's account API, reached through the running server. */
@@ -19,7 +19,12 @@ export interface KiloAccountClient {
 		readonly attemptID?: string | undefined;
 	}>;
 	/** Resolves once the person approves in the browser. */
-	callback(signal: AbortSignal, attemptID?: string): Promise<void>;
+	callback(
+		signal: AbortSignal,
+		attemptID?: string,
+	): Promise<ManagedReconnectProjection | undefined>;
+	/** Confirms the held managed attempt the person chose. */
+	confirm(attemptID: string): Promise<ManagedReconnectProjection>;
 	/** Cancels a managed attempt on the server; a legacy attempt has no id. */
 	cancel(attemptID: string): Promise<void>;
 	signOut(): Promise<void>;
@@ -41,6 +46,8 @@ export const INITIAL_ACCOUNT: AccountState = {
 	refreshing: false,
 	switchingOrganization: false,
 	signOutError: null,
+	managed: null,
+	managedWire: false,
 };
 
 /** The user-enterable code in the CLI's device sign-in instructions. */
@@ -99,6 +106,10 @@ export class AccountService {
 	#abort: AbortController | undefined;
 	/** The server-side attempt a managed authorize returned, so cancel can end it there. */
 	#attemptID: string | undefined;
+	/** A held managed attempt waiting for the person to confirm the account. */
+	#confirmation:
+		| { readonly attemptID: string; readonly resolve: (approved: boolean) => void }
+		| undefined;
 	#signingIn: Promise<{ signedIn: boolean }> | undefined;
 
 	constructor(options: AccountServiceOptions) {
@@ -119,7 +130,9 @@ export class AccountService {
 		}
 		this.#set({
 			connection,
-			...(connection === "connected" ? {} : { organizationError: null }),
+			...(connection === "connected"
+				? {}
+				: { organizationError: null, managed: null, managedWire: false }),
 		});
 		if (connection === "connected") void this.refresh();
 	}
@@ -138,6 +151,35 @@ export class AccountService {
 	signIn(): Promise<{ signedIn: boolean }> {
 		this.#signingIn ??= this.#runSignIn().finally(() => (this.#signingIn = undefined));
 		return this.#signingIn;
+	}
+
+	/**
+	 * The guided same-account move onto the managed wire. It is the ordinary
+	 * device flow: the CLI keeps a trusted same account and reports any account
+	 * choice or mismatch as a managed failure this host renders.
+	 */
+	reconnect(): Promise<{ signedIn: boolean }> {
+		return this.signIn();
+	}
+
+	/** Confirms the held managed attempt the person chose; ignores anything else. */
+	async confirmSignIn(): Promise<void> {
+		const pending = this.#confirmation;
+		const client = this.#options.client();
+		if (!pending || !client) return;
+		this.#confirmation = undefined;
+		try {
+			await client.confirm(pending.attemptID);
+			pending.resolve(true);
+		} catch (error) {
+			this.#set({
+				deviceSignIn: {
+					status: "error",
+					error: errorMessage(error, "Could not confirm the account"),
+				},
+			});
+			pending.resolve(false);
+		}
 	}
 
 	cancelSignIn(): void {
@@ -227,8 +269,20 @@ export class AccountService {
 					expiresIn: DEVICE_CODE_LIFETIME_SECONDS,
 				},
 			});
-			await client.callback(abort.signal, attemptID);
+			const projection = await client.callback(abort.signal, attemptID);
 			if (!current()) return { signedIn: false };
+			if (projection?.confirmationRequired) {
+				if (attemptID === undefined) {
+					throw new Error("Kilo did not name the sign-in to confirm.");
+				}
+				this.#set({
+					deviceSignIn: { status: "confirming", account: projection.account },
+				});
+				const approved = await new Promise<boolean>((resolve) => {
+					this.#confirmation = { attemptID, resolve };
+				});
+				if (!current() || !approved) return { signedIn: false };
+			}
 			// Approval happens in the browser; bring the person back to see it finish.
 			this.#options.focusApp();
 			this.#set({ deviceSignIn: { status: "finishing" } });
@@ -253,6 +307,8 @@ export class AccountService {
 			}
 			return { signedIn: false };
 		} finally {
+			this.#confirmation?.resolve(false);
+			this.#confirmation = undefined;
 			if (this.#attempt === attempt) this.#attemptID = undefined;
 			if (this.#abort === abort) this.#abort = undefined;
 		}
@@ -260,6 +316,8 @@ export class AccountService {
 
 	#abandonSignIn(): void {
 		this.#attempt += 1;
+		this.#confirmation?.resolve(false);
+		this.#confirmation = undefined;
 		this.#abort?.abort();
 		this.#abort = undefined;
 		if (this.#state.deviceSignIn.status !== "idle") this.#set({ deviceSignIn: IDLE });
@@ -277,7 +335,8 @@ export class AccountService {
 			return;
 		}
 		if (read !== this.#reads) return;
-		const managed = status.managed;
+		const managed = status.managed ?? null;
+		const managedWire = status.managedWire === true;
 		const pending = managed?.state === "failed" && managed.reason === "revocation_pending";
 		// Clear the retry notice only on a confirmed outcome; a durable fence survives restarts.
 		const signOutError = pending
@@ -286,7 +345,14 @@ export class AccountService {
 				? null
 				: (this.#state.signOutError ?? null);
 		if (!status.authenticated) {
-			this.#set({ signedIn: false, profile: null, profileError: null, signOutError });
+			this.#set({
+				signedIn: false,
+				profile: null,
+				profileError: null,
+				signOutError,
+				managed,
+				managedWire,
+			});
 			return;
 		}
 		let profile: KiloProfile;
@@ -299,11 +365,13 @@ export class AccountService {
 				profile: null,
 				profileError: errorMessage(error, "Could not load your Kilo account"),
 				signOutError,
+				managed,
+				managedWire,
 			});
 			return;
 		}
 		if (read !== this.#reads) return;
-		this.#set({ signedIn: true, profile, profileError: null, signOutError });
+		this.#set({ signedIn: true, profile, profileError: null, signOutError, managed, managedWire });
 	}
 
 	#set(patch: Partial<AccountState>): void {

@@ -114,6 +114,94 @@ describe("Kilo account panel", () => {
 			.toHaveTextContent("Too many sign-in attempts. Try again in 42 seconds.");
 	});
 
+	it("asks the person to confirm the exact account the CLI held", async () => {
+		const { methods } = await openAccountPanel({
+			account: {
+				...SIGNED_OUT,
+				deviceSignIn: {
+					status: "confirming",
+					account: { email: "ada@example.com", name: "Ada Lovelace" },
+				},
+			},
+		});
+
+		await expect
+			.element(page.getByTestId("kilo-account-confirm-account"))
+			.toHaveTextContent("Ada Lovelace · ada@example.com");
+		await page.getByTestId("kilo-account-confirm").click();
+		await vi.waitFor(() => expect(methods.confirmSignIn).toHaveBeenCalledOnce());
+
+		await page.getByTestId("kilo-account-confirm-cancel").click();
+		await vi.waitFor(() => expect(methods.cancelSignIn).toHaveBeenCalled());
+	});
+
+	it("offers Reconnect Kilo to an existing legacy signed-in account", async () => {
+		const { methods } = await openAccountPanel({
+			account: { ...SIGNED_IN, managed: null, managedWire: false },
+		});
+
+		await expect.element(page.getByTestId("account-kilo-reconnect")).toBeVisible();
+		await page.getByTestId("account-kilo-reconnect").click();
+
+		await vi.waitFor(() => expect(methods.reconnect).toHaveBeenCalledOnce());
+	});
+
+	it("does not offer a reconnect once the account is on the managed wire", async () => {
+		await openAccountPanel({
+			account: {
+				...SIGNED_IN,
+				managed: { state: "signed_in", displayName: "Ada Lovelace" },
+				managedWire: true,
+			},
+		});
+
+		await expect
+			.element(page.getByTestId("account-kilo-email"))
+			.toHaveTextContent("Signed in as ada@example.com");
+		await expect.element(page.getByTestId("account-kilo-reconnect")).not.toBeInTheDocument();
+	});
+
+	it("keeps a known account mismatch failed instead of offering a reconnect", async () => {
+		await openAccountPanel({
+			account: {
+				...SIGNED_OUT,
+				managed: { state: "failed", reason: "account_mismatch" },
+			},
+		});
+
+		await expect
+			.element(page.getByTestId("account-kilo-status"))
+			.toHaveTextContent("This device was using a different Kilo account.");
+		await expect.element(page.getByTestId("account-kilo-managed-mismatch")).toBeVisible();
+		await expect.element(page.getByTestId("account-kilo-reconnect")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("account-kilo-sign-in")).not.toBeInTheDocument();
+	});
+
+	it("says when a Kilo sign-in is already in progress", async () => {
+		await openAccountPanel({
+			account: {
+				...SIGNED_OUT,
+				managed: { state: "failed", reason: "sign_in_in_progress" },
+			},
+		});
+
+		await expect
+			.element(page.getByTestId("account-kilo-status"))
+			.toHaveTextContent("A Kilo sign-in is already in progress.");
+		await expect.element(page.getByTestId("account-kilo-sign-in")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("account-kilo-reconnect")).not.toBeInTheDocument();
+	});
+
+	it("leaves a legacy or untrusted managed shape on the ordinary sign-in row", async () => {
+		await openAccountPanel({ account: { ...SIGNED_OUT, managed: null } });
+
+		await expect
+			.element(page.getByTestId("account-kilo-status"))
+			.toHaveTextContent("Not signed in.");
+		await expect.element(page.getByTestId("account-kilo-sign-in")).toBeEnabled();
+		await expect.element(page.getByTestId("account-kilo-reconnect")).not.toBeInTheDocument();
+	});
+
 	it("shows the signed-in account's balance, organization and Kilo Pass", async () => {
 		const { methods, openExternal } = await openAccountPanel({ account: SIGNED_IN });
 

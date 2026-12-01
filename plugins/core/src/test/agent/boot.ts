@@ -95,6 +95,8 @@ function accountState(signedIn: boolean): AccountState {
 		refreshing: false,
 		switchingOrganization: false,
 		signOutError: null,
+		managed: null,
+		managedWire: false,
 	};
 }
 
@@ -159,6 +161,8 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 				initialState: accountState(options.signedIn ?? true),
 				methods: {
 					signIn: async () => ({ signedIn: true }),
+					reconnect: async () => ({ signedIn: true }),
+					confirmSignIn: () => undefined,
 					cancelSignIn: () => undefined,
 					signOut: () => undefined,
 					refresh: () => undefined,

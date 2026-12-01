@@ -46,6 +46,7 @@ export function useDeviceAuthCountdown(deviceAuth: DeviceSignInState): number {
 export function DeviceAuthPanel({
 	deviceAuth,
 	onCancel,
+	onConfirm,
 	onRetry,
 	onOpenBrowser,
 	onCopy,
@@ -53,6 +54,7 @@ export function DeviceAuthPanel({
 }: {
 	deviceAuth: DeviceSignInState;
 	onCancel: () => void;
+	onConfirm: () => void;
 	onRetry: () => void;
 	onOpenBrowser: (url: string) => void;
 	onCopy: (text: string) => void;
@@ -133,6 +135,42 @@ export function DeviceAuthPanel({
 				>
 					<Spinner className="text-primary-ink size-4" />
 					<span>Finishing connection…</span>
+				</div>
+			</Panel>
+		);
+	}
+
+	if (deviceAuth.status === "confirming") {
+		const account = deviceAuth.account;
+		return (
+			<Panel state="confirming" embedded={embedded}>
+				<div className={cn("flex flex-col gap-3", !embedded && "p-4")}>
+					<div className="flex flex-col gap-1">
+						<p className="text-sm font-medium">Confirm this Kilo account</p>
+						<p className="text-muted-foreground text-sm">
+							Reconnect Kilo with the account you approved. This device keeps that account from now
+							on.
+						</p>
+						{account ? (
+							<p className="text-sm break-words" data-qa-id="kilo-account-confirm-account">
+								{account.name ? `${account.name} · ${account.email}` : account.email}
+							</p>
+						) : null}
+					</div>
+					<div className="flex items-center gap-2">
+						<Button type="button" size="sm" onClick={onConfirm} data-qa-id="kilo-account-confirm">
+							Reconnect
+						</Button>
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							onClick={onCancel}
+							data-qa-id="kilo-account-confirm-cancel"
+						>
+							Cancel
+						</Button>
+					</div>
 				</div>
 			</Panel>
 		);

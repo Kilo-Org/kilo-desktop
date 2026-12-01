@@ -63,6 +63,7 @@ export function SignInStep({
 			<DeviceAuthPanel
 				deviceAuth={auth.deviceSignIn}
 				onCancel={auth.cancelSignIn}
+				onConfirm={auth.confirmSignIn}
 				onRetry={auth.signIn}
 				onOpenBrowser={auth.openExternal}
 				onCopy={onCopy}

@@ -5,7 +5,11 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { ServerConnection } from "../../contracts";
 import { createKiloAccountClient } from "./kilo-client";
-import { ManagedRateLimited, ManagedSignOutFailed } from "./managed-errors";
+import {
+	ManagedRateLimited,
+	ManagedSignInInProgress,
+	ManagedSignOutFailed,
+} from "./managed-errors";
 
 interface Failure {
 	readonly status: number;
@@ -15,6 +19,8 @@ interface Failure {
 
 interface Failures {
 	readonly authorize?: Failure;
+	readonly callback?: Failure;
+	readonly confirm?: Failure;
 	readonly signOut?: Failure;
 }
 
@@ -31,6 +37,8 @@ async function listen(
 	seen: Seen[],
 	authorizeBody: unknown,
 	failures: Failures = {},
+	authStatus: unknown = { authenticated: false },
+	callbackBody: unknown = true,
 ): Promise<ServerConnection> {
 	server = createServer(async (request: IncomingMessage, response) => {
 		const chunks: Buffer[] = [];
@@ -47,9 +55,13 @@ async function listen(
 		const failure =
 			path === "/provider/kilo/oauth/authorize"
 				? failures.authorize
-				: path.startsWith("/auth/")
-					? failures.signOut
-					: undefined;
+				: path === "/provider/kilo/oauth/callback"
+					? failures.callback
+					: path === "/provider/kilo/oauth/confirm"
+						? failures.confirm
+						: path.startsWith("/auth/")
+							? failures.signOut
+							: undefined;
 		if (failure) {
 			response.statusCode = failure.status;
 			for (const [key, value] of Object.entries(failure.headers ?? {}))
@@ -57,7 +69,9 @@ async function listen(
 			response.end(JSON.stringify(failure.body));
 		} else if (path === "/provider/kilo/oauth/authorize")
 			response.end(JSON.stringify(authorizeBody));
-		else if (path === "/provider/kilo/oauth/callback") response.end("true");
+		else if (path === "/provider/kilo/oauth/callback") response.end(JSON.stringify(callbackBody));
+		else if (path === "/provider/kilo/oauth/confirm") response.end(JSON.stringify(callbackBody));
+		else if (path === "/kilo/auth-status") response.end(JSON.stringify(authStatus));
 		else if (path === "/provider/kilo/oauth" && request.method === "DELETE") response.end("true");
 		else if (path.startsWith("/auth/") && request.method === "DELETE") response.end("true");
 		else {
@@ -245,6 +259,156 @@ describe("the Kilo account client's managed attempt bridge", () => {
 			),
 		);
 		await expect(other.authorize()).rejects.not.toBeInstanceOf(ManagedRateLimited);
+	});
+
+	it("accepts the CLI's sign_in_in_progress reason and rejects the old misspelling", async () => {
+		const seen: Seen[] = [];
+		const client = createKiloAccountClient(
+			await listen(
+				seen,
+				{},
+				{},
+				{
+					authenticated: false,
+					uts: { state: "failed", reason: "sign_in_in_progress" },
+				},
+			),
+		);
+		await expect(client.authStatus()).resolves.toEqual({
+			authenticated: false,
+			managedWire: true,
+			managed: { state: "failed", reason: "sign_in_in_progress" },
+		});
+
+		const old = createKiloAccountClient(
+			await listen(
+				seen,
+				{},
+				{},
+				{
+					authenticated: false,
+					uts: { state: "failed", reason: "sign_in_progress" },
+				},
+			),
+		);
+		await expect(old.authStatus()).resolves.toEqual({ authenticated: false, managedWire: true });
+	});
+
+	it("keeps a managed account mismatch as a typed failure", async () => {
+		const client = createKiloAccountClient(
+			await listen(
+				[],
+				{},
+				{},
+				{ authenticated: false, uts: { state: "failed", reason: "account_mismatch" } },
+			),
+		);
+		await expect(client.authStatus()).resolves.toMatchObject({
+			managed: { state: "failed", reason: "account_mismatch" },
+		});
+	});
+
+	it("returns the held account projection and confirms that exact attempt", async () => {
+		const projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		const seen: Seen[] = [];
+		const client = createKiloAccountClient(
+			await listen(
+				seen,
+				{ url: "https://app.kilo.ai/device", instructions: "", attemptID: "attempt-confirm" },
+				{},
+				undefined,
+				projection,
+			),
+		);
+
+		const { attemptID } = await client.authorize();
+		await expect(client.callback(new AbortController().signal, attemptID)).resolves.toEqual(
+			projection,
+		);
+		await expect(client.confirm("attempt-confirm")).resolves.toEqual(projection);
+		expect(
+			seen.find((entry) => entry.url.startsWith("/provider/kilo/oauth/confirm")),
+		).toMatchObject({ method: "POST", body: { method: 0, attemptID: "attempt-confirm" } });
+	});
+
+	it("does not trust a callback body that is not the managed projection", async () => {
+		const seen: Seen[] = [];
+		const client = createKiloAccountClient(
+			await listen(
+				seen,
+				{ url: "https://app.kilo.ai/device", instructions: "", attemptID: "attempt-bad" },
+				{},
+				undefined,
+				{ displayName: 7 },
+			),
+		);
+
+		await expect(
+			client.callback(new AbortController().signal, "attempt-bad"),
+		).resolves.toBeUndefined();
+	});
+
+	it("reports a known account mismatch instead of completing", async () => {
+		const seen: Seen[] = [];
+		const client = createKiloAccountClient(
+			await listen(
+				seen,
+				{},
+				{ callback: { status: 409, body: { error: "account_mismatch" } } },
+				undefined,
+				true,
+			),
+		);
+
+		await expect(client.callback(new AbortController().signal, "attempt-mismatch")).rejects.toThrow(
+			"That is a different Kilo account. This device stays disconnected.",
+		);
+	});
+
+	it("reports a confirmation the CLI no longer accepts", async () => {
+		const seen: Seen[] = [];
+		const client = createKiloAccountClient(
+			await listen(
+				seen,
+				{},
+				{ confirm: { status: 409, body: { error: "account_busy" } } },
+				undefined,
+				true,
+			),
+		);
+
+		await expect(client.confirm("attempt-stale")).rejects.toThrow(
+			"That sign-in is no longer available. Start again.",
+		);
+	});
+
+	it("turns a concurrent managed sign-in into its own message", async () => {
+		const seen: Seen[] = [];
+		const client = createKiloAccountClient(
+			await listen(
+				seen,
+				{},
+				{ authorize: { status: 409, body: { error: "sign_in_in_progress" } } },
+			),
+		);
+
+		const failure = await client.authorize().catch((error: unknown) => error);
+
+		expect(failure).toBeInstanceOf(ManagedSignInInProgress);
+		expect((failure as Error).message).toBe("A Kilo sign-in is already in progress.");
+	});
+
+	it("leaves the old sign_in_progress authorize reason generic", async () => {
+		const seen: Seen[] = [];
+		const client = createKiloAccountClient(
+			await listen(seen, {}, { authorize: { status: 409, body: { error: "sign_in_progress" } } }),
+		);
+
+		await expect(client.authorize()).rejects.not.toBeInstanceOf(ManagedSignInInProgress);
 	});
 
 	it("reports a managed sign-out that did not finish", async () => {

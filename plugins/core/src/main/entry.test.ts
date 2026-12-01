@@ -44,7 +44,12 @@ const signedInAccount: KiloAccountClient = {
 	authStatus: async () => ({ authenticated: true }),
 	profile: async () => PROFILE,
 	authorize: async () => ({ url: "https://app.kilo.ai/device" }),
-	callback: async () => {},
+	callback: async () => undefined,
+	confirm: async () => ({
+		displayName: "Ada Lovelace",
+		account: { email: "ada@example.com", name: "Ada Lovelace" },
+		confirmationRequired: false,
+	}),
 	cancel: async () => {},
 	signOut: async () => {},
 	setOrganization: async () => {},

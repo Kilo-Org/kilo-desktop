@@ -16,8 +16,6 @@ function statusOf(error: unknown): number | undefined {
 const KILO_PROVIDER = "kilo";
 /** Kilo's device sign-in method for its own provider. */
 const DEVICE_METHOD = 0;
-/** How Kilo reports a catalog it refused to list for the stored credentials. */
-const REFUSED = new Set(["unauthorized", "unauthenticated"]);
 
 /** The account API of a running Kilo server, through its SDK. */
 export function createKiloAccountClient(connection: ServerConnection): KiloAccountClient {
@@ -45,14 +43,6 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 					throw new KiloUnauthorizedError(errorMessage(error, "Unauthorized"));
 				throw error;
 			}
-		},
-		// The catalog is read for the same directory as the profile, so another
-		// worktree's refusal can't stand in for this account's.
-		async catalogRefusesSignIn() {
-			const { data } = await client.provider.list({ directory }, options);
-			return data.failures.some(
-				(failure) => failure.providerID === KILO_PROVIDER && REFUSED.has(failure.kind),
-			);
 		},
 		async authorize() {
 			const { data } = await client.provider.oauth.authorize(

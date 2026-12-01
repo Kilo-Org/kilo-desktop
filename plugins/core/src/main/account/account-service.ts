@@ -12,16 +12,9 @@ export interface KiloAccountClient {
 	authStatus(): Promise<{ readonly authenticated: boolean; readonly oauth?: boolean }>;
 	/**
 	 * Rejects with `KiloUnauthorizedError` when the server answers 401: for a
-	 * sign-in, that Kilo refuses it (servers with Kilo-Org/kilocode#16564); for
-	 * credentials that are not a sign-in, always.
+	 * sign-in, that Kilo refuses it; for credentials that are not a sign-in, always.
 	 */
 	profile(): Promise<KiloProfile>;
-	/**
-	 * Whether Kilo's model catalog, for this account's directory, records that it
-	 * refuses the stored credentials. Servers before Kilo-Org/kilocode#16564
-	 * report a refused sign-in this way instead of a profile 401.
-	 */
-	catalogRefusesSignIn(): Promise<boolean>;
 	/** Starts device sign-in; the server opens the browser itself. */
 	authorize(): Promise<{ readonly url: string; readonly instructions?: string | undefined }>;
 	/** Resolves once the person approves in the browser. */
@@ -96,12 +89,10 @@ export interface AccountServiceOptions {
  * until the server goes away).
  *
  * `authStatus` only says credentials are stored, so a failed profile read is
- * checked further: a 401 for a device sign-in means Kilo refuses the
- * credentials (servers with Kilo-Org/kilocode#16564), and so does the model
- * catalog of servers that report a refusal as an ordinary failure. Refused
- * credentials are removed, the account reading signed out with
- * `signInExpired`, which the next successful read clears. A failure that
- * neither signal confirms stays a `profileError` the person can retry.
+ * checked further: only a 401 for a device sign-in means Kilo refuses the
+ * credentials. They are then removed, the account reading signed out with
+ * `signInExpired`, which the next successful read clears. Any other failure
+ * stays a `profileError` the person can retry.
  * Mid-session the profile is not read again, so a chat request Kilo refuses
  * for the same reason (`signInRefused`) takes the same way out, after the
  * server reloads and the sign-in still fails: another Kilo app may already
@@ -294,7 +285,7 @@ export class AccountService {
 			this.#set({ signedIn: true, profile, profileError: null, signInExpired: false });
 		} catch (error) {
 			const refusedProfile = error instanceof KiloUnauthorizedError && status.oauth === true;
-			if (this.#refused(refusedProfile) || (await this.#catalogRefuses(client))) {
+			if (this.#refused(refusedProfile)) {
 				await this.#signOutRefused(client);
 				return;
 			}
@@ -315,16 +306,6 @@ export class AccountService {
 	 */
 	#refused(refusedProfile: boolean): boolean {
 		return refusedProfile && !this.#signInInProgress();
-	}
-
-	/**
-	 * Servers before Kilo-Org/kilocode#16564 answer a refused sign-in's profile
-	 * with an ordinary failure; their model catalog is what records that Kilo
-	 * refused the credentials. Only consulted after a failed profile read.
-	 */
-	async #catalogRefuses(client: KiloAccountClient): Promise<boolean> {
-		if (this.#signInInProgress()) return false;
-		return client.catalogRefusesSignIn().catch(() => false);
 	}
 
 	#signInInProgress(): boolean {

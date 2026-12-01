@@ -67,15 +67,10 @@ class FakeKiloAccount implements KiloAccountClient {
 	authenticated = false;
 	/** A device sign-in (OAuth), or an API key. */
 	credential: "oauth" | "api" = "oauth";
-	/** Kilo's model catalog records that it refuses the stored sign-in (older servers). */
-	refused = false;
 	profileResult: KiloProfile | Error = PROFILE;
 	readonly disposed = vi.fn(async () => {});
 	/** Profile reads so far; the recheck makes one after the reload. */
 	profileCalls = 0;
-	async catalogRefusesSignIn() {
-		return this.authenticated && this.refused;
-	}
 	readonly organizations: (string | null)[] = [];
 	#approve: (() => void) | undefined;
 	#reject: ((error: Error) => void) | undefined;
@@ -400,20 +395,7 @@ describe("the Kilo account", () => {
 		expect(account.authenticated).toBe(true);
 	});
 
-	it("signs out on an older Kilo server, which reports the refusal only through its catalog", async () => {
-		const account = new FakeKiloAccount();
-		account.authenticated = true;
-		account.refused = true;
-		account.profileResult = new Error("Bad Request");
-		const { kernel } = await boot({ account });
-
-		await vi.waitFor(() =>
-			expect(accountOf(kernel).getState()).toMatchObject({ signedIn: false, signInExpired: true }),
-		);
-		expect(account.authenticated).toBe(false);
-	});
-
-	it("keeps the sign-in when the profile failed and the catalog records no refusal", async () => {
+	it("keeps the sign-in when the profile failed but did not answer 401", async () => {
 		const account = new FakeKiloAccount();
 		account.authenticated = true;
 		account.profileResult = new Error("Kilo API unavailable");

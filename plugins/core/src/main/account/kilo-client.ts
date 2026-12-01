@@ -51,7 +51,9 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			// A managed attempt echoes its id in the callback body; the generated SDK body
 			// has no room for it, so this one request goes over the same loopback channel.
 			const response = await fetch(
-				endpoint(`/provider/${KILO_PROVIDER}/oauth/callback?directory=${encodeURIComponent(directory)}`),
+				endpoint(
+					`/provider/${KILO_PROVIDER}/oauth/callback?directory=${encodeURIComponent(directory)}`,
+				),
 				{
 					method: "POST",
 					headers: { Authorization: authorization, "Content-Type": "application/json" },

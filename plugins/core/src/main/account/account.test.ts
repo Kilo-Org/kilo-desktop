@@ -466,7 +466,11 @@ describe("signing in to Kilo", () => {
 			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("initiating"),
 		);
 		await accountOf(kernel).methods.cancelSignIn(undefined);
-		release({ url: "https://app.kilo.ai/device", instructions: "code: ABCD-1234", attemptID: "attempt-late" });
+		release({
+			url: "https://app.kilo.ai/device",
+			instructions: "code: ABCD-1234",
+			attemptID: "attempt-late",
+		});
 
 		await expect(signingIn).resolves.toEqual({ signedIn: false });
 		await vi.waitFor(() => expect(account.cancelled).toEqual(["attempt-late"]));

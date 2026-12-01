@@ -56,7 +56,11 @@ describe("the Kilo account client's managed attempt bridge", () => {
 	it("returns no attempt id when the server does not send one", async () => {
 		const seen: Seen[] = [];
 		const client = createKiloAccountClient(
-			await listen(seen, { url: "https://app.kilo.ai/device", method: "auto", instructions: "code: ABCD-1234" }),
+			await listen(seen, {
+				url: "https://app.kilo.ai/device",
+				method: "auto",
+				instructions: "code: ABCD-1234",
+			}),
 		);
 
 		await expect(client.authorize()).resolves.toEqual({
@@ -68,12 +72,22 @@ describe("the Kilo account client's managed attempt bridge", () => {
 	it("returns the attempt id the server sends and ignores a non-string one", async () => {
 		const seen: Seen[] = [];
 		const client = createKiloAccountClient(
-			await listen(seen, { url: "https://app.kilo.ai/device", method: "auto", instructions: "", attemptID: "attempt-1" }),
+			await listen(seen, {
+				url: "https://app.kilo.ai/device",
+				method: "auto",
+				instructions: "",
+				attemptID: "attempt-1",
+			}),
 		);
 		await expect(client.authorize()).resolves.toMatchObject({ attemptID: "attempt-1" });
 
 		const other = createKiloAccountClient(
-			await listen([], { url: "https://app.kilo.ai/device", method: "auto", instructions: "", attemptID: 7 }),
+			await listen([], {
+				url: "https://app.kilo.ai/device",
+				method: "auto",
+				instructions: "",
+				attemptID: 7,
+			}),
 		);
 		await expect(other.authorize()).resolves.not.toHaveProperty("attemptID");
 	});

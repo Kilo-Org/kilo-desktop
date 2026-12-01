@@ -12,11 +12,15 @@ export interface KiloAccountClient {
 	authStatus(): Promise<{ readonly authenticated: boolean; readonly oauth?: boolean }>;
 	/**
 	 * Rejects with `KiloUnauthorizedError` when the server answers 401: for a
-	 * sign-in, that Kilo refuses it (newer servers); for credentials that are
-	 * not a sign-in, always.
+	 * sign-in, that Kilo refuses it (servers with Kilo-Org/kilocode#16564); for
+	 * credentials that are not a sign-in, always.
 	 */
 	profile(): Promise<KiloProfile>;
-	/** Whether Kilo's model catalog records that it refuses the stored credentials. */
+	/**
+	 * Whether Kilo's model catalog, for this account's directory, records that it
+	 * refuses the stored credentials. Servers before Kilo-Org/kilocode#16564
+	 * report a refused sign-in this way instead of a profile 401.
+	 */
 	catalogRefusesSignIn(): Promise<boolean>;
 	/** Starts device sign-in; the server opens the browser itself. */
 	authorize(): Promise<{ readonly url: string; readonly instructions?: string | undefined }>;
@@ -92,10 +96,12 @@ export interface AccountServiceOptions {
  * until the server goes away).
  *
  * `authStatus` only says credentials are stored, so a failed profile read is
- * checked further (a 401 for a device sign-in, or older servers' catalog
- * failure): if Kilo refuses the credentials they are removed and the
- * account reads signed out with `signInExpired`, which the next successful
- * read clears. Any other failure stays a `profileError` the person can retry.
+ * checked further: a 401 for a device sign-in means Kilo refuses the
+ * credentials (servers with Kilo-Org/kilocode#16564), and so does the model
+ * catalog of servers that report a refusal as an ordinary failure. Refused
+ * credentials are removed, the account reading signed out with
+ * `signInExpired`, which the next successful read clears. A failure that
+ * neither signal confirms stays a `profileError` the person can retry.
  * Mid-session the profile is not read again, so a chat request Kilo refuses
  * for the same reason (`signInRefused`) takes the same way out, after the
  * server reloads and the sign-in still fails: another Kilo app may already
@@ -160,15 +166,24 @@ export class AccountService {
 	 */
 	async #recheckRefused(client: KiloAccountClient): Promise<void> {
 		await client.dispose().catch(() => undefined);
+		let status: Awaited<ReturnType<KiloAccountClient["authStatus"]>>;
 		try {
-			if ((await client.authStatus()).authenticated !== true) {
-				this.#set({ signedIn: false, profile: null, profileError: null });
-				return;
-			}
+			status = await client.authStatus();
+		} catch {
+			return;
+		}
+		if (status.authenticated !== true) {
+			this.#set({ signedIn: false, profile: null, profileError: null });
+			return;
+		}
+		try {
 			const profile = await client.profile();
 			this.#set({ signedIn: true, profile, profileError: null, signInExpired: false });
-		} catch {
-			if (!this.#signInInProgress()) await this.#signOutRefused(client);
+		} catch (error) {
+			// Only Kilo refusing the sign-in takes it away; a server still coming back up does not.
+			if (error instanceof KiloUnauthorizedError && !this.#signInInProgress()) {
+				await this.#signOutRefused(client);
+			}
 		}
 	}
 
@@ -279,7 +294,7 @@ export class AccountService {
 			this.#set({ signedIn: true, profile, profileError: null, signInExpired: false });
 		} catch (error) {
 			const refusedProfile = error instanceof KiloUnauthorizedError && status.oauth === true;
-			if (await this.#refused(client, refusedProfile)) {
+			if (this.#refused(refusedProfile) || (await this.#catalogRefuses(client))) {
 				await this.#signOutRefused(client);
 				return;
 			}
@@ -295,12 +310,21 @@ export class AccountService {
 	 * Whether a failed profile read means Kilo refuses the credentials, not a
 	 * passing failure. Not while a device sign-in may be storing new ones: the
 	 * refused credentials are about to be replaced, and removing them could
-	 * remove the new ones. Servers that answer a refused sign-in's profile
-	 * with 401 say so directly; older ones only through the model catalog.
+	 * remove the new ones. A profile 401 for a device sign-in is the one signal
+	 * that says Kilo refused it; any other failure is passing, and nothing is removed.
 	 */
-	async #refused(client: KiloAccountClient, refusedProfile: boolean): Promise<boolean> {
+	#refused(refusedProfile: boolean): boolean {
+		return refusedProfile && !this.#signInInProgress();
+	}
+
+	/**
+	 * Servers before Kilo-Org/kilocode#16564 answer a refused sign-in's profile
+	 * with an ordinary failure; their model catalog is what records that Kilo
+	 * refused the credentials. Only consulted after a failed profile read.
+	 */
+	async #catalogRefuses(client: KiloAccountClient): Promise<boolean> {
 		if (this.#signInInProgress()) return false;
-		return refusedProfile || client.catalogRefusesSignIn().catch(() => false);
+		return client.catalogRefusesSignIn().catch(() => false);
 	}
 
 	#signInInProgress(): boolean {

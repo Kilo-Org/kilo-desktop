@@ -33,6 +33,8 @@ export const chatErrorSchema = z.object({
 	status: z.number().optional(),
 	/** The error code in that request's response body, e.g. a Kilo Gateway code. */
 	code: z.string().optional(),
+	/** The URL that request was made to, e.g. the Kilo Gateway when it refused the sign-in. */
+	url: z.string().optional(),
 });
 export type ChatError = z.output<typeof chatErrorSchema>;
 

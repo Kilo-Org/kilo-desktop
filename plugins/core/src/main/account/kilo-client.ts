@@ -46,9 +46,8 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 				throw error;
 			}
 		},
-		// For servers whose profile route reports every failure alike: the model catalog keeps
-		// why it failed. Only an organisation's catalog does (a personal one falls back to the
-		// free models), and the catalog is only fetched again when the server reloads.
+		// The catalog is read for the same directory as the profile, so another
+		// worktree's refusal can't stand in for this account's.
 		async catalogRefusesSignIn() {
 			const { data } = await client.provider.list({ directory }, options);
 			return data.failures.some(

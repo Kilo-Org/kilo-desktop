@@ -218,5 +218,21 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 
 /** The Kilo Gateway's answer to a request made with a sign-in it no longer accepts. */
 function isSignInRefused(error: ChatError): boolean {
-	return error.status === 401 && error.code === "INVALID_TOKEN";
+	return (
+		error.status === 401 &&
+		error.code === "INVALID_TOKEN" &&
+		error.url !== undefined &&
+		gatewayHostOf(error.url) === KILO_GATEWAY_HOST
+	);
+}
+
+/** A 401 with Kilo's code can come from any provider; only the Gateway's means the sign-in is dead. */
+const KILO_GATEWAY_HOST = "api.kilo.ai";
+
+function gatewayHostOf(url: string): string | undefined {
+	try {
+		return new URL(url).hostname;
+	} catch {
+		return undefined;
+	}
 }

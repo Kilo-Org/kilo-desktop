@@ -127,11 +127,13 @@ function readError(value: unknown): ChatError | undefined {
 	const message = asString(data?.message) ?? asString(error?.message) ?? name;
 	const status = typeof data?.statusCode === "number" ? data.statusCode : undefined;
 	const code = responseCode(data?.responseBody);
+	const url = asString(asRecord(data?.metadata)?.url);
 	return {
 		name,
 		message,
 		...(status === undefined ? {} : { status }),
 		...(code === undefined ? {} : { code }),
+		...(url === undefined ? {} : { url }),
 	};
 }
 

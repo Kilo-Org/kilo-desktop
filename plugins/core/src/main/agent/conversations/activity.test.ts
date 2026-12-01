@@ -157,7 +157,7 @@ describe("applying Kilo events", () => {
 		expect(apply(chats, status("ses-1", "busy"))["ses-1"]?.activity.lastError).toBeUndefined();
 	});
 
-	it("keeps the HTTP status and Kilo error code of a turn's failed request", () => {
+	it("keeps the HTTP status, Kilo error code and request URL of a turn's failed request", () => {
 		let chats = apply({}, status("ses-1", "busy"));
 		chats = apply(chats, {
 			type: "session.error",
@@ -171,6 +171,7 @@ describe("applying Kilo events", () => {
 						isRetryable: false,
 						responseBody:
 							'{"error":{"code":"INVALID_TOKEN","message":"Your authentication token is invalid. Please sign in again."},"error_type":"authentication_required"}',
+						metadata: { url: "https://api.kilo.ai/api/gateway/v1/chat/completions" },
 					},
 				},
 			},
@@ -181,6 +182,7 @@ describe("applying Kilo events", () => {
 			message: "Your authentication token is invalid. Please sign in again.",
 			status: 401,
 			code: "INVALID_TOKEN",
+			url: "https://api.kilo.ai/api/gateway/v1/chat/completions",
 		});
 	});
 

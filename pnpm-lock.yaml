@@ -269,6 +269,7 @@ overrides:
 
 patchedDependencies:
   '@assistant-ui/react-opencode@0.2.17': b79bd5d829b572a34bfff2c26c9f399830f0b1a42c73f995792381ff2970b696
+  '@kilocode/sdk@7.8.40': 1c791b8e9a58193763283a24dd78791170ca7609b24a2601cdff52d97c7469cf
 
 importers:
 
@@ -1352,7 +1353,7 @@ importers:
         version: link:../../packages/ui
       '@kilocode/sdk':
         specifier: 7.8.40
-        version: 7.8.40
+        version: 7.8.40(patch_hash=1c791b8e9a58193763283a24dd78791170ca7609b24a2601cdff52d97c7469cf)
       '@lexical/history':
         specifier: ^0.53.0
         version: 0.53.0(typescript@7.0.2)
@@ -1461,7 +1462,7 @@ importers:
     dependencies:
       '@kilocode/sdk':
         specifier: 7.8.40
-        version: 7.8.40
+        version: 7.8.40(patch_hash=1c791b8e9a58193763283a24dd78791170ca7609b24a2601cdff52d97c7469cf)
     devDependencies:
       typescript:
         specifier: 'catalog:'
@@ -1474,7 +1475,7 @@ importers:
         version: link:../../packages/kernel
       '@kilocode/sdk':
         specifier: 7.8.40
-        version: 7.8.40
+        version: 7.8.40(patch_hash=1c791b8e9a58193763283a24dd78791170ca7609b24a2601cdff52d97c7469cf)
       '@launchdarkly/node-client-sdk':
         specifier: ^4.4.4
         version: 4.4.4
@@ -11276,7 +11277,7 @@ snapshots:
   '@kilocode/cli-windows-x64-baseline@7.8.40':
     optional: true
 
-  '@kilocode/sdk@7.8.40':
+  '@kilocode/sdk@7.8.40(patch_hash=1c791b8e9a58193763283a24dd78791170ca7609b24a2601cdff52d97c7469cf)':
     dependencies:
       cross-spawn: 7.0.6
 

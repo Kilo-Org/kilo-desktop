@@ -113,3 +113,4 @@ registries:
 
 patchedDependencies:
   "@assistant-ui/react-opencode@0.2.17": plugins/chat/patches/@assistant-ui__react-opencode@0.2.17.patch
+  "@kilocode/sdk@7.8.40": patches/@kilocode__sdk@7.8.40.patch

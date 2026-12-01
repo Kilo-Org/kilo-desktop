@@ -30,6 +30,7 @@ const connection = {
 	password: "secret",
 	version: "1",
 	globalDirectory: "/runtime",
+	gatewayOrigin: "https://api.kilo.ai",
 };
 
 const demo: Workspace = {

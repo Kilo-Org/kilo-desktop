@@ -1,8 +1,19 @@
 import type { AccountState, DeviceSignInState, KiloProfile } from "../../contracts";
 
+/** The Kilo server answered a request with 401. */
+export class KiloUnauthorizedError extends Error {}
+
 /** The Kilo CLI's account API, reached through the running server. */
 export interface KiloAccountClient {
-	authStatus(): Promise<{ readonly authenticated: boolean }>;
+	/**
+	 * Whether credentials are stored, and whether they are a device sign-in
+	 * (OAuth); says nothing about whether Kilo still accepts them.
+	 */
+	authStatus(): Promise<{ readonly authenticated: boolean; readonly oauth?: boolean }>;
+	/**
+	 * Rejects with `KiloUnauthorizedError` when the server answers 401: for a
+	 * sign-in, that Kilo refuses it; for credentials that are not a sign-in, always.
+	 */
 	profile(): Promise<KiloProfile>;
 	/** Starts device sign-in; the server opens the browser itself. */
 	authorize(): Promise<{ readonly url: string; readonly instructions?: string | undefined }>;
@@ -22,6 +33,7 @@ export const INITIAL_ACCOUNT: AccountState = {
 	signedIn: null,
 	profile: null,
 	profileError: null,
+	signInExpired: false,
 	deviceSignIn: IDLE,
 	organizationError: null,
 	refreshing: false,
@@ -75,6 +87,14 @@ export interface AccountServiceOptions {
  * dropped the credentials (a 401), which is the same outcome. A failed
  * organisation switch stays in `organizationError` until the next switch (or
  * until the server goes away).
+ *
+ * `authStatus` only says credentials are stored, so a failed profile read is
+ * checked further: only a 401 for a device sign-in means Kilo refuses the
+ * credentials. The account then reads signed out with `signInExpired`, which
+ * a successful read, a sign-out or the credentials disappearing clears; the
+ * credentials are kept, as the Kilo CLI and VS Code keep them. Any other failure stays a `profileError` the person
+ * can retry. Mid-session the profile is not read again, so a chat request Kilo
+ * refuses for the same reason (`signInRefused`) marks it expired the same way.
  */
 export class AccountService {
 	readonly #options: AccountServiceOptions;
@@ -113,6 +133,15 @@ export class AccountService {
 		}
 	}
 
+	/**
+	 * A request Kilo made for this sign-in was refused because Kilo no longer
+	 * accepts it. Signing in again replaces the sign-in (and reloads the server).
+	 */
+	signInRefused(): void {
+		if (this.#state.signedIn !== true || this.#signInInProgress()) return;
+		this.#markExpired();
+	}
+
 	signIn(): Promise<{ signedIn: boolean }> {
 		this.#signingIn ??= this.#runSignIn().finally(() => (this.#signingIn = undefined));
 		return this.#signingIn;
@@ -129,7 +158,13 @@ export class AccountService {
 		await client.signOut().catch(() => undefined);
 		this.#options.onSignedOut();
 		await client.dispose().catch(() => undefined);
-		this.#set({ signedIn: false, profile: null, profileError: null, organizationError: null });
+		this.#set({
+			signedIn: false,
+			profile: null,
+			profileError: null,
+			signInExpired: false,
+			organizationError: null,
+		});
 		await this.#read(client);
 	}
 
@@ -204,26 +239,48 @@ export class AccountService {
 	}
 
 	async #read(client: KiloAccountClient): Promise<void> {
-		let signedIn: boolean;
+		let status: Awaited<ReturnType<KiloAccountClient["authStatus"]>>;
 		try {
-			signedIn = (await client.authStatus()).authenticated === true;
+			status = await client.authStatus();
 		} catch {
 			this.#set({ signedIn: false, profile: null, profileError: null });
 			return;
 		}
-		if (!signedIn) {
-			this.#set({ signedIn: false, profile: null, profileError: null });
+		if (status.authenticated !== true) {
+			// No credentials (signed out here or in another Kilo app): nothing is left to call expired.
+			this.#set({ signedIn: false, profile: null, profileError: null, signInExpired: false });
 			return;
 		}
 		try {
-			this.#set({ signedIn: true, profile: await client.profile(), profileError: null });
+			const profile = await client.profile();
+			this.#set({ signedIn: true, profile, profileError: null, signInExpired: false });
 		} catch (error) {
+			// Only a 401 for a device sign-in says Kilo refuses it; any other failure is passing.
+			// Not while a sign-in is storing new credentials, which are about to replace these.
+			const refused = error instanceof KiloUnauthorizedError && status.oauth === true;
+			if (refused && !this.#signInInProgress()) {
+				this.#markExpired();
+				return;
+			}
 			this.#set({
 				signedIn: true,
 				profile: null,
 				profileError: errorMessage(error, "Could not load your Kilo account"),
 			});
 		}
+	}
+
+	#signInInProgress(): boolean {
+		const status = this.#state.deviceSignIn.status;
+		return status === "initiating" || status === "waiting";
+	}
+
+	/**
+	 * The credentials stay: every Kilo app on the machine shares them, and the
+	 * Kilo CLI and VS Code keep them too. Signing in again replaces them.
+	 */
+	#markExpired(): void {
+		this.#set({ signedIn: false, profile: null, profileError: null, signInExpired: true });
 	}
 
 	#set(patch: Partial<AccountState>): void {

@@ -273,4 +273,38 @@ describe("a Kilo Gateway model refused while signed out", () => {
 
 		await vi.waitFor(() => expect(host.signIn).toHaveBeenCalled());
 	});
+
+	it("says so, and offers to connect, when the turn failed before any reply", async () => {
+		// Started with a refused sign-in, Kilo can't list its models, so it refuses the turn
+		// before replying: the chat's error is all there is.
+		const server = new FakeKiloServer();
+		server.addChat({
+			id: "ses_a",
+			directory: "/projects/app",
+			title: "Chat",
+			messages: [userMessage("ses_a", "msg_1", QUESTION)],
+		});
+		const lastError = {
+			name: "ProviderModelNotFoundError",
+			message:
+				"Model not found: kilo/auto. Failed to load the Kilo model catalog (HTTP 401). Check your connection and credentials.",
+		};
+		const host = await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_a") }),
+			chats: [
+				chatSummary("ses_a", {
+					activity: { status: "idle", lastError, pendingPermissionIds: [], pendingQuestionIds: [] },
+				}),
+			],
+			identity: SIGNED_OUT,
+			models: KILO_AUTO_ONLY,
+		});
+
+		const card = page.getByTestId("chat-message-error");
+		await expect.element(card.getByText("You've been signed out of Kilo")).toBeVisible();
+		await card.getByTestId("kilo-message-error-signin").click();
+
+		await vi.waitFor(() => expect(host.signIn).toHaveBeenCalled());
+	});
 });

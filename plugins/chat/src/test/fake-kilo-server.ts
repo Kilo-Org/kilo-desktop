@@ -327,6 +327,15 @@ export class FakeKiloServer {
 			return json(this.commands);
 		}
 		if (url.pathname === "/kilo/auth-status") return json({ authenticated: false });
+		if (url.pathname === "/project/current") {
+			return json({
+				id: "project",
+				worktree: recorded.directory ?? "/",
+				...(this.projectVcs ? { vcs: this.projectVcs } : {}),
+				time: { created: 1 },
+				sandboxes: [],
+			});
+		}
 		if (first !== "session" || !id) return json({ message: "Not found" }, 404);
 		const chat = this.chats.get(decodeURIComponent(id));
 		if (!chat) return json({ name: "NotFoundError", data: { message: "No such chat" } }, 404);
@@ -430,6 +439,9 @@ export class FakeKiloServer {
 	 * including turns that changed no files. Absent, as from older servers.
 	 */
 	revertWorkspace: "restored" | "snapshots-disabled" | "unavailable" | "not-a-git-repo" | undefined;
+
+	/** The version control `/project/current` reports; absent for a folder that isn't a git repository. */
+	projectVcs: "git" | undefined = "git";
 
 	/** Permission and question ids whose replies fail. */
 	readonly failingReplies = new Set<string>();

@@ -14,7 +14,6 @@ import {
 } from "@kilo-desktop/ui/components/alert-dialog";
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 
-import { useRevertRangeHasFileChanges } from "../checkpoints/checkpoint-revert";
 import { ComposerActionSlotView } from "../composer/composer-actions";
 import { KiloLexicalComposerInput } from "../composer/kilo-lexical-composer-input";
 import { KiloSlashTrigger } from "../composer/kilo-slash-trigger";
@@ -35,7 +34,6 @@ export const UserEditComposer: FC = () => {
 	const aui = useAui();
 	const canSend = useAuiState((s) => !s.composer.isEmpty);
 	const [confirming, setConfirming] = useState(false);
-	const undoesFileChanges = useRevertRangeHasFileChanges();
 	const { slash, sources, formatter, placeholder, icons, mentionContext } = useComposerInputWiring({
 		promptCommandsOnly: true,
 	});
@@ -122,7 +120,6 @@ export const UserEditComposer: FC = () => {
 					</ComposerPrimitive.Unstable_TriggerPopoverRoot>
 					<EditConfirmDialog
 						open={confirming}
-						undoesFileChanges={undoesFileChanges}
 						onOpenChange={setConfirming}
 						onConfirm={() => {
 							setConfirming(false);
@@ -173,24 +170,21 @@ function useCancelOnFocusLoss(cancel: () => void) {
 }
 
 /**
- * `undoesFileChanges` follows the turns' recorded changes, as Revert's own
- * offer does; a folder without snapshots records none, so its edits read as
- * leaving files alone, which they do.
+ * Says what Revert does. Whether files were actually restored is the revert's
+ * own notice to give, once Kilo has reported it.
  */
 const EditConfirmDialog: FC<{
 	open: boolean;
-	undoesFileChanges: boolean;
 	onOpenChange: (open: boolean) => void;
 	onConfirm: () => void;
-}> = ({ open, undoesFileChanges, onOpenChange, onConfirm }) => (
+}> = ({ open, onOpenChange, onConfirm }) => (
 	<AlertDialog open={open} onOpenChange={onOpenChange}>
 		<AlertDialogContent data-qa-id="kilo-edit-message-dialog">
 			<AlertDialogHeader>
 				<AlertDialogTitle>Edit this message?</AlertDialogTitle>
 				<AlertDialogDescription>
-					{undoesFileChanges
-						? "This reverts the conversation to this message, removing the messages after it and undoing their file changes, then sends your edit. This can't be undone."
-						: "This removes the messages after this one and sends your edit in its place. No files were changed from this message on, so your files stay as they are. This can't be undone."}
+					This reverts the conversation to this message, removing the messages after it and undoing
+					their file changes, then sends your edit. This can't be undone.
 				</AlertDialogDescription>
 			</AlertDialogHeader>
 			<AlertDialogFooter>
@@ -202,7 +196,7 @@ const EditConfirmDialog: FC<{
 					data-qa-id="kilo-edit-message-dialog-confirm"
 					onClick={onConfirm}
 				>
-					{undoesFileChanges ? "Revert and send" : "Send edit"}
+					Revert and send
 				</AlertDialogAction>
 			</AlertDialogFooter>
 		</AlertDialogContent>

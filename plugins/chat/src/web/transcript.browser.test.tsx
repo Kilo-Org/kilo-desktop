@@ -42,8 +42,10 @@ function chatWith(parts: Record<string, unknown>[], userPatch: Partial<FakeMessa
 async function showChat(
 	messages: FakeMessage[],
 	options: Omit<Parameters<typeof renderChat>[0] & object, "server"> = {},
+	configure: (server: FakeKiloServer) => void = () => undefined,
 ) {
 	const server = new FakeKiloServer();
+	configure(server);
 	server.addChat({ id: "ses_a", directory: "/projects/app", title: "Chat", messages });
 	const host = await renderChat({
 		server,
@@ -200,11 +202,42 @@ describe("reverting and retrying", () => {
 			.toBeVisible();
 	});
 
-	it("offers no revert for a prompt that changed nothing", async () => {
+	it("still warns about disabled snapshots after reverting a prompt that changed nothing", async () => {
+		// Its own ids: each notice shows once per chat, boundary and state in an app session.
+		const host = await showChat([
+			userMessage("ses_a", "msg_5", QUESTION),
+			assistantMessage("ses_a", "msg_6", "msg_5", [reply("Nothing to change.")]),
+		]);
+		host.server.revertWorkspace = "snapshots-disabled";
+
+		const revert = page.getByTestId("kilo-revert-to-here-button");
+		await expect.element(revert).toBeInTheDocument();
+		(revert.element() as HTMLElement).click();
+
+		await expect
+			.element(page.getByText(/File changes were not restored because snapshots are disabled/))
+			.toBeVisible();
+	});
+
+	it("offers Revert on every answered prompt in a git repository, even one that changed nothing", async () => {
 		await showChat(chatWith([reply("Nothing to change.")]));
 
-		await expect.element(page.getByText("Nothing to change.")).toBeVisible();
+		await expect.element(page.getByTestId("kilo-revert-to-here-button")).toBeInTheDocument();
+	});
+
+	it("offers neither Revert nor Edit outside a git repository", async () => {
+		const host = await showChat(chatWith([reply("Changed login.")], CHANGES), {}, (server) => {
+			server.projectVcs = undefined;
+		});
+
+		await expect.element(page.getByTestId("chat-message-copy").first()).toBeInTheDocument();
+		await expect
+			.poll(() => host.server.requestsTo("GET", "/project/current").length)
+			.toBeGreaterThan(0);
+		// Let the project's answer reach the action bar.
+		await act(async () => {});
 		expect(document.querySelector('[data-qa-id="kilo-revert-to-here-button"]')).toBeNull();
+		expect(document.querySelector('[data-qa-id="kilo-edit-message-button"]')).toBeNull();
 	});
 
 	it("retries a prompt the Gateway refused once the person has signed in", async () => {
@@ -239,7 +272,7 @@ describe("reverting and retrying", () => {
 describe("editing a prompt", () => {
 	const editButton = () => page.getByTestId("kilo-edit-message-button");
 
-	it("offers Edit on an answered prompt, even one that changed nothing", async () => {
+	it("offers Edit wherever Revert is, even on a prompt that changed nothing", async () => {
 		await showChat(chatWith([reply("Nothing to change.")]));
 
 		await expect.element(editButton()).toBeInTheDocument();
@@ -420,7 +453,7 @@ describe("editing a prompt", () => {
 		await expect.element(editor()).not.toBeInTheDocument();
 	});
 
-	it("says the edit undoes file changes only when the turns from this prompt on made some", async () => {
+	it("says the edit reverts the conversation and its file changes", async () => {
 		await showChat(chatWith([reply("Changed login.")], CHANGES));
 		await startEditing();
 		await page.getByTestId("kilo-edit-message-save").click();
@@ -429,18 +462,6 @@ describe("editing a prompt", () => {
 		await expect
 			.element(page.getByTestId("kilo-edit-message-dialog-confirm"))
 			.toHaveTextContent("Revert and send");
-	});
-
-	it("tells the person their files stay as they are when nothing changed from this prompt on", async () => {
-		await showChat(chatWith([reply("Read it.")]));
-		await startEditing();
-		await page.getByTestId("kilo-edit-message-save").click();
-
-		await expect.element(page.getByText(/your files stay as they are/)).toBeVisible();
-		expect(document.body.textContent).not.toContain("undoing their file changes");
-		await expect
-			.element(page.getByTestId("kilo-edit-message-dialog-confirm"))
-			.toHaveTextContent("Send edit");
 	});
 
 	it("raises no warning about unrestored files after editing a prompt that changed none", async () => {

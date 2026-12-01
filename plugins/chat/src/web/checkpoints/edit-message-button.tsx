@@ -10,21 +10,23 @@ import {
 	useIsAnsweredPrompt,
 } from "./checkpoint-revert";
 import { useRevertPending } from "./revert-pending";
+import { useRevertAvailable } from "./use-revert-available";
 
 /**
  * Edits an answered prompt in place. Saving the edit reverts to the prompt
- * and sends the edit (the runtime's `onEdit`), so it is offered wherever a
- * prompt was answered, whether or not its turn changed files.
+ * and sends the edit (the runtime's `onEdit`), so it is offered exactly where
+ * Revert is.
  */
 export const EditMessageButton: FC = () => {
 	const aui = useAui();
 	const hasExtras = useHasOpenCodeExtras();
 	const canEdit = useAuiState((s) => s.thread.capabilities.edit);
 	const answered = useIsAnsweredPrompt();
+	const revertAvailable = useRevertAvailable();
 	const isRunning = useAuiState((s) => s.thread.isRunning);
 	const { pendingId } = useRevertPending();
 
-	if (!hasExtras || !canEdit || !answered) return null;
+	if (!hasExtras || !canEdit || !answered || !revertAvailable) return null;
 
 	const startEditing = () => {
 		const message = aui.message.getState();

@@ -10,21 +10,21 @@ import {
 	restoreToComposer,
 	useHasOpenCodeExtras,
 	useIsAnsweredPrompt,
-	useRevertRangeHasFileChanges,
 } from "./checkpoint-revert";
 import { useRevertPending } from "./revert-pending";
+import { useRevertAvailable } from "./use-revert-available";
 import { TooltipIconButton } from "../thread/tooltip-icon-button";
 
 export const RevertToHereButton: FC = () => {
 	const hasExtras = useHasOpenCodeExtras();
 	const answered = useIsAnsweredPrompt();
-	const hasFileChanges = useRevertRangeHasFileChanges();
+	const revertAvailable = useRevertAvailable();
 	const isRunning = useAuiState((s) => s.thread.isRunning);
 	const messageId = useAuiState((s) => s.message.id);
 	const { pendingId, setPendingId } = useRevertPending();
 	const aui = useAui();
 
-	if (!hasExtras || !answered || !hasFileChanges) return null;
+	if (!hasExtras || !answered || !revertAvailable) return null;
 
 	const reverting = pendingId === messageId;
 

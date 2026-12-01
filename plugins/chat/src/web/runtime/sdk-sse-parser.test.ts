@@ -40,8 +40,13 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
+/** What both SDK versions' clients share for the global stream. */
+interface GlobalEventClient {
+	global: { event(options: never): Promise<{ stream: unknown }> };
+}
+
 async function collect(
-	create: () => ReturnType<typeof createV2Client>,
+	create: () => GlobalEventClient,
 	chunks: readonly string[],
 	errors: unknown[] = [],
 	served: Served = { cancelled: false },

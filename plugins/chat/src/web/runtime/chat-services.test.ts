@@ -93,7 +93,10 @@ describe("ChatServices.events", () => {
 
 	/** One SSE response per connect; the last stays open. `cancelled` settles when a reader gives one up. */
 	function serveConnections(...connections: readonly (readonly string[])[]) {
-		const cancelled = Promise.withResolvers<void>();
+		let resolveCancelled!: () => void;
+		const cancelled = new Promise<void>((resolve) => {
+			resolveCancelled = resolve;
+		});
 		const fetch = vi.fn(async () => {
 			const chunks = connections[fetch.mock.calls.length - 1] ?? [];
 			const last = fetch.mock.calls.length === connections.length;
@@ -105,12 +108,12 @@ describe("ChatServices.events", () => {
 					else if (!last) controller.close();
 					else return new Promise<void>(() => undefined);
 				},
-				cancel: () => cancelled.resolve(),
+				cancel: () => resolveCancelled(),
 			});
 			return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
 		});
 		vi.stubGlobal("fetch", fetch);
-		return { fetch, cancelled: cancelled.promise };
+		return { fetch, cancelled };
 	}
 
 	afterEach(() => {

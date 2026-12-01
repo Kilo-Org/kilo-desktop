@@ -68,11 +68,8 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 	const options = { throwOnError: true } as const;
 
 	return {
-		async authStatus(signal) {
-			const { data } = await client.kilo.authStatus(
-				{ directory },
-				signal ? { ...options, signal } : options,
-			);
+		async authStatus() {
+			const { data } = await client.kilo.authStatus({ directory }, options);
 			const managedWire = "uts" in data && data.uts !== undefined;
 			const parsed = managedWire ? ManagedAccountState.safeParse(data.uts) : undefined;
 			const managed = parsed?.success === true ? parsed.data : undefined;
@@ -87,11 +84,8 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 				...(managed === undefined ? {} : { managed }),
 			};
 		},
-		async profile(signal) {
-			const { data } = await client.kilo.profile(
-				{ directory },
-				signal ? { ...options, signal } : options,
-			);
+		async profile() {
+			const { data } = await client.kilo.profile({ directory }, options);
 			return data as KiloProfile;
 		},
 		async authorize(options) {

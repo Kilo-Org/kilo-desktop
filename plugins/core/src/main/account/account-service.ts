@@ -9,7 +9,7 @@ import {
 
 /** The Kilo CLI's account API, reached through the running server. */
 export interface KiloAccountClient {
-	authStatus(signal?: AbortSignal): Promise<{
+	authStatus(): Promise<{
 		readonly authenticated: boolean;
 		/** The CLI sent a managed status field (even if its shape was not trusted). */
 		readonly managedWire?: boolean | undefined;
@@ -17,7 +17,7 @@ export interface KiloAccountClient {
 		/** The CLI's existing Kilo auth entry is present; presence only, never its values. */
 		readonly legacyAccount?: boolean | undefined;
 	}>;
-	profile(signal?: AbortSignal): Promise<KiloProfile>;
+	profile(): Promise<KiloProfile>;
 	/** Starts device sign-in; the server opens the browser itself. */
 	authorize(options?: { readonly reconnect?: boolean }): Promise<{
 		readonly url: string;
@@ -25,7 +25,7 @@ export interface KiloAccountClient {
 		/** Present only for a managed (UTS) attempt the server can cancel by id. */
 		readonly attemptID?: string | undefined;
 	}>;
-	/** Resolves once the person approves in the browser. */
+	/** Waits for browser approval, or replays the outcome of the named managed attempt. */
 	callback(
 		signal: AbortSignal,
 		attemptID?: string,
@@ -42,7 +42,7 @@ export interface KiloAccountClient {
 
 export const DEVICE_CODE_LIFETIME_SECONDS = 900;
 const IDLE: DeviceSignInState = { status: "idle" };
-type ConfirmationOutcome = "confirmed" | "reconciled" | "cancelled";
+type ConfirmationOutcome = "confirmed" | "cancelled";
 
 export const INITIAL_ACCOUNT: AccountState = {
 	connection: "pending",
@@ -119,7 +119,7 @@ export class AccountService {
 	#confirmation:
 		| {
 				readonly attemptID: string;
-				readonly email: string;
+				readonly signal: AbortSignal;
 				readonly complete: (outcome: ConfirmationOutcome) => void;
 				readonly fail: (error: ManagedAccountMismatch) => void;
 				inFlight: boolean;
@@ -207,7 +207,8 @@ export class AccountService {
 		if (!pending || pending.attemptID !== attemptID || pending.inFlight || !client) return;
 		pending.inFlight = true;
 		try {
-			await client.confirm(pending.attemptID);
+			const confirmed = await client.confirm(attemptID);
+			if (confirmed.confirmationRequired) throw new Error("Kilo did not confirm the sign-in.");
 			if (this.#confirmation === pending) pending.complete("confirmed");
 		} catch (error) {
 			if (this.#confirmation !== pending) return;
@@ -215,13 +216,12 @@ export class AccountService {
 				pending.fail(error);
 				return;
 			}
-			// The POST may have committed before its response was lost. Adopt only
-			// the managed profile the person confirmed, with a single bounded read.
-			const signal = AbortSignal.timeout(10_000);
-			const reconciled = await this.#read(client, { email: pending.email, signal });
+			// A lost response may hide a commit. Only this attempt's callback can prove it published.
+			const signal = AbortSignal.any([pending.signal, AbortSignal.timeout(10_000)]);
+			const replay = await client.callback(signal, attemptID).catch(() => undefined);
 			if (this.#confirmation !== pending) return;
-			if (reconciled) {
-				pending.complete("reconciled");
+			if (replay?.confirmationRequired === false) {
+				pending.complete("confirmed");
 				return;
 			}
 			// Keep the exact attempt available for Retry and Cancel.
@@ -329,7 +329,6 @@ export class AccountService {
 			});
 			const projection = await client.callback(abort.signal, attemptID);
 			if (!current()) return { signedIn: false };
-			let reconciled = false;
 			if (projection?.confirmationRequired) {
 				if (attemptID === undefined) {
 					throw new Error("Kilo did not name the sign-in to confirm.");
@@ -337,7 +336,7 @@ export class AccountService {
 				const outcome = await new Promise<ConfirmationOutcome>((complete, fail) => {
 					this.#confirmation = {
 						attemptID,
-						email: projection.account.email,
+						signal: abort.signal,
 						complete,
 						fail,
 						inFlight: false,
@@ -353,14 +352,13 @@ export class AccountService {
 				});
 				if (!current() || outcome === "cancelled") return { signedIn: false };
 				this.#confirmation = undefined;
-				reconciled = outcome === "reconciled";
 			}
 			// Approval happens in the browser; bring the person back to see it finish.
 			this.#options.focusApp();
 			this.#set({ deviceSignIn: { status: "finishing" } });
 			await client.dispose().catch(() => undefined);
 			if (!current()) return { signedIn: false };
-			if (!reconciled) await this.#read(client);
+			await this.#read(client);
 			if (!current()) return { signedIn: false };
 			this.#set({ deviceSignIn: IDLE });
 			this.#set({ signOutError: null });
@@ -407,19 +405,18 @@ export class AccountService {
 		if (this.#state.deviceSignIn.status !== "idle") this.#set({ deviceSignIn: IDLE });
 	}
 
-	async #read(client: KiloAccountClient, held?: { email: string; signal: AbortSignal }) {
+	async #read(client: KiloAccountClient): Promise<void> {
 		const read = ++this.#reads;
 		let status: Awaited<ReturnType<KiloAccountClient["authStatus"]>>;
 		try {
-			status = await client.authStatus(held?.signal);
+			status = await client.authStatus();
 		} catch {
-			if (read !== this.#reads || held) return;
+			if (read !== this.#reads) return;
 			// Unknown read errors keep any existing retry notice instead of clearing it.
 			this.#set({ signedIn: false, profile: null, profileError: null });
 			return;
 		}
 		if (read !== this.#reads) return;
-		if (held && (!status.authenticated || status.managed?.state !== "signed_in")) return;
 		const managed = status.managed ?? null;
 		const managedWire = status.managedWire === true;
 		const legacyAccount = status.legacyAccount === true;
@@ -444,9 +441,9 @@ export class AccountService {
 		}
 		let profile: KiloProfile;
 		try {
-			profile = await client.profile(held?.signal);
+			profile = await client.profile();
 		} catch (error) {
-			if (read !== this.#reads || held) return;
+			if (read !== this.#reads) return;
 			this.#set({
 				signedIn: true,
 				profile: null,
@@ -459,7 +456,6 @@ export class AccountService {
 			return;
 		}
 		if (read !== this.#reads) return;
-		if (held && profile?.profile?.email !== held.email) return;
 		this.#set({
 			signedIn: true,
 			profile,
@@ -469,7 +465,6 @@ export class AccountService {
 			managedWire,
 			legacyAccount,
 		});
-		return true;
 	}
 
 	#set(patch: Partial<AccountState>): void {

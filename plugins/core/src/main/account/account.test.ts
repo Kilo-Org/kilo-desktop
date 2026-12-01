@@ -1165,6 +1165,7 @@ describe("reconnecting to the managed account wire", () => {
 		account.approve();
 		account.authenticated = false;
 		await vi.waitFor(() => expect(service.getState().deviceSignIn.status).toBe("confirming"));
+		const replay = vi.spyOn(account, "callback").mockResolvedValue(account.projection);
 		const reads = account.authStatusCalls;
 
 		await service.methods.confirmSignIn({ attemptID: "attempt-held" });
@@ -1174,57 +1175,75 @@ describe("reconnecting to the managed account wire", () => {
 			reconnect: true,
 			error: "Connection lost",
 		});
-		expect(account.authStatusCalls).toBe(reads + 1);
-		expect(account.confirmed).toEqual(["attempt-held"]);
+		expect(account.authStatusCalls).toBe(reads);
+		await service.methods.confirmSignIn({ attemptID: "attempt-held" });
+		expect(replay.mock.calls.map(([, attemptID]) => attemptID)).toEqual([
+			"attempt-held",
+			"attempt-held",
+		]);
+		expect(account.confirmed).toEqual(["attempt-held", "attempt-held"]);
 		expect(account.authorizeOptions).toEqual([{ reconnect: true }]);
 		await service.methods.cancelSignIn(undefined);
 		await expect(reconnecting).resolves.toEqual({ signedIn: false });
 		expect(account.cancelled).toEqual(["attempt-held"]);
 	});
 
-	it.each([true, false])("checks a lost confirm response (%s)", async (matches) => {
+	it.each(["A", "B"])("requires proof that A published (active: %s)", async (active) => {
 		const account = new FakeKiloAccount();
-		account.attemptID = "attempt-ambiguous";
+		account.attemptID = "attempt-a";
 		account.legacyAccount = true;
 		account.managed = { state: "signed_out" };
 		account.projection = {
 			displayName: "Ada Lovelace",
-			account: { email: "ada@example.com" },
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
 			confirmationRequired: true,
 		};
 		account.confirmError = new Error("Response lost");
-		const { kernel } = await boot({ account });
+		const { kernel, tracked } = await boot({ account });
 		const service = accountOf(kernel);
 		await vi.waitFor(() => expect(service.getState().managed).toEqual({ state: "signed_out" }));
 
 		const reconnecting = service.methods.reconnect(undefined);
 		await vi.waitFor(() => expect(service.getState().deviceSignIn.status).toBe("waiting"));
 		account.approve();
+		account.authenticated = false;
 		await vi.waitFor(() => expect(service.getState().deviceSignIn.status).toBe("confirming"));
+		// The active account looks identical whether A published or B replaced it.
+		account.authenticated = true;
 		account.managed = { state: "signed_in", displayName: "Ada Lovelace" };
-		if (!matches) {
-			account.profileResult = { ...PROFILE, profile: { email: "other@example.com" } };
-		}
-		const reads = account.authStatusCalls;
-		await service.methods.confirmSignIn({ attemptID: "attempt-ambiguous" });
-		if (matches) {
+		const activeAttempt = active === "A" ? "attempt-a" : "attempt-b";
+		const replay = vi.spyOn(account, "callback").mockImplementationOnce(async (_, attemptID) => {
+			if (attemptID !== activeAttempt) throw new Error("Attempt no longer available");
+			return {
+				displayName: "Ada Lovelace",
+				account: { email: "ada@example.com", name: "Ada Lovelace" },
+				confirmationRequired: false,
+			};
+		});
+		await service.methods.confirmSignIn({ attemptID: "attempt-a" });
+		expect(replay).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal), "attempt-a");
+		if (active === "A") {
 			await expect(reconnecting).resolves.toEqual({ signedIn: true });
 			expect(service.getState().profile).toEqual(PROFILE);
+			await vi.waitFor(() => expect(events(tracked)).toContain("kilo.core/logged-in"));
 		} else {
+			await service.methods.refresh(undefined);
 			expect(service.getState()).toMatchObject({
-				signedIn: false,
-				profile: null,
+				signedIn: true,
+				profile: PROFILE,
 				deviceSignIn: {
 					status: "confirming",
-					attemptID: "attempt-ambiguous",
+					attemptID: "attempt-a",
 					error: "Response lost",
 				},
 			});
 			await service.methods.cancelSignIn(undefined);
 			await expect(reconnecting).resolves.toEqual({ signedIn: false });
+			expect(account.cancelled).toEqual(["attempt-a"]);
+			expect(account.disposed).not.toHaveBeenCalled();
+			expect(events(tracked)).not.toContain("kilo.core/logged-in");
 		}
-		expect(account.authStatusCalls).toBe(reads + 1);
-		expect(account.confirmed).toEqual(["attempt-ambiguous"]);
+		expect(account.confirmed).toEqual(["attempt-a"]);
 		expect(account.authorizeOptions).toEqual([{ reconnect: true }]);
 	});
 

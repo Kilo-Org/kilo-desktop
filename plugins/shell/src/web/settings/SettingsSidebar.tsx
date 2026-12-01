@@ -105,7 +105,7 @@ export function SettingsSidebar() {
 		<nav
 			aria-label="Settings"
 			className={cn(
-				"bg-muted/40 flex w-60 shrink-0 flex-col border-r px-2 pt-3 pb-2 max-md:w-14",
+				"bg-muted/40 flex w-60 shrink-0 flex-col border-r px-2 pt-2 pb-2 max-md:w-14",
 				expanded &&
 					"max-md:bg-background max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-10 max-md:w-full",
 			)}

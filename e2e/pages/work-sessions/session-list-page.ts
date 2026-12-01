@@ -4,6 +4,7 @@ import {
 	click,
 	expectElementToBeHidden,
 	expectElementToBeVisible,
+	expectElementToContainText,
 	expectElementToHaveAttribute,
 	expectElementToHaveText,
 	fill,
@@ -70,6 +71,11 @@ export class SessionListPage {
 	private readonly bulkRestore = () => getLocatorByTestId(SESSION_LIST.bulkRestoreTestId);
 	private readonly bulkArchive = () => getLocatorByTestId(SESSION_LIST.bulkArchiveTestId);
 	private readonly breadcrumb = () => getLocatorByTestId(SESSION_LIST.breadcrumbTestId);
+	private readonly bulkDelete = () => getLocatorByTestId(SESSION_LIST.bulkDeleteTestId);
+	private readonly bulkDeleteDialog = () => getLocatorByTestId(SESSION_LIST.bulkDeleteDialogTestId);
+	private readonly bulkDeleteCancel = () => getLocatorByTestId(SESSION_LIST.bulkDeleteCancelTestId);
+	private readonly menuRestore = () => getLocatorByTestId(SESSION_LIST.menuRestoreTestId);
+	private readonly selectionHint = () => getLocatorByTestId(SESSION_LIST.selectionHintTestId);
 
 	// --- Steps and assertions ---
 
@@ -424,6 +430,56 @@ export class SessionListPage {
 		await click(this.menuArchive());
 		await expectElementToBeHidden(this.activeRow(title), {
 			message: "An archived session should leave the active list",
+		});
+	}
+
+	/** Asks to delete the whole selection from its menu, leaving the dialog open. */
+	async openBulkDelete(): Promise<void> {
+		await click(this.bulkDelete());
+		await expectElementToBeVisible(
+			this.bulkDeleteDialog(),
+			"Deleting a selection should ask first",
+		);
+	}
+
+	/** Cancel on the selection's delete dialog: the sessions all stay. */
+	async cancelBulkDelete(): Promise<void> {
+		await click(this.bulkDeleteCancel());
+		await expectElementToBeHidden(this.bulkDeleteDialog(), {
+			message: "Cancel should close the selection's delete dialog",
+		});
+	}
+
+	/**
+	 * An archived row's menu: Restore in place of Archive, and no Pin, because
+	 * an archived session cannot be pinned (`sessionRowCapabilities`).
+	 */
+	async verifyArchivedRowMenuOffersRestoreOnly(): Promise<void> {
+		await expectElementToBeVisible(
+			this.menuRestore(),
+			"An archived session's menu should offer Restore",
+		);
+		await expectElementToBeHidden(this.menuArchive(), {
+			message: "An archived session's menu should not offer Archive",
+		});
+		await expectElementToBeHidden(this.menuPin(), {
+			message: "An archived session's menu should not offer Pin",
+		});
+	}
+
+	/** Right-clicks the empty area below the rows, where no session sits. */
+	async rightClickBelowRows(): Promise<void> {
+		const box = await this.inbox().boundingBox();
+		await click(this.inbox(), {
+			button: "right",
+			position: { x: 8, y: (box?.height ?? 40) - 8 },
+		});
+	}
+
+	/** The hint reads "<n> selected · Esc to clear" while a selection stands. */
+	async verifySelectionHintCount(count: number): Promise<void> {
+		await expectElementToContainText(this.selectionHint(), `${count} selected`, {
+			message: `The selection hint should still name ${count} selected sessions`,
 		});
 	}
 

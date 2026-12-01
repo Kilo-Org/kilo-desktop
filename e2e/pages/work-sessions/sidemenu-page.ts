@@ -47,6 +47,8 @@ export class SidemenuPage {
 		getLocatorByTestId(SESSION_LIST.searchSessionTestIdPattern).filter({ hasText: title });
 	private readonly searchWorkspaceResult = (name: string) =>
 		getLocatorByTestId(SESSION_LIST.searchWorkspaceTestIdPattern).filter({ hasText: name });
+	private readonly searchSessionResults = () =>
+		getLocatorByTestId(SESSION_LIST.searchSessionTestIdPattern);
 	private readonly groupingHeader = () => getLocatorByTestId(SESSION_LIST.groupingHeaderTestId);
 	private readonly viewMenu = () => getLocatorByTestId(SESSION_LIST.viewMenuTestId);
 	private readonly viewMenuGrouping = () => getLocatorByRole("menuitem", { name: /^Grouping/ });
@@ -188,6 +190,13 @@ export class SidemenuPage {
 	async openSearchWithShortcut(shortcuts: KeyboardShortcutsPage): Promise<void> {
 		await shortcuts.pressAppShortcut("K", { shift: process.platform !== "darwin" });
 		await this.verifySearchDialogOpen();
+	}
+
+	/** How many session results the dialog is showing, for its own cap. */
+	async verifySearchSessionResultCount(count: number): Promise<void> {
+		await expectElementToHaveCount(this.searchSessionResults(), count, {
+			message: `The search should list ${count} sessions`,
+		});
 	}
 
 	/** Narrows the search to sessions, leaving the workspaces out of the results. */

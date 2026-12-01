@@ -67,6 +67,8 @@ export const accountStateSchema = z.object({
 		.nullable(),
 	refreshing: z.boolean(),
 	switchingOrganization: z.boolean(),
+	/** A managed sign-out that did not finish; the account keeps its actual state until a retry. */
+	signOutError: z.string().nullable(),
 });
 export type AccountState = z.output<typeof accountStateSchema>;
 

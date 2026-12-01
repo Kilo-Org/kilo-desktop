@@ -86,7 +86,7 @@ export function KiloAccountPanel() {
 							Sign out
 						</Button>
 					) : null}
-					{!signedIn && !profileFailed && !showDeviceAuth ? (
+					{!signedIn && !profileFailed && !showDeviceAuth && !auth.signOutError ? (
 						<Button
 							type="button"
 							variant="outline"
@@ -101,6 +101,25 @@ export function KiloAccountPanel() {
 					) : null}
 				</SummaryCard.Actions>
 			</SummaryCard.Row>
+
+			{auth.signOutError ? (
+				<div
+					data-qa-id="account-kilo-signout-error"
+					role="alert"
+					className="border-border flex items-center justify-between gap-2 border-t px-4 py-2 text-sm"
+				>
+					<span data-qa-id="account-kilo-signout-message">{auth.signOutError}</span>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={auth.signOut}
+						data-qa-id="account-kilo-signout-retry"
+					>
+						Retry
+					</Button>
+				</div>
+			) : null}
 
 			{showAccountDetails ? (
 				<div className="border-border bg-background/60 border-t p-4">

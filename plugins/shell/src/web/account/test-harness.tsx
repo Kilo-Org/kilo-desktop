@@ -61,6 +61,7 @@ export const SIGNED_OUT: AccountState = {
 	organizationError: null,
 	refreshing: false,
 	switchingOrganization: false,
+	signOutError: null,
 };
 
 export const SIGNED_IN: AccountState = { ...SIGNED_OUT, signedIn: true, profile: PROFILE };

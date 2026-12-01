@@ -60,6 +60,7 @@ const SIGNED_OUT: AccountState = {
 	organizationError: null,
 	refreshing: false,
 	switchingOrganization: false,
+	signOutError: null,
 };
 
 function signedIn(currentOrgId: string | null): AccountState {

@@ -58,6 +58,19 @@ export class ManagedAccountMismatch extends Error {
 	}
 }
 
+export class ManagedAttemptEnded extends Error {
+	constructor(readonly reason: "expired" | "cancelled" | "invalid_request") {
+		super(
+			reason === "expired"
+				? "This sign-in attempt expired."
+				: reason === "cancelled"
+					? "This sign-in attempt was cancelled."
+					: "This sign-in attempt is no longer available.",
+		);
+		this.name = "ManagedAttemptEnded";
+	}
+}
+
 /** The managed sign-out failed; the account keeps whatever state the CLI reports. */
 export class ManagedSignOutFailed extends Error {
 	readonly reason: string;

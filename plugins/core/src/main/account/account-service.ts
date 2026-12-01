@@ -2,6 +2,7 @@ import type { AccountState, DeviceSignInState, KiloProfile } from "../../contrac
 import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
 import {
 	ManagedAccountMismatch,
+	ManagedAttemptEnded,
 	ManagedRateLimited,
 	ManagedSignOutFailed,
 	SIGN_OUT_RETRY_MESSAGE,
@@ -121,7 +122,7 @@ export class AccountService {
 				readonly attemptID: string;
 				readonly signal: AbortSignal;
 				readonly complete: (outcome: ConfirmationOutcome) => void;
-				readonly fail: (error: ManagedAccountMismatch) => void;
+				readonly fail: (error: ManagedAccountMismatch | ManagedAttemptEnded) => void;
 				inFlight: boolean;
 		  }
 		| undefined;
@@ -218,11 +219,22 @@ export class AccountService {
 			}
 			// A lost response may hide a commit. Only this attempt's callback can prove it published.
 			const signal = AbortSignal.any([pending.signal, AbortSignal.timeout(10_000)]);
-			const replay = await client.callback(signal, attemptID).catch(() => undefined);
-			if (this.#confirmation !== pending) return;
-			if (replay?.confirmationRequired === false) {
-				pending.complete("confirmed");
-				return;
+			try {
+				const replay = await client.callback(signal, attemptID);
+				if (this.#confirmation !== pending) return;
+				if (replay?.confirmationRequired === false) {
+					pending.complete("confirmed");
+					return;
+				}
+			} catch (replayError) {
+				if (this.#confirmation !== pending) return;
+				if (
+					replayError instanceof ManagedAttemptEnded ||
+					replayError instanceof ManagedAccountMismatch
+				) {
+					pending.fail(replayError);
+					return;
+				}
 			}
 			// Keep the exact attempt available for Retry and Cancel.
 			pending.inFlight = false;
@@ -366,6 +378,10 @@ export class AccountService {
 			return { signedIn: this.#state.signedIn === true };
 		} catch (error) {
 			if (current()) {
+				if (error instanceof ManagedAttemptEnded) {
+					this.#confirmation = undefined;
+					this.#attemptID = undefined;
+				}
 				const mismatch = error instanceof ManagedAccountMismatch;
 				this.#set({
 					deviceSignIn: {

@@ -162,6 +162,8 @@ describe("Kilo account panel", () => {
 			},
 		});
 
+		await expect.element(page.getByTestId("kilo-account-retry")).toHaveTextContent("Reconnect");
+		await expect.element(page.getByTestId("kilo-account-confirm")).not.toBeInTheDocument();
 		await page.getByTestId("kilo-account-retry").click();
 		await vi.waitFor(() => expect(methods.reconnect).toHaveBeenCalledOnce());
 		expect(methods.signIn).not.toHaveBeenCalled();

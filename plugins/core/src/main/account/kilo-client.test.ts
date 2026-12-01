@@ -1,9 +1,10 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ServerConnection } from "../../contracts";
+import { AccountService } from "./account-service";
 import { createKiloAccountClient } from "./kilo-client";
 import {
 	ManagedRateLimited,
@@ -390,7 +391,86 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		);
 	});
 
-	it("reports a confirmation the CLI no longer accepts", async () => {
+	it.each(["expired", "cancelled", "invalid_request"])(
+		"settles a terminal callback replay (%s) and starts a fresh explicit reconnect",
+		async (reason) => {
+			const seen: Seen[] = [];
+			const requests = (action: string) =>
+				seen
+					.filter(({ url }) => url.startsWith(`/provider/kilo/oauth/${action}?`))
+					.map(({ body }) => body);
+			const authorize = { url: "http://127.0.0.1/device", instructions: "", attemptID: "old" };
+			const failures: { callback?: Failure; confirm: Failure } = {
+				confirm: { status: 409, body: { error: "account_busy" } },
+			};
+			const client = createKiloAccountClient(
+				await listen(
+					seen,
+					authorize,
+					failures,
+					{ authenticated: false, legacyAccount: true, uts: { state: "signed_out" } },
+					{
+						displayName: "Fixture Account",
+						account: { email: "fixture@example.test" },
+						confirmationRequired: true,
+					},
+				),
+			);
+			const onSignedIn = vi.fn();
+			const service = new AccountService({
+				client: () => client,
+				onChange: () => {},
+				onSignedIn,
+				onSignedOut: () => {},
+				focusApp: () => {},
+			});
+			service.setConnection("connected");
+			await vi.waitFor(() => expect(service.state.legacyAccount).toBe(true));
+			const first = service.reconnect();
+			try {
+				await vi.waitFor(() => expect(service.state.deviceSignIn.status).toBe("confirming"));
+				failures.callback = {
+					status: 400,
+					body: { name: "ProviderAuthOauthCallbackFailed", data: { reason } },
+				};
+				await service.confirmSignIn("old");
+				await vi.waitFor(() => expect(service.state.deviceSignIn.status).toBe("error"));
+				await expect(first).resolves.toEqual({ signedIn: false });
+				expect(service.state.deviceSignIn).toMatchObject({ reconnect: true });
+				expect(service.state.deviceSignIn).not.toHaveProperty("attemptID");
+				expect(onSignedIn).not.toHaveBeenCalled();
+				await service.confirmSignIn("old");
+				expect(requests("confirm")).toEqual([{ attemptID: "old" }]);
+
+				delete failures.callback;
+				authorize.attemptID = "fresh";
+				const fresh = service.reconnect();
+				await vi.waitFor(() =>
+					expect(service.state.deviceSignIn).toMatchObject({
+						status: "confirming",
+						attemptID: "fresh",
+					}),
+				);
+				await service.confirmSignIn("old");
+				expect(requests("confirm")).toEqual([{ attemptID: "old" }]);
+				expect(requests("authorize")).toEqual([
+					{ method: 0, flow: "device", reconnect: true },
+					{ method: 0, flow: "device", reconnect: true },
+				]);
+				expect(requests("callback")).toEqual([
+					{ method: 0, attemptID: "old" },
+					{ method: 0, attemptID: "old" },
+					{ method: 0, attemptID: "fresh" },
+				]);
+				service.cancelSignIn();
+				await expect(fresh).resolves.toEqual({ signedIn: false });
+			} finally {
+				service.setConnection("unavailable");
+			}
+		},
+	);
+
+	it("reports account_busy from confirm without asserting the attempt ended", async () => {
 		const seen: Seen[] = [];
 		const client = createKiloAccountClient(
 			await listen(
@@ -403,7 +483,7 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		);
 
 		await expect(client.confirm("attempt-stale")).rejects.toThrow(
-			"That sign-in is no longer available. Start again.",
+			"Kilo could not confirm this account. Try again.",
 		);
 	});
 

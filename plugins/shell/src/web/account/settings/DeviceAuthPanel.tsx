@@ -107,7 +107,7 @@ export function DeviceAuthPanel({
 						<div className="mt-3 flex flex-wrap items-center gap-2">
 							{onRetry ? (
 								<Button type="button" size="sm" onClick={onRetry} data-qa-id="kilo-account-retry">
-									Try again
+									{deviceAuth.reconnect ? "Reconnect" : "Try again"}
 								</Button>
 							) : null}
 							<Button

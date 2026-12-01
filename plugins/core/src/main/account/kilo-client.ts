@@ -6,6 +6,7 @@ import {
 	DEFAULT_RETRY_AFTER_SECONDS,
 	ManagedAccountState,
 	ManagedAccountMismatch,
+	ManagedAttemptEnded,
 	ManagedRateLimited,
 	ManagedReconnectProjection,
 	ManagedSignInInProgress,
@@ -172,7 +173,11 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			);
 			const body: unknown = await response.json().catch(() => undefined);
 			if (!response.ok) {
-				if (managedReason(body) === "account_mismatch") throw new ManagedAccountMismatch();
+				const reason = managedReason(body);
+				if (reason === "account_mismatch") throw new ManagedAccountMismatch();
+				if (reason === "expired" || reason === "cancelled" || reason === "invalid_request") {
+					throw new ManagedAttemptEnded(reason);
+				}
 				throw new Error(`Kilo did not complete the sign-in (HTTP ${response.status}).`);
 			}
 			return reconnectProjection(body);
@@ -193,7 +198,7 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			if (!response.ok) {
 				if (managedReason(body) === "account_mismatch") throw new ManagedAccountMismatch();
 				if (managedReason(body) === "account_busy") {
-					throw new Error("That sign-in is no longer available. Start again.");
+					throw new Error("Kilo could not confirm this account. Try again.");
 				}
 				throw new Error(`Kilo did not confirm the sign-in (HTTP ${response.status}).`);
 			}

@@ -79,6 +79,25 @@ describe("Kilo account panel", () => {
 		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
 	});
 
+	it("keeps the retry notice while signed out after a durable revocation fence", async () => {
+		const { methods } = await openAccountPanel({
+			account: {
+				...SIGNED_OUT,
+				signOutError: "Sign-out didn’t finish; retry",
+			},
+		});
+
+		await expect
+			.element(page.getByTestId("account-kilo-row").getByText("Not signed in."))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByTestId("account-kilo-signout-message"))
+			.toHaveTextContent("Sign-out didn’t finish; retry");
+		await expect.element(page.getByTestId("account-kilo-sign-in")).not.toBeInTheDocument();
+		await page.getByTestId("account-kilo-signout-retry").click();
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+	});
+
 	it("shows the bounded managed rate-limit message", async () => {
 		await openAccountPanel({
 			account: {

@@ -86,7 +86,7 @@ export function KiloAccountPanel() {
 							Sign out
 						</Button>
 					) : null}
-					{!signedIn && !profileFailed && !showDeviceAuth ? (
+					{!signedIn && !profileFailed && !showDeviceAuth && !auth.signOutError ? (
 						<Button
 							type="button"
 							variant="outline"

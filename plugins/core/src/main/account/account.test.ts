@@ -28,6 +28,7 @@ import {
 	type ServerStatus,
 } from "../../contracts";
 import { activateAccount, type KiloAccountClient, type PersistedTerms } from "./index";
+import type { ManagedAccountStatus } from "./managed-errors";
 import { ManagedRateLimited, ManagedSignOutFailed } from "./managed-errors";
 import { inMemoryTerms, TermsRecord } from "./terms";
 
@@ -63,6 +64,7 @@ class FakeKiloAccount implements KiloAccountClient {
 	readonly organizations: (string | null)[] = [];
 	readonly cancelled: string[] = [];
 	authStatusCalls = 0;
+	managed: ManagedAccountStatus | undefined;
 	attemptID: string | undefined;
 	callbackAttemptID: string | undefined;
 	#approve: (() => void) | undefined;
@@ -71,7 +73,11 @@ class FakeKiloAccount implements KiloAccountClient {
 
 	async authStatus() {
 		this.authStatusCalls += 1;
-		return { authenticated: this.authenticated };
+		return {
+			authenticated: this.authenticated,
+			managedWire: this.managed !== undefined,
+			...(this.managed === undefined ? {} : { managed: this.managed }),
+		};
 	}
 	async profile() {
 		if (this.profileResult instanceof Error) throw this.profileResult;
@@ -609,6 +615,102 @@ describe("signing in to Kilo", () => {
 		});
 		expect(account.authStatusCalls).toBe(readsBefore);
 		expect(events(tracked)).not.toContain("kilo.core/logged-out");
+	});
+
+	it("keeps a durable revocation fence across a restart read and clears it only on confirmed success", async () => {
+		const account = new FakeKiloAccount();
+		account.managed = { state: "failed", reason: "revocation_pending" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: false,
+			signOutError: "Sign-out didn’t finish; retry",
+		});
+		await accountOf(kernel).methods.refresh(undefined);
+		expect(accountOf(kernel).getState().signOutError).toBe("Sign-out didn’t finish; retry");
+
+		account.managed = { state: "signed_out" };
+		await accountOf(kernel).methods.refresh(undefined);
+		expect(accountOf(kernel).getState().signOutError).toBeNull();
+	});
+
+	it("drops a late failed read after a confirmed sign-out", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+
+		let release!: () => void;
+		let began!: () => void;
+		const started = new Promise<void>((resolve) => (began = resolve));
+		const original = account.authStatus.bind(account);
+		account.authStatus = () => {
+			began();
+			return new Promise(
+				(resolve) =>
+					(release = () =>
+						resolve({
+							authenticated: false,
+							managedWire: true,
+							managed: { state: "failed", reason: "revocation_pending" },
+						})),
+			);
+		};
+		const refreshing = accountOf(kernel).methods.refresh(undefined);
+		await started;
+		account.authStatus = original;
+		account.authenticated = false;
+		account.managed = { state: "signed_out" };
+		await accountOf(kernel).methods.signOut(undefined);
+		release();
+		await refreshing;
+
+		expect(accountOf(kernel).getState().signOutError).toBeNull();
+	});
+
+	it("keeps the retry notice through a managed status it cannot classify", async () => {
+		const account = new FakeKiloAccount();
+		account.managed = { state: "failed", reason: "revocation_pending" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().signOutError).toBe("Sign-out didn’t finish; retry"),
+		);
+
+		account.authStatus = async () => ({ authenticated: false, managedWire: true });
+		await accountOf(kernel).methods.refresh(undefined);
+
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: false,
+			signOutError: "Sign-out didn’t finish; retry",
+		});
+	});
+
+	it("invalidates an in-flight read when a sign-out starts", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+
+		let release!: () => void;
+		let began!: () => void;
+		const started = new Promise<void>((resolve) => (began = resolve));
+		const original = account.authStatus.bind(account);
+		account.authStatus = () => {
+			began();
+			return new Promise(
+				(resolve) => (release = () => resolve({ authenticated: true, managedWire: false })),
+			);
+		};
+		const refreshing = accountOf(kernel).methods.refresh(undefined);
+		await started;
+		account.authStatus = original;
+		account.authenticated = false;
+		await accountOf(kernel).methods.signOut(undefined);
+		release();
+		await refreshing;
+
+		expect(accountOf(kernel).getState()).toMatchObject({ signedIn: false, profile: null });
 	});
 
 	it("clears the sign-out retry notice once a later sign-out succeeds", async () => {

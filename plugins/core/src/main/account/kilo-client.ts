@@ -4,6 +4,7 @@ import type { KiloProfile, ServerConnection } from "../../contracts";
 import type { KiloAccountClient } from "./account-service";
 import {
 	DEFAULT_RETRY_AFTER_SECONDS,
+	ManagedAccountState,
 	ManagedRateLimited,
 	ManagedSignOutFailed,
 } from "./managed-errors";
@@ -60,7 +61,14 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 	return {
 		async authStatus() {
 			const { data } = await client.kilo.authStatus({ directory }, options);
-			return { authenticated: data.authenticated === true };
+			const managedWire = "uts" in data && data.uts !== undefined;
+			const parsed = managedWire ? ManagedAccountState.safeParse(data.uts) : undefined;
+			const managed = parsed?.success === true ? parsed.data : undefined;
+			return {
+				authenticated: data.authenticated === true,
+				managedWire,
+				...(managed === undefined ? {} : { managed }),
+			};
 		},
 		async profile() {
 			const { data } = await client.kilo.profile({ directory }, options);

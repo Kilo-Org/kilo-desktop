@@ -1,9 +1,15 @@
 import type { AccountState, DeviceSignInState, KiloProfile } from "../../contracts";
+import type { ManagedAccountStatus } from "./managed-errors";
 import { ManagedRateLimited, ManagedSignOutFailed, SIGN_OUT_RETRY_MESSAGE } from "./managed-errors";
 
 /** The Kilo CLI's account API, reached through the running server. */
 export interface KiloAccountClient {
-	authStatus(): Promise<{ readonly authenticated: boolean }>;
+	authStatus(): Promise<{
+		readonly authenticated: boolean;
+		/** The CLI sent a managed status field (even if its shape was not trusted). */
+		readonly managedWire?: boolean | undefined;
+		readonly managed?: ManagedAccountStatus | undefined;
+	}>;
 	profile(): Promise<KiloProfile>;
 	/** Starts device sign-in; the server opens the browser itself. */
 	authorize(): Promise<{
@@ -89,6 +95,7 @@ export class AccountService {
 	readonly #options: AccountServiceOptions;
 	#state: AccountState = INITIAL_ACCOUNT;
 	#attempt = 0;
+	#reads = 0;
 	#abort: AbortController | undefined;
 	/** The server-side attempt a managed authorize returned, so cancel can end it there. */
 	#attemptID: string | undefined;
@@ -105,7 +112,11 @@ export class AccountService {
 	/** Follows the server: read the account once it is ready. */
 	setConnection(connection: AccountState["connection"]): void {
 		if (connection === this.#state.connection) return;
-		if (connection !== "connected") this.#abandonSignIn();
+		if (connection !== "connected") {
+			this.#abandonSignIn();
+			// A read already in flight must not publish an account after the server went away.
+			this.#reads += 1;
+		}
 		this.#set({
 			connection,
 			...(connection === "connected" ? {} : { organizationError: null }),
@@ -141,12 +152,15 @@ export class AccountService {
 		const client = this.#options.client();
 		if (!client) return;
 		this.#abandonSignIn();
+		// Invalidate any read that started before this sign-out.
+		this.#reads += 1;
 		try {
 			await client.signOut();
 		} catch (error) {
 			if (error instanceof ManagedSignOutFailed) {
 				// A durable revocation fence can already report authenticated:false, so a read here
 				// would publish signed-out. Keep the last state and let the retry notice lead.
+				this.#reads += 1;
 				this.#set({ signOutError: SIGN_OUT_RETRY_MESSAGE });
 				return;
 			}
@@ -154,6 +168,8 @@ export class AccountService {
 		}
 		this.#options.onSignedOut();
 		await client.dispose().catch(() => undefined);
+		// Drop any read that overlapped the sign-out before publishing the confirmed outcome.
+		this.#reads += 1;
 		this.#set({
 			signedIn: false,
 			profile: null,
@@ -250,26 +266,44 @@ export class AccountService {
 	}
 
 	async #read(client: KiloAccountClient): Promise<void> {
-		let signedIn: boolean;
+		const read = ++this.#reads;
+		let status: Awaited<ReturnType<KiloAccountClient["authStatus"]>>;
 		try {
-			signedIn = (await client.authStatus()).authenticated === true;
+			status = await client.authStatus();
 		} catch {
+			if (read !== this.#reads) return;
+			// Unknown read errors keep any existing retry notice instead of clearing it.
 			this.#set({ signedIn: false, profile: null, profileError: null });
 			return;
 		}
-		if (!signedIn) {
-			this.#set({ signedIn: false, profile: null, profileError: null });
+		if (read !== this.#reads) return;
+		const managed = status.managed;
+		const pending = managed?.state === "failed" && managed.reason === "revocation_pending";
+		// Clear the retry notice only on a confirmed outcome; a durable fence survives restarts.
+		const signOutError = pending
+			? SIGN_OUT_RETRY_MESSAGE
+			: status.authenticated || status.managedWire !== true || managed?.state === "signed_out"
+				? null
+				: (this.#state.signOutError ?? null);
+		if (!status.authenticated) {
+			this.#set({ signedIn: false, profile: null, profileError: null, signOutError });
 			return;
 		}
+		let profile: KiloProfile;
 		try {
-			this.#set({ signedIn: true, profile: await client.profile(), profileError: null });
+			profile = await client.profile();
 		} catch (error) {
+			if (read !== this.#reads) return;
 			this.#set({
 				signedIn: true,
 				profile: null,
 				profileError: errorMessage(error, "Could not load your Kilo account"),
+				signOutError,
 			});
+			return;
 		}
+		if (read !== this.#reads) return;
+		this.#set({ signedIn: true, profile, profileError: null, signOutError });
 	}
 
 	#set(patch: Partial<AccountState>): void {

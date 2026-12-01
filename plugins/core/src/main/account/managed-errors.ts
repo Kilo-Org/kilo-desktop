@@ -1,7 +1,39 @@
+import { z } from "zod";
+
 /**
  * Typed failures the managed (UTS) account wire can report. The legacy CLI has
  * none of these envelopes, so every path here stays dormant for it.
  */
+
+/** The failure reasons the CLI's managed account wire can name. */
+export const ManagedAccountFailure = z.enum([
+	"already_signed_in",
+	"account_busy",
+	"cancelled",
+	"denied",
+	"expired",
+	"inactive",
+	"invalid_request",
+	"revocation_pending",
+	"store_unavailable",
+	"unavailable",
+	"sign_in_progress",
+	"not_available_in_this_mode",
+	"rate_limited",
+]);
+
+/** The narrow managed status the CLI reports on auth-status; unknown shapes are not trusted. */
+export const ManagedAccountState = z.discriminatedUnion("state", [
+	z.object({ state: z.literal("pending") }),
+	z.object({ state: z.literal("signed_out") }),
+	z.object({ state: z.literal("signed_in"), displayName: z.string() }),
+	z.object({
+		state: z.literal("failed"),
+		reason: ManagedAccountFailure,
+		retryAfterSeconds: z.number().int().min(1).max(600).optional(),
+	}),
+]);
+export type ManagedAccountStatus = z.output<typeof ManagedAccountState>;
 
 /** The CLI's own bound for a rate-limit interval. */
 export const MAX_RETRY_AFTER_SECONDS = 600;

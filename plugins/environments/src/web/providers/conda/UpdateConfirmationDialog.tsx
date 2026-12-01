@@ -1,18 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { ArrowRightIcon, SearchIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, SearchIcon } from "lucide-react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Checkbox } from "@kilo-desktop/ui/components/checkbox";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@kilo-desktop/ui/components/dialog";
 import { Empty, EmptyHeader, EmptyTitle } from "@kilo-desktop/ui/components/empty";
 import {
 	Field,
@@ -34,6 +26,10 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@kilo-desktop/ui/components/select";
+import {
+	SettingsPageHeader,
+	useSettingsBreadcrumbs,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import {
@@ -44,6 +40,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@kilo-desktop/ui/components/table";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type {
@@ -103,7 +100,9 @@ class BackupFailedError extends Error {
 interface UpdateConfirmationDialogProps {
 	env: CondaEnv;
 	upgradablePackages: UpgradablePackage[];
-	open: boolean;
+	open?: boolean;
+	parentLabel?: string;
+	onBackToList?: () => void;
 	onClose: () => void;
 	onSuccess: () => void;
 	/**
@@ -149,14 +148,21 @@ function backupNameErrorFor(backupName: string, existingEnvNames: ReadonlySet<st
 	return null;
 }
 
-export function UpdateConfirmationDialog({
+export function UpdateConfirmationDialog({ open = true, ...props }: UpdateConfirmationDialogProps) {
+	if (!open) return null;
+	return <UpdatePackagesView {...props} />;
+}
+
+function UpdatePackagesView({
 	env,
 	upgradablePackages,
-	open,
+	parentLabel,
+	onBackToList,
 	onClose,
 	onSuccess,
 	onUpdatingChange,
-}: UpdateConfirmationDialogProps) {
+}: Omit<UpdateConfirmationDialogProps, "open">) {
+	const open = true;
 	const conda = useConda();
 	const queryClient = useQueryClient();
 	const existingEnvNames = useExistingEnvironmentNames(conda);
@@ -436,254 +442,265 @@ export function UpdateConfirmationDialog({
 
 	const resolving = previewLoading || previewStale;
 	const submitLabel = `${backup ? "Back up and update" : "Update"} ${packagesLabel(upgradableItems.length)}`;
+	const breadcrumbs = parentLabel
+		? [{ label: parentLabel, onSelect: onClose }, { label: "Update packages" }]
+		: [{ label: "Update packages" }];
+
+	useSettingsBreadcrumbs(breadcrumbs, {
+		onSectionSelect: onBackToList ?? onClose,
+	});
+
+	const backLabel = parentLabel ? `Back to ${parentLabel}` : "Back to Conda Environments";
 
 	return (
-		<Dialog
-			open={open}
-			onOpenChange={(next) => {
-				if (!next) onClose();
-			}}
+		<div
+			className="flex min-w-0 flex-col gap-6"
+			data-qa-id="environments-conda-update-confirm-page"
 		>
-			<DialogContent
-				data-qa-id="environments-conda-update-confirm-dialog"
-				className="h-[min(48rem,calc(100dvh-4rem))] grid-rows-[minmax(0,1fr)_auto] gap-0 sm:max-w-6xl"
-			>
-				<div className="-mx-4 -mt-4 grid min-h-0 grid-rows-[minmax(0,1fr)_minmax(0,16rem)] md:grid-cols-[minmax(0,1fr)_22rem] md:grid-rows-1">
-					<section
-						className="flex min-h-0 min-w-0 flex-col gap-4 p-4"
-						aria-label="Packages to update"
-					>
-						<DialogHeader>
-							<DialogTitle>
-								Update {packagesLabel(upgradableItems.length)} in {displayName}
-							</DialogTitle>
-							<DialogDescription>
-								Review the versions to install and the dependency changes they bring. Clear any
-								package you want to skip.
-							</DialogDescription>
-						</DialogHeader>
-						<div className="flex shrink-0 items-center gap-2">
-							<PackageSearchInput
-								value={pkgSearch}
-								onChange={setPkgSearch}
-								qaId="environments-conda-update-confirm-search"
-							/>
-						</div>
-						{items.length === 0 ? (
-							<Empty className="border">
-								<EmptyHeader>
-									<EmptyTitle>No packages to update</EmptyTitle>
-								</EmptyHeader>
-							</Empty>
-						) : (
-							<div className="border-border flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border">
-								<div className="scroll-fade-y min-h-0 overflow-y-auto">
-									<Table className="table-fixed">
-										<TableHeader>
-											<TableRow>
-												<TableHead scope="col" className="w-9">
-													{updatableNames.length > 0 && (
-														<Checkbox
-															checked={allChecked}
-															indeterminate={someChecked}
-															onCheckedChange={toggleAllPackages}
-															aria-label={
-																allChecked ? "Unselect all packages" : "Select all packages"
-															}
-															data-qa-id="environments-conda-update-confirm-select-all"
-														/>
-													)}
-												</TableHead>
-												<TableHead scope="col">Package</TableHead>
-												<TableHead scope="col" className="w-[22%]">
-													Current
-												</TableHead>
-												<TableHead scope="col" className="w-6">
-													<span className="sr-only">To</span>
-												</TableHead>
-												<TableHead scope="col" className="w-[30%]">
-													New
-												</TableHead>
-											</TableRow>
-										</TableHeader>
-										<TableBody>
-											{visibleItems.map(({ pkg, latestVersion, availableVersions }) => (
-												<TableRow
-													key={pkg.name}
-													data-state={
-														latestVersion && checkedPkgs.has(pkg.name) ? "selected" : undefined
-													}
-												>
-													<TableCell>
-														{latestVersion ? (
-															<Checkbox
-																checked={checkedPkgs.has(pkg.name)}
-																onCheckedChange={() => togglePackage(pkg.name)}
-																aria-label={`Include ${pkg.name} in update`}
-															/>
-														) : null}
-													</TableCell>
-													<TableCell className="truncate font-medium">{pkg.name}</TableCell>
-													<TableCell className="text-muted-foreground truncate">
-														{pkg.version}
-													</TableCell>
-													<TableCell>
-														{latestVersion ? (
-															<ArrowRightIcon
-																className="text-muted-foreground size-3"
-																aria-hidden="true"
-															/>
-														) : null}
-													</TableCell>
-													<TableCell>
-														{!latestVersion ? (
-															<FixedVersionCell muted>up to date</FixedVersionCell>
-														) : availableVersions.length <= 1 ? (
-															<FixedVersionCell>{latestVersion}</FixedVersionCell>
-														) : (
-															<Select
-																value={selectedVersions[pkg.name] ?? latestVersion}
-																onValueChange={(v) => {
-																	if (v) changeVersion(pkg.name, v);
-																}}
-															>
-																<SelectTrigger
-																	size="sm"
-																	className="w-full"
-																	aria-label={`Version for ${pkg.name}`}
-																>
-																	<SelectValue />
-																</SelectTrigger>
-																<SelectContent>
-																	{availableVersions.map((v) => (
-																		<SelectItem key={v} value={v}>
-																			{v}
-																			{v === latestVersion ? (
-																				<span className="text-muted-foreground">(latest)</span>
-																			) : null}
-																		</SelectItem>
-																	))}
-																</SelectContent>
-															</Select>
-														)}
-													</TableCell>
-												</TableRow>
-											))}
-										</TableBody>
-									</Table>
-								</div>
-							</div>
-						)}
-						<Field orientation="horizontal">
-							<Checkbox
-								id="environments-update-backup"
-								checked={backup}
-								onCheckedChange={(checked) => setBackup(checked === true)}
-								data-qa-id="environments-conda-update-confirm-backup-check"
-							/>
-							<FieldContent>
-								<FieldLabel htmlFor="environments-update-backup">
-									Back up before updating
-								</FieldLabel>
-								<FieldDescription>
-									Clone this environment first so you can go back to it if needed.
-								</FieldDescription>
-							</FieldContent>
-						</Field>
-						{backup ? (
-							<Field data-invalid={backupNameError ? true : undefined}>
-								<FieldLabel htmlFor="environments-update-backup-name">Backup name</FieldLabel>
-								<Input
-									id="environments-update-backup-name"
-									value={backupName}
-									onChange={(e) => setBackupName(e.target.value)}
-									placeholder={`${targetName}-backup`}
-									aria-invalid={backupNameError ? true : undefined}
-									data-qa-id="environments-conda-update-confirm-backup-name"
+			<SettingsPageHeader
+				title={`Update ${packagesLabel(upgradableItems.length)} in ${displayName}`}
+				description="Review the versions to install and the dependency changes they bring. Clear any package you want to skip."
+				leading={
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-sm"
+									aria-label={backLabel}
+									onClick={onClose}
+									className="-mx-1.5 -my-0.5"
+									data-qa-id="environments-conda-update-confirm-back"
 								/>
-								{backupNameError ? <FieldError>{backupNameError}</FieldError> : null}
-							</Field>
-						) : null}
-					</section>
+							}
+						>
+							<ArrowLeftIcon />
+						</TooltipTrigger>
+						<TooltipContent>{backLabel}</TooltipContent>
+					</Tooltip>
+				}
+			/>
 
-					<aside
-						className="bg-background/60 border-border flex min-h-0 min-w-0 flex-col border-t md:border-t-0 md:border-l"
-						aria-labelledby="environments-conda-update-confirm-changes-heading"
-					>
-						<div className="scroll-fade-y min-h-0 flex-1 overflow-y-auto pb-4">
-							<PanelSectionHeading
-								id="environments-conda-update-confirm-changes-heading"
-								count={preview && !preview.nothingToDo && !resolving ? totalChanges : undefined}
-							>
-								Dependency changes
-							</PanelSectionHeading>
-							<div className="flex flex-col gap-3 px-4">
-								{preview && !preview.nothingToDo ? (
-									<div className="flex items-center gap-2">
-										<InputGroup className="min-w-0 flex-1">
-											<InputGroupInput
-												type="search"
-												placeholder="Search dependencies"
-												aria-label="Search dependencies"
-												value={depSearch}
-												onChange={(e) => setDepSearch(e.currentTarget.value)}
-											/>
-											<InputGroupAddon>
-												<SearchIcon aria-hidden="true" />
-											</InputGroupAddon>
-										</InputGroup>
-										<ChangeFilterMenu
-											value={depFilter}
-											onChange={setDepFilter}
-											counts={changes.counts}
-											total={totalChanges}
-											resolving={resolving}
-											{...(resolving ? { categories: visibleCategories } : {})}
-											size="icon"
-											qaPrefix="environments-conda-update-confirm"
-										/>
-									</div>
-								) : null}
-
-								{previewError ? (
-									<SolverErrorCard
-										message={previewError.message}
-										{...(previewError.detail ? { detail: previewError.detail } : {})}
-										qaId="environments-conda-update-confirm-error"
-										onRetry={runPreview}
-									/>
-								) : null}
-
-								{upgradableItems.length === 0 && !previewLoading ? (
-									<PanelStatus qaId="environments-conda-update-confirm-nothing-selected">
-										Nothing to update. Select a package to preview its dependency changes.
-									</PanelStatus>
-								) : previewLoading ||
-								  previewStale ||
-								  (upgradableItems.length > 0 && !preview && !previewError) ? (
-									<PanelStatus>
-										<Spinner aria-hidden="true" />
-										Resolving dependencies…
-									</PanelStatus>
-								) : preview && preview.nothingToDo && !previewStale ? (
-									<PanelStatus qaId="environments-conda-update-confirm-nothing-to-do">
-										Already at the best compatible versions. No dependency changes needed.
-									</PanelStatus>
-								) : preview && !preview.nothingToDo && !previewStale ? (
-									<div data-qa-id="environments-conda-update-confirm-preview">
-										{totalChanges === 0 ? (
-											<PanelStatus>No other packages change.</PanelStatus>
-										) : (
-											<DependencyChangeList sections={changes.sections} />
-										)}
-									</div>
-								) : null}
+			<div className="flex min-w-0 flex-col gap-5">
+				<section className="flex min-w-0 flex-col gap-4" aria-label="Packages to update">
+					<div className="flex shrink-0 items-center gap-2">
+						<PackageSearchInput
+							value={pkgSearch}
+							onChange={setPkgSearch}
+							qaId="environments-conda-update-confirm-search"
+						/>
+					</div>
+					{items.length === 0 ? (
+						<Empty className="border">
+							<EmptyHeader>
+								<EmptyTitle>No packages to update</EmptyTitle>
+							</EmptyHeader>
+						</Empty>
+					) : (
+						<div className="border-border bg-card flex max-h-72 flex-col overflow-hidden rounded-lg border">
+							<div className="scroll-fade-y min-h-0 overflow-y-auto">
+								<Table className="table-fixed">
+									<TableHeader>
+										<TableRow>
+											<TableHead scope="col" className="w-9">
+												{updatableNames.length > 0 && (
+													<Checkbox
+														checked={allChecked}
+														indeterminate={someChecked}
+														onCheckedChange={toggleAllPackages}
+														aria-label={
+															allChecked ? "Unselect all packages" : "Select all packages"
+														}
+														data-qa-id="environments-conda-update-confirm-select-all"
+													/>
+												)}
+											</TableHead>
+											<TableHead scope="col">Package</TableHead>
+											<TableHead scope="col" className="w-[22%]">
+												Current
+											</TableHead>
+											<TableHead scope="col" className="w-6">
+												<span className="sr-only">To</span>
+											</TableHead>
+											<TableHead scope="col" className="w-[30%]">
+												New
+											</TableHead>
+										</TableRow>
+									</TableHeader>
+									<TableBody>
+										{visibleItems.map(({ pkg, latestVersion, availableVersions }) => (
+											<TableRow
+												key={pkg.name}
+												data-state={
+													latestVersion && checkedPkgs.has(pkg.name) ? "selected" : undefined
+												}
+											>
+												<TableCell>
+													{latestVersion ? (
+														<Checkbox
+															checked={checkedPkgs.has(pkg.name)}
+															onCheckedChange={() => togglePackage(pkg.name)}
+															aria-label={`Include ${pkg.name} in update`}
+														/>
+													) : null}
+												</TableCell>
+												<TableCell className="truncate font-medium">{pkg.name}</TableCell>
+												<TableCell className="text-muted-foreground truncate">
+													{pkg.version}
+												</TableCell>
+												<TableCell>
+													{latestVersion ? (
+														<ArrowRightIcon
+															className="text-muted-foreground size-3"
+															aria-hidden="true"
+														/>
+													) : null}
+												</TableCell>
+												<TableCell>
+													{!latestVersion ? (
+														<FixedVersionCell muted>up to date</FixedVersionCell>
+													) : availableVersions.length <= 1 ? (
+														<FixedVersionCell>{latestVersion}</FixedVersionCell>
+													) : (
+														<Select
+															value={selectedVersions[pkg.name] ?? latestVersion}
+															onValueChange={(v) => {
+																if (v) changeVersion(pkg.name, v);
+															}}
+														>
+															<SelectTrigger
+																size="sm"
+																className="w-full"
+																aria-label={`Version for ${pkg.name}`}
+															>
+																<SelectValue />
+															</SelectTrigger>
+															<SelectContent>
+																{availableVersions.map((v) => (
+																	<SelectItem key={v} value={v}>
+																		{v}
+																		{v === latestVersion ? (
+																			<span className="text-muted-foreground">(latest)</span>
+																		) : null}
+																	</SelectItem>
+																))}
+															</SelectContent>
+														</Select>
+													)}
+												</TableCell>
+											</TableRow>
+										))}
+									</TableBody>
+								</Table>
 							</div>
 						</div>
-					</aside>
-				</div>
+					)}
+					<Field orientation="horizontal">
+						<Checkbox
+							id="environments-update-backup"
+							checked={backup}
+							onCheckedChange={(checked) => setBackup(checked === true)}
+							data-qa-id="environments-conda-update-confirm-backup-check"
+						/>
+						<FieldContent>
+							<FieldLabel htmlFor="environments-update-backup">Back up before updating</FieldLabel>
+							<FieldDescription>
+								Clone this environment first so you can go back to it if needed.
+							</FieldDescription>
+						</FieldContent>
+					</Field>
+					{backup ? (
+						<Field data-invalid={backupNameError ? true : undefined}>
+							<FieldLabel htmlFor="environments-update-backup-name">Backup name</FieldLabel>
+							<Input
+								id="environments-update-backup-name"
+								value={backupName}
+								onChange={(e) => setBackupName(e.target.value)}
+								placeholder={`${targetName}-backup`}
+								aria-invalid={backupNameError ? true : undefined}
+								data-qa-id="environments-conda-update-confirm-backup-name"
+							/>
+							{backupNameError ? <FieldError>{backupNameError}</FieldError> : null}
+						</Field>
+					) : null}
+				</section>
 
-				<DialogFooter>
+				<aside
+					className="border-border bg-card flex min-w-0 flex-col overflow-hidden rounded-lg border pb-4"
+					aria-labelledby="environments-conda-update-confirm-changes-heading"
+				>
+					<PanelSectionHeading
+						id="environments-conda-update-confirm-changes-heading"
+						count={preview && !preview.nothingToDo && !resolving ? totalChanges : undefined}
+					>
+						Dependency changes
+					</PanelSectionHeading>
+					<div className="flex flex-col gap-3 px-4">
+						{preview && !preview.nothingToDo ? (
+							<div className="flex items-center gap-2">
+								<InputGroup className="min-w-0 flex-1">
+									<InputGroupInput
+										type="search"
+										placeholder="Search dependencies"
+										aria-label="Search dependencies"
+										value={depSearch}
+										onChange={(e) => setDepSearch(e.currentTarget.value)}
+									/>
+									<InputGroupAddon>
+										<SearchIcon aria-hidden="true" />
+									</InputGroupAddon>
+								</InputGroup>
+								<ChangeFilterMenu
+									value={depFilter}
+									onChange={setDepFilter}
+									counts={changes.counts}
+									total={totalChanges}
+									resolving={resolving}
+									{...(resolving ? { categories: visibleCategories } : {})}
+									size="icon"
+									qaPrefix="environments-conda-update-confirm"
+								/>
+							</div>
+						) : null}
+
+						{previewError ? (
+							<SolverErrorCard
+								message={previewError.message}
+								{...(previewError.detail ? { detail: previewError.detail } : {})}
+								qaId="environments-conda-update-confirm-error"
+								onRetry={runPreview}
+							/>
+						) : null}
+
+						{upgradableItems.length === 0 && !previewLoading ? (
+							<PanelStatus qaId="environments-conda-update-confirm-nothing-selected">
+								Nothing to update. Select a package to preview its dependency changes.
+							</PanelStatus>
+						) : previewLoading ||
+						  previewStale ||
+						  (upgradableItems.length > 0 && !preview && !previewError) ? (
+							<PanelStatus>
+								<Spinner aria-hidden="true" />
+								Resolving dependencies…
+							</PanelStatus>
+						) : preview && preview.nothingToDo && !previewStale ? (
+							<PanelStatus qaId="environments-conda-update-confirm-nothing-to-do">
+								Already at the best compatible versions. No dependency changes needed.
+							</PanelStatus>
+						) : preview && !preview.nothingToDo && !previewStale ? (
+							<div data-qa-id="environments-conda-update-confirm-preview">
+								{totalChanges === 0 ? (
+									<PanelStatus>No other packages change.</PanelStatus>
+								) : (
+									<DependencyChangeList sections={changes.sections} />
+								)}
+							</div>
+						) : null}
+					</div>
+				</aside>
+
+				<div className="border-border flex flex-wrap items-center justify-end gap-2 border-t pt-4">
 					<Button type="button" variant="outline" onClick={onClose}>
 						Cancel
 					</Button>
@@ -700,9 +717,9 @@ export function UpdateConfirmationDialog({
 					>
 						{submitLabel}
 					</Button>
-				</DialogFooter>
-			</DialogContent>
-		</Dialog>
+				</div>
+			</div>
+		</div>
 	);
 }
 

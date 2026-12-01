@@ -1,24 +1,23 @@
 import { useEffect, useState } from "react";
-import { ExternalLinkIcon } from "lucide-react";
+import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
 
 import { KernelOs } from "@kilo-desktop/kernel";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { KILO_TERMS_URL } from "@kilo-desktop/plugin-core/contracts";
 import { Button } from "@kilo-desktop/ui/components/button";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogHeader,
-	DialogTitle,
-} from "@kilo-desktop/ui/components/dialog";
 import { FieldContent, FieldLegend, FieldSet } from "@kilo-desktop/ui/components/field";
+import {
+	SettingsPageHeader,
+	useSettingsBreadcrumbs,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { revealInFileManagerLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
 import { Legal } from "../../contracts";
+import { useAboutSubpage } from "../settings/about/AboutSettings";
 
 type LegalDomain = NonNullable<ReturnType<typeof useDomainObject<typeof Legal>>>;
 type ReadableDocument = "third-party-notices";
@@ -41,8 +40,23 @@ const DOCUMENTS: Readonly<
  */
 export function AboutLegalSection() {
 	const legal = useDomainObject(Legal);
+	const aboutSubpage = useAboutSubpage();
 	const [open, setOpen] = useState<ReadableDocument | null>(null);
 	if (!legal) return null;
+
+	const openDocument = (document: ReadableDocument) => {
+		if (aboutSubpage) {
+			aboutSubpage.open(
+				<LegalDocumentView legal={legal} document={document} onBack={aboutSubpage.close} />,
+			);
+			return;
+		}
+		setOpen(document);
+	};
+
+	if (open) {
+		return <LegalDocumentView legal={legal} document={open} onBack={() => setOpen(null)} />;
+	}
 
 	return (
 		<FieldSet className="min-w-0" aria-labelledby="about-legal-heading" data-qa-id="about-legal">
@@ -67,7 +81,7 @@ export function AboutLegalSection() {
 									size="sm"
 									variant="outline"
 									data-qa-id={DOCUMENTS[document].qaId}
-									onClick={() => setOpen(document)}
+									onClick={() => openDocument(document)}
 								>
 									View
 								</Button>
@@ -79,7 +93,6 @@ export function AboutLegalSection() {
 					<ChromiumNoticesRow legal={legal} />
 				</div>
 			</section>
-			<LegalDocumentDialog legal={legal} document={open} onClose={() => setOpen(null)} />
 		</FieldSet>
 	);
 }
@@ -167,32 +180,46 @@ function ChromiumNoticesRow({ legal }: { readonly legal: LegalDomain }) {
 	);
 }
 
-function LegalDocumentDialog({
+function LegalDocumentView({
 	legal,
 	document,
-	onClose,
+	onBack,
 }: {
 	readonly legal: LegalDomain;
-	readonly document: ReadableDocument | null;
-	readonly onClose: () => void;
+	readonly document: ReadableDocument;
+	readonly onBack: () => void;
 }) {
+	const { title, description } = DOCUMENTS[document];
+	useSettingsBreadcrumbs([{ label: title }], { onSectionSelect: onBack });
+
 	return (
-		<Dialog open={document !== null} onOpenChange={(open) => !open && onClose()}>
-			<DialogContent
-				className="max-h-[min(48rem,calc(100dvh-4rem))] grid-rows-[auto_minmax(0,1fr)] sm:max-w-3xl"
-				data-qa-id="legal-document"
-			>
-				{document ? (
-					<>
-						<DialogHeader className="pr-6">
-							<DialogTitle>{DOCUMENTS[document].title}</DialogTitle>
-							<DialogDescription>{DOCUMENTS[document].description}</DialogDescription>
-						</DialogHeader>
-						<LegalDocumentText legal={legal} document={document} />
-					</>
-				) : null}
-			</DialogContent>
-		</Dialog>
+		<div className="flex min-w-0 flex-col gap-6" data-qa-id="legal-document">
+			<SettingsPageHeader
+				title={title}
+				description={description}
+				leading={
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-sm"
+									aria-label="Back to About"
+									onClick={onBack}
+									className="-mx-1.5 -my-0.5"
+									data-qa-id="legal-document-back"
+								/>
+							}
+						>
+							<ArrowLeftIcon />
+						</TooltipTrigger>
+						<TooltipContent>Back to About</TooltipContent>
+					</Tooltip>
+				}
+			/>
+			<LegalDocumentText legal={legal} document={document} />
+		</div>
 	);
 }
 
@@ -235,7 +262,7 @@ function LegalDocumentText({
 	return (
 		<pre
 			data-qa-id="legal-document-text"
-			className="scroll-fade-y bg-muted/40 -mx-4 min-h-0 overflow-auto px-4 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap"
+			className="border-border bg-card overflow-auto rounded-lg border p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap"
 		>
 			{text}
 		</pre>

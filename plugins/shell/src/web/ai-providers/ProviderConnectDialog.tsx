@@ -2,12 +2,6 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@kilo-desktop/ui/components/dialog";
-import {
 	Field,
 	FieldDescription,
 	FieldError,
@@ -18,17 +12,14 @@ import {
 import { ApiKeyField } from "./ApiKeyField";
 
 type ProviderConnectFormProps = {
-	providerName: string;
 	pending: boolean;
 	error: string | null;
-	stepIndicator: ReactNode;
 	onBack: () => void;
 	onSubmit(apiKey: string): Promise<void>;
 };
 
 type ProviderApiKeyFormProps = {
-	title: string;
-	description: string;
+	description?: string;
 	pending: boolean;
 	error: string | null;
 	secondaryAction: ReactNode;
@@ -37,16 +28,10 @@ type ProviderApiKeyFormProps = {
 	inputQaId: string;
 	submitQaId: string;
 	placeholder?: string;
-	/**
-	 * `dialog` renders a dialog header and footer; `inline` renders bare fields
-	 * and actions for an expanded settings row, omitting the title.
-	 */
-	layout?: "dialog" | "inline";
 	onSubmit(apiKey: string): Promise<void>;
 };
 
 export function ProviderApiKeyForm({
-	title,
 	description,
 	pending,
 	error,
@@ -56,7 +41,6 @@ export function ProviderApiKeyForm({
 	inputQaId,
 	submitQaId,
 	placeholder,
-	layout = "dialog",
 	onSubmit,
 }: ProviderApiKeyFormProps) {
 	// Several inline editors can be expanded at once, so the input id must be unique per form.
@@ -75,24 +59,8 @@ export function ProviderApiKeyForm({
 		void onSubmit(key);
 	};
 
-	const inline = layout === "inline";
-	const actions = (
-		<>
-			{secondaryAction}
-			<Button type="submit" disabled={pending} data-qa-id={submitQaId}>
-				{pending ? pendingLabel : submitLabel}
-			</Button>
-		</>
-	);
-
 	return (
-		<form onSubmit={submit} className={inline ? "flex min-w-0 flex-col gap-4" : "contents"}>
-			{inline ? null : (
-				<DialogHeader>
-					<DialogTitle>{title}</DialogTitle>
-					<DialogDescription>{description}</DialogDescription>
-				</DialogHeader>
-			)}
+		<form onSubmit={submit} className="flex min-w-0 flex-col gap-4">
 			<FieldGroup>
 				<Field data-invalid={Boolean(localError || error) || undefined}>
 					<FieldLabel htmlFor={inputId}>API key</FieldLabel>
@@ -104,40 +72,34 @@ export function ProviderApiKeyForm({
 						qaId={inputQaId}
 						{...(placeholder ? { placeholder } : {})}
 					/>
-					{inline ? <FieldDescription>{description}</FieldDescription> : null}
+					{description ? <FieldDescription>{description}</FieldDescription> : null}
 					{localError || error ? <FieldError>{localError ?? error}</FieldError> : null}
 				</Field>
 			</FieldGroup>
-			{inline ? (
-				<div className="flex justify-end gap-2">{actions}</div>
-			) : (
-				<DialogFooter>{actions}</DialogFooter>
-			)}
+			<div className="flex justify-end gap-2">
+				{secondaryAction}
+				<Button type="submit" disabled={pending} data-qa-id={submitQaId}>
+					{pending ? pendingLabel : submitLabel}
+				</Button>
+			</div>
 		</form>
 	);
 }
 
 export function ProviderConnectForm({
-	providerName,
 	pending,
 	error,
-	stepIndicator,
 	onBack,
 	onSubmit,
 }: ProviderConnectFormProps) {
 	return (
 		<ProviderApiKeyForm
-			title={`Add ${providerName}`}
-			description="Enter the API key to add this provider."
 			pending={pending}
 			error={error}
 			secondaryAction={
-				<>
-					{stepIndicator}
-					<Button type="button" variant="outline" disabled={pending} onClick={onBack}>
-						Back
-					</Button>
-				</>
+				<Button type="button" variant="outline" disabled={pending} onClick={onBack}>
+					Back
+				</Button>
 			}
 			submitLabel="Add AI Provider"
 			pendingLabel="Adding…"

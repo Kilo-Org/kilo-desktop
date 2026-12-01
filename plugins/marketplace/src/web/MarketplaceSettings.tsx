@@ -1,5 +1,6 @@
 import { type ReactNode, useDeferredValue, useEffect, useRef, useState } from "react";
 import {
+	ArrowLeftIcon,
 	BotIcon,
 	BriefcaseBusinessIcon,
 	ChevronsUpDownIcon,
@@ -45,8 +46,16 @@ import { mcpInstallContent } from "../contracts/mcp-config";
 import { McpConfigReview } from "./McpConfigReview";
 import { mcpConfigPreview } from "./mcp-config-preview";
 import { mcpLaunchCommand, missingCommand } from "./mcp-commands";
-import { MissingCommandAlert, MissingCommandFix, useMissingCommand } from "./MissingCommandHelp";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	MissingCommandAlert,
+	MissingCommandFixButton,
+	MissingCommandView,
+	useMissingCommand,
+} from "./MissingCommandHelp";
+import {
+	SettingsPageHeader,
+	useSettingsBreadcrumbs,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import {
 	marketplaceQueryKey,
 	marketplaceQueryOptions,
@@ -81,14 +90,6 @@ import {
 	CommandItem,
 	CommandList,
 } from "@kilo-desktop/ui/components/command";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@kilo-desktop/ui/components/dialog";
 import {
 	DropdownMenu,
 	DropdownMenuCheckboxItem,
@@ -184,13 +185,15 @@ type InstallDestination = { label: string; input: MarketplaceMutationInput };
 type InstallFailure = InstallDestination & { message: string };
 type InstallOutcome = { failed: InstallFailure[]; succeeded: string[] };
 
-type InstallDialogProps = {
+type InstallViewProps = {
 	item: MarketplaceItem;
 	installed: MarketplaceInstalled[];
 	targets: MarketplaceTarget[];
 	defaultWorkspaceId: string | null;
+	fromCatalog: boolean;
 	onInstalled(): void;
 	onClose(): void;
+	onReturnToInstalled(): void;
 };
 
 type RemoveSelection = {
@@ -982,6 +985,7 @@ type InstalledDetailsProps = {
 	authenticatingWorkspaceId: string | null | undefined;
 	onAddLocation(item: MarketplaceItem): void;
 	onAuthenticate(id: string, workspaceId?: string): void;
+	onFixCommand(command: string): void;
 	onRemove(item: MarketplaceItemRef & { name: string }, entry: MarketplaceInstalled): void;
 	onOpenLink(url: string): void;
 };
@@ -1006,6 +1010,7 @@ function InstalledCard({
 	onToggleDetails,
 	onAddLocation,
 	onAuthenticate,
+	onFixCommand,
 	onRemove,
 	onOpenLink,
 }: InstalledCardProps) {
@@ -1144,6 +1149,7 @@ function InstalledCard({
 						authenticatingWorkspaceId={authenticatingWorkspaceId}
 						onAddLocation={onAddLocation}
 						onAuthenticate={onAuthenticate}
+						onFixCommand={onFixCommand}
 						onRemove={onRemove}
 						onOpenLink={onOpenLink}
 					/>
@@ -1167,6 +1173,7 @@ function InstalledDetails({
 	authenticatingWorkspaceId,
 	onAddLocation,
 	onAuthenticate,
+	onFixCommand,
 	onRemove,
 	onOpenLink,
 }: InstalledDetailsProps) {
@@ -1281,9 +1288,9 @@ function InstalledDetails({
 											Requires setup
 										</span>
 									) : missingLaunchCommand ? (
-										<MissingCommandFix
-											command={missingLaunchCommand}
+										<MissingCommandFixButton
 											qaId={`marketplace-mcp-fix-${item.id}-${destination}`}
+											onClick={() => onFixCommand(missingLaunchCommand)}
 										/>
 									) : status?.status === "failed" ? (
 										<span className="text-destructive text-2xs shrink-0 font-medium">Failed</span>
@@ -1363,14 +1370,16 @@ function mcpParameters(item: MarketplaceItem, method: string | undefined): McpPa
 	return [...parameters.values()];
 }
 
-function InstallDialog({
+function InstallView({
 	item,
 	installed,
 	targets,
 	defaultWorkspaceId,
+	fromCatalog,
 	onInstalled,
 	onClose,
-}: InstallDialogProps) {
+	onReturnToInstalled,
+}: InstallViewProps) {
 	const track = useTrack();
 	const queryClient = useQueryClient();
 	const install = useMarketplaceMutation("install", { invalidates: ["list"] });
@@ -1515,22 +1524,52 @@ function InstallDialog({
 		);
 	};
 
-	return (
-		<Dialog open onOpenChange={(open) => !open && close()}>
-			<DialogContent
-				className="max-h-[min(48rem,calc(100dvh-4rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-md"
-				data-qa-id="marketplace-install-dialog"
-			>
-				<DialogHeader className="shrink-0 border-b px-4 py-4 pr-12 text-left">
-					<DialogTitle className="truncate" data-qa-id="marketplace-install-title">
-						Install {item.name}
-					</DialogTitle>
-				</DialogHeader>
+	const returnToInstalled = () => {
+		if (submitting) return;
+		onReturnToInstalled();
+	};
 
-				<FieldGroup
-					className="scroll-fade-y min-h-0 overflow-y-auto overscroll-contain px-4 py-4"
-					data-qa-id="marketplace-install-content"
-				>
+	const breadcrumbs = fromCatalog
+		? [{ label: "Kilo Marketplace", onSelect: close }, { label: `Install ${item.name}` }]
+		: [{ label: `Install ${item.name}` }];
+
+	useSettingsBreadcrumbs(breadcrumbs, {
+		onSectionSelect: fromCatalog ? returnToInstalled : close,
+	});
+
+	const backLabel = fromCatalog ? "Back to Kilo Marketplace" : "Back to Agent Behavior";
+
+	return (
+		<div className="flex min-w-0 flex-col gap-6" data-qa-id="marketplace-install-page">
+			<SettingsPageHeader
+				title={`Install ${item.name}`}
+				description={item.description || null}
+				titleQaId="marketplace-install-title"
+				leading={
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-sm"
+									aria-label={backLabel}
+									disabled={submitting}
+									onClick={close}
+									className="-mx-1.5 -my-0.5"
+									data-qa-id="marketplace-install-back"
+								/>
+							}
+						>
+							<ArrowLeftIcon />
+						</TooltipTrigger>
+						<TooltipContent>{backLabel}</TooltipContent>
+					</Tooltip>
+				}
+			/>
+
+			<div className="border-border bg-card flex min-w-0 flex-col gap-6 rounded-lg border p-4">
+				<FieldGroup className="min-w-0" data-qa-id="marketplace-install-content">
 					<Field>
 						<FieldLabel>Install in</FieldLabel>
 						<Popover open={destinationOpen} onOpenChange={setDestinationOpen}>
@@ -1715,7 +1754,7 @@ function InstallDialog({
 					) : null}
 				</FieldGroup>
 
-				<DialogFooter className="bg-muted/40 mx-0 mb-0 items-center px-4 py-3">
+				<div className="flex items-center justify-end gap-2">
 					<Button type="button" variant="outline" disabled={submitting} onClick={close}>
 						Cancel
 					</Button>
@@ -1729,9 +1768,257 @@ function InstallDialog({
 						{submitting ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
 						<span className="truncate">{submitting ? "Installing…" : confirmLabel}</span>
 					</Button>
-				</DialogFooter>
-			</DialogContent>
-		</Dialog>
+				</div>
+			</div>
+		</div>
+	);
+}
+
+type MarketplaceCatalogViewProps = {
+	search: string;
+	onSearchChange(value: string): void;
+	selectedTypes: ReadonlySet<MarketplaceType>;
+	filteredCount: number;
+	typeCounts: Record<MarketplaceType, number>;
+	categoryOptions: readonly string[];
+	browseCategories: ReadonlySet<string>;
+	loading: boolean;
+	error: Error | null;
+	visibleCount: number;
+	catalogSections: readonly { value: string; label: string; rows: readonly MarketplaceListRow[] }[];
+	targets: MarketplaceTarget[];
+	hasFilters: boolean;
+	emptyTitle: string;
+	emptyDescription: string;
+	onToggleType(value: MarketplaceType): void;
+	onClearTypes(): void;
+	onToggleCategory(value: string): void;
+	onClearCategories(): void;
+	onClearFilters(): void;
+	onInstall(item: MarketplaceItem): void;
+	onOpenLink(url: string): void;
+	onBack(): void;
+};
+
+/**
+ * Settings → Agent Behavior → Kilo Marketplace: a drill-down page in the same
+ * column as every other Settings page, matching the Local Model Catalog pattern.
+ */
+function MarketplaceCatalogView({
+	search,
+	onSearchChange,
+	selectedTypes,
+	filteredCount,
+	typeCounts,
+	categoryOptions,
+	browseCategories,
+	loading,
+	error,
+	visibleCount,
+	catalogSections,
+	targets,
+	hasFilters,
+	emptyTitle,
+	emptyDescription,
+	onToggleType,
+	onClearTypes,
+	onToggleCategory,
+	onClearCategories,
+	onClearFilters,
+	onInstall,
+	onOpenLink,
+	onBack,
+}: MarketplaceCatalogViewProps) {
+	const pageRef = useRef<HTMLDivElement>(null);
+	useSettingsBreadcrumbs([{ label: "Kilo Marketplace" }], { onSectionSelect: onBack });
+
+	return (
+		<div
+			ref={pageRef}
+			className="@container flex min-w-0 flex-col gap-6"
+			data-qa-id="marketplace-catalog-page"
+		>
+			<SettingsPageHeader
+				title="Kilo Marketplace"
+				description="Browse specialized agents, skills, and MCPs to add to Kilo."
+				titleQaId="marketplace-catalog-title"
+				leading={
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-sm"
+									aria-label="Back to Agent Behavior"
+									onClick={onBack}
+									className="-mx-1.5 -my-0.5"
+									data-qa-id="marketplace-catalog-back"
+								/>
+							}
+						>
+							<ArrowLeftIcon />
+						</TooltipTrigger>
+						<TooltipContent>Back to Agent Behavior</TooltipContent>
+					</Tooltip>
+				}
+			/>
+
+			<div className="grid min-w-0 gap-3">
+				<div className="grid w-full min-w-0 gap-4">
+					<div className="flex min-w-0 flex-wrap items-center gap-2">
+						<InputGroup size="sm" className="min-w-40 flex-1">
+							<InputGroupInput
+								type="search"
+								value={search}
+								onChange={(event) => onSearchChange(event.currentTarget.value)}
+								placeholder="Search Kilo Marketplace"
+								aria-label="Search Kilo Marketplace"
+								data-qa-id="marketplace-search"
+							/>
+							<InputGroupAddon>
+								<SearchIcon aria-hidden="true" />
+							</InputGroupAddon>
+						</InputGroup>
+						<TypeToggles
+							selected={selectedTypes}
+							total={filteredCount}
+							counts={typeCounts}
+							loading={loading}
+							onToggle={onToggleType}
+							onClear={onClearTypes}
+						/>
+					</div>
+					<CategoryToggles
+						categories={categoryOptions}
+						selected={browseCategories}
+						loading={loading}
+						onToggle={onToggleCategory}
+						onClear={onClearCategories}
+					/>
+				</div>
+
+				<section className="min-w-0" aria-label="Marketplace items">
+					{loading ? (
+						<MarketplaceLoading mode="browse" />
+					) : error ? (
+						<MarketplaceLoadError message={error.message} />
+					) : visibleCount > 0 ? (
+						<div className="grid min-w-0 content-start gap-6" data-qa-id="marketplace-card-grid">
+							{catalogSections.map((section) => {
+								const previewRows =
+									browseCategories.size === 0
+										? section.rows.slice(0, CATEGORY_PREVIEW_LIMIT)
+										: section.rows;
+								return (
+									<section
+										key={section.value}
+										className="grid min-w-0 gap-3"
+										aria-labelledby={`marketplace-category-heading-${section.value}`}
+										data-qa-id={`marketplace-category-section-${section.value}`}
+									>
+										{/* min-h-7 reserves the View all button's height so headers don't shift when it hides. */}
+										<header className="flex min-h-7 min-w-0 items-center gap-2">
+											<span className="text-muted-foreground shrink-0 [&>svg]:size-3.5">
+												<CategoryIcon category={section.value} />
+											</span>
+											<h2
+												id={`marketplace-category-heading-${section.value}`}
+												className="truncate text-sm leading-tight font-medium"
+											>
+												{section.label}
+											</h2>
+											<span className="text-muted-foreground text-xs leading-tight tabular-nums">
+												<span className="sr-only">Items: </span>
+												{section.rows.length}
+											</span>
+											{previewRows.length < section.rows.length ? (
+												<Button
+													type="button"
+													variant="ghost"
+													size="sm"
+													className="ml-auto h-7 px-2 text-xs"
+													aria-label={`View all ${section.label}`}
+													onClick={() => {
+														pageRef.current?.scrollIntoView({ block: "start" });
+														onToggleCategory(section.value);
+													}}
+													data-qa-id={`marketplace-view-all-${section.value}`}
+												>
+													View all
+												</Button>
+											) : null}
+										</header>
+										<div className="grid min-w-0 gap-3 @xl:grid-cols-2 @5xl:grid-cols-3">
+											{previewRows.map(({ item, installations, key }) =>
+												isCatalogItem(item) ? (
+													<MarketplaceCatalogCard
+														key={key}
+														item={item}
+														installations={installations}
+														targets={targets}
+														onInstall={onInstall}
+														onOpenLink={onOpenLink}
+													/>
+												) : null,
+											)}
+										</div>
+									</section>
+								);
+							})}
+						</div>
+					) : (
+						<MarketplaceEmptyState
+							hasFilters={hasFilters}
+							title={emptyTitle}
+							description={emptyDescription}
+							onClearFilters={onClearFilters}
+						/>
+					)}
+				</section>
+			</div>
+		</div>
+	);
+}
+
+function MarketplaceEmptyState({
+	hasFilters,
+	title,
+	description,
+	onClearFilters,
+	unfilteredAction,
+}: {
+	hasFilters: boolean;
+	title: string;
+	description: string;
+	onClearFilters(): void;
+	unfilteredAction?: ReactNode;
+}) {
+	return (
+		<Empty className="border" data-qa-id="marketplace-empty">
+			<EmptyHeader>
+				<EmptyMedia variant="icon">
+					{hasFilters ? <SearchXIcon aria-hidden="true" /> : <LibraryIcon aria-hidden="true" />}
+				</EmptyMedia>
+				<EmptyTitle data-qa-id="marketplace-empty-title">{title}</EmptyTitle>
+				<EmptyDescription>{description}</EmptyDescription>
+			</EmptyHeader>
+			{hasFilters ? (
+				<EmptyContent>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={onClearFilters}
+						data-qa-id="marketplace-clear-filters"
+					>
+						Clear filters
+					</Button>
+				</EmptyContent>
+			) : unfilteredAction ? (
+				<EmptyContent>{unfilteredAction}</EmptyContent>
+			) : null}
+		</Empty>
 	);
 }
 
@@ -1762,10 +2049,10 @@ export function MarketplaceSettings() {
 	const [showBuiltIn, setShowBuiltIn] = useState(false);
 	const [excludedWorkspaceIds, setExcludedWorkspaceIds] = useState<Set<string>>(() => new Set());
 	const [installing, setInstalling] = useState<MarketplaceItem | null>(null);
+	const [fixingCommand, setFixingCommand] = useState<string | null>(null);
 	const [removing, setRemoving] = useState<RemoveSelection | null>(null);
 	const [revealKey, setRevealKey] = useState<string | null>(null);
 	const [openDetails, setOpenDetails] = useState<ReadonlySet<string>>(() => new Set());
-	const catalogViewportRef = useRef<HTMLElement>(null);
 	const input = activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {};
 	const query = useQuery({
 		...marketplaceQueryOptions(client, "list", input),
@@ -1872,6 +2159,62 @@ export function MarketplaceSettings() {
 		);
 	};
 
+	if (fixingCommand) {
+		return <MissingCommandView command={fixingCommand} onBack={() => setFixingCommand(null)} />;
+	}
+
+	if (installing) {
+		return (
+			<InstallView
+				key={`${installing.type}:${installing.id}`}
+				item={currentCatalogItem(installing, snapshot?.items ?? [])}
+				installed={installedScopes(installing, snapshot?.installed ?? [])}
+				targets={snapshot?.targets ?? []}
+				defaultWorkspaceId={activeWorkspaceId}
+				fromCatalog={catalogOpen}
+				onInstalled={() => {
+					setRevealKey(`${installing.type}:${installing.id}`);
+					selectMode("installed");
+				}}
+				onClose={() => setInstalling(null)}
+				onReturnToInstalled={() => {
+					setInstalling(null);
+					selectMode("installed");
+				}}
+			/>
+		);
+	}
+
+	if (catalogOpen) {
+		return (
+			<MarketplaceCatalogView
+				search={search}
+				onSearchChange={setSearch}
+				selectedTypes={selectedTypes}
+				filteredCount={filtered.length}
+				typeCounts={typeCounts}
+				categoryOptions={categoryOptions}
+				browseCategories={browseCategories}
+				loading={query.isPending}
+				error={query.error}
+				visibleCount={visible.length}
+				catalogSections={catalogSections}
+				targets={snapshot?.targets ?? []}
+				hasFilters={hasFilters}
+				emptyTitle={emptyTitle}
+				emptyDescription={emptyDescription}
+				onToggleType={toggleType}
+				onClearTypes={clearTypes}
+				onToggleCategory={toggleBrowseCategory}
+				onClearCategories={clearBrowseCategories}
+				onClearFilters={clearFilters}
+				onInstall={setInstalling}
+				onOpenLink={openExternal}
+				onBack={() => selectMode("installed")}
+			/>
+		);
+	}
+
 	return (
 		<div className="@container flex min-w-0 flex-col gap-6" data-qa-id="marketplace-page">
 			<SettingsPageHeader
@@ -1932,324 +2275,128 @@ export function MarketplaceSettings() {
 				</Alert>
 			) : null}
 
-			{!catalogOpen ? (
-				<>
-					<div className="flex min-w-0 flex-wrap items-center gap-2">
-						<InputGroup size="sm" className="min-w-40 flex-1">
-							<InputGroupInput
-								type="search"
-								value={search}
-								onChange={(event) => setSearch(event.currentTarget.value)}
-								placeholder="Search installed items"
-								aria-label="Search installed items"
-								data-qa-id="marketplace-search"
-							/>
-							<InputGroupAddon>
-								<SearchIcon aria-hidden="true" />
-							</InputGroupAddon>
-						</InputGroup>
-						<div className="ml-auto flex max-w-full items-center gap-2">
-							<TypeToggles
-								selected={selectedTypes}
-								total={filtered.length}
-								counts={typeCounts}
-								loading={query.isPending}
-								onToggle={toggleType}
-								onClear={clearTypes}
-							/>
-							<InstalledFilterMenu
-								showUser={showUser}
-								showBuiltIn={showBuiltIn}
-								targets={snapshot?.targets ?? []}
-								excludedWorkspaceIds={excludedWorkspaceIds}
-								onShowUserChange={setShowUser}
-								onShowBuiltInChange={setShowBuiltIn}
-								onWorkspaceChange={(workspaceId, checked) => {
-									setExcludedWorkspaceIds((current) => toggled(current, workspaceId, !checked));
-								}}
-								onReset={resetInstalledFilters}
-							/>
-						</div>
-					</div>
+			<div className="flex min-w-0 flex-wrap items-center gap-2">
+				<InputGroup size="sm" className="min-w-40 flex-1">
+					<InputGroupInput
+						type="search"
+						value={search}
+						onChange={(event) => setSearch(event.currentTarget.value)}
+						placeholder="Search installed items"
+						aria-label="Search installed items"
+						data-qa-id="marketplace-search"
+					/>
+					<InputGroupAddon>
+						<SearchIcon aria-hidden="true" />
+					</InputGroupAddon>
+				</InputGroup>
+				<div className="ml-auto flex max-w-full items-center gap-2">
+					<TypeToggles
+						selected={selectedTypes}
+						total={filtered.length}
+						counts={typeCounts}
+						loading={query.isPending}
+						onToggle={toggleType}
+						onClear={clearTypes}
+					/>
+					<InstalledFilterMenu
+						showUser={showUser}
+						showBuiltIn={showBuiltIn}
+						targets={snapshot?.targets ?? []}
+						excludedWorkspaceIds={excludedWorkspaceIds}
+						onShowUserChange={setShowUser}
+						onShowBuiltInChange={setShowBuiltIn}
+						onWorkspaceChange={(workspaceId, checked) => {
+							setExcludedWorkspaceIds((current) => toggled(current, workspaceId, !checked));
+						}}
+						onReset={resetInstalledFilters}
+					/>
+				</div>
+			</div>
 
-					<section className="flex min-w-0 flex-col gap-2" aria-label="Installed items">
-						{query.isPending ? (
-							<MarketplaceLoading mode="installed" />
-						) : query.error ? (
-							<MarketplaceLoadError
-								message={query.error.message}
-								onRetry={() => void query.refetch()}
-							/>
-						) : visible.length > 0 ? (
-							<div
-								className="grid min-w-0 content-start gap-6"
-								data-qa-id="marketplace-installed-list"
+			<section className="flex min-w-0 flex-col gap-2" aria-label="Installed items">
+				{query.isPending ? (
+					<MarketplaceLoading mode="installed" />
+				) : query.error ? (
+					<MarketplaceLoadError
+						message={query.error.message}
+						onRetry={() => void query.refetch()}
+					/>
+				) : visible.length > 0 ? (
+					<div className="grid min-w-0 content-start gap-6" data-qa-id="marketplace-installed-list">
+						{installedSections.map((section) =>
+							section.rows.length === 0 ? null : (
+								<FieldSet
+									key={section.value}
+									className="min-w-0"
+									aria-labelledby={`marketplace-installed-heading-${section.value}`}
+								>
+									<div>
+										<FieldLegend
+											id={`marketplace-installed-heading-${section.value}`}
+											variant="label"
+											className="mb-0"
+										>
+											{section.label}
+										</FieldLegend>
+									</div>
+									<div className="border-border bg-card divide-border min-w-0 divide-y overflow-hidden rounded-lg border">
+										{section.rows.map(({ item, installations, key }) => (
+											<InstalledCard
+												key={key}
+												item={item}
+												installations={installations}
+												targets={snapshot?.targets ?? []}
+												detailsOpen={openDetails.has(key)}
+												mcpInstallationStatuses={snapshot?.mcpInstallationStatuses ?? {}}
+												selectedMcpStatus={
+													item.type === "mcp" ? snapshot?.mcpStatuses[item.id] : undefined
+												}
+												selectedWorkspaceId={activeWorkspaceId}
+												authenticatingWorkspaceId={
+													authenticateMcp.isPending && authenticateMcp.variables?.id === item.id
+														? (authenticateMcp.variables.workspaceId ?? null)
+														: undefined
+												}
+												onToggleDetails={() => setOpenDetails((current) => toggled(current, key))}
+												onAddLocation={setInstalling}
+												onAuthenticate={(id, workspaceId) =>
+													authenticateMcp.mutate({
+														id,
+														...(workspaceId ? { workspaceId } : {}),
+													})
+												}
+												onFixCommand={setFixingCommand}
+												onRemove={(selected, entry) =>
+													setRemoving({ item: selected, installed: entry })
+												}
+												onOpenLink={openExternal}
+											/>
+										))}
+									</div>
+								</FieldSet>
+							),
+						)}
+					</div>
+				) : (
+					<MarketplaceEmptyState
+						hasFilters={hasFilters}
+						title={emptyTitle}
+						description={emptyDescription}
+						onClearFilters={clearFilters}
+						unfilteredAction={
+							<Button
+								type="button"
+								variant="secondary"
+								size="sm"
+								onClick={() => selectMode("browse")}
+								data-qa-id="marketplace-browse-empty"
 							>
-								{installedSections.map((section) =>
-									section.rows.length === 0 ? null : (
-										<FieldSet
-											key={section.value}
-											className="min-w-0"
-											aria-labelledby={`marketplace-installed-heading-${section.value}`}
-										>
-											<div>
-												<FieldLegend
-													id={`marketplace-installed-heading-${section.value}`}
-													variant="label"
-													className="mb-0"
-												>
-													{section.label}
-												</FieldLegend>
-											</div>
-											<div className="border-border bg-card divide-border min-w-0 divide-y overflow-hidden rounded-lg border">
-												{section.rows.map(({ item, installations, key }) => (
-													<InstalledCard
-														key={key}
-														item={item}
-														installations={installations}
-														targets={snapshot?.targets ?? []}
-														detailsOpen={openDetails.has(key)}
-														mcpInstallationStatuses={snapshot?.mcpInstallationStatuses ?? {}}
-														selectedMcpStatus={
-															item.type === "mcp" ? snapshot?.mcpStatuses[item.id] : undefined
-														}
-														selectedWorkspaceId={activeWorkspaceId}
-														authenticatingWorkspaceId={
-															authenticateMcp.isPending && authenticateMcp.variables?.id === item.id
-																? (authenticateMcp.variables.workspaceId ?? null)
-																: undefined
-														}
-														onToggleDetails={() =>
-															setOpenDetails((current) => toggled(current, key))
-														}
-														onAddLocation={setInstalling}
-														onAuthenticate={(id, workspaceId) =>
-															authenticateMcp.mutate({
-																id,
-																...(workspaceId ? { workspaceId } : {}),
-															})
-														}
-														onRemove={(selected, entry) =>
-															setRemoving({ item: selected, installed: entry })
-														}
-														onOpenLink={openExternal}
-													/>
-												))}
-											</div>
-										</FieldSet>
-									),
-								)}
-							</div>
-						) : (
-							<Empty className="border" data-qa-id="marketplace-empty">
-								<EmptyHeader>
-									<EmptyMedia variant="icon">
-										{hasFilters ? (
-											<SearchXIcon aria-hidden="true" />
-										) : (
-											<LibraryIcon aria-hidden="true" />
-										)}
-									</EmptyMedia>
-									<EmptyTitle data-qa-id="marketplace-empty-title">{emptyTitle}</EmptyTitle>
-									<EmptyDescription>{emptyDescription}</EmptyDescription>
-								</EmptyHeader>
-								{hasFilters ? (
-									<EmptyContent>
-										<Button
-											type="button"
-											variant="outline"
-											size="sm"
-											onClick={clearFilters}
-											data-qa-id="marketplace-clear-filters"
-										>
-											Clear filters
-										</Button>
-									</EmptyContent>
-								) : (
-									<EmptyContent>
-										<Button
-											type="button"
-											variant="secondary"
-											size="sm"
-											onClick={() => selectMode("browse")}
-											data-qa-id="marketplace-browse-empty"
-										>
-											Browse Marketplace
-										</Button>
-									</EmptyContent>
-								)}
-							</Empty>
-						)}
-					</section>
-				</>
-			) : null}
-
-			<Dialog open={catalogOpen} onOpenChange={(open) => selectMode(open ? "browse" : "installed")}>
-				<DialogContent
-					className="@container h-[min(48rem,calc(100dvh-4rem))] grid-rows-[auto_auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:w-[calc(100%-4rem)] sm:max-w-6xl"
-					data-qa-id="marketplace-catalog-dialog"
-				>
-					<DialogHeader className="shrink-0 px-4 pt-4 pr-12 pb-6 text-left">
-						<DialogTitle>Kilo Marketplace</DialogTitle>
-						<DialogDescription className="text-sm leading-tight">
-							Browse specialized agents, skills, and MCPs to add to Kilo.
-						</DialogDescription>
-					</DialogHeader>
-					<div className="grid w-full min-w-0 gap-4 px-4">
-						<div className="flex min-w-0 flex-wrap items-center gap-2">
-							<InputGroup size="sm" className="min-w-40 flex-1">
-								<InputGroupInput
-									type="search"
-									value={search}
-									onChange={(event) => setSearch(event.currentTarget.value)}
-									placeholder="Search Kilo Marketplace"
-									aria-label="Search Kilo Marketplace"
-									data-qa-id="marketplace-search"
-								/>
-								<InputGroupAddon>
-									<SearchIcon aria-hidden="true" />
-								</InputGroupAddon>
-							</InputGroup>
-							<TypeToggles
-								selected={selectedTypes}
-								total={filtered.length}
-								counts={typeCounts}
-								loading={query.isPending}
-								onToggle={toggleType}
-								onClear={clearTypes}
-							/>
-						</div>
-						<CategoryToggles
-							categories={categoryOptions}
-							selected={browseCategories}
-							loading={query.isPending}
-							onToggle={toggleBrowseCategory}
-							onClear={clearBrowseCategories}
-						/>
-					</div>
-					{/* pl-6 matches the category tiles' px-2 inset so section content aligns with the tile
-					    icons. pt-3 is small because unpressed tiles and each section header's min-h-7
-					    already add transparent space; together they give a visual 24px gap. */}
-					<section
-						ref={catalogViewportRef}
-						className="scroll-fade-y min-h-0 min-w-0 [scrollbar-gutter:stable] overflow-y-auto pt-3 pr-4 pb-4 pl-6"
-						aria-label="Marketplace items"
-						data-qa-id="marketplace-scroll-viewport"
-					>
-						{query.isPending ? (
-							<MarketplaceLoading mode="browse" />
-						) : query.error ? (
-							<MarketplaceLoadError message={query.error.message} />
-						) : visible.length > 0 ? (
-							<div className="grid min-w-0 content-start gap-6" data-qa-id="marketplace-card-grid">
-								{catalogSections.map((section) => {
-									const previewRows =
-										browseCategories.size === 0
-											? section.rows.slice(0, CATEGORY_PREVIEW_LIMIT)
-											: section.rows;
-									return (
-										<section
-											key={section.value}
-											className="grid min-w-0 gap-3"
-											aria-labelledby={`marketplace-category-heading-${section.value}`}
-											data-qa-id={`marketplace-category-section-${section.value}`}
-										>
-											{/* min-h-7 reserves the View all button's height so headers don't shift when it hides. */}
-											<header className="flex min-h-7 min-w-0 items-center gap-2">
-												<span className="text-muted-foreground shrink-0 [&>svg]:size-3.5">
-													<CategoryIcon category={section.value} />
-												</span>
-												<h2
-													id={`marketplace-category-heading-${section.value}`}
-													className="truncate text-sm leading-tight font-medium"
-												>
-													{section.label}
-												</h2>
-												<span className="text-muted-foreground text-xs leading-tight tabular-nums">
-													<span className="sr-only">Items: </span>
-													{section.rows.length}
-												</span>
-												{previewRows.length < section.rows.length ? (
-													<Button
-														type="button"
-														variant="ghost"
-														size="sm"
-														className="ml-auto h-7 px-2 text-xs"
-														aria-label={`View all ${section.label}`}
-														onClick={() => {
-															catalogViewportRef.current?.scrollTo({ top: 0 });
-															toggleBrowseCategory(section.value);
-														}}
-														data-qa-id={`marketplace-view-all-${section.value}`}
-													>
-														View all
-													</Button>
-												) : null}
-											</header>
-											<div className="grid min-w-0 gap-3 @xl:grid-cols-2 @5xl:grid-cols-3">
-												{previewRows.map(({ item, installations, key }) =>
-													isCatalogItem(item) ? (
-														<MarketplaceCatalogCard
-															key={key}
-															item={item}
-															installations={installations}
-															targets={snapshot?.targets ?? []}
-															onInstall={setInstalling}
-															onOpenLink={openExternal}
-														/>
-													) : null,
-												)}
-											</div>
-										</section>
-									);
-								})}
-							</div>
-						) : (
-							<Empty className="border" data-qa-id="marketplace-empty">
-								<EmptyHeader>
-									<EmptyMedia variant="icon">
-										{hasFilters ? (
-											<SearchXIcon aria-hidden="true" />
-										) : (
-											<LibraryIcon aria-hidden="true" />
-										)}
-									</EmptyMedia>
-									<EmptyTitle data-qa-id="marketplace-empty-title">{emptyTitle}</EmptyTitle>
-									<EmptyDescription>{emptyDescription}</EmptyDescription>
-								</EmptyHeader>
-								{hasFilters ? (
-									<EmptyContent>
-										<Button
-											type="button"
-											variant="outline"
-											size="sm"
-											onClick={clearFilters}
-											data-qa-id="marketplace-clear-filters"
-										>
-											Clear filters
-										</Button>
-									</EmptyContent>
-								) : null}
-							</Empty>
-						)}
-					</section>
-				</DialogContent>
-			</Dialog>
-
-			{installing ? (
-				<InstallDialog
-					key={`${installing.type}:${installing.id}`}
-					item={currentCatalogItem(installing, snapshot?.items ?? [])}
-					installed={installedScopes(installing, snapshot?.installed ?? [])}
-					targets={snapshot?.targets ?? []}
-					defaultWorkspaceId={activeWorkspaceId}
-					onInstalled={() => {
-						setRevealKey(`${installing.type}:${installing.id}`);
-						selectMode("installed");
-					}}
-					onClose={() => setInstalling(null)}
-				/>
-			) : null}
+								Browse Marketplace
+							</Button>
+						}
+					/>
+				)}
+			</section>
 
 			<AlertDialog
 				open={removing !== null}

@@ -77,13 +77,13 @@ export class ExternalAiAppsPage {
 		await fill(getLocatorByTestId("external-ai-apps-client-name"), name);
 		await click(getLocatorByTestId("external-ai-apps-pair"));
 		await expectElementToBeVisible(
-			getLocatorByTestId("external-client-token-dialog"),
+			getLocatorByTestId("external-client-token-page"),
 			"Pairing should show the app's token",
 		);
 		this.#token = (await getText(getLocatorByTestId("external-client-token"))).trim();
 		await click(getLocatorByTestId("external-client-token-done"));
-		await expectElementToBeHidden(getLocatorByTestId("external-client-token-dialog"), {
-			message: "The token dialog should close",
+		await expectElementToBeHidden(getLocatorByTestId("external-client-token-page"), {
+			message: "The token view should return to External AI apps",
 		});
 	}
 

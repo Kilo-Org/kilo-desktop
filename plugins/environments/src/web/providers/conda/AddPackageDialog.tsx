@@ -1,18 +1,15 @@
+import { ArrowLeftIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@kilo-desktop/ui/components/button";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@kilo-desktop/ui/components/dialog";
 import { FieldError } from "@kilo-desktop/ui/components/field";
+import {
+	SettingsPageHeader,
+	useSettingsBreadcrumbs,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
-import { cn } from "@kilo-desktop/ui/lib/utils";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
 import type { CondaEnv, CondaPackagesPreviewResult } from "../../../contracts/providers/conda";
 import { useConda, useCondaMutation, useCondaQuery } from "../../conda";
@@ -48,11 +45,13 @@ import { usePackageSearch } from "./use-package-search";
 
 interface AddPackageDialogProps {
 	env: CondaEnv;
-	open: boolean;
+	open?: boolean;
+	parentLabel?: string;
+	onBackToList?: () => void;
 	onClose: () => void;
 	/** Opens with these packages selected and channels added; read on mount. */
 	preset?: PackageInstallPreset;
-	/** Called when an install finishes while the dialog is open, before it closes. */
+	/** Called when an install finishes while the view is open, before it closes. */
 	onInstalled?: () => void;
 }
 
@@ -65,13 +64,20 @@ export const PREVIEW_DEBOUNCE_MS = 1500;
  * pane with Create environment; below the selection, a solver preview lists
  * the transitive dependency changes the install would make.
  */
-export function AddPackageDialog({
+export function AddPackageDialog({ open = true, ...props }: AddPackageDialogProps) {
+	if (!open) return null;
+	return <AddPackageView {...props} />;
+}
+
+function AddPackageView({
 	env,
-	open,
+	parentLabel,
+	onBackToList,
 	onClose,
 	preset,
 	onInstalled,
-}: AddPackageDialogProps) {
+}: Omit<AddPackageDialogProps, "open">) {
+	const open = true;
 	const conda = useConda();
 	const install = useCondaMutation(conda, "installPackages", {
 		invalidates: ["listPackages", "findRepodata"],
@@ -274,8 +280,7 @@ export function AddPackageDialog({
 		onClose();
 	}
 
-	function handleOpenChange(next: boolean) {
-		if (next) return;
+	function handleClose() {
 		// A running install moves to the background instead of blocking close.
 		if (install.isPending) {
 			handleRunInBackground();
@@ -285,109 +290,122 @@ export function AddPackageDialog({
 		onClose();
 	}
 
+	const breadcrumbs = parentLabel
+		? [{ label: parentLabel, onSelect: handleClose }, { label: "Add packages" }]
+		: [{ label: "Add packages" }];
+
+	useSettingsBreadcrumbs(breadcrumbs, {
+		onSectionSelect: onBackToList ?? handleClose,
+	});
+
 	const installLabel = `Install ${selected.length} ${selected.length === 1 ? "package" : "packages"}`;
+	const backLabel = parentLabel ? `Back to ${parentLabel}` : "Back to Conda Environments";
 
 	return (
-		<>
-			<Dialog open={open} onOpenChange={handleOpenChange}>
-				<DialogContent
-					data-qa-id="environments-conda-add-pkg-dialog"
-					className="h-[min(48rem,calc(100dvh-4rem))] grid-rows-[minmax(0,1fr)_auto] gap-0 sm:max-w-6xl"
-				>
-					<div
-						className={cn(
-							"-mx-4 -mt-4 grid min-h-0",
-							selected.length > 0
-								? "grid-rows-[minmax(0,1fr)_minmax(0,14rem)] md:grid-cols-[minmax(0,1fr)_22rem] md:grid-rows-1"
-								: "grid-cols-[minmax(0,1fr)]",
-						)}
-					>
-						<div className="flex min-h-0 min-w-0 flex-col gap-4 p-4">
-							<DialogHeader>
-								<DialogTitle>Add packages to {displayName}</DialogTitle>
-								<DialogDescription>
-									Search the selected channels and pick the packages to install.
-								</DialogDescription>
-							</DialogHeader>
-							<div className="flex shrink-0 items-center gap-2">
-								<PackageSearchInput
-									value={query}
-									onChange={setQuery}
-									qaId="environments-conda-add-pkg-search"
+		<div className="flex min-w-0 flex-col gap-6" data-qa-id="environments-conda-add-pkg-page">
+			<SettingsPageHeader
+				title={`Add packages to ${displayName}`}
+				description="Search the selected channels and pick the packages to install."
+				leading={
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-sm"
+									aria-label={backLabel}
+									onClick={handleClose}
+									className="-mx-1.5 -my-0.5"
+									data-qa-id="environments-conda-add-pkg-back"
 								/>
-								<ChannelChooserPopover
-									open={channels.open}
-									onOpenChange={channels.setOpen}
-									summary={channels.summary}
-									customized={channels.customized}
-									qaId="environments-conda-add-pkg-channels-btn"
-									availableChannels={channels.available}
-									linkChannels={channels.linkChannels}
-									selectedChannels={channels.selected}
-									onToggle={channels.toggle}
-								/>
-							</div>
-							<PackageResultsTable
-								search={search}
-								query={query}
-								selection={selection}
-								installedByName={installedByName}
-								disabled={install.isPending}
-								qaPrefix="environments-conda-add-pkg"
-							/>
-						</div>
+							}
+						>
+							<ArrowLeftIcon />
+						</TooltipTrigger>
+						<TooltipContent>{backLabel}</TooltipContent>
+					</Tooltip>
+				}
+			/>
 
-						{selected.length > 0 ? (
-							<SelectedPackagesPane selection={selection} qaPrefix="environments-conda-add-pkg">
-								<DependencyChangesSection
-									preview={preview}
-									loading={previewLoading}
-									error={previewError}
-									changes={changes}
-									filter={depFilter}
-									onFilterChange={setDepFilter}
-									onRetry={runPreview}
-								/>
-							</SelectedPackagesPane>
-						) : null}
+			<div className="flex min-w-0 flex-col gap-5">
+				<div className="flex min-w-0 flex-col gap-3">
+					<div className="flex shrink-0 items-center gap-2">
+						<PackageSearchInput
+							value={query}
+							onChange={setQuery}
+							qaId="environments-conda-add-pkg-search"
+						/>
+						<ChannelChooserPopover
+							open={channels.open}
+							onOpenChange={channels.setOpen}
+							summary={channels.summary}
+							customized={channels.customized}
+							qaId="environments-conda-add-pkg-channels-btn"
+							availableChannels={channels.available}
+							linkChannels={channels.linkChannels}
+							selectedChannels={channels.selected}
+							onToggle={channels.toggle}
+						/>
 					</div>
+					<div className="flex h-80 min-h-0 flex-col">
+						<PackageResultsTable
+							search={search}
+							query={query}
+							selection={selection}
+							installedByName={installedByName}
+							disabled={install.isPending}
+							qaPrefix="environments-conda-add-pkg"
+						/>
+					</div>
+				</div>
 
-					<DialogFooter className="sm:items-center">
-						{install.isError ? (
-							<FieldError className="sm:mr-auto" data-qa-id="environments-conda-add-pkg-error">
-								{friendlyEnvironmentsError(
-									install.error,
-									"Could not install the selected packages.",
-								)}
-							</FieldError>
-						) : null}
-						{install.isPending ? (
-							<Button
-								type="button"
-								variant="ghost"
-								className="sm:mr-auto"
-								onClick={handleRunInBackground}
-								data-qa-id="environments-conda-add-pkg-background"
-							>
-								Run in background
-							</Button>
-						) : null}
-						<Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
-							Cancel
-						</Button>
+				{selected.length > 0 ? (
+					<SelectedPackagesPane selection={selection} qaPrefix="environments-conda-add-pkg">
+						<DependencyChangesSection
+							preview={preview}
+							loading={previewLoading}
+							error={previewError}
+							changes={changes}
+							filter={depFilter}
+							onFilterChange={setDepFilter}
+							onRetry={runPreview}
+						/>
+					</SelectedPackagesPane>
+				) : null}
+
+				<div className="border-border flex flex-wrap items-center justify-end gap-2 border-t pt-4">
+					{install.isError ? (
+						<FieldError className="mr-auto" data-qa-id="environments-conda-add-pkg-error">
+							{friendlyEnvironmentsError(install.error, "Could not install the selected packages.")}
+						</FieldError>
+					) : null}
+					{install.isPending ? (
 						<Button
 							type="button"
-							onClick={handleInstall}
-							disabled={!canInstall}
-							data-qa-id="environments-conda-add-pkg-install-btn"
+							variant="ghost"
+							className="mr-auto"
+							onClick={handleRunInBackground}
+							data-qa-id="environments-conda-add-pkg-background"
 						>
-							{install.isPending ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
-							{install.isPending ? "Installing…" : installLabel}
+							Run in background
 						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
-		</>
+					) : null}
+					<Button type="button" variant="outline" onClick={handleClose}>
+						Cancel
+					</Button>
+					<Button
+						type="button"
+						onClick={handleInstall}
+						disabled={!canInstall}
+						data-qa-id="environments-conda-add-pkg-install-btn"
+					>
+						{install.isPending ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
+						{install.isPending ? "Installing…" : installLabel}
+					</Button>
+				</div>
+			</div>
+		</div>
 	);
 }
 

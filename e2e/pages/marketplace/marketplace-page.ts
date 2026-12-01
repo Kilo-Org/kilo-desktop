@@ -15,12 +15,12 @@ export class MarketplacePage {
 	private readonly section = () => getLocatorByTestId("marketplace-page");
 	private readonly nav = () => getLocatorByTestId("settings-section-kilo-marketplace");
 	private readonly add = () => getLocatorByTestId("marketplace-add");
-	private readonly catalog = () => getLocatorByTestId("marketplace-catalog-dialog");
-	private readonly closeCatalog = () => this.catalog().getByRole("button", { name: "Close" });
+	private readonly catalog = () => getLocatorByTestId("marketplace-catalog-page");
+	private readonly closeCatalog = () => getLocatorByTestId("settings-breadcrumb-section");
 	private readonly mcps = () => getLocatorByTestId("marketplace-type-mcp");
 	private readonly item = () => getLocatorByTestId("marketplace-item-mcp-local-tools");
 	private readonly install = () => getLocatorByTestId("marketplace-install-mcp-local-tools");
-	private readonly installDialog = () => getLocatorByTestId("marketplace-install-dialog");
+	private readonly installPage = () => getLocatorByTestId("marketplace-install-page");
 	private readonly installCommand = () => getLocatorByTestId("marketplace-install-command");
 	private readonly installConfirm = () => getLocatorByTestId("marketplace-install-confirm");
 	private readonly remove = () => getLocatorByTestId("marketplace-remove-mcp-local-tools-global");
@@ -45,8 +45,8 @@ export class MarketplacePage {
 			message: "Install dialog should show the command that starts the MCP before confirmation",
 		});
 		await click(this.installConfirm());
-		await expectElementToBeHidden(this.installDialog(), {
-			message: "Install dialog should close once the install lands",
+		await expectElementToBeHidden(this.installPage(), {
+			message: "Install view should return once the install lands",
 			timeout: KILO_INVENTORY_TIMEOUT_MS,
 		});
 		await expectElementToBeVisible(this.remove(), "Installed global MCP should offer removal");

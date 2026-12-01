@@ -27,7 +27,7 @@ import {
 } from "@kilo-desktop/ui/components/settings-page-header";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
-import { AddProviderDialog } from "./AddProviderDialog";
+import { AddProviderView } from "./AddProviderDialog";
 import {
 	aiProviderSourceLabel,
 	groupAiProviders,
@@ -159,6 +159,27 @@ export function AiProviderList({ hiddenAiProviderIds, featured }: AiProviderList
 			/>
 		);
 
+	if (addOpen) {
+		return (
+			<AddProviderView
+				providers={popular}
+				blockedIds={blockedIds}
+				pending={providers.pending}
+				connectError={providers.connectError}
+				saveError={providers.saveError}
+				onClose={() => setDialog(null)}
+				onResetConnect={providers.resetConnect}
+				onResetSave={providers.resetSave}
+				onConnect={async (provider, apiKey) => {
+					if (await settle(() => providers.connect(provider.id, apiKey))) setDialog(null);
+				}}
+				onSaveCustom={async (input) => {
+					if (await settle(() => providers.saveCustom(input))) setDialog(null);
+				}}
+			/>
+		);
+	}
+
 	return (
 		<ListShell
 			state={loading ? "loading" : "ready"}
@@ -246,27 +267,6 @@ export function AiProviderList({ hiddenAiProviderIds, featured }: AiProviderList
 					) : null}
 				</Alert>
 			) : null}
-
-			<AddProviderDialog
-				key={`add:${addOpen ? "open" : "closed"}`}
-				open={addOpen}
-				providers={popular}
-				blockedIds={blockedIds}
-				pending={providers.pending}
-				connectError={providers.connectError}
-				saveError={providers.saveError}
-				onOpenChange={(open) => {
-					if (!open) setDialog(null);
-				}}
-				onResetConnect={providers.resetConnect}
-				onResetSave={providers.resetSave}
-				onConnect={async (provider, apiKey) => {
-					if (await settle(() => providers.connect(provider.id, apiKey))) setDialog(null);
-				}}
-				onSaveCustom={async (input) => {
-					if (await settle(() => providers.saveCustom(input))) setDialog(null);
-				}}
-			/>
 
 			<AlertDialog
 				open={removeProvider !== null}
@@ -398,7 +398,6 @@ function CustomProviderEditor({
 	}
 	return (
 		<CustomProviderForm
-			layout="inline"
 			existing={load.provider}
 			blockedIds={blockedIds}
 			pending={providers.pending}

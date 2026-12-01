@@ -402,10 +402,9 @@ function PackageResultRow({
 }
 
 /**
- * Dialog right panel listing the packages picked so far, with a remove button
- * each. Callers mount it only once something is selected, so it has no empty
- * state. `children` renders below the list (the install preview in Add
- * packages). The header keeps its right edge clear for the dialog close button.
+ * Card listing the packages picked so far, with a remove button each. Callers
+ * mount it only once something is selected, so it has no empty state.
+ * `children` renders below the list (the install preview in Add packages).
  */
 export function SelectedPackagesPane({
 	selection,
@@ -420,42 +419,40 @@ export function SelectedPackagesPane({
 	const { selected, remove } = selection;
 	return (
 		<aside
-			className="bg-background/60 border-border flex min-h-0 min-w-0 flex-col border-t md:border-t-0 md:border-l"
+			className="border-border bg-card flex min-w-0 flex-col overflow-hidden rounded-lg border pb-3"
 			aria-label="Selected packages"
 		>
-			<div className="scroll-fade-y min-h-0 flex-1 overflow-y-auto pb-2">
-				<PanelSectionHeading count={selected.length} countQaId={`${qaPrefix}-selected-count`}>
-					Selected packages
-				</PanelSectionHeading>
-				<div className="px-4">
-					<PanelList data-qa-id={`${qaPrefix}-selected-list`}>
-						{selected.map((pkg) => (
-							<PanelListRow
-								key={pkg.name}
-								className="pr-1.5"
-								data-qa-id={`${qaPrefix}-selected-item`}
+			<PanelSectionHeading count={selected.length} countQaId={`${qaPrefix}-selected-count`}>
+				Selected packages
+			</PanelSectionHeading>
+			<div className="px-4">
+				<PanelList data-qa-id={`${qaPrefix}-selected-list`}>
+					{selected.map((pkg) => (
+						<PanelListRow
+							key={pkg.name}
+							className="pr-1.5"
+							data-qa-id={`${qaPrefix}-selected-item`}
+						>
+							<span className="min-w-0 flex-1 truncate font-medium" title={pkg.name}>
+								{pkg.name}
+							</span>
+							<span className="text-muted-foreground shrink-0 tabular-nums">
+								{pkg.version ?? "latest"}
+							</span>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-xs"
+								onClick={() => remove(pkg.name)}
+								aria-label={`Remove ${pkg.name}`}
 							>
-								<span className="min-w-0 flex-1 truncate font-medium" title={pkg.name}>
-									{pkg.name}
-								</span>
-								<span className="text-muted-foreground shrink-0 tabular-nums">
-									{pkg.version ?? "latest"}
-								</span>
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon-xs"
-									onClick={() => remove(pkg.name)}
-									aria-label={`Remove ${pkg.name}`}
-								>
-									<XIcon />
-								</Button>
-							</PanelListRow>
-						))}
-					</PanelList>
-				</div>
-				{children}
+								<XIcon />
+							</Button>
+						</PanelListRow>
+					))}
+				</PanelList>
 			</div>
+			{children}
 		</aside>
 	);
 }

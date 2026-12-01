@@ -1,4 +1,4 @@
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { ArrowLeftIcon, CheckIcon, CopyIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import type { DomainObjectMethods } from "@kilo-desktop/kernel";
@@ -21,14 +21,6 @@ import {
 	AlertDialogTitle,
 } from "@kilo-desktop/ui/components/alert-dialog";
 import { Button } from "@kilo-desktop/ui/components/button";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@kilo-desktop/ui/components/dialog";
 import { FieldError } from "@kilo-desktop/ui/components/field";
 import { Input } from "@kilo-desktop/ui/components/input";
 import {
@@ -38,9 +30,13 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@kilo-desktop/ui/components/select";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SettingsPageHeader,
+	useSettingsBreadcrumbs,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { Switch } from "@kilo-desktop/ui/components/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
 import {
 	EXTERNAL_CLIENT_KINDS,
@@ -114,98 +110,113 @@ function CopyButton({ text, label }: { readonly text: string; readonly label: st
 	);
 }
 
-function PairedAppDialog({
+/**
+ * Settings → External AI apps → Connect <app>: shows the one-time token and
+ * client configuration snippet in a drill-down page instead of a dialog over
+ * Settings.
+ */
+function PairedAppView({
 	paired,
 	onClose,
 }: {
-	readonly paired: PairedApp | undefined;
+	readonly paired: PairedApp;
 	readonly onClose: () => void;
 }) {
 	const [kind, setKind] = useState<ExternalClientKind>("generic");
-	const setup = paired ? externalClientSetup(kind, paired.url, paired.token) : undefined;
-	const close = () => {
-		setKind("generic");
-		onClose();
-	};
+	const setup = externalClientSetup(kind, paired.url, paired.token);
+	useSettingsBreadcrumbs([{ label: `Connect ${paired.app.name}` }], {
+		onSectionSelect: onClose,
+	});
+
 	return (
-		<Dialog open={paired !== undefined} onOpenChange={(open) => !open && close()}>
-			<DialogContent className="sm:max-w-2xl" data-qa-id="external-client-token-dialog">
-				{paired && setup ? (
-					<>
-						<DialogHeader>
-							<DialogTitle>Connect {paired.app.name}</DialogTitle>
-							<DialogDescription>
-								Copy the token now. Kilo Desktop only keeps a fingerprint of it, so it cannot be
-								shown again.
-							</DialogDescription>
-						</DialogHeader>
-						<div className="flex min-w-0 items-center gap-2">
-							<code
-								className="bg-muted min-w-0 flex-1 truncate rounded-md px-2 py-1.5 font-mono text-xs"
-								data-qa-id="external-client-token"
+		<div className="flex min-w-0 flex-col gap-6" data-qa-id="external-client-token-page">
+			<SettingsPageHeader
+				title={`Connect ${paired.app.name}`}
+				description="Copy the token now. Kilo Desktop only keeps a fingerprint of it, so it cannot be shown again."
+				leading={
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-sm"
+									aria-label="Back to External AI apps"
+									onClick={onClose}
+									className="-mx-1.5 -my-0.5"
+									data-qa-id="external-client-token-back"
+								/>
+							}
+						>
+							<ArrowLeftIcon />
+						</TooltipTrigger>
+						<TooltipContent>Back to External AI apps</TooltipContent>
+					</Tooltip>
+				}
+				actions={
+					<Button size="sm" onClick={onClose} data-qa-id="external-client-token-done">
+						Done
+					</Button>
+				}
+			/>
+
+			<div className="border-border bg-card flex min-w-0 flex-col gap-5 rounded-lg border p-4">
+				<div className="flex min-w-0 items-center gap-2">
+					<code
+						className="bg-muted min-w-0 flex-1 truncate rounded-md px-2 py-1.5 font-mono text-xs"
+						data-qa-id="external-client-token"
+					>
+						{paired.token}
+					</code>
+					<CopyButton text={paired.token} label="Copy token" />
+				</div>
+				<section className="flex min-w-0 flex-col gap-2">
+					<div className="flex items-center justify-between gap-2">
+						<label htmlFor="external-client-kind" className="text-sm font-medium">
+							Set up in
+						</label>
+						<Select
+							items={CLIENT_KIND_ITEMS}
+							value={kind}
+							onValueChange={(value) => {
+								if (value) setKind(value as ExternalClientKind);
+							}}
+						>
+							<SelectTrigger
+								id="external-client-kind"
+								className="w-48"
+								aria-label="Set up in"
+								data-qa-id="external-client-kind"
 							>
-								{paired.token}
-							</code>
-							<CopyButton text={paired.token} label="Copy token" />
-						</div>
-						<section className="flex min-w-0 flex-col gap-2">
-							<div className="flex items-center justify-between gap-2">
-								<label htmlFor="external-client-kind" className="text-sm font-medium">
-									Set up in
-								</label>
-								<Select
-									items={CLIENT_KIND_ITEMS}
-									value={kind}
-									onValueChange={(value) => {
-										if (value) setKind(value as ExternalClientKind);
-									}}
-								>
-									<SelectTrigger
-										id="external-client-kind"
-										className="w-48"
-										aria-label="Set up in"
-										data-qa-id="external-client-kind"
-									>
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										{CLIENT_KIND_ITEMS.map((item) => (
-											<SelectItem key={item.value} value={item.value}>
-												{item.label}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-							</div>
-							{/* Fixed heights keep the dialog the same size for every client. */}
-							<div className="flex items-start justify-between gap-2">
-								<p
-									className="text-muted-foreground line-clamp-2 h-8 min-w-0 flex-1 text-xs"
-									data-qa-id="external-client-setup-description"
-								>
-									{setup.description}
-								</p>
-								<CopyButton text={setup.code} label={`Copy ${setup.label} configuration`} />
-							</div>
-							{/* The slot reserves the tallest config's height; the box itself fits its content. */}
-							<div className="h-64 min-w-0">
-								<pre
-									className="bg-muted max-h-full overflow-auto rounded-md p-2 font-mono text-xs wrap-break-word whitespace-pre-wrap"
-									data-qa-id="external-client-setup"
-								>
-									{setup.code}
-								</pre>
-							</div>
-						</section>
-						<DialogFooter>
-							<Button onClick={close} data-qa-id="external-client-token-done">
-								Done
-							</Button>
-						</DialogFooter>
-					</>
-				) : null}
-			</DialogContent>
-		</Dialog>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{CLIENT_KIND_ITEMS.map((item) => (
+									<SelectItem key={item.value} value={item.value}>
+										{item.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</div>
+					<div className="flex items-start justify-between gap-2">
+						<p
+							className="text-muted-foreground min-w-0 flex-1 text-xs"
+							data-qa-id="external-client-setup-description"
+						>
+							{setup.description}
+						</p>
+						<CopyButton text={setup.code} label={`Copy ${setup.label} configuration`} />
+					</div>
+					<pre
+						className="bg-muted overflow-auto rounded-md p-3 font-mono text-xs wrap-break-word whitespace-pre-wrap"
+						data-qa-id="external-client-setup"
+					>
+						{setup.code}
+					</pre>
+				</section>
+			</div>
+		</div>
 	);
 }
 
@@ -303,6 +314,12 @@ export function ExternalAiAppsSettings() {
 			setPaired({ app: result.app, token: result.token, url });
 		});
 	};
+
+	if (paired) {
+		return (
+			<PairedAppView key={paired.app.id} paired={paired} onClose={() => setPaired(undefined)} />
+		);
+	}
 
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="external-ai-apps-settings">
@@ -458,7 +475,6 @@ export function ExternalAiAppsSettings() {
 			</section>
 
 			{error ? <FieldError className="text-sm">{error.message}</FieldError> : null}
-			<PairedAppDialog paired={paired} onClose={() => setPaired(undefined)} />
 			<RemoveAppDialog
 				app={removing}
 				onConfirm={(app) => void actions.run((methods) => methods.revoke({ id: app.id }))}

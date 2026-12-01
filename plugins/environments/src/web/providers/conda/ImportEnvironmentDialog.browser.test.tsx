@@ -72,7 +72,7 @@ describe("ImportEnvironmentDialog", () => {
 		const { baseElement } = await renderDialog();
 		const screen = page.elementLocator(baseElement);
 
-		await expect.element(screen.getByTestId("environments-import-dialog")).toBeVisible();
+		await expect.element(screen.getByTestId("environments-import-page")).toBeVisible();
 		await expect.element(screen.getByTestId("environments-import-dropzone")).toBeVisible();
 		await expect.element(screen.getByTestId("environments-import-browse")).toBeVisible();
 	});
@@ -322,7 +322,7 @@ describe("ImportEnvironmentDialog", () => {
 
 		// The dialog should remain open (error does not close it).
 		await vi.waitFor(async () => {
-			await expect.element(screen.getByTestId("environments-import-dialog")).toBeVisible();
+			await expect.element(screen.getByTestId("environments-import-page")).toBeVisible();
 		});
 	});
 });

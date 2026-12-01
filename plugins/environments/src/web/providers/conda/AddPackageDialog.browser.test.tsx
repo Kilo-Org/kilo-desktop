@@ -366,7 +366,7 @@ describe("AddPackageDialog", () => {
 		await userEvent.click(screen.getByTestId("environments-conda-add-pkg-install-btn"));
 
 		await expect.element(screen.getByTestId("environments-conda-add-pkg-error")).toBeVisible();
-		await expect.element(screen.getByTestId("environments-conda-add-pkg-dialog")).toBeVisible();
+		await expect.element(screen.getByTestId("environments-conda-add-pkg-page")).toBeVisible();
 		expect(onClose).not.toHaveBeenCalled();
 	});
 

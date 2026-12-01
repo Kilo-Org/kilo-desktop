@@ -67,7 +67,7 @@ describe("CloneEnvironmentDialog", () => {
 		const { baseElement } = await renderDialog();
 		const screen = page.elementLocator(baseElement);
 
-		await expect.element(screen.getByTestId("environments-clone-dialog")).toBeVisible();
+		await expect.element(screen.getByTestId("environments-clone-page")).toBeVisible();
 		await expect.element(screen.getByTestId("environments-clone-name")).toHaveValue("myenv-copy");
 	});
 

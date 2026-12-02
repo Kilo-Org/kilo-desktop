@@ -46,23 +46,26 @@ lock is scoped to that directory, so Preview and Stable cannot run at the same t
 data directory and were always shared. Saved data must stay readable by an older build: changes are
 additive, fields are never renamed or repurposed.
 
-Builds before the shared directory kept Preview's data in `Kilo Desktop Preview`. It is not
-migrated automatically: Preview starts with Stable's data (or a new profile), and the old folder is
-left in place. To keep Preview's data instead, quit Kilo, rename `Kilo Desktop` aside, rename
-`Kilo Desktop Preview` to `Kilo Desktop`, and link the old path to it (chats started without a
-workspace keep absolute folders inside it). On the next launch kilo.work-sessions imports any
-older-format data in that folder as usual.
+Builds before the shared directory kept Preview's data in `Kilo Desktop Preview`. On first start, a
+Preview build adopts that folder as `Kilo Desktop` when it was used more recently (judged by
+Chromium's `Preferences` file): a `Kilo Desktop` it replaces is renamed to
+`Kilo Desktop (backup <timestamp>)`, and the old path becomes a link to the shared folder, because
+chats started without a workspace keep absolute folders inside it. Nothing is merged or deleted.
+The adoption is skipped while a running build holds the Preview profile's lock, and a failed step
+is rolled back and retried on the next launch. Stable builds never adopt; a Preview user who
+switched to Stable before this can swap the folders by hand the same way. On the next launch
+kilo.work-sessions imports any older-format data in the adopted folder as usual. Cookies and other
+data Chromium encrypts with the macOS Keychain key may not decrypt after the product rename.
 
 Track selection repoints the native update feed immediately and persists across restarts.
 Electron's native updater does not force downgrades, so a newer Preview installation returns to
 Stable only when the Stable channel publishes a version that sorts newer than the installed
 Preview.
 
-On first launch after the Kilo rename, Desktop atomically moves a matching pre-rename
-profile into the canonical `Kilo Desktop Dev` or `Kilo Desktop` directory when that target does
-not already exist. Existing canonical profiles are never overwritten or merged. Chat reads also
-recognize the pre-rename ownership key so existing sessions remain visible; newly created sessions
-write only `kilo-desktop` metadata.
+Profiles from before the Kilo rename (`Anaconda Agentic Desktop…`) are no longer moved into the
+`Kilo Desktop` directories; they are left in place. Chat reads still recognize the pre-rename
+ownership key so existing sessions remain visible; newly created sessions write only
+`kilo-desktop` metadata.
 
 ## Distribution matrix
 

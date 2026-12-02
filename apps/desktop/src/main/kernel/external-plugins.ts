@@ -458,11 +458,17 @@ export class ExternalPlugins implements ExternalPluginsHost {
 			const folder = installed?.folder ?? manifest.id;
 			const target = path.join(directory, folder);
 			// Use lstat so a broken symlink at `target` still goes through the replace branch.
-			const occupied = await lstat(target).then(
-				() => true,
-				() => false,
-			);
-			if (occupied) {
+			const occupant = await lstat(target).catch(() => undefined);
+			// Replacing deletes the occupant, so only do it for this plugin's own folder — or a
+			// symlink, where only the link goes. Anything else at the id's name (another plugin,
+			// a half-edited manifest, a stray file) may be someone's work.
+			if (occupant && !installed && !occupant.isSymbolicLink()) {
+				throw new KernelError(
+					"CONFLICT",
+					`The folder "${folder}" in the local plugins folder isn't the "${manifest.id}" plugin. Move or rename it, then import again.`,
+				);
+			}
+			if (occupant) {
 				const replace = await this.#options.confirmReplace({
 					id: manifest.id,
 					displayName: manifest.displayName,

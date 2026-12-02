@@ -46,6 +46,24 @@ local-plugins/
     └── web.js         ← export default definePlugin({ activate(sdk) { … } })
 ```
 
+## Where a plugin's data lives
+
+A local plugin's main entry gets the same storage as a bundled plugin, in
+`<userData>/plugins/<plugin id>/`, separate from its code:
+
+- `storage.dir` is that folder;
+- `storage.kv({ namespace })` writes `<namespace>.json` in it;
+- `sdk.fs` is confined to its `fs/` subfolder.
+
+Never write into the plugin's own folder under `local-plugins/`: its
+approval is pinned to those files, so any change there asks for approval
+again on the next launch.
+
+The data folder is keyed by the manifest `id`, not the folder name. It isn't
+removed when you delete the plugin's folder or replace it with an import, so
+a plugin installed later with the same id picks up the old data. Delete
+`<userData>/plugins/<plugin id>/` yourself to start fresh.
+
 ## Sharing a plugin
 
 Zip the plugin's folder (from inside it, or the folder itself, as Finder's

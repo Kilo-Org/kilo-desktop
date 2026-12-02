@@ -19,7 +19,7 @@ import { OpenCodeComposerInteraction } from "../interactions/opencode-composer-i
 import { ManualDisclosureMemoryProvider } from "../tools/activity-group";
 import { ConversationMapRail } from "./conversation-map-rail";
 import { WindowedMessages } from "./message-window";
-import { ThreadMessage, UnansweredTurnError } from "./messages";
+import { ThreadMessage } from "./messages";
 import { OlderHistoryStatus } from "./older-history-status";
 import { TooltipIconButton } from "./tooltip-icon-button";
 import { TurnErrorStatus } from "./turn-error-status";
@@ -221,7 +221,6 @@ const TranscriptMessages: FC = () => (
 		<OlderHistoryStatus />
 		<WindowedMessages Message={ThreadMessage} disabled={useFindScopeOpen()} />
 		<TurnErrorStatus />
-		<UnansweredTurnError />
 	</ManualDisclosureMemoryProvider>
 );
 

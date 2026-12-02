@@ -30,7 +30,7 @@ import {
 
 import type { DomainObjectState } from "@kilo-desktop/kernel";
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
-import { Chats, KiloAccount } from "@kilo-desktop/plugin-core/contracts";
+import { KiloAccount } from "@kilo-desktop/plugin-core/contracts";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
 	Collapsible,
@@ -64,10 +64,7 @@ import {
 import { usePendingInteractions } from "../interactions/PendingInteractionsContext";
 import { useChatConnection } from "../runtime/chat-connection";
 import { usePlanHiddenCallIds, usePlanReady } from "../plan/use-plan-thread-projection";
-import {
-	useOpenCodeExtrasSlice,
-	useOptionalOpenCodeSession,
-} from "../runtime/use-optional-opencode-runtime-extras";
+import { useOptionalOpenCodeSession } from "../runtime/use-optional-opencode-runtime-extras";
 import { useOptionalChatModelSelection } from "../selection/ChatModelSelectionContext";
 import { isKiloGatewayProvider } from "../selection/model-catalog";
 import { useKiloSignIn } from "../selection/use-kilo-sign-in";
@@ -256,30 +253,6 @@ export const ChatErrorContent: FC<{ errorText: string | undefined }> = ({ errorT
 				</Button>
 			) : null}
 		</>
-	);
-};
-
-/**
- * The chat's last turn failed before Kilo replied (e.g. it refused the model),
- * so no reply carries the error: it is shown after the prompt instead.
- */
-export const UnansweredTurnError: FC = () => {
-	const chatId = useAuiState((s) => s.threadListItem.remoteId);
-	const error = useDomainObjectState(Chats, (state) =>
-		chatId ? state.chats[chatId]?.activity.lastError : undefined,
-	);
-	const unanswered = useAuiState(
-		(s) => !s.thread.isRunning && s.thread.messages.at(-1)?.role === "user",
-	);
-	// A turn error the runtime tracks is shown by TurnErrorStatus instead.
-	const runtimeShowsError = useOpenCodeExtrasSlice(
-		(extras) => extras.state.turnError !== undefined,
-	);
-	if (!unanswered || !error || runtimeShowsError) return null;
-	return (
-		<div role="alert" className={CHAT_ERROR_CARD} data-qa-id="chat-message-error">
-			<ChatErrorContent errorText={error.message} />
-		</div>
 	);
 };
 

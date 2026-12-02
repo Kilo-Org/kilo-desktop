@@ -490,20 +490,58 @@ describe("a turn Kilo couldn't run", () => {
 		await expect.element(page.getByText("Fix the login form")).toBeVisible();
 	});
 
-	it("explains a reply's error once, on the reply", async () => {
-		const failed = assistantMessage("ses_a", "msg_2", "msg_1", []);
-		const error = { name: "APIError", data: { message: "Rate limited" } };
-		const host = await showChat([
-			userMessage("ses_a", "msg_1", "Go"),
-			{ ...failed, info: { ...failed.info, error } },
-		]);
-		await expect.element(page.getByTestId("chat-message-error")).toBeVisible();
+	it("says why for a chat whose first prompt never made it into the transcript", async () => {
+		const host = await showChat([]);
 
-		host.server.emit("session.error", { sessionID: "ses_a", error });
+		host.server.emit("session.error", { sessionID: "ses_a", error: noModel });
 		host.server.emit("session.idle", { sessionID: "ses_a" });
 
-		await vi.waitFor(() =>
-			expect(document.querySelectorAll('[data-qa-id="chat-message-error"]')).toHaveLength(1),
-		);
+		await expect
+			.element(page.getByTestId("chat-message-error"))
+			.toHaveTextContent("No model is available. Connect a provider in Settings to send messages.");
+	});
+
+	it("doesn't explain a failed reply again while the chat's history loads", async () => {
+		const server = new FakeKiloServer();
+		server.historyReadDelayMs = 300;
+		const prompt = userMessage("ses_a", "msg_1", "Go");
+		const failed = assistantMessage("ses_a", "msg_2", "msg_1", []);
+		const error = { name: "APIError", data: { message: "Rate limited" } };
+		server.addChat({
+			id: "ses_a",
+			directory: "/projects/app",
+			title: "Chat",
+			messages: [prompt, { ...failed, info: { ...failed.info, error } }],
+		});
+		// A reply's banner sits inside its message; the transcript's card doesn't.
+		const turnCardShown = () =>
+			[...document.querySelectorAll('[data-qa-id="chat-message-error"]')].some(
+				(card) => card.closest("[data-message-id]") === null,
+			);
+		let flashed = false;
+		const observer = new MutationObserver(() => {
+			flashed ||= turnCardShown();
+		});
+		observer.observe(document.body, { childList: true, subtree: true });
+		onTestFinished(() => observer.disconnect());
+
+		await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_a") }),
+			chats: [
+				chatSummary("ses_a", {
+					activity: {
+						status: "idle",
+						pendingPermissionIds: [],
+						pendingQuestionIds: [],
+						lastError: { name: "APIError", message: "Rate limited" },
+					},
+				}),
+			],
+		});
+
+		await expect.element(page.getByText("Go", { exact: true })).toBeVisible();
+		await expect.element(page.getByTestId("chat-message-error")).toBeVisible();
+		expect(flashed).toBe(false);
 	});
 });

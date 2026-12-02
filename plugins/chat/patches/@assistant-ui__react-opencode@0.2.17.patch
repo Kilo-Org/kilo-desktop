@@ -126,7 +126,7 @@ index 6ccaa3d..deae5cc 100644
  //# sourceMappingURL=OpenCodeThreadController.d.ts.map
 \ No newline at end of file
 diff --git a/dist/OpenCodeThreadController.js b/dist/OpenCodeThreadController.js
-index 81f121b..a745360 100644
+index 81f121b..ffdfc3b 100644
 --- a/dist/OpenCodeThreadController.js
 +++ b/dist/OpenCodeThreadController.js
 @@ -103,13 +103,36 @@ const isSupportedDelta = (state, messageId, partId, field) => {
@@ -410,7 +410,7 @@ index 81f121b..a745360 100644
  		}, OPEN_CODE_REQUEST_OPTIONS);
  		this.dispatch({
  			type: "permission.replied",
-@@ -516,7 +634,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -516,7 +635,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  			case "session.error":
  				if (event.properties.error !== void 0) {
  					this.dispatch({
@@ -1563,7 +1563,7 @@ index 1131af1..f0b20bc 100644
 +{"version":3,"file":"openCodeThreadListAdapter.js","names":[],"sources":["../src/openCodeThreadListAdapter.ts"],"sourcesContent":["import {\n  type GlobalSession,\n} from \"@opencode-ai/sdk/v2/client\";\nimport { OPEN_CODE_REQUEST_OPTIONS } from \"./openCodeRequestOptions\";\nimport type { OpenCodeRuntimeBackend } from \"./types\";\n\nconst isArchivedSession = (session: Pick<GlobalSession, \"time\">) => {\n  return typeof session.time.archived === \"number\";\n};\n\nconst mapThreadMetadata = (session: {\n  id: string;\n  title: string;\n  time: { archived?: number };\n}) => ({\n  status: isArchivedSession(session as GlobalSession)\n    ? (\"archived\" as const)\n    : (\"regular\" as const),\n  remoteId: session.id,\n  externalId: session.id,\n  title: session.title,\n});\n\nexport const createOpenCodeThreadListAdapter = (\n  backend: OpenCodeRuntimeBackend,\n  getSessionTitle: (sessionId: string) => string | undefined = () => undefined,\n) => ({\n  list: async (params?: { after?: string }) => {\n    if (backend.listSessionPage) {\n      const page = await backend.listSessionPage(\n        params?.after ? { after: params.after } : {},\n      );\n      return {\n        threads: page.sessions\n          .filter((session) => !session.parentID)\n          .map(mapThreadMetadata),\n        ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),\n      };\n    }\n    const response = await backend.globalClient.experimental.session.list(\n      {\n        roots: true,\n        archived: true,\n      },\n      OPEN_CODE_REQUEST_OPTIONS,\n    );\n    const sessions = new Map<string, GlobalSession>();\n\n    for (const session of response.data ?? []) {\n      if (session.parentID) continue;\n      backend.getSessionClient({ id: session.id, directory: session.directory });\n      sessions.set(session.id, session);\n    }\n\n    return {\n      threads: [...sessions.values()].map(mapThreadMetadata),\n    };\n  },\n  rename: async (remoteId: string, newTitle: string) => {\n    // Mirroring session.title into the list must not echo it back to the\n    // server (and must not race a freshly generated title).\n    if (getSessionTitle(remoteId)?.trim() === newTitle) return;\n    await backend.getSessionClient({ id: remoteId }).session.update(\n      {\n        sessionID: remoteId,\n        title: newTitle,\n      },\n      OPEN_CODE_REQUEST_OPTIONS,\n    );\n  },\n  archive: async (remoteId: string) => {\n    await backend.getSessionClient({ id: remoteId }).session.update(\n      {\n        sessionID: remoteId,\n        time: { archived: Date.now() },\n      },\n      OPEN_CODE_REQUEST_OPTIONS,\n    );\n  },\n  unarchive: async (remoteId: string) => {\n    await backend.getSessionClient({ id: remoteId }).session.update(\n      {\n        sessionID: remoteId,\n        // The SDK models archived timestamps as numbers, but OpenCode uses\n        // `null` here to clear the archived flag when unarchiving.\n        time: { archived: null as never } as never,\n      },\n      OPEN_CODE_REQUEST_OPTIONS,\n    );\n  },\n  delete: async (remoteId: string) => {\n    await backend.getSessionClient({ id: remoteId }).session.delete(\n      {\n        sessionID: remoteId,\n      },\n      OPEN_CODE_REQUEST_OPTIONS,\n    );\n  },\n  initialize: async () => {\n    const session = await backend.initializeSession();\n    if (!session.id) {\n      throw new Error(\"Failed to create OpenCode session\");\n    }\n    backend.getSessionClient(session);\n    return {\n      remoteId: session.id,\n      externalId: session.id,\n    };\n  },\n  // RemoteThreadList calls generateTitle on the first runEnd and replaces the\n  // list title with the streamed text — an empty stream would clear it. Stream\n  // the session's own title so Kilo stays the source of truth.\n  generateTitle: async (remoteId: string) => {\n    const title = getSessionTitle(remoteId)?.trim();\n    return new ReadableStream({\n      start(controller) {\n        if (title) {\n          controller.enqueue({ type: \"part-start\", path: [0], part: { type: \"text\" } });\n          controller.enqueue({ type: \"text-delta\", path: [0], textDelta: title });\n          controller.enqueue({ type: \"part-finish\", path: [0] });\n        }\n        controller.close();\n      },\n    });\n  },\n  fetch: async (threadId: string) => {\n    const response = await backend.getSessionClient({ id: threadId }).session.get(\n      {\n        sessionID: threadId,\n      },\n      OPEN_CODE_REQUEST_OPTIONS,\n    );\n    if (!response.data?.id) {\n      throw new Error(\"OpenCode session not found\");\n    }\n    backend.getSessionClient({\n      id: response.data.id,\n      directory: (response.data as GlobalSession).directory,\n    });\n    return mapThreadMetadata(response.data as GlobalSession);\n  },\n});\n"],"mappings":";;AAMA,MAAM,qBAAqB,YAAyC;CAClE,OAAO,OAAO,QAAQ,KAAK,aAAa;AAC1C;AAEA,MAAM,qBAAqB,aAIpB;CACL,QAAQ,kBAAkB,OAAwB,IAC7C,aACA;CACL,UAAU,QAAQ;CAClB,YAAY,QAAQ;CACpB,OAAO,QAAQ;AACjB;AAEA,MAAa,mCACX,aACI;CACJ,MAAM,YAAY;EAChB,MAAM,WAAW,MAAM,QAAQ,aAAa,aAAa,QAAQ,KAC/D;GACE,OAAO;GACP,UAAU;EACZ,GACA,yBACF;EACA,MAAM,2BAAW,IAAI,IAA2B;EAEhD,KAAK,MAAM,WAAW,SAAS,QAAQ,CAAC,GAAG;GACzC,IAAI,QAAQ,UAAU;GACtB,QAAQ,iBAAiB;IAAE,IAAI,QAAQ;IAAI,WAAW,QAAQ;GAAU,CAAC;GACzE,SAAS,IAAI,QAAQ,IAAI,OAAO;EAClC;EAEA,OAAO,EACL,SAAS,CAAC,GAAG,SAAS,OAAO,CAAC,CAAC,CAAC,IAAI,iBAAiB,EACvD;CACF;CACA,QAAQ,OAAO,UAAkB,aAAqB;EACpD,MAAM,QAAQ,iBAAiB,EAAE,IAAI,SAAS,CAAC,CAAC,CAAC,QAAQ,OACvD;GACE,WAAW;GACX,OAAO;EACT,GACA,yBACF;CACF;CACA,SAAS,OAAO,aAAqB;EACnC,MAAM,QAAQ,iBAAiB,EAAE,IAAI,SAAS,CAAC,CAAC,CAAC,QAAQ,OACvD;GACE,WAAW;GACX,MAAM,EAAE,UAAU,KAAK,IAAI,EAAE;EAC/B,GACA,yBACF;CACF;CACA,WAAW,OAAO,aAAqB;EACrC,MAAM,QAAQ,iBAAiB,EAAE,IAAI,SAAS,CAAC,CAAC,CAAC,QAAQ,OACvD;GACE,WAAW;GAGX,MAAM,EAAE,UAAU,KAAc;EAClC,GACA,yBACF;CACF;CACA,QAAQ,OAAO,aAAqB;EAClC,MAAM,QAAQ,iBAAiB,EAAE,IAAI,SAAS,CAAC,CAAC,CAAC,QAAQ,OACvD,EACE,WAAW,SACb,GACA,yBACF;CACF;CACA,YAAY,YAAY;EACtB,MAAM,UAAU,MAAM,QAAQ,kBAAkB;EAChD,IAAI,CAAC,QAAQ,IACX,MAAM,IAAI,MAAM,mCAAmC;EAErD,QAAQ,iBAAiB,OAAO;EAChC,OAAO;GACL,UAAU,QAAQ;GAClB,YAAY,QAAQ;EACtB;CACF;CAGA,eAAe,YACb,IAAI,eAAe,EACjB,MAAM,YAAY;EAChB,WAAW,MAAM;CACnB,EACF,CAAC;CACH,OAAO,OAAO,aAAqB;EACjC,MAAM,WAAW,MAAM,QAAQ,iBAAiB,EAAE,IAAI,SAAS,CAAC,CAAC,CAAC,QAAQ,IACxE,EACE,WAAW,SACb,GACA,yBACF;EACA,IAAI,CAAC,SAAS,MAAM,IAClB,MAAM,IAAI,MAAM,4BAA4B;EAE9C,QAAQ,iBAAiB;GACvB,IAAI,SAAS,KAAK;GAClB,WAAY,SAAS,KAAuB;EAC9C,CAAC;EACD,OAAO,kBAAkB,SAAS,IAAqB;CACzD;AACF"}
 \ No newline at end of file
 diff --git a/dist/openCodeThreadState.js b/dist/openCodeThreadState.js
-index 6419b83..9d71cd3 100644
+index 6419b83..2dc18f9 100644
 --- a/dist/openCodeThreadState.js
 +++ b/dist/openCodeThreadState.js
 @@ -1,6 +1,16 @@
@@ -1708,7 +1708,7 @@ index 6419b83..9d71cd3 100644
  		case "run.cancelling": return {
  			...state,
  			runState: { type: "cancelling" }
-@@ -177,23 +233,36 @@ const reduceOpenCodeThreadState = (state, event) => {
+@@ -177,23 +233,35 @@ const reduceOpenCodeThreadState = (state, event) => {
  				error: event.error
  			}
  		};
@@ -1724,8 +1724,7 @@ index 6419b83..9d71cd3 100644
 +				type: "error",
 +				error: event.error
 +			},
-+			sessionStatus: { type: "idle" },
-+			turnError: { error: event.error }
++			sessionStatus: { type: "idle" }
  		};
 -		case "session.status": return {
 +		case "session.updated": return {
@@ -1754,7 +1753,7 @@ index 6419b83..9d71cd3 100644
  		case "session.idle": return {
  			...state,
  			sessionStatus: { type: "idle" },
-@@ -252,8 +321,7 @@ const reduceOpenCodeThreadState = (state, event) => {
+@@ -252,8 +320,7 @@ const reduceOpenCodeThreadState = (state, event) => {
  			if (nextState === state) return state;
  			return {
  				...nextState,
@@ -1764,7 +1763,7 @@ index 6419b83..9d71cd3 100644
  				sync: {
  					...state.sync,
  					lastEventAt: Date.now()
-@@ -269,8 +337,7 @@ const reduceOpenCodeThreadState = (state, event) => {
+@@ -269,8 +336,7 @@ const reduceOpenCodeThreadState = (state, event) => {
  					...current,
  					parts: nextParts
  				})),
@@ -1774,7 +1773,7 @@ index 6419b83..9d71cd3 100644
  				sync: {
  					...state.sync,
  					lastEventAt: Date.now()
-@@ -441,7 +508,9 @@ const reduceOpenCodeThreadState = (state, event) => {
+@@ -441,7 +507,9 @@ const reduceOpenCodeThreadState = (state, event) => {
  				runState: {
  					type: "error",
  					error: event.error
@@ -2559,7 +2558,7 @@ index 4acaaa7..8576332 100644
          }
          if (abortController.signal.aborted || this.stopped) {
 diff --git a/src/OpenCodeThreadController.ts b/src/OpenCodeThreadController.ts
-index 5ebfe4f..2e4b8e2 100644
+index 5ebfe4f..d31e4c9 100644
 --- a/src/OpenCodeThreadController.ts
 +++ b/src/OpenCodeThreadController.ts
 @@ -216,13 +216,79 @@ const isSupportedDelta = (
@@ -2964,7 +2963,7 @@ index 5ebfe4f..2e4b8e2 100644
        },
        OPEN_CODE_REQUEST_OPTIONS,
      );
-@@ -803,7 +1002,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -803,7 +1003,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
        case "session.error":
          if (event.properties.error !== undefined) {
            this.dispatch({
@@ -4284,7 +4283,7 @@ index b1ea661..84c5679 100644
    },
  });
 diff --git a/src/openCodeThreadState.ts b/src/openCodeThreadState.ts
-index 36f2d25..7c72750 100644
+index 36f2d25..844177f 100644
 --- a/src/openCodeThreadState.ts
 +++ b/src/openCodeThreadState.ts
 @@ -1,6 +1,7 @@
@@ -4495,25 +4494,26 @@ index 36f2d25..7c72750 100644
  
      case "run.cancelling":
        return {
-@@ -335,6 +444,17 @@ export const reduceOpenCodeThreadState = (
+@@ -335,6 +444,18 @@ export const reduceOpenCodeThreadState = (
          runState: { type: "error", error: event.error },
        };
  
 +    // The turn is over: run.started marked the session busy locally, and a
 +    // prompt that fails before the loop starts (no model to resolve, say)
-+    // never sends the idle that would clear it.
++    // never sends the idle that would clear it. The error itself is not kept
++    // here: the main process records the session's `session.error` as the
++    // chat's lastError, which the transcript shows and a reload keeps.
 +    case "turn.failed":
 +      return {
 +        ...state,
 +        runState: { type: "error", error: event.error },
 +        sessionStatus: { type: "idle" },
-+        turnError: { error: event.error },
 +      };
 +
      case "session.updated":
        return {
          ...state,
-@@ -345,9 +465,13 @@ export const reduceOpenCodeThreadState = (
+@@ -345,9 +466,13 @@ export const reduceOpenCodeThreadState = (
          },
        };
  
@@ -4529,7 +4529,7 @@ index 36f2d25..7c72750 100644
          sessionStatus: event.status,
          runState:
            event.status.type === "idle"
-@@ -361,6 +485,7 @@ export const reduceOpenCodeThreadState = (
+@@ -361,6 +486,7 @@ export const reduceOpenCodeThreadState = (
            lastEventAt: Date.now(),
          },
        };
@@ -4537,7 +4537,7 @@ index 36f2d25..7c72750 100644
  
      case "session.idle":
        return {
-@@ -444,11 +569,7 @@ export const reduceOpenCodeThreadState = (
+@@ -444,11 +570,7 @@ export const reduceOpenCodeThreadState = (
  
        return {
          ...nextState,
@@ -4550,7 +4550,7 @@ index 36f2d25..7c72750 100644
          sync: {
            ...state.sync,
            lastEventAt: Date.now(),
-@@ -474,11 +595,7 @@ export const reduceOpenCodeThreadState = (
+@@ -474,11 +596,7 @@ export const reduceOpenCodeThreadState = (
            ...current,
            parts: nextParts,
          })),
@@ -4563,7 +4563,7 @@ index 36f2d25..7c72750 100644
          sync: {
            ...state.sync,
            lastEventAt: Date.now(),
-@@ -674,6 +791,8 @@ export const reduceOpenCodeThreadState = (
+@@ -674,6 +792,8 @@ export const reduceOpenCodeThreadState = (
            },
          },
          runState: { type: "error", error: event.error },

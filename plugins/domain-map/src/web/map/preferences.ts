@@ -30,7 +30,7 @@ export const DEFAULT_MAP_PREFERENCES: MapPreferencesState = {
 	rotate: false,
 	showPlugins: true,
 	showPoints: false,
-	showUses: true,
+	showUses: false,
 	showCopies: false,
 	onlyActive: false,
 	showLog: true,

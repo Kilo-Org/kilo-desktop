@@ -103,7 +103,7 @@ export class DomainMapScene {
 		}
 	>();
 	#onlyActive = false;
-	#showUses = true;
+	#showUses = false;
 	#showCopies = false;
 	#nodes = new Map<string, MapNode>();
 	#wasFlashing = new Set<string>();

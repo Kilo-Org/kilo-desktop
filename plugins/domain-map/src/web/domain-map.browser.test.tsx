@@ -130,17 +130,18 @@ describe("the Domain Map", () => {
 		await expect.element(counts()).toMatchTextContent(/extension points/);
 	});
 
-	it("hides subscription lines on request", async () => {
+	it("shows subscription lines on request", async () => {
 		await openDomainMap([ticker().plugin, listener]);
 		const legend = page.getByTestId("domain-map-legend");
-		await expect.element(legend).toMatchTextContent(/subscription/);
-		await expect.element(legend).toMatchTextContent(/domain → plugin/);
-
-		await page.getByTestId("domain-map-uses").click();
-
 		await expect.element(page.getByTestId("domain-map-uses")).not.toBeChecked();
 		await expect.element(legend).not.toMatchTextContent(/subscription/);
 		await expect.element(legend).not.toMatchTextContent(/domain → plugin/);
+
+		await page.getByTestId("domain-map-uses").click();
+
+		await expect.element(page.getByTestId("domain-map-uses")).toBeChecked();
+		await expect.element(legend).toMatchTextContent(/subscription/);
+		await expect.element(legend).toMatchTextContent(/domain → plugin/);
 	});
 
 	it("shows copied lines on request", async () => {

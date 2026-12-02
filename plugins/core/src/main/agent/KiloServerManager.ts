@@ -1,7 +1,9 @@
 import { execFile as execFileCallback } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import type { EventEmitter } from "node:events";
+import { accessSync, constants as fsConstants, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
+import path from "node:path";
 import type { Readable } from "node:stream";
 import { createInterface } from "node:readline";
 import { promisify, stripVTControlCharacters } from "node:util";
@@ -26,6 +28,69 @@ const INHERITED_KILO_CREDENTIAL_ENV = new Set(["KILO_API_KEY"]);
 
 // The CLI's own default gateway origin, used when nothing injects KILO_API_URL.
 const DEFAULT_KILO_GATEWAY_ORIGIN = "https://api.kilo.ai";
+
+/**
+ * Resolves the CLI account issuer the bundled CLI should be spawned with. The
+ * CLI's managed account store exists on Linux only, and there only with a
+ * Secret Service session bus and `secret-tool`; every other host keeps the
+ * inherited selector, so the CLI keeps serving the legacy `kilo` credential
+ * until the same custody ships for macOS and Windows.
+ */
+async function resolveAccountIssuer(
+	platform: NodeJS.Platform,
+	environment: NodeJS.ProcessEnv,
+	cwd: string,
+): Promise<string | undefined> {
+	if (platform !== "linux") return environment.KILO_CLI_TOKEN_ISSUER;
+	const address = sessionBusAddress(environment);
+	if (address === undefined) return "legacy";
+	if (!executableOnPath(environment.PATH, cwd, "secret-tool")) return "legacy";
+	const bus = await execFile(
+		"gdbus",
+		[
+			"call",
+			"--address",
+			address,
+			"--dest",
+			"org.freedesktop.DBus",
+			"--object-path",
+			"/org/freedesktop/DBus",
+			"--method",
+			"org.freedesktop.DBus.GetId",
+			"--timeout",
+			"1",
+		],
+		{ cwd, env: environment, timeout: 1_500, maxBuffer: 4_096 },
+	).catch(() => undefined);
+	return bus ? "uts" : "legacy";
+}
+
+function sessionBusAddress(environment: NodeJS.ProcessEnv): string | undefined {
+	const address = environment.DBUS_SESSION_BUS_ADDRESS;
+	if (address) {
+		return address.split(";").every((value) => /^unix:(?:path|abstract)=/.test(value))
+			? address
+			: undefined;
+	}
+	const runtime = environment.XDG_RUNTIME_DIR;
+	return runtime && path.isAbsolute(runtime)
+		? `unix:path=${encodeURIComponent(path.join(runtime, "bus"))}`
+		: undefined;
+}
+
+function executableOnPath(pathValue: string | undefined, cwd: string, name: string): boolean {
+	const dirs = (pathValue ?? "/usr/bin:/bin").split(path.delimiter);
+	return dirs.some((dir) => {
+		const file = path.resolve(cwd, dir, name);
+		try {
+			if (!statSync(file).isFile()) return false;
+			accessSync(file, fsConstants.X_OK);
+			return true;
+		} catch {
+			return false;
+		}
+	});
+}
 
 class KiloOperationalError extends Error {}
 
@@ -551,7 +616,12 @@ export class KiloServerManager {
 			await this.#ensureRuntimeDirectory();
 			const configContent = await this.#inlineConfigContent();
 			if (this.#disposed) throw new Error("Kilo Code has shut down.");
-			const environment = this.#createEnvironment(password, configContent);
+			const accountIssuer = await resolveAccountIssuer(
+				this.#options.platform,
+				this.#options.environment,
+				this.#options.runtimeDirectory,
+			);
+			const environment = this.#createEnvironment(password, configContent, accountIssuer);
 			const spawnedWithTelemetry = environment.KILO_TELEMETRY_LEVEL !== "off";
 			const args = [
 				"serve",
@@ -715,7 +785,11 @@ export class KiloServerManager {
 		return kiloInlineConfigContent(files, this.#kiloBaseUrl());
 	}
 
-	#createEnvironment(password: string, configContent: string): NodeJS.ProcessEnv {
+	#createEnvironment(
+		password: string,
+		configContent: string,
+		accountIssuer: string | undefined,
+	): NodeJS.ProcessEnv {
 		const contributed = this.#contributedEnv ? this.#contributedEnv.getMergedEnv() : {};
 		const sanitizedContributed = this.#sanitizeContributedEnv(contributed);
 		const inheritedXdgConfigHome =
@@ -732,6 +806,11 @@ export class KiloServerManager {
 			...sanitizedContributed,
 			KILO_SERVER_PASSWORD: password,
 			KILO_PARENT_PID: String(process.pid),
+			// The CLI's managed account wire, and the issuer resolved above: managed
+			// UTS where the CLI has an account store, otherwise the legacy credential
+			// the CLI already holds until that user reconnects.
+			KILO_CLI_MANAGED_ACCOUNT_WIRE: "1",
+			...(accountIssuer === undefined ? {} : { KILO_CLI_TOKEN_ISSUER: accountIssuer }),
 			// Telemetry attribution: without these the CLI reports itself as a bare
 			// `kilo-cli` on the host OS, making Desktop-spawned events
 			// indistinguishable from terminal usage in PostHog. Set after the

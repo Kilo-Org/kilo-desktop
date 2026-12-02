@@ -28,11 +28,37 @@ permissions:
   contents: read
 
 jobs:
+  secret_source:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    permissions: {}
+    outputs:
+      source: ${{ steps.select.outputs.source }}
+    steps:
+      - id: select
+        env:
+          SOURCE: ${{ vars.DESKTOP_SIGNING_SECRET_SOURCE }}
+        run: |
+          case "${SOURCE:-secret}" in
+            secret|sts) printf 'source=%s\n' "${SOURCE:-secret}" >> "$GITHUB_OUTPUT" ;;
+            *) echo '::error::DESKTOP_SIGNING_SECRET_SOURCE must be secret or sts.'; exit 1 ;;
+          esac
+
+  mac_sts:
+    needs: secret_source
+    if: needs.secret_source.outputs.source == 'sts' && (inputs.platform == 'all' || inputs.platform == 'mac')
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/build_macos_sts.yml
+    secrets: inherit
+
   build:
+    needs: secret_source
+    if: needs.secret_source.outputs.source == 'secret' || inputs.platform != 'mac'
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ inputs.platform == 'all' && fromJSON('["mac","windows","windows-arm64","linux","linux-arm64"]') || fromJSON(format('["{0}"]', inputs.platform)) }}
+        target: ${{ inputs.platform == 'all' && fromJSON(needs.secret_source.outputs.source == 'secret' && '["mac","windows","windows-arm64","linux","linux-arm64"]' || '["windows","windows-arm64","linux","linux-arm64"]') || fromJSON(format('["{0}"]', inputs.platform)) }}
     runs-on: ${{ matrix.target == 'mac' && 'blacksmith-6vcpu-macos-latest' || matrix.target == 'windows' && 'blacksmith-8vcpu-windows-2025' || matrix.target == 'windows-arm64' && 'windows-11-vs2026-arm' || matrix.target == 'linux-arm64' && 'blacksmith-4vcpu-ubuntu-2404-arm' || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 90
     environment: preview
@@ -56,17 +82,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Select signing secret source
-        id: secret_source
-        shell: bash
-        env:
-          SOURCE: ${{ vars.DESKTOP_SIGNING_SECRET_SOURCE }}
-        run: |
-          case "${SOURCE:-secret}" in
-            secret|sts) printf 'source=%s\n' "${SOURCE:-secret}" >> "$GITHUB_OUTPUT" ;;
-            *) echo '::error::DESKTOP_SIGNING_SECRET_SOURCE must be secret or sts.'; exit 1 ;;
-          esac
-
       - name: Require service configuration
         uses: ./.github/actions/require-service-config
 
@@ -86,29 +101,15 @@ jobs:
 
       - uses: ./.github/actions/cache-electron-rebuild
 
-      # Pass signing material to its consumers only after dependency install.
-      - name: Read macOS signing secrets from STS
-        if: matrix.target == 'mac' && steps.secret_source.outputs.source == 'sts'
-        id: kilo_credentials
-        uses: ./.github/actions/kilo-credentials
-        with:
-          workload: ci-kilo-desktop-build
-          secrets: |
-            OSX_BUILD_CERTIFICATE_BASE64
-            OSX_P12_PASSWORD
-            OSX_NOTARIZATION_KEY
-            OSX_NOTARIZATION_KEY_ID
-            OSX_NOTARIZATION_KEY_ISSUER
-
       - name: Setup macOS code signing
         if: matrix.target == 'mac'
         uses: ./.github/actions/setup-macos-codesign
         with:
-          certificate_base64: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_BUILD_CERTIFICATE_BASE64 || steps.kilo_credentials.outputs.OSX_BUILD_CERTIFICATE_BASE64 }}
-          certificate_password: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_P12_PASSWORD || steps.kilo_credentials.outputs.OSX_P12_PASSWORD }}
-          notarization_key: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_NOTARIZATION_KEY || steps.kilo_credentials.outputs.OSX_NOTARIZATION_KEY }}
-          notarization_key_id: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_NOTARIZATION_KEY_ID || steps.kilo_credentials.outputs.OSX_NOTARIZATION_KEY_ID }}
-          notarization_key_issuer: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_NOTARIZATION_KEY_ISSUER || steps.kilo_credentials.outputs.OSX_NOTARIZATION_KEY_ISSUER }}
+          certificate_base64: ${{ secrets.OSX_BUILD_CERTIFICATE_BASE64 }}
+          certificate_password: ${{ secrets.OSX_P12_PASSWORD }}
+          notarization_key: ${{ secrets.OSX_NOTARIZATION_KEY }}
+          notarization_key_id: ${{ secrets.OSX_NOTARIZATION_KEY_ID }}
+          notarization_key_issuer: ${{ secrets.OSX_NOTARIZATION_KEY_ISSUER }}
 
       - name: Setup Windows code signing
         if: matrix.target == 'windows' || matrix.target == 'windows-arm64'

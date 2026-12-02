@@ -290,7 +290,6 @@ describe("packaged production dependencies", () => {
 			const install = workflow.indexOf("pnpm install --frozen-lockfile");
 			expect(install).toBeGreaterThan(-1);
 			for (const step of [
-				"./.github/actions/kilo-credentials",
 				"./.github/actions/setup-macos-codesign",
 				"./.github/actions/setup-windows-codesign",
 			]) {
@@ -307,41 +306,51 @@ describe("packaged production dependencies", () => {
 		);
 	});
 
-	it("selects GitHub credentials only in the rollback arm", () => {
-		for (const [file, job] of [
-			["build.yml", "build"],
-			["publish_signed.yml", "publish"],
+	it("never exposes the STS workflow identity to the legacy package matrix", () => {
+		for (const [file, job, consumers] of [
+			["build.yml", "build", ["build_macos_sts.yml"]],
+			["publish_signed.yml", "publish", ["publish_macos_sts.yml", "publish_sentry_sts.yml"]],
 		] as const) {
 			const workflow = parse(
 				readFileSync(path.join(workspaceRoot, ".github/workflows", file), "utf8"),
 			) as Workflow;
-			const steps = workflow.jobs[job]?.steps ?? [];
-			const source = steps.find((step) => step.id === "secret_source");
-			const credentials = steps.find((step) => step.id === "kilo_credentials");
-			expect(source?.env?.SOURCE).toBe("${{ vars.DESKTOP_SIGNING_SECRET_SOURCE }}");
-			expect(credentials?.if).toContain("steps.secret_source.outputs.source == 'sts'");
-			expect(credentials?.["continue-on-error"]).toBeUndefined();
-			const mac = steps.find((step) => step.uses === "./.github/actions/setup-macos-codesign");
-			const expected = {
-				certificate_base64: "OSX_BUILD_CERTIFICATE_BASE64",
-				certificate_password: "OSX_P12_PASSWORD",
-				notarization_key: "OSX_NOTARIZATION_KEY",
-				notarization_key_id: "OSX_NOTARIZATION_KEY_ID",
-				notarization_key_issuer: "OSX_NOTARIZATION_KEY_ISSUER",
-			};
-			const fromSelectedSource = (name: string, output = name) =>
-				`\${{ steps.secret_source.outputs.source == 'secret' && secrets.${name} || steps.kilo_credentials.outputs.${output} }}`;
-			for (const [input, name] of Object.entries(expected)) {
-				expect(mac?.with?.[input]).toBe(fromSelectedSource(name));
-			}
-			if (job === "publish") {
-				const candidate = steps.find((step) => step.name === "Build release candidate");
-				expect(credentials?.with?.secrets).toContain("DESKTOP_SENTRY_AUTH_TOKEN");
-				expect(candidate?.env?.SENTRY_AUTH_TOKEN).toBe(
-					fromSelectedSource("SENTRY_AUTH_TOKEN", "DESKTOP_SENTRY_AUTH_TOKEN"),
+			const selector = workflow.jobs.secret_source;
+			expect(selector?.permissions).toEqual({});
+			expect(selector?.steps?.[0]?.env?.SOURCE).toBe("${{ vars.DESKTOP_SIGNING_SECRET_SOURCE }}");
+			expect(selector?.steps?.[0]?.run).toContain('"${SOURCE:-secret}"');
+			const legacy = workflow.jobs[job];
+			expect(legacy?.if).toContain("needs.secret_source.outputs.source == 'secret'");
+			expect(
+				legacy?.steps?.some((step) => step.uses === "./.github/actions/kilo-credentials"),
+			).toBe(false);
+			for (const consumer of consumers) {
+				const call = Object.values(workflow.jobs).find(
+					(candidate) => candidate.uses === `./.github/workflows/${consumer}`,
 				);
+				expect(call?.if).toContain("needs.secret_source.outputs.source == 'sts'");
+				const target = parse(
+					readFileSync(path.join(workspaceRoot, ".github/workflows", consumer), "utf8"),
+				) as Workflow;
+				for (const job of Object.values(target.jobs)) {
+					expect(job.permissions?.["id-token"]).toBe("write");
+					expect(job.steps?.some((step) => step.run?.includes("pnpm install"))).toBe(false);
+					expect(
+						job.steps?.some((step) => step.uses?.startsWith("actions/download-artifact@")),
+					).toBe(false);
+				}
 			}
 		}
+		const setup = parse(
+			readFileSync(
+				path.join(workspaceRoot, ".github/actions/setup-sts-packaging/action.yml"),
+				"utf8",
+			),
+		) as { runs: { steps: { run?: string }[] } };
+		const installs = setup.runs.steps
+			.flatMap(({ run }) => run?.split("\n") ?? [])
+			.filter((line) => line.includes("pnpm install"));
+		expect(installs).toHaveLength(2);
+		for (const command of installs) expect(command).toContain("--ignore-scripts");
 	});
 
 	it("never hands signing secrets to PR builds", () => {
@@ -650,11 +659,15 @@ interface Workflow {
 	jobs: Record<
 		string,
 		{
+			if?: string;
+			uses?: string;
+			permissions?: Record<string, string>;
 			steps?: {
 				id?: string;
 				name?: string;
 				uses?: string;
 				if?: string;
+				run?: string;
 				"continue-on-error"?: boolean;
 				with?: Record<string, unknown>;
 				env?: Record<string, unknown>;

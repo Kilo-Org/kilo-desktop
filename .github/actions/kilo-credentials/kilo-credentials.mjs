@@ -1,9 +1,25 @@
-import { randomUUID } from "node:crypto";
-import { appendFileSync, writeSync } from "node:fs";
-import { EOL } from "node:os";
+import { spawnSync } from "node:child_process";
+import { writeSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const stsOrigin = "https://sts.kiloapps.io";
 const maxResponseBytes = 1024 * 1024;
+
+const apple = [
+	"OSX_BUILD_CERTIFICATE_BASE64",
+	"OSX_P12_PASSWORD",
+	"OSX_NOTARIZATION_KEY",
+	"OSX_NOTARIZATION_KEY_ID",
+	"OSX_NOTARIZATION_KEY_ISSUER",
+];
+const sentry = "DESKTOP_SENTRY_AUTH_TOKEN";
+const release = "pnpm --filter @kilo-desktop/desktop run publish -- --dry-run";
+const signingScript = fileURLToPath(new URL("../setup-macos-codesign/signing.sh", import.meta.url));
+const operations = {
+	"mac-build": { names: apple, command: "pnpm run make", mac: true },
+	"mac-release": { names: [...apple, sentry], command: release, mac: true },
+	release: { names: [sentry], command: release, mac: false },
+};
 
 function fail(message) {
 	console.error(`::error title=Kilo credentials::${message}`);
@@ -46,16 +62,13 @@ async function requestJson(label, url, options) {
 
 async function main() {
 	const workload = process.env.INPUT_WORKLOAD ?? "";
-	const names = (process.env.INPUT_SECRETS ?? "").split(/\s+/).filter(Boolean);
+	const operation = process.env.INPUT_OPERATION ?? "";
 	if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(workload)) fail("Expected an STS workload name.");
-	if (
-		!names.length ||
-		new Set(names).size !== names.length ||
-		names.some((name) => !/^[A-Z][A-Z0-9_]{0,127}$/.test(name))
-	) {
-		fail("Expected a list of distinct STS secret names.");
+	if (!Object.hasOwn(operations, operation)) fail("Expected a supported packaging operation.");
+	const { names, command, mac } = operations[operation];
+	if (mac !== (process.platform === "darwin")) {
+		fail("The packaging operation does not match this runner.");
 	}
-	if (!process.env.GITHUB_OUTPUT) fail("This action requires GITHUB_OUTPUT.");
 
 	const requestToken = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
 	const requestUrl = URL.parse(process.env.ACTIONS_ID_TOKEN_REQUEST_URL ?? "");
@@ -109,19 +122,27 @@ async function main() {
 			values.set(name, value);
 		}
 	}
+	if (Object.keys(bundle.secrets).some((name) => !names.includes(name))) {
+		fail("STS returned keys outside this packaging operation.");
+	}
 	if (missing.length) fail(`STS bundle lacks usable values for: ${missing.join(", ")}.`);
 
-	let output = "";
+	const env = { ...process.env };
+	delete env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+	delete env.ACTIONS_ID_TOKEN_REQUEST_URL;
+	delete env.GITHUB_OUTPUT;
+	delete env.GITHUB_ENV;
+	delete env.SENTRY_AUTH_TOKEN;
+	for (const name of apple) delete env[name];
 	for (const [name, value] of values) {
 		mask(value);
-		let delimiter;
-		do {
-			delimiter = `sts_${randomUUID()}`;
-		} while (value.includes(delimiter));
-		output += `${name}<<${delimiter}${EOL}${value}${EOL}${delimiter}${EOL}`;
+		env[name === sentry ? "SENTRY_AUTH_TOKEN" : name] = value;
 	}
-	appendFileSync(process.env.GITHUB_OUTPUT, output);
+	const args = mac ? ["-e", signingScript, command] : ["-ec", command];
+	const child = spawnSync("bash", args, { env, stdio: "inherit" });
+	if (child.error || child.status === null) fail("Could not run the packaging command.");
+	process.exitCode = child.status;
 }
 
 // Never print uncaught errors: they can contain URLs, response bodies or credentials.
-await main().catch(() => fail("Could not read the STS bundle or write its outputs."));
+await main().catch(() => fail("Could not retrieve or consume the STS bundle."));

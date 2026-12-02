@@ -25,7 +25,53 @@ on:
         type: boolean
 
 jobs:
+  secret_source:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    permissions: {}
+    outputs:
+      source: ${{ steps.select.outputs.source }}
+    steps:
+      - id: select
+        env:
+          SOURCE: ${{ vars.DESKTOP_SIGNING_SECRET_SOURCE }}
+        run: |
+          case "${SOURCE:-secret}" in
+            secret|sts) printf 'source=%s\n' "${SOURCE:-secret}" >> "$GITHUB_OUTPUT" ;;
+            *) echo '::error::DESKTOP_SIGNING_SECRET_SOURCE must be secret or sts.'; exit 1 ;;
+          esac
+
+  mac_sts:
+    needs: secret_source
+    if: needs.secret_source.outputs.source == 'sts'
+    uses: ./.github/workflows/publish_macos_sts.yml
+    permissions:
+      contents: read
+      id-token: write
+    secrets: inherit
+    with:
+      release_track: ${{ inputs.release_track }}
+      release_version: ${{ inputs.release_version }}
+      preview_build_time: ${{ inputs.preview_build_time }}
+      generate_sbom: ${{ inputs.generate_sbom }}
+
+  sentry_sts:
+    needs: secret_source
+    if: needs.secret_source.outputs.source == 'sts'
+    uses: ./.github/workflows/publish_sentry_sts.yml
+    permissions:
+      contents: read
+      id-token: write
+    secrets: inherit
+    with:
+      release_track: ${{ inputs.release_track }}
+      release_version: ${{ inputs.release_version }}
+      preview_build_time: ${{ inputs.preview_build_time }}
+      fail_fast: ${{ inputs.fail_fast }}
+      generate_sbom: ${{ inputs.generate_sbom }}
+
   publish:
+    needs: secret_source
+    if: needs.secret_source.outputs.source == 'secret'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout_minutes }}
     environment: ${{ inputs.release_track == 'stable' && 'production' || 'preview' }}
@@ -80,17 +126,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Select release secret source
-        id: secret_source
-        shell: bash
-        env:
-          SOURCE: ${{ vars.DESKTOP_SIGNING_SECRET_SOURCE }}
-        run: |
-          case "${SOURCE:-secret}" in
-            secret|sts) printf 'source=%s\n' "${SOURCE:-secret}" >> "$GITHUB_OUTPUT" ;;
-            *) echo '::error::DESKTOP_SIGNING_SECRET_SOURCE must be secret or sts.'; exit 1 ;;
-          esac
-
       - name: Require service configuration
         uses: ./.github/actions/require-service-config
 
@@ -116,26 +151,15 @@ jobs:
 
       - uses: ./.github/actions/cache-electron-rebuild
 
-      # Pass signing material to its consumers only after dependency install.
-      - name: Read release secrets from STS
-        if: steps.secret_source.outputs.source == 'sts'
-        id: kilo_credentials
-        uses: ./.github/actions/kilo-credentials
-        with:
-          workload: ${{ inputs.release_track == 'stable' && 'ci-kilo-desktop-release-production' || 'ci-kilo-desktop-release-preview' }}
-          secrets: >-
-            ${{ matrix.os == 'mac' && 'OSX_BUILD_CERTIFICATE_BASE64 OSX_P12_PASSWORD OSX_NOTARIZATION_KEY
-            OSX_NOTARIZATION_KEY_ID OSX_NOTARIZATION_KEY_ISSUER DESKTOP_SENTRY_AUTH_TOKEN' || 'DESKTOP_SENTRY_AUTH_TOKEN' }}
-
       - name: Setup macOS code signing
         if: matrix.os == 'mac'
         uses: ./.github/actions/setup-macos-codesign
         with:
-          certificate_base64: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_BUILD_CERTIFICATE_BASE64 || steps.kilo_credentials.outputs.OSX_BUILD_CERTIFICATE_BASE64 }}
-          certificate_password: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_P12_PASSWORD || steps.kilo_credentials.outputs.OSX_P12_PASSWORD }}
-          notarization_key: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_NOTARIZATION_KEY || steps.kilo_credentials.outputs.OSX_NOTARIZATION_KEY }}
-          notarization_key_id: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_NOTARIZATION_KEY_ID || steps.kilo_credentials.outputs.OSX_NOTARIZATION_KEY_ID }}
-          notarization_key_issuer: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_NOTARIZATION_KEY_ISSUER || steps.kilo_credentials.outputs.OSX_NOTARIZATION_KEY_ISSUER }}
+          certificate_base64: ${{ secrets.OSX_BUILD_CERTIFICATE_BASE64 }}
+          certificate_password: ${{ secrets.OSX_P12_PASSWORD }}
+          notarization_key: ${{ secrets.OSX_NOTARIZATION_KEY }}
+          notarization_key_id: ${{ secrets.OSX_NOTARIZATION_KEY_ID }}
+          notarization_key_issuer: ${{ secrets.OSX_NOTARIZATION_KEY_ISSUER }}
 
       - name: Setup Windows code signing
         if: matrix.os == 'windows'
@@ -150,7 +174,7 @@ jobs:
       - name: Build release candidate
         env:
           # Only this step uploads source maps.
-          SENTRY_AUTH_TOKEN: ${{ steps.secret_source.outputs.source == 'secret' && secrets.SENTRY_AUTH_TOKEN || steps.kilo_credentials.outputs.DESKTOP_SENTRY_AUTH_TOKEN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: pnpm --filter @kilo-desktop/desktop run publish -- --dry-run
 
       - name: Smoke-test updater payload

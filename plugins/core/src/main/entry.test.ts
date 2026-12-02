@@ -118,10 +118,10 @@ async function bootCore(
 		registrations: [{ manifest, definitions: CORE_DEFINITIONS, entry }],
 		hostServices: () => ({ storage: createMemoryStorage(storage) }),
 	});
-	kernel.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	kernel.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "stable" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 	await kernel.start();
 	onCleanUp(() => kernel.stop());
 	return { kernel, delivered, get: kernel.kernelSdk.domainObjects };

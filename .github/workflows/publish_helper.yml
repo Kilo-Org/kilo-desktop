@@ -148,7 +148,7 @@ jobs:
       # Assumed only now so dependency install scripts and the build never run
       # with write access to the update buckets.
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@c089dbb31f13b31b535c0dd7f1482daa4f727f0e
+        uses: aws-actions/configure-aws-credentials@8d5ef864865e3413d35dfb24a39631c6d584c1b3
         with:
           aws-region: ${{ vars.AWS_REGION != '' && vars.AWS_REGION || 'us-east-1' }}
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
@@ -311,7 +311,7 @@ jobs:
       # Assumed after dependency install so install scripts never hold bucket
       # write access.
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@c089dbb31f13b31b535c0dd7f1482daa4f727f0e
+        uses: aws-actions/configure-aws-credentials@8d5ef864865e3413d35dfb24a39631c6d584c1b3
         with:
           aws-region: ${{ vars.AWS_REGION != '' && vars.AWS_REGION || 'us-east-1' }}
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}

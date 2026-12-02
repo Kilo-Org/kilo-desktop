@@ -87,7 +87,7 @@ export async function bootBrowserHost(options: BrowserHostOptions = {}) {
 	});
 	const workSessionsWeb: PluginEntry = definePlugin({
 		activate(sdk) {
-			sdk.domainObjects.provide(WorkSessionsWindow, {
+			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
 				initialState: {
 					focus: null,
 					activeWorkSessionId:
@@ -102,7 +102,7 @@ export async function bootBrowserHost(options: BrowserHostOptions = {}) {
 					showView: () => undefined,
 					openPane: (input) => options.openPane?.(input),
 				},
-			});
+			}));
 			sdk.context.set("workSessionActive", options.activeSessionId !== null);
 			sdk.context.set("paneTargetActive", options.activeSessionId !== null);
 		},
@@ -137,7 +137,7 @@ export async function bootBrowserHost(options: BrowserHostOptions = {}) {
 			{ manifest, definitions: BROWSER_DEFINITIONS, entry: browserWebEntry },
 		],
 	});
-	main.kernelSdk.domainObjects.provide(KernelOs, {
+	main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 		initialState: {},
 		methods: {
 			openExternal: ({ url }) => {
@@ -148,11 +148,11 @@ export async function bootBrowserHost(options: BrowserHostOptions = {}) {
 			showLogs: unused("showLogs"),
 			logFilePath: unused("logFilePath"),
 		},
-	});
-	main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	}));
+	main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "test" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 	await main.flush();
 
 	const paneKind = () =>

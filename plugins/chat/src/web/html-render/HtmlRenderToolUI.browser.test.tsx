@@ -28,7 +28,7 @@ type WriteNewFile = (path: string, content: string) => Promise<boolean>;
 const htmlPagesMain = (writeNewFile: WriteNewFile) =>
 	definePlugin({
 		activate(sdk) {
-			sdk.domainObjects.provide(HtmlPages, {
+			sdk.domainObjects.provide(HtmlPages, () => ({
 				initialState: {},
 				methods: {
 					save: async ({ workspaceDirectory, title, html }: SaveHtmlPageInput) => {
@@ -41,7 +41,7 @@ const htmlPagesMain = (writeNewFile: WriteNewFile) =>
 						}
 					},
 				},
-			});
+			}));
 		},
 	});
 

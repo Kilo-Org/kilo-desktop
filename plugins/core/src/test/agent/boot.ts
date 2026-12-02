@@ -159,7 +159,7 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 		activate: async (sdk) => {
 			coreSdk = sdk;
 			sdk.context.set("termsAccepted", options.termsAccepted ?? true);
-			account = sdk.domainObjects.provide(KiloAccount, {
+			account = sdk.domainObjects.provide(KiloAccount, () => ({
 				initialState: accountState(options.signedIn ?? true),
 				methods: {
 					signIn: async () => ({ signedIn: true }),
@@ -170,7 +170,7 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 					refresh: () => undefined,
 					setOrganization: () => undefined,
 				},
-			});
+			}));
 			sdk.extensions.implement(KernelFlagSource, "launchdarkly", {
 				values: () => flags,
 				subscribe: (listener) => {
@@ -202,7 +202,7 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 			};
 		},
 	});
-	const consent = kernel.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	const consent = kernel.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: {
 			choice: true,
 			allowed: true,
@@ -210,7 +210,7 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 			environment: "stable",
 		},
 		methods: { setChoice: () => {} },
-	});
+	}));
 	await kernel.start();
 	cleanups.push(() => kernel.stop());
 	if (options.showWindow !== false) await kernel.windowShown();

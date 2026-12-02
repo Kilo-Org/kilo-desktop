@@ -110,7 +110,7 @@ async function bootModels(options: BootOptions = {}) {
 		entry: definePlugin({
 			async activate(sdk) {
 				if (!options.withoutServer) {
-					server = sdk.domainObjects.provide(KiloServer, {
+					server = sdk.domainObjects.provide(KiloServer, () => ({
 						initialState: { status: options.serverStatus ?? "ready" },
 						methods: {
 							connect: () => {
@@ -128,11 +128,12 @@ async function bootModels(options: BootOptions = {}) {
 							disposeInstance: () => undefined,
 							userConfigFile: () => ({ path: "/home/.config/kilo/kilo.json", exists: false }),
 						},
-					});
+					}));
 				}
 				if (options.account) {
-					account = sdk.domainObjects.provide(KiloAccount, {
-						initialState: options.account,
+					const initialAccount = options.account;
+					account = sdk.domainObjects.provide(KiloAccount, () => ({
+						initialState: initialAccount,
 						methods: {
 							signIn: () => ({ signedIn: true }),
 							reconnect: () => ({ signedIn: true }),
@@ -142,7 +143,7 @@ async function bootModels(options: BootOptions = {}) {
 							refresh: () => undefined,
 							setOrganization: () => undefined,
 						},
-					});
+					}));
 				}
 				await activateModels(sdk, {
 					createClient,

@@ -2,7 +2,8 @@ import type { OpenCodeRuntimeExtras } from "@assistant-ui/react-opencode";
 import type { FC } from "react";
 
 import { useOpenCodeExtrasSlice } from "../runtime/use-optional-opencode-runtime-extras";
-import { displayChatError, turnErrorText } from "./chat-error";
+import { turnErrorText } from "./chat-error";
+import { CHAT_ERROR_CARD, ChatErrorContent } from "./messages";
 
 type ThreadState = OpenCodeRuntimeExtras["state"];
 
@@ -29,14 +30,8 @@ export const TurnErrorStatus: FC = () => {
 	if (!turnError) return null;
 
 	return (
-		<div
-			role="alert"
-			className="aui-message-error-root border-border bg-background mt-2 flex items-center gap-3 rounded-md border p-3 text-sm"
-			data-qa-id="chat-message-error"
-		>
-			<span className="aui-message-error-message text-destructive line-clamp-2 min-w-0 flex-1">
-				{displayChatError(turnErrorText(turnError.error))}
-			</span>
+		<div role="alert" className={CHAT_ERROR_CARD} data-qa-id="chat-message-error">
+			<ChatErrorContent errorText={turnErrorText(turnError.error)} />
 		</div>
 	);
 };

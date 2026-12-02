@@ -19,7 +19,7 @@ import { OpenCodeComposerInteraction } from "../interactions/opencode-composer-i
 import { ManualDisclosureMemoryProvider } from "../tools/activity-group";
 import { ConversationMapRail } from "./conversation-map-rail";
 import { WindowedMessages } from "./message-window";
-import { ThreadMessage } from "./messages";
+import { ThreadMessage, UnansweredTurnError } from "./messages";
 import { OlderHistoryStatus } from "./older-history-status";
 import { TooltipIconButton } from "./tooltip-icon-button";
 import { TurnErrorStatus } from "./turn-error-status";
@@ -167,7 +167,7 @@ export const Thread: FC = () => {
 				{isDraft ? null : <ConversationMapRail />}
 				<div
 					data-slot="aui_thread-column"
-					className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-1 pt-4"
+					className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-4 pt-4"
 				>
 					<div data-slot="aui_message-group" className={cn("mb-16", MESSAGE_GROUP_CLASS)}>
 						<TranscriptMessages />
@@ -182,7 +182,7 @@ export const Thread: FC = () => {
 				    flickers on macOS while it scrolls. */}
 				{dock
 					? createPortal(
-							<div className="aui-thread-viewport-footer pointer-events-auto relative flex w-full max-w-(--thread-max-width) flex-col gap-4 px-1 pb-1.5">
+							<div className="aui-thread-viewport-footer pointer-events-auto relative flex w-full max-w-(--thread-max-width) flex-col gap-4 px-4 pb-1.5">
 								<ThreadScrollToBottom />
 								<div className="relative flex w-full flex-col">
 									<ComposerDockMask />
@@ -221,6 +221,7 @@ const TranscriptMessages: FC = () => (
 		<OlderHistoryStatus />
 		<WindowedMessages Message={ThreadMessage} disabled={useFindScopeOpen()} />
 		<TurnErrorStatus />
+		<UnansweredTurnError />
 	</ManualDisclosureMemoryProvider>
 );
 
@@ -324,7 +325,7 @@ export const ReadonlyThread: FC = () => (
 			data-slot="aui_readonly-thread-viewport"
 			className={cn(THREAD_VIEWPORT_CLASS, "[scrollbar-gutter:stable_both-edges]")}
 		>
-			<div className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-1 pt-4">
+			<div className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-4 pt-4">
 				<div data-slot="aui_message-group" className={MESSAGE_GROUP_CLASS}>
 					<TranscriptMessages />
 				</div>

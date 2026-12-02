@@ -203,7 +203,7 @@ describe("buildDomainMap", () => {
 						domainId: sessions.id,
 						subscriber: {
 							kind: "contribution",
-							id: "domain-map",
+							id: "labs.domain-map/domain-map",
 							pointId: "kilo.shell/right-sidebar-panel",
 							pluginId: "labs.domain-map",
 						},

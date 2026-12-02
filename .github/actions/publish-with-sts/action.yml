@@ -27,20 +27,34 @@ runs:
     - name: Smoke-test updater payload
       if: runner.os != 'Linux'
       shell: bash
-      run: pnpm --filter @kilo-desktop/desktop run release:smoke
+      run: |
+        unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
+        exec pnpm --filter @kilo-desktop/desktop run release:smoke
     - name: Configure AWS credentials
+      if: env.RELEASE_TRACK == 'preview'
       uses: aws-actions/configure-aws-credentials@c089dbb31f13b31b535c0dd7f1482daa4f727f0e
       with:
         aws-region: ${{ inputs.aws-region }}
         role-to-assume: ${{ inputs.aws-role }}
     - name: Publish tested release candidate
+      if: env.RELEASE_TRACK == 'preview'
       shell: bash
-      run: pnpm --filter @kilo-desktop/desktop exec tsx config/run-packaging.ts publish --from-dry-run
+      run: |
+        unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
+        exec pnpm --filter @kilo-desktop/desktop exec tsx config/run-packaging.ts publish --from-dry-run
     - name: Upload release artifacts
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: release-${{ inputs.target }}
         path: apps/desktop/out/make/**
+        if-no-files-found: error
+        retention-days: 7
+    - name: Upload Stable Forge make results
+      if: env.RELEASE_TRACK == 'stable'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: forge-make-${{ inputs.target }}
+        path: apps/desktop/out/make-results/*.forge-make.json
         if-no-files-found: error
         retention-days: 7
     - name: Archive packaged app for SBOM
@@ -52,6 +66,7 @@ runs:
         COPYFILE_DISABLE: "1"
       run: |
         set -euo pipefail
+        unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
         PACKAGED_DIR=$(find apps/desktop/out -mindepth 1 -maxdepth 1 -type d \
           \( -name "*-darwin-*" -o -name "*-win32-*" -o -name "*-linux-*" \) | head -n1)
         [[ -n "$PACKAGED_DIR" ]] || { echo "::error::no packaged app directory found under apps/desktop/out"; exit 1; }

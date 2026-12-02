@@ -3,6 +3,10 @@ name: Publish Signed Packages
 on:
   workflow_call:
     inputs:
+      secret_source:
+        description: Credential source selected for the release
+        type: string
+        required: true
       release_track:
         description: Publishable release track (preview or stable)
         required: true
@@ -25,24 +29,8 @@ on:
         type: boolean
 
 jobs:
-  secret_source:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    permissions: {}
-    outputs:
-      source: ${{ steps.select.outputs.source }}
-    steps:
-      - id: select
-        env:
-          SOURCE: ${{ vars.DESKTOP_SIGNING_SECRET_SOURCE }}
-        run: |
-          case "${SOURCE:-secret}" in
-            secret|sts) printf 'source=%s\n' "${SOURCE:-secret}" >> "$GITHUB_OUTPUT" ;;
-            *) echo '::error::DESKTOP_SIGNING_SECRET_SOURCE must be secret or sts.'; exit 1 ;;
-          esac
-
   mac_sts:
-    needs: secret_source
-    if: needs.secret_source.outputs.source == 'sts'
+    if: inputs.secret_source == 'sts'
     uses: ./.github/workflows/publish_macos_sts.yml
     permissions:
       contents: read
@@ -55,8 +43,7 @@ jobs:
       generate_sbom: ${{ inputs.generate_sbom }}
 
   sentry_sts:
-    needs: secret_source
-    if: needs.secret_source.outputs.source == 'sts'
+    if: inputs.secret_source == 'sts'
     uses: ./.github/workflows/publish_sentry_sts.yml
     permissions:
       contents: read
@@ -70,8 +57,7 @@ jobs:
       generate_sbom: ${{ inputs.generate_sbom }}
 
   publish:
-    needs: secret_source
-    if: needs.secret_source.outputs.source == 'secret'
+    if: inputs.secret_source == 'secret'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout_minutes }}
     environment: ${{ inputs.release_track == 'stable' && 'production' || 'preview' }}

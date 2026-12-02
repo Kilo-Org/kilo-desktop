@@ -307,19 +307,34 @@ describe("packaged production dependencies", () => {
 	});
 
 	it("never exposes the STS workflow identity to the legacy package matrix", () => {
-		for (const [file, job, consumers] of [
-			["build.yml", "build", ["build_macos_sts.yml"]],
-			["publish_signed.yml", "publish", ["publish_macos_sts.yml", "publish_sentry_sts.yml"]],
+		for (const [file, job, sourceFile, source, consumers] of [
+			[
+				"build.yml",
+				"build",
+				"build.yml",
+				"needs.secret_source.outputs.source",
+				["build_macos_sts.yml"],
+			],
+			[
+				"publish_signed.yml",
+				"publish",
+				"publish_helper.yml",
+				"inputs.secret_source",
+				["publish_macos_sts.yml", "publish_sentry_sts.yml"],
+			],
 		] as const) {
 			const workflow = parse(
 				readFileSync(path.join(workspaceRoot, ".github/workflows", file), "utf8"),
 			) as Workflow;
-			const selector = workflow.jobs.secret_source;
+			const selectorWorkflow = parse(
+				readFileSync(path.join(workspaceRoot, ".github/workflows", sourceFile), "utf8"),
+			) as Workflow;
+			const selector = selectorWorkflow.jobs.secret_source;
 			expect(selector?.permissions).toEqual({});
 			expect(selector?.steps?.[0]?.env?.SOURCE).toBe("${{ vars.DESKTOP_SIGNING_SECRET_SOURCE }}");
 			expect(selector?.steps?.[0]?.run).toContain('"${SOURCE:-secret}"');
 			const legacy = workflow.jobs[job];
-			expect(legacy?.if).toContain("needs.secret_source.outputs.source == 'secret'");
+			expect(legacy?.if).toContain(`${source} == 'secret'`);
 			expect(
 				legacy?.steps?.some((step) => step.uses === "./.github/actions/kilo-credentials"),
 			).toBe(false);
@@ -327,7 +342,7 @@ describe("packaged production dependencies", () => {
 				const call = Object.values(workflow.jobs).find(
 					(candidate) => candidate.uses === `./.github/workflows/${consumer}`,
 				);
-				expect(call?.if).toContain("needs.secret_source.outputs.source == 'sts'");
+				expect(call?.if).toContain(`${source} == 'sts'`);
 				const target = parse(
 					readFileSync(path.join(workspaceRoot, ".github/workflows", consumer), "utf8"),
 				) as Workflow;

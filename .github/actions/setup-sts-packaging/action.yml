@@ -16,22 +16,30 @@ runs:
       if: runner.os == 'Linux'
       shell: bash
       run: |
+        unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
         sudo apt-get update
         sudo apt-get install --yes build-essential fakeroot libsecret-1-dev pkg-config rpm
     - name: Materialize pinned dependencies without lifecycle scripts
       shell: bash
       run: |
+        unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
         export PNPM_CONFIG_STORE_DIR="$RUNNER_TEMP/desktop-sts-pnpm-store"
         pnpm install --frozen-lockfile --ignore-scripts --config.sideEffectsCache=false
         printf 'PNPM_CONFIG_STORE_DIR=%s\n' "$PNPM_CONFIG_STORE_DIR" >> "$GITHUB_ENV"
     - name: Prepare native maker tools
       shell: bash
-      run: node "$GITHUB_ACTION_PATH/native-makers.mjs"
+      run: |
+        unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
+        exec node "$GITHUB_ACTION_PATH/native-makers.mjs"
     - name: Align release package versions
       if: inputs.release == 'true'
       shell: bash
-      run: pnpm --filter @kilo-desktop/desktop exec tsx config/desktop-version.ts
+      run: |
+        unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
+        exec pnpm --filter @kilo-desktop/desktop exec tsx config/desktop-version.ts
     - name: Refresh release lockfile without lifecycle scripts
       if: inputs.release == 'true'
       shell: bash
-      run: pnpm install --lockfile-only --ignore-scripts
+      run: |
+        unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
+        exec pnpm install --lockfile-only --ignore-scripts

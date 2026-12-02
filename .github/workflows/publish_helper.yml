@@ -31,7 +31,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  secret_source:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    permissions: {}
+    outputs:
+      source: ${{ steps.select.outputs.source }}
+    steps:
+      - id: select
+        env:
+          SOURCE: ${{ vars.DESKTOP_SIGNING_SECRET_SOURCE }}
+        run: |
+          case "${SOURCE:-secret}" in
+            secret|sts) printf 'source=%s\n' "${SOURCE:-secret}" >> "$GITHUB_OUTPUT" ;;
+            *) echo '::error::DESKTOP_SIGNING_SECRET_SOURCE must be secret or sts.'; exit 1 ;;
+          esac
+
   publish:
+    needs: secret_source
     # The packaging workers have a distinct OIDC identity from the release finalizer.
     uses: ./.github/workflows/publish_signed.yml
     permissions:
@@ -39,6 +55,7 @@ jobs:
       contents: read
     secrets: inherit
     with:
+      secret_source: ${{ needs.secret_source.outputs.source }}
       release_track: ${{ inputs.release_track }}
       release_version: ${{ inputs.release_version }}
       preview_build_time: ${{ inputs.preview_build_time }}
@@ -46,16 +63,11 @@ jobs:
       generate_sbom: ${{ inputs.generate_sbom }}
 
   # Untrusted by design: runs third-party tools (Syft, Trivy, @electron/asar)
-  # fetched at run time, with no secrets and a read-only token. Even without
-  # secrets, any step here can upload workflow artifacts under any name, so
-  # nothing published may consume what this job produces: release runs in
-  # parallel and only downloads publish's exact artifact names, and
-  # attach-sbom (our own steps only) accepts nothing but correctly named SBOM
-  # files for the trusted release tag. Non-blocking: a failed leg only leaves
-  # SBOMs off the release. Recover with "Re-run failed jobs" while the
-  # packaged-* artifacts are retained; it reruns sbom and attach-sbom only.
+  # fetched at run time, with no secrets and a read-only token, but with artifact access;
+  # nothing published may consume what this job produces. Run it only after the
+  # finalizer has collected the package artifacts. SBOM failures are non-blocking.
   sbom:
-    needs: publish
+    needs: [publish, release]
     if: ${{ !cancelled() && inputs.generate_sbom }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 30
@@ -113,8 +125,8 @@ jobs:
     # untrusted scanner runs. Known gap: re-running this job after sbom has run
     # trusts publish's artifacts by name only, and a compromised scanner could
     # have replaced them. Prefer a fresh release run over re-running release.
-    needs: publish
-    if: ${{ !cancelled() }}
+    needs: [secret_source, publish]
+    if: ${{ !cancelled() && needs.secret_source.result == 'success' && (inputs.release_track != 'stable' || needs.secret_source.outputs.source == 'secret' || needs.publish.result == 'success') }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 30
     environment: ${{ inputs.release_track == 'stable' && 'production' || 'preview' }}
@@ -133,6 +145,7 @@ jobs:
       AWS_REGION: ${{ vars.AWS_REGION }}
       GITHUB_TOKEN: ${{ github.token }}
       RELEASE_ARTIFACTS_DIR: ${{ github.workspace }}/release-artifacts
+      FORGE_MAKE_RESULTS_DIR: ${{ github.workspace }}/forge-make-artifacts
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -154,6 +167,17 @@ jobs:
           pattern: release-{mac,windows,windows-arm64,linux,linux-arm64}
           path: release-artifacts
 
+      - name: Download Stable Forge make results
+        if: inputs.release_track == 'stable' && needs.secret_source.outputs.source == 'sts'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: forge-make-{mac,windows,windows-arm64,linux,linux-arm64}
+          path: forge-make-artifacts
+
+      - name: Validate Stable artifacts from every target
+        if: inputs.release_track == 'stable' && needs.secret_source.outputs.source == 'sts'
+        run: pnpm --filter @kilo-desktop/desktop exec tsx config/stage-stable-release.ts
+
       # Assumed after dependency install so install scripts never hold bucket
       # write access.
       - name: Configure AWS credentials
@@ -161,6 +185,12 @@ jobs:
         with:
           aws-region: ${{ vars.AWS_REGION != '' && vars.AWS_REGION || 'us-east-1' }}
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+
+      - name: Publish all Stable update feeds
+        if: inputs.release_track == 'stable' && needs.secret_source.outputs.source == 'sts'
+        env:
+          KILO_FORGE_PUBLISH_FROM_MAKE: "true"
+        run: pnpm --filter @kilo-desktop/desktop exec tsx config/run-packaging.ts publish --from-make
 
       - name: Create GitHub release and publish track aliases
         id: publish

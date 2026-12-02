@@ -297,6 +297,9 @@ variable to `secret` (or leave it unset) to use the retained GitHub environment 
 
 Windows signing continues to use Azure OIDC with its existing environment configuration.
 The release finalizer uses AWS OIDC and does not read signing or upload credentials.
+When using STS, Stable waits for all five platform builds before uploading updates,
+creating a GitHub release, or advancing the Stable download manifest. Preview can
+still publish the platforms that built successfully.
 
 | Secret                         | Usage                                                                  |
 | ------------------------------ | ---------------------------------------------------------------------- |

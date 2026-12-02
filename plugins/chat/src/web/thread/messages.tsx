@@ -9,6 +9,7 @@ import {
 	useAui,
 	useAuiState,
 } from "@assistant-ui/react";
+import type { OpenCodeRuntimeExtras } from "@assistant-ui/react-opencode";
 import {
 	CheckIcon,
 	ChevronDownIcon,
@@ -30,7 +31,7 @@ import {
 
 import type { DomainObjectState } from "@kilo-desktop/kernel";
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
-import { KiloAccount } from "@kilo-desktop/plugin-core/contracts";
+import { Chats, KiloAccount } from "@kilo-desktop/plugin-core/contracts";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
 	Collapsible,
@@ -64,7 +65,10 @@ import {
 import { usePendingInteractions } from "../interactions/PendingInteractionsContext";
 import { useChatConnection } from "../runtime/chat-connection";
 import { usePlanHiddenCallIds, usePlanReady } from "../plan/use-plan-thread-projection";
-import { useOptionalOpenCodeSession } from "../runtime/use-optional-opencode-runtime-extras";
+import {
+	useOpenCodeExtrasSlice,
+	useOptionalOpenCodeSession,
+} from "../runtime/use-optional-opencode-runtime-extras";
 import { useOptionalChatModelSelection } from "../selection/ChatModelSelectionContext";
 import { isKiloGatewayProvider } from "../selection/model-catalog";
 import { useKiloSignIn } from "../selection/use-kilo-sign-in";
@@ -93,7 +97,13 @@ import {
 } from "./assistant-working-indicator-mode";
 import { UserMessageAttachments } from "./attachment";
 import { UserEditComposer } from "./user-edit-composer";
-import { chatErrorHint, displayChatError, isKiloSignInError, messageErrorText } from "./chat-error";
+import {
+	chatErrorHint,
+	displayChatError,
+	isKiloSignInError,
+	messageErrorText,
+	turnErrorText,
+} from "./chat-error";
 import { MarkdownText } from "./markdown-text";
 import { Reasoning } from "./reasoning";
 import { TooltipIconButton } from "./tooltip-icon-button";
@@ -217,11 +227,11 @@ const KiloMessageErrorBanner: FC = () => {
 	);
 };
 
-export const CHAT_ERROR_CARD =
+const CHAT_ERROR_CARD =
 	"aui-message-error-root border-border bg-background mt-2 flex items-center justify-between gap-3 rounded-md border p-3 text-sm";
 
 /** A turn's error, tidied, with Connect when a Kilo model needs a sign-in. */
-export const ChatErrorContent: FC<{ errorText: string | undefined }> = ({ errorText }) => {
+const ChatErrorContent: FC<{ errorText: string | undefined }> = ({ errorText }) => {
 	const model = useOptionalChatModelSelection()?.model;
 	const authenticated = useDomainObjectState(KiloAccount, selectAuthenticated) ?? null;
 	const connectionUnavailable =
@@ -253,6 +263,41 @@ export const ChatErrorContent: FC<{ errorText: string | undefined }> = ({ errorT
 				</Button>
 			) : null}
 		</>
+	);
+};
+
+const selectSendError = (extras: OpenCodeRuntimeExtras) => extras.state.turnError;
+const selectHistoryLoaded = (extras: OpenCodeRuntimeExtras) =>
+	extras.state.loadState.type === "ready";
+
+/**
+ * The chat's last turn failed before Kilo replied (e.g. it had no model, or
+ * refused it), so no reply carries the error: it is shown after the prompt
+ * instead, or on an empty transcript when the server never stored the prompt.
+ *
+ * kilo.core records the server's `session.error` as the chat's `lastError`.
+ * A send the server refused never produces one, so the runtime keeps that
+ * error until the next turn starts.
+ */
+export const UnansweredTurnError: FC = () => {
+	const chatId = useAuiState((s) => s.threadListItem.remoteId);
+	const lastError = useDomainObjectState(Chats, (state) =>
+		chatId ? state.chats[chatId]?.activity.lastError : undefined,
+	);
+	const sendError = useOpenCodeExtrasSlice(selectSendError);
+	// An empty transcript only means "no prompt recorded" once its history has loaded.
+	const historyLoaded = useOpenCodeExtrasSlice(selectHistoryLoaded) ?? false;
+	const unanswered = useAuiState(
+		(s) =>
+			!s.thread.isRunning &&
+			(s.thread.messages.length === 0 ? historyLoaded : s.thread.messages.at(-1)?.role === "user"),
+	);
+	const error = sendError?.error ?? (unanswered ? lastError : undefined);
+	if (!error) return null;
+	return (
+		<div role="alert" className={CHAT_ERROR_CARD} data-qa-id="chat-message-error">
+			<ChatErrorContent errorText={turnErrorText(error)} />
+		</div>
 	);
 };
 

@@ -26,11 +26,7 @@ const targets = [
 	["linux-arm64", "linux", "arm64"],
 ] as const;
 type ReleaseTarget = (typeof targets)[number][0];
-type SbomPlan = {
-	targets: readonly ReleaseTarget[];
-	artifactPattern: string;
-	platformPattern: string;
-};
+type SbomTarget = { target: ReleaseTarget; platform: string };
 
 const makeResults = z
 	.array(
@@ -49,11 +45,11 @@ export async function stageRelease(input: {
 	projectRoot: string;
 	version: string;
 	activeTargets: readonly ReleaseTarget[];
-}): Promise<SbomPlan> {
+}): Promise<SbomTarget[]> {
 	const artifactRoot = await realpath(input.artifactRoot);
 	const manifestRoot = await realpath(input.manifestRoot);
 	const results: z.infer<typeof makeResults> = [];
-	const sbomPlatforms: string[] = [];
+	const sbomTargets: SbomTarget[] = [];
 	for (const [target, platform, arch] of targets) {
 		if (!input.activeTargets.includes(target)) continue;
 		const sourceRoot = path.join(artifactRoot, `release-${target}`);
@@ -101,17 +97,12 @@ export async function stageRelease(input: {
 			);
 			results.push({ ...entry, artifacts });
 		}
-		sbomPlatforms.push(`${platform}-${arch}`);
+		sbomTargets.push({ target, platform: `${platform}-${arch}` });
 	}
 	const destination = path.join(input.projectRoot, "out", "verified-publish", "make-results");
 	await mkdir(destination, { recursive: true });
 	await writeFile(path.join(destination, "verified.forge-make.json"), JSON.stringify(results));
-	const artifactTargets = input.activeTargets.join(",");
-	return {
-		targets: input.activeTargets,
-		artifactPattern: input.activeTargets.length === 1 ? artifactTargets : `{${artifactTargets}}`,
-		platformPattern: sbomPlatforms.join("|"),
-	};
+	return sbomTargets;
 }
 
 async function main() {
@@ -170,10 +161,7 @@ async function main() {
 			activeTargets: selected.map(({ target }) => target),
 		});
 		if (process.env.GITHUB_OUTPUT) {
-			await appendFile(
-				process.env.GITHUB_OUTPUT,
-				`sbom_targets=${JSON.stringify(sboms.targets)}\nsbom_pattern=${sboms.artifactPattern}\nsbom_platforms=${sboms.platformPattern}\n`,
-			);
+			await appendFile(process.env.GITHUB_OUTPUT, `sbom_targets=${JSON.stringify(sboms)}\n`);
 		}
 	} finally {
 		await rm(manifestRoot, { recursive: true, force: true });

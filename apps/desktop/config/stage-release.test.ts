@@ -72,17 +72,18 @@ it("rewrites all five platform results to the exact downloaded package files", a
 		result.artifacts.map((artifact) => path.resolve(input.projectRoot, artifact)),
 	);
 	expect(files).toEqual(sources);
-	expect(sboms).toEqual({
-		targets: lanes.map(([target]) => target),
-		artifactPattern: "{mac,windows,windows-arm64,linux,linux-arm64}",
-		platformPattern: "darwin-arm64|win32-x64|win32-arm64|linux-x64|linux-arm64",
-	});
+	expect(sboms).toEqual(
+		lanes.map(([target, platform, arch]) => ({ target, platform: `${platform}-${arch}` })),
+	);
 });
 
 it.each([
-	[["windows-arm64"], "windows-arm64", "win32-arm64"],
-	[["mac", "linux-arm64"], "{mac,linux-arm64}", "darwin-arm64|linux-arm64"],
-] as const)("limits Preview publication and SBOMs to %j", async (targets, pattern, platforms) => {
+	[["windows-arm64"], ["win32-arm64"]],
+	[
+		["mac", "linux-arm64"],
+		["darwin-arm64", "linux-arm64"],
+	],
+] as const)("limits Preview publication and SBOMs to %j", async (targets, platforms) => {
 	const { input, output } = await releaseFixture();
 	const sboms = await stageRelease({ ...input, activeTargets: targets });
 	const results = JSON.parse(await readFile(output, "utf8"));
@@ -90,8 +91,8 @@ it.each([
 		results.map(
 			(result: { platform: string; arch: string }) => `${result.platform}-${result.arch}`,
 		),
-	).toEqual(platforms.split("|"));
-	expect(sboms).toEqual({ targets, artifactPattern: pattern, platformPattern: platforms });
+	).toEqual(platforms);
+	expect(sboms).toEqual(targets.map((target, i) => ({ target, platform: platforms[i] })));
 });
 
 it.each([

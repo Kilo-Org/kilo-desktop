@@ -13,12 +13,13 @@ import { ModelPerformance } from "./ModelPerformance";
 export function ModelRecommendations({
 	models,
 	hardware,
-	onOpenModel,
+	onSelectModel,
+	selectedModelId,
 }: {
 	models: ModelCatalogEntry[];
 	hardware: LocalInferenceHardwareProfile;
-	/** Jumps to the model's row in the catalog table, opening its details. */
-	onOpenModel: (model: ModelCatalogEntry) => void;
+	onSelectModel: (model: ModelCatalogEntry) => void;
+	selectedModelId?: string | undefined;
 }) {
 	const recommendations = getCatalogRecommendations(models, hardware);
 
@@ -30,13 +31,15 @@ export function ModelRecommendations({
 					icon={CodeXmlIcon}
 					title="Chat & coding"
 					recommendations={recommendations.coding}
-					onOpenModel={onOpenModel}
+					onSelectModel={onSelectModel}
+					selectedModelId={selectedModelId}
 				/>
 				<RecommendationGroup
 					icon={GaugeIcon}
 					title="Lightweight models"
 					recommendations={recommendations.small}
-					onOpenModel={onOpenModel}
+					onSelectModel={onSelectModel}
+					selectedModelId={selectedModelId}
 				/>
 			</div>
 		</section>
@@ -47,12 +50,14 @@ function RecommendationGroup({
 	icon: Icon,
 	title,
 	recommendations,
-	onOpenModel,
+	onSelectModel,
+	selectedModelId,
 }: {
 	icon: LucideIcon;
 	title: string;
 	recommendations: readonly ModelRecommendation[];
-	onOpenModel: (model: ModelCatalogEntry) => void;
+	onSelectModel: (model: ModelCatalogEntry) => void;
+	selectedModelId?: string | undefined;
 }) {
 	return (
 		<div className="border-border bg-card min-w-0 rounded-xl border px-4 pt-3 pb-4">
@@ -71,10 +76,11 @@ function RecommendationGroup({
 							key={model.id}
 							type="button"
 							variant="ghost"
-							className="hover:bg-muted focus-visible:bg-muted -mx-2 h-auto w-[calc(100%+1rem)] min-w-0 justify-between gap-4 overflow-hidden rounded-lg p-2 text-left last:-mb-2"
-							aria-label={`Go to ${model.name}`}
+							className="hover:bg-muted focus-visible:bg-muted aria-pressed:bg-muted -mx-2 h-auto w-[calc(100%+1rem)] min-w-0 justify-between gap-4 overflow-hidden rounded-lg p-2 text-left last:-mb-2"
+							aria-pressed={model.id === selectedModelId}
+							aria-label={`View ${model.name} details`}
 							data-qa-id={`recommended-model-${model.id}`}
-							onClick={() => onOpenModel(model)}
+							onClick={() => onSelectModel(model)}
 						>
 							<ModelIdentity model={model} compact />
 							<ModelPerformance

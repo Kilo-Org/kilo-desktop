@@ -86,7 +86,7 @@ describe("the model catalog and its model-catalog contribution", () => {
 	it("asks to sign in to Anaconda, signs in through the catalog and shows it", async () => {
 		const anaconda = anacondaCatalog();
 		const { listCatalog } = await openCatalog(anaconda);
-		const dialog = page.getByTestId("local-model-catalog-page");
+		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
 
 		await expect
 			.element(
@@ -110,7 +110,7 @@ describe("the model catalog and its model-catalog contribution", () => {
 	it("refetches the catalog when the account's key changes", async () => {
 		const anaconda = anacondaCatalog();
 		const { listCatalog } = await openCatalog(anaconda);
-		const dialog = page.getByTestId("local-model-catalog-page");
+		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
 		await dialog.getByTestId("model-catalog-sign-in-button").click();
 		await expect.element(dialog.getByText("No models available"), WAIT).toBeVisible();
 		const calls = listCatalog.mock.calls.length;
@@ -142,7 +142,7 @@ describe("the model catalog and its model-catalog contribution", () => {
 		host.render(<LocalModelServerSettings />);
 		await page.getByRole("button", { name: "Add model" }).click();
 		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		const dialog = page.getByTestId("local-model-catalog-page");
+		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
 
 		await expect
 			.element(dialog.getByText("Browse models and add them to your local model server."))

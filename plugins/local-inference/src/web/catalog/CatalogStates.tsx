@@ -10,9 +10,9 @@ import {
 	EmptyTitle,
 } from "@kilo-desktop/ui/components/empty";
 import { Skeleton, SkeletonText } from "@kilo-desktop/ui/components/skeleton";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { TableCell, TableRow } from "@kilo-desktop/ui/components/table";
 
-import { ModelCatalogListFrame } from "./ModelCatalogListFrame";
+import { catalogTableCellClassNames, ModelCatalogTableFrame } from "./ModelCatalogTableLayout";
 import { ModelIdentitySkeleton } from "./ModelIdentity";
 import { ModelPerformanceSkeleton } from "./ModelPerformance";
 
@@ -66,30 +66,21 @@ export function ModelCatalogLoading() {
 					<Skeleton className="h-7 min-w-0 flex-1" />
 					<Skeleton className="size-7 shrink-0" />
 				</div>
-				<ModelCatalogListFrame aria-hidden="true">
+				<ModelCatalogTableFrame aria-hidden="true">
 					{catalogRowNameWidths.map((nameWidth) => (
-						<li key={nameWidth}>
-							<SummaryCard.Row>
-								<SummaryCard.Icon>
-									<Skeleton className="size-4 rounded-sm" />
-								</SummaryCard.Icon>
-								<SummaryCard.Content>
-									<SummaryCard.Title>
-										<SkeletonText className={nameWidth} />
-									</SummaryCard.Title>
-									<SummaryCard.Description>
-										<SkeletonText className="w-16" />
-									</SummaryCard.Description>
-								</SummaryCard.Content>
-								<SummaryCard.Actions className="gap-4">
-									<Skeleton className="hidden h-5 w-12 rounded-full @xl:block" />
-									<ModelPerformanceSkeleton fixedFitWidth wrap />
-									<Skeleton className="size-7 rounded-md" />
-								</SummaryCard.Actions>
-							</SummaryCard.Row>
-						</li>
+						<TableRow key={nameWidth} className="hover:bg-transparent">
+							<TableCell className={catalogTableCellClassNames.model}>
+								<ModelIdentitySkeleton nameClassName={nameWidth} />
+							</TableCell>
+							<TableCell className={catalogTableCellClassNames.capabilities}>
+								<Skeleton className="h-5 w-12 rounded-full" />
+							</TableCell>
+							<TableCell className={catalogTableCellClassNames.performance}>
+								<ModelPerformanceSkeleton fixedFitWidth wrap />
+							</TableCell>
+						</TableRow>
 					))}
-				</ModelCatalogListFrame>
+				</ModelCatalogTableFrame>
 			</section>
 		</div>
 	);

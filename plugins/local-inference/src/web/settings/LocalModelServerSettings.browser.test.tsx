@@ -141,7 +141,7 @@ describe("LocalModelServerSettings", () => {
 		expect(page.getByRole("menuitem", { name: "From catalog" }).elements()).toHaveLength(0);
 	});
 
-	it("opens the catalog in place of the page from the add model menu and goes back", async () => {
+	it("opens the local model catalog from the add model menu", async () => {
 		const { baseElement } = await renderSettings({
 			"catalog.list": async () => ({ models: [], total: 0 }),
 			"status.get": async () => ({ status: "ready", loadedModelIds: [] }),
@@ -153,18 +153,23 @@ describe("LocalModelServerSettings", () => {
 		await screen.getByRole("button", { name: "Add model" }).click();
 		await page.getByRole("menuitem", { name: "From catalog" }).click();
 
-		const dialog = page.getByTestId("local-model-catalog-page");
+		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
 		await expect.element(dialog).toBeVisible();
 		await expect.element(dialog.getByText("No models available")).toBeVisible();
-		await expect.element(screen.getByTestId("local-model-server-page")).not.toBeInTheDocument();
+		const dialogBounds = dialog.element().getBoundingClientRect();
+		expect(dialogBounds.top).toBeGreaterThanOrEqual(48);
+		const bottomMargin = window.innerHeight - dialogBounds.bottom;
+		expect(Math.abs(dialogBounds.top - bottomMargin)).toBeLessThanOrEqual(1);
+		expect(dialogBounds.left).toBeGreaterThanOrEqual(16);
+		expect(window.innerWidth - dialogBounds.right).toBeGreaterThanOrEqual(16);
+		expect(dialogBounds.width).toBeLessThanOrEqual(80 * 16 + 1);
 
-		await dialog.getByRole("button", { name: "Back to Local Model Server" }).click();
+		await dialog.getByRole("button", { name: "Close" }).click();
 		await expect.element(dialog).not.toBeInTheDocument();
-		await expect.element(screen.getByTestId("local-model-server-page")).toBeVisible();
 	});
 
 	it("opens the catalog on the model from the catalogModel search param", async () => {
-		await renderSettings(
+		const { baseElement } = await renderSettings(
 			{
 				"catalog.list": async () => ({ models: [catalogModel], total: 1 }),
 				"hardware.profile": async () => hardwareProfile,
@@ -178,16 +183,16 @@ describe("LocalModelServerSettings", () => {
 				search: { catalogModel: catalogModel.id },
 			}),
 		);
-		const dialog = page.getByTestId("local-model-catalog-page");
+		const dialog = page.elementLocator(baseElement).getByRole("dialog", {
+			name: "Local Model Catalog",
+		});
 		await expect.element(dialog).toBeVisible();
 		await expect.element(dialog.getByTestId("model-catalog-detail-catalog-model")).toBeVisible();
-		await expect
-			.element(dialog.getByRole("button", { name: "View Catalog Model details" }))
-			.toHaveAttribute("aria-expanded", "true");
+		await expect.element(dialog.getByRole("heading", { name: "Catalog Model" })).toBeVisible();
 	});
 
 	it("keeps the details panel closed when the catalogModel search param is unknown", async () => {
-		await renderSettings(
+		const { baseElement } = await renderSettings(
 			{
 				"catalog.list": async () => ({ models: [catalogModel], total: 1 }),
 				"hardware.profile": async () => hardwareProfile,
@@ -201,7 +206,9 @@ describe("LocalModelServerSettings", () => {
 				search: { catalogModel: "missing-model" },
 			}),
 		);
-		const dialog = page.getByTestId("local-model-catalog-page");
+		const dialog = page.elementLocator(baseElement).getByRole("dialog", {
+			name: "Local Model Catalog",
+		});
 		await expect.element(dialog.getByTestId("model-catalog-table")).toBeVisible();
 		await expect
 			.element(dialog.getByRole("region", { name: "Model details" }))
@@ -238,7 +245,7 @@ describe("LocalModelServerSettings", () => {
 		await screen.getByRole("button", { name: "Add model" }).click();
 		await page.getByRole("menuitem", { name: "From catalog" }).click();
 
-		const dialog = page.getByTestId("local-model-catalog-page");
+		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
 		await expect.element(dialog.getByText("Could not load models")).toBeVisible();
 		await expect.element(dialog.getByText("Catalog unavailable")).toBeVisible();
 
@@ -270,7 +277,7 @@ describe("LocalModelServerSettings", () => {
 
 		await screen.getByRole("button", { name: "Add model" }).click();
 		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		const dialog = page.getByTestId("local-model-catalog-page");
+		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
 		const detailsPanel = dialog.getByRole("region", { name: "Model details" });
 		await expect.element(dialog.getByTestId("model-catalog-loading")).toBeVisible();
 		await expect.element(detailsPanel).not.toBeInTheDocument();
@@ -284,7 +291,7 @@ describe("LocalModelServerSettings", () => {
 		await expect.element(detailsPanel).not.toBeInTheDocument();
 	});
 
-	it("opens a catalogModel deep link's details once the catalog loads", async () => {
+	it("shows a details skeleton while a catalogModel deep link resolves", async () => {
 		let resolveCatalog:
 			| ((value: { models: ModelCatalogEntry[]; total: number }) => void)
 			| undefined;
@@ -293,7 +300,7 @@ describe("LocalModelServerSettings", () => {
 				resolveCatalog = resolve;
 			},
 		);
-		await renderSettings(
+		const { baseElement } = await renderSettings(
 			{
 				"catalog.list": () => catalogResponse,
 				"hardware.profile": async () => hardwareProfile,
@@ -307,15 +314,20 @@ describe("LocalModelServerSettings", () => {
 				search: { catalogModel: catalogModel.id },
 			}),
 		);
-		const dialog = page.getByTestId("local-model-catalog-page");
-		await expect.element(dialog.getByTestId("model-catalog-loading")).toBeVisible();
+		const dialog = page.elementLocator(baseElement).getByRole("dialog", {
+			name: "Local Model Catalog",
+		});
+		await expect.element(dialog.getByTestId("model-catalog-detail-loading")).toBeVisible();
 
 		resolveCatalog?.({ models: [catalogModel], total: 1 });
 
+		await expect
+			.element(dialog.getByTestId("model-catalog-detail-loading"))
+			.not.toBeInTheDocument();
 		await expect.element(dialog.getByTestId("model-catalog-detail-catalog-model")).toBeVisible();
 	});
 
-	it("opens model details under its row and selects a quantization", async () => {
+	it("shows model details beside the catalog and selects a quantization", async () => {
 		const { baseElement } = await renderSettings({
 			"catalog.list": async () => ({ models: [catalogModel], total: 1 }),
 			"hardware.profile": async () => hardwareProfile,
@@ -327,17 +339,23 @@ describe("LocalModelServerSettings", () => {
 		await screen.getByRole("button", { name: "Add model" }).click();
 		await page.getByRole("menuitem", { name: "From catalog" }).click();
 
-		const catalogDialog = page.getByTestId("local-model-catalog-page");
+		const catalogDialog = page.getByRole("dialog", { name: "Local Model Catalog" });
 		const detailsPanel = catalogDialog.getByRole("region", { name: "Model details" });
 		await expect.element(catalogDialog.getByTestId("model-catalog-table")).toBeVisible();
 		await expect.element(detailsPanel).not.toBeInTheDocument();
-		await catalogDialog.getByRole("button", { name: "View Catalog Model details" }).click();
+		await catalogDialog.getByRole("row", { name: /Catalog Model/ }).click();
 
 		const detailDialog = catalogDialog.getByTestId("model-catalog-detail-pane");
 		await expect.element(detailsPanel).toBeVisible();
 		await expect
 			.element(detailDialog.getByTestId("model-catalog-detail-catalog-model"))
 			.toBeVisible();
+		const modelIdentity = detailDialog.getByTestId("model-catalog-detail-identity");
+		await expect
+			.element(modelIdentity.getByRole("heading", { name: catalogModel.name }))
+			.toBeVisible();
+		await expect.element(modelIdentity.getByRole("paragraph")).toHaveTextContent("Google");
+		await expect.element(detailDialog.getByTestId("model-catalog-detail-publisher")).toBeVisible();
 		const downloadControls = detailDialog.getByTestId("model-catalog-download-controls");
 		const quantization = downloadControls.getByRole("combobox", { name: "Quantization" });
 		await expect.element(downloadControls).toBeVisible();
@@ -382,8 +400,8 @@ describe("LocalModelServerSettings", () => {
 		await expect.element(quantization.getByText("8 GB", { exact: true })).toBeVisible();
 		await expect.element(downloadControls.getByText("~94–142", { exact: true })).toBeVisible();
 		await expect
-			.element(catalogDialog.getByRole("button", { name: "View Catalog Model details" }))
-			.toHaveAttribute("aria-expanded", "true");
+			.element(catalogDialog.getByRole("row", { name: /Catalog Model/ }))
+			.toHaveAttribute("aria-selected", "true");
 	});
 
 	it("does not allow a model quantization that does not fit", async () => {
@@ -399,8 +417,8 @@ describe("LocalModelServerSettings", () => {
 
 		await screen.getByRole("button", { name: "Add model" }).click();
 		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		const dialog = page.getByTestId("local-model-catalog-page");
-		await dialog.getByRole("button", { name: "View Catalog Model details" }).click();
+		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		await dialog.getByRole("row", { name: /Catalog Model/ }).click();
 
 		const controls = dialog.getByTestId("model-catalog-download-controls");
 		const addModel = controls.getByRole("button", { name: "Add model" });
@@ -440,8 +458,8 @@ describe("LocalModelServerSettings", () => {
 
 		await screen.getByRole("button", { name: "Add model" }).click();
 		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		const dialog = page.getByTestId("local-model-catalog-page");
-		await dialog.getByRole("button", { name: "View Catalog Model details" }).click();
+		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		await dialog.getByRole("row", { name: /Catalog Model/ }).click();
 		await dialog.getByRole("button", { name: "Add model" }).click();
 
 		await expect.poll(() => startDownload).toHaveBeenCalledWith(identity);
@@ -535,8 +553,8 @@ describe("LocalModelServerSettings", () => {
 
 		await screen.getByRole("button", { name: "Add model" }).click();
 		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		const dialog = page.getByTestId("local-model-catalog-page");
-		await dialog.getByRole("button", { name: "View Catalog Model details" }).click();
+		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		await dialog.getByRole("row", { name: /Catalog Model/ }).click();
 		await dialog.getByRole("button", { name: "Cancel download at 25%" }).click();
 
 		await expect.poll(() => cancelDownload).toHaveBeenCalledWith(identity);
@@ -579,17 +597,17 @@ describe("LocalModelServerSettings", () => {
 
 		await screen.getByRole("button", { name: "Add model" }).click();
 		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		let dialog = page.getByTestId("local-model-catalog-page");
-		await dialog.getByRole("button", { name: "View Catalog Model details" }).click();
+		let dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		await dialog.getByRole("row", { name: /Catalog Model/ }).click();
 		await expect
 			.element(dialog.getByRole("button", { name: "Cancel download at 37%" }))
 			.toBeVisible();
-		await dialog.getByRole("button", { name: "Back to Local Model Server" }).click();
+		await dialog.getByRole("button", { name: "Close" }).click();
 
 		await screen.getByRole("button", { name: "Add model" }).click();
 		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		dialog = page.getByTestId("local-model-catalog-page");
-		await dialog.getByRole("button", { name: "View Catalog Model details" }).click();
+		dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		await dialog.getByRole("row", { name: /Catalog Model/ }).click();
 		await expect
 			.element(dialog.getByRole("button", { name: "Cancel download at 37%" }))
 			.toBeVisible();
@@ -625,8 +643,8 @@ describe("LocalModelServerSettings", () => {
 
 		await screen.getByRole("button", { name: "Add model" }).click();
 		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		const dialog = page.getByTestId("local-model-catalog-page");
-		await dialog.getByRole("button", { name: "View Catalog Model details" }).click();
+		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		await dialog.getByRole("row", { name: /Catalog Model/ }).click();
 		const quantization = dialog.getByRole("combobox", { name: "Quantization" });
 		await quantization.click();
 		await page.getByRole("option", { name: "Q8_0, 8 GB" }).click();
@@ -677,8 +695,8 @@ describe("LocalModelServerSettings", () => {
 
 		await screen.getByRole("button", { name: "Add model" }).click();
 		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		const dialog = page.getByTestId("local-model-catalog-page");
-		await dialog.getByRole("button", { name: "View Catalog Model details" }).click();
+		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		await dialog.getByRole("row", { name: /Catalog Model/ }).click();
 		await expect.element(dialog.getByText("The model file could not be downloaded.")).toBeVisible();
 		await dialog.getByRole("button", { name: "Try again" }).click();
 
@@ -970,7 +988,12 @@ describe("LocalModelServerSettings", () => {
 		await expect.element(alphaAbout.getByText("4 GB", { exact: true })).toBeVisible();
 		await alphaAbout.getByRole("button", { name: "View in catalog" }).click();
 		await expect.element(page.getByTestId("model-catalog-detail-catalog-model")).toBeVisible();
-		await page.getByRole("button", { name: "Back to Local Model Server" }).click();
+		await page
+			.getByRole("dialog", { name: "Local Model Catalog" })
+			.getByRole("button", {
+				name: "Close",
+			})
+			.click();
 
 		const betaDetails = await expandModel(baseElement, "model-beta");
 		await expect.element(alpha).toHaveAttribute("data-state", "details-open");

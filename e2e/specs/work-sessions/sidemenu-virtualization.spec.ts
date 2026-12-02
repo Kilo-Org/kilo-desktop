@@ -35,10 +35,10 @@ test.describe("Side menu with a long history @packaged", () => {
 
 	// Reordering renders a different list, so the scroll position it was left
 	// at means nothing: the list goes back to the top.
-	// fixme: product bug — after a scroll, TanStack Virtual's queued
+	// fixme: product bug, Jira TODO (ticket to be filed) — after a scroll, TanStack Virtual's queued
 	// `applyScrollAdjustment` writes land after SessionList's
 	// `scrollTo({ top: 0 })` and put the list back near the bottom.
-	test.fixme("returns to the top of the list when the ordering changes", async ({
+	test.fixme("Verify the list returns to the top when the ordering changes", async ({
 		sidemenuPage,
 		sessionListPage,
 	}) => {

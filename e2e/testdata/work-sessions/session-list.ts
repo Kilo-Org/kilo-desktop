@@ -47,6 +47,7 @@ export const sessionListData = {
 		bulkDeleteCancelTestId: "session-bulk-delete-cancel",
 		menuRestoreTestId: "session-menu-restore",
 		selectionHintTestId: "session-list-selection-hint",
+		emptyAreaTestId: "session-list-empty-area",
 		bulkArchiveTestId: "session-bulk-archive",
 		breadcrumbTestId: "session-breadcrumb",
 		searchTestId: "session-list-search",

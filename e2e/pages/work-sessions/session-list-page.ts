@@ -4,7 +4,6 @@ import {
 	click,
 	expectElementToBeHidden,
 	expectElementToBeVisible,
-	expectElementToContainText,
 	expectElementToHaveAttribute,
 	expectElementToHaveText,
 	fill,
@@ -76,6 +75,7 @@ export class SessionListPage {
 	private readonly bulkDeleteCancel = () => getLocatorByTestId(SESSION_LIST.bulkDeleteCancelTestId);
 	private readonly menuRestore = () => getLocatorByTestId(SESSION_LIST.menuRestoreTestId);
 	private readonly selectionHint = () => getLocatorByTestId(SESSION_LIST.selectionHintTestId);
+	private readonly emptyArea = () => this.inbox().getByTestId(SESSION_LIST.emptyAreaTestId);
 
 	// --- Steps and assertions ---
 
@@ -393,8 +393,19 @@ export class SessionListPage {
 		await expectElementToBeHidden(this.menuRename(), {
 			message: "The row menu should be closed",
 		});
+	}
+
+	/**
+	 * Neither the row menu nor the selection's menu is open. Hidden checks pass
+	 * at once, so callers first wait on something the gesture settles.
+	 */
+	async verifyNoListMenuOpen(): Promise<void> {
+		await this.verifyRowMenuClosed();
+		await expectElementToBeHidden(this.bulkArchive(), {
+			message: "The selection menu's Archive should not be showing",
+		});
 		await expectElementToBeHidden(this.bulkDelete(), {
-			message: "The bulk menu should be closed",
+			message: "The selection menu's Delete should not be showing",
 		});
 	}
 
@@ -472,11 +483,7 @@ export class SessionListPage {
 
 	/** Right-clicks the empty area below the rows, where no session sits. */
 	async rightClickBelowRows(): Promise<void> {
-		const box = await this.inbox().boundingBox();
-		await click(this.inbox(), {
-			button: "right",
-			position: { x: 8, y: (box?.height ?? 40) - 8 },
-		});
+		await click(this.emptyArea(), { button: "right" });
 	}
 
 	/**
@@ -494,7 +501,7 @@ export class SessionListPage {
 
 	/** The hint reads "<n> selected · Esc to clear" while a selection stands. */
 	async verifySelectionHintCount(count: number): Promise<void> {
-		await expectElementToContainText(this.selectionHint(), `${count} selected`, {
+		await expectElementToHaveText(this.selectionHint(), new RegExp(`^${count} selected\\b`), {
 			message: `The selection hint should still name ${count} selected sessions`,
 		});
 	}

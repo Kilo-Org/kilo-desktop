@@ -39,7 +39,7 @@
 		"@opencode-ai/sdk": "workspace:*",
 		"@pierre/diffs": "catalog:",
 		"@tanstack/react-query": "^5.108.4",
-		"@tanstack/react-virtual": "^3.14.9",
+		"@tanstack/react-virtual": "^3.14.31",
 		"class-variance-authority": "^0.7.1",
 		"lexical": "^0.53.0",
 		"lucide-react": "catalog:",

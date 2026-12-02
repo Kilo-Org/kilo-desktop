@@ -131,6 +131,7 @@ jobs:
     needs: preflight
     if: needs.preflight.outputs.has_changes == 'true'
     permissions:
+      actions: read
       contents: write
       id-token: write
     uses: ./.github/workflows/publish_helper.yml

@@ -286,16 +286,19 @@ as a Preview release; `Build` never assumes the AWS role or publishes to S3. Lin
 
 ## Signing credentials
 
-`Build` and `Release` load credentials after `pnpm install`. Set the repository variable
-`DESKTOP_SIGNING_SECRET_SOURCE` to `sts` once the STS policies and bundles are available.
-`Build` uses the Preview signing bundle for macOS; `Release` uses the bundle for
-its track, fetching the Sentry upload token for each platform and Apple signing
-outputs only on macOS. STS errors or missing values stop the affected job; they
-never fall back to GitHub. Set the variable to `secret` (or leave it unset) to
-use the retained `preview` and `production` environment secrets instead.
+Set the repository variable `DESKTOP_SIGNING_SECRET_SOURCE` to `sts` only after the
+dedicated workflows and their STS bundles are available. Manual macOS builds get
+the Preview Apple signing bundle. macOS release jobs get Apple signing material
+and the Sentry token; other release jobs get only the Sentry token. Non-macOS
+manual builds never read STS. The STS packaging jobs install lockfile-pinned dependencies
+with lifecycle hooks disabled and consume the bundle without writing step outputs.
+STS errors or missing values fail the job; there is no automatic fallback. Set the
+variable to `secret` (or leave it unset) to use the retained GitHub environment secrets.
 
 Windows signing continues to use Azure OIDC with its existing environment configuration.
-The release finalizer uses AWS OIDC and does not read signing or upload credentials.
+macOS and Windows candidates are smoke-tested in separate jobs without signing or AWS credentials.
+The finalizer checks each archive's original artifact ID and SHA-256 before publishing it.
+Stable requires all five platforms; Preview can publish the successful platforms.
 
 | Secret                         | Usage                                                                  |
 | ------------------------------ | ---------------------------------------------------------------------- |

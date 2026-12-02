@@ -2,7 +2,22 @@ name: Publish Signed Packages
 
 on:
   workflow_call:
+    outputs:
+      mac:
+        value: ${{ jobs.verified.outputs.mac }}
+      windows:
+        value: ${{ jobs.verified.outputs.windows }}
+      windows_arm64:
+        value: ${{ jobs.verified.outputs.windows_arm64 }}
+      linux:
+        value: ${{ jobs.verified.outputs.linux }}
+      linux_arm64:
+        value: ${{ jobs.verified.outputs.linux_arm64 }}
     inputs:
+      secret_source:
+        description: Credential source selected for the release
+        type: string
+        required: true
       release_track:
         description: Publishable release track (preview or stable)
         required: true
@@ -25,13 +40,47 @@ on:
         type: boolean
 
 jobs:
+  mac_sts:
+    if: inputs.secret_source == 'sts'
+    uses: ./.github/workflows/publish_macos_sts.yml
+    permissions:
+      contents: read
+      id-token: write
+    secrets: inherit
+    with:
+      release_track: ${{ inputs.release_track }}
+      release_version: ${{ inputs.release_version }}
+      preview_build_time: ${{ inputs.preview_build_time }}
+      generate_sbom: ${{ inputs.generate_sbom }}
+
+  sentry_sts:
+    if: inputs.secret_source == 'sts'
+    uses: ./.github/workflows/publish_sentry_sts.yml
+    permissions:
+      contents: read
+      id-token: write
+    secrets: inherit
+    with:
+      release_track: ${{ inputs.release_track }}
+      release_version: ${{ inputs.release_version }}
+      preview_build_time: ${{ inputs.preview_build_time }}
+      fail_fast: ${{ inputs.fail_fast }}
+      generate_sbom: ${{ inputs.generate_sbom }}
+
   publish:
+    if: inputs.secret_source == 'secret'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout_minutes }}
     environment: ${{ inputs.release_track == 'stable' && 'production' || 'preview' }}
     permissions:
       id-token: write
       contents: read
+    outputs:
+      mac: ${{ matrix.target == 'mac' && steps.packages.outputs.pin || '' }}
+      windows: ${{ matrix.target == 'windows' && steps.packages.outputs.pin || '' }}
+      windows_arm64: ${{ matrix.target == 'windows-arm64' && steps.packages.outputs.pin || '' }}
+      linux: ${{ matrix.target == 'linux' && steps.packages.outputs.pin || '' }}
+      linux_arm64: ${{ matrix.target == 'linux-arm64' && steps.packages.outputs.pin || '' }}
     strategy:
       fail-fast: ${{ inputs.fail_fast }}
       # `target` names the uploaded artifact; `os` selects per-OS setup steps.
@@ -66,7 +115,6 @@ jobs:
       UPDATE_PUBLISH_URL_PREVIEW: ${{ vars.UPDATE_PUBLISH_URL_PREVIEW }}
       UPDATE_PUBLISH_URL_STABLE: ${{ vars.UPDATE_PUBLISH_URL_STABLE }}
       UPDATE_S3_BUCKET: ${{ vars.UPDATE_S3_BUCKET }}
-      AWS_REGION: ${{ vars.AWS_REGION }}
       AZURE_KEY_VAULT_URI: ${{ secrets.AZURE_KEY_VAULT_URI }}
       AZURE_CERT_NAME: ${{ secrets.AZURE_CERT_NAME }}
       SENTRY_ORG: ${{ vars.SENTRY_ORG }}
@@ -78,17 +126,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Select release secret source
-        id: secret_source
-        shell: bash
-        env:
-          SOURCE: ${{ vars.DESKTOP_SIGNING_SECRET_SOURCE }}
-        run: |
-          case "${SOURCE:-secret}" in
-            secret|sts) printf 'source=%s\n' "${SOURCE:-secret}" >> "$GITHUB_OUTPUT" ;;
-            *) echo '::error::DESKTOP_SIGNING_SECRET_SOURCE must be secret or sts.'; exit 1 ;;
-          esac
 
       - name: Require service configuration
         uses: ./.github/actions/require-service-config
@@ -115,26 +152,15 @@ jobs:
 
       - uses: ./.github/actions/cache-electron-rebuild
 
-      # Pass signing material to its consumers only after dependency install.
-      - name: Read release secrets from STS
-        if: steps.secret_source.outputs.source == 'sts'
-        id: kilo_credentials
-        uses: ./.github/actions/kilo-credentials
-        with:
-          workload: ${{ inputs.release_track == 'stable' && 'ci-kilo-desktop-release-production' || 'ci-kilo-desktop-release-preview' }}
-          secrets: >-
-            ${{ matrix.os == 'mac' && 'OSX_BUILD_CERTIFICATE_BASE64 OSX_P12_PASSWORD OSX_NOTARIZATION_KEY
-            OSX_NOTARIZATION_KEY_ID OSX_NOTARIZATION_KEY_ISSUER DESKTOP_SENTRY_AUTH_TOKEN' || 'DESKTOP_SENTRY_AUTH_TOKEN' }}
-
       - name: Setup macOS code signing
         if: matrix.os == 'mac'
         uses: ./.github/actions/setup-macos-codesign
         with:
-          certificate_base64: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_BUILD_CERTIFICATE_BASE64 || steps.kilo_credentials.outputs.OSX_BUILD_CERTIFICATE_BASE64 }}
-          certificate_password: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_P12_PASSWORD || steps.kilo_credentials.outputs.OSX_P12_PASSWORD }}
-          notarization_key: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_NOTARIZATION_KEY || steps.kilo_credentials.outputs.OSX_NOTARIZATION_KEY }}
-          notarization_key_id: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_NOTARIZATION_KEY_ID || steps.kilo_credentials.outputs.OSX_NOTARIZATION_KEY_ID }}
-          notarization_key_issuer: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_NOTARIZATION_KEY_ISSUER || steps.kilo_credentials.outputs.OSX_NOTARIZATION_KEY_ISSUER }}
+          certificate_base64: ${{ secrets.OSX_BUILD_CERTIFICATE_BASE64 }}
+          certificate_password: ${{ secrets.OSX_P12_PASSWORD }}
+          notarization_key: ${{ secrets.OSX_NOTARIZATION_KEY }}
+          notarization_key_id: ${{ secrets.OSX_NOTARIZATION_KEY_ID }}
+          notarization_key_issuer: ${{ secrets.OSX_NOTARIZATION_KEY_ISSUER }}
 
       - name: Setup Windows code signing
         if: matrix.os == 'windows'
@@ -149,63 +175,71 @@ jobs:
       - name: Build release candidate
         env:
           # Only this step uploads source maps.
-          SENTRY_AUTH_TOKEN: ${{ steps.secret_source.outputs.source == 'secret' && secrets.SENTRY_AUTH_TOKEN || steps.kilo_credentials.outputs.DESKTOP_SENTRY_AUTH_TOKEN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: pnpm --filter @kilo-desktop/desktop run publish -- --dry-run
 
-      - name: Smoke-test updater payload
-        if: matrix.os != 'linux'
-        run: pnpm --filter @kilo-desktop/desktop run release:smoke
-
-      # Assumed only now so dependency install scripts and the build never run
-      # with write access to the update buckets.
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@c089dbb31f13b31b535c0dd7f1482daa4f727f0e
+      - uses: ./.github/actions/archive-release-packages
+        id: packages
         with:
-          aws-region: ${{ vars.AWS_REGION != '' && vars.AWS_REGION || 'us-east-1' }}
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          target: ${{ matrix.target }}
+          generate-sbom: ${{ inputs.generate_sbom }}
 
-      - name: Publish tested release candidate
-        run: pnpm --filter @kilo-desktop/desktop exec tsx config/run-packaging.ts publish --from-dry-run
+  smoke_mac:
+    needs: [mac_sts, publish]
+    if: ${{ !cancelled() && (needs.mac_sts.outputs.mac || needs.publish.outputs.mac) != '' }}
+    uses: ./.github/workflows/smoke_release_candidate.yml
+    permissions:
+      actions: read
+      contents: read
+    with:
+      runner: blacksmith-6vcpu-macos-latest
+      release_track: ${{ inputs.release_track }}
+      artifact_pin: ${{ needs.mac_sts.outputs.mac || needs.publish.outputs.mac }}
 
-      - name: Upload release artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-${{ matrix.target }}
-          path: apps/desktop/out/make/**
-          if-no-files-found: error
-          retention-days: 7
+  smoke_windows:
+    needs: [sentry_sts, publish]
+    if: ${{ !cancelled() && (needs.sentry_sts.outputs.windows || needs.publish.outputs.windows) != '' }}
+    uses: ./.github/workflows/smoke_release_candidate.yml
+    permissions:
+      actions: read
+      contents: read
+    with:
+      runner: blacksmith-8vcpu-windows-2025
+      release_track: ${{ inputs.release_track }}
+      artifact_pin: ${{ needs.sentry_sts.outputs.windows || needs.publish.outputs.windows }}
 
-      # Hands the exact signed app tree to the sbom job. tar keeps the .app
-      # bundle's symlinks and modes, which upload-artifact drops. continue-on-error keeps
-      # SBOM non-blocking: a failure here must not fail this leg, which on
-      # Stable (fail_fast) would cancel the other platforms mid-publish.
-      - name: Archive packaged app for SBOM
-        if: inputs.generate_sbom
-        continue-on-error: true
-        shell: bash
+  smoke_windows_arm64:
+    needs: [sentry_sts, publish]
+    if: ${{ !cancelled() && (needs.sentry_sts.outputs.windows_arm64 || needs.publish.outputs.windows_arm64) != '' }}
+    uses: ./.github/workflows/smoke_release_candidate.yml
+    permissions:
+      actions: read
+      contents: read
+    with:
+      runner: windows-11-vs2026-arm
+      release_track: ${{ inputs.release_track }}
+      artifact_pin: ${{ needs.sentry_sts.outputs.windows_arm64 || needs.publish.outputs.windows_arm64 }}
+
+  verified:
+    needs: [mac_sts, sentry_sts, publish, smoke_mac, smoke_windows, smoke_windows_arm64]
+    if: ${{ !cancelled() }}
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    permissions: {}
+    outputs:
+      mac: ${{ steps.pins.outputs.mac }}
+      windows: ${{ steps.pins.outputs.windows }}
+      windows_arm64: ${{ steps.pins.outputs.windows_arm64 }}
+      linux: ${{ steps.pins.outputs.linux }}
+      linux_arm64: ${{ steps.pins.outputs.linux_arm64 }}
+    steps:
+      - name: Select tested pins from the package jobs
+        id: pins
         env:
-          # macOS tar otherwise adds AppleDouble ._* entries for xattrs.
-          COPYFILE_DISABLE: "1"
+          MAC: ${{ needs.smoke_mac.result == 'success' && (needs.mac_sts.outputs.mac || needs.publish.outputs.mac) || '' }}
+          WINDOWS: ${{ needs.smoke_windows.result == 'success' && (needs.sentry_sts.outputs.windows || needs.publish.outputs.windows) || '' }}
+          WINDOWS_ARM64: ${{ needs.smoke_windows_arm64.result == 'success' && (needs.sentry_sts.outputs.windows_arm64 || needs.publish.outputs.windows_arm64) || '' }}
+          LINUX: ${{ needs.sentry_sts.outputs.linux || needs.publish.outputs.linux }}
+          LINUX_ARM64: ${{ needs.sentry_sts.outputs.linux_arm64 || needs.publish.outputs.linux_arm64 }}
         run: |
-          set -euo pipefail
-          PACKAGED_DIR=$(find apps/desktop/out -mindepth 1 -maxdepth 1 -type d \
-            \( -name "*-darwin-*" -o -name "*-win32-*" -o -name "*-linux-*" \) | head -n1)
-          [[ -n "$PACKAGED_DIR" ]] || { echo "::error::no packaged app directory found under apps/desktop/out"; exit 1; }
-          # Workspace-relative on purpose: Git Bash's GNU tar reads a Windows
-          # path like D:\a\_temp\x.tar as a remote host:file archive.
-          mkdir -p sbom-input
-          tar -cf sbom-input/packaged.tar -C "$(dirname "$PACKAGED_DIR")" "$(basename "$PACKAGED_DIR")"
-          # Already stamped by "Align release package versions", so Preview
-          # SBOMs carry the full Preview version.
-          node -p "require('./apps/desktop/package.json').version" > sbom-input/version
-
-      - name: Upload packaged app for SBOM
-        if: inputs.generate_sbom
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: packaged-${{ matrix.target }}
-          path: sbom-input/
-          if-no-files-found: error
-          # Long enough to "Re-run failed jobs" on the sbom job after a weekend.
-          retention-days: 3
+          printf 'mac=%s\nwindows=%s\nwindows_arm64=%s\nlinux=%s\nlinux_arm64=%s\n' \
+            "$MAC" "$WINDOWS" "$WINDOWS_ARM64" "$LINUX" "$LINUX_ARM64" >> "$GITHUB_OUTPUT"

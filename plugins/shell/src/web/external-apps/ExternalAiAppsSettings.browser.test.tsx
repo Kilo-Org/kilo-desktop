@@ -61,10 +61,10 @@ function fakeCore(initial: ExternalAppsState) {
 	};
 	const main = definePlugin({
 		activate(sdk) {
-			provider = sdk.domainObjects.provide(ExternalApps, {
+			provider = sdk.domainObjects.provide(ExternalApps, () => ({
 				initialState: initial,
 				methods: handlers,
-			});
+			}));
 		},
 	});
 	return { main, handlers, write };

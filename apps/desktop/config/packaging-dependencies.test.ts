@@ -177,15 +177,18 @@ describe("packaged production dependencies", () => {
 		);
 		const runPackaging = readFileSync(path.join(desktopRoot, "config/run-packaging.ts"), "utf8");
 		expect(publish).toContain("pnpm --filter @kilo-desktop/desktop run publish -- --dry-run");
-		expect(publish).toContain("pnpm --filter @kilo-desktop/desktop run release:smoke");
-		expect(publish).toContain(
-			"pnpm --filter @kilo-desktop/desktop exec tsx config/run-packaging.ts publish --from-dry-run",
-		);
+		const smoke = parse(
+			readFileSync(
+				path.join(workspaceRoot, ".github/workflows/smoke_release_candidate.yml"),
+				"utf8",
+			),
+		) as Workflow;
+		expect(smoke.jobs.smoke?.permissions).toEqual({ actions: "read", contents: "read" });
+		expect(smoke.jobs.smoke?.steps?.at(-1)?.run).toContain("run release:smoke");
+		expect(publish).not.toContain("run release:smoke");
 		expect(publish).toContain("target: windows-arm64");
 		expect(publish).toContain("windows-11-vs2026-arm");
-		expect(publish.indexOf("run release:smoke")).toBeLessThan(
-			publish.indexOf("publish --from-dry-run"),
-		);
+		expect(publish).toContain("needs.smoke_windows_arm64.result == 'success'");
 		// pnpm re-inserts `--` before extra script args; Forge must still see --dry-run.
 		expect(runPackaging).toContain("toForgeArgs(forgeArgs)");
 	});
@@ -261,17 +264,11 @@ describe("packaged production dependencies", () => {
 		expect(helper).toContain("uses: ./.github/workflows/publish_signed.yml");
 		expect(helper).not.toContain("./.github/actions/kilo-credentials");
 
-		for (const job of [publishJob, releaseJob]) {
-			const assumeRole = job.indexOf("aws-actions/configure-aws-credentials");
-			expect(assumeRole).toBeGreaterThan(-1);
-			expect(job.indexOf("pnpm install --frozen-lockfile")).toBeLessThan(assumeRole);
-		}
-		expect(publishJob.indexOf("run release:smoke")).toBeLessThan(
-			publishJob.indexOf("aws-actions/configure-aws-credentials"),
-		);
-		expect(publishJob.indexOf("aws-actions/configure-aws-credentials")).toBeLessThan(
-			publishJob.indexOf("publish --from-dry-run"),
-		);
+		const assumeRole = releaseJob.indexOf("aws-actions/configure-aws-credentials");
+		expect(releaseJob.indexOf("pnpm install --frozen-lockfile")).toBeLessThan(assumeRole);
+		expect(releaseJob.indexOf("config/stage-release.ts")).toBeLessThan(assumeRole);
+		expect(assumeRole).toBeLessThan(releaseJob.indexOf("publish --from-make"));
+		expect(publishJob).not.toContain("aws-actions/configure-aws-credentials");
 	});
 
 	it("never assumes the AWS publish role from manual builds", () => {
@@ -290,7 +287,6 @@ describe("packaged production dependencies", () => {
 			const install = workflow.indexOf("pnpm install --frozen-lockfile");
 			expect(install).toBeGreaterThan(-1);
 			for (const step of [
-				"./.github/actions/kilo-credentials",
 				"./.github/actions/setup-macos-codesign",
 				"./.github/actions/setup-windows-codesign",
 			]) {
@@ -307,41 +303,66 @@ describe("packaged production dependencies", () => {
 		);
 	});
 
-	it("selects GitHub credentials only in the rollback arm", () => {
-		for (const [file, job] of [
-			["build.yml", "build"],
-			["publish_signed.yml", "publish"],
+	it("never exposes the STS workflow identity to the legacy package matrix", () => {
+		for (const [file, job, sourceFile, source, consumers] of [
+			[
+				"build.yml",
+				"build",
+				"build.yml",
+				"needs.secret_source.outputs.source",
+				["build_macos_sts.yml"],
+			],
+			[
+				"publish_signed.yml",
+				"publish",
+				"publish_helper.yml",
+				"inputs.secret_source",
+				["publish_macos_sts.yml", "publish_sentry_sts.yml"],
+			],
 		] as const) {
 			const workflow = parse(
 				readFileSync(path.join(workspaceRoot, ".github/workflows", file), "utf8"),
 			) as Workflow;
-			const steps = workflow.jobs[job]?.steps ?? [];
-			const source = steps.find((step) => step.id === "secret_source");
-			const credentials = steps.find((step) => step.id === "kilo_credentials");
-			expect(source?.env?.SOURCE).toBe("${{ vars.DESKTOP_SIGNING_SECRET_SOURCE }}");
-			expect(credentials?.if).toContain("steps.secret_source.outputs.source == 'sts'");
-			expect(credentials?.["continue-on-error"]).toBeUndefined();
-			const mac = steps.find((step) => step.uses === "./.github/actions/setup-macos-codesign");
-			const expected = {
-				certificate_base64: "OSX_BUILD_CERTIFICATE_BASE64",
-				certificate_password: "OSX_P12_PASSWORD",
-				notarization_key: "OSX_NOTARIZATION_KEY",
-				notarization_key_id: "OSX_NOTARIZATION_KEY_ID",
-				notarization_key_issuer: "OSX_NOTARIZATION_KEY_ISSUER",
-			};
-			const fromSelectedSource = (name: string, output = name) =>
-				`\${{ steps.secret_source.outputs.source == 'secret' && secrets.${name} || steps.kilo_credentials.outputs.${output} }}`;
-			for (const [input, name] of Object.entries(expected)) {
-				expect(mac?.with?.[input]).toBe(fromSelectedSource(name));
-			}
-			if (job === "publish") {
-				const candidate = steps.find((step) => step.name === "Build release candidate");
-				expect(credentials?.with?.secrets).toContain("DESKTOP_SENTRY_AUTH_TOKEN");
-				expect(candidate?.env?.SENTRY_AUTH_TOKEN).toBe(
-					fromSelectedSource("SENTRY_AUTH_TOKEN", "DESKTOP_SENTRY_AUTH_TOKEN"),
+			const selectorWorkflow = parse(
+				readFileSync(path.join(workspaceRoot, ".github/workflows", sourceFile), "utf8"),
+			) as Workflow;
+			const selector = selectorWorkflow.jobs.secret_source;
+			expect(selector?.permissions).toEqual({});
+			expect(selector?.steps?.[0]?.env?.SOURCE).toBe("${{ vars.DESKTOP_SIGNING_SECRET_SOURCE }}");
+			expect(selector?.steps?.[0]?.run).toContain('"${SOURCE:-secret}"');
+			const legacy = workflow.jobs[job];
+			expect(legacy?.if).toContain(`${source} == 'secret'`);
+			expect(
+				legacy?.steps?.some((step) => step.uses === "./.github/actions/kilo-credentials"),
+			).toBe(false);
+			for (const consumer of consumers) {
+				const call = Object.values(workflow.jobs).find(
+					(candidate) => candidate.uses === `./.github/workflows/${consumer}`,
 				);
+				expect(call?.if).toContain(`${source} == 'sts'`);
+				const target = parse(
+					readFileSync(path.join(workspaceRoot, ".github/workflows", consumer), "utf8"),
+				) as Workflow;
+				for (const job of Object.values(target.jobs)) {
+					expect(job.permissions?.["id-token"]).toBe("write");
+					expect(job.steps?.some((step) => step.run?.includes("pnpm install"))).toBe(false);
+					expect(
+						job.steps?.some((step) => step.uses?.startsWith("actions/download-artifact@")),
+					).toBe(false);
+				}
 			}
 		}
+		const setup = parse(
+			readFileSync(
+				path.join(workspaceRoot, ".github/actions/setup-sts-packaging/action.yml"),
+				"utf8",
+			),
+		) as { runs: { steps: { run?: string }[] } };
+		const installs = setup.runs.steps
+			.flatMap(({ run }) => run?.split("\n") ?? [])
+			.filter((line) => line.includes("pnpm install"));
+		expect(installs).toHaveLength(2);
+		for (const command of installs) expect(command).toContain("--ignore-scripts");
 	});
 
 	it("never hands signing secrets to PR builds", () => {
@@ -650,11 +671,15 @@ interface Workflow {
 	jobs: Record<
 		string,
 		{
+			if?: string;
+			uses?: string;
+			permissions?: Record<string, string>;
 			steps?: {
 				id?: string;
 				name?: string;
 				uses?: string;
 				if?: string;
+				run?: string;
 				"continue-on-error"?: boolean;
 				with?: Record<string, unknown>;
 				env?: Record<string, unknown>;

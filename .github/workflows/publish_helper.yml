@@ -31,14 +31,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  secret_source:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    permissions: {}
+    outputs:
+      source: ${{ steps.select.outputs.source }}
+    steps:
+      - id: select
+        env:
+          SOURCE: ${{ vars.DESKTOP_SIGNING_SECRET_SOURCE }}
+        run: |
+          case "${SOURCE:-secret}" in
+            secret|sts) printf 'source=%s\n' "${SOURCE:-secret}" >> "$GITHUB_OUTPUT" ;;
+            *) echo '::error::DESKTOP_SIGNING_SECRET_SOURCE must be secret or sts.'; exit 1 ;;
+          esac
+
   publish:
+    needs: secret_source
     # The packaging workers have a distinct OIDC identity from the release finalizer.
     uses: ./.github/workflows/publish_signed.yml
     permissions:
+      actions: read
       id-token: write
       contents: read
     secrets: inherit
     with:
+      secret_source: ${{ needs.secret_source.outputs.source }}
       release_track: ${{ inputs.release_track }}
       release_version: ${{ inputs.release_version }}
       preview_build_time: ${{ inputs.preview_build_time }}
@@ -46,26 +64,20 @@ jobs:
       generate_sbom: ${{ inputs.generate_sbom }}
 
   # Untrusted by design: runs third-party tools (Syft, Trivy, @electron/asar)
-  # fetched at run time, with no secrets and a read-only token. Even without
-  # secrets, any step here can upload workflow artifacts under any name, so
-  # nothing published may consume what this job produces: release runs in
-  # parallel and only downloads publish's exact artifact names, and
-  # attach-sbom (our own steps only) accepts nothing but correctly named SBOM
-  # files for the trusted release tag. Non-blocking: a failed leg only leaves
-  # SBOMs off the release. Recover with "Re-run failed jobs" while the
-  # packaged-* artifacts are retained; it reruns sbom and attach-sbom only.
+  # fetched at run time, with no secrets and a read-only token, but with artifact access;
+  # nothing published may consume what this job produces. Run it only after the
+  # finalizer has collected the package artifacts. SBOM failures are non-blocking.
   sbom:
-    needs: publish
-    if: ${{ !cancelled() && inputs.generate_sbom }}
+    needs: release
+    if: ${{ !cancelled() && inputs.generate_sbom && needs.release.result == 'success' && needs.release.outputs.sbom_targets != '' }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 30
     permissions:
       contents: read
     strategy:
       fail-fast: false
-      # Keep in sync with the publish matrix.
       matrix:
-        target: [mac, windows, windows-arm64, linux, linux-arm64]
+        include: ${{ fromJSON(needs.release.outputs.sbom_targets) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,7 +113,8 @@ jobs:
       - name: Upload SBOMs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: sbom-${{ matrix.target }}
+          name: sbom-${{ needs.release.outputs.sbom_attempt }}-${{ matrix.target }}
+          overwrite: true
           path: |
             ${{ steps.sbom.outputs.cyclonedx-path }}
             ${{ steps.sbom.outputs.spdx-path }}
@@ -109,20 +122,21 @@ jobs:
           retention-days: 7
 
   release:
-    # Must not depend on sbom: it collects and publishes artifacts before any
-    # untrusted scanner runs. Known gap: re-running this job after sbom has run
-    # trusts publish's artifacts by name only, and a compromised scanner could
-    # have replaced them. Prefer a fresh release run over re-running release.
-    needs: publish
-    if: ${{ !cancelled() }}
+    # Do not trust artifact names or any output written by a smoke/SBOM runner.
+    needs: [secret_source, publish]
+    if: ${{ !cancelled() && needs.secret_source.result == 'success' && (inputs.release_track == 'preview' || needs.publish.result == 'success') }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 30
     environment: ${{ inputs.release_track == 'stable' && 'production' || 'preview' }}
     permissions:
+      actions: read
       id-token: write
       contents: write
     outputs:
       tag: ${{ steps.publish.outputs.tag }}
+      sbom_targets: ${{ steps.stage.outputs.sbom_targets }}
+      # Reuse this attempt for SBOM-only retries; a new finalization needs new scans.
+      sbom_attempt: ${{ github.run_attempt }}
     env:
       RELEASE_TRACK: ${{ inputs.release_track }}
       RELEASE_VERSION: ${{ inputs.release_version }}
@@ -144,25 +158,33 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Exact publish-matrix names, never a release-* wildcard: everything
-      # downloaded here is published, and S3 trusts it by file extension.
-      # Missing names are skipped, so a partial Preview still publishes.
-      - name: Download release artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: release-{mac,windows,windows-arm64,linux,linux-arm64}
-          path: release-artifacts
+      - name: Verify and stage pinned releases
+        id: stage
+        env:
+          RELEASE_MAC_PIN: ${{ needs.publish.outputs.mac }}
+          RELEASE_WINDOWS_PIN: ${{ needs.publish.outputs.windows }}
+          RELEASE_WINDOWS_ARM64_PIN: ${{ needs.publish.outputs.windows_arm64 }}
+          RELEASE_LINUX_PIN: ${{ needs.publish.outputs.linux }}
+          RELEASE_LINUX_ARM64_PIN: ${{ needs.publish.outputs.linux_arm64 }}
+        run: pnpm --filter @kilo-desktop/desktop exec tsx config/stage-release.ts
 
       # Assumed after dependency install so install scripts never hold bucket
       # write access.
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@c089dbb31f13b31b535c0dd7f1482daa4f727f0e
+        uses: aws-actions/configure-aws-credentials@8d5ef864865e3413d35dfb24a39631c6d584c1b3
         with:
           aws-region: ${{ vars.AWS_REGION != '' && vars.AWS_REGION || 'us-east-1' }}
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
 
+      - name: Publish verified update feeds
+        env:
+          KILO_FORGE_PUBLISH_FROM_MAKE: "true"
+        run: pnpm --filter @kilo-desktop/desktop exec tsx config/run-packaging.ts publish --from-make
+
       - name: Create GitHub release and publish track aliases
         id: publish
+        env:
+          PUBLISHED_SBOM_TARGETS: ${{ steps.stage.outputs.sbom_targets }}
         run: pnpm --filter @kilo-desktop/desktop exec tsx config/publish-track-release.ts
 
   # Attaches the sbom job's output to the published GitHub release. Only our
@@ -171,18 +193,21 @@ jobs:
   # named for that exact version or nothing is uploaded. Never touches S3.
   attach-sbom:
     needs: [release, sbom]
-    if: ${{ !cancelled() && inputs.generate_sbom && needs.release.result == 'success' }}
+    if: ${{ !cancelled() && inputs.generate_sbom && needs.release.result == 'success' && needs.release.outputs.sbom_targets != '' }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     permissions:
       contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.release.outputs.sbom_targets) }}
     steps:
       - name: Download SBOMs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: sbom-{mac,windows,windows-arm64,linux,linux-arm64}
-          path: ${{ runner.temp }}/sboms
-          merge-multiple: true
+          pattern: sbom-${{ needs.release.outputs.sbom_attempt }}-${{ matrix.target }}
+          path: ${{ runner.temp }}/sboms/${{ matrix.target }}
 
       - name: Attach SBOMs to the GitHub release
         shell: bash
@@ -190,14 +215,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          SBOM_TARGET: ${{ matrix.target }}
+          SBOM_PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
           [[ "$RELEASE_TAG" == v* ]] || { echo "::error::release job reported no tag"; exit 1; }
-          SBOM_DIR="$RUNNER_TEMP/sboms"
+          SBOM_DIR="$RUNNER_TEMP/sboms/$SBOM_TARGET"
           mkdir -p "$SBOM_DIR"
           VERSION="${RELEASE_TAG#v}"
           ESCAPED_VERSION=$(printf '%s' "$VERSION" | sed 's/[.]/\\./g')
-          NAME_PATTERN="^kilo-desktop_${ESCAPED_VERSION}_(darwin|win32|linux)-(x64|arm64)\\.sbom\\.(cyclonedx|spdx)\\.json$"
+          NAME_PATTERN="^kilo-desktop_${ESCAPED_VERSION}_${SBOM_PLATFORM}\.sbom\.(cyclonedx|spdx)\.json$"
           ASSETS=()
           while IFS= read -r -d '' entry; do
             name=$(basename "$entry")

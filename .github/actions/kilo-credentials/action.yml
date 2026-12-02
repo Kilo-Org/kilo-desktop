@@ -1,38 +1,18 @@
-name: Kilo credentials
-description: Exchange GitHub OIDC for named secrets from a Kilo STS bundle
+name: Package with Kilo credentials
+description: Exchange GitHub OIDC and use the bundle inside the packaging step
 inputs:
   workload:
     description: Expected STS workload name
     required: true
-  secrets:
-    description: Whitespace-separated bundle keys matching declared outputs
+  operation:
+    description: mac-build, mac-release, or release
     required: true
-outputs:
-  OSX_BUILD_CERTIFICATE_BASE64:
-    description: Base64-encoded Developer ID signing certificate
-    value: ${{ steps.bundle.outputs.OSX_BUILD_CERTIFICATE_BASE64 }}
-  OSX_P12_PASSWORD:
-    description: Developer ID signing certificate password
-    value: ${{ steps.bundle.outputs.OSX_P12_PASSWORD }}
-  OSX_NOTARIZATION_KEY:
-    description: App Store Connect notarization key contents
-    value: ${{ steps.bundle.outputs.OSX_NOTARIZATION_KEY }}
-  OSX_NOTARIZATION_KEY_ID:
-    description: App Store Connect notarization key ID
-    value: ${{ steps.bundle.outputs.OSX_NOTARIZATION_KEY_ID }}
-  OSX_NOTARIZATION_KEY_ISSUER:
-    description: App Store Connect notarization issuer ID
-    value: ${{ steps.bundle.outputs.OSX_NOTARIZATION_KEY_ISSUER }}
-  DESKTOP_SENTRY_AUTH_TOKEN:
-    description: Sentry source-map upload token
-    value: ${{ steps.bundle.outputs.DESKTOP_SENTRY_AUTH_TOKEN }}
 runs:
   using: composite
   steps:
-    - name: Read the STS bundle
-      id: bundle
+    - name: Package with STS credentials
       shell: bash
       env:
         INPUT_WORKLOAD: ${{ inputs.workload }}
-        INPUT_SECRETS: ${{ inputs.secrets }}
+        INPUT_OPERATION: ${{ inputs.operation }}
       run: node "$GITHUB_ACTION_PATH/kilo-credentials.mjs"

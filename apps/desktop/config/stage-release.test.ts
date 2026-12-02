@@ -63,7 +63,7 @@ async function releaseFixture(
 
 it("rewrites all five platform results to the exact downloaded package files", async () => {
 	const { input, output, sources } = await releaseFixture();
-	await stageRelease(input);
+	const sboms = await stageRelease(input);
 	const results = JSON.parse(await readFile(output, "utf8"));
 	expect(
 		results.map((result: { platform: string; arch: string }) => [result.platform, result.arch]),
@@ -72,13 +72,26 @@ it("rewrites all five platform results to the exact downloaded package files", a
 		result.artifacts.map((artifact) => path.resolve(input.projectRoot, artifact)),
 	);
 	expect(files).toEqual(sources);
+	expect(sboms).toEqual({
+		targets: lanes.map(([target]) => target),
+		artifactPattern: "{mac,windows,windows-arm64,linux,linux-arm64}",
+		platformPattern: "darwin-arm64|win32-x64|win32-arm64|linux-x64|linux-arm64",
+	});
 });
 
-it("stages only the selected Preview targets", async () => {
+it.each([
+	[["windows-arm64"], "windows-arm64", "win32-arm64"],
+	[["mac", "linux-arm64"], "{mac,linux-arm64}", "darwin-arm64|linux-arm64"],
+] as const)("limits Preview publication and SBOMs to %j", async (targets, pattern, platforms) => {
 	const { input, output } = await releaseFixture();
-	await stageRelease({ ...input, activeTargets: ["windows-arm64"] });
+	const sboms = await stageRelease({ ...input, activeTargets: targets });
 	const results = JSON.parse(await readFile(output, "utf8"));
-	expect(results).toEqual([expect.objectContaining({ platform: "win32", arch: "arm64" })]);
+	expect(
+		results.map(
+			(result: { platform: string; arch: string }) => `${result.platform}-${result.arch}`,
+		),
+	).toEqual(platforms.split("|"));
+	expect(sboms).toEqual({ targets, artifactPattern: pattern, platformPattern: platforms });
 });
 
 it.each([

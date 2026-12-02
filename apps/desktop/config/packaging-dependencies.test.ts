@@ -311,11 +311,11 @@ describe("packaged production dependencies", () => {
 		for (const [file, job] of [
 			["build.yml", "build"],
 			["publish_signed.yml", "publish"],
-		]) {
+		] as const) {
 			const workflow = parse(
 				readFileSync(path.join(workspaceRoot, ".github/workflows", file), "utf8"),
 			) as Workflow;
-			const steps = workflow.jobs[job].steps ?? [];
+			const steps = workflow.jobs[job]?.steps ?? [];
 			const source = steps.find((step) => step.id === "secret_source");
 			const credentials = steps.find((step) => step.id === "kilo_credentials");
 			expect(source?.env?.SOURCE).toBe("${{ vars.DESKTOP_SIGNING_SECRET_SOURCE }}");

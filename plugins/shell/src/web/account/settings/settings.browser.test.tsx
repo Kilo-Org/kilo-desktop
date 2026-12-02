@@ -246,12 +246,15 @@ describe("Kilo account panel", () => {
 		await expect.element(page.getByTestId("account-kilo-sign-in")).not.toBeInTheDocument();
 	});
 
-	it("says when a Kilo sign-in is already in progress", async () => {
-		await openAccountPanel({
+	it("refreshes an external sign-in without starting a second sign-in", async () => {
+		const { methods, setAccount } = await openAccountPanel({
 			account: {
 				...SIGNED_OUT,
 				managed: { state: "failed", reason: "sign_in_in_progress" },
 			},
+		});
+		methods.refresh.mockImplementation(() => {
+			setAccount({ ...SIGNED_OUT, managed: { state: "signed_out" } });
 		});
 
 		await expect
@@ -259,6 +262,14 @@ describe("Kilo account panel", () => {
 			.toHaveTextContent("A Kilo sign-in is already in progress.");
 		await expect.element(page.getByTestId("account-kilo-sign-in")).not.toBeInTheDocument();
 		await expect.element(page.getByTestId("account-kilo-reconnect")).not.toBeInTheDocument();
+
+		await page.getByTestId("account-kilo-refresh").click();
+
+		await expect.element(page.getByTestId("account-kilo-sign-in")).toBeEnabled();
+		await expect.element(page.getByTestId("account-kilo-refresh")).not.toBeInTheDocument();
+		expect(methods.refresh).toHaveBeenCalledOnce();
+		expect(methods.signIn).not.toHaveBeenCalled();
+		expect(methods.reconnect).not.toHaveBeenCalled();
 	});
 
 	it("leaves a legacy or untrusted managed shape on the ordinary sign-in row", async () => {

@@ -1,4 +1,4 @@
-import { LogInIcon, LogOutIcon } from "lucide-react";
+import { LogInIcon, LogOutIcon, RefreshCwIcon } from "lucide-react";
 
 import { Button } from "@kilo-desktop/ui/components/button";
 import { SkeletonText } from "@kilo-desktop/ui/components/skeleton";
@@ -113,18 +113,21 @@ export function KiloAccountPanel() {
 					!showDeviceAuth &&
 					!auth.signOutError &&
 					!reconnectEligible &&
-					!accountMismatch &&
-					!signInInProgress ? (
+					!accountMismatch ? (
 						<Button
 							type="button"
 							variant="outline"
 							size="sm"
-							disabled={auth.connectionUnavailable}
-							onClick={() => auth.signIn()}
-							data-qa-id="account-kilo-sign-in"
+							disabled={auth.connectionUnavailable || (signInInProgress && auth.refreshing)}
+							onClick={signInInProgress ? auth.refresh : auth.signIn}
+							data-qa-id={signInInProgress ? "account-kilo-refresh" : "account-kilo-sign-in"}
 						>
-							<LogInIcon data-icon="inline-start" />
-							Sign in
+							{signInInProgress ? (
+								<RefreshCwIcon data-icon="inline-start" />
+							) : (
+								<LogInIcon data-icon="inline-start" />
+							)}
+							{signInInProgress ? "Refresh" : "Sign in"}
 						</Button>
 					) : null}
 				</SummaryCard.Actions>

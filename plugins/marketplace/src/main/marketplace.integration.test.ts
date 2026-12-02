@@ -59,6 +59,7 @@ async function bootMarketplace(
 	const connect = vi.fn(async () => ({
 		...(options.connection ?? defaultConnection),
 		version: "1",
+		gatewayOrigin: "https://api.kilo.ai",
 	}));
 	const core: PluginRegistration = {
 		manifest: coreManifest,

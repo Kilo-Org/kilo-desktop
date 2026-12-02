@@ -31,7 +31,7 @@ export const DEFAULT_MAP_PREFERENCES: MapPreferencesState = {
 	showPlugins: true,
 	showPoints: false,
 	showUses: true,
-	showCopies: true,
+	showCopies: false,
 	onlyActive: false,
 	showLog: true,
 	sideTab: "display",

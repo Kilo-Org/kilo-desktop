@@ -143,15 +143,16 @@ describe("the Domain Map", () => {
 		await expect.element(legend).not.toMatchTextContent(/domain → plugin/);
 	});
 
-	it("hides copied lines on request", async () => {
+	it("shows copied lines on request", async () => {
 		await openDomainMap([ticker().plugin, listener]);
 		const legend = page.getByTestId("domain-map-legend");
-		await expect.element(legend).toMatchTextContent(/copied/);
+		await expect.element(page.getByTestId("domain-map-copies")).not.toBeChecked();
+		await expect.element(legend).not.toMatchTextContent(/copied/);
 
 		await page.getByTestId("domain-map-copies").click();
 
-		await expect.element(page.getByTestId("domain-map-copies")).not.toBeChecked();
-		await expect.element(legend).not.toMatchTextContent(/copied/);
+		await expect.element(page.getByTestId("domain-map-copies")).toBeChecked();
+		await expect.element(legend).toMatchTextContent(/copied/);
 	});
 
 	it("shows the inspector beside the map with Display first and Activity second, and hides it on request", async () => {

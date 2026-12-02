@@ -99,11 +99,12 @@ export class DomainMapScene {
 			readonly line: Lines;
 			readonly involves: readonly string[];
 			readonly kind: "mirror" | "use" | "feed";
+			readonly baseColor: string;
 		}
 	>();
 	#onlyActive = false;
 	#showUses = true;
-	#showCopies = true;
+	#showCopies = false;
 	#nodes = new Map<string, MapNode>();
 	#wasFlashing = new Set<string>();
 	#selected: string | null = null;
@@ -200,41 +201,43 @@ export class DomainMapScene {
 		this.#paintLines();
 	}
 
-	/** The dashed vertical lines copying main domain objects into this window's mirrors. */
+	/**
+	 * The dashed vertical lines copying main domain objects into this window's
+	 * mirrors; hidden at rest, each still lights up while traffic travels it.
+	 */
 	setShowCopies(on: boolean): void {
 		this.#showCopies = on;
 		this.#paintLines();
 	}
 
-	/** Whether uses show only while something travels them. */
-	get #litOnly(): boolean {
-		return this.#onlyActive || !this.#showUses;
-	}
-
 	#paintLines(): void {
 		const selected = this.#selected;
-		const lit = this.#litOnly ? this.#traffic.litLinks() : undefined;
-		for (const [key, { line, involves, kind }] of this.#lines) {
-			if (kind === "mirror" && !this.#showCopies) {
-				line.visible = false;
-				line.material.opacity = 0;
-				continue;
-			}
+		const lit = this.#traffic.litLinks();
+		for (const [key, { line, involves, kind, baseColor }] of this.#lines) {
 			const involved =
 				!selected || involves.some((id) => id === selected || id === `mirror:${selected}`);
-			let opacity = involved ? (selected ? 0.9 : LINK_OPACITY) : DIMMED_LINK_OPACITY;
-			if (lit && kind === "use" && !(selected && involved)) {
-				// Lit lines show brighter than resting ones, so the path stands out.
-				opacity = (lit.get(key) ?? 0) * 0.9;
-			}
+			const litLink = lit.get(key);
+			const opacity = linkOpacity({
+				kind,
+				involved,
+				selected: selected !== null,
+				showUses: this.#showUses,
+				showCopies: this.#showCopies,
+				onlyActive: this.#onlyActive,
+				litStrength: litLink?.strength ?? 0,
+			});
 			line.visible = opacity > 0;
 			line.material.opacity = opacity;
+			line.material.color = litLink ? MAP_COLORS[litLink.kind] : baseColor;
 		}
 	}
 
 	setPaused(paused: boolean): void {
 		this.#paused = paused;
-		if (paused) this.#traffic.clear();
+		if (paused) {
+			this.#traffic.clear();
+			this.#paintLines();
+		}
 	}
 
 	/** Plugin platforms: hide them to see just the domain objects. */
@@ -399,7 +402,12 @@ export class DomainMapScene {
 				arrows: "end",
 				data: { kind: "mirror", mirror } satisfies Pickable,
 			});
-			this.#lines.set(mirror.key, { line, involves: [mirror.domainId], kind: "mirror" });
+			this.#lines.set(mirror.key, {
+				line,
+				involves: [mirror.domainId],
+				kind: "mirror",
+				baseColor: MAP_COLORS.mirror,
+			});
 			content.add(line);
 		}
 		for (const use of map.uses) {
@@ -410,15 +418,16 @@ export class DomainMapScene {
 				{ tension: 0 },
 			);
 			this.#curves.set(use.key, path);
+			const baseColor = subscriptionColor(use);
 			const line = new Lines({
 				geometry: path.line({ segments: 32 }),
-				material: { color: subscriptionColor(use), opacity: LINK_OPACITY, width: 1.5 },
+				material: { color: baseColor, opacity: LINK_OPACITY, width: 1.5 },
 				arrows: "end",
 				data: { kind: "use", use } satisfies Pickable,
 			});
 			const involves =
 				use.targetKind === "domain-object" ? [use.domainId, use.targetId] : [use.domainId];
-			this.#lines.set(use.key, { line, involves, kind: "use" });
+			this.#lines.set(use.key, { line, involves, kind: "use", baseColor });
 			content.add(line);
 		}
 
@@ -458,7 +467,7 @@ export class DomainMapScene {
 				data: { kind: "feed", feed } satisfies Pickable,
 			});
 			// Structure, like the copy lines: shown even when only active lines are.
-			this.#lines.set(feed.key, { line, involves: [], kind: "feed" });
+			this.#lines.set(feed.key, { line, involves: [], kind: "feed", baseColor: MAP_COLORS.point });
 			content.add(line);
 		}
 
@@ -486,7 +495,7 @@ export class DomainMapScene {
 		}
 		this.#shownPulses = shown;
 		this.#paintFlashes();
-		if (this.#litOnly) this.#paintLines();
+		this.#paintLines();
 	}
 
 	#paintFlashes(): void {
@@ -535,3 +544,27 @@ const domainColor = (domain: MapDomain) =>
 
 const subscriptionColor = (use: MapUse) =>
 	use.targetKind === "plugin" ? MAP_COLORS.pluginUse : MAP_COLORS.use;
+
+export function linkOpacity({
+	kind,
+	involved,
+	selected,
+	showUses,
+	showCopies,
+	onlyActive,
+	litStrength,
+}: {
+	readonly kind: "mirror" | "use" | "feed";
+	readonly involved: boolean;
+	readonly selected: boolean;
+	readonly showUses: boolean;
+	readonly showCopies: boolean;
+	readonly onlyActive: boolean;
+	readonly litStrength: number;
+}): number {
+	const litOpacity = litStrength * 0.9;
+	if (kind === "mirror" && !showCopies) return litOpacity;
+	if (kind === "use" && (onlyActive || !showUses) && !(selected && involved)) return litOpacity;
+	const resting = involved ? (selected ? 0.9 : LINK_OPACITY) : DIMMED_LINK_OPACITY;
+	return Math.max(resting, litOpacity);
+}

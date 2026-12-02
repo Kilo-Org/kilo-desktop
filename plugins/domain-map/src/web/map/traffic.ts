@@ -1,5 +1,10 @@
 export type TrafficKind = "event" | "state";
 
+export interface LitLink {
+	readonly strength: number;
+	readonly kind: TrafficKind;
+}
+
 export interface TrafficOptions {
 	/** Most pulses in flight; the oldest go first. */
 	readonly capacity?: number;
@@ -38,7 +43,7 @@ export class Traffic {
 	readonly #flash: number;
 	readonly #linger: number;
 	/** Links something finished travelling, by seconds since it arrived. */
-	readonly #lingering = new Map<string, number>();
+	readonly #lingering = new Map<string, { age: number; kind: TrafficKind }>();
 	#pulses: Pulse[] = [];
 	#flashes: Flash[] = [];
 
@@ -77,14 +82,19 @@ export class Traffic {
 	}
 
 	advance(seconds: number): void {
-		for (const [key, age] of this.#lingering) {
-			if (age + seconds >= this.#linger) this.#lingering.delete(key);
-			else this.#lingering.set(key, age + seconds);
+		for (const [key, entry] of this.#lingering) {
+			if (entry.age + seconds >= this.#linger) this.#lingering.delete(key);
+			else entry.age += seconds;
 		}
 		for (const pulse of this.#pulses) pulse.age += seconds;
 		for (const pulse of this.#pulses) {
 			const overshoot = pulse.age - this.#travel;
-			if (overshoot >= 0 && overshoot < this.#linger) this.#lingering.set(pulse.linkKey, overshoot);
+			if (overshoot >= 0 && overshoot < this.#linger) {
+				const existing = this.#lingering.get(pulse.linkKey);
+				if (!existing || overshoot <= existing.age) {
+					this.#lingering.set(pulse.linkKey, { age: overshoot, kind: pulse.kind });
+				}
+			}
 		}
 		this.#pulses = this.#pulses.filter((pulse) => pulse.age < this.#travel);
 		for (const flash of this.#flashes) flash.age += seconds;
@@ -113,11 +123,21 @@ export class Traffic {
 		}));
 	}
 
-	/** Links something is travelling (1), or fading out after it arrived (1 to 0). */
-	litLinks(): Map<string, number> {
-		const lit = new Map<string, number>();
-		for (const [key, age] of this.#lingering) lit.set(key, 1 - age / this.#linger);
-		for (const pulse of this.#pulses) if (pulse.age >= 0) lit.set(pulse.linkKey, 1);
+	/** Links something is travelling (1), or fading out after it arrived (1 to 0), with its kind. */
+	litLinks(): Map<string, LitLink> {
+		const lit = new Map<string, LitLink>();
+		for (const [key, { age, kind }] of this.#lingering) {
+			lit.set(key, { strength: 1 - age / this.#linger, kind });
+		}
+		const latestActive = new Map<string, Pulse>();
+		for (const pulse of this.#pulses) {
+			if (pulse.age < 0) continue;
+			const current = latestActive.get(pulse.linkKey);
+			if (!current || pulse.age <= current.age) latestActive.set(pulse.linkKey, pulse);
+		}
+		for (const [key, pulse] of latestActive) {
+			lit.set(key, { strength: 1, kind: pulse.kind });
+		}
 		return lit;
 	}
 

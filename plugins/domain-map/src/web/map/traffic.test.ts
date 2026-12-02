@@ -83,21 +83,31 @@ describe("Traffic", () => {
 		]);
 	});
 
-	it("lights a link while something travels it, then fades it out", () => {
+	it("lights a link with its traffic kind while something travels it, then fades it out", () => {
 		const traffic = new Traffic({ travelSeconds: 1, flashSeconds: 0.1, lingerSeconds: 0.5 });
 		traffic.send("acme.a/one", "event", links("l1"));
-		traffic.send("mirror:acme.a/one", "event", links("l2"), { after: 1 });
+		traffic.send("mirror:acme.a/one", "state", links("l2"), { after: 1 });
 
-		expect(traffic.litLinks()).toEqual(new Map([["l1", 1]]));
+		expect(traffic.litLinks()).toEqual(new Map([["l1", { strength: 1, kind: "event" }]]));
 
 		traffic.advance(1.25);
 		const lit = traffic.litLinks();
-		expect(lit.get("l2")).toBe(1);
-		expect(lit.get("l1")).toBeCloseTo(0.5);
+		expect(lit.get("l2")).toEqual({ strength: 1, kind: "state" });
+		expect(lit.get("l1")?.kind).toBe("event");
+		expect(lit.get("l1")?.strength).toBeCloseTo(0.5);
 
 		traffic.advance(1.5);
 		expect(traffic.litLinks()).toEqual(new Map());
 		expect(traffic.idle).toBe(true);
+	});
+
+	it("uses the latest active pulse's kind when event and state overlap on the same link", () => {
+		const traffic = new Traffic({ travelSeconds: 1, flashSeconds: 0.1, lingerSeconds: 0.5 });
+		traffic.send("acme.a/one", "event", links("l1"));
+		traffic.advance(0.2);
+		traffic.send("acme.a/one", "state", links("l1"));
+
+		expect(traffic.litLinks().get("l1")).toEqual({ strength: 1, kind: "state" });
 	});
 
 	it("clears everything", () => {

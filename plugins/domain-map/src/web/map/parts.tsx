@@ -144,8 +144,8 @@ export function Legend({
 					<Key sample={<LineSample color={MAP_COLORS.point} width={1.2} />}>contributes</Key>
 				</>
 			) : null}
-			<Key sample={<LineSample color={MAP_COLORS.use} pulse={MAP_COLORS.event} />}>event</Key>
-			<Key sample={<LineSample color={MAP_COLORS.use} pulse={MAP_COLORS.state} />}>
+			<Key sample={<LineSample color={MAP_COLORS.event} pulse={MAP_COLORS.event} />}>event</Key>
+			<Key sample={<LineSample color={MAP_COLORS.state} pulse={MAP_COLORS.state} />}>
 				state change
 			</Key>
 		</div>

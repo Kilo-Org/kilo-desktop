@@ -40,15 +40,15 @@ async function bootWorkStyle(options: BootOptions = {}) {
 		entry: definePlugin({
 			activate(sdk) {
 				if (!options.withoutServer) {
-					sdk.domainObjects.provide(KiloServer, {
-						initialState: { status: "ready" },
+					sdk.domainObjects.provide(KiloServer, () => ({
+						initialState: { status: "ready" as const },
 						methods: {
 							connect,
 							restart: () => undefined,
 							disposeInstance: () => undefined,
 							userConfigFile: () => ({ path: "/home/.config/kilo/kilo.json", exists: false }),
 						},
-					});
+					}));
 				}
 				activateWorkStyle(sdk, { createClient });
 			},

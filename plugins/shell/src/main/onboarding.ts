@@ -1,9 +1,4 @@
-import {
-	mainHost,
-	type DomainObjectProvider,
-	type KvStore,
-	type PluginSdk,
-} from "@kilo-desktop/kernel";
+import { mainHost, type KvStore, type PluginSdk } from "@kilo-desktop/kernel";
 
 import { ONBOARDING_VERSION, Onboarding, type OnboardingState } from "../contracts";
 
@@ -45,24 +40,22 @@ export function provideOnboarding(sdk: PluginSdk, options: OnboardingOptions = {
 		}
 	}
 
-	const onboarding: DomainObjectProvider<typeof Onboarding> = sdk.domainObjects.provide(
-		Onboarding,
-		{
+	sdk.domainObjects.provide(Onboarding, (ctx) => {
+		function record(outcome: "completed" | "skipped"): void {
+			const next: OnboardingState = { outcome, version: ONBOARDING_VERSION };
+			store?.set({ onboarding: next });
+			ctx.setState(next);
+			ctx.emit(outcome, {});
+		}
+		return {
 			initialState: store?.get("onboarding") ?? SKIPPED,
 			methods: {
 				complete: () => record("completed"),
 				skip: () => record("skipped"),
-				markShown: () => onboarding.emit("shown", {}),
+				markShown: () => ctx.emit("shown", {}),
 			},
-		},
-	);
-
-	function record(outcome: "completed" | "skipped"): void {
-		const next: OnboardingState = { outcome, version: ONBOARDING_VERSION };
-		store?.set({ onboarding: next });
-		onboarding.setState(next);
-		onboarding.emit(outcome, {});
-	}
+		};
+	});
 }
 
 /**

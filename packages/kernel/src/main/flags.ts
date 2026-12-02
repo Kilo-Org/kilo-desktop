@@ -73,10 +73,10 @@ export function provideFlags(
 
 	const provider: DomainObjectProvider<typeof KernelFlags> = sdk.domainObjects.provide(
 		KernelFlags,
-		{
+		() => ({
 			initialState: snapshot(),
 			methods: {},
-		},
+		}),
 	);
 
 	const publish = () => {

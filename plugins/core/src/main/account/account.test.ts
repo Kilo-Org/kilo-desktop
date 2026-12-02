@@ -155,7 +155,7 @@ async function boot(
 							...(options.predecessorTerms ? { predecessorTerms: options.predecessorTerms } : {}),
 						});
 						// Another area provides the server, after the account.
-						server = sdk.domainObjects.provide(KiloServer, {
+						server = sdk.domainObjects.provide(KiloServer, () => ({
 							initialState: options.server ?? { status: "ready", version: "7.8.27" },
 							methods: {
 								connect: options.connect ?? (async () => CONNECTION),
@@ -163,7 +163,7 @@ async function boot(
 								disposeInstance: () => {},
 								userConfigFile: () => ({ path: "/home/.config/kilo/kilo.jsonc", exists: false }),
 							},
-						});
+						}));
 					},
 				}),
 			},
@@ -180,7 +180,7 @@ async function boot(
 			}),
 		],
 	});
-	kernel.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	kernel.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: {
 			choice: true,
 			allowed: true,
@@ -188,7 +188,7 @@ async function boot(
 			environment: "stable",
 		},
 		methods: { setChoice: () => {} },
-	});
+	}));
 	await kernel.start();
 	return {
 		kernel,

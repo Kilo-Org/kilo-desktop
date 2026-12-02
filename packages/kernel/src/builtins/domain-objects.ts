@@ -136,12 +136,34 @@ const domainObjectRecord = z.object({
 	provided: z.boolean(),
 });
 
+export const domainObjectSubscriberSchema = z.discriminatedUnion("kind", [
+	z.object({ kind: z.literal("domain-object"), id: z.string(), pluginId: z.string() }),
+	z.object({
+		kind: z.literal("contribution"),
+		id: z.string(),
+		pointId: z.string(),
+		pluginId: z.string(),
+	}),
+	z.object({ kind: z.literal("plugin"), id: z.string(), pluginId: z.string() }),
+]);
+
+export const domainObjectSubscriptionSchema = z.object({
+	domainId: z.string(),
+	subscriber: domainObjectSubscriberSchema,
+	state: z.boolean(),
+	events: z.array(z.string()),
+});
+
 /** Every domain object the installed plugins define, by id, and whether main provides it now. */
 export const KernelDomainObjects = defineDomainObject({
 	id: "kernel/domain-objects",
 	home: "main",
-	description: "Every defined domain object and whether it is provided.",
-	state: z.object({ domainObjects: z.record(z.string(), domainObjectRecord) }),
+	description:
+		"Every defined domain object, whether it is provided, and its main-process subscriptions.",
+	state: z.object({
+		domainObjects: z.record(z.string(), domainObjectRecord),
+		subscriptions: z.array(domainObjectSubscriptionSchema),
+	}),
 	events: {
 		provided: z.object({ id: z.string() }),
 		withdrawn: z.object({ id: z.string() }),

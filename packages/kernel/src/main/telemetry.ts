@@ -27,7 +27,7 @@ export function provideTelemetry(core: Kernel): void {
 		names.set(`${contribution.pluginId}/${contribution.entry.id}`, name);
 	}
 
-	sdk.domainObjects.provide(KernelTelemetry, {
+	sdk.domainObjects.provide(KernelTelemetry, () => ({
 		initialState: {},
 		methods: {
 			track: async ({ event, data }, caller) => {
@@ -63,5 +63,5 @@ export function provideTelemetry(core: Kernel): void {
 				);
 			},
 		},
-	});
+	}));
 }

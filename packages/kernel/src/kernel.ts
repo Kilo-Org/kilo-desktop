@@ -103,6 +103,15 @@ export interface Kernel {
 	manifest(pluginId: string): PluginManifest | undefined;
 	/** The sdk of a plugin's current activation. */
 	sdkFor(pluginId: string): PluginSdk;
+	/**
+	 * A cached view of a plugin's sdk attributed to one contribution, so domain
+	 * object subscriptions from rendered UI contributions identify the contribution.
+	 */
+	sdkForContribution(contribution: {
+		readonly pluginId: string;
+		readonly pointId: QualifiedId;
+		readonly key: QualifiedId;
+	}): PluginSdk;
 }
 
 const CHANNELS = {
@@ -120,6 +129,7 @@ interface HydratePayload {
 interface Activation {
 	readonly scope: DisposableScope;
 	readonly sdk: PluginSdk;
+	readonly contributionSdks: Map<string, PluginSdk>;
 	active: boolean;
 }
 
@@ -211,6 +221,7 @@ export function createKernel(options: KernelOptions): Kernel {
 
 	const ports = options.process === "main" ? new PortRegistry() : undefined;
 	const kernelScope = new DisposableScope();
+	const kernelContributionSdks = new Map<string, PluginSdk>();
 	const kernelSdk = createPluginSdk({
 		pluginId: KERNEL_OWNER,
 		process: options.process,
@@ -237,6 +248,7 @@ export function createKernel(options: KernelOptions): Kernel {
 		const scope = new DisposableScope();
 		const activation: Activation = {
 			scope,
+			contributionSdks: new Map(),
 			active: false,
 			sdk: createPluginSdk({
 				pluginId: plugin.manifest.id,
@@ -490,6 +502,45 @@ export function createKernel(options: KernelOptions): Kernel {
 				throw new KernelError("UNAVAILABLE", `Plugin "${pluginId}" is not active.`);
 			}
 			return activation.sdk;
+		},
+		sdkForContribution(contribution) {
+			const cacheKey = `${contribution.pointId}\0${contribution.key}`;
+			const subscriber = {
+				kind: "contribution" as const,
+				id: contribution.key,
+				pointId: contribution.pointId,
+				pluginId: contribution.pluginId,
+			};
+			const scopedView = (base: PluginSdk, targetScope: DisposableScope): PluginSdk => {
+				const track = (dispose: () => void) => targetScope.add(dispose);
+				return {
+					...base,
+					domainObjects: {
+						...base.domainObjects,
+						get: (domain) => domainObjects.get(subscriber, domain, track),
+						track: (domain, tracker) =>
+							targetScope.add(domainObjects.track(subscriber, domain, tracker, track)),
+					},
+				};
+			};
+			if (contribution.pluginId === KERNEL_OWNER) {
+				let sdk = kernelContributionSdks.get(cacheKey);
+				if (!sdk) {
+					sdk = scopedView(kernelSdk, kernelScope);
+					kernelContributionSdks.set(cacheKey, sdk);
+				}
+				return sdk;
+			}
+			const activation = activations.get(contribution.pluginId);
+			if (!activation) {
+				throw new KernelError("UNAVAILABLE", `Plugin "${contribution.pluginId}" is not active.`);
+			}
+			let sdk = activation.contributionSdks.get(cacheKey);
+			if (!sdk) {
+				sdk = scopedView(activation.sdk, activation.scope);
+				activation.contributionSdks.set(cacheKey, sdk);
+			}
+			return sdk;
 		},
 	};
 }

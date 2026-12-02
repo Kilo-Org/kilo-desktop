@@ -22,7 +22,7 @@ export const helloMainEntry = definePlugin({
 			return { count, last };
 		};
 
-		const greetings = sdk.domainObjects.provide(Greetings, {
+		const greetings = sdk.domainObjects.provide(Greetings, () => ({
 			initialState: saved(),
 			methods: {
 				greet: ({ name }) => {
@@ -37,6 +37,6 @@ export const helloMainEntry = definePlugin({
 					greetings.setState(saved());
 				},
 			},
-		});
+		}));
 	},
 });

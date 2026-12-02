@@ -178,10 +178,10 @@ export function createEnvironmentsMainEntry(options: EnvironmentsMainOptions = {
 				...(options.platform ? { platform: options.platform } : {}),
 				...(options.condaFilesRoot ? { condaFilesRoot: options.condaFilesRoot } : {}),
 			});
-			sdk.domainObjects.provide(CondaRuntimeDomain, {
+			sdk.domainObjects.provide(CondaRuntimeDomain, () => ({
 				initialState: {},
 				methods: { ensureEnvironment: (input) => runtime.ensureEnvironment(input) },
-			});
+			}));
 
 			const queue = new JobQueue({
 				emit: (event) => conda.emit("job-progress", event),
@@ -235,16 +235,18 @@ export function createEnvironmentsMainEntry(options: EnvironmentsMainOptions = {
 					]),
 			) as unknown as CondaMethods;
 
-			const conda = sdk.domainObjects.provide(Conda, {
+			const conda = sdk.domainObjects.provide(Conda, (ctx) => ({
 				initialState: { status: currentStatus() },
 				methods,
-			});
-			const follow = () => {
-				const status = currentStatus();
-				if (status !== conda.state.status) conda.setState({ status });
-			};
-			const flags = sdk.domainObjects.get(KernelFlags);
-			if (flags) sdk.onDispose(flags.subscribe(follow));
+				start() {
+					const follow = () => {
+						const status = currentStatus();
+						if (status !== ctx.state.status) ctx.setState({ status });
+					};
+					const flags = ctx.domainObjects.get(KernelFlags);
+					if (flags) ctx.onDispose(flags.subscribe(follow));
+				},
+			}));
 
 			sdk.extensions.implement(KernelService, "bridge", {
 				start: () => bridge.acquire().warmUp(),

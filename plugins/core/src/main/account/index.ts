@@ -90,41 +90,34 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 			},
 		};
 	};
-	const terms: DomainObjectProvider<typeof KiloTerms> = sdk.domainObjects.provide(KiloTerms, {
-		initialState: termsState(),
-		methods: {
-			accept: ({ version }) => {
-				if (version !== KILO_TERMS_VERSION) {
-					throw new KernelError(
-						"VALIDATION",
-						`Only the current terms (${KILO_TERMS_VERSION}) can be accepted.`,
-					);
-				}
-				const first = record.accept(version);
-				terms.setState(termsState());
-				sdk.context.set(TERMS_ACCEPTED, true);
-				if (first) {
-					terms.emit("accepted", { version });
-					track("terms-accepted", termsProperties(version));
-				}
-				linkSignedInAccount(service.state);
-				return terms.state;
+	const terms: DomainObjectProvider<typeof KiloTerms> = sdk.domainObjects.provide(
+		KiloTerms,
+		() => ({
+			initialState: termsState(),
+			methods: {
+				accept: ({ version }) => {
+					if (version !== KILO_TERMS_VERSION) {
+						throw new KernelError(
+							"VALIDATION",
+							`Only the current terms (${KILO_TERMS_VERSION}) can be accepted.`,
+						);
+					}
+					const first = record.accept(version);
+					terms.setState(termsState());
+					sdk.context.set(TERMS_ACCEPTED, true);
+					if (first) {
+						terms.emit("accepted", { version });
+						track("terms-accepted", termsProperties(version));
+					}
+					linkSignedInAccount(service.state);
+					return terms.state;
+				},
 			},
-		},
-	});
+		}),
+	);
 	sdk.context.set(TERMS_ACCEPTED, terms.state.accepted);
 
 	const identityListeners = new Set<() => void>();
-	const account = sdk.domainObjects.provide(KiloAccount, {
-		initialState: INITIAL_ACCOUNT,
-		methods: {
-			signIn: () => service.signIn(),
-			cancelSignIn: () => service.cancelSignIn(),
-			signOut: () => service.signOut(),
-			refresh: () => service.refresh(),
-			setOrganization: ({ organizationId }) => service.setOrganization(organizationId),
-		},
-	});
 	const service = new AccountService({
 		client: () => client,
 		onChange: (state) => {
@@ -141,11 +134,58 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 			account.emit("signed-out", {});
 			track("logged-out");
 		},
-		focusApp: () =>
-			void sdk.domainObjects
+		focusApp: () => focusApp(),
+	});
+	let focusApp = () => {};
+	const account = sdk.domainObjects.provide(KiloAccount, (ctx) => {
+		focusApp = () =>
+			void ctx.domainObjects
 				.get(KernelWindows)
 				?.methods.focusMain(undefined)
-				.catch(() => undefined),
+				.catch(() => undefined);
+		return {
+			initialState: INITIAL_ACCOUNT,
+			methods: {
+				signIn: () => service.signIn(),
+				cancelSignIn: () => service.cancelSignIn(),
+				signOut: () => service.signOut(),
+				refresh: () => service.refresh(),
+				setOrganization: ({ organizationId }) => service.setOrganization(organizationId),
+			},
+			start() {
+				// The server is provided by another kilo.core area, usually after this one,
+				// so the account stays `pending` until it appears.
+				let stopServer: (() => void) | undefined;
+				ctx.domainObjects.track(KiloServer, {
+					added(server) {
+						const connect = async () => {
+							try {
+								client = options.createClient(await server.methods.connect(undefined));
+								service.setConnection("connected");
+							} catch {
+								service.setConnection("unavailable");
+							}
+						};
+						const follow = (status: ReturnType<typeof server.getState>) => {
+							if (status.status === "ready") void connect();
+							else service.setConnection(status.status === "error" ? "unavailable" : "pending");
+						};
+						follow(server.getState());
+						stopServer = server.subscribe(follow);
+					},
+					removed() {
+						stopServer?.();
+						stopServer = undefined;
+						client = undefined;
+						service.setConnection("unavailable");
+					},
+				});
+				ctx.onDispose(() => {
+					stopServer?.();
+					service.cancelSignIn();
+				});
+			},
+		};
 	});
 
 	const identity: AccountSource = {
@@ -165,36 +205,4 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 			track("terms-linked", termsProperties(KILO_TERMS_VERSION));
 		}
 	}
-
-	// The server is provided by another kilo.core area, usually after this one,
-	// so the account stays `pending` until it appears.
-	let stopServer: (() => void) | undefined;
-	sdk.domainObjects.track(KiloServer, {
-		added(server) {
-			const connect = async () => {
-				try {
-					client = options.createClient(await server.methods.connect(undefined));
-					service.setConnection("connected");
-				} catch {
-					service.setConnection("unavailable");
-				}
-			};
-			const follow = (status: ReturnType<typeof server.getState>) => {
-				if (status.status === "ready") void connect();
-				else service.setConnection(status.status === "error" ? "unavailable" : "pending");
-			};
-			follow(server.getState());
-			stopServer = server.subscribe(follow);
-		},
-		removed() {
-			stopServer?.();
-			stopServer = undefined;
-			client = undefined;
-			service.setConnection("unavailable");
-		},
-	});
-	sdk.onDispose(() => {
-		stopServer?.();
-		service.cancelSignIn();
-	});
 }

@@ -95,6 +95,14 @@ describe("readPluginArchive", () => {
 			zip(Object.fromEntries([...Array(12).keys()].map((i) => [`f${i}.js`, ""]))),
 			/too large/,
 		],
+		[
+			"has too many ignored entries",
+			zip({
+				"plugin.json": "{}",
+				...Object.fromEntries([...Array(45).keys()].map((i) => [`.ignored-${i}`, ""])),
+			}),
+			/too large/,
+		],
 		["unpacks too large", zip({ "plugin.json": "{}", "big.js": "x".repeat(2048) }), /too large/],
 		[
 			"forges originalSize=0 on a deflate entry that unpacks too large",

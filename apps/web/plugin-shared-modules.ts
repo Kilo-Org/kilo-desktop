@@ -19,12 +19,13 @@ import type { Plugin } from "vite";
 export const SHARED_MODULES: readonly {
 	readonly specifier: string;
 	readonly kind: "cjs" | "esm";
+	readonly defaultExport?: boolean;
 }[] = [
 	{ specifier: "react", kind: "cjs" },
 	{ specifier: "react/jsx-runtime", kind: "cjs" },
 	{ specifier: "react-dom", kind: "cjs" },
 	{ specifier: "react-dom/client", kind: "cjs" },
-	{ specifier: "zod", kind: "esm" },
+	{ specifier: "zod", kind: "esm", defaultExport: true },
 	{ specifier: "@kilo-desktop/kernel", kind: "esm" },
 	{ specifier: "@kilo-desktop/kernel/web", kind: "esm" },
 	{ specifier: "@kilo-desktop/ui/lib/utils", kind: "esm" },
@@ -64,12 +65,15 @@ function moduleName(specifier: string): string {
 }
 
 function sharedModuleSource(
-	{ specifier, kind }: (typeof SHARED_MODULES)[number],
+	{ specifier, kind, defaultExport }: (typeof SHARED_MODULES)[number],
 	resolveFrom: string,
 ): string {
 	if (kind === "esm") {
-		// `export *` skips a default export; zod's is its `z` namespace, also exported as `z`.
-		return `export * from ${JSON.stringify(specifier)};\n`;
+		return [
+			`export * from ${JSON.stringify(specifier)};`,
+			...(defaultExport ? [`export { default } from ${JSON.stringify(specifier)};`] : []),
+			"",
+		].join("\n");
 	}
 	const exportsObject = createRequire(resolveFrom)(specifier) as Record<string, unknown>;
 	const names = Object.keys(exportsObject).filter(

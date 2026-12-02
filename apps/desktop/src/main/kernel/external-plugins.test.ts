@@ -731,29 +731,136 @@ describe("ExternalPlugins — windows", () => {
 			{
 				manifest: expect.objectContaining({ id: "acme.hello" }),
 				contracts: expect.stringMatching(
-					/^\/external-plugins\/acme\.hello\/dist\/contracts\.js\?v=/,
+					/^\/external-plugins\/acme\.hello\/[0-9a-f]{12}\/dist\/contracts\.js$/,
 				),
-				web: expect.stringMatching(/^\/external-plugins\/acme\.hello\/dist\/web\.js\?v=/),
+				web: expect.stringMatching(
+					/^\/external-plugins\/acme\.hello\/[0-9a-f]{12}\/dist\/web\.js$/,
+				),
 			},
 		]);
 	});
 
 	it("serves the approved bytes of a loaded plugin's files, and nothing else", async () => {
 		const plugins = await loadedWebPlugin();
+		const version = stateOf(plugins).plugins[0]!.hash!.slice(0, 12);
 
 		expect(
-			new TextDecoder().decode(plugins.file("/external-plugins/acme.hello/dist/chunk.js")?.body),
+			new TextDecoder().decode(
+				plugins.file(`/external-plugins/acme.hello/${version}/dist/chunk.js`)?.body,
+			),
 		).toBe("export const x = 1;");
-		expect(plugins.file("/external-plugins/acme.hello/plugin.json")).toBeDefined();
-		expect(plugins.file("/external-plugins/acme.hello/../acme.other/x.js")).toBeUndefined();
-		expect(plugins.file("/external-plugins/acme.hello/missing.js")).toBeUndefined();
-		expect(plugins.file("/external-plugins/acme.other/dist/web.js")).toBeUndefined();
+		expect(plugins.file(`/external-plugins/acme.hello/${version}/plugin.json`)).toBeDefined();
+		expect(plugins.file("/external-plugins/acme.hello/wrongversion/dist/chunk.js")).toBeUndefined();
+		expect(
+			plugins.file(`/external-plugins/acme.hello/${version}/../acme.other/x.js`),
+		).toBeUndefined();
+		expect(plugins.file(`/external-plugins/acme.hello/${version}/missing.js`)).toBeUndefined();
+		expect(plugins.file(`/external-plugins/acme.other/${version}/dist/web.js`)).toBeUndefined();
 		expect(plugins.file("/assets/index.js")).toBeUndefined();
 	});
 
-	it("builds file URLs from a plugin id and path", () => {
+	it("builds versioned path URLs from a plugin id and path so relative imports share the same cache key", () => {
 		expect(externalPluginUrl("acme.hello", "./dist/web.js", "abcdef0123456789")).toBe(
-			"/external-plugins/acme.hello/dist/web.js?v=abcdef012345",
+			"/external-plugins/acme.hello/abcdef012345/dist/web.js",
 		);
+		expect(externalPluginUrl("acme.hello", ".\\dist\\web.js", "abcdef0123456789")).toBe(
+			"/external-plugins/acme.hello/abcdef012345/dist/web.js",
+		);
+	});
+
+	it("creates the directory and scans existing plugins when featureAvailable flips from false to true", async () => {
+		const folder = path.join(directory, "delayed");
+		const store = memoryStore({ enabled: true, featureAvailable: false });
+		const plugins = create({ directory: folder, store });
+		await plugins.load();
+		expect(plugins.state()).toBeNull();
+
+		await mkdir(path.join(folder, "hello"), { recursive: true });
+		await writeFile(
+			path.join(folder, "hello", "plugin.json"),
+			JSON.stringify(manifest("acme.hello")),
+		);
+		await writeFile(path.join(folder, "hello", "main.js"), "export default { activate() {} };");
+
+		const scanned = new Promise<void>((resolve) => {
+			const off = plugins.onChange(() => {
+				if ((plugins.state()?.plugins.length ?? 0) > 0) {
+					off();
+					resolve();
+				}
+			});
+		});
+		plugins.setFeatureAvailable(true);
+		await scanned;
+
+		expect(stateOf(plugins).plugins).toEqual([expect.objectContaining({ id: "acme.hello" })]);
+	});
+
+	it("clears a prior approval hash on importArchive so re-importing requires confirmation", async () => {
+		const archive = path.join(directory, "hello.zip");
+		await writeFile(
+			archive,
+			zipSync({
+				"plugin.json": strToU8(JSON.stringify(manifest("acme.hello"))),
+				"main.js": strToU8("export default { activate() {} };"),
+			}),
+		);
+		const store = memoryStore({ enabled: true });
+		const plugins = create({
+			store,
+			chooseArchive: vi.fn(async () => archive),
+			confirmReplace: vi.fn(async () => true),
+		});
+
+		await plugins.importArchive();
+		await approveAll(plugins);
+		expect(stateOf(plugins).plugins[0]?.approved).toBe(true);
+
+		await plugins.importArchive();
+		expect(stateOf(plugins).plugins[0]?.approved).toBe(false);
+	});
+
+	it("replaces a broken symlink at the target folder during importArchive", async () => {
+		const archive = path.join(directory, "hello.zip");
+		await writeFile(
+			archive,
+			zipSync({
+				"plugin.json": strToU8(JSON.stringify(manifest("acme.hello"))),
+				"main.js": strToU8("export default { activate() {} };"),
+			}),
+		);
+		await symlink(path.join(directory, "does-not-exist"), path.join(directory, "acme.hello"));
+		const confirmReplace = vi.fn(async () => true);
+		const plugins = create({
+			chooseArchive: vi.fn(async () => archive),
+			confirmReplace,
+		});
+
+		await expect(plugins.importArchive()).resolves.toMatchObject({
+			imported: true,
+			pluginId: "acme.hello",
+		});
+		expect(confirmReplace).toHaveBeenCalled();
+	});
+
+	it("unregisters beforeImport on failed load and skips beforeImport for web-only plugins", async () => {
+		await writePlugin("bad", manifest("acme.bad"), { "main.js": "throw new Error('boom');" });
+		await writePlugin(
+			"webonly",
+			{ ...manifest("acme.webonly"), main: undefined, web: "./web.js" },
+			{
+				"web.js": "export default { activate() {} };",
+			},
+		);
+		const store = memoryStore({ enabled: true });
+		await approveAll(create({ store }));
+		const unregister = vi.fn();
+		const beforeImport = vi.fn(() => unregister);
+		const plugins = create({ store, beforeImport });
+
+		await plugins.load();
+
+		expect(beforeImport).toHaveBeenCalledTimes(1);
+		expect(unregister).toHaveBeenCalledTimes(1);
 	});
 });

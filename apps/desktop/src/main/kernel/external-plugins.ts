@@ -1,5 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import {
+	lstat,
+	mkdir,
+	readdir,
+	readFile,
+	realpath,
+	rename,
+	rm,
+	stat,
+	writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -108,8 +118,12 @@ export interface ExternalPluginsOptions {
 	/**
 	 * Runs before a plugin's modules are imported from `root`: main then loads
 	 * them only from `files`, the approved bytes (external-plugin-modules.ts).
+	 * May return a disposer invoked if importing fails.
 	 */
-	readonly beforeImport?: (root: string, files: ReadonlyMap<string, Uint8Array>) => void;
+	readonly beforeImport?: (
+		root: string,
+		files: ReadonlyMap<string, Uint8Array>,
+	) => (() => void) | void;
 	/** Loads an ES module by URL; tests inject it. */
 	readonly importModule?: (url: string) => Promise<unknown>;
 }
@@ -179,8 +193,8 @@ interface LoadedPlugin {
 const defaultImport = (url: string): Promise<unknown> => import(/* @vite-ignore */ url);
 
 export function externalPluginUrl(pluginId: string, entryPath: string, hash: string): string {
-	const relative = path.posix.normalize(entryPath.replaceAll("\\", "/")).replace(/^\.\//, "");
-	return `${EXTERNAL_PLUGINS_PATH}${pluginId}/${relative}?v=${hash.slice(0, 12)}`;
+	const relative = normalizeEntry(entryPath) ?? entryPath;
+	return `${EXTERNAL_PLUGINS_PATH}${pluginId}/${hash.slice(0, 12)}/${relative}`;
 }
 
 export class ExternalPlugins implements ExternalPluginsHost {
@@ -188,13 +202,20 @@ export class ExternalPlugins implements ExternalPluginsHost {
 	readonly #listeners = new Set<() => void>();
 	#scanned: readonly ScannedPlugin[] = [];
 	#loaded = new Map<string, LoadedPlugin>();
-	/** Plugin id → why its files (by digest) failed to load this launch. */
 	#available: boolean;
+	#persistedAvailable: boolean;
+	#enabledFlag: boolean;
+	#approvalsMap: Readonly<Record<string, string>>;
+	/** Plugin id → why its files (by digest) failed to load this launch. */
 	#failures = new Map<string, { readonly hash: string; readonly message: string }>();
 
 	constructor(options: ExternalPluginsOptions) {
 		this.#options = options;
-		this.#available = options.featureAtLaunch ?? options.store.get("featureAvailable") === true;
+		const persisted = options.store.snapshot();
+		this.#persistedAvailable = persisted.featureAvailable === true;
+		this.#available = options.featureAtLaunch ?? this.#persistedAvailable;
+		this.#enabledFlag = persisted.enabled === true;
+		this.#approvalsMap = readApprovals(persisted.approvals);
 	}
 
 	/**
@@ -203,12 +224,24 @@ export class ExternalPlugins implements ExternalPluginsHost {
 	 * applies to loading from the next launch.
 	 */
 	setFeatureAvailable(available: boolean): void {
-		if (this.#options.store.get("featureAvailable") !== available) {
+		if (this.#persistedAvailable !== available) {
+			this.#persistedAvailable = available;
 			this.#options.store.set({ featureAvailable: available });
 		}
 		if (this.#available === available) return;
 		this.#available = available;
 		this.#notify();
+		if (available) {
+			if (this.#enabled()) {
+				this.refresh().catch((error: unknown) =>
+					this.#options.logger.error("Couldn't scan the local plugins directory", error),
+				);
+			} else {
+				mkdir(this.#options.directory, { recursive: true }).catch((error: unknown) =>
+					this.#options.logger.warn("Couldn't create the local plugins directory", error),
+				);
+			}
+		}
 	}
 
 	onFlags(state: DomainObjectState<typeof KernelFlags>): void {
@@ -276,12 +309,16 @@ export class ExternalPlugins implements ExternalPluginsHost {
 		} catch {
 			return undefined;
 		}
-		const slash = rest.indexOf("/");
-		if (slash < 0) return undefined;
-		const loaded = this.#loaded.get(rest.slice(0, slash));
-		const relative = rest.slice(slash + 1);
+		const firstSlash = rest.indexOf("/");
+		if (firstSlash < 0) return undefined;
+		const secondSlash = rest.indexOf("/", firstSlash + 1);
+		if (secondSlash < 0) return undefined;
+		const loaded = this.#loaded.get(rest.slice(0, firstSlash));
+		const version = rest.slice(firstSlash + 1, secondSlash);
+		if (!loaded || loaded.scanned.hash.slice(0, 12) !== version) return undefined;
+		const relative = rest.slice(secondSlash + 1);
 		// Keys are normalised relative paths, so `..` or a leading `/` never match one.
-		const body = loaded?.scanned.files.get(relative);
+		const body = loaded.scanned.files.get(relative);
 		return body ? { body, filePath: relative } : undefined;
 	}
 
@@ -324,6 +361,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 
 	setEnabled(enabled: boolean): void {
 		this.#requireAvailable();
+		this.#enabledFlag = enabled;
 		this.#options.store.set({ enabled });
 		this.#notify();
 		// Lists what is already there.
@@ -354,7 +392,9 @@ export class ExternalPlugins implements ExternalPluginsHost {
 			hash,
 		});
 		if (!approved) return false;
-		this.#options.store.set({ approvals: { ...this.#approvals(), [pluginId]: hash } });
+		const nextApprovals = { ...this.#approvals(), [pluginId]: hash };
+		this.#approvalsMap = nextApprovals;
+		this.#options.store.set({ approvals: nextApprovals });
 		this.#notify();
 		return true;
 	}
@@ -362,6 +402,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 	revoke(pluginId: string): void {
 		this.#requireAvailable();
 		const { [pluginId]: _revoked, ...rest } = this.#approvals();
+		this.#approvalsMap = rest;
 		this.#options.store.set({ approvals: rest });
 		this.#notify();
 	}
@@ -413,11 +454,11 @@ export class ExternalPlugins implements ExternalPluginsHost {
 			}
 			const { manifest } = imported;
 
-			await this.#scan();
-			const installed = this.#scanned.find((scanned) => scanned.manifest?.id === manifest.id);
+			const installed = await findInstalledFolder(directory, manifest.id);
 			const folder = installed?.folder ?? manifest.id;
 			const target = path.join(directory, folder);
-			const occupied = await stat(target).then(
+			// Use lstat so a broken symlink at `target` still goes through the replace branch.
+			const occupied = await lstat(target).then(
 				() => true,
 				() => false,
 			);
@@ -426,9 +467,12 @@ export class ExternalPlugins implements ExternalPluginsHost {
 					id: manifest.id,
 					displayName: manifest.displayName,
 					version: manifest.version,
-					...(installed?.manifest ? { installedVersion: installed.manifest.version } : {}),
+					...(installed?.version ? { installedVersion: installed.version } : {}),
 				});
-				if (!replace) return { imported: false };
+				if (!replace) {
+					await this.refresh();
+					return { imported: false };
+				}
 				const replaced = path.join(directory, `.replaced-${randomUUID()}`);
 				await rename(target, replaced);
 				try {
@@ -441,6 +485,12 @@ export class ExternalPlugins implements ExternalPluginsHost {
 				await rm(replaced, { recursive: true, force: true });
 			} else {
 				await rename(staging, target);
+			}
+			// Clear any prior approval for this id so re-importing a previously approved archive still requires confirmation.
+			if (Object.hasOwn(this.#approvalsMap, manifest.id)) {
+				const { [manifest.id]: _cleared, ...rest } = this.#approvalsMap;
+				this.#approvalsMap = rest;
+				this.#options.store.set({ approvals: rest });
 			}
 			await this.refresh();
 			return { imported: true, pluginId: manifest.id, displayName: manifest.displayName };
@@ -463,12 +513,11 @@ export class ExternalPlugins implements ExternalPluginsHost {
 	}
 
 	#enabled(): boolean {
-		return this.#options.store.get("enabled") === true;
+		return this.#enabledFlag;
 	}
 
-	#approvals(): Record<string, string> {
-		const approvals: unknown = this.#options.store.get("approvals");
-		return approvals && typeof approvals === "object" ? (approvals as Record<string, string>) : {};
+	#approvals(): Readonly<Record<string, string>> {
+		return this.#approvalsMap;
 	}
 
 	#isApproved(scanned: ScannedPlugin): boolean {
@@ -511,15 +560,28 @@ export class ExternalPlugins implements ExternalPluginsHost {
 
 	async #import(scanned: LoadedPlugin["scanned"]): Promise<LoadedPlugin> {
 		const importModule = this.#options.importModule ?? defaultImport;
-		const urlOf = (entryPath: string) =>
-			`${pathToFileURL(path.resolve(scanned.root, entryPath)).href}?v=${scanned.hash.slice(0, 12)}`;
+		const urlOf = (entryPath: string) => {
+			const normalized = normalizeEntry(entryPath);
+			if (!normalized) {
+				throw new Error(`Entry "${entryPath}" is outside the plugin's folder.`);
+			}
+			return `${pathToFileURL(path.resolve(scanned.root, ...normalized.split("/"))).href}?v=${scanned.hash.slice(0, 12)}`;
+		};
 		const { manifest } = scanned;
-		this.#options.beforeImport?.(scanned.root, scanned.files);
-		const definitions = manifest.contracts
-			? definitionsOf(await importModule(urlOf(manifest.contracts)))
-			: {};
-		const entry = manifest.main ? entryOf(await importModule(urlOf(manifest.main))) : undefined;
-		return { scanned, definitions, ...(entry ? { entry } : {}) };
+		const needsMainModules = manifest.contracts !== undefined || manifest.main !== undefined;
+		const unregister = needsMainModules
+			? this.#options.beforeImport?.(scanned.root, scanned.files)
+			: undefined;
+		try {
+			const definitions = manifest.contracts
+				? definitionsOf(await importModule(urlOf(manifest.contracts)))
+				: {};
+			const entry = manifest.main ? entryOf(await importModule(urlOf(manifest.main))) : undefined;
+			return { scanned, definitions, ...(entry ? { entry } : {}) };
+		} catch (error) {
+			unregister?.();
+			throw error;
+		}
 	}
 
 	#notify(): void {
@@ -529,6 +591,45 @@ export class ExternalPlugins implements ExternalPluginsHost {
 
 function isReady(scanned: ScannedPlugin): scanned is LoadedPlugin["scanned"] {
 	return !scanned.error && !!scanned.manifest && !!scanned.hash && !!scanned.files;
+}
+
+function readApprovals(approvals: unknown): Record<string, string> {
+	return approvals && typeof approvals === "object"
+		? { ...(approvals as Record<string, string>) }
+		: {};
+}
+
+/**
+ * Finds an already-installed folder with `pluginId` by inspecting only each
+ * folder's `plugin.json`, avoiding a full directory hash scan before replacing.
+ */
+async function findInstalledFolder(
+	directory: string,
+	pluginId: string,
+): Promise<{ readonly folder: string; readonly version?: string } | undefined> {
+	let entries: string[];
+	try {
+		entries = await readdir(directory);
+	} catch {
+		return undefined;
+	}
+	for (const folder of entries.filter((name) => !name.startsWith(".")).sort()) {
+		try {
+			const manifestPath = path.join(directory, folder, MANIFEST_FILE);
+			// react-doctor-disable-next-line react-doctor/async-await-in-loop
+			const raw = await readFile(manifestPath, "utf8");
+			const json = JSON.parse(raw) as { id?: unknown; version?: unknown };
+			if (json && typeof json === "object" && json.id === pluginId) {
+				return {
+					folder,
+					...(typeof json.version === "string" ? { version: json.version } : {}),
+				};
+			}
+		} catch {
+			// Skip unreadable or non-plugin entries.
+		}
+	}
+	return undefined;
 }
 
 function definitionsOf(module: unknown): PluginDefinitions {

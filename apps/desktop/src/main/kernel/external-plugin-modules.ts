@@ -1,4 +1,5 @@
 import module from "node:module";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import * as kernel from "@kilo-desktop/kernel";
@@ -114,6 +115,12 @@ export function createPluginModuleHooks(plugins: readonly RegisteredPlugin[]) {
 					`A local plugin can only import its own files, Node's built-ins and the modules Kilo Desktop shares; "${specifier}" is none of these. Bundle it.`,
 				);
 			}
+			// Keep the parent's cache-busting query string so relative imports of
+			// contracts.js share the same ESM module instance that the host imported.
+			if (!url.search && parentURL) {
+				const parentSearch = new URL(parentURL).search;
+				if (parentSearch) url.search = parentSearch;
+			}
 			if (!parent.files.has(relativePath(parent, url.href))) {
 				refuse(`"${specifier}" isn't one of the plugin's approved files.`);
 			}
@@ -143,10 +150,22 @@ let installed = false;
 /**
  * Registers a plugin folder (a real path) and its approved files before its
  * modules are imported: from then on main loads them only from `files`.
+ * Returns a disposer so a failed import can release its file bytes.
  */
-export function loadPluginModulesFrom(root: string, files: ReadonlyMap<string, Uint8Array>): void {
-	registered.push({ root: pathToFileURL(root.endsWith("/") ? root : `${root}/`).href, files });
-	if (installed) return;
+export function loadPluginModulesFrom(
+	root: string,
+	files: ReadonlyMap<string, Uint8Array>,
+): () => void {
+	const entry: RegisteredPlugin = {
+		root: pathToFileURL(root.endsWith(path.sep) ? root : `${root}${path.sep}`).href,
+		files,
+	};
+	registered.push(entry);
+	const unregister = () => {
+		const index = registered.indexOf(entry);
+		if (index >= 0) registered.splice(index, 1);
+	};
+	if (installed) return unregister;
 	installed = true;
 	(globalThis as Record<symbol, unknown>)[REGISTRY] = SHARED;
 	const hooks = createPluginModuleHooks(registered);
@@ -156,4 +175,5 @@ export function loadPluginModulesFrom(root: string, files: ReadonlyMap<string, U
 		load: (url, context, nextLoad) =>
 			hooks.load(url, () => nextLoad(url, context)) as ReturnType<typeof nextLoad>,
 	});
+	return unregister;
 }

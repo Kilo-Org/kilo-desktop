@@ -21,18 +21,22 @@ const KILO_ACCOUNT_SUMMARY = "One account for frontier models, credits, and your
  */
 export function KiloAccountPanel() {
 	const auth = useKiloAccount();
-	const showDeviceAuth = auth.deviceSignIn.status !== "idle";
 	const connected = auth.signedIn === true;
 	const signedIn = connected && Boolean(auth.profile);
 	const profileFailed = connected && !auth.profile && Boolean(auth.profileError);
-	const initialLoading = auth.isLoading && !showDeviceAuth && !auth.profile;
-	const showAccountDetails = signedIn || showDeviceAuth || profileFailed;
 	const email = auth.profile?.profile.email;
 	const managedFailure = auth.managed?.state === "failed" ? auth.managed : undefined;
 	const accountMismatch = managedFailure?.reason === "account_mismatch";
-	const signInInProgress = managedFailure?.reason === "sign_in_in_progress";
+	const signInInProgress =
+		auth.managed?.state === "pending" || managedFailure?.reason === "sign_in_in_progress";
+	const showDeviceAuth =
+		auth.deviceSignIn.status !== "idle" &&
+		!(signInInProgress && auth.deviceSignIn.status === "error");
+	const initialLoading = auth.isLoading && !showDeviceAuth && !auth.profile;
+	const showAccountDetails = signedIn || showDeviceAuth || profileFailed;
 	const reconnectEligible =
 		auth.legacyAccount &&
+		!signInInProgress &&
 		(auth.managed?.state === "signed_out" ||
 			(auth.managed?.state === "failed" && !accountMismatch));
 
@@ -69,6 +73,7 @@ export function KiloAccountPanel() {
 								showDeviceAuth,
 								signedIn,
 								profileFailed,
+								expired: auth.signInExpired,
 								email,
 								accountMismatch,
 								signInInProgress,
@@ -111,7 +116,7 @@ export function KiloAccountPanel() {
 					{!signedIn &&
 					!profileFailed &&
 					!showDeviceAuth &&
-					!auth.signOutError &&
+					(!auth.signOutError || signInInProgress) &&
 					!reconnectEligible &&
 					!accountMismatch ? (
 						<Button
@@ -176,16 +181,19 @@ function kiloDescription(input: {
 	showDeviceAuth: boolean;
 	signedIn: boolean;
 	profileFailed: boolean;
+	expired: boolean;
 	email: string | undefined;
 	accountMismatch: boolean;
 	signInInProgress: boolean;
 }): string {
 	if (input.unavailableMessage) return input.unavailableMessage;
 	if (input.accountMismatch) return "This device was using a different Kilo account.";
-	if (input.signInInProgress) return "A Kilo sign-in is already in progress.";
+	if (!input.showDeviceAuth && input.signInInProgress)
+		return "A Kilo sign-in is already in progress.";
 	if (input.showDeviceAuth) return "Finish connecting your Kilo account.";
 	if (input.profileFailed) return "Your account is connected, but its profile could not be loaded.";
 	if (input.signedIn) return `Signed in as ${input.email ?? "your Kilo account"}`;
+	if (input.expired) return "Your sign-in has expired or was revoked. Sign in again.";
 	return "Not signed in.";
 }
 

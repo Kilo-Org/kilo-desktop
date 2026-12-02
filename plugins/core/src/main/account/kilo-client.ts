@@ -1,7 +1,7 @@
 import { createKiloClient } from "@kilocode/sdk/v2/client";
 
 import type { KiloProfile, ServerConnection } from "../../contracts";
-import type { KiloAccountClient } from "./account-service";
+import { errorMessage, KiloUnauthorizedError, type KiloAccountClient } from "./account-service";
 import {
 	DEFAULT_RETRY_AFTER_SECONDS,
 	ManagedAccountState,
@@ -12,6 +12,16 @@ import {
 	ManagedSignInInProgress,
 	ManagedSignOutFailed,
 } from "./managed-errors";
+
+/** The HTTP status the SDK attaches to a failed request (`cause.status`). */
+function statusOf(error: unknown): number | undefined {
+	const cause = error instanceof Error ? error.cause : undefined;
+	const status =
+		typeof cause === "object" && cause !== null
+			? (cause as { status?: unknown }).status
+			: undefined;
+	return typeof status === "number" ? status : undefined;
+}
 
 const KILO_PROVIDER = "kilo";
 /** Kilo's device sign-in method for its own provider. */
@@ -80,14 +90,21 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 					: undefined;
 			return {
 				authenticated: data.authenticated === true,
+				oauth: data.type === "oauth",
 				managedWire,
 				...(legacyAccount === undefined ? {} : { legacyAccount }),
 				...(managed === undefined ? {} : { managed }),
 			};
 		},
 		async profile() {
-			const { data } = await client.kilo.profile({ directory }, options);
-			return data as KiloProfile;
+			try {
+				const { data } = await client.kilo.profile({ directory }, options);
+				return data as KiloProfile;
+			} catch (error) {
+				if (statusOf(error) === 401)
+					throw new KiloUnauthorizedError(errorMessage(error, "Unauthorized"));
+				throw error;
+			}
 		},
 		async authorize(options) {
 			if (options?.reconnect) {

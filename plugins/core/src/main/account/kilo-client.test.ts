@@ -88,6 +88,7 @@ async function listen(
 		password: "server-password",
 		version: "7.8.40",
 		globalDirectory: "/home",
+		gatewayOrigin: "https://api.kilo.ai",
 	};
 }
 
@@ -277,6 +278,7 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		);
 		await expect(client.authStatus()).resolves.toEqual({
 			authenticated: false,
+			oauth: false,
 			managedWire: true,
 			managed: { state: "failed", reason: "sign_in_in_progress" },
 		});
@@ -292,7 +294,11 @@ describe("the Kilo account client's managed attempt bridge", () => {
 				},
 			),
 		);
-		await expect(old.authStatus()).resolves.toEqual({ authenticated: false, managedWire: true });
+		await expect(old.authStatus()).resolves.toEqual({
+			authenticated: false,
+			oauth: false,
+			managedWire: true,
+		});
 	});
 
 	it("keeps a managed account mismatch as a typed failure", async () => {

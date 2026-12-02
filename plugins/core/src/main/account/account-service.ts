@@ -4,20 +4,33 @@ import {
 	ManagedAccountMismatch,
 	ManagedAttemptEnded,
 	ManagedRateLimited,
+	ManagedSignInInProgress,
 	ManagedSignOutFailed,
 	SIGN_OUT_RETRY_MESSAGE,
 } from "./managed-errors";
 
+/** The Kilo server answered a request with 401. */
+export class KiloUnauthorizedError extends Error {}
+
 /** The Kilo CLI's account API, reached through the running server. */
 export interface KiloAccountClient {
+	/**
+	 * Whether credentials are stored, and whether they are a device sign-in
+	 * (OAuth); says nothing about whether Kilo still accepts them.
+	 */
 	authStatus(): Promise<{
 		readonly authenticated: boolean;
+		readonly oauth?: boolean | undefined;
 		/** The CLI sent a managed status field (even if its shape was not trusted). */
 		readonly managedWire?: boolean | undefined;
 		readonly managed?: ManagedAccountStatus | undefined;
 		/** The CLI's existing Kilo auth entry is present; presence only, never its values. */
 		readonly legacyAccount?: boolean | undefined;
 	}>;
+	/**
+	 * Rejects with `KiloUnauthorizedError` when the server answers 401: for a
+	 * sign-in, that Kilo refuses it; for credentials that are not a sign-in, always.
+	 */
 	profile(): Promise<KiloProfile>;
 	/** Starts device sign-in; the server opens the browser itself. */
 	authorize(options?: { readonly reconnect?: boolean }): Promise<{
@@ -44,12 +57,19 @@ export interface KiloAccountClient {
 export const DEVICE_CODE_LIFETIME_SECONDS = 900;
 const IDLE: DeviceSignInState = { status: "idle" };
 type ConfirmationOutcome = "confirmed" | "cancelled";
+const EXPIRED_LEGACY_ACCOUNT = {
+	signedIn: false,
+	profile: null,
+	profileError: null,
+	signInExpired: true,
+} as const;
 
 export const INITIAL_ACCOUNT: AccountState = {
 	connection: "pending",
 	signedIn: null,
 	profile: null,
 	profileError: null,
+	signInExpired: false,
 	deviceSignIn: IDLE,
 	organizationError: null,
 	refreshing: false,
@@ -107,6 +127,12 @@ export interface AccountServiceOptions {
  * dropped the credentials (a 401), which is the same outcome. A failed
  * organisation switch stays in `organizationError` until the next switch (or
  * until the server goes away).
+ *
+ * On the legacy wire, only a 401 for a device sign-in means Kilo refuses the
+ * credentials. An expired sign-in is shown as signed out, without removing the
+ * credential shared with the CLI and VS Code. Other failures can be retried.
+ * On the managed wire, auth status is the authority: OAuth also labels an
+ * active managed account, and a profile or chat refusal must not expire it.
  */
 export class AccountService {
 	readonly #options: AccountServiceOptions;
@@ -127,6 +153,7 @@ export class AccountService {
 		  }
 		| undefined;
 	#signingIn: Promise<{ signedIn: boolean }> | undefined;
+	#legacyOAuth = false;
 
 	constructor(options: AccountServiceOptions) {
 		this.#options = options;
@@ -143,6 +170,7 @@ export class AccountService {
 			this.#abandonSignIn();
 			// A read already in flight must not publish an account after the server went away.
 			this.#reads += 1;
+			this.#legacyOAuth = false;
 		}
 		this.#set({
 			connection,
@@ -164,6 +192,15 @@ export class AccountService {
 		}
 	}
 
+	/**
+	 * A request Kilo made for this sign-in was refused because Kilo no longer
+	 * accepts it. Signing in again replaces the sign-in (and reloads the server).
+	 */
+	signInRefused(): void {
+		if (this.#state.signedIn !== true || !this.#legacyOAuth || this.#signingIn) return;
+		this.#set(EXPIRED_LEGACY_ACCOUNT);
+	}
+
 	signIn(): Promise<{ signedIn: boolean }> {
 		return this.#startSignIn(false);
 	}
@@ -176,7 +213,10 @@ export class AccountService {
 	 */
 	reconnect(): Promise<{ signedIn: boolean }> {
 		const state = this.#state.managed?.state;
-		const failed = state === "failed" && this.#state.managed?.reason !== "account_mismatch";
+		const failed =
+			state === "failed" &&
+			this.#state.managed?.reason !== "account_mismatch" &&
+			this.#state.managed?.reason !== "sign_in_in_progress";
 		if (!this.#state.legacyAccount || !(state === "signed_out" || failed)) {
 			return Promise.resolve({ signedIn: false });
 		}
@@ -276,10 +316,12 @@ export class AccountService {
 		await client.dispose().catch(() => undefined);
 		// Drop any read that overlapped the sign-out before publishing the confirmed outcome.
 		this.#reads += 1;
+		this.#legacyOAuth = false;
 		this.#set({
 			signedIn: false,
 			profile: null,
 			profileError: null,
+			signInExpired: false,
 			organizationError: null,
 			signOutError: null,
 		});
@@ -378,6 +420,16 @@ export class AccountService {
 			return { signedIn: this.#state.signedIn === true };
 		} catch (error) {
 			if (current()) {
+				if (error instanceof ManagedSignInInProgress) {
+					this.#set({
+						deviceSignIn: IDLE,
+						managed: { state: "failed", reason: "sign_in_in_progress" },
+						managedWire: true,
+						signInExpired: false,
+					});
+					await this.#read(client);
+					return { signedIn: false };
+				}
 				if (error instanceof ManagedAttemptEnded) {
 					this.#confirmation = undefined;
 					this.#attemptID = undefined;
@@ -428,6 +480,7 @@ export class AccountService {
 			status = await client.authStatus();
 		} catch {
 			if (read !== this.#reads) return;
+			this.#legacyOAuth = false;
 			// Unknown read errors keep any existing retry notice instead of clearing it.
 			this.#set({ signedIn: false, profile: null, profileError: null });
 			return;
@@ -436,22 +489,22 @@ export class AccountService {
 		const managed = status.managed ?? null;
 		const managedWire = status.managedWire === true;
 		const legacyAccount = status.legacyAccount === true;
+		this.#legacyOAuth = status.authenticated && status.oauth === true && !managedWire && !managed;
 		const pending = managed?.state === "failed" && managed.reason === "revocation_pending";
 		// Clear the retry notice only on a confirmed outcome; a durable fence survives restarts.
 		const signOutError = pending
 			? SIGN_OUT_RETRY_MESSAGE
-			: status.authenticated || status.managedWire !== true || managed?.state === "signed_out"
+			: status.authenticated || !managedWire || managed?.state === "signed_out"
 				? null
 				: (this.#state.signOutError ?? null);
+		const accountStatus = { managed, managedWire, legacyAccount, signOutError };
 		if (!status.authenticated) {
 			this.#set({
+				...accountStatus,
 				signedIn: false,
 				profile: null,
 				profileError: null,
-				signOutError,
-				managed,
-				managedWire,
-				legacyAccount,
+				signInExpired: false,
 			});
 			return;
 		}
@@ -460,26 +513,33 @@ export class AccountService {
 			profile = await client.profile();
 		} catch (error) {
 			if (read !== this.#reads) return;
+			const phase = this.#state.deviceSignIn.status;
+			if (
+				error instanceof KiloUnauthorizedError &&
+				this.#legacyOAuth &&
+				phase !== "initiating" &&
+				phase !== "waiting" &&
+				phase !== "confirming"
+			) {
+				this.#set({ ...accountStatus, ...EXPIRED_LEGACY_ACCOUNT });
+				return;
+			}
 			this.#set({
+				...accountStatus,
 				signedIn: true,
 				profile: null,
 				profileError: errorMessage(error, "Could not load your Kilo account"),
-				signOutError,
-				managed,
-				managedWire,
-				legacyAccount,
+				signInExpired: false,
 			});
 			return;
 		}
 		if (read !== this.#reads) return;
 		this.#set({
+			...accountStatus,
 			signedIn: true,
 			profile,
 			profileError: null,
-			signOutError,
-			managed,
-			managedWire,
-			legacyAccount,
+			signInExpired: false,
 		});
 	}
 

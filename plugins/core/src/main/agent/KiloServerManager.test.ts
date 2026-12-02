@@ -254,6 +254,7 @@ describe("KiloServerManager", () => {
 			username: "kilo",
 			version: KILO_CLI_VERSION,
 			globalDirectory: "/tmp/kilo-test-runtime",
+			gatewayOrigin: "https://api.kilo.ai",
 		});
 		expect(first.password).toMatch(/^[a-f0-9]{64}$/);
 		expect(fetch).toHaveBeenCalledWith(
@@ -1247,7 +1248,8 @@ describe("owned config environment", () => {
 		const { manager, spawn } = createHarness({
 			environment: { PATH: "/bin", KILO_API_URL: "http://127.0.0.1:9/api" },
 		});
-		await manager.ensureRunning();
+		const connection = await manager.ensureRunning();
+		expect(connection.gatewayOrigin).toBe("http://127.0.0.1:9/api");
 		const environment = spawn.mock.calls[0]![2].env;
 		expect(environment.KILO_API_URL).toBe("http://127.0.0.1:9/api");
 		const content = JSON.parse(environment.KILO_CONFIG_CONTENT!) as {

@@ -199,9 +199,9 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 		removed() {
 			stopServer?.();
 			stopServer = undefined;
+			service.dispose();
 			client = undefined;
 			gatewayOrigin = undefined;
-			service.dispose();
 		},
 	});
 

@@ -82,13 +82,9 @@ function useReveal() {
  * which already shows them; what it can't show is a problem, a change
  * waiting for a restart, or a plugin that isn't running despite being on.
  */
-const SHOWN_STATUS_KINDS: ReadonlySet<PluginStatusKind> = new Set(["problem", "pending", "idle"]);
-
-const STATUS_DOT_CLASS: Record<PluginStatusKind, string> = {
-	active: "bg-success",
+const STATUS_DOT_CLASS: Partial<Record<PluginStatusKind, string>> = {
 	// Blue like the restart banner: it changes when Kilo Desktop restarts.
 	pending: "bg-info",
-	attention: "bg-warning",
 	idle: "bg-muted-foreground/35",
 	problem: "bg-destructive",
 };
@@ -375,7 +371,7 @@ function PluginRow({
 			<SummaryCard.Content>
 				<SummaryCard.Title className="w-full min-w-0">
 					<span className="truncate">{name}</span>
-					{SHOWN_STATUS_KINDS.has(status.kind) ? (
+					{STATUS_DOT_CLASS[status.kind] ? (
 						<span
 							className={cn(
 								"text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs font-normal",

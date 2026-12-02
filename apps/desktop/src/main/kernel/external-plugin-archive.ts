@@ -82,14 +82,20 @@ export async function readPluginArchive(
 		);
 
 	const files = new Map<string, Uint8Array>();
+	let totalEntries = 0;
 	let fileCount = 0;
 	let totalBytes = 0;
+	// Bound total local headers too (including ignored entries and directories)
+	// because fflate's Unzip keeps an unbounded header array with O(N^2) unshift.
+	const maxTotalEntries = limits.maxFiles * 4;
 
 	const unzipper = new Unzip();
 	unzipper.register(UnzipPassThrough);
 	unzipper.register(UnzipInflate);
 
 	unzipper.onfile = (file) => {
+		totalEntries += 1;
+		if (totalEntries > maxTotalEntries) tooLarge();
 		const relative = entryPath(file.name);
 		if (relative === undefined) return;
 		fileCount += 1;

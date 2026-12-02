@@ -46,10 +46,12 @@ describe("pluginSharedModules", () => {
 		const resolved = call<string>(plugin.resolveId, "virtual:kilo-shared/react");
 		const react = call<string>(plugin.load, resolved);
 		const kernel = call<string>(plugin.load, "\0virtual:kilo-shared/kilo-desktop__kernel");
+		const zod = call<string>(plugin.load, "\0virtual:kilo-shared/zod");
 
 		expect(react).toContain('import shared from "react";');
 		expect(react).toMatch(/export const \{[^}]*\buseState\b[^}]*\} = shared;/);
 		expect(kernel).toBe('export * from "@kilo-desktop/kernel";\n');
+		expect(zod).toBe('export * from "zod";\nexport { default } from "zod";\n');
 		expect(call(plugin.load, "/src/main.tsx")).toBeUndefined();
 	});
 });

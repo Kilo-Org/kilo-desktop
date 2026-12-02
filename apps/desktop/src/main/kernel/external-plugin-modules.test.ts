@@ -76,6 +76,10 @@ describe("createPluginModuleHooks", () => {
 			url: `${root}lib/util.js`,
 			shortCircuit: true,
 		});
+		expect(hooks.resolve("./lib/util.js", `${root}main.js?v=abc`, fromApp)).toEqual({
+			url: `${root}lib/util.js?v=abc`,
+			shortCircuit: true,
+		});
 		expect(hooks.resolve("zod", `${root}main.js`, fromApp)).toEqual({
 			url: "kilo-plugin-shared:zod",
 			shortCircuit: true,

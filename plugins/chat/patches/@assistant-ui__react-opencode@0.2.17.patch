@@ -563,7 +563,7 @@ index 2ee4f06..013cb77 100644
  //# sourceMappingURL=openCodeMessageProjection.d.ts.map
 \ No newline at end of file
 diff --git a/dist/openCodeMessageProjection.js b/dist/openCodeMessageProjection.js
-index 014532f..1857c26 100644
+index 014532f..7c755b4 100644
 --- a/dist/openCodeMessageProjection.js
 +++ b/dist/openCodeMessageProjection.js
 @@ -3,6 +3,10 @@ import { projectOpenCodePermissionApproval, projectResolvedOpenCodePermissionApp
@@ -639,8 +639,13 @@ index 014532f..1857c26 100644
  	}
  	return content;
  };
-@@ -264,17 +279,29 @@ const projectUserMessage = (message) => {
- 	if (message.parts.length === 0) return splitUserParts(message.shadowParts ?? []);
+@@ -261,20 +276,36 @@ const projectUserFileAttachment = (part) => {
+ 	};
+ };
+ const projectUserMessage = (message) => {
+-	if (message.parts.length === 0) return splitUserParts(message.shadowParts ?? []);
++	const sent = splitUserParts(message.shadowParts ?? []);
++	if (message.parts.length === 0) return sent;
  	const content = [];
  	const attachments = [];
 -	for (const part of message.parts) if (part.type === "text") content.push({
@@ -655,9 +660,14 @@ index 014532f..1857c26 100644
 +		});
 +	}
  	else if (part.type === "file") attachments.push(projectUserFileAttachment(part));
++	// The server echoes a sent message one part at a time (its text before its
++	// files): until a kind has arrived, the sent copy stands in for it, so the
++	// message doesn't lose its images (or text) for a frame and jump.
  	return {
- 		content,
- 		attachments
+-		content,
+-		attachments
++		content: content.length === 0 ? sent.content : content,
++		attachments: attachments.length < sent.attachments.length ? sent.attachments : attachments
  	};
  };
 -const getMessageStatus = (state, message) => {
@@ -674,7 +684,7 @@ index 014532f..1857c26 100644
  	if (!isAssistantMessage(message.info)) return;
  	if (hasPendingInteractionForMessage(state, message)) return {
  		type: "requires-action",
-@@ -282,6 +309,7 @@ const getMessageStatus = (state, message) => {
+@@ -282,6 +313,7 @@ const getMessageStatus = (state, message) => {
  	};
  	if (message.info.error) {
  		const error = message.info.error;
@@ -682,7 +692,7 @@ index 014532f..1857c26 100644
  		const maybeMessage = isRecord(error) && isRecord(error.data) && typeof error.data.message === "string" ? error.data.message : void 0;
  		const fallbackMessage = typeof error === "string" ? error : isRecord(error) && typeof error.name === "string" ? error.name : "OpenCode run failed";
  		return {
-@@ -290,30 +318,56 @@ const getMessageStatus = (state, message) => {
+@@ -290,30 +322,56 @@ const getMessageStatus = (state, message) => {
  			error: maybeMessage ?? fallbackMessage
  		};
  	}
@@ -753,7 +763,7 @@ index 014532f..1857c26 100644
  	if (!message.info) return null;
  	const metadata = { custom: { opencode: {
  		originalMessage: message.info,
-@@ -322,11 +376,11 @@ const projectServerMessage = (state, message, timing) => {
+@@ -322,11 +380,11 @@ const projectServerMessage = (state, message, timing) => {
  	if (message.info.role === "assistant") {
  		const assistantInfo = message.info;
  		return {
@@ -767,7 +777,7 @@ index 014532f..1857c26 100644
  			metadata: {
  				custom: {
  					...metadata.custom,
-@@ -343,7 +397,7 @@ const projectServerMessage = (state, message, timing) => {
+@@ -343,7 +401,7 @@ const projectServerMessage = (state, message, timing) => {
  	if (message.info.role === "user") {
  		const { content, attachments } = projectUserMessage(message);
  		return {
@@ -776,7 +786,7 @@ index 014532f..1857c26 100644
  			role: "user",
  			createdAt: new Date(message.info.time?.created ?? Date.now()),
  			content,
-@@ -364,18 +418,87 @@ const projectPendingMessage = (pending) => ({
+@@ -364,18 +422,87 @@ const projectPendingMessage = (pending) => ({
  		error: pending.status === "failed" ? pending.error instanceof Error ? pending.error.message : String(pending.error ?? "Failed to send message") : void 0
  	} } }
  });
@@ -2958,7 +2968,7 @@ index 0000000..3b30280
 +  }
 +}
 diff --git a/src/openCodeMessageProjection.ts b/src/openCodeMessageProjection.ts
-index 2c792f2..8f3c78d 100644
+index 2c792f2..d496747 100644
 --- a/src/openCodeMessageProjection.ts
 +++ b/src/openCodeMessageProjection.ts
 @@ -28,6 +28,22 @@ type ProjectedContentPart = Exclude<
@@ -3035,8 +3045,35 @@ index 2c792f2..8f3c78d 100644
            ...(currentStepId() ? { parentId: currentStepId() } : {}),
          });
          break;
-@@ -520,9 +561,43 @@ const projectUserMessage = (
-   return { content, attachments };
+@@ -504,25 +545,66 @@ const projectUserFileAttachment = (
+ const projectUserMessage = (
+   message: OpenCodeServerMessage,
+ ): { content: ProjectedContentPart[]; attachments: ProjectedAttachment[] } => {
+-  if (message.parts.length === 0) {
+-    return splitUserParts(message.shadowParts ?? []);
+-  }
++  const sent = splitUserParts(message.shadowParts ?? []);
++  if (message.parts.length === 0) return sent;
+ 
+   const content: ProjectedContentPart[] = [];
+   const attachments: ProjectedAttachment[] = [];
+   for (const part of message.parts) {
+     if (part.type === "text") {
++      if (part.synthetic) continue;
+       content.push({ type: "text", text: part.text ?? "" });
+     } else if (part.type === "file") {
+       attachments.push(projectUserFileAttachment(part));
+     }
+   }
+-  return { content, attachments };
++  // The server echoes a sent message one part at a time (its text before its
++  // files): until a kind has arrived, the sent copy stands in for it, so the
++  // message doesn't lose its images (or text) for a frame and jump.
++  return {
++    content: content.length === 0 ? sent.content : content,
++    attachments:
++      attachments.length < sent.attachments.length ? sent.attachments : attachments,
++  };
  };
  
 +const CANCELLED_STATUS = { type: "incomplete", reason: "cancelled" } as const;
@@ -3079,7 +3116,7 @@ index 2c792f2..8f3c78d 100644
  ): OpenCodeProjectedThreadMessage["status"] => {
    if (!isAssistantMessage(message.info)) {
      return undefined;
-@@ -537,6 +612,9 @@ const getMessageStatus = (
+@@ -537,6 +619,9 @@ const getMessageStatus = (
  
    if (message.info.error) {
      const error = message.info.error;
@@ -3089,7 +3126,7 @@ index 2c792f2..8f3c78d 100644
      const maybeMessage =
        isRecord(error) &&
        isRecord(error.data) &&
-@@ -557,52 +635,112 @@ const getMessageStatus = (
+@@ -557,52 +642,112 @@ const getMessageStatus = (
      };
    }
  
@@ -3142,7 +3179,7 @@ index 2c792f2..8f3c78d 100644
 +      part.synthetic === true &&
 +      part.metadata?.background === true,
 +  );
- 
++
 +// Kilo-only context with nothing the person wrote (a fork's handoff note):
 +// projected, it would be an empty bubble with its own actions.
 +const isHiddenUserMessage = (message: OpenCodeServerMessage) =>
@@ -3172,7 +3209,7 @@ index 2c792f2..8f3c78d 100644
 +      : undefined,
 +  };
 +};
-+
+ 
 +const groupServerMessages = (
 +  messages: readonly OpenCodeServerMessage[],
 +): ServerMessageGroup[] => {
@@ -3223,7 +3260,7 @@ index 2c792f2..8f3c78d 100644
  ): OpenCodeProjectedThreadMessage | null => {
    if (!message.info) return null;
  
-@@ -618,11 +756,11 @@ const projectServerMessage = (
+@@ -618,11 +763,11 @@ const projectServerMessage = (
    if (message.info.role === "assistant") {
      const assistantInfo = message.info as AssistantMessage;
      return {
@@ -3237,7 +3274,7 @@ index 2c792f2..8f3c78d 100644
        metadata: {
          custom: {
            ...metadata.custom,
-@@ -640,7 +778,7 @@ const projectServerMessage = (
+@@ -640,7 +785,7 @@ const projectServerMessage = (
    if (message.info.role === "user") {
      const { content, attachments } = projectUserMessage(message);
      return {
@@ -3246,7 +3283,7 @@ index 2c792f2..8f3c78d 100644
        role: "user",
        createdAt: new Date(message.info.time?.created ?? Date.now()),
        content,
-@@ -675,39 +813,185 @@ const projectPendingMessage = (
+@@ -675,39 +820,185 @@ const projectPendingMessage = (
    },
  });
  

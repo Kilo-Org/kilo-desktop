@@ -1,6 +1,7 @@
 import {
 	KernelWindows,
 	mainHost,
+	type DomainObjectContext,
 	type DomainObjectHandle,
 	type DomainObjectProvider,
 	type PluginSdk,
@@ -68,38 +69,36 @@ export function activatePullRequests(
 	let targets: PrStatusTarget[] = [];
 	let started = false;
 
+	let prCtx: DomainObjectContext<typeof PullRequests> | undefined;
 	const provider: DomainObjectProvider<typeof PullRequests> = sdk.domainObjects.provide(
 		PullRequests,
-		{
-			initialState: {
-				byDirectory: restoreEntries(store.get("byDirectory"), now()),
-				githubStatus: null,
-			},
-			methods: {
-				setActive: ({ windowId, directories, visible }) => {
-					const wasVisible = isVisible();
-					reports.set(windowId, { directories, visible });
-					updateTargets();
-					if (!isVisible()) return;
-					if (!started) {
-						started = true;
-						scheduler.start();
-					} else if (!wasVisible) notifyVisibility();
+		(ctx) => {
+			prCtx = ctx;
+			return {
+				initialState: {
+					byDirectory: restoreEntries(store.get("byDirectory"), now()),
+					githubStatus: null,
 				},
-				refresh: ({ directory, settle }) => {
-					void scheduler.request(directory, settle ?? false);
-				},
-				recordCreated: ({ directory, branch, pullRequest }) =>
-					setEntries(
-						withCreatedPullRequest(
-							provider.state.byDirectory,
-							directory,
-							branch,
-							pullRequest,
-							now(),
+				methods: {
+					setActive: ({ windowId, directories, visible }) => {
+						const wasVisible = isVisible();
+						reports.set(windowId, { directories, visible });
+						updateTargets();
+						if (!isVisible()) return;
+						if (!started) {
+							started = true;
+							scheduler.start();
+						} else if (!wasVisible) notifyVisibility();
+					},
+					refresh: ({ directory, settle }) => {
+						void scheduler.request(directory, settle ?? false);
+					},
+					recordCreated: ({ directory, branch, pullRequest }) =>
+						setEntries(
+							withCreatedPullRequest(ctx.state.byDirectory, directory, branch, pullRequest, now()),
 						),
-					),
-			},
+				},
+			};
 		},
 	);
 
@@ -111,13 +110,13 @@ export function activatePullRequests(
 	}
 
 	function setEntries(byDirectory: PullRequestEntries): void {
-		if (byDirectory === provider.state.byDirectory) return;
-		provider.setState({ ...provider.state, byDirectory });
+		if (byDirectory === prCtx!.state.byDirectory) return;
+		prCtx!.setState({ ...prCtx!.state, byDirectory });
 		store.set({ byDirectory });
 	}
 	function setGithubStatus(status: GithubCliStatus): void {
-		if (provider.state.githubStatus?.status === status) return;
-		provider.setState({ ...provider.state, githubStatus: { status, checkedAt: now() } });
+		if (prCtx!.state.githubStatus?.status === status) return;
+		prCtx!.setState({ ...prCtx!.state, githubStatus: { status, checkedAt: now() } });
 	}
 
 	function apply(directory: string, snapshot: PullRequestSnapshot): PrStatusLoadResult {
@@ -196,13 +195,13 @@ export function activatePullRequests(
 	let stopWorkSessions = () => {};
 	let stopWorkspaces = () => {};
 	let stopWindows = () => {};
-	sdk.onDispose(() => {
+	prCtx!.onDispose(() => {
 		stopWorkSessions();
 		stopWorkspaces();
 		stopWindows();
 		scheduler.stop();
 	});
-	sdk.domainObjects.track(WorkSessions, {
+	prCtx!.domainObjects.track(WorkSessions, {
 		added: (handle) => {
 			workSessions = handle;
 			stopWorkSessions = handle.subscribe(updateTargets);
@@ -213,7 +212,7 @@ export function activatePullRequests(
 			workSessions = null;
 		},
 	});
-	sdk.domainObjects.track(Workspaces, {
+	prCtx!.domainObjects.track(Workspaces, {
 		added: (handle) => {
 			workspaces = handle;
 			stopWorkspaces = handle.subscribe(updateTargets);
@@ -224,7 +223,7 @@ export function activatePullRequests(
 			workspaces = null;
 		},
 	});
-	sdk.domainObjects.track(KernelWindows, {
+	prCtx!.domainObjects.track(KernelWindows, {
 		added: (windows) => {
 			stopWindows = windows.subscribe(({ windows: open }) => {
 				let pruned = false;

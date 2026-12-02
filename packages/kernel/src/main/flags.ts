@@ -71,11 +71,28 @@ export function provideFlags(
 		}
 	};
 
+	let identify = () => {};
 	const provider: DomainObjectProvider<typeof KernelFlags> = sdk.domainObjects.provide(
 		KernelFlags,
-		{
-			initialState: snapshot(),
-			methods: {},
+		(ctx) => {
+			identify = () => {
+				const identity = ctx.domainObjects.get(KernelIdentity)?.getState();
+				if (!source || !identity) return;
+				const failed = (error: unknown) =>
+					ctx.logger.error("The flag source failed to identify", error);
+				try {
+					void Promise.resolve(source.identify(identity)).catch(failed);
+				} catch (error) {
+					failed(error);
+				}
+			};
+			return {
+				initialState: snapshot(),
+				methods: {},
+				start() {
+					ctx.domainObjects.get(KernelIdentity)?.on("changed", identify);
+				},
+			};
 		},
 	);
 
@@ -94,18 +111,6 @@ export function provideFlags(
 		sdk.context.set(`flag:${id}`, flag.value === true);
 	}
 
-	const identify = () => {
-		const identity = sdk.domainObjects.get(KernelIdentity)?.getState();
-		if (!source || !identity) return;
-		const failed = (error: unknown) =>
-			sdk.logger.error("The flag source failed to identify", error);
-		try {
-			void Promise.resolve(source.identify(identity)).catch(failed);
-		} catch (error) {
-			failed(error);
-		}
-	};
-
 	const follow = () => {
 		const winner = core.extensions.exclusive(KernelFlagSource).winner?.implementation;
 		if (winner === source) return;
@@ -122,7 +127,6 @@ export function provideFlags(
 	core.extensions.subscribe((extensionPointId) => {
 		if (extensionPointId === KernelFlagSource.id) follow();
 	});
-	sdk.domainObjects.get(KernelIdentity)?.on("changed", identify);
 }
 
 /** Flag declarations from every manifest, by flag id; the first plugin to declare an id keeps it. */

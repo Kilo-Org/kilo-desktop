@@ -63,7 +63,7 @@ function workSessionsStandIn(initial: readonly WorkSession[]) {
 		definitions: WORK_SESSIONS_DEFINITIONS,
 		entry: definePlugin({
 			activate(sdk) {
-				provider = sdk.domainObjects.provide(WorkSessions, {
+				provider = sdk.domainObjects.provide(WorkSessions, () => ({
 					initialState: { workSessions: [...initial] },
 					methods: {
 						create: unused,
@@ -76,7 +76,7 @@ function workSessionsStandIn(initial: readonly WorkSession[]) {
 						remove: unused,
 						isolationOptions: unused,
 					},
-				});
+				}));
 			},
 		}),
 	};

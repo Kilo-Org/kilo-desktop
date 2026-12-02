@@ -17,6 +17,7 @@ export default defineConfig({
 			"src/test/**",
 			// Stock shadcn primitives the composites render; vendor UI, as in apps/web.
 			"src/components/command.tsx",
+			"src/components/context-menu.tsx",
 			"src/components/dialog.tsx",
 			"src/components/dropdown-menu.tsx",
 			"src/components/popover.tsx",
@@ -43,6 +44,7 @@ export default defineConfig({
 						"react/jsx-dev-runtime",
 						"@testing-library/react",
 						"@lobehub/icons",
+						"@base-ui/react/context-menu",
 						"@base-ui/react/dialog",
 						"@base-ui/react/menu",
 						"@base-ui/react/tooltip",

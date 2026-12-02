@@ -840,4 +840,35 @@ describe("FilesService", () => {
 			expect(rejection).toMatchObject({ code: "VALIDATION" });
 		});
 	});
+
+	describe("resolveRevealPath", () => {
+		const serviceFor = () =>
+			new FilesService({ authorize: async () => undefined, gitStatus: async () => null });
+
+		it("resolves files and folders inside the workspace and rejects escapes", async () => {
+			const workspace = await temporaryWorkspace();
+			const outside = await temporaryWorkspace();
+			await mkdir(path.join(workspace, "handoff"));
+			await writeFile(path.join(workspace, "handoff", "bundle.zip"), "zip");
+			await writeFile(path.join(outside, "secret.txt"), "secret");
+			await symlink(path.join(outside, "secret.txt"), path.join(workspace, "escape.txt"));
+			const root = await realpath(workspace);
+
+			await expect(serviceFor().resolveRevealPath(workspace, "handoff/bundle.zip")).resolves.toBe(
+				path.join(root, "handoff", "bundle.zip"),
+			);
+			await expect(serviceFor().resolveRevealPath(workspace, "handoff/")).resolves.toBe(
+				path.join(root, "handoff"),
+			);
+			await expect(serviceFor().resolveRevealPath(workspace, "escape.txt")).rejects.toMatchObject({
+				code: "VALIDATION",
+			});
+			await expect(
+				serviceFor().resolveRevealPath(workspace, "../outside.txt"),
+			).rejects.toMatchObject({ code: "VALIDATION" });
+			await expect(serviceFor().resolveRevealPath(workspace, "missing.txt")).rejects.toMatchObject({
+				code: "NOT_FOUND",
+			});
+		});
+	});
 });

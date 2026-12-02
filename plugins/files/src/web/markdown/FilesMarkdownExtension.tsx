@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { createContext, useContext, useState, type ComponentType } from "react";
 
-import type { DomainObjectHandle } from "@kilo-desktop/kernel";
+import type { DomainObjectHandle, KernelClipboard } from "@kilo-desktop/kernel";
 import type {
 	ChatMarkdownContext,
 	MarkdownExtensionImplementation,
@@ -35,6 +35,7 @@ export interface FileLinksRuntime {
 	readonly queries: QueryClient;
 	readonly documents: () => DocumentsHandle | null;
 	readonly panes: () => DomainObjectHandle<typeof Panes> | null;
+	readonly clipboard?: () => DomainObjectHandle<typeof KernelClipboard> | null;
 }
 
 interface FileLinksServices extends FileLinksRuntime {
@@ -89,15 +90,22 @@ type ResolvableFileLinkChipProps = Omit<FileLinkChipProps, "onOpenFile"> & {
  * directly, several matches open a picker, and no match reports the miss
  * without opening the Files pane.
  */
+type FileLinkAction = "open" | "reveal" | "copy";
+
+interface PendingCandidates {
+	readonly action: FileLinkAction;
+	readonly paths: readonly string[];
+}
+
 function ResolvableFileLinkChip({
 	fileTarget,
 	linkContext,
 	...props
 }: ResolvableFileLinkChipProps) {
-	const { documents, panes: panesOf } = useFileLinks();
+	const { documents, panes: panesOf, clipboard: clipboardOf } = useFileLinks();
 	const queryClient = useQueryClient();
 	const [pending, setPending] = useState(false);
-	const [candidates, setCandidates] = useState<readonly string[]>([]);
+	const [candidateSelection, setCandidateSelection] = useState<PendingCandidates | null>(null);
 
 	const openResolvedFile = (relativePath: string) => {
 		const panes = panesOf();
@@ -110,7 +118,38 @@ function ResolvableFileLinkChip({
 		}).catch(() => toast.error(`Could not open ${relativePath}.`));
 	};
 
-	const resolveAndOpen = async () => {
+	const revealResolvedFile = (relativePath: string) => {
+		const docs = documents();
+		if (!docs) {
+			toast.error(`Could not reveal ${relativePath}.`);
+			return;
+		}
+		void docs.methods
+			.revealInFileManager({
+				workspaceDirectory: fileTarget.workspaceDirectory,
+				relativePath,
+			})
+			.catch((error: unknown) => {
+				toast.error(error instanceof Error ? error.message : `Could not reveal ${relativePath}.`);
+			});
+	};
+
+	const copyResolvedPath = (relativePath: string) => {
+		const text = absoluteFilePath(fileTarget.workspaceDirectory, relativePath);
+		const clipboard = clipboardOf?.();
+		const write = clipboard
+			? clipboard.methods.writeText({ text })
+			: globalThis.navigator.clipboard.writeText(text);
+		void write.catch(() => toast.error("Could not copy path."));
+	};
+
+	const runResolvedAction = (action: FileLinkAction, relativePath: string) => {
+		if (action === "open") openResolvedFile(relativePath);
+		else if (action === "reveal") revealResolvedFile(relativePath);
+		else copyResolvedPath(relativePath);
+	};
+
+	const resolveAndRun = async (action: FileLinkAction) => {
 		setPending(true);
 		await queryClient
 			.fetchQuery({
@@ -130,15 +169,22 @@ function ResolvableFileLinkChip({
 			.then((resolution) => {
 				const [onlyPath] = resolution.paths;
 				if (resolution.paths.length === 1 && onlyPath !== undefined) {
-					openResolvedFile(onlyPath);
+					runResolvedAction(action, onlyPath);
 				} else if (resolution.paths.length > 1) {
-					setCandidates(resolution.paths);
+					setCandidateSelection({ action, paths: resolution.paths });
+				} else if (action === "copy") {
+					copyResolvedPath(fileTarget.relativePath);
 				} else {
 					toast.error(notFoundMessage(fileTarget.relativePath, resolution.truncated));
 				}
 			})
 			.catch(() => {
-				toast.error(`Could not open ${fileTarget.relativePath}.`);
+				if (action === "copy") {
+					copyResolvedPath(fileTarget.relativePath);
+					return;
+				}
+				const verb = action === "reveal" ? "reveal" : "open";
+				toast.error(`Could not ${verb} ${fileTarget.relativePath}.`);
 			})
 			.finally(() => setPending(false));
 	};
@@ -149,17 +195,20 @@ function ResolvableFileLinkChip({
 				{...props}
 				aria-busy={pending ? true : undefined}
 				fileTarget={fileTarget}
-				onOpenFile={() => void resolveAndOpen()}
+				onOpenFile={() => void resolveAndRun("open")}
+				onRevealInFileManager={() => void resolveAndRun("reveal")}
+				onCopyPath={() => void resolveAndRun("copy")}
 			/>
-			{candidates.length > 0 ? (
+			{candidateSelection ? (
 				<FileLinkCandidatesDialog
-					paths={candidates}
+					paths={candidateSelection.paths}
 					onOpenChange={(open) => {
-						if (!open) setCandidates([]);
+						if (!open) setCandidateSelection(null);
 					}}
 					onSelect={(relativePath) => {
-						setCandidates([]);
-						openResolvedFile(relativePath);
+						const { action } = candidateSelection;
+						setCandidateSelection(null);
+						runResolvedAction(action, relativePath);
 					}}
 				/>
 			) : null}

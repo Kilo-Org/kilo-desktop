@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 
 import {
 	definePlugin,
+	KernelClipboard,
 	KernelDataCollection,
 	KernelError,
 	KernelTelemetrySink,
@@ -130,6 +131,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	const openedObjects: { workSessionId: string; ref: { type: string; id: string } }[] = [];
 	const updates: UpdateInput[] = [];
 	const tracked: TrackedEvent[] = [];
+	const copiedTexts: string[] = [];
 	let files!: DomainObjectProvider<typeof FileWatcher>;
 	let panes!: DomainObjectProvider<typeof Panes>;
 	let workspaces!: DomainObjectProvider<typeof Workspaces>;
@@ -388,6 +390,14 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "test" },
 		methods: { setChoice: () => {} },
 	}));
+	main.kernelSdk.domainObjects.provide(KernelClipboard, () => ({
+		initialState: {},
+		methods: {
+			writeText: ({ text }) => {
+				copiedTexts.push(text);
+			},
+		},
+	}));
 	await main.flush();
 
 	const wrap = (element: ReactNode) => (
@@ -409,6 +419,8 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 		updates,
 		/** Telemetry events sent. */
 		tracked,
+		/** Texts written to `kernel/clipboard`. */
+		copiedTexts,
 		sessionPanes: current,
 		pane: (paneId: string) => current().panes.find((pane) => pane.id === paneId),
 		/** Adds or replaces a pane, as another window or an opener would. */

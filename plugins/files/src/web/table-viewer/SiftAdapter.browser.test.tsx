@@ -261,6 +261,7 @@ describe("Sift adapter (real @nteract/sift)", () => {
 			}),
 			listExternalEditors: async () => ({ editors: [] }),
 			openExternalEditor: async () => ({ opened: true }),
+			revealInFileManager: async () => ({ revealed: true }),
 			write: async () => ({ status: "saved", revision: "b".repeat(64) }),
 			gitStatus: async () => null,
 		};

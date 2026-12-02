@@ -18,7 +18,12 @@
 		"kilo.work-sessions/opener": "optional",
 		"kilo.chat/composer-mention": "optional",
 		"kilo.chat/markdown-extension": "optional",
-		"kilo.shell/theme": "optional"
+		"kilo.shell/theme": "optional",
+		"kernel/os": "optional",
+		"kernel/clipboard": "optional"
+	},
+	"permissions": {
+		"host": ["os", "clipboard"]
 	},
 	"domainObjects": [
 		{

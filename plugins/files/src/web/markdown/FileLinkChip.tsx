@@ -1,14 +1,26 @@
+import { CopyIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 
+import {
+	ContextMenu,
+	ContextMenuContent,
+	ContextMenuGroup,
+	ContextMenuItem,
+	ContextMenuTrigger,
+} from "@kilo-desktop/ui/components/context-menu";
+import { revealInFileManagerLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { MarkdownFileLinkTarget } from "./markdown-file-links.js";
+import { FileManagerIcon } from "../external-editors/ExternalEditorIcons.js";
 import { PierreFileIcon } from "../file-icons/PierreFileIcon.js";
 
 export type FileLinkChipProps = ComponentProps<"a"> & {
 	readonly fileTarget: MarkdownFileLinkTarget;
 	readonly parentSuffix?: string;
 	readonly onOpenFile: (target: MarkdownFileLinkTarget) => void;
+	readonly onRevealInFileManager?: (target: MarkdownFileLinkTarget) => void;
+	readonly onCopyPath?: (target: MarkdownFileLinkTarget) => void;
 };
 
 function basename(path: string): string {
@@ -19,6 +31,8 @@ export function FileLinkChip({
 	fileTarget,
 	parentSuffix,
 	onOpenFile,
+	onRevealInFileManager,
+	onCopyPath,
 	href,
 	onClick,
 	className,
@@ -29,7 +43,7 @@ export function FileLinkChip({
 		? `L${String(fileTarget.line)}${fileTarget.column ? `:C${String(fileTarget.column)}` : ""}`
 		: null;
 
-	return (
+	const anchor = (
 		<a
 			{...props}
 			href={href}
@@ -62,5 +76,36 @@ export function FileLinkChip({
 				{sourcePosition ? ` · ${sourcePosition}` : ""}
 			</span>
 		</a>
+	);
+
+	if (!onRevealInFileManager && !onCopyPath) return anchor;
+
+	return (
+		<ContextMenu>
+			<ContextMenuTrigger render={anchor} />
+			{/* Always mounted: unmounting it mid-close leaves Base UI's menu stuck open on remount. */}
+			<ContextMenuContent>
+				<ContextMenuGroup>
+					{onRevealInFileManager ? (
+						<ContextMenuItem
+							data-qa-id="markdown-file-link-reveal"
+							onClick={() => onRevealInFileManager(fileTarget)}
+						>
+							<FileManagerIcon aria-hidden="true" />
+							{revealInFileManagerLabel()}
+						</ContextMenuItem>
+					) : null}
+					{onCopyPath ? (
+						<ContextMenuItem
+							data-qa-id="markdown-file-link-copy-path"
+							onClick={() => onCopyPath(fileTarget)}
+						>
+							<CopyIcon aria-hidden="true" />
+							Copy Path
+						</ContextMenuItem>
+					) : null}
+				</ContextMenuGroup>
+			</ContextMenuContent>
+		</ContextMenu>
 	);
 }

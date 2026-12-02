@@ -11,6 +11,7 @@ import { vi } from "vitest";
 
 import {
 	definePlugin,
+	KernelOs,
 	type DomainObjectProvider,
 	type KernelLogger,
 	type PluginEntry,
@@ -97,6 +98,7 @@ export interface BootOptions {
 	readonly withoutWorkspaces?: boolean;
 	readonly denyFolders?: boolean;
 	readonly withoutPanes?: boolean;
+	readonly withoutOs?: boolean;
 	readonly vcsStatus?: VcsImplementation["status"];
 	readonly workSessions?: readonly WorkSession[];
 	readonly logger?: KernelLogger;
@@ -256,6 +258,7 @@ export async function bootFilesMain(options: BootOptions = {}) {
 		listAvailable: async () => ["cursor", "vscode"] as const,
 		open: vi.fn(async () => undefined),
 	};
+	const showItemInFolder = vi.fn(async (_input: { path: string }) => undefined);
 	const kernel = createMainKernel({
 		host: createTestHost(),
 		registrations: [
@@ -279,6 +282,17 @@ export async function bootFilesMain(options: BootOptions = {}) {
 		hostServices: (pluginId) => ({ storage: createMemoryStorage(`/data/${pluginId}`) }),
 		...(options.logger ? { logger: options.logger } : {}),
 	});
+	if (!options.withoutOs) {
+		kernel.kernelSdk.domainObjects.provide(KernelOs, () => ({
+			initialState: {},
+			methods: {
+				openExternal: async () => true,
+				showItemInFolder,
+				showLogs: async () => ({ revealed: true }),
+				logFilePath: async () => "/tmp/kilo.log",
+			},
+		}));
+	}
 	kernels.push(kernel);
 	await kernel.start();
 
@@ -307,6 +321,7 @@ export async function bootFilesMain(options: BootOptions = {}) {
 		tool,
 		callTool,
 		editorLauncher,
+		showItemInFolder,
 		opened: workSessions.opened,
 		emitOpened: workSessions.emitOpened,
 		panes: (workSessionId = "s1") => workSessions.panes(workSessionId),

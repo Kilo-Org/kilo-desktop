@@ -77,17 +77,23 @@ export function MarkdownPreview({
 	workspaceDirectory,
 	read,
 	onOpenFile,
+	onRevealInFileManager,
+	onCopyPath,
 }: {
 	readonly contents: string;
 	readonly relativePath: string;
 	readonly workspaceDirectory: string;
 	readonly read: ReadFile;
 	readonly onOpenFile: (relativePath: string) => void;
+	readonly onRevealInFileManager?: (relativePath: string) => void;
+	readonly onCopyPath?: (relativePath: string) => void;
 }) {
 	const fileLinks = createFilesPreviewMarkdownExtension({
 		workspaceDirectory,
 		relativePath,
 		onOpenFile,
+		...(onRevealInFileManager ? { onRevealInFileManager } : {}),
+		...(onCopyPath ? { onCopyPath } : {}),
 	});
 	const extensions = [fileLinks, mermaidExtension];
 	// MarkdownContent rebuilds its component map whenever these identities change,

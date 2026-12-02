@@ -1,4 +1,4 @@
-import { definePlugin, KernelCommand } from "@kilo-desktop/kernel";
+import { definePlugin, KernelClipboard, KernelCommand } from "@kilo-desktop/kernel";
 import { ComposerMention, MarkdownExtension } from "@kilo-desktop/plugin-chat/contracts";
 import { PaneKind, Panes, WorkSessionsWindow } from "@kilo-desktop/plugin-work-sessions/contracts";
 
@@ -45,6 +45,7 @@ export const filesWebEntry = definePlugin({
 				queries: runtime.queries,
 				documents: () => sdk.domainObjects.get(Documents),
 				panes: () => sdk.domainObjects.get(Panes),
+				clipboard: () => sdk.domainObjects.get(KernelClipboard),
 			}),
 		);
 	},

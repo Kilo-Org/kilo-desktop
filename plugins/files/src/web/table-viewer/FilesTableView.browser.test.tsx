@@ -70,6 +70,7 @@ function baseHandlers(read: DocumentMethods["read"]): DocumentMethods {
 		read,
 		listExternalEditors: async () => ({ editors: [] }),
 		openExternalEditor: async () => ({ opened: true }),
+		revealInFileManager: async () => ({ revealed: true }),
 		write: async () => ({ status: "saved", revision: REVISION_B }),
 		gitStatus: async () => null,
 	};

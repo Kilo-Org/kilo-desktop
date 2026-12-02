@@ -2,6 +2,7 @@ import {
 	definePlugin,
 	environmentReady,
 	KernelError,
+	KernelOs,
 	type DomainObjectAccess,
 	type PluginEntry,
 	type PluginSdk,
@@ -119,6 +120,18 @@ export function createFilesMainEntry(options: FilesMainOptions = {}): PluginEntr
 							const targetPath = await service.resolveFilePath(workspaceDirectory, relativePath);
 							await editorLauncher.open(editor, targetPath);
 							return { opened: true as const };
+						},
+						revealInFileManager: async ({ workspaceDirectory, relativePath }) => {
+							const os = ctx.domainObjects.get(KernelOs);
+							if (!os) {
+								throw new KernelError(
+									"UNAVAILABLE",
+									"Showing files in the file manager is unavailable.",
+								);
+							}
+							const targetPath = await service.resolveRevealPath(workspaceDirectory, relativePath);
+							await os.methods.showItemInFolder({ path: targetPath });
+							return { revealed: true as const };
 						},
 					},
 					start() {

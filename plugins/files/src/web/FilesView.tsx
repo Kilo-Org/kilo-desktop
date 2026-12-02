@@ -13,13 +13,14 @@ import { type Editor, type EditorOptions } from "@pierre/diffs/edit";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
-import { KernelTelemetry } from "@kilo-desktop/kernel";
+import { KernelClipboard, KernelTelemetry } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import { Panes, type Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { FindScope } from "@kilo-desktop/ui/components/find-bar";
 import { MediaViewer, type LightboxItem } from "@kilo-desktop/ui/components/media-lightbox";
 import { Toggle } from "@kilo-desktop/ui/components/toggle";
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
+import { toast } from "@kilo-desktop/ui/components/sonner";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
@@ -210,6 +211,7 @@ function FilesViewContent({
 }: FilesViewContentProps) {
 	const documents = useDomainObject(Documents);
 	const panes = useDomainObject(Panes);
+	const clipboard = useDomainObject(KernelClipboard);
 	const telemetry = useDomainObject(KernelTelemetry);
 	const queryClient = useQueryClient();
 	const paneId = pane.id;
@@ -923,7 +925,32 @@ function FilesViewContent({
 										) : (
 											<MarkdownPreview
 												contents={draft}
+												onCopyPath={(linkedPath) => {
+													const targetDir = documentWorkspaceDirectory ?? activeWorkspaceDirectory;
+													if (!targetDir) return;
+													const text = absoluteFilePath(targetDir, linkedPath);
+													const write = clipboard
+														? clipboard.methods.writeText({ text })
+														: globalThis.navigator.clipboard.writeText(text);
+													void write.catch(() => toast.error("Could not copy path."));
+												}}
 												onOpenFile={openFileFromTree}
+												onRevealInFileManager={(linkedPath) => {
+													const targetDir = documentWorkspaceDirectory ?? activeWorkspaceDirectory;
+													if (!documents || !targetDir) return;
+													void documents.methods
+														.revealInFileManager({
+															workspaceDirectory: targetDir,
+															relativePath: linkedPath,
+														})
+														.catch((error: unknown) => {
+															toast.error(
+																error instanceof Error
+																	? error.message
+																	: `Could not reveal ${linkedPath}.`,
+															);
+														});
+												}}
 												read={readForMarkdown}
 												relativePath={selectedPath}
 												workspaceDirectory={documentWorkspaceDirectory ?? activeWorkspaceDirectory}

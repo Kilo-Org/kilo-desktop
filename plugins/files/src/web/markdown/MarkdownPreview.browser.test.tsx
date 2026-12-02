@@ -40,4 +40,28 @@ describe("MarkdownPreview", () => {
 			"Rendering diagram",
 		);
 	});
+
+	it("offers right-click actions to reveal and copy path on relative file links", async () => {
+		const onRevealInFileManager = vi.fn();
+		const onCopyPath = vi.fn();
+		render(
+			<MarkdownPreview
+				contents="Read [the guide](./guide.md)."
+				onCopyPath={onCopyPath}
+				onOpenFile={vi.fn()}
+				onRevealInFileManager={onRevealInFileManager}
+				read={read}
+				relativePath="docs/readme.md"
+				workspaceDirectory="/workspace/project"
+			/>,
+		);
+
+		await page.getByTestId("markdown-file-link").click({ button: "right" });
+		await page.getByTestId("markdown-file-link-reveal").click();
+		expect(onRevealInFileManager).toHaveBeenCalledWith("docs/guide.md");
+
+		await page.getByTestId("markdown-file-link").click({ button: "right" });
+		await page.getByTestId("markdown-file-link-copy-path").click();
+		expect(onCopyPath).toHaveBeenCalledWith("docs/guide.md");
+	});
 });

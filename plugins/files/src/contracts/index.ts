@@ -76,6 +76,7 @@ export const Documents = defineDomainObject({
 			openExternalEditorInputSchema,
 			z.object({ opened: z.literal(true) }),
 		),
+		revealInFileManager: method(fileInputSchema, z.object({ revealed: z.literal(true) })),
 	},
 });
 

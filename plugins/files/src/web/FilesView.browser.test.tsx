@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import type { FileChange } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	fileManagerName,
+	revealInFileManagerLabel,
+} from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
 import { FILE_OBJECT_TYPE } from "../contracts/panes.js";
 import {
@@ -140,6 +144,7 @@ const handlers = (): DocumentMethods => ({
 	}),
 	listExternalEditors: async () => ({ editors: ["cursor", "vscode"] }),
 	openExternalEditor: async () => ({ opened: true }),
+	revealInFileManager: async () => ({ revealed: true }),
 	write: async () => ({ status: "saved", revision: "b".repeat(64) }),
 	gitStatus: async () => null,
 });
@@ -1357,19 +1362,79 @@ describe("FilesView", () => {
 			.toHaveAttribute("aria-label", "Open file in VS Code");
 	});
 
-	it("explains when no external editors are installed", async () => {
+	it("falls back to the file manager option when no external editors are installed", async () => {
+		const revealInFileManager = vi.fn<DocumentMethods["revealInFileManager"]>(async () => ({
+			revealed: true,
+		}));
 		await renderView(
 			{
 				...handlers(),
 				listExternalEditors: async () => ({ editors: [] }),
+				revealInFileManager,
 			},
 			filePane("src/index.ts"),
 		);
-		await expect.element(page.getByTestId("files-open-external-editor")).toBeDisabled();
+		const primaryButton = page.getByTestId("files-open-external-editor");
+		await expect.element(primaryButton).toBeEnabled();
+		await expect.element(primaryButton).toHaveAttribute("aria-label", revealInFileManagerLabel());
+
+		await primaryButton.click();
+		await vi.waitFor(() =>
+			expect(revealInFileManager).toHaveBeenCalledWith({
+				workspaceDirectory: "/workspace",
+				relativePath: "src/index.ts",
+			}),
+		);
 
 		await page.getByTestId("files-external-editor-menu").click();
+		await expect
+			.element(page.getByTestId("files-reveal-in-file-manager"))
+			.toHaveTextContent(fileManagerName());
+		expect(document.querySelector('[data-slot="dropdown-menu-separator"]')).toBeNull();
+		expect(document.body.textContent).not.toContain("No installed editors found");
+	});
 
-		await expect.element(page.getByText("No installed editors found")).toBeVisible();
+	it("shows the file manager as an option alongside external editors and remembers it when chosen", async () => {
+		const revealInFileManager = vi.fn<DocumentMethods["revealInFileManager"]>(async () => ({
+			revealed: true,
+		}));
+		await renderView({ ...handlers(), revealInFileManager }, filePane("src/index.ts"));
+
+		await page.getByTestId("files-external-editor-menu").click();
+		const revealItem = page.getByTestId("files-reveal-in-file-manager");
+		await expect.element(revealItem).toHaveTextContent(fileManagerName());
+		expect(document.querySelector('[data-slot="dropdown-menu-separator"]')).toBeNull();
+		await revealItem.click();
+
+		await vi.waitFor(() =>
+			expect(revealInFileManager).toHaveBeenCalledWith({
+				workspaceDirectory: "/workspace",
+				relativePath: "src/index.ts",
+			}),
+		);
+		expect(localStorage.getItem("files.preferredExternalEditor")).toBe("file-manager");
+		await expect
+			.element(page.getByTestId("files-open-external-editor"))
+			.toHaveAttribute("aria-label", revealInFileManagerLabel());
+	});
+
+	it("surfaces file manager reveal failures", async () => {
+		await renderView(
+			{
+				...handlers(),
+				revealInFileManager: async () => {
+					throw new Error("Could not open Finder");
+				},
+			},
+			filePane("src/index.ts"),
+		);
+
+		await page.getByTestId("files-external-editor-menu").click();
+		await page.getByTestId("files-reveal-in-file-manager").click();
+
+		await expect
+			.element(page.getByTestId("files-external-editor-error"))
+			.toHaveTextContent("Could not open Finder");
 	});
 
 	it("surfaces external editor discovery failures", async () => {

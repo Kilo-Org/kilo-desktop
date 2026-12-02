@@ -387,6 +387,27 @@ export class FilesService {
 		return this.fileTarget(workspaceDirectory, relativePath);
 	}
 
+	async resolveRevealPath(workspaceDirectory: string, relativePath: string): Promise<string> {
+		const normalized = relativePath.replace(/[\\/]+$/u, "");
+		if (!validRelativePath(normalized)) {
+			throw new KernelError("VALIDATION", "File path must stay within the workspace.");
+		}
+		const root = await this.authorizedRoot(workspaceDirectory);
+		try {
+			const target = await realpath(path.resolve(root, ...normalized.split(/[\\/]+/u)));
+			if (!inside(root, target)) {
+				throw new KernelError("VALIDATION", "File path escapes the workspace.");
+			}
+			const metadata = await stat(target);
+			if (!metadata.isFile() && !metadata.isDirectory()) {
+				throw new KernelError("VALIDATION", "Path does not identify a file or folder.");
+			}
+			return target;
+		} catch (error) {
+			throw featureErrorForFilesystem(error, "File path is invalid.");
+		}
+	}
+
 	async write(
 		workspaceDirectory: string,
 		relativePath: string,

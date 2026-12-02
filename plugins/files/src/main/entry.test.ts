@@ -110,6 +110,45 @@ describe("kilo.files' documents in main", () => {
 			}),
 		).rejects.toMatchObject({ code: "VALIDATION" });
 	});
+
+	it("reveals workspace files and folders in the OS file manager and degrades without kernel/os", async () => {
+		const { documents, workspace, showItemInFolder } = await boot();
+
+		await expect(
+			documents.methods.revealInFileManager({
+				workspaceDirectory: workspace,
+				relativePath: "hello.txt",
+			}),
+		).resolves.toEqual({ revealed: true });
+		expect(showItemInFolder).toHaveBeenCalledWith(
+			{ path: path.join(workspace, "hello.txt") },
+			expect.anything(),
+		);
+		await expect(
+			documents.methods.revealInFileManager({
+				workspaceDirectory: workspace,
+				relativePath: "src/",
+			}),
+		).resolves.toEqual({ revealed: true });
+		expect(showItemInFolder).toHaveBeenCalledWith(
+			{ path: path.join(workspace, "src") },
+			expect.anything(),
+		);
+		await expect(
+			documents.methods.revealInFileManager({
+				workspaceDirectory: workspace,
+				relativePath: "../outside.txt",
+			}),
+		).rejects.toMatchObject({ code: "VALIDATION" });
+
+		const withoutOs = await boot({ withoutOs: true });
+		await expect(
+			withoutOs.documents.methods.revealInFileManager({
+				workspaceDirectory: withoutOs.workspace,
+				relativePath: "hello.txt",
+			}),
+		).rejects.toMatchObject({ code: "UNAVAILABLE" });
+	});
 });
 
 describe("git status decorations through kilo.work-sessions/vcs", () => {

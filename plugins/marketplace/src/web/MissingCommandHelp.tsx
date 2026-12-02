@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-	ArrowLeftIcon,
 	CheckIcon,
 	CircleAlertIcon,
 	CopyIcon,
@@ -22,11 +21,16 @@ import {
 import { fixMissingCommandPrompt, installAdvice, missingCommandMessage } from "./mcp-commands";
 import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Button, buttonVariants } from "@kilo-desktop/ui/components/button";
-import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
 import {
-	SettingsPageHeader,
-	useSettingsBreadcrumbs,
-} from "@kilo-desktop/ui/components/settings-page-header";
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@kilo-desktop/ui/components/dialog";
+import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
 const COPIED_FEEDBACK_MS = 2000;
@@ -42,7 +46,7 @@ export function useMissingCommand(command: string | undefined): MissingMcpComman
 }
 
 /**
- * Install-view warning for a method whose launch command is missing:
+ * Install-dialog warning for a method whose launch command is missing:
  * copyable install commands for this OS, the runtime's installation guide, and
  * a Fix-in-chat draft when kilo.chat is loaded. Nothing runs without the user.
  */
@@ -51,7 +55,7 @@ export function MissingCommandAlert({
 	onFixInChat,
 }: {
 	missing: MissingMcpCommand;
-	/** Runs before the chat opens, e.g. to close the view that would otherwise cover it. */
+	/** Runs before the chat opens, e.g. to close the dialog that would otherwise cover it. */
 	onFixInChat: () => void;
 }) {
 	return (
@@ -70,74 +74,51 @@ export function MissingCommandAlert({
 }
 
 /**
- * "Fix" trigger for an installed MCP location whose launch command is missing.
+ * "Fix" action for an installed MCP location whose launch command is missing.
+ * Keeps the location row to one line by moving the instructions into a dialog.
  */
-export function MissingCommandFixButton({ qaId, onClick }: { qaId: string; onClick: () => void }) {
-	return (
-		<Button
-			type="button"
-			variant="destructive"
-			size="xs"
-			className="shrink-0"
-			onClick={onClick}
-			data-qa-id={qaId}
-		>
-			<WrenchIcon data-icon="inline-start" aria-hidden />
-			Fix
-		</Button>
-	);
-}
-
-/**
- * Settings → Agent Behavior → Fix <command>: a drill-down page explaining how
- * to install a missing MCP launch command, instead of a dialog over Settings.
- */
-export function MissingCommandView({ command, onBack }: { command: string; onBack: () => void }) {
+export function MissingCommandFix({ command, qaId }: { command: string; qaId: string }) {
 	const installCommands = useMissingCommand(command)?.installCommands ?? [];
-	useSettingsBreadcrumbs([{ label: `Fix ${command}` }], { onSectionSelect: onBack });
+	const [open, setOpen] = useState(false);
 
 	return (
-		<div className="flex min-w-0 flex-col gap-6" data-qa-id="marketplace-missing-command-page">
-			<SettingsPageHeader
-				title={`${command} was not found`}
-				description={`Kilo Desktop needs ${command} to start this MCP server. ${installAdvice(command)}`}
-				leading={
-					<Tooltip>
-						<TooltipTrigger
-							render={
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon-sm"
-									aria-label="Back to Agent Behavior"
-									onClick={onBack}
-									className="-mx-1.5 -my-0.5"
-									data-qa-id="marketplace-missing-command-back"
-								/>
-							}
-						>
-							<ArrowLeftIcon />
-						</TooltipTrigger>
-						<TooltipContent>Back to Agent Behavior</TooltipContent>
-					</Tooltip>
-				}
-			/>
-
-			<div className="border-border bg-card flex min-w-0 flex-col gap-4 rounded-lg border p-4">
-				{installCommands.length > 0 ? (
-					<div className="grid min-w-0 gap-2">
-						<p className="text-muted-foreground text-sm">Run this in a terminal:</p>
-						<InstallCommandList commands={installCommands} />
-					</div>
-				) : null}
-				<div className="flex flex-wrap items-center justify-end gap-2">
-					<Button type="button" variant="outline" onClick={onBack}>
-						Close
-					</Button>
-					<MissingCommandActions command={command} size="default" onFixInChat={onBack} />
-				</div>
-			</div>
-		</div>
+		<>
+			<Button
+				type="button"
+				variant="destructive"
+				size="xs"
+				className="shrink-0"
+				onClick={() => setOpen(true)}
+				data-qa-id={qaId}
+			>
+				<WrenchIcon data-icon="inline-start" aria-hidden />
+				Fix
+			</Button>
+			<Dialog open={open} onOpenChange={setOpen}>
+				<DialogContent className="sm:max-w-lg">
+					<DialogHeader>
+						<DialogTitle>{command} was not found</DialogTitle>
+						<DialogDescription>
+							Kilo Desktop needs {command} to start this MCP server. {installAdvice(command)}
+						</DialogDescription>
+					</DialogHeader>
+					{installCommands.length > 0 ? (
+						<div className="grid min-w-0 gap-2">
+							<p className="text-muted-foreground text-sm">Run this in a terminal:</p>
+							<InstallCommandList commands={installCommands} />
+						</div>
+					) : null}
+					<DialogFooter>
+						<DialogClose render={<Button variant="outline" />}>Close</DialogClose>
+						<MissingCommandActions
+							command={command}
+							size="default"
+							onFixInChat={() => setOpen(false)}
+						/>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+		</>
 	);
 }
 

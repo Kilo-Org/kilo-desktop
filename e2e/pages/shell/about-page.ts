@@ -11,6 +11,7 @@ import {
 	getLocatorByTestId,
 	getText,
 } from "@anaconda/playwright-utils";
+import { getPage } from "@anaconda/playwright-utils/page-utils";
 import { expect } from "@playwright/test";
 import type { ElectronApplication } from "playwright";
 
@@ -81,9 +82,8 @@ export class AboutPage {
 	private readonly showChromiumNoticesButton = () =>
 		getLocatorByTestId("about-show-chromium-notices");
 	private readonly legalDocument = () => getLocatorByTestId("legal-document");
-	private readonly legalDocumentTitle = () => getLocatorByTestId("settings-section-heading");
+	private readonly legalDocumentTitle = () => this.legalDocument().getByRole("heading");
 	private readonly legalDocumentText = () => getLocatorByTestId("legal-document-text");
-	private readonly sectionBreadcrumb = () => getLocatorByTestId("settings-breadcrumb-section");
 
 	/** Update state, the log path, and the Kilo config row each render a skeleton until they load. */
 	async waitForAboutSettled(): Promise<void> {
@@ -371,21 +371,14 @@ export class AboutPage {
 	}
 
 	private async verifyLegalDocument(title: string, text: RegExp): Promise<void> {
-		await expectElementToBeVisible(
-			this.legalDocument(),
-			`The ${title} drill-down page should open`,
-		);
 		await expectElementToHaveText(this.legalDocumentTitle(), title, {
 			message: `The legal document viewer should be titled ${title}`,
 		});
 		await expectElementToHaveText(this.legalDocumentText(), text, {
 			message: `${title} should be the document the packaged app ships`,
 		});
-		await click(this.sectionBreadcrumb());
-		await expectElementToBeHidden(
-			this.legalDocument(),
-			"The viewer should return to About via the breadcrumb",
-		);
+		await getPage().keyboard.press("Escape");
+		await expectElementToBeHidden(this.legalDocument(), "The viewer should close on Escape");
 	}
 
 	async clickShowKiloConfig(): Promise<void> {

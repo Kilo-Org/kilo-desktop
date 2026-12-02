@@ -9,6 +9,7 @@ import { ProviderApiKeyForm } from "./ProviderConnectDialog";
  * replaces it.
  */
 export function ProviderApiKeyEditor({
+	provider,
 	pending,
 	error,
 	onCancel,
@@ -22,6 +23,8 @@ export function ProviderApiKeyEditor({
 }) {
 	return (
 		<ProviderApiKeyForm
+			layout="inline"
+			title={`Edit ${provider.name}`}
 			description="Replace the stored API key."
 			placeholder="Enter a new API key"
 			pending={pending}

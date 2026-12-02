@@ -2,6 +2,14 @@ import { useEffect, useEffectEvent, useRef, useState, type DragEvent, type FormE
 
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@kilo-desktop/ui/components/dialog";
+import {
 	Empty,
 	EmptyContent,
 	EmptyDescription,
@@ -18,15 +26,10 @@ import {
 	ItemMedia,
 	ItemTitle,
 } from "@kilo-desktop/ui/components/item";
-import {
-	SettingsPageHeader,
-	useSettingsBreadcrumbs,
-} from "@kilo-desktop/ui/components/settings-page-header";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
-import { ArrowLeftIcon, FileUpIcon, XIcon } from "lucide-react";
+import { FileUpIcon, XIcon } from "lucide-react";
 
 import type {
 	CondaEnvsPickFileResult,
@@ -97,16 +100,11 @@ function YamlLine({ line }: { line: string }) {
 }
 
 interface ImportEnvironmentDialogProps {
-	open?: boolean;
+	open: boolean;
 	onClose: () => void;
 }
 
-export function ImportEnvironmentDialog({ open = true, onClose }: ImportEnvironmentDialogProps) {
-	if (!open) return null;
-	return <ImportEnvironmentView onClose={onClose} />;
-}
-
-function ImportEnvironmentView({ onClose }: { onClose: () => void }) {
+export function ImportEnvironmentDialog({ open, onClose }: ImportEnvironmentDialogProps) {
 	const conda = useConda();
 	const pathForFile = usePathForFile();
 	const [filePath, setFilePath] = useState<string | null>(null);
@@ -294,13 +292,12 @@ function ImportEnvironmentView({ onClose }: { onClose: () => void }) {
 		onClose();
 	}
 
-	function handleClose() {
-		if (mutation.isPending) return;
-		resetForm();
-		onClose();
+	function handleOpenChange(nextOpen: boolean) {
+		if (!nextOpen) {
+			resetForm();
+			onClose();
+		}
 	}
-
-	useSettingsBreadcrumbs([{ label: "Import from file" }], { onSectionSelect: handleClose });
 
 	function clearFile() {
 		setFilePath(null);
@@ -310,154 +307,138 @@ function ImportEnvironmentView({ onClose }: { onClose: () => void }) {
 	}
 
 	return (
-		<div className="flex min-w-0 flex-col gap-6" data-qa-id="environments-import-page">
-			<SettingsPageHeader
-				title="Import from file"
-				description="Create an environment from a YAML environment file (.yml or .yaml)."
-				leading={
-					<Tooltip>
-						<TooltipTrigger
-							render={
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon-sm"
-									aria-label="Back to Conda Environments"
-									disabled={mutation.isPending}
-									onClick={handleClose}
-									className="-mx-1.5 -my-0.5"
-									data-qa-id="environments-import-back"
-								/>
-							}
-						>
-							<ArrowLeftIcon />
-						</TooltipTrigger>
-						<TooltipContent>Back to Conda Environments</TooltipContent>
-					</Tooltip>
-				}
-			/>
-
-			<form
-				onSubmit={handleSubmit}
-				className="border-border bg-card flex min-w-0 flex-col gap-4 rounded-lg border p-4"
+		<Dialog open={open} onOpenChange={handleOpenChange}>
+			<DialogContent
+				data-qa-id="environments-import-dialog"
+				className="max-h-[min(48rem,calc(100dvh-4rem))] grid-rows-[auto_minmax(0,1fr)] sm:max-w-2xl"
 			>
-				{filePath ? (
-					<Item variant="outline" size="sm" data-qa-id="environments-import-file-display">
-						<ItemMedia variant="icon">
-							<FileUpIcon aria-hidden="true" />
-						</ItemMedia>
-						<ItemContent className="min-w-0">
-							<ItemTitle className="truncate" title={filePath}>
-								{fileName}
-							</ItemTitle>
-						</ItemContent>
-						<ItemActions>
+				<DialogHeader>
+					<DialogTitle>Import from file</DialogTitle>
+					<DialogDescription>
+						Create an environment from a YAML environment file (.yml or .yaml).
+					</DialogDescription>
+				</DialogHeader>
+				<form onSubmit={handleSubmit} className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto] gap-4">
+					<div className="scroll-fade-y -mx-4 flex min-h-0 flex-col gap-4 overflow-y-auto px-4">
+						{filePath ? (
+							<Item variant="outline" size="sm" data-qa-id="environments-import-file-display">
+								<ItemMedia variant="icon">
+									<FileUpIcon aria-hidden="true" />
+								</ItemMedia>
+								<ItemContent className="min-w-0">
+									<ItemTitle className="truncate" title={filePath}>
+										{fileName}
+									</ItemTitle>
+								</ItemContent>
+								<ItemActions>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon-sm"
+										onClick={clearFile}
+										aria-label="Remove file"
+										disabled={mutation.isPending}
+									>
+										<XIcon />
+									</Button>
+								</ItemActions>
+							</Item>
+						) : (
+							<Empty
+								className={cn("border", isDragging && "border-primary-ink")}
+								data-dragging={isDragging || undefined}
+								onDragOver={(e) => {
+									e.preventDefault();
+									setIsDragging(true);
+								}}
+								onDragLeave={() => setIsDragging(false)}
+								onDrop={handleDrop}
+								data-qa-id="environments-import-dropzone"
+							>
+								<EmptyHeader>
+									<EmptyMedia variant="icon">
+										<FileUpIcon aria-hidden="true" />
+									</EmptyMedia>
+									<EmptyTitle>Drop an environment file here</EmptyTitle>
+									<EmptyDescription>Accepts .yml and .yaml files.</EmptyDescription>
+								</EmptyHeader>
+								<EmptyContent>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										onClick={handleBrowse}
+										data-qa-id="environments-import-browse"
+									>
+										Browse
+									</Button>
+								</EmptyContent>
+							</Empty>
+						)}
+
+						<Field>
+							<FieldLabel htmlFor="environments-import-name">Name override</FieldLabel>
+							<Input
+								id="environments-import-name"
+								value={name}
+								onChange={(e) => setName(e.target.value)}
+								placeholder="From file"
+								data-qa-id="environments-import-name"
+							/>
+							<FieldDescription>
+								Optional. Replaces the environment name declared in the file.
+							</FieldDescription>
+						</Field>
+
+						{filePath && fileContent && (
+							<div
+								className="border-border bg-muted/50 min-h-0 shrink-0 overflow-auto rounded-lg border"
+								data-qa-id="environments-import-file-preview"
+							>
+								<pre className="p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+									{fileContent.split("\n").map((line, i) => (
+										// Read-only preview lines are stateless and never reorder; duplicates make text keys collide.
+										// react-doctor-disable-next-line react-doctor/no-array-index-as-key
+										<YamlLine key={i} line={line} />
+									))}
+								</pre>
+							</div>
+						)}
+
+						{validationError ? <FieldError>{validationError}</FieldError> : null}
+					</div>
+
+					<DialogFooter className="sm:items-center">
+						{mutation.isPending ? (
 							<Button
 								type="button"
 								variant="ghost"
-								size="icon-sm"
-								onClick={clearFile}
-								aria-label="Remove file"
-								disabled={mutation.isPending}
+								className="sm:mr-auto"
+								onClick={handleRunInBackground}
+								data-qa-id="environments-import-background"
 							>
-								<XIcon />
+								Run in background
 							</Button>
-						</ItemActions>
-					</Item>
-				) : (
-					<Empty
-						className={cn("border", isDragging && "border-primary-ink")}
-						data-dragging={isDragging || undefined}
-						onDragOver={(e) => {
-							e.preventDefault();
-							setIsDragging(true);
-						}}
-						onDragLeave={() => setIsDragging(false)}
-						onDrop={handleDrop}
-						data-qa-id="environments-import-dropzone"
-					>
-						<EmptyHeader>
-							<EmptyMedia variant="icon">
-								<FileUpIcon aria-hidden="true" />
-							</EmptyMedia>
-							<EmptyTitle>Drop an environment file here</EmptyTitle>
-							<EmptyDescription>Accepts .yml and .yaml files.</EmptyDescription>
-						</EmptyHeader>
-						<EmptyContent>
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								onClick={handleBrowse}
-								data-qa-id="environments-import-browse"
-							>
-								Browse
-							</Button>
-						</EmptyContent>
-					</Empty>
-				)}
-
-				<Field>
-					<FieldLabel htmlFor="environments-import-name">Name override</FieldLabel>
-					<Input
-						id="environments-import-name"
-						value={name}
-						onChange={(e) => setName(e.target.value)}
-						placeholder="From file"
-						data-qa-id="environments-import-name"
-					/>
-					<FieldDescription>
-						Optional. Replaces the environment name declared in the file.
-					</FieldDescription>
-				</Field>
-
-				{filePath && fileContent && (
-					<div
-						className="border-border bg-muted/50 max-h-72 overflow-auto rounded-lg border"
-						data-qa-id="environments-import-file-preview"
-					>
-						<pre className="p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
-							{fileContent.split("\n").map((line, i) => (
-								// Read-only preview lines are stateless and never reorder; duplicates make text keys collide.
-								// react-doctor-disable-next-line react-doctor/no-array-index-as-key
-								<YamlLine key={i} line={line} />
-							))}
-						</pre>
-					</div>
-				)}
-
-				{validationError ? <FieldError>{validationError}</FieldError> : null}
-
-				<div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-					{mutation.isPending ? (
+						) : null}
 						<Button
 							type="button"
-							variant="ghost"
-							className="mr-auto"
-							onClick={handleRunInBackground}
-							data-qa-id="environments-import-background"
+							variant="outline"
+							onClick={() => handleOpenChange(false)}
+							disabled={mutation.isPending}
 						>
-							Run in background
+							Cancel
 						</Button>
-					) : null}
-					<Button
-						type="button"
-						variant="outline"
-						onClick={handleClose}
-						disabled={mutation.isPending}
-					>
-						Cancel
-					</Button>
-					<Button
-						type="submit"
-						disabled={mutation.isPending || !filePath || !stagedHandle}
-						data-qa-id="environments-import-submit"
-					>
-						{mutation.isPending ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
-						{mutation.isPending ? "Importing…" : "Import"}
-					</Button>
-				</div>
-			</form>
-		</div>
+						<Button
+							type="submit"
+							disabled={mutation.isPending || !filePath || !stagedHandle}
+							data-qa-id="environments-import-submit"
+						>
+							{mutation.isPending ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
+							{mutation.isPending ? "Importing…" : "Import"}
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
 	);
 }

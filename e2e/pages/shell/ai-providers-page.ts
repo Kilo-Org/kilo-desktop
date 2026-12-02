@@ -1,6 +1,7 @@
 import {
 	click,
 	getLocatorCount,
+	pressPageKeyboard,
 	expectElementToBeHidden,
 	expectElementToBeVisible,
 	getLocatorByTestId,
@@ -25,12 +26,11 @@ export class AiProvidersPage {
 	private readonly catalogError = () => getLocatorByTestId("kilo-providers-error");
 	private readonly kiloCard = () => getLocatorByTestId("kilo-providers-row-kilo");
 	private readonly addProvider = () => getLocatorByTestId("kilo-providers-add-provider");
-	private readonly addPage = () => getLocatorByTestId("kilo-providers-add-page");
-	private readonly sectionBreadcrumb = () => getLocatorByTestId("settings-breadcrumb-section");
+	private readonly addDialog = () => getLocatorByTestId("kilo-providers-add-dialog");
 	// Catalog choices; the custom-provider entry shares the prefix.
 	private readonly catalogChoices = () =>
-		this.addPage().locator(
-			'[data-qa-id^="kilo-providers-add-"]:not([data-qa-id="kilo-providers-add-custom"]):not([data-qa-id="kilo-providers-add-back"])',
+		this.addDialog().locator(
+			'[data-qa-id^="kilo-providers-add-"]:not([data-qa-id="kilo-providers-add-custom"])',
 		);
 	private readonly login = () => getLocatorByTestId("kilo-account-login");
 	private readonly logout = () => getLocatorByTestId("kilo-account-logout");
@@ -92,15 +92,12 @@ export class AiProvidersPage {
 		await this.verifyLoaded();
 		await this.verifyCatalogLoaded(timeoutMs);
 		await click(this.addProvider());
-		await expectElementToBeVisible(
-			this.addPage(),
-			"Add AI Provider should open its drill-down page",
-		);
+		await expectElementToBeVisible(this.addDialog(), "Add AI Provider should open its dialog");
 		const count = await getLocatorCount(this.catalogChoices());
 		if (count === 0) throw new Error("Add AI Provider should list the AI providers to connect");
-		await click(this.sectionBreadcrumb());
-		await expectElementToBeHidden(this.addPage(), {
-			message: "The Add AI Provider view should return to AI Providers via the breadcrumb",
+		await pressPageKeyboard("Escape");
+		await expectElementToBeHidden(this.addDialog(), {
+			message: "The Add AI Provider dialog should close on Escape",
 		});
 	}
 }

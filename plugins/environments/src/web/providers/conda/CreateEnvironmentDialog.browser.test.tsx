@@ -116,7 +116,7 @@ describe("CreateEnvironmentDialog (modal)", () => {
 		const { baseElement } = await renderDialog();
 		const screen = page.elementLocator(baseElement);
 
-		await expect.element(screen.getByTestId("environments-create-page")).toBeVisible();
+		await expect.element(screen.getByTestId("environments-create-dialog")).toBeVisible();
 		// As the first test in the file this one absorbs browser and module warm-up,
 		// which outran the default matcher window on CI even though the grid renders
 		// fine, hence the explicit timeout.
@@ -295,7 +295,7 @@ describe("CreateEnvironmentDialog (modal)", () => {
 
 		const success = screen.getByTestId("environments-create-success");
 		await expect.element(success).toHaveTextContent("myenv was created.");
-		await expect.element(screen.getByTestId("environments-create-page")).toBeVisible();
+		await expect.element(screen.getByTestId("environments-create-dialog")).toBeVisible();
 		// Form state is preserved so the user can review what was created...
 		await expect.element(screen.getByTestId("environments-create-name")).toHaveValue("myenv");
 		// ...but the re-run check now finds the env, so it can't be submitted twice.

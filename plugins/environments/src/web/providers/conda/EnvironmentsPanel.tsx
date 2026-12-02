@@ -116,17 +116,19 @@ type DialogState =
 export function EnvironmentsPanel() {
 	const [installRequest, dismissInstallRequest] = usePackageInstallLink();
 	const [, setSelectedPrefix] = useSelectedEnvironment();
-	if (installRequest) {
-		return (
-			<PackageInstallRequestDialog
-				key={installRequest.id}
-				request={installRequest}
-				onDone={dismissInstallRequest}
-				onOpenEnvironment={setSelectedPrefix}
-			/>
-		);
-	}
-	return <EnvironmentsPanelContent />;
+	return (
+		<>
+			<EnvironmentsPanelContent />
+			{installRequest ? (
+				<PackageInstallRequestDialog
+					key={installRequest.id}
+					request={installRequest}
+					onDone={dismissInstallRequest}
+					onOpenEnvironment={setSelectedPrefix}
+				/>
+			) : null}
+		</>
+	);
 }
 
 function EnvironmentsPanelContent() {
@@ -166,18 +168,6 @@ function EnvironmentsPanelContent() {
 
 	if (selectedPrefix && envs.isPending) {
 		return <EnvironmentDetailLoading prefix={selectedPrefix} onBack={goBack} />;
-	}
-
-	if (dialog.kind === "create") {
-		return <CreateEnvironmentDialog onClose={closeDialog} />;
-	}
-
-	if (dialog.kind === "import") {
-		return <ImportEnvironmentDialog onClose={closeDialog} />;
-	}
-
-	if (dialog.kind === "clone") {
-		return <CloneEnvironmentDialog env={dialog.env} onClose={closeDialog} />;
 	}
 
 	return (
@@ -248,6 +238,11 @@ function EnvironmentsPanelContent() {
 				)}
 			</div>
 
+			<CreateEnvironmentDialog open={dialog.kind === "create"} onClose={closeDialog} />
+			<ImportEnvironmentDialog open={dialog.kind === "import"} onClose={closeDialog} />
+			{dialog.kind === "clone" && (
+				<CloneEnvironmentDialog env={dialog.env} open onClose={closeDialog} />
+			)}
 			{dialog.kind === "delete" && (
 				<DeleteEnvironmentDialog env={dialog.env} open onClose={closeDialog} />
 			)}

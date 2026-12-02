@@ -3,28 +3,24 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "@kilo-desktop/ui/components/alert";
 import { Button } from "@kilo-desktop/ui/components/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@kilo-desktop/ui/components/dialog";
 import { FieldError } from "@kilo-desktop/ui/components/field";
 import {
 	InputGroup,
 	InputGroupAddon,
 	InputGroupInput,
 } from "@kilo-desktop/ui/components/input-group";
-import {
-	SettingsPageHeader,
-	useSettingsBreadcrumbs,
-} from "@kilo-desktop/ui/components/settings-page-header";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
-import {
-	ArrowLeftIcon,
-	BoxIcon,
-	PlusIcon,
-	SearchIcon,
-	SearchXIcon,
-	ShieldAlertIcon,
-} from "lucide-react";
+import { BoxIcon, PlusIcon, SearchIcon, SearchXIcon, ShieldAlertIcon } from "lucide-react";
 
 import { parseEnvironmentsErrorMessage } from "../../../contracts/common";
 import type { CondaEnv } from "../../../contracts/providers/conda";
@@ -158,135 +154,51 @@ export function PackageInstallRequestDialog({
 				: "checking";
 
 	return (
-		<InstallLinkPage
-			request={request}
-			step={step}
-			resolutionError={resolution.error}
-			exact={answer?.exact ?? true}
-			adding={addChannel.isPending}
-			addError={addChannel.error}
-			onRetry={() => void resolution.refetch()}
-			onInstallOnce={() => setChannelChoice("once")}
-			onAddAndInstall={() =>
-				addChannel.mutate({ channel: channel! }, { onSuccess: () => setChannelChoice("added") })
-			}
-			onChooseEnvironment={(env) => setStage({ kind: "add-packages", env, preset: preset() })}
-			onChooseNew={(name) => setStage({ kind: "create", preset: preset(), name })}
-			onCancel={onDone}
-		/>
-	);
-}
-
-type InstallStep = "checking" | "check-failed" | "channel" | "target";
-
-function InstallLinkPage({
-	request,
-	step,
-	resolutionError,
-	exact,
-	adding,
-	addError,
-	onRetry,
-	onInstallOnce,
-	onAddAndInstall,
-	onChooseEnvironment,
-	onChooseNew,
-	onCancel,
-}: {
-	request: PackageInstallRequest;
-	step: InstallStep;
-	resolutionError: unknown;
-	exact: boolean;
-	adding: boolean;
-	addError: Error | null;
-	onRetry: () => void;
-	onInstallOnce: () => void;
-	onAddAndInstall: () => void;
-	onChooseEnvironment: (env: CondaEnv) => void;
-	onChooseNew: (name: string) => void;
-	onCancel: () => void;
-}) {
-	useSettingsBreadcrumbs([{ label: `Install ${request.spec}` }], { onSectionSelect: onCancel });
-
-	const title = step === "channel" ? "Channel not configured" : `Install ${request.spec}`;
-
-	const description =
-		step === "channel" ? (
-			<span data-qa-id="environments-install-link-channel-description">
-				<Spec>{request.spec}</Spec> is from <Spec>{request.channel}</Spec>,{" "}
-				{exact
-					? "which is not one of your conda channels."
-					: "which does not match any of your conda channels by name."}
-			</span>
-		) : step === "target" ? (
-			<>
-				{request.channel ? (
-					<>
-						From <Spec>{request.channel}</Spec>.{" "}
-					</>
-				) : null}
-				Install it into a new environment or one you already have.
-			</>
-		) : (
-			<>
-				From <Spec>{request.channel}</Spec>.
-			</>
-		);
-
-	return (
-		<div
-			className="flex min-w-0 flex-col gap-6"
-			data-qa-id="environments-install-link-page"
-			data-step={step}
+		<Dialog
+			open
+			onOpenChange={(open) => {
+				if (!open) onDone();
+			}}
 		>
-			<SettingsPageHeader
-				title={title}
-				description={description}
-				leading={
-					<Tooltip>
-						<TooltipTrigger
-							render={
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon-sm"
-									aria-label="Back to Conda Environments"
-									onClick={onCancel}
-									className="-mx-1.5 -my-0.5"
-									data-qa-id="environments-install-link-back"
-								/>
-							}
-						>
-							<ArrowLeftIcon />
-						</TooltipTrigger>
-						<TooltipContent>Back to Conda Environments</TooltipContent>
-					</Tooltip>
-				}
-			/>
-
-			<div className="border-border bg-card flex min-w-0 flex-col gap-4 rounded-lg border p-4">
+			<DialogContent
+				className="sm:max-w-lg"
+				data-qa-id="environments-install-link-dialog"
+				data-step={step}
+			>
 				{step === "checking" ? (
-					<CheckingStep onCancel={onCancel} />
+					<CheckingStep request={request} onCancel={onDone} />
 				) : step === "check-failed" ? (
-					<CheckFailedStep error={resolutionError} onRetry={onRetry} onCancel={onCancel} />
+					<CheckFailedStep
+						request={request}
+						error={resolution.error}
+						onRetry={() => void resolution.refetch()}
+						onCancel={onDone}
+					/>
 				) : step === "channel" ? (
 					<ChannelStep
-						adding={adding}
-						addError={addError}
-						onInstallOnce={onInstallOnce}
-						onAddAndInstall={onAddAndInstall}
-						onCancel={onCancel}
+						request={request}
+						exact={answer?.exact ?? true}
+						adding={addChannel.isPending}
+						addError={addChannel.error}
+						onInstallOnce={() => setChannelChoice("once")}
+						onAddAndInstall={() =>
+							addChannel.mutate(
+								{ channel: channel! },
+								{ onSuccess: () => setChannelChoice("added") },
+							)
+						}
+						onCancel={onDone}
 					/>
 				) : (
 					<TargetStep
 						request={request}
-						onChooseEnvironment={onChooseEnvironment}
-						onChooseNew={onChooseNew}
-						onCancel={onCancel}
+						onChooseEnvironment={(env) => setStage({ kind: "add-packages", env, preset: preset() })}
+						onChooseNew={(name) => setStage({ kind: "create", preset: preset(), name })}
+						onCancel={onDone}
 					/>
 				)}
-			</div>
-		</div>
+			</DialogContent>
+		</Dialog>
 	);
 }
 
@@ -298,54 +210,87 @@ function Spec({ children }: { children: ReactNode }) {
 	return <code className="text-foreground font-mono">{children}</code>;
 }
 
-function CheckingStep({ onCancel }: { onCancel: () => void }) {
+function InstallTitle({ request }: { request: PackageInstallRequest }) {
+	return (
+		<DialogTitle>
+			Install <Spec>{request.spec}</Spec>
+		</DialogTitle>
+	);
+}
+
+function CheckingStep({
+	request,
+	onCancel,
+}: {
+	request: PackageInstallRequest;
+	onCancel: () => void;
+}) {
 	return (
 		<>
+			<DialogHeader>
+				<InstallTitle request={request} />
+				<DialogDescription>
+					From <Spec>{request.channel}</Spec>.
+				</DialogDescription>
+			</DialogHeader>
 			<p
-				className="text-muted-foreground flex items-center gap-2 text-sm"
+				className="text-muted-foreground flex items-center gap-2"
 				data-qa-id="environments-install-link-checking"
 			>
 				<Spinner aria-hidden="true" />
 				Checking your conda channels… This waits for any conda task already running.
 			</p>
-			<div className="flex justify-end gap-2">
+			<DialogFooter>
 				<CancelButton onClick={onCancel} />
-			</div>
+			</DialogFooter>
 		</>
 	);
 }
 
 function CheckFailedStep({
+	request,
 	error,
 	onRetry,
 	onCancel,
 }: {
+	request: PackageInstallRequest;
 	error: unknown;
 	onRetry: () => void;
 	onCancel: () => void;
 }) {
 	return (
 		<>
+			<DialogHeader>
+				<InstallTitle request={request} />
+				<DialogDescription>
+					From <Spec>{request.channel}</Spec>.
+				</DialogDescription>
+			</DialogHeader>
 			<FieldError data-qa-id="environments-install-link-error">
 				{friendlyEnvironmentsError(error, "Could not check your conda channels.")}
 			</FieldError>
-			<div className="flex justify-end gap-2">
+			<DialogFooter>
 				<CancelButton onClick={onCancel} />
 				<Button type="button" onClick={onRetry} data-qa-id="environments-install-link-retry">
 					Retry
 				</Button>
-			</div>
+			</DialogFooter>
 		</>
 	);
 }
 
 function ChannelStep({
+	request,
+	exact,
 	adding,
 	addError,
 	onInstallOnce,
 	onAddAndInstall,
 	onCancel,
 }: {
+	request: PackageInstallRequest;
+	/** False when an older conda bridge could only compare channel names. */
+	exact: boolean;
 	adding: boolean;
 	addError: Error | null;
 	onInstallOnce: () => void;
@@ -354,6 +299,15 @@ function ChannelStep({
 }) {
 	return (
 		<>
+			<DialogHeader>
+				<DialogTitle>Channel not configured</DialogTitle>
+				<DialogDescription data-qa-id="environments-install-link-channel-description">
+					<Spec>{request.spec}</Spec> is from <Spec>{request.channel}</Spec>,{" "}
+					{exact
+						? "which is not one of your conda channels."
+						: "which does not match any of your conda channels by name."}
+				</DialogDescription>
+			</DialogHeader>
 			<Alert data-qa-id="environments-install-link-channel-warning">
 				<ShieldAlertIcon aria-hidden="true" />
 				<AlertDescription>
@@ -367,7 +321,7 @@ function ChannelStep({
 					{friendlyEnvironmentsError(addError, "Could not add the channel.")}
 				</FieldError>
 			) : null}
-			<div className="flex flex-wrap justify-end gap-2">
+			<DialogFooter>
 				<CancelButton onClick={onCancel} />
 				<Button
 					type="button"
@@ -390,7 +344,7 @@ function ChannelStep({
 				>
 					Install once
 				</Button>
-			</div>
+			</DialogFooter>
 		</>
 	);
 }
@@ -432,6 +386,17 @@ function TargetStep({
 
 	return (
 		<>
+			<DialogHeader>
+				<InstallTitle request={request} />
+				<DialogDescription>
+					{request.channel ? (
+						<>
+							From <Spec>{request.channel}</Spec>.{" "}
+						</>
+					) : null}
+					Install it into a new environment or one you already have.
+				</DialogDescription>
+			</DialogHeader>
 			<div className="border-border hover:bg-muted rounded-lg border transition-colors">
 				<SummaryCard.Row>
 					<SummaryCard.Button
@@ -516,9 +481,9 @@ function TargetStep({
 					))
 				)}
 			</ul>
-			<div className="flex justify-end gap-2">
+			<DialogFooter>
 				<CancelButton onClick={onCancel} />
-			</div>
+			</DialogFooter>
 		</>
 	);
 }

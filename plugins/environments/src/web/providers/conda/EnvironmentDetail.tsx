@@ -246,70 +246,6 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 	const rowUpdateItems = rowUpdatePackage ? toUpgradables([rowUpdatePackage], upgrades) : [];
 	const hasFilters = search.trim() !== "" || showUpgradableOnly;
 
-	if (dialog === "add") {
-		return (
-			<AddPackageDialog
-				env={env}
-				parentLabel={displayName}
-				onBackToList={onBack}
-				onClose={closeDialog}
-			/>
-		);
-	}
-
-	if (dialog === "clone") {
-		return (
-			<CloneEnvironmentDialog
-				env={env}
-				parentLabel={displayName}
-				onBackToList={onBack}
-				onClose={closeDialog}
-			/>
-		);
-	}
-
-	if (dialog === "bulk-update") {
-		return (
-			<UpdateConfirmationDialog
-				env={env}
-				upgradablePackages={selectedForUpdate}
-				parentLabel={displayName}
-				onBackToList={onBack}
-				onClose={closeDialog}
-				onSuccess={clearSelection}
-				onUpdatingChange={bumpUpdating}
-			/>
-		);
-	}
-
-	if (dialog === "update-all") {
-		return (
-			<UpdateConfirmationDialog
-				env={env}
-				upgradablePackages={allUpgradable}
-				parentLabel={displayName}
-				onBackToList={onBack}
-				onClose={closeDialog}
-				onSuccess={clearSelection}
-				onUpdatingChange={bumpUpdating}
-			/>
-		);
-	}
-
-	if (rowUpdatePackage) {
-		return (
-			<UpdateConfirmationDialog
-				env={env}
-				upgradablePackages={rowUpdateItems}
-				parentLabel={displayName}
-				onBackToList={onBack}
-				onClose={() => setRowUpdatePackage(null)}
-				onSuccess={() => {}}
-				onUpdatingChange={bumpUpdating}
-			/>
-		);
-	}
-
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-6" data-qa-id="environments-conda-detail">
 			<DetailHeading
@@ -561,7 +497,39 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 					onSuccess={clearSelection}
 				/>
 			)}
+			{dialog === "bulk-update" && (
+				<UpdateConfirmationDialog
+					env={env}
+					upgradablePackages={selectedForUpdate}
+					open
+					onClose={closeDialog}
+					onSuccess={clearSelection}
+					onUpdatingChange={bumpUpdating}
+				/>
+			)}
+			{dialog === "update-all" && (
+				<UpdateConfirmationDialog
+					env={env}
+					upgradablePackages={allUpgradable}
+					open
+					onClose={closeDialog}
+					onSuccess={clearSelection}
+					onUpdatingChange={bumpUpdating}
+				/>
+			)}
+			{rowUpdatePackage && (
+				<UpdateConfirmationDialog
+					env={env}
+					upgradablePackages={rowUpdateItems}
+					open
+					onClose={() => setRowUpdatePackage(null)}
+					onSuccess={() => {}}
+					onUpdatingChange={bumpUpdating}
+				/>
+			)}
+			{dialog === "clone" && <CloneEnvironmentDialog env={env} open onClose={closeDialog} />}
 			{dialog === "delete" && <DeleteEnvironmentDialog env={env} open onClose={closeDialog} />}
+			<AddPackageDialog env={env} open={dialog === "add"} onClose={closeDialog} />
 		</div>
 	);
 }

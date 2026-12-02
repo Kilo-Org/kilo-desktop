@@ -130,25 +130,26 @@ describe("ExternalAiAppsSettings", () => {
 		await vi.waitFor(() =>
 			expect(handlers.pair.mock.calls[0]?.[0]).toEqual({ name: "Cursor on this Mac" }),
 		);
-		const tokenPage = screen.getByTestId("external-client-token-page");
-		await expect.element(tokenPage).toBeVisible();
-		expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+		const dialog = screen.getByTestId("external-client-token-dialog");
+		await expect.element(dialog).toBeVisible();
 		await expect
-			.element(tokenPage.getByTestId("external-client-token"))
+			.element(dialog.getByTestId("external-client-token"))
 			.toMatchTextContent(/secret-token-123/);
 		await expect
-			.element(tokenPage.getByTestId("external-client-setup"))
+			.element(dialog.getByTestId("external-client-setup"))
 			.toMatchTextContent(/Transport: Streamable HTTP/);
 		await expect
-			.element(tokenPage.getByTestId("external-client-setup"))
+			.element(dialog.getByTestId("external-client-setup"))
 			.toMatchTextContent(/URL: http:\/\/127\.0\.0\.1:9350\/mcp/);
 		await expect
-			.element(tokenPage.getByTestId("external-client-setup"))
+			.element(dialog.getByTestId("external-client-setup"))
 			.toMatchTextContent(/Authorization: Bearer secret-token-123/);
 
-		await tokenPage.getByTestId("external-client-token-done").click();
+		await dialog.getByTestId("external-client-token-done").click();
 
-		await expect.element(screen.getByTestId("external-client-token-page")).not.toBeInTheDocument();
+		await expect
+			.element(screen.getByTestId("external-client-token-dialog"))
+			.not.toBeInTheDocument();
 		await expect
 			.element(screen.getByTestId("external-ai-apps-clients"))
 			.toMatchTextContent(/Cursor on this Mac/);
@@ -159,16 +160,16 @@ describe("ExternalAiAppsSettings", () => {
 		const { screen } = await renderSettings(initialState({ enabled: true }));
 		await screen.getByTestId("external-ai-apps-client-name").fill("Codex");
 		await screen.getByTestId("external-ai-apps-pair").click();
-		const tokenPage = screen.getByTestId("external-client-token-page");
+		const dialog = screen.getByTestId("external-client-token-dialog");
 
-		await tokenPage.getByTestId("external-client-kind").click();
+		await dialog.getByTestId("external-client-kind").click();
 		await screen.getByRole("option", { name: "Codex" }).click();
 
 		await expect
-			.element(tokenPage.getByTestId("external-client-setup"))
+			.element(dialog.getByTestId("external-client-setup"))
 			.toMatchTextContent(/\[mcp_servers\.kilo-desktop\]/);
 		await expect
-			.element(tokenPage.getByTestId("external-client-setup-description"))
+			.element(dialog.getByTestId("external-client-setup-description"))
 			.toMatchTextContent(/~\/\.codex\/config\.toml/);
 	});
 

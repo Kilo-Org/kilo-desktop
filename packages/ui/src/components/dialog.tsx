@@ -21,10 +21,16 @@ function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
 	return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
 }
 
-function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
+function DialogOverlay({
+	className,
+	// local: keep the scrim on nested dialogs so a modal over another modal dims the parent behind it.
+	forceRender = true,
+	...props
+}: DialogPrimitive.Backdrop.Props) {
 	return (
 		<DialogPrimitive.Backdrop
 			data-slot="dialog-overlay"
+			forceRender={forceRender}
 			className={cn(
 				"fixed inset-0 isolate z-50 bg-black/20 duration-100 dark:bg-black/30 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
 				className,

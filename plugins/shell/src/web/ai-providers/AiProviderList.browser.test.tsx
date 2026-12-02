@@ -216,10 +216,10 @@ async function renderList(
 	return { screen: page, ...core };
 }
 
-async function openCustomPage(screen: typeof page) {
+async function openCustomDialog(screen: typeof page) {
 	await screen.getByTestId("kilo-providers-add-provider").click();
 	await screen.getByTestId("kilo-providers-add-custom").click();
-	await expect.element(screen.getByTestId("kilo-providers-custom-page")).toBeVisible();
+	await expect.element(screen.getByTestId("kilo-providers-custom-dialog")).toBeVisible();
 }
 
 describe("AiProviderList", () => {
@@ -274,20 +274,24 @@ describe("AiProviderList", () => {
 			.not.toBeInTheDocument();
 	});
 
-	it("drills into provider setup inline without opening a dialog over Settings", async () => {
+	it("keeps one dialog shell mounted across provider setup steps", async () => {
 		const { screen } = await renderList();
 		await screen.getByTestId("kilo-providers-add-provider").click();
-		await expect.element(screen.getByTestId("kilo-providers-add-page")).toBeVisible();
-		expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+		await expect.element(screen.getByTestId("kilo-providers-add-dialog")).toBeVisible();
+		const dialog = document.querySelector('[data-slot="dialog-content"]');
+		expect(dialog).not.toBeNull();
+		const dialogWidth = dialog!.getBoundingClientRect().width;
 
 		await screen.getByTestId("kilo-providers-add-anthropic").click();
-		await expect.element(screen.getByTestId("kilo-providers-connect-page")).toBeVisible();
-		expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+		await expect.element(screen.getByTestId("kilo-providers-connect-dialog")).toBeVisible();
+		expect(document.querySelector('[data-slot="dialog-content"]')).toBe(dialog);
 
-		await screen.getByRole("button", { name: "Back", exact: true }).click();
+		await screen.getByRole("button", { name: "Back" }).click();
 		await screen.getByTestId("kilo-providers-add-custom").click();
-		await expect.element(screen.getByTestId("kilo-providers-custom-page")).toBeVisible();
-		expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+		await expect.element(screen.getByTestId("kilo-providers-custom-dialog")).toBeVisible();
+		expect(document.querySelector('[data-slot="dialog-content"]')).toBe(dialog);
+		expect(document.querySelectorAll('[data-slot="dialog-content"]')).toHaveLength(1);
+		expect(dialog!.getBoundingClientRect().width).toBe(dialogWidth);
 	});
 
 	it("lists the popular AI providers to add, then a custom one", async () => {
@@ -296,8 +300,8 @@ describe("AiProviderList", () => {
 			.element(screen.getByTestId("kilo-providers-add-provider"))
 			.toHaveTextContent("Add AI Provider");
 		await screen.getByTestId("kilo-providers-add-provider").click();
-		const addPage = screen.getByTestId("kilo-providers-add-page");
-		await expect.element(addPage.getByRole("heading", { name: "Add AI Provider" })).toBeVisible();
+		const dialog = screen.getByTestId("kilo-providers-add-dialog");
+		await expect.element(dialog.getByRole("heading", { name: "Add AI Provider" })).toBeVisible();
 		await expect
 			.element(screen.getByTestId("kilo-providers-add-progress-label"))
 			.toHaveTextContent("1 of 2");
@@ -316,9 +320,7 @@ describe("AiProviderList", () => {
 		await expect
 			.element(screen.getByTestId("kilo-providers-add-progress-label"))
 			.not.toBeInTheDocument();
-		await expect
-			.element(screen.getByRole("button", { name: "Back", exact: true }))
-			.not.toBeInTheDocument();
+		await expect.element(screen.getByRole("button", { name: "Back" })).not.toBeInTheDocument();
 		await expect.element(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
 	});
 
@@ -342,13 +344,15 @@ describe("AiProviderList", () => {
 				expect.anything(),
 			),
 		);
-		await expect.element(screen.getByTestId("kilo-providers-connect-page")).not.toBeInTheDocument();
+		await expect
+			.element(screen.getByTestId("kilo-providers-connect-dialog"))
+			.not.toBeInTheDocument();
 		await expect
 			.element(screen.getByTestId("kilo-providers-row-anthropic").getByText("API key"))
 			.toBeVisible();
 	});
 
-	it("keeps the connect view open with the reason a key was refused", async () => {
+	it("keeps the connect dialog open with the reason a key was refused", async () => {
 		const { screen, failNext } = await renderList();
 		failNext("connectAiProvider", new KernelError("BUSINESS", "That key was refused."));
 		await screen.getByTestId("kilo-providers-add-provider").click();
@@ -356,10 +360,10 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-api-key").fill("sk-bad");
 		await screen.getByTestId("kilo-providers-connect").click();
 
-		const connectPage = screen.getByTestId("kilo-providers-connect-page");
-		await expect.element(connectPage.getByText("That key was refused.")).toBeVisible();
-		await screen.getByRole("button", { name: "Back", exact: true }).click();
-		await expect.element(screen.getByTestId("kilo-providers-add-page")).toBeVisible();
+		const dialog = screen.getByTestId("kilo-providers-connect-dialog");
+		await expect.element(dialog.getByText("That key was refused.")).toBeVisible();
+		await screen.getByRole("button", { name: "Back" }).click();
+		await expect.element(screen.getByTestId("kilo-providers-add-dialog")).toBeVisible();
 	});
 
 	it("replaces the API key for a connected catalog provider", async () => {
@@ -539,7 +543,7 @@ describe("AiProviderList", () => {
 
 	it("saves a custom provider after validation", async () => {
 		const { screen, methods } = await renderList();
-		await openCustomPage(screen);
+		await openCustomDialog(screen);
 		await screen.getByTestId("kilo-providers-custom-save").click();
 		await expect.element(screen.getByText("Enter a provider name")).toBeVisible();
 
@@ -562,13 +566,15 @@ describe("AiProviderList", () => {
 				expect.anything(),
 			),
 		);
-		await expect.element(screen.getByTestId("kilo-providers-custom-page")).not.toBeInTheDocument();
+		await expect
+			.element(screen.getByTestId("kilo-providers-custom-dialog"))
+			.not.toBeInTheDocument();
 		await expect.element(screen.getByTestId("kilo-providers-row-local-vllm")).toBeVisible();
 	});
 
 	it("saves the API format, reasoning, image support and headers chosen", async () => {
 		const { screen, methods } = await renderList();
-		await openCustomPage(screen);
+		await openCustomDialog(screen);
 		await screen.getByTestId("kilo-providers-custom-name").fill("Claude Proxy");
 		await screen.getByTestId("kilo-providers-custom-url").fill("https://proxy.example.com/v1");
 		await screen.getByTestId("kilo-providers-custom-npm").click();
@@ -597,7 +603,7 @@ describe("AiProviderList", () => {
 
 	it("generates a unique provider id when the provider name is already in use", async () => {
 		const { screen, methods } = await renderList();
-		await openCustomPage(screen);
+		await openCustomDialog(screen);
 		await screen.getByTestId("kilo-providers-custom-name").fill("Anthropic");
 		await screen.getByTestId("kilo-providers-custom-url").fill("https://example.com/v1");
 		await screen.getByTestId("kilo-providers-model-id-input").fill("model");
@@ -612,7 +618,7 @@ describe("AiProviderList", () => {
 
 	it("rejects a half-filled custom header row", async () => {
 		const { screen, methods } = await renderList();
-		await openCustomPage(screen);
+		await openCustomDialog(screen);
 		await screen.getByTestId("kilo-providers-custom-name").fill("Local vLLM");
 		await screen.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:8000/v1");
 		await screen.getByTestId("kilo-providers-model-id-input").fill("qwen");
@@ -625,7 +631,7 @@ describe("AiProviderList", () => {
 
 	it("rejects a duplicated model id from the add row", async () => {
 		const { screen } = await renderList();
-		await openCustomPage(screen);
+		await openCustomDialog(screen);
 		await screen.getByTestId("kilo-providers-model-id-input").fill("duplicate");
 		await screen.getByTestId("kilo-providers-add-model").click();
 		await expect.element(screen.getByTestId("kilo-providers-model-row-0")).toBeVisible();

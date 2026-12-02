@@ -378,7 +378,7 @@ describe("EnvironmentsPanel — header and row actions", () => {
 
 		await userEvent.click(screen.getByTestId("environments-new-menu"));
 		await userEvent.click(screen.getByTestId("environments-create-item"));
-		await expect.element(screen.getByTestId("environments-create-page")).toBeVisible();
+		await expect.element(screen.getByTestId("environments-create-dialog")).toBeVisible();
 	});
 
 	it("opens the Import from file dialog from the New environment menu", async () => {
@@ -387,7 +387,7 @@ describe("EnvironmentsPanel — header and row actions", () => {
 
 		await userEvent.click(screen.getByTestId("environments-new-menu"));
 		await userEvent.click(screen.getByTestId("environments-import-item"));
-		await expect.element(screen.getByTestId("environments-import-page")).toBeVisible();
+		await expect.element(screen.getByTestId("environments-import-dialog")).toBeVisible();
 	});
 
 	it("opens the Clone dialog from the row actions menu", async () => {
@@ -397,7 +397,7 @@ describe("EnvironmentsPanel — header and row actions", () => {
 		await userEvent.click(screen.getByTestId("environments-row-actions").first());
 		await userEvent.click(screen.getByTestId("environments-row-clone"));
 
-		await expect.element(screen.getByTestId("environments-clone-page")).toBeVisible();
+		await expect.element(screen.getByTestId("environments-clone-dialog")).toBeVisible();
 	});
 
 	it("opens the Delete confirmation from the row actions menu", async () => {

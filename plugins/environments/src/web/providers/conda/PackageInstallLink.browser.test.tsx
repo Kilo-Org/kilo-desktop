@@ -146,7 +146,7 @@ describe("an anaconda.org install link", () => {
 			resolveChannel,
 		});
 
-		const dialog = screen.getByTestId("environments-install-link-page");
+		const dialog = screen.getByTestId("environments-install-link-dialog");
 		await expect.element(dialog).toHaveAttribute("data-step", "target");
 		await expect.element(dialog).toMatchTextContent("Install numpy=1.26.4");
 		await expect.element(dialog).toMatchTextContent("From conda-forge.");
@@ -164,7 +164,7 @@ describe("an anaconda.org install link", () => {
 		});
 
 		await expect
-			.element(screen.getByTestId("environments-install-link-page"))
+			.element(screen.getByTestId("environments-install-link-dialog"))
 			.toHaveAttribute("data-step", "target");
 		expect(resolveChannel).toHaveBeenCalledWith({ channel: "defaults" });
 	});
@@ -197,7 +197,7 @@ describe("an anaconda.org install link", () => {
 			search: link({ package: "numpy", version: "1.26.4", channel: "conda-forge" }),
 		});
 
-		await expect.element(screen.getByTestId("environments-install-link-page")).toBeVisible();
+		await expect.element(screen.getByTestId("environments-install-link-dialog")).toBeVisible();
 		await vi.waitFor(() => {
 			expect(host.navigations).toEqual([{ path: "/settings/environments", search: {} }]);
 		});
@@ -219,7 +219,7 @@ describe("an anaconda.org install link", () => {
 			resolveChannel,
 		});
 
-		const dialog = screen.getByTestId("environments-install-link-page");
+		const dialog = screen.getByTestId("environments-install-link-dialog");
 		await expect.element(dialog).toHaveAttribute("data-step", "target");
 		await expect.element(dialog).not.toMatchTextContent("From");
 		await expect.element(screen.getByTestId("environments-install-link-env")).toHaveLength(3);
@@ -258,7 +258,7 @@ describe("an anaconda.org install link", () => {
 			installPackages,
 		});
 
-		const dialog = screen.getByTestId("environments-install-link-page");
+		const dialog = screen.getByTestId("environments-install-link-dialog");
 		await expect.element(dialog).toHaveAttribute("data-step", "channel");
 		await expect
 			.element(screen.getByTestId("environments-install-link-channel-description"))
@@ -271,7 +271,7 @@ describe("an anaconda.org install link", () => {
 		await expect.element(dialog).toHaveAttribute("data-step", "target");
 		await userEvent.click(screen.getByRole("button", { name: "Install into dev" }));
 
-		const addDialog = screen.getByTestId("environments-conda-add-pkg-page");
+		const addDialog = screen.getByTestId("environments-conda-add-pkg-dialog");
 		await expect.element(addDialog).toBeVisible();
 		await expect
 			.element(screen.getByTestId("environments-conda-add-pkg-search"))
@@ -325,7 +325,7 @@ describe("an anaconda.org install link", () => {
 		expect(list.getByTestId("environments-install-link-new-env").elements()).toHaveLength(0);
 
 		await userEvent.click(create);
-		await expect.element(screen.getByTestId("environments-create-page")).toBeVisible();
+		await expect.element(screen.getByTestId("environments-create-dialog")).toBeVisible();
 		await expect.element(screen.getByTestId("environments-create-name")).toHaveValue("numpy");
 		await expect
 			.element(screen.getByTestId("environments-create-selected-item"))
@@ -370,7 +370,7 @@ describe("an anaconda.org install link", () => {
 			createEnvironment,
 		});
 
-		const dialog = screen.getByTestId("environments-install-link-page");
+		const dialog = screen.getByTestId("environments-install-link-dialog");
 		await expect.element(dialog).toHaveAttribute("data-step", "channel");
 		await userEvent.click(screen.getByTestId("environments-install-link-add-channel"));
 
@@ -378,7 +378,7 @@ describe("an anaconda.org install link", () => {
 		expect(addChannel).toHaveBeenCalledWith({ channel: "bioconda" });
 		await userEvent.click(screen.getByTestId("environments-install-link-new-env"));
 
-		await expect.element(screen.getByTestId("environments-create-page")).toBeVisible();
+		await expect.element(screen.getByTestId("environments-create-dialog")).toBeVisible();
 		await expect
 			.element(screen.getByTestId("environments-create-package-search"))
 			.toHaveValue("numpy");
@@ -429,7 +429,7 @@ describe("an anaconda.org install link", () => {
 			path: "/settings/environments",
 			search: link({ package: "pandas" }),
 		});
-		const dialog = screen.getByTestId("environments-install-link-page");
+		const dialog = screen.getByTestId("environments-install-link-dialog");
 		await expect.element(dialog).toMatchTextContent("Install pandas");
 
 		finishInstall({ jobId: "j", envName: "dev", installed: [] });
@@ -450,7 +450,7 @@ describe("an anaconda.org install link", () => {
 			addChannel,
 		});
 
-		const dialog = screen.getByTestId("environments-install-link-page");
+		const dialog = screen.getByTestId("environments-install-link-dialog");
 		await expect.element(dialog).toHaveAttribute("data-step", "channel");
 		const installOnce = screen.getByTestId("environments-install-link-install-once");
 		await expect.element(installOnce).toHaveFocus();
@@ -479,7 +479,7 @@ describe("an anaconda.org install link", () => {
 			},
 		});
 
-		const dialog = screen.getByTestId("environments-install-link-page");
+		const dialog = screen.getByTestId("environments-install-link-dialog");
 		await expect.element(dialog).toHaveAttribute("data-step", "target");
 		await userEvent.fill(screen.getByTestId("environments-install-link-search"), "dat");
 
@@ -545,7 +545,7 @@ describe("an anaconda.org install link", () => {
 			.element(screen.getByTestId("environments-install-link-add-error"))
 			.toMatchTextContent("condarc is read-only");
 		await expect
-			.element(screen.getByTestId("environments-install-link-page"))
+			.element(screen.getByTestId("environments-install-link-dialog"))
 			.toHaveAttribute("data-step", "channel");
 	});
 
@@ -562,7 +562,7 @@ describe("an anaconda.org install link", () => {
 			},
 		});
 
-		const dialog = screen.getByTestId("environments-install-link-page");
+		const dialog = screen.getByTestId("environments-install-link-dialog");
 		await expect.element(dialog).toHaveAttribute("data-step", "check-failed");
 		await expect
 			.element(screen.getByTestId("environments-install-link-error"))
@@ -584,7 +584,7 @@ describe("an anaconda.org install link", () => {
 				}),
 		});
 
-		const dialog = screen.getByTestId("environments-install-link-page");
+		const dialog = screen.getByTestId("environments-install-link-dialog");
 		await expect.element(dialog).toHaveAttribute("data-step", "checking");
 		await expect.element(screen.getByTestId("environments-install-link-checking")).toBeVisible();
 		finish(resolved("conda-forge", true));
@@ -603,7 +603,7 @@ describe("an anaconda.org install link", () => {
 		await expect.element(screen.getByText("Its channel is not one conda can use.")).toBeVisible();
 		expect(resolveChannel).toHaveBeenCalledWith({ channel: "http://[bad" });
 		await expect
-			.element(screen.getByTestId("environments-install-link-page"))
+			.element(screen.getByTestId("environments-install-link-dialog"))
 			.not.toBeInTheDocument();
 	});
 
@@ -612,7 +612,7 @@ describe("an anaconda.org install link", () => {
 
 		await expect.element(screen.getByText("This install link is invalid.")).toBeVisible();
 		await expect.element(screen.getByTestId("environments-conda-row").first()).toBeVisible();
-		expect(screen.getByTestId("environments-install-link-page").elements()).toHaveLength(0);
+		expect(screen.getByTestId("environments-install-link-dialog").elements()).toHaveLength(0);
 		expect(host.navigations).toEqual([{ path: "/settings/environments", search: {} }]);
 		await vi.waitFor(() => {
 			expect(host.tracked).toEqual([
@@ -637,7 +637,7 @@ describe("an anaconda.org install link", () => {
 		});
 		await expect.element(screen.getByTestId("environments-conda-row").first()).toBeVisible();
 		expect(screen.getByText("This install link is invalid.").elements()).toHaveLength(0);
-		expect(screen.getByTestId("environments-install-link-page").elements()).toHaveLength(0);
+		expect(screen.getByTestId("environments-install-link-dialog").elements()).toHaveLength(0);
 		expect(host.navigations).toEqual([{ path: "/settings/environments", search: {} }]);
 	});
 
@@ -649,7 +649,7 @@ describe("an anaconda.org install link", () => {
 		});
 
 		await expect.element(screen.getByTestId("kilo-auth-gate-signin")).toBeVisible();
-		expect(screen.getByTestId("environments-install-link-page").elements()).toHaveLength(0);
+		expect(screen.getByTestId("environments-install-link-dialog").elements()).toHaveLength(0);
 		expect(host.navigations).toEqual([]);
 		expect(host.tracked).toEqual([]);
 	});

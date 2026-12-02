@@ -638,14 +638,10 @@ describe("About → Legal", () => {
 		await page.getByTestId("about-view-third-party-notices").click();
 
 		const viewer = page.getByTestId("legal-document");
-		await expect.element(viewer).toBeVisible();
 		await expect
-			.element(page.getByTestId("settings-section-heading"))
-			.toHaveTextContent("Third-party notices");
+			.element(viewer.getByRole("heading", { name: "Third-party notices" }))
+			.toBeVisible();
 		await expect.element(viewer.getByText(/react 19\.2\.8\s+License: MIT/)).toBeVisible();
-
-		await page.getByTestId("settings-breadcrumb-section").click();
-		await expect.element(page.getByTestId("about-settings")).toBeVisible();
 	});
 
 	it("reveals Chromium's notices in the file manager", async () => {
@@ -664,12 +660,12 @@ describe("About → Legal", () => {
 	it("explains that the documents come with packaged builds when they are not shipped", async () => {
 		await openAbout({ resources: packagedResources({}) });
 
-		await expect.element(page.getByTestId("about-show-chromium-notices")).toBeDisabled();
 		await page.getByTestId("about-view-third-party-notices").click();
 
 		await expect
 			.element(page.getByTestId("legal-document").getByText(/included in packaged builds/))
 			.toBeVisible();
+		await expect.element(page.getByTestId("about-show-chromium-notices")).toBeDisabled();
 	});
 
 	it("explains when a shipped document cannot be read", async () => {

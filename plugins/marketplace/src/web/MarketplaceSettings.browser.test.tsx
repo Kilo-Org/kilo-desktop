@@ -135,7 +135,7 @@ function itemIds(baseElement: HTMLElement): Array<string | undefined> {
 
 async function openBrowse() {
 	await page.getByTestId("marketplace-add").click();
-	await expect.element(page.getByTestId("marketplace-catalog-page")).toBeVisible();
+	await expect.element(page.getByTestId("marketplace-catalog-dialog")).toBeVisible();
 }
 
 async function openInstalledFilters() {
@@ -155,7 +155,7 @@ describe("MarketplaceSettings", () => {
 		await openBrowse();
 		await page.getByTestId("marketplace-install-agent-reviewer").click();
 		await page.getByTestId("marketplace-install-confirm").click();
-		await expect.element(page.getByTestId("marketplace-install-page")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("marketplace-install-dialog")).not.toBeInTheDocument();
 
 		expect(track.calls).toEqual([
 			{
@@ -537,26 +537,37 @@ describe("MarketplaceSettings", () => {
 		expect(Math.max(...firstRow.map((rect) => rect.right))).toBeCloseTo(containerRect.right, 0);
 	});
 
-	it("opens the Marketplace catalog as a drill-down page instead of a dialog over Settings", async () => {
+	it("places the Marketplace scrollbar at the dialog edge without clipping the card grid", async () => {
 		await renderPage({
 			...snapshot,
 			items: Array.from({ length: 12 }, (_, index) => ({
 				type: "agent" as const,
 				id: `agent-${index}`,
 				name: `Agent ${index}`,
-				description: "A Marketplace item in the catalog.",
+				description: "A Marketplace item with enough rows to make the catalog scroll.",
 				category: "development",
 				content: { mode: "subagent" as const, description: "Agent", prompt: "Help" },
 			})),
 		});
 
 		await openBrowse();
-		await expect.element(page.getByTestId("marketplace-catalog-page")).toBeVisible();
-		await expect.element(page.getByTestId("marketplace-card-grid")).toBeVisible();
-		expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+		const dialog = (await page.getByTestId("marketplace-catalog-dialog").query()) as HTMLElement;
+		const viewport = (await page.getByTestId("marketplace-scroll-viewport").query()) as HTMLElement;
+		const grid = (await page.getByTestId("marketplace-card-grid").query()) as HTMLElement;
+		const dialogRect = dialog.getBoundingClientRect();
+		const viewportRect = viewport.getBoundingClientRect();
+		const gridRect = grid.getBoundingClientRect();
+
+		expect(dialog).toHaveClass("p-0");
+		expect(viewport).toHaveClass("scroll-fade-y");
+		expect(viewport).toHaveClass("[scrollbar-gutter:stable]");
+		expect(Math.abs(viewportRect.right - dialogRect.right)).toBeLessThan(2);
+		expect(gridRect.top - viewportRect.top).toBeGreaterThanOrEqual(3);
+		expect(gridRect.left - viewportRect.left).toBeGreaterThanOrEqual(15);
+		expect(viewportRect.right - gridRect.right).toBeGreaterThanOrEqual(15);
 	});
 
-	it("shows installed items on the page and opens browse items in the Marketplace drill-down", async () => {
+	it("shows installed items on the page and opens browse items in the Marketplace modal", async () => {
 		const { baseElement } = await renderPage(
 			{
 				...snapshot,
@@ -569,7 +580,7 @@ describe("MarketplaceSettings", () => {
 		);
 
 		await expect.element(page.getByTestId("marketplace-add")).toHaveTextContent("Add");
-		await expect.element(page.getByTestId("marketplace-catalog-page")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("marketplace-catalog-dialog")).not.toBeInTheDocument();
 		await expect
 			.element(page.getByTestId("marketplace-type-all"))
 			.toHaveAttribute("aria-pressed", "true");
@@ -617,8 +628,8 @@ describe("MarketplaceSettings", () => {
 		await expect.element(page.getByTestId("marketplace-category-tiles")).toBeVisible();
 
 		await page.getByTestId("marketplace-type-mcp").click();
-		await page.getByTestId("marketplace-catalog-back").click();
-		await expect.element(page.getByTestId("marketplace-catalog-page")).not.toBeInTheDocument();
+		await page.getByRole("button", { name: "Close" }).click();
+		await expect.element(page.getByTestId("marketplace-catalog-dialog")).not.toBeInTheDocument();
 		await expect
 			.element(page.getByTestId("marketplace-type-skill"))
 			.toHaveAttribute("aria-pressed", "true");
@@ -1113,7 +1124,7 @@ describe("MarketplaceSettings", () => {
 			.not.toBeInTheDocument();
 
 		await page.getByTestId("marketplace-install-agent-reviewer").click();
-		await expect.element(page.getByTestId("marketplace-install-page")).toBeVisible();
+		await expect.element(page.getByTestId("marketplace-install-dialog")).toBeVisible();
 		await expect
 			.element(page.getByTestId("marketplace-install-title"))
 			.toHaveTextContent("Install Reviewer");
@@ -1131,7 +1142,7 @@ describe("MarketplaceSettings", () => {
 				item: { type: "agent", id: "reviewer" },
 				scope: "global",
 			});
-		await expect.element(page.getByTestId("marketplace-catalog-page")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("marketplace-catalog-dialog")).not.toBeInTheDocument();
 		await expect.element(page.getByTestId("marketplace-card-details-agent-reviewer")).toBeVisible();
 		await expect
 			.element(page.getByTestId("marketplace-remove-agent-reviewer-global"))
@@ -1150,7 +1161,7 @@ describe("MarketplaceSettings", () => {
 		await page.getByTestId("marketplace-install-agent-reviewer").click();
 		await page.getByTestId("marketplace-install-confirm").click();
 		await expect.poll(() => install).toHaveBeenCalledOnce();
-		await expect.element(page.getByTestId("marketplace-catalog-page")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("marketplace-catalog-dialog")).not.toBeInTheDocument();
 		await expect
 			.element(page.getByTestId("marketplace-item-agent-reviewer"))
 			.not.toBeInTheDocument();
@@ -1255,7 +1266,7 @@ describe("MarketplaceSettings", () => {
 			.toHaveTextContent(
 				"Could not install in Demo: Config is read-only.Installed in Other and Third.",
 			);
-		await expect.element(page.getByTestId("marketplace-install-page")).toBeVisible();
+		await expect.element(page.getByTestId("marketplace-install-dialog")).toBeVisible();
 		await expect
 			.element(page.getByTestId("marketplace-install-confirm"))
 			.toHaveTextContent("Install in Demo");
@@ -1581,7 +1592,7 @@ describe("MarketplaceSettings", () => {
 			.toHaveBeenCalledWith({
 				text: expect.stringContaining("Kilo Desktop can't find the `npx` command"),
 			});
-		await expect.element(page.getByTestId("marketplace-install-page")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("marketplace-install-dialog")).not.toBeInTheDocument();
 		expect(install).not.toHaveBeenCalled();
 	});
 
@@ -1746,7 +1757,7 @@ describe("MarketplaceSettings", () => {
 			.toHaveBeenLastCalledWith(expect.objectContaining({ reviewedContent: shellPayload }));
 	});
 
-	it("renders tall MCP configuration fields alongside the install actions in the drill-down view", async () => {
+	it("scrolls tall MCP configuration while keeping install actions visible", async () => {
 		await renderPage({
 			...snapshot,
 			items: [
@@ -1774,10 +1785,16 @@ describe("MarketplaceSettings", () => {
 		await openBrowse();
 		await page.getByTestId("marketplace-install-mcp-configured").click();
 
-		await expect.element(page.getByTestId("marketplace-install-page")).toBeVisible();
-		expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
-		await expect.element(page.getByTestId("marketplace-param-CONFIG_1")).toBeVisible();
-		await expect.element(page.getByTestId("marketplace-param-CONFIG_12")).toBeVisible();
+		const content = page.getByTestId("marketplace-install-content");
+		await expect
+			.poll(() => {
+				const element = content.element();
+				return element.scrollHeight > element.clientHeight;
+			})
+			.toBe(true);
+		const contentElement = content.element();
+		contentElement.scrollTo({ top: contentElement.scrollHeight });
+		await expect.poll(() => content.element().scrollTop > 0).toBe(true);
 		await expect.element(page.getByTestId("marketplace-install-confirm")).toBeVisible();
 	});
 
@@ -1938,7 +1955,7 @@ describe("MarketplaceSettings", () => {
 		await expect.element(addLocation).toHaveAccessibleName("Add location");
 		await expect.element(addLocation).not.toHaveTextContent("location");
 		await page.getByTestId("marketplace-add-location-agent-reviewer").click();
-		await expect.element(page.getByTestId("marketplace-install-page")).toBeVisible();
+		await expect.element(page.getByTestId("marketplace-install-dialog")).toBeVisible();
 		await page.getByTestId("marketplace-install-target").click();
 		await expect.element(page.getByTestId("marketplace-install-scope-global")).toBeEnabled();
 		await page.getByTestId("marketplace-install-workspace-option-workspace-b").click();
@@ -2149,8 +2166,7 @@ describe("MarketplaceSettings", () => {
 		await expect.element(page.getByText("brew install node")).not.toBeInTheDocument();
 
 		await page.getByRole("button", { name: "Fix", exact: true }).click();
-		const help = page.getByTestId("marketplace-missing-command-page");
-		await expect.element(help.getByRole("heading", { name: "npx was not found" })).toBeVisible();
+		const help = page.getByRole("dialog", { name: "npx was not found" });
 		await expect
 			.element(help.getByText("Install Node.js, then restart Kilo Desktop.", { exact: false }))
 			.toBeVisible();
@@ -2182,8 +2198,7 @@ describe("MarketplaceSettings", () => {
 
 		await page.getByTestId("marketplace-card-trigger-mcp-playwright").click();
 		await page.getByRole("button", { name: "Fix", exact: true }).click();
-		const help = page.getByTestId("marketplace-missing-command-page");
-		await expect.element(help.getByRole("heading", { name: "npx was not found" })).toBeVisible();
+		const help = page.getByRole("dialog", { name: "npx was not found" });
 		await expect.element(help.getByText("brew install node")).toBeVisible();
 		await expect.element(help.getByRole("button", { name: "Fix in chat" })).not.toBeInTheDocument();
 	});

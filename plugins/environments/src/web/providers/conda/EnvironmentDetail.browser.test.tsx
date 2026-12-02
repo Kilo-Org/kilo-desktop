@@ -388,7 +388,7 @@ describe("EnvironmentDetail", () => {
 		const addBtn = screen.getByTestId("environments-conda-detail-add-pkg");
 		await addBtn.click();
 
-		await expect.element(screen.getByTestId("environments-conda-add-pkg-page")).toBeVisible();
+		await expect.element(screen.getByTestId("environments-conda-add-pkg-dialog")).toBeVisible();
 		await expect.element(screen.getByText(/Add packages to/)).toBeVisible();
 		await expect.element(screen.getByTestId("environments-conda-add-pkg-search")).toBeVisible();
 	});
@@ -424,7 +424,7 @@ describe("EnvironmentDetail", () => {
 
 		const addBtn = screen.getByTestId("environments-conda-detail-add-pkg");
 		await addBtn.click();
-		await expect.element(screen.getByTestId("environments-conda-add-pkg-page")).toBeVisible();
+		await expect.element(screen.getByTestId("environments-conda-add-pkg-dialog")).toBeVisible();
 
 		// Wait for the debounced repodata search to populate the grid.
 		await expect.element(screen.getByText("brand-new-pkg")).toBeVisible();
@@ -545,7 +545,7 @@ describe("EnvironmentDetail", () => {
 			.toBeVisible();
 		await userEvent.click(screen.getByTestId("environments-conda-detail-update-all"));
 
-		const sheet = screen.getByTestId("environments-conda-update-confirm-page");
+		const sheet = screen.getByTestId("environments-conda-update-confirm-dialog");
 		await expect.element(sheet).toBeVisible();
 		expect(await sheet.element().textContent).toContain("Update 1 package in");
 	});
@@ -560,7 +560,7 @@ describe("EnvironmentDetail", () => {
 		await userEvent.click(screen.getByRole("button", { name: "Actions for numpy" }));
 		await userEvent.click(screen.getByRole("menuitem", { name: /Update…/ }));
 
-		const sheet = screen.getByTestId("environments-conda-update-confirm-page");
+		const sheet = screen.getByTestId("environments-conda-update-confirm-dialog");
 		await expect.element(sheet).toBeVisible();
 		const text = (await sheet.element().textContent) ?? "";
 		expect(text).toContain("Update 1 package in");
@@ -655,7 +655,7 @@ describe("EnvironmentDetail", () => {
 		await userEvent.click(screen.getByRole("checkbox", { name: "Select pandas" }));
 		await userEvent.click(screen.getByTestId("environments-conda-detail-bulk-update"));
 
-		const sheet = screen.getByTestId("environments-conda-update-confirm-page");
+		const sheet = screen.getByTestId("environments-conda-update-confirm-dialog");
 		await expect.element(sheet).toBeVisible();
 		const text = (await sheet.element().textContent) ?? "";
 		// numpy is upgradable; pandas is listed but shown as already current.

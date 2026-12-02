@@ -5,7 +5,7 @@ import {
 	RotateCcwIcon,
 	Trash2Icon,
 } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { Badge } from "@kilo-desktop/ui/components/badge";
 import {
@@ -24,6 +24,12 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "@kilo-desktop/ui/components/collapsible";
+import {
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@kilo-desktop/ui/components/dialog";
 import {
 	Field,
 	FieldDescription,
@@ -78,10 +84,20 @@ type CustomProviderFormProps = {
 	blockedIds: readonly string[];
 	pending: boolean;
 	error: string | null;
+	/**
+	 * `dialog` renders inside a `DialogContent` with its own header, scroll
+	 * region, and footer; `inline` renders bare fields and actions for an
+	 * expanded settings row.
+	 */
+	layout?: "dialog" | "inline";
+	stepIndicator?: ReactNode;
 	onBack?: () => void;
 	onCancel(): void;
 	onSubmit(provider: CustomAiProvider): Promise<void>;
 };
+
+export const EMBEDDED_CUSTOM_PROVIDER_CONTENT_CLASS_NAME =
+	"max-h-[min(48rem,calc(100dvh-4rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0";
 
 function emptyModel(): ModelRow {
 	return { rowID: crypto.randomUUID(), id: "", reasoning: false, supportsImages: false };
@@ -96,6 +112,8 @@ export function CustomProviderForm({
 	blockedIds,
 	pending,
 	error,
+	layout = "dialog",
+	stepIndicator,
 	onBack,
 	onCancel,
 	onSubmit,
@@ -112,6 +130,7 @@ export function CustomProviderForm({
 		headerKey: `${fieldId}-header-key`,
 		headerValue: `${fieldId}-header-value`,
 	};
+	const inline = layout === "inline";
 	const editing = existing !== null;
 	const [form, setForm] = useState<CustomProviderFormState>(() =>
 		existing ? formFromCustomAiProvider(existing) : emptyForm(),
@@ -247,8 +266,16 @@ export function CustomProviderForm({
 	);
 
 	return (
-		<form onSubmit={submit} className="flex min-w-0 flex-col gap-5">
-			<div className="min-w-0">
+		<form onSubmit={submit} className={inline ? "flex min-w-0 flex-col gap-5" : "contents"}>
+			{inline ? null : (
+				<DialogHeader className="px-4 pt-4 pr-12">
+					<DialogTitle>{editing ? "Edit custom provider" : "Add custom AI provider"}</DialogTitle>
+					<DialogDescription>
+						Add an OpenAI- or Anthropic-compatible endpoint. {setupGuideLink}
+					</DialogDescription>
+				</DialogHeader>
+			)}
+			<div className={inline ? "min-w-0" : "scroll-fade-y min-h-0 overflow-y-auto px-4 py-4"}>
 				<FieldGroup className="gap-5">
 					<FieldGroup className="grid gap-4 sm:grid-cols-2">
 						<Field>
@@ -695,15 +722,23 @@ export function CustomProviderForm({
 					) : null}
 				</FieldGroup>
 			</div>
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<p className="text-muted-foreground text-xs">
-					OpenAI- or Anthropic-compatible endpoint. {setupGuideLink}
-				</p>
-				<div className="ml-auto flex gap-2">
+			{inline ? (
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<p className="text-muted-foreground text-xs">
+						OpenAI- or Anthropic-compatible endpoint. {setupGuideLink}
+					</p>
+					<div className="ml-auto flex gap-2">
+						{cancelOrBack}
+						{submitButton}
+					</div>
+				</div>
+			) : (
+				<DialogFooter className="m-0 rounded-b-xl px-4 py-3">
+					{stepIndicator}
 					{cancelOrBack}
 					{submitButton}
-				</div>
-			</div>
+				</DialogFooter>
+			)}
 		</form>
 	);
 }

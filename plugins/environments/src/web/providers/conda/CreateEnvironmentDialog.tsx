@@ -10,16 +10,20 @@ import {
 	ComboboxItem,
 	ComboboxList,
 } from "@kilo-desktop/ui/components/combobox";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@kilo-desktop/ui/components/dialog";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@kilo-desktop/ui/components/field";
 import { Input } from "@kilo-desktop/ui/components/input";
-import {
-	SettingsPageHeader,
-	useSettingsBreadcrumbs,
-} from "@kilo-desktop/ui/components/settings-page-header";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
-import { ArrowLeftIcon, CheckIcon, FolderIcon } from "lucide-react";
+import { cn } from "@kilo-desktop/ui/lib/utils";
+import { CheckIcon, FolderIcon } from "lucide-react";
 
 import { parseEnvironmentsErrorMessage } from "../../../contracts/common";
 import { ENVIRONMENTS_TELEMETRY_EVENTS } from "../../../contracts/index";
@@ -48,13 +52,13 @@ import { useCreatePrefixCheck, type CreatePrefixCheckState } from "./use-create-
 import { usePackageSearch } from "./use-package-search";
 
 interface CreateEnvironmentDialogProps {
-	open?: boolean;
+	open: boolean;
 	onClose: () => void;
 	/** Opens with these packages selected and channels added; read on mount. */
 	preset?: PackageInstallPreset;
 	/** The name the form opens with; read on mount. */
 	initialName?: string;
-	/** Called when an environment is created while the view is open. */
+	/** Called when an environment is created while the dialog is open. */
 	onCreated?: (environment: CondaEnv) => void;
 }
 
@@ -101,18 +105,13 @@ function prefixCheckError(
 	}
 }
 
-export function CreateEnvironmentDialog({ open = true, ...props }: CreateEnvironmentDialogProps) {
-	if (!open) return null;
-	return <CreateEnvironmentView {...props} />;
-}
-
-function CreateEnvironmentView({
+export function CreateEnvironmentDialog({
+	open,
 	onClose,
 	preset,
 	initialName,
 	onCreated,
-}: Omit<CreateEnvironmentDialogProps, "open">) {
-	const open = true;
+}: CreateEnvironmentDialogProps) {
 	const conda = useConda();
 	const track = useTrack();
 	const [name, setName] = useState(initialName ?? "");
@@ -278,186 +277,176 @@ function CreateEnvironmentView({
 		onClose();
 	}
 
-	function handleClose() {
-		if (mutation.isPending) return;
-		resetForm();
-		onClose();
+	function handleOpenChange(next: boolean) {
+		if (!next) {
+			resetForm();
+			onClose();
+		}
 	}
 
-	useSettingsBreadcrumbs([{ label: "Create environment" }], { onSectionSelect: handleClose });
-
 	return (
-		<div className="flex min-w-0 flex-col gap-6" data-qa-id="environments-create-page">
-			<SettingsPageHeader
-				title="Create environment"
-				description="Choose where the environment lives, its Python version, and any packages to start with."
-				leading={
-					<Tooltip>
-						<TooltipTrigger
-							render={
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon-sm"
-									aria-label="Back to Conda Environments"
-									disabled={mutation.isPending}
-									onClick={handleClose}
-									className="-mx-1.5 -my-0.5"
-									data-qa-id="environments-create-back"
-								/>
-							}
-						>
-							<ArrowLeftIcon />
-						</TooltipTrigger>
-						<TooltipContent>Back to Conda Environments</TooltipContent>
-					</Tooltip>
-				}
-			/>
+		<Dialog open={open} onOpenChange={handleOpenChange}>
+			<DialogContent
+				data-qa-id="environments-create-dialog"
+				className="h-[min(48rem,calc(100dvh-4rem))] grid-rows-[minmax(0,1fr)] gap-0 sm:max-w-6xl"
+			>
+				<form onSubmit={handleSubmit} className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]">
+					<div
+						className={cn(
+							"-mx-4 -mt-4 grid min-h-0",
+							selection.selected.length > 0
+								? "grid-rows-[minmax(0,1fr)_minmax(0,14rem)] md:grid-cols-[minmax(0,1fr)_22rem] md:grid-rows-1"
+								: "grid-cols-[minmax(0,1fr)]",
+						)}
+					>
+						<div className="flex min-h-0 min-w-0 flex-col gap-4 p-4">
+							<DialogHeader>
+								<DialogTitle>Create environment</DialogTitle>
+								<DialogDescription>
+									Choose where the environment lives, its Python version, and any packages to start
+									with.
+								</DialogDescription>
+							</DialogHeader>
+							<FieldGroup className="gap-3 md:flex-row md:items-start">
+								<Field className="md:flex-[2]">
+									<FieldLabel htmlFor="environments-create-location">Location</FieldLabel>
+									<Combobox
+										items={envsDirs}
+										value={location || null}
+										onValueChange={(next) => {
+											if (next) setLocation(next);
+										}}
+										inputValue={location}
+										onInputValueChange={setLocation}
+									>
+										<ComboboxInput
+											id="environments-create-location"
+											className="w-full"
+											placeholder={defaultDir || "/path/to/envs"}
+											data-qa-id="environments-create-location"
+										/>
+										<ComboboxContent>
+											<ComboboxEmpty>No matching locations.</ComboboxEmpty>
+											<ComboboxList>
+												{(dir: string) => (
+													<ComboboxItem key={dir} value={dir}>
+														<FolderIcon aria-hidden="true" />
+														<span className="truncate">{dir}</span>
+														{dir === defaultDir ? (
+															<span className="text-muted-foreground ml-auto text-xs">default</span>
+														) : null}
+													</ComboboxItem>
+												)}
+											</ComboboxList>
+										</ComboboxContent>
+									</Combobox>
+								</Field>
+								<Field className="md:flex-1">
+									<FieldLabel htmlFor="environments-create-name">Name</FieldLabel>
+									<Input
+										id="environments-create-name"
+										value={name}
+										onChange={(e) => setName(e.target.value)}
+										placeholder="Enter environment name"
+										aria-invalid={nameError || prefixError ? true : undefined}
+										autoFocus
+										data-qa-id="environments-create-name"
+									/>
+								</Field>
+								<Field className="md:flex-1">
+									<FieldLabel>Python version</FieldLabel>
+									<PythonVersionPicker
+										value={pythonVersion}
+										versions={pythonVersions}
+										onChange={setPythonVersion}
+									/>
+								</Field>
+							</FieldGroup>
 
-			<form onSubmit={handleSubmit} className="flex min-w-0 flex-col gap-5">
-				<div className="border-border bg-card flex min-w-0 flex-col gap-3 rounded-lg border p-4">
-					<FieldGroup className="gap-3 md:flex-row md:items-start">
-						<Field className="md:flex-[2]">
-							<FieldLabel htmlFor="environments-create-location">Location</FieldLabel>
-							<Combobox
-								items={envsDirs}
-								value={location || null}
-								onValueChange={(next) => {
-									if (next) setLocation(next);
-								}}
-								inputValue={location}
-								onInputValueChange={setLocation}
+							{nameError ? (
+								<FieldError data-qa-id="environments-create-name-error">{nameError}</FieldError>
+							) : prefixError ? (
+								<FieldError data-qa-id="environments-create-prefix-error">{prefixError}</FieldError>
+							) : prefixCheck.status === "checking" && !justCreated && !mutation.isPending ? (
+								<p
+									className="text-muted-foreground flex items-center gap-1.5 text-sm"
+									role="status"
+									data-qa-id="environments-create-prefix-status"
+								>
+									<Spinner aria-hidden="true" />
+									Checking availability…
+								</p>
+							) : null}
+
+							<div className="flex shrink-0 items-center gap-2">
+								<PackageSearchInput
+									value={query}
+									onChange={setQuery}
+									qaId="environments-create-package-search"
+								/>
+								<ChannelChooserPopover
+									open={channels.open}
+									onOpenChange={channels.setOpen}
+									summary={channels.summary}
+									customized={channels.customized}
+									qaId="environments-create-channels-button"
+									availableChannels={channels.available}
+									linkChannels={channels.linkChannels}
+									selectedChannels={channels.selected}
+									onToggle={channels.toggle}
+								/>
+							</div>
+
+							<PackageResultsTable
+								search={search}
+								query={query}
+								selection={selection}
+								qaPrefix="environments-create-package"
+							/>
+						</div>
+
+						{selection.selected.length > 0 ? (
+							<SelectedPackagesPane selection={selection} qaPrefix="environments-create" />
+						) : null}
+					</div>
+
+					<DialogFooter className="sm:items-center">
+						{createdHere ? (
+							<p
+								className="text-muted-foreground flex items-center gap-1.5 sm:mr-auto"
+								role="status"
+								data-qa-id="environments-create-success"
 							>
-								<ComboboxInput
-									id="environments-create-location"
-									className="w-full"
-									placeholder={defaultDir || "/path/to/envs"}
-									data-qa-id="environments-create-location"
-								/>
-								<ComboboxContent>
-									<ComboboxEmpty>No matching locations.</ComboboxEmpty>
-									<ComboboxList>
-										{(dir: string) => (
-											<ComboboxItem key={dir} value={dir}>
-												<FolderIcon aria-hidden="true" />
-												<span className="truncate">{dir}</span>
-												{dir === defaultDir ? (
-													<span className="text-muted-foreground ml-auto text-xs">default</span>
-												) : null}
-											</ComboboxItem>
-										)}
-									</ComboboxList>
-								</ComboboxContent>
-							</Combobox>
-						</Field>
-						<Field className="md:flex-1">
-							<FieldLabel htmlFor="environments-create-name">Name</FieldLabel>
-							<Input
-								id="environments-create-name"
-								value={name}
-								onChange={(e) => setName(e.target.value)}
-								placeholder="Enter environment name"
-								aria-invalid={nameError || prefixError ? true : undefined}
-								autoFocus
-								data-qa-id="environments-create-name"
-							/>
-						</Field>
-						<Field className="md:flex-1">
-							<FieldLabel>Python version</FieldLabel>
-							<PythonVersionPicker
-								value={pythonVersion}
-								versions={pythonVersions}
-								onChange={setPythonVersion}
-							/>
-						</Field>
-					</FieldGroup>
-
-					{nameError ? (
-						<FieldError data-qa-id="environments-create-name-error">{nameError}</FieldError>
-					) : prefixError ? (
-						<FieldError data-qa-id="environments-create-prefix-error">{prefixError}</FieldError>
-					) : prefixCheck.status === "checking" && !justCreated && !mutation.isPending ? (
-						<p
-							className="text-muted-foreground flex items-center gap-1.5 text-sm"
-							role="status"
-							data-qa-id="environments-create-prefix-status"
-						>
-							<Spinner aria-hidden="true" />
-							Checking availability…
-						</p>
-					) : null}
-				</div>
-
-				<div className="flex min-w-0 flex-col gap-3">
-					<div className="flex shrink-0 items-center gap-2">
-						<PackageSearchInput
-							value={query}
-							onChange={setQuery}
-							qaId="environments-create-package-search"
-						/>
-						<ChannelChooserPopover
-							open={channels.open}
-							onOpenChange={channels.setOpen}
-							summary={channels.summary}
-							customized={channels.customized}
-							qaId="environments-create-channels-button"
-							availableChannels={channels.available}
-							linkChannels={channels.linkChannels}
-							selectedChannels={channels.selected}
-							onToggle={channels.toggle}
-						/>
-					</div>
-
-					<div className="flex h-80 min-h-0 flex-col">
-						<PackageResultsTable
-							search={search}
-							query={query}
-							selection={selection}
-							qaPrefix="environments-create-package"
-						/>
-					</div>
-				</div>
-
-				{selection.selected.length > 0 ? (
-					<SelectedPackagesPane selection={selection} qaPrefix="environments-create" />
-				) : null}
-
-				<div className="border-border flex flex-wrap items-center justify-end gap-2 border-t pt-4">
-					{createdHere ? (
-						<p
-							className="text-muted-foreground mr-auto flex items-center gap-1.5 text-sm"
-							role="status"
-							data-qa-id="environments-create-success"
-						>
-							<CheckIcon className="text-success size-3.5 shrink-0" aria-hidden="true" />
-							{createdHere.envName} was created.
-						</p>
-					) : null}
-					{mutation.isPending ? (
+								<CheckIcon className="text-success size-3.5 shrink-0" aria-hidden="true" />
+								{createdHere.envName} was created.
+							</p>
+						) : null}
+						{mutation.isPending ? (
+							<Button
+								type="button"
+								variant="ghost"
+								className="sm:mr-auto"
+								onClick={handleRunInBackground}
+								data-qa-id="environments-create-background"
+							>
+								Run in background
+							</Button>
+						) : null}
 						<Button
 							type="button"
-							variant="ghost"
-							className="mr-auto"
-							onClick={handleRunInBackground}
-							data-qa-id="environments-create-background"
+							variant="outline"
+							onClick={() => handleOpenChange(false)}
+							disabled={mutation.isPending}
 						>
-							Run in background
+							Cancel
 						</Button>
-					) : null}
-					<Button
-						type="button"
-						variant="outline"
-						onClick={handleClose}
-						disabled={mutation.isPending}
-					>
-						Cancel
-					</Button>
-					<Button type="submit" disabled={!canCreate} data-qa-id="environments-create-submit">
-						{mutation.isPending ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
-						{mutation.isPending ? "Creating…" : "Create environment"}
-					</Button>
-				</div>
-			</form>
-		</div>
+						<Button type="submit" disabled={!canCreate} data-qa-id="environments-create-submit">
+							{mutation.isPending ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
+							{mutation.isPending ? "Creating…" : "Create environment"}
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
 	);
 }

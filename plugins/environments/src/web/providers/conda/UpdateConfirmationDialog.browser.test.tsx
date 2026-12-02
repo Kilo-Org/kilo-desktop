@@ -124,7 +124,7 @@ describe("UpdateConfirmationDialog", () => {
 		const screen = page.elementLocator(baseElement);
 
 		await expect
-			.element(screen.getByTestId("environments-conda-update-confirm-page"))
+			.element(screen.getByTestId("environments-conda-update-confirm-dialog"))
 			.toBeVisible();
 		await vi.waitFor(() => {
 			expect(preview).toHaveBeenCalledOnce();

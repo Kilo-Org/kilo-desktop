@@ -56,10 +56,12 @@ const SIGNED_OUT: AccountState = {
 	signedIn: false,
 	profile: null,
 	profileError: null,
+	signInExpired: false,
 	deviceSignIn: { status: "idle" },
 	organizationError: null,
 	refreshing: false,
 	switchingOrganization: false,
+	signOutError: null,
 };
 
 function signedIn(currentOrgId: string | null): AccountState {
@@ -116,6 +118,7 @@ async function bootModels(options: BootOptions = {}) {
 									password: `pw-${connections.length}`,
 									version: "7.8.27",
 									globalDirectory: "/home",
+									gatewayOrigin: "https://api.kilo.ai",
 								};
 							},
 							restart: () => undefined,

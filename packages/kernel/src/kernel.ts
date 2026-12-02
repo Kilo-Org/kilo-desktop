@@ -16,6 +16,7 @@ import type { PluginAssets } from "./host-services";
 import type { PluginManifest } from "./manifest";
 import type { PluginDefinitions, PluginRegistration } from "./plugin";
 import {
+	createDomainObjectAccess,
 	createPluginSdk,
 	SILENT_LOGGER,
 	type KernelLogger,
@@ -511,18 +512,13 @@ export function createKernel(options: KernelOptions): Kernel {
 				pointId: contribution.pointId,
 				pluginId: contribution.pluginId,
 			};
-			const scopedView = (base: PluginSdk, targetScope: DisposableScope): PluginSdk => {
-				const track = (dispose: () => void) => targetScope.add(dispose);
-				return {
-					...base,
-					domainObjects: {
-						...base.domainObjects,
-						get: (domain) => domainObjects.get(subscriber, domain, track),
-						track: (domain, tracker) =>
-							targetScope.add(domainObjects.track(subscriber, domain, tracker, track)),
-					},
-				};
-			};
+			const scopedView = (base: PluginSdk, targetScope: DisposableScope): PluginSdk => ({
+				...base,
+				domainObjects: {
+					...base.domainObjects,
+					...createDomainObjectAccess(domainObjects, targetScope, subscriber),
+				},
+			});
 			if (contribution.pluginId === KERNEL_OWNER) {
 				let sdk = kernelContributionSdks.get(cacheKey);
 				if (!sdk) {

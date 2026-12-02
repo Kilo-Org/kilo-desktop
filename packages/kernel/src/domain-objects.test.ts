@@ -747,4 +747,85 @@ describe("actor-scoped domain objects and subscription tracking", () => {
 			events: ["bumped"],
 		});
 	});
+
+	it("allows a tracker's added() callback to call methods using ctx.state synchronously", async () => {
+		let result: Promise<{ count: number }> | undefined;
+		const kernel = createKernel({
+			process: "main",
+			registrations: [
+				testPlugin("acme.guest", {
+					manifest: { main: "main.js" },
+					entry: {
+						activate(sdk) {
+							sdk.domainObjects.track(Counter, {
+								added(handle) {
+									result = handle.methods.increment({ by: 3 });
+								},
+								removed() {},
+							});
+						},
+					},
+				}),
+				host((sdk) => {
+					sdk.domainObjects.provide(Counter, (ctx) => ({
+						initialState: { count: 1, items: {} },
+						methods: {
+							increment: ({ by }) => {
+								const count = ctx.state.count + by;
+								ctx.setState({ ...ctx.state, count });
+								return { count };
+							},
+							whoami: () => "",
+							whichWindow: () => "",
+							fail: () => undefined,
+						},
+					}));
+				}),
+			],
+		});
+		await kernel.activate();
+
+		await expect(result).resolves.toEqual({ count: 4 });
+	});
+
+	it("notifies subscription listeners only once when withdrawing an entry whose trackers unsubscribe in removed()", async () => {
+		let removed = false;
+		const kernel = createKernel({
+			process: "main",
+			registrations: [
+				testPlugin("acme.guest", {
+					manifest: { main: "main.js" },
+					entry: {
+						activate(sdk) {
+							let stopState: (() => void) | undefined;
+							let stopEvent: (() => void) | undefined;
+							sdk.domainObjects.track(Counter, {
+								added(handle) {
+									stopState = handle.subscribe(() => {});
+									stopEvent = handle.on("bumped", () => {});
+								},
+								removed() {
+									removed = true;
+									stopState?.();
+									stopEvent?.();
+								},
+							});
+						},
+					},
+				}),
+				host(),
+			],
+		});
+		await kernel.activate();
+
+		let notifications = 0;
+		kernel.domainObjects.onSubscriptionsChange(() => {
+			notifications += 1;
+		});
+
+		await kernel.deactivate();
+		expect(removed).toBe(true);
+		expect(notifications).toBe(1);
+		expect(kernel.domainObjects.subscriptions()).toEqual([]);
+	});
 });

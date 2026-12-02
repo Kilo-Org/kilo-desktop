@@ -169,7 +169,10 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 	}
 
 	// The server is provided by another kilo.core area, usually after this one,
-	// so the account stays `pending` until it appears.
+	// so the account stays `pending` until it appears. For the same reason it is
+	// withdrawn first when kilo.core deactivates, after the plugin is already
+	// inactive and before this area's own disposers run: losing the server
+	// means kilo.core is going away, so the account stops publishing then.
 	let stopServer: (() => void) | undefined;
 	let gatewayOrigin: string | undefined;
 	sdk.domainObjects.track(KiloServer, {
@@ -196,7 +199,7 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 			stopServer = undefined;
 			client = undefined;
 			gatewayOrigin = undefined;
-			service.setConnection("unavailable");
+			service.dispose();
 		},
 	});
 
@@ -216,7 +219,7 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 	sdk.onDispose(() => {
 		stopServer?.();
 		stopChats?.();
-		service.cancelSignIn();
+		service.dispose();
 	});
 }
 

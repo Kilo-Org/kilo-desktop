@@ -33,10 +33,10 @@ const DEFAULT_KILO_GATEWAY_ORIGIN = "https://api.kilo.ai";
  * `server` service's `stopTimeoutMs` (7s in plugin.json), which starts before
  * either; the remainder is the reserve the force-kill itself runs in.
  */
-const KILO_SERVER_SHUTDOWN_TIMEOUT_MS = 4_000;
+export const KILO_SERVER_SHUTDOWN_TIMEOUT_MS = 4_000;
 
 /** How long the killed CLI gets to be reaped, so a restart never overlaps it. */
-const FORCE_KILL_WAIT_MS = 500;
+export const FORCE_KILL_WAIT_MS = 500;
 
 class KiloOperationalError extends Error {}
 

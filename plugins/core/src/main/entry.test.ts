@@ -30,8 +30,13 @@ import { FakeKiloChats } from "../test/agent/fake-kilo-chats";
 import { FakeServer } from "../test/agent/fake-server";
 import type { KiloAccountClient } from "./account";
 import { inMemoryTerms } from "./account/terms";
-import type { AgentOptions, ServerInput } from "./agent";
-import { KiloServerManager, type KiloChildProcess } from "./agent/KiloServerManager";
+import { STOP_SIGN_IN_CANCEL_TIMEOUT_MS, type AgentOptions, type ServerInput } from "./agent";
+import {
+	FORCE_KILL_WAIT_MS,
+	KILO_SERVER_SHUTDOWN_TIMEOUT_MS,
+	KiloServerManager,
+	type KiloChildProcess,
+} from "./agent/KiloServerManager";
 import { createCoreMainEntry } from "./entry";
 import { DefaultsOnlyProvider } from "./flags/defaults-provider";
 import { createFakeKiloClient } from "./models/test-kilo-client";
@@ -258,7 +263,7 @@ describe("kilo.core", () => {
 		await expect(signingIn).resolves.toEqual({ signedIn: false });
 	});
 
-	it("force-kills a daemon that ignores SIGTERM inside the server service's stop budget", async () => {
+	it("force-kills a daemon that ignores SIGTERM after a stalled sign-in cancel", async () => {
 		const signals: NodeJS.Signals[] = [];
 		let child: StubbornChild | undefined;
 		let manager: KiloServerManager | undefined;
@@ -277,6 +282,7 @@ describe("kilo.core", () => {
 						environment: {},
 						platform: "linux",
 						allowVersionMismatch: true,
+						shutdownTimeoutMs: 50,
 						spawn: () => {
 							const spawned = new StubbornChild(4100);
 							child = spawned;
@@ -305,14 +311,22 @@ describe("kilo.core", () => {
 			expect(get.get(KiloAccount)!.getState().deviceSignIn.status).toBe("waiting"),
 		);
 
+		// The DELETE stalls for its full 1s bound and the CLI ignores SIGTERM, so the
+		// graceful wait (cut to 50ms here) times out and the force-kill ends it.
 		const startedAt = Date.now();
 		await kernel.stop();
 
-		// The DELETE stalls (1s bound) and SIGTERM is ignored (4s bound); both fit
-		// inside the server service's 7s budget, so force-kill is not abandoned.
 		expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
 		expect(manager!.status.status).toBe("stopped");
-		expect(Date.now() - startedAt).toBeLessThan(6_000);
+		expect(Date.now() - startedAt).toBeLessThan(5_000);
 		await expect(signingIn).resolves.toEqual({ signedIn: false });
-	}, 20_000);
+	});
+
+	it("keeps the sign-in cancel, graceful wait and force-kill inside the stop budget", () => {
+		// The supervisor abandons a stop at the server service's stopTimeoutMs
+		// (7s in plugin.json); the force-kill and its reap must fit before that.
+		expect(
+			STOP_SIGN_IN_CANCEL_TIMEOUT_MS + KILO_SERVER_SHUTDOWN_TIMEOUT_MS + FORCE_KILL_WAIT_MS,
+		).toBeLessThan(7_000);
+	});
 });

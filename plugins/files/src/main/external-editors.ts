@@ -1,4 +1,4 @@
-import spawn from "cross-spawn";
+import { spawn } from "cross-spawn";
 import which from "which";
 
 import { KernelError } from "@kilo-desktop/kernel";

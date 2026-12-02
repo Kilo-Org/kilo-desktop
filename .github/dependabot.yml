@@ -77,6 +77,12 @@ updates:
       oxfmt:
         patterns:
           - "oxfmt"
+      # oxlint/plugins-dev and @oxlint/plugins must stay in lockstep so their
+      # Rule types match under exactOptionalPropertyTypes.
+      oxlint:
+        patterns:
+          - "oxlint"
+          - "@oxlint/*"
       lexical:
         patterns:
           - "lexical"

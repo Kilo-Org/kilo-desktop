@@ -701,7 +701,7 @@ describe("signing in to Kilo", () => {
 	});
 
 	it("abandons a sign-in when the server goes away", async () => {
-		const { kernel, setServerStatus } = await boot();
+		const { kernel, account, setServerStatus } = await boot();
 		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
 
 		const signingIn = accountOf(kernel).methods.signIn(undefined);
@@ -715,6 +715,25 @@ describe("signing in to Kilo", () => {
 			connection: "pending",
 			deviceSignIn: { status: "idle" },
 		});
+		expect(account.cancelled).toEqual([]);
+	});
+
+	it("cancels the exact held attempt when kilo.core deactivates", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-held";
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		// Deactivation withdraws the server before this area's own disposers, so the
+		// exact attempt must be cancelled through the client on its way out.
+		await kernel.stop();
+
+		expect(account.cancelled).toEqual(["attempt-held"]);
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
 	});
 
 	it("explains a sign-in that fails", async () => {

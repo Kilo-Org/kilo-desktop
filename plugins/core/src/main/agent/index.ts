@@ -115,8 +115,12 @@ function publicStatus(status: KiloServerStatus): ServerStatus {
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Long enough for a loopback DELETE, short of the server's own stop budget. */
-const STOP_SIGN_IN_CANCEL_TIMEOUT_MS = 2_000;
+/**
+ * Long enough for a loopback DELETE, and short enough to leave the force-kill
+ * inside the `server` service's 7s stop budget: this bound plus the CLI's 4s
+ * graceful wait and 0.5s reaping wait fit with room to spare.
+ */
+const STOP_SIGN_IN_CANCEL_TIMEOUT_MS = 1_000;
 
 /**
  * Gives a held managed sign-in its exact DELETE while its CLI still runs.

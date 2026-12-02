@@ -27,6 +27,17 @@ const INHERITED_KILO_CREDENTIAL_ENV = new Set(["KILO_API_KEY"]);
 // The CLI's own default gateway origin, used when nothing injects KILO_API_URL.
 const DEFAULT_KILO_GATEWAY_ORIGIN = "https://api.kilo.ai";
 
+/**
+ * How long the CLI gets to exit on SIGTERM before it is force-killed. The
+ * account's pre-stop sign-in cancellation and this wait must both fit the
+ * `server` service's `stopTimeoutMs` (7s in plugin.json), which starts before
+ * either; the remainder is the reserve the force-kill itself runs in.
+ */
+const KILO_SERVER_SHUTDOWN_TIMEOUT_MS = 4_000;
+
+/** How long the killed CLI gets to be reaped, so a restart never overlaps it. */
+const FORCE_KILL_WAIT_MS = 500;
+
 class KiloOperationalError extends Error {}
 
 export interface KiloInstallation {
@@ -328,7 +339,7 @@ export class KiloServerManager {
 			healthTimeoutMs: options.healthTimeoutMs ?? 10_000,
 			healthRequestTimeoutMs: options.healthRequestTimeoutMs ?? 3_000,
 			healthRetryDelayMs: options.healthRetryDelayMs ?? 250,
-			shutdownTimeoutMs: options.shutdownTimeoutMs ?? 5_000,
+			shutdownTimeoutMs: options.shutdownTimeoutMs ?? KILO_SERVER_SHUTDOWN_TIMEOUT_MS,
 			telemetryTimeoutMs: options.telemetryTimeoutMs ?? 3_000,
 		};
 		this.#contributedEnv = options.contributedEnv;
@@ -960,6 +971,8 @@ export class KiloServerManager {
 		} catch (error) {
 			this.#options.logger.warn(`Failed to force-stop Kilo: ${safeErrorMessage(error)}.`);
 		}
+		// Reap the killed child before the stop resolves, so a restart never overlaps it.
+		await this.#waitForExit(child, FORCE_KILL_WAIT_MS);
 	}
 
 	#waitForExit(child: KiloChildProcess, timeoutMs: number): Promise<boolean> {

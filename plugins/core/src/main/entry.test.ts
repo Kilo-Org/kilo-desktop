@@ -1,4 +1,6 @@
+import { EventEmitter } from "node:events";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -28,6 +30,8 @@ import { FakeKiloChats } from "../test/agent/fake-kilo-chats";
 import { FakeServer } from "../test/agent/fake-server";
 import type { KiloAccountClient } from "./account";
 import { inMemoryTerms } from "./account/terms";
+import type { AgentOptions, ServerInput } from "./agent";
+import { KiloServerManager, type KiloChildProcess } from "./agent/KiloServerManager";
 import { createCoreMainEntry } from "./entry";
 import { DefaultsOnlyProvider } from "./flags/defaults-provider";
 import { createFakeKiloClient } from "./models/test-kilo-client";
@@ -60,7 +64,11 @@ afterEach(cleanUpAgents);
 
 /** Boots the real kilo.core entry, every area wired to fakes, the way the app does. */
 async function bootCore(
-	options: { account?: KiloAccountClient; onServer?: (server: FakeServer) => void } = {},
+	options: {
+		account?: KiloAccountClient;
+		onServer?: (server: FakeServer) => void;
+		agent?: Partial<AgentOptions>;
+	} = {},
 ) {
 	const storage = await tempDir("kilo-core-entry-");
 	const delivered: string[] = [];
@@ -84,6 +92,7 @@ async function bootCore(
 			createChatClient: () => new FakeKiloChats(),
 			userConfigDirectory: path.join(storage, "user-config"),
 			envRestartDebounceMs: 5,
+			...options.agent,
 		}),
 		models: () => ({
 			createClient: () => models.client,
@@ -112,11 +121,8 @@ async function bootCore(
 	return { kernel, delivered, get: kernel.kernelSdk.domainObjects };
 }
 
-/** A managed sign-in held for confirmation; its DELETE only works while the daemon takes requests. */
-function heldManagedAccount(
-	daemon: () => FakeServer | undefined,
-	cancelled: string[],
-): KiloAccountClient {
+/** A managed sign-in held for confirmation; how its DELETE behaves is the caller's. */
+function heldManagedAccount(cancel: KiloAccountClient["cancel"]): KiloAccountClient {
 	return {
 		authStatus: async () => ({ authenticated: false, oauth: true }),
 		profile: async () => PROFILE,
@@ -134,17 +140,44 @@ function heldManagedAccount(
 			account: { email: "ada@example.com", name: "Ada Lovelace" },
 			confirmationRequired: false,
 		}),
-		cancel: async (attemptID) => {
-			if (daemon()?.status.status !== "ready") {
-				throw new Error("The daemon is no longer accepting requests.");
-			}
-			cancelled.push(attemptID);
-		},
+		cancel,
 		signOut: async () => {},
 		setOrganization: async () => {},
 		dispose: async () => {},
 	};
 }
+
+/** A CLI process that ignores SIGTERM and only leaves when force-killed. */
+class StubbornChild extends EventEmitter implements KiloChildProcess {
+	readonly stdout = new PassThrough();
+	readonly stderr = new PassThrough();
+	readonly pid: number;
+	exitCode: number | null = null;
+
+	constructor(pid: number) {
+		super();
+		this.pid = pid;
+	}
+
+	kill(signal?: NodeJS.Signals | number): boolean {
+		this.exit(0, typeof signal === "string" ? signal : null);
+		return true;
+	}
+
+	exit(code: number | null, signal: NodeJS.Signals | null = null): void {
+		if (this.exitCode !== null) return;
+		this.exitCode = code ?? 0;
+		this.emit("exit", code, signal);
+	}
+}
+
+const LISTENING_LINE = "kilo server listening on http://127.0.0.1:4321\n";
+
+const serverFetch = vi.fn<typeof globalThis.fetch>(async (url) =>
+	String(url).endsWith("/global/health")
+		? Response.json({ healthy: true, version: "9.9.9" })
+		: Response.json(true),
+);
 
 describe("kilo.core", () => {
 	it("activates every area together", async () => {
@@ -198,7 +231,12 @@ describe("kilo.core", () => {
 	it("gives a held sign-in its exact DELETE before the daemon stops", async () => {
 		const cancelled: string[] = [];
 		let daemon: FakeServer | undefined;
-		const account = heldManagedAccount(() => daemon, cancelled);
+		const account = heldManagedAccount(async (attemptID) => {
+			if (daemon?.status.status !== "ready") {
+				throw new Error("The daemon is no longer accepting requests.");
+			}
+			cancelled.push(attemptID);
+		});
 		const { kernel, get } = await bootCore({
 			account,
 			onServer: (server) => (daemon = server),
@@ -219,4 +257,68 @@ describe("kilo.core", () => {
 		expect(daemon?.status.status).toBe("stopped");
 		await expect(signingIn).resolves.toEqual({ signedIn: false });
 	});
+
+	it(
+		"force-kills a daemon that ignores SIGTERM inside the server service's stop budget",
+		async () => {
+			const signals: NodeJS.Signals[] = [];
+			let child: StubbornChild | undefined;
+			let manager: KiloServerManager | undefined;
+			const { kernel, get } = await bootCore({
+				account: heldManagedAccount(() => new Promise<void>(() => {})),
+				agent: {
+					createServer: (input: ServerInput) => {
+						const created = new KiloServerManager({
+							installation: {
+								executablePath: "/vendor/kilo",
+								treeSitterWasmDirectory: "/vendor/tree-sitter",
+							},
+							...input.directories,
+							corsOrigins: input.corsOrigins,
+							onStatusChange: input.onStatusChange,
+							environment: {},
+							platform: "linux",
+							allowVersionMismatch: true,
+							spawn: () => {
+								const spawned = new StubbornChild(4100);
+								child = spawned;
+								queueMicrotask(() => spawned.stdout.write(LISTENING_LINE));
+								return spawned;
+							},
+							fetch: serverFetch,
+							signalProcessGroup: (_pid, signal) => {
+								signals.push(signal);
+								if (signal === "SIGKILL") child?.exit(0, signal);
+							},
+							logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+						});
+						manager = created;
+						return created;
+					},
+				},
+			});
+			await kernel.windowShown();
+			await get.get(KiloTerms)!.methods.accept({ version: KILO_TERMS_VERSION });
+			await eventually(() => expect(get.get(KiloServer)!.getState().status).toBe("ready"));
+			await eventually(() =>
+				expect(get.get(KiloAccount)!.getState().connection).toBe("connected"),
+			);
+
+			const signingIn = get.get(KiloAccount)!.methods.signIn(undefined);
+			await eventually(() =>
+				expect(get.get(KiloAccount)!.getState().deviceSignIn.status).toBe("waiting"),
+			);
+
+			const startedAt = Date.now();
+			await kernel.stop();
+
+			// The DELETE stalls (1s bound) and SIGTERM is ignored (4s bound); both fit
+			// inside the server service's 7s budget, so force-kill is not abandoned.
+			expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+			expect(manager!.status.status).toBe("stopped");
+			expect(Date.now() - startedAt).toBeLessThan(6_000);
+			await expect(signingIn).resolves.toEqual({ signedIn: false });
+		},
+		20_000,
+	);
 });

@@ -84,6 +84,15 @@ const MODEL_SETTING_FLAG_ALIASES: Record<LlamaOverridableModelSetting, readonly 
 	maxResponseTokens: ["n", "n-predict", "predict"],
 };
 
+export function llamaFlagAliases(setting: LlamaOverridableModelSetting): readonly string[] {
+	return MODEL_SETTING_FLAG_ALIASES[setting];
+}
+
+/** A flag the app sets itself (model path, port, …), never taken from settings or recipes. */
+export function isAppManagedLlamaFlag(key: string): boolean {
+	return APP_MANAGED_FLAGS.has(key);
+}
+
 export function hasLlamaFlagOverride(
 	settings: LocalModelSettings | undefined,
 	setting: LlamaOverridableModelSetting,

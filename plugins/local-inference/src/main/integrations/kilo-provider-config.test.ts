@@ -27,6 +27,41 @@ model = /models/Qwen 3.gguf
 `);
 	});
 
+	it("renders a model's launch recipe under the person's own settings", () => {
+		const recipe = {
+			title: "Tuned",
+			contextLength: 65_536,
+			llamaFlags: {
+				"ctx-size": "131072",
+				"spec-type": "draft-mtp",
+				"n-gpu-layers": "999",
+				port: "1",
+			},
+		};
+		expect(renderModelPreset([models[0]!], () => recipe)).toBe(`[qwen-3-a1b2c3d4]
+model = /models/Qwen 3.gguf
+ctx-size = 131072
+n-gpu-layers = 999
+spec-type = draft-mtp
+`);
+		expect(
+			renderModelPreset(
+				[
+					{
+						...models[0]!,
+						settings: { contextLength: 8192, llamaFlags: { "n-gpu-layers": "20" } },
+					},
+				],
+				() => recipe,
+			),
+		).toBe(`[qwen-3-a1b2c3d4]
+model = /models/Qwen 3.gguf
+ctx-size = 8192
+n-gpu-layers = 20
+spec-type = draft-mtp
+`);
+	});
+
 	it("writes context length and extra llama.cpp flags into the model preset", () => {
 		expect(
 			renderModelPreset([

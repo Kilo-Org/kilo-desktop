@@ -1,0 +1,43 @@
+{
+	"manifestVersion": 1,
+	"id": "kilo.nvidia",
+	"displayName": "NVIDIA Models",
+	"version": "1.0.0",
+	"description": "NVIDIA's recommended GGUF models in the Local Model Server catalog, run with NVIDIA's local inference recipes.",
+	"main": "./src/main/index.ts",
+	"requires": {
+		"kilo.local-inference/model-catalog": "optional",
+		"kilo.local-inference/launch-recipe": "optional",
+		"kilo.local-inference/model-server": "optional"
+	},
+	"contributes": {
+		"extensions": {
+			"kilo.local-inference/model-catalog": [
+				{
+					"id": "nvidia-models",
+					"title": "NVIDIA",
+					"priority": -10,
+					"when": {
+						"all": ["kernel/flag:nvidia-models"]
+					}
+				}
+			],
+			"kilo.local-inference/launch-recipe": [
+				{
+					"id": "nvidia-recipes",
+					"title": "NVIDIA",
+					"when": {
+						"all": ["kernel/flag:nvidia-models"]
+					}
+				}
+			],
+			"kernel/flag": [
+				{
+					"id": "nvidia-models",
+					"description": "Shows NVIDIA's models in the Local Model Server catalog and runs them with NVIDIA's recipes.",
+					"default": false
+				}
+			]
+		}
+	}
+}

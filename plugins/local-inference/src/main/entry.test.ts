@@ -15,6 +15,7 @@ import { catalogModel, catalogStandIn } from "./test-catalog";
 import {
 	bootLocalInferenceMain as boot,
 	gguf,
+	launchRecipeStandIn,
 	recordingLogger,
 	runtimeStandIn,
 	stopLocalInferenceMains,
@@ -254,6 +255,7 @@ describe("kilo.local-inference in main", () => {
 			const host = await boot({ plugins: [catalog.registration] });
 
 			expect(host.server.getState().catalog).toEqual({
+				source: "test.catalog/catalog",
 				title: "Anaconda",
 				access: { status: "signed-in", accountKey: "account" },
 			});
@@ -354,10 +356,92 @@ describe("kilo.local-inference in main", () => {
 				WAIT,
 			);
 			expect(catalog.source.downloadUrl).toHaveBeenCalledWith(
-				{ modelId: "llama", quantizationId: "llama-q4" },
+				{ source: "test.catalog/catalog", modelId: "llama", quantizationId: "llama-q4" },
 				expect.any(AbortSignal),
 			);
 			expect(fetch).toHaveBeenCalledWith("https://downloads.test/model.gguf", expect.anything());
+			expect(host.server.getState().downloads[0]?.source).toBe("test.catalog/catalog");
+		});
+
+		it("shows every catalog and reads, signs in to and downloads from the one named", async () => {
+			const first = catalogStandIn({ pluginId: "test.first", title: "First", priority: 10 });
+			const second = catalogStandIn({
+				pluginId: "test.second",
+				title: "Second",
+				priority: 1,
+				access: { status: "signed-out" },
+				models: [catalogModel({ id: "second" })],
+			});
+			const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("", { status: 500 }));
+			const host = await boot({ fetch, plugins: [first.registration, second.registration] });
+
+			expect(host.server.getState().catalogs).toEqual([
+				expect.objectContaining({ source: "test.first/catalog", title: "First" }),
+				{ source: "test.second/catalog", title: "Second", access: { status: "signed-out" } },
+			]);
+			await expect(
+				host.server.methods.listCatalog({ source: "test.second/catalog" }),
+			).resolves.toMatchObject({ models: [{ id: "second" }] });
+			await host.server.methods.signInToCatalog({ source: "test.second/catalog" });
+			expect(second.source.signIn).toHaveBeenCalledOnce();
+			expect(first.source.signIn).not.toHaveBeenCalled();
+
+			second.setAccess({ status: "signed-in", accountKey: "other" });
+			await vi.waitFor(
+				() =>
+					expect(host.server.getState().catalogs[1]?.access).toEqual({
+						status: "signed-in",
+						accountKey: "other",
+					}),
+				WAIT,
+			);
+
+			await host.server.methods.startDownload({
+				source: "test.second/catalog",
+				modelId: "second",
+				quantizationId: "llama-q4",
+			});
+			await vi.waitFor(() => expect(second.source.downloadUrl).toHaveBeenCalled(), WAIT);
+			expect(first.source.downloadUrl).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("launch recipes", () => {
+		const model = { id: "m", name: "M", path: "/m.gguf", available: true, addedAt: 0 };
+
+		it("hands the router the highest-priority recipe for a model", async () => {
+			const low = launchRecipeStandIn(
+				"test.low",
+				() => ({ title: "Low", llamaFlags: { a: "1" } }),
+				{
+					priority: 1,
+				},
+			);
+			const high = launchRecipeStandIn(
+				"test.high",
+				(candidate) => (candidate.id === "m" ? { title: "High", llamaFlags: { b: "2" } } : null),
+				{ priority: 10 },
+			);
+			const host = await boot({ plugins: [low.registration, high.registration] });
+
+			expect(host.router.launchRecipe(model)).toMatchObject({ title: "High" });
+			expect(host.router.launchRecipe({ ...model, id: "other" })).toMatchObject({ title: "Low" });
+		});
+
+		it("reconciles the router when a recipe changes", async () => {
+			const recipes = launchRecipeStandIn("test.recipes", () => null);
+			const host = await boot({ plugins: [recipes.registration] });
+			await host.models.methods.addModel({
+				path: await gguf(await temporaryDirectory(), "a.gguf"),
+			});
+			const calls = host.router.ensureRunning.mock.calls.length;
+
+			recipes.setRecipe(() => ({ title: "Tuned", llamaFlags: { "spec-type": "draft-mtp" } }));
+
+			await vi.waitFor(
+				() => expect(host.router.ensureRunning.mock.calls.length).toBeGreaterThan(calls),
+				WAIT,
+			);
 		});
 	});
 

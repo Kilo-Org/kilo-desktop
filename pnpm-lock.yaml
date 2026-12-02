@@ -383,6 +383,9 @@ importers:
       '@kilo-desktop/plugin-notebook':
         specifier: workspace:*
         version: link:../../plugins/notebook
+      '@kilo-desktop/plugin-nvidia':
+        specifier: workspace:*
+        version: link:../../plugins/nvidia
       '@kilo-desktop/plugin-shell':
         specifier: workspace:*
         version: link:../../plugins/shell
@@ -850,6 +853,9 @@ importers:
       '@kilo-desktop/plugin-notebook':
         specifier: workspace:*
         version: link:../../plugins/notebook
+      '@kilo-desktop/plugin-nvidia':
+        specifier: workspace:*
+        version: link:../../plugins/nvidia
       '@kilo-desktop/plugin-shell':
         specifier: workspace:*
         version: link:../../plugins/shell
@@ -2223,6 +2229,34 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.1(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(@vitest/browser-playwright@5.1.1)(@vitest/coverage-v8@5.1.1)(@vitest/ui@5.1.1)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.0))
+
+  plugins/nvidia:
+    dependencies:
+      '@kilo-desktop/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@kilo-desktop/plugin-local-inference':
+        specifier: workspace:*
+        version: link:../local-inference
+      zod:
+        specifier: ^4.6.6
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^26.0.0
+        version: 26.6.6
+      '@vitest/coverage-v8':
+        specifier: 'catalog:'
+        version: 5.1.1(@vitest/browser@5.1.1)(vitest@5.1.1)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.1(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(@vitest/browser-playwright@5.1.1)(@vitest/coverage-v8@5.1.1)(@vitest/ui@5.1.1)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   plugins/shell:
     dependencies:

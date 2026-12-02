@@ -14,6 +14,17 @@ export const localModelSchema = z.object({
 			modelId: z.string().min(1),
 			quantizationId: z.string().min(1),
 			publisher: z.string().min(1).max(200).optional(),
+			/** The `model-catalog` contribution key; models added before catalogs were keyed have none. */
+			source: z.string().min(1).optional(),
+			/** Downloaded files besides `path` a launch recipe may point llama.cpp at (drafts, projectors). */
+			files: z
+				.array(
+					z.object({
+						role: z.enum(["shard", "draft", "mmproj"]),
+						path: z.string().min(1).max(32_768),
+					}),
+				)
+				.optional(),
 		})
 		.optional(),
 	managedFile: z.boolean().optional(),

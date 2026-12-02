@@ -76,6 +76,7 @@ function ModelDetailsSection({ model }: { model: ModelCatalogEntry }) {
 }
 
 export function ModelDetailPane({
+	source,
 	model,
 	hardware,
 	downloads,
@@ -84,6 +85,8 @@ export function ModelDetailPane({
 	onCancelDownload,
 	onDeleteModel,
 }: {
+	/** The catalog the model comes from (its contribution key). */
+	source?: string | undefined;
 	model: ModelCatalogEntry;
 	hardware: LocalInferenceHardwareProfile | undefined;
 	downloads: readonly ModelDownload[];
@@ -118,7 +121,8 @@ export function ModelDetailPane({
 					</p>
 				</div>
 				<ModelDownloadSection
-					key={model.id}
+					key={`${source ?? ""}:${model.id}`}
+					source={source}
 					model={model}
 					hardware={hardware}
 					downloads={downloads}

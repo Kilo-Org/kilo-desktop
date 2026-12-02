@@ -11,7 +11,11 @@ import type {
 	ModelCatalogEntry,
 	ModelCatalogState,
 } from "../../contracts/index";
-import { bootLocalInferenceHost, type LocalInferenceHost } from "../../test/local-inference-host";
+import {
+	ANACONDA_CATALOG,
+	bootLocalInferenceHost,
+	type LocalInferenceHost,
+} from "../../test/local-inference-host";
 import { LocalModelCatalog } from "./ModelCatalog";
 
 afterEach(cleanup);
@@ -421,7 +425,7 @@ function catalogFor(session: AuthSession): ModelCatalogState {
 			: session.status === "authenticated"
 				? { status: "signed-in", accountKey: session.user.email ?? "" }
 				: { status: "error", reason: session.reason };
-	return { title: "Anaconda", access };
+	return { source: ANACONDA_CATALOG.source, title: "Anaconda", access };
 }
 
 describe("LocalModelCatalog Anaconda sign-in", () => {
@@ -434,7 +438,12 @@ describe("LocalModelCatalog Anaconda sign-in", () => {
 		const login = vi.fn(async (): Promise<AuthSession> => {
 			keyStored = true;
 			const session: AuthSession = { status: "authenticated", user: { email: "dev@anaconda.com" } };
-			host.modelServer.update((state) => ({ ...state, catalog: catalogFor(session) }));
+			const catalog = catalogFor(session);
+			host.modelServer.update((state) => ({
+				...state,
+				catalog,
+				catalogs: catalog ? [catalog] : [],
+			}));
 			return session;
 		});
 		const signOut = () => {
@@ -479,7 +488,9 @@ describe("LocalModelCatalog Anaconda sign-in", () => {
 			},
 			// Like the real contribution: access is resolving until the first read.
 			initialState: {
-				catalog: withProvider ? { title: "Anaconda", access: { status: "resolving" } } : null,
+				catalog: withProvider
+					? { source: ANACONDA_CATALOG.source, title: "Anaconda", access: { status: "resolving" } }
+					: null,
 			},
 		});
 		const tree = (showCatalog: boolean) =>

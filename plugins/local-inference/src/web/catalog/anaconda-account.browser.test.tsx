@@ -7,6 +7,7 @@ import { Toaster } from "@kilo-desktop/ui/components/sonner";
 
 import type { ModelCatalogState } from "../../contracts/index";
 import {
+	ANACONDA_CATALOG,
 	bootLocalInferenceHost,
 	usageSnapshot,
 	type LocalInferenceHost,
@@ -15,8 +16,13 @@ import { LocalModelServerSettings } from "../settings/LocalModelServerSettings";
 import { LocalModelCatalog } from "./ModelCatalog";
 
 const WAIT = { timeout: 10_000 };
-const SIGNED_OUT: ModelCatalogState = { title: "Anaconda", access: { status: "signed-out" } };
+const SIGNED_OUT: ModelCatalogState = {
+	source: ANACONDA_CATALOG.source,
+	title: "Anaconda",
+	access: { status: "signed-out" },
+};
 const signedIn = (accountKey: string): ModelCatalogState => ({
+	source: ANACONDA_CATALOG.source,
 	title: "Anaconda",
 	access: { status: "signed-in", accountKey },
 });
@@ -34,7 +40,12 @@ function anacondaCatalog() {
 	let signedInAs: string | null = null;
 	const signIn = vi.fn(async () => {
 		signedInAs = "u1";
-		host!.modelServer.update((state) => ({ ...state, catalog: signedIn("u1") }));
+		const catalog = signedIn("u1");
+		host!.modelServer.update((state) => ({
+			...state,
+			catalog,
+			catalogs: catalog ? [catalog] : [],
+		}));
 		return { ok: true as const };
 	});
 	return {

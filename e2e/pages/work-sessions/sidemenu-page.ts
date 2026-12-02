@@ -94,12 +94,16 @@ export class SidemenuPage {
 		}
 		await expectElementToBeVisible(this.board(), "The board should open");
 		await click(this.viewPopOut());
+		let secondWindow: Page | undefined;
 		await expect
-			.poll(async () => (await viewWindows()).length, {
-				message: "The board should open in a window of its own",
-			})
-			.toBeGreaterThan(0);
-		const [secondWindow] = await viewWindows();
+			.poll(
+				async () => {
+					[secondWindow] = await viewWindows();
+					return secondWindow !== undefined;
+				},
+				{ message: "The board should open in a window of its own" },
+			)
+			.toBe(true);
 		if (!secondWindow) throw new Error("The second window closed as it opened.");
 		return secondWindow;
 	}
@@ -119,8 +123,16 @@ export class SidemenuPage {
 		] as const);
 	}
 
+	/**
+	 * Runs in a spec's `finally`, so it must not throw over the test's own
+	 * failure: a window that already went away is skipped, and a close that
+	 * races its own shutdown is ignored.
+	 */
 	async closeSecondWindows(): Promise<void> {
-		for (const page of await viewWindows()) await page.close();
+		for (const page of await viewWindows()) {
+			if (page.isClosed()) continue;
+			await page.close().catch(() => undefined);
+		}
 	}
 
 	async openSearch(): Promise<void> {

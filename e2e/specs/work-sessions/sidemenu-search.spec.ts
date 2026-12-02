@@ -96,7 +96,10 @@ test.describe("Side menu session search @packaged", () => {
 
 	// The dialog caps each group at SEARCH_SESSION_RESULT_LIMIT (50), so a
 	// history far past it still answers in one screenful.
-	test("lists no more than fifty matching sessions", async ({ sidemenuPage, sessionListPage }) => {
+	test("Verify the search lists no more than fifty matching sessions", async ({
+		sidemenuPage,
+		sessionListPage,
+	}) => {
 		const titles = Array.from({ length: 51 }, (_, index) => `Capped match ${index}`);
 		seeded.sessionIds.push(...(await sessionListPage.seedSessions(titles)));
 		await sessionListPage.reloadWindow();

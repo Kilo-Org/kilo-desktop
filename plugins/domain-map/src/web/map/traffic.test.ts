@@ -110,6 +110,18 @@ describe("Traffic", () => {
 		expect(traffic.litLinks().get("l1")).toEqual({ strength: 1, kind: "state" });
 	});
 
+	it("caps queued flashes at capacity when advance is not called", () => {
+		const traffic = new Traffic({ capacity: 2 });
+		traffic.send("acme.a/one", "event", []);
+		traffic.send("acme.a/two", "event", []);
+		traffic.send("acme.a/three", "state", []);
+
+		expect(traffic.flashes().map((flash) => flash.domainId)).toEqual([
+			"acme.a/two",
+			"acme.a/three",
+		]);
+	});
+
 	it("clears everything", () => {
 		const traffic = new Traffic();
 		traffic.send("acme.a/one", "event", links("l1"));

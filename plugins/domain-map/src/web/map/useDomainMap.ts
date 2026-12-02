@@ -67,6 +67,7 @@ function readKernelInput(kernel: Kernel, sdk: Sdk): KernelInput {
 		points,
 		contributions,
 		subscriptions,
+		selfPluginId: sdk.pluginId,
 		isProvided: (id: string) => kernel.domainObjects.isProvided(id as QualifiedId),
 	};
 }

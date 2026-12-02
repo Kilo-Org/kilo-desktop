@@ -182,7 +182,7 @@ export class DomainMapScene {
 	}
 
 	select(domainId: string | null): void {
-		this.#selected = domainId && this.#nodes.has(domainId) ? domainId : null;
+		this.#selected = domainId;
 		this.#paintLines();
 	}
 
@@ -211,7 +211,7 @@ export class DomainMapScene {
 	}
 
 	#paintLines(): void {
-		const selected = this.#selected;
+		const selected = this.#selected && this.#nodes.has(this.#selected) ? this.#selected : null;
 		const lit = this.#traffic.litLinks();
 		for (const [key, { line, involves, kind, baseColor }] of this.#lines) {
 			const involved =

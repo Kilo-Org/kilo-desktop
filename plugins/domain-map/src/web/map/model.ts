@@ -1,13 +1,14 @@
 import type { DomainObjectSubscriber } from "@kilo-desktop/kernel";
 
+import { DOMAIN_MAP_PLUGIN_ID } from "../../contracts";
+
+export { DOMAIN_MAP_PLUGIN_ID };
+
 /** Where something runs: the main process, or the window showing the map. */
 export type MapProcess = "main" | "window";
 
 /** The kernel's own owner id: it runs in every process and holds the window's mirrors. */
 export const KERNEL = "kernel";
-
-/** Excluded from subscription edges so the map's own observer listeners don't draw themselves. */
-export const DOMAIN_MAP_PLUGIN_ID = "kilo.domain-map";
 
 export interface PluginSummary {
 	readonly id: string;
@@ -53,6 +54,8 @@ export interface DomainMapInput {
 	readonly points: readonly PointSummary[];
 	readonly contributions: readonly ContributionSummary[];
 	readonly subscriptions?: readonly SubscriptionSummary[];
+	/** Excluded from subscription edges so the map's own observer listeners don't draw themselves. */
+	readonly selfPluginId?: string;
 	readonly isProvided: (domainId: string) => boolean;
 	readonly includeUnprovided: boolean;
 	readonly includePoints: boolean;
@@ -191,8 +194,9 @@ export function buildDomainMap(input: DomainMapInput): DomainMap {
 	const contributions = new Map<string, MapContribution>();
 	const mirrored = new Set<string>();
 
+	const selfPluginId = input.selfPluginId ?? DOMAIN_MAP_PLUGIN_ID;
 	for (const { process, domainId, subscriber, state, events } of input.subscriptions ?? []) {
-		if (subscriber.pluginId === DOMAIN_MAP_PLUGIN_ID) continue;
+		if (subscriber.pluginId === selfPluginId) continue;
 		const domain = byId.get(domainId);
 		if (!domain) continue;
 		if (domain.process === "window" && process === "main") continue;

@@ -192,6 +192,31 @@ describe("buildDomainMap", () => {
 		expect(withKernel.points).toEqual([]);
 		expect(buildDomainMap(input({ includePoints: false })).feeds).toEqual([]);
 	});
+
+	it("excludes self-subscriptions for the active plugin id (including local-plugin builds)", () => {
+		const map = buildDomainMap(
+			input({
+				selfPluginId: "labs.domain-map",
+				subscriptions: [
+					{
+						process: "window",
+						domainId: sessions.id,
+						subscriber: {
+							kind: "contribution",
+							id: "domain-map",
+							pointId: "kilo.shell/right-sidebar-panel",
+							pluginId: "labs.domain-map",
+						},
+						state: true,
+						events: ["opened"],
+					},
+				],
+			}),
+		);
+		expect(map.uses).toEqual([]);
+		expect(map.mirrors).toEqual([]);
+		expect(map.contributions).toEqual([]);
+	});
 });
 
 describe("deliveryOf", () => {

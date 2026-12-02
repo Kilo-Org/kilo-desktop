@@ -75,6 +75,9 @@ export class Traffic {
 		{ after = 0 }: { readonly after?: number } = {},
 	): void {
 		this.#flashes.push({ key: from, kind, age: -after });
+		if (this.#flashes.length > this.#capacity) {
+			this.#flashes = this.#flashes.slice(-this.#capacity);
+		}
 		this.#pulses.push(...links.map((link) => ({ linkKey: link.key, kind, age: -after })));
 		if (this.#pulses.length > this.#capacity) {
 			this.#pulses = this.#pulses.slice(-this.#capacity);

@@ -86,8 +86,6 @@ export default defineConfig({
 					include: ["src/web/**/*.browser.test.tsx"],
 					setupFiles: ["src/test/setup.ts"],
 					...(process.env.CI ? { maxWorkers: 2, sequence: { groupOrder: 1 } } : {}),
-					// Interaction-heavy tests outlast the 15s default when every package runs at once (pre-push).
-					testTimeout: 30_000,
 					browser: {
 						enabled: true,
 						headless: true,

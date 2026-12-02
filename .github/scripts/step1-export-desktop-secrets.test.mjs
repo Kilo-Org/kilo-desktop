@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { exportDesktop } from './step1-export-desktop-secrets.mjs';
+import { checkDesktopScope, exportDesktop } from './step1-export-desktop-secrets.mjs';
 
 const values = {
   OSX_BUILD_CERTIFICATE_BASE64: 'synthetic-certificate',
@@ -99,3 +99,56 @@ for (const [scope, id] of [['preview', '25597734132'], ['production', '256031343
     }
   });
 }
+
+test('a successful create followed by unequal readback fails with a names-only receipt', async () => {
+  const rows = [];
+  const created = new Map();
+  const ok = await exportDesktop(env, {
+    fetchImpl: async (target, { method, body }) => {
+      const name = new URL(target).pathname.split('/').at(-1);
+      if (method === 'POST') created.set(name, JSON.parse(body).secretValue);
+      const secretValue = method === 'GET' && name === 'SENTRY_AUTH_TOKEN'
+        ? 'synthetic-readback-mismatch'
+        : created.get(name);
+      return Response.json({ secret: { secretKey: name, secretValue } });
+    },
+    log: line => rows.push(JSON.parse(line)),
+  });
+  assert.equal(ok, false);
+  assert.deepEqual(Object.fromEntries(created), values);
+  assert.deepEqual(rows, Object.keys(values).map(name => ({
+    source: 'github-actions', scope: 'preview', name,
+    outcome: name === 'SENTRY_AUTH_TOKEN' ? 'failed' : 'created_equal',
+  })));
+});
+
+test('operator preflight requires exact environment provenance and fails closed on unavailable inventory', () => {
+  const repo = 'repos/Kilo-Org/kilo-desktop';
+  const scope = `${repo}/environments/preview`;
+  const good = new Map([
+    [scope, '25597734132'],
+    [`${scope}/secrets`, Object.keys(env).filter(name => name !== 'EXPORT_SCOPE').join('\n')],
+    [`${repo}/actions/secrets`, 'ANACONDA_PACKAGES_TOKEN'],
+    [`${repo}/actions/organization-secrets`, 'UNRELATED_SECRET'],
+  ]);
+  const run = changes => {
+    const responses = new Map([...good, ...changes]);
+    const messages = [];
+    const result = checkDesktopScope('preview', {
+      api: ([path, ...flags]) => {
+        assert.deepEqual(flags, path === scope ? ['--jq', '.id'] : ['--paginate', '--jq', '.secrets[].name']);
+        if (!responses.has(path) || responses.get(path) === null) throw new Error('synthetic-private-provider-error');
+        return responses.get(path);
+      },
+      log: line => messages.push(line),
+    });
+    return [result, messages];
+  };
+  assert.deepEqual(run([]), [true, ['Desktop preflight: preview environment 25597734132, all required names are environment-only']]);
+  assert.deepEqual(run([[scope, '123']]), [false, ['Desktop preflight: unexpected environment ID for preview']]);
+  assert.deepEqual(run([[`${scope}/secrets`, Object.keys(values).join('\n')]]), [false, ['Desktop preflight: missing environment secret STEP1_WRITER_TOKEN']]);
+  for (const suffix of ['secrets', 'organization-secrets']) {
+    assert.deepEqual(run([[`${repo}/actions/${suffix}`, 'SENTRY_AUTH_TOKEN']]), [false, ['Desktop preflight: forbidden repository or organization fallback for SENTRY_AUTH_TOKEN']]);
+    assert.deepEqual(run([[`${repo}/actions/${suffix}`, null]]), [false, ['Desktop preflight: GitHub names-only inventory request failed']]);
+  }
+});

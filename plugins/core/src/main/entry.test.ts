@@ -45,6 +45,7 @@ const signedInAccount: KiloAccountClient = {
 	profile: async () => PROFILE,
 	authorize: async () => ({ url: "https://app.kilo.ai/device" }),
 	callback: async () => {},
+	cancel: async () => {},
 	signOut: async () => {},
 	setOrganization: async () => {},
 	dispose: async () => {},

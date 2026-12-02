@@ -9,6 +9,7 @@ import {
 	type ModelSelectionState as SelectionState,
 } from "./chat-selections";
 import {
+	AUTO_FREE_MODEL_ID,
 	modelRefToId,
 	pickDefaultModel,
 	toKiloModelRef,
@@ -136,7 +137,26 @@ function resolvePreference(
 	model: KiloModelRef | undefined,
 ): KiloModelRef | undefined {
 	if (catalog?.providerReady === false && model?.providerID === "kilo") return undefined;
+	// Kilo lists no models after starting with a refused sign-in: keep the chosen one
+	// rather than switch provider. While it still lists some, they say what it offers.
+	if (catalog?.kiloSignInExpired && model?.providerID === "kilo" && !listsKiloModels(catalog)) {
+		return modelRef(model);
+	}
 	return resolveCatalogModel(catalog, model);
+}
+
+const listsKiloModels = (catalog: KiloModelCatalog) =>
+	catalog.models.some((model) => model.providerID === "kilo");
+
+/** A Kilo model for a new chat while the sign-in is expired: never another provider's. */
+function expiredSignInDefault(catalog: KiloModelCatalog): KiloModelRef {
+	const recommended = catalog.defaults.kilo
+		? { providerID: "kilo", modelID: catalog.defaults.kilo }
+		: undefined;
+	const firstKilo = catalog.models.find((model) => model.providerID === "kilo");
+	if (!firstKilo) return recommended ?? { providerID: "kilo", modelID: AUTO_FREE_MODEL_ID };
+	const listed = resolveCatalogModel(catalog, recommended) ?? firstKilo;
+	return { providerID: listed.providerID, modelID: listed.modelID };
 }
 
 function automaticDefault(
@@ -144,6 +164,7 @@ function automaticDefault(
 	recentModels: readonly KiloModelRef[],
 ): KiloModelRef | undefined {
 	if (!catalog) return undefined;
+	if (catalog.kiloSignInExpired) return expiredSignInDefault(catalog);
 	if (catalog.providerReady === undefined) return pickDefaultModel(catalog);
 	if (catalog.providerReady === false) {
 		for (const recent of recentModels) {
@@ -177,7 +198,7 @@ function automaticDefault(
 		if (resolved) return resolved;
 	}
 	return (
-		resolveCatalogModel(catalog, { providerID: "kilo", modelID: "kilo-auto/free" }) ??
+		resolveCatalogModel(catalog, { providerID: "kilo", modelID: AUTO_FREE_MODEL_ID }) ??
 		pickDefaultModel(catalog)
 	);
 }

@@ -806,11 +806,6 @@ export class KiloServerManager {
 			...sanitizedContributed,
 			KILO_SERVER_PASSWORD: password,
 			KILO_PARENT_PID: String(process.pid),
-			// The CLI's managed account wire, and the issuer resolved above: managed
-			// UTS where the CLI has an account store, otherwise the legacy credential
-			// the CLI already holds until that user reconnects.
-			KILO_CLI_MANAGED_ACCOUNT_WIRE: "1",
-			...(accountIssuer === undefined ? {} : { KILO_CLI_TOKEN_ISSUER: accountIssuer }),
 			// Telemetry attribution: without these the CLI reports itself as a bare
 			// `kilo-cli` on the host OS, making Desktop-spawned events
 			// indistinguishable from terminal usage in PostHog. Set after the
@@ -835,6 +830,10 @@ export class KiloServerManager {
 			KILO_EXPERIMENTAL_MCP_APPS: "true",
 			// Capability advertisement for the managed (UTS) account wire; a legacy CLI ignores it.
 			KILO_CLI_MANAGED_ACCOUNT_WIRE: "1",
+			// Managed where the CLI has an account store; otherwise the inherited
+			// selector, so the CLI keeps serving its legacy credential until that
+			// user reconnects.
+			...(accountIssuer === undefined ? {} : { KILO_CLI_TOKEN_ISSUER: accountIssuer }),
 			KILO_TREE_SITTER_WASM_DIR: this.#options.installation.treeSitterWasmDirectory,
 			// Merge Desktop's built-in config on top of the user's global Kilo config.
 			KILO_CONFIG_DIR: this.#options.configDirectory,

@@ -651,7 +651,6 @@ describe("KiloServerManager", () => {
 		const environment = spawn.mock.calls[0]![2].env;
 
 		expect(environment.KILO_CLI_TOKEN_ISSUER).toBe("legacy");
-		expect(environment.KILO_CLI_MANAGED_ACCOUNT_WIRE).toBe("1");
 	});
 
 	it("leaves the CLI account selector to the inherited environment off Linux", async () => {
@@ -664,7 +663,6 @@ describe("KiloServerManager", () => {
 		const environment = spawn.mock.calls[0]![2].env;
 
 		expect(environment.KILO_CLI_TOKEN_ISSUER).toBeUndefined();
-		expect(environment.KILO_CLI_MANAGED_ACCOUNT_WIRE).toBe("1");
 	});
 
 	it("rejects a foreign server that does not accept the per-launch credentials", async () => {

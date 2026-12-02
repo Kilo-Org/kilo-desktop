@@ -258,67 +258,61 @@ describe("kilo.core", () => {
 		await expect(signingIn).resolves.toEqual({ signedIn: false });
 	});
 
-	it(
-		"force-kills a daemon that ignores SIGTERM inside the server service's stop budget",
-		async () => {
-			const signals: NodeJS.Signals[] = [];
-			let child: StubbornChild | undefined;
-			let manager: KiloServerManager | undefined;
-			const { kernel, get } = await bootCore({
-				account: heldManagedAccount(() => new Promise<void>(() => {})),
-				agent: {
-					createServer: (input: ServerInput) => {
-						const created = new KiloServerManager({
-							installation: {
-								executablePath: "/vendor/kilo",
-								treeSitterWasmDirectory: "/vendor/tree-sitter",
-							},
-							...input.directories,
-							corsOrigins: input.corsOrigins,
-							onStatusChange: input.onStatusChange,
-							environment: {},
-							platform: "linux",
-							allowVersionMismatch: true,
-							spawn: () => {
-								const spawned = new StubbornChild(4100);
-								child = spawned;
-								queueMicrotask(() => spawned.stdout.write(LISTENING_LINE));
-								return spawned;
-							},
-							fetch: serverFetch,
-							signalProcessGroup: (_pid, signal) => {
-								signals.push(signal);
-								if (signal === "SIGKILL") child?.exit(0, signal);
-							},
-							logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
-						});
-						manager = created;
-						return created;
-					},
+	it("force-kills a daemon that ignores SIGTERM inside the server service's stop budget", async () => {
+		const signals: NodeJS.Signals[] = [];
+		let child: StubbornChild | undefined;
+		let manager: KiloServerManager | undefined;
+		const { kernel, get } = await bootCore({
+			account: heldManagedAccount(() => new Promise<void>(() => {})),
+			agent: {
+				createServer: (input: ServerInput) => {
+					const created = new KiloServerManager({
+						installation: {
+							executablePath: "/vendor/kilo",
+							treeSitterWasmDirectory: "/vendor/tree-sitter",
+						},
+						...input.directories,
+						corsOrigins: input.corsOrigins,
+						onStatusChange: input.onStatusChange,
+						environment: {},
+						platform: "linux",
+						allowVersionMismatch: true,
+						spawn: () => {
+							const spawned = new StubbornChild(4100);
+							child = spawned;
+							queueMicrotask(() => spawned.stdout.write(LISTENING_LINE));
+							return spawned;
+						},
+						fetch: serverFetch,
+						signalProcessGroup: (_pid, signal) => {
+							signals.push(signal);
+							if (signal === "SIGKILL") child?.exit(0, signal);
+						},
+						logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+					});
+					manager = created;
+					return created;
 				},
-			});
-			await kernel.windowShown();
-			await get.get(KiloTerms)!.methods.accept({ version: KILO_TERMS_VERSION });
-			await eventually(() => expect(get.get(KiloServer)!.getState().status).toBe("ready"));
-			await eventually(() =>
-				expect(get.get(KiloAccount)!.getState().connection).toBe("connected"),
-			);
+			},
+		});
+		await kernel.windowShown();
+		await get.get(KiloTerms)!.methods.accept({ version: KILO_TERMS_VERSION });
+		await eventually(() => expect(get.get(KiloServer)!.getState().status).toBe("ready"));
+		await eventually(() => expect(get.get(KiloAccount)!.getState().connection).toBe("connected"));
 
-			const signingIn = get.get(KiloAccount)!.methods.signIn(undefined);
-			await eventually(() =>
-				expect(get.get(KiloAccount)!.getState().deviceSignIn.status).toBe("waiting"),
-			);
+		const signingIn = get.get(KiloAccount)!.methods.signIn(undefined);
+		await eventually(() =>
+			expect(get.get(KiloAccount)!.getState().deviceSignIn.status).toBe("waiting"),
+		);
 
-			const startedAt = Date.now();
-			await kernel.stop();
+		const startedAt = Date.now();
+		await kernel.stop();
 
-			// The DELETE stalls (1s bound) and SIGTERM is ignored (4s bound); both fit
-			// inside the server service's 7s budget, so force-kill is not abandoned.
-			expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
-			expect(manager!.status.status).toBe("stopped");
-			expect(Date.now() - startedAt).toBeLessThan(6_000);
-			await expect(signingIn).resolves.toEqual({ signedIn: false });
-		},
-		20_000,
-	);
+		// The DELETE stalls (1s bound) and SIGTERM is ignored (4s bound); both fit
+		// inside the server service's 7s budget, so force-kill is not abandoned.
+		expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+		expect(manager!.status.status).toBe("stopped");
+		expect(Date.now() - startedAt).toBeLessThan(6_000);
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+	}, 20_000);
 });

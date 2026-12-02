@@ -17,13 +17,10 @@ import { protocolSchemes, BUNDLED_PLUGINS } from "@kilo-desktop/bundled-plugins"
 import {
 	EXTERNAL_PLUGINS_CHANNEL,
 	KERNEL_API_VERSION,
-	KernelCommand,
 	KernelError,
-	KernelFlags,
 	KernelKeybindings,
 	resolveKeybindings,
 	type AppMenuNode,
-	type DomainObjectState,
 	type EmbeddedHostRegistration,
 	type KernelLogger,
 	type KeyboardPlatform,
@@ -221,7 +218,23 @@ export class KernelApplication {
 		}
 	}
 
+	/**
+	 * Marks the start of a new application session in the main log with a
+	 * version/platform/pid banner, so session boundaries and build/OS context
+	 * are easy to spot when scanning or grepping a log file.
+	 */
+	#logAppSessionStart(): void {
+		const { appVersion, isPackaged } = this.#app.metadata;
+		const divider = "=".repeat(100);
+		this.#logger.info(
+			`New application session started\n${divider}\n` +
+				`version=${appVersion} | packaged=${isPackaged} | track=${RELEASE_TRACK} | platform=${process.platform} | arch=${process.arch} | pid=${process.pid}\n` +
+				divider,
+		);
+	}
+
 	async start(): Promise<void> {
+		this.#logAppSessionStart();
 		const identity = getAppIdentity(this.#app.metadata.isPackaged ? RELEASE_TRACK : "development");
 		this.#app.setIdentity(identity);
 		if (!this.#app.requestSingleInstanceLock()) {
@@ -289,11 +302,9 @@ export class KernelApplication {
 		// it: services (the kernel holds them), and plugin code that resolves or
 		// spawns a tool on request (`environmentReady(sdk)`).
 		await kernel.start({ environmentReady: loginEnvironment });
-		if (!safeMode) this.#followLocalPluginsFlag(kernel);
 		this.#mark("plugins activated");
 		void loginEnvironment.then(() => this.#mark("login environment ready"));
 		this.#watchSystem(kernel);
-		this.#watchMenuCommands(kernel);
 		this.#openMainWindow(kernel);
 		await this.#windows.whenReady();
 		this.#windows.reveal();
@@ -447,6 +458,7 @@ export class KernelApplication {
 			},
 			appMenu: (windowId: string, menus: readonly AppMenuNode[]) =>
 				this.#menus.set(windowId, menus),
+			refreshAppMenu: () => this.#menus.refresh(),
 			nativeTheme: {
 				source: nativeTheme.themeSource,
 				shouldUseDarkColors: () => nativeTheme.shouldUseDarkColors,
@@ -534,22 +546,6 @@ export class KernelApplication {
 			},
 		});
 		this.#trackWindow(kernel, "main", window, { role: "main" });
-	}
-
-	/**
-	 * Remembers the `local-plugins` flag once the flag source has answered, for
-	 * the next launch's decision (plugins load before flags are known).
-	 */
-	#followLocalPluginsFlag(kernel: MainKernel): void {
-		const flags = kernel.kernelSdk.domainObjects.get(KernelFlags);
-		if (!flags) return;
-		const apply = (state: DomainObjectState<typeof KernelFlags>) => {
-			if (state.ready) {
-				this.#externalPlugins.setFeatureAvailable(state.flags[LOCAL_PLUGINS_FLAG]?.value === true);
-			}
-		};
-		apply(flags.getState());
-		this.#disposers.push(flags.subscribe(apply));
 	}
 
 	/** Lets a window skip asking for local plugins when main loaded none this launch. */
@@ -655,17 +651,6 @@ export class KernelApplication {
 			chord: (key) => byCommand[key]?.[0],
 			run: (key) => kernel?.commands.executeInWindow(windowId, key),
 		};
-	}
-
-	/** Redraws the menu when commands or their shortcuts change. */
-	#watchMenuCommands(kernel: MainKernel): void {
-		const stopCommands = kernel.extensions.subscribe((pointId) => {
-			if (pointId === KernelCommand.id) this.#menus.refresh();
-		});
-		const stopKeybindings = kernel.kernelSdk.domainObjects
-			.get(KernelKeybindings)
-			?.subscribe(() => this.#menus.refresh());
-		this.#disposers.push(stopCommands, () => stopKeybindings?.());
 	}
 
 	/**

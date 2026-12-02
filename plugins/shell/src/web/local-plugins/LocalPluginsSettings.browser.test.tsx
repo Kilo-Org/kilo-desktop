@@ -79,7 +79,7 @@ async function openLocalPlugins(
 		externalPlugins,
 		...(options.relaunch ? { relaunch: options.relaunch } : {}),
 		beforeRender: (main) => {
-			main.kernelSdk.domainObjects.provide(KernelOs, {
+			main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 				initialState: {},
 				methods: {
 					openExternal: () => true,
@@ -87,7 +87,7 @@ async function openLocalPlugins(
 					showLogs: () => ({ revealed: true }),
 					logFilePath: () => "/logs/main.log",
 				},
-			});
+			}));
 		},
 	});
 	window.location.hash = "#/settings/local-plugins";

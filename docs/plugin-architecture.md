@@ -72,8 +72,11 @@ them, and the decisions behind it.
 
 ## Building blocks
 
-Plugins are only the delivery mechanism. What they deliver is what matters
-at runtime, and every feature is designed in these terms:
+Plugins, extension points, and contributions are the **assembly-time** delivery
+mechanism. At **runtime**, the running app objects — **domain objects** and
+mounted **views** — talk to each other directly, and plugins hold no live
+domain-object subscriptions in `activate()`. Every feature is designed in these
+terms:
 
 | Building block                | What it is                                                                                                                                                  | Declared in `plugin.json`               | Defined in `./contracts`             | Use it for                                                                  |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------- |
@@ -144,14 +147,18 @@ owner `kernel`; there is no other privileged path.
 - Contributions come from the manifest (validated against the metadata
   schema at discovery) or from `sdk.extensions.add(Point, entry, impl)` at
   runtime. Code binds to a manifest contribution with
-  `sdk.extensions.implement(Point, id, impl)`. A contribution to a point
-  whose owner isn't installed is ignored with a warning, so optional
-  integrations never break a plugin.
+  `sdk.extensions.implement(Point, id, impl)` — or
+  `sdk.extensions.implementWith(Point, id, (ctx) => impl)` when an imperative
+  contribution needs its own disposal scope and attributed domain-object
+  access. A contribution to a point whose owner isn't installed is ignored with
+  a warning, so optional integrations never break a plugin.
 - Hosts read contributions with `useExtensions(Point)` /
   `sdk.extensions.list(Point)`, with `when` already evaluated. Every
-  contribution is stamped with its plugin and mounted in its own error
-  boundary. Hosts render what is contributed and never branch on who
-  contributed it.
+  contribution is stamped with its plugin, mounted in its own error boundary
+  by `RenderContribution`, and given a contribution-scoped SDK so React hooks
+  (`useDomainObject`, `useDomainObjectState`) attribute subscriptions to that
+  mounted view rather than the plugin. Hosts render what is contributed and
+  never branch on who contributed it.
 - **Contributions are self-sufficient.** They get their data from their own
   plugin (kilo.git polls pull requests in main), never from helpers a host
   mounts, so they work in any host and any window. A host may hand renderers
@@ -173,14 +180,20 @@ export const WorkSessions = defineDomainObject({
 	objectType: WorkSessionType, // kilo.work-sessions/work-session
 });
 
-// any plugin, any process, any window
-sdk.domainObjects.track(WorkSessions, {
-	added(workSessions) {
-		workSessions.on("deleted", ({ workSession }) => dropCard(workSession.id));
+// inside another domain object's factory (any plugin, any process, any window)
+sdk.domainObjects.provide(Board, (ctx) => ({
+	initialState: {/* … */},
+	methods: {/* … */},
+	start() {
+		ctx.domainObjects.track(WorkSessions, {
+			added(workSessions) {
+				workSessions.on("deleted", ({ workSession }) => dropCard(workSession.id));
+			},
+			removed() {},
+		});
 	},
-	removed() {},
-});
-await sdk.domainObjects.get(WorkSessions)?.methods.rename({ id, title }); // null when unprovided
+}));
+await ctx.domainObjects.get(WorkSessions)?.methods.rename({ id, title }); // null when unprovided
 ```
 
 - **State** is one zod schema, observable (`subscribe`, and
@@ -189,6 +202,16 @@ await sdk.domainObjects.get(WorkSessions)?.methods.rename({ id, title }); // nul
   provider emits them, anyone listens; fire-and-forget, no replay, so
   anything a late subscriber needs is in state too. There is no separate
   event bus.
+- **Factory-provided and actor-attributed.** Every domain object is created by
+  a factory `sdk.domainObjects.provide(Def, (ctx) => ({ initialState, methods, start? }))`
+  with its own `DisposableScope` and scoped `ctx.domainObjects`. Subscriptions
+  from `ctx` are attributed to the domain object (and rolled back if `start()`
+  throws); subscriptions from `RenderContribution` / `implementWith` are
+  attributed to that view/contribution. `DomainObjectRegistry` exposes live
+  subscriptions (`subscriptions()`, `onSubscriptionsChange()`) and mirrors
+  main-process subscriptions to windows via `kernel/domain-objects`. Bundled
+  plugins hold zero plugin-level subscriptions at runtime (enforced by
+  `apps/web/src/kernel/boot.app.test.tsx`).
 - **Process-transparent.** The provider lives in its `home` process (usually
   main). Every other process and window gets a proxy: state as live
   snapshots, methods forwarded, events broadcast. A pop-out window therefore
@@ -414,7 +437,7 @@ surface is built or changed.
 | `kilo.chat`          | `composer-banner`            | A    | Next   | Notices above the composer                                                  | local-inference (model loading); core (server reconnecting); sign-in required        |
 | `kilo.chat`          | `composer-attachment-source` | A    | Next   | Sources in the composer's "+" menu                                          | browser (pane screenshot); files (file picker); _ext_ Figma, Google Drive            |
 | `kilo.chat`          | `empty-state`                | A    | Next   | Starter prompts in a new chat                                               | notebook ("Analyze a dataset"); environments; marketplace (featured agents)          |
-| `kilo.chat`          | `message-action`             | A    | Next   | Actions on a message or selection                                           | chat (fork, today hard-coded); notebook (open as notebook); git (commit these)       |
+| `kilo.chat`          | `message-action`             | A    | Next   | Actions on a message or selection                                           | chat (fork, edit, today hard-coded); notebook (open as notebook); git (commit these) |
 | `kilo.chat`          | `chat-pane-action`           | A    | Next   | Chat pane header actions                                                    | chat (plan toggle, export)                                                           |
 | `kilo.chat`          | `viewer-action`              | A    | Later  | Toolbar actions on what a chat's media viewer pane shows                    | chat (copy Mermaid source, built in); files (save to workspace)                      |
 | `kilo.chat`          | `paste-handler`              | A    | Later  | Transform pasted content                                                    | browser (URL → mention); files (path → mention)                                      |
@@ -488,7 +511,7 @@ open, delete what it settles.
 | Agent name clashes between plugins  | `agent.<id>` and `command.<id>` from `kilo.core/agent-extension` use the bare contribution id, so two plugins contributing `review` clash (the first keeps it, the other is warned and skipped). Prefix with the plugin, or accept first-wins?                                                                             |
 | `agent.mode` is always written      | The contract defaults it to `subagent`; decide whether omitting it should let Kilo pick its own default.                                                                                                                                                                                                                   |
 | Commands that target an object type | Instead of action points per surface (`work-session-menu`, `work-session-action`, a future `resource-action`), a command could declare the object type it acts on and every surface showing one would offer it.                                                                                                            |
-| Distributing plugins                | Local plugins (decision 76) are trusted, user-approved code. Sharing plugins needs isolation (a utility-process plugin host, remote-rendered or framed UI), signing and a block list before `kilo.marketplace` could list them. `activateOn` (lazy activation) is not built either.                                        |
+| Distributing plugins                | Local plugins (decision 79) are trusted, user-approved code. Sharing plugins needs isolation (a utility-process plugin host, remote-rendered or framed UI), signing and a block list before `kilo.marketplace` could list them. `activateOn` (lazy activation) is not built either.                                        |
 | The public plugin API               | Local plugins see the kernel sdk, manifest, the shared modules (`apps/web/plugin-shared-modules.ts`, `apps/desktop/src/main/kernel/external-plugin-modules.ts`) and other plugins' points by id. Which plugins' contracts are public, and an SDK package with their types, are undecided; `KERNEL_API_VERSION` is `1.0.0`. |
 | Shortcut sets: listed or inferred   | App Navigation lists the commands of its tab and session sets in code (`NUMBER_SETS`) and claims them in `plugin.json`; a unit test keeps the two equal. A `series` field on `kernel/command` would let any plugin's numbered commands form a set without a panel. Build it when a second plugin needs sets.               |
 | The ⌘/ list's row contract          | `kilo.shell/shortcuts-panel` `listRows` returns `{ title, labels, commands, searchText? }` from the platform and overrides only. A row can't yet read other panels' state or say which group it belongs in (it takes the first command's place).                                                                           |
@@ -517,6 +540,7 @@ open, delete what it settles.
 | Typed arguments for command placements                          | `kernel/command` handlers take `args?: unknown`; each placement (composer actions, slash commands) checks its own shape. A way for a placement extension point to declare its argument schema would replace these.                               |
 | Chat fork follow-ups                                            | Not yet: a full-session fork from the sidebar or a tab; pre-filling the composer with the forked prompt; forking into a new work session or worktree (`WorkSessions.forkChat`); carrying the source's `agent`; persisted fork lineage.           |
 | `GitActionsControl` branch coverage                             | 56% branches (the default-branch confirm's Cancel and "branch changed" paths).                                                                                                                                                                   |
+| Revert and Edit gated on `Project.vcs`                          | kilo.chat offers both on every answered prompt in a git project (as VS Code, JetBrains and the TUI offer Revert) and hides them elsewhere; it asks `project.current` every 30 s at most, so a `git init` shows up after that.                    |
 | One Kilo sign-in gate                                           | kilo.environments, kilo.notebook and kilo.local-inference each have a copy.                                                                                                                                                                      |
 | Workspace sources follow-ups                                    | The New workspace dialog's sources can't yet show clone progress or cancel a clone (git-client's `exec` takes a signal but no progress); self-hosted GitHub Enterprise isn't listed (the GitHub CLI's default host only).                        |
 | Panes and work sessions                                         | Choosing among several openers ("Open with"); a pane status contract so a Browser pane's loading feeds work session status; a dirty indicator for Files and Notebook tabs; clicking a notification to open its work session; a dock badge.       |
@@ -581,7 +605,10 @@ ones, are gone. Names are today's.
 | 73  | Contributions to Kilo itself are data: `kilo.core/agent-extension` and `kilo.core/mcp-server` carry agents, commands, skills, Kilo plugins and MCP servers in their metadata; `kilo.core/server-env` adds server environment variables                                                                                                                                                                                                           |
 | 74  | `kilo.local-inference` and `kilo.environments` stay their own plugins; Anaconda's model catalog and conda's llama.cpp runtime are contributions to `kilo.local-inference`'s `model-catalog` and `llama-runtime`                                                                                                                                                                                                                                  |
 | 75  | Plugins own their shortcut UI on the Shortcuts page through `kilo.shell/shortcuts-panel`: a panel claims commands, Settings leaves them out of its list, and the ⌘/ list shows the panel's rows for them. kilo.shell has no knowledge of any plugin's commands                                                                                                                                                                                   |
-| 76  | Users may run their own plugins (local plugins) in packaged builds as trusted code with the app's privileges: off by default, each approved in a native host dialog for the digest of its files, loaded once at launch into main and every window (windows get the approved bytes from the app origin), sharing React, the kernel and some `@kilo-desktop/ui` with the app. No `kilo.` ids, URL schemes, embedded hosts or app-level permissions |
+| 76  | A Kilo sign-in Kilo refuses is marked expired (`signInExpired`), never removed: the CLI, VS Code and other Kilo apps share the credentials and keep them too. While expired, chats stay on Kilo models rather than fall back to another provider's                                                                                                                                                                                               |
+| 77  | Composer model switches prefer a supported effort from the current chat or draft for that model, then `kilo.core/models` preferences, then carryover. Chat-specific history stays in the window and never rewrites new-chat defaults.                                                                                                                                                                                                            |
+| 78  | Plugins are the delivery and trust boundary (`pluginId` still governs permissions), while domain objects (`provide(Def, (ctx) => …)`) and contributions (`implementWith` / `RenderContribution`) are the runtime subscribers. `DomainObjectRegistry` tracks live subscriptions by actor (`domain-object`, `contribution`, `plugin`) and mirrors main-process subscriptions through `kernel/domain-objects`                                       |
+| 79  | Users may run their own plugins (local plugins) in packaged builds as trusted code with the app's privileges: off by default, each approved in a native host dialog for the digest of its files, loaded once at launch into main and every window (windows get the approved bytes from the app origin), sharing React, the kernel and some `@kilo-desktop/ui` with the app. No `kilo.` ids, URL schemes, embedded hosts or app-level permissions |
 
 ---
 

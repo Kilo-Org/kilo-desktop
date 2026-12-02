@@ -60,10 +60,10 @@ function fakeAccountMain(options: AnacondaHostOptions) {
 	};
 	const entry: PluginEntry = {
 		activate(sdk) {
-			provider = sdk.domainObjects.provide(AnacondaAccount, {
+			provider = sdk.domainObjects.provide(AnacondaAccount, () => ({
 				initialState: { session: options.session ?? { status: "anonymous" }, signingIn: false },
 				methods,
-			});
+			}));
 		},
 	};
 	return { entry, methods, provider: () => provider! };

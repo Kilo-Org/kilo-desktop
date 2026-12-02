@@ -61,7 +61,7 @@ async function boot(
 		],
 	});
 	const consent: DomainObjectProvider<typeof KernelDataCollection> =
-		kernel.kernelSdk.domainObjects.provide(KernelDataCollection, {
+		kernel.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 			initialState: {
 				choice: options.allowed ?? true,
 				allowed: options.allowed ?? true,
@@ -69,7 +69,7 @@ async function boot(
 				environment: options.environment ?? "preview",
 			},
 			methods: { setChoice: () => {} },
-		});
+		}));
 	await kernel.start();
 	const track = (event: string, data: Record<string, unknown> = {}) =>
 		kernel

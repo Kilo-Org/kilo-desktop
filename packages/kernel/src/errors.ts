@@ -17,9 +17,15 @@ const KERNEL_ERROR_BRAND = Symbol.for("kilo-desktop.kernel-error");
  *
  * `instanceof` checks a brand rather than the prototype: an external plugin
  * bundles its own copy of the kernel, and its errors must be recognised too.
+ *
+ * `detail` is local diagnostic text, such as a child process's own output. It
+ * stays in this process: it is never serialized with the error, it is not
+ * enumerable (so `JSON.stringify` and error-data collectors skip it), and a
+ * failed service shows it on its `kernel/services` record.
  */
 export class KernelError extends Error {
 	readonly code: KernelErrorCode;
+	declare readonly detail: string | undefined;
 
 	static override [Symbol.hasInstance](value: unknown): boolean {
 		return (
@@ -29,11 +35,16 @@ export class KernelError extends Error {
 		);
 	}
 
-	constructor(code: KernelErrorCode, message: string, options?: { readonly cause?: unknown }) {
+	constructor(
+		code: KernelErrorCode,
+		message: string,
+		options?: { readonly cause?: unknown; readonly detail?: string },
+	) {
 		super(message, options);
 		this.name = "KernelError";
 		this.code = code;
 		Object.defineProperty(this, KERNEL_ERROR_BRAND, { value: true });
+		Object.defineProperty(this, "detail", { value: options?.detail, enumerable: false });
 	}
 }
 

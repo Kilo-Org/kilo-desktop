@@ -7,6 +7,7 @@ import {
 	KernelService,
 	KernelServices,
 	mainHost,
+	type DomainObjectContext,
 	type PluginSdk,
 	type ServiceContext,
 } from "@kilo-desktop/kernel";
@@ -31,7 +32,6 @@ import { KiloConfiguration } from "./KiloConfiguration";
 import { KiloPluginConfig } from "./KiloPluginConfig";
 import { KiloSkillConfig, kiloSkillDirectory } from "./KiloSkillConfig";
 import { removeLegacyKiloConfigPlugins } from "./managed-kilo-plugins";
-import { followSignedIn } from "./signed-in";
 import {
 	adoptKiloAgentStorage,
 	agentDirectories,
@@ -193,11 +193,9 @@ export async function activateAgent(sdk: PluginSdk, options: AgentOptions): Prom
 		scheduleRestart();
 	};
 
-	const signedIn = followSignedIn(sdk);
 	const declinedSignIns = new DeclinedSignIns();
 	const conversations = provideConversations(sdk, {
 		createClient: options.createChatClient,
-		signedIn,
 		declinedSignIns,
 		storage: mainHost(sdk).storage,
 		createUnscopedDirectory: () => createUnscopedChatDirectory(storageDirectory),
@@ -207,7 +205,6 @@ export async function activateAgent(sdk: PluginSdk, options: AgentOptions): Prom
 	});
 	provideGeneration(sdk, conversations);
 	const gateway = createAgentToolGateway(sdk, {
-		signedIn,
 		declinedSignIns,
 		stampOfChat: (chatId) => conversations.stampOf(chatId),
 		kiloAgentExternalClients: path.join(directories.stateDirectory, KILO_AGENT_EXTERNAL_APPS_FILE),
@@ -232,37 +229,41 @@ export async function activateAgent(sdk: PluginSdk, options: AgentOptions): Prom
 		SERVER_CLIENT_PLUGINS,
 		"Only the app's own Kilo clients can connect to the Kilo server.",
 	);
-	const services = () => sdk.domainObjects.get(KernelServices);
-	const status = sdk.domainObjects.provide(KiloServer, {
-		initialState: { status: "stopped" },
-		methods: {
-			connect: async (_input, caller) => {
-				serverClientsOnly(caller);
-				await configSynced;
-				const gated = !sdk.extensions
-					.list(KernelService)
-					.some((contribution) => contribution.key === SERVER_SERVICE_KEY);
-				if (gated) {
-					throw new KernelError("UNAVAILABLE", "The Kilo server isn't available yet.");
-				}
-				const record = services()?.getState().services[SERVER_SERVICE_KEY];
-				if (record?.status === "failed" || record?.status === "stopped") {
-					await services()?.methods.restart({ key: SERVER_SERVICE_KEY });
-				}
-				return server.ensureRunning();
+	let serverCtx: DomainObjectContext<typeof KiloServer> | undefined;
+	const status = sdk.domainObjects.provide(KiloServer, (ctx) => {
+		serverCtx = ctx;
+		const services = () => ctx.domainObjects.get(KernelServices);
+		return {
+			initialState: { status: "stopped" as const },
+			methods: {
+				connect: async (_input, caller) => {
+					serverClientsOnly(caller);
+					await configSynced;
+					const gated = !ctx.extensions
+						.list(KernelService)
+						.some((contribution) => contribution.key === SERVER_SERVICE_KEY);
+					if (gated) {
+						throw new KernelError("UNAVAILABLE", "The Kilo server isn't available yet.");
+					}
+					const record = services()?.getState().services[SERVER_SERVICE_KEY];
+					if (record?.status === "failed" || record?.status === "stopped") {
+						await services()?.methods.restart({ key: SERVER_SERVICE_KEY });
+					}
+					return server.ensureRunning();
+				},
+				restart: async () => {
+					await configSynced;
+					if (server.isRunning || server.isStarting) await server.restart();
+					else await services()?.methods.restart({ key: SERVER_SERVICE_KEY });
+				},
+				disposeInstance: async ({ directory }) => {
+					if (!server.isRunning) return;
+					const connection = await server.ensureRunning();
+					await disposeInstance(connection, directory);
+				},
+				userConfigFile: () => resolveGlobalConfigFile(options.userConfigDirectory),
 			},
-			restart: async () => {
-				await configSynced;
-				if (server.isRunning || server.isStarting) await server.restart();
-				else await services()?.methods.restart({ key: SERVER_SERVICE_KEY });
-			},
-			disposeInstance: async ({ directory }) => {
-				if (!server.isRunning) return;
-				const connection = await server.ensureRunning();
-				await disposeInstance(connection, directory);
-			},
-			userConfigFile: () => resolveGlobalConfigFile(options.userConfigDirectory),
-		},
+		};
 	});
 
 	const server = options.createServer(
@@ -369,7 +370,7 @@ export async function activateAgent(sdk: PluginSdk, options: AgentOptions): Prom
 	});
 
 	let lastAllowed = consent()?.allowed;
-	const stopConsent = sdk.domainObjects.get(KernelDataCollection)?.subscribe((next) => {
+	const stopConsent = serverCtx!.domainObjects.get(KernelDataCollection)?.subscribe((next) => {
 		if (next.allowed === lastAllowed) return;
 		lastAllowed = next.allowed;
 		void applyConsent(next.allowed);

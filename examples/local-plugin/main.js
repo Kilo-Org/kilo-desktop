@@ -6,16 +6,16 @@ import { Counter } from "./contracts.js";
 export default definePlugin({
 	activate(sdk) {
 		const store = mainHost(sdk).storage.kv({ namespace: "counter", defaults: { count: 0 } });
-		const counter = sdk.domainObjects.provide(Counter, {
+		sdk.domainObjects.provide(Counter, (ctx) => ({
 			initialState: { count: store.get("count") },
 			methods: {
 				increment: () => {
-					const count = counter.state.count + 1;
+					const count = ctx.state.count + 1;
 					store.set({ count });
-					counter.setState({ count });
+					ctx.setState({ count });
 					return count;
 				},
 			},
-		});
+		}));
 	},
 });

@@ -548,7 +548,7 @@ open, delete what it settles.
 | More places to reveal a file in the file manager                | The tab menu, the Files explorer's menu (both through `resource-action`) and the Files "open in" dropdown reveal through `kilo.work-sessions/workspaces.revealInFileManager` (paths inside workspace folders only). Not yet: an agent tool, and files outside the session's folders. |
 | Files explorer menu                                             | Acts on the right-clicked row only (the `resource-action` target already takes a list, for a selection later). Not yet: Cut/Copy/Paste, New File/Folder, drag-and-drop moves, undo of a rename or trash.                                                                             |
 | More `resource-action` surfaces and contributors                | Chat file links and git's Changes pane could render resource actions; git could contribute stage/discard (the `changes-file-action` row).                                                                                                                                            |
-| Renaming a file with unsaved edits                              | A rename points the work session's panes at the new path (`Panes.update`); a Files pane holding unsaved edits for the old path re-reads the file and may drop them. Ask first, or carry the draft over.                                                                              |
+| Renaming a file with unsaved edits                              | Settled within a window (VS Code's behaviour): the work session's mounted Files panes carry their drafts to the new path, and a trash warns about unsaved edits and closes the panes. Not yet: drafts in other windows (their save fails "not found"), undo history across a rename. |
 
 ---
 

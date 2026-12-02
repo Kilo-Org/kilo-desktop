@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import type { Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
+
+import type { FileReadResult } from "../../contracts/models.js";
 import { FILE_OBJECT_TYPE } from "../../contracts/panes.js";
 import {
 	bootFilesHost,
@@ -74,6 +77,63 @@ async function rightClick(path: string): Promise<void> {
 }
 
 const menuItem = (id: string) => page.getByTestId(`files-context-menu-${id}`);
+
+const EDIT = "edited in the tab";
+const REVISION = "a".repeat(64);
+
+const text = (contents: string): FileReadResult => ({
+	kind: "text",
+	contents,
+	revision: REVISION,
+	byteLength: contents.length,
+	truncated: false,
+});
+
+/** The explorer beside a pane showing a file, both rendered as the canvas would. */
+async function renderWithFilePane(overrides: Partial<DocumentMethods>, filePane: Pane) {
+	const host = await bootFilesHost({
+		documents: documents(overrides),
+		panes: [filesPane("explorer"), filePane],
+		activePaneId: filePane.id,
+	});
+	host.render(
+		<div style={{ height: 600, width: 400, display: "flex", flexDirection: "column" }}>
+			<div style={{ height: 250, display: "flex" }}>
+				<PaneHost host={host} paneId="explorer" />
+			</div>
+			<div style={{ height: 350, display: "flex" }}>
+				<PaneHost host={host} paneId={filePane.id} />
+			</div>
+		</div>,
+	);
+	return host;
+}
+
+function diffsContentEditable(): HTMLElement | null {
+	return (
+		Array.from(document.querySelectorAll("diffs-container"))
+			.map((element) =>
+				element.shadowRoot?.querySelector<HTMLElement>('[data-content][contenteditable="true"]'),
+			)
+			.find((candidate) => candidate != null) ?? null
+	);
+}
+
+/** Types into the file pane's editor until it shows Save (unsaved edits). */
+async function makeDirty(): Promise<void> {
+	await vi.waitFor(() => expect(diffsContentEditable()).not.toBeNull());
+	await page.elementLocator(diffsContentEditable()!).click();
+	await userEvent.keyboard(EDIT);
+	await expect.element(page.getByTestId("files-save")).toBeVisible();
+}
+
+async function renameEntry(path: string, newName: string): Promise<void> {
+	await rightClick(path);
+	await menuItem("rename").click();
+	await vi.waitFor(() => expect(renameInput()).not.toBeNull());
+	await userEvent.fill(page.elementLocator(renameInput()!), newName);
+	await userEvent.keyboard("{Enter}");
+}
 
 function shownItems(): string[] {
 	return [
@@ -210,6 +270,150 @@ describe("the explorer's context menu", () => {
 
 		await vi.waitFor(() => expect(treeItem("README.md")).not.toBeNull());
 		expect(treeItem("GUIDE.md")).toBeNull();
+	});
+
+	describe("with a file open in a tab", () => {
+		it("carries the tab's unsaved edits to the renamed file, saving them there", async () => {
+			const read = vi.fn<DocumentMethods["read"]>(async () => text("# Readme\n"));
+			const write = vi.fn<DocumentMethods["write"]>(async () => ({
+				status: "saved" as const,
+				revision: "b".repeat(64),
+			}));
+			const host = await renderWithFilePane(
+				{ read, write },
+				openedFilePane("readme", "/workspace/README.md"),
+			);
+			await makeDirty();
+
+			await renameEntry("README.md", "GUIDE.md");
+
+			await vi.waitFor(() =>
+				expect(host.pane("readme")).toMatchObject({
+					title: "GUIDE.md",
+					object: { type: FILE_OBJECT_TYPE, id: "/workspace/GUIDE.md" },
+				}),
+			);
+			await expect.element(page.getByTestId("files-save")).toBeVisible();
+			expect(document.querySelector('[data-qa-id="files-unsaved-dialog"]')).toBeNull();
+			await page.getByTestId("files-save").click();
+			await vi.waitFor(() =>
+				expect(write).toHaveBeenCalledWith(
+					expect.objectContaining({
+						workspaceDirectory: "/workspace",
+						relativePath: "GUIDE.md",
+						expectedRevision: REVISION,
+					}),
+				),
+			);
+			expect(write.mock.calls[0]?.[0].contents).toContain(EDIT);
+			expect(read.mock.calls.map(([input]) => input.relativePath)).toEqual(["README.md"]);
+		});
+
+		it("carries unsaved edits of a file inside a renamed folder", async () => {
+			const read = vi.fn<DocumentMethods["read"]>(async () => text("export {};\n"));
+			const host = await renderWithFilePane(
+				{ read },
+				openedFilePane("index", "/workspace/src/index.ts"),
+			);
+			await makeDirty();
+
+			await renameEntry("src/", "lib");
+
+			await vi.waitFor(() =>
+				expect(host.pane("index")).toMatchObject({
+					title: "index.ts",
+					object: { type: FILE_OBJECT_TYPE, id: "/workspace/lib/index.ts" },
+				}),
+			);
+			await expect.element(page.getByTestId("files-save")).toBeVisible();
+			expect(document.querySelector('[data-qa-id="files-unsaved-dialog"]')).toBeNull();
+			expect(read).toHaveBeenCalledTimes(1);
+		});
+
+		it("leaves the tab and its edits alone when the rename fails", async () => {
+			const host = await renderWithFilePane(
+				{
+					read: async () => text("# Readme\n"),
+					rename: async () => {
+						throw new Error("Name taken");
+					},
+				},
+				openedFilePane("readme", "/workspace/README.md"),
+			);
+			await makeDirty();
+
+			await renameEntry("README.md", "GUIDE.md");
+
+			await vi.waitFor(() => expect(treeItem("README.md")).not.toBeNull());
+			expect(host.pane("readme")?.object?.id).toBe("/workspace/README.md");
+			await expect.element(page.getByTestId("files-save")).toBeVisible();
+		});
+
+		it("refuses to rename while the tab is saving", async () => {
+			let finishSave!: () => void;
+			const rename = vi.fn(documents().rename!);
+			await renderWithFilePane(
+				{
+					read: async () => text("# Readme\n"),
+					rename,
+					write: () =>
+						new Promise((resolve) => {
+							finishSave = () => resolve({ status: "saved", revision: "b".repeat(64) });
+						}),
+				},
+				openedFilePane("readme", "/workspace/README.md"),
+			);
+			await makeDirty();
+			await page.getByTestId("files-save").click();
+			await vi.waitFor(() => expect(finishSave).toBeTypeOf("function"));
+
+			await renameEntry("README.md", "GUIDE.md");
+
+			await vi.waitFor(() => expect(treeItem("README.md")).not.toBeNull());
+			expect(rename).not.toHaveBeenCalled();
+			finishSave();
+		});
+
+		it("warns that deleting it discards unsaved edits, and closes its tab once trashed", async () => {
+			const trash = vi.fn(async () => ({ trashed: true as const }));
+			const host = await renderWithFilePane(
+				{ read: async () => text("# Readme\n"), trash },
+				openedFilePane("readme", "/workspace/README.md"),
+			);
+			await makeDirty();
+
+			await rightClick("README.md");
+			await menuItem("delete").click();
+			await expect
+				.element(page.getByTestId("files-delete-unsaved"))
+				.toHaveTextContent("“README.md” has unsaved changes. They will be lost.");
+			await page.getByTestId("files-delete-cancel").click();
+			expect(trash).not.toHaveBeenCalled();
+			expect(host.pane("readme")).toBeDefined();
+
+			await rightClick("README.md");
+			await menuItem("delete").click();
+			await page.getByTestId("files-delete-confirm").click();
+
+			await vi.waitFor(() => expect(host.pane("readme")).toBeUndefined());
+			expect(document.querySelector('[data-qa-id="files-unsaved-dialog"]')).toBeNull();
+		});
+
+		it("closes a clean tab whose file is trashed, without a warning", async () => {
+			const host = await renderWithFilePane(
+				{ read: async () => text("export {};\n") },
+				openedFilePane("index", "/workspace/src/index.ts"),
+			);
+			await vi.waitFor(() => expect(diffsContentEditable()).not.toBeNull());
+
+			await rightClick("src/");
+			await menuItem("delete").click();
+			await expect.element(page.getByTestId("files-delete-dialog")).toBeVisible();
+			expect(document.querySelector('[data-qa-id="files-delete-unsaved"]')).toBeNull();
+			await page.getByTestId("files-delete-confirm").click();
+
+			await vi.waitFor(() => expect(host.pane("index")).toBeUndefined());
+		});
 	});
 
 	it("moves an entry to the trash only once the person confirms", async () => {

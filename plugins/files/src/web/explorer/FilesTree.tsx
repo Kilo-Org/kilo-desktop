@@ -107,7 +107,7 @@ export function FilesTree({
 		});
 	};
 	const entryActions = useExplorerEntryActions({ workSessionId, workspaceDirectory });
-	const [pendingDelete, setPendingDelete] = useState<ContextMenuItem | null>(null);
+	const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 	/** Bumped to put the tree back to `paths` (a failed rename already shows the new name). */
 	const [resetVersion, setResetVersion] = useState(0);
 	const renameEntryRef = useLatestRef((sourcePath: string, destinationPath: string) => {
@@ -253,10 +253,11 @@ export function FilesTree({
 		rename: (item) => {
 			model.startRenaming(item.path);
 		},
-		delete: setPendingDelete,
+		delete: (item) =>
+			setPendingDelete({ item, unsavedCount: entryActions.unsavedCount(entryPath(item)) }),
 	};
 	const trashPendingDelete = () => {
-		const item = pendingDelete;
+		const item = pendingDelete?.item;
 		setPendingDelete(null);
 		if (item) void entryActions.trash(entryPath(item)).then(onEntriesChanged);
 	};
@@ -412,7 +413,7 @@ export function FilesTree({
 				/>
 			)}
 			<DeleteEntryDialog
-				item={pendingDelete}
+				pending={pendingDelete}
 				onCancel={() => setPendingDelete(null)}
 				onConfirm={trashPendingDelete}
 			/>
@@ -425,19 +426,36 @@ function trashLabel(platform = globalThis.navigator?.platform ?? ""): string {
 	return /Win/i.test(platform) ? "Move to Recycle Bin" : "Move to Trash";
 }
 
+/** An entry the person asked to delete, with how many open documents in it hold unsaved edits. */
+interface PendingDelete {
+	readonly item: ContextMenuItem;
+	readonly unsavedCount: number;
+}
+
+/** VS Code's warning when a delete would discard unsaved edits; null when none would. */
+function unsavedWarning({ item, unsavedCount }: PendingDelete): string | null {
+	if (unsavedCount === 0) return null;
+	if (item.kind !== "directory") return `“${item.name}” has unsaved changes.`;
+	return unsavedCount === 1
+		? `“${item.name}” contains 1 file with unsaved changes.`
+		: `“${item.name}” contains ${unsavedCount} files with unsaved changes.`;
+}
+
 function DeleteEntryDialog({
-	item,
+	pending,
 	onCancel,
 	onConfirm,
 }: {
-	readonly item: ContextMenuItem | null;
+	readonly pending: PendingDelete | null;
 	readonly onCancel: () => void;
 	readonly onConfirm: () => void;
 }) {
+	const item = pending?.item;
 	const folder = item?.kind === "directory";
+	const warning = pending ? unsavedWarning(pending) : null;
 	return (
 		<AlertDialog
-			open={item !== null}
+			open={pending !== null}
 			onOpenChange={(open) => {
 				if (!open) onCancel();
 			}}
@@ -450,6 +468,12 @@ function DeleteEntryDialog({
 					<AlertDialogDescription>
 						{folder ? "The folder and everything in it" : "The file"} will be moved to the trash.
 						You can restore it from there.
+						{warning ? (
+							<>
+								{" "}
+								<span data-qa-id="files-delete-unsaved">{warning} They will be lost.</span>
+							</>
+						) : null}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>

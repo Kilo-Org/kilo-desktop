@@ -3,7 +3,7 @@ import { ComposerMention, MarkdownExtension } from "@kilo-desktop/plugin-chat/co
 import { PaneKind, Panes, WorkSessionsWindow } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { Documents, FILES_PANE_KIND, filePanePath } from "../contracts/index.js";
-import { CloseGuards } from "./close-guards.js";
+import { OpenDocuments } from "./open-documents.js";
 import { createFilesQueryClient } from "./documents.js";
 import { FilesTabIcon } from "./file-icons/FilesTabIcon.js";
 import { FilesPane, withFilesRuntime, type FilesRuntime } from "./FilesPane.js";
@@ -21,14 +21,17 @@ import { implementFilesResourceActions } from "./resource-actions.js";
  */
 export const filesWebEntry = definePlugin({
 	activate(sdk) {
-		const runtime: FilesRuntime = { queries: createFilesQueryClient(), guards: new CloseGuards() };
+		const runtime: FilesRuntime = {
+			queries: createFilesQueryClient(),
+			documents: new OpenDocuments(),
+		};
 		sdk.onDispose(() => runtime.queries.clear());
 		sdk.onDispose(refetchOnWindowFocus(runtime.queries));
 
 		sdk.extensions.implement(PaneKind, "files", {
 			component: withFilesRuntime(runtime, FilesPane),
 			icon: FilesTabIcon,
-			canClose: runtime.guards.canClose,
+			canClose: runtime.documents.canClose,
 			path: filePanePath,
 		});
 		sdk.extensions.implement(KernelCommand, "open", () =>

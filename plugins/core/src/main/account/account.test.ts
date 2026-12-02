@@ -1499,7 +1499,10 @@ describe("reconnecting to the managed account wire", () => {
 		const account = new FakeKiloAccount();
 		account.attemptID = "attempt-unreachable";
 		vi.spyOn(account, "callback").mockRejectedValue(new TypeError("Callback connection closed"));
-		const cancel = vi.spyOn(account, "cancel").mockRejectedValueOnce(new TypeError("Offline"));
+		const cancel = vi
+			.spyOn(account, "cancel")
+			.mockRejectedValueOnce(new TypeError("Offline"))
+			.mockRejectedValueOnce(new TypeError("Still offline"));
 		const { kernel } = await boot({ account });
 		const service = accountOf(kernel);
 		await vi.waitFor(() => expect(service.getState().signedIn).toBe(false));
@@ -1513,7 +1516,49 @@ describe("reconnecting to the managed account wire", () => {
 		expect(account.authorizeOptions).toEqual([undefined]);
 		expect(account.authStatusCalls).toBe(reads);
 		await service.methods.cancelSignIn(undefined);
-		expect(cancel.mock.calls).toEqual([["attempt-unreachable"], ["attempt-unreachable"]]);
+		expect(service.getState().deviceSignIn).toMatchObject({
+			status: "error",
+			attemptID: "attempt-unreachable",
+		});
+		await expect(service.methods.signIn(undefined)).resolves.toEqual({ signedIn: false });
+		expect(account.authorizeOptions).toEqual([undefined]);
+		await service.methods.cancelSignIn(undefined);
+		expect(cancel.mock.calls).toEqual([
+			["attempt-unreachable"],
+			["attempt-unreachable"],
+			["attempt-unreachable"],
+		]);
+		expect(service.getState().deviceSignIn).toEqual({ status: "idle" });
+		await expect(service.methods.signIn(undefined)).resolves.toEqual({ signedIn: false });
+		expect(account.authorizeOptions).toEqual([undefined, undefined]);
+	});
+
+	it("keeps the exact attempt when Cancel overlaps an unacknowledged release", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-overlap";
+		vi.spyOn(account, "callback").mockRejectedValue(new TypeError("Callback connection closed"));
+		let failRelease!: (error: Error) => void;
+		const release = new Promise<void>((_, reject) => (failRelease = reject));
+		const cancel = vi.spyOn(account, "cancel").mockReturnValueOnce(release);
+		const { kernel } = await boot({ account });
+		const service = accountOf(kernel);
+		await vi.waitFor(() => expect(service.getState().signedIn).toBe(false));
+		const signingIn = service.methods.signIn(undefined);
+		await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
+		const cancelling = service.methods.cancelSignIn(undefined);
+		const duplicate = service.methods.signIn(undefined);
+		failRelease(new TypeError("Offline"));
+		await cancelling;
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		await expect(duplicate).resolves.toEqual({ signedIn: false });
+		expect(account.authorizeOptions).toEqual([undefined]);
+		expect(cancel.mock.calls).toEqual([["attempt-overlap"]]);
+		expect(service.getState().deviceSignIn).toMatchObject({
+			status: "error",
+			attemptID: "attempt-overlap",
+		});
+		await service.methods.cancelSignIn(undefined);
+		expect(cancel.mock.calls).toEqual([["attempt-overlap"], ["attempt-overlap"]]);
 		expect(service.getState().deviceSignIn).toEqual({ status: "idle" });
 	});
 

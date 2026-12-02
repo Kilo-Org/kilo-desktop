@@ -218,7 +218,7 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 	sdk.onDispose(() => {
 		stopServer?.();
 		stopChats?.();
-		service.cancelSignIn();
+		void service.cancelSignIn();
 	});
 }
 

@@ -144,6 +144,7 @@ export class AccountService {
 	#abort: AbortController | undefined;
 	/** The server-side attempt a managed authorize returned, so cancel can end it there. */
 	#attemptID: string | undefined;
+	#cancelRequest: Promise<void> | undefined;
 	/** A held managed attempt waiting for the person to confirm the account. */
 	#confirmation:
 		| {
@@ -290,11 +291,42 @@ export class AccountService {
 		}
 	}
 
-	cancelSignIn(): void {
+	async cancelSignIn(): Promise<void> {
 		const attemptID = this.#attemptID;
 		const client = this.#options.client();
-		this.#abandonSignIn();
-		if (attemptID !== undefined && client) void client.cancel(attemptID).catch(() => undefined);
+		const reconnect = this.#state.deviceSignIn.reconnect;
+		this.#abandonSignIn(attemptID);
+		if (attemptID === undefined) return;
+		const attempt = this.#attempt;
+		this.#set({ deviceSignIn: { status: "initiating", ...(reconnect ? { reconnect } : {}) } });
+		if (attempt !== this.#attempt) return;
+		try {
+			if (!client) throw new Error("Kilo is unavailable.");
+			await this.#cancelAttempt(client, attemptID);
+		} catch {
+			if (attempt !== this.#attempt) return;
+			this.#set({
+				deviceSignIn: {
+					status: "error",
+					attemptID,
+					error: "Could not cancel the sign-in. Try Cancel again.",
+					...(reconnect ? { reconnect } : {}),
+				},
+			});
+			return;
+		}
+		if (attempt !== this.#attempt) return;
+		this.#attemptID = undefined;
+		this.#set({ deviceSignIn: IDLE });
+	}
+
+	#cancelAttempt(client: KiloAccountClient, attemptID: string): Promise<void> {
+		if (this.#cancelRequest) return this.#cancelRequest;
+		const request = client.cancel(attemptID).finally(() => {
+			if (this.#cancelRequest === request) this.#cancelRequest = undefined;
+		});
+		this.#cancelRequest = request;
+		return request;
 	}
 
 	async signOut(): Promise<void> {
@@ -409,7 +441,7 @@ export class AccountService {
 						throw replayError;
 					}
 					try {
-						await client.cancel(attemptID);
+						await this.#cancelAttempt(client, attemptID);
 					} catch {
 						unresolvedAttemptID = attemptID;
 					}
@@ -506,16 +538,19 @@ export class AccountService {
 		}
 	}
 
-	#abandonSignIn(): void {
+	#abandonSignIn(attemptID?: string): void {
 		this.#attempt += 1;
 		if (this.#signingIn) this.#reads += 1;
 		this.#signingIn = undefined;
-		this.#attemptID = undefined;
+		this.#attemptID = attemptID;
+		if (attemptID === undefined) this.#cancelRequest = undefined;
 		this.#confirmation?.complete("cancelled");
 		this.#confirmation = undefined;
 		this.#abort?.abort();
 		this.#abort = undefined;
-		if (this.#state.deviceSignIn.status !== "idle") this.#set({ deviceSignIn: IDLE });
+		if (attemptID === undefined && this.#state.deviceSignIn.status !== "idle") {
+			this.#set({ deviceSignIn: IDLE });
+		}
 	}
 
 	async #read(client: KiloAccountClient): Promise<void> {

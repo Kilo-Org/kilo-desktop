@@ -192,7 +192,12 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			if (!response.ok) {
 				const reason = managedReason(body);
 				if (reason === "account_mismatch") throw new ManagedAccountMismatch();
-				if (reason === "expired" || reason === "cancelled" || reason === "invalid_request") {
+				if (
+					reason === "expired" ||
+					reason === "cancelled" ||
+					reason === "invalid_request" ||
+					reason === "denied"
+				) {
 					throw new ManagedAttemptEnded(reason);
 				}
 				throw new Error(`Kilo did not complete the sign-in (HTTP ${response.status}).`);
@@ -235,6 +240,10 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 				signal: AbortSignal.timeout(10_000),
 			});
 			if (!response.ok) {
+				if (response.status === 409) {
+					const body: unknown = await response.json().catch(() => undefined);
+					if (wireField(body, "error") === "invalid_request") return;
+				}
 				throw new Error(`Kilo did not cancel the sign-in (HTTP ${response.status}).`);
 			}
 		},

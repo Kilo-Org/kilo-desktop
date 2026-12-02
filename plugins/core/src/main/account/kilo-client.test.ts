@@ -22,6 +22,7 @@ interface Failures {
 	readonly authorize?: Failure;
 	readonly callback?: Failure;
 	readonly confirm?: Failure;
+	readonly cancel?: Failure;
 	readonly signOut?: Failure;
 }
 
@@ -60,9 +61,11 @@ async function listen(
 					? failures.callback
 					: path === "/provider/kilo/oauth/confirm"
 						? failures.confirm
-						: path.startsWith("/auth/")
-							? failures.signOut
-							: undefined;
+						: path === "/provider/kilo/oauth" && request.method === "DELETE"
+							? failures.cancel
+							: path.startsWith("/auth/")
+								? failures.signOut
+								: undefined;
 		if (failure) {
 			response.statusCode = failure.status;
 			for (const [key, value] of Object.entries(failure.headers ?? {}))
@@ -178,6 +181,51 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		const client = createKiloAccountClient({ ...connection, baseUrl: "http://127.0.0.1:1" });
 
 		await expect(client.cancel("attempt-4")).rejects.toThrow();
+	});
+
+	it.each([
+		{ status: 409, body: { error: "invalid_request" }, gone: true },
+		{ status: 400, body: { error: "invalid_request" }, gone: false },
+		{ status: 409, body: { name: "BadRequest", data: { reason: "invalid_request" } }, gone: false },
+		{ status: 409, body: { error: "revocation_pending" }, gone: false },
+	])("requires the exact terminal cancellation response (%j)", async ({ status, body, gone }) => {
+		const client = createKiloAccountClient(await listen([], {}, { cancel: { status, body } }));
+		const cancellation = client.cancel("attempt-gone");
+		if (gone) await expect(cancellation).resolves.toBeUndefined();
+		else await expect(cancellation).rejects.toThrow(`HTTP ${status}`);
+	});
+
+	it("settles a known initial browser denial without replay", async () => {
+		const seen: Seen[] = [];
+		const client = createKiloAccountClient(
+			await listen(
+				seen,
+				{ url: "https://app.kilo.ai/device", attemptID: "attempt-denied" },
+				{
+					callback: {
+						status: 400,
+						body: { name: "ProviderAuthOauthCallbackFailed", data: { reason: "denied" } },
+					},
+				},
+			),
+		);
+		const service = new AccountService({
+			client: () => client,
+			onChange: vi.fn(),
+			onSignedIn: vi.fn(),
+			onSignedOut: vi.fn(),
+			focusApp: vi.fn(),
+		});
+		service.setConnection("connected");
+		await expect(service.signIn()).resolves.toEqual({ signedIn: false });
+		expect(service.state.deviceSignIn).toEqual({
+			status: "error",
+			error: "Kilo browser sign-in was denied.",
+		});
+		expect(seen.filter(({ url }) => url.startsWith("/provider/kilo/oauth/callback"))).toHaveLength(
+			1,
+		);
+		expect(seen.some(({ method }) => method === "DELETE")).toBe(false);
 	});
 
 	it("turns a managed rate limit into a bounded retry interval", async () => {
@@ -468,7 +516,7 @@ describe("the Kilo account client's managed attempt bridge", () => {
 					{ method: 0, attemptID: "old" },
 					{ method: 0, attemptID: "fresh" },
 				]);
-				service.cancelSignIn();
+				await service.cancelSignIn();
 				await expect(fresh).resolves.toEqual({ signedIn: false });
 			} finally {
 				service.setConnection("unavailable");

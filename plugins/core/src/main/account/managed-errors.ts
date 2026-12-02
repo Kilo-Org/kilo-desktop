@@ -59,13 +59,15 @@ export class ManagedAccountMismatch extends Error {
 }
 
 export class ManagedAttemptEnded extends Error {
-	constructor(readonly reason: "expired" | "cancelled" | "invalid_request") {
+	constructor(readonly reason: "expired" | "cancelled" | "invalid_request" | "denied") {
 		super(
 			reason === "expired"
 				? "This sign-in attempt expired."
 				: reason === "cancelled"
 					? "This sign-in attempt was cancelled."
-					: "This sign-in attempt is no longer available.",
+					: reason === "denied"
+						? "Kilo browser sign-in was denied."
+						: "This sign-in attempt is no longer available.",
 		);
 		this.name = "ManagedAttemptEnded";
 	}

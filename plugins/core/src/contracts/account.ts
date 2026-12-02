@@ -50,7 +50,7 @@ export const deviceSignInSchema = z.object({
 	expiresIn: z.number().optional(),
 	/** The account the CLI asks the person to confirm before attaching it. */
 	account: z.object({ email: z.string(), name: z.string().nullable().optional() }).optional(),
-	/** The exact opaque managed attempt awaiting confirmation. */
+	/** The exact managed attempt awaiting confirmation or still available to cancel after an error. */
 	attemptID: z.string().optional(),
 	/** This attempt is the explicit managed reconnect, not an ordinary sign-in. */
 	reconnect: z.boolean().optional(),

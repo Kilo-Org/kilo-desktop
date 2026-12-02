@@ -3,9 +3,11 @@ import type { BrowserWindow } from "electron";
 import {
 	KernelAppMenu,
 	KernelClipboard,
+	KernelCommand,
 	KernelDataCollection,
 	KernelDialogs,
 	KernelError,
+	KernelKeybindings,
 	KernelKeychain,
 	KernelNativeTheme,
 	KernelNotifications,
@@ -67,6 +69,8 @@ export interface HostPrimitiveDeps {
 	};
 	/** A window's native menu tree, to show while that window is focused. */
 	readonly appMenu: (windowId: string, menus: readonly AppMenuNode[]) => void;
+	/** Rebuilds the native menu when commands or keybindings change. */
+	readonly refreshAppMenu?: () => void;
 	readonly nativeTheme: {
 		readonly source: ThemeSource;
 		shouldUseDarkColors(): boolean;
@@ -187,7 +191,7 @@ export function provideHostPrimitives(kernelSdk: PluginSdk, deps: HostPrimitiveD
 		},
 	}));
 
-	kernelSdk.domainObjects.provide(KernelAppMenu, () => ({
+	kernelSdk.domainObjects.provide(KernelAppMenu, (ctx) => ({
 		initialState: {},
 		methods: {
 			setMenu: ({ menus }, caller) => {
@@ -196,6 +200,17 @@ export function provideHostPrimitives(kernelSdk: PluginSdk, deps: HostPrimitiveD
 				}
 				deps.appMenu(caller.windowId, menus);
 			},
+		},
+		start() {
+			if (!deps.refreshAppMenu) return;
+			const refresh = deps.refreshAppMenu;
+			ctx.extensions.subscribe(KernelCommand, refresh);
+			ctx.domainObjects.track(KernelKeybindings, {
+				added: (keybindings) => {
+					ctx.onDispose(keybindings.subscribe(refresh));
+				},
+				removed: () => {},
+			});
 		},
 	}));
 

@@ -12,6 +12,15 @@ export const ChatPanes = defineDomainObject({
 	state: z.object({}),
 });
 
+/** This window's shared Kilo server connection, live event stream, and chat query cache. */
+export const ChatWindow = defineDomainObject({
+	id: "kilo.chat/window",
+	home: "renderer",
+	description:
+		"This window's shared Kilo server connection, live event stream, and chat query cache.",
+	state: z.object({}),
+});
+
 /** The agent pane kind's contribution key. */
 export const AGENT_PANE_KIND = "kilo.chat/agent";
 

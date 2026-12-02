@@ -8,7 +8,7 @@ import {
 	WorkSessionStarter,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { ComposerAction, paneChatId, ToolRenderer } from "../contracts";
+import { ChatWindow, ComposerAction, paneChatId, ToolRenderer } from "../contracts";
 import { AgentIcon, createAgentPane } from "./AgentPane";
 import { createCompactCommand } from "./compaction/compact-command";
 import { BUILTIN_COMPOSER_ACTIONS } from "./composer/builtin-actions";
@@ -38,11 +38,18 @@ const LOCALLY_HANDLED_COMMANDS = ["send-message", "new-line", "cycle-agent"] as 
  */
 export const chatWebEntry = definePlugin({
 	activate(sdk) {
-		const chat = new ChatServices(() => sdk.domainObjects.get(KiloServer));
+		let chat!: ChatServices;
+		let queries!: QueryClient;
+		sdk.domainObjects.provide(ChatWindow, (ctx) => {
+			chat = new ChatServices(() => ctx.domainObjects.get(KiloServer));
+			queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			ctx.onDispose(() => {
+				chat.dispose();
+				queries.clear();
+			});
+			return { initialState: {}, methods: {} };
+		});
 		const focus = new ComposerFocus();
-		const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		sdk.onDispose(() => chat.dispose());
-		sdk.onDispose(() => queries.clear());
 		activateComposerFocus(sdk, focus);
 
 		sdk.extensions.implement(PaneKind, "agent", {

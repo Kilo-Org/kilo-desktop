@@ -172,7 +172,7 @@ describe("packaged production dependencies", () => {
 
 	it("smoke-tests updater payloads before either release channel is published", () => {
 		const publish = readFileSync(
-			path.join(workspaceRoot, ".github/workflows/publish_helper.yml"),
+			path.join(workspaceRoot, ".github/workflows/publish_signed.yml"),
 			"utf8",
 		);
 		const runPackaging = readFileSync(path.join(desktopRoot, "config/run-packaging.ts"), "utf8");
@@ -193,7 +193,7 @@ describe("packaged production dependencies", () => {
 	it("shares one Preview build time across artifact and release-note publication", () => {
 		const release = readFileSync(path.join(workspaceRoot, ".github/workflows/release.yml"), "utf8");
 		const publish = readFileSync(
-			path.join(workspaceRoot, ".github/workflows/publish_helper.yml"),
+			path.join(workspaceRoot, ".github/workflows/publish_signed.yml"),
 			"utf8",
 		);
 
@@ -248,13 +248,18 @@ describe("packaged production dependencies", () => {
 	});
 
 	it("assumes the AWS publish role only after dependency install and build", () => {
-		const publish = readFileSync(
+		const helper = readFileSync(
 			path.join(workspaceRoot, ".github/workflows/publish_helper.yml"),
 			"utf8",
 		);
-		const jobs = publish.split(/\n {2}(?=[a-z_-]+:\n)/);
-		const publishJob = jobs.find((job) => job.startsWith("publish:")) ?? "";
+		const jobs = helper.split(/\n {2}(?=[a-z_-]+:\n)/);
 		const releaseJob = jobs.find((job) => job.startsWith("release:")) ?? "";
+		const publishJob = readFileSync(
+			path.join(workspaceRoot, ".github/workflows/publish_signed.yml"),
+			"utf8",
+		);
+		expect(helper).toContain("uses: ./.github/workflows/publish_signed.yml");
+		expect(helper).not.toContain("./.github/actions/kilo-credentials");
 
 		for (const job of [publishJob, releaseJob]) {
 			const assumeRole = job.indexOf("aws-actions/configure-aws-credentials");
@@ -275,17 +280,17 @@ describe("packaged production dependencies", () => {
 		expect(build).not.toContain("aws-actions/configure-aws-credentials");
 	});
 
-	// Package install scripts run arbitrary dependency code; signing material and
-	// the Sentry upload token must not exist in the job until after install.
+	// Install steps don't receive the signing and upload credential values as inputs or environment variables.
 	it("loads signing credentials only after dependency install", () => {
 		for (const workflowPath of [
 			".github/workflows/build.yml",
-			".github/workflows/publish_helper.yml",
+			".github/workflows/publish_signed.yml",
 		]) {
 			const workflow = readFileSync(path.join(workspaceRoot, workflowPath), "utf8");
 			const install = workflow.indexOf("pnpm install --frozen-lockfile");
 			expect(install).toBeGreaterThan(-1);
 			for (const step of [
+				"./.github/actions/kilo-credentials",
 				"./.github/actions/setup-macos-codesign",
 				"./.github/actions/setup-windows-codesign",
 			]) {
@@ -294,12 +299,49 @@ describe("packaged production dependencies", () => {
 			}
 		}
 		const publish = readFileSync(
-			path.join(workspaceRoot, ".github/workflows/publish_helper.yml"),
+			path.join(workspaceRoot, ".github/workflows/publish_signed.yml"),
 			"utf8",
 		);
 		expect(publish.indexOf("SENTRY_AUTH_TOKEN")).toBeGreaterThan(
 			publish.indexOf("pnpm install --frozen-lockfile"),
 		);
+	});
+
+	it("selects GitHub credentials only in the rollback arm", () => {
+		for (const [file, job] of [
+			["build.yml", "build"],
+			["publish_signed.yml", "publish"],
+		]) {
+			const workflow = parse(
+				readFileSync(path.join(workspaceRoot, ".github/workflows", file), "utf8"),
+			) as Workflow;
+			const steps = workflow.jobs[job].steps ?? [];
+			const source = steps.find((step) => step.id === "secret_source");
+			const credentials = steps.find((step) => step.id === "kilo_credentials");
+			expect(source?.env?.SOURCE).toBe("${{ vars.DESKTOP_SIGNING_SECRET_SOURCE }}");
+			expect(credentials?.if).toContain("steps.secret_source.outputs.source == 'sts'");
+			expect(credentials?.["continue-on-error"]).toBeUndefined();
+			const mac = steps.find((step) => step.uses === "./.github/actions/setup-macos-codesign");
+			const expected = {
+				certificate_base64: "OSX_BUILD_CERTIFICATE_BASE64",
+				certificate_password: "OSX_P12_PASSWORD",
+				notarization_key: "OSX_NOTARIZATION_KEY",
+				notarization_key_id: "OSX_NOTARIZATION_KEY_ID",
+				notarization_key_issuer: "OSX_NOTARIZATION_KEY_ISSUER",
+			};
+			const fromSelectedSource = (name: string, output = name) =>
+				`\${{ steps.secret_source.outputs.source == 'secret' && secrets.${name} || steps.kilo_credentials.outputs.${output} }}`;
+			for (const [input, name] of Object.entries(expected)) {
+				expect(mac?.with?.[input]).toBe(fromSelectedSource(name));
+			}
+			if (job === "publish") {
+				const candidate = steps.find((step) => step.name === "Build release candidate");
+				expect(credentials?.with?.secrets).toContain("DESKTOP_SENTRY_AUTH_TOKEN");
+				expect(candidate?.env?.SENTRY_AUTH_TOKEN).toBe(
+					fromSelectedSource("SENTRY_AUTH_TOKEN", "DESKTOP_SENTRY_AUTH_TOKEN"),
+				);
+			}
+		}
 	});
 
 	it("never hands signing secrets to PR builds", () => {
@@ -425,6 +467,7 @@ describe("packaged production dependencies", () => {
 			".github/workflows/ci.yml",
 			".github/workflows/nightly.yml",
 			".github/workflows/publish_helper.yml",
+			".github/workflows/publish_signed.yml",
 		];
 
 		expect(desktopPackage.scripts?.["prepare:build"]).toContain("prepare:plugins");
@@ -481,7 +524,7 @@ describe("packaged production dependencies", () => {
 		);
 		const build = readFileSync(path.join(workspaceRoot, ".github/workflows/build.yml"), "utf8");
 		const publish = readFileSync(
-			path.join(workspaceRoot, ".github/workflows/publish_helper.yml"),
+			path.join(workspaceRoot, ".github/workflows/publish_signed.yml"),
 			"utf8",
 		);
 		expect(cacheElectronRebuild).toContain("apps/desktop/.electron-rebuild-cache");
@@ -578,6 +621,7 @@ describe("packaged production dependencies", () => {
 	it.each([
 		".github/workflows/build.yml",
 		".github/workflows/publish_helper.yml",
+		".github/workflows/publish_signed.yml",
 		".github/workflows/sbom.yml",
 	])("%s stages the Kilo CLI and notebook resources fresh", (file) => {
 		const workflow = readFileSync(path.join(workspaceRoot, file), "utf8");
@@ -589,6 +633,7 @@ describe("packaged production dependencies", () => {
 	it.each([
 		".github/workflows/build.yml",
 		".github/workflows/publish_helper.yml",
+		".github/workflows/publish_signed.yml",
 		".github/workflows/sbom.yml",
 	])("%s installs packages into a fresh pnpm store", (file) => {
 		const workflow = parse(readFileSync(path.join(workspaceRoot, file), "utf8")) as Workflow;
@@ -602,7 +647,20 @@ describe("packaged production dependencies", () => {
 });
 
 interface Workflow {
-	jobs: Record<string, { steps?: { uses?: string; with?: Record<string, unknown> }[] }>;
+	jobs: Record<
+		string,
+		{
+			steps?: {
+				id?: string;
+				name?: string;
+				uses?: string;
+				if?: string;
+				"continue-on-error"?: boolean;
+				with?: Record<string, unknown>;
+				env?: Record<string, unknown>;
+			}[];
+		}
+	>;
 }
 
 type LockfileDependencies = Record<string, string | { version: string }>;

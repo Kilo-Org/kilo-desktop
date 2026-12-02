@@ -1,0 +1,212 @@
+name: Publish Signed Packages
+
+on:
+  workflow_call:
+    inputs:
+      release_track:
+        description: Publishable release track (preview or stable)
+        required: true
+        type: string
+      release_version:
+        description: Explicit Stable version; empty for Preview
+        required: false
+        type: string
+      preview_build_time:
+        description: Shared UTC build time used to version every Preview artifact
+        required: false
+        type: string
+      fail_fast:
+        description: Cancel remaining matrix legs when one fails
+        required: true
+        type: boolean
+      generate_sbom:
+        description: Upload the packaged apps for SBOM generation
+        required: true
+        type: boolean
+
+jobs:
+  publish:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout_minutes }}
+    environment: ${{ inputs.release_track == 'stable' && 'production' || 'preview' }}
+    permissions:
+      id-token: write
+      contents: read
+    strategy:
+      fail-fast: ${{ inputs.fail_fast }}
+      # `target` names the uploaded artifact; `os` selects per-OS setup steps.
+      # Forge builds for the runner's own arch, so each arch needs a native runner.
+      matrix:
+        include:
+          - target: mac
+            os: mac
+            runner: blacksmith-6vcpu-macos-latest
+            timeout_minutes: 90
+          - target: windows
+            os: windows
+            runner: blacksmith-8vcpu-windows-2025
+            timeout_minutes: 60
+          - target: windows-arm64
+            os: windows
+            runner: windows-11-vs2026-arm
+            timeout_minutes: 90
+          - target: linux
+            os: linux
+            runner: blacksmith-4vcpu-ubuntu-2404
+            timeout_minutes: 60
+          - target: linux-arm64
+            os: linux
+            runner: blacksmith-4vcpu-ubuntu-2404-arm
+            timeout_minutes: 60
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.ANACONDA_PACKAGES_TOKEN }}
+      RELEASE_TRACK: ${{ inputs.release_track }}
+      RELEASE_VERSION: ${{ inputs.release_version }}
+      PREVIEW_BUILD_TIME: ${{ inputs.preview_build_time }}
+      UPDATE_PUBLISH_URL: ${{ vars.UPDATE_PUBLISH_URL }}
+      UPDATE_PUBLISH_URL_PREVIEW: ${{ vars.UPDATE_PUBLISH_URL_PREVIEW }}
+      UPDATE_PUBLISH_URL_STABLE: ${{ vars.UPDATE_PUBLISH_URL_STABLE }}
+      UPDATE_S3_BUCKET: ${{ vars.UPDATE_S3_BUCKET }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AZURE_KEY_VAULT_URI: ${{ secrets.AZURE_KEY_VAULT_URI }}
+      AZURE_CERT_NAME: ${{ secrets.AZURE_CERT_NAME }}
+      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+      # Service IDs for official builds (see docs/releases.md); not committed.
+      VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
+      VITE_BRIDGE_SENTRY_DSN: ${{ vars.VITE_BRIDGE_SENTRY_DSN }}
+      VITE_LAUNCHDARKLY_CLIENT_SIDE_ID: ${{ vars.VITE_LAUNCHDARKLY_CLIENT_SIDE_ID }}
+      VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Select release secret source
+        id: secret_source
+        shell: bash
+        env:
+          SOURCE: ${{ vars.DESKTOP_SIGNING_SECRET_SOURCE }}
+        run: |
+          case "${SOURCE:-secret}" in
+            secret|sts) printf 'source=%s\n' "${SOURCE:-secret}" >> "$GITHUB_OUTPUT" ;;
+            *) echo '::error::DESKTOP_SIGNING_SECRET_SOURCE must be secret or sts.'; exit 1 ;;
+          esac
+
+      - name: Require service configuration
+        uses: ./.github/actions/require-service-config
+
+      - name: Setup Node and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          pnpm-cache: "false"
+
+      - name: Install Linux maker prerequisites
+        if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes build-essential fakeroot libsecret-1-dev pkg-config rpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Align release package versions
+        run: pnpm --filter @kilo-desktop/desktop exec tsx config/desktop-version.ts
+
+      - name: Refresh release lockfile
+        run: pnpm install --lockfile-only --ignore-scripts
+
+      - uses: ./.github/actions/cache-electron-rebuild
+
+      # Pass signing material to its consumers only after dependency install.
+      - name: Read release secrets from STS
+        if: steps.secret_source.outputs.source == 'sts'
+        id: kilo_credentials
+        uses: ./.github/actions/kilo-credentials
+        with:
+          workload: ${{ inputs.release_track == 'stable' && 'ci-kilo-desktop-release-production' || 'ci-kilo-desktop-release-preview' }}
+          secrets: >-
+            ${{ matrix.os == 'mac' && 'OSX_BUILD_CERTIFICATE_BASE64 OSX_P12_PASSWORD OSX_NOTARIZATION_KEY
+            OSX_NOTARIZATION_KEY_ID OSX_NOTARIZATION_KEY_ISSUER DESKTOP_SENTRY_AUTH_TOKEN' || 'DESKTOP_SENTRY_AUTH_TOKEN' }}
+
+      - name: Setup macOS code signing
+        if: matrix.os == 'mac'
+        uses: ./.github/actions/setup-macos-codesign
+        with:
+          certificate_base64: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_BUILD_CERTIFICATE_BASE64 || steps.kilo_credentials.outputs.OSX_BUILD_CERTIFICATE_BASE64 }}
+          certificate_password: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_P12_PASSWORD || steps.kilo_credentials.outputs.OSX_P12_PASSWORD }}
+          notarization_key: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_NOTARIZATION_KEY || steps.kilo_credentials.outputs.OSX_NOTARIZATION_KEY }}
+          notarization_key_id: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_NOTARIZATION_KEY_ID || steps.kilo_credentials.outputs.OSX_NOTARIZATION_KEY_ID }}
+          notarization_key_issuer: ${{ steps.secret_source.outputs.source == 'secret' && secrets.OSX_NOTARIZATION_KEY_ISSUER || steps.kilo_credentials.outputs.OSX_NOTARIZATION_KEY_ISSUER }}
+
+      - name: Setup Windows code signing
+        if: matrix.os == 'windows'
+        uses: ./.github/actions/setup-windows-codesign
+        with:
+          client_id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant_id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          key_vault_uri: ${{ secrets.AZURE_KEY_VAULT_URI }}
+          cert_name: ${{ secrets.AZURE_CERT_NAME }}
+
+      - name: Build release candidate
+        env:
+          # Only this step uploads source maps.
+          SENTRY_AUTH_TOKEN: ${{ steps.secret_source.outputs.source == 'secret' && secrets.SENTRY_AUTH_TOKEN || steps.kilo_credentials.outputs.DESKTOP_SENTRY_AUTH_TOKEN }}
+        run: pnpm --filter @kilo-desktop/desktop run publish -- --dry-run
+
+      - name: Smoke-test updater payload
+        if: matrix.os != 'linux'
+        run: pnpm --filter @kilo-desktop/desktop run release:smoke
+
+      # Assumed only now so dependency install scripts and the build never run
+      # with write access to the update buckets.
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@c089dbb31f13b31b535c0dd7f1482daa4f727f0e
+        with:
+          aws-region: ${{ vars.AWS_REGION != '' && vars.AWS_REGION || 'us-east-1' }}
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+
+      - name: Publish tested release candidate
+        run: pnpm --filter @kilo-desktop/desktop exec tsx config/run-packaging.ts publish --from-dry-run
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.target }}
+          path: apps/desktop/out/make/**
+          if-no-files-found: error
+          retention-days: 7
+
+      # Hands the exact signed app tree to the sbom job. tar keeps the .app
+      # bundle's symlinks and modes, which upload-artifact drops. continue-on-error keeps
+      # SBOM non-blocking: a failure here must not fail this leg, which on
+      # Stable (fail_fast) would cancel the other platforms mid-publish.
+      - name: Archive packaged app for SBOM
+        if: inputs.generate_sbom
+        continue-on-error: true
+        shell: bash
+        env:
+          # macOS tar otherwise adds AppleDouble ._* entries for xattrs.
+          COPYFILE_DISABLE: "1"
+        run: |
+          set -euo pipefail
+          PACKAGED_DIR=$(find apps/desktop/out -mindepth 1 -maxdepth 1 -type d \
+            \( -name "*-darwin-*" -o -name "*-win32-*" -o -name "*-linux-*" \) | head -n1)
+          [[ -n "$PACKAGED_DIR" ]] || { echo "::error::no packaged app directory found under apps/desktop/out"; exit 1; }
+          # Workspace-relative on purpose: Git Bash's GNU tar reads a Windows
+          # path like D:\a\_temp\x.tar as a remote host:file archive.
+          mkdir -p sbom-input
+          tar -cf sbom-input/packaged.tar -C "$(dirname "$PACKAGED_DIR")" "$(basename "$PACKAGED_DIR")"
+          # Already stamped by "Align release package versions", so Preview
+          # SBOMs carry the full Preview version.
+          node -p "require('./apps/desktop/package.json').version" > sbom-input/version
+
+      - name: Upload packaged app for SBOM
+        if: inputs.generate_sbom
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packaged-${{ matrix.target }}
+          path: sbom-input/
+          if-no-files-found: error
+          # Long enough to "Re-run failed jobs" on the sbom job after a weekend.
+          retention-days: 3

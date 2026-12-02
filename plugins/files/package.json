@@ -29,7 +29,7 @@
 		"@nteract/sift-csv": "0.4.0",
 		"@pierre/diffs": "catalog:",
 		"@pierre/trees": "catalog:",
-		"@tanstack/react-query": "^5.108.1",
+		"@tanstack/react-query": "^5.108.4",
 		"atomically": "catalog:",
 		"cross-spawn": "^7.1.0",
 		"globby": "^16.2.3",

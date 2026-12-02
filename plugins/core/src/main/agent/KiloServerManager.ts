@@ -38,6 +38,14 @@ export const KILO_SERVER_SHUTDOWN_TIMEOUT_MS = 4_000;
 /** How long the killed CLI gets to be reaped, so a restart never overlaps it. */
 export const FORCE_KILL_WAIT_MS = 500;
 
+/**
+ * Bound for `taskkill /T /F` on Windows. Together with the sign-in cancel (1s),
+ * the graceful wait (4s) and the reap (0.5s) it stays inside the `server`
+ * service's 7s stop budget. `execFile` kills the taskkill process on overrun,
+ * and the caller stops waiting so the reap still runs.
+ */
+export const TASKKILL_TIMEOUT_MS = 1_000;
+
 class KiloOperationalError extends Error {}
 
 export interface KiloInstallation {
@@ -329,6 +337,7 @@ export class KiloServerManager {
 				(async (pid) => {
 					await execFile("taskkill", ["/PID", String(pid), "/T", "/F"], {
 						windowsHide: true,
+						timeout: TASKKILL_TIMEOUT_MS,
 					});
 				}),
 			onStatusChange: options.onStatusChange ?? (() => undefined),
@@ -962,7 +971,9 @@ export class KiloServerManager {
 
 		try {
 			if (this.#options.platform === "win32" && pid) {
-				await this.#options.killWindowsTree(pid);
+				// `execFile` bounds taskkill and kills it on overrun; this stops waiting
+				// for a stuck one so the reap below still runs inside the stop budget.
+				await this.#within(this.#options.killWindowsTree(pid), TASKKILL_TIMEOUT_MS);
 			} else if (pid) {
 				this.#options.signalProcessGroup(pid, "SIGKILL");
 			} else {
@@ -973,6 +984,21 @@ export class KiloServerManager {
 		}
 		// Reap the killed child before the stop resolves, so a restart never overlaps it.
 		await this.#waitForExit(child, FORCE_KILL_WAIT_MS);
+	}
+
+	/** Waits for a force-kill step no longer than its slice of the stop budget. */
+	async #within(step: Promise<unknown>, timeoutMs: number): Promise<void> {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		try {
+			await Promise.race([
+				step,
+				new Promise<void>((resolve) => {
+					timer = setTimeout(resolve, timeoutMs);
+				}),
+			]);
+		} finally {
+			clearTimeout(timer);
+		}
 	}
 
 	#waitForExit(child: KiloChildProcess, timeoutMs: number): Promise<boolean> {

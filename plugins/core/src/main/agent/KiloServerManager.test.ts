@@ -881,6 +881,89 @@ describe("KiloServerManager", () => {
 		harness.manager.dispose();
 	});
 
+	it("bounds a slow Windows process-tree kill to its slice of the stop budget", async () => {
+		const children: FakeChild[] = [];
+		const killWindowsTree = vi.fn(() => new Promise<void>((resolve) => setTimeout(resolve, 5_000)));
+		const harness = createHarness({
+			platform: "win32",
+			shutdownTimeoutMs: 20,
+			killWindowsTree,
+			spawn: (_executablePath, _args, _options) => {
+				const child = new FakeChild(2300 + children.length);
+				// Ignores SIGTERM; only a working taskkill would end it.
+				child.kill.mockReturnValue(true);
+				children.push(child);
+				queueMicrotask(() =>
+					child.stdout.write("kilo server listening on http://127.0.0.1:4321\n"),
+				);
+				return child;
+			},
+		});
+		await harness.manager.ensureRunning();
+
+		vi.useFakeTimers();
+		try {
+			let settled = false;
+			const stopping = harness.manager.stop().finally(() => {
+				settled = true;
+			});
+			// 20ms graceful, then the stalled taskkill is abandoned at its 1s bound and
+			// the 0.5s reap follows — all well inside 2s.
+			await vi.advanceTimersByTimeAsync(2_000);
+			expect(settled).toBe(true);
+			await stopping;
+			expect(killWindowsTree).toHaveBeenCalledWith(2300);
+			expect(harness.manager.status.status).toBe("stopped");
+		} finally {
+			vi.useRealTimers();
+		}
+		harness.manager.dispose();
+	});
+
+	it("waits for a force-killed child that exits after a delay", async () => {
+		const children: FakeChild[] = [];
+		const harness = createHarness({
+			platform: "linux",
+			shutdownTimeoutMs: 20,
+			spawn: (_executablePath, _args, _options) => {
+				const child = new FakeChild(2400 + children.length);
+				children.push(child);
+				queueMicrotask(() =>
+					child.stdout.write("kilo server listening on http://127.0.0.1:4321\n"),
+				);
+				return child;
+			},
+			signalProcessGroup: (pid, signal) => {
+				if (signal !== "SIGKILL") return;
+				setTimeout(() => {
+					children.find((child) => child.pid === pid)?.exit(0, signal);
+				}, 100);
+			},
+		});
+		await harness.manager.ensureRunning();
+		const child = children[0]!;
+
+		vi.useFakeTimers();
+		try {
+			let settled = false;
+			const stopping = harness.manager.stop().finally(() => {
+				settled = true;
+			});
+			// SIGTERM is ignored and SIGKILL is only obeyed 100ms later, so the stop
+			// is still pending here; it must resolve once that exit arrives.
+			await vi.advanceTimersByTimeAsync(50);
+			expect(settled).toBe(false);
+			await vi.advanceTimersByTimeAsync(100);
+			expect(settled).toBe(true);
+			await stopping;
+			expect(child.exitCode).not.toBeNull();
+			expect(harness.manager.status.status).toBe("stopped");
+		} finally {
+			vi.useRealTimers();
+		}
+		harness.manager.dispose();
+	});
+
 	it("rejects restart after dispose without spawning or flickering status", async () => {
 		const { manager, spawn, statuses } = createHarness();
 		await manager.ensureRunning();

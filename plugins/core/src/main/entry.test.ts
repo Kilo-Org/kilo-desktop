@@ -35,6 +35,7 @@ import {
 	FORCE_KILL_WAIT_MS,
 	KILO_SERVER_SHUTDOWN_TIMEOUT_MS,
 	KiloServerManager,
+	TASKKILL_TIMEOUT_MS,
 	type KiloChildProcess,
 } from "./agent/KiloServerManager";
 import { createCoreMainEntry } from "./entry";
@@ -324,9 +325,12 @@ describe("kilo.core", () => {
 
 	it("keeps the sign-in cancel, graceful wait and force-kill inside the stop budget", () => {
 		// The supervisor abandons a stop at the server service's stopTimeoutMs
-		// (7s in plugin.json); the force-kill and its reap must fit before that.
+		// (7s in plugin.json); the Windows taskkill bound and the reap must fit.
 		expect(
-			STOP_SIGN_IN_CANCEL_TIMEOUT_MS + KILO_SERVER_SHUTDOWN_TIMEOUT_MS + FORCE_KILL_WAIT_MS,
+			STOP_SIGN_IN_CANCEL_TIMEOUT_MS +
+				KILO_SERVER_SHUTDOWN_TIMEOUT_MS +
+				TASKKILL_TIMEOUT_MS +
+				FORCE_KILL_WAIT_MS,
 		).toBeLessThan(7_000);
 	});
 });

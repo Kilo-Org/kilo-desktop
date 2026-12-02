@@ -135,10 +135,15 @@ describe("ElectronProtocol", () => {
 			developmentOrigin: "http://localhost:5173",
 			appHostFiles: {
 				prefix: "/external-plugins/",
-				file: (pathname) =>
-					pathname === "/external-plugins/acme.hello/web.js"
-						? { body: new TextEncoder().encode("export default {};"), filePath: "web.js" }
-						: undefined,
+				file: (pathname) => {
+					if (pathname === "/external-plugins/acme.hello/web.js") {
+						return { body: new TextEncoder().encode("export default {};"), filePath: "web.js" };
+					}
+					if (pathname === "/external-plugins/acme.hello/web.mjs") {
+						return { body: new TextEncoder().encode("export default {};"), filePath: "web.mjs" };
+					}
+					return undefined;
+				},
 			},
 		});
 		const protocolHandler = handle.mock.calls.at(-1)?.[1] as (
@@ -148,12 +153,17 @@ describe("ElectronProtocol", () => {
 		const served = await protocolHandler(
 			new Request("kilo-desktop-dev://app/external-plugins/acme.hello/web.js?v=abc"),
 		);
+		const servedMjs = await protocolHandler(
+			new Request("kilo-desktop-dev://app/external-plugins/acme.hello/web.mjs?v=abc"),
+		);
 		const missing = await protocolHandler(
 			new Request("kilo-desktop-dev://app/external-plugins/acme.hello/other.js"),
 		);
 
 		expect(await served.text()).toBe("export default {};");
 		expect(served.headers.get("Content-Type")).toContain("text/javascript");
+		expect(servedMjs.status).toBe(200);
+		expect(servedMjs.headers.get("Content-Type")).toContain("text/javascript");
 		expect(served.headers.get("Content-Security-Policy")).toContain("default-src 'self'");
 		expect(missing.status).toBe(404);
 		expect(fetch).not.toHaveBeenCalled();

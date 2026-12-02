@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { unzipSync } from "fflate";
+import { Unzip, UnzipInflate, UnzipPassThrough } from "fflate";
 
 import { KernelError } from "@kilo-desktop/kernel";
 
@@ -10,10 +10,12 @@ import { KernelError } from "@kilo-desktop/kernel";
  * folder holding plugin.json, as Finder's Compress makes it).
  *
  * The archive is untrusted input, so nothing is written here: entries are
- * read into memory, with paths that could leave the plugin's folder refused,
- * declared sizes checked before anything is inflated and actual sizes after.
- * What the scanner ignores (dot entries, `node_modules`, macOS metadata) is
- * left out. The caller writes the files and validates the plugin like any.
+ * streamed into memory in bounded chunks, with paths that could leave the
+ * plugin's folder refused, declared header sizes checked up front, and actual
+ * inflated bytes counted on every chunk so forged headers cannot exhaust
+ * memory. What the scanner ignores (dot entries, `node_modules`, macOS
+ * metadata) is left out. The caller writes the files and validates the plugin
+ * like any.
  */
 export interface ArchiveLimits {
 	readonly maxFiles: number;
@@ -21,6 +23,27 @@ export interface ArchiveLimits {
 }
 
 const MANIFEST_FILE = "plugin.json";
+// 16 KiB compressed input caps worst-case single-chunk deflate expansion (~16 MB) before aborting.
+const CHUNK_BYTES = 16 * 1024;
+
+function isZipSignature(archive: Uint8Array): boolean {
+	if (archive.byteLength < 4 || archive[0] !== 0x50 || archive[1] !== 0x4b) return false;
+	return (
+		(archive[2] === 0x03 && archive[3] === 0x04) || (archive[2] === 0x05 && archive[3] === 0x06)
+	);
+}
+
+function concatChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
+	if (chunks.length === 0) return new Uint8Array(0);
+	if (chunks.length === 1) return chunks[0]!;
+	const out = new Uint8Array(totalBytes);
+	let offset = 0;
+	for (const chunk of chunks) {
+		out.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return out;
+}
 
 function refuse(message: string): never {
 	throw new KernelError("VALIDATION", message);
@@ -46,41 +69,68 @@ function entryPath(name: string): string | undefined {
 	return normalized;
 }
 
-export function readPluginArchive(
+export async function readPluginArchive(
 	archive: Uint8Array,
 	limits: ArchiveLimits,
-): Map<string, Uint8Array> {
-	const tooLarge = () =>
+): Promise<Map<string, Uint8Array>> {
+	if (!isZipSignature(archive)) {
+		refuse("That file isn't a zip archive.");
+	}
+	const tooLarge = (): never =>
 		refuse(
 			`The plugin is too large (over ${limits.maxFiles} files or ${limits.maxBytes / 1024 / 1024} MB unpacked).`,
 		);
-	let declaredFiles = 0;
-	let declaredBytes = 0;
-	let entries: Record<string, Uint8Array>;
+
+	const files = new Map<string, Uint8Array>();
+	let fileCount = 0;
+	let totalBytes = 0;
+
+	const unzipper = new Unzip();
+	unzipper.register(UnzipPassThrough);
+	unzipper.register(UnzipInflate);
+
+	unzipper.onfile = (file) => {
+		const relative = entryPath(file.name);
+		if (relative === undefined) return;
+		fileCount += 1;
+		const declared = Math.max(file.originalSize ?? 0, file.size ?? 0);
+		if (
+			fileCount > limits.maxFiles ||
+			declared > limits.maxBytes ||
+			totalBytes + declared > limits.maxBytes
+		) {
+			tooLarge();
+		}
+		const chunks: Uint8Array[] = [];
+		let entryBytes = 0;
+		file.ondata = (err, chunk, final) => {
+			if (err) throw err;
+			totalBytes += chunk.byteLength;
+			if (totalBytes > limits.maxBytes) tooLarge();
+			entryBytes += chunk.byteLength;
+			chunks.push(chunk);
+			if (final) {
+				files.set(relative, concatChunks(chunks, entryBytes));
+			}
+		};
+		file.start();
+	};
+
 	try {
-		entries = unzipSync(archive, {
-			filter: (file) => {
-				if (entryPath(file.name) === undefined) return false;
-				declaredFiles += 1;
-				declaredBytes += file.originalSize;
-				if (declaredFiles > limits.maxFiles || declaredBytes > limits.maxBytes) tooLarge();
-				return true;
-			},
-		});
+		for (let offset = 0; offset < archive.byteLength; offset += CHUNK_BYTES) {
+			const end = Math.min(offset + CHUNK_BYTES, archive.byteLength);
+			unzipper.push(archive.subarray(offset, end), end === archive.byteLength);
+			if (end < archive.byteLength) {
+				// Yield between chunks so a large archive never stalls the main-process event loop.
+				// react-doctor-disable-next-line react-doctor/async-await-in-loop
+				await new Promise<void>((resolve) => setImmediate(resolve));
+			}
+		}
 	} catch (error) {
 		if (error instanceof KernelError) throw error;
 		refuse("That file isn't a zip archive.");
 	}
 
-	const files = new Map<string, Uint8Array>();
-	let bytes = 0;
-	for (const [name, content] of Object.entries(entries)) {
-		const relative = entryPath(name);
-		if (relative === undefined) continue;
-		bytes += content.byteLength;
-		if (bytes > limits.maxBytes) tooLarge();
-		files.set(relative, content);
-	}
 	return unwrapSingleFolder(files);
 }
 

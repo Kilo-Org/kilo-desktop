@@ -567,6 +567,7 @@ export class ChatStore {
 	#recentRoots: string[] = [];
 	/** Prefetched root sessions kept warm separately so hovering never evicts recent roots. */
 	#prefetchedRoots: string[] = [];
+	#hasConnected = false;
 	readonly #dirty = new Set<string>();
 	#disposed = false;
 
@@ -746,6 +747,7 @@ export class ChatStore {
 		this.#sessions.clear();
 		this.#recentRoots = [];
 		this.#prefetchedRoots = [];
+		this.#hasConnected = false;
 	}
 
 	// --- Events ---
@@ -1221,7 +1223,9 @@ export class ChatStore {
 	}
 
 	#resyncAll(): void {
-		if (this.#prefetchedRoots.length > 0) {
+		const isReconnect = this.#hasConnected;
+		this.#hasConnected = true;
+		if (isReconnect && this.#prefetchedRoots.length > 0) {
 			// Drop idle prefetches that may have missed events while disconnected; keep in-flight ones.
 			this.#prefetchedRoots = this.#prefetchedRoots.filter(
 				(id) => this.#sessions.get(id)?.sync !== undefined,

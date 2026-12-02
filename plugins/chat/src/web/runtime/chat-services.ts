@@ -5,13 +5,12 @@ import type { KiloServer, ServerConnection } from "@kilo-desktop/plugin-core/con
 
 import { ChatSelections } from "../selection/chat-selections";
 import { createDeferredKiloClient } from "./deferred-client";
-import { HistoryPrefetch, withPrefetchedHistory } from "./history-prefetch";
 import { kiloClient } from "./kilo-client";
 import { LiveParts, withLiveParts } from "./live-parts";
 import { ChatStore } from "./store/chat-store";
 import { createEventBatcher, type EventBatcher } from "./store/event-batcher";
 import { EventConnection } from "./store/event-connection";
-import { SERVER_CONNECTED, type KiloServerEvent } from "./store/events";
+import type { KiloServerEvent } from "./store/events";
 
 type ServerHandle = DomainObjectHandle<typeof KiloServer>;
 type SystemHandle = DomainObjectHandle<typeof KernelSystem>;
@@ -34,8 +33,7 @@ type SystemHandle = DomainObjectHandle<typeof KernelSystem>;
  *   It is redone at once when the system wakes or the server becomes ready
  *   again (and when the window's network returns, see `EventConnection`).
  * - Events are delivered in batches (`createEventBatcher`): each batch goes
- *   to `LiveParts` and then to the `ChatStore`, which commits it once. Any
- *   event about a chat drops its prefetched history; a reconnect drops all.
+ *   to `LiveParts` and then to the `ChatStore`, which commits it once.
  * - Each chat's agent and model selection outlives its pane for the same
  *   reason (see `ChatSelections`).
  */
@@ -79,17 +77,11 @@ export class ChatServices {
 	/** A client usable at once that follows the current connection. */
 	readonly client: OpenCodeClient = createDeferredKiloClient(() => this.kiloClient());
 
-	/** Chat histories loaded ahead of opening (see history-prefetch.ts). */
-	readonly history = new HistoryPrefetch();
-
 	/** The text of parts streaming now, for history read mid-stream (see live-parts.ts). */
 	readonly liveParts = new LiveParts();
 
-	/** `client` for transcripts: history reads served from prefetches and filled with live text. */
-	readonly transcriptClient: OpenCodeClient = withLiveParts(
-		withPrefetchedHistory(this.client, this.history),
-		this.liveParts,
-	);
+	/** `client` for transcripts: history reads filled with live streaming text. */
+	readonly transcriptClient: OpenCodeClient = withLiveParts(this.client, this.liveParts);
 
 	/** The chats the window shows, held once for every pane (see chat-store.ts). */
 	readonly store = new ChatStore({ client: this.transcriptClient });
@@ -136,21 +128,7 @@ export class ChatServices {
 		void this.store.prefetch(chatId);
 	}
 
-	/**
-	 * Loads `chatId`'s history ahead, so opening it shows the transcript
-	 * without a round trip. Best effort: a failure is the opening chat's to
-	 * report when it loads.
-	 */
-	prefetchHistory(chatId: string): void {
-		// The stream must be open for an event about the chat to drop a stale prefetch.
-		this.connectEvents();
-		void this.kiloClient()
-			.then((client) => this.history.prefetch(chatId, client))
-			.catch(() => undefined);
-	}
-
 	dispose(): void {
-		this.history.clear();
 		this.liveParts.clear();
 		this.#stopWatching?.();
 		this.#stopWatching = undefined;
@@ -166,8 +144,6 @@ export class ChatServices {
 	}
 
 	#receive(event: KiloServerEvent): void {
-		if (event.type === SERVER_CONNECTED) this.history.clear();
-		else this.history.invalidate(event.sessionId);
 		this.#batcher.push(event);
 	}
 

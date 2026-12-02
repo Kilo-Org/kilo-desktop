@@ -551,6 +551,10 @@ describe("ChatStore retention", () => {
 		expect(store.getSession("ses_p5")?.status.loadState.type).toBe("ready");
 		expect(store.getSession("ses_r1")).toBeDefined();
 
+		// First connect keeps cold-startup prefetches; a subsequent reconnect drops idle prefetches.
+		store.applyBatch([serverConnected()]);
+		expect(store.getSession("ses_p5")).toBeDefined();
+		await store.prefetch("ses_p5");
 		store.applyBatch([serverConnected()]);
 		expect(store.getSession("ses_p5")).toBeUndefined();
 		expect(store.getSession("ses_r1")).toBeDefined();

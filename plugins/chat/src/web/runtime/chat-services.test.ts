@@ -7,7 +7,6 @@ import { FakeKilo2Server } from "../../test/kilo2/fake-kilo2-server";
 import { session, userMessage } from "../../test/kilo2/fixtures";
 import { ChatServices } from "./chat-services";
 import { connectionKey, KiloClients, limitReads } from "./kilo-client";
-import { INITIAL_PAGE_SIZE } from "./store/chat-store";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -166,27 +165,22 @@ describe("ChatServices events", () => {
 	});
 });
 
-describe("ChatServices.prefetchHistory", () => {
-	it("serves a chat's prefetched history to the transcript's first read, once", async () => {
+describe("ChatServices.prefetchSession", () => {
+	it("hydrates the session directly in the store and opens the event stream", async () => {
 		const server = new FakeKilo2Server();
 		server.addChat(session("ses_1"), [userMessage("hi")]);
 		server.install();
 		const services = servicesFor(server);
-		const page = { sessionID: "ses_1", limit: INITIAL_PAGE_SIZE };
-		// A (re)connect drops prefetched histories, so the stream connects first.
-		services.connectEvents();
-		await vi.waitFor(() => expect(server.requestsTo("GET", "/api/event")).toHaveLength(1));
-		await vi.waitFor(() => expect(server.openStreams).toBe(1));
 
-		services.prefetchHistory("ses_1");
+		services.prefetchSession("ses_1");
 		await vi.waitFor(() =>
-			expect(server.requestsTo("GET", "/api/session/ses_1/message")).toHaveLength(1),
+			expect(services.store.getSession("ses_1")?.status.loadState.type).toBe("ready"),
 		);
-		const read = await services.transcriptClient.message.list(page);
-		await services.transcriptClient.message.list(page);
 
-		expect(read.data.map((message) => message.type)).toEqual(["user"]);
-		expect(server.requestsTo("GET", "/api/session/ses_1/message")).toHaveLength(2);
+		expect(services.store.getSession("ses_1")?.messages.map((message) => message.type)).toEqual([
+			"user",
+		]);
+		expect(server.requestsTo("GET", "/api/event")).toHaveLength(1);
 		services.dispose();
 	});
 });

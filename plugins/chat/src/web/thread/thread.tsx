@@ -107,19 +107,15 @@ const ComposerLayoutSync: FC = () => {
 };
 
 /**
- * Publishes the transcript's scrollbar gutter variables, preserves and
- * synchronously restores `scrollTop` across `display: none` hides (such as
- * `<Activity mode="hidden">` session switches or hidden pane tabs, where the
- * browser resets `scrollTop` to 0), and marks `thread-root` settled after
- * `MessageScroller`'s opening `requestAnimationFrame` state commit, directly
- * in the DOM so none of these trigger a `Thread` re-render.
+ * Publishes the transcript's scrollbar gutter variables and marks `thread-root`
+ * settled after `MessageScroller`'s opening `requestAnimationFrame` state
+ * commit, directly in the DOM so neither triggers a `Thread` re-render.
  */
 const ViewportChromeSync: FC<{
 	viewportRef: RefObject<HTMLDivElement | null>;
 	trackSettled?: boolean;
 }> = ({ viewportRef, trackSettled = false }) => {
 	const anchorRef = useRef<HTMLSpanElement>(null);
-	const savedScrollTopRef = useRef<number | null>(null);
 
 	useLayoutEffect(() => {
 		const viewport = viewportRef.current;
@@ -127,50 +123,19 @@ const ViewportChromeSync: FC<{
 			'[data-slot="thread-root"], [data-qa-id="kilo-readonly-thread"]',
 		);
 		if (!root || !viewport) return;
-
-		let wasHidden = viewport.clientHeight === 0;
-		// When unhiding from `<Activity mode="hidden">`, the browser has already
-		// reset `scrollTop` to 0; restore the last visible scroll position before
-		// the first paint instead of waiting for `MessageScroller`'s rAF resize.
-		if (!wasHidden && savedScrollTopRef.current !== null && viewport.scrollTop === 0) {
-			viewport.scrollTop = savedScrollTopRef.current;
-		}
-
-		const recordScroll = () => {
-			if (viewport.clientHeight > 0 && !wasHidden) {
-				savedScrollTopRef.current = viewport.scrollTop;
-			}
-		};
-
 		const publish = () => {
-			if (viewport.clientHeight === 0) {
-				wasHidden = true;
-				return;
-			}
-			if (wasHidden) {
-				wasHidden = false;
-				if (savedScrollTopRef.current !== null && viewport.scrollTop === 0) {
-					viewport.scrollTop = savedScrollTopRef.current;
-				}
-			}
+			if (viewport.clientHeight === 0) return;
 			// Both edges reserve a gutter (scrollbar-gutter: stable both-edges).
 			const gutter = (viewport.offsetWidth - viewport.clientWidth) / 2;
 			const sidePadding = Math.max(THREAD_MIN_SIDE_PADDING_PX, THREAD_SIDE_INSET_PX - gutter);
 			root.style.setProperty(SCROLLBAR_GUTTER_VAR, `${gutter}px`);
 			root.style.setProperty(THREAD_SIDE_PADDING_VAR, `${sidePadding}px`);
 		};
-
 		publish();
-		viewport.addEventListener("scroll", recordScroll, { passive: true });
-		if (typeof ResizeObserver === "undefined") {
-			return () => viewport.removeEventListener("scroll", recordScroll);
-		}
+		if (typeof ResizeObserver === "undefined") return;
 		const observer = new ResizeObserver(publish);
 		observer.observe(viewport);
-		return () => {
-			viewport.removeEventListener("scroll", recordScroll);
-			observer.disconnect();
-		};
+		return () => observer.disconnect();
 	}, [viewportRef]);
 
 	useEffect(() => {

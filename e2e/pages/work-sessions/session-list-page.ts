@@ -393,6 +393,9 @@ export class SessionListPage {
 		await expectElementToBeHidden(this.menuRename(), {
 			message: "The row menu should be closed",
 		});
+		await expectElementToBeHidden(this.bulkDelete(), {
+			message: "The bulk menu should be closed",
+		});
 	}
 
 	/**

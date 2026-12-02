@@ -695,6 +695,35 @@ describe("ExternalPlugins — importing a zip", () => {
 		expect(stateOf(plugins).plugins).toEqual([expect.objectContaining({ version: "0.1.0" })]);
 	});
 
+	it("refuses, without asking or deleting, when the id's folder holds a different plugin", async () => {
+		await writePlugin("acme.hello", manifest("acme.hello-dev"));
+		const file = await archive(helloFiles("0.2.0"));
+		const confirmReplace = vi.fn(async () => true);
+		const plugins = create({ chooseArchive: vi.fn(async () => file), confirmReplace });
+
+		await expect(plugins.importArchive()).rejects.toMatchObject({ code: "CONFLICT" });
+
+		expect(confirmReplace).not.toHaveBeenCalled();
+		const kept = JSON.parse(
+			await readFile(path.join(directory, "acme.hello", "plugin.json"), "utf8"),
+		) as { id: string };
+		expect(kept.id).toBe("acme.hello-dev");
+		expect(await readdir(directory)).toEqual(["acme.hello"]);
+	});
+
+	it("refuses, without deleting, when the id's folder isn't a readable plugin", async () => {
+		await mkdir(path.join(directory, "acme.hello"), { recursive: true });
+		await writeFile(path.join(directory, "acme.hello", "plugin.json"), "{ half-edited");
+		const file = await archive(helloFiles());
+		const plugins = create({ chooseArchive: vi.fn(async () => file) });
+
+		await expect(plugins.importArchive()).rejects.toMatchObject({ code: "CONFLICT" });
+
+		expect(await readFile(path.join(directory, "acme.hello", "plugin.json"), "utf8")).toBe(
+			"{ half-edited",
+		);
+	});
+
 	it("is unavailable while the feature is off", async () => {
 		const plugins = create({ store: memoryStore({ featureAvailable: false }) });
 

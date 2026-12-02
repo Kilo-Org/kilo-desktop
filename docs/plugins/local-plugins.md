@@ -38,7 +38,7 @@ develop in place: dot entries (`.git`) and `node_modules` are ignored, and
 are neither approved nor loadable — **bundle your dependencies**.
 
 ```
-plugins/
+local-plugins/
 └── my-plugin/
     ├── plugin.json
     ├── contracts.js   ← export const definitions = { domainObjects, extensionPoints, objectTypes }
@@ -53,7 +53,9 @@ Zip the plugin's folder (from inside it, or the folder itself, as Finder's
 Settings → Plugins: the archive is checked like any plugin (a valid
 manifest, built JavaScript entries, no files outside its folder, the same
 size limits) and installed in a folder named after its id, or in place of an
-installed plugin with the same id once they confirm. An imported plugin
+installed plugin with the same id once they confirm. If a folder with that
+name already holds something else, the import is refused rather than
+replacing it. An imported plugin
 always starts **disabled**; the recipient enables it like any other. Leave
 out `node_modules`: it isn't loaded.
 

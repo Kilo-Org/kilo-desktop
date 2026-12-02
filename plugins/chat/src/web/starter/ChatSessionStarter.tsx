@@ -1,4 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
+import { BorderBeam } from "border-beam";
 import { useEffect, useRef, type FC } from "react";
 
 import type { DomainObjectState } from "@kilo-desktop/kernel";
@@ -35,7 +36,7 @@ const CHAT_TYPOGRAPHY_CLASS =
  * something (kilo.work-sessions draws where the work session runs above the
  * starter).
  */
-function StarterComposer() {
+function StarterComposer({ starting }: { readonly starting: boolean }) {
 	return (
 		<div
 			data-qa-id="kilo-session-starter"
@@ -48,9 +49,20 @@ function StarterComposer() {
 				["--composer-padding" as string]: "8px",
 			}}
 		>
-			<div className="relative z-10">
-				<Composer isDraft />
-			</div>
+			{/* shortcut: experiment — theme "auto" follows the OS, not the app's theme setting. */}
+			<BorderBeam
+				active={starting}
+				borderRadius={16}
+				theme="auto"
+				brightness={2}
+				saturation={1.6}
+				glowSize={1.6}
+				className="relative z-10"
+			>
+				<div>
+					<Composer isDraft />
+				</div>
+			</BorderBeam>
 			<div
 				data-qa-id="kilo-composer-draft-footer"
 				className="border-border-subtle bg-foreground/[0.06] dark:bg-muted relative z-0 -mt-(--composer-radius) flex w-full items-center justify-between gap-2 rounded-b-(--composer-radius) border border-t-0 px-1 pt-5 pb-1 has-[>[data-slot=composer-draft-actions]:empty]:hidden"
@@ -96,6 +108,7 @@ export function createChatSessionStarter(services: AgentPaneServices): FC<WorkSe
 function ChatSessionStarter({
 	workspaceId,
 	directory,
+	starting,
 	start,
 	focusRequest,
 	services,
@@ -187,7 +200,7 @@ function ChatSessionStarter({
 						handOverFirstPrompt
 						focusRoot={() => focusComposerIn(rootRef.current)}
 					>
-						<StarterComposer />
+						<StarterComposer starting={starting} />
 					</ChatThread>
 				</ChatConnectionProvider>
 			</QueryClientProvider>

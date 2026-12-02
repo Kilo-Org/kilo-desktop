@@ -7,7 +7,6 @@ import {
 	useDomainObjectState,
 	useExtensions,
 } from "@kilo-desktop/kernel/web";
-import { ProgressOverlay } from "@kilo-desktop/ui/components/progress-overlay";
 import { useWorkspacePickerSource } from "@kilo-desktop/ui/components/workspace-picker";
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 
@@ -362,7 +361,17 @@ function WorktreeProgress({
 			: baseBranch
 				? `Creating a worktree from ${baseBranch}…`
 				: "Creating a worktree…";
-	return <ProgressOverlay message={message} data-qa-id="launcher-isolation-progress" />;
+	// Experiment: no overlay; the starter's composer shows a border beam while the page waits.
+	return (
+		<p
+			role="status"
+			aria-live="polite"
+			data-qa-id="launcher-isolation-progress"
+			className="text-muted-foreground animate-in fade-in-0 pointer-events-none absolute inset-x-0 bottom-8 text-center text-sm duration-300 motion-reduce:animate-none"
+		>
+			{message}
+		</p>
+	);
 }
 
 /**

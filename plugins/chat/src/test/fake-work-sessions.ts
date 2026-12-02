@@ -135,7 +135,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 	function provideWorkspaces(sdk: PluginSdk) {
 		const workspaces = options.workspaces ?? [WORKSPACE];
 		sdk.context.set("hasWorkspaces", workspaces.length > 0);
-		sdk.domainObjects.provide(Workspaces, {
+		sdk.domainObjects.provide(Workspaces, () => ({
 			initialState: {
 				workspaces: [...workspaces],
 				activeId: workspaces[0]?.id ?? null,
@@ -157,11 +157,11 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 				},
 				rememberNewFolderLocation: () => undefined,
 			},
-		});
+		}));
 	}
 
 	function provideWorkSessions(sdk: PluginSdk) {
-		workSessions = sdk.domainObjects.provide(WorkSessions, {
+		workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
 			initialState: { workSessions: [...(options.workSessions ?? [workSession()])] },
 			methods: {
 				create: (input) => {
@@ -243,7 +243,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 				},
 				isolationOptions: () => null,
 			},
-		});
+		}));
 	}
 
 	function providePanes(sdk: PluginSdk) {
@@ -253,7 +253,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 		const titleOf = (kind: string) =>
 			sdk.extensions.list(PaneKind).find((contribution) => contribution.key === kind)?.metadata
 				.title;
-		panes = sdk.domainObjects.provide(Panes, {
+		panes = sdk.domainObjects.provide(Panes, () => ({
 			initialState: { byWorkSession: { ...(options.panes ?? {}) } },
 			methods: {
 				open: (input) => {
@@ -339,7 +339,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 				},
 				setArrangement: () => undefined,
 			},
-		});
+		}));
 	}
 
 	const entry: PluginEntry = definePlugin({
@@ -379,7 +379,7 @@ export function fakeWorkSessionsWindow(workSessionId: string | null) {
 		activate(sdk) {
 			const window: DomainObjectProvider<typeof WorkSessionsWindow> = sdk.domainObjects.provide(
 				WorkSessionsWindow,
-				{
+				() => ({
 					initialState: {
 						focus: null,
 						activeWorkSessionId: workSessionId,
@@ -400,7 +400,7 @@ export function fakeWorkSessionsWindow(workSessionId: string | null) {
 						showView: () => undefined,
 						openPane: ({ kind }) => calls.openPane(kind),
 					},
-				},
+				}),
 			);
 			sdk.context.set("workSessionActive", workSessionId !== null);
 			sdk.extensions.implement(KernelCommand, "edit-workspace", (input: unknown) =>

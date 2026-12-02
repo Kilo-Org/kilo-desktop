@@ -47,6 +47,8 @@ import {
 	KernelOs,
 	KernelWindows,
 	mainHost,
+	type DomainObjectAccess,
+	type DomainObjectContext,
 	type DomainObjectHandle,
 	type MainHostServices,
 	type PluginEntry,
@@ -172,7 +174,7 @@ function isExternalLink(url: string): boolean {
 
 /** The app as nteract's host protocol sees it: kernel dialogs, windows and links. */
 function hostPlatform(
-	sdk: PluginSdk,
+	sdk: Pick<PluginSdk, "logger"> & { readonly domainObjects: DomainObjectAccess },
 	events: NotebookHostPlatform["events"],
 ): NotebookHostPlatform {
 	const windows = () => sdk.domainObjects.get(KernelWindows);
@@ -247,22 +249,26 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 			const runtimedBinaryPath = (options.resolveRuntimedBinary ?? defaultRuntimedBinary)(host);
 			let panesHandle: DomainObjectHandle<typeof Panes> | null = null;
 
-			const notebooks = sdk.domainObjects.provide(Notebooks, {
-				initialState: { settings: DEFAULT_NOTEBOOK_SETTINGS, dirty: {} },
-				methods: {
-					status: async () => (await ensureRuntime()).status(),
-					save: async ({ notebookId }) => (await ensureRuntime()).save(notebookId),
-					updateSettings: (patch) => {
-						const next = settings.update(patch);
-						notebooks.update((state) => ({ ...state, settings: next }));
-						trust.refresh();
-						return next;
+			let notebooksCtx: DomainObjectContext<typeof Notebooks> | undefined;
+			const notebooks = sdk.domainObjects.provide(Notebooks, (ctx) => {
+				notebooksCtx = ctx;
+				return {
+					initialState: { settings: DEFAULT_NOTEBOOK_SETTINGS, dirty: {} },
+					methods: {
+						status: async () => (await ensureRuntime()).status(),
+						save: async ({ notebookId }) => (await ensureRuntime()).save(notebookId),
+						updateSettings: (patch) => {
+							const next = settings.update(patch);
+							ctx.update((state) => ({ ...state, settings: next }));
+							trust.refresh();
+							return next;
+						},
+						prepareEnvironment: (request) => workspaceEnvironment.prepare(request),
+						resolvePane: async ({ workSessionId, paneId }) => {
+							await notebookPanes.resolve(workSessionId, paneId);
+						},
 					},
-					prepareEnvironment: (request) => workspaceEnvironment.prepare(request),
-					resolvePane: async ({ workSessionId, paneId }) => {
-						await notebookPanes.resolve(workSessionId, paneId);
-					},
-				},
+				};
 			});
 			const syncSettings = () =>
 				notebooks.update((state) => ({ ...state, settings: settings.get() }));
@@ -290,7 +296,8 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 				socketPath,
 				openRegistration: options.openTelemetryRegistration ?? (async () => null),
 				readFeatureFlag: () =>
-					sdk.domainObjects.get(KernelFlags)?.getState().flags[NOTEBOOK_TELEMETRY_FLAG]?.value,
+					notebooksCtx!.domainObjects.get(KernelFlags)?.getState().flags[NOTEBOOK_TELEMETRY_FLAG]
+						?.value,
 			});
 			const trust = new NewNotebookTrust({
 				openNotebook: (notebookId) =>
@@ -300,7 +307,7 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 				isEnabled: () => settings.get().trustNewNotebooks,
 				logger: sdk.logger,
 			});
-			sdk.onDispose(async () => {
+			notebooksCtx!.onDispose(async () => {
 				try {
 					await telemetry.dispose();
 				} finally {
@@ -314,15 +321,13 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 				allowed = next;
 				void telemetry.setAllowed(allowed).catch(reportTelemetryError);
 			};
-			sdk.onDispose(
-				sdk.domainObjects.track(KernelDataCollection, {
-					added: (handle) => {
-						followConsent(handle.getState().allowed);
-						sdk.onDispose(handle.subscribe((state) => followConsent(state.allowed)));
-					},
-					removed: () => followConsent(false),
-				}),
-			);
+			notebooksCtx!.domainObjects.track(KernelDataCollection, {
+				added: (handle) => {
+					followConsent(handle.getState().allowed);
+					notebooksCtx!.onDispose(handle.subscribe((state) => followConsent(state.allowed)));
+				},
+				removed: () => followConsent(false),
+			});
 			let flag: unknown;
 			const followFlag = (next: unknown) => {
 				if (next === flag) return;
@@ -330,17 +335,15 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 				void telemetry.refreshFeatureFlag().catch(reportTelemetryError);
 			};
 			void telemetry.refreshFeatureFlag().catch(reportTelemetryError);
-			sdk.onDispose(
-				sdk.domainObjects.track(KernelFlags, {
-					added: (handle) => {
-						followFlag(handle.getState().flags[NOTEBOOK_TELEMETRY_FLAG]?.value);
-						sdk.onDispose(
-							handle.subscribe((state) => followFlag(state.flags[NOTEBOOK_TELEMETRY_FLAG]?.value)),
-						);
-					},
-					removed: () => followFlag(undefined),
-				}),
-			);
+			notebooksCtx!.domainObjects.track(KernelFlags, {
+				added: (handle) => {
+					followFlag(handle.getState().flags[NOTEBOOK_TELEMETRY_FLAG]?.value);
+					notebooksCtx!.onDispose(
+						handle.subscribe((state) => followFlag(state.flags[NOTEBOOK_TELEMETRY_FLAG]?.value)),
+					);
+				},
+				removed: () => followFlag(undefined),
+			});
 
 			const setDirty = (notebookId: string, dirty: boolean) =>
 				notebooks.update((state) => {
@@ -348,7 +351,7 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 					const { [notebookId]: _previous, ...rest } = state.dirty;
 					return { ...state, dirty: dirty ? { ...rest, [notebookId]: true } : rest };
 				});
-			const platform = hostPlatform(sdk, {
+			const platform = hostPlatform(notebooksCtx!, {
 				emit: (event: "dirty-changed" | "title-changed", payload: unknown) => {
 					if (event === "dirty-changed") {
 						const { notebookId, dirty } = payload as { notebookId: string; dirty: boolean };
@@ -410,21 +413,19 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 				openFile: async (file) => (await ensureRuntime()).openFile(file),
 				createId: options.createId ?? (() => crypto.randomUUID()),
 			});
-			sdk.onDispose(
-				sdk.domainObjects.track(Panes, {
-					added: (handle) => {
-						panesHandle = handle;
-						const stop = handle.on("opened", ({ workSessionId, pane }) => {
-							if (pane.kind !== NOTEBOOK_PANE_KIND) return;
-							void notebookPanes.resolve(workSessionId, pane.id).catch(() => undefined);
-						});
-						sdk.onDispose(stop);
-					},
-					removed: () => {
-						panesHandle = null;
-					},
-				}),
-			);
+			notebooksCtx!.domainObjects.track(Panes, {
+				added: (handle) => {
+					panesHandle = handle;
+					const stop = handle.on("opened", ({ workSessionId, pane }) => {
+						if (pane.kind !== NOTEBOOK_PANE_KIND) return;
+						void notebookPanes.resolve(workSessionId, pane.id).catch(() => undefined);
+					});
+					notebooksCtx!.onDispose(stop);
+				},
+				removed: () => {
+					panesHandle = null;
+				},
+			});
 
 			for (const [id, tool] of Object.entries(
 				notebookTools({ panes: () => panesHandle, notebookPanes }),
@@ -489,7 +490,7 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 			}
 
 			const warmStart = options.warmStart ?? process.env["KILO_NOTEBOOK_DEFER_RUNTIMED"] !== "1";
-			const app = sdk.domainObjects.get(KernelApp);
+			const app = notebooksCtx!.domainObjects.get(KernelApp);
 			if (warmStart && app) {
 				const warm = () => void ensureRuntime().catch(() => undefined);
 				if (app.getState().phase === "ready") warm();
@@ -499,7 +500,7 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 						stop();
 						warm();
 					});
-					sdk.onDispose(stop);
+					notebooksCtx!.onDispose(stop);
 				}
 			}
 		},

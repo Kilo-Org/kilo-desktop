@@ -662,6 +662,33 @@ describe("main kernel — local plugins", () => {
 		).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
 		expect(externalPlugins.approve).not.toHaveBeenCalled();
 	});
+
+	it("delivers ready flags to externalPlugins via kernel/plugins only after start, and never in safe mode", async () => {
+		const onFlags = vi.fn();
+		const externalPlugins = { ...externalHost(), onFlags };
+		const kernel = boot([], fakeHost({ externalPlugins }));
+
+		expect(onFlags).not.toHaveBeenCalled();
+		await kernel.start();
+		expect(onFlags).toHaveBeenCalledWith({ ready: true, flags: {} });
+		expect(
+			kernel.kernelSdk.domainObjects.get(KernelDomainObjects)!.getState().subscriptions,
+		).toContainEqual(
+			expect.objectContaining({
+				domainId: "kernel/flags",
+				subscriber: { kind: "domain-object", id: "kernel/plugins", pluginId: "kernel" },
+				state: true,
+			}),
+		);
+
+		const safeOnFlags = vi.fn();
+		const safeKernel = boot(
+			[],
+			fakeHost({ safeMode: true, externalPlugins: { ...externalHost(), onFlags: safeOnFlags } }),
+		);
+		await safeKernel.start();
+		expect(safeOnFlags).not.toHaveBeenCalled();
+	});
 });
 
 describe("main kernel — registry hooks", () => {
@@ -673,7 +700,7 @@ describe("main kernel — registry hooks", () => {
 				definitions: { domainObjects: [Thing] },
 				entry: {
 					activate: (sdk) =>
-						void sdk.domainObjects.provide(Thing, { initialState: {}, methods: {} }),
+						void sdk.domainObjects.provide(Thing, () => ({ initialState: {}, methods: {} })),
 				},
 			}),
 		]);
@@ -776,10 +803,10 @@ describe("main kernel — host primitives from windows", () => {
 			entry: { activate: () => {} },
 		});
 		const { main, renderer } = await createTestKernelPair({ main: [keeper], renderer: [keeper] });
-		main.kernelSdk.domainObjects.provide(KernelKeychain, {
+		main.kernelSdk.domainObjects.provide(KernelKeychain, () => ({
 			initialState: {},
 			methods: { get: () => "secret", set: () => {}, delete: () => {} },
-		});
+		}));
 		await main.flush();
 
 		await expect(

@@ -3,7 +3,7 @@
 A local plugin is your own plugin, run by the installed app (Stable or
 Preview) from your plugins folder. It is the same kind of plugin as a bundled
 one — a `plugin.json`, a main and/or web entry, contracts — loaded from disk
-at launch instead of compiled in. The design is decision 76 in
+at launch instead of compiled in. The design is decision 79 in
 [plugin-architecture.md](../plugin-architecture.md#decision-log).
 
 ## Trust

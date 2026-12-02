@@ -56,10 +56,12 @@ const SIGNED_OUT: AccountState = {
 	signedIn: false,
 	profile: null,
 	profileError: null,
+	signInExpired: false,
 	deviceSignIn: { status: "idle" },
 	organizationError: null,
 	refreshing: false,
 	switchingOrganization: false,
+	signOutError: null,
 };
 
 function signedIn(currentOrgId: string | null): AccountState {
@@ -105,7 +107,7 @@ async function bootModels(options: BootOptions = {}) {
 		entry: definePlugin({
 			async activate(sdk) {
 				if (!options.withoutServer) {
-					server = sdk.domainObjects.provide(KiloServer, {
+					server = sdk.domainObjects.provide(KiloServer, () => ({
 						initialState: { status: options.serverStatus ?? "ready" },
 						methods: {
 							connect: () => {
@@ -116,17 +118,19 @@ async function bootModels(options: BootOptions = {}) {
 									password: `pw-${connections.length}`,
 									version: "7.8.27",
 									globalDirectory: "/home",
+									gatewayOrigin: "https://api.kilo.ai",
 								};
 							},
 							restart: () => undefined,
 							disposeInstance: () => undefined,
 							userConfigFile: () => ({ path: "/home/.config/kilo/kilo.json", exists: false }),
 						},
-					});
+					}));
 				}
 				if (options.account) {
-					account = sdk.domainObjects.provide(KiloAccount, {
-						initialState: options.account,
+					const initialAccount = options.account;
+					account = sdk.domainObjects.provide(KiloAccount, () => ({
+						initialState: initialAccount,
 						methods: {
 							signIn: () => ({ signedIn: true }),
 							cancelSignIn: () => undefined,
@@ -134,7 +138,7 @@ async function bootModels(options: BootOptions = {}) {
 							refresh: () => undefined,
 							setOrganization: () => undefined,
 						},
-					});
+					}));
 				}
 				await activateModels(sdk, {
 					createClient,

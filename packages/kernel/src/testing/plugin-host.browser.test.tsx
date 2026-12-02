@@ -75,13 +75,13 @@ async function boot() {
 			main: {
 				activate: (sdk) => {
 					let total = 0;
-					sdk.domainObjects.provide(Counter, {
+					sdk.domainObjects.provide(Counter, () => ({
 						initialState: {},
 						methods: {
 							add: ({ by }) => (total += by),
 							caller: (_input, caller) => `${caller.pluginId} (${caller.process})`,
 						},
-					});
+					}));
 				},
 			},
 			web: {

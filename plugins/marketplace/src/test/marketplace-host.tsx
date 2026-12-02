@@ -67,10 +67,10 @@ const workSessionsMain = (activeId: string | null): PluginRegistration => ({
 	definitions: WORK_SESSIONS_DEFINITIONS,
 	entry: definePlugin({
 		activate(sdk) {
-			sdk.domainObjects.provide(Workspaces, {
+			sdk.domainObjects.provide(Workspaces, () => ({
 				initialState: { workspaces: [], activeId, unavailableFolderIds: [] },
 				methods: new Proxy({}, { get: () => unused }) as never,
-			});
+			}));
 		},
 	}),
 });
@@ -78,7 +78,7 @@ const workSessionsMain = (activeId: string | null): PluginRegistration => ({
 const chatWeb = (startNewChat: NonNullable<MarketplaceHostOptions["startNewChat"]>) =>
 	definePlugin({
 		activate(sdk) {
-			sdk.domainObjects.provide(Composer, {
+			sdk.domainObjects.provide(Composer, () => ({
 				initialState: { focusedWorkSessionId: null },
 				methods: {
 					focus: unused,
@@ -88,7 +88,7 @@ const chatWeb = (startNewChat: NonNullable<MarketplaceHostOptions["startNewChat"
 						return { workSessionId: "wses_1" };
 					},
 				},
-			});
+			}));
 		},
 	});
 
@@ -118,7 +118,7 @@ export async function bootMarketplaceHost(options: MarketplaceHostOptions) {
 					},
 				]),
 			) as unknown as MarketplaceHandlers;
-			sdk.domainObjects.provide(Marketplace, { initialState: {}, methods });
+			sdk.domainObjects.provide(Marketplace, () => ({ initialState: {}, methods }));
 		},
 	});
 	const telemetrySink = testPlugin("test.telemetry-sink", {
@@ -162,7 +162,7 @@ export async function bootMarketplaceHost(options: MarketplaceHostOptions) {
 			},
 		],
 	});
-	main.kernelSdk.domainObjects.provide(KernelOs, {
+	main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 		initialState: {},
 		methods: {
 			openExternal: ({ url }) => {
@@ -173,15 +173,15 @@ export async function bootMarketplaceHost(options: MarketplaceHostOptions) {
 			showLogs: () => ({ revealed: true }),
 			logFilePath: () => "/logs/main.log",
 		},
-	});
-	main.kernelSdk.domainObjects.provide(KernelClipboard, {
+	}));
+	main.kernelSdk.domainObjects.provide(KernelClipboard, () => ({
 		initialState: {},
 		methods: { writeText: ({ text }) => copyText(text) },
-	});
-	main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	}));
+	main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "test" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 	await main.flush();
 
 	const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

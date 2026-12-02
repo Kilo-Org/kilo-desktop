@@ -147,7 +147,7 @@ function fakeCore(options: FakeModelsOptions) {
 	};
 	const main: PluginEntry = definePlugin({
 		activate(sdk) {
-			models = sdk.domainObjects.provide(Models, {
+			models = sdk.domainObjects.provide(Models, () => ({
 				initialState,
 				methods: {
 					...methods,
@@ -157,7 +157,7 @@ function fakeCore(options: FakeModelsOptions) {
 					setFavorite: () => undefined,
 					setAutoFreeModels: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 	return {

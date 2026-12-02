@@ -205,13 +205,25 @@ export interface SdkDependencies {
 	readonly host: PluginHostServices;
 	readonly ports?: PortRegistry;
 	readonly transport?: KernelTransport;
-	/** Defaults to the plugin itself; overridden for contribution-scoped SDK views. */
-	readonly subscriber?: DomainObjectSubscriber;
+}
+
+export function createDomainObjectAccess(
+	domainObjects: DomainObjectRegistry,
+	targetScope: DisposableScope,
+	subscriber: DomainObjectSubscriber,
+): DomainObjectAccess {
+	const track = (dispose: () => void) => targetScope.add(dispose);
+	return {
+		get: (domain) => domainObjects.get(subscriber, domain, track),
+		track: (domain, tracker) =>
+			targetScope.add(domainObjects.track(subscriber, domain, tracker, track)),
+		resolve: (reference) => domainObjects.resolve(reference),
+	};
 }
 
 export function createPluginSdk(deps: SdkDependencies): PluginSdk {
 	const { pluginId, scope, extensions, domainObjects, contextKeys } = deps;
-	const rootSubscriber: DomainObjectSubscriber = deps.subscriber ?? {
+	const rootSubscriber: DomainObjectSubscriber = {
 		kind: "plugin",
 		id: pluginId,
 		pluginId,
@@ -223,13 +235,7 @@ export function createPluginSdk(deps: SdkDependencies): PluginSdk {
 	};
 
 	const buildServices = (targetScope: DisposableScope, subscriber: DomainObjectSubscriber) => {
-		const track = (dispose: () => void) => targetScope.add(dispose);
-		const domainObjectsAccess: DomainObjectAccess = {
-			get: (domain) => domainObjects.get(subscriber, domain, track),
-			track: (domain, tracker) =>
-				targetScope.add(domainObjects.track(subscriber, domain, tracker, track)),
-			resolve: (reference) => domainObjects.resolve(reference),
-		};
+		const domainObjectsAccess = createDomainObjectAccess(domainObjects, targetScope, subscriber);
 		const contextAccess: PluginContext = {
 			set(key, value) {
 				assertActive();
@@ -424,17 +430,24 @@ export function createPluginSdk(deps: SdkDependencies): PluginSdk {
 				}
 				let provided: { provider: Provider; withdraw: () => void };
 				try {
-					provided = domainObjects.provide(pluginId, domain, {
-						initialState: impl.initialState,
-						methods: impl.methods,
-					});
+					provided = domainObjects.provide(
+						pluginId,
+						domain,
+						{
+							initialState: impl.initialState,
+							methods: impl.methods,
+						},
+						(provider) => {
+							liveProvider = provider;
+						},
+					);
 				} catch (error) {
+					liveProvider = null;
 					void objectScope.dispose((disposeError) =>
 						deps.logger.error(`Cleanup of "${domain.id}" failed`, disposeError),
 					);
 					throw error;
 				}
-				liveProvider = provided.provider;
 				const disposeObject = scope.add(() => {
 					provided.withdraw();
 					return objectScope.dispose((disposeError) =>

@@ -248,6 +248,7 @@ export class DomainObjectRegistry {
 		pluginId: string,
 		domain: TDomain,
 		impl: DomainObjectImpl<TDomain>,
+		onReady?: (provider: DomainObjectProvider<TDomain>) => void,
 	): { provider: DomainObjectProvider<TDomain>; withdraw: () => void } {
 		const record = this.#options.domainObjects.get(domain.id);
 		if (!record) throw new KernelError("NOT_FOUND", `Unknown domain object "${domain.id}".`);
@@ -275,8 +276,6 @@ export class DomainObjectRegistry {
 			methods: impl.methods as Entry["methods"] & object,
 		};
 		this.#entries.set(domain.id, entry);
-		this.#broadcast(entry, CHANNELS.provided, { id: domain.id, state: entry.state });
-		this.#notifyTrackers(domain.id, "added");
 
 		const provider: DomainObjectProvider<TDomain> = {
 			get state() {
@@ -307,6 +306,9 @@ export class DomainObjectRegistry {
 			this.#remove(domain.id);
 			this.#broadcast(entry, CHANNELS.withdrawn, { id: domain.id });
 		};
+		onReady?.(provider);
+		this.#broadcast(entry, CHANNELS.provided, { id: domain.id, state: entry.state });
+		this.#notifyTrackers(domain.id, "added");
 		return { provider, withdraw };
 	}
 
@@ -466,6 +468,7 @@ export class DomainObjectRegistry {
 				if (!existed) this.#notifySubscriptionsChange();
 				return register(() => {
 					if (!entry.stateListeners.delete(wrapped)) return;
+					if (this.#entries.get(entry.definition.id) !== entry) return;
 					if (!hasSubscriber(entry.stateListeners, key)) this.#notifySubscriptionsChange();
 				});
 			},
@@ -483,6 +486,7 @@ export class DomainObjectRegistry {
 				return register(() => {
 					if (!listeners.delete(wrapped)) return;
 					if (listeners.size === 0) entry.eventListeners.delete(event);
+					if (this.#entries.get(entry.definition.id) !== entry) return;
 					if (!hasSubscriber(listeners, key)) this.#notifySubscriptionsChange();
 				});
 			},
@@ -633,6 +637,11 @@ export class DomainObjectRegistry {
 			entry !== undefined &&
 			(entry.stateListeners.size > 0 ||
 				[...entry.eventListeners.values()].some((listeners) => listeners.size > 0));
+		if (entry) {
+			entry.stateListeners.clear();
+			for (const listeners of entry.eventListeners.values()) listeners.clear();
+			entry.eventListeners.clear();
+		}
 		this.#notifyTrackers(id, "removed");
 		if (hadSubscribers) this.#notifySubscriptionsChange();
 	}

@@ -4,6 +4,7 @@ import {
 	KernelTelemetry,
 	KernelWindows,
 	type AccountSource,
+	type DomainObjectContext,
 	type DomainObjectProvider,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
@@ -120,26 +121,28 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 	sdk.context.set(TERMS_ACCEPTED, terms.state.accepted);
 
 	const identityListeners = new Set<() => void>();
+	let accountCtx: DomainObjectContext<typeof KiloAccount> | undefined;
 	const service = new AccountService({
 		client: () => client,
 		onChange: (state) => {
-			account.setState(state);
+			accountCtx!.setState(state);
 			sdk.context.set(SIGNED_IN, state.signedIn === true);
 			for (const listener of identityListeners) listener();
 			linkSignedInAccount(state);
 		},
 		onSignedIn: () => {
-			account.emit("signed-in", {});
+			accountCtx!.emit("signed-in", {});
 			track("logged-in");
 		},
 		onSignedOut: () => {
-			account.emit("signed-out", {});
+			accountCtx!.emit("signed-out", {});
 			track("logged-out");
 		},
 		focusApp: () => focusApp(),
 	});
 	let focusApp = () => {};
-	const account = sdk.domainObjects.provide(KiloAccount, (ctx) => {
+	sdk.domainObjects.provide(KiloAccount, (ctx) => {
+		accountCtx = ctx;
 		focusApp = () =>
 			void ctx.domainObjects
 				.get(KernelWindows)

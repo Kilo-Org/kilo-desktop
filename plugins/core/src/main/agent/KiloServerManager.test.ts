@@ -618,51 +618,21 @@ describe("KiloServerManager", () => {
 		manager.dispose();
 	});
 
-	it("spawns the bundled CLI with the managed UTS account where its Linux store is reachable", async () => {
-		const bin = await mkdtemp(path.join(tmpdir(), "kilo-account-store-"));
-		onTestFinished(() => rm(bin, { recursive: true, force: true }));
-		for (const name of ["secret-tool", "gdbus"]) {
-			await writeFile(path.join(bin, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-		}
+	it("advertises the managed account wire and never forwards an inherited account selector", async () => {
 		const { manager, spawn } = createHarness({
-			platform: "linux",
 			environment: {
-				PATH: bin,
-				DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+				PATH: "/bin",
+				KILO_CLI_TOKEN_ISSUER: "uts",
+				kilo_cli_token_issuer: "legacy",
 			},
 		});
 		onTestFinished(() => manager.dispose());
 		await manager.ensureRunning();
 		const environment = spawn.mock.calls[0]![2].env;
 
-		expect(environment.KILO_CLI_TOKEN_ISSUER).toBe("uts");
 		expect(environment.KILO_CLI_MANAGED_ACCOUNT_WIRE).toBe("1");
-	});
-
-	it("keeps the CLI on the legacy account on Linux without a reachable secret service", async () => {
-		const bin = await mkdtemp(path.join(tmpdir(), "kilo-account-store-"));
-		onTestFinished(() => rm(bin, { recursive: true, force: true }));
-		const { manager, spawn } = createHarness({
-			platform: "linux",
-			environment: { PATH: bin },
-		});
-		onTestFinished(() => manager.dispose());
-		await manager.ensureRunning();
-		const environment = spawn.mock.calls[0]![2].env;
-
-		expect(environment.KILO_CLI_TOKEN_ISSUER).toBe("legacy");
-	});
-
-	it("leaves the CLI account selector to the inherited environment off Linux", async () => {
-		const { manager, spawn } = createHarness({
-			platform: "darwin",
-			environment: { PATH: "/bin" },
-		});
-		onTestFinished(() => manager.dispose());
-		await manager.ensureRunning();
-		const environment = spawn.mock.calls[0]![2].env;
-
 		expect(environment.KILO_CLI_TOKEN_ISSUER).toBeUndefined();
+		expect(environment.kilo_cli_token_issuer).toBeUndefined();
 	});
 
 	it("rejects a foreign server that does not accept the per-launch credentials", async () => {

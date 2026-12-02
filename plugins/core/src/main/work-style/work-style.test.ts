@@ -21,6 +21,7 @@ const CONNECTION: ServerConnection = {
 	password: "pw",
 	version: "7.8.27",
 	globalDirectory: "/home",
+	gatewayOrigin: "https://api.kilo.ai",
 };
 
 interface BootOptions {

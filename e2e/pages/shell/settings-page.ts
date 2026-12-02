@@ -6,6 +6,7 @@ import {
 	expectElementToHaveAttribute,
 	expectElementToHaveText,
 	getLocatorByTestId,
+	isElementVisible,
 } from "@anaconda/playwright-utils";
 
 import {
@@ -113,6 +114,13 @@ export class SettingsPage {
 			this.sectionHeading(),
 			`"${section.title}" content should stay hidden until the user signs in`,
 		);
+	}
+
+	/** Closes the Settings modal when a test left it open. */
+	async returnToAppIfOpen(): Promise<void> {
+		if (!(await isElementVisible(this.sidebar(), { timeout: 0 }))) return;
+		await click(this.closeButton());
+		await expectElementToBeHidden(this.sidebar(), "Closing Settings should hide it");
 	}
 
 	private async verifySectionActive(section: SettingsSection): Promise<void> {

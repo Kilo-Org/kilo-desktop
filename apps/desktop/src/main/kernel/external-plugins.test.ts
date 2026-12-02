@@ -466,6 +466,43 @@ describe("ExternalPlugins — loading at launch", () => {
 		expect(stateOf(plugins).plugins[0]?.message).toBeUndefined();
 	});
 
+	it("still asks for a restart when an already-loaded plugin is updated and re-approved", async () => {
+		const root = await writePlugin("hello", manifest("acme.hello"));
+		const store = memoryStore({ enabled: true });
+		await approveAll(create({ store }));
+		const plugins = create({ store });
+		await plugins.load();
+		expect(stateOf(plugins).restartNeeded).toBe(false);
+
+		await writeFile(path.join(root, "main.js"), "export default { activate() { return 2; } };");
+		await plugins.refresh();
+		const [updated] = stateOf(plugins).plugins;
+		await plugins.approve("acme.hello", updated!.hash!);
+
+		expect(stateOf(plugins).restartNeeded).toBe(true);
+	});
+
+	it("rejects a symlinked plugin.json so it cannot bypass the approval digest", async () => {
+		const outside = await mkdtemp(path.join(os.tmpdir(), "kilo-plugin-manifest-"));
+		const externalManifest = path.join(outside, "plugin.json");
+		await writeFile(externalManifest, JSON.stringify(manifest("acme.symlinked")));
+		const root = path.join(directory, "symlinked");
+		await mkdir(root, { recursive: true });
+		await symlink(externalManifest, path.join(root, "plugin.json"));
+		await writeFile(path.join(root, "main.js"), "export default { activate() {} };");
+		const plugins = create();
+
+		await plugins.refresh();
+
+		expect(stateOf(plugins).plugins).toEqual([
+			expect.objectContaining({
+				folder: "symlinked",
+				status: "invalid",
+				message: expect.stringMatching(/No plugin\.json/),
+			}),
+		]);
+	});
+
 	it("rejects a main entry that is not a plugin entry", async () => {
 		await writePlugin("odd", manifest("acme.odd"), { "main.js": "export default 42;" });
 		const store = memoryStore({ enabled: true });

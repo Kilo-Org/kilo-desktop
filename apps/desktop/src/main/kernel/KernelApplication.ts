@@ -245,7 +245,6 @@ export class KernelApplication {
 		if (!safeMode) await this.#externalPlugins.load();
 		const kernel = this.#createKernel(identity.squirrelName, safeMode);
 		this.#kernel = kernel;
-		this.#followLocalPluginsFlag(kernel);
 		this.#watchAppUrls(kernel);
 		this.#disposers.push(
 			this.#app.on("before-quit", (event: { preventDefault(): void }) => this.#onBeforeQuit(event)),
@@ -290,6 +289,7 @@ export class KernelApplication {
 		// it: services (the kernel holds them), and plugin code that resolves or
 		// spawns a tool on request (`environmentReady(sdk)`).
 		await kernel.start({ environmentReady: loginEnvironment });
+		if (!safeMode) this.#followLocalPluginsFlag(kernel);
 		this.#mark("plugins activated");
 		void loginEnvironment.then(() => this.#mark("login environment ready"));
 		this.#watchSystem(kernel);

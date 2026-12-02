@@ -217,7 +217,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 			this.#options.logger.warn("Couldn't create the local plugins directory", error),
 		);
 		if (!this.#enabled()) return;
-		await this.#scan();
+		await this.#scan({ retainFiles: true });
 		for (const scanned of this.#scanned) {
 			if (!isReady(scanned) || !this.#isApproved(scanned)) continue;
 			try {
@@ -230,6 +230,8 @@ export class ExternalPlugins implements ExternalPluginsHost {
 				this.#options.logger.error(`Local plugin "${scanned.manifest.id}" failed to load`, error);
 			}
 		}
+		// Only loaded plugins keep their file bytes in memory; drop the rest.
+		this.#scanned = this.#scanned.map(({ files: _files, ...rest }) => rest);
 	}
 
 	registrations(): PluginRegistration[] {
@@ -280,20 +282,32 @@ export class ExternalPlugins implements ExternalPluginsHost {
 	state(): ExternalPluginsState | null {
 		if (!this.#available) return null;
 		const records = this.#scanned.map((scanned) => this.#record(scanned));
-		const loadable = new Set(
+		const loadable = new Map(
 			this.#enabled()
 				? records
 						// Files that failed this launch would fail again, so they don't call for a restart.
-						.filter((record) => record.status === "ready" && record.approved)
-						.map((record) => record.id)
+						.filter(
+							(
+								record,
+							): record is ExternalPluginRecord & {
+								readonly id: string;
+								readonly hash: string;
+							} =>
+								record.status === "ready" &&
+								record.approved &&
+								record.id !== undefined &&
+								record.hash !== undefined,
+						)
+						.map((record) => [record.id, record.hash] as const)
 				: [],
 		);
-		const loaded = new Set(this.#loaded.keys());
 		return {
 			enabled: this.#enabled(),
 			directory: this.#options.directory,
 			plugins: records,
-			restartNeeded: loaded.size !== loadable.size || [...loaded].some((id) => !loadable.has(id)),
+			restartNeeded:
+				this.#loaded.size !== loadable.size ||
+				[...this.#loaded].some(([id, plugin]) => loadable.get(id) !== plugin.scanned.hash),
 		};
 	}
 
@@ -365,7 +379,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 		if ((await stat(file)).size > MAX_BYTES) {
 			throw new KernelError("VALIDATION", "The archive is too large for a local plugin.");
 		}
-		const files = readPluginArchive(Uint8Array.from(await readFile(file)), {
+		const files = await readPluginArchive(await readFile(file), {
 			maxFiles: MAX_FILES,
 			maxBytes: MAX_BYTES,
 		});
@@ -386,6 +400,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 				path.basename(staging),
 				await realpath(staging),
 				this.#options,
+				false,
 			);
 			if (imported.error || !imported.manifest) {
 				throw new KernelError("VALIDATION", imported.error ?? "The plugin is invalid.");
@@ -410,7 +425,12 @@ export class ExternalPlugins implements ExternalPluginsHost {
 				if (!replace) return { imported: false };
 				const replaced = path.join(directory, `.replaced-${randomUUID()}`);
 				await rename(target, replaced);
-				await rename(staging, target);
+				try {
+					await rename(staging, target);
+				} catch (error) {
+					await rename(replaced, target).catch(() => {});
+					throw error;
+				}
 				// Removes a linked folder's link, never what it points to.
 				await rm(replaced, { recursive: true, force: true });
 			} else {
@@ -478,8 +498,8 @@ export class ExternalPlugins implements ExternalPluginsHost {
 		};
 	}
 
-	async #scan(): Promise<void> {
-		const scanned = await scanDirectory(this.#options);
+	async #scan(options?: { readonly retainFiles?: boolean }): Promise<void> {
+		const scanned = await scanDirectory(this.#options, options?.retainFiles ?? false);
 		this.#scanned = rejectDuplicateIds(scanned);
 	}
 
@@ -539,6 +559,7 @@ function rejectDuplicateIds(scanned: readonly ScannedPlugin[]): ScannedPlugin[] 
 
 async function scanDirectory(
 	options: Pick<ExternalPluginsOptions, "directory" | "reservedIds" | "apiVersion">,
+	retainFiles: boolean,
 ): Promise<ScannedPlugin[]> {
 	let entries: string[];
 	try {
@@ -552,7 +573,7 @@ async function scanDirectory(
 			const location = path.join(options.directory, folder);
 			try {
 				if (!(await stat(location)).isDirectory()) return undefined;
-				return await scanPlugin(folder, await realpath(location), options);
+				return await scanPlugin(folder, await realpath(location), options, retainFiles);
 			} catch (error) {
 				return { folder, root: location, error: `Couldn't read it: ${errorText(error)}` };
 			}
@@ -565,6 +586,7 @@ async function scanPlugin(
 	folder: string,
 	root: string,
 	options: Pick<ExternalPluginsOptions, "reservedIds" | "apiVersion">,
+	retainFiles: boolean,
 ): Promise<ScannedPlugin> {
 	const invalid = (error: string, manifest?: PluginManifest): ScannedPlugin => ({
 		folder,
@@ -573,12 +595,12 @@ async function scanPlugin(
 		error,
 	});
 
-	let raw: string;
-	try {
-		raw = await readFile(path.join(root, MANIFEST_FILE), "utf8");
-	} catch {
+	const scan = await collectFiles(root, retainFiles);
+	if (typeof scan === "string") return invalid(scan);
+	if (!scan.manifestBytes) {
 		return invalid(`No ${MANIFEST_FILE} in this folder.`);
 	}
+	const raw = new TextDecoder().decode(scan.manifestBytes);
 	let json: unknown;
 	try {
 		json = JSON.parse(raw);
@@ -607,12 +629,8 @@ async function scanPlugin(
 		);
 	}
 
-	const scan = await collectFiles(root);
-	if (typeof scan === "string") return invalid(scan, manifest);
-	const collected = scan.files;
-
 	const missing = [manifest.contracts, manifest.main, manifest.web].find(
-		(entry) => entry !== undefined && !collected.has(normalizeEntry(entry) ?? ""),
+		(entry) => entry !== undefined && !scan.hashes.has(normalizeEntry(entry) ?? ""),
 	);
 	if (missing !== undefined) {
 		return invalid(
@@ -626,8 +644,8 @@ async function scanPlugin(
 		folder,
 		root,
 		manifest,
-		hash: digest(collected),
-		files: collected,
+		hash: digest(scan.hashes),
+		...(scan.files ? { files: scan.files } : {}),
 		...(scan.hasNodeModules ? { hint: NODE_MODULES_HINT } : {}),
 	};
 }
@@ -671,18 +689,26 @@ function normalizeEntry(entry: string): string | undefined {
 	return normalized.replace(/^\.\//, "");
 }
 
+interface CollectedFiles {
+	readonly hashes: Map<string, string>;
+	readonly files?: Map<string, Uint8Array>;
+	readonly manifestBytes?: Uint8Array;
+	readonly hasNodeModules: boolean;
+}
+
 /**
  * Every file of a plugin by normalised relative path, skipping dot entries
  * (`.git`, `.DS_Store`) and `node_modules`: a plugin ships bundled code, and
  * what isn't collected is neither approved nor loadable. Notes whether it
  * skipped a `node_modules`, so Settings can say to bundle instead.
  */
-async function collectFiles(
-	root: string,
-): Promise<{ readonly files: Map<string, Uint8Array>; readonly hasNodeModules: boolean } | string> {
-	const files = new Map<string, Uint8Array>();
+async function collectFiles(root: string, retainFiles: boolean): Promise<CollectedFiles | string> {
+	const hashes = new Map<string, string>();
+	const files = retainFiles ? new Map<string, Uint8Array>() : undefined;
+	let manifestBytes: Uint8Array | undefined;
 	let bytes = 0;
 	let hasNodeModules = false;
+	const tooLarge = `It's too large for a local plugin (over ${MAX_FILES} files or ${MAX_BYTES / 1024 / 1024} MB).`;
 	const walk = async (relative: string, depth: number): Promise<string | undefined> => {
 		if (depth > MAX_DEPTH) return "Its folders are nested too deeply.";
 		const entries = await readdir(path.join(root, relative), { withFileTypes: true });
@@ -699,25 +725,37 @@ async function collectFiles(
 				const problem = await walk(child, depth + 1);
 				if (problem) return problem;
 			} else if (entry.isFile()) {
+				if (hashes.size >= MAX_FILES) return tooLarge;
+				const fullPath = path.join(root, child);
 				// react-doctor-disable-next-line react-doctor/async-await-in-loop
-				const content = Uint8Array.from(await readFile(path.join(root, child)));
+				const info = await stat(fullPath);
+				if (bytes + info.size > MAX_BYTES) return tooLarge;
+				// react-doctor-disable-next-line react-doctor/async-await-in-loop
+				const content = await readFile(fullPath);
 				bytes += content.byteLength;
-				files.set(child, content);
-				if (files.size > MAX_FILES || bytes > MAX_BYTES) {
-					return `It's too large for a local plugin (over ${MAX_FILES} files or ${MAX_BYTES / 1024 / 1024} MB).`;
-				}
+				if (bytes > MAX_BYTES) return tooLarge;
+				hashes.set(child, createHash("sha256").update(content).digest("hex"));
+				if (child === MANIFEST_FILE) manifestBytes = content;
+				files?.set(child, content);
 			}
 		}
 		return undefined;
 	};
 	const problem = await walk("", 0);
-	return problem ?? { files, hasNodeModules };
+	return (
+		problem ?? {
+			hashes,
+			...(files ? { files } : {}),
+			...(manifestBytes ? { manifestBytes } : {}),
+			hasNodeModules,
+		}
+	);
 }
 
-function digest(files: ReadonlyMap<string, Uint8Array>): string {
+function digest(hashes: ReadonlyMap<string, string>): string {
 	const hash = createHash("sha256");
-	for (const [file, content] of [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-		hash.update(`${file}\0${createHash("sha256").update(content).digest("hex")}\n`);
+	for (const [file, fileHash] of [...hashes].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+		hash.update(`${file}\0${fileHash}\n`);
 	}
 	return hash.digest("hex");
 }

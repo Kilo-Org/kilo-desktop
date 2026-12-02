@@ -88,7 +88,20 @@ export function createPluginModuleHooks(plugins: readonly RegisteredPlugin[]) {
 			next: () => ResolveResult,
 		): ResolveResult {
 			const parent = pluginFor(plugins, parentURL);
-			if (!parent) return next();
+			if (!parent) {
+				// Entry imports from the host carry a file: URL under the plugin's root.
+				// Short-circuit here so Node's default resolver never touches disk or follows symlinks.
+				const target = pluginFor(plugins, specifier);
+				if (!target) return next();
+				const url = new URL(specifier);
+				if (
+					!url.href.startsWith(target.root) ||
+					!target.files.has(relativePath(target, url.href))
+				) {
+					refuse(`"${specifier}" isn't one of the plugin's approved files.`);
+				}
+				return { url: url.href, shortCircuit: true };
+			}
 			if (Object.hasOwn(SHARED, specifier)) {
 				return { url: `${SCHEME}${specifier}`, shortCircuit: true };
 			}

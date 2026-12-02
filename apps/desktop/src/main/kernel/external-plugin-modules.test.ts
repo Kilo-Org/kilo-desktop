@@ -56,6 +56,21 @@ describe("createPluginModuleHooks", () => {
 		expect(hooks.load("file:///app/main.js", loadFromDisk)).toEqual(loadFromDisk());
 	});
 
+	it("short-circuits host imports of a plugin's approved entry URLs without touching disk", () => {
+		expect(
+			hooks.resolve(`${root}main.js?v=abc`, "file:///app/external-plugins.js", fromApp),
+		).toEqual({
+			url: `${root}main.js?v=abc`,
+			shortCircuit: true,
+		});
+		expect(() =>
+			hooks.resolve(`${root}unapproved.js`, "file:///app/external-plugins.js", fromApp),
+		).toThrow(/approved files/);
+		expect(() =>
+			hooks.resolve(`${root}../other/main.js`, "file:///app/external-plugins.js", fromApp),
+		).toThrow(/approved files/);
+	});
+
 	it("resolves a plugin's own approved files and shared modules", () => {
 		expect(hooks.resolve("./lib/util.js", `${root}main.js`, fromApp)).toEqual({
 			url: `${root}lib/util.js`,

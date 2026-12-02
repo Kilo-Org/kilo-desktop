@@ -59,7 +59,6 @@ jobs:
             runner: blacksmith-4vcpu-ubuntu-2404-arm
             timeout_minutes: 60
     env:
-      NODE_AUTH_TOKEN: ${{ secrets.ANACONDA_PACKAGES_TOKEN }}
       RELEASE_TRACK: ${{ inputs.release_track }}
       RELEASE_VERSION: ${{ inputs.release_version }}
       PREVIEW_BUILD_TIME: ${{ inputs.preview_build_time }}

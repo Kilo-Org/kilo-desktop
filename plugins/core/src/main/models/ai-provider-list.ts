@@ -1,7 +1,11 @@
+import { z } from "zod";
+
 import {
+	aiProviderAuthMethodSchema,
 	KILO_AI_PROVIDER_ID,
 	modelKey,
 	type AiProvider,
+	type AiProviderAuthMethod,
 	type ModelInfo,
 	type ModelRef,
 } from "../../contracts";
@@ -9,6 +13,7 @@ import { isCustomProviderPackage } from "./custom-ai-provider";
 import type {
 	KiloGlobalConfig,
 	KiloProvider,
+	KiloProviderAuthMethod,
 	KiloProviderList,
 	KiloProviderModel,
 } from "./kilo-models-client";
@@ -33,6 +38,8 @@ export interface AiProviderListInput {
 	readonly config: KiloGlobalConfig;
 	/** AI providers contributed by plugins (`kilo.core/ai-provider`). */
 	readonly contributed: ReadonlySet<string>;
+	/** Auth methods reported by Kilo's `provider.auth` endpoint, keyed by provider id. */
+	readonly authMethods?: Readonly<Record<string, readonly KiloProviderAuthMethod[]>>;
 }
 
 export interface AiProviderListState {
@@ -55,38 +62,65 @@ function isCustom(config: KiloGlobalConfig, id: string): boolean {
 	return isCustomProviderPackage(configEntry(config, id)?.npm);
 }
 
+const authMethodsSchema = z.array(aiProviderAuthMethodSchema);
+
+function mapAuthMethods(
+	methods: readonly KiloProviderAuthMethod[] | undefined,
+): AiProviderAuthMethod[] | undefined {
+	if (!Array.isArray(methods) || methods.length === 0) return undefined;
+	const parsed = authMethodsSchema.safeParse(methods);
+	if (!parsed.success || parsed.data.length === 0) return undefined;
+	return parsed.data;
+}
+
+function hasOAuthMethod(methods: readonly AiProviderAuthMethod[] | undefined): boolean {
+	return methods?.some((method) => method.type === "oauth") === true;
+}
+
 /**
- * Kilo's own source, from the user's point of view. Kilo calls providers it
- * autoloads from a credential chain (Amazon Bedrock via `AWS_PROFILE`)
- * "custom"; they come back after `auth.remove`, so they count as environment.
+ * Kilo's own source, from the user's point of view. Kilo calls both OAuth
+ * plugin-authenticated providers (OpenAI ChatGPT Pro/Plus, GitHub Copilot,
+ * Azure Entra ID, xAI) and autoloaded credential-chain providers (Amazon
+ * Bedrock via `AWS_PROFILE`) "custom". OAuth providers can be disconnected via
+ * `auth.remove`, while credential-chain providers come back after `auth.remove`
+ * and count as environment.
  */
 function sourceOf(
 	id: string,
 	kiloSource: KiloProvider["source"],
+	authMethods: readonly AiProviderAuthMethod[] | undefined,
 	input: AiProviderListInput,
 ): AiProvider["source"] {
 	if (id === KILO_AI_PROVIDER_ID) return "kilo";
 	if (input.contributed.has(id)) return "plugin";
 	if (isCustom(input.config, id)) return "custom";
-	if (kiloSource === "custom") return "env";
+	if (kiloSource === "custom") return hasOAuthMethod(authMethods) ? "oauth" : "env";
 	return kiloSource;
 }
 
 function row(
-	provider: Pick<KiloProvider, "id" | "name" | "source" | "env">,
+	provider: Pick<KiloProvider, "id" | "name" | "description" | "source" | "env" | "metadata">,
 	connected: boolean,
 	input: AiProviderListInput,
 ): AiProvider {
-	const source = sourceOf(provider.id, provider.source, input);
-	const env = [...(provider.env ?? [])];
-	for (const name of EXTRA_ENV[provider.id] ?? []) if (!env.includes(name)) env.push(name);
+	const authMethods = mapAuthMethods(input.authMethods?.[provider.id]);
+	const source = sourceOf(provider.id, provider.source, authMethods, input);
+	const env = Array.from(new Set([...(provider.env ?? []), ...(EXTRA_ENV[provider.id] ?? [])]));
+	const description = provider.description?.trim();
+	const priority =
+		typeof provider.metadata?.priority === "number" && Number.isFinite(provider.metadata.priority)
+			? provider.metadata.priority
+			: undefined;
 	return {
 		id: provider.id,
 		name: provider.name,
+		...(description ? { description } : {}),
+		...(priority !== undefined ? { priority } : {}),
 		connected,
 		...(source ? { source } : {}),
 		env,
-		canDisconnect: source === "custom" || source === "api",
+		canDisconnect: source === "custom" || source === "api" || source === "oauth",
+		...(authMethods ? { authMethods } : {}),
 	};
 }
 

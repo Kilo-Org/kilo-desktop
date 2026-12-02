@@ -439,6 +439,9 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 					});
 				},
 				connectAiProvider: unavailable,
+				authorizeAiProviderOAuth: unavailable,
+				completeAiProviderOAuth: unavailable,
+				cancelAiProviderOAuth: () => undefined,
 				disconnectAiProvider: unavailable,
 				saveCustomAiProvider: unavailable,
 				customAiProvider: () => null,

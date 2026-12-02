@@ -47,6 +47,7 @@ import {
 	KernelOs,
 	KernelWindows,
 	mainHost,
+	type DomainObjectAccess,
 	type DomainObjectContext,
 	type DomainObjectHandle,
 	type MainHostServices,
@@ -173,7 +174,7 @@ function isExternalLink(url: string): boolean {
 
 /** The app as nteract's host protocol sees it: kernel dialogs, windows and links. */
 function hostPlatform(
-	sdk: PluginSdk,
+	sdk: Pick<PluginSdk, "logger"> & { readonly domainObjects: DomainObjectAccess },
 	events: NotebookHostPlatform["events"],
 ): NotebookHostPlatform {
 	const windows = () => sdk.domainObjects.get(KernelWindows);
@@ -350,7 +351,7 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 					const { [notebookId]: _previous, ...rest } = state.dirty;
 					return { ...state, dirty: dirty ? { ...rest, [notebookId]: true } : rest };
 				});
-			const platform = hostPlatform(sdk, {
+			const platform = hostPlatform(notebooksCtx!, {
 				emit: (event: "dirty-changed" | "title-changed", payload: unknown) => {
 					if (event === "dirty-changed") {
 						const { notebookId, dirty } = payload as { notebookId: string; dirty: boolean };

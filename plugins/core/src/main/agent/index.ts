@@ -7,6 +7,7 @@ import {
 	KernelService,
 	KernelServices,
 	mainHost,
+	type DomainObjectContext,
 	type PluginSdk,
 	type ServiceContext,
 } from "@kilo-desktop/kernel";
@@ -228,7 +229,9 @@ export async function activateAgent(sdk: PluginSdk, options: AgentOptions): Prom
 		SERVER_CLIENT_PLUGINS,
 		"Only the app's own Kilo clients can connect to the Kilo server.",
 	);
+	let serverCtx: DomainObjectContext<typeof KiloServer> | undefined;
 	const status = sdk.domainObjects.provide(KiloServer, (ctx) => {
+		serverCtx = ctx;
 		const services = () => ctx.domainObjects.get(KernelServices);
 		return {
 			initialState: { status: "stopped" as const },
@@ -367,7 +370,7 @@ export async function activateAgent(sdk: PluginSdk, options: AgentOptions): Prom
 	});
 
 	let lastAllowed = consent()?.allowed;
-	const stopConsent = sdk.domainObjects.get(KernelDataCollection)?.subscribe((next) => {
+	const stopConsent = serverCtx!.domainObjects.get(KernelDataCollection)?.subscribe((next) => {
 		if (next.allowed === lastAllowed) return;
 		lastAllowed = next.allowed;
 		void applyConsent(next.allowed);

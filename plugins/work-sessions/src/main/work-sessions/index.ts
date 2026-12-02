@@ -190,9 +190,13 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 		return (workspace?.folders ?? []).map(({ path, isPrimary }) => ({ path, isPrimary }));
 	}
 
-	reopenOriginArchives(sdk, registry);
+	const workSessionsSdk: PluginSdk = {
+		...sdk,
+		domainObjects: { ...sdk.domainObjects, ...wsCtx!.domainObjects },
+	};
+	reopenOriginArchives(workSessionsSdk, registry);
 	const originImport = importOriginWorkSessions(
-		sdk,
+		workSessionsSdk,
 		registry,
 		options.originDatabase,
 		options.loadSqlite,

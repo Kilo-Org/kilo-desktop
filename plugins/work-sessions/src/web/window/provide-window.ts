@@ -21,6 +21,7 @@ import { readSavedWindow, writeSavedWindow } from "./saved-window";
 
 export interface WindowControls {
 	readonly provider: DomainObjectProvider<typeof WorkSessionsWindow>;
+	readonly ctx: DomainObjectContext<typeof WorkSessionsWindow>;
 	/** Shows a view in place even while its window is still closing (docking). */
 	showInPlace(view: string): void;
 }
@@ -184,6 +185,7 @@ export function provideWorkSessionsWindow(sdk: PluginSdk, options: WindowOptions
 
 	return {
 		provider,
+		ctx: windowCtx!,
 		showInPlace(view) {
 			update({ view });
 			goHome();

@@ -67,6 +67,11 @@
 			"id": "media-viewers",
 			"home": "main",
 			"description": "The diagrams and images each media viewer pane shows, kept until it closes."
+		},
+		{
+			"id": "chat-panes",
+			"home": "main",
+			"description": "Keeps agent and subagent panes synchronized with their work sessions and chats."
 		}
 	],
 	"extensionPoints": [

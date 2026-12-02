@@ -72,8 +72,11 @@ them, and the decisions behind it.
 
 ## Building blocks
 
-Plugins are only the delivery mechanism. What they deliver is what matters
-at runtime, and every feature is designed in these terms:
+Plugins, extension points, and contributions are the **assembly-time** delivery
+mechanism. At **runtime**, the running app objects — **domain objects** and
+mounted **views** — talk to each other directly, and plugins hold no live
+domain-object subscriptions in `activate()`. Every feature is designed in these
+terms:
 
 | Building block                | What it is                                                                                                                                                  | Declared in `plugin.json`               | Defined in `./contracts`             | Use it for                                                                  |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------- |
@@ -144,14 +147,18 @@ owner `kernel`; there is no other privileged path.
 - Contributions come from the manifest (validated against the metadata
   schema at discovery) or from `sdk.extensions.add(Point, entry, impl)` at
   runtime. Code binds to a manifest contribution with
-  `sdk.extensions.implement(Point, id, impl)`. A contribution to a point
-  whose owner isn't installed is ignored with a warning, so optional
-  integrations never break a plugin.
+  `sdk.extensions.implement(Point, id, impl)` — or
+  `sdk.extensions.implementWith(Point, id, (ctx) => impl)` when an imperative
+  contribution needs its own disposal scope and attributed domain-object
+  access. A contribution to a point whose owner isn't installed is ignored with
+  a warning, so optional integrations never break a plugin.
 - Hosts read contributions with `useExtensions(Point)` /
   `sdk.extensions.list(Point)`, with `when` already evaluated. Every
-  contribution is stamped with its plugin and mounted in its own error
-  boundary. Hosts render what is contributed and never branch on who
-  contributed it.
+  contribution is stamped with its plugin, mounted in its own error boundary
+  by `RenderContribution`, and given a contribution-scoped SDK so React hooks
+  (`useDomainObject`, `useDomainObjectState`) attribute subscriptions to that
+  mounted view rather than the plugin. Hosts render what is contributed and
+  never branch on who contributed it.
 - **Contributions are self-sufficient.** They get their data from their own
   plugin (kilo.git polls pull requests in main), never from helpers a host
   mounts, so they work in any host and any window. A host may hand renderers
@@ -173,14 +180,20 @@ export const WorkSessions = defineDomainObject({
 	objectType: WorkSessionType, // kilo.work-sessions/work-session
 });
 
-// any plugin, any process, any window
-sdk.domainObjects.track(WorkSessions, {
-	added(workSessions) {
-		workSessions.on("deleted", ({ workSession }) => dropCard(workSession.id));
+// inside another domain object's factory (any plugin, any process, any window)
+sdk.domainObjects.provide(Board, (ctx) => ({
+	initialState: {/* … */},
+	methods: {/* … */},
+	start() {
+		ctx.domainObjects.track(WorkSessions, {
+			added(workSessions) {
+				workSessions.on("deleted", ({ workSession }) => dropCard(workSession.id));
+			},
+			removed() {},
+		});
 	},
-	removed() {},
-});
-await sdk.domainObjects.get(WorkSessions)?.methods.rename({ id, title }); // null when unprovided
+}));
+await ctx.domainObjects.get(WorkSessions)?.methods.rename({ id, title }); // null when unprovided
 ```
 
 - **State** is one zod schema, observable (`subscribe`, and
@@ -189,6 +202,16 @@ await sdk.domainObjects.get(WorkSessions)?.methods.rename({ id, title }); // nul
   provider emits them, anyone listens; fire-and-forget, no replay, so
   anything a late subscriber needs is in state too. There is no separate
   event bus.
+- **Factory-provided and actor-attributed.** Every domain object is created by
+  a factory `sdk.domainObjects.provide(Def, (ctx) => ({ initialState, methods, start? }))`
+  with its own `DisposableScope` and scoped `ctx.domainObjects`. Subscriptions
+  from `ctx` are attributed to the domain object (and rolled back if `start()`
+  throws); subscriptions from `RenderContribution` / `implementWith` are
+  attributed to that view/contribution. `DomainObjectRegistry` exposes live
+  subscriptions (`subscriptions()`, `onSubscriptionsChange()`) and mirrors
+  main-process subscriptions to windows via `kernel/domain-objects`. Bundled
+  plugins hold zero plugin-level subscriptions at runtime (enforced by
+  `apps/web/src/kernel/boot.app.test.tsx`).
 - **Process-transparent.** The provider lives in its `home` process (usually
   main). Every other process and window gets a proxy: state as live
   snapshots, methods forwarded, events broadcast. A pop-out window therefore

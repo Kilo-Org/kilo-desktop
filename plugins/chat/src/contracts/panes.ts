@@ -1,6 +1,16 @@
-import { isRef, ref, type ObjectRef } from "@kilo-desktop/kernel";
+import { z } from "zod";
+
+import { defineDomainObject, isRef, ref, type ObjectRef } from "@kilo-desktop/kernel";
 import { Chat } from "@kilo-desktop/plugin-core/contracts";
 import type { Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
+
+/** Keeps agent and subagent panes synchronized with their work sessions and chats. */
+export const ChatPanes = defineDomainObject({
+	id: "kilo.chat/chat-panes",
+	home: "main",
+	description: "Keeps agent and subagent panes synchronized with their work sessions and chats.",
+	state: z.object({}),
+});
 
 /** The agent pane kind's contribution key. */
 export const AGENT_PANE_KIND = "kilo.chat/agent";

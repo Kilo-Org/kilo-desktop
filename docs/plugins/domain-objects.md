@@ -136,23 +136,31 @@ code and message reach the caller in any process.
 
 ## Using it
 
-From any plugin, any process:
+From another domain object's factory (`ctx`) — or an imperative contribution
+(`sdk.extensions.implementWith`):
 
 ```ts
-const greetings = sdk.domainObjects.get(Greetings); // null when nobody provides it
+const greetings = ctx.domainObjects.get(Greetings); // null when nobody provides it
 if (greetings) {
 	await greetings.methods.greet({ name: "Ada" });
 	greetings.getState().count;
-	greetings.subscribe((state) => render(state));
+	greetings.subscribe((state) => sync(state));
 	greetings.on("greeted", ({ name }) => console.log(name));
 }
 ```
 
-Subscriptions made through `sdk` are removed when your plugin deactivates.
-To bind to a provider that may appear late or go away, use
-`sdk.domainObjects.track(Greetings, { added(handle) {…}, removed() {…} })`;
-`added` runs at once if the provider already exists. Subscribe inside
-`added`: a provider that is withdrawn and provided again starts with no
+Do not subscribe (`subscribe`, `on`, or `track`) on the plugin's root `sdk` in
+`activate()`: plugins are assembly-time delivery units, and live subscriptions
+belong to a domain object (`ctx`), a mounted React view (`RenderContribution` +
+`useDomainObject` / `useDomainObjectState`), or an imperative contribution
+(`implementWith`).
+
+Subscriptions made through `ctx` are removed automatically when that domain
+object is withdrawn (or when its plugin deactivates). To bind to a provider
+that may appear late or go away, use
+`ctx.domainObjects.track(Greetings, { added(handle) {…}, removed() {…} })`
+inside `start()`; `added` runs at once if the provider already exists. Subscribe
+inside `added`: a provider that is withdrawn and provided again starts with no
 listeners.
 
 Listeners run in the order they subscribed, and each one is isolated: one

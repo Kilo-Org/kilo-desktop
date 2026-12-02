@@ -491,5 +491,5 @@ const config: ForgeConfig = {
 };
 
 export default publishingSavedMakeResults
-	? { outDir: "out/stable-publish", publishers: config.publishers }
+	? { outDir: "out/verified-publish", publishers: config.publishers }
 	: config;

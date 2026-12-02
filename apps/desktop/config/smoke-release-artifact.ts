@@ -190,7 +190,11 @@ export function spawnReleaseCandidate(
 	};
 	for (const name of Object.keys(environment)) {
 		const key = name.toUpperCase();
-		if (key === "ACTIONS_ID_TOKEN_REQUEST_URL" || key === "ACTIONS_ID_TOKEN_REQUEST_TOKEN") {
+		if (
+			/^(ACTIONS_ID_TOKEN_REQUEST_(URL|TOKEN)|GITHUB_(ENV|OUTPUT|PATH|STATE|STEP_SUMMARY))$/.test(
+				key,
+			)
+		) {
 			delete env[name];
 		}
 	}

@@ -177,15 +177,18 @@ describe("packaged production dependencies", () => {
 		);
 		const runPackaging = readFileSync(path.join(desktopRoot, "config/run-packaging.ts"), "utf8");
 		expect(publish).toContain("pnpm --filter @kilo-desktop/desktop run publish -- --dry-run");
-		expect(publish).toContain("pnpm --filter @kilo-desktop/desktop run release:smoke");
-		expect(publish).toContain(
-			"pnpm --filter @kilo-desktop/desktop exec tsx config/run-packaging.ts publish --from-dry-run",
-		);
+		const smoke = parse(
+			readFileSync(
+				path.join(workspaceRoot, ".github/workflows/smoke_release_candidate.yml"),
+				"utf8",
+			),
+		) as Workflow;
+		expect(smoke.jobs.smoke?.permissions).toEqual({ actions: "read", contents: "read" });
+		expect(smoke.jobs.smoke?.steps?.at(-1)?.run).toContain("run release:smoke");
+		expect(publish).not.toContain("run release:smoke");
 		expect(publish).toContain("target: windows-arm64");
 		expect(publish).toContain("windows-11-vs2026-arm");
-		expect(publish.indexOf("run release:smoke")).toBeLessThan(
-			publish.indexOf("publish --from-dry-run"),
-		);
+		expect(publish).toContain("needs.smoke_windows_arm64.result == 'success'");
 		// pnpm re-inserts `--` before extra script args; Forge must still see --dry-run.
 		expect(runPackaging).toContain("toForgeArgs(forgeArgs)");
 	});
@@ -261,17 +264,11 @@ describe("packaged production dependencies", () => {
 		expect(helper).toContain("uses: ./.github/workflows/publish_signed.yml");
 		expect(helper).not.toContain("./.github/actions/kilo-credentials");
 
-		for (const job of [publishJob, releaseJob]) {
-			const assumeRole = job.indexOf("aws-actions/configure-aws-credentials");
-			expect(assumeRole).toBeGreaterThan(-1);
-			expect(job.indexOf("pnpm install --frozen-lockfile")).toBeLessThan(assumeRole);
-		}
-		expect(publishJob.indexOf("run release:smoke")).toBeLessThan(
-			publishJob.indexOf("aws-actions/configure-aws-credentials"),
-		);
-		expect(publishJob.indexOf("aws-actions/configure-aws-credentials")).toBeLessThan(
-			publishJob.indexOf("publish --from-dry-run"),
-		);
+		const assumeRole = releaseJob.indexOf("aws-actions/configure-aws-credentials");
+		expect(releaseJob.indexOf("pnpm install --frozen-lockfile")).toBeLessThan(assumeRole);
+		expect(releaseJob.indexOf("config/stage-release.ts")).toBeLessThan(assumeRole);
+		expect(assumeRole).toBeLessThan(releaseJob.indexOf("publish --from-make"));
+		expect(publishJob).not.toContain("aws-actions/configure-aws-credentials");
 	});
 
 	it("never assumes the AWS publish role from manual builds", () => {

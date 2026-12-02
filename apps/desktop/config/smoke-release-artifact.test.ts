@@ -35,12 +35,14 @@ it("launches the candidate without the runner's OIDC request credentials", async
 		const names = Object.keys(process.env).map((key) => key.toUpperCase());
 		assert.ok(!names.includes("ACTIONS_ID_TOKEN_REQUEST_URL"));
 		assert.ok(!names.includes("ACTIONS_ID_TOKEN_REQUEST_TOKEN"));
+		assert.ok(!names.includes("GITHUB_PATH"));
 		assert.equal(process.env.KILO_RELEASE_SMOKE_READY_FILE, "fixture-ready");
 	`;
 	const child = spawnReleaseCandidate(process.execPath, ["-e", script], "fixture-ready", {
 		...process.env,
 		ACTIONS_ID_TOKEN_REQUEST_URL: "https://oidc.example.invalid",
 		actions_id_token_request_token: "synthetic-oidc-value",
+		GITHUB_PATH: "fixture-runner-path-file",
 	});
 	await expect(once(child, "exit")).resolves.toEqual([0, null]);
 });

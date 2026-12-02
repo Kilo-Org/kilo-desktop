@@ -296,10 +296,9 @@ STS errors or missing values fail the job; there is no automatic fallback. Set t
 variable to `secret` (or leave it unset) to use the retained GitHub environment secrets.
 
 Windows signing continues to use Azure OIDC with its existing environment configuration.
-The release finalizer uses AWS OIDC and does not read signing or upload credentials.
-When using STS, Stable waits for all five platform builds before uploading updates,
-creating a GitHub release, or advancing the Stable download manifest. Preview can
-still publish the platforms that built successfully.
+macOS and Windows candidates are smoke-tested in separate jobs without signing or AWS credentials.
+The finalizer checks each archive's original artifact ID and SHA-256 before publishing it.
+Stable requires all five platforms; Preview can publish the successful platforms.
 
 | Secret                         | Usage                                                                  |
 | ------------------------------ | ---------------------------------------------------------------------- |

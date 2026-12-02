@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { it, expect, onTestFinished } from "vitest";
 
-import { stageStableRelease } from "./stage-stable-release.js";
+import { stageRelease } from "./stage-release.js";
 
 const lanes = [
 	["mac", "darwin", "arm64", "release.zip"],
@@ -22,6 +22,7 @@ async function releaseFixture(
 	const input = {
 		artifactRoot: path.join(directory, "release-artifacts"),
 		manifestRoot: path.join(directory, "forge-make-artifacts"),
+		activeTargets: lanes.map(([target]) => target),
 		projectRoot: path.join(directory, "apps", "desktop"),
 		version: "1.2.3",
 	};
@@ -34,7 +35,7 @@ async function releaseFixture(
 		await mkdir(path.dirname(source), { recursive: true });
 		if (!last || change !== "missing-file") await writeFile(source, target);
 		sources.push(source);
-		const manifestDirectory = path.join(input.manifestRoot, `forge-make-${target}`);
+		const manifestDirectory = path.join(input.manifestRoot, target, "make-results");
 		await mkdir(manifestDirectory, { recursive: true });
 		await writeFile(
 			path.join(manifestDirectory, `${"a".repeat(64)}.forge-make.json`),
@@ -55,14 +56,14 @@ async function releaseFixture(
 	}
 	const output = path.join(
 		input.projectRoot,
-		"out/stable-publish/make-results/stable.forge-make.json",
+		"out/verified-publish/make-results/verified.forge-make.json",
 	);
 	return { input, output, sources };
 }
 
 it("rewrites all five platform results to the exact downloaded package files", async () => {
 	const { input, output, sources } = await releaseFixture();
-	await stageStableRelease(input);
+	await stageRelease(input);
 	const results = JSON.parse(await readFile(output, "utf8"));
 	expect(
 		results.map((result: { platform: string; arch: string }) => [result.platform, result.arch]),
@@ -73,13 +74,20 @@ it("rewrites all five platform results to the exact downloaded package files", a
 	expect(files).toEqual(sources);
 });
 
+it("stages only the selected Preview targets", async () => {
+	const { input, output } = await releaseFixture();
+	await stageRelease({ ...input, activeTargets: ["windows-arm64"] });
+	const results = JSON.parse(await readFile(output, "utf8"));
+	expect(results).toEqual([expect.objectContaining({ platform: "win32", arch: "arm64" })]);
+});
+
 it.each([
-	["missing-lane", /forge-make-linux-arm64/],
+	["missing-lane", /linux-arm64/],
 	["escape", /Invalid Forge artifact path for linux-arm64/],
 	["wrong-version", /version in Forge results for linux-arm64/],
 	["missing-file", /release-linux-arm64/],
 ] as const)("prevents publication for %s", async (change, error) => {
 	const { input, output } = await releaseFixture(change);
-	await expect(stageStableRelease(input)).rejects.toThrow(error);
+	await expect(stageRelease(input)).rejects.toThrow(error);
 	await expect(readFile(output)).rejects.toMatchObject({ code: "ENOENT" });
 });

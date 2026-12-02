@@ -1403,6 +1403,120 @@ describe("reconnecting to the managed account wire", () => {
 		});
 	});
 
+	it.each(["confirm", "cancel"])(
+		"recovers a held initial callback for exact %s",
+		async (action) => {
+			const account = new FakeKiloAccount();
+			account.attemptID = "attempt-initial";
+			account.legacyAccount = true;
+			account.managed = { state: "signed_out" };
+			const projection = {
+				displayName: "Ada Lovelace",
+				account: { email: "ada@example.com", name: "Ada Lovelace" },
+				confirmationRequired: true,
+			};
+			const callback = vi
+				.spyOn(account, "callback")
+				.mockImplementationOnce(async () => {
+					account.managed = { state: "pending" };
+					throw new TypeError("Initial callback connection closed");
+				})
+				.mockResolvedValueOnce(projection);
+			const { kernel, tracked } = await boot({ account });
+			const service = accountOf(kernel);
+			await vi.waitFor(() => expect(service.getState().managed).toEqual({ state: "signed_out" }));
+			const reads = account.authStatusCalls;
+			const reconnecting = service.methods.reconnect(undefined);
+			await vi.waitFor(() =>
+				expect(service.getState()).toMatchObject({
+					signedIn: false,
+					deviceSignIn: {
+						status: "confirming",
+						account: projection.account,
+						attemptID: "attempt-initial",
+						reconnect: true,
+					},
+				}),
+			);
+			expect(callback.mock.calls.map(([, attemptID]) => attemptID)).toEqual([
+				"attempt-initial",
+				"attempt-initial",
+			]);
+			expect(account.authStatusCalls).toBe(reads);
+			expect(account.authorizeOptions).toEqual([{ reconnect: true }]);
+			expect(account.confirmed).toEqual([]);
+			expect(events(tracked)).not.toContain("kilo.core/logged-in");
+
+			if (action === "confirm") {
+				account.authenticated = true;
+				account.managed = { state: "signed_in", displayName: projection.displayName };
+				await service.methods.confirmSignIn({ attemptID: "attempt-initial" });
+				await expect(reconnecting).resolves.toEqual({ signedIn: true });
+				expect(account.confirmed).toEqual(["attempt-initial"]);
+				expect(service.getState().profile).toEqual(PROFILE);
+			} else {
+				await service.methods.cancelSignIn(undefined);
+				await expect(reconnecting).resolves.toEqual({ signedIn: false });
+				await service.methods.confirmSignIn({ attemptID: "attempt-initial" });
+				expect(account.cancelled).toEqual(["attempt-initial"]);
+				expect(account.confirmed).toEqual([]);
+				expect(account.disposed).not.toHaveBeenCalled();
+			}
+		},
+	);
+
+	it("ignores a late initial callback replay after Cancel", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-late";
+		let release!: (projection: ManagedReconnectProjection) => void;
+		const replay = new Promise<ManagedReconnectProjection>((resolve) => (release = resolve));
+		const callback = vi
+			.spyOn(account, "callback")
+			.mockRejectedValueOnce(new TypeError("Initial callback connection closed"))
+			.mockImplementationOnce(() => replay);
+		const { kernel, tracked } = await boot({ account });
+		const service = accountOf(kernel);
+		await vi.waitFor(() => expect(service.getState().signedIn).toBe(false));
+		const reads = account.authStatusCalls;
+		const signingIn = service.methods.signIn(undefined);
+		await vi.waitFor(() => expect(callback).toHaveBeenCalledTimes(2));
+		await service.methods.cancelSignIn(undefined);
+		expect(callback.mock.calls[1]?.[0].aborted).toBe(true);
+		release({
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com" },
+			confirmationRequired: false,
+		});
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		expect(account.cancelled).toEqual(["attempt-late"]);
+		expect(account.disposed).not.toHaveBeenCalled();
+		expect(account.authStatusCalls).toBe(reads);
+		expect(events(tracked)).not.toContain("kilo.core/logged-in");
+		expect(service.getState().deviceSignIn).toEqual({ status: "idle" });
+	});
+
+	it("keeps exact Cancel available when callback recovery cannot reach the CLI", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-unreachable";
+		vi.spyOn(account, "callback").mockRejectedValue(new TypeError("Callback connection closed"));
+		const cancel = vi.spyOn(account, "cancel").mockRejectedValueOnce(new TypeError("Offline"));
+		const { kernel } = await boot({ account });
+		const service = accountOf(kernel);
+		await vi.waitFor(() => expect(service.getState().signedIn).toBe(false));
+		const reads = account.authStatusCalls;
+		await expect(service.methods.signIn(undefined)).resolves.toEqual({ signedIn: false });
+		expect(service.getState().deviceSignIn).toMatchObject({
+			status: "error",
+			attemptID: "attempt-unreachable",
+		});
+		await service.methods.signIn(undefined);
+		expect(account.authorizeOptions).toEqual([undefined]);
+		expect(account.authStatusCalls).toBe(reads);
+		await service.methods.cancelSignIn(undefined);
+		expect(cancel.mock.calls).toEqual([["attempt-unreachable"], ["attempt-unreachable"]]);
+		expect(service.getState().deviceSignIn).toEqual({ status: "idle" });
+	});
+
 	it("keeps the same reconnect cancellable when confirm fails before reaching the CLI", async () => {
 		const account = new FakeKiloAccount();
 		account.attemptID = "attempt-held";

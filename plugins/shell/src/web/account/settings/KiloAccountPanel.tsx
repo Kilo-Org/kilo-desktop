@@ -31,7 +31,7 @@ export function KiloAccountPanel() {
 		auth.managed?.state === "pending" || managedFailure?.reason === "sign_in_in_progress";
 	const showDeviceAuth =
 		auth.deviceSignIn.status !== "idle" &&
-		!(signInInProgress && auth.deviceSignIn.status === "error");
+		!(signInInProgress && auth.deviceSignIn.status === "error" && !auth.deviceSignIn.attemptID);
 	const initialLoading = auth.isLoading && !showDeviceAuth && !auth.profile;
 	const showAccountDetails = signedIn || showDeviceAuth || profileFailed;
 	const reconnectEligible =

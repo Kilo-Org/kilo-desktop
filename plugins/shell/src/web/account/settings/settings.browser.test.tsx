@@ -151,6 +151,28 @@ describe("Kilo account panel", () => {
 		await vi.waitFor(() => expect(methods.cancelSignIn).toHaveBeenCalled());
 	});
 
+	it("offers Cancel for a local attempt whose outcome is unavailable", async () => {
+		const { methods } = await openAccountPanel({
+			account: {
+				...SIGNED_OUT,
+				legacyAccount: true,
+				managed: { state: "pending" },
+				deviceSignIn: {
+					status: "error",
+					attemptID: "attempt-current",
+					error: "Could not recover the sign-in. Cancel this attempt to start again.",
+					reconnect: true,
+				},
+			},
+		});
+
+		await expect.element(page.getByTestId("kilo-account-device-error")).toBeVisible();
+		await expect.element(page.getByTestId("kilo-account-retry")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("account-kilo-refresh")).not.toBeInTheDocument();
+		await page.getByTestId("kilo-account-cancel").click();
+		await vi.waitFor(() => expect(methods.cancelSignIn).toHaveBeenCalledOnce());
+	});
+
 	it("retries a failed reconnect as a reconnect, never as ordinary sign-in", async () => {
 		const { methods } = await openAccountPanel({
 			account: {

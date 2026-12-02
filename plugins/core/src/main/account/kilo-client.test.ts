@@ -354,9 +354,9 @@ describe("the Kilo account client's managed attempt bridge", () => {
 			),
 		);
 
-		await expect(
-			client.callback(new AbortController().signal, "attempt-bad"),
-		).resolves.toBeUndefined();
+		await expect(client.callback(new AbortController().signal, "attempt-bad")).rejects.toThrow(
+			"Kilo did not return a sign-in result.",
+		);
 	});
 
 	it("accepts a held account whose name is null", async () => {

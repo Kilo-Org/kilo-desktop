@@ -133,6 +133,8 @@ export interface AccountServiceOptions {
  * credential shared with the CLI and VS Code. Other failures can be retried.
  * On the managed wire, auth status is the authority: OAuth also labels an
  * active managed account, and a profile or chat refusal must not expire it.
+ * The initial managed callback can be replayed for the same attempt. When
+ * neither replay nor release is acknowledged, the attempt stays cancellable.
  */
 export class AccountService {
 	readonly #options: AccountServiceOptions;
@@ -225,6 +227,7 @@ export class AccountService {
 
 	#startSignIn(reconnect: boolean): Promise<{ signedIn: boolean }> {
 		if (this.#signingIn) return this.#signingIn;
+		if (this.#attemptID !== undefined) return Promise.resolve({ signedIn: false });
 		const generation = this.#attempt;
 		const owned = Promise.resolve()
 			.then(() => {
@@ -356,6 +359,7 @@ export class AccountService {
 		this.#abort = abort;
 		this.#attemptID = undefined;
 		const current = () => attempt === this.#attempt;
+		let unresolvedAttemptID: string | undefined;
 		this.#set({ deviceSignIn: { status: "initiating" } });
 		try {
 			const { url, instructions, attemptID } = await client.authorize(
@@ -381,7 +385,37 @@ export class AccountService {
 					...(reconnect ? { reconnect: true } : {}),
 				},
 			});
-			const projection = await client.callback(abort.signal, attemptID);
+			let projection: ManagedReconnectProjection | undefined;
+			try {
+				projection = await client.callback(abort.signal, attemptID);
+			} catch (error) {
+				if (
+					!current() ||
+					attemptID === undefined ||
+					error instanceof ManagedAttemptEnded ||
+					error instanceof ManagedAccountMismatch
+				) {
+					throw error;
+				}
+				try {
+					const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(10_000)]);
+					projection = await client.callback(signal, attemptID);
+				} catch (replayError) {
+					if (
+						!current() ||
+						replayError instanceof ManagedAttemptEnded ||
+						replayError instanceof ManagedAccountMismatch
+					) {
+						throw replayError;
+					}
+					try {
+						await client.cancel(attemptID);
+					} catch {
+						unresolvedAttemptID = attemptID;
+					}
+					throw error;
+				}
+			}
 			if (!current()) return { signedIn: false };
 			if (projection?.confirmationRequired) {
 				if (attemptID === undefined) {
@@ -435,6 +469,17 @@ export class AccountService {
 					this.#attemptID = undefined;
 				}
 				const mismatch = error instanceof ManagedAccountMismatch;
+				if (unresolvedAttemptID !== undefined) {
+					this.#set({
+						deviceSignIn: {
+							status: "error",
+							attemptID: unresolvedAttemptID,
+							error: "Could not recover the sign-in. Cancel this attempt to start again.",
+							...(reconnect ? { reconnect: true } : {}),
+						},
+					});
+					return { signedIn: false };
+				}
 				this.#set({
 					deviceSignIn: {
 						status: "error",
@@ -455,7 +500,7 @@ export class AccountService {
 		} finally {
 			if (current()) {
 				this.#confirmation = undefined;
-				this.#attemptID = undefined;
+				this.#attemptID = unresolvedAttemptID;
 				this.#abort = undefined;
 			}
 		}

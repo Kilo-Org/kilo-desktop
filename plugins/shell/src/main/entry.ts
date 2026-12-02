@@ -5,7 +5,7 @@ import { provideLegal, type LegalResources } from "./legal";
 import { provideNavigation } from "./navigation";
 import { provideNotifications } from "./notifications";
 import { provideOnboarding, type OnboardingOptions } from "./onboarding";
-import { originPath, shellTelemetry, trackOnboarding } from "./telemetry";
+import { originPath, shellTelemetry } from "./telemetry";
 
 export interface ShellMainOptions extends OnboardingOptions {
 	/** The legal documents shipped beside the app; none when omitted. */
@@ -20,8 +20,13 @@ export function createShellMainEntry(options: ShellMainOptions = {}): PluginEntr
 		activate(sdk) {
 			const track = shellTelemetry(sdk);
 			provideAppearance(sdk);
-			provideOnboarding(sdk, options);
-			trackOnboarding(sdk, track);
+			provideOnboarding(sdk, {
+				...options,
+				onEvent: (event) => {
+					options.onEvent?.(event);
+					track(event);
+				},
+			});
 			provideNavigation(sdk, {
 				onPathChanged: (_windowId, path) => track("page-visit", { path: originPath(path) }),
 			});

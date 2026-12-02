@@ -183,7 +183,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 	function provideWorkSessions(sdk: PluginSdk) {
 		const provider: DomainObjectProvider<typeof WorkSessions> = sdk.domainObjects.provide(
 			WorkSessions,
-			{
+			() => ({
 				initialState: { workSessions: [...(initial.workSessions ?? [])] },
 				methods: {
 					create: async (input) => {
@@ -234,7 +234,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 						return initial.isolation ?? null;
 					},
 				},
-			},
+			}),
 		);
 		function change(id: string, patch: Partial<WorkSession>, record: () => void): WorkSession {
 			record();
@@ -259,7 +259,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 		};
 		const provider: DomainObjectProvider<typeof Workspaces> = sdk.domainObjects.provide(
 			Workspaces,
-			{
+			() => ({
 				initialState: {
 					workspaces: [...(initial.workspaces ?? [])],
 					activeId: initial.activeWorkspaceId ?? null,
@@ -279,7 +279,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 					newFolderPath: unused,
 					rememberNewFolderLocation: () => undefined,
 				},
-			},
+			}),
 		);
 		return provider;
 	}
@@ -287,7 +287,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 	function providePanes(sdk: PluginSdk) {
 		const kindOf = (kind: string): PaneKindMetadata | undefined =>
 			sdk.extensions.list(PaneKind).find((contribution) => contribution.key === kind)?.metadata;
-		const provider: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, {
+		const provider: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, () => ({
 			initialState: { byWorkSession: { ...(initial.panes ?? {}) } },
 			methods: {
 				open: (input) => open(input),
@@ -343,7 +343,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 					write(workSessionId, { ...of(workSessionId), arrangement });
 				},
 			},
-		});
+		}));
 		function of(workSessionId: string): WorkSessionPanes {
 			return provider.state.byWorkSession[workSessionId] ?? EMPTY_WORK_SESSION_PANES;
 		}
@@ -391,7 +391,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 	function provideLayoutPresets(sdk: PluginSdk) {
 		const provider: DomainObjectProvider<typeof LayoutPresets> = sdk.domainObjects.provide(
 			LayoutPresets,
-			{
+			() => ({
 				initialState: {
 					presets: [...(initial.presets ?? [])],
 					defaultPresetId: initial.defaultPresetId ?? null,
@@ -430,7 +430,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 						provider.setState({ ...provider.state, defaultPresetId: id });
 					},
 				},
-			},
+			}),
 		);
 		return provider;
 	}
@@ -487,7 +487,7 @@ export function fakeChats(initial: readonly ChatSummary[]) {
 	};
 	return {
 		activate(sdk: PluginSdk) {
-			provider = sdk.domainObjects.provide(Chats, {
+			provider = sdk.domainObjects.provide(Chats, () => ({
 				initialState: {
 					ready: true,
 					chats: Object.fromEntries(initial.map((summary) => [summary.id, summary])),
@@ -510,7 +510,7 @@ export function fakeChats(initial: readonly ChatSummary[]) {
 					rejectQuestion: unused,
 					declineSignInTools: unused,
 				},
-			});
+			}));
 		},
 		deleted,
 		/** The permission requests the server reports as pending. */
@@ -539,7 +539,7 @@ export function fakeNotifications(main: MainKernel) {
 		vi.fn<
 			(input: { title: string; body?: string | undefined; silent?: boolean | undefined }) => void
 		>();
-	main.kernelSdk.domainObjects.provide(KernelNotifications, {
+	main.kernelSdk.domainObjects.provide(KernelNotifications, () => ({
 		initialState: {},
 		methods: {
 			show: (input) => {
@@ -548,20 +548,20 @@ export function fakeNotifications(main: MainKernel) {
 			},
 			setBadge: () => undefined,
 		},
-	});
+	}));
 	return shown;
 }
 
 /** kernel/clipboard as the desktop host provides it, recording the texts written to it in `copied`. */
 export function fakeClipboard(main: MainKernel, copied: string[] = []): string[] {
-	main.kernelSdk.domainObjects.provide(KernelClipboard, {
+	main.kernelSdk.domainObjects.provide(KernelClipboard, () => ({
 		initialState: {},
 		methods: {
 			writeText: ({ text }) => {
 				copied.push(text);
 			},
 		},
-	});
+	}));
 	return copied;
 }
 
@@ -596,10 +596,10 @@ export function telemetrySink() {
 
 /** Lets telemetry flow (the person agreed to data collection). */
 export function grantDataCollection(main: MainKernel): void {
-	main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "test" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 }
 
 // --- Pane kinds ---

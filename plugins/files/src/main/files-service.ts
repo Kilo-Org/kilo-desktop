@@ -109,15 +109,10 @@ function validRelativePath(relativePath: string): boolean {
 	return segments.length > 0 && segments.every((segment) => segment !== "" && segment !== "..");
 }
 
-/** A name for an entry inside a folder: not blank, not `.`/`..`, no separators or line breaks. */
 function validEntryName(name: string): boolean {
 	return name.trim() !== "" && name !== "." && name !== ".." && !/[\\/\r\n\0]/u.test(name);
 }
 
-/**
- * Entries rename and trash refuse: the root itself, anything in git metadata
- * and Kilo's worktree folder or anything under it.
- */
 function isProtectedEntry(root: string, target: string): boolean {
 	const relative = path.relative(root, target);
 	if (relative === "") return true;
@@ -465,7 +460,6 @@ export class FilesService {
 		return { relativePath: path.relative(root, destination).split(path.sep).join("/") };
 	}
 
-	/** Moves a file or folder inside the workspace to the OS trash. */
 	async trash(workspaceDirectory: string, relativePath: string): Promise<{ trashed: true }> {
 		const trash = this.options.trash;
 		if (!trash) throw new KernelError("UNAVAILABLE", "Moving files to the trash is unavailable.");

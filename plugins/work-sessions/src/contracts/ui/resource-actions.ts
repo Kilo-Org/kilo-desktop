@@ -36,7 +36,6 @@ export interface ResourceActionChoice {
 export interface ResourceActionImplementation {
 	/** Runs the action; given the picked choice when it has `choices`. */
 	run(target: ResourceActionTarget, choiceId?: string): void | Promise<void>;
-	/** Hides the action for targets it doesn't apply to. */
 	appliesTo?(target: ResourceActionTarget): boolean;
 	/** The label, when it depends on the platform (`Reveal in Finder`); else the metadata title. */
 	title?(): string;

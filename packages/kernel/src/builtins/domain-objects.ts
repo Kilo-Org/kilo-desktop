@@ -397,7 +397,6 @@ export const KernelTrash = defineDomainObject({
 	homeCallersOnly: true,
 	state: z.object({}),
 	methods: {
-		/** Moves an absolute path to the OS trash. */
 		moveToTrash: method(z.object({ path: z.string() }), nothing),
 	},
 });

@@ -61,7 +61,6 @@ export class OpenDocuments {
 		});
 	}
 
-	/** {@link under}, only those with unsaved edits. */
 	dirtyUnder(workSessionId: string, entry: string): OpenDocument[] {
 		return this.under(workSessionId, entry).filter((document) => document.dirty());
 	}

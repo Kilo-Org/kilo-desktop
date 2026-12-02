@@ -74,14 +74,12 @@ export const Documents = defineDomainObject({
 			z.undefined(),
 			z.object({ editors: z.array(externalEditorIdSchema) }),
 		),
-		/** Opens a file or folder in an external editor. */
 		openExternalEditor: method(
 			openExternalEditorInputSchema,
 			z.object({ opened: z.literal(true) }),
 		),
 		/** Renames a file or folder inside its folder; refuses a name already taken. */
 		rename: method(renameInputSchema, renameResultSchema),
-		/** Moves a file or folder to the OS trash. */
 		trash: method(fileInputSchema, z.object({ trashed: z.literal(true) })),
 	},
 });

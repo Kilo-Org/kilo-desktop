@@ -10,7 +10,6 @@ import {
 import { foldersOfWorkSession, isInFolders } from "../shared/pane-path";
 import { copyPath, revealPath } from "../shared/path-actions";
 
-/** The absolute path of a target's one file or folder; undefined for anything else. */
 function targetPath(target: ResourceActionTarget): string | undefined {
 	const resource = singleResource(target);
 	return resource?.ref.type === FileObjectType.id && resource.ref.id ? resource.ref.id : undefined;

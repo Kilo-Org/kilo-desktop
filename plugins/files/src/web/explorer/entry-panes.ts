@@ -12,7 +12,6 @@ interface PaneFacts {
 
 const separatorOf = (path: string) => (path.includes("\\") ? "\\" : "/");
 
-/** Whether `path` is `entry` itself or inside it. */
 export function isAtOrUnder(path: string, entry: string): boolean {
 	return path === entry || path.startsWith(`${entry}${separatorOf(entry)}`);
 }
@@ -47,7 +46,6 @@ export function renamedPanes(panes: readonly PaneFacts[], from: string, to: stri
 	});
 }
 
-/** The ids of the panes showing a trashed file, or a file inside a trashed folder. */
 export function panesUnder(panes: readonly PaneFacts[], entry: string): string[] {
 	return panes.flatMap((pane) => {
 		const path = filePath(pane);

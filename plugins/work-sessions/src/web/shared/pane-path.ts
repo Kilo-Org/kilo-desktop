@@ -46,7 +46,6 @@ export function foldersOf(
 	);
 }
 
-/** {@link foldersOf} the work session with this id, read from the sdk. */
 export function foldersOfWorkSession(sdk: PluginSdk, workSessionId: string): WorkSessionFolder[] {
 	const workSession = sdk.domainObjects
 		.get(WorkSessions)
@@ -61,7 +60,6 @@ export function foldersOfWorkSession(sdk: PluginSdk, workSessionId: string): Wor
 	return foldersOf(workSession, workspace);
 }
 
-/** Whether `absolutePath` is a workspace folder of the session or inside one. */
 export function isInFolders(absolutePath: string, folders: readonly WorkSessionFolder[]): boolean {
 	return resolvePathInFolders(folders, absolutePath) !== null;
 }

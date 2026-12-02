@@ -28,7 +28,6 @@ export function cachedInstalledEditors(queries: QueryClient): ExternalEditorId[]
 	return listed ? installedInOrder(listed.editors) : undefined;
 }
 
-/** Installed editors in `EXTERNAL_EDITORS` order. */
 export function installedInOrder(installed: readonly ExternalEditorId[]): ExternalEditorId[] {
 	const ids = new Set(installed);
 	return EXTERNAL_EDITORS.filter(({ id }) => ids.has(id)).map(({ id }) => id);

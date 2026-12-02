@@ -85,7 +85,6 @@ export function useExplorerEntryActions({
 			);
 	};
 
-	/** How many of the session's open documents at or inside the entry have unsaved edits. */
 	const unsavedCount = (relativePath: string): number =>
 		openDocuments?.dirtyUnder(workSessionId, absoluteFilePath(workspaceDirectory, relativePath))
 			.length ?? 0;
@@ -99,7 +98,6 @@ export function useExplorerEntryActions({
 		);
 	};
 
-	/** Moves the entry to the OS trash and closes its panes; the folder watcher updates the tree. */
 	const trash = (relativePath: string): Promise<void> =>
 		Promise.resolve(requireDocuments())
 			.then((handle) => handle.methods.trash({ workspaceDirectory, relativePath }))

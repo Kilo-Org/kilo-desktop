@@ -99,7 +99,6 @@ export function FilesTree({
 }: FilesTreeProps) {
 	const openFileRef = useLatestRef(onOpenFile);
 	const syncingSelectionRef = useRef(false);
-	/** Ignores the tree's selection changes until the current task ends. */
 	const holdSelection = () => {
 		syncingSelectionRef.current = true;
 		queueMicrotask(() => {
@@ -426,7 +425,6 @@ function trashLabel(platform = globalThis.navigator?.platform ?? ""): string {
 	return /Win/i.test(platform) ? "Move to Recycle Bin" : "Move to Trash";
 }
 
-/** An entry the person asked to delete, with how many open documents in it hold unsaved edits. */
 interface PendingDelete {
 	readonly item: ContextMenuItem;
 	readonly unsavedCount: number;

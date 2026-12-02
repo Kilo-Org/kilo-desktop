@@ -2,7 +2,7 @@
 // with stand-ins (their real manifests and contracts) for kilo.work-sessions
 // (workspaces, file changes, the `hasVcs` key, work sessions, panes, their
 // openers reduced to "files open here, notebooks in a notebook pane", and the
-// window's `window` object), kilo.shell's theme, kilo.chat's composer when a
+// window's `window` object), kilo.shell's theme and toasts (recorded), kilo.chat's composer when a
 // test asks for it, a telemetry sink with
 // consent, and kilo.files' `documents` in
 // main faked from the test's methods. kilo.core and kilo.chat are present for
@@ -29,7 +29,7 @@ import { CHAT_DEFINITIONS, Composer } from "@kilo-desktop/plugin-chat/contracts"
 import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import { CORE_DEFINITIONS } from "@kilo-desktop/plugin-core/contracts";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
-import { SHELL_DEFINITIONS, Theme } from "@kilo-desktop/plugin-shell/contracts";
+import { Notifications, SHELL_DEFINITIONS, Theme } from "@kilo-desktop/plugin-shell/contracts";
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import {
 	EMPTY_WORK_SESSION_PANES,
@@ -143,6 +143,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	const updates: UpdateInput[] = [];
 	const tracked: TrackedEvent[] = [];
 	const revealed: string[] = [];
+	const toasts: { title: string; description?: string }[] = [];
 	let files!: DomainObjectProvider<typeof FileWatcher>;
 	let panes!: DomainObjectProvider<typeof Panes>;
 	let workspaces!: DomainObjectProvider<typeof Workspaces>;
@@ -336,6 +337,21 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 		},
 	});
 
+	const shellMain: PluginEntry = definePlugin({
+		activate(sdk) {
+			sdk.domainObjects.provide(Notifications, {
+				initialState: { notices: {} },
+				methods: {
+					toast: ({ title, description }) => {
+						toasts.push({ title, ...(description === undefined ? {} : { description }) });
+					},
+					post: ({ id }) => id ?? "notice",
+					dismiss: () => undefined,
+				},
+			});
+		},
+	});
+
 	const shellWeb: PluginEntry = definePlugin({
 		activate(sdk) {
 			if (options.theme) {
@@ -395,7 +411,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 		host: createTestHost(options.desktop ? { desktop: true } : {}),
 		main: [
 			{ manifest: coreManifest, definitions: CORE_DEFINITIONS },
-			{ manifest: shellManifest, definitions: SHELL_DEFINITIONS },
+			{ manifest: shellManifest, definitions: SHELL_DEFINITIONS, entry: shellMain },
 			{
 				manifest: workSessionsManifest,
 				definitions: WORK_SESSIONS_DEFINITIONS,
@@ -446,6 +462,8 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 		tracked,
 		/** Paths `Workspaces.revealInFileManager` revealed, in order. */
 		revealed,
+		/** `Notifications.toast` calls, in order. */
+		toasts,
 		sessionPanes: current,
 		pane: (paneId: string) => current().panes.find((pane) => pane.id === paneId),
 		/** Adds or replaces a pane, as another window or an opener would. */

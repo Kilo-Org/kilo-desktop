@@ -5,13 +5,11 @@ import {
 	WorkSessionsWindow,
 	Workspaces,
 	type WorkSession,
-	type WorkSessionFolder,
 	type WorkSessionsState,
 	type WorkSessionsWindowState,
 	type Workspace,
 	type WorkspacesState,
 } from "../../contracts";
-import { foldersOf } from "./pane-path";
 
 const selectActiveId = (state: WorkSessionsWindowState) => state.activeWorkSessionId;
 
@@ -51,12 +49,6 @@ export function workSessionDirectory(
 		workspace?.folders[0]?.path ??
 		null
 	);
-}
-
-/** The folders a work session shows ({@link foldersOf}), following the session and its workspace. */
-export function useWorkSessionFolders(workSessionId: string): WorkSessionFolder[] {
-	const workSession = useWorkSession(workSessionId);
-	return foldersOf(workSession, useWorkSessionWorkspace(workSession));
 }
 
 /** {@link workSessionDirectory} for a component, following the workspace. */

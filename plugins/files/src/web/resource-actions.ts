@@ -20,6 +20,7 @@ import {
 	externalEditorsQuery,
 } from "./external-editors/external-editor-list.js";
 import { FILE_MENTION_SOURCE, fileMentionId } from "./mentions/file-mention.js";
+import { toastError } from "./report-error.js";
 
 /** The file or folder a target names, with where it sits in the work session's folders. */
 function located(sdk: PluginSdk, target: ResourceActionTarget) {
@@ -40,18 +41,12 @@ function located(sdk: PluginSdk, target: ResourceActionTarget) {
  * (the explorer's menu, a tab's menu): open it in an installed external
  * editor, and add it to the work session's composer as an `@` mention.
  * The editors are listed once, when `documents` arrives, so the menu can
- * offer them at once.
+ * offer them at once: `choices` only reads that cache, as menus call it
+ * while rendering.
  */
 export function implementFilesResourceActions(sdk: PluginSdk, queries: QueryClient): void {
 	const toast = (title: string) => (error: unknown) =>
-		void sdk.domainObjects
-			.get(Notifications)
-			?.methods.toast({
-				level: "error",
-				title,
-				description: error instanceof Error ? error.message : "Something went wrong.",
-			})
-			.catch(() => undefined);
+		toastError(sdk.domainObjects.get(Notifications), title, error);
 	const listEditors = () => {
 		const documents = sdk.domainObjects.get(Documents);
 		if (documents) void queries.prefetchQuery(externalEditorsQuery(documents));
@@ -60,11 +55,11 @@ export function implementFilesResourceActions(sdk: PluginSdk, queries: QueryClie
 
 	sdk.extensions.implement(ResourceAction, "open-with", {
 		appliesTo: (target) => located(sdk, target)?.inFolder != null,
-		choices: () => {
-			const editors = cachedInstalledEditors(queries);
-			if (!editors) listEditors();
-			return (editors ?? []).map((id) => ({ id, title: externalEditorLabel(id) }));
-		},
+		choices: () =>
+			(cachedInstalledEditors(queries) ?? []).map((id) => ({
+				id,
+				title: externalEditorLabel(id),
+			})),
 		run: async (target, choiceId) => {
 			const inFolder = located(sdk, target)?.inFolder;
 			const editor = externalEditorIdSchema.safeParse(choiceId);

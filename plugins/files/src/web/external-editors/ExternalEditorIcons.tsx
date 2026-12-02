@@ -1,6 +1,7 @@
 import { FolderClosedIcon } from "lucide-react";
 import { type FC, type SVGProps, useId } from "react";
 
+import { currentPlatform, isMac, isWindows } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { ExternalEditorId } from "../../contracts/models.js";
@@ -892,10 +893,8 @@ export const FileExplorerIcon: ExternalEditorIcon = (props) => (
 );
 
 /** The OS file manager's icon: Finder, File Explorer, else a plain folder (t3code's choice). */
-export function fileManagerIcon(
-	platform = globalThis.navigator?.platform ?? "",
-): ExternalEditorIcon {
-	if (/Mac|iPhone|iPad/i.test(platform)) return FinderIcon;
-	if (/Win/i.test(platform)) return FileExplorerIcon;
+export function fileManagerIcon(platform = currentPlatform()): ExternalEditorIcon {
+	if (isMac(platform)) return FinderIcon;
+	if (isWindows(platform)) return FileExplorerIcon;
 	return FolderClosedIcon;
 }

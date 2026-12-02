@@ -44,6 +44,7 @@ import {
 } from "@kilo-desktop/ui/components/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
+import { currentPlatform, isWindows } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
 import type { FileGitStatusEntry } from "../../contracts/models.js";
 import { FILE_ICONS } from "../file-icons/file-icons.js";
@@ -77,13 +78,10 @@ interface FilesTreeProps {
 	readonly onOpenFile: (relativePath: string) => void;
 	readonly onSelectWorkspaceFolder: (path: string) => void;
 	readonly onRefresh: () => void;
-	/** An entry was renamed or trashed here; the list should be read again. */
-	readonly onEntriesChanged: () => void;
 }
 
 export function FilesTree({
 	workSessionId,
-	onEntriesChanged,
 	paths,
 	loading,
 	truncated,
@@ -106,16 +104,18 @@ export function FilesTree({
 		});
 	};
 	const entryActions = useExplorerEntryActions({ workSessionId, workspaceDirectory });
+	/** What the delete dialog shows; kept through its close animation, cleared after. */
 	const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+	const [deleteOpen, setDeleteOpen] = useState(false);
 	/** Bumped to put the tree back to `paths` (a failed rename already shows the new name). */
 	const [resetVersion, setResetVersion] = useState(0);
 	const renameEntryRef = useLatestRef((sourcePath: string, destinationPath: string) => {
 		const newName = destinationPath.split("/").at(-1) ?? destinationPath;
 		void entryActions.rename(sourcePath, newName).then((renamed) => {
 			if (!renamed) setResetVersion((version) => version + 1);
-			onEntriesChanged();
 		});
 	});
+	const renameErrorRef = useLatestRef(entryActions.reportRenameError);
 	const { model } = useFileTree({
 		paths: [],
 		density: "compact",
@@ -177,6 +177,7 @@ export function FilesTree({
 				holdSelection();
 				renameEntryRef.current(sourcePath, destinationPath);
 			},
+			onError: (message) => renameErrorRef.current(message),
 		},
 	});
 	const search = useFileTreeSearch(model);
@@ -209,12 +210,9 @@ export function FilesTree({
 		(tree: typeof model, path: string, _paths: readonly string[], _syncVersion: number) => {
 			const item = tree.getItem(path);
 			if (!item) return;
-			syncingSelectionRef.current = true;
+			holdSelection();
 			for (const selected of tree.getSelectedPaths()) tree.getItem(selected)?.deselect();
 			item.select();
-			queueMicrotask(() => {
-				syncingSelectionRef.current = false;
-			});
 		},
 	);
 	useEffect(() => {
@@ -236,10 +234,6 @@ export function FilesTree({
 		};
 	}, [mode, shiki]);
 
-	// The tree only reports selection *changes*, so clicking the already-selected
-	// file (e.g. after its pane was closed) would otherwise do nothing. Capture
-	// runs before the tree's own row handler, while the selection is still the
-	// pre-click one.
 	const entryCommands: ExplorerEntryCommands = {
 		open: (item) => {
 			if (item.kind === "file") {
@@ -252,15 +246,26 @@ export function FilesTree({
 		rename: (item) => {
 			model.startRenaming(item.path);
 		},
-		delete: (item) =>
-			setPendingDelete({ item, unsavedCount: entryActions.unsavedCount(entryPath(item)) }),
+		delete: (item) => {
+			setPendingDelete({ item, unsavedCount: entryActions.unsavedCount(entryPath(item)) });
+			setDeleteOpen(true);
+		},
 	};
+	// The row goes at once; the watcher's list refresh then confirms it.
 	const trashPendingDelete = () => {
 		const item = pendingDelete?.item;
-		setPendingDelete(null);
-		if (item) void entryActions.trash(entryPath(item)).then(onEntriesChanged);
+		setDeleteOpen(false);
+		if (!item) return;
+		void entryActions.trash(entryPath(item)).then((trashed) => {
+			if (trashed)
+				model.remove(item.path, item.kind === "directory" ? { recursive: true } : undefined);
+		});
 	};
 
+	// The tree only reports selection *changes*, so clicking the already-selected
+	// file (e.g. after its pane was closed) would otherwise do nothing. Capture
+	// runs before the tree's own row handler, while the selection is still the
+	// pre-click one.
 	const reopenSelectedFileOnClick = (event: ReactMouseEvent) => {
 		if (!isPlainSingleClick(event)) return;
 		const path = clickedFileRowPath(event.nativeEvent);
@@ -412,8 +417,10 @@ export function FilesTree({
 				/>
 			)}
 			<DeleteEntryDialog
+				open={deleteOpen}
 				pending={pendingDelete}
-				onCancel={() => setPendingDelete(null)}
+				onCancel={() => setDeleteOpen(false)}
+				onClosed={() => setPendingDelete(null)}
 				onConfirm={trashPendingDelete}
 			/>
 		</div>
@@ -421,8 +428,8 @@ export function FilesTree({
 }
 
 /** "Move to Recycle Bin" on Windows, "Move to Trash" elsewhere (VS Code's wording). */
-function trashLabel(platform = globalThis.navigator?.platform ?? ""): string {
-	return /Win/i.test(platform) ? "Move to Recycle Bin" : "Move to Trash";
+function trashLabel(platform = currentPlatform()): string {
+	return isWindows(platform) ? "Move to Recycle Bin" : "Move to Trash";
 }
 
 interface PendingDelete {
@@ -440,12 +447,17 @@ function unsavedWarning({ item, unsavedCount }: PendingDelete): string | null {
 }
 
 function DeleteEntryDialog({
+	open,
 	pending,
 	onCancel,
+	onClosed,
 	onConfirm,
 }: {
+	readonly open: boolean;
 	readonly pending: PendingDelete | null;
 	readonly onCancel: () => void;
+	/** After the close animation, so the text doesn't change while it fades. */
+	readonly onClosed: () => void;
 	readonly onConfirm: () => void;
 }) {
 	const item = pending?.item;
@@ -453,9 +465,12 @@ function DeleteEntryDialog({
 	const warning = pending ? unsavedWarning(pending) : null;
 	return (
 		<AlertDialog
-			open={pending !== null}
-			onOpenChange={(open) => {
-				if (!open) onCancel();
+			open={open && pending !== null}
+			onOpenChange={(next) => {
+				if (!next) onCancel();
+			}}
+			onOpenChangeComplete={(next) => {
+				if (!next) onClosed();
 			}}
 		>
 			<AlertDialogContent data-qa-id="files-delete-dialog">

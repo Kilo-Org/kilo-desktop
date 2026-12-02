@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import type { FileChange } from "@kilo-desktop/plugin-work-sessions/contracts";
-import { fileManagerName, revealInOsLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
+import {
+	fileManagerName,
+	revealInFileManagerLabel,
+} from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
 import { FILE_OBJECT_TYPE } from "../contracts/panes.js";
 import {
@@ -1280,7 +1283,7 @@ describe("FilesView", () => {
 			const host = await renderView(handlers(), filePane("src/index.ts"), { desktop: true });
 
 			const openButton = page.getByTestId("files-open-external-editor");
-			await expect.element(openButton).toHaveAccessibleName(revealInOsLabel());
+			await expect.element(openButton).toHaveAccessibleName(revealInFileManagerLabel());
 			await openButton.click();
 
 			await vi.waitFor(() => expect(host.revealed).toEqual(["/workspace/src/index.ts"]));

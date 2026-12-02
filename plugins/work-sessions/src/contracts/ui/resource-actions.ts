@@ -37,7 +37,7 @@ export interface ResourceActionImplementation {
 	/** Runs the action; given the picked choice when it has `choices`. */
 	run(target: ResourceActionTarget, choiceId?: string): void | Promise<void>;
 	appliesTo?(target: ResourceActionTarget): boolean;
-	/** The label, when it depends on the platform (`Reveal in Finder`); else the metadata title. */
+	/** The label, when it depends on the platform (`Show in Finder`); else the metadata title. */
 	title?(): string;
 	/**
 	 * Makes the action a submenu of these choices; none hides it. Synchronous:

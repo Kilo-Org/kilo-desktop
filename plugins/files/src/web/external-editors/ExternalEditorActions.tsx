@@ -14,7 +14,10 @@ import {
 	DropdownMenuTrigger,
 } from "@kilo-desktop/ui/components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
-import { fileManagerName, revealInOsLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
+import {
+	fileManagerName,
+	revealInFileManagerLabel,
+} from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
 import { Documents } from "../../contracts/index.js";
 import type { ExternalEditorId } from "../../contracts/models.js";
@@ -144,7 +147,7 @@ function targetLabel(target: OpenTarget): string {
 
 function openLabelFor(target: OpenTarget | null): string {
 	if (!target) return "Open file in preferred editor";
-	if (isFileManager(target)) return revealInOsLabel();
+	if (isFileManager(target)) return revealInFileManagerLabel();
 	return `Open file in ${targetLabel(target)}`;
 }
 

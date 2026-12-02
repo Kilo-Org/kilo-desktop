@@ -1,13 +1,14 @@
 import type { PluginSdk } from "@kilo-desktop/kernel";
-import { revealInOsLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
+import { revealInFileManagerLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
 import {
 	FileObjectType,
+	resolvePathInFolders,
 	ResourceAction,
 	singleResource,
 	type ResourceActionTarget,
 } from "../../contracts";
-import { foldersOfWorkSession, isInFolders } from "../shared/pane-path";
+import { foldersOfWorkSession } from "../shared/pane-path";
 import { copyPath, revealPath } from "../shared/path-actions";
 
 function targetPath(target: ResourceActionTarget): string | undefined {
@@ -32,11 +33,12 @@ export function activateResourceActions(sdk: PluginSdk): void {
 	sdk.extensions.implement(ResourceAction, "copy-path", copy(false));
 	sdk.extensions.implement(ResourceAction, "copy-relative-path", copy(true));
 	sdk.extensions.implement(ResourceAction, "reveal-in-file-manager", {
-		title: () => revealInOsLabel(),
+		title: () => revealInFileManagerLabel(),
 		appliesTo: (target) => {
 			const path = targetPath(target);
 			return (
-				path !== undefined && isInFolders(path, foldersOfWorkSession(sdk, target.workSessionId))
+				path !== undefined &&
+				resolvePathInFolders(foldersOfWorkSession(sdk, target.workSessionId), path) !== null
 			);
 		},
 		run: async (target) => {

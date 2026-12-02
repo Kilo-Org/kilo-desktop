@@ -841,10 +841,6 @@ function FilesViewContent({
 								error={listError}
 								gitStatusEntries={gitStatusQuery.data?.entries ?? null}
 								loading={listLoading}
-								onEntriesChanged={() => {
-									void workspaceListQuery.refetch();
-									void gitStatusQuery.refetch();
-								}}
 								onOpenFile={openFileFromTree}
 								onRefresh={() =>
 									requestAction(async () => {

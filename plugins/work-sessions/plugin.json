@@ -678,7 +678,7 @@
 				},
 				{
 					"id": "reveal-pane-in-file-manager",
-					"title": "Reveal tab in file manager",
+					"title": "Show tab in file manager",
 					"category": "Tabs",
 					"order": 54.5,
 					"when": {
@@ -987,7 +987,7 @@
 			"kilo.work-sessions/resource-action": [
 				{
 					"id": "reveal-in-file-manager",
-					"title": "Reveal in file manager",
+					"title": "Show in file manager",
 					"group": "open",
 					"order": 20,
 					"when": {

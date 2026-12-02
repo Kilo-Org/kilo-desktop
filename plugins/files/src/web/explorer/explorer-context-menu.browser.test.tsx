@@ -272,6 +272,22 @@ describe("the explorer's context menu", () => {
 		expect(treeItem("GUIDE.md")).toBeNull();
 	});
 
+	it.each([
+		["a name already taken", "src", '"src" already exists.'],
+		["a name with a slash", "docs/README.md", 'Name cannot include "/".'],
+	])("reports a rename the tree refuses itself (%s)", async (_case, newName, description) => {
+		const rename = vi.fn(documents().rename!);
+		const host = await renderExplorer({ rename });
+
+		await renameEntry("README.md", newName);
+
+		await vi.waitFor(() =>
+			expect(host.toasts).toEqual([{ title: "Could not rename", description }]),
+		);
+		expect(rename).not.toHaveBeenCalled();
+		expect(treeItem("README.md")).not.toBeNull();
+	});
+
 	describe("with a file open in a tab", () => {
 		it("carries the tab's unsaved edits to the renamed file, saving them there", async () => {
 			const read = vi.fn<DocumentMethods["read"]>(async () => text("# Readme\n"));
@@ -416,9 +432,10 @@ describe("the explorer's context menu", () => {
 		});
 	});
 
-	it("moves an entry to the trash only once the person confirms", async () => {
+	it("moves an entry to the trash only once the person confirms, removing its row at once", async () => {
 		const trash = vi.fn(async () => ({ trashed: true as const }));
-		await renderExplorer({ trash });
+		const list = vi.fn(documents().list!);
+		await renderExplorer({ trash, list });
 
 		await rightClick("src/");
 		await menuItem("delete").click();
@@ -441,5 +458,26 @@ describe("the explorer's context menu", () => {
 				relativePath: "README.md",
 			}),
 		);
+		await vi.waitFor(() => expect(treeItem("README.md")).toBeNull());
+		expect(list).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the row and reports it when the trash fails", async () => {
+		const host = await renderExplorer({
+			trash: async () => {
+				throw new Error("Permission denied");
+			},
+		});
+
+		await rightClick("README.md");
+		await menuItem("delete").click();
+		await page.getByTestId("files-delete-confirm").click();
+
+		await vi.waitFor(() =>
+			expect(host.toasts).toEqual([
+				{ title: "Could not move to the trash", description: "Permission denied" },
+			]),
+		);
+		expect(treeItem("README.md")).not.toBeNull();
 	});
 });

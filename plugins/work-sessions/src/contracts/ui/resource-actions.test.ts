@@ -47,7 +47,7 @@ describe("shownResourceActions", () => {
 				contribution(
 					"reveal",
 					{ title: "Reveal", group: "open" },
-					{ run: vi.fn(), title: () => "Reveal in Finder" },
+					{ run: vi.fn(), title: () => "Show in Finder" },
 				),
 			],
 			TARGET,
@@ -56,7 +56,7 @@ describe("shownResourceActions", () => {
 		expect(
 			groups.map(({ group, actions }) => [group, actions.map((action) => action.title)]),
 		).toEqual([
-			["open", ["Reveal in Finder"]],
+			["open", ["Show in Finder"]],
 			["path", ["Copy", "Copy relative"]],
 		]);
 	});

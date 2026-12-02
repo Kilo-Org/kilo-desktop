@@ -8,9 +8,7 @@ import {
 	Workspaces,
 	type Pane,
 	type PaneImplementation,
-	type WorkSession,
 	type WorkSessionFolder,
-	type Workspace,
 } from "../../contracts";
 
 /**
@@ -34,34 +32,23 @@ export function paneFilePath(
 }
 
 /** The folders a work session shows: its workspace's with its copy for the primary, else its directory. */
-export function foldersOf(
-	workSession: WorkSession | null | undefined,
-	workspace: Workspace | null | undefined,
-): WorkSessionFolder[] {
-	if (!workSession) return [];
-	const folders = (workspace?.folders ?? []).map(({ path, isPrimary }) => ({ path, isPrimary }));
-	return workSessionFolders(
-		folders,
-		workSession.branch || folders.length === 0 ? workSession.directory : null,
-	);
-}
-
 export function foldersOfWorkSession(sdk: PluginSdk, workSessionId: string): WorkSessionFolder[] {
 	const workSession = sdk.domainObjects
 		.get(WorkSessions)
 		?.getState()
 		.workSessions.find((candidate) => candidate.id === workSessionId);
-	const workspace = workSession?.workspaceId
+	if (!workSession) return [];
+	const workspace = workSession.workspaceId
 		? sdk.domainObjects
 				.get(Workspaces)
 				?.getState()
 				.workspaces.find((candidate) => candidate.id === workSession.workspaceId)
 		: undefined;
-	return foldersOf(workSession, workspace);
-}
-
-export function isInFolders(absolutePath: string, folders: readonly WorkSessionFolder[]): boolean {
-	return resolvePathInFolders(folders, absolutePath) !== null;
+	const folders = (workspace?.folders ?? []).map(({ path, isPrimary }) => ({ path, isPrimary }));
+	return workSessionFolders(
+		folders,
+		workSession.branch || folders.length === 0 ? workSession.directory : null,
+	);
 }
 
 /**

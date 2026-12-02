@@ -6,7 +6,7 @@ import { KernelWindowView, KernelWindows } from "@kilo-desktop/kernel";
 import type { MainKernel, MainKernelHost } from "@kilo-desktop/kernel/main";
 import { KernelProvider, RenderContribution, useDomainObject } from "@kilo-desktop/kernel/web";
 import { flattenPanes, parseLayoutJson } from "@kilo-desktop/pane-layout";
-import { revealInOsLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
+import { revealInFileManagerLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 import { render } from "@testing-library/react";
 
 import {
@@ -1114,7 +1114,7 @@ describe("copying a tab's path", () => {
 
 			await openTabMenu("a");
 			const reveal = page.getByTestId("pane-tab-menu-reveal-in-file-manager");
-			await expect.element(reveal).toHaveTextContent(revealInOsLabel());
+			await expect.element(reveal).toHaveTextContent(revealInFileManagerLabel());
 			await reveal.click();
 			await vi.waitFor(() =>
 				expect(calls.revealInFileManager).toHaveBeenCalledWith("/projects/app/src/a.ts"),

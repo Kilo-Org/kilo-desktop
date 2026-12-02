@@ -5,11 +5,8 @@ import { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { Documents } from "../../contracts/index.js";
 import { absoluteFilePath } from "../../contracts/panes.js";
 import { useOpenDocuments } from "../open-documents.js";
+import { toastError } from "../report-error.js";
 import { movedPath, panesUnder, renamedPanes } from "./entry-panes.js";
-
-function failureText(error: unknown): string {
-	return error instanceof Error ? error.message : "Something went wrong.";
-}
 
 /**
  * Renaming and trashing the explorer's entries through main's `documents`,
@@ -32,10 +29,7 @@ export function useExplorerEntryActions({
 	const panes = useDomainObject(Panes);
 	const notifications = useDomainObject(Notifications);
 	const openDocuments = useOpenDocuments();
-	const reportFailure = (title: string, error: unknown) =>
-		void notifications?.methods
-			.toast({ level: "error", title, description: failureText(error) })
-			.catch(() => undefined);
+	const reportFailure = (title: string, error: unknown) => toastError(notifications, title, error);
 
 	const sessionPanes = () => panes?.getState().byWorkSession[workSessionId]?.panes ?? [];
 
@@ -58,32 +52,35 @@ export function useExplorerEntryActions({
 		);
 	};
 
-	const requireDocuments = () =>
-		documents ?? Promise.reject<never>(new Error("Files are unavailable."));
-
 	/** Renames the entry; true once main renamed it. */
-	const rename = (relativePath: string, newName: string): Promise<boolean> => {
+	const rename = async (relativePath: string, newName: string): Promise<boolean> => {
 		const from = absoluteFilePath(workspaceDirectory, relativePath);
 		if (openDocuments?.under(workSessionId, from).some((document) => document.saving())) {
 			reportFailure("Could not rename", new Error("Wait for the save to finish, then rename."));
-			return Promise.resolve(false);
+			return false;
 		}
-		return Promise.resolve(requireDocuments())
-			.then((handle) => handle.methods.rename({ workspaceDirectory, relativePath, newName }))
-			.then(
-				async (renamed) => {
-					await followRename(
-						from,
-						absoluteFilePath(workspaceDirectory, renamed.relativePath),
-					).catch((error: unknown) => reportFailure("Could not update the open tabs", error));
-					return true;
-				},
-				(error: unknown) => {
-					reportFailure("Could not rename", error);
-					return false;
-				},
-			);
+		if (!documents) {
+			reportFailure("Could not rename", new Error("Files are unavailable."));
+			return false;
+		}
+		let renamed: { relativePath: string };
+		try {
+			renamed = await documents.methods.rename({ workspaceDirectory, relativePath, newName });
+		} catch (error) {
+			reportFailure("Could not rename", error);
+			return false;
+		}
+		try {
+			await followRename(from, absoluteFilePath(workspaceDirectory, renamed.relativePath));
+		} catch (error) {
+			reportFailure("Could not update the open tabs", error);
+		}
+		return true;
 	};
+
+	/** Reports a rename the tree refused before asking main (a name taken, a slash). */
+	const reportRenameError = (message: string) =>
+		reportFailure("Could not rename", new Error(message));
 
 	const unsavedCount = (relativePath: string): number =>
 		openDocuments?.dirtyUnder(workSessionId, absoluteFilePath(workspaceDirectory, relativePath))
@@ -98,16 +95,25 @@ export function useExplorerEntryActions({
 		);
 	};
 
-	const trash = (relativePath: string): Promise<void> =>
-		Promise.resolve(requireDocuments())
-			.then((handle) => handle.methods.trash({ workspaceDirectory, relativePath }))
-			.then(
-				() =>
-					closePanesUnder(absoluteFilePath(workspaceDirectory, relativePath)).catch(
-						(error: unknown) => reportFailure("Could not close the open tabs", error),
-					),
-				(error: unknown) => reportFailure("Could not move to the trash", error),
-			);
+	/** Moves the entry to the trash; true once main trashed it. */
+	const trash = async (relativePath: string): Promise<boolean> => {
+		if (!documents) {
+			reportFailure("Could not move to the trash", new Error("Files are unavailable."));
+			return false;
+		}
+		try {
+			await documents.methods.trash({ workspaceDirectory, relativePath });
+		} catch (error) {
+			reportFailure("Could not move to the trash", error);
+			return false;
+		}
+		try {
+			await closePanesUnder(absoluteFilePath(workspaceDirectory, relativePath));
+		} catch (error) {
+			reportFailure("Could not close the open tabs", error);
+		}
+		return true;
+	};
 
-	return { rename, trash, unsavedCount };
+	return { rename, reportRenameError, trash, unsavedCount };
 }

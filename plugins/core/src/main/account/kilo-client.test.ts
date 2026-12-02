@@ -73,6 +73,7 @@ async function listen(
 		password: "server-password",
 		version: "7.8.40",
 		globalDirectory: "/home",
+		gatewayOrigin: "https://api.kilo.ai",
 	};
 }
 

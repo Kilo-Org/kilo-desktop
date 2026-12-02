@@ -65,7 +65,7 @@
 		"lint-staged": "^17.2.0",
 		"oxc-parser": "^0.159.0",
 		"oxfmt": "^0.80.0",
-		"oxlint": "^1.95.0",
+		"oxlint": "^1.96.0",
 		"react-doctor": "0.9.23",
 		"tsrs": "0.25.0-ts7.1.0-beta",
 		"tsx": "^4.23.15",

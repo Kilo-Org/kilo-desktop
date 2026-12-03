@@ -339,7 +339,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 
 	const shellMain: PluginEntry = definePlugin({
 		activate(sdk) {
-			sdk.domainObjects.provide(Notifications, {
+			sdk.domainObjects.provide(Notifications, () => ({
 				initialState: { notices: {} },
 				methods: {
 					toast: ({ title, description }) => {
@@ -348,7 +348,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 					post: ({ id }) => id ?? "notice",
 					dismiss: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 

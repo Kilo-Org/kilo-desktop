@@ -47,28 +47,28 @@ function located(sdk: PluginSdk, target: ResourceActionTarget) {
 export function implementFilesResourceActions(sdk: PluginSdk, queries: QueryClient): void {
 	const toast = (title: string) => (error: unknown) =>
 		toastError(sdk.domainObjects.get(Notifications), title, error);
-	const listEditors = () => {
-		const documents = sdk.domainObjects.get(Documents);
-		if (documents) void queries.prefetchQuery(externalEditorsQuery(documents));
-	};
-	sdk.onDispose(sdk.domainObjects.track(Documents, { added: listEditors, removed: () => {} }));
-
-	sdk.extensions.implement(ResourceAction, "open-with", {
-		appliesTo: (target) => located(sdk, target)?.inFolder != null,
-		choices: () =>
-			(cachedInstalledEditors(queries) ?? []).map((id) => ({
-				id,
-				title: externalEditorLabel(id),
-			})),
-		run: async (target, choiceId) => {
-			const inFolder = located(sdk, target)?.inFolder;
-			const editor = externalEditorIdSchema.safeParse(choiceId);
-			const documents = sdk.domainObjects.get(Documents);
-			if (!inFolder || !editor.success || !documents) return;
-			await documents.methods
-				.openExternalEditor({ ...inFolder, editor: editor.data })
-				.catch(toast(`Could not open in ${externalEditorLabel(editor.data)}`));
-		},
+	sdk.extensions.implementWith(ResourceAction, "open-with", (ctx) => {
+		ctx.domainObjects.track(Documents, {
+			added: (documents) => void queries.prefetchQuery(externalEditorsQuery(documents)),
+			removed: () => {},
+		});
+		return {
+			appliesTo: (target) => located(sdk, target)?.inFolder != null,
+			choices: () =>
+				(cachedInstalledEditors(queries) ?? []).map((id) => ({
+					id,
+					title: externalEditorLabel(id),
+				})),
+			run: async (target, choiceId) => {
+				const inFolder = located(sdk, target)?.inFolder;
+				const editor = externalEditorIdSchema.safeParse(choiceId);
+				const documents = ctx.domainObjects.get(Documents);
+				if (!inFolder || !editor.success || !documents) return;
+				await documents.methods
+					.openExternalEditor({ ...inFolder, editor: editor.data })
+					.catch(toast(`Could not open in ${externalEditorLabel(editor.data)}`));
+			},
+		};
 	});
 
 	sdk.extensions.implement(ResourceAction, "add-to-chat", {

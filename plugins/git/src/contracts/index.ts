@@ -282,7 +282,30 @@ export const PullRequests = defineDomainObject({
 	},
 });
 
+/** Automatically names new worktree branches from the session's first prompt. */
+export const BranchNamer = defineDomainObject({
+	id: "kilo.git/branch-namer",
+	home: "main",
+	description: "Automatically names new worktree branches from the session's first prompt.",
+	state: z.object({}),
+});
+
+/** This window's git query cache invalidation and active pull-request directories. */
+export const GitWindowDomain = defineDomainObject({
+	id: "kilo.git/window",
+	home: "renderer",
+	description: "This window's git query cache invalidation and active pull-request directories.",
+	state: z.object({}),
+});
+
 export const GIT_DEFINITIONS: PluginDefinitions = {
-	domainObjects: [Repository, PullRequests, Clone, GithubRepositories],
+	domainObjects: [
+		Repository,
+		PullRequests,
+		Clone,
+		GithubRepositories,
+		BranchNamer,
+		GitWindowDomain,
+	],
 	objectTypes: [PullRequestObjectType],
 };

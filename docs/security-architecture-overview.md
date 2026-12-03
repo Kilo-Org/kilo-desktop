@@ -2,13 +2,13 @@
 
 ## Document metadata
 
-| Field            | Value                                                                                                           |
-| ---------------- | --------------------------------------------------------------------------------------------------------------- |
-| Audience         | Customer security reviewers, technical due-diligence teams, and readers of the source code                      |
-| Document version | 1.5                                                                                                             |
-| Document owner   | Kilo engineering                                                                                                |
-| Codebase version | General review: 0195dc5b (2026-11-10); notebook helper update: 2026-11-13; conda credentials update: 2026-11-19 |
-| Review cadence   | Quarterly, and before material trust-boundary, data-flow, or distribution changes                               |
+| Field            | Value                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Audience         | Customer security reviewers, technical due-diligence teams, and readers of the source code                         |
+| Document version | 1.6                                                                                                                |
+| Document owner   | Kilo engineering                                                                                                   |
+| Codebase version | General review: 0195dc5b (2026-11-10); release credential update: 2026-12-02; conda credentials update: 2026-12-03 |
+| Review cadence   | Quarterly, and before material trust-boundary, data-flow, or distribution changes                                  |
 
 ## Version history
 
@@ -19,7 +19,8 @@
 | 1.2     | 2026-11-09 | Targeted update: frames in application windows have no peer-to-peer (WebRTC) networking or application bridge, and agent-generated pages stay in the frame they were delivered to. |
 | 1.3     | 2026-11-10 | Feature flags: a signed-in Anaconda account's identifier and email join feature-flag evaluation as a linked account.                                                               |
 | 1.4     | 2026-11-13 | Clarified notebook daemon identity verification while moving the embedded runtime to its stable release channel.                                                                   |
-| 1.5     | 2026-11-19 | Conda credentials: the bundled conda bridge authenticates to Anaconda's governed package repository with the signed-in user's Anaconda API key, and never with repository tokens.  |
+| 1.5     | 2026-12-02 | Documented the workload identity option for release signing credentials and source-map uploads.                                                                                    |
+| 1.6     | 2026-12-03 | Conda credentials: the bundled conda bridge authenticates to Anaconda's governed package repository with the signed-in user's Anaconda API key, and never with repository tokens.  |
 
 ## Maintainer agent update prompt
 
@@ -187,6 +188,8 @@ flowchart TB
 | Credentials                         | Kilo account, model-provider, and Anaconda credentials; helper credentials                 | Kilo sign-in performed by the CLI, with no Kilo token material used by desktop code; Anaconda credentials released only to permitted main-process callers, and read from the shared Anaconda credential store by the bundled conda bridge to authenticate package requests to Anaconda's governed repository; helper credentials generated per launch; application logging conventions exclude credentials                                                                                                                                                                                                            |
 | Network egress                      | Outbound traffic to external services                                                      | TLS through the platform network stack for application requests, honoring system proxy settings and using the platform's standard certificate validation                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Update and release                  | Update metadata and packages; build artifacts                                              | Update feed fixed at build time and served over HTTPS; platform code signing, with packages checked before installation; frozen dependency lockfile and pinned, integrity-checked helper artifacts; publishing refuses unsigned macOS and Windows builds                                                                                                                                                                                                                                                                                                                                                              |
+
+**Production validation required — release credentials.** Dedicated GitHub workflows can exchange their workload identity for release credentials. Only macOS identities receive Apple signing material. Packaging uses the selected bundle in the same step, without passing raw credentials through step outputs. Dependency installation in those workflows disables lifecycle hooks, and the separate release finalizer has no bundle. Verify the active credential source and workload restrictions before enabling the exchange.
 
 ## 5. Identity and access model
 
@@ -445,7 +448,7 @@ Feature-flag evaluation is separate from analytics and is not governed by the da
 
 ### 10.2 Logging safety
 
-Application logging conventions exclude tokens, credentials, and authentication material. Crash reporting scrubs home paths, operating-system user names, and host names before sending, and excludes AI inputs and outputs, request bodies, cookies, and user information. Local logs remain on the user's machine.
+Application logging conventions exclude tokens, credentials, and authentication material. Kilo Desktop's own crash reporting (main and renderer processes) scrubs home paths, operating-system user names, host names, and credentials found in text (API keys, bearer tokens, JWTs, URL credentials, private keys, and values of credential-named fields) before sending; drops console breadcrumbs and stack frame variables; and excludes AI inputs and outputs, request bodies, cookies, and user information. The conda bridge sidecar reports its own errors under its own settings. The Kilo server's startup output stays out of thrown error messages; the app shows it locally, in the failure notice and in Diagnostics. Local logs remain on the user's machine.
 
 ### 10.3 Data residency and retention
 

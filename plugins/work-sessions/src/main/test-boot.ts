@@ -87,7 +87,7 @@ export class FakeCore {
 		definitions: CORE_DEFINITIONS,
 		entry: {
 			activate: (sdk) => {
-				this.#provider = sdk.domainObjects.provide(Chats, {
+				this.#provider = sdk.domainObjects.provide(Chats, () => ({
 					initialState: this.#state(),
 					methods: {
 						create: (input) => {
@@ -138,8 +138,8 @@ export class FakeCore {
 						rejectQuestion: unused,
 						declineSignInTools: unused,
 					},
-				});
-				sdk.domainObjects.provide(KiloServer, {
+				}));
+				sdk.domainObjects.provide(KiloServer, () => ({
 					initialState: { status: "ready" },
 					methods: {
 						connect: unused,
@@ -150,7 +150,7 @@ export class FakeCore {
 							if (this.failDispose) throw new KernelError("UNAVAILABLE", "server gone");
 						},
 					},
-				});
+				}));
 			},
 		},
 	};
@@ -261,7 +261,7 @@ export function fakeShell(notices: Map<string, NotificationContent>): PluginRegi
 		definitions: SHELL_DEFINITIONS,
 		entry: {
 			activate: (sdk) => {
-				sdk.domainObjects.provide(Notifications, {
+				sdk.domainObjects.provide(Notifications, () => ({
 					initialState: { notices: {} },
 					methods: {
 						toast: unused,
@@ -274,7 +274,7 @@ export function fakeShell(notices: Map<string, NotificationContent>): PluginRegi
 							notices.delete(id);
 						},
 					},
-				});
+				}));
 			},
 		},
 	};

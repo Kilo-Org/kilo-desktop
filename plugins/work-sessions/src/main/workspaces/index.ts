@@ -84,7 +84,7 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 	};
 	const workspaces: DomainObjectProvider<typeof Workspaces> = sdk.domainObjects.provide(
 		Workspaces,
-		{
+		() => ({
 			initialState: snapshot(),
 			methods: {
 				create: (input) => create(createWorkspaceInputSchema.parse(input)),
@@ -105,7 +105,7 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 					newFolderLocation.remember(parentPath);
 				},
 			},
-		},
+		}),
 	);
 
 	function publish(): void {

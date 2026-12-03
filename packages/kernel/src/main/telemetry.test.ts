@@ -37,10 +37,10 @@ function sender(id: string, events: Record<string, string>): PluginRegistration 
 }
 
 function consent(kernel: MainKernel, allowed: boolean): void {
-	kernel.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	kernel.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: allowed, allowed, installationId: "install-1", environment: "stable" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 }
 
 function recordingSink() {

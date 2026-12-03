@@ -5,7 +5,11 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { publishTrackObjects, writeReleaseTagOutput } from "./publish-track-release.js";
+import {
+	publishTrackObjects,
+	reconcileReleaseSboms,
+	writeReleaseTagOutput,
+} from "./publish-track-release.js";
 
 /** The `latest.json` schema in clients released before RPM support. */
 const preRpmManifestSchema = z.object({
@@ -200,6 +204,38 @@ describe("track object publication", () => {
 		).rejects.toThrow("No user-downloadable release artifacts");
 		expect(copy).toHaveBeenCalledOnce();
 	});
+});
+
+it("removes only stale managed SBOMs after a narrower release, without any new scan results", async () => {
+	const version = "1.2.3-preview-261202-12000";
+	const firstPage = [
+		{ id: 1, name: `kilo-desktop_${version}_win32-arm64.sbom.spdx.json` },
+		{ id: 2, name: `kilo-desktop_${version}_win32-x64.sbom.cyclonedx.json` },
+		{ id: 3, name: "kilo-desktop_1.2.2_linux-x64.sbom.spdx.json" },
+		{ id: 4, name: `kilo-desktop_${version}_linux-x64.sbom.txt` },
+		...Array.from({ length: 96 }, (_, i) => ({ id: 1000 + i, name: `other-asset-${i}` })),
+	];
+	const secondPage = [{ id: 5, name: `kilo-desktop_${version}_linux-arm64.sbom.spdx.json` }];
+	const calls: string[] = [];
+	vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+		const { pathname, search } = new URL(url);
+		calls.push(`${options.method} ${pathname}${search}`);
+		if (options.method === "DELETE") {
+			return new Response(null, { status: pathname.endsWith("/5") ? 404 : 204 });
+		}
+		return Response.json(search.endsWith("page=1") ? firstPage : secondPage);
+	});
+	try {
+		await reconcileReleaseSboms("fixture/desktop", "synthetic-token", 23, version, ["win32-arm64"]);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+	expect(calls).toEqual([
+		"GET /repos/fixture/desktop/releases/23/assets?per_page=100&page=1",
+		"GET /repos/fixture/desktop/releases/23/assets?per_page=100&page=2",
+		"DELETE /repos/fixture/desktop/releases/assets/2",
+		"DELETE /repos/fixture/desktop/releases/assets/5",
+	]);
 });
 
 describe("release tag output", () => {

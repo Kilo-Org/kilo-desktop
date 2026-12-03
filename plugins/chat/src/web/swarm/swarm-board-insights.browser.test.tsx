@@ -120,7 +120,7 @@ describe("Swarm Board reading aids", () => {
 		await expect.poll(() => useSwarmBoardStore.getState().seen.ses_a).toBe(long.timestamp);
 	});
 
-	it("does not acknowledge filtered-out arrivals or posts in another view", async () => {
+	it("does not acknowledge filtered-out arrivals", async () => {
 		const host = await showBoard({ boardEvents: true });
 		await expect.poll(() => posts().all().length, WAIT).toBe(5);
 		filterTo("ses_c2");
@@ -132,7 +132,6 @@ describe("Swarm Board reading aids", () => {
 		host.core.announceBoard("ses_a");
 		await expect.element(pane().getByTestId("swarm-board-new-messages"), WAIT).toBeVisible();
 		expect(useSwarmBoardStore.getState().seen.ses_a).toBe(before);
-		await pane().getByTestId("swarm-team-toggle").click();
 		host.core.setBoard("ses_a", {
 			...board([...POSTS, message("m6"), message("m7")]),
 			revision: 3,

@@ -220,6 +220,71 @@ export function rosterTeam(
 
 export const isActive = (state: MemberState) => state === "working" || state === "retrying";
 
+/** Short human status for an agent's avatar tooltip. */
+export function memberStateLabel(member: Pick<TeamMember, "state" | "needsYou">): string {
+	if (member.needsYou) return "Needs action";
+	switch (member.state) {
+		case "working":
+			return "Working";
+		case "retrying":
+			return "Retrying";
+		case "failed":
+			return "Failed";
+		case "cancelled":
+		case "stopped":
+			return "Stopped";
+		case "done":
+			return "Done";
+		default:
+			return "Idle";
+	}
+}
+
+/**
+ * Orders worker avatars for the board strip: whoever spoke last first, then
+ * who they spoke to, then the rest by most recent board activity (active before
+ * finished as a tiebreaker).
+ */
+export function orderWorkersByActivity(
+	workers: readonly TeamMember[],
+	messages: readonly { readonly from: string; readonly to: string; readonly timestamp: number }[],
+): TeamMember[] {
+	if (workers.length <= 1) return [...workers];
+	const workerIds = new Set(workers.map((worker) => worker.chatId));
+	const lastMessage = messages.at(-1);
+	const lastSpeaker = lastMessage && workerIds.has(lastMessage.from) ? lastMessage.from : undefined;
+	const lastRecipient =
+		lastMessage && lastMessage.to !== lastSpeaker && workerIds.has(lastMessage.to)
+			? lastMessage.to
+			: undefined;
+	const lastActivity = new Map<string, number>();
+	for (const message of messages) {
+		if (workerIds.has(message.from)) {
+			lastActivity.set(
+				message.from,
+				Math.max(lastActivity.get(message.from) ?? -1, message.timestamp),
+			);
+		}
+		if (workerIds.has(message.to)) {
+			lastActivity.set(message.to, Math.max(lastActivity.get(message.to) ?? -1, message.timestamp));
+		}
+	}
+	const rank = (chatId: string) => {
+		if (chatId === lastSpeaker) return 0;
+		if (chatId === lastRecipient) return 1;
+		return 2;
+	};
+	return workers.toSorted((a, b) => {
+		const rankDiff = rank(a.chatId) - rank(b.chatId);
+		if (rankDiff !== 0) return rankDiff;
+		const activityDiff = (lastActivity.get(b.chatId) ?? -1) - (lastActivity.get(a.chatId) ?? -1);
+		if (activityDiff !== 0) return activityDiff;
+		const activeDiff = Number(isActive(b.state)) - Number(isActive(a.state));
+		if (activeDiff !== 0) return activeDiff;
+		return (a.startedAt ?? 0) - (b.startedAt ?? 0) || a.chatId.localeCompare(b.chatId);
+	});
+}
+
 /** While anyone works the board may change, so the pane keeps reading it. */
 export function teamIsWorking(
 	team: readonly TeamMember[],

@@ -141,20 +141,20 @@ const boardAction = async (action: string) => {
 };
 
 describe("the Swarm Board as a live conversation", () => {
-	it("shows posts as messages: sender → recipient, #n and time, blocking posts tagged", async () => {
+	it("shows posts as conversation bubbles: main right-aligned, workers with @mentions, time dividers, and blocking badges", async () => {
 		await showBoard();
 
 		await expect.element(posts().nth(2), WAIT).toBeVisible();
+		await expect.element(pane().getByTestId("swarm-board-time-divider")).toBeVisible();
+		await expect.element(posts().nth(0)).toHaveAttribute("data-from", "main");
 		await expect
 			.element(posts().nth(0).getByTestId("swarm-board-message-sender"))
 			.toHaveTextContent("Main agent");
+		await expect.element(posts().nth(0)).toHaveAttribute("data-recipient", "everyone");
+		await expect.element(posts().nth(1)).toHaveAttribute("data-from", "worker");
 		await expect
-			.element(posts().nth(0).getByTestId("swarm-board-message-recipient"))
-			.toHaveTextContent("everyone");
-		await expect
-			.element(posts().nth(1).getByTestId("swarm-board-message-recipient"))
-			.toHaveTextContent("Webhooks");
-		await expect.element(posts().nth(1).getByText(/#2 ·/)).toBeVisible();
+			.element(posts().nth(1).getByTestId("swarm-board-mention"))
+			.toHaveTextContent("@Webhooks");
 		await expect
 			.element(posts().nth(2).getByTestId("swarm-board-message-tag"))
 			.toHaveTextContent("Asked to wait");
@@ -163,18 +163,16 @@ describe("the Swarm Board as a live conversation", () => {
 			.not.toBeInTheDocument();
 	});
 
-	it("names the swarm's chat in the header, with its status, and sums up the team", async () => {
+	it("shows the worker avatar strip and status in the header, and opens the main chat from actions", async () => {
 		const host = await showBoard();
 
-		await textOf(pane().getByTestId("swarm-board-chat")).toContain("Migrate invoices to v2");
+		const avatars = pane().getByTestId("swarm-avatar-button");
+		await expect.element(avatars.nth(1), WAIT).toBeVisible();
 		await expect
 			.element(pane().getByTestId("swarm-board-status"))
 			.toHaveAttribute("data-status", "live");
-		await expect.element(pane().getByTestId("swarm-team-summary")).toHaveTextContent("2 working");
-		await expect.element(pane().getByTestId("swarm-team")).not.toBeInTheDocument();
-		await pane().getByTestId("swarm-team-toggle").click();
-		await expect.element(pane().getByTestId("swarm-members")).toBeVisible();
-		await pane().getByTestId("swarm-board-chat").click();
+		await expect.element(pane().getByTestId("swarm-board-status")).toHaveTextContent("In progress");
+		await boardAction("swarm-board-open-chat");
 		await vi.waitFor(() =>
 			expect(host.sessions.calls.open).toHaveBeenCalledWith(
 				expect.objectContaining({ object: chatPaneObject("ses_a") }),
@@ -254,13 +252,17 @@ describe("the Swarm Board as a live conversation", () => {
 			.toHaveAttribute("data-status", "done");
 	});
 
-	it("says agents are working quietly before anyone posts, with a way to Members", async () => {
-		await showBoard({ boards: { ses_a: board([]) } });
+	it("says agents are working quietly before anyone posts, and opens one from the avatar strip", async () => {
+		const host = await showBoard({ boards: { ses_a: board([]) } });
 
 		const empty = pane().getByTestId("swarm-board-empty");
 		await expect.element(empty.getByText("2 agents are working quietly"), WAIT).toBeVisible();
-		await empty.getByTestId("swarm-board-empty-members").click();
-		await expect.element(pane().getByTestId("swarm-members")).toBeVisible();
+		await pane().getByTestId("swarm-avatar-button").first().click();
+		await vi.waitFor(() =>
+			expect(host.sessions.calls.open).toHaveBeenCalledWith(
+				expect.objectContaining({ kind: SUBAGENT_PANE_KIND }),
+			),
+		);
 	});
 
 	it("says the subagents finished without posting", async () => {
@@ -275,7 +277,7 @@ describe("the Swarm Board as a live conversation", () => {
 		await expect.element(empty.getByTestId("swarm-board-empty-open-chat")).toBeVisible();
 	});
 
-	it("opens an agent beside the board, which narrows to that agent's posts", async () => {
+	it("opens an agent beside the board when clicking its sender name, keeping the conversation visible", async () => {
 		const host = await showBoard();
 
 		await posts().nth(1).getByTestId("swarm-board-message-sender").click();
@@ -286,9 +288,6 @@ describe("the Swarm Board as a live conversation", () => {
 				paneId: subagentPaneId("ses_c1"),
 			}),
 		);
-		await textOf(pane().getByTestId("swarm-board-agent-filter")).toContain("Mapper");
-		await expect.poll(() => posts().all().length).toBe(2);
-		await pane().getByTestId("swarm-board-agent-filter-clear").click();
 		await expect.poll(() => posts().all().length).toBe(3);
 	});
 
@@ -358,21 +357,6 @@ describe("Swarm Board actions", () => {
 
 		await vi.waitFor(() => expect(host.core.calls.cancelJob).toHaveBeenCalledTimes(2));
 		expect(host.core.calls.cancelJob).toHaveBeenCalledWith({ chatId: "ses_a", jobId: "job_2" });
-	});
-
-	it("stops one working agent from its post", async () => {
-		const host = await showBoard({
-			jobs: {
-				ses_a: [
-					{ id: "job_1", type: "task", status: "running", chatId: "ses_c1", startedAt: AT(0) },
-				],
-			},
-		});
-
-		await posts().nth(1).getByTestId("swarm-board-message-stop").click();
-		await vi.waitFor(() =>
-			expect(host.core.calls.cancelJob).toHaveBeenCalledWith({ chatId: "ses_a", jobId: "job_1" }),
-		);
 	});
 
 	it("goes to the main chat from the menu", async () => {

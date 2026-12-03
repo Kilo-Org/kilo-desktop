@@ -6,8 +6,7 @@ import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { CHAT_TELEMETRY_EVENTS } from "../../contracts";
 import { SwarmFaces } from "./SwarmFaces";
 import { workCounts, type SwarmSummary } from "./swarm-summary";
-import { useOpenSwarmBoard } from "./use-open-swarm-board";
-import { useSwarmEnabled, useSwarmSummary } from "./use-swarm-summary";
+import type { OpenSwarmBoard } from "./use-open-swarm-board";
 
 const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 
@@ -37,17 +36,19 @@ function SwarmStatus({ summary }: { readonly summary: SwarmSummary }) {
 }
 
 /**
- * The chat's swarm under its delegations in the transcript: the team's faces,
- * how many work and post, and whether it is live, done or waiting on the
- * person. The whole card opens the Swarm Board. Nothing where the chat has no
- * board or kilo.core lists no workers for it.
+ * The chat's swarm card in the transcript (shown in place of the in-chat
+ * delegation list when Swarm Board is active): the team's faces, how many work
+ * and post, and whether it is live, done or waiting on the person. The whole
+ * card opens the Swarm Board.
  */
-export function SwarmCard() {
-	const board = useOpenSwarmBoard();
-	const enabled = useSwarmEnabled();
+export function SwarmCard({
+	board,
+	summary,
+}: {
+	readonly board: OpenSwarmBoard;
+	readonly summary: SwarmSummary;
+}) {
 	const telemetry = useDomainObject(KernelTelemetry);
-	const summary = useSwarmSummary(enabled ? (board?.rootChatId ?? null) : null);
-	if (!board || !summary) return null;
 	const agents = summary.working + summary.done;
 	if (agents === 0) return null;
 

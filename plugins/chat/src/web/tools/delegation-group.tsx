@@ -25,6 +25,8 @@ import {
 	type SubagentDisplayStatus,
 } from "../subagents/subagent-state";
 import { SwarmCard } from "../swarm/SwarmCard";
+import { useOpenSwarmBoard } from "../swarm/use-open-swarm-board";
+import { useSwarmEnabled, useSwarmSummary } from "../swarm/use-swarm-summary";
 import {
 	ACTIVITY_CONTENT_ANIMATION,
 	ActivityDisclosureIcon,
@@ -128,6 +130,16 @@ const DelegationGroupImpl: FC<PropsWithChildren<{ group: { indices: readonly num
 		if (toggled !== true) setToggled(true);
 	}, [revealNonce, setToggled, toggled]);
 	const open = revealNonce !== null || (toggled ?? automaticOpen);
+	const board = useOpenSwarmBoard();
+	const swarmEnabled = useSwarmEnabled();
+	const swarmSummary = useSwarmSummary(swarmEnabled ? (board?.rootChatId ?? null) : null);
+	if (board && swarmSummary && swarmSummary.working + swarmSummary.done > 0) {
+		return (
+			<div data-slot="activity-group" className={spacing}>
+				<SwarmCard board={board} summary={swarmSummary} />
+			</div>
+		);
+	}
 
 	return (
 		<div data-slot="activity-group" className={spacing}>
@@ -181,7 +193,6 @@ const DelegationGroupImpl: FC<PropsWithChildren<{ group: { indices: readonly num
 					</div>
 				</CollapsibleContent>
 			</Collapsible>
-			<SwarmCard />
 		</div>
 	);
 };

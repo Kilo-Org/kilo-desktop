@@ -1,10 +1,12 @@
 import { ChevronRightIcon } from "lucide-react";
 
+import { Badge } from "@kilo-desktop/ui/components/badge";
 import { Button } from "@kilo-desktop/ui/components/button";
 
 import type { SubagentActivity } from "../subagents/SubagentActivityContext";
 import { isActiveSubagentStatus } from "../subagents/subagent-state";
 import { useOpenSubagentPane } from "../subagents/use-open-subagent-pane";
+import { ComposerShelf } from "../thread/composer-shelf";
 import { SwarmFaces } from "./SwarmFaces";
 import { useSwarmBoardStore } from "./swarm-board-store";
 import { firstLine, needsYouSummary, workCounts, type SwarmSummary } from "./swarm-summary";
@@ -44,10 +46,11 @@ export function shelfTeam(
 }
 
 /**
- * The composer's swarm shelf: the team's faces, then the one thing worth
- * reading — a worker waiting on the person (with Answer), else the newest
- * post, else how many work — and the way to the Swarm Board. It steps aside
- * once nobody works, nobody waits and the person has seen the newest post.
+ * The composer's swarm shelf: a floating `ComposerShelf` bar showing the
+ * team's faces, the one thing worth reading — a worker waiting on the person
+ * (with Answer), else the newest post, else how many work — and the way to
+ * the Swarm Board. It hides once every agent has finished and none wait on
+ * the person (the transcript's SwarmCard remains the way back in).
  */
 export function SwarmShelf({
 	board,
@@ -67,17 +70,13 @@ export function SwarmShelf({
 	const working = workers.filter((member) => isActive(member.state)).length;
 	const done = workers.length - working;
 	const waiting = workers.find((member) => member.needsYou);
-	if (working === 0 && !waiting && summary.newCount === 0) return null;
+	if (working === 0 && !waiting) return null;
 
 	const name = (id: string, label?: string) => participantName(id, label, team);
 	const latest = summary.latest;
 	return (
-		<div
-			className="chat-composer-glass chat-composer-surface chat-composer-attached w-full overflow-hidden rounded-t-(--composer-radius)"
-			data-composer-attached
-			data-qa-id="kilo-composer-swarm-shelf"
-		>
-			<div className="bg-foreground/[0.035] flex min-w-0 items-center gap-3 px-3.5 py-[9px] text-[13px] leading-4">
+		<ComposerShelf data-qa-id="kilo-composer-swarm-shelf">
+			<div className="flex min-w-0 items-center gap-3 px-3 py-2 text-[13px] leading-4">
 				<SwarmFaces
 					team={team}
 					colors={summary.colors}
@@ -136,25 +135,28 @@ export function SwarmShelf({
 						Answer
 					</Button>
 				) : null}
-				<button
+				<Button
 					type="button"
-					className="text-muted-foreground hover:text-foreground -me-1.5 flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 transition-colors"
+					size="xs"
+					variant="ghost"
+					className="text-muted-foreground hover:text-foreground -me-1.5 h-6 shrink-0 gap-1.5 px-1.5 text-[13px] font-normal"
 					onClick={onOpenBoard}
 					aria-label={summary.newCount > 0 ? `Swarm Board, ${summary.newCount} new` : "Swarm Board"}
 					data-qa-id="kilo-composer-swarm-board"
 				>
 					Swarm Board
 					{summary.newCount > 0 ? (
-						<span
-							className="bg-primary text-primary-foreground rounded-full px-1.5 text-[0.65rem] leading-4 font-semibold tabular-nums"
+						<Badge
+							variant="default"
+							className="h-4 min-w-4 px-1 text-[10px] leading-none font-semibold tabular-nums"
 							data-qa-id="kilo-composer-swarm-board-unread"
 						>
 							{summary.newCount >= 50 ? "50+" : summary.newCount}
-						</span>
+						</Badge>
 					) : null}
-					<ChevronRightIcon aria-hidden className="size-3" />
-				</button>
+					<ChevronRightIcon data-icon="inline-end" />
+				</Button>
 			</div>
-		</div>
+		</ComposerShelf>
 	);
 }

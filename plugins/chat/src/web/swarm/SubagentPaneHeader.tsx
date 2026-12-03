@@ -1,4 +1,4 @@
-import { CircleDashedIcon } from "lucide-react";
+import { CheckIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { DomainObjectHandle, DomainObjectState } from "@kilo-desktop/kernel";
@@ -10,10 +10,12 @@ import {
 	type SwarmTeam,
 } from "@kilo-desktop/plugin-core/contracts";
 import { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { Badge } from "@kilo-desktop/ui/components/badge";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { toast } from "@kilo-desktop/ui/components/sonner";
+import { Spinner } from "@kilo-desktop/ui/components/spinner";
 
-import { teamColors, teamRootOf, tint } from "./swarm-colors";
+import { teamColors, teamRootOf } from "./swarm-colors";
 import { AgentAvatar } from "./swarm-parts";
 import { openSwarmBoardPane } from "./swarm-pane-actions";
 import { displayTitle, rosterTeam, swarmTeam, type TeamMember } from "./swarm-team";
@@ -119,13 +121,57 @@ export function workerStatus(
 	}
 }
 
-const STATUS_TONE: Record<WorkerStatus, string> = {
-	Working: "text-foreground",
-	"Needs you": "text-warning",
-	Failed: "text-destructive",
-	Done: "text-success",
-	Stopped: "text-muted-foreground",
-};
+function WorkerStatusBadge({ status }: { readonly status: WorkerStatus }) {
+	if (status === "Needs you") {
+		return (
+			<Badge
+				variant="secondary"
+				className="shrink-0 gap-1.5 text-xs font-medium"
+				data-qa-id="subagent-pane-status"
+				data-status={status}
+			>
+				<span aria-hidden className="bg-foreground size-1.5 rounded-full" />
+				{status}
+			</Badge>
+		);
+	}
+	if (status === "Failed") {
+		return (
+			<Badge
+				variant="destructive"
+				className="shrink-0 text-xs font-medium"
+				data-qa-id="subagent-pane-status"
+				data-status={status}
+			>
+				{status}
+			</Badge>
+		);
+	}
+	if (status === "Working") {
+		return (
+			<Badge
+				variant="ghost"
+				className="text-foreground shrink-0 gap-1.5 px-1.5 text-xs font-normal"
+				data-qa-id="subagent-pane-status"
+				data-status={status}
+			>
+				<Spinner data-icon="inline-start" aria-hidden />
+				{status}
+			</Badge>
+		);
+	}
+	return (
+		<Badge
+			variant="ghost"
+			className="text-muted-foreground shrink-0 gap-1 px-1.5 text-xs font-normal"
+			data-qa-id="subagent-pane-status"
+			data-status={status}
+		>
+			{status === "Done" ? <CheckIcon data-icon="inline-start" /> : null}
+			{status}
+		</Badge>
+	);
+}
 
 /** `<aiProviderId>/<modelId>` as the model alone: what follows the last slash. */
 export function shortModel(model: string): string {
@@ -133,9 +179,10 @@ export function shortModel(model: string): string {
 }
 
 /**
- * The top of a worker's pane, in its team color: who it is, how it's doing,
- * the team it's part of (opening that team's Swarm Board), its model, how
- * long it has run, and Stop while a background job runs it.
+ * The top of a worker's pane: who it is, how it's doing, the team it's part of
+ * (opening that team's Swarm Board), its model, how long it has run, and Stop
+ * while a background job runs it. Two compact lines keep metadata readable
+ * without truncation on narrow split panes.
  */
 export function SubagentPaneHeader({
 	workSessionId,
@@ -160,6 +207,7 @@ export function SubagentPaneHeader({
 			? duration((member?.completedAt ?? now) - startedAt)
 			: undefined;
 	const jobId = member?.jobId;
+	const settled = status === "Done" || status === "Stopped";
 
 	const openBoard = () => {
 		if (!panes) return;
@@ -181,73 +229,71 @@ export function SubagentPaneHeader({
 	};
 
 	return (
-		<div
-			className="flex min-w-0 items-center gap-2 border-b-2 px-3 py-1.5 text-sm"
-			style={{ borderColor: worker.color, backgroundColor: tint(worker.color, 10) }}
+		<header
+			className="flex shrink-0 flex-col gap-1 border-b px-3 py-2"
 			data-qa-id="subagent-pane-header"
 			data-color={worker.color}
 		>
-			<AgentAvatar name={worker.title} color={worker.color} />
-			<span className="truncate font-medium">{displayTitle(worker.title)}</span>
-			{status ? (
-				<span
-					className={`flex shrink-0 items-center gap-1 text-xs font-medium ${STATUS_TONE[status]}`}
-					data-qa-id="subagent-pane-status"
-					data-status={status}
-				>
-					{status === "Working" ? (
-						<CircleDashedIcon
-							aria-hidden
-							className="size-3 animate-spin [animation-duration:3s] motion-reduce:animate-none"
-						/>
-					) : null}
-					{status}
+			<div className="flex min-w-0 items-center gap-2">
+				<AgentAvatar name={worker.title} color={worker.color} size="sm" done={settled} />
+				<span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">
+					{displayTitle(worker.title)}
 				</span>
-			) : null}
-			<span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
-				<span aria-hidden>·</span>
+				{status ? <WorkerStatusBadge status={status} /> : null}
+				{jobId && swarm ? (
+					<Button
+						variant="ghost"
+						size="xs"
+						className="shrink-0"
+						onClick={stop}
+						disabled={stopping === jobId}
+						data-qa-id="subagent-pane-stop"
+					>
+						Stop
+					</Button>
+				) : null}
+			</div>
+			<div className="text-muted-foreground flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs">
 				<span className="flex min-w-0 items-center gap-1">
-					<span className="shrink-0">Part of</span>
-					<button
-						type="button"
-						className="hover:text-foreground truncate underline-offset-2 hover:underline disabled:no-underline"
+					<span className="shrink-0 whitespace-nowrap">Part of</span>
+					<Button
+						variant="link"
+						size="xs"
+						className="text-muted-foreground hover:text-foreground h-auto min-w-0 justify-start px-0 text-xs font-normal"
 						onClick={openBoard}
 						disabled={!panes}
-						title="Open the Swarm Board"
+						title={
+							worker.rootTitle
+								? `Open Swarm Board for ${displayTitle(worker.rootTitle)}`
+								: "Open the Swarm Board"
+						}
 						data-qa-id="subagent-pane-swarm-link"
 					>
-						{worker.rootTitle ? displayTitle(worker.rootTitle) : "the main chat"}
-					</button>
+						<span className="truncate">
+							{worker.rootTitle ? displayTitle(worker.rootTitle) : "the main chat"}
+						</span>
+					</Button>
 				</span>
-				{member?.model ? (
-					<>
-						<span aria-hidden>·</span>
-						<span className="truncate" title={member.model} data-qa-id="subagent-pane-model">
-							{shortModel(member.model)}
-						</span>
-					</>
+				{member?.model || elapsed ? (
+					<span className="flex min-w-0 items-center gap-1.5">
+						{member?.model ? (
+							<span
+								className="truncate font-mono text-[11px]"
+								title={member.model}
+								data-qa-id="subagent-pane-model"
+							>
+								{shortModel(member.model)}
+							</span>
+						) : null}
+						{member?.model && elapsed ? <span aria-hidden>·</span> : null}
+						{elapsed ? (
+							<span className="shrink-0 tabular-nums" data-qa-id="subagent-pane-elapsed">
+								{elapsed}
+							</span>
+						) : null}
+					</span>
 				) : null}
-				{elapsed ? (
-					<>
-						<span aria-hidden>·</span>
-						<span className="shrink-0 tabular-nums" data-qa-id="subagent-pane-elapsed">
-							{elapsed}
-						</span>
-					</>
-				) : null}
-			</span>
-			{jobId && swarm ? (
-				<Button
-					variant="ghost"
-					size="xs"
-					className="ms-auto shrink-0"
-					onClick={stop}
-					disabled={stopping === jobId}
-					data-qa-id="subagent-pane-stop"
-				>
-					Stop
-				</Button>
-			) : null}
-		</div>
+			</div>
+		</header>
 	);
 }

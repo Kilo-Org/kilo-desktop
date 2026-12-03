@@ -1,13 +1,7 @@
-import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
-import { KernelProvider, RenderContribution } from "@kilo-desktop/kernel/web";
 import type { BoardMessage, ChatSummary, SwarmBoard } from "@kilo-desktop/plugin-core/contracts";
-import {
-	WorkSessionDecoration,
-	type WorkSessionDecorationProps,
-} from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
 	chatPaneObject,
@@ -204,9 +198,8 @@ describe("the composer's swarm shelf", () => {
 		expect(boardOpens(host)[0]![0]).toMatchObject({ paneId: swarmPaneId(root) });
 	});
 
-	it("steps aside once everyone finished and the newest post was seen", async () => {
+	it("hides once every agent has finished, even with unread posts", async () => {
 		const posts = [post("m1")];
-		useSwarmBoardStore.setState({ seen: { [root]: posts[0]!.timestamp } });
 		await showSwarm({ statuses: ["completed"], posts });
 		// The transcript's card (in the finished turn's work) stays the way in once the shelf is gone.
 		await expandUntil([turnWork], () => expectCard());
@@ -233,6 +226,7 @@ describe("the transcript's swarm card", () => {
 		const card = page.getByTestId("kilo-swarm-card");
 
 		await expect.element(card, WAIT).toHaveAccessibleName("Open Swarm Board");
+		await expect.element(page.getByTestId("kilo-delegation-group-toggle")).not.toBeInTheDocument();
 		await expect.element(card.getByText("Swarm Board · 2 agents")).toBeVisible();
 		await expect
 			.element(card.getByTestId("kilo-swarm-card-counts"), WAIT)
@@ -252,42 +246,6 @@ describe("the transcript's swarm card", () => {
 		await expect
 			.poll(() => card.getByTestId("kilo-swarm-card-status").element().textContent, WAIT)
 			.toContain("Done");
-	});
-});
-
-describe("the session list's swarm glyph", () => {
-	async function showGlyph() {
-		const { fake, host } = await showSwarm();
-		const renderer = host.host.renderer;
-		const contribution = renderer.extensions
-			.list(WorkSessionDecoration)
-			.find((candidate) => candidate.key === "kilo.chat/swarm");
-		expect(contribution?.metadata.slot).toBe("status");
-		render(
-			<KernelProvider kernel={renderer}>
-				<RenderContribution<WorkSessionDecorationProps>
-					contribution={contribution!}
-					props={{ workSession: workSession({ chatIds: [root] }) }}
-				/>
-			</KernelProvider>,
-		);
-		return { fake, glyph: page.getByTestId("kilo-swarm-session-decoration") };
-	}
-
-	it("dots green while a subagent works, in the text color while one waits, and not once all finished", async () => {
-		const { fake, glyph } = await showGlyph();
-
-		await expect.element(glyph, WAIT).toHaveAttribute("data-state", "working");
-		await expect.element(glyph).toHaveAccessibleName("Swarm: 1 working");
-
-		fake.askQuestion(worker(2), { id: "que_2", questions: [] });
-		await expect.element(glyph, WAIT).toHaveAttribute("data-state", "needs-you");
-
-		fake.emit("session.status", { sessionID: worker(1), status: { type: "idle" } });
-		fake.questions.splice(0);
-		fake.emit("question.replied", { sessionID: worker(2), requestID: "que_2" });
-		await expect.element(glyph, WAIT).toHaveAttribute("data-state", "finished");
-		await expect.element(glyph).toHaveAccessibleName("Swarm: 2 finished");
 	});
 });
 

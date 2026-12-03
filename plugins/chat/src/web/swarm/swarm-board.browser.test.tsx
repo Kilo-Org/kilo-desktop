@@ -121,21 +121,18 @@ describe("the Swarm Board pane", () => {
 		const senders = pane().getByTestId("swarm-board-message-sender");
 		await expect.element(senders.nth(0), WAIT).toHaveTextContent("Map bridge RPC");
 		await expect.element(senders.nth(1)).toHaveTextContent("Main agent");
-		await expect.element(postText("Finding m1")).toBeVisible();
+		await expect
+			.element(pane().getByTestId("swarm-board-message").nth(0).getByText("Finding m1"))
+			.toBeVisible();
 		await expect
 			.element(pane().getByTestId("swarm-board-message-reply"))
-			.toHaveTextContent("Reply to #1");
-		await pane().getByTestId("swarm-team-toggle").click();
-		const members = pane().getByTestId("swarm-member");
-		await expect.element(members.nth(0)).toHaveAttribute("data-chat-id", "ses_c1");
+			.toHaveTextContent("Map bridge RPC Finding m1");
+		const avatars = pane().getByTestId("swarm-avatar-button");
+		await expect.element(avatars.nth(0)).toHaveAttribute("data-chat-id", "ses_c1");
 	});
-	it("opens an agent's transcript from Members", async () => {
+	it("opens an agent's transcript from the header avatar strip", async () => {
 		const host = await showBoard();
-		await pane().getByTestId("swarm-team-toggle").click({ timeout: WAIT.timeout });
-		const member = pane().getByTestId("swarm-member").nth(0);
-		await member.getByTestId("swarm-member-toggle").click();
-
-		await member.getByTestId("swarm-member-open").click();
+		await pane().getByTestId("swarm-avatar-button").nth(0).click({ timeout: WAIT.timeout });
 
 		expect(host.sessions.calls.open).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -225,7 +222,7 @@ describe("the Swarm Board pane", () => {
 		await expect.element(page.getByText("The board changed")).toBeVisible();
 	});
 
-	it("stops a running background agent from Members", async () => {
+	it("stops a running background agent from the board actions menu", async () => {
 		const fake = delegatingServer();
 		const host = await showBoard({
 			server: fake,
@@ -245,13 +242,9 @@ describe("the Swarm Board pane", () => {
 		});
 
 		fake.emit("session.status", { sessionID: "ses_c1", status: { type: "busy" } });
-		await pane().getByTestId("swarm-team-toggle").click({ timeout: WAIT.timeout });
-		const member = pane().getByTestId("swarm-member").nth(0);
-		await expect
-			.element(member.getByTestId("swarm-member-status"), WAIT)
-			.toHaveTextContent("Working");
-		await member.getByTestId("swarm-member-toggle").click();
-		await member.getByTestId("swarm-member-stop").click();
+		await expect.element(pane().getByTestId("swarm-board-message-stop")).not.toBeInTheDocument();
+		await boardAction("swarm-board-stop-all");
+		await page.getByTestId("swarm-board-stop-all-confirm").click();
 
 		await vi.waitFor(() =>
 			expect(host.core.calls.cancelJob).toHaveBeenCalledWith({ chatId: "ses_a", jobId: "job_1" }),
@@ -296,34 +289,25 @@ describe("the Swarm Board pane", () => {
 			},
 		});
 
-		await pane().getByTestId("swarm-team-toggle").click({ timeout: WAIT.timeout });
-		const member = pane().getByTestId("swarm-member").nth(0);
 		await expect
-			.element(member.getByTestId("swarm-member-status"), WAIT)
-			.toHaveTextContent("Needs you");
-		await member.getByTestId("swarm-member-toggle").click();
-		await expect.element(member.getByTestId("swarm-member-stop")).toBeVisible();
+			.element(pane().getByTestId("swarm-board-status"), WAIT)
+			.toHaveAttribute("data-status", "needs-you");
+		await expect
+			.element(pane().getByTestId("swarm-avatar-button").first())
+			.toHaveAccessibleName("Map bridge RPC, Needs action");
 	});
-	it("folds long posts but the newest, and folds or unfolds any post", async () => {
+	it("shows long posts in full without collapsing them", async () => {
 		const long = `LONG REPORT\n${"detail line\n".repeat(12)}`;
 		await showBoard({
 			boards: { ses_a: board([message("m1", { body: long }), message("m2", { body: long })]) },
 		});
 
 		const posts = pane().getByTestId("swarm-board-message");
+		await expect.element(posts.nth(0), WAIT).toBeVisible();
 		await expect
-			.element(posts.nth(0).getByTestId("swarm-board-message-preview"), WAIT)
-			.toHaveTextContent("LONG REPORT");
-		await expect
-			.element(posts.nth(1).getByTestId("swarm-board-message-preview"))
+			.element(posts.nth(0).getByTestId("swarm-board-message-toggle"))
 			.not.toBeInTheDocument();
-
-		await posts.nth(0).getByTestId("swarm-board-message-toggle").click();
-		await expect
-			.element(posts.nth(0).getByTestId("swarm-board-message-preview"))
-			.not.toBeInTheDocument();
-		await posts.nth(1).getByTestId("swarm-board-message-toggle").click();
-		await expect.element(posts.nth(1).getByTestId("swarm-board-message-preview")).toBeVisible();
+		await expect.element(posts.nth(0).getByText(/detail line/)).toBeVisible();
 	});
 	it("says when the board isn't available for a chat", async () => {
 		await showBoard({ boards: {} });

@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 
-import type { DomainObjectHandle } from "@kilo-desktop/kernel";
-import { useDomainObject } from "@kilo-desktop/kernel/web";
+import type { DomainObjectHandle, DomainObjectState } from "@kilo-desktop/kernel";
+import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
+import { Chats } from "@kilo-desktop/plugin-core/contracts";
 import { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 
@@ -105,6 +106,9 @@ export function ChatPaneOpeners({
 }) {
 	const panes = useDomainObject(Panes);
 	const viewers = useDomainObject(MediaViewers);
+	const chatTitle = useDomainObjectState(Chats, (state: DomainObjectState<typeof Chats>) =>
+		chatId ? state.chats[chatId]?.title : undefined,
+	);
 	const openPlan: OpenPlanPane | null =
 		panes && chatId && workSessionId
 			? (anchors) =>
@@ -142,7 +146,7 @@ export function ChatPaneOpeners({
 								workSessionId,
 								kind: SWARM_PANE_KIND,
 								paneId: swarmPaneId(chatId),
-								title: "Swarm board",
+								title: chatTitle ? `Swarm · ${chatTitle}` : "Swarm",
 								object: chatPaneObject(chatId),
 								...(options?.activate === false ? { activate: false } : {}),
 							})

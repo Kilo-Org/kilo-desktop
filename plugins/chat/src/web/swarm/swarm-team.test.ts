@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import type { BackgroundJob, BoardMessage, ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 
-import { participantName, rosterTeam, swarmTeam, teamIsWorking } from "./swarm-team";
+import {
+	orderWorkersByActivity,
+	participantName,
+	rosterTeam,
+	swarmTeam,
+	teamIsWorking,
+	type TeamMember,
+} from "./swarm-team";
 
 const chat = (id: string, patch: Partial<ChatSummary> = {}): ChatSummary => ({
 	id,
@@ -233,5 +240,40 @@ describe("displayTitle", () => {
 		const { displayTitle } = await import("./swarm-team");
 		expect(displayTitle("Map bridge RPC (@explore subagent)")).toBe("Map bridge RPC");
 		expect(displayTitle("Plain title")).toBe("Plain title");
+	});
+});
+
+describe("orderWorkersByActivity", () => {
+	const worker = (
+		chatId: string,
+		state: TeamMember["state"] = "working",
+		startedAt = 1,
+	): TeamMember => ({
+		chatId,
+		title: chatId,
+		main: false,
+		state,
+		needsYou: false,
+		startedAt,
+	});
+
+	it("puts the last speaker first, then who they spoke to, then remaining workers by recent activity", () => {
+		const workers = [
+			worker("mapper", "done", 1),
+			worker("client", "working", 2),
+			worker("webhooks", "working", 3),
+			worker("tests", "working", 4),
+		];
+		const messages = [
+			{ from: "mapper", to: "client", timestamp: 10 },
+			{ from: "client", to: "mapper", timestamp: 20 },
+			{ from: "webhooks", to: "tests", timestamp: 30 },
+		];
+		expect(orderWorkersByActivity(workers, messages).map((m) => m.chatId)).toEqual([
+			"webhooks",
+			"tests",
+			"client",
+			"mapper",
+		]);
 	});
 });

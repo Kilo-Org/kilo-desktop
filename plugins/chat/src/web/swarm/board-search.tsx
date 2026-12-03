@@ -1,8 +1,14 @@
 import { SearchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
-import { Button } from "@kilo-desktop/ui/components/button";
-import { cn } from "@kilo-desktop/ui/lib/utils";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@kilo-desktop/ui/components/input-group";
+import { Kbd } from "@kilo-desktop/ui/components/kbd";
+import { ToggleGroup, ToggleGroupItem } from "@kilo-desktop/ui/components/toggle-group";
 
 import type { BoardChip, BoardFilter } from "./board-insights";
 
@@ -16,7 +22,7 @@ const CHIP_LABELS: Record<BoardChip, string> = {
 	mentions: "Mentions me",
 };
 
-/** The board's search box (⌘F focuses it) and quick views. */
+/** The board's search box (⌘F focuses it) and quick views, built purely from shadcn components. */
 export function BoardSearch({
 	filter,
 	onChange,
@@ -41,14 +47,17 @@ export function BoardSearch({
 		window.addEventListener("keydown", focusSearch);
 		return () => window.removeEventListener("keydown", focusSearch);
 	}, [active]);
+
 	return (
-		<div className="flex shrink-0 flex-col gap-2.5 px-5 pt-3.5" data-qa-id="swarm-board-search">
-			<label className="bg-foreground/[0.04] ring-border focus-within:ring-ring flex items-center gap-2 rounded-lg px-2.5 py-[7px] text-[13px] leading-4 ring-1 ring-inset focus-within:ring-2">
-				<SearchIcon aria-hidden className="text-muted-foreground/70 size-3.5 shrink-0" />
-				<input
+		<div className="flex shrink-0 flex-col gap-2 px-3.5 pt-2.5" data-qa-id="swarm-board-search">
+			<InputGroup>
+				<InputGroupAddon align="inline-start">
+					<SearchIcon aria-hidden />
+				</InputGroupAddon>
+				<InputGroupInput
 					ref={input}
 					type="search"
-					className="placeholder:text-muted-foreground/70 min-w-0 flex-1 bg-transparent outline-none [&::-webkit-search-cancel-button]:hidden"
+					className="[&::-webkit-search-cancel-button]:hidden"
 					placeholder="Search posts, agents, #refs"
 					aria-label="Search the board"
 					value={filter.query}
@@ -61,45 +70,49 @@ export function BoardSearch({
 					}}
 					data-qa-id="swarm-board-search-input"
 				/>
-				{filter.query ? (
-					<Button
-						size="icon-xs"
-						variant="ghost"
-						aria-label="Clear search"
-						onClick={() => onChange({ ...filter, query: "" })}
-					>
-						<XIcon />
-					</Button>
-				) : (
-					<kbd className="text-muted-foreground/70 font-sans text-xs">⌘F</kbd>
-				)}
-			</label>
-			<div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Show">
+				<InputGroupAddon align="inline-end">
+					{filter.query ? (
+						<InputGroupButton
+							size="icon-xs"
+							variant="ghost"
+							aria-label="Clear search"
+							onClick={() => onChange({ ...filter, query: "" })}
+						>
+							<XIcon />
+						</InputGroupButton>
+					) : (
+						<Kbd>⌘F</Kbd>
+					)}
+				</InputGroupAddon>
+			</InputGroup>
+			<ToggleGroup
+				variant="outline"
+				size="sm"
+				spacing={1.5}
+				className="flex-wrap"
+				aria-label="Show"
+				value={[filter.chip]}
+				onValueChange={(values) => {
+					const next = values[0] as BoardChip | undefined;
+					if (next) onChange({ ...filter, chip: next });
+				}}
+			>
 				{(Object.keys(CHIP_LABELS) as BoardChip[]).map((chip) => {
-					const selected = filter.chip === chip;
 					const count = counts[chip];
 					return (
-						<button
+						<ToggleGroupItem
 							key={chip}
-							type="button"
-							role="radio"
-							aria-checked={selected}
-							className={cn(
-								"rounded-full px-[9px] py-[3px] text-xs leading-4 transition-colors",
-								selected
-									? "bg-foreground text-background font-medium"
-									: "bg-foreground/[0.07] text-foreground hover:bg-foreground/12",
-							)}
-							onClick={() => onChange({ ...filter, chip })}
+							value={chip}
+							className="h-6 rounded-full px-2.5 text-xs"
 							data-qa-id="swarm-board-chip"
 							data-chip={chip}
 						>
 							{CHIP_LABELS[chip]}
 							{count ? ` · ${count}` : ""}
-						</button>
+						</ToggleGroupItem>
 					);
 				})}
-			</div>
+			</ToggleGroup>
 		</div>
 	);
 }

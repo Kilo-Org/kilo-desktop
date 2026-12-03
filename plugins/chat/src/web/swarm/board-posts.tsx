@@ -1,32 +1,39 @@
 import {
-	ArrowRightIcon,
-	CheckIcon,
-	ChevronDownIcon,
-	ChevronRightIcon,
+	ArrowUpRightIcon,
 	CircleAlertIcon,
-	CornerDownRightIcon,
+	CircleCheckIcon,
 	OctagonXIcon,
-	SquareIcon,
+	PauseIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 
-import type { BoardMessage } from "@kilo-desktop/plugin-core/contracts";
+import { BOARD_EVERYONE, type BoardMessage } from "@kilo-desktop/plugin-core/contracts";
+import {
+	Alert,
+	AlertAction,
+	AlertDescription,
+	AlertTitle,
+} from "@kilo-desktop/ui/components/alert";
+import { Badge } from "@kilo-desktop/ui/components/badge";
+import { Bubble, BubbleContent } from "@kilo-desktop/ui/components/bubble";
 import { Button } from "@kilo-desktop/ui/components/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@kilo-desktop/ui/components/card";
 import { MarkdownContent } from "@kilo-desktop/ui/components/markdown-content";
-import { cn } from "@kilo-desktop/ui/lib/utils";
+import { Marker, MarkerContent, MarkerIcon } from "@kilo-desktop/ui/components/marker";
+import {
+	Message,
+	MessageAvatar,
+	MessageContent,
+	MessageHeader,
+} from "@kilo-desktop/ui/components/message";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import type { MarkdownRendererExtension } from "@kilo-desktop/ui/lib/markdown-extension";
+import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { highlightExtension } from "./remark-highlight";
 import { AgentAvatar } from "./swarm-parts";
 import type { TeamMember } from "./swarm-team";
-import { clockTime, duration, postTime } from "./swarm-time";
-
-/** Posts longer than this start folded (all but the newest), so the board scans. */
-const LONG_POST_CHARS = 480;
-const LONG_POST_LINES = 8;
-
-export const isLong = (body: string) =>
-	body.length > LONG_POST_CHARS || body.split("\n").length > LONG_POST_LINES;
+import { clockTime } from "./swarm-time";
 
 /** A post's first line of text, without markdown marks. */
 export function preview(body: string): string {
@@ -48,252 +55,296 @@ export function blockingTag(type: BoardMessage["type"]): string | undefined {
 	return undefined;
 }
 
-/** What every post on the board shares: how agents are shown, the clock, and the board's numbers. */
-export interface PostContext {
-	readonly nameOf: (id: string, label?: string) => string;
-	readonly colorOf: (id: string) => string;
-	readonly now: number;
-	/** Each loaded post's `#n`. */
-	readonly numbers: ReadonlyMap<string, number>;
-	/** The search, highlighted in bodies. */
-	readonly query: string;
-	/** Markdown extensions for bodies (file links, `#n` chips). */
-	readonly extensions: readonly MarkdownRendererExtension[];
-	/** The team member who sent a post, for its Stop / Done control. */
-	readonly memberOf: (from: string) => TeamMember | undefined;
-	readonly onOpenSender: (from: string) => void;
-	readonly canOpenSender: (from: string) => boolean;
-	readonly onStop: (member: TeamMember) => void;
-	readonly onJump: (messageId: string) => void;
+const MARKDOWN_BLOCK_START = /^\s*(?:#{1,6}\s|>\s|[-*+]\s|\d+\.\s|```|~~~|\|)/;
+
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function bodyStartsWithMention(body: string, name: string): boolean {
+	return new RegExp(`^\\s*@${escapeRegex(name)}(?=$|[^\\w-])`, "i").test(body);
 }
 
-/** The control on the right of a post: stop its sender while it works, or say it's done. */
-function SenderControl({ member, onStop }: { member: TeamMember; onStop: PostContext["onStop"] }) {
-	if (member.state === "done") {
-		return (
-			<span
-				className="text-muted-foreground flex items-center gap-1 text-xs"
-				data-qa-id="swarm-board-message-done"
-			>
-				<CheckIcon aria-hidden className="size-3" /> Done
-			</span>
-		);
-	}
-	if (!member.jobId) return null;
-	return (
-		<Button
-			size="icon-xs"
-			variant="ghost"
-			className="text-muted-foreground"
-			aria-label={`Stop ${member.title}`}
-			title={`Stop ${member.title}`}
-			onClick={() => onStop(member)}
-			data-qa-id="swarm-board-message-stop"
-		>
-			<SquareIcon className="fill-current" />
-		</Button>
-	);
-}
-
-/** Sender → recipient, an avatar, and the post's number and time: one post as a chat message. */
+/**
+ * One board message styled as a Paper v3 conversation bubble:
+ * - Main agent messages sit right-aligned with no avatar (`Message align="end"` + `Bubble variant="secondary"`).
+ * - Worker messages sit left-aligned with their monster avatar (`Message align="start"` + `Bubble variant="muted"`).
+ * - Replies show an inline quoted preview inside the bubble; direct recipients render as coloured `@mentions`.
+ * - Exact clock time appears in a Tooltip on hover rather than cluttering every header.
+ */
 export function BoardPost({
 	message,
-	context,
-	folded,
-	onToggle,
-	foldable,
-	isNew,
+	isMain,
+	fromName,
+	toName,
+	directRecipient,
+	toTextClassName,
+	color,
+	senderDone,
+	replyTarget,
+	replyTargetSender,
+	replyTargetNumber,
+	query,
+	unread,
+	onJump,
+	onJumpNumber,
+	onOpenAgent,
+	markdownExtensions,
 }: {
 	readonly message: BoardMessage;
-	readonly context: PostContext;
-	readonly folded: boolean;
-	readonly onToggle: () => void;
-	readonly foldable: boolean;
-	readonly isNew: boolean;
+	readonly isMain: boolean;
+	readonly fromName: string;
+	readonly toName: string;
+	/** True when addressing a specific worker or the user (not broadcast or coordinator). */
+	readonly directRecipient: boolean;
+	readonly toTextClassName: string;
+	readonly color: string;
+	readonly senderDone: boolean;
+	readonly replyTarget?: BoardMessage | undefined;
+	readonly replyTargetSender?: string | undefined;
+	readonly replyTargetNumber?: number | undefined;
+	readonly query: string;
+	readonly unread: boolean;
+	readonly onJump: (messageId: string) => void;
+	readonly onJumpNumber: (number: number) => void;
+	readonly onOpenAgent?: ((chatId: string) => void) | undefined;
+	readonly markdownExtensions?: readonly MarkdownRendererExtension[] | undefined;
 }) {
-	const color = context.colorOf(message.from);
-	const name = context.nameOf(message.from, message.fromLabel);
-	const toEveryone = message.to === "ALL";
-	const recipient = toEveryone ? "everyone" : context.nameOf(message.to, message.toLabel);
-	const number = context.numbers.get(message.id);
-	const replyNumber = message.replyTo ? context.numbers.get(message.replyTo) : undefined;
-	const tag = blockingTag(message.type);
-	const member = context.memberOf(message.from);
-	const query = context.query.trim().toLowerCase();
-	const searchMatch = query !== "" && message.body.toLowerCase().includes(query);
-	const showPreview = folded && !searchMatch;
-	const highlight = highlightExtension(context.query);
-	const extensions = highlight ? [...context.extensions, highlight] : context.extensions;
-	const canOpen = context.canOpenSender(message.from);
+	const blocking = blockingTag(message.type);
+	const showDirectMention =
+		directRecipient && !message.replyTo && !bodyStartsWithMention(message.body, toName);
+	const canInlineMention = showDirectMention && !MARKDOWN_BLOCK_START.test(message.body);
+	const markdownBody = canInlineMention ? `@${toName} ${message.body}` : message.body;
+
+	const highlight = highlightExtension(query);
+	const allExtensions = [...(markdownExtensions ?? []), ...(highlight ? [highlight] : [])];
+
+	const openPostRef = (target: EventTarget | null) => {
+		if (!(target instanceof HTMLElement)) return false;
+		const chip = target.closest<HTMLElement>("[data-post-ref]");
+		if (!chip?.dataset.postRef) return false;
+		onJumpNumber(Number(chip.dataset.postRef));
+		return true;
+	};
+	const onBodyClick = (event: MouseEvent) => {
+		if (openPostRef(event.target)) event.preventDefault();
+	};
+	const onBodyKeyDown = (event: KeyboardEvent) => {
+		if ((event.key === "Enter" || event.key === " ") && openPostRef(event.target)) {
+			event.preventDefault();
+		}
+	};
+
+	const exactTime = clockTime(message.timestamp);
+	const [timeOpen, setTimeOpen] = useState(false);
+
+	useEffect(() => {
+		if (!timeOpen) return;
+		const hide = () => setTimeOpen(false);
+		window.addEventListener("scroll", hide, { capture: true, passive: true });
+		return () => window.removeEventListener("scroll", hide, { capture: true });
+	}, [timeOpen]);
+
 	return (
 		<li
-			className="group/post flex scroll-mt-4 gap-3 rounded-md"
 			tabIndex={-1}
+			className="group/post focus-visible:ring-ring rounded-xl outline-none focus-visible:ring-2"
 			data-qa-id="swarm-board-message"
-			data-type={message.type}
 			data-message-id={message.id}
-			data-new={isNew || undefined}
+			data-type={message.type}
+			data-from={isMain ? "main" : "worker"}
+			data-recipient={message.to === BOARD_EVERYONE ? "everyone" : toName}
+			data-new={unread || undefined}
 		>
-			<AgentAvatar
-				name={name}
-				color={color}
-				done={
-					!!member &&
-					!member.main &&
-					["done", "cancelled", "stopped", "failed"].includes(member.state)
-				}
-			/>
-			<div className={cn("flex min-w-0 flex-1 flex-col", tag ? "gap-1.5" : "gap-1")}>
-				<div className="flex min-h-4 min-w-0 items-center gap-1.5 text-[13px] leading-4">
-					{canOpen ? (
-						<button
-							type="button"
-							className="truncate font-semibold hover:underline"
-							onClick={() => context.onOpenSender(message.from)}
-							title={`Open ${name}`}
-							data-qa-id="swarm-board-message-sender"
-						>
-							{name}
-						</button>
-					) : (
-						<span className="truncate font-semibold" data-qa-id="swarm-board-message-sender">
-							{name}
-						</span>
-					)}
-					<span aria-hidden className="text-muted-foreground/80 shrink-0">
-						→
-					</span>
-					<span
-						className="text-muted-foreground/80 -ms-0.5 truncate"
-						data-qa-id="swarm-board-message-recipient"
-					>
-						{recipient}
-					</span>
-					{tag ? (
-						<span
-							className={cn(
-								"ms-1 flex shrink-0 items-center gap-1 rounded-full px-[7px] py-px text-xs leading-4",
-								message.type === "VETO"
-									? "bg-destructive/12 text-destructive"
-									: "bg-foreground/8 text-foreground",
-							)}
-							data-qa-id="swarm-board-message-tag"
-						>
-							{message.type === "VETO" ? (
-								<OctagonXIcon aria-hidden className="size-2.5" />
-							) : (
-								<svg aria-hidden viewBox="0 0 24 24" className="size-2.5 fill-current">
-									<rect x="6" y="5" width="4" height="14" rx="1" />
-									<rect x="14" y="5" width="4" height="14" rx="1" />
-								</svg>
-							)}
-							{tag}
-						</span>
-					) : null}
-					<span className="ms-auto flex shrink-0 items-center gap-1 ps-2">
-						<span className="text-muted-foreground/80 text-xs tabular-nums">
-							{number !== undefined ? `#${number} · ` : ""}
-							<time
-								dateTime={new Date(message.timestamp).toISOString()}
-								title={new Date(message.timestamp).toLocaleString()}
-							>
-								{postTime(message.timestamp, context.now)}
-							</time>
-						</span>
-						{member && !member.main ? (
-							<SenderControl member={member} onStop={context.onStop} />
-						) : null}
-						{foldable ? (
+			<Message align={isMain ? "end" : "start"} className={isMain ? "pl-8" : "gap-2 pr-6"}>
+				{!isMain ? (
+					<MessageAvatar className="min-w-0 self-start overflow-visible bg-transparent">
+						{onOpenAgent ? (
 							<Button
-								size="icon-xs"
 								variant="ghost"
-								className="text-muted-foreground"
-								aria-label={showPreview ? "Expand post" : "Collapse post"}
-								aria-expanded={!showPreview}
-								disabled={searchMatch}
-								onClick={onToggle}
-								data-qa-id="swarm-board-message-toggle"
+								size="icon-xs"
+								className="size-6.5 rounded-full p-0 hover:bg-transparent"
+								aria-label={`Open ${fromName}`}
+								onClick={() => onOpenAgent(message.from)}
 							>
-								{showPreview ? <ChevronRightIcon /> : <ChevronDownIcon />}
+								<AgentAvatar name={fromName} color={color} done={senderDone} />
 							</Button>
-						) : null}
-					</span>
-				</div>
-				{replyNumber !== undefined ? (
-					<button
-						type="button"
-						className="text-muted-foreground hover:text-foreground flex w-fit items-center gap-1 text-xs"
-						onClick={() => context.onJump(message.replyTo!)}
-						data-qa-id="swarm-board-message-reply"
+						) : (
+							<AgentAvatar name={fromName} color={color} done={senderDone} />
+						)}
+					</MessageAvatar>
+				) : null}
+
+				<MessageContent className="gap-1">
+					<MessageHeader
+						className={cn(
+							"gap-1.5 px-0 text-xs font-semibold text-foreground",
+							isMain && "justify-end",
+						)}
 					>
-						<CornerDownRightIcon aria-hidden className="size-3" />
-						Reply to #{replyNumber}
-					</button>
-				) : null}
-				<div
-					className={cn(
-						"min-w-0",
-						tag &&
-							"ps-3 shadow-[inset_2px_0_0_color-mix(in_srgb,var(--foreground)_35%,transparent)]",
-					)}
-				>
-					{showPreview ? (
-						<button
-							type="button"
-							className="text-muted-foreground hover:text-foreground block w-full truncate text-start text-sm leading-[21px]"
-							onClick={onToggle}
-							data-qa-id="swarm-board-message-preview"
+						{onOpenAgent ? (
+							<Button
+								variant="ghost"
+								size="xs"
+								className="text-foreground h-auto px-0 text-xs font-semibold hover:bg-transparent hover:underline"
+								onClick={() => onOpenAgent(message.from)}
+								data-qa-id="swarm-board-message-sender"
+							>
+								{fromName}
+							</Button>
+						) : (
+							<span className="truncate" data-qa-id="swarm-board-message-sender">
+								{fromName}
+							</span>
+						)}
+
+						{blocking ? (
+							<Badge
+								variant={message.type === "VETO" ? "destructive" : "secondary"}
+								className="h-4.5 gap-1 px-1.5 text-[11px] font-normal"
+								data-qa-id="swarm-board-message-tag"
+							>
+								{message.type === "VETO" ? (
+									<OctagonXIcon data-icon="inline-start" />
+								) : (
+									<PauseIcon data-icon="inline-start" className="fill-current" />
+								)}
+								{blocking}
+							</Badge>
+						) : null}
+					</MessageHeader>
+
+					<Tooltip open={timeOpen} onOpenChange={setTimeOpen}>
+						<TooltipTrigger
+							render={
+								<Bubble
+									variant={isMain ? "secondary" : "muted"}
+									align={isMain ? "end" : "start"}
+									className="max-w-full"
+								/>
+							}
 						>
-							{preview(message.body)}
-						</button>
-					) : (
-						<MarkdownContent
-							text={message.body}
-							extensions={extensions}
-							className="text-foreground/85 [&_:not(pre)>code]:text-foreground min-w-0 text-sm leading-[21px] wrap-break-word [&_:not(pre)>code]:bg-transparent [&_:not(pre)>code]:p-0 [&_:not(pre)>code]:text-xs"
-						/>
-					)}
-				</div>
-				{!showPreview ? (
-					<span aria-hidden className="h-px" data-read-message-id={message.id} />
-				) : null}
-			</div>
+							<BubbleContent
+								className={cn(
+									"flex flex-col gap-1.5 rounded-2xl px-2.5 py-2 text-[13.5px] leading-5",
+									isMain ? "rounded-tr-xs" : "rounded-tl-xs",
+								)}
+							>
+								{message.replyTo ? (
+									<ReplyQuote
+										target={replyTarget}
+										senderName={replyTargetSender}
+										targetNumber={replyTargetNumber}
+										onJump={onJump}
+									/>
+								) : null}
+
+								<div
+									className="flex flex-col gap-1"
+									onClick={onBodyClick}
+									onKeyDown={onBodyKeyDown}
+								>
+									{showDirectMention && !canInlineMention ? (
+										<span
+											className={cn("text-[13.5px] leading-5 font-medium", toTextClassName)}
+											data-qa-id="swarm-board-mention"
+										>
+											@{toName}
+										</span>
+									) : null}
+									<MarkdownContent
+										text={markdownBody}
+										className={cn(
+											"text-[13.5px] leading-5",
+											isMain ? "text-secondary-foreground" : "text-foreground/90",
+											"[&_:not(pre)>code]:bg-transparent [&_:not(pre)>code]:p-0 [&_:not(pre)>code]:text-xs [&_:not(pre)>code]:text-foreground",
+										)}
+										{...(allExtensions.length ? { extensions: allExtensions } : {})}
+									/>
+									<span aria-hidden className="block h-px" data-read-message-id={message.id} />
+								</div>
+							</BubbleContent>
+						</TooltipTrigger>
+						<TooltipContent side={isMain ? "left" : "right"} align="start">
+							{exactTime}
+						</TooltipContent>
+					</Tooltip>
+				</MessageContent>
+			</Message>
 		</li>
 	);
 }
 
-/** Something waiting on the person, in the feed where it happened: a question or a permission prompt. */
+function ReplyQuote({
+	target,
+	senderName,
+	targetNumber,
+	onJump,
+}: {
+	readonly target?: BoardMessage | undefined;
+	readonly senderName?: string | undefined;
+	readonly targetNumber?: number | undefined;
+	readonly onJump: (messageId: string) => void;
+}) {
+	if (!target) {
+		return (
+			<div
+				className="border-border/80 text-muted-foreground border-l-2 py-0.5 ps-2 text-xs"
+				data-qa-id="swarm-board-message-reply"
+			>
+				{targetNumber ? `Reply to #${targetNumber}` : "Reply"}
+			</div>
+		);
+	}
+	return (
+		<Button
+			variant="ghost"
+			size="xs"
+			className="border-border/80 h-auto w-full justify-start gap-1.5 rounded-none border-l-2 py-0.5 ps-2 pe-0 text-xs font-normal hover:bg-transparent"
+			onClick={() => onJump(target.id)}
+			data-qa-id="swarm-board-message-reply"
+		>
+			<span className="text-muted-foreground shrink-0">{senderName}</span>{" "}
+			<span className="text-muted-foreground/70 min-w-0 truncate">{preview(target.body)}</span>
+		</Button>
+	);
+}
+
+/** A question or permission prompt from an agent, rendered in a shadcn Card docked at the bottom. */
 export function NeedsYouItem({
 	member,
 	color,
 	children,
 }: {
-	readonly member: { readonly title: string; readonly main: boolean };
+	readonly member: Pick<TeamMember, "title" | "main">;
 	readonly color: string;
 	readonly children: ReactNode;
 }) {
 	const name = member.main ? "Main agent" : member.title;
 	return (
-		<li className="flex gap-3" data-qa-id="swarm-board-needs-you">
-			<div className="pt-0.5">
-				<span className="ring-foreground ring-offset-pane flex rounded-full ring-2 ring-offset-2">
-					<AgentAvatar name={name} color={color} />
-				</span>
-			</div>
-			<div className="flex min-w-0 flex-1 flex-col gap-2">
-				<div className="flex min-w-0 items-center gap-1.5 text-sm">
-					<span className="truncate font-medium">{name}</span>
-					<ArrowRightIcon aria-hidden className="text-muted-foreground size-3 shrink-0" />
-					<span className="font-medium">you</span>
-					<span className="text-muted-foreground ms-auto text-xs">waiting</span>
-				</div>
-				{children}
-			</div>
+		<Card size="sm" data-qa-id="swarm-board-needs-you">
+			<CardHeader className="flex flex-row items-center gap-2 pb-1">
+				<AgentAvatar name={name} color={color} size="sm" status="needs-you" />
+				<CardTitle className="text-xs font-semibold">{name}</CardTitle>
+				<Badge variant="secondary" className="ms-auto">
+					Needs action
+				</Badge>
+			</CardHeader>
+			<CardContent>{children}</CardContent>
+		</Card>
+	);
+}
+
+/** Centered time divider shown at conversation start and after a 10+ minute gap. */
+export function TimeDivider({ label }: { readonly label: string }) {
+	return (
+		<li data-qa-id="swarm-board-time-divider">
+			<Marker variant="separator" className="text-muted-foreground/70 text-[11px]">
+				<MarkerContent>{label}</MarkerContent>
+			</Marker>
 		</li>
 	);
 }
 
-/** A worker that failed, with what's known and the next step. */
+/** Shown when a worker fails so the person sees the error in the feed and can open its pane. */
 export function FailedAgentCard({
 	member,
 	editedFiles,
@@ -305,103 +356,112 @@ export function FailedAgentCard({
 	readonly onOpen: () => void;
 	readonly canOpen: boolean;
 }) {
-	const error = (member.error ?? "It stopped with an error.").trim();
-	const edits =
-		editedFiles.length > 0
-			? ` Its edits to ${editedFiles.slice(0, 2).join(", ")}${editedFiles.length > 2 ? ` and ${editedFiles.length - 2} more` : ""} are saved; the main agent has been told.`
-			: " The main agent has been told.";
 	return (
-		<li
-			className="bg-destructive/[0.06] ring-destructive/25 flex flex-col gap-2.5 rounded-[10px] p-3.5 ring-1 ring-inset"
-			data-qa-id="swarm-board-failed"
-		>
-			<div className="flex items-center gap-2">
-				<CircleAlertIcon aria-hidden className="text-destructive size-3.5 shrink-0" />
-				<span className="text-[13px] leading-4 font-semibold">{member.title} failed</span>
-				<span className="flex-1" />
-				{member.completedAt ? (
-					<span className="text-muted-foreground/80 text-xs tabular-nums">
-						{clockTime(member.completedAt)}
-					</span>
+		<li data-qa-id="swarm-board-failed" data-chat-id={member.chatId}>
+			<Alert variant="destructive">
+				<CircleAlertIcon />
+				<AlertTitle>{member.title} failed</AlertTitle>
+				{member.error || editedFiles.length > 0 ? (
+					<AlertDescription className="flex flex-col gap-1">
+						{member.error ? <span>{member.error}</span> : null}
+						{editedFiles.length > 0 ? (
+							<span className="text-xs opacity-80">
+								Touched {editedFiles.slice(0, 3).join(", ")}
+								{editedFiles.length > 3 ? ` +${editedFiles.length - 3}` : ""}
+							</span>
+						) : null}
+					</AlertDescription>
 				) : null}
-			</div>
-			<p className="text-[13px] leading-[19px]">
-				{/[.!?]$/.test(error) ? error : `${error}.`}
-				{edits}
-			</p>
-			<div className="flex justify-end">
-				<button
-					type="button"
-					className="ring-foreground/16 hover:bg-muted focus-visible:ring-ring rounded-[7px] px-[11px] py-[5px] text-xs leading-4 ring-1 outline-none ring-inset focus-visible:ring-2 disabled:opacity-50"
-					disabled={!canOpen}
-					onClick={onOpen}
-					data-qa-id="swarm-board-failed-open"
-				>
-					Open transcript
-				</button>
-			</div>
+				{canOpen ? (
+					<AlertAction>
+						<Button
+							variant="outline"
+							size="xs"
+							onClick={onOpen}
+							data-qa-id="swarm-board-failed-open"
+						>
+							Open agent
+							<ArrowUpRightIcon data-icon="inline-end" />
+						</Button>
+					</AlertAction>
+				) : null}
+			</Alert>
 		</li>
 	);
 }
 
-/** "Tests is writing…": an agent posting to the board right now. */
-export function WritingIndicator({ name }: { readonly name: string }) {
-	return (
-		<li
-			className="flex items-center gap-2.5 ps-10 text-[13px] leading-4"
-			data-qa-id="swarm-board-writing"
-		>
-			<span aria-hidden className="flex gap-[3px]">
-				{[1, 0.6, 0.3].map((opacity, index) => (
-					<span
-						key={opacity}
-						className="bg-muted-foreground size-[5px] rounded-full motion-safe:animate-pulse"
-						style={{ opacity, animationDelay: `${index * 150}ms` }}
-					/>
-				))}
-			</span>
-			<span className="text-foreground/85">{name}</span>
-			<span className="text-muted-foreground -ms-1">is writing…</span>
-		</li>
-	);
-}
-
-/** The end of the swarm: everyone stopped. */
-export function SwarmDoneMarker({
-	finishedAt,
-	agents,
-	took,
-}: {
-	readonly finishedAt: number | undefined;
-	readonly agents: number;
-	readonly took: number | undefined;
-}) {
-	return (
-		<li
-			className="text-muted-foreground flex items-center gap-2 text-xs"
-			data-qa-id="swarm-board-done"
-		>
-			<span className="bg-border h-px flex-1" />
-			<CheckIcon aria-hidden className="size-3" />
-			Swarm done
-			{finishedAt ? ` · ${clockTime(finishedAt)}` : ""} · {agents}{" "}
-			{agents === 1 ? "agent" : "agents"}
-			{took !== undefined ? ` · ${duration(took)}` : ""}
-			<span className="bg-border h-px flex-1" />
-		</li>
-	);
-}
-
-/** Where the posts the person hasn't seen start. */
+/** Marks where unread posts begin in the feed. */
 export function NewPostsDivider({ count }: { readonly count: number }) {
 	return (
-		<li
-			className="text-muted-foreground flex items-center gap-2.5 text-xs"
-			data-qa-id="swarm-board-new-divider"
-		>
-			<span className="bg-border h-px flex-1" />
-			{count} new since you looked
-			<span className="bg-border h-px flex-1" />
+		<li data-qa-id="swarm-board-new-divider">
+			<Marker variant="separator" className="text-primary-ink text-xs font-medium">
+				<MarkerContent>{count} new since you looked</MarkerContent>
+			</Marker>
+		</li>
+	);
+}
+
+/** Marks the end of the conversation once every agent has stopped. */
+export function SwarmDoneMarker({
+	agents,
+	elapsed,
+}: {
+	readonly agents: number;
+	readonly elapsed?: string | undefined;
+}) {
+	return (
+		<li className="pt-2" data-qa-id="swarm-board-done">
+			<Marker variant="separator" className="text-xs">
+				<MarkerIcon>
+					<CircleCheckIcon />
+				</MarkerIcon>
+				<MarkerContent>
+					<span className="text-foreground font-medium">Swarm done</span> · {agents}{" "}
+					{agents === 1 ? "agent" : "agents"}
+					{elapsed ? ` · ${elapsed}` : ""}
+				</MarkerContent>
+			</Marker>
+		</li>
+	);
+}
+
+/** Shown at the foot of the feed as a typing bubble for a working agent writing to the board. */
+export function WritingIndicator({
+	name,
+	color,
+}: {
+	readonly name: string;
+	readonly color: string;
+}) {
+	return (
+		<li data-qa-id="swarm-board-writing">
+			<Message align="start" className="gap-2 pr-6">
+				<MessageAvatar className="min-w-0 self-start overflow-visible bg-transparent">
+					<AgentAvatar name={name} color={color} />
+				</MessageAvatar>
+				<MessageContent className="gap-1">
+					<MessageHeader className="text-foreground px-0 text-xs font-semibold">
+						{name}
+					</MessageHeader>
+					<Bubble variant="muted" align="start">
+						<BubbleContent className="flex items-center gap-1 rounded-2xl rounded-tl-xs px-3 py-2.5">
+							<span
+								aria-hidden
+								className="bg-muted-foreground size-1.5 rounded-full motion-safe:animate-pulse"
+							/>
+							<span
+								aria-hidden
+								className="bg-muted-foreground/75 size-1.5 rounded-full [animation-delay:150ms] motion-safe:animate-pulse"
+							/>
+							<span
+								aria-hidden
+								className="bg-muted-foreground/50 size-1.5 rounded-full [animation-delay:300ms] motion-safe:animate-pulse"
+							/>
+							<span className="sr-only">{name} is writing</span>
+						</BubbleContent>
+					</Bubble>
+				</MessageContent>
+			</Message>
 		</li>
 	);
 }

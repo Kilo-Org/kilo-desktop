@@ -84,7 +84,7 @@ function fakeWorkSessions(folders: readonly string[]) {
 			definitions: WORK_SESSIONS_DEFINITIONS,
 			entry: {
 				activate: (sdk: PluginSdk) => {
-					provider = sdk.domainObjects.provide(Workspaces, {
+					provider = sdk.domainObjects.provide(Workspaces, () => ({
 						initialState: { workspaces: [], activeId: null, unavailableFolderIds: [] },
 						methods: {
 							update: unused,
@@ -119,7 +119,7 @@ function fakeWorkSessions(folders: readonly string[]) {
 								return folder ? { allowed: true, folder, path: resolved } : { allowed: false };
 							},
 						},
-					});
+					}));
 				},
 			},
 		},
@@ -139,7 +139,7 @@ function fakeShell(toasts: NotificationContent[]) {
 		definitions: SHELL_DEFINITIONS,
 		entry: {
 			activate: (sdk: PluginSdk) => {
-				sdk.domainObjects.provide(Notifications, {
+				sdk.domainObjects.provide(Notifications, () => ({
 					initialState: { notices: {} },
 					methods: {
 						toast: (input) => {
@@ -148,7 +148,7 @@ function fakeShell(toasts: NotificationContent[]) {
 						post: unused,
 						dismiss: unused,
 					},
-				});
+				}));
 			},
 		},
 	};

@@ -1,9 +1,8 @@
 import {
 	definePlugin,
+	environmentReady,
 	mainHost,
 	type DomainObjectHandle,
-	environmentReady,
-	type DomainObjectProvider,
 	type KernelLogger,
 	type KernelPort,
 	type MainHostServices,
@@ -103,9 +102,49 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 				return manager.read(terminalIdentityOf(workSessionId, pane), lines);
 			};
 
-			const terminals: DomainObjectProvider<typeof Terminals> = sdk.domainObjects.provide(
-				Terminals,
-				{
+			let manager!: TerminalManagerLike;
+			const closeTerminal = (identity: TerminalIdentity) =>
+				void manager.close(identity, true).catch((error: unknown) => {
+					sdk.logger.warn("Could not close a terminal.", error);
+				});
+
+			sdk.domainObjects.provide(Terminals, (ctx) => {
+				manager = options.createManager({
+					storageDir: host.storage.dir,
+					environmentReady: () => environmentReady(ctx),
+					resolveCwd: createTerminalCwdResolver(
+						() => ctx.domainObjects.get(Workspaces),
+						options.homeDirectory,
+					),
+					logger: ctx.logger,
+					onSessionExited: (identity, exit) => {
+						const located = locateTerminalPane(panesState(), identity);
+						ctx.emit("exited", {
+							workSessionId: located?.workSessionId ?? identity.sessionId,
+							terminalId: identity.terminalId,
+							...exit,
+						});
+						if (located && panes) {
+							void panes.methods
+								.close({ workSessionId: located.workSessionId, paneId: located.pane.id })
+								.catch(() => closeTerminal(identity));
+						} else closeTerminal(identity);
+					},
+					onLabelChanged: (identity, label) => {
+						const located = locateTerminalPane(panesState(), identity);
+						if (!located || !panes || located.pane.title === label) return;
+						void panes.methods
+							.update({
+								workSessionId: located.workSessionId,
+								paneId: located.pane.id,
+								title: label,
+							})
+							.catch(() => undefined);
+					},
+				});
+				ctx.onDispose(() => manager.dispose());
+
+				return {
 					initialState: {},
 					methods: {
 						list: ({ workSessionId }) => listTerminals(workSessionId),
@@ -123,90 +162,50 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 							);
 						},
 					},
-				},
-			);
-
-			const closeTerminal = (identity: TerminalIdentity) =>
-				void manager.close(identity, true).catch((error: unknown) => {
-					sdk.logger.warn("Could not close a terminal.", error);
-				});
-
-			const manager = options.createManager({
-				storageDir: host.storage.dir,
-				environmentReady: () => environmentReady(sdk),
-				resolveCwd: createTerminalCwdResolver(
-					() => sdk.domainObjects.get(Workspaces),
-					options.homeDirectory,
-				),
-				logger: sdk.logger,
-				onSessionExited: (identity, exit) => {
-					const located = locateTerminalPane(panesState(), identity);
-					terminals.emit("exited", {
-						workSessionId: located?.workSessionId ?? identity.sessionId,
-						terminalId: identity.terminalId,
-						...exit,
-					});
-					if (located && panes) {
-						void panes.methods
-							.close({ workSessionId: located.workSessionId, paneId: located.pane.id })
-							.catch(() => closeTerminal(identity));
-					} else closeTerminal(identity);
-				},
-				onLabelChanged: (identity, label) => {
-					const located = locateTerminalPane(panesState(), identity);
-					if (!located || !panes || located.pane.title === label) return;
-					void panes.methods
-						.update({
-							workSessionId: located.workSessionId,
-							paneId: located.pane.id,
-							title: label,
-						})
-						.catch(() => undefined);
-				},
-			});
-			sdk.onDispose(() => manager.dispose());
-
-			sdk.onDispose(
-				sdk.domainObjects.track(Panes, {
-					added: (handle) => {
-						panes = handle;
-						known.remember(handle.getState());
-						const stopState = handle.subscribe((state) => known.remember(state));
-						const stopClosed = handle.on("closed", ({ workSessionId, pane }) => {
-							if (pane.kind !== TERMINAL_PANE_KIND) return;
-							known.forget(workSessionId, pane.id);
-							closeTerminal(terminalIdentityOf(workSessionId, pane));
+					start() {
+						ctx.domainObjects.track(Panes, {
+							added: (handle) => {
+								panes = handle;
+								known.remember(handle.getState());
+								const stopState = handle.subscribe((state) => known.remember(state));
+								const stopClosed = handle.on("closed", ({ workSessionId, pane }) => {
+									if (pane.kind !== TERMINAL_PANE_KIND) return;
+									known.forget(workSessionId, pane.id);
+									closeTerminal(terminalIdentityOf(workSessionId, pane));
+								});
+								ctx.onDispose(() => {
+									stopState();
+									stopClosed();
+								});
+							},
+							removed: () => {
+								panes = null;
+							},
 						});
-						sdk.onDispose(() => {
-							stopState();
-							stopClosed();
-						});
-					},
-					removed: () => {
-						panes = null;
-					},
-				}),
-			);
-			sdk.onDispose(
-				sdk.domainObjects.track(WorkSessions, {
-					added: (handle) => {
-						sdk.onDispose(
-							handle.on("deleted", ({ workSession }) => {
-								const identities = new Map(
-									[
-										...known.takeWorkSession(workSession.id),
-										...terminalPanesOf(panesState(), workSession.id).map((pane) =>
-											terminalIdentityOf(workSession.id, pane),
-										),
-									].map((identity) => [`${identity.sessionId}\0${identity.terminalId}`, identity]),
+						ctx.domainObjects.track(WorkSessions, {
+							added: (handle) => {
+								ctx.onDispose(
+									handle.on("deleted", ({ workSession }) => {
+										const identities = new Map(
+											[
+												...known.takeWorkSession(workSession.id),
+												...terminalPanesOf(panesState(), workSession.id).map((pane) =>
+													terminalIdentityOf(workSession.id, pane),
+												),
+											].map((identity) => [
+												`${identity.sessionId}\0${identity.terminalId}`,
+												identity,
+											]),
+										);
+										for (const identity of identities.values()) closeTerminal(identity);
+									}),
 								);
-								for (const identity of identities.values()) closeTerminal(identity);
-							}),
-						);
+							},
+							removed: () => {},
+						});
 					},
-					removed: () => {},
-				}),
-			);
+				};
+			});
 
 			implementTerminalTools(sdk, {
 				panes: () => panes,

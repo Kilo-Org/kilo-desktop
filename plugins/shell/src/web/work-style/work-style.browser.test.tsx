@@ -50,7 +50,7 @@ function fakeCore(options: BootOptions) {
 			if (options.withoutWorkStyle) return;
 			const workStyle: DomainObjectProvider<typeof KiloWorkStyle> = sdk.domainObjects.provide(
 				KiloWorkStyle,
-				{
+				() => ({
 					initialState: { style: null },
 					methods: {
 						conflicts: () => ({ keys: options.conflicts ?? [] }),
@@ -61,7 +61,7 @@ function fakeCore(options: BootOptions) {
 							workStyle.setState({ style });
 						},
 					},
-				},
+				}),
 			);
 		},
 	});
@@ -122,10 +122,10 @@ async function openWorkStyleStep(options: BootOptions = {}) {
 		],
 		{ host: { desktop: true } },
 	);
-	host.main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	host.main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "stable" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 	const next = vi.fn();
 	const slot = host.renderSlot(
 		OnboardingStep,

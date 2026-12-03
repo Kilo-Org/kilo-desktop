@@ -9,6 +9,10 @@ export const environmentsData = {
 		"Settings should list Conda Environments; package:e2e must force the `environments-feature` flag on",
 	/** Seeded on disk in the worker's conda sandbox before the app starts. */
 	seededEnvName: "e2e-seeded",
+	/** A reserved conda name, checked by the real main-process prefix check. */
+	reservedEnvName: "base",
+	/** Never created: a free name is all the prefix check needs to unlock Create. */
+	freeEnvName: "e2e-ready",
 	/**
 	 * One budget for the whole load: Kilo sign-in (up to 120s on a cold CI Kilo server) plus the
 	 * bridge's cold start (the panel waits out 120s before it offers a retry), with margin. Stays

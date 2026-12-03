@@ -163,7 +163,7 @@ function shellStandIn(openSettings: (section: string | undefined) => void): Plug
 		definitions: SHELL_DEFINITIONS,
 		entry: definePlugin({
 			activate(sdk) {
-				sdk.domainObjects.provide(Navigation, {
+				sdk.domainObjects.provide(Navigation, () => ({
 					initialState: { windows: {} },
 					methods: {
 						navigate: unused,
@@ -172,7 +172,7 @@ function shellStandIn(openSettings: (section: string | undefined) => void): Plug
 						openDialog: unused,
 						reportLocation: unused,
 					},
-				});
+				}));
 			},
 		}),
 	};

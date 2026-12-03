@@ -16,7 +16,11 @@ async function createCondaSandbox(): Promise<CondaSandbox> {
 	const seededMeta = path.join(envsDir, environmentsData.seededEnvName, "conda-meta");
 	await mkdir(seededMeta, { recursive: true });
 	await writeFile(path.join(seededMeta, "history"), "");
-	return { envsDir, pkgsDir: path.join(root, "pkgs") };
+	// Keep a real create hermetic: no network and no default packages, so an
+	// environment with no requested packages needs no repodata.
+	const condarcPath = path.join(root, "condarc");
+	await writeFile(condarcPath, "offline: true\ncreate_default_packages: []\n");
+	return { envsDir, pkgsDir: path.join(root, "pkgs"), condarcPath };
 }
 
 export const test = settingsTest.extend<
@@ -40,6 +44,7 @@ export const test = settingsTest.extend<
 				CONDA_ENVS_PATH: condaSandbox.envsDir,
 				CONDA_PKGS_DIRS: condaSandbox.pkgsDir,
 				CONDA_REGISTER_ENVS: "false",
+				CONDARC: condaSandbox.condarcPath,
 			});
 		},
 		{ scope: "worker" },

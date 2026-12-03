@@ -1323,6 +1323,8 @@ function SessionListViewport({
 				</ul>
 			) : null}
 			{children}
+			{/* Fills the rest of the list below the rows: a click there clears the selection. */}
+			<div aria-hidden data-qa-id="session-list-empty-area" className="min-h-8 flex-1" />
 		</div>
 	);
 }

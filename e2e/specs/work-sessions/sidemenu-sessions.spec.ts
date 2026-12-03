@@ -101,7 +101,7 @@ test.describe("Side menu with sessions @packaged", () => {
 
 	// The field takes the focus while it is open, so ending the rename has to
 	// hand it back to the row rather than dropping it on the document.
-	test("gives the focus back to the row when a rename ends", async ({ sessionListPage }) => {
+	test("Verify the focus returns to the row when a rename ends", async ({ sessionListPage }) => {
 		await sessionListPage.startRename(SESSION);
 		await sessionListPage.cancelRename();
 
@@ -110,7 +110,7 @@ test.describe("Side menu with sessions @packaged", () => {
 	});
 
 	// An archived session cannot be pinned, and Restore takes Archive's place.
-	test("offers an archived session Restore, and neither Pin nor Archive", async ({
+	test("Verify an archived session offers Restore, and neither Pin nor Archive", async ({
 		sidemenuPage,
 		sessionListPage,
 	}) => {

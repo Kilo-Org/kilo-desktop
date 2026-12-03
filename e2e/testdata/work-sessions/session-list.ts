@@ -48,6 +48,7 @@ export const sessionListData = {
 		menuRestoreTestId: "session-menu-restore",
 		newSessionPageTestId: "workbench-launcher",
 		selectionHintTestId: "session-list-selection-hint",
+		emptyAreaTestId: "session-list-empty-area",
 		bulkArchiveTestId: "session-bulk-archive",
 		breadcrumbTestId: "session-breadcrumb",
 		searchTestId: "session-list-search",

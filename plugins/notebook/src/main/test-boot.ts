@@ -131,7 +131,7 @@ export async function bootNotebookMain(options: BootOptions = {}) {
 		...(options.logger ? { logger: options.logger } : {}),
 	});
 	kernels.push(main);
-	main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: {
 			choice: true,
 			allowed: options.allowed ?? false,
@@ -139,7 +139,7 @@ export async function bootNotebookMain(options: BootOptions = {}) {
 			environment: "development",
 		},
 		methods: { setChoice: () => undefined },
-	});
+	}));
 	await main.flush();
 	const notebooks = main.kernelSdk.domainObjects.get(Notebooks)!;
 	const panes = () => main.kernelSdk.domainObjects.get(Panes)!;

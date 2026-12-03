@@ -1,0 +1,22 @@
+/* The Tailwind utilities the map's components use, for running it as a local
+   plugin: the app only generates classes its own sources use, and a local
+   plugin isn't one of them. Only utilities are emitted (no preflight, no
+   theme variables), so this sheet adds classes and never restyles the app.
+   Tailwind's defaults are inlined; the design-system tokens below read the
+   app's live theme variables, as apps/web/src/globals.css maps them. */
+@import "tailwindcss/theme.css" theme(reference inline);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "../web";
+@source not "../web/**/*.test.*";
+/* Design-system components the map bundles because the app doesn't share them. */
+@source "../../../../packages/ui/src/components/resizable.tsx";
+
+@theme inline reference {
+	--color-border: var(--border);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--font-mono: var(--font-mono);
+	--radius-md: calc(var(--radius) * 0.8);
+}

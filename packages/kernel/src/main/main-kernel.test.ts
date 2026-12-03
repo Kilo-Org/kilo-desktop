@@ -571,7 +571,7 @@ describe("main kernel — registry hooks", () => {
 				definitions: { domainObjects: [Thing] },
 				entry: {
 					activate: (sdk) =>
-						void sdk.domainObjects.provide(Thing, { initialState: {}, methods: {} }),
+						void sdk.domainObjects.provide(Thing, () => ({ initialState: {}, methods: {} })),
 				},
 			}),
 		]);
@@ -674,10 +674,10 @@ describe("main kernel — host primitives from windows", () => {
 			entry: { activate: () => {} },
 		});
 		const { main, renderer } = await createTestKernelPair({ main: [keeper], renderer: [keeper] });
-		main.kernelSdk.domainObjects.provide(KernelKeychain, {
+		main.kernelSdk.domainObjects.provide(KernelKeychain, () => ({
 			initialState: {},
 			methods: { get: () => "secret", set: () => {}, delete: () => {} },
-		});
+		}));
 		await main.flush();
 
 		await expect(

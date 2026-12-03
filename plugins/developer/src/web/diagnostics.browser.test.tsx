@@ -283,7 +283,7 @@ describe("diagnostics settings — services and logs", () => {
 		const showLogs = vi.fn(() => ({ revealed: true }));
 		const { main } = await openDiagnostics();
 		main.sdkFor("acme.server").extensions.implement(KernelService, "daemon", service);
-		main.kernelSdk.domainObjects.provide(KernelOs, {
+		main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 			initialState: {},
 			methods: {
 				openExternal: () => true,
@@ -291,7 +291,7 @@ describe("diagnostics settings — services and logs", () => {
 				showLogs,
 				logFilePath: () => "/logs/main.log",
 			},
-		});
+		}));
 		await page.getByTestId("diagnostics-tab-services").click();
 		const row = page.getByTestId("diagnostics-service-acme.server/daemon");
 		await expect.element(row.getByText("Agent server")).toBeVisible();

@@ -181,10 +181,12 @@ import { Todos } from "../contracts";
 
 export const todosMainEntry = definePlugin({
 	activate(sdk) {
-		const store = mainHost(sdk).storage.kv({ namespace: "todos", defaults: { items: [] } });
-		sdk.domainObjects.provide(Todos, {
-			initialState: store.snapshot(),
-			methods: {/* … */},
+		sdk.domainObjects.provide(Todos, (ctx) => {
+			const store = mainHost(ctx).storage.kv({ namespace: "todos", defaults: { items: [] } });
+			return {
+				initialState: store.snapshot(),
+				methods: {/* … */},
+			};
 		});
 	},
 	// deactivate() is optional: everything registered through `sdk` is removed for you.

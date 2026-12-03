@@ -2,6 +2,7 @@ import {
 	definePlugin,
 	environmentReady,
 	KernelError,
+	type DomainObjectAccess,
 	type PluginEntry,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
@@ -31,7 +32,7 @@ export interface FilesMainOptions {
  * managed worktrees (rule `folder`, origin's check); fails closed while
  * kilo.work-sessions' workspaces are absent.
  */
-function authorizeFolder(sdk: PluginSdk) {
+function authorizeFolder(sdk: { readonly domainObjects: DomainObjectAccess }) {
 	return async (canonicalWorkspaceDirectory: string): Promise<void> => {
 		const workspaces = sdk.domainObjects.get(Workspaces);
 		if (!workspaces) {
@@ -46,7 +47,9 @@ function authorizeFolder(sdk: PluginSdk) {
 }
 
 /** Titles a file pane any opener created with its file's name (openers set only the object). */
-function nameOpenedFilePanes(sdk: PluginSdk): void {
+function nameOpenedFilePanes(
+	sdk: Pick<PluginSdk, "logger" | "onDispose"> & { readonly domainObjects: DomainObjectAccess },
+): void {
 	let stop: (() => void) | undefined;
 	sdk.onDispose(
 		sdk.domainObjects.track(Panes, {
@@ -77,44 +80,51 @@ export function createFilesMainEntry(options: FilesMainOptions = {}): PluginEntr
 	return definePlugin({
 		activate(sdk) {
 			const editorLauncher = options.editorLauncher ?? new ExternalEditorService();
-			const service = new FilesService({
-				authorize: authorizeFolder(sdk),
-				gitStatus: createGitStatusLookup(
-					() => sdk.extensions.exclusive(Vcs).winner?.implementation,
-					sdk.logger,
-				),
-			});
+			let service!: FilesService;
 
-			sdk.domainObjects.provide(Documents, {
-				initialState: {},
-				methods: {
-					list: ({ workspaceDirectory }) => service.list(workspaceDirectory),
-					listFiles: ({ workspaceDirectory }) => service.listFiles(workspaceDirectory),
-					resolveFileLink: ({ workspaceDirectory, relativePath }) =>
-						service.resolveFileLink(workspaceDirectory, relativePath),
-					existingPaths: async ({ workspaceDirectory, relativePaths }) => ({
-						paths: await service.existingPaths(workspaceDirectory, relativePaths),
-					}),
-					read: ({ workspaceDirectory, relativePath }) =>
-						service.read(workspaceDirectory, relativePath),
-					write: ({ workspaceDirectory, relativePath, contents, expectedRevision, force }) =>
-						service.write(workspaceDirectory, relativePath, contents, expectedRevision, force),
-					gitStatus: async ({ workspaceDirectory }) => {
-						const entries = await service.gitStatus(workspaceDirectory);
-						return entries === null ? null : { entries };
+			sdk.domainObjects.provide(Documents, (ctx) => {
+				service = new FilesService({
+					authorize: authorizeFolder(ctx),
+					gitStatus: createGitStatusLookup(
+						() => ctx.extensions.exclusive(Vcs).winner?.implementation,
+						ctx.logger,
+					),
+				});
+
+				return {
+					initialState: {},
+					methods: {
+						list: ({ workspaceDirectory }) => service.list(workspaceDirectory),
+						listFiles: ({ workspaceDirectory }) => service.listFiles(workspaceDirectory),
+						resolveFileLink: ({ workspaceDirectory, relativePath }) =>
+							service.resolveFileLink(workspaceDirectory, relativePath),
+						existingPaths: async ({ workspaceDirectory, relativePaths }) => ({
+							paths: await service.existingPaths(workspaceDirectory, relativePaths),
+						}),
+						read: ({ workspaceDirectory, relativePath }) =>
+							service.read(workspaceDirectory, relativePath),
+						write: ({ workspaceDirectory, relativePath, contents, expectedRevision, force }) =>
+							service.write(workspaceDirectory, relativePath, contents, expectedRevision, force),
+						gitStatus: async ({ workspaceDirectory }) => {
+							const entries = await service.gitStatus(workspaceDirectory);
+							return entries === null ? null : { entries };
+						},
+						// Editors are found on PATH, so both wait for the complete environment.
+						listExternalEditors: async () => {
+							await environmentReady(ctx);
+							return { editors: [...(await editorLauncher.listAvailable())] };
+						},
+						openExternalEditor: async ({ workspaceDirectory, relativePath, editor }) => {
+							await environmentReady(ctx);
+							const targetPath = await service.resolveFilePath(workspaceDirectory, relativePath);
+							await editorLauncher.open(editor, targetPath);
+							return { opened: true as const };
+						},
 					},
-					// Editors are found on PATH, so both wait for the complete environment.
-					listExternalEditors: async () => {
-						await environmentReady(sdk);
-						return { editors: [...(await editorLauncher.listAvailable())] };
+					start() {
+						nameOpenedFilePanes(ctx);
 					},
-					openExternalEditor: async ({ workspaceDirectory, relativePath, editor }) => {
-						await environmentReady(sdk);
-						const targetPath = await service.resolveFilePath(workspaceDirectory, relativePath);
-						await editorLauncher.open(editor, targetPath);
-						return { opened: true as const };
-					},
-				},
+				};
 			});
 
 			implementOpenTool(sdk, {
@@ -122,7 +132,6 @@ export function createFilesMainEntry(options: FilesMainOptions = {}): PluginEntr
 				existingPaths: (workspaceDirectory, relativePaths) =>
 					service.existingPaths(workspaceDirectory, relativePaths),
 			});
-			nameOpenedFilePanes(sdk);
 		},
 	});
 }

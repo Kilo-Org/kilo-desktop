@@ -57,6 +57,12 @@ the latest download instead. Builds released before the guard can't check, so th
 should ship at least one Stable release after it. The Kilo CLI's own database (chats, sign-in) is
 outside the data folder and not covered.
 
+The scheme is one-way. A missing `data-version.json` counts as version 1 (fresh installs and data
+from builds before the guard), so `DATA_VERSION` never goes down and the file is never deleted or
+reset: either would make builds refuse their own data or skip the guard. Downgrades within one data
+version are unaffected; data is never converted down. A migration checks the data before changing
+it, so running it twice is harmless.
+
 Desktop's Kilo config ownership file (`.kilo-desktop-ownership.json`) follows the same rule. A
 build treats an ownership file with a higher version as read-only and reports changes to its
 entries as errors instead of rewriting it. Released builds (v1.0.0 on) rewrite any other version

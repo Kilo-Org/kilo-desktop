@@ -24,6 +24,12 @@ import path from "node:path";
  * `upgradeDataFolder` writes, so it runs after the single-instance lock.
  * Builds released before this guard can't check, so the first raise should
  * ship at least one Stable release after it.
+ *
+ * A missing record counts as version 1: fresh installs and data from builds
+ * before this guard. The scheme is one-way: `DATA_VERSION` never goes down
+ * (the latest build would refuse its own users' data) and the record is never
+ * deleted (builds would skip the guard and re-run migrations), so a migration
+ * must be safe to run twice.
  */
 
 export const DATA_VERSION = 1;

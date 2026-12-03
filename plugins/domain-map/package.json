@@ -14,8 +14,7 @@
 	"scripts": {
 		"check": "tsc --noEmit -p tsconfig.json",
 		"test": "vitest run",
-		"coverage": "vitest run --coverage",
-		"build:local-plugin": "vite build --config vite.local-plugin.config.ts && cd dist/local-plugin && rm -f ../domain-map-local-plugin.zip && zip -qr ../domain-map-local-plugin.zip ."
+		"coverage": "vitest run --coverage"
 	},
 	"dependencies": {
 		"@kilo-desktop/kernel": "workspace:*",

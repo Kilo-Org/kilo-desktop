@@ -15,7 +15,8 @@ test.describe("Domain Map @smoke", () => {
 			await domainMapPage.open();
 			await domainMapPage.verifyMapDrawn();
 		} finally {
-			await appShellPage.openSettings();
+			await domainMapPage.closeIfOpen();
+			await appShellPage.openSettingsIfClosed();
 			await domainMapPage.setEnabledInSettings(false);
 			await appShellPage.leaveSettings();
 		}

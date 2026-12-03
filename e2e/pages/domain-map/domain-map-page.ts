@@ -5,6 +5,7 @@ import {
 	expectElementToContainText,
 	expectElementToHaveAttribute,
 	getLocatorByTestId,
+	isElementVisible,
 } from "@anaconda/playwright-utils";
 
 /** The Domain Map in the shell's right sidebar (kilo.domain-map). */
@@ -12,6 +13,7 @@ export class DomainMapPage {
 	private readonly railIcon = () =>
 		getLocatorByTestId("right-sidebar-panel-kilo.domain-map/domain-map");
 	private readonly panel = () => getLocatorByTestId("domain-map-panel");
+	private readonly closeButton = () => getLocatorByTestId("right-sidebar-close");
 	private readonly settingsSection = () => getLocatorByTestId("settings-section-domain-map");
 	private readonly visibleToggle = () => getLocatorByTestId("domain-map-visible-toggle");
 
@@ -42,6 +44,13 @@ export class DomainMapPage {
 	async open(): Promise<void> {
 		await click(this.railIcon());
 		await expectElementToBeVisible(this.panel(), "The Domain Map should show in the right sidebar");
+	}
+
+	/** Closes the right-sidebar panel if it is open so it does not crowd Settings. */
+	async closeIfOpen(): Promise<void> {
+		if (!(await isElementVisible(this.closeButton(), { timeout: 0 }))) return;
+		await click(this.closeButton());
+		await expectElementToBeHidden(this.panel(), "The Domain Map panel should close");
 	}
 
 	/** The packaged app has WebGL 2, so the map draws rather than falling back. */

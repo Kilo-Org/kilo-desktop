@@ -184,7 +184,17 @@ describe("packaged production dependencies", () => {
 			),
 		) as Workflow;
 		expect(smoke.jobs.smoke?.permissions).toEqual({ actions: "read", contents: "read" });
-		expect(smoke.jobs.smoke?.steps?.at(-1)?.run).toContain("run release:smoke");
+		const smokeSteps = smoke.jobs.smoke?.steps ?? [];
+		expect(smokeSteps.at(-1)?.run).toContain("run release:smoke");
+		expect(smokeSteps.find((step) => step.id === "candidate")?.run).toContain(
+			'"${RELEASE_ARTIFACT_PIN%%:*}"',
+		);
+		const download = smokeSteps.find((step) => step.uses?.startsWith("actions/download-artifact@"));
+		expect(download?.with?.["artifact-ids"]).toBe("${{ steps.candidate.outputs.id }}");
+		expect(download?.with?.["skip-decompress"]).toBe("true");
+		expect(
+			smokeSteps.some((step) => step.run?.includes("config/install-release-artifact.ts")),
+		).toBe(true);
 		expect(publish).not.toContain("run release:smoke");
 		expect(publish).toContain("target: windows-arm64");
 		expect(publish).toContain("windows-11-vs2026-arm");

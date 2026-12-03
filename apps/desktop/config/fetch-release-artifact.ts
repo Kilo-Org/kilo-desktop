@@ -1,15 +1,75 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createWriteStream } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
+
+export function parseReleaseArtifactPin(pin: string): { id: string; digest: string } {
+	const match = /^(\d+):(?:sha256:)?([a-f0-9]{64})$/.exec(pin);
+	if (!match?.[1] || !match[2]) throw new Error("Expected a release artifact ID and SHA-256.");
+	return { id: match[1], digest: match[2] };
+}
+
+function assertDigest(id: string, expected: string, actual: string): void {
+	if (actual !== expected) {
+		throw new Error(`SHA-256 mismatch for release artifact ${id}.`);
+	}
+}
+
+async function soleArchive(directory: string): Promise<string> {
+	const entries = await readdir(directory, { withFileTypes: true });
+	const files = entries.filter((entry) => entry.isFile());
+	if (files.length !== 1) {
+		throw new Error(
+			`Expected exactly one downloaded release artifact archive; found ${files.length}.`,
+		);
+	}
+	return path.join(directory, files[0]!.name);
+}
+
+async function extractArchive(archive: string, destination: string): Promise<void> {
+	const env = { ...process.env };
+	delete env.GITHUB_TOKEN;
+	if (process.platform === "win32") {
+		await run(
+			"pwsh",
+			[
+				"-NoProfile",
+				"-NonInteractive",
+				"-Command",
+				"Expand-Archive -LiteralPath $env:RELEASE_ZIP -DestinationPath $env:RELEASE_OUT",
+			],
+			{ env: { ...env, RELEASE_ZIP: archive, RELEASE_OUT: destination } },
+		);
+	} else {
+		await run("unzip", ["-q", archive, "-d", destination], { env });
+	}
+}
+
+/**
+ * Verifies an archive downloaded by `actions/download-artifact` against the
+ * publishing job's pin, then extracts it. The GitHub-hosted smoke runners
+ * cannot reach the REST download endpoint (HTTP 403), so they fetch the
+ * archive through the Actions artifact service instead.
+ */
+export async function installReleaseArtifact(
+	pin: string,
+	downloadDirectory: string,
+	destination: string,
+): Promise<void> {
+	const { id, digest } = parseReleaseArtifactPin(pin);
+	const archive = await soleArchive(downloadDirectory);
+	const hash = createHash("sha256");
+	for await (const chunk of createReadStream(archive)) hash.update(chunk);
+	assertDigest(id, digest, hash.digest("hex"));
+	await extractArchive(archive, destination);
+}
 
 export async function fetchReleaseArtifact(
 	pin: string,
@@ -17,9 +77,7 @@ export async function fetchReleaseArtifact(
 	{ repository, token }: { repository: string; token: string },
 	request = fetch,
 ): Promise<void> {
-	const match = /^(\d+):(?:sha256:)?([a-f0-9]{64})$/.exec(pin);
-	if (!match?.[1] || !match[2]) throw new Error("Expected a release artifact ID and SHA-256.");
-	const [, id, expectedDigest] = match;
+	const { id, digest: expectedDigest } = parseReleaseArtifactPin(pin);
 	if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !token) {
 		throw new Error("Downloading a release artifact requires a GitHub repository and token.");
 	}
@@ -68,43 +126,9 @@ export async function fetchReleaseArtifact(
 			}),
 			createWriteStream(archive, { flags: "wx", mode: 0o600 }),
 		);
-		if (hash.digest("hex") !== expectedDigest) {
-			throw new Error(`SHA-256 mismatch for release artifact ${id}.`);
-		}
-		const env = { ...process.env };
-		delete env.GITHUB_TOKEN;
-		if (process.platform === "win32") {
-			await run(
-				"pwsh",
-				[
-					"-NoProfile",
-					"-NonInteractive",
-					"-Command",
-					"Expand-Archive -LiteralPath $env:RELEASE_ZIP -DestinationPath $env:RELEASE_OUT",
-				],
-				{ env: { ...env, RELEASE_ZIP: archive, RELEASE_OUT: destination } },
-			);
-		} else {
-			await run("unzip", ["-q", archive, "-d", destination], { env });
-		}
+		assertDigest(id, expectedDigest, hash.digest("hex"));
+		await extractArchive(archive, destination);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
-}
-
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-	const { RELEASE_ARTIFACT_PIN, RELEASE_ARTIFACT_DESTINATION, GITHUB_REPOSITORY, GITHUB_TOKEN } =
-		process.env;
-	if (
-		!RELEASE_ARTIFACT_PIN ||
-		!RELEASE_ARTIFACT_DESTINATION ||
-		!GITHUB_REPOSITORY ||
-		!GITHUB_TOKEN
-	) {
-		throw new Error("Missing release artifact pin, download destination or GitHub credentials.");
-	}
-	await fetchReleaseArtifact(RELEASE_ARTIFACT_PIN, RELEASE_ARTIFACT_DESTINATION, {
-		repository: GITHUB_REPOSITORY,
-		token: GITHUB_TOKEN,
-	});
 }

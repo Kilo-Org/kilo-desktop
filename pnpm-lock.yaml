@@ -1630,8 +1630,8 @@ importers:
         specifier: 'catalog:'
         version: 1.84.0(@types/react@19.3.3)(react@19.3.1)
       phoria2:
-        specifier: 1.12.0
-        version: 1.12.0
+        specifier: 1.13.0
+        version: 1.13.0
     devDependencies:
       '@kilo-desktop/ui':
         specifier: workspace:*
@@ -8938,8 +8938,8 @@ packages:
     resolution: {integrity: sha512-Ie8UKY9x00MsuR3jO6AzUwzK2Z6MIV3Tf4EDdITiuk8Uaz8K7g0R082WqsqNaSU8DdgkrRvZThzhit83mi/uiw==}
     engines: {node: '>=20'}
 
-  phoria2@1.12.0:
-    resolution: {integrity: sha512-7/tDgpehSQysjMOBfNjPaikgmQh7jUkBi+vkSJg0nVa08I3gJ3sLuqtQNR0paqLuFegdUzX/B0bnWH8gpfa+Cw==}
+  phoria2@1.13.0:
+    resolution: {integrity: sha512-+YjqnBpMH7xkSWRzrvcgjim0Jk7oxAmmpmj5IXnq/vBk8j0KYRWPlNYTht381rbQCREdDrTwSdwcopvago6Y2w==}
 
   picocolors@1.1.1:
     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
@@ -16375,7 +16375,7 @@ snapshots:
 
   pele@1.13.0: {}
 
-  phoria2@1.12.0: {}
+  phoria2@1.13.0: {}
 
   picocolors@1.1.1: {}
 

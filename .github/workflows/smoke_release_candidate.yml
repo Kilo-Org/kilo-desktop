@@ -1,0 +1,41 @@
+name: Smoke-test a pinned release candidate
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        type: string
+        required: true
+      release_track:
+        type: string
+        required: true
+      artifact_pin:
+        type: string
+        required: true
+
+jobs:
+  smoke:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    env:
+      RELEASE_TRACK: ${{ inputs.release_track }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node-pnpm
+        with:
+          pnpm-cache: "false"
+      - name: Install smoke-test dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter '@kilo-desktop/desktop...'
+      - name: Download and verify the pinned candidate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_ARTIFACT_PIN: ${{ inputs.artifact_pin }}
+          RELEASE_ARTIFACT_DESTINATION: ${{ github.workspace }}/apps/desktop/out
+        run: pnpm --filter @kilo-desktop/desktop exec tsx config/fetch-release-artifact.ts
+      - name: Smoke-test updater payload
+        run: pnpm --filter @kilo-desktop/desktop run release:smoke

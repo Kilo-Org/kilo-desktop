@@ -5,9 +5,9 @@
 | Field            | Value                                                                                      |
 | ---------------- | ------------------------------------------------------------------------------------------ |
 | Audience         | Customer security reviewers, technical due-diligence teams, and readers of the source code |
-| Document version | 1.4                                                                                        |
+| Document version | 1.5                                                                                        |
 | Document owner   | Kilo engineering                                                                           |
-| Codebase version | General review: 0195dc5b (2026-11-10); notebook helper update: 2026-11-13                  |
+| Codebase version | General review: 0195dc5b (2026-11-10); release credential update: 2026-12-02               |
 | Review cadence   | Quarterly, and before material trust-boundary, data-flow, or distribution changes          |
 
 ## Version history
@@ -19,6 +19,7 @@
 | 1.2     | 2026-11-09 | Targeted update: frames in application windows have no peer-to-peer (WebRTC) networking or application bridge, and agent-generated pages stay in the frame they were delivered to. |
 | 1.3     | 2026-11-10 | Feature flags: a signed-in Anaconda account's identifier and email join feature-flag evaluation as a linked account.                                                               |
 | 1.4     | 2026-11-13 | Clarified notebook daemon identity verification while moving the embedded runtime to its stable release channel.                                                                   |
+| 1.5     | 2026-12-02 | Documented the workload identity option for release signing credentials and source-map uploads.                                                                                    |
 
 ## Maintainer agent update prompt
 
@@ -186,6 +187,8 @@ flowchart TB
 | Credentials                         | Kilo account, model-provider, and Anaconda credentials; helper credentials                 | Kilo sign-in performed by the CLI, with no Kilo token material used by desktop code; Anaconda credentials released only to permitted main-process callers; helper credentials generated per launch; application logging conventions exclude credentials                                                                                                                                                                                                                                                                                                                                                               |
 | Network egress                      | Outbound traffic to external services                                                      | TLS through the platform network stack for application requests, honoring system proxy settings and using the platform's standard certificate validation                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Update and release                  | Update metadata and packages; build artifacts                                              | Update feed fixed at build time and served over HTTPS; platform code signing, with packages checked before installation; frozen dependency lockfile and pinned, integrity-checked helper artifacts; publishing refuses unsigned macOS and Windows builds                                                                                                                                                                                                                                                                                                                                                              |
+
+**Production validation required — release credentials.** Dedicated GitHub workflows can exchange their workload identity for release credentials. Only macOS identities receive Apple signing material. Packaging uses the selected bundle in the same step, without passing raw credentials through step outputs. Dependency installation in those workflows disables lifecycle hooks, and the separate release finalizer has no bundle. Verify the active credential source and workload restrictions before enabling the exchange.
 
 ## 5. Identity and access model
 

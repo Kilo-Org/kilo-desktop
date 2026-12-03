@@ -33,7 +33,10 @@ test.describe("Side menu negative scenarios @packaged", () => {
 		seeded = await sessionListPage.seedSessions([DATA.duplicate.kept, DATA.duplicate.renamed]);
 		await sessionListPage.reloadWindow();
 
-		await sessionListPage.rename(DATA.duplicate.renamed, DATA.duplicate.kept);
+		await sessionListPage.startRename(DATA.duplicate.renamed);
+		await sessionListPage.typeRenameTitle(DATA.duplicate.kept);
+		await sessionListPage.commitRename();
+		await sessionListPage.verifyRenameClosed();
 
 		await sessionListPage.verifyRowsTitled(DATA.duplicate.kept, 2);
 		await sessionListPage.verifyRowsTitled(DATA.duplicate.renamed, 0);

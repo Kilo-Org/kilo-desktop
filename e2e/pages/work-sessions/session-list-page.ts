@@ -2,6 +2,7 @@ import { expect, type Locator } from "@playwright/test";
 
 import {
 	click,
+	expectElementToContainText,
 	expectElementToBeHidden,
 	expectElementToBeVisible,
 	expectElementToHaveAttribute,
@@ -46,10 +47,14 @@ export class SessionListPage {
 	 */
 	private readonly activeRow = (title: string): Locator =>
 		this.activeRows().filter({ hasText: title });
+	private readonly openRow = (): Locator =>
+		this.activeRows().filter({ has: getLocator('[aria-current="page"]') });
 
 	private readonly renameInput = () => getLocatorByTestId(SESSION_LIST.itemRenameTestId);
 	private readonly activeRows = () => this.list().getByTestId(SESSION_LIST.itemTestId);
 	private readonly rowTitles = () => this.list().getByTestId(SESSION_LIST.itemTitleTestId);
+	private readonly exactRowTitle = (title: string): Locator =>
+		this.rowTitles().getByText(title, { exact: true });
 	private readonly archivedRow = (title: string): Locator =>
 		this.list().getByTestId(SESSION_LIST.archivedItemTestId).filter({ hasText: title });
 	private readonly rowTrigger = (title: string): Locator =>
@@ -78,6 +83,9 @@ export class SessionListPage {
 	private readonly menuRestore = () => getLocatorByTestId(SESSION_LIST.menuRestoreTestId);
 	private readonly selectionHint = () => getLocatorByTestId(SESSION_LIST.selectionHintTestId);
 	private readonly emptyArea = () => this.inbox().getByTestId(SESSION_LIST.emptyAreaTestId);
+	private readonly newSessionPage = () => getLocatorByTestId(SESSION_LIST.newSessionPageTestId);
+	private readonly workingGlyph = (title: string): Locator =>
+		this.row(title).getByRole("status", { name: sessionListData.workingStatusLabel, exact: true });
 
 	// --- Steps and assertions ---
 

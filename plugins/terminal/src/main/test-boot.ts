@@ -101,7 +101,7 @@ function fakeWorkSessionsMain(initial: Record<string, WorkSessionPanes>, primary
 	};
 	const entry: PluginEntry = definePlugin({
 		activate(sdk) {
-			sdk.domainObjects.provide(Workspaces, {
+			sdk.domainObjects.provide(Workspaces, () => ({
 				initialState: { workspaces: [], activeId: null, unavailableFolderIds: [] },
 				methods: {
 					create: unused,
@@ -119,8 +119,8 @@ function fakeWorkSessionsMain(initial: Record<string, WorkSessionPanes>, primary
 					},
 					rememberNewFolderLocation: () => undefined,
 				},
-			});
-			workSessions = sdk.domainObjects.provide(WorkSessions, {
+			}));
+			workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
 				initialState: { workSessions: [WORK_SESSION] },
 				methods: {
 					create: () => WORK_SESSION,
@@ -137,8 +137,8 @@ function fakeWorkSessionsMain(initial: Record<string, WorkSessionPanes>, primary
 					},
 					isolationOptions: () => null,
 				},
-			});
-			panes = sdk.domainObjects.provide(Panes, {
+			}));
+			panes = sdk.domainObjects.provide(Panes, () => ({
 				initialState: { byWorkSession: initial },
 				methods: {
 					open: ({ workSessionId, kind }) => {
@@ -183,7 +183,7 @@ function fakeWorkSessionsMain(initial: Record<string, WorkSessionPanes>, primary
 					setLayout: () => undefined,
 					setArrangement: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 	return { entry, panes: () => panes };

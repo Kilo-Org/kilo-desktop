@@ -102,6 +102,7 @@ export class FakeKiloServer {
 		password: "secret",
 		version: "7.8.17",
 		globalDirectory: "/kilo/runtime",
+		gatewayOrigin: "https://api.kilo.ai",
 	};
 	readonly chats = new Map<string, FakeChat>();
 	readonly requests: RecordedRequest[] = [];
@@ -327,6 +328,15 @@ export class FakeKiloServer {
 			return json(this.commands);
 		}
 		if (url.pathname === "/kilo/auth-status") return json({ authenticated: false });
+		if (url.pathname === "/project/current") {
+			return json({
+				id: "project",
+				worktree: recorded.directory ?? "/",
+				...(this.projectVcs ? { vcs: this.projectVcs } : {}),
+				time: { created: 1 },
+				sandboxes: [],
+			});
+		}
 		if (first !== "session" || !id) return json({ message: "Not found" }, 404);
 		const chat = this.chats.get(decodeURIComponent(id));
 		if (!chat) return json({ name: "NotFoundError", data: { message: "No such chat" } }, 404);
@@ -349,11 +359,10 @@ export class FakeKiloServer {
 		}
 		if (action === "abort") return json(true);
 		if (action === "revert" || action === "unrevert") {
+			if (this.failReverts) return json({ message: "The session is busy" }, 500);
 			const { messageID } = (recorded.body ?? {}) as { messageID?: string };
-			const reverted = action === "revert" && messageID ? { messageID } : undefined;
-			const info = { ...this.#info(chat), ...(reverted ? { revert: reverted } : {}) };
-			this.revertedTo.set(chat.id, reverted?.messageID);
-			return json(info);
+			this.revertedTo.set(chat.id, action === "revert" ? messageID : undefined);
+			return json(this.#info(chat));
 		}
 		if (action === "command") return json({ info: {}, parts: [] });
 		if (action === "fork" && request.method === "POST") {
@@ -422,6 +431,19 @@ export class FakeKiloServer {
 	/** Whether prompts fail, as when the server rejects them. */
 	failPrompts = false;
 
+	/** Whether reverts fail, as when the session is busy. */
+	failReverts = false;
+
+	/**
+	 * What a revert reports about the workspace (`revert.workspace`). Kilo
+	 * reports "unavailable" whenever the reverted turns left no checkpoint,
+	 * including turns that changed no files. Absent, as from older servers.
+	 */
+	revertWorkspace: "restored" | "snapshots-disabled" | "unavailable" | "not-a-git-repo" | undefined;
+
+	/** The version control `/project/current` reports; absent for a folder that isn't a git repository. */
+	projectVcs: "git" | undefined = "git";
+
 	/** Permission and question ids whose replies fail. */
 	readonly failingReplies = new Set<string>();
 
@@ -481,7 +503,14 @@ export class FakeKiloServer {
 	#info(chat: FakeChat) {
 		const revert = this.revertedTo.get(chat.id);
 		return {
-			...(revert ? { revert: { messageID: revert } } : {}),
+			...(revert
+				? {
+						revert: {
+							messageID: revert,
+							...(this.revertWorkspace ? { workspace: this.revertWorkspace } : {}),
+						},
+					}
+				: {}),
 			...(chat.agent ? { agent: chat.agent } : {}),
 			...(chat.model ? { model: chat.model } : {}),
 			id: chat.id,

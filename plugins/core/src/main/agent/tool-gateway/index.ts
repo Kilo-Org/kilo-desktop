@@ -9,7 +9,7 @@ import {
 	type ExternalAppsState,
 } from "../../../contracts";
 import { EXTERNAL_APPS_SETTINGS_PLUGINS, onlyCallers } from "../callers";
-import type { SignedInState } from "../signed-in";
+import { followSignedIn, type SignedInState } from "../signed-in";
 import { webMcpChannelFromStorageDir, type WebMcpChannel } from "../webmcp-relay-config";
 import type { CallerPolicy, ChatStamp } from "./catalog-view";
 import type { DeclinedSignIns } from "./declined-sign-ins";
@@ -44,7 +44,7 @@ const EXTERNAL_APPS_NAMESPACE = "agent-external-apps";
 const NO_STAMP: ChatStamp = { workSessionId: null, workspaceId: null };
 
 export interface AgentToolGatewayOptions {
-	readonly signedIn: SignedInState;
+	readonly signedIn?: SignedInState;
 	/** Plugins whose sign-in tools the person chose to go without (published on `kilo.core/chats`). */
 	readonly declinedSignIns: DeclinedSignIns;
 	/** The work session and workspace stamped on a chat (a subagent's are its root's). */
@@ -98,7 +98,11 @@ export function createAgentToolGateway(
 		},
 		sdk.logger,
 	);
-	const { signedIn, declinedSignIns } = options;
+	const { declinedSignIns } = options;
+	let signedIn: SignedInState = options.signedIn ?? {
+		isSignedIn: () => false,
+		subscribe: () => () => {},
+	};
 	const policy: CallerPolicy = {
 		isSignedIn: () => signedIn.isSignedIn(),
 		stampOfChat: (chatId) => options.stampOfChat?.(chatId) ?? NO_STAMP,
@@ -129,7 +133,8 @@ export function createAgentToolGateway(
 		EXTERNAL_APPS_SETTINGS_PLUGINS,
 		"Only the app's settings can change external AI apps.",
 	);
-	const provider = sdk.domainObjects.provide(ExternalApps, {
+	let stopSignedIn: (() => void) | undefined;
+	const provider = sdk.domainObjects.provide(ExternalApps, (ctx) => ({
 		initialState: external.getState(),
 		methods: {
 			setEnabled: async ({ enabled }, caller) => {
@@ -150,19 +155,21 @@ export function createAgentToolGateway(
 				await external.revokeClient(id);
 			},
 		},
-	});
+		start() {
+			if (!options.signedIn) signedIn = followSignedIn(ctx);
+			stopSignedIn = signedIn.subscribe(() => {
+				if (signedIn.isSignedIn()) declinedSignIns.clear();
+			});
+			let available = isAvailable();
+			ctx.context.subscribe(() => {
+				if (isAvailable() === available) return;
+				available = isAvailable();
+				void external.refreshAvailability();
+			});
+			ctx.onDispose(() => stopSignedIn?.());
+		},
+	}));
 	publish = (state) => provider.setState(state);
-
-	const stopSignedIn = signedIn.subscribe(() => {
-		if (signedIn.isSignedIn()) declinedSignIns.clear();
-	});
-
-	let available = isAvailable();
-	sdk.context.subscribe(() => {
-		if (isAvailable() === available) return;
-		available = isAvailable();
-		void external.refreshAvailability();
-	});
 
 	const adopt = async (
 		file: string | undefined,
@@ -199,7 +206,6 @@ export function createAgentToolGateway(
 	});
 
 	sdk.onDispose(() => {
-		stopSignedIn();
 		catalog.dispose();
 		void kiloEndpoint.stop();
 		void external.dispose();

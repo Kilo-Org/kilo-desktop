@@ -154,7 +154,7 @@ function shellStandIn(openSettings: (section: string | undefined) => void): Plug
 		definitions: SHELL_DEFINITIONS,
 		entry: definePlugin({
 			activate(sdk) {
-				sdk.domainObjects.provide(Navigation, {
+				sdk.domainObjects.provide(Navigation, () => ({
 					initialState: { windows: {} },
 					methods: {
 						navigate: unused,
@@ -163,7 +163,7 @@ function shellStandIn(openSettings: (section: string | undefined) => void): Plug
 						openDialog: unused,
 						reportLocation: unused,
 					},
-				});
+				}));
 			},
 		}),
 	};
@@ -256,14 +256,14 @@ export async function bootEnvironmentsMain(options: BootOptions = {}) {
 		...(options.logger ? { logger: options.logger } : {}),
 	});
 	kernels.push(main);
-	main.kernelSdk.domainObjects.provide(KernelDialogs, {
+	main.kernelSdk.domainObjects.provide(KernelDialogs, () => ({
 		initialState: {},
 		methods: {
 			open: () => ({ paths: options.pickedFile ? [options.pickedFile] : [] }),
 			save: () => ({ path: null }),
 			message: () => ({ response: 0, checkboxChecked: false }),
 		},
-	});
+	}));
 	await main.flush();
 
 	const own = <T extends { key: string }>(list: readonly T[], id: string) =>

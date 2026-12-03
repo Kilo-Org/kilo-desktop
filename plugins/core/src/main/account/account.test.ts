@@ -15,6 +15,7 @@ import { createMemoryStorage, createTestHost, testPlugin } from "@kilo-desktop/k
 
 import manifest from "../../../plugin.json";
 import {
+	Chats,
 	CORE_DEFINITIONS,
 	KILO_TERMS_URL,
 	KILO_TERMS_VERSION,
@@ -23,15 +24,22 @@ import {
 	KiloTerms,
 	SIGNED_IN_KEY,
 	TERMS_ACCEPTED_KEY,
+	type ChatError,
 	type KiloProfile,
 	type ServerConnection,
 	type ServerStatus,
 } from "../../contracts";
-import { activateAccount, type KiloAccountClient, type PersistedTerms } from "./index";
+import {
+	activateAccount,
+	KiloUnauthorizedError,
+	type KiloAccountClient,
+	type PersistedTerms,
+} from "./index";
 import type { ManagedAccountStatus } from "./managed-errors";
 import { ManagedRateLimited, ManagedSignOutFailed } from "./managed-errors";
 import { inMemoryTerms, TermsRecord } from "./terms";
 
+const KILO_GATEWAY_URL = "https://api.kilo.ai/api/gateway/v1/chat/completions";
 const PROFILE: KiloProfile = {
 	profile: {
 		email: "ada@example.com",
@@ -54,11 +62,14 @@ const CONNECTION: ServerConnection = {
 	password: "secret",
 	version: "7.8.27",
 	globalDirectory: "/home",
+	gatewayOrigin: "https://api.kilo.ai",
 };
 
 /** The Kilo CLI's account API: what the app can read and do through the server. */
 class FakeKiloAccount implements KiloAccountClient {
 	authenticated = false;
+	/** A device sign-in (OAuth), or an API key. */
+	credential: "oauth" | "api" = "oauth";
 	profileResult: KiloProfile | Error = PROFILE;
 	readonly disposed = vi.fn(async () => {});
 	readonly organizations: (string | null)[] = [];
@@ -71,10 +82,11 @@ class FakeKiloAccount implements KiloAccountClient {
 	#reject: ((error: Error) => void) | undefined;
 	signOutError: Error | undefined;
 
-	async authStatus() {
+	async authStatus(): ReturnType<KiloAccountClient["authStatus"]> {
 		this.authStatusCalls += 1;
 		return {
 			authenticated: this.authenticated,
+			oauth: this.credential === "oauth",
 			managedWire: this.managed !== undefined,
 			...(this.managed === undefined ? {} : { managed: this.managed }),
 		};
@@ -131,6 +143,8 @@ interface Booted {
 	readonly kernel: MainKernel;
 	readonly account: FakeKiloAccount;
 	readonly setServerStatus: (status: ServerStatus) => void;
+	/** A chat's turn ends, as `kilo.core/chats` reports it. */
+	readonly endTurn: (error?: ChatError) => void;
 	/** Events delivered through `kernel/telemetry`. */
 	readonly tracked: TelemetryEnvelope[];
 	readonly storage: Storage;
@@ -143,6 +157,7 @@ const termsKv = (storage: Storage) =>
 async function boot(
 	options: {
 		server?: ServerStatus;
+		serverFirst?: boolean;
 		account?: FakeKiloAccount;
 		storage?: Storage;
 		now?: () => number;
@@ -155,6 +170,10 @@ async function boot(
 	const tracked: TelemetryEnvelope[] = [];
 	const focusMain = vi.fn();
 	let server: DomainObjectProvider<typeof KiloServer> | undefined;
+	let chats: DomainObjectProvider<typeof Chats> | undefined;
+	const unused = () => {
+		throw new Error("not used by the account");
+	};
 	const kernel = createMainKernel({
 		host: createTestHost({
 			windows: { open: vi.fn(), focus: vi.fn(), close: vi.fn(), setHidden: vi.fn(), focusMain },
@@ -165,22 +184,45 @@ async function boot(
 				definitions: CORE_DEFINITIONS,
 				entry: definePlugin({
 					activate(sdk) {
+						const provideServer = () => {
+							server = sdk.domainObjects.provide(KiloServer, () => ({
+								initialState: options.server ?? { status: "ready", version: "7.8.27" },
+								methods: {
+									connect: options.connect ?? (async () => CONNECTION),
+									restart: () => {},
+									disposeInstance: () => {},
+									userConfigFile: () => ({ path: "/home/.config/kilo/kilo.jsonc", exists: false }),
+								},
+							}));
+						};
+						if (options.serverFirst) provideServer();
 						activateAccount(sdk, {
 							createClient: () => account,
 							termsStorage: termsKv(storage),
 							...(options.now ? { now: options.now } : {}),
 							...(options.predecessorTerms ? { predecessorTerms: options.predecessorTerms } : {}),
 						});
-						// Another area provides the server, after the account.
-						server = sdk.domainObjects.provide(KiloServer, {
-							initialState: options.server ?? { status: "ready", version: "7.8.27" },
+						// Another area provides the server, usually after the account.
+						if (!options.serverFirst) provideServer();
+						chats = sdk.domainObjects.provide(Chats, () => ({
+							initialState: { ready: true, chats: {}, declinedSignInTools: [] },
 							methods: {
-								connect: options.connect ?? (async () => CONNECTION),
-								restart: () => {},
-								disposeInstance: () => {},
-								userConfigFile: () => ({ path: "/home/.config/kilo/kilo.jsonc", exists: false }),
+								create: unused,
+								setWorktreeBranch: unused,
+								fork: unused,
+								chatConfig: unused,
+								rename: unused,
+								delete: unused,
+								setArchived: unused,
+								replyQuestion: unused,
+								rejectQuestion: unused,
+								declineSignInTools: unused,
+								permissionRequests: () => [],
+								replyPermission: unused,
+								prompt: unused,
+								abort: unused,
 							},
-						});
+						}));
 					},
 				}),
 			},
@@ -197,7 +239,7 @@ async function boot(
 			}),
 		],
 	});
-	kernel.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	kernel.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: {
 			choice: true,
 			allowed: true,
@@ -205,12 +247,13 @@ async function boot(
 			environment: "stable",
 		},
 		methods: { setChoice: () => {} },
-	});
+	}));
 	await kernel.start();
 	return {
 		kernel,
 		account,
 		setServerStatus: (status) => server?.setState(status),
+		endTurn: (error) => chats?.emit("turn-ended", { chatId: "ses-1", ...(error ? { error } : {}) }),
 		tracked,
 		storage,
 		focusMain,
@@ -252,7 +295,7 @@ describe("the Kilo account", () => {
 		expect(kernel.kernelSdk.context.get(SIGNED_IN_KEY)).toBe(true);
 	});
 
-	it("reports a profile that cannot be read", async () => {
+	it("reports a profile that cannot be read, keeping the sign-in Kilo still accepts", async () => {
 		const account = new FakeKiloAccount();
 		account.authenticated = true;
 		account.profileResult = new Error("Kilo API unavailable");
@@ -263,9 +306,131 @@ describe("the Kilo account", () => {
 				signedIn: true,
 				profile: null,
 				profileError: "Kilo API unavailable",
+				signInExpired: false,
 			}),
 		);
+		expect(account.authenticated).toBe(true);
 		expect(identityOf(kernel).getState().primary).toBeNull();
+	});
+
+	it("marks a sign-in Kilo no longer accepts as expired, keeping its credential", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.profileResult = new KiloUnauthorizedError("Unauthorized");
+		const { kernel } = await boot({ account });
+
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState()).toMatchObject({
+				signedIn: false,
+				signInExpired: true,
+				profile: null,
+				profileError: null,
+			}),
+		);
+		// Every Kilo app shares the credential; like the Kilo CLI and VS Code, Desktop keeps it.
+		expect(account.authenticated).toBe(true);
+		expect(account.disposed).not.toHaveBeenCalled();
+		expect(kernel.kernelSdk.context.get(SIGNED_IN_KEY)).toBe(false);
+	});
+
+	it("keeps an API key Kilo answers the profile read for with 401", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.credential = "api";
+		account.profileResult = new KiloUnauthorizedError("Unauthorized");
+		const { kernel } = await boot({ account });
+
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState()).toMatchObject({
+				signedIn: true,
+				signInExpired: false,
+				profileError: "Unauthorized",
+			}),
+		);
+		expect(account.authenticated).toBe(true);
+	});
+
+	it("marks the sign-in expired when a chat's request finds Kilo no longer accepts it", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		const { kernel, endTurn } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+
+		endTurn({
+			name: "APIError",
+			message: "Signed out",
+			status: 401,
+			code: "INVALID_TOKEN",
+			url: KILO_GATEWAY_URL,
+		});
+
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState()).toMatchObject({
+				signedIn: false,
+				signInExpired: true,
+				profile: null,
+			}),
+		);
+		expect(account.authenticated).toBe(true);
+		expect(account.disposed).not.toHaveBeenCalled();
+	});
+
+	it("counts only a refusal from the Gateway the server was pointed at", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		const { kernel, endTurn } = await boot({
+			account,
+			connect: async () => ({ ...CONNECTION, gatewayOrigin: "http://127.0.0.1:9" }),
+		});
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+		const refusal = { name: "APIError", message: "Signed out", status: 401, code: "INVALID_TOKEN" };
+
+		// Kilo's own Gateway isn't the one this server talks to, so its 401 is someone else's.
+		endTurn({ ...refusal, url: KILO_GATEWAY_URL });
+		expect(accountOf(kernel).getState().signInExpired).toBe(false);
+
+		endTurn({ ...refusal, url: "http://127.0.0.1:9/api/gateway/v1/chat/completions" });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signInExpired).toBe(true));
+	});
+
+	it("keeps the sign-in through other failed chat requests", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		const { kernel, endTurn } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+
+		endTurn({
+			name: "APIError",
+			message: "Sign in",
+			status: 401,
+			code: "PAID_MODEL_AUTH_REQUIRED",
+		});
+		endTurn({ name: "APIError", message: "Odd", status: 500, code: "INVALID_TOKEN" });
+		endTurn({ name: "APIError", message: "No URL", status: 401, code: "INVALID_TOKEN" });
+		endTurn({ name: "APIError", message: "Rate limited", status: 429 });
+		endTurn();
+		await accountOf(kernel).methods.refresh(undefined);
+
+		expect(accountOf(kernel).getState()).toMatchObject({ signedIn: true, signInExpired: false });
+		expect(account.authenticated).toBe(true);
+	});
+
+	it("never marks an API key expired when a chat's request is refused", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.credential = "api";
+		const { kernel, endTurn } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+
+		endTurn({
+			name: "APIError",
+			message: "Signed out",
+			status: 401,
+			code: "INVALID_TOKEN",
+			url: KILO_GATEWAY_URL,
+		});
+
+		expect(accountOf(kernel).getState()).toMatchObject({ signedIn: true, signInExpired: false });
 	});
 
 	it("treats an unreadable sign-in status as signed out", async () => {
@@ -565,6 +730,69 @@ describe("signing in to Kilo", () => {
 			status: "error",
 			error: "Sign-in failed",
 		});
+	});
+
+	it("clears an expired sign-in once signed in again", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.profileResult = new KiloUnauthorizedError("Unauthorized");
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signInExpired).toBe(true));
+		account.profileResult = PROFILE;
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+
+		await expect(signingIn).resolves.toEqual({ signedIn: true });
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: true,
+			signInExpired: false,
+			profile: PROFILE,
+		});
+	});
+
+	it("clears an expired sign-in once signed in again, even when the profile can't be read", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.profileResult = new KiloUnauthorizedError("Unauthorized");
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signInExpired).toBe(true));
+		account.profileResult = new Error("Kilo API unavailable");
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+
+		await expect(signingIn).resolves.toEqual({ signedIn: true });
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: true,
+			signInExpired: false,
+			profileError: "Kilo API unavailable",
+		});
+	});
+
+	it("forgets an expired sign-in once signed out, or once its credentials are gone", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.profileResult = new KiloUnauthorizedError("Unauthorized");
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signInExpired).toBe(true));
+
+		await accountOf(kernel).methods.signOut(undefined);
+		expect(accountOf(kernel).getState().signInExpired).toBe(false);
+
+		// Another Kilo app removed the credentials: there's no sign-in left to call expired.
+		account.authenticated = true;
+		await accountOf(kernel).methods.refresh(undefined);
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signInExpired).toBe(true));
+		account.authenticated = false;
+		await accountOf(kernel).methods.refresh(undefined);
+		expect(accountOf(kernel).getState()).toMatchObject({ signedIn: false, signInExpired: false });
 	});
 
 	it("signs out even when the credentials are already gone", async () => {
@@ -924,6 +1152,14 @@ describe("the terms of service", () => {
 		const second = await boot({ storage, predecessorTerms: [() => JSON.stringify(earlier)] });
 
 		expect(termsOf(second.kernel).getState().accepted).toBe(true);
+	});
+	it("handles KiloServer already in error state when activateAccount runs", async () => {
+		const { kernel } = await boot({
+			serverFirst: true,
+			server: { status: "error", message: "failed to boot" },
+		});
+
+		expect(accountOf(kernel).getState().connection).toBe("unavailable");
 	});
 });
 

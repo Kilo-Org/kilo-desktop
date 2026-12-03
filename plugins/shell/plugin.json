@@ -139,6 +139,11 @@
 			"id": "legal",
 			"home": "main",
 			"description": "The legal documents shipped with the app, shown in About → Legal."
+		},
+		{
+			"id": "window",
+			"home": "renderer",
+			"description": "This window's shell runtime (menu, navigation, deep links, and server status notices)."
 		}
 	],
 	"contributes": {

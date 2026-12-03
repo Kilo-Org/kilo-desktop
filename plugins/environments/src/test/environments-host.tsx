@@ -73,6 +73,7 @@ export const SIGNED_IN: AccountState = {
 	signedIn: true,
 	profile: null,
 	profileError: null,
+	signInExpired: false,
 	deviceSignIn: { status: "idle" },
 	organizationError: null,
 	refreshing: false,
@@ -136,7 +137,7 @@ export async function bootEnvironmentsHost(options: EnvironmentsHostOptions = {}
 
 	const environmentsMain = definePlugin({
 		activate(sdk) {
-			conda = sdk.domainObjects.provide(Conda, {
+			conda = sdk.domainObjects.provide(Conda, () => ({
 				initialState: { status: options.status ?? "ready" },
 				methods: Object.fromEntries(
 					Object.keys(Conda.methods).map((method) => [
@@ -153,17 +154,18 @@ export async function bootEnvironmentsHost(options: EnvironmentsHostOptions = {}
 						},
 					]),
 				) as never,
-			});
+			}));
 		},
 	});
 
 	const coreMain = definePlugin({
 		activate(sdk) {
 			if (!options.identity) return;
+			const initialIdentity = options.identity;
 			const unused = () => undefined;
-			sdk.context.set("signedIn", options.identity.signedIn === true);
-			sdk.domainObjects.provide(KiloAccount, {
-				initialState: options.identity,
+			sdk.context.set("signedIn", initialIdentity.signedIn === true);
+			sdk.domainObjects.provide(KiloAccount, () => ({
+				initialState: initialIdentity,
 				methods: {
 					signIn: () => ({ signedIn: false }),
 					cancelSignIn: unused,
@@ -171,13 +173,13 @@ export async function bootEnvironmentsHost(options: EnvironmentsHostOptions = {}
 					refresh: unused,
 					setOrganization: unused,
 				},
-			});
+			}));
 		},
 	});
 
 	const shellMain = definePlugin({
 		activate(sdk) {
-			const navigation = sdk.domainObjects.provide(Navigation, {
+			const navigation = sdk.domainObjects.provide(Navigation, () => ({
 				initialState: {
 					windows: {
 						[MAIN_WINDOW]: { path: "/settings/environments", search: options.search ?? {} },
@@ -197,7 +199,7 @@ export async function bootEnvironmentsHost(options: EnvironmentsHostOptions = {}
 					openDialog: () => undefined,
 					reportLocation: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 
@@ -242,10 +244,10 @@ export async function bootEnvironmentsHost(options: EnvironmentsHostOptions = {}
 		...(options.pathForFile ? { pathForFile: options.pathForFile } : {}),
 		...(options.logger ? { logger: options.logger } : {}),
 	});
-	main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "test" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 	await main.flush();
 
 	const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

@@ -55,7 +55,10 @@ async function createServiceHost() {
 						pickFile: async () => null,
 					});
 					const { dispose: _dispose, ...methods } = service;
-					sdk.domainObjects.provide(Conda, { initialState: { status: "ready" }, methods });
+					sdk.domainObjects.provide(Conda, () => ({
+						initialState: { status: "ready" as const },
+						methods,
+					}));
 				},
 			});
 			const { main } = await createTestKernelPair({

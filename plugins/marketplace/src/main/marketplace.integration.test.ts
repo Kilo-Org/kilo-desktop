@@ -59,21 +59,22 @@ async function bootMarketplace(
 	const connect = vi.fn(async () => ({
 		...(options.connection ?? defaultConnection),
 		version: "1",
+		gatewayOrigin: "https://api.kilo.ai",
 	}));
 	const core: PluginRegistration = {
 		manifest: coreManifest,
 		definitions: CORE_DEFINITIONS,
 		entry: definePlugin({
 			activate(sdk) {
-				sdk.domainObjects.provide(KiloServer, {
-					initialState: { status: "ready" },
+				sdk.domainObjects.provide(KiloServer, () => ({
+					initialState: { status: "ready" as const },
 					methods: {
 						connect,
 						restart: unused,
 						disposeInstance: unused,
 						userConfigFile: unused,
 					},
-				});
+				}));
 			},
 		}),
 	};
@@ -82,7 +83,7 @@ async function bootMarketplace(
 		definitions: WORK_SESSIONS_DEFINITIONS,
 		entry: definePlugin({
 			activate(sdk) {
-				sdk.domainObjects.provide(Workspaces, {
+				sdk.domainObjects.provide(Workspaces, () => ({
 					initialState: {
 						workspaces: (options.workspaces ?? []).map((workspace) => ({
 							createdAt: 1,
@@ -98,7 +99,7 @@ async function bootMarketplace(
 						unavailableFolderIds: [],
 					},
 					methods: new Proxy({}, { get: () => unused }) as never,
-				});
+				}));
 			},
 		}),
 	};

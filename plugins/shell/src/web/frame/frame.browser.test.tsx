@@ -99,7 +99,7 @@ describe("shell frame", () => {
 		expect(page.getByText("Home body").element()).toBe(homeBody);
 	});
 
-	it("closes settings when the backdrop is clicked", async () => {
+	it("keeps settings open when the backdrop is clicked", async () => {
 		await renderShell([product()]);
 		await page.getByTestId("nav-settings").click();
 		await expect.element(page.getByTestId("settings-page")).toBeVisible();
@@ -107,7 +107,7 @@ describe("shell frame", () => {
 		const backdrop = document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]')!;
 		await page.elementLocator(backdrop).click({ position: { x: 4, y: 4 } });
 
-		await expect.element(page.getByTestId("settings-page")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("settings-page")).toBeVisible();
 	});
 
 	it("moves between home and settings with the open-settings and go-home commands", async () => {

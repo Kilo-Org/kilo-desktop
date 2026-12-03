@@ -138,7 +138,7 @@ describe("settings search", () => {
 			desktop: true,
 			// Privacy shows its row once the data-collection choice is known.
 			beforeRender: (main) => {
-				main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+				main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 					initialState: {
 						choice: true,
 						allowed: true,
@@ -146,7 +146,7 @@ describe("settings search", () => {
 						environment: "preview",
 					},
 					methods: { setChoice: () => {} },
-				});
+				}));
 			},
 		});
 

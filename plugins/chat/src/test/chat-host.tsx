@@ -214,14 +214,14 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 			...(options.windows ? { windows: options.windows } : {}),
 			beforeRender: (main) => {
 				grantDataCollection(main);
-				main.kernelSdk.domainObjects.provide(KernelClipboard, {
+				main.kernelSdk.domainObjects.provide(KernelClipboard, () => ({
 					initialState: {},
 					methods: {
 						writeText: ({ text }) => {
 							copied.push(text);
 						},
 					},
-				});
+				}));
 			},
 		},
 	);

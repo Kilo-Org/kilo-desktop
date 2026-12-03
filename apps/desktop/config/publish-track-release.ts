@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 
 import { execa } from "execa";
+import { z } from "zod";
 
 import {
 	classifyReleaseDownload,
@@ -72,7 +73,13 @@ async function main(): Promise<void> {
 	const artifactFiles = await listFiles(artifactsRoot);
 	if (artifactFiles.length === 0)
 		throw new Error(`No release artifacts found under ${artifactsRoot}.`);
+	const publishedPlatforms = z
+		.array(z.object({ platform: z.string().regex(/^(darwin|win32|linux)-(x64|arm64)$/) }))
+		.min(1)
+		.parse(JSON.parse(required("PUBLISHED_SBOM_TARGETS")))
+		.map(({ platform }) => platform);
 
+	const highlightsRead = readReleaseHighlights(RELEASE_HIGHLIGHTS_DIRECTORY, version);
 	const previousTag = await findPreviousPublishedTrackTag(repository, token, track, tag);
 	const generated = await githubJson<{ body: string }>(
 		repository,
@@ -87,7 +94,7 @@ async function main(): Promise<void> {
 			},
 		},
 	);
-	const highlights = await readReleaseHighlights(RELEASE_HIGHLIGHTS_DIRECTORY, version);
+	const highlights = await highlightsRead;
 	console.log(
 		highlights === null
 			? `Release highlights: none (no release-highlights/${version}.md).`
@@ -109,14 +116,16 @@ async function main(): Promise<void> {
 		items: extractReleaseNoteItems(bodyMarkdown),
 	};
 
-	await upsertGithubRelease(repository, token, {
-		tag,
-		name,
-		body: bodyMarkdown,
-		sha: required("GITHUB_SHA"),
-		...releaseFlags,
-	});
-	const stagedAssets = await stageGithubAssets(artifactFiles);
+	const [existingReleaseId, stagedAssets] = await Promise.all([
+		upsertGithubRelease(repository, token, {
+			tag,
+			name,
+			body: bodyMarkdown,
+			sha: required("GITHUB_SHA"),
+			...releaseFlags,
+		}),
+		stageGithubAssets(artifactFiles),
+	]);
 	await execa(
 		"gh",
 		["release", "upload", tag, ...stagedAssets, "--clobber", "--repo", repository],
@@ -141,6 +150,9 @@ async function main(): Promise<void> {
 		version,
 		workingDirectory,
 	});
+	if (existingReleaseId !== null) {
+		await reconcileReleaseSboms(repository, token, existingReleaseId, version, publishedPlatforms);
+	}
 	await writeReleaseTagOutput(tag, process.env);
 }
 
@@ -188,13 +200,15 @@ async function upsertGithubRelease(
 		prerelease: boolean;
 		makeLatest: boolean;
 	},
-): Promise<void> {
-	const existing = await githubJson<{ id: number } | null>(
-		repository,
-		token,
-		`/releases/tags/${encodeURIComponent(input.tag)}`,
-		{ allowNotFound: true },
-	);
+): Promise<number | null> {
+	const existing = z
+		.object({ id: z.number().int().positive() })
+		.nullable()
+		.parse(
+			await githubJson(repository, token, `/releases/tags/${encodeURIComponent(input.tag)}`, {
+				allowNotFound: true,
+			}),
+		);
 	const body = {
 		tag_name: input.tag,
 		target_commitish: input.sha,
@@ -209,6 +223,50 @@ async function upsertGithubRelease(
 		method: write.method,
 		body,
 	});
+	return existing?.id ?? null;
+}
+
+const releaseAssetsSchema = z.array(
+	z.object({ id: z.number().int().positive(), name: z.string() }),
+);
+
+export async function reconcileReleaseSboms(
+	repository: string,
+	token: string,
+	releaseId: number,
+	version: string,
+	publishedPlatforms: readonly string[],
+): Promise<void> {
+	const prefix = `kilo-desktop_${version}_`;
+	const managedSbom = /^((?:darwin|win32|linux)-(?:x64|arm64))\.sbom\.(?:cyclonedx|spdx)\.json$/;
+	const staleIds: number[] = [];
+	const published = new Set(publishedPlatforms);
+	for (let page = 1; ; page += 1) {
+		const assets = releaseAssetsSchema.parse(
+			// Pages are read in order until a short page ends the listing.
+			// react-doctor-disable-next-line react-doctor/async-await-in-loop
+			await githubJson(
+				repository,
+				token,
+				`/releases/${releaseId}/assets?per_page=100&page=${page}`,
+			),
+		);
+		for (const asset of assets) {
+			if (!asset.name.startsWith(prefix)) continue;
+			const platform = managedSbom.exec(asset.name.slice(prefix.length))?.[1];
+			if (platform && !published.has(platform)) staleIds.push(asset.id);
+		}
+		if (assets.length < 100) break;
+	}
+	// Do not shift pages by deleting assets while listing them.
+	for (const id of staleIds) {
+		// One DELETE at a time stays inside GitHub's secondary rate limits.
+		// react-doctor-disable-next-line react-doctor/async-await-in-loop
+		await githubRequest(repository, token, `/releases/assets/${id}`, {
+			method: "DELETE",
+			allowNotFound: true,
+		});
+	}
 }
 
 interface TrackObjectPublicationInput {
@@ -250,6 +308,8 @@ export async function publishTrackObjects(
 		const download = classifyReleaseDownload(file);
 		if (!download) continue;
 		const aliasKey = getLatestAliasKey(input.track, download);
+		// One upload at a time keeps the manifest in artifact order and S3 load bounded.
+		// react-doctor-disable-next-line react-doctor/async-await-in-loop
 		await copyObject(
 			file,
 			input.bucket,
@@ -325,12 +385,14 @@ function publishedArtifactPlatform(
 	}
 }
 
-async function githubJson<T = unknown>(
+type GithubRequestOptions = { method?: string; body?: unknown; allowNotFound?: boolean };
+
+async function githubRequest(
 	repository: string,
 	token: string,
 	endpoint: string,
-	options: { method?: string; body?: unknown; allowNotFound?: boolean } = {},
-): Promise<T> {
+	options: GithubRequestOptions = {},
+): Promise<Response> {
 	const response = await fetch(`https://api.github.com/repos/${repository}${endpoint}`, {
 		method: options.method ?? "GET",
 		headers: {
@@ -341,8 +403,20 @@ async function githubJson<T = unknown>(
 		},
 		...(options.body ? { body: JSON.stringify(options.body) } : {}),
 	});
-	if (options.allowNotFound && response.status === 404) return null as T;
-	if (!response.ok) throw new Error(`GitHub API ${endpoint} failed with HTTP ${response.status}.`);
+	if (!response.ok && !(options.allowNotFound && response.status === 404)) {
+		throw new Error(`GitHub API ${endpoint} failed with HTTP ${response.status}.`);
+	}
+	return response;
+}
+
+async function githubJson<T = unknown>(
+	repository: string,
+	token: string,
+	endpoint: string,
+	options: GithubRequestOptions = {},
+): Promise<T> {
+	const response = await githubRequest(repository, token, endpoint, options);
+	if (response.status === 404) return null as T;
 	return (await response.json()) as T;
 }
 

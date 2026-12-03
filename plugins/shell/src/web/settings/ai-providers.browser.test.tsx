@@ -37,7 +37,7 @@ function coreWithModels(sdk: PluginSdk) {
 	const unused = async () => {
 		throw new Error("not used");
 	};
-	sdk.domainObjects.provide(Models, {
+	sdk.domainObjects.provide(Models, () => ({
 		initialState,
 		methods: {
 			connectAiProvider: unused,
@@ -52,7 +52,7 @@ function coreWithModels(sdk: PluginSdk) {
 			setFavorite: () => undefined,
 			setAutoFreeModels: () => undefined,
 		},
-	});
+	}));
 }
 
 describe("AI Providers settings", () => {

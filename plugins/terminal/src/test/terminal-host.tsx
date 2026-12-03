@@ -74,16 +74,16 @@ export async function renderTerminalHost(
 
 	const terminalMain: PluginEntry = definePlugin({
 		activate(sdk) {
-			sdk.domainObjects.provide(Terminals, {
+			sdk.domainObjects.provide(Terminals, () => ({
 				initialState: {},
 				methods: { list: () => [], read: () => null, close: () => undefined },
-			});
+			}));
 			sdk.ports.handle("session", (_port, args) => opened(args));
 		},
 	});
 	const workSessionsMain: PluginEntry = definePlugin({
 		activate(sdk) {
-			const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, {
+			const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, () => ({
 				initialState: { byWorkSession: {} },
 				methods: {
 					open: (input) => {
@@ -103,13 +103,13 @@ export async function renderTerminalHost(
 					setLayout: () => undefined,
 					setArrangement: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 	const shellWeb: PluginEntry = definePlugin({
 		activate(sdk) {
 			if (!options.withoutTheme) {
-				theme = sdk.domainObjects.provide(Theme, { initialState: DARK_THEME, methods: {} });
+				theme = sdk.domainObjects.provide(Theme, () => ({ initialState: DARK_THEME, methods: {} }));
 			}
 		},
 	});
@@ -117,7 +117,7 @@ export async function renderTerminalHost(
 		activate(sdk) {
 			const activeWorkSessionId =
 				options.activeWorkSessionId === undefined ? "wses_1" : options.activeWorkSessionId;
-			sdk.domainObjects.provide(WorkSessionsWindow, {
+			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
 				initialState: { focus: null, activeWorkSessionId, view: null, detachedViews: [] },
 				methods: {
 					setFocus: () => undefined,
@@ -126,7 +126,7 @@ export async function renderTerminalHost(
 					showView: () => undefined,
 					openPane: (input) => windowOpenPane(input),
 				},
-			});
+			}));
 			sdk.context.set("workSessionActive", true);
 			sdk.context.set("paneTargetActive", true);
 		},

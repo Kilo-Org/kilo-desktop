@@ -373,7 +373,7 @@ export function createLocalInferenceMainEntry(
 				catalog: catalogSources.state()[0] ?? null,
 				catalogs: catalogSources.state(),
 			});
-			const models = sdk.domainObjects.provide(LocalModels, {
+			const models = sdk.domainObjects.provide(LocalModels, () => ({
 				initialState: modelsSnapshot(),
 				methods: {
 					listModels: () => service.list(),
@@ -395,8 +395,8 @@ export function createLocalInferenceMainEntry(
 							}
 						}),
 				},
-			});
-			const server = sdk.domainObjects.provide(ModelServer, {
+			}));
+			const server = sdk.domainObjects.provide(ModelServer, () => ({
 				initialState: serverSnapshot(),
 				methods: {
 					status: () => service.status,
@@ -445,7 +445,7 @@ export function createLocalInferenceMainEntry(
 					startDownload: (input) => guarded(() => downloads.start(withSource(input))),
 					cancelDownload: (input) => guarded(() => downloads.cancel(withSource(input))),
 				},
-			});
+			}));
 			sync = () => {
 				models.setState(modelsSnapshot());
 				server.setState(serverSnapshot());

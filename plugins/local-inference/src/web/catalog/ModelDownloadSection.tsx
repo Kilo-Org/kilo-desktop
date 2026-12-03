@@ -39,6 +39,7 @@ import { formatFileSize } from "../models/model-format";
 export function ModelDownloadSection({
 	source,
 	model,
+	initialQuantizationId,
 	hardware,
 	downloads,
 	addedCatalogArtifacts,
@@ -49,6 +50,7 @@ export function ModelDownloadSection({
 	/** The catalog the model comes from (its contribution key). */
 	source?: string | undefined;
 	model: ModelCatalogEntry;
+	initialQuantizationId?: string | undefined;
 	hardware: LocalInferenceHardwareProfile | undefined;
 	downloads: readonly ModelDownload[];
 	addedCatalogArtifacts: ReadonlyMap<string, LocalModel>;
@@ -57,7 +59,12 @@ export function ModelDownloadSection({
 	onDelete: (model: LocalModel) => void;
 }) {
 	const firstSource = useCatalogs()[0]?.source;
-	const [selectedQuantizationId, setSelectedQuantizationId] = useState<string | null>(null);
+	const [selectedQuantizationId, setSelectedQuantizationId] = useState<string | null>(() =>
+		initialQuantizationId &&
+		model.quantizations.some((quantization) => quantization.id === initialQuantizationId)
+			? initialQuantizationId
+			: null,
+	);
 	const [startingKey, setStartingKey] = useState<string>();
 	const [cancellingKey, setCancellingKey] = useState<string>();
 	const [actionErrors, setActionErrors] = useState<Record<string, string>>({});

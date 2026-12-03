@@ -30,7 +30,7 @@ function autoApproveMain(fail = false) {
 	const setMode = vi.fn<(mode: ApprovalMode) => void>();
 	const entry = definePlugin({
 		activate(sdk) {
-			const provider = sdk.domainObjects.provide(AutoApprove, {
+			const provider = sdk.domainObjects.provide(AutoApprove, () => ({
 				initialState: { mode: "manual", holding: [] },
 				methods: {
 					setMode: ({ mode }) => {
@@ -39,7 +39,7 @@ function autoApproveMain(fail = false) {
 						provider.setState({ ...provider.state, mode });
 					},
 				},
-			});
+			}));
 		},
 	});
 	return { entry, setMode };

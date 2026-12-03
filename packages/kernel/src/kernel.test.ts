@@ -79,7 +79,7 @@ describe("createKernel — plugin runtime", () => {
 			process: "main",
 			registrations: [
 				hostPlugin((sdk) => {
-					sdk.domainObjects.provide(Store, { initialState: { count: 0 }, methods: {} });
+					sdk.domainObjects.provide(Store, () => ({ initialState: { count: 0 }, methods: {} }));
 					sdk.extensions.add(Panel, { id: "own", title: "Own" });
 					throw new Error("boom");
 				}),
@@ -166,7 +166,7 @@ describe("createKernel — plugin runtime", () => {
 			process: "main",
 			registrations: [
 				hostPlugin((sdk) => {
-					sdk.domainObjects.provide(Store, { initialState: { count: 1 }, methods: {} });
+					sdk.domainObjects.provide(Store, () => ({ initialState: { count: 1 }, methods: {} }));
 					sdk.onDispose(() => void order.push("host disposed"));
 				}),
 				testPlugin("acme.guest", {
@@ -199,7 +199,7 @@ describe("createKernel — plugin runtime", () => {
 		await kernel.deactivate();
 
 		expect(() =>
-			captured!.domainObjects.provide(Store, { initialState: { count: 0 }, methods: {} }),
+			captured!.domainObjects.provide(Store, () => ({ initialState: { count: 0 }, methods: {} })),
 		).toThrow(/not active/);
 	});
 

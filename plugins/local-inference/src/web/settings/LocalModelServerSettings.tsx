@@ -8,12 +8,11 @@ import {
 	RefreshCwIcon,
 	SearchIcon,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { KernelClipboard, KernelOs } from "@kilo-desktop/kernel";
-import { useDomainObject, useDomainObjectState, useKernel } from "@kilo-desktop/kernel/web";
-import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
+import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { Alert, AlertAction, AlertTitle } from "@kilo-desktop/ui/components/alert";
@@ -55,6 +54,7 @@ import {
 import { ScrollArea } from "@kilo-desktop/ui/components/scroll-area";
 import { Separator } from "@kilo-desktop/ui/components/separator";
 import { Skeleton } from "@kilo-desktop/ui/components/skeleton";
+import { toast } from "@kilo-desktop/ui/components/sonner";
 import { Switch } from "@kilo-desktop/ui/components/switch";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
@@ -88,6 +88,7 @@ import {
 	useCatalogAccess,
 	useCatalogs,
 } from "../catalog/use-catalog-access";
+import { useModelInstallLink } from "../catalog/use-model-install-link";
 import {
 	catalogArtifactKey,
 	installedCatalogSource,
@@ -117,27 +118,16 @@ import {
 const interactiveScrollbarClassName =
 	"[&_[data-slot=scroll-area-scrollbar]]:opacity-0 hover:[&_[data-slot=scroll-area-scrollbar]]:opacity-100 focus-within:[&_[data-slot=scroll-area-scrollbar]]:opacity-100";
 
-/** The catalog model a `model-catalog` deep link opened (`?catalogModel=`). */
-function useCatalogModelId(): string | undefined {
-	return useSearchParam("catalogModel");
-}
-
-/** The catalog a deep link opened (`?catalogSource=`, a `model-catalog` contribution key). */
-function useCatalogSourceParam(): string | undefined {
-	return useSearchParam("catalogSource");
-}
-
-function useSearchParam(name: string): string | undefined {
-	const windowId = useKernel().window.id;
-	return useDomainObjectState(
-		Navigation,
-		(state) => state.windows[windowId]?.search[name] || undefined,
-	);
+interface CatalogSelection {
+	readonly model: ModelCatalogEntry;
+	readonly quantizationId?: string | undefined;
+	readonly selectionKey?: number | undefined;
 }
 
 /**
  * The Model Catalog stays hidden behind the `local-model-catalog` flag.
- * Off by default: no "From catalog" entry, deep links stay inert, and the catalog dialog never opens.
+ * Off by default: no "From catalog" entry, catalog dialog never opens, and
+ * model install deep links report unavailability via a toast.
  */
 export function LocalModelServerSettings() {
 	return (
@@ -208,8 +198,6 @@ function RuntimeHeading() {
 function LocalModelServerSettingsContent() {
 	const client = useLocalInference();
 	const queryClient = useQueryClient();
-	const windowId = useKernel().window.id;
-	const navigation = useDomainObject(Navigation);
 	const os = useDomainObject(KernelOs);
 	const clipboard = useDomainObject(KernelClipboard);
 	const pathForFile = usePathForFile();
@@ -221,19 +209,16 @@ function LocalModelServerSettingsContent() {
 	const catalogEnabled = useFlag(MODEL_CATALOG_FLAG);
 	const modelFileInput = useRef<HTMLInputElement>(null);
 	const modelSaveQueue = useRef<Promise<void> | null>(null);
+	const notifiedInstallRequestId = useRef<number | null>(null);
 	const [catalogOpen, setCatalogOpen] = useState(false);
-	const [catalogModel, setCatalogModel] = useState<ModelCatalogEntry>();
+	const [catalogSelection, setCatalogSelection] = useState<CatalogSelection>();
+	const [installRequest, dismissInstallRequest] = useModelInstallLink();
+	const [openedInstallRequestId, setOpenedInstallRequestId] = useState<number>();
+	const [appliedInstallRequestId, setAppliedInstallRequestId] = useState<number>();
 	const [chosenCatalogSource, setChosenCatalogSource] = useState<string>();
-	const catalogModelId = useCatalogModelId();
-	const catalogSourceParam = useCatalogSourceParam();
 	const catalogs = useCatalogs();
 	const firstCatalogSource = catalogs[0]?.source;
-	const catalogSource = catalogSummaryFor(
-		catalogs,
-		chosenCatalogSource ?? catalogSourceParam,
-	)?.source;
-	const [appliedCatalogModelId, setAppliedCatalogModelId] = useState<string>();
-	const [openedCatalogLink, setOpenedCatalogLink] = useState<string>();
+	const catalogSource = catalogSummaryFor(catalogs, chosenCatalogSource)?.source;
 	const [expandedModelIds, setExpandedModelIds] = useState<ReadonlySet<string>>(() => new Set());
 	const [lastExpandedModelId, setLastExpandedModelId] = useState<string>();
 	const [modelSearch, setModelSearch] = useState("");
@@ -308,33 +293,73 @@ function LocalModelServerSettingsContent() {
 	function openCatalog(model?: ModelCatalogEntry, source?: string): void {
 		if (!catalogEnabled) return;
 		if (source !== undefined) setChosenCatalogSource(source);
-		setCatalogModel(model);
+		dismissInstallRequest();
+		setCatalogSelection(model ? { model } : undefined);
 		setCatalogOpen(true);
 	}
 
 	function chooseCatalogSource(source: string): void {
+		dismissInstallRequest();
 		setChosenCatalogSource(source);
-		setCatalogModel(undefined);
+		setCatalogSelection(undefined);
 	}
 
-	const catalogLink = catalogEnabled ? catalogModelId : undefined;
-	if (openedCatalogLink !== catalogLink) {
-		setOpenedCatalogLink(catalogLink);
-		if (catalogLink) setCatalogOpen(true);
+	function selectCatalogModel(model: ModelCatalogEntry): void {
+		dismissInstallRequest();
+		// Clicking the row that is already selected keeps the current selection: rebuilding it
+		// would drop a deep link's quantization override and fall back to the recommendation.
+		setCatalogSelection((current) => (current?.model.id === model.id ? current : { model }));
 	}
 
-	// Apply a catalogModel deep link during render, in the same pass where
-	// catalog metadata arrives: the details skeleton hands straight over to the
-	// pane with no commit in between where the pane unmounts. Each link id is
-	// applied once so the user can then browse to other models.
-	if (appliedCatalogModelId !== catalogModelId) {
-		if (!catalogModelId) {
-			setAppliedCatalogModelId(undefined);
-		} else if (catalogMetadata.data) {
-			setAppliedCatalogModelId(catalogModelId);
-			setCatalogModel(catalogMetadata.data.models.find((model) => model.id === catalogModelId));
+	if (openedInstallRequestId !== installRequest?.id) {
+		setOpenedInstallRequestId(installRequest?.id);
+		if (installRequest) {
+			// Install links name models in the first (default) catalog.
+			setChosenCatalogSource(undefined);
+			setCatalogOpen(true);
+			if (!catalogMetadata.data) setCatalogSelection(undefined);
 		}
 	}
+
+	// Apply a model install link during render, in the same pass where
+	// catalog metadata arrives: the details skeleton hands straight over to the
+	// pane with no commit in between where the pane unmounts.
+	if (appliedInstallRequestId !== installRequest?.id) {
+		if (!installRequest) {
+			setAppliedInstallRequestId(undefined);
+		} else if (catalogMetadata.data) {
+			setAppliedInstallRequestId(installRequest.id);
+			const entry = catalogMetadata.data.models.find((model) => model.id === installRequest.model);
+			if (entry) {
+				const quantizationId =
+					installRequest.file &&
+					entry.quantizations.some((quantization) => quantization.id === installRequest.file)
+						? installRequest.file
+						: undefined;
+				setCatalogSelection({ model: entry, quantizationId, selectionKey: installRequest.id });
+			} else {
+				setCatalogSelection(undefined);
+			}
+		}
+	}
+
+	useEffect(() => {
+		if (!installRequest || appliedInstallRequestId !== installRequest.id) return;
+		if (notifiedInstallRequestId.current === installRequest.id) return;
+		const modelsList = catalogMetadata.data?.models;
+		if (!modelsList) return;
+		notifiedInstallRequestId.current = installRequest.id;
+		const entry = modelsList.find((model) => model.id === installRequest.model);
+		if (!entry) {
+			toast.error("This model was not found in the catalog.");
+		} else if (
+			installRequest.file &&
+			!entry.quantizations.some((quantization) => quantization.id === installRequest.file)
+		) {
+			toast.error("The selected model file is not available for local download.");
+		}
+		dismissInstallRequest();
+	}, [installRequest, appliedInstallRequestId, catalogMetadata.data, dismissInstallRequest]);
 
 	const serverStatus = status.data?.status;
 	const pendingAction = start.isPending
@@ -400,7 +425,12 @@ function LocalModelServerSettingsContent() {
 			return entry ? [[model.id, entry] as const] : [];
 		}),
 	);
-	const resolvingCatalogModelLink = catalogModelId !== undefined && catalogMetadata.isPending;
+	const catalogModel = catalogSelection?.model;
+	const resolvingCatalogModelLink =
+		installRequest !== null &&
+		appliedInstallRequestId !== installRequest.id &&
+		!catalogMetadata.isError &&
+		(catalogAccount.resolving || catalogMetadata.isPending);
 	const catalogDetailOpen = catalogModel !== undefined || resolvingCatalogModelLink;
 	const catalogDownloadRows = catalogDownloads.data ?? [];
 	const addedCatalogArtifacts = new Map(
@@ -719,19 +749,9 @@ function LocalModelServerSettingsContent() {
 				onOpenChange={(open) => {
 					setCatalogOpen(open);
 					if (!open) {
-						setCatalogModel(undefined);
+						dismissInstallRequest();
+						setCatalogSelection(undefined);
 						setChosenCatalogSource(undefined);
-						const location = navigation?.getState().windows[windowId];
-						if (
-							location &&
-							(typeof location.search["catalogModel"] === "string" ||
-								typeof location.search["catalogSource"] === "string")
-						) {
-							const { catalogModel: _model, catalogSource: _source, ...search } = location.search;
-							void navigation?.methods
-								.navigate({ path: location.path, search })
-								.catch(() => undefined);
-						}
 					}
 				}}
 			>
@@ -769,7 +789,7 @@ function LocalModelServerSettingsContent() {
 												onSourceChange={chooseCatalogSource}
 											/>
 										}
-										onSelectModel={setCatalogModel}
+										onSelectModel={selectCatalogModel}
 										selectedModelId={catalogModel?.id}
 									/>
 								</div>
@@ -783,6 +803,8 @@ function LocalModelServerSettingsContent() {
 										<ModelDetailPane
 											source={catalogSource}
 											model={catalogModel}
+											initialQuantizationId={catalogSelection?.quantizationId}
+											selectionKey={catalogSelection?.selectionKey}
 											hardware={catalogHardware.data}
 											downloads={catalogDownloadRows}
 											addedCatalogArtifacts={addedCatalogArtifacts}

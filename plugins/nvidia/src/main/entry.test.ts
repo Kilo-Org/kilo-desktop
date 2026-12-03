@@ -54,10 +54,15 @@ function localInferenceStandIn(profile: LocalInferenceHardwareProfile): PluginRe
 					Object.keys(ModelServer.methods).map((name) => [name, unused]),
 				);
 				methods["hardwareProfile"] = () => profile;
-				sdk.domainObjects.provide(ModelServer, {
-					initialState: { status: { status: "idle" }, downloads: [], catalog: null, catalogs: [] },
+				sdk.domainObjects.provide(ModelServer, () => ({
+					initialState: {
+						status: { status: "idle" as const },
+						downloads: [],
+						catalog: null,
+						catalogs: [],
+					},
 					methods: methods as never,
-				});
+				}));
 			},
 		}),
 	};

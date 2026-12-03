@@ -116,11 +116,11 @@ export class SettingsPage {
 		);
 	}
 
-	/** Closes the Settings modal when a test left it open. */
+	/** Returns the app to its main view when a test left Settings open. */
 	async returnToAppIfOpen(): Promise<void> {
 		if (!(await isElementVisible(this.sidebar(), { timeout: 0 }))) return;
 		await click(this.closeButton());
-		await expectElementToBeHidden(this.sidebar(), "Closing Settings should hide it");
+		await expectElementToBeHidden(this.sidebar(), "Close button should close Settings");
 	}
 
 	private async verifySectionActive(section: SettingsSection): Promise<void> {

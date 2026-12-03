@@ -1,13 +1,27 @@
-import { basename, FILE_OBJECT_TYPE } from "../../contracts/panes.js";
+import {
+	basename,
+	FILE_OBJECT_TYPE,
+	filePanePath,
+	FILES_PANE_KIND,
+	type FilePaneFacts,
+} from "../../contracts/panes.js";
 
 /**
  * Which panes a renamed or trashed explorer entry touches. Paths are
  * absolute with their folder's separator, as `absoluteFilePath` builds them.
+ * Any pane showing a file object counts; a Files pane is also read as its
+ * kind reads it (`filePanePath`), so one naming its file only in origin's
+ * metadata is found too. Other kinds' metadata means nothing here.
  */
 
-interface PaneFacts {
+interface PaneFacts extends FilePaneFacts {
 	readonly id: string;
-	readonly object?: { readonly type: string; readonly id: string } | undefined;
+	readonly kind?: string;
+}
+
+function filePath(pane: PaneFacts): string | undefined {
+	if (pane.object?.type === FILE_OBJECT_TYPE) return pane.object.id;
+	return pane.kind === FILES_PANE_KIND ? filePanePath(pane) : undefined;
 }
 
 const separatorOf = (path: string) => (path.includes("\\") ? "\\" : "/");
@@ -20,9 +34,6 @@ export function isAtOrUnder(path: string, entry: string): boolean {
 export function movedPath(path: string, from: string, to: string): string | null {
 	return isAtOrUnder(path, from) ? `${to}${path.slice(from.length)}` : null;
 }
-
-const filePath = (pane: PaneFacts) =>
-	pane.object?.type === FILE_OBJECT_TYPE ? pane.object.id : undefined;
 
 export interface RenamedPane {
 	readonly paneId: string;

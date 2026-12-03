@@ -6,7 +6,10 @@ import { documentsUnavailable, type DocumentsHandle } from "../documents.js";
 /**
  * The editors installed on this machine, listed once by main (found on PATH)
  * and cached for the window: the file header's "open in" button and the
- * "Open with" resource action share the cache.
+ * "Open with" resource action share the cache. It is never garbage-collected
+ * (the window's `clear()` on dispose drops it): "Open with" reads it
+ * synchronously from menus without observing the query, so an evicted list
+ * would hide the action until a file header mounted again.
  */
 export const EXTERNAL_EDITORS_QUERY_KEY = ["kilo.files", "external-editors"] as const;
 
@@ -18,7 +21,7 @@ export function externalEditorsQuery(documents: DocumentsHandle | null) {
 		queryFn: (): Promise<EditorsList> =>
 			documents?.methods.listExternalEditors(undefined) ?? documentsUnavailable(),
 		staleTime: Number.POSITIVE_INFINITY,
-		gcTime: 5 * 60_000,
+		gcTime: Number.POSITIVE_INFINITY,
 	};
 }
 

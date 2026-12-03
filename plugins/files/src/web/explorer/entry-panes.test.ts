@@ -1,9 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import { FILE_OBJECT_TYPE } from "../../contracts/panes.js";
+import { FILE_OBJECT_TYPE, FILES_PANE_KIND } from "../../contracts/panes.js";
 import { isAtOrUnder, movedPath, panesUnder, renamedPanes } from "./entry-panes.js";
 
-const file = (id: string, path: string) => ({ id, object: { type: FILE_OBJECT_TYPE, id: path } });
+const file = (id: string, path: string) => ({
+	id,
+	object: { type: FILE_OBJECT_TYPE, id: path },
+	metadata: {},
+});
+/** A file pane from before panes carried objects: only origin's metadata names its file. */
+const legacyFile = (
+	id: string,
+	workspaceDirectory: string,
+	relativePath: string,
+	kind: string = FILES_PANE_KIND,
+) => ({ id, kind, metadata: { workspaceDirectory, relativePath } });
+const chat = { id: "chat", metadata: {} };
 
 describe("isAtOrUnder", () => {
 	it("matches the entry itself and what is inside it, not a sibling sharing its prefix", () => {
@@ -43,7 +55,7 @@ describe("renamedPanes", () => {
 	it("moves panes showing files inside a renamed folder, keeping their names", () => {
 		expect(
 			renamedPanes(
-				[file("a", "/app/src/lib/a.ts"), file("b", "/app/src/library.ts"), { id: "chat" }],
+				[file("a", "/app/src/lib/a.ts"), file("b", "/app/src/library.ts"), chat],
 				"/app/src/lib",
 				"/app/src/core",
 			),
@@ -55,20 +67,40 @@ describe("renamedPanes", () => {
 			renamedPanes([file("a", "C:\\app\\lib\\a.ts")], "C:\\app\\lib", "C:\\app\\core"),
 		).toEqual([{ paneId: "a", object: { type: FILE_OBJECT_TYPE, id: "C:\\app\\core\\a.ts" } }]);
 	});
+
+	it("moves a pane that names its file only in origin's metadata onto the renamed object", () => {
+		expect(
+			renamedPanes(
+				[legacyFile("a", "/app", "src/a.ts"), legacyFile("b", "/app", "src/lib/b.ts")],
+				"/app/src/a.ts",
+				"/app/src/c.ts",
+			),
+		).toEqual([
+			{ paneId: "a", object: { type: FILE_OBJECT_TYPE, id: "/app/src/c.ts" }, title: "c.ts" },
+		]);
+	});
 });
 
 describe("panesUnder", () => {
 	it("lists the panes showing a trashed file or a file inside a trashed folder", () => {
 		expect(
 			panesUnder(
-				[
-					file("a", "/app/lib/a.ts"),
-					file("b", "/app/library.ts"),
-					file("c", "/app/lib"),
-					{ id: "chat" },
-				],
+				[file("a", "/app/lib/a.ts"), file("b", "/app/library.ts"), file("c", "/app/lib"), chat],
 				"/app/lib",
 			),
 		).toEqual(["a", "c"]);
+	});
+
+	it("lists a Files pane that names its file only in origin's metadata, not another kind's", () => {
+		expect(
+			panesUnder(
+				[
+					legacyFile("a", "/app", "lib/a.ts"),
+					legacyFile("b", "/app", "library.ts"),
+					legacyFile("other", "/app", "lib/a.ts", "acme.notes/notes"),
+				],
+				"/app/lib",
+			),
+		).toEqual(["a"]);
 	});
 });

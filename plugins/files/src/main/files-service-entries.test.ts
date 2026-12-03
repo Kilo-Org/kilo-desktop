@@ -1,4 +1,5 @@
 import {
+	link,
 	lstat,
 	mkdir,
 	mkdtemp,
@@ -79,6 +80,18 @@ describe("FilesService renaming", () => {
 			relativePath: "src/A.ts",
 		});
 		await expect(readFile(path.join(workspace, "src", "A.ts"), "utf8")).resolves.toBe("a");
+	});
+
+	it("refuses a name taken by another hard link to the same file, and leaves both", async () => {
+		const { workspace, service } = await setUp();
+		await link(path.join(workspace, "src", "a.ts"), path.join(workspace, "src", "b.ts"));
+
+		await expect(service.rename(workspace, "src/a.ts", "b.ts")).rejects.toMatchObject({
+			code: "VALIDATION",
+			message: expect.stringContaining("already exists"),
+		});
+		await expect(exists(path.join(workspace, "src", "a.ts"))).resolves.toBe(true);
+		await expect(exists(path.join(workspace, "src", "b.ts"))).resolves.toBe(true);
 	});
 
 	it("refuses a name already taken, and leaves both files", async () => {

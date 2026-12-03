@@ -164,9 +164,11 @@ function featureErrorForFilesystem(error: unknown, message: string): KernelError
  * injected lookup itself degrades to `null` instead of failing the operation.
  * Rename and trash act on the entry itself rather than what a symlink points
  * at: only its folder is canonicalized and kept inside the root. They refuse
- * the root itself, git metadata and Kilo's worktrees (what the listing hides),
- * so neither can move a workspace, corrupt a repository or pull a worktree
- * out from under its work session. A rename's "name taken" check precedes the
+ * the root itself, git metadata and `.kilo/worktrees` with what it holds, so
+ * neither can move a workspace, corrupt a repository or pull a worktree out
+ * from under its work session. `.kilo` itself is deliberately left alone:
+ * the person can rename or trash it from the OS file manager anyway, and we
+ * don't add guardrails beyond the ones above. A rename's "name taken" check precedes the
  * rename, so a destination created in between is replaced (Node has no
  * no-replace rename); the window is accepted.
  * Binary table files (Parquet) are all-or-nothing under a byte cap
@@ -448,8 +450,14 @@ export class FilesService {
 				lstat(target),
 				lstat(destination).catch(() => null),
 			]);
-			const sameEntry = existing?.ino === source.ino && existing.dev === source.dev;
-			if (existing && !sameEntry) {
+			// Only a case-only rename may land on itself: a hard link shares the
+			// inode under another name, and some filesystems report inode 0.
+			const caseOnly =
+				source.ino !== 0 &&
+				existing?.ino === source.ino &&
+				existing.dev === source.dev &&
+				path.basename(target).toLowerCase() === newName.toLowerCase();
+			if (existing && !caseOnly) {
 				throw new KernelError("VALIDATION", `"${newName}" already exists in this folder.`);
 			}
 			// Not atomic with the check above: see the class comment.

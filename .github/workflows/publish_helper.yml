@@ -138,7 +138,6 @@ jobs:
       # Reuse this attempt for SBOM-only retries; a new finalization needs new scans.
       sbom_attempt: ${{ github.run_attempt }}
     env:
-      NODE_AUTH_TOKEN: ${{ secrets.ANACONDA_PACKAGES_TOKEN }}
       RELEASE_TRACK: ${{ inputs.release_track }}
       RELEASE_VERSION: ${{ inputs.release_version }}
       PREVIEW_BUILD_TIME: ${{ inputs.preview_build_time }}

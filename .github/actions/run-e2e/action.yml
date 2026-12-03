@@ -1,7 +1,7 @@
 name: Run Electron e2e
 description: >
   Package the desktop app for Playwright (inspect fuse enabled) and run the
-  e2e suite. Callers must set NODE_AUTH_TOKEN / ANACONDA_NPM_TOKEN.
+  e2e suite.
 
 inputs:
   script:

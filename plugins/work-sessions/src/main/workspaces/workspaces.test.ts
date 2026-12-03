@@ -694,10 +694,10 @@ describe("workspace telemetry", () => {
 		const app = await folder("app");
 		const docs = await folder("docs");
 		const { kernel, workspaces } = await boot({ plugins: [sink] });
-		kernel.kernelSdk.domainObjects.provide(KernelDataCollection, {
+		kernel.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 			initialState: { choice: true, allowed: true, installationId: "i", environment: "stable" },
 			methods: { setChoice: () => {} },
-		});
+		}));
 
 		const created = await workspaces.methods.create({
 			source: "onboarding",

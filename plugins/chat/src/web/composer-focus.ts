@@ -1,4 +1,10 @@
-import { KernelCommand, type DomainObjectProvider, type PluginSdk } from "@kilo-desktop/kernel";
+import {
+	KernelCommand,
+	type DomainObjectAccess,
+	type DomainObjectContext,
+	type DomainObjectProvider,
+	type PluginSdk,
+} from "@kilo-desktop/kernel";
 import {
 	Panes,
 	WorkSessions,
@@ -68,53 +74,57 @@ export class ComposerFocus {
 	readonly #restoring = new Map<string, string>();
 	#pending: { workSessionId: string; paneId: string } | undefined;
 	#provider: DomainObjectProvider<typeof Composer> | undefined;
-	#sdk: PluginSdk | undefined;
+	#ctx: DomainObjectContext<typeof Composer> | undefined;
 
 	/** Provides the window's `composer` domain object. */
 	provide(sdk: PluginSdk): void {
-		this.#sdk = sdk;
-		let stopSettling = () => {};
-		sdk.domainObjects.track(Drafts, {
-			added: (drafts) => {
-				stopSettling = drafts.subscribe(() => this.#settleWritten());
-			},
-			removed: () => stopSettling(),
-		});
-		this.#provider = sdk.domainObjects.provide(Composer, {
-			initialState: { focusedWorkSessionId: null },
-			methods: {
-				focus: ({ workSessionId }) => this.focusSession(sdk, workSessionId),
-				insert: async ({ workSessionId, text }) => {
-					const target = workSessionId ?? activeWorkSession(sdk);
-					if (!target) return;
-					const pane = await this.#showAgentPane(sdk, target);
-					const mounted = pane ? this.#find(target, pane.id) : undefined;
-					if (mounted) mounted.setText(appendText(mounted.getText(), text));
-					else this.setDraft(target, appendText(this.draft(target, pane?.id), text), pane?.id);
-					if (pane) this.#focusPane(target, pane.id);
+		this.#provider = sdk.domainObjects.provide(Composer, (ctx) => {
+			this.#ctx = ctx;
+			return {
+				initialState: { focusedWorkSessionId: null },
+				methods: {
+					focus: ({ workSessionId }) => this.focusSession(ctx, workSessionId),
+					insert: async ({ workSessionId, text }) => {
+						const target = workSessionId ?? activeWorkSession(ctx);
+						if (!target) return;
+						const pane = await this.#showAgentPane(ctx, target);
+						const mounted = pane ? this.#find(target, pane.id) : undefined;
+						if (mounted) mounted.setText(appendText(mounted.getText(), text));
+						else this.setDraft(target, appendText(this.draft(target, pane?.id), text), pane?.id);
+						if (pane) this.#focusPane(target, pane.id);
+					},
+					startChat: async ({ text, workspaceId }) => {
+						const workSessions = ctx.domainObjects.get(WorkSessions);
+						if (!workSessions) throw new Error("Work sessions aren't available.");
+						const workspace =
+							workspaceId === undefined
+								? (ctx.domainObjects.get(Workspaces)?.getState().activeId ?? null)
+								: workspaceId;
+						const workSession = await workSessions.methods.create({ workspaceId: workspace });
+						const chat = await workSessions.methods.createChat({ id: workSession.id });
+						await ctx.domainObjects.get(Panes)?.methods.open({
+							workSessionId: workSession.id,
+							kind: AGENT_PANE_KIND,
+							object: chatPaneObject(chat.id),
+						});
+						this.setDraft(workSession.id, text);
+						await ctx.domainObjects
+							.get(WorkSessionsWindow)
+							?.methods.openWorkSession({ workSessionId: workSession.id });
+						await this.focusSession(ctx, workSession.id);
+						return { workSessionId: workSession.id };
+					},
 				},
-				startChat: async ({ text, workspaceId }) => {
-					const workSessions = sdk.domainObjects.get(WorkSessions);
-					if (!workSessions) throw new Error("Work sessions aren't available.");
-					const workspace =
-						workspaceId === undefined
-							? (sdk.domainObjects.get(Workspaces)?.getState().activeId ?? null)
-							: workspaceId;
-					const workSession = await workSessions.methods.create({ workspaceId: workspace });
-					const chat = await workSessions.methods.createChat({ id: workSession.id });
-					await sdk.domainObjects.get(Panes)?.methods.open({
-						workSessionId: workSession.id,
-						kind: AGENT_PANE_KIND,
-						object: chatPaneObject(chat.id),
+				start: () => {
+					let stopSettling = () => {};
+					ctx.domainObjects.track(Drafts, {
+						added: (drafts) => {
+							stopSettling = drafts.subscribe(() => this.#settleWritten());
+						},
+						removed: () => stopSettling(),
 					});
-					this.setDraft(workSession.id, text);
-					await sdk.domainObjects
-						.get(WorkSessionsWindow)
-						?.methods.openWorkSession({ workSessionId: workSession.id });
-					await this.focusSession(sdk, workSession.id);
-					return { workSessionId: workSession.id };
 				},
-			},
+			};
 		});
 	}
 
@@ -147,7 +157,7 @@ export class ComposerFocus {
 	}
 
 	#drafts() {
-		return this.#sdk?.domainObjects.get(Drafts) ?? null;
+		return this.#ctx?.domainObjects.get(Drafts) ?? null;
 	}
 
 	#mainDraft(workSessionId: string, paneId?: string): string {
@@ -220,11 +230,14 @@ export class ComposerFocus {
 	}
 
 	/** The command: the open work session's agent pane, made active (or added), then its composer. */
-	focusActive(sdk: PluginSdk): Promise<void> {
+	focusActive(sdk: { readonly domainObjects: DomainObjectAccess }): Promise<void> {
 		return this.focusSession(sdk, undefined);
 	}
 
-	async focusSession(sdk: PluginSdk, workSessionId: string | undefined): Promise<void> {
+	async focusSession(
+		sdk: { readonly domainObjects: DomainObjectAccess },
+		workSessionId: string | undefined,
+	): Promise<void> {
 		const target = workSessionId ?? activeWorkSession(sdk);
 		if (!target) return;
 		const pane = await this.#showAgentPane(sdk, target);
@@ -232,7 +245,10 @@ export class ComposerFocus {
 	}
 
 	/** The work session's active agent pane, else its first brought forward, else a new one. */
-	async #showAgentPane(sdk: PluginSdk, workSessionId: string): Promise<Pane | null> {
+	async #showAgentPane(
+		sdk: { readonly domainObjects: DomainObjectAccess },
+		workSessionId: string,
+	): Promise<Pane | null> {
 		const panes = sdk.domainObjects.get(Panes);
 		if (!panes) return null;
 		const state = panes.getState().byWorkSession[workSessionId];
@@ -270,7 +286,7 @@ function draftKey(workSessionId: string, paneId: string | undefined): string {
 	return paneId ? `${workSessionId}\n${paneId}` : workSessionId;
 }
 
-function activeWorkSession(sdk: PluginSdk): string | null {
+function activeWorkSession(sdk: { readonly domainObjects: DomainObjectAccess }): string | null {
 	return sdk.domainObjects.get(WorkSessionsWindow)?.getState().activeWorkSessionId ?? null;
 }
 

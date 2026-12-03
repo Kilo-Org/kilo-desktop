@@ -215,7 +215,7 @@ The desktop main bundle loads committed Vite variables from
 builds select `.env.preview` or `.env.stable` from `RELEASE_TRACK`.
 Existing process variables override the committed value, and machine-specific overrides
 can use an ignored `.env.<environment>.local` file. Only public build-time values belong
-in the committed files; secrets remain in GitHub Environments.
+in the committed files; signing and upload credentials live outside the repository.
 
 The Forge compile-time contract uses:
 
@@ -303,18 +303,27 @@ Stable release; retrying the original workflow run may overwrite it to recover a
 publication. Stable workflows are serialized. The release uses only the default
 `GITHUB_TOKEN` to create the tag and GitHub Release, so no branch-protection bypass is needed.
 
-Signing secrets and update variables live on the GitHub Environments above. `Build`
-attaches the `preview` environment so the same codesign material is available for
+Update variables live on the GitHub Environments above. `Build`
+attaches the `preview` environment so it uses the same signing configuration for
 manual makes. Signed builds therefore run only from `main`, with the same reviewer approval
 as a Preview release; `Build` never assumes the AWS role or publishes to S3. Linux jobs install `fakeroot` for DEB packaging,
 `rpm` (for `rpmbuild`) for RPM packaging, and the `pkg-config`/`libsecret` development packages required to rebuild keytar.
 
 ## Signing credentials
 
-CI uses the following GitHub secret names. Define them on the `preview` and `production`
-environments only, never at repository or organization level, so only reviewer-gated
-`main` runs can read them. Jobs load signing material after `pnpm install`, so dependency
-install scripts never run with it.
+Set the repository variable `DESKTOP_SIGNING_SECRET_SOURCE` to `sts` only after the
+dedicated workflows and their STS bundles are available. Manual macOS builds get
+the Preview Apple signing bundle. macOS release jobs get Apple signing material
+and the Sentry token; other release jobs get only the Sentry token. Non-macOS
+manual builds never read STS. The STS packaging jobs install lockfile-pinned dependencies
+with lifecycle hooks disabled and consume the bundle without writing step outputs.
+STS errors or missing values fail the job; there is no automatic fallback. Set the
+variable to `secret` (or leave it unset) to use the retained GitHub environment secrets.
+
+Windows signing continues to use Azure OIDC with its existing environment configuration.
+macOS and Windows candidates are smoke-tested in separate jobs without signing or AWS credentials.
+The finalizer checks each archive's original artifact ID and SHA-256 before publishing it.
+Stable requires all five platforms; Preview can publish the successful platforms.
 
 | Secret                         | Usage                                                                  |
 | ------------------------------ | ---------------------------------------------------------------------- |
@@ -323,6 +332,7 @@ install scripts never run with it.
 | `OSX_NOTARIZATION_KEY`         | App Store Connect API `.p8` key material                               |
 | `OSX_NOTARIZATION_KEY_ID`      | App Store Connect API key ID                                           |
 | `OSX_NOTARIZATION_KEY_ISSUER`  | App Store Connect API issuer ID                                        |
+| `SENTRY_AUTH_TOKEN`            | Source-map upload from release packaging                               |
 | `AZURE_CLIENT_ID`              | Azure OIDC app for Windows signing                                     |
 | `AZURE_TENANT_ID`              | Azure tenant                                                           |
 | `AZURE_SUBSCRIPTION_ID`        | Azure subscription                                                     |

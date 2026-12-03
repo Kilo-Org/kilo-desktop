@@ -155,7 +155,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 
 	const workSessionsMain: PluginEntry = definePlugin({
 		activate(sdk) {
-			workspaces = sdk.domainObjects.provide(Workspaces, {
+			workspaces = sdk.domainObjects.provide(Workspaces, () => ({
 				initialState: {
 					workspaces:
 						folders.length > 0
@@ -189,13 +189,13 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 					},
 					rememberNewFolderLocation: () => undefined,
 				},
-			});
-			files = sdk.domainObjects.provide(FileWatcher, {
+			}));
+			files = sdk.domainObjects.provide(FileWatcher, () => ({
 				initialState: { watched: [] },
 				methods: {},
-			});
+			}));
 			sdk.context.set("hasVcs", true);
-			sdk.domainObjects.provide(WorkSessions, {
+			sdk.domainObjects.provide(WorkSessions, () => ({
 				initialState: {
 					workSessions: [workSession(options.directory ?? null, workspaceId)],
 				},
@@ -210,8 +210,8 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 					remove: unused("remove"),
 					isolationOptions: () => null,
 				},
-			});
-			panes = sdk.domainObjects.provide(Panes, {
+			}));
+			panes = sdk.domainObjects.provide(Panes, () => ({
 				initialState: {
 					byWorkSession: {
 						[WORK_SESSION_ID]: {
@@ -275,14 +275,14 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 					setLayout: () => undefined,
 					setArrangement: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 
 	const documentsMain: PluginEntry = definePlugin({
 		activate(sdk) {
 			const fake = options.documents ?? {};
-			sdk.domainObjects.provide(Documents, {
+			sdk.domainObjects.provide(Documents, () => ({
 				initialState: {},
 				methods: new Proxy({} as Record<string, (input: unknown) => unknown>, {
 					get: (_target, key: string) => (input: unknown) => {
@@ -302,7 +302,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 							});
 					},
 				}) as never,
-			});
+			}));
 		},
 	});
 
@@ -320,14 +320,18 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	const shellWeb: PluginEntry = definePlugin({
 		activate(sdk) {
 			if (options.theme) {
-				theme = sdk.domainObjects.provide(Theme, { initialState: options.theme, methods: {} });
+				const initialTheme = options.theme;
+				theme = sdk.domainObjects.provide(Theme, () => ({
+					initialState: initialTheme,
+					methods: {},
+				}));
 			}
 		},
 	});
 
 	const workSessionsWeb: PluginEntry = definePlugin({
 		activate(sdk) {
-			sdk.domainObjects.provide(WorkSessionsWindow, {
+			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
 				initialState: {
 					focus: null,
 					activeWorkSessionId: WORK_SESSION_ID,
@@ -346,7 +350,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 							?.methods.open({ workSessionId: WORK_SESSION_ID, kind: input.kind });
 					},
 				},
-			});
+			}));
 			sdk.context.set("workSessionActive", true);
 			sdk.context.set("paneTargetActive", true);
 		},
@@ -380,10 +384,10 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 			...(options.renderer ?? []),
 		],
 	});
-	main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "test" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 	await main.flush();
 
 	const wrap = (element: ReactNode) => (

@@ -15,7 +15,6 @@ import {
 
 import { protocolSchemes, BUNDLED_PLUGINS } from "@kilo-desktop/bundled-plugins";
 import {
-	KernelCommand,
 	KernelError,
 	KernelKeybindings,
 	resolveKeybindings,
@@ -260,7 +259,6 @@ export class KernelApplication {
 		this.#mark("plugins activated");
 		void loginEnvironment.then(() => this.#mark("login environment ready"));
 		this.#watchSystem(kernel);
-		this.#watchMenuCommands(kernel);
 		this.#openMainWindow(kernel);
 		await this.#windows.whenReady();
 		this.#windows.reveal();
@@ -413,6 +411,7 @@ export class KernelApplication {
 			},
 			appMenu: (windowId: string, menus: readonly AppMenuNode[]) =>
 				this.#menus.set(windowId, menus),
+			refreshAppMenu: () => this.#menus.refresh(),
 			nativeTheme: {
 				source: nativeTheme.themeSource,
 				shouldUseDarkColors: () => nativeTheme.shouldUseDarkColors,
@@ -594,17 +593,6 @@ export class KernelApplication {
 			chord: (key) => byCommand[key]?.[0],
 			run: (key) => kernel?.commands.executeInWindow(windowId, key),
 		};
-	}
-
-	/** Redraws the menu when commands or their shortcuts change. */
-	#watchMenuCommands(kernel: MainKernel): void {
-		const stopCommands = kernel.extensions.subscribe((pointId) => {
-			if (pointId === KernelCommand.id) this.#menus.refresh();
-		});
-		const stopKeybindings = kernel.kernelSdk.domainObjects
-			.get(KernelKeybindings)
-			?.subscribe(() => this.#menus.refresh());
-		this.#disposers.push(stopCommands, () => stopKeybindings?.());
 	}
 
 	/**

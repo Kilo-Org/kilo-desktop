@@ -66,10 +66,10 @@ describe("greetings", () => {
 			sink,
 		]);
 		hosts.push(host);
-		host.main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+		host.main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 			initialState: { choice: true, allowed: true, installationId: "i", environment: "stable" },
 			methods: { setChoice: () => {} },
-		});
+		}));
 
 		await host.invoke(Greetings, "greet", { name: "Ada" });
 

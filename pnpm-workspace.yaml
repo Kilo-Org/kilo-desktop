@@ -14,9 +14,9 @@ catalog:
   "@playwright/test": 1.65.1
   # Every Sentry package must resolve to the exact @sentry/core pinned by
   # @sentry/electron, so the repo carries a single core.
-  "@sentry/electron": 8.4.0
-  "@sentry/react": 11.10.0
-  "@sentry/vite-plugin": 11.10.0
+  "@sentry/electron": 8.5.0
+  "@sentry/react": 11.16.0
+  "@sentry/vite-plugin": 11.16.0
   atomically: ^2.1.1
   electron: ^45.4.1
   electron-log: ^5.4.3
@@ -25,7 +25,7 @@ catalog:
   semver: ^7.8.6
   which: ^7.0.0
   lodash: ^4.17.21
-  lucide-react: ^1.76.0
+  lucide-react: ^1.84.0
   playwright: 1.65.1
   react-use: ^17.6.1
   type-fest: ^6.0.3

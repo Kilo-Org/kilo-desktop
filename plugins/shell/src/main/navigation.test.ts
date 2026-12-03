@@ -225,10 +225,10 @@ describe("telemetry (main)", () => {
 			},
 		]);
 		hosts.push(host);
-		host.main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+		host.main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 			initialState: { choice: true, allowed: true, installationId: "i", environment: "preview" },
 			methods: { setChoice: () => {} },
-		});
+		}));
 		const sent = () => envelopes.map(({ name, data }) => ({ name, data }));
 		return { host, sent };
 	}

@@ -5,7 +5,6 @@ import {
 	expectElementToHaveAttribute,
 	expectPageToHaveTitle,
 	getLocatorByTestId,
-	isElementVisible,
 } from "@anaconda/playwright-utils";
 import { getPage } from "@anaconda/playwright-utils/page-utils";
 import { expect } from "@playwright/test";
@@ -36,7 +35,7 @@ export class AppShellPage {
 
 	/** Opens Settings only when it is not already open (`nav-settings` toggles). */
 	async openSettingsIfClosed(): Promise<void> {
-		if (await isElementVisible(getLocatorByTestId("settings-sidebar"), { timeout: 0 })) return;
+		if (await getLocatorByTestId("settings-sidebar").isVisible()) return;
 		await this.openSettings();
 	}
 

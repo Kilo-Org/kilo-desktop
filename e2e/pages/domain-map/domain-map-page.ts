@@ -5,7 +5,6 @@ import {
 	expectElementToContainText,
 	expectElementToHaveAttribute,
 	getLocatorByTestId,
-	isElementVisible,
 } from "@anaconda/playwright-utils";
 
 /** The Domain Map in the shell's right sidebar (kilo.domain-map). */
@@ -48,7 +47,7 @@ export class DomainMapPage {
 
 	/** Closes the right-sidebar panel if it is open so it does not crowd Settings. */
 	async closeIfOpen(): Promise<void> {
-		if (!(await isElementVisible(this.closeButton(), { timeout: 0 }))) return;
+		if (!(await this.closeButton().isVisible())) return;
 		await click(this.closeButton());
 		await expectElementToBeHidden(this.panel(), "The Domain Map panel should close");
 	}

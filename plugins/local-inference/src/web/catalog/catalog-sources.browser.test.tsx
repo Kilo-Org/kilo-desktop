@@ -15,6 +15,7 @@ afterEach(cleanup);
 const NVIDIA = {
 	source: "kilo.nvidia/nvidia-models",
 	title: "NVIDIA",
+	icon: "nvidia",
 	access: { status: "signed-in", accountKey: "recipes" },
 } as const;
 
@@ -43,7 +44,7 @@ const model = (id: string, name: string): ModelCatalogEntry => ({
 });
 
 describe("several model catalogs", () => {
-	it("shows one tab per catalog and reads and downloads from the chosen one", async () => {
+	it("lists each catalog under Catalog and Local GGUF under Import, without in-dialog tabs", async () => {
 		const listCatalog = vi.fn(async (input?: { source?: string }) =>
 			input?.source === NVIDIA.source
 				? { models: [model("nemotron", "Nemotron")], total: 1 }
@@ -84,17 +85,43 @@ describe("several model catalogs", () => {
 		const screen = page.elementLocator(view.baseElement);
 
 		await screen.getByRole("button", { name: "Add model" }).click();
-		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
-		await expect.element(dialog.getByRole("row", { name: /Llama/ })).toBeVisible();
+		await expect.element(page.getByText("Catalog", { exact: true })).toBeVisible();
+		const anacondaItem = page.getByRole("menuitem", { name: "Anaconda" });
+		const nvidiaItem = page.getByRole("menuitem", { name: "NVIDIA" });
+		await expect.element(anacondaItem).toBeVisible();
+		await expect.element(nvidiaItem).toBeVisible();
+		expect(anacondaItem.element().querySelector('[data-slot="anaconda-logo"]')).not.toBeNull();
+		expect(nvidiaItem.element().querySelector("svg")).not.toBeNull();
+		expect(nvidiaItem.element().querySelector(".lucide-library")).toBeNull();
+		await expect.element(page.getByText("Import", { exact: true })).toBeVisible();
+		await expect.element(page.getByRole("menuitem", { name: "Local GGUF" })).toBeVisible();
 
-		await dialog.getByRole("tab", { name: "NVIDIA" }).click();
+		await anacondaItem.click();
+		const anacondaDialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
 		await expect
-			.element(dialog.getByRole("tab", { name: "NVIDIA" }))
-			.toHaveAttribute("aria-selected", "true");
-		await dialog.getByRole("row", { name: /Nemotron/ }).click();
-		await expect.element(dialog.getByText("5 GB", { exact: false }).first()).toBeVisible();
-		await dialog.getByRole("button", { name: "Add model" }).click();
+			.element(
+				anacondaDialog.getByText(
+					"Browse models from Anaconda and add them to your local model server.",
+				),
+			)
+			.toBeVisible();
+		await expect.element(anacondaDialog.getByRole("row", { name: /Llama/ })).toBeVisible();
+		expect(anacondaDialog.getByRole("tab").elements()).toHaveLength(0);
+		await anacondaDialog.getByRole("button", { name: "Close" }).click();
+
+		await screen.getByRole("button", { name: "Add model" }).click();
+		await page.getByRole("menuitem", { name: "NVIDIA" }).click();
+		const nvidiaDialog = page.getByRole("dialog", { name: "NVIDIA Model Catalog" });
+		await expect
+			.element(
+				nvidiaDialog.getByText(
+					"Browse models from NVIDIA and add them to your local model server.",
+				),
+			)
+			.toBeVisible();
+		await nvidiaDialog.getByRole("row", { name: /Nemotron/ }).click();
+		await expect.element(nvidiaDialog.getByText("5 GB", { exact: false }).first()).toBeVisible();
+		await nvidiaDialog.getByRole("button", { name: "Add model" }).click();
 
 		await vi.waitFor(() =>
 			expect(startDownload).toHaveBeenCalledWith({
@@ -104,6 +131,6 @@ describe("several model catalogs", () => {
 			}),
 		);
 		expect(listCatalog).toHaveBeenCalledWith({ source: NVIDIA.source });
-		await expect.element(dialog.getByText("Downloading 0%", { exact: true })).toBeVisible();
+		await expect.element(nvidiaDialog.getByText("Downloading 0%", { exact: true })).toBeVisible();
 	});
 });

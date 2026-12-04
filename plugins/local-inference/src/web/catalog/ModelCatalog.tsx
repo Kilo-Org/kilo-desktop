@@ -1,4 +1,4 @@
-import { useDeferredValue, useState, type ReactNode } from "react";
+import { useDeferredValue, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
 	BinaryIcon,
@@ -80,14 +80,11 @@ const modelCapabilityIndicators = [
 
 export function LocalModelCatalog({
 	source,
-	toolbarEnd,
 	onSelectModel,
 	selectedModelId,
 }: {
 	/** The catalog shown (its contribution key); the first catalog when omitted. */
 	source?: string | undefined;
-	/** Shown at the end of the toolbar, after search (e.g. a catalog picker); stays in every state. */
-	toolbarEnd?: ReactNode;
 	onSelectModel: (model: ModelCatalogEntry) => void;
 	selectedModelId?: string | undefined;
 }) {
@@ -129,17 +126,10 @@ export function LocalModelCatalog({
 			className={cn("@container flex min-w-0 flex-col gap-6", showsFullPaneState && "flex-1")}
 			data-qa-id="local-model-catalog"
 		>
-			{toolbarEnd || browsable ? (
+			{browsable ? (
 				<div className="flex min-w-0 items-center gap-2">
-					{browsable ? (
-						<>
-							<ModelCatalogSearch value={search} onChange={setSearch} />
-							<ModelCatalogSortMenu sort={sort} onSortChange={setSort} />
-						</>
-					) : (
-						<span className="flex-1" />
-					)}
-					{toolbarEnd}
+					<ModelCatalogSearch value={search} onChange={setSearch} />
+					<ModelCatalogSortMenu sort={sort} onSortChange={setSort} />
 				</div>
 			) : null}
 			{catalog.isPending || hardware.isPending ? (

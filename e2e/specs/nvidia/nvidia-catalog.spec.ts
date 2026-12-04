@@ -1,7 +1,7 @@
 import { test } from "../../fixtures/nvidia.js";
 
 test.describe("NVIDIA models", () => {
-	test("adds an NVIDIA tab to the Local Model Server catalog @smoke", async ({
+	test("adds an NVIDIA catalog option to the Local Model Server Add model menu @smoke", async ({
 		appShellPage,
 		localModelServerPage,
 		nvidiaCatalogPage,
@@ -9,7 +9,6 @@ test.describe("NVIDIA models", () => {
 		await appShellPage.verifyShellIsLoaded();
 		await appShellPage.openSettings();
 		await localModelServerPage.open();
-		await nvidiaCatalogPage.openCatalog();
-		await nvidiaCatalogPage.verifyNvidiaTab();
+		await nvidiaCatalogPage.openNvidiaCatalog();
 	});
 });

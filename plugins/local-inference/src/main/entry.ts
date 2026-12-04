@@ -181,6 +181,7 @@ function followCatalogs(sdk: PluginSdk, onChange: (key?: string) => void) {
 			catalogs.map((contribution) => ({
 				source: contribution.key,
 				title: contribution.metadata.title,
+				...(contribution.metadata.icon ? { icon: contribution.metadata.icon } : {}),
 				access: accessOf(contribution.implementation),
 			})),
 		dispose: () => {

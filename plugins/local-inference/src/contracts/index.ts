@@ -162,6 +162,8 @@ export const modelCatalogSummarySchema = z.object({
 	source: z.string().min(1),
 	/** Whose catalog it is ("Anaconda"): "Browse models from Anaconda", "Sign in to Anaconda". */
 	title: z.string().min(1),
+	/** Optional brand icon id for `ProviderIcon` (e.g. `"anaconda"`, `"nvidia"`). */
+	icon: z.string().min(1).optional(),
 	access: modelCatalogAccessSchema,
 });
 export type ModelCatalogSummary = z.output<typeof modelCatalogSummarySchema>;
@@ -207,14 +209,17 @@ export interface ModelCatalogSource {
  * A browsable list of GGUF models to download into the Local Model Server:
  * its models, who it is read for (sign in first) and the download. A catalog
  * contributes data and access, not UI: kilo.local-inference draws it, one
- * tab per contribution in priority order.
+ * Catalog entry per contribution in priority order.
  */
 export const ModelCatalogPoint = defineExtensionPoint({
 	id: "kilo.local-inference/model-catalog",
 	kind: "additive",
 	description:
-		"A browsable list of GGUF models to download into the Local Model Server, one tab per contribution.",
-	metadata: z.object({ title: z.string().min(1) }),
+		"A browsable list of GGUF models to download into the Local Model Server, one Catalog entry per contribution.",
+	metadata: z.object({
+		title: z.string().min(1),
+		icon: z.string().min(1).optional(),
+	}),
 	implementation: implementation<ModelCatalogSource>("main"),
 });
 

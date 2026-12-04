@@ -9,7 +9,7 @@
  * - `model-catalog` (`nvidia-models`) lists the native llama.cpp recipes that
  *   run on this machine (an NVIDIA RTX GPU on Windows or Linux, read from
  *   `model-server`'s hardware profile), their files pinned on Hugging Face.
- *   Elsewhere listing fails with a message saying why.
+ *   It stays hidden (`kilo.nvidia/supported = false`) on unsupported machines.
  * - `launch-recipe` (`nvidia-recipes`) gives models downloaded from that
  *   catalog their recipe's flags and sampling.
  * - Both are behind the `nvidia-models` flag (their manifest `when`).
@@ -30,7 +30,7 @@ import { HfClient } from "./hf/HfClient";
 import { createNvidiaLaunchRecipes } from "./launch-recipes";
 import { createNvidiaModelCatalog } from "./model-catalog";
 import { RecipeStore } from "./recipes/RecipeStore";
-import { parseRecipeTargetOverride, recipeTargetFor } from "./recipes/recipe-target";
+import { parseRecipeTargetOverride, recipeOs, recipeTargetFor } from "./recipes/recipe-target";
 
 export interface NvidiaMainOptions {
 	/** Where the recipes are read from (the pinned GitHub revision by default). */
@@ -62,6 +62,31 @@ export function createNvidiaMainEntry(options: NvidiaMainOptions = {}): PluginEn
 					: process.env["KILO_NVIDIA_MODELS_HARDWARE"],
 			);
 			const platform = options.platform ?? process.platform;
+			let disposed = false;
+			sdk.onDispose(() => {
+				disposed = true;
+			});
+
+			const readTarget = async () => {
+				if (targetOverride) return targetOverride;
+				if (!recipeOs(platform)) return null;
+				const server = sdk.domainObjects.get(ModelServer);
+				const profile = server
+					? await server.methods.hardwareProfile(undefined).catch(() => null)
+					: null;
+				return recipeTargetFor(profile, platform);
+			};
+
+			if (targetOverride) {
+				sdk.context.set("supported", true);
+			} else if (!recipeOs(platform)) {
+				sdk.context.set("supported", false);
+			} else {
+				sdk.context.set("supported", false);
+				void readTarget().then((target) => {
+					if (!disposed) sdk.context.set("supported", target !== null);
+				});
+			}
 
 			sdk.extensions.implement(
 				ModelCatalogPoint,
@@ -70,14 +95,7 @@ export function createNvidiaMainEntry(options: NvidiaMainOptions = {}): PluginEn
 					recipes,
 					hf,
 					logger: sdk.logger,
-					target: async () => {
-						if (targetOverride) return targetOverride;
-						const server = sdk.domainObjects.get(ModelServer);
-						const profile = server
-							? await server.methods.hardwareProfile(undefined).catch(() => null)
-							: null;
-						return recipeTargetFor(profile, platform);
-					},
+					target: readTarget,
 				}),
 			);
 			sdk.extensions.implement(

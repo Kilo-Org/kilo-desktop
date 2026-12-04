@@ -88,7 +88,7 @@ async function openCatalog(anaconda: ReturnType<typeof anacondaCatalog>) {
 	anaconda.attach(host);
 	host.render(<LocalModelServerSettings />);
 	await page.getByRole("button", { name: "Add model" }).click();
-	await page.getByRole("menuitem", { name: "From catalog" }).click();
+	await page.getByRole("menuitem", { name: "Anaconda" }).click();
 	return { host, listCatalog };
 }
 
@@ -96,7 +96,7 @@ describe("the model catalog and its model-catalog contribution", () => {
 	it("asks to sign in to Anaconda, signs in through the catalog and shows it", async () => {
 		const anaconda = anacondaCatalog();
 		const { listCatalog } = await openCatalog(anaconda);
-		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		const dialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
 
 		await expect
 			.element(
@@ -120,7 +120,7 @@ describe("the model catalog and its model-catalog contribution", () => {
 	it("refetches the catalog when the account's key changes", async () => {
 		const anaconda = anacondaCatalog();
 		const { listCatalog } = await openCatalog(anaconda);
-		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		const dialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
 		await dialog.getByTestId("model-catalog-sign-in-button").click();
 		await expect.element(dialog.getByText("No models available"), WAIT).toBeVisible();
 		const calls = listCatalog.mock.calls.length;
@@ -130,8 +130,9 @@ describe("the model catalog and its model-catalog contribution", () => {
 		await vi.waitFor(() => expect(listCatalog.mock.calls.length).toBeGreaterThan(calls), WAIT);
 	});
 
-	it("falls back to generic copy and the generic error without a catalog", async () => {
+	it("omits the Catalog section and falls back to generic copy and error without a catalog", async () => {
 		const host = await bootLocalInferenceHost({
+			search: { modelAction: "install", model: "missing" },
 			handlers: {
 				listCatalog: async () => {
 					throw new KernelError("UNAVAILABLE", "No model catalog is available.");
@@ -150,8 +151,6 @@ describe("the model catalog and its model-catalog contribution", () => {
 			initialState: { catalog: null },
 		});
 		host.render(<LocalModelServerSettings />);
-		await page.getByRole("button", { name: "Add model" }).click();
-		await page.getByRole("menuitem", { name: "From catalog" }).click();
 		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
 
 		await expect
@@ -160,6 +159,11 @@ describe("the model catalog and its model-catalog contribution", () => {
 		await expect.element(dialog.getByTestId("model-catalog-error"), WAIT).toBeVisible();
 		await expect.element(dialog.getByText("No model catalog is available.")).toBeVisible();
 		expect(dialog.getByTestId("model-catalog-sign-in").query()).toBeNull();
+
+		await dialog.getByRole("button", { name: "Close" }).click();
+		await page.getByRole("button", { name: "Add model" }).click();
+		await expect.element(page.getByRole("menuitem", { name: "Local GGUF" })).toBeVisible();
+		expect(page.getByText("Catalog", { exact: true }).elements()).toHaveLength(0);
 	});
 
 	it("reports a failed sign-in and keeps the prompt", async () => {

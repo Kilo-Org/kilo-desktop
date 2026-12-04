@@ -6,7 +6,8 @@ export const test = shellTest.extend<{
 	localModelServerPage: LocalModelServerPage;
 	nvidiaCatalogPage: NvidiaCatalogPage;
 }>({
-	appIsolationKey: "settings",
+	appIsolationKey: "nvidia-catalog",
+	appLaunchEnv: { KILO_NVIDIA_MODELS_HARDWARE: "geforce-rtx:32" },
 	// oxlint-disable-next-line no-empty-pattern -- Playwright requires `{}` destructuring
 	localModelServerPage: async ({}, use) => {
 		await use(new LocalModelServerPage());

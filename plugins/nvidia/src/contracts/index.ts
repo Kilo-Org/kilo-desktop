@@ -20,4 +20,7 @@ export const NVIDIA_LAUNCH_RECIPES = "nvidia-recipes";
 /** The flag that turns the NVIDIA catalog and its recipes on (off by default). */
 export const NVIDIA_MODELS_FLAG = "nvidia-models";
 
+/** Context key: true when this machine can run NVIDIA's native llama.cpp recipes. */
+export const NVIDIA_SUPPORTED_KEY = `${NVIDIA_PLUGIN_ID}/supported`;
+
 export const NVIDIA_DEFINITIONS: PluginDefinitions = {};

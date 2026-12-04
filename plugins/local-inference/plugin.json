@@ -41,7 +41,7 @@
 		{
 			"id": "model-catalog",
 			"kind": "additive",
-			"description": "A browsable list of GGUF models to download into the Local Model Server, one tab per contribution."
+			"description": "A browsable list of GGUF models to download into the Local Model Server, one Catalog entry per contribution."
 		},
 		{
 			"id": "launch-recipe",

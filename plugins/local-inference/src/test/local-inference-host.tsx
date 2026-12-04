@@ -99,6 +99,7 @@ export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
 export const ANACONDA_CATALOG: NonNullable<ModelCatalogState> = {
 	source: "kilo.anaconda/anaconda-models",
 	title: "Anaconda",
+	icon: "anaconda",
 	access: { status: "signed-in", accountKey: "test-user" },
 };
 

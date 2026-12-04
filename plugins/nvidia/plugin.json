@@ -10,15 +10,23 @@
 		"kilo.local-inference/launch-recipe": "optional",
 		"kilo.local-inference/model-server": "optional"
 	},
+	"contextKeys": [
+		{
+			"id": "supported",
+			"scope": "global",
+			"description": "True when this machine can run NVIDIA's native llama.cpp recipes (an NVIDIA RTX GPU on Windows or Linux, or KILO_NVIDIA_MODELS_HARDWARE)."
+		}
+	],
 	"contributes": {
 		"extensions": {
 			"kilo.local-inference/model-catalog": [
 				{
 					"id": "nvidia-models",
 					"title": "NVIDIA",
+					"icon": "nvidia",
 					"priority": -10,
 					"when": {
-						"all": ["kernel/flag:nvidia-models"]
+						"all": ["kernel/flag:nvidia-models", "kilo.nvidia/supported"]
 					}
 				}
 			],

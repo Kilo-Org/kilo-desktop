@@ -36,6 +36,7 @@ import {
 	DropdownMenuLabel,
 	DropdownMenuRadioGroup,
 	DropdownMenuRadioItem,
+	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@kilo-desktop/ui/components/dropdown-menu";
 import {
@@ -51,6 +52,7 @@ import {
 	InputGroupAddon,
 	InputGroupInput,
 } from "@kilo-desktop/ui/components/input-group";
+import { ProviderIcon } from "@kilo-desktop/ui/components/provider-icon";
 import { ScrollArea } from "@kilo-desktop/ui/components/scroll-area";
 import { Separator } from "@kilo-desktop/ui/components/separator";
 import { Skeleton } from "@kilo-desktop/ui/components/skeleton";
@@ -79,7 +81,7 @@ import {
 	useTrack,
 } from "../local-inference";
 import { LocalModelCatalog } from "../catalog/ModelCatalog";
-import { ModelCatalogDialogHeader, ModelCatalogSourceTabs } from "../catalog/ModelCatalogAccess";
+import { ModelCatalogDialogHeader } from "../catalog/ModelCatalogAccess";
 import { ModelDetailPane, ModelDetailSkeleton } from "../catalog/ModelDetailPane";
 import { catalogListQueryOptions, catalogRead } from "../catalog/catalog-query";
 import {
@@ -126,8 +128,8 @@ interface CatalogSelection {
 
 /**
  * The Model Catalog stays hidden behind the `local-model-catalog` flag.
- * Off by default: no "From catalog" entry, catalog dialog never opens, and
- * model install deep links report unavailability via a toast.
+ * Off by default: no Catalog section in the Add model menu, catalog dialog
+ * never opens, and model install deep links report unavailability via a toast.
  */
 export function LocalModelServerSettings() {
 	return (
@@ -292,16 +294,10 @@ function LocalModelServerSettingsContent() {
 
 	function openCatalog(model?: ModelCatalogEntry, source?: string): void {
 		if (!catalogEnabled) return;
-		if (source !== undefined) setChosenCatalogSource(source);
+		setChosenCatalogSource(source);
 		dismissInstallRequest();
 		setCatalogSelection(model ? { model } : undefined);
 		setCatalogOpen(true);
-	}
-
-	function chooseCatalogSource(source: string): void {
-		dismissInstallRequest();
-		setChosenCatalogSource(source);
-		setCatalogSelection(undefined);
 	}
 
 	function selectCatalogModel(model: ModelCatalogEntry): void {
@@ -510,6 +506,7 @@ function LocalModelServerSettingsContent() {
 			{ onSuccess: () => trackLocalInference("modelInstalled", { source: "import" }) },
 		);
 	};
+	const showCatalogMenu = catalogEnabled && catalogs.length > 0;
 	const addModelError = modelFileError ?? addModel.error?.message;
 	const saveModelSettings = (id: string, settings: LocalModelSettings) => {
 		const save = (modelSaveQueue.current ?? Promise.resolve()).then(() =>
@@ -604,18 +601,33 @@ function LocalModelServerSettingsContent() {
 								<ChevronDownIcon data-icon="inline-end" aria-hidden="true" />
 							</DropdownMenuTrigger>
 							<DropdownMenuContent align="end">
+								{showCatalogMenu ? (
+									<>
+										<DropdownMenuGroup>
+											<DropdownMenuLabel>Catalog</DropdownMenuLabel>
+											{catalogs.map((catalog) => (
+												<DropdownMenuItem
+													key={catalog.source}
+													data-qa-id={`local-model-server-open-catalog-${catalog.source}`}
+													onClick={() => {
+														openCatalog(undefined, catalog.source);
+													}}
+												>
+													<ProviderIcon
+														provider={catalog.icon ?? catalog.title}
+														variant="color"
+														size={14}
+														fallback={<LibraryIcon aria-hidden="true" />}
+													/>
+													{catalog.title}
+												</DropdownMenuItem>
+											))}
+										</DropdownMenuGroup>
+										<DropdownMenuSeparator />
+									</>
+								) : null}
 								<DropdownMenuGroup>
-									{catalogEnabled ? (
-										<DropdownMenuItem
-											data-qa-id="local-model-server-open-catalog"
-											onClick={() => {
-												openCatalog();
-											}}
-										>
-											<LibraryIcon aria-hidden="true" />
-											From catalog
-										</DropdownMenuItem>
-									) : null}
+									<DropdownMenuLabel>Import</DropdownMenuLabel>
 									<DropdownMenuItem
 										data-qa-id="local-model-server-import-gguf"
 										onClick={() => {
@@ -625,7 +637,7 @@ function LocalModelServerSettingsContent() {
 										}}
 									>
 										<FileUpIcon aria-hidden="true" />
-										Import GGUF
+										Local GGUF
 									</DropdownMenuItem>
 								</DropdownMenuGroup>
 							</DropdownMenuContent>
@@ -640,7 +652,7 @@ function LocalModelServerSettingsContent() {
 						<ModelListSkeleton />
 					) : modelRows.length === 0 ? (
 						<div className="border-border bg-card rounded-lg border">
-							<NoModelsEmptyState failed={models.isError} catalogEnabled={catalogEnabled} />
+							<NoModelsEmptyState failed={models.isError} catalogEnabled={showCatalogMenu} />
 						</div>
 					) : (
 						<div className="flex min-w-0 flex-col gap-3">
@@ -783,12 +795,6 @@ function LocalModelServerSettingsContent() {
 									<LocalModelCatalog
 										key={catalogSource ?? ""}
 										source={catalogSource}
-										toolbarEnd={
-											<ModelCatalogSourceTabs
-												source={catalogSource}
-												onSourceChange={chooseCatalogSource}
-											/>
-										}
 										onSelectModel={selectCatalogModel}
 										selectedModelId={catalogModel?.id}
 									/>

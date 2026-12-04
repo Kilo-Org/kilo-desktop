@@ -71,6 +71,7 @@ function localInferenceStandIn(profile: LocalInferenceHardwareProfile): PluginRe
 async function boot(
 	options: {
 		flag?: boolean;
+		platform?: NodeJS.Platform;
 		profile?: LocalInferenceHardwareProfile;
 		hardwareOverride?: string;
 	} = {},
@@ -86,7 +87,7 @@ async function boot(
 				definitions: NVIDIA_DEFINITIONS,
 				entry: createNvidiaMainEntry({
 					recipesBaseUrl: "https://recipes.test/recipes/",
-					platform: "win32",
+					platform: options.platform ?? "win32",
 					hardwareOverride: options.hardwareOverride,
 				}),
 			},
@@ -147,16 +148,27 @@ describe("kilo.nvidia in main", () => {
 		).toBe(null);
 	});
 
-	it("says why it has no models on a machine without an NVIDIA GPU", async () => {
-		const { catalog } = await boot({
+	it("hides its catalog on a machine without an NVIDIA GPU or on macOS", async () => {
+		const nonNvidia = await boot({
+			profile: {
+				...GEFORCE,
+				name: "AMD Radeon RX 7900",
+				accelerator: "cpu",
+				kind: "system-memory",
+			},
+		});
+		expect(nonNvidia.catalog()).toBeUndefined();
+
+		const mac = await boot({
+			platform: "darwin",
 			profile: { ...GEFORCE, name: "Apple M4 Max", accelerator: "metal", kind: "unified-memory" },
 		});
-
-		await expect(catalog()!.list()).rejects.toThrow("NVIDIA RTX GPU");
+		expect(mac.catalog()).toBeUndefined();
 	});
 
 	it("pretends to be the machine a development override names", async () => {
 		const { catalog } = await boot({
+			platform: "darwin",
 			profile: { ...GEFORCE, name: "Apple M4 Max", accelerator: "metal", kind: "unified-memory" },
 			hardwareOverride: "geforce-rtx:24",
 		});

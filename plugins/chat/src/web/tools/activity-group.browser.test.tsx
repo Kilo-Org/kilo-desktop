@@ -670,6 +670,50 @@ describe("Self-describing solo tool rows", () => {
 		expect(queryByRole("button")).toBeNull();
 	});
 
+	it("keeps parallel command rows spinning without warning icons while auto-approve hides a permission", async () => {
+		const parts = [
+			{
+				...toolPart("call-1", "bash", { command: "ls /tmp", description: "List /tmp" }),
+				status: { type: "requires-action" as const, reason: "tool-calls" as const },
+			},
+			{
+				...toolPart("call-2", "bash", { command: "ls /var/tmp", description: "List /var/tmp" }),
+				status: { type: "requires-action" as const, reason: "tool-calls" as const },
+			},
+		];
+		runtime.message.status = { type: "requires-action" };
+		runtime.permissions = [];
+
+		const { baseElement } = await renderActivity("terminal", parts, BashTerminal);
+
+		expect(baseElement.querySelectorAll(".text-warning")).toHaveLength(0);
+		expect(baseElement.textContent).toContain("Running 2 commands");
+		expect(baseElement.textContent).toContain("RunningList /tmp");
+		expect(baseElement.textContent).toContain("RunningList /var/tmp");
+		expect(baseElement.textContent).not.toContain("Ran");
+	});
+
+	it("marks only the command that owns a visible permission with a warning icon", async () => {
+		const parts = [
+			{
+				...toolPart("call-1", "bash", { command: "ls /tmp", description: "List /tmp" }),
+				status: { type: "requires-action" as const, reason: "tool-calls" as const },
+			},
+			{
+				...toolPart("call-2", "bash", { command: "rm -rf /tmp/x", description: "Clean temp" }),
+				status: { type: "requires-action" as const, reason: "tool-calls" as const },
+			},
+		];
+		runtime.message.status = { type: "requires-action" };
+		runtime.permissions = [{ tool: { messageID: "message-1", callID: "call-2" } }];
+
+		const { baseElement } = await renderActivity("terminal", parts, BashTerminal);
+
+		expect(baseElement.querySelectorAll(".text-warning")).toHaveLength(1);
+		expect(baseElement.textContent).toContain("RunningList /tmp");
+		expect(baseElement.textContent).toContain("RunningClean temp");
+	});
+
 	it("renders a quiet solo command as a single non-collapsible line", async () => {
 		runtime.message.status = { type: "complete" };
 		const { baseElement, queryByRole } = await renderActivity(

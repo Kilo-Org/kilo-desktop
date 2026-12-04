@@ -965,6 +965,7 @@ function FilesViewContent({
 												read={readForMarkdown}
 												relativePath={selectedPath}
 												workspaceDirectory={documentWorkspaceDirectory ?? activeWorkspaceDirectory}
+												workSessionId={workSessionId}
 											/>
 										)}
 									</FindScope>

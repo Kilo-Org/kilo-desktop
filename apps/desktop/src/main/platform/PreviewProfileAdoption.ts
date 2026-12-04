@@ -106,11 +106,16 @@ function isProfileLocked(profile: string, fs: ProfileFileSystem): boolean {
 	return Number.isInteger(pid) && pid > 0 && fs.isProcessAlive(pid);
 }
 
-// Chromium rewrites `Preferences` while a profile is in use, so its mtime is
-// the signal of which profile the user was in last. A profile without one was
-// never really used; the folder's own mtime changes on unrelated writes.
+// No single file is rewritten on every use: Chromium can leave `Preferences`
+// untouched for months, so the newest of these decides. Chromium writes
+// `Local State` on every run, including in builds from before the shared
+// profile; `preferences.json` is Desktop's own, written on a track switch. A
+// profile with none of them was never really used; the folder's own mtime
+// changes on unrelated writes.
+const USAGE_FILES = ["Local State", "Preferences", "preferences.json"];
+
 function lastUsed(profile: string, fs: ProfileFileSystem): number {
-	return fs.stat(path.join(profile, "Preferences"))?.mtimeMs ?? 0;
+	return Math.max(0, ...USAGE_FILES.map((file) => fs.stat(path.join(profile, file))?.mtimeMs ?? 0));
 }
 
 function freeBackupPath(shared: string, now: Date, fs: ProfileFileSystem): string {

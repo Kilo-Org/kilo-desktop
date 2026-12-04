@@ -47,8 +47,8 @@ data directory and were always shared. Saved data must stay readable by an older
 additive, fields are never renamed or repurposed.
 
 Builds before the shared directory kept Preview's data in `Kilo Desktop Preview`. On first start, a
-Preview build adopts that folder as `Kilo Desktop` when it was used more recently (judged by
-Chromium's `Preferences` file): a `Kilo Desktop` it replaces is renamed to
+Preview build adopts that folder as `Kilo Desktop` when it was used more recently (judged by the
+newest of `Local State`, `Preferences` and `preferences.json`): a `Kilo Desktop` it replaces is renamed to
 `Kilo Desktop (backup <timestamp>)`, and the old path becomes a link to the shared folder, because
 chats started without a workspace keep absolute folders inside it. Nothing is merged or deleted.
 The adoption is skipped while a running build holds either folder's lock, and a failed step

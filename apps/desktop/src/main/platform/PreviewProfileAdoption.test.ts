@@ -35,10 +35,13 @@ function profile(name: string, marker: string, usedAt: Date): string {
 	const directory = path.join(appData, name);
 	mkdirSync(directory, { recursive: true });
 	writeFileSync(path.join(directory, "marker"), marker);
-	const preferences = path.join(directory, "Preferences");
-	writeFileSync(preferences, "{}");
-	utimesSync(preferences, usedAt, usedAt);
+	touch(path.join(directory, "Preferences"), usedAt);
 	return directory;
+}
+
+function touch(file: string, at: Date): void {
+	writeFileSync(file, "{}");
+	utimesSync(file, at, at);
 }
 
 function markerIn(name: string): string {
@@ -106,6 +109,33 @@ describe("adoptPreviewProfile", () => {
 		});
 		expect(markerIn(SHARED)).toBe("stable");
 		expect(markerIn(PREVIEW)).toBe("preview");
+	});
+
+	it.each(["Local State", "preferences.json"])(
+		"keeps a shared profile whose %s is newer than the Preview profile's files",
+		(file) => {
+			// Chromium leaves Preferences untouched for months while a profile is in use.
+			const shared = profile(SHARED, "stable", new Date("2026-09-18"));
+			profile(PREVIEW, "preview", new Date("2026-11-01"));
+			touch(path.join(shared, file), new Date("2026-11-19"));
+
+			expect(adoptPreviewProfile(appData, SHARED, NOW, realFs())).toEqual({
+				outcome: "skipped",
+				reason: "shared-profile-newer",
+			});
+			expect(markerIn(SHARED)).toBe("stable");
+		},
+	);
+
+	it("adopts a Preview profile whose Local State is newer than the shared profile's files", () => {
+		profile(SHARED, "stable", new Date("2026-11-01"));
+		const preview = profile(PREVIEW, "preview", new Date("2026-09-18"));
+		touch(path.join(preview, "Local State"), new Date("2026-11-19"));
+
+		expect(adoptPreviewProfile(appData, SHARED, NOW, realFs())).toMatchObject({
+			outcome: "adopted",
+		});
+		expect(markerIn(SHARED)).toBe("preview");
 	});
 
 	it("runs only once", () => {

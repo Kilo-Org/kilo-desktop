@@ -74,7 +74,10 @@ export function AppearanceSettings() {
 						data-qa-id={`appearance-theme-${value}`}
 						className="group flex cursor-default flex-col items-center gap-2.5 outline-none"
 					>
-						<div className="ring-offset-background group-hover:ring-foreground/30 group-focus-visible:ring-ring group-data-checked:ring-foreground aspect-[16/10] w-full overflow-hidden rounded-xl transition-shadow duration-150 group-hover:ring-2 group-hover:ring-offset-3 group-focus-visible:ring-2 group-focus-visible:ring-offset-3 group-data-checked:ring-2 group-data-checked:ring-offset-3 motion-reduce:transition-none">
+						<div
+							data-qa-id={`appearance-theme-${value}-preview`}
+							className="ring-offset-background group-hover:ring-foreground/30 group-focus-visible:ring-ring group-data-checked:ring-ring aspect-[16/10] w-full overflow-hidden rounded-xl transition-shadow duration-150 group-hover:ring-2 group-hover:ring-offset-3 group-focus-visible:ring-2 group-focus-visible:ring-offset-3 group-data-checked:ring-2 group-data-checked:ring-offset-3 motion-reduce:transition-none"
+						>
 							<ThemePreview source={value} />
 						</div>
 						<span className="text-muted-foreground group-hover:text-foreground group-data-checked:text-foreground flex items-center gap-1.5 text-xs font-medium transition-colors">
@@ -262,7 +265,7 @@ function ChatTextPreview() {
 	return (
 		<div className="px-4 pb-4">
 			<div
-				className="bg-background/70 flex flex-col gap-3 rounded-lg p-3.5 [--app-ui-text-size:var(--app-chat-text-size)] [--leading-relaxed:1.5] [--pane-raised:color-mix(in_srgb,var(--color-card)_50%,var(--color-accent))]"
+				className="bg-background flex flex-col gap-3 rounded-lg p-3.5 [--app-ui-text-size:var(--app-chat-text-size)] [--leading-relaxed:1.5] [--pane-raised:color-mix(in_srgb,var(--color-card)_50%,var(--color-accent))]"
 				data-qa-id="appearance-chat-text-preview"
 			>
 				<p className="text-foreground bg-pane-raised max-w-[80%] self-end rounded-xl px-4 py-2 text-sm">

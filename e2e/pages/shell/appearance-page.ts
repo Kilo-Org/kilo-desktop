@@ -84,7 +84,7 @@ export class AppearancePage {
 	private readonly customAccentSwatches = () =>
 		getLocator('[data-qa-id^="appearance-accent-"]:has(> span[aria-hidden="true"])');
 	private readonly selectedThemeCard = () =>
-		getLocatorByTestId(`appearance-theme-${accentColor.selectedThemeCard}`);
+		getLocatorByTestId(`appearance-theme-${accentColor.selectedThemeCard}-preview`);
 	// The slider's filled part (`bg-primary`) and its thumb (`border-ring`) carry the accent.
 	private readonly sliderFill = (setting: TextSizeSetting) =>
 		this.sliderControl(setting).locator('[data-slot="slider-range"]');

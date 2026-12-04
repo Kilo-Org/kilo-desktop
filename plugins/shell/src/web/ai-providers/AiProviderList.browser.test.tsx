@@ -1118,4 +1118,25 @@ describe("AiProviderList", () => {
 		expect(openExternal).not.toHaveBeenCalled();
 		expect(methods.completeAiProviderOAuth).not.toHaveBeenCalled();
 	});
+
+	it("virtualizes the all-providers catalog list when many providers are available", async () => {
+		const many = Array.from({ length: 80 }, (_, index) =>
+			catalog(`extra-${String(index).padStart(3, "0")}`, `Extra Provider ${index}`, false),
+		);
+		const { screen } = await renderList({
+			aiProviders: aiProviders([], many),
+		});
+
+		await screen.getByTestId("kilo-providers-add-provider").click();
+		const list = screen.getByTestId("kilo-providers-add-all");
+		await expect.element(list).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-providers-add-extra-000")).toBeVisible();
+
+		const renderedButtons = list.element().querySelectorAll("button").length;
+		expect(renderedButtons).toBeGreaterThan(0);
+		expect(renderedButtons).toBeLessThan(many.length);
+
+		await screen.getByTestId("kilo-providers-add-search").fill("Extra Provider 79");
+		await expect.element(screen.getByTestId("kilo-providers-add-extra-079")).toBeVisible();
+	});
 });

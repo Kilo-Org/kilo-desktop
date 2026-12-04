@@ -1,3 +1,4 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
 	ArrowRightIcon,
 	ChevronRightIcon,
@@ -6,7 +7,7 @@ import {
 	SearchIcon,
 	XIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type {
 	AiProvider,
@@ -249,40 +250,28 @@ export function AddProviderDialog({
 							</div>
 
 							{showList ? (
-								<div
-									className={cn(
-										"scroll-fade-y overflow-y-auto",
-										isSearching ? "max-h-[min(22rem,48dvh)]" : "max-h-40",
-									)}
-									data-qa-id="kilo-providers-add-all"
-								>
-									{listProviders.length > 0 ? (
-										<ul className="grid grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-2">
-											{listProviders.map((provider) => (
-												<li key={provider.id} className="min-w-0">
-													<CatalogProviderRow
-														provider={provider}
-														disabled={pending}
-														onSelect={() => selectCatalog(provider)}
-													/>
-												</li>
-											))}
-										</ul>
-									) : (
-										<div
-											className="border-border flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-6 text-center"
-											data-qa-id="kilo-providers-add-empty"
-										>
-											<p className="text-muted-foreground text-sm">
-												No providers match &ldquo;{trimmedSearch}&rdquo;.
-											</p>
-											<Button type="button" variant="outline" size="sm" onClick={openCustom}>
-												<PlusIcon data-icon="inline-start" />
-												Configure custom provider
-											</Button>
-										</div>
-									)}
-								</div>
+								listProviders.length > 0 ? (
+									<VirtualizedProviderList
+										providers={listProviders}
+										isSearching={isSearching}
+										searchKey={trimmedSearch}
+										disabled={pending}
+										onSelect={selectCatalog}
+									/>
+								) : (
+									<div
+										className="border-border flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-6 text-center"
+										data-qa-id="kilo-providers-add-empty"
+									>
+										<p className="text-muted-foreground text-sm">
+											No providers match &ldquo;{trimmedSearch}&rdquo;.
+										</p>
+										<Button type="button" variant="outline" size="sm" onClick={openCustom}>
+											<PlusIcon data-icon="inline-start" />
+											Configure custom provider
+										</Button>
+									</div>
+								)
 							) : null}
 						</div>
 
@@ -330,6 +319,88 @@ function RecommendedProviderItem({
 				<ArrowRightIcon className="text-muted-foreground size-3.5" />
 			</ItemActions>
 		</Item>
+	);
+}
+
+const PROVIDER_ROW_HEIGHT_PX = 34;
+const PROVIDER_LIST_OVERSCAN = 6;
+const PROVIDER_GRID_COLUMNS = 2;
+
+function VirtualizedProviderList({
+	providers,
+	isSearching,
+	searchKey,
+	disabled,
+	onSelect,
+}: {
+	readonly providers: readonly AiProvider[];
+	readonly isSearching: boolean;
+	readonly searchKey: string;
+	readonly disabled: boolean;
+	readonly onSelect: (provider: AiProvider) => void;
+}) {
+	"use no memo"; // useVirtualizer mutates one instance in place; memoized readers would show stale rows.
+	const scrollRef = useRef<HTMLDivElement>(null);
+	const rowCount = Math.ceil(providers.length / PROVIDER_GRID_COLUMNS);
+
+	// This component opts out of React Compiler with "use no memo" above.
+	// react-doctor-disable-next-line react-hooks-js/incompatible-library
+	const virtualizer = useVirtualizer({
+		count: rowCount,
+		getScrollElement: () => scrollRef.current,
+		estimateSize: () => PROVIDER_ROW_HEIGHT_PX,
+		overscan: PROVIDER_LIST_OVERSCAN,
+		getItemKey: (rowIndex) => providers[rowIndex * PROVIDER_GRID_COLUMNS]?.id ?? rowIndex,
+	});
+
+	useEffect(() => {
+		if (scrollRef.current) scrollRef.current.scrollTop = 0;
+	}, [searchKey]);
+
+	return (
+		<div
+			ref={scrollRef}
+			className={cn(
+				"scroll-fade-y overflow-y-auto",
+				isSearching ? "max-h-[min(22rem,48dvh)]" : "max-h-40",
+			)}
+			data-qa-id="kilo-providers-add-all"
+		>
+			<div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+				{virtualizer.getVirtualItems().map((virtualRow) => {
+					const start = virtualRow.index * PROVIDER_GRID_COLUMNS;
+					const left = providers[start];
+					const right = providers[start + 1];
+					if (!left) return null;
+					return (
+						<div
+							key={virtualRow.key}
+							data-index={virtualRow.index}
+							ref={virtualizer.measureElement}
+							className="absolute top-0 left-0 grid w-full grid-cols-1 gap-x-2 pb-0.5 sm:grid-cols-2"
+							style={{ transform: `translateY(${virtualRow.start}px)` }}
+						>
+							<div className="min-w-0">
+								<CatalogProviderRow
+									provider={left}
+									disabled={disabled}
+									onSelect={() => onSelect(left)}
+								/>
+							</div>
+							{right ? (
+								<div className="min-w-0">
+									<CatalogProviderRow
+										provider={right}
+										disabled={disabled}
+										onSelect={() => onSelect(right)}
+									/>
+								</div>
+							) : null}
+						</div>
+					);
+				})}
+			</div>
+		</div>
 	);
 }
 

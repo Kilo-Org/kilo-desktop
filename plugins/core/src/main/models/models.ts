@@ -118,7 +118,11 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 	/** Counts changes of signed-in account or organisation, to tell which read settles one. */
 	let accountChanges = 0;
 	let emptyListTimer: ReturnType<typeof setTimeout> | undefined;
-	sdk.onDispose(() => clearTimeout(emptyListTimer));
+	let watching: AbortController | undefined;
+	sdk.onDispose(() => {
+		clearTimeout(emptyListTimer);
+		stopWatching();
+	});
 
 	const initialState: ModelsState = {
 		ready: false,
@@ -192,9 +196,6 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 			},
 		};
 	});
-
-	let watching: AbortController | undefined;
-	sdk.onDispose(() => stopWatching());
 
 	function setPreferences(next: ModelsState["preferences"]): void {
 		models.update((state) => ({ ...state, preferences: next }));

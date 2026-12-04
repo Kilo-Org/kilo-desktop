@@ -32,19 +32,35 @@ describe("agentPaneTitle", () => {
 		expect(agentPaneTitle(state, pane)).toBe("Fix login");
 	});
 
-	it("returns New chat for a draft, an untitled chat, or Kilo's default timestamp placeholder", () => {
+	it("keeps the numbered agent fallback for drafts, untitled chats, and Kilo's default timestamp", () => {
 		const state = chatsState([
 			chat("ses_blank", { title: "   " }),
 			chat("ses_default", { title: "New session - 2026-12-04T21:14:43.316Z" }),
 		]);
-		expect(agentPaneTitle(state, agentPane({ title: "Agent 2" }))).toBe("New chat");
-		expect(agentPaneTitle(null, agentPane({ title: "Agent" }))).toBe("New chat");
-		expect(agentPaneTitle(state, agentPane({ object: chatPaneObject("ses_blank") }))).toBe(
-			"New chat",
-		);
-		expect(agentPaneTitle(state, agentPane({ object: chatPaneObject("ses_default") }))).toBe(
-			"New chat",
-		);
+		expect(agentPaneTitle(state, agentPane({ title: "Agent 2", ordinal: 2 }))).toBeUndefined();
+		expect(agentPaneTitle(null, agentPane({ title: "Agent", ordinal: 1 }))).toBeUndefined();
+		expect(
+			agentPaneTitle(
+				state,
+				agentPane({ object: chatPaneObject("ses_blank"), title: "Agent 2", ordinal: 2 }),
+			),
+		).toBeUndefined();
+		expect(
+			agentPaneTitle(
+				state,
+				agentPane({ object: chatPaneObject("ses_default"), title: "Agent 3", ordinal: 3 }),
+			),
+		).toBeUndefined();
+		expect(
+			agentPaneTitle(
+				state,
+				agentPane({
+					object: chatPaneObject("ses_default"),
+					title: "New session - 2026-12-04T21:14:43.316Z",
+					ordinal: 2,
+				}),
+			),
+		).toBe("Agent 2");
 	});
 
 	it("returns undefined while Chats is absent, not ready, or missing the chat", () => {
@@ -101,7 +117,7 @@ describe("createAgentPaneTitleSource", () => {
 		});
 
 		const pane = agentPane({ object: chatPaneObject("ses_a"), title: "Agent" });
-		expect(source.get(pane)).toBe("New chat");
+		expect(source.get(pane)).toBeUndefined();
 
 		const listener = vi.fn();
 		const unsubscribe = source.subscribe(listener);

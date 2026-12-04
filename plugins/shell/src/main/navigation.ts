@@ -43,8 +43,8 @@ export function provideNavigation(sdk: PluginSdk, options: NavigationOptions = {
 			methods: {
 				navigate: ({ path, search, windowId }, caller) =>
 					requestPath(path, search ?? {}, windowId, caller),
-				openSettings: ({ section, windowId }, caller) =>
-					requestPath(settingsPath(section), {}, windowId, caller),
+				openSettings: ({ section, setting, windowId }, caller) =>
+					requestPath(settingsPath(section), setting ? { setting } : {}, windowId, caller),
 				goHome: ({ windowId }, caller) => requestPath("/", {}, windowId, caller),
 				openDialog: ({ dialog, input, windowId }, caller) => {
 					ctx.emit("dialog-requested", {

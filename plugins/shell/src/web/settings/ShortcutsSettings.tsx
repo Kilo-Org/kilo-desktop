@@ -1,5 +1,5 @@
 import { RotateCcwIcon, XIcon } from "lucide-react";
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type ComponentProps, type KeyboardEvent } from "react";
 
 import {
 	chordFromKeyboardEvent,
@@ -21,12 +21,16 @@ import {
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
 } from "@kilo-desktop/ui/components/dropdown-menu";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SettingsPageHeader,
+	useSettingsTarget,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { SHORTCUT_CHIP, ShortcutLabels } from "@kilo-desktop/ui/components/shortcut-chip";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { groupShortcutCommands } from "../shared/shortcuts/shortcut-groups";
+import { shortcutSettingKey } from "./shortcut-settings";
 import { ShortcutsPanels } from "./ShortcutsPanels";
 import { useClaimedCommands } from "../shared/shortcuts/shortcuts-panels";
 import { chordLabels, keysLabel } from "../shared/shortcuts/ShortcutKeys";
@@ -195,6 +199,13 @@ function ShortcutChoice({
 	);
 }
 
+function ShortcutListItem({
+	setting,
+	...props
+}: ComponentProps<"li"> & { readonly setting: string }) {
+	return <li {...props} {...useSettingsTarget(setting)} />;
+}
+
 /** Settings → Shortcuts: every command with a shortcut, grouped, each one changeable. */
 export function ShortcutsSettings() {
 	const { commands, overrides, resolution, keybindings, platform } = useShortcuts();
@@ -248,7 +259,11 @@ export function ShortcutsSettings() {
 								const label = command.metadata.title;
 								return (
 									// The row sets border-0, so the li carries the list's divider.
-									<li key={command.key} data-qa-id={`shortcut-row-${command.key}`}>
+									<ShortcutListItem
+										key={command.key}
+										setting={shortcutSettingKey(command.key)}
+										data-qa-id={`shortcut-row-${command.key}`}
+									>
 										<SummaryCard.Row>
 											<SummaryCard.Content>
 												<SummaryCard.Title
@@ -329,7 +344,7 @@ export function ShortcutsSettings() {
 												)}
 											</SummaryCard.Actions>
 										</SummaryCard.Row>
-									</li>
+									</ShortcutListItem>
 								);
 							})}
 						</ul>

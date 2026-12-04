@@ -247,6 +247,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 					newFolderLocation: unused,
 					newFolderPath: unused,
 					rememberNewFolderLocation: unused,
+					revealInFileManager: unused,
 					authorize: ({ path }) => options.authorize?.(path) ?? { allowed: true, path },
 				},
 			}));

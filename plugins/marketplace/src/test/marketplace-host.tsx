@@ -83,6 +83,7 @@ const chatWeb = (startNewChat: NonNullable<MarketplaceHostOptions["startNewChat"
 				methods: {
 					focus: unused,
 					insert: unused,
+					insertMention: unused,
 					startChat: async (input) => {
 						await startNewChat({ text: input.text });
 						return { workSessionId: "wses_1" };

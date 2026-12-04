@@ -46,7 +46,7 @@
 		{
 			"id": "drafts",
 			"home": "main",
-			"description": "Unsent composer text by work session, for every window."
+			"description": "Unsent composer text by work session and for the New Session page, for every window."
 		},
 		{
 			"id": "prompt-queues",

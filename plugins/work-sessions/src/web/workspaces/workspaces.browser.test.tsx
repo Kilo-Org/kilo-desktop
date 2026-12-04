@@ -121,6 +121,7 @@ function fakeWorkspacesMain(
 						newFolderLocation: () => ({ path: options.newFolderLocation ?? null }),
 						newFolderPath: ({ parentPath, name }) => ({ path: `${parentPath}/${name}` }),
 						rememberNewFolderLocation: () => {},
+						revealInFileManager: () => ({ revealed: true }),
 					},
 				}),
 			);

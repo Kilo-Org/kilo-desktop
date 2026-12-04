@@ -193,19 +193,19 @@ describe("buildDomainMap", () => {
 		expect(buildDomainMap(input({ includePoints: false })).feeds).toEqual([]);
 	});
 
-	it("excludes self-subscriptions for the active plugin id (including local-plugin builds)", () => {
+	it("excludes self-subscriptions for the active plugin id", () => {
 		const map = buildDomainMap(
 			input({
-				selfPluginId: "labs.domain-map",
+				selfPluginId: "acme.domain-map",
 				subscriptions: [
 					{
 						process: "window",
 						domainId: sessions.id,
 						subscriber: {
 							kind: "contribution",
-							id: "labs.domain-map/domain-map",
+							id: "acme.domain-map/domain-map",
 							pointId: "kilo.shell/right-sidebar-panel",
-							pluginId: "labs.domain-map",
+							pluginId: "acme.domain-map",
 						},
 						state: true,
 						events: ["opened"],

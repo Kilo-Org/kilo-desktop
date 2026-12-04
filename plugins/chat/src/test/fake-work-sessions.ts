@@ -156,6 +156,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 					throw new Error("newFolderPath is not faked here.");
 				},
 				rememberNewFolderLocation: () => undefined,
+				revealInFileManager: () => ({ revealed: true }),
 			},
 		}));
 	}

@@ -382,8 +382,8 @@ export interface ChatThreadProps {
 
 /**
  * A chat's runtime and the providers its transcript and composer read, around
- * `children`. Registered with the window's composer domain while it belongs
- * to a work session.
+ * `children`. Keeps its unsent draft with the window's composer domain, and
+ * registers the pane for focus/insert while it belongs to a work session.
  */
 export function ChatThread({
 	composer,
@@ -438,15 +438,13 @@ export function ChatThread({
 								commandNames.current = names;
 							}}
 						/>
-						{composer.workSessionId ? (
-							<ComposerRegistration
-								focus={focus}
-								workSessionId={composer.workSessionId}
-								paneId={paneId}
-								chatId={options.chatId}
-								focusRoot={focusRoot}
-							/>
-						) : null}
+						<ComposerRegistration
+							focus={focus}
+							workSessionId={composer.workSessionId}
+							paneId={paneId}
+							chatId={options.chatId}
+							focusRoot={focusRoot}
+						/>
 						<FollowPlanApproval />
 						<ThreadPaneOpeners>
 							<TranscriptProviders
@@ -510,17 +508,18 @@ function CommandNames({
 }
 
 /**
- * Registers the pane's composer with the window's composer domain and keeps
- * its draft, once the runtime shows the pane's chat: a chat's thread loads
- * after a placeholder thread whose composer is thrown away (and emptied)
- * when it does.
+ * Registers the composer with the window's composer domain and keeps its
+ * draft (for a work session pane, or for the New Session page when
+ * `workSessionId` is null), once the runtime shows the pane's chat: a chat's
+ * thread loads after a placeholder thread whose composer is thrown away (and
+ * emptied) when it does.
  */
 function ComposerRegistration({
 	chatId,
 	...props
 }: {
 	focus: ComposerFocus;
-	workSessionId: string;
+	workSessionId: string | null;
 	paneId: string;
 	/** The chat the pane opened, or null for a draft. */
 	chatId: string | null;
@@ -539,7 +538,7 @@ function ShownComposerRegistration({
 	focusRoot,
 }: {
 	focus: ComposerFocus;
-	workSessionId: string;
+	workSessionId: string | null;
 	paneId: string;
 	focusRoot: () => void;
 }) {
@@ -564,6 +563,6 @@ function ShownComposerRegistration({
 		() => focus.reportDraft(workSessionId, paneId, text),
 		[focus, paneId, workSessionId, text],
 	);
-	useAuiEvent("composer.send", () => focus.reportDraft(workSessionId, paneId, ""));
+	useAuiEvent("composer.send", () => focus.clearDraft(workSessionId, paneId));
 	return null;
 }

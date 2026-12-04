@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import type { FileChange } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	fileManagerName,
+	revealInFileManagerLabel,
+} from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
 import { FILE_OBJECT_TYPE } from "../contracts/panes.js";
 import {
@@ -140,6 +144,10 @@ const handlers = (): DocumentMethods => ({
 	}),
 	listExternalEditors: async () => ({ editors: ["cursor", "vscode"] }),
 	openExternalEditor: async () => ({ opened: true }),
+	rename: async ({ relativePath, newName }) => ({
+		relativePath: [...relativePath.split("/").slice(0, -1), newName].join("/"),
+	}),
+	trash: async () => ({ trashed: true }),
 	write: async () => ({ status: "saved", revision: "b".repeat(64) }),
 	gitStatus: async () => null,
 });
@@ -1255,6 +1263,78 @@ describe("FilesView", () => {
 			}),
 		);
 		expect(localStorage.getItem("files.preferredExternalEditor")).toBe("vscode");
+	});
+
+	describe("revealing the file in the OS file manager", () => {
+		it("lists the file manager after the editors and reveals the file, remembering the choice", async () => {
+			const host = await renderView(handlers(), filePane("src/index.ts"), { desktop: true });
+
+			await page.getByTestId("files-external-editor-menu").click();
+			const item = page.getByTestId("files-external-editor-file-manager");
+			await expect.element(item).toHaveTextContent(fileManagerName());
+			await item.click();
+
+			await vi.waitFor(() => expect(host.revealed).toEqual(["/workspace/src/index.ts"]));
+			expect(localStorage.getItem("files.preferredExternalEditor")).toBe("file-manager");
+		});
+
+		it("reveals from the primary button once the file manager is preferred", async () => {
+			localStorage.setItem("files.preferredExternalEditor", "file-manager");
+			const host = await renderView(handlers(), filePane("src/index.ts"), { desktop: true });
+
+			const openButton = page.getByTestId("files-open-external-editor");
+			await expect.element(openButton).toHaveAccessibleName(revealInFileManagerLabel());
+			await openButton.click();
+
+			await vi.waitFor(() => expect(host.revealed).toEqual(["/workspace/src/index.ts"]));
+		});
+
+		it("offers the file manager when no editor is installed", async () => {
+			const host = await renderView(
+				{ ...handlers(), listExternalEditors: async () => ({ editors: [] }) },
+				filePane("src/index.ts"),
+				{ desktop: true },
+			);
+
+			await page.getByTestId("files-external-editor-menu").click();
+			await expect.element(page.getByTestId("files-external-editor-file-manager")).toBeVisible();
+			await expect
+				.element(page.getByRole("menuitem", { name: "No installed editors found" }))
+				.not.toBeInTheDocument();
+			await userEvent.keyboard("{Escape}");
+			await page.getByTestId("files-open-external-editor").click();
+
+			await vi.waitFor(() => expect(host.revealed).toEqual(["/workspace/src/index.ts"]));
+		});
+
+		it("is not offered outside the desktop app, where a stored choice falls back to an editor", async () => {
+			localStorage.setItem("files.preferredExternalEditor", "file-manager");
+			await renderView(handlers(), filePane("src/index.ts"));
+
+			await expect
+				.element(page.getByTestId("files-open-external-editor"))
+				.toHaveAccessibleName("Open file in Cursor");
+			await page.getByTestId("files-external-editor-menu").click();
+			await expect.element(page.getByRole("menuitem", { name: "VS Code" })).toBeVisible();
+			await expect
+				.element(page.getByTestId("files-external-editor-file-manager"))
+				.not.toBeInTheDocument();
+		});
+
+		it("shows an inline error when the file can't be revealed", async () => {
+			await renderView(handlers(), filePane("src/index.ts"), {
+				desktop: true,
+				revealFails: "The file could not be shown in the file manager.",
+			});
+
+			await page.getByTestId("files-external-editor-menu").click();
+			await page.getByTestId("files-external-editor-file-manager").click();
+
+			await expect
+				.element(page.getByTestId("files-external-editor-error"))
+				.toHaveTextContent("The file could not be shown in the file manager.");
+			expect(localStorage.getItem("files.preferredExternalEditor")).toBeNull();
+		});
 	});
 
 	it("opens a file in the default preferred editor", async () => {

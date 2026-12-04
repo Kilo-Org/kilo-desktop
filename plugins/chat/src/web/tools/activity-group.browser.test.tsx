@@ -1010,4 +1010,63 @@ describe("Activity group settling", () => {
 		rerender(renderMulti([search1Done, search2Done, search3Done], readRunning));
 		expect(getByRole("button", { name: "Reading a.ts" })).toBeDefined();
 	});
+
+	it("updates the trigger label in place without cross-fading when new items join a settling group", async () => {
+		const thought = {
+			type: "reasoning",
+			text: "Checking the files.",
+			status: { type: "complete" as const },
+		} as unknown as ToolCallMessagePartProps;
+		const reads = [
+			readPart("r-1", "/src/a.ts"),
+			readPart("r-2", "/src/b.ts"),
+			readPart("r-3", "/src/c.ts"),
+		];
+		const read4Running = {
+			...readPart("r-4", "/src/d.ts"),
+			status: { type: "running" as const },
+		};
+		const read4Done = { ...read4Running, status: { type: "complete" as const } };
+		const renderReads = (readParts: ToolCallMessagePartProps[]) => {
+			const parts = [thought, ...readParts];
+			runtime.message.parts = parts;
+			const readIndices = readParts.map((_, index) => index + 1);
+			return (
+				<ActivityGroup group={{ indices: parts.map((_, index) => index) }}>
+					<ActivitySubgroup group={{ indices: [0] }} kind="thinking">
+						<div>Checking the files.</div>
+					</ActivitySubgroup>
+					<ActivitySubgroup group={{ indices: readIndices }} kind="reading">
+						{readParts.map((part) => (
+							<ReadActivity key={part.toolCallId} {...part} />
+						))}
+					</ActivitySubgroup>
+				</ActivityGroup>
+			);
+		};
+
+		runtime.message.status = { type: "running" };
+		const { getByRole, rerender } = await mount(
+			renderReads([reads[0]!, reads[1]!, { ...reads[2]!, status: { type: "running" as const } }]),
+			{ fakeTimers: true },
+		);
+		rerender(renderReads(reads));
+
+		const trigger = getByRole("button", { name: "Read 3 files" });
+		const labelNode = trigger.querySelector("span.block.truncate");
+		expect(labelNode).not.toBeNull();
+		expect(labelNode?.textContent).toBe("Read 3 files");
+
+		// A 4th read starts and finishes quickly: the trigger label updates in place
+		// without unmounting/remounting an AnimatePresence node.
+		rerender(renderReads([...reads, read4Running]));
+		expect(trigger.querySelector("span.block.truncate")).toBe(labelNode);
+		expect(labelNode?.textContent).toBe("Read 3 files");
+
+		rerender(renderReads([...reads, read4Done]));
+		expect(getByRole("button", { name: "Read 4 files" })).toBe(trigger);
+		expect(trigger.querySelectorAll("span.block.truncate")).toHaveLength(1);
+		expect(trigger.querySelector("span.block.truncate")).toBe(labelNode);
+		expect(labelNode?.textContent).toBe("Read 4 files");
+	});
 });

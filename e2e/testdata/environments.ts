@@ -1,5 +1,8 @@
-/** The worker's conda folders: `envsDir` is conda's first envs directory and holds the seed. */
-export type CondaSandbox = { envsDir: string; pkgsDir: string };
+/**
+ * The worker's conda sandbox: `envsDir` is conda's first envs directory and holds the seed;
+ * `condarcPath` keeps real creates offline.
+ */
+export type CondaSandbox = { envsDir: string; pkgsDir: string; condarcPath: string };
 
 /** Settings → Conda Environments (kilo.environments) copy and the sandbox's environment names. */
 export const environmentsData = {
@@ -13,6 +16,10 @@ export const environmentsData = {
 	reservedEnvName: "base",
 	/** Never created: a free name is all the prefix check needs to unlock Create. */
 	freeEnvName: "e2e-ready",
+	/** Created by the create-flow spec; the sandbox is fresh for every worker. */
+	createdEnvName: "e2e-created",
+	/** The real bridge applies an empty create offline; allow for its cold start. */
+	createTimeoutMs: 180_000,
 	/**
 	 * One budget for the whole load: Kilo sign-in (up to 120s on a cold CI Kilo server) plus the
 	 * bridge's cold start (the panel waits out 120s before it offers a retry), with margin. Stays

@@ -1,11 +1,15 @@
-import { KernelCommand, type PluginSdk } from "@kilo-desktop/kernel";
+import { useEffect } from "react";
 
-import { Setting, ShortcutsPanel } from "../../contracts";
+import { KernelCommand } from "@kilo-desktop/kernel";
+import { useKernel, type RendererKernel } from "@kilo-desktop/kernel/web";
+
+import { Setting, SettingsSection, ShortcutsPanel } from "../../contracts";
+import { claimedCommandKeys } from "../shared/shortcuts/shortcuts-panels";
 
 const SHORTCUTS_SECTION = "kilo.shell/keyboard-shortcuts";
 
 /** The `kilo.shell/setting` id for a command's row on the Shortcuts page. */
-export function shortcutSettingId(commandKey: string): string {
+function shortcutSettingId(commandKey: string): string {
 	return `shortcut.${commandKey.replace("/", ":")}`;
 }
 
@@ -14,20 +18,31 @@ export function shortcutSettingKey(commandKey: string): string {
 }
 
 /**
- * One searchable setting per command with a shortcut, so searching "new tab"
- * finds its row on the Shortcuts page. Commands come and go with plugins and
- * context, so the entries follow the visible commands at runtime. Commands
- * claimed by a `kilo.shell/shortcuts-panel` are omitted because Shortcuts
- * leaves them out of its list.
+ * One searchable setting per command row on the Shortcuts page, so searching
+ * "new tab" finds its row even when the command's `when` context is currently
+ * false, while commands claimed by a `ShortcutsPanel` (which have no row of
+ * their own) are left out.
  */
-export function registerShortcutSettings(sdk: PluginSdk): void {
+function registerShortcutSettings(kernel: RendererKernel): () => void {
+	const sdk = kernel.sdkFor("kilo.shell");
 	const added = new Map<string, { readonly remove: () => void }>();
+	let disposed = false;
+	const clear = () => {
+		for (const handle of added.values()) handle.remove();
+		added.clear();
+	};
 	const sync = () => {
-		const claimed = new Set(
-			sdk.extensions.list(ShortcutsPanel).flatMap((panel) => panel.metadata.commands),
-		);
-		const commands = sdk.extensions
-			.list(KernelCommand)
+		if (disposed) return;
+		const hasSection = sdk.extensions
+			.list(SettingsSection)
+			.some((section) => section.key === SHORTCUTS_SECTION);
+		if (!hasSection) {
+			clear();
+			return;
+		}
+		const claimed = claimedCommandKeys(sdk.extensions.list(ShortcutsPanel));
+		const commands = kernel.commands
+			.declared()
 			.filter((command) => command.metadata.keybinding !== undefined && !claimed.has(command.key));
 		const wanted = new Set<string>(commands.map((command) => command.key));
 		for (const [key, handle] of added) {
@@ -52,7 +67,33 @@ export function registerShortcutSettings(sdk: PluginSdk): void {
 		}
 	};
 	sync();
-	sdk.extensions.subscribe(KernelCommand, sync);
-	sdk.extensions.subscribe(ShortcutsPanel, sync);
-	sdk.onDispose(sdk.context.subscribe(sync));
+	const offExtensions = kernel.extensions.subscribe((pointId) => {
+		if (
+			pointId === KernelCommand.id ||
+			pointId === ShortcutsPanel.id ||
+			pointId === SettingsSection.id
+		) {
+			sync();
+		}
+	});
+	const offContext = sdk.context.subscribe(sync);
+	const dispose = () => {
+		if (disposed) return;
+		disposed = true;
+		offExtensions();
+		offContext();
+		clear();
+	};
+	const offDispose = sdk.onDispose(dispose);
+	return () => {
+		offDispose();
+		dispose();
+	};
+}
+
+/** Keeps searchable shortcut settings synced with the window's declared shortcut rows. */
+export function ShortcutSettingsBridge() {
+	const kernel = useKernel();
+	useEffect(() => registerShortcutSettings(kernel), [kernel]);
+	return null;
 }

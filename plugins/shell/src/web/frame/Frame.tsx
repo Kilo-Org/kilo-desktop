@@ -30,9 +30,10 @@ import {
 	TopBarAction,
 	TopBarTitle,
 } from "../../contracts";
-// Other areas' UI the frame places: the account entry and onboarding.
+// Other areas' UI the frame places: the account entry, onboarding and shortcut search sync.
 import { SidebarAccount } from "../account/SidebarAccount";
 import { OnboardingHost } from "../onboarding";
+import { ShortcutSettingsBridge } from "../settings";
 import { CommandPalette } from "./CommandPalette";
 import { DialogsHost } from "./DialogsHost";
 import { KeyboardShortcutsDialog } from "./KeyboardShortcutsDialog";
@@ -194,6 +195,7 @@ export function Frame({ children }: { readonly children: ReactNode }) {
 			</SidebarInset>
 			<CommandPalette />
 			<KeyboardShortcutsDialog />
+			<ShortcutSettingsBridge />
 			<Toaster theme={mode} position="bottom-right" offset={{ bottom: 88 }} closeButton />
 			<NotificationToasts />
 			<DialogsHost />

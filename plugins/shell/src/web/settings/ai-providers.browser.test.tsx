@@ -76,4 +76,14 @@ describe("AI Providers settings", () => {
 		const inventory = page.getByTestId("kilo-providers-inventory").element();
 		expect(inventory.firstElementChild).toBe(panels.element());
 	});
+
+	it("focuses the portaled Add AI Provider button when jumping to kilo.shell/add-ai-provider", async () => {
+		await renderShell([providerPanels()], { core: coreWithModels });
+		await page.getByTestId("nav-settings").click();
+		await page.getByTestId("settings-search").fill("add ai provider");
+
+		await page.getByTestId("settings-result-kilo.shell/add-ai-provider").click();
+
+		await expect.element(page.getByTestId("kilo-providers-add-provider")).toHaveFocus();
+	});
 });

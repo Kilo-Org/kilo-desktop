@@ -133,23 +133,59 @@ describe("settings search", () => {
 		await expect.element(page.getByTestId("shortcut-recorder-acme.cmds/deploy")).toHaveFocus();
 	});
 
-	it("leaves out commands claimed by a ShortcutsPanel from Settings search", async () => {
+	it("includes when-gated declared shortcuts and excludes commands claimed by a ShortcutsPanel", async () => {
 		await renderShell([
 			contributor(
-				"acme.jumps",
+				"acme.cmds",
 				{
-					"kernel/command": [{ id: "jump-1", title: "Jump to slot 1", keybinding: "Mod+1" }],
-					"kilo.shell/shortcuts-panel": [{ id: "jumps", commands: ["acme.jumps/jump-1"] }],
+					"kernel/command": [
+						{
+							id: "contextual",
+							title: "Contextual shortcut",
+							keybinding: "Mod+Alt+C",
+							when: { all: ["acme.cmds/inactive"] },
+						},
+						{
+							id: "claimed",
+							title: "Claimed shortcut",
+							keybinding: "Mod+Alt+P",
+						},
+					],
+					"kilo.shell/shortcuts-panel": [
+						{ id: "custom-panel", title: "Custom panel", commands: ["acme.cmds/claimed"] },
+					],
 				},
 				(sdk) => {
-					sdk.extensions.implement(KernelCommand, "jump-1", () => {});
-					sdk.extensions.implement(ShortcutsPanel, "jumps", { component: () => null });
+					sdk.extensions.implement(KernelCommand, "contextual", () => {});
+					sdk.extensions.implement(KernelCommand, "claimed", () => {});
+					sdk.extensions.implement(ShortcutsPanel, "custom-panel", { component: () => null });
 				},
 			),
 		]);
-		await search("Jump to slot 1");
+		await search("contextual");
+		await page.getByTestId("settings-result-kilo.shell/shortcut.acme.cmds:contextual").click();
+		await expect.element(page.getByTestId("shortcut-recorder-acme.cmds/contextual")).toHaveFocus();
 
+		await page.getByTestId("settings-search").fill("claimed shortcut");
 		await expect.element(page.getByTestId("settings-search-empty")).toBeVisible();
+	});
+
+	it("resets the Settings scroll position when switching to another section", async () => {
+		await renderShell([editorPlugin()]);
+		await search("wrap column");
+		await page.getByTestId("settings-result-acme.editor/wrap-column").click();
+		await expect.element(page.getByTestId("wrap-column-input")).toHaveFocus();
+
+		const scroller = page.getByTestId("settings-page").element().children[1] as HTMLElement;
+		await expect.poll(() => scroller.scrollTop).toBeGreaterThan(0);
+
+		await page.getByTestId("settings-search").fill("");
+		await userEvent.keyboard("{Tab}");
+		await page.getByTestId("settings-section-appearance").click();
+		await expect
+			.element(page.getByTestId("settings-section-heading"))
+			.toHaveTextContent("Appearance");
+		await expect.poll(() => scroller.scrollTop).toBe(0);
 	});
 
 	it("marks the row of every setting kilo.shell declares", async () => {

@@ -2,6 +2,7 @@ import * as React from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 
 import { cn } from "@kilo-desktop/ui/lib/utils";
+import { useModalLayerRef } from "@kilo-desktop/ui/lib/modal-stack";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { XIcon } from "lucide-react";
 
@@ -41,20 +42,23 @@ function DialogOverlay({
 }
 
 function DialogContent({
+	ref,
 	className,
 	overlayClassName,
 	children,
 	showCloseButton = true,
 	...props
 }: DialogPrimitive.Popup.Props & {
-	// local: overlay prop for custom modal backdrops (not in stock).
+	// local: overlay prop for nested dialogs (not in stock).
 	overlayClassName?: string | undefined;
 	showCloseButton?: boolean | undefined;
 }) {
+	const popupRef = useModalLayerRef(ref);
 	return (
 		<DialogPortal>
 			<DialogOverlay className={overlayClassName} />
 			<DialogPrimitive.Popup
+				ref={popupRef}
 				data-slot="dialog-content"
 				// local: page background (bg-background) instead of stock bg-popover.
 				className={cn(

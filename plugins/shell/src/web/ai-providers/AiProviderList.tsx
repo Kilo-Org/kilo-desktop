@@ -23,7 +23,7 @@ import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import {
 	SettingsPageHeader,
-	useSettingsTarget,
+	SettingsTarget,
 } from "@kilo-desktop/ui/components/settings-page-header";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
@@ -88,9 +88,11 @@ export function AiProviderList({ hiddenAiProviderIds, featured }: AiProviderList
 	if (!providers.available) {
 		return (
 			<ListShell state="unavailable">
-				<p className="text-muted-foreground text-sm" data-qa-id="kilo-providers-unavailable">
-					Provider management is available in Kilo Desktop.
-				</p>
+				<SettingsTarget setting="kilo.shell/add-ai-provider">
+					<p className="text-muted-foreground text-sm" data-qa-id="kilo-providers-unavailable">
+						Provider management is available in Kilo Desktop.
+					</p>
+				</SettingsTarget>
 			</ListShell>
 		);
 	}
@@ -163,16 +165,18 @@ export function AiProviderList({ hiddenAiProviderIds, featured }: AiProviderList
 		<ListShell
 			state={loading ? "loading" : "ready"}
 			action={
-				<Button
-					type="button"
-					size="sm"
-					disabled={loading || providers.loadFailed || providers.pending}
-					onClick={() => setDialog({ type: "add" })}
-					data-qa-id="kilo-providers-add-provider"
-				>
-					<PlusIcon data-icon="inline-start" />
-					Add AI Provider
-				</Button>
+				<SettingsTarget setting="kilo.shell/add-ai-provider" className="rounded-md">
+					<Button
+						type="button"
+						size="sm"
+						disabled={loading || providers.loadFailed || providers.pending}
+						onClick={() => setDialog({ type: "add" })}
+						data-qa-id="kilo-providers-add-provider"
+					>
+						<PlusIcon data-icon="inline-start" />
+						Add AI Provider
+					</Button>
+				</SettingsTarget>
 			}
 		>
 			{featured || loading || listed.length > 0 ? (
@@ -313,11 +317,8 @@ function ListShell({
 	action?: ReactNode;
 	children?: ReactNode;
 }) {
-	// The page's first control is Add AI Provider, which a jump to the setting focuses.
-	const addTarget = useSettingsTarget("kilo.shell/add-ai-provider");
 	return (
 		<div
-			{...addTarget}
 			className="flex min-w-0 flex-col gap-6"
 			data-qa-id="kilo-providers-page"
 			data-state={state}

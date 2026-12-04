@@ -49,6 +49,9 @@ const DEFAULT_SIDEBAR_TOGGLE_LEFT = "0.75rem";
 /** Width reserved right of the toggle's left edge for the toggle. */
 const SIDEBAR_TOGGLE_CLEARANCE = "2.25rem";
 
+/** `--shell-toast-bottom` is set on the frame; narrow windows (sonner's mobile layout) use it too. */
+const TOAST_OFFSET = { bottom: "var(--shell-toast-bottom)" } as const;
+
 const selectMode = (state: { mode: "light" | "dark" }) => state.mode;
 const NO_ACTIONS: readonly Contribution<typeof TopBarAction>[] = [];
 
@@ -117,7 +120,8 @@ export function Frame({ children }: { readonly children: ReactNode }) {
 		<SidebarProvider
 			hoverReveal
 			keyboardShortcut={false}
-			className="app-shell-glass h-svh min-h-0"
+			// Toasts sit as far from the bottom as from the right (sonner's 24px), above the status bar while it shows.
+			className="app-shell-glass h-svh min-h-0 [--shell-toast-bottom:24px] has-[[data-qa-id=shell-status-bar]>[data-slot=status-group]>*]:[--shell-toast-bottom:calc(3rem+24px)]"
 			style={style}
 		>
 			<SidebarToggleBridge />
@@ -196,7 +200,13 @@ export function Frame({ children }: { readonly children: ReactNode }) {
 			<CommandPalette />
 			<KeyboardShortcutsDialog />
 			<ShortcutSettingsBridge />
-			<Toaster theme={mode} position="bottom-right" offset={{ bottom: 88 }} closeButton />
+			<Toaster
+				theme={mode}
+				position="bottom-right"
+				offset={TOAST_OFFSET}
+				mobileOffset={TOAST_OFFSET}
+				closeButton
+			/>
 			<NotificationToasts />
 			<DialogsHost />
 			<OnboardingHost />

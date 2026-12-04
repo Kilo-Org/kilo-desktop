@@ -61,7 +61,6 @@ import {
 	ToolImageAttachments,
 	TurnSavedImages,
 } from "../media/message-media";
-import { resolveToolCallStatus } from "../interactions/pending-interactions";
 import { usePendingInteractions } from "../interactions/PendingInteractionsContext";
 import { useChatConnection } from "../runtime/chat-connection";
 import { usePlanHiddenCallIds, usePlanReady } from "../plan/use-plan-thread-projection";
@@ -542,16 +541,7 @@ const AssistantMessage: FC = () => {
 												result={part.result}
 												isError={part.isError}
 											>
-												{part.toolUI ?? (
-													<ToolCallFallback
-														{...part}
-														status={resolveToolCallStatus(
-															part.status,
-															part.toolCallId,
-															pendingInteractions,
-														)}
-													/>
-												)}
+												{part.toolUI ?? <ToolCallFallback {...part} />}
 											</ToolCallSignInGate>
 											<ToolImageAttachments toolCallId={part.toolCallId} />
 										</>

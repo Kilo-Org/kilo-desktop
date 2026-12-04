@@ -8,8 +8,7 @@ import {
 } from "@kilo-desktop/ui/components/collapsible";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import { resolveToolCallStatus } from "../interactions/pending-interactions";
-import { useOptionalPendingInteractions } from "../interactions/PendingInteractionsContext";
+import { useResolvedToolCallStatus } from "../interactions/PendingInteractionsContext";
 import {
 	useActivitySubgroup,
 	useKeepActivitySubgroupOpen,
@@ -76,8 +75,7 @@ export const SoloAwareLabelRow = ({
 	toolCallId?: string | undefined;
 	trailing?: ReactNode;
 }) => {
-	const interactions = useOptionalPendingInteractions();
-	const effectiveStatus = resolveToolCallStatus(status, toolCallId, interactions);
+	const effectiveStatus = useResolvedToolCallStatus(status, toolCallId);
 	const solo = useSoloInSubgroup(kind);
 	if (solo) return null;
 
@@ -102,7 +100,6 @@ export const ToolActivityRow = ({
 	doneVerb,
 	object,
 	status,
-	toolCallId,
 	onClick,
 	ariaLabel,
 	trailing,
@@ -113,27 +110,24 @@ export const ToolActivityRow = ({
 	doneVerb: string;
 	object?: string | undefined;
 	status?: ToolCallStatusLike;
-	toolCallId?: string | undefined;
 	onClick?: (() => void) | undefined;
 	ariaLabel?: string | undefined;
 	trailing?: ReactNode;
 	shimmerVerb?: boolean;
 	connector?: boolean;
 }) => {
-	const interactions = useOptionalPendingInteractions();
-	const effectiveStatus = resolveToolCallStatus(status, toolCallId, interactions);
 	const label = (
 		<VerbObjectLabel
 			liveVerb={liveVerb}
 			doneVerb={doneVerb}
 			object={object}
-			status={effectiveStatus}
+			status={status}
 			shimmerVerb={shimmerVerb}
 		/>
 	);
 	const content = (
 		<>
-			<ToolStatusIcon status={effectiveStatus} />
+			<ToolStatusIcon status={status} />
 			{label}
 			{connector ? (
 				<span className="border-muted-foreground/20 mt-0.5 min-w-4 flex-1 self-center border-b-[0.5px]" />
@@ -196,8 +190,7 @@ export const SoloAwareExpandableRow = ({
 	/** Tool call id used to match visible pending prompts against this row. */
 	toolCallId?: string | undefined;
 }) => {
-	const interactions = useOptionalPendingInteractions();
-	const effectiveStatus = resolveToolCallStatus(status, toolCallId ?? disclosureId, interactions);
+	const effectiveStatus = useResolvedToolCallStatus(status, toolCallId ?? disclosureId);
 	const [persistedOpen, setPersistedOpen] = useManualDisclosure(`tool:${disclosureId}`);
 	const keepActivitySubgroupOpen = useKeepActivitySubgroupOpen();
 	const [localOpen, setLocalOpen] = useState(false);

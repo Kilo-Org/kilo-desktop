@@ -163,13 +163,21 @@ describe("resolveToolCallStatus", () => {
 		expect(resolveToolCallStatus(requiresAction, "call-2", interactions)).toBe(requiresAction);
 	});
 
-	it("keeps requires-action when a visible prompt has no callID or no provider encloses the caller", () => {
+	it("keeps requires-action when an unattributed prompt is on the active session, not on a subagent", () => {
 		expect(
 			resolveToolCallStatus(requiresAction, "call-1", {
-				permissions: [permission("per-unscoped", "root", 1)],
+				activeSessionId: "root",
+				permissions: [permission("per-unscoped-root", "root", 1)],
 				questions: [],
 			}),
 		).toBe(requiresAction);
+		expect(
+			resolveToolCallStatus(requiresAction, "call-1", {
+				activeSessionId: "root",
+				permissions: [permission("per-unscoped-child", "child", 1)],
+				questions: [],
+			}),
+		).toEqual({ type: "running" });
 		expect(resolveToolCallStatus(requiresAction, "call-1", null)).toBe(requiresAction);
 	});
 

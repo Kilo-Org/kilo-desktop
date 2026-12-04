@@ -2,8 +2,7 @@ import { memo } from "react";
 
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import { resolveToolCallStatus } from "../interactions/pending-interactions";
-import { useOptionalPendingInteractions } from "../interactions/PendingInteractionsContext";
+import { useResolvedToolCallStatus } from "../interactions/PendingInteractionsContext";
 import { formatToolDisplayName } from "./tool-categories";
 import {
 	ToolStatusIcon,
@@ -46,8 +45,7 @@ const ToolCallShell = ({
 const SUMMARY_KEYS = ["file_path", "path", "pattern", "command", "query", "glob", "url"] as const;
 
 const ToolCallFallbackImpl: ToolCallComponent = ({ toolCallId, toolName, args, status }) => {
-	const interactions = useOptionalPendingInteractions();
-	const effectiveStatus = resolveToolCallStatus(status, toolCallId, interactions);
+	const effectiveStatus = useResolvedToolCallStatus(status, toolCallId);
 	let summary = "";
 	if (args && typeof args === "object") {
 		for (const key of SUMMARY_KEYS) {

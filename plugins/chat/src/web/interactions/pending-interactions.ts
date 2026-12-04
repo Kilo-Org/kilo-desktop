@@ -20,6 +20,8 @@ import {
 export type PendingInteractions = {
 	/** The chat's own session; prompts from any other session came from a subagent. */
 	rootSessionId: string | undefined;
+	/** The transcript's own session (the scoped subagent's session, else `rootSessionId`). */
+	activeSessionId: string | undefined;
 	permissions: readonly OpenCodePermissionRequest[];
 	questions: readonly OpenCodeQuestionRequest[];
 	/** Display titles for subagent sessions that currently hold a prompt. */
@@ -28,6 +30,7 @@ export type PendingInteractions = {
 
 export const EMPTY_PENDING_INTERACTIONS: PendingInteractions = {
 	rootSessionId: undefined,
+	activeSessionId: undefined,
 	permissions: [],
 	questions: [],
 	subagentTitles: new Map(),
@@ -49,6 +52,7 @@ export function samePendingInteractions(
 	return (
 		left === right ||
 		(left.rootSessionId === right.rootSessionId &&
+			left.activeSessionId === right.activeSessionId &&
 			sameItems(left.permissions, right.permissions) &&
 			sameItems(left.questions, right.questions) &&
 			left.subagentTitles.size === right.subagentTitles.size &&
@@ -119,13 +123,15 @@ export function collectPendingInteractions({
 		}
 	}
 
+	const activeSessionId = scopeSessionId ?? state?.sessionId;
 	if (permissions.length === 0 && questions.length === 0) {
-		return state
-			? { ...EMPTY_PENDING_INTERACTIONS, rootSessionId: state.sessionId }
+		return state || scopeSessionId
+			? { ...EMPTY_PENDING_INTERACTIONS, rootSessionId: state?.sessionId, activeSessionId }
 			: EMPTY_PENDING_INTERACTIONS;
 	}
 	return {
 		rootSessionId: state?.sessionId,
+		activeSessionId,
 		permissions: permissions.toSorted(byAskedAt),
 		questions: questions.toSorted(byAskedAt),
 		subagentTitles,
@@ -145,7 +151,9 @@ export function subagentOriginOf(
 	return { title: interactions.subagentTitles.get(sessionId) };
 }
 
-export type VisibleInteractionPrompts = Pick<PendingInteractions, "permissions" | "questions">;
+export type VisibleInteractionPrompts = Pick<PendingInteractions, "permissions" | "questions"> & {
+	readonly activeSessionId?: string | undefined;
+};
 
 const RUNNING_STATUS = { type: "running" } as const;
 
@@ -158,16 +166,19 @@ const RUNNING_STATUS = { type: "running" } as const;
  * message. That includes both auto-approved permissions (hidden while main
  * answers them) and sibling parallel tools that are still running normally.
  */
-export function toolHasVisiblePrompt(
+function toolHasVisiblePrompt(
 	toolCallId: string | undefined,
 	interactions: VisibleInteractionPrompts,
 ): boolean {
-	const { permissions, questions } = interactions;
+	const { permissions, questions, activeSessionId } = interactions;
 	if (permissions.length === 0 && questions.length === 0) return false;
-	if (!toolCallId) return true;
+	const matchesUnattributedSession = (requestSessionId: string | undefined) =>
+		!activeSessionId || !requestSessionId || requestSessionId === activeSessionId;
+	const matchesPrompt = (callID: string | undefined, requestSessionId: string | undefined) =>
+		callID ? !toolCallId || callID === toolCallId : matchesUnattributedSession(requestSessionId);
 	return (
-		permissions.some((request) => !request.tool?.callID || request.tool.callID === toolCallId) ||
-		questions.some((request) => !request.tool?.callID || request.tool.callID === toolCallId)
+		permissions.some((request) => matchesPrompt(request.tool?.callID, request.sessionId)) ||
+		questions.some((request) => matchesPrompt(request.tool?.callID, request.sessionID))
 	);
 }
 

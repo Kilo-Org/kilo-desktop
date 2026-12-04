@@ -15,8 +15,7 @@ import {
 	type ToolCategory,
 	type ToolRendererImplementation,
 } from "../../contracts";
-import { resolveToolCallStatus } from "../interactions/pending-interactions";
-import { useOptionalPendingInteractions } from "../interactions/PendingInteractionsContext";
+import { useResolvedToolCallStatus } from "../interactions/PendingInteractionsContext";
 import { setHostableMcpApps, type HostableMcpApp } from "../mcp-apps/mcp-app-registry";
 import { toToolCallProps, type ToolCallProps } from "./tool-call";
 import { setContributedToolCategories } from "./tool-categories";
@@ -64,8 +63,7 @@ function ResolvedToolRenderer({
 	Chain: ComponentType<ToolCallProps>;
 	part: ToolCallMessagePartProps;
 }) {
-	const interactions = useOptionalPendingInteractions();
-	const status = resolveToolCallStatus(part.status, part.toolCallId, interactions);
+	const status = useResolvedToolCallStatus(part.status, part.toolCallId);
 	return <Chain {...toToolCallProps(part, status)} />;
 }
 

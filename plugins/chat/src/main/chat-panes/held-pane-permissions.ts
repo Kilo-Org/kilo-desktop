@@ -1,30 +1,10 @@
-import type { ChatSummary, PermissionRequest } from "@kilo-desktop/plugin-core/contracts";
+import type { ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 
-import { needsPerson, type ApprovalMode } from "../../contracts";
-
-export interface AutoAnswerContext {
-	readonly mode: ApprovalMode;
-	readonly signedIn: boolean;
-	readonly signInTools: ReadonlySet<string>;
-}
-
-/**
- * Mirrors `plugins/chat/src/main/auto-approve/index.ts`: whether main's
- * auto-approver will answer and hold this request rather than leaving it for
- * the person.
- */
-export function willAutoAnswerRequest(
-	request: Pick<PermissionRequest, "toolKey" | "metadata">,
-	context: AutoAnswerContext,
-): boolean {
-	if (needsPerson(request.metadata)) return false;
-	if (context.mode === "auto") return true;
-	return !context.signedIn && Boolean(request.toolKey && context.signInTools.has(request.toolKey));
-}
+import type { AutoAnswerPolicy } from "../../contracts";
 
 export interface HeldPanePermissionsOptions {
-	/** Whether auto-approve could answer a newly-asked permission right now. */
-	readonly isAutoApproveActive: () => boolean;
+	/** Which permission requests auto-approve will currently hold and answer. */
+	readonly autoAnswerPolicy: () => AutoAnswerPolicy;
 	/** Permission ids `AutoApprove` is actively holding. */
 	readonly autoApproveHolding: () => readonly string[];
 	/** Reads the request to decide whether auto-approve will take it. */
@@ -36,7 +16,7 @@ export interface HeldPanePermissionsOptions {
 }
 
 export interface HeldPanePermissions {
-	/** Updates holds for the current chats map and returns permission ids to hide from `attention`. */
+	/** Updates holds for the tracked chats and returns permission ids to hide from `attention`. */
 	sync(chats: Readonly<Record<string, ChatSummary>>): ReadonlySet<string>;
 	/** Cancels all reveal timers and clears tracked state. */
 	dispose(): void;
@@ -57,13 +37,13 @@ interface HoldEntry {
  *
  * Invariants:
  * - A permission is only held when `AutoApprove.holding` lists it or when
- *   auto-approve could answer it; manual mode while signed in never holds.
- * - Any request that needs a person (e.g. sandbox escalation, protected config,
- *   skill-shell), fails to read, is released by `AutoApprove.holding` while
- *   still pending, or outlives `revealAfterMs` is immediately promoted to
- *   `shown` so the tab reflects `attention`.
- * - Switching from `auto` to `manual` releases locally-held requests not in
- *   `AutoApprove.holding`.
+ *   auto-approve could answer it (`policy !== "off"`).
+ * - Any request that needs a person, fails to read, is released by
+ *   `AutoApprove.holding` while still pending, or outlives `revealAfterMs` is
+ *   immediately promoted to `shown` so the tab reflects `attention`.
+ * - Narrowing the policy (`"auto"` → `"sign-in-only"` or `"off"`, or
+ *   `"sign-in-only"` → `"off"`) releases or re-checks locally-held requests
+ *   not in `AutoApprove.holding`.
  */
 export function createHeldPanePermissions(
 	options: HeldPanePermissionsOptions,
@@ -71,6 +51,7 @@ export function createHeldPanePermissions(
 	const held = new Map<string, HoldEntry>();
 	const shown = new Set<string>();
 	const seenAutoHolding = new Set<string>();
+	let previousPolicy: AutoAnswerPolicy = "off";
 	let disposed = false;
 
 	function dropHold(permissionId: string): void {
@@ -80,17 +61,16 @@ export function createHeldPanePermissions(
 		held.delete(permissionId);
 	}
 
-	function reveal(permissionId: string, expected?: HoldEntry): void {
-		if (disposed) return;
-		const current = held.get(permissionId);
-		if (expected && current !== expected) return;
-		if (!current) return;
+	function reveal(permissionId: string, expected: HoldEntry): void {
+		if (disposed || held.get(permissionId) !== expected) return;
 		dropHold(permissionId);
 		shown.add(permissionId);
 		options.onChange();
 	}
 
 	function sync(chats: Readonly<Record<string, ChatSummary>>): ReadonlySet<string> {
+		if (disposed) return new Set();
+
 		const pending = new Map<string, string>();
 		for (const chat of Object.values(chats)) {
 			for (const permissionId of chat.activity.pendingPermissionIds) {
@@ -123,21 +103,28 @@ export function createHeldPanePermissions(
 			}
 		}
 
-		const active = options.isAutoApproveActive();
-		if (!active) {
+		const policy = options.autoAnswerPolicy();
+		if (policy === "off") {
 			for (const id of [...held.keys()]) {
 				if (!autoHolding.has(id)) {
 					dropHold(id);
 					shown.add(id);
 				}
 			}
+		} else if (previousPolicy === "auto" && policy === "sign-in-only") {
+			// Eligibility narrowed from all non-exempt tools to sign-in tools only:
+			// drop local holds so each still-pending request is re-checked under the narrower policy.
+			for (const id of [...held.keys()]) {
+				if (!autoHolding.has(id)) dropHold(id);
+			}
 		}
+		previousPolicy = policy;
 
 		for (const [permissionId, chatId] of pending) {
 			if (autoHolding.has(permissionId) || shown.has(permissionId) || held.has(permissionId)) {
 				continue;
 			}
-			if (!active) {
+			if (policy === "off") {
 				shown.add(permissionId);
 				continue;
 			}

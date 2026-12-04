@@ -128,13 +128,7 @@ describe("the composer's queue", () => {
 	it("adds a line on Enter and saves on ⌘/Ctrl+Enter when that sends", async () => {
 		await queueBehindTurn(["First"], "Meta+Enter");
 
-		await expect
-			.element(
-				items()
-					.first()
-					.getByText(/^(⌘|Ctrl)$/),
-			)
-			.toBeInTheDocument();
+		await expect.element(items().first().getByText("⌘", { exact: true })).toBeInTheDocument();
 		await items().first().getByTestId("kilo-composer-queue-edit").click();
 		await userEvent.keyboard("{Enter}more");
 		await expect

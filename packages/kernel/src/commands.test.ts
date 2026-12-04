@@ -309,6 +309,45 @@ describe("resolveKeybindings", () => {
 		});
 	});
 
+	it("keeps leader and follower positions when a choice doesn't resolve on this platform", () => {
+		const result = resolveKeybindings({
+			commands: [
+				{
+					key: "c/send",
+					scoped: false,
+					metadata: {
+						keybinding: "Enter",
+						keybindingChoices: [{ mac: "Ctrl+Enter" }, "Enter", "Mod+Enter"],
+						handledLocally: true,
+					},
+				},
+				{
+					key: "c/new-line",
+					scoped: false,
+					metadata: {
+						keybinding: "Shift+Enter",
+						keybindingChoices: ["Alt+Enter", "Shift+Enter", "Enter"],
+						keybindingFollows: "c/send",
+						handledLocally: true,
+					},
+				},
+			],
+			overrides: { "c/send": "Ctrl+Enter" },
+			platform: "linux",
+		});
+
+		expect(result.byCommand["c/new-line"]).toEqual(["Enter"]);
+	});
+
+	it("refuses key choices on a command whose owner doesn't handle the key", () => {
+		const parse = (metadata: Record<string, unknown>) =>
+			KernelCommand.metadata.safeParse({ title: "Send", keybinding: "Enter", ...metadata }).success;
+
+		expect(parse({ keybindingChoices: ["Enter", "Mod+Enter"] })).toBe(false);
+		expect(parse({ handledLocally: true, keybindingFollows: "c/send" })).toBe(false);
+		expect(parse({ handledLocally: true, keybindingChoices: ["Enter", "Mod+Enter"] })).toBe(true);
+	});
+
 	it("binds conditional commands alongside the owner without contesting the chord", () => {
 		const result = resolveKeybindings({
 			commands: [command("a/clear", "Mod+K", true), command("b/search", "Mod+K")],

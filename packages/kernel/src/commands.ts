@@ -213,10 +213,10 @@ export function resolveKeybindings(input: {
 			: defaultChords(command, input.platform);
 		return { command, chords, precedence: overridden ? 0 : 1, index };
 	});
+	// One entry per choice, unresolved ones included, so leader and follower positions line up.
 	const choicesOf = (command: KeybindingCommand) =>
-		defaultChords(
-			{ ...command, metadata: { keybinding: command.metadata.keybindingChoices } },
-			input.platform,
+		(command.metadata.keybindingChoices ?? []).map(
+			(spec) => defaultChords({ ...command, metadata: { keybinding: spec } }, input.platform)[0],
 		);
 	const byKey = new Map(requested.map((request) => [request.command.key, request]));
 	for (const request of requested) {

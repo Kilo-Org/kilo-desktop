@@ -5,19 +5,31 @@ import {
 	parseChord,
 	type KeyChord,
 } from "@kilo-desktop/kernel";
-import { useDomainObjectState, useKernel } from "@kilo-desktop/kernel/web";
+import { useDomainObjectState, useKernel, type RendererKernel } from "@kilo-desktop/kernel/web";
 
 import { CHAT_COMMANDS } from "../../contracts/commands";
 
 export type SendMode = "enter" | "ctrlEnter";
 
-/** The ⌘/Ctrl+Enter chord when the user picked it for "Send message" in Settings → Shortcuts. */
+/**
+ * The kernel resolves from its own state; `override` is taken only so the
+ * result is recomputed when the user's pick changes.
+ */
+function resolvedSendChord(
+	keyboard: RendererKernel["keyboard"],
+	_override: string | null | undefined,
+): string | undefined {
+	return keyboard.resolution().byCommand[CHAT_COMMANDS.sendMessage]?.[0];
+}
+
+/** The send chord when it takes ⌘/Ctrl (the default or the user's pick in Settings → Shortcuts). */
 function useModifiedSendChord(): KeyChord | null {
 	const override = useDomainObjectState(
 		KernelKeybindings,
 		(state) => state.overrides[CHAT_COMMANDS.sendMessage],
 	);
-	const chord = override ? parseChord(override) : null;
+	const resolved = resolvedSendChord(useKernel().keyboard, override);
+	const chord = resolved ? parseChord(resolved) : null;
 	return chord && hasCommandModifier(chord) ? chord : null;
 }
 

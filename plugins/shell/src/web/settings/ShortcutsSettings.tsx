@@ -178,14 +178,14 @@ function ShortcutChoice({
 				<ShortcutLabels labels={chordLabels(value ? [value] : [], platform)} />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end">
-				<DropdownMenuRadioGroup value={value ?? null}>
+				<DropdownMenuRadioGroup
+					value={value ?? null}
+					onValueChange={(chord) => {
+						if (typeof chord === "string") onChange(chord);
+					}}
+				>
 					{choices.map((chord, index) => (
-						<DropdownMenuRadioItem
-							key={chord}
-							value={chord}
-							closeOnClick
-							onClick={() => onChange(chord)}
-						>
+						<DropdownMenuRadioItem key={chord} value={chord} closeOnClick>
 							{labels[index]}
 						</DropdownMenuRadioItem>
 					))}

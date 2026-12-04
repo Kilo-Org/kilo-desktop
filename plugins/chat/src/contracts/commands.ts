@@ -4,7 +4,7 @@ export const CHAT_COMMANDS = {
 	focusComposer: "kilo.chat/focus-composer",
 	/** Shown in keyboard help only: the composer handles Enter (or the chosen ⌘/Ctrl+Enter) itself. */
 	sendMessage: "kilo.chat/send-message",
-	/** Shown in keyboard help only: the composer handles Shift+Enter itself. */
+	/** Shown in keyboard help only: the composer handles Shift+Enter (and Enter with ⌘/Ctrl+Enter to send) itself. */
 	newLine: "kilo.chat/new-line",
 	/** Shown in keyboard help only: the composer handles Shift+Tab itself. */
 	cycleAgent: "kilo.chat/cycle-agent",

@@ -462,6 +462,23 @@ export const KernelOs = defineDomainObject({
 	},
 });
 
+/**
+ * Moves files and folders to the OS trash. Main-process callers only: the
+ * host trashes any absolute path, so a plugin's main code authorizes the path
+ * first, and a window reaches this only through such a method.
+ */
+export const KernelTrash = defineDomainObject({
+	id: "kernel/trash",
+	home: "main",
+	description: "Moves files and folders to the OS trash.",
+	permission: "trash",
+	homeCallersOnly: true,
+	state: z.object({}),
+	methods: {
+		moveToTrash: method(z.object({ path: z.string() }), nothing),
+	},
+});
+
 export const KernelNotifications = defineDomainObject({
 	id: "kernel/notifications",
 	home: "main",
@@ -676,6 +693,7 @@ export const KERNEL_DOMAIN_OBJECTS = [
 	KernelDialogs,
 	KernelClipboard,
 	KernelOs,
+	KernelTrash,
 	KernelNotifications,
 	KernelAppMenu,
 	KernelKeychain,

@@ -20,6 +20,7 @@ import {
 	Drafts,
 	type ComposerState,
 } from "../contracts";
+import { mentionDirective } from "./composer/mention-codec";
 
 const COMPOSER_INPUT = '[data-slot="aui_composer-shell"] [contenteditable="true"]';
 const COMPOSER_SHELL = '[data-slot="aui_composer-shell"]';
@@ -84,15 +85,9 @@ export class ComposerFocus {
 				initialState: { focusedWorkSessionId: null },
 				methods: {
 					focus: ({ workSessionId }) => this.focusSession(ctx, workSessionId),
-					insert: async ({ workSessionId, text }) => {
-						const target = workSessionId ?? activeWorkSession(ctx);
-						if (!target) return;
-						const pane = await this.#showAgentPane(ctx, target);
-						const mounted = pane ? this.#find(target, pane.id) : undefined;
-						if (mounted) mounted.setText(appendText(mounted.getText(), text));
-						else this.setDraft(target, appendText(this.draft(target, pane?.id), text), pane?.id);
-						if (pane) this.#focusPane(target, pane.id);
-					},
+					insert: ({ workSessionId, text }) => this.#insert(ctx, workSessionId, text),
+					insertMention: ({ workSessionId, source, id, label }) =>
+						this.#insert(ctx, workSessionId, mentionDirective({ source, id, label })),
 					startChat: async ({ text, workspaceId }) => {
 						const workSessions = ctx.domainObjects.get(WorkSessions);
 						if (!workSessions) throw new Error("Work sessions aren't available.");
@@ -126,6 +121,20 @@ export class ComposerFocus {
 				},
 			};
 		});
+	}
+
+	async #insert(
+		sdk: { readonly domainObjects: DomainObjectAccess },
+		workSessionId: string | undefined,
+		text: string,
+	): Promise<void> {
+		const target = workSessionId ?? activeWorkSession(sdk);
+		if (!target) return;
+		const pane = await this.#showAgentPane(sdk, target);
+		const mounted = pane ? this.#find(target, pane.id) : undefined;
+		if (mounted) mounted.setText(appendText(mounted.getText(), text));
+		else this.setDraft(target, appendText(this.draft(target, pane?.id), text), pane?.id);
+		if (pane) this.#focusPane(target, pane.id);
 	}
 
 	get state(): ComposerState {

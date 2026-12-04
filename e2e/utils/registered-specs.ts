@@ -24,6 +24,7 @@ const AREA_OWNERS: Readonly<Record<string, string>> = {
 	"local-inference": "kilo.local-inference",
 	environments: "kilo.environments",
 	anaconda: "kilo.anaconda",
+	nvidia: "kilo.nvidia",
 	"workspace-board": "kilo.workspace-board",
 };
 

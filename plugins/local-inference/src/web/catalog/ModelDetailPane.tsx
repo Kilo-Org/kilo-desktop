@@ -76,6 +76,7 @@ function ModelDetailsSection({ model }: { model: ModelCatalogEntry }) {
 }
 
 export function ModelDetailPane({
+	source,
 	model,
 	initialQuantizationId,
 	selectionKey,
@@ -86,6 +87,8 @@ export function ModelDetailPane({
 	onCancelDownload,
 	onDeleteModel,
 }: {
+	/** The catalog the model comes from (its contribution key). */
+	source?: string | undefined;
 	model: ModelCatalogEntry;
 	initialQuantizationId?: string | undefined;
 	selectionKey?: string | number | undefined;
@@ -122,7 +125,8 @@ export function ModelDetailPane({
 					</p>
 				</div>
 				<ModelDownloadSection
-					key={`${model.id}:${selectionKey ?? ""}`}
+					key={`${source ?? ""}:${model.id}:${selectionKey ?? ""}`}
+					source={source}
 					model={model}
 					initialQuantizationId={initialQuantizationId}
 					hardware={hardware}

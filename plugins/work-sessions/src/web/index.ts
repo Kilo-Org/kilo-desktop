@@ -8,6 +8,7 @@ import { activateLayouts } from "./layouts";
 import { activateList } from "./list";
 import { activateNotifications } from "./notifications";
 import { activatePanes } from "./panes";
+import { activateResourceActions } from "./resource-actions";
 import { activateViews } from "./views";
 import { activateWindow } from "./window";
 import { activateWorkspaces } from "./workspaces";
@@ -33,5 +34,6 @@ export const workSessionsWebEntry = definePlugin({
 		activateNotifications(windowSdk);
 		activateAppNavigation(sdk);
 		activateWorkspaces(windowSdk);
+		activateResourceActions(sdk);
 	},
 });

@@ -71,9 +71,14 @@ describe("the Domain Map", () => {
 		await expect.element(toggle).toBeChecked();
 		await expect.element(page.getByTestId(PANEL)).toBeVisible();
 
+		await page.getByTestId("settings-close").click();
+		await expect.element(page.getByTestId("settings-modal")).not.toBeInTheDocument();
+
 		await page.getByTestId(PANEL).click();
 		await expect.element(page.getByTestId("domain-map-panel")).toBeVisible();
 
+		await page.getByTestId("nav-settings").click();
+		await expect.element(toggle).toBeVisible();
 		await toggle.click();
 		await expect.element(toggle).not.toBeChecked();
 		await expect.element(page.getByTestId("domain-map-panel")).not.toBeInTheDocument();

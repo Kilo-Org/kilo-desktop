@@ -111,6 +111,7 @@ function fakeWorkSessions(folders: readonly string[]) {
 							rememberNewFolderLocation: ({ path: location }) => {
 								rememberedLocations.push(location);
 							},
+							revealInFileManager: unused,
 							authorize: async ({ path: target }) => {
 								const resolved = realpathOr(target);
 								const folder = folders.find((candidate) =>

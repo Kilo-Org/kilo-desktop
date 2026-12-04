@@ -12,6 +12,7 @@ import {
 	KernelNativeTheme,
 	KernelNotifications,
 	KernelOs,
+	KernelTrash,
 	KernelUpdater,
 	type AppMenuNode,
 	type PluginSdk,
@@ -49,6 +50,10 @@ export interface HostPrimitiveDeps {
 		/** Reveals the log file; false when the OS refused. */
 		showLogs(): boolean;
 		logFilePath(): string;
+	};
+	readonly trash: {
+		/** Moves a file or folder to the trash; false when the path was refused or the OS failed. */
+		moveToTrash(path: string): Promise<boolean>;
 	};
 	readonly dataCollection: {
 		choice(): boolean;
@@ -90,8 +95,9 @@ export interface HostPrimitiveDeps {
 /**
  * Provides the kernel's host-primitive domain objects. Each one requires the
  * matching host permission from callers (checked by the domain registry);
- * keychain entries are namespaced by the calling plugin, and an app menu
- * belongs to the window that set it.
+ * keychain entries are namespaced by the calling plugin, keychain and trash
+ * refuse windows (`homeCallersOnly`), and an app menu belongs to the window
+ * that set it.
  */
 export function provideHostPrimitives(kernelSdk: PluginSdk, deps: HostPrimitiveDeps): void {
 	kernelSdk.domainObjects.provide(KernelDialogs, () => ({
@@ -149,6 +155,17 @@ export function provideHostPrimitives(kernelSdk: PluginSdk, deps: HostPrimitiveD
 			},
 			showLogs: () => ({ revealed: deps.os.showLogs() }),
 			logFilePath: () => deps.os.logFilePath(),
+		},
+	}));
+
+	kernelSdk.domainObjects.provide(KernelTrash, () => ({
+		initialState: {},
+		methods: {
+			moveToTrash: async ({ path }) => {
+				if (!(await deps.trash.moveToTrash(path))) {
+					throw new KernelError("BUSINESS", "The item could not be moved to the trash.");
+				}
+			},
 		},
 	}));
 

@@ -157,6 +157,9 @@ export function useLiveDomainMap({
 		if (scene) scene.setShowCopies(preferences.showCopies);
 	}, [scene, preferences.showCopies]);
 	useEffect(() => {
+		if (scene) scene.setShowFeeds(preferences.showFeeds);
+	}, [scene, preferences.showFeeds]);
+	useEffect(() => {
 		if (scene) scene.setOnlyActive(preferences.onlyActive);
 	}, [scene, preferences.onlyActive]);
 

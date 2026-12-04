@@ -110,10 +110,12 @@ export function Legend({
 	map,
 	showUses,
 	showCopies,
+	showFeeds,
 }: {
 	readonly map: DomainMap;
 	readonly showUses: boolean;
 	readonly showCopies: boolean;
+	readonly showFeeds: boolean;
 }) {
 	return (
 		<div
@@ -141,7 +143,9 @@ export function Legend({
 			{map.points.length > 0 ? (
 				<>
 					<Key sample={<PointSample />}>extension point</Key>
-					<Key sample={<LineSample color={MAP_COLORS.point} width={1.2} />}>contributes</Key>
+					{showFeeds ? (
+						<Key sample={<LineSample color={MAP_COLORS.point} width={1.2} />}>contributes</Key>
+					) : null}
 				</>
 			) : null}
 			<Key sample={<LineSample color={MAP_COLORS.event} pulse={MAP_COLORS.event} />}>event</Key>

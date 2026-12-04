@@ -192,13 +192,35 @@ describe("the Domain Map", () => {
 		await expect.element(ticks.filter({ hasText: '{"ticks":1}' })).not.toBeInTheDocument();
 	});
 
-	it("shows extension points on request", async () => {
+	it("shows extension points and contributions separately, ignoring contributions while extension points are off", async () => {
 		await openDomainMap([ticker().plugin, listener]);
+		const legend = page.getByTestId("domain-map-legend");
+		const points = page.getByTestId("domain-map-points");
+		const contributions = page.getByTestId("domain-map-contributions");
+
 		await expect.element(counts()).not.toMatchTextContent(/extension points/);
+		await expect.element(legend).not.toMatchTextContent(/extension point/);
+		await expect.element(legend).not.toMatchTextContent(/contributes/);
 
-		await page.getByTestId("domain-map-points").click();
+		await contributions.click();
+		await expect.element(contributions).toBeChecked();
+		await expect.element(counts()).not.toMatchTextContent(/extension points/);
+		await expect.element(legend).not.toMatchTextContent(/contributes/);
 
+		await points.click();
 		await expect.element(counts()).toMatchTextContent(/extension points/);
+		await expect.element(legend).toMatchTextContent(/extension point/);
+		await expect.element(legend).toMatchTextContent(/contributes/);
+
+		await contributions.click();
+		await expect.element(contributions).not.toBeChecked();
+		await expect.element(legend).toMatchTextContent(/extension point/);
+		await expect.element(legend).not.toMatchTextContent(/contributes/);
+
+		await points.click();
+		await expect.element(counts()).not.toMatchTextContent(/extension points/);
+		await expect.element(legend).not.toMatchTextContent(/extension point/);
+		await expect.element(legend).not.toMatchTextContent(/contributes/);
 	});
 
 	it("shows subscription lines on request", async () => {

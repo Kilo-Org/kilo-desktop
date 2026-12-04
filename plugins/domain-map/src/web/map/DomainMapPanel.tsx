@@ -22,6 +22,7 @@ type Switchable = keyof Pick<
 	| "rotate"
 	| "showPlugins"
 	| "showPoints"
+	| "showFeeds"
 	| "showUses"
 	| "showCopies"
 	| "onlyActive"
@@ -111,7 +112,13 @@ const DISPLAY_SECTIONS: readonly SwitchSection[] = [
 						id: "points",
 						key: "showPoints",
 						label: "Extension points",
-						hint: "Slots and plugin contribution lines",
+						hint: "Slots plugins expose for others to extend",
+					},
+					{
+						id: "contributions",
+						key: "showFeeds",
+						label: "Contributions",
+						hint: "Lines from plugins to the extension points they contribute to",
 					},
 					{
 						id: "unprovided",
@@ -373,7 +380,12 @@ export function DomainMapPanel() {
 							<PanelRightIcon />
 						</Button>
 					</div>
-					<Legend map={map} showUses={preferences.showUses} showCopies={preferences.showCopies} />
+					<Legend
+						map={map}
+						showUses={preferences.showUses}
+						showCopies={preferences.showCopies}
+						showFeeds={preferences.showFeeds}
+					/>
 				</MapStage>
 				{preferences.showLog ? (
 					<aside

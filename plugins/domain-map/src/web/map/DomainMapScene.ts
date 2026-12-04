@@ -105,6 +105,7 @@ export class DomainMapScene {
 	#onlyActive = false;
 	#showUses = false;
 	#showCopies = false;
+	#showFeeds = false;
 	#nodes = new Map<string, MapNode>();
 	#wasFlashing = new Set<string>();
 	#selected: string | null = null;
@@ -210,6 +211,12 @@ export class DomainMapScene {
 		this.#paintLines();
 	}
 
+	/** Lines from plugins to the extension points they contribute to (when extension points are shown). */
+	setShowFeeds(on: boolean): void {
+		this.#showFeeds = on;
+		this.#paintLines();
+	}
+
 	#paintLines(): void {
 		const selected = this.#selected && this.#nodes.has(this.#selected) ? this.#selected : null;
 		const lit = this.#traffic.litLinks();
@@ -223,6 +230,7 @@ export class DomainMapScene {
 				selected: selected !== null,
 				showUses: this.#showUses,
 				showCopies: this.#showCopies,
+				showFeeds: this.#showFeeds,
 				onlyActive: this.#onlyActive,
 				litStrength: litLink?.strength ?? 0,
 			});
@@ -551,6 +559,7 @@ export function linkOpacity({
 	selected,
 	showUses,
 	showCopies,
+	showFeeds,
 	onlyActive,
 	litStrength,
 }: {
@@ -559,11 +568,13 @@ export function linkOpacity({
 	readonly selected: boolean;
 	readonly showUses: boolean;
 	readonly showCopies: boolean;
+	readonly showFeeds: boolean;
 	readonly onlyActive: boolean;
 	readonly litStrength: number;
 }): number {
 	const litOpacity = litStrength * 0.9;
 	if (kind === "mirror" && !showCopies) return litOpacity;
+	if (kind === "feed" && !showFeeds) return 0;
 	if (kind === "use" && (onlyActive || !showUses) && !(selected && involved)) return litOpacity;
 	const resting = involved ? (selected ? 0.9 : LINK_OPACITY) : DIMMED_LINK_OPACITY;
 	return Math.max(resting, litOpacity);

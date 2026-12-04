@@ -7,8 +7,10 @@ export interface MapPreferencesState {
 	readonly rotate: boolean;
 	/** Plugin platforms; hide them to see just the domain objects. */
 	readonly showPlugins: boolean;
-	/** Extension points, and which plugins contribute to them. */
+	/** Extension points on the plugins that offer them. */
 	readonly showPoints: boolean;
+	/** Lines from plugins to the extension points they contribute to (when extension points are shown). */
+	readonly showFeeds: boolean;
 	/** The subscription lines, from each domain object to its live subscribers. */
 	readonly showUses: boolean;
 	/** The dashed vertical lines copying main domain objects down to their window mirrors. */
@@ -30,6 +32,7 @@ export const DEFAULT_MAP_PREFERENCES: MapPreferencesState = {
 	rotate: false,
 	showPlugins: true,
 	showPoints: false,
+	showFeeds: false,
 	showUses: false,
 	showCopies: false,
 	onlyActive: false,

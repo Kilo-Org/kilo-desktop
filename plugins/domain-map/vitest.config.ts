@@ -16,12 +16,7 @@ export default defineConfig({
 	cacheDir: path.join(root, ".vitest/cache"),
 	test: {
 		coverage: {
-			...createCoverageConfig([
-				"src/test/**",
-				"src/testing/**",
-				// The local plugin build's entry and shims, exercised by building it.
-				"src/local-plugin/**",
-			]),
+			...createCoverageConfig(["src/test/**", "src/testing/**"]),
 			include: ["src/**"],
 		},
 		projects: [

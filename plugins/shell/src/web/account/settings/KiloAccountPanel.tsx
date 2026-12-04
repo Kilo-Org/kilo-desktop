@@ -8,6 +8,7 @@ import { ProviderIcon } from "@kilo-desktop/ui/components/provider-icon";
 import { ButtonSkeleton } from "@kilo-desktop/ui/components/button-skeleton";
 import { KiloGatewayAccountLoadingState, KiloGatewayAccountPanel } from "./KiloGatewayAccountPanel";
 import { useKiloAccount } from "../use-kilo-account";
+import { useSettingsTarget } from "@kilo-desktop/ui/components/settings-page-header";
 
 /** What a Kilo account gives you; matches the onboarding sign-in step. */
 const KILO_ACCOUNT_SUMMARY = "One account for frontier models, credits, and your team's settings.";
@@ -29,10 +30,12 @@ export function KiloAccountPanel() {
 	const showAccountDetails = signedIn || showDeviceAuth || profileFailed;
 	const email = auth.profile?.profile.email;
 
+	const target = useSettingsTarget("kilo.shell/kilo-account");
 	if (initialLoading) return <KiloRowLoading connected={connected} />;
 
 	return (
 		<div
+			{...target}
 			className="min-w-0"
 			data-qa-id="account-kilo-row"
 			data-state={showAccountDetails ? "expanded" : "summary"}

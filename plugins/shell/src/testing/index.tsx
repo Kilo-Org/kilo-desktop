@@ -26,9 +26,12 @@ import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import { CORE_DEFINITIONS } from "@kilo-desktop/plugin-core/contracts";
 
 import manifest from "../../plugin.json";
-import { Onboarding, SHELL_DEFINITIONS } from "../contracts";
+import { expect } from "vitest";
+
+import { Onboarding, Setting, SettingsSection, SHELL_DEFINITIONS } from "../contracts";
 import { createShellMainEntry, type ShellMainOptions } from "../main/entry";
 import { shellWebEntry } from "../web";
+import { settingSectionKey } from "../web/settings/search";
 
 export interface GuestPlugin {
 	readonly manifest: unknown;
@@ -184,4 +187,31 @@ export async function renderShell(
 	};
 	previousHost = { main, renderers };
 	return { main, renderer, storage, openWindow };
+}
+
+/**
+ * Checks that every `kilo.shell/setting` `plugin` contributes lives on a
+ * visible Settings section that marks its row (`useSettingsTarget`), so
+ * Settings search never points at a row that was renamed or removed. Call it
+ * from the plugin's settings browser test after `renderShell`.
+ */
+export async function expectSettingTargets(
+	renderer: RendererKernel,
+	plugin: string,
+): Promise<void> {
+	const sections = renderer.extensions.list(SettingsSection);
+	const settings = renderer.extensions
+		.list(Setting)
+		.filter((setting) => setting.pluginId === plugin);
+	expect(settings.length, `${plugin} contributes settings`).toBeGreaterThan(0);
+	for (const setting of settings) {
+		const section = sections.find((candidate) => candidate.key === settingSectionKey(setting));
+		expect(section, `${setting.key} is on a visible Settings section`).toBeDefined();
+		window.location.hash = `#/settings/${section!.id}?setting=${encodeURIComponent(setting.key)}`;
+		await expect
+			.poll(() => document.querySelector(`[data-setting="${CSS.escape(setting.key)}"]`), {
+				message: `Settings → ${section!.metadata.title} marks the row of ${setting.key}`,
+			})
+			.not.toBeNull();
+	}
 }

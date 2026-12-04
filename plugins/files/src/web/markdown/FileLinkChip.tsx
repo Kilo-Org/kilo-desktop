@@ -1,5 +1,14 @@
 import type { ComponentProps } from "react";
 
+import {
+	ActionMenuGroups,
+	type ActionMenuItem,
+} from "@kilo-desktop/ui/components/action-menu-groups";
+import {
+	ContextMenu,
+	ContextMenuContent,
+	ContextMenuTrigger,
+} from "@kilo-desktop/ui/components/context-menu";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { MarkdownFileLinkTarget } from "./markdown-file-links.js";
@@ -9,6 +18,7 @@ export type FileLinkChipProps = ComponentProps<"a"> & {
 	readonly fileTarget: MarkdownFileLinkTarget;
 	readonly parentSuffix?: string;
 	readonly onOpenFile: (target: MarkdownFileLinkTarget) => void;
+	readonly menuGroups?: readonly (readonly ActionMenuItem[])[];
 };
 
 function basename(path: string): string {
@@ -19,6 +29,7 @@ export function FileLinkChip({
 	fileTarget,
 	parentSuffix,
 	onOpenFile,
+	menuGroups,
 	href,
 	onClick,
 	className,
@@ -29,7 +40,7 @@ export function FileLinkChip({
 		? `L${String(fileTarget.line)}${fileTarget.column ? `:C${String(fileTarget.column)}` : ""}`
 		: null;
 
-	return (
+	const anchor = (
 		<a
 			{...props}
 			href={href}
@@ -62,5 +73,17 @@ export function FileLinkChip({
 				{sourcePosition ? ` · ${sourcePosition}` : ""}
 			</span>
 		</a>
+	);
+
+	if (!menuGroups || menuGroups.length === 0) return anchor;
+
+	return (
+		<ContextMenu>
+			<ContextMenuTrigger render={anchor} />
+			{/* Always mounted: unmounting it mid-close leaves Base UI's menu stuck open on remount. */}
+			<ContextMenuContent data-qa-id="markdown-file-link-menu">
+				<ActionMenuGroups groups={menuGroups} qaPrefix="markdown-file-link-menu" />
+			</ContextMenuContent>
+		</ContextMenu>
 	);
 }

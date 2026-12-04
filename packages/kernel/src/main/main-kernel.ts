@@ -4,6 +4,7 @@ import {
 	KernelApp,
 	KernelDomainObjects,
 	KernelExtensions,
+	KernelFlags,
 	KernelKeybindings,
 	KernelPlugins,
 	KernelQuit,
@@ -13,6 +14,7 @@ import {
 	KernelWindows,
 	KernelWindowView,
 	type AppPhase,
+	type ExternalPluginsState,
 	type FlagValue,
 } from "../builtins";
 import { CommandService } from "../commands";
@@ -66,9 +68,35 @@ export interface MainKernelHost {
 		loadDisabled(): readonly string[];
 		saveDisabled(disabled: readonly string[]): void;
 	};
+	/**
+	 * The user's local plugins, where the host loads them from disk (it passes
+	 * the approved ones in `registrations` as `source: "external"`). Absent,
+	 * `kernel/plugins` reports `external: null`.
+	 */
+	readonly externalPlugins?: ExternalPluginsHost;
 	readonly initialSystem?: Partial<SystemState>;
 	/** Flag values forced by the build or the environment (development, e2e); they win over the flag source. */
 	readonly flagOverrides?: Readonly<Record<string, FlagValue>>;
+}
+
+/** What `kernel/plugins` relays to the host for local plugins; every change applies from the next launch. */
+export interface ExternalPluginsHost {
+	/** Null while the feature is unavailable (its flag is off); its methods then throw UNAVAILABLE. */
+	state(): ExternalPluginsState | null;
+	onChange(listener: () => void): () => void;
+	setEnabled(enabled: boolean): void;
+	/** Confirms with the user, then approves; false when they decline. */
+	approve(pluginId: string, hash: string): Promise<boolean>;
+	revoke(pluginId: string): void;
+	refresh(): Promise<void>;
+	/** Asks the user for a plugin zip and installs it; `imported` is false when they cancel. */
+	importArchive(): Promise<{
+		readonly imported: boolean;
+		readonly pluginId?: string;
+		readonly displayName?: string;
+	}>;
+	/** Called with ready flag snapshots once plugins have activated (skipped in safe mode). */
+	onFlags?(state: DomainObjectState<typeof KernelFlags>): void;
 }
 
 export interface MainKernelOptions extends Omit<
@@ -182,7 +210,7 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 		app.emit("phase-changed", { phase });
 	};
 
-	providePlugins(core, host, [...disabledAtLaunch]);
+	const plugins = providePlugins(core, host, [...disabledAtLaunch]);
 	provideDomainObjectsAndExtensions(core);
 	const windows = provideWindows(core, host);
 	const system = provideSystem(core, host);
@@ -226,6 +254,7 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 		commands,
 		async start(startOptions) {
 			await core.activate();
+			plugins.onActivated();
 			if (!startOptions?.environmentReady) {
 				services.markActivated();
 				return;
@@ -283,8 +312,14 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 	};
 }
 
-function providePlugins(core: Kernel, host: MainKernelHost, disabledAtLaunch: string[]): void {
+function providePlugins(
+	core: Kernel,
+	host: MainKernelHost,
+	disabledAtLaunch: string[],
+): { onActivated(): void } {
 	let disabled = disabledAtLaunch;
+	let activated = false;
+	let applyCurrentFlags = () => {};
 	const snapshot = () => ({
 		plugins: Object.fromEntries(
 			core.discovery.plugins.map((plugin) => [
@@ -293,12 +328,20 @@ function providePlugins(core: Kernel, host: MainKernelHost, disabledAtLaunch: st
 					displayName: plugin.manifest.displayName,
 					version: plugin.manifest.version,
 					state: core.pluginState(plugin.manifest.id) ?? plugin.status,
+					source: plugin.source,
 				},
 			]),
 		),
 		issues: core.issues().map((issue) => ({ ...issue })),
 		disabled,
+		external: host.externalPlugins?.state() ?? null,
 	});
+	const external = () => {
+		if (!host.externalPlugins) {
+			throw new KernelError("UNAVAILABLE", "Local plugins are not available here.");
+		}
+		return host.externalPlugins;
+	};
 	const assertInstalled = (pluginIds: readonly string[]) => {
 		const missing = pluginIds.find((id) => !core.manifest(id));
 		if (missing !== undefined) throw new KernelError("NOT_FOUND", `No plugin "${missing}".`);
@@ -310,7 +353,7 @@ function providePlugins(core: Kernel, host: MainKernelHost, disabledAtLaunch: st
 	};
 	const provider: DomainObjectProvider<typeof KernelPlugins> = core.kernelSdk.domainObjects.provide(
 		KernelPlugins,
-		() => ({
+		(ctx) => ({
 			initialState: snapshot(),
 			methods: {
 				setEnabled: ({ pluginId, enabled }) => {
@@ -322,6 +365,30 @@ function providePlugins(core: Kernel, host: MainKernelHost, disabledAtLaunch: st
 					assertInstalled(pluginIds);
 					saveDisabled([...new Set(pluginIds)]);
 				},
+				setExternalEnabled: ({ enabled }) => external().setEnabled(enabled),
+				approveExternal: async ({ pluginId, hash }) => ({
+					approved: await external().approve(pluginId, hash),
+				}),
+				revokeExternal: ({ pluginId }) => external().revoke(pluginId),
+				refreshExternal: () => external().refresh(),
+				importExternal: () => external().importArchive(),
+			},
+			start() {
+				const onFlags = host.externalPlugins?.onFlags;
+				if (!onFlags || host.safeMode) return;
+				ctx.domainObjects.track(KernelFlags, {
+					added: (flags) => {
+						const apply = (state: DomainObjectState<typeof KernelFlags>) => {
+							if (activated && state.ready) onFlags.call(host.externalPlugins, state);
+						};
+						applyCurrentFlags = () => apply(flags.getState());
+						applyCurrentFlags();
+						ctx.onDispose(flags.subscribe(apply));
+					},
+					removed: () => {
+						applyCurrentFlags = () => {};
+					},
+				});
 			},
 		}),
 	);
@@ -330,6 +397,13 @@ function providePlugins(core: Kernel, host: MainKernelHost, disabledAtLaunch: st
 		provider.emit("state-changed", { pluginId, state });
 	});
 	core.onIssuesChange(() => provider.setState(snapshot()));
+	host.externalPlugins?.onChange(() => provider.setState(snapshot()));
+	return {
+		onActivated() {
+			activated = true;
+			applyCurrentFlags();
+		},
+	};
 }
 
 function provideDomainObjectsAndExtensions(core: Kernel): void {

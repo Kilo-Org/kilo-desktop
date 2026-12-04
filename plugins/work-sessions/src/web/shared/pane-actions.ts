@@ -17,6 +17,7 @@ import {
 	type Panes,
 	type WorkSessionPanes,
 } from "../../contracts";
+import { requestPaneFocus } from "../panes/pane-focus";
 import type { Track } from "./telemetry";
 import { sessionLayout } from "./session-layout";
 
@@ -74,15 +75,22 @@ export async function launchPane(
 		...(placement && "into" in placement ? { groupId: placement.into } : {}),
 	});
 	const opened = !before.panes.some((existing) => existing.id === pane.id);
-	if (asTab || !opened) return { pane, opened };
+	if (asTab || !opened) {
+		requestPaneFocus(workSessionId, pane.id);
+		return { pane, opened };
+	}
 	const target = anchorGroup?.id;
-	if (!target) return { pane, opened };
+	if (!target) {
+		requestPaneFocus(workSessionId, pane.id);
+		return { pane, opened };
+	}
 	const position: DropPosition = placement.beside;
 	const layout = sessionLayout(
 		{ ...before, panes: [...before.panes, pane], activePaneId: pane.id },
 		layoutKindOf,
 	);
 	await saveLayout(panes, workSessionId, movePane(layout, pane.id, target, position));
+	requestPaneFocus(workSessionId, pane.id);
 	return { pane, opened };
 }
 

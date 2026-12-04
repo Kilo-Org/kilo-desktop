@@ -382,6 +382,7 @@ const PaneCanvasColumn: FC<{
 	poppedOutPaneIds?: ReadonlySet<string>;
 	onLayoutChange: (layout: PaneLayout) => void;
 	onSelectPane: (paneId: string) => void;
+	onFocusPane?: (paneId: string) => void;
 	onClosePane?: (paneId: string) => void;
 	onPopOutPane?: (paneId: string) => void;
 	onFocusPoppedOutPane?: (paneId: string) => void;
@@ -410,6 +411,7 @@ const PaneCanvasColumn: FC<{
 	poppedOutPaneIds,
 	onLayoutChange,
 	onSelectPane,
+	onFocusPane,
 	onClosePane,
 	onPopOutPane,
 	onFocusPoppedOutPane,
@@ -503,10 +505,12 @@ const PaneCanvasColumn: FC<{
 									onSelect={(paneId) => {
 										onLayoutChange(setActivePane(layout, paneId));
 										onSelectPane(paneId);
+										onFocusPane?.(paneId);
 									}}
 									onActivateGroup={() => {
 										onLayoutChange(setActivePane(layout, group.pane.id));
 										onSelectPane(group.pane.id);
+										onFocusPane?.(group.pane.id);
 									}}
 									onDrop={onDrop}
 									{...(onClosePane ? { onClose: onClosePane } : {})}
@@ -583,6 +587,8 @@ export interface PaneCanvasProps {
 	readonly arrangement: Arrangement;
 	readonly onLayoutChange: (layout: PaneLayout) => void;
 	readonly onSelectPane: (paneId: string) => void;
+	/** Called when a person selects a pane from its tab strip (not by clicking inside its content). */
+	readonly onFocusPane?: (paneId: string) => void;
 	readonly kinds: readonly CanvasPaneKind[];
 	/** A tab-strip "+" passes its group so the host can open the new pane there. */
 	readonly onLaunch: (kind: CanvasPaneKind, targetGroupId?: string) => void;
@@ -614,6 +620,7 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 	arrangement,
 	onLayoutChange,
 	onSelectPane,
+	onFocusPane,
 	onClosePane,
 	canClosePane,
 	poppedOutPaneIds,
@@ -805,6 +812,7 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 			{...(poppedOutPaneIds ? { poppedOutPaneIds } : {})}
 			onLayoutChange={onLayoutChange}
 			onSelectPane={onSelectPane}
+			{...(onFocusPane ? { onFocusPane } : {})}
 			{...(onClosePane ? { onClosePane } : {})}
 			{...(onPopOutPane ? { onPopOutPane } : {})}
 			{...(onFocusPoppedOutPane ? { onFocusPoppedOutPane } : {})}

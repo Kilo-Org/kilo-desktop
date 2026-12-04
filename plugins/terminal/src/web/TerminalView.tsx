@@ -84,12 +84,33 @@ function TerminalNotice({
 	);
 }
 
+function frameOriginFrom(frameSrc: string): string {
+	// URL.origin is "null" for custom schemes like kilo-desktop://terminal.
+	const { protocol, host } = new URL(frameSrc);
+	return `${protocol}//${host}`;
+}
+
+function focusTerminalFrame(frame: HTMLIFrameElement, frameOrigin: string): void {
+	frame.focus({ preventScroll: true });
+	frame.contentWindow?.postMessage(
+		{ type: "terminal:focus", protocolVersion: TERMINAL_PROTOCOL_VERSION },
+		frameOrigin,
+	);
+}
+
 /**
  * A terminal pane: an iframe on the `terminal` embedded host, handed a port
  * to the pane's shell in main once it is ready. The pane id names the shell;
  * a theme change remounts the frame and replays the shell's history.
  */
-export function TerminalView({ workSessionId, pane, workspaceId, directory }: PaneProps) {
+export function TerminalView({
+	workSessionId,
+	pane,
+	workspaceId,
+	directory,
+	visible,
+	focusRequest,
+}: PaneProps) {
 	const sdk = useSdk();
 	// Without a workspace the session's folder is a chat's internal scratch folder; start at home.
 	const cwd = workspaceId === null ? null : directory;
@@ -99,8 +120,12 @@ export function TerminalView({ workSessionId, pane, workspaceId, directory }: Pa
 	// State, not a ref: the frame remounts when frameKey changes and effects follow the new element.
 	const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
 	const connectedIdentityRef = useRef<TerminalIdentity | null>(null);
+	const connectedFrameRef = useRef<HTMLIFrameElement | null>(null);
+	const handledFocusRequestRef = useRef(0);
+	const pendingFrameFocusRef = useRef(false);
 	const appearance: TerminalAppearance = theme ?? documentAppearance();
 	const appearanceRef = useLatestRef(appearance);
+	const visibleRef = useLatestRef(visible);
 	const terminalId = pane.id;
 	const terminalSessionId = pane.metadata[TERMINAL_SESSION_METADATA_KEY] ?? workSessionId;
 	const defaultLabel = `Terminal ${String(pane.ordinal)}`;
@@ -125,9 +150,32 @@ export function TerminalView({ workSessionId, pane, workspaceId, directory }: Pa
 	}, [available, connectionError, frame, sdk]);
 
 	useEffect(() => {
+		if (!visible || !focusRequest) {
+			pendingFrameFocusRef.current = false;
+			return;
+		}
+		if (
+			!available ||
+			connectionError ||
+			!frame ||
+			frameSrc === undefined ||
+			handledFocusRequestRef.current === focusRequest
+		) {
+			return;
+		}
+		handledFocusRequestRef.current = focusRequest;
+		const frameOrigin = frameOriginFrom(frameSrc);
+		if (connectedFrameRef.current === frame) {
+			focusTerminalFrame(frame, frameOrigin);
+		} else {
+			frame.focus({ preventScroll: true });
+			pendingFrameFocusRef.current = true;
+		}
+	}, [available, connectionError, focusRequest, frame, frameSrc, visible]);
+
+	useEffect(() => {
 		if (!available || frameSrc === undefined || !frame) return;
-		const frameUrl = new URL(frameSrc);
-		const frameOrigin = `${frameUrl.protocol}//${frameUrl.host}`;
+		const frameOrigin = frameOriginFrom(frameSrc);
 		let port: MessagePort | null = null;
 		let transferred = false;
 
@@ -159,8 +207,13 @@ export function TerminalView({ workSessionId, pane, workspaceId, directory }: Pa
 					[port],
 				);
 				transferred = true;
+				connectedFrameRef.current = frame;
 				connectedIdentityRef.current = { sessionId: terminalSessionId, terminalId };
 				setConnectionError(null);
+				if (pendingFrameFocusRef.current && visibleRef.current) {
+					pendingFrameFocusRef.current = false;
+					focusTerminalFrame(frame, frameOrigin);
+				}
 			} catch (error) {
 				port?.close();
 				port = null;
@@ -171,6 +224,7 @@ export function TerminalView({ workSessionId, pane, workspaceId, directory }: Pa
 		window.addEventListener("message", onMessage);
 		return () => {
 			window.removeEventListener("message", onMessage);
+			if (connectedFrameRef.current === frame) connectedFrameRef.current = null;
 			if (!transferred) port?.close();
 		};
 	}, [
@@ -183,6 +237,7 @@ export function TerminalView({ workSessionId, pane, workspaceId, directory }: Pa
 		sdk,
 		terminalId,
 		terminalSessionId,
+		visibleRef,
 	]);
 
 	if (!terminals) {

@@ -15,6 +15,13 @@ export interface PaneProps {
 	readonly directory: string | null;
 	/** True while the pane is the one shown in its group. */
 	readonly visible: boolean;
+	/**
+	 * Changes each time a person selects this pane from outside its content
+	 * (clicking its tab, switching to it with a shortcut, or opening it) — take
+	 * keyboard focus then. 0 (or absent) when shown for another reason, such as
+	 * clicking directly inside the pane.
+	 */
+	readonly focusRequest?: number;
 }
 
 export interface PaneImplementation {

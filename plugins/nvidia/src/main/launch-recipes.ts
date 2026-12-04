@@ -34,9 +34,7 @@ export function createNvidiaLaunchRecipes(
 			if (model.catalog?.source !== NVIDIA_MODEL_CATALOG_SOURCE) return null;
 			const found = lookup(model.catalog.quantizationId);
 			if (!found || found.recipe.backend !== "llama-cpp") return null;
-			const hardware =
-				indexed?.catalog.hardware.get(found.recipe.hardware) ?? found.recipe.hardware;
-			return buildLaunchRecipe(found.recipe, `NVIDIA recipe · ${hardware}`, {
+			return buildLaunchRecipe(found.recipe, "NVIDIA recipe", {
 				draft: localFile(model, "draft"),
 				mmproj: localFile(model, "mmproj"),
 			});

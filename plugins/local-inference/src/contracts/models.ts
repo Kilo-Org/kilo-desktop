@@ -16,7 +16,7 @@ export const modelLaunchSamplingSchema = z.object({
  * request sampling defaults. The person's own model settings always win.
  */
 export const modelLaunchRecipeSchema = z.object({
-	/** Shown with the model ("NVIDIA recipe · GeForce RTX · IQ4_XS"). */
+	/** Shown with the model (e.g. "NVIDIA recipe"). */
 	title: z.string().min(1),
 	/** Preset flags (`spec-type = draft-mtp`); app-managed flags are dropped. */
 	llamaFlags: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), z.string().min(1)).default({}),

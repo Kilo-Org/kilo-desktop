@@ -135,7 +135,7 @@ describe("kilo.nvidia in main", () => {
 			},
 		};
 		expect(recipes()!.recipeFor(model)).toMatchObject({
-			title: "NVIDIA recipe · GeForce RTX GPUs",
+			title: "NVIDIA recipe",
 			contextLength: 163_840,
 			llamaFlags: {
 				"spec-type": "draft-dflash",

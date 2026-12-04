@@ -448,7 +448,7 @@ describe("ModelSettingsPanel", () => {
 					available: true,
 					addedAt: 1,
 					launchRecipe: {
-						title: "NVIDIA recipe · RTX Spark",
+						title: "NVIDIA recipe",
 						contextLength: 163_840,
 						sampling: {
 							temperature: 0.6,
@@ -474,9 +474,7 @@ describe("ModelSettingsPanel", () => {
 
 		await expect
 			.element(screen.getByTestId("local-model-settings-recipe-summary"))
-			.toHaveTextContent(
-				"Defaults from NVIDIA recipe · RTX Spark. Any value you change overrides the recipe.",
-			);
+			.toHaveTextContent("Defaults from NVIDIA recipe. Any value you change overrides the recipe.");
 		await expect
 			.element(screen.getByLabelText("Context length in tokens, automatic: 163840"))
 			.toHaveAttribute("placeholder", "163840");

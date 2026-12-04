@@ -19,7 +19,13 @@ import {
 	type ModelCatalogFile,
 	type ModelDownloadIdentity,
 } from "./catalog";
-import { localModelSchema, type LocalModel } from "./models";
+import {
+	localModelSchema,
+	modelLaunchRecipeSchema,
+	modelLaunchSamplingSchema,
+	type LocalModel,
+	type ModelLaunchRecipe,
+} from "./models";
 import { localInferenceStatusSchema } from "./runtime";
 import { localInferenceHardwareProfileSchema, localInferenceUsageSchema } from "./system";
 
@@ -225,28 +231,7 @@ export const ModelCatalogPoint = defineExtensionPoint({
 
 // --- Launch recipes ---
 
-export const modelLaunchSamplingSchema = z.object({
-	temperature: z.number().min(0).max(2).optional(),
-	topP: z.number().min(0).max(1).optional(),
-	topK: z.number().int().min(0).max(100).optional(),
-	minP: z.number().min(0).max(1).optional(),
-	repeatPenalty: z.number().min(0).max(2).optional(),
-	presencePenalty: z.number().min(0).max(2).optional(),
-});
-
-/**
- * How to run one installed model: llama.cpp flags for its preset section and
- * request sampling defaults. The person's own model settings always win.
- */
-export const modelLaunchRecipeSchema = z.object({
-	/** Shown with the model ("NVIDIA recipe · GeForce RTX · IQ4_XS"). */
-	title: z.string().min(1),
-	/** Preset flags (`spec-type = draft-mtp`); app-managed flags are dropped. */
-	llamaFlags: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), z.string().min(1)).default({}),
-	contextLength: z.number().int().min(256).max(1_048_576).optional(),
-	sampling: modelLaunchSamplingSchema.optional(),
-});
-export type ModelLaunchRecipe = z.input<typeof modelLaunchRecipeSchema>;
+export { modelLaunchRecipeSchema, modelLaunchSamplingSchema, type ModelLaunchRecipe };
 
 /** What a `launch-recipe` contribution implements, in main. */
 export interface ModelLaunchRecipeSource {

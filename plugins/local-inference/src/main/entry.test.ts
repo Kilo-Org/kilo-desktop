@@ -428,20 +428,34 @@ describe("kilo.local-inference in main", () => {
 			expect(host.router.launchRecipe({ ...model, id: "other" })).toMatchObject({ title: "Low" });
 		});
 
-		it("reconciles the router when a recipe changes", async () => {
+		it("reconciles the router and updates listed models when a recipe changes", async () => {
 			const recipes = launchRecipeStandIn("test.recipes", () => null);
 			const host = await boot({ plugins: [recipes.registration] });
 			await host.models.methods.addModel({
 				path: await gguf(await temporaryDirectory(), "a.gguf"),
 			});
+			expect((await host.models.methods.listModels(undefined))[0]?.launchRecipe).toBeUndefined();
 			const calls = host.router.ensureRunning.mock.calls.length;
 
-			recipes.setRecipe(() => ({ title: "Tuned", llamaFlags: { "spec-type": "draft-mtp" } }));
+			recipes.setRecipe(() => ({
+				title: "Tuned",
+				contextLength: 65_536,
+				sampling: { temperature: 0.6, topP: 0.9 },
+				llamaFlags: { "spec-type": "draft-mtp", port: "9999" },
+			}));
 
 			await vi.waitFor(
 				() => expect(host.router.ensureRunning.mock.calls.length).toBeGreaterThan(calls),
 				WAIT,
 			);
+			const [listed] = await host.models.methods.listModels(undefined);
+			expect(listed?.launchRecipe).toEqual({
+				title: "Tuned",
+				contextLength: 65_536,
+				sampling: { temperature: 0.6, topP: 0.9 },
+				llamaFlags: { "spec-type": "draft-mtp" },
+			});
+			expect(host.models.getState().models[0]?.launchRecipe).toEqual(listed?.launchRecipe);
 		});
 	});
 

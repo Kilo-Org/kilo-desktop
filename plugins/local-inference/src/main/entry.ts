@@ -74,7 +74,7 @@ import {
 	type ModelLaunchRecipe,
 	type ModelServerState,
 } from "../contracts";
-import type { LocalModelSettings } from "../shared/settings/model-settings";
+import { isAppManagedLlamaFlag, type LocalModelSettings } from "../shared/settings/model-settings";
 import { ModelCatalogService, type CatalogSourceEntry } from "./catalog/ModelCatalogService";
 import { ModelDownloadManager } from "./catalog/ModelDownloadManager";
 import { importOriginLocalInference, type OriginLocalInferenceStore } from "./import-origin";
@@ -291,6 +291,7 @@ export function createLocalInferenceMainEntry(
 			};
 
 			const launchRecipes = followLaunchRecipes(sdk, () => {
+				sync();
 				void service.reconcile().catch(() => undefined);
 			});
 			sdk.onDispose(() => launchRecipes.dispose());
@@ -367,7 +368,22 @@ export function createLocalInferenceMainEntry(
 				logger: sdk.logger,
 			});
 
-			const modelsSnapshot = (): LocalModelsState => ({ models: service.list() });
+			const withLaunchRecipe = (model: LocalModel): LocalModel => {
+				const recipe = launchRecipes.recipeFor(model);
+				if (!recipe) return model;
+				const llamaFlags = Object.fromEntries(
+					Object.entries(recipe.llamaFlags ?? {}).filter(([key]) => !isAppManagedLlamaFlag(key)),
+				);
+				return {
+					...model,
+					launchRecipe: {
+						...recipe,
+						llamaFlags,
+					},
+				};
+			};
+			const listModelsWithRecipes = (): LocalModel[] => service.list().map(withLaunchRecipe);
+			const modelsSnapshot = (): LocalModelsState => ({ models: listModelsWithRecipes() });
 			const serverSnapshot = (): ModelServerState => ({
 				status: service.status,
 				downloads: downloads.list(),
@@ -377,17 +393,17 @@ export function createLocalInferenceMainEntry(
 			const models = sdk.domainObjects.provide(LocalModels, () => ({
 				initialState: modelsSnapshot(),
 				methods: {
-					listModels: () => service.list(),
-					addModel: (input) => guarded(() => service.add(input)),
+					listModels: () => listModelsWithRecipes(),
+					addModel: (input) => guarded(async () => withLaunchRecipe(await service.add(input))),
 					removeModel: async ({ id, mode }) => {
 						const removed = await guarded(() => service.remove(id, mode));
 						if (!removed) throw new KernelError("NOT_FOUND", "Local model not found.");
 						return { ok: true as const };
 					},
 					updateModel: ({ id, settings }) =>
-						guarded(() => {
+						guarded(async () => {
 							try {
-								return service.update(id, settings);
+								return withLaunchRecipe(await service.update(id, settings));
 							} catch (error) {
 								if (errorMessage(error) === "Local model not found.") {
 									throw new KernelError("NOT_FOUND", "Local model not found.");

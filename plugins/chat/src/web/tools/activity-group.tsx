@@ -220,18 +220,24 @@ export const ActivityDisclosureIcon: FC<{ open: boolean }> = ({ open }) => {
 };
 
 /**
- * Cross-fades the group trigger's label when it changes (settling → "N tools
- * used", summary ↔ "Show less"). Rendered text is aria-hidden; the trigger's
- * aria-label carries the accessible name so it swaps atomically while the
- * outgoing label is still fading out.
+ * Cross-fades the group trigger's label when the header changes mode
+ * (settling → "N tools used", summary ↔ "Show less"). Keyed on mode/segment
+ * rather than the label string so incrementing counts within the same mode
+ * (e.g. "Read 3 files" → "Read 4 files") update in place without flickering.
+ * Rendered text is aria-hidden; the trigger's aria-label carries the
+ * accessible name so it swaps atomically while the outgoing label is still
+ * fading out.
  */
-const ActivityTriggerLabel: FC<{ label: string; children: ReactNode }> = ({ label, children }) => {
+const ActivityTriggerLabel: FC<{ transitionKey: string; children: ReactNode }> = ({
+	transitionKey,
+	children,
+}) => {
 	const reduceMotion = useReducedMotion();
 	return (
 		<span aria-hidden className="relative block min-w-0 font-medium">
 			<AnimatePresence initial={false} mode="popLayout">
 				<motion.span
-					key={label}
+					key={transitionKey}
 					className="block truncate"
 					initial={{ opacity: 0, y: 4 }}
 					animate={{ opacity: 1, y: 0 }}
@@ -716,6 +722,11 @@ const SettledGroupHeader: FC<{
 		settlingSegment?.kind === "editing" || settlingSegment?.kind === "writing"
 			? getGroupDiffStats(parts, settlingSegment.indices, opencodeParts)
 			: null;
+	const transitionKey = settlingSegment
+		? `settling:${settlingSegment.kind}:${settlingSegment.indices[0] ?? 0}`
+		: open
+			? "expanded"
+			: "summary";
 	return (
 		<>
 			{open && !settlingSegment ? null : (
@@ -732,7 +743,7 @@ const SettledGroupHeader: FC<{
 					className="-space-x-1"
 				/>
 			)}
-			<ActivityTriggerLabel label={label}>
+			<ActivityTriggerLabel transitionKey={transitionKey}>
 				{open && !settlingSegment ? "Show less" : <ActivityLabel label={label} />}
 			</ActivityTriggerLabel>
 			{settlingDiffStats ? <DiffCounts {...settlingDiffStats} /> : null}

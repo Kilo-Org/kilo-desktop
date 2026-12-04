@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { definePlugin, KernelError, type PluginRegistration } from "@kilo-desktop/kernel";
 import {
@@ -43,7 +43,10 @@ const GEFORCE: LocalInferenceHardwareProfile = {
 };
 
 /** kilo.local-inference's `model-server` with only the hardware profile answered. */
-function localInferenceStandIn(profile: LocalInferenceHardwareProfile): PluginRegistration {
+function localInferenceStandIn(
+	profile: LocalInferenceHardwareProfile,
+	onHardwareProfile: () => void,
+): PluginRegistration {
 	return {
 		manifest: localInferenceManifest,
 		definitions: LOCAL_INFERENCE_DEFINITIONS,
@@ -53,12 +56,14 @@ function localInferenceStandIn(profile: LocalInferenceHardwareProfile): PluginRe
 				const methods: Record<string, unknown> = Object.fromEntries(
 					Object.keys(ModelServer.methods).map((name) => [name, unused]),
 				);
-				methods["hardwareProfile"] = () => profile;
+				methods["hardwareProfile"] = () => {
+					onHardwareProfile();
+					return profile;
+				};
 				sdk.domainObjects.provide(ModelServer, () => ({
 					initialState: {
 						status: { status: "idle" as const },
 						downloads: [],
-						catalog: null,
 						catalogs: [],
 					},
 					methods: methods as never,
@@ -79,9 +84,10 @@ async function boot(
 	const storageDir = await mkdtemp(path.join(tmpdir(), "kilo-nvidia-"));
 	roots.push(storageDir);
 	const network = fakeNetwork();
+	const hardwareProfile = vi.fn();
 	const { main } = await createTestKernelPair({
 		main: [
-			localInferenceStandIn(options.profile ?? GEFORCE),
+			localInferenceStandIn(options.profile ?? GEFORCE, hardwareProfile),
 			{
 				manifest,
 				definitions: NVIDIA_DEFINITIONS,
@@ -106,7 +112,7 @@ async function boot(
 			.list(ModelCatalogPoint)
 			.find((entry) => entry.key === NVIDIA_MODEL_CATALOG_SOURCE)?.implementation;
 	const recipes = () => main.kernelSdk.extensions.list(ModelLaunchRecipePoint)[0]?.implementation;
-	return { main, catalog, recipes, network };
+	return { main, catalog, recipes, network, hardwareProfile };
 }
 
 describe("kilo.nvidia in main", () => {
@@ -177,11 +183,12 @@ describe("kilo.nvidia in main", () => {
 		expect(models.map((model) => model.id)).toEqual(["qwen/qwen3.8-27b", "google/gemma-4-26b-a4b"]);
 	});
 
-	it("contributes nothing while its flag is off", async () => {
-		const { catalog, recipes, network } = await boot({ flag: false });
+	it("contributes nothing and skips hardware probing while its flag is off", async () => {
+		const { catalog, recipes, network, hardwareProfile } = await boot({ flag: false });
 
 		expect(catalog()).toBeUndefined();
 		expect(recipes()).toBeUndefined();
 		expect(network.requests).toEqual([]);
+		expect(hardwareProfile).not.toHaveBeenCalled();
 	});
 });

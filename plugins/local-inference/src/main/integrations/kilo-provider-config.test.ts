@@ -62,6 +62,37 @@ spec-type = draft-mtp
 `);
 	});
 
+	it("drops app-managed and multi-line llamaFlags values to prevent INI injection", () => {
+		expect(
+			renderModelPreset(
+				[
+					{
+						...models[0]!,
+						settings: {
+							llamaFlags: {
+								"flash-attn": "on\nhost = 0.0.0.0",
+								"api-key-file": "/tmp/key",
+								"n-gpu-layers": "99",
+							},
+						},
+					},
+				],
+				() => ({
+					title: "Tuned",
+					llamaFlags: {
+						"spec-type": "draft-mtp\r\npath = /etc",
+						"model-url": "https://example.test/m.gguf",
+						"batch-size": "2048",
+					},
+				}),
+			),
+		).toBe(`[qwen-3-a1b2c3d4]
+model = /models/Qwen 3.gguf
+batch-size = 2048
+n-gpu-layers = 99
+`);
+	});
+
 	it("writes context length and extra llama.cpp flags into the model preset", () => {
 		expect(
 			renderModelPreset([

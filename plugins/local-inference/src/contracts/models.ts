@@ -1,15 +1,13 @@
 import { z } from "zod";
 
-import { localModelSettingsSchema } from "../shared/settings/model-settings";
+import {
+	llamaFlagsSchema,
+	localModelSettingsSchema,
+	modelContextLengthSchema,
+	modelSamplingSettingsSchema,
+} from "../shared/settings/model-settings";
 
-export const modelLaunchSamplingSchema = z.object({
-	temperature: z.number().min(0).max(2).optional(),
-	topP: z.number().min(0).max(1).optional(),
-	topK: z.number().int().min(0).max(100).optional(),
-	minP: z.number().min(0).max(1).optional(),
-	repeatPenalty: z.number().min(0).max(2).optional(),
-	presencePenalty: z.number().min(0).max(2).optional(),
-});
+export const modelLaunchSamplingSchema = modelSamplingSettingsSchema;
 
 /**
  * How to run one installed model: llama.cpp flags for its preset section and
@@ -19,8 +17,8 @@ export const modelLaunchRecipeSchema = z.object({
 	/** Shown with the model (e.g. "NVIDIA recipe"). */
 	title: z.string().min(1),
 	/** Preset flags (`spec-type = draft-mtp`); app-managed flags are dropped. */
-	llamaFlags: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), z.string().min(1)).default({}),
-	contextLength: z.number().int().min(256).max(1_048_576).optional(),
+	llamaFlags: llamaFlagsSchema.default({}),
+	contextLength: modelContextLengthSchema.optional(),
 	sampling: modelLaunchSamplingSchema.optional(),
 });
 export type ModelLaunchRecipe = z.input<typeof modelLaunchRecipeSchema>;

@@ -43,34 +43,17 @@ function DialogOverlay({
 function DialogContent({
 	className,
 	overlayClassName,
-	visualOverlayClassName,
 	children,
 	showCloseButton = true,
 	...props
 }: DialogPrimitive.Popup.Props & {
-	// local: overlay props for nested dialogs (not in stock).
+	// local: overlay prop for custom modal backdrops (not in stock).
 	overlayClassName?: string | undefined;
-	/**
-	 * Additional visual-only backdrop for nested dialogs. Base UI suppresses
-	 * nested Backdrop elements, so use this when a child dialog must visibly
-	 * blur a parent dialog without changing dismissal or focus behavior.
-	 */
-	visualOverlayClassName?: string | undefined;
 	showCloseButton?: boolean | undefined;
 }) {
 	return (
 		<DialogPortal>
 			<DialogOverlay className={overlayClassName} />
-			{visualOverlayClassName ? (
-				<div
-					aria-hidden="true"
-					data-slot="dialog-visual-overlay"
-					className={cn(
-						"pointer-events-none fixed inset-0 isolate bg-black/25 supports-backdrop-filter:backdrop-blur-md dark:bg-black/40",
-						visualOverlayClassName,
-					)}
-				/>
-			) : null}
 			<DialogPrimitive.Popup
 				data-slot="dialog-content"
 				// local: page background (bg-background) instead of stock bg-popover.

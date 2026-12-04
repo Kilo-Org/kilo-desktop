@@ -5,6 +5,9 @@
 	"version": "1.0.0",
 	"description": "NVIDIA's recommended GGUF models in the Local Model Server catalog, run with NVIDIA's local inference recipes.",
 	"main": "./src/main/index.ts",
+	"when": {
+		"all": ["kernel/flag:nvidia-models"]
+	},
 	"requires": {
 		"kilo.local-inference/model-catalog": "optional",
 		"kilo.local-inference/launch-recipe": "optional",

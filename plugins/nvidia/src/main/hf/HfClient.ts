@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { HfFileRef } from "./hf-url";
 
 const COMMIT = /^[0-9a-f]{40}$/;
+const DEFAULT_MAX_CONCURRENT = 6;
+const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 
 const revisionSchema = z.object({ sha: z.string().regex(COMMIT) });
 const treeSchema = z.array(
@@ -26,6 +28,8 @@ export interface HfFileInfo {
 export interface HfClientOptions {
 	readonly fetch: typeof globalThis.fetch;
 	readonly baseUrl?: string;
+	readonly maxConcurrent?: number;
+	readonly requestTimeoutMs?: number;
 }
 
 /**
@@ -38,6 +42,8 @@ export class HfClient {
 	readonly #options: HfClientOptions;
 	readonly #revisions = new Map<string, Promise<string>>();
 	readonly #folders = new Map<string, Promise<ReadonlyMap<string, HfFileInfo>>>();
+	readonly #waiters: (() => void)[] = [];
+	#inFlight = 0;
 
 	constructor(options: HfClientOptions) {
 		this.#options = options;
@@ -108,12 +114,35 @@ export class HfClient {
 		return pending;
 	}
 
-	async #json(path: string, signal?: AbortSignal): Promise<unknown> {
-		const url = new URL(path, this.#options.baseUrl ?? "https://huggingface.co/");
-		const response = await this.#options.fetch(url, signal ? { signal } : {});
-		if (!response.ok) {
-			throw new Error(`Hugging Face returned HTTP ${String(response.status)} for ${url.pathname}.`);
+	async #runBounded<T>(task: () => Promise<T>): Promise<T> {
+		const limit = Math.max(1, this.#options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT);
+		if (this.#inFlight >= limit) {
+			await new Promise<void>((resolve) => this.#waiters.push(resolve));
 		}
-		return response.json();
+		this.#inFlight += 1;
+		try {
+			return await task();
+		} finally {
+			this.#inFlight -= 1;
+			this.#waiters.shift()?.();
+		}
+	}
+
+	async #json(path: string, signal?: AbortSignal): Promise<unknown> {
+		return this.#runBounded(async () => {
+			signal?.throwIfAborted();
+			const url = new URL(path, this.#options.baseUrl ?? "https://huggingface.co/");
+			const timeout = AbortSignal.timeout(
+				this.#options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
+			);
+			const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+			const response = await this.#options.fetch(url, { signal: combined });
+			if (!response.ok) {
+				throw new Error(
+					`Hugging Face returned HTTP ${String(response.status)} for ${url.pathname}.`,
+				);
+			}
+			return response.json();
+		});
 	}
 }

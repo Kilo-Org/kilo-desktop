@@ -2,6 +2,8 @@ import { cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
+import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
+
 import type { ModelCatalogEntry, ModelDownload } from "../../contracts/index";
 import {
 	ANACONDA_CATALOG,
@@ -132,5 +134,46 @@ describe("several model catalogs", () => {
 		);
 		expect(listCatalog).toHaveBeenCalledWith({ source: NVIDIA.source });
 		await expect.element(nvidiaDialog.getByText("Downloading 0%", { exact: true })).toBeVisible();
+	});
+
+	it("switches back to the default catalog before applying an install deep link", async () => {
+		const host = await bootLocalInferenceHost({
+			handlers: {
+				listCatalog: async (input?: { source?: string }) =>
+					input?.source === NVIDIA.source
+						? { models: [model("nemotron", "Nemotron")], total: 1 }
+						: { models: [model("llama", "Llama")], total: 1 },
+				resolveCatalogAccess: async () => undefined,
+				listDownloads: async () => [],
+				listModels: async () => [],
+				status: async () => ({ status: "idle" }),
+				settings: async () => ({}),
+				usage: async () => usageSnapshot,
+				hardwareProfile: async () => ({
+					name: "NVIDIA GeForce RTX 5090",
+					kind: "dedicated-gpu",
+					accelerator: "cuda",
+					memoryTotalBytes: 32 * 1024 ** 3,
+					systemMemoryTotalBytes: 64 * 1024 ** 3,
+					memoryBandwidthGBps: 1792,
+				}),
+			},
+			initialState: { catalogs: [ANACONDA_CATALOG, NVIDIA] },
+		});
+		const view = host.render(<LocalModelServerSettings />);
+		const screen = page.elementLocator(view.baseElement);
+
+		await screen.getByRole("button", { name: "Add model" }).click();
+		await page.getByRole("menuitem", { name: "NVIDIA" }).click();
+		const nvidiaDialog = page.getByRole("dialog", { name: "NVIDIA Model Catalog" });
+		await expect.element(nvidiaDialog.getByRole("row", { name: /Nemotron/ })).toBeVisible();
+
+		await host.main.kernelSdk.domainObjects.get(Navigation)!.methods.navigate({
+			path: "/settings/local-model-server",
+			search: { modelAction: "install", model: "llama" },
+		});
+
+		const anacondaDialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
+		await expect.element(anacondaDialog.getByTestId("model-catalog-detail-llama")).toBeVisible();
 	});
 });

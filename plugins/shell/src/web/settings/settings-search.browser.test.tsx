@@ -8,7 +8,7 @@ import {
 	SettingsTarget,
 } from "@kilo-desktop/ui/components/settings-page-header";
 
-import { Navigation, SettingsSection } from "../../contracts";
+import { Navigation, SettingsSection, ShortcutsPanel } from "../../contracts";
 import { contributor, expectSettingTargets, renderShell } from "../../testing";
 
 function editorPlugin() {
@@ -131,6 +131,25 @@ describe("settings search", () => {
 		await page.getByTestId("settings-result-kilo.shell/shortcut.acme.cmds:deploy").click();
 
 		await expect.element(page.getByTestId("shortcut-recorder-acme.cmds/deploy")).toHaveFocus();
+	});
+
+	it("leaves out commands claimed by a ShortcutsPanel from Settings search", async () => {
+		await renderShell([
+			contributor(
+				"acme.jumps",
+				{
+					"kernel/command": [{ id: "jump-1", title: "Jump to slot 1", keybinding: "Mod+1" }],
+					"kilo.shell/shortcuts-panel": [{ id: "jumps", commands: ["acme.jumps/jump-1"] }],
+				},
+				(sdk) => {
+					sdk.extensions.implement(KernelCommand, "jump-1", () => {});
+					sdk.extensions.implement(ShortcutsPanel, "jumps", { component: () => null });
+				},
+			),
+		]);
+		await search("Jump to slot 1");
+
+		await expect.element(page.getByTestId("settings-search-empty")).toBeVisible();
 	});
 
 	it("marks the row of every setting kilo.shell declares", async () => {

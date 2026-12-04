@@ -9,7 +9,7 @@ import type {
 	ModelCatalogAccess,
 	ModelCatalogCapabilities,
 	ModelCatalogEntry,
-	ModelCatalogState,
+	ModelCatalogSummary,
 } from "../../contracts/index";
 import {
 	ANACONDA_CATALOG,
@@ -418,7 +418,7 @@ type AuthSession =
 	| { status: "error"; reason: string };
 
 /** Origin's Anaconda session as the stand-in `model-catalog` contribution reports its access. */
-function catalogFor(session: AuthSession): ModelCatalogState {
+function catalogFor(session: AuthSession): ModelCatalogSummary {
 	const access: ModelCatalogAccess =
 		session.status === "anonymous"
 			? { status: "signed-out" }
@@ -441,8 +441,7 @@ describe("LocalModelCatalog Anaconda sign-in", () => {
 			const catalog = catalogFor(session);
 			host.modelServer.update((state) => ({
 				...state,
-				catalog,
-				catalogs: catalog ? [catalog] : [],
+				catalogs: [catalog],
 			}));
 			return session;
 		});
@@ -488,9 +487,15 @@ describe("LocalModelCatalog Anaconda sign-in", () => {
 			},
 			// Like the real contribution: access is resolving until the first read.
 			initialState: {
-				catalog: withProvider
-					? { source: ANACONDA_CATALOG.source, title: "Anaconda", access: { status: "resolving" } }
-					: null,
+				catalogs: withProvider
+					? [
+							{
+								source: ANACONDA_CATALOG.source,
+								title: "Anaconda",
+								access: { status: "resolving" },
+							},
+						]
+					: [],
 			},
 		});
 		const tree = (showCatalog: boolean) =>

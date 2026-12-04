@@ -4,7 +4,7 @@ import { page } from "vitest/browser";
 
 import { KernelError } from "@kilo-desktop/kernel";
 
-import type { ModelCatalogState } from "../../contracts/index";
+import type { ModelCatalogSummary } from "../../contracts/index";
 import {
 	ANACONDA_CATALOG,
 	bootLocalInferenceHost,
@@ -15,12 +15,12 @@ import { LocalModelServerSettings } from "../settings/LocalModelServerSettings";
 import { LocalModelCatalog } from "./ModelCatalog";
 
 const WAIT = { timeout: 10_000 };
-const SIGNED_OUT: ModelCatalogState = {
+const SIGNED_OUT: ModelCatalogSummary = {
 	source: ANACONDA_CATALOG.source,
 	title: "Anaconda",
 	access: { status: "signed-out" },
 };
-const signedIn = (accountKey: string): ModelCatalogState => ({
+const signedIn = (accountKey: string): ModelCatalogSummary => ({
 	source: ANACONDA_CATALOG.source,
 	title: "Anaconda",
 	access: { status: "signed-in", accountKey },
@@ -42,8 +42,7 @@ function anacondaCatalog() {
 		const catalog = signedIn("u1");
 		host!.modelServer.update((state) => ({
 			...state,
-			catalog,
-			catalogs: catalog ? [catalog] : [],
+			catalogs: [catalog],
 		}));
 		return { ok: true as const };
 	});
@@ -83,7 +82,7 @@ async function openCatalog(anaconda: ReturnType<typeof anacondaCatalog>) {
 				memoryBandwidthGBps: 100,
 			}),
 		},
-		initialState: { catalog: SIGNED_OUT },
+		initialState: { catalogs: [SIGNED_OUT] },
 	});
 	anaconda.attach(host);
 	host.render(<LocalModelServerSettings />);
@@ -148,7 +147,7 @@ describe("the model catalog and its model-catalog contribution", () => {
 					memoryBandwidthGBps: 100,
 				}),
 			},
-			initialState: { catalog: null },
+			initialState: { catalogs: [] },
 		});
 		host.render(<LocalModelServerSettings />);
 		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
@@ -187,7 +186,7 @@ describe("the model catalog and its model-catalog contribution", () => {
 					memoryBandwidthGBps: 100,
 				}),
 			},
-			initialState: { catalog: SIGNED_OUT },
+			initialState: { catalogs: [SIGNED_OUT] },
 		});
 		host.render(<LocalModelCatalog onSelectModel={() => undefined} />);
 

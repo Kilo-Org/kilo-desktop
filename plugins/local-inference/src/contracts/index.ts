@@ -9,7 +9,14 @@ import {
 	type PluginDefinitions,
 } from "@kilo-desktop/kernel";
 
-import { localModelSettingsSchema } from "../shared/settings/model-settings";
+import {
+	isAppManagedLlamaFlag,
+	isSingleLineLlamaFlagValue,
+	llamaFlagAliases,
+	localModelSettingsSchema,
+	modelContextLengthSchema,
+	modelSamplingSettingsSchema,
+} from "../shared/settings/model-settings";
 import { localServerSettingsSchema } from "../shared/settings/server-settings";
 import {
 	modelCatalogSchema,
@@ -34,7 +41,15 @@ export * from "./models";
 export * from "./runtime";
 export * from "./system";
 
-export { localModelSettingsSchema, localServerSettingsSchema };
+export {
+	isAppManagedLlamaFlag,
+	isSingleLineLlamaFlagValue,
+	llamaFlagAliases,
+	localModelSettingsSchema,
+	localServerSettingsSchema,
+	modelContextLengthSchema,
+	modelSamplingSettingsSchema,
+};
 export type { LocalModelSettings } from "../shared/settings/model-settings";
 export type { LocalServerSettings } from "../shared/settings/server-settings";
 
@@ -174,10 +189,6 @@ export const modelCatalogSummarySchema = z.object({
 });
 export type ModelCatalogSummary = z.output<typeof modelCatalogSummarySchema>;
 
-/** The first (highest-priority) model catalog; null while no catalog is contributed. */
-export const modelCatalogStateSchema = modelCatalogSummarySchema.nullable();
-export type ModelCatalogState = z.output<typeof modelCatalogStateSchema>;
-
 /** Which catalog a catalog method acts on; the first catalog when omitted. */
 export const modelCatalogSourceInputSchema = z
 	.object({ source: z.string().min(1).optional() })
@@ -280,8 +291,7 @@ export const LlamaRuntime = defineExtensionPoint({
 export const modelServerStateSchema = z.object({
 	status: localInferenceStatusSchema,
 	downloads: z.array(modelDownloadSchema),
-	catalog: modelCatalogStateSchema,
-	/** Every contributed catalog, highest priority first (`catalog` is the first). */
+	/** Every contributed catalog, highest priority first. */
 	catalogs: z.array(modelCatalogSummarySchema).default([]),
 });
 export type ModelServerState = z.output<typeof modelServerStateSchema>;

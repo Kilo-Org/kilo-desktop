@@ -227,7 +227,7 @@ describe("kilo-desktop://models/install deep links", () => {
 		let signedIn = false;
 		const { host } = await renderModelLink({
 			search: installSearch({ model: MODEL_UUID, file: Q8_FILE_UUID }),
-			initialState: { catalog: { ...ANACONDA_CATALOG, access: { status: "signed-out" } } },
+			initialState: { catalogs: [{ ...ANACONDA_CATALOG, access: { status: "signed-out" } }] },
 			handlers: {
 				listCatalog: async () => {
 					if (!signedIn) {

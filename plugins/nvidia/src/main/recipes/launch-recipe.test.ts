@@ -52,4 +52,53 @@ describe("buildLaunchRecipe", () => {
 		expect(llamaFlags).not.toHaveProperty("hf-repo");
 		expect(llamaFlags).not.toHaveProperty("hf-repo-draft");
 	});
+
+	it("drops non-allowlisted flags, multi-line values, and out-of-bounds settings", () => {
+		const base = recipe("google/gemma-4-26b-a4b/geforce-rtx/linux/llama-cpp/q4-k-m/mtp");
+		const untrusted = {
+			...base,
+			serve: {
+				command: [
+					"llama-server",
+					"--api-key-file /etc/passwd",
+					"--path /etc",
+					"--log-file /tmp/pwn.log",
+					"--slot-save-path /tmp/slots",
+					"--lora /tmp/adapter.gguf",
+					'--batch-size "2048\nhost = 0.0.0.0"',
+					'--fit ""',
+					"--parallel 2",
+					"--ctx-size 2000000",
+					"--top-k 250",
+					"--presence-penalty -0.5",
+					"--temp 0.7",
+				].join(" "),
+			},
+		};
+		const result = buildLaunchRecipe(untrusted, "NVIDIA recipe", {});
+		expect(result).toEqual({
+			title: "NVIDIA recipe",
+			llamaFlags: { parallel: "2" },
+			sampling: { temperature: 0.7 },
+		});
+	});
+
+	it("wires checkpoint.draft consistently even when the serve command omits draft flags", () => {
+		const base = recipe("google/gemma-4-26b-a4b/geforce-rtx/linux/llama-cpp/q4-k-m/mtp");
+		const draftOnly = {
+			...base,
+			checkpoint: {
+				...base.checkpoint,
+				draft: "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/blob/main/draft.gguf",
+			},
+			serve: { command: "llama-server --batch-size 1024 --spec-type draft-mtp" },
+		};
+		expect(
+			buildLaunchRecipe(draftOnly, "NVIDIA recipe", { draft: "/models/g/draft.gguf" }).llamaFlags,
+		).toMatchObject({
+			"batch-size": "1024",
+			"spec-type": "draft-mtp",
+			"spec-draft-model": "/models/g/draft.gguf",
+		});
+	});
 });

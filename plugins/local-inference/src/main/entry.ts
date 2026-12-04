@@ -27,9 +27,9 @@
  *   catalog, keyed by its contribution key and followed live: a catalog's
  *   cached list is dropped whenever it calls back (its account changed), and
  *   `model-server.catalogs` shows each one's title and access, highest
- *   priority first (`catalog` is the first; null without one). Catalog
- *   methods and downloads without a `source` use the first catalog. The
- *   catalog UI is behind the `local-model-catalog` flag (in the window).
+ *   priority first. Catalog methods and downloads without a `source` use the
+ *   first catalog. The catalog UI is behind the `local-model-catalog` flag (in
+ *   the window).
  * - `kilo.local-inference/launch-recipe` contributions are asked, by
  *   priority, for each model's recipe whenever presets render; their flags
  *   and sampling sit under the person's model settings. A contribution
@@ -64,6 +64,7 @@ import {
 	LocalModels,
 	ModelCatalogPoint,
 	ModelLaunchRecipePoint,
+	modelLaunchRecipeSchema,
 	ModelServer,
 	ROUTER_SERVICE_KEY,
 	type LocalModel,
@@ -218,7 +219,12 @@ function followLaunchRecipes(sdk: PluginSdk, onChange: () => void) {
 				if (!contribution.implementation) continue;
 				try {
 					const recipe = contribution.implementation.recipeFor(model);
-					if (recipe) return recipe;
+					if (!recipe) continue;
+					const parsed = modelLaunchRecipeSchema.safeParse(recipe);
+					if (parsed.success) return parsed.data;
+					sdk.logger.warn(
+						`Launch recipe "${contribution.key}" returned an invalid recipe for "${model.id}": ${parsed.error.message}`,
+					);
 				} catch (error) {
 					sdk.logger.warn(
 						`Launch recipe "${contribution.key}" failed for "${model.id}": ${errorMessage(error)}`,
@@ -387,7 +393,6 @@ export function createLocalInferenceMainEntry(
 			const serverSnapshot = (): ModelServerState => ({
 				status: service.status,
 				downloads: downloads.list(),
-				catalog: catalogSources.state()[0] ?? null,
 				catalogs: catalogSources.state(),
 			});
 			const models = sdk.domainObjects.provide(LocalModels, () => ({

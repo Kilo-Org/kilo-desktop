@@ -2,6 +2,7 @@ import type { LocalModel, ModelLaunchRecipe } from "../../contracts";
 import {
 	hasLlamaFlagOverride,
 	isAppManagedLlamaFlag,
+	isSingleLineLlamaFlagValue,
 	llamaFlagAliases,
 } from "../../shared/settings/model-settings";
 import { LLAMA_API_KEY_ENV, LOCAL_PROVIDER_NAME } from "./kilo-constants";
@@ -16,18 +17,24 @@ export type LaunchRecipeLookup = (model: LocalModel) => ModelLaunchRecipe | null
 const CONTEXT_FLAGS = llamaFlagAliases("contextLength");
 
 /**
- * The recipe's flags under the person's: app-managed flags are dropped, and a
- * context size the person set (as a setting or a flag) replaces the recipe's.
+ * The recipe's flags under the person's: app-managed and multi-line flags are
+ * dropped, and a context size the person set (as a setting or a flag)
+ * replaces the recipe's.
  */
 function launchFlags(model: LocalModel, recipe: ModelLaunchRecipe | null): Record<string, string> {
-	const own = model.settings?.llamaFlags ?? {};
+	const ownEntries = Object.entries(model.settings?.llamaFlags ?? {}).filter(
+		([key, value]) => !isAppManagedLlamaFlag(key) && isSingleLineLlamaFlagValue(value),
+	);
 	const ownContext =
 		model.settings?.contextLength !== undefined ||
 		hasLlamaFlagOverride(model.settings, "contextLength");
-	const recipeFlags = Object.entries(recipe?.llamaFlags ?? {}).filter(
-		([key]) => !isAppManagedLlamaFlag(key) && !(ownContext && CONTEXT_FLAGS.includes(key)),
+	const recipeEntries = Object.entries(recipe?.llamaFlags ?? {}).filter(
+		([key, value]) =>
+			!isAppManagedLlamaFlag(key) &&
+			isSingleLineLlamaFlagValue(value) &&
+			!(ownContext && CONTEXT_FLAGS.includes(key)),
 	);
-	return { ...Object.fromEntries(recipeFlags), ...own };
+	return Object.fromEntries([...recipeEntries, ...ownEntries]);
 }
 
 function renderPresetSection(model: LocalModel, recipe: ModelLaunchRecipe | null): string {

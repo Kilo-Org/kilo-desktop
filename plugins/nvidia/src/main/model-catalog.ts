@@ -8,17 +8,11 @@ import type {
 } from "@kilo-desktop/plugin-local-inference/contracts";
 
 import type { HfClient, HfFileInfo } from "./hf/HfClient";
-import {
-	hfFileName,
-	hfResolveUrl,
-	parseHfFileUrl,
-	remainingShards,
-	type HfFileRef,
-} from "./hf/hf-url";
+import { hfFileName, hfResolveUrl, remainingShards, type HfFileRef } from "./hf/hf-url";
+import { inspectRecipe } from "./recipes/launch-recipe";
 import type { Recipe, RecipeCatalog, RecipeModel } from "./recipes/recipe-catalog";
 import { RECIPES_REVISION, type RecipeStore } from "./recipes/RecipeStore";
 import { recipesForDevice, type RecipeTarget } from "./recipes/recipe-target";
-import { parseServeCommand } from "./recipes/serve-command";
 
 export const UNSUPPORTED_MACHINE =
 	"NVIDIA's model recipes need an NVIDIA RTX GPU on Windows or Linux.";
@@ -47,17 +41,7 @@ export function recipeFileRefs(recipe: Recipe): {
 	draft: HfFileRef | null;
 	mmproj: HfFileRef | null;
 } {
-	const flags = parseServeCommand(recipe.serve.command);
-	const flag = (name: string) => flags.find((entry) => entry.name === name)?.value;
-	const main = parseHfFileUrl(recipe.checkpoint.target);
-	let draft = recipe.checkpoint.draft ? parseHfFileUrl(recipe.checkpoint.draft) : null;
-	const draftRepo = flag("hf-repo-draft");
-	const draftFile = flag("spec-draft-model") ?? flag("hf-file-draft");
-	if (!draft && draftRepo && draftFile)
-		draft = { repo: draftRepo, revision: "main", path: draftFile };
-	const mmprojUrl = flag("mmproj-url");
-	const mmproj = mmprojUrl ? parseHfFileUrl(mmprojUrl) : null;
-	return { main, draft, mmproj };
+	return inspectRecipe(recipe).files;
 }
 
 function parameterCounts(name: string): { total: number; active?: number } {
@@ -171,12 +155,7 @@ export function createNvidiaModelCatalog(options: NvidiaModelCatalogOptions): Mo
 			);
 		const contextWindowSize = Math.max(
 			0,
-			...recipes.map((recipe) => {
-				const flag = parseServeCommand(recipe.serve.command).find(
-					(entry) => entry.name === "ctx-size",
-				);
-				return flag ? Number.parseInt(flag.value, 10) || 0 : 0;
-			}),
+			...recipes.map((recipe) => inspectRecipe(recipe).contextLength ?? 0),
 		);
 		const vision = model.modalities.includes("image");
 		const recommended = recipes.some((recipe) => catalog.recommended.has(recipe.id));

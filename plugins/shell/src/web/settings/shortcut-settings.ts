@@ -1,6 +1,6 @@
 import { KernelCommand, type PluginSdk } from "@kilo-desktop/kernel";
 
-import { Setting } from "../../contracts";
+import { Setting, ShortcutsPanel } from "../../contracts";
 
 const SHORTCUTS_SECTION = "kilo.shell/keyboard-shortcuts";
 
@@ -16,14 +16,19 @@ export function shortcutSettingKey(commandKey: string): string {
 /**
  * One searchable setting per command with a shortcut, so searching "new tab"
  * finds its row on the Shortcuts page. Commands come and go with plugins and
- * context, so the entries follow the visible commands at runtime.
+ * context, so the entries follow the visible commands at runtime. Commands
+ * claimed by a `kilo.shell/shortcuts-panel` are omitted because Shortcuts
+ * leaves them out of its list.
  */
 export function registerShortcutSettings(sdk: PluginSdk): void {
 	const added = new Map<string, { readonly remove: () => void }>();
 	const sync = () => {
+		const claimed = new Set(
+			sdk.extensions.list(ShortcutsPanel).flatMap((panel) => panel.metadata.commands),
+		);
 		const commands = sdk.extensions
 			.list(KernelCommand)
-			.filter((command) => command.metadata.keybinding !== undefined);
+			.filter((command) => command.metadata.keybinding !== undefined && !claimed.has(command.key));
 		const wanted = new Set<string>(commands.map((command) => command.key));
 		for (const [key, handle] of added) {
 			if (wanted.has(key)) continue;
@@ -48,5 +53,6 @@ export function registerShortcutSettings(sdk: PluginSdk): void {
 	};
 	sync();
 	sdk.extensions.subscribe(KernelCommand, sync);
+	sdk.extensions.subscribe(ShortcutsPanel, sync);
 	sdk.onDispose(sdk.context.subscribe(sync));
 }

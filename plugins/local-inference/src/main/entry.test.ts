@@ -232,7 +232,7 @@ describe("kilo.local-inference in main", () => {
 		it("shows no catalog while none is contributed", async () => {
 			const host = await boot();
 
-			expect(host.server.getState().catalog).toBeNull();
+			expect(host.server.getState().catalogs).toEqual([]);
 			await expect(host.server.methods.signInToCatalog(undefined)).resolves.toEqual({
 				ok: false,
 				reason: "Sign-in is unavailable.",
@@ -254,11 +254,13 @@ describe("kilo.local-inference in main", () => {
 			const catalog = catalogStandIn();
 			const host = await boot({ plugins: [catalog.registration] });
 
-			expect(host.server.getState().catalog).toEqual({
-				source: "test.catalog/catalog",
-				title: "Anaconda",
-				access: { status: "signed-in", accountKey: "account" },
-			});
+			expect(host.server.getState().catalogs).toEqual([
+				{
+					source: "test.catalog/catalog",
+					title: "Anaconda",
+					access: { status: "signed-in", accountKey: "account" },
+				},
+			]);
 			await expect(host.server.methods.listCatalog(undefined)).resolves.toEqual({
 				models: [expect.objectContaining({ id: "llama" })],
 				total: 1,
@@ -269,14 +271,14 @@ describe("kilo.local-inference in main", () => {
 			const catalog = catalogStandIn({ access: { status: "signed-out" } });
 			const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("", { status: 500 }));
 			const host = await boot({ fetch, plugins: [catalog.registration] });
-			expect(host.server.getState().catalog?.access).toEqual({ status: "signed-out" });
+			expect(host.server.getState().catalogs[0]?.access).toEqual({ status: "signed-out" });
 			await host.server.methods.listCatalog(undefined);
 
 			catalog.setAccess({ status: "signed-in", accountKey: "other" });
 
 			await vi.waitFor(
 				() =>
-					expect(host.server.getState().catalog?.access).toEqual({
+					expect(host.server.getState().catalogs[0]?.access).toEqual({
 						status: "signed-in",
 						accountKey: "other",
 					}),
@@ -296,7 +298,7 @@ describe("kilo.local-inference in main", () => {
 			};
 			const host = await boot({ plugins: [catalog.registration] });
 
-			expect(host.server.getState().catalog?.access).toEqual({
+			expect(host.server.getState().catalogs[0]?.access).toEqual({
 				status: "error",
 				reason: "broken",
 			});
@@ -312,7 +314,7 @@ describe("kilo.local-inference in main", () => {
 			});
 			const host = await boot({ plugins: [low.registration, high.registration] });
 
-			expect(host.server.getState().catalog?.title).toBe("High");
+			expect(host.server.getState().catalogs[0]?.title).toBe("High");
 			await expect(host.server.methods.listCatalog(undefined)).resolves.toMatchObject({
 				models: [{ id: "high" }],
 			});
@@ -457,6 +459,24 @@ describe("kilo.local-inference in main", () => {
 			});
 			expect(host.models.getState().models[0]?.launchRecipe).toEqual(listed?.launchRecipe);
 		});
+
+		it("skips a launch recipe that violates the schema without breaking model sync", async () => {
+			const { logger, warnings } = recordingLogger();
+			const bad = launchRecipeStandIn("test.bad", () => ({
+				title: "Broken",
+				sampling: { topK: 500 },
+				llamaFlags: { "batch-size": "1024\nhost = 0.0.0.0" },
+			}));
+			const host = await boot({ logger, plugins: [bad.registration] });
+			await host.models.methods.addModel({
+				path: await gguf(await temporaryDirectory(), "a.gguf"),
+			});
+
+			const [listed] = await host.models.methods.listModels(undefined);
+			expect(listed?.launchRecipe).toBeUndefined();
+			expect(host.models.getState().models).toHaveLength(1);
+			expect(warnings.flat().join("\n")).toContain("invalid recipe");
+		});
 	});
 
 	describe("llama.cpp", () => {
@@ -526,7 +546,7 @@ describe("kilo.local-inference in main", () => {
 
 			expect(host.provider()).toBeUndefined();
 			expect(host.tool(OPEN_SETTINGS_TOOL)).toBeUndefined();
-			expect(host.server.getState().catalog).toBeNull();
+			expect(host.server.getState().catalogs).toEqual([]);
 			expect(ownMessages(warnings)).toEqual([]);
 			expect(ownMessages(errors)).toEqual([]);
 		});

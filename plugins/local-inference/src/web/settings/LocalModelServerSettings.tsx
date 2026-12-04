@@ -313,7 +313,9 @@ function LocalModelServerSettingsContent() {
 			// Install links name models in the first (default) catalog.
 			setChosenCatalogSource(undefined);
 			setCatalogOpen(true);
-			if (!catalogMetadata.data) setCatalogSelection(undefined);
+			if (!catalogMetadata.data || chosenCatalogSource !== undefined) {
+				setCatalogSelection(undefined);
+			}
 		}
 	}
 
@@ -323,7 +325,7 @@ function LocalModelServerSettingsContent() {
 	if (appliedInstallRequestId !== installRequest?.id) {
 		if (!installRequest) {
 			setAppliedInstallRequestId(undefined);
-		} else if (catalogMetadata.data) {
+		} else if (chosenCatalogSource === undefined && catalogMetadata.data) {
 			setAppliedInstallRequestId(installRequest.id);
 			const entry = catalogMetadata.data.models.find((model) => model.id === installRequest.model);
 			if (entry) {
@@ -426,7 +428,7 @@ function LocalModelServerSettingsContent() {
 		installRequest !== null &&
 		appliedInstallRequestId !== installRequest.id &&
 		!catalogMetadata.isError &&
-		(catalogAccount.resolving || catalogMetadata.isPending);
+		(chosenCatalogSource !== undefined || catalogAccount.resolving || catalogMetadata.isPending);
 	const catalogDetailOpen = catalogModel !== undefined || resolvingCatalogModelLink;
 	const catalogDownloadRows = catalogDownloads.data ?? [];
 	const addedCatalogArtifacts = new Map(

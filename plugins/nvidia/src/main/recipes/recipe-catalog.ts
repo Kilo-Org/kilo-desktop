@@ -33,21 +33,12 @@ const modelSchema = z.object({
 	builder: z.string().min(1),
 	family: z.string().nullable().optional(),
 	summary: z.string().nullable().optional(),
-	upstream: z.string().nullable().optional(),
 	modalities: z.array(z.string()).default([]),
 	recipes: z.array(z.unknown()).default([]),
 });
 
-const hardwareSchema = z.object({
-	id: z.string().min(1),
-	display_name: z.string().min(1),
-	gpu_count: z.number().optional(),
-	base_hardware: z.string().optional(),
-});
-
 const catalogSchema = z.object({
 	schema_version: z.literal(1),
-	hardware: z.array(hardwareSchema).default([]),
 	models: z.array(modelSchema),
 });
 
@@ -62,15 +53,12 @@ export interface RecipeModel {
 	readonly displayName: string;
 	readonly builder: string;
 	readonly summary: string;
-	readonly upstream: string | null;
 	readonly modalities: readonly string[];
 	readonly recipes: readonly Recipe[];
 }
 
 export interface RecipeCatalog {
 	readonly models: readonly RecipeModel[];
-	/** Hardware display names by id ("GeForce RTX GPUs"). */
-	readonly hardware: ReadonlyMap<string, string>;
 	/** The ids of NVIDIA's curated recipes (`recommended_catalog.json`). */
 	readonly recommended: ReadonlySet<string>;
 }
@@ -84,14 +72,12 @@ export function parseRecipeCatalog(catalogJson: unknown, recommendedJson?: unkno
 			displayName: model.display_name,
 			builder: model.builder,
 			summary: model.summary ?? "",
-			upstream: model.upstream ?? null,
 			modalities: model.modalities,
 			recipes: model.recipes.flatMap((recipe) => {
 				const parsed = recipeSchema.safeParse(recipe);
 				return parsed.success ? [parsed.data] : [];
 			}),
 		})),
-		hardware: new Map(catalog.hardware.map((entry) => [entry.id, entry.display_name])),
 		recommended: new Set(
 			recommended?.success
 				? Object.values(recommended.data.recommended_recipes).flatMap((byOs) =>

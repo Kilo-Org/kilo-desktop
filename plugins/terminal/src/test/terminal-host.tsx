@@ -5,6 +5,7 @@
 // kilo.core is present for its manifest. The pane renders as
 // kilo.work-sessions' canvas renders it.
 import { cleanup, render } from "@testing-library/react";
+import { Activity } from "react";
 import { vi } from "vitest";
 
 import {
@@ -60,6 +61,7 @@ export interface TerminalHostOptions {
 	readonly activeWorkSessionId?: string | null;
 	/** Leaves kilo.shell's theme out. */
 	readonly withoutTheme?: boolean;
+	readonly activityMode?: "visible" | "hidden";
 }
 
 export async function renderTerminalHost(
@@ -74,16 +76,16 @@ export async function renderTerminalHost(
 
 	const terminalMain: PluginEntry = definePlugin({
 		activate(sdk) {
-			sdk.domainObjects.provide(Terminals, {
+			sdk.domainObjects.provide(Terminals, () => ({
 				initialState: {},
 				methods: { list: () => [], read: () => null, close: () => undefined },
-			});
+			}));
 			sdk.ports.handle("session", (_port, args) => opened(args));
 		},
 	});
 	const workSessionsMain: PluginEntry = definePlugin({
 		activate(sdk) {
-			const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, {
+			const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, () => ({
 				initialState: { byWorkSession: {} },
 				methods: {
 					open: (input) => {
@@ -103,13 +105,13 @@ export async function renderTerminalHost(
 					setLayout: () => undefined,
 					setArrangement: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 	const shellWeb: PluginEntry = definePlugin({
 		activate(sdk) {
 			if (!options.withoutTheme) {
-				theme = sdk.domainObjects.provide(Theme, { initialState: DARK_THEME, methods: {} });
+				theme = sdk.domainObjects.provide(Theme, () => ({ initialState: DARK_THEME, methods: {} }));
 			}
 		},
 	});
@@ -117,7 +119,7 @@ export async function renderTerminalHost(
 		activate(sdk) {
 			const activeWorkSessionId =
 				options.activeWorkSessionId === undefined ? "wses_1" : options.activeWorkSessionId;
-			sdk.domainObjects.provide(WorkSessionsWindow, {
+			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
 				initialState: { focus: null, activeWorkSessionId, view: null, detachedViews: [] },
 				methods: {
 					setFocus: () => undefined,
@@ -126,7 +128,7 @@ export async function renderTerminalHost(
 					showView: () => undefined,
 					openPane: (input) => windowOpenPane(input),
 				},
-			});
+			}));
 			sdk.context.set("workSessionActive", true);
 			sdk.context.set("paneTargetActive", true);
 		},
@@ -157,20 +159,25 @@ export async function renderTerminalHost(
 	const contribution = renderer.extensions
 		.list(PaneKind)
 		.find((candidate) => candidate.key === "kilo.terminal/terminal")!;
-	const element = (next: Partial<PaneProps>) => (
+	const element = (
+		next: Partial<PaneProps>,
+		activityMode: "visible" | "hidden" = options.activityMode ?? "visible",
+	) => (
 		<KernelProvider kernel={renderer}>
-			<RenderContribution
-				contribution={contribution}
-				props={{
-					workSessionId: "wses_1",
-					pane: terminalPane(),
-					workspaceId: null,
-					directory: null,
-					visible: true,
-					...next,
-				}}
-				select={(implementation: PaneImplementation) => implementation.component}
-			/>
+			<Activity mode={activityMode}>
+				<RenderContribution
+					contribution={contribution}
+					props={{
+						workSessionId: "wses_1",
+						pane: terminalPane(),
+						workspaceId: null,
+						directory: null,
+						visible: true,
+						...next,
+					}}
+					select={(implementation: PaneImplementation) => implementation.component}
+				/>
+			</Activity>
 		</KernelProvider>
 	);
 	const view = render(element(props));
@@ -182,7 +189,8 @@ export async function renderTerminalHost(
 		windowOpenPane,
 		contribution,
 		setTheme: (next: ThemeState) => theme.setState(next),
-		rerender: (next: Partial<PaneProps>) => view.rerender(element(next)),
+		rerender: (next: Partial<PaneProps>, activityMode?: "visible" | "hidden") =>
+			view.rerender(element(next, activityMode)),
 		unmount: view.unmount,
 		sdk: renderer.sdkFor("kilo.terminal"),
 	};

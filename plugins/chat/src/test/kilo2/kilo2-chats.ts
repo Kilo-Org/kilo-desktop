@@ -105,7 +105,7 @@ export function provideKilo2Chats(
 	for (const chat of options.chats ?? []) {
 		if (!fake.chat(chat.id)) fake.addChat(sessionOf(chat));
 	}
-	sdk.domainObjects.provide(KiloServer, {
+	sdk.domainObjects.provide(KiloServer, () => ({
 		initialState: { status: "ready", version: fake.connection.version },
 		methods: {
 			connect: () => fake.connection,
@@ -113,7 +113,7 @@ export function provideKilo2Chats(
 			disposeInstance: () => undefined,
 			userConfigFile: () => ({ path: "/home/kilo/.config/kilo2/kilo2.jsonc", exists: false }),
 		},
-	});
+	}));
 
 	const call = async <T>(label: string, run: () => Promise<T>): Promise<T> => {
 		try {
@@ -126,7 +126,7 @@ export function provideKilo2Chats(
 		}
 	};
 
-	const provider: DomainObjectProvider<typeof Chats> = sdk.domainObjects.provide(Chats, {
+	const provider: DomainObjectProvider<typeof Chats> = sdk.domainObjects.provide(Chats, () => ({
 		initialState: {
 			ready: true,
 			chats: Object.fromEntries((options.chats ?? []).map((chat) => [chat.id, chat])),
@@ -281,7 +281,7 @@ export function provideKilo2Chats(
 				});
 			},
 		},
-	});
+	}));
 
 	function write(next: ChatSummary): void {
 		const before = provider.state.chats[next.id];

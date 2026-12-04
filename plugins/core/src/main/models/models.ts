@@ -3,6 +3,7 @@ import {
 	KernelError,
 	mainHost,
 	type DomainObjectCaller,
+	type DomainObjectContext,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 
@@ -129,65 +130,71 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		gatewayCatalog: { details: [], fetchedAt: null },
 	};
 
-	const models = sdk.domainObjects.provide(Models, {
-		initialState,
-		methods: {
-			refresh: () => readAiProviders(true),
-			refreshGatewayCatalog: (): Promise<void> | undefined => {
-				const { fetchedAt } = models.state.gatewayCatalog;
-				if (fetchedAt !== null && now() - fetchedAt < GATEWAY_CATALOG_FRESH_MS) return;
-				gatewayRead ??= fetchGatewayModelDetails(options.fetch)
-					.then((details) =>
-						models.update((state) => ({ ...state, gatewayCatalog: { details, fetchedAt: now() } })),
-					)
-					.finally(() => {
-						gatewayRead = undefined;
-					});
-				return gatewayRead;
+	let modelsCtx: DomainObjectContext<typeof Models> | undefined;
+	const models = sdk.domainObjects.provide(Models, (ctx) => {
+		modelsCtx = ctx;
+		return {
+			initialState,
+			methods: {
+				refresh: () => readAiProviders(true),
+				refreshGatewayCatalog: (): Promise<void> | undefined => {
+					const { fetchedAt } = ctx.state.gatewayCatalog;
+					if (fetchedAt !== null && now() - fetchedAt < GATEWAY_CATALOG_FRESH_MS) return;
+					gatewayRead ??= fetchGatewayModelDetails(options.fetch)
+						.then((details) =>
+							ctx.update((state) => ({ ...state, gatewayCatalog: { details, fetchedAt: now() } })),
+						)
+						.finally(() => {
+							gatewayRead = undefined;
+						});
+					return gatewayRead;
+				},
+				remember: (input) => setPreferences(preferences.remember(input)),
+				recordRecent: (model) => setPreferences(preferences.recordRecent(model)),
+				setFavorite: ({ favorite, ...model }) =>
+					setPreferences(preferences.setFavorite(model, favorite)),
+				setAutoFreeModels: ({ enabled }) => setPreferences(preferences.setAutoFreeModels(enabled)),
+				connectAiProvider: async ({ aiProviderId, apiKey }, caller) => {
+					assertCredentialCaller(caller);
+					assertManagedHere(aiProviderId);
+					await mutate((client) => connectAiProvider(client, aiProviderId, apiKey));
+				},
+				disconnectAiProvider: async ({ aiProviderId }, caller) => {
+					assertCredentialCaller(caller);
+					assertManagedHere(aiProviderId);
+					await mutate((client) => disconnectAiProvider(client, aiProviderId));
+				},
+				saveCustomAiProvider: async (provider, caller) => {
+					assertCredentialCaller(caller);
+					assertManagedHere(provider.aiProviderId);
+					const existing = ctx.state.aiProviders[provider.aiProviderId];
+					if (existing && existing.source !== "custom") {
+						throw new KernelError(
+							"CONFLICT",
+							`"${provider.aiProviderId}" is already an AI provider; choose another id.`,
+						);
+					}
+					await mutate((client) => saveCustomAiProvider(client, provider));
+				},
+				customAiProvider: async ({ aiProviderId }, caller) => {
+					assertCredentialCaller(caller);
+					return readCustomAiProvider(await connectClient(), aiProviderId);
+				},
+				presentEnv: ({ names }, caller) => {
+					assertCredentialCaller(caller);
+					return { names: presentEnvNames(names, options.env) };
+				},
 			},
-			remember: (input) => setPreferences(preferences.remember(input)),
-			recordRecent: (model) => setPreferences(preferences.recordRecent(model)),
-			setFavorite: ({ favorite, ...model }) =>
-				setPreferences(preferences.setFavorite(model, favorite)),
-			setAutoFreeModels: ({ enabled }) => setPreferences(preferences.setAutoFreeModels(enabled)),
-			connectAiProvider: async ({ aiProviderId, apiKey }, caller) => {
-				assertCredentialCaller(caller);
-				assertManagedHere(aiProviderId);
-				await mutate((client) => connectAiProvider(client, aiProviderId, apiKey));
+			start() {
+				followServer(ctx);
+				followAccount(ctx);
+				followAiProviderContributions(ctx);
 			},
-			disconnectAiProvider: async ({ aiProviderId }, caller) => {
-				assertCredentialCaller(caller);
-				assertManagedHere(aiProviderId);
-				await mutate((client) => disconnectAiProvider(client, aiProviderId));
-			},
-			saveCustomAiProvider: async (provider, caller) => {
-				assertCredentialCaller(caller);
-				assertManagedHere(provider.aiProviderId);
-				const existing = models.state.aiProviders[provider.aiProviderId];
-				if (existing && existing.source !== "custom") {
-					throw new KernelError(
-						"CONFLICT",
-						`"${provider.aiProviderId}" is already an AI provider; choose another id.`,
-					);
-				}
-				await mutate((client) => saveCustomAiProvider(client, provider));
-			},
-			customAiProvider: async ({ aiProviderId }, caller) => {
-				assertCredentialCaller(caller);
-				return readCustomAiProvider(await connectClient(), aiProviderId);
-			},
-			presentEnv: ({ names }, caller) => {
-				assertCredentialCaller(caller);
-				return { names: presentEnvNames(names, options.env) };
-			},
-		},
+		};
 	});
 
 	let watching: AbortController | undefined;
 	sdk.onDispose(() => stopWatching());
-	followServer();
-	followAccount();
-	followAiProviderContributions();
 
 	function setPreferences(next: ModelsState["preferences"]): void {
 		models.update((state) => ({ ...state, preferences: next }));
@@ -214,7 +221,7 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 	}
 
 	async function connectClient(): Promise<KiloModelsClient> {
-		const server = sdk.domainObjects.get(KiloServer);
+		const server = modelsCtx!.domainObjects.get(KiloServer);
 		if (!server) throw new KernelError("UNAVAILABLE", "The Kilo server isn't available.");
 		return options.createClient(await server.methods.connect(undefined));
 	}
@@ -255,7 +262,7 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 
 	/** `forAccount` is the account change it reads for; a later change keeps following. */
 	async function readOnce(startServer: boolean, forAccount: number): Promise<void> {
-		const server = sdk.domainObjects.get(KiloServer);
+		const server = modelsCtx!.domainObjects.get(KiloServer);
 		if (!startServer && server?.getState().status !== "ready") return;
 		connecting = true;
 		const client = await connectClient().finally(() => {
@@ -285,8 +292,8 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		});
 	}
 
-	function followServer(): void {
-		sdk.domainObjects.track(KiloServer, {
+	function followServer(ctx: DomainObjectContext<typeof Models>): void {
+		ctx.domainObjects.track(KiloServer, {
 			added(server) {
 				let status = server.getState().status;
 				if (status === "ready") {
@@ -323,8 +330,8 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 			});
 	}
 
-	function followAccount(): void {
-		sdk.domainObjects.track(KiloAccount, {
+	function followAccount(ctx: DomainObjectContext<typeof Models>): void {
+		ctx.domainObjects.track(KiloAccount, {
 			added(account) {
 				let key = accountKey(account.getState(), undefined);
 				account.subscribe((state) => {
@@ -341,9 +348,9 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		});
 	}
 
-	function followAiProviderContributions(): void {
+	function followAiProviderContributions(ctx: DomainObjectContext<typeof Models>): void {
 		let contributed = [...contributedAiProviders()].toSorted().join("\n");
-		sdk.extensions.subscribe(AiProviderPoint, () => {
+		ctx.extensions.subscribe(AiProviderPoint, () => {
 			const next = [...contributedAiProviders()].toSorted().join("\n");
 			if (next === contributed) return;
 			contributed = next;

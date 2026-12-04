@@ -17,6 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/compon
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { PromptQueueItem } from "../../contracts";
+import { useSendModifierLabel, useSendMode } from "../composer/send-key";
 import {
 	usePromptQueueView,
 	type PromptQueueState,
@@ -234,6 +235,17 @@ const QueueShelf: FC<{ view: PromptQueueView; state: PromptQueueState; steerOnEn
 	);
 };
 
+/** The key that sends the first queued prompt now from an empty composer. */
+function SendKeyHint() {
+	const modifier = useSendModifierLabel();
+	return (
+		<>
+			{modifier ? <span aria-hidden>{modifier}</span> : null}
+			<CornerDownLeftIcon aria-hidden className="size-3" />
+		</>
+	);
+}
+
 type QueueItemRowProps = {
 	queueItem: PromptQueueItem;
 	isFirst: boolean;
@@ -378,9 +390,7 @@ const QueueItemRow: FC<QueueItemRowProps> = ({
 							onClick={() => view.sendNow(queueItem.id)}
 							data-qa-id="kilo-composer-queue-send-now"
 						>
-							{showEnterHint && isFirst ? (
-								<CornerDownLeftIcon aria-hidden className="size-3" />
-							) : null}
+							{showEnterHint && isFirst ? <SendKeyHint /> : null}
 							Send now
 						</Button>
 						<TooltipIconButton
@@ -440,6 +450,7 @@ const QueueItemEditor: FC<QueueItemEditorProps> = ({
 	onCancel,
 }) => {
 	const inputRef = useRef<HTMLTextAreaElement>(null);
+	const sendMode = useSendMode();
 	const canSave = canSaveEmpty || draft.trim().length > 0;
 
 	useEffect(() => {
@@ -458,6 +469,8 @@ const QueueItemEditor: FC<QueueItemEditorProps> = ({
 			return;
 		}
 		if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+			// With ⌘/Ctrl+Enter to send, plain Enter adds a line here as in the composer.
+			if (sendMode === "ctrlEnter" && !event.ctrlKey && !event.metaKey) return;
 			event.preventDefault();
 			if (canSave) onSave();
 		}

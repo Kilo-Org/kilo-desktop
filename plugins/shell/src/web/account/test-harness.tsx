@@ -56,10 +56,12 @@ export const SIGNED_OUT: AccountState = {
 	signedIn: false,
 	profile: null,
 	profileError: null,
+	signInExpired: false,
 	deviceSignIn: { status: "idle" },
 	organizationError: null,
 	refreshing: false,
 	switchingOrganization: false,
+	signOutError: null,
 };
 
 export const SIGNED_IN: AccountState = { ...SIGNED_OUT, signedIn: true, profile: PROFILE };
@@ -77,20 +79,26 @@ function fakeCore(initial: AccountState, termsAccepted: boolean, acceptFails: bo
 	let setAccount: (state: AccountState) => void = () => {};
 	const main: PluginEntry = {
 		activate(sdk) {
-			const account = sdk.domainObjects.provide(KiloAccount, { initialState: initial, methods });
+			const account = sdk.domainObjects.provide(KiloAccount, () => ({
+				initialState: initial,
+				methods,
+			}));
 			setAccount = (state) => account.setState(state);
-			const terms: DomainObjectProvider<typeof KiloTerms> = sdk.domainObjects.provide(KiloTerms, {
-				initialState: { version: KILO_TERMS_VERSION, accepted: termsAccepted, acceptedAt: null },
-				methods: {
-					accept: ({ version }) => {
-						accept(version);
-						if (acceptFails) throw new Error("disk full");
-						sdk.context.set("termsAccepted", true);
-						terms.setState({ version, accepted: true, acceptedAt: 1 });
-						return terms.state;
+			const terms: DomainObjectProvider<typeof KiloTerms> = sdk.domainObjects.provide(
+				KiloTerms,
+				() => ({
+					initialState: { version: KILO_TERMS_VERSION, accepted: termsAccepted, acceptedAt: null },
+					methods: {
+						accept: ({ version }) => {
+							accept(version);
+							if (acceptFails) throw new Error("disk full");
+							sdk.context.set("termsAccepted", true);
+							terms.setState({ version, accepted: true, acceptedAt: 1 });
+							return terms.state;
+						},
 					},
-				},
-			});
+				}),
+			);
 			sdk.context.set("termsAccepted", termsAccepted);
 		},
 	};
@@ -146,7 +154,7 @@ export async function bootAccount(
 	const openSettings = vi.fn();
 	const shellMain: PluginEntry = {
 		activate(sdk) {
-			sdk.domainObjects.provide(Navigation, {
+			sdk.domainObjects.provide(Navigation, () => ({
 				initialState: { windows: {} },
 				methods: {
 					navigate: () => {},
@@ -157,7 +165,7 @@ export async function bootAccount(
 					openDialog: () => {},
 					reportLocation: () => {},
 				},
-			});
+			}));
 		},
 	};
 	const shellWeb: PluginEntry = {
@@ -182,7 +190,7 @@ export async function bootAccount(
 	booted.push(host);
 	const openExternal = vi.fn(() => true);
 	const writeText = vi.fn();
-	host.main.kernelSdk.domainObjects.provide(KernelOs, {
+	host.main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 		initialState: {},
 		methods: {
 			openExternal,
@@ -190,11 +198,11 @@ export async function bootAccount(
 			showLogs: () => ({ revealed: true }),
 			logFilePath: () => "/logs/main.log",
 		},
-	});
-	host.main.kernelSdk.domainObjects.provide(KernelClipboard, {
+	}));
+	host.main.kernelSdk.domainObjects.provide(KernelClipboard, () => ({
 		initialState: {},
 		methods: { writeText },
-	});
+	}));
 	return { ...core, host, openSettings, openExternal, writeText };
 }
 

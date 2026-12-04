@@ -22,6 +22,7 @@ class FakeKiloServer {
 			password: "secret",
 			version: "0.0.0-v2-239",
 			globalDirectory: "/home",
+			gatewayOrigin: "https://api.kilo.ai",
 		};
 	}
 

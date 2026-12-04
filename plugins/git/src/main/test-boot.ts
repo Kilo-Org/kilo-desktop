@@ -106,7 +106,7 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 	const onServer = new Set<string>();
 	const entry: PluginEntry = definePlugin({
 		activate(sdk) {
-			chats = sdk.domainObjects.provide(Chats, {
+			chats = sdk.domainObjects.provide(Chats, () => ({
 				initialState: {
 					ready: true,
 					chats: Object.fromEntries((options.chats ?? []).map((summary) => [summary.id, summary])),
@@ -131,9 +131,9 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 					prompt: unused,
 					abort: unused,
 				},
-			});
+			}));
 			if (options.withoutGeneration) return;
-			sdk.domainObjects.provide(Generation, {
+			sdk.domainObjects.provide(Generation, () => ({
 				initialState: {},
 				methods: {
 					generate: unused,
@@ -143,7 +143,7 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 						return { branch: names.length > 0 ? names.shift()! : "fix-the-login-bug" };
 					},
 				},
-			});
+			}));
 		},
 	});
 	const provider = () => chats!;
@@ -245,7 +245,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 	const entry: PluginEntry = definePlugin({
 		activate(sdk: PluginSdk) {
 			const workspaces = options.workspaces ?? [WORKSPACE];
-			sdk.domainObjects.provide(Workspaces, {
+			sdk.domainObjects.provide(Workspaces, () => ({
 				initialState: {
 					workspaces: [...workspaces],
 					activeId: workspaces[0]?.id ?? null,
@@ -260,10 +260,11 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 					newFolderLocation: unused,
 					newFolderPath: unused,
 					rememberNewFolderLocation: unused,
+					revealInFileManager: unused,
 					authorize: ({ path }) => options.authorize?.(path) ?? { allowed: true, path },
 				},
-			});
-			workSessions = sdk.domainObjects.provide(WorkSessions, {
+			}));
+			workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
 				initialState: { workSessions: [...(options.workSessions ?? [])] },
 				methods: {
 					create: unused,
@@ -279,9 +280,9 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 						return change(id, { branch });
 					},
 				},
-			});
+			}));
 			if (options.withoutPanes) return;
-			panes = sdk.domainObjects.provide(Panes, {
+			panes = sdk.domainObjects.provide(Panes, () => ({
 				initialState: { byWorkSession: {} },
 				methods: {
 					open,
@@ -292,7 +293,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 					setLayout: unused,
 					setArrangement: unused,
 				},
-			});
+			}));
 		},
 	});
 

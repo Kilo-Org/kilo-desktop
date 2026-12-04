@@ -81,7 +81,7 @@ export function activatePanes(sdk: PluginSdk, options: PanesOptions = {}): void 
 	const createId = options.createId ?? (() => `pane_${randomUUID()}`);
 	const store = panesStore(sdk);
 
-	const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, {
+	const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, (ctx) => ({
 		initialState: { byWorkSession: store.snapshot().byWorkSession },
 		methods: {
 			open: (input) => openPane(input),
@@ -128,7 +128,31 @@ export function activatePanes(sdk: PluginSdk, options: PanesOptions = {}): void 
 				write(workSessionId, { ...of(workSessionId), arrangement });
 			},
 		},
-	});
+		start() {
+			ctx.domainObjects.get(WorkSessions)?.on("deleted", ({ workSession }) => {
+				if (store.snapshot().byWorkSession[workSession.id]) write(workSession.id, null);
+			});
+			let stopListed: (() => void) | undefined;
+			ctx.domainObjects.track(Chats, {
+				added(chats) {
+					stopListed = chats.on("listed", () => {
+						closeMissingChatPanes(chats).catch((error: unknown) => {
+							ctx.logger.warn(
+								`Could not close the panes of deleted chats: ${error instanceof Error ? error.message : String(error)}`,
+							);
+						});
+					});
+				},
+				removed() {
+					stopListed?.();
+					stopListed = undefined;
+				},
+			});
+			ctx.onDispose(() => {
+				stopListed?.();
+			});
+		},
+	}));
 
 	function closePane(workSessionId: string, paneId: string): boolean {
 		const current = of(workSessionId);
@@ -272,28 +296,4 @@ export function activatePanes(sdk: PluginSdk, options: PanesOptions = {}): void 
 		const title = kindMetadata(kind)?.title ?? "Pane";
 		return ordinal > 1 ? `${title} ${ordinal}` : title;
 	}
-
-	const stopDeleted = sdk.domainObjects.get(WorkSessions)?.on("deleted", ({ workSession }) => {
-		if (store.snapshot().byWorkSession[workSession.id]) write(workSession.id, null);
-	});
-	let stopListed: (() => void) | undefined;
-	sdk.domainObjects.track(Chats, {
-		added(chats) {
-			stopListed = chats.on("listed", () => {
-				closeMissingChatPanes(chats).catch((error: unknown) => {
-					sdk.logger.warn(
-						`Could not close the panes of deleted chats: ${error instanceof Error ? error.message : String(error)}`,
-					);
-				});
-			});
-		},
-		removed() {
-			stopListed?.();
-			stopListed = undefined;
-		},
-	});
-	sdk.onDispose(() => {
-		stopDeleted?.();
-		stopListed?.();
-	});
 }

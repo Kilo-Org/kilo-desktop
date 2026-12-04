@@ -28,7 +28,7 @@ export function actionCollaborators() {
 	};
 	const coreMain = definePlugin({
 		activate(sdk) {
-			sdk.domainObjects.provide(Generation, {
+			sdk.domainObjects.provide(Generation, () => ({
 				initialState: {},
 				methods: {
 					generate: (input) => {
@@ -41,8 +41,8 @@ export function actionCollaborators() {
 					},
 					generateBranchName: unused,
 				},
-			});
-			sdk.domainObjects.provide(Models, {
+			}));
+			sdk.domainObjects.provide(Models, () => ({
 				initialState: {
 					ready: true,
 					followingAccount: false,
@@ -72,19 +72,20 @@ export function actionCollaborators() {
 					gatewayCatalog: { details: [], fetchedAt: null },
 				},
 				methods: new Proxy({}, { get: () => unused }) as never,
-			});
+			}));
 		},
 	});
 	const chatWeb = definePlugin({
 		activate(sdk) {
-			sdk.domainObjects.provide(Composer, {
+			sdk.domainObjects.provide(Composer, () => ({
 				initialState: { focusedWorkSessionId: null },
 				methods: {
 					focus: unused,
 					insert: (input) => void inserted.push(input),
+					insertMention: unused,
 					startChat: unused,
 				},
-			});
+			}));
 		},
 	});
 	const sink = testPlugin("test.telemetry-sink", {
@@ -113,9 +114,9 @@ export function actionCollaborators() {
 		answer: (next: Record<string, unknown>) => (answer = next),
 		/** Consents to data collection, so tracked events reach the sink. */
 		consent: (host: GitHost) =>
-			host.main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+			host.main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 				initialState: { choice: true, allowed: true, installationId: "i", environment: "test" },
 				methods: { setChoice: () => {} },
-			}),
+			})),
 	};
 }

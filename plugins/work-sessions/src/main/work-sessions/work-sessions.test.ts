@@ -380,7 +380,7 @@ describe("following Kilo chats", () => {
 		core.listed();
 
 		await vi.waitFor(() => expect(core.lookedUp).toEqual([["ses_a"]]));
-		await settle();
+		await new Promise<void>((resolve) => setImmediate(resolve));
 		expect(list()[0]?.chatIds).toEqual(["ses_a"]);
 	});
 

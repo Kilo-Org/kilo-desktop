@@ -2,7 +2,15 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import type { PromptQueueItem } from "../../contracts";
+import { KernelKeybindings } from "@kilo-desktop/kernel";
+import { createTestKernelPair } from "@kilo-desktop/kernel/testing";
+import { KernelProvider } from "@kilo-desktop/kernel/web";
+
+import { chatPaneObject, type PromptQueueItem } from "../../contracts";
+import { agentPane, chatSummary } from "../../test/chat-host";
+import { FakeKilo2Server } from "../../test/kilo2/fake-kilo2-server";
+import { session, userMessage } from "../../test/kilo2/fixtures";
+import { renderChat } from "../../test/render-chat";
 import {
 	PromptQueueViewProvider,
 	type PromptQueueState,
@@ -10,6 +18,7 @@ import {
 } from "../runtime/prompt-queue-view";
 import { ComposerQueue } from "./composer-queue";
 
+const input = () => page.getByTestId("kilo-composer-input");
 const items = () => page.getByTestId("kilo-composer-queue-item");
 const itemText = (index: number) => items().nth(index).getByTestId("kilo-composer-queue-text");
 const toggle = () => page.getByTestId("kilo-composer-queue-toggle");
@@ -68,12 +77,43 @@ function fakeQueue(texts: readonly string[]) {
 	return { view, texts: () => state.items.map((item) => item.text) };
 }
 
+/** A chat that is working, with `texts` queued behind its turn; `sendKey` overrides Enter to send. */
+async function queueBehindTurn(texts: readonly string[], sendKey?: string) {
+	const server = new FakeKilo2Server();
+	server.addChat(session("ses_a", { title: "Chat" }), [userMessage("Hello", { id: "msg_1" })]);
+	const host = await renderChat({
+		server,
+		pane: agentPane({ object: chatPaneObject("ses_a") }),
+		chats: [chatSummary("ses_a")],
+	});
+	if (sendKey) {
+		await host.host.renderer.kernelSdk.domainObjects
+			.get(KernelKeybindings)!
+			.methods.setOverride({ command: "kilo.chat/send-message", chord: sendKey });
+	}
+	await expect.element(page.getByText("Hello")).toBeVisible();
+	await vi.waitFor(() => expect(server.openStreams).toBe(1));
+	server.startTurn("ses_a");
+	await expect.element(page.getByTestId("kilo-composer-stop")).toBeVisible();
+	for (const text of texts) {
+		await userEvent.fill(input(), text);
+		await page.getByTestId("kilo-composer-queue-submit").click();
+	}
+	await expect
+		.element(page.getByTestId("kilo-composer-queue-toggle"))
+		.toHaveTextContent(`${texts.length} queued`);
+	return server;
+}
+
 async function renderQueue(texts: readonly string[], { steerOnEnter = false } = {}) {
+	const { renderer } = await createTestKernelPair({ main: [], renderer: [] });
 	const queue = fakeQueue(texts);
 	render(
-		<PromptQueueViewProvider view={queue.view}>
-			<ComposerQueue steerOnEnter={steerOnEnter} />
-		</PromptQueueViewProvider>,
+		<KernelProvider kernel={renderer}>
+			<PromptQueueViewProvider view={queue.view}>
+				<ComposerQueue steerOnEnter={steerOnEnter} />
+			</PromptQueueViewProvider>
+		</KernelProvider>,
 	);
 	await expect.element(toggle()).toHaveTextContent(`${texts.length} queued`);
 	return queue;
@@ -83,10 +123,13 @@ afterEach(cleanup);
 
 describe("the composer's queue", () => {
 	it("shows nothing while nothing is queued", async () => {
+		const { renderer } = await createTestKernelPair({ main: [], renderer: [] });
 		render(
-			<PromptQueueViewProvider view={fakeQueue([]).view}>
-				<ComposerQueue steerOnEnter={false} />
-			</PromptQueueViewProvider>,
+			<KernelProvider kernel={renderer}>
+				<PromptQueueViewProvider view={fakeQueue([]).view}>
+					<ComposerQueue steerOnEnter={false} />
+				</PromptQueueViewProvider>
+			</KernelProvider>,
 		);
 		await expect.element(page.getByTestId("kilo-composer-queue")).not.toBeInTheDocument();
 	});
@@ -138,6 +181,21 @@ describe("the composer's queue", () => {
 		await expect.element(itemText(0)).toHaveTextContent("First, edited");
 		await expect.element(page.getByTestId("kilo-composer-queue-editing")).not.toBeInTheDocument();
 		expect(queue.texts()).toEqual(["First, edited", "Second"]);
+	});
+
+	it("adds a line on Enter and saves on ⌘/Ctrl+Enter when that sends", async () => {
+		await queueBehindTurn(["First"], "Meta+Enter");
+
+		await expect.element(items().first().getByText("⌘", { exact: true })).toBeInTheDocument();
+		await items().first().getByTestId("kilo-composer-queue-edit").click();
+		await userEvent.keyboard("{Enter}more");
+		await expect
+			.element(page.getByTestId("kilo-composer-queue-edit-input"))
+			.toHaveValue("First\nmore");
+
+		await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+		await expect.element(page.getByTestId("kilo-composer-queue-editing")).not.toBeInTheDocument();
+		await expect.element(itemText(0)).toHaveTextContent("First more");
 	});
 
 	it("moves a queued prompt with the keyboard", async () => {

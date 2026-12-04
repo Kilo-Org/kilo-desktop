@@ -284,6 +284,14 @@ describe("the transcript", () => {
 	});
 
 	it("keeps the same side inset on narrow panes with overlay and classic scrollbars", async () => {
+		// Pin an explicit 0px scrollbar first so host OS classic-scrollbar
+		// settings (e.g. macOS "Always") don't skew the overlay baseline.
+		const scrollbarStyle = document.createElement("style");
+		scrollbarStyle.textContent =
+			'[data-slot="thread-viewport"] { scrollbar-width: none !important; }';
+		document.head.append(scrollbarStyle);
+		onTestFinished(() => scrollbarStyle.remove());
+
 		await renderChat();
 		await expect.element(page.getByTestId("kilo-composer-dock")).toBeVisible();
 		const viewport = document.querySelector<HTMLElement>('[data-slot="thread-viewport"]')!;
@@ -301,6 +309,7 @@ describe("the transcript", () => {
 			};
 		};
 
+		await vi.waitFor(() => expect((viewport.offsetWidth - viewport.clientWidth) / 2).toBe(0));
 		const overlay = measure();
 		expect(overlay).toEqual({
 			composerLeft: 16,
@@ -309,11 +318,8 @@ describe("the transcript", () => {
 			contentRight: 16,
 		});
 
-		const classicScrollbars = document.createElement("style");
-		classicScrollbars.textContent =
+		scrollbarStyle.textContent =
 			'[data-slot="thread-viewport"] { scrollbar-width: auto !important; scrollbar-color: auto !important; } ::-webkit-scrollbar { width: 12px; }';
-		document.head.append(classicScrollbars);
-		onTestFinished(() => classicScrollbars.remove());
 
 		await vi.waitFor(() =>
 			expect((viewport.offsetWidth - viewport.clientWidth) / 2).toBeGreaterThan(0),

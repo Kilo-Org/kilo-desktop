@@ -31,7 +31,7 @@ import { buildTranscriptItems, type TranscriptItem } from "../timeline/transcrip
 import { DisclosureMemoryProvider } from "../tools/activity-disclosure";
 import { isStandaloneToolIn, useToolRenderers, type ToolRendering } from "../tools/tool-renderers";
 import { OlderHistoryStatus } from "./older-history-status";
-import { LiveTurnsProvider, TranscriptRow } from "./timeline-row";
+import { LiveTurnsProvider, TranscriptRow, UnansweredTurnError } from "./timeline-row";
 import type { TurnScope } from "./transcript-hooks";
 import { TranscriptViewportContext, type TranscriptViewport } from "./transcript-viewport";
 
@@ -872,6 +872,7 @@ const TranscriptBody: FC<TranscriptProps> = ({ viewportRef, contentClassName, ch
 					/>
 				))}
 			</MessageScrollerContent>
+			<UnansweredTurnError />
 		</>
 	);
 

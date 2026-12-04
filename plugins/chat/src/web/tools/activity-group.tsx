@@ -463,7 +463,7 @@ const ActivitySubgroup = memo(function ActivitySubgroup({
 		typeof (soloPart.args as { command?: unknown } | undefined)?.command === "string" &&
 		((soloPart.args as { command: string }).command.trim().length ?? 0) > 0;
 
-	if (streamCollapsed && !active && !isSettlingSegment) return null;
+	if (streamCollapsed && !statusActive && !isSettlingSegment) return null;
 
 	// A single label-only activity is fully described by its header. Multiple
 	// items need a disclosure for their child list; asking is the exception

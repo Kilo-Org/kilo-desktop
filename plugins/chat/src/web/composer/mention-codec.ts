@@ -24,6 +24,15 @@ const DIRECTIVE = /:(m_\w{1,62})\[([^\]\n]{1,1024})\]\{name=([^}\n]{1,1024})\}/g
 
 const cleanLabel = (label: string) => label.replace(/[\]\n]/gu, " ").trim() || "mention";
 
+/** A mention chip of the source with this key, as the composer's text holds it (a space after). */
+export function mentionDirective(item: { source: string; id: string; label: string }): string {
+	return formatDirective(mentionType(item.source), item.label, item.id);
+}
+
+function formatDirective(type: string, label: string, id: string): string {
+	return `:${type}[${cleanLabel(label)}]{name=${encodeURIComponent(id)}} `;
+}
+
 /**
  * How mention chips are written in the composer's text, so the rich input
  * shows them as chips and a send can resolve them:

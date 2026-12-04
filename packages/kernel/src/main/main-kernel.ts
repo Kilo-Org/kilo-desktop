@@ -104,7 +104,7 @@ export interface MainKernel extends Kernel {
 	requestQuit(): Promise<boolean>;
 	/** Runs `kernel/window-close`; resolves true when the window should close. */
 	requestWindowClose(windowId: string): Promise<boolean>;
-	/** `stopping`: services stop, plugins deactivate (reverse order), then `stopped`. */
+	/** `stopping`: services stop, telemetry sinks flush, plugins deactivate (reverse order), then `stopped`. */
 	stop(): Promise<void>;
 	/** An app URL was opened: kept as the launch URL before the window shows, announced after. */
 	openUrl(url: string): void;
@@ -158,7 +158,7 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 	kernelSdk.context.set("safeMode", host.safeMode ?? false);
 
 	let launchUrl: string | null = null;
-	const app = kernelSdk.domainObjects.provide(KernelApp, {
+	const app = kernelSdk.domainObjects.provide(KernelApp, () => ({
 		initialState: {
 			phase: "starting",
 			safeMode: host.safeMode ?? false,
@@ -175,7 +175,7 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 				return url;
 			},
 		},
-	});
+	}));
 	const setPhase = (phase: AppPhase) => {
 		if (app.state.phase === phase) return;
 		app.update((state) => ({ ...state, phase }));
@@ -189,15 +189,15 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 	provideKeybindings(core, host);
 	provideIdentity(core);
 	provideFlags(core, host.flagOverrides);
-	provideTelemetry(core);
+	const telemetry = provideTelemetry(core);
 
-	const servicesProvider = kernelSdk.domainObjects.provide(KernelServices, {
+	const servicesProvider = kernelSdk.domainObjects.provide(KernelServices, () => ({
 		initialState: { services: {} },
 		methods: {
 			ensureStarted: ({ key }) => services.ensureStarted(key),
 			restart: ({ key }) => services.restart(key),
 		},
-	});
+	}));
 	const services = new ServiceSupervisor({
 		extensions: core.extensions,
 		provider: servicesProvider,
@@ -262,6 +262,7 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 			await Promise.race([
 				(async () => {
 					await services.stopAll();
+					await telemetry.flush();
 					await core.deactivate();
 				})().catch((error: unknown) => logger?.error("Shutdown failed", error)),
 				new Promise<void>((resolve) => {
@@ -310,7 +311,7 @@ function providePlugins(core: Kernel, host: MainKernelHost, disabledAtLaunch: st
 	};
 	const provider: DomainObjectProvider<typeof KernelPlugins> = core.kernelSdk.domainObjects.provide(
 		KernelPlugins,
-		{
+		() => ({
 			initialState: snapshot(),
 			methods: {
 				setEnabled: ({ pluginId, enabled }) => {
@@ -323,7 +324,7 @@ function providePlugins(core: Kernel, host: MainKernelHost, disabledAtLaunch: st
 					saveDisabled([...new Set(pluginIds)]);
 				},
 			},
-		},
+		}),
 	);
 	core.onPluginStateChange((pluginId, state) => {
 		provider.setState(snapshot());
@@ -350,19 +351,25 @@ function provideDomainObjectsAndExtensions(core: Kernel): void {
 					},
 				]),
 			),
+			subscriptions: core.domainObjects
+				.subscriptions()
+				.map((sub) => ({ ...sub, events: [...sub.events] })),
 		};
 	};
-	const domainObjects = core.kernelSdk.domainObjects.provide(KernelDomainObjects, {
+	const domainObjects = core.kernelSdk.domainObjects.provide(KernelDomainObjects, () => ({
 		initialState: snapshot(),
 		methods: {},
-	});
+	}));
 	core.domainObjects.onChange((id, change) => {
 		if (id === KernelDomainObjects.id) return;
 		domainObjects.setState(snapshot());
 		domainObjects.emit(change, { id });
 	});
+	core.domainObjects.onSubscriptionsChange(() => {
+		domainObjects.setState(snapshot());
+	});
 
-	const extensions = core.kernelSdk.domainObjects.provide(KernelExtensions, {
+	const extensions = core.kernelSdk.domainObjects.provide(KernelExtensions, () => ({
 		initialState: {
 			extensionPoints: Object.fromEntries(
 				[...core.discovery.extensionPoints].map(([id, { owner, definition }]) => [
@@ -378,7 +385,7 @@ function provideDomainObjectsAndExtensions(core: Kernel): void {
 			),
 		},
 		methods: {},
-	});
+	}));
 	core.extensions.subscribe((extensionPointId) =>
 		extensions.emit("contributions-changed", { extensionPointId }),
 	);
@@ -411,7 +418,7 @@ function provideWindows(core: Kernel, host: MainKernelHost): MainKernel["windowE
 
 	const provider: DomainObjectProvider<typeof KernelWindows> = core.kernelSdk.domainObjects.provide(
 		KernelWindows,
-		{
+		() => ({
 			initialState: { windows: {} },
 			methods: {
 				open: async ({ view, params, key, title, width, height }, caller) => {
@@ -470,7 +477,7 @@ function provideWindows(core: Kernel, host: MainKernelHost): MainKernel["windowE
 				},
 				focusMain: () => requireHost().focusMain(),
 			},
-		},
+		}),
 	);
 	return {
 		opened(windowId, info) {
@@ -510,16 +517,16 @@ function provideWindows(core: Kernel, host: MainKernelHost): MainKernel["windowE
 type WindowRecord = DomainObjectState<typeof KernelWindows>["windows"][string];
 
 function provideSystem(core: Kernel, host: MainKernelHost): MainKernel["systemEvents"] {
-	const provider = core.kernelSdk.domainObjects.provide(KernelSystem, {
+	const provider = core.kernelSdk.domainObjects.provide(KernelSystem, () => ({
 		initialState: {
 			online: true,
-			appearance: "light",
+			appearance: "light" as const,
 			appFocused: true,
 			suspended: false,
 			...host.initialSystem,
 		},
 		methods: {},
-	});
+	}));
 	return {
 		update(patch) {
 			const previous = provider.state;
@@ -546,7 +553,7 @@ function provideKeybindings(core: Kernel, host: MainKernelHost): void {
 		host.keybindings?.save(overrides);
 	};
 	const provider: DomainObjectProvider<typeof KernelKeybindings> =
-		core.kernelSdk.domainObjects.provide(KernelKeybindings, {
+		core.kernelSdk.domainObjects.provide(KernelKeybindings, () => ({
 			initialState: { overrides: { ...host.keybindings?.load() } },
 			methods: {
 				setOverride: ({ command, chord }) =>
@@ -562,5 +569,5 @@ function provideKeybindings(core: Kernel, host: MainKernelHost): void {
 				},
 				resetAll: () => save({}),
 			},
-		});
+		}));
 }

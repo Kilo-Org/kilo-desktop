@@ -47,14 +47,29 @@ export function subagentCallForChild(
 	return undefined;
 }
 
-const hasOwnPendingInteractions = ({ interactions }: ChatSession) =>
-	Object.keys(interactions.permissions.pending).length > 0 ||
-	Object.keys(interactions.questions.pending).length > 0;
+/**
+ * Whether a pending permission is one a person will see. Auto-approve answers
+ * some requests moments after they arrive; those must not read as "waiting".
+ */
+export type IsVisiblePermission = (permissionId: string) => boolean;
+
+const everyPermissionVisible: IsVisiblePermission = () => true;
+
+const hasOwnPendingInteractions = (
+	{ interactions }: ChatSession,
+	isVisiblePermission: IsVisiblePermission,
+) =>
+	Object.values(interactions.permissions.pending).some((request) =>
+		isVisiblePermission(request.id),
+	) || Object.keys(interactions.questions.pending).length > 0;
 
 /** True when the session or any subagent below it is waiting on a permission or question. */
-export function sessionTreeHasPendingInteractions(root: SessionTree): boolean {
+export function sessionTreeHasPendingInteractions(
+	root: SessionTree,
+	isVisiblePermission: IsVisiblePermission = everyPermissionVisible,
+): boolean {
 	for (const { tree } of walkSessionTree(root)) {
-		if (hasOwnPendingInteractions(tree.session)) return true;
+		if (hasOwnPendingInteractions(tree.session, isVisiblePermission)) return true;
 	}
 	return false;
 }
@@ -85,9 +100,10 @@ export type SubagentDisplayStatus = "working" | "waiting" | "done" | "failed" | 
 export function subagentDisplayStatus(
 	child: SessionTree | undefined,
 	fallback?: { type: string; reason?: string },
+	isVisiblePermission?: IsVisiblePermission,
 ): SubagentDisplayStatus {
 	// A session parked on a prompt still runs, so the prompt check goes first.
-	if (child && sessionTreeHasPendingInteractions(child)) return "waiting";
+	if (child && sessionTreeHasPendingInteractions(child, isVisiblePermission)) return "waiting";
 	const status = child?.session.status;
 	if (status?.running) return "working";
 	if (

@@ -8,6 +8,7 @@ const connection = {
 	password: "secret",
 	version: "0.0.0-v2-239",
 	globalDirectory: "/runtime",
+	gatewayOrigin: "https://api.kilo.ai",
 };
 
 const unavailable = { type: "rpc.unavailable", message: "No such RPC." };

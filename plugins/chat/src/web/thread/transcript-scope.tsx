@@ -29,13 +29,13 @@ export function TranscriptProviders({
 		<ToolRenderersProvider>
 			<PierreDiffProvider>
 				<KiloMcpAppsHostProvider>
-					<SubagentActivityProvider>
-						<PendingInteractionsProvider>
+					<PendingInteractionsProvider>
+						<SubagentActivityProvider>
 							<RevertPendingProvider>
 								<ChatLightboxProvider>{children}</ChatLightboxProvider>
 							</RevertPendingProvider>
-						</PendingInteractionsProvider>
-					</SubagentActivityProvider>
+						</SubagentActivityProvider>
+					</PendingInteractionsProvider>
 				</KiloMcpAppsHostProvider>
 			</PierreDiffProvider>
 		</ToolRenderersProvider>

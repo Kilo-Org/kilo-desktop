@@ -37,6 +37,7 @@ const connection: KiloGlobalConnection = {
 	password: "kilo-password",
 	version: "7.4.20",
 	globalDirectory: "/kilo/runtime",
+	gatewayOrigin: "https://api.kilo.ai",
 };
 
 const payload: CommandInfo[] = [

@@ -14,28 +14,23 @@ import { useApprovePlan } from "../plan/use-approve-plan";
 import { useChatThread, useComposerDraft, useThreadRunning } from "../runtime/chat-thread-context";
 import { useChatAgentSelection } from "../selection/ChatAgentSelectionContext";
 import { cycleCatalogAgent, OPTIMISTIC_AGENT_CATALOG } from "../selection/agent-catalog";
-import {
-	useRunTypedClientSlashCommand,
-	useSlashCommands,
-} from "../slash-commands/client-slash-commands";
-import { kiloSlashFormatter } from "../slash-commands/use-kilo-slash-formatter";
+import { useRunTypedClientSlashCommand } from "../slash-commands/client-slash-commands";
 import { ComposerSubagentStrip } from "../subagents/ComposerSubagentStrip";
 import { useSubagentActivity } from "../subagents/SubagentActivityContext";
 import { ComposerTaskList } from "../tasks/ComposerTaskList";
 import { ComposerQueue } from "../thread/composer-queue";
 import { TooltipIconButton } from "../thread/tooltip-icon-button";
-import { ComposerActionSlotView, useComposerContext } from "./composer-actions";
+import { ComposerActionSlotView } from "./composer-actions";
 import { ComposerAttachments } from "./composer-attachments";
 import { canSendDraft, isDraftEmpty } from "./composer-draft";
 import { useComposerDragResize } from "./composer-height/use-composer-drag-resize";
 import { ComposerResizeHandle } from "./composer-resize-handle";
 import { ComposerEditable, ComposerEditorProvider } from "./editor/composer-editor";
 import { KiloSlashTrigger } from "./kilo-slash-trigger";
-import { combineFormatters, composerPlaceholder, createMentionFormatter } from "./mention-codec";
-import { MentionIconsContext, mentionIcons } from "./mention-icons";
-import { MentionTriggers, useMentionSources } from "./mention-triggers";
-
-const isMentionType = (type: string) => type.startsWith("m_");
+import { MentionIconsContext } from "./mention-icons";
+import { MentionTriggers } from "./mention-triggers";
+import { useSendMode } from "./send-key";
+import { useComposerInputWiring } from "./use-composer-input-wiring";
 
 const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
 
@@ -55,7 +50,6 @@ export const Composer: FC<{ isDraft: boolean }> = ({ isDraft }) => (
 const ComposerForm: FC<{ isDraft: boolean }> = ({ isDraft }) => {
 	const thread = useChatThread();
 	const draft = useComposerDraft();
-	const context = useComposerContext();
 	const isComposerEmpty = isDraftEmpty(draft);
 	const { agent, setAgent, catalog, isCatalogPending, isCatalogError } = useChatAgentSelection();
 	const inputRef = useRef<HTMLDivElement>(null);
@@ -63,23 +57,11 @@ const ComposerForm: FC<{ isDraft: boolean }> = ({ isDraft }) => {
 	const plan = useApprovePlan();
 	const refining = plan.canReply;
 	const [dragging, setDragging] = useState(false);
+	const sendMode = useSendMode();
 
-	const slash = useSlashCommands(context.directory);
+	const { slash, sources, formatter, placeholder, icons, mentionContext } =
+		useComposerInputWiring();
 	const runTypedClientCommand = useRunTypedClientSlashCommand(slash.commands);
-	const sources = useMentionSources();
-	// Past the hooks, so the compiler caches it on `slash.commands` and `sources`.
-	const formatter = combineFormatters(
-		kiloSlashFormatter(slash.commands),
-		createMentionFormatter(sources),
-		isMentionType,
-	);
-	const icons = mentionIcons(sources);
-	const mentionContext = {
-		workSessionId: context.workSessionId,
-		directory: context.directory,
-		workspaceId: context.workspaceId,
-		workspaceFolders: context.workspaceFolders,
-	};
 
 	useEffect(() => {
 		if (!isDraft) return;
@@ -169,7 +151,8 @@ const ComposerForm: FC<{ isDraft: boolean }> = ({ isDraft }) => {
 							ref={inputRef}
 							draft={thread.composer}
 							formatter={formatter}
-							placeholder={composerPlaceholder(sources)}
+							placeholder={placeholder}
+							submitMode={sendMode}
 							onEnter={() => submit({ fromEnter: true })}
 							onShiftTab={cycleAgent}
 							style={inputHeight.inputStyle}

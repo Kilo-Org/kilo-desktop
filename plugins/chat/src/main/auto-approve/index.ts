@@ -3,6 +3,7 @@ import {
 	KernelError,
 	mainHost,
 	type DomainObjectCaller,
+	type DomainObjectContext,
 	type DomainObjectHandle,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
@@ -89,28 +90,68 @@ export function activateAutoApprove(sdk: PluginSdk): void {
 		}
 	};
 
-	const provider = sdk.domainObjects.provide(AutoApprove, {
-		initialState: { mode: store.get("mode") === "auto" ? "auto" : "manual", holding: [] },
-		methods: {
-			setMode: ({ mode }, caller) => {
-				chatOrKernelOnly(caller);
-				setMode(mode);
+	let autoApproveCtx: DomainObjectContext<typeof AutoApprove> | undefined;
+	sdk.domainObjects.provide(AutoApprove, (ctx) => {
+		autoApproveCtx = ctx;
+		return {
+			initialState: {
+				mode: (store.get("mode") === "auto" ? "auto" : "manual") as ApprovalMode,
+				holding: [],
 			},
-		},
+			methods: {
+				setMode: ({ mode }, caller) => {
+					chatOrKernelOnly(caller);
+					setMode(mode);
+				},
+			},
+			start() {
+				let stopTracking = () => {};
+				ctx.domainObjects.track(Chats, {
+					added: (handle) => {
+						chats = handle;
+						let ready = handle.getState().ready;
+						const stops = [
+							handle.on("permission-requested", ({ chatId, permissionId }) => {
+								void consider(chatId, permissionId);
+							}),
+							handle.on("permission-resolved", ({ permissionId }) => dropResolved(permissionId)),
+							handle.subscribe((state) => {
+								if (state.ready && !ready) void drain(generation);
+								ready = state.ready;
+							}),
+						];
+						if (ready) void drain(generation);
+						stopTracking = () => {
+							for (const stop of stops) stop();
+						};
+					},
+					removed: () => {
+						stopTracking();
+						chats = null;
+						for (const permissionId of [...held.keys()]) release(permissionId);
+					},
+				});
+				ctx.onDispose(() => {
+					generation += 1;
+					for (const timer of held.values()) clearTimeout(timer);
+					held.clear();
+				});
+			},
+		};
 	});
 
 	sdk.extensions.implement(ToolApproval, AUTO_APPROVE_TOOL_APPROVAL_ID, () => "proceed");
 
 	function setMode(mode: ApprovalMode): void {
 		store.set({ mode });
-		if (mode === provider.state.mode) return;
+		if (mode === autoApproveCtx!.state.mode) return;
 		generation += 1;
-		provider.setState({ ...provider.state, mode });
+		autoApproveCtx!.setState({ ...autoApproveCtx!.state, mode });
 		if (mode === "auto") void drain(generation);
 	}
 
 	function publishHolding(): void {
-		provider.setState({ ...provider.state, holding: [...held.keys()] });
+		autoApproveCtx!.setState({ ...autoApproveCtx!.state, holding: [...held.keys()] });
 	}
 
 	function hold(permissionId: string): void {
@@ -167,7 +208,7 @@ export function activateAutoApprove(sdk: PluginSdk): void {
 	async function consider(chatId: string, permissionId: string): Promise<void> {
 		const handle = chats;
 		if (!handle) return;
-		const auto = provider.state.mode === "auto";
+		const auto = autoApproveCtx!.state.mode === "auto";
 		if (!auto && (sdk.context.get(SIGNED_IN_KEY) || signInTools().size === 0)) return;
 		const snapshot = generation;
 		try {
@@ -191,7 +232,7 @@ export function activateAutoApprove(sdk: PluginSdk): void {
 
 	async function drain(snapshot: number): Promise<void> {
 		const handle = chats;
-		if (!handle || provider.state.mode !== "auto" || !handle.getState().ready) return;
+		if (!handle || autoApproveCtx!.state.mode !== "auto" || !handle.getState().ready) return;
 		for (const chat of Object.values(handle.getState().chats)) {
 			for (const permissionId of chat.activity.pendingPermissionIds) {
 				if (generation !== snapshot) return;
@@ -201,36 +242,4 @@ export function activateAutoApprove(sdk: PluginSdk): void {
 			}
 		}
 	}
-
-	let stopTracking = () => {};
-	sdk.domainObjects.track(Chats, {
-		added: (handle) => {
-			chats = handle;
-			let ready = handle.getState().ready;
-			const stops = [
-				handle.on("permission-requested", ({ chatId, permissionId }) => {
-					void consider(chatId, permissionId);
-				}),
-				handle.on("permission-resolved", ({ permissionId }) => dropResolved(permissionId)),
-				handle.subscribe((state) => {
-					if (state.ready && !ready) void drain(generation);
-					ready = state.ready;
-				}),
-			];
-			if (ready) void drain(generation);
-			stopTracking = () => {
-				for (const stop of stops) stop();
-			};
-		},
-		removed: () => {
-			stopTracking();
-			chats = null;
-			for (const permissionId of [...held.keys()]) release(permissionId);
-		},
-	});
-	sdk.onDispose(() => {
-		generation += 1;
-		for (const timer of held.values()) clearTimeout(timer);
-		held.clear();
-	});
 }

@@ -151,10 +151,10 @@ describe("the media viewer pane", () => {
 		};
 		const viewers = definePlugin({
 			activate(sdk) {
-				sdk.domainObjects.provide(MediaViewers, {
+				sdk.domainObjects.provide(MediaViewers, () => ({
 					initialState: { viewers: {} },
 					methods: { show: () => ({ revision: 0 }), items: () => null, discard: () => undefined },
-				});
+				}));
 			},
 		});
 

@@ -109,9 +109,9 @@ describe("PaneContentMount", () => {
 		await new Promise((resolve) => requestAnimationFrame(resolve));
 		expect(scroller.scrollTop).toBe(300);
 
-		// Hide under Activity (detaches PaneContentMount and PaneColumnMount hosts).
+		// Hide under Activity (keeps the host connected for iframes while hiding layout).
 		await toggle.click();
-		await vi.waitFor(() => expect(scroller.isConnected).toBe(false));
+		await vi.waitFor(() => expect(scroller.clientHeight).toBe(0));
 
 		// Record the very first frame after unhiding where the scroller is visible again.
 		const visibleScrollTops: number[] = [];

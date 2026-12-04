@@ -1,6 +1,6 @@
 import type { SessionMessageUser } from "@kilocode/client";
 import { CircleAlertIcon, FileTextIcon, XIcon } from "lucide-react";
-import type { FC, ReactNode, Ref } from "react";
+import { useState, type FC, type ReactNode, type Ref } from "react";
 
 import {
 	Attachment,
@@ -98,9 +98,11 @@ export const AttachmentTile: FC<AttachmentTileProps> = ({
 	onRemove,
 	className,
 }) => {
+	const [failedSrc, setFailedSrc] = useState<string | null>(null);
 	const isImage = kind === "image";
 	const isUploading = status === "uploading";
 	const isError = status === "error";
+	const showImage = Boolean(src && failedSrc !== src);
 	const label = `${KIND_LABEL[kind]} attachment${
 		isError ? ", upload failed" : isUploading ? ", uploading" : ""
 	}`;
@@ -114,13 +116,20 @@ export const AttachmentTile: FC<AttachmentTileProps> = ({
 				className={cn(isImage ? "w-14 border-0 p-0!" : "h-14 min-w-0", className)}
 			>
 				<AttachmentMedia
-					variant={src ? "image" : "icon"}
+					variant={showImage ? "image" : "icon"}
 					className={cn(
 						isImage && "size-14 rounded-[calc(var(--composer-radius)-var(--composer-padding))]",
 					)}
 				>
-					{src ? (
-						<img src={src} alt="Attachment preview" className="size-full object-cover" />
+					{showImage ? (
+						<img
+							src={src}
+							alt="Attachment preview"
+							decoding="sync"
+							draggable={false}
+							onError={() => setFailedSrc(src ?? null)}
+							className="size-full object-cover"
+						/>
 					) : (
 						<FileTextIcon className="text-muted-foreground/80 stroke-[1.5]" />
 					)}

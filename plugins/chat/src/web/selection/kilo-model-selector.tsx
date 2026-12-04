@@ -598,12 +598,15 @@ export const KiloModelSelectorView: FC = () => {
 	const models = catalog?.models ?? NO_MODELS;
 	const modeIndex = buildModelModeIndex(models);
 	const selectedId = model ? modelRefToId(model) : undefined;
+	const matchedModel = selectedId
+		? models.find((candidate) => candidate.id === selectedId)
+		: undefined;
+	// Pending, or a kept Kilo model that Kilo doesn't list while the sign-in is expired.
 	const activeModel =
-		models.length === 0 && isCatalogPending && model
+		matchedModel ??
+		(model && (isCatalogPending || catalog?.kiloSignInExpired)
 			? optimisticTriggerModel(model, { name, effort, efforts })
-			: selectedId
-				? models.find((candidate) => candidate.id === selectedId)
-				: undefined;
+			: undefined);
 	const activeMode = activeModel ? modeIndex.modeByModelId.get(activeModel.id) : undefined;
 	const activeModeFamily = activeModel ? modeIndex.familyByModelId.get(activeModel.id) : undefined;
 	const displayModelName =

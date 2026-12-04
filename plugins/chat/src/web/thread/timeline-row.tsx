@@ -22,7 +22,7 @@ import {
 
 import type { DomainObjectState } from "@kilo-desktop/kernel";
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
-import { KiloAccount } from "@kilo-desktop/plugin-core/contracts";
+import { Chats, KiloAccount } from "@kilo-desktop/plugin-core/contracts";
 import { Bubble, BubbleContent } from "@kilo-desktop/ui/components/bubble";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
@@ -82,7 +82,7 @@ import { DelegationGroup } from "../tools/delegation-group";
 import { toolCallProps } from "../tools/tool-call";
 import { TurnWorkFoldContext } from "../tools/turn-work-fold-context";
 import { outboxFiles, UserMessageAttachments, userMessageFiles } from "./attachment";
-import { displayChatError, isKiloSignInError } from "./chat-error";
+import { chatErrorHint, displayChatError, isKiloSignInError } from "./chat-error";
 import { MarkdownText } from "./markdown-text";
 import { ToolCallRef } from "./tool-call-row";
 import { TooltipIconButton } from "./tooltip-icon-button";
@@ -684,13 +684,68 @@ const KiloMessageErrorBanner: FC<{ text: string | undefined }> = ({ text }) => {
 		);
 	}
 
+	const hint = chatErrorHint(text);
 	return (
 		<div
 			role="alert"
 			className="border-border bg-background mt-2 flex items-center justify-between gap-3 rounded-md border p-3 text-sm"
 			data-qa-id="chat-message-error"
 		>
-			<span className="text-destructive line-clamp-2 min-w-0 flex-1">{displayChatError(text)}</span>
+			<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+				<span className="text-destructive line-clamp-2">{displayChatError(text)}</span>
+				{hint ? <span className="text-muted-foreground">{hint}</span> : null}
+			</span>
+			{offerSignIn ? (
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					onClick={signIn}
+					disabled={signingIn}
+					data-qa-id="kilo-message-error-signin"
+				>
+					{signingIn ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
+					{signingIn ? "Connecting…" : "Connect"}
+				</Button>
+			) : null}
+		</div>
+	);
+};
+
+/**
+ * The chat's last turn failed before Kilo replied (e.g. it refused the model),
+ * so no reply carries the error: it is shown after the prompt instead.
+ */
+export const UnansweredTurnError: FC = () => {
+	const sessionId = useChatSessionId();
+	const error = useDomainObjectState(Chats, (state) =>
+		sessionId ? state.chats[sessionId]?.activity.lastError : undefined,
+	);
+	const unanswered = useSessionSlice(
+		sessionId,
+		(session) => !isChatSessionRunning(session) && session.messages.at(-1)?.type === "user",
+		false,
+	);
+	const model = useOptionalChatModelSelection()?.model;
+	const authenticated = useDomainObjectState(KiloAccount, selectAuthenticated) ?? null;
+	const connectionUnavailable =
+		useDomainObjectState(KiloAccount, selectConnectionUnavailable) ?? true;
+	const signingIn = useDomainObjectState(KiloAccount, selectSigningIn) ?? false;
+	const { signIn } = useKiloSignIn();
+	if (!unanswered || !error) return null;
+	const hint = chatErrorHint(error.message);
+	const isKiloModel = model !== undefined && isKiloGatewayProvider({ id: model.providerID });
+	const offerSignIn = isKiloModel && !connectionUnavailable && authenticated === false;
+	return (
+		<div
+			role="alert"
+			className="border-border bg-background mt-2 flex items-center justify-between gap-3 rounded-md border p-3 text-sm"
+			data-qa-id="chat-message-error"
+		>
+			<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+				<span className="text-destructive line-clamp-2">{displayChatError(error.message)}</span>
+				{hint ? <span className="text-muted-foreground">{hint}</span> : null}
+			</span>
 			{offerSignIn ? (
 				<Button
 					type="button"

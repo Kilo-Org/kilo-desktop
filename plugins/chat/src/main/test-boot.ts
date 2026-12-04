@@ -105,7 +105,7 @@ export class FakeCore {
 		const unused = () => {
 			throw new Error("Not in this test.");
 		};
-		this.chats = sdk.domainObjects.provide(Chats, {
+		this.chats = sdk.domainObjects.provide(Chats, () => ({
 			initialState: {
 				ready: this.options.ready ?? true,
 				chats: Object.fromEntries(this.initial.map((summary) => [summary.id, summary])),
@@ -142,7 +142,7 @@ export class FakeCore {
 					this.aborts.push(id);
 				},
 			},
-		});
+		}));
 	}
 
 	signIn(signedIn: boolean): void {

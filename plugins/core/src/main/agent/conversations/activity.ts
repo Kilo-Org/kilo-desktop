@@ -484,14 +484,12 @@ function activityEvents(chatId: string, before: ChatActivity, after: ChatActivit
 			payload: { chatId, ...(after.lastError ? { error: after.lastError } : {}) },
 		});
 	}
-	const added = (key: PendingKey) => {
-		const had = new Set(before[key]);
-		return after[key].filter((id) => !had.has(id));
+	const missingFrom = (ids: readonly string[], other: readonly string[]) => {
+		const present = new Set(other);
+		return ids.filter((id) => !present.has(id));
 	};
-	const removed = (key: PendingKey) => {
-		const has = new Set(after[key]);
-		return before[key].filter((id) => !has.has(id));
-	};
+	const added = (key: PendingKey) => missingFrom(after[key], before[key]);
+	const removed = (key: PendingKey) => missingFrom(before[key], after[key]);
 	for (const permissionId of added("pendingPermissionIds")) {
 		events.push({ name: "permission-requested", payload: { chatId, permissionId } });
 	}

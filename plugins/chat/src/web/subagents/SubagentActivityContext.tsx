@@ -5,6 +5,7 @@ import { Chats } from "@kilo-desktop/plugin-core/contracts";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { useStableCallback, useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 
+import { usePendingInteractions } from "../interactions/PendingInteractionsContext";
 import { useChatSessionId, useChatSessionTree } from "../runtime/store/chat-session";
 import type { SessionTree } from "../runtime/store/session-tree";
 import {
@@ -14,6 +15,7 @@ import {
 	subagentDisplayStatus,
 	subagentTaskTitle,
 	subagentTypeLabel,
+	type IsVisiblePermission,
 } from "./subagent-state";
 
 export type SubagentActivity = {
@@ -28,7 +30,10 @@ export type SubagentActivity = {
 const NO_ACTIVITIES: readonly SubagentActivity[] = [];
 
 /** Joins subagent calls (in delegation order) with their child sessions. */
-function deriveActivities(tree: SessionTree | undefined): readonly SubagentActivity[] {
+function deriveActivities(
+	tree: SessionTree | undefined,
+	isVisiblePermission: IsVisiblePermission,
+): readonly SubagentActivity[] {
 	if (!tree) return NO_ACTIVITIES;
 	const calls = new Map<string, { toolCallId: string; title: string; typeLabel: string }>();
 	for (const { tool, childSessionId } of subagentCalls(tree.session.messages)) {
@@ -47,7 +52,7 @@ function deriveActivities(tree: SessionTree | undefined): readonly SubagentActiv
 		activities.push({
 			childSessionId,
 			...call,
-			status: subagentDisplayStatus(child),
+			status: subagentDisplayStatus(child, undefined, isVisiblePermission),
 			directory: child.session.info?.location.directory,
 		});
 	}
@@ -93,9 +98,14 @@ const Context = createContext<Value>({
 export function SubagentActivityProvider({ children }: { children: ReactNode }) {
 	const tree = useChatSessionTree();
 	const chats = useDomainObject(Chats);
+	// Already filtered for auto-approve: a request it is about to answer would
+	// otherwise flash the row as "Needs input" until the reply lands.
+	const { permissions } = usePendingInteractions();
+	const visiblePermissionIds = new Set(permissions.map((request) => request.id));
+	const isVisiblePermission = (id: string) => visiblePermissionIds.has(id);
 	// The tree changes with every streamed token; the activities rarely do. Keeping
 	// them (and the context value) while unchanged spares every message a render.
-	const activities = useStableValue(deriveActivities(tree), sameActivities);
+	const activities = useStableValue(deriveActivities(tree, isVisiblePermission), sameActivities);
 	const activeActivities = activities.filter(isSubagentActive);
 	const activityByToolCallId = new Map(
 		activities.map((activity) => [activity.toolCallId, activity]),

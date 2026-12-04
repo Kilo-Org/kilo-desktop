@@ -18,6 +18,7 @@ const connection = (password: string): ServerConnection => ({
 	password,
 	version: "1",
 	globalDirectory: "/kilo",
+	gatewayOrigin: "https://api.kilo.ai",
 });
 
 function fakeServer() {

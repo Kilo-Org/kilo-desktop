@@ -1,6 +1,11 @@
 import type { AnyRouter } from "@tanstack/react-router";
 
-import { KernelApp, type Contribution, type PluginSdk } from "@kilo-desktop/kernel";
+import {
+	KernelApp,
+	type Contribution,
+	type DomainObjectAccess,
+	type PluginSdk,
+} from "@kilo-desktop/kernel";
 
 import { DeepLink, Dialog, Navigation, type WindowLocation } from "../../contracts";
 import type { ShellUiState } from "./ui-state";
@@ -31,7 +36,15 @@ export function routerGo(router: AnyRouter): Go {
  * this window (navigating, opening a dialog). Without main's navigation
  * (browser mode) the window still navigates on its own.
  */
-export function connectWindowNavigation(sdk: PluginSdk, router: AnyRouter, ui: ShellUiState): void {
+type NavigationWindowSdk = Pick<PluginSdk, "windowId" | "extensions" | "logger" | "onDispose"> & {
+	readonly domainObjects: DomainObjectAccess;
+};
+
+export function connectWindowNavigation(
+	sdk: NavigationWindowSdk,
+	router: AnyRouter,
+	ui: ShellUiState,
+): void {
 	const windowId = sdk.windowId;
 	const go = routerGo(router);
 	const location = (): WindowLocation => ({
@@ -104,7 +117,10 @@ export function resolveDeepLink(
 }
 
 /** Sends the launch URL and URLs opened later to the pages plugins contribute. */
-export function routeDeepLinks(sdk: PluginSdk, go: Go): void {
+export function routeDeepLinks(
+	sdk: Pick<PluginSdk, "extensions" | "logger"> & { readonly domainObjects: DomainObjectAccess },
+	go: Go,
+): void {
 	const open = (url: string) => {
 		const target = resolveDeepLink(url, sdk.extensions.list(DeepLink));
 		if (!target) {

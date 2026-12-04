@@ -71,7 +71,7 @@ function rpcErrorType(error: unknown): string | undefined {
  * - `generateBranchName` is `kilocode.branch-name.generate` on the chat.
  */
 export function provideGeneration(sdk: PluginSdk, chats: ConversationsService): void {
-	sdk.domainObjects.provide(Generation, {
+	sdk.domainObjects.provide(Generation, () => ({
 		initialState: {},
 		methods: {
 			generate: async ({ system, prompt, schema, model }) => {
@@ -135,5 +135,5 @@ export function provideGeneration(sdk: PluginSdk, chats: ConversationsService): 
 				return { branch };
 			},
 		},
-	});
+	}));
 }

@@ -1,5 +1,6 @@
 import {
 	KernelError,
+	type DomainObjectContext,
 	type DomainObjectHandle,
 	type DomainObjectProvider,
 	type PluginSdk,
@@ -20,7 +21,7 @@ import {
 	type ResolvedChatConfig,
 	type ServerConnection,
 } from "../../../contracts";
-import type { SignedInState } from "../signed-in";
+import { followSignedIn, type SignedInState } from "../signed-in";
 import type { DeclinedSignIns } from "../tool-gateway/declined-sign-ins";
 import {
 	chatsAwaitingLineage,
@@ -45,7 +46,7 @@ export { createKiloChatClient, type KiloChatClient } from "./kilo-chat-client";
 
 export interface ConversationsOptions {
 	readonly createClient: (connection: ServerConnection) => KiloChatClient;
-	readonly signedIn: SignedInState;
+	readonly signedIn?: SignedInState;
 	/** Plugins whose sign-in tools the person chose to go without; shared with the tool gateway. */
 	readonly declinedSignIns: DeclinedSignIns;
 	/** A fresh folder for a chat created without a directory (origin's unscoped chats). */
@@ -163,174 +164,202 @@ export function provideConversations(
 		"Only kilo.chat can answer the agent's prompts.",
 	);
 	const promptersOnly = onlyCallers(PROMPTING_PLUGINS, "Only kilo.chat can send a chat prompts.");
-	const { declinedSignIns, signedIn } = options;
-	const provider: DomainObjectProvider<typeof Chats> = sdk.domainObjects.provide(Chats, {
-		initialState: { ready: false, chats: {}, declinedSignInTools: [...declinedSignIns.scopes] },
-		methods: {
-			create: async (input): Promise<ChatSummary> => {
-				const { client } = await connected();
-				const directory = input.directory ?? (await unscopedDirectory());
-				const workSessionId = input.workSessionId ?? null;
-				const workspaceFolders = input.workspaceFolders ?? [];
-				const tools = sdk.extensions.list(Tool);
-				const [approvals, config] = await Promise.all([
-					decideApprovals(tools, workSessionId),
-					chatConfig({
-						chatId: null,
-						directory,
-						workSessionId,
-						workspaceId: input.workspaceId ?? null,
-					}),
-				]);
-				const permissions = chatPermissionRules({
-					workspaceFolders,
-					tools,
-					approvals,
-					disableTools: config.disableTools,
-					chatPermissions: config.permissions,
-				});
-				const metadata = {
-					...buildKiloDesktopSessionMetadata({
-						workspaceId: input.workspaceId,
+	const { declinedSignIns } = options;
+	let chatsCtx: DomainObjectContext<typeof Chats> | undefined;
+	let signedIn: SignedInState = options.signedIn ?? {
+		isSignedIn: () => false,
+		subscribe: () => () => {},
+	};
+	const provider: DomainObjectProvider<typeof Chats> = sdk.domainObjects.provide(Chats, (ctx) => {
+		chatsCtx = ctx;
+		if (!options.signedIn) signedIn = followSignedIn(ctx);
+		return {
+			initialState: { ready: false, chats: {}, declinedSignInTools: [...declinedSignIns.scopes] },
+			methods: {
+				create: async (input): Promise<ChatSummary> => {
+					const { client } = await connected();
+					const directory = input.directory ?? (await unscopedDirectory());
+					const workSessionId = input.workSessionId ?? null;
+					const workspaceFolders = input.workspaceFolders ?? [];
+					const tools = sdk.extensions.list(Tool);
+					const [approvals, config] = await Promise.all([
+						decideApprovals(tools, workSessionId),
+						chatConfig({
+							chatId: null,
+							directory,
+							workSessionId,
+							workspaceId: input.workspaceId ?? null,
+						}),
+					]);
+					const permissions = chatPermissionRules({
 						workspaceFolders,
-						worktreeBranch: input.worktreeBranch,
-						workSessionId: input.workSessionId,
-					}),
-					...SANDBOX_DISABLED_SESSION_METADATA,
-				};
-				const info = await serverCall("create the chat", () =>
-					client.createChat(directory, {
-						...(input.title ? { title: input.title } : {}),
+						tools,
+						approvals,
+						disableTools: config.disableTools,
+						chatPermissions: config.permissions,
+					});
+					const metadata = {
+						...buildKiloDesktopSessionMetadata({
+							workspaceId: input.workspaceId,
+							workspaceFolders,
+							worktreeBranch: input.worktreeBranch,
+							workSessionId: input.workSessionId,
+						}),
+						...SANDBOX_DISABLED_SESSION_METADATA,
+					};
+					const info = await serverCall("create the chat", () =>
+						client.createChat(directory, {
+							...(input.title ? { title: input.title } : {}),
+							...(input.agent ? { agent: input.agent } : {}),
+							...(input.model ? { model: wireModel(input.model) } : {}),
+							metadata,
+							...(permissions.length > 0 ? { permissions } : {}),
+						}),
+					);
+					store.addInfos([info.metadata === null ? { ...info, metadata } : info]);
+					publish({ activity: ready });
+					const chat: ChatSummary | undefined = provider.state.chats[info.id];
+					if (!chat) throw new KernelError("INTERNAL", "The new chat could not be read back.");
+					return chat;
+				},
+				setWorktreeBranch: async ({ id, branch }) => {
+					const { client } = await connected();
+					const info = await serverCall("read the chat", () => client.getChat(id));
+					if (!info) throw new KernelError("NOT_FOUND", "The chat was not found.");
+					const metadata = withWorktreeBranch(info.metadata, branch);
+					await serverCall("update the chat", () => client.updateChat(id, { metadata }));
+					store.addInfos([{ ...info, metadata }]);
+					publish({ activity: ready });
+				},
+				fork: async ({ id, messageId }): Promise<ChatSummary> => {
+					const source = provider.state.chats[id];
+					if (!source) throw new KernelError("NOT_FOUND", "The chat was not found.");
+					if (source.parentId !== null) {
+						throw new KernelError("VALIDATION", "A subagent's chat can't be forked.");
+					}
+					const { client, directory } = await chatClient(id);
+					forking.add(id);
+					let info;
+					try {
+						info = await serverCall("fork the chat", () => client.forkChat(id, messageId));
+						const forkId = info.id;
+						await client
+							.recordForkHandoff(forkId, info.directory ?? directory)
+							.catch((error: unknown) => {
+								sdk.logger.warn(`Could not hand fork ${forkId} its note: ${errorText(error)}`);
+							});
+						store.addInfos([info]);
+					} finally {
+						forking.delete(id);
+					}
+					publish({ activity: ready });
+					const chat: ChatSummary | undefined = provider.state.chats[info.id];
+					if (!chat) throw new KernelError("INTERNAL", "The forked chat could not be read back.");
+					return chat;
+				},
+				chatConfig: (context) => chatConfig(context),
+				rename: ({ id, title }) =>
+					write("rename the chat", (client) => client.updateChat(id, { title })),
+				delete: async ({ id }) => {
+					await write("delete the chat", (client) => client.deleteChat(id));
+					applyLive({ type: "session.deleted", data: { sessionID: id } });
+				},
+				prompt: async (input, caller) => {
+					promptersOnly(caller);
+					const { chatId, command } = input;
+					const selection = {
 						...(input.agent ? { agent: input.agent } : {}),
 						...(input.model ? { model: wireModel(input.model) } : {}),
-						metadata,
-						...(permissions.length > 0 ? { permissions } : {}),
-					}),
-				);
-				store.addInfos([info.metadata === null ? { ...info, metadata } : info]);
-				publish({ activity: ready });
-				const chat: ChatSummary | undefined = provider.state.chats[info.id];
-				if (!chat) throw new KernelError("INTERNAL", "The new chat could not be read back.");
-				return chat;
-			},
-			setWorktreeBranch: async ({ id, branch }) => {
-				const { client } = await connected();
-				const info = await serverCall("read the chat", () => client.getChat(id));
-				if (!info) throw new KernelError("NOT_FOUND", "The chat was not found.");
-				const metadata = withWorktreeBranch(info.metadata, branch);
-				await serverCall("update the chat", () => client.updateChat(id, { metadata }));
-				store.addInfos([{ ...info, metadata }]);
-				publish({ activity: ready });
-			},
-			fork: async ({ id, messageId }): Promise<ChatSummary> => {
-				const source = provider.state.chats[id];
-				if (!source) throw new KernelError("NOT_FOUND", "The chat was not found.");
-				if (source.parentId !== null) {
-					throw new KernelError("VALIDATION", "A subagent's chat can't be forked.");
-				}
-				const { client, directory } = await chatClient(id);
-				forking.add(id);
-				let info;
-				try {
-					info = await serverCall("fork the chat", () => client.forkChat(id, messageId));
-					const forkId = info.id;
-					await client
-						.recordForkHandoff(forkId, info.directory ?? directory)
-						.catch((error: unknown) => {
-							sdk.logger.warn(`Could not hand fork ${forkId} its note: ${errorText(error)}`);
-						});
-					store.addInfos([info]);
-				} finally {
-					forking.delete(id);
-				}
-				publish({ activity: ready });
-				const chat: ChatSummary | undefined = provider.state.chats[info.id];
-				if (!chat) throw new KernelError("INTERNAL", "The forked chat could not be read back.");
-				return chat;
-			},
-			chatConfig: (context) => chatConfig(context),
-			rename: ({ id, title }) =>
-				write("rename the chat", (client) => client.updateChat(id, { title })),
-			delete: async ({ id }) => {
-				await write("delete the chat", (client) => client.deleteChat(id));
-				applyLive({ type: "session.deleted", data: { sessionID: id } });
-			},
-			prompt: async (input, caller) => {
-				promptersOnly(caller);
-				const { chatId, command } = input;
-				const selection = {
-					...(input.agent ? { agent: input.agent } : {}),
-					...(input.model ? { model: wireModel(input.model) } : {}),
-				};
-				await write("send the prompt", (client) =>
-					command
-						? client.command(chatId, {
-								name: command.name,
-								text: command.arguments,
-								...selection,
-							})
-						: client.prompt(chatId, {
-								...wirePrompt(input.parts),
-								...selection,
-								...(input.system ? { metadata: promptMetadata(input.system) } : {}),
-							}),
-				);
-			},
-			abort: ({ id }) => write("stop the chat", (client) => client.interrupt(id)),
-			setArchived: ({ id, archived }) =>
-				write(archived ? "archive the chat" : "restore the chat", (client) =>
-					client.updateChat(id, { archived }),
-				),
-			permissionRequests: async ({ id }) => {
-				const { client } = await connected();
-				const requests = await serverCall("read the permission requests", () =>
-					client.permissionRequests(id),
-				);
-				const toolKeys = new Map(
-					sdk.extensions.list(Tool).map((tool) => [toolWireName(tool.key), tool.key]),
-				);
-				return requests
-					.filter((request) => request.chatId === id)
-					.map((request) => {
-						const toolKey = toolKeys.get(request.action);
-						return toolKey ? { ...request, toolKey } : request;
-					});
-			},
-			replyPermission: async ({ chatId, permissionId, decision, message }, caller) => {
-				promptAnswerersOnly(caller);
-				await write("answer the permission request", (client) =>
-					client.replyPermission(chatId, permissionId, decision, message),
-				);
-			},
-			replyQuestion: async ({ chatId, questionId, answers }, caller) => {
-				promptAnswerersOnly(caller);
-				await write("answer the question", (client) =>
-					client.replyQuestion(chatId, questionId, answers),
-				);
-			},
-			rejectQuestion: async ({ chatId, questionId }, caller) => {
-				promptAnswerersOnly(caller);
-				await write("dismiss the question", (client) => client.rejectQuestion(chatId, questionId));
-			},
-			findMissing: async ({ ids }) => {
-				const unknown = [...new Set(ids)].filter((id) => !store.chats[id]?.info);
-				if (unknown.length === 0) return { missing: [] };
-				const { client } = await connected();
-				const found = await Promise.all(
-					unknown.map((id) =>
-						client.getChat(id).then(
-							(info) => (info ? null : id),
-							// A lookup that failed proves nothing.
-							() => null,
-						),
+					};
+					await write("send the prompt", (client) =>
+						command
+							? client.command(chatId, {
+									name: command.name,
+									text: command.arguments,
+									...selection,
+								})
+							: client.prompt(chatId, {
+									...wirePrompt(input.parts),
+									...selection,
+									...(input.system ? { metadata: promptMetadata(input.system) } : {}),
+								}),
+					);
+				},
+				abort: ({ id }) => write("stop the chat", (client) => client.interrupt(id)),
+				setArchived: ({ id, archived }) =>
+					write(archived ? "archive the chat" : "restore the chat", (client) =>
+						client.updateChat(id, { archived }),
 					),
-				);
-				return { missing: found.filter((id) => id !== null) };
+				permissionRequests: async ({ id }) => {
+					const { client } = await connected();
+					const requests = await serverCall("read the permission requests", () =>
+						client.permissionRequests(id),
+					);
+					const toolKeys = new Map(
+						sdk.extensions.list(Tool).map((tool) => [toolWireName(tool.key), tool.key]),
+					);
+					return requests
+						.filter((request) => request.chatId === id)
+						.map((request) => {
+							const toolKey = toolKeys.get(request.action);
+							return toolKey ? { ...request, toolKey } : request;
+						});
+				},
+				replyPermission: async ({ chatId, permissionId, decision, message }, caller) => {
+					promptAnswerersOnly(caller);
+					await write("answer the permission request", (client) =>
+						client.replyPermission(chatId, permissionId, decision, message),
+					);
+				},
+				replyQuestion: async ({ chatId, questionId, answers }, caller) => {
+					promptAnswerersOnly(caller);
+					await write("answer the question", (client) =>
+						client.replyQuestion(chatId, questionId, answers),
+					);
+				},
+				rejectQuestion: async ({ chatId, questionId }, caller) => {
+					promptAnswerersOnly(caller);
+					await write("dismiss the question", (client) =>
+						client.rejectQuestion(chatId, questionId),
+					);
+				},
+				findMissing: async ({ ids }) => {
+					const unknown = [...new Set(ids)].filter((id) => !store.chats[id]?.info);
+					if (unknown.length === 0) return { missing: [] };
+					const { client } = await connected();
+					const found = await Promise.all(
+						unknown.map((id) =>
+							client.getChat(id).then(
+								(info) => (info ? null : id),
+								// A lookup that failed proves nothing.
+								() => null,
+							),
+						),
+					);
+					return { missing: found.filter((id) => id !== null) };
+				},
+				declineSignInTools: ({ pluginId }) => {
+					if (!signedIn.isSignedIn()) declinedSignIns.decline(pluginId);
+				},
 			},
-			declineSignInTools: ({ pluginId }) => {
-				if (!signedIn.isSignedIn()) declinedSignIns.decline(pluginId);
+			start() {
+				let stopServer: (() => void) | undefined;
+				ctx.domainObjects.track(KiloServer, {
+					added(server) {
+						follow(server);
+						stopServer = server.subscribe(() => follow(server));
+					},
+					removed() {
+						stopServer?.();
+						stop();
+					},
+				});
+				ctx.onDispose(() => {
+					stopServer?.();
+					stop();
+				});
 			},
-		},
+		};
 	});
 	const stopDeclines = declinedSignIns.subscribe(() =>
 		provider.update((state) => ({ ...state, declinedSignInTools: [...declinedSignIns.scopes] })),
@@ -351,7 +380,7 @@ export function provideConversations(
 	}
 
 	async function connected() {
-		const server = sdk.domainObjects.get(KiloServer);
+		const server = chatsCtx!.domainObjects.get(KiloServer);
 		if (!server) throw new KernelError("UNAVAILABLE", "The Kilo server isn't available.");
 		const connection = await server.methods.connect(undefined);
 		return { connection, client: clientFor(connection) };
@@ -662,21 +691,8 @@ export function provideConversations(
 		return promise;
 	}
 
-	let stopServer: (() => void) | undefined;
-	sdk.domainObjects.track(KiloServer, {
-		added(server) {
-			follow(server);
-			stopServer = server.subscribe(() => follow(server));
-		},
-		removed() {
-			stopServer?.();
-			stop();
-		},
-	});
 	sdk.onDispose(() => {
 		stopDeclines();
-		stopServer?.();
-		stop();
 	});
 
 	return {

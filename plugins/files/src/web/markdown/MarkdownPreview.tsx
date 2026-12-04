@@ -132,6 +132,7 @@ export function MarkdownPreview({
 	codeTheme,
 	read,
 	onOpenFile,
+	workSessionId,
 }: {
 	readonly contents: string;
 	readonly relativePath: string;
@@ -140,6 +141,7 @@ export function MarkdownPreview({
 	readonly codeTheme?: string;
 	readonly read: ReadFile;
 	readonly onOpenFile: (relativePath: string) => void;
+	readonly workSessionId?: string;
 }) {
 	const callbacks = useLatestRef({ read, onOpenFile });
 	// The renderer starts over when its extensions change, which remounts
@@ -147,7 +149,12 @@ export function MarkdownPreview({
 	// with the file's location; the callbacks are read when used.
 	const openFile = (path: string) => callbacks.current.onOpenFile(path);
 	const extensions = [
-		createFilesPreviewMarkdownExtension({ workspaceDirectory, relativePath, onOpenFile: openFile }),
+		createFilesPreviewMarkdownExtension({
+			workspaceDirectory,
+			relativePath,
+			onOpenFile: openFile,
+			...(workSessionId ? { workSessionId } : {}),
+		}),
 		createPreviewExtension({
 			currentPath: relativePath,
 			workspaceDirectory,

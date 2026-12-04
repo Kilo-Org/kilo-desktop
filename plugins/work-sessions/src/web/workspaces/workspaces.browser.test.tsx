@@ -68,7 +68,7 @@ function fakeWorkspacesMain(
 			};
 			const workspaces: DomainObjectProvider<typeof Workspaces> = sdk.domainObjects.provide(
 				Workspaces,
-				{
+				() => ({
 					initialState: {
 						workspaces: initial,
 						activeId: null,
@@ -121,8 +121,9 @@ function fakeWorkspacesMain(
 						newFolderLocation: () => ({ path: options.newFolderLocation ?? null }),
 						newFolderPath: ({ parentPath, name }) => ({ path: `${parentPath}/${name}` }),
 						rememberNewFolderLocation: () => {},
+						revealInFileManager: () => ({ revealed: true }),
 					},
-				},
+				}),
 			);
 			set(initial, null);
 		},
@@ -163,19 +164,19 @@ async function renderApp(
 			desktop: options.desktop ?? true,
 			core: (sdk) => {
 				sdk.context.set("termsAccepted", true);
-				sdk.domainObjects.provide(KiloWorkStyle, {
+				sdk.domainObjects.provide(KiloWorkStyle, () => ({
 					initialState: { style: null },
 					methods: { conflicts: () => ({ keys: [] }), apply: () => undefined },
-				});
+				}));
 			},
 			onboarding: options.onboarding ?? false,
 			...(options.localStorage ? { localAppearance: options.localStorage } : {}),
 			pathForFile: (file) => `/dropped/${file.name}`,
 			beforeRender: (main) => {
-				main.kernelSdk.domainObjects.provide(KernelDialogs, {
+				main.kernelSdk.domainObjects.provide(KernelDialogs, () => ({
 					initialState: {},
 					methods: { open, save: () => ({ path: null }) } as never,
-				});
+				}));
 			},
 		},
 	);

@@ -33,10 +33,12 @@ export const SIGNED_IN: AccountState = {
 	signedIn: true,
 	profile: null,
 	profileError: null,
+	signInExpired: false,
 	deviceSignIn: { status: "idle" },
 	organizationError: null,
 	refreshing: false,
 	switchingOrganization: false,
+	signOutError: null,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
@@ -166,7 +168,7 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 		sdkRef?.extensions.list(Tool).find((tool) => toolWireName(tool.key) === permission)?.key;
 
 	function provideModels(sdk: PluginSdk, initial: Partial<ModelsState>): void {
-		const provider: DomainObjectProvider<typeof Models> = sdk.domainObjects.provide(Models, {
+		const provider: DomainObjectProvider<typeof Models> = sdk.domainObjects.provide(Models, () => ({
 			initialState: { ...TEST_MODELS, ...initial },
 			methods: {
 				refresh: () => void calls.refreshModels(),
@@ -226,13 +228,13 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 				customAiProvider: () => null,
 				presentEnv: () => ({ names: [] }),
 			},
-		});
+		}));
 		models = provider;
 	}
 
 	function provideAccount(sdk: PluginSdk, initial: AccountState): void {
 		sdk.context.set("signedIn", initial.signedIn === true);
-		account = sdk.domainObjects.provide(KiloAccount, {
+		account = sdk.domainObjects.provide(KiloAccount, () => ({
 			initialState: initial,
 			methods: {
 				signIn: () => {
@@ -244,7 +246,7 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 				refresh: () => undefined,
 				setOrganization: () => undefined,
 			},
-		});
+		}));
 	}
 
 	return {

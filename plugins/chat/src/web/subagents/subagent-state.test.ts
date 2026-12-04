@@ -115,6 +115,36 @@ describe("subagent state", () => {
 			}),
 		).toBe("working");
 	});
+
+	it("does not wait on a permission auto-approve is about to answer", () => {
+		const base = createChatSession("child");
+		const runningChild: ChatSession = {
+			...base,
+			status: { ...base.status, running: true },
+			interactions: {
+				...base.interactions,
+				permissions: {
+					...base.interactions.permissions,
+					pending: { per_1: permissionRequest("child", { id: "per_1", action: "shell" }) },
+				},
+			},
+		};
+		const child = { session: runningChild, children: [] };
+		expect(subagentDisplayStatus(child, undefined, () => false)).toBe("working");
+		expect(subagentDisplayStatus(child, undefined, (id) => id === "per_1")).toBe("waiting");
+		const form = questionForm("child", [{ question: "Which?", header: "Pick", options: [] }]);
+		const asking = {
+			session: {
+				...runningChild,
+				interactions: {
+					...runningChild.interactions,
+					questions: { ...runningChild.interactions.questions, pending: { [form.id]: form } },
+				},
+			},
+			children: [],
+		};
+		expect(subagentDisplayStatus(asking, undefined, () => false)).toBe("waiting");
+	});
 });
 
 describe("delegationStatus", () => {

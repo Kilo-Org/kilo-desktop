@@ -101,6 +101,7 @@ export class FakeKilo2Server {
 		password: "secret",
 		version: "0.0.0-v2-239",
 		globalDirectory: "/kilo/runtime",
+		gatewayOrigin: "https://api.kilo.ai",
 	};
 	readonly requests: RecordedRequest[] = [];
 	/** Every frame published, in order (`server.connected` greetings excluded). */

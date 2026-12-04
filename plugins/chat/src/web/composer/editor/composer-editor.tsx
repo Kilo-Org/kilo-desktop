@@ -30,6 +30,7 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { ComposerDraft } from "../composer-draft";
 import type { DirectiveFormatter } from "../directive";
+import { isSendEnter, type SendMode } from "../send-key";
 import { DirectiveNode } from "./directive-node";
 import {
 	$caretOffset,
@@ -72,7 +73,9 @@ export interface ComposerEditableProps {
 	/** Writes and reads chips (slash commands, mentions) in the composer's text. */
 	readonly formatter: DirectiveFormatter;
 	readonly placeholder: string;
-	/** A plain Enter (no menu open): send, queue, or whatever the composer makes of it. */
+	/** Which Enter key submits (`"enter"` or `"ctrlEnter"`). Defaults to `"enter"`. */
+	readonly submitMode?: SendMode | "none";
+	/** A send Enter (no menu open): send, queue, or whatever the composer makes of it. */
 	readonly onEnter: () => void;
 	/** Shift+Tab; returns whether it was used (the agent cycled). */
 	readonly onShiftTab: () => boolean;
@@ -92,6 +95,7 @@ export function ComposerEditable({
 	draft,
 	formatter,
 	placeholder,
+	submitMode = "enter",
 	onEnter,
 	onShiftTab,
 	style,
@@ -113,7 +117,7 @@ export function ComposerEditable({
 			/>
 			<HistoryPlugin delay={1000} />
 			<DraftSyncPlugin draft={draft} formatter={formatter} />
-			<ComposerKeysPlugin onEnter={onEnter} onShiftTab={onShiftTab} />
+			<ComposerKeysPlugin submitMode={submitMode} onEnter={onEnter} onShiftTab={onShiftTab} />
 			<AttachmentPastePlugin draft={draft} />
 		</div>
 	);
@@ -200,22 +204,24 @@ function DraftSyncPlugin({
  * open menus' priority (`ComposerTypeahead`), so a menu takes them first.
  */
 function ComposerKeysPlugin({
+	submitMode,
 	onEnter,
 	onShiftTab,
 }: {
+	submitMode: SendMode | "none";
 	onEnter: () => void;
 	onShiftTab: () => boolean;
 }) {
 	const [editor] = useLexicalComposerContext();
-	const latest = useLatestRef({ onEnter, onShiftTab });
+	const latest = useLatestRef({ submitMode, onEnter, onShiftTab });
 	useEffect(
 		() =>
 			mergeRegister(
 				editor.registerCommand(
 					KEY_ENTER_COMMAND,
 					(event) => {
-						if (!event || event.shiftKey || event.ctrlKey || event.metaKey) return false;
-						if (event.isComposing || event.keyCode === 229) return false;
+						if (!event || event.keyCode === 229) return false;
+						if (!isSendEnter(event, latest.current.submitMode)) return false;
 						event.preventDefault();
 						latest.current.onEnter();
 						return true;

@@ -8,6 +8,7 @@ import { activateLayouts } from "./layouts";
 import { activateList } from "./list";
 import { activateNotifications } from "./notifications";
 import { activatePanes } from "./panes";
+import { activateResourceActions } from "./resource-actions";
 import { activateViews } from "./views";
 import { activateWindow } from "./window";
 import { activateWorkspaces } from "./workspaces";
@@ -19,16 +20,20 @@ import { activateWorkspaces } from "./workspaces";
  */
 export const workSessionsWebEntry = definePlugin({
 	activate(sdk) {
-		activateWindow(sdk);
+		const windowCtx = activateWindow(sdk);
+		const windowSdk = windowCtx
+			? { ...sdk, domainObjects: { ...sdk.domainObjects, ...windowCtx.domainObjects } }
+			: sdk;
 		activateCanvas(sdk);
-		activatePanes(sdk);
+		activatePanes(windowSdk);
 		activateLayouts(sdk);
 		activateViews(sdk);
-		activateAttention(sdk);
-		activateList(sdk);
+		activateAttention(windowSdk);
+		activateList(windowSdk);
 		activateHome(sdk);
-		activateNotifications(sdk);
+		activateNotifications(windowSdk);
 		activateAppNavigation(sdk);
-		activateWorkspaces(sdk);
+		activateWorkspaces(windowSdk);
+		activateResourceActions(sdk);
 	},
 });

@@ -3,7 +3,21 @@ import { KiloGatewayRpc } from "@kilocode/schema/kilocode/gateway";
 
 import type { KiloProfile, ServerConnection } from "../../contracts";
 import { callLocationRpc, createServerClient, locationPluginsReady } from "../agent/server-client";
-import type { KiloAccountClient } from "./account-service";
+import { errorMessage, KiloUnauthorizedError, type KiloAccountClient } from "./account-service";
+
+/** The HTTP status attached to a failed request (`status` or `cause.status`). */
+function statusOf(error: unknown): number | undefined {
+	if (typeof error === "object" && error !== null && "status" in error) {
+		const status = (error as { status?: unknown }).status;
+		if (typeof status === "number") return status;
+	}
+	const cause = error instanceof Error ? error.cause : undefined;
+	const status =
+		typeof cause === "object" && cause !== null
+			? (cause as { status?: unknown }).status
+			: undefined;
+	return typeof status === "number" ? status : undefined;
+}
 
 /** Kilo v2's integration for Kilo's own gateway, and its device sign-in method. */
 export const KILO_INTEGRATION_ID = "kilo";
@@ -52,8 +66,16 @@ export function createKiloAccountClient(
 		authStatus: () => read(() => gateway.authStatus({}, location)),
 		async profile(): Promise<KiloProfile> {
 			// Balance and Kilo Pass are extras: an account without them still has a profile.
-			const [profile, balance, kiloPass] = await Promise.all([
-				read(() => gateway.profile({}, location)),
+			let profile;
+			try {
+				profile = await read(() => gateway.profile({}, location));
+			} catch (error) {
+				if (statusOf(error) === 401) {
+					throw new KiloUnauthorizedError(errorMessage(error, "Unauthorized"));
+				}
+				throw error;
+			}
+			const [balance, kiloPass] = await Promise.all([
 				read(() => gateway.balance({}, location)).catch(() => null),
 				read(() => gateway.kiloPass({}, location)).catch(() => null),
 			]);
@@ -78,10 +100,11 @@ export function createKiloAccountClient(
 			return {
 				url: attempt.url,
 				...(attempt.instructions ? { instructions: attempt.instructions } : {}),
+				...(attempt.attemptID ? { attemptID: attempt.attemptID } : {}),
 			};
 		},
-		async callback(signal) {
-			const id = attemptId;
+		async callback(signal, explicitAttemptId) {
+			const id = explicitAttemptId ?? attemptId;
 			if (!id) throw new Error("No sign-in is in progress.");
 			const attempt = { integrationID: KILO_INTEGRATION_ID, attemptID: id, ...location };
 			const cancel = () => void server.integration.oauth.cancel(attempt).catch(() => undefined);
@@ -104,6 +127,14 @@ export function createKiloAccountClient(
 				signal.removeEventListener("abort", cancel);
 				if (attemptId === id) attemptId = undefined;
 			}
+		},
+		async cancel(id) {
+			if (attemptId === id) attemptId = undefined;
+			await server.integration.oauth.cancel({
+				integrationID: KILO_INTEGRATION_ID,
+				attemptID: id,
+				...location,
+			});
 		},
 		async signOut() {
 			const credentials = await server.credential.list();

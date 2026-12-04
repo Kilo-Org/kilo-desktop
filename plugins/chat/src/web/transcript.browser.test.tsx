@@ -2,8 +2,9 @@ import type { SessionMessageAssistant, SessionMessageInfo } from "@kilocode/clie
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
-import type { PluginEntry } from "@kilo-desktop/kernel";
+import { type PluginEntry } from "@kilo-desktop/kernel";
 import type { ModelsState } from "@kilo-desktop/plugin-core/contracts";
+import { toast } from "@kilo-desktop/ui/components/sonner";
 
 import {
 	chatPaneObject,
@@ -26,6 +27,9 @@ import { expectPresent } from "../test/transcript";
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
+	// Sonner's toasts are global: left up, they would show in the next test.
+	toast.dismiss();
 });
 
 const QUESTION = "What does login do?";
@@ -244,6 +248,35 @@ describe("a Kilo Gateway model refused while signed out", () => {
 		});
 
 		await page.getByTestId("kilo-message-error-signin").click();
+
+		await vi.waitFor(() => expect(host.signIn).toHaveBeenCalled());
+	});
+
+	it("says so, and offers to connect, when the turn failed before any reply", async () => {
+		// Started with a refused sign-in, Kilo can't list its models, so it refuses the turn
+		// before replying: the chat's error is all there is.
+		const server = new FakeKilo2Server();
+		server.addChat(session("ses_a", { title: "Chat" }), [userMessage(QUESTION, { id: "msg_1" })]);
+		const lastError = {
+			name: "ProviderModelNotFoundError",
+			message:
+				"Model not found: kilo/auto. Failed to load the Kilo model catalog (HTTP 401). Check your connection and credentials.",
+		};
+		const host = await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_a") }),
+			chats: [
+				chatSummary("ses_a", {
+					activity: { status: "idle", lastError, pendingPermissionIds: [], pendingQuestionIds: [] },
+				}),
+			],
+			identity: SIGNED_OUT,
+			models: KILO_AUTO_ONLY,
+		});
+
+		const card = page.getByTestId("chat-message-error");
+		await expect.element(card.getByText("You've been signed out of Kilo")).toBeVisible();
+		await card.getByTestId("kilo-message-error-signin").click();
 
 		await vi.waitFor(() => expect(host.signIn).toHaveBeenCalled());
 	});

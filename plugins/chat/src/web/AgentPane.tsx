@@ -371,8 +371,9 @@ const isWorking = (status: string | undefined) => status === "busy" || status ==
 
 /**
  * A chat's thread (`ChatThreadController`) and the providers its transcript
- * and composer read, around `children`. Registered with the window's
- * composer domain while it belongs to a work session.
+ * and composer read, around `children`. Keeps its unsent draft with the
+ * window's composer domain, and registers the pane for focus/insert while it
+ * belongs to a work session.
  */
 export function ChatThread({
 	composer,
@@ -449,15 +450,13 @@ export function ChatThread({
 											commandNames.current = names;
 										}}
 									/>
-									{composer.workSessionId ? (
-										<ComposerRegistration
-											thread={thread}
-											focus={focus}
-											workSessionId={composer.workSessionId}
-											paneId={paneId}
-											focusRoot={focusRoot}
-										/>
-									) : null}
+									<ComposerRegistration
+										thread={thread}
+										focus={focus}
+										workSessionId={composer.workSessionId}
+										paneId={paneId}
+										focusRoot={focusRoot}
+									/>
 									<FollowPlanApproval />
 									<ThreadPaneOpeners>
 										<TranscriptProviders
@@ -508,8 +507,9 @@ function CommandNames({
 }
 
 /**
- * Registers the pane's composer with the window's composer domain and keeps
- * its unsent text there as it changes (emptied by a send).
+ * Registers the composer with the window's composer domain and keeps its
+ * draft (for a work session pane, or for the New Session page when
+ * `workSessionId` is null).
  */
 function ComposerRegistration({
 	thread,
@@ -520,7 +520,7 @@ function ComposerRegistration({
 }: {
 	thread: ChatThreadController;
 	focus: ComposerFocus;
-	workSessionId: string;
+	workSessionId: string | null;
 	paneId: string;
 	focusRoot: () => void;
 }) {
@@ -538,7 +538,7 @@ function ComposerRegistration({
 			getText: () => composer.getSnapshot().text,
 			setText: (next) => composer.setText(next),
 		});
-		const stopSent = composer.onSent(() => focus.reportDraft(workSessionId, paneId, ""));
+		const stopSent = composer.onSent(() => focus.clearDraft(workSessionId, paneId));
 		return () => {
 			stopSent();
 			unregister();

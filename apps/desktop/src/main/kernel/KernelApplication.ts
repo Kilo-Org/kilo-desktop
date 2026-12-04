@@ -437,6 +437,7 @@ export class KernelApplication {
 				showLogs: () => this.#shell.showItemInFolder(getLogFilePath()),
 				logFilePath: () => getLogFilePath(),
 			},
+			trash: { moveToTrash: (filePath) => this.#shell.trashItem(filePath) },
 			notifications: {
 				show: (input) => notifications.show({ ...input, type: "info" }),
 				setBadge: (count) => notifications.setBadge(count),

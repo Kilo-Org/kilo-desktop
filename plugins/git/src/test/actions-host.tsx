@@ -65,6 +65,7 @@ export function actionCollaborators() {
 				methods: {
 					focus: unused,
 					insert: (input) => void inserted.push(input),
+					insertMention: unused,
 					startChat: unused,
 				},
 			}));

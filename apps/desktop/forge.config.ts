@@ -473,6 +473,8 @@ const config: ForgeConfig = {
 			if (platform !== "win32") return;
 			const locateDll = createVisualStudioRedistLocator();
 			for (const outputPath of outputPaths) {
+				// Each output copies into its own folder, but one at a time keeps failures readable.
+				// react-doctor-disable-next-line react-doctor/async-await-in-loop
 				await bundleVcRuntime(outputPath, locateDll);
 			}
 		},
@@ -481,6 +483,8 @@ const config: ForgeConfig = {
 			for (const result of makeResults) {
 				for (const artifact of result.artifacts) {
 					if (artifact.toLowerCase().endsWith(".exe")) {
+						// The signing service takes one file at a time.
+						// react-doctor-disable-next-line react-doctor/async-await-in-loop
 						await signWindowsFile(artifact);
 					}
 				}

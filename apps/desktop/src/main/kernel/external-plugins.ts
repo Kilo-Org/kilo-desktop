@@ -39,7 +39,7 @@ import { readPluginArchive } from "./external-plugin-archive.js";
  * `<userData>/local-plugins/<folder>/` into the packaged app (not `plugins/`,
  * which holds every plugin's data).
  *
- * Trust model (decision 79 in docs/plugin-architecture.md): a local plugin
+ * Trust model (decision 83 in docs/plugin-architecture.md): a local plugin
  * runs with the app's privileges — its main entry in Electron main, its web
  * entry in every window's realm — exactly like a bundled plugin. Nothing
  * sandboxes it, so what keeps a stranger's code out is consent:

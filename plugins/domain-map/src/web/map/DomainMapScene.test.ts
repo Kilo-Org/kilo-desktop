@@ -7,11 +7,17 @@ const base = {
 	selected: false,
 	showUses: true,
 	showCopies: true,
+	showFeeds: true,
 	onlyActive: false,
 	litStrength: 0,
 } as const;
 
 describe("linkOpacity", () => {
+	it("hides contribution lines unless showFeeds is on", () => {
+		expect(linkOpacity({ ...base, kind: "feed", showFeeds: false })).toBe(0);
+		expect(linkOpacity({ ...base, kind: "feed", showFeeds: true })).toBeGreaterThan(0);
+	});
+
 	it("temporarily shows a hidden mirror line while traffic travels it", () => {
 		expect(linkOpacity({ ...base, kind: "mirror", showCopies: false, litStrength: 0 })).toBe(0);
 		expect(linkOpacity({ ...base, kind: "mirror", showCopies: false, litStrength: 1 })).toBeCloseTo(

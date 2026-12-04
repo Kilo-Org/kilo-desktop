@@ -40,6 +40,10 @@ import {
 	type ActivityPart,
 	type ActivitySegment,
 } from "./tool-categories";
+import {
+	resolveToolCallStatus,
+	type VisibleInteractionPrompts,
+} from "../interactions/pending-interactions";
 import { usePendingInteractions } from "../interactions/PendingInteractionsContext";
 import { ReasoningText } from "../thread/reasoning";
 import { getGroupDiffStats } from "./tool-diff-stats";
@@ -484,11 +488,12 @@ function useActivityGroupSummary(group: GroupLike) {
 	const messageId = useAuiState((s) => s.message.id);
 	const messageRequiresAction = useAuiState((s) => s.message.status?.type === "requires-action");
 	const opencodeParts = useOpenCodeParts();
-	const { questions, permissions } = usePendingInteractions();
+	const interactions = usePendingInteractions();
+	const { questions, permissions } = interactions;
 	return {
 		parts,
 		opencodeParts,
-		summary: summarizeActivity(parts, group.indices),
+		summary: summarizeActivity(parts, group.indices, interactions),
 		hasPendingAsk: ownsPendingAsk(parts, group.indices, questions, messageRequiresAction),
 		hasPendingPermission: ownsPendingPermission(
 			parts,
@@ -749,13 +754,9 @@ function useActivitySegment(group: GroupLike, kind: ActivityKind) {
 	const messageId = useAuiState((s) => s.message.id);
 	const messageRequiresAction = useAuiState((s) => s.message.status?.type === "requires-action");
 	const opencodeParts = useOpenCodeParts();
-	const { questions, permissions } = usePendingInteractions();
-	const segment = activitySegment(
-		parts,
-		group.indices,
-		kind,
-		questions.length + permissions.length > 0,
-	);
+	const interactions = usePendingInteractions();
+	const { questions, permissions } = interactions;
+	const segment = activitySegment(parts, group.indices, kind, interactions);
 	return {
 		parts,
 		segment,
@@ -779,7 +780,7 @@ function activitySegment(
 	parts: readonly ActivityPart[],
 	groupIndices: readonly number[],
 	kind: ActivityKind,
-	promptShowing: boolean,
+	interactions: VisibleInteractionPrompts,
 ): ActivitySegment {
 	const indices = groupIndices.filter((index) => {
 		const part = parts[index];
@@ -788,15 +789,13 @@ function activitySegment(
 	let running = false;
 	let requiresAction = false;
 	for (const index of indices) {
-		const status = parts[index]?.status;
+		const part = parts[index];
+		// "requires-action" with no visible prompt for this tool is either a
+		// request auto-approve is answering or a sibling running in parallel:
+		// treating it as waiting would swap its row for an open disclosure.
+		const status = resolveToolCallStatus(part?.status, part?.toolCallId, interactions);
 		if (status?.type === "running") running = true;
-		// "requires-action" with no prompt showing is a request auto-approve is
-		// answering: the tool is still running, and treating it as waiting would
-		// swap its row for an open disclosure until the answer lands.
-		if (status?.type === "requires-action") {
-			if (promptShowing) requiresAction = true;
-			else running = true;
-		}
+		if (status?.type === "requires-action") requiresAction = true;
 	}
 	return { kind, indices, running, requiresAction };
 }

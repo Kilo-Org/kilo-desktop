@@ -144,3 +144,43 @@ export function subagentOriginOf(
 	}
 	return { title: interactions.subagentTitles.get(sessionId) };
 }
+
+export type VisibleInteractionPrompts = Pick<PendingInteractions, "permissions" | "questions">;
+
+const RUNNING_STATUS = { type: "running" } as const;
+
+/**
+ * Whether a tool call owns a pending prompt that is actually shown to the user.
+ *
+ * `@assistant-ui/react-opencode` marks the whole assistant message
+ * `"requires-action"` while any permission or question is pending, and
+ * `@assistant-ui/core` copies that status onto every in-flight tool call in the
+ * message. That includes both auto-approved permissions (hidden while main
+ * answers them) and sibling parallel tools that are still running normally.
+ */
+export function toolHasVisiblePrompt(
+	toolCallId: string | undefined,
+	interactions: VisibleInteractionPrompts,
+): boolean {
+	const { permissions, questions } = interactions;
+	if (permissions.length === 0 && questions.length === 0) return false;
+	if (!toolCallId) return true;
+	return (
+		permissions.some((request) => !request.tool?.callID || request.tool.callID === toolCallId) ||
+		questions.some((request) => !request.tool?.callID || request.tool.callID === toolCallId)
+	);
+}
+
+/**
+ * Normalizes a tool call's projected status against the prompts actually shown
+ * to the user. When `interactions` is `null` (rendered outside a chat
+ * transcript's `PendingInteractionsProvider`), the raw status is preserved.
+ */
+export function resolveToolCallStatus<T extends { readonly type: string } | undefined>(
+	status: T,
+	toolCallId: string | undefined,
+	interactions: VisibleInteractionPrompts | null,
+): T | { readonly type: "running" } {
+	if (status?.type !== "requires-action" || interactions === null) return status;
+	return toolHasVisiblePrompt(toolCallId, interactions) ? status : RUNNING_STATUS;
+}

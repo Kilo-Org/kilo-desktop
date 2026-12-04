@@ -8,6 +8,8 @@ import {
 } from "@kilo-desktop/ui/components/collapsible";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
+import { resolveToolCallStatus } from "../interactions/pending-interactions";
+import { useOptionalPendingInteractions } from "../interactions/PendingInteractionsContext";
 import {
 	useActivitySubgroup,
 	useKeepActivitySubgroupOpen,
@@ -35,8 +37,9 @@ export const VerbObjectLabel = ({
 	shimmerVerb?: boolean;
 }) => {
 	const isRunning = status?.type === "running";
+	const isInFlight = isRunning || status?.type === "requires-action";
 	const isCancelled = isCancelledToolStatus(status);
-	const verb = isRunning ? liveVerb : doneVerb;
+	const verb = isInFlight ? liveVerb : doneVerb;
 
 	return (
 		<span
@@ -62,6 +65,7 @@ export const SoloAwareLabelRow = ({
 	doneVerb,
 	object,
 	status,
+	toolCallId,
 	trailing,
 }: {
 	kind: ActivitySubgroupContextValue["kind"];
@@ -69,15 +73,23 @@ export const SoloAwareLabelRow = ({
 	doneVerb: string;
 	object?: string | undefined;
 	status?: ToolCallStatusLike;
+	toolCallId?: string | undefined;
 	trailing?: ReactNode;
 }) => {
+	const interactions = useOptionalPendingInteractions();
+	const effectiveStatus = resolveToolCallStatus(status, toolCallId, interactions);
 	const solo = useSoloInSubgroup(kind);
 	if (solo) return null;
 
 	return (
 		<div className="text-muted-foreground flex items-center gap-2 py-0.5 text-sm">
-			<ToolStatusIcon status={status} />
-			<VerbObjectLabel liveVerb={liveVerb} doneVerb={doneVerb} object={object} status={status} />
+			<ToolStatusIcon status={effectiveStatus} />
+			<VerbObjectLabel
+				liveVerb={liveVerb}
+				doneVerb={doneVerb}
+				object={object}
+				status={effectiveStatus}
+			/>
 			{trailing}
 		</div>
 	);
@@ -90,6 +102,7 @@ export const ToolActivityRow = ({
 	doneVerb,
 	object,
 	status,
+	toolCallId,
 	onClick,
 	ariaLabel,
 	trailing,
@@ -100,24 +113,27 @@ export const ToolActivityRow = ({
 	doneVerb: string;
 	object?: string | undefined;
 	status?: ToolCallStatusLike;
+	toolCallId?: string | undefined;
 	onClick?: (() => void) | undefined;
 	ariaLabel?: string | undefined;
 	trailing?: ReactNode;
 	shimmerVerb?: boolean;
 	connector?: boolean;
 }) => {
+	const interactions = useOptionalPendingInteractions();
+	const effectiveStatus = resolveToolCallStatus(status, toolCallId, interactions);
 	const label = (
 		<VerbObjectLabel
 			liveVerb={liveVerb}
 			doneVerb={doneVerb}
 			object={object}
-			status={status}
+			status={effectiveStatus}
 			shimmerVerb={shimmerVerb}
 		/>
 	);
 	const content = (
 		<>
-			<ToolStatusIcon status={status} />
+			<ToolStatusIcon status={effectiveStatus} />
 			{label}
 			{connector ? (
 				<span className="border-muted-foreground/20 mt-0.5 min-w-4 flex-1 self-center border-b-[0.5px]" />
@@ -161,6 +177,7 @@ export const SoloAwareExpandableRow = ({
 	disclosureId,
 	forceRow = false,
 	hideSoloWithoutDetail = false,
+	toolCallId,
 }: {
 	kind: ActivitySubgroupContextValue["kind"];
 	liveVerb: string;
@@ -176,7 +193,11 @@ export const SoloAwareExpandableRow = ({
 	forceRow?: boolean;
 	/** Hide a redundant solo label when the subgroup header already describes it. */
 	hideSoloWithoutDetail?: boolean;
+	/** Tool call id used to match visible pending prompts against this row. */
+	toolCallId?: string | undefined;
 }) => {
+	const interactions = useOptionalPendingInteractions();
+	const effectiveStatus = resolveToolCallStatus(status, toolCallId ?? disclosureId, interactions);
 	const [persistedOpen, setPersistedOpen] = useManualDisclosure(`tool:${disclosureId}`);
 	const keepActivitySubgroupOpen = useKeepActivitySubgroupOpen();
 	const [localOpen, setLocalOpen] = useState(false);
@@ -191,7 +212,12 @@ export const SoloAwareExpandableRow = ({
 	const solo = useSoloInSubgroup(kind) && !forceRow;
 
 	const label = (
-		<VerbObjectLabel liveVerb={liveVerb} doneVerb={doneVerb} object={object} status={status} />
+		<VerbObjectLabel
+			liveVerb={liveVerb}
+			doneVerb={doneVerb}
+			object={object}
+			status={effectiveStatus}
+		/>
 	);
 
 	if (solo) {
@@ -199,13 +225,17 @@ export const SoloAwareExpandableRow = ({
 			if (hideSoloWithoutDetail) return null;
 			return (
 				<div className="text-muted-foreground flex items-center gap-2 py-0.5 text-sm">
-					<ToolStatusIcon status={status} completeIcon={completeIcon} />
+					<ToolStatusIcon status={effectiveStatus} completeIcon={completeIcon} />
 					{label}
 					{trailing}
 				</div>
 			);
 		}
-		return <div className={cn("py-0.5", status?.type === "running" && "opacity-90")}>{detail}</div>;
+		return (
+			<div className={cn("py-0.5", effectiveStatus?.type === "running" && "opacity-90")}>
+				{detail}
+			</div>
+		);
 	}
 
 	return (
@@ -215,7 +245,7 @@ export const SoloAwareExpandableRow = ({
 				className="group text-muted-foreground hover:text-foreground flex w-full items-center gap-2 py-0.5 text-sm transition-colors"
 			>
 				<ToolStatusIcon
-					status={status}
+					status={effectiveStatus}
 					completeIcon={completeIcon ?? <CheckIcon className="size-3 shrink-0" />}
 				/>
 				{label}

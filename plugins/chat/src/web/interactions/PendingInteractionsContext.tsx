@@ -74,3 +74,10 @@ export function usePendingInteractions(): PendingInteractions {
 	const family = useContext(FamilyPendingInteractionsContext);
 	return scoped ?? family ?? EMPTY_PENDING_INTERACTIONS;
 }
+
+/** Like `usePendingInteractions`, returning `null` when no provider encloses the caller. */
+export function useOptionalPendingInteractions(): PendingInteractions | null {
+	const scoped = useContext(ScopedPendingInteractionsContext);
+	const family = useContext(FamilyPendingInteractionsContext);
+	return scoped ?? family;
+}

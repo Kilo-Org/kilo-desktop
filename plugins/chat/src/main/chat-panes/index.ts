@@ -4,9 +4,10 @@ import {
 	type DomainObjectHandle,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
-import { Chats, type ChatSummary } from "@kilo-desktop/plugin-core/contracts";
+import { Chats, SIGNED_IN_KEY, Tool, type ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 import {
 	Panes,
+	PERMISSION_AUTO_ANSWER_TIMEOUT_MS,
 	shownPaneIds,
 	WorkSessions,
 	type Pane,
@@ -16,12 +17,14 @@ import {
 
 import {
 	AGENT_PANE_KIND,
+	AutoApprove,
 	ChatPanes,
 	paneChatId,
 	chatPaneObject,
 	SUBAGENT_PANE_KIND,
 	subagentPaneChildChatId,
 } from "../../contracts";
+import { createHeldPanePermissions, willAutoAnswerRequest } from "./held-pane-permissions";
 
 type ChatsState = ReturnType<DomainObjectHandle<typeof Chats>["getState"]>;
 
@@ -31,9 +34,14 @@ export const adoptedAgentPaneId = (workSessionId: string): string => `agent:${wo
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Whether a chat or one of its descendants waits on the person. */
-function waitsOnPerson(chats: ChatsState["chats"], chatId: string): boolean {
+function waitsOnPerson(
+	chats: ChatsState["chats"],
+	chatId: string,
+	hiddenPermissionIds?: ReadonlySet<string>,
+): boolean {
 	const asking = (chat: ChatSummary) =>
-		chat.activity.pendingPermissionIds.length > 0 || chat.activity.pendingQuestionIds.length > 0;
+		chat.activity.pendingPermissionIds.some((id) => !hiddenPermissionIds?.has(id)) ||
+		chat.activity.pendingQuestionIds.length > 0;
 	const root = chats[chatId];
 	if (root && asking(root)) return true;
 	const descendants = new Set([chatId]);
@@ -51,11 +59,15 @@ function waitsOnPerson(chats: ChatsState["chats"], chatId: string): boolean {
 }
 
 /** The tab badge for a chat: waiting on the person, working, or nothing. */
-export function chatPaneStatus(chats: ChatsState | null, chatId: string | null): PaneStatus | null {
+export function chatPaneStatus(
+	chats: ChatsState | null,
+	chatId: string | null,
+	hiddenPermissionIds?: ReadonlySet<string>,
+): PaneStatus | null {
 	if (!chats?.ready || !chatId) return null;
 	const chat = chats.chats[chatId];
 	if (!chat) return null;
-	if (waitsOnPerson(chats.chats, chatId)) return "attention";
+	if (waitsOnPerson(chats.chats, chatId, hiddenPermissionIds)) return "attention";
 	return chat.activity.status === "idle" ? null : "busy";
 }
 
@@ -104,6 +116,39 @@ export function activateChatPanes(sdk: PluginSdk): void {
 			panes: ctx.domainObjects.get(Panes),
 			workSessions: ctx.domainObjects.get(WorkSessions),
 			chats: ctx.domainObjects.get(Chats),
+			autoApprove: ctx.domainObjects.get(AutoApprove),
+		});
+
+		const signInTools = () =>
+			new Set(
+				sdk.extensions
+					.list(Tool)
+					.filter((tool) => tool.metadata.requiresSignIn)
+					.map((tool) => tool.key),
+			);
+
+		const autoAnswerContext = () => ({
+			mode: handles().autoApprove?.getState().mode ?? ("manual" as const),
+			signedIn: sdk.context.get(SIGNED_IN_KEY) === true,
+			signInTools: signInTools(),
+		});
+
+		const heldPermissions = createHeldPanePermissions({
+			isAutoApproveActive: () => {
+				const context = autoAnswerContext();
+				return context.mode === "auto" || (!context.signedIn && context.signInTools.size > 0);
+			},
+			autoApproveHolding: () => handles().autoApprove?.getState().holding ?? [],
+			willAutoAnswer: async (chatId, permissionId) => {
+				const chats = handles().chats;
+				if (!chats) return false;
+				const requests = await chats.methods.permissionRequests({ id: chatId });
+				const request = requests.find((item) => item.id === permissionId);
+				if (!request) return true;
+				return willAutoAnswerRequest(request, autoAnswerContext());
+			},
+			revealAfterMs: PERMISSION_AUTO_ANSWER_TIMEOUT_MS,
+			onChange: () => syncPanes(),
 		});
 
 		function openAdoptedPanes(candidates: readonly WorkSession[]): void {
@@ -139,6 +184,7 @@ export function activateChatPanes(sdk: PluginSdk): void {
 			const { panes, chats } = handles();
 			if (!panes) return;
 			const chatsState = chats?.getState() ?? null;
+			const hiddenPermissions = heldPermissions.sync(chatsState?.ready ? chatsState.chats : {});
 			const windows = ctx.domainObjects.get(KernelWindows)?.getState() ?? null;
 			const chatsRead = chatsState?.ready === true;
 			for (const [workSessionId, record] of Object.entries(panes.getState().byWorkSession)) {
@@ -148,7 +194,7 @@ export function activateChatPanes(sdk: PluginSdk): void {
 					if (chatId === undefined) continue;
 					const listed = chatsRead && chatId !== null && chatId in chatsState.chats;
 					const status = withUnread(
-						chatPaneStatus(chatsState, chatId),
+						chatPaneStatus(chatsState, chatId, hiddenPermissions),
 						pane.status ?? null,
 						shown.has(pane.id),
 						listed,
@@ -206,7 +252,11 @@ export function activateChatPanes(sdk: PluginSdk): void {
 					return [workSessions.on("created", ({ workSession }) => openAdoptedPanes([workSession]))];
 				});
 				follow(Chats, () => []);
+				follow(AutoApprove, () => []);
 				follow(KernelWindows, () => []);
+			},
+			stop() {
+				heldPermissions.dispose();
 			},
 		};
 	});

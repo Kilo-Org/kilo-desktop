@@ -845,4 +845,169 @@ describe("Activity group settling", () => {
 		expect(getByRole("button", { name: "2 tools used" })).toBeDefined();
 		expect(queryByRole("button", { name: "Ran pnpm test" })).toBeNull();
 	});
+
+	it("does not flash Searching the codebase or drop the disclosure when a fast search joins a settled subgroup", async () => {
+		const search1 = toolPart("s-1", "glob", { pattern: "*.ts" });
+		const search2 = toolPart("s-2", "grep", { pattern: "alpha" });
+		const search3Running = {
+			...toolPart("s-3", "grep", { pattern: "beta" }),
+			status: { type: "running" as const },
+		};
+		const search3Done = { ...search3Running, status: { type: "complete" as const } };
+		const renderSearches = (parts: ToolCallMessagePartProps[]) => {
+			runtime.message.parts = parts;
+			const indices = parts.map((_, index) => index);
+			return (
+				<ActivityGroup group={{ indices }}>
+					<ActivitySubgroup group={{ indices }} kind="searching">
+						{parts.map((part) => (
+							<ToolCallFallback key={part.toolCallId} {...part} />
+						))}
+					</ActivitySubgroup>
+				</ActivityGroup>
+			);
+		};
+
+		runtime.message.status = { type: "running" };
+		const { baseElement, getByRole, rerender } = await mount(renderSearches([search1, search2]), {
+			fakeTimers: true,
+		});
+		expect(getByRole("button", { name: "2 searches" })).toBeDefined();
+
+		// A 3rd search starts and completes quickly (< 500ms): no flash to "Searching the codebase".
+		rerender(renderSearches([search1, search2, search3Running]));
+		expect(getByRole("button", { name: "2 searches" })).toBeDefined();
+		expect(baseElement.textContent).not.toContain("Searching");
+
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(100);
+		});
+		expect(baseElement.textContent).not.toContain("Searching");
+
+		rerender(renderSearches([search1, search2, search3Done]));
+		expect(getByRole("button", { name: "3 searches" })).toBeDefined();
+		expect(baseElement.textContent).not.toContain("Searching");
+	});
+
+	it("switches a settled subgroup to its live label if a newly added item runs past the grace period", async () => {
+		const search1 = toolPart("s-1", "glob", { pattern: "*.ts" });
+		const search2 = toolPart("s-2", "grep", { pattern: "alpha" });
+		const search3Running = {
+			...toolPart("s-3", "grep", { pattern: "beta" }),
+			status: { type: "running" as const },
+		};
+		const renderSearches = (parts: ToolCallMessagePartProps[]) => {
+			runtime.message.parts = parts;
+			const indices = parts.map((_, index) => index);
+			return (
+				<ActivityGroup group={{ indices }}>
+					<ActivitySubgroup group={{ indices }} kind="searching">
+						{parts.map((part) => (
+							<ToolCallFallback key={part.toolCallId} {...part} />
+						))}
+					</ActivitySubgroup>
+				</ActivityGroup>
+			);
+		};
+
+		runtime.message.status = { type: "running" };
+		const { baseElement, getByRole, rerender } = await mount(renderSearches([search1, search2]), {
+			fakeTimers: true,
+		});
+		expect(getByRole("button", { name: "2 searches" })).toBeDefined();
+
+		rerender(renderSearches([search1, search2, search3Running]));
+		expect(getByRole("button", { name: "2 searches" })).toBeDefined();
+		expect(baseElement.textContent).not.toContain("Searching");
+
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(500);
+		});
+		expect(baseElement.textContent).toContain("Searching");
+		expect(baseElement.textContent).toContain("the codebase");
+	});
+
+	it("does not flash Searching the codebase in a multi-segment group when a fast search joins the settling segment, but enters live immediately for a new segment", async () => {
+		const edit1 = toolPart("e-1", "edit", { file_path: "/src/a.ts" });
+		const search1Running = {
+			...toolPart("s-1", "glob", { pattern: "*.ts" }),
+			status: { type: "running" as const },
+		};
+		const search1Done = { ...search1Running, status: { type: "complete" as const } };
+		const search2Running = {
+			...toolPart("s-2", "grep", { pattern: "alpha" }),
+			status: { type: "running" as const },
+		};
+		const search2Done = { ...search2Running, status: { type: "complete" as const } };
+		const readRunning = {
+			...readPart("r-1", "/src/a.ts"),
+			status: { type: "running" as const },
+		};
+		const renderMulti = (
+			searches: ToolCallMessagePartProps[],
+			extraRead?: ToolCallMessagePartProps,
+		) => {
+			const parts = extraRead ? [edit1, ...searches, extraRead] : [edit1, ...searches];
+			runtime.message.parts = parts;
+			const searchIndices = searches.map((_, index) => index + 1);
+			return (
+				<ActivityGroup group={{ indices: parts.map((_, index) => index) }}>
+					<ActivitySubgroup group={{ indices: [0] }} kind="editing">
+						<ToolCallFallback {...edit1} />
+					</ActivitySubgroup>
+					<ActivitySubgroup group={{ indices: searchIndices }} kind="searching">
+						{searches.map((part) => (
+							<ToolCallFallback key={part.toolCallId} {...part} />
+						))}
+					</ActivitySubgroup>
+					{extraRead ? (
+						<ActivitySubgroup group={{ indices: [parts.length - 1] }} kind="reading">
+							<ReadActivity {...extraRead} />
+						</ActivitySubgroup>
+					) : null}
+				</ActivityGroup>
+			);
+		};
+
+		runtime.message.status = { type: "running" };
+		const { baseElement, getByRole, rerender } = await mount(renderMulti([search1Running]), {
+			fakeTimers: true,
+		});
+		// Brand-new segment enters live immediately.
+		expect(getByRole("button", { name: "Searching the codebase" })).toBeDefined();
+
+		rerender(renderMulti([search1Done]));
+		expect(getByRole("button", { name: "1 search" })).toBeDefined();
+
+		// 2nd search joins the settling segment: stays on "1 search" instead of flashing.
+		rerender(renderMulti([search1Done, search2Running]));
+		expect(getByRole("button", { name: "1 search" })).toBeDefined();
+		expect(baseElement.textContent).not.toContain("Searching");
+
+		rerender(renderMulti([search1Done, search2Done]));
+		expect(getByRole("button", { name: "2 searches" })).toBeDefined();
+
+		// Even after the 1600ms settling hold expires (LLM thinking >1.6s between steps),
+		// a fast 3rd search in the same segment still does not flash "Searching the codebase".
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(1600);
+		});
+		expect(getByRole("button", { name: "3 tools used" })).toBeDefined();
+
+		const search3Running = {
+			...toolPart("s-3", "grep", { pattern: "beta" }),
+			status: { type: "running" as const },
+		};
+		const search3Done = { ...search3Running, status: { type: "complete" as const } };
+		rerender(renderMulti([search1Done, search2Done, search3Running]));
+		expect(getByRole("button", { name: "3 tools used" })).toBeDefined();
+		expect(baseElement.textContent).not.toContain("Searching");
+
+		rerender(renderMulti([search1Done, search2Done, search3Done]));
+		expect(getByRole("button", { name: "3 searches" })).toBeDefined();
+
+		// A new segment (reading) enters live immediately with no delay.
+		rerender(renderMulti([search1Done, search2Done, search3Done], readRunning));
+		expect(getByRole("button", { name: "Reading a.ts" })).toBeDefined();
+	});
 });

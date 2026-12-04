@@ -127,6 +127,7 @@ const messageStepIds = (
 };
 
 const AUTO_COLLAPSE_DELAY = 1600;
+const LIVE_REENTRY_DELAY = 500;
 const GROUP_ANIMATION_DURATION = 200;
 export const SUBGROUP_ANIMATION_DURATION = 200;
 const MAX_VISIBLE_ICONS = 5;
@@ -277,6 +278,67 @@ export const useDelayedActivityOpen = (active: boolean, enabled: boolean): boole
 	return enabled && (active || heldOpen);
 };
 
+type LiveReentryHoldMode = "segment" | "summary";
+
+interface LiveReentryState {
+	readonly key: string;
+	readonly mode: LiveReentryHoldMode;
+}
+
+/**
+ * Delays re-entering the live/running header state when an already-settled
+ * group receives another item. Fast tool calls (read, grep, glob, edit) finish
+ * within this window so the header advances cleanly (e.g. "2 searches" →
+ * "3 searches") instead of flashing "Searching the codebase" and dropping its
+ * disclosure chevron. Preserves whether the settled header was showing the
+ * segment label or the collapsed "N tools used" summary so returning from the
+ * summary doesn't flash the prior segment count before the new one lands.
+ */
+function useDeferredLiveReentry(
+	active: boolean,
+	segmentKey: string | null,
+	settledMode: LiveReentryHoldMode,
+	canDefer: boolean,
+	immediate: boolean,
+): { live: boolean; holdMode: LiveReentryHoldMode | null } {
+	const [settled, setSettled] = useState<LiveReentryState | null>(
+		!active && segmentKey !== null ? { key: segmentKey, mode: settledMode } : null,
+	);
+	const [holding, setHolding] = useState<LiveReentryState | null>(null);
+
+	if (!active) {
+		const nextSettled = segmentKey !== null ? { key: segmentKey, mode: settledMode } : null;
+		if (settled?.key !== nextSettled?.key || settled?.mode !== nextSettled?.mode) {
+			setSettled(nextSettled);
+		}
+		if (holding !== null) setHolding(null);
+	} else if (immediate || !canDefer) {
+		if (settled !== null) setSettled(null);
+		if (holding !== null) setHolding(null);
+	} else if (holding !== null && holding.key !== segmentKey) {
+		setHolding(null);
+	} else if (settled !== null) {
+		setSettled(null);
+		if (settled.key === segmentKey && segmentKey !== null) {
+			setHolding(settled);
+		}
+	}
+
+	const holdingKey = holding?.key ?? null;
+	useEffect(() => {
+		if (holdingKey === null) return;
+		const timeout = setTimeout(() => {
+			setHolding(null);
+		}, LIVE_REENTRY_DELAY);
+		return () => clearTimeout(timeout);
+	}, [holdingKey]);
+
+	return {
+		live: active && holding === null,
+		holdMode: active ? (holding?.mode ?? null) : null,
+	};
+}
+
 const ActivityStreamContext = createContext(false);
 const ActivitySettlingSegmentContext = createContext<number | null>(null);
 const ActivityProgressIndexContext = createContext(-1);
@@ -396,13 +458,30 @@ export const useActivityGroupSpacing = (group: GroupLike): string | undefined =>
 interface LastActiveSegment {
 	readonly furthestIndex: number;
 	readonly start: number | null;
+	readonly kind: ActivityKind | null;
 	readonly shouldExpand: boolean;
 }
 
 const NO_ACTIVE_SEGMENT: LastActiveSegment = {
 	furthestIndex: -1,
 	start: null,
+	kind: null,
 	shouldExpand: false,
+};
+
+const isPartSettled = (part: ActivityPart | undefined): boolean => {
+	const statusType = part?.status?.type;
+	return statusType !== "running" && statusType !== "requires-action";
+};
+
+const completedSegment = (
+	parts: readonly ActivityPart[],
+	segment: ActivitySegment,
+): ActivitySegment => {
+	const indices = segment.indices.filter((index) => isPartSettled(parts[index]));
+	return indices.length > 0
+		? { ...segment, indices, running: false, requiresAction: false }
+		: segment;
 };
 
 const useOpenCodeParts = () =>
@@ -462,9 +541,15 @@ const ActivityGroupImpl: FC<PropsWithChildren<{ group: GroupLike }>> = ({ group,
 		if (
 			lastActive.furthestIndex !== activeCandidateIndex ||
 			lastActive.start !== start ||
+			lastActive.kind !== activeSegment.kind ||
 			lastActive.shouldExpand !== shouldExpand
 		) {
-			setLastActive({ furthestIndex: activeCandidateIndex, start, shouldExpand });
+			setLastActive({
+				furthestIndex: activeCandidateIndex,
+				start,
+				kind: activeSegment.kind,
+				shouldExpand,
+			});
 		}
 	}
 	// Only the activity group that owns the in-flight questionnaire should look
@@ -475,43 +560,65 @@ const ActivityGroupImpl: FC<PropsWithChildren<{ group: GroupLike }>> = ({ group,
 		activeSegment?.kind === "thinking" ||
 		(activeSegment?.indices.length ?? 0) > 1 ||
 		hasPendingPermission;
-	const automaticOpen = useDelayedActivityOpen(
-		streaming,
-		lastActive.shouldExpand && userOpen === null,
-	);
-	// Two holds with different gates: automaticOpen keeps an expanded segment's
-	// content visible, while settlingHold only keeps the finished segment's
-	// label on the trigger — so a single tool call, which never expanded,
-	// doesn't jump straight to the "N tools used" summary either.
-	const settlingHold = useDelayedActivityOpen(
-		streaming,
-		lastActive.start !== null && userOpen === null,
-	);
-	const open = userOpen ?? automaticOpen;
-	const spacing = useActivityGroupSpacing(group);
 
 	// One subgroup is already a collapsible (thinking, or a single tool kind).
 	// Wrapping it in "N tools used" would force a second expand for the same row.
 	const headless = summary.segments.length <= 1;
-	const preview = !headless && streaming && userOpen !== true;
+
+	const settlingHold = useDelayedActivityOpen(
+		streaming,
+		lastActive.start !== null && userOpen === null,
+	);
+	const activeSegmentKey = activeSegment
+		? `${activeSegment.kind}:${activeSegment.indices[0]}`
+		: null;
+	const lastActiveKey =
+		lastActive.start !== null && lastActive.kind !== null
+			? `${lastActive.kind}:${lastActive.start}`
+			: null;
+	const activeHasCompleted = activeSegment
+		? activeSegment.indices.some((index) => isPartSettled(parts[index]))
+		: false;
+	const { live: liveStreaming, holdMode: liveHoldMode } = useDeferredLiveReentry(
+		streaming,
+		activeSegmentKey ?? lastActiveKey,
+		settlingHold ? "segment" : "summary",
+		activeHasCompleted,
+		activeSegment?.kind === "thinking" ||
+			Boolean(activeSegment?.requiresAction) ||
+			hasPendingAsk ||
+			hasPendingPermission,
+	);
+	const preview = !headless && liveStreaming && userOpen !== true;
+
+	const compactSegmentStart = !headless && !preview && userOpen !== true ? lastActive.start : null;
+	const settlingSegmentStart =
+		settlingHold && liveHoldMode !== "summary" ? compactSegmentStart : null;
+	const settlingSegment =
+		settlingSegmentStart !== null
+			? summary.segments.find((segment) => segment.indices[0] === settlingSegmentStart)
+			: undefined;
+	const automaticOpen = lastActive.shouldExpand && settlingSegment !== undefined;
+	const open = userOpen ?? automaticOpen;
+	const spacing = useActivityGroupSpacing(group);
 
 	const activeLoading = Boolean(
 		activeSegment?.running ||
 		activeSegment?.requiresAction ||
 		(hasPendingAsk && activeSegment?.kind === "asking"),
 	);
-	const compactSegmentStart =
-		!headless && !streaming && userOpen !== true ? lastActive.start : null;
-	const settlingSegmentStart = settlingHold ? compactSegmentStart : null;
-	const settlingSegment =
-		settlingSegmentStart !== null
-			? summary.segments.find((segment) => segment.indices[0] === settlingSegmentStart)
-			: undefined;
 	const triggerLabel = settlingSegment
-		? getKindMeta(settlingSegment.kind).doneLabel(getSegmentStats(parts, settlingSegment))
+		? getKindMeta(settlingSegment.kind).doneLabel(
+				getSegmentStats(parts, completedSegment(parts, settlingSegment)),
+			)
 		: open
 			? "Show less"
-			: summary.label;
+			: liveHoldMode === "summary"
+				? summarizeActivity(
+						parts,
+						group.indices.filter((index) => isPartSettled(parts[index])),
+					).label
+				: summary.label;
 
 	// One element tree for every mode (headless, streaming preview, settled):
 	// a tool finishing flips the mode, and a different tree would remount the
@@ -742,33 +849,45 @@ const ActivitySubgroupImpl: FC<PropsWithChildren<{ group: GroupLike; kind: Activ
 
 	const streamCollapsed = useContext(ActivityStreamContext);
 
+	const completedCount = segment.indices.filter((index) => isPartSettled(parts[index])).length;
+	const { live: liveActive } = useDeferredLiveReentry(
+		statusActive,
+		completedCount > 0 ? kind : null,
+		"segment",
+		completedCount > 0,
+		kind === "thinking" || segment.requiresAction || hasPendingAsk || hasPendingPermission,
+	);
+	const displayRunning = liveActive && segment.running;
+	const displayStats =
+		statusActive && !liveActive ? getSegmentStats(parts, completedSegment(parts, segment)) : stats;
+
 	const meta = getKindMeta(kind);
 	const subgroupContext: ActivitySubgroupContextValue = { kind, size: segment.indices.length };
 
-	const active = statusActive;
+	const active = liveActive;
 	const soloPart = segment.indices.length === 1 ? parts[segment.indices[0]!] : undefined;
 	const runningTerminalHasCommand =
 		kind === "terminal" &&
-		segment.running &&
+		displayRunning &&
 		soloPart?.type === "tool-call" &&
 		typeof soloPart.args?.command === "string" &&
 		soloPart.args.command.trim().length > 0;
 
-	if (streamCollapsed && !active && !isSettlingSegment) return null;
+	if (streamCollapsed && !statusActive && !isSettlingSegment) return null;
 
 	// A single label-only activity is fully described by its header. Multiple
 	// items need a disclosure for their child list; asking is the exception
 	// because its questionnaire renders outside the activity group.
 	// While the stream row is collapsed, the parent ActivityGroup owns the icon.
 	const labelOnly =
-		(LABEL_ONLY_ACTIVITY_KINDS.has(kind) && (kind === "asking" || stats.count === 1)) ||
-		(kind !== "thinking" && segment.running && !runningTerminalHasCommand) ||
-		(stats.count === 1 &&
+		(LABEL_ONLY_ACTIVITY_KINDS.has(kind) && (kind === "asking" || displayStats.count === 1)) ||
+		(kind !== "thinking" && displayRunning && !runningTerminalHasCommand) ||
+		(displayStats.count === 1 &&
 			!runningTerminalHasCommand &&
 			soloRowHidesItself(kind, parts[segment.indices[0]!]));
 	if (labelOnly && streamCollapsed && segment.indices.length <= 1) return null;
 
-	const label = active ? meta.liveLabel(stats) : meta.doneLabel(stats);
+	const label = active ? meta.liveLabel(stats) : meta.doneLabel(displayStats);
 	const disclosure = !labelOnly && !streamCollapsed;
 	const contentOpen = streamCollapsed
 		? true
@@ -802,12 +921,12 @@ const ActivitySubgroupImpl: FC<PropsWithChildren<{ group: GroupLike; kind: Activ
 										label: meta.label,
 										className: meta.circleClassName,
 										colored: active || open,
-										loading: canBeActive && segment.running,
+										loading: canBeActive && displayRunning,
 									},
 								]}
 							/>
 							<span className="min-w-0 truncate font-medium">
-								<ActivityLabel label={label} shimmer={segment.running} />
+								<ActivityLabel label={label} shimmer={displayRunning} />
 							</span>
 							{diffStats ? <DiffCounts {...diffStats} /> : null}
 							<ActivityDisclosureIcon open={open} />

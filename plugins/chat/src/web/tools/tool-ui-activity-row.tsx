@@ -46,10 +46,7 @@ export const VerbObjectLabel = ({
 			)}
 		>
 			{shimmerVerb && isRunning ? (
-				<span className="relative shrink-0">
-					<span className="invisible">{verb}</span>
-					<span className="shimmer shimmer-color-foreground absolute inset-0">{verb}</span>
-				</span>
+				<span className="shimmer shimmer-color-foreground shrink-0">{verb}</span>
 			) : (
 				verb
 			)}

@@ -57,7 +57,8 @@ Desktop runs only on Kilo v2.
   `context` hook that gives the model the chat's per-prompt system text, which
   v2 prompts can't carry), and kilo.notebook's notebook tools (which keep
   their approvals asking through a `permission.evaluate` hook). Desktop's
-  `desktop` MCP server opts out of Code Mode, so its tools keep their names.
+  `desktop` MCP server uses Kilo's Code Mode: the model calls its tools from
+  scripts in Kilo's `execute` tool.
 - **Tests run on v2.** In-memory v2 fakes behind `@kilocode/client`
   (kilo.chat, kilo.marketplace), real-kilo2 integration tests with a stand-in
   Kilo API and model (`@kilo-desktop/plugin-core/testing`), and the packaged

@@ -29,7 +29,7 @@ import { useChatStore, useSessionMessages } from "../runtime/store/hooks";
 import type { PermissionReply } from "../runtime/store/types";
 import { ComposerShell } from "../thread/composer-shelf";
 import {
-	findPermissionToolArgs,
+	permissionToolArgs,
 	presentPermission,
 	toolKeyOf,
 	useDesktopTools,
@@ -136,9 +136,8 @@ export const KiloPermissionCard = ({
 	});
 
 	const permissionLabel = toolNameOf(request) ?? request.action;
-	// The request carries no arguments, so read them from the call it names.
 	const messages = useSessionMessages(request.sessionID);
-	const args = findPermissionToolArgs(messages, request.source);
+	const args = permissionToolArgs(request.metadata ?? {}, messages, request.source);
 	const renderers = usePermissionRenderers();
 	const tools = useDesktopTools();
 	const toolKey = toolKeyOf(tools, request.action);

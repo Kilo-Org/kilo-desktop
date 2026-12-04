@@ -131,8 +131,8 @@ v1 shapes any more.
   `commands`; `provider` → `providers`; `plugin` → `plugins` (strings or
   `{ package, options }`); `mcp.<id>` → `mcp.servers.<id>`.
 - Remote MCP entry (the `mcp.desktop` WebMCP relay):
-  `{ type: "remote", url, headers, oauth: false, codemode: false, disabled? }`
-  (no `enabled`). `codemode: false` keeps its tools out of v2's Code Mode
+  `{ type: "remote", url, headers, oauth: false, codemode: true, disabled? }`
+  (no `enabled`). `codemode: true` offers its tools through v2's Code Mode
   (step 14).
 - Reads: `kilocode.settings.read({ scope })` → `{ document }`;
   `config.get` returns per-document entries, not one merged object.
@@ -444,8 +444,12 @@ requirements, and where kilo.chat keeps each now (paths under
 
 MCP tools are named `<server>_<tool>`. v2's Code Mode (on by default for MCP
 servers, `opencode.mcp.codemode.defaults`) hides them behind one `execute`
-tool unless the server entry or tool sets `codemode: false`; Desktop sets it on
-`mcp.desktop` and on the notebook plugin's tools.
+tool unless the server entry or tool sets `codemode: false`. Desktop's
+`mcp.desktop` uses Code Mode (`tools.desktop.<tool>` inside `execute`); the
+notebook plugin's tools set `codemode: false`. Inside a script each call still
+runs `execute.before` / `execute.after` hooks and the permission check under
+its `desktop_<tool>` name, with a call id of its own; the `execute` tool's
+`metadata.toolCalls` lists `{ tool: "desktop.<tool>", status, input }`.
 
 ## Marketplace (kilo.marketplace)
 
@@ -553,8 +557,8 @@ tool unless the server entry or tool sets `codemode: false`; Desktop sets it on
   "allow" }`, which no longer lets notebook code run unasked.
 - **Observed on kilo2:** `plugin.list` reports a loaded plugin as
   `{ id, source: { type: "local", path }, state: { status: "active" } }`; the
-  stand-in model's request lists `desktop_<tool>` and `notebooks_*` directly
-  (Code Mode's `execute` is still offered for other MCP servers); the system
+  stand-in model's request offers `execute` with `tools.desktop.<tool>` in
+  its Code Mode catalog and `notebooks_*` directly; the system
   text reaches the request's system message and not the user message.
 - **Tests:** `managed-kilo-plugins.kilo2.integration.test.ts` (kilo.core:
   system text and caller context through a real `desktop` relay) and
@@ -576,8 +580,9 @@ tool unless the server entry or tool sets `codemode: false`; Desktop sets it on
   agents from `GET /api/agent?location[directory]=…` (`{ data }`, ids),
   MCP state from `GET /api/mcp`. v2 has no direct MCP tool call, so the
   Desktop tools spec runs a real turn: the chat-completions stub answers its
-  marker with a `desktop_chat_html_render` tool call and the spec checks that
-  Kilo offered the tool by name (Code Mode off) and that kilo.chat answered as
+  marker with an `execute` call whose script calls
+  `tools.desktop.chat_html_render`, and the spec checks that Kilo offered
+  `execute` (not `desktop_chat_html_render`) and that kilo.chat answered as
   for a Kilo chat (caller context reached the gateway).
 - **Stubs:** the chat-completions stub recognises v2's title agent (its system
   prompt opens "You name conversations"), records offered tools and tool

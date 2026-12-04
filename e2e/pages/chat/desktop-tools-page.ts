@@ -31,16 +31,20 @@ export class DesktopToolsPage {
 	}
 
 	/**
-	 * The turn's model request offered `desktop_chat_html_render` as a tool of
-	 * its own, and the tool's result shows kilo.chat knew which chat called
-	 * it: it reached the app through the gateway with Kilo's caller context.
+	 * The turn's model request offered Desktop's tools through Code Mode's
+	 * `execute` (not `desktop_chat_html_render` on its own), and the script's
+	 * result shows kilo.chat knew which chat called it: the call reached the
+	 * app through the gateway with Kilo's caller context.
 	 */
 	async verifyDesktopToolCallReachesTheApp(stub: ChatStubProviderPage): Promise<void> {
 		const captured = await stub.waitForCapturedToolResult(desktopToolsData.promptMarker);
+		expect(captured.tools, "Kilo should offer Code Mode's execute tool").toContain(
+			desktopToolsData.toolName,
+		);
 		expect(
 			captured.tools,
-			"Kilo should offer Desktop's tool directly, not through Code Mode",
-		).toContain(desktopToolsData.toolName);
+			"Kilo should offer Desktop's tools through Code Mode, not directly",
+		).not.toContain(desktopToolsData.directToolName);
 		expect(
 			captured.toolResults.join("\n"),
 			"kilo.chat's html_render should answer a call from a Kilo chat",

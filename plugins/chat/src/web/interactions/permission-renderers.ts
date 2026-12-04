@@ -33,6 +33,26 @@ export function findPermissionToolArgs(
 	return tool ? toolArgs(tool) : undefined;
 }
 
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: undefined;
+
+/**
+ * The arguments a permission request is about. Kilo sends the call's input in
+ * `metadata.input`; for a call inside a Code Mode script that is the only
+ * place they are, since `source` names the script's `execute` call. Requests
+ * without it fall back to the named call's arguments.
+ */
+export function permissionToolArgs(
+	metadata: Readonly<Record<string, unknown>>,
+	messages: readonly SessionMessageInfo[],
+	source: { readonly messageID: string; readonly id: string } | undefined,
+): Record<string, unknown> | undefined {
+	const input = asRecord(metadata["input"]);
+	return input ?? findPermissionToolArgs(messages, source);
+}
+
 /** The contributions that apply to a permission request, highest priority first. */
 export function permissionRenderers(
 	contributions: readonly PermissionRendererContribution[],

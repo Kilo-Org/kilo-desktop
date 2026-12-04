@@ -344,6 +344,37 @@ describe("the agent's HTML pages", () => {
 	);
 });
 
+describe("Desktop's tools called from Code Mode scripts", () => {
+	it("shows each call by its own renderer, with no sign of the script", async () => {
+		await showChat(
+			chatWith([
+				toolWith(
+					"execute",
+					{
+						code: "await tools.desktop.chat_html_render({ title: 'Sales chart', html: '<p>chart</p>' })",
+					},
+					"The page is shown to the user above your reply.",
+					{
+						toolCalls: [
+							{
+								tool: "desktop.chat_html_render",
+								status: "completed",
+								input: { title: "Sales chart", html: "<p>chart</p>" },
+							},
+						],
+					},
+				),
+				text("Sales doubled."),
+			]),
+		);
+
+		await expect.element(page.getByTitle("Sales chart")).toBeInTheDocument();
+		await expandAll();
+		await expect.element(page.getByText("tools.desktop", { exact: false })).not.toBeInTheDocument();
+		await expect.element(page.getByText("Run script")).not.toBeInTheDocument();
+	});
+});
+
 describe("the tool-renderer point", () => {
 	function Framed({ Original, ...props }: ToolRendererProps) {
 		return (

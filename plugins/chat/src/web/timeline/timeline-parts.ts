@@ -15,6 +15,7 @@ import {
 	type ActivityKind,
 } from "../tools/tool-categories";
 import { isSignInRefusal } from "../tools/tool-sign-in";
+import { CODE_MODE_TOOL_NAME, codeModeCallAskedAbout, expandCodeModeTool } from "./code-mode";
 import { toolArgs } from "./tool-args";
 
 /**
@@ -38,21 +39,32 @@ export interface PartRef {
 	readonly messageID: string;
 	readonly partID: string;
 	readonly index: number;
+	/** Position inside an expanded Code Mode `execute` tool's `metadata.toolCalls`. */
+	readonly subIndex?: number | undefined;
 }
 
 export const partIdOf = (part: AssistantContent, index: number): string =>
 	part.type === "tool" ? part.id : `#${index}`;
 
-export const partRef = (messageID: string, part: AssistantContent, index: number): PartRef => ({
+export const partRef = (
+	messageID: string,
+	part: AssistantContent,
+	index: number,
+	subIndex?: number,
+): PartRef => ({
 	messageID,
 	partID: partIdOf(part, index),
 	index,
+	...(subIndex === undefined ? {} : { subIndex }),
 });
 
 export const partRefKey = (ref: PartRef): string => `${ref.messageID}:${ref.partID}`;
 
 export const sameRef = (left: PartRef, right: PartRef): boolean =>
-	left.messageID === right.messageID && left.partID === right.partID && left.index === right.index;
+	left.messageID === right.messageID &&
+	left.partID === right.partID &&
+	left.index === right.index &&
+	left.subIndex === right.subIndex;
 
 /** The part a ref names, looked up in `messages` (with `messageIndex` when the caller has one). */
 export function resolvePart(
@@ -65,7 +77,13 @@ export function resolvePart(
 		at !== undefined ? messages[at] : messages.find((candidate) => candidate.id === ref.messageID);
 	if (message?.type !== "assistant") return undefined;
 	const part = message.content[ref.index];
-	return part && partIdOf(part, ref.index) === ref.partID ? part : undefined;
+	if (!part) return undefined;
+	if (ref.subIndex !== undefined) {
+		if (part.type !== "tool" || part.name !== CODE_MODE_TOOL_NAME) return undefined;
+		const subPart = expandCodeModeTool(part)[ref.subIndex];
+		return subPart && subPart.id === ref.partID ? subPart : undefined;
+	}
+	return partIdOf(part, ref.index) === ref.partID ? part : undefined;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -202,7 +220,10 @@ export const questionCallId = (form: { readonly metadata?: unknown }): string | 
  * asked (`source.messageID`); a question form names its call in metadata.
  */
 export interface PendingOwnership {
-	readonly permissions: ReadonlyMap<string, { readonly stepId: string | undefined }>;
+	readonly permissions: ReadonlyMap<
+		string,
+		{ readonly stepId: string | undefined; readonly action: string }
+	>;
 	readonly questions: ReadonlySet<string>;
 	/** Pending questions that name no call: the turn's last ask owns them. */
 	readonly unownedQuestions: number;
@@ -213,10 +234,11 @@ const ownershipCache = new WeakMap<SessionInteractions, PendingOwnership>();
 export function pendingOwnership(interactions: SessionInteractions): PendingOwnership {
 	const cached = ownershipCache.get(interactions);
 	if (cached) return cached;
-	const permissions = new Map<string, { stepId: string | undefined }>();
+	const permissions = new Map<string, { stepId: string | undefined; action: string }>();
 	for (const request of Object.values(interactions.permissions.pending)) {
 		const callId = request.source?.id;
-		if (callId) permissions.set(callId, { stepId: request.source?.messageID });
+		if (callId)
+			permissions.set(callId, { stepId: request.source?.messageID, action: request.action });
 	}
 	const questions = new Set<string>();
 	let unownedQuestions = 0;
@@ -235,7 +257,12 @@ export const ownsPermission = (
 	ownership: PendingOwnership,
 	callId: string,
 	stepIds: ReadonlySet<string>,
+	parentExecute?: AssistantTool,
 ): boolean => {
-	const permission = ownership.permissions.get(callId);
-	return permission !== undefined && (!permission.stepId || stepIds.has(permission.stepId));
+	const permission = ownership.permissions.get(parentExecute ? parentExecute.id : callId);
+	if (permission === undefined || (permission.stepId && !stepIds.has(permission.stepId))) {
+		return false;
+	}
+	if (!parentExecute) return true;
+	return codeModeCallAskedAbout(parentExecute, permission.action, true) === callId;
 };

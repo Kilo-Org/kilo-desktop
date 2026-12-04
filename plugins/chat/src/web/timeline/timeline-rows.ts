@@ -8,6 +8,7 @@ import type {
 import type { OutboxEntry, OutboxKind, SessionInteractions } from "../runtime/store/types";
 import type { ActivityKind } from "../tools/tool-categories";
 import { getToolDiffStats, type FileDiffStats } from "../tools/tool-diff-stats";
+import { CODE_MODE_TOOL_NAME, expandCodeModeTool } from "./code-mode";
 import {
 	classifyPart,
 	hasToolImages,
@@ -20,6 +21,7 @@ import {
 	stepIdsOf,
 	type AssistantContent,
 	type AssistantStep,
+	type AssistantTool,
 	type PartClassifierOptions,
 	type PartRef,
 	type PartRole,
@@ -268,6 +270,8 @@ interface Item {
 	readonly part: AssistantContent;
 	readonly role: PartRole;
 	readonly step: Assistant;
+	/** The parent Code Mode `execute` tool, when `part` was expanded from its script. */
+	readonly parentExecute?: AssistantTool | undefined;
 }
 
 /** What one turn's grouping reads beyond its parts. */
@@ -284,6 +288,27 @@ function itemsOf(steps: readonly Assistant[], options: PartClassifierOptions): I
 	const items: Item[] = [];
 	for (const step of steps) {
 		step.content.forEach((part, index) => {
+			if (part.type === "tool" && part.name === CODE_MODE_TOOL_NAME) {
+				const expanded = expandCodeModeTool(part);
+				if (expanded.length === 1 && expanded[0] === part) {
+					const role = classifyPart(part, options);
+					if (role) items.push({ ref: partRef(step.id, part, index), part, role, step });
+				} else {
+					expanded.forEach((subTool, subIndex) => {
+						const role = classifyPart(subTool, options);
+						if (role) {
+							items.push({
+								ref: partRef(step.id, subTool, index, subIndex),
+								part: subTool,
+								role,
+								step,
+								parentExecute: part,
+							});
+						}
+					});
+				}
+				return;
+			}
 			const role = classifyPart(part, options);
 			if (role) items.push({ ref: partRef(step.id, part, index), part, role, step });
 		});
@@ -312,7 +337,7 @@ const ownsPendingQuestion = (item: Item, context: TurnContext): boolean => {
 const ownsPendingPermission = (item: Item, context: TurnContext): boolean =>
 	item.part.type === "tool" &&
 	context.ownership !== undefined &&
-	ownsPermission(context.ownership, item.part.id, context.stepIds);
+	ownsPermission(context.ownership, item.part.id, context.stepIds, item.parentExecute);
 
 const addStats = (left: FileDiffStats | null, right: FileDiffStats | null) =>
 	!left

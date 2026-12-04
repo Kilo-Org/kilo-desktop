@@ -30,9 +30,9 @@ import { reconcileWebMcpRelayConfig } from "./webmcp-relay-config";
 /**
  * Desktop's own Kilo server plugins and its `desktop` MCP entry on the bundled
  * kilo2, with a stand-in model: the chat system prompt plugin feeds a
- * prompt's system text to the model, the relay's tools reach the model as
- * direct calls named `desktop_<tool>` (Code Mode off), and the caller-context
- * plugin tells the tool gateway which chat and call ran them.
+ * prompt's system text to the model, the relay's tools reach the model
+ * through Code Mode (`tools.desktop.<tool>` inside `execute`), and the
+ * caller-context plugin tells the tool gateway which chat and call ran them.
  */
 describe.skipIf(!kilo2Executable)("Desktop's managed Kilo plugins on kilo2", () => {
 	const cleanups: (() => Promise<void> | void)[] = [];
@@ -40,7 +40,10 @@ describe.skipIf(!kilo2Executable)("Desktop's managed Kilo plugins on kilo2", () 
 		for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 	});
 
-	async function start(reply: Parameters<typeof startStandInModel>[0]) {
+	async function start(
+		reply: Parameters<typeof startStandInModel>[0],
+		permissions?: readonly { action: string; resource: string; effect: "allow" | "ask" | "deny" }[],
+	) {
 		const calls: RecordedCall[] = [];
 		const source = new FakeToolSource();
 		source.set([toolContribution("kilo.notes/echo", echoTool(calls))]);
@@ -91,16 +94,19 @@ describe.skipIf(!kilo2Executable)("Desktop's managed Kilo plugins on kilo2", () 
 				),
 			{ timeout: 20_000 },
 		);
-		const session = await client.session.create({ location, model: STAND_IN_MODEL });
+		const session = await client.session.create({
+			location,
+			model: STAND_IN_MODEL,
+			...(permissions ? { permissions: [...permissions] } : {}),
+		});
 		return { client, session, model, calls };
 	}
 
-	const toolTurn = (request: StandInRequest) => {
+	/** Runs `script` in Code Mode's `execute` tool, then ends the turn once it has a result. */
+	const scriptTurn = (script: string) => (request: StandInRequest) => {
 		if (!request.tools?.length) return { text: ["Title"] };
 		if (request.messages.some((message) => message.role === "tool")) return { text: ["Done."] };
-		return {
-			toolCalls: [{ id: "call_desktop", name: "desktop_notes_echo", arguments: { text: "hi" } }],
-		};
+		return { toolCalls: [{ id: "call_execute", name: "execute", arguments: { code: script } }] };
 	};
 
 	it("gives the model the prompt's system text", async () => {
@@ -125,22 +131,51 @@ describe.skipIf(!kilo2Executable)("Desktop's managed Kilo plugins on kilo2", () 
 		expect(JSON.stringify(user)).not.toContain("DESKTOP-WORKSPACE-CONTEXT");
 	});
 
-	it("offers Desktop's tools directly and tells the gateway which chat and call ran them", async () => {
-		const { client, session, model, calls } = await start(toolTurn);
+	it("offers Desktop's tools through Code Mode and tells the gateway which chat ran each call", async () => {
+		const { client, session, model, calls } = await start(
+			scriptTurn(
+				'await tools.desktop.notes_echo({ text: "one" }); return await tools.desktop.notes_echo({ text: "two" })',
+			),
+		);
+
+		await client.session.prompt({ sessionID: session.id, text: "Echo twice" });
+
+		await vi.waitFor(() => expect(calls).toHaveLength(2), { timeout: 20_000 });
+		const turn = model.requests.find((request) => request.tools?.length)!;
+		const offered = turn.tools!.map((tool) => tool.function?.name);
+		expect(offered).toContain("execute");
+		expect(offered).not.toContain("desktop_notes_echo");
+		expect(JSON.stringify(turn.messages)).toContain("tools.desktop.notes_echo");
+		expect(calls.map((call) => call.input)).toEqual([{ text: "one" }, { text: "two" }]);
+		for (const call of calls) {
+			expect(call.context).toMatchObject({
+				chatId: session.id,
+				workSessionId: "wses_1",
+				workspaceId: "w1",
+			});
+		}
+		// Kilo gives each call inside the script its own id.
+		expect(new Set(calls.map((call) => call.context.callId)).size).toBe(2);
+	});
+
+	it("checks each call inside a script against the chat's rules for its desktop_<tool> name", async () => {
+		const { client, session, calls } = await start(
+			scriptTurn('return await tools.desktop.notes_echo({ text: "hi" })'),
+			[{ action: "desktop_notes_echo", resource: "*", effect: "ask" }],
+		);
 
 		await client.session.prompt({ sessionID: session.id, text: "Echo hi" });
 
-		await vi.waitFor(() => expect(calls).toHaveLength(1), { timeout: 20_000 });
-		const turn = model.requests.find((request) => request.tools?.length)!;
-		expect(turn.tools!.map((tool) => tool.function?.name)).toContain("desktop_notes_echo");
-		expect(calls[0]).toMatchObject({
-			input: { text: "hi" },
-			context: {
-				chatId: session.id,
-				callId: "call_desktop",
-				workSessionId: "wses_1",
-				workspaceId: "w1",
-			},
+		await vi.waitFor(
+			async () => expect(await client.permission.list({ sessionID: session.id })).toHaveLength(1),
+			{ timeout: 20_000 },
+		);
+		const [request] = await client.permission.list({ sessionID: session.id });
+		expect(request).toMatchObject({
+			action: "desktop_notes_echo",
+			metadata: { input: { text: "hi" } },
+			source: { type: "tool", id: "call_execute" },
 		});
+		expect(calls).toHaveLength(0);
 	});
 });

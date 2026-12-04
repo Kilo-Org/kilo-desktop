@@ -21,8 +21,8 @@ const EXPECTED_ENTRY: WebMcpRelayEntry = {
 	url: "{env:KILO_DESKTOP_WEBMCP_URL}",
 	oauth: false,
 	headers: { Authorization: "Bearer {env:KILO_DESKTOP_WEBMCP_TOKEN}" },
-	// Desktop's tools stay direct, named calls rather than Kilo's Code Mode.
-	codemode: false,
+	// The model calls Desktop's tools from scripts in Kilo's Code Mode `execute` tool.
+	codemode: true,
 };
 
 describe("reconcileWebMcpRelayConfig", () => {
@@ -96,6 +96,20 @@ describe("reconcileWebMcpRelayConfig", () => {
 		expect(outcome).toEqual({ kind: "skipped", reason: "up-to-date" });
 		expect(await readFile(configFile, "utf8")).toBe(beforeConfig);
 		expect(await readFile(sidecarFile, "utf8")).toBe(beforeSidecar);
+	});
+
+	it("moves an entry an earlier build wrote with Code Mode off onto Code Mode", async () => {
+		await reconcileWebMcpRelayConfig({ configDirectory: configDir });
+		const earlier = (await readFile(configFile, "utf8")).replace(
+			'"codemode": true',
+			'"codemode": false',
+		);
+		await writeFile(configFile, earlier);
+
+		const outcome = await reconcileWebMcpRelayConfig({ configDirectory: configDir });
+
+		expect(outcome).toMatchObject({ kind: "written", reason: "updated" });
+		expect(await readConfig()).toEqual({ mcp: { [MCP_ENTRY_NAME]: EXPECTED_ENTRY } });
 	});
 
 	it("preserves JSONC comments and unrelated sibling keys", async () => {

@@ -106,7 +106,7 @@ export function provideKilo2Chats(
 		if (!fake.chat(chat.id)) fake.addChat(sessionOf(chat));
 	}
 	sdk.domainObjects.provide(KiloServer, () => ({
-		initialState: { status: "ready", version: fake.connection.version },
+		initialState: { status: "ready" as const, version: fake.connection.version },
 		methods: {
 			connect: () => fake.connection,
 			restart: () => undefined,

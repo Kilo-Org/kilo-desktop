@@ -112,7 +112,7 @@ describe("the agent tool gateway", () => {
 			url: "{env:KILO_DESKTOP_WEBMCP_URL}",
 			oauth: false,
 			headers: { Authorization: "Bearer {env:KILO_DESKTOP_WEBMCP_TOKEN}" },
-			codemode: false,
+			codemode: true,
 		});
 		await expect(
 			readFile(

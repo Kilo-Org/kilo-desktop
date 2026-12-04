@@ -834,3 +834,201 @@ describe("buildTimelineRows: row identity", () => {
 		expect(settled[2]).toBe(running[2]);
 	});
 });
+
+describe("buildTimelineRows: Code Mode scripts", () => {
+	const SCRIPT = { code: "await tools.desktop.chat_html_render({ title: 'T', html: '<p/>' })" };
+	const echo = (status: string, textValue: string) => ({
+		tool: "desktop.notes_echo",
+		status,
+		input: { text: textValue },
+	});
+	const script = (
+		toolCalls: readonly unknown[],
+		output: string | { readonly error: { type: "tool"; message: string } } = "[]",
+		metadata: Record<string, unknown> = {},
+	): SessionMessageAssistantTool =>
+		typeof output === "string"
+			? {
+					type: "tool",
+					id: "call_exec",
+					name: "execute",
+					executed: false,
+					state: {
+						status: "completed",
+						input: SCRIPT as never,
+						content: [{ type: "text", text: output }],
+						metadata: { toolCalls, ...metadata } as never,
+					},
+					time: { created: 1, completed: 2 },
+				}
+			: {
+					type: "tool",
+					id: "call_exec",
+					name: "execute",
+					executed: false,
+					state: {
+						status: "error",
+						input: SCRIPT as never,
+						error: output.error,
+						metadata: { toolCalls, ...metadata },
+					} as never,
+					time: { created: 1, completed: 2 },
+				};
+
+	const runningScript = (toolCalls: readonly unknown[]): SessionMessageAssistantTool => ({
+		type: "tool",
+		id: "call_exec",
+		name: "execute",
+		executed: false,
+		state: {
+			status: "running",
+			input: SCRIPT as never,
+			metadata: { toolCalls } as never,
+		},
+		time: { created: 1 },
+	});
+
+	it("shows a script as the tool calls it made, each under its own tool name", () => {
+		const messages = [
+			user("msg_u"),
+			streamingAssistant("msg_s1", [
+				script([
+					{ tool: "desktop.chat_html_render", status: "completed", input: { title: "T" } },
+					echo("completed", "two"),
+				]),
+			]),
+		];
+		const built = rows(messages, live);
+		const pageRow = built.find((row) => row.type === "StandaloneTool");
+		const group = built.find((row) => row.type === "ActivityGroup");
+		expect(pageRow?.type === "StandaloneTool" && resolvePart(messages, pageRow.ref)).toMatchObject({
+			id: "call_exec#0",
+			name: "desktop_chat_html_render",
+			state: { status: "completed", input: { title: "T" } },
+		});
+		expect(
+			group?.type === "ActivityGroup" && resolvePart(messages, group.segments[0]!.refs[0]!),
+		).toMatchObject({
+			id: "call_exec#1",
+			name: "desktop_notes_echo",
+			state: { status: "completed", input: { text: "two" } },
+		});
+	});
+
+	it("shows a running script's calls as Kilo reports them, the current one still running", () => {
+		const messages = [
+			user("msg_u"),
+			streamingAssistant("msg_s1", [
+				runningScript([echo("completed", "one"), echo("running", "two")]),
+			]),
+		];
+		const built = rows(messages, live);
+		const group = built.find((row) => row.type === "ActivityGroup");
+		expect(group?.type).toBe("ActivityGroup");
+		if (group?.type !== "ActivityGroup") return;
+		const refs = group.segments[0]!.refs;
+		expect(resolvePart(messages, refs[0]!)).toMatchObject({
+			id: "call_exec#0",
+			state: { status: "completed" },
+		});
+		expect(resolvePart(messages, refs[1]!)).toMatchObject({
+			id: "call_exec#1",
+			state: { status: "running" },
+		});
+		expect(group.segments[0]!.running).toBe(true);
+	});
+
+	it("fails a call with the script's error, and a call the script left running", () => {
+		const messages = [
+			user("msg_u"),
+			streamingAssistant("msg_s1", [
+				script([echo("error", "one"), echo("running", "two")], {
+					error: { type: "tool", message: "notes_echo failed: offline" },
+				}),
+			]),
+		];
+		const built = rows(messages, live);
+		const group = built.find((row) => row.type === "ActivityGroup");
+		expect(group?.type).toBe("ActivityGroup");
+		if (group?.type !== "ActivityGroup") return;
+		const refs = group.segments[0]!.refs;
+		expect(resolvePart(messages, refs[0]!)).toMatchObject({
+			state: { status: "error", error: { message: "notes_echo failed: offline" } },
+		});
+		expect(resolvePart(messages, refs[1]!)).toMatchObject({
+			state: { status: "error" },
+		});
+	});
+
+	it("names a script's HTTP fetch as Kilo's webfetch", () => {
+		const messages = [
+			user("msg_u"),
+			streamingAssistant("msg_s1", [
+				script([{ tool: "fetch", status: "completed", input: { url: "https://x.test" } }]),
+			]),
+		];
+		const built = rows(messages, live);
+		const group = built.find((row) => row.type === "ActivityGroup");
+		expect(
+			group?.type === "ActivityGroup" && resolvePart(messages, group.segments[0]!.refs[0]!),
+		).toMatchObject({
+			name: "webfetch",
+			state: { input: { url: "https://x.test" } },
+		});
+	});
+
+	it("shows nothing for a script that called no tools, and the script when it failed first", () => {
+		const quiet = rows([user("msg_u"), streamingAssistant("msg_s1", [script([])])], live);
+		expect(quiet.some((row) => row.type === "ActivityGroup")).toBe(false);
+
+		const failedMessages = [
+			user("msg_u"),
+			streamingAssistant("msg_s2", [
+				script([], { error: { type: "tool", message: "SyntaxError" } }),
+			]),
+		];
+		const failed = rows(failedMessages, live);
+		const group = failed.find((row) => row.type === "ActivityGroup");
+		expect(
+			group?.type === "ActivityGroup" && resolvePart(failedMessages, group.segments[0]!.refs[0]!),
+		).toMatchObject({
+			name: "execute",
+			state: { status: "error", error: { message: "SyntaxError" } },
+		});
+	});
+
+	it("puts a permission request for the script on the running call it is about", () => {
+		const messages = [
+			user("msg_u"),
+			streamingAssistant("msg_s1", [
+				runningScript([
+					{ tool: "fetch", status: "completed", input: { url: "https://x.test" } },
+					echo("running", "two"),
+				]),
+			]),
+		];
+		const interactions: SessionInteractions = {
+			permissions: {
+				pending: {
+					per_1: {
+						id: "per_1",
+						sessionID: "ses_1",
+						action: "desktop_notes_echo",
+						resources: [],
+						source: { type: "tool", messageID: "msg_s1", id: "call_exec" },
+					},
+				},
+				resolved: {},
+			},
+			questions: { pending: {}, answered: {}, rejected: {} },
+		};
+		const built = rows(messages, { ...live, interactions });
+		const group = built.find((row) => row.type === "ActivityGroup");
+		expect(group).toMatchObject({
+			segments: [
+				{ kind: "web", pendingPermission: false },
+				{ kind: "mcp:desktop", pendingPermission: true },
+			],
+		});
+	});
+});

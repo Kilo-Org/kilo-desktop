@@ -364,11 +364,13 @@ const sentenceCaseToolName = (name: string): string => {
 
 /** User-facing tool label: MCP server prefix stripped, then a display name. */
 export const formatToolDisplayName = (toolName: string): string => {
-	const boardLabel = {
+	const ownLabel = {
 		board_read: "Read agent messages",
 		board_post: "Message agents",
+		// Code Mode's script tool; shown only for a script that failed before calling a tool.
+		execute: "Run script",
 	}[toolName.toLowerCase()];
-	if (boardLabel) return boardLabel;
+	if (ownLabel) return ownLabel;
 	const server = getMcpServerFromToolName(toolName);
 	const localName = getMcpToolLocalName(toolName);
 	if (!server || !localName) return toolName;

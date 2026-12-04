@@ -143,13 +143,20 @@ config):
   "url": "{env:KILO_DESKTOP_WEBMCP_URL}",
   "oauth": false,
   "headers": { "Authorization": "Bearer {env:KILO_DESKTOP_WEBMCP_TOKEN}" },
-  "codemode": false
+  "codemode": true
 }
 ```
 
-`codemode: false` keeps Desktop's tools out of Kilo v2's Code Mode, which otherwise offers an MCP
-server's tools only as calls inside one `execute` tool: the chat's tool renderers, permission rules
-and the caller-context plugin all key on the `desktop_<tool>` names.
+`codemode: true` offers Desktop's tools through Kilo v2's Code Mode: the model calls them as
+`tools.desktop.<tool>(…)` from scripts it runs in one `execute` tool. Each call inside a script
+still runs the caller-context plugin's `execute.before` hook and Kilo's permission check under its
+`desktop_<tool>` name (a `deny` rule takes the tool out of the script's catalog), and a permission
+request carries the call's input in `metadata.input` while its `source` names the `execute` call.
+kilo.chat keeps Code Mode out of the transcript: its projection (`react-opencode`) shows an
+`execute` call as the calls its script made (`metadata.toolCalls`), each under its `desktop_<tool>`
+name and renderer. Kilo keeps each call's result inside the script, so those parts carry an empty
+result (a failed call gets the script's error). The entry spells `true` out, not
+Kilo's default, so entries earlier builds wrote with `false` are updated.
 
 The per-start URL and token never touch disk: `KiloServerManager` sets both variables at every
 spawn, strips inherited values, and the `KILO_` prefix is reserved so contributed env

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	findPermissionToolArgs,
 	permissionRenderers,
+	permissionToolArgs,
 	presentPermission,
 	questionOptionWarnings,
 	toolKeyOf,
@@ -50,6 +51,26 @@ describe("finding a permission request's tool arguments", () => {
 		});
 		expect(findPermissionToolArgs(messages, { messageID: "msg_3", id: "call_2" })).toBeUndefined();
 		expect(findPermissionToolArgs(messages, undefined)).toBeUndefined();
+	});
+});
+
+describe("a permission request's tool arguments", () => {
+	const messages = [
+		assistantMessage([tool("execute", { code: "…" }, "", { id: "call_execute" })], { id: "m" }),
+	];
+	const source = { messageID: "m", id: "call_execute" };
+
+	it("prefers the input Kilo sends with the request: a call inside a Code Mode script", () => {
+		expect(permissionToolArgs({ input: { packages: ["x"] } }, messages, source)).toEqual({
+			packages: ["x"],
+		});
+	});
+
+	it("falls back to the call the request names when the request carries no input", () => {
+		expect(permissionToolArgs({}, messages, source)).toEqual({ code: "…" });
+		expect(permissionToolArgs({ input: "not arguments" }, messages, source)).toEqual({
+			code: "…",
+		});
 	});
 });
 

@@ -35,7 +35,7 @@ export type WebMcpRelayEntry = Readonly<{
 	url: string;
 	oauth: false;
 	headers: Readonly<Record<string, string>>;
-	codemode: false;
+	codemode: true;
 }>;
 
 const DESKTOP_WEBMCP_ENTRY: WebMcpRelayEntry = {
@@ -44,10 +44,12 @@ const DESKTOP_WEBMCP_ENTRY: WebMcpRelayEntry = {
 	// A loopback endpoint with a bearer token; skip Kilo's OAuth discovery.
 	oauth: false,
 	headers: { Authorization: `Bearer {env:${WEBMCP_ENDPOINT_TOKEN_ENV}}` },
-	// Kilo v2 offers MCP tools through its Code Mode `execute` tool unless told
-	// otherwise. Desktop's tools stay direct calls named `desktop_<tool>`: chat
-	// renderers, permission rules and the caller-context plugin key on them.
-	codemode: false,
+	// The model calls Desktop's tools from scripts in Kilo v2's Code Mode
+	// `execute` tool (`tools.desktop.<tool>`). Spelled out, not left to Kilo's
+	// default, so entries earlier builds wrote with `false` are updated. Each
+	// inner call still runs Kilo's `execute.before` hook (caller context) and
+	// permission check under its `desktop_<tool>` name.
+	codemode: true,
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

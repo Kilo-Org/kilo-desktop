@@ -110,7 +110,7 @@ export function TerminalView({ workSessionId, pane, workspaceId, directory }: Pa
 	// State, not a ref: the frame remounts when frameKey changes and effects follow the new element.
 	const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
 	const connectedIdentityRef = useRef<TerminalIdentity | null>(null);
-	const connectedWindowRef = useRef<Window | null>(null);
+	const connectedWindowRef = useRef<WeakRef<Window> | null>(null);
 	const appearance: TerminalAppearance = theme ?? documentAppearance();
 	const appearanceRef = useLatestRef(appearance);
 	const terminalId = pane.id;
@@ -140,7 +140,7 @@ export function TerminalView({ workSessionId, pane, workspaceId, directory }: Pa
 		if (!available || frameSrc === undefined || !frame) return;
 		// Resumed from a hidden `<Activity>` while this exact browsing context is
 		// already connected: leave the live terminal untouched.
-		if (frame.contentWindow && connectedWindowRef.current === frame.contentWindow) return;
+		if (frame.contentWindow && connectedWindowRef.current?.deref() === frame.contentWindow) return;
 		const frameUrl = new URL(frameSrc);
 		const frameOrigin = `${frameUrl.protocol}//${frameUrl.host}`;
 		let port: MessagePort | null = null;
@@ -149,7 +149,7 @@ export function TerminalView({ workSessionId, pane, workspaceId, directory }: Pa
 		const ping = () => {
 			if (transferred) return;
 			const frameWindow = frame.contentWindow;
-			if (!frameWindow || connectedWindowRef.current === frameWindow) return;
+			if (!frameWindow || connectedWindowRef.current?.deref() === frameWindow) return;
 			if (!isFramePastInitialBlank(frame)) return;
 			frameWindow.postMessage(
 				{ type: "terminal:ping", protocolVersion: TERMINAL_PROTOCOL_VERSION },
@@ -185,7 +185,7 @@ export function TerminalView({ workSessionId, pane, workspaceId, directory }: Pa
 					[port],
 				);
 				transferred = true;
-				connectedWindowRef.current = frameWindow;
+				connectedWindowRef.current = new WeakRef(frameWindow);
 				connectedIdentityRef.current = { sessionId: terminalSessionId, terminalId };
 				setConnectionError(null);
 			} catch (error) {

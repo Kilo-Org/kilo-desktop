@@ -607,9 +607,12 @@ function FilesViewContent({
 	/**
 	 * Follows a rename of the open file: the document moves to the new path
 	 * with its unsaved edits, and the pane's coming object change is marked
-	 * handled so it doesn't reopen (and prompt for) the file.
+	 * handled so it doesn't reopen (and prompt for) the file. A document still
+	 * loading or that failed to load holds nothing to carry, so it is left to
+	 * the pane's object change, which opens the file at its new path.
 	 */
 	const relocate = (path: string) => {
+		if (!file || fileLoading) return;
 		const target = filePaneTarget(
 			{ object: { type: FILE_OBJECT_TYPE, id: path }, metadata: {} },
 			workspaceFolders,

@@ -506,6 +506,20 @@ describe("revealing paths in the file manager", () => {
 		expect(showItemInFolder).toHaveBeenCalledWith({ path: path.join(app, "alias.ts") });
 	});
 
+	it("reveals where a path outside every folder leads, never the outside folder", async () => {
+		const { app, outside, reveal, showItemInFolder } = await setUp();
+		await symlink(path.join(app, "src", "a.ts"), path.join(outside, "into-app.ts"));
+		await symlink(app, path.join(outside, "app-link"));
+
+		await reveal(path.join(outside, "into-app.ts"));
+		await reveal(path.join(outside, "app-link", "src", "a.ts"));
+
+		expect(showItemInFolder.mock.calls.map(([input]) => input.path)).toEqual([
+			path.join(app, "src", "a.ts"),
+			path.join(app, "src", "a.ts"),
+		]);
+	});
+
 	it("refuses paths outside every folder, escaping symlinks and missing files", async () => {
 		const { app, outside, reveal, showItemInFolder } = await setUp();
 

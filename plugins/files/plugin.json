@@ -22,7 +22,8 @@
 		"kilo.chat/markdown-extension": "optional",
 		"kilo.shell/theme": "optional",
 		"kilo.shell/notifications": "optional",
-		"kernel/trash": "optional"
+		"kernel/trash": "optional",
+		"kernel/windows": "optional"
 	},
 	"permissions": {
 		"host": ["trash"]
@@ -32,6 +33,11 @@
 			"id": "documents",
 			"home": "main",
 			"description": "Listing, reading and saving files inside workspace folders."
+		},
+		{
+			"id": "open-files",
+			"home": "main",
+			"description": "The files Files panes show in every window, and whether they hold unsaved edits."
 		}
 	],
 	"contributes": {

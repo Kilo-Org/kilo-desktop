@@ -346,6 +346,45 @@ describe("the explorer's context menu", () => {
 			expect(read).toHaveBeenCalledTimes(1);
 		});
 
+		it("opens the renamed file in a tab whose file was still loading", async () => {
+			const pending: (() => void)[] = [];
+			const read = vi.fn<DocumentMethods["read"]>(({ relativePath }) =>
+				relativePath === "README.md"
+					? new Promise((resolve) => pending.push(() => resolve(text("# old\n"))))
+					: Promise.resolve(text("# Guide\n")),
+			);
+			const host = await renderWithFilePane(
+				{ read },
+				openedFilePane("readme", "/workspace/README.md"),
+			);
+			await vi.waitFor(() => expect(pending).toHaveLength(1));
+
+			await renameEntry("README.md", "GUIDE.md");
+
+			await vi.waitFor(() => expect(host.pane("readme")?.object?.id).toBe("/workspace/GUIDE.md"));
+			await vi.waitFor(() =>
+				expect(read.mock.calls.map(([input]) => input.relativePath)).toEqual([
+					"README.md",
+					"GUIDE.md",
+				]),
+			);
+			for (const finish of pending) finish();
+			await vi.waitFor(() => expect(diffsContentEditable()?.textContent).toContain("# Guide"));
+		});
+
+		it("opens the renamed file in a tab whose file failed to load", async () => {
+			const read = vi.fn<DocumentMethods["read"]>(async ({ relativePath }) => {
+				if (relativePath === "README.md") throw new Error("Permission denied");
+				return text("# Guide\n");
+			});
+			await renderWithFilePane({ read }, openedFilePane("readme", "/workspace/README.md"));
+			await expect.element(page.getByText("Permission denied")).toBeVisible();
+
+			await renameEntry("README.md", "GUIDE.md");
+
+			await vi.waitFor(() => expect(diffsContentEditable()?.textContent).toContain("# Guide"));
+		});
+
 		it("leaves the tab and its edits alone when the rename fails", async () => {
 			const host = await renderWithFilePane(
 				{

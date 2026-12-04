@@ -29,6 +29,16 @@ describe("isAtOrUnder", () => {
 		expect(isAtOrUnder("C:\\app\\lib\\a.ts", "C:\\app\\lib")).toBe(true);
 		expect(isAtOrUnder("C:\\app\\library.ts", "C:\\app\\lib")).toBe(false);
 	});
+
+	it("matches a Windows path written with the other separator or another letter case", () => {
+		expect(isAtOrUnder("C:/app/lib/a.ts", "C:\\app\\lib")).toBe(true);
+		expect(isAtOrUnder("c:\\App\\LIB\\a.ts", "C:\\app\\lib")).toBe(true);
+		expect(isAtOrUnder("c:/app/Library.ts", "C:\\app\\lib")).toBe(false);
+	});
+
+	it("matches only absolute paths", () => {
+		expect(isAtOrUnder("lib/a.ts", "/app/lib")).toBe(false);
+	});
 });
 
 describe("movedPath", () => {
@@ -66,6 +76,19 @@ describe("renamedPanes", () => {
 		expect(
 			renamedPanes([file("a", "C:\\app\\lib\\a.ts")], "C:\\app\\lib", "C:\\app\\core"),
 		).toEqual([{ paneId: "a", object: { type: FILE_OBJECT_TYPE, id: "C:\\app\\core\\a.ts" } }]);
+	});
+
+	it("renames a pane whose path is written differently from the entry", () => {
+		expect(
+			renamedPanes(
+				[file("a", "c:/App/lib/a.ts"), file("b", "C:/app/LIB")],
+				"C:\\app\\lib",
+				"C:\\app\\core",
+			),
+		).toEqual([
+			{ paneId: "a", object: { type: FILE_OBJECT_TYPE, id: "C:\\app\\core\\a.ts" } },
+			{ paneId: "b", object: { type: FILE_OBJECT_TYPE, id: "C:\\app\\core" }, title: "core" },
+		]);
 	});
 
 	it("moves a pane that names its file only in origin's metadata onto the renamed object", () => {

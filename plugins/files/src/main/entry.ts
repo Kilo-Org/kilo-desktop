@@ -15,6 +15,7 @@ import { basename, FILE_OBJECT_TYPE, FILES_PANE_KIND } from "../contracts/panes"
 import { ExternalEditorService } from "./external-editors";
 import { FilesService } from "./files-service";
 import { createGitStatusLookup } from "./git-status";
+import { provideOpenFiles } from "./open-files";
 import { implementOpenTool } from "./open-tool";
 import { foldersOfWorkSession } from "../shared/session-folders";
 
@@ -75,7 +76,8 @@ function nameOpenedFilePanes(
  * file targets inside it after resolving symlinks; tree decorations come
  * from `kilo.work-sessions/vcs`. The `open` agent tool shows a file of the
  * calling chat's work session through kilo.work-sessions' openers, and file
- * panes any opener creates are titled with their file's name.
+ * panes any opener creates are titled with their file's name. `open-files`
+ * tracks what every window's Files panes show (see `provideOpenFiles`).
  */
 export function createFilesMainEntry(options: FilesMainOptions = {}): PluginEntry {
 	return definePlugin({
@@ -137,6 +139,8 @@ export function createFilesMainEntry(options: FilesMainOptions = {}): PluginEntr
 					},
 				};
 			});
+
+			provideOpenFiles(sdk);
 
 			implementOpenTool(sdk, {
 				foldersOf: (workSessionId) => foldersOfWorkSession(sdk, workSessionId),

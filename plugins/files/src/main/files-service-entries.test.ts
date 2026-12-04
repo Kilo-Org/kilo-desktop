@@ -14,7 +14,7 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { FilesService } from "./files-service";
+import { FilesService, storedEntryName } from "./files-service";
 
 const temporaryDirectories: string[] = [];
 
@@ -253,6 +253,90 @@ describe("FilesService protected entries", () => {
 			code: "VALIDATION",
 		});
 		await expect(exists(path.join(workspace, "src", "lib"))).resolves.toBe(true);
+	});
+});
+
+describe("FilesService Windows entry names", () => {
+	async function setUpWindows() {
+		const setup = await setUp();
+		const service = new FilesService({
+			authorize: async () => undefined,
+			gitStatus: async () => null,
+			trash: setup.trash,
+			platform: "win32",
+		});
+		return { ...setup, service };
+	}
+
+	it.each([".. ", ". ", ".git.", ".git ", ".kilo/worktrees.", "src./a.ts", "src/a.ts:stream"])(
+		"refuses to trash or rename %j, which Win32 would read as another entry",
+		async (relativePath) => {
+			const { workspace, service, trash } = await setUpWindows();
+
+			await expect(service.trash(workspace, relativePath)).rejects.toMatchObject({
+				code: "VALIDATION",
+			});
+			await expect(service.rename(workspace, relativePath, "moved")).rejects.toMatchObject({
+				code: "VALIDATION",
+			});
+			expect(trash).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(["a:b.ts", "x.", "x ", "CON", "nul.txt", "COM1", "a?.ts", "a|b"])(
+		"refuses to rename to %j",
+		async (newName) => {
+			const { workspace, service } = await setUpWindows();
+
+			await expect(service.rename(workspace, "src/a.ts", newName)).rejects.toMatchObject({
+				code: "VALIDATION",
+			});
+			await expect(exists(path.join(workspace, "src", "a.ts"))).resolves.toBe(true);
+		},
+	);
+
+	it("still renames to an ordinary name", async () => {
+		const { workspace, service } = await setUpWindows();
+
+		await expect(service.rename(workspace, "src/a.ts", "console.ts")).resolves.toEqual({
+			relativePath: "src/console.ts",
+		});
+	});
+});
+
+describe("storedEntryName", () => {
+	it("prefers the exact name, else the one case- or Unicode-equal name", () => {
+		expect(storedEntryName(["a.ts", "A.ts"], "A.ts")).toBe("A.ts");
+		expect(storedEntryName(["worktrees"], "WorkTrees")).toBe("worktrees");
+		expect(storedEntryName(["cafe\u0301.ts"], "caf\u00e9.ts")).toBe("cafe\u0301.ts");
+	});
+
+	it("finds nothing for a name the folder doesn't list, as for an 8.3 alias", () => {
+		expect(storedEntryName(["worktrees"], "WORKTR~1")).toBeNull();
+		expect(storedEntryName(["a.ts", "A.TS"], "a.Ts")).toBeNull();
+	});
+});
+
+describe("FilesService entry names as stored", () => {
+	it("acts on the entry under the name its folder lists", async () => {
+		const { workspace, service, trash } = await setUp();
+		const caseInsensitive = await exists(path.join(workspace, "SRC", "A.TS"));
+		if (!caseInsensitive) return;
+
+		await service.trash(workspace, "SRC/A.TS");
+
+		expect(trash).toHaveBeenCalledWith(path.join(workspace, "src", "a.ts"));
+	});
+
+	it("judges a case variant of a protected entry as that entry", async () => {
+		const { workspace, service, trash } = await setUp();
+		await mkdir(path.join(workspace, ".kilo", "worktrees"), { recursive: true });
+		if (!(await exists(path.join(workspace, ".kilo", "WORKTREES")))) return;
+
+		await expect(service.trash(workspace, ".kilo/WORKTREES")).rejects.toMatchObject({
+			code: "VALIDATION",
+		});
+		expect(trash).not.toHaveBeenCalled();
 	});
 });
 

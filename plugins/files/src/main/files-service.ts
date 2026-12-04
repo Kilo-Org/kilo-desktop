@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import { lstat, open, realpath, rename, stat } from "node:fs/promises";
+import { lstat, open, readdir, realpath, rename, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { writeFile as atomicWriteFile } from "atomically";
@@ -86,6 +86,8 @@ export interface FilesServiceOptions {
 	readonly resolveScanLimit?: number;
 	/** Moves an authorized absolute path to the OS trash; without it `trash` is unavailable. */
 	readonly trash?: (absolutePath: string) => Promise<void>;
+	/** Whose entry-name rules apply (defaults to the host's); a test seam for the Windows rules. */
+	readonly platform?: NodeJS.Platform;
 }
 
 function sha256(contents: Uint8Array): string {
@@ -109,16 +111,55 @@ function validRelativePath(relativePath: string): boolean {
 	return segments.length > 0 && segments.every((segment) => segment !== "" && segment !== "..");
 }
 
-function validEntryName(name: string): boolean {
-	return name.trim() !== "" && name !== "." && name !== ".." && !/[\\/\r\n\0]/u.test(name);
+// oxlint-disable-next-line no-control-regex -- control characters are what it rejects
+const WINDOWS_FORBIDDEN_CHARACTERS = /[<>:"|?*\u0000-\u001f]/u;
+const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\..*)?$/iu;
+
+/**
+ * Win32 path APIs drop a name's trailing dots and spaces (`.git.` opens
+ * `.git`, `.. ` climbs out), read `:` as an alternate data stream and map
+ * device names (`CON`, `nul.txt`) to devices, while Node's path functions
+ * take them literally. Such a name is refused rather than reinterpreted.
+ */
+function isAmbiguousWindowsName(name: string): boolean {
+	return (
+		/[. ]$/u.test(name) ||
+		WINDOWS_FORBIDDEN_CHARACTERS.test(name) ||
+		WINDOWS_RESERVED_NAME.test(name)
+	);
 }
 
-function isProtectedEntry(root: string, target: string): boolean {
+function validEntryName(name: string, platform: NodeJS.Platform): boolean {
+	if (name.trim() === "" || name === "." || name === ".." || /[\\/\r\n\0]/u.test(name)) {
+		return false;
+	}
+	return platform !== "win32" || !isAmbiguousWindowsName(name);
+}
+
+function isProtectedEntry(root: string, target: string, platform: NodeJS.Platform): boolean {
 	const relative = path.relative(root, target);
 	if (relative === "") return true;
 	// Lower-cased: on case-insensitive filesystems `.GIT` is `.git`.
-	const segments = relative.toLowerCase().split(path.sep);
+	const segments = relative
+		.toLowerCase()
+		.split(path.sep)
+		.map((segment) => (platform === "win32" ? segment.replace(/[. ]+$/u, "") : segment));
 	return segments.includes(".git") || (segments[0] === ".kilo" && segments[1] === "worktrees");
+}
+
+const comparableName = (name: string) => name.normalize("NFC").toLowerCase();
+
+/**
+ * The name `requested` has among a folder's `names` (its entries as stored):
+ * itself, else the one entry equal to it under case and Unicode folding;
+ * null when neither, as for a Windows 8.3 alias (`WORKTR~1`), which never
+ * appears in a listing. Callers have already seen `requested` exist.
+ */
+export function storedEntryName(names: readonly string[], requested: string): string | null {
+	if (names.includes(requested)) return requested;
+	const key = comparableName(requested);
+	const matches = names.filter((name) => comparableName(name) === key);
+	return matches.length === 1 ? matches[0]! : null;
 }
 
 function normalizeLinkPath(relativePath: string): string {
@@ -166,7 +207,10 @@ function featureErrorForFilesystem(error: unknown, message: string): KernelError
  * at: only its folder is canonicalized and kept inside the root. They refuse
  * the root itself, git metadata and `.kilo/worktrees` with what it holds, so
  * neither can move a workspace, corrupt a repository or pull a worktree out
- * from under its work session. `.kilo` itself is deliberately left alone:
+ * from under its work session. The entry is named as its folder lists it,
+ * and Windows names the Win32 APIs would reinterpret (trailing dots or
+ * spaces, streams, devices) are refused, so no alias of a protected entry
+ * (`.git.`, an 8.3 short name) slips past those checks. `.kilo` itself is deliberately left alone:
  * the person can rename or trash it from the OS file manager anyway, and we
  * don't add guardrails beyond the ones above. A rename's "name taken" check precedes the
  * rename, so a destination created in between is replaced (Node has no
@@ -182,6 +226,7 @@ export class FilesService {
 	private readonly fileSystem: FileSystem;
 	private readonly tableLimitBytes: number;
 	private readonly resolveScanLimit: number;
+	private readonly platform: NodeJS.Platform;
 	private readonly pendingScanResults = new Map<string, Promise<ScanResult>>();
 
 	constructor(private readonly options: FilesServiceOptions) {
@@ -191,6 +236,7 @@ export class FilesService {
 		this.fileSystem = options.fileSystem ?? fs;
 		this.tableLimitBytes = options.tableLimitBytes ?? TABLE_LIMIT_BYTES;
 		this.resolveScanLimit = options.resolveScanLimit ?? DEFAULT_RESOLVE_SCAN_LIMIT;
+		this.platform = options.platform ?? process.platform;
 	}
 
 	/** Every entry the explorer shows: folders (ending in `/`) and files, gitignored ones included. */
@@ -406,10 +452,6 @@ export class FilesService {
 		return this.options.gitStatus(root).catch(() => null);
 	}
 
-	async resolveFilePath(workspaceDirectory: string, relativePath: string): Promise<string> {
-		return this.fileTarget(workspaceDirectory, relativePath);
-	}
-
 	/** A file or folder inside the workspace, symlinks resolved (what an external editor opens). */
 	async resolveEntryPath(workspaceDirectory: string, relativePath: string): Promise<string> {
 		if (!validRelativePath(relativePath)) {
@@ -437,12 +479,17 @@ export class FilesService {
 		relativePath: string,
 		newName: string,
 	): Promise<{ relativePath: string }> {
-		if (!validEntryName(newName)) {
-			throw new KernelError("VALIDATION", "Enter a name without slashes.");
+		if (!validEntryName(newName, this.platform)) {
+			throw new KernelError(
+				"VALIDATION",
+				this.platform === "win32"
+					? `"${newName}" isn't a valid name. Names can't end in a dot or space, or contain slashes or <>:"|?*.`
+					: "Enter a name without slashes.",
+			);
 		}
 		const { root, target } = await this.entryTarget(workspaceDirectory, relativePath);
 		const destination = path.join(path.dirname(target), newName);
-		if (isProtectedEntry(root, destination)) {
+		if (isProtectedEntry(root, destination, this.platform)) {
 			throw new KernelError("VALIDATION", `An item can't be named "${newName}" here.`);
 		}
 		try {
@@ -521,7 +568,9 @@ export class FilesService {
 	/**
 	 * An existing file or folder inside the workspace, named without
 	 * following it: its folder is resolved and kept inside the root, so a
-	 * symlink is itself the target and can't lead an operation outside.
+	 * symlink is itself the target and can't lead an operation outside. The
+	 * name is the one its folder lists, so an alias of a protected entry is
+	 * judged as that entry or refused.
 	 */
 	private async entryTarget(
 		workspaceDirectory: string,
@@ -530,18 +579,30 @@ export class FilesService {
 		if (!validRelativePath(relativePath)) {
 			throw new KernelError("VALIDATION", "File path must stay within the workspace.");
 		}
+		const segments = relativePath.split(/[\\/]+/u).filter((segment) => segment !== ".");
+		if (this.platform === "win32" && segments.some(isAmbiguousWindowsName)) {
+			throw new KernelError("VALIDATION", "File path is invalid.");
+		}
 		const root = await this.authorizedRoot(workspaceDirectory);
-		const segments = relativePath.split(/[\\/]+/u);
+		const name = segments.at(-1);
+		if (name === undefined) {
+			throw new KernelError("VALIDATION", "That item can't be renamed or deleted.");
+		}
 		try {
 			const parent = await realpath(path.resolve(root, ...segments.slice(0, -1)));
 			if (parent !== root && !inside(root, parent)) {
 				throw new KernelError("VALIDATION", "File path escapes the workspace.");
 			}
-			const target = path.join(parent, segments.at(-1)!);
-			if (isProtectedEntry(root, target)) {
+			if (isProtectedEntry(root, path.join(parent, name), this.platform)) {
 				throw new KernelError("VALIDATION", "That item can't be renamed or deleted.");
 			}
-			await lstat(target);
+			await lstat(path.join(parent, name));
+			const stored = storedEntryName(await readdir(parent), name);
+			if (stored === null) throw new KernelError("NOT_FOUND", "File not found.");
+			const target = path.join(parent, stored);
+			if (isProtectedEntry(root, target, this.platform)) {
+				throw new KernelError("VALIDATION", "That item can't be renamed or deleted.");
+			}
 			return { root, target };
 		} catch (error) {
 			throw featureErrorForFilesystem(error, "File path is invalid.");
@@ -549,22 +610,15 @@ export class FilesService {
 	}
 
 	private async fileTarget(workspaceDirectory: string, relativePath: string): Promise<string> {
-		if (!validRelativePath(relativePath)) {
-			throw new KernelError("VALIDATION", "File path must stay within the workspace.");
-		}
-		const root = await this.authorizedRoot(workspaceDirectory);
+		const target = await this.resolveEntryPath(workspaceDirectory, relativePath);
 		try {
-			const target = await realpath(path.resolve(root, ...relativePath.split(/[\\/]+/u)));
-			if (!inside(root, target)) {
-				throw new KernelError("VALIDATION", "File path escapes the workspace.");
-			}
 			if (!(await stat(target)).isFile()) {
 				throw new KernelError("VALIDATION", "File path does not identify a file.");
 			}
-			return target;
 		} catch (error) {
 			throw featureErrorForFilesystem(error, "File path is invalid.");
 		}
+		return target;
 	}
 
 	private async readTable(

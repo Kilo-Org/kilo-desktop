@@ -30,7 +30,6 @@
 		"atomically": "catalog:",
 		"execa": "catalog:",
 		"jsonc-parser": "^3.3.1",
-		"lodash": "catalog:",
 		"zod": "catalog:"
 	},
 	"optionalDependencies": {
@@ -42,7 +41,6 @@
 	},
 	"devDependencies": {
 		"@modelcontextprotocol/client": "^2.0.0",
-		"@types/lodash": "^4.17.28",
 		"@types/node": "^26.6.11",
 		"@types/react": "^19.3.3",
 		"@vitest/coverage-v8": "catalog:",

@@ -3,7 +3,6 @@ import path from "node:path";
 
 import { writeFile as atomicWriteFile } from "atomically";
 import { applyEdits, modify, parseTree, printParseErrorCode } from "jsonc-parser";
-import isEqual from "lodash/isEqual.js";
 
 import type { Node, ParseError } from "jsonc-parser";
 import { DESKTOP_KILO_CONFIG_FILE } from "./desktop-config-file.js";
@@ -270,6 +269,31 @@ async function readExistingConfig(
 	return { kind: "ok", config: { text: raw, root } };
 }
 
+/**
+ * Deep structural equality for JSON values that ignores object prototypes:
+ * `nodeToValue` returns null-prototype objects while callers pass normal `{}` literals.
+ */
+function sameJsonValue(a: unknown, b: unknown): boolean {
+	if (Object.is(a, b)) return true;
+	if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) return false;
+	if (Array.isArray(a) || Array.isArray(b)) {
+		return (
+			Array.isArray(a) &&
+			Array.isArray(b) &&
+			a.length === b.length &&
+			a.every((v, i) => sameJsonValue(v, b[i]))
+		);
+	}
+	const keysA = Object.keys(a);
+	const keysB = Object.keys(b);
+	if (keysA.length !== keysB.length) return false;
+	return keysA.every(
+		(key) =>
+			Object.prototype.hasOwnProperty.call(b, key) &&
+			sameJsonValue((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
+	);
+}
+
 function nodeToValue(node: Node | undefined): unknown {
 	if (!node) return undefined;
 	if (node.type === "object") {
@@ -532,7 +556,7 @@ export class KiloConfigManager {
 			this.#logger.info(`Leaving ${section}["${entryName}"] alone: entry is not owned by Desktop.`);
 			return { kind: "skipped", reason: "entry-not-owned" };
 		}
-		if (isOwnedByDesktop && isEqual(currentEntry, entry)) {
+		if (isOwnedByDesktop && sameJsonValue(currentEntry, entry)) {
 			if (owner === undefined) {
 				await writeSidecar(sidecarPath, assignOwnership(sidecar, key, sourceId));
 			}
@@ -587,7 +611,7 @@ export class KiloConfigManager {
 			return { kind: "skipped", reason: "entry-not-owned" };
 		}
 
-		if (isOwned && isEqual(currentEntry, entry) && legacyEntry === undefined) {
+		if (isOwned && sameJsonValue(currentEntry, entry) && legacyEntry === undefined) {
 			if (owner === undefined)
 				await writeSidecar(sidecarPath, assignOwnership(sidecar, key, sourceId));
 			return { kind: "skipped", reason: "up-to-date" };

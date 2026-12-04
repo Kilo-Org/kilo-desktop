@@ -5,11 +5,10 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { createInterface } from "node:readline";
-import { promisify, stripVTControlCharacters } from "node:util";
+import { isDeepStrictEqual, promisify, stripVTControlCharacters } from "node:util";
 
 import { KernelError } from "@kilo-desktop/kernel";
 import { execa } from "execa";
-import isEqual from "lodash/isEqual.js";
 
 import type { KiloServerConnection, KiloServerStatus } from "./types.js";
 import type { ContributedEnvManager } from "./ContributedEnvManager.js";
@@ -382,7 +381,7 @@ export class KiloServerManager {
 		if (!this.#contributedEnv) return false;
 		if (this.#connection === undefined && this.#startPromise === undefined) return true;
 		const current = this.#sanitizeContributedEnv(this.#contributedEnv.getMergedEnv());
-		return !isEqual(current, this.#lastSpawnedContributedEnv);
+		return !isDeepStrictEqual(current, this.#lastSpawnedContributedEnv);
 	}
 
 	/** True when a running (or starting) server was spawned with another tool endpoint than the current one. */
@@ -926,7 +925,7 @@ export class KiloServerManager {
 
 	/** Emits only real transitions; listeners get a copy they may mutate. */
 	#setStatus(status: KiloServerStatus): void {
-		if (isEqual(status, this.#status)) return;
+		if (isDeepStrictEqual(status, this.#status)) return;
 		this.#status = status;
 		this.#options.onStatusChange(structuredClone(status));
 	}

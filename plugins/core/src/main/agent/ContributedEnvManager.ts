@@ -1,4 +1,4 @@
-import isEqual from "lodash/isEqual.js";
+import { isDeepStrictEqual } from "node:util";
 
 import type { KiloLogger } from "./KiloServerManager.js";
 
@@ -49,7 +49,7 @@ export class ContributedEnvManager {
 		registry.delete(sourceId);
 		registry.set(sourceId, snapshot);
 
-		if (!isEqual(previous, snapshot)) {
+		if (!isDeepStrictEqual(previous, snapshot)) {
 			this.#onChange();
 		}
 

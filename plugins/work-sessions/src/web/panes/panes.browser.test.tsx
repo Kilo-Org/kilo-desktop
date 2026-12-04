@@ -1211,3 +1211,134 @@ describe("pane status", () => {
 		await expect.element(page.getByTestId("chat-pane-tab-status-a")).not.toBeInTheDocument();
 	});
 });
+
+describe("live pane titles", () => {
+	it("shows a kind's live title on tabs and pop-outs without rewriting the saved pane", async () => {
+		const titles = new Map<string, string | undefined>([
+			["a", "Fix login"],
+			["b", undefined],
+		]);
+		const listeners = new Set<() => void>();
+		const setTitle = (id: string, title: string | undefined) => {
+			titles.set(id, title);
+			for (const listener of listeners) listener();
+		};
+		const titledPlugin = paneKindPlugin("test.titled", [
+			{
+				id: "agent",
+				metadata: { title: "Agent", launch: { inSession: true } },
+				component: ({ pane: entry }: PaneProps) => (
+					<div data-qa-id={`titled-${entry.id}`}>{entry.id}</div>
+				),
+				title: {
+					get: (entry) => titles.get(entry.id),
+					subscribe(listener) {
+						listeners.add(listener);
+						return () => listeners.delete(listener);
+					},
+				},
+			},
+		]);
+		const openedWindows: { title: string }[] = [];
+		const { state } = await renderPanes({
+			desktop: true,
+			extraPlugins: [titledPlugin],
+			panes: withPanes([
+				pane("a", "test.titled/agent", "Agent"),
+				pane("b", "test.titled/agent", "Agent 2"),
+			]),
+			windows: {
+				open: async (input) => {
+					openedWindows.push({ title: input.title });
+					return "win_pop";
+				},
+				focus: vi.fn(),
+				close: vi.fn(),
+				setHidden: vi.fn(),
+				focusMain: vi.fn(),
+			},
+		});
+
+		await expect.element(page.getByTestId("chat-pane-tab-a")).toHaveTextContent("Fix login");
+		await expect.element(page.getByTestId("chat-pane-tab-b")).toHaveTextContent("Agent 2");
+
+		setTitle("a", "Add tests");
+		setTitle("b", "New chat");
+
+		await expect.element(page.getByTestId("chat-pane-tab-a")).toHaveTextContent("Add tests");
+		await expect.element(page.getByTestId("chat-pane-tab-b")).toHaveTextContent("New chat");
+		// Saved pane titles stay untouched — no migration or disk rewrite.
+		expect(state().panes.map((entry) => [entry.id, entry.title])).toEqual([
+			["a", "Agent"],
+			["b", "Agent 2"],
+		]);
+
+		await page.getByRole("button", { name: "Pop out Add tests" }).click();
+		await vi.waitFor(() => expect(openedWindows).toEqual([{ title: "Add tests" }]));
+	});
+
+	it("updates a popped-out PaneWindowView header live and survives a throwing title source", async () => {
+		let current = "Live chat";
+		const listeners = new Set<() => void>();
+		const titledPlugin = paneKindPlugin("test.titled", [
+			{
+				id: "agent",
+				metadata: { title: "Agent", launch: { inSession: true } },
+				component: ({ pane: entry }: PaneProps) => (
+					<div data-qa-id={`titled-${entry.id}`}>{entry.id}</div>
+				),
+				title: {
+					get: () => current,
+					subscribe(listener) {
+						listeners.add(listener);
+						return () => listeners.delete(listener);
+					},
+				},
+			},
+			{
+				id: "broken",
+				metadata: { title: "Broken", launch: { inSession: true } },
+				component: ({ pane: entry }: PaneProps) => (
+					<div data-qa-id={`broken-${entry.id}`}>{entry.id}</div>
+				),
+				title: {
+					get: () => {
+						throw new Error("get failed");
+					},
+					subscribe: () => {
+						throw new Error("subscribe failed");
+					},
+				},
+			},
+		]);
+		const { host } = await renderPanes({
+			extraPlugins: [titledPlugin],
+			panes: withPanes([
+				pane("a", "test.titled/agent", "Agent"),
+				pane("b", "test.titled/broken", "Saved title"),
+			]),
+		});
+
+		await expect.element(page.getByTestId("chat-pane-tab-b")).toHaveTextContent("Saved title");
+
+		const view = host.renderer.extensions
+			.list(KernelWindowView)
+			.find((contribution) => contribution.key === "kilo.work-sessions/pane")!;
+		render(
+			<KernelProvider kernel={host.renderer}>
+				<RenderContribution
+					contribution={view}
+					props={{ params: { workSessionId: SESSION.id, paneId: "a" } }}
+				/>
+			</KernelProvider>,
+		);
+
+		const header = page.getByTestId("pane-window-header");
+		await expect.element(header.getByText("Live chat")).toBeVisible();
+
+		current = "Renamed chat";
+		for (const listener of listeners) listener();
+
+		await expect.element(header.getByText("Renamed chat")).toBeVisible();
+	});
+});

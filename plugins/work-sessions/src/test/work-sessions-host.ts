@@ -620,6 +620,7 @@ export interface TestPaneKind {
 	/** Leave out to contribute the kind without code in the window (listed, not addable). */
 	readonly component?: ComponentType<PaneProps>;
 	readonly icon?: PaneImplementation["icon"];
+	readonly title?: PaneImplementation["title"];
 	readonly canClose?: PaneImplementation["canClose"];
 	readonly prefetch?: PaneImplementation["prefetch"];
 	readonly path?: PaneImplementation["path"];
@@ -651,6 +652,7 @@ export function paneKindPlugin(
 					sdk.extensions.implement(PaneKind, kind.id, {
 						component: kind.component,
 						...(kind.icon ? { icon: kind.icon } : {}),
+						...(kind.title ? { title: kind.title } : {}),
 						...(kind.canClose ? { canClose: kind.canClose } : {}),
 						...(kind.prefetch ? { prefetch: kind.prefetch } : {}),
 						...(kind.path ? { path: kind.path } : {}),

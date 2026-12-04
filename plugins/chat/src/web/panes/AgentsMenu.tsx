@@ -31,6 +31,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/compon
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { AGENT_PANE_KIND, chatPaneObject, paneChatId } from "../../contracts";
+import { chatTitle, defaultAgentTitle } from "./agent-pane-title";
 import { AgentIcon } from "../AgentPane";
 
 /** A work session's own chats (subagents excluded), newest first. */
@@ -121,10 +122,16 @@ export function AgentsMenu({ workSession }: WorkSessionActionProps) {
 			.open({ workSessionId: workSession.id, kind: AGENT_PANE_KIND, placement: "tab" })
 			.catch(failed("start a new agent"));
 
-	const row = (chat: ChatSummary, icon: ReactNode, trailing: ReactNode, onClick: () => void) => (
+	const row = (
+		chat: ChatSummary,
+		title: string,
+		icon: ReactNode,
+		trailing: ReactNode,
+		onClick: () => void,
+	) => (
 		<DropdownMenuItem key={chat.id} data-qa-id={`agents-menu-${chat.id}`} onClick={onClick}>
 			{icon}
-			<span className="min-w-0 flex-1 truncate">{chat.title || "New chat"}</span>
+			<span className="min-w-0 flex-1 truncate">{title}</span>
 			{trailing}
 		</DropdownMenuItem>
 	);
@@ -164,6 +171,7 @@ export function AgentsMenu({ workSession }: WorkSessionActionProps) {
 							const status = pane.status ?? null;
 							return row(
 								chat,
+								chatTitle(chat.title) ?? defaultAgentTitle(pane.ordinal),
 								<PaneTabStatusIcon status={status}>
 									<AgentIcon
 										{...(status ? { status } : {})}
@@ -187,8 +195,12 @@ export function AgentsMenu({ workSession }: WorkSessionActionProps) {
 					<DropdownMenuGroup>
 						<DropdownMenuLabel>Closed</DropdownMenuLabel>
 						{closed.map((chat) =>
-							row(chat, <AgentIcon className="text-muted-foreground size-3.5" />, null, () =>
-								reopen(chat.id),
+							row(
+								chat,
+								chatTitle(chat.title) ?? "New chat",
+								<AgentIcon className="text-muted-foreground size-3.5" />,
+								null,
+								() => reopen(chat.id),
 							),
 						)}
 					</DropdownMenuGroup>

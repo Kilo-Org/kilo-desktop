@@ -252,7 +252,6 @@ export function buildDomainMap(input: DomainMapInput): DomainMap {
 	const feeds: MapFeed[] = [];
 	if (input.includePoints) {
 		for (const point of input.points) {
-			if (point.owner === KERNEL) continue;
 			const process: MapProcess =
 				point.process === "renderer"
 					? "window"

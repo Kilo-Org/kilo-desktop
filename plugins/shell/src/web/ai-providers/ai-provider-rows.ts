@@ -1,17 +1,9 @@
-import type { AiProvider } from "@kilo-desktop/plugin-core/contracts";
+import { POPULAR_AI_PROVIDER_IDS, type AiProvider } from "@kilo-desktop/plugin-core/contracts";
+
+export { POPULAR_AI_PROVIDER_IDS };
 
 /** Catalog providers not offered as add options in Kilo Desktop (local inference is built in). */
 const EXCLUDED_CATALOG_PROVIDER_IDS: ReadonlySet<string> = new Set(["anaconda-desktop"]);
-
-/** Recommended AI providers shown first in Add AI Provider, in this order, while unconnected. */
-export const POPULAR_AI_PROVIDER_IDS: readonly string[] = [
-	"amazon-bedrock",
-	"anthropic",
-	"openai",
-	"google",
-	"openrouter",
-	"vercel",
-];
 
 export interface AiProviderRows {
 	/** Connected AI providers the list shows, by name. */

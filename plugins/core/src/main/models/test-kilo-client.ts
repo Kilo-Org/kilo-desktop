@@ -42,6 +42,8 @@ export interface FakeKiloClient {
 	listError?: Error;
 	/** While set, `provider.list` waits for it. */
 	listGate?: Promise<void>;
+	/** While set, `provider.oauth.authorize` fails with it. */
+	oauthAuthorizeError?: Error;
 	/** While set, `provider.oauth.callback` waits for it (and rejects on abort). */
 	oauthCompleteGate?: Promise<void>;
 	/** While set, `provider.oauth.callback` fails with it. */
@@ -114,6 +116,7 @@ export function createFakeKiloClient(
 					...(inputs ? { inputs } : {}),
 				});
 				fake.calls.order.push("oauthAuthorize");
+				if (fake.oauthAuthorizeError) throw fake.oauthAuthorizeError;
 				return fake.oauthAuthorization;
 			},
 			completeAiProviderOAuth: async (aiProviderId, method, code, signal) => {

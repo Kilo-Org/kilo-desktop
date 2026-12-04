@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { createKiloClient, type KiloClientConfig } from "@kilocode/sdk/v2/client";
 
-import { mainHost, type PluginSdk } from "@kilo-desktop/kernel";
+import { KernelError, mainHost, type PluginSdk } from "@kilo-desktop/kernel";
 
 import type { ServerConnection } from "../../contracts";
 import type { KiloModelsClient } from "./kilo-models-client";
@@ -71,7 +71,7 @@ export function createKiloModelsClient(connection: ServerConnection): KiloModels
 				options,
 			);
 			if (!data) {
-				throw new Error("Kilo did not return OAuth authorization details.");
+				throw new KernelError("BUSINESS", "Kilo did not return OAuth authorization details.");
 			}
 			return {
 				url: data.url,

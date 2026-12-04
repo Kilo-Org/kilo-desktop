@@ -13,6 +13,23 @@ const nothing = z.undefined();
 /** The AI provider of Kilo's own gateway. */
 export const KILO_AI_PROVIDER_ID = "kilo";
 
+/**
+ * Recommended AI providers offered first in Add AI Provider (in this order) and
+ * kept reconnectable in `kilo.core/models` when Kilo's `provider.list` omits them.
+ */
+export const POPULAR_AI_PROVIDERS = [
+	{ id: "amazon-bedrock", name: "Amazon Bedrock" },
+	{ id: "anthropic", name: "Anthropic" },
+	{ id: "openai", name: "OpenAI" },
+	{ id: "google", name: "Google" },
+	{ id: "openrouter", name: "OpenRouter" },
+	{ id: "vercel", name: "Vercel" },
+] as const;
+
+export const POPULAR_AI_PROVIDER_IDS: readonly string[] = POPULAR_AI_PROVIDERS.map(
+	(provider) => provider.id,
+);
+
 export const aiProviderIdSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]*$/);
 
 /** One model of one AI provider, the shape every plugin passes around. */

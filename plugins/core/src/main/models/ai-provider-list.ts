@@ -4,6 +4,7 @@ import {
 	aiProviderAuthMethodSchema,
 	KILO_AI_PROVIDER_ID,
 	modelKey,
+	POPULAR_AI_PROVIDERS,
 	type AiProvider,
 	type AiProviderAuthMethod,
 	type ModelInfo,
@@ -18,15 +19,10 @@ import type {
 	KiloProviderModel,
 } from "./kilo-models-client";
 
-/** AI providers offered for connecting even when Kilo's list omits them (e.g. after a disconnect). */
-export const POPULAR_AI_PROVIDERS: Readonly<Record<string, string>> = {
-	anthropic: "Anthropic",
-	deepseek: "DeepSeek",
-	openai: "OpenAI",
-	google: "Google",
-	openrouter: "OpenRouter",
-	vercel: "Vercel",
-};
+/** Fallback display names for popular AI providers omitted by Kilo's list (e.g. after a disconnect). */
+const POPULAR_AI_PROVIDER_NAMES: Readonly<Record<string, string>> = Object.fromEntries(
+	POPULAR_AI_PROVIDERS.map(({ id, name }) => [id, name]),
+);
 
 /** Credential-chain variables Kilo reads for Amazon Bedrock but doesn't list. */
 const EXTRA_ENV: Readonly<Record<string, readonly string[]>> = {
@@ -131,7 +127,7 @@ function unlisted(
 ): Pick<KiloProvider, "id" | "name" | "source"> {
 	const configured = configEntry(input.config, id)?.name;
 	const configuredName = typeof configured === "string" ? configured.trim() : "";
-	const popularName = POPULAR_AI_PROVIDERS[id];
+	const popularName = POPULAR_AI_PROVIDER_NAMES[id];
 	const name = configuredName || popularName || id;
 	if (popularName && !isCustom(input.config, id)) return { id, name, source: "api" };
 	return { id, name };
@@ -218,7 +214,7 @@ export function mapAiProviderList(input: AiProviderListInput): AiProviderListSta
 	for (const id of connected) {
 		aiProviders[id] ??= row(unlisted(id, input), true, input);
 	}
-	for (const id of Object.keys(POPULAR_AI_PROVIDERS)) {
+	for (const { id } of POPULAR_AI_PROVIDERS) {
 		aiProviders[id] ??= row(unlisted(id, input), false, input);
 	}
 	for (const id of Object.keys(input.config.provider ?? {})) {

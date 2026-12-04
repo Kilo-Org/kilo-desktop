@@ -92,6 +92,12 @@ function assertCredentialCaller(caller: DomainObjectCaller): void {
 	);
 }
 
+function explainOAuthFailure(error: unknown, fallback: string): never {
+	if (error instanceof KernelError) throw error;
+	const message = error instanceof Error && error.message ? error.message : fallback;
+	throw new KernelError("BUSINESS", message, { cause: error });
+}
+
 interface AccountKey {
 	readonly signedIn: boolean | null;
 	readonly organizationId: string | null;
@@ -179,7 +185,12 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 				authorizeAiProviderOAuth: async ({ aiProviderId, method, inputs }, caller) => {
 					assertCredentialCaller(caller);
 					assertManagedHere(aiProviderId);
-					return authorizeAiProviderOAuth(await connectClient(), aiProviderId, method, inputs);
+					const client = await connectClient();
+					try {
+						return await authorizeAiProviderOAuth(client, aiProviderId, method, inputs);
+					} catch (error) {
+						explainOAuthFailure(error, "Could not start authorization.");
+					}
 				},
 				completeAiProviderOAuth: async ({ aiProviderId, method, code }, caller) => {
 					assertCredentialCaller(caller);
@@ -188,18 +199,13 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 					const controller = new AbortController();
 					oauthControllers.set(aiProviderId, controller);
 					try {
-						await completeAiProviderOAuth(
-							await connectClient(),
-							aiProviderId,
-							method,
-							code,
-							controller.signal,
-						);
+						const client = await connectClient();
+						await completeAiProviderOAuth(client, aiProviderId, method, code, controller.signal);
 					} catch (error) {
 						if (controller.signal.aborted) {
 							throw new KernelError("BUSINESS", "Authorization cancelled.");
 						}
-						throw error;
+						explainOAuthFailure(error, "Authorization failed.");
 					} finally {
 						if (oauthControllers.get(aiProviderId) === controller) {
 							oauthControllers.delete(aiProviderId);

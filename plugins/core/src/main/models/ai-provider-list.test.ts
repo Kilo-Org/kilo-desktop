@@ -167,8 +167,8 @@ describe("mapAiProviderList", () => {
 		});
 
 		expect(Object.keys(aiProviders).toSorted()).toEqual([
+			"amazon-bedrock",
 			"anthropic",
-			"deepseek",
 			"google",
 			"kilo",
 			"openai",

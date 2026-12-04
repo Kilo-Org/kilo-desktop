@@ -68,12 +68,7 @@ type ConnectView =
 	| { readonly kind: "select-method" }
 	| { readonly kind: "api"; readonly methodIndex: number }
 	| { readonly kind: "oauth-prompts"; readonly methodIndex: number }
-	| {
-			readonly kind: "oauth-authorizing";
-			readonly methodIndex: number;
-			readonly inputs?: Record<string, string> | undefined;
-			readonly attempt: number;
-	  }
+	| { readonly kind: "oauth-authorizing"; readonly methodIndex: number }
 	| {
 			readonly kind: "oauth-auto";
 			readonly methodIndex: number;
@@ -92,7 +87,7 @@ function initialViewFor(methods: readonly AiProviderAuthMethod[]): ConnectView {
 	const only = methods[0];
 	if (!only || only.type === "api") return { kind: "api", methodIndex: 0 };
 	if (only.prompts && only.prompts.length > 0) return { kind: "oauth-prompts", methodIndex: 0 };
-	return { kind: "oauth-authorizing", methodIndex: 0, attempt: 1 };
+	return { kind: "oauth-authorizing", methodIndex: 0 };
 }
 
 function errorMessage(error: unknown): string {
@@ -110,7 +105,6 @@ export interface ProviderConnectFormProps {
 	readonly provider: AiProvider;
 	readonly pending: boolean;
 	readonly error: string | null;
-	readonly stepIndicator?: ReactNode;
 	readonly onBack: () => void;
 	readonly onCancel: () => void;
 	readonly onResetConnect: () => void;
@@ -130,7 +124,6 @@ export function ProviderConnectForm({
 	provider,
 	pending,
 	error,
-	stepIndicator,
 	onBack,
 	onCancel,
 	onResetConnect,
@@ -151,11 +144,10 @@ export function ProviderConnectForm({
 	const activeMethod = view.kind === "select-method" ? undefined : methods[view.methodIndex];
 	const canReturnToMethods = methods.length > 1 && view.kind !== "select-method";
 
-	const runOAuth = (methodIndex: number, inputs?: Record<string, string>) => {
+	const startOAuthAttempt = (methodIndex: number, inputs?: Record<string, string>) => {
 		const attempt = attemptCounter.current + 1;
 		attemptCounter.current = attempt;
 		oauthActive.current = true;
-		setView({ kind: "oauth-authorizing", methodIndex, inputs, attempt });
 		onAuthorizeOAuth(methodIndex, inputs).then(
 			(authorization) => {
 				if (attemptCounter.current !== attempt) return;
@@ -197,7 +189,12 @@ export function ProviderConnectForm({
 		);
 	};
 
-	const startInitialOAuth = useEffectEvent(() => runOAuth(0));
+	const runOAuth = (methodIndex: number, inputs?: Record<string, string>) => {
+		setView({ kind: "oauth-authorizing", methodIndex });
+		startOAuthAttempt(methodIndex, inputs);
+	};
+
+	const startInitialOAuth = useEffectEvent(() => startOAuthAttempt(0));
 	const cancelOnUnmount = useEffectEvent(() => {
 		attemptCounter.current += 1;
 		autoStarted.current = false;
@@ -302,7 +299,6 @@ export function ProviderConnectForm({
 				<MethodSelectView
 					methods={methods}
 					disabled={pending}
-					stepIndicator={stepIndicator}
 					onSelect={selectMethod}
 					onBack={handleBack}
 					onCancel={handleCancel}
@@ -314,7 +310,6 @@ export function ProviderConnectForm({
 					method={activeMethod}
 					pending={pending}
 					serverError={error}
-					stepIndicator={stepIndicator}
 					onBack={handleBack}
 					onSubmit={onSubmitApiKey}
 				/>
@@ -323,21 +318,15 @@ export function ProviderConnectForm({
 					key={`prompts-${view.methodIndex}`}
 					provider={provider}
 					method={activeMethod}
-					stepIndicator={stepIndicator}
 					onBack={handleBack}
 					onContinue={(inputs) => runOAuth(view.methodIndex, inputs)}
 				/>
 			) : view.kind === "oauth-authorizing" ? (
-				<OAuthAuthorizingView
-					stepIndicator={stepIndicator}
-					onBack={handleBack}
-					onCancel={handleCancel}
-				/>
+				<OAuthAuthorizingView onBack={handleBack} onCancel={handleCancel} />
 			) : view.kind === "oauth-auto" ? (
 				<OAuthAutoView
 					authorization={view.authorization}
 					failed={view.failed}
-					stepIndicator={stepIndicator}
 					onRetry={() => runOAuth(view.methodIndex, view.inputs)}
 					onOpenExternal={onOpenExternal}
 					onCopyText={onCopyText}
@@ -349,7 +338,6 @@ export function ProviderConnectForm({
 					key={`code-${view.methodIndex}`}
 					methodLabel={activeMethod?.label ?? provider.name}
 					authorization={view.authorization}
-					stepIndicator={stepIndicator}
 					onOpenExternal={onOpenExternal}
 					onSubmit={(code) => onCompleteOAuth(view.methodIndex, code)}
 					onConnected={onConnected}
@@ -363,14 +351,12 @@ export function ProviderConnectForm({
 function MethodSelectView({
 	methods,
 	disabled,
-	stepIndicator,
 	onSelect,
 	onBack,
 	onCancel,
 }: {
 	readonly methods: readonly AiProviderAuthMethod[];
 	readonly disabled: boolean;
-	readonly stepIndicator?: ReactNode;
 	readonly onSelect: (index: number) => void;
 	readonly onBack: () => void;
 	readonly onCancel: () => void;
@@ -402,7 +388,6 @@ function MethodSelectView({
 			</ItemGroup>
 
 			<DialogFooter>
-				{stepIndicator}
 				<Button type="button" variant="outline" disabled={disabled} onClick={onBack}>
 					Back
 				</Button>
@@ -519,7 +504,6 @@ function ApiKeyConnectView({
 	method,
 	pending,
 	serverError,
-	stepIndicator,
 	onBack,
 	onSubmit,
 }: {
@@ -527,7 +511,6 @@ function ApiKeyConnectView({
 	readonly method: AiProviderAuthMethod;
 	readonly pending: boolean;
 	readonly serverError: string | null;
-	readonly stepIndicator?: ReactNode;
 	readonly onBack: () => void;
 	readonly onSubmit: (apiKey: string, metadata?: Record<string, string>) => Promise<void>;
 }) {
@@ -688,7 +671,6 @@ function ApiKeyConnectView({
 			{shownServerError ? <FieldError>{shownServerError}</FieldError> : null}
 
 			<DialogFooter>
-				{stepIndicator}
 				<Button type="button" variant="outline" disabled={pending} onClick={onBack}>
 					Back
 				</Button>
@@ -704,13 +686,11 @@ function ApiKeyConnectView({
 function OAuthPromptsView({
 	provider,
 	method,
-	stepIndicator,
 	onBack,
 	onContinue,
 }: {
 	readonly provider: AiProvider;
 	readonly method: AiProviderAuthMethod;
-	readonly stepIndicator?: ReactNode;
 	readonly onBack: () => void;
 	readonly onContinue: (inputs?: Record<string, string>) => void;
 }) {
@@ -763,7 +743,6 @@ function OAuthPromptsView({
 			/>
 
 			<DialogFooter>
-				{stepIndicator}
 				<Button type="button" variant="outline" onClick={onBack}>
 					Back
 				</Button>
@@ -776,11 +755,9 @@ function OAuthPromptsView({
 }
 
 function OAuthAuthorizingView({
-	stepIndicator,
 	onBack,
 	onCancel,
 }: {
-	readonly stepIndicator?: ReactNode;
 	readonly onBack: () => void;
 	readonly onCancel: () => void;
 }) {
@@ -796,7 +773,6 @@ function OAuthAuthorizingView({
 			</div>
 
 			<DialogFooter>
-				{stepIndicator}
 				<Button type="button" variant="outline" onClick={onBack}>
 					Back
 				</Button>
@@ -811,7 +787,6 @@ function OAuthAuthorizingView({
 function OAuthAutoView({
 	authorization,
 	failed,
-	stepIndicator,
 	onRetry,
 	onOpenExternal,
 	onCopyText,
@@ -820,7 +795,6 @@ function OAuthAutoView({
 }: {
 	readonly authorization: AiProviderOAuthAuthorization;
 	readonly failed?: string | undefined;
-	readonly stepIndicator?: ReactNode;
 	readonly onRetry: () => void;
 	readonly onOpenExternal: (url: string) => void;
 	readonly onCopyText: (text: string) => void;
@@ -927,7 +901,6 @@ function OAuthAutoView({
 			</div>
 
 			<DialogFooter>
-				{stepIndicator}
 				<Button type="button" variant="outline" onClick={onBack}>
 					Back
 				</Button>
@@ -942,7 +915,6 @@ function OAuthAutoView({
 function OAuthCodeView({
 	methodLabel,
 	authorization,
-	stepIndicator,
 	onOpenExternal,
 	onSubmit,
 	onConnected,
@@ -950,7 +922,6 @@ function OAuthCodeView({
 }: {
 	readonly methodLabel: string;
 	readonly authorization: AiProviderOAuthAuthorization;
-	readonly stepIndicator?: ReactNode;
 	readonly onOpenExternal: (url: string) => void;
 	readonly onSubmit: (code: string) => Promise<void>;
 	readonly onConnected: () => void;
@@ -1037,7 +1008,6 @@ function OAuthCodeView({
 			</Field>
 
 			<DialogFooter>
-				{stepIndicator}
 				<Button type="button" variant="outline" disabled={submitting} onClick={onBack}>
 					Back
 				</Button>

@@ -109,20 +109,22 @@ async function main() {
 
 	const values = new Map();
 	const missing = [];
+	const reportedMissing = new Set(bundle.missing);
+	const requested = new Set(names);
 	for (const name of names) {
 		const value = Object.hasOwn(bundle.secrets, name) ? bundle.secrets[name]?.value : undefined;
 		if (
 			typeof value !== "string" ||
 			!value.trim() ||
 			value.includes("\0") ||
-			bundle.missing.includes(name)
+			reportedMissing.has(name)
 		) {
 			missing.push(name);
 		} else {
 			values.set(name, value);
 		}
 	}
-	if (Object.keys(bundle.secrets).some((name) => !names.includes(name))) {
+	if (Object.keys(bundle.secrets).some((name) => !requested.has(name))) {
 		fail("STS returned keys outside this packaging operation.");
 	}
 	if (missing.length) fail(`STS bundle lacks usable values for: ${missing.join(", ")}.`);

@@ -46,8 +46,10 @@ export async function stageRelease(input: {
 	version: string;
 	activeTargets: readonly ReleaseTarget[];
 }): Promise<SbomTarget[]> {
-	const artifactRoot = await realpath(input.artifactRoot);
-	const manifestRoot = await realpath(input.manifestRoot);
+	const [artifactRoot, manifestRoot] = await Promise.all([
+		realpath(input.artifactRoot),
+		realpath(input.manifestRoot),
+	]);
 	const results: z.infer<typeof makeResults> = [];
 	const sbomTargets: SbomTarget[] = [];
 	for (const [target, platform, arch] of targets) {

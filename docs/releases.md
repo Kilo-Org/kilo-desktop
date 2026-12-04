@@ -243,12 +243,14 @@ Official builds also need these service IDs. They are not committed, so source b
 forks report nothing and resolve feature flags to their defaults. `Build` and `Release` fail
 early when one is missing (`.github/actions/require-service-config`). Values shared by both
 tracks are repository-level variables; only the LaunchDarkly ID differs per environment.
+`VITE_SURVEY_URL` is optional and not checked: without it the survey prompt never shows.
 
 | Variable                           | Level                      | Meaning                                       |
 | ---------------------------------- | -------------------------- | --------------------------------------------- |
 | `VITE_SENTRY_DSN`                  | Repository                 | Sentry DSN for the desktop app                |
 | `VITE_BRIDGE_SENTRY_DSN`           | Repository                 | Sentry DSN passed to the conda bridge sidecar |
 | `VITE_POSTHOG_KEY`                 | Repository                 | PostHog project key for product telemetry     |
+| `VITE_SURVEY_URL`                  | Repository                 | Product survey link the survey prompt opens   |
 | `SENTRY_ORG`                       | Repository                 | Sentry org slug for source-map upload         |
 | `VITE_LAUNCHDARKLY_CLIENT_SIDE_ID` | `production` and `preview` | LaunchDarkly client-side ID for that track    |
 

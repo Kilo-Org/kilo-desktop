@@ -54,6 +54,8 @@ export interface ShellHostOptions {
 	readonly core?: ((sdk: PluginSdk) => void) | false;
 	/** Appearance a previous version kept in localStorage. */
 	readonly localAppearance?: Readonly<Record<string, string>>;
+	/** Runs before the kernels start, with kilo.shell's storage (seed what a previous launch saved). */
+	readonly beforeStart?: (storage: ReturnType<typeof createMemoryStorage>) => void;
 	/** Runs after the kernels start and before the window renders (provide host primitives here). */
 	readonly beforeRender?: (main: MainKernel) => void;
 	/** Show first-run onboarding; by default it is recorded as completed so it stays out of the way. */
@@ -129,6 +131,7 @@ export async function renderShell(
 	for (const [key, value] of Object.entries(options.localAppearance ?? {}))
 		localStorage.setItem(key, value);
 	const storage = createMemoryStorage("/data/kilo.shell");
+	options.beforeStart?.(storage);
 	const core = options.core ?? acceptTerms;
 	const everyGuest = core
 		? [

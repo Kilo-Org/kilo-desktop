@@ -30,8 +30,9 @@ import {
 	TopBarAction,
 	TopBarTitle,
 } from "../../contracts";
-// Other areas' UI the frame places: the account entry, onboarding and shortcut search sync.
+// Other areas' UI the frame places: the account entry, onboarding, the survey prompt and shortcut search sync.
 import { SidebarAccount } from "../account/SidebarAccount";
+import { SurveyPromptHost } from "../feedback";
 import { OnboardingHost } from "../onboarding";
 import { ShortcutSettingsBridge } from "../settings";
 import { CommandPalette } from "./CommandPalette";
@@ -224,6 +225,7 @@ export function Frame({ children }: { readonly children: ReactNode }) {
 			/>
 			<NotificationToasts />
 			<TakeoverHost />
+			<SurveyPromptHost />
 			<DialogsHost />
 			<OnboardingHost />
 		</SidebarProvider>

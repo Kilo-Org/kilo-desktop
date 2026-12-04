@@ -23,18 +23,21 @@ import {
 	SelectValue,
 } from "@kilo-desktop/ui/components/select";
 
-import type {
-	LocalInferenceHardwareProfile,
-	LocalModel,
-	ModelCatalogEntry,
-	ModelDownload,
+import {
+	quantizationDownloadBytes,
+	type LocalInferenceHardwareProfile,
+	type LocalModel,
+	type ModelCatalogEntry,
+	type ModelDownload,
 } from "../../contracts/index";
 import { evaluateCatalogModel } from "../../shared/catalog/model-compatibility";
 import { catalogArtifactKey, type DownloadIdentity } from "./catalog-downloads";
 import { ModelPerformance } from "./ModelPerformance";
+import { useCatalogs } from "./use-catalog-access";
 import { formatFileSize } from "../models/model-format";
 
 export function ModelDownloadSection({
+	source,
 	model,
 	initialQuantizationId,
 	hardware,
@@ -44,6 +47,8 @@ export function ModelDownloadSection({
 	onCancel,
 	onDelete,
 }: {
+	/** The catalog the model comes from (its contribution key). */
+	source?: string | undefined;
 	model: ModelCatalogEntry;
 	initialQuantizationId?: string | undefined;
 	hardware: LocalInferenceHardwareProfile | undefined;
@@ -53,6 +58,7 @@ export function ModelDownloadSection({
 	onCancel: (identity: DownloadIdentity) => Promise<ModelDownload>;
 	onDelete: (model: LocalModel) => void;
 }) {
+	const firstSource = useCatalogs()[0]?.source;
 	const [selectedQuantizationId, setSelectedQuantizationId] = useState<string | null>(() =>
 		initialQuantizationId &&
 		model.quantizations.some((quantization) => quantization.id === initialQuantizationId)
@@ -81,15 +87,17 @@ export function ModelDownloadSection({
 		label: quantization.method,
 		value: quantization.id,
 	}));
-	const identity = selectedQuantization
-		? { modelId: model.id, quantizationId: selectedQuantization.id }
+	// The first catalog's downloads name no source, as before catalogs were keyed.
+	const identity: DownloadIdentity | undefined = selectedQuantization
+		? {
+				...(source === undefined || source === firstSource ? {} : { source }),
+				modelId: model.id,
+				quantizationId: selectedQuantization.id,
+			}
 		: undefined;
-	const artifactKey = identity ? catalogArtifactKey(identity) : undefined;
-	const download = identity
-		? downloads.find(
-				(entry) =>
-					entry.modelId === identity.modelId && entry.quantizationId === identity.quantizationId,
-			)
+	const artifactKey = identity ? catalogArtifactKey(identity, firstSource) : undefined;
+	const download = artifactKey
+		? downloads.find((entry) => catalogArtifactKey(entry, firstSource) === artifactKey)
 		: undefined;
 	const addedModel = artifactKey ? addedCatalogArtifacts.get(artifactKey) : undefined;
 	const starting = artifactKey === startingKey && download?.status !== "downloading";
@@ -168,7 +176,7 @@ export function ModelDownloadSection({
 													{selectedQuantization.method}
 												</span>
 												<Badge variant="outline" className="text-muted-foreground tabular-nums">
-													{formatFileSize(selectedQuantization.sizeBytes)}
+													{formatFileSize(quantizationDownloadBytes(selectedQuantization))}
 												</Badge>
 											</>
 										) : (
@@ -180,7 +188,7 @@ export function ModelDownloadSection({
 							<SelectContent>
 								<SelectGroup>
 									{model.quantizations.map((quantization) => {
-										const fileSize = formatFileSize(quantization.sizeBytes);
+										const fileSize = formatFileSize(quantizationDownloadBytes(quantization));
 										return (
 											<SelectItem
 												key={quantization.id}

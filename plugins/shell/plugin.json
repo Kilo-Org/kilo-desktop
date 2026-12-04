@@ -69,6 +69,11 @@
 			"description": "A Settings page."
 		},
 		{
+			"id": "setting",
+			"kind": "additive",
+			"description": "A searchable setting on a Settings page."
+		},
+		{
 			"id": "ai-provider-panel",
 			"kind": "additive",
 			"description": "An AI provider's panel in Settings → AI Providers."
@@ -322,6 +327,62 @@
 					"when": {
 						"all": ["kernel/flag:external-api-apps-settings"]
 					}
+				}
+			],
+			"kilo.shell/setting": [
+				{
+					"id": "theme",
+					"title": "Theme",
+					"section": "appearance",
+					"keywords": ["dark mode", "light mode", "system", "color scheme"]
+				},
+				{
+					"id": "color-theme",
+					"title": "Color theme",
+					"section": "appearance",
+					"keywords": ["palette", "dracula", "terminal colors", "code colors"]
+				},
+				{
+					"id": "accent-color",
+					"title": "Accent color",
+					"section": "appearance",
+					"keywords": ["highlight", "tint"]
+				},
+				{
+					"id": "sidebar-vibrancy",
+					"title": "Sidebar vibrancy",
+					"section": "appearance",
+					"keywords": ["translucent", "transparency", "blur", "glass"]
+				},
+				{
+					"id": "interface-text-size",
+					"title": "Interface text size",
+					"section": "appearance",
+					"keywords": ["font size", "zoom", "ui scale"]
+				},
+				{
+					"id": "chat-text-size",
+					"title": "Chat text size",
+					"section": "appearance",
+					"keywords": ["font size", "messages", "composer"]
+				},
+				{
+					"id": "usage-analytics",
+					"title": "Share usage analytics and crash reports",
+					"section": "privacy",
+					"keywords": ["telemetry", "tracking", "diagnostics", "data collection"]
+				},
+				{
+					"id": "kilo-account",
+					"title": "Kilo account",
+					"section": "account",
+					"keywords": ["sign in", "sign out", "log in", "log out", "email", "profile"]
+				},
+				{
+					"id": "add-ai-provider",
+					"title": "Add AI provider",
+					"section": "ai-providers",
+					"keywords": ["api key", "openai", "anthropic", "openrouter", "custom provider", "models"]
 				}
 			],
 			"kilo.shell/account-panel": [

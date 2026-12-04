@@ -15,6 +15,7 @@ import { catalogModel, catalogStandIn } from "./test-catalog";
 import {
 	bootLocalInferenceMain as boot,
 	gguf,
+	launchRecipeStandIn,
 	recordingLogger,
 	runtimeStandIn,
 	stopLocalInferenceMains,
@@ -231,7 +232,7 @@ describe("kilo.local-inference in main", () => {
 		it("shows no catalog while none is contributed", async () => {
 			const host = await boot();
 
-			expect(host.server.getState().catalog).toBeNull();
+			expect(host.server.getState().catalogs).toEqual([]);
 			await expect(host.server.methods.signInToCatalog(undefined)).resolves.toEqual({
 				ok: false,
 				reason: "Sign-in is unavailable.",
@@ -253,10 +254,13 @@ describe("kilo.local-inference in main", () => {
 			const catalog = catalogStandIn();
 			const host = await boot({ plugins: [catalog.registration] });
 
-			expect(host.server.getState().catalog).toEqual({
-				title: "Anaconda",
-				access: { status: "signed-in", accountKey: "account" },
-			});
+			expect(host.server.getState().catalogs).toEqual([
+				{
+					source: "test.catalog/catalog",
+					title: "Anaconda",
+					access: { status: "signed-in", accountKey: "account" },
+				},
+			]);
 			await expect(host.server.methods.listCatalog(undefined)).resolves.toEqual({
 				models: [expect.objectContaining({ id: "llama" })],
 				total: 1,
@@ -267,14 +271,14 @@ describe("kilo.local-inference in main", () => {
 			const catalog = catalogStandIn({ access: { status: "signed-out" } });
 			const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("", { status: 500 }));
 			const host = await boot({ fetch, plugins: [catalog.registration] });
-			expect(host.server.getState().catalog?.access).toEqual({ status: "signed-out" });
+			expect(host.server.getState().catalogs[0]?.access).toEqual({ status: "signed-out" });
 			await host.server.methods.listCatalog(undefined);
 
 			catalog.setAccess({ status: "signed-in", accountKey: "other" });
 
 			await vi.waitFor(
 				() =>
-					expect(host.server.getState().catalog?.access).toEqual({
+					expect(host.server.getState().catalogs[0]?.access).toEqual({
 						status: "signed-in",
 						accountKey: "other",
 					}),
@@ -294,7 +298,7 @@ describe("kilo.local-inference in main", () => {
 			};
 			const host = await boot({ plugins: [catalog.registration] });
 
-			expect(host.server.getState().catalog?.access).toEqual({
+			expect(host.server.getState().catalogs[0]?.access).toEqual({
 				status: "error",
 				reason: "broken",
 			});
@@ -310,7 +314,7 @@ describe("kilo.local-inference in main", () => {
 			});
 			const host = await boot({ plugins: [low.registration, high.registration] });
 
-			expect(host.server.getState().catalog?.title).toBe("High");
+			expect(host.server.getState().catalogs[0]?.title).toBe("High");
 			await expect(host.server.methods.listCatalog(undefined)).resolves.toMatchObject({
 				models: [{ id: "high" }],
 			});
@@ -354,10 +358,124 @@ describe("kilo.local-inference in main", () => {
 				WAIT,
 			);
 			expect(catalog.source.downloadUrl).toHaveBeenCalledWith(
-				{ modelId: "llama", quantizationId: "llama-q4" },
+				{ source: "test.catalog/catalog", modelId: "llama", quantizationId: "llama-q4" },
 				expect.any(AbortSignal),
 			);
 			expect(fetch).toHaveBeenCalledWith("https://downloads.test/model.gguf", expect.anything());
+			expect(host.server.getState().downloads[0]?.source).toBe("test.catalog/catalog");
+		});
+
+		it("shows every catalog and reads, signs in to and downloads from the one named", async () => {
+			const first = catalogStandIn({ pluginId: "test.first", title: "First", priority: 10 });
+			const second = catalogStandIn({
+				pluginId: "test.second",
+				title: "Second",
+				priority: 1,
+				access: { status: "signed-out" },
+				models: [catalogModel({ id: "second" })],
+			});
+			const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("", { status: 500 }));
+			const host = await boot({ fetch, plugins: [first.registration, second.registration] });
+
+			expect(host.server.getState().catalogs).toEqual([
+				expect.objectContaining({ source: "test.first/catalog", title: "First" }),
+				{ source: "test.second/catalog", title: "Second", access: { status: "signed-out" } },
+			]);
+			await expect(
+				host.server.methods.listCatalog({ source: "test.second/catalog" }),
+			).resolves.toMatchObject({ models: [{ id: "second" }] });
+			await host.server.methods.signInToCatalog({ source: "test.second/catalog" });
+			expect(second.source.signIn).toHaveBeenCalledOnce();
+			expect(first.source.signIn).not.toHaveBeenCalled();
+
+			second.setAccess({ status: "signed-in", accountKey: "other" });
+			await vi.waitFor(
+				() =>
+					expect(host.server.getState().catalogs[1]?.access).toEqual({
+						status: "signed-in",
+						accountKey: "other",
+					}),
+				WAIT,
+			);
+
+			await host.server.methods.startDownload({
+				source: "test.second/catalog",
+				modelId: "second",
+				quantizationId: "llama-q4",
+			});
+			await vi.waitFor(() => expect(second.source.downloadUrl).toHaveBeenCalled(), WAIT);
+			expect(first.source.downloadUrl).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("launch recipes", () => {
+		const model = { id: "m", name: "M", path: "/m.gguf", available: true, addedAt: 0 };
+
+		it("hands the router the highest-priority recipe for a model", async () => {
+			const low = launchRecipeStandIn(
+				"test.low",
+				() => ({ title: "Low", llamaFlags: { a: "1" } }),
+				{
+					priority: 1,
+				},
+			);
+			const high = launchRecipeStandIn(
+				"test.high",
+				(candidate) => (candidate.id === "m" ? { title: "High", llamaFlags: { b: "2" } } : null),
+				{ priority: 10 },
+			);
+			const host = await boot({ plugins: [low.registration, high.registration] });
+
+			expect(host.router.launchRecipe(model)).toMatchObject({ title: "High" });
+			expect(host.router.launchRecipe({ ...model, id: "other" })).toMatchObject({ title: "Low" });
+		});
+
+		it("reconciles the router and updates listed models when a recipe changes", async () => {
+			const recipes = launchRecipeStandIn("test.recipes", () => null);
+			const host = await boot({ plugins: [recipes.registration] });
+			await host.models.methods.addModel({
+				path: await gguf(await temporaryDirectory(), "a.gguf"),
+			});
+			expect((await host.models.methods.listModels(undefined))[0]?.launchRecipe).toBeUndefined();
+			const calls = host.router.ensureRunning.mock.calls.length;
+
+			recipes.setRecipe(() => ({
+				title: "Tuned",
+				contextLength: 65_536,
+				sampling: { temperature: 0.6, topP: 0.9 },
+				llamaFlags: { "spec-type": "draft-mtp", port: "9999" },
+			}));
+
+			await vi.waitFor(
+				() => expect(host.router.ensureRunning.mock.calls.length).toBeGreaterThan(calls),
+				WAIT,
+			);
+			const [listed] = await host.models.methods.listModels(undefined);
+			expect(listed?.launchRecipe).toEqual({
+				title: "Tuned",
+				contextLength: 65_536,
+				sampling: { temperature: 0.6, topP: 0.9 },
+				llamaFlags: { "spec-type": "draft-mtp" },
+			});
+			expect(host.models.getState().models[0]?.launchRecipe).toEqual(listed?.launchRecipe);
+		});
+
+		it("skips a launch recipe that violates the schema without breaking model sync", async () => {
+			const { logger, warnings } = recordingLogger();
+			const bad = launchRecipeStandIn("test.bad", () => ({
+				title: "Broken",
+				sampling: { topK: 500 },
+				llamaFlags: { "batch-size": "1024\nhost = 0.0.0.0" },
+			}));
+			const host = await boot({ logger, plugins: [bad.registration] });
+			await host.models.methods.addModel({
+				path: await gguf(await temporaryDirectory(), "a.gguf"),
+			});
+
+			const [listed] = await host.models.methods.listModels(undefined);
+			expect(listed?.launchRecipe).toBeUndefined();
+			expect(host.models.getState().models).toHaveLength(1);
+			expect(warnings.flat().join("\n")).toContain("invalid recipe");
 		});
 	});
 
@@ -428,7 +546,7 @@ describe("kilo.local-inference in main", () => {
 
 			expect(host.provider()).toBeUndefined();
 			expect(host.tool(OPEN_SETTINGS_TOOL)).toBeUndefined();
-			expect(host.server.getState().catalog).toBeNull();
+			expect(host.server.getState().catalogs).toEqual([]);
 			expect(ownMessages(warnings)).toEqual([]);
 			expect(ownMessages(errors)).toEqual([]);
 		});

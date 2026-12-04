@@ -66,9 +66,12 @@ import XAIMono from "@lobehub/icons/es/XAI/components/Mono.js";
 import ZenMuxMono from "@lobehub/icons/es/ZenMux/components/Mono.js";
 import { ServerIcon } from "lucide-react";
 
+import { AnacondaLogo } from "@kilo-desktop/ui/components/anaconda-logo";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { resolveProviderIconId } from "../lib/provider-icon-id.js";
+
+const ANACONDA_BRAND_GREEN = "#07ca4a";
 
 type LobeIcon = ComponentType<{
 	size?: number | string;
@@ -78,6 +81,38 @@ type LobeIcon = ComponentType<{
 	"aria-label"?: string;
 	role?: string;
 }>;
+
+function AnacondaMono({ size, className, style, "aria-label": ariaLabel }: LobeIconProps) {
+	return (
+		<AnacondaLogo
+			className={className}
+			label={ariaLabel}
+			style={size === undefined ? style : { width: size, height: size, ...style }}
+		/>
+	);
+}
+
+function AnacondaColor({ size, className, style, "aria-label": ariaLabel }: LobeIconProps) {
+	return (
+		<AnacondaLogo
+			className={className}
+			label={ariaLabel}
+			fill={ANACONDA_BRAND_GREEN}
+			style={size === undefined ? style : { width: size, height: size, ...style }}
+		/>
+	);
+}
+
+// @lobehub/icons draws the NVIDIA mark from x=2..24 inside 0..24 (2 units of
+// dead space on the left, 0 on the right). Tightening the viewBox centers it
+// horizontally and aligns its left/right edges with square marks like Anaconda.
+function NvidiaMonoCentered(props: LobeIconProps) {
+	return <NvidiaMono {...props} viewBox="2 1 22 22" />;
+}
+
+function NvidiaColorCentered(props: LobeIconProps) {
+	return <NvidiaColor {...props} viewBox="2 1 22 22" />;
+}
 
 type ProviderIconEntry = {
 	mono: LobeIcon;
@@ -91,6 +126,7 @@ type ProviderIconEntry = {
  */
 const PROVIDER_ICONS: Record<string, ProviderIconEntry> = {
 	alibaba: { mono: AlibabaMono, color: AlibabaColor },
+	anaconda: { mono: AnacondaMono, color: AnacondaColor },
 	anthropic: { mono: AnthropicMono },
 	apertis: { mono: ApertisMono, color: ApertisColor },
 	azure: { mono: AzureMono, color: AzureColor },
@@ -112,7 +148,7 @@ const PROVIDER_ICONS: Record<string, ProviderIconEntry> = {
 	minimax: { mono: MinimaxMono, color: MinimaxColor },
 	mistral: { mono: MistralMono, color: MistralColor },
 	moonshot: { mono: MoonshotMono },
-	nvidia: { mono: NvidiaMono, color: NvidiaColor },
+	nvidia: { mono: NvidiaMonoCentered, color: NvidiaColorCentered },
 	ollama: { mono: OllamaMono },
 	openai: { mono: OpenAIMono },
 	opencode: { mono: OpenCodeMono },

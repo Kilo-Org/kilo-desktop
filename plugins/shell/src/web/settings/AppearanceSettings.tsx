@@ -8,7 +8,11 @@ import {
 	type TextSizeTarget,
 	type ThemeSource,
 } from "@kilo-desktop/ui/themes/theme-tokens";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SettingsPageHeader,
+	SettingsTarget,
+	useSettingsTarget,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { FieldContent, FieldLegend, FieldSet } from "@kilo-desktop/ui/components/field";
 import { MarkdownContent } from "@kilo-desktop/ui/components/markdown-content";
@@ -50,6 +54,7 @@ export function AppearanceSettings() {
 		appTheme,
 		setAppTheme,
 	} = useAppearance();
+	const themeTarget = useSettingsTarget("kilo.shell/theme");
 
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="appearance-settings">
@@ -59,6 +64,7 @@ export function AppearanceSettings() {
 				value={source}
 				onValueChange={(value) => setSource(value as ThemeSource)}
 				className="grid grid-cols-3 gap-4"
+				{...themeTarget}
 				data-qa-id="appearance-theme"
 			>
 				{THEME_OPTIONS.map(({ value, label, Icon }) => (
@@ -68,7 +74,7 @@ export function AppearanceSettings() {
 						data-qa-id={`appearance-theme-${value}`}
 						className="group flex cursor-default flex-col items-center gap-2.5 outline-none"
 					>
-						<div className="ring-offset-card group-hover:ring-foreground/30 group-focus-visible:ring-ring group-data-checked:ring-foreground aspect-[16/10] w-full overflow-hidden rounded-xl transition-shadow duration-150 group-hover:ring-2 group-hover:ring-offset-3 group-focus-visible:ring-2 group-focus-visible:ring-offset-3 group-data-checked:ring-2 group-data-checked:ring-offset-3 motion-reduce:transition-none">
+						<div className="ring-offset-background group-hover:ring-foreground/30 group-focus-visible:ring-ring group-data-checked:ring-foreground aspect-[16/10] w-full overflow-hidden rounded-xl transition-shadow duration-150 group-hover:ring-2 group-hover:ring-offset-3 group-focus-visible:ring-2 group-focus-visible:ring-offset-3 group-data-checked:ring-2 group-data-checked:ring-offset-3 motion-reduce:transition-none">
 							<ThemePreview source={value} />
 						</div>
 						<span className="text-muted-foreground group-hover:text-foreground group-data-checked:text-foreground flex items-center gap-1.5 text-xs font-medium transition-colors">
@@ -79,7 +85,7 @@ export function AppearanceSettings() {
 				))}
 			</RadioGroup>
 			<section className={SUMMARY_CARD_SURFACE}>
-				<div>
+				<SettingsTarget setting="kilo.shell/color-theme">
 					<SummaryCard.Row>
 						<SummaryCard.Content>
 							<SummaryCard.Title>
@@ -124,8 +130,8 @@ export function AppearanceSettings() {
 							</Select>
 						</SummaryCard.Actions>
 					</SummaryCard.Row>
-				</div>
-				<div>
+				</SettingsTarget>
+				<SettingsTarget setting="kilo.shell/accent-color">
 					<SummaryCard.Row>
 						<SummaryCard.Content>
 							<SummaryCard.Title id="accent-label">Accent color</SummaryCard.Title>
@@ -147,8 +153,8 @@ export function AppearanceSettings() {
 							/>
 						</SummaryCard.Actions>
 					</SummaryCard.Row>
-				</div>
-				<div>
+				</SettingsTarget>
+				<SettingsTarget setting="kilo.shell/sidebar-vibrancy">
 					<SummaryCard.Row>
 						<SummaryCard.Content>
 							<SummaryCard.Title>
@@ -167,7 +173,7 @@ export function AppearanceSettings() {
 							/>
 						</SummaryCard.Actions>
 					</SummaryCard.Row>
-				</div>
+				</SettingsTarget>
 			</section>
 			<FieldSet className="min-w-0 gap-2.5" aria-labelledby="appearance-text-heading">
 				<FieldContent className="px-4">
@@ -176,21 +182,21 @@ export function AppearanceSettings() {
 					</FieldLegend>
 				</FieldContent>
 				<section className={SUMMARY_CARD_SURFACE}>
-					<div>
+					<SettingsTarget setting="kilo.shell/interface-text-size">
 						<TextSizeRow
 							target="ui"
 							title="Interface text size"
 							description="Sidebar, menus, and settings."
 						/>
-					</div>
-					<div>
+					</SettingsTarget>
+					<SettingsTarget setting="kilo.shell/chat-text-size">
 						<TextSizeRow
 							target="chat"
 							title="Chat text size"
 							description="Messages, the composer, and tool output."
 						/>
 						<ChatTextPreview />
-					</div>
+					</SettingsTarget>
 				</section>
 			</FieldSet>
 		</div>

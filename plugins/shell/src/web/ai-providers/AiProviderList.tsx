@@ -25,7 +25,10 @@ import {
 	SUMMARY_CARD_SURFACE,
 	SummaryCard,
 } from "@kilo-desktop/ui/components/summary-card";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SettingsPageHeader,
+	SettingsTarget,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
@@ -89,9 +92,11 @@ export function AiProviderList({ hiddenAiProviderIds, featured }: AiProviderList
 	if (!providers.available) {
 		return (
 			<ListShell state="unavailable">
-				<p className="text-muted-foreground text-sm" data-qa-id="kilo-providers-unavailable">
-					Provider management is available in Kilo Desktop.
-				</p>
+				<SettingsTarget setting="kilo.shell/add-ai-provider">
+					<p className="text-muted-foreground text-sm" data-qa-id="kilo-providers-unavailable">
+						Provider management is available in Kilo Desktop.
+					</p>
+				</SettingsTarget>
 			</ListShell>
 		);
 	}
@@ -164,16 +169,17 @@ export function AiProviderList({ hiddenAiProviderIds, featured }: AiProviderList
 		<ListShell
 			state={loading ? "loading" : "ready"}
 			action={
-				<Button
-					type="button"
-
-					disabled={loading || providers.loadFailed || providers.pending}
-					onClick={() => setDialog({ type: "add" })}
-					data-qa-id="kilo-providers-add-provider"
-				>
-					<PlusIcon data-icon="inline-start" />
-					Add AI Provider
-				</Button>
+				<SettingsTarget setting="kilo.shell/add-ai-provider" className="rounded-md">
+					<Button
+						type="button"
+						disabled={loading || providers.loadFailed || providers.pending}
+						onClick={() => setDialog({ type: "add" })}
+						data-qa-id="kilo-providers-add-provider"
+					>
+						<PlusIcon data-icon="inline-start" />
+						Add AI Provider
+					</Button>
+				</SettingsTarget>
 			}
 		>
 			{featured || loading || listed.length > 0 ? (

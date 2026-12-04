@@ -6,7 +6,10 @@ import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web"
 import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
 import { FieldError } from "@kilo-desktop/ui/components/field";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SettingsPageHeader,
+	SettingsTarget,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { Skeleton, SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { Switch } from "@kilo-desktop/ui/components/switch";
@@ -63,7 +66,7 @@ export function PrivacySettings() {
 						</SummaryCard.Row>
 					) : (
 						<>
-							<div>
+							<SettingsTarget setting="kilo.shell/usage-analytics">
 								<SummaryCard.Row>
 									<SummaryCard.Content>
 										<SummaryCard.Title>
@@ -85,7 +88,7 @@ export function PrivacySettings() {
 										/>
 									</SummaryCard.Actions>
 								</SummaryCard.Row>
-							</div>
+							</SettingsTarget>
 							{error ? <FieldError className="px-4 py-3 text-xs">{error}</FieldError> : null}
 						</>
 					)}

@@ -6,11 +6,5 @@
 		"noEmit": true,
 		"types": ["node", "vite/client"]
 	},
-	"include": [
-		"src/**/*.ts",
-		"src/**/*.tsx",
-		"e2e/**/*.ts",
-		"vitest.config.ts",
-		"vite.local-plugin.config.ts"
-	]
+	"include": ["src/**/*.ts", "src/**/*.tsx", "e2e/**/*.ts", "vitest.config.ts"]
 }

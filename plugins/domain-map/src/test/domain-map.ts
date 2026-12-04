@@ -9,6 +9,7 @@ import { contributor, renderShell, type GuestPlugin } from "@kilo-desktop/plugin
 import manifest from "../../plugin.json";
 import { DOMAIN_MAP_DEFINITIONS } from "../contracts";
 import { domainMapWebEntry } from "../web";
+import { DOMAIN_MAP_VISIBLE_STORAGE_KEY, domainMapVisibility } from "../web/visibility";
 
 export const domainMap: GuestPlugin = {
 	manifest,
@@ -16,9 +17,10 @@ export const domainMap: GuestPlugin = {
 	web: domainMapWebEntry,
 };
 
-/** Declares the `developer` flag the map runs behind, as kilo.developer does in the app. */
-export const developerFlag = contributor("acme.flags", {
+/** Declares the `developer` flag and Developer settings category, as kilo.developer does in the app. */
+export const developerFlag = contributor("kilo.developer", {
 	"kernel/flag": [{ id: "developer", description: "Developer tools.", default: false }],
+	"kilo.shell/settings-category": [{ id: "developer", title: "Developer", priority: 100 }],
 });
 
 export const Clock = defineDomainObject({
@@ -129,12 +131,19 @@ export const listener: GuestPlugin = contributor(
 
 export const PANEL = "right-sidebar-panel-kilo.domain-map/domain-map";
 
-/** Boots the shell with the map (flag on) and opens it from its icon in the right sidebar's rail. */
+/** Resets persisted Domain Map visibility back to its default (hidden). */
+export function resetDomainMapVisibility(): void {
+	localStorage.removeItem(DOMAIN_MAP_VISIBLE_STORAGE_KEY);
+	domainMapVisibility.load();
+}
+
+/** Boots the shell with the map enabled (flag on + opted in) and opens it from the right sidebar's rail. */
 export async function openDomainMap(plugins: readonly GuestPlugin[]) {
 	await page.viewport(1600, 1000);
 	const host = await renderShell([developerFlag, domainMap, ...plugins], {
 		flags: { developer: true },
 	});
+	domainMapVisibility.set(true);
 	await page.getByTestId(PANEL).click();
 	await expect.element(page.getByTestId("domain-map-panel")).toBeVisible();
 	return host;

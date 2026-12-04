@@ -5,6 +5,7 @@ import { ButtonSkeleton } from "@kilo-desktop/ui/components/button-skeleton";
 import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
 import { FieldContent, FieldLegend, FieldSet } from "@kilo-desktop/ui/components/field";
 import { ProviderIcon } from "@kilo-desktop/ui/components/provider-icon";
+import { useSettingsTarget } from "@kilo-desktop/ui/components/settings-page-header";
 import { SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
@@ -30,10 +31,12 @@ export function KiloAccountPanel() {
 	const showAccountDetails = signedIn || showInlineRecovery;
 	const email = auth.profile?.profile.email;
 
+	const target = useSettingsTarget("kilo.shell/kilo-account");
 	if (initialLoading) return <KiloRowLoading connected={connected} />;
 
 	return (
 		<div
+			{...target}
 			className="flex min-w-0 flex-col gap-6"
 			data-qa-id="account-kilo-row"
 			data-state={showAccountDetails ? "expanded" : "summary"}
@@ -170,25 +173,45 @@ function kiloDescription(input: {
  */
 function KiloRowLoading({ connected }: { connected: boolean }) {
 	return (
-		<div className="min-w-0" data-qa-id="account-kilo-row" data-state="loading" aria-busy="true">
-			<SummaryCard.Row>
-				<SummaryCard.Icon>
-					<ProviderIcon provider="kilo" variant="color" size={18} fallbackLabel="Kilo" />
-				</SummaryCard.Icon>
-				<SummaryCard.Content>
-					<SummaryCard.Title data-qa-id="account-kilo-title">Kilo</SummaryCard.Title>
-					<SummaryCard.Description>
-						<SkeletonText className="w-40" />
-					</SummaryCard.Description>
-				</SummaryCard.Content>
-				<SummaryCard.Actions>
-					<AccountActionSkeleton signedIn={connected} />
-				</SummaryCard.Actions>
-			</SummaryCard.Row>
+		<div
+			className="flex min-w-0 flex-col gap-6"
+			data-qa-id="account-kilo-row"
+			data-state="loading"
+			aria-busy="true"
+		>
+			<div className={SUMMARY_CARD_SURFACE}>
+				<SummaryCard.Row>
+					<SummaryCard.Icon>
+						<ProviderIcon provider="kilo" variant="color" size={18} fallbackLabel="Kilo" />
+					</SummaryCard.Icon>
+					<SummaryCard.Content>
+						<SummaryCard.Title data-qa-id="account-kilo-title">Kilo</SummaryCard.Title>
+						<SummaryCard.Description>
+							<SkeletonText className="w-40" />
+						</SummaryCard.Description>
+					</SummaryCard.Content>
+					<SummaryCard.Actions className="gap-2">
+						{connected ? (
+							<ButtonSkeleton>
+								Dashboard
+								<ArrowUpRightIcon data-icon="inline-end" />
+							</ButtonSkeleton>
+						) : null}
+						<AccountActionSkeleton signedIn={connected} />
+					</SummaryCard.Actions>
+				</SummaryCard.Row>
+			</div>
 			{connected ? (
-				<div className="border-border-subtle border-t">
-					<KiloGatewayAccountLoadingState showSignOut={false} />
-				</div>
+				<FieldSet className="min-w-0 gap-2.5" aria-labelledby="account-billing-heading">
+					<FieldContent className="px-4">
+						<FieldLegend id="account-billing-heading" variant="label" className="mb-0">
+							Billing &amp; team
+						</FieldLegend>
+					</FieldContent>
+					<div className={SUMMARY_CARD_SURFACE}>
+						<KiloGatewayAccountLoadingState showSignOut={false} showDashboard={false} />
+					</div>
+				</FieldSet>
 			) : null}
 		</div>
 	);

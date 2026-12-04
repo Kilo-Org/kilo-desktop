@@ -51,7 +51,7 @@ import {
 	type LocalInferenceStatus,
 	type LocalModel,
 	type LocalModelsState,
-	type ModelCatalogState,
+	type ModelCatalogSummary,
 	type ModelDownload,
 	type ModelServerState,
 } from "../contracts/index";
@@ -96,8 +96,10 @@ export const SIGNED_IN: AccountState = {
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
 
 /** The stand-in `model-catalog` contribution: Anaconda's, signed in. */
-export const ANACONDA_CATALOG: NonNullable<ModelCatalogState> = {
+export const ANACONDA_CATALOG: ModelCatalogSummary = {
+	source: "kilo.anaconda/anaconda-models",
 	title: "Anaconda",
+	icon: "anaconda",
 	access: { status: "signed-in", accountKey: "test-user" },
 };
 
@@ -203,7 +205,7 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 				initialState: {
 					status: initial.status ?? { status: "idle" },
 					downloads: initial.downloads ?? [],
-					catalog: initial.catalog === undefined ? ANACONDA_CATALOG : initial.catalog,
+					catalogs: initial.catalogs ?? [ANACONDA_CATALOG],
 				},
 				methods: methodsFor(ModelServer),
 			}));
@@ -368,7 +370,8 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 		/** Main's registry changed (origin's `models-changed`). */
 		setModels: (next: LocalModel[]) => update({ models: next }),
 		/** The `model-catalog` contribution's access changed. */
-		setCatalog: (catalog: ModelCatalogState) => update({ catalog }),
+		setCatalog: (catalog: ModelCatalogSummary | null) =>
+			update({ catalogs: catalog ? [catalog] : [] }),
 		/** A catalog download progressed (origin's `catalog-download-changed`). */
 		emitDownload: (download: ModelDownload) =>
 			update({

@@ -2,13 +2,13 @@
 
 ## Document metadata
 
-| Field            | Value                                                                                                              |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Audience         | Customer security reviewers, technical due-diligence teams, and readers of the source code                         |
-| Document version | 1.6                                                                                                                |
-| Document owner   | Kilo engineering                                                                                                   |
-| Codebase version | General review: 0195dc5b (2026-11-10); release credential update: 2026-12-02; conda credentials update: 2026-12-03 |
-| Review cadence   | Quarterly, and before material trust-boundary, data-flow, or distribution changes                                  |
+| Field            | Value                                                                                                                                                       |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Audience         | Customer security reviewers, technical due-diligence teams, and readers of the source code                                                                  |
+| Document version | 1.7                                                                                                                                                         |
+| Document owner   | Kilo engineering                                                                                                                                            |
+| Codebase version | General review: 0195dc5b (2026-11-10); release credential update: 2026-12-02; conda credentials update: 2026-12-03; NVIDIA model catalog update: 2026-12-03 |
+| Review cadence   | Quarterly, and before material trust-boundary, data-flow, or distribution changes                                                                           |
 
 ## Version history
 
@@ -21,6 +21,7 @@
 | 1.4     | 2026-11-13 | Clarified notebook daemon identity verification while moving the embedded runtime to its stable release channel.                                                                   |
 | 1.5     | 2026-12-02 | Documented the workload identity option for release signing credentials and source-map uploads.                                                                                    |
 | 1.6     | 2026-12-03 | Conda credentials: the bundled conda bridge authenticates to Anaconda's governed package repository with the signed-in user's Anaconda API key, and never with repository tokens.  |
+| 1.7     | 2026-12-03 | Integrations: an optional NVIDIA model catalog reads NVIDIA's published inference recipes and downloads models from Hugging Face, checked against the host's published hashes.     |
 
 ## Maintainer agent update prompt
 
@@ -258,7 +259,7 @@ The main categories of outbound traffic are:
 
 - **AI traffic.** Prompts, workspace context, and tool results sent by the CLI to the Kilo gateway or the providers the user selects; traffic to MCP servers the user configures; web access by the agent's tools.
 - **Account traffic.** Kilo and Anaconda sign-in and account information.
-- **Packages and models.** Package downloads from conda channels and package indexes, marketplace items, and local models from the Anaconda catalog. Requests to Anaconda's governed package repository carry the signed-in user's Anaconda API key, and nothing identifying when the user is signed out of Anaconda (`Production validation required`).
+- **Packages and models.** Package downloads from conda channels and package indexes, marketplace items, and local models from the Anaconda catalog or, when enabled, the NVIDIA catalog (recipes from NVIDIA's published repository, model files from Hugging Face). Catalog downloads are verified against the size and hash the catalog publishes before they are used. Requests to Anaconda's governed package repository carry the signed-in user's Anaconda API key, and nothing identifying when the user is signed out of Anaconda (`Production validation required`).
 - **Web content.** Pages opened in the browser pane, with a site-icon lookup that sends each visited site's host name to a third-party icon service, and public CDN resources used by agent-generated pages and embedded interfaces.
 - **Developer tooling.** Git and pull-request traffic performed by the user's own git and GitHub CLI.
 - **Operations.** Update checks and downloads; consent-gated product analytics and crash reports; feature-flag evaluation, which carries the signed-in account's email and organization, and the identifier and email of a signed-in Anaconda account (section 10.1).
@@ -380,6 +381,7 @@ flowchart LR
   subgraph ai["AI and Models"]
     providers["Model providers"]
     anacondaSvc["Anaconda services"]
+    nvidiaSvc["NVIDIA recipes and Hugging Face"]
   end
 
   subgraph pkgs["Packages"]
@@ -422,6 +424,7 @@ flowchart LR
 | Kilo account service and gateway   | Platform dependency                            | Sign-in, account and organization data, default model gateway used by the CLI, marketplace catalog                                     |
 | Model providers                    | Customer-configured or runtime-selected        | Process prompts, workspace context, and tool data per the user's configuration                                                         |
 | Anaconda services                  | Feature-dependent                              | Account sign-in, API key issuance, the local model catalog, and the governed package repository with its organization package policies |
+| NVIDIA recipes and Hugging Face    | Feature-dependent                              | Public inference recipes pinned to a reviewed revision, and model file metadata and downloads                                          |
 | Conda channels and package indexes | Feature-dependent or customer-configured       | Package downloads for environments, notebooks, and the local model runtime                                                             |
 | Public script CDNs                 | Feature-dependent                              | Allowlisted resources for agent-generated pages and embedded interfaces                                                                |
 | PostHog                            | Feature-dependent                              | Product analytics for declared events; consent-gated                                                                                   |

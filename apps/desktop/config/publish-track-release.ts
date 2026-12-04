@@ -79,6 +79,7 @@ async function main(): Promise<void> {
 		.parse(JSON.parse(required("PUBLISHED_SBOM_TARGETS")))
 		.map(({ platform }) => platform);
 
+	const highlightsRead = readReleaseHighlights(RELEASE_HIGHLIGHTS_DIRECTORY, version);
 	const previousTag = await findPreviousPublishedTrackTag(repository, token, track, tag);
 	const generated = await githubJson<{ body: string }>(
 		repository,
@@ -93,7 +94,7 @@ async function main(): Promise<void> {
 			},
 		},
 	);
-	const highlights = await readReleaseHighlights(RELEASE_HIGHLIGHTS_DIRECTORY, version);
+	const highlights = await highlightsRead;
 	console.log(
 		highlights === null
 			? `Release highlights: none (no release-highlights/${version}.md).`
@@ -115,14 +116,16 @@ async function main(): Promise<void> {
 		items: extractReleaseNoteItems(bodyMarkdown),
 	};
 
-	const existingReleaseId = await upsertGithubRelease(repository, token, {
-		tag,
-		name,
-		body: bodyMarkdown,
-		sha: required("GITHUB_SHA"),
-		...releaseFlags,
-	});
-	const stagedAssets = await stageGithubAssets(artifactFiles);
+	const [existingReleaseId, stagedAssets] = await Promise.all([
+		upsertGithubRelease(repository, token, {
+			tag,
+			name,
+			body: bodyMarkdown,
+			sha: required("GITHUB_SHA"),
+			...releaseFlags,
+		}),
+		stageGithubAssets(artifactFiles),
+	]);
 	await execa(
 		"gh",
 		["release", "upload", tag, ...stagedAssets, "--clobber", "--repo", repository],
@@ -237,8 +240,11 @@ export async function reconcileReleaseSboms(
 	const prefix = `kilo-desktop_${version}_`;
 	const managedSbom = /^((?:darwin|win32|linux)-(?:x64|arm64))\.sbom\.(?:cyclonedx|spdx)\.json$/;
 	const staleIds: number[] = [];
+	const published = new Set(publishedPlatforms);
 	for (let page = 1; ; page += 1) {
 		const assets = releaseAssetsSchema.parse(
+			// Pages are read in order until a short page ends the listing.
+			// react-doctor-disable-next-line react-doctor/async-await-in-loop
 			await githubJson(
 				repository,
 				token,
@@ -248,12 +254,14 @@ export async function reconcileReleaseSboms(
 		for (const asset of assets) {
 			if (!asset.name.startsWith(prefix)) continue;
 			const platform = managedSbom.exec(asset.name.slice(prefix.length))?.[1];
-			if (platform && !publishedPlatforms.includes(platform)) staleIds.push(asset.id);
+			if (platform && !published.has(platform)) staleIds.push(asset.id);
 		}
 		if (assets.length < 100) break;
 	}
 	// Do not shift pages by deleting assets while listing them.
 	for (const id of staleIds) {
+		// One DELETE at a time stays inside GitHub's secondary rate limits.
+		// react-doctor-disable-next-line react-doctor/async-await-in-loop
 		await githubRequest(repository, token, `/releases/assets/${id}`, {
 			method: "DELETE",
 			allowNotFound: true,
@@ -300,6 +308,8 @@ export async function publishTrackObjects(
 		const download = classifyReleaseDownload(file);
 		if (!download) continue;
 		const aliasKey = getLatestAliasKey(input.track, download);
+		// One upload at a time keeps the manifest in artifact order and S3 load bounded.
+		// react-doctor-disable-next-line react-doctor/async-await-in-loop
 		await copyObject(
 			file,
 			input.bucket,

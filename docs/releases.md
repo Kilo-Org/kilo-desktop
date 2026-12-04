@@ -125,16 +125,25 @@ falls back to `UPDATE_PUBLISH_URL` for the build's own track and is otherwise re
 All update URLs must use HTTPS.
 
 After the publish matrix completes without cancellation, the workflow gathers the
-artifacts from successful platform jobs and creates or updates a GitHub Release
-tagged with the exact packaged version: `vX.Y.Z-preview-YYMMDD-HHmmS` for Preview or
-`vX.Y.Z[-prerelease]` for Stable. The finalizer still runs when another platform job
+artifacts from successful platform jobs and creates a GitHub Release tagged with the
+exact packaged version: `vX.Y.Z-preview-YYMMDD-HHmmS` for Preview or
+`vX.Y.Z[-prerelease]` for Stable. The release is created as a **draft**, every asset
+lands on it while it is still a draft — the installers, then the SBOMs — and the last
+step of the run publishes it. The repository enables GitHub
+[immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases),
+which freeze a published release's tag and assets, so nothing may be uploaded,
+replaced, or removed after publication: a run that finds its release already published
+fails instead of writing to it, and the tag reaches the repository only when the draft
+publishes. The finalizer still runs when another platform job
 fails so release notes remain available for native update feeds that were already
 published. Generated notes are grouped by pull-request title prefix into Features
 (`feat`), Fixes (`fix`), Dependencies (`deps` scope or Renovate/Dependabot), and Other
 (everything else, including `e2e`/`test`/`ci` scopes), then sanitized to remove
 pull-request numbers, links, and tracker ids such as `[ABC-123]` before the same body is used by GitHub and the public
 in-app release-note document. Preview the result for any tag without publishing with
-`pnpm --filter @kilo-desktop/desktop release:notes <tag>`.
+`pnpm --filter @kilo-desktop/desktop release:notes <tag>`. SBOMs stay non-blocking: a
+run whose SBOM attachment fails still publishes, and the log warns that the release
+went out without them.
 
 Hand-written highlights (for example a milestone or a change users must know about) lead the
 notes when `apps/desktop/release-highlights/<version>.md` exists for the exact published
@@ -273,9 +282,10 @@ Stable releases publish the version committed in `apps/desktop/package.json`
    not trigger a release; runs from any ref other than `main` are rejected.
 
 Plain `X.Y.Z` is marked latest; suffixed Stable versions are GitHub prereleases.
-Squirrel.Windows limits the prerelease portion to 20 characters. Fresh runs reject an existing
-Stable release; retrying the original workflow run may overwrite it to recover a partial
-publication. Stable workflows are serialized. The release uses only the default
+Squirrel.Windows limits the prerelease portion to 20 characters. Fresh runs reject an
+already-published Stable release; retrying the original workflow run reuses the draft it
+left behind and can replace assets only while that release is still a draft. Stable
+workflows are serialized. The release uses only the default
 `GITHUB_TOKEN` to create the tag and GitHub Release, so no branch-protection bypass is needed.
 
 Update variables live on the GitHub Environments above. `Build`

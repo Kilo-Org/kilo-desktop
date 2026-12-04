@@ -134,6 +134,7 @@ export function useLiveDomainMap({
 	const effective = effectiveMapPreferences(preferences);
 	const map = useDomainMap({
 		includeDomains: effective.showDomains,
+		includeAllPlugins: effective.showPlugins && !effective.showDomains && !effective.showPoints,
 		includeUnprovided: effective.includeUnprovided,
 		includePoints: effective.showPoints,
 	});

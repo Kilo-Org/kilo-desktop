@@ -1,5 +1,12 @@
 import { useRef, useState } from "react";
-import { PanelRightIcon, RotateCcwIcon } from "lucide-react";
+import {
+	ActivityIcon,
+	BlocksIcon,
+	CameraIcon,
+	PanelRightIcon,
+	RotateCcwIcon,
+	type LucideIcon,
+} from "lucide-react";
 
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Label } from "@kilo-desktop/ui/components/label";
@@ -54,6 +61,7 @@ interface SwitchSection {
 	readonly id: string;
 	readonly title: string;
 	readonly description: string;
+	readonly icon: LucideIcon;
 	readonly toggleKey?: SectionToggleKey;
 	readonly groups: readonly SwitchSubgroup[];
 }
@@ -63,6 +71,7 @@ const DISPLAY_SECTIONS: readonly SwitchSection[] = [
 		id: "runtime",
 		title: "Runtime",
 		description: "Domain objects and live traffic between them.",
+		icon: ActivityIcon,
 		toggleKey: "showRuntime",
 		groups: [
 			{
@@ -108,9 +117,10 @@ const DISPLAY_SECTIONS: readonly SwitchSection[] = [
 		],
 	},
 	{
-		id: "assembly",
-		title: "Assembly",
+		id: "plugins",
+		title: "Plugins",
 		description: "How plugins wire the application at startup.",
+		icon: BlocksIcon,
 		toggleKey: "showAssembly",
 		groups: [
 			{
@@ -118,7 +128,7 @@ const DISPLAY_SECTIONS: readonly SwitchSection[] = [
 					{
 						id: "plugins",
 						key: "showPlugins",
-						label: "Plugins",
+						label: "Platforms",
 						hint: "Delivery platforms in each process",
 					},
 					{
@@ -148,6 +158,7 @@ const DISPLAY_SECTIONS: readonly SwitchSection[] = [
 		id: "camera",
 		title: "Camera",
 		description: "3D viewport motion.",
+		icon: CameraIcon,
 		groups: [
 			{
 				switches: [
@@ -227,54 +238,63 @@ function ToggleRow({
 function DisplayControls({ preferences }: { readonly preferences: MapPreferencesState }) {
 	return (
 		<div
-			className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3"
+			className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3"
 			data-qa-id="domain-map-display"
 		>
 			{DISPLAY_SECTIONS.map((section) => {
 				const toggleKey = section.toggleKey;
 				const enabled = toggleKey ? preferences[toggleKey] : true;
+				const Icon = section.icon;
 				return (
 					<section
 						key={section.id}
 						aria-label={section.title}
 						data-qa-id={`domain-map-section-${section.id}`}
-						className="flex flex-col gap-2 border-b pb-3 last:border-b-0 last:pb-0"
+						className="bg-card/40 overflow-hidden rounded-lg border"
 					>
-						<div className="flex items-start justify-between gap-3">
-							<div className="min-w-0">
-								<h3 className="text-foreground text-xs font-semibold">{section.title}</h3>
-								<p className="text-muted-foreground text-[11px]">{section.description}</p>
-							</div>
-							{toggleKey ? (
-								<Switch
-									size="sm"
-									checked={enabled}
-									onCheckedChange={(on) => mapPreferences.set({ [toggleKey]: on })}
-									aria-label={section.title}
-									data-qa-id={`domain-map-${section.id}`}
-								/>
-							) : null}
-						</div>
-						{section.groups.map((group) => (
-							<div key={group.label ?? section.id} className="flex flex-col gap-1">
-								{group.label ? (
-									<span className="text-muted-foreground/80 mt-0.5 text-[10px] font-medium tracking-wide uppercase">
-										{group.label}
-									</span>
-								) : null}
-								{group.switches.map(({ id, key, label, hint, requiresRuntime }) => (
-									<ToggleRow
-										key={id}
-										id={id}
-										label={label}
-										hint={hint}
-										checked={preferences[key]}
-										disabled={!enabled || (Boolean(requiresRuntime) && !preferences.showRuntime)}
-										onChange={(on) => mapPreferences.set({ [key]: on })}
+						<div className="bg-muted/50 border-b px-3 py-2">
+							<div className="flex min-h-4.5 items-center justify-between gap-3">
+								<div className="flex min-w-0 items-center gap-1.5">
+									<Icon aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0" />
+									<h3 className="text-foreground text-[11px] font-semibold tracking-wider uppercase">
+										{section.title}
+									</h3>
+								</div>
+								{toggleKey ? (
+									<Switch
+										checked={enabled}
+										onCheckedChange={(on) => mapPreferences.set({ [toggleKey]: on })}
+										aria-label={section.title}
+										data-qa-id={`domain-map-section-${section.id}-toggle`}
 									/>
-								))}
+								) : null}
 							</div>
-						))}
+							<p className="text-muted-foreground mt-1 text-[11px] leading-snug">
+								{section.description}
+							</p>
+						</div>
+						<div className="flex flex-col gap-2 px-3 py-2">
+							{section.groups.map((group) => (
+								<div key={group.label ?? section.id} className="flex flex-col gap-1">
+									{group.label ? (
+										<span className="text-muted-foreground/80 mt-0.5 text-[10px] font-medium tracking-wide uppercase">
+											{group.label}
+										</span>
+									) : null}
+									{group.switches.map(({ id, key, label, hint, requiresRuntime }) => (
+										<ToggleRow
+											key={id}
+											id={id}
+											label={label}
+											hint={hint}
+											checked={preferences[key]}
+											disabled={!enabled || (Boolean(requiresRuntime) && !preferences.showRuntime)}
+											onChange={(on) => mapPreferences.set({ [key]: on })}
+										/>
+									))}
+								</div>
+							))}
+						</div>
 					</section>
 				);
 			})}
@@ -395,6 +415,7 @@ export function DomainMapPanel() {
 					<MapCounts
 						map={map}
 						showDomains={effective.showDomains}
+						showPlugins={effective.showPlugins}
 						showFeeds={effective.showFeeds}
 					/>
 					<div className="absolute top-2 right-2 flex items-center gap-1">

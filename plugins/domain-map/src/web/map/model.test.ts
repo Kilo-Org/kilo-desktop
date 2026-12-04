@@ -290,6 +290,31 @@ describe("buildDomainMap", () => {
 		]);
 		expect(map.plugins.map((p) => p.key)).toEqual(["window:kilo.shell", "window:kilo.workbench"]);
 	});
+
+	it("places all resolved plugins in their processes when includeAllPlugins is true and domains/points are off", () => {
+		const map = buildDomainMap(
+			input({
+				includeDomains: false,
+				includePoints: false,
+				includeAllPlugins: true,
+			}),
+		);
+
+		expect(map.domains).toEqual([]);
+		expect(map.points).toEqual([]);
+		expect(map.plugins.map((p) => p.key)).toEqual([
+			"main:kernel",
+			"main:kilo.git",
+			"main:kilo.sessions",
+			"main:kilo.shell",
+			"window:kernel",
+			"window:kilo.chat",
+			"window:kilo.git",
+			"window:kilo.sessions",
+			"window:kilo.shell",
+			"window:kilo.workbench",
+		]);
+	});
 });
 
 describe("deliveryOf", () => {

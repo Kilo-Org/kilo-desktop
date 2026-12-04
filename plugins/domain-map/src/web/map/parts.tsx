@@ -96,18 +96,21 @@ function Key({ sample, children }: { readonly sample: ReactNode; readonly childr
 export function MapCounts({
 	map,
 	showDomains = true,
+	showPlugins = true,
 	showFeeds = false,
 }: {
 	readonly map: DomainMap;
 	readonly showDomains?: boolean;
+	readonly showPlugins?: boolean;
 	readonly showFeeds?: boolean;
 }) {
 	const parts: string[] = [];
 	if (showDomains) {
 		parts.push(`${map.domains.length} domain objects`, `${map.uses.length} subscriptions`);
+	} else if (showPlugins && map.plugins.length > 0) {
+		parts.push(`${map.plugins.length} plugins`);
 	}
 	if (map.points.length > 0) {
-		if (!showDomains) parts.push(`${map.plugins.length} plugins`);
 		parts.push(`${map.points.length} extension points`);
 		if (!showDomains && showFeeds) parts.push(`${map.feeds.length} contributions`);
 	}

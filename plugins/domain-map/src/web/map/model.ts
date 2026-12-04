@@ -59,6 +59,8 @@ export interface DomainMapInput {
 	readonly isProvided: (domainId: string) => boolean;
 	/** Include domain objects (and their live subscriptions and mirrors). Defaults to true. */
 	readonly includeDomains?: boolean;
+	/** Include every resolved plugin even when it carries no shown domains or extension points. */
+	readonly includeAllPlugins?: boolean;
 	readonly includeUnprovided: boolean;
 	readonly includePoints: boolean;
 }
@@ -278,6 +280,15 @@ export function buildDomainMap(input: DomainMapInput): DomainMap {
 				const fromKey = place(from, contribution.pluginId);
 				feeds.push({ key: `feed:${fromKey}>${key}`, from: fromKey, point: key });
 			}
+		}
+	}
+
+	if (input.includeAllPlugins) {
+		place("main", KERNEL);
+		place("window", KERNEL);
+		for (const plugin of input.plugins) {
+			if (plugin.main) place("main", plugin.id);
+			if (plugin.web) place("window", plugin.id);
 		}
 	}
 

@@ -2,19 +2,20 @@ import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { Notifications } from "@kilo-desktop/plugin-shell/contracts";
 import { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { Documents } from "../../contracts/index.js";
+import { Documents, OpenFiles } from "../../contracts/index.js";
 import { absoluteFilePath } from "../../contracts/panes.js";
 import { useOpenDocuments } from "../open-documents.js";
 import { toastError } from "../report-error.js";
-import { movedPath, panesUnder, renamedPanes } from "./entry-panes.js";
+import { panesUnder, renamedPanes } from "./entry-panes.js";
 
 /**
  * Renaming and trashing the explorer's entries through main's `documents`,
  * as VS Code does with open editors: a rename carries the work session's
- * open documents for the entry (or files inside it) to the new path with
- * their unsaved edits, then moves their panes; a rename that would race a
- * save is refused. A trash closes the panes showing what it removed (the
- * person confirmed, unsaved edits included). Failures are toasted. Paths are
+ * open documents for the entry (or files inside it), in every window, to
+ * the new path with their unsaved edits, then moves their panes; a rename
+ * that would race a save in any window is refused. A trash closes the panes
+ * showing what it removed in every window (the person confirmed, warned of
+ * unsaved edits wherever they are). Failures are toasted. Paths are
  * relative to `workspaceDirectory`, `/`-separated, folders without a
  * trailing slash.
  */
@@ -29,16 +30,17 @@ export function useExplorerEntryActions({
 	const panes = useDomainObject(Panes);
 	const notifications = useDomainObject(Notifications);
 	const openDocuments = useOpenDocuments();
+	const openFiles = useDomainObject(OpenFiles);
 	const reportFailure = (title: string, error: unknown) => toastError(notifications, title, error);
 
 	const sessionPanes = () => panes?.getState().byWorkSession[workSessionId]?.panes ?? [];
 
 	const followRename = async (from: string, to: string) => {
-		for (const document of openDocuments?.under(workSessionId, from) ?? []) {
-			const path = document.path();
-			const moved = path === null ? null : movedPath(path, from, to);
-			if (moved !== null) document.relocate(moved);
-		}
+		const moved = { workSessionId, from, to };
+		openDocuments?.follow(moved);
+		// Other windows' documents follow before their panes change below; a
+		// failed announcement still moves the panes (those documents reopen).
+		await openFiles?.methods.announceMove(moved).catch(() => undefined);
 		if (!panes) return;
 		await Promise.all(
 			renamedPanes(sessionPanes(), from, to).map(({ paneId, object, title }) =>
@@ -55,7 +57,7 @@ export function useExplorerEntryActions({
 	/** Renames the entry; true once main renamed it. */
 	const rename = async (relativePath: string, newName: string): Promise<boolean> => {
 		const from = absoluteFilePath(workspaceDirectory, relativePath);
-		if (openDocuments?.under(workSessionId, from).some((document) => document.saving())) {
+		if (openDocuments?.savingUnder(workSessionId, from)) {
 			reportFailure("Could not rename", new Error("Wait for the save to finish, then rename."));
 			return false;
 		}
@@ -83,8 +85,10 @@ export function useExplorerEntryActions({
 		reportFailure("Could not rename", new Error(message));
 
 	const unsavedCount = (relativePath: string): number =>
-		openDocuments?.dirtyUnder(workSessionId, absoluteFilePath(workspaceDirectory, relativePath))
-			.length ?? 0;
+		openDocuments?.unsavedUnder(
+			workSessionId,
+			absoluteFilePath(workspaceDirectory, relativePath),
+		) ?? 0;
 
 	const closePanesUnder = async (entry: string) => {
 		if (!panes) return;

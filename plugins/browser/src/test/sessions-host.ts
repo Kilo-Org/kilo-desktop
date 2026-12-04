@@ -160,6 +160,7 @@ export function createSessionsHost(options: SessionsHostOptions = {}): SessionsH
 							throw new Error("newFolderPath is not faked here.");
 						},
 						rememberNewFolderLocation: () => undefined,
+						revealInFileManager: () => ({ revealed: true }),
 					},
 				}));
 			}

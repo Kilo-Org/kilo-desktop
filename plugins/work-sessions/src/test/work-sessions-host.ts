@@ -164,6 +164,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 		setLayout: vi.fn(),
 		setArrangement: vi.fn(),
 		savePreset: vi.fn(),
+		revealInFileManager: vi.fn<(path: string) => void>(),
 	};
 	let failNext: string | undefined;
 	let held: Promise<void> | undefined;
@@ -278,6 +279,11 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 					newFolderLocation: () => ({ path: null }),
 					newFolderPath: unused,
 					rememberNewFolderLocation: () => undefined,
+					revealInFileManager: ({ path }) => {
+						calls.revealInFileManager(path);
+						fail();
+						return { revealed: true as const };
+					},
 				},
 			}),
 		);

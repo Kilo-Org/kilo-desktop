@@ -18,6 +18,7 @@ import {
 	NewWorkSessionOption,
 	PaneKind,
 	PermissionAutoAnswer,
+	ResourceAction,
 	WorkSessionAction,
 	WorkSessionDecoration,
 	WorkSessionFacet,
@@ -69,6 +70,7 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 		WorkSessionStarter,
 		PermissionAutoAnswer,
 		WorkspaceSource,
+		ResourceAction,
 	],
 	domainObjects: [Workspaces, FileWatcher, WorkSessions, Panes, WorkSessionsWindow, LayoutPresets],
 	objectTypes: [

@@ -22,6 +22,7 @@
 	},
 	"dependencies": {
 		"@kilo-desktop/kernel": "workspace:*",
+		"@kilo-desktop/plugin-anaconda": "workspace:*",
 		"@kilo-desktop/plugin-chat": "workspace:*",
 		"@kilo-desktop/plugin-core": "workspace:*",
 		"@kilo-desktop/plugin-local-inference": "workspace:*",
@@ -32,25 +33,25 @@
 		"lucide-react": "catalog:",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",
-		"systeminformation": "5.33.30",
+		"systeminformation": "5.33.31",
 		"vscode-jsonrpc": "^10.0.2",
 		"zod": "catalog:"
 	},
 	"optionalDependencies": {
-		"@anaconda/desktop-bridge-payload-darwin-arm64": "npmjs:0.1.22",
-		"@anaconda/desktop-bridge-payload-linux-arm64": "npmjs:0.1.22",
-		"@anaconda/desktop-bridge-payload-linux-x64": "npmjs:0.1.22",
-		"@anaconda/desktop-bridge-payload-win32-arm64": "npmjs:0.1.22",
-		"@anaconda/desktop-bridge-payload-win32-x64": "npmjs:0.1.22"
+		"@anaconda/desktop-bridge-payload-darwin-arm64": "npmjs:0.1.23",
+		"@anaconda/desktop-bridge-payload-linux-arm64": "npmjs:0.1.23",
+		"@anaconda/desktop-bridge-payload-linux-x64": "npmjs:0.1.23",
+		"@anaconda/desktop-bridge-payload-win32-arm64": "npmjs:0.1.23",
+		"@anaconda/desktop-bridge-payload-win32-x64": "npmjs:0.1.23"
 	},
 	"devDependencies": {
 		"@kilo-desktop/plugin-work-sessions": "workspace:*",
 		"@tailwindcss/vite": "^4.3.5",
 		"@testing-library/react": "^16.3.2",
-		"@types/node": "^26.0.0",
+		"@types/node": "^26.6.11",
 		"@types/react": "^19.3.3",
 		"@types/react-dom": "^19.3.0",
-		"@vitejs/plugin-react": "^6.3.0",
+		"@vitejs/plugin-react": "^6.3.1",
 		"@vitest/browser": "5.1.2",
 		"@vitest/browser-playwright": "5.1.2",
 		"@vitest/coverage-v8": "catalog:",

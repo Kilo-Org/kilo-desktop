@@ -11,7 +11,7 @@ packages:
 catalog:
   "@pierre/diffs": 1.7.2
   "@pierre/trees": 1.0.0
-  "@playwright/test": 1.65.1
+  "@playwright/test": 1.65.2
   # Every Sentry package must resolve to the exact @sentry/core pinned by
   # @sentry/electron, so the repo carries a single core.
   "@sentry/electron": 8.5.0
@@ -25,12 +25,12 @@ catalog:
   semver: ^7.8.6
   which: ^7.0.0
   lodash: ^4.17.21
-  lucide-react: ^1.84.0
-  playwright: 1.65.1
+  lucide-react: ^1.86.0
+  playwright: 1.65.2
   react-use: ^17.6.1
   type-fest: ^6.0.3
   typescript: ^7.0.2
-  vite: ^8.4.0
+  vite: ^8.4.1
   vitest: 5.1.2
   "@vitest/coverage-v8": 5.1.2
   "@tanstack/react-query": ^5.108.4
@@ -101,15 +101,6 @@ allowBuilds:
   "@parcel/watcher": true
 
 minimumReleaseAge: 0
-
-# @anaconda/playwright-utils is only on GitHub Packages. The desktop bridge
-# payloads are published to npmjs and pinned there with pnpm's built-in
-# `npmjs:` registry prefix (plugins/environments/package.json). A payload not
-# yet on npmjs can be tested from GitHub Packages by pinning it without the
-# prefix, so the scope below resolves it.
-registries:
-  default: https://registry.npmjs.org/
-  "@anaconda": https://npm.pkg.github.com/
 
 patchedDependencies:
   "@assistant-ui/react-opencode@0.2.17": plugins/chat/patches/@assistant-ui__react-opencode@0.2.17.patch

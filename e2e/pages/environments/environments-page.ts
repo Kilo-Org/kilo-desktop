@@ -53,6 +53,7 @@ export class EnvironmentsPage {
 	private readonly createNameInput = () => getLocatorByTestId("environments-create-name");
 	private readonly createLocationInput = () => getLocatorByTestId("environments-create-location");
 	private readonly createSubmit = () => getLocatorByTestId("environments-create-submit");
+	private readonly createSuccess = () => getLocatorByTestId("environments-create-success");
 	private readonly createPrefixError = () => getLocatorByTestId("environments-create-prefix-error");
 
 	constructor(private readonly sandbox: CondaSandbox) {}
@@ -75,6 +76,22 @@ export class EnvironmentsPage {
 			timeout: remaining(),
 		});
 		await this.throwIfShown(this.loadError(), "Conda Environments failed to load");
+	}
+
+	/** The page states that the bridge payload is missing instead of rendering blank. */
+	async verifyUnavailable(): Promise<void> {
+		await expectElementToBeVisible(getLocatorByTestId("environments-page"), {
+			message: "The Conda Environments page should render",
+			timeout: environmentsData.settledTimeoutMs,
+		});
+		await expectElementToContainText(
+			this.unavailableMessage(),
+			"Conda Environments is unavailable. The conda bridge payload was not found. Check the application logs for details.",
+			{
+				message: "The page should state why Conda Environments is unavailable",
+				timeout: environmentsData.settledTimeoutMs,
+			},
+		);
 	}
 
 	async verifySectionDescription(): Promise<void> {
@@ -168,6 +185,20 @@ export class EnvironmentsPage {
 		await fill(this.createNameInput(), environmentsData.freeEnvName);
 		await expectElementToBeEnabled(this.createSubmit(), {
 			message: "Create should enable once the free name's prefix checks out",
+		});
+	}
+
+	/** Creates an empty environment in the sandbox through the real bridge. */
+	async createEnvironment(name: string): Promise<void> {
+		await this.selectSandboxLocation();
+		await fill(this.createNameInput(), name);
+		await expectElementToBeEnabled(this.createSubmit(), {
+			message: `Create should enable for the free name "${name}"`,
+		});
+		await click(this.createSubmit());
+		await expectElementToContainText(this.createSuccess(), `${name} was created.`, {
+			message: `Creating "${name}" should finish successfully`,
+			timeout: environmentsData.createTimeoutMs,
 		});
 	}
 

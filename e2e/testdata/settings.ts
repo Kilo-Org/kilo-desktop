@@ -41,6 +41,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 	{ id: "appearance", title: "Appearance" },
 	{ id: "keyboard-shortcuts", title: "Shortcuts" },
 	{ id: "diagnostics", title: "Diagnostics" },
+	{ id: "domain-map", title: "Domain Map" },
 	{
 		id: "notebooks",
 		title: "Notebooks",

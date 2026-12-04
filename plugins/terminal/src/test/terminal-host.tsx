@@ -5,6 +5,7 @@
 // kilo.core is present for its manifest. The pane renders as
 // kilo.work-sessions' canvas renders it.
 import { cleanup, render } from "@testing-library/react";
+import { Activity } from "react";
 import { vi } from "vitest";
 
 import {
@@ -60,6 +61,7 @@ export interface TerminalHostOptions {
 	readonly activeWorkSessionId?: string | null;
 	/** Leaves kilo.shell's theme out. */
 	readonly withoutTheme?: boolean;
+	readonly activityMode?: "visible" | "hidden";
 }
 
 export async function renderTerminalHost(
@@ -157,20 +159,25 @@ export async function renderTerminalHost(
 	const contribution = renderer.extensions
 		.list(PaneKind)
 		.find((candidate) => candidate.key === "kilo.terminal/terminal")!;
-	const element = (next: Partial<PaneProps>) => (
+	const element = (
+		next: Partial<PaneProps>,
+		activityMode: "visible" | "hidden" = options.activityMode ?? "visible",
+	) => (
 		<KernelProvider kernel={renderer}>
-			<RenderContribution
-				contribution={contribution}
-				props={{
-					workSessionId: "wses_1",
-					pane: terminalPane(),
-					workspaceId: null,
-					directory: null,
-					visible: true,
-					...next,
-				}}
-				select={(implementation: PaneImplementation) => implementation.component}
-			/>
+			<Activity mode={activityMode}>
+				<RenderContribution
+					contribution={contribution}
+					props={{
+						workSessionId: "wses_1",
+						pane: terminalPane(),
+						workspaceId: null,
+						directory: null,
+						visible: true,
+						...next,
+					}}
+					select={(implementation: PaneImplementation) => implementation.component}
+				/>
+			</Activity>
 		</KernelProvider>
 	);
 	const view = render(element(props));
@@ -182,7 +189,8 @@ export async function renderTerminalHost(
 		windowOpenPane,
 		contribution,
 		setTheme: (next: ThemeState) => theme.setState(next),
-		rerender: (next: Partial<PaneProps>) => view.rerender(element(next)),
+		rerender: (next: Partial<PaneProps>, activityMode?: "visible" | "hidden") =>
+			view.rerender(element(next, activityMode)),
 		unmount: view.unmount,
 		sdk: renderer.sdkFor("kilo.terminal"),
 	};

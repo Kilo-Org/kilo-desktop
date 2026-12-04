@@ -3,7 +3,8 @@ import { page, userEvent } from "vitest/browser";
 
 import type { Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import type { FileReadResult } from "../../contracts/models.js";
+import { OpenFiles } from "../../contracts/index.js";
+import type { FileReadResult, OpenFile } from "../../contracts/models.js";
 import { FILE_OBJECT_TYPE } from "../../contracts/panes.js";
 import {
 	bootFilesHost,
@@ -11,6 +12,7 @@ import {
 	openedFilePane,
 	PaneHost,
 	WORK_SESSION_ID,
+	type FilesHost,
 	type FilesHostOptions,
 } from "../../test/files-host.js";
 import type { DocumentMethods } from "../documents.js";
@@ -468,6 +470,112 @@ describe("the explorer's context menu", () => {
 			await page.getByTestId("files-delete-confirm").click();
 
 			await vi.waitFor(() => expect(host.pane("index")).toBeUndefined());
+		});
+	});
+
+	describe("with a file open in a popped-out window", () => {
+		/** The explorer in the main window and the file's pane in a pop-out. */
+		async function renderAcrossWindows(overrides: Partial<DocumentMethods>, filePane: Pane) {
+			const host = await bootFilesHost({
+				documents: documents(overrides),
+				panes: [filesPane("explorer"), filePane],
+				activePaneId: filePane.id,
+			});
+			host.render(
+				<div style={{ height: 250, width: 400, display: "flex" }}>
+					<PaneHost host={host} paneId="explorer" />
+				</div>,
+			);
+			const popOut = await host.openWindow("pop");
+			popOut.render(
+				<div style={{ height: 350, width: 400, display: "flex" }}>
+					<PaneHost host={host} paneId={filePane.id} />
+				</div>,
+			);
+			return host;
+		}
+
+		/** Waits until the explorer's window sees what the pop-out reported. */
+		const reported = (host: FilesHost, matches: (entry: OpenFile) => boolean) =>
+			vi.waitFor(() =>
+				expect(
+					host.renderer.kernelSdk.domainObjects.get(OpenFiles)?.getState().documents.some(matches),
+				).toBe(true),
+			);
+
+		it("warns that deleting it discards the pop-out's unsaved edits", async () => {
+			const trash = vi.fn(async () => ({ trashed: true as const }));
+			const host = await renderAcrossWindows(
+				{ read: async () => text("# Readme\n"), trash },
+				openedFilePane("readme", "/workspace/README.md"),
+			);
+			await makeDirty();
+			await reported(host, (entry) => entry.paneId === "readme" && entry.dirty);
+
+			await rightClick("README.md");
+			await menuItem("delete").click();
+
+			await expect
+				.element(page.getByTestId("files-delete-unsaved"))
+				.toHaveTextContent("“README.md” has unsaved changes. They will be lost.");
+			await page.getByTestId("files-delete-confirm").click();
+			await vi.waitFor(() => expect(host.pane("readme")).toBeUndefined());
+		});
+
+		it("carries the pop-out's unsaved edits to the renamed file", async () => {
+			const write = vi.fn<DocumentMethods["write"]>(async () => ({
+				status: "saved" as const,
+				revision: "b".repeat(64),
+			}));
+			const read = vi.fn<DocumentMethods["read"]>(async () => text("# Readme\n"));
+			const host = await renderAcrossWindows(
+				{ read, write },
+				openedFilePane("readme", "/workspace/README.md"),
+			);
+			await makeDirty();
+
+			await renameEntry("README.md", "GUIDE.md");
+
+			await vi.waitFor(() => expect(host.pane("readme")?.object?.id).toBe("/workspace/GUIDE.md"));
+			await expect.element(page.getByTestId("files-save")).toBeVisible();
+			expect(document.querySelector('[data-qa-id="files-unsaved-dialog"]')).toBeNull();
+			await page.getByTestId("files-save").click();
+			await vi.waitFor(() =>
+				expect(write).toHaveBeenCalledWith(
+					expect.objectContaining({ relativePath: "GUIDE.md", expectedRevision: REVISION }),
+				),
+			);
+			expect(write.mock.calls[0]?.[0].contents).toContain(EDIT);
+			expect(read).toHaveBeenCalledTimes(1);
+		});
+
+		it("refuses to rename while the pop-out is saving", async () => {
+			let finishSave!: () => void;
+			const rename = vi.fn(documents().rename!);
+			const host = await renderAcrossWindows(
+				{
+					read: async () => text("# Readme\n"),
+					rename,
+					write: () =>
+						new Promise((resolve) => {
+							finishSave = () => resolve({ status: "saved", revision: "b".repeat(64) });
+						}),
+				},
+				openedFilePane("readme", "/workspace/README.md"),
+			);
+			await makeDirty();
+			await page.getByTestId("files-save").click();
+			await reported(host, (entry) => entry.paneId === "readme" && entry.saving);
+
+			await renameEntry("README.md", "GUIDE.md");
+
+			await vi.waitFor(() =>
+				expect(host.toasts).toEqual([
+					{ title: "Could not rename", description: "Wait for the save to finish, then rename." },
+				]),
+			);
+			expect(rename).not.toHaveBeenCalled();
+			finishSave();
 		});
 	});
 

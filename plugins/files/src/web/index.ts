@@ -23,7 +23,7 @@ function shareOpenDocuments(sdk: PluginSdk, documents: OpenDocuments): () => voi
 		added: (openFiles) => {
 			stopFollowing?.();
 			stopFollowing = openFiles.on("moved", (moved) => documents.follow(moved));
-			openFiles.methods.reset().then(
+			openFiles.methods.reset(undefined).then(
 				() => documents.republish(),
 				() => undefined,
 			);

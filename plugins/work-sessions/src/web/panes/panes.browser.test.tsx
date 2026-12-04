@@ -129,12 +129,14 @@ async function renderPanes(
 		beforeRender?: (main: MainKernel) => void;
 		clipboard?: boolean;
 		desktop?: boolean;
+		/** Replaces the work session (keep its id). */
+		session?: typeof SESSION;
 	} = {},
 ) {
 	const rendered = await renderWorkSessions({
 		...(options.clipboard === false ? { clipboard: false } : {}),
 		...(options.desktop ? { desktop: true } : {}),
-		workSessions: [SESSION],
+		workSessions: [options.session ?? SESSION],
 		workspaces: [APP],
 		activeWorkspaceId: APP.id,
 		...(options.panes ? { panes: options.panes } : {}),
@@ -1116,6 +1118,42 @@ describe("copying a tab's path", () => {
 			const reveal = page.getByTestId("pane-tab-menu-reveal-in-file-manager");
 			await expect.element(reveal).toHaveTextContent(revealInFileManagerLabel());
 			await reveal.click();
+			await vi.waitFor(() =>
+				expect(calls.revealInFileManager).toHaveBeenCalledWith("/projects/app/src/a.ts"),
+			);
+		});
+
+		it("is not offered in a work session without a workspace, whose files main won't reveal", async () => {
+			await renderPanes({
+				session: workSession(SESSION.id, { workspaceId: null, directory: "/scratch" }),
+				panes: withPanes([file("a", "/scratch/a.ts")]),
+				desktop: true,
+			});
+			await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+
+			await openTabMenu("a");
+
+			await expect.element(page.getByTestId("pane-tab-menu-copy-path")).toBeVisible();
+			await expect
+				.element(page.getByTestId("pane-tab-menu-reveal-in-file-manager"))
+				.not.toBeInTheDocument();
+		});
+
+		it("is offered for a file in the workspace's own folder from a branched work session", async () => {
+			const { calls } = await renderPanes({
+				session: {
+					...SESSION,
+					branch: "kilo/fix",
+					directory: "/projects/app/.kilo/worktrees/fix",
+				},
+				panes: withPanes([file("a", "/projects/app/src/a.ts")]),
+				desktop: true,
+			});
+			await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+
+			await openTabMenu("a");
+			await page.getByTestId("pane-tab-menu-reveal-in-file-manager").click();
+
 			await vi.waitFor(() =>
 				expect(calls.revealInFileManager).toHaveBeenCalledWith("/projects/app/src/a.ts"),
 			);

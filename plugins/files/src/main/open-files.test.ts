@@ -68,7 +68,7 @@ async function boot() {
 		],
 	});
 	pairs.push(pair);
-	const popOut = await pair.openWindow("pop", { role: "secondary" });
+	const popOut = await pair.openWindow("pop", { role: "secondary", params: {} });
 	const filesIn = (kernel: TestKernelPair["renderer"]) =>
 		kernel.sdkFor(FILES_PLUGIN_ID).domainObjects.get(OpenFiles)!;
 	const openFiles = pair.main.kernelSdk.domainObjects.get(OpenFiles)!;
@@ -118,7 +118,7 @@ describe("open files (main)", () => {
 		await mainWindow.methods.report(report("a"));
 		await popOut.methods.report(report("b"));
 
-		await mainWindow.methods.reset();
+		await mainWindow.methods.reset(undefined);
 		expect(documents().map((entry) => entry.paneId)).toEqual(["b"]);
 
 		main.windowEvents.opened("pop", { role: "secondary" });

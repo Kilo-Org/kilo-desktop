@@ -43,14 +43,68 @@ describe("OpenDocuments", () => {
 	it("finds a session's documents at or inside an entry, and which of them are dirty", () => {
 		const documents = new OpenDocuments();
 		const inLib = document("/ws/lib/a.ts", { dirty: () => true });
-		const lib = document("/ws/lib");
+		const lib = document("/ws/lib", { saving: () => true });
 		documents.register("s1", "p1", inLib);
 		documents.register("s1", "p2", lib);
 		documents.register("s1", "p3", document("/ws/library.ts", { dirty: () => true }));
 		documents.register("s2", "p4", document("/ws/lib/b.ts", { dirty: () => true }));
 
 		expect(documents.under("s1", "/ws/lib")).toEqual([inLib, lib]);
-		expect(documents.dirtyUnder("s1", "/ws/lib")).toEqual([inLib]);
+		expect(documents.unsavedUnder("s1", "/ws/lib")).toBe(1);
+		expect(documents.savingUnder("s1", "/ws/lib")).toBe(true);
+		expect(documents.savingUnder("s1", "/ws/library.ts")).toBe(false);
+	});
+
+	it("counts panes shown in other windows by what they last reported, and its own by their documents", () => {
+		const shared = {
+			getState: () => ({
+				documents: [
+					{
+						windowId: "pop",
+						workSessionId: "s1",
+						paneId: "p2",
+						path: "/ws/lib/b.ts",
+						dirty: true,
+						saving: true,
+					},
+					// Reported before this window took the pane over: its live document wins.
+					{
+						windowId: "pop",
+						workSessionId: "s1",
+						paneId: "p1",
+						path: "/ws/lib/a.ts",
+						dirty: true,
+						saving: false,
+					},
+					{
+						windowId: "pop",
+						workSessionId: "s2",
+						paneId: "p3",
+						path: "/ws/lib/c.ts",
+						dirty: true,
+						saving: false,
+					},
+				],
+			}),
+		};
+		const documents = new OpenDocuments(() => shared as never);
+		documents.register("s1", "p1", document("/ws/lib/a.ts"));
+
+		expect(documents.unsavedUnder("s1", "/ws/lib")).toBe(1);
+		expect(documents.savingUnder("s1", "/ws/lib")).toBe(true);
+	});
+
+	it("moves its documents at or inside a renamed entry", () => {
+		const documents = new OpenDocuments();
+		const relocated: string[] = [];
+		const relocate = (path: string) => void relocated.push(path);
+		documents.register("s1", "p1", document("/ws/lib/a.ts", { relocate }));
+		documents.register("s1", "p2", document("/ws/library.ts", { relocate }));
+		documents.register("s2", "p3", document("/ws/lib/b.ts", { relocate }));
+
+		documents.follow({ workSessionId: "s1", from: "/ws/lib", to: "/ws/core" });
+
+		expect(relocated).toEqual(["/ws/core/a.ts"]);
 	});
 
 	it("forgets a document once unregistered, but not one registered again since", () => {

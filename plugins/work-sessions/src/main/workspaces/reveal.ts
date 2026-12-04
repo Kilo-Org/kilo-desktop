@@ -21,21 +21,20 @@ export async function revealInFileManager(
 	workspaces: readonly Workspace[],
 	target: string,
 ): Promise<{ revealed: true }> {
-	const authorization = await authorizePath(workspaces, target, "inside");
-	if (!authorization.allowed) {
+	const { allowed, path: resolved } = await authorizePath(workspaces, target, "inside");
+	if (!allowed || !resolved) {
 		throw new KernelError("VALIDATION", "That file isn't in a workspace folder.");
 	}
 	const lexical = path.resolve(target);
 	try {
 		await lstat(lexical);
-		await lstat(authorization.path);
+		await lstat(resolved);
 	} catch {
 		throw new KernelError("NOT_FOUND", "File not found.");
 	}
 	const parent = await authorizePath(workspaces, path.dirname(lexical), "inside");
-	const revealed = parent.allowed
-		? path.join(parent.path, path.basename(lexical))
-		: authorization.path;
+	const revealed =
+		parent.allowed && parent.path ? path.join(parent.path, path.basename(lexical)) : resolved;
 	const os = sdk.domainObjects.get(KernelOs);
 	if (!os) throw new KernelError("UNAVAILABLE", "Revealing files is unavailable.");
 	await os.methods.showItemInFolder({ path: revealed });

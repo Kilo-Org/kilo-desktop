@@ -5,7 +5,7 @@
 // window's `window` object), kilo.shell's theme and toasts (recorded), kilo.chat's composer when a
 // test asks for it, a telemetry sink with
 // consent, and kilo.files' `documents` in
-// main faked from the test's methods. kilo.core and kilo.chat are present for
+// main faked from the test's methods (its real `open-files` beside it). kilo.core and kilo.chat are present for
 // their manifests. Panes render as kilo.work-sessions' canvas renders them,
 // from the Panes state.
 import { act, cleanup, render } from "@testing-library/react";
@@ -23,7 +23,13 @@ import {
 	type PluginRegistration,
 } from "@kilo-desktop/kernel";
 import { createTestHost, createTestKernelPair, testPlugin } from "@kilo-desktop/kernel/testing";
-import { KernelProvider, RenderContribution, useDomainObjectState } from "@kilo-desktop/kernel/web";
+import {
+	KernelProvider,
+	RenderContribution,
+	useDomainObjectState,
+	useKernel,
+	type RendererKernel,
+} from "@kilo-desktop/kernel/web";
 import chatManifest from "@kilo-desktop/plugin-chat/plugin.json";
 import { CHAT_DEFINITIONS, Composer } from "@kilo-desktop/plugin-chat/contracts";
 import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
@@ -52,6 +58,7 @@ import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 import manifest from "../../plugin.json";
 import { Documents, FILES_DEFINITIONS } from "../contracts/index.js";
 import { basename, FILE_OBJECT_TYPE, FILES_PANE_KIND } from "../contracts/panes.js";
+import { provideOpenFiles } from "../main/open-files.js";
 import type { DocumentMethods } from "../web/documents.js";
 import { filesWebEntry } from "../web/index.js";
 
@@ -301,6 +308,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 
 	const documentsMain: PluginEntry = definePlugin({
 		activate(sdk) {
+			provideOpenFiles(sdk);
 			const fake = options.documents ?? {};
 			sdk.domainObjects.provide(Documents, () => ({
 				initialState: {},
@@ -407,7 +415,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 		},
 	});
 
-	const { main, renderer } = await createTestKernelPair({
+	const { main, renderer, openWindow } = await createTestKernelPair({
 		host: createTestHost(options.desktop ? { desktop: true } : {}),
 		main: [
 			{ manifest: coreManifest, definitions: CORE_DEFINITIONS },
@@ -441,16 +449,28 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	}));
 	await main.flush();
 
-	const wrap = (element: ReactNode) => (
-		<KernelProvider kernel={renderer}>
+	const wrap = (element: ReactNode, kernel: RendererKernel = renderer) => (
+		<KernelProvider kernel={kernel}>
 			<TooltipProvider>{element}</TooltipProvider>
-			<Toaster />
+			{kernel === renderer ? <Toaster /> : null}
 		</KernelProvider>
 	);
 
 	return {
 		main,
 		renderer,
+		/**
+		 * Boots another window on the same main, as a pop-out gets, and renders
+		 * into it (beside the first window's render, in the same page).
+		 */
+		openWindow: async (windowId: string) => {
+			const kernel = await openWindow(windowId, { role: "secondary", params: {} });
+			await act(() => main.flush());
+			return {
+				renderer: kernel,
+				render: (element: ReactNode) => render(wrap(element, kernel)),
+			};
+		},
 		/** The work session's folders now. */
 		folders: () => currentFolders,
 		directory: options.directory ?? null,
@@ -514,13 +534,16 @@ export type FilesHost = Awaited<ReturnType<typeof bootFilesHost>>;
 
 const selectComponent = (implementation: PaneImplementation) => implementation.component;
 
-/** One pane of the session as kilo.work-sessions' canvas renders it: its kind's component, from the Panes state. */
+/**
+ * One pane of the session as kilo.work-sessions' canvas renders it: its
+ * kind's component, from the Panes state, in the window it's rendered in.
+ */
 export function PaneHost({ host, paneId }: { readonly host: FilesHost; readonly paneId: string }) {
 	const pane = useDomainObjectState(Panes, (state: DomainObjectState<typeof Panes>) =>
 		state.byWorkSession[WORK_SESSION_ID]?.panes.find((candidate) => candidate.id === paneId),
 	);
-	const kind = host.renderer.extensions
-		.list(PaneKind)
+	const kind = useKernel()
+		.extensions.list(PaneKind)
 		.find((candidate) => candidate.key === (pane?.kind ?? FILES_PANE_KIND));
 	if (!pane || !kind) return null;
 	const props: PaneProps = {

@@ -6,13 +6,21 @@ import { Label } from "@kilo-desktop/ui/components/label";
 import { ResizableHandle } from "@kilo-desktop/ui/components/resizable";
 import { Switch } from "@kilo-desktop/ui/components/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kilo-desktop/ui/components/tabs";
+import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { ActivityEntry } from "./activity-log";
 import { MAP_COLORS } from "./DomainMapScene";
 import { usersOf, type DomainMap, type MapDomain } from "./model";
 import { ActivityLine, Legend, MapCounts, MapStage } from "./parts";
-import { mapPreferences, useMapPreferences, type MapPreferencesState } from "./preferences";
+import {
+	effectiveMapPreferences,
+	mapPreferences,
+	useMapPreferences,
+	type MapPreferencesState,
+} from "./preferences";
 import { useLiveDomainMap } from "./useLiveDomainMap";
+
+type SectionToggleKey = keyof Pick<MapPreferencesState, "showRuntime" | "showAssembly">;
 
 type Switchable = keyof Pick<
 	MapPreferencesState,
@@ -33,6 +41,8 @@ interface SwitchOption {
 	readonly key: Switchable;
 	readonly label: string;
 	readonly hint: string;
+	/** Only applies when Runtime (domain objects) is enabled. */
+	readonly requiresRuntime?: boolean;
 }
 
 interface SwitchSubgroup {
@@ -44,6 +54,7 @@ interface SwitchSection {
 	readonly id: string;
 	readonly title: string;
 	readonly description: string;
+	readonly toggleKey?: SectionToggleKey;
 	readonly groups: readonly SwitchSubgroup[];
 }
 
@@ -51,7 +62,8 @@ const DISPLAY_SECTIONS: readonly SwitchSection[] = [
 	{
 		id: "runtime",
 		title: "Runtime",
-		description: "Running app objects and live traffic between them.",
+		description: "Domain objects and live traffic between them.",
+		toggleKey: "showRuntime",
 		groups: [
 			{
 				label: "Lines",
@@ -99,6 +111,7 @@ const DISPLAY_SECTIONS: readonly SwitchSection[] = [
 		id: "assembly",
 		title: "Assembly",
 		description: "How plugins wire the application at startup.",
+		toggleKey: "showAssembly",
 		groups: [
 			{
 				switches: [
@@ -125,6 +138,7 @@ const DISPLAY_SECTIONS: readonly SwitchSection[] = [
 						key: "includeUnprovided",
 						label: "Not provided",
 						hint: "Declared domain objects currently inactive",
+						requiresRuntime: true,
 					},
 				],
 			},
@@ -178,16 +192,23 @@ function ToggleRow({
 	label,
 	hint,
 	checked,
+	disabled = false,
 	onChange,
 }: {
 	readonly id: string;
 	readonly label: string;
 	readonly hint: string;
 	readonly checked: boolean;
+	readonly disabled?: boolean;
 	readonly onChange: (checked: boolean) => void;
 }) {
 	return (
-		<Label className="flex cursor-pointer items-center justify-between gap-3 py-1 font-normal">
+		<Label
+			className={cn(
+				"flex items-center justify-between gap-3 py-1 font-normal",
+				disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
+			)}
+		>
 			<span className="min-w-0">
 				<span className="text-foreground block text-xs font-medium">{label}</span>
 				<span className="text-muted-foreground block text-[11px] leading-snug">{hint}</span>
@@ -195,6 +216,7 @@ function ToggleRow({
 			<Switch
 				size="sm"
 				checked={checked}
+				disabled={disabled}
 				onCheckedChange={onChange}
 				data-qa-id={`domain-map-${id}`}
 			/>
@@ -208,38 +230,54 @@ function DisplayControls({ preferences }: { readonly preferences: MapPreferences
 			className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3"
 			data-qa-id="domain-map-display"
 		>
-			{DISPLAY_SECTIONS.map((section) => (
-				<section
-					key={section.id}
-					aria-label={section.title}
-					data-qa-id={`domain-map-section-${section.id}`}
-					className="flex flex-col gap-2 border-b pb-3 last:border-b-0 last:pb-0"
-				>
-					<div>
-						<h3 className="text-foreground text-xs font-semibold">{section.title}</h3>
-						<p className="text-muted-foreground text-[11px]">{section.description}</p>
-					</div>
-					{section.groups.map((group) => (
-						<div key={group.label ?? section.id} className="flex flex-col gap-1">
-							{group.label ? (
-								<span className="text-muted-foreground/80 mt-0.5 text-[10px] font-medium tracking-wide uppercase">
-									{group.label}
-								</span>
-							) : null}
-							{group.switches.map(({ id, key, label, hint }) => (
-								<ToggleRow
-									key={id}
-									id={id}
-									label={label}
-									hint={hint}
-									checked={preferences[key]}
-									onChange={(on) => mapPreferences.set({ [key]: on })}
+			{DISPLAY_SECTIONS.map((section) => {
+				const toggleKey = section.toggleKey;
+				const enabled = toggleKey ? preferences[toggleKey] : true;
+				return (
+					<section
+						key={section.id}
+						aria-label={section.title}
+						data-qa-id={`domain-map-section-${section.id}`}
+						className="flex flex-col gap-2 border-b pb-3 last:border-b-0 last:pb-0"
+					>
+						<div className="flex items-start justify-between gap-3">
+							<div className="min-w-0">
+								<h3 className="text-foreground text-xs font-semibold">{section.title}</h3>
+								<p className="text-muted-foreground text-[11px]">{section.description}</p>
+							</div>
+							{toggleKey ? (
+								<Switch
+									size="sm"
+									checked={enabled}
+									onCheckedChange={(on) => mapPreferences.set({ [toggleKey]: on })}
+									aria-label={section.title}
+									data-qa-id={`domain-map-${section.id}`}
 								/>
-							))}
+							) : null}
 						</div>
-					))}
-				</section>
-			))}
+						{section.groups.map((group) => (
+							<div key={group.label ?? section.id} className="flex flex-col gap-1">
+								{group.label ? (
+									<span className="text-muted-foreground/80 mt-0.5 text-[10px] font-medium tracking-wide uppercase">
+										{group.label}
+									</span>
+								) : null}
+								{group.switches.map(({ id, key, label, hint, requiresRuntime }) => (
+									<ToggleRow
+										key={id}
+										id={id}
+										label={label}
+										hint={hint}
+										checked={preferences[key]}
+										disabled={!enabled || (Boolean(requiresRuntime) && !preferences.showRuntime)}
+										onChange={(on) => mapPreferences.set({ [key]: on })}
+									/>
+								))}
+							</div>
+						))}
+					</section>
+				);
+			})}
 		</div>
 	);
 }
@@ -341,6 +379,7 @@ function LiveLog({
  */
 export function DomainMapPanel() {
 	const preferences = useMapPreferences();
+	const effective = effectiveMapPreferences(preferences);
 	const [selected, setSelected] = useState<string | null>(null);
 	const { canvasRef, scene, failure, map, entries } = useLiveDomainMap({
 		selected,
@@ -353,7 +392,11 @@ export function DomainMapPanel() {
 		<div className="flex min-h-0 flex-1 flex-col" data-qa-id="domain-map-panel">
 			<div ref={row} className="flex min-h-0 flex-1">
 				<MapStage canvasRef={canvasRef} failure={failure} className="min-h-[280px] flex-1">
-					<MapCounts map={map} />
+					<MapCounts
+						map={map}
+						showDomains={effective.showDomains}
+						showFeeds={effective.showFeeds}
+					/>
 					<div className="absolute top-2 right-2 flex items-center gap-1">
 						<Button
 							variant="ghost"
@@ -382,9 +425,10 @@ export function DomainMapPanel() {
 					</div>
 					<Legend
 						map={map}
-						showUses={preferences.showUses}
-						showCopies={preferences.showCopies}
-						showFeeds={preferences.showFeeds}
+						showDomains={effective.showDomains}
+						showUses={effective.showUses}
+						showCopies={effective.showCopies}
+						showFeeds={effective.showFeeds}
 					/>
 				</MapStage>
 				{preferences.showLog ? (

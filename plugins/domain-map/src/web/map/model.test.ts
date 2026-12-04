@@ -259,6 +259,37 @@ describe("buildDomainMap", () => {
 		expect(map.mirrors).toEqual([]);
 		expect(map.contributions).toEqual([]);
 	});
+
+	it("omits domain objects (even unprovided), mirrors, and subscriptions when includeDomains is false, while keeping extension points and their plugins", () => {
+		const map = buildDomainMap(
+			input({
+				includeDomains: false,
+				includeUnprovided: true,
+				includePoints: true,
+			}),
+		);
+
+		expect(map.domains).toEqual([]);
+		expect(map.mirrors).toEqual([]);
+		expect(map.contributions).toEqual([]);
+		expect(map.uses).toEqual([]);
+		expect(map.points).toEqual([
+			{
+				key: "window:point:kilo.shell/main",
+				pointId: "kilo.shell/main",
+				owner: "kilo.shell",
+				process: "window",
+			},
+		]);
+		expect(map.feeds).toEqual([
+			{
+				key: "feed:window:kilo.workbench>window:point:kilo.shell/main",
+				from: "window:kilo.workbench",
+				point: "window:point:kilo.shell/main",
+			},
+		]);
+		expect(map.plugins.map((p) => p.key)).toEqual(["window:kilo.shell", "window:kilo.workbench"]);
+	});
 });
 
 describe("deliveryOf", () => {

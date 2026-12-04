@@ -192,12 +192,19 @@ describe("the Domain Map", () => {
 		await expect.element(ticks.filter({ hasText: '{"ticks":1}' })).not.toBeInTheDocument();
 	});
 
-	it("shows extension points and contributions separately, ignoring contributions while extension points are off", async () => {
+	it("shows extension points and contributions separately, and toggles all assembly features together via Assembly", async () => {
 		await openDomainMap([ticker().plugin, listener]);
 		const legend = page.getByTestId("domain-map-legend");
+		const assemblySection = page.getByTestId("domain-map-section-assembly");
+		const assembly = page.getByTestId("domain-map-assembly");
+		const plugins = assemblySection.getByTestId("domain-map-plugins");
 		const points = page.getByTestId("domain-map-points");
 		const contributions = page.getByTestId("domain-map-contributions");
 
+		await expect.element(assembly).toBeChecked();
+		await expect.element(plugins).toBeChecked();
+		await expect.element(points).not.toBeChecked();
+		await expect.element(contributions).not.toBeChecked();
 		await expect.element(counts()).not.toMatchTextContent(/extension points/);
 		await expect.element(legend).not.toMatchTextContent(/extension point/);
 		await expect.element(legend).not.toMatchTextContent(/contributes/);
@@ -212,6 +219,21 @@ describe("the Domain Map", () => {
 		await expect.element(legend).toMatchTextContent(/extension point/);
 		await expect.element(legend).toMatchTextContent(/contributes/);
 
+		await assembly.click();
+		await expect.element(assembly).not.toBeChecked();
+		await expect.element(plugins).toBeDisabled();
+		await expect.element(points).toBeDisabled();
+		await expect.element(contributions).toBeDisabled();
+		await expect.element(counts()).not.toMatchTextContent(/extension points/);
+		await expect.element(legend).not.toMatchTextContent(/extension point/);
+		await expect.element(legend).not.toMatchTextContent(/contributes/);
+
+		await assembly.click();
+		await expect.element(assembly).toBeChecked();
+		await expect.element(counts()).toMatchTextContent(/extension points/);
+		await expect.element(legend).toMatchTextContent(/extension point/);
+		await expect.element(legend).toMatchTextContent(/contributes/);
+
 		await contributions.click();
 		await expect.element(contributions).not.toBeChecked();
 		await expect.element(legend).toMatchTextContent(/extension point/);
@@ -221,6 +243,58 @@ describe("the Domain Map", () => {
 		await expect.element(counts()).not.toMatchTextContent(/extension points/);
 		await expect.element(legend).not.toMatchTextContent(/extension point/);
 		await expect.element(legend).not.toMatchTextContent(/contributes/);
+	});
+
+	it("hides domain objects and runtime traffic when Runtime is disabled, letting Assembly focus on extension points and contributions", async () => {
+		const clock = ticker();
+		await openDomainMap([clock.plugin, listener]);
+		const runtime = page.getByTestId("domain-map-runtime");
+		const assembly = page.getByTestId("domain-map-assembly");
+		const legend = page.getByTestId("domain-map-legend");
+
+		await expect.element(runtime).toBeChecked();
+		await expect.element(counts()).toMatchTextContent(/[1-9]\d* domain objects/);
+		await expect.element(legend).toMatchTextContent(/domain object/);
+
+		await page.getByTestId("domain-map-points").click();
+		await page.getByTestId("domain-map-contributions").click();
+
+		await runtime.click();
+		await expect.element(runtime).not.toBeChecked();
+		await expect.element(page.getByTestId("domain-map-uses")).toBeDisabled();
+		await expect.element(page.getByTestId("domain-map-animate")).toBeDisabled();
+		await expect.element(page.getByTestId("domain-map-unprovided")).toBeDisabled();
+		await expect.element(counts()).toMatchTextContent(/[1-9]\d* plugins/);
+		await expect.element(counts()).toMatchTextContent(/[1-9]\d* extension points/);
+		await expect.element(counts()).toMatchTextContent(/contributions/);
+		await expect.element(counts()).not.toMatchTextContent(/domain objects/);
+		await expect.element(legend).toMatchTextContent(/extension point/);
+		await expect.element(legend).toMatchTextContent(/contributes/);
+		await expect.element(legend).not.toMatchTextContent(/domain object/);
+		await expect.element(legend).not.toMatchTextContent(/event/);
+		await expect.element(legend).not.toMatchTextContent(/state change/);
+
+		// Disabling Assembly as well leaves nothing shown.
+		await assembly.click();
+		await expect.element(counts()).toHaveTextContent("Nothing shown");
+		await assembly.click();
+
+		// Ticking while runtime is disabled does not log runtime activity.
+		clock.tick();
+		await clock.seenInWindow(1);
+
+		await runtime.click();
+		await expect.element(runtime).toBeChecked();
+		await expect.element(page.getByTestId("domain-map-uses")).toBeEnabled();
+		await expect.element(page.getByTestId("domain-map-unprovided")).toBeEnabled();
+		await expect.element(counts()).toMatchTextContent(/[1-9]\d* domain objects/);
+		await expect.element(legend).toMatchTextContent(/domain object/);
+
+		await page.getByTestId("domain-map-tab-activity").click();
+		clock.tick();
+		const ticks = logEntries().filter({ hasText: "acme.ticker/clock · tick" });
+		await expect.element(ticks.first()).toMatchTextContent(/\{"ticks":2\}/);
+		await expect.element(ticks.filter({ hasText: '{"ticks":1}' })).not.toBeInTheDocument();
 	});
 
 	it("shows subscription lines on request", async () => {

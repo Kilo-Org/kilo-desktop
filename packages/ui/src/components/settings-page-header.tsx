@@ -40,7 +40,7 @@ export function SettingsPageHeader({
 	const displayedDescription = description === undefined ? section?.description : description;
 
 	return (
-		<header className="flex min-w-0 shrink-0 items-start justify-between gap-3">
+		<header className="flex min-w-0 shrink-0 items-start justify-between gap-4 px-4">
 			<div className="min-w-0">
 				<div className="flex min-w-0 items-center gap-2">
 					{leading}
@@ -51,9 +51,8 @@ export function SettingsPageHeader({
 				</div>
 				{displayedDescription ? (
 					<p
-						className="text-muted-foreground mt-0.5 truncate text-sm leading-snug"
+						className="text-muted-foreground mt-1 text-sm leading-normal text-pretty break-words"
 						data-qa-id={descriptionQaId}
-						title={typeof displayedDescription === "string" ? displayedDescription : undefined}
 					>
 						{displayedDescription}
 					</p>

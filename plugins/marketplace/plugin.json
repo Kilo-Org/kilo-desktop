@@ -29,7 +29,7 @@
 				{
 					"id": "kilo-marketplace",
 					"title": "Agent Behavior",
-					"description": "Manage the agents, skills, and MCPs available to Kilo.",
+					"description": "Give Kilo new skills, agents, and MCP tools.",
 					"category": "kilo.shell/ai",
 					"priority": 100
 				}

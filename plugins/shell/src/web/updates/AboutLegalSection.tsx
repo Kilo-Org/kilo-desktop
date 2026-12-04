@@ -15,7 +15,7 @@ import {
 import { FieldContent, FieldLegend, FieldSet } from "@kilo-desktop/ui/components/field";
 import { SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { toast } from "@kilo-desktop/ui/components/sonner";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { revealInFileManagerLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
 import { Legal } from "../../contracts";
@@ -45,13 +45,17 @@ export function AboutLegalSection() {
 	if (!legal) return null;
 
 	return (
-		<FieldSet className="min-w-0" aria-labelledby="about-legal-heading" data-qa-id="about-legal">
-			<FieldContent>
+		<FieldSet
+			className="min-w-0 gap-2.5"
+			aria-labelledby="about-legal-heading"
+			data-qa-id="about-legal"
+		>
+			<FieldContent className="px-4">
 				<FieldLegend id="about-legal-heading" variant="label" className="mb-0">
 					Legal
 				</FieldLegend>
 			</FieldContent>
-			<section className="border-border bg-card divide-border min-w-0 divide-y overflow-hidden rounded-lg border">
+			<section className={SUMMARY_CARD_SURFACE}>
 				<div>
 					<TermsOfServiceRow />
 				</div>
@@ -64,8 +68,7 @@ export function AboutLegalSection() {
 							</SummaryCard.Content>
 							<SummaryCard.Actions>
 								<Button
-									size="sm"
-									variant="outline"
+									variant="secondary"
 									data-qa-id={DOCUMENTS[document].qaId}
 									onClick={() => setOpen(document)}
 								>
@@ -105,8 +108,7 @@ function TermsOfServiceRow() {
 			</SummaryCard.Content>
 			<SummaryCard.Actions>
 				<Button
-					size="sm"
-					variant="outline"
+					variant="secondary"
 					data-qa-id="about-view-terms"
 					disabled={!os}
 					onClick={() => void open()}
@@ -154,8 +156,7 @@ function ChromiumNoticesRow({ legal }: { readonly legal: LegalDomain }) {
 			</SummaryCard.Content>
 			<SummaryCard.Actions>
 				<Button
-					size="sm"
-					variant="outline"
+					variant="secondary"
 					data-qa-id="about-show-chromium-notices"
 					disabled={!path || !os}
 					onClick={() => path && void reveal(path)}

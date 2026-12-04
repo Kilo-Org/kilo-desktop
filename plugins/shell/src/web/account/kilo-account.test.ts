@@ -78,6 +78,7 @@ describe("org helpers", () => {
 describe("balance and pass formatting", () => {
 	it("formats currency helpers", () => {
 		expect(formatBalance(12.5)).toBe("$12.50");
+		expect(formatBalance(3435.92)).toBe("$3,435.92");
 		expect(formatPassShort(12.4)).toBe("$12");
 	});
 

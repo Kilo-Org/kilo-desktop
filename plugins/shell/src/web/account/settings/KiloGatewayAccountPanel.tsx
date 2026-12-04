@@ -14,6 +14,7 @@ import {
 } from "@kilo-desktop/ui/components/select";
 import { Progress } from "@kilo-desktop/ui/components/progress";
 import { SkeletonText } from "@kilo-desktop/ui/components/skeleton";
+import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { ButtonSkeleton } from "@kilo-desktop/ui/components/button-skeleton";
@@ -44,9 +45,12 @@ import type { AccountState, KiloProfile } from "@kilo-desktop/plugin-core/contra
  */
 export function KiloGatewayAccountPanel({
 	showSignOut = true,
+	showDashboard = true,
 }: {
 	/** When false, the host owns the sign-out control. */
 	showSignOut?: boolean;
+	/** When false, the host owns the Dashboard link. */
+	showDashboard?: boolean;
 } = {}) {
 	const auth = useKiloAccount();
 
@@ -60,7 +64,7 @@ export function KiloGatewayAccountPanel({
 	if (auth.connectionUnavailable) {
 		return (
 			<div
-				className="flex flex-col gap-3"
+				className="flex flex-col gap-3 p-4"
 				data-qa-id="kilo-account-settings"
 				data-state="unavailable"
 			>
@@ -77,7 +81,9 @@ export function KiloGatewayAccountPanel({
 	const showDeviceAuth = auth.deviceSignIn.status !== "idle";
 
 	if (auth.isLoading && !showDeviceAuth) {
-		return <KiloGatewayAccountLoadingState showSignOut={showSignOut} />;
+		return (
+			<KiloGatewayAccountLoadingState showSignOut={showSignOut} showDashboard={showDashboard} />
+		);
 	}
 
 	const signedIn = auth.signedIn === true && auth.profile;
@@ -85,29 +91,39 @@ export function KiloGatewayAccountPanel({
 	const state = signedIn ? "signed-in" : profileFailed ? "profile-error" : "signed-out";
 
 	return (
-		<div className="flex flex-col gap-4" data-qa-id="kilo-account-settings" data-state={state}>
+		<div
+			className="divide-border-subtle min-w-0 divide-y"
+			data-qa-id="kilo-account-settings"
+			data-state={state}
+		>
 			{showDeviceAuth ? (
-				<DeviceAuthPanel
-					embedded
-					deviceAuth={auth.deviceSignIn}
-					onCancel={auth.cancelSignIn}
-					onRetry={auth.signIn}
-					onOpenBrowser={auth.openExternal}
-					onCopy={copyText}
-				/>
+				<div className="p-4">
+					<DeviceAuthPanel
+						embedded
+						deviceAuth={auth.deviceSignIn}
+						onCancel={auth.cancelSignIn}
+						onRetry={auth.signIn}
+						onOpenBrowser={auth.openExternal}
+						onCopy={copyText}
+					/>
+				</div>
 			) : null}
 
 			{!showDeviceAuth && profileFailed ? (
-				<ProfileLoadError
-					message={auth.profileError ?? "Could not load your Kilo account"}
-					retrying={auth.refreshing}
-					onRetry={auth.refresh}
-					{...(showSignOut ? { onLogout: auth.signOut } : {})}
-				/>
+				<div className="flex flex-col gap-3 p-4">
+					<ProfileLoadError
+						message={auth.profileError ?? "Could not load your Kilo account"}
+						retrying={auth.refreshing}
+						onRetry={auth.refresh}
+						{...(showSignOut ? { onLogout: auth.signOut } : {})}
+					/>
+				</div>
 			) : null}
 
 			{!showDeviceAuth && !signedIn && !profileFailed ? (
-				<KiloSignInCard embedded expired={auth.signInExpired} onLogin={auth.signIn} />
+				<div className="p-4">
+					<KiloSignInCard embedded expired={auth.signInExpired} onLogin={auth.signIn} />
+				</div>
 			) : null}
 
 			{signedIn && auth.profile ? (
@@ -117,6 +133,7 @@ export function KiloGatewayAccountPanel({
 					orgOptions={orgOptions}
 					currentOrgValue={currentOrgValue}
 					showSignOut={showSignOut}
+					showDashboard={showDashboard}
 				/>
 			) : null}
 		</div>
@@ -125,52 +142,46 @@ export function KiloGatewayAccountPanel({
 
 /**
  * Placeholder for `SignedInView` while a known signed-in profile loads. The
- * profile decides which sections exist, so this reserves only the balance and
- * its actions. The Kilo Pass section is left out: it is absent for
- * organization accounts and differs in height between "Get Kilo Pass" and the
- * usage meter, so guessing it would leave the card taller than what loads.
- * Text lines sit inside the real text elements so they reserve the same line
- * heights.
+ * profile decides which rows exist, so this reserves only the balance row and
+ * its actions. The Kilo Pass row is left out: it is absent for organization
+ * accounts and differs in height between "Get Kilo Pass" and the usage meter,
+ * so guessing it would leave the card taller than what loads.
  */
 export function KiloGatewayAccountLoadingState({
 	showSignOut = true,
-}: { showSignOut?: boolean } = {}) {
+	showDashboard = true,
+}: { showSignOut?: boolean; showDashboard?: boolean } = {}) {
 	return (
 		<div
-			className="flex flex-col gap-4"
+			className="divide-border-subtle min-w-0 divide-y"
 			role="status"
 			aria-label="Loading your Kilo account"
 			data-qa-id="kilo-account-settings"
 			data-state="loading"
 		>
-			<div className="flex flex-col gap-2">
-				<div className="grid items-start gap-5 sm:grid-cols-2">
-					<section className="min-w-0">
-						<p className="text-muted-foreground text-xs font-medium">
-							<SkeletonText className="w-24" />
-						</p>
-						<div className="mt-1 flex items-center gap-1.5">
-							<p className="text-lg font-semibold tabular-nums">
-								<SkeletonText className="w-16" />
-							</p>
-							<ButtonSkeleton size="icon-xs">
-								<RefreshCwIcon />
-							</ButtonSkeleton>
-						</div>
-					</section>
-				</div>
-				<div className="flex flex-wrap items-center gap-2">
+			<SummaryCard.Row className="p-4">
+				<SummaryCard.Content className="gap-1">
+					<SummaryCard.Description>
+						<SkeletonText className="w-24" />
+					</SummaryCard.Description>
+					<p className="text-lg leading-6 font-semibold tabular-nums">
+						<SkeletonText className="w-24" />
+					</p>
+				</SummaryCard.Content>
+				<SummaryCard.Actions>
+					{showDashboard ? (
+						<ButtonSkeleton>
+							Dashboard
+							<ArrowUpRightIcon data-icon="inline-end" />
+						</ButtonSkeleton>
+					) : null}
 					<ButtonSkeleton>
 						Top up
 						<ArrowUpRightIcon data-icon="inline-end" />
 					</ButtonSkeleton>
-					<ButtonSkeleton>
-						Kilo Dashboard
-						<ArrowUpRightIcon data-icon="inline-end" />
-					</ButtonSkeleton>
-					{showSignOut ? <ButtonSkeleton className="ml-auto">Sign out</ButtonSkeleton> : null}
-				</div>
-			</div>
+					{showSignOut ? <ButtonSkeleton>Sign out</ButtonSkeleton> : null}
+				</SummaryCard.Actions>
+			</SummaryCard.Row>
 		</div>
 	);
 }
@@ -181,63 +192,114 @@ function SignedInView({
 	orgOptions,
 	currentOrgValue,
 	showSignOut,
+	showDashboard,
 }: {
 	auth: KiloAccountView;
 	profile: KiloProfile;
 	orgOptions: OrgOption[];
 	currentOrgValue: string | undefined;
 	showSignOut: boolean;
+	showDashboard: boolean;
 }) {
 	const orgError = useDismissibleOrganizationError(
 		auth.organizationError,
 		auth.switchingOrganization,
 	);
+	const formattedBalance = profile.balance ? formatBalance(profile.balance.balance) : null;
+	const [balanceWhole, balanceCents] = formattedBalance ? formattedBalance.split(".") : [];
 
 	return (
-		<div className="flex flex-col gap-4">
+		<>
 			{orgError ? (
-				<AccountError
-					qa="kilo-account-org-error"
-					title="Could not switch organization"
-					message={orgError.message}
-					retrying={auth.switchingOrganization}
-					onRetry={() => auth.setOrganization(orgError.organizationId)}
-					retryQa="kilo-account-org-retry"
-					onDismiss={orgError.dismiss}
-					dismissQa="kilo-account-org-dismiss"
-				/>
+				<div className="px-4 py-3">
+					<AccountError
+						qa="kilo-account-org-error"
+						title="Could not switch organization"
+						message={orgError.message}
+						retrying={auth.switchingOrganization}
+						onRetry={() => auth.setOrganization(orgError.organizationId)}
+						retryQa="kilo-account-org-retry"
+						onDismiss={orgError.dismiss}
+						dismissQa="kilo-account-org-dismiss"
+					/>
+				</div>
 			) : null}
 
-			<div className="flex flex-col gap-2">
-				<div className="grid items-start gap-5 sm:grid-cols-2">
-					{profile.balance ? (
-						<section className="min-w-0" data-qa-id="kilo-account-balance">
-							<p className="text-muted-foreground text-xs font-medium">Available balance</p>
-							<div className="mt-1 flex items-center gap-1.5">
-								<p
-									className="text-lg font-semibold tabular-nums"
-									data-qa-id="kilo-account-balance-value"
-								>
-									{formatBalance(profile.balance.balance)}
-								</p>
+			{profile.balance ? (
+				<div data-qa-id="kilo-account-balance">
+					<SummaryCard.Row className="p-4">
+						<SummaryCard.Content className="gap-1">
+							<div className="flex items-center gap-1">
+								<span className="text-muted-foreground text-xs leading-4">Available balance</span>
 								<Button
 									type="button"
 									variant="ghost"
 									size="icon-xs"
+									className="text-muted-foreground hover:text-foreground size-4.5"
 									aria-label="Refresh balance"
 									disabled={auth.refreshing}
 									onClick={auth.refresh}
 									data-qa-id="kilo-account-refresh"
 								>
-									<RefreshCwIcon className={cn(auth.refreshing && "animate-spin")} />
+									<RefreshCwIcon className={cn("size-3", auth.refreshing && "animate-spin")} />
 								</Button>
 							</div>
-						</section>
-					) : null}
+							<span
+								className="text-foreground text-lg leading-6 font-semibold tracking-tight tabular-nums"
+								data-qa-id="kilo-account-balance-value"
+							>
+								{balanceWhole}
+								{balanceCents !== undefined ? (
+									<span className="text-muted-foreground font-medium">.{balanceCents}</span>
+								) : null}
+							</span>
+						</SummaryCard.Content>
+						<SummaryCard.Actions data-qa-id="kilo-account-actions">
+							{showDashboard ? (
+								<ExternalLink
+									href={KILO_PROFILE_URL}
+									onOpen={auth.openExternal}
+									className={cn(
+										buttonVariants({ variant: "ghost" }),
+										"text-muted-foreground hover:text-foreground",
+									)}
+									data-qa-id="kilo-account-dashboard"
+								>
+									Dashboard
+									<ArrowUpRightIcon data-icon="inline-end" />
+								</ExternalLink>
+							) : null}
+							<ExternalLink
+								href={KILO_CREDITS_URL}
+								onOpen={auth.openExternal}
+								className={buttonVariants({ variant: "secondary" })}
+								data-qa-id="kilo-account-top-up"
+							>
+								Top up
+								<ArrowUpRightIcon data-icon="inline-end" />
+							</ExternalLink>
+							{showSignOut ? <SignOutButton onLogout={auth.signOut} /> : null}
+						</SummaryCard.Actions>
+					</SummaryCard.Row>
+				</div>
+			) : showSignOut ? (
+				<SummaryCard.Row data-qa-id="kilo-account-actions">
+					<SummaryCard.Actions className="ml-auto">
+						<SignOutButton onLogout={auth.signOut} />
+					</SummaryCard.Actions>
+				</SummaryCard.Row>
+			) : null}
 
-					{orgOptions.length > 0 ? (
-						<div className="min-w-0">
-							<p className="text-muted-foreground text-xs font-medium">Organization</p>
+			{orgOptions.length > 0 ? (
+				<div>
+					<SummaryCard.Row>
+						<SummaryCard.Content>
+							<SummaryCard.Title>Organization</SummaryCard.Title>
+							<SummaryCard.Description>
+								Active account for requests and billing.
+							</SummaryCard.Description>
+						</SummaryCard.Content>
+						<SummaryCard.Actions>
 							<Select
 								items={orgOptions.map((o) => ({ value: o.value, label: o.label }))}
 								value={currentOrgValue}
@@ -252,9 +314,10 @@ function SignedInView({
 								}}
 							>
 								<SelectTrigger
+									variant="secondary"
 									aria-label="Organization"
 									data-qa-id="kilo-account-org"
-									className="mt-1 w-full"
+									className="w-52"
 								>
 									<SelectValue>
 										{(value) => orgOptions.find((o) => o.value === value)?.label ?? "Personal"}
@@ -277,63 +340,41 @@ function SignedInView({
 									</SelectGroup>
 								</SelectContent>
 							</Select>
-						</div>
-					) : null}
+						</SummaryCard.Actions>
+					</SummaryCard.Row>
 				</div>
-
-				{profile.balance || showSignOut ? (
-					<div className="flex flex-wrap items-center gap-2" data-qa-id="kilo-account-actions">
-						{profile.balance ? (
-							<>
-								<ExternalLink
-									href={KILO_CREDITS_URL}
-									onOpen={auth.openExternal}
-									className={buttonVariants({ variant: "outline", size: "sm" })}
-									data-qa-id="kilo-account-top-up"
-								>
-									Top up
-									<ArrowUpRightIcon data-icon="inline-end" />
-								</ExternalLink>
-								<ExternalLink
-									href={KILO_PROFILE_URL}
-									onOpen={auth.openExternal}
-									className={buttonVariants({ variant: "ghost", size: "sm" })}
-									data-qa-id="kilo-account-dashboard"
-								>
-									Kilo Dashboard
-									<ArrowUpRightIcon data-icon="inline-end" />
-								</ExternalLink>
-							</>
-						) : null}
-						{showSignOut ? <SignOutButton onLogout={auth.signOut} /> : null}
-					</div>
-				) : null}
-			</div>
+			) : null}
 
 			{isPersonalAccount(profile) && profile.kiloPass ? (
-				<KiloPassUsage pass={profile.kiloPass} />
+				<div className="px-4 py-3">
+					<KiloPassUsage pass={profile.kiloPass} />
+				</div>
 			) : null}
 
 			{isPersonalAccount(profile) && !profile.kiloPass ? (
-				<div className="flex items-center justify-between gap-4">
-					<div className="min-w-0">
-						<p className="text-sm font-medium">Kilo Pass</p>
-						<p className="text-muted-foreground mt-0.5 text-xs">
-							Monthly credits at a flat rate for heavy usage.
-						</p>
-					</div>
-					<ExternalLink
-						href={KILO_PASS_URL}
-						onOpen={auth.openExternal}
-						className={buttonVariants({ variant: "outline", size: "sm" })}
-						data-qa-id="kilo-account-get-pass"
-					>
-						Get Kilo Pass
-						<ArrowUpRightIcon data-icon="inline-end" />
-					</ExternalLink>
+				<div>
+					<SummaryCard.Row>
+						<SummaryCard.Content>
+							<SummaryCard.Title>Kilo Pass</SummaryCard.Title>
+							<SummaryCard.Description>
+								Monthly credits at a flat rate for heavy usage.
+							</SummaryCard.Description>
+						</SummaryCard.Content>
+						<SummaryCard.Actions>
+							<ExternalLink
+								href={KILO_PASS_URL}
+								onOpen={auth.openExternal}
+								className={buttonVariants({ variant: "secondary" })}
+								data-qa-id="kilo-account-get-pass"
+							>
+								Get Kilo Pass
+								<ArrowUpRightIcon data-icon="inline-end" />
+							</ExternalLink>
+						</SummaryCard.Actions>
+					</SummaryCard.Row>
 				</div>
 			) : null}
-		</div>
+		</>
 	);
 }
 
@@ -416,8 +457,7 @@ function AccountError({
 				<div className="mt-2 flex items-center gap-2">
 					<Button
 						type="button"
-						variant="outline"
-						size="sm"
+						variant="secondary"
 						onClick={onRetry}
 						disabled={retrying}
 						data-qa-id={retryQa}
@@ -429,13 +469,7 @@ function AccountError({
 						Try again
 					</Button>
 					{onDismiss && dismissQa ? (
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							onClick={onDismiss}
-							data-qa-id={dismissQa}
-						>
+						<Button type="button" variant="ghost" onClick={onDismiss} data-qa-id={dismissQa}>
 							Dismiss
 						</Button>
 					) : null}
@@ -449,8 +483,8 @@ function SignOutButton({ onLogout }: { onLogout: () => void }) {
 	return (
 		<Button
 			type="button"
-			variant="outline"
-			size="sm"
+			variant="secondary"
+
 			className="ml-auto"
 			onClick={onLogout}
 			data-qa-id="kilo-account-logout"

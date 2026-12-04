@@ -10,7 +10,11 @@ import {
 	EmptyTitle,
 } from "@kilo-desktop/ui/components/empty";
 import { Skeleton, SkeletonText } from "@kilo-desktop/ui/components/skeleton";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import {
+	SUMMARY_CARD_EMPTY,
+	SUMMARY_CARD_SURFACE,
+	SummaryCard,
+} from "@kilo-desktop/ui/components/summary-card";
 
 export function ModelListSkeleton() {
 	return (
@@ -21,14 +25,14 @@ export function ModelListSkeleton() {
 			aria-label="Loading models"
 			data-qa-id="local-model-list-skeleton"
 		>
-			<div className="flex items-center gap-1">
+			<div className="flex items-center gap-2">
 				<Skeleton className="h-7 min-w-0 flex-1" />
 				<Skeleton className="size-7 shrink-0" />
 			</div>
-			<div className="border-border bg-card divide-border divide-y overflow-hidden rounded-lg border">
+			<div className={SUMMARY_CARD_SURFACE}>
 				{["w-40", "w-32"].map((titleWidth) => (
 					<SummaryCard.Row key={titleWidth}>
-						<div className="flex min-w-0 flex-1 items-center gap-2.5">
+						<div className="flex min-w-0 flex-1 items-center gap-3">
 							<SummaryCard.Icon>
 								<Skeleton className="size-4 rounded-sm" />
 							</SummaryCard.Icon>
@@ -60,7 +64,7 @@ export function NoModelsEmptyState({
 	catalogEnabled: boolean;
 }) {
 	return (
-		<Empty data-qa-id="local-model-list-empty">
+		<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="local-model-list-empty">
 			<EmptyHeader>
 				<EmptyMedia variant="icon">
 					<LibraryIcon aria-hidden="true" />
@@ -80,7 +84,7 @@ export function NoModelsEmptyState({
 
 export function NoMatchingModelsState({ onClear }: { onClear: () => void }) {
 	return (
-		<Empty className="border" data-qa-id="local-model-filter-empty">
+		<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="local-model-filter-empty">
 			<EmptyHeader>
 				<EmptyMedia variant="icon">
 					<SearchXIcon aria-hidden="true" />
@@ -89,7 +93,7 @@ export function NoMatchingModelsState({ onClear }: { onClear: () => void }) {
 				<EmptyDescription>Try a different search or model source.</EmptyDescription>
 			</EmptyHeader>
 			<EmptyContent>
-				<Button type="button" variant="outline" size="sm" onClick={onClear}>
+				<Button type="button" variant="secondary" onClick={onClear}>
 					Clear filters
 				</Button>
 			</EmptyContent>

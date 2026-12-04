@@ -18,7 +18,11 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@kilo-desktop/ui/components/dropdown-menu";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import {
+	SUMMARY_CARD_DETAIL,
+	SUMMARY_CARD_SURFACE,
+	SummaryCard,
+} from "@kilo-desktop/ui/components/summary-card";
 import { revealInFileManagerLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
@@ -217,7 +221,7 @@ function ModelAbout({
 					/>
 					<Button
 						type="button"
-						variant="outline"
+						variant="secondary"
 						size="xs"
 						className="w-fit"
 						data-qa-id={`local-model-view-catalog-${model.id}`}
@@ -233,7 +237,7 @@ function ModelAbout({
 				<DetailList entries={fileEntries} />
 				<Button
 					type="button"
-					variant="outline"
+					variant="secondary"
 					size="xs"
 					className="w-fit"
 					data-qa-id={`local-model-about-reveal-${model.id}`}
@@ -320,7 +324,10 @@ function ModelCard({
 				<section
 					id={detailsId}
 					aria-label={`${name} model settings`}
-					className="border-border bg-background/60 grid min-w-0 items-start gap-6 border-t p-4 @2xl:grid-cols-[minmax(0,1fr)_15rem]"
+					className={cn(
+						SUMMARY_CARD_DETAIL,
+						"grid min-w-0 items-start gap-6 @2xl:grid-cols-[minmax(0,1fr)_15rem]",
+					)}
 					data-qa-id={detailsId}
 					data-model-id={model.id}
 				>
@@ -361,7 +368,7 @@ export function ModelList({
 	return (
 		<ul
 			aria-label="Available models"
-			className="border-border bg-card divide-border @container min-w-0 divide-y overflow-hidden rounded-lg border"
+			className={cn(SUMMARY_CARD_SURFACE, "@container")}
 			data-qa-id="local-model-list"
 		>
 			{models.map((model) => {

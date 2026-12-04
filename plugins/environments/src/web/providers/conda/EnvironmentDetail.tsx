@@ -39,6 +39,7 @@ import {
 } from "@kilo-desktop/ui/components/input-group";
 import { Skeleton, SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
+import { SUMMARY_CARD_EMPTY } from "@kilo-desktop/ui/components/summary-card";
 import {
 	Table,
 	TableBody,
@@ -254,8 +255,7 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 						{checkingUpdates ? (
 							<Button
 								type="button"
-								variant="outline"
-								size="sm"
+								variant="secondary"
 								disabled
 								data-qa-id="environments-conda-detail-update-all"
 							>
@@ -265,8 +265,7 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 						) : updatingCount > 0 ? (
 							<Button
 								type="button"
-								variant="outline"
-								size="sm"
+								variant="secondary"
 								disabled
 								data-qa-id="environments-conda-detail-update-all"
 							>
@@ -276,8 +275,7 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 						) : allUpgradable.length > 0 ? (
 							<Button
 								type="button"
-								variant="outline"
-								size="sm"
+								variant="secondary"
 								onClick={() => setDialog("update-all")}
 								data-qa-id="environments-conda-detail-update-all"
 							>
@@ -287,7 +285,6 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 						) : null}
 						<Button
 							type="button"
-							size="sm"
 							onClick={() => setDialog("add")}
 							data-qa-id="environments-conda-detail-add-pkg"
 						>
@@ -342,8 +339,7 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 						</span>
 						<Button
 							type="button"
-							variant="outline"
-							size="sm"
+							variant="secondary"
 							disabled={updatingCount > 0}
 							onClick={() => setDialog("bulk-update")}
 							data-qa-id="environments-conda-detail-bulk-update"
@@ -354,20 +350,13 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 						<Button
 							type="button"
 							variant="destructive"
-							size="sm"
 							onClick={() => setDialog("bulk-remove")}
 							data-qa-id="environments-conda-detail-bulk-remove"
 						>
 							<Trash2Icon data-icon="inline-start" aria-hidden="true" />
 							Remove
 						</Button>
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							className="ml-auto"
-							onClick={clearSelection}
-						>
+						<Button type="button" variant="ghost" className="ml-auto" onClick={clearSelection}>
 							Clear
 						</Button>
 					</div>
@@ -413,7 +402,7 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 				{packages.isPending ? (
 					<PackagesLoading />
 				) : packages.isError ? (
-					<Empty className="border" data-qa-id="environments-conda-detail-error">
+					<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="environments-conda-detail-error">
 						<EmptyHeader>
 							<EmptyMedia variant="icon">
 								<CircleAlertIcon aria-hidden="true" />
@@ -422,14 +411,14 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 							<EmptyDescription>{packages.error.message}</EmptyDescription>
 						</EmptyHeader>
 						<EmptyContent>
-							<Button type="button" variant="outline" onClick={() => void packages.refetch()}>
+							<Button type="button" variant="secondary" onClick={() => void packages.refetch()}>
 								<RefreshCwIcon data-icon="inline-start" aria-hidden="true" />
 								Try again
 							</Button>
 						</EmptyContent>
 					</Empty>
 				) : installed.length === 0 ? (
-					<Empty className="border" data-qa-id="environments-conda-detail-empty">
+					<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="environments-conda-detail-empty">
 						<EmptyHeader>
 							<EmptyMedia variant="icon">
 								<PackageIcon aria-hidden="true" />
@@ -439,7 +428,7 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 						</EmptyHeader>
 					</Empty>
 				) : visible.length === 0 ? (
-					<Empty className="border" data-qa-id="environments-conda-detail-empty">
+					<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="environments-conda-detail-empty">
 						<EmptyHeader>
 							<EmptyMedia variant="icon">
 								<SearchXIcon aria-hidden="true" />
@@ -455,8 +444,7 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 							<EmptyContent>
 								<Button
 									type="button"
-									variant="outline"
-									size="sm"
+									variant="secondary"
 									onClick={() => {
 										setSearch("");
 										setShowUpgradableOnly(false);
@@ -659,7 +647,7 @@ export function EnvironmentDetailLoading({
 				prefix={prefix}
 				onBack={onBack}
 				actions={
-					<Button type="button" size="sm" disabled>
+					<Button type="button" disabled>
 						<PlusIcon data-icon="inline-start" aria-hidden="true" />
 						Add packages
 					</Button>
@@ -740,7 +728,7 @@ function PackagesTable({
 	);
 
 	return (
-		<div className="border-border flex min-h-0 flex-col overflow-hidden rounded-lg border">
+		<div className="border-border-subtle bg-foreground/[0.035] flex min-h-0 flex-col overflow-hidden rounded-lg border">
 			<div
 				ref={scrollRef}
 				className="scroll-fade-y min-h-0 overflow-y-auto"
@@ -889,7 +877,7 @@ function PackagesLoading() {
 			role="status"
 			aria-busy="true"
 			aria-label="Loading packages"
-			className="border-border overflow-hidden rounded-lg border"
+			className="border-border-subtle bg-foreground/[0.035] overflow-hidden rounded-lg border"
 			data-qa-id="environments-conda-detail-loading"
 		>
 			<span className="sr-only">Loading packages</span>

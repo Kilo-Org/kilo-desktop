@@ -10,6 +10,7 @@ import {
 	EmptyTitle,
 } from "@kilo-desktop/ui/components/empty";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
+import { SUMMARY_CARD_EMPTY } from "@kilo-desktop/ui/components/summary-card";
 import { CircleAlertIcon, RefreshCwIcon } from "lucide-react";
 
 import { friendlyEnvironmentsError } from "./environments-error-message";
@@ -72,7 +73,7 @@ export function EnvironmentsStartingState({
 	const exhausted = useStartupExhausted(startedAt, timeoutMs);
 
 	return (
-		<Empty className="border" data-qa-id="environments-conda-starting">
+		<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="environments-conda-starting">
 			<EmptyHeader>
 				<EmptyMedia>
 					<Spinner className="text-primary size-8" aria-label="Starting the conda backend" />
@@ -87,7 +88,7 @@ export function EnvironmentsStartingState({
 			{exhausted ? (
 				<EmptyContent>
 					<Button
-						variant="outline"
+						variant="secondary"
 						onClick={onRetry}
 						data-qa-id="environments-conda-starting-retry"
 					>
@@ -114,7 +115,7 @@ export function EnvironmentsErrorState({
 	onRetry: () => void;
 }) {
 	return (
-		<Empty className="border" role="alert" data-qa-id="environments-conda-error">
+		<Empty className={SUMMARY_CARD_EMPTY} role="alert" data-qa-id="environments-conda-error">
 			<EmptyHeader>
 				<EmptyMedia variant="icon">
 					<CircleAlertIcon aria-hidden="true" />
@@ -128,7 +129,7 @@ export function EnvironmentsErrorState({
 				</EmptyDescription>
 			</EmptyHeader>
 			<EmptyContent>
-				<Button variant="outline" onClick={onRetry} data-qa-id="environments-conda-error-retry">
+				<Button variant="secondary" onClick={onRetry} data-qa-id="environments-conda-error-retry">
 					<RefreshCwIcon data-icon="inline-start" aria-hidden="true" />
 					Try again
 				</Button>

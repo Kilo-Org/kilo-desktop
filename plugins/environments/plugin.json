@@ -48,7 +48,7 @@
 				{
 					"id": "environments",
 					"title": "Conda Environments",
-					"description": "Manage your conda environments and packages.",
+					"description": "Keep Python environments and packages tidy.",
 					"priority": 80,
 					"when": {
 						"all": ["kernel/flag:environments-feature"]

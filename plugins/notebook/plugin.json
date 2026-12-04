@@ -136,7 +136,7 @@
 				{
 					"id": "notebooks",
 					"title": "Notebooks",
-					"description": "Analyze data with interactive Python notebooks.",
+					"description": "Set how new Python notebooks start and trust packages.",
 					"priority": 75
 				}
 			],

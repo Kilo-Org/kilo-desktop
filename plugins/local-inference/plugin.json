@@ -98,7 +98,7 @@
 				{
 					"id": "local-model-server",
 					"title": "Local Model Server",
-					"description": "Run models on this device",
+					"description": "Run local models right on this machine.",
 					"category": "kilo.shell/ai",
 					"priority": 80
 				}

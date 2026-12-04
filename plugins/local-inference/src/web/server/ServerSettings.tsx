@@ -116,7 +116,7 @@ export function ServerSettings({
 	}, [dirty, modelLoadMode, port, serveOnLocalNetwork]);
 
 	return (
-		<div className="divide-border divide-y">
+		<div className="divide-border-subtle divide-y">
 			<div>
 				<SummaryCard.Row>
 					<SummaryCard.Content>
@@ -142,7 +142,7 @@ export function ServerSettings({
 								setLocalError(null);
 								setDirty(true);
 							}}
-							className="h-7 w-36 text-sm"
+							className="w-36 text-sm"
 							data-qa-id="local-model-server-port"
 						/>
 					</SummaryCard.Actions>
@@ -172,7 +172,7 @@ export function ServerSettings({
 						>
 							<SelectTrigger
 								id="local-model-server-load-mode"
-								size="sm"
+								variant="secondary"
 								className="w-36"
 								aria-label="Models kept loaded"
 								data-qa-id="local-model-server-load-mode"
@@ -216,27 +216,28 @@ export function ServerSettings({
 				</SummaryCard.Row>
 			</div>
 			{localError || error ? (
-				<FieldError className="px-3 py-3 text-sm">{localError ?? error}</FieldError>
+				<FieldError className="px-4 py-3 text-xs">{localError ?? error}</FieldError>
 			) : null}
 		</div>
 	);
 }
 
 // One entry per row above, with a control placeholder sized like the real
-// Input (h-7 w-36), SelectTrigger size="sm" (h-7 w-36), and default Switch.
+// Input (h-8 w-36), SelectTrigger (h-8 w-36), and default Switch.
 const SKELETON_ROWS = [
-	{ title: "w-24", description: "w-72", control: "h-7 w-36 rounded-lg" },
-	{ title: "w-32", description: "w-80", control: "h-7 w-36" },
-	{ title: "w-36", description: "w-64", control: "h-[18.4px] w-8 rounded-full" },
+	{ title: "w-24", description: "w-72", control: "h-8 w-36 rounded-lg" },
+	{ title: "w-32", description: "w-80", control: "h-8 w-36" },
+	{ title: "w-36", description: "w-72", control: "h-[18.4px] w-8 rounded-full" },
 ] as const;
 
 export function ServerSettingsSkeleton() {
 	return (
 		<div
-			className="divide-border divide-y"
+			className="divide-border-subtle divide-y"
 			role="status"
 			aria-busy="true"
-			aria-label="Loading server settings"
+			aria-label="Loading runtime settings"
+			data-qa-id="local-model-server-settings-loading"
 		>
 			{SKELETON_ROWS.map((row) => (
 				<SummaryCard.Row key={row.title}>

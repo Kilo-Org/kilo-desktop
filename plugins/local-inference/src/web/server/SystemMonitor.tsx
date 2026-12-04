@@ -32,7 +32,7 @@ export function usageIndicatorClass(percent: number): string {
 function UsageMeter({ value }: { value: number }) {
 	const percent = Math.min(Math.max(value, 0), 100);
 	return (
-		<div className="bg-border h-1.5 overflow-hidden rounded-full" aria-hidden>
+		<div className="bg-foreground/10 h-1.5 overflow-hidden rounded-full" aria-hidden>
 			<div
 				className={`${usageIndicatorClass(percent)} h-full rounded-full transition-[width,background-color] duration-500`}
 				style={{ width: `${percent}%` }}
@@ -62,12 +62,12 @@ function UsageCard({
 }) {
 	return (
 		<article
-			className="bg-card flex h-full min-w-0 flex-col rounded-xl border p-3"
+			className="border-border-subtle bg-foreground/[0.035] flex h-full min-w-0 flex-col rounded-lg border p-4"
 			data-qa-id={qaId}
 		>
 			<div className="flex min-w-0 items-center justify-between gap-2">
 				<div className="flex min-w-0 items-center gap-2">
-					<div className="bg-foreground/5 text-muted-foreground flex size-6 shrink-0 items-center justify-center rounded-md">
+					<div className="bg-foreground/[0.06] text-muted-foreground flex size-6 shrink-0 items-center justify-center rounded-md">
 						<Icon className="size-3.5" aria-hidden />
 					</div>
 					<h3 className="truncate text-xs font-medium">{title}</h3>
@@ -76,7 +76,7 @@ function UsageCard({
 					loading ? (
 						<Skeleton className="h-4 w-10" />
 					) : (
-						<p className="text-muted-foreground text-2xs shrink-0 tabular-nums">
+						<p className="text-muted-foreground shrink-0 text-xs tabular-nums">
 							{usedPercent === null ? "—" : formatPercent(usedPercent)}
 						</p>
 					)
@@ -89,7 +89,7 @@ function UsageCard({
 					<>
 						<p className="truncate text-sm font-semibold tracking-tight tabular-nums">{value}</p>
 						{subtitle ? (
-							<p className="text-muted-foreground text-2xs truncate tabular-nums">{subtitle}</p>
+							<p className="text-muted-foreground truncate text-xs tabular-nums">{subtitle}</p>
 						) : null}
 					</>
 				)}
@@ -125,13 +125,13 @@ export function SystemMonitor({
 	return (
 		<section
 			aria-labelledby="system-monitor-heading"
-			className="flex min-w-0 flex-col"
+			className="flex min-w-0 flex-col gap-2.5"
 			data-qa-id="local-model-server-usage"
 		>
-			<h2 id="system-monitor-heading" className="text-sm font-medium">
+			<h2 id="system-monitor-heading" className="px-4 text-sm font-medium">
 				System Monitor
 			</h2>
-			<div className="mt-3 grid min-w-0 flex-1 gap-2 sm:grid-cols-3">
+			<div className="grid min-w-0 flex-1 gap-2.5 sm:grid-cols-3">
 				<UsageCard
 					title="CPU"
 					Icon={CpuIcon}

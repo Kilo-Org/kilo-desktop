@@ -56,14 +56,14 @@ export function SettingsSidebar() {
 			</div>
 			{filtered.length > 0 ? (
 				<div
-					className="scroll-fade-y -mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1 pb-0.5"
+					className="scroll-fade-y -mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1 pb-0.5"
 					data-qa-id="settings-section-nav"
 					aria-label="Settings sections"
 				>
 					{groups.map((category) => (
 						<div key={category.key} className="flex flex-col gap-px">
 							<SidebarGroupLabel
-								className="text-sidebar-foreground/60 h-7 px-2 text-sm font-medium"
+								className="text-sidebar-foreground/60 h-6 px-2 text-xs font-medium"
 								data-qa-id={`settings-group-${category.id}`}
 							>
 								{category.title}

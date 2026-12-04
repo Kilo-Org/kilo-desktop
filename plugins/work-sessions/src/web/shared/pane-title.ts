@@ -22,6 +22,26 @@ export function paneTitle(pane: Pane, implementation: PaneImplementation | undef
 
 const EMPTY_TITLES: ReadonlyMap<string, string> = new Map();
 
+function subscribeSources(sources: readonly PaneTitleSource[], listener: () => void): () => void {
+	const unsubscribes: (() => void)[] = [];
+	for (const source of sources) {
+		try {
+			unsubscribes.push(source.subscribe(listener));
+		} catch {
+			// Ignore a throwing plugin source so it cannot break the canvas.
+		}
+	}
+	return () => {
+		for (const unsubscribe of unsubscribes) {
+			try {
+				unsubscribe();
+			} catch {
+				// Ignore cleanup errors from a broken plugin source.
+			}
+		}
+	};
+}
+
 /** Live display titles for `panes`, keyed by pane id, updated without rewriting saved panes. */
 export function usePaneTitles(
 	panes: readonly Pane[],
@@ -38,25 +58,7 @@ export function usePaneTitles(
 	}
 	// useSyncExternalStore needs the same snapshot until a pane's display title changes.
 	const cache = useRef<ReadonlyMap<string, string>>(EMPTY_TITLES);
-	const subscribe = (listener: () => void) => {
-		const unsubscribes: (() => void)[] = [];
-		for (const source of sources) {
-			try {
-				unsubscribes.push(source.subscribe(listener));
-			} catch {
-				// Ignore a throwing plugin source so it cannot break the canvas.
-			}
-		}
-		return () => {
-			for (const unsubscribe of unsubscribes) {
-				try {
-					unsubscribe();
-				} catch {
-					// Ignore cleanup errors from a broken plugin source.
-				}
-			}
-		};
-	};
+	const subscribe = (listener: () => void) => subscribeSources(sources, listener);
 	const getSnapshot = () => {
 		const previous = cache.current;
 		let unchanged = previous.size === panes.length;

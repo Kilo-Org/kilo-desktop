@@ -12,6 +12,7 @@ import {
 	resolveLogLevel,
 } from "./platform/logger.js";
 import { PreferencesStore } from "./platform/PreferencesStore.js";
+import type { PreviewProfileAdoption } from "./platform/PreviewProfileAdoption.js";
 import { registerDesktopSchemes } from "./platform/ElectronProtocol.js";
 import { initSentry } from "./platform/sentry.js";
 import { brandSquirrelUninstallEntry } from "./platform/SquirrelUninstallIcon.js";
@@ -32,7 +33,7 @@ if (electronSquirrelStartup) {
 	);
 	app.exit(1);
 } else {
-	configureAppProfile();
+	const previewAdoption = configureAppProfile();
 
 	// E2E runs must never reach PostHog, Sentry, or subprocess telemetry.
 	const preferences = new PreferencesStore(undefined, { forceDataCollectionOff: isE2eBuild() });
@@ -42,6 +43,7 @@ if (electronSquirrelStartup) {
 			stored: preferences.getLogLevel(),
 		}),
 	);
+	logPreviewAdoption(previewAdoption);
 	initSentry(preferences);
 	registerDesktopSchemes(protocolSchemes(BUNDLED_PLUGINS));
 
@@ -54,6 +56,18 @@ if (electronSquirrelStartup) {
 /** `package:e2e` bakes `VITE_KILO_E2E_AUTH=1` into binaries built for Playwright. */
 function isE2eBuild(): boolean {
 	return import.meta.env.VITE_KILO_E2E_AUTH === "1";
+}
+
+function logPreviewAdoption(adoption: PreviewProfileAdoption | undefined): void {
+	if (!adoption) return;
+	const logger = createLogger("profile");
+	if (adoption.outcome === "adopted") {
+		logger.info("Adopted the Preview profile.", adoption.backup ? { backup: adoption.backup } : {});
+	} else if (adoption.outcome === "failed") {
+		logger.error("Could not adopt the Preview profile; will retry next launch.", adoption.error);
+	} else if (adoption.reason !== "no-preview-profile") {
+		logger.info(`Kept the shared profile: ${adoption.reason}.`);
+	}
 }
 
 // E2E builds launch with inspector flags on purpose.

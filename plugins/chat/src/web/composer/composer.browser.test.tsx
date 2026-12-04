@@ -3,7 +3,12 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { KernelCommand, type CommandHandler, type PluginEntry } from "@kilo-desktop/kernel";
+import {
+	KernelCommand,
+	KernelKeybindings,
+	type CommandHandler,
+	type PluginEntry,
+} from "@kilo-desktop/kernel";
 import {
 	EMPTY_WORK_SESSION_PANES,
 	WorkSessionsWindow,
@@ -97,6 +102,22 @@ describe("the composer's pickers", () => {
 		await expect
 			.poll(() => host.core.models().state.preferences.byAgent.plan)
 			.toEqual({ aiProviderId: "acme", modelId: "deep-2" });
+	});
+
+	it("adds a new line on Enter and sends on ⌘/Ctrl+Enter once the user picks it", async () => {
+		const host = await renderChat();
+		await host.host.renderer.kernelSdk.domainObjects
+			.get(KernelKeybindings)!
+			.methods.setOverride({ command: "kilo.chat/send-message", chord: "Meta+Enter" });
+
+		await input().click();
+		await userEvent.keyboard("First line{Enter}second line");
+		expect(promptBody(host, "ses_new_1")).toBeUndefined();
+
+		await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+		await expect
+			.poll(() => JSON.stringify(promptBody(host, "ses_new_1")))
+			.toContain("First line\\nsecond line");
 	});
 
 	it("cycles the agent with Shift+Tab", async () => {

@@ -217,6 +217,7 @@
 					"category": "Composer",
 					"order": 10,
 					"keybinding": "Enter",
+					"keybindingChoices": ["Enter", "Mod+Enter"],
 					"handledLocally": true,
 					"palette": false
 				},
@@ -226,6 +227,8 @@
 					"category": "Composer",
 					"order": 11,
 					"keybinding": "Shift+Enter",
+					"keybindingChoices": ["Shift+Enter", "Enter"],
+					"keybindingFollows": "kilo.chat/send-message",
 					"handledLocally": true,
 					"palette": false
 				},

@@ -2,7 +2,7 @@ import { act } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import type { PluginEntry } from "@kilo-desktop/kernel";
+import { KernelKeybindings, type PluginEntry } from "@kilo-desktop/kernel";
 import type { ModelsState } from "@kilo-desktop/plugin-core/contracts";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 
@@ -491,6 +491,20 @@ describe("editing a prompt", () => {
 		await page.getByTestId("kilo-edit-message-dialog-confirm").click();
 
 		await expect.poll(() => revertsAndPrompts(host.server)).toEqual(["revert", "prompt_async"]);
+	});
+
+	it("adds a line on Enter and asks to save on ⌘/Ctrl+Enter when that sends", async () => {
+		const host = await showChat(chatWith([reply("Read it.")]));
+		await host.host.renderer.kernelSdk.domainObjects
+			.get(KernelKeybindings)!
+			.methods.setOverride({ command: "kilo.chat/send-message", chord: "Meta+Enter" });
+		await startEditing();
+
+		await userEvent.keyboard("{Enter}");
+		await expect.element(page.getByTestId("kilo-edit-message-dialog")).not.toBeInTheDocument();
+		await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+		await expect.element(page.getByTestId("kilo-edit-message-dialog")).toBeVisible();
+		expect(changesSent(host.server)).toBe(0);
 	});
 
 	it("keeps editing when the revert fails, sending nothing", async () => {

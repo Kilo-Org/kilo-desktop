@@ -33,6 +33,12 @@ export class AppShellPage {
 		await click(getLocatorByTestId("nav-settings"));
 	}
 
+	/** Opens Settings only when it is not already open (`nav-settings` toggles). */
+	async openSettingsIfClosed(): Promise<void> {
+		if (await getLocatorByTestId("settings-sidebar").isVisible()) return;
+		await this.openSettings();
+	}
+
 	async verifyCustomProtocolBoot(): Promise<void> {
 		// Use the utils page singleton (not barrel getURL/waitForFunction) — those named
 		// exports resolve as non-functions under Playwright's CJS interop on CI.

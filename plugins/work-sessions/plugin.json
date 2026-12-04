@@ -23,10 +23,11 @@
 		"kernel/windows": "optional",
 		"kernel/clipboard": "optional",
 		"kernel/notifications": "optional",
-		"kernel/keybindings": "optional"
+		"kernel/keybindings": "optional",
+		"kernel/os": "optional"
 	},
 	"permissions": {
-		"host": ["dialogs", "windows", "notifications", "clipboard"]
+		"host": ["dialogs", "windows", "notifications", "clipboard", "os"]
 	},
 	"contextKeys": [
 		{
@@ -187,6 +188,11 @@
 			"id": "workspace-source",
 			"kind": "additive",
 			"description": "A way to start a workspace, offered in the New workspace dialog."
+		},
+		{
+			"id": "resource-action",
+			"kind": "additive",
+			"description": "An action on a file or folder, wherever it is shown."
 		}
 	],
 	"contributes": {
@@ -671,6 +677,16 @@
 					}
 				},
 				{
+					"id": "reveal-pane-in-file-manager",
+					"title": "Show tab in file manager",
+					"category": "Tabs",
+					"order": 54.5,
+					"when": {
+						"all": ["kilo.work-sessions/workSessionActive", "kernel/desktop"],
+						"none": ["kernel/secondaryWindow"]
+					}
+				},
+				{
 					"id": "move-pane-up",
 					"title": "Move tab up",
 					"category": "Tabs",
@@ -966,6 +982,29 @@
 					"when": {
 						"all": ["kernel/flag:chat-layouts"]
 					}
+				}
+			],
+			"kilo.work-sessions/resource-action": [
+				{
+					"id": "reveal-in-file-manager",
+					"title": "Show in file manager",
+					"group": "open",
+					"order": 20,
+					"when": {
+						"all": ["kernel/desktop"]
+					}
+				},
+				{
+					"id": "copy-path",
+					"title": "Copy path",
+					"group": "path",
+					"order": 10
+				},
+				{
+					"id": "copy-relative-path",
+					"title": "Copy relative path",
+					"group": "path",
+					"order": 20
 				}
 			]
 		}

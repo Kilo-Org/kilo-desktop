@@ -11,6 +11,7 @@ import {
 	KernelNativeTheme,
 	KernelNotifications,
 	KernelOs,
+	KernelTrash,
 	KernelUpdater,
 } from "@kilo-desktop/kernel";
 import { createMainKernel } from "@kilo-desktop/kernel/main";
@@ -68,6 +69,7 @@ function deps(overrides: Partial<HostPrimitiveDeps> = {}): HostPrimitiveDeps {
 			showLogs: vi.fn(() => true),
 			logFilePath: () => "/logs/main.log",
 		},
+		trash: { moveToTrash: vi.fn(async () => true) },
 		notifications: {
 			show: vi.fn(() => ({ delivered: true })),
 			setBadge: vi.fn(() => ({ delivered: true })),
@@ -100,6 +102,7 @@ async function boot(hostDeps: HostPrimitiveDeps) {
 					permissions: {
 						host: [
 							"os",
+							"trash",
 							"clipboard",
 							"keychain",
 							"app-menu",
@@ -370,6 +373,18 @@ describe("host primitives", () => {
 		await expect(
 			os.methods.showItemInFolder({ path: "/work/a.txt\n--evil" }),
 		).rejects.toMatchObject({ code: "BUSINESS" });
+	});
+
+	it("moves items to the trash and reports a refused path", async () => {
+		const moveToTrash = vi.fn(async (path: string) => path.startsWith("/"));
+		const kernel = await boot(deps({ trash: { moveToTrash } }));
+		const trash = kernel.sdkFor("acme.trusted").domainObjects.get(KernelTrash)!;
+
+		await expect(trash.methods.moveToTrash({ path: "/work/a.txt" })).resolves.toBeUndefined();
+		expect(moveToTrash).toHaveBeenCalledWith("/work/a.txt");
+		await expect(trash.methods.moveToTrash({ path: "a.txt" })).rejects.toMatchObject({
+			code: "BUSINESS",
+		});
 	});
 
 	it("offers no clipboard reads and no opening of arbitrary paths", async () => {

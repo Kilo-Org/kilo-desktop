@@ -1,9 +1,6 @@
-import { useExtensions } from "@kilo-desktop/kernel/web";
-import { ResourceAction } from "@kilo-desktop/plugin-work-sessions/contracts";
 import type { MarkdownRendererExtension } from "@kilo-desktop/ui/lib/markdown-extension";
 
-import { FileLinkChip, type FileLinkChipProps } from "./FileLinkChip.js";
-import { fileLinkMenuGroups } from "./file-link-menu.js";
+import { FileLinkChip } from "./FileLinkChip.js";
 import {
 	createFileMarkdownExtension,
 	type FileMarkdownLinkProps,
@@ -14,30 +11,6 @@ interface PreviewFileLinkContext {
 	readonly workSessionId?: string;
 }
 
-function PreviewResourceFileLinkChip({
-	workSessionId,
-	fileTarget,
-	onOpenFile,
-	...props
-}: Omit<FileLinkChipProps, "menuGroups"> & {
-	readonly workSessionId: string;
-}) {
-	const menuGroups = fileLinkMenuGroups({
-		contributions: useExtensions(ResourceAction),
-		workSessionId,
-		fileTarget,
-		onOpen: () => onOpenFile(fileTarget),
-	});
-	return (
-		<FileLinkChip
-			{...props}
-			fileTarget={fileTarget}
-			menuGroups={menuGroups}
-			onOpenFile={onOpenFile}
-		/>
-	);
-}
-
 function PreviewFileLink({
 	fileTarget,
 	linkContext,
@@ -45,23 +18,14 @@ function PreviewFileLink({
 	requiresWorkspaceFile: _requiresWorkspaceFile,
 	...props
 }: FileMarkdownLinkProps<PreviewFileLinkContext>) {
-	const open = (file: typeof fileTarget) => linkContext.onOpenFile(file.relativePath);
-	if (linkContext.workSessionId) {
-		return (
-			<PreviewResourceFileLinkChip
-				{...props}
-				fileTarget={fileTarget}
-				onOpenFile={open}
-				workSessionId={linkContext.workSessionId}
-				{...(parentSuffix ? { parentSuffix } : {})}
-			/>
-		);
-	}
 	return (
 		<FileLinkChip
 			{...props}
 			fileTarget={fileTarget}
-			onOpenFile={open}
+			onOpenFile={(file) => linkContext.onOpenFile(file.relativePath)}
+			{...(linkContext.workSessionId
+				? { resourceMenu: { workSessionId: linkContext.workSessionId } }
+				: {})}
 			{...(parentSuffix ? { parentSuffix } : {})}
 		/>
 	);

@@ -10,6 +10,11 @@ import { EXTERNAL_EDITORS, type ExternalEditorId } from "../contracts/models";
 
 type ExternalEditorDefinition = (typeof EXTERNAL_EDITORS)[number];
 
+interface ResolvedEditorCommand {
+	readonly command: string;
+	readonly useBaseArgs: boolean;
+}
+
 const JETBRAINS_EDITORS = new Set<ExternalEditorId>([
 	"idea",
 	"aqua",
@@ -110,13 +115,16 @@ async function fallbackCandidates(
 	platform: NodeJS.Platform,
 	env: NodeJS.ProcessEnv,
 	listDir: (directory: string) => Promise<readonly string[]>,
-): Promise<string[]> {
+): Promise<ResolvedEditorCommand[]> {
 	const pathImpl = platform === "win32" ? path.win32 : path.posix;
 	const home = env["HOME"];
 	const names = INSTALL_NAMES[editor.id] ?? [editor.label];
 	const primaryCommand = editor.commands[0];
 	const jetbrains = JETBRAINS_EDITORS.has(editor.id);
-	const candidates: string[] = [];
+	const candidates: ResolvedEditorCommand[] = [];
+	const push = (command: string, useBaseArgs: boolean) => {
+		candidates.push({ command, useBaseArgs });
+	};
 	let toolbox: { readonly dir: string; readonly suffix: string } | undefined;
 
 	if (platform === "darwin") {
@@ -133,14 +141,14 @@ async function fallbackCandidates(
 			for (const bundle of bundles) {
 				const contents = pathImpl.join(root, bundle, "Contents");
 				if (jetbrains || editor.id === "zed") {
-					candidates.push(
+					push(
 						pathImpl.join(contents, "MacOS", editor.id === "zed" ? "cli" : primaryCommand),
+						false,
 					);
 				} else {
-					candidates.push(
-						pathImpl.join(contents, "Resources/app/bin", primaryCommand),
-						pathImpl.join(contents, "Resources/app/bin/code"),
-					);
+					// App-bundle CLI wrappers launch the IDE directly and do not take CLI-only subcommands like Kiro's `ide`.
+					push(pathImpl.join(contents, "Resources/app/bin", primaryCommand), false);
+					push(pathImpl.join(contents, "Resources/app/bin/code"), false);
 				}
 			}
 		}
@@ -149,7 +157,7 @@ async function fallbackCandidates(
 				dir: pathImpl.join(home, "Library/Application Support/JetBrains/Toolbox/scripts"),
 				suffix: "",
 			};
-			candidates.push(pathImpl.join(toolbox.dir, primaryCommand));
+			push(pathImpl.join(toolbox.dir, primaryCommand), false);
 		}
 	} else if (platform === "win32") {
 		const localAppData = env["LOCALAPPDATA"];
@@ -165,7 +173,7 @@ async function fallbackCandidates(
 					dir: pathImpl.join(localAppData, "JetBrains/Toolbox/scripts"),
 					suffix: ".cmd",
 				};
-				candidates.push(pathImpl.join(toolbox.dir, `${primaryCommand}.cmd`));
+				push(pathImpl.join(toolbox.dir, `${primaryCommand}.cmd`), false);
 			}
 			const directories = roots.flatMap((root) => [root, pathImpl.join(root, "JetBrains")]);
 			const dirEntries = await Promise.all(directories.map((directory) => listDir(directory)));
@@ -173,10 +181,8 @@ async function fallbackCandidates(
 				const entries = dirEntries[index] ?? [];
 				for (const entry of entries) {
 					if (names.some((name) => entry === name || entry.startsWith(`${name} `))) {
-						candidates.push(
-							pathImpl.join(directory, entry, "bin", `${primaryCommand}64.exe`),
-							pathImpl.join(directory, entry, "bin", `${primaryCommand}.exe`),
-						);
+						push(pathImpl.join(directory, entry, "bin", `${primaryCommand}64.exe`), false);
+						push(pathImpl.join(directory, entry, "bin", `${primaryCommand}.exe`), false);
 					}
 				}
 			}
@@ -188,17 +194,13 @@ async function fallbackCandidates(
 						? "Microsoft VS Code Insiders"
 						: editor.label;
 			for (const root of roots) {
-				candidates.push(
-					pathImpl.join(root, folderName, "resources/app/bin", `${primaryCommand}.cmd`),
-					pathImpl.join(root, folderName, "resources/app/bin/code.cmd"),
-					pathImpl.join(root, folderName, "bin", `${primaryCommand}.cmd`),
-					pathImpl.join(root, folderName, "bin/code.cmd"),
-				);
+				push(pathImpl.join(root, folderName, "resources/app/bin", `${primaryCommand}.cmd`), false);
+				push(pathImpl.join(root, folderName, "resources/app/bin/code.cmd"), false);
+				push(pathImpl.join(root, folderName, "bin", `${primaryCommand}.cmd`), false);
+				push(pathImpl.join(root, folderName, "bin/code.cmd"), false);
 				if (editor.id === "zed") {
-					candidates.push(
-						pathImpl.join(root, folderName, "bin", "zed.exe"),
-						pathImpl.join(root, folderName, "zed.exe"),
-					);
+					push(pathImpl.join(root, folderName, "bin", "zed.exe"), false);
+					push(pathImpl.join(root, folderName, "zed.exe"), false);
 				}
 			}
 		}
@@ -216,7 +218,7 @@ async function fallbackCandidates(
 		}
 		for (const dir of dirs) {
 			for (const command of editor.commands) {
-				candidates.push(pathImpl.join(dir, command));
+				push(pathImpl.join(dir, command), true);
 			}
 		}
 	}
@@ -235,7 +237,7 @@ async function fallbackCandidates(
 						/^\d+$/u.test(entry.slice(primaryCommand.length, entry.length - suffix.length)),
 				)
 				.toSorted((a, b) => a.length - b.length || a.localeCompare(b))
-				.map((entry) => pathImpl.join(dir, entry)),
+				.map((entry) => ({ command: pathImpl.join(dir, entry), useBaseArgs: false })),
 		);
 	}
 
@@ -280,18 +282,19 @@ export class ExternalEditorService {
 	private async resolveEditor(
 		editor: ExternalEditorDefinition,
 		listDir: (directory: string) => Promise<readonly string[]>,
-	): Promise<string | null> {
+	): Promise<ResolvedEditorCommand | null> {
 		const env = this.currentEnv();
 		const searchPath = env["PATH"];
 		if (this.overrideResolveCommand) {
-			return this.overrideResolveCommand(editor.commands, searchPath);
+			const command = await this.overrideResolveCommand(editor.commands, searchPath);
+			return command ? { command, useBaseArgs: true } : null;
 		}
 		const fromPath = await this.resolvePathCommand(editor.commands, searchPath);
-		if (fromPath) return fromPath;
+		if (fromPath) return { command: fromPath, useBaseArgs: true };
 
 		const candidates = await fallbackCandidates(editor, this.platform, env, listDir);
 		for (const candidate of candidates) {
-			if (await this.isExecutable(candidate)) return candidate;
+			if (await this.isExecutable(candidate.command)) return candidate;
 		}
 		return null;
 	}
@@ -320,13 +323,13 @@ export class ExternalEditorService {
 		if (!definition) {
 			throw new KernelError("VALIDATION", "Unknown external editor.");
 		}
-		const command = await this.resolveEditor(definition, this.readDirectory);
-		if (!command) {
+		const resolved = await this.resolveEditor(definition, this.readDirectory);
+		if (!resolved) {
 			throw new KernelError("BUSINESS", `${definition.label} is not available.`);
 		}
-		const baseArgs = "baseArgs" in definition ? definition.baseArgs : [];
+		const baseArgs = resolved.useBaseArgs && "baseArgs" in definition ? definition.baseArgs : [];
 		try {
-			await this.launchDetached(command, [...baseArgs, targetPath]);
+			await this.launchDetached(resolved.command, [...baseArgs, targetPath]);
 		} catch {
 			throw new KernelError("BUSINESS", `Could not open the file in ${definition.label}.`);
 		}

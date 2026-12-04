@@ -186,4 +186,40 @@ describe("ExternalEditorService", () => {
 
 		await expect(service.listAvailable()).resolves.toEqual(["vscode", "zed", "webstorm"]);
 	});
+
+	it("omits Kiro's CLI subcommand when launching an app-bundle fallback", async () => {
+		const macLaunch = vi.fn(async () => undefined);
+		const macService = new ExternalEditorService({
+			platform: "darwin",
+			env: { HOME: "/Users/dev", PATH: "" },
+			resolvePathCommand: async () => null,
+			readDirectory: async (dir) => (dir === "/Applications" ? ["Kiro.app"] : []),
+			isExecutable: async (filePath) =>
+				filePath === "/Applications/Kiro.app/Contents/Resources/app/bin/code",
+			launchDetached: macLaunch,
+		});
+
+		await macService.open("kiro", "/workspace/app.ts");
+		expect(macLaunch).toHaveBeenCalledWith(
+			"/Applications/Kiro.app/Contents/Resources/app/bin/code",
+			["/workspace/app.ts"],
+		);
+
+		const winLaunch = vi.fn(async () => undefined);
+		const winService = new ExternalEditorService({
+			platform: "win32",
+			env: { LOCALAPPDATA: "C:\\Users\\dev\\AppData\\Local", PATH: "" },
+			resolvePathCommand: async () => null,
+			readDirectory: async () => [],
+			isExecutable: async (filePath) =>
+				filePath === "C:\\Users\\dev\\AppData\\Local\\Programs\\Kiro\\bin\\code.cmd",
+			launchDetached: winLaunch,
+		});
+
+		await winService.open("kiro", "C:\\workspace\\app.ts");
+		expect(winLaunch).toHaveBeenCalledWith(
+			"C:\\Users\\dev\\AppData\\Local\\Programs\\Kiro\\bin\\code.cmd",
+			["C:\\workspace\\app.ts"],
+		);
+	});
 });

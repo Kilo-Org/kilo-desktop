@@ -7,12 +7,11 @@ import {
 import { createContext, useContext, useState, type ComponentType } from "react";
 
 import type { DomainObjectHandle } from "@kilo-desktop/kernel";
-import { useExtensions } from "@kilo-desktop/kernel/web";
 import type {
 	ChatMarkdownContext,
 	MarkdownExtensionImplementation,
 } from "@kilo-desktop/plugin-chat/contracts";
-import { ResourceAction, type Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
+import type { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 
 import { absoluteFilePath } from "../../contracts/panes.js";
@@ -20,7 +19,7 @@ import { openFile } from "../../shared/open-file.js";
 import { documentsUnavailable, type DocumentsHandle } from "../documents.js";
 import { FileLinkCandidatesDialog } from "./FileLinkCandidatesDialog.js";
 import { FileLinkChip, type FileLinkChipProps } from "./FileLinkChip.js";
-import { fileLinkMenuGroups, fileLinkResourceTarget } from "./file-link-menu.js";
+import { fileLinkResourceTarget, type SelectedResourceAction } from "./file-link-menu.js";
 import {
 	createFileMarkdownExtension,
 	type FileMarkdownLinkProps,
@@ -87,7 +86,7 @@ interface PendingFileLinkAction {
 	readonly run: (relativePath: string) => void;
 }
 
-type ResolvableFileLinkChipProps = Omit<FileLinkChipProps, "onOpenFile" | "menuGroups"> & {
+type ResolvableFileLinkChipProps = Omit<FileLinkChipProps, "onOpenFile" | "resourceMenu"> & {
 	readonly linkContext: ChatFileLinkContext;
 };
 
@@ -104,7 +103,6 @@ function ResolvableFileLinkChip({
 }: ResolvableFileLinkChipProps) {
 	const { documents, panes: panesOf } = useFileLinks();
 	const queryClient = useQueryClient();
-	const resourceActions = useExtensions(ResourceAction);
 	const [pending, setPending] = useState(false);
 	const [pendingAction, setPendingAction] = useState<{
 		readonly paths: readonly string[];
@@ -169,28 +167,22 @@ function ResolvableFileLinkChip({
 		});
 	};
 
-	const menuGroups = fileLinkMenuGroups({
-		contributions: resourceActions,
-		workSessionId: linkContext.workSessionId,
-		fileTarget,
-		onOpen: openLink,
-		onRunResourceAction: (selected) =>
-			resolveAndRun({
-				// Path-copy actions still have a useful literal fallback when a file is missing.
-				allowLiteralFallback: selected.group === "path",
-				failureMessage: `Could not resolve ${fileTarget.relativePath}.`,
-				run: (relativePath) => {
-					const target = fileLinkResourceTarget(
-						linkContext.workSessionId,
-						fileTarget.workspaceDirectory,
-						relativePath,
-					);
-					void Promise.resolve()
-						.then(() => selected.contribution.implementation?.run(target, selected.choiceId))
-						.catch(() => undefined);
-				},
-			}),
-	});
+	const runResourceAction = (selected: SelectedResourceAction) =>
+		resolveAndRun({
+			// Path-copy actions still have a useful literal fallback when a file is missing.
+			allowLiteralFallback: selected.group === "path",
+			failureMessage: `Could not resolve ${fileTarget.relativePath}.`,
+			run: (relativePath) => {
+				const target = fileLinkResourceTarget(
+					linkContext.workSessionId,
+					fileTarget.workspaceDirectory,
+					relativePath,
+				);
+				void Promise.resolve()
+					.then(() => selected.contribution.implementation?.run(target, selected.choiceId))
+					.catch(() => undefined);
+			},
+		});
 
 	return (
 		<>
@@ -198,8 +190,11 @@ function ResolvableFileLinkChip({
 				{...props}
 				aria-busy={pending ? true : undefined}
 				fileTarget={fileTarget}
-				menuGroups={menuGroups}
 				onOpenFile={openLink}
+				resourceMenu={{
+					workSessionId: linkContext.workSessionId,
+					onRunResourceAction: runResourceAction,
+				}}
 			/>
 			{pendingAction ? (
 				<FileLinkCandidatesDialog

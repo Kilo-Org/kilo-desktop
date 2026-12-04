@@ -53,7 +53,6 @@ export default defineConfig({
 						"react-dom",
 						"react/jsx-runtime",
 						"react/jsx-dev-runtime",
-						"@base-ui/react/context-menu",
 						"@base-ui/react/dialog",
 						"@base-ui/react/menu",
 						"@base-ui/react/merge-props",

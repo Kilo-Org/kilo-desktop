@@ -465,5 +465,40 @@ describe("kilo.files' markdown extension", () => {
 			await rightClickChip();
 			await expect.element(page.getByTestId("markdown-file-link-menu")).not.toBeInTheDocument();
 		});
+
+		it("shows Open with when a chip mounts before external editor discovery completes", async () => {
+			let resolveEditors!: (value: { editors: ("vscode" | "cursor")[] }) => void;
+			const editorsPromise = new Promise<{ editors: ("vscode" | "cursor")[] }>((resolve) => {
+				resolveEditors = resolve;
+			});
+			const openExternalEditor = vi.fn(async () => ({ opened: true as const }));
+			const host = await boot({
+				listExternalEditors: () => editorsPromise,
+				openExternalEditor,
+				resolveFileLink: async ({ relativePath }) => exactAt(relativePath),
+			});
+
+			host.render(<MarkdownContent text={"`docs/TESTING.md`"} extensions={[extensionOf(host)]} />);
+
+			// Before discovery resolves, no resource actions apply.
+			await rightClickChip();
+			await expect.element(page.getByTestId("markdown-file-link-menu")).not.toBeInTheDocument();
+
+			resolveEditors({ editors: ["vscode"] });
+			await vi.waitFor(async () => {
+				await rightClickChip();
+				await expect.element(page.getByTestId("markdown-file-link-menu-open-with")).toBeVisible();
+			});
+
+			await page.getByTestId("markdown-file-link-menu-open-with").click();
+			await page.getByTestId("markdown-file-link-menu-open-with-vscode").click();
+			await vi.waitFor(() =>
+				expect(openExternalEditor).toHaveBeenCalledWith({
+					workspaceDirectory: "/workspace/project",
+					relativePath: "docs/TESTING.md",
+					editor: "vscode",
+				}),
+			);
+		});
 	});
 });

@@ -5,7 +5,7 @@ import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Collapsible, CollapsibleContent } from "@kilo-desktop/ui/components/collapsible";
 import { ShortcutChip } from "@kilo-desktop/ui/components/shortcut-chip";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { SUMMARY_CARD_DETAIL, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { Switch } from "@kilo-desktop/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@kilo-desktop/ui/components/toggle-group";
 import { cn } from "@kilo-desktop/ui/lib/utils";
@@ -152,7 +152,7 @@ function NumberKeysPreview({
 		<div
 			aria-hidden
 			className={cn(
-				"bg-background border-border flex h-[6.75rem] flex-col overflow-hidden rounded-md border p-1.5 transition-opacity duration-150 motion-reduce:transition-none",
+				"bg-background/80 flex h-[6.75rem] flex-col overflow-hidden rounded-md p-1.5 transition-opacity duration-150 motion-reduce:transition-none",
 				!on && "opacity-50",
 			)}
 			data-qa-id={`number-keys-preview-${kind}`}
@@ -295,7 +295,7 @@ export function AppNavigationPanel() {
 			open={expanded}
 			onOpenChange={setExpanded}
 			aria-labelledby="number-keys-heading"
-			className="border-border bg-card min-w-0 overflow-hidden rounded-lg border"
+			className="border-border-subtle bg-foreground/[0.035] min-w-0 overflow-hidden rounded-lg border"
 			data-qa-id="number-keys-settings"
 		>
 			<SummaryCard.Row>
@@ -309,7 +309,6 @@ export function AppNavigationPanel() {
 						customized ? (
 							<Button
 								variant="ghost"
-								size="sm"
 								onClick={restoreDefaults}
 								data-qa-id="number-keys-restore-defaults"
 							>
@@ -331,7 +330,7 @@ export function AppNavigationPanel() {
 				</SummaryCard.Actions>
 			</SummaryCard.Row>
 			<CollapsibleContent className={PANEL_CLASSNAME}>
-				<div className="border-border grid grid-cols-1 gap-4 border-t p-4 sm:grid-cols-2">
+				<div className={cn(SUMMARY_CARD_DETAIL, "grid grid-cols-1 gap-4 sm:grid-cols-2")}>
 					{series.map((entry) => {
 						const titleId = `number-keys-${qaId(entry)}-title`;
 						return (

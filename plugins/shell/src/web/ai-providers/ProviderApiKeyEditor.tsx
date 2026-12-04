@@ -30,7 +30,7 @@ export function ProviderApiKeyEditor({
 			pending={pending}
 			error={error}
 			secondaryAction={
-				<Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
+				<Button type="button" variant="secondary" disabled={pending} onClick={onCancel}>
 					Cancel
 				</Button>
 			}

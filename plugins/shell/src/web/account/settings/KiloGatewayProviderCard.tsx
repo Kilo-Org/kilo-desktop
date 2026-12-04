@@ -1,13 +1,16 @@
-import { LogInIcon, LogOutIcon } from "lucide-react";
+import { ArrowUpRightIcon, LogInIcon, LogOutIcon } from "lucide-react";
 
-import { Button } from "@kilo-desktop/ui/components/button";
+import { Button, buttonVariants } from "@kilo-desktop/ui/components/button";
+import { ButtonSkeleton } from "@kilo-desktop/ui/components/button-skeleton";
+import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
+import { ProviderIcon } from "@kilo-desktop/ui/components/provider-icon";
 import { SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import { ButtonSkeleton } from "@kilo-desktop/ui/components/button-skeleton";
-import { KiloGatewayAccountLoadingState, KiloGatewayAccountPanel } from "./KiloGatewayAccountPanel";
+import { KILO_PROFILE_URL } from "../kilo-account";
 import { useKiloAccount } from "../use-kilo-account";
-import { ProviderIcon } from "@kilo-desktop/ui/components/provider-icon";
+import { KiloGatewayAccountLoadingState, KiloGatewayAccountPanel } from "./KiloGatewayAccountPanel";
 
 /**
  * Kilo is the default provider path. When signed in, account and billing
@@ -59,7 +62,7 @@ export function KiloGatewayProviderDisclosure() {
 						</SummaryCard.Description>
 					)}
 				</SummaryCard.Content>
-				<SummaryCard.Actions className="gap-1" data-qa-id="kilo-provider-header-actions">
+				<SummaryCard.Actions className="gap-2" data-qa-id="kilo-provider-header-actions">
 					{initialLoading ? (
 						<ButtonSkeleton>
 							{connected ? (
@@ -70,11 +73,24 @@ export function KiloGatewayProviderDisclosure() {
 							{connected ? "Sign out" : "Sign in"}
 						</ButtonSkeleton>
 					) : null}
+					{signedIn && !initialLoading ? (
+						<ExternalLink
+							href={KILO_PROFILE_URL}
+							onOpen={auth.openExternal}
+							className={cn(
+								buttonVariants({ variant: "ghost" }),
+								"text-muted-foreground hover:text-foreground",
+							)}
+							data-qa-id="kilo-account-dashboard"
+						>
+							Dashboard
+							<ArrowUpRightIcon data-icon="inline-end" />
+						</ExternalLink>
+					) : null}
 					{connected && !initialLoading ? (
 						<Button
 							type="button"
-							variant="outline"
-							size="sm"
+							variant="secondary"
 							onClick={auth.signOut}
 							data-qa-id="kilo-account-logout"
 						>
@@ -85,8 +101,7 @@ export function KiloGatewayProviderDisclosure() {
 					{!signedIn && !profileFailed && !showDeviceAuth && !initialLoading ? (
 						<Button
 							type="button"
-							variant="outline"
-							size="sm"
+							variant="secondary"
 							disabled={auth.connectionUnavailable}
 							onClick={() => auth.signIn()}
 							data-qa-id="kilo-account-login"
@@ -99,13 +114,13 @@ export function KiloGatewayProviderDisclosure() {
 			</SummaryCard.Row>
 
 			{initialLoading && connected ? (
-				<div className="border-border bg-background/60 border-t p-4">
-					<KiloGatewayAccountLoadingState showSignOut={false} />
+				<div className="border-border-subtle border-t">
+					<KiloGatewayAccountLoadingState showSignOut={false} showDashboard={false} />
 				</div>
 			) : null}
 			{showAccountDetails ? (
-				<div className="border-border bg-background/60 border-t p-4">
-					<KiloGatewayAccountPanel showSignOut={false} />
+				<div className="border-border-subtle border-t">
+					<KiloGatewayAccountPanel showSignOut={false} showDashboard={false} />
 				</div>
 			) : null}
 		</div>

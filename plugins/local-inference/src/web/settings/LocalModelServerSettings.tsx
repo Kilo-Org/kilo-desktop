@@ -15,6 +15,7 @@ import { KernelClipboard, KernelOs } from "@kilo-desktop/kernel";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
+import { SUMMARY_CARD_SURFACE } from "@kilo-desktop/ui/components/summary-card";
 import { Alert, AlertAction, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
@@ -179,18 +180,20 @@ function ModelsHeading() {
 			<FieldLegend id="models-heading" variant="label" className="mb-0">
 				Models
 			</FieldLegend>
-			<FieldDescription>Manage local models and configure how each one runs.</FieldDescription>
+			<FieldDescription className="text-xs">
+				Manage local models and configure how each one runs.
+			</FieldDescription>
 		</FieldContent>
 	);
 }
 
 function RuntimeHeading() {
 	return (
-		<FieldContent>
+		<FieldContent className="px-4">
 			<FieldLegend id="runtime-heading" variant="label" className="mb-0">
 				Runtime
 			</FieldLegend>
-			<FieldDescription>
+			<FieldDescription className="text-xs">
 				Configure how the server runs, loads models, and accepts connections.
 			</FieldDescription>
 		</FieldContent>
@@ -539,7 +542,7 @@ function LocalModelServerSettingsContent() {
 					/>
 				}
 			/>
-			<div className="flex min-w-0 flex-col gap-8">
+			<div className="flex min-w-0 flex-col gap-6">
 				{statusError ? (
 					<Alert variant="destructive" data-qa-id="local-model-server-error">
 						<CircleAlertIcon aria-hidden="true" />
@@ -547,8 +550,7 @@ function LocalModelServerSettingsContent() {
 						<AlertAction>
 							<Button
 								type="button"
-								variant="outline"
-								size="sm"
+								variant="secondary"
 								disabled={retry.isPending || status.isFetching}
 								data-qa-id="local-model-server-retry"
 								onClick={() => {
@@ -573,8 +575,8 @@ function LocalModelServerSettingsContent() {
 						onCopy={copyConnectionDetail}
 					/>
 				</div>
-				<FieldSet className="mt-1 min-w-0" aria-labelledby="models-heading">
-					<div className="flex items-center justify-between gap-4">
+				<FieldSet className="min-w-0 gap-2.5" aria-labelledby="models-heading">
+					<div className="flex items-center justify-between gap-4 px-4">
 						<ModelsHeading />
 						<input
 							ref={modelFileInput}
@@ -592,7 +594,6 @@ function LocalModelServerSettingsContent() {
 								render={
 									<Button
 										type="button"
-										size="sm"
 										disabled={addModel.isPending}
 										data-qa-id="local-model-server-add-model"
 									/>
@@ -653,9 +654,7 @@ function LocalModelServerSettingsContent() {
 					{modelManagementPending ? (
 						<ModelListSkeleton />
 					) : modelRows.length === 0 ? (
-						<div className="border-border bg-card rounded-lg border">
-							<NoModelsEmptyState failed={models.isError} catalogEnabled={showCatalogMenu} />
-						</div>
+						<NoModelsEmptyState failed={models.isError} catalogEnabled={showCatalogMenu} />
 					) : (
 						<div className="flex min-w-0 flex-col gap-3">
 							<div className="flex items-center gap-2" data-qa-id="local-model-list-controls">
@@ -740,9 +739,9 @@ function LocalModelServerSettingsContent() {
 						</div>
 					)}
 				</FieldSet>
-				<FieldSet className="min-w-0" aria-labelledby="runtime-heading">
+				<FieldSet className="min-w-0 gap-2.5" aria-labelledby="runtime-heading">
 					<RuntimeHeading />
-					<div className="bg-card min-w-0 overflow-hidden rounded-lg border">
+					<div className={SUMMARY_CARD_SURFACE}>
 						{serverSettings.isPending ? (
 							<ServerSettingsSkeleton />
 						) : (

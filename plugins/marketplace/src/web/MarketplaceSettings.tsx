@@ -136,7 +136,12 @@ import {
 	SelectValue,
 } from "@kilo-desktop/ui/components/select";
 import { Skeleton, SkeletonText } from "@kilo-desktop/ui/components/skeleton";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import {
+	SUMMARY_CARD_DETAIL,
+	SUMMARY_CARD_EMPTY,
+	SUMMARY_CARD_SURFACE,
+	SummaryCard,
+} from "@kilo-desktop/ui/components/summary-card";
 import { Toggle } from "@kilo-desktop/ui/components/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
@@ -880,7 +885,7 @@ function MarketplaceCardActions({
 				<TooltipTrigger render={<span className="inline-flex shrink-0" />}>
 					<Button
 						type="button"
-						variant="outline"
+						variant="secondary"
 						size="icon-sm"
 						className="size-7 opacity-0 transition-opacity group-focus-within/catalog-card:opacity-100 group-hover/catalog-card:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
 						disabled={!canInstall}
@@ -1131,11 +1136,7 @@ function InstalledCard({
 				</SummaryCard.Actions>
 			</SummaryCard.Row>
 			<CollapsibleContent>
-				<div
-					id={detailsId}
-					className="border-border bg-background/60 border-t p-4"
-					data-qa-id={detailsId}
-				>
+				<div id={detailsId} className={SUMMARY_CARD_DETAIL} data-qa-id={detailsId}>
 					<InstalledDetails
 						item={item}
 						installations={installations}
@@ -1205,7 +1206,7 @@ function InstalledDetails({
 					{canAddLocation ? (
 						<Button
 							type="button"
-							variant="outline"
+							variant="secondary"
 							size="icon-xs"
 							className="shrink-0"
 							aria-label="Add location"
@@ -1216,7 +1217,7 @@ function InstalledDetails({
 						</Button>
 					) : null}
 				</div>
-				<div className="border-border divide-border min-w-0 divide-y overflow-hidden rounded-lg border">
+				<div className="bg-foreground/[0.04] divide-border-subtle min-w-0 divide-y overflow-hidden rounded-lg">
 					{included ? (
 						<div className="flex min-w-0 items-center gap-2 px-2.5 py-1.5">
 							<LockIcon className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
@@ -1879,8 +1880,7 @@ export function MarketplaceSettings() {
 					<>
 						<Button
 							type="button"
-							variant="outline"
-							size="sm"
+							variant="secondary"
 							disabled={refresh.isPending || query.isPending}
 							onClick={() => refresh.mutate(input)}
 							data-qa-id="marketplace-refresh"
@@ -1891,12 +1891,7 @@ export function MarketplaceSettings() {
 							/>
 							Refresh
 						</Button>
-						<Button
-							type="button"
-							size="sm"
-							onClick={() => selectMode("browse")}
-							data-qa-id="marketplace-add"
-						>
+						<Button type="button" onClick={() => selectMode("browse")} data-qa-id="marketplace-add">
 							<PlusIcon data-icon="inline-start" aria-hidden="true" />
 							Add
 						</Button>
@@ -1989,10 +1984,10 @@ export function MarketplaceSettings() {
 									section.rows.length === 0 ? null : (
 										<FieldSet
 											key={section.value}
-											className="min-w-0"
 											aria-labelledby={`marketplace-installed-heading-${section.value}`}
+											className="min-w-0 gap-2.5"
 										>
-											<div>
+											<div className="px-4">
 												<FieldLegend
 													id={`marketplace-installed-heading-${section.value}`}
 													variant="label"
@@ -2001,7 +1996,7 @@ export function MarketplaceSettings() {
 													{section.label}
 												</FieldLegend>
 											</div>
-											<div className="border-border bg-card divide-border min-w-0 divide-y overflow-hidden rounded-lg border">
+											<div className={SUMMARY_CARD_SURFACE}>
 												{section.rows.map(({ item, installations, key }) => (
 													<InstalledCard
 														key={key}
@@ -2041,7 +2036,7 @@ export function MarketplaceSettings() {
 								)}
 							</div>
 						) : (
-							<Empty className="border" data-qa-id="marketplace-empty">
+							<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="marketplace-empty">
 								<EmptyHeader>
 									<EmptyMedia variant="icon">
 										{hasFilters ? (
@@ -2057,8 +2052,7 @@ export function MarketplaceSettings() {
 									<EmptyContent>
 										<Button
 											type="button"
-											variant="outline"
-											size="sm"
+											variant="secondary"
 											onClick={clearFilters}
 											data-qa-id="marketplace-clear-filters"
 										>
@@ -2070,7 +2064,6 @@ export function MarketplaceSettings() {
 										<Button
 											type="button"
 											variant="secondary"
-											size="sm"
 											onClick={() => selectMode("browse")}
 											data-qa-id="marketplace-browse-empty"
 										>
@@ -2155,7 +2148,7 @@ export function MarketplaceSettings() {
 											data-qa-id={`marketplace-category-section-${section.value}`}
 										>
 											{/* min-h-7 reserves the View all button's height so headers don't shift when it hides. */}
-											<header className="flex min-h-7 min-w-0 items-center gap-2">
+											<header className="flex min-h-7 min-w-0 items-center gap-2 px-4">
 												<span className="text-muted-foreground shrink-0 [&>svg]:size-3.5">
 													<CategoryIcon category={section.value} />
 												</span>
@@ -2205,7 +2198,7 @@ export function MarketplaceSettings() {
 								})}
 							</div>
 						) : (
-							<Empty className="border" data-qa-id="marketplace-empty">
+							<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="marketplace-empty">
 								<EmptyHeader>
 									<EmptyMedia variant="icon">
 										{hasFilters ? (
@@ -2221,8 +2214,7 @@ export function MarketplaceSettings() {
 									<EmptyContent>
 										<Button
 											type="button"
-											variant="outline"
-											size="sm"
+											variant="secondary"
 											onClick={clearFilters}
 											data-qa-id="marketplace-clear-filters"
 										>
@@ -2287,7 +2279,7 @@ export function MarketplaceSettings() {
 
 function MarketplaceLoadError({ message, onRetry }: { message: string; onRetry?(): void }) {
 	return (
-		<Empty className="border" data-qa-id="marketplace-error">
+		<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="marketplace-error">
 			<EmptyHeader>
 				<EmptyMedia variant="icon">
 					<CircleAlertIcon aria-hidden="true" />
@@ -2297,7 +2289,7 @@ function MarketplaceLoadError({ message, onRetry }: { message: string; onRetry?(
 			</EmptyHeader>
 			{onRetry ? (
 				<EmptyContent>
-					<Button type="button" variant="outline" onClick={onRetry}>
+					<Button type="button" variant="secondary" onClick={onRetry}>
 						<RefreshCwIcon data-icon="inline-start" aria-hidden="true" />
 						Try again
 					</Button>
@@ -2387,13 +2379,13 @@ function CatalogCardPlaceholder() {
 
 function InstalledSectionPlaceholder({ rows }: { rows: string[] }) {
 	return (
-		<FieldSet aria-hidden="true" className="min-w-0">
-			<div>
+		<FieldSet aria-hidden="true" className="min-w-0 gap-2.5">
+			<div className="px-4">
 				<FieldLegend variant="label" className="mb-0">
 					<SkeletonText className="w-16" />
 				</FieldLegend>
 			</div>
-			<div className="border-border bg-card divide-border min-w-0 divide-y overflow-hidden rounded-lg border">
+			<div className={SUMMARY_CARD_SURFACE}>
 				{rows.map((row) => (
 					<SummaryCard.Row key={row}>
 						<SummaryCard.Icon>

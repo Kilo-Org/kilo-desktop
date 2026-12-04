@@ -105,7 +105,7 @@ export function SettingsSidebar() {
 		<nav
 			aria-label="Settings"
 			className={cn(
-				"bg-muted/40 flex w-60 shrink-0 flex-col border-r px-2 pt-2 pb-2 max-md:w-14",
+				"border-border-subtle bg-muted/40 flex w-60 shrink-0 flex-col border-r px-2 pt-2 pb-2 max-md:w-14",
 				expanded &&
 					"max-md:bg-background max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-10 max-md:w-full",
 			)}
@@ -136,7 +136,7 @@ export function SettingsSidebar() {
 			) : null}
 			{results.length > 0 || filtered.length > 0 ? (
 				<div
-					className="scroll-fade-y -mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1 pb-0.5"
+					className="scroll-fade-y -mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1 pb-0.5"
 					data-qa-id="settings-section-nav"
 					aria-label="Settings sections"
 				>
@@ -144,7 +144,7 @@ export function SettingsSidebar() {
 						<div className="flex flex-col gap-px" data-qa-id="settings-results">
 							<SidebarGroupLabel
 								className={cn(
-									"text-sidebar-foreground/60 h-7 px-2 text-sm font-medium",
+									"text-sidebar-foreground/60 h-6 px-2 text-xs font-medium",
 									compactHidden,
 								)}
 							>
@@ -182,7 +182,7 @@ export function SettingsSidebar() {
 						<div key={category.key} className="flex flex-col gap-px">
 							<SidebarGroupLabel
 								className={cn(
-									"text-sidebar-foreground/60 h-7 px-2 text-sm font-medium",
+									"text-sidebar-foreground/60 h-6 px-2 text-xs font-medium",
 									compactHidden,
 								)}
 								data-qa-id={`settings-group-${category.id}`}

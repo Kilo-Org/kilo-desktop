@@ -29,7 +29,13 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@kilo-desktop/ui/components/dialog";
-import { FieldError } from "@kilo-desktop/ui/components/field";
+import {
+	FieldContent,
+	FieldDescription,
+	FieldError,
+	FieldLegend,
+	FieldSet,
+} from "@kilo-desktop/ui/components/field";
 import { Input } from "@kilo-desktop/ui/components/input";
 import {
 	Select,
@@ -39,7 +45,7 @@ import {
 	SelectValue,
 } from "@kilo-desktop/ui/components/select";
 import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { Switch } from "@kilo-desktop/ui/components/switch";
 
 import {
@@ -101,7 +107,7 @@ function CopyButton({ text, label }: { readonly text: string; readonly label: st
 	const [copied, setCopied] = useState(false);
 	return (
 		<Button
-			variant="outline"
+			variant="secondary"
 			size="sm"
 			aria-label={label}
 			onClick={() => {
@@ -307,84 +313,80 @@ export function ExternalAiAppsSettings() {
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="external-ai-apps-settings">
 			<SettingsPageHeader />
-			<div className="bg-card min-w-0 overflow-hidden rounded-lg border">
-				<div className="divide-border divide-y">
+			<div className={SUMMARY_CARD_SURFACE}>
+				<div>
+					<SummaryCard.Row>
+						<SummaryCard.Content>
+							<SummaryCard.Title>
+								<label htmlFor="external-ai-apps-enabled">Allow external AI apps</label>
+							</SummaryCard.Title>
+							<SummaryCard.Description className="line-clamp-none">
+								Paired apps such as Cursor or Claude Code can use the same Kilo Desktop tools as the
+								built-in agent, including changing environments. They ask for approval themselves,
+								not Kilo Desktop.
+							</SummaryCard.Description>
+						</SummaryCard.Content>
+						<SummaryCard.Actions>
+							<Switch
+								id="external-ai-apps-enabled"
+								checked={state?.enabled ?? false}
+								disabled={busy || state === undefined}
+								onCheckedChange={setEnabled}
+								aria-label="Allow external AI apps"
+								data-qa-id="external-ai-apps-enabled"
+							/>
+						</SummaryCard.Actions>
+					</SummaryCard.Row>
+				</div>
+				{state ? (
 					<div>
 						<SummaryCard.Row>
 							<SummaryCard.Content>
-								<SummaryCard.Title>
-									<label htmlFor="external-ai-apps-enabled">Allow external AI apps</label>
-								</SummaryCard.Title>
-								<SummaryCard.Description className="line-clamp-none">
-									Paired apps such as Cursor or Claude Code can use the same Kilo Desktop tools as
-									the built-in agent, including changing environments. They ask for approval
-									themselves, not Kilo Desktop.
+								<SummaryCard.Title>Endpoint</SummaryCard.Title>
+								<SummaryCard.Description
+									className="line-clamp-none"
+									data-qa-id="external-ai-apps-status"
+								>
+									<StatusDescription state={state} />
 								</SummaryCard.Description>
 							</SummaryCard.Content>
 							<SummaryCard.Actions>
-								<Switch
-									id="external-ai-apps-enabled"
-									checked={state?.enabled ?? false}
-									disabled={busy || state === undefined}
-									onCheckedChange={setEnabled}
-									aria-label="Allow external AI apps"
-									data-qa-id="external-ai-apps-enabled"
-								/>
+								<form className="flex items-center gap-2" onSubmit={savePort}>
+									<label htmlFor="external-ai-apps-port" className="text-muted-foreground text-xs">
+										Port
+									</label>
+									<Input
+										id="external-ai-apps-port"
+										inputMode="numeric"
+										className="w-24 text-sm"
+										value={portValue}
+										aria-invalid={!portValid}
+										onChange={(event) => setPortDraft(event.target.value)}
+										data-qa-id="external-ai-apps-port"
+									/>
+									<Button
+										type="submit"
+										variant="secondary"
+										disabled={busy || !portChanged}
+										data-qa-id="external-ai-apps-port-save"
+									>
+										Save
+									</Button>
+									{state.port !== state.defaultPort ? (
+										<Button
+											type="button"
+											variant="ghost"
+											disabled={busy}
+											onClick={() => setPort(null)}
+										>
+											Use default ({state.defaultPort})
+										</Button>
+									) : null}
+								</form>
 							</SummaryCard.Actions>
 						</SummaryCard.Row>
 					</div>
-					{state ? (
-						<div>
-							<SummaryCard.Row>
-								<SummaryCard.Content>
-									<SummaryCard.Title>Endpoint</SummaryCard.Title>
-									<SummaryCard.Description
-										className="line-clamp-none"
-										data-qa-id="external-ai-apps-status"
-									>
-										<StatusDescription state={state} />
-									</SummaryCard.Description>
-								</SummaryCard.Content>
-								<SummaryCard.Actions>
-									<form className="flex items-center gap-2" onSubmit={savePort}>
-										<label htmlFor="external-ai-apps-port" className="text-sm">
-											Port
-										</label>
-										<Input
-											id="external-ai-apps-port"
-											inputMode="numeric"
-											className="w-24"
-											value={portValue}
-											aria-invalid={!portValid}
-											onChange={(event) => setPortDraft(event.target.value)}
-											data-qa-id="external-ai-apps-port"
-										/>
-										<Button
-											type="submit"
-											variant="outline"
-											size="sm"
-											disabled={busy || !portChanged}
-											data-qa-id="external-ai-apps-port-save"
-										>
-											Save
-										</Button>
-										{state.port !== state.defaultPort ? (
-											<Button
-												type="button"
-												variant="ghost"
-												size="sm"
-												disabled={busy}
-												onClick={() => setPort(null)}
-											>
-												Use default ({state.defaultPort})
-											</Button>
-										) : null}
-									</form>
-								</SummaryCard.Actions>
-							</SummaryCard.Row>
-						</div>
-					) : null}
-				</div>
+				) : null}
 			</div>
 			{state?.listener.status === "error" ? (
 				<Alert variant="destructive" data-qa-id="external-ai-apps-error">
@@ -393,44 +395,43 @@ export function ExternalAiAppsSettings() {
 				</Alert>
 			) : null}
 
-			<section className="flex min-w-0 flex-col gap-3">
-				<div>
-					<h2 className="text-sm font-medium">Paired apps</h2>
-					<p className="text-muted-foreground text-sm">
+			<FieldSet className="min-w-0 gap-2.5" aria-labelledby="external-ai-apps-paired-heading">
+				<FieldContent className="px-4">
+					<FieldLegend id="external-ai-apps-paired-heading" variant="label" className="mb-0">
+						Paired apps
+					</FieldLegend>
+					<FieldDescription className="text-xs">
 						Each app gets its own token. Remove an app to disconnect it immediately.
-					</p>
-				</div>
+					</FieldDescription>
+				</FieldContent>
 				{state && state.apps.length > 0 ? (
-					<div className="bg-card min-w-0 overflow-hidden rounded-lg border">
-						<ul className="divide-border divide-y" data-qa-id="external-ai-apps-clients">
-							{state.apps.map((app) => (
-								<li key={app.id}>
-									<SummaryCard.Row>
-										<SummaryCard.Content>
-											<SummaryCard.Title>{app.name}</SummaryCard.Title>
-											<SummaryCard.Description>
-												Added {formatDate(app.createdAt)}
-												{app.lastUsedAt ? ` · Last used ${formatDate(app.lastUsedAt)}` : ""}
-											</SummaryCard.Description>
-										</SummaryCard.Content>
-										<SummaryCard.Actions>
-											<Button
-												variant="destructive"
-												size="sm"
-												disabled={busy}
-												aria-label={`Remove ${app.name}`}
-												onClick={() => setRemoving(app)}
-											>
-												Remove
-											</Button>
-										</SummaryCard.Actions>
-									</SummaryCard.Row>
-								</li>
-							))}
-						</ul>
-					</div>
+					<ul className={SUMMARY_CARD_SURFACE} data-qa-id="external-ai-apps-clients">
+						{state.apps.map((app) => (
+							<li key={app.id}>
+								<SummaryCard.Row>
+									<SummaryCard.Content>
+										<SummaryCard.Title>{app.name}</SummaryCard.Title>
+										<SummaryCard.Description>
+											Added {formatDate(app.createdAt)}
+											{app.lastUsedAt ? ` · Last used ${formatDate(app.lastUsedAt)}` : ""}
+										</SummaryCard.Description>
+									</SummaryCard.Content>
+									<SummaryCard.Actions>
+										<Button
+											variant="destructive"
+											disabled={busy}
+											aria-label={`Remove ${app.name}`}
+											onClick={() => setRemoving(app)}
+										>
+											Remove
+										</Button>
+									</SummaryCard.Actions>
+								</SummaryCard.Row>
+							</li>
+						))}
+					</ul>
 				) : (
-					<p className="text-muted-foreground text-sm">No apps paired yet.</p>
+					<p className="text-muted-foreground px-4 text-xs">No apps paired yet.</p>
 				)}
 				<form className="flex min-w-0 items-center gap-2" onSubmit={pairApp}>
 					<Input
@@ -451,11 +452,11 @@ export function ExternalAiAppsSettings() {
 					</Button>
 				</form>
 				{state && !state.enabled ? (
-					<p className="text-muted-foreground text-sm" data-qa-id="external-ai-apps-pair-hint">
+					<p className="text-muted-foreground px-4 text-xs" data-qa-id="external-ai-apps-pair-hint">
 						Turn on Allow external AI apps to pair an app.
 					</p>
 				) : null}
-			</section>
+			</FieldSet>
 
 			{error ? <FieldError className="text-sm">{error.message}</FieldError> : null}
 			<PairedAppDialog paired={paired} onClose={() => setPaired(undefined)} />

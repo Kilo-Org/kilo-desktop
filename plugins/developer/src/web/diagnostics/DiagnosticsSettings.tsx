@@ -155,8 +155,7 @@ function PluginChanges({
 				</SummaryCard.Content>
 				<SummaryCard.Actions className="gap-1.5">
 					<Button
-						variant="outline"
-						size="sm"
+						variant="secondary"
 						data-qa-id="diagnostics-enable-all"
 						disabled={!plugins || disabled.size === 0}
 						onClick={() => setDisabled([])}
@@ -164,8 +163,7 @@ function PluginChanges({
 						Enable all
 					</Button>
 					<Button
-						variant="outline"
-						size="sm"
+						variant="secondary"
 						data-qa-id="diagnostics-disable-all"
 						disabled={!plugins || unlocked.every((id) => disabled.has(id))}
 						onClick={() => setDisabled(unlocked)}
@@ -173,7 +171,6 @@ function PluginChanges({
 						Disable all
 					</Button>
 					<Button
-						size="sm"
 						data-qa-id="diagnostics-restart"
 						disabled={!app || !restartPending}
 						onClick={() => void app?.methods.relaunch({ safeMode: false })}
@@ -203,11 +200,7 @@ function ServiceRow({
 			columnsClassName={SERVICE_COLUMNS}
 			status={<StatusBadge status={service.status} />}
 			actions={
-				<Button
-					variant="ghost"
-					size="sm"
-					onClick={() => void services?.methods.restart({ key: serviceKey })}
-				>
+				<Button variant="ghost" onClick={() => void services?.methods.restart({ key: serviceKey })}>
 					Restart
 				</Button>
 			}
@@ -279,8 +272,7 @@ export function DiagnosticsSettings() {
 					actions={
 						os ? (
 							<Button
-								variant="outline"
-								size="sm"
+								variant="secondary"
 								data-qa-id="diagnostics-open-logs"
 								onClick={() => void os.methods.showLogs(undefined)}
 							>

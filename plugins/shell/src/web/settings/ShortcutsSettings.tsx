@@ -17,7 +17,7 @@ import {
 	useSettingsTarget,
 } from "@kilo-desktop/ui/components/settings-page-header";
 import { SHORTCUT_CHIP, ShortcutLabels } from "@kilo-desktop/ui/components/shortcut-chip";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { groupShortcutCommands } from "../shared/shortcuts/shortcut-groups";
@@ -158,8 +158,7 @@ export function ShortcutsSettings() {
 			<SettingsPageHeader
 				actions={
 					<Button
-						variant="outline"
-						size="sm"
+						variant="secondary"
 						disabled={!hasOverrides}
 						onClick={() => void keybindings?.methods.resetAll(undefined)}
 						data-qa-id="keyboard-shortcuts-reset-all"
@@ -175,14 +174,14 @@ export function ShortcutsSettings() {
 					<FieldSet
 						key={group.name}
 						aria-labelledby={`shortcut-group-${group.name}`}
-						className="min-w-0"
+						className="min-w-0 gap-2.5"
 					>
-						<FieldContent>
+						<FieldContent className="px-4">
 							<FieldLegend id={`shortcut-group-${group.name}`} variant="label" className="mb-0">
 								{group.name}
 							</FieldLegend>
 						</FieldContent>
-						<ul className="border-border bg-card divide-border divide-y overflow-hidden rounded-lg border">
+						<ul className={SUMMARY_CARD_SURFACE}>
 							{group.commands.map((command) => {
 								const overridden = command.key in overrides;
 								const enabled = overrides[command.key] !== null;

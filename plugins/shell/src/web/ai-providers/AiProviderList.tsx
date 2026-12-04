@@ -20,11 +20,16 @@ import { FieldError } from "@kilo-desktop/ui/components/field";
 import { ProviderIcon } from "@kilo-desktop/ui/components/provider-icon";
 import { Skeleton, SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import {
+	SUMMARY_CARD_DETAIL,
+	SUMMARY_CARD_SURFACE,
+	SummaryCard,
+} from "@kilo-desktop/ui/components/summary-card";
 import {
 	SettingsPageHeader,
 	SettingsTarget,
 } from "@kilo-desktop/ui/components/settings-page-header";
+import { cn } from "@kilo-desktop/ui/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
 import { AddProviderDialog } from "./AddProviderDialog";
@@ -68,9 +73,8 @@ async function settle(task: () => Promise<unknown>): Promise<boolean> {
 	);
 }
 
-/** One bordered panel of joined rows, the settings pattern for configured entities. */
-const PROVIDER_PANEL_CLASS =
-	"border-border bg-card divide-border min-w-0 divide-y overflow-hidden rounded-lg border";
+/** One surface panel of joined rows, the settings pattern for configured entities. */
+const PROVIDER_PANEL_CLASS = SUMMARY_CARD_SURFACE;
 
 /**
  * Settings → AI Providers, as origin's page: the header with "Add AI
@@ -168,7 +172,6 @@ export function AiProviderList({ hiddenAiProviderIds, featured }: AiProviderList
 				<SettingsTarget setting="kilo.shell/add-ai-provider" className="rounded-md">
 					<Button
 						type="button"
-						size="sm"
 						disabled={loading || providers.loadFailed || providers.pending}
 						onClick={() => setDialog({ type: "add" })}
 						data-qa-id="kilo-providers-add-provider"
@@ -238,8 +241,8 @@ export function AiProviderList({ hiddenAiProviderIds, featured }: AiProviderList
 						<AlertAction>
 							<Button
 								type="button"
-								variant="outline"
-								size="sm"
+								variant="secondary"
+
 								onClick={() => void providers.reload()}
 								data-qa-id="kilo-providers-retry"
 							>
@@ -391,7 +394,7 @@ function CustomProviderEditor({
 		return (
 			<div className="flex items-center justify-between gap-3">
 				<FieldError>{load.message}</FieldError>
-				<Button type="button" variant="outline" onClick={onCancel}>
+				<Button type="button" variant="secondary" onClick={onCancel}>
 					Close
 				</Button>
 			</div>
@@ -499,10 +502,10 @@ function EnvironmentProvider({
 			</SummaryCard.Row>
 			<CollapsibleContent>
 				<div
-					className="border-border bg-background/60 border-t p-4"
+					className={SUMMARY_CARD_DETAIL}
 					data-qa-id={`kilo-providers-env-details-${provider.id}`}
 				>
-					<p className="text-muted-foreground text-sm">
+					<p className="text-muted-foreground text-xs">
 						{provider.source === "env"
 							? `${provider.name} is connected using these environment variables.`
 							: `${provider.name} is connected using credentials already available on this machine, not a stored API key.`}
@@ -601,7 +604,7 @@ function ConnectedProvider({
 			<CollapsibleContent>
 				<section
 					aria-label={`${provider.name} settings`}
-					className="border-border bg-background/60 min-w-0 border-t p-4"
+					className={cn(SUMMARY_CARD_DETAIL, "min-w-0")}
 					data-qa-id={`kilo-providers-editor-${provider.id}`}
 				>
 					{editor.content}

@@ -126,7 +126,7 @@ export function SettingsLayout() {
 			>
 				<SettingsSidebar />
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col" data-qa-id="settings-page">
-					<header className="flex h-12 shrink-0 items-center gap-3 border-b pr-2 pl-6">
+					<header className="border-border-subtle flex h-12 shrink-0 items-center gap-3 border-b pr-2 pl-6">
 						<div className="flex min-w-0 flex-1 items-center">
 							<SettingsBreadcrumbs trail={trail} titleSlot={setTitleSlot} />
 						</div>
@@ -140,14 +140,14 @@ export function SettingsLayout() {
 					</header>
 					<div
 						ref={scroller}
-						className="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-x-hidden overflow-y-auto px-12 py-6"
+						className="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-x-hidden overflow-y-auto px-12 pt-6 pb-10"
 					>
 						<div className={cn(COLUMN, "flex flex-1 flex-col has-[[data-settings-fill]]:min-h-0")}>
 							{/* The page's description and buttons; hidden while the page sets neither. */}
-							<div className="mb-6 flex min-w-0 items-start justify-between gap-3 [&:not(:has(>*>*))]:hidden">
+							<div className="mb-6 flex min-w-0 items-start justify-between gap-4 px-4 [&:not(:has(>*>*))]:hidden">
 								<div
 									ref={setDescriptionSlot}
-									className="text-muted-foreground min-w-0 flex-1 py-1 text-sm leading-snug"
+									className="text-muted-foreground min-w-0 flex-1 py-1 text-sm leading-normal text-pretty"
 								/>
 								<div
 									ref={setActionsSlot}

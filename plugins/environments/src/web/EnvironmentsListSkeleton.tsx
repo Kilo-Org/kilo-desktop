@@ -1,5 +1,5 @@
 import { Skeleton, SkeletonText } from "@kilo-desktop/ui/components/skeleton";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 
 const PLACEHOLDER_ROWS = ["first", "second", "third", "fourth"];
 
@@ -33,10 +33,7 @@ export function EnvironmentsListSkeleton() {
 		>
 			<span className="sr-only">Loading environments</span>
 			<ToolbarSkeleton />
-			<div
-				className="border-border bg-card divide-border divide-y overflow-hidden rounded-lg border"
-				aria-hidden="true"
-			>
+			<div className={SUMMARY_CARD_SURFACE} aria-hidden="true">
 				{PLACEHOLDER_ROWS.map((row) => (
 					<SummaryCard.Row key={row}>
 						<SummaryCard.Content>

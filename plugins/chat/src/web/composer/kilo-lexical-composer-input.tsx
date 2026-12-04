@@ -90,7 +90,7 @@ export const KiloLexicalComposerInput: FC<KiloLexicalComposerInputProps> = ({
 			aria-busy={slowToOpen || undefined}
 			onKeyDown={onKeyDown}
 			className={cn(
-				"aui-composer-input caret-foreground max-h-32 w-full bg-transparent px-1 pt-0 pb-1 text-sm",
+				"aui-composer-input caret-foreground max-h-[min(45dvh,24rem)] w-full bg-transparent px-1 pt-0 pb-1 text-sm",
 				disabled && "pointer-events-none cursor-not-allowed opacity-60",
 			)}
 			style={style}

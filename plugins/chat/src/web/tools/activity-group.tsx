@@ -202,19 +202,7 @@ export const ActivityLabel: FC<{
 	const rest = object !== undefined ? object : split === -1 ? null : label.slice(split + 1);
 	return (
 		<span>
-			{/* inline-block so the overlay shares the verb's line box; a plain inline
-			    anchor offsets the absolute overlay by the half-leading. */}
-			<span className="relative inline-block">
-				{verb}
-				{shimmer ? (
-					<span
-						aria-hidden
-						className="shimmer shimmer-color-foreground pointer-events-none absolute inset-0 motion-reduce:animate-none"
-					>
-						{verb}
-					</span>
-				) : null}
-			</span>
+			<span className={shimmer ? "shimmer shimmer-color-foreground" : undefined}>{verb}</span>
 			{rest ? (
 				<>
 					{" "}

@@ -34,10 +34,11 @@ export const ComposerSessionMode: FC<{ isWorktree: boolean; name?: string | unde
 		<span
 			data-qa-id="kilo-composer-session-mode"
 			aria-label={`Session mode ${label}`}
+			title={label}
 			className="text-foreground/70 flex h-7 min-w-0 items-center gap-1.5 text-xs"
 		>
 			<Icon className="text-foreground/40 size-3 shrink-0" aria-hidden />
-			<span>{label}</span>
+			<span className="truncate">{label}</span>
 		</span>
 	);
 };

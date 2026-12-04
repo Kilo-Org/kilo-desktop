@@ -186,7 +186,7 @@ export function createAnacondaMainEntry(options: AnacondaMainOptions = {}): Plug
 				return { ok: true };
 			};
 
-			const account = sdk.domainObjects.provide(AnacondaAccount, {
+			const account = sdk.domainObjects.provide(AnacondaAccount, () => ({
 				initialState: { session: ANONYMOUS, signingIn: false },
 				methods: {
 					session: async () => noteResolved(await service.getSession()),
@@ -205,7 +205,7 @@ export function createAnacondaMainEntry(options: AnacondaMainOptions = {}): Plug
 					},
 					siteDomain: () => credentials.getSiteDomain(),
 				},
-			});
+			}));
 
 			const stopFollowing = service.onChanged((session) => {
 				account.update((state) => ({ ...state, session }));

@@ -507,14 +507,14 @@ describe("kilo.notebook in main", () => {
 			message: vi.fn(() => ({ response: 0 })),
 		};
 		const openExternal = vi.fn(() => true);
-		host.main.kernelSdk.domainObjects.provide(KernelDialogs, {
+		host.main.kernelSdk.domainObjects.provide(KernelDialogs, () => ({
 			initialState: {},
 			methods: dialogs as never,
-		});
-		host.main.kernelSdk.domainObjects.provide(KernelOs, {
+		}));
+		host.main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 			initialState: {},
 			methods: { openExternal } as never,
-		});
+		}));
 		await host.notebooks.methods.status(undefined);
 		const platform = host.services.options().platform.host!;
 		const filters = [{ name: "Notebooks", extensions: ["ipynb"] }];

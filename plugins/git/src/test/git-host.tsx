@@ -212,7 +212,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 
 	const workSessionsMain: PluginEntry = definePlugin({
 		activate(sdk) {
-			workspaces = sdk.domainObjects.provide(Workspaces, {
+			workspaces = sdk.domainObjects.provide(Workspaces, () => ({
 				initialState: {
 					workspaces: [workspace(options.folders ?? [{ path: ROOT, isPrimary: true }])],
 					activeId: "w1",
@@ -228,14 +228,15 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 					newFolderLocation: () => ({ path: options.newFolderLocation ?? null }),
 					newFolderPath: unused("newFolderPath"),
 					rememberNewFolderLocation: unused("rememberNewFolderLocation"),
+					revealInFileManager: () => ({ revealed: true }),
 				},
-			});
-			files = sdk.domainObjects.provide(FileWatcher, {
+			}));
+			files = sdk.domainObjects.provide(FileWatcher, () => ({
 				initialState: { watched: [] },
 				methods: {},
-			});
+			}));
 			sdk.context.set("hasVcs", options.vcs ?? true);
-			workSessions = sdk.domainObjects.provide(WorkSessions, {
+			workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
 				initialState: { workSessions: options.workSessions ?? [workSession(WORK_SESSION_ID)] },
 				methods: {
 					create: unused("create"),
@@ -255,8 +256,8 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 					remove: unused("remove"),
 					isolationOptions: () => null,
 				},
-			});
-			const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, {
+			}));
+			const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, () => ({
 				initialState: { byWorkSession: {} },
 				methods: {
 					open: (input) => {
@@ -279,7 +280,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 					setLayout: () => undefined,
 					setArrangement: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 
@@ -292,16 +293,16 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 	let githubRepositories: DomainObjectProvider<typeof GithubRepositories> | undefined;
 	const gitMain: PluginEntry = definePlugin({
 		activate(sdk) {
-			pullRequests = sdk.domainObjects.provide(PullRequests, {
+			pullRequests = sdk.domainObjects.provide(PullRequests, () => ({
 				initialState: { byDirectory: {}, githubStatus: null, ...options.pullRequests },
 				methods: {
 					setActive: (input) => void record("pullRequests.setActive", input),
 					refresh: (input) => void record("pullRequests.refresh", input),
 					recordCreated: (input) => void record("pullRequests.recordCreated", input),
 				},
-			});
+			}));
 			const fake = options.repository ?? {};
-			repository = sdk.domainObjects.provide(Repository, {
+			repository = sdk.domainObjects.provide(Repository, () => ({
 				initialState: {},
 				methods: new Proxy({} as Record<string, (input: unknown) => unknown>, {
 					get: (_target, key: string) => (input: unknown) => {
@@ -311,10 +312,10 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 						return method(input as never);
 					},
 				}) as never,
-			});
+			}));
 			const cloneFake = options.cloneWorkspace;
 			if (cloneFake) {
-				sdk.domainObjects.provide(Clone, {
+				sdk.domainObjects.provide(Clone, () => ({
 					initialState: {},
 					methods: {
 						cloneWorkspace: (input) => {
@@ -322,11 +323,11 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 							return cloneFake(input as never) as never;
 						},
 					},
-				});
+				}));
 			}
 			const githubFake = options.githubRepositories;
 			if (githubFake) {
-				githubRepositories = sdk.domainObjects.provide(GithubRepositories, {
+				githubRepositories = sdk.domainObjects.provide(GithubRepositories, () => ({
 					initialState: {},
 					methods: {
 						list: (input) => {
@@ -338,7 +339,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 							return (githubFake.resolve ?? unused("resolve"))(input as never) as never;
 						},
 					},
-				});
+				}));
 			}
 		},
 	});
@@ -346,7 +347,11 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 	const shellWeb: PluginEntry = definePlugin({
 		activate(sdk) {
 			if (options.theme) {
-				theme = sdk.domainObjects.provide(Theme, { initialState: options.theme, methods: {} });
+				const initialTheme = options.theme;
+				theme = sdk.domainObjects.provide(Theme, () => ({
+					initialState: initialTheme,
+					methods: {},
+				}));
 			}
 		},
 	});
@@ -354,7 +359,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 		options.activeWorkSessionId === undefined ? WORK_SESSION_ID : options.activeWorkSessionId;
 	const workSessionsWeb: PluginEntry = definePlugin({
 		activate(sdk) {
-			sdk.domainObjects.provide(WorkSessionsWindow, {
+			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
 				initialState: { focus: null, activeWorkSessionId, view: null, detachedViews: [] },
 				methods: {
 					setFocus: () => undefined,
@@ -369,7 +374,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 							?.methods.open({ workSessionId: activeWorkSessionId, kind: input.kind });
 					},
 				},
-			});
+			}));
 			sdk.context.set("workSessionActive", activeWorkSessionId !== null);
 		},
 	});
@@ -416,7 +421,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 			...(options.renderer ?? []),
 		],
 	});
-	main.kernelSdk.domainObjects.provide(KernelOs, {
+	main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 		initialState: {},
 		methods: {
 			openExternal: ({ url }) => {
@@ -427,16 +432,16 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 			showLogs: unused("showLogs"),
 			logFilePath: unused("logFilePath"),
 		},
-	});
+	}));
 	const copied: string[] = [];
-	main.kernelSdk.domainObjects.provide(KernelClipboard, {
+	main.kernelSdk.domainObjects.provide(KernelClipboard, () => ({
 		initialState: {},
 		methods: {
 			writeText: ({ text }) => {
 				copied.push(text);
 			},
 		},
-	});
+	}));
 	await main.flush();
 
 	return {

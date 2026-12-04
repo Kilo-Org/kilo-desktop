@@ -6,12 +6,12 @@ import { useDomainObjectState } from "@kilo-desktop/kernel/web";
 import type { PaneProps } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { workSessionFolders, Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { CloseGuardsContext, type CloseGuards } from "./close-guards.js";
+import { OpenDocumentsContext, type OpenDocuments } from "./open-documents.js";
 import { FilesView } from "./FilesView.js";
 
 export interface FilesRuntime {
 	readonly queries: QueryClient;
-	readonly guards: CloseGuards;
+	readonly documents: OpenDocuments;
 }
 
 /**
@@ -37,7 +37,7 @@ export function FilesPane({ workSessionId, pane, workspaceId, directory }: PaneP
 	);
 }
 
-/** Gives a component the window's kilo.files query cache and close guards. */
+/** Gives a component the window's kilo.files query cache and open documents. */
 export function withFilesRuntime<P extends object>(
 	runtime: FilesRuntime,
 	Component: ComponentType<P>,
@@ -58,9 +58,9 @@ function FilesRuntimeBoundary<P extends object>({
 }) {
 	return (
 		<QueryClientProvider client={runtime.queries}>
-			<CloseGuardsContext.Provider value={runtime.guards}>
+			<OpenDocumentsContext.Provider value={runtime.documents}>
 				<Component {...componentProps} />
-			</CloseGuardsContext.Provider>
+			</OpenDocumentsContext.Provider>
 		</QueryClientProvider>
 	);
 }

@@ -33,8 +33,10 @@ import {
 	LOCAL_INFERENCE_DEFINITIONS,
 	LOCAL_INFERENCE_PLUGIN_ID,
 	LocalModels,
+	ModelLaunchRecipePoint,
 	ModelServer,
 	type LocalModel,
+	type ModelLaunchRecipe,
 } from "../contracts";
 import { createLocalInferenceMainEntry, type LocalInferenceMainOptions } from "./entry";
 import type { LlamaRouterManagerOptions, LlamaRouterStatus } from "./runtime/LlamaRouterManager";
@@ -87,6 +89,8 @@ export function fakeRouter() {
 		prepareModel,
 		/** How the entry asks for llama.cpp. */
 		resolveExecutable: () => options!.resolveExecutable(),
+		/** The launch recipe the entry hands the router for a model. */
+		launchRecipe: (model: LocalModel) => options!.launchRecipe?.(model) ?? null,
 		create: ((given) => {
 			options = given;
 			onStatusChange = given.onStatusChange ?? (() => {});
@@ -123,6 +127,50 @@ export function fakeProxy() {
 			ensureRunning: connection,
 			close,
 		})) satisfies NonNullable<LocalInferenceMainOptions["createProxy"]>,
+	};
+}
+
+/** A plugin contributing launch recipes; `setRecipe` changes them and calls back. */
+export function launchRecipeStandIn(
+	pluginId: string,
+	initial: (model: LocalModel) => ModelLaunchRecipe | null,
+	options: { readonly priority?: number } = {},
+) {
+	let recipeFor = initial;
+	const listeners = new Set<() => void>();
+	const registration = testPlugin(pluginId, {
+		manifest: {
+			requires: { [ModelLaunchRecipePoint.id]: "optional" },
+			contributes: {
+				extensions: {
+					[ModelLaunchRecipePoint.id]: [
+						{
+							id: "recipes",
+							title: pluginId,
+							...(options.priority === undefined ? {} : { priority: options.priority }),
+						},
+					],
+				},
+			},
+		},
+		entry: definePlugin({
+			activate(sdk) {
+				sdk.extensions.implement(ModelLaunchRecipePoint, "recipes", {
+					recipeFor: (model) => recipeFor(model),
+					subscribe: (onChange) => {
+						listeners.add(onChange);
+						return () => listeners.delete(onChange);
+					},
+				});
+			},
+		}),
+	});
+	return {
+		registration,
+		setRecipe(next: (model: LocalModel) => ModelLaunchRecipe | null) {
+			recipeFor = next;
+			for (const listener of listeners) listener();
+		},
 	};
 }
 
@@ -163,7 +211,7 @@ function shellStandIn(openSettings: (section: string | undefined) => void): Plug
 		definitions: SHELL_DEFINITIONS,
 		entry: definePlugin({
 			activate(sdk) {
-				sdk.domainObjects.provide(Navigation, {
+				sdk.domainObjects.provide(Navigation, () => ({
 					initialState: { windows: {} },
 					methods: {
 						navigate: unused,
@@ -172,7 +220,7 @@ function shellStandIn(openSettings: (section: string | undefined) => void): Plug
 						openDialog: unused,
 						reportLocation: unused,
 					},
-				});
+				}));
 			},
 		}),
 	};

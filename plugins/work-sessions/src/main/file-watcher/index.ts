@@ -1,6 +1,6 @@
 import pLimit from "p-limit";
 
-import { KernelService, type DomainObjectProvider, type PluginSdk } from "@kilo-desktop/kernel";
+import { KernelService, type DomainObjectContext, type PluginSdk } from "@kilo-desktop/kernel";
 
 import { FileWatcher, Workspaces, type WorkspacesState } from "../../contracts/model";
 import { WorkspaceWatcher, type WatchSubscribeFn } from "./watcher/workspace-watcher";
@@ -24,10 +24,11 @@ const folderPaths = (state: WorkspacesState) =>
  */
 export function activateFileWatcher(sdk: PluginSdk, options: FileWatcherOptions): void {
 	let watcher: WorkspaceWatcher | undefined;
-	const fileWatcher: DomainObjectProvider<typeof FileWatcher> = sdk.domainObjects.provide(
-		FileWatcher,
-		{ initialState: { watched: [] }, methods: {} },
-	);
+	let fileWatcherCtx: DomainObjectContext<typeof FileWatcher> | undefined;
+	const fileWatcher = sdk.domainObjects.provide(FileWatcher, (ctx) => {
+		fileWatcherCtx = ctx;
+		return { initialState: { watched: [] }, methods: {} };
+	});
 	const publishStatus = () => {
 		const directories = watcher?.status().directories ?? [];
 		fileWatcher.setState({
@@ -52,7 +53,7 @@ export function activateFileWatcher(sdk: PluginSdk, options: FileWatcherOptions)
 				onStatusChange: publishStatus,
 				...(options.retryDelayMs !== undefined ? { retryDelayMs: options.retryDelayMs } : {}),
 			});
-			const workspaces = sdk.domainObjects.get(Workspaces);
+			const workspaces = fileWatcherCtx!.domainObjects.get(Workspaces);
 			const initial = workspaces ? folderPaths(workspaces.getState()) : [];
 			let lastFolders = JSON.stringify(initial);
 			stopFollowing = workspaces?.subscribe((state) => {

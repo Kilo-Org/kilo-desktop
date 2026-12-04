@@ -55,4 +55,13 @@ test.describe("Conda Environments create popup", () => {
 		await environmentsPage.openCreateDialog();
 		await environmentsPage.verifyFreeNameIsCreatable();
 	});
+
+	test("verify a new environment is created and listed on the page", async ({
+		environmentsPage,
+	}) => {
+		await environmentsPage.openCreateDialog();
+		await environmentsPage.createEnvironment(environmentsData.createdEnvName);
+		await environmentsPage.cancelCreateDialog();
+		await environmentsPage.verifyEnvironmentListed(environmentsData.createdEnvName);
+	});
 });

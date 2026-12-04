@@ -12,6 +12,7 @@ import {
 	KernelPlugins,
 	KernelQuit,
 	KernelSystem,
+	KernelTrash,
 	KernelWindowClose,
 	KernelWindows,
 	type AppPhase,
@@ -571,7 +572,7 @@ describe("main kernel — registry hooks", () => {
 				definitions: { domainObjects: [Thing] },
 				entry: {
 					activate: (sdk) =>
-						void sdk.domainObjects.provide(Thing, { initialState: {}, methods: {} }),
+						void sdk.domainObjects.provide(Thing, () => ({ initialState: {}, methods: {} })),
 				},
 			}),
 		]);
@@ -674,10 +675,10 @@ describe("main kernel — host primitives from windows", () => {
 			entry: { activate: () => {} },
 		});
 		const { main, renderer } = await createTestKernelPair({ main: [keeper], renderer: [keeper] });
-		main.kernelSdk.domainObjects.provide(KernelKeychain, {
+		main.kernelSdk.domainObjects.provide(KernelKeychain, () => ({
 			initialState: {},
 			methods: { get: () => "secret", set: () => {}, delete: () => {} },
-		});
+		}));
 		await main.flush();
 
 		await expect(
@@ -689,5 +690,31 @@ describe("main kernel — host primitives from windows", () => {
 				.domainObjects.get(KernelKeychain)!
 				.methods.get({ key: "token" }),
 		).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+	});
+
+	it("moves items to the trash only for main, never for a window", async () => {
+		const files = testPlugin("acme.files", {
+			manifest: { permissions: { host: ["trash"] } },
+			entry: { activate: () => {} },
+		});
+		const { main, renderer } = await createTestKernelPair({ main: [files], renderer: [files] });
+		const trashed: string[] = [];
+		main.kernelSdk.domainObjects.provide(KernelTrash, () => ({
+			initialState: {},
+			methods: { moveToTrash: ({ path }) => void trashed.push(path) },
+		}));
+		await main.flush();
+
+		await main
+			.sdkFor("acme.files")
+			.domainObjects.get(KernelTrash)!
+			.methods.moveToTrash({ path: "/work/a.txt" });
+		await expect(
+			renderer
+				.sdkFor("acme.files")
+				.domainObjects.get(KernelTrash)!
+				.methods.moveToTrash({ path: "/work/b.txt" }),
+		).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+		expect(trashed).toEqual(["/work/a.txt"]);
 	});
 });

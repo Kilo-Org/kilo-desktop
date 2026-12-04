@@ -216,7 +216,7 @@ function fakeCore(options: FakeModelsOptions) {
 	};
 	const main: PluginEntry = definePlugin({
 		activate(sdk) {
-			models = sdk.domainObjects.provide(Models, {
+			models = sdk.domainObjects.provide(Models, () => ({
 				initialState,
 				methods: {
 					...methods,
@@ -226,7 +226,7 @@ function fakeCore(options: FakeModelsOptions) {
 					setFavorite: () => undefined,
 					setAutoFreeModels: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 	return {
@@ -299,7 +299,7 @@ async function renderList(
 		],
 		{ host: { desktop: true } },
 	);
-	host.main.kernelSdk.domainObjects.provide(KernelOs, {
+	host.main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 		initialState: {},
 		methods: {
 			openExternal: ({ url }) => core.openExternal(url),
@@ -307,13 +307,13 @@ async function renderList(
 			showLogs: () => ({ revealed: true }),
 			logFilePath: () => "/logs/main.log",
 		},
-	});
-	host.main.kernelSdk.domainObjects.provide(KernelClipboard, {
+	}));
+	host.main.kernelSdk.domainObjects.provide(KernelClipboard, () => ({
 		initialState: {},
 		methods: {
 			writeText: ({ text }) => core.writeText(text),
 		},
-	});
+	}));
 	host.renderSlot(SettingsSection, {}, { select: (section) => section.component });
 	return { screen: page, ...core };
 }

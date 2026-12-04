@@ -51,7 +51,7 @@ import {
 	type LocalInferenceStatus,
 	type LocalModel,
 	type LocalModelsState,
-	type ModelCatalogState,
+	type ModelCatalogSummary,
 	type ModelDownload,
 	type ModelServerState,
 } from "../contracts/index";
@@ -96,8 +96,10 @@ export const SIGNED_IN: AccountState = {
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
 
 /** The stand-in `model-catalog` contribution: Anaconda's, signed in. */
-export const ANACONDA_CATALOG: NonNullable<ModelCatalogState> = {
+export const ANACONDA_CATALOG: ModelCatalogSummary = {
+	source: "kilo.anaconda/anaconda-models",
 	title: "Anaconda",
+	icon: "anaconda",
 	access: { status: "signed-in", accountKey: "test-user" },
 };
 
@@ -195,18 +197,18 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 	const localInferenceMain = definePlugin({
 		activate(sdk) {
 			const initial = options.initialState ?? {};
-			models = sdk.domainObjects.provide(LocalModels, {
+			models = sdk.domainObjects.provide(LocalModels, () => ({
 				initialState: { models: initial.models ?? [] },
 				methods: methodsFor(LocalModels),
-			});
-			server = sdk.domainObjects.provide(ModelServer, {
+			}));
+			server = sdk.domainObjects.provide(ModelServer, () => ({
 				initialState: {
 					status: initial.status ?? { status: "idle" },
 					downloads: initial.downloads ?? [],
-					catalog: initial.catalog === undefined ? ANACONDA_CATALOG : initial.catalog,
+					catalogs: initial.catalogs ?? [ANACONDA_CATALOG],
 				},
 				methods: methodsFor(ModelServer),
-			});
+			}));
 		},
 	});
 
@@ -215,7 +217,7 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 			if (!accountState) return;
 			const unused = () => undefined;
 			sdk.context.set("signedIn", accountState.signedIn === true);
-			sdk.domainObjects.provide(KiloAccount, {
+			sdk.domainObjects.provide(KiloAccount, () => ({
 				initialState: accountState,
 				methods: {
 					signIn: () => ({ signedIn: false }),
@@ -224,13 +226,13 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 					refresh: unused,
 					setOrganization: unused,
 				},
-			});
+			}));
 		},
 	});
 
 	const shellMain = definePlugin({
 		activate(sdk) {
-			const navigation = sdk.domainObjects.provide(Navigation, {
+			const navigation = sdk.domainObjects.provide(Navigation, () => ({
 				initialState: {
 					windows: {
 						[MAIN_WINDOW]: { path: "/settings/local-model-server", search: options.search ?? {} },
@@ -248,7 +250,7 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 					openDialog: () => undefined,
 					reportLocation: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 
@@ -306,7 +308,7 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 		...(options.pathForFile ? { pathForFile: options.pathForFile } : {}),
 		...(options.logger ? { logger: options.logger } : {}),
 	});
-	main.kernelSdk.domainObjects.provide(KernelOs, {
+	main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 		initialState: {},
 		methods: {
 			openExternal: () => true,
@@ -314,15 +316,15 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 			showLogs: () => ({ revealed: true }),
 			logFilePath: () => "/logs/main.log",
 		},
-	});
-	main.kernelSdk.domainObjects.provide(KernelClipboard, {
+	}));
+	main.kernelSdk.domainObjects.provide(KernelClipboard, () => ({
 		initialState: {},
 		methods: { writeText: (input) => writeText(input) },
-	});
-	main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	}));
+	main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "test" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 	await main.flush();
 
 	const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -368,7 +370,8 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 		/** Main's registry changed (origin's `models-changed`). */
 		setModels: (next: LocalModel[]) => update({ models: next }),
 		/** The `model-catalog` contribution's access changed. */
-		setCatalog: (catalog: ModelCatalogState) => update({ catalog }),
+		setCatalog: (catalog: ModelCatalogSummary | null) =>
+			update({ catalogs: catalog ? [catalog] : [] }),
 		/** A catalog download progressed (origin's `catalog-download-changed`). */
 		emitDownload: (download: ModelDownload) =>
 			update({

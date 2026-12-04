@@ -2,6 +2,7 @@ import * as React from "react";
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
 
 import { cn } from "@kilo-desktop/ui/lib/utils";
+import { useModalLayerRef } from "@kilo-desktop/ui/lib/modal-stack";
 import { Button } from "@kilo-desktop/ui/components/button";
 
 function AlertDialog({ ...props }: AlertDialogPrimitive.Root.Props) {
@@ -36,16 +37,19 @@ function AlertDialogOverlay({
 }
 
 function AlertDialogContent({
+	ref,
 	className,
 	size = "default",
 	...props
 }: AlertDialogPrimitive.Popup.Props & {
 	size?: "default" | "sm";
 }) {
+	const popupRef = useModalLayerRef(ref);
 	return (
 		<AlertDialogPortal>
 			<AlertDialogOverlay />
 			<AlertDialogPrimitive.Popup
+				ref={popupRef}
 				data-slot="alert-dialog-content"
 				data-size={size}
 				// local: minmax(0,1fr) columns so nowrap/truncated content cannot widen the dialog past max-w.

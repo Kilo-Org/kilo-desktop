@@ -102,5 +102,56 @@ describe("nested dialogs", () => {
 		await expect
 			.element(screen.getByTestId("parent-dialog"))
 			.toHaveAttribute("data-nested-dialog-open");
+		await expect.element(screen.getByTestId("parent-dialog")).toHaveAttribute("data-modal-behind");
+	});
+
+	it("marks #root and lower sibling dialogs with data-modal-behind while stacked", async () => {
+		function SiblingDialogsFixture() {
+			const [secondOpen, setSecondOpen] = useState(false);
+			return (
+				<div id="root">
+					<Dialog open>
+						<DialogContent data-qa-id="first-dialog">
+							<DialogHeader>
+								<DialogTitle>First</DialogTitle>
+							</DialogHeader>
+							<Button type="button" onClick={() => setSecondOpen(true)} data-qa-id="open-second">
+								Open second
+							</Button>
+						</DialogContent>
+					</Dialog>
+					<Dialog open={secondOpen} onOpenChange={setSecondOpen}>
+						<DialogContent data-qa-id="second-dialog">
+							<DialogHeader>
+								<DialogTitle>Second</DialogTitle>
+							</DialogHeader>
+							<Button type="button" onClick={() => setSecondOpen(false)} data-qa-id="close-second">
+								Close second
+							</Button>
+						</DialogContent>
+					</Dialog>
+				</div>
+			);
+		}
+
+		const { baseElement } = render(<SiblingDialogsFixture />);
+		const screen = page.elementLocator(baseElement);
+		const root = document.getElementById("root")!;
+
+		await expect.element(screen.getByTestId("first-dialog")).toBeVisible();
+		await expect.poll(() => root.hasAttribute("data-modal-behind")).toBe(true);
+		expect(screen.getByTestId("first-dialog").element()).not.toHaveAttribute("data-modal-behind");
+
+		await screen.getByTestId("open-second").click();
+		await expect.element(screen.getByTestId("second-dialog")).toBeVisible();
+		await expect.element(screen.getByTestId("first-dialog")).toHaveAttribute("data-modal-behind");
+		expect(screen.getByTestId("second-dialog").element()).not.toHaveAttribute("data-modal-behind");
+
+		await screen.getByTestId("close-second").click();
+		await expect.element(screen.getByTestId("second-dialog")).not.toBeInTheDocument();
+		await expect
+			.element(screen.getByTestId("first-dialog"))
+			.not.toHaveAttribute("data-modal-behind");
+		expect(root.hasAttribute("data-modal-behind")).toBe(true);
 	});
 });

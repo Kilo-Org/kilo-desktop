@@ -179,14 +179,6 @@ export function useSettingsTarget(setting: string) {
 	return { ref: setElement, "data-setting": setting } as const;
 }
 
-/**
- * The setting Settings was opened to, for a section that hides rows (a
- * collapsed group) to reveal the one being jumped to.
- */
-export function useSettingsTargetKey(): string | null {
-	return useContext(SettingsTargetContext).target;
-}
-
 /** A `<div>` marking the row a `kilo.shell/setting` lives in; see `useSettingsTarget`. */
 export function SettingsTarget({ setting, ...props }: ComponentProps<"div"> & { setting: string }) {
 	return <div {...props} {...useSettingsTarget(setting)} />;

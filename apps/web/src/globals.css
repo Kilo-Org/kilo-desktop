@@ -81,30 +81,23 @@
 	 * a `filter` on the layer itself, not a `backdrop-filter` on the overlay:
 	 * over transparent areas vibrancy shows through (the sidebar), backdrop-filter
 	 * smears text into a halo instead of blurring it. Dialogs portal to <body>,
-	 * outside #root.
+	 * outside #root; `DialogContent` and `AlertDialogContent` stamp
+	 * `data-modal-behind` on `#root` and lower stacked modals instead of using
+	 * broad `:has()` selectors on `body`, and `#root` avoids animating `filter`
+	 * across the full viewport.
 	 */
-	#root,
 	[data-slot="dialog-content"],
 	[data-slot="alert-dialog-content"] {
 		transition: filter 150ms ease-out;
 	}
-	body:has(
-			> * [data-slot="dialog-overlay"][data-open]:not([data-ending-style]),
-			> * [data-slot="alert-dialog-overlay"][data-open]:not([data-ending-style])
-		)
-		#root,
+	#root[data-modal-behind],
+	[data-slot="dialog-content"][data-modal-behind],
+	[data-slot="alert-dialog-content"][data-modal-behind],
 	[data-slot="dialog-content"][data-nested-dialog-open],
-	[data-slot="alert-dialog-content"][data-nested-dialog-open],
-	body
-		> *:has(
-			~ * [data-slot="dialog-content"][data-open]:not([data-ending-style]),
-			~ * [data-slot="alert-dialog-content"][data-open]:not([data-ending-style])
-		)
-		:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+	[data-slot="alert-dialog-content"][data-nested-dialog-open] {
 		filter: blur(6px);
 	}
 	@media (prefers-reduced-motion: reduce) {
-		#root,
 		[data-slot="dialog-content"],
 		[data-slot="alert-dialog-content"] {
 			transition: none;

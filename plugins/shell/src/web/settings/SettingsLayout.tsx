@@ -1,5 +1,19 @@
-import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
-import { Navigate, Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import {
+	useDeferredValue,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+	type ReactNode,
+} from "react";
+import {
+	Navigate,
+	Outlet,
+	useNavigate,
+	useParams,
+	useRouterState,
+	useSearch,
+} from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
 
 import { RenderContribution } from "@kilo-desktop/kernel/web";
@@ -47,7 +61,10 @@ const selectComponent = (implementation: SettingsSectionImplementation) => imple
  */
 export function SettingsLayout() {
 	const navigate = useNavigate();
+	const pathname = useRouterState({ select: (state) => state.location.pathname });
+	const { setting } = useSearch({ strict: false }) as { setting?: string };
 	const popup = useRef<HTMLDivElement>(null);
+	const scroller = useRef<HTMLDivElement>(null);
 	const [open, setOpen] = useState(true);
 	const [trail] = useState(createSettingsTrailStore);
 	const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null);
@@ -55,6 +72,21 @@ export function SettingsLayout() {
 	const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
 	// The modal paints and starts animating before the section renders.
 	const contentReady = useDeferredValue(true, false);
+
+	const previousPathname = useRef(pathname);
+	useLayoutEffect(() => {
+		if (previousPathname.current === pathname) return;
+		previousPathname.current = pathname;
+		if (!scroller.current) return;
+		scroller.current.scrollTo({ top: 0, behavior: "instant" });
+		if (setting) return;
+		// An in-flight compositor smooth scroll from the previous section can commit
+		// one more frame delta after the synchronous reset; clamp again on the next frame.
+		const frame = requestAnimationFrame(() => {
+			scroller.current?.scrollTo({ top: 0, behavior: "instant" });
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [pathname, setting]);
 
 	return (
 		<Dialog
@@ -106,10 +138,13 @@ export function SettingsLayout() {
 							<XIcon />
 						</DialogClose>
 					</header>
-					<div className="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-x-hidden overflow-y-auto px-12 py-6">
+					<div
+						ref={scroller}
+						className="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-x-hidden overflow-y-auto px-12 py-6"
+					>
 						<div className={cn(COLUMN, "flex flex-1 flex-col has-[[data-settings-fill]]:min-h-0")}>
 							{/* The page's description and buttons; hidden while the page sets neither. */}
-							<div className="mb-6 flex min-w-0 items-start justify-between gap-3 [&:not(:has(*))]:hidden">
+							<div className="mb-6 flex min-w-0 items-start justify-between gap-3 [&:not(:has(>*>*))]:hidden">
 								<div
 									ref={setDescriptionSlot}
 									className="text-muted-foreground min-w-0 flex-1 py-1 text-sm leading-snug"

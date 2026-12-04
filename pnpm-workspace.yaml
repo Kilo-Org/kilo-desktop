@@ -66,6 +66,12 @@ overrides:
   # bundler-plugins and the FSL-licensed Sentry CLI (`sentry`) out of app.asar.
   # Source-map upload still gets both through the @sentry/vite-plugin devDep.
   "@sentry/node>@sentry/bundler-plugins": "-"
+  # 7.0.6 and below mishandle quoting when they run a .bat/.cmd through cmd.exe
+  # on Windows (GHSA-ghv9-86vm-4v8m). The published @kilocode/sdk pins 7.0.6
+  # exactly, so the 7.x line moves here; appdmg's execa 1.0.0 needs the 6.x API,
+  # so that line moves to its own patched release.
+  "cross-spawn@7": 7.1.0
+  "cross-spawn@6": 6.0.10
 
 # Every `true` costs install time in each fresh worktree whose package versions
 # are not yet built in the store, so allow only scripts that are needed.

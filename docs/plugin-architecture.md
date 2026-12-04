@@ -274,8 +274,9 @@ main process                                                  renderer
 4 start      services whose start conditions hold, in parallel
 5 run        crash → restart with backoff; status in kernel/services
 6 stop       kernel/quit decision; services stop in reverse order,
-             each awaited under a timeout and an overall cap; then
-             plugins deactivate (everything registered via sdk is disposed)
+             each awaited under a timeout and an overall cap; telemetry
+             sinks flush; then plugins deactivate (everything registered
+             via sdk is disposed)
 ```
 
 - **Activation declares and wires.** It is budgeted (a warning above 200 ms,

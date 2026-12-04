@@ -4,6 +4,7 @@ import {
 	definePlugin,
 	KernelDataCollection,
 	KernelIdentityProvider,
+	KernelServices,
 	KernelTelemetry,
 	type AccountInput,
 	type DomainObjectProvider,
@@ -154,6 +155,19 @@ describe("PostHog as a telemetry sink", () => {
 		);
 	});
 
+	it("reports that the desktop app started only once", async () => {
+		const { kernel, provider } = await boot();
+
+		await kernel.windowShown();
+		await kernel.windowShown();
+		await kernel.stop();
+
+		const initialized = vi
+			.mocked(provider.track)
+			.mock.calls.filter(([entry]) => entry.event === "Desktop Initialized");
+		expect(initialized).toHaveLength(1);
+	});
+
 	it("flushes queued events when the app stops", async () => {
 		const { kernel, provider } = await boot();
 		await kernel.windowShown();
@@ -161,5 +175,13 @@ describe("PostHog as a telemetry sink", () => {
 		await kernel.stop();
 
 		expect(provider.dispose).toHaveBeenCalledOnce();
+	});
+
+	it("is a sink, not a supervised background service", async () => {
+		const { kernel } = await boot();
+
+		expect(
+			Object.keys(kernel.kernelSdk.domainObjects.get(KernelServices)!.getState().services),
+		).not.toContain("kilo.core/posthog");
 	});
 });

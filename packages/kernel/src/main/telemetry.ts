@@ -17,8 +17,9 @@ import type { Kernel } from "../kernel";
  * that id). Sinks are called in parallel; one that throws is logged and the
  * others still deliver. `track` resolves once every sink has settled and
  * never rejects for a delivery problem, so telemetry can't break a caller.
+ * The returned `flush` drains every sink at quit, with the same isolation.
  */
-export function provideTelemetry(core: Kernel): void {
+export function provideTelemetry(core: Kernel): { flush(): Promise<void> } {
 	const sdk = core.kernelSdk;
 	const names = new Map<QualifiedId, string>();
 	for (const contribution of core.discovery.contributions) {
@@ -64,4 +65,18 @@ export function provideTelemetry(core: Kernel): void {
 			},
 		},
 	}));
+
+	return {
+		async flush() {
+			await Promise.all(
+				core.extensions.list(KernelTelemetrySink).map(async (sink) => {
+					try {
+						await sink.implementation?.flush?.();
+					} catch (error) {
+						sdk.logger.error(`Telemetry sink "${sink.key}" failed to flush`, error);
+					}
+				}),
+			);
+		},
+	};
 }

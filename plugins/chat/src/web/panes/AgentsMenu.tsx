@@ -31,6 +31,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/compon
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { AGENT_PANE_KIND, chatPaneObject, paneChatId } from "../../contracts";
+import { chatDisplayTitle } from "./agent-pane-title";
 import { AgentIcon } from "../AgentPane";
 
 /** A work session's own chats (subagents excluded), newest first. */
@@ -124,7 +125,7 @@ export function AgentsMenu({ workSession }: WorkSessionActionProps) {
 	const row = (chat: ChatSummary, icon: ReactNode, trailing: ReactNode, onClick: () => void) => (
 		<DropdownMenuItem key={chat.id} data-qa-id={`agents-menu-${chat.id}`} onClick={onClick}>
 			{icon}
-			<span className="min-w-0 flex-1 truncate">{chat.title || "New chat"}</span>
+			<span className="min-w-0 flex-1 truncate">{chatDisplayTitle(chat.title)}</span>
 			{trailing}
 		</DropdownMenuItem>
 	);

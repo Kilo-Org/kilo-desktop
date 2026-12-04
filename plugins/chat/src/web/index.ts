@@ -16,6 +16,7 @@ import { activateComposerFocus, ComposerFocus } from "./composer-focus";
 import { implementPermissionAutoAnswer } from "./interactions/visible-permissions";
 import { handOverLegacyChoices } from "./legacy-hand-over";
 import { MediaIcon, MediaPane } from "./media/MediaPane";
+import { createAgentPaneTitleSource } from "./panes/agent-pane-title";
 import { AgentsMenu } from "./panes/AgentsMenu";
 import { createPlanPane, PlanIcon } from "./plan/PlanPane";
 import { ChatServices } from "./runtime/chat-services";
@@ -55,6 +56,7 @@ export const chatWebEntry = definePlugin({
 		sdk.extensions.implement(PaneKind, "agent", {
 			component: createAgentPane({ chat, focus, queries }),
 			icon: AgentIcon,
+			title: createAgentPaneTitleSource(sdk),
 			// Loads the chat the pane would show, so opening the work session shows it at once.
 			prefetch: ({ workSession, pane }) => {
 				const chatId = paneChatId(pane);

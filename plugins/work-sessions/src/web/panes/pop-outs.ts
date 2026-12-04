@@ -37,11 +37,12 @@ export function popOut(
 	windows: DomainObjectHandle<typeof KernelWindows>,
 	workSessionId: string,
 	pane: Pane,
+	title: string = pane.title,
 ): Promise<unknown> {
 	return windows.methods.open({
 		view: PANE_WINDOW_VIEW,
 		key: `${workSessionId}/${pane.id}`,
-		title: pane.title,
+		title,
 		params: { workSessionId, paneId: pane.id },
 	});
 }

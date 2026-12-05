@@ -37,6 +37,9 @@ export const SIGNED_IN: AccountState = {
 	refreshing: false,
 	switchingOrganization: false,
 	signOutError: null,
+	managed: null,
+	managedWire: false,
+	legacyAccount: false,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
@@ -460,6 +463,11 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 					calls.signIn();
 					return { signedIn: false };
 				},
+				reconnect: () => {
+					calls.signIn();
+					return { signedIn: false };
+				},
+				confirmSignIn: () => undefined,
 				cancelSignIn: () => undefined,
 				signOut: () => undefined,
 				refresh: () => undefined,

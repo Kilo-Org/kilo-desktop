@@ -43,14 +43,51 @@ export type KiloProfile = z.output<typeof profileSchema>;
 
 /** Where the device sign-in flow is: the code to show and the page to open while `waiting`. */
 export const deviceSignInSchema = z.object({
-	status: z.enum(["idle", "initiating", "waiting", "finishing", "error"]),
+	status: z.enum(["idle", "initiating", "waiting", "confirming", "finishing", "error"]),
 	code: z.string().optional(),
 	verificationUrl: z.string().optional(),
 	/** Seconds the code stays valid. */
 	expiresIn: z.number().optional(),
+	/** The account the CLI asks the person to confirm before attaching it. */
+	account: z.object({ email: z.string(), name: z.string().nullable().optional() }).optional(),
+	/** The exact managed attempt awaiting confirmation or still available to cancel after an error. */
+	attemptID: z.string().optional(),
+	/** This attempt is the explicit managed reconnect, not an ordinary sign-in. */
+	reconnect: z.boolean().optional(),
 	error: z.string().optional(),
 });
 export type DeviceSignInState = z.output<typeof deviceSignInSchema>;
+
+/** The failure reasons the CLI's managed (UTS) account wire can name. */
+export const ManagedAccountFailure = z.enum([
+	"account_mismatch",
+	"account_busy",
+	"already_signed_in",
+	"cancelled",
+	"denied",
+	"expired",
+	"inactive",
+	"invalid_request",
+	"rate_limited",
+	"revocation_pending",
+	"sign_in_in_progress",
+	"store_unavailable",
+	"unavailable",
+	"not_available_in_this_mode",
+]);
+
+/** The narrow managed status the CLI reports on auth-status; unknown shapes are not trusted. */
+export const ManagedAccountState = z.discriminatedUnion("state", [
+	z.object({ state: z.literal("pending") }),
+	z.object({ state: z.literal("signed_out") }),
+	z.object({ state: z.literal("signed_in"), displayName: z.string() }),
+	z.object({
+		state: z.literal("failed"),
+		reason: ManagedAccountFailure,
+		retryAfterSeconds: z.number().int().min(1).max(600).optional(),
+	}),
+]);
+export type ManagedAccountStatus = z.output<typeof ManagedAccountState>;
 
 export const accountStateSchema = z.object({
 	/** Whether the Kilo server can be reached to read the account. */
@@ -71,6 +108,12 @@ export const accountStateSchema = z.object({
 	switchingOrganization: z.boolean(),
 	/** A managed sign-out that did not finish; the account keeps its actual state until a retry. */
 	signOutError: z.string().nullable(),
+	/** The CLI's managed (UTS) status, when it sends one; null for the legacy wire. */
+	managed: ManagedAccountState.nullable(),
+	/** The CLI sent a managed status field, even when its shape was not trusted. */
+	managedWire: z.boolean(),
+	/** The CLI's existing Kilo auth entry is present; presence only. */
+	legacyAccount: z.boolean(),
 });
 export type AccountState = z.output<typeof accountStateSchema>;
 
@@ -87,6 +130,17 @@ export const KiloAccount = defineDomainObject({
 	methods: {
 		/** Runs the device sign-in flow; resolves once it ends. Concurrent calls share one flow. */
 		signIn: method(nothing, z.object({ signedIn: z.boolean() })),
+		/**
+		 * Explicit reconnect for an eligible existing account only: a present
+		 * legacy auth entry while the managed account is signed out or failed.
+		 */
+		reconnect: method(nothing, z.object({ signedIn: z.boolean() })),
+		/**
+		 * Confirms the exact held managed attempt the person chose. Only a
+		 * managed-wire attempt is ever held, so this never runs the legacy
+		 * provider sign-in.
+		 */
+		confirmSignIn: method(z.object({ attemptID: z.string() }), nothing),
 		cancelSignIn: method(nothing, nothing),
 		signOut: method(nothing, nothing),
 		refresh: method(nothing, nothing),

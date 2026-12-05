@@ -13,6 +13,7 @@ import {
 } from "@kilo-desktop/kernel";
 
 import {
+	KiloAccount,
 	KiloServer,
 	SERVER_CLIENT_PLUGINS,
 	SERVER_SERVICE_KEY,
@@ -113,6 +114,37 @@ function publicStatus(status: KiloServerStatus): ServerStatus {
 }
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * Long enough for a loopback DELETE, and short enough to leave the force-kill
+ * inside the `server` service's 7s stop budget: this bound plus the CLI's 4s
+ * graceful wait and 0.5s reaping wait fit with room to spare.
+ */
+export const STOP_SIGN_IN_CANCEL_TIMEOUT_MS = 1_000;
+
+/**
+ * Gives a held managed sign-in its exact DELETE while its CLI still runs.
+ * Deactivation disposes the account after the daemon is gone, so the stop hook
+ * ends the attempt here first, bounded so an unresponsive server cannot hold up
+ * the shutdown.
+ */
+async function cancelHeldSignIn(sdk: PluginSdk): Promise<void> {
+	const account = sdk.domainObjects.get(KiloAccount);
+	if (!account) return;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		await Promise.race([
+			account.methods.cancelSignIn(undefined),
+			new Promise<void>((resolve) => {
+				timer = setTimeout(resolve, STOP_SIGN_IN_CANCEL_TIMEOUT_MS);
+			}),
+		]);
+	} catch (error) {
+		sdk.logger.warn(`Cancelling the held sign-in before stop failed: ${errorMessage(error)}`);
+	} finally {
+		clearTimeout(timer);
+	}
+}
 
 /**
  * The agent area of kilo.core in main: the Kilo CLI server, its config, its
@@ -365,6 +397,8 @@ export async function activateAgent(sdk: PluginSdk, options: AgentOptions): Prom
 			serverRun += 1;
 			clearTimeout(restartTimer);
 			configRestartRequested = false;
+			// Cancel the exact held attempt while this CLI can still take the DELETE.
+			await cancelHeldSignIn(sdk);
 			await server.stop();
 		},
 	});

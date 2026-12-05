@@ -46,6 +46,7 @@ export function useDeviceAuthCountdown(deviceAuth: DeviceSignInState): number {
 export function DeviceAuthPanel({
 	deviceAuth,
 	onCancel,
+	onConfirm,
 	onRetry,
 	onOpenBrowser,
 	onCopy,
@@ -53,7 +54,8 @@ export function DeviceAuthPanel({
 }: {
 	deviceAuth: DeviceSignInState;
 	onCancel: () => void;
-	onRetry: () => void;
+	onConfirm: (attemptID: string) => void;
+	onRetry?: (() => void) | undefined;
 	onOpenBrowser: (url: string) => void;
 	onCopy: (text: string) => void;
 	/** Skip the outer frame when nested inside another bordered card. */
@@ -103,9 +105,11 @@ export function DeviceAuthPanel({
 							</p>
 						) : null}
 						<div className="mt-3 flex flex-wrap items-center gap-2">
-							<Button type="button" size="sm" onClick={onRetry} data-qa-id="kilo-account-retry">
-								Try again
-							</Button>
+							{onRetry && !deviceAuth.attemptID ? (
+								<Button type="button" size="sm" onClick={onRetry} data-qa-id="kilo-account-retry">
+									{deviceAuth.reconnect ? "Reconnect" : "Try again"}
+								</Button>
+							) : null}
 							<Button
 								type="button"
 								variant="ghost"
@@ -133,6 +137,53 @@ export function DeviceAuthPanel({
 				>
 					<Spinner className="text-primary-ink size-4" />
 					<span>Finishing connection…</span>
+				</div>
+			</Panel>
+		);
+	}
+
+	if (deviceAuth.status === "confirming") {
+		const account = deviceAuth.account;
+		return (
+			<Panel state="confirming" embedded={embedded}>
+				<div className={cn("flex flex-col gap-3", !embedded && "p-4")}>
+					<div className="flex flex-col gap-1">
+						<p className="text-sm font-medium">Confirm this Kilo account</p>
+						<p className="text-muted-foreground text-sm">
+							Reconnect Kilo with the account you approved. This device keeps that account from now
+							on.
+						</p>
+						{account ? (
+							<p className="text-sm break-words" data-qa-id="kilo-account-confirm-account">
+								{account.name ? `${account.name} · ${account.email}` : account.email}
+							</p>
+						) : null}
+					</div>
+					{deviceAuth.error ? (
+						<p role="alert" className="text-destructive text-sm">
+							{deviceAuth.error}
+						</p>
+					) : null}
+					<div className="flex items-center gap-2">
+						<Button
+							type="button"
+							size="sm"
+							disabled={!deviceAuth.attemptID}
+							onClick={() => deviceAuth.attemptID && onConfirm(deviceAuth.attemptID)}
+							data-qa-id="kilo-account-confirm"
+						>
+							{deviceAuth.error ? "Try again" : "Reconnect"}
+						</Button>
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							onClick={onCancel}
+							data-qa-id="kilo-account-confirm-cancel"
+						>
+							Cancel
+						</Button>
+					</div>
 				</div>
 			</Panel>
 		);

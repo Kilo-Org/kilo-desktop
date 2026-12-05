@@ -75,6 +75,8 @@ export function KiloGatewayAccountPanel({
 	// activity ("initiating" / "waiting" / "finishing"), so skeletons must not
 	// take over while the profile refetch is still in flight.
 	const showDeviceAuth = auth.deviceSignIn.status !== "idle";
+	const managedMismatch =
+		auth.managed?.state === "failed" && auth.managed.reason === "account_mismatch";
 
 	if (auth.isLoading && !showDeviceAuth) {
 		return <KiloGatewayAccountLoadingState showSignOut={showSignOut} />;
@@ -91,7 +93,10 @@ export function KiloGatewayAccountPanel({
 					embedded
 					deviceAuth={auth.deviceSignIn}
 					onCancel={auth.cancelSignIn}
-					onRetry={auth.signIn}
+					onConfirm={auth.confirmSignIn}
+					onRetry={
+						managedMismatch ? undefined : auth.deviceSignIn.reconnect ? auth.reconnect : auth.signIn
+					}
 					onOpenBrowser={auth.openExternal}
 					onCopy={copyText}
 				/>

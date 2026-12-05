@@ -152,6 +152,8 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 			initialState: INITIAL_ACCOUNT,
 			methods: {
 				signIn: () => service.signIn(),
+				reconnect: () => service.reconnect(),
+				confirmSignIn: ({ attemptID }) => service.confirmSignIn(attemptID),
 				cancelSignIn: () => service.cancelSignIn(),
 				signOut: () => service.signOut(),
 				refresh: () => service.refresh(),
@@ -187,9 +189,10 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 					removed() {
 						stopServer?.();
 						stopServer = undefined;
+						// Cancel the held managed attempt while the CLI client is still reachable.
+						service.dispose();
 						client = undefined;
 						gatewayOrigin = undefined;
-						service.dispose();
 					},
 				});
 

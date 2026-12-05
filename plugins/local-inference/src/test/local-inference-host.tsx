@@ -91,6 +91,9 @@ export const SIGNED_IN: AccountState = {
 	refreshing: false,
 	switchingOrganization: false,
 	signOutError: null,
+	managed: null,
+	managedWire: false,
+	legacyAccount: false,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
@@ -221,6 +224,8 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 				initialState: accountState,
 				methods: {
 					signIn: () => ({ signedIn: false }),
+					reconnect: () => ({ signedIn: false }),
+					confirmSignIn: unused,
 					cancelSignIn: unused,
 					signOut: unused,
 					refresh: unused,

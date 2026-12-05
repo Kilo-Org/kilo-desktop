@@ -35,8 +35,13 @@ import {
 	type KiloAccountClient,
 	type PersistedTerms,
 } from "./index";
-import type { ManagedAccountStatus } from "./managed-errors";
-import { ManagedRateLimited, ManagedSignOutFailed } from "./managed-errors";
+import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
+import {
+	ManagedAccountMismatch,
+	ManagedRateLimited,
+	ManagedSignInInProgress,
+	ManagedSignOutFailed,
+} from "./managed-errors";
 import { inMemoryTerms, TermsRecord } from "./terms";
 
 const KILO_GATEWAY_URL = "https://api.kilo.ai/api/gateway/v1/chat/completions";
@@ -76,8 +81,14 @@ class FakeKiloAccount implements KiloAccountClient {
 	readonly cancelled: string[] = [];
 	authStatusCalls = 0;
 	managed: ManagedAccountStatus | undefined;
+	legacyAccount = false;
+	readonly authorizeOptions: ({ readonly reconnect?: boolean } | undefined)[] = [];
 	attemptID: string | undefined;
 	callbackAttemptID: string | undefined;
+	projection: ManagedReconnectProjection | undefined;
+	readonly confirmed: string[] = [];
+	confirmError: Error | undefined;
+	confirmGate: Promise<void> | undefined;
 	#approve: (() => void) | undefined;
 	#reject: ((error: Error) => void) | undefined;
 	signOutError: Error | undefined;
@@ -88,6 +99,7 @@ class FakeKiloAccount implements KiloAccountClient {
 			authenticated: this.authenticated,
 			oauth: this.credential === "oauth",
 			managedWire: this.managed !== undefined,
+			legacyAccount: this.legacyAccount,
 			...(this.managed === undefined ? {} : { managed: this.managed }),
 		};
 	}
@@ -95,7 +107,8 @@ class FakeKiloAccount implements KiloAccountClient {
 		if (this.profileResult instanceof Error) throw this.profileResult;
 		return this.profileResult;
 	}
-	async authorize() {
+	async authorize(options?: { readonly reconnect?: boolean }) {
+		this.authorizeOptions.push(options);
 		return {
 			url: "https://app.kilo.ai/device",
 			instructions: "Enter code: ABCD-1234",
@@ -104,11 +117,21 @@ class FakeKiloAccount implements KiloAccountClient {
 	}
 	callback(signal: AbortSignal, attemptID?: string) {
 		this.callbackAttemptID = attemptID;
-		return new Promise<void>((resolve, reject) => {
-			this.#approve = resolve;
+		return new Promise<ManagedReconnectProjection | undefined>((resolve, reject) => {
+			this.#approve = () => resolve(this.projection);
 			this.#reject = reject;
 			signal.addEventListener("abort", () => reject(new Error("aborted")));
 		});
+	}
+	async confirm(attemptID: string) {
+		this.confirmed.push(attemptID);
+		if (this.confirmGate) await this.confirmGate;
+		if (this.confirmError) throw this.confirmError;
+		return {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: false,
+		};
 	}
 	async cancel(attemptID: string) {
 		this.cancelled.push(attemptID);
@@ -118,8 +141,8 @@ class FakeKiloAccount implements KiloAccountClient {
 		this.authenticated = true;
 		this.#approve?.();
 	}
-	deny(message: string) {
-		this.#reject?.(new Error(message));
+	deny(error: string | Error) {
+		this.#reject?.(typeof error === "string" ? new Error(error) : error);
 	}
 	async signOut() {
 		if (this.signOutError) throw this.signOutError;
@@ -683,7 +706,7 @@ describe("signing in to Kilo", () => {
 	});
 
 	it("abandons a sign-in when the server goes away", async () => {
-		const { kernel, setServerStatus } = await boot();
+		const { kernel, account, setServerStatus } = await boot();
 		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
 
 		const signingIn = accountOf(kernel).methods.signIn(undefined);
@@ -697,6 +720,25 @@ describe("signing in to Kilo", () => {
 			connection: "pending",
 			deviceSignIn: { status: "idle" },
 		});
+		expect(account.cancelled).toEqual([]);
+	});
+
+	it("cancels the exact held attempt when kilo.core deactivates", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-held";
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		// Deactivation withdraws the server before this area's own disposers, so the
+		// exact attempt must be cancelled through the client on its way out.
+		await kernel.stop();
+
+		expect(account.cancelled).toEqual(["attempt-held"]);
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
 	});
 
 	it("explains a sign-in that fails", async () => {
@@ -881,6 +923,7 @@ describe("signing in to Kilo", () => {
 						resolve({
 							authenticated: false,
 							managedWire: true,
+							legacyAccount: false,
 							managed: { state: "failed", reason: "revocation_pending" },
 						})),
 			);
@@ -905,7 +948,11 @@ describe("signing in to Kilo", () => {
 			expect(accountOf(kernel).getState().signOutError).toBe("Sign-out didn’t finish; retry"),
 		);
 
-		account.authStatus = async () => ({ authenticated: false, managedWire: true });
+		account.authStatus = async () => ({
+			authenticated: false,
+			managedWire: true,
+			legacyAccount: false,
+		});
 		await accountOf(kernel).methods.refresh(undefined);
 
 		expect(accountOf(kernel).getState()).toMatchObject({
@@ -927,7 +974,9 @@ describe("signing in to Kilo", () => {
 		account.authStatus = () => {
 			began();
 			return new Promise(
-				(resolve) => (release = () => resolve({ authenticated: true, managedWire: false })),
+				(resolve) =>
+					(release = () =>
+						resolve({ authenticated: true, managedWire: false, legacyAccount: false })),
 			);
 		};
 		const refreshing = accountOf(kernel).methods.refresh(undefined);
@@ -996,6 +1045,669 @@ describe("signing in to Kilo", () => {
 		account.setOrganization = setOrganization;
 		await accountOf(kernel).methods.setOrganization({ organizationId: null });
 		expect(accountOf(kernel).getState().organizationError).toBeNull();
+	});
+});
+
+describe("reconnecting to the managed account wire", () => {
+	it("leaves managed account status authoritative through profile and Gateway refusals", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.legacyAccount = true;
+		account.managed = { state: "signed_in", displayName: "Ada Lovelace" };
+		const signOut = vi.spyOn(account, "signOut");
+		const { kernel, endTurn } = await boot({ account });
+		const service = accountOf(kernel);
+		await vi.waitFor(() => expect(service.getState().profile).toEqual(PROFILE));
+
+		endTurn({
+			name: "APIError",
+			message: "Signed out",
+			status: 401,
+			code: "INVALID_TOKEN",
+			url: KILO_GATEWAY_URL,
+		});
+		expect(service.getState()).toMatchObject({
+			signedIn: true,
+			signInExpired: false,
+			profile: PROFILE,
+		});
+
+		account.profileResult = new KiloUnauthorizedError("Unauthorized");
+		await service.methods.refresh(undefined);
+		expect(service.getState()).toMatchObject({
+			signedIn: true,
+			signInExpired: false,
+			profileError: "Unauthorized",
+			managed: { state: "signed_in" },
+			legacyAccount: true,
+		});
+		expect(signOut).not.toHaveBeenCalled();
+	});
+
+	it("starts an explicit reconnect only for an eligible legacy account", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.attemptID = "attempt-reconnect";
+		account.managed = { state: "signed_out" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState()).toMatchObject({
+				legacyAccount: true,
+				managed: { state: "signed_out" },
+			}),
+		);
+
+		const reconnecting = accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.managed = { state: "signed_in", displayName: "Ada Lovelace" };
+		account.approve();
+
+		await expect(reconnecting).resolves.toEqual({ signedIn: true });
+		expect(account.authorizeOptions).toEqual([{ reconnect: true }]);
+		expect(accountOf(kernel).getState()).toMatchObject({ signedIn: true, profile: PROFILE });
+	});
+
+	it("refuses an explicit reconnect for active UTS, a mismatch, or a missing legacy entry", async () => {
+		for (const setup of [
+			{ legacyAccount: true, managed: { state: "signed_in", displayName: "Ada" } as const },
+			{ legacyAccount: true, managed: { state: "failed", reason: "account_mismatch" } as const },
+			{ legacyAccount: false, managed: { state: "signed_out" } as const },
+		]) {
+			const account = new FakeKiloAccount();
+			account.legacyAccount = setup.legacyAccount;
+			account.managed = setup.managed;
+			const { kernel } = await boot({ account });
+			await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).not.toBeNull());
+
+			await expect(accountOf(kernel).methods.reconnect(undefined)).resolves.toEqual({
+				signedIn: false,
+			});
+			expect(account.authorizeOptions).toEqual([]);
+		}
+	});
+
+	it("keeps the reconnect flow on a transient failure so Retry cannot fall back to sign-in", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.attemptID = "attempt-retry";
+		account.managed = { state: "signed_out" };
+		const authorize = account.authorize.bind(account);
+		account.authorize = async () => {
+			throw new Error("Kilo is unreachable.");
+		};
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().managed).toEqual({ state: "signed_out" }),
+		);
+
+		await expect(accountOf(kernel).methods.reconnect(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(accountOf(kernel).getState().deviceSignIn).toEqual({
+			status: "error",
+			error: "Kilo is unreachable.",
+			reconnect: true,
+		});
+
+		account.authorize = authorize;
+		const retrying = accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.managed = { state: "signed_in", displayName: "Ada Lovelace" };
+		account.approve();
+		await expect(retrying).resolves.toEqual({ signedIn: true });
+	});
+
+	it("refuses an explicit reconnect that has no managed attempt id", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.managed = { state: "signed_out" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().managed).toEqual({ state: "signed_out" }),
+		);
+
+		await expect(accountOf(kernel).methods.reconnect(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(account.callbackAttemptID).toBeUndefined();
+		expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({
+			status: "error",
+			error: "Kilo did not name the reconnect attempt.",
+			reconnect: true,
+		});
+	});
+
+	it("settles a typed mismatch even when the follow-up status read fails", async () => {
+		const account = new FakeKiloAccount();
+		account.managed = { state: "signed_out" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().managed).toEqual({ state: "signed_out" }),
+		);
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.authStatus = async () => {
+			throw new Error("status unavailable");
+		};
+		account.deny(new ManagedAccountMismatch());
+
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: false,
+			managed: { state: "failed", reason: "account_mismatch" },
+			deviceSignIn: {
+				status: "error",
+				error: "That is a different Kilo account. This device stays disconnected.",
+			},
+		});
+	});
+
+	it("settles Cancel while confirm is held and ignores its late rejection", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-deferred";
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		let release!: () => void;
+		account.confirmGate = new Promise<void>((resolve) => (release = resolve));
+		account.confirmError = new Error("That sign-in is no longer available. Start again.");
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const reconnecting = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
+		);
+
+		const service = accountOf(kernel);
+		const confirming = service.methods.confirmSignIn({ attemptID: "attempt-deferred" });
+		try {
+			await service.methods.confirmSignIn({ attemptID: "attempt-deferred" });
+			expect(account.confirmed).toEqual(["attempt-deferred"]);
+			const settled = vi.fn();
+			void reconnecting.then(settled);
+			await service.methods.cancelSignIn(undefined);
+			account.attemptID = "attempt-next";
+			const next = service.methods.signIn(undefined);
+			await vi.waitFor(() => expect(settled).toHaveBeenCalledWith({ signedIn: false }));
+			expect(account.cancelled).toEqual(["attempt-deferred"]);
+			await vi.waitFor(() => expect(service.getState().deviceSignIn.status).toBe("waiting"));
+			account.approve();
+			await vi.waitFor(() =>
+				expect(service.getState().deviceSignIn).toMatchObject({
+					status: "confirming",
+					attemptID: "attempt-next",
+				}),
+			);
+			release();
+			await confirming;
+			expect(service.getState().deviceSignIn).toMatchObject({
+				status: "confirming",
+				attemptID: "attempt-next",
+			});
+			await service.methods.cancelSignIn(undefined);
+			await expect(next).resolves.toEqual({ signedIn: false });
+			expect(account.cancelled).toEqual(["attempt-deferred", "attempt-next"]);
+		} finally {
+			release();
+		}
+	});
+
+	it("publishes a managed mismatch after the callback refuses, keeping the failure visible", async () => {
+		const account = new FakeKiloAccount();
+		account.managed = { state: "signed_out" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().managed).toEqual({ state: "signed_out" }),
+		);
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.managed = { state: "failed", reason: "account_mismatch" };
+		account.deny("That is a different Kilo account. This device stays disconnected.");
+
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: false,
+			managed: { state: "failed", reason: "account_mismatch" },
+			deviceSignIn: {
+				status: "error",
+				error: "That is a different Kilo account. This device stays disconnected.",
+			},
+		});
+	});
+
+	it("surfaces a known account mismatch the CLI reports", async () => {
+		const account = new FakeKiloAccount();
+		account.managed = { state: "failed", reason: "account_mismatch" };
+		const { kernel } = await boot({ account });
+
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState()).toMatchObject({
+				signedIn: false,
+				managed: { state: "failed", reason: "account_mismatch" },
+			}),
+		);
+	});
+
+	it("leaves an existing legacy credential without a managed status", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		const { kernel } = await boot({ account });
+
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState()).toMatchObject({
+				signedIn: true,
+				managed: null,
+				managedWire: false,
+			}),
+		);
+	});
+
+	it("holds an unknown prior account until the person confirms the exact attempt", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-confirm";
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const reconnecting = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState()).toMatchObject({
+				signedIn: false,
+				deviceSignIn: {
+					status: "confirming",
+					account: { email: "ada@example.com", name: "Ada Lovelace" },
+				},
+			}),
+		);
+		expect(account.confirmed).toEqual([]);
+
+		account.managed = { state: "signed_in", displayName: "Ada Lovelace" };
+		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-confirm" });
+
+		await expect(reconnecting).resolves.toEqual({ signedIn: true });
+		expect(account.confirmed).toEqual(["attempt-confirm"]);
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: true,
+			profile: PROFILE,
+			deviceSignIn: { status: "idle" },
+			managed: { state: "signed_in", displayName: "Ada Lovelace" },
+		});
+	});
+
+	it("ignores a stale window's attempt id", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-current";
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: null },
+			confirmationRequired: true,
+		};
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({
+				status: "confirming",
+				attemptID: "attempt-current",
+				account: { email: "ada@example.com" },
+			}),
+		);
+
+		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-stale" });
+		expect(account.confirmed).toEqual([]);
+		expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming");
+
+		account.managed = { state: "signed_in", displayName: "Ada Lovelace" };
+		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-current" });
+
+		await expect(signingIn).resolves.toEqual({ signedIn: true });
+		expect(account.confirmed).toEqual(["attempt-current"]);
+	});
+
+	it("cancels a held attempt so a late confirmation cannot attach the account", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-cancel";
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const reconnecting = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
+		);
+
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+
+		await expect(reconnecting).resolves.toEqual({ signedIn: false });
+		await vi.waitFor(() => expect(account.cancelled).toEqual(["attempt-cancel"]));
+		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-cancel" });
+		expect(account.confirmed).toEqual([]);
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: false,
+			deviceSignIn: { status: "idle" },
+		});
+	});
+
+	it.each(["confirm", "cancel"])(
+		"recovers a held initial callback for exact %s",
+		async (action) => {
+			const account = new FakeKiloAccount();
+			account.attemptID = "attempt-initial";
+			account.legacyAccount = true;
+			account.managed = { state: "signed_out" };
+			const projection = {
+				displayName: "Ada Lovelace",
+				account: { email: "ada@example.com", name: "Ada Lovelace" },
+				confirmationRequired: true,
+			};
+			const callback = vi
+				.spyOn(account, "callback")
+				.mockImplementationOnce(async () => {
+					account.managed = { state: "pending" };
+					throw new TypeError("Initial callback connection closed");
+				})
+				.mockResolvedValueOnce(projection);
+			const { kernel, tracked } = await boot({ account });
+			const service = accountOf(kernel);
+			await vi.waitFor(() => expect(service.getState().managed).toEqual({ state: "signed_out" }));
+			const reads = account.authStatusCalls;
+			const reconnecting = service.methods.reconnect(undefined);
+			await vi.waitFor(() =>
+				expect(service.getState()).toMatchObject({
+					signedIn: false,
+					deviceSignIn: {
+						status: "confirming",
+						account: projection.account,
+						attemptID: "attempt-initial",
+						reconnect: true,
+					},
+				}),
+			);
+			expect(callback.mock.calls.map(([, attemptID]) => attemptID)).toEqual([
+				"attempt-initial",
+				"attempt-initial",
+			]);
+			expect(account.authStatusCalls).toBe(reads);
+			expect(account.authorizeOptions).toEqual([{ reconnect: true }]);
+			expect(account.confirmed).toEqual([]);
+			expect(events(tracked)).not.toContain("kilo.core/logged-in");
+
+			if (action === "confirm") {
+				account.authenticated = true;
+				account.managed = { state: "signed_in", displayName: projection.displayName };
+				await service.methods.confirmSignIn({ attemptID: "attempt-initial" });
+				await expect(reconnecting).resolves.toEqual({ signedIn: true });
+				expect(account.confirmed).toEqual(["attempt-initial"]);
+				expect(service.getState().profile).toEqual(PROFILE);
+			} else {
+				await service.methods.cancelSignIn(undefined);
+				await expect(reconnecting).resolves.toEqual({ signedIn: false });
+				await service.methods.confirmSignIn({ attemptID: "attempt-initial" });
+				expect(account.cancelled).toEqual(["attempt-initial"]);
+				expect(account.confirmed).toEqual([]);
+				expect(account.disposed).not.toHaveBeenCalled();
+			}
+		},
+	);
+
+	it("ignores a late initial callback replay after Cancel", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-late";
+		let release!: (projection: ManagedReconnectProjection) => void;
+		const replay = new Promise<ManagedReconnectProjection>((resolve) => (release = resolve));
+		const callback = vi
+			.spyOn(account, "callback")
+			.mockRejectedValueOnce(new TypeError("Initial callback connection closed"))
+			.mockImplementationOnce(() => replay);
+		const { kernel, tracked } = await boot({ account });
+		const service = accountOf(kernel);
+		await vi.waitFor(() => expect(service.getState().signedIn).toBe(false));
+		const reads = account.authStatusCalls;
+		const signingIn = service.methods.signIn(undefined);
+		await vi.waitFor(() => expect(callback).toHaveBeenCalledTimes(2));
+		await service.methods.cancelSignIn(undefined);
+		expect(callback.mock.calls[1]?.[0].aborted).toBe(true);
+		release({
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com" },
+			confirmationRequired: false,
+		});
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		expect(account.cancelled).toEqual(["attempt-late"]);
+		expect(account.disposed).not.toHaveBeenCalled();
+		expect(account.authStatusCalls).toBe(reads);
+		expect(events(tracked)).not.toContain("kilo.core/logged-in");
+		expect(service.getState().deviceSignIn).toEqual({ status: "idle" });
+	});
+
+	it("keeps exact Cancel available when callback recovery cannot reach the CLI", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-unreachable";
+		vi.spyOn(account, "callback").mockRejectedValue(new TypeError("Callback connection closed"));
+		const cancel = vi
+			.spyOn(account, "cancel")
+			.mockRejectedValueOnce(new TypeError("Offline"))
+			.mockRejectedValueOnce(new TypeError("Still offline"));
+		const { kernel } = await boot({ account });
+		const service = accountOf(kernel);
+		await vi.waitFor(() => expect(service.getState().signedIn).toBe(false));
+		const reads = account.authStatusCalls;
+		await expect(service.methods.signIn(undefined)).resolves.toEqual({ signedIn: false });
+		expect(service.getState().deviceSignIn).toMatchObject({
+			status: "error",
+			attemptID: "attempt-unreachable",
+		});
+		await service.methods.signIn(undefined);
+		expect(account.authorizeOptions).toEqual([undefined]);
+		expect(account.authStatusCalls).toBe(reads);
+		await service.methods.cancelSignIn(undefined);
+		expect(service.getState().deviceSignIn).toMatchObject({
+			status: "error",
+			attemptID: "attempt-unreachable",
+		});
+		await expect(service.methods.signIn(undefined)).resolves.toEqual({ signedIn: false });
+		expect(account.authorizeOptions).toEqual([undefined]);
+		await service.methods.cancelSignIn(undefined);
+		expect(cancel.mock.calls).toEqual([
+			["attempt-unreachable"],
+			["attempt-unreachable"],
+			["attempt-unreachable"],
+		]);
+		expect(service.getState().deviceSignIn).toEqual({ status: "idle" });
+		await expect(service.methods.signIn(undefined)).resolves.toEqual({ signedIn: false });
+		expect(account.authorizeOptions).toEqual([undefined, undefined]);
+	});
+
+	it("keeps the exact attempt when Cancel overlaps an unacknowledged release", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-overlap";
+		vi.spyOn(account, "callback").mockRejectedValue(new TypeError("Callback connection closed"));
+		let failRelease!: (error: Error) => void;
+		const release = new Promise<void>((_, reject) => (failRelease = reject));
+		const cancel = vi.spyOn(account, "cancel").mockReturnValueOnce(release);
+		const { kernel } = await boot({ account });
+		const service = accountOf(kernel);
+		await vi.waitFor(() => expect(service.getState().signedIn).toBe(false));
+		const signingIn = service.methods.signIn(undefined);
+		await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
+		const cancelling = service.methods.cancelSignIn(undefined);
+		const duplicate = service.methods.signIn(undefined);
+		failRelease(new TypeError("Offline"));
+		await cancelling;
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		await expect(duplicate).resolves.toEqual({ signedIn: false });
+		expect(account.authorizeOptions).toEqual([undefined]);
+		expect(cancel.mock.calls).toEqual([["attempt-overlap"]]);
+		expect(service.getState().deviceSignIn).toMatchObject({
+			status: "error",
+			attemptID: "attempt-overlap",
+		});
+		await service.methods.cancelSignIn(undefined);
+		expect(cancel.mock.calls).toEqual([["attempt-overlap"], ["attempt-overlap"]]);
+		expect(service.getState().deviceSignIn).toEqual({ status: "idle" });
+	});
+
+	it("keeps the same reconnect cancellable when confirm fails before reaching the CLI", async () => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-held";
+		account.legacyAccount = true;
+		account.managed = { state: "signed_out" };
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		account.confirmError = new Error("Connection lost");
+		const { kernel } = await boot({ account });
+		const service = accountOf(kernel);
+		await vi.waitFor(() => expect(service.getState().managed).toEqual({ state: "signed_out" }));
+
+		const reconnecting = service.methods.reconnect(undefined);
+		await vi.waitFor(() => expect(service.getState().deviceSignIn.status).toBe("waiting"));
+		account.approve();
+		account.authenticated = false;
+		await vi.waitFor(() => expect(service.getState().deviceSignIn.status).toBe("confirming"));
+		const replay = vi.spyOn(account, "callback").mockResolvedValue(account.projection);
+		const reads = account.authStatusCalls;
+
+		await service.methods.confirmSignIn({ attemptID: "attempt-held" });
+		expect(service.getState().deviceSignIn).toMatchObject({
+			status: "confirming",
+			attemptID: "attempt-held",
+			reconnect: true,
+			error: "Connection lost",
+		});
+		expect(account.authStatusCalls).toBe(reads);
+		await service.methods.confirmSignIn({ attemptID: "attempt-held" });
+		expect(replay.mock.calls.map(([, attemptID]) => attemptID)).toEqual([
+			"attempt-held",
+			"attempt-held",
+		]);
+		expect(account.confirmed).toEqual(["attempt-held", "attempt-held"]);
+		expect(account.authorizeOptions).toEqual([{ reconnect: true }]);
+		await service.methods.cancelSignIn(undefined);
+		await expect(reconnecting).resolves.toEqual({ signedIn: false });
+		expect(account.cancelled).toEqual(["attempt-held"]);
+	});
+
+	it.each(["A", "B"])("requires proof that A published (active: %s)", async (active) => {
+		const account = new FakeKiloAccount();
+		account.attemptID = "attempt-a";
+		account.legacyAccount = true;
+		account.managed = { state: "signed_out" };
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		account.confirmError = new Error("Response lost");
+		const { kernel, tracked } = await boot({ account });
+		const service = accountOf(kernel);
+		await vi.waitFor(() => expect(service.getState().managed).toEqual({ state: "signed_out" }));
+
+		const reconnecting = service.methods.reconnect(undefined);
+		await vi.waitFor(() => expect(service.getState().deviceSignIn.status).toBe("waiting"));
+		account.approve();
+		account.authenticated = false;
+		await vi.waitFor(() => expect(service.getState().deviceSignIn.status).toBe("confirming"));
+		// The active account looks identical whether A published or B replaced it.
+		account.authenticated = true;
+		account.managed = { state: "signed_in", displayName: "Ada Lovelace" };
+		const activeAttempt = active === "A" ? "attempt-a" : "attempt-b";
+		const replay = vi.spyOn(account, "callback").mockImplementationOnce(async (_, attemptID) => {
+			if (attemptID !== activeAttempt) throw new Error("Attempt no longer available");
+			return {
+				displayName: "Ada Lovelace",
+				account: { email: "ada@example.com", name: "Ada Lovelace" },
+				confirmationRequired: false,
+			};
+		});
+		await service.methods.confirmSignIn({ attemptID: "attempt-a" });
+		expect(replay).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal), "attempt-a");
+		if (active === "A") {
+			await expect(reconnecting).resolves.toEqual({ signedIn: true });
+			expect(service.getState().profile).toEqual(PROFILE);
+			await vi.waitFor(() => expect(events(tracked)).toContain("kilo.core/logged-in"));
+		} else {
+			await service.methods.refresh(undefined);
+			expect(service.getState()).toMatchObject({
+				signedIn: true,
+				profile: PROFILE,
+				deviceSignIn: {
+					status: "confirming",
+					attemptID: "attempt-a",
+					error: "Response lost",
+				},
+			});
+			await service.methods.cancelSignIn(undefined);
+			await expect(reconnecting).resolves.toEqual({ signedIn: false });
+			expect(account.cancelled).toEqual(["attempt-a"]);
+			expect(account.disposed).not.toHaveBeenCalled();
+			expect(events(tracked)).not.toContain("kilo.core/logged-in");
+		}
+		expect(account.confirmed).toEqual(["attempt-a"]);
+		expect(account.authorizeOptions).toEqual([{ reconnect: true }]);
+	});
+
+	it("shows the external sign-in state after the CLI refuses another sign-in", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.managed = { state: "signed_out" };
+		account.authorize = async () => {
+			account.managed = { state: "pending" };
+			throw new ManagedSignInInProgress();
+		};
+		const { kernel } = await boot({ account });
+		const service = accountOf(kernel);
+		await vi.waitFor(() => expect(service.getState().managed).toEqual({ state: "signed_out" }));
+
+		await expect(service.methods.reconnect(undefined)).resolves.toEqual({ signedIn: false });
+		expect(service.getState()).toMatchObject({
+			signedIn: false,
+			signInExpired: false,
+			managed: { state: "pending" },
+			legacyAccount: true,
+			deviceSignIn: { status: "idle" },
+		});
 	});
 });
 

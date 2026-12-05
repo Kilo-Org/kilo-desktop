@@ -1113,4 +1113,77 @@ describe("Activity group settling", () => {
 		expect(trigger.querySelector("span.block.truncate")).toBe(labelNode);
 		expect(labelNode?.textContent).toBe("Read 4 files");
 	});
+
+	it("does not flash expanded terminal output when transitioning from thinking to a solo running command", async () => {
+		const thinkingRunning = {
+			type: "reasoning",
+			text: "Planning the command.",
+			status: { type: "running" as const },
+		} as unknown as ToolCallMessagePartProps;
+		const thinkingDone = {
+			...thinkingRunning,
+			status: { type: "complete" as const },
+		} as unknown as ToolCallMessagePartProps;
+		const bashRunning = {
+			...toolPart("call-1", "bash", {
+				command: "echo hello && sleep 2",
+				description: "Print greeting",
+			}),
+			status: { type: "running" as const },
+		};
+
+		const renderTurn = (parts: ToolCallMessagePartProps[]) => {
+			runtime.message.parts = parts;
+			const indices = parts.map((_, index) => index);
+			return (
+				<ActivityGroup group={{ indices }}>
+					<ActivitySubgroup group={{ indices: [0] }} kind="thinking">
+						<div>Planning the command.</div>
+					</ActivitySubgroup>
+					{parts.length > 1 ? (
+						<ActivitySubgroup group={{ indices: [1] }} kind="terminal">
+							<BashTerminal {...parts[1]!} />
+						</ActivitySubgroup>
+					) : null}
+				</ActivityGroup>
+			);
+		};
+
+		runtime.message.status = { type: "running" };
+		runtime.message.metadata = {
+			custom: {
+				opencode: {
+					parts: [
+						{
+							type: "tool",
+							callID: "call-1",
+							state: { status: "running", metadata: { output: "hello\n" } },
+						},
+					],
+				},
+			},
+		};
+
+		const { getByRole, getByText, queryByText, rerender } = await mount(
+			renderTurn([thinkingRunning]),
+		);
+		expect(getByText("Planning the command.")).toBeDefined();
+
+		// Transition directly from open Thinking to a solo running bash command:
+		// the outer collapsible closes over 200ms and must never mount the terminal
+		// command/output block inside the closing panel.
+		rerender(renderTurn([thinkingDone, bashRunning]));
+
+		const groupTrigger = getByRole("button", { name: "Running Print greeting" });
+		expect(groupTrigger.getAttribute("aria-expanded")).toBe("false");
+		expect(queryByText("$ echo hello && sleep 2")).toBeNull();
+		expect(queryByText("hello")).toBeNull();
+
+		// Manually expanding the group and then the running terminal row still works.
+		fireEvent.click(groupTrigger);
+		expect(getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
+		fireEvent.click(getByRole("button", { name: "Running Print greeting" }));
+		expect(getByText("$ echo hello && sleep 2")).toBeDefined();
+		expect(getByText("hello")).toBeDefined();
+	});
 });

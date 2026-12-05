@@ -28,29 +28,41 @@ export interface TelemetryOptions {
  */
 export function activateTelemetry(sdk: PluginSdk, options: TelemetryOptions): void {
 	const appRunId = options.appRunId ?? crypto.randomUUID();
-	const app = sdk.domainObjects.get(KernelApp);
-	const appVersion = app?.getState().version ?? "0.0.0";
+	const appVersion = sdk.domainObjects.get(KernelApp)?.getState().version ?? "0.0.0";
 	const provider = options.createProvider({ appVersion });
 
-	sdk.extensions.implement(KernelTelemetrySink, "posthog", {
-		deliver: (envelope) => provider.track(entryFor(envelope, appRunId)),
-		flush: () => provider.dispose(),
+	let reported = false;
+	let reportIfReady: (() => void) | undefined;
+
+	sdk.extensions.implementWith(KernelTelemetrySink, "posthog", (ctx) => {
+		let stop: (() => void) | undefined;
+		const reportInitialized = () => {
+			if (reported) return;
+			reported = true;
+			stop?.();
+			stop = undefined;
+			void ctx.domainObjects
+				.get(KernelTelemetry)
+				?.methods.track({
+					event: "desktop-initialized",
+					data: { timestamp: Date.now(), version: appVersion, platform: process.platform },
+				})
+				.catch(() => undefined);
+		};
+		const app = ctx.domainObjects.get(KernelApp);
+		if (app && app.getState().phase !== "starting") {
+			reportIfReady = reportInitialized;
+		} else {
+			stop = app?.on("phase-changed", ({ phase }) => phase === "started" && reportInitialized());
+		}
+
+		return {
+			deliver: (envelope) => provider.track(entryFor(envelope, appRunId)),
+			flush: () => provider.dispose(),
+		};
 	});
 
-	let reported = false;
-	const reportInitialized = () => {
-		if (reported) return;
-		reported = true;
-		void sdk.domainObjects
-			.get(KernelTelemetry)
-			?.methods.track({
-				event: "desktop-initialized",
-				data: { timestamp: Date.now(), version: appVersion, platform: process.platform },
-			})
-			.catch(() => undefined);
-	};
-	if (app && app.getState().phase !== "starting") reportInitialized();
-	else app?.on("phase-changed", ({ phase }) => phase === "started" && reportInitialized());
+	reportIfReady?.();
 }
 
 function entryFor(envelope: TelemetryEnvelope, appRunId: string): TelemetryEntry {

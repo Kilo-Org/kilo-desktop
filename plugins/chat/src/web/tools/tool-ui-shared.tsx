@@ -25,6 +25,72 @@ export const getCommandSummary = (args: Record<string, unknown> | undefined): st
 	return truncate(command);
 };
 
+export type BackgroundProcessLabel = {
+	liveVerb: string;
+	doneVerb: string;
+	object: string;
+};
+
+export const getBackgroundProcessLabel = (
+	args: Record<string, unknown> | undefined,
+): BackgroundProcessLabel => {
+	const action = str(args?.action).trim().toLowerCase();
+	const summary = getCommandSummary(args);
+	const id = str(args?.id).trim();
+	const shortId = id ? truncate(id, 40) : "";
+
+	switch (action) {
+		case "start":
+			return {
+				liveVerb: "Starting",
+				doneVerb: "Started",
+				object: summary || "background process",
+			};
+		case "monitor":
+			return {
+				liveVerb: "Monitoring",
+				doneVerb: "Monitored",
+				object: summary || "background process",
+			};
+		case "list":
+			return {
+				liveVerb: "Listing",
+				doneVerb: "Listed",
+				object: "background processes",
+			};
+		case "status":
+			return {
+				liveVerb: "Checking",
+				doneVerb: "Checked",
+				object: shortId ? `background process ${shortId}` : "background process",
+			};
+		case "logs":
+			return {
+				liveVerb: "Reading",
+				doneVerb: "Read",
+				object: shortId ? `logs for ${shortId}` : "background process logs",
+			};
+		case "stop":
+			return {
+				liveVerb: "Stopping",
+				doneVerb: "Stopped",
+				object: shortId ? `background process ${shortId}` : "background process",
+			};
+		case "restart":
+			return {
+				liveVerb: "Restarting",
+				doneVerb: "Restarted",
+				object: shortId ? `background process ${shortId}` : "background process",
+			};
+		default:
+			return {
+				liveVerb: "Running",
+				doneVerb: "Ran",
+				object: summary || "background process",
+			};
+	}
+};
+
 export const basename = (filepath: string): string => {
 	const parts = filepath.split("/").filter(Boolean);
 	return parts[parts.length - 1] ?? filepath;

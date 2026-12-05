@@ -135,6 +135,36 @@ describe("kilo.chat's tool renderers", () => {
 		);
 	});
 
+	it("renders background_process with action labels alongside bash calls", async () => {
+		await showChat(
+			chatWith([
+				toolPart(
+					"bash",
+					{
+						input: { command: "gh run list", description: "Get latest CI run ID" },
+						output: "123",
+					},
+					"c1",
+				),
+				toolPart(
+					"background_process",
+					{
+						input: { action: "monitor", command: "for i in 1 2; do sleep 1; done" },
+						output: "done",
+					},
+					"c2",
+				),
+				reply("All set."),
+			]),
+		);
+
+		await expandAll();
+		await expect
+			.element(page.getByRole("button", { name: "Monitored for i in 1 2; do sleep 1; done" }))
+			.toBeVisible();
+		expect(document.body.textContent).not.toContain("background_process");
+	});
+
 	it("groups a turn's searches and web lookups", async () => {
 		await showChat(
 			chatWith([

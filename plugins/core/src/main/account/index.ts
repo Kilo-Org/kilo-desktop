@@ -30,7 +30,11 @@ import {
 import { kernelAccountFor } from "./identity";
 import { accountHash, TermsRecord, type TermsStorage } from "./terms";
 
-export { KiloUnauthorizedError, type KiloAccountClient } from "./account-service";
+export {
+	KiloUnauthorizedError,
+	type KiloAccountClient,
+	type ManagedAuthStatus,
+} from "./account-service";
 export type { PersistedTerms, TermsStorage } from "./terms";
 
 export interface AccountOptions {
@@ -38,8 +42,8 @@ export interface AccountOptions {
 	/** Where this device's terms acceptance is kept. */
 	readonly termsStorage: TermsStorage;
 	/**
-	 * Acceptances saved before kilo.core, newest first (kilo.account's, then
-	 * origin's kilo-ui's): each returns the saved JSON, or null when there is none.
+	 * Acceptances saved before kilo.core's own storage, newest first: each
+	 * returns the saved JSON, or null when there is none.
 	 */
 	readonly predecessorTerms?: readonly (() => string | null)[];
 	readonly now?: () => number;
@@ -51,8 +55,8 @@ const TERMS_ACCEPTED = "termsAccepted";
 /**
  * The account area: `kilo.core/account` and `kilo.core/terms`. The account
  * follows the Kilo server: it is read once the server is ready and re-read
- * after every sign-in, sign-out or organisation switch; `signedIn` mirrors
- * it, and it is the kernel's primary identity (`kilo-account`). Terms
+ * after every sign-in or sign-out; `signedIn` mirrors it, and it is the
+ * kernel's primary identity (`kilo-account`). Terms
  * acceptance is local (kv), and `termsAccepted` gates the Kilo server, so
  * the account can only be read after acceptance. Signing in after acceptance
  * links the acceptance to that account once. Sign-in, sign-out and terms
@@ -155,7 +159,6 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 				cancelSignIn: () => service.cancelSignIn(),
 				signOut: () => service.signOut(),
 				refresh: () => service.refresh(),
-				setOrganization: ({ organizationId }) => service.setOrganization(organizationId),
 			},
 			start() {
 				// The server is provided by another kilo.core area, usually after this one,

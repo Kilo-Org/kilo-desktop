@@ -33,6 +33,7 @@ import {
 	activateAccount,
 	KiloUnauthorizedError,
 	type KiloAccountClient,
+	type ManagedAuthStatus,
 	type PersistedTerms,
 } from "./index";
 import type { ManagedAccountStatus } from "./managed-errors";
@@ -68,28 +69,25 @@ const CONNECTION: ServerConnection = {
 /** The Kilo CLI's account API: what the app can read and do through the server. */
 class FakeKiloAccount implements KiloAccountClient {
 	authenticated = false;
-	/** A device sign-in (OAuth), or an API key. */
-	credential: "oauth" | "api" = "oauth";
 	profileResult: KiloProfile | Error = PROFILE;
 	readonly disposed = vi.fn(async () => {});
-	readonly organizations: (string | null)[] = [];
 	readonly cancelled: string[] = [];
 	authStatusCalls = 0;
 	managed: ManagedAccountStatus | undefined;
-	attemptID: string | undefined;
+	attemptID = "attempt-1";
 	callbackAttemptID: string | undefined;
 	#approve: (() => void) | undefined;
 	#reject: ((error: Error) => void) | undefined;
 	signOutError: Error | undefined;
 
-	async authStatus(): ReturnType<KiloAccountClient["authStatus"]> {
+	async authStatus(): Promise<ManagedAuthStatus> {
 		this.authStatusCalls += 1;
-		return {
-			authenticated: this.authenticated,
-			oauth: this.credential === "oauth",
-			managedWire: this.managed !== undefined,
-			...(this.managed === undefined ? {} : { managed: this.managed }),
-		};
+		const managed: ManagedAccountStatus =
+			this.managed ??
+			(this.authenticated
+				? { state: "signed_in", displayName: "Ada Lovelace" }
+				: { state: "signed_out" });
+		return { managed };
 	}
 	async profile() {
 		if (this.profileResult instanceof Error) throw this.profileResult;
@@ -99,10 +97,10 @@ class FakeKiloAccount implements KiloAccountClient {
 		return {
 			url: "https://app.kilo.ai/device",
 			instructions: "Enter code: ABCD-1234",
-			...(this.attemptID === undefined ? {} : { attemptID: this.attemptID }),
+			attemptID: this.attemptID,
 		};
 	}
-	callback(signal: AbortSignal, attemptID?: string) {
+	callback(signal: AbortSignal, attemptID: string) {
 		this.callbackAttemptID = attemptID;
 		return new Promise<void>((resolve, reject) => {
 			this.#approve = resolve;
@@ -124,11 +122,6 @@ class FakeKiloAccount implements KiloAccountClient {
 	async signOut() {
 		if (this.signOutError) throw this.signOutError;
 		this.authenticated = false;
-	}
-	async setOrganization(organizationId: string | null) {
-		this.organizations.push(organizationId);
-		if (this.profileResult instanceof Error) return;
-		this.profileResult = { ...this.profileResult, currentOrgId: organizationId };
 	}
 	dispose = this.disposed;
 }
@@ -333,23 +326,6 @@ describe("the Kilo account", () => {
 		expect(kernel.kernelSdk.context.get(SIGNED_IN_KEY)).toBe(false);
 	});
 
-	it("keeps an API key Kilo answers the profile read for with 401", async () => {
-		const account = new FakeKiloAccount();
-		account.authenticated = true;
-		account.credential = "api";
-		account.profileResult = new KiloUnauthorizedError("Unauthorized");
-		const { kernel } = await boot({ account });
-
-		await vi.waitFor(() =>
-			expect(accountOf(kernel).getState()).toMatchObject({
-				signedIn: true,
-				signInExpired: false,
-				profileError: "Unauthorized",
-			}),
-		);
-		expect(account.authenticated).toBe(true);
-	});
-
 	it("marks the sign-in expired when a chat's request finds Kilo no longer accepts it", async () => {
 		const account = new FakeKiloAccount();
 		account.authenticated = true;
@@ -413,24 +389,6 @@ describe("the Kilo account", () => {
 
 		expect(accountOf(kernel).getState()).toMatchObject({ signedIn: true, signInExpired: false });
 		expect(account.authenticated).toBe(true);
-	});
-
-	it("never marks an API key expired when a chat's request is refused", async () => {
-		const account = new FakeKiloAccount();
-		account.authenticated = true;
-		account.credential = "api";
-		const { kernel, endTurn } = await boot({ account });
-		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
-
-		endTurn({
-			name: "APIError",
-			message: "Signed out",
-			status: 401,
-			code: "INVALID_TOKEN",
-			url: KILO_GATEWAY_URL,
-		});
-
-		expect(accountOf(kernel).getState()).toMatchObject({ signedIn: true, signInExpired: false });
 	});
 
 	it("treats an unreadable sign-in status as signed out", async () => {
@@ -561,6 +519,7 @@ describe("signing in to Kilo", () => {
 		account.authorize = async () => ({
 			url: "https://app.kilo.ai/device-auth?code=WXYZ-1234",
 			instructions: "Open https://app.kilo.ai/device-auth and enter code: 04jF-r2ARIPUwnvoNxQJ8oY1",
+			attemptID: "attempt-1",
 		});
 		const { kernel } = await boot({ account });
 		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
@@ -650,20 +609,6 @@ describe("signing in to Kilo", () => {
 		await vi.waitFor(() => expect(account.cancelled).toEqual(["attempt-late"]));
 		expect(account.callbackAttemptID).toBeUndefined();
 		expect(accountOf(kernel).getState().deviceSignIn).toEqual({ status: "idle" });
-	});
-
-	it("does not call the server's cancel for a legacy attempt", async () => {
-		const { kernel, account } = await boot();
-		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
-
-		const signingIn = accountOf(kernel).methods.signIn(undefined);
-		await vi.waitFor(() =>
-			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
-		);
-		await accountOf(kernel).methods.cancelSignIn(undefined);
-
-		await expect(signingIn).resolves.toEqual({ signedIn: false });
-		expect(account.cancelled).toEqual([]);
 	});
 
 	it("echoes the managed attempt id when it completes the sign-in", async () => {
@@ -879,8 +824,6 @@ describe("signing in to Kilo", () => {
 				(resolve) =>
 					(release = () =>
 						resolve({
-							authenticated: false,
-							managedWire: true,
 							managed: { state: "failed", reason: "revocation_pending" },
 						})),
 			);
@@ -905,7 +848,7 @@ describe("signing in to Kilo", () => {
 			expect(accountOf(kernel).getState().signOutError).toBe("Sign-out didn’t finish; retry"),
 		);
 
-		account.authStatus = async () => ({ authenticated: false, managedWire: true });
+		account.authStatus = async () => ({ managed: { state: "failed", reason: "unavailable" } });
 		await accountOf(kernel).methods.refresh(undefined);
 
 		expect(accountOf(kernel).getState()).toMatchObject({
@@ -927,7 +870,9 @@ describe("signing in to Kilo", () => {
 		account.authStatus = () => {
 			began();
 			return new Promise(
-				(resolve) => (release = () => resolve({ authenticated: true, managedWire: false })),
+				(resolve) =>
+					(release = () =>
+						resolve({ managed: { state: "signed_in", displayName: "Ada Lovelace" } })),
 			);
 		};
 		const refreshing = accountOf(kernel).methods.refresh(undefined);
@@ -955,47 +900,6 @@ describe("signing in to Kilo", () => {
 		await accountOf(kernel).methods.signOut(undefined);
 
 		expect(accountOf(kernel).getState().signOutError).toBeNull();
-	});
-
-	it("switches organization and reads the account again", async () => {
-		const account = new FakeKiloAccount();
-		account.authenticated = true;
-		const { kernel } = await boot({ account });
-		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
-
-		await accountOf(kernel).methods.setOrganization({ organizationId: "org-1" });
-
-		expect(account.organizations).toEqual(["org-1"]);
-		expect(accountOf(kernel).getState()).toMatchObject({
-			profile: { currentOrgId: "org-1" },
-			switchingOrganization: false,
-			organizationError: null,
-		});
-		expect(identityOf(kernel).getState().primary?.organization).toEqual({
-			id: "org-1",
-			name: "Analytical Engines",
-		});
-	});
-
-	it("reports a failed organization switch until the next switch", async () => {
-		const account = new FakeKiloAccount();
-		account.authenticated = true;
-		const setOrganization = account.setOrganization.bind(account);
-		account.setOrganization = async () => {
-			throw new Error("Not a member.");
-		};
-		const { kernel } = await boot({ account });
-		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
-
-		await accountOf(kernel).methods.setOrganization({ organizationId: "org-2" });
-		expect(accountOf(kernel).getState().organizationError).toEqual({
-			message: "Not a member.",
-			organizationId: "org-2",
-		});
-
-		account.setOrganization = setOrganization;
-		await accountOf(kernel).methods.setOrganization({ organizationId: null });
-		expect(accountOf(kernel).getState().organizationError).toBeNull();
 	});
 });
 
@@ -1075,13 +979,10 @@ describe("the terms of service", () => {
 		expect(JSON.stringify(saved)).not.toContain("ada@example.com");
 	});
 
-	it("adopts kilo.account's acceptance before origin's, without reporting a new acceptance", async () => {
+	it("adopts kilo.account's acceptance without reporting a new acceptance", async () => {
 		const account = { version: KILO_TERMS_VERSION, acceptedAt: 42, linkedAccounts: ["old"] };
-		const origin = vi.fn(() =>
-			JSON.stringify({ version: KILO_TERMS_VERSION, acceptedAt: 7, linkedAccounts: [] }),
-		);
 		const { kernel, tracked, storage } = await boot({
-			predecessorTerms: [() => JSON.stringify({ ...account, importedFromOrigin: true }), origin],
+			predecessorTerms: [() => JSON.stringify(account)],
 		});
 
 		expect(termsOf(kernel).getState()).toEqual({
@@ -1089,7 +990,6 @@ describe("the terms of service", () => {
 			accepted: true,
 			acceptedAt: 42,
 		});
-		expect(origin).not.toHaveBeenCalled();
 		expect(termsKv(storage).snapshot()).toEqual({ ...account, adoptedPredecessors: true });
 		expect(kernel.kernelSdk.context.get(TERMS_ACCEPTED_KEY)).toBe(true);
 		await termsOf(kernel).methods.accept({ version: KILO_TERMS_VERSION });
@@ -1100,16 +1000,7 @@ describe("the terms of service", () => {
 		expect(termsOf(second.kernel).getState().acceptedAt).toBe(42);
 	});
 
-	it("falls back to origin's acceptance when kilo.account saved none", async () => {
-		const origin = { version: KILO_TERMS_VERSION, acceptedAt: 7, linkedAccounts: [] };
-		const { kernel } = await boot({
-			predecessorTerms: [() => null, () => "not json", () => JSON.stringify(origin)],
-		});
-
-		expect(termsOf(kernel).getState().acceptedAt).toBe(7);
-	});
-
-	it("keeps an acceptance made here over an earlier one", async () => {
+	it("keeps an acceptance made here over kilo.account's", async () => {
 		const storage = createMemoryStorage();
 		termsKv(storage).set({ version: KILO_TERMS_VERSION, acceptedAt: 1, linkedAccounts: [] });
 		const earlier = { version: KILO_TERMS_VERSION, acceptedAt: 42, linkedAccounts: [] };
@@ -1118,25 +1009,7 @@ describe("the terms of service", () => {
 		expect(termsOf(kernel).getState().acceptedAt).toBe(1);
 	});
 
-	it("doesn't link an account kilo.account or origin already linked", async () => {
-		// Origin keyed accounts by `userId || email.toLowerCase()`; its session never carried a userId.
-		const earlierKey = createHash("sha256").update("kilo-terms:ada@example.com").digest("hex");
-		const earlier = { version: KILO_TERMS_VERSION, acceptedAt: 42, linkedAccounts: [earlierKey] };
-		const account = new FakeKiloAccount();
-		account.authenticated = true;
-		const { kernel, tracked } = await boot({
-			account,
-			predecessorTerms: [() => JSON.stringify(earlier)],
-		});
-
-		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
-		await accountOf(kernel).methods.refresh(undefined);
-
-		expect(termsOf(kernel).getState().accepted).toBe(true);
-		expect(events(tracked)).not.toContain("kilo.core/terms-linked");
-	});
-
-	it("tries the earlier acceptance again next launch when it can't be read", async () => {
+	it("tries the kilo.account acceptance again next launch when it can't be read", async () => {
 		const storage = createMemoryStorage();
 		const first = await boot({
 			storage,
@@ -1153,6 +1026,26 @@ describe("the terms of service", () => {
 
 		expect(termsOf(second.kernel).getState().accepted).toBe(true);
 	});
+
+	it("doesn't report an acceptance for an account it already linked", async () => {
+		const storage = createMemoryStorage();
+		const earlierKey = createHash("sha256").update("kilo-terms:ada@example.com").digest("hex");
+		termsKv(storage).set({
+			version: KILO_TERMS_VERSION,
+			acceptedAt: 42,
+			linkedAccounts: [earlierKey],
+		});
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		const { kernel, tracked } = await boot({ account, storage });
+
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+		await accountOf(kernel).methods.refresh(undefined);
+
+		expect(termsOf(kernel).getState().accepted).toBe(true);
+		expect(events(tracked)).not.toContain("kilo.core/terms-linked");
+	});
+
 	it("handles KiloServer already in error state when activateAccount runs", async () => {
 		const { kernel } = await boot({
 			serverFirst: true,

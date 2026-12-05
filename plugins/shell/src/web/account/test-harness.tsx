@@ -59,9 +59,7 @@ export const SIGNED_OUT: AccountState = {
 	profileError: null,
 	signInExpired: false,
 	deviceSignIn: { status: "idle" },
-	organizationError: null,
 	refreshing: false,
-	switchingOrganization: false,
 	signOutError: null,
 };
 
@@ -74,7 +72,6 @@ function fakeCore(initial: AccountState, termsAccepted: boolean, acceptFails: bo
 		cancelSignIn: vi.fn(),
 		signOut: vi.fn(),
 		refresh: vi.fn(),
-		setOrganization: vi.fn(),
 	};
 	const accept = vi.fn();
 	let setAccount: (state: AccountState) => void = () => {};

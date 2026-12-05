@@ -46,10 +46,8 @@ export function productionAccountOptions(sdk: PluginSdk): AccountOptions {
 			: createKiloAccountClient,
 		termsStorage: termsStorage(sdk),
 		predecessorTerms: [
-			// kilo.account's kv namespace `terms`.
+			// kilo.account's kv namespace `terms`, which earlier Desktop releases used.
 			() => readIfPresent(path.join(plugins, "kilo.account", "terms.json")),
-			// Origin's kilo-ui, which kilo.account itself adopted from.
-			() => readIfPresent(path.join(plugins, "kilo-ui", "terms-acceptance.json")),
 		],
 	};
 }

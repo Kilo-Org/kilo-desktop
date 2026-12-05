@@ -327,7 +327,8 @@ export class FakeKiloServer {
 			await this.commandsGate;
 			return json(this.commands);
 		}
-		if (url.pathname === "/kilo/auth-status") return json({ authenticated: false });
+		if (url.pathname === "/kilo/auth-status")
+			return json({ authenticated: false, uts: { state: "signed_out" } });
 		if (url.pathname === "/project/current") {
 			return json({
 				id: "project",

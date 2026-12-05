@@ -285,31 +285,35 @@ export class ServiceSupervisor {
 		this.#setStatus(run, "stopping");
 		run.controller?.abort();
 		run.controller = undefined;
-		const stopping = (async () => {
-			if (wasRunning && run.implementation.stop) {
-				let timer: ReturnType<typeof setTimeout> | undefined;
-				try {
-					await Promise.race([
-						Promise.resolve().then(() => run.implementation.stop!()),
-						new Promise<void>((resolve) => {
-							timer = setTimeout(() => {
-								this.#options.logger.warn(
-									`Service "${run.key}" did not stop within ${run.metadata.stopTimeoutMs} ms.`,
-								);
-								resolve();
-							}, run.metadata.stopTimeoutMs);
-						}),
-					]);
-				} catch (error) {
-					this.#options.logger.error(`Service "${run.key}" failed to stop cleanly`, error);
-				} finally {
-					if (timer !== undefined) clearTimeout(timer);
-				}
-			}
+		if (!wasRunning || !run.implementation.stop) {
 			this.#setStatus(run, "stopped");
-			run.stopping = undefined;
 			// Its plugin may have bound it again while it was stopping, which `#reconcile` skipped.
 			this.#reconcile();
+			return Promise.resolve();
+		}
+		const stopping = (async () => {
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			try {
+				await Promise.race([
+					Promise.resolve().then(() => run.implementation.stop!()),
+					new Promise<void>((resolve) => {
+						timer = setTimeout(() => {
+							this.#options.logger.warn(
+								`Service "${run.key}" did not stop within ${run.metadata.stopTimeoutMs} ms.`,
+							);
+							resolve();
+						}, run.metadata.stopTimeoutMs);
+					}),
+				]);
+			} catch (error) {
+				this.#options.logger.error(`Service "${run.key}" failed to stop cleanly`, error);
+			} finally {
+				if (timer !== undefined) clearTimeout(timer);
+				this.#setStatus(run, "stopped");
+				run.stopping = undefined;
+				// Its plugin may have bound it again while it was stopping, which `#reconcile` skipped.
+				this.#reconcile();
+			}
 		})();
 		run.stopping = stopping;
 		return stopping;

@@ -173,28 +173,8 @@ unknown on an installed owner is an error.
 ## Lifecycle
 
 Each plugin has up to two entries: `main` (Electron main, one instance) and
-`web` (every window, including pop-outs). Both use `definePlugin`:
-
-```mermaid
-flowchart TB
-  subgraph Main["Main process (one instance per app)"]
-    direction TB
-    M1["1. register(sdk)<br/>Fast wiring before window opens:<br/>provide domain objects, bind contributions, register commands.<br/>No slow I/O; login-shell PATH not ready yet."]
-    M2["2. start(sdk) — optional, non-blocking<br/>Runs after register() and environmentReady settle.<br/>Safe for slow I/O, watchers, local HTTP servers, disk sync, network."]
-    M3["3. stop() — optional, awaited (3 s cap)<br/>Runs on quit or when-flag off, in reverse dependency order.<br/>Other plugins' domain objects are still alive.<br/>Close servers/watchers, flush telemetry, close SDK clients."]
-    M4["4. Kernel auto-disposal (no plugin hook)<br/>Withdraws domain objects, contributions, commands,<br/>and runs synchronous onDispose() cleanups."]
-    M1 --> M2 --> M3 --> M4
-  end
-
-  subgraph Web["Renderer / Window process (one instance per window)"]
-    direction TB
-    W1["1. register(sdk)<br/>Bind React slots/panes, renderer domain objects,<br/>window commands, DOM listeners."]
-    W2["2. Kernel auto-disposal (no plugin hook)<br/>Runs when window closes or when-flag turns off.<br/>Removes bindings & runs synchronous onDispose() cleanups."]
-    W1 --> W2
-  end
-
-  M1 -. "window opens & hydrates" .-> W1
-```
+`web` (every window, including pop-outs). Both use `definePlugin` (see the
+[lifecycle diagram in `docs/plugin-architecture.md`](../plugin-architecture.md#lifecycle)):
 
 ```ts
 import { definePlugin, mainHost } from "@kilo-desktop/kernel";

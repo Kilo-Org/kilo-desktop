@@ -67,8 +67,6 @@ export interface KernelOptions {
 	readonly isDisabled?: (pluginId: string) => boolean;
 	/** Runs before a plugin's `deactivate` (main: stops its services and runs `stop()`). */
 	readonly beforeDeactivate?: (pluginId: string) => void | Promise<void>;
-	/** True once the host kernel is shutting down; prevents new `when`-driven activations. */
-	readonly isStopping?: () => boolean;
 	/** Builds the host services injected into one plugin's sdk. */
 	readonly hostServices?: (
 		pluginId: string,
@@ -392,12 +390,14 @@ export function createKernel(options: KernelOptions): Kernel {
 		await activatePlugin(plugin);
 	};
 
+	let deactivating = false;
+
 	/** Brings a plugin behind a `when` in line with it; calls are serialised through `followWhen`. */
 	const reconcile = async (plugin: DiscoveredPlugin): Promise<void> => {
 		const pluginId = plugin.manifest.id;
 		const state = states.get(pluginId);
 		if (whenHolds(plugin)) {
-			if (state === "inactive" && !options.isStopping?.()) await startGated(plugin);
+			if (state === "inactive" && !deactivating) await startGated(plugin);
 		} else if (state === "active") {
 			await deactivatePlugin(pluginId, "inactive");
 		}
@@ -406,13 +406,14 @@ export function createKernel(options: KernelOptions): Kernel {
 	let reconciling: Promise<void> = Promise.resolve();
 	let stopFollowing: (() => void) | undefined;
 	const stopTransitions = async (): Promise<void> => {
+		deactivating = true;
 		stopFollowing?.();
 		stopFollowing = undefined;
 		await activating;
 		await reconciling;
 	};
 	const followWhen = (plugins: readonly DiscoveredPlugin[]) => {
-		if (options.isStopping?.()) return;
+		if (deactivating) return;
 		// Stops in reverse activation order, so a plugin stops before those it uses, as at quit.
 		const stopping = plugins.filter((plugin) => !whenHolds(plugin)).reverse();
 		const starting = plugins.filter((plugin) => whenHolds(plugin));
@@ -450,7 +451,7 @@ export function createKernel(options: KernelOptions): Kernel {
 		activate() {
 			const run = (async () => {
 				await hydrate();
-				if (options.skipActivation?.() || options.isStopping?.()) return;
+				if (options.skipActivation?.() || deactivating) return;
 				for (const plugin of discovery.plugins) {
 					if (options.isDisabled?.(plugin.manifest.id)) setState(plugin.manifest.id, "disabled");
 				}
@@ -463,7 +464,7 @@ export function createKernel(options: KernelOptions): Kernel {
 					}
 				}
 				for (const plugin of discovery.plugins) {
-					if (options.isStopping?.()) return;
+					if (deactivating) return;
 					if (plugin.status !== "resolved" || states.get(plugin.manifest.id) !== "resolved")
 						continue;
 					// Plugins activate one at a time in dependency order so each sees its dependencies active.
@@ -472,7 +473,7 @@ export function createKernel(options: KernelOptions): Kernel {
 					else if (whenHolds(plugin)) await startGated(plugin);
 					else setState(plugin.manifest.id, "inactive");
 				}
-				if (gated.length === 0 || options.isStopping?.()) return;
+				if (gated.length === 0 || deactivating) return;
 				stopFollowing = contextKeys.subscribe((changed) => {
 					followWhen(
 						gated.filter((plugin) =>

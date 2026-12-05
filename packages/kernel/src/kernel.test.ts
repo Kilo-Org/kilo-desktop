@@ -457,6 +457,37 @@ describe("createKernel — plugins behind a `when`", () => {
 			expect.objectContaining({ pluginId: "acme.beta", severity: "error" }),
 		);
 	});
+
+	it("does not leak when-subscriptions or activate later plugins if deactivate() runs mid-activate()", async () => {
+		let finishHost = () => {};
+		const hostDone = new Promise<void>((resolve) => {
+			finishHost = resolve;
+		});
+		const betaRegister = vi.fn();
+		const flags = flagsPlugin({ beta: false });
+		const kernel = createKernel({
+			process: "renderer",
+			windowId: "w1",
+			registrations: [
+				flags.registration,
+				hostPlugin(() => hostDone),
+				gatedPlugin({ activate: betaRegister }),
+			],
+		});
+
+		const activating = kernel.activate();
+		await vi.waitFor(() => expect(kernel.pluginState("acme.host")).toBe("activating"));
+
+		const deactivating = kernel.deactivate();
+		finishHost();
+		await Promise.all([activating, deactivating]);
+
+		kernel.contextKeys.set("acme.flags", "acme.flags/flag:beta", true);
+		await kernel.flush();
+
+		expect(betaRegister).not.toHaveBeenCalled();
+		expect(kernel.pluginState("acme.beta")).toBe("resolved");
+	});
 });
 
 describe("createKernel — window hydration", () => {

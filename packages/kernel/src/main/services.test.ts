@@ -513,4 +513,33 @@ describe("service supervision — stopping", () => {
 		await expect(stopping).resolves.toBeUndefined();
 		expect(statusOf(kernel, "acme.svc/svc")?.status).toBe("stopped");
 	});
+
+	it("still stops a service without a stop() hook after it has been restarted once", async () => {
+		const signals: AbortSignal[] = [];
+		const kernel = createMainKernel({
+			host: host(),
+			registrations: [
+				servicePlugin(
+					"acme.svc",
+					{ title: "Signal-only", kind: "daemon" },
+					{ start: ({ signal }) => void signals.push(signal) },
+				),
+			],
+		});
+		await kernel.start();
+		await kernel.windowShown();
+		expect(signals).toHaveLength(1);
+
+		await kernel.kernelSdk.domainObjects
+			.get(KernelServices)!
+			.methods.restart({ key: "acme.svc/svc" });
+		expect(signals).toHaveLength(2);
+		expect(signals[0]!.aborted).toBe(true);
+		expect(signals[1]!.aborted).toBe(false);
+
+		await kernel.stop();
+
+		expect(signals[1]!.aborted).toBe(true);
+		expect(statusOf(kernel, "acme.svc/svc")?.status).toBe("stopped");
+	});
 });

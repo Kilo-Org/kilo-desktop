@@ -76,12 +76,7 @@ export interface MainKernelHost {
 
 export interface MainKernelOptions extends Omit<
 	KernelOptions,
-	| "process"
-	| "windowId"
-	| "kernelDefinitions"
-	| "kernelContextKeys"
-	| "beforeDeactivate"
-	| "isStopping"
+	"process" | "windowId" | "kernelDefinitions" | "kernelContextKeys" | "beforeDeactivate"
 > {
 	readonly host: MainKernelHost;
 }
@@ -160,7 +155,6 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 			await services.stopPlugin(pluginId);
 			await pluginLifecycle.stopPlugin(pluginId);
 		},
-		isStopping: () => stopping,
 		process: "main",
 		kernelDefinitions: KERNEL_DEFINITIONS,
 		kernelContextKeys: KERNEL_CONTEXT_KEYS,
@@ -291,13 +285,14 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 			if (stopPromise) return stopPromise;
 			stopping = true;
 			pluginLifecycle.markStopping();
+			const prepared = core.prepareDeactivate();
 			setPhase("stopping");
 			stopPromise = (async () => {
 				let timer: ReturnType<typeof setTimeout> | undefined;
 				let timedOut = false;
 				await Promise.race([
 					(async () => {
-						await core.prepareDeactivate();
+						await prepared;
 						if (timedOut) return;
 						await services.stopAll();
 						if (timedOut) return;

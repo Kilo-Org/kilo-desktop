@@ -270,7 +270,7 @@ flowchart TB
     direction TB
     M1["1. register(sdk)<br/>Fast wiring before window opens:<br/>provide domain objects, bind contributions, register commands.<br/>No slow I/O; login-shell PATH not ready yet."]
     M2["2. start(sdk) — optional, non-blocking<br/>Runs after register() and environmentReady settle.<br/>Safe for slow I/O, watchers, local HTTP servers, disk sync, network."]
-    M3["3. stop() — optional, awaited (3 s cap)<br/>Runs on quit or when-flag off, in reverse dependency order.<br/>Other plugins' domain objects are still alive.<br/>Close servers/watchers, flush telemetry, close SDK clients."]
+    M3["3. stop() — optional, awaited (3 s per-plugin timeout)<br/>Runs on quit or when-flag off, in reverse dependency order.<br/>Other plugins' domain objects are still alive.<br/>Close servers/watchers, drain work, close SDK clients."]
     M4["4. Kernel auto-disposal (no plugin hook)<br/>Withdraws domain objects, contributions, commands,<br/>and runs synchronous onDispose() cleanups."]
     M1 --> M2 --> M3 --> M4
   end

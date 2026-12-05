@@ -310,6 +310,7 @@ export interface BootOptions {
 	readonly options?: Partial<WorkSessionsMainOptions>;
 	readonly logger?: KernelLogger;
 	readonly host?: Partial<MainKernelHost>;
+	readonly environmentReady?: Promise<unknown>;
 	readonly createId?: () => string;
 	readonly createPaneId?: () => string;
 	readonly now?: () => number;
@@ -342,7 +343,9 @@ export async function bootWorkSessions(options: BootOptions = {}) {
 		hostServices: () => ({ storage }),
 		...(options.logger ? { logger: options.logger } : {}),
 	});
-	await kernel.start();
+	await kernel.start(
+		options.environmentReady ? { environmentReady: options.environmentReady } : undefined,
+	);
 	const get = kernel.kernelSdk.domainObjects;
 	const workSessions = get.get(WorkSessions)!;
 	const panes = get.get(Panes)!;

@@ -333,17 +333,6 @@
 					"height": 760
 				}
 			],
-			"kernel/service": [
-				{
-					"id": "file-watcher",
-					"title": "Workspace file watcher",
-					"kind": "daemon",
-					"startOn": "window-shown",
-					"restart": {
-						"policy": "never"
-					}
-				}
-			],
 			"kernel/command": [
 				{
 					"id": "new-work-session",

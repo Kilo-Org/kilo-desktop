@@ -1,6 +1,10 @@
 import { definePlugin, type PluginEntry, type PluginSdk } from "@kilo-desktop/kernel";
 
-import { activateFileWatcher, type FileWatcherOptions } from "./file-watcher";
+import {
+	activateFileWatcher,
+	type FileWatcherLifecycle,
+	type FileWatcherOptions,
+} from "./file-watcher";
 import { activateKeybindings } from "./keybindings";
 import { activateLayoutPresets, type LayoutPresetsOptions } from "./layout-presets";
 import { activatePanes, type PanesOptions } from "./panes";
@@ -25,15 +29,24 @@ export interface WorkSessionsMainOptions {
  * before panes, which drop a deleted work session's panes.
  */
 export function createWorkSessionsMainEntry(options: WorkSessionsMainOptions): PluginEntry {
+	let fileWatcher: FileWatcherLifecycle | undefined;
 	return definePlugin({
 		async register(sdk) {
 			await activateStorage(sdk);
 			await activateKeybindings(sdk);
 			activateWorkspaces(sdk, options.workspaces?.(sdk));
-			activateFileWatcher(sdk, options.fileWatcher(sdk));
+			fileWatcher = activateFileWatcher(sdk, options.fileWatcher(sdk));
 			await activateLayoutPresets(sdk, options.layoutPresets?.(sdk));
 			activateWorkSessions(sdk, options.workSessions?.(sdk));
 			activatePanes(sdk, options.panes?.(sdk));
+		},
+		async start() {
+			await fileWatcher?.start();
+		},
+		async stop() {
+			const current = fileWatcher;
+			fileWatcher = undefined;
+			await current?.stop();
 		},
 	});
 }

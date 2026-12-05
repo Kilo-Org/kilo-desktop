@@ -21,6 +21,7 @@ interface Run {
 	controller: AbortController | undefined;
 	timer: ReturnType<typeof setTimeout> | undefined;
 	attempt: Promise<void> | undefined;
+	stopping: Promise<void> | undefined;
 }
 
 type RecordPatch = {
@@ -214,6 +215,7 @@ export class ServiceSupervisor {
 			controller: undefined,
 			timer: undefined,
 			attempt: undefined,
+			stopping: undefined,
 		};
 		this.#runs.set(run.key, run);
 		this.#publish(run);
@@ -272,39 +274,45 @@ export class ServiceSupervisor {
 		this.#setStatus(run, "failed", { error: message, detail });
 	}
 
-	async #stop(run: Run): Promise<void> {
+	#stop(run: Run): Promise<void> {
+		if (run.stopping) return run.stopping;
 		if (run.timer !== undefined) {
 			clearTimeout(run.timer);
 			run.timer = undefined;
 		}
 		const wasRunning = run.status === "starting" || run.status === "ready";
-		if (!RUNNING.has(run.status)) return;
+		if (!RUNNING.has(run.status)) return Promise.resolve();
 		this.#setStatus(run, "stopping");
 		run.controller?.abort();
 		run.controller = undefined;
-		if (wasRunning && run.implementation.stop) {
-			let timer: ReturnType<typeof setTimeout> | undefined;
-			try {
-				await Promise.race([
-					Promise.resolve().then(() => run.implementation.stop!()),
-					new Promise<void>((resolve) => {
-						timer = setTimeout(() => {
-							this.#options.logger.warn(
-								`Service "${run.key}" did not stop within ${run.metadata.stopTimeoutMs} ms.`,
-							);
-							resolve();
-						}, run.metadata.stopTimeoutMs);
-					}),
-				]);
-			} catch (error) {
-				this.#options.logger.error(`Service "${run.key}" failed to stop cleanly`, error);
-			} finally {
-				if (timer !== undefined) clearTimeout(timer);
+		const stopping = (async () => {
+			if (wasRunning && run.implementation.stop) {
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				try {
+					await Promise.race([
+						Promise.resolve().then(() => run.implementation.stop!()),
+						new Promise<void>((resolve) => {
+							timer = setTimeout(() => {
+								this.#options.logger.warn(
+									`Service "${run.key}" did not stop within ${run.metadata.stopTimeoutMs} ms.`,
+								);
+								resolve();
+							}, run.metadata.stopTimeoutMs);
+						}),
+					]);
+				} catch (error) {
+					this.#options.logger.error(`Service "${run.key}" failed to stop cleanly`, error);
+				} finally {
+					if (timer !== undefined) clearTimeout(timer);
+				}
 			}
-		}
-		this.#setStatus(run, "stopped");
-		// Its plugin may have bound it again while it was stopping, which `#reconcile` skipped.
-		this.#reconcile();
+			this.#setStatus(run, "stopped");
+			run.stopping = undefined;
+			// Its plugin may have bound it again while it was stopping, which `#reconcile` skipped.
+			this.#reconcile();
+		})();
+		run.stopping = stopping;
+		return stopping;
 	}
 
 	#track(promise: Promise<unknown>): void {

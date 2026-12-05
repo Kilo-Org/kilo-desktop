@@ -40,6 +40,7 @@ export class PluginLifecycle {
 	readonly #entries: ReadonlyMap<string, PluginEntry>;
 	readonly #started = new Set<string>();
 	readonly #stops = new Map<string, Promise<void>>();
+	readonly #cancelTimers = new Set<() => void>();
 	#phase: Phase = "booting";
 	#stopTimedOut = false;
 
@@ -80,6 +81,8 @@ export class PluginLifecycle {
 	/** Halts starting further plugin `stop()` hooks once the overall shutdown cap has elapsed. */
 	markStopTimedOut(): void {
 		this.#stopTimedOut = true;
+		for (const cancel of [...this.#cancelTimers]) cancel();
+		this.#cancelTimers.clear();
 	}
 
 	/**
@@ -98,11 +101,19 @@ export class PluginLifecycle {
 
 		const stopping = (async () => {
 			let timer: ReturnType<typeof setTimeout> | undefined;
+			let cancelTimer: (() => void) | undefined;
 			try {
 				await Promise.race([
 					Promise.resolve().then(() => entry.stop!()),
 					new Promise<void>((resolve) => {
+						cancelTimer = () => {
+							if (timer !== undefined) clearTimeout(timer);
+							timer = undefined;
+							resolve();
+						};
+						this.#cancelTimers.add(cancelTimer);
 						timer = setTimeout(() => {
+							timer = undefined;
 							this.#logger.warn(
 								`Plugin "${pluginId}" did not stop within ${this.#stopTimeoutMs} ms.`,
 							);
@@ -113,6 +124,7 @@ export class PluginLifecycle {
 			} catch (error) {
 				this.#logger.error(`Plugin "${pluginId}" failed to stop cleanly`, error);
 			} finally {
+				if (cancelTimer !== undefined) this.#cancelTimers.delete(cancelTimer);
 				if (timer !== undefined) clearTimeout(timer);
 			}
 		})();

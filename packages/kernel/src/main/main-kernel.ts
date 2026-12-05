@@ -297,6 +297,8 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 				let timedOut = false;
 				await Promise.race([
 					(async () => {
+						await core.prepareDeactivate();
+						if (timedOut) return;
 						await services.stopAll();
 						if (timedOut) return;
 						await pluginLifecycle.stopAll();

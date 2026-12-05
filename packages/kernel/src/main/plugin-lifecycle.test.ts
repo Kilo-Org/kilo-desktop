@@ -466,7 +466,9 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 		expect(stoppedAtCap.length).toBeGreaterThan(0);
 		expect(stoppedAtCap.length).toBeLessThan(5);
 
-		// Advancing timers further must not kick off remaining plugins' stop() hooks.
+		// Advancing timers further must not kick off remaining plugins' stop() hooks,
+		// and no per-plugin stop timer should remain scheduled past the stop cap.
+		expect(vi.getTimerCount()).toBe(0);
 		await vi.advanceTimersByTimeAsync(DEFAULT_PLUGIN_STOP_TIMEOUT_MS * 2);
 		expect(stopped).toEqual(stoppedAtCap);
 	});
@@ -686,5 +688,155 @@ describe("plugin lifecycle — when-gated plugins", () => {
 
 		expect(activate).not.toHaveBeenCalled();
 		expect(start).not.toHaveBeenCalled();
+	});
+
+	it("drains an in-flight when-gated activation before stopping plugins in reverse dependency order", async () => {
+		const finishActivate = deferred();
+		const order: string[] = [];
+		const CoreStore = defineDomainObject({
+			id: "acme.core/store",
+			home: "main",
+			state: z.object({}),
+		});
+		const flags = flagsPlugin({ beta: false });
+		const kernel = boot([
+			flags.registration,
+			testPlugin("acme.core", {
+				manifest: { domainObjects: [{ id: "store", home: "main" }] },
+				definitions: { domainObjects: [CoreStore] },
+				entry: {
+					activate: () => {},
+					stop: () => void order.push("stop:core"),
+				},
+			}),
+			testPlugin("acme.beta", {
+				manifest: {
+					when: { all: ["acme.flags/flag:beta"] },
+					requires: { "acme.core/store": "required" },
+				},
+				entry: {
+					activate: () => finishActivate.promise,
+					start: () => void order.push("start:beta"),
+					stop: () => void order.push("stop:beta"),
+				},
+			}),
+		]);
+
+		await kernel.start();
+		flags.set("beta", true);
+		await vi.waitFor(() => expect(kernel.pluginState("acme.beta")).toBe("activating"));
+
+		const stopping = kernel.stop();
+		finishActivate.resolve();
+		await stopping;
+
+		expect(order).toEqual(["stop:beta", "stop:core"]);
+	});
+
+	it("waits for an in-flight when-gated service stop before running plugin stop() hooks", async () => {
+		const finishServiceStop = deferred();
+		const order: string[] = [];
+		const CoreStore = defineDomainObject({
+			id: "acme.core/store",
+			home: "main",
+			state: z.object({}),
+		});
+		const flags = flagsPlugin({ beta: true });
+		const kernel = boot([
+			flags.registration,
+			testPlugin("acme.core", {
+				manifest: { domainObjects: [{ id: "store", home: "main" }] },
+				definitions: { domainObjects: [CoreStore] },
+				entry: {
+					activate: () => {},
+					stop: () => void order.push("stop:core"),
+				},
+			}),
+			testPlugin("acme.beta", {
+				manifest: {
+					when: { all: ["acme.flags/flag:beta"] },
+					requires: { "acme.core/store": "required" },
+					contributes: {
+						extensions: {
+							"kernel/service": [
+								{ id: "svc", title: "Svc", kind: "daemon", startOn: "activation" },
+							],
+						},
+					},
+				},
+				entry: {
+					activate: (sdk) => {
+						sdk.extensions.implement(KernelService, "svc", {
+							start: () => {},
+							stop: async () => {
+								order.push("service:stop:begin");
+								await finishServiceStop.promise;
+								order.push("service:stop:end");
+							},
+						});
+					},
+					stop: () => void order.push("stop:beta"),
+				},
+			}),
+		]);
+
+		await kernel.start();
+		await kernel.services.settled();
+
+		flags.set("beta", false);
+		await vi.waitFor(() => expect(order).toEqual(["service:stop:begin"]));
+
+		const stopping = kernel.stop();
+		// Give stop() a chance to proceed if it failed to wait for the in-flight service stop.
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(order).toEqual(["service:stop:begin"]);
+
+		finishServiceStop.resolve();
+		await stopping;
+
+		expect(order).toEqual(["service:stop:begin", "service:stop:end", "stop:beta", "stop:core"]);
+	});
+
+	it("halts remaining activations and cleans up cleanly when kernel.stop() is called mid-activate()", async () => {
+		const finishFirst = deferred();
+		const secondActivate = vi.fn();
+		const order: string[] = [];
+		const kernel = boot([
+			testPlugin("acme.first", {
+				entry: {
+					activate: async () => {
+						order.push("activate:first:begin");
+						await finishFirst.promise;
+						order.push("activate:first:end");
+					},
+					start: () => void order.push("start:first"),
+					stop: () => void order.push("stop:first"),
+					deactivate: () => void order.push("deactivate:first"),
+				},
+			}),
+			testPlugin("acme.second", {
+				entry: {
+					activate: secondActivate,
+				},
+			}),
+		]);
+
+		const starting = kernel.start();
+		await vi.waitFor(() => expect(kernel.pluginState("acme.first")).toBe("activating"));
+
+		const stopping = kernel.stop();
+		finishFirst.resolve();
+		await Promise.all([starting, stopping]);
+
+		expect(secondActivate).not.toHaveBeenCalled();
+		expect(order).toEqual([
+			"activate:first:begin",
+			"activate:first:end",
+			"stop:first",
+			"deactivate:first",
+		]);
+		expect(kernel.pluginState("acme.first")).toBe("resolved");
+		expect(kernel.pluginState("acme.second")).toBe("resolved");
 	});
 });

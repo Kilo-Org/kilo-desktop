@@ -618,6 +618,23 @@ describe("KiloServerManager", () => {
 		manager.dispose();
 	});
 
+	it("advertises the managed account wire and never forwards an inherited account selector", async () => {
+		const { manager, spawn } = createHarness({
+			environment: {
+				PATH: "/bin",
+				KILO_CLI_TOKEN_ISSUER: "uts",
+				kilo_cli_token_issuer: "legacy",
+			},
+		});
+		onTestFinished(() => manager.dispose());
+		await manager.ensureRunning();
+		const environment = spawn.mock.calls[0]![2].env;
+
+		expect(environment.KILO_CLI_MANAGED_ACCOUNT_WIRE).toBe("1");
+		expect(environment.KILO_CLI_TOKEN_ISSUER).toBeUndefined();
+		expect(environment.kilo_cli_token_issuer).toBeUndefined();
+	});
+
 	it("rejects a foreign server that does not accept the per-launch credentials", async () => {
 		const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 		const { manager, statuses } = createHarness({

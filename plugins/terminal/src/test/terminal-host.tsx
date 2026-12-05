@@ -75,7 +75,7 @@ export async function renderTerminalHost(
 	let theme!: DomainObjectProvider<typeof Theme>;
 
 	const terminalMain: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			sdk.domainObjects.provide(Terminals, () => ({
 				initialState: {},
 				methods: { list: () => [], read: () => null, close: () => undefined },
@@ -84,7 +84,7 @@ export async function renderTerminalHost(
 		},
 	});
 	const workSessionsMain: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, () => ({
 				initialState: { byWorkSession: {} },
 				methods: {
@@ -109,14 +109,14 @@ export async function renderTerminalHost(
 		},
 	});
 	const shellWeb: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			if (!options.withoutTheme) {
 				theme = sdk.domainObjects.provide(Theme, () => ({ initialState: DARK_THEME, methods: {} }));
 			}
 		},
 	});
 	const workSessionsWeb: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			const activeWorkSessionId =
 				options.activeWorkSessionId === undefined ? "wses_1" : options.activeWorkSessionId;
 			sdk.domainObjects.provide(WorkSessionsWindow, () => ({

@@ -24,7 +24,7 @@ function commandPlugin(
 ) {
 	return testPlugin(id, {
 		manifest: { contributes: { extensions: { "kernel/command": commands } }, ...manifest },
-		entry: { activate },
+		entry: { register: activate },
 	});
 }
 

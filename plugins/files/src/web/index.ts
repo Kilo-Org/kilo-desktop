@@ -50,7 +50,7 @@ function shareOpenDocuments(
  * files and folders. The window keeps one cache of kilo.files reads for them.
  */
 export const filesWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		const queries = createFilesQueryClient();
 		sdk.onDispose(() => queries.clear());
 		sdk.onDispose(refetchOnWindowFocus(queries));

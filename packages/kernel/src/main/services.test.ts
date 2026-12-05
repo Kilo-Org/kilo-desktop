@@ -26,7 +26,7 @@ function servicePlugin(
 			...extra.manifest,
 		},
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(KernelService, "svc", implementation);
 				extra.activate?.(sdk);
 			},
@@ -269,7 +269,7 @@ describe("service supervision — plugins behind a manifest `when`", () => {
 				testPlugin("acme.flags", {
 					manifest: { contextKeys: [{ id: "flag:*", scope: "global" }] },
 					entry: {
-						activate: (sdk) => {
+						register: (sdk) => {
 							flags = sdk;
 							sdk.context.set("flag:beta", true);
 						},

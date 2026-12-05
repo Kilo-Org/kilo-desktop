@@ -51,7 +51,7 @@ function flagsPlugin(initial: Record<string, boolean> = {}) {
 		registration: testPlugin("acme.flags", {
 			manifest: { contextKeys: [{ id: "flag:*", scope: "global" }] },
 			entry: {
-				activate: (flagsSdk) => {
+				register: (flagsSdk) => {
 					sdk = flagsSdk;
 					for (const [flag, on] of Object.entries(initial)) sdk.context.set(`flag:${flag}`, on);
 				},
@@ -77,7 +77,7 @@ describe("plugin lifecycle — start", () => {
 				manifest: { domainObjects: [{ id: "store", home: "main" }] },
 				definitions: { domainObjects: [CoreStore] },
 				entry: {
-					activate: (sdk) => {
+					register: (sdk) => {
 						events.push("activate:core");
 						sdk.domainObjects.provide(CoreStore, () => ({
 							initialState: { ready: true },
@@ -92,7 +92,7 @@ describe("plugin lifecycle — start", () => {
 			testPlugin("acme.feature", {
 				manifest: { requires: { "acme.core/store": "required" } },
 				entry: {
-					activate: () => void events.push("activate:feature"),
+					register: () => void events.push("activate:feature"),
 					start: (sdk) => {
 						const ready = sdk.domainObjects.get(CoreStore)?.getState().ready;
 						events.push(`start:feature:${sdk.pluginId}:${String(ready)}`);
@@ -117,7 +117,7 @@ describe("plugin lifecycle — start", () => {
 		const kernel = boot([
 			testPlugin("acme.slow", {
 				entry: {
-					activate: () => {},
+					register: () => {},
 					start: async () => {
 						events.push("slow:begin");
 						await slowStart.promise;
@@ -127,7 +127,7 @@ describe("plugin lifecycle — start", () => {
 			}),
 			testPlugin("acme.fast", {
 				entry: {
-					activate: () => {},
+					register: () => {},
 					start: () => void events.push("fast"),
 				},
 			}),
@@ -148,7 +148,7 @@ describe("plugin lifecycle — start", () => {
 		for (const outcome of ["resolve", "reject"] as const) {
 			const env = deferred();
 			const start = vi.fn();
-			const kernel = boot([testPlugin("acme.a", { entry: { activate: () => {}, start } })]);
+			const kernel = boot([testPlugin("acme.a", { entry: { register: () => {}, start } })]);
 
 			await kernel.start({ environmentReady: env.promise });
 			expect(start).not.toHaveBeenCalled();
@@ -172,7 +172,7 @@ describe("plugin lifecycle — start", () => {
 			testPlugin(id, {
 				manifest,
 				entry: {
-					activate: () => {
+					register: () => {
 						if (failActivate) throw new Error("boom");
 					},
 					start: () => void calls.push(`start:${id}`),
@@ -201,7 +201,7 @@ describe("plugin lifecycle — start", () => {
 		const safeKernel = boot(
 			[
 				testPlugin("acme.safe", {
-					entry: { activate: () => {}, start: safeStart, stop: safeStop },
+					entry: { register: () => {}, start: safeStart, stop: safeStop },
 				}),
 			],
 			fakeHost({ safeMode: true }),
@@ -218,7 +218,7 @@ describe("plugin lifecycle — start", () => {
 		const kernel = boot([
 			testPlugin("acme.sync-throw", {
 				entry: {
-					activate: () => {},
+					register: () => {},
 					start: () => {
 						throw new Error("sync boom");
 					},
@@ -226,14 +226,14 @@ describe("plugin lifecycle — start", () => {
 			}),
 			testPlugin("acme.async-throw", {
 				entry: {
-					activate: () => {},
+					register: () => {},
 					start: async () => {
 						throw new Error("async boom");
 					},
 				},
 			}),
 			testPlugin("acme.healthy", {
-				entry: { activate: () => {}, start: siblingStart },
+				entry: { register: () => {}, start: siblingStart },
 			}),
 		]);
 
@@ -274,7 +274,7 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 					},
 				},
 				entry: {
-					activate: (sdk) => {
+					register: (sdk) => {
 						sdk.extensions.implement(KernelService, "daemon", {
 							start: () => {},
 							stop: () => void order.push("service:stop"),
@@ -288,7 +288,6 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 							?.getState().alive;
 						order.push(`stop:feature:coreAlive=${String(alive)}`);
 					},
-					deactivate: () => void order.push("deactivate:feature"),
 				},
 			}),
 			testPlugin("acme.core", {
@@ -303,7 +302,7 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 				},
 				definitions: { domainObjects: [CoreStore] },
 				entry: {
-					activate: (sdk) => {
+					register: (sdk) => {
 						sdk.domainObjects.provide(CoreStore, () => ({
 							initialState: { alive: true },
 							methods: {},
@@ -318,7 +317,6 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 						sdk.onDispose(() => void order.push("dispose:core"));
 					},
 					stop: () => void order.push("stop:core"),
-					deactivate: () => void order.push("deactivate:core"),
 				},
 			}),
 		]);
@@ -333,16 +331,14 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 			"stop:core",
 			"flags:dispose",
 			"telemetry:flush",
-			"deactivate:feature",
 			"dispose:feature",
-			"deactivate:core",
 			"dispose:core",
 		]);
 	});
 
 	it("runs stop() on an active plugin that defines stop() without start()", async () => {
 		const stop = vi.fn();
-		const kernel = boot([testPlugin("acme.teardown", { entry: { activate: () => {}, stop } })]);
+		const kernel = boot([testPlugin("acme.teardown", { entry: { register: () => {}, stop } })]);
 
 		await kernel.start();
 		await kernel.stop();
@@ -362,15 +358,16 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 				manifest: { domainObjects: [{ id: "store", home: "main" }] },
 				definitions: { domainObjects: [CoreStore] },
 				entry: {
-					activate: () => {},
+					register: (sdk) => {
+						sdk.onDispose(() => void order.push("dispose:core"));
+					},
 					stop: () => void order.push("stop:core"),
-					deactivate: () => void order.push("deactivate:core"),
 				},
 			}),
 			testPlugin("acme.sync-bad", {
 				manifest: { requires: { "acme.core/store": "required" } },
 				entry: {
-					activate: () => {},
+					register: () => {},
 					stop: () => {
 						order.push("stop:sync-bad");
 						throw new Error("sync stop boom");
@@ -380,7 +377,7 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 			testPlugin("acme.async-bad", {
 				manifest: { requires: { "acme.core/store": "required" } },
 				entry: {
-					activate: () => {},
+					register: () => {},
 					stop: async () => {
 						order.push("stop:async-bad");
 						throw new Error("async stop boom");
@@ -392,7 +389,7 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 		await kernel.start();
 		await kernel.stop();
 
-		expect(order).toEqual(["stop:async-bad", "stop:sync-bad", "stop:core", "deactivate:core"]);
+		expect(order).toEqual(["stop:async-bad", "stop:sync-bad", "stop:core", "dispose:core"]);
 	});
 
 	it("bounds each plugin's stop() with DEFAULT_PLUGIN_STOP_TIMEOUT_MS so lower plugins still stop", async () => {
@@ -408,15 +405,16 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 				manifest: { domainObjects: [{ id: "store", home: "main" }] },
 				definitions: { domainObjects: [CoreStore] },
 				entry: {
-					activate: () => {},
+					register: (sdk) => {
+						sdk.onDispose(() => void order.push("dispose:core"));
+					},
 					stop: () => void order.push("stop:core"),
-					deactivate: () => void order.push("deactivate:core"),
 				},
 			}),
 			testPlugin("acme.hang", {
 				manifest: { requires: { "acme.core/store": "required" } },
 				entry: {
-					activate: () => {},
+					register: () => {},
 					stop: () => {
 						order.push("stop:hang");
 						return new Promise(() => {});
@@ -430,7 +428,7 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 		await vi.advanceTimersByTimeAsync(DEFAULT_PLUGIN_STOP_TIMEOUT_MS);
 		await stopping;
 
-		expect(order).toEqual(["stop:hang", "stop:core", "deactivate:core"]);
+		expect(order).toEqual(["stop:hang", "stop:core", "dispose:core"]);
 		expect(kernel.kernelSdk.domainObjects.get(KernelApp)!.getState().phase).toBe("stopped");
 	});
 
@@ -440,7 +438,7 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 		const hanging = (id: string) =>
 			testPlugin(id, {
 				entry: {
-					activate: () => {},
+					register: () => {},
 					stop: () => {
 						stopped.push(id);
 						return new Promise(() => {});
@@ -492,7 +490,7 @@ describe("plugin lifecycle — early stop and at-most-once stop()", () => {
 					},
 				},
 				entry: {
-					activate: (sdk) => {
+					register: (sdk) => {
 						sdk.extensions.implement(KernelService, "svc", { start: serviceStart });
 					},
 					start,
@@ -519,7 +517,7 @@ describe("plugin lifecycle — early stop and at-most-once stop()", () => {
 		const kernel = boot([
 			testPlugin("acme.pending", {
 				entry: {
-					activate: () => {},
+					register: () => {},
 					start: () => neverFinishes,
 					stop,
 				},
@@ -534,7 +532,7 @@ describe("plugin lifecycle — early stop and at-most-once stop()", () => {
 
 	it("calls stop() at most once per plugin even when kernel.stop() is called multiple times", async () => {
 		const stop = vi.fn();
-		const kernel = boot([testPlugin("acme.once", { entry: { activate: () => {}, stop } })]);
+		const kernel = boot([testPlugin("acme.once", { entry: { register: () => {}, stop } })]);
 
 		await kernel.start();
 		await Promise.all([kernel.stop(), kernel.stop()]);
@@ -552,7 +550,7 @@ describe("plugin lifecycle — when-gated plugins", () => {
 			flags.registration,
 			testPlugin("acme.beta", {
 				manifest: { when: { all: ["acme.flags/flag:beta"] } },
-				entry: { activate: () => {}, start },
+				entry: { register: () => {}, start },
 			}),
 		]);
 
@@ -574,7 +572,7 @@ describe("plugin lifecycle — when-gated plugins", () => {
 			flags.registration,
 			testPlugin("acme.beta", {
 				manifest: { when: { all: ["acme.flags/flag:beta"] } },
-				entry: { activate: () => {}, start },
+				entry: { register: () => {}, start },
 			}),
 		]);
 
@@ -605,7 +603,7 @@ describe("plugin lifecycle — when-gated plugins", () => {
 					},
 				},
 				entry: {
-					activate: (sdk) => {
+					register: (sdk) => {
 						order.push("activate");
 						sdk.extensions.implement(KernelService, "svc", {
 							start: () => {},
@@ -615,7 +613,6 @@ describe("plugin lifecycle — when-gated plugins", () => {
 					},
 					start: () => void order.push("start"),
 					stop: () => void order.push("stop"),
-					deactivate: () => void order.push("deactivate"),
 				},
 			}),
 		]);
@@ -627,7 +624,7 @@ describe("plugin lifecycle — when-gated plugins", () => {
 		flags.set("beta", false);
 		await kernel.flush();
 
-		expect(order).toEqual(["service:stop", "stop", "deactivate", "dispose"]);
+		expect(order).toEqual(["service:stop", "stop", "dispose"]);
 
 		order.length = 0;
 		flags.set("beta", true);
@@ -639,7 +636,7 @@ describe("plugin lifecycle — when-gated plugins", () => {
 		order.length = 0;
 		await kernel.stop();
 
-		expect(order).toEqual(["service:stop", "stop", "deactivate", "dispose"]);
+		expect(order).toEqual(["service:stop", "stop", "dispose"]);
 	});
 
 	it("awaits an in-flight when-gated stop() during kernel.stop() without invoking stop() a second time", async () => {
@@ -650,7 +647,7 @@ describe("plugin lifecycle — when-gated plugins", () => {
 			flags.registration,
 			testPlugin("acme.beta", {
 				manifest: { when: { all: ["acme.flags/flag:beta"] } },
-				entry: { activate: () => {}, stop },
+				entry: { register: () => {}, stop },
 			}),
 		]);
 
@@ -673,13 +670,13 @@ describe("plugin lifecycle — when-gated plugins", () => {
 			flags.registration,
 			testPlugin("acme.trigger", {
 				entry: {
-					activate: () => {},
+					register: () => {},
 					stop: () => flags.set("beta", true),
 				},
 			}),
 			testPlugin("acme.beta", {
 				manifest: { when: { all: ["acme.flags/flag:beta"] } },
-				entry: { activate, start },
+				entry: { register: activate, start },
 			}),
 		]);
 
@@ -705,7 +702,7 @@ describe("plugin lifecycle — when-gated plugins", () => {
 				manifest: { domainObjects: [{ id: "store", home: "main" }] },
 				definitions: { domainObjects: [CoreStore] },
 				entry: {
-					activate: () => {},
+					register: () => {},
 					stop: () => void order.push("stop:core"),
 				},
 			}),
@@ -715,7 +712,7 @@ describe("plugin lifecycle — when-gated plugins", () => {
 					requires: { "acme.core/store": "required" },
 				},
 				entry: {
-					activate: () => finishActivate.promise,
+					register: () => finishActivate.promise,
 					start: () => void order.push("start:beta"),
 					stop: () => void order.push("stop:beta"),
 				},
@@ -748,7 +745,7 @@ describe("plugin lifecycle — when-gated plugins", () => {
 				manifest: { domainObjects: [{ id: "store", home: "main" }] },
 				definitions: { domainObjects: [CoreStore] },
 				entry: {
-					activate: () => {},
+					register: () => {},
 					stop: () => void order.push("stop:core"),
 				},
 			}),
@@ -765,7 +762,7 @@ describe("plugin lifecycle — when-gated plugins", () => {
 					},
 				},
 				entry: {
-					activate: (sdk) => {
+					register: (sdk) => {
 						sdk.extensions.implement(KernelService, "svc", {
 							start: () => {},
 							stop: async () => {
@@ -805,19 +802,19 @@ describe("plugin lifecycle — when-gated plugins", () => {
 		const kernel = boot([
 			testPlugin("acme.first", {
 				entry: {
-					activate: async () => {
-						order.push("activate:first:begin");
+					register: async (sdk) => {
+						order.push("register:first:begin");
+						sdk.onDispose(() => void order.push("dispose:first"));
 						await finishFirst.promise;
-						order.push("activate:first:end");
+						order.push("register:first:end");
 					},
 					start: () => void order.push("start:first"),
 					stop: () => void order.push("stop:first"),
-					deactivate: () => void order.push("deactivate:first"),
 				},
 			}),
 			testPlugin("acme.second", {
 				entry: {
-					activate: secondActivate,
+					register: secondActivate,
 				},
 			}),
 		]);
@@ -831,10 +828,10 @@ describe("plugin lifecycle — when-gated plugins", () => {
 
 		expect(secondActivate).not.toHaveBeenCalled();
 		expect(order).toEqual([
-			"activate:first:begin",
-			"activate:first:end",
+			"register:first:begin",
+			"register:first:end",
 			"stop:first",
-			"deactivate:first",
+			"dispose:first",
 		]);
 		expect(kernel.pluginState("acme.first")).toBe("resolved");
 		expect(kernel.pluginState("acme.second")).toBe("resolved");

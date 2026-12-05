@@ -24,7 +24,7 @@ export interface PluginLifecycleOptions {
  *   settles, `markReady` becomes a no-op and `start(sdk)` never fires.
  * - `stop()` runs for every currently active (or deactivating) plugin that
  *   defines it — even if `start()` never ran or is still in flight — so plugins
- *   that initialize clients in `activate()` still flush cleanly on early quit.
+ *   that initialize clients in `register()` still flush cleanly on early quit.
  * - `stop()` runs at most once per activation: concurrent or repeated callers
  *   (`stopAll`, `beforeDeactivate`, duplicate `kernel.stop()`) share the same
  *   in-flight/settled promise. Re-activating a `when`-gated plugin clears its

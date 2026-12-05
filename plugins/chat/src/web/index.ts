@@ -37,7 +37,7 @@ const LOCALLY_HANDLED_COMMANDS = ["send-message", "new-line", "cycle-agent"] as 
  * shared by every pane in the window.
  */
 export const chatWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		let chat!: ChatServices;
 		let queries!: QueryClient;
 		sdk.domainObjects.provide(ChatWindow, (ctx) => {

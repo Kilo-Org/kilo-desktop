@@ -312,7 +312,7 @@ export function createKernel(options: KernelOptions): Kernel {
 					);
 				}
 				await withTimeout(
-					Promise.resolve().then(() => plugin.entry!.activate(activation.sdk)),
+					Promise.resolve().then(() => plugin.entry!.register(activation.sdk)),
 					budget.failMs,
 					() => new KernelError("TIMEOUT", `Activation exceeded ${budget.failMs} ms.`),
 				);
@@ -351,22 +351,10 @@ export function createKernel(options: KernelOptions): Kernel {
 		const activation = activations.get(pluginId);
 		if (!activation) return;
 		setState(pluginId, "deactivating");
-		const entry = discovery.plugins.find((plugin) => plugin.manifest.id === pluginId)?.entry;
 		try {
 			await options.beforeDeactivate?.(pluginId);
 		} catch (error) {
 			logger.error(`Preparing "${pluginId}" to deactivate failed`, error);
-		}
-		try {
-			if (entry?.deactivate) {
-				await withTimeout(
-					Promise.resolve().then(() => entry.deactivate!()),
-					budget.failMs,
-					() => new KernelError("TIMEOUT", `Deactivation exceeded ${budget.failMs} ms.`),
-				);
-			}
-		} catch (error) {
-			logger.error(`Plugin "${pluginId}" failed to deactivate cleanly`, error);
 		}
 		activation.active = false;
 		await activation.scope.dispose((error) =>

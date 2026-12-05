@@ -173,14 +173,35 @@ unknown on an installed owner is an error.
 ## Lifecycle
 
 Each plugin has up to two entries: `main` (Electron main, one instance) and
-`web` (every window, including pop-outs). Each is a `definePlugin`:
+`web` (every window, including pop-outs). Both use `definePlugin`:
+
+```mermaid
+flowchart TB
+  subgraph Main["Main process (one instance per app)"]
+    direction TB
+    M1["1. register(sdk)<br/>Fast wiring before window opens:<br/>provide domain objects, bind contributions, register commands.<br/>No slow I/O; login-shell PATH not ready yet."]
+    M2["2. start(sdk) — optional, non-blocking<br/>Runs after register() and environmentReady settle.<br/>Safe for slow I/O, watchers, local HTTP servers, disk sync, network."]
+    M3["3. stop() — optional, awaited (3 s cap)<br/>Runs on quit or when-flag off, in reverse dependency order.<br/>Other plugins' domain objects are still alive.<br/>Close servers/watchers, flush telemetry, close SDK clients."]
+    M4["4. Kernel auto-disposal (no plugin hook)<br/>Withdraws domain objects, contributions, commands,<br/>and runs synchronous onDispose() cleanups."]
+    M1 --> M2 --> M3 --> M4
+  end
+
+  subgraph Web["Renderer / Window process (one instance per window)"]
+    direction TB
+    W1["1. register(sdk)<br/>Bind React slots/panes, renderer domain objects,<br/>window commands, DOM listeners."]
+    W2["2. Kernel auto-disposal (no plugin hook)<br/>Runs when window closes or when-flag turns off.<br/>Removes bindings & runs synchronous onDispose() cleanups."]
+    W1 --> W2
+  end
+
+  M1 -. "window opens & hydrates" .-> W1
+```
 
 ```ts
 import { definePlugin, mainHost } from "@kilo-desktop/kernel";
 import { Todos } from "../contracts";
 
 export const todosMainEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		sdk.domainObjects.provide(Todos, (ctx) => {
 			const store = mainHost(ctx).storage.kv({ namespace: "todos", defaults: { items: [] } });
 			return {
@@ -189,23 +210,33 @@ export const todosMainEntry = definePlugin({
 			};
 		});
 	},
-	// deactivate() is optional: everything registered through `sdk` is removed for you.
+	async start(sdk) {
+		// Optional (main only): non-blocking async startup after environmentReady.
+	},
+	async stop() {
+		// Optional (main only): graceful teardown in reverse dependency order (3 s timeout).
+	},
 });
 ```
 
 1. **Discover.** The kernel reads every manifest and orders plugins from
    `requires`. No plugin code runs.
-2. **Activate (main).** `activate(sdk)` runs in dependency order. Keep it
-   fast: it is budgeted (a warning above 200 ms, failure and rollback at
-   10 s). Provide domain objects, bind contributions, subscribe to events.
-3. **Window shown.** Each window activates the web entries.
-4. **Services start.** Slow work — child processes, network, migrations —
-   is a `kernel/service` (daemon or task) the kernel starts after the
-   window shows, restarts on failure and stops at quit. Use
-   `startOn: "first-use"` for anything rarely needed.
-5. **Stop.** Services stop in reverse order, then plugins deactivate. All
-   registrations made through `sdk` are disposed automatically; add your own
-   cleanup with `sdk.onDispose(fn)`.
+2. **Register (main).** `register(sdk)` runs in dependency order before the
+   window opens. Keep it fast: it is budgeted (a warning above 200 ms, failure
+   and rollback at 10 s). Provide domain objects, bind contributions, register
+   commands.
+3. **Window shown.** Each window runs the web entries' `register(sdk)`.
+4. **Start (main).** Once `environmentReady` settles, main entries' optional
+   `start(sdk)` hooks and `startOn: "activation"` `kernel/service` daemons run
+   non-blockingly in parallel. Use `start()` for in-process async work
+   (watchers, local servers, disk sync, network) and `kernel/service` for
+   supervised child processes that need crash restarts or `startOn: "first-use"`.
+5. **Stop (main) & dispose.** Supervised services stop in reverse order, then
+   main entries' optional `stop()` hooks are awaited in reverse plugin
+   dependency order (3 s per-plugin timeout, 10 s overall cap) while
+   dependencies' domain objects are still alive. Finally, everything registered
+   through `sdk` is withdrawn automatically along with synchronous
+   `sdk.onDispose(fn)` / `ctx.onDispose(fn)` cleanups.
 
 Rules:
 

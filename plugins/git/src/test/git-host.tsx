@@ -106,7 +106,7 @@ export const LIGHT_THEME: ThemeState = {
 };
 
 /** An entry that does nothing, for plugins present only for their manifest's points. */
-export const EMPTY_ENTRY: PluginEntry = definePlugin({ activate: () => {} });
+export const EMPTY_ENTRY: PluginEntry = definePlugin({ register: () => {} });
 
 export function changesPane(metadata: Record<string, string> = {}): Pane {
 	return { id: "changes_1", kind: CHANGES_PANE_KIND, title: "Changes", metadata, ordinal: 1 };
@@ -211,7 +211,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 	const branchesSet: { id: string; branch: string }[] = [];
 
 	const workSessionsMain: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			workspaces = sdk.domainObjects.provide(Workspaces, () => ({
 				initialState: {
 					workspaces: [workspace(options.folders ?? [{ path: ROOT, isPrimary: true }])],
@@ -292,7 +292,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 	let repository: DomainObjectProvider<typeof Repository> | undefined;
 	let githubRepositories: DomainObjectProvider<typeof GithubRepositories> | undefined;
 	const gitMain: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			pullRequests = sdk.domainObjects.provide(PullRequests, () => ({
 				initialState: { byDirectory: {}, githubStatus: null, ...options.pullRequests },
 				methods: {
@@ -345,7 +345,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 	});
 
 	const shellWeb: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			if (options.theme) {
 				const initialTheme = options.theme;
 				theme = sdk.domainObjects.provide(Theme, () => ({
@@ -358,7 +358,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 	const activeWorkSessionId =
 		options.activeWorkSessionId === undefined ? WORK_SESSION_ID : options.activeWorkSessionId;
 	const workSessionsWeb: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
 				initialState: { focus: null, activeWorkSessionId, view: null, detachedViews: [] },
 				methods: {

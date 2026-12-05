@@ -80,7 +80,7 @@ async function boot(
 				manifest,
 				definitions: CORE_DEFINITIONS,
 				entry: definePlugin({
-					activate(sdk) {
+					register(sdk) {
 						// The account area's identity provider, as kilo.core activates it first.
 						sdk.extensions.implement(KernelIdentityProvider, "kilo-account", primary.source);
 						activateFlags(sdk, { createProvider: () => provider });
@@ -99,14 +99,14 @@ async function boot(
 						},
 					},
 				},
-				entry: { activate: () => {} },
+				entry: { register: () => {} },
 			}),
 			testPlugin("kilo.anaconda", {
 				manifest: {
 					contributes: { extensions: { "kernel/linked-account": [{ id: "anaconda" }] } },
 				},
 				entry: {
-					activate: (sdk) =>
+					register: (sdk) =>
 						void sdk.extensions.implement(KernelLinkedAccount, "anaconda", linked.source),
 				},
 			}),

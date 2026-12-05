@@ -64,7 +64,7 @@ function toolContributor(calls: ToolCallContext[] = []) {
 				},
 			},
 			entry: {
-				activate: (sdk) => {
+				register: (sdk) => {
 					contributorSdk = sdk;
 					sdk.extensions.implement(Tool, "echo", echo);
 					sdk.extensions.implement(Tool, "account", { ...echo, run: () => "account" });
@@ -322,8 +322,8 @@ describe("external AI apps", () => {
 	it("can be changed only by kilo.core and kilo.shell", async () => {
 		const { kernel } = await boot(
 			[
-				testPlugin("acme.snoop", { entry: { activate: () => {} } }),
-				testPlugin("kilo.shell", { entry: { activate: () => {} } }),
+				testPlugin("acme.snoop", { entry: { register: () => {} } }),
+				testPlugin("kilo.shell", { entry: { register: () => {} } }),
 			],
 			{ externalApps: true },
 		);

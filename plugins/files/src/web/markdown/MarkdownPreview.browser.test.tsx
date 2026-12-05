@@ -66,7 +66,7 @@ describe("MarkdownPreview", () => {
 				},
 			},
 			entry: {
-				activate: (sdk) => {
+				register: (sdk) => {
 					sdk.extensions.implement(ResourceAction, "reveal-in-file-manager", {
 						appliesTo: (target: ResourceActionTarget) =>
 							singleResource(target)?.ref.type === FILE_OBJECT_TYPE,

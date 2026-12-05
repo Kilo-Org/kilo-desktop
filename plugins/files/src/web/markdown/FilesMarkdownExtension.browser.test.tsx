@@ -268,7 +268,7 @@ describe("kilo.files' markdown extension", () => {
 					},
 				},
 				entry: {
-					activate: (sdk) => {
+					register: (sdk) => {
 						sdk.extensions.implement(ResourceAction, "reveal-in-file-manager", {
 							appliesTo: (target) => singleResource(target)?.ref.type === FILE_OBJECT_TYPE,
 							run: (target) => onReveal(target),

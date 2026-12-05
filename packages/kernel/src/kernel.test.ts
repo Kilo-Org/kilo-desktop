@@ -27,7 +27,7 @@ function hostPlugin(activate: (sdk: PluginSdk) => void | Promise<void> = () => {
 			domainObjects: [{ id: "store", home: "main" }],
 		},
 		definitions: { extensionPoints: [Panel], domainObjects: [Store] },
-		entry: { activate },
+		entry: { register: activate },
 	});
 }
 
@@ -43,7 +43,7 @@ describe("createKernel — plugin runtime", () => {
 			registrations: [
 				testPlugin("acme.guest", {
 					manifest: { requires: { "acme.host/store": "required" } },
-					entry: { activate: (sdk) => void activated.push(sdk.pluginId) },
+					entry: { register: (sdk) => void activated.push(sdk.pluginId) },
 				}),
 				hostPlugin((sdk) => void activated.push(sdk.pluginId)),
 			],
@@ -63,7 +63,7 @@ describe("createKernel — plugin runtime", () => {
 			registrations: [
 				testPlugin("acme.needy", {
 					manifest: { requires: { "acme.gone/thing": "required" } },
-					entry: { activate },
+					entry: { register: activate },
 				}),
 			],
 		});
@@ -83,7 +83,7 @@ describe("createKernel — plugin runtime", () => {
 					sdk.extensions.add(Panel, { id: "own", title: "Own" });
 					throw new Error("boom");
 				}),
-				testPlugin("acme.other", { entry: { activate: () => {} } }),
+				testPlugin("acme.other", { entry: { register: () => {} } }),
 			],
 		});
 
@@ -109,7 +109,7 @@ describe("createKernel — plugin runtime", () => {
 						contributes: { extensions: { "acme.host/panel": [{ id: "a", title: "A" }] } },
 					},
 					entry: {
-						activate: () => {
+						register: () => {
 							throw new Error("nope");
 						},
 					},
@@ -132,7 +132,7 @@ describe("createKernel — plugin runtime", () => {
 				}),
 				testPlugin("acme.guest", {
 					manifest: { requires: { "acme.host/store": "required" } },
-					entry: { activate },
+					entry: { register: activate },
 				}),
 			],
 		});
@@ -171,10 +171,9 @@ describe("createKernel — plugin runtime", () => {
 				}),
 				testPlugin("acme.guest", {
 					entry: {
-						activate: (sdk) => {
+						register: (sdk) => {
 							sdk.onDispose(() => void order.push("guest disposed"));
 						},
-						deactivate: () => void order.push("guest deactivate"),
 					},
 				}),
 			],
@@ -185,7 +184,7 @@ describe("createKernel — plugin runtime", () => {
 
 		await kernel.deactivate();
 
-		expect(order).toEqual(["guest deactivate", "guest disposed", "host disposed"]);
+		expect(order).toEqual(["guest disposed", "host disposed"]);
 		expect(kernel.pluginState("acme.host")).toBe("resolved");
 	});
 
@@ -227,7 +226,7 @@ describe("createKernel — plugin runtime", () => {
 			windowId: "w1",
 			registrations: [
 				testPlugin("acme.web", {
-					entry: { activate: () => {}, start, stop },
+					entry: { register: () => {}, start, stop },
 				}),
 			],
 		});
@@ -249,7 +248,7 @@ describe("createKernel — plugins behind a `when`", () => {
 			registration: testPlugin("acme.flags", {
 				manifest: { contextKeys: [{ id: "flag:*", scope: "global" }] },
 				entry: {
-					activate: (flagsSdk) => {
+					register: (flagsSdk) => {
 						sdk = flagsSdk;
 						for (const [flag, on] of Object.entries(initial)) sdk.context.set(`flag:${flag}`, on);
 					},
@@ -268,8 +267,10 @@ describe("createKernel — plugins behind a `when`", () => {
 				contributes: { extensions: { "acme.host/panel": [{ id: "beta", title: "Beta" }] } },
 			},
 			entry: {
-				activate: entry.activate ?? (() => {}),
-				...(entry.deactivate ? { deactivate: entry.deactivate } : {}),
+				register: (sdk) => {
+					entry.activate?.();
+					if (entry.deactivate) sdk.onDispose(entry.deactivate);
+				},
 			},
 		});
 	}
@@ -364,8 +365,10 @@ describe("createKernel — plugins behind a `when`", () => {
 				manifest: { when: { all: ["acme.flags/flag:beta"] }, ...manifest },
 				definitions,
 				entry: {
-					activate: () => void order.push(`start ${id}`),
-					deactivate: () => void order.push(`stop ${id}`),
+					register: (sdk) => {
+						order.push(`start ${id}`);
+						sdk.onDispose(() => void order.push(`stop ${id}`));
+					},
 				},
 			});
 		const kernel = createKernel({
@@ -409,7 +412,7 @@ describe("createKernel — plugins behind a `when`", () => {
 				testPlugin("acme.beta", {
 					manifest: { when: { all: ["acme.flags/flag:beta"] } },
 					entry: {
-						activate: () => new Promise<void>((resolve) => (finishActivation = resolve)),
+						register: () => new Promise<void>((resolve) => (finishActivation = resolve)),
 					},
 				}),
 			],

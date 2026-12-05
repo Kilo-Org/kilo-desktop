@@ -96,7 +96,7 @@ export function contributor(
 ): GuestPlugin {
 	return {
 		manifest: testManifest(id, { contributes: { extensions }, ...extra }),
-		web: { activate },
+		web: { register: activate },
 	};
 }
 
@@ -129,7 +129,7 @@ export async function renderShell(
 	const core = options.core ?? acceptTerms;
 	const everyGuest = core
 		? [
-				{ manifest: coreManifest, definitions: CORE_DEFINITIONS, main: { activate: core } },
+				{ manifest: coreManifest, definitions: CORE_DEFINITIONS, main: { register: core } },
 				...guests,
 			]
 		: guests;

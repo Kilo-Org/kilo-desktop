@@ -42,14 +42,14 @@ function fakeSource(initial: Record<string, FlagValue> | null = null) {
 function declaring(id: string, flags: Record<string, unknown>[], extra = {}): PluginRegistration {
 	return testPlugin(id, {
 		manifest: { contributes: { extensions: { "kernel/flag": flags } }, ...extra },
-		entry: { activate: () => {} },
+		entry: { register: () => {} },
 	});
 }
 
 function sourcePlugin(source: FlagSource): PluginRegistration {
 	return testPlugin("acme.flags", {
 		manifest: { contributes: { extensions: { "kernel/flag-source": [{ id: "remote" }] } } },
-		entry: { activate: (sdk) => void sdk.extensions.implement(KernelFlagSource, "remote", source) },
+		entry: { register: (sdk) => void sdk.extensions.implement(KernelFlagSource, "remote", source) },
 	});
 }
 
@@ -122,7 +122,7 @@ describe("kernel/flags", () => {
 		const identityPlugin = testPlugin("acme.account", {
 			manifest: { contributes: { extensions: { "kernel/identity-provider": [{ id: "me" }] } } },
 			entry: {
-				activate: (sdk) =>
+				register: (sdk) =>
 					void sdk.extensions.implement(KernelIdentityProvider, "me", {
 						current: () => account,
 						subscribe: (listener) => {
@@ -178,7 +178,7 @@ describe("kernel/flags", () => {
 					extensions: { "kernel/flag": [{ id: "developer", description: "Developer tools." }] },
 				},
 			},
-			entry: { activate },
+			entry: { register: activate },
 		});
 		const { kernel } = await boot([gated, sourcePlugin(remote.source)]);
 		expect(kernel.pluginState("acme.developer")).toBe("inactive");
@@ -223,7 +223,7 @@ describe("kernel/flags", () => {
 				contributes: { extensions: { "kernel/linked-account": [{ id: "extra" }] } },
 			},
 			entry: {
-				activate: (sdk) => {
+				register: (sdk) => {
 					observed.push("linked:activate");
 					sdk.extensions.implement(KernelLinkedAccount, "extra", {
 						current: () => ({ id: "linked-1" }),
@@ -284,7 +284,7 @@ describe("disposing the flag source", () => {
 						},
 					},
 					entry: {
-						activate: (sdk) =>
+						register: (sdk) =>
 							void sdk.extensions.implement(KernelService, "sync", {
 								start: () => {},
 								stop: () => {
@@ -347,7 +347,7 @@ describe("disposing the flag source", () => {
 						},
 					},
 					entry: {
-						activate: (sdk) => {
+						register: (sdk) => {
 							unbindSecond = sdk.extensions.implement(KernelFlagSource, "alt", {
 								...second.source,
 								dispose: secondDispose,

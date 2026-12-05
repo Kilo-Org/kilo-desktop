@@ -19,7 +19,7 @@ import { activateWorkspaces } from "./workspaces";
  * `kilo.work-sessions/window`, which every other area reads.
  */
 export const workSessionsWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		const windowCtx = activateWindow(sdk);
 		const windowSdk = windowCtx
 			? { ...sdk, domainObjects: { ...sdk.domainObjects, ...windowCtx.domainObjects } }

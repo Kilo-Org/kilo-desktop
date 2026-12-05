@@ -41,7 +41,7 @@ async function boot(
 				manifest,
 				definitions: CORE_DEFINITIONS,
 				entry: definePlugin({
-					activate(sdk) {
+					register(sdk) {
 						// The account area's identity provider, as kilo.core activates it first.
 						sdk.extensions.implement(KernelIdentityProvider, "kilo-account", {
 							current: () => options.primary ?? null,
@@ -57,7 +57,7 @@ async function boot(
 						extensions: { "kernel/telemetry-event": [{ id: "created", name: "Session Created" }] },
 					},
 				},
-				entry: { activate: () => {} },
+				entry: { register: () => {} },
 			}),
 		],
 	});

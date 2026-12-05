@@ -99,7 +99,7 @@ describe("the markdown-extension point", () => {
 					{ "kilo.chat/markdown-extension": [{ id: "shout" }] },
 					{
 						web: {
-							activate(sdk) {
+							register(sdk) {
 								sdk.extensions.implement(MarkdownExtension, "shout", shout);
 							},
 						},
@@ -137,7 +137,7 @@ describe("the markdown-extension point", () => {
 					{ "kilo.chat/markdown-extension": [{ id: "capture" }] },
 					{
 						web: {
-							activate(sdk) {
+							register(sdk) {
 								sdk.extensions.implement(MarkdownExtension, "capture", capture);
 							},
 						},

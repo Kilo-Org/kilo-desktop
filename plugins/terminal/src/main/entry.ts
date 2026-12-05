@@ -80,7 +80,7 @@ interface Persisted extends Record<string, unknown> {
  */
 export function createTerminalMainEntry(options: TerminalMainOptions): PluginEntry {
 	return definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			const host = mainHost(sdk);
 			const ready = importOrigin(sdk, host, options.originStorageDir);
 			const known = new KnownTerminalPanes();

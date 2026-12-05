@@ -136,7 +136,7 @@ function bridgeBackend(bridge: CondaBridge): CondaBackend {
 
 export function createEnvironmentsMainEntry(options: EnvironmentsMainOptions = {}): PluginEntry {
 	return definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			const host = mainHost(sdk);
 			let launch: BridgeLaunchInfo | null | undefined;
 			const resolveLaunch = () => {

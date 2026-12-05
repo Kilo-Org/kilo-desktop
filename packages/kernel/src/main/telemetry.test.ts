@@ -17,7 +17,7 @@ import { createMainKernel } from "./main-kernel";
 function sinkPlugin(id: string, sink: TelemetrySink): PluginRegistration {
 	return testPlugin(id, {
 		manifest: { contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } } },
-		entry: { activate: (sdk) => void sdk.extensions.implement(KernelTelemetrySink, "sink", sink) },
+		entry: { register: (sdk) => void sdk.extensions.implement(KernelTelemetrySink, "sink", sink) },
 	});
 }
 
@@ -33,7 +33,7 @@ function sender(id: string, events: Record<string, string>): PluginRegistration 
 				},
 			},
 		},
-		entry: { activate: () => {} },
+		entry: { register: () => {} },
 	});
 }
 
@@ -186,7 +186,7 @@ describe("flushing telemetry sinks at quit", () => {
 					},
 				},
 				entry: {
-					activate: (sdk) =>
+					register: (sdk) =>
 						void sdk.extensions.implement(KernelService, "sync", {
 							start: () => {},
 							stop: async () => {

@@ -51,7 +51,7 @@ function keepRepositoryReadsCurrent(sdk: PluginSdk, { queries }: GitWindow): voi
  * GitHub repository and Git URL sources of the New workspace dialog (`clone`).
  */
 export const gitWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		const window: GitWindow = { queries: createGitQueryClient() };
 		let windowCtx!: DomainObjectContext<typeof GitWindowDomain>;
 		sdk.domainObjects.provide(GitWindowDomain, (ctx) => {

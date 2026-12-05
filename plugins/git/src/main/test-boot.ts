@@ -103,7 +103,7 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 	const names = [...(options.names ?? [])];
 	let chats: DomainObjectProvider<typeof Chats> | undefined;
 	const entry: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			chats = sdk.domainObjects.provide(Chats, () => ({
 				initialState: {
 					ready: true,
@@ -230,7 +230,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 	}
 
 	const entry: PluginEntry = definePlugin({
-		activate(sdk: PluginSdk) {
+		register(sdk: PluginSdk) {
 			const workspaces = options.workspaces ?? [WORKSPACE];
 			sdk.domainObjects.provide(Workspaces, () => ({
 				initialState: {

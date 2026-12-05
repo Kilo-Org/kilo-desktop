@@ -175,7 +175,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	};
 
 	const workSessionsMain: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			workspaces = sdk.domainObjects.provide(Workspaces, () => ({
 				initialState: {
 					workspaces:
@@ -307,7 +307,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	});
 
 	const documentsMain: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			provideOpenFiles(sdk);
 			const fake = options.documents ?? {};
 			sdk.domainObjects.provide(Documents, () => ({
@@ -337,7 +337,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	const telemetrySink = testPlugin("test.telemetry-sink", {
 		manifest: { contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } } },
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(KernelTelemetrySink, "sink", {
 					deliver: ({ name, data }) => void tracked.push({ event: name, data }),
 				});
@@ -346,7 +346,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	});
 
 	const shellMain: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			sdk.domainObjects.provide(Notifications, () => ({
 				initialState: { notices: {} },
 				methods: {
@@ -361,7 +361,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	});
 
 	const shellWeb: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			if (options.theme) {
 				const initialTheme = options.theme;
 				theme = sdk.domainObjects.provide(Theme, () => ({
@@ -373,7 +373,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	});
 
 	const workSessionsWeb: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
 				initialState: {
 					focus: null,
@@ -401,7 +401,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 
 	const insertMention = options.insertMention;
 	const chatWeb: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			if (!insertMention) return;
 			sdk.domainObjects.provide(Composer, () => ({
 				initialState: { focusedWorkSessionId: null },

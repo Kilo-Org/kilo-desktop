@@ -215,7 +215,7 @@ function fakeCore(options: FakeModelsOptions) {
 		gatewayCatalog: { details: [], fetchedAt: null },
 	};
 	const main: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			models = sdk.domainObjects.provide(Models, () => ({
 				initialState,
 				methods: {
@@ -289,7 +289,7 @@ async function renderList(
 				manifest: shellManifest,
 				definitions: SHELL_DEFINITIONS,
 				web: definePlugin({
-					activate(sdk) {
+					register(sdk) {
 						sdk.extensions.implement(SettingsSection, "ai-providers", {
 							component: options.strict ? StrictAiProvidersPage : AiProvidersPage,
 						});

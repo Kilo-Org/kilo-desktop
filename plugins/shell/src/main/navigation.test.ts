@@ -27,12 +27,12 @@ async function boot() {
 			manifest,
 			definitions: SHELL_DEFINITIONS,
 			main: createShellMainEntry(),
-			web: { activate: () => {} },
+			web: { register: () => {} },
 		},
 		{
 			manifest: testManifest("acme.guest"),
-			web: { activate: () => {} },
-			main: { activate: () => {} },
+			web: { register: () => {} },
+			main: { register: () => {} },
 		},
 	]);
 	hosts.push(host);
@@ -209,14 +209,14 @@ describe("telemetry (main)", () => {
 				manifest,
 				definitions: SHELL_DEFINITIONS,
 				main: createShellMainEntry(),
-				web: { activate: () => {} },
+				web: { register: () => {} },
 			},
 			{
 				manifest: testManifest("acme.sink", {
 					contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } },
 				}),
 				main: {
-					activate: (sdk) => {
+					register: (sdk) => {
 						sdk.extensions.implement(KernelTelemetrySink, "sink", {
 							deliver: (envelope) => void envelopes.push(envelope),
 						});

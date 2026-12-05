@@ -17,7 +17,7 @@ const NO_LEGAL_RESOURCES: LegalResources = { locate: () => null, read: async () 
 /** kilo.shell's main-process entry; Node file access is injected so test hosts can run in a browser. */
 export function createShellMainEntry(options: ShellMainOptions = {}): PluginEntry {
 	return definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			const track = shellTelemetry(sdk);
 			provideAppearance(sdk);
 			provideOnboarding(sdk, {

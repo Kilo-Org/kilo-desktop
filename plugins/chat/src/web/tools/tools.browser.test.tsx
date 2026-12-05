@@ -408,7 +408,7 @@ describe("the tool-renderer point", () => {
 		},
 		{
 			web: {
-				activate(sdk) {
+				register(sdk) {
 					sdk.extensions.implement(ToolRenderer, "framed-bash", { component: Framed });
 					sdk.extensions.implement(ToolRenderer, "ping", { component: Ping });
 				},
@@ -464,7 +464,7 @@ describe("the mcp-app point", () => {
 						},
 						{
 							web: {
-								activate(sdk) {
+								register(sdk) {
 									sdk.extensions.implement(McpApp, "list", { loadHtml });
 								},
 							},
@@ -519,7 +519,7 @@ describe("tools that need sign-in", () => {
 		{ "kilo.core/tool": [{ id: "secret", title: "Read secrets", requiresSignIn: true }] },
 		{
 			main: {
-				activate(sdk) {
+				register(sdk) {
 					sdk.extensions.implement(
 						Tool,
 						"secret",
@@ -566,7 +566,7 @@ describe("tools that need sign-in", () => {
 			},
 			{
 				main: {
-					activate(sdk) {
+					register(sdk) {
 						sdk.extensions.implement(
 							Tool,
 							"secret",

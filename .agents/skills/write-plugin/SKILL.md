@@ -48,9 +48,10 @@ Start from [examples/hello-plugin](../../../examples/hello-plugin). Read
    (or `implementWith(Point, localId, (ctx) => impl)` for imperative
    contributions that subscribe to domain objects). Never attach live domain
    object subscriptions (`subscribe` / `on` / `track`) directly on the plugin's
-   root `sdk` in `activate()` — plugins only assemble; domain objects and
+   root `sdk` in `register()` — plugins only assemble; domain objects and
    mounted views do the runtime listening (enforced by `boot.app.test.tsx`).
-   Keep `activate` fast; slow work is a `kernel/service`.
+   Keep `register` fast; put async main-process work and graceful teardown in
+   `start()` / `stop()`, and use `kernel/service` for supervised child processes.
 6. **Handle absence.** `sdk.domainObjects.get(X)` / `useDomainObject(X)` may be null;
    render a sensible fallback. Throw `KernelError` for expected failures.
 7. **Test test-first** (the `tdd` skill) with real kernels:

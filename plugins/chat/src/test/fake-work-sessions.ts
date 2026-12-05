@@ -344,7 +344,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 	}
 
 	const entry: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			provideWorkspaces(sdk);
 			provideWorkSessions(sdk);
 			providePanes(sdk);
@@ -377,7 +377,7 @@ export function fakeWorkSessionsWindow(workSessionId: string | null) {
 		editWorkspace: vi.fn<(input: unknown) => void>(),
 	};
 	const entry: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			const window: DomainObjectProvider<typeof WorkSessionsWindow> = sdk.domainObjects.provide(
 				WorkSessionsWindow,
 				() => ({

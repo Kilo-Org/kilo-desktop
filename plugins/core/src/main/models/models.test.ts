@@ -105,7 +105,7 @@ async function bootModels(options: BootOptions = {}) {
 		manifest,
 		definitions: CORE_DEFINITIONS,
 		entry: definePlugin({
-			async activate(sdk) {
+			async register(sdk) {
 				if (!options.withoutServer) {
 					server = sdk.domainObjects.provide(KiloServer, () => ({
 						initialState: { status: options.serverStatus ?? "ready" },
@@ -156,7 +156,7 @@ async function bootModels(options: BootOptions = {}) {
 			},
 		},
 		entry: definePlugin({
-			activate(sdk) {
+			register(sdk) {
 				sdk.extensions.implement(AiProviderPoint, "local", { read: () => undefined });
 			},
 		}),

@@ -29,7 +29,7 @@ export interface GitMainOptions extends RepositoryOptions {
  */
 export function createGitMainEntry(options: GitMainOptions = {}): PluginEntry {
 	return definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			const client = options.createClient?.() ?? createDefaultGitClient(sdk.logger);
 			const repository = activateRepository(sdk, { createClient: () => client });
 			activateClone(sdk, { client });

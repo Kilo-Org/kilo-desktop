@@ -47,7 +47,7 @@ function aiProviderContributor(id: string, initial: AiProviderConfig | undefined
 			},
 		},
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(AiProviderPoint, "local", {
 					read: () => config,
 					subscribe: (onChange) => {
@@ -74,7 +74,7 @@ function serverEnvContributor(id: string, initial: Record<string, string>) {
 	const registration = testPlugin(id, {
 		manifest: { contributes: { extensions: { "kilo.core/server-env": [{ id: "env" }] } } },
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(ServerEnv, "env", {
 					read: () => env,
 					subscribe: (onChange) => {
@@ -149,8 +149,8 @@ describe("the Kilo server", () => {
 
 	it("hands the server's credentials only to the plugins that talk to it", async () => {
 		const { kernel } = await boot([
-			testPlugin("kilo.chat", { entry: { activate: () => {} } }),
-			testPlugin("acme.snoop", { entry: { activate: () => {} } }),
+			testPlugin("kilo.chat", { entry: { register: () => {} } }),
+			testPlugin("acme.snoop", { entry: { register: () => {} } }),
 		]);
 		const as = (pluginId: string) => kernel.sdkFor(pluginId).domainObjects.get(KiloServer)!;
 
@@ -384,7 +384,7 @@ describe("MCP servers", () => {
 		let entry: McpServerEntry | undefined = { type: "local", command: ["x"] };
 		let notify = () => {};
 		const { kernel, server, storage } = await boot([
-			testPlugin("acme.dynamic", { entry: { activate: () => {} } }),
+			testPlugin("acme.dynamic", { entry: { register: () => {} } }),
 		]);
 		await eventually(() => expect(serviceStatus(kernel)).toBe("ready"));
 		const contribution = kernel.sdkFor("acme.dynamic").extensions.add(
@@ -430,7 +430,7 @@ describe("agent extensions", () => {
 			testPlugin("acme.switch", {
 				manifest: { contextKeys: [{ id: "flag:*", scope: "global" }] },
 				entry: {
-					activate: (sdk) => {
+					register: (sdk) => {
 						switchSdk = sdk;
 						sdk.context.set("flag:notebook", true);
 					},
@@ -551,7 +551,7 @@ describe("agent extensions", () => {
 		const root = await tempDir();
 		await writeFile(path.join(root, "plugin.js"), "export default {};\n");
 		const { kernel, storage } = await boot([
-			testPlugin("acme.dynamic", { entry: { activate: () => {} } }),
+			testPlugin("acme.dynamic", { entry: { register: () => {} } }),
 		]);
 		await eventually(() => expect(serviceStatus(kernel)).toBe("ready"));
 		const file = path.join(storage, "agent/runtime/kilo-plugins/anaconda-extra.js");

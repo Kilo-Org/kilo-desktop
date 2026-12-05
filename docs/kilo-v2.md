@@ -310,7 +310,7 @@ load.
 ### Observed on kilo2 (step 7, `0.0.0-v2-239`)
 
 `plugins/chat/src/test/kilo2/golden-turn.json` is a recorded turn (stand-in
-model, a `read` tool call) that `golden-turn.test.ts` re-records on every run.
+model, a `read` tool call) that `golden-turn.integration.test.ts` re-records on every run.
 
 - A prompt publishes `session.inbox.enqueued` (user item, `delivery: "steer"`),
   `execution.started`, `inbox.delivered`; the user message is stored then.

@@ -3,7 +3,7 @@ import type { SessionInfo, SessionMessageInfo, V2Event } from "@kilocode/client"
 import goldenTurn from "./golden-turn.json";
 
 /**
- * One real kilo2 turn, recorded by `golden-turn.test.ts` and normalized:
+ * One real kilo2 turn, recorded by `golden-turn.integration.test.ts` and normalized:
  * the session, its events in stream order (locations dropped)
  * and its messages as `message.list` serves them.
  */

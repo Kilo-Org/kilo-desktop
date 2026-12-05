@@ -25,7 +25,17 @@ export default defineConfig({
 				test: {
 					name: "unit",
 					include: ["src/**/*.test.ts"],
+					exclude: ["src/**/*.integration.test.ts"],
 					environment: "node",
+				},
+			},
+			{
+				test: {
+					name: "integration",
+					include: ["src/**/*.integration.test.ts"],
+					environment: "node",
+					fileParallelism: false,
+					testTimeout: 30_000,
 				},
 			},
 			{

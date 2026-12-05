@@ -184,4 +184,30 @@ describe("PostHog as a telemetry sink", () => {
 			Object.keys(kernel.kernelSdk.domainObjects.get(KernelServices)!.getState().services),
 		).not.toContain("kilo.core/posthog");
 	});
+
+	it("scopes its kernel/app startup listener to the posthog sink and unsubscribes once started", async () => {
+		const { kernel } = await boot();
+
+		expect(
+			kernel.domainObjects.subscriptions().filter((sub) => sub.domainId === "kernel/app"),
+		).toEqual([
+			{
+				domainId: "kernel/app",
+				subscriber: {
+					kind: "contribution",
+					id: "kilo.core/posthog",
+					pointId: "kernel/telemetry-sink",
+					pluginId: "kilo.core",
+				},
+				state: false,
+				events: ["phase-changed"],
+			},
+		]);
+
+		await kernel.windowShown();
+
+		expect(
+			kernel.domainObjects.subscriptions().filter((sub) => sub.domainId === "kernel/app"),
+		).toEqual([]);
+	});
 });

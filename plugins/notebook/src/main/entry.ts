@@ -237,8 +237,10 @@ const copyFilter = (filter: { readonly name: string; readonly extensions: readon
 });
 
 export function createNotebookMainEntry(options: NotebookMainOptions): PluginEntry {
+	let teardown: (() => Promise<void>) | undefined;
 	return definePlugin({
 		register(sdk) {
+			teardown = undefined;
 			const host = mainHost(sdk);
 			const settings = new NotebookSettingsStore(host.storage);
 			const notebookState = new NotebookStateStore(host.storage);
@@ -306,13 +308,6 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 						: Promise.reject(new Error("Trusting notebooks is unavailable.")),
 				isEnabled: () => settings.get().trustNewNotebooks,
 				logger: sdk.logger,
-			});
-			notebooksCtx!.onDispose(async () => {
-				try {
-					await telemetry.dispose();
-				} finally {
-					await trust.dispose();
-				}
 			});
 			let allowed = false;
 			void telemetry.setAllowed(allowed).catch(reportTelemetryError);
@@ -390,7 +385,17 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 				hostService = undefined;
 				await current?.dispose();
 			};
-			sdk.onDispose(release);
+			teardown = async () => {
+				try {
+					await telemetry.dispose();
+				} finally {
+					try {
+						await trust.dispose();
+					} finally {
+						await release();
+					}
+				}
+			};
 
 			sdk.extensions.implement(KernelService, "runtimed", {
 				start: async () => {
@@ -503,6 +508,11 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 					notebooksCtx!.onDispose(stop);
 				}
 			}
+		},
+		async stop() {
+			const dispose = teardown;
+			teardown = undefined;
+			await dispose?.();
 		},
 	});
 }

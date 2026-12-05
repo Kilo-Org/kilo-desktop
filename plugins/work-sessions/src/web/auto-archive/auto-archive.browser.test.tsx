@@ -114,6 +114,11 @@ describe("Cleanup settings", () => {
 		await days().fill("14");
 		await userEvent.keyboard("{Enter}");
 
+		// Enabling Delete confirms with a preview count before persisting.
+		await expect.element(page.getByTestId("auto-archive-delete-confirm")).toBeVisible();
+		await expect.element(page.getByText(/No existing sessions currently match/)).toBeVisible();
+		await page.getByTestId("auto-archive-delete-accept").click();
+
 		await expect
 			.poll(() => main.autoArchive().state)
 			.toEqual({
@@ -175,18 +180,40 @@ describe("Cleanup settings", () => {
 		await expect.element(page.getByTestId("settings-section-cleanup")).not.toBeInTheDocument();
 	});
 
-	it("holds Inactive sessions in draft on enable until committed and cancels on Escape", async () => {
+	it("never commits a Delete draft on blur, confirms immediate Delete rules, and cancels cleanly", async () => {
 		const { main } = await openCleanupSettings();
 
+		// Switching Inactive sessions to Delete opens an uncommitted draft with Save/Cancel.
 		await ruleSelect(INACTIVE_AUTO_ARCHIVE_RULE).click();
 		await ruleOption(INACTIVE_AUTO_ARCHIVE_RULE, "delete").click();
 		await expect.element(days()).toBeVisible();
-		// Not persisted yet, so historical sessions aren't swept at default 7 days.
+
+		// Clicking away from the row does not auto-save or sweep.
+		await page.getByText("Sessions", { exact: true }).click();
+		expect(main.autoArchive().state.actions[INACTIVE_AUTO_ARCHIVE_RULE]).toBeUndefined();
+		await expect.element(days()).toBeVisible();
+
+		// Clicking Save opens confirmation; cancelling leaves the draft unsaved.
+		await page.getByTestId("auto-archive-rule-kilo.work-sessions-inactive-save").click();
+		await expect.element(page.getByTestId("auto-archive-delete-confirm")).toBeVisible();
+		await page.getByTestId("auto-archive-delete-cancel").click();
 		expect(main.autoArchive().state.actions[INACTIVE_AUTO_ARCHIVE_RULE]).toBeUndefined();
 
-		await days().click();
-		await userEvent.keyboard("{Escape}");
+		// Clicking Cancel discards the draft.
+		await page.getByTestId("auto-archive-rule-kilo.work-sessions-inactive-cancel").click();
 		await expect.element(days()).not.toBeInTheDocument();
 		expect(main.autoArchive().state.actions[INACTIVE_AUTO_ARCHIVE_RULE]).toBeUndefined();
+
+		// Immediate rules also require confirmation before enabling Delete.
+		await ruleSelect("kilo.git/merged").click();
+		await ruleOption("kilo.git/merged", "delete").click();
+		await expect.element(page.getByTestId("auto-archive-delete-confirm")).toBeVisible();
+		await page.getByTestId("auto-archive-delete-cancel").click();
+		expect(main.autoArchive().state.actions["kilo.git/merged"]).toBeUndefined();
+
+		await ruleSelect("kilo.git/merged").click();
+		await ruleOption("kilo.git/merged", "delete").click();
+		await page.getByTestId("auto-archive-delete-accept").click();
+		await expect.poll(() => main.autoArchive().state.actions["kilo.git/merged"]).toBe("delete");
 	});
 });

@@ -616,4 +616,46 @@ describe("kilo.git worktree cleanup", () => {
 		});
 		expect(execOptions[fetchIndex]?.signal).toBeInstanceOf(AbortSignal);
 	});
+
+	it("previews matching worktrees for proposed cleanup rules without deleting or saving", async () => {
+		const staleDir = await makeTempDir();
+		const freshDir = await makeTempDir();
+		const { client, statusCalls } = makeClient({});
+		const { vcs, removed } = makeVcs();
+
+		const host = await bootGitMain({
+			entry: definePlugin({
+				activate: (sdk) => {
+					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
+				},
+			}),
+			flags: { [SESSION_CLEANUP_FLAG]: true },
+			core: null,
+			workSessions: {
+				workSessions: [
+					workSession("stale", {
+						directory: staleDir,
+						branch: "kilo/stale",
+						updatedAt: NOW - 10 * DAY_MS,
+					}),
+					workSession("fresh", {
+						directory: freshDir,
+						branch: "kilo/fresh",
+						updatedAt: NOW - 2 * DAY_MS,
+					}),
+				],
+			},
+		});
+
+		const cleanup = host.kernel.kernelSdk.domainObjects.get(WorktreeCleanup)!;
+		await expect(
+			cleanup.methods.preview({ deleteInactive: true, inactiveDays: 7 }),
+		).resolves.toEqual({ matchCount: 1 });
+		await expect(
+			cleanup.methods.preview({ deleteInactive: true, inactiveDays: 30 }),
+		).resolves.toEqual({ matchCount: 0 });
+		expect(cleanup.getState().deleteInactive).toBe(false);
+		expect(statusCalls).toEqual([]);
+		expect(removed).toEqual([]);
+	});
 });

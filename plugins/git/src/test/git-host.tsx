@@ -366,6 +366,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 						worktreeCleanup.setState(next);
 						return next;
 					},
+					preview: () => ({ matchCount: 0 }),
 				},
 			}));
 		},

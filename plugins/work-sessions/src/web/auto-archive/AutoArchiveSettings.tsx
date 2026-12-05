@@ -1,7 +1,18 @@
-import { useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import type { Contribution } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState, useExtensions } from "@kilo-desktop/kernel/web";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@kilo-desktop/ui/components/alert-dialog";
+import { Button } from "@kilo-desktop/ui/components/button";
 import { FieldError } from "@kilo-desktop/ui/components/field";
 import { Input } from "@kilo-desktop/ui/components/input";
 import { SettingsTarget } from "@kilo-desktop/ui/components/settings-page-header";
@@ -26,20 +37,23 @@ import {
 	MIN_INACTIVE_DAYS,
 	type AutoArchiveAction,
 	type AutoArchiveState,
+	type AutoArchiveUpdatePatch,
 } from "../../contracts/model";
 
 type Rule = Contribution<typeof AutoArchiveRule>;
-type Update = (patch: {
-	readonly rules?: Record<string, boolean>;
-	readonly actions?: Record<string, AutoArchiveAction>;
-	readonly inactiveDays?: number;
-}) => void;
+type Update = (patch: AutoArchiveUpdatePatch) => void;
 
-const selectState = (state: AutoArchiveState) => state;
+interface PendingDeleteConfirm {
+	readonly title: string;
+	readonly patch: AutoArchiveUpdatePatch;
+	readonly deleteCount: number | null;
+	readonly onConfirmed?: () => void;
+}
 
-/** Grouped card matching the other settings pages, with a nested reveal panel under active rules. */
-const CARD = "bg-card min-w-0 overflow-hidden rounded-lg border";
-const OPTIONS = "border-border bg-background/60 border-t py-1";
+const selectState = (state: AutoArchiveState): AutoArchiveState => state;
+
+const hasDays = (rule: Rule): boolean => rule.key === INACTIVE_AUTO_ARCHIVE_RULE;
+const qaId = (key: string): string => `auto-archive-rule-${key.replace("/", "-")}`;
 
 const ACTION_OPTIONS: readonly { readonly value: AutoArchiveAction; readonly label: string }[] = [
 	{ value: "off", label: "Off" },
@@ -47,9 +61,9 @@ const ACTION_OPTIONS: readonly { readonly value: AutoArchiveAction; readonly lab
 	{ value: "delete", label: "Delete" },
 ];
 
-const hasDays = (rule: Rule) => rule.key === INACTIVE_AUTO_ARCHIVE_RULE;
-
-const qaId = (key: string) => `auto-archive-rule-${key.replace("/", "-")}`;
+/** Grouped card matching the other settings pages, with a nested reveal panel under active rules. */
+const CARD = "bg-card min-w-0 overflow-hidden rounded-lg border";
+const OPTIONS = "border-border bg-background/60 border-t py-1";
 
 function parseInactiveDays(value: string): number | null {
 	const trimmed = value.trim();
@@ -59,6 +73,10 @@ function parseInactiveDays(value: string): number | null {
 		return null;
 	}
 	return parsed;
+}
+
+function sessionCountLabel(count: number): string {
+	return count === 1 ? "1 existing session" : `${count} existing sessions`;
 }
 
 /**
@@ -72,12 +90,51 @@ export function AutoArchiveSettings() {
 	const autoArchive = useDomainObject(AutoArchive);
 	const state = useDomainObjectState(AutoArchive, selectState);
 	const [error, setError] = useState<string | null>(null);
+	const [confirming, setConfirming] = useState<PendingDeleteConfirm | null>(null);
+	const confirmRequestId = useRef(0);
 
 	const update: Update = (patch) => {
 		setError(null);
 		void autoArchive?.methods.update(patch).catch((caught: unknown) => {
 			setError(caught instanceof Error ? caught.message : String(caught));
 		});
+	};
+
+	const requestDeleteConfirm = (request: {
+		readonly title: string;
+		readonly patch: AutoArchiveUpdatePatch;
+		readonly onConfirmed?: () => void;
+	}) => {
+		if (!autoArchive) return;
+		setError(null);
+		const id = ++confirmRequestId.current;
+		setConfirming({ ...request, deleteCount: null });
+		void autoArchive.methods
+			.preview(request.patch)
+			.then((preview) => {
+				if (confirmRequestId.current !== id) return;
+				setConfirming((current) =>
+					current ? { ...current, deleteCount: preview.deleteCount } : current,
+				);
+			})
+			.catch((caught: unknown) => {
+				if (confirmRequestId.current !== id) return;
+				setConfirming(null);
+				setError(caught instanceof Error ? caught.message : String(caught));
+			});
+	};
+
+	const closeConfirm = () => {
+		confirmRequestId.current += 1;
+		setConfirming(null);
+	};
+
+	const acceptConfirm = () => {
+		if (!confirming) return;
+		const { patch, onConfirmed } = confirming;
+		closeConfirm();
+		onConfirmed?.();
+		update(patch);
 	};
 
 	const toggles = rules.filter((rule) => rule.metadata.configurable);
@@ -97,11 +154,38 @@ export function AutoArchiveSettings() {
 							childrenRules={toggles.filter((child) => child.metadata.parent === rule.key)}
 							state={state}
 							onUpdate={update}
+							onRequestDeleteConfirm={requestDeleteConfirm}
 						/>
 					))}
 				</div>
 			</div>
 			{error ? <FieldError className="text-sm">{error}</FieldError> : null}
+
+			<AlertDialog open={confirming !== null} onOpenChange={(open) => !open && closeConfirm()}>
+				<AlertDialogContent data-qa-id="auto-archive-delete-confirm">
+					<AlertDialogHeader>
+						<AlertDialogTitle>Enable automatic deletion?</AlertDialogTitle>
+						<AlertDialogDescription>
+							{confirming === null || confirming.deleteCount === null
+								? "Checking how many existing sessions match…"
+								: confirming.deleteCount > 0
+									? `${sessionCountLabel(confirming.deleteCount)} currently match "${confirming.title}" and will be permanently deleted (worktrees with uncommitted changes are skipped). Future matching sessions will also be deleted automatically.`
+									: `No existing sessions currently match "${confirming.title}". Future matching sessions will be permanently deleted automatically (worktrees with uncommitted changes are skipped).`}
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel data-qa-id="auto-archive-delete-cancel">Cancel</AlertDialogCancel>
+						<AlertDialogAction
+							variant="destructive"
+							disabled={confirming?.deleteCount === null}
+							data-qa-id="auto-archive-delete-accept"
+							onClick={acceptConfirm}
+						>
+							Enable deletion
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 		</div>
 	);
 }
@@ -114,9 +198,9 @@ interface EnablingDraft {
 
 /**
  * Top-level rule row. When turning on a rule that reveals hidden options (days
- * or child guards), hold the change in a local draft until the user submits
- * (Enter) or leaves the row, so historical sessions aren't swept before they
- * can configure the newly revealed options.
+ * or child guards), hold the change in a local draft with explicit Save/Cancel
+ * controls—clicking away never auto-saves or deletes. Enabling `delete` always
+ * opens a confirmation dialog showing the live match count.
  */
 function TopLevelRuleRow({
 	rule,
@@ -124,41 +208,66 @@ function TopLevelRuleRow({
 	childrenRules,
 	state,
 	onUpdate,
+	onRequestDeleteConfirm,
 }: {
 	readonly rule: Rule;
 	readonly rules: readonly Rule[];
 	readonly childrenRules: readonly Rule[];
 	readonly state: AutoArchiveState | undefined;
 	readonly onUpdate: Update;
+	readonly onRequestDeleteConfirm: (request: {
+		readonly title: string;
+		readonly patch: AutoArchiveUpdatePatch;
+		readonly onConfirmed?: () => void;
+	}) => void;
 }) {
-	const rowRef = useRef<HTMLDivElement>(null);
 	const selectOpenRef = useRef(false);
 	const [draft, setDraft] = useState<EnablingDraft | null>(null);
 
 	const savedAction: AutoArchiveAction = state
 		? autoArchiveRuleAction(rules, rule.key, state)
 		: "off";
-	const activeDraft = savedAction === "off" ? draft : null;
+	const activeDraft = savedAction === "off" || draft?.action === "delete" ? draft : null;
 	const action: AutoArchiveAction = activeDraft ? activeDraft.action : savedAction;
 	const enabled = action !== "off";
 	const revealsOptions = hasDays(rule) || childrenRules.length > 0;
+	const draftDaysValid =
+		!activeDraft || !hasDays(rule) || parseInactiveDays(activeDraft.daysText) !== null;
 
-	const commitDraft = (current: EnablingDraft) => {
+	const buildDraftPatch = (current: EnablingDraft): AutoArchiveUpdatePatch | null => {
 		const parsedDays = hasDays(rule) ? parseInactiveDays(current.daysText) : null;
-		if (hasDays(rule) && parsedDays === null) return;
-		setDraft(null);
-		onUpdate({
+		if (hasDays(rule) && parsedDays === null) return null;
+		return {
 			actions: { [rule.key]: current.action },
 			...(Object.keys(current.childRules).length > 0 ? { rules: current.childRules } : {}),
 			...(parsedDays !== null ? { inactiveDays: parsedDays } : {}),
-		});
+		};
+	};
+
+	const submitDraft = (current: EnablingDraft) => {
+		const patch = buildDraftPatch(current);
+		if (!patch) return;
+		if (current.action === "delete") {
+			onRequestDeleteConfirm({
+				title: rule.metadata.title,
+				patch,
+				onConfirmed: () => setDraft(null),
+			});
+			return;
+		}
+		setDraft(null);
+		onUpdate(patch);
 	};
 
 	const handleActionChange = (next: AutoArchiveAction) => {
 		if (!state) return;
-		if (savedAction === "off" && revealsOptions) {
+		if (
+			revealsOptions &&
+			(savedAction === "off" || (savedAction !== "delete" && next === "delete"))
+		) {
 			if (next === "off") {
 				setDraft(null);
+				if (savedAction !== "off") onUpdate({ actions: { [rule.key]: "off" } });
 				return;
 			}
 			setDraft((current) => ({
@@ -168,23 +277,15 @@ function TopLevelRuleRow({
 			}));
 			return;
 		}
+		if (next === "delete" && savedAction !== "delete") {
+			onRequestDeleteConfirm({
+				title: rule.metadata.title,
+				patch: { actions: { [rule.key]: "delete" } },
+			});
+			return;
+		}
 		setDraft(null);
 		onUpdate({ actions: { [rule.key]: next } });
-	};
-
-	const handleBlur = (event: FocusEvent<HTMLDivElement>) => {
-		if (!activeDraft || selectOpenRef.current) return;
-		const nextTarget = event.relatedTarget;
-		if (nextTarget instanceof Node) {
-			if (rowRef.current?.contains(nextTarget)) return;
-			if (
-				nextTarget instanceof Element &&
-				nextTarget.closest('[data-slot="select-content"]') !== null
-			) {
-				return;
-			}
-		}
-		commitDraft(activeDraft);
 	};
 
 	const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -196,7 +297,7 @@ function TopLevelRuleRow({
 	};
 
 	return (
-		<div ref={rowRef} onBlur={handleBlur} onKeyDown={handleKeyDown}>
+		<div onKeyDown={handleKeyDown}>
 			<RuleActionSelect
 				rule={rule}
 				action={action}
@@ -218,7 +319,7 @@ function TopLevelRuleRow({
 								setDraft((current) => (current ? { ...current, daysText } : current))
 							}
 							onSubmitDraft={() => {
-								if (activeDraft) commitDraft(activeDraft);
+								if (activeDraft) submitDraft(activeDraft);
 							}}
 							onSave={(inactiveDays) => onUpdate({ inactiveDays })}
 						/>
@@ -250,6 +351,29 @@ function TopLevelRuleRow({
 							/>
 						);
 					})}
+					{activeDraft ? (
+						<div className="flex items-center justify-end gap-2 px-3 pt-1 pb-2">
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								data-qa-id={`${qaId(rule.key)}-cancel`}
+								onClick={() => setDraft(null)}
+							>
+								Cancel
+							</Button>
+							<Button
+								type="button"
+								variant={activeDraft.action === "delete" ? "destructive" : "default"}
+								size="sm"
+								disabled={!draftDaysValid}
+								data-qa-id={`${qaId(rule.key)}-save`}
+								onClick={() => submitDraft(activeDraft)}
+							>
+								Save
+							</Button>
+						</div>
+					) : null}
 				</div>
 			) : null}
 		</div>
@@ -356,7 +480,7 @@ function RuleToggle({
 	);
 }
 
-/** The inactivity rule's days, saved when the edit is finished (blur or Enter). */
+/** The inactivity rule's days, saved on Enter/blur once active, or via Save while in draft. */
 function InactiveDays({
 	action,
 	days,

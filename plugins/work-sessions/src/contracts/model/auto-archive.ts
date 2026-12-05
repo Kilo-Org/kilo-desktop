@@ -33,6 +33,21 @@ export const autoArchiveStateSchema = z.object({
 });
 export type AutoArchiveState = z.output<typeof autoArchiveStateSchema>;
 
+export const autoArchiveUpdatePatchSchema = z.object({
+	rules: z.record(z.string(), z.boolean()).optional(),
+	actions: z.record(z.string(), autoArchiveActionSchema).optional(),
+	inactiveDays: inactiveDaysSchema.optional(),
+});
+export type AutoArchiveUpdatePatch = z.output<typeof autoArchiveUpdatePatchSchema>;
+
+export const autoArchivePreviewSchema = z.object({
+	/** Eligible sessions that match a `delete` rule under the proposed settings. */
+	deleteCount: z.number().int().min(0),
+	/** Eligible sessions that match an `archive` rule under the proposed settings. */
+	archiveCount: z.number().int().min(0),
+});
+export type AutoArchivePreview = z.output<typeof autoArchivePreviewSchema>;
+
 /**
  * Settings → Cleanup → Sessions: which `auto-archive-rule` contributions apply,
  * whether each trigger archives or deletes, and how many idle days the built-in
@@ -46,14 +61,9 @@ export const AutoArchive = defineDomainObject({
 	state: autoArchiveStateSchema,
 	methods: {
 		/** Merges `rules`/`actions` over the saved choices and replaces `inactiveDays` when given. */
-		update: method(
-			z.object({
-				rules: z.record(z.string(), z.boolean()).optional(),
-				actions: z.record(z.string(), autoArchiveActionSchema).optional(),
-				inactiveDays: inactiveDaysSchema.optional(),
-			}),
-			autoArchiveStateSchema,
-		),
+		update: method(autoArchiveUpdatePatchSchema, autoArchiveStateSchema),
+		/** Counts eligible sessions matching archive or delete under a proposed settings patch without saving. */
+		preview: method(autoArchiveUpdatePatchSchema, autoArchivePreviewSchema),
 	},
 });
 

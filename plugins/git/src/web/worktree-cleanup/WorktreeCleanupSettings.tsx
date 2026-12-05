@@ -1,13 +1,17 @@
-import {
-	useRef,
-	useState,
-	type FocusEvent,
-	type FormEvent,
-	type KeyboardEvent,
-	type MouseEvent,
-} from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@kilo-desktop/ui/components/alert-dialog";
+import { Button } from "@kilo-desktop/ui/components/button";
 import { FieldError } from "@kilo-desktop/ui/components/field";
 import { Input } from "@kilo-desktop/ui/components/input";
 import { SettingsTarget } from "@kilo-desktop/ui/components/settings-page-header";
@@ -20,6 +24,7 @@ import {
 	MIN_ARCHIVED_WORKTREE_DAYS,
 	MIN_INACTIVE_WORKTREE_DAYS,
 	WorktreeCleanup,
+	type WorktreeCleanupPatch,
 	type WorktreeCleanupState,
 } from "../../contracts";
 
@@ -29,7 +34,14 @@ const selectState = (state: WorktreeCleanupState): WorktreeCleanupState => state
 const CARD = "bg-card min-w-0 overflow-hidden rounded-lg border";
 const OPTIONS = "border-border bg-background/60 border-t py-1";
 
-type Update = (patch: Partial<WorktreeCleanupState>) => void;
+type Update = (patch: WorktreeCleanupPatch) => void;
+
+interface PendingDeleteConfirm {
+	readonly title: string;
+	readonly patch: WorktreeCleanupPatch;
+	readonly matchCount: number | null;
+	readonly onConfirmed?: () => void;
+}
 
 function parseDays(value: string, min: number, max: number): number | null {
 	const trimmed = value.trim();
@@ -39,6 +51,10 @@ function parseDays(value: string, min: number, max: number): number | null {
 	return parsed;
 }
 
+function worktreeCountLabel(count: number): string {
+	return count === 1 ? "1 existing worktree" : `${count} existing worktrees`;
+}
+
 function RuleRow({
 	id,
 	setting,
@@ -46,7 +62,6 @@ function RuleRow({
 	description,
 	checked,
 	disabled,
-	onSwitchMouseDown,
 	onChange,
 }: {
 	readonly id: string;
@@ -55,7 +70,6 @@ function RuleRow({
 	readonly description: string;
 	readonly checked: boolean;
 	readonly disabled: boolean;
-	readonly onSwitchMouseDown?: ((event: MouseEvent<HTMLElement>) => void) | undefined;
 	readonly onChange: (checked: boolean) => void;
 }) {
 	return (
@@ -72,7 +86,6 @@ function RuleRow({
 						id={id}
 						checked={checked}
 						disabled={disabled}
-						onMouseDown={onSwitchMouseDown}
 						onCheckedChange={onChange}
 						aria-label={title}
 						data-qa-id={id}
@@ -83,7 +96,7 @@ function RuleRow({
 	);
 }
 
-/** Day threshold row, saved when the edit finishes (blur or Enter). */
+/** Day threshold row, saved on Enter/blur once active, or via Save while in draft. */
 function DaysRow({
 	days,
 	min,
@@ -171,9 +184,9 @@ function DaysRow({
 }
 
 /**
- * Retention rule with a day threshold: enabling opens an uncommitted draft and
- * focuses the days input so historical worktrees are not swept at the default
- * 7-day threshold before the person finishes setting their desired age.
+ * Retention rule with a day threshold: enabling opens an uncommitted draft with
+ * explicit Save/Cancel controls so clicking away never deletes worktrees at the
+ * default 7-day threshold; saving confirms with the live match count.
  */
 function RetentionRuleRow({
 	id,
@@ -188,7 +201,7 @@ function RetentionRuleRow({
 	enabled,
 	days,
 	disabled,
-	onCommitEnable,
+	onRequestEnable,
 	onDisable,
 	onSaveDays,
 }: {
@@ -204,20 +217,19 @@ function RetentionRuleRow({
 	readonly enabled: boolean;
 	readonly days: number;
 	readonly disabled: boolean;
-	readonly onCommitEnable: (days: number) => void;
+	readonly onRequestEnable: (days: number, onConfirmed: () => void) => void;
 	readonly onDisable: () => void;
 	readonly onSaveDays: (days: number) => void;
 }) {
-	const rowRef = useRef<HTMLDivElement>(null);
 	const [draft, setDraft] = useState<string | null>(null);
 	const activeDraft = enabled ? null : draft;
 	const checked = enabled || activeDraft !== null;
+	const draftParsed = activeDraft !== null ? parseDays(activeDraft, min, max) : null;
 
-	const commitDraft = (draftText: string) => {
+	const submitDraft = (draftText: string) => {
 		const parsed = parseDays(draftText, min, max);
 		if (parsed === null) return;
-		setDraft(null);
-		onCommitEnable(parsed);
+		onRequestEnable(parsed, () => setDraft(null));
 	};
 
 	const handleToggle = (nextChecked: boolean) => {
@@ -234,13 +246,6 @@ function RetentionRuleRow({
 		}
 	};
 
-	const handleBlur = (event: FocusEvent<HTMLDivElement>) => {
-		if (activeDraft === null) return;
-		const nextTarget = event.relatedTarget;
-		if (nextTarget instanceof Node && rowRef.current?.contains(nextTarget)) return;
-		commitDraft(activeDraft);
-	};
-
 	const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		if (event.key === "Escape" && activeDraft !== null) {
 			event.preventDefault();
@@ -250,7 +255,7 @@ function RetentionRuleRow({
 	};
 
 	return (
-		<div ref={rowRef} onBlur={handleBlur} onKeyDown={handleKeyDown}>
+		<div onKeyDown={handleKeyDown}>
 			<RuleRow
 				id={id}
 				setting={setting}
@@ -258,8 +263,6 @@ function RetentionRuleRow({
 				description={description}
 				checked={checked}
 				disabled={disabled}
-				// Prevent clicking the switch off while in draft from blurring and committing first.
-				onSwitchMouseDown={activeDraft !== null ? (event) => event.preventDefault() : undefined}
 				onChange={handleToggle}
 			/>
 			{checked ? (
@@ -276,10 +279,33 @@ function RetentionRuleRow({
 						autoFocus={activeDraft !== null}
 						onDraftChange={setDraft}
 						onSubmitDraft={() => {
-							if (activeDraft !== null) commitDraft(activeDraft);
+							if (activeDraft !== null) submitDraft(activeDraft);
 						}}
 						onSave={onSaveDays}
 					/>
+					{activeDraft !== null ? (
+						<div className="flex items-center justify-end gap-2 px-3 pt-1 pb-2">
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								data-qa-id={`${id}-cancel`}
+								onClick={() => setDraft(null)}
+							>
+								Cancel
+							</Button>
+							<Button
+								type="button"
+								variant="destructive"
+								size="sm"
+								disabled={draftParsed === null}
+								data-qa-id={`${id}-save`}
+								onClick={() => submitDraft(activeDraft)}
+							>
+								Save
+							</Button>
+						</div>
+					) : null}
 				</div>
 			) : null}
 		</div>
@@ -296,12 +322,51 @@ export function WorktreeCleanupSettings() {
 	const current = state ?? DEFAULT_WORKTREE_CLEANUP_STATE;
 	const disabled = !state;
 	const [error, setError] = useState<string | null>(null);
+	const [confirming, setConfirming] = useState<PendingDeleteConfirm | null>(null);
+	const confirmRequestId = useRef(0);
 
 	const update: Update = (patch) => {
 		setError(null);
 		void worktreeCleanup?.methods.update(patch).catch((caught: unknown) => {
 			setError(caught instanceof Error ? caught.message : String(caught));
 		});
+	};
+
+	const requestDeleteConfirm = (request: {
+		readonly title: string;
+		readonly patch: WorktreeCleanupPatch;
+		readonly onConfirmed?: () => void;
+	}) => {
+		if (!worktreeCleanup) return;
+		setError(null);
+		const id = ++confirmRequestId.current;
+		setConfirming({ ...request, matchCount: null });
+		void worktreeCleanup.methods
+			.preview(request.patch)
+			.then((preview) => {
+				if (confirmRequestId.current !== id) return;
+				setConfirming((latest) =>
+					latest ? { ...latest, matchCount: preview.matchCount } : latest,
+				);
+			})
+			.catch((caught: unknown) => {
+				if (confirmRequestId.current !== id) return;
+				setConfirming(null);
+				setError(caught instanceof Error ? caught.message : String(caught));
+			});
+	};
+
+	const closeConfirm = () => {
+		confirmRequestId.current += 1;
+		setConfirming(null);
+	};
+
+	const acceptConfirm = () => {
+		if (!confirming) return;
+		const { patch, onConfirmed } = confirming;
+		closeConfirm();
+		onConfirmed?.();
+		update(patch);
 	};
 
 	return (
@@ -316,7 +381,16 @@ export function WorktreeCleanupSettings() {
 							description="Clean up a worktree once its pull request has merged into the default branch."
 							checked={current.deleteMerged}
 							disabled={disabled}
-							onChange={(deleteMerged) => update({ deleteMerged })}
+							onChange={(deleteMerged) => {
+								if (deleteMerged) {
+									requestDeleteConfirm({
+										title: "Delete merged worktrees",
+										patch: { deleteMerged: true },
+									});
+								} else {
+									update({ deleteMerged: false });
+								}
+							}}
 						/>
 					</div>
 
@@ -345,7 +419,13 @@ export function WorktreeCleanupSettings() {
 						enabled={current.deleteArchived}
 						days={current.archivedDays}
 						disabled={disabled}
-						onCommitEnable={(archivedDays) => update({ deleteArchived: true, archivedDays })}
+						onRequestEnable={(archivedDays, onConfirmed) =>
+							requestDeleteConfirm({
+								title: "Delete worktrees for archived sessions",
+								patch: { deleteArchived: true, archivedDays },
+								onConfirmed,
+							})
+						}
 						onDisable={() => update({ deleteArchived: false })}
 						onSaveDays={(archivedDays) => update({ archivedDays })}
 					/>
@@ -363,7 +443,13 @@ export function WorktreeCleanupSettings() {
 						enabled={current.deleteInactive}
 						days={current.inactiveDays}
 						disabled={disabled}
-						onCommitEnable={(inactiveDays) => update({ deleteInactive: true, inactiveDays })}
+						onRequestEnable={(inactiveDays, onConfirmed) =>
+							requestDeleteConfirm({
+								title: "Delete inactive worktrees",
+								patch: { deleteInactive: true, inactiveDays },
+								onConfirmed,
+							})
+						}
 						onDisable={() => update({ deleteInactive: false })}
 						onSaveDays={(inactiveDays) => update({ inactiveDays })}
 					/>
@@ -371,6 +457,34 @@ export function WorktreeCleanupSettings() {
 			</div>
 
 			{error ? <FieldError className="text-sm">{error}</FieldError> : null}
+
+			<AlertDialog open={confirming !== null} onOpenChange={(open) => !open && closeConfirm()}>
+				<AlertDialogContent data-qa-id="worktree-cleanup-delete-confirm">
+					<AlertDialogHeader>
+						<AlertDialogTitle>Enable automatic worktree deletion?</AlertDialogTitle>
+						<AlertDialogDescription>
+							{confirming === null || confirming.matchCount === null
+								? "Checking how many existing worktrees match…"
+								: confirming.matchCount > 0
+									? `${worktreeCountLabel(confirming.matchCount)} currently match "${confirming.title}" and will be removed if clean (uncommitted changes and git branches are kept). Future matching worktrees will also be removed automatically.`
+									: `No existing worktrees currently match "${confirming.title}". Future matching worktrees will be removed automatically if clean (uncommitted changes and git branches are kept).`}
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel data-qa-id="worktree-cleanup-delete-cancel">
+							Cancel
+						</AlertDialogCancel>
+						<AlertDialogAction
+							variant="destructive"
+							disabled={confirming?.matchCount === null}
+							data-qa-id="worktree-cleanup-delete-accept"
+							onClick={acceptConfirm}
+						>
+							Enable deletion
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 		</div>
 	);
 }

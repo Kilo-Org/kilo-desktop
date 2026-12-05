@@ -93,44 +93,81 @@ export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions 
 		inactiveDays: initial.inactiveDays,
 	};
 
+	function mergeSettings(
+		current: AutoArchiveState,
+		patch: {
+			readonly rules?: Record<string, boolean> | undefined;
+			readonly actions?: Record<string, AutoArchiveAction> | undefined;
+			readonly inactiveDays?: number | undefined;
+		},
+	): AutoArchiveState {
+		const nextRules: Record<string, boolean> = { ...current.rules, ...patch.rules };
+		const nextActions: Record<string, AutoArchiveAction> = {
+			...current.actions,
+		};
+		if (patch.rules) {
+			for (const [key, enabled] of Object.entries(patch.rules)) {
+				if (key in nextActions) {
+					nextActions[key] = enabled
+						? nextActions[key] === "delete"
+							? "delete"
+							: "archive"
+						: "off";
+				}
+			}
+		}
+		if (patch.actions) {
+			for (const [key, action] of Object.entries(patch.actions)) {
+				nextActions[key] = action;
+				nextRules[key] = action !== "off";
+			}
+		}
+		return {
+			rules: nextRules,
+			actions: nextActions,
+			inactiveDays: patch.inactiveDays ?? current.inactiveDays,
+		};
+	}
+
+	let previewInactiveDays: number | null = null;
+
 	const provider: DomainObjectProvider<typeof AutoArchive> = sdk.domainObjects.provide(
 		AutoArchive,
 		() => ({
 			initialState: initialSettings,
 			methods: {
-				update: ({ rules: rulePatch, actions: actionPatch, inactiveDays }) => {
-					const current = provider.state;
-					const nextRules: Record<string, boolean> = { ...current.rules, ...rulePatch };
-					const nextActions: Record<string, AutoArchiveAction> = {
-						...current.actions,
-					};
-					if (rulePatch) {
-						for (const [key, enabled] of Object.entries(rulePatch)) {
-							if (key in nextActions) {
-								nextActions[key] = enabled
-									? nextActions[key] === "delete"
-										? "delete"
-										: "archive"
-									: "off";
-							}
-						}
-					}
-					if (actionPatch) {
-						for (const [key, action] of Object.entries(actionPatch)) {
-							nextActions[key] = action;
-							nextRules[key] = action !== "off";
-						}
-					}
-					const next: AutoArchiveState = {
-						rules: nextRules,
-						actions: nextActions,
-						inactiveDays: inactiveDays ?? current.inactiveDays,
-					};
+				update: (patch) => {
+					const next = mergeSettings(provider.state, patch);
 					store.set(next);
 					dirtyWorktrees.clear();
 					provider.setState(next);
 					requestCheck();
 					return provider.state;
+				},
+				preview: (patch) => {
+					const active = rules();
+					if (active.length === 0) return { deleteCount: 0, archiveCount: 0 };
+					const next = mergeSettings(provider.state, patch);
+					const at = now();
+					let deleteCount = 0;
+					let archiveCount = 0;
+					previewInactiveDays = next.inactiveDays;
+					try {
+						for (const workSession of candidates()) {
+							const recorded = lastUserMessageAt[workSession.id] ?? workSession.updatedAt;
+							const decision = decideAutoArchive(
+								active,
+								next,
+								{ workSession, now: at, userActivityAt: Math.max(workSession.createdAt, recorded) },
+								(key, error) => sdk.logger.warn(`Auto-archive rule ${key} failed`, error),
+							);
+							if (decision?.action === "delete") deleteCount += 1;
+							else if (decision?.action === "archive") archiveCount += 1;
+						}
+					} finally {
+						previewInactiveDays = null;
+					}
+					return { deleteCount, archiveCount };
 				},
 			},
 		}),
@@ -138,7 +175,7 @@ export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions 
 
 	sdk.extensions.implement(AutoArchiveRule, "inactive", {
 		evaluate: ({ workSession, now: at }) =>
-			at - workSession.updatedAt > provider.state.inactiveDays * DAY_MS
+			at - workSession.updatedAt > (previewInactiveDays ?? provider.state.inactiveDays) * DAY_MS
 				? { verdict: "archive", reason: `inactive:${workSession.updatedAt}` }
 				: null,
 	});

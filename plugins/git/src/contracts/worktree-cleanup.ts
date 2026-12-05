@@ -42,6 +42,22 @@ export const DEFAULT_WORKTREE_CLEANUP_STATE: WorktreeCleanupState = {
 	deleteOnSessionDelete: false,
 };
 
+export const worktreeCleanupPatchSchema = z.object({
+	deleteMerged: z.boolean().optional(),
+	deleteInactive: z.boolean().optional(),
+	inactiveDays: inactiveWorktreeDaysSchema.optional(),
+	deleteArchived: z.boolean().optional(),
+	archivedDays: archivedWorktreeDaysSchema.optional(),
+	deleteOnSessionDelete: z.boolean().optional(),
+});
+export type WorktreeCleanupPatch = z.output<typeof worktreeCleanupPatchSchema>;
+
+export const worktreeCleanupPreviewSchema = z.object({
+	/** Eligible managed worktrees matching the proposed cleanup rules (before git cleanliness check). */
+	matchCount: z.number().int().min(0),
+});
+export type WorktreeCleanupPreview = z.output<typeof worktreeCleanupPreviewSchema>;
+
 /**
  * Settings → Cleanup → Worktrees: which automatic worktree cleanup rules apply
  * and how many days the inactivity and archived-session rules wait. The
@@ -54,16 +70,8 @@ export const WorktreeCleanup = defineDomainObject({
 	state: worktreeCleanupStateSchema,
 	methods: {
 		/** Merges any provided fields over the saved worktree cleanup settings. */
-		update: method(
-			z.object({
-				deleteMerged: z.boolean().optional(),
-				deleteInactive: z.boolean().optional(),
-				inactiveDays: inactiveWorktreeDaysSchema.optional(),
-				deleteArchived: z.boolean().optional(),
-				archivedDays: archivedWorktreeDaysSchema.optional(),
-				deleteOnSessionDelete: z.boolean().optional(),
-			}),
-			worktreeCleanupStateSchema,
-		),
+		update: method(worktreeCleanupPatchSchema, worktreeCleanupStateSchema),
+		/** Counts eligible worktrees matching a proposed settings patch without saving or touching git. */
+		preview: method(worktreeCleanupPatchSchema, worktreeCleanupPreviewSchema),
 	},
 });

@@ -22,6 +22,7 @@ import {
 	WorktreeCleanup,
 	worktreeCleanupStateSchema,
 	type PullRequest,
+	type WorktreeCleanupPatch,
 	type WorktreeCleanupState,
 } from "../../contracts";
 import { hostPathIdentity } from "../repository/path-identity";
@@ -128,26 +129,61 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 	let running = false;
 	let requested = false;
 
+	function mergeState(
+		current: WorktreeCleanupState,
+		patch: WorktreeCleanupPatch,
+	): WorktreeCleanupState {
+		return worktreeCleanupStateSchema.parse({
+			deleteMerged: patch.deleteMerged ?? current.deleteMerged,
+			deleteInactive: patch.deleteInactive ?? current.deleteInactive,
+			inactiveDays: patch.inactiveDays ?? current.inactiveDays,
+			deleteArchived: patch.deleteArchived ?? current.deleteArchived,
+			archivedDays: patch.archivedDays ?? current.archivedDays,
+			deleteOnSessionDelete: patch.deleteOnSessionDelete ?? current.deleteOnSessionDelete,
+		});
+	}
+
 	const provider: DomainObjectProvider<typeof WorktreeCleanup> = sdk.domainObjects.provide(
 		WorktreeCleanup,
 		() => ({
 			initialState: readState(),
 			methods: {
 				update: (patch) => {
-					const current = readState();
-					const next = worktreeCleanupStateSchema.parse({
-						deleteMerged: patch.deleteMerged ?? current.deleteMerged,
-						deleteInactive: patch.deleteInactive ?? current.deleteInactive,
-						inactiveDays: patch.inactiveDays ?? current.inactiveDays,
-						deleteArchived: patch.deleteArchived ?? current.deleteArchived,
-						archivedDays: patch.archivedDays ?? current.archivedDays,
-						deleteOnSessionDelete: patch.deleteOnSessionDelete ?? current.deleteOnSessionDelete,
-					});
+					const next = mergeState(readState(), patch);
 					store.set(next);
 					provider.setState(next);
 					if (!next.deleteOnSessionDelete) pendingDeleted.clear();
 					requestCheck();
 					return next;
+				},
+				preview: async (patch) => {
+					const next = mergeState(provider.state, patch);
+					if (!next.deleteMerged && !next.deleteInactive && !next.deleteArchived) {
+						return { matchCount: 0 };
+					}
+					const workSessions = sdk.domainObjects.get(WorkSessions)?.getState().workSessions ?? [];
+					const chats = sdk.domainObjects.get(Chats)?.getState().chats ?? {};
+					const keyOf = await buildCanonicalLookup(
+						workSessions.flatMap((session) => (session.directory ? [session.directory] : [])),
+					);
+					const groups = groupWorktreeSessions(workSessions, keyOf);
+					const at = now();
+					let matchCount = 0;
+					for (const group of groups) {
+						if (!isGroupSafeForCleanup(group, chats)) continue;
+						if (evaluateTimeCleanupRules(group, next, at) !== null) {
+							matchCount += 1;
+							continue;
+						}
+						if (next.deleteMerged) {
+							// react-doctor-disable-next-line react-doctor/async-await-in-loop
+							const pr = await pullRequestFor(group.directory, group.key);
+							if (pr?.state === "merged" && pr.headBranch === group.branch) {
+								matchCount += 1;
+							}
+						}
+					}
+					return { matchCount };
 				},
 			},
 		}),

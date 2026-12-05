@@ -426,4 +426,33 @@ describe("automatic archiving", () => {
 		await vi.waitFor(() => expect(host.byId(sentinel.id)).toBeUndefined(), WAIT);
 		expect(hasCopyWork).toHaveBeenCalledTimes(1);
 	});
+
+	it("previews matching session counts under a proposed patch without saving or mutating sessions", async () => {
+		const host = await boot();
+		const oldSession = await host.workSessions.methods.create({
+			workspaceId: "w1",
+			title: "old",
+		});
+		const pinnedSession = await host.workSessions.methods.create({
+			workspaceId: "w1",
+			title: "pinned",
+		});
+		await host.workSessions.methods.setPinned({ id: pinnedSession.id, pinned: true });
+		host.advance(10 * DAY);
+
+		await expect(
+			host.autoArchive.methods.preview({
+				actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
+				inactiveDays: 7,
+			}),
+		).resolves.toEqual({ deleteCount: 1, archiveCount: 0 });
+		await expect(
+			host.autoArchive.methods.preview({
+				actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
+				inactiveDays: 30,
+			}),
+		).resolves.toEqual({ deleteCount: 0, archiveCount: 0 });
+		expect(host.byId(oldSession.id)).toBeDefined();
+		expect(host.autoArchive.getState().actions[INACTIVE_AUTO_ARCHIVE_RULE]).toBeUndefined();
+	});
 });

@@ -143,10 +143,7 @@ function AgentPane({
 	const { mounted, thread } = useMountedChat(chatId);
 	// Keyed on the folders' content, not the array, so a re-published
 	// workspace with the same folders keeps the composer context.
-	const workspaceFolders = useStableValue(
-		(workspace?.folders ?? []).map(({ path, isPrimary }) => ({ path, isPrimary })),
-		sameFolders,
-	);
+	const workspaceFolders = useStableValue(context.folders, sameFolders);
 
 	const createChat = async (): Promise<CreatedChat> => {
 		if (!workSessions) throw new Error("Kilo chats aren't available.");

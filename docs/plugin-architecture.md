@@ -271,14 +271,14 @@ flowchart TB
     M1["1. register(sdk)<br/>Fast wiring before window opens:<br/>provide domain objects, bind contributions, register commands.<br/>No slow I/O; login-shell PATH not ready yet."]
     M2["2. start(sdk) — optional, non-blocking<br/>Runs after register() and environmentReady settle.<br/>Safe for slow I/O, watchers, local HTTP servers, disk sync, network."]
     M3["3. stop() — optional, awaited (3 s per-plugin timeout)<br/>Runs on quit or when-flag off, in reverse dependency order.<br/>Other plugins' domain objects are still alive.<br/>Close servers/watchers, drain work, close SDK clients."]
-    M4["4. Kernel auto-disposal (no plugin hook)<br/>Withdraws domain objects, contributions, commands,<br/>and runs synchronous onDispose() cleanups."]
+    M4["4. Unregister (automatic, no plugin hook)<br/>Withdraws domain objects, contributions, commands,<br/>and runs synchronous onDispose() cleanups."]
     M1 --> M2 --> M3 --> M4
   end
 
   subgraph Web["Renderer / Window process (one instance per window)"]
     direction TB
     W1["1. register(sdk)<br/>Bind React slots/panes, renderer domain objects,<br/>window commands, DOM listeners."]
-    W2["2. Kernel auto-disposal (no plugin hook)<br/>Runs when window closes or when-flag turns off.<br/>Removes bindings & runs synchronous onDispose() cleanups."]
+    W2["2. Unregister (automatic, no plugin hook)<br/>Runs when window closes or when-flag turns off.<br/>Removes bindings & runs synchronous onDispose() cleanups."]
     W1 --> W2
   end
 
@@ -301,11 +301,12 @@ main process                                                  renderer
              then plugin stop() hooks run in reverse plugin
              dependency order (each under a 3 s timeout, overall
              10 s cap); flag source disposes; telemetry sinks flush;
-             then plugin scopes dispose (everything registered via
-             sdk is withdrawn automatically)
+             then plugins unregister automatically (everything
+             registered via sdk is withdrawn)
 ```
 
-- **Three plugin entry hooks (`definePlugin`).**
+- **Three plugin entry hooks (`definePlugin`), two pairs.** `register` pairs
+  with an automatic unregister, and `start` pairs with `stop`.
   - `register(sdk)` _(main & renderer)_ — fast wiring (provide domain objects,
     bind contributions, register commands). Budgeted (a warning above 200 ms,
     failure and rollback at 10 s); must not block on slow I/O or rely on
@@ -319,9 +320,11 @@ main process                                                  renderer
     dependency order after supervised services stop and before scopes dispose,
     under a 3 s per-plugin timeout and the overall 10 s stop cap. Other
     plugins' domain objects are still alive during `stop()`.
-  - **No `deactivate()` hook.** Everything registered via `sdk` is withdrawn
-    automatically when a plugin stops or fails to register; use `sdk.onDispose`
-    / `ctx.onDispose` strictly for local, synchronous listener/timer cleanup.
+  - **Unregister is automatic (no `unregister()` hook).** Everything registered
+    via `sdk` is withdrawn when a plugin stops or fails to register; use
+    `sdk.onDispose` / `ctx.onDispose` strictly for local, synchronous
+    listener/timer cleanup next to the code that set it up. Graceful async
+    teardown belongs in `stop()`.
 - **Supervised services (`kernel/service`).** Child processes that need crash
   recovery with backoff, `first-use` lazy spawning (`startOn: "activation" |
   "window-shown" | "first-use"`), or a Diagnostics Restart control live in

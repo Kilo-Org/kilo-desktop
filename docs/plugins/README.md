@@ -211,12 +211,14 @@ export const todosMainEntry = definePlugin({
    non-blockingly in parallel. Use `start()` for in-process async work
    (watchers, local servers, disk sync, network) and `kernel/service` for
    supervised child processes that need crash restarts or `startOn: "first-use"`.
-5. **Stop (main) & dispose.** Supervised services stop in reverse order, then
-   main entries' optional `stop()` hooks are awaited in reverse plugin
-   dependency order (3 s per-plugin timeout, 10 s overall cap) while
-   dependencies' domain objects are still alive. Finally, everything registered
-   through `sdk` is withdrawn automatically along with synchronous
-   `sdk.onDispose(fn)` / `ctx.onDispose(fn)` cleanups.
+5. **Stop (main).** Supervised services stop in reverse order, then main
+   entries' optional `stop()` hooks are awaited in reverse plugin dependency
+   order (3 s per-plugin timeout, 10 s overall cap) while dependencies' domain
+   objects are still alive.
+6. **Unregister (automatic, no plugin hook).** Everything registered through
+   `sdk` is withdrawn, along with synchronous `sdk.onDispose(fn)` /
+   `ctx.onDispose(fn)` cleanups. `register` pairs with this automatic
+   unregister; `start` pairs with `stop`.
 
 Rules:
 

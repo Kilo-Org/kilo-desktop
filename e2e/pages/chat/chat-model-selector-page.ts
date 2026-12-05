@@ -522,7 +522,10 @@ export class ChatModelSelectorPage {
 	 * checked only when present, never required.
 	 */
 	async verifyModelInfoOptionalCopySpelledCorrectly(modelId: string): Promise<void> {
-		if (await isElementVisible(this.popoverRiskMeter(modelId))) {
+		// Enrichment has already converged in verifyModelInfoFacts, so optional
+		// sections are either already in the DOM or absent for this model; check
+		// immediately instead of burning two 5 s visibility polls while hovered.
+		if ((await getLocatorCount(this.popoverRiskMeter(modelId))) > 0) {
 			await expectElementToBeVisible(
 				this.infoPopover(modelId).getByText(chatModelSelectorData.gatewayInfoCopy.enkryptLabel),
 				`Info popover for "${modelId}" should label its risk meter "${chatModelSelectorData.gatewayInfoCopy.enkryptLabel}"`,
@@ -532,7 +535,7 @@ export class ChatModelSelectorPage {
 				`Info popover for "${modelId}" should sub-label its risk meter "${chatModelSelectorData.gatewayInfoCopy.enkryptSubLabel}"`,
 			);
 		}
-		if (await isElementVisible(this.popoverViewOnKiloLink(modelId))) {
+		if ((await getLocatorCount(this.popoverViewOnKiloLink(modelId))) > 0) {
 			await expectElementToContainText(
 				this.popoverViewOnKiloLink(modelId),
 				chatModelSelectorData.gatewayInfoCopy.viewOnKiloLinkText,

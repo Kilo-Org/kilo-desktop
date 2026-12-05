@@ -227,11 +227,9 @@ export class ChatComposerPage {
 		await expectElementToBeVisible(this.chatMessageError(), {
 			message: "The failed first prompt should show the chat error banner",
 		});
-		await expectElementToContainText(
-			this.chatMessageError().locator(".aui-message-error-message"),
-			expectedMessage,
-			{ message: `The chat error should explain "${expectedMessage}"` },
-		);
+		await expectElementToContainText(this.chatMessageError(), expectedMessage, {
+			message: `The chat error should explain "${expectedMessage}"`,
+		});
 	}
 
 	async verifySendDisabled(): Promise<void> {

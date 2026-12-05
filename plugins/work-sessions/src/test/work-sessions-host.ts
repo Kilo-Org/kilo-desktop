@@ -31,6 +31,9 @@ import { renderShell, type GuestPlugin } from "@kilo-desktop/plugin-shell/testin
 
 import manifest from "../../plugin.json";
 import {
+	AutoArchive,
+	AutoArchiveRule,
+	DEFAULT_INACTIVE_DAYS,
 	DEFAULT_WORK_SESSION_TITLE,
 	EMPTY_WORK_SESSION_PANES,
 	LayoutPresets,
@@ -41,6 +44,7 @@ import {
 	WorkSessions,
 	WorkSessionsWindow,
 	Workspaces,
+	type AutoArchiveState,
 	type IsolationOptions,
 	type LayoutPreset,
 	type OpenPaneInput,
@@ -141,6 +145,8 @@ export interface WorkSessionsMainState {
 	readonly isolation?: IsolationOptions | null;
 	/** `remove({removeCopy})` reports this copy removal failure. */
 	readonly copyError?: string;
+	/** Settings → Sessions' saved choices. */
+	readonly autoArchive?: AutoArchiveState;
 }
 
 /**
@@ -165,6 +171,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 		setArrangement: vi.fn(),
 		savePreset: vi.fn(),
 		revealInFileManager: vi.fn<(path: string) => void>(),
+		updateAutoArchive: vi.fn(),
 	};
 	let failNext: string | undefined;
 	let held: Promise<void> | undefined;
@@ -173,6 +180,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 	let workspaces: DomainObjectProvider<typeof Workspaces> | undefined;
 	let panes: DomainObjectProvider<typeof Panes> | undefined;
 	let presets: DomainObjectProvider<typeof LayoutPresets> | undefined;
+	let autoArchive: DomainObjectProvider<typeof AutoArchive> | undefined;
 	let nextId = 0;
 	const fail = () => {
 		if (!failNext) return;
@@ -441,8 +449,31 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 		return provider;
 	}
 
+	function provideAutoArchive(sdk: PluginSdk) {
+		const provider: DomainObjectProvider<typeof AutoArchive> = sdk.domainObjects.provide(
+			AutoArchive,
+			() => ({
+				initialState: initial.autoArchive ?? { rules: {}, inactiveDays: DEFAULT_INACTIVE_DAYS },
+				methods: {
+					update: (patch) => {
+						calls.updateAutoArchive(patch);
+						fail();
+						provider.setState({
+							rules: { ...provider.state.rules, ...patch.rules },
+							inactiveDays: patch.inactiveDays ?? provider.state.inactiveDays,
+						});
+						return provider.state;
+					},
+				},
+			}),
+		);
+		sdk.extensions.implement(AutoArchiveRule, "inactive", { evaluate: () => null });
+		return provider;
+	}
+
 	const entry: PluginEntry = definePlugin({
 		activate(sdk) {
+			autoArchive = provideAutoArchive(sdk);
 			workspaces = provideWorkspaces(sdk);
 			workSessions = provideWorkSessions(sdk);
 			panes = providePanes(sdk);
@@ -473,6 +504,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 		workspaces: () => workspaces!,
 		panes: () => panes!,
 		presets: () => presets!,
+		autoArchive: () => autoArchive!,
 	};
 }
 

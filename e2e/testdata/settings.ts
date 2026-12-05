@@ -49,6 +49,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 		contentTestId: "notebook-settings",
 	},
 	{ id: "notifications", title: "Notifications" },
+	{ id: "sessions", title: "Sessions", contentTestId: "auto-archive-settings" },
 	{ id: "privacy", title: "Privacy" },
 	{ id: "ai-providers", title: "AI Providers" },
 	{ id: "kilo-marketplace", title: "Agent Behavior" },

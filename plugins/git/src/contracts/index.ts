@@ -253,7 +253,8 @@ export type PullRequestsState = z.output<typeof pullRequestsStateSchema>;
  * workspace's primary folder), looked up in the background with the GitHub
  * CLI: every directory every 2 minutes, the ones windows show every 15
  * seconds, at most 3 lookups at a time; a directory failing 5 times in a row
- * rests for 15 minutes. Lookups pause while no window is visible.
+ * rests for 15 minutes. Once a window has shown, the 2-minute lookups go on
+ * while none is visible.
  */
 export const PullRequests = defineDomainObject({
 	id: "kilo.git/pull-requests",

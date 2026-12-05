@@ -24,6 +24,7 @@
 		"kilo.work-sessions/new-work-session-option": "optional",
 		"kilo.work-sessions/workspace-source": "optional",
 		"kilo.work-sessions/opener": "optional",
+		"kilo.work-sessions/auto-archive-rule": "optional",
 		"kilo.chat/composer": "optional",
 		"kilo.chat/composer-action": "optional",
 		"kilo.shell/theme": "optional",
@@ -219,6 +220,35 @@
 				{
 					"id": "pull-request-content-generated",
 					"name": "Pull Request Content Generated"
+				}
+			],
+			"kilo.work-sessions/auto-archive-rule": [
+				{
+					"id": "pull-request-closed",
+					"title": "Archive when pull request is closed",
+					"description": "Sessions whose pull request is closed without merging are archived automatically.",
+					"configurable": false
+				},
+				{
+					"id": "pull-request-merged",
+					"title": "Archive when pull request is merged",
+					"description": "Archive a session once its pull request merges. A pull request closed without merging always archives its session.",
+					"configurable": true,
+					"defaultEnabled": true
+				},
+				{
+					"id": "pull-request-keep",
+					"title": "Keep sessions with a pull request",
+					"description": "Don't archive idle sessions whose pull request is still open.",
+					"configurable": true,
+					"defaultEnabled": false,
+					"parent": "kilo.work-sessions/inactive"
+				},
+				{
+					"id": "pull-request-pending",
+					"title": "Wait for pull requests",
+					"description": "Sessions are kept until their pull request has been looked up.",
+					"configurable": false
 				}
 			]
 		}

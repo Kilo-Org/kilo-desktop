@@ -188,6 +188,10 @@ export const pullRequestSchema = z.object({
 	headBranch: z.string().min(1),
 	state: z.enum(["open", "closed", "merged"]),
 	isDraft: z.boolean(),
+	/** ISO time it was closed (merged ones too); absent while open or when not read. */
+	closedAt: z.string().nullable().optional(),
+	/** ISO time it was merged. */
+	mergedAt: z.string().nullable().optional(),
 });
 
 export const pullRequestSnapshotSchema = z.object({

@@ -55,6 +55,8 @@ export interface GitPullRequest {
 	readonly headBranch: string;
 	readonly state: "open" | "closed" | "merged";
 	readonly isDraft: boolean;
+	readonly closedAt?: string | null;
+	readonly mergedAt?: string | null;
 }
 
 /** A lookup match plus its commits, which stay in the main process. */
@@ -111,7 +113,8 @@ const PULL_REQUEST_TEMPLATE_DIRECTORIES = [
 	"docs/PULL_REQUEST_TEMPLATE",
 ] as const;
 const PULL_REQUEST_TEMPLATE_MAX_CHARS = 8_000;
-const PULL_REQUEST_FIELDS = "number,url,title,baseRefName,headRefName,state,isDraft,updatedAt";
+const PULL_REQUEST_FIELDS =
+	"number,url,title,baseRefName,headRefName,state,isDraft,updatedAt,closedAt,mergedAt";
 /** Lookups also read the commits that tie a pull request to a checkout's history. */
 const PULL_REQUEST_LOOKUP_FIELDS = `${PULL_REQUEST_FIELDS},headRefOid,mergeCommit`;
 /** Commit ids from `gh` become git arguments, so only hex object names pass. */
@@ -386,6 +389,13 @@ async function countUntrackedLines(filePath: string): Promise<number> {
 	}
 }
 
+/** An ISO time from `gh`; GitHub reports unset times as null (and old `gh` as the zero time). */
+function timestamp(value: unknown): string | null {
+	return typeof value === "string" && !value.startsWith("0001-") && !Number.isNaN(Date.parse(value))
+		? value
+		: null;
+}
+
 function parsePullRequest(json: string): GitPullRequest {
 	try {
 		const value = JSON.parse(json) as Record<string, unknown>;
@@ -410,6 +420,8 @@ function parsePullRequest(json: string): GitPullRequest {
 			headBranch: value.headRefName,
 			state: (value.state as "OPEN" | "CLOSED" | "MERGED").toLowerCase() as GitPullRequest["state"],
 			isDraft: value.isDraft,
+			closedAt: timestamp(value.closedAt),
+			mergedAt: timestamp(value.mergedAt),
 		};
 	} catch {
 		throw new KernelError("BUSINESS", "GitHub CLI returned invalid pull request data.");

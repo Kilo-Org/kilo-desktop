@@ -25,8 +25,8 @@
 		"kilo.work-sessions/new-work-session-option": "optional",
 		"kilo.work-sessions/workspace-source": "optional",
 		"kilo.work-sessions/opener": "optional",
-		"kilo.work-sessions/auto-archive": "optional",
-		"kilo.work-sessions/auto-archive-rule": "optional",
+		"kilo.work-sessions/session-cleanup": "optional",
+		"kilo.work-sessions/session-cleanup-rule": "optional",
 		"kilo.work-sessions/cleanup-section": "optional",
 		"kilo.chat/composer": "optional",
 		"kilo.chat/composer-action": "optional",
@@ -232,7 +232,7 @@
 					"name": "Pull Request Content Generated"
 				}
 			],
-			"kilo.work-sessions/auto-archive-rule": [
+			"kilo.work-sessions/session-cleanup-rule": [
 				{
 					"id": "pull-request-merged",
 					"title": "When pull request is merged",

@@ -15,17 +15,17 @@ import {
  */
 export class SessionSettingsPage {
 	private readonly page = () => getLocatorByTestId("cleanup-settings");
-	private readonly sessionsSection = () => getLocatorByTestId("auto-archive-settings");
+	private readonly sessionsSection = () => getLocatorByTestId("session-cleanup-settings");
 	private readonly worktreesSection = () => getLocatorByTestId("worktree-cleanup-settings");
 	private readonly rule = (key: string) =>
-		getLocatorByTestId(`auto-archive-rule-${key.replace("/", "-")}`);
+		getLocatorByTestId(`session-cleanup-rule-${key.replace("/", "-")}`);
 	private readonly ruleOption = (key: string, action: "off" | "archive" | "delete") =>
-		getLocatorByTestId(`auto-archive-rule-${key.replace("/", "-")}-${action}`);
+		getLocatorByTestId(`session-cleanup-rule-${key.replace("/", "-")}-${action}`);
 	private readonly inactive = () => this.rule("kilo.work-sessions/inactive");
 	private readonly merged = () => this.rule("kilo.git/pull-request-merged");
 	private readonly closed = () => this.rule("kilo.git/pull-request-closed");
 	private readonly keepWithPullRequest = () => this.rule("kilo.git/pull-request-keep");
-	private readonly days = () => getLocatorByTestId("auto-archive-inactive-days");
+	private readonly days = () => getLocatorByTestId("session-cleanup-inactive-days");
 	private readonly deleteMergedWorktrees = () =>
 		getLocatorByTestId("worktree-cleanup-delete-merged");
 	private readonly deleteInactiveWorktrees = () =>

@@ -1,11 +1,11 @@
 import { definePlugin, type PluginEntry } from "@kilo-desktop/kernel";
 
-import { activateAutoArchiveRules } from "./auto-archive";
 import { activateBranchNamer } from "./branch-namer";
 import { activateChangesTool } from "./changes-tool";
 import { activateClone } from "./clone";
 import { activatePullRequests } from "./pull-requests";
 import { activateRepository, type RepositoryOptions } from "./repository";
+import { activateSessionCleanupRules } from "./session-cleanup";
 import { createDefaultGitClient } from "./shared/git-client";
 import type { PullRequestSource } from "./shared/pull-request-source";
 import { activateWorktreeCleanup } from "./worktree-cleanup";
@@ -23,7 +23,7 @@ export interface GitMainOptions extends RepositoryOptions {
  * behind `kilo.git/repository`, the `kilo.work-sessions/vcs` contribution and
  * the `kilo-git` patch protocol), cloning a repository into a new workspace
  * (`kilo.git/clone` and `kilo.git/github-repositories`), the pull request of
- * each work session's directory and the automatic archive rules built on
+ * each work session's directory and the session cleanup rules built on
  * it, the branch namer that renames a new copy's
  * branch once its chat's task is clear, and the agent's `changes_open` tool.
  * The entry makes the one git client the repository and clone areas share.
@@ -40,7 +40,7 @@ export function createGitMainEntry(options: GitMainOptions = {}): PluginEntry {
 				source: options.pullRequestSource ?? repository.pullRequestSource,
 				...(options.now ? { now: options.now } : {}),
 			});
-			activateAutoArchiveRules(sdk);
+			activateSessionCleanupRules(sdk);
 			activateWorktreeCleanup(sdk, {
 				client,
 				vcs: repository.vcs,

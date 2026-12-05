@@ -3,13 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 import { testPlugin } from "@kilo-desktop/kernel/testing";
 
 import {
-	AutoArchive,
-	AutoArchiveRule,
 	DEFAULT_INACTIVE_DAYS,
-	INACTIVE_AUTO_ARCHIVE_RULE,
+	INACTIVE_SESSION_CLEANUP_RULE,
 	SESSION_CLEANUP_FLAG,
+	SessionCleanup,
+	SessionCleanupRule,
 	Vcs,
-	type AutoArchiveRuleImplementation,
+	type SessionCleanupRuleImplementation,
 	type VcsImplementation,
 } from "../../contracts";
 import {
@@ -24,17 +24,19 @@ import {
 const DAY = 24 * 60 * 60 * 1000;
 const WAIT = { timeout: 5_000 };
 
-/** A plugin contributing auto-archive rules, as kilo.git does. */
+/** A plugin contributing session-cleanup rules, as kilo.git does. */
 function rulesPlugin(
 	entries: Record<string, unknown>[],
-	implementations: Record<string, AutoArchiveRuleImplementation>,
+	implementations: Record<string, SessionCleanupRuleImplementation>,
 ) {
 	return testPlugin("kilo.git", {
-		manifest: { contributes: { extensions: { "kilo.work-sessions/auto-archive-rule": entries } } },
+		manifest: {
+			contributes: { extensions: { "kilo.work-sessions/session-cleanup-rule": entries } },
+		},
 		entry: {
 			register: (sdk) => {
 				for (const [id, implementation] of Object.entries(implementations)) {
-					sdk.extensions.implement(AutoArchiveRule, id, implementation);
+					sdk.extensions.implement(SessionCleanupRule, id, implementation);
 				}
 			},
 		},
@@ -46,9 +48,9 @@ function rulesPlugin(
  * that saw every earlier work session has run, so their state is final.
  */
 const MARKER_RULE = { id: "marker", title: "Marker", configurable: false };
-const markerRule: AutoArchiveRuleImplementation = {
+const markerRule: SessionCleanupRuleImplementation = {
 	evaluate: ({ workSession }) =>
-		workSession.title === "marker" ? { verdict: "archive", reason: "marker" } : null,
+		workSession.title === "marker" ? { verdict: "match", reason: "marker" } : null,
 };
 
 async function boot(
@@ -67,12 +69,12 @@ async function boot(
 		...(options.plugins ? { plugins: options.plugins } : {}),
 		host: { flagOverrides: { [SESSION_CLEANUP_FLAG]: options.flag ?? true } },
 		now: () => ++clock,
-		options: { autoArchive: () => ({ now: () => at }) },
+		options: { sessionCleanup: () => ({ now: () => at }) },
 	});
-	const autoArchive = booted.get.get(AutoArchive)!;
+	const sessionCleanup = booted.get.get(SessionCleanup)!;
 	return {
 		...booted,
-		autoArchive,
+		sessionCleanup,
 		/** Creates a marker and waits until a check archived it. */
 		async checked() {
 			const marker = await booted.workSessions.methods.create({
@@ -93,16 +95,16 @@ async function boot(
 	};
 }
 
-describe("automatic archiving", () => {
+describe("session cleanup", () => {
 	it("archives work sessions inactive longer than the set days, 7 by default, unless pinned or busy", async () => {
 		const core = new FakeCore();
 		const host = await boot({
 			core,
 			plugins: [rulesPlugin([MARKER_RULE], { marker: markerRule })],
 		});
-		expect(host.autoArchive.getState().inactiveDays).toBe(DEFAULT_INACTIVE_DAYS);
-		await host.autoArchive.methods.update({
-			actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "archive" },
+		expect(host.sessionCleanup.getState().inactiveDays).toBe(DEFAULT_INACTIVE_DAYS);
+		await host.sessionCleanup.methods.update({
+			actions: { [INACTIVE_SESSION_CLEANUP_RULE]: "archive" },
 		});
 		await host.workSessions.methods.create({ workspaceId: "w1", title: "idle" });
 		const pinned = await host.workSessions.methods.create({ workspaceId: "w1", title: "pinned" });
@@ -117,11 +119,11 @@ describe("automatic archiving", () => {
 		await vi.waitFor(() => expect(host.byId(busy.id)?.chatIds).toEqual(["ses_busy"]), WAIT);
 		host.advance((DEFAULT_INACTIVE_DAYS + 1) * DAY);
 
-		await host.autoArchive.methods.update({ inactiveDays: DEFAULT_INACTIVE_DAYS + 2 });
+		await host.sessionCleanup.methods.update({ inactiveDays: DEFAULT_INACTIVE_DAYS + 2 });
 		await host.checked();
 		expect(host.archived()).toEqual([]);
 
-		await host.autoArchive.methods.update({ inactiveDays: DEFAULT_INACTIVE_DAYS });
+		await host.sessionCleanup.methods.update({ inactiveDays: DEFAULT_INACTIVE_DAYS });
 
 		await vi.waitFor(() => expect(host.archived()).toEqual(["idle"]), WAIT);
 	});
@@ -135,7 +137,7 @@ describe("automatic archiving", () => {
 							id: "keep",
 							title: "Keep",
 							configurable: true,
-							parent: INACTIVE_AUTO_ARCHIVE_RULE,
+							parent: INACTIVE_SESSION_CLEANUP_RULE,
 						},
 						MARKER_RULE,
 					],
@@ -152,14 +154,14 @@ describe("automatic archiving", () => {
 		await host.workSessions.methods.create({ workspaceId: "w1", title: "idle" });
 		host.advance(30 * DAY);
 
-		await host.autoArchive.methods.update({
-			actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "archive" },
+		await host.sessionCleanup.methods.update({
+			actions: { [INACTIVE_SESSION_CLEANUP_RULE]: "archive" },
 			rules: { "kilo.git/keep": true },
 		});
 		await host.checked();
 		expect(host.archived()).toEqual([]);
 
-		await host.autoArchive.methods.update({ rules: { "kilo.git/keep": false } });
+		await host.sessionCleanup.methods.update({ rules: { "kilo.git/keep": false } });
 		await vi.waitFor(() => expect(host.archived()).toEqual(["idle"]), WAIT);
 	});
 
@@ -173,7 +175,7 @@ describe("automatic archiving", () => {
 					marker: markerRule,
 					closed: {
 						evaluate: ({ workSession }) =>
-							workSession.title === "done" ? { verdict: "archive", reason: "closed" } : null,
+							workSession.title === "done" ? { verdict: "match", reason: "closed" } : null,
 						subscribe: (listener) => {
 							listeners.add(listener);
 							return () => listeners.delete(listener);
@@ -231,16 +233,16 @@ describe("automatic archiving", () => {
 	it("keeps the person's settings across restarts", async () => {
 		const storage = storageWithWorkspaces();
 		const first = await boot({ storage });
-		await first.autoArchive.methods.update({
-			actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
+		await first.sessionCleanup.methods.update({
+			actions: { [INACTIVE_SESSION_CLEANUP_RULE]: "delete" },
 			inactiveDays: 30,
 		});
 
 		const second = await boot({ storage });
 
-		expect(second.autoArchive.getState()).toEqual({
-			rules: { [INACTIVE_AUTO_ARCHIVE_RULE]: true },
-			actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
+		expect(second.sessionCleanup.getState()).toEqual({
+			rules: { [INACTIVE_SESSION_CLEANUP_RULE]: true },
+			actions: { [INACTIVE_SESSION_CLEANUP_RULE]: "delete" },
 			inactiveDays: 30,
 		});
 	});
@@ -256,14 +258,14 @@ describe("automatic archiving", () => {
 				contributes: {
 					extensions: {
 						"kilo.work-sessions/vcs": [{ id: "git" }],
-						"kilo.work-sessions/auto-archive-rule": [MARKER_RULE],
+						"kilo.work-sessions/session-cleanup-rule": [MARKER_RULE],
 					},
 				},
 			},
 			entry: {
 				register: (sdk) => {
 					sdk.extensions.implement(Vcs, "git", implementation);
-					sdk.extensions.implement(AutoArchiveRule, "marker", markerRule);
+					sdk.extensions.implement(SessionCleanupRule, "marker", markerRule);
 				},
 			},
 		});
@@ -274,13 +276,13 @@ describe("automatic archiving", () => {
 			title: "dirty",
 			isolation: { kind: "new-copy" },
 		});
-		await host.autoArchive.methods.update({
-			actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
+		await host.sessionCleanup.methods.update({
+			actions: { [INACTIVE_SESSION_CLEANUP_RULE]: "delete" },
 			inactiveDays: 7,
 		});
 
 		host.advance(8 * DAY);
-		await host.autoArchive.methods.update({ inactiveDays: 7 });
+		await host.sessionCleanup.methods.update({ inactiveDays: 7 });
 
 		await vi.waitFor(() => expect(host.byId(clean.id)).toBeUndefined(), WAIT);
 		expect(host.byId(dirty.id)).toBeDefined();
@@ -302,14 +304,14 @@ describe("automatic archiving", () => {
 				contributes: {
 					extensions: {
 						"kilo.work-sessions/vcs": [{ id: "git" }],
-						"kilo.work-sessions/auto-archive-rule": [MARKER_RULE],
+						"kilo.work-sessions/session-cleanup-rule": [MARKER_RULE],
 					},
 				},
 			},
 			entry: {
 				register: (sdk) => {
 					sdk.extensions.implement(Vcs, "git", implementation);
-					sdk.extensions.implement(AutoArchiveRule, "marker", markerRule);
+					sdk.extensions.implement(SessionCleanupRule, "marker", markerRule);
 				},
 			},
 		});
@@ -319,12 +321,12 @@ describe("automatic archiving", () => {
 			title: "copy",
 			isolation: { kind: "new-copy" },
 		});
-		await host.autoArchive.methods.update({
-			actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
+		await host.sessionCleanup.methods.update({
+			actions: { [INACTIVE_SESSION_CLEANUP_RULE]: "delete" },
 			inactiveDays: 7,
 		});
 		host.advance(8 * DAY);
-		await host.autoArchive.methods.update({ inactiveDays: 7 });
+		await host.sessionCleanup.methods.update({ inactiveDays: 7 });
 
 		await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0), WAIT);
 		expect(calls[0]?.strict).toBe(true);
@@ -346,14 +348,14 @@ describe("automatic archiving", () => {
 				contributes: {
 					extensions: {
 						"kilo.work-sessions/vcs": [{ id: "git" }],
-						"kilo.work-sessions/auto-archive-rule": [MARKER_RULE],
+						"kilo.work-sessions/session-cleanup-rule": [MARKER_RULE],
 					},
 				},
 			},
 			entry: {
 				register: (sdk) => {
 					sdk.extensions.implement(Vcs, "git", implementation);
-					sdk.extensions.implement(AutoArchiveRule, "marker", markerRule);
+					sdk.extensions.implement(SessionCleanupRule, "marker", markerRule);
 				},
 			},
 		});
@@ -364,8 +366,8 @@ describe("automatic archiving", () => {
 			isolation: { kind: "new-copy" },
 		});
 		host.advance(8 * DAY);
-		await host.autoArchive.methods.update({
-			actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
+		await host.sessionCleanup.methods.update({
+			actions: { [INACTIVE_SESSION_CLEANUP_RULE]: "delete" },
 			inactiveDays: 7,
 		});
 
@@ -394,14 +396,14 @@ describe("automatic archiving", () => {
 				contributes: {
 					extensions: {
 						"kilo.work-sessions/vcs": [{ id: "git" }],
-						"kilo.work-sessions/auto-archive-rule": [MARKER_RULE],
+						"kilo.work-sessions/session-cleanup-rule": [MARKER_RULE],
 					},
 				},
 			},
 			entry: {
 				register: (sdk) => {
 					sdk.extensions.implement(Vcs, "git", implementation);
-					sdk.extensions.implement(AutoArchiveRule, "marker", markerRule);
+					sdk.extensions.implement(SessionCleanupRule, "marker", markerRule);
 				},
 			},
 		});
@@ -412,8 +414,8 @@ describe("automatic archiving", () => {
 			isolation: { kind: "new-copy" },
 		});
 		host.advance(8 * DAY);
-		await host.autoArchive.methods.update({
-			actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
+		await host.sessionCleanup.methods.update({
+			actions: { [INACTIVE_SESSION_CLEANUP_RULE]: "delete" },
 			inactiveDays: 7,
 		});
 
@@ -441,18 +443,18 @@ describe("automatic archiving", () => {
 		host.advance(10 * DAY);
 
 		await expect(
-			host.autoArchive.methods.preview({
-				actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
+			host.sessionCleanup.methods.preview({
+				actions: { [INACTIVE_SESSION_CLEANUP_RULE]: "delete" },
 				inactiveDays: 7,
 			}),
 		).resolves.toEqual({ deleteCount: 1 });
 		await expect(
-			host.autoArchive.methods.preview({
-				actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
+			host.sessionCleanup.methods.preview({
+				actions: { [INACTIVE_SESSION_CLEANUP_RULE]: "delete" },
 				inactiveDays: 30,
 			}),
 		).resolves.toEqual({ deleteCount: 0 });
 		expect(host.byId(oldSession.id)).toBeDefined();
-		expect(host.autoArchive.getState().actions[INACTIVE_AUTO_ARCHIVE_RULE]).toBeUndefined();
+		expect(host.sessionCleanup.getState().actions[INACTIVE_SESSION_CLEANUP_RULE]).toBeUndefined();
 	});
 });

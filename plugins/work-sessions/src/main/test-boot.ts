@@ -334,7 +334,7 @@ export async function bootWorkSessions(options: BootOptions = {}) {
 		}),
 		panes: () => ({ createId: options.createPaneId ?? (() => `pane_${++paneId}`) }),
 		// The work sessions' own clock, so the inactivity rule (on by default) never finds them old.
-		autoArchive: () => ({ now: options.now ?? (() => clock) }),
+		sessionCleanup: () => ({ now: options.now ?? (() => clock) }),
 		...options.options,
 	});
 	const kernel: MainKernel = createMainKernel({

@@ -1,4 +1,7 @@
-import type { AutoArchiveVerdict, WorkSession } from "@kilo-desktop/plugin-work-sessions/contracts";
+import type {
+	SessionCleanupVerdict,
+	WorkSession,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import type { PullRequest, PullRequestsState } from "../../contracts";
 
@@ -29,28 +32,28 @@ function endedAt(pullRequest: PullRequest, ended: "closed" | "merged"): number |
 }
 
 /**
- * Archives a work session whose pull request ended in `ended` after the
+ * Matches a work session whose pull request ended in `ended` after the
  * person last worked in it (its last turn they started, else its creation):
  * a pull request that ended before, or before the work session existed,
  * records finished work rather than an outcome the work session waits for.
  */
-export function archiveWhenPullRequest(
+export function matchWhenPullRequest(
 	ended: "closed" | "merged",
 	pullRequest: PullRequest | null,
 	userActivityAt: number,
-): AutoArchiveVerdict {
+): SessionCleanupVerdict {
 	if (pullRequest?.state !== ended) return null;
 	const at = endedAt(pullRequest, ended);
 	if (at === null || at < userActivityAt) return null;
-	return { verdict: "archive", reason: `pull-request:${pullRequest.url}:${ended}` };
+	return { verdict: "match", reason: `pull-request:${pullRequest.url}:${ended}` };
 }
 
 /**
  * Keeps a work session whose pull request is still open (or a draft) from
  * the inactivity rule. A merged or closed one keeps nothing, since any `keep`
- * outweighs every `archive` and the pull request rules must still apply.
+ * outweighs every `match` and the pull request rules must still apply.
  */
-export function keepWithPullRequest(pullRequest: PullRequest | null): AutoArchiveVerdict {
+export function keepWithPullRequest(pullRequest: PullRequest | null): SessionCleanupVerdict {
 	return pullRequest?.state === "open" ? { verdict: "keep" } : null;
 }
 
@@ -62,7 +65,7 @@ export function keepWithPullRequest(pullRequest: PullRequest | null): AutoArchiv
 export function keepUntilLookedUp(
 	state: PullRequestsState,
 	directory: string | null,
-): AutoArchiveVerdict {
+): SessionCleanupVerdict {
 	if (!directory || state.byDirectory[directory]) return null;
 	const status = state.githubStatus?.status;
 	return status === undefined || status === "ready" ? { verdict: "keep" } : null;

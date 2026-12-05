@@ -8,20 +8,20 @@ import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 import { expectSettingTargets } from "@kilo-desktop/plugin-shell/testing";
 
 import {
-	AutoArchiveRule,
 	CleanupSection,
-	INACTIVE_AUTO_ARCHIVE_RULE,
+	INACTIVE_SESSION_CLEANUP_RULE,
 	SESSION_CLEANUP_FLAG,
+	SessionCleanupRule,
 	type CleanupSectionProps,
 } from "../../contracts";
 import { renderWorkSessions, type GuestPlugin } from "../../testing";
 
 const pullRequestRules: GuestPlugin = {
 	manifest: testManifest("kilo.git", {
-		requires: { "kilo.work-sessions/auto-archive-rule": "optional" },
+		requires: { "kilo.work-sessions/session-cleanup-rule": "optional" },
 		contributes: {
 			extensions: {
-				"kilo.work-sessions/auto-archive-rule": [
+				"kilo.work-sessions/session-cleanup-rule": [
 					{
 						id: "pending",
 						title: "Wait for pull requests",
@@ -41,7 +41,7 @@ const pullRequestRules: GuestPlugin = {
 					{
 						id: "keep",
 						title: "Keep sessions with an open pull request",
-						parent: INACTIVE_AUTO_ARCHIVE_RULE,
+						parent: INACTIVE_SESSION_CLEANUP_RULE,
 					},
 				],
 			},
@@ -50,17 +50,18 @@ const pullRequestRules: GuestPlugin = {
 	main: definePlugin({
 		register(sdk) {
 			for (const id of ["pending", "merged", "closed", "keep"]) {
-				sdk.extensions.implement(AutoArchiveRule, id, { evaluate: () => null });
+				sdk.extensions.implement(SessionCleanupRule, id, { evaluate: () => null });
 			}
 		},
 	}),
 };
 
-const ruleSelect = (key: string) => page.getByTestId(`auto-archive-rule-${key.replace("/", "-")}`);
+const ruleSelect = (key: string) =>
+	page.getByTestId(`session-cleanup-rule-${key.replace("/", "-")}`);
 const ruleOption = (key: string, action: "off" | "archive" | "delete") =>
-	page.getByTestId(`auto-archive-rule-${key.replace("/", "-")}-${action}`);
+	page.getByTestId(`session-cleanup-rule-${key.replace("/", "-")}-${action}`);
 const toggle = (title: string) => page.getByRole("switch", { name: title });
-const days = () => page.getByTestId("auto-archive-inactive-days");
+const days = () => page.getByTestId("session-cleanup-inactive-days");
 const saveBar = () => page.getByTestId("cleanup-save-bar");
 const saveButton = () => page.getByTestId("cleanup-save");
 const discardButton = () => page.getByTestId("cleanup-discard");
@@ -75,7 +76,7 @@ async function openCleanupSettings(options: Parameters<typeof renderWorkSessions
 		.get(Navigation)!
 		.methods.openSettings({ section: "cleanup" });
 	await expect.element(page.getByTestId("cleanup-settings")).toBeVisible();
-	await expect.element(page.getByTestId("auto-archive-settings")).toBeVisible();
+	await expect.element(page.getByTestId("session-cleanup-settings")).toBeVisible();
 	return rendered;
 }
 
@@ -87,28 +88,28 @@ describe("Cleanup settings", () => {
 			.element(page.getByTestId("cleanup-section-kilo.work-sessions-sessions"))
 			.toBeVisible();
 		await expect.element(page.getByText("Sessions", { exact: true })).toBeVisible();
-		await expect.element(ruleSelect(INACTIVE_AUTO_ARCHIVE_RULE).getByText("Off")).toBeVisible();
+		await expect.element(ruleSelect(INACTIVE_SESSION_CLEANUP_RULE).getByText("Off")).toBeVisible();
 		await expect.element(ruleSelect("kilo.git/merged").getByText("Off")).toBeVisible();
 		await expect.element(ruleSelect("kilo.git/closed").getByText("Off")).toBeVisible();
 		await expect.element(toggle("Keep sessions with an open pull request")).not.toBeInTheDocument();
 		await expect.element(days()).not.toBeInTheDocument();
 		await expect.element(saveBar()).not.toBeInTheDocument();
 		await expect
-			.element(page.getByTestId("auto-archive-rule-kilo.git-pending"))
+			.element(page.getByTestId("session-cleanup-rule-kilo.git-pending"))
 			.not.toBeInTheDocument();
 	});
 
 	it("stages multiple edits freely, validates days, and saves in one click with no modal when nothing matches", async () => {
 		const { main } = await openCleanupSettings();
 
-		await ruleSelect(INACTIVE_AUTO_ARCHIVE_RULE).click();
-		await ruleOption(INACTIVE_AUTO_ARCHIVE_RULE, "archive").click();
+		await ruleSelect(INACTIVE_SESSION_CLEANUP_RULE).click();
+		await ruleOption(INACTIVE_SESSION_CLEANUP_RULE, "archive").click();
 		await expect.element(saveBar()).toBeVisible();
 		await expect.element(page.getByText("Archive after")).toBeVisible();
 		await expect.element(days()).toHaveValue(7);
 
-		await ruleSelect(INACTIVE_AUTO_ARCHIVE_RULE).click();
-		await ruleOption(INACTIVE_AUTO_ARCHIVE_RULE, "delete").click();
+		await ruleSelect(INACTIVE_SESSION_CLEANUP_RULE).click();
+		await ruleOption(INACTIVE_SESSION_CLEANUP_RULE, "delete").click();
 		await expect.element(page.getByText("Delete after")).toBeVisible();
 		await toggle("Keep sessions with an open pull request").click();
 
@@ -117,7 +118,7 @@ describe("Cleanup settings", () => {
 			.element(page.getByText("Enter a whole number of days from 1 to 365."))
 			.toBeVisible();
 		await expect.element(saveButton()).toBeDisabled();
-		expect(main.autoArchive().state.inactiveDays).toBe(7);
+		expect(main.sessionCleanup().state.inactiveDays).toBe(7);
 
 		await days().fill("14");
 		await expect.element(saveButton()).toBeEnabled();
@@ -128,10 +129,10 @@ describe("Cleanup settings", () => {
 		await expect.element(saveBar()).not.toBeInTheDocument();
 
 		await expect
-			.poll(() => main.autoArchive().state)
+			.poll(() => main.sessionCleanup().state)
 			.toEqual({
-				rules: { [INACTIVE_AUTO_ARCHIVE_RULE]: true, "kilo.git/keep": true },
-				actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
+				rules: { [INACTIVE_SESSION_CLEANUP_RULE]: true, "kilo.git/keep": true },
+				actions: { [INACTIVE_SESSION_CLEANUP_RULE]: "delete" },
 				inactiveDays: 14,
 			});
 	});
@@ -141,14 +142,14 @@ describe("Cleanup settings", () => {
 
 		await ruleSelect("kilo.git/merged").click();
 		await ruleOption("kilo.git/merged", "delete").click();
-		await ruleSelect(INACTIVE_AUTO_ARCHIVE_RULE).click();
-		await ruleOption(INACTIVE_AUTO_ARCHIVE_RULE, "archive").click();
+		await ruleSelect(INACTIVE_SESSION_CLEANUP_RULE).click();
+		await ruleOption(INACTIVE_SESSION_CLEANUP_RULE, "archive").click();
 		await expect.element(saveBar()).toBeVisible();
 
 		await discardButton().click();
 		await expect.element(saveBar()).not.toBeInTheDocument();
 		await expect.element(days()).not.toBeInTheDocument();
-		expect(main.autoArchive().state.actions).toEqual({});
+		expect(main.sessionCleanup().state.actions).toEqual({});
 	});
 
 	it("coordinates a shared Save bar across Sessions and contributed sections, confirming once when existing items match", async () => {
@@ -231,13 +232,13 @@ describe("Cleanup settings", () => {
 		// Cancelling leaves both sections dirty and unsaved.
 		await page.getByTestId("cleanup-save-cancel").click();
 		expect(savedWorktrees).toBe(false);
-		expect(main.autoArchive().state.actions["kilo.git/merged"]).toBeUndefined();
+		expect(main.sessionCleanup().state.actions["kilo.git/merged"]).toBeUndefined();
 
 		// Accepting saves both sections together.
 		await saveButton().click();
 		await page.getByTestId("cleanup-save-accept").click();
 		await expect.poll(() => savedWorktrees).toBe(true);
-		await expect.poll(() => main.autoArchive().state.actions["kilo.git/merged"]).toBe("delete");
+		await expect.poll(() => main.sessionCleanup().state.actions["kilo.git/merged"]).toBe("delete");
 		await expect.element(saveBar()).not.toBeInTheDocument();
 	});
 

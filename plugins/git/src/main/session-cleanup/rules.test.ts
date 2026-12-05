@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { PullRequest, PullRequestsState } from "../../contracts";
 import { workSession } from "../test-boot";
 import {
-	archiveWhenPullRequest,
 	keepUntilLookedUp,
 	keepWithPullRequest,
+	matchWhenPullRequest,
 	workSessionPullRequest,
 } from "./rules";
 
@@ -53,7 +53,7 @@ const inCopy = workSession("copy", { directory: COPY, branch: "kilo/fix" });
 const otherBranch = workSession("other", { directory: COPY, branch: "kilo/other" });
 const inCheckout = workSession("checkout", { directory: null, branch: null });
 
-describe("auto-archive rules", () => {
+describe("session cleanup rules", () => {
 	it("takes a copy's pull request for its own branch, and the checkout's for every session in it", () => {
 		const state = stateWith({ [COPY]: {}, [CHECKOUT]: { number: 9, headBranch: "feature" } });
 
@@ -69,15 +69,15 @@ describe("auto-archive rules", () => {
 		const merged = { ...PULL_REQUEST, state: "merged" as const, mergedAt: MERGED_AT };
 		const closed = { ...PULL_REQUEST, state: "closed" as const, closedAt: CLOSED_AT };
 
-		expect(archiveWhenPullRequest("merged", merged, before)).toEqual({
-			verdict: "archive",
+		expect(matchWhenPullRequest("merged", merged, before)).toEqual({
+			verdict: "match",
 			reason: `pull-request:${PULL_REQUEST.url}:merged`,
 		});
-		expect(archiveWhenPullRequest("closed", closed, before)?.verdict).toBe("archive");
-		expect(archiveWhenPullRequest("merged", merged, after)).toBeNull();
-		expect(archiveWhenPullRequest("closed", merged, before)).toBeNull();
-		expect(archiveWhenPullRequest("merged", { ...merged, mergedAt: null }, before)).toBeNull();
-		expect(archiveWhenPullRequest("merged", PULL_REQUEST, before)).toBeNull();
+		expect(matchWhenPullRequest("closed", closed, before)?.verdict).toBe("match");
+		expect(matchWhenPullRequest("merged", merged, after)).toBeNull();
+		expect(matchWhenPullRequest("closed", merged, before)).toBeNull();
+		expect(matchWhenPullRequest("merged", { ...merged, mergedAt: null }, before)).toBeNull();
+		expect(matchWhenPullRequest("merged", PULL_REQUEST, before)).toBeNull();
 	});
 
 	it("keeps sessions with an open pull request, and directories not looked up while lookups can succeed", () => {

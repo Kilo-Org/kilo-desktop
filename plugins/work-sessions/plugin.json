@@ -120,7 +120,7 @@
 			"description": "Saved layout presets and the default one."
 		},
 		{
-			"id": "auto-archive",
+			"id": "session-cleanup",
 			"home": "main",
 			"description": "Which automatic session cleanup rules apply, whether they archive or delete, and after how many idle days."
 		}
@@ -202,7 +202,7 @@
 			"description": "An action on a file or folder, wherever it is shown."
 		},
 		{
-			"id": "auto-archive-rule",
+			"id": "session-cleanup-rule",
 			"kind": "additive",
 			"description": "When a work session is cleaned up automatically, or kept from it."
 		},
@@ -221,7 +221,7 @@
 					"description": "Use folders on this computer, or create a new one."
 				}
 			],
-			"kilo.work-sessions/auto-archive-rule": [
+			"kilo.work-sessions/session-cleanup-rule": [
 				{
 					"id": "inactive",
 					"title": "Inactive sessions",
@@ -399,7 +399,7 @@
 					}
 				},
 				{
-					"id": "auto-archive",
+					"id": "session-cleanup",
 					"title": "Automatic session archiving",
 					"kind": "daemon",
 					"startOn": "activation",

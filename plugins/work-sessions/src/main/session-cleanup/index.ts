@@ -8,18 +8,18 @@ import {
 import { Chats, type ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 
 import {
-	AutoArchive,
-	AutoArchiveRule,
 	DEFAULT_INACTIVE_DAYS,
+	SessionCleanup,
+	SessionCleanupRule,
 	Vcs,
 	WorkSessions,
-	type AutoArchiveAction,
-	type AutoArchiveState,
+	type SessionCleanupAction,
+	type SessionCleanupState,
 	type WorkSession,
 } from "../../contracts/model";
-import { decideAutoArchive, type AutoArchiveRuleEntry } from "./decide";
+import { decideSessionCleanup, type SessionCleanupRuleEntry } from "./decide";
 
-export interface AutoArchiveOptions {
+export interface SessionCleanupOptions {
 	readonly now?: () => number;
 	/** How often every work session is checked even when nothing changed (default: every minute). */
 	readonly checkIntervalMs?: number;
@@ -27,7 +27,7 @@ export interface AutoArchiveOptions {
 	readonly dirtyCooldownMs?: number;
 }
 
-interface PersistedAutoArchive extends Record<string, unknown>, AutoArchiveState {
+interface PersistedSessionCleanup extends Record<string, unknown>, SessionCleanupState {
 	/** When the person last sent a message in each work session (ms). */
 	lastUserMessageAt: Record<string, number>;
 	/** Work sessions the person restored, left alone until their next turn starts. */
@@ -44,33 +44,35 @@ const isBusy = (chat: ChatSummary | undefined) =>
 		chat.activity.pendingQuestionIds.length > 0);
 
 /**
- * Automatic archiving: the `kilo.work-sessions/auto-archive` settings and the
- * `auto-archive` service that applies `auto-archive-rule` contributions.
+ * Automatic session cleanup: the `kilo.work-sessions/session-cleanup` settings
+ * and the `session-cleanup` service that applies `session-cleanup-rule`
+ * contributions.
  *
  * - Ownership: rules (this plugin's `inactive`, kilo.git's pull request
- *   rules) only answer per work session; this service alone archives, through
- *   `WorkSessions.setArchived`, so an automatic archive is local and undoable
- *   like the person's own (decision #40).
+ *   rules) only answer per work session; this service alone archives (through
+ *   `WorkSessions.setArchived`, local and undoable per decision #40) or
+ *   deletes (through `WorkSessions.remove({ removeCopy: false })` after
+ *   confirming no uncommitted copy work).
  * - Combining: a non-configurable rule always applies, a configurable one
  *   when the person (or its default) turned it on and its parent applies. Any
- *   `keep` beats every `archive`.
+ *   `keep` beats every `match`.
  * - Candidates: live, unpinned work sessions none of whose chats is working
  *   or waiting for the person, and that the person hasn't restored since
  *   their last turn started (a restore holds until the next turn).
  * - Rules get when the person last worked in the work session: the last
  *   message they sent in one of its root chats (`user-message`), else its
  *   creation. A work session seen for the first time without one takes its
- *   `updatedAt`, so outcomes from before this release don't archive it.
- * - Both are kept in kv (`auto-archive`) and dropped with their work session.
+ *   `updatedAt`, so outcomes from before this release don't trigger cleanup.
+ * - Both are kept in kv (`session-cleanup`) and dropped with their work session.
  * - Checks run serially and coalesce: at start, when settings, work sessions
  *   or rule contributions change, when a rule's `subscribe` fires, after the
  *   computer wakes, and every `checkIntervalMs`.
  */
-export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions = {}): void {
+export function activateSessionCleanup(sdk: PluginSdk, options: SessionCleanupOptions = {}): void {
 	const now = options.now ?? Date.now;
 	const dirtyCooldownMs = options.dirtyCooldownMs ?? DIRTY_DELETE_COOLDOWN_MS;
-	const store = mainHost(sdk).storage.kv<PersistedAutoArchive>({
-		namespace: "auto-archive",
+	const store = mainHost(sdk).storage.kv<PersistedSessionCleanup>({
+		namespace: "session-cleanup",
 		defaults: {
 			rules: {},
 			actions: {},
@@ -87,22 +89,22 @@ export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions 
 		string,
 		{ readonly checkedAt: number; readonly updatedAt: number }
 	>();
-	const initialSettings: AutoArchiveState = {
+	const initialSettings: SessionCleanupState = {
 		rules: { ...initial.rules },
 		actions: { ...(initial.actions ?? {}) },
 		inactiveDays: initial.inactiveDays,
 	};
 
 	function mergeSettings(
-		current: AutoArchiveState,
+		current: SessionCleanupState,
 		patch: {
 			readonly rules?: Record<string, boolean> | undefined;
-			readonly actions?: Record<string, AutoArchiveAction> | undefined;
+			readonly actions?: Record<string, SessionCleanupAction> | undefined;
 			readonly inactiveDays?: number | undefined;
 		},
-	): AutoArchiveState {
+	): SessionCleanupState {
 		const nextRules: Record<string, boolean> = { ...current.rules, ...patch.rules };
-		const nextActions: Record<string, AutoArchiveAction> = {
+		const nextActions: Record<string, SessionCleanupAction> = {
 			...current.actions,
 		};
 		if (patch.rules) {
@@ -131,8 +133,8 @@ export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions 
 
 	let previewInactiveDays: number | null = null;
 
-	const provider: DomainObjectProvider<typeof AutoArchive> = sdk.domainObjects.provide(
-		AutoArchive,
+	const provider: DomainObjectProvider<typeof SessionCleanup> = sdk.domainObjects.provide(
+		SessionCleanup,
 		() => ({
 			initialState: initialSettings,
 			methods: {
@@ -154,11 +156,11 @@ export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions 
 					try {
 						for (const workSession of candidates()) {
 							const recorded = lastUserMessageAt[workSession.id] ?? workSession.updatedAt;
-							const decision = decideAutoArchive(
+							const decision = decideSessionCleanup(
 								active,
 								next,
 								{ workSession, now: at, userActivityAt: Math.max(workSession.createdAt, recorded) },
-								(key, error) => sdk.logger.warn(`Auto-archive rule ${key} failed`, error),
+								(key, error) => sdk.logger.warn(`Session cleanup rule ${key} failed`, error),
 							);
 							if (decision?.action === "delete") deleteCount += 1;
 						}
@@ -171,15 +173,15 @@ export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions 
 		}),
 	);
 
-	sdk.extensions.implement(AutoArchiveRule, "inactive", {
+	sdk.extensions.implement(SessionCleanupRule, "inactive", {
 		evaluate: ({ workSession, now: at }) =>
 			at - workSession.updatedAt > (previewInactiveDays ?? provider.state.inactiveDays) * DAY_MS
-				? { verdict: "archive", reason: `inactive:${workSession.updatedAt}` }
+				? { verdict: "match", reason: `inactive:${workSession.updatedAt}` }
 				: null,
 	});
 
-	function rules(): AutoArchiveRuleEntry[] {
-		return sdk.extensions.list(AutoArchiveRule).flatMap((contribution) =>
+	function rules(): SessionCleanupRuleEntry[] {
+		return sdk.extensions.list(SessionCleanupRule).flatMap((contribution) =>
 			contribution.implementation
 				? [
 						{
@@ -310,11 +312,11 @@ export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions 
 		const chats = sdk.domainObjects.get(Chats)?.getState().chats ?? {};
 		if (!isEligibleCandidate(live, chats)) return false;
 		const latestRules = rules();
-		const recheck = decideAutoArchive(
+		const recheck = decideSessionCleanup(
 			latestRules,
 			provider.state,
 			{ workSession: live, now: now(), userActivityAt: userActivityAt(live, pendingTimes) },
-			(key, error) => sdk.logger.warn(`Auto-archive rule ${key} failed`, error),
+			(key, error) => sdk.logger.warn(`Session cleanup rule ${key} failed`, error),
 		);
 		return recheck?.action === expectedAction;
 	}
@@ -337,11 +339,11 @@ export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions 
 		try {
 			for (const workSession of candidates()) {
 				if (!started) return;
-				const decision = decideAutoArchive(
+				const decision = decideSessionCleanup(
 					active,
 					state,
 					{ workSession, now: at, userActivityAt: userActivityAt(workSession, pendingTimes) },
-					(key, error) => sdk.logger.warn(`Auto-archive rule ${key} failed`, error),
+					(key, error) => sdk.logger.warn(`Session cleanup rule ${key} failed`, error),
 				);
 				if (!decision) continue;
 				try {
@@ -418,7 +420,7 @@ export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions 
 						requested = false;
 						// react-doctor-disable-next-line react-doctor/async-await-in-loop
 						await check().catch((error: unknown) =>
-							sdk.logger.warn("Auto-archive check failed", error),
+							sdk.logger.warn("Session cleanup check failed", error),
 						);
 					}
 				} finally {
@@ -439,12 +441,12 @@ export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions 
 		ruleStops = rules().flatMap((rule) => rule.implementation.subscribe?.(requestCheck) ?? []);
 	}
 
-	sdk.extensions.implement(KernelService, "auto-archive", {
+	sdk.extensions.implement(KernelService, "session-cleanup", {
 		start: () => {
 			started = true;
 			followRules();
 			stops.push(
-				sdk.extensions.subscribe(AutoArchiveRule, () => {
+				sdk.extensions.subscribe(SessionCleanupRule, () => {
 					followRules();
 					requestCheck();
 				}),

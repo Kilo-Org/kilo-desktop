@@ -17,36 +17,37 @@ import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { Switch } from "@kilo-desktop/ui/components/switch";
 
 import {
-	AutoArchive,
-	AutoArchiveRule,
-	autoArchiveRuleAction,
-	INACTIVE_AUTO_ARCHIVE_RULE,
+	INACTIVE_SESSION_CLEANUP_RULE,
 	MAX_INACTIVE_DAYS,
 	MIN_INACTIVE_DAYS,
-	type AutoArchiveAction,
-	type AutoArchiveState,
-	type AutoArchiveUpdatePatch,
+	SessionCleanup,
+	SessionCleanupRule,
+	sessionCleanupRuleAction,
+	type SessionCleanupAction,
+	type SessionCleanupState,
+	type SessionCleanupUpdatePatch,
 } from "../../contracts/model";
 import type { CleanupSectionProps } from "../../contracts/ui";
 
-type Rule = Contribution<typeof AutoArchiveRule>;
+type Rule = Contribution<typeof SessionCleanupRule>;
 
 interface SessionsDraft {
-	readonly actions: Record<string, AutoArchiveAction>;
+	readonly actions: Record<string, SessionCleanupAction>;
 	readonly rules: Record<string, boolean>;
 	readonly daysText: string;
 }
 
-const selectState = (state: AutoArchiveState): AutoArchiveState => state;
+const selectState = (state: SessionCleanupState): SessionCleanupState => state;
 
-const hasDays = (rule: Rule): boolean => rule.key === INACTIVE_AUTO_ARCHIVE_RULE;
-const qaId = (key: string): string => `auto-archive-rule-${key.replace("/", "-")}`;
+const hasDays = (rule: Rule): boolean => rule.key === INACTIVE_SESSION_CLEANUP_RULE;
+const qaId = (key: string): string => `session-cleanup-rule-${key.replace("/", "-")}`;
 
-const ACTION_OPTIONS: readonly { readonly value: AutoArchiveAction; readonly label: string }[] = [
-	{ value: "off", label: "Off" },
-	{ value: "archive", label: "Archive" },
-	{ value: "delete", label: "Delete" },
-];
+const ACTION_OPTIONS: readonly { readonly value: SessionCleanupAction; readonly label: string }[] =
+	[
+		{ value: "off", label: "Off" },
+		{ value: "archive", label: "Archive" },
+		{ value: "delete", label: "Delete" },
+	];
 
 /** Grouped card matching the other settings pages, with a nested reveal panel under active rules. */
 const CARD = "bg-card min-w-0 overflow-hidden rounded-lg border";
@@ -66,11 +67,11 @@ function seedDraft(
 	rules: readonly Rule[],
 	topLevel: readonly Rule[],
 	children: readonly Rule[],
-	state: AutoArchiveState,
+	state: SessionCleanupState,
 ): SessionsDraft {
-	const actions: Record<string, AutoArchiveAction> = {};
+	const actions: Record<string, SessionCleanupAction> = {};
 	for (const rule of topLevel) {
-		actions[rule.key] = autoArchiveRuleAction(rules, rule.key, state);
+		actions[rule.key] = sessionCleanupRuleAction(rules, rule.key, state);
 	}
 	const childRules: Record<string, boolean> = {};
 	for (const child of children) {
@@ -84,16 +85,16 @@ function evaluateDraft(
 	rules: readonly Rule[],
 	topLevel: readonly Rule[],
 	childRules: readonly Rule[],
-	state: AutoArchiveState,
+	state: SessionCleanupState,
 ) {
-	const inactiveEnabled = (draft.actions[INACTIVE_AUTO_ARCHIVE_RULE] ?? "off") !== "off";
+	const inactiveEnabled = (draft.actions[INACTIVE_SESSION_CLEANUP_RULE] ?? "off") !== "off";
 	const parsedDays = parseInactiveDays(draft.daysText);
 	const valid = !inactiveEnabled || parsedDays !== null;
 
-	const actions: Record<string, AutoArchiveAction> = {};
+	const actions: Record<string, SessionCleanupAction> = {};
 	for (const rule of topLevel) {
-		const next = draft.actions[rule.key] ?? autoArchiveRuleAction(rules, rule.key, state);
-		if (next !== autoArchiveRuleAction(rules, rule.key, state)) {
+		const next = draft.actions[rule.key] ?? sessionCleanupRuleAction(rules, rule.key, state);
+		if (next !== sessionCleanupRuleAction(rules, rule.key, state)) {
 			actions[rule.key] = next;
 		}
 	}
@@ -110,7 +111,7 @@ function evaluateDraft(
 	const dirty = Object.keys(actions).length > 0 || Object.keys(nextRules).length > 0 || daysChanged;
 
 	const patch: {
-		actions?: Record<string, AutoArchiveAction>;
+		actions?: Record<string, SessionCleanupAction>;
 		rules?: Record<string, boolean>;
 		inactiveDays?: number;
 	} = {};
@@ -121,20 +122,20 @@ function evaluateDraft(
 	}
 	const hasDeleteRule = topLevel.some(
 		(rule) =>
-			(draft.actions[rule.key] ?? autoArchiveRuleAction(rules, rule.key, state)) === "delete",
+			(draft.actions[rule.key] ?? sessionCleanupRuleAction(rules, rule.key, state)) === "delete",
 	);
 
-	return { dirty, valid, patch: patch as AutoArchiveUpdatePatch, hasDeleteRule };
+	return { dirty, valid, patch: patch as SessionCleanupUpdatePatch, hasDeleteRule };
 }
 
 /**
  * Settings → Cleanup → Sessions: edits are staged locally and saved together via
  * the Cleanup page's shared Save / Discard bar.
  */
-export function AutoArchiveSettings({ form }: CleanupSectionProps) {
-	const rules = useExtensions(AutoArchiveRule);
-	const autoArchive = useDomainObject(AutoArchive);
-	const state = useDomainObjectState(AutoArchive, selectState);
+export function SessionCleanupSettings({ form }: CleanupSectionProps) {
+	const rules = useExtensions(SessionCleanupRule);
+	const sessionCleanup = useDomainObject(SessionCleanup);
+	const state = useDomainObjectState(SessionCleanup, selectState);
 	const [draft, setDraft] = useState<SessionsDraft | null>(null);
 
 	useEffect(() => () => form?.setDraft(null), [form]);
@@ -147,9 +148,9 @@ export function AutoArchiveSettings({ form }: CleanupSectionProps) {
 		(rule) => rule.metadata.parent && toggles.some(({ key }) => key === rule.metadata.parent),
 	);
 
-	const actionFor = (key: string): AutoArchiveAction => {
+	const actionFor = (key: string): SessionCleanupAction => {
 		if (!state) return "off";
-		return draft?.actions[key] ?? autoArchiveRuleAction(rules, key, state);
+		return draft?.actions[key] ?? sessionCleanupRuleAction(rules, key, state);
 	};
 
 	const childEnabledFor = (child: Rule): boolean => {
@@ -158,7 +159,7 @@ export function AutoArchiveSettings({ form }: CleanupSectionProps) {
 	};
 
 	const daysText = draft?.daysText ?? (state ? String(state.inactiveDays) : "");
-	const inactiveEnabled = actionFor(INACTIVE_AUTO_ARCHIVE_RULE) !== "off";
+	const inactiveEnabled = actionFor(INACTIVE_SESSION_CLEANUP_RULE) !== "off";
 	const daysValid = !inactiveEnabled || parseInactiveDays(daysText) !== null;
 
 	const clearDraft = () => {
@@ -179,15 +180,15 @@ export function AutoArchiveSettings({ form }: CleanupSectionProps) {
 			dirty: true,
 			valid: evaluated.valid,
 			previewDelete: async () => {
-				if (!evaluated.valid || !evaluated.hasDeleteRule || !autoArchive) return null;
-				const preview = await autoArchive.methods.preview(evaluated.patch);
+				if (!evaluated.valid || !evaluated.hasDeleteRule || !sessionCleanup) return null;
+				const preview = await sessionCleanup.methods.preview(evaluated.patch);
 				return preview.deleteCount > 0
 					? { singular: "session", plural: "sessions", count: preview.deleteCount }
 					: null;
 			},
 			save: async () => {
-				if (!evaluated.valid || !autoArchive) return;
-				await autoArchive.methods.update(evaluated.patch);
+				if (!evaluated.valid || !sessionCleanup) return;
+				await sessionCleanup.methods.update(evaluated.patch);
 				clearDraft();
 			},
 			discard: clearDraft,
@@ -195,7 +196,7 @@ export function AutoArchiveSettings({ form }: CleanupSectionProps) {
 	};
 
 	return (
-		<div className="flex min-w-0 flex-col gap-3" data-qa-id="auto-archive-settings">
+		<div className="flex min-w-0 flex-col gap-3" data-qa-id="session-cleanup-settings">
 			<div className={CARD}>
 				<div className="divide-border divide-y">
 					{topLevel.map((rule) => {
@@ -259,9 +260,9 @@ function RuleActionSelect({
 	onChange,
 }: {
 	readonly rule: Rule;
-	readonly action: AutoArchiveAction;
+	readonly action: SessionCleanupAction;
 	readonly disabled: boolean;
-	readonly onChange: (action: AutoArchiveAction) => void;
+	readonly onChange: (action: SessionCleanupAction) => void;
 }) {
 	const id = qaId(rule.key);
 	return (
@@ -370,14 +371,14 @@ function InactiveDays({
 			<SummaryCard.Row>
 				<SummaryCard.Content>
 					<SummaryCard.Title>
-						<label htmlFor="auto-archive-inactive-days">{label}</label>
+						<label htmlFor="session-cleanup-inactive-days">{label}</label>
 					</SummaryCard.Title>
 					<SummaryCard.Description>Days without activity.</SummaryCard.Description>
 				</SummaryCard.Content>
 				<SummaryCard.Actions>
 					<div className="flex items-center gap-2">
 						<Input
-							id="auto-archive-inactive-days"
+							id="session-cleanup-inactive-days"
 							type="number"
 							inputMode="numeric"
 							min={MIN_INACTIVE_DAYS}
@@ -386,7 +387,7 @@ function InactiveDays({
 							aria-invalid={!valid}
 							onChange={(event) => onChange(event.target.value)}
 							className="h-7 w-20 text-sm"
-							data-qa-id="auto-archive-inactive-days"
+							data-qa-id="session-cleanup-inactive-days"
 						/>
 						<span className="text-muted-foreground text-sm">days</span>
 					</div>

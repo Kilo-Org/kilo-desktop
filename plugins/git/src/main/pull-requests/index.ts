@@ -8,12 +8,12 @@ import {
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 import {
-	AutoArchive,
-	AutoArchiveRule,
-	autoArchiveRuleAction,
-	INACTIVE_AUTO_ARCHIVE_RULE,
-	isAutoArchiveRuleEnabled,
+	INACTIVE_SESSION_CLEANUP_RULE,
+	isSessionCleanupRuleEnabled,
 	SESSION_CLEANUP_FLAG,
+	SessionCleanup,
+	SessionCleanupRule,
+	sessionCleanupRuleAction,
 	WorkSessions,
 	Workspaces,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
@@ -150,20 +150,27 @@ export function activatePullRequests(
 			sdk.domainObjects.get(KernelFlags)?.getState().flags[SESSION_CLEANUP_FLAG]?.value === true;
 		if (!cleanupEnabled) return false;
 		if (sdk.domainObjects.get(WorktreeCleanup)?.getState().deleteMerged) return true;
-		const autoArchive = sdk.domainObjects.get(AutoArchive)?.getState();
-		if (!autoArchive) return false;
-		const ruleContributions = sdk.extensions.list(AutoArchiveRule);
+		const sessionCleanup = sdk.domainObjects.get(SessionCleanup)?.getState();
+		if (!sessionCleanup) return false;
+		const ruleContributions = sdk.extensions.list(SessionCleanupRule);
 		if (
-			autoArchiveRuleAction(ruleContributions, "kilo.git/pull-request-merged", autoArchive) !==
-				"off" ||
-			autoArchiveRuleAction(ruleContributions, "kilo.git/pull-request-closed", autoArchive) !==
-				"off"
+			sessionCleanupRuleAction(
+				ruleContributions,
+				"kilo.git/pull-request-merged",
+				sessionCleanup,
+			) !== "off" ||
+			sessionCleanupRuleAction(
+				ruleContributions,
+				"kilo.git/pull-request-closed",
+				sessionCleanup,
+			) !== "off"
 		) {
 			return true;
 		}
 		return (
-			autoArchiveRuleAction(ruleContributions, INACTIVE_AUTO_ARCHIVE_RULE, autoArchive) !== "off" &&
-			isAutoArchiveRuleEnabled(ruleContributions, "kilo.git/pull-request-keep", autoArchive)
+			sessionCleanupRuleAction(ruleContributions, INACTIVE_SESSION_CLEANUP_RULE, sessionCleanup) !==
+				"off" &&
+			isSessionCleanupRuleEnabled(ruleContributions, "kilo.git/pull-request-keep", sessionCleanup)
 		);
 	}
 

@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { definePlugin } from "@kilo-desktop/kernel";
-import { AutoArchiveRule } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { SessionCleanupRule } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { PullRequests, type PullRequest, type PullRequestSnapshot } from "../../contracts";
 import { activatePullRequests } from "../pull-requests";
 import type { PullRequestSource } from "../shared/pull-request-source";
 import { bootGitMain, stopGitMains, workSession } from "../test-boot";
-import { activateAutoArchiveRules } from ".";
+import { activateSessionCleanupRules } from ".";
 
 const WAIT = { timeout: 5_000 };
 const DIRECTORY = "/app/.kilo/worktrees/fix";
@@ -48,14 +48,14 @@ class CopyPullRequest implements PullRequestSource {
 	}
 }
 
-describe("kilo.git's auto-archive rules", () => {
-	it("waits for a lookup, keeps a session with a pull request, and archives it once the pull request closes after its last message", async () => {
+describe("kilo.git's session-cleanup rules", () => {
+	it("waits for a lookup, keeps a session with a pull request, and matches it once the pull request closes after its last message", async () => {
 		const source = new CopyPullRequest();
 		const host = await bootGitMain({
 			entry: definePlugin({
 				register: (sdk) => {
 					activatePullRequests(sdk, { source });
-					activateAutoArchiveRules(sdk);
+					activateSessionCleanupRules(sdk);
 				},
 			}),
 			core: null,
@@ -64,7 +64,7 @@ describe("kilo.git's auto-archive rules", () => {
 		const sdk = host.kernel.kernelSdk;
 		const rule = (id: string) =>
 			sdk.extensions
-				.list(AutoArchiveRule)
+				.list(SessionCleanupRule)
 				.find((contribution) => contribution.key === `kilo.git/${id}`)!;
 		const evaluate = (id: string, session = SESSION, userActivityAt = 0) =>
 			rule(id).implementation!.evaluate({ workSession: session, now: 0, userActivityAt });
@@ -90,7 +90,7 @@ describe("kilo.git's auto-archive rules", () => {
 		await vi.waitFor(
 			() =>
 				expect(evaluate("pull-request-closed")).toEqual({
-					verdict: "archive",
+					verdict: "match",
 					reason: `pull-request:${PULL_REQUEST.url}:closed`,
 				}),
 			WAIT,

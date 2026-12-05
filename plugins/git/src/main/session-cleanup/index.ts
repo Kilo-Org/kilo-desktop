@@ -1,6 +1,6 @@
 import type { DomainObjectHandle, PluginSdk } from "@kilo-desktop/kernel";
 import {
-	AutoArchiveRule,
+	SessionCleanupRule,
 	Workspaces,
 	type WorkSession,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
@@ -8,9 +8,9 @@ import {
 import { PullRequests, type PullRequestsState } from "../../contracts";
 import { workSessionPullRequestDirectory } from "../shared/pull-request-source";
 import {
-	archiveWhenPullRequest,
 	keepUntilLookedUp,
 	keepWithPullRequest,
+	matchWhenPullRequest,
 	workSessionPullRequest,
 } from "./rules";
 
@@ -30,11 +30,11 @@ function relevantPullRequestSignature(state: PullRequestsState): string {
 }
 
 /**
- * kilo.git's `kilo.work-sessions/auto-archive-rule` contributions, from each
+ * kilo.git's `kilo.work-sessions/session-cleanup-rule` contributions, from each
  * work session's pull request (`kilo.git/pull-requests`, its directory: its
  * copy, else its workspace's primary folder):
  *
- * - `pull-request-merged` and `pull-request-closed` archive once the pull
+ * - `pull-request-merged` and `pull-request-closed` match once the pull
  *   request merged or closed after the person last worked in the work session;
  * - `pull-request-keep` keeps work sessions whose pull request is still open
  *   from the inactivity rule;
@@ -44,7 +44,7 @@ function relevantPullRequestSignature(state: PullRequestsState): string {
  * Pull request changes share one subscription and ignore poll ticks where only
  * `updatedAt` advanced. Activated after `kilo.git/pull-requests` is provided.
  */
-export function activateAutoArchiveRules(sdk: PluginSdk): void {
+export function activateSessionCleanupRules(sdk: PluginSdk): void {
 	const pullRequests = sdk.domainObjects.get(PullRequests);
 	if (!pullRequests) return;
 
@@ -85,21 +85,21 @@ export function activateAutoArchiveRules(sdk: PluginSdk): void {
 		};
 	};
 
-	sdk.extensions.implement(AutoArchiveRule, "pull-request-closed", {
+	sdk.extensions.implement(SessionCleanupRule, "pull-request-closed", {
 		evaluate: ({ workSession, userActivityAt }) =>
-			archiveWhenPullRequest("closed", pullRequestOf(workSession), userActivityAt),
+			matchWhenPullRequest("closed", pullRequestOf(workSession), userActivityAt),
 		subscribe,
 	});
-	sdk.extensions.implement(AutoArchiveRule, "pull-request-merged", {
+	sdk.extensions.implement(SessionCleanupRule, "pull-request-merged", {
 		evaluate: ({ workSession, userActivityAt }) =>
-			archiveWhenPullRequest("merged", pullRequestOf(workSession), userActivityAt),
+			matchWhenPullRequest("merged", pullRequestOf(workSession), userActivityAt),
 		subscribe,
 	});
-	sdk.extensions.implement(AutoArchiveRule, "pull-request-keep", {
+	sdk.extensions.implement(SessionCleanupRule, "pull-request-keep", {
 		evaluate: ({ workSession }) => keepWithPullRequest(pullRequestOf(workSession)),
 		subscribe,
 	});
-	sdk.extensions.implement(AutoArchiveRule, "pull-request-pending", {
+	sdk.extensions.implement(SessionCleanupRule, "pull-request-pending", {
 		evaluate: ({ workSession }) =>
 			keepUntilLookedUp(pullRequests.getState(), directoryOf(workSession)),
 		subscribe,

@@ -9,6 +9,7 @@ import {
 	getCommandSummary,
 	getToolBashMetadataOutput,
 	isCancelledToolStatus,
+	isTerminalToolError,
 	normalizeBashOutput,
 	parseBashResult,
 	ToolOutputBlock,
@@ -48,10 +49,7 @@ function TerminalCommandRow({
 	const stderr = parsed.stderr ? normalizeBashOutput(parsed.stderr) : undefined;
 	const exitCode = parsed.exitCode ?? 0;
 	const hasOutput = Boolean(stdout || stderr);
-	const isError =
-		!isInFlight &&
-		!isCancelled &&
-		(exitCode !== 0 || Boolean(toolIsError) || status?.type === "incomplete");
+	const isError = isTerminalToolError({ status, exitCode, isError: toolIsError });
 
 	const completeIcon = isError ? (
 		<CircleXIcon className="text-destructive size-3 shrink-0" />

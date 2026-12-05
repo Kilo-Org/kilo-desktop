@@ -120,6 +120,20 @@ export const getPatchInfo = (patchText: string) => {
 export const isCancelledToolStatus = (status?: ToolCallStatusLike) =>
 	status?.type === "incomplete" && status.reason === "cancelled";
 
+export const isTerminalToolError = ({
+	status,
+	exitCode,
+	isError,
+}: {
+	status?: ToolCallStatusLike;
+	exitCode?: number | undefined;
+	isError?: boolean | undefined;
+}): boolean => {
+	const isInFlight = status?.type === "running" || status?.type === "requires-action";
+	if (isInFlight || isCancelledToolStatus(status)) return false;
+	return (exitCode ?? 0) !== 0 || Boolean(isError) || status?.type === "incomplete";
+};
+
 /** Trailing "+N -M" line-change badges for file-mutation tool rows and group
     triggers. Visual-only metadata: the expanded rows carry the same numbers, so
     the badge stays out of accessible names. */

@@ -27,6 +27,7 @@ import {
 	getPatchInfo,
 	isCancelledToolStatus,
 	isTaskErrorOutput,
+	isTerminalToolError,
 	parseBashResult,
 	resultText,
 	str,
@@ -190,6 +191,7 @@ export type ActivityPart = {
 	toolCallId?: string | undefined;
 	args?: unknown;
 	result?: unknown;
+	isError?: boolean | undefined;
 	status?: { type: string } | undefined;
 };
 
@@ -688,9 +690,14 @@ export const soloRowHidesItself = (kind: ActivityKind, part: ActivityPart | unde
 	if (!part) return false;
 	if (kind === "terminal") {
 		if (isCancelledToolStatus(part.status)) return false;
-		const running = part.status?.type === "running" || part.status?.type === "requires-action";
 		const parsed = parseBashResult(part.result);
-		if (!running && ((parsed.exitCode ?? 0) !== 0 || part.status?.type === "incomplete")) {
+		if (
+			isTerminalToolError({
+				status: part.status,
+				exitCode: parsed.exitCode,
+				isError: part.isError,
+			})
+		) {
 			return false;
 		}
 		return !(parsed.stdout || parsed.stderr);

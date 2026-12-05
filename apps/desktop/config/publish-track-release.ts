@@ -119,7 +119,7 @@ async function main(): Promise<void> {
 	// Assets only ever land on a draft. The workflow publishes the draft after the
 	// last asset (binaries, SBOMs) and the update feeds are in place, because
 	// GitHub immutable releases freeze a published release's tag and assets.
-	const [existingReleaseId, stagedAssets] = await Promise.all([
+	const [draftRelease, stagedAssets] = await Promise.all([
 		upsertDraftGithubRelease(repository, token, {
 			tag,
 			name,
@@ -153,25 +153,28 @@ async function main(): Promise<void> {
 		version,
 		workingDirectory,
 	});
-	if (existingReleaseId !== null) {
-		await reconcileReleaseSboms(repository, token, existingReleaseId, version, publishedPlatforms);
+	if (draftRelease.existed) {
+		await reconcileReleaseSboms(repository, token, draftRelease.id, version, publishedPlatforms);
 	}
-	await writeReleaseOutputs({ tag, makeLatest: releaseFlags.makeLatest }, process.env);
+	await writeReleaseOutputs(
+		{ tag, releaseId: draftRelease.id, makeLatest: releaseFlags.makeLatest },
+		process.env,
+	);
 }
 
 /**
- * Exposes the tag and latest flag as job outputs so the jobs that attach SBOMs
- * and publish the draft take them from this trusted job instead of from
- * artifacts an untrusted job could have written.
+ * Exposes the tag, draft release id, and latest flag as job outputs so the
+ * jobs that attach SBOMs and publish the draft take them from this trusted job
+ * instead of from artifacts an untrusted job could have written.
  */
 export async function writeReleaseOutputs(
-	outputs: { readonly tag: string; readonly makeLatest: boolean },
+	outputs: { readonly tag: string; readonly releaseId: number; readonly makeLatest: boolean },
 	environment: { readonly GITHUB_OUTPUT?: string },
 ): Promise<void> {
 	if (!environment.GITHUB_OUTPUT) return;
 	await appendFile(
 		environment.GITHUB_OUTPUT,
-		`tag=${outputs.tag}\nmake_latest=${outputs.makeLatest}\n`,
+		`tag=${outputs.tag}\nrelease_id=${outputs.releaseId}\nmake_latest=${outputs.makeLatest}\n`,
 	);
 }
 
@@ -197,6 +200,35 @@ async function findPreviousPublishedTrackTag(
 }
 
 const releaseStateSchema = z.object({ id: z.number().int().positive(), draft: z.boolean() });
+const releaseListEntrySchema = releaseStateSchema.extend({ tag_name: z.string() });
+
+async function findGithubReleaseByTag(
+	repository: string,
+	token: string,
+	tag: string,
+): Promise<z.infer<typeof releaseStateSchema> | null> {
+	const published = releaseStateSchema.nullable().parse(
+		await githubJson(repository, token, `/releases/tags/${encodeURIComponent(tag)}`, {
+			allowNotFound: true,
+		}),
+	);
+	if (published) return published;
+
+	// GET /releases/tags/{tag} returns 404 for drafts because a draft has no
+	// published tag ref yet; fall back to the release list, where drafts appear first.
+	const releaseListSchema = z.array(releaseListEntrySchema);
+	for (let page = 1; page <= 10; page += 1) {
+		const releases = releaseListSchema.parse(
+			// Pages are read in order until the draft is found or a short page ends the listing.
+			// react-doctor-disable-next-line react-doctor/async-await-in-loop
+			await githubJson(repository, token, `/releases?per_page=100&page=${page}`),
+		);
+		const match = releases.find((release) => release.tag_name === tag);
+		if (match) return match;
+		if (releases.length < 100) return null;
+	}
+	return null;
+}
 
 /**
  * Creates the release as a draft, or edits the draft a retry found. Nothing is
@@ -213,12 +245,8 @@ export async function upsertDraftGithubRelease(
 		sha: string;
 		prerelease: boolean;
 	},
-): Promise<number | null> {
-	const existing = releaseStateSchema.nullable().parse(
-		await githubJson(repository, token, `/releases/tags/${encodeURIComponent(input.tag)}`, {
-			allowNotFound: true,
-		}),
-	);
+): Promise<{ readonly id: number; readonly existed: boolean }> {
+	const existing = await findGithubReleaseByTag(repository, token, input.tag);
 	if (existing && !existing.draft) {
 		throw new Error(
 			`Release ${input.tag} is already published, and immutable releases cannot accept new, replaced, or removed assets. Publish a new version instead of retrying this one.`,
@@ -233,11 +261,13 @@ export async function upsertDraftGithubRelease(
 		prerelease: input.prerelease,
 	};
 	const write = getGithubReleaseWrite(existing?.id ?? null);
-	await githubJson(repository, token, write.endpoint, {
-		method: write.method,
-		body,
-	});
-	return existing?.id ?? null;
+	const saved = releaseStateSchema.parse(
+		await githubJson(repository, token, write.endpoint, {
+			method: write.method,
+			body,
+		}),
+	);
+	return { id: saved.id, existed: existing !== null };
 }
 
 const releaseAssetsSchema = z.array(

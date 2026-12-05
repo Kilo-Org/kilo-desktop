@@ -227,6 +227,7 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.publish.outputs.tag }}
+      release_id: ${{ steps.publish.outputs.release_id }}
       make_latest: ${{ steps.publish.outputs.make_latest }}
       sbom_targets: ${{ steps.stage.outputs.sbom_targets }}
       # Reuse this attempt for SBOM-only retries; a new finalization needs new scans.
@@ -335,12 +336,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          RELEASE_ID: ${{ needs.release.outputs.release_id }}
           SBOM_TARGET: ${{ matrix.target }}
           SBOM_PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
           [[ "$RELEASE_TAG" == v* ]] || { echo "::error::release job reported no tag"; exit 1; }
-          DRAFT=$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" --jq .draft)
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]] || { echo "::error::$RELEASE_TAG has no release id"; exit 1; }
+          # GET /releases/tags/{tag} returns 404 for drafts, so look up by release id.
+          RELEASE_INFO=$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq '"\(.tag_name) \(.draft)"')
+          read -r FOUND_TAG DRAFT <<< "$RELEASE_INFO"
+          [[ "$FOUND_TAG" == "$RELEASE_TAG" ]] \
+            || { echo "::error::release $RELEASE_ID has tag $FOUND_TAG, expected $RELEASE_TAG"; exit 1; }
           [[ "$DRAFT" == "true" ]] \
             || { echo "::error::$RELEASE_TAG already published; immutable releases cannot accept SBOMs"; exit 1; }
           SBOM_DIR="$RUNNER_TEMP/sboms/$SBOM_TARGET"
@@ -380,12 +387,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          RELEASE_ID: ${{ needs.release.outputs.release_id }}
           MAKE_LATEST: ${{ needs.release.outputs.make_latest }}
           SBOM_EXPECTED: ${{ inputs.generate_sbom }}
           SBOM_STATUS: ${{ needs.attach-sbom.result }}
         run: |
           set -euo pipefail
           [[ "$RELEASE_TAG" == v* ]] || { echo "::error::release job reported no tag"; exit 1; }
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]] || { echo "::error::$RELEASE_TAG has no release id"; exit 1; }
           [[ "$MAKE_LATEST" == "true" || "$MAKE_LATEST" == "false" ]] \
             || { echo "::error::release job reported no latest flag"; exit 1; }
           # SBOM attachment stays non-blocking, as before, but say so out loud:
@@ -393,12 +402,16 @@ jobs:
           if [[ "$SBOM_EXPECTED" == "true" && "$SBOM_STATUS" != "success" ]]; then
             echo "::warning::SBOM attachment ended as $SBOM_STATUS; publishing $RELEASE_TAG without any SBOM it did not upload."
           fi
-          read -r RELEASE_ID DRAFT <<< "$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" --jq '"\(.id) \(.draft)"')"
-          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]] || { echo "::error::$RELEASE_TAG has no release id"; exit 1; }
+          # GET /releases/tags/{tag} returns 404 for drafts, so look up by release id.
+          RELEASE_INFO=$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq '"\(.tag_name) \(.draft)"')
+          read -r FOUND_TAG DRAFT <<< "$RELEASE_INFO"
+          [[ "$FOUND_TAG" == "$RELEASE_TAG" ]] \
+            || { echo "::error::release $RELEASE_ID has tag $FOUND_TAG, expected $RELEASE_TAG"; exit 1; }
           [[ "$DRAFT" == "true" ]] \
             || { echo "::error::$RELEASE_TAG already published; immutable releases cannot be changed"; exit 1; }
           gh api --method PATCH "repos/$GH_REPO/releases/$RELEASE_ID" \
             -F draft=false -f make_latest="$MAKE_LATEST" > /dev/null
-          read -r DRAFT URL <<< "$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" --jq '"\(.draft) \(.html_url)"')"
+          PUBLISHED_INFO=$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq '"\(.draft) \(.html_url)"')
+          read -r DRAFT URL <<< "$PUBLISHED_INFO"
           [[ "$DRAFT" == "false" ]] || { echo "::error::$RELEASE_TAG is still a draft"; exit 1; }
           echo "Published $RELEASE_TAG: $URL" | tee -a "$GITHUB_STEP_SUMMARY"

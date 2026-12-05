@@ -268,8 +268,15 @@ function resolveExecutable(sdk: PluginSdk): Promise<string> {
 export function createLocalInferenceMainEntry(
 	options: LocalInferenceMainOptions = {},
 ): PluginEntry {
+	let stopped = false;
+	let runImport: (() => Promise<void>) | undefined;
+	let teardown: (() => Promise<void>) | undefined;
+
 	return definePlugin({
 		async register(sdk) {
+			stopped = false;
+			runImport = undefined;
+			teardown = undefined;
 			const host = mainHost(sdk);
 			const storageDir = host.storage.dir;
 			const modelsDir = path.join(storageDir, "models");
@@ -479,17 +486,15 @@ export function createLocalInferenceMainEntry(
 				stop: () => service.stop(),
 			});
 			const importModels = options.importAnacondaDesktopModels ?? importAnacondaDesktopModels;
-			sdk.extensions.implement(KernelService, "import", {
-				start: async () => {
-					if (registry.isAnacondaDesktopModelsImported()) return;
-					try {
-						await importModels((input) => service.add(input), sdk.logger);
-						registry.setAnacondaDesktopModelsImported(true);
-					} catch (error) {
-						sdk.logger.error(`Failed to import Anaconda Desktop models: ${errorMessage(error)}`);
-					}
-				},
-			});
+			runImport = async () => {
+				if (stopped || registry.isAnacondaDesktopModelsImported()) return;
+				try {
+					await importModels((input) => service.add(input), sdk.logger);
+					if (!stopped) registry.setAnacondaDesktopModelsImported(true);
+				} catch (error) {
+					sdk.logger.error(`Failed to import Anaconda Desktop models: ${errorMessage(error)}`);
+				}
+			};
 			const tools = localInferenceTools({
 				openSettings: async () => {
 					await sdk.domainObjects
@@ -501,11 +506,11 @@ export function createLocalInferenceMainEntry(
 				sdk.extensions.implement(Tool, id, tool);
 			}
 
-			sdk.onDispose(async () => {
+			teardown = async () => {
 				usage.dispose();
 				await downloads.dispose();
 				service.dispose();
-			});
+			};
 
 			try {
 				await downloads.initialize();
@@ -518,6 +523,16 @@ export function createLocalInferenceMainEntry(
 			});
 			sync();
 			sdk.logger.info(`Local inference publishes the "${LOCAL_AI_PROVIDER_ID}" provider.`);
+		},
+		async start() {
+			await runImport?.();
+		},
+		async stop() {
+			stopped = true;
+			runImport = undefined;
+			const dispose = teardown;
+			teardown = undefined;
+			await dispose?.();
 		},
 	});
 }

@@ -7,10 +7,17 @@ import type { PluginSdk } from "./sdk";
  * A plugin entry for one process. The kernel awaits `activate` (with a time
  * budget) and `deactivate`; everything registered through `sdk` is disposed
  * automatically on deactivation, so `deactivate` is rarely needed.
+ *
+ * Main-process entries may also provide `start` (async post-activation setup,
+ * run non-blockingly after activation and `environmentReady` settle) and `stop`
+ * (graceful shutdown, awaited in reverse plugin dependency order before
+ * `deactivate`). Both are main-process hooks and are ignored in renderers.
  */
 export interface PluginEntry {
 	activate(sdk: PluginSdk): void | Promise<void>;
 	deactivate?(): void | Promise<void>;
+	start?(sdk: PluginSdk): void | Promise<void>;
+	stop?(): void | Promise<void>;
 }
 
 export function definePlugin(entry: PluginEntry): PluginEntry {

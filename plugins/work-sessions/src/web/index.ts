@@ -2,6 +2,7 @@ import { definePlugin } from "@kilo-desktop/kernel";
 
 import { activateAppNavigation } from "./app-navigation";
 import { activateAttention } from "./attention";
+import { activateAutoArchiveSettings } from "./auto-archive";
 import { activateCanvas } from "./canvas";
 import { activateHome } from "./home";
 import { activateLayouts } from "./layouts";
@@ -32,6 +33,7 @@ export const workSessionsWebEntry = definePlugin({
 		activateList(windowSdk);
 		activateHome(sdk);
 		activateNotifications(windowSdk);
+		activateAutoArchiveSettings(sdk);
 		activateAppNavigation(sdk);
 		activateWorkspaces(windowSdk);
 		activateResourceActions(sdk);

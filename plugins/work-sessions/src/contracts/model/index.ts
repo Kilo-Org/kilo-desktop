@@ -1,3 +1,4 @@
+export * from "./auto-archive";
 export * from "./change-filter";
 export * from "./file-watcher";
 export * from "./identity-color";

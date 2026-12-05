@@ -55,6 +55,9 @@ export interface GitPullRequest {
 	readonly headBranch: string;
 	readonly state: "open" | "closed" | "merged";
 	readonly isDraft: boolean;
+	readonly closedAt?: string | null;
+	readonly mergedAt?: string | null;
+	readonly headSha?: string | null;
 }
 
 /** A lookup match plus its commits, which stay in the main process. */
@@ -111,7 +114,8 @@ const PULL_REQUEST_TEMPLATE_DIRECTORIES = [
 	"docs/PULL_REQUEST_TEMPLATE",
 ] as const;
 const PULL_REQUEST_TEMPLATE_MAX_CHARS = 8_000;
-const PULL_REQUEST_FIELDS = "number,url,title,baseRefName,headRefName,state,isDraft,updatedAt";
+const PULL_REQUEST_FIELDS =
+	"number,url,title,baseRefName,headRefName,state,isDraft,updatedAt,closedAt,mergedAt";
 /** Lookups also read the commits that tie a pull request to a checkout's history. */
 const PULL_REQUEST_LOOKUP_FIELDS = `${PULL_REQUEST_FIELDS},headRefOid,mergeCommit`;
 /** Commit ids from `gh` become git arguments, so only hex object names pass. */
@@ -386,6 +390,13 @@ async function countUntrackedLines(filePath: string): Promise<number> {
 	}
 }
 
+/** An ISO time from `gh`; GitHub reports unset times as null (and old `gh` as the zero time). */
+function timestamp(value: unknown): string | null {
+	return typeof value === "string" && !value.startsWith("0001-") && !Number.isNaN(Date.parse(value))
+		? value
+		: null;
+}
+
 function parsePullRequest(json: string): GitPullRequest {
 	try {
 		const value = JSON.parse(json) as Record<string, unknown>;
@@ -402,6 +413,7 @@ function parsePullRequest(json: string): GitPullRequest {
 		) {
 			throw new Error("missing fields");
 		}
+		const headSha = commitSha(value.headRefOid);
 		return {
 			number: value.number,
 			url: value.url,
@@ -410,6 +422,9 @@ function parsePullRequest(json: string): GitPullRequest {
 			headBranch: value.headRefName,
 			state: (value.state as "OPEN" | "CLOSED" | "MERGED").toLowerCase() as GitPullRequest["state"],
 			isDraft: value.isDraft,
+			closedAt: timestamp(value.closedAt),
+			mergedAt: timestamp(value.mergedAt),
+			...(headSha ? { headSha } : {}),
 		};
 	} catch {
 		throw new KernelError("BUSINESS", "GitHub CLI returned invalid pull request data.");
@@ -1772,23 +1787,37 @@ export class GitService {
 	 * generation, same collapsing precedent as `available()`; git-client logs
 	 * the probe detail via the adapted logger at the source).
 	 */
-	async hasWorktreeWork(input: { directory: string; baseBranch?: string }): Promise<boolean> {
+	async hasWorktreeWork(input: {
+		directory: string;
+		baseBranch?: string;
+		strict?: boolean;
+	}): Promise<boolean> {
 		await this.#assertWithinWorkspaceFolders(input.directory);
+		let status: Awaited<ReturnType<GitClientSlice["status"]>>;
 		try {
-			const status = await this.#client.status({ cwd: input.directory });
-			if (status === null) return false;
-			if (status.workingDirectory.files.length > 0) return true;
-			if (!input.baseBranch) return false;
-			// Leading-dash guard before interpolation into the rev-list args array.
-			if (input.baseBranch.startsWith("-")) return false;
-			const result = await this.#client
-				.exec(["rev-list", "--count", `${input.baseBranch}..HEAD`], "revListCount", {
+			status = await this.#client.status({ cwd: input.directory });
+		} catch (error) {
+			if (input.strict) throw error;
+			return false;
+		}
+		if (status === null) return Boolean(input.strict);
+		if (status.workingDirectory.files.length > 0 || status.doConflictedFilesExist) return true;
+		if (!input.baseBranch) return false;
+		// Leading-dash guard before interpolation into the rev-list args array.
+		if (input.baseBranch.startsWith("-")) return Boolean(input.strict);
+		try {
+			const result = await this.#client.exec(
+				["rev-list", "--count", `${input.baseBranch}..HEAD`],
+				"revListCount",
+				{
 					cwd: input.directory,
 					successExitCodes: new Set([0, 128]),
-				})
-				.catch(() => null);
-			return result !== null && result.exitCode === 0 && parseInt(result.stdout.trim(), 10) > 0;
-		} catch {
+				},
+			);
+			if (result.exitCode !== 0) return Boolean(input.strict);
+			return parseInt(result.stdout.trim(), 10) > 0;
+		} catch (error) {
+			if (input.strict) throw error;
 			return false;
 		}
 	}

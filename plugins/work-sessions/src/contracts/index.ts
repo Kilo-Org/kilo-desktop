@@ -1,6 +1,8 @@
 import type { PluginDefinitions } from "@kilo-desktop/kernel";
 
 import {
+	AutoArchive,
+	AutoArchiveRule,
 	FileObjectType,
 	FileWatcher,
 	Opener,
@@ -14,6 +16,7 @@ import {
 	Workspaces,
 } from "./model";
 import {
+	CleanupSection,
 	LayoutPresets,
 	NewWorkSessionOption,
 	PaneKind,
@@ -71,8 +74,18 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 		PermissionAutoAnswer,
 		WorkspaceSource,
 		ResourceAction,
+		AutoArchiveRule,
+		CleanupSection,
 	],
-	domainObjects: [Workspaces, FileWatcher, WorkSessions, Panes, WorkSessionsWindow, LayoutPresets],
+	domainObjects: [
+		Workspaces,
+		FileWatcher,
+		WorkSessions,
+		Panes,
+		WorkSessionsWindow,
+		LayoutPresets,
+		AutoArchive,
+	],
 	objectTypes: [
 		WorkspaceObjectType,
 		WorkSessionObjectType,

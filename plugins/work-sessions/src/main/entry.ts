@@ -1,5 +1,6 @@
 import { definePlugin, type PluginEntry, type PluginSdk } from "@kilo-desktop/kernel";
 
+import { activateAutoArchive, type AutoArchiveOptions } from "./auto-archive";
 import { activateFileWatcher, type FileWatcherOptions } from "./file-watcher";
 import { activateKeybindings } from "./keybindings";
 import { activateLayoutPresets, type LayoutPresetsOptions } from "./layout-presets";
@@ -15,6 +16,7 @@ export interface WorkSessionsMainOptions {
 	readonly workSessions?: (sdk: PluginSdk) => WorkSessionsOptions;
 	readonly panes?: (sdk: PluginSdk) => PanesOptions;
 	readonly layoutPresets?: (sdk: PluginSdk) => LayoutPresetsOptions;
+	readonly autoArchive?: (sdk: PluginSdk) => AutoArchiveOptions;
 }
 
 /**
@@ -22,7 +24,8 @@ export interface WorkSessionsMainOptions {
  * plugin's own domain objects. Order matters at activation: storage adopts
  * the predecessors' data before any area opens its kv; workspaces come
  * before what reads them (the watcher, work sessions); work sessions come
- * before panes, which drop a deleted work session's panes.
+ * before panes, which drop a deleted work session's panes, and before
+ * automatic archiving, which archives them.
  */
 export function createWorkSessionsMainEntry(options: WorkSessionsMainOptions): PluginEntry {
 	return definePlugin({
@@ -34,6 +37,7 @@ export function createWorkSessionsMainEntry(options: WorkSessionsMainOptions): P
 			await activateLayoutPresets(sdk, options.layoutPresets?.(sdk));
 			activateWorkSessions(sdk, options.workSessions?.(sdk));
 			activatePanes(sdk, options.panes?.(sdk));
+			activateAutoArchive(sdk, options.autoArchive?.(sdk));
 		},
 	});
 }

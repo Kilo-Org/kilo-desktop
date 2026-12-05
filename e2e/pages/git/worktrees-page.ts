@@ -162,7 +162,7 @@ export class WorktreesPage {
 			.toBeTruthy();
 		// Deleting a session while its first turn is still running is not what this covers.
 		await expectElementToBeVisible(
-			getLocatorByTestId("kilo-agent-pane").locator('[data-role="assistant"]'),
+			getLocatorByTestId("kilo-agent-pane").locator('[data-role="assistant"]').first(),
 			{ message: `The mock model should answer "${title}"`, timeout: WORKTREE_TIMEOUT_MS },
 		);
 		await renameWorkSession(workSessionId, title);

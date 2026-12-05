@@ -279,9 +279,9 @@ export class ChatComposerPage {
 		);
 	}
 
-	/** The stub's reply rendered on the assistant message — the send reached the model and the reply round-tripped into the thread. */
+	/** The stub's reply rendered on an assistant row — the send reached the model and the reply round-tripped into the thread. */
 	async verifyAssistantReplyVisible(replyText: string): Promise<void> {
-		await expectElementToContainText(this.assistantMessage(), replyText, {
+		await expectElementToBeVisible(this.assistantMessage().filter({ hasText: replyText }).first(), {
 			message: `Assistant message should contain the stub's reply "${replyText}"`,
 			timeout: ASSISTANT_REPLY_TIMEOUT_MS,
 		});

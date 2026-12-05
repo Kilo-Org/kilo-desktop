@@ -10,12 +10,10 @@ export const chatModelSelectorData = {
 		listTestId: "kilo-model-selector-list",
 		emptyIcon: '[data-slot="empty-icon"]',
 		modelOptionTestIdPattern: /^kilo-model-option-/,
-		// Model option rows carry no test id for the plain name text alone.
-		modelOptionName: ".truncate.text-sm.leading-5.font-normal",
-		infoIconTestIdPrefix: "kilo-model-info-",
-		infoPopoverTestIdPrefix: "kilo-model-info-popover-",
-		popoverTitle: '[data-slot="popover-title"]',
-		popoverDescription: '[data-slot="popover-description"]',
+		modelOptionName: '[data-slot="model-option-name"]',
+		infoPopoverTestIdPrefix: "kilo-model-info-card-",
+		popoverTitle: '[data-slot="model-info-title"]',
+		popoverDescription: '[data-slot="model-info-description"]',
 		popoverRiskMeter: '[role="meter"]',
 		// `dt`/`dd` fact pairs carry no stable attribute — last resort structural scoping.
 		factRow: "dl > div",

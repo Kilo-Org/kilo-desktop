@@ -20,6 +20,7 @@ import {
 	getLocatorCount,
 	getRequest,
 	getText,
+	hover,
 	isElementVisible,
 	pressLocatorKeyboard,
 } from "@anaconda/playwright-utils";
@@ -102,8 +103,6 @@ export class ChatModelSelectorPage {
 		this.list().locator(chatModelSelectorData.locators.modelOptionName).getByText(modelName, {
 			exact: true,
 		});
-	private readonly infoIcon = (modelId: string) =>
-		getLocatorByTestId(`${chatModelSelectorData.locators.infoIconTestIdPrefix}${modelId}`);
 	private readonly infoPopover = (modelId: string) =>
 		getLocatorByTestId(`${chatModelSelectorData.locators.infoPopoverTestIdPrefix}${modelId}`);
 	private readonly popoverTitle = (modelId: string) =>
@@ -168,9 +167,17 @@ export class ChatModelSelectorPage {
 		await this.selectRail(getLocatorByTestId(`kilo-model-selector-rail-${providerId}`));
 	}
 
-	/** Clicks a model option by its full id (`<providerId>/<modelId>`) once its rail is already selected and the option is visible. */
+	/**
+	 * Clicks a model option by its full id (`<providerId>/<modelId>`) once its rail is already
+	 * selected and the option is visible, then dismisses the popover (single-clicking a model keeps
+	 * the unified popover open so Mode/Effort can also be adjusted).
+	 */
 	async selectModel(modelId: string): Promise<void> {
 		await click(this.modelOption(modelId));
+		if (await isElementVisible(this.menu())) {
+			await this.closeWithEscape();
+			await this.verifyMenuClosed();
+		}
 	}
 
 	async searchModels(query: string): Promise<void> {
@@ -227,6 +234,7 @@ export class ChatModelSelectorPage {
 	}
 
 	async toggleFavorite(modelId: string): Promise<void> {
+		await hover(this.modelOption(modelId));
 		await click(this.favoriteButton(modelId));
 	}
 
@@ -295,11 +303,11 @@ export class ChatModelSelectorPage {
 	}
 
 	async openModelInfo(modelId: string): Promise<void> {
-		await click(this.infoIcon(modelId));
+		await hover(this.modelOption(modelId));
 	}
 
-	async closeModelInfo(modelId: string): Promise<void> {
-		await pressLocatorKeyboard(this.infoIcon(modelId), "Escape");
+	async closeModelInfo(_modelId: string): Promise<void> {
+		await hover(this.searchInput());
 	}
 
 	async verifyTriggerVisible(): Promise<void> {
@@ -577,7 +585,7 @@ export class ChatModelSelectorPage {
 				await this.openModelSelector();
 			}
 			await clickByJS(target);
-			await expectElementToHaveAttribute(target, "aria-pressed", "true", {
+			await expectElementToHaveAttribute(target, "aria-selected", "true", {
 				message: "Selected provider rail should be active",
 			});
 		}).toPass({ timeout: chatModelSelectorData.railConvergeTimeoutMs });

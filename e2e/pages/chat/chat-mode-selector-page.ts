@@ -91,7 +91,7 @@ export class ChatModeSelectorPage {
 	}
 
 	async highlightNextMode(): Promise<void> {
-		await pressLocatorKeyboard(this.menu(), "ArrowDown");
+		await pressLocatorKeyboard(this.menu().getByRole("listbox"), "ArrowDown");
 	}
 
 	async closeByClickingOutside(): Promise<void> {
@@ -144,8 +144,8 @@ export class ChatModeSelectorPage {
 	}
 
 	async verifyModeIsSelected(name: string): Promise<void> {
-		await expectElementToHaveAttribute(this.modeItem(name), "aria-checked", "true", {
-			message: `Mode menu should show "${name}" in the checked state`,
+		await expectElementToHaveAttribute(this.modeItem(name), "aria-selected", "true", {
+			message: `Mode menu should show "${name}" in the selected state`,
 		});
 	}
 
@@ -154,7 +154,10 @@ export class ChatModeSelectorPage {
 			(prefix) =>
 				[...document.querySelectorAll(`[data-qa-id^="${prefix}"]`)].map((element) => ({
 					id: (element.getAttribute("data-qa-id") ?? "").slice(prefix.length),
-					label: element.textContent?.trim() ?? "",
+					label:
+						(
+							element.querySelector('[data-slot="agent-option-label"]') ?? element
+						).textContent?.trim() ?? "",
 				})),
 			chatModeSelectorData.locators.agentItemTestIdPrefix,
 		);

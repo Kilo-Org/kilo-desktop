@@ -11,6 +11,7 @@ import {
 	getLocator,
 	getLocatorByRole,
 	getLocatorByTestId,
+	isElementVisible,
 	pressPageKeyboard,
 	reloadPage,
 } from "@anaconda/playwright-utils";
@@ -55,6 +56,7 @@ export class ChatApprovalSelectorPage {
 	private createdSessions: CreatedKiloSession[] = [];
 
 	async openApprovalSelector(): Promise<void> {
+		if (await isElementVisible(this.menu())) return;
 		await click(this.agentTrigger());
 	}
 

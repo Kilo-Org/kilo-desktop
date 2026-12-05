@@ -30,10 +30,10 @@ test.describe("Chat approval selector", () => {
 		await chatComposerPage.openDraft();
 		await chatApprovalSelectorPage.openApprovalSelector();
 		await chatApprovalSelectorPage.selectAutoApproval();
-		await chatApprovalSelectorPage.verifyApprovalMenuClosed();
-		await chatApprovalSelectorPage.verifyApprovalLabel("Auto");
-		await chatApprovalSelectorPage.openApprovalSelector();
 		await chatApprovalSelectorPage.verifyApprovalModeIsSelected("auto");
+		await chatApprovalSelectorPage.verifyApprovalLabel("Auto");
+		await chatApprovalSelectorPage.closeWithEscape();
+		await chatApprovalSelectorPage.verifyApprovalMenuClosed();
 		await chatApprovalSelectorPage.reloadApp();
 		await chatComposerPage.openDraft();
 		await chatApprovalSelectorPage.verifyApprovalLabel("Auto");

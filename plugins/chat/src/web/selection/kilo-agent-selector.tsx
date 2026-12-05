@@ -118,6 +118,7 @@ export const KiloAgentSelectorView: FC = () => {
 						/>
 					) : null}
 					<span
+						data-slot="composer-agent-label"
 						className={cn("truncate font-medium", !selected && "text-muted-foreground font-normal")}
 					>
 						{selected?.displayName ?? "Select agent"}
@@ -192,7 +193,10 @@ export const KiloAgentSelectorView: FC = () => {
 									/>
 								</span>
 								<span className="flex min-w-0 flex-1 flex-col">
-									<span className="truncate text-[12.5px] leading-4.5 font-medium">
+									<span
+										data-slot="agent-option-label"
+										className="truncate text-[12.5px] leading-4.5 font-medium"
+									>
 										{entry.displayName}
 									</span>
 									{entry.description ? (

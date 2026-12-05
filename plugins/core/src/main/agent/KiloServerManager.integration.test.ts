@@ -20,9 +20,13 @@ describe.skipIf(!kiloExecutable)("the bundled kilo2 server", () => {
 	});
 
 	afterEach(async () => {
-		manager?.dispose();
+		const active = manager;
 		manager = undefined;
-		await rm(home, { recursive: true, force: true });
+		if (active) {
+			await active.stop().catch(() => undefined);
+			active.dispose();
+		}
+		await rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 	});
 
 	function start(): KiloServerManager {

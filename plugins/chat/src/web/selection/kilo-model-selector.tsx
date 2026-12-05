@@ -1989,6 +1989,7 @@ const CatalogModelItem: FC<{
 			) : null}
 			<span className="flex min-w-0 flex-1 items-center gap-1.5">
 				<span
+					data-slot="model-option-name"
 					className={cn(
 						"truncate text-[12.5px] leading-5",
 						isCurrent ? "font-medium" : "font-normal",
@@ -2220,9 +2221,14 @@ const ModelInfoCardBody: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 							fallback={<ProviderIcon provider="kilo" variant="color" size={14} />}
 						/>
 					</span>
-					<h4 className="min-w-0 truncate text-sm font-medium">{model.name}</h4>
+					<h4 data-slot="model-info-title" className="min-w-0 truncate text-sm font-medium">
+						{model.name}
+					</h4>
 				</div>
-				<p className="text-muted-foreground text-xs leading-normal">
+				<p
+					data-slot="model-info-description"
+					className="text-muted-foreground text-xs leading-normal"
+				>
 					{details?.description ?? model.description ?? "Model details are unavailable."}
 				</p>
 			</div>

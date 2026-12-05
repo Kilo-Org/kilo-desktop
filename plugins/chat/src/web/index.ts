@@ -11,6 +11,7 @@ import {
 import { ChatWindow, ComposerAction, paneChatId, ToolRenderer } from "../contracts";
 import { AgentIcon, createAgentPane } from "./AgentPane";
 import { createCompactCommand } from "./compaction/compact-command";
+import { createOpenSubagentCommand } from "./subagents/open-subagent-command";
 import { BUILTIN_COMPOSER_ACTIONS } from "./composer/builtin-actions";
 import { activateComposerFocus, ComposerFocus } from "./composer-focus";
 import { implementPermissionAutoAnswer } from "./interactions/visible-permissions";
@@ -85,6 +86,7 @@ export const chatWebEntry = definePlugin({
 			sdk.extensions.implement(ComposerAction, id, implementation);
 		}
 		sdk.extensions.implement(KernelCommand, "compact", createCompactCommand(chat));
+		sdk.extensions.implement(KernelCommand, "open-subagent", createOpenSubagentCommand(sdk));
 		for (const [id, implementation] of Object.entries(BUILTIN_TOOL_RENDERERS)) {
 			sdk.extensions.implement(ToolRenderer, id, implementation);
 		}

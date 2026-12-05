@@ -12,7 +12,11 @@
  * the virtualizer's measurement corrections while the person scrolls.
  * Closing rows leave at once while the rows below glide up into their place.
  * Sessions that change section on their own (live status) glide to their new
- * place (`playReorder`). Reduced motion skips all of it.
+ * place (`playReorder`). Changing the view (grouping, ordering, filters)
+ * rebuilds every row's place and shape at once, so the list crossfades in
+ * place instead (`playViewChange`): gliding every row would chase heights the
+ * virtualizer has only estimated, and jump when they are measured. Reduced
+ * motion skips all of it.
  */
 
 const MOVE_MS = 170;
@@ -102,4 +106,18 @@ export function revealSection(list: HTMLElement | null, sectionKey: string): voi
 			},
 		);
 	});
+}
+
+const VIEW_CHANGE_MS = 180;
+
+/** Fades the list's new arrangement in after the view changes. */
+export function playViewChange(content: HTMLElement | null): void {
+	if (!content || prefersReducedMotion() || typeof content.animate !== "function") return;
+	content.animate(
+		[
+			{ opacity: 0, transform: "translateY(-4px)" },
+			{ opacity: 1, transform: "translateY(0)" },
+		],
+		{ duration: VIEW_CHANGE_MS, easing: EASING },
+	);
 }

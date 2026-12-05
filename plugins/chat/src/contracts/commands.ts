@@ -13,6 +13,11 @@ export const CHAT_COMMANDS = {
 	 * (`/compact`), given its `ClientSlashCommandContext`.
 	 */
 	compact: "kilo.chat/compact",
+	/**
+	 * Opens a subagent chat's transcript in its pane, or brings it forward:
+	 * `{ workSessionId, chatId, title? }`. For surfaces outside kilo.chat.
+	 */
+	openSubagent: "kilo.chat/open-subagent",
 } as const;
 
 /** kilo.chat's `kernel/telemetry-event` ids. */

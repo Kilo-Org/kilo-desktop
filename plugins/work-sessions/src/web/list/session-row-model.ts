@@ -99,11 +99,17 @@ function formatSubagentName(title: string): string {
 	return trimmed.replace(/\s*\(@[^)]+\)\s*$/, "").trim() || trimmed;
 }
 
+/**
+ * The root chat's subagents in spawn order. The order never follows state, so
+ * rows stay put while subagents start, ask, and finish.
+ */
 function collectSubagents(
 	rootChatId: string,
 	chats: ChatsById,
 	subagentPanesByChatId: ReadonlyMap<string, string>,
 ): SessionSubagentItem[] {
+	const root = chats[rootChatId];
+	const rootWorking = root !== undefined && isWorkingChat(root);
 	const childrenByParent = new Map<string, ChatSummary[]>();
 	for (const summary of Object.values(chats)) {
 		if (!summary.parentId) continue;
@@ -123,6 +129,7 @@ function collectSubagents(
 		queue.push(...(childrenByParent.get(next.id) ?? []));
 	}
 
+	descendants.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
 	const items = descendants.map((sub): SessionSubagentItem => {
 		const { activity } = sub;
 		let state: SubagentVisualState = "done";
@@ -143,6 +150,11 @@ function collectSubagents(
 			state = "working";
 			statusText = activity.currentAction ?? "Working…";
 			statusTone = "muted";
+		} else if (rootWorking && hasNeverRun(sub)) {
+			// A just-spawned subagent is idle until its first turn starts; it is starting, not done.
+			state = "working";
+			statusText = "Starting…";
+			statusTone = "muted";
 		} else if (activity.lastError) {
 			state = "error";
 			statusText = activity.lastError.message;
@@ -162,15 +174,16 @@ function collectSubagents(
 		};
 	});
 
-	const stateRank: Record<SubagentVisualState, number> = {
-		permission: 0,
-		question: 1,
-		working: 2,
-		error: 3,
-		done: 4,
-	};
-	return items.toSorted(
-		(a, b) => stateRank[a.state] - stateRank[b.state] || b.updatedAt - a.updatedAt,
+	return items;
+}
+
+function hasNeverRun(chat: ChatSummary): boolean {
+	const { activity } = chat;
+	return (
+		activity.workingSince === undefined &&
+		activity.completedAt === undefined &&
+		activity.lastSummary === undefined &&
+		activity.lastError === undefined
 	);
 }
 

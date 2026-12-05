@@ -278,6 +278,84 @@ describe("buildSessionRowModel", () => {
 		]);
 	});
 
+	it("keeps subagents in spawn order while their states change", () => {
+		const idle = { status: "idle" as const, pendingPermissionIds: [], pendingQuestionIds: [] };
+		const chats = {
+			root: chat("root", {
+				activity: { ...idle, status: "busy", workingSince: 1_000 },
+			}),
+			first: chat("first", {
+				parentId: "root",
+				title: "first",
+				createdAt: 1_100,
+				updatedAt: 3_000,
+				activity: { ...idle, completedAt: 3_000, lastSummary: "Done" },
+			}),
+			second: chat("second", {
+				parentId: "root",
+				title: "second",
+				createdAt: 1_200,
+				updatedAt: 1_900,
+				activity: { ...idle, pendingPermissionIds: ["p1"] },
+			}),
+			third: chat("third", {
+				parentId: "root",
+				title: "third",
+				createdAt: 1_300,
+				updatedAt: 2_500,
+				activity: { ...idle, status: "busy", workingSince: 1_300 },
+			}),
+		};
+
+		const model = buildSessionRowModel({
+			session: session({ chatIds: ["root"] }),
+			workSessionPanes: undefined,
+			chats,
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 0,
+		});
+
+		expect(model.agents[0]?.subagents.map((sub) => sub.name)).toEqual(["first", "second", "third"]);
+	});
+
+	it("shows a just-spawned subagent as starting, not done, while its root works", () => {
+		const idle = { status: "idle" as const, pendingPermissionIds: [], pendingQuestionIds: [] };
+		const chats = {
+			root: chat("root", { activity: { ...idle, status: "busy", workingSince: 1_000 } }),
+			fresh: chat("fresh", { parentId: "root", title: "fresh", activity: idle }),
+		};
+
+		const model = buildSessionRowModel({
+			session: session({ chatIds: ["root"] }),
+			workSessionPanes: undefined,
+			chats,
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 0,
+		});
+
+		expect(model.agents[0]?.subagents.map((sub) => [sub.state, sub.statusText])).toEqual([
+			["working", "Starting…"],
+		]);
+	});
+
+	it("treats a never-finished subagent as done once its root is idle", () => {
+		const idle = { status: "idle" as const, pendingPermissionIds: [], pendingQuestionIds: [] };
+		const chats = {
+			root: chat("root", { activity: { ...idle, completedAt: 3_000 } }),
+			old: chat("old", { parentId: "root", title: "old", activity: idle }),
+		};
+
+		const model = buildSessionRowModel({
+			session: session({ chatIds: ["root"] }),
+			workSessionPanes: undefined,
+			chats,
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 0,
+		});
+
+		expect(model.agents[0]?.subagents.map((sub) => sub.state)).toEqual(["done"]);
+	});
+
 	it("keeps read idle agents single-line even when lastSummary is set, while preserving lastSummary for unread", () => {
 		const chats = {
 			c1: chat("c1", {

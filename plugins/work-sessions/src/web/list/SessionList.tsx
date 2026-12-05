@@ -124,7 +124,12 @@ import {
 	extendSessionListSelection,
 	selectSessionListRange,
 } from "./session-list-selection";
-import { beginSectionMotion, playReorder, revealSection } from "./session-list-motion";
+import {
+	beginSectionMotion,
+	playReorder,
+	playViewChange,
+	revealSection,
+} from "./session-list-motion";
 import { SessionListViewMenu } from "./session-list-view-menu";
 import { MoreActionsTrigger } from "./session-row-actions";
 import { SessionRelativeTime } from "./session-row-display";
@@ -154,9 +159,12 @@ const SESSION_LIST_OVERSCAN = 10;
 const SESSION_ROW_FOLDED_PX = 64;
 const SESSION_ROW_UNFOLDED_PX = 180;
 const SESSION_ROW_ARCHIVED_PX = 28;
-const SESSION_SHELF_HEADER_PX = 28;
-// With the list's 2px row gap this makes 12px between sections, the same as the Search-to-filter gap (mb-3).
-const SESSION_SECTION_GAP_PX = 10;
+const SESSION_SHELF_HEADER_PX = 32;
+const SESSION_EMPTY_NOTE_PX = 24;
+// `mt-3` before each section: a step beyond the gap between rows, enough to read as a new group without floating loose.
+const SESSION_SECTION_GAP_PX = 12;
+// Workspace groups need less: their folder-pill headers already mark each group.
+const SESSION_WORKSPACE_GAP_PX = 4;
 const DEFAULT_EXPANDED_SECTIONS: Readonly<Record<string, boolean>> = { archived: false };
 const NO_SESSIONS: readonly WorkSession[] = [];
 const NO_WORKSPACES: readonly Workspace[] = [];
@@ -728,7 +736,7 @@ function SessionListContent() {
 					<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 						<div
 							data-qa-id="session-list-grouping-header"
-							className="hover:bg-sidebar-accent focus-within:bg-sidebar-accent has-[[data-popup-open]]:bg-sidebar-accent mb-2 flex h-8 min-w-0 shrink-0 items-center gap-0.5 rounded-md pr-1"
+							className="hover:bg-sidebar-accent focus-within:bg-sidebar-accent has-[[data-popup-open]]:bg-sidebar-accent mb-1 flex h-8 min-w-0 shrink-0 items-center gap-0.5 rounded-md pr-1"
 						>
 							<WorkspaceFilter
 								value={focus}
@@ -768,6 +776,7 @@ function SessionListContent() {
 						<SessionListViewport
 							handleRef={viewportRef}
 							listRef={listRef}
+							viewScope={listScope}
 							entries={virtualEntries}
 							unfoldedSessionIds={unfoldedSessionIds}
 							renderEntry={(entry) =>
@@ -1148,22 +1157,31 @@ interface ShelfTone {
 	readonly count: string;
 }
 
+/*
+ * Status and workspace shelf headers share the workspace filter's style: text-sm medium, a
+ * chevron after the label and a count on the right, which session titles never
+ * carry. Counts are plain numerals on the timestamps' right edge; only states
+ * worth noticing keep a tinted chip.
+ */
 const shelfMutedTone: ShelfTone = {
-	label: "text-foreground/90",
+	label: "text-foreground",
 	chevron: "text-muted-foreground",
-	count: "bg-muted text-muted-foreground",
+	count: "text-muted-foreground/70",
 };
 
 const shelfHeaderTones: Record<SessionListSection["tone"], ShelfTone> = {
 	attention: {
 		label: "text-warning",
 		chevron: "text-warning",
-		count: "bg-warning-surface text-warning",
+		count: "bg-warning-surface text-warning min-w-4 justify-center px-1.5",
 	},
-	working: { ...shelfMutedTone, count: "bg-success-surface text-success" },
+	working: {
+		...shelfMutedTone,
+		count: "bg-success-surface text-success min-w-4 justify-center px-1.5",
+	},
 	done: shelfMutedTone,
-	archived: { ...shelfMutedTone, label: "text-muted-foreground" },
-	workspace: { ...shelfMutedTone, label: "text-foreground" },
+	archived: shelfMutedTone,
+	workspace: shelfMutedTone,
 	pinned: shelfMutedTone,
 	updated: shelfMutedTone,
 	group: shelfMutedTone,
@@ -1198,7 +1216,7 @@ const SessionShelfHeader: FC<{
 			<div
 				className={cn(
 					"group/workspace-row hover:bg-sidebar-accent focus-within:bg-sidebar-accent has-[[data-popup-open]]:bg-sidebar-accent relative flex items-center rounded-md",
-					spaceBefore && "mt-2.5",
+					spaceBefore && "mt-1",
 				)}
 				data-slot={`session-list-${tone}-header`}
 			>
@@ -1229,16 +1247,14 @@ const SessionShelfHeader: FC<{
 							className={cn(
 								"size-3 shrink-0 transition-transform",
 								classes.chevron,
-								!expanded
-									? "opacity-100 -rotate-90"
-									: "opacity-0 group-hover/workspace-row:opacity-100 group-focus-within/workspace-row:opacity-100",
+								!expanded && "-rotate-90",
 							)}
 						/>
 					</span>
 					<span
 						aria-hidden
 						className={cn(
-							"text-2xs flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1.5 leading-none font-medium tabular-nums transition-opacity",
+							"text-2xs flex h-4 shrink-0 items-center rounded-full leading-none font-medium tabular-nums transition-opacity",
 							classes.count,
 							workspace &&
 								"group-hover/workspace-row:opacity-0 group-focus-within/workspace-row:opacity-0 group-has-[[data-popup-open]]/workspace-row:opacity-0",
@@ -1259,7 +1275,7 @@ const SessionShelfHeader: FC<{
 
 	return (
 		<div
-			className={cn("flex items-center", spaceBefore && "mt-2.5")}
+			className={cn("flex items-center", spaceBefore && "mt-3")}
 			data-slot={`session-list-${tone}-header`}
 		>
 			<Button
@@ -1269,7 +1285,7 @@ const SessionShelfHeader: FC<{
 				aria-expanded={expanded}
 				data-qa-id={qaId}
 				className={cn(
-					"group/shelf hover:bg-sidebar-accent h-7 min-w-0 flex-1 justify-between gap-2 border-0 bg-transparent px-2 font-semibold aria-expanded:bg-transparent aria-expanded:hover:bg-sidebar-accent",
+					"group/shelf hover:bg-sidebar-accent h-8 min-w-0 flex-1 justify-between gap-2 border-0 bg-transparent px-2 font-medium aria-expanded:bg-transparent aria-expanded:hover:bg-sidebar-accent",
 					sidebarNavRadiusClassName,
 				)}
 			>
@@ -1277,12 +1293,7 @@ const SessionShelfHeader: FC<{
 					{tone === "pinned" ? (
 						<PinIcon aria-hidden className="text-muted-foreground size-3.5 shrink-0" />
 					) : null}
-					<span
-						className={cn(
-							"min-w-0 truncate text-xs leading-4 font-semibold tracking-[0.01em]",
-							classes.label,
-						)}
-					>
+					<span className={cn("min-w-0 truncate text-left text-sm font-medium", classes.label)}>
 						{label}
 					</span>
 					<ChevronDownIcon
@@ -1290,9 +1301,6 @@ const SessionShelfHeader: FC<{
 						className={cn(
 							"size-3 shrink-0 transition-transform",
 							classes.chevron,
-							tone === "archived" || !expanded
-								? "opacity-100"
-								: "opacity-0 group-hover/shelf:opacity-100 group-focus-visible/shelf:opacity-100",
 							!expanded && "-rotate-90",
 						)}
 					/>
@@ -1300,7 +1308,7 @@ const SessionShelfHeader: FC<{
 				<span
 					aria-hidden
 					className={cn(
-						"text-2xs flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1.5 leading-none font-medium tabular-nums",
+						"text-2xs flex h-4 shrink-0 items-center rounded-full leading-none font-medium tabular-nums",
 						classes.count,
 					)}
 				>
@@ -1379,7 +1387,7 @@ const WorkspaceShelfActions: FC<{
 
 /** Mirrors a workspace-indented row's left edge (`ml-6 px-2` = 32px) so empty notes line up with session titles. */
 const EmptySectionRow: FC<{ qaId: string; label: string }> = ({ qaId, label }) => (
-	<div data-qa-id={qaId} className="flex h-7 min-w-0 items-center pr-2 pl-8 select-none">
+	<div data-qa-id={qaId} className="flex h-6 min-w-0 items-center pr-2 pl-8 select-none">
 		<span className="text-muted-foreground/60 min-w-0 flex-1 truncate text-xs leading-4">
 			{label}
 		</span>
@@ -1398,6 +1406,7 @@ interface SessionListViewportHandle {
 function SessionListViewport({
 	handleRef,
 	listRef,
+	viewScope,
 	entries,
 	unfoldedSessionIds,
 	renderEntry,
@@ -1407,6 +1416,8 @@ function SessionListViewport({
 }: {
 	readonly handleRef: Ref<SessionListViewportHandle>;
 	readonly listRef: RefObject<HTMLDivElement | null>;
+	/** Changes whenever the list shows a different view (grouping, ordering, filters). */
+	readonly viewScope: string;
 	readonly entries: readonly VirtualSessionListEntry[];
 	readonly unfoldedSessionIds: ReadonlySet<string>;
 	readonly renderEntry: (entry: VirtualSessionListEntry) => ReactNode;
@@ -1427,13 +1438,17 @@ function SessionListViewport({
 				entry.kind === "header"
 					? SESSION_SHELF_HEADER_PX
 					: entry.kind === "empty-section"
-						? SESSION_ROW_ARCHIVED_PX
+						? SESSION_EMPTY_NOTE_PX
 						: entry.archivedSection
 							? SESSION_ROW_ARCHIVED_PX
 							: unfoldedSessionIds.has(entry.row.id)
 								? SESSION_ROW_UNFOLDED_PX
 								: SESSION_ROW_FOLDED_PX;
-			return baseSize + (entry.spaceBefore ? SESSION_SECTION_GAP_PX : 0);
+			const gap =
+				entry.kind === "header" && entry.tone === "workspace"
+					? SESSION_WORKSPACE_GAP_PX
+					: SESSION_SECTION_GAP_PX;
+			return baseSize + (entry.spaceBefore ? gap : 0);
 		},
 		getItemKey: (index) => entries[index]?.key ?? index,
 		overscan: SESSION_LIST_OVERSCAN,
@@ -1446,9 +1461,11 @@ function SessionListViewport({
 	);
 	// Each render's section per row and offset per entry, to glide sessions that change section.
 	const previousLayout = useRef<{
+		readonly scope: string;
 		readonly sections: ReadonlyMap<string, string>;
 		readonly offsets: ReadonlyMap<string, number>;
 	} | null>(null);
+	const contentRef = useRef<HTMLUListElement>(null);
 	useLayoutEffect(() => {
 		const sections = new Map(
 			entries.flatMap((entry) =>
@@ -1459,8 +1476,12 @@ function SessionListViewport({
 			virtualizer.measurementsCache.map((item) => [String(item.key), item.start] as const),
 		);
 		const previous = previousLayout.current;
-		previousLayout.current = { sections, offsets };
+		previousLayout.current = { scope: viewScope, sections, offsets };
 		if (!previous) return;
+		if (previous.scope !== viewScope) {
+			playViewChange(contentRef.current);
+			return;
+		}
 		const moved = new Set(
 			[...sections].flatMap(([key, section]) => {
 				const was = previous.sections.get(key);
@@ -1482,6 +1503,7 @@ function SessionListViewport({
 		>
 			{entries.length > 0 ? (
 				<ul
+					ref={contentRef}
 					role="list"
 					className="relative w-full min-w-0"
 					style={{ height: virtualizer.getTotalSize() }}
@@ -1561,7 +1583,7 @@ function SessionRowSlot({
 				!session.archived && "py-0.5",
 				// The first session tucks up under its heading so the two read as one group.
 				!session.archived && firstInSection && "pt-0",
-				spaceBefore && "mt-2.5",
+				spaceBefore && "mt-3",
 			)}
 		>
 			<SessionRow

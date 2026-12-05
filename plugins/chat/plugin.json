@@ -247,6 +247,12 @@
 					"category": "Composer",
 					"order": 20,
 					"palette": false
+				},
+				{
+					"id": "open-subagent",
+					"title": "Open a subagent",
+					"category": "Agents",
+					"palette": false
 				}
 			],
 			"kernel/telemetry-event": [

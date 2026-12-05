@@ -3,7 +3,12 @@ import { CheckIcon, ChevronDownIcon, ChevronRightIcon, TerminalIcon } from "luci
 import { useLayoutEffect, useRef, useState, type FC, type MouseEvent, type ReactNode } from "react";
 
 import type { DomainObjectHandle } from "@kilo-desktop/kernel";
-import { RenderContribution, dragSourceProps, useExtensions } from "@kilo-desktop/kernel/web";
+import {
+	RenderContribution,
+	dragSourceProps,
+	useExtensions,
+	useKernel,
+} from "@kilo-desktop/kernel/web";
 import { DropdownMenuContent } from "@kilo-desktop/ui/components/dropdown-menu";
 import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 import { workspaceGlyphColor } from "@kilo-desktop/ui/components/workspace-picker";
@@ -64,6 +69,8 @@ import {
 } from "./session-row-tiles";
 
 const MAX_VISIBLE_TABS = 3;
+/** kilo.chat's command opening a subagent chat's pane (`{ workSessionId, chatId, title? }`), by id: kilo.chat sits above this plugin. */
+const OPEN_SUBAGENT_COMMAND = "kilo.chat/open-subagent";
 /** Matches the workspace picker's entry for sessions outside any workspace. */
 const NO_WORKSPACE_LABEL = "No workspace";
 
@@ -412,11 +419,13 @@ export const SessionRow: FC<SessionRowProps> = ({
 							"group-hover/sidebar-row:pr-7 group-has-[:focus-visible]/sidebar-row:pr-7 group-has-[[data-popup-open]]/sidebar-row:pr-7",
 					)}
 				>
-					<span className="flex min-w-0 items-center gap-1.5">
+					{/* The 16px pill plus mx-px fills the activity tile's 18px slot (+ gap-2), so both muted lines share a text edge and the title hangs out as the row's lead. */}
+					<span className="flex min-w-0 items-center gap-2">
 						<WorkspaceFolderPill
 							color={workspaceColor}
 							unscoped={isUnscoped}
 							dimmed={isQuietDone}
+							className="mx-px"
 						/>
 						<span
 							className={cn(
@@ -464,7 +473,7 @@ export const SessionRow: FC<SessionRowProps> = ({
 							? "text-foreground"
 							: isQuietDone
 								? "text-foreground/80 group-hover/sidebar-row:text-foreground"
-								: "text-foreground/90 group-hover/sidebar-row:text-foreground",
+								: "text-foreground",
 					)}
 				>
 					{session.title}
@@ -581,7 +590,7 @@ export const SessionRow: FC<SessionRowProps> = ({
 									if (model?.canUnfold) toggleUnfoldAnimated(event.currentTarget);
 									else onOpen(session.id);
 								}}
-								className="focus-visible:ring-sidebar-ring group/fold flex min-w-0 items-center gap-2 rounded-sm pt-0.5 text-left outline-none focus-visible:ring-2"
+								className="focus-visible:ring-sidebar-ring group/fold flex min-w-0 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2"
 							>
 								<span
 									role={rowState !== null ? "status" : undefined}
@@ -683,6 +692,22 @@ const UnfoldedSessionBody: FC<{
 	const hiddenTabCount = model.tabs.length - visibleTabs.length;
 	const hiddenTileKeys = hiddenStackKeys(model.activityTiles);
 	const tabsRevealIndex = model.agents.length + 1;
+	const kernel = useKernel();
+	// A subagent without a pane yet: kilo.chat owns the subagent pane's shape, so it opens one.
+	const openSubagent = (subagent: SessionSubagentItem) => {
+		if (subagent.paneId) {
+			onOpenPane(subagent.paneId);
+			return;
+		}
+		onOpenSession();
+		void kernel.commands
+			.execute(OPEN_SUBAGENT_COMMAND, {
+				workSessionId: session.id,
+				chatId: subagent.id,
+				title: subagent.name,
+			})
+			.catch(() => undefined);
+	};
 
 	return (
 		// Bleeds 4px past the row padding so child hover washes have room while their content stays on the 8px rail.
@@ -725,6 +750,7 @@ const UnfoldedSessionBody: FC<{
 							isActivePane={agent.paneId !== undefined && agent.paneId === activePaneId}
 							onOpenSession={onOpenSession}
 							onOpenPane={onOpenPane}
+							onOpenSubagent={openSubagent}
 						/>
 					))}
 				</div>
@@ -822,7 +848,16 @@ const UnfoldedAgentRow: FC<{
 	readonly isActivePane: boolean;
 	readonly onOpenSession: () => void;
 	readonly onOpenPane: (paneId: string) => void;
-}> = ({ agent, hiddenInStack, revealIndex, isActivePane, onOpenSession, onOpenPane }) => {
+	readonly onOpenSubagent: (subagent: SessionSubagentItem) => void;
+}> = ({
+	agent,
+	hiddenInStack,
+	revealIndex,
+	isActivePane,
+	onOpenSession,
+	onOpenPane,
+	onOpenSubagent,
+}) => {
 	const hasAttentionSubagent = agent.subagents.some(
 		(sub) => sub.state === "permission" || sub.state === "question",
 	);
@@ -838,101 +873,109 @@ const UnfoldedAgentRow: FC<{
 	const hasSubtitle = agent.subagents.length === 0 && Boolean(agent.subtitle);
 
 	return (
-		<div className="flex min-w-0 flex-col">
-			<div
-				data-qa-id="session-list-agent-row"
+		// One surface for the agent and its subagents, so the list reads as part of the agent it belongs to.
+		// While the subagent list or its toggle is hovered, the agent's own wash steps aside. The list (gaps included,
+		// hence pt-1 not mt-1) is the hover target, so passing between rows doesn't flash the agent's wash.
+		<div
+			data-qa-id="session-list-agent-row"
+			className={cn(
+				"flex min-w-0 flex-col rounded-sm px-1 py-1",
+				isActivePane
+					? "bg-state-selected-strong"
+					: "hover:bg-state-hover has-[[data-qa-id=session-list-subagents-list]:hover]:bg-transparent has-[[data-qa-id=session-list-subagents-toggle]:hover]:bg-transparent",
+			)}
+		>
+			<button
+				type="button"
+				onClick={(event) => {
+					event.stopPropagation();
+					activateAgent();
+				}}
 				className={cn(
-					"flex min-w-0 flex-col rounded-sm px-1 py-1",
-					isActivePane ? "bg-state-selected-strong" : "hover:bg-state-hover",
+					"focus-visible:ring-sidebar-ring flex w-full min-w-0 gap-2 rounded-sm text-left outline-none focus-visible:ring-2",
+					hasSubtitle ? "items-start" : "items-center",
 				)}
 			>
+				<span
+					data-flip-key={agentTileKey(agent)}
+					data-flip-from={hiddenInStack ? STACK_OVERFLOW_FLIP_KEY : undefined}
+					className={cn("flex shrink-0", hasSubtitle && "mt-0.5")}
+				>
+					<ActivityTile kind={agent.tileKind} activeSurface={isActivePane} />
+				</span>
+				<span className="flex min-w-0 flex-1 flex-col gap-0.5" {...reveal(revealIndex)}>
+					<span className="flex min-w-0 items-center justify-between gap-2">
+						<span
+							className={cn(
+								"min-w-0 flex-1 truncate text-xs leading-4",
+								isActivePane ? "font-semibold" : "font-medium",
+								isActivePane ||
+									agent.state === "permission" ||
+									agent.state === "question" ||
+									agent.state === "working"
+									? "text-foreground"
+									: "text-muted-foreground",
+							)}
+						>
+							{agent.title}
+						</span>
+						<span className="text-muted-foreground/70 flex shrink-0 items-center gap-0.75 text-xs leading-4 tabular-nums">
+							{agent.isDone ? <CheckIcon aria-hidden className="size-2.5 shrink-0" /> : null}
+							{agent.state === "working" && agent.workingSince !== undefined ? (
+								<SessionWorkingDuration workingSince={agent.workingSince} />
+							) : agent.updatedAt !== undefined ? (
+								<SessionRelativeTime timestamp={agent.updatedAt} />
+							) : null}
+						</span>
+					</span>
+					{hasSubtitle ? (
+						<span className={cn("truncate text-xs leading-4", TONE_CLASS[agent.subtitleTone])}>
+							{agent.subtitle}
+						</span>
+					) : null}
+				</span>
+			</button>
+
+			{agent.subagents.length > 0 ? (
 				<button
 					type="button"
+					data-qa-id="session-list-subagents-toggle"
+					aria-expanded={subagentsOpen}
 					onClick={(event) => {
 						event.stopPropagation();
-						activateAgent();
+						setSubagentsOpen((current) => !current);
 					}}
-					className={cn(
-						"focus-visible:ring-sidebar-ring flex w-full min-w-0 gap-2 rounded-sm text-left outline-none focus-visible:ring-2",
-						hasSubtitle ? "items-start" : "items-center",
-					)}
+					// Its wash lines up with the subagent rows' (22px in) and runs to the agent's right edge.
+					className="focus-visible:ring-sidebar-ring text-muted-foreground hover:bg-state-hover hover:text-foreground mt-0.5 -mr-1 ml-5.5 flex h-6 min-w-0 items-center gap-1 rounded-sm px-1 text-left text-xs leading-4 outline-none focus-visible:ring-2"
+					{...reveal(revealIndex)}
 				>
-					<span
-						data-flip-key={agentTileKey(agent)}
-						data-flip-from={hiddenInStack ? STACK_OVERFLOW_FLIP_KEY : undefined}
-						className={cn("flex shrink-0", hasSubtitle && "mt-0.5")}
-					>
-						<ActivityTile kind={agent.tileKind} activeSurface={isActivePane} />
-					</span>
-					<span className="flex min-w-0 flex-1 flex-col gap-0.5" {...reveal(revealIndex)}>
-						<span className="flex min-w-0 items-center justify-between gap-2">
-							<span
-								className={cn(
-									"min-w-0 flex-1 truncate text-xs leading-4",
-									isActivePane ? "font-semibold" : "font-medium",
-									isActivePane ||
-										agent.state === "permission" ||
-										agent.state === "question" ||
-										agent.state === "working"
-										? "text-foreground"
-										: "text-muted-foreground",
-								)}
-							>
-								{agent.title}
+					{subagentsOpen ? (
+						<>
+							<span className="font-medium">Show less</span>
+							<ChevronDownIcon aria-hidden className="size-3 shrink-0 rotate-180" />
+						</>
+					) : (
+						<>
+							<span className="min-w-0 truncate">
+								{rollupParts.map((part, index) => (
+									<span key={`${part.tone}-${index}`}>
+										{index > 0 ? <span className="text-muted-foreground/70"> · </span> : null}
+										<span className={TONE_CLASS[part.tone]}>{part.text}</span>
+									</span>
+								))}
 							</span>
-							<span className="text-muted-foreground/70 flex shrink-0 items-center gap-0.75 text-xs leading-4 tabular-nums">
-								{agent.isDone ? <CheckIcon aria-hidden className="size-2.5 shrink-0" /> : null}
-								{agent.state === "working" && agent.workingSince !== undefined ? (
-									<SessionWorkingDuration workingSince={agent.workingSince} />
-								) : agent.updatedAt !== undefined ? (
-									<SessionRelativeTime timestamp={agent.updatedAt} />
-								) : null}
-							</span>
-						</span>
-						{hasSubtitle ? (
-							<span className={cn("truncate text-xs leading-4", TONE_CLASS[agent.subtitleTone])}>
-								{agent.subtitle}
-							</span>
-						) : null}
-					</span>
+							<ChevronRightIcon aria-hidden className="text-muted-foreground/70 size-3 shrink-0" />
+						</>
+					)}
 				</button>
-
-				{agent.subagents.length > 0 ? (
-					<button
-						type="button"
-						data-qa-id="session-list-subagents-toggle"
-						aria-expanded={subagentsOpen}
-						onClick={(event) => {
-							event.stopPropagation();
-							setSubagentsOpen((current) => !current);
-						}}
-						className="focus-visible:ring-sidebar-ring text-muted-foreground hover:text-foreground mt-0.5 flex w-full items-center justify-between gap-1 rounded-sm pl-6.5 text-left text-xs leading-4 outline-none focus-visible:ring-2"
-						{...reveal(revealIndex)}
-					>
-						<span className="min-w-0 truncate">
-							{rollupParts.map((part, index) => (
-								<span key={`${part.tone}-${index}`}>
-									{index > 0 ? <span className="text-muted-foreground/70"> · </span> : null}
-									<span className={TONE_CLASS[part.tone]}>{part.text}</span>
-								</span>
-							))}
-						</span>
-						<ChevronDownIcon
-							aria-hidden
-							className={cn(
-								"text-muted-foreground/70 size-2.5 shrink-0 transition-transform",
-								!subagentsOpen && "-rotate-90",
-							)}
-						/>
-					</button>
-				) : null}
-			</div>
+			) : null}
 
 			{agent.subagents.length > 0 && subagentsOpen ? (
 				<div
 					data-qa-id="session-list-subagents-list"
-					// Guide line drops from the center of the parent agent's 18px tile (4px + 9px = 13px); inner buttons align with the 30px text rail and the right timestamp rail.
-					className="border-border-subtle/70 mt-0.5 mb-1 ml-3.25 flex min-w-0 flex-col gap-0.5 border-l pl-3"
+					// No guide line: the shared agent surface already groups these. pl-5.5 + the rows' px-1 puts avatars on the
+					// "N done" text rail (26px); -mr-1 puts the timestamps back on the agent's right rail.
+					className="-mr-1 flex min-w-0 flex-col gap-0.5 pt-1 pl-5.5"
 					{...reveal(revealIndex + 1)}
 				>
 					{agent.subagents.map((subagent) => (
@@ -942,15 +985,15 @@ const UnfoldedAgentRow: FC<{
 							data-qa-id="session-list-subagent-row"
 							onClick={(event) => {
 								event.stopPropagation();
-								if (subagent.paneId) onOpenPane(subagent.paneId);
-								else activateAgent();
+								onOpenSubagent(subagent);
 							}}
 							className="focus-visible:ring-sidebar-ring hover:bg-state-hover flex h-6 w-full min-w-0 items-center gap-1.5 rounded-sm px-1 text-left outline-none focus-visible:ring-2"
 						>
 							<SwarmFaceAvatar subagentId={subagent.id} state={subagent.state} />
 							<span
+								// A fixed column so every status starts on the same edge.
 								className={cn(
-									"max-w-[45%] shrink-0 truncate text-xs leading-4 font-medium",
+									"w-[45%] shrink-0 truncate text-xs leading-4 font-medium",
 									subagent.state === "done" ? "text-muted-foreground" : "text-foreground",
 								)}
 							>

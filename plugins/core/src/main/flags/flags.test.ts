@@ -8,6 +8,7 @@ import {
 	KernelFlags,
 	KernelIdentityProvider,
 	KernelLinkedAccount,
+	KernelServices,
 	type AccountInput,
 	type AccountSource,
 } from "@kilo-desktop/kernel";
@@ -160,9 +161,13 @@ describe("LaunchDarkly as the flag source", () => {
 		expect(value("theme")).toBe("red");
 	});
 
-	it("closes the provider when the app stops", async () => {
+	it("closes the provider when the app stops, without registering a background service", async () => {
 		const provider = new FakeProvider();
 		const { kernel } = await boot(provider);
+
+		expect(
+			kernel.kernelSdk.domainObjects.get(KernelServices)?.getState().services,
+		).not.toHaveProperty("kilo.core/launchdarkly");
 
 		await kernel.stop();
 
@@ -205,6 +210,7 @@ describe("LaunchDarkly as the flag source", () => {
 			},
 		});
 
+		expect(provider.identify).toHaveBeenCalledOnce();
 		expect(provider.identify).toHaveBeenLastCalledWith({
 			isEmployee: false,
 			linkedAccounts: [

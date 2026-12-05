@@ -104,7 +104,7 @@ export interface MainKernel extends Kernel {
 	requestQuit(): Promise<boolean>;
 	/** Runs `kernel/window-close`; resolves true when the window should close. */
 	requestWindowClose(windowId: string): Promise<boolean>;
-	/** `stopping`: services stop, telemetry sinks flush, plugins deactivate (reverse order), then `stopped`. */
+	/** `stopping`: services stop, flag source disposes, telemetry sinks flush, plugins deactivate (reverse order), then `stopped`. */
 	stop(): Promise<void>;
 	/** An app URL was opened: kept as the launch URL before the window shows, announced after. */
 	openUrl(url: string): void;
@@ -188,7 +188,7 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 	const system = provideSystem(core, host);
 	provideKeybindings(core, host);
 	provideIdentity(core);
-	provideFlags(core, host.flagOverrides);
+	const flags = provideFlags(core, host.flagOverrides);
 	const telemetry = provideTelemetry(core);
 
 	const servicesProvider = kernelSdk.domainObjects.provide(KernelServices, () => ({
@@ -227,6 +227,7 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 		async start(startOptions) {
 			await core.activate();
 			if (!startOptions?.environmentReady) {
+				flags.start();
 				services.markActivated();
 				return;
 			}
@@ -234,7 +235,10 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 				() => undefined,
 				() => undefined,
 			);
-			void environmentReady.then(() => services.markActivated());
+			void environmentReady.then(() => {
+				flags.start();
+				services.markActivated();
+			});
 		},
 		async windowShown() {
 			setPhase("started");
@@ -262,6 +266,7 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 			await Promise.race([
 				(async () => {
 					await services.stopAll();
+					await flags.dispose();
 					await telemetry.flush();
 					await core.deactivate();
 				})().catch((error: unknown) => logger?.error("Shutdown failed", error)),

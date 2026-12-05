@@ -153,7 +153,7 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 	const failingStorage = new Set<string>();
 
 	const entry = definePlugin({
-		activate: async (sdk) => {
+		register: async (sdk) => {
 			coreSdk = sdk;
 			sdk.context.set("termsAccepted", options.termsAccepted ?? true);
 			account = sdk.domainObjects.provide(KiloAccount, () => ({

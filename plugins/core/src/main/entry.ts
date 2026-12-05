@@ -26,7 +26,7 @@ export interface CoreMainOptions {
  */
 export function createCoreMainEntry(options: CoreMainOptions): PluginEntry {
 	return definePlugin({
-		async activate(sdk) {
+		async register(sdk) {
 			activateAccount(sdk, options.account(sdk));
 			await activateAgent(sdk, options.agent(sdk));
 			await activateModels(sdk, options.models(sdk));

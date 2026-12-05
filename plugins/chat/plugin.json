@@ -339,6 +339,10 @@
 					"tools": ["bash"]
 				},
 				{
+					"id": "background-process",
+					"tools": ["background_process"]
+				},
+				{
 					"id": "search",
 					"tools": ["grep", "codebase_search", "semantic_search"]
 				},

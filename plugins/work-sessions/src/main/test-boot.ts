@@ -86,7 +86,7 @@ export class FakeCore {
 		manifest: coreManifest,
 		definitions: CORE_DEFINITIONS,
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				this.#provider = sdk.domainObjects.provide(Chats, () => ({
 					initialState: this.#state(),
 					methods: {
@@ -251,7 +251,7 @@ export class FakeVcs {
 	readonly registration = testPlugin("kilo.git", {
 		manifest: { contributes: { extensions: { "kilo.work-sessions/vcs": [{ id: "git" }] } } },
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(Vcs, "git", this.implementation);
 			},
 		},
@@ -264,7 +264,7 @@ export function fakeShell(notices: Map<string, NotificationContent>): PluginRegi
 		manifest: shellManifest,
 		definitions: SHELL_DEFINITIONS,
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.domainObjects.provide(Notifications, () => ({
 					initialState: { notices: {} },
 					methods: {

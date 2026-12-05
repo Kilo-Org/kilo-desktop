@@ -238,7 +238,7 @@ const copyFilter = (filter: { readonly name: string; readonly extensions: readon
 
 export function createNotebookMainEntry(options: NotebookMainOptions): PluginEntry {
 	return definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			const host = mainHost(sdk);
 			const settings = new NotebookSettingsStore(host.storage);
 			const notebookState = new NotebookStateStore(host.storage);

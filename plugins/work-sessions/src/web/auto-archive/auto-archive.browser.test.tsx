@@ -48,7 +48,7 @@ const pullRequestRules: GuestPlugin = {
 		},
 	}),
 	main: definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			for (const id of ["pending", "merged", "closed", "keep"]) {
 				sdk.extensions.implement(AutoArchiveRule, id, { evaluate: () => null });
 			}
@@ -170,7 +170,7 @@ describe("Cleanup settings", () => {
 				},
 			}),
 			web: definePlugin({
-				activate(sdk) {
+				register(sdk) {
 					function FakeWorktrees({ form }: CleanupSectionProps) {
 						const [dirty, setDirty] = useState(false);
 						useEffect(() => () => form?.setDraft(null), [form]);

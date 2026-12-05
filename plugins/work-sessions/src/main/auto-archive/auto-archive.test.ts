@@ -32,7 +32,7 @@ function rulesPlugin(
 	return testPlugin("kilo.git", {
 		manifest: { contributes: { extensions: { "kilo.work-sessions/auto-archive-rule": entries } } },
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				for (const [id, implementation] of Object.entries(implementations)) {
 					sdk.extensions.implement(AutoArchiveRule, id, implementation);
 				}
@@ -261,7 +261,7 @@ describe("automatic archiving", () => {
 				},
 			},
 			entry: {
-				activate: (sdk) => {
+				register: (sdk) => {
 					sdk.extensions.implement(Vcs, "git", implementation);
 					sdk.extensions.implement(AutoArchiveRule, "marker", markerRule);
 				},
@@ -307,7 +307,7 @@ describe("automatic archiving", () => {
 				},
 			},
 			entry: {
-				activate: (sdk) => {
+				register: (sdk) => {
 					sdk.extensions.implement(Vcs, "git", implementation);
 					sdk.extensions.implement(AutoArchiveRule, "marker", markerRule);
 				},
@@ -351,7 +351,7 @@ describe("automatic archiving", () => {
 				},
 			},
 			entry: {
-				activate: (sdk) => {
+				register: (sdk) => {
 					sdk.extensions.implement(Vcs, "git", implementation);
 					sdk.extensions.implement(AutoArchiveRule, "marker", markerRule);
 				},
@@ -399,7 +399,7 @@ describe("automatic archiving", () => {
 				},
 			},
 			entry: {
-				activate: (sdk) => {
+				register: (sdk) => {
 					sdk.extensions.implement(Vcs, "git", implementation);
 					sdk.extensions.implement(AutoArchiveRule, "marker", markerRule);
 				},

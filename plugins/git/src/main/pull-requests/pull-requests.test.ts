@@ -92,7 +92,7 @@ async function boot(
 	const lookups = options.lookups ?? new FakeLookups();
 	const host = await bootGitMain({
 		entry: definePlugin({
-			activate: (sdk) => void activatePullRequests(sdk, { source: lookups }),
+			register: (sdk) => void activatePullRequests(sdk, { source: lookups }),
 		}),
 		core: null,
 		workSessions: options.withoutWorkSessions ? null : { workSessions: options.sessions ?? [] },

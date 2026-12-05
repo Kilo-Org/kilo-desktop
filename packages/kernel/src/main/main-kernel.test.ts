@@ -43,7 +43,7 @@ function decider(
 	return testPlugin(id, {
 		manifest: { contributes: { extensions: { [point.id]: [{ id: "check" }] } } },
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(point as typeof KernelQuit, "check", answer);
 			},
 		},
@@ -93,10 +93,10 @@ describe("main kernel — application lifecycle", () => {
 
 	it("publishes plugin states and issues through kernel/plugins", async () => {
 		const kernel = boot([
-			testPlugin("acme.ok", { entry: { activate: () => {} } }),
+			testPlugin("acme.ok", { entry: { register: () => {} } }),
 			testPlugin("acme.bad", {
 				entry: {
-					activate: () => {
+					register: () => {
 						throw new Error("boom");
 					},
 				},
@@ -114,7 +114,7 @@ describe("main kernel — application lifecycle", () => {
 	it("sets platform context keys and boots no plugins in safe mode", async () => {
 		const activate = vi.fn();
 		const kernel = boot(
-			[testPlugin("acme.any", { entry: { activate } })],
+			[testPlugin("acme.any", { entry: { register: activate } })],
 			fakeHost({ platform: "windows", safeMode: true }),
 		);
 
@@ -189,8 +189,9 @@ describe("main kernel — stopping", () => {
 	it("deactivates plugins in reverse order", async () => {
 		const order: string[] = [];
 		const entry = (id: string): PluginEntry => ({
-			activate: () => {},
-			deactivate: () => void order.push(id),
+			register: (sdk) => {
+				sdk.onDispose(() => void order.push(id));
+			},
 		});
 		const kernel = boot([
 			testPlugin("acme.first", { entry: entry("first") }),
@@ -208,7 +209,11 @@ describe("main kernel — stopping", () => {
 		const kernel = boot(
 			[
 				testPlugin("acme.hang", {
-					entry: { activate: () => {}, deactivate: () => new Promise(() => {}) },
+					entry: {
+						register: (sdk) => {
+							sdk.onDispose(() => new Promise(() => {}));
+						},
+					},
 				}),
 			],
 			fakeHost(),
@@ -284,7 +289,7 @@ describe("main kernel — windows", () => {
 					extensions: { "kernel/window-view": [{ id: "board", title: "Board", width: 900 }] },
 				},
 			},
-			entry: { activate: () => {} },
+			entry: { register: () => {} },
 		});
 	}
 
@@ -370,7 +375,7 @@ describe("main kernel — windows", () => {
 			viewPlugin("acme.board"),
 			testPlugin("acme.other", {
 				manifest: { permissions: { host: ["windows"] } },
-				entry: { activate: () => {} },
+				entry: { register: () => {} },
 			}),
 		]);
 		await kernel.start();
@@ -457,9 +462,9 @@ describe("main kernel — disabled plugins", () => {
 					manifest: {
 						contributes: { extensions: { [KernelCommand.id]: [{ id: "go", title: "Go" }] } },
 					},
-					entry: { activate },
+					entry: { register: activate },
 				}),
-				testPlugin("acme.on", { entry: { activate: () => {} } }),
+				testPlugin("acme.on", { entry: { register: () => {} } }),
 			],
 			host,
 		);
@@ -507,7 +512,7 @@ describe("main kernel — disabled plugins", () => {
 		const { host, save } = pluginsHost(["acme.b"]);
 		const kernel = boot(
 			[
-				testPlugin("acme.a", { entry: { activate: () => {} } }),
+				testPlugin("acme.a", { entry: { register: () => {} } }),
 				testPlugin("acme.b"),
 				testPlugin("acme.admin", { manifest: { permissions: { host: ["plugins"] } } }),
 			],
@@ -571,7 +576,7 @@ describe("main kernel — registry hooks", () => {
 				manifest: { domainObjects: [{ id: "thing", home: "main" }] },
 				definitions: { domainObjects: [Thing] },
 				entry: {
-					activate: (sdk) =>
+					register: (sdk) =>
 						void sdk.domainObjects.provide(Thing, () => ({ initialState: {}, methods: {} })),
 				},
 			}),
@@ -600,7 +605,7 @@ describe("main kernel — registry hooks", () => {
 	});
 
 	it("lists extension points and announces contribution changes", async () => {
-		const kernel = boot([testPlugin("acme.cmd", { entry: { activate: () => {} } })]);
+		const kernel = boot([testPlugin("acme.cmd", { entry: { register: () => {} } })]);
 		await kernel.start();
 		const extensions = kernel.kernelSdk.domainObjects.get(KernelExtensions)!;
 		const changed: string[] = [];
@@ -672,7 +677,7 @@ describe("main kernel — host primitives from windows", () => {
 	it("keeps keychain secrets out of windows, whichever plugin they claim to be", async () => {
 		const keeper = testPlugin("acme.keeper", {
 			manifest: { permissions: { host: ["keychain"] } },
-			entry: { activate: () => {} },
+			entry: { register: () => {} },
 		});
 		const { main, renderer } = await createTestKernelPair({ main: [keeper], renderer: [keeper] });
 		main.kernelSdk.domainObjects.provide(KernelKeychain, () => ({
@@ -695,7 +700,7 @@ describe("main kernel — host primitives from windows", () => {
 	it("moves items to the trash only for main, never for a window", async () => {
 		const files = testPlugin("acme.files", {
 			manifest: { permissions: { host: ["trash"] } },
-			entry: { activate: () => {} },
+			entry: { register: () => {} },
 		});
 		const { main, renderer } = await createTestKernelPair({ main: [files], renderer: [files] });
 		const trashed: string[] = [];

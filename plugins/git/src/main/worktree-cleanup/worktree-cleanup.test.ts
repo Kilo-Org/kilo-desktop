@@ -152,7 +152,7 @@ describe("kilo.git worktree cleanup", () => {
 		const { vcs, removed } = makeVcs();
 		const host = await bootGitMain({
 			entry: definePlugin({
-				activate: (sdk) => {
+				register: (sdk) => {
 					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
 				},
 			}),
@@ -188,7 +188,7 @@ describe("kilo.git worktree cleanup", () => {
 
 		const host = await bootGitMain({
 			entry: definePlugin({
-				activate: (sdk) => {
+				register: (sdk) => {
 					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
 				},
 			}),
@@ -233,7 +233,7 @@ describe("kilo.git worktree cleanup", () => {
 
 		const host = await bootGitMain({
 			entry: definePlugin({
-				activate: (sdk) => {
+				register: (sdk) => {
 					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
 				},
 			}),
@@ -310,7 +310,7 @@ describe("kilo.git worktree cleanup", () => {
 
 		const host = await bootGitMain({
 			entry: definePlugin({
-				activate: (sdk) => {
+				register: (sdk) => {
 					activatePullRequests(sdk, { source, now: () => NOW });
 					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
 				},
@@ -363,7 +363,7 @@ describe("kilo.git worktree cleanup", () => {
 
 		const host = await bootGitMain({
 			entry: definePlugin({
-				activate: (sdk) => {
+				register: (sdk) => {
 					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
 				},
 			}),
@@ -402,7 +402,7 @@ describe("kilo.git worktree cleanup", () => {
 
 		const host = await bootGitMain({
 			entry: definePlugin({
-				activate: (sdk) => {
+				register: (sdk) => {
 					activateWorktreeCleanup(sdk, { client, vcs, now: () => currentNow });
 				},
 			}),
@@ -473,7 +473,7 @@ describe("kilo.git worktree cleanup", () => {
 
 		const host = await bootGitMain({
 			entry: definePlugin({
-				activate: (sdk) => {
+				register: (sdk) => {
 					activatePullRequests(sdk, { source, now: () => NOW });
 					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
 				},
@@ -578,7 +578,7 @@ describe("kilo.git worktree cleanup", () => {
 
 		const host = await bootGitMain({
 			entry: definePlugin({
-				activate: (sdk) => {
+				register: (sdk) => {
 					activatePullRequests(sdk, { source, now: () => NOW });
 					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
 				},
@@ -625,7 +625,7 @@ describe("kilo.git worktree cleanup", () => {
 
 		const host = await bootGitMain({
 			entry: definePlugin({
-				activate: (sdk) => {
+				register: (sdk) => {
 					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
 				},
 			}),
@@ -673,7 +673,7 @@ describe("kilo.git worktree cleanup", () => {
 
 		const host = await bootGitMain({
 			entry: definePlugin({
-				activate: (sdk) => {
+				register: (sdk) => {
 					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
 				},
 			}),

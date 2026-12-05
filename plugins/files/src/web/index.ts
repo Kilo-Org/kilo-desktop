@@ -1,4 +1,4 @@
-import { definePlugin, KernelCommand, type PluginSdk } from "@kilo-desktop/kernel";
+import { definePlugin, KernelCommand, type DomainObjectAccess } from "@kilo-desktop/kernel";
 import { ComposerMention, MarkdownExtension } from "@kilo-desktop/plugin-chat/contracts";
 import { PaneKind, Panes, WorkSessionsWindow } from "@kilo-desktop/plugin-work-sessions/contracts";
 
@@ -17,9 +17,12 @@ import { implementFilesResourceActions } from "./resource-actions.js";
  * starts with none there (a reloaded window's old panes are gone) and
  * follows the renames any window announces.
  */
-function shareOpenDocuments(sdk: PluginSdk, documents: OpenDocuments): () => void {
+function shareOpenDocuments(
+	domainObjects: DomainObjectAccess,
+	documents: OpenDocuments,
+): () => void {
 	let stopFollowing: (() => void) | undefined;
-	const stopTracking = sdk.domainObjects.track(OpenFiles, {
+	const stopTracking = domainObjects.track(OpenFiles, {
 		added: (openFiles) => {
 			stopFollowing?.();
 			stopFollowing = openFiles.on("moved", (moved) => documents.follow(moved));
@@ -47,20 +50,21 @@ function shareOpenDocuments(sdk: PluginSdk, documents: OpenDocuments): () => voi
  * files and folders. The window keeps one cache of kilo.files reads for them.
  */
 export const filesWebEntry = definePlugin({
-	activate(sdk) {
-		const runtime: FilesRuntime = {
-			queries: createFilesQueryClient(),
-			documents: new OpenDocuments(() => sdk.domainObjects.get(OpenFiles)),
-		};
-		sdk.onDispose(() => runtime.queries.clear());
-		sdk.onDispose(refetchOnWindowFocus(runtime.queries));
-		sdk.onDispose(shareOpenDocuments(sdk, runtime.documents));
+	register(sdk) {
+		const queries = createFilesQueryClient();
+		sdk.onDispose(() => queries.clear());
+		sdk.onDispose(refetchOnWindowFocus(queries));
 
-		sdk.extensions.implement(PaneKind, "files", {
-			component: withFilesRuntime(runtime, FilesPane),
-			icon: FilesTabIcon,
-			canClose: runtime.documents.canClose,
-			path: filePanePath,
+		sdk.extensions.implementWith(PaneKind, "files", (ctx) => {
+			const documents = new OpenDocuments(() => ctx.domainObjects.get(OpenFiles));
+			ctx.onDispose(shareOpenDocuments(ctx.domainObjects, documents));
+			const runtime: FilesRuntime = { queries, documents };
+			return {
+				component: withFilesRuntime(runtime, FilesPane),
+				icon: FilesTabIcon,
+				canClose: documents.canClose,
+				path: filePanePath,
+			};
 		});
 		sdk.extensions.implement(KernelCommand, "open", () =>
 			sdk.domainObjects.get(WorkSessionsWindow)?.methods.openPane({ kind: FILES_PANE_KIND }),
@@ -68,14 +72,14 @@ export const filesWebEntry = definePlugin({
 		sdk.extensions.implement(
 			ComposerMention,
 			"files",
-			createFileMentionSource(runtime.queries, () => sdk.domainObjects.get(Documents)),
+			createFileMentionSource(queries, () => sdk.domainObjects.get(Documents)),
 		);
-		implementFilesResourceActions(sdk, runtime.queries);
+		implementFilesResourceActions(sdk, queries);
 		sdk.extensions.implement(
 			MarkdownExtension,
 			"file-links",
 			createFilesMarkdownExtension({
-				queries: runtime.queries,
+				queries,
 				documents: () => sdk.domainObjects.get(Documents),
 				panes: () => sdk.domainObjects.get(Panes),
 			}),

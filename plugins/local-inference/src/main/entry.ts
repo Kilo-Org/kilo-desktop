@@ -269,7 +269,7 @@ export function createLocalInferenceMainEntry(
 	options: LocalInferenceMainOptions = {},
 ): PluginEntry {
 	return definePlugin({
-		async activate(sdk) {
+		async register(sdk) {
 			const host = mainHost(sdk);
 			const storageDir = host.storage.dir;
 			const modelsDir = path.join(storageDir, "models");

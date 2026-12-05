@@ -41,7 +41,7 @@ async function boot(
 				manifest,
 				definitions: CORE_DEFINITIONS,
 				entry: definePlugin({
-					activate(sdk) {
+					register(sdk) {
 						// The account area's identity provider, as kilo.core activates it first.
 						sdk.extensions.implement(KernelIdentityProvider, "kilo-account", {
 							current: () => options.primary ?? null,
@@ -57,7 +57,7 @@ async function boot(
 						extensions: { "kernel/telemetry-event": [{ id: "created", name: "Session Created" }] },
 					},
 				},
-				entry: { activate: () => {} },
+				entry: { register: () => {} },
 			}),
 		],
 	});
@@ -183,5 +183,31 @@ describe("PostHog as a telemetry sink", () => {
 		expect(
 			Object.keys(kernel.kernelSdk.domainObjects.get(KernelServices)!.getState().services),
 		).not.toContain("kilo.core/posthog");
+	});
+
+	it("scopes its kernel/app startup listener to the posthog sink and unsubscribes once started", async () => {
+		const { kernel } = await boot();
+
+		expect(
+			kernel.domainObjects.subscriptions().filter((sub) => sub.domainId === "kernel/app"),
+		).toEqual([
+			{
+				domainId: "kernel/app",
+				subscriber: {
+					kind: "contribution",
+					id: "kilo.core/posthog",
+					pointId: "kernel/telemetry-sink",
+					pluginId: "kilo.core",
+				},
+				state: false,
+				events: ["phase-changed"],
+			},
+		]);
+
+		await kernel.windowShown();
+
+		expect(
+			kernel.domainObjects.subscriptions().filter((sub) => sub.domainId === "kernel/app"),
+		).toEqual([]);
 	});
 });

@@ -29,7 +29,7 @@ export interface WorkSessionsMainOptions {
  */
 export function createWorkSessionsMainEntry(options: WorkSessionsMainOptions): PluginEntry {
 	return definePlugin({
-		async activate(sdk) {
+		async register(sdk) {
 			await activateStorage(sdk);
 			await activateKeybindings(sdk);
 			activateWorkspaces(sdk, options.workspaces?.(sdk));

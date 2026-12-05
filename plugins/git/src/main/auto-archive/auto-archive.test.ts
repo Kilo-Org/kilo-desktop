@@ -53,7 +53,7 @@ describe("kilo.git's auto-archive rules", () => {
 		const source = new CopyPullRequest();
 		const host = await bootGitMain({
 			entry: definePlugin({
-				activate: (sdk) => {
+				register: (sdk) => {
 					activatePullRequests(sdk, { source });
 					activateAutoArchiveRules(sdk);
 				},

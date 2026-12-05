@@ -485,7 +485,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 	}
 
 	const entry: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			autoArchive = provideAutoArchive(sdk);
 			workspaces = provideWorkspaces(sdk);
 			workSessions = provideWorkSessions(sdk);
@@ -627,7 +627,7 @@ export function telemetrySink() {
 			contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } },
 		}),
 		main: definePlugin({
-			activate(sdk) {
+			register(sdk) {
 				sdk.extensions.implement(KernelTelemetrySink, "sink", {
 					deliver: ({ key, name, data }) => void delivered.push({ key, name, data }),
 				});
@@ -690,7 +690,7 @@ export function paneKindPlugin(
 			},
 		}),
 		web: definePlugin({
-			activate(sdk) {
+			register(sdk) {
 				for (const kind of kinds) {
 					if (!kind.component) continue;
 					sdk.extensions.implement(PaneKind, kind.id, {

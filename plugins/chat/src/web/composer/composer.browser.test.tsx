@@ -383,7 +383,7 @@ describe("client slash commands", () => {
 						},
 					},
 					web: {
-						activate(sdk) {
+						register(sdk) {
 							if (implement) sdk.extensions.implement(KernelCommand, "wave", implement);
 						},
 					},
@@ -455,7 +455,7 @@ describe("the composer-mention point", () => {
 				contributor(
 					{ "kilo.chat/composer-mention": [{ id: "notes", trigger: "#", title: "Notes" }] },
 					{
-						activate(sdk) {
+						register(sdk) {
 							sdk.extensions.implement(ComposerMention, "notes", {
 								search,
 								resolve,
@@ -494,7 +494,7 @@ describe("the composer-mention point", () => {
 				contributor(
 					{ "kilo.chat/composer-mention": [{ id: "notes", trigger: "#", title: "Notes" }] },
 					{
-						activate(sdk) {
+						register(sdk) {
 							sdk.extensions.implement(ComposerMention, "notes", {
 								search: async () => [],
 								resolve,
@@ -560,7 +560,7 @@ describe("the composer-action point", () => {
 						"kernel/command": [{ id: "palette", title: "Palette" }],
 					},
 					{
-						activate(sdk) {
+						register(sdk) {
 							sdk.extensions.implement(ComposerAction, "sparkle", {
 								kind: "action",
 								Button: ({ context, children }) => {
@@ -643,7 +643,7 @@ describe("the composer-action point", () => {
 						],
 					},
 					{
-						activate(sdk) {
+						register(sdk) {
 							sdk.extensions.implement(ComposerAction, "palette", {
 								kind: "popover",
 								Trigger: ({ children }) => children({ label: "Colours", color: "#8b5cf6" }),
@@ -690,7 +690,7 @@ describe("the composer-action point", () => {
 						],
 					},
 					{
-						activate(sdk) {
+						register(sdk) {
 							sdk.extensions.implement(ComposerAction, "worktree", {
 								kind: "action",
 								Button: ({ children }) => children({ label: "Local", run: () => undefined }),

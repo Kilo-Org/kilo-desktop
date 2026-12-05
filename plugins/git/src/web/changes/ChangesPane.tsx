@@ -16,6 +16,7 @@ import {
 	type PaneProps,
 	type WorkSessionFolder,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { DIFFS_HIGHLIGHTER } from "@kilo-desktop/ui/lib/code-highlighter";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import {
@@ -338,6 +339,7 @@ function GitDiffTabContent({
 	);
 
 	const options = {
+		preferredHighlighter: DIFFS_HIGHLIGHTER,
 		theme: shiki,
 		themeType,
 		diffIndicators,

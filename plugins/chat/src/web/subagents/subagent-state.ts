@@ -1,50 +1,50 @@
-import type { ThreadMessage } from "@assistant-ui/react";
-import type { OpenCodeThreadState } from "@assistant-ui/react-opencode";
+import type { SessionMessageAssistantTool, SessionMessageInfo } from "@kilocode/client";
 
-const asRecord = (value: unknown): Record<string, unknown> | undefined =>
-	value && typeof value === "object" ? (value as Record<string, unknown>) : undefined;
-
-const sessionIdFromMetadata = (metadata: unknown): string | undefined => {
-	const record = asRecord(metadata);
-	const sessionId = record?.sessionId ?? record?.sessionID;
-	return typeof sessionId === "string" && sessionId.length > 0 ? sessionId : undefined;
-};
-
-export function childSessionIdFromTaskPart(part: unknown): string | undefined {
-	const record = asRecord(part);
-	if (record?.type !== "tool" || record.tool !== "task") return undefined;
-	const state = asRecord(record.state);
-	return sessionIdFromMetadata(state?.metadata) ?? sessionIdFromMetadata(record.metadata);
-}
+import { childSessionIdOf } from "../runtime/store/chat-store";
+import { walkSessionTree, type SessionTree } from "../runtime/store/session-tree";
+import type { ChatSession, LoadState } from "../runtime/store/types";
+import { toolArgs } from "../timeline/tool-args";
 
 const normalizedText = (value: unknown) =>
 	typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
 
-/** The delegation's description (or prompt) as the parent's `task` call phrased it. */
-export function subagentTaskTitle(part: unknown): string | undefined {
-	const input = asRecord(asRecord(asRecord(part)?.state)?.input);
-	return normalizedText(input?.description) || normalizedText(input?.prompt) || undefined;
+/** The delegation's description (or prompt) as the parent's `subagent` call phrased it. */
+export function subagentTaskTitle(tool: SessionMessageAssistantTool): string | undefined {
+	const input = toolArgs(tool);
+	return normalizedText(input.description) || normalizedText(input.prompt) || undefined;
 }
 
-export type SessionTreeEntry = {
-	state: OpenCodeThreadState;
-	parent: OpenCodeThreadState | undefined;
+/** The agent a `subagent` call delegated to (`input.agent`). */
+export function subagentAgent(tool: SessionMessageAssistantTool): string {
+	return normalizedText(toolArgs(tool).agent);
+}
+
+export type SubagentCall = {
+	readonly tool: SessionMessageAssistantTool;
+	readonly childSessionId: string;
 };
 
-/** Depth-first walk over a session and every (nested) subagent session below it. */
-export function* walkSessionTree(root: OpenCodeThreadState): Generator<SessionTreeEntry> {
-	const seen = new Set<string>();
-	const stack: SessionTreeEntry[] = [{ state: root, parent: undefined }];
-	while (stack.length > 0) {
-		const entry = stack.pop()!;
-		if (seen.has(entry.state.sessionId)) continue;
-		seen.add(entry.state.sessionId);
-		yield entry;
-		const children = Object.values(entry.state.childSessionsById ?? {});
-		for (let index = children.length - 1; index >= 0; index--) {
-			stack.push({ state: children[index]!, parent: entry.state });
+/** The `subagent` calls among `messages` that started a child session, in transcript order. */
+export function* subagentCalls(messages: readonly SessionMessageInfo[]): Generator<SubagentCall> {
+	for (const message of messages) {
+		if (message.type !== "assistant") continue;
+		for (const item of message.content) {
+			if (item.type !== "tool") continue;
+			const childSessionId = childSessionIdOf(item);
+			if (childSessionId) yield { tool: item, childSessionId };
 		}
 	}
+}
+
+/** The `subagent` call among `messages` that runs `childSessionId`. */
+export function subagentCallForChild(
+	messages: readonly SessionMessageInfo[],
+	childSessionId: string,
+): SessionMessageAssistantTool | undefined {
+	for (const call of subagentCalls(messages)) {
+		if (call.childSessionId === childSessionId) return call.tool;
+	}
+	return undefined;
 }
 
 /**
@@ -56,82 +56,66 @@ export type IsVisiblePermission = (permissionId: string) => boolean;
 const everyPermissionVisible: IsVisiblePermission = () => true;
 
 const hasOwnPendingInteractions = (
-	state: OpenCodeThreadState,
+	{ interactions }: ChatSession,
 	isVisiblePermission: IsVisiblePermission,
 ) =>
-	Object.values(state.interactions.permissions.pending).some((request) =>
+	Object.values(interactions.permissions.pending).some((request) =>
 		isVisiblePermission(request.id),
-	) || Object.keys(state.interactions.questions.pending).length > 0;
+	) || Object.keys(interactions.questions.pending).length > 0;
 
 /** True when the session or any subagent below it is waiting on a permission or question. */
 export function sessionTreeHasPendingInteractions(
-	root: OpenCodeThreadState,
+	root: SessionTree,
 	isVisiblePermission: IsVisiblePermission = everyPermissionVisible,
 ): boolean {
-	for (const { state } of walkSessionTree(root)) {
-		if (hasOwnPendingInteractions(state, isVisiblePermission)) return true;
+	for (const { tree } of walkSessionTree(root)) {
+		if (hasOwnPendingInteractions(tree.session, isVisiblePermission)) return true;
 	}
 	return false;
 }
 
-export function childSessionIdForToolCall(parts: unknown, toolCallId: string): string | undefined {
-	if (!Array.isArray(parts)) return undefined;
-	for (const part of parts) {
-		const record = asRecord(part);
-		if ((record?.callID ?? record?.id) !== toolCallId) continue;
-		return childSessionIdFromTaskPart(part);
-	}
-	return undefined;
-}
+export type SubagentTranscriptState = "loading" | "unavailable" | "ready";
 
-export type SubagentTranscript =
-	| { type: "loading" }
-	| { type: "unavailable" }
-	| { type: "error" }
-	| {
-			type: "ready";
-			messages: readonly ThreadMessage[];
-			state: OpenCodeThreadState;
-	  };
-
-export function selectSubagentTranscript(
-	parentState: OpenCodeThreadState | undefined,
-	childSessionId: string,
-	messages: readonly ThreadMessage[] = [],
-): SubagentTranscript {
-	if (!parentState) return { type: "loading" };
-	const child = parentState.childSessionsById[childSessionId];
-	if (!child) {
-		if (parentState.loadState.type === "error") return { type: "error" };
-		return parentState.loadState.type === "ready" ? { type: "unavailable" } : { type: "loading" };
-	}
-	if (child.loadState.type === "error") return { type: "error" };
-	if (child.loadState.type !== "ready") return { type: "loading" };
-	return { type: "ready", messages, state: child };
+/**
+ * Whether a subagent pane can show its child: the child must load, and the
+ * delegating chat (when known) must have a `subagent` call running it.
+ * `parent` is undefined when no delegating chat is known.
+ */
+export function subagentTranscriptState({
+	child,
+	parent,
+	delegated,
+}: {
+	child: LoadState;
+	parent: LoadState | undefined;
+	delegated: boolean;
+}): SubagentTranscriptState {
+	if (child.type === "error" || parent?.type === "error") return "unavailable";
+	if (parent && !delegated) return parent.type === "ready" ? "unavailable" : "loading";
+	return child.type === "ready" ? "ready" : "loading";
 }
 
 export type SubagentDisplayStatus = "working" | "waiting" | "done" | "failed" | "cancelled";
 
 export function subagentDisplayStatus(
-	child: OpenCodeThreadState | undefined,
+	child: SessionTree | undefined,
 	fallback?: { type: string; reason?: string },
 	isVisiblePermission?: IsVisiblePermission,
 ): SubagentDisplayStatus {
-	// A session parked on a prompt still reports `busy`, so the prompt check goes first.
+	// A session parked on a prompt still runs, so the prompt check goes first.
 	if (child && sessionTreeHasPendingInteractions(child, isVisiblePermission)) return "waiting";
-	if (child?.sessionStatus?.type === "busy" || child?.sessionStatus?.type === "retry") {
-		return "working";
-	}
+	const status = child?.session.status;
+	if (status?.running) return "working";
 	if (
-		child?.runState.type === "error" ||
+		status?.runState.type === "error" ||
 		(fallback?.type === "incomplete" && fallback.reason === "error")
 	) {
 		return "failed";
 	}
 	if (
-		child?.runState.type === "streaming" ||
-		child?.runState.type === "cancelling" ||
-		child?.runState.type === "reverting"
+		status?.runState.type === "streaming" ||
+		status?.runState.type === "cancelling" ||
+		status?.runState.type === "reverting"
 	) {
 		return "working";
 	}
@@ -145,7 +129,7 @@ export const isActiveSubagentStatus = (status: SubagentDisplayStatus): boolean =
 
 /**
  * A delegation row's status. The child session's live state wins while it
- * runs (a background `task` call completes immediately, long before its
+ * runs (a background `subagent` call completes immediately, long before its
  * child); afterwards the call's own outcome distinguishes stopped and failed
  * runs from an aborted child that merely went idle.
  */

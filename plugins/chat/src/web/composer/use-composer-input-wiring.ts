@@ -2,7 +2,8 @@ import { useSlashCommands, type SlashCommandsState } from "../slash-commands/cli
 import { kiloSlashFormatter } from "../slash-commands/use-kilo-slash-formatter";
 import { useComposerContext } from "./composer-actions";
 import { combineFormatters, composerPlaceholder, createMentionFormatter } from "./mention-codec";
-import { mentionIcons, useMentionSources } from "./mention-triggers";
+import { mentionIcons } from "./mention-icons";
+import { useMentionSources } from "./mention-triggers";
 
 const isMentionType = (type: string) => type.startsWith("m_");
 

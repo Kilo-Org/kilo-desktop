@@ -103,7 +103,7 @@ export const SESSION_LIST_PULL_REQUEST_LABELS: Record<SessionListPullRequestFilt
 };
 
 export type SessionListViewEntry = {
-	/** assistant-ui thread id of the row. */
+	/** The row's id (its work session's). */
 	id: string;
 	/** The work session the row shows; pins are kept per session. Unset until known. */
 	sessionId?: string | undefined;

@@ -1,6 +1,9 @@
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { CircleAlertIcon, ListTodoIcon } from "lucide-react";
-import type { FC } from "react";
+import type { FC, ReactNode } from "react";
 
+import { useDomainObject } from "@kilo-desktop/kernel/web";
+import { Chats } from "@kilo-desktop/plugin-core/contracts";
 import type { PaneProps } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { Alert, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@kilo-desktop/ui/components/empty";
@@ -12,8 +15,17 @@ import {
 	PLAN_ANCHOR_CALL_ID_METADATA_KEY,
 	PLAN_NEWEST_ANCHOR_CALL_ID_METADATA_KEY,
 } from "../../contracts";
-import { useOptionalOpenCodeSession } from "../runtime/use-optional-opencode-runtime-extras";
-import { ChatMirror, type ChatMirrorServices } from "../runtime/chat-mirror";
+import { ChatActionsProvider, type ChatActions } from "../runtime/chat-actions";
+import { ChatConnectionProvider } from "../runtime/chat-connection";
+import type { ChatServices } from "../runtime/chat-services";
+import { createPromptSender } from "../runtime/prompt-options";
+import {
+	ChatSessionProvider,
+	useChatSessionId,
+	useRetainedSession,
+} from "../runtime/store/chat-session";
+import { useChatStore } from "../runtime/store/hooks";
+import { chatSystemPrompt } from "../runtime/system-prompt";
 import { ApprovePlanButton } from "./ApprovePlanButton";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "./plan-markdown";
 import {
@@ -23,7 +35,7 @@ import {
 	type PlanThreadProjection,
 } from "./plan-projection";
 import { PlanMarkdown } from "./PlanMarkdown";
-import { useApprovePlan } from "./use-approve-plan";
+import { IMPLEMENTING_AGENT, useApprovePlan } from "./use-approve-plan";
 import { usePlanContent } from "./use-plan-content";
 import { usePlanThreadProjection } from "./use-plan-thread-projection";
 
@@ -31,27 +43,93 @@ export const PlanIcon: FC<{ className?: string }> = ({ className }) => (
 	<ListTodoIcon className={className} />
 );
 
+export interface PlanPaneServices {
+	readonly chat: ChatServices;
+	readonly queries: QueryClient;
+}
+
 /**
  * The plan pane: the plan revision opened from a chat's plan card (its
- * anchors are in the pane's metadata), over the pane's own runtime for the
- * chat it shows (its `object`).
+ * anchors are in the pane's metadata), read from the window's chat store for
+ * the chat it shows (its `object`). It doesn't depend on the chat's agent
+ * pane being open: the only prompt it sends is a plan's implement fallback,
+ * with the implementing agent.
  */
-export function createPlanPane(services: ChatMirrorServices): FC<PaneProps> {
+export function createPlanPane(services: PlanPaneServices): FC<PaneProps> {
 	return (props) => <PlanPane {...props} services={services} />;
 }
 
-function PlanPane({ workSessionId, pane, services }: PaneProps & { services: ChatMirrorServices }) {
+function PlanPane({ workSessionId, pane, services }: PaneProps & { services: PlanPaneServices }) {
 	const chatId = paneChatId(pane);
 	return (
 		<div className="bg-pane flex h-full min-h-0 flex-col" data-qa-id="kilo-plan-pane">
-			<ChatMirror services={services} workSessionId={workSessionId} chatId={chatId}>
-				<PlanPaneContent
-					anchorCallId={pane.metadata[PLAN_ANCHOR_CALL_ID_METADATA_KEY] ?? null}
-					newestAnchorCallIdAtOpen={pane.metadata[PLAN_NEWEST_ANCHOR_CALL_ID_METADATA_KEY] ?? null}
-				/>
-			</ChatMirror>
+			<QueryClientProvider client={services.queries}>
+				<ChatConnectionProvider services={services.chat}>
+					<ChatSessionProvider sessionId={chatId}>
+						<PlanPaneChat services={services.chat} workSessionId={workSessionId} chatId={chatId}>
+							<PlanPaneContent
+								anchorCallId={pane.metadata[PLAN_ANCHOR_CALL_ID_METADATA_KEY] ?? null}
+								newestAnchorCallIdAtOpen={
+									pane.metadata[PLAN_NEWEST_ANCHOR_CALL_ID_METADATA_KEY] ?? null
+								}
+							/>
+						</PlanPaneChat>
+					</ChatSessionProvider>
+				</ChatConnectionProvider>
+			</QueryClientProvider>
 		</div>
 	);
+}
+
+const noComposer = () => false;
+const noop = async () => undefined;
+
+/** Holds the pane's chat in the window's store and sends as the person with the implementing agent. */
+function PlanPaneChat({
+	services,
+	workSessionId,
+	chatId,
+	children,
+}: {
+	services: ChatServices;
+	workSessionId: string;
+	chatId: string | null;
+	children: ReactNode;
+}) {
+	const store = useChatStore();
+	const chats = useDomainObject(Chats);
+	useRetainedSession(store, chatId, () => services.connectEvents());
+	const getSystem = async (id: string) => {
+		const chat = chats?.getState().chats[id];
+		const config = await chats?.methods
+			.chatConfig({
+				chatId: id,
+				workSessionId,
+				workspaceId: chat?.workspaceId ?? null,
+				directory: chat?.directory ?? null,
+			})
+			.catch(() => undefined);
+		return chatSystemPrompt(chat?.workspaceFolders ?? [], config?.instructions ?? []);
+	};
+	const actions: ChatActions | null =
+		store && chatId
+			? {
+					sendText: (text) =>
+						store.send(
+							chatId,
+							[{ type: "text", text }],
+							{},
+							createPromptSender(services.client, {
+								getSystem,
+								getAgent: () => IMPLEMENTING_AGENT,
+							}),
+						),
+					sendComposer: noComposer,
+					restorePrompt: noop,
+					clearComposerText: () => undefined,
+				}
+			: null;
+	return <ChatActionsProvider actions={actions}>{children}</ChatActionsProvider>;
 }
 
 export function PlanPaneContent({
@@ -89,7 +167,7 @@ function PlanRevision({
 	projection: PlanProjection;
 	planThread: PlanThreadProjection;
 }) {
-	const chatId = useOptionalOpenCodeSession()?.id;
+	const chatId = useChatSessionId();
 	const { approve, submitting, approved, error } = useApprovePlan({
 		fallbackApprovalScope: `${chatId}:${projection.anchorCallId}`,
 	});

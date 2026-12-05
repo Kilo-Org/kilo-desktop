@@ -1,16 +1,16 @@
-import { createKiloClient } from "@kilocode/sdk/v2/client";
+import type { IntegrationAttemptStatus } from "@kilocode/client";
+import { KiloGatewayRpc } from "@kilocode/schema/kilocode/gateway";
 
 import type { KiloProfile, ServerConnection } from "../../contracts";
+import { callLocationRpc, createServerClient, locationPluginsReady } from "../agent/server-client";
 import { errorMessage, KiloUnauthorizedError, type KiloAccountClient } from "./account-service";
-import {
-	DEFAULT_RETRY_AFTER_SECONDS,
-	ManagedAccountState,
-	ManagedRateLimited,
-	ManagedSignOutFailed,
-} from "./managed-errors";
 
-/** The HTTP status the SDK attaches to a failed request (`cause.status`). */
+/** The HTTP status attached to a failed request (`status` or `cause.status`). */
 function statusOf(error: unknown): number | undefined {
+	if (typeof error === "object" && error !== null && "status" in error) {
+		const status = (error as { status?: unknown }).status;
+		if (typeof status === "number") return status;
+	}
 	const cause = error instanceof Error ? error.cause : undefined;
 	const status =
 		typeof cause === "object" && cause !== null
@@ -19,149 +19,135 @@ function statusOf(error: unknown): number | undefined {
 	return typeof status === "number" ? status : undefined;
 }
 
-const KILO_PROVIDER = "kilo";
-/** Kilo's device sign-in method for its own provider. */
-const DEVICE_METHOD = 0;
+/** Kilo v2's integration for Kilo's own gateway, and its device sign-in method. */
+export const KILO_INTEGRATION_ID = "kilo";
+const DEVICE_METHOD_ID = "device";
+const ATTEMPT_POLL_MS = 1_000;
 
-function wireField(body: unknown, key: string): unknown {
-	if (typeof body !== "object" || body === null) return undefined;
-	return Reflect.has(body, key) ? Reflect.get(body, key) : undefined;
-}
-
-function managedReason(body: unknown): string | undefined {
-	const root = wireField(body, "error");
-	if (typeof root === "string") return root;
-	const data = wireField(body, "data");
-	const nested = wireField(data, "reason");
-	if (typeof nested === "string") return nested;
-	const nestedError = wireField(data, "error");
-	return typeof nestedError === "string" ? nestedError : undefined;
-}
-
-function headerSeconds(value: string | null): number | undefined {
-	if (value === null) return undefined;
-	const trimmed = value.trim();
-	if (/^\d+$/.test(trimmed)) return Number(trimmed);
-	const at = Date.parse(trimmed);
-	if (Number.isNaN(at)) return undefined;
-	return Math.max(0, (at - Date.now()) / 1000);
-}
-
-function retryAfterSeconds(body: unknown, response: Response | undefined): number {
-	const rootSeconds = wireField(body, "retryAfterSeconds");
-	const nestedSeconds = wireField(wireField(body, "data"), "retryAfterSeconds");
-	const bodySeconds = typeof rootSeconds === "number" ? rootSeconds : nestedSeconds;
-	if (typeof bodySeconds === "number" && Number.isFinite(bodySeconds)) return bodySeconds;
-	const header = headerSeconds(response?.headers.get("retry-after") ?? null);
-	return header ?? DEFAULT_RETRY_AFTER_SECONDS;
-}
-
-/** The account API of a running Kilo server, through its SDK. */
-export function createKiloAccountClient(connection: ServerConnection): KiloAccountClient {
-	const directory = connection.globalDirectory;
-	const authorization = `Basic ${Buffer.from(`${connection.username}:${connection.password}`).toString("base64")}`;
-	const endpoint = (path: string) => new URL(path, connection.baseUrl).toString();
-	const client = createKiloClient({
-		baseUrl: connection.baseUrl,
-		headers: { Authorization: authorization },
-		directory,
+function delay(ms: number, signal: AbortSignal): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const timer = setTimeout(resolve, ms);
+		signal.addEventListener(
+			"abort",
+			() => {
+				clearTimeout(timer);
+				reject(signal.reason ?? new Error("Sign-in was cancelled."));
+			},
+			{ once: true },
+		);
 	});
-	const options = { throwOnError: true } as const;
+}
+
+/** The attempt's failure for a person: Kilo's message, or what ended it. */
+function attemptFailure(attempt: IntegrationAttemptStatus): Error {
+	if (attempt.status === "failed") return new Error(attempt.message || "Sign-in failed.");
+	if (attempt.status === "expired") return new Error("The sign-in code expired. Start again.");
+	return new Error("Sign-in did not complete.");
+}
+
+/**
+ * The account API of a running Kilo v2 server: the Kilo gateway's RPC
+ * (`kilocode.gateway`) for status, profile and organisation, Kilo's `kilo`
+ * integration for device sign-in, and its credential store for sign-out. Calls
+ * run in `directory`'s location (kilo.core's global directory); RPCs wait out
+ * a location that is still loading its plugins.
+ */
+export function createKiloAccountClient(
+	connection: ServerConnection,
+	directory: string = connection.globalDirectory,
+): KiloAccountClient {
+	const server = createServerClient(connection);
+	const gateway = server.rpc(KiloGatewayRpc.Definition);
+	const location = { location: { directory } };
+	const read = <T>(call: () => Promise<T>) => callLocationRpc(server, directory, call);
+	let attemptId: string | undefined;
 
 	return {
-		async authStatus() {
-			const { data } = await client.kilo.authStatus({ directory }, options);
-			const managedWire = "uts" in data && data.uts !== undefined;
-			const parsed = managedWire ? ManagedAccountState.safeParse(data.uts) : undefined;
-			const managed = parsed?.success === true ? parsed.data : undefined;
-			return {
-				authenticated: data.authenticated === true,
-				oauth: data.type === "oauth",
-				managedWire,
-				...(managed === undefined ? {} : { managed }),
-			};
-		},
-		async profile() {
+		authStatus: () => read(() => gateway.authStatus({}, location)),
+		async profile(): Promise<KiloProfile> {
+			// Balance and Kilo Pass are extras: an account without them still has a profile.
+			let profile;
 			try {
-				const { data } = await client.kilo.profile({ directory }, options);
-				return data as KiloProfile;
+				profile = await read(() => gateway.profile({}, location));
 			} catch (error) {
-				if (statusOf(error) === 401)
+				if (statusOf(error) === 401) {
 					throw new KiloUnauthorizedError(errorMessage(error, "Unauthorized"));
+				}
 				throw error;
 			}
-		},
-		async authorize() {
-			const result = await client.provider.oauth.authorize(
-				{ providerID: KILO_PROVIDER, method: DEVICE_METHOD, directory },
-				{ throwOnError: false },
-			);
-			if (!result.data) {
-				if (managedReason(result.error) === "rate_limited") {
-					throw new ManagedRateLimited(retryAfterSeconds(result.error, result.response));
-				}
-				throw result.error ?? new Error("Sign-in failed");
-			}
-			const data = result.data;
-			const attemptID = "attemptID" in data ? data.attemptID : undefined;
+			const [balance, kiloPass] = await Promise.all([
+				read(() => gateway.balance({}, location)).catch(() => null),
+				read(() => gateway.kiloPass({}, location)).catch(() => null),
+			]);
 			return {
-				url: data.url,
-				instructions: data.instructions,
-				...(typeof attemptID === "string" && attemptID !== "" ? { attemptID } : {}),
+				email: profile.email,
+				...(profile.name === undefined ? {} : { name: profile.name }),
+				organizations: profile.organizations.map((organization) => ({ ...organization })),
+				hasPersonalAccount: profile.hasPersonalAccount,
+				organizationId: profile.organizationID,
+				balance: balance ? { ...balance } : null,
+				kiloPass: kiloPass ? { ...kiloPass } : null,
 			};
 		},
-		async callback(signal, attemptID) {
-			if (attemptID === undefined) {
-				await client.provider.oauth.callback(
-					{ providerID: KILO_PROVIDER, method: DEVICE_METHOD, directory },
-					{ ...options, signal },
-				);
-				return;
-			}
-			// A managed attempt echoes its id in the callback body; the generated SDK body
-			// has no room for it, so this one request goes over the same loopback channel.
-			const response = await fetch(
-				endpoint(
-					`/provider/${KILO_PROVIDER}/oauth/callback?directory=${encodeURIComponent(directory)}`,
-				),
-				{
-					method: "POST",
-					headers: { Authorization: authorization, "Content-Type": "application/json" },
-					body: JSON.stringify({ method: DEVICE_METHOD, attemptID }),
-					signal,
-				},
-			);
-			if (!response.ok) {
-				throw new Error(`Kilo did not complete the sign-in (HTTP ${response.status}).`);
+		async authorize() {
+			await locationPluginsReady(server, directory);
+			const { data: attempt } = await server.integration.oauth.connect({
+				integrationID: KILO_INTEGRATION_ID,
+				methodID: DEVICE_METHOD_ID,
+				...location,
+			});
+			attemptId = attempt.attemptID;
+			return {
+				url: attempt.url,
+				...(attempt.instructions ? { instructions: attempt.instructions } : {}),
+				...(attempt.attemptID ? { attemptID: attempt.attemptID } : {}),
+			};
+		},
+		async callback(signal, explicitAttemptId) {
+			const id = explicitAttemptId ?? attemptId;
+			if (!id) throw new Error("No sign-in is in progress.");
+			const attempt = { integrationID: KILO_INTEGRATION_ID, attemptID: id, ...location };
+			const cancel = () => void server.integration.oauth.cancel(attempt).catch(() => undefined);
+			signal.addEventListener("abort", cancel, { once: true });
+			try {
+				for (;;) {
+					const { data: status } = await server.integration.oauth
+						.status(attempt)
+						.catch((error: unknown) => {
+							// Cancelling removes the attempt, so a poll in flight then fails.
+							signal.throwIfAborted();
+							throw error;
+						});
+					signal.throwIfAborted();
+					if (status.status === "complete") return;
+					if (status.status !== "pending") throw attemptFailure(status);
+					await delay(ATTEMPT_POLL_MS, signal);
+				}
+			} finally {
+				signal.removeEventListener("abort", cancel);
+				if (attemptId === id) attemptId = undefined;
 			}
 		},
-		async cancel(attemptID) {
-			const url = new URL(endpoint(`/provider/${KILO_PROVIDER}/oauth`));
-			url.searchParams.set("attemptID", attemptID);
-			const response = await fetch(url, {
-				method: "DELETE",
-				headers: { Authorization: authorization },
-				signal: AbortSignal.timeout(10_000),
+		async cancel(id) {
+			if (attemptId === id) attemptId = undefined;
+			await server.integration.oauth.cancel({
+				integrationID: KILO_INTEGRATION_ID,
+				attemptID: id,
+				...location,
 			});
-			if (!response.ok) {
-				throw new Error(`Kilo did not cancel the sign-in (HTTP ${response.status}).`);
-			}
 		},
 		async signOut() {
-			const result = await client.auth.remove(
-				{ providerID: KILO_PROVIDER },
-				{ throwOnError: false },
+			const credentials = await server.credential.list();
+			await Promise.all(
+				credentials
+					.filter((credential) => credential.integrationID === KILO_INTEGRATION_ID)
+					.map((credential) => server.credential.remove({ credentialID: credential.id })),
 			);
-			if (result.response?.ok) return;
-			const reason = managedReason(result.error);
-			if (typeof reason === "string") throw new ManagedSignOutFailed(reason);
-			throw result.error ?? new Error("Kilo did not sign out.");
 		},
 		async setOrganization(organizationId) {
-			await client.kilo.organization.set({ organizationId, directory }, options);
+			// Null selects the personal account.
+			await read(() => gateway["organization.set"]({ organizationID: organizationId }, location));
 		},
-		async dispose() {
-			await client.global.dispose();
-		},
+		dispose: () => server.location.reload(),
 	};
 }

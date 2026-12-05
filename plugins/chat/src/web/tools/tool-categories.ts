@@ -15,22 +15,18 @@ import {
 	WrenchIcon,
 } from "lucide-react";
 
+import { SUBAGENT_TOOL } from "../runtime/store/chat-store";
+
 import type { ToolCategory } from "../../contracts";
-import {
-	resolveToolCallStatus,
-	type VisibleInteractionPrompts,
-} from "../interactions/pending-interactions";
+import { getToolFilePath } from "./tool-diff-stats";
 import {
 	basename,
 	getCommandSummary,
 	getPatchInfo,
 	isCancelledToolStatus,
-	isTaskErrorOutput,
-	parseBashResult,
 	resultText,
 	str,
 	truncate,
-	unwrapTaskOutput,
 } from "./tool-ui-shared";
 
 /**
@@ -50,30 +46,23 @@ export type ActivityKind = ToolCategory | "tools" | "thinking" | McpActivityKind
 
 const TOOL_CATEGORY_BY_NAME: Record<string, ToolCategory> = {
 	edit: "editing",
-	apply_patch: "editing",
+	patch: "editing",
 	notebook_edit: "editing",
 	write: "writing",
 	read: "reading",
 	notebook_read: "reading",
 	grep: "searching",
 	glob: "searching",
-	list: "searching",
-	codebase_search: "searching",
 	semantic_search: "searching",
 	webfetch: "web",
 	websearch: "web",
-	bash: "terminal",
-	interactive_terminal: "terminal",
+	shell: "terminal",
 	background_process: "terminal",
 	todowrite: "planning",
-	todoread: "planning",
 	plan_exit: "planning",
 	question: "asking",
-	ask_question: "asking",
-	request_user_input: "asking",
-	requestuserinput: "asking",
 	skill: "skill",
-	task: "subagent",
+	subagent: "subagent",
 	board_read: "subagent",
 	board_post: "subagent",
 };
@@ -96,16 +85,18 @@ export const isAskQuestionTool = (toolName: string): boolean =>
 
 export const isSkillTool = (toolName: string): boolean => getToolCategory(toolName) === "skill";
 
-export const isTaskTool = (toolName: string): boolean => getToolCategory(toolName) === "subagent";
+export const isSubagentCategoryTool = (toolName: string): boolean =>
+	getToolCategory(toolName) === "subagent";
 
-const COMPOSER_PROJECTED_TOOLS = new Set(["todowrite", "todoread"]);
+const COMPOSER_PROJECTED_TOOLS = new Set(["todowrite"]);
 
 /** Tools whose calls surface in the composer task shelf instead of the transcript. */
 export const isComposerProjectedTool = (toolName: string): boolean =>
 	COMPOSER_PROJECTED_TOOLS.has(toolName.toLowerCase());
 
 /** Subagent delegations render in their own transcript group, never inside activity summaries. */
-export const isDelegationTool = (toolName: string): boolean => toolName.toLowerCase() === "task";
+export const isDelegationTool = (toolName: string): boolean =>
+	toolName.toLowerCase() === SUBAGENT_TOOL;
 
 /**
  * OpenCode/Kilo MCP tools are named `{server}_{toolName}`. Built-in tools with
@@ -140,45 +131,6 @@ export const getMcpToolLocalName = (toolName: string): string | undefined => {
 	return toolName.slice(toolName.indexOf("_") + 1);
 };
 
-export type ActivityGroupKey =
-	| `group-${ToolCategory | "tools" | "thinking"}`
-	| `group-mcp-${string}`;
-
-export const getGroupKeyForTool = (toolName: string): ActivityGroupKey => {
-	const category = getToolCategory(toolName);
-	if (category) return `group-${category}`;
-	const mcp = getMcpServerFromToolName(toolName);
-	if (mcp) return `group-mcp-${mcp}`;
-	return "group-tools";
-};
-
-/** Resolve a `group-*` key from GroupedParts back to an {@link ActivityKind}. */
-export const activityKindFromGroupKey = (groupKey: string): ActivityKind | undefined => {
-	if (!groupKey.startsWith("group-")) return undefined;
-	const rest = groupKey.slice("group-".length);
-	if (rest.startsWith("mcp-")) {
-		const serverId = rest.slice("mcp-".length);
-		return serverId ? `mcp:${serverId}` : undefined;
-	}
-	if (
-		rest === "thinking" ||
-		rest === "tools" ||
-		rest === "editing" ||
-		rest === "writing" ||
-		rest === "reading" ||
-		rest === "searching" ||
-		rest === "web" ||
-		rest === "terminal" ||
-		rest === "planning" ||
-		rest === "asking" ||
-		rest === "skill" ||
-		rest === "subagent"
-	) {
-		return rest;
-	}
-	return undefined;
-};
-
 /**
  * Minimal structural view of a message part, so the helpers stay pure and
  * accept the store's `PartState` union without importing it.
@@ -189,49 +141,8 @@ export type ActivityPart = {
 	toolCallId?: string | undefined;
 	args?: unknown;
 	result?: unknown;
+	isError?: boolean | undefined;
 	status?: { type: string } | undefined;
-};
-
-/** Grouping kind for a part; undefined for parts that pass through (hidden data parts). */
-export const getActivityKind = (part: ActivityPart): ActivityKind | undefined => {
-	if (part.type === "reasoning") return "thinking";
-	if (part.type === "tool-call") {
-		if (!part.toolName) return "tools";
-		if (isComposerProjectedTool(part.toolName) || isDelegationTool(part.toolName)) return undefined;
-		const category = getToolCategory(part.toolName);
-		if (category) return category;
-		const mcp = getMcpServerFromToolName(part.toolName);
-		if (mcp) return `mcp:${mcp}`;
-		return "tools";
-	}
-	return undefined;
-};
-
-export const getPartToolCallId = (part: ActivityPart): string | undefined =>
-	typeof part.toolCallId === "string" ? part.toolCallId : undefined;
-
-/** True when any asking part in `indices` matches a pending question tool call. */
-export const indicesHavePendingAsk = (
-	parts: readonly ActivityPart[],
-	indices: readonly number[],
-	pendingCallIds: ReadonlySet<string>,
-): boolean => {
-	if (pendingCallIds.size === 0) return false;
-	for (const index of indices) {
-		const part = parts[index];
-		if (!part || getActivityKind(part) !== "asking") continue;
-		const callId = getPartToolCallId(part);
-		if (callId && pendingCallIds.has(callId)) return true;
-	}
-	return false;
-};
-
-/** Index of the last asking tool part in the message, or -1. */
-export const lastAskingPartIndex = (parts: readonly ActivityPart[]): number => {
-	for (let i = parts.length - 1; i >= 0; i--) {
-		if (getActivityKind(parts[i]!) === "asking") return i;
-	}
-	return -1;
 };
 
 export type ActivitySegment = {
@@ -240,38 +151,6 @@ export type ActivitySegment = {
 	indices: number[];
 	running: boolean;
 	requiresAction: boolean;
-};
-
-/**
- * Run-length encode parts into consecutive same-kind segments. Mirrors the
- * adjacency coalescing of `MessagePrimitive.GroupedParts` (whose groupBy
- * derives from the same `getActivityKind`), so segment boundaries match the
- * rendered subgroup rows one-to-one.
- */
-const buildActivitySegments = (
-	parts: readonly ActivityPart[],
-	indices: readonly number[],
-	interactions?: VisibleInteractionPrompts | null,
-): ActivitySegment[] => {
-	const segments: ActivitySegment[] = [];
-	for (const index of indices) {
-		const part = parts[index];
-		if (!part) continue;
-		const kind = getActivityKind(part);
-		if (!kind) continue;
-		const status = resolveToolCallStatus(part.status, part.toolCallId, interactions ?? null);
-		const running = status?.type === "running";
-		const requiresAction = status?.type === "requires-action";
-		const last = segments[segments.length - 1];
-		if (last && last.kind === kind) {
-			last.indices.push(index);
-			last.running ||= running;
-			last.requiresAction ||= requiresAction;
-		} else {
-			segments.push({ kind, indices: [index], running, requiresAction });
-		}
-	}
-	return segments;
 };
 
 const plural = (n: number, singular: string, pluralForm = `${singular}s`) =>
@@ -485,11 +364,13 @@ const sentenceCaseToolName = (name: string): string => {
 
 /** User-facing tool label: MCP server prefix stripped, then a display name. */
 export const formatToolDisplayName = (toolName: string): string => {
-	const boardLabel = {
+	const ownLabel = {
 		board_read: "Read agent messages",
 		board_post: "Message agents",
+		// Code Mode's script tool; shown only for a script that failed before calling a tool.
+		execute: "Run script",
 	}[toolName.toLowerCase()];
-	if (boardLabel) return boardLabel;
+	if (ownLabel) return ownLabel;
 	const server = getMcpServerFromToolName(toolName);
 	const localName = getMcpToolLocalName(toolName);
 	if (!server || !localName) return toolName;
@@ -512,20 +393,15 @@ const mcpKindMeta = (kind: McpActivityKind): KindMeta => {
 export const getKindMeta = (kind: ActivityKind): KindMeta =>
 	isMcpActivityKind(kind) ? mcpKindMeta(kind) : KIND_META[kind];
 
-const FILE_ARG_KEYS = ["file_path", "filePath", "path", "file"] as const;
-
-/** Files touched by a single tool-call part (multi-file for apply_patch). */
+/** Files touched by a single tool-call part (multi-file for patch). */
 export const getPartFiles = (part: ActivityPart): string[] => {
 	const args = part.args as Record<string, unknown> | undefined;
 	if (!args) return [];
-	if (part.toolName?.toLowerCase() === "apply_patch") {
+	if (part.toolName?.toLowerCase() === "patch") {
 		return getPatchInfo(str(args.patchText)).files;
 	}
-	for (const key of FILE_ARG_KEYS) {
-		const value = str(args[key]);
-		if (value) return [value];
-	}
-	return [];
+	const path = getToolFilePath(args);
+	return path ? [path] : [];
 };
 
 const uniqueFiles = (parts: readonly ActivityPart[], indices: readonly number[]): string[] => {
@@ -570,26 +446,26 @@ const getPartQuestionSummary = (part: ActivityPart): string | undefined => {
 	return questionSummaryFromArgs(part.args);
 };
 
-/** OpenCode/Kilo `skill` tool takes `{ name }`. */
+/** Kilo's `skill` tool takes `{ id }`. */
 const getPartSkillName = (part: ActivityPart): string | undefined => {
 	if (part.type !== "tool-call" || !part.toolName || !isSkillTool(part.toolName)) {
 		return undefined;
 	}
 	if (!part.args || typeof part.args !== "object") return undefined;
-	const name = str((part.args as Record<string, unknown>).name);
-	return name ? truncate(name, 48) : undefined;
+	const id = str((part.args as Record<string, unknown>).id);
+	return id ? truncate(id, 48) : undefined;
 };
 
-/** OpenCode/Kilo `task` tool takes `{ description, prompt, subagent_type }`. */
+/** Kilo's `subagent` tool takes `{ agent, description, prompt }`. */
 const getPartTaskDescription = (part: ActivityPart): string | undefined => {
-	if (part.type !== "tool-call" || !part.toolName || !isTaskTool(part.toolName)) {
+	if (part.type !== "tool-call" || !part.toolName || !isSubagentCategoryTool(part.toolName)) {
 		return undefined;
 	}
 	if (!part.args || typeof part.args !== "object") return undefined;
 	const record = part.args as Record<string, unknown>;
 	const description = str(record.description).replace(/\s+/g, " ").trim();
 	if (description) return truncate(description, 72);
-	const agent = str(record.subagent_type).trim();
+	const agent = str(record.agent).trim();
 	return agent ? truncate(agent, 48) : undefined;
 };
 
@@ -658,27 +534,16 @@ export const getSegmentStats = (
 
 /**
  * True when a solo tool row hides itself (SoloAwareExpandableRow's
- * hideSoloWithoutDetail): a quiet successful command or a task without output
- * renders nothing under the subgroup header, so the header must stay
- * label-only — a disclosure would reveal an empty body. Mirrors the row
- * components' null conditions.
+ * hideSoloWithoutDetail): a quiet successful command renders nothing under
+ * the subgroup header, so the header must stay label-only — a disclosure
+ * would reveal an empty body. Mirrors the shell row's null condition: a
+ * failed command's result carries Kilo's exit-code notice, so it never
+ * reads as quiet.
  */
 export const soloRowHidesItself = (kind: ActivityKind, part: ActivityPart | undefined): boolean => {
-	if (!part) return false;
-	if (kind === "terminal") {
-		if (isCancelledToolStatus(part.status)) return false;
-		const running = part.status?.type === "running" || part.status?.type === "requires-action";
-		const parsed = parseBashResult(part.result);
-		if (!running && (parsed.exitCode ?? 0) !== 0) return false;
-		return !(parsed.stdout || parsed.stderr);
-	}
-	if (kind === "subagent") {
-		const raw = resultText(part.result);
-		if (isTaskErrorOutput(raw)) return false;
-		const running = part.status?.type === "running" || part.status?.type === "requires-action";
-		return !(!running && unwrapTaskOutput(raw).length > 0);
-	}
-	return false;
+	if (!part || kind !== "terminal") return false;
+	if (isCancelledToolStatus(part.status) || part.isError) return false;
+	return resultText(part.result).length === 0;
 };
 
 export type ActivityIconItem = {
@@ -692,43 +557,4 @@ export type ActivityIconItem = {
 	colored?: boolean | undefined;
 	/** Orbiting loading ring around the circle while its group streams. */
 	loading?: boolean | undefined;
-};
-
-export type ActivitySummary = {
-	segments: ActivitySegment[];
-	toolCount: number;
-	requiresAction: boolean;
-	label: string;
-	iconItems: ActivityIconItem[];
-};
-
-export const summarizeActivity = (
-	parts: readonly ActivityPart[],
-	indices: readonly number[],
-	interactions?: VisibleInteractionPrompts | null,
-): ActivitySummary => {
-	const segments = buildActivitySegments(parts, indices, interactions);
-	const toolCount = segments.reduce(
-		(n, segment) => (segment.kind === "thinking" ? n : n + segment.indices.length),
-		0,
-	);
-	const requiresAction = segments.some((segment) => segment.requiresAction);
-
-	return {
-		segments,
-		toolCount,
-		requiresAction,
-		label: `${plural(toolCount, "tool")} used`,
-		// One circle per subgroup run, in order of appearance — a kind that
-		// recurs later in the turn (thinking → editing → thinking) gets a
-		// circle per run.
-		iconItems: segments.map((segment) => {
-			const meta = getKindMeta(segment.kind);
-			return {
-				icon: meta.icon,
-				label: meta.label,
-				className: meta.circleClassName,
-			};
-		}),
-	};
 };

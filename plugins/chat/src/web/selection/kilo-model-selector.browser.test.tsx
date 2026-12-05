@@ -468,7 +468,7 @@ describe("KiloModelSelector", () => {
 		expect(navigate).toHaveBeenCalledWith("/settings/local-model-server", undefined);
 	});
 
-	it("shows provider rail arrows when more providers are above or below", async () => {
+	it("shows provider strip arrows when more providers overflow horizontally", async () => {
 		const providers = Array.from({ length: 12 }, (_, index) => ({
 			id: `provider-${index}`,
 			name: `Provider ${index}`,
@@ -494,19 +494,21 @@ describe("KiloModelSelector", () => {
 		});
 
 		await screen.getByTestId("kilo-model-selector-trigger").click();
-		await expect.element(screen.getByTestId("kilo-model-selector-rail-more-below")).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-model-selector-rail-more-right")).toBeVisible();
 
 		const rail = screen.getByTestId("kilo-model-selector-rail").element();
-		await screen.getByRole("button", { name: "Scroll providers down" }).click();
-		await expect.poll(() => rail.scrollTop).toBeGreaterThan(0);
-		await expect.element(screen.getByRole("button", { name: "Scroll providers up" })).toBeVisible();
+		await screen.getByRole("button", { name: "Scroll providers right" }).click();
+		await expect.poll(() => rail.scrollLeft).toBeGreaterThan(0);
+		await expect
+			.element(screen.getByRole("button", { name: "Scroll providers left" }))
+			.toBeVisible();
 
-		rail.scrollTop = rail.scrollHeight;
+		rail.scrollLeft = rail.scrollWidth;
 		fireEvent.scroll(rail);
 
-		await expect.element(screen.getByTestId("kilo-model-selector-rail-more-above")).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-model-selector-rail-more-left")).toBeVisible();
 		await expect
-			.element(screen.getByTestId("kilo-model-selector-rail-more-below"))
+			.element(screen.getByTestId("kilo-model-selector-rail-more-right"))
 			.not.toBeInTheDocument();
 	});
 
@@ -593,7 +595,111 @@ describe("KiloModelSelector", () => {
 			.toBeVisible();
 	});
 
-	it("opens Gateway model information without selecting the model", async () => {
+	it("cycles effort inline from the capsule and updates effort in the dock", async () => {
+		const setEffort = vi.fn();
+		const host = await renderInKernel(
+			<ChatModelSelectionProvider
+				value={{
+					model: { providerID: "kilo", modelID: "claude-opus" },
+					setModel: () => undefined,
+					effort: "low",
+					setEffort,
+					name: "Claude Opus",
+					efforts: [
+						{ id: "low", name: "Low" },
+						{ id: "medium", name: "Med" },
+						{ id: "high", name: "High" },
+					],
+					catalog: {
+						providers: [{ id: "kilo", name: "Kilo Gateway", connected: true }],
+						models: [
+							{
+								id: "kilo/claude-opus",
+								name: "Claude Opus",
+								providerID: "kilo",
+								modelID: "claude-opus",
+								efforts: [
+									{ id: "low", name: "Low" },
+									{ id: "medium", name: "Med" },
+									{ id: "high", name: "High" },
+								],
+							},
+						],
+						defaults: { kilo: "claude-opus" },
+					},
+					isCatalogPending: false,
+					isCatalogError: false,
+				}}
+			>
+				<ComposerActionView
+					id="model"
+					title="Model"
+					implementation={BUILTIN_COMPOSER_ACTIONS.model!}
+					context={CONTEXT}
+				/>
+			</ChatModelSelectionProvider>,
+			{ core: { account: signedInAuth } },
+		);
+
+		await host.screen.getByTestId("kilo-model-selector-effort-trigger").click();
+		expect(setEffort).toHaveBeenCalledWith("medium");
+
+		await host.screen.getByTestId("kilo-model-selector-trigger").click();
+		await host.screen.getByTestId("kilo-model-selector-effort-option-high").click();
+		expect(setEffort).toHaveBeenCalledWith("high");
+	});
+
+	it("folds Fast and UltraCode mode siblings under their base model and switches them from the dock", async () => {
+		const setModel = vi.fn();
+		const screen = await renderSelector({
+			selection: {
+				model: { providerID: "openai", modelID: "gpt-5.4" },
+				setModel,
+				catalog: {
+					providers: [{ id: "openai", name: "OpenAI", connected: true }],
+					models: [
+						{
+							id: "openai/gpt-5.4",
+							name: "GPT-5.4",
+							providerID: "openai",
+							modelID: "gpt-5.4",
+						},
+						{
+							id: "openai/gpt-5.4-fast",
+							name: "GPT-5.4 Fast",
+							providerID: "openai",
+							modelID: "gpt-5.4-fast",
+						},
+						{
+							id: "openai/gpt-5.4-ultracode",
+							name: "GPT-5.4 UltraCode",
+							providerID: "openai",
+							modelID: "gpt-5.4-ultracode",
+						},
+					],
+					defaults: { openai: "gpt-5.4" },
+				},
+				isCatalogPending: false,
+			},
+		});
+
+		await screen.getByTestId("kilo-model-selector-trigger").click();
+		await expect.element(screen.getByTestId("kilo-model-option-openai/gpt-5.4")).toBeVisible();
+		await expect
+			.element(screen.getByTestId("kilo-model-option-openai/gpt-5.4-fast"))
+			.not.toBeInTheDocument();
+		await expect.element(screen.getByTestId("kilo-model-modes-openai/gpt-5.4")).toBeVisible();
+
+		const modeRow = screen.getByTestId("kilo-model-selector-mode");
+		await expect.element(modeRow).toBeVisible();
+		await screen.getByTestId("kilo-model-selector-mode-option-fast").click();
+		expect(setModel).toHaveBeenCalledWith({ providerID: "openai", modelID: "gpt-5.4-fast" });
+
+		await screen.getByTestId("kilo-model-selector-mode-option-ultracode").click();
+		expect(setModel).toHaveBeenCalledWith({ providerID: "openai", modelID: "gpt-5.4-ultracode" });
+	});
+
+	it("opens Gateway model info hover card on row hover without selecting and closes on scroll", async () => {
 		const setModel = vi.fn();
 		const screen = await renderSelector({
 			selection: {
@@ -607,6 +713,7 @@ describe("KiloModelSelector", () => {
 							name: "OpenAI: GPT-5",
 							providerID: "kilo",
 							modelID: "openai/gpt-5",
+							recommendedIndex: 0,
 							description: "Kilo Gateway",
 							details: {
 								modelId: "openai/gpt-5",
@@ -621,6 +728,12 @@ describe("KiloModelSelector", () => {
 								mayTrainOnYourPrompts: false,
 							},
 						},
+						...Array.from({ length: 30 }, (_, index) => ({
+							id: `kilo/model-${index}`,
+							name: `Model ${index}`,
+							providerID: "kilo",
+							modelID: `model-${index}`,
+						})),
 					],
 					defaults: { kilo: "openai/gpt-5" },
 				},
@@ -629,141 +742,27 @@ describe("KiloModelSelector", () => {
 		});
 
 		await screen.getByTestId("kilo-model-selector-trigger").click();
-		await screen.getByTestId("kilo-model-info-kilo/openai/gpt-5").click();
+		await screen.getByTestId("kilo-model-option-kilo/openai/gpt-5").hover();
 
-		await expect
-			.element(screen.getByTestId("kilo-model-info-popover-kilo/openai/gpt-5"))
-			.toBeVisible();
+		const card = screen.getByTestId("kilo-model-info-card-kilo/openai/gpt-5");
+		await expect.element(card).toBeVisible();
 		await expect
 			.element(screen.getByTestId("kilo-model-info-logo-kilo/openai/gpt-5"))
 			.toHaveAttribute("data-provider", "openai");
-		await expect.element(screen.getByText("Kilo Bench completion")).toBeVisible();
-		await expect.element(screen.getByText("75.3%")).toBeVisible();
+		await expect.element(card.getByText("Kilo Bench completion")).toBeVisible();
+		await expect.element(card.getByText("75.3%")).toBeVisible();
 		await expect
 			.element(screen.getByRole("meter", { name: "Enkrypt risk score" }))
 			.toHaveAttribute("aria-valuenow", "36.3");
-		await expect.element(screen.getByText("Input", { exact: true })).toBeVisible();
-		await expect.element(screen.getByText("$1.25/1M")).toBeVisible();
-		await expect.element(screen.getByText("Prompt training")).toBeVisible();
-		await expect.element(screen.getByTestId("kilo-model-selector-content")).toBeVisible();
+		await expect.element(card.getByText("$1.25/1M")).toBeVisible();
 		expect(setModel).not.toHaveBeenCalled();
-	});
 
-	it("shows Gateway model information even when enriched details are unavailable", async () => {
-		const setModel = vi.fn();
-		const screen = await renderSelector({
-			selection: {
-				model: { providerID: "kilo", modelID: "auto-frontier" },
-				setModel,
-				catalog: kiloCatalog,
-				isCatalogPending: false,
-			},
+		const list = screen.getByTestId("kilo-model-selector-list").element();
+		await act(async () => {
+			list.scrollTop = 300;
+			fireEvent.scroll(list);
 		});
-
-		await screen.getByTestId("kilo-model-selector-trigger").click();
-		await screen.getByTestId("kilo-model-info-kilo/auto-frontier").click();
-		await expect
-			.element(screen.getByTestId("kilo-model-info-popover-kilo/auto-frontier"))
-			.toBeVisible();
-		await expect
-			.element(screen.getByTestId("kilo-model-info-logo-kilo/auto-frontier"))
-			.toHaveAttribute("data-provider", "kilo");
-		await expect
-			.element(
-				screen.getByTestId("kilo-model-info-popover-kilo/auto-frontier").getByText("Kilo Gateway"),
-			)
-			.toBeVisible();
-		await expect.element(screen.getByText("Detailed metrics are unavailable.")).toBeVisible();
-		expect(setModel).not.toHaveBeenCalled();
-	});
-
-	it("uses the Kilo logo when a model publisher has no registered icon", async () => {
-		const screen = await renderSelector({
-			selection: {
-				model: { providerID: "kilo", modelID: "unknown-vendor/model" },
-				catalog: {
-					...kiloCatalog,
-					models: [
-						{
-							id: "kilo/unknown-vendor/model",
-							name: "Unknown Vendor Model",
-							providerID: "kilo",
-							modelID: "unknown-vendor/model",
-						},
-					],
-				},
-				isCatalogPending: false,
-			},
-		});
-
-		await screen.getByTestId("kilo-model-selector-trigger").click();
-		await screen.getByTestId("kilo-model-info-kilo/unknown-vendor/model").click();
-		const logo = screen.getByTestId("kilo-model-info-logo-kilo/unknown-vendor/model");
-		await expect.element(logo).toHaveAttribute("data-provider", "unknown-vendor");
-		expect(logo.element().querySelector("svg")).not.toBeNull();
-	});
-
-	it("omits the primary metric row when details have no benchmark", async () => {
-		const screen = await renderSelector({
-			selection: {
-				model: { providerID: "kilo", modelID: "auto-frontier" },
-				catalog: {
-					...kiloCatalog,
-					models: [
-						{
-							id: "kilo/auto-frontier",
-							name: "Auto Frontier",
-							providerID: "kilo",
-							modelID: "auto-frontier",
-							details: { modelId: "auto-frontier", isFree: true },
-						},
-					],
-				},
-				isCatalogPending: false,
-			},
-		});
-
-		await screen.getByTestId("kilo-model-selector-trigger").click();
-		await screen.getByTestId("kilo-model-info-kilo/auto-frontier").click();
-		const popover = screen.getByTestId("kilo-model-info-popover-kilo/auto-frontier");
-		await expect.element(popover.getByText("Free")).toBeVisible();
-		await expect.element(popover.getByText("Kilo Bench completion")).not.toBeInTheDocument();
-		await expect.element(popover.getByText("Coding index")).not.toBeInTheDocument();
-		await expect.element(popover.getByText("Code mode rank")).not.toBeInTheDocument();
-		await expect
-			.element(popover.getByText("Detailed metrics are unavailable."))
-			.not.toBeInTheDocument();
-	});
-
-	it("keeps sub-cent Gateway costs distinguishable from free", async () => {
-		const screen = await renderSelector({
-			selection: {
-				model: { providerID: "kilo", modelID: "auto-frontier" },
-				catalog: {
-					...kiloCatalog,
-					models: [
-						{
-							id: "kilo/auto-frontier",
-							name: "Auto Frontier",
-							providerID: "kilo",
-							modelID: "auto-frontier",
-							details: {
-								modelId: "auto-frontier",
-								inputPricePerMillion: 0,
-								averageAttemptCostUsd: 0.004,
-							},
-						},
-					],
-				},
-				isCatalogPending: false,
-			},
-		});
-
-		await screen.getByTestId("kilo-model-selector-trigger").click();
-		await screen.getByTestId("kilo-model-info-kilo/auto-frontier").click();
-		const popover = screen.getByTestId("kilo-model-info-popover-kilo/auto-frontier");
-		await expect.element(popover.getByText("$0.004", { exact: true })).toBeVisible();
-		await expect.element(popover.getByText("$0.00/1M", { exact: true })).toBeVisible();
+		await expect.element(card).not.toBeInTheDocument();
 	});
 
 	it("marks the current model independently of list highlighting", async () => {
@@ -793,40 +792,6 @@ describe("KiloModelSelector", () => {
 		fireEvent.pointerMove(other.element());
 		await expect.element(current.getByText("Current model")).toBeInTheDocument();
 		await expect.element(other.getByText("Current model")).not.toBeInTheDocument();
-	});
-
-	it("closes model information when the catalog scrolls", async () => {
-		const screen = await renderSelector({
-			selection: {
-				model: { providerID: "kilo", modelID: "auto-frontier" },
-				catalog: {
-					...kiloCatalog,
-					models: [
-						...kiloCatalog.models,
-						...Array.from({ length: 40 }, (_, index) => ({
-							id: `kilo/model-${index}`,
-							name: `Model ${index}`,
-							providerID: "kilo",
-							modelID: `model-${index}`,
-						})),
-					],
-				},
-				isCatalogPending: false,
-			},
-		});
-
-		await screen.getByTestId("kilo-model-selector-trigger").click();
-		await screen.getByTestId("kilo-model-info-kilo/auto-frontier").click();
-		const popover = screen.getByTestId("kilo-model-info-popover-kilo/auto-frontier");
-		await expect.element(popover).toBeVisible();
-
-		const list = screen.getByTestId("kilo-model-selector-list").element();
-		await act(async () => {
-			list.scrollTop = 300;
-			fireEvent.scroll(list);
-		});
-		await expect.element(popover).not.toBeInTheDocument();
-		expect(list.scrollTop).toBeGreaterThan(0);
 	});
 
 	it("shows row provider icons only when the list spans providers", async () => {

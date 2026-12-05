@@ -41,11 +41,15 @@ export function usePrefetchWorkSession() {
 		}
 	};
 
-	// Stable: SessionList's row chrome is cached on these two.
+	// Stable: SessionList's row chrome is cached on these callbacks.
 	const intend = useStableCallback((workSessionId: string) => {
 		clearTimeout(timer.current);
 		timer.current = setTimeout(() => prefetch(workSessionId), PREFETCH_HOVER_DELAY_MS);
 	});
+	const now = useStableCallback((workSessionId: string) => {
+		clearTimeout(timer.current);
+		prefetch(workSessionId);
+	});
 	const cancel = useStableCallback(() => clearTimeout(timer.current));
-	return { intend, cancel };
+	return { intend, now, cancel };
 }

@@ -57,15 +57,16 @@ export class ChatComposerPage {
 	// so it is targeted by its one stable attribute, deliberately unfiltered
 	// by visibility.
 	private readonly hiddenFileInput = () => getLocator('input[type="file"]', { onlyVisible: false });
-	// Scoped to `.aui-composer-attachments` so these see only unsent composer
-	// attachments, never a sent message's (`.aui-user-message-attachments-end`).
-	// Specs attach one file per send, so strict mode throws if a future scenario
-	// attaches more without disambiguating.
+	// Scoped to the composer's attachment row so these see only unsent composer
+	// attachments, never a sent message's. Specs attach one file per send, so
+	// strict mode throws if a future scenario attaches more without
+	// disambiguating.
 	private readonly attachmentRoots = () =>
-		this.composerRoot().locator(".aui-composer-attachments .aui-attachment-root");
-	// `AttachmentPrimitive.Root` renders the tile and its Remove button as
-	// siblings, so both are addressed via the shared root.
-	private readonly attachmentTile = () => this.attachmentRoots().locator(".aui-attachment-tile");
+		this.composerRoot().locator('[data-slot="composer-attachments"] [data-slot="attachment"]');
+	// An attachment renders its tile and its Remove button as siblings, so both
+	// are addressed via the shared root.
+	private readonly attachmentTile = () =>
+		this.attachmentRoots().getByTestId("chat-attachment-tile");
 	// The Remove button's accessible name comes from TooltipIconButton's
 	// sr-only span ("Remove file"), not an aria-label attribute.
 	private readonly attachmentRemoveButton = () =>
@@ -226,11 +227,9 @@ export class ChatComposerPage {
 		await expectElementToBeVisible(this.chatMessageError(), {
 			message: "The failed first prompt should show the chat error banner",
 		});
-		await expectElementToContainText(
-			this.chatMessageError().locator(".aui-message-error-message"),
-			expectedMessage,
-			{ message: `The chat error should explain "${expectedMessage}"` },
-		);
+		await expectElementToContainText(this.chatMessageError(), expectedMessage, {
+			message: `The chat error should explain "${expectedMessage}"`,
+		});
 	}
 
 	async verifySendDisabled(): Promise<void> {
@@ -278,9 +277,9 @@ export class ChatComposerPage {
 		);
 	}
 
-	/** The stub's reply rendered on the assistant message — the send reached the model and the reply round-tripped into the thread. */
+	/** The stub's reply rendered on an assistant row — the send reached the model and the reply round-tripped into the thread. */
 	async verifyAssistantReplyVisible(replyText: string): Promise<void> {
-		await expectElementToContainText(this.assistantMessage(), replyText, {
+		await expectElementToBeVisible(this.assistantMessage().filter({ hasText: replyText }).first(), {
 			message: `Assistant message should contain the stub's reply "${replyText}"`,
 			timeout: ASSISTANT_REPLY_TIMEOUT_MS,
 		});

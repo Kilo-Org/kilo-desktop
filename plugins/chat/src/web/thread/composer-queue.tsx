@@ -1,6 +1,3 @@
-import { QueueItemByIndexProvider } from "@assistant-ui/core/react";
-import { QueueItemPrimitive, type QueueItemState, useAuiState } from "@assistant-ui/react";
-import type { OpenCodeMessageQueueControls } from "@assistant-ui/react-opencode";
 import {
 	CornerDownLeftIcon,
 	FileTextIcon,
@@ -19,8 +16,13 @@ import { Textarea } from "@kilo-desktop/ui/components/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
+import type { PromptQueueItem } from "../../contracts";
 import { useSendModifierLabel, useSendMode } from "../composer/send-key";
-import { useMessageQueueControls } from "../runtime/use-message-queue-controls";
+import {
+	usePromptQueueView,
+	type PromptQueueState,
+	type PromptQueueView,
+} from "../runtime/prompt-queue-view";
 import {
 	COMPOSER_SHELF_LIST_CLASS,
 	COMPOSER_SHELF_ROW_CLASS,
@@ -29,14 +31,7 @@ import {
 } from "./composer-shelf";
 import { TooltipIconButton } from "./tooltip-icon-button";
 
-type QueueItemAttachmentPreview = {
-	readonly name: string;
-	readonly src?: string;
-};
-
-type QueueItemWithAttachmentPreview = QueueItemState & {
-	readonly attachmentPreview?: QueueItemAttachmentPreview;
-};
+type QueueItemAttachmentPreview = NonNullable<PromptQueueItem["attachmentPreview"]>;
 
 const ROW_ACTION_REVEAL_CLASS =
 	"opacity-65 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100";
@@ -94,8 +89,8 @@ const QueuePromptText: FC<{ text: string }> = ({ text }) => {
 	);
 };
 
-const QueuePauseButton: FC<{ controls: OpenCodeMessageQueueControls }> = ({ controls }) => {
-	const label = controls.paused ? "Resume queue" : "Pause queue";
+const QueuePauseButton: FC<{ view: PromptQueueView; paused: boolean }> = ({ view, paused }) => {
+	const label = paused ? "Resume queue" : "Pause queue";
 	return (
 		<TooltipIconButton
 			tooltip={label}
@@ -105,10 +100,10 @@ const QueuePauseButton: FC<{ controls: OpenCodeMessageQueueControls }> = ({ cont
 			size="icon-xs"
 			className="text-muted-foreground hover:text-foreground size-6"
 			aria-label={label}
-			onClick={controls.paused ? controls.resume : controls.pause}
+			onClick={paused ? view.resume : view.pause}
 			data-qa-id="kilo-composer-queue-pause"
 		>
-			{controls.paused ? <PlayIcon className="size-3" /> : <PauseIcon className="size-3" />}
+			{paused ? <PlayIcon className="size-3" /> : <PauseIcon className="size-3" />}
 		</TooltipIconButton>
 	);
 };
@@ -131,20 +126,32 @@ function moveId(ids: readonly string[], id: string, delta: number): string[] | u
 	return next;
 }
 
+/**
+ * The chat's queued prompts above the composer (the AI Elements "Queue"
+ * pattern), over the pane's prompt queue view: Send now, edit, delete,
+ * pause, and drag or arrow-key reordering.
+ */
 export const ComposerQueue: FC<{ steerOnEnter: boolean }> = ({ steerOnEnter }) => {
-	const items = useAuiState((s) => s.composer.queue);
-	const controls = useMessageQueueControls();
+	const { view, state } = usePromptQueueView();
+	if (!view || state.items.length === 0) return null;
+	return <QueueShelf view={view} state={state} steerOnEnter={steerOnEnter} />;
+};
+
+const QueueShelf: FC<{ view: PromptQueueView; state: PromptQueueState; steerOnEnter: boolean }> = ({
+	view,
+	state,
+	steerOnEnter,
+}) => {
+	const { items } = state;
 	const [collapsed, setCollapsed] = useState(false);
 	const [dragOrder, setDragOrder] = useState<readonly string[] | null>(null);
 	const [announcement, setAnnouncement] = useState("");
 	const dragOrderRef = useRef<readonly string[] | null>(null);
 	const reducedMotion = useReducedMotion();
 
-	if (items.length === 0) return null;
-
 	const liveIds = items.map((item) => item.id);
 	const order = dragOrder ? reconcileOrder(dragOrder, liveIds) : liveIds;
-	const canReorder = controls !== undefined && items.length > 1 && !controls.editingId;
+	const canReorder = items.length > 1 && !state.editingId;
 
 	const updateDragOrder = (next: readonly string[]) => {
 		dragOrderRef.current = next;
@@ -155,13 +162,13 @@ export const ComposerQueue: FC<{ steerOnEnter: boolean }> = ({ steerOnEnter }) =
 		const finalOrder = dragOrderRef.current;
 		dragOrderRef.current = null;
 		setDragOrder(null);
-		if (finalOrder) controls?.reorder(reconcileOrder(finalOrder, liveIds));
+		if (finalOrder) view.reorder(reconcileOrder(finalOrder, liveIds));
 	};
 
 	const moveByKeyboard = (id: string, delta: number) => {
 		const next = moveId(liveIds, id, delta);
-		if (!next || !controls) return;
-		controls.reorder(next);
+		if (!next) return;
+		view.reorder(next);
 		setAnnouncement(`Moved to position ${next.indexOf(id) + 1} of ${next.length}`);
 	};
 
@@ -170,19 +177,19 @@ export const ComposerQueue: FC<{ steerOnEnter: boolean }> = ({ steerOnEnter }) =
 		const item = items[index];
 		if (!item) return null;
 		return (
-			<QueueItemByIndexProvider key={id} index={index}>
-				<QueueItemRow
-					queueItem={item}
-					isFirst={index === 0}
-					showEnterHint={steerOnEnter}
-					controls={controls}
-					canReorder={canReorder}
-					reducedMotion={reducedMotion ?? false}
-					onDragStart={() => updateDragOrder(liveIds)}
-					onDragEnd={commitDrag}
-					onMove={(delta) => moveByKeyboard(id, delta)}
-				/>
-			</QueueItemByIndexProvider>
+			<QueueItemRow
+				key={id}
+				queueItem={item}
+				isFirst={index === 0}
+				showEnterHint={steerOnEnter}
+				view={view}
+				editing={state.editingId === id}
+				canReorder={canReorder}
+				reducedMotion={reducedMotion ?? false}
+				onDragStart={() => updateDragOrder(liveIds)}
+				onDragEnd={commitDrag}
+				onMove={(delta) => moveByKeyboard(id, delta)}
+			/>
 		);
 	});
 
@@ -196,12 +203,12 @@ export const ComposerQueue: FC<{ steerOnEnter: boolean }> = ({ steerOnEnter }) =
 				aria-controls="kilo-composer-queue-items"
 				onClick={() => setCollapsed((value) => !value)}
 				data-qa-id="kilo-composer-queue-toggle"
-				{...(controls ? { actions: <QueuePauseButton controls={controls} /> } : {})}
+				actions={<QueuePauseButton view={view} paused={state.paused} />}
 			>
 				<span>
 					{items.length} queued
-					{controls?.paused ? <span data-qa-id="kilo-composer-queue-paused"> · Paused</span> : null}
-					{controls?.editingId ? (
+					{state.paused ? <span data-qa-id="kilo-composer-queue-paused"> · Paused</span> : null}
+					{state.editingId ? (
 						<span data-qa-id="kilo-composer-queue-editing"> · Editing</span>
 					) : null}
 				</span>
@@ -240,10 +247,11 @@ function SendKeyHint() {
 }
 
 type QueueItemRowProps = {
-	queueItem: QueueItemState;
+	queueItem: PromptQueueItem;
 	isFirst: boolean;
 	showEnterHint: boolean;
-	controls: OpenCodeMessageQueueControls | undefined;
+	view: PromptQueueView;
+	editing: boolean;
 	canReorder: boolean;
 	reducedMotion: boolean;
 	onDragStart: () => void;
@@ -255,7 +263,8 @@ const QueueItemRow: FC<QueueItemRowProps> = ({
 	queueItem,
 	isFirst,
 	showEnterHint,
-	controls,
+	view,
+	editing: isEditing,
 	canReorder,
 	reducedMotion,
 	onDragStart,
@@ -264,12 +273,11 @@ const QueueItemRow: FC<QueueItemRowProps> = ({
 }) => {
 	const dragControls = useDragControls();
 	const [dragging, setDragging] = useState(false);
-	const isEditing = controls?.editingId === queueItem.id;
 	// A remounted row (shelf re-expanded, chat revisited) resumes the open draft.
-	const [draft, setDraft] = useState(() => (isEditing ? (controls?.getEditDraft() ?? "") : ""));
+	const [draft, setDraft] = useState(() => (isEditing ? (view.getEditDraft() ?? "") : ""));
 	const editButtonRef = useRef<HTMLButtonElement>(null);
 	const restoreEditFocus = useRef(false);
-	const attachmentPreview = (queueItem as QueueItemWithAttachmentPreview).attachmentPreview;
+	const { attachmentPreview } = queueItem;
 
 	useEffect(() => {
 		if (isEditing || !restoreEditFocus.current) return;
@@ -278,19 +286,18 @@ const QueueItemRow: FC<QueueItemRowProps> = ({
 	}, [isEditing]);
 
 	const beginEdit = () => {
-		const text = controls?.beginEdit(queueItem.id);
+		const text = view.beginEdit(queueItem.id);
 		if (text !== undefined) setDraft(text);
 	};
 
 	const updateDraft = (text: string) => {
 		setDraft(text);
-		controls?.setEditDraft(text);
+		view.setEditDraft(text);
 	};
 
 	const finishEdit = (commit: boolean) => {
-		if (!controls) return;
-		if (commit && !controls.commitEdit(queueItem.id, draft)) return;
-		if (!commit) controls.cancelEdit();
+		if (commit && !view.commitEdit(queueItem.id, draft)) return;
+		if (!commit) view.cancelEdit();
 		restoreEditFocus.current = true;
 	};
 
@@ -372,61 +379,53 @@ const QueueItemRow: FC<QueueItemRowProps> = ({
 						<QueuePromptText text={queueItem.prompt} />
 					</ItemContent>
 					<ItemActions className="gap-1.5">
-						<QueueItemPrimitive.Steer
-							render={
-								<Button
-									type="button"
-									size="xs"
-									variant="ghost"
-									className={cn(
-										"text-muted-foreground hover:text-foreground text-[11px]",
-										ROW_ACTION_REVEAL_CLASS,
-									)}
-									data-qa-id="kilo-composer-queue-send-now"
-								/>
-							}
+						<Button
+							type="button"
+							size="xs"
+							variant="ghost"
+							className={cn(
+								"text-muted-foreground hover:text-foreground text-[11px]",
+								ROW_ACTION_REVEAL_CLASS,
+							)}
+							onClick={() => view.sendNow(queueItem.id)}
+							data-qa-id="kilo-composer-queue-send-now"
 						>
 							{showEnterHint && isFirst ? <SendKeyHint /> : null}
 							Send now
-						</QueueItemPrimitive.Steer>
-						{controls ? (
-							<TooltipIconButton
-								ref={editButtonRef}
-								tooltip="Edit queued message"
-								side="bottom"
-								type="button"
-								variant="ghost"
-								size="icon-xs"
-								className={cn(
-									"text-muted-foreground hover:text-foreground size-6",
-									ROW_ACTION_REVEAL_CLASS,
-								)}
-								aria-label="Edit queued message"
-								onClick={beginEdit}
-								data-qa-id="kilo-composer-queue-edit"
-							>
-								<PencilIcon className="size-3" />
-							</TooltipIconButton>
-						) : null}
-						<QueueItemPrimitive.Remove
-							render={
-								<TooltipIconButton
-									tooltip="Delete queued message"
-									side="bottom"
-									type="button"
-									variant="ghost"
-									size="icon-xs"
-									className={cn(
-										"text-muted-foreground hover:text-destructive size-6",
-										ROW_ACTION_REVEAL_CLASS,
-									)}
-									aria-label="Delete queued message"
-									data-qa-id="kilo-composer-queue-delete"
-								/>
-							}
+						</Button>
+						<TooltipIconButton
+							ref={editButtonRef}
+							tooltip="Edit queued message"
+							side="bottom"
+							type="button"
+							variant="ghost"
+							size="icon-xs"
+							className={cn(
+								"text-muted-foreground hover:text-foreground size-6",
+								ROW_ACTION_REVEAL_CLASS,
+							)}
+							aria-label="Edit queued message"
+							onClick={beginEdit}
+							data-qa-id="kilo-composer-queue-edit"
+						>
+							<PencilIcon className="size-3" />
+						</TooltipIconButton>
+						<TooltipIconButton
+							tooltip="Delete queued message"
+							side="bottom"
+							type="button"
+							variant="ghost"
+							size="icon-xs"
+							className={cn(
+								"text-muted-foreground hover:text-destructive size-6",
+								ROW_ACTION_REVEAL_CLASS,
+							)}
+							aria-label="Delete queued message"
+							onClick={() => view.remove(queueItem.id)}
+							data-qa-id="kilo-composer-queue-delete"
 						>
 							<Trash2Icon className="size-3" />
-						</QueueItemPrimitive.Remove>
+						</TooltipIconButton>
 					</ItemActions>
 				</>
 			)}

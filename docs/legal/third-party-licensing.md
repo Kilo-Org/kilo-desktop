@@ -56,6 +56,11 @@ No copyleft license. Nine packages publish no license file (`@kilocode/sdk`,
 `react-remove-scroll-bar`, `toggle-selection`, `use-composed-ref`); their entries
 give the declared license and the source URL.
 
+Since this audit, Desktop moved to the Kilo v2 server: `@kilocode/sdk` no
+longer ships, and the renderer bundles `@kilocode/client` and
+`@kilocode/schema` instead (MIT, each with its `LICENSE` file). Recount when the
+audit is next refreshed.
+
 ### Fonts
 
 The renderer self-hosts three typefaces. `apps/web/src/globals.css` imports them,
@@ -89,8 +94,8 @@ findings were reviewed and accepted, because none of the material ships:
 All ported code found is MIT, BSD-3-Clause or Apache-2.0 and is now credited:
 dugite and GitHub Desktop (`packages/git-client`, kilo.git, kilo.work-sessions),
 Visual Studio Code (kilo.git, kilo.work-sessions), Kilo Code (kilo.git, kilo.core,
-kilo.chat, kilo.marketplace), Pierre diffshub (kilo.git), assistant-ui
-(kilo.chat), nteract (kilo.notebook), shadcn/ui (`packages/ui`) and t3code.
+kilo.chat, kilo.marketplace), Pierre diffshub (kilo.git), nteract (kilo.notebook), shadcn/ui
+(`packages/ui`) and t3code.
 
 **t3code.** More than the editor icons was copied. A line, token and prose
 comparison against t3code's history found verbatim or near-verbatim code in the

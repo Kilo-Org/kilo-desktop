@@ -1,12 +1,12 @@
-import { useAuiState } from "@assistant-ui/react";
 import { parseDiffFromFile, parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 import { FileDiff } from "@pierre/diffs/react";
 
 import { parseChatPatchFiles, usePierreDiffOptions, withChatDiffCacheKey } from "./pierre-diff";
 import { usePrimePierreDiffs } from "./use-prime-pierre-diffs";
+import { useKiloTool } from "./kilo-tool";
 import type { ActivitySubgroupContextValue } from "./activity-group";
 import { SoloAwareExpandableRow } from "./tool-ui-activity-row";
-import { getToolFilePath, getToolUnifiedDiffFromParts, sumFileDiffStats } from "./tool-diff-stats";
+import { getToolFilePath, sumFileDiffStats, toolUnifiedDiff } from "./tool-diff-stats";
 import { basename, DiffCounts } from "./tool-ui-shared";
 import type { ToolCallComponent, ToolCallView } from "./tool-call";
 
@@ -80,10 +80,7 @@ function FileMutationDiff({
 	status,
 	toolCallId,
 }: ToolCallView & { config: FileMutationDiffConfig }) {
-	const unifiedDiff = useAuiState((s) => {
-		const custom = s.message.metadata?.custom as { opencode?: { parts?: unknown } } | undefined;
-		return getToolUnifiedDiffFromParts(custom?.opencode?.parts, toolCallId);
-	});
+	const unifiedDiff = toolUnifiedDiff(useKiloTool(toolCallId));
 	const record = args as Record<string, unknown> | undefined;
 	const path = getToolFilePath(record);
 	const fileName = path ? basename(path) : "";

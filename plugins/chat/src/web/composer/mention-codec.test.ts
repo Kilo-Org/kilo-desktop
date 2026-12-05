@@ -35,8 +35,8 @@ describe("the mention formatter", () => {
 		const text = formatter.serialize({ id: "src/a b.ts", type: FILES, label: "a]b.ts" });
 
 		expect(FILES).toBe("m_kilo_files_files");
-		expect(text).toBe(":m_kilo_files_files[a b.ts]{name=src%2Fa%20b.ts} ");
-		expect(formatter.parse(`see ${text}and :m_other[x]{name=y}`)).toEqual([
+		expect(text).toBe(":m_kilo_files_files[a b.ts]{name=src%2Fa%20b.ts}");
+		expect(formatter.parse(`see ${text} and :m_other[x]{name=y}`)).toEqual([
 			{ kind: "text", text: "see " },
 			{ kind: "mention", type: FILES, label: "a b.ts", id: "src/a b.ts" },
 			{ kind: "text", text: " and :m_other[x]{name=y}" },

@@ -1,5 +1,5 @@
 // Test host for the chat pane: the real shell with stand-ins for kilo.core
-// (its server and chats backed by a FakeKiloServer: chat statuses follow the
+// (its server and chats backed by a FakeKilo2Server: chat statuses follow the
 // server's, and prompts and stops reach it as kilo.core sends them; models;
 // the account) and kilo.work-sessions (workspaces, work sessions and panes in
 // memory, and the window's `window` object), and kilo.chat's panes rendered
@@ -43,7 +43,7 @@ import {
 	SUBAGENT_PANE_KIND,
 } from "../contracts";
 import { fakeCore } from "./fake-core";
-import { FakeKiloServer } from "./fake-kilo-server";
+import { FakeKilo2Server } from "./kilo2/fake-kilo2-server";
 import {
 	WORKSPACE,
 	agentPane,
@@ -97,7 +97,8 @@ export interface ChatHostOptions {
 	readonly directory?: string | null;
 	readonly workspaceId?: string | null;
 	readonly instructions?: readonly string[];
-	readonly server?: FakeKiloServer;
+	/** The Kilo v2 server behind kilo.core (installed on the window's fetch); a new one by default. */
+	readonly server?: FakeKilo2Server;
 	/** Leaves kilo.core's server and chats out entirely. */
 	readonly withoutAgent?: boolean;
 	/** Fails chat creation with this message. */
@@ -155,7 +156,7 @@ export function liftPaneAboveShell(): void {
  */
 export async function renderAgentPane(options: ChatHostOptions = {}) {
 	liftPaneAboveShell();
-	const server = options.server ?? new FakeKiloServer();
+	const server = options.server ?? new FakeKilo2Server();
 	server.install();
 	const initialWorkSession = options.workSession ?? options.session ?? workSession();
 	const firstChatId = initialWorkSession.chatIds[0];

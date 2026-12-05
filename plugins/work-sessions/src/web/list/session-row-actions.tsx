@@ -315,7 +315,6 @@ export const SessionRowMenu: FC<{
 		<DropdownMenu>
 			<MoreActionsTrigger
 				triggerRef={triggerRef}
-				data-slot="aui_session-list-item-more"
 				data-qa-id="session-list-item-more"
 				aria-label={label}
 			/>
@@ -438,7 +437,6 @@ export const SessionRenameInput: FC<{
 		<Input
 			ref={inputRef}
 			autoFocus
-			data-slot="aui_session-list-item-rename"
 			data-qa-id="session-list-item-rename"
 			aria-label="Rename session"
 			value={value}

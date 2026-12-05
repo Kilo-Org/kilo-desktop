@@ -10,12 +10,10 @@ export const chatModelSelectorData = {
 		listTestId: "kilo-model-selector-list",
 		emptyIcon: '[data-slot="empty-icon"]',
 		modelOptionTestIdPattern: /^kilo-model-option-/,
-		// Model option rows carry no test id for the plain name text alone.
-		modelOptionName: ".truncate.text-sm.leading-5.font-normal",
-		infoIconTestIdPrefix: "kilo-model-info-",
-		infoPopoverTestIdPrefix: "kilo-model-info-popover-",
-		popoverTitle: '[data-slot="popover-title"]',
-		popoverDescription: '[data-slot="popover-description"]',
+		modelOptionName: '[data-slot="model-option-name"]',
+		infoPopoverTestIdPrefix: "kilo-model-info-card-",
+		popoverTitle: '[data-slot="model-info-title"]',
+		popoverDescription: '[data-slot="model-info-description"]',
 		popoverRiskMeter: '[role="meter"]',
 		// `dt`/`dd` fact pairs carry no stable attribute — last resort structural scoping.
 		factRow: "dl > div",
@@ -37,36 +35,6 @@ export const chatModelSelectorData = {
 		removeLabel: "Remove from favorites",
 		// Active-star styling (StarIcon className when favorited).
 		activeClass: /^(?=.*\bfill-current\b)(?=.*\btext-yellow-500\b).*$/,
-	},
-	/**
-	 * Provider-family search terms rather than exact model ids or versions:
-	 * the live Kilo Gateway catalog renames/replaces individual model
-	 * versions (e.g. "gpt-5" -> "gpt-5.6") between runs, but a publisher
-	 * family match stays stable. `query` can match any connected provider's
-	 * model by id, name, description, or keywords (`model-search.ts`), so
-	 * `publisherPrefix` pins the result to the intended family: it is the
-	 * raw gateway id prefix (e.g. "anthropic/") a matching model's
-	 * `kilo/<publisherPrefix>...` id must start with, since a query like
-	 * "llama" can otherwise match an unrelated model whose description
-	 * merely mentions Llama.
-	 */
-	gatewayInfoSearchTerms: [
-		{ label: "Anthropic", query: "anthropic", publisherPrefix: "anthropic/" },
-		{ label: "OpenAI", query: "openai", publisherPrefix: "openai/" },
-		{ label: "DeepSeek", query: "deepseek", publisherPrefix: "deepseek/" },
-		{ label: "xAI Grok", query: "grok", publisherPrefix: "x-ai/" },
-		{ label: "Qwen", query: "qwen", publisherPrefix: "qwen/" },
-		{ label: "Mistral", query: "mistral", publisherPrefix: "mistralai/" },
-		{ label: "Moonshot Kimi", query: "kimi", publisherPrefix: "moonshotai/" },
-		{ label: "Zhipu GLM", query: "glm", publisherPrefix: "z-ai/" },
-		{ label: "Google Gemini", query: "gemini", publisherPrefix: "google/" },
-		{ label: "Meta Llama", query: "llama", publisherPrefix: "meta-llama/" },
-	],
-	/** One representative term from the list above, for the @smoke case. */
-	gatewayInfoSmokeSearchTerm: {
-		label: "Anthropic",
-		query: "anthropic",
-		publisherPrefix: "anthropic/",
 	},
 	/**
 	 * Fixed UI copy the tooltip renders around dynamic, API-sourced model

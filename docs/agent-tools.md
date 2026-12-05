@@ -4,7 +4,7 @@
 > kilo.core's tool gateway in the main process.
 
 Every tool a plugin contributes to `kilo.core/tool` and implements in its **main** entry is served
-over MCP to the bundled `kilo serve` and, when the user allows it, to external AI apps such as
+over MCP to the bundled `kilo2 serve` and, when the user allows it, to external AI apps such as
 Cursor, Claude Code, VS Code or `mcp-inspector`. Nothing outside the app's plugins can add, rename
 or shadow a tool: the list comes only from the kernel's extension registry.
 
@@ -40,7 +40,7 @@ Related code:
 │   chat + its stamp                  only `external` tools                       │
 └──────┼──────────────────────────────┼───────────────────────────────────────────┘
        ▼ MCP Streamable HTTP          ▼ MCP Streamable HTTP
-   kilo serve (mcp.desktop)        Cursor · Claude Code · VS Code · mcp-inspector · …
+   kilo2 serve (mcp.desktop)       Cursor · Claude Code · VS Code · mcp-inspector · …
 ```
 
 Both endpoints reject any request with an `Origin` header (browsers always send one, MCP clients
@@ -89,8 +89,10 @@ sanitize alike keep the first.
 ### Caller context
 
 `run` receives `ToolCallContext`: `chatId`, `workSessionId` and `workspaceId` (the calling chat's
-stamp), `callId`, `external` and an abort `signal`. Desktop's Kilo plugin stamps every `desktop_*`
-call with `__anacondaDesktopKiloCaller` (chat and call id); the gateway strips it and reads the
+stamp), `callId`, `external` and an abort `signal`. Desktop's caller-context Kilo plugin (a Kilo
+v2 server plugin whose `execute.before` tool hook edits the call's input) stamps every `desktop_*`
+call with `__anacondaDesktopKiloCaller` (chat and call id); the gateway lists the key in its tool
+schemas so Kilo's input validation keeps it, then strips it and reads the
 chat's stamp from `kilo.core/chats` at call time (a subagent's chat has its root's). A chat without
 a stamp gets `workSessionId: null`, as does every external app. Session-bound tools (opening
 panes, reading terminals) refuse such calls; they never fall back to the visually focused work
@@ -110,7 +112,7 @@ A signed-out person who answers kilo.chat's sign-in card with "Not now" declines
 plugin (`Chats.declineSignInTools` on `kilo.core/chats`): that plugin's `requiresSignIn` tools
 leave both lists, with a `tools/list_changed`, until they sign in or the app restarts.
 
-- **Kilo** reaches tools with a per-start token only `kilo serve` receives. Consent for mutating
+- **Kilo** reaches tools with a per-start token only `kilo2 serve` receives. Consent for mutating
   tools is Kilo's permission rules, set when kilo.core creates a chat: an `ask` rule per
   `approval: "ask"` tool (`toolPermissionRules`), and per tool whatever `kilo.core/tool-approval`
   answers (`ask`, or `reject` for a deny rule). Tool wire names that `kilo.core/chat-config` turns
@@ -126,13 +128,14 @@ leave both lists, with a `tools/list_changed`, until they sign in or the app res
 ## 4. Kilo endpoint
 
 `KiloToolEndpoint` (over the generic `McpHttpServer`) adapts Node `http` to the MCP SDK's
-Web-standard Streamable HTTP transport. Every `kilo serve` restart opens new sessions, so each
+Web-standard Streamable HTTP transport. Every `kilo2 serve` restart opens new sessions, so each
 session gets its own server; beyond 32 sessions the least recently used one is closed and its
 client re-initializes.
 
 The `tool-gateway` daemon starts the endpoint at activation; `config-sync` waits for its first
-start, then writes (or removes, if it failed) a static entry in the app-owned `kilo.jsonc` and the
-caller-context Kilo plugin:
+start, then writes (or removes, if it failed) a static entry in the app-owned `kilo2.jsonc` and the
+caller-context Kilo plugin (a directory in Desktop's managed plugin folder, listed in Kilo's inline
+config):
 
 ```jsonc
 "desktop": {
@@ -140,15 +143,26 @@ caller-context Kilo plugin:
   "url": "{env:KILO_DESKTOP_WEBMCP_URL}",
   "oauth": false,
   "headers": { "Authorization": "Bearer {env:KILO_DESKTOP_WEBMCP_TOKEN}" },
-  "enabled": true
+  "codemode": true
 }
 ```
+
+`codemode: true` offers Desktop's tools through Kilo v2's Code Mode: the model calls them as
+`tools.desktop.<tool>(…)` from scripts it runs in one `execute` tool. Each call inside a script
+still runs the caller-context plugin's `execute.before` hook and Kilo's permission check under its
+`desktop_<tool>` name (a `deny` rule takes the tool out of the script's catalog), and a permission
+request carries the call's input in `metadata.input` while its `source` names the `execute` call.
+kilo.chat keeps Code Mode out of the transcript: its projection (`react-opencode`) shows an
+`execute` call as the calls its script made (`metadata.toolCalls`), each under its `desktop_<tool>`
+name and renderer. Kilo keeps each call's result inside the script, so those parts carry an empty
+result (a failed call gets the script's error). The entry spells `true` out, not
+Kilo's default, so entries earlier builds wrote with `false` are updated.
 
 The per-start URL and token never touch disk: `KiloServerManager` sets both variables at every
 spawn, strips inherited values, and the `KILO_` prefix is reserved so contributed env
 (such as `kilo.core/server-env`'s) cannot set them. A server spawned with another
 endpoint (the daemon restarted) is restarted. The ownership sidecar
-`<kilo.core storage>/agent/runtime/config/kilo/.kilo-desktop-ownership.json` tracks which MCP
+`<kilo.core storage>/agent/runtime/config/kilo2/.kilo-desktop-ownership.json` tracks which MCP
 entries Desktop owns.
 
 ---
@@ -182,7 +196,7 @@ out a token).
 - 🔒 Only plugins can contribute tools, through the kernel's extension registry in main. No socket
   accepts tool producers.
 - 🔒 Both endpoints are loopback-only, bearer-protected and reject browser requests.
-- 🔒 The Kilo token is per start and passed only through `kilo serve`'s environment.
+- 🔒 The Kilo token is per start and passed only through `kilo2 serve`'s environment.
 - 🔒 External access is flag-gated and off by default; tokens are per app, revocable, stored as
   hashes; only kilo.core and kilo.shell's settings can pair or change it.
 - 🔒 External apps never receive Kilo caller context, so session-bound tools refuse them.

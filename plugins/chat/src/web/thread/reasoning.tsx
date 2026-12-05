@@ -1,9 +1,7 @@
-import type { ReasoningMessagePartComponent } from "@assistant-ui/react";
-import { memo, useRef } from "react";
+import { useRef } from "react";
 
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import { MarkdownText } from "./markdown-text";
 import { useBottomPin } from "./use-bottom-pin";
 
 /** Reasoning in a capped scroll box: the thinking activity subgroup's body. */
@@ -27,7 +25,7 @@ export function ReasoningText({
 			ref={scrollRef}
 			data-slot="reasoning-text"
 			className={cn(
-				"aui-reasoning-text scroll-fade-y relative z-0 max-h-64 overflow-y-auto ps-6 pt-2 pb-2 leading-relaxed text-pretty",
+				"scroll-fade-y relative z-0 max-h-64 overflow-y-auto ps-6 pt-2 pb-2 leading-relaxed text-pretty",
 				"transform-gpu transition-[transform,opacity] ease-[cubic-bezier(0.32,0.72,0,1)]",
 				"motion-reduce:animate-none",
 				"group-data-open/collapsible-content:animate-in",
@@ -44,15 +42,9 @@ export function ReasoningText({
 			)}
 			{...props}
 		>
-			<div ref={contentRef} className="aui-reasoning-text-content space-y-4">
+			<div ref={contentRef} className="space-y-4">
 				{children}
 			</div>
 		</div>
 	);
 }
-
-const ReasoningImpl: ReasoningMessagePartComponent = () => <MarkdownText />;
-
-/** A reasoning part outside any activity group, as markdown. */
-export const Reasoning = memo(ReasoningImpl);
-Reasoning.displayName = "Reasoning";

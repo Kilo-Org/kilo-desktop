@@ -3,14 +3,15 @@
 	"version": "1.0.0",
 	"private": true,
 	"type": "module",
-	"description": "kilo.core \u2014 the Kilo server and everything it knows: identity, terms, AI providers and models, chats and tools",
+	"description": "kilo.core — the Kilo server and everything it knows: identity, terms, AI providers and models, chats and tools",
 	"author": "Anaconda, Inc.",
 	"license": "SEE LICENSE IN ../../LICENSE.md",
 	"exports": {
 		"./plugin.json": "./plugin.json",
 		"./main": "./src/main/index.ts",
 		"./contracts": "./src/contracts/index.ts",
-		"./cli-distribution": "./src/main/agent/cli-distribution/index.ts"
+		"./cli-distribution": "./src/main/agent/cli-distribution/index.ts",
+		"./testing": "./src/testing/index.ts"
 	},
 	"scripts": {
 		"check": "tsc --noEmit -p tsconfig.json",
@@ -22,25 +23,24 @@
 	},
 	"dependencies": {
 		"@kilo-desktop/kernel": "workspace:*",
-		"@kilocode/sdk": "7.8.40",
+		"@kilocode/client": "catalog:",
+		"@kilocode/schema": "catalog:",
 		"@launchdarkly/node-client-sdk": "^4.4.6",
 		"@modelcontextprotocol/server": "2.4.0",
 		"atomically": "catalog:",
 		"execa": "catalog:",
 		"jsonc-parser": "^3.3.1",
-		"lodash": "catalog:",
 		"zod": "catalog:"
 	},
 	"optionalDependencies": {
-		"@kilocode/cli-darwin-arm64": "7.8.40",
-		"@kilocode/cli-linux-arm64": "7.8.40",
-		"@kilocode/cli-linux-x64-baseline": "7.8.40",
-		"@kilocode/cli-windows-arm64": "7.8.40",
-		"@kilocode/cli-windows-x64-baseline": "7.8.40"
+		"@kilocode/cli-darwin-arm64": "catalog:",
+		"@kilocode/cli-linux-arm64": "catalog:",
+		"@kilocode/cli-linux-x64-baseline": "catalog:",
+		"@kilocode/cli-windows-arm64": "catalog:",
+		"@kilocode/cli-windows-x64-baseline": "catalog:"
 	},
 	"devDependencies": {
 		"@modelcontextprotocol/client": "^2.0.0",
-		"@types/lodash": "^4.17.28",
 		"@types/node": "^26.6.11",
 		"@types/react": "^19.3.3",
 		"@vitest/coverage-v8": "catalog:",

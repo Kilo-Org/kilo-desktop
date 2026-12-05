@@ -1,7 +1,10 @@
-import type { CostLine } from "./cost-meter";
+import type { SessionMessageAssistant } from "@kilocode/client";
+
+import type { SessionTree } from "../runtime/store/session-tree";
+import type { Transcript } from "../runtime/store/types";
+
 import type { KiloCatalogModel } from "../selection/model-catalog";
-import type { ServerConnection as KiloGlobalConnection } from "@kilo-desktop/plugin-core/contracts";
-import { directoryClient as createKiloDirectoryClient } from "../runtime/kilo-client";
+import type { CostLine } from "./cost-meter";
 
 export type SessionModelUsageTokens = {
 	input: number;
@@ -28,29 +31,6 @@ export type SessionModelUsage = {
 	sessionIDs: readonly string[];
 	totals: SessionModelUsageTotals;
 	models: readonly SessionModelUsageModel[];
-};
-
-export type ThreadUsageMessage = {
-	role: string;
-	id?: string;
-	metadata?: {
-		steps?: ReadonlyArray<{
-			usage?: { inputTokens?: number; outputTokens?: number };
-		}>;
-		custom?: {
-			cost?: unknown;
-			tokens?: unknown;
-			opencode?: unknown;
-		};
-	};
-	parts?: ReadonlyArray<ThreadUsagePart>;
-	content?: ReadonlyArray<ThreadUsagePart>;
-};
-
-export type ThreadUsagePart = {
-	type: string;
-	name?: string;
-	data?: unknown;
 };
 
 export type ComposerContextUsage = {
@@ -106,73 +86,22 @@ export function formatCompactCount(value: number): string {
 	return String(count);
 }
 
-// Cache per message object / thread so useAuiState snapshots keep a stable reference.
-const tokensByMessage = new WeakMap<object, SessionModelUsageTokens>();
-const totalsByMessages = new WeakMap<object, SessionModelUsageTokens>();
-
-export function tokensFromMessage(
-	message: ThreadUsageMessage | undefined,
-): SessionModelUsageTokens | undefined {
-	if (!message || message.role !== "assistant") return undefined;
-	const cached = tokensByMessage.get(message);
-	if (cached) return cached;
-	const tokens =
-		tokensFromCustom(message) ??
-		tokensFromSteps(message) ??
-		tokensFromStepFinishParts(messageParts(message));
-	if (tokens) tokensByMessage.set(message, tokens);
-	return tokens;
-}
-
-export function costFromMessage(message: ThreadUsageMessage | undefined): number {
-	if (!message || message.role !== "assistant") return 0;
-	const customCost = asNonNegative(message.metadata?.custom?.cost);
-	if (customCost > 0) return customCost;
-	let fromParts = 0;
-	for (const part of messageParts(message)) {
-		if (!isStepFinishPart(part)) continue;
-		fromParts += asNonNegative(asRecord(part.data)?.cost);
-	}
-	return fromParts;
-}
-
-export function lastAssistantCost(messages: readonly ThreadUsageMessage[]): number | undefined {
+export function lastAssistantCost(messages: Transcript): number | undefined {
 	for (let index = messages.length - 1; index >= 0; index -= 1) {
-		const cost = costFromMessage(messages[index]);
+		const message = messages[index];
+		if (message?.type !== "assistant") continue;
+		const cost = asNonNegative(message.cost);
 		if (cost > 0) return cost;
 	}
 	return undefined;
 }
 
-export function fallbackTotalsFromMessages(
-	messages: readonly ThreadUsageMessage[],
-): SessionModelUsageTokens {
-	const cached = totalsByMessages.get(messages);
-	if (cached) return cached;
-	let total = EMPTY_TOKENS;
-	for (const message of messages) {
-		const tokens = tokensFromMessage(message);
-		if (!tokens) continue;
-		total = addTokens(total, tokens);
-	}
-	totalsByMessages.set(messages, total);
-	return total;
-}
-
-export function lastAssistantTokens(
-	messages: readonly ThreadUsageMessage[],
-): SessionModelUsageTokens | undefined {
-	for (let index = messages.length - 1; index >= 0; index -= 1) {
-		const tokens = tokensFromMessage(messages[index]);
-		if (tokens && occupancyFromTokens(tokens) > 0) return tokens;
-	}
-	return undefined;
-}
-
-export function lastAssistantId(messages: readonly ThreadUsageMessage[]): string | undefined {
+export function lastAssistantTokens(messages: Transcript): SessionModelUsageTokens | undefined {
 	for (let index = messages.length - 1; index >= 0; index -= 1) {
 		const message = messages[index];
-		if (message?.role === "assistant" && message.id) return message.id;
+		if (message?.type !== "assistant" || !message.tokens) continue;
+		const tokens = parseTokens(message.tokens);
+		if (occupancyFromTokens(tokens) > 0) return tokens;
 	}
 	return undefined;
 }
@@ -209,39 +138,35 @@ export function toCostLines(
 }
 
 export function toComposerUsageView(input: {
-	usage: SessionModelUsage | undefined;
-	fallback: { input: number; output: number } | SessionModelUsageTokens;
+	usage: SessionModelUsage;
 	tokens?: SessionModelUsageTokens;
 	contextWindow: number | undefined;
 	catalog: readonly KiloCatalogModel[] | undefined;
 	runCost?: number | undefined;
 }): ComposerUsageView {
-	const billed = input.usage?.totals.tokens;
-	const fallback = fallbackTokens(input.fallback);
-	const tokensIn = billed?.input ?? fallback.input;
-	const tokensOut = billed?.output ?? fallback.output;
-	const sessionCost = input.usage?.totals.cost ?? 0;
+	const billed = input.usage.totals.tokens;
+	const sessionCost = input.usage.totals.cost;
 	const runCost = input.runCost ?? sessionCost;
 	const costLabel = formatUsd(sessionCost);
-	const lines = input.usage ? toCostLines(input.usage.models, sessionCost, input.catalog) : [];
+	const lines = toCostLines(input.usage.models, sessionCost, input.catalog);
 	const tokens = input.tokens ?? EMPTY_TOKENS;
 	return {
-		tokensIn,
-		tokensOut,
+		tokensIn: billed.input,
+		tokensOut: billed.output,
 		cost: sessionCost,
 		costLabel,
-		tokensInLabel: formatCompactCount(tokensIn),
-		tokensOutLabel: formatCompactCount(tokensOut),
+		tokensInLabel: formatCompactCount(billed.input),
+		tokensOutLabel: formatCompactCount(billed.output),
 		context: {
 			used: occupancyFromTokens(tokens),
 			total: input.contextWindow ?? 0,
 		},
 		tokenUsage: {
-			input: tokensIn,
-			output: tokensOut,
-			reasoning: billed?.reasoning ?? fallback.reasoning,
-			cacheRead: billed?.cache.read ?? fallback.cache.read,
-			cacheWrite: billed?.cache.write ?? fallback.cache.write,
+			input: billed.input,
+			output: billed.output,
+			reasoning: billed.reasoning,
+			cacheRead: billed.cache.read,
+			cacheWrite: billed.cache.write,
 		},
 		runCost: formatUsd(runCost),
 		sessionCost: formatUsd(sessionCost),
@@ -249,70 +174,85 @@ export function toComposerUsageView(input: {
 	};
 }
 
-// Session IDs on the wire are always server-assigned (`ses_...`). Before the
-// assistant-ui thread list swaps a new thread's optimistic `__LOCALID_...`
-// placeholder for the remote id, any session-scoped request carrying the
-// placeholder is rejected by the server, so callers must resolve
-// through this instead of falling back to the local thread id.
-export function resolveServerSessionId(input: {
-	sessionId?: string | undefined;
-	remoteId?: string | undefined;
-	threadId?: string | undefined;
-}): string | undefined {
-	for (const candidate of [input.sessionId, input.remoteId]) {
-		if (candidate && candidate.startsWith("ses_")) return candidate;
+const usageByTranscript = new WeakMap<object, readonly SessionModelUsageModel[]>();
+
+/** One session's steps summed per model, kept per transcript array (a new one per change). */
+function transcriptUsage(messages: Transcript): readonly SessionModelUsageModel[] {
+	const cached = usageByTranscript.get(messages);
+	if (cached) return cached;
+	const byModel = new Map<string, SessionModelUsageModel>();
+	for (const message of messages) {
+		if (message.type !== "assistant") continue;
+		const key = `${message.model.providerID}\n${message.model.id}`;
+		const current = byModel.get(key) ?? {
+			providerID: message.model.providerID,
+			modelID: message.model.id,
+			steps: 0,
+			cost: 0,
+			tokens: EMPTY_TOKENS,
+		};
+		byModel.set(key, addStep(current, message));
 	}
-	return undefined;
+	const models = [...byModel.values()];
+	usageByTranscript.set(messages, models);
+	return models;
 }
 
-export function parseSessionModelUsage(value: unknown): SessionModelUsage | undefined {
-	const record = asRecord(value);
-	if (!record) return undefined;
-	const totals = parseTotals(record.totals);
-	if (!totals) return undefined;
-	const sessionIDs = Array.isArray(record.sessionIDs)
-		? record.sessionIDs.filter((id): id is string => typeof id === "string" && id.length > 0)
-		: [];
-	const models = Array.isArray(record.models)
-		? record.models.flatMap((model) => {
-				const parsed = parseModel(model);
-				return parsed ? [parsed] : [];
-			})
-		: [];
-	return { sessionIDs, totals, models };
+function addStep(
+	model: SessionModelUsageModel,
+	step: SessionMessageAssistant,
+): SessionModelUsageModel {
+	return {
+		...model,
+		steps: model.steps + 1,
+		cost: model.cost + asNonNegative(step.cost),
+		tokens: step.tokens ? addTokens(model.tokens, parseTokens(step.tokens)) : model.tokens,
+	};
 }
 
-export async function fetchSessionModelUsage(input: {
-	connection: KiloGlobalConnection;
-	directory: string;
-	sessionID: string;
-}): Promise<SessionModelUsage | undefined> {
-	try {
-		const client = createKiloDirectoryClient(input.connection, input.directory);
-		const { data } = await client.kilocode.sessionModelUsage(
-			{ sessionID: input.sessionID },
-			{ throwOnError: true },
+function collectUsage(
+	tree: SessionTree,
+	sessionIDs: string[],
+	byModel: Map<string, SessionModelUsageModel>,
+): void {
+	sessionIDs.push(tree.session.sessionId);
+	for (const model of transcriptUsage(tree.session.messages)) {
+		const key = `${model.providerID}\n${model.modelID}`;
+		const current = byModel.get(key);
+		byModel.set(
+			key,
+			current
+				? {
+						...current,
+						steps: current.steps + model.steps,
+						cost: current.cost + model.cost,
+						tokens: addTokens(current.tokens, model.tokens),
+					}
+				: model,
 		);
-		return parseSessionModelUsage(data);
-	} catch {
-		return undefined;
 	}
+	for (const child of tree.children) collectUsage(child, sessionIDs, byModel);
 }
 
-function messageParts(message: ThreadUsageMessage): ReadonlyArray<ThreadUsagePart> {
-	if (message.parts && message.parts.length > 0) return message.parts;
-	return message.content ?? [];
-}
-
-function isStepFinishPart(part: { type: string; name?: string }): boolean {
-	return part.type === "data" && part.name === "opencode-step-finish";
-}
-
-function fallbackTokens(
-	value: { input: number; output: number } | SessionModelUsageTokens,
-): SessionModelUsageTokens {
-	if ("reasoning" in value) return value;
-	return { ...EMPTY_TOKENS, input: value.input, output: value.output };
+/**
+ * What a session and its subagents' sessions spent, per model, from the
+ * steps (assistant messages) their loaded transcripts hold: v2 has no
+ * session model-usage call, and a step carries its model, cost and tokens.
+ */
+export function sessionModelUsageOf(tree: SessionTree): SessionModelUsage {
+	const sessionIDs: string[] = [];
+	const byModel = new Map<string, SessionModelUsageModel>();
+	collectUsage(tree, sessionIDs, byModel);
+	const models = [...byModel.values()];
+	const totals = models.reduce<SessionModelUsageTotals>(
+		(sum, model) => ({
+			steps: sum.steps + model.steps,
+			cost: sum.cost + model.cost,
+			tokens: addTokens(sum.tokens, model.tokens),
+		}),
+		{ steps: 0, cost: 0, tokens: EMPTY_TOKENS },
+	);
+	return { sessionIDs, totals, models };
 }
 
 /** Last-step window fill: every token type, same as kilo `calcContextUsage`. */
@@ -335,48 +275,6 @@ function addTokens(
 	};
 }
 
-function tokensFromSteps(message: ThreadUsageMessage): SessionModelUsageTokens | undefined {
-	const steps = message.metadata?.steps ?? [];
-	for (let index = steps.length - 1; index >= 0; index -= 1) {
-		const input = asNonNegative(steps[index]?.usage?.inputTokens);
-		const output = asNonNegative(steps[index]?.usage?.outputTokens);
-		if (input <= 0 && output <= 0) continue;
-		return { input, output, reasoning: 0, cache: { read: 0, write: 0 } };
-	}
-	return undefined;
-}
-
-function tokensFromStepFinishParts(
-	parts: ThreadUsageMessage["parts"],
-): SessionModelUsageTokens | undefined {
-	let latest: SessionModelUsageTokens | undefined;
-	for (const part of parts ?? []) {
-		if (!isStepFinishPart(part)) continue;
-		const tokens = readTokens(part.data);
-		if (tokens) latest = tokens;
-	}
-	return latest;
-}
-
-function tokensFromCustom(message: ThreadUsageMessage): SessionModelUsageTokens | undefined {
-	const custom = message.metadata?.custom;
-	return (
-		tokensFromUnknown(custom?.tokens) ??
-		tokensFromUnknown(asRecord(asRecord(custom?.opencode)?.originalMessage)?.tokens)
-	);
-}
-
-function tokensFromUnknown(value: unknown): SessionModelUsageTokens | undefined {
-	const record = asRecord(value);
-	if (!record) return undefined;
-	const nested = asRecord(record.tokens) ?? record;
-	const parsed = parseTokens(nested);
-	if (occupancyFromTokens(parsed) > 0) return parsed;
-	const total = asNonNegative(nested.total);
-	if (total > 0) return { input: total, output: 0, reasoning: 0, cache: { read: 0, write: 0 } };
-	return undefined;
-}
-
 function asRecord(value: unknown): Record<string, unknown> | null {
 	return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
 }
@@ -390,23 +288,6 @@ function asNonNegative(value: unknown): number {
 	return amount !== undefined && amount > 0 ? amount : 0;
 }
 
-function readTokens(data: unknown): SessionModelUsageTokens | undefined {
-	const record = asRecord(data);
-	if (!record) return undefined;
-	const nested = asRecord(record.tokens) ?? record;
-	const tokens = parseTokens(nested);
-	if (
-		tokens.input <= 0 &&
-		tokens.output <= 0 &&
-		tokens.reasoning <= 0 &&
-		tokens.cache.read <= 0 &&
-		tokens.cache.write <= 0
-	) {
-		return undefined;
-	}
-	return tokens;
-}
-
 function parseTokens(value: unknown): SessionModelUsageTokens {
 	const record = asRecord(value);
 	const cache = asRecord(record?.cache);
@@ -418,30 +299,5 @@ function parseTokens(value: unknown): SessionModelUsageTokens {
 			read: asNonNegative(cache?.read),
 			write: asNonNegative(cache?.write),
 		},
-	};
-}
-
-function parseTotals(value: unknown): SessionModelUsageTotals | undefined {
-	const record = asRecord(value);
-	if (!record) return undefined;
-	return {
-		steps: asNonNegative(record.steps),
-		cost: asNonNegative(record.cost),
-		tokens: parseTokens(record.tokens),
-	};
-}
-
-function parseModel(value: unknown): SessionModelUsageModel | undefined {
-	const record = asRecord(value);
-	if (!record) return undefined;
-	const providerID = typeof record.providerID === "string" ? record.providerID : undefined;
-	const modelID = typeof record.modelID === "string" ? record.modelID : undefined;
-	if (!providerID || !modelID) return undefined;
-	return {
-		providerID,
-		modelID,
-		steps: asNonNegative(record.steps),
-		cost: asNonNegative(record.cost),
-		tokens: parseTokens(record.tokens),
 	};
 }

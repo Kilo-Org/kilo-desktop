@@ -1,29 +1,31 @@
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 import { kiloInlineConfigContent } from "./kilo-inline-config.js";
 
-const ARCHIVE_COMMANDS_ASK = {
-	"bash*": { "tar *": "ask", "unzip *": "ask", "gzip *": "ask", "gunzip *": "ask" },
-};
+const ARCHIVE_COMMANDS_ASK = [
+	{ action: "shell", resource: "tar *", effect: "ask" },
+	{ action: "shell", resource: "unzip *", effect: "ask" },
+	{ action: "shell", resource: "gzip *", effect: "ask" },
+	{ action: "shell", resource: "gunzip *", effect: "ask" },
+];
 
 describe("Kilo inline config", () => {
-	it("passes plugins to Kilo as file URLs alongside the pinned indexing base", () => {
-		const file = path.join("/tmp", "kilo plugins", "anaconda-notebooks.js");
+	it("passes plugin directories to Kilo by path alongside the pinned indexing base", () => {
+		const directory = path.join("/tmp", "kilo plugins", "anaconda-notebooks");
 
-		expect(JSON.parse(kiloInlineConfigContent([file], "https://api.kilo.ai"))).toEqual({
+		expect(JSON.parse(kiloInlineConfigContent([directory], "https://api.kilo.ai"))).toEqual({
 			indexing: { kilo: { baseUrl: "https://api.kilo.ai" } },
-			permission: ARCHIVE_COMMANDS_ASK,
-			plugin: [pathToFileURL(file).href],
+			permissions: ARCHIVE_COMMANDS_ASK,
+			plugins: [directory],
 		});
 	});
 
 	it("pins the kilo indexing base even when there are no managed plugin files", () => {
 		expect(JSON.parse(kiloInlineConfigContent([], "https://api.kilo.ai"))).toEqual({
 			indexing: { kilo: { baseUrl: "https://api.kilo.ai" } },
-			permission: ARCHIVE_COMMANDS_ASK,
+			permissions: ARCHIVE_COMMANDS_ASK,
 		});
 	});
 

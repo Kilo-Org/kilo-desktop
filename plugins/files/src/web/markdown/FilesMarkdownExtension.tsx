@@ -23,13 +23,8 @@ import { fileLinkResourceTarget, type SelectedResourceAction } from "./file-link
 import {
 	createFileMarkdownExtension,
 	type FileMarkdownLinkProps,
-	type UnresolvedInlineCodeProps,
 } from "./file-markdown-extension.js";
-import {
-	resolveMarkdownFileLink,
-	type MarkdownFileLinkTarget,
-	type MarkdownFileWorkspaceFolder,
-} from "./markdown-file-links.js";
+import type { MarkdownFileLinkTarget } from "./markdown-file-links.js";
 import { FileExistenceBatcher } from "./file-existence-batcher.js";
 
 export interface FileLinksRuntime {
@@ -48,10 +43,6 @@ function useFileLinks(): FileLinksServices {
 	const services = useContext(FileLinksContext);
 	if (!services) throw new Error("File links render inside kilo.files' markdown extension.");
 	return services;
-}
-
-interface ChatFileLinkContext extends ChatMarkdownContext {
-	readonly primaryWorkspace: MarkdownFileWorkspaceFolder | undefined;
 }
 
 function useWorkspaceFileExists(fileTarget: MarkdownFileLinkTarget | null): boolean {
@@ -87,7 +78,7 @@ interface PendingFileLinkAction {
 }
 
 type ResolvableFileLinkChipProps = Omit<FileLinkChipProps, "onOpenFile" | "resourceMenu"> & {
-	readonly linkContext: ChatFileLinkContext;
+	readonly linkContext: ChatMarkdownContext;
 };
 
 /**
@@ -219,12 +210,10 @@ function ChatFileLink({
 	parentSuffix,
 	requiresWorkspaceFile = false,
 	children,
-	...props
-}: FileMarkdownLinkProps<ChatFileLinkContext>) {
+}: FileMarkdownLinkProps<ChatMarkdownContext>) {
 	if (requiresWorkspaceFile) {
 		return (
 			<WorkspaceCandidateFileLink
-				{...props}
 				fileTarget={fileTarget}
 				linkContext={linkContext}
 				{...(parentSuffix ? { parentSuffix } : {})}
@@ -235,8 +224,6 @@ function ChatFileLink({
 	}
 	return (
 		<ResolvableFileLinkChip
-			{...props}
-			children={children}
 			fileTarget={fileTarget}
 			linkContext={linkContext}
 			{...(parentSuffix ? { parentSuffix } : {})}
@@ -244,39 +231,21 @@ function ChatFileLink({
 	);
 }
 
+/** A path that only looked like one: a chip once the file is known to exist, else as it was. */
 function WorkspaceCandidateFileLink({
 	fileTarget,
 	linkContext,
+	parentSuffix,
 	children,
-	...props
-}: FileMarkdownLinkProps<ChatFileLinkContext>) {
+}: FileMarkdownLinkProps<ChatMarkdownContext>) {
 	const exists = useWorkspaceFileExists(fileTarget);
 	if (!exists) return children;
 	return (
-		<ChatFileLink {...props} fileTarget={fileTarget} linkContext={linkContext}>
-			{children}
-		</ChatFileLink>
-	);
-}
-
-function WorkspaceBareFileLink({
-	codeText,
-	linkContext,
-	fallback,
-}: UnresolvedInlineCodeProps<ChatFileLinkContext>) {
-	const trimmed = codeText.trim();
-	const candidate =
-		linkContext.primaryWorkspace && !/[\s`/\\:]/u.test(trimmed)
-			? resolveMarkdownFileLink(trimmed, linkContext.workspaceFolders)
-			: null;
-	const exists = useWorkspaceFileExists(candidate);
-
-	return candidate && exists ? (
-		<ChatFileLink href={trimmed} fileTarget={candidate} linkContext={linkContext}>
-			{trimmed}
-		</ChatFileLink>
-	) : (
-		fallback
+		<ResolvableFileLinkChip
+			fileTarget={fileTarget}
+			linkContext={linkContext}
+			{...(parentSuffix ? { parentSuffix } : {})}
+		/>
 	);
 }
 
@@ -324,16 +293,11 @@ export function createFilesMarkdownExtension(
 		),
 	};
 	const Link = withFileLinks(services, ChatFileLink);
-	const UnresolvedInlineCode = withFileLinks(services, WorkspaceBareFileLink);
-	return (context) => {
-		const primaryWorkspace =
-			context.workspaceFolders.find((folder) => folder.isPrimary) ?? context.workspaceFolders[0];
-		return createFileMarkdownExtension({
+	return (context) =>
+		createFileMarkdownExtension({
 			workspaceFolders: context.workspaceFolders,
 			linkifyPlainText: true,
-			linkContext: { ...context, primaryWorkspace },
+			linkContext: context,
 			Link,
-			UnresolvedInlineCode,
 		});
-	};
 }

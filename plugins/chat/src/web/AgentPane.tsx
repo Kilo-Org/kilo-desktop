@@ -1,4 +1,3 @@
-import { AssistantRuntimeProvider, useAui, useAuiEvent, useAuiState } from "@assistant-ui/react";
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { BotIcon, BotMessageSquareIcon } from "lucide-react";
 import {
@@ -11,7 +10,6 @@ import {
 	type ReactNode,
 } from "react";
 
-import type { DomainObjectState } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import { Chats } from "@kilo-desktop/plugin-core/contracts";
 import {
@@ -32,6 +30,7 @@ import {
 	paneChatId,
 	chatPaneObject,
 	CHAT_TELEMETRY_EVENTS,
+	PromptQueues,
 	type ComposerContext,
 	type PromptPart as MentionPart,
 } from "../contracts";
@@ -41,12 +40,24 @@ import { useMentionSources } from "./composer/mention-triggers";
 import { focusComposerIn, SESSION_ATTRIBUTE, type ComposerFocus } from "./composer-focus";
 import { forkChat, type ForkPhase } from "./fork/fork-chat";
 import { ForkProvider, type ForkRequest, type ForkValue } from "./fork/fork-context";
-import type { CreatedChat } from "./runtime/chat-backend";
 import { ChatConnectionProvider } from "./runtime/chat-connection";
 import type { ChatServices } from "./runtime/chat-services";
 import type { PromptPart } from "./runtime/prompt-options";
 import { chatSystemPrompt, sessionFolders, type PromptFolder } from "./runtime/system-prompt";
-import { useChatRuntime } from "./runtime/use-chat-runtime";
+import { ChatActionsProvider, type ChatActions } from "./runtime/chat-actions";
+import {
+	ChatThreadController,
+	type ChatThreadOptions,
+	type CreatedChat,
+} from "./runtime/chat-thread";
+import {
+	ChatThreadProvider,
+	useComposerDraft,
+	useThreadSessionId,
+} from "./runtime/chat-thread-context";
+import { PromptQueueViewProvider } from "./runtime/prompt-queue-view";
+import { ChatSessionProvider, useRetainedSession } from "./runtime/store/chat-session";
+import { useChatStore } from "./runtime/store/hooks";
 import { ComposerSelectionProvider, type PromptSelection } from "./selection/composer-selection";
 import { prepareForPrompt, useModelSourcesRef } from "./selection/model-source";
 import {
@@ -58,7 +69,7 @@ import { ChatPaneOpeners } from "./panes/chat-pane-openers";
 import { FollowPlanApproval } from "./plan/follow-plan-approval";
 import { useTracker } from "./shared/telemetry";
 import { Thread } from "./thread/thread";
-import { TranscriptProviders, useTranscriptAui } from "./thread/transcript-scope";
+import { TranscriptProviders } from "./thread/transcript-scope";
 
 /** The agent tab's icon: a speech bubble while the agent waits for the person's answer. */
 export const AgentIcon: FC<{ className?: string; status?: PaneStatus }> = ({ className, status }) =>
@@ -81,8 +92,6 @@ interface ChatContext {
 	readonly workspaceId: string | null;
 	readonly directory: string | null;
 	readonly folders: readonly PromptFolder[];
-	readonly workSessionDirectory: string | null;
-	readonly workSessionChatIds: readonly string[];
 }
 
 /** Says why a draft's first send failed; the message goes back to the composer. */
@@ -113,11 +122,6 @@ function AgentPane({
 	directory,
 	services,
 }: PaneProps & { services: AgentPaneServices }) {
-	const workSession = useDomainObjectState(
-		WorkSessions,
-		(state: DomainObjectState<typeof WorkSessions>) =>
-			state.workSessions.find((candidate) => candidate.id === workSessionId),
-	);
 	const workspace = useDomainObjectState(Workspaces, (state: WorkspacesState) =>
 		state.workspaces.find((candidate) => candidate.id === workspaceId),
 	);
@@ -136,8 +140,6 @@ function AgentPane({
 			(workspace?.folders ?? []).map(({ path, isPrimary }) => ({ path, isPrimary })),
 			directory,
 		),
-		workSessionDirectory: workSession?.directory ?? null,
-		workSessionChatIds: workSession?.chatIds ?? [],
 	};
 	const latest = useLatestRef(context);
 	const { mounted, thread } = useMountedChat(chatId);
@@ -168,13 +170,6 @@ function AgentPane({
 			})
 			.catch(() => undefined);
 		return { id: chat.id, directory: chat.directory };
-	};
-
-	const directoryOf = (id: string) => {
-		const known = chats?.getState().chats[id]?.directory;
-		if (known) return known;
-		const current = latest.current;
-		return current.workSessionChatIds.includes(id) ? current.workSessionDirectory : null;
 	};
 
 	const getSystem = async (id: string) => {
@@ -232,7 +227,7 @@ function AgentPane({
 				inert={forkPhase !== null}
 				aria-busy={forkPhase !== null}
 				className="flex min-h-0 flex-1 flex-col"
-				searchRootSelector='[data-slot="aui_message-group"]'
+				searchRootSelector='[data-slot="transcript-content"]'
 				qaPrefix="chat-find"
 				placeholder="Find in transcript"
 			>
@@ -246,7 +241,6 @@ function AgentPane({
 							paneId={pane.id}
 							composer={composer}
 							createChat={createChat}
-							directoryOf={directoryOf}
 							getSystem={getSystem}
 							onChatId={(id) => {
 								if (id) thread.show(id);
@@ -361,34 +355,31 @@ export interface ChatThreadProps {
 	readonly paneId: string;
 	readonly composer: ComposerContext;
 	readonly createChat: () => Promise<CreatedChat>;
-	readonly directoryOf: (chatId: string) => string | null;
 	readonly getSystem: (chatId: string) => Promise<string | undefined>;
-	readonly onChatId: (chatId: string | undefined) => void;
+	readonly onChatId: (chatId: string) => void;
 	readonly onPrompted?: (chatId: string) => void;
 	readonly onPromptFailed?: (chatId: string) => void;
-	/**
-	 * The thread's unmount is final (the New Session page): a first message it
-	 * hadn't sent yet goes to main's prompt queue, or else to the work
-	 * session's draft. Not for a pane a hidden Activity keeps sending.
-	 */
-	readonly handOverFirstPrompt?: boolean;
 	readonly focusRoot: () => void;
 	/** What shows the thread: the transcript and composer, or the New Session page's composer. */
 	readonly children: ReactNode;
 }
 
+const isWorking = (status: string | undefined) => status === "busy" || status === "retry";
+
 /**
- * A chat's runtime and the providers its transcript and composer read, around
- * `children`. Keeps its unsent draft with the window's composer domain, and
- * registers the pane for focus/insert while it belongs to a work session.
+ * A chat's thread (`ChatThreadController`) and the providers its transcript
+ * and composer read, around `children`. Keeps its unsent draft with the
+ * window's composer domain, and registers the pane for focus/insert while it
+ * belongs to a work session.
  */
 export function ChatThread({
 	composer,
 	focus,
 	paneId,
 	focusRoot,
-	handOverFirstPrompt,
 	children,
+	services,
+	chatId,
 	...options
 }: ChatThreadProps) {
 	const selection = useRef<PromptSelection>({});
@@ -396,8 +387,12 @@ export function ChatThread({
 	const sources = useLatestRef<readonly MentionSource[]>(useMentionSources());
 	const latestComposer = useLatestRef(composer);
 	const modelSources = useModelSourcesRef();
-	const runtime = useChatRuntime({
+	const promptQueues = useDomainObject(PromptQueues);
+	const chats = useDomainObject(Chats);
+	const threadOptions: ChatThreadOptions = {
 		...options,
+		promptQueues,
+		chatWorking: (id) => isWorking(chats?.getState().chats[id]?.activity.status),
 		onCreateFailed: reportStartFailure,
 		getAgent: () => selection.current.agent,
 		getModel: () => selection.current.model,
@@ -409,68 +404,72 @@ export function ChatThread({
 			// Only text parts are rewritten; the rest pass through as they came.
 			return resolveMentionParts(parts as readonly MentionPart[], sources.current, context);
 		},
-		...(handOverFirstPrompt
-			? {
-					firstPromptHandover: {
-						keepDraft: (workSessionId: string, text: string) => focus.setDraft(workSessionId, text),
-					},
-				}
-			: {}),
-	});
-	const aui = useTranscriptAui();
+	};
+	const latestOptions = useLatestRef(threadOptions);
+	const [thread] = useState(
+		() => new ChatThreadController(services, chatId, () => latestOptions.current),
+	);
+	const sessionId = useThreadSessionId(thread);
+	useEffect(() => {
+		thread.attach();
+		return () => thread.detach();
+	}, [thread]);
+	useRetainedSession(useChatStore(), sessionId, () => services.connectEvents());
+	const actions: ChatActions = {
+		sendText: (text) => thread.send({ text, files: [] }),
+		sendComposer: () => thread.sendComposer(),
+		restorePrompt: async (prompt) => thread.composer.restore(prompt),
+		clearComposerText: () => thread.composer.setText(""),
+	};
 	const getSelection = () => selection.current;
 	return (
-		<AssistantRuntimeProvider aui={aui} runtime={runtime}>
-			<ComposerContextProvider composer={composer}>
-				<ComposerSelectionProvider
-					draft={options.chatId === null}
-					onSelection={(next) => {
-						selection.current = next;
-					}}
-				>
-					<ClientSlashSelectionProvider getSelection={getSelection}>
-						<CommandNames
-							directory={composer.directory}
-							onNames={(names) => {
-								commandNames.current = names;
-							}}
-						/>
-						<ComposerRegistration
-							focus={focus}
-							workSessionId={composer.workSessionId}
-							paneId={paneId}
-							chatId={options.chatId}
-							focusRoot={focusRoot}
-						/>
-						<FollowPlanApproval />
-						<ThreadPaneOpeners>
-							<TranscriptProviders
-								workSessionId={composer.workSessionId}
-								workspaceFolders={composer.workspaceFolders}
+		<ChatThreadProvider thread={thread}>
+			<PromptQueueViewProvider view={thread.queueView}>
+				<ChatSessionProvider sessionId={sessionId}>
+					<ChatActionsProvider actions={actions}>
+						<ComposerContextContext.Provider
+							value={
+								sessionId && sessionId !== composer.chatId
+									? { ...composer, chatId: sessionId }
+									: composer
+							}
+						>
+							<ComposerSelectionProvider
+								draft={chatId === null}
+								onSelection={(next) => {
+									selection.current = next;
+								}}
 							>
-								{children}
-							</TranscriptProviders>
-						</ThreadPaneOpeners>
-					</ClientSlashSelectionProvider>
-				</ComposerSelectionProvider>
-			</ComposerContextProvider>
-		</AssistantRuntimeProvider>
-	);
-}
-
-/** The composer's context, with the chat the thread shows once a draft has created it. */
-function ComposerContextProvider({
-	composer,
-	children,
-}: {
-	composer: ComposerContext;
-	children: ReactNode;
-}) {
-	const remoteId = useAuiState((state) => state.threadListItem.remoteId) ?? null;
-	const value =
-		remoteId && remoteId !== composer.chatId ? { ...composer, chatId: remoteId } : composer;
-	return (
-		<ComposerContextContext.Provider value={value}>{children}</ComposerContextContext.Provider>
+								<ClientSlashSelectionProvider getSelection={getSelection}>
+									<CommandNames
+										directory={composer.directory}
+										onNames={(names) => {
+											commandNames.current = names;
+										}}
+									/>
+									<ComposerRegistration
+										thread={thread}
+										focus={focus}
+										workSessionId={composer.workSessionId}
+										paneId={paneId}
+										focusRoot={focusRoot}
+									/>
+									<FollowPlanApproval />
+									<ThreadPaneOpeners>
+										<TranscriptProviders
+											workSessionId={composer.workSessionId}
+											workspaceFolders={composer.workspaceFolders}
+										>
+											{children}
+										</TranscriptProviders>
+									</ThreadPaneOpeners>
+								</ClientSlashSelectionProvider>
+							</ComposerSelectionProvider>
+						</ComposerContextContext.Provider>
+					</ChatActionsProvider>
+				</ChatSessionProvider>
+			</PromptQueueViewProvider>
+		</ChatThreadProvider>
 	);
 }
 
@@ -507,59 +506,44 @@ function CommandNames({
 /**
  * Registers the composer with the window's composer domain and keeps its
  * draft (for a work session pane, or for the New Session page when
- * `workSessionId` is null), once the runtime shows the pane's chat: a chat's
- * thread loads after a placeholder thread whose composer is thrown away (and
- * emptied) when it does.
+ * `workSessionId` is null).
  */
 function ComposerRegistration({
-	chatId,
-	...props
-}: {
-	focus: ComposerFocus;
-	workSessionId: string | null;
-	paneId: string;
-	/** The chat the pane opened, or null for a draft. */
-	chatId: string | null;
-	focusRoot: () => void;
-}) {
-	const showsChat = useAuiState(
-		(state) => chatId === null || state.threadListItem.remoteId === chatId,
-	);
-	return showsChat ? <ShownComposerRegistration {...props} /> : null;
-}
-
-function ShownComposerRegistration({
+	thread,
 	focus,
 	workSessionId,
 	paneId,
 	focusRoot,
 }: {
+	thread: ChatThreadController;
 	focus: ComposerFocus;
 	workSessionId: string | null;
 	paneId: string;
 	focusRoot: () => void;
 }) {
-	const aui = useAui();
-	const text = useAuiState((state) => state.composer.text);
+	const { text } = useComposerDraft();
 	// Registering prefills an empty composer with the pane's draft, so it
 	// must happen once per mount: a re-run while a send has just emptied the
 	// composer (before its draft is cleared) would put the sent text back.
 	const latestFocusRoot = useLatestRef(focusRoot);
-	useEffect(
-		() =>
-			focus.register({
-				workSessionId,
-				paneId,
-				focus: () => latestFocusRoot.current(),
-				getText: () => aui.composer.getState().text,
-				setText: (next) => aui.composer.setText(next),
-			}),
-		[aui, focus, paneId, workSessionId, latestFocusRoot],
-	);
+	useEffect(() => {
+		const { composer } = thread;
+		const unregister = focus.register({
+			workSessionId,
+			paneId,
+			focus: () => latestFocusRoot.current(),
+			getText: () => composer.getSnapshot().text,
+			setText: (next) => composer.setText(next),
+		});
+		const stopSent = composer.onSent(() => focus.clearDraft(workSessionId, paneId));
+		return () => {
+			stopSent();
+			unregister();
+		};
+	}, [focus, paneId, thread, workSessionId, latestFocusRoot]);
 	useEffect(
 		() => focus.reportDraft(workSessionId, paneId, text),
 		[focus, paneId, workSessionId, text],
 	);
-	useAuiEvent("composer.send", () => focus.clearDraft(workSessionId, paneId));
 	return null;
 }

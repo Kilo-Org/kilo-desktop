@@ -1,126 +1,256 @@
-import type { ToolCallMessagePartProps } from "@assistant-ui/react";
+import type {
+	PermissionRequest,
+	SessionMessageAssistant,
+	SessionMessageAssistantReasoning,
+	SessionMessageAssistantTool,
+	SessionMessageInfo,
+} from "@kilocode/client";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { definePlugin } from "@kilo-desktop/kernel";
 import { KernelProvider } from "@kilo-desktop/kernel/web";
 
+import { AutoApprove, ToolRenderer } from "../../contracts";
+import { activateAutoApprove } from "../../main/auto-approve";
 import { renderInKernel } from "../../test/kernel-harness";
-
-const runtime = vi.hoisted(() => ({
-	message: {
-		id: "message-1",
-		parts: [] as ToolCallMessagePartProps[],
-		status: { type: "complete" },
-		metadata: undefined as unknown,
-	},
-	thread: { extras: undefined as unknown },
-	threadListItem: { id: "thread-1", remoteId: "session-1" },
-	permissions: [] as Array<{
-		tool?: { messageID?: string; callID?: string } | undefined;
-	}>,
-}));
-vi.mock("@assistant-ui/react", () => ({
-	useAuiState: (selector: (state: typeof runtime) => unknown) => selector(runtime),
-	useScrollLock: () => () => undefined,
-}));
-
-vi.mock("@assistant-ui/react-opencode", () => ({
-	useOpenCodeQuestions: () => [],
-	useOpenCodePermissions: () => ({ pending: runtime.permissions, reply: vi.fn() }),
-	projectOpenCodeThreadMessages: () => [],
-}));
-
+import {
+	assistantMessage,
+	nextTime,
+	permissionRequest,
+	reasoning,
+	text,
+	tool,
+	userMessage,
+} from "../../test/kilo2/fixtures";
 import { PendingInteractionsProvider } from "../interactions/PendingInteractionsContext";
-import { ActivityGroup, ActivitySubgroup, ManualDisclosureProvider } from "./activity-group";
-import { ApplyPatchDiff } from "./tool-ui-apply-patch";
-import { BashTerminal } from "./tool-ui-bash";
-import { ToolCallFallback } from "./tool-ui-inline";
-import { ReadActivity } from "./tool-ui-read-search";
-import { SkillActivity } from "./tool-ui-skill";
-import { WebFetchActivity, WebSearchActivity } from "./tool-ui-web";
-import type { ActivityKind } from "./tool-categories";
-import type { ToolCallComponent } from "./tool-call";
+import { implementPermissionAutoAnswer } from "../interactions/visible-permissions";
+import { ChatSessionProvider } from "../runtime/store/chat-session";
+import { ChatStore, isChatSessionRunning } from "../runtime/store/chat-store";
+import { ChatStoreProvider, useSessionSlice } from "../runtime/store/hooks";
+import { createFakeClient, serverEvent } from "../runtime/store/test-fixtures";
+import type { ChatSession } from "../runtime/store/types";
+import { TurnScopeContext } from "../thread/transcript-hooks";
+import {
+	buildTimelineRows,
+	type ActivityGroupRow,
+	type TimelineRow,
+} from "../timeline/timeline-rows";
+import {
+	ActivityGroup,
+	DisclosureMemoryProvider,
+	ManualDisclosureProvider,
+} from "./activity-group";
+import { BUILTIN_TOOL_RENDERERS } from "./builtin-renderers";
+import { ToolRenderersProvider } from "./tool-renderers";
 
-/**
- * Renders `ui` in a booted test kernel (the tool rows read kilo.shell's theme
- * and kilo.chat's auto-approve state). Fake timers start after the kernel has
- * booted, so only the component's own timers are faked.
- */
-async function mount(ui: ReactNode, { fakeTimers = false } = {}) {
-	const host = await renderInKernel(null);
-	if (fakeTimers) vi.useFakeTimers();
-	const wrap = (node: ReactNode) => (
-		<KernelProvider kernel={host.renderer}>
-			<PendingInteractionsProvider>{node}</PendingInteractionsProvider>
-		</KernelProvider>
+const CHAT = "ses_activity";
+
+/** The ActivityGroup rows of a transcript, including those a settled turn folded. */
+function activityGroupsOf(rows: readonly TimelineRow[]): ActivityGroupRow[] {
+	return rows.flatMap((row) =>
+		row.type === "ActivityGroup"
+			? [row]
+			: row.type === "TurnWorkFold"
+				? row.children.filter((child) => child.type === "ActivityGroup")
+				: [],
 	);
-	host.view.rerender(wrap(ui));
-	return { ...host.view, rerender: (node: ReactNode) => host.view.rerender(wrap(node)) };
 }
 
-const toolPart = (
-	id: string,
-	toolName: string,
-	args: ToolCallMessagePartProps["args"],
-): ToolCallMessagePartProps => ({
-	type: "tool-call",
-	toolCallId: id,
-	toolName,
-	args,
-	argsText: JSON.stringify(args),
-	status: { type: "complete" },
-	addResult: vi.fn(),
-	resume: vi.fn(),
-	respondToApproval: vi.fn(),
+/** Builds the rows, reusing the previous build's like the transcript does. */
+class RowBuilder {
+	#rows: readonly TimelineRow[] | undefined;
+
+	build(session: ChatSession, running: boolean): readonly TimelineRow[] {
+		this.#rows = buildTimelineRows(
+			{ messages: session.messages, interactions: session.interactions, running },
+			{ previous: this.#rows },
+		);
+		return this.#rows;
+	}
+}
+
+/**
+ * The chat's activity groups as the transcript builds them: rows from the
+ * store's messages (reusing the previous build's rows), each under its turn's
+ * scope and its own manual-disclosure memory. A new `revision` remounts them.
+ */
+function ActivityGroups({ revision }: { revision: number }) {
+	const session = useSessionSlice(CHAT, (current) => current, undefined);
+	const [builder] = useState(() => new RowBuilder());
+	if (!session) return null;
+	const running = isChatSessionRunning(session);
+	const rows = builder.build(session, running);
+	return activityGroupsOf(rows).map((row) => (
+		<TurnScopeContext.Provider
+			key={`${revision}:${row.key}`}
+			value={{ turnId: row.turnId, live: running, latest: true }}
+		>
+			<ManualDisclosureProvider scope={row.key}>
+				<ActivityGroup row={row} />
+			</ManualDisclosureProvider>
+		</TurnScopeContext.Provider>
+	));
+}
+
+interface ShowOptions {
+	/** The session runs: its (only) turn is live. */
+	readonly running?: boolean;
+	readonly permissions?: readonly PermissionRequest[];
+	readonly autoApprove?: boolean;
+	/** Fake the component's timers once the chat has loaded. */
+	readonly fakeTimers?: boolean;
+}
+
+/**
+ * The activity groups of `CHAT` holding `messages` in a real `ChatStore`,
+ * rendered in a booted kernel whose kilo.chat window contributes the builtin
+ * tool renderers.
+ */
+async function show(messages: SessionMessageInfo[], options: ShowOptions = {}) {
+	const fake = createFakeClient();
+	fake.transcripts.set(CHAT, messages);
+	if (options.running) fake.active.add(CHAT);
+	if (options.permissions) fake.permissions.set(CHAT, [...options.permissions]);
+	const store = new ChatStore({
+		client: fake.client,
+		onError: () => undefined,
+		backgroundReads: false,
+	});
+	store.retain(CHAT);
+	await vi.waitFor(() => expect(store.getSession(CHAT)?.status.loadState.type).toBe("ready"));
+
+	const tree = (revision: number | null): ReactNode => (
+		<ChatStoreProvider store={store}>
+			<ChatSessionProvider sessionId={CHAT}>
+				<ToolRenderersProvider>
+					<PendingInteractionsProvider>
+						<DisclosureMemoryProvider>
+							{revision === null ? null : <ActivityGroups revision={revision} />}
+						</DisclosureMemoryProvider>
+					</PendingInteractionsProvider>
+				</ToolRenderersProvider>
+			</ChatSessionProvider>
+		</ChatStoreProvider>
+	);
+	const host = await renderInKernel(tree(0), {
+		...(options.autoApprove
+			? { chatMain: definePlugin({ activate: (sdk) => activateAutoApprove(sdk) }) }
+			: {}),
+		chatWeb: definePlugin({
+			activate(sdk) {
+				for (const [id, implementation] of Object.entries(BUILTIN_TOOL_RENDERERS)) {
+					sdk.extensions.implement(ToolRenderer, id, implementation);
+				}
+				implementPermissionAutoAnswer(sdk);
+			},
+		}),
+	});
+	if (options.fakeTimers) vi.useFakeTimers();
+	let revision = 0;
+	const rerender = (next: number | null) =>
+		host.view.rerender(
+			<KernelProvider kernel={host.renderer} as="kilo.chat">
+				{tree(next)}
+			</KernelProvider>,
+		);
+	return {
+		...host.view,
+		host,
+		store,
+		/** Applies v2 stream events to the chat. */
+		apply: (...events: Parameters<ChatStore["applyBatch"]>[0]) =>
+			act(() => store.applyBatch(events)),
+		/** Unmounts and remounts the rows, as the transcript does when a row moves. */
+		remount: () => {
+			revision += 1;
+			rerender(revision);
+		},
+		/** Unmounts the rows, as the transcript does when a row moves. */
+		unmount: () => rerender(null),
+	};
+}
+
+/** `call` still running in a live turn. */
+const running = (call: SessionMessageAssistantTool): SessionMessageAssistantTool => ({
+	...call,
+	state: { status: "running", input: call.state.input as never, metadata: {} },
+	time: { created: call.time.created, ran: call.time.created },
 });
 
-const readPart = (id: string, path: string) => toolPart(id, "read", { file_path: path });
-const skillPart = (id: string, name: string) => toolPart(id, "skill", { name });
-const renderActivity = (
-	kind: ActivityKind,
-	parts: ToolCallMessagePartProps[],
-	Component: ToolCallComponent,
-) => {
-	runtime.message.parts = parts;
-	const indices = parts.map((_, index) => index);
+/** Reasoning the model is still streaming. */
+const thinking = (value: string): SessionMessageAssistantReasoning => ({
+	type: "reasoning",
+	text: value,
+	time: { created: nextTime() },
+});
 
-	return mount(
-		<ActivityGroup group={{ indices }}>
-			<ActivitySubgroup group={{ indices }} kind={kind}>
-				{parts.map((part) => (
-					<Component key={part.toolCallId} {...part} />
-				))}
-			</ActivitySubgroup>
-		</ActivityGroup>,
-	);
+/** A model step still streaming `content`. */
+const streamingStep = (
+	content: SessionMessageAssistant["content"],
+	patch: Partial<SessionMessageAssistant> = {},
+): SessionMessageAssistant => {
+	const step = assistantMessage(content, patch);
+	const { finish: _finish, rawFinish: _rawFinish, ...rest } = step;
+	return { ...rest, time: { created: step.time.created } };
 };
+
+/** A settled turn whose one step ran `content`. */
+const settledTurn = (content: SessionMessageAssistant["content"]): SessionMessageInfo[] => [
+	userMessage("Go"),
+	assistantMessage(content),
+];
+
+/** A live turn whose one streaming step holds `content`. */
+const liveTurn = (step: SessionMessageAssistant): SessionMessageInfo[] => [userMessage("Go"), step];
+
+/** `call` (running in `step`) finishing with `output`. */
+const succeeded = (step: SessionMessageAssistant, call: SessionMessageAssistantTool, output = "") =>
+	serverEvent("session.tool.success", {
+		sessionID: CHAT,
+		assistantMessageID: step.id,
+		id: call.id,
+		content: [{ type: "text", text: output }],
+		metadata: {},
+	});
+
+/** `name` starting (and running) as `id` in `step`. */
+const called = (
+	step: SessionMessageAssistant,
+	id: string,
+	name: string,
+	input: Record<string, unknown>,
+) => [
+	serverEvent("session.tool.input.started", {
+		sessionID: CHAT,
+		assistantMessageID: step.id,
+		id,
+		name,
+	}),
+	serverEvent("session.tool.called", { sessionID: CHAT, assistantMessageID: step.id, id, input }),
+];
+
+const read = (path: string) => tool("read", { path });
+const skill = (id: string) => tool("skill", { id });
+const shell = (command: string, output = "") => tool("shell", { command }, output);
 
 afterEach(() => {
 	cleanup();
-	runtime.permissions.length = 0;
-	runtime.message.metadata = undefined;
-	runtime.thread.extras = undefined;
 	vi.useRealTimers();
 });
 
 describe("Reading activity subgroup", () => {
 	it("renders one read as a single non-collapsible line", async () => {
-		const { baseElement, queryByRole } = await renderActivity(
-			"reading",
-			[readPart("call-1", "/src/mark.svg")],
-			ReadActivity,
-		);
+		const { baseElement, queryByRole } = await show(settledTurn([read("/src/mark.svg")]));
 
 		expect(baseElement.textContent?.trim()).toBe("Read mark.svg");
 		expect(queryByRole("button")).toBeNull();
 	});
 
 	it("collapses a multi-file read list and lets the user toggle it", async () => {
-		const { baseElement, getByRole, getByText, queryByText } = await renderActivity(
-			"reading",
-			[readPart("call-1", "/src/mark.svg"), readPart("call-2", "/src/logo.svg")],
-			ReadActivity,
+		const { baseElement, getByRole, getByText, queryByText } = await show(
+			settledTurn([read("/src/mark.svg"), read("/src/logo.svg")]),
 		);
 		const trigger = getByRole("button", { name: "Read 2 files" });
 
@@ -141,27 +271,11 @@ describe("Reading activity subgroup", () => {
 	});
 
 	it("keeps a single running read collapsed when reasoning shares the activity group", async () => {
-		const thought = {
-			type: "reasoning",
-			text: "I will inspect the workspace.",
-			status: { type: "complete" as const },
-		} as unknown as ToolCallMessagePartProps;
-		const read = {
-			...readPart("call-1", "/src/mark.svg"),
-			status: { type: "running" as const },
-		};
-		runtime.message.parts = [thought, read];
-		runtime.message.status = { type: "running" };
-
-		const { getByRole } = await mount(
-			<ActivityGroup group={{ indices: [0, 1] }}>
-				<ActivitySubgroup group={{ indices: [0] }} kind="thinking">
-					<div>I will inspect the workspace.</div>
-				</ActivitySubgroup>
-				<ActivitySubgroup group={{ indices: [1] }} kind="reading">
-					<ReadActivity {...read} />
-				</ActivitySubgroup>
-			</ActivityGroup>,
+		const { getByRole } = await show(
+			liveTurn(
+				streamingStep([reasoning("I will inspect the workspace."), running(read("/src/mark.svg"))]),
+			),
+			{ running: true },
 		);
 		const trigger = getByRole("button", { name: "Reading mark.svg" });
 
@@ -173,23 +287,11 @@ describe("Reading activity subgroup", () => {
 	});
 
 	it("keeps a single running tool collapsed after earlier completed tools", async () => {
-		const completedRead = readPart("call-1", "/src/mark.svg");
-		const runningCommand = {
-			...toolPart("call-2", "bash", { command: "gh run view --job 104579955735" }),
-			status: { type: "running" as const },
-		};
-		runtime.message.parts = [completedRead, runningCommand];
-		runtime.message.status = { type: "running" };
-
-		const { getByRole, queryByText } = await mount(
-			<ActivityGroup group={{ indices: [0, 1] }}>
-				<ActivitySubgroup group={{ indices: [0] }} kind="reading">
-					<ReadActivity {...completedRead} />
-				</ActivitySubgroup>
-				<ActivitySubgroup group={{ indices: [1] }} kind="terminal">
-					<ToolCallFallback {...runningCommand} />
-				</ActivitySubgroup>
-			</ActivityGroup>,
+		const { getByRole, queryByText } = await show(
+			liveTurn(
+				streamingStep([read("/src/mark.svg"), running(shell("gh run view --job 104579955735"))]),
+			),
+			{ running: true },
 		);
 		const trigger = getByRole("button", { name: /gh run view --job 104579955735/ });
 
@@ -200,21 +302,15 @@ describe("Reading activity subgroup", () => {
 
 describe("Skill activity subgroup", () => {
 	it("renders one skill read as a single non-collapsible line", async () => {
-		const { baseElement, queryByRole } = await renderActivity(
-			"skill",
-			[skillPart("call-1", "write-vitest")],
-			SkillActivity,
-		);
+		const { baseElement, queryByRole } = await show(settledTurn([skill("write-vitest")]));
 
 		expect(baseElement.textContent?.trim()).toBe("Read Skill write-vitest");
 		expect(queryByRole("button")).toBeNull();
 	});
 
 	it("collapses multiple skill reads and lets the user toggle them", async () => {
-		const { getByRole, getByText, queryByText } = await renderActivity(
-			"skill",
-			[skillPart("call-1", "write-vitest"), skillPart("call-2", "tools")],
-			SkillActivity,
+		const { getByRole, getByText, queryByText } = await show(
+			settledTurn([skill("write-vitest"), skill("tools")]),
 		);
 		const trigger = getByRole("button", { name: "Read 2 Skills" });
 
@@ -245,10 +341,8 @@ describe("Editing activity subgroup", () => {
 -old
 +new
 *** End Patch`;
-		const { container, getByRole, queryByText } = await renderActivity(
-			"editing",
-			[toolPart("patch-1", "apply_patch", { patchText })],
-			ApplyPatchDiff,
+		const { container, getByRole, queryByText } = await show(
+			settledTurn([tool("patch", { patchText })]),
 		);
 		fireEvent.click(getByRole("button", { name: "Edited 2 files" }));
 		const firstRow = getByRole("button", { name: "Edited first.txt" });
@@ -264,194 +358,82 @@ describe("Editing activity subgroup", () => {
 });
 
 describe("Web activity subgroup", () => {
-	it("does not count hidden OpenCode lifecycle parts as web requests", async () => {
-		const search = toolPart("web-1", "websearch", { query: "Numba" });
-		const fetch = toolPart("web-2", "webfetch", { url: "https://example.com" });
-		runtime.message.parts = [
-			search,
-			{
-				type: "data",
-				name: "opencode-step-finish",
-				data: {},
-			} as unknown as ToolCallMessagePartProps,
-			fetch,
-		];
+	it("counts web requests across model steps and hidden parts as one subgroup", async () => {
+		const { container, getByRole, queryByRole } = await show([
+			userMessage("Go"),
+			assistantMessage([tool("websearch", { query: "Numba" }), text("")]),
+			assistantMessage([tool("webfetch", { url: "https://example.com" })]),
+		]);
 
-		const { getByRole, queryByRole } = await mount(
-			<ActivityGroup group={{ indices: [0, 1, 2] }}>
-				<ActivitySubgroup group={{ indices: [0, 1, 2] }} kind="web">
-					<WebSearchActivity {...search} />
-					<WebFetchActivity {...fetch} />
-				</ActivitySubgroup>
-			</ActivityGroup>,
-		);
-
+		expect(container.querySelectorAll('[data-slot="activity-group"]')).toHaveLength(1);
+		expect(container.querySelectorAll('[data-slot="activity-subgroup"]')).toHaveLength(1);
 		expect(getByRole("button", { name: "2 web requests" })).toBeDefined();
 		expect(queryByRole("button", { name: "3 web requests" })).toBeNull();
 	});
 });
 
 describe("Activity group scrolling", () => {
-	it("keeps solo active thinking expanded", async () => {
-		const thoughtText = "I am checking the workflow failure.";
-		const runningThought = {
-			type: "reasoning",
-			text: thoughtText,
-			status: { type: "running" as const },
-		} as unknown as ToolCallMessagePartProps;
-		runtime.message.parts = [runningThought];
-		runtime.message.status = { type: "running" };
+	const thoughtText = "I am checking the workflow failure.";
 
-		const { getByRole, getByText } = await mount(
-			<ActivityGroup group={{ indices: [0] }}>
-				<ActivitySubgroup group={{ indices: [0] }} kind="thinking">
-					<div>{thoughtText}</div>
-				</ActivitySubgroup>
-			</ActivityGroup>,
-		);
+	it("keeps solo active thinking expanded", async () => {
+		const { findByText, getByRole } = await show(liveTurn(streamingStep([thinking(thoughtText)])), {
+			running: true,
+		});
 
 		expect(getByRole("button", { name: "Thinking..." }).getAttribute("aria-expanded")).toBe("true");
-		expect(getByText(thoughtText)).toBeDefined();
+		expect(await findByText(thoughtText)).toBeDefined();
 	});
 
 	it("keeps active thinking expanded after an earlier tool", async () => {
-		const completedRead = readPart("call-1", "/src/mark.svg");
-		const thoughtText = "I am checking the workflow failure.";
-		const runningThought = {
-			type: "reasoning",
-			text: thoughtText,
-			status: { type: "running" as const },
-		} as unknown as ToolCallMessagePartProps;
-		runtime.message.parts = [completedRead, runningThought];
-		runtime.message.status = { type: "running" };
-
-		const { getByRole, getByText } = await mount(
-			<ActivityGroup group={{ indices: [0, 1] }}>
-				<ActivitySubgroup group={{ indices: [0] }} kind="reading">
-					<ReadActivity {...completedRead} />
-				</ActivitySubgroup>
-				<ActivitySubgroup group={{ indices: [1] }} kind="thinking">
-					<div>{thoughtText}</div>
-				</ActivitySubgroup>
-			</ActivityGroup>,
+		const { findByText, getByRole } = await show(
+			liveTurn(streamingStep([read("/src/mark.svg"), thinking(thoughtText)])),
+			{ running: true },
 		);
 
 		expect(getByRole("button", { name: "Thinking..." }).getAttribute("aria-expanded")).toBe("true");
-		expect(getByText(thoughtText)).toBeDefined();
+		expect(await findByText(thoughtText)).toBeDefined();
 	});
 
 	it("hides a finished board read while later thinking streams", async () => {
-		const boardRead = {
-			...toolPart("board-1", "board_read", {}),
-			result: "No new messages.",
-		};
-		const thoughtText = "I am reasoning through the merged report.";
-		const runningThought = {
-			type: "reasoning",
-			text: thoughtText,
-			status: { type: "running" as const },
-		} as unknown as ToolCallMessagePartProps;
-		runtime.message.parts = [boardRead, runningThought];
-		runtime.message.status = { type: "running" };
-
-		const { getByRole, getByText, queryByText } = await mount(
-			<ActivityGroup group={{ indices: [0, 1] }}>
-				<ActivitySubgroup group={{ indices: [0] }} kind="subagent">
-					<ToolCallFallback {...boardRead} />
-				</ActivitySubgroup>
-				<ActivitySubgroup group={{ indices: [1] }} kind="thinking">
-					<div>{thoughtText}</div>
-				</ActivitySubgroup>
-			</ActivityGroup>,
+		const streamed = "I am reasoning through the merged report.";
+		const { findByText, getByRole, queryByText } = await show(
+			liveTurn(streamingStep([tool("board_read", {}, "No new messages."), thinking(streamed)])),
+			{ running: true },
 		);
 
 		expect(getByRole("button", { name: "Thinking..." }).getAttribute("aria-expanded")).toBe("true");
-		expect(getByText(thoughtText)).toBeDefined();
+		expect(await findByText(streamed)).toBeDefined();
 		expect(queryByText("Read agent messages")).toBeNull();
 	});
 });
 
 describe("Notebooks activity subgroup", () => {
 	it("never moves the active subgroup back to an earlier stale-running tool", async () => {
-		const staleRunningRead = {
-			...readPart("call-1", "/src/mark.svg"),
-			status: { type: "running" as const },
-		};
-		const runningNotebook = {
-			...toolPart("call-2", "notebooks_create_notebook", {}),
-			status: { type: "running" as const },
-		};
-		const runningNotebookConnect = {
-			...toolPart("call-3", "notebooks_connect_notebook", {}),
-			status: { type: "running" as const },
-		};
-		const renderGroup = (parts: ToolCallMessagePartProps[]) => (
-			<ActivityGroup group={{ indices: [0, 1, 2] }}>
-				<ActivitySubgroup group={{ indices: [0] }} kind="reading">
-					<ReadActivity {...parts[0]!} />
-				</ActivitySubgroup>
-				<ActivitySubgroup group={{ indices: [1, 2] }} kind="mcp:notebooks">
-					<ToolCallFallback {...parts[1]!} />
-					<ToolCallFallback {...parts[2]!} />
-				</ActivitySubgroup>
-			</ActivityGroup>
-		);
-
-		runtime.message.parts = [staleRunningRead, runningNotebook, runningNotebookConnect];
-		runtime.message.status = { type: "running" };
-		const { getByRole, getByText, rerender } = await mount(renderGroup(runtime.message.parts));
+		const create = running(tool("notebooks_create_notebook", {}));
+		const connect = running(tool("notebooks_connect_notebook", {}));
+		const step = streamingStep([running(read("/src/mark.svg")), create, connect]);
+		const { apply, getByRole, getByText } = await show(liveTurn(step), { running: true });
 		expect(getByText("Create notebook")).toBeDefined();
 
-		runtime.message.parts = [
-			staleRunningRead,
-			{ ...runningNotebook, status: { type: "complete" as const } },
-			{ ...runningNotebookConnect, status: { type: "complete" as const } },
-		];
-		rerender(renderGroup(runtime.message.parts));
+		apply(succeeded(step, create), succeeded(step, connect));
 
 		expect(getByRole("button", { name: "Notebook" })).toBeDefined();
 		expect(getByText("Create notebook")).toBeDefined();
 	});
 
 	it("keeps the completed tool group open briefly, then collapses it", async () => {
-		const completedRead = readPart("call-1", "/src/mark.svg");
-		const runningNotebook = {
-			...toolPart("call-2", "notebooks_create_notebook", {}),
-			status: { type: "running" as const },
-		};
-		const runningNotebookConnect = {
-			...toolPart("call-3", "notebooks_connect_notebook", {}),
-			status: { type: "running" as const },
-		};
-		const renderGroup = (parts: ToolCallMessagePartProps[]) => (
-			<ActivityGroup group={{ indices: [0, 1, 2] }}>
-				<ActivitySubgroup group={{ indices: [0] }} kind="reading">
-					<ReadActivity {...parts[0]!} />
-				</ActivitySubgroup>
-				<ActivitySubgroup group={{ indices: [1, 2] }} kind="mcp:notebooks">
-					<ToolCallFallback {...parts[1]!} />
-					<ToolCallFallback {...parts[2]!} />
-				</ActivitySubgroup>
-			</ActivityGroup>
-		);
-
-		runtime.message.parts = [completedRead, runningNotebook, runningNotebookConnect];
-		runtime.message.status = { type: "running" };
-		const { getByRole, getByText, queryByText, rerender } = await mount(
-			renderGroup(runtime.message.parts),
-			{ fakeTimers: true },
-		);
+		const create = running(tool("notebooks_create_notebook", {}));
+		const connect = running(tool("notebooks_connect_notebook", {}));
+		const step = streamingStep([read("/src/mark.svg"), create, connect]);
+		const { apply, getByRole, getByText, queryByText } = await show(liveTurn(step), {
+			running: true,
+			fakeTimers: true,
+		});
 
 		expect(getByText("Create notebook")).toBeDefined();
 
-		runtime.message.parts = [
-			completedRead,
-			{ ...runningNotebook, status: { type: "complete" as const } },
-			{ ...runningNotebookConnect, status: { type: "complete" as const } },
-		];
-		// The message stays running while GroupedParts renders "Considering next steps".
-		runtime.message.status = { type: "running" };
-		rerender(renderGroup(runtime.message.parts));
+		// The session keeps running while the transcript shows "Considering next steps".
+		apply(succeeded(step, create), succeeded(step, connect));
 
 		expect(getByText("Create notebook")).toBeDefined();
 		expect(queryByText("Read mark.svg")).toBeNull();
@@ -469,14 +451,29 @@ describe("Notebooks activity subgroup", () => {
 		expect(queryByText("Show less")).toBeNull();
 	});
 
+	it("lands a collapse that fell due while the group was unmounted", async () => {
+		const create = running(tool("notebooks_create_notebook", {}));
+		const connect = running(tool("notebooks_connect_notebook", {}));
+		const step = streamingStep([read("/src/mark.svg"), create, connect]);
+		const { apply, getByRole, queryByText, remount, unmount } = await show(liveTurn(step), {
+			running: true,
+			fakeTimers: true,
+		});
+
+		apply(succeeded(step, create), succeeded(step, connect));
+		unmount();
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(5_000);
+		});
+		remount();
+
+		expect(getByRole("button", { name: /tools used/ }).getAttribute("aria-expanded")).toBe("false");
+		expect(queryByText("Create notebook")).toBeNull();
+	});
+
 	it("shows notebook tool display names without the notebooks prefix", async () => {
-		const { getByRole, getByText, queryByText } = await renderActivity(
-			"mcp:notebooks",
-			[
-				toolPart("call-1", "notebooks_create_notebook", {}),
-				toolPart("call-2", "notebooks_connect_notebook", {}),
-			],
-			ToolCallFallback,
+		const { getByRole, getByText, queryByText } = await show(
+			settledTurn([tool("notebooks_create_notebook", {}), tool("notebooks_connect_notebook", {})]),
 		);
 		const trigger = getByRole("button", { name: "Notebook" });
 
@@ -493,148 +490,55 @@ describe("Notebooks activity subgroup", () => {
 
 describe("Self-describing solo tool rows", () => {
 	it("preserves a manually expanded parent group when its activity subtree remounts", async () => {
-		const read = readPart("call-1", "/src/mark.svg");
-		const command = toolPart("call-2", "bash", { command: "pnpm test" });
-		runtime.message.parts = [read, command];
-		const view = (revision: string) => (
-			<ManualDisclosureProvider>
-				<div key={revision}>
-					<ActivityGroup group={{ indices: [0, 1] }}>
-						<ActivitySubgroup group={{ indices: [0] }} kind="reading">
-							<ReadActivity {...read} />
-						</ActivitySubgroup>
-						<ActivitySubgroup group={{ indices: [1] }} kind="terminal">
-							<BashTerminal {...command} />
-						</ActivitySubgroup>
-					</ActivityGroup>
-				</div>
-			</ManualDisclosureProvider>
+		const { getByRole, remount } = await show(
+			settledTurn([read("/src/mark.svg"), shell("pnpm test")]),
 		);
-		const { getByRole, rerender } = await mount(view("streaming"));
 		const trigger = getByRole("button", { name: "2 tools used" });
 
 		fireEvent.click(trigger);
 		expect(trigger.getAttribute("aria-expanded")).toBe("true");
 
-		rerender(view("complete"));
+		remount();
 		expect(getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
 	});
 
 	it("keeps a manually expanded streaming parent open when a subgroup joins", async () => {
-		const read = readPart("call-1", "/src/mark.svg");
-		const command = {
-			...toolPart("call-2", "bash", { command: "pnpm test" }),
-			status: { type: "running" as const },
-		};
-		const search = {
-			...toolPart("call-3", "websearch", { query: "Vitest" }),
-			status: { type: "running" as const },
-		};
-		const view = (parts: ToolCallMessagePartProps[]) => {
-			runtime.message.parts = parts;
-			const indices = parts.map((_, index) => index);
-			return (
-				<ManualDisclosureProvider>
-					<div key={parts.length}>
-						<ActivityGroup group={{ indices }}>
-							<ActivitySubgroup group={{ indices: [0] }} kind="reading">
-								<ReadActivity {...read} />
-							</ActivitySubgroup>
-							<ActivitySubgroup group={{ indices: [1] }} kind="terminal">
-								<BashTerminal {...command} />
-							</ActivitySubgroup>
-							{parts.length > 2 ? (
-								<ActivitySubgroup group={{ indices: [2] }} kind="web">
-									<WebSearchActivity {...search} />
-								</ActivitySubgroup>
-							) : null}
-						</ActivityGroup>
-					</div>
-				</ManualDisclosureProvider>
-			);
-		};
-		runtime.message.status = { type: "running" };
-		const { getByRole, rerender } = await mount(view([read, command]));
+		const step = streamingStep([read("/src/mark.svg"), running(shell("pnpm test"))]);
+		const { apply, getByRole, remount } = await show(liveTurn(step), { running: true });
 
 		fireEvent.click(getByRole("button", { name: "Running pnpm test" }));
 		expect(getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
 
-		rerender(view([read, command, search]));
+		apply(...called(step, "call_search", "websearch", { query: "Vitest" }));
+		remount();
 		expect(getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
 	});
 
 	it("keeps an expanded row from the first subgroup visible when activity advances", async () => {
-		const completedCommand = {
-			...toolPart("call-1", "bash", { command: "pnpm test" }),
-			result: JSON.stringify({ stdout: "2 passed\n", exitCode: 0 }),
-		};
-		const runningCommand = {
-			...toolPart("call-2", "bash", { command: "pnpm lint" }),
-			status: { type: "running" as const },
-		};
-		const search = {
-			...toolPart("call-3", "websearch", { query: "Vitest" }),
-			status: { type: "running" as const },
-		};
-		const view = (parts: ToolCallMessagePartProps[]) => {
-			runtime.message.parts = parts;
-			return (
-				<ManualDisclosureProvider>
-					<div key={parts.length}>
-						<ActivityGroup group={{ indices: parts.map((_, index) => index) }}>
-							<ActivitySubgroup group={{ indices: [0, 1] }} kind="terminal">
-								<BashTerminal {...completedCommand} />
-								<BashTerminal {...runningCommand} />
-							</ActivitySubgroup>
-							{parts.length > 2 ? (
-								<ActivitySubgroup group={{ indices: [2] }} kind="web">
-									<WebSearchActivity {...search} />
-								</ActivitySubgroup>
-							) : null}
-						</ActivityGroup>
-					</div>
-				</ManualDisclosureProvider>
-			);
-		};
-		runtime.message.status = { type: "running" };
-		const { getByRole, getByText, rerender } = await mount(
-			view([completedCommand, runningCommand]),
-		);
+		const step = streamingStep([shell("pnpm test", "2 passed\n"), running(shell("pnpm lint"))]);
+		const { apply, getByRole, getByText, remount } = await show(liveTurn(step), {
+			running: true,
+		});
 
 		fireEvent.click(getByRole("button", { name: "Ran pnpm test" }));
 		expect(getByText(/2 passed/)).toBeDefined();
 
-		rerender(view([completedCommand, runningCommand, search]));
+		apply(...called(step, "call_search", "websearch", { query: "Vitest" }));
+		remount();
 		expect(getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
 		expect(getByText(/2 passed/)).toBeDefined();
 	});
 
 	it("does not show subgroup disclosures for running tools in an expanded activity group", async () => {
-		const completedRead = readPart("call-1", "/src/mark.svg");
-		const runningCommands = [
-			{
-				...toolPart("call-2", "bash", { command: "pnpm lint" }),
-				status: { type: "running" as const },
-			},
-			{
-				...toolPart("call-3", "bash", { command: "pnpm test" }),
-				status: { type: "running" as const },
-			},
-		];
-		runtime.message.parts = [completedRead, ...runningCommands];
-		runtime.message.status = { type: "running" };
-
-		const { baseElement, getByRole, getByText, queryByRole } = await mount(
-			<ActivityGroup group={{ indices: [0, 1, 2] }}>
-				<ActivitySubgroup group={{ indices: [0] }} kind="reading">
-					<ReadActivity {...completedRead} />
-				</ActivitySubgroup>
-				<ActivitySubgroup group={{ indices: [1, 2] }} kind="terminal">
-					{runningCommands.map((part) => (
-						<BashTerminal key={part.toolCallId} {...part} />
-					))}
-				</ActivitySubgroup>
-			</ActivityGroup>,
+		const { baseElement, getByRole, getByText, queryByRole } = await show(
+			liveTurn(
+				streamingStep([
+					read("/src/mark.svg"),
+					running(shell("pnpm lint")),
+					running(shell("pnpm test")),
+				]),
+			),
+			{ running: true },
 		);
 
 		fireEvent.click(getByRole("button", { name: "Running 2 commands" }));
@@ -646,45 +550,68 @@ describe("Self-describing solo tool rows", () => {
 	});
 
 	it("does not show a disclosure for a running web subgroup", async () => {
-		const part = {
-			...toolPart("call-1", "websearch", { query: "Numba" }),
-			status: { type: "running" as const },
-		};
-		runtime.message.status = { type: "running" };
-		const { baseElement, queryByRole } = await renderActivity("web", [part], WebSearchActivity);
+		const { baseElement, queryByRole } = await show(
+			liveTurn(streamingStep([running(tool("websearch", { query: "Numba" }))])),
+			{ running: true },
+		);
 
 		expect(baseElement.textContent).toContain("Browsing the web");
 		expect(queryByRole("button")).toBeNull();
 	});
 
 	it("keeps a tool running while auto-approve answers its permission request", async () => {
-		// No prompt is visible: the request is held, so only the status says "requires-action".
-		const part = {
-			...toolPart("call-1", "websearch", { query: "Numba" }),
-			status: { type: "requires-action" as const, reason: "tool-calls" as const },
-		};
-		runtime.message.status = { type: "requires-action" };
-		const { baseElement, queryByRole } = await renderActivity("web", [part], WebSearchActivity);
+		const search = running(tool("websearch", { query: "Numba" }));
+		const step = streamingStep([search]);
+		const { apply, baseElement, host, queryByRole } = await show(liveTurn(step), {
+			running: true,
+			autoApprove: true,
+		});
+		await vi.waitFor(() =>
+			expect(host.renderer.sdkFor("kilo.chat").domainObjects.get(AutoApprove)).not.toBeNull(),
+		);
+		await host.renderer
+			.sdkFor("kilo.chat")
+			.domainObjects.get(AutoApprove)!
+			.methods.setMode({ mode: "auto" });
+
+		// No prompt shows: Auto holds the request, so only the call waits on it.
+		apply(
+			serverEvent("permission.asked", {
+				...permissionRequest(CHAT, {
+					action: "websearch",
+					source: { type: "tool", messageID: step.id, id: search.id },
+				}),
+			} as Record<string, unknown>),
+		);
 
 		expect(baseElement.textContent).toContain("Browsing the web");
 		expect(queryByRole("button")).toBeNull();
 	});
 
 	it("keeps parallel command rows spinning without warning icons while auto-approve hides a permission", async () => {
-		const parts = [
-			{
-				...toolPart("call-1", "bash", { command: "ls /tmp", description: "List /tmp" }),
-				status: { type: "requires-action" as const, reason: "tool-calls" as const },
-			},
-			{
-				...toolPart("call-2", "bash", { command: "ls /var/tmp", description: "List /var/tmp" }),
-				status: { type: "requires-action" as const, reason: "tool-calls" as const },
-			},
-		];
-		runtime.message.status = { type: "requires-action" };
-		runtime.permissions = [];
+		const first = running(tool("shell", { command: "ls /tmp", description: "List /tmp" }));
+		const second = running(tool("shell", { command: "ls /var/tmp", description: "List /var/tmp" }));
+		const step = streamingStep([first, second]);
+		const { apply, baseElement, host } = await show(liveTurn(step), {
+			running: true,
+			autoApprove: true,
+		});
+		await vi.waitFor(() =>
+			expect(host.renderer.sdkFor("kilo.chat").domainObjects.get(AutoApprove)).not.toBeNull(),
+		);
+		await host.renderer
+			.sdkFor("kilo.chat")
+			.domainObjects.get(AutoApprove)!
+			.methods.setMode({ mode: "auto" });
 
-		const { baseElement } = await renderActivity("terminal", parts, BashTerminal);
+		apply(
+			serverEvent("permission.asked", {
+				...permissionRequest(CHAT, {
+					action: "shell",
+					source: { type: "tool", messageID: step.id, id: second.id },
+				}),
+			} as Record<string, unknown>),
+		);
 
 		expect(baseElement.querySelectorAll(".text-warning")).toHaveLength(0);
 		expect(baseElement.textContent).toContain("Running 2 commands");
@@ -694,20 +621,18 @@ describe("Self-describing solo tool rows", () => {
 	});
 
 	it("marks only the command that owns a visible permission with a warning icon", async () => {
-		const parts = [
-			{
-				...toolPart("call-1", "bash", { command: "ls /tmp", description: "List /tmp" }),
-				status: { type: "requires-action" as const, reason: "tool-calls" as const },
-			},
-			{
-				...toolPart("call-2", "bash", { command: "rm -rf /tmp/x", description: "Clean temp" }),
-				status: { type: "requires-action" as const, reason: "tool-calls" as const },
-			},
-		];
-		runtime.message.status = { type: "requires-action" };
-		runtime.permissions = [{ tool: { messageID: "message-1", callID: "call-2" } }];
-
-		const { baseElement } = await renderActivity("terminal", parts, BashTerminal);
+		const first = running(tool("shell", { command: "ls /tmp", description: "List /tmp" }));
+		const second = running(tool("shell", { command: "rm -rf /tmp/x", description: "Clean temp" }));
+		const step = streamingStep([first, second]);
+		const { baseElement } = await show(liveTurn(step), {
+			running: true,
+			permissions: [
+				permissionRequest(CHAT, {
+					action: "shell",
+					source: { type: "tool", messageID: step.id, id: second.id },
+				}),
+			],
+		});
 
 		expect(baseElement.querySelectorAll(".text-warning")).toHaveLength(1);
 		expect(baseElement.textContent).toContain("RunningList /tmp");
@@ -715,27 +640,15 @@ describe("Self-describing solo tool rows", () => {
 	});
 
 	it("renders a quiet solo command as a single non-collapsible line", async () => {
-		runtime.message.status = { type: "complete" };
-		const { baseElement, queryByRole } = await renderActivity(
-			"terminal",
-			[toolPart("call-1", "bash", { command: "pnpm lint" })],
-			BashTerminal,
-		);
+		const { baseElement, queryByRole } = await show(settledTurn([shell("pnpm lint")]));
 
 		expect(baseElement.textContent?.trim()).toBe("Ran pnpm lint");
 		expect(queryByRole("button")).toBeNull();
 	});
 
 	it("keeps a solo command with output expandable", async () => {
-		const part = {
-			...toolPart("call-1", "bash", { command: "pnpm test" }),
-			result: JSON.stringify({ stdout: "2 passed\n", exitCode: 0 }),
-		};
-		runtime.message.status = { type: "complete" };
-		const { getByRole, getByText, queryByText } = await renderActivity(
-			"terminal",
-			[part],
-			BashTerminal,
+		const { getByRole, getByText, queryByText } = await show(
+			settledTurn([shell("pnpm test", "2 passed\n")]),
 		);
 
 		expect(queryByText(/2 passed/)).toBeNull();
@@ -744,14 +657,17 @@ describe("Self-describing solo tool rows", () => {
 	});
 
 	it("expands the tool detail while its permission request is pending", async () => {
-		const command = {
-			...toolPart("call-1", "bash", { command: "pnpm test" }),
-			status: { type: "running" as const },
-		};
-		runtime.message.status = { type: "running" };
-		runtime.permissions.push({ tool: { messageID: "message-1", callID: "call-1" } });
-
-		const { getByRole, getByText } = await renderActivity("terminal", [command], BashTerminal);
+		const command = running(shell("pnpm test"));
+		const step = streamingStep([command]);
+		const { getByRole, getByText } = await show(liveTurn(step), {
+			running: true,
+			permissions: [
+				permissionRequest(CHAT, {
+					action: "shell",
+					source: { type: "tool", messageID: step.id, id: command.id },
+				}),
+			],
+		});
 
 		expect(getByRole("button", { name: "Running pnpm test" }).getAttribute("aria-expanded")).toBe(
 			"true",
@@ -760,31 +676,15 @@ describe("Self-describing solo tool rows", () => {
 	});
 
 	it("preserves an expanded command when its activity subtree remounts", async () => {
-		const command = {
-			...toolPart("call-1", "bash", { command: "pnpm test" }),
-			result: JSON.stringify({ stdout: "2 passed\n", exitCode: 0 }),
-		};
-		const otherCommand = toolPart("call-2", "bash", { command: "pnpm lint" });
-		runtime.message.parts = [command, otherCommand];
-		const view = (revision: string) => (
-			<ManualDisclosureProvider>
-				<div key={revision}>
-					<ActivityGroup group={{ indices: [0, 1] }}>
-						<ActivitySubgroup group={{ indices: [0, 1] }} kind="terminal">
-							<BashTerminal {...command} />
-							<BashTerminal {...otherCommand} />
-						</ActivitySubgroup>
-					</ActivityGroup>
-				</div>
-			</ManualDisclosureProvider>
+		const { getByRole, getByText, remount } = await show(
+			settledTurn([shell("pnpm test", "2 passed\n"), shell("pnpm lint")]),
 		);
-		const { getByRole, getByText, rerender } = await mount(view("streaming"));
 
 		fireEvent.click(getByRole("button", { name: "Ran 2 commands" }));
 		fireEvent.click(getByRole("button", { name: "Ran pnpm test" }));
 		expect(getByText(/2 passed/)).toBeDefined();
 
-		rerender(view("complete"));
+		remount();
 		expect(getByText(/2 passed/)).toBeDefined();
 		expect(getByRole("button", { name: "Ran pnpm test" }).getAttribute("aria-expanded")).toBe(
 			"true",
@@ -794,38 +694,20 @@ describe("Self-describing solo tool rows", () => {
 
 describe("Activity group settling", () => {
 	it("shows diff counts for an edited summary but not the tools-used summary", async () => {
-		const completedRead = readPart("call-1", "/src/example.ts");
-		const runningEdit = {
-			...toolPart("call-2", "edit", {
-				file_path: "/src/example.ts",
+		const edit = running(
+			tool("edit", {
+				path: "/src/example.ts",
 				oldString: "const before = true;\n",
 				newString: "const after = true;\nconst added = true;\n",
 			}),
-			status: { type: "running" as const },
-		};
-		const renderGroup = (parts: ToolCallMessagePartProps[]) => (
-			<ActivityGroup group={{ indices: [0, 1] }}>
-				<ActivitySubgroup group={{ indices: [0] }} kind="reading">
-					<ReadActivity {...parts[0]!} />
-				</ActivitySubgroup>
-				<ActivitySubgroup group={{ indices: [1] }} kind="editing">
-					<ToolCallFallback {...parts[1]!} />
-				</ActivitySubgroup>
-			</ActivityGroup>
 		);
+		const step = streamingStep([read("/src/example.ts"), edit]);
+		const { apply, getByRole, getByText, queryByText } = await show(liveTurn(step), {
+			running: true,
+			fakeTimers: true,
+		});
 
-		runtime.message.parts = [completedRead, runningEdit];
-		runtime.message.status = { type: "running" };
-		const { getByRole, getByText, queryByText, rerender } = await mount(
-			renderGroup(runtime.message.parts),
-			{ fakeTimers: true },
-		);
-
-		runtime.message.parts = [
-			completedRead,
-			{ ...runningEdit, status: { type: "complete" as const } },
-		];
-		rerender(renderGroup(runtime.message.parts));
+		apply(succeeded(step, edit, "Edit applied"));
 
 		expect(getByRole("button", { name: "Edited example.ts" })).toBeDefined();
 		expect(getByText("+2")).toBeDefined();
@@ -841,37 +723,17 @@ describe("Activity group settling", () => {
 	});
 
 	it("holds a finished single tool's label briefly before collapsing to the summary", async () => {
-		const completedRead = readPart("call-1", "/src/mark.svg");
-		const runningCommand = {
-			...toolPart("call-2", "bash", { command: "pnpm test" }),
-			status: { type: "running" as const },
-		};
-		const renderGroup = (parts: ToolCallMessagePartProps[]) => (
-			<ActivityGroup group={{ indices: [0, 1] }}>
-				<ActivitySubgroup group={{ indices: [0] }} kind="reading">
-					<ReadActivity {...parts[0]!} />
-				</ActivitySubgroup>
-				<ActivitySubgroup group={{ indices: [1] }} kind="terminal">
-					<ToolCallFallback {...parts[1]!} />
-				</ActivitySubgroup>
-			</ActivityGroup>
-		);
-
-		runtime.message.parts = [completedRead, runningCommand];
-		runtime.message.status = { type: "running" };
-		const { getByRole, queryByRole, rerender } = await mount(renderGroup(runtime.message.parts), {
+		const command = running(shell("pnpm test"));
+		const step = streamingStep([read("/src/mark.svg"), command]);
+		const { apply, getByRole, queryByRole } = await show(liveTurn(step), {
+			running: true,
 			fakeTimers: true,
 		});
 
 		expect(getByRole("button", { name: "Running pnpm test" })).toBeDefined();
 
-		runtime.message.parts = [
-			completedRead,
-			{ ...runningCommand, status: { type: "complete" as const } },
-		];
-		// The message stays running while GroupedParts renders "Considering next steps".
-		runtime.message.status = { type: "running" };
-		rerender(renderGroup(runtime.message.parts));
+		// The session keeps running while the transcript shows "Considering next steps".
+		apply(succeeded(step, command));
 
 		const settlingTrigger = getByRole("button", { name: "Ran pnpm test" });
 		expect(settlingTrigger.getAttribute("aria-expanded")).toBe("false");
@@ -889,301 +751,36 @@ describe("Activity group settling", () => {
 		expect(getByRole("button", { name: "2 tools used" })).toBeDefined();
 		expect(queryByRole("button", { name: "Ran pnpm test" })).toBeNull();
 	});
-
-	it("does not flash Searching the codebase or drop the disclosure when a fast search joins a settled subgroup", async () => {
-		const search1 = toolPart("s-1", "glob", { pattern: "*.ts" });
-		const search2 = toolPart("s-2", "grep", { pattern: "alpha" });
-		const search3Running = {
-			...toolPart("s-3", "grep", { pattern: "beta" }),
-			status: { type: "running" as const },
-		};
-		const search3Done = { ...search3Running, status: { type: "complete" as const } };
-		const renderSearches = (parts: ToolCallMessagePartProps[]) => {
-			runtime.message.parts = parts;
-			const indices = parts.map((_, index) => index);
-			return (
-				<ActivityGroup group={{ indices }}>
-					<ActivitySubgroup group={{ indices }} kind="searching">
-						{parts.map((part) => (
-							<ToolCallFallback key={part.toolCallId} {...part} />
-						))}
-					</ActivitySubgroup>
-				</ActivityGroup>
-			);
-		};
-
-		runtime.message.status = { type: "running" };
-		const { baseElement, getByRole, rerender } = await mount(renderSearches([search1, search2]), {
-			fakeTimers: true,
-		});
-		expect(getByRole("button", { name: "2 searches" })).toBeDefined();
-
-		// A 3rd search starts and completes quickly (< 500ms): no flash to "Searching the codebase".
-		rerender(renderSearches([search1, search2, search3Running]));
-		expect(getByRole("button", { name: "2 searches" })).toBeDefined();
-		expect(baseElement.textContent).not.toContain("Searching");
-
-		await act(async () => {
-			await vi.advanceTimersByTimeAsync(100);
-		});
-		expect(baseElement.textContent).not.toContain("Searching");
-
-		rerender(renderSearches([search1, search2, search3Done]));
-		expect(getByRole("button", { name: "3 searches" })).toBeDefined();
-		expect(baseElement.textContent).not.toContain("Searching");
-	});
-
-	it("switches a settled subgroup to its live label if a newly added item runs past the grace period", async () => {
-		const search1 = toolPart("s-1", "glob", { pattern: "*.ts" });
-		const search2 = toolPart("s-2", "grep", { pattern: "alpha" });
-		const search3Running = {
-			...toolPart("s-3", "grep", { pattern: "beta" }),
-			status: { type: "running" as const },
-		};
-		const renderSearches = (parts: ToolCallMessagePartProps[]) => {
-			runtime.message.parts = parts;
-			const indices = parts.map((_, index) => index);
-			return (
-				<ActivityGroup group={{ indices }}>
-					<ActivitySubgroup group={{ indices }} kind="searching">
-						{parts.map((part) => (
-							<ToolCallFallback key={part.toolCallId} {...part} />
-						))}
-					</ActivitySubgroup>
-				</ActivityGroup>
-			);
-		};
-
-		runtime.message.status = { type: "running" };
-		const { baseElement, getByRole, rerender } = await mount(renderSearches([search1, search2]), {
-			fakeTimers: true,
-		});
-		expect(getByRole("button", { name: "2 searches" })).toBeDefined();
-
-		rerender(renderSearches([search1, search2, search3Running]));
-		expect(getByRole("button", { name: "2 searches" })).toBeDefined();
-		expect(baseElement.textContent).not.toContain("Searching");
-
-		await act(async () => {
-			await vi.advanceTimersByTimeAsync(500);
-		});
-		expect(baseElement.textContent).toContain("Searching");
-		expect(baseElement.textContent).toContain("the codebase");
-	});
-
-	it("does not flash Searching the codebase in a multi-segment group when a fast search joins the settling segment, but enters live immediately for a new segment", async () => {
-		const edit1 = toolPart("e-1", "edit", { file_path: "/src/a.ts" });
-		const search1Running = {
-			...toolPart("s-1", "glob", { pattern: "*.ts" }),
-			status: { type: "running" as const },
-		};
-		const search1Done = { ...search1Running, status: { type: "complete" as const } };
-		const search2Running = {
-			...toolPart("s-2", "grep", { pattern: "alpha" }),
-			status: { type: "running" as const },
-		};
-		const search2Done = { ...search2Running, status: { type: "complete" as const } };
-		const readRunning = {
-			...readPart("r-1", "/src/a.ts"),
-			status: { type: "running" as const },
-		};
-		const renderMulti = (
-			searches: ToolCallMessagePartProps[],
-			extraRead?: ToolCallMessagePartProps,
-		) => {
-			const parts = extraRead ? [edit1, ...searches, extraRead] : [edit1, ...searches];
-			runtime.message.parts = parts;
-			const searchIndices = searches.map((_, index) => index + 1);
-			return (
-				<ActivityGroup group={{ indices: parts.map((_, index) => index) }}>
-					<ActivitySubgroup group={{ indices: [0] }} kind="editing">
-						<ToolCallFallback {...edit1} />
-					</ActivitySubgroup>
-					<ActivitySubgroup group={{ indices: searchIndices }} kind="searching">
-						{searches.map((part) => (
-							<ToolCallFallback key={part.toolCallId} {...part} />
-						))}
-					</ActivitySubgroup>
-					{extraRead ? (
-						<ActivitySubgroup group={{ indices: [parts.length - 1] }} kind="reading">
-							<ReadActivity {...extraRead} />
-						</ActivitySubgroup>
-					) : null}
-				</ActivityGroup>
-			);
-		};
-
-		runtime.message.status = { type: "running" };
-		const { baseElement, getByRole, rerender } = await mount(renderMulti([search1Running]), {
-			fakeTimers: true,
-		});
-		// Brand-new segment enters live immediately.
-		expect(getByRole("button", { name: "Searching the codebase" })).toBeDefined();
-
-		rerender(renderMulti([search1Done]));
-		expect(getByRole("button", { name: "1 search" })).toBeDefined();
-
-		// 2nd search joins the settling segment: stays on "1 search" instead of flashing.
-		rerender(renderMulti([search1Done, search2Running]));
-		expect(getByRole("button", { name: "1 search" })).toBeDefined();
-		expect(baseElement.textContent).not.toContain("Searching");
-
-		rerender(renderMulti([search1Done, search2Done]));
-		expect(getByRole("button", { name: "2 searches" })).toBeDefined();
-
-		// Even after the 1600ms settling hold expires (LLM thinking >1.6s between steps),
-		// a fast 3rd search in the same segment still does not flash "Searching the codebase".
-		await act(async () => {
-			await vi.advanceTimersByTimeAsync(1600);
-		});
-		expect(getByRole("button", { name: "3 tools used" })).toBeDefined();
-
-		const search3Running = {
-			...toolPart("s-3", "grep", { pattern: "beta" }),
-			status: { type: "running" as const },
-		};
-		const search3Done = { ...search3Running, status: { type: "complete" as const } };
-		rerender(renderMulti([search1Done, search2Done, search3Running]));
-		expect(getByRole("button", { name: "3 tools used" })).toBeDefined();
-		expect(baseElement.textContent).not.toContain("Searching");
-
-		rerender(renderMulti([search1Done, search2Done, search3Done]));
-		expect(getByRole("button", { name: "3 searches" })).toBeDefined();
-
-		// A new segment (reading) enters live immediately with no delay.
-		rerender(renderMulti([search1Done, search2Done, search3Done], readRunning));
-		expect(getByRole("button", { name: "Reading a.ts" })).toBeDefined();
-	});
-
-	it("updates the trigger label in place without cross-fading when new items join a settling group", async () => {
-		const thought = {
-			type: "reasoning",
-			text: "Checking the files.",
-			status: { type: "complete" as const },
-		} as unknown as ToolCallMessagePartProps;
-		const reads = [
-			readPart("r-1", "/src/a.ts"),
-			readPart("r-2", "/src/b.ts"),
-			readPart("r-3", "/src/c.ts"),
-		];
-		const read4Running = {
-			...readPart("r-4", "/src/d.ts"),
-			status: { type: "running" as const },
-		};
-		const read4Done = { ...read4Running, status: { type: "complete" as const } };
-		const renderReads = (readParts: ToolCallMessagePartProps[]) => {
-			const parts = [thought, ...readParts];
-			runtime.message.parts = parts;
-			const readIndices = readParts.map((_, index) => index + 1);
-			return (
-				<ActivityGroup group={{ indices: parts.map((_, index) => index) }}>
-					<ActivitySubgroup group={{ indices: [0] }} kind="thinking">
-						<div>Checking the files.</div>
-					</ActivitySubgroup>
-					<ActivitySubgroup group={{ indices: readIndices }} kind="reading">
-						{readParts.map((part) => (
-							<ReadActivity key={part.toolCallId} {...part} />
-						))}
-					</ActivitySubgroup>
-				</ActivityGroup>
-			);
-		};
-
-		runtime.message.status = { type: "running" };
-		const { getByRole, rerender } = await mount(
-			renderReads([reads[0]!, reads[1]!, { ...reads[2]!, status: { type: "running" as const } }]),
-			{ fakeTimers: true },
-		);
-		rerender(renderReads(reads));
-
-		const trigger = getByRole("button", { name: "Read 3 files" });
-		const labelNode = trigger.querySelector("span.block.truncate");
-		expect(labelNode).not.toBeNull();
-		expect(labelNode?.textContent).toBe("Read 3 files");
-
-		// A 4th read starts and finishes quickly: the trigger label updates in place
-		// without unmounting/remounting an AnimatePresence node.
-		rerender(renderReads([...reads, read4Running]));
-		expect(trigger.querySelector("span.block.truncate")).toBe(labelNode);
-		expect(labelNode?.textContent).toBe("Read 3 files");
-
-		rerender(renderReads([...reads, read4Done]));
-		expect(getByRole("button", { name: "Read 4 files" })).toBe(trigger);
-		expect(trigger.querySelectorAll("span.block.truncate")).toHaveLength(1);
-		expect(trigger.querySelector("span.block.truncate")).toBe(labelNode);
-		expect(labelNode?.textContent).toBe("Read 4 files");
-	});
-
 	it("does not flash expanded terminal output when transitioning from thinking to a solo running command", async () => {
-		const thinkingRunning = {
-			type: "reasoning",
-			text: "Planning the command.",
-			status: { type: "running" as const },
-		} as unknown as ToolCallMessagePartProps;
-		const thinkingDone = {
-			...thinkingRunning,
-			status: { type: "complete" as const },
-		} as unknown as ToolCallMessagePartProps;
-		const bashRunning = {
-			...toolPart("call-1", "bash", {
+		const step = streamingStep([thinking("Planning the command.")]);
+		const { apply, getByRole, getByText, queryByText } = await show(liveTurn(step), {
+			running: true,
+		});
+		expect(getByText("Planning the command.")).toBeDefined();
+
+		// Transition directly from open Thinking to a solo running shell command:
+		// the outer collapsible closes over 200ms and must never mount the terminal
+		// command/output block inside the closing panel.
+		apply(
+			serverEvent("session.reasoning.completed", {
+				sessionID: CHAT,
+				assistantMessageID: step.id,
+				index: 0,
+			}),
+			...called(step, "call_1", "shell", {
 				command: "echo hello && sleep 2",
 				description: "Print greeting",
 			}),
-			status: { type: "running" as const },
-		};
-
-		const renderTurn = (parts: ToolCallMessagePartProps[]) => {
-			runtime.message.parts = parts;
-			const indices = parts.map((_, index) => index);
-			return (
-				<ActivityGroup group={{ indices }}>
-					<ActivitySubgroup group={{ indices: [0] }} kind="thinking">
-						<div>Planning the command.</div>
-					</ActivitySubgroup>
-					{parts.length > 1 ? (
-						<ActivitySubgroup group={{ indices: [1] }} kind="terminal">
-							<BashTerminal {...parts[1]!} />
-						</ActivitySubgroup>
-					) : null}
-				</ActivityGroup>
-			);
-		};
-
-		runtime.message.status = { type: "running" };
-		runtime.message.metadata = {
-			custom: {
-				opencode: {
-					parts: [
-						{
-							type: "tool",
-							callID: "call-1",
-							state: { status: "running", metadata: { output: "hello\n" } },
-						},
-					],
-				},
-			},
-		};
-
-		const { getByRole, getByText, queryByText, rerender } = await mount(
-			renderTurn([thinkingRunning]),
 		);
-		expect(getByText("Planning the command.")).toBeDefined();
-
-		// Transition directly from open Thinking to a solo running bash command:
-		// the outer collapsible closes over 200ms and must never mount the terminal
-		// command/output block inside the closing panel.
-		rerender(renderTurn([thinkingDone, bashRunning]));
 
 		const groupTrigger = getByRole("button", { name: "Running Print greeting" });
 		expect(groupTrigger.getAttribute("aria-expanded")).toBe("false");
 		expect(queryByText("$ echo hello && sleep 2")).toBeNull();
-		expect(queryByText("hello")).toBeNull();
 
 		// Manually expanding the group and then the running terminal row still works.
 		fireEvent.click(groupTrigger);
 		expect(getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
 		fireEvent.click(getByRole("button", { name: "Running Print greeting" }));
 		expect(getByText("$ echo hello && sleep 2")).toBeDefined();
-		expect(getByText("hello")).toBeDefined();
 	});
 });

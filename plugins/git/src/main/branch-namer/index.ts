@@ -72,7 +72,8 @@ function readArmed(saved: unknown): ArmedChats {
  *   `worktree-branch-renamed` and toasts it), then the work session takes the
  *   new branch (`setBranch`, which rewrites its chats' stamps too).
  * - Progress per chat is kept in kv (`branch-namer`); a deleted work
- *   session's chats are dropped.
+ *   session's chats are dropped, and so are chats a full read of kilo.core's
+ *   list (`listed`) shows the server no longer has (`findMissing`).
  */
 export function activateBranchNamer(sdk: PluginSdk, { vcs }: BranchNamerOptions): void {
 	sdk.domainObjects.provide(BranchNamer, (ctx) => {
@@ -125,6 +126,15 @@ export function activateBranchNamer(sdk: PluginSdk, { vcs }: BranchNamerOptions)
 			log: (message) => ctx.logger.warn(message),
 		});
 
+		/** Drops the progress of armed chats the server no longer has. */
+		async function forgetMissingChats(handle: DomainObjectHandle<typeof Chats>): Promise<void> {
+			const listed = handle.getState().chats;
+			const unlisted = namer.armedChats().filter((id) => !listed[id]);
+			if (unlisted.length === 0) return;
+			const { missing } = await handle.methods.findMissing({ ids: unlisted });
+			missing.forEach(namer.forget);
+		}
+
 		return {
 			initialState: {},
 			methods: {},
@@ -163,6 +173,13 @@ export function activateBranchNamer(sdk: PluginSdk, { vcs }: BranchNamerOptions)
 								namer.prompt({ chatId, text, model }),
 							),
 							handle.on("turn-ended", ({ chatId }) => namer.turnEnded(chatId)),
+							handle.on("listed", () => {
+								forgetMissingChats(handle).catch((error: unknown) => {
+									ctx.logger.warn(
+										`Could not drop deleted chats' branch naming: ${error instanceof Error ? error.message : String(error)}`,
+									);
+								});
+							}),
 						];
 						stopChats = () => stops.forEach((stop) => stop());
 					},

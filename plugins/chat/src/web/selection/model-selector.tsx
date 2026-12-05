@@ -13,7 +13,6 @@ import {
 } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { ChevronDownIcon } from "lucide-react";
-import { useAui } from "@assistant-ui/react";
 
 import {
 	Command,
@@ -577,6 +576,8 @@ export type ModelSelectorItemProps = Omit<ComponentProps<typeof CommandItem>, "v
 	model: ModelOption;
 	/** When false, the selected check is omitted so callers can render their own trailing actions. */
 	showCheck?: boolean;
+	/** When false, selecting a new model keeps the popover open for inline tuning; selecting the active model closes it. */
+	closeOnSelect?: boolean;
 };
 
 function ModelSelectorItem({
@@ -585,6 +586,7 @@ function ModelSelectorItem({
 	children,
 	onSelect,
 	showCheck = true,
+	closeOnSelect = true,
 	...props
 }: ModelSelectorItemProps) {
 	const { value, setValue, setOpen } = useModelSelectorContext();
@@ -597,8 +599,12 @@ function ModelSelectorItem({
 			keywords={[model.name, ...(model.keywords ?? [])]}
 			{...(model.disabled ? { disabled: true } : undefined)}
 			onSelect={(selectedValue) => {
-				setValue(model.id);
-				setOpen(false);
+				if (closeOnSelect || isSelected) {
+					setValue(model.id);
+					setOpen(false);
+				} else {
+					setValue(model.id);
+				}
 				onSelect?.(selectedValue);
 			}}
 			data-checked={showCheck && isSelected}
@@ -707,28 +713,6 @@ export type ModelSelectorProps = Omit<ModelSelectorRootProps, "children"> &
 		contentClassName?: string;
 	};
 
-/** Registers the selection with assistant-ui's ModelContext system. The
- * context's effort is already resolved against the selected model. */
-function ModelSelectorModelContext() {
-	const { value, effort } = useModelSelectorContext();
-	const api = useAui();
-
-	useEffect(() => {
-		if (value === undefined) return;
-		const config = {
-			config: {
-				modelName: value,
-				...(effort !== undefined ? { reasoningEffort: effort } : undefined),
-			},
-		};
-		return api.modelContext.register({
-			getModelContext: () => config,
-		});
-	}, [api, value, effort]);
-
-	return null;
-}
-
 const ModelSelectorImpl = ({
 	searchable,
 	variant,
@@ -740,7 +724,6 @@ const ModelSelectorImpl = ({
 }: ModelSelectorProps) => {
 	return (
 		<ModelSelectorRoot {...rootProps}>
-			<ModelSelectorModelContext />
 			<ModelSelectorTrigger variant={variant} size={size} className={className} />
 			<ModelSelectorContent
 				{...(align !== undefined ? { align } : {})}

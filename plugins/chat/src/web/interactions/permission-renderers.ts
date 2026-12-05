@@ -1,3 +1,5 @@
+import type { SessionMessageInfo } from "@kilocode/client";
+
 import type { Contribution } from "@kilo-desktop/kernel";
 import { useExtensions } from "@kilo-desktop/kernel/web";
 import { Tool, toolWireName } from "@kilo-desktop/plugin-core/contracts";
@@ -9,40 +11,52 @@ import {
 	type QuestionOptionInteraction,
 } from "../../contracts";
 import { useOptionalExtensions } from "../optional-extensions";
+import { toolArgs } from "../timeline/tool-args";
+import { findKiloTool } from "../tools/kilo-tool";
 
 export type PermissionRendererContribution = Contribution<typeof PermissionRenderer>;
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-	return typeof value === "object" && value !== null
-		? (value as Record<string, unknown>)
-		: undefined;
-}
-
 /**
  * The arguments of the tool call a permission request is about. The request
- * names the call (`tool: {messageID, callID}`) but carries no arguments, so
- * the call is found in the thread by its id.
+ * names the call (`source: {messageID, id}`: the step and the call) but
+ * carries no arguments, so the stored call is found among the session's
+ * messages, in the named step first.
  */
 export function findPermissionToolArgs(
-	messages: readonly unknown[] | undefined,
-	tool: { readonly messageID: string; readonly callID: string } | undefined,
-): unknown {
-	if (!tool?.callID) return undefined;
-	for (const message of messages ?? []) {
-		const content = asRecord(message)?.content;
-		if (!Array.isArray(content)) continue;
-		for (const part of content) {
-			const record = asRecord(part);
-			if (record?.type === "tool-call" && record.toolCallId === tool.callID) return record.args;
-		}
-	}
-	return undefined;
+	messages: readonly SessionMessageInfo[],
+	source: { readonly messageID: string; readonly id: string } | undefined,
+): Record<string, unknown> | undefined {
+	if (!source?.id) return undefined;
+	const step = messages.find((message) => message.id === source.messageID);
+	const tool =
+		(step ? findKiloTool([step], source.id) : undefined) ?? findKiloTool(messages, source.id);
+	return tool ? toolArgs(tool) : undefined;
+}
+
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: undefined;
+
+/**
+ * The arguments a permission request is about. Kilo sends the call's input in
+ * `metadata.input`; for a call inside a Code Mode script that is the only
+ * place they are, since `source` names the script's `execute` call. Requests
+ * without it fall back to the named call's arguments.
+ */
+export function permissionToolArgs(
+	metadata: Readonly<Record<string, unknown>>,
+	messages: readonly SessionMessageInfo[],
+	source: { readonly messageID: string; readonly id: string } | undefined,
+): Record<string, unknown> | undefined {
+	const input = asRecord(metadata["input"]);
+	return input ?? findPermissionToolArgs(messages, source);
 }
 
 /** The contributions that apply to a permission request, highest priority first. */
 export function permissionRenderers(
 	contributions: readonly PermissionRendererContribution[],
-	request: Partial<Pick<PermissionInteraction, "toolKey" | "permission">>,
+	request: Partial<Pick<PermissionInteraction, "toolKey" | "action">>,
 ): PermissionRendererContribution[] {
 	return contributions.filter(
 		(contribution) =>
@@ -54,7 +68,7 @@ export function permissionRenderers(
 export interface PermissionPresentation {
 	readonly title: string | undefined;
 	readonly allowAlways: boolean;
-	readonly showPatterns: boolean;
+	readonly showResources: boolean;
 	readonly details: readonly PermissionRendererContribution[];
 }
 
@@ -66,16 +80,16 @@ export function presentPermission(
 	const applicable = permissionRenderers(contributions, request);
 	let title: string | undefined;
 	let allowAlways = true;
-	let showPatterns = true;
+	let showResources = true;
 	for (const { implementation } of applicable) {
 		title ??= implementation?.permissionTitle?.(request);
 		if (implementation?.allowAlways?.(request) === false) allowAlways = false;
-		if (implementation?.showPatterns?.(request) === false) showPatterns = false;
+		if (implementation?.showResources?.(request) === false) showResources = false;
 	}
 	return {
 		title,
 		allowAlways,
-		showPatterns,
+		showResources,
 		details: applicable.filter((contribution) => contribution.implementation?.PermissionDetail),
 	};
 }

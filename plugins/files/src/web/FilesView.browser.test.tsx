@@ -1568,8 +1568,8 @@ describe("FilesView", () => {
 			document.querySelector('[data-qa-id="files-markdown-preview"]')?.textContent,
 		).not.toContain("hidden");
 		expect(document.querySelector('[data-qa-id="files-markdown-preview"] script')).toBeNull();
+		await expect.element(page.getByTestId("markdown-file-link")).toHaveTextContent("index.ts");
 		const fileLink = document.querySelector<HTMLElement>('[data-qa-id="markdown-file-link"]');
-		expect(fileLink?.textContent).toBe("index.ts");
 		fireEvent.click(fileLink!);
 		await vi.waitFor(() => expect(view.openedObjects).toEqual([openedFile("src/index.ts")]));
 		await expect.element(page.getByTestId("files-breadcrumb")).toHaveTextContent("docs/readme.md");
@@ -1588,12 +1588,9 @@ describe("FilesView", () => {
 
 		await expect.element(page.getByTestId("files-markdown-preview")).toBeVisible();
 		await expect
-			.element(page.getByTestId("mermaid-diagram"), { timeout: 5_000 })
-			.toHaveAttribute("aria-busy", "false");
-		expect(document.querySelector('[data-qa-id="mermaid-diagram"] svg')).not.toBeNull();
-		expect(
-			document.querySelector('[data-qa-id="files-markdown-preview"]')?.textContent,
-		).not.toContain("flowchart LR");
+			.poll(() => document.querySelector('[data-markdown="mermaid"] svg'), { timeout: 10_000 })
+			.not.toBeNull();
+		expect(document.querySelector('[data-qa-id="files-markdown-preview"] pre')).toBeNull();
 	});
 	it.each(["diagram.mmd", "diagram.mermaid"])(
 		"renders standalone %s files by default and toggles to source",

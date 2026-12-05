@@ -19,6 +19,7 @@ export const PREFERRED_MODEL = { aiProviderId: "kilo", modelId: "fast", variant:
 
 export function actionCollaborators() {
 	const generated: GenerateInput[] = [];
+	const commitMessages: string[] = [];
 	const delivered: TelemetryEnvelope[] = [];
 	const inserted: unknown[] = [];
 	let answer: Record<string, unknown> = { message: "Fix the login" };
@@ -34,6 +35,10 @@ export function actionCollaborators() {
 						generated.push(input);
 						return answer;
 					},
+					generateCommitMessage: ({ directory }) => {
+						commitMessages.push(directory);
+						return { message: "Fix the login" };
+					},
 					generateBranchName: unused,
 				},
 			}));
@@ -42,7 +47,19 @@ export function actionCollaborators() {
 					ready: true,
 					followingAccount: false,
 					aiProviders: {},
-					models: {},
+					// The preferred model is one the server offers.
+					models: {
+						"kilo/fast": {
+							aiProviderId: "kilo",
+							modelId: "fast",
+							name: "Fast",
+							variants: ["low"],
+							attachments: false,
+							reasoning: true,
+							free: false,
+							byok: false,
+						},
+					},
 					defaults: {},
 					preferences: {
 						byAgent: {},
@@ -89,6 +106,8 @@ export function actionCollaborators() {
 	return {
 		options,
 		generated,
+		/** The repositories commit messages were generated for. */
+		commitMessages,
 		inserted,
 		/** Tracked events as delivered: `[key, data]`. */
 		tracked: () => delivered.map(({ key, data }) => [key, data]),

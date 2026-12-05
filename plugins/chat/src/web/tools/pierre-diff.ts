@@ -1,8 +1,11 @@
 import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 
+import { DIFFS_HIGHLIGHTER } from "@kilo-desktop/ui/lib/code-highlighter";
+
 import { useDiffTheme } from "./diff-theme";
 
 const PIERRE_DIFF_OPTIONS = {
+	preferredHighlighter: DIFFS_HIGHLIGHTER,
 	diffStyle: "unified" as const,
 	lineDiffType: "none" as const,
 	overflow: "wrap" as const,

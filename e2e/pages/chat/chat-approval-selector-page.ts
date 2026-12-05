@@ -11,28 +11,32 @@ import {
 	getLocator,
 	getLocatorByRole,
 	getLocatorByTestId,
+	isElementVisible,
 	pressPageKeyboard,
 	reloadPage,
 } from "@anaconda/playwright-utils";
-import { getPage } from "@anaconda/playwright-utils/page-utils";
 
 import {
+	kiloRootSessions,
 	kiloServerConnection,
 	openNewSession,
 	removeWorkSession,
 	renameWorkSession,
 	sessionListRow,
 	shownAgentSessionId,
+	type KiloRootSession,
 	type KiloServerConnection as KiloConnection,
 } from "./agent-session.js";
 
-type KiloSession = { id: string; directory?: string; title?: string };
+type KiloSession = KiloRootSession;
 type CreatedKiloSession = KiloSession & { prompt: string; workSessionId: string };
 
 const SESSION_POLL_TIMEOUT_MS = 30_000;
 const SESSION_POLL_INTERVAL_MS = 500;
 
 export class ChatApprovalSelectorPage {
+	private readonly agentTrigger = () =>
+		getLocatorByTestId("kilo-agent-selector-trigger", { onlyVisible: true });
 	private readonly trigger = () =>
 		getLocatorByTestId("kilo-approval-selector-trigger", { onlyVisible: true });
 	private readonly triggerLabel = () =>
@@ -52,7 +56,8 @@ export class ChatApprovalSelectorPage {
 	private createdSessions: CreatedKiloSession[] = [];
 
 	async openApprovalSelector(): Promise<void> {
-		await click(this.trigger());
+		if (await isElementVisible(this.menu())) return;
+		await click(this.agentTrigger());
 	}
 
 	async selectAutoApproval(): Promise<void> {
@@ -146,15 +151,7 @@ export class ChatApprovalSelectorPage {
 		return kiloServerConnection();
 	}
 
-	private async listSessions(connection: KiloConnection): Promise<KiloSession[]> {
-		return getPage().evaluate(async (currentConnection) => {
-			const authorization = `Basic ${btoa(`${currentConnection.username}:${currentConnection.password}`)}`;
-			const response = await fetch(
-				`${currentConnection.baseUrl}/experimental/session?roots=true&archived=true`,
-				{ headers: { Authorization: authorization }, cache: "no-store" },
-			);
-			if (!response.ok) throw new Error(`Global session list failed with ${response.status}.`);
-			return (await response.json()) as KiloSession[];
-		}, connection);
+	private listSessions(connection: KiloConnection): Promise<KiloSession[]> {
+		return kiloRootSessions(connection);
 	}
 }

@@ -1,10 +1,3 @@
-import type { AppendMessage } from "@assistant-ui/react";
-import {
-	resolveFileMediaType,
-	resolveImageMediaType,
-	toMediaWireUrl,
-} from "@assistant-ui/core/internal";
-
 import {
 	queuePreview,
 	type PreparedText,
@@ -13,6 +6,7 @@ import {
 	type QueuedPrompt,
 } from "../../contracts";
 import { slashCommandFromPromptArgs } from "../slash-commands/kilo-slash-command";
+import type { ComposerPrompt } from "./chat-actions";
 import type { PromptOptions, PromptPart } from "./prompt-options";
 
 /** Above this, an image attachment shows in the queue as a file, not its picture. */
@@ -24,57 +18,14 @@ export type QueuePromptOptions = Pick<
 	"getAgent" | "getModel" | "getVariant" | "getSystem" | "getKnownCommandNames" | "resolveParts"
 >;
 
-/** What a queued prompt is made from: the message's content and attachments. */
-export type QueuedMessage = Pick<AppendMessage, "content" | "attachments">;
-
-type ContentPart = AppendMessage["content"][number] & {
-	readonly filename?: string;
-	readonly contentType?: string;
-};
-
-/** The message's content and attachments, each part carrying its attachment's name. */
-function contentParts(message: QueuedMessage): ContentPart[] {
-	const attached = (message.attachments ?? []).flatMap((attachment) =>
-		(attachment.content ?? []).map(
-			(part) =>
-				({
-					...part,
-					...(attachment.name != null ? { filename: attachment.name } : {}),
-					...(attachment.contentType != null ? { contentType: attachment.contentType } : {}),
-				}) as ContentPart,
-		),
-	);
-	return [...(message.content as ContentPart[]), ...attached];
-}
-
-/** The message's files as Kilo prompt parts, as react-opencode sends them. */
-function fileParts(message: QueuedMessage): PromptPart[] {
-	return contentParts(message).flatMap((part): PromptPart[] => {
-		if (part.type === "image") {
-			const mime = resolveImageMediaType(part.image, part.contentType);
-			return [
-				{
-					type: "file",
-					...(part.filename != null ? { filename: part.filename } : {}),
-					mime,
-					url: toMediaWireUrl(part.image, mime),
-				},
-			];
-		}
-		if (part.type === "file") {
-			const mime = resolveFileMediaType(part.data, part.mimeType);
-			const byId = (part as { sourceType?: unknown }).sourceType === "id";
-			return [
-				{
-					type: "file",
-					filename: part.filename,
-					mime,
-					url: byId ? part.data : toMediaWireUrl(part.data, mime),
-				},
-			];
-		}
-		return [];
-	});
+/** The message's files as Kilo prompt parts. */
+function fileParts(message: ComposerPrompt): PromptPart[] {
+	return message.files.map((file) => ({
+		type: "file",
+		filename: file.name,
+		mime: file.mime,
+		url: file.url,
+	}));
 }
 
 /** Parts as a queued prompt carries them: text, and files as URLs; anything else is dropped. */
@@ -97,24 +48,19 @@ export function toQueuedParts(parts: readonly PromptPart[]): QueuedPromptPart[] 
 	});
 }
 
-export function messageText(message: QueuedMessage): string {
-	return message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
-}
-
-function attachmentPreview(message: QueuedMessage): QueuedPrompt["attachmentPreview"] {
-	const attachment = message.attachments?.[0];
-	if (!attachment) return undefined;
-	const image = attachment.content?.find((part) => part.type === "image");
-	const src = image?.type === "image" ? image.image : undefined;
+function attachmentPreview(message: ComposerPrompt): QueuedPrompt["attachmentPreview"] {
+	const file = message.files[0];
+	if (!file) return undefined;
+	const src = file.mime.startsWith("image/") ? file.url : undefined;
 	return {
-		name: attachment.name,
+		name: file.name,
 		...(src && src.length <= MAX_PREVIEW_IMAGE_LENGTH ? { src } : {}),
 	};
 }
 
 /** The message as its queue line, before it is prepared. */
-export function queueItemOf(message: QueuedMessage): Omit<PromptQueueItem, "id"> {
-	const text = messageText(message);
+export function queueItemOf(message: ComposerPrompt): Omit<PromptQueueItem, "id"> {
+	const { text } = message;
 	const preview = attachmentPreview(message);
 	return {
 		prompt: queuePreview({ text, attachmentParts: toQueuedParts(fileParts(message)) }),
@@ -152,12 +98,12 @@ export async function prepareText(
  * prompt reaches the Local Model Server, so it isn't prepared here.
  */
 export async function prepareQueuedPrompt(
-	message: QueuedMessage,
+	message: ComposerPrompt,
 	chatId: string,
 	options: QueuePromptOptions,
 ): Promise<QueuedPrompt> {
 	const [text, system] = await Promise.all([
-		prepareText(messageText(message), options),
+		prepareText(message.text, options),
 		options.getSystem?.(chatId),
 	]);
 	const agent = options.getAgent?.();

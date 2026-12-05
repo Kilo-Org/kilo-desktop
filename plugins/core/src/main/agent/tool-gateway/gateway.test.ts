@@ -18,12 +18,12 @@ import {
 	tempDir,
 	type BootOptions,
 } from "../../../test/agent/boot";
-import { desktopChat, FakeKiloChats, rawChat } from "../../../test/agent/fake-kilo-chats";
+import { createdEvent, desktopChat, FakeKiloChats } from "../../../test/agent/fake-kilo-chats";
 import type { FakeServer } from "../../../test/agent/fake-server";
 import type { KiloToolEndpointConnection } from "./kilo-tool-endpoint";
 import {
 	KILO_CALLER_CONTEXT_KEY,
-	KILO_CALLER_CONTEXT_PLUGIN_FILENAME,
+	KILO_CALLER_CONTEXT_PLUGIN_NAME,
 } from "./kilo-caller-context-plugin";
 import { SIGN_IN_DECLINED_TOOL_MESSAGE, signInRequiredToolMessage } from "./sign-in-messages";
 
@@ -105,18 +105,23 @@ describe("the agent tool gateway", () => {
 		expect(endpoint.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
 		expect(endpoint.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
 		const config = parse(
-			await readFile(path.join(storage, "agent/runtime/config/kilo/kilo.jsonc"), "utf8"),
-		) as Record<string, Record<string, unknown>>;
-		expect(config.mcp?.desktop).toEqual({
+			await readFile(path.join(storage, "agent/runtime/config/kilo2/kilo2.jsonc"), "utf8"),
+		) as { mcp?: { servers?: Record<string, unknown> } };
+		expect(config.mcp?.servers?.desktop).toEqual({
 			type: "remote",
 			url: "{env:KILO_DESKTOP_WEBMCP_URL}",
 			oauth: false,
 			headers: { Authorization: "Bearer {env:KILO_DESKTOP_WEBMCP_TOKEN}" },
-			enabled: true,
+			codemode: true,
 		});
 		await expect(
 			readFile(
-				path.join(storage, "agent/runtime/kilo-plugins", KILO_CALLER_CONTEXT_PLUGIN_FILENAME),
+				path.join(
+					storage,
+					"agent/runtime/kilo-plugins",
+					KILO_CALLER_CONTEXT_PLUGIN_NAME,
+					"index.js",
+				),
 				"utf8",
 			),
 		).resolves.toContain(KILO_CALLER_CONTEXT_KEY);
@@ -172,10 +177,7 @@ describe("the agent tool gateway", () => {
 		const { server, kernel } = await boot([tools.registration], { chats });
 		const listed = kernel.kernelSdk.domainObjects.get(Chats)!;
 		await vi.waitFor(() => expect(listed.getState().ready).toBe(true));
-		chats.push({
-			type: "session.created",
-			properties: { info: rawChat(desktopChat("ses_sub", { parentId: "ses_a", metadata: {} })) },
-		});
+		chats.push(createdEvent(desktopChat("ses_sub", { parentId: "ses_a", metadata: {} })));
 		await vi.waitFor(() => expect(listed.getState().chats.ses_sub).toBeDefined());
 		const client = await connect(spawnedEndpoint(server).url, spawnedEndpoint(server).token);
 

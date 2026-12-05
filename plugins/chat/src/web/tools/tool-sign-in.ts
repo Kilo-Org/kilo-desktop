@@ -1,5 +1,3 @@
-import type { PartState } from "@assistant-ui/react";
-
 import {
 	SIGN_IN_DECLINED_TOOL_ERROR_CODE,
 	SIGN_IN_REQUIRED_TOOL_ERROR_CODE,
@@ -47,10 +45,6 @@ export function signInRefusalKind(call: ToolCallOutcome): "required" | "declined
 export function isSignInRefusal(call: ToolCallOutcome): boolean {
 	return signInRefusalKind(call) !== undefined;
 }
-
-/** A refused call renders as a sign-in card in place of its row, outside activity groups. */
-export const isSignInRefusedToolPart = (part: PartState): boolean =>
-	part.type === "tool-call" && isSignInRefusal(part);
 
 export const DEFAULT_TOOL_SIGN_IN_PROMPT: ToolSignInPrompt = {
 	title: "Sign in to let the agent use this tool?",

@@ -1,27 +1,18 @@
-import { useAuiState } from "@assistant-ui/react";
+import type { SessionMessageInfo } from "@kilocode/client";
 import { useEffect, useState, type FC } from "react";
 
 import { Avatar, AvatarFallback, AvatarGroup } from "@kilo-desktop/ui/components/avatar";
+import { Marker, MarkerContent } from "@kilo-desktop/ui/components/marker";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import "./assistant-working-indicator.css";
 
 const CONSIDERING_NEXT_STEPS = "Considering next steps";
-const SNAPSHOT_PROGRESS_STATUS = "Initializing snapshot…";
-/** react-opencode's synthetic data part for a snapshot still being taken. */
-const SNAPSHOT_PROGRESS_PART = "opencode-snapshot-progress";
-const SNAPSHOT_INDICATOR_DELAY_MS = 200;
 const CONSIDERING_INDICATOR_DELAY_MS = 750;
 const WORKING_INDICATOR_PIXEL_DELAYS = Array.from({ length: 9 }, (_, index) => {
 	const row = Math.floor(index / 3);
 	return ((index % 3) + Math.abs(row - 1)) * 90;
 });
-
-function formatElapsedTime(deciseconds: number) {
-	const seconds = deciseconds / 10;
-	if (seconds < 60) return `${seconds.toFixed(1)}s`;
-	return `${Math.floor(seconds / 60)}m ${(seconds % 60).toFixed(1)}s`;
-}
 
 export function formatTurnDuration(durationMs: number) {
 	const totalSeconds = Math.max(0, Math.floor(durationMs / 1_000));
@@ -29,69 +20,37 @@ export function formatTurnDuration(durationMs: number) {
 	return `${Math.floor(totalSeconds / 60)}m ${totalSeconds % 60}s`;
 }
 
-const elapsedDecisecondsSince = (startedAt: number) =>
-	Math.max(0, Math.floor((Date.now() - startedAt) / 100));
-
-/** When the turn this assistant message answers began: its user message, else itself. */
-export function useTurnStartedAt(): number {
-	return useAuiState((s) => {
-		for (let index = s.message.index - 1; index >= 0; index--) {
-			const message = s.thread.messages[index];
-			if (message?.role === "user") return message.createdAt.getTime();
-		}
-		return s.message.createdAt.getTime();
-	});
+/** When a turn began: its prompt's creation, else its first step's. */
+export function turnStartedAt(messages: readonly SessionMessageInfo[]): number {
+	return messages[0]?.time.created ?? Date.now();
 }
 
 /**
- * "Considering next steps" (or the snapshot status) while a running turn is
- * between steps, revealed after a short delay so quick gaps don't flash.
+ * "Considering next steps" while a running turn is between steps, revealed
+ * after a short delay so quick gaps don't flash.
  */
 export const AssistantWorkingIndicator: FC<{ active: boolean; overlay: boolean }> = ({
 	active,
 	overlay,
 }) => {
-	const turnStartedAt = useTurnStartedAt();
-	const label = useAuiState((s) => {
-		const last = s.message.parts.at(-1);
-		return last?.type === "data" && last.name === SNAPSHOT_PROGRESS_PART
-			? SNAPSHOT_PROGRESS_STATUS
-			: CONSIDERING_NEXT_STEPS;
-	});
+	const label = CONSIDERING_NEXT_STEPS;
 	const [isRevealed, setIsRevealed] = useState(false);
-	const [elapsedDeciseconds, setElapsedDeciseconds] = useState(() =>
-		elapsedDecisecondsSince(turnStartedAt),
-	);
 
-	// The delay only debounces inactive→active gaps; a label swap once shown
-	// changes the text in place.
 	if (!active && isRevealed) setIsRevealed(false);
 	useEffect(() => {
 		if (!active || isRevealed) return;
-		const delay =
-			label === CONSIDERING_NEXT_STEPS
-				? CONSIDERING_INDICATOR_DELAY_MS
-				: SNAPSHOT_INDICATOR_DELAY_MS;
-		const timeoutId = window.setTimeout(() => setIsRevealed(true), delay);
+		const timeoutId = window.setTimeout(() => setIsRevealed(true), CONSIDERING_INDICATOR_DELAY_MS);
 		return () => window.clearTimeout(timeoutId);
-	}, [active, isRevealed, label]);
-
-	useEffect(() => {
-		if (!active) return;
-		const update = () => setElapsedDeciseconds(elapsedDecisecondsSince(turnStartedAt));
-		update();
-		const intervalId = window.setInterval(update, 100);
-		return () => window.clearInterval(intervalId);
-	}, [active, turnStartedAt]);
+	}, [active, isRevealed]);
 
 	const isVisible = active && isRevealed;
 
 	return (
 		<div
-			data-slot="aui_assistant-message-indicator"
+			data-slot="assistant-working-indicator"
 			className={cn(
 				"text-muted-foreground flex w-fit items-center gap-2 py-1 text-sm",
-				overlay && "absolute mt-3",
+				overlay && "absolute",
 				!isVisible && "invisible",
 			)}
 			role={isVisible ? "status" : undefined}
@@ -116,11 +75,6 @@ export const AssistantWorkingIndicator: FC<{ active: boolean; overlay: boolean }
 			<span aria-hidden className="shimmer shimmer-color-foreground font-normal">
 				{label}
 			</span>
-			{label === CONSIDERING_NEXT_STEPS ? null : (
-				<span aria-hidden className="font-mono text-xs tabular-nums opacity-60">
-					{formatElapsedTime(elapsedDeciseconds)}
-				</span>
-			)}
 		</div>
 	);
 };
@@ -138,13 +92,14 @@ const WorkingTimer: FC<{ startedAt: number }> = ({ startedAt }) => {
 
 /** "Working for 12s" above a running turn. */
 export const TurnWorkHeader: FC<{ startedAt: number }> = ({ startedAt }) => (
-	<div
-		className="text-muted-foreground border-border-subtle mb-2 flex w-full items-center border-b pt-2 pb-2 text-xs"
+	<Marker
+		variant="border"
 		role="status"
 		data-qa-id="kilo-turn-working"
+		className="border-border-subtle pt-2 text-xs"
 	>
-		<span>
+		<MarkerContent>
 			Working for <WorkingTimer startedAt={startedAt} />
-		</span>
-	</div>
+		</MarkerContent>
+	</Marker>
 );

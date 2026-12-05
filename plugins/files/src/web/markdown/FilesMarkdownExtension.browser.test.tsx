@@ -1,4 +1,3 @@
-import { createElement, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -13,7 +12,7 @@ import {
 	singleResource,
 	type ResourceActionTarget,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
-import { MarkdownAnchor, MarkdownContent } from "@kilo-desktop/ui/components/markdown-content";
+import { MarkdownContent } from "@kilo-desktop/ui/components/markdown-content";
 
 import type { FileLinkResolution } from "../../contracts/models.js";
 import { FILE_OBJECT_TYPE, FILES_PANE_KIND } from "../../contracts/panes.js";
@@ -63,19 +62,16 @@ describe("kilo.files' markdown extension", () => {
 			resolveFileLink: async ({ relativePath }) => exactAt(relativePath),
 			existingPaths: async () => ({ paths: [] }),
 		});
-		const FileAnchor = extensionOf(host).decorateComponents?.({ a: MarkdownAnchor }).a;
-		if (typeof FileAnchor !== "function") throw new Error("Expected an anchor component");
-
 		host.render(
-			createElement(FileAnchor, {
-				href: "apps/desktop/AGENTS.md#L42C7",
-				children: "apps/desktop/AGENTS.md",
-				"data-file-parent-suffix": "apps/desktop",
-			} as ComponentProps<"a">),
+			<MarkdownContent
+				text={"[apps/desktop/AGENTS.md](apps/desktop/AGENTS.md#L42C7), not [AGENTS.md](AGENTS.md)"}
+				extensions={[extensionOf(host)]}
+			/>,
 		);
 
-		const chip = page.getByTestId("markdown-file-link");
+		const chip = page.getByTestId("markdown-file-link").first();
 		await expect.element(chip).toHaveTextContent("AGENTS.md · apps/desktop · L42:C7");
+		expect(page.getByTestId("markdown-file-link").nth(1).element().textContent).toBe("AGENTS.md");
 		expect(chip.element().querySelector("[data-pierre-file-icon]")).not.toBeNull();
 
 		await chip.click();
@@ -115,28 +111,19 @@ describe("kilo.files' markdown extension", () => {
 	it("renders a bare inline filename when it exists in the workspace", async () => {
 		const existingPaths = vi.fn(async () => ({ paths: ["README.md"] }));
 		const host = await boot({ existingPaths });
-		const FileCode = extensionOf(host).decorateComponents?.({}).code;
-		if (typeof FileCode !== "function") throw new Error("Expected a code component");
-		const inlineCodeNode = (value: string) => ({
-			type: "element" as const,
-			tagName: "code",
-			properties: { "data-inline-code": "" },
-			children: [{ type: "text" as const, value }],
-		});
-
 		host.render(
-			<>
-				{createElement(FileCode, { children: "README.md", node: inlineCodeNode("README.md") })}
-				{" and "}
-				{createElement(FileCode, { children: "node.meta", node: inlineCodeNode("node.meta") })}
-			</>,
+			<MarkdownContent text={"`README.md` and `node.meta`"} extensions={[extensionOf(host)]} />,
 		);
 
 		const chip = page.getByTestId("markdown-file-link");
 		await expect.element(chip).toHaveTextContent("README.md");
-		expect(
-			[...document.querySelectorAll("code")].some((element) => element.textContent === "node.meta"),
-		).toBe(true);
+		await expect
+			.poll(() =>
+				[...document.querySelectorAll("code")].some(
+					(element) => element.textContent === "node.meta",
+				),
+			)
+			.toBe(true);
 		expect(existingPaths).toHaveBeenCalledTimes(1);
 		expect(existingPaths).toHaveBeenCalledWith({
 			workspaceDirectory: "/workspace/project",
@@ -181,6 +168,28 @@ describe("kilo.files' markdown extension", () => {
 			relativePaths: ["AGENTS.md", "docs/TESTING.md", "docs/missing.md"],
 		});
 		expect(list).not.toHaveBeenCalled();
+	});
+
+	it("keeps inline code inside a web link, and opens a file: URL link", async () => {
+		const host = await boot({
+			resolveFileLink: async ({ relativePath }) => exactAt(relativePath),
+			existingPaths: async () => ({ paths: [] }),
+		});
+
+		const { container } = host.render(
+			<MarkdownContent
+				text={"[`src/a.ts`](https://example.com/a) and [b](file:///workspace/project/src/b.ts#L3)"}
+				extensions={[extensionOf(host)]}
+			/>,
+		);
+
+		const chip = page.getByTestId("markdown-file-link");
+		await expect.element(chip).toHaveTextContent("b.ts · L3");
+		expect(container.querySelector('a[href="https://example.com/a"] code')?.textContent).toBe(
+			"src/a.ts",
+		);
+		await chip.click();
+		await vi.waitFor(() => expect(host.openedObjects).toEqual([opened("src/b.ts")]));
 	});
 
 	describe("clicking an unresolved link", () => {

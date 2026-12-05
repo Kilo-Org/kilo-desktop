@@ -1,21 +1,8 @@
-import type { AppendMessage } from "@assistant-ui/react";
 import { describe, expect, it } from "vitest";
 
 import { prepareQueuedPrompt, prepareText, toQueuedParts } from "./queued-prompt";
 
-function message(text: string, patch: Partial<AppendMessage> = {}): AppendMessage {
-	return {
-		role: "user",
-		content: [{ type: "text", text }],
-		attachments: [],
-		parentId: null,
-		sourceId: null,
-		runConfig: undefined,
-		metadata: { custom: {} },
-		createdAt: new Date(0),
-		...patch,
-	} as AppendMessage;
-}
+const message = (text: string) => ({ text, files: [] });
 
 describe("toQueuedParts", () => {
 	it("keeps text and file parts as kilo.core prompts take them and drops the rest", () => {

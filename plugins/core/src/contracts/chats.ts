@@ -116,25 +116,39 @@ export const promptChatInputSchema = z.object({
 });
 export type PromptChatInput = z.input<typeof promptChatInputSchema>;
 
-/** A permission request a chat is waiting on, as the server describes it. */
+/** A permission request a chat is waiting on, in Kilo v2's shape (`Permission.Request`). */
 export const permissionRequestSchema = z.object({
 	id: z.string(),
 	chatId: z.string(),
-	/** What is asked for: a tool (`bash`, `edit`, a `kilo.core/tool` by wire name) or `external_directory`. */
-	permission: z.string(),
-	/** The `kilo.core/tool` contribution key when `permission` names one of the app's tools. */
+	/**
+	 * What is asked for: a tool (`shell`, `edit`, a `kilo.core/tool` by wire
+	 * name), a Kilo plugin's action, or `external_directory`.
+	 */
+	action: z.string(),
+	/** The `kilo.core/tool` contribution key when `action` names one of the app's tools. */
 	toolKey: z.string().optional(),
-	patterns: z.array(z.string()),
-	/** The server's flags (`sandboxEscalation`, `configProtected`, `skillShell`…). */
+	/** What the action applies to: a shell command, paths, an id. */
+	resources: z.array(z.string()),
+	/** The resources an "Always allow" answer remembers, when they differ from `resources`. */
+	save: z.array(z.string()).optional(),
+	/** A line the tool wrote for the person. */
+	message: z.string().optional(),
+	/** What the tool attached; `interactive: true` marks a request only a person may answer. */
 	metadata: z.record(z.string(), z.unknown()),
 });
 export type PermissionRequest = z.output<typeof permissionRequestSchema>;
 
-/** A Kilo permission rule, as chats are created with. */
+/** A person's answer to a permission request (`Permission.Reply`). */
+export const permissionDecisionSchema = z.enum(["once", "always", "reject"]);
+export type PermissionDecision = z.output<typeof permissionDecisionSchema>;
+
+/** A Kilo permission rule (`Permission.Rule`); Kilo applies the last rule that matches. */
 export const permissionRuleSchema = z.object({
-	permission: z.string(),
-	pattern: z.string(),
-	action: z.enum(["allow", "ask", "deny"]),
+	/** The action it governs, with `*` wildcards (`shell`, `external_directory`, a tool's wire name). */
+	action: z.string(),
+	/** What the action applies to, with `*` wildcards; a trailing ` *` also matches nothing. */
+	resource: z.string(),
+	effect: z.enum(["allow", "ask", "deny"]),
 });
 export type PermissionRule = z.output<typeof permissionRuleSchema>;
 
@@ -192,11 +206,8 @@ export const Chats = defineDomainObject({
 		 * Forks a root chat at one of its user messages into a new chat in the
 		 * same directory, carrying the messages strictly before `messageId` and
 		 * the source's stamp and permission rules, plus a hidden note telling
-		 * the agent it was forked (as VS Code and JetBrains do). The fork is
-		 * published only once its rules are applied; a fork whose rules can't
-		 * be applied is never published and is deleted, retried until the
-		 * server no longer lists it. `NOT_FOUND` for an unknown chat,
-		 * `VALIDATION` for a subagent's.
+		 * the agent it was forked (as VS Code and JetBrains do). `NOT_FOUND`
+		 * for an unknown chat, `VALIDATION` for a subagent's.
 		 */
 		fork: method(chatIdInput.extend({ messageId: z.string().min(1) }), chatSummarySchema),
 		/** What `kilo.core/chat-config` contributions want for a chat. */
@@ -214,14 +225,9 @@ export const Chats = defineDomainObject({
 			z.object({
 				chatId: z.string().min(1),
 				permissionId: z.string().min(1),
-				reply: z.enum(["once", "always", "reject"]),
+				decision: permissionDecisionSchema,
+				/** Sent to the agent with a rejection. */
 				message: z.string().optional(),
-				/**
-				 * The person chose this (not an automatic reply). The server only
-				 * accepts approvals of sensitive requests (skill shells, sandbox
-				 * escalation) that are marked interactive; ignored for `reject`.
-				 */
-				interactive: z.boolean().optional(),
 			}),
 			nothing,
 		),
@@ -239,6 +245,15 @@ export const Chats = defineDomainObject({
 			nothing,
 		),
 		/**
+		 * The chats among `ids` the server doesn't have: neither in `chats` nor
+		 * found by id. A chat that couldn't be looked up is not missing. With
+		 * `listed`, how other plugins drop the chats they hold that are gone.
+		 */
+		findMissing: method(
+			z.object({ ids: z.array(z.string()) }),
+			z.object({ missing: z.array(z.string()) }),
+		),
+		/**
 		 * Withdraws the sign-in tools of `pluginId` (the plugin contributing a
 		 * refused tool) until the person signs in. Does nothing while signed in.
 		 */
@@ -251,9 +266,15 @@ export const Chats = defineDomainObject({
 		/** The chat was deleted on the server. */
 		deleted: chatEvent,
 		/**
-		 * Someone sent the chat a message (announced with its first text part).
-		 * A fork replays its copied user messages under new ids, so a fork's
-		 * earlier messages may be announced too.
+		 * The server's full chat list was just read (on each connection, and
+		 * again after the stream reopens): `chats` holds every root chat of this
+		 * app the server has. Subagent chats are listed only once known, so ask
+		 * `findMissing` before dropping one.
+		 */
+		listed: z.object({}),
+		/**
+		 * Someone sent the chat a message (announced once, with its text, when
+		 * the server admits it). A fork's copied messages are not announced.
 		 */
 		"user-message": z.object({
 			chatId: z.string(),
@@ -278,7 +299,7 @@ export interface ChatConfig {
 	/** Extra system instructions. */
 	readonly instructions?: readonly string[];
 	/**
-	 * Kilo permission rules for the chat (`bash` commands that must ask,
+	 * Kilo permission rules for the chat (`shell` commands that must ask,
 	 * folders to allow). Applied after the workspace's folders and before the
 	 * tools' ask and deny rules.
 	 */

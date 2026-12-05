@@ -22,8 +22,8 @@ import {
 } from "../contracts";
 import { mentionDirective } from "./composer/mention-codec";
 
-const COMPOSER_INPUT = '[data-slot="aui_composer-shell"] [contenteditable="true"]';
-const COMPOSER_SHELL = '[data-slot="aui_composer-shell"]';
+const COMPOSER_INPUT = '[data-slot="composer-shell"] [contenteditable="true"]';
+const COMPOSER_SHELL = '[data-slot="composer-shell"]';
 /** On each agent pane's root: the work session it belongs to. */
 export const SESSION_ATTRIBUTE = "data-kilo-agent-session";
 const FOCUSED_KEY = "composerFocused";

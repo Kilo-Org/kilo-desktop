@@ -20,7 +20,7 @@ import {
 	AutoApprove,
 	autoAnswerPolicy,
 	CHAT_PLUGIN_ID,
-	neverAutoReplied,
+	needsPerson,
 	willAutoAnswerPermission,
 	type ApprovalMode,
 } from "../../contracts";
@@ -222,16 +222,15 @@ export function activateAutoApprove(sdk: PluginSdk): void {
 			const request = await requestOf(handle, chatId, permissionId);
 			// The mode changed while reading: what was decided for it no longer holds.
 			if (generation !== snapshot) return;
-			if (!request || neverAutoReplied(request.metadata)) return;
-			const shouldHold = willAutoAnswerPermission(request.metadata, {
+			if (!request || needsPerson(request)) return;
+			const shouldHold = willAutoAnswerPermission(request, {
 				mode,
 				signedIn: sdk.context.get(SIGNED_IN_KEY) === true,
 				matchesSignInTool: Boolean(request.toolKey && signInTools().has(request.toolKey)),
 			});
-			// Skill-shell in Auto mode is answered unheld: the server refuses machine replies, so its card must show.
-			if (shouldHold) hold(permissionId);
-			else if (mode !== "auto") return;
-			await handle.methods.replyPermission({ chatId, permissionId, reply: "once" });
+			if (!shouldHold) return;
+			hold(permissionId);
+			await handle.methods.replyPermission({ chatId, permissionId, decision: "once" });
 		} catch (error) {
 			sdk.logger.warn(`Could not answer permission request ${permissionId} for the person`, error);
 			release(permissionId);

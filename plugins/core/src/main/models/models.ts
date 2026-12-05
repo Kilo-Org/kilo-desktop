@@ -28,7 +28,7 @@ import {
 } from "./ai-provider-mutations";
 import { fetchGatewayModelDetails, GATEWAY_CATALOG_FRESH_MS } from "./gateway-catalog";
 import type { CreateKiloModelsClient, KiloModelsClient } from "./kilo-models-client";
-import { openModelPreferences, type SavedPreferenceSources } from "./preferences";
+import { openModelPreferences } from "./preferences";
 import { presentEnvNames } from "./present-env";
 
 /**
@@ -69,8 +69,6 @@ export interface ModelsOptions {
 	readonly createClient: CreateKiloModelsClient;
 	/** Reads Kilo's public gateway catalog. */
 	readonly fetch: typeof globalThis.fetch;
-	/** The predecessors' saved preferences, adopted once. */
-	readonly savedPreferences?: SavedPreferenceSources;
 	/** The environment `presentEnv` checks. */
 	readonly env?: NodeJS.ProcessEnv;
 	readonly now?: () => number;
@@ -107,18 +105,16 @@ interface AccountKey {
 function accountKey(state: AccountState, previous: AccountKey | undefined): AccountKey {
 	return {
 		signedIn: state.signedIn,
-		organizationId: state.profile ? state.profile.currentOrgId : (previous?.organizationId ?? null),
+		organizationId: state.profile
+			? state.profile.organizationId
+			: (previous?.organizationId ?? null),
 	};
 }
 
 export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Promise<void> {
 	const now = options.now ?? Date.now;
 	const emptyListRetryMs = options.emptyListRetryMs ?? 1_000;
-	const preferences = await openModelPreferences(
-		mainHost(sdk).storage,
-		options.savedPreferences ?? {},
-		sdk.logger,
-	);
+	const preferences = openModelPreferences(mainHost(sdk).storage);
 
 	let gatewayRead: Promise<void> | undefined;
 	let reading: Promise<void> | undefined;
@@ -130,6 +126,7 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 	/** Counts changes of signed-in account or organisation, to tell which read settles one. */
 	let accountChanges = 0;
 	let emptyListTimer: ReturnType<typeof setTimeout> | undefined;
+	let watching: AbortController | undefined;
 	const oauthControllers = new Map<string, AbortController>();
 	const abortOAuth = (aiProviderId: string) => {
 		const controller = oauthControllers.get(aiProviderId);
@@ -139,6 +136,7 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 	};
 	sdk.onDispose(() => {
 		clearTimeout(emptyListTimer);
+		stopWatching();
 		for (const controller of oauthControllers.values()) controller.abort();
 		oauthControllers.clear();
 	});
@@ -211,7 +209,7 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 							oauthControllers.delete(aiProviderId);
 						}
 					}
-					await mutate((client) => client.disposeInstances());
+					await mutate((client) => client.reload());
 				},
 				cancelAiProviderOAuth: ({ aiProviderId }, caller) => {
 					assertCredentialCaller(caller);
@@ -324,24 +322,16 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		const client = await connectClient().finally(() => {
 			connecting = false;
 		});
-		const [list, config, authMethods] = await Promise.all([
-			client.listAiProviders(),
-			client.readGlobalConfig(),
-			client.listAiProviderAuthMethods(),
-		]);
-		if (list.all.length === 0 && emptyListReads < EMPTY_LIST_RETRIES) {
+		const [catalog, config] = await Promise.all([client.readCatalog(), client.readGlobalConfig()]);
+		// Kilo fills its catalog in after startup, so an empty first answer is read again.
+		if (catalog.models.length === 0 && emptyListReads < EMPTY_LIST_RETRIES) {
 			emptyListReads += 1;
 			clearTimeout(emptyListTimer);
 			emptyListTimer = setTimeout(readAutomatically, emptyListRetryMs);
 			return;
 		}
 		emptyListReads = 0;
-		const mapped = mapAiProviderList({
-			list,
-			config,
-			contributed: contributedAiProviders(),
-			authMethods,
-		});
+		const mapped = mapAiProviderList({ catalog, config, contributed: contributedAiProviders() });
 		models.update(({ configuredModel: _previous, ...state }) => ({
 			...state,
 			ready: true,
@@ -360,15 +350,38 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		ctx.domainObjects.track(KiloServer, {
 			added(server) {
 				let status = server.getState().status;
-				if (status === "ready") readAutomatically();
+				if (status === "ready") {
+					readAutomatically();
+					watchCatalog();
+				}
 				server.subscribe((next) => {
 					const becameReady = next.status === "ready" && status !== "ready";
 					status = next.status;
-					if (becameReady && !connecting) readAutomatically();
+					if (next.status !== "ready") stopWatching();
+					if (!becameReady) return;
+					if (!connecting) readAutomatically();
+					watchCatalog();
 				});
 			},
-			removed() {},
+			removed: stopWatching,
 		});
+	}
+
+	function stopWatching(): void {
+		watching?.abort();
+		watching = undefined;
+	}
+
+	/** Kilo fills its catalog in after startup and on credential changes; each change is read again. */
+	function watchCatalog(): void {
+		stopWatching();
+		const controller = new AbortController();
+		watching = controller;
+		void connectClient()
+			.then((client) => client.watchCatalog(readAutomatically, controller.signal))
+			.catch((error: unknown) => {
+				if (!controller.signal.aborted) sdk.logger.warn("Stopped following Kilo's catalog", error);
+			});
 	}
 
 	function followAccount(ctx: DomainObjectContext<typeof Models>): void {

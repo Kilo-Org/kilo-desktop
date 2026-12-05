@@ -1,12 +1,15 @@
 import { QueryClient } from "@tanstack/react-query";
 
-import { definePlugin, KernelCommand } from "@kilo-desktop/kernel";
-import { Chats, KiloServer } from "@kilo-desktop/plugin-core/contracts";
+import { definePlugin, KernelCommand, KernelSystem } from "@kilo-desktop/kernel";
+import { KiloServer } from "@kilo-desktop/plugin-core/contracts";
+import { Theme } from "@kilo-desktop/plugin-shell/contracts";
 import {
 	PaneKind,
 	WorkSessionAction,
 	WorkSessionStarter,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { preloadMarkdownHighlighter } from "@kilo-desktop/ui/hooks/use-markdown-highlighter";
+import { preloadMarkdownMermaid } from "@kilo-desktop/ui/hooks/use-markdown-mermaid";
 
 import { ChatWindow, ComposerAction, paneChatId, ToolRenderer } from "../contracts";
 import { AgentIcon, createAgentPane } from "./AgentPane";
@@ -33,15 +36,18 @@ const LOCALLY_HANDLED_COMMANDS = ["send-message", "new-line", "cycle-agent"] as 
  * renderers, the composer's commands (`compact`, placed in the `/` menu by its
  * manifest), and which permission requests Auto approve answers
  * (`kilo.work-sessions/permission-auto-answer`). One `ChatServices` (the live
- * connection to the Kilo server and its event stream) and one query cache are
- * shared by every pane in the window.
+ * connection to the Kilo server, its event stream and the store of the chats
+ * the window shows) and one query cache are shared by every pane in the window.
  */
 export const chatWebEntry = definePlugin({
 	activate(sdk) {
 		let chat!: ChatServices;
 		let queries!: QueryClient;
 		sdk.domainObjects.provide(ChatWindow, (ctx) => {
-			chat = new ChatServices(() => ctx.domainObjects.get(KiloServer));
+			chat = new ChatServices(
+				() => ctx.domainObjects.get(KiloServer),
+				() => ctx.domainObjects.get(KernelSystem),
+			);
 			queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 			ctx.onDispose(() => {
 				chat.dispose();
@@ -56,13 +62,11 @@ export const chatWebEntry = definePlugin({
 			component: createAgentPane({ chat, focus, queries }),
 			icon: AgentIcon,
 			// Loads the chat the pane would show, so opening the work session shows it at once.
-			prefetch: ({ workSession, pane }) => {
+			prefetch: ({ pane }) => {
 				const chatId = paneChatId(pane);
-				if (!chatId) return;
-				const directory =
-					sdk.domainObjects.get(Chats)?.getState().chats[chatId]?.directory ??
-					workSession.directory;
-				chat.prefetchHistory(chatId, directory);
+				if (chatId) chat.prefetchSession(chatId);
+				void preloadMarkdownHighlighter(sdk.domainObjects.get(Theme)?.getState().shiki);
+				void preloadMarkdownMermaid(true);
 			},
 		});
 		sdk.extensions.implement(PaneKind, "plan", {

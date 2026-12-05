@@ -1,29 +1,22 @@
-import type {
-	OpenCodePermissionRequest,
-	OpenCodeQuestionRequest,
-	OpenCodeThreadState,
-} from "@assistant-ui/react-opencode";
+import type { FormInfo, PermissionRequest } from "@kilocode/client";
 
-import {
-	childSessionIdFromTaskPart,
-	subagentTaskTitle,
-	walkSessionTree,
-} from "../subagents/subagent-state";
+import { walkSessionTree, type SessionTree } from "../runtime/store/session-tree";
+import { subagentCallForChild, subagentTaskTitle } from "../subagents/subagent-state";
+import { questionCallId } from "../timeline/timeline-parts";
 
 /**
  * Prompts (permissions + questions) waiting on the user across a chat's
  * session family: the chat's own session plus every subagent below it.
- * OpenCode raises a subagent's prompt on the child session, and the runtime
- * only exposes the root session's prompts, so without this walk a subagent
- * blocks silently.
+ * Kilo raises a subagent's prompt on the child session, so without this
+ * walk a subagent blocks silently. Questions are the question tool's forms.
  */
 export type PendingInteractions = {
 	/** The chat's own session; prompts from any other session came from a subagent. */
 	rootSessionId: string | undefined;
 	/** The transcript's own session (the scoped subagent's session, else `rootSessionId`). */
 	activeSessionId: string | undefined;
-	permissions: readonly OpenCodePermissionRequest[];
-	questions: readonly OpenCodeQuestionRequest[];
+	permissions: readonly PermissionRequest[];
+	questions: readonly FormInfo[];
 	/** Display titles for subagent sessions that currently hold a prompt. */
 	subagentTitles: ReadonlyMap<string, string>;
 };
@@ -34,11 +27,6 @@ export const EMPTY_PENDING_INTERACTIONS: PendingInteractions = {
 	permissions: [],
 	questions: [],
 	subagentTitles: new Map(),
-};
-
-type OwnPendingInteractions = {
-	permissions: readonly OpenCodePermissionRequest[];
-	questions: readonly OpenCodeQuestionRequest[];
 };
 
 const sameItems = <T>(left: readonly T[], right: readonly T[]) =>
@@ -60,80 +48,76 @@ export function samePendingInteractions(
 	);
 }
 
-const byAskedAt = (a: { askedAt: number }, b: { askedAt: number }) => a.askedAt - b.askedAt;
+/*
+ * v2 prompts carry no time, but Kilo's ids (`per_…`, `frm_…`) ascend in
+ * creation order after their prefix, so comparing that part orders prompts
+ * oldest-first across sessions and across permissions and questions.
+ */
+const creationKey = (id: string) => id.slice(id.indexOf("_") + 1);
 
-function taskTitleForChild(
-	parent: OpenCodeThreadState,
-	childSessionId: string,
-): string | undefined {
-	for (const messageId of parent.messageOrder) {
-		for (const part of parent.messagesById[messageId]?.parts ?? []) {
-			if (childSessionIdFromTaskPart(part) === childSessionId) return subagentTaskTitle(part);
-		}
-	}
-	return undefined;
+/** Orders prompts oldest-first by their ids. */
+export function byCreation(a: { id: string }, b: { id: string }): number {
+	const left = creationKey(a.id);
+	const right = creationKey(b.id);
+	return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function taskTitleForChild(parent: SessionTree, childSessionId: string): string | undefined {
+	const call = subagentCallForChild(parent.session.messages, childSessionId);
+	return call ? subagentTaskTitle(call) : undefined;
 }
 
 /**
- * Collects pending prompts for the chat rooted at `state`.
+ * Collects pending prompts for the chat rooted at `tree`.
  *
  * - `scopeSessionId` narrows the walk to one subagent and its descendants
  *   (the subagent pane); omit it for the whole family (the chat composer).
- * - `own` is the root session's prompts as the runtime reports them; when
- *   given (unscoped only) it replaces the root state's own pending records.
  */
 export function collectPendingInteractions({
-	state,
+	tree,
 	scopeSessionId,
-	own,
 }: {
-	state: OpenCodeThreadState | undefined;
+	tree: SessionTree | undefined;
 	scopeSessionId?: string | undefined;
-	own?: OwnPendingInteractions | undefined;
 }): PendingInteractions {
-	const permissions: OpenCodePermissionRequest[] = [];
-	const questions: OpenCodeQuestionRequest[] = [];
+	const permissions: PermissionRequest[] = [];
+	const questions: FormInfo[] = [];
 	const subagentTitles = new Map<string, string>();
 
-	if (!scopeSessionId && own) {
-		permissions.push(...own.permissions);
-		questions.push(...own.questions);
-	}
-
-	if (state) {
+	const rootSessionId = tree?.session.sessionId;
+	if (tree) {
 		const inScope = new Set<string>();
-		for (const { state: session, parent } of walkSessionTree(state)) {
-			const isRoot = session === state;
+		for (const { tree: entry, parent } of walkSessionTree(tree)) {
+			const { session } = entry;
 			const scoped =
 				!scopeSessionId ||
 				session.sessionId === scopeSessionId ||
-				(parent !== undefined && inScope.has(parent.sessionId));
+				(parent !== undefined && inScope.has(parent.session.sessionId));
 			if (!scoped) continue;
 			inScope.add(session.sessionId);
-			if (isRoot && own) continue;
 
 			const ownPermissions = Object.values(session.interactions.permissions.pending);
 			const ownQuestions = Object.values(session.interactions.questions.pending);
 			if (ownPermissions.length === 0 && ownQuestions.length === 0) continue;
 			permissions.push(...ownPermissions);
 			questions.push(...ownQuestions);
-			if (isRoot || !parent) continue;
-			const title = taskTitleForChild(parent, session.sessionId) ?? session.session?.title;
+			if (entry === tree || !parent) continue;
+			const title = taskTitleForChild(parent, session.sessionId) ?? session.info?.title;
 			if (title) subagentTitles.set(session.sessionId, title);
 		}
 	}
 
-	const activeSessionId = scopeSessionId ?? state?.sessionId;
+	const activeSessionId = scopeSessionId ?? rootSessionId;
 	if (permissions.length === 0 && questions.length === 0) {
-		return state || scopeSessionId
-			? { ...EMPTY_PENDING_INTERACTIONS, rootSessionId: state?.sessionId, activeSessionId }
+		return tree || scopeSessionId
+			? { ...EMPTY_PENDING_INTERACTIONS, rootSessionId, activeSessionId }
 			: EMPTY_PENDING_INTERACTIONS;
 	}
 	return {
-		rootSessionId: state?.sessionId,
+		rootSessionId,
 		activeSessionId,
-		permissions: permissions.toSorted(byAskedAt),
-		questions: questions.toSorted(byAskedAt),
+		permissions: permissions.toSorted(byCreation),
+		questions: questions.toSorted(byCreation),
 		subagentTitles,
 	};
 }
@@ -160,11 +144,10 @@ const RUNNING_STATUS = { type: "running" } as const;
 /**
  * Whether a tool call owns a pending prompt that is actually shown to the user.
  *
- * `@assistant-ui/react-opencode` marks the whole assistant message
- * `"requires-action"` while any permission or question is pending, and
- * `@assistant-ui/core` copies that status onto every in-flight tool call in the
- * message. That includes both auto-approved permissions (hidden while main
- * answers them) and sibling parallel tools that are still running normally.
+ * Auto-approved permissions stay in the session's raw interactions until the
+ * reply settles, while `PendingInteractionsProvider` hides them from the UI.
+ * Matching against visible prompts keeps those tool rows spinning instead of
+ * flashing a waiting/warning state.
  */
 function toolHasVisiblePrompt(
 	toolCallId: string | undefined,
@@ -177,8 +160,8 @@ function toolHasVisiblePrompt(
 	const matchesPrompt = (callID: string | undefined, requestSessionId: string | undefined) =>
 		callID ? !toolCallId || callID === toolCallId : matchesUnattributedSession(requestSessionId);
 	return (
-		permissions.some((request) => matchesPrompt(request.tool?.callID, request.sessionId)) ||
-		questions.some((request) => matchesPrompt(request.tool?.callID, request.sessionID))
+		permissions.some((request) => matchesPrompt(request.source?.id, request.sessionID)) ||
+		questions.some((request) => matchesPrompt(questionCallId(request), request.sessionID))
 	);
 }
 

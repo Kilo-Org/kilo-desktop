@@ -29,7 +29,11 @@ import {
 	workingTreeStatsQuery,
 } from "../shared/repository-queries";
 import type { ActionProgress, GitActionKind } from "./action-progress";
-import { createSourceControlWriter, type SourceControlWriter } from "./source-control-writer";
+import {
+	createSourceControlWriter,
+	generationModel,
+	type SourceControlWriter,
+} from "./source-control-writer";
 
 const GITHUB_CLI_INSTALL_URL = "https://cli.github.com/";
 const NON_BLOCKING_TOAST_CLASS = "pointer-events-none [&_button]:pointer-events-auto";
@@ -104,21 +108,18 @@ function showGithubSetupToast(
 	});
 }
 
-/** Commit and pull request text through kilo.core, with the model new chats start with. */
+/** Commit and pull request text through kilo.core, with the model new chats start with (when offered). */
 function useWriter(): SourceControlWriter | null {
 	const generation = useDomainObject(Generation);
 	const models = useDomainObject(Models);
 	if (!generation) return null;
 	return createSourceControlWriter({
 		generate: (input) => generation.methods.generate(input),
+		generateCommitMessage: async (directory) =>
+			(await generation.methods.generateCommitMessage({ directory })).message,
 		model: () => {
-			const preferred = models?.getState().preferences.preferred;
-			if (!preferred) return undefined;
-			return {
-				aiProviderId: preferred.aiProviderId,
-				modelId: preferred.modelId,
-				...(preferred.variant ? { variant: preferred.variant } : {}),
-			};
+			const state = models?.getState();
+			return state ? generationModel(state) : undefined;
 		},
 	});
 }
@@ -271,9 +272,9 @@ export function useRepositoryActions(
 	async function commitStep(step: Step) {
 		const generator = requireWriter();
 		step("Staging changes...", "stage changes");
-		const context = await requireRepository().methods.stageChanges({ directory });
+		await requireRepository().methods.stageChanges({ directory });
 		step("Generating commit message...", "generate a commit message");
-		const message = await generator.generateCommitMessage({ directory, ...context });
+		const message = await generator.generateCommitMessage({ directory });
 		track(GIT_TELEMETRY_EVENTS.commitMessageGenerated);
 		step("Committing...", "commit");
 		await requireRepository().methods.commit({ directory, message });

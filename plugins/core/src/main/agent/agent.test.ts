@@ -1,7 +1,6 @@
 import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { parse } from "jsonc-parser";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PluginSdk } from "@kilo-desktop/kernel";
@@ -27,6 +26,7 @@ import {
 	tempDir,
 	type BootOptions,
 } from "../../test/agent/boot";
+import { desktopConfigDocument, readDesktopConfig } from "../../test/agent/desktop-config";
 import { CONNECTION } from "../../test/agent/fake-server";
 
 afterEach(async () => {
@@ -34,7 +34,7 @@ afterEach(async () => {
 	await cleanUpAgents();
 });
 
-const CONFIG_FILE = "agent/runtime/config/kilo/kilo.jsonc";
+const CONFIG_FILE = "agent/runtime/config/kilo2/kilo2.jsonc";
 
 /** A plugin contributing an AI provider it can change later. */
 function aiProviderContributor(id: string, initial: AiProviderConfig | undefined) {
@@ -102,9 +102,7 @@ const boot = (plugins: BootOptions["plugins"] = [], options: Omit<BootOptions, "
 const serverOf = (kernel: MainKernel) => kernel.kernelSdk.domainObjects.get(KiloServer)!;
 const serviceStatus = (kernel: MainKernel) => statusOf(kernel, SERVER_SERVICE_KEY);
 
-async function readJsonc(file: string) {
-	return parse(await readFile(file, "utf8")) as Record<string, unknown>;
-}
+const readJsonc = readDesktopConfig;
 
 describe("the Kilo server", () => {
 	it("starts the server once the window shows, after its config is written", async () => {
@@ -114,9 +112,9 @@ describe("the Kilo server", () => {
 		await kernel.windowShown();
 
 		await eventually(() => expect(serviceStatus(kernel)).toBe("ready"));
-		expect(serverOf(kernel).getState()).toEqual({ status: "ready", version: "7.8.17" });
+		expect(serverOf(kernel).getState()).toEqual({ status: "ready", version: CONNECTION.version });
 		const config = await readJsonc(path.join(storage, CONFIG_FILE));
-		expect(config).toMatchObject({ permission: { suggest: "deny" } });
+		expect(config).toMatchObject({ mcp: { desktop: { type: "remote" } } });
 	});
 
 	it("waits for the terms to be accepted before starting the server", async () => {
@@ -208,16 +206,6 @@ describe("the Kilo server", () => {
 		await kernel.stop();
 
 		expect(server.status.status).toBe("stopped");
-	});
-});
-
-describe("telemetry consent", () => {
-	it("applies consent before the first start and follows changes", async () => {
-		const { server, consent } = await boot();
-
-		consent.setState({ ...consent.state, allowed: false });
-
-		await eventually(() => expect(server.telemetry).toEqual([true, false]));
 	});
 });
 
@@ -357,7 +345,6 @@ describe("MCP servers", () => {
 				type: "local",
 				command: [`${resources}/bin/acme`, "--root", resources],
 				environment: { ACME_HOME: `${resources}/home` },
-				enabled: true,
 			},
 		});
 		expect(config.mcp).not.toHaveProperty("no-command");
@@ -451,7 +438,7 @@ describe("agent extensions", () => {
 									id: "analyst",
 									type: "agent",
 									description: "Analyses notebooks",
-									prompt: "You analyse notebooks.",
+									system: "You analyse notebooks.",
 									model: { aiProviderId: "kilo", modelId: "acme/fast" },
 								},
 								{
@@ -460,7 +447,7 @@ describe("agent extensions", () => {
 									description: "Analyse a notebook",
 									template: "Analyse $ARGUMENTS",
 									agent: "analyst",
-									subtask: true,
+									subagent: true,
 								},
 							],
 						},
@@ -483,8 +470,8 @@ describe("agent extensions", () => {
 		});
 		await eventually(() => expect(serviceStatus(kernel)).toBe("ready"));
 		const configFile = path.join(storage, CONFIG_FILE);
-		const pluginFile = path.join(storage, "agent/runtime/kilo-plugins/anaconda-notebooks.js");
-		const skillLink = path.join(storage, "agent/runtime/config/kilo/skills/review");
+		const pluginFile = path.join(storage, "agent/runtime/kilo-plugins/anaconda-notebooks/index.js");
+		const skillLink = path.join(storage, "agent/runtime/config/kilo2/skills/review");
 
 		expect(await readJsonc(configFile)).toMatchObject({
 			mcp: {
@@ -493,7 +480,7 @@ describe("agent extensions", () => {
 			agent: {
 				analyst: {
 					description: "Analyses notebooks",
-					prompt: "You analyse notebooks.",
+					system: "You analyse notebooks.",
 					mode: "subagent",
 					model: "kilo/acme/fast",
 				},
@@ -503,7 +490,7 @@ describe("agent extensions", () => {
 					template: "Analyse $ARGUMENTS",
 					description: "Analyse a notebook",
 					agent: "analyst",
-					subtask: true,
+					subagent: true,
 				},
 			},
 		});
@@ -531,10 +518,10 @@ describe("agent extensions", () => {
 	it("leaves the user's own agent of the same name alone", async () => {
 		const notebook = await notebookPlugin();
 		const storage = await tempDir();
-		await mkdir(path.join(storage, "agent/runtime/config/kilo"), { recursive: true });
+		await mkdir(path.join(storage, "agent/runtime/config/kilo2"), { recursive: true });
 		await writeFile(
 			path.join(storage, CONFIG_FILE),
-			JSON.stringify({ agent: { analyst: { prompt: "Mine." } } }),
+			JSON.stringify(desktopConfigDocument({ agent: { analyst: { system: "Mine." } } })),
 		);
 		const { kernel } = await boot(notebook.plugins, {
 			storage,
@@ -543,7 +530,7 @@ describe("agent extensions", () => {
 		await eventually(() => expect(serviceStatus(kernel)).toBe("ready"));
 
 		const config = await readJsonc(path.join(storage, CONFIG_FILE));
-		expect(config.agent).toEqual({ analyst: { prompt: "Mine." } });
+		expect(config.agent).toEqual({ analyst: { system: "Mine." } });
 		expect(config.command).toHaveProperty("analyse");
 	});
 
@@ -554,7 +541,7 @@ describe("agent extensions", () => {
 			testPlugin("acme.dynamic", { entry: { activate: () => {} } }),
 		]);
 		await eventually(() => expect(serviceStatus(kernel)).toBe("ready"));
-		const file = path.join(storage, "agent/runtime/kilo-plugins/anaconda-extra.js");
+		const file = path.join(storage, "agent/runtime/kilo-plugins/anaconda-extra/index.js");
 
 		const contribution = kernel.sdkFor("acme.dynamic").extensions.add(AgentExtension, {
 			id: "extra",
@@ -573,14 +560,14 @@ describe("the user's config file", () => {
 		const { kernel, storage } = await boot();
 
 		await expect(serverOf(kernel).methods.userConfigFile(undefined)).resolves.toEqual({
-			path: path.join(storage, "user-config", "kilo.jsonc"),
+			path: path.join(storage, "user-config", "kilo2.jsonc"),
 			exists: false,
 		});
 	});
 });
 
 describe("kilo.agent's storage", () => {
-	it("is adopted once, so the app-owned config and Kilo's state survive the upgrade", async () => {
+	it("is adopted once, so Kilo's state and the paired external apps survive the upgrade", async () => {
 		const root = await tempDir();
 		const storage = path.join(root, "plugins", "kilo.core");
 		const legacy = path.join(root, "plugins", "kilo.agent");
@@ -612,8 +599,6 @@ describe("kilo.agent's storage", () => {
 		const { kernel } = await boot([], { storage });
 
 		await eventually(() => expect(serviceStatus(kernel)).toBe("ready"));
-		const config = await readJsonc(path.join(storage, CONFIG_FILE));
-		expect(config).toMatchObject({ mcp: { mine: { command: ["mine"] } } });
 		await expect(readFile(path.join(storage, "agent/kilo/model.json"), "utf8")).resolves.toBe("{}");
 		await expect(readFile(path.join(legacy, "external-clients.json"))).rejects.toThrow();
 		expect(kernel.kernelSdk.domainObjects.get(ExternalApps)!.getState()).toMatchObject({

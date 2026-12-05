@@ -1,112 +1,37 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useAuiState } from "@assistant-ui/react";
-
-import { useDomainObjectState } from "@kilo-desktop/kernel/web";
-import { Chats, type ChatSummary } from "@kilo-desktop/plugin-core/contracts";
-
-import { useComposerContext } from "../composer/composer-actions";
-import { useChatConnection } from "../runtime/chat-connection";
+import { useChatSessionId, useChatSessionTree } from "../runtime/store/chat-session";
 import { useChatModelSelection } from "../selection/ChatModelSelectionContext";
-import { useOptionalOpenCodeSession } from "../runtime/use-optional-opencode-runtime-extras";
 import {
-	fallbackTotalsFromMessages,
-	fetchSessionModelUsage,
 	lastAssistantCost,
-	lastAssistantId,
 	lastAssistantTokens,
-	resolveServerSessionId,
+	sessionModelUsageOf,
 	toComposerUsageView,
 	type ComposerUsageView,
-	type ThreadUsageMessage,
+	type SessionModelUsage,
 } from "./session-model-usage";
 
-function asSessionRef(value: unknown): { id: string; directory?: string } | undefined {
-	if (typeof value !== "object" || value === null) return undefined;
-	const record = value as { id?: unknown; directory?: unknown };
-	if (typeof record.id !== "string" || record.id.length === 0) return undefined;
-	return {
-		id: record.id,
-		...(typeof record.directory === "string" && record.directory.length > 0
-			? { directory: record.directory }
-			: {}),
-	};
-}
+const usageByState = new WeakMap<object, SessionModelUsage>();
 
 export function useComposerUsageView(): ComposerUsageView | undefined {
-	const isDraft = useAuiState(
-		(state) => state.thread.messages.length === 0 && state.threadListItem.status === "new",
-	);
-	const threadId = useAuiState((state) => state.threadListItem.id);
-	const remoteId = useAuiState((state) => state.threadListItem.remoteId);
-	const isRunning = useAuiState((state) => state.thread.isRunning);
-	const session = asSessionRef(useOptionalOpenCodeSession());
-	const { connection, isPending: isConnectionPending } = useChatConnection();
+	const sessionId = useChatSessionId();
+	const tree = useChatSessionTree();
 	const { model, catalog } = useChatModelSelection();
-	const { directory: composerDirectory } = useComposerContext();
-	const sessionID = resolveServerSessionId({
-		sessionId: session?.id,
-		remoteId,
-		threadId,
-	});
-	// A turn ending (or the chat changing) reads the usage again.
-	const activityEpoch = useDomainObjectState(
-		Chats,
-		(state: { chats: Record<string, ChatSummary> }) => {
-			const chat = sessionID ? state.chats[sessionID] : undefined;
-			return chat ? `${chat.updatedAt}:${chat.activity.status}` : "";
-		},
-	);
-	const directory = session?.directory ?? composerDirectory ?? connection?.globalDirectory ?? "";
-	const tokens = useAuiState((state) =>
-		lastAssistantTokens(state.thread.messages as readonly ThreadUsageMessage[]),
-	);
-	const fallback = useAuiState((state) =>
-		fallbackTotalsFromMessages(state.thread.messages as readonly ThreadUsageMessage[]),
-	);
-	const assistantId = useAuiState((state) =>
-		lastAssistantId(state.thread.messages as readonly ThreadUsageMessage[]),
-	);
-	const runCost = useAuiState((state) =>
-		lastAssistantCost(state.thread.messages as readonly ThreadUsageMessage[]),
-	);
+	if (!sessionId || !tree) return undefined;
+	let usage = usageByState.get(tree);
+	if (!usage) {
+		usage = sessionModelUsageOf(tree);
+		usageByState.set(tree, usage);
+	}
+	const messages = tree.session.messages;
+	const tokens = lastAssistantTokens(messages);
 	const contextWindow = catalog?.models.find(
 		(entry) => entry.providerID === model?.providerID && entry.modelID === model?.modelID,
 	)?.contextWindow;
 
-	const usageQuery = useQuery({
-		queryKey: [
-			"kilo.chat",
-			"session-model-usage",
-			sessionID,
-			directory,
-			assistantId,
-			isRunning,
-			activityEpoch,
-			connection?.baseUrl,
-		],
-		enabled:
-			!isDraft &&
-			!isConnectionPending &&
-			connection !== undefined &&
-			Boolean(sessionID) &&
-			directory.length > 0,
-		queryFn: async () => {
-			if (!connection || !sessionID) return null;
-			return (await fetchSessionModelUsage({ connection, directory, sessionID })) ?? null;
-		},
-		placeholderData: keepPreviousData,
-		retry: false,
-		refetchOnWindowFocus: false,
-	});
-
-	if (isDraft) return undefined;
-
 	return toComposerUsageView({
-		usage: usageQuery.data ?? undefined,
-		fallback,
+		usage,
 		...(tokens === undefined ? {} : { tokens }),
 		contextWindow,
 		catalog: catalog?.models,
-		runCost,
+		runCost: lastAssistantCost(messages),
 	});
 }

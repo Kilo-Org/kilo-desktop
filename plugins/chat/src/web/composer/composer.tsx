@@ -1,54 +1,62 @@
-import { AuiIf, ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
-import { ArrowUpIcon, MicIcon, SquareIcon } from "lucide-react";
-import {
-	useEffect,
-	useRef,
-	useState,
-	type FC,
-	type FormEvent,
-	type KeyboardEvent,
-	type MouseEvent,
-} from "react";
+import { ArrowUpIcon, SquareIcon } from "lucide-react";
+import { useEffect, useRef, useState, type DragEvent, type FC, type FormEvent } from "react";
 
 import { Button } from "@kilo-desktop/ui/components/button";
+import {
+	PromptInput,
+	PromptInputBody,
+	PromptInputFooter,
+	PromptInputTools,
+} from "@kilo-desktop/ui/components/prompt-input";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
-import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { useApprovePlan } from "../plan/use-approve-plan";
-
+import { useChatThread, useComposerDraft, useThreadRunning } from "../runtime/chat-thread-context";
 import { useChatAgentSelection } from "../selection/ChatAgentSelectionContext";
 import { cycleCatalogAgent, OPTIMISTIC_AGENT_CATALOG } from "../selection/agent-catalog";
 import { useRunTypedClientSlashCommand } from "../slash-commands/client-slash-commands";
 import { ComposerSubagentStrip } from "../subagents/ComposerSubagentStrip";
 import { useSubagentActivity } from "../subagents/SubagentActivityContext";
-import { ComposerAttachments } from "../thread/attachment";
 import { ComposerTaskList } from "../tasks/ComposerTaskList";
 import { ComposerQueue } from "../thread/composer-queue";
 import { TooltipIconButton } from "../thread/tooltip-icon-button";
 import { ComposerActionSlotView } from "./composer-actions";
+import { ComposerAttachments } from "./composer-attachments";
+import { canSendDraft, isDraftEmpty } from "./composer-draft";
 import { useComposerDragResize } from "./composer-height/use-composer-drag-resize";
 import { ComposerResizeHandle } from "./composer-resize-handle";
-import { KiloLexicalComposerInput } from "./kilo-lexical-composer-input";
+import { ComposerEditable, ComposerEditorProvider } from "./editor/composer-editor";
 import { KiloSlashTrigger } from "./kilo-slash-trigger";
-import { MentionIconsContext, MentionTriggers } from "./mention-triggers";
+import { MentionIconsContext } from "./mention-icons";
+import { MentionTriggers } from "./mention-triggers";
 import { useSendMode } from "./send-key";
 import { useComposerInputWiring } from "./use-composer-input-wiring";
 
+const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+
 /**
  * The composer: queued prompts, attachments, the rich input with its `/` and
- * mention menus, the `composer-action` controls and send / queue / stop.
- * Shift+Tab cycles the agent, as origin's did. While the plan follow-up is
- * pending, sending refines the plan instead (Approve is on the plan card).
+ * mention menus, the `composer-action` controls and send / queue / stop, on
+ * the pane's thread (`ChatThreadController`). Shift+Tab cycles the agent, as
+ * origin's did. While the plan follow-up is pending, sending refines the plan
+ * instead (Approve is on the plan card).
  */
-export const Composer: FC<{ isDraft: boolean }> = ({ isDraft }) => {
-	const aui = useAui();
-	const isComposerEmpty = useAuiState((s) => s.composer.isEmpty);
-	const hasMessageQueue = useAuiState((s) => s.thread.capabilities.queue);
+export const Composer: FC<{ isDraft: boolean }> = ({ isDraft }) => (
+	<ComposerEditorProvider>
+		<ComposerForm isDraft={isDraft} />
+	</ComposerEditorProvider>
+);
+
+const ComposerForm: FC<{ isDraft: boolean }> = ({ isDraft }) => {
+	const thread = useChatThread();
+	const draft = useComposerDraft();
+	const isComposerEmpty = isDraftEmpty(draft);
 	const { agent, setAgent, catalog, isCatalogPending, isCatalogError } = useChatAgentSelection();
 	const inputRef = useRef<HTMLDivElement>(null);
 	const inputHeight = useComposerDragResize(inputRef, !isDraft);
 	const plan = useApprovePlan();
 	const refining = plan.canReply;
+	const [dragging, setDragging] = useState(false);
 	const sendMode = useSendMode();
 
 	const { slash, sources, formatter, placeholder, icons, mentionContext } =
@@ -64,166 +72,139 @@ export const Composer: FC<{ isDraft: boolean }> = ({ isDraft }) => {
 			?.focus({ preventScroll: true });
 	}, [isDraft]);
 
-	const handleInputKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-		if (
-			event.key === "Tab" &&
-			event.shiftKey &&
-			!event.metaKey &&
-			!event.ctrlKey &&
-			!event.altKey &&
-			!event.nativeEvent.isComposing &&
-			!isCatalogError
-		) {
-			event.preventDefault();
-			const next = cycleCatalogAgent(
-				catalog ?? (isCatalogPending ? OPTIMISTIC_AGENT_CATALOG : undefined),
-				agent,
-				1,
-			);
-			if (next && next !== agent) setAgent(next);
+	const cycleAgent = () => {
+		if (isCatalogError) return false;
+		const next = cycleCatalogAgent(
+			catalog ?? (isCatalogPending ? OPTIMISTIC_AGENT_CATALOG : undefined),
+			agent,
+			1,
+		);
+		if (next && next !== agent) setAgent(next);
+		return true;
+	};
+
+	/** Send, refine or run a typed client command; on an empty composer, send the next queued prompt now. */
+	const submit = ({ fromEnter }: { fromEnter: boolean }) => {
+		if (runTypedClientCommand({ fromEnter })) return;
+		const current = thread.composer.getSnapshot();
+		// The follow-up keeps the thread running: sending refines instead of queueing.
+		if (refining) {
+			if (!isDraftEmpty(current)) plan.refine();
 			return;
 		}
-		if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-		if (sendMode === "ctrlEnter" && !event.ctrlKey && !event.metaKey) return;
-		if (event.defaultPrevented && hasMessageQueue) return;
-		// Queue only when a run was already in flight and Lexical skipped send.
-		if (aui.thread.getState().isRunning && hasMessageQueue && !isComposerEmpty) {
-			event.preventDefault();
-			aui.composer.send();
+		if (fromEnter && isDraftEmpty(current)) {
+			const next = thread.queue.listedItems()[0];
+			if (next) thread.queue.sendNow(next.id);
+			return;
 		}
+		thread.sendComposer();
 	};
 
 	return (
 		<MentionIconsContext.Provider value={icons}>
-			<ComposerPrimitive.Unstable_TriggerPopoverRoot>
-				<ComposerPrimitive.Root
-					className="aui-composer-root relative flex w-full flex-col gap-2"
-					onSubmit={(event: FormEvent<HTMLFormElement>) => {
-						if (!refining) return;
+			<form
+				data-slot="composer"
+				className="relative flex w-full flex-col gap-2"
+				onSubmit={(event: FormEvent<HTMLFormElement>) => {
+					event.preventDefault();
+					submit({ fromEnter: false });
+				}}
+			>
+				<ComposerSubagentStrip />
+				<ComposerTaskList />
+				<ComposerQueue steerOnEnter={isComposerEmpty} />
+				<PromptInput
+					data-slot="composer-shell"
+					data-dragging={dragging}
+					className="chat-composer-surface chat-composer-glass shadow-composer relative z-10 rounded-(--composer-radius) px-(--composer-padding) pb-(--composer-padding)"
+					onDragEnter={(event) => {
+						if (!hasFiles(event)) return;
 						event.preventDefault();
-						if (!isComposerEmpty) plan.refine();
+						setDragging(true);
+					}}
+					onDragOver={(event) => {
+						if (!hasFiles(event)) return;
+						event.preventDefault();
+						event.dataTransfer.dropEffect = "copy";
+					}}
+					onDragLeave={(event) => {
+						if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+						setDragging(false);
+					}}
+					onDrop={(event) => {
+						if (!hasFiles(event)) return;
+						event.preventDefault();
+						setDragging(false);
+						thread.composer.addFiles(Array.from(event.dataTransfer.files));
 					}}
 				>
-					<ComposerSubagentStrip />
-					<ComposerTaskList />
-					<ComposerQueue steerOnEnter={hasMessageQueue && isComposerEmpty} />
-					<ComposerPrimitive.AttachmentDropzone
-						render={
-							<div
-								data-slot="aui_composer-shell"
-								className={cn(
-									"border-border-subtle chat-composer-surface data-[dragging=true]:border-ring flex w-full flex-col gap-2 rounded-(--composer-radius) border px-(--composer-padding) pt-2 pb-(--composer-padding) transition-[border-color,outline-color,box-shadow] data-[dragging=true]:border-dashed",
-									"chat-composer-glass shadow-composer relative z-10",
-								)}
-							/>
-						}
-					>
-						{inputHeight.canResize ? (
-							<ComposerResizeHandle
-								ratio={inputHeight.ratio}
-								onResize={inputHeight.setRatio}
-								measureDragStart={inputHeight.measureDragStart}
-							/>
-						) : null}
-						<ComposerAttachments />
-						<KiloLexicalComposerInput
+					{inputHeight.canResize ? (
+						<ComposerResizeHandle
+							ratio={inputHeight.ratio}
+							onResize={inputHeight.setRatio}
+							measureDragStart={inputHeight.measureDragStart}
+						/>
+					) : null}
+					<ComposerAttachments />
+					<PromptInputBody>
+						<ComposerEditable
 							ref={inputRef}
+							draft={thread.composer}
 							formatter={formatter}
 							placeholder={placeholder}
 							submitMode={sendMode}
-							onKeyDown={handleInputKeyDown}
+							onEnter={() => submit({ fromEnter: true })}
+							onShiftTab={cycleAgent}
 							style={inputHeight.inputStyle}
-							onEnter={() => {
-								if (runTypedClientCommand({ fromEnter: true })) return true;
-								// The follow-up keeps the thread running: sending refines instead of queueing.
-								if (!refining) return false;
-								if (!aui.composer.getState().isEmpty) plan.refine();
-								return true;
-							}}
+							className="kilo-composer-input caret-foreground max-h-[min(45dvh,24rem)] w-full bg-transparent px-1 pt-0 pb-1 text-sm"
 						/>
-						<KiloSlashTrigger slash={slash} formatter={formatter} />
-						<MentionTriggers sources={sources} context={mentionContext} formatter={formatter} />
-						<ComposerActionBar
-							refining={refining}
-							refinePending={plan.submitting}
-							onRefine={() => plan.refine()}
-							onSendClick={(event) => {
-								if (runTypedClientCommand({ fromEnter: false })) event.preventDefault();
-							}}
-						/>
-					</ComposerPrimitive.AttachmentDropzone>
-				</ComposerPrimitive.Root>
-			</ComposerPrimitive.Unstable_TriggerPopoverRoot>
+					</PromptInputBody>
+					<KiloSlashTrigger slash={slash} formatter={formatter} />
+					<MentionTriggers sources={sources} context={mentionContext} formatter={formatter} />
+					<ComposerActionBar
+						canSend={canSendDraft(draft)}
+						isComposerEmpty={isComposerEmpty}
+						refining={refining}
+						refinePending={plan.submitting}
+						onRefine={() => plan.refine()}
+						onSend={() => submit({ fromEnter: false })}
+					/>
+				</PromptInput>
+			</form>
 		</MentionIconsContext.Provider>
 	);
 };
 
 const ComposerActionBar: FC<{
+	canSend: boolean;
+	isComposerEmpty: boolean;
 	refining: boolean;
 	refinePending: boolean;
 	onRefine: () => void;
-	/** Runs before Send or Queue sends; preventing the event keeps the draft from being sent. */
-	onSendClick: (event: MouseEvent<HTMLButtonElement>) => void;
-}> = ({ refining, refinePending, onRefine, onSendClick }) => {
-	const aui = useAui();
-	const isRunning = useAuiState((s) => s.thread.isRunning);
-	const isComposerEmpty = useAuiState((s) => s.composer.isEmpty);
-	const canQueue = useAuiState((s) => s.thread.capabilities.queue);
+	onSend: () => void;
+}> = ({ canSend, isComposerEmpty, refining, refinePending, onRefine, onSend }) => {
+	const thread = useChatThread();
+	const isRunning = useThreadRunning();
 	const { hasActiveSubagents, stopAllSubagents } = useSubagentActivity();
 	const [stoppingAll, setStoppingAll] = useState(false);
 	const busy = isRunning || hasActiveSubagents;
+	const stop = () => void thread.cancel().catch(() => undefined);
 	const stopEverything = () => {
 		if (stoppingAll) return;
 		// Cancelling pauses the queue; stopping the chat's tree also stops
 		// subagents the transcript doesn't see as running. A repeat abort is a no-op.
-		if (isRunning) aui.thread().cancelRun();
+		if (isRunning) stop();
 		setStoppingAll(true);
 		void stopAllSubagents().finally(() => setStoppingAll(false));
 	};
 
 	return (
-		<div className="aui-composer-action-wrapper relative flex items-center justify-between gap-1.5">
+		<PromptInputFooter className="kilo-composer-actions">
 			{/* Only the selectors absorb overflow; the action buttons keep their size. */}
-			<div className="flex min-w-0 items-center gap-0" data-qa-id="kilo-composer-toolbar">
+			<PromptInputTools className="gap-1.5" data-qa-id="kilo-composer-toolbar">
 				<ComposerActionSlotView slot="toolbar" />
-			</div>
+			</PromptInputTools>
 			<div className="flex shrink-0 items-center gap-1.5" data-qa-id="kilo-composer-toolbar-end">
-				<AuiIf condition={(s) => s.thread.capabilities.dictation}>
-					<AuiIf condition={(s) => s.composer.dictation == null}>
-						<ComposerPrimitive.Dictate
-							render={
-								<TooltipIconButton
-									tooltip="Voice input"
-									side="bottom"
-									type="button"
-									variant="ghost"
-									size="icon"
-									className="aui-composer-dictate size-7 rounded-full"
-									aria-label="Start voice input"
-								/>
-							}
-						>
-							<MicIcon className="aui-composer-dictate-icon size-4" />
-						</ComposerPrimitive.Dictate>
-					</AuiIf>
-					<AuiIf condition={(s) => s.composer.dictation != null}>
-						<ComposerPrimitive.StopDictation
-							render={
-								<TooltipIconButton
-									tooltip="Stop dictation"
-									side="bottom"
-									type="button"
-									variant="ghost"
-									size="icon"
-									className="aui-composer-stop-dictation text-destructive size-7 rounded-full"
-									aria-label="Stop voice input"
-								/>
-							}
-						>
-							<SquareIcon className="aui-composer-stop-dictation-icon size-3.5 animate-pulse fill-current" />
-						</ComposerPrimitive.StopDictation>
-					</AuiIf>
-				</AuiIf>
 				<ComposerActionSlotView slot="toolbar-end" />
 				{refining ? (
 					<Button
@@ -241,76 +222,52 @@ const ComposerActionBar: FC<{
 				) : null}
 				{(!refining || hasActiveSubagents) && busy ? (
 					<>
-						{!refining && canQueue && !isComposerEmpty ? (
-							<ComposerPrimitive.Send
-								onClick={onSendClick}
-								render={
-									<Button
-										type="button"
-										variant="default"
-										size="sm"
-										className="h-7 rounded-full px-3"
-										aria-label="Add message to queue"
-										data-qa-id="kilo-composer-queue-submit"
-									/>
-								}
-							>
-								Queue
-							</ComposerPrimitive.Send>
-						) : null}
-						{hasActiveSubagents ? (
-							<TooltipIconButton
-								tooltip="Stop generating"
+						{!refining && !isComposerEmpty ? (
+							<Button
 								type="button"
 								variant="default"
-								size="icon"
-								className="aui-composer-cancel size-7 rounded-full"
-								aria-label="Stop generating"
-								data-qa-id="kilo-composer-stop"
-								disabled={stoppingAll}
-								onClick={stopEverything}
+								size="sm"
+								className="h-7 rounded-full px-3"
+								aria-label="Add message to queue"
+								data-qa-id="kilo-composer-queue-submit"
+								disabled={!canSend}
+								onClick={onSend}
 							>
-								<SquareIcon className="size-3.5 fill-current" />
-							</TooltipIconButton>
-						) : (
-							<ComposerPrimitive.Cancel
-								render={
-									<TooltipIconButton
-										tooltip="Stop generating"
-										type="button"
-										variant={canQueue && !isComposerEmpty ? "outline" : "default"}
-										size="icon"
-										className="aui-composer-cancel size-7 rounded-full"
-										aria-label="Stop generating"
-										data-qa-id="kilo-composer-stop"
-									/>
-								}
-							>
-								<SquareIcon className="aui-composer-cancel-icon size-3.5 fill-current" />
-							</ComposerPrimitive.Cancel>
-						)}
+								Queue
+							</Button>
+						) : null}
+						<TooltipIconButton
+							tooltip="Stop generating"
+							type="button"
+							variant={!hasActiveSubagents && !isComposerEmpty ? "outline" : "default"}
+							size="icon"
+							className="size-7 rounded-full"
+							aria-label="Stop generating"
+							data-qa-id="kilo-composer-stop"
+							disabled={hasActiveSubagents ? stoppingAll : !isRunning}
+							onClick={hasActiveSubagents ? stopEverything : stop}
+						>
+							<SquareIcon className="size-3.5 fill-current" />
+						</TooltipIconButton>
 					</>
 				) : null}
 				{!refining && !busy ? (
-					<ComposerPrimitive.Send
-						onClick={onSendClick}
-						render={
-							<TooltipIconButton
-								tooltip="Send message"
-								side="bottom"
-								type="button"
-								variant="default"
-								size="icon"
-								className="aui-composer-send bg-primary-brand text-primary-brand-foreground border-primary-brand-edge hover:bg-primary-brand/85 size-7 rounded-full"
-								aria-label="Send message"
-								data-qa-id="kilo-composer-send"
-							/>
-						}
+					<TooltipIconButton
+						tooltip="Send message"
+						side="bottom"
+						type="button"
+						variant="default"
+						size="icon"
+						className="bg-primary-brand text-primary-brand-foreground border-primary-brand-edge hover:bg-primary-brand/85 size-7 rounded-full"
+						aria-label="Send message"
+						data-qa-id="kilo-composer-send"
+						disabled={!canSend}
+						onClick={onSend}
 					>
-						<ArrowUpIcon className="aui-composer-send-icon size-4.5" />
-					</ComposerPrimitive.Send>
+						<ArrowUpIcon className="size-4.5" />
+					</TooltipIconButton>
 				) : null}
 			</div>
-		</div>
+		</PromptInputFooter>
 	);
 };

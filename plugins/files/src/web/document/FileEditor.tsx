@@ -3,6 +3,8 @@ import { Editor, type EditorOptions, type EditorType } from "@pierre/diffs/edit"
 import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
 import type { ReactNode } from "react";
 
+import { DIFFS_HIGHLIGHTER } from "@kilo-desktop/ui/lib/code-highlighter";
+
 interface FileEditorProps {
 	readonly relativePath: string;
 	readonly contents: string;
@@ -56,6 +58,7 @@ export function FileEditor({
 		cacheKey: `${relativePath}:${documentRevision ?? "readonly"}:${String(reloadVersion)}`,
 	};
 	const options: FileOptions<undefined, undefined> = {
+		preferredHighlighter: DIFFS_HIGHLIGHTER,
 		disableFileHeader: true,
 		overflow: "wrap",
 		theme: shiki,

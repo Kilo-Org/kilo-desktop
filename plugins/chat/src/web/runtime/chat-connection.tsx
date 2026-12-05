@@ -5,6 +5,7 @@ import { KiloServer, type ServerConnection } from "@kilo-desktop/plugin-core/con
 
 import type { ChatSelections } from "../selection/chat-selections";
 import type { ChatServices } from "./chat-services";
+import { ChatStoreProvider } from "./store/hooks";
 
 export interface ChatConnectionStatus {
 	/** The running server's connection; undefined until it is ready. */
@@ -21,17 +22,16 @@ export function ChatConnectionProvider({
 	services: ChatServices;
 	children: ReactNode;
 }) {
-	return <ServicesContext.Provider value={services}>{children}</ServicesContext.Provider>;
+	return (
+		<ServicesContext.Provider value={services}>
+			<ChatStoreProvider store={services.store}>{children}</ChatStoreProvider>
+		</ServicesContext.Provider>
+	);
 }
 
 /** The window's per-chat agent and model selections; undefined outside a chat connection. */
 export function useChatSelections(): ChatSelections | undefined {
 	return useContext(ServicesContext)?.selections;
-}
-
-/** The window's global Kilo client, which waits for the server; undefined outside a chat connection. */
-export function useChatGlobalClient(): ChatServices["globalClient"] | undefined {
-	return useContext(ServicesContext)?.globalClient;
 }
 
 /** Drops a permission request the server no longer waits on from the window's threads. */

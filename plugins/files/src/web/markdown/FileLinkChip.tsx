@@ -103,17 +103,19 @@ function FileLinkAnchor({
 	return (
 		<a
 			{...props}
-			href={href}
+			href={href ?? fileTarget.relativePath}
 			title={props.title ?? fileTarget.relativePath}
 			className={cn(
-				"aui-md-a border-border-subtle bg-accent/40 text-foreground hover:bg-muted inline-flex max-w-full items-center gap-[0.33em] rounded-[0.5em] border px-[0.5em] py-[0.08em] align-middle text-[0.875em] leading-[1.1] font-medium no-underline transition-colors",
+				"border-border-subtle bg-accent/40 text-foreground hover:bg-muted inline-flex max-w-full items-center gap-[0.33em] rounded-[0.5em] border px-[0.5em] py-[0.08em] align-middle text-[0.875em] leading-[1.1] font-medium no-underline transition-colors",
 				className,
 			)}
 			data-qa-id="markdown-file-link"
 			onClick={(event) => {
 				onClick?.(event);
+				if (event.defaultPrevented) return;
+				// A workspace path is no URL: following it would load the app's own origin.
+				event.preventDefault();
 				if (
-					event.defaultPrevented ||
 					event.button !== 0 ||
 					event.metaKey ||
 					event.ctrlKey ||
@@ -122,7 +124,6 @@ function FileLinkAnchor({
 				) {
 					return;
 				}
-				event.preventDefault();
 				onOpenFile(fileTarget);
 			}}
 		>

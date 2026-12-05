@@ -3,8 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DomainObjectHandle } from "@kilo-desktop/kernel";
 import type { KiloServer, ServerConnection } from "@kilo-desktop/plugin-core/contracts";
 
-import { ChatServices, resyncOnceConnected } from "./chat-services";
-import { connectionKey, KiloClients } from "./kilo-client";
+import { FakeKilo2Server } from "../../test/kilo2/fake-kilo2-server";
+import { session, userMessage } from "../../test/kilo2/fixtures";
+import { ChatServices } from "./chat-services";
+import { connectionKey, KiloClients, limitReads } from "./kilo-client";
+
+afterEach(() => vi.unstubAllGlobals());
 
 type ServerStatus = "ready" | "starting" | "stopped" | "error";
 
@@ -88,110 +92,130 @@ describe("ChatServices.connection", () => {
 	});
 });
 
-describe("ChatServices.events", () => {
-	const frame = (type: string, properties: unknown = {}) =>
-		`data: ${JSON.stringify({ directory: "/w", payload: { type, properties } })}\n\n`;
+function servicesFor(server: FakeKilo2Server): ChatServices {
+	const handle = {
+		getState: () => ({ status: "ready" }),
+		subscribe: () => () => {},
+		methods: { connect: async () => server.connection },
+	} as unknown as DomainObjectHandle<typeof KiloServer>;
+	return new ChatServices(() => handle);
+}
 
-	/** One SSE response per connect; the last stays open. `cancelled` settles when a reader gives one up. */
-	function serveConnections(...connections: readonly (readonly string[])[]) {
-		let resolveCancelled!: () => void;
-		const cancelled = new Promise<void>((resolve) => {
-			resolveCancelled = resolve;
-		});
-		const fetch = vi.fn(async () => {
-			const chunks = connections[fetch.mock.calls.length - 1] ?? [];
-			const last = fetch.mock.calls.length === connections.length;
-			const encoder = new TextEncoder();
-			let next = 0;
-			const body = new ReadableStream<Uint8Array>({
-				pull(controller) {
-					if (next < chunks.length) controller.enqueue(encoder.encode(chunks[next++]));
-					else if (!last) controller.close();
-					else return new Promise<void>(() => undefined);
-				},
-				cancel: () => resolveCancelled(),
-			});
-			return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
-		});
-		vi.stubGlobal("fetch", fetch);
-		return { fetch, cancelled };
-	}
+describe("ChatServices events", () => {
+	it("folds the server's v2 frames into the window's chat store over one stream", async () => {
+		const server = new FakeKilo2Server();
+		server.addChat(session("ses_1"));
+		server.install();
+		const services = servicesFor(server);
+		services.connectEvents();
+		const release = services.store.retain("ses_1");
+		await vi.waitFor(() =>
+			expect(services.store.getSession("ses_1")?.status.loadState.type).toBe("ready"),
+		);
+		await vi.waitFor(() => expect(server.requestsTo("GET", "/api/event")).toHaveLength(1));
 
-	afterEach(() => {
-		vi.useRealTimers();
-		vi.unstubAllGlobals();
+		server.emit("session.renamed", { title: "Renamed" }, "ses_1");
+
+		await vi.waitFor(() => expect(services.store.getSession("ses_1")?.info?.title).toBe("Renamed"));
+		expect(server.requestsTo("GET", "/api/event")).toHaveLength(1);
+		release();
+		services.dispose();
 	});
 
-	it("reconnects and resyncs every thread after an event too large to read", async () => {
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-		const runaway = `data: "${"z".repeat(33 * 1024 * 1024)}"\n\n`;
-		const { fetch, cancelled } = serveConnections(
-			[frame("server.connected"), ...runaway.match(/[\s\S]{1,1048576}/g)!],
-			[frame("server.connected"), frame("session.idle", { sessionID: "ses_1" })],
+	it("reads every held chat again after the stream reconnects", async () => {
+		const server = new FakeKilo2Server();
+		server.addChat(session("ses_1"));
+		server.install();
+		const services = servicesFor(server);
+		services.connectEvents();
+		const release = services.store.retain("ses_1");
+		await vi.waitFor(() =>
+			expect(services.store.getSession("ses_1")?.status.loadState.type).toBe("ready"),
 		);
-		const services = new ChatServices(() => fakeServer().handle);
-		const seen: string[] = [];
-		services.events().subscribe((event) => seen.push(event.type));
+		const reads = () => server.requestsTo("GET", "/api/session/ses_1/message").length;
+		await vi.waitFor(() => expect(server.requestsTo("GET", "/api/event")).toHaveLength(1));
+		const before = reads();
 
-		// The SDK gives up the oversized frame's connection; the source waits its reconnect delay.
-		await cancelled;
-		await vi.advanceTimersByTimeAsync(1_000);
+		services.resyncEvents("test");
 
-		await vi.waitFor(() => expect(seen).toContain("session.idle"));
-		expect(fetch).toHaveBeenCalledTimes(2);
-		expect(seen).toEqual([
-			"server.connected",
-			"stream.reconnected",
-			// The oversized frame ended the first connection; the second one resyncs threads.
-			"stream.reconnected",
-			"server.connected",
-			"stream.reconnected",
-			"session.idle",
-		]);
+		await vi.waitFor(() => expect(reads()).toBeGreaterThan(before));
+		release();
+		services.dispose();
+	});
+
+	it("settles a permission for every chat as if its reply had arrived", async () => {
+		const server = new FakeKilo2Server();
+		server.addChat(session("ses_1"));
+		server.install();
+		const { id } = server.askPermission("ses_1", { action: "edit" });
+		const services = servicesFor(server);
+		const release = services.store.retain("ses_1");
+		await vi.waitFor(() =>
+			expect(
+				Object.keys(services.store.getSession("ses_1")?.interactions.permissions.pending ?? {}),
+			).toEqual([id]),
+		);
+
+		services.settlePermission(id, "ses_1");
+
+		await vi.waitFor(() =>
+			expect(services.store.getSession("ses_1")?.interactions.permissions.pending).toEqual({}),
+		);
+		release();
 		services.dispose();
 	});
 });
 
-describe("resyncOnceConnected", () => {
-	async function* events(...items: unknown[]) {
-		yield* items;
-	}
-	const collect = async (stream: AsyncIterable<unknown>) => {
-		const seen: unknown[] = [];
-		for await (const event of stream) seen.push(event);
-		return seen;
-	};
-	const resync = { payload: { type: "stream.reconnected", properties: {} } };
+describe("ChatServices.prefetchSession", () => {
+	it("hydrates the session directly in the store and opens the event stream", async () => {
+		const server = new FakeKilo2Server();
+		server.addChat(session("ses_1"), [userMessage("hi")]);
+		server.install();
+		const services = servicesFor(server);
 
-	it("asks threads to resync once the server confirms the subscription", async () => {
-		const connected = { payload: { type: "server.connected", properties: {} } };
-		const status = { directory: "/app", payload: { type: "session.idle", properties: {} } };
+		services.prefetchSession("ses_1");
+		await vi.waitFor(() =>
+			expect(services.store.getSession("ses_1")?.status.loadState.type).toBe("ready"),
+		);
 
-		await expect(collect(resyncOnceConnected(events(connected, status)))).resolves.toEqual([
-			connected,
-			resync,
-			status,
+		expect(services.store.getSession("ses_1")?.messages.map((message) => message.type)).toEqual([
+			"user",
 		]);
+		expect(server.requestsTo("GET", "/api/event")).toHaveLength(1);
+		services.dispose();
 	});
+});
 
-	it("passes other events through untouched", async () => {
-		const heartbeat = { payload: { type: "server.heartbeat", properties: {} } };
+describe("limitReads", () => {
+	it("holds reads beyond the limit, never the event stream or writes", async () => {
+		const pending: (() => void)[] = [];
+		const fetch = vi.fn(
+			() =>
+				new Promise<Response>((resolve) => {
+					pending.push(() => resolve(new Response("{}")));
+				}),
+		);
+		const limited = limitReads(fetch as unknown as typeof globalThis.fetch, 2);
 
-		await expect(collect(resyncOnceConnected(events(heartbeat)))).resolves.toEqual([heartbeat]);
+		void limited("http://kilo/api/session/a");
+		void limited("http://kilo/api/session/b");
+		void limited("http://kilo/api/session/c");
+		void limited("http://kilo/api/event");
+		void limited("http://kilo/api/session/a/prompt", { method: "POST" });
+		await Promise.resolve();
+		expect(fetch).toHaveBeenCalledTimes(4);
+
+		pending.shift()!();
+		await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(5));
 	});
 });
 
 describe("KiloClients", () => {
-	it("keeps clients per connection and directory", () => {
+	it("keeps one client per connection", () => {
 		const clients = new KiloClients();
-		const global = clients.global(connection("a"));
-		expect(clients.global(connection("a"))).toBe(global);
-		const app = clients.directory(connection("a"), "/app");
-		expect(clients.directory(connection("a"), "/app")).toBe(app);
-		expect(clients.directory(connection("a"), "/lib")).not.toBe(app);
-
-		expect(clients.global(connection("b"))).not.toBe(global);
-		expect(clients.directory(connection("b"), "/app")).not.toBe(app);
+		const client = clients.for(connection("a"));
+		expect(clients.for(connection("a"))).toBe(client);
+		expect(clients.for(connection("b"))).not.toBe(client);
 		expect(connectionKey(connection("a"))).not.toBe(connectionKey(connection("b")));
 	});
 });

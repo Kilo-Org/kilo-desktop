@@ -108,12 +108,23 @@ export class ChatStubProviderPage {
 		}
 	}
 
-	async waitForCapturedRequest(promptMarker: string): Promise<CapturedCompletionRequest> {
-		const payload = await this.getCapturedRequestAndErrors(promptMarker);
+	async waitForCapturedRequest(
+		promptMarker: string,
+		accept: (captured: CapturedCompletionRequest) => boolean = () => true,
+	): Promise<CapturedCompletionRequest> {
+		const payload = await this.getCapturedRequestAndErrors(
+			promptMarker,
+			(response) => response.request !== null && accept(response.request),
+		);
 		if (!payload.request) {
 			throw new Error(`Chat completions stub never received a request matching "${promptMarker}"`);
 		}
 		return payload.request;
+	}
+
+	/** The request for `promptMarker` that carried a tool result back to the model. */
+	waitForCapturedToolResult(promptMarker: string): Promise<CapturedCompletionRequest> {
+		return this.waitForCapturedRequest(promptMarker, (captured) => captured.toolResults.length > 0);
 	}
 
 	async verifyCapturedErrorResponse(

@@ -5,7 +5,6 @@ import { WorkSessionsWindow } from "@kilo-desktop/plugin-work-sessions/contracts
 import { testWebEntry } from "@kilo-desktop/plugin-work-sessions/testing";
 
 import { chatPaneObject, Drafts } from "../../contracts";
-import type { RecordedRequest } from "../../test/fake-kilo-server";
 import { renderChat } from "../../test/render-chat";
 
 afterEach(() => {
@@ -19,11 +18,8 @@ async function send(text: string) {
 	await page.getByTestId("kilo-composer-send").click();
 }
 
-const promptText = (request: RecordedRequest) =>
-	(request.body as { parts: { type: string; text?: string }[] }).parts
-		.filter((part) => part.type === "text")
-		.map((part) => part.text)
-		.join("");
+const systemOf = (prompt: { metadata?: { "kilo-desktop"?: { system?: string } } } | undefined) =>
+	prompt?.metadata?.["kilo-desktop"]?.system ?? "";
 
 describe("the New Session page's composer", () => {
 	it("is origin's draft composer, focused, without a strip under it while it has nothing to say", async () => {
@@ -32,7 +28,7 @@ describe("the New Session page's composer", () => {
 		await expect.element(page.getByTestId("kilo-composer-send")).toBeDisabled();
 		await expect.element(page.getByTestId("kilo-composer-draft-footer")).not.toBeVisible();
 		await vi.waitFor(
-			() => expect(document.activeElement?.closest(".aui-composer-root")).not.toBeNull(),
+			() => expect(document.activeElement?.closest('[data-slot="composer"]')).not.toBeNull(),
 			{ timeout: 5_000 },
 		);
 	});
@@ -49,7 +45,7 @@ describe("the New Session page's composer", () => {
 			host.starter.requestFocus();
 
 			await vi.waitFor(
-				() => expect(document.activeElement?.closest(".aui-composer-root")).not.toBeNull(),
+				() => expect(document.activeElement?.closest('[data-slot="composer"]')).not.toBeNull(),
 				{ timeout: 5_000 },
 			);
 		} finally {
@@ -62,7 +58,7 @@ describe("the New Session page's composer", () => {
 
 		const footer = page.getByTestId("kilo-composer-draft-footer");
 		await expect.element(footer.getByTestId("kilo-composer-unavailable-folders")).toBeVisible();
-		const composer = document.querySelector(".aui-composer-root")!.getBoundingClientRect();
+		const composer = document.querySelector('[data-slot="composer"]')!.getBoundingClientRect();
 		// Tucked: the strip starts under the composer's rounded bottom edge.
 		expect(footer.element().getBoundingClientRect().top).toBeLessThan(composer.bottom);
 	});
@@ -88,9 +84,10 @@ describe("the New Session page's composer", () => {
 		expect(host.panesOf("wses_new_1")?.panes).toEqual([
 			expect.objectContaining({ kind: "kilo.chat/agent", object: chatPaneObject("ses_new_1") }),
 		]);
-		const [prompt] = host.server.requestsTo("POST", "/session/ses_new_1/prompt_async");
-		expect(promptText(prompt!)).toBe("Fix the login form");
-		expect((prompt!.body as { system: string }).system).toContain("Prefer small diffs.");
+		await vi.waitFor(() => expect(host.server.promptsTo("ses_new_1")).toHaveLength(1));
+		const [prompt] = host.server.promptsTo("ses_new_1");
+		expect(prompt!.text).toBe("Fix the login form");
+		expect(systemOf(prompt)).toContain("Prefer small diffs.");
 	});
 
 	it("works in the copy the work session was started in", async () => {
@@ -107,9 +104,11 @@ describe("the New Session page's composer", () => {
 				worktreeBranch: "kilo/new",
 			}),
 		);
-		const [prompt] = host.server.requestsTo("POST", "/session/ses_new_1/prompt_async");
-		expect(prompt!.directory).toBe("/projects/app/.kilo/worktrees/new");
-		expect((prompt!.body as { system: string }).system).toContain(
+		await vi.waitFor(() => expect(host.server.promptsTo("ses_new_1")).toHaveLength(1));
+		expect(host.server.chat("ses_new_1")?.location.directory).toBe(
+			"/projects/app/.kilo/worktrees/new",
+		);
+		expect(systemOf(host.server.promptsTo("ses_new_1")[0])).toContain(
 			JSON.stringify("/projects/app/.kilo/worktrees/new"),
 		);
 	});
@@ -133,7 +132,7 @@ describe("the New Session page's composer", () => {
 
 	it("opens the work session when its first message fails, where the chat shows why", async () => {
 		const host = await renderChat({ starter: {} });
-		host.server.failPrompts = true;
+		host.server.failing.add("POST /api/session/ses_new_1/prompt");
 
 		await send("Try this");
 
@@ -164,17 +163,15 @@ describe("the New Session page's composer", () => {
 		host.view.unmount();
 		finishWorktree();
 
-		await vi.waitFor(
-			() =>
-				expect(host.server.requestsTo("POST", "/session/ses_new_1/prompt_async")).toHaveLength(1),
-			{ timeout: 5_000 },
+		await vi.waitFor(() => expect(host.server.promptsTo("ses_new_1")).toHaveLength(1), {
+			timeout: 5_000,
+		});
+		const [prompt] = host.server.promptsTo("ses_new_1");
+		expect(prompt!.text).toBe("Fix the login form");
+		expect(host.server.chat("ses_new_1")?.location.directory).toBe(
+			"/projects/app/.kilo/worktrees/new",
 		);
-		const [prompt] = host.server.requestsTo("POST", "/session/ses_new_1/prompt_async");
-		expect(promptText(prompt!)).toBe("Fix the login form");
-		expect(prompt!.directory).toBe("/projects/app/.kilo/worktrees/new");
-		expect((prompt!.body as { system: string }).system).toContain(
-			JSON.stringify("/projects/app/.kilo/worktrees/new"),
-		);
+		expect(systemOf(prompt)).toContain(JSON.stringify("/projects/app/.kilo/worktrees/new"));
 		expect(host.starter.open).not.toHaveBeenCalled();
 	});
 
@@ -185,11 +182,9 @@ describe("the New Session page's composer", () => {
 		await vi.waitFor(() => expect(host.starter.open).toHaveBeenCalledWith("wses_new_1"));
 		// Opening the work session closes the New Session page.
 		host.view.unmount();
-		await vi.waitFor(() =>
-			expect(host.server.requestsTo("POST", "/session/ses_new_1/prompt_async")).toHaveLength(1),
-		);
+		await vi.waitFor(() => expect(host.server.promptsTo("ses_new_1")).toHaveLength(1));
 
-		expect(host.server.requestsTo("POST", "/session/ses_new_1/prompt_async")).toHaveLength(1);
+		expect(host.server.promptsTo("ses_new_1")).toHaveLength(1);
 	});
 
 	it("starts outside a workspace, in the chat's own folder", async () => {

@@ -163,7 +163,7 @@ export function activateChatPanes(sdk: PluginSdk): void {
 				const requests = await readPermissionRequests(chats, chatId);
 				const request = requests.find((item) => item.id === permissionId);
 				if (!request) return true;
-				return willAutoAnswerPermission(request.metadata, {
+				return willAutoAnswerPermission(request, {
 					mode: handles().autoApprove?.getState().mode,
 					signedIn: sdk.context.get(SIGNED_IN_KEY) === true,
 					matchesSignInTool: Boolean(request.toolKey && signInTools().has(request.toolKey)),

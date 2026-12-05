@@ -1,37 +1,45 @@
-import { useAui, useAuiState } from "@assistant-ui/react";
 import { SplitIcon } from "lucide-react";
 import type { FC } from "react";
 
-import { selectOpenCodeExtras } from "../runtime/use-optional-opencode-runtime-extras";
+import { useChatSessionId } from "../runtime/store/chat-session";
+import { isChatSessionRunning } from "../runtime/store/chat-store";
+import { useChatStore, useSessionSlice } from "../runtime/store/hooks";
 import { TooltipIconButton } from "../thread/tooltip-icon-button";
 import { useFork } from "./fork-context";
 
 /**
  * Forks the chat at this user message into a new chat (the agent pane's
  * `ForkContext`). Hidden on the first message (nothing to fork) and on
- * messages the server hasn't confirmed yet. Subscribes to booleans only, so
- * streamed tokens never re-render earlier messages; the chat and message ids
- * are read on click.
+ * messages the server hasn't confirmed yet — a pending send lives only in
+ * the session's outbox, never in its `messageIndex`. Subscribes to a boolean
+ * only, so streamed tokens never re-render earlier messages; whether the chat
+ * is mid-turn is read on click.
  *
- * Never fork through the runtime's `extras.fork()`: it calls the server
- * directly, skipping kilo.core, which re-applies the chat's permission rules
- * and keeps the fork out of sight until they are.
+ * Never fork through `ChatStore.fork()`: it calls the server directly,
+ * skipping kilo.core, which re-applies the chat's permission rules and keeps
+ * the fork out of sight until they are.
  */
-/** A message shown before the server has it: a new chat's first send, or a pending send. */
-const isUnconfirmed = (messageId: string) =>
-	messageId.startsWith("opencode-new-user:") || messageId.startsWith("local:");
-
-export const ForkFromHereButton: FC = () => {
+export const ForkFromHereButton: FC<{ messageId: string; first: boolean }> = ({
+	messageId,
+	first,
+}) => {
 	const fork = useFork();
-	const hidden = useAuiState((s) => s.message.index === 0 || isUnconfirmed(s.message.id));
-	const aui = useAui();
-	if (!fork || hidden) return null;
+	const store = useChatStore();
+	const chatId = useChatSessionId();
+	const confirmed = useSessionSlice(
+		chatId,
+		(session) => session.messageIndex.has(messageId),
+		false,
+	);
+	if (!fork || !store || !chatId || first || !confirmed) return null;
 
 	const forkHere = () => {
-		const thread = aui.thread.getState();
-		const chatId = selectOpenCodeExtras(thread.extras)?.state.sessionId;
-		if (!chatId) return;
-		fork.fork({ chatId, messageId: aui.message.getState().id, midTurn: thread.isRunning });
+		const session = store.getSession(chatId);
+		fork.fork({
+			chatId,
+			messageId,
+			midTurn: session ? isChatSessionRunning(session) : false,
+		});
 	};
 
 	return (

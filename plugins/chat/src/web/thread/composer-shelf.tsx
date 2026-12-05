@@ -84,10 +84,6 @@ export function ComposerShelfToggle({
 
 export function ComposerShell({ className, ...props }: ComponentProps<"div">) {
 	return (
-		<div
-			data-slot="aui_composer-shell"
-			className={cn(COMPOSER_SHELL_CLASS, className)}
-			{...props}
-		/>
+		<div data-slot="composer-shell" className={cn(COMPOSER_SHELL_CLASS, className)} {...props} />
 	);
 }

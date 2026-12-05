@@ -1,11 +1,10 @@
-import type { Unstable_DirectiveFormatter, Unstable_DirectiveSegment } from "@assistant-ui/react";
-
 import type {
 	ComposerMentionImplementation,
 	MentionSearchContext,
 	PromptPart,
 	ResolvedMention,
 } from "../../contracts";
+import type { DirectiveFormatter, DirectiveSegment } from "./directive";
 
 /** A `composer-mention` contribution the composer can use. */
 export interface MentionSource {
@@ -37,18 +36,17 @@ function formatDirective(type: string, label: string, id: string): string {
 /**
  * How mention chips are written in the composer's text, so the rich input
  * shows them as chips and a send can resolve them:
- * `:m_<source>[label]{name=<encoded id>}`. Directives of sources that aren't
- * installed stay text.
+ * `:m_<source>[label]{name=<encoded id>}` (the space the menu leaves after a
+ * chip is the text's). Directives of sources that aren't installed stay text.
  */
-export function createMentionFormatter(
-	sources: readonly MentionSource[],
-): Unstable_DirectiveFormatter {
+export function createMentionFormatter(sources: readonly MentionSource[]): DirectiveFormatter {
 	const types = new Set(sources.map((source) => mentionType(source.key)));
 	return {
-		serialize: (item) => formatDirective(item.type, item.label, item.id),
+		serialize: (item) =>
+			`:${item.type}[${cleanLabel(item.label)}]{name=${encodeURIComponent(item.id)}}`,
 		parse(text) {
 			if (!text) return [];
-			const segments: Unstable_DirectiveSegment[] = [];
+			const segments: DirectiveSegment[] = [];
 			let cursor = 0;
 			for (const match of text.matchAll(DIRECTIVE)) {
 				const [whole, type, label, id] = match;
@@ -74,10 +72,10 @@ function safeDecode(id: string): string {
 
 /** Formatters in order: each later one parses the text segments the earlier ones left. */
 export function combineFormatters(
-	primary: Unstable_DirectiveFormatter,
-	mentions: Unstable_DirectiveFormatter,
+	primary: DirectiveFormatter,
+	mentions: DirectiveFormatter,
 	isMention: (type: string) => boolean,
-): Unstable_DirectiveFormatter {
+): DirectiveFormatter {
 	return {
 		serialize: (item) =>
 			isMention(item.type) ? mentions.serialize(item) : primary.serialize(item),

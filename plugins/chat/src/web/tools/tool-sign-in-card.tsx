@@ -1,4 +1,3 @@
-import { useAui, useAuiState } from "@assistant-ui/react";
 import { CircleCheckIcon, CircleSlashIcon, ShieldCheckIcon } from "lucide-react";
 import { useEffect, useState, type FC, type ReactNode } from "react";
 
@@ -15,6 +14,10 @@ import { Button } from "@kilo-desktop/ui/components/button";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 
 import { useOptionalExtensions } from "../optional-extensions";
+import { useChatActions } from "../runtime/chat-actions";
+import { useChatSessionId } from "../runtime/store/chat-session";
+import { useSessionStatus } from "../runtime/store/hooks";
+import { useTurnScope } from "../thread/transcript-hooks";
 import { useOptionalChatModelSelection } from "../selection/ChatModelSelectionContext";
 import { useKiloSignIn } from "../selection/use-kilo-sign-in";
 import {
@@ -187,8 +190,8 @@ const RefusedToolCall: FC<{
 	/** The gateway refused it because the person had already declined. */
 	refusedAsDeclined: boolean;
 }> = ({ toolCallId, prompt, scope, refusedAsDeclined }) => {
-	const aui = useAui();
-	const isRunning = useAuiState((s) => s.thread.isRunning);
+	const actions = useChatActions();
+	const isRunning = useSessionStatus(useChatSessionId()).running;
 	const signedIn = useDomainObjectState(KiloAccount, selectSignedIn) ?? false;
 	const ready = useReadyAfterSignIn();
 	const { signIn } = useKiloSignIn();
@@ -203,14 +206,12 @@ const RefusedToolCall: FC<{
 		if (followUp === "after-sign-in" && !ready) return;
 		if (followUp === "without-sign-in" && !declined) return;
 		pendingFollowUps.delete(toolCallId);
-		aui
-			.thread()
-			.append(
-				followUp === "after-sign-in"
-					? CONTINUE_AFTER_SIGN_IN
-					: continueWithoutSignIn(prompt.toolsLabel),
-			);
-	}, [aui, declined, isRunning, prompt.toolsLabel, ready, toolCallId]);
+		void actions?.sendText(
+			followUp === "after-sign-in"
+				? CONTINUE_AFTER_SIGN_IN
+				: continueWithoutSignIn(prompt.toolsLabel),
+		);
+	}, [actions, declined, isRunning, prompt.toolsLabel, ready, toolCallId]);
 
 	useEffect(() => {
 		if (toolSignIn.declined) declinedCalls.add(toolCallId);
@@ -284,9 +285,10 @@ const SignInPrompt: FC<{
 
 /** Signed in since the call was refused (e.g. from Settings): offer to continue. */
 const SignedInAfterRefusal: FC = () => {
-	const aui = useAui();
+	const actions = useChatActions();
 	const ready = useReadyAfterSignIn();
-	const canContinue = useAuiState((s) => s.message.isLast && !s.thread.isRunning) && ready;
+	const running = useSessionStatus(useChatSessionId()).running;
+	const canContinue = useTurnScope().latest && !running && ready && actions !== null;
 	return (
 		<div role="status" className={ROW_CLASS} data-qa-id="kilo-tool-signin-signed-in">
 			<span className="flex min-w-0 items-center gap-2">
@@ -298,7 +300,7 @@ const SignedInAfterRefusal: FC = () => {
 					type="button"
 					size="sm"
 					onClick={() => {
-						aui.thread().append(CONTINUE_AFTER_SIGN_IN);
+						void actions?.sendText(CONTINUE_AFTER_SIGN_IN);
 					}}
 					data-qa-id="kilo-tool-signin-continue"
 				>
@@ -315,10 +317,10 @@ const SignedInAfterRefusal: FC = () => {
  * offer to tell it to use them again.
  */
 const SignInDeclinedNote: FC<{ toolsLabel: string }> = ({ toolsLabel }) => {
-	const aui = useAui();
+	const actions = useChatActions();
 	const signedIn = useDomainObjectState(KiloAccount, selectSignedIn) ?? false;
 	const ready = useReadyAfterSignIn();
-	const canAsk = useAuiState((s) => !s.thread.isRunning) && ready;
+	const canAsk = !useSessionStatus(useChatSessionId()).running && ready && actions !== null;
 
 	if (signedIn) {
 		return (
@@ -332,7 +334,7 @@ const SignInDeclinedNote: FC<{ toolsLabel: string }> = ({ toolsLabel }) => {
 						type="button"
 						size="sm"
 						onClick={() => {
-							aui.thread().append(toolsAgainMessage(toolsLabel));
+							void actions?.sendText(toolsAgainMessage(toolsLabel));
 						}}
 						data-qa-id="kilo-tool-signin-use-tools"
 					>

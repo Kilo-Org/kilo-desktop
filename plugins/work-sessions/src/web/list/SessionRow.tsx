@@ -844,7 +844,7 @@ const UnfoldedAgentRow: FC<{
 					<span className={cn("flex min-w-0 flex-1 flex-col")} {...reveal(revealIndex)}>
 						<span
 							className={cn(
-								"truncate text-sm leading-[17px]",
+								"truncate text-xs leading-4",
 								isActivePane ? "font-semibold" : "font-medium",
 								isActivePane ||
 									agent.state === "permission" ||
@@ -1024,7 +1024,7 @@ const UnfoldedTabRow: FC<{
 
 			<span
 				className={cn(
-					"max-w-[65%] shrink-0 truncate text-sm leading-[17px]",
+					"max-w-[65%] shrink-0 truncate text-xs leading-4",
 					isActivePane ? "text-foreground font-semibold" : "text-foreground/90 font-medium",
 				)}
 				{...reveal(revealIndex)}

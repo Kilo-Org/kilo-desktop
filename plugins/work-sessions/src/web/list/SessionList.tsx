@@ -253,6 +253,8 @@ type VirtualSessionListEntry =
 			row: SessionListSectionRow;
 			workspaceIndented: boolean;
 			archivedSection: boolean;
+			/** Directly under a section heading. */
+			firstInSection: boolean;
 			spaceBefore: boolean;
 	  }
 	| {
@@ -348,7 +350,7 @@ function flattenSessionListSections(
 				spaceBefore: false,
 			});
 		}
-		for (const row of section.rows) {
+		for (const [index, row] of section.rows.entries()) {
 			entries.push({
 				kind: "row",
 				key: `row:${row.id}`,
@@ -356,6 +358,7 @@ function flattenSessionListSections(
 				row,
 				workspaceIndented: section.tone === "workspace",
 				archivedSection: section.tone === "archived",
+				firstInSection: index === 0 && Boolean(section.label),
 				spaceBefore: firstEntry && options.spaceBeforeFirst,
 			});
 			firstEntry = false;
@@ -725,7 +728,7 @@ function SessionListContent() {
 					<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 						<div
 							data-qa-id="session-list-grouping-header"
-							className="hover:bg-sidebar-accent focus-within:bg-sidebar-accent has-[[data-popup-open]]:bg-sidebar-accent flex h-[30px] min-w-0 shrink-0 items-center gap-0.5 rounded-md pr-1"
+							className="hover:bg-sidebar-accent focus-within:bg-sidebar-accent has-[[data-popup-open]]:bg-sidebar-accent mb-2 flex h-[30px] min-w-0 shrink-0 items-center gap-0.5 rounded-md pr-1"
 						>
 							<WorkspaceFilter
 								value={focus}
@@ -796,6 +799,7 @@ function SessionListContent() {
 									<SessionRowSlot
 										session={sessionsById.get(entry.row.id)}
 										workspaceIndented={entry.workspaceIndented}
+										firstInSection={entry.firstInSection}
 									/>
 								)
 							}
@@ -1498,9 +1502,11 @@ function SessionListViewport({
 function SessionRowSlot({
 	session,
 	workspaceIndented,
+	firstInSection,
 }: {
 	session: WorkSession | undefined;
 	workspaceIndented: boolean;
+	firstInSection: boolean;
 }) {
 	const {
 		show,
@@ -1530,7 +1536,13 @@ function SessionRowSlot({
 
 	return (
 		// Active sessions get 3px above and below (6px between rows plus the list's 2px gap); archived rows stay compact.
-		<div className={session.archived ? undefined : "py-0.75"}>
+		<div
+			className={cn(
+				!session.archived && "py-0.75",
+				// The first session tucks up under its heading so the two read as one group.
+				!session.archived && firstInSection && "pt-0",
+			)}
+		>
 			<SessionRow
 				session={session}
 				sessionsHandle={sessions}

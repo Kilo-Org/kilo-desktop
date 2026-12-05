@@ -260,13 +260,14 @@ describe("packaged production dependencies", () => {
 		expect(release).toContain('if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then');
 	});
 
-	it("assumes the AWS publish role only after dependency install and build", () => {
+	it("installs release tooling in a read-only job and assumes the AWS publish role only after staging", () => {
 		const helper = readFileSync(
 			path.join(workspaceRoot, ".github/workflows/publish_helper.yml"),
 			"utf8",
 		);
-		const jobs = helper.split(/\n {2}(?=[a-z_-]+:\n)/);
-		const releaseJob = jobs.find((job) => job.startsWith("release:")) ?? "";
+		const workflow = parse(helper) as Workflow;
+		const prepare = workflow.jobs.prepare_release;
+		const release = workflow.jobs.release;
 		const publishJob = readFileSync(
 			path.join(workspaceRoot, ".github/workflows/publish_signed.yml"),
 			"utf8",
@@ -274,11 +275,57 @@ describe("packaged production dependencies", () => {
 		expect(helper).toContain("uses: ./.github/workflows/publish_signed.yml");
 		expect(helper).not.toContain("./.github/actions/kilo-credentials");
 
-		const assumeRole = releaseJob.indexOf("aws-actions/configure-aws-credentials");
-		expect(releaseJob.indexOf("pnpm install --frozen-lockfile")).toBeLessThan(assumeRole);
-		expect(releaseJob.indexOf("config/stage-release.ts")).toBeLessThan(assumeRole);
-		expect(assumeRole).toBeLessThan(releaseJob.indexOf("publish --from-make"));
+		expect(prepare?.permissions).toEqual({ contents: "read" });
+		expect(prepare?.environment).toBeUndefined();
+		expect(
+			prepare?.steps?.some((step) => step.run?.includes("pnpm install --frozen-lockfile")),
+		).toBe(true);
+
+		expect(release?.needs).toContain("prepare_release");
+		expect(release?.steps?.some((step) => step.run?.includes("pnpm install"))).toBe(false);
+		const releaseSteps = release?.steps ?? [];
+		const verifyDeps = releaseSteps.findIndex((step) =>
+			step.run?.includes("release-node-modules.tar.gz"),
+		);
+		const stage = releaseSteps.findIndex((step) => step.run?.includes("config/stage-release.ts"));
+		const assumeRole = releaseSteps.findIndex((step) =>
+			step.uses?.startsWith("aws-actions/configure-aws-credentials@"),
+		);
+		const publishFeeds = releaseSteps.findIndex((step) =>
+			step.run?.includes("publish --from-make"),
+		);
+		expect(verifyDeps).toBeGreaterThan(-1);
+		expect(verifyDeps).toBeLessThan(stage);
+		expect(stage).toBeLessThan(assumeRole);
+		expect(assumeRole).toBeLessThan(publishFeeds);
 		expect(publishJob).not.toContain("aws-actions/configure-aws-credentials");
+	});
+
+	it("never uses secrets: inherit across workflows and keeps react-doctor PR execution read-only", () => {
+		for (const workflowFile of [
+			"build.yml",
+			"publish_helper.yml",
+			"publish_signed.yml",
+			"publish_sentry_sts.yml",
+			"publish_macos_sts.yml",
+			"build_macos_sts.yml",
+			"release.yml",
+		]) {
+			const text = readFileSync(
+				path.join(workspaceRoot, ".github/workflows", workflowFile),
+				"utf8",
+			);
+			expect(text).not.toContain("secrets: inherit");
+		}
+		const reactDoctor = parse(
+			readFileSync(path.join(workspaceRoot, ".github/workflows/react-doctor.yml"), "utf8"),
+		) as Workflow;
+		expect(reactDoctor.jobs["react-doctor"]?.permissions).toEqual({ contents: "read" });
+		expect(
+			reactDoctor.jobs["post-results"]?.steps?.some((step) =>
+				step.uses?.startsWith("actions/checkout@"),
+			),
+		).toBe(false);
 	});
 
 	it("never assumes the AWS publish role from manual builds", () => {
@@ -304,13 +351,18 @@ describe("packaged production dependencies", () => {
 				expect(setup).toBeGreaterThan(install);
 			}
 		}
-		const publish = readFileSync(
-			path.join(workspaceRoot, ".github/workflows/publish_signed.yml"),
-			"utf8",
+		const publish = parse(
+			readFileSync(path.join(workspaceRoot, ".github/workflows/publish_signed.yml"), "utf8"),
+		) as Workflow;
+		const publishSteps = publish.jobs.publish?.steps ?? [];
+		const installIndex = publishSteps.findIndex((step) =>
+			step.run?.includes("pnpm install --frozen-lockfile"),
 		);
-		expect(publish.indexOf("SENTRY_AUTH_TOKEN")).toBeGreaterThan(
-			publish.indexOf("pnpm install --frozen-lockfile"),
+		const sentryIndex = publishSteps.findIndex(
+			(step) => step.env && "SENTRY_AUTH_TOKEN" in step.env,
 		);
+		expect(installIndex).toBeGreaterThan(-1);
+		expect(sentryIndex).toBeGreaterThan(installIndex);
 	});
 
 	it("never exposes the STS workflow identity to the legacy package matrix", () => {
@@ -683,6 +735,8 @@ interface Workflow {
 		{
 			if?: string;
 			uses?: string;
+			needs?: string | string[];
+			environment?: unknown;
 			permissions?: Record<string, string>;
 			steps?: {
 				id?: string;

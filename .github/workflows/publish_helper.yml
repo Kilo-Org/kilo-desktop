@@ -134,6 +134,7 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.publish.outputs.tag }}
+      make_latest: ${{ steps.publish.outputs.make_latest }}
       sbom_targets: ${{ steps.stage.outputs.sbom_targets }}
       # Reuse this attempt for SBOM-only retries; a new finalization needs new scans.
       sbom_attempt: ${{ github.run_attempt }}
@@ -181,16 +182,18 @@ jobs:
           KILO_FORGE_PUBLISH_FROM_MAKE: "true"
         run: pnpm --filter @kilo-desktop/desktop exec tsx config/run-packaging.ts publish --from-make
 
-      - name: Create GitHub release and publish track aliases
+      - name: Create the draft GitHub release and publish track aliases
         id: publish
         env:
           PUBLISHED_SBOM_TARGETS: ${{ steps.stage.outputs.sbom_targets }}
         run: pnpm --filter @kilo-desktop/desktop exec tsx config/publish-track-release.ts
 
-  # Attaches the sbom job's output to the published GitHub release. Only our
+  # Attaches the sbom job's output to the draft GitHub release. Only our
   # own steps run here (no checkout, no environment, no AWS); the tag comes
   # from the trusted release job, and every file must be a valid-JSON SBOM
-  # named for that exact version or nothing is uploaded. Never touches S3.
+  # named for that exact version or nothing is uploaded. Never touches S3, and
+  # refuses to run once the release published, because immutable releases
+  # freeze a published release's assets.
   attach-sbom:
     needs: [release, sbom]
     if: ${{ !cancelled() && inputs.generate_sbom && needs.release.result == 'success' && needs.release.outputs.sbom_targets != '' }}
@@ -220,6 +223,9 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RELEASE_TAG" == v* ]] || { echo "::error::release job reported no tag"; exit 1; }
+          DRAFT=$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" --jq .draft)
+          [[ "$DRAFT" == "true" ]] \
+            || { echo "::error::$RELEASE_TAG already published; immutable releases cannot accept SBOMs"; exit 1; }
           SBOM_DIR="$RUNNER_TEMP/sboms/$SBOM_TARGET"
           mkdir -p "$SBOM_DIR"
           VERSION="${RELEASE_TAG#v}"
@@ -238,3 +244,44 @@ jobs:
             exit 0
           fi
           gh release upload "$RELEASE_TAG" "${ASSETS[@]}" --clobber
+
+  # The one step that makes the release public, and the last write of the run.
+  # GitHub immutable releases freeze the tag and every asset at publication, so
+  # every upload and delete above has to finish first. A release that is already
+  # published is a hard failure: nothing here may change it.
+  publish-release:
+    needs: [release, attach-sbom]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.tag != '' }}
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          MAKE_LATEST: ${{ needs.release.outputs.make_latest }}
+          SBOM_EXPECTED: ${{ inputs.generate_sbom }}
+          SBOM_STATUS: ${{ needs.attach-sbom.result }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" == v* ]] || { echo "::error::release job reported no tag"; exit 1; }
+          [[ "$MAKE_LATEST" == "true" || "$MAKE_LATEST" == "false" ]] \
+            || { echo "::error::release job reported no latest flag"; exit 1; }
+          # SBOM attachment stays non-blocking, as before, but say so out loud:
+          # publication freezes whatever is attached at that moment.
+          if [[ "$SBOM_EXPECTED" == "true" && "$SBOM_STATUS" != "success" ]]; then
+            echo "::warning::SBOM attachment ended as $SBOM_STATUS; publishing $RELEASE_TAG without any SBOM it did not upload."
+          fi
+          read -r RELEASE_ID DRAFT <<< "$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" --jq '"\(.id) \(.draft)"')"
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]] || { echo "::error::$RELEASE_TAG has no release id"; exit 1; }
+          [[ "$DRAFT" == "true" ]] \
+            || { echo "::error::$RELEASE_TAG already published; immutable releases cannot be changed"; exit 1; }
+          gh api --method PATCH "repos/$GH_REPO/releases/$RELEASE_ID" \
+            -F draft=false -f make_latest="$MAKE_LATEST" > /dev/null
+          read -r DRAFT URL <<< "$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" --jq '"\(.draft) \(.html_url)"')"
+          [[ "$DRAFT" == "false" ]] || { echo "::error::$RELEASE_TAG is still a draft"; exit 1; }
+          echo "Published $RELEASE_TAG: $URL" | tee -a "$GITHUB_STEP_SUMMARY"

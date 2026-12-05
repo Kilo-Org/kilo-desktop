@@ -281,6 +281,37 @@ describe("packaged production dependencies", () => {
 		expect(publishJob).not.toContain("aws-actions/configure-aws-credentials");
 	});
 
+	// GitHub immutable releases freeze a published release's tag and every asset,
+	// so all uploads have to land on a draft and one last step publishes it.
+	it("publishes the GitHub release only after every asset is attached", () => {
+		const helper = parse(
+			readFileSync(path.join(workspaceRoot, ".github/workflows/publish_helper.yml"), "utf8"),
+		) as Workflow;
+
+		const uploads = Object.entries(helper.jobs)
+			.filter(([, job]) => job.steps?.some((step) => step.run?.includes("gh release upload")))
+			.map(([name]) => name)
+			.sort();
+		// The installers upload from config/publish-track-release.ts inside the
+		// release job; no job may upload after publication.
+		expect(uploads).toEqual(["attach-sbom"]);
+
+		const script = readFileSync(path.join(desktopRoot, "config/publish-track-release.ts"), "utf8");
+		expect(script).toContain("draft: true");
+		expect(script).not.toContain("draft: false");
+
+		const publish = helper.jobs["publish-release"];
+		expect(publish?.needs).toEqual(["release", "attach-sbom"]);
+		expect(publish?.permissions).toEqual({ contents: "write" });
+		expect(publish?.steps).toHaveLength(1);
+		expect(publish?.steps?.[0]?.run).toContain("-F draft=false");
+
+		const sbom = helper.jobs["attach-sbom"];
+		expect(sbom?.needs).toEqual(["release", "sbom"]);
+		// The SBOM upload refuses to touch a release that already published.
+		expect(sbom?.steps?.some((step) => step.run?.includes("--jq .draft"))).toBe(true);
+	});
+
 	it("never assumes the AWS publish role from manual builds", () => {
 		const build = readFileSync(path.join(workspaceRoot, ".github/workflows/build.yml"), "utf8");
 
@@ -683,6 +714,7 @@ interface Workflow {
 		{
 			if?: string;
 			uses?: string;
+			needs?: string[];
 			permissions?: Record<string, string>;
 			steps?: {
 				id?: string;

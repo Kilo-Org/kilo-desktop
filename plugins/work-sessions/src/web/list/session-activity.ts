@@ -84,7 +84,7 @@ export function formatWorkingDurationLabel(elapsedMs: number): string {
 	return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
-/** Compact relative label for row timestamps: `now`, `5m`, `3h`, `2d`, then a date. */
+/** Compact relative label for row timestamps: `now`, `5m`, `3h`, `2d`, `1w`, then a date. */
 export function formatRelativeTimeLabel(timestampMs: number, nowMs: number): string {
 	const elapsed = Math.max(0, nowMs - timestampMs);
 	const minutes = Math.floor(elapsed / 60_000);
@@ -94,6 +94,7 @@ export function formatRelativeTimeLabel(timestampMs: number, nowMs: number): str
 	if (hours < 24) return `${hours}h`;
 	const days = Math.floor(hours / 24);
 	if (days < 7) return `${days}d`;
+	if (days < 28) return `${Math.floor(days / 7)}w`;
 	return new Date(timestampMs).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 

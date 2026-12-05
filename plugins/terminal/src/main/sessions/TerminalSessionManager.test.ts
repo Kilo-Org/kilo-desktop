@@ -91,7 +91,11 @@ async function setup(
 			identity: { sessionId: string; terminalId: string },
 			exit: { exitCode: number | null; exitSignal: number | null },
 		) => void;
-		onLabelChanged?: (identity: { sessionId: string; terminalId: string }, label: string) => void;
+		onLabelChanged?: (
+			identity: { sessionId: string; terminalId: string },
+			label: string,
+			busy: boolean,
+		) => void;
 	} = {},
 ) {
 	const storageDir = await mkdtemp(path.join(os.tmpdir(), "terminal-plugin-"));
@@ -317,9 +321,9 @@ describe("TerminalSessionManager", () => {
 		expect(inspectForegroundProcess).toHaveBeenCalledWith(10);
 		const identity = { sessionId: "chat-1", terminalId: "terminal-1" };
 		expect(onLabelChanged.mock.calls).toEqual([
-			[identity, "Terminal 1"],
-			[identity, "vite"],
-			[identity, "Terminal 1"],
+			[identity, "Terminal 1", false],
+			[identity, "vite", true],
+			[identity, "Terminal 1", false],
 		]);
 		await manager.dispose();
 	});

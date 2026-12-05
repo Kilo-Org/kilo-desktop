@@ -241,6 +241,77 @@ describe("applying Kilo events", () => {
 		).toEqual(["ses-2"]);
 	});
 
+	it("tracks permission labels, question text, running tool action, and assistant summary", () => {
+		let chats = records({ "ses-1": {} });
+		chats = apply(chats, {
+			type: "permission.asked",
+			properties: {
+				id: "perm-1",
+				sessionID: "ses-1",
+				permission: "bash",
+				patterns: ["stripe listen"],
+			},
+		});
+		expect(chats["ses-1"]?.activity.pendingPermissionLabel).toBe("bash: stripe listen");
+
+		chats = apply(chats, {
+			type: "permission.replied",
+			properties: { sessionID: "ses-1", requestID: "perm-1" },
+		});
+		expect(chats["ses-1"]?.activity.pendingPermissionLabel).toBeUndefined();
+
+		chats = apply(chats, {
+			type: "question.asked",
+			properties: {
+				id: "q-1",
+				sessionID: "ses-1",
+				questions: [{ question: "Use PKCE or device flow?" }],
+			},
+		});
+		expect(chats["ses-1"]?.activity.pendingQuestionText).toBe("Use PKCE or device flow?");
+
+		chats = apply(chats, {
+			type: "session.status",
+			properties: { sessionID: "ses-1", status: { type: "busy" } },
+		});
+		chats = apply(chats, {
+			type: "message.part.updated",
+			properties: {
+				part: {
+					sessionID: "ses-1",
+					type: "tool",
+					tool: "edit",
+					state: { status: "running", input: { filePath: "/repo/src/webhooks/v2/handlers.ts" } },
+				},
+			},
+		});
+		expect(chats["ses-1"]?.activity.currentAction).toBe("Editing webhooks/v2/handlers.ts");
+
+		chats = apply(chats, {
+			type: "message.updated",
+			properties: { info: { id: "msg-1", sessionID: "ses-1", role: "assistant" } },
+		});
+		chats = apply(chats, {
+			type: "message.part.updated",
+			properties: {
+				part: {
+					sessionID: "ses-1",
+					messageID: "msg-1",
+					type: "text",
+					text: "## Summary\nFound 14 v1 call sites across 6 files",
+				},
+			},
+		});
+		expect(chats["ses-1"]?.activity.lastSummary).toBe("Summary");
+
+		chats = apply(chats, {
+			type: "session.idle",
+			properties: { sessionID: "ses-1" },
+		});
+		expect(chats["ses-1"]?.activity.currentAction).toBeUndefined();
+		expect(chats["ses-1"]?.activity.lastSummary).toBe("Summary");
+	});
+
 	it("ignores unrelated and malformed events", () => {
 		const chats = records({ "ses-1": {} });
 

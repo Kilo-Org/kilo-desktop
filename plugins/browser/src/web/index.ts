@@ -10,6 +10,7 @@ import { PaneKind, Panes, WorkSessionsWindow } from "@kilo-desktop/plugin-work-s
 
 import { BROWSER_PANE_KIND } from "../contracts/index.js";
 import { BrowserIcon } from "./BrowserIcon.js";
+import { BrowserPaneListDetail } from "./BrowserPaneListDetail.js";
 import { createBrowserMarkdownExtension } from "./BrowserMarkdownExtension.js";
 import { BrowserPane } from "./BrowserPane.js";
 
@@ -32,7 +33,11 @@ export async function openBrowser(sdk: PluginSdk): Promise<void> {
  */
 export const browserWebEntry = definePlugin({
 	activate(sdk) {
-		sdk.extensions.implement(PaneKind, "browser", { component: BrowserPane, icon: BrowserIcon });
+		sdk.extensions.implement(PaneKind, "browser", {
+			component: BrowserPane,
+			icon: BrowserIcon,
+			listDetail: BrowserPaneListDetail,
+		});
 		sdk.extensions.implement(
 			MarkdownExtension,
 			"web-links",

@@ -6,6 +6,7 @@ import { Documents, FILES_PANE_KIND, filePanePath, OpenFiles } from "../contract
 import { OpenDocuments } from "./open-documents.js";
 import { createFilesQueryClient } from "./documents.js";
 import { FilesTabIcon } from "./file-icons/FilesTabIcon.js";
+import { FilePaneListDetail } from "./FilePaneListDetail.js";
 import { FilesPane, withFilesRuntime, type FilesRuntime } from "./FilesPane.js";
 import { refetchOnWindowFocus } from "./focus-refetch.js";
 import { createFilesMarkdownExtension } from "./markdown/FilesMarkdownExtension.js";
@@ -62,6 +63,7 @@ export const filesWebEntry = definePlugin({
 			return {
 				component: withFilesRuntime(runtime, FilesPane),
 				icon: FilesTabIcon,
+				listDetail: FilePaneListDetail,
 				canClose: documents.canClose,
 				path: filePanePath,
 			};

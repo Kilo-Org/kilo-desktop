@@ -2,8 +2,16 @@ import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import type { PluginEntry, PluginSdk } from "@kilo-desktop/kernel";
-import { NOW, renderWorkSessions, workSession, workspace } from "../../testing";
 import {
+	chat,
+	NOW,
+	paneKindPlugin,
+	renderWorkSessions,
+	workSession,
+	workspace,
+} from "../../testing";
+import {
+	Panes,
 	type WorkSession,
 	WorkSessionListAction,
 	WorkSessionAction,
@@ -16,6 +24,7 @@ import {
 	WorkSessionMenu,
 	type WorkSessionDecorationProps,
 } from "../../contracts";
+import { SESSION_LIST_VIEW_STORAGE_KEY } from "./session-list-view";
 
 /** A plugin that adds to the session menu, decorations and the header and list actions. */
 function contributorPlugin() {
@@ -250,7 +259,7 @@ describe("session list", () => {
 		await renderWorkSessions({
 			workspaces: [workspace("w-app", "App")],
 			localStorage: {
-				"kilo-ui.session-list-view:v1": JSON.stringify({ grouping: "workspace" }),
+				[SESSION_LIST_VIEW_STORAGE_KEY]: JSON.stringify({ grouping: "workspace" }),
 			},
 		});
 
@@ -497,7 +506,7 @@ describe("view options", () => {
 		await expect.element(page.getByText('No sessions matching "Working"')).toBeVisible();
 	});
 
-	it("shows update times and workspaces on request, and hides decorations with PR", async () => {
+	it("shows update times, workspaces, and PR badges by default, and hides each when toggled off", async () => {
 		const contributor = contributorPlugin();
 		await renderWorkSessions({
 			// Updated a minute before this test, not before the file loaded: a
@@ -519,14 +528,21 @@ describe("view options", () => {
 			await userEvent.keyboard("{Escape}{Escape}");
 		};
 
-		await toggleShow("Updated");
 		await expect
 			.element(row("Fix login").getByTestId("session-list-item-updated"))
 			.toHaveTextContent("1m");
-		await toggleShow("Workspace");
 		const info = row("Fix login").getByTestId("session-list-item-info");
 		await expect.element(info.getByText("App")).toBeVisible();
-		await expect.element(info.getByTestId("row-badge-a")).toBeVisible();
+		await expect.element(row("Fix login").getByTestId("row-badge-a")).toBeVisible();
+
+		await toggleShow("Updated");
+		await expect
+			.element(row("Fix login").getByTestId("session-list-item-updated"))
+			.not.toBeInTheDocument();
+		await toggleShow("Workspace");
+		await expect
+			.element(row("Fix login").getByTestId("session-list-item-info"))
+			.not.toBeInTheDocument();
 		await toggleShow("PR");
 		await expect.element(row("Fix login").getByTestId("row-badge-a")).not.toBeInTheDocument();
 	});
@@ -802,5 +818,154 @@ describe("origin's pins", () => {
 		workSessions.workSessions().setState({ workSessions: [workSession("a")] });
 
 		await vi.waitFor(() => expect(workSessions.calls.setPinned).toHaveBeenCalledWith("a", true));
+	});
+});
+
+describe("section motion", () => {
+	it("glides a session to its new section when its status changes", async () => {
+		// Working: Finishing soon · Done: Already done → Done: Already done, Finishing soon (older).
+		const { chats } = await renderWorkSessions({
+			workSessions: [
+				workSession("s1", { title: "Finishing soon", chatIds: ["c1"], updatedAt: NOW - 2_000 }),
+				workSession("s2", { title: "Already done", updatedAt: NOW - 1_000 }),
+			],
+			chats: [chat("c1", { status: "busy", workingSince: NOW - 5_000 })],
+		});
+		await expect.element(list().getByTestId("session-list-working-toggle")).toBeVisible();
+
+		chats!.update(chat("c1", { completedAt: NOW }));
+
+		await expect.element(list().getByTestId("session-list-working-toggle")).not.toBeInTheDocument();
+		const item = document.querySelector<HTMLElement>('[data-entry-key="row:s1"]');
+		expect(item?.getAnimations().length).toBeGreaterThan(0);
+	});
+});
+
+describe("unfolded session rows", () => {
+	it("unfolds to show open agents, nested subagents, and capped tabs with overflow", async () => {
+		const panesPlugin = paneKindPlugin("test.panes", [
+			{ id: "agent" },
+			{ id: "terminal" },
+			{ id: "files" },
+		]);
+		const { host } = await renderWorkSessions({
+			workSessions: [
+				workSession("s1", { title: "Migrate invoices to v2", chatIds: ["c1", "c2"] }),
+				workSession("s2", { title: "Review refund flow QA" }),
+			],
+			chats: [
+				chat(
+					"c1",
+					{
+						status: "idle",
+						pendingPermissionIds: ["p1"],
+						pendingPermissionLabel: "bash: stripe listen",
+					},
+					{ title: "Add v2 webhook handlers", workSessionId: "s1" },
+				),
+				chat(
+					"c2",
+					{
+						status: "busy",
+						workingSince: NOW - 60_000,
+						currentAction: "Running tests",
+					},
+					{ title: "Run billing test suite", workSessionId: "s1" },
+				),
+				chat(
+					"sub1",
+					{
+						status: "idle",
+						pendingQuestionIds: ["q1"],
+						pendingQuestionText: "Regenerate EU VAT snapshots?",
+					},
+					{ title: "vat-fixtures (@general)", parentId: "c2", workSessionId: "s1" },
+				),
+			],
+			guests: [panesPlugin],
+		});
+
+		const panes = host.main.kernelSdk.domainObjects.get(Panes)!;
+		const pa1 = await panes.methods.open({
+			workSessionId: "s1",
+			kind: "test.panes/agent",
+			title: "Add v2 webhook handlers",
+			object: { type: "kilo.core/chat", id: "c1" },
+		});
+		await panes.methods.update({ workSessionId: "s1", paneId: pa1.id, status: "attention" });
+		const pa2 = await panes.methods.open({
+			workSessionId: "s1",
+			kind: "test.panes/agent",
+			title: "Run billing test suite",
+			object: { type: "kilo.core/chat", id: "c2" },
+		});
+		await panes.methods.update({ workSessionId: "s1", paneId: pa2.id, status: "busy" });
+		const pt1 = await panes.methods.open({
+			workSessionId: "s1",
+			kind: "test.panes/terminal",
+			title: "pnpm dev",
+			metadata: { runningSince: String(NOW - 120_000) },
+		});
+		await panes.methods.update({ workSessionId: "s1", paneId: pt1.id, status: "busy" });
+		await panes.methods.open({
+			workSessionId: "s1",
+			kind: "test.panes/files",
+			title: "handlers.ts",
+		});
+		await panes.methods.open({
+			workSessionId: "s1",
+			kind: "test.panes/files",
+			title: "schema.ts",
+		});
+		const pf3 = await panes.methods.open({
+			workSessionId: "s1",
+			kind: "test.panes/files",
+			title: "client.ts",
+		});
+		await panes.methods.activate({ workSessionId: "s1", paneId: pa1.id });
+
+		await panes.methods.open({
+			workSessionId: "s2",
+			kind: "test.panes/terminal",
+			title: "Terminal",
+		});
+		await panes.methods.open({
+			workSessionId: "s2",
+			kind: "test.panes/files",
+			title: "refund.test.ts",
+		});
+
+		// Unfold s1: shows both agents, auto-expanded subagent asking a question, Tabs header + 3 capped tabs + 1 more tab
+		await row("Migrate invoices to v2").getByTestId("session-list-item-unfold").click();
+		await expect.element(row("Migrate invoices to v2").getByText("Show less")).toBeVisible();
+		// The folded stack's tiles slide into the agent rows.
+		const agentTile = row("Migrate invoices to v2")
+			.element()
+			.querySelector<HTMLElement>(`[data-flip-key="agent:${pa1.id}"]`);
+		expect(agentTile?.getAnimations().length).toBeGreaterThan(0);
+		await expect
+			.element(row("Migrate invoices to v2").getByText("Add v2 webhook handlers"))
+			.toBeVisible();
+		await expect
+			.element(row("Migrate invoices to v2").getByText("Regenerate EU VAT snapshots?"))
+			.toBeVisible();
+		await expect.element(row("Migrate invoices to v2").getByText("Tabs")).toBeVisible();
+		await expect.element(row("Migrate invoices to v2").getByText("pnpm dev")).toBeVisible();
+		await expect
+			.element(row("Migrate invoices to v2").getByText("client.ts"))
+			.not.toBeInTheDocument();
+
+		// Expand remaining tab and click it to activate
+		await row("Migrate invoices to v2").getByTestId("session-list-more-tabs").click();
+		await expect.element(row("Migrate invoices to v2").getByText("client.ts")).toBeVisible();
+		await row("Migrate invoices to v2").getByText("client.ts").click();
+		await vi.waitFor(() => expect(panes.getState().byWorkSession.s1?.activePaneId).toBe(pf3.id));
+
+		// Unfold s2 (0 agents): drops the "Tabs" heading
+		await row("Review refund flow QA").getByTestId("session-list-item-unfold").click();
+		await expect.element(row("Review refund flow QA").getByText("refund.test.ts")).toBeVisible();
+		await expect
+			.element(row("Review refund flow QA").getByText("Tabs", { exact: true }))
+			.not.toBeInTheDocument();
 	});
 });

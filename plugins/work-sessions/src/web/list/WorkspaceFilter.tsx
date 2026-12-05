@@ -1,10 +1,4 @@
-import {
-	ChevronDownIcon,
-	FolderIcon,
-	FolderXIcon,
-	LayoutGridIcon,
-	TriangleAlertIcon,
-} from "lucide-react";
+import { ChevronDownIcon, FolderXIcon, LayoutGridIcon, TriangleAlertIcon } from "lucide-react";
 
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
@@ -15,6 +9,8 @@ import {
 	WorkspacePickerRoot,
 	WorkspacePickerTrigger,
 } from "@kilo-desktop/ui/components/workspace-picker";
+
+import { WorkspaceFolderPill } from "./session-row-tiles";
 
 const EMPTY_LABEL = "All workspaces";
 
@@ -47,7 +43,7 @@ function WorkspaceFilterTrigger() {
 	const { triggerLabel, active, isUnscoped } = useWorkspacePicker();
 	const { hasUnavailableFolders, openEdit } = useWorkspacePickerSource();
 	const glyph = workspaceGlyphColor(active?.color);
-	const Icon = active ? FolderIcon : isUnscoped ? FolderXIcon : LayoutGridIcon;
+	const FallbackIcon = isUnscoped ? FolderXIcon : LayoutGridIcon;
 	const unavailableFolders = active ? hasUnavailableFolders(active.id) : false;
 
 	return (
@@ -61,11 +57,15 @@ function WorkspaceFilterTrigger() {
 						size="default"
 						data-qa-id="session-list-workspace-filter"
 						// The enclosing sidebar row owns the hover wash, as on workspace rows.
-						className="h-[30px] min-w-0 flex-1 justify-start gap-2 rounded-md font-normal hover:bg-transparent aria-expanded:bg-transparent"
+						className="h-[30px] min-w-0 flex-1 justify-start gap-2 rounded-md border-0 px-2 font-medium hover:bg-transparent aria-expanded:bg-transparent"
 					/>
 				}
 			>
-				<Icon data-icon="inline-start" className="shrink-0" {...(glyph ? { color: glyph } : {})} />
+				{active ? (
+					<WorkspaceFolderPill color={glyph} />
+				) : (
+					<FallbackIcon data-icon="inline-start" className="text-muted-foreground shrink-0" />
+				)}
 				<span className="min-w-0 flex-1 truncate text-left">{triggerLabel}</span>
 				<ChevronDownIcon
 					data-icon="inline-end"

@@ -17,10 +17,21 @@ export interface PaneProps {
 	readonly visible: boolean;
 }
 
+export interface PaneListDetailProps {
+	readonly workSession: WorkSession;
+	readonly pane: Pane;
+}
+
 export interface PaneImplementation {
 	readonly component: ComponentType<PaneProps>;
 	/** The tab's icon; `status` lets a kind change its shape (the tab colours it by status). */
 	readonly icon?: ComponentType<{ className?: string; iconKey?: string; status?: PaneStatus }>;
+	/**
+	 * Optional inline metadata rendered beside a non-agent pane's title when a
+	 * session row is unfolded in the session list (e.g. a file's relative folder,
+	 * git diff stats, or a browser tab's host).
+	 */
+	readonly listDetail?: ComponentType<PaneListDetailProps>;
 	/**
 	 * Asked before the person closes one of its panes (unsaved changes);
 	 * false keeps it open. Closing fails open: a guard that rejects closes it.

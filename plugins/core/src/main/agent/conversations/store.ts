@@ -14,6 +14,7 @@ import {
 export interface PendingRequest {
 	readonly id: string;
 	readonly sessionID: string;
+	readonly summary?: string | undefined;
 }
 
 /** What the server said about activity on (re)connect; `complete` is false when a read failed. */
@@ -84,7 +85,8 @@ export class ConversationStore {
 			for (const key of ["pendingPermissionIds", "pendingQuestionIds"] as const) {
 				const was = before[chatId]?.activity[key] ?? [];
 				const now = after[chatId]?.activity[key] ?? [];
-				for (const id of was) if (!now.includes(id)) this.#cleared[key].add(id);
+				const stillPending = new Set(now);
+				for (const id of was) if (!stillPending.has(id)) this.#cleared[key].add(id);
 				for (const id of now) this.#cleared[key].delete(id);
 			}
 		}
@@ -173,9 +175,18 @@ export class ConversationStore {
 		raced: boolean,
 	) {
 		const byChat = new Map<string, string[]>();
+		const summaryByChat = new Map<string, Record<string, string>>();
 		for (const request of read.requests) {
 			byChat.set(request.sessionID, [...(byChat.get(request.sessionID) ?? []), request.id]);
+			if (request.summary) {
+				const existing = summaryByChat.get(request.sessionID) ?? {};
+				existing[request.id] = request.summary;
+				summaryByChat.set(request.sessionID, existing);
+			}
 		}
+		const mapKey = key === "pendingPermissionIds" ? "permissionLabels" : "questionTexts";
+		const fieldKey =
+			key === "pendingPermissionIds" ? "pendingPermissionLabel" : "pendingQuestionText";
 		const replace = read.complete && !raced;
 		const chatIds = new Set(byChat.keys());
 		for (const [id, record] of Object.entries(next)) {
@@ -192,10 +203,27 @@ export class ConversationStore {
 							...snapshot.filter((id) => !this.#cleared[key].has(id)),
 						]),
 					];
+			const mergedSummaries: Record<string, string> = {};
+			const prevMap = record[mapKey];
+			const hydratedMap = summaryByChat.get(chatId);
+			for (const id of pending) {
+				const label = hydratedMap?.[id] ?? prevMap?.[id];
+				if (label) mergedSummaries[id] = label;
+			}
+			const nextSummary = pending.map((id) => mergedSummaries[id]).find(Boolean);
 			const current = record.activity[key];
-			if (pending.length === current.length && pending.every((id, i) => id === current[i]))
-				continue;
-			next[chatId] = { ...record, activity: { ...record.activity, [key]: pending } };
+			const idsSame =
+				pending.length === current.length && pending.every((id, i) => id === current[i]);
+			if (idsSame && record.activity[fieldKey] === nextSummary) continue;
+			const activity: Record<string, unknown> = { ...record.activity, [key]: pending };
+			if (nextSummary !== undefined) activity[fieldKey] = nextSummary;
+			else delete activity[fieldKey];
+			const { [mapKey]: _oldMap, ...recordRest } = record;
+			next[chatId] = {
+				...recordRest,
+				...(Object.keys(mergedSummaries).length > 0 ? { [mapKey]: mergedSummaries } : {}),
+				activity: activity as ChatActivity,
+			};
 		}
 		return next;
 	}

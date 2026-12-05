@@ -261,4 +261,12 @@ html {
 			height: 0;
 		}
 	}
+	@keyframes session-tile-spin {
+		from {
+			stroke-dashoffset: 0;
+		}
+		to {
+			stroke-dashoffset: -90.3;
+		}
+	}
 }

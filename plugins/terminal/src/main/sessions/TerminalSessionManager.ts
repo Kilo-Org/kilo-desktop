@@ -36,6 +36,7 @@ interface Session {
 	defaultLabel: string;
 	foregroundProcessLabel: string | null;
 	reportedLabel: string | null;
+	reportedBusy: boolean | null;
 	cwd: string;
 	cols: number;
 	rows: number;
@@ -70,7 +71,7 @@ export interface TerminalSessionManagerOptions {
 	readonly processPollIntervalMs?: number;
 	readonly onSessionExited?: (identity: TerminalIdentity, exit: TerminalExit) => void;
 	/** The label a terminal shows changed: its foreground process, or its default when idle. */
-	readonly onLabelChanged?: (identity: TerminalIdentity, label: string) => void;
+	readonly onLabelChanged?: (identity: TerminalIdentity, label: string, busy: boolean) => void;
 	readonly logger?: Pick<KernelLogger, "error">;
 }
 
@@ -110,7 +111,7 @@ export class TerminalSessionManager {
 	readonly #inspectForegroundProcess: (terminalPid: number) => Promise<string | null>;
 	readonly #processPollIntervalMs: number;
 	readonly #onSessionExited: (identity: TerminalIdentity, exit: TerminalExit) => void;
-	readonly #onLabelChanged: (identity: TerminalIdentity, label: string) => void;
+	readonly #onLabelChanged: (identity: TerminalIdentity, label: string, busy: boolean) => void;
 	readonly #logger: Pick<KernelLogger, "error">;
 	#processPollTimer: ReturnType<typeof setTimeout> | null = null;
 	#processPollRunning = false;
@@ -279,6 +280,7 @@ export class TerminalSessionManager {
 			defaultLabel: truncateLabel(args.initialLabel),
 			foregroundProcessLabel: null,
 			reportedLabel: null,
+			reportedBusy: null,
 			cwd,
 			cols: args.cols,
 			rows: args.rows,
@@ -520,9 +522,15 @@ export class TerminalSessionManager {
 
 	#reportLabel(session: Session) {
 		const label = sessionLabel(session);
-		if (session.reportedLabel === label) return;
+		const busy = session.foregroundProcessLabel !== null;
+		if (session.reportedLabel === label && session.reportedBusy === busy) return;
 		session.reportedLabel = label;
-		this.#onLabelChanged({ sessionId: session.sessionId, terminalId: session.terminalId }, label);
+		session.reportedBusy = busy;
+		this.#onLabelChanged(
+			{ sessionId: session.sessionId, terminalId: session.terminalId },
+			label,
+			busy,
+		);
 	}
 
 	#scheduleProcessPoll(delay: number) {

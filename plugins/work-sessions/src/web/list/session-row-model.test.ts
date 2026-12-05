@@ -1,0 +1,280 @@
+import { describe, expect, it } from "vitest";
+
+import type { ChatSummary } from "@kilo-desktop/plugin-core/contracts";
+
+import type { Pane, WorkSession, WorkSessionPanes } from "../../contracts";
+import type { PaneKinds } from "../shared/pane-kinds";
+import { buildSessionRowModel } from "./session-row-model";
+
+const EMPTY_KINDS: PaneKinds = {
+	byKey: new Map(),
+	inSession: [],
+	newSession: [],
+	layoutKindOf: () => "tool",
+};
+
+function session(overrides: Partial<WorkSession> = {}): WorkSession {
+	return {
+		id: "ws-1",
+		title: "Migrate invoices to v2",
+		titleSource: "user",
+		workspaceId: "w-1",
+		directory: "/repo",
+		branch: "main",
+		isolation: "local",
+		pinned: false,
+		archived: false,
+		archiveChangedAt: 0,
+		createdAt: 1_000,
+		updatedAt: 2_000,
+		chatIds: [],
+		...overrides,
+	};
+}
+
+function chat(id: string, overrides: Partial<ChatSummary> = {}): ChatSummary {
+	return {
+		id,
+		title: `Chat ${id}`,
+		parentId: null,
+		directory: "/repo",
+		workSessionId: "ws-1",
+		workspaceId: "w-1",
+		worktreeBranch: null,
+		workspaceFolders: [],
+		createdAt: 1_000,
+		updatedAt: 2_000,
+		activity: {
+			status: "idle",
+			pendingPermissionIds: [],
+			pendingQuestionIds: [],
+		},
+		...overrides,
+	};
+}
+
+function sessionPanes(panes: Pane[], activePaneId: string | null): WorkSessionPanes {
+	return {
+		panes,
+		activePaneId,
+		layout: null,
+		arrangement: "carousel",
+	};
+}
+
+function pane(id: string, kind: string, overrides: Partial<Pane> = {}): Pane {
+	return {
+		id,
+		kind,
+		title: id,
+		metadata: {},
+		ordinal: 0,
+		...overrides,
+	};
+}
+
+describe("buildSessionRowModel", () => {
+	it("builds a single-agent folded model with permission summary", () => {
+		const chats = {
+			c1: chat("c1", {
+				title: "Rotate Stripe key",
+				activity: {
+					status: "idle",
+					pendingPermissionIds: ["p1"],
+					pendingQuestionIds: [],
+					pendingPermissionLabel: "bash: stripe keys",
+				},
+			}),
+		};
+		const workSessionPanes = sessionPanes(
+			[
+				pane("p-agent", "kilo.chat/agent", {
+					title: "Rotate Stripe key",
+					object: { type: "kilo.core/chat", id: "c1" },
+					status: "attention",
+				}),
+			],
+			"p-agent",
+		);
+
+		const model = buildSessionRowModel({
+			session: session({ chatIds: ["c1"] }),
+			workSessionPanes,
+			chats,
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 0,
+		});
+
+		expect(model.canUnfold).toBe(true);
+		expect(model.activityTiles.map((tile) => tile.kind)).toEqual(["permission"]);
+		expect(model.foldedSummary).toEqual([
+			{ text: "Needs permission · bash: stripe keys", tone: "warning" },
+		]);
+		expect(model.agents[0]?.tileKind).toBe("permission");
+	});
+
+	it("orders multi-agent tiles by priority and summarizes waiting + working counts", () => {
+		const chats = {
+			c1: chat("c1", {
+				title: "Add v2 handlers",
+				activity: {
+					status: "idle",
+					pendingPermissionIds: ["perm-1"],
+					pendingQuestionIds: [],
+					pendingPermissionLabel: "bash: stripe listen",
+				},
+			}),
+			c2: chat("c2", {
+				title: "Run tests",
+				activity: {
+					status: "busy",
+					workingSince: 1_500,
+					pendingPermissionIds: [],
+					pendingQuestionIds: [],
+					currentAction: "Reading invoice.test.ts",
+				},
+			}),
+			c3: chat("c3", {
+				title: "Update docs",
+				activity: {
+					status: "idle",
+					pendingPermissionIds: [],
+					pendingQuestionIds: ["q-1"],
+					pendingQuestionText: "Keep legacy v1 guide?",
+				},
+			}),
+			c4: chat("c4", {
+				title: "Audit v1 call sites",
+				activity: {
+					status: "idle",
+					completedAt: 1_800,
+					lastSummary: "Found 14 v1 call sites",
+					pendingPermissionIds: [],
+					pendingQuestionIds: [],
+				},
+			}),
+		};
+		const workSessionPanes = sessionPanes(
+			[
+				pane("pa4", "kilo.chat/agent", { object: { type: "kilo.core/chat", id: "c4" } }),
+				pane("pa2", "kilo.chat/agent", { object: { type: "kilo.core/chat", id: "c2" } }),
+				pane("pa3", "kilo.chat/agent", { object: { type: "kilo.core/chat", id: "c3" } }),
+				pane("pa1", "kilo.chat/agent", { object: { type: "kilo.core/chat", id: "c1" } }),
+			],
+			"pa1",
+		);
+
+		const model = buildSessionRowModel({
+			session: session(),
+			workSessionPanes,
+			chats,
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 2_000,
+		});
+
+		expect(model.activityTiles.map((tile) => tile.kind)).toEqual([
+			"permission",
+			"question",
+			"working",
+			"idle",
+		]);
+		expect(model.foldedSummary).toEqual([
+			{ text: "2 waiting", tone: "warning", medium: true },
+			{ text: " · ", tone: "muted" },
+			{ text: "1 working", tone: "success" },
+		]);
+	});
+
+	it("surfaces running terminals ahead of idle tabs and in folded summaries when no agents exist", () => {
+		const workSessionPanes = sessionPanes(
+			[
+				pane("p-file", "kilo.files/files", { title: "handlers.ts" }),
+				pane("p-term", "kilo.terminal/terminal", {
+					title: "pnpm dev",
+					status: "busy",
+					metadata: { runningSince: "1500" },
+				}),
+			],
+			"p-file",
+		);
+
+		const model = buildSessionRowModel({
+			session: session(),
+			workSessionPanes,
+			chats: {},
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 0,
+		});
+
+		expect(model.agents).toHaveLength(0);
+		expect(model.tabs.map((tab) => tab.pane.id)).toEqual(["p-term", "p-file"]);
+		expect(model.activityTiles.map((tile) => tile.kind)).toEqual(["terminal-running"]);
+		expect(model.foldedSummary).toEqual([{ text: "1 terminal running · pnpm dev", tone: "muted" }]);
+	});
+
+	it("collects nested subagents under their parent agent and reflects subagent counts", () => {
+		const chats = {
+			root: chat("root", {
+				title: "Run billing test suite",
+				activity: {
+					status: "busy",
+					workingSince: 1_500,
+					pendingPermissionIds: [],
+					pendingQuestionIds: [],
+					currentAction: "Running tests",
+				},
+			}),
+			sub1: chat("sub1", {
+				parentId: "root",
+				title: "vat-fixtures (@general)",
+				updatedAt: 2_500,
+				activity: {
+					status: "idle",
+					pendingPermissionIds: [],
+					pendingQuestionIds: ["q1"],
+					pendingQuestionText: "Regenerate EU VAT snapshots?",
+				},
+			}),
+			sub2: chat("sub2", {
+				parentId: "root",
+				title: "webhook-tests (@general)",
+				updatedAt: 2_400,
+				activity: {
+					status: "busy",
+					workingSince: 1_800,
+					pendingPermissionIds: [],
+					pendingQuestionIds: [],
+					currentAction: "Reading invoice.test.ts",
+				},
+			}),
+			sub3: chat("sub3", {
+				parentId: "root",
+				title: "migration-check (@explore)",
+				updatedAt: 2_300,
+				activity: {
+					status: "idle",
+					completedAt: 2_300,
+					lastSummary: "38 passed",
+					pendingPermissionIds: [],
+					pendingQuestionIds: [],
+				},
+			}),
+		};
+
+		const model = buildSessionRowModel({
+			session: session({ chatIds: ["root"] }),
+			workSessionPanes: undefined,
+			chats,
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 0,
+		});
+
+		expect(model.agents).toHaveLength(1);
+		expect(model.agents[0]?.tileKind).toBe("question");
+		expect(model.agents[0]?.subagents.map((sub) => [sub.name, sub.state, sub.statusText])).toEqual([
+			["vat-fixtures", "question", "Regenerate EU VAT snapshots?"],
+			["webhook-tests", "working", "Reading invoice.test.ts"],
+			["migration-check", "done", "38 passed"],
+		]);
+	});
+});

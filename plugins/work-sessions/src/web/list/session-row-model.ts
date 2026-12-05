@@ -1,0 +1,497 @@
+import type { ChatSummary } from "@kilo-desktop/plugin-core/contracts";
+
+import {
+	DEFAULT_WORK_SESSION_TITLE,
+	type Pane,
+	type WorkSession,
+	type WorkSessionPanes,
+} from "../../contracts";
+import type { ChatsById } from "../attention/session-chats";
+import type { PaneKinds } from "../shared/pane-kinds";
+import type { ActivityTileKind, SubagentVisualState } from "./session-row-tiles";
+
+export type AgentVisualState = "permission" | "question" | "working" | "error" | "unread" | "idle";
+
+export interface SessionSubagentItem {
+	readonly id: string;
+	readonly parentChatId: string;
+	readonly name: string;
+	readonly state: SubagentVisualState;
+	readonly statusText: string;
+	readonly statusTone: "info" | "warning" | "muted" | "faint" | "destructive";
+	readonly workingSince?: number | undefined;
+	readonly updatedAt: number;
+	readonly paneId?: string | undefined;
+}
+
+export interface SessionAgentItem {
+	readonly id: string;
+	readonly paneId?: string | undefined;
+	readonly chatId?: string | undefined;
+	readonly title: string;
+	readonly tileKind: ActivityTileKind;
+	readonly state: AgentVisualState;
+	readonly subtitle: string | null;
+	readonly subtitleTone: "warning" | "info" | "muted" | "faint" | "destructive";
+	readonly workingSince?: number | undefined;
+	readonly updatedAt?: number | undefined;
+	readonly isDone: boolean;
+	readonly subagents: readonly SessionSubagentItem[];
+}
+
+export interface SessionTabItem {
+	readonly pane: Pane;
+	readonly isRunning: boolean;
+	readonly runningSince?: number | undefined;
+	readonly isTerminal: boolean;
+}
+
+export interface ActivityTileItem {
+	readonly key: string;
+	readonly kind: ActivityTileKind;
+}
+
+export const agentTileKey = (agent: Pick<SessionAgentItem, "id">) => `agent:${agent.id}`;
+export const tabTileKey = (pane: Pick<Pane, "id">) => `tab:${pane.id}`;
+
+export interface FoldedSummarySegment {
+	readonly text: string;
+	readonly tone: "warning" | "info" | "success" | "muted" | "faint" | "destructive";
+	readonly medium?: boolean | undefined;
+}
+
+export interface SessionRowModel {
+	readonly agents: readonly SessionAgentItem[];
+	readonly tabs: readonly SessionTabItem[];
+	/** Folded tiles in priority order, keyed like the unfolded rows they expand into. */
+	readonly activityTiles: readonly ActivityTileItem[];
+	readonly foldedSummary: readonly FoldedSummarySegment[];
+	readonly canUnfold: boolean;
+}
+
+const TILE_PRIORITY: Record<ActivityTileKind, number> = {
+	permission: 0,
+	question: 1,
+	working: 2,
+	"terminal-running": 3,
+	error: 4,
+	unread: 5,
+	idle: 6,
+};
+
+function isWorkingChat(chat: ChatSummary): boolean {
+	return chat.activity.status === "busy" || chat.activity.status === "retry";
+}
+
+function isAgentPane(pane: Pane, kinds: PaneKinds): boolean {
+	if (pane.kind === "kilo.chat/subagent") return false;
+	if (kinds.layoutKindOf(pane.kind) === "agent") return true;
+	return pane.kind === "kilo.chat/agent" || pane.object?.type === "kilo.core/chat";
+}
+
+function isTerminalPane(pane: Pane): boolean {
+	return pane.kind === "kilo.terminal/terminal" || pane.kind.endsWith("/terminal");
+}
+
+function formatSubagentName(title: string): string {
+	const trimmed = title.trim();
+	if (!trimmed) return "subagent";
+	return trimmed.replace(/\s*\(@[^)]+\)\s*$/, "").trim() || trimmed;
+}
+
+function collectSubagents(
+	rootChatId: string,
+	chats: ChatsById,
+	subagentPanesByChatId: ReadonlyMap<string, string>,
+): SessionSubagentItem[] {
+	const childrenByParent = new Map<string, ChatSummary[]>();
+	for (const summary of Object.values(chats)) {
+		if (!summary.parentId) continue;
+		const list = childrenByParent.get(summary.parentId);
+		if (list) list.push(summary);
+		else childrenByParent.set(summary.parentId, [summary]);
+	}
+
+	const descendants: ChatSummary[] = [];
+	const seen = new Set<string>([rootChatId]);
+	const queue = [...(childrenByParent.get(rootChatId) ?? [])];
+	while (queue.length > 0) {
+		const next = queue.shift()!;
+		if (seen.has(next.id)) continue;
+		seen.add(next.id);
+		descendants.push(next);
+		queue.push(...(childrenByParent.get(next.id) ?? []));
+	}
+
+	const items = descendants.map((sub): SessionSubagentItem => {
+		const { activity } = sub;
+		let state: SubagentVisualState = "done";
+		let statusText = activity.lastSummary ?? "Done";
+		let statusTone: SessionSubagentItem["statusTone"] = "faint";
+
+		if (activity.pendingPermissionIds.length > 0) {
+			state = "permission";
+			statusText = activity.pendingPermissionLabel
+				? `Needs permission · ${activity.pendingPermissionLabel}`
+				: "Needs permission";
+			statusTone = "warning";
+		} else if (activity.pendingQuestionIds.length > 0) {
+			state = "question";
+			statusText = activity.pendingQuestionText ?? "Asked a question";
+			statusTone = "info";
+		} else if (isWorkingChat(sub)) {
+			state = "working";
+			statusText = activity.currentAction ?? "Working…";
+			statusTone = "muted";
+		} else if (activity.lastError) {
+			state = "error";
+			statusText = activity.lastError.message;
+			statusTone = "destructive";
+		}
+
+		return {
+			id: sub.id,
+			parentChatId: sub.parentId ?? rootChatId,
+			name: formatSubagentName(sub.title),
+			state,
+			statusText,
+			statusTone,
+			workingSince: activity.workingSince,
+			updatedAt: sub.updatedAt,
+			paneId: subagentPanesByChatId.get(sub.id),
+		};
+	});
+
+	const stateRank: Record<SubagentVisualState, number> = {
+		permission: 0,
+		question: 1,
+		working: 2,
+		error: 3,
+		done: 4,
+	};
+	return items.toSorted(
+		(a, b) => stateRank[a.state] - stateRank[b.state] || b.updatedAt - a.updatedAt,
+	);
+}
+
+function buildAgentItem({
+	pane,
+	chat,
+	chats,
+	lastVisitedAt,
+	subagentPanesByChatId,
+}: {
+	pane?: Pane | undefined;
+	chat?: ChatSummary | undefined;
+	chats: ChatsById;
+	lastVisitedAt: number | undefined;
+	subagentPanesByChatId: ReadonlyMap<string, string>;
+}): SessionAgentItem {
+	const chatId = chat?.id ?? (pane?.object?.type === "kilo.core/chat" ? pane.object.id : undefined);
+	const subagents = chatId ? collectSubagents(chatId, chats, subagentPanesByChatId) : [];
+
+	const activity = chat?.activity;
+	const hasPermission =
+		(activity?.pendingPermissionIds.length ?? 0) > 0 ||
+		subagents.some((sub) => sub.state === "permission");
+	const hasQuestion =
+		(activity?.pendingQuestionIds.length ?? 0) > 0 ||
+		subagents.some((sub) => sub.state === "question");
+	const working =
+		(chat !== undefined && isWorkingChat(chat)) ||
+		pane?.status === "busy" ||
+		subagents.some((sub) => sub.state === "working");
+	const hasError = activity?.lastError !== undefined;
+	const isUnread =
+		pane?.status === "unread" ||
+		(activity?.completedAt !== undefined &&
+			lastVisitedAt !== undefined &&
+			activity.completedAt > lastVisitedAt);
+
+	let state: AgentVisualState = "idle";
+	let tileKind: ActivityTileKind = "idle";
+	let subtitle: string | null = activity?.lastSummary ?? null;
+	let subtitleTone: SessionAgentItem["subtitleTone"] = "faint";
+
+	if (hasPermission) {
+		state = "permission";
+		tileKind = "permission";
+		const detail =
+			activity?.pendingPermissionLabel ??
+			subagents.find((sub) => sub.state === "permission")?.statusText;
+		subtitle = detail
+			? detail.startsWith("Needs permission")
+				? detail
+				: `Needs permission · ${detail}`
+			: "Needs permission";
+		subtitleTone = "warning";
+	} else if (hasQuestion) {
+		state = "question";
+		tileKind = "question";
+		subtitle =
+			activity?.pendingQuestionText ??
+			subagents.find((sub) => sub.state === "question")?.statusText ??
+			"Asked a question";
+		subtitleTone = "info";
+	} else if (working) {
+		state = "working";
+		tileKind = "working";
+		subtitle = activity?.currentAction ?? "Working…";
+		subtitleTone = "muted";
+	} else if (hasError) {
+		state = "error";
+		tileKind = "error";
+		subtitle = activity?.lastError?.message ?? "Failed";
+		subtitleTone = "destructive";
+	} else if (isUnread) {
+		state = "unread";
+		tileKind = "unread";
+		subtitle = activity?.lastSummary ?? "Finished";
+		subtitleTone = "muted";
+	} else if (activity?.completedAt !== undefined || activity?.lastSummary) {
+		state = "idle";
+		tileKind = "idle";
+		subtitle = activity?.lastSummary ?? "Done";
+		subtitleTone = "faint";
+	}
+
+	const rawTitle = chat?.title?.trim() || pane?.title?.trim() || DEFAULT_WORK_SESSION_TITLE;
+	const isDone =
+		state === "idle" &&
+		(activity?.completedAt !== undefined ||
+			activity?.lastSummary !== undefined ||
+			subagents.length > 0);
+
+	return {
+		id: pane?.id ?? chatId ?? rawTitle,
+		paneId: pane?.id,
+		chatId,
+		title: rawTitle,
+		tileKind,
+		state,
+		subtitle,
+		subtitleTone,
+		workingSince: activity?.workingSince,
+		updatedAt: chat?.updatedAt,
+		isDone,
+		subagents,
+	};
+}
+
+function buildFoldedSummary(
+	agents: readonly SessionAgentItem[],
+	tabs: readonly SessionTabItem[],
+): FoldedSummarySegment[] {
+	const runningTerminals = tabs.filter((tab) => tab.isRunning && tab.isTerminal);
+	const totalSubagents = agents.reduce((sum, agent) => sum + agent.subagents.length, 0);
+
+	if (agents.length === 0) {
+		if (runningTerminals.length > 0) {
+			const first = runningTerminals[0]!;
+			const countLabel =
+				runningTerminals.length === 1
+					? "1 terminal running"
+					: `${runningTerminals.length} terminals running`;
+			return [
+				{
+					text: first.pane.title ? `${countLabel} · ${first.pane.title}` : countLabel,
+					tone: "muted",
+				},
+			];
+		}
+		if (tabs.length > 0) {
+			return [
+				{
+					text: `${tabs.length} ${tabs.length === 1 ? "tab" : "tabs"} open`,
+					tone: "faint",
+				},
+			];
+		}
+		return [];
+	}
+
+	if (agents.length === 1) {
+		const only = agents[0]!;
+		if (only.subtitle) {
+			const segments: FoldedSummarySegment[] = [
+				{
+					text: only.subtitle,
+					tone:
+						only.state === "working"
+							? "muted"
+							: only.state === "permission"
+								? "warning"
+								: only.state === "question"
+									? "info"
+									: only.state === "error"
+										? "destructive"
+										: only.state === "unread"
+											? "muted"
+											: "faint",
+				},
+			];
+			if (totalSubagents > 0 && only.state === "working") {
+				segments.push({
+					text: ` · ${totalSubagents} ${totalSubagents === 1 ? "subagent" : "subagents"}`,
+					tone: "faint",
+				});
+			}
+			return segments;
+		}
+		return [{ text: only.title, tone: "faint" }];
+	}
+
+	// Multi-agent folded summary
+	const waiting = agents.filter(
+		(agent) => agent.state === "permission" || agent.state === "question",
+	);
+	const working = agents.filter((agent) => agent.state === "working");
+
+	if (waiting.length === 1 && working.length === 0) {
+		const needy = waiting[0]!;
+		const segments: FoldedSummarySegment[] = [
+			{
+				text:
+					needy.subtitle ??
+					(needy.state === "permission" ? "Needs permission" : "Asked a question"),
+				tone: needy.state === "permission" ? "warning" : "info",
+			},
+		];
+		if (needy.title) {
+			segments.push({ text: ` · ${needy.title}`, tone: "faint" });
+		}
+		return segments;
+	}
+
+	if (waiting.length > 0 && working.length > 0) {
+		return [
+			{
+				text: waiting.length === 1 ? "1 needs you" : `${waiting.length} waiting`,
+				tone: waiting.every((agent) => agent.state === "question") ? "info" : "warning",
+				medium: true,
+			},
+			{ text: " · ", tone: "muted" },
+			{ text: `${working.length} working`, tone: "success" },
+		];
+	}
+
+	if (waiting.length > 1) {
+		return [
+			{
+				text: `${waiting.length} waiting`,
+				tone: waiting.every((agent) => agent.state === "question") ? "info" : "warning",
+				medium: true,
+			},
+		];
+	}
+
+	if (working.length > 0) {
+		const segments: FoldedSummarySegment[] = [
+			{ text: `${working.length} working`, tone: "success" },
+		];
+		if (totalSubagents > 0) {
+			segments.push({
+				text: ` · ${totalSubagents} ${totalSubagents === 1 ? "subagent" : "subagents"}`,
+				tone: "faint",
+			});
+		}
+		return segments;
+	}
+
+	return [{ text: `${agents.length} agents · All done`, tone: "faint" }];
+}
+
+/**
+ * Builds the unified session row view model from the work session's open panes
+ * and live chats. Pure and deterministic so it can be unit-tested directly.
+ */
+export function buildSessionRowModel({
+	session,
+	workSessionPanes,
+	chats,
+	kinds,
+	lastVisitedAt,
+}: {
+	session: WorkSession;
+	workSessionPanes: WorkSessionPanes | undefined;
+	chats: ChatsById;
+	kinds: PaneKinds;
+	lastVisitedAt: number | undefined;
+}): SessionRowModel {
+	const panes = workSessionPanes?.panes ?? [];
+
+	const subagentPanesByChatId = new Map<string, string>();
+	for (const pane of panes) {
+		if (pane.kind === "kilo.chat/subagent" && pane.object?.type === "kilo.core/chat") {
+			subagentPanesByChatId.set(pane.object.id, pane.id);
+		}
+	}
+
+	const agentPanes: Pane[] = [];
+	const otherPanes: Pane[] = [];
+	for (const pane of panes) {
+		if (isAgentPane(pane, kinds)) {
+			agentPanes.push(pane);
+		} else if (pane.kind !== "kilo.chat/subagent") {
+			otherPanes.push(pane);
+		}
+	}
+
+	const agents: SessionAgentItem[] = [];
+	if (agentPanes.length > 0) {
+		for (const pane of agentPanes) {
+			const chatId = pane.object?.type === "kilo.core/chat" ? pane.object.id : undefined;
+			const chat = chatId ? chats[chatId] : undefined;
+			agents.push(buildAgentItem({ pane, chat, chats, lastVisitedAt, subagentPanesByChatId }));
+		}
+	} else {
+		// Fallback when Panes hasn't been opened/hydrated for a session yet: surface its root chats.
+		const rootIds = new Set(session.chatIds);
+		for (const summary of Object.values(chats)) {
+			if (summary.parentId === null && summary.workSessionId === session.id) {
+				rootIds.add(summary.id);
+			}
+		}
+		const fallbackChats = [...rootIds]
+			.map((id) => chats[id])
+			.filter((chat): chat is ChatSummary => chat !== undefined)
+			.toSorted((a, b) => b.updatedAt - a.updatedAt);
+		for (const chat of fallbackChats) {
+			agents.push(buildAgentItem({ chat, chats, lastVisitedAt, subagentPanesByChatId }));
+		}
+	}
+
+	const tabs: SessionTabItem[] = otherPanes
+		.map((pane) => {
+			const runningSinceRaw = Number(pane.metadata.runningSince);
+			return {
+				pane,
+				isRunning: pane.status === "busy",
+				runningSince:
+					Number.isFinite(runningSinceRaw) && runningSinceRaw > 0 ? runningSinceRaw : undefined,
+				isTerminal: isTerminalPane(pane),
+			};
+		})
+		.toSorted((left, right) => Number(right.isRunning) - Number(left.isRunning));
+
+	const rawTiles: ActivityTileItem[] =
+		agents.length > 0
+			? agents.map((agent) => ({ key: agentTileKey(agent), kind: agent.tileKind }))
+			: tabs
+					.filter((tab) => tab.isRunning && tab.isTerminal)
+					.map((tab) => ({ key: tabTileKey(tab.pane), kind: "terminal-running" as const }));
+
+	const activityTiles = rawTiles.toSorted(
+		(left, right) => TILE_PRIORITY[left.kind] - TILE_PRIORITY[right.kind],
+	);
+
+	const foldedSummary = buildFoldedSummary(agents, tabs);
+
+	return {
+		agents,
+		tabs,
+		activityTiles,
+		foldedSummary,
+		canUnfold: agents.length > 0 || tabs.length > 0,
+	};
+}

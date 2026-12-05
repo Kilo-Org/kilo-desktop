@@ -10,8 +10,18 @@
 
 /* The frame's titlebar geometry, as in apps/web/src/globals.css. */
 :root {
+	--app-ui-text-size: 13px;
 	--shell-titlebar-height: max(2.5rem, env(titlebar-area-height, 0px));
 	--window-controls-width: 0px;
+}
+
+@theme inline {
+	--text-2xs: calc(var(--app-ui-text-size) - 2px);
+	--text-2xs--line-height: calc(var(--app-ui-text-size) + 3px);
+	--text-xs: calc(var(--app-ui-text-size) - 1px);
+	--text-xs--line-height: calc(var(--app-ui-text-size) + 3px);
+	--text-sm: var(--app-ui-text-size);
+	--text-sm--line-height: calc(var(--app-ui-text-size) + 7px);
 }
 
 @utility titlebar-row {

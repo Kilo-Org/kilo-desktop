@@ -48,6 +48,14 @@ export const chatActivitySchema = z.object({
 	lastError: chatErrorSchema.optional(),
 	pendingPermissionIds: z.array(z.string()),
 	pendingQuestionIds: z.array(z.string()),
+	/** Short summary of the first pending permission request (e.g. `bash: pnpm test`). */
+	pendingPermissionLabel: z.string().optional(),
+	/** Short text of the first pending question (e.g. `Use PKCE or device flow?`). */
+	pendingQuestionText: z.string().optional(),
+	/** Short live summary of what the agent is currently doing while busy. */
+	currentAction: z.string().optional(),
+	/** Short one-line summary of the last assistant reply. */
+	lastSummary: z.string().optional(),
 });
 export type ChatActivity = z.output<typeof chatActivitySchema>;
 

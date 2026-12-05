@@ -1,13 +1,15 @@
 import type { AnyDomainObject, DomainObjectHandle, PluginSdk } from "@kilo-desktop/kernel";
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
 import { Chats } from "@kilo-desktop/plugin-core/contracts";
-import { WorkSessions, type WorkSession } from "../../contracts";
+import { Panes, WorkSessions, type PanesState, type WorkSession } from "../../contracts";
 import { needsAttention, type SessionActivity } from "../list/session-activity";
 import { heldPermissions, useChatsWithoutHeld, withoutHeldPermissions } from "./held-permissions";
 import { sessionActivities, type ChatsById } from "./session-chats";
 
 const NO_CHATS: ChatsById = {};
+const NO_PANES: PanesState["byWorkSession"] = {};
 const selectChats = (state: { chats: ChatsById }) => state.chats;
+const selectPanesByWorkSession = (state: PanesState) => state.byWorkSession;
 
 /**
  * The chats kilo.core knows, or none while it is missing, without the
@@ -17,12 +19,34 @@ export function useChats(): ChatsById {
 	return useChatsWithoutHeld(useDomainObjectState(Chats, selectChats) ?? NO_CHATS);
 }
 
-/** Each session's live activity, combined from its chats. */
+/**
+ * Each session's live activity, combined from its chats and any busy non-chat
+ * panes (such as a terminal running a foreground process).
+ */
 export function useSessionActivities(
 	sessions: readonly WorkSession[],
 ): Readonly<Record<string, SessionActivity>> {
 	const chats = useChats();
-	return sessionActivities(sessions, chats);
+	const panesByWorkSession = useDomainObjectState(Panes, selectPanesByWorkSession) ?? NO_PANES;
+	const activities = sessionActivities(sessions, chats);
+	for (const session of sessions) {
+		const current = activities[session.id];
+		if (!current || current.status === "busy" || current.status === "retry") continue;
+		const panes = panesByWorkSession[session.id]?.panes ?? [];
+		const busyPanes = panes.filter(
+			(pane) => pane.status === "busy" && pane.object?.type !== "kilo.core/chat",
+		);
+		if (busyPanes.length === 0) continue;
+		const starts = busyPanes
+			.map((pane) => Number(pane.metadata.runningSince))
+			.filter((ts) => Number.isFinite(ts) && ts > 0);
+		activities[session.id] = {
+			...current,
+			status: "busy",
+			...(starts.length > 0 ? { workingSince: Math.min(...starts) } : {}),
+		};
+	}
+	return activities;
 }
 
 /** The sessions needing attention, in the given order. */

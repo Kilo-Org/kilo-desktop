@@ -73,10 +73,9 @@ describe("writeSessionListView", () => {
 describe("parseSessionListView", () => {
 	it("returns defaults for invalid payloads", () => {
 		expect(parseSessionListView(null)).toEqual(DEFAULT_SESSION_LIST_VIEW);
-		expect(parseSessionListView({ grouping: "repo", show: ["pr"] })).toEqual(
+		expect(parseSessionListView({ grouping: "repo", show: "invalid" })).toEqual(
 			DEFAULT_SESSION_LIST_VIEW,
 		);
-		expect(parseSessionListView({ grouping: "none" }).grouping).toBe("lifecycle");
 	});
 
 	it("keeps known fields and drops unknown show values", () => {
@@ -179,21 +178,21 @@ describe("buildSessionListSections pull request filter", () => {
 
 	it("keeps every chat whose row has a pull request in any state", () => {
 		expect(visibleIds({ pullRequest: "any" })).toEqual([
+			"other-local",
 			"open-worktree",
 			"merged-worktree",
 			"draft-worktree",
 			"local-a",
 			"local-b",
-			"other-local",
 			"archived-open",
 		]);
 	});
 
 	it("keeps only open and draft pull requests under Open PR", () => {
 		expect(visibleIds({ pullRequest: "open" })).toEqual([
+			"other-local",
 			"open-worktree",
 			"draft-worktree",
-			"other-local",
 			"archived-open",
 		]);
 	});
@@ -277,10 +276,36 @@ describe("buildSessionListSections", () => {
 			view: defaultView,
 		});
 
-		expect(sections.map((section) => section.key)).toEqual(["active", "archived"]);
-		expect(sections[0]?.label).toBe("Active");
+		expect(sections.map((section) => section.key)).toEqual(["done", "archived"]);
+		expect(sections[0]?.label).toBe("Done");
 		expect(sections[0]?.rows.map((row) => row.id)).toEqual(["local-ses-2", "local-ses-1"]);
 		expect(sections[1]?.rows.map((row) => row.id)).toEqual(["local-ses-4", "local-ses-3"]);
+	});
+
+	it("splits status grouping into Needs attention, Working, Done, and Archived shelves", () => {
+		const sections = buildSessionListSections({
+			entries: [
+				entry("attention-1", 0),
+				entry("working-1", 1),
+				entry("done-1", 2),
+				entry("archived-1", 3, true),
+			],
+			activityBySessionId: {
+				"attention-1": activity({ updatedAt: 10, pendingQuestionIds: ["q-1"] }),
+				"working-1": activity({ updatedAt: 20, status: "busy", workingSince: 15 }),
+				"done-1": activity({ updatedAt: 30, status: "idle" }),
+				"archived-1": activity({ updatedAt: 40, status: "idle" }),
+			},
+			workspaces,
+			view: defaultView,
+		});
+
+		expect(sections.map((section) => [section.key, section.label])).toEqual([
+			["attention", "Needs attention"],
+			["working", "Working"],
+			["done", "Done"],
+			["archived", "Archived"],
+		]);
 	});
 
 	it("sorts by title when requested", () => {
@@ -291,9 +316,10 @@ describe("buildSessionListSections", () => {
 			view: { ...defaultView, ordering: "title" },
 		});
 
-		expect(sections.find((section) => section.key === "active")?.rows.map((row) => row.id)).toEqual(
-			["local-ses-2", "local-ses-1"],
-		);
+		expect(sections.find((section) => section.key === "done")?.rows.map((row) => row.id)).toEqual([
+			"local-ses-2",
+			"local-ses-1",
+		]);
 	});
 
 	it("sorts active sessions by their latest update", () => {
@@ -307,9 +333,10 @@ describe("buildSessionListSections", () => {
 			view: defaultView,
 		});
 
-		expect(sections.find((section) => section.key === "active")?.rows.map((row) => row.id)).toEqual(
-			["local-older-updated", "local-newer-stale"],
-		);
+		expect(sections.find((section) => section.key === "done")?.rows.map((row) => row.id)).toEqual([
+			"local-older-updated",
+			"local-newer-stale",
+		]);
 	});
 
 	it("keeps working sessions in turn-start order while their updates stream in", () => {
@@ -324,9 +351,12 @@ describe("buildSessionListSections", () => {
 			view: defaultView,
 		});
 
-		expect(sections.find((section) => section.key === "active")?.rows.map((row) => row.id)).toEqual(
-			["local-started-second", "local-idle", "local-started-first"],
-		);
+		expect(
+			sections.find((section) => section.key === "working")?.rows.map((row) => row.id),
+		).toEqual(["local-started-second", "local-started-first"]);
+		expect(sections.find((section) => section.key === "done")?.rows.map((row) => row.id)).toEqual([
+			"local-idle",
+		]);
 	});
 
 	it("filters by status without dropping source indices", () => {
@@ -496,7 +526,7 @@ describe("buildSessionListSections", () => {
 			view: defaultView,
 			pinnedIds: new Set(),
 		});
-		expect(sections.map((section) => section.key)).toEqual(["active", "archived"]);
+		expect(sections.map((section) => section.key)).toEqual(["done", "archived"]);
 	});
 
 	it("lifts pinned sessions into Pinned and keeps attention first", () => {
@@ -510,15 +540,15 @@ describe("buildSessionListSections", () => {
 
 		expect(sections.map((section) => [section.key, section.label])).toEqual([
 			["pinned", "Pinned"],
-			["active", "Active"],
+			["done", "Done"],
 			["archived", "Archived"],
 		]);
 		expect(sections.find((section) => section.key === "pinned")?.rows.map((row) => row.id)).toEqual(
 			["local-ses-1"],
 		);
-		expect(sections.find((section) => section.key === "active")?.rows.map((row) => row.id)).toEqual(
-			["local-ses-2"],
-		);
+		expect(sections.find((section) => section.key === "done")?.rows.map((row) => row.id)).toEqual([
+			"local-ses-2",
+		]);
 		expect(
 			sections.find((section) => section.key === "archived")?.rows.map((row) => row.id),
 		).toEqual(["local-ses-4", "local-ses-3"]);
@@ -536,9 +566,9 @@ describe("buildSessionListSections", () => {
 		expect(sections.find((section) => section.key === "pinned")?.rows.map((row) => row.id)).toEqual(
 			["local-ses-2"],
 		);
-		expect(sections.find((section) => section.key === "active")?.rows.map((row) => row.id)).toEqual(
-			["local-ses-1"],
-		);
+		expect(sections.find((section) => section.key === "done")?.rows.map((row) => row.id)).toEqual([
+			"local-ses-1",
+		]);
 	});
 
 	it("lifts active pinned sessions above workspace groups but keeps archived chats last", () => {
@@ -710,11 +740,25 @@ describe("buildSessionListSections", () => {
 			view: { ...defaultView, grouping: "workspace", focus: "ws-1" },
 		});
 
-		expect(sections.map((section) => section.key)).toEqual(["active", "archived"]);
+		expect(sections.map((section) => section.key)).toEqual(["done", "archived"]);
 		expect(sections.flatMap((section) => section.rows.map((row) => row.id))).toEqual([
 			"local-ses-1",
 			"local-ses-3",
 		]);
+	});
+
+	it("sorts workspaces with sessions needing attention first", () => {
+		const sections = buildSessionListSections({
+			entries: [entry("ses-alpha", 0), entry("ses-beta", 1)],
+			activityBySessionId: {
+				"ses-alpha": activity({ updatedAt: 20, workspaceId: "ws-1" }),
+				"ses-beta": activity({ updatedAt: 10, workspaceId: "ws-2", pendingPermissionIds: ["p-1"] }),
+			},
+			workspaces,
+			view: { ...defaultView, grouping: "workspace" },
+		});
+
+		expect(sections.map((section) => section.key)).toEqual(["workspace:ws-2", "workspace:ws-1"]);
 	});
 });
 
@@ -827,7 +871,7 @@ describe("contributed groupings", () => {
 				workspaces,
 				view: boardView,
 			}).map((section) => section.key),
-		).toEqual(["active", "archived"]);
+		).toEqual(["done", "archived"]);
 	});
 
 	it("shows only the Archived shelf when filtering archived sessions", () => {

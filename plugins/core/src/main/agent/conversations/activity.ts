@@ -40,6 +40,12 @@ export interface ChatRecord {
 	readonly activity: ChatActivity;
 	/** The directory the server's events about this chat came from. */
 	readonly directory?: string;
+	/** Labels of pending permissions keyed by request id (internal; first active id is published). */
+	readonly permissionLabels?: Readonly<Record<string, string>> | undefined;
+	/** Question texts of pending questions keyed by request id (internal; first active id is published). */
+	readonly questionTexts?: Readonly<Record<string, string>> | undefined;
+	/** Recent assistant message ids for this chat, so text parts update `lastSummary` only for replies. */
+	readonly assistantMessageIds?: readonly string[] | undefined;
 }
 
 export type ChatRecords = Readonly<Record<string, ChatRecord>>;
@@ -159,13 +165,171 @@ const withActivity = (
 
 type PendingKey = "pendingPermissionIds" | "pendingQuestionIds";
 
-const addPending = (key: PendingKey, id: string | undefined) => (activity: ChatActivity) =>
-	id && !activity[key].includes(id) ? { ...activity, [key]: [...activity[key], id] } : null;
+const MAX_SUMMARY_LENGTH = 96;
+const MAX_ASSISTANT_MESSAGE_IDS = 12;
 
-const removePending = (key: PendingKey, id: string | undefined) => (activity: ChatActivity) =>
-	id && activity[key].includes(id)
-		? { ...activity, [key]: activity[key].filter((pending) => pending !== id) }
-		: null;
+function clipLine(value: string, max = MAX_SUMMARY_LENGTH): string | undefined {
+	const singleLine = value.replace(/\s+/g, " ").trim();
+	if (!singleLine) return undefined;
+	return singleLine.length > max ? `${singleLine.slice(0, max - 1)}…` : singleLine;
+}
+
+function shortPath(raw: string): string {
+	const normalized = raw.replaceAll("\\", "/").replace(/\/+$/, "");
+	const parts = normalized.split("/").filter(Boolean);
+	if (parts.length <= 3) return parts.join("/") || raw;
+	return parts.slice(-3).join("/");
+}
+
+/** Concise label for a pending permission request, e.g. `bash: pnpm test`. */
+export function formatPermissionSummary(
+	permission: unknown,
+	patterns: unknown,
+): string | undefined {
+	const name = asString(permission);
+	const list = Array.isArray(patterns)
+		? patterns.filter(
+				(entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
+			)
+		: [];
+	const first = list[0]?.trim();
+	if (name && first && first !== "*") {
+		return clipLine(`${name}: ${first}`, 64);
+	}
+	return name ? clipLine(name, 64) : first ? clipLine(first, 64) : undefined;
+}
+
+/** Concise text for a pending question request. */
+export function formatQuestionSummary(questions: unknown): string | undefined {
+	if (!Array.isArray(questions) || questions.length === 0) return undefined;
+	const first = asRecord(questions[0]);
+	const raw = asString(first?.question) ?? asString(first?.header);
+	return raw ? clipLine(raw) : undefined;
+}
+
+function formatToolAction(part: Record<string, unknown>): string | undefined {
+	const state = asRecord(part.state);
+	const status = asString(state?.status);
+	if (status !== "running" && status !== "pending") return undefined;
+	const tool = asString(part.tool)?.toLowerCase() ?? "";
+	const input = asRecord(state?.input);
+	const title = asString(state?.title);
+	const pathValue =
+		asString(input?.filePath) ??
+		asString(input?.path) ??
+		asString(input?.file_path) ??
+		asString(input?.target);
+	if ((tool === "edit" || tool === "apply_patch") && pathValue) {
+		return clipLine(`Editing ${shortPath(pathValue)}`);
+	}
+	if (tool === "write" && pathValue) {
+		return clipLine(`Writing ${shortPath(pathValue)}`);
+	}
+	if (tool === "read" && pathValue) {
+		return clipLine(`Reading ${shortPath(pathValue)}`);
+	}
+	if (tool === "bash") {
+		const cmd = asString(input?.description) ?? asString(input?.command);
+		if (cmd) return clipLine(`Running ${cmd}`);
+		return "Running command";
+	}
+	if (tool === "grep" || tool === "glob" || tool === "list" || tool === "codebase_search") {
+		const query = asString(input?.pattern) ?? asString(input?.query);
+		return query ? clipLine(`Searching ${query}`) : "Searching codebase";
+	}
+	if (tool === "websearch" || tool === "webfetch") {
+		const query = asString(input?.query) ?? asString(input?.url);
+		return query ? clipLine(`Searching ${query}`) : "Searching web";
+	}
+	if (tool === "task") {
+		const desc = asString(input?.description);
+		return desc ? clipLine(desc) : "Running subagent";
+	}
+	if (title) return clipLine(title);
+	return tool ? clipLine(`Running ${tool}`) : undefined;
+}
+
+function formatAssistantSummary(text: unknown): string | undefined {
+	if (typeof text !== "string") return undefined;
+	for (const rawLine of text.split(/\r?\n/)) {
+		const cleaned = rawLine
+			.replace(/^\s*#{1,6}\s+/, "")
+			.replace(/^\s*[-*+]\s+/, "")
+			.replace(/[`*_~]/g, "")
+			.trim();
+		if (cleaned.length > 0) return clipLine(cleaned);
+	}
+	return undefined;
+}
+
+function firstSummaryFor(
+	ids: readonly string[],
+	labels: Readonly<Record<string, string>> | undefined,
+): string | undefined {
+	if (!labels) return undefined;
+	for (const id of ids) {
+		const label = labels[id];
+		if (label) return label;
+	}
+	return undefined;
+}
+
+function addPendingWithSummary(
+	record: ChatRecord,
+	key: PendingKey,
+	id: string | undefined,
+	summary: string | undefined,
+): ChatRecord | null {
+	if (!id) return null;
+	const already = record.activity[key].includes(id);
+	const ids = already ? record.activity[key] : [...record.activity[key], id];
+	const mapKey = key === "pendingPermissionIds" ? "permissionLabels" : "questionTexts";
+	const fieldKey =
+		key === "pendingPermissionIds" ? "pendingPermissionLabel" : "pendingQuestionText";
+	const currentMap = record[mapKey];
+	const nextMap =
+		summary && currentMap?.[id] !== summary ? { ...currentMap, [id]: summary } : currentMap;
+	const nextSummary = firstSummaryFor(ids, nextMap);
+	if (already && nextMap === currentMap && record.activity[fieldKey] === nextSummary) return null;
+	return {
+		...record,
+		...(nextMap ? { [mapKey]: nextMap } : {}),
+		activity: cleanActivity({
+			...record.activity,
+			[key]: ids,
+			[fieldKey]: nextSummary,
+		}),
+	};
+}
+
+function removePendingWithSummary(
+	record: ChatRecord,
+	key: PendingKey,
+	id: string | undefined,
+): ChatRecord | null {
+	if (!id || !record.activity[key].includes(id)) return null;
+	const ids = record.activity[key].filter((pending) => pending !== id);
+	const mapKey = key === "pendingPermissionIds" ? "permissionLabels" : "questionTexts";
+	const fieldKey =
+		key === "pendingPermissionIds" ? "pendingPermissionLabel" : "pendingQuestionText";
+	const currentMap = record[mapKey];
+	let nextMap = currentMap;
+	if (currentMap && id in currentMap) {
+		const { [id]: _removed, ...rest } = currentMap;
+		nextMap = Object.keys(rest).length > 0 ? rest : undefined;
+	}
+	const nextSummary = firstSummaryFor(ids, nextMap);
+	const { [mapKey]: _oldMap, ...recordWithoutMap } = record;
+	return {
+		...recordWithoutMap,
+		...(nextMap ? { [mapKey]: nextMap } : {}),
+		activity: cleanActivity({
+			...record.activity,
+			[key]: ids,
+			[fieldKey]: nextSummary,
+		}),
+	};
+}
 
 function withoutError(activity: ChatActivity): ChatActivity {
 	const { lastError: _lastError, ...rest } = activity;
@@ -181,17 +345,35 @@ function applyStatus(chats: ChatRecords, chatId: string, status: ChatStatus, now
 			if (wasWorking) {
 				return activity.status === status ? null : { ...activity, status };
 			}
-			return { ...withoutError(activity), status, workingSince: now, completedAt: undefined };
+			return cleanActivity({
+				...withoutError(activity),
+				status,
+				workingSince: now,
+				completedAt: undefined,
+			});
 		}
-		if (!wasWorking) return activity.status === "idle" ? null : { ...activity, status: "idle" };
-		return { ...activity, status: "idle", workingSince: undefined, completedAt: now };
+		if (!wasWorking) {
+			return activity.status === "idle" && activity.currentAction === undefined
+				? null
+				: cleanActivity({ ...activity, status: "idle", currentAction: undefined });
+		}
+		return cleanActivity({
+			...activity,
+			status: "idle",
+			workingSince: undefined,
+			currentAction: undefined,
+			completedAt: now,
+		});
 	});
 }
 
 /** One server event applied; the same object back when it changes nothing. */
 export function applyKiloEvent(chats: ChatRecords, event: KiloEvent, now: number): ChatRecords {
 	const properties = event.properties;
-	const chatId = asString(properties.sessionID);
+	const chatId =
+		asString(properties.sessionID) ??
+		asString(asRecord(properties.part)?.sessionID) ??
+		asString(asRecord(properties.info)?.sessionID);
 	const next = applyToActivity(chats, event, chatId, now);
 	const remembered = chatId ?? asString(asRecord(properties.info)?.id);
 	if (!event.directory || !remembered || !next[remembered]) return next;
@@ -210,35 +392,77 @@ function applyToActivity(
 	const properties = event.properties;
 	switch (event.type) {
 		case "permission.asked":
-		case "permission.v2.asked":
-			return chatId
-				? withActivity(chats, chatId, addPending("pendingPermissionIds", asString(properties.id)))
-				: chats;
+		case "permission.v2.asked": {
+			if (!chatId) return chats;
+			const summary = formatPermissionSummary(properties.permission, properties.patterns);
+			return withRecord(chats, chatId, (record) =>
+				addPendingWithSummary(record, "pendingPermissionIds", asString(properties.id), summary),
+			);
+		}
 		case "permission.replied":
 		case "permission.v2.replied":
 			return chatId
-				? withActivity(
-						chats,
-						chatId,
-						removePending("pendingPermissionIds", asString(properties.requestID)),
+				? withRecord(chats, chatId, (record) =>
+						removePendingWithSummary(
+							record,
+							"pendingPermissionIds",
+							asString(properties.requestID),
+						),
 					)
 				: chats;
 		case "question.asked":
-		case "question.v2.asked":
-			return chatId
-				? withActivity(chats, chatId, addPending("pendingQuestionIds", asString(properties.id)))
-				: chats;
+		case "question.v2.asked": {
+			if (!chatId) return chats;
+			const summary = formatQuestionSummary(properties.questions);
+			return withRecord(chats, chatId, (record) =>
+				addPendingWithSummary(record, "pendingQuestionIds", asString(properties.id), summary),
+			);
+		}
 		case "question.replied":
 		case "question.v2.replied":
 		case "question.rejected":
 		case "question.v2.rejected":
 			return chatId
-				? withActivity(
-						chats,
-						chatId,
-						removePending("pendingQuestionIds", asString(properties.requestID)),
+				? withRecord(chats, chatId, (record) =>
+						removePendingWithSummary(record, "pendingQuestionIds", asString(properties.requestID)),
 					)
 				: chats;
+		case "message.updated": {
+			const info = asRecord(properties.info);
+			const messageId = asString(info?.id);
+			const targetChatId = asString(info?.sessionID) ?? chatId;
+			if (!targetChatId || !messageId || info?.role !== "assistant") return chats;
+			if (!chats[targetChatId]) return chats;
+			return withRecord(chats, targetChatId, (record) => {
+				const ids = record.assistantMessageIds ?? [];
+				if (ids.includes(messageId)) return null;
+				const nextIds = [...ids, messageId].slice(-MAX_ASSISTANT_MESSAGE_IDS);
+				return { ...record, assistantMessageIds: nextIds };
+			});
+		}
+		case "message.part.updated": {
+			const part = asRecord(properties.part);
+			const targetChatId = asString(part?.sessionID) ?? chatId;
+			if (!part || !targetChatId || !chats[targetChatId]) return chats;
+			if (part.type === "tool") {
+				const action = formatToolAction(part);
+				if (!action) return chats;
+				return withActivity(chats, targetChatId, (activity) =>
+					activity.currentAction === action ? null : { ...activity, currentAction: action },
+				);
+			}
+			if (part.type === "text" && !part.synthetic && !part.ignored) {
+				const messageId = asString(part.messageID);
+				const record = chats[targetChatId];
+				if (!messageId || !record?.assistantMessageIds?.includes(messageId)) return chats;
+				const summary = formatAssistantSummary(part.text);
+				if (!summary) return chats;
+				return withActivity(chats, targetChatId, (activity) =>
+					activity.lastSummary === summary ? null : { ...activity, lastSummary: summary },
+				);
+			}
+			return chats;
+		}
 		case "session.status": {
 			const status = asStatus(asRecord(properties.status)?.type);
 			return chatId && status ? applyStatus(chats, chatId, status, now) : chats;
@@ -285,7 +509,7 @@ export function applyHydratedStatus(
 	const wasWorking = isWorking(activity?.status);
 	if (status === "idle") {
 		if (!activity || !wasWorking) return null;
-		return { ...activity, status: "idle", workingSince: undefined };
+		return { ...activity, status: "idle", workingSince: undefined, currentAction: undefined };
 	}
 	// A live completion that raced this read keeps the observed idle state.
 	if (options.skipBusyIfCompleted && activity?.completedAt !== undefined && !wasWorking) {
@@ -310,12 +534,17 @@ export function resetActivity(chats: ChatRecords): ChatRecords {
 		next ??= { ...chats };
 		next[id] = {
 			...record,
+			permissionLabels: undefined,
+			questionTexts: undefined,
 			activity: cleanActivity({
 				...activity,
 				status: "idle",
 				workingSince: undefined,
+				currentAction: undefined,
 				pendingPermissionIds: [],
 				pendingQuestionIds: [],
+				pendingPermissionLabel: undefined,
+				pendingQuestionText: undefined,
 			}),
 		};
 	}

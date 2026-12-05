@@ -33,11 +33,11 @@ export function GitSessionRowBadge({
 	const pullRequest = useDirectoryPullRequest(useWorkSessionDirectory(workSession));
 	const openExternal = useOpenExternal();
 	if (!pullRequest) return null;
-	const className = `ml-auto flex shrink-0 items-center gap-1 pl-3 tabular-nums ${pullRequestClassName(pullRequest)}`;
+	const className = `flex shrink-0 items-center gap-0.75 text-2xs font-medium tabular-nums ${pullRequestClassName(pullRequest)}`;
 	const title = `PR #${pullRequest.number}: ${pullRequest.title}`;
 	const content = (
 		<>
-			<GitPullRequestIcon className="size-3" aria-hidden />#{pullRequest.number}
+			<GitPullRequestIcon className="size-[11px]" aria-hidden />#{pullRequest.number}
 		</>
 	);
 	if (!interactive) {

@@ -11,7 +11,7 @@ import {
 export { UNSCOPED_WORKSPACE_FOCUS };
 
 /** Versioned key — bump the suffix if the stored shape changes. */
-export const SESSION_LIST_VIEW_STORAGE_KEY = "kilo-ui.session-list-view:v1";
+export const SESSION_LIST_VIEW_STORAGE_KEY = "kilo-ui.session-list-view:v2";
 
 export const SESSION_LIST_GROUPINGS = ["lifecycle", "workspace", "updated"] as const;
 export const SESSION_LIST_ORDERINGS = ["recency", "title"] as const;
@@ -52,7 +52,7 @@ export type SessionListView = {
 export const DEFAULT_SESSION_LIST_VIEW: SessionListView = {
 	grouping: "lifecycle",
 	ordering: "recency",
-	show: ["pr"],
+	show: ["workspace", "updated", "pr"],
 	status: "all",
 	pullRequest: "all",
 	focus: null,
@@ -116,7 +116,8 @@ export type SessionListViewEntry = {
 export type SessionListSectionTone =
 	| "attention"
 	| "pinned"
-	| "active"
+	| "working"
+	| "done"
 	| "archived"
 	| "workspace"
 	| "updated"
@@ -153,7 +154,7 @@ export function isContributedGroupingId(value: unknown): value is ContributedGro
 }
 
 function normalizeShow(value: unknown): SessionListShowField[] {
-	if (!Array.isArray(value)) return [];
+	if (!Array.isArray(value)) return [...DEFAULT_SESSION_LIST_VIEW.show];
 	return SESSION_LIST_SHOW_FIELDS.filter((field) => value.includes(field));
 }
 
@@ -388,10 +389,14 @@ function workspaceSections(
 		groups.set(key, { label: row.location ?? "No workspace", rows: [row] });
 	}
 
+	const hasAttention = (groupRows: readonly Enriched[]) =>
+		groupRows.some((row) => row.lifecycle === "attention");
+
 	return [...groups.entries()]
 		.toSorted(
 			(left, right) =>
 				Number(left[0] === "unknown") - Number(right[0] === "unknown") ||
+				Number(!hasAttention(left[1].rows)) - Number(!hasAttention(right[1].rows)) ||
 				left[1].label.localeCompare(right[1].label) ||
 				left[0].localeCompare(right[0]),
 		)
@@ -580,9 +585,19 @@ function pushBuiltInSections(
 ): void {
 	switch (grouping) {
 		case "lifecycle": {
-			const active = sortRows(unpinned, args.view.ordering);
-			if (active.length > 0) {
-				sections.push({ key: "active", label: "Active", tone: "active", rows: toRows(active) });
+			const working = sortRows(
+				unpinned.filter((row) => row.lifecycle === "working"),
+				args.view.ordering,
+			);
+			const done = sortRows(
+				unpinned.filter((row) => row.lifecycle !== "working"),
+				args.view.ordering,
+			);
+			if (working.length > 0) {
+				sections.push({ key: "working", label: "Working", tone: "working", rows: toRows(working) });
+			}
+			if (done.length > 0) {
+				sections.push({ key: "done", label: "Done", tone: "done", rows: toRows(done) });
 			}
 			break;
 		}

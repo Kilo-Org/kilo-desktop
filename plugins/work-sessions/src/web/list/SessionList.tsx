@@ -1,22 +1,21 @@
-import { ContextMenu } from "@base-ui/react/context-menu";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
-	ArchiveIcon,
 	ChevronDownIcon,
 	EllipsisIcon,
 	FolderIcon,
-	FolderOpenIcon,
 	MessageSquareIcon,
 	PencilIcon,
 	PinIcon,
 	PlusIcon,
 	SearchIcon,
+	SquarePenIcon,
 	Trash2Icon,
 } from "lucide-react";
 import {
 	createContext,
 	use,
 	useEffect,
+	useLayoutEffect,
 	useImperativeHandle,
 	useRef,
 	useState,
@@ -28,12 +27,11 @@ import {
 	type RefObject,
 } from "react";
 
-import type { DomainObjectHandle } from "@kilo-desktop/kernel";
+import { KernelWindows, type DomainObjectHandle } from "@kilo-desktop/kernel";
 import {
 	RenderContribution,
 	useDomainObject,
 	useDomainObjectState,
-	dragSourceProps,
 	useExtensions,
 } from "@kilo-desktop/kernel/web";
 import { Button } from "@kilo-desktop/ui/components/button";
@@ -73,19 +71,21 @@ import {
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
+	Panes,
+	paneWindows,
 	UNSCOPED_WORKSPACE_FOCUS,
-	WorkSessionDecoration,
 	WorkSessionListAction,
-	WorkSessionObjectType,
 	WorkSessions,
 	WorkSessionsWindow,
 	Workspaces,
+	type PanesState,
 	type Workspace,
 	type WorkSession,
 	type WorkSessionsWindowState,
 } from "../../contracts";
 import { lastVisitedOf, useLastVisits, type LastVisited } from "../attention/last-visited";
-import { useSessionActivities } from "../attention/live-activity";
+import { useChats, useSessionActivities } from "../attention/live-activity";
+import type { ChatsById } from "../attention/session-chats";
 import { startNewWorkSession } from "../home/new-session";
 import { directoryBasename } from "../shared/directory";
 import {
@@ -93,7 +93,7 @@ import {
 	visibleWorkSessions,
 	workSessionSearch,
 } from "../shared/list-state";
-import { ShortcutHintChip } from "../shared/ShortcutHintChip";
+import { usePaneKinds, type PaneKinds } from "../shared/pane-kinds";
 import { useShortcutHints } from "../shared/shortcut-hints";
 import { resolveWorkspaceFocus } from "../shared/workspace-focus";
 import { WorkspaceSourceProvider } from "../shared/workspace-source";
@@ -124,18 +124,13 @@ import {
 	extendSessionListSelection,
 	selectSessionListRange,
 } from "./session-list-selection";
+import { beginSectionMotion, playReorder, revealSection } from "./session-list-motion";
 import { SessionListViewMenu } from "./session-list-view-menu";
-import {
-	MoreActionsTrigger,
-	SessionRenameInput,
-	SessionRowMenu,
-	SessionRowMenuItems,
-	useRenameState,
-} from "./session-row-actions";
-import { useSessionActions } from "./session-renderers";
-import { SessionRelativeTime, SessionRowGlyph } from "./session-row-display";
+import { MoreActionsTrigger } from "./session-row-actions";
+import { SessionRelativeTime } from "./session-row-display";
+import { SessionRow } from "./SessionRow";
+import { WorkspaceFolderPill } from "./session-row-tiles";
 import { usePrefetchWorkSession } from "./use-prefetch-work-session";
-import { SessionRowHoverCard } from "./session-row-hover-card";
 import { useContributedGroupings } from "./use-contributed-groupings";
 import { usePullRequestFacet } from "./use-pull-request-facet";
 import { useSessionListView } from "./use-session-list-view";
@@ -149,43 +144,23 @@ import { WorkspaceFilter } from "./WorkspaceFilter";
  * work session from `window`.
  */
 
-/**
- * Shared surface states for session rows, on the app's state scale: idle is
- * clear, hover and focus take the hover wash, and the current row the selected
- * wash (the same fill as an unfocused pane's shown tab).
- */
-const sidebarSurfaceIdleClassName =
-	"bg-transparent text-sidebar-foreground hover:bg-sidebar-accent focus-visible:bg-sidebar-accent";
-const sidebarSurfaceActiveClassName = "bg-state-selected text-sidebar-foreground";
-/** One step above the current row, so a ⌘/⇧-click selection reads apart from it. */
-const sidebarSurfaceMultiSelectedClassName = "bg-state-selected-strong text-sidebar-foreground";
-
 /** Override Button/Input `rounded-lg` so radius matches sidebar menu items. */
 const sidebarNavRadiusClassName = "rounded-md!";
-
-/**
- * Hover actions sit over the status slot: hidden until row hover, keyboard
- * focus, or an open dropdown, then swap with the status label (which hides
- * via the matching group classes on the label itself).
- */
-const rowHoverActionsClassName =
-	"pointer-events-none absolute flex items-center opacity-0 group-hover/sidebar-row:pointer-events-auto group-hover/sidebar-row:opacity-100 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100";
-
-const rowHoverLabelFadeClassName =
-	"group-hover/sidebar-row:opacity-0 group-has-[:focus-visible]/sidebar-row:opacity-0 group-has-[[data-popup-open]]/sidebar-row:opacity-0";
-
-const narrowRowYieldsTimeClassName = "@max-[14rem]/session-row:peer-[:not(:empty)]/pr:hidden";
 
 const workspaceHeaderActionsClassName =
 	"pointer-events-none mr-1 flex shrink-0 items-center gap-0.5 opacity-0 group-hover/workspace-row:pointer-events-auto group-hover/workspace-row:opacity-100 group-focus-within/workspace-row:pointer-events-auto group-focus-within/workspace-row:opacity-100 group-has-[[data-popup-open]]/workspace-row:pointer-events-auto group-has-[[data-popup-open]]/workspace-row:opacity-100";
 
 const SESSION_LIST_OVERSCAN = 10;
-const SESSION_ROW_ESTIMATE_PX = 30;
-const SESSION_SHELF_HEADER_PX = 30;
-const SESSION_SECTION_GAP_PX = 5;
+const SESSION_ROW_FOLDED_PX = 64;
+const SESSION_ROW_UNFOLDED_PX = 180;
+const SESSION_ROW_ARCHIVED_PX = 28;
+const SESSION_SHELF_HEADER_PX = 28;
+// With the list's 2px row gap this makes 12px between sections, the same as the Search-to-filter gap (mb-3).
+const SESSION_SECTION_GAP_PX = 10;
 const DEFAULT_EXPANDED_SECTIONS: Readonly<Record<string, boolean>> = { archived: false };
 const NO_SESSIONS: readonly WorkSession[] = [];
 const NO_WORKSPACES: readonly Workspace[] = [];
+const NO_PANES: PanesState["byWorkSession"] = {};
 const EMPTY_NAVIGATOR: WorkSessionsWindowState = {
 	focus: null,
 	activeWorkSessionId: null,
@@ -196,20 +171,28 @@ const EMPTY_NAVIGATOR: WorkSessionsWindowState = {
 const selectWorkSessions = (state: { workSessions: readonly WorkSession[] }) => state.workSessions;
 const selectWorkspaces = (state: { workspaces: readonly Workspace[] }) => state.workspaces;
 const selectNavigator = (state: WorkSessionsWindowState) => state;
+const selectPanesByWorkSession = (state: PanesState) => state.byWorkSession;
 
 type SessionsHandle = DomainObjectHandle<typeof WorkSessions>;
 
 interface SessionListChrome {
 	readonly show: readonly SessionListShowField[];
+	readonly singleWorkspaceFocus: boolean;
 	readonly activeWorkSessionId: string | null;
 	readonly workspaces: readonly Workspace[];
 	readonly sessions: SessionsHandle | null;
 	readonly open: (sessionId: string) => void;
+	readonly openPane: (sessionId: string, paneId: string) => void;
 	/** The pointer came to rest on a session's row: load it ahead (`usePrefetchWorkSession`). */
 	readonly intendToOpen: (sessionId: string) => void;
 	readonly cancelIntentToOpen: () => void;
 	readonly activities: Readonly<Record<string, SessionActivity>>;
 	readonly visits: LastVisited;
+	readonly chats: ChatsById;
+	readonly panesByWorkSession: PanesState["byWorkSession"];
+	readonly kinds: PaneKinds;
+	readonly unfoldedSessionIds: ReadonlySet<string>;
+	readonly toggleUnfold: (sessionId: string) => void;
 	/** Session id → number chip while the go-to-session modifier is held. */
 	readonly shortcutHints: ReadonlyMap<string, string>;
 	/** ⌘/⇧-click multi-selection, by session id. */
@@ -220,16 +203,30 @@ interface SessionListChrome {
 	readonly deleteSelection: () => void;
 }
 
+const EMPTY_PANE_KINDS: PaneKinds = {
+	byKey: new Map(),
+	inSession: [],
+	newSession: [],
+	layoutKindOf: () => "tool",
+};
+
 const SessionListChromeContext = createContext<SessionListChrome>({
 	show: [],
+	singleWorkspaceFocus: false,
 	activeWorkSessionId: null,
 	workspaces: [],
 	sessions: null,
 	open: () => undefined,
+	openPane: () => undefined,
 	intendToOpen: () => undefined,
 	cancelIntentToOpen: () => undefined,
 	activities: {},
 	visits: { sessions: {}, originChats: {} },
+	chats: {},
+	panesByWorkSession: NO_PANES,
+	kinds: EMPTY_PANE_KINDS,
+	unfoldedSessionIds: new Set(),
+	toggleUnfold: () => undefined,
 	shortcutHints: new Map(),
 	selectedIds: new Set(),
 	selectRow: () => undefined,
@@ -244,6 +241,7 @@ type VirtualSessionListEntry =
 			sectionKey: string;
 			tone: SessionListSection["tone"];
 			label: string;
+			count: number;
 			workspaceId: string | undefined;
 			expanded: boolean;
 			spaceBefore: boolean;
@@ -251,13 +249,16 @@ type VirtualSessionListEntry =
 	| {
 			kind: "row";
 			key: string;
+			sectionKey: string;
 			row: SessionListSectionRow;
-			indented: boolean;
+			workspaceIndented: boolean;
+			archivedSection: boolean;
 			spaceBefore: boolean;
 	  }
 	| {
 			kind: "empty-section";
 			key: string;
+			sectionKey: string;
 			qaId: string;
 			label: string;
 			spaceBefore: boolean;
@@ -326,6 +327,7 @@ function flattenSessionListSections(
 				sectionKey: section.key,
 				tone: section.tone,
 				label: section.label,
+				count: section.rows.length,
 				workspaceId: section.workspaceId,
 				expanded: isExpanded,
 				spaceBefore: (firstEntry && options.spaceBeforeFirst) || hasHeader,
@@ -340,6 +342,7 @@ function flattenSessionListSections(
 			entries.push({
 				kind: "empty-section",
 				key: `empty:${section.key}`,
+				sectionKey: section.key,
 				qaId,
 				label: options.emptySectionLabel,
 				spaceBefore: false,
@@ -349,8 +352,10 @@ function flattenSessionListSections(
 			entries.push({
 				kind: "row",
 				key: `row:${row.id}`,
+				sectionKey: section.key,
 				row,
-				indented: Boolean(section.label),
+				workspaceIndented: section.tone === "workspace",
+				archivedSection: section.tone === "archived",
 				spaceBefore: firstEntry && options.spaceBeforeFirst,
 			});
 			firstEntry = false;
@@ -493,6 +498,14 @@ function SessionListContent() {
 	const workspaces = useDomainObjectState(Workspaces, selectWorkspaces) ?? NO_WORKSPACES;
 	const navigatorHandle = useDomainObject(WorkSessionsWindow);
 	const navigator = useDomainObjectState(WorkSessionsWindow, selectNavigator) ?? EMPTY_NAVIGATOR;
+	const panesHandle = useDomainObject(Panes);
+	const panesByWorkSession = useDomainObjectState(Panes, selectPanesByWorkSession) ?? NO_PANES;
+	const windowsHandle = useDomainObject(KernelWindows);
+	const chats = useChats();
+	const kinds = usePaneKinds();
+	const [unfoldedSessionIds, setUnfoldedSessionIds] = useState<ReadonlySet<string>>(
+		() => new Set(),
+	);
 
 	const view = { ...storedView, focus: navigator.focus };
 	const setFocus = (focus: string | null) => {
@@ -506,6 +519,27 @@ function SessionListContent() {
 	};
 	const open = (workSessionId: string) =>
 		void navigatorHandle?.methods.openWorkSession({ workSessionId });
+	const openPane = (workSessionId: string, paneId: string) => {
+		const popped = windowsHandle
+			? paneWindows(windowsHandle.getState()).find(
+					(win) => win.workSessionId === workSessionId && win.paneId === paneId,
+				)
+			: undefined;
+		if (popped && windowsHandle) {
+			void windowsHandle.methods.focus({ windowId: popped.windowId });
+			return;
+		}
+		open(workSessionId);
+		void panesHandle?.methods.activate({ workSessionId, paneId });
+	};
+	const toggleUnfold = (sessionId: string) => {
+		setUnfoldedSessionIds((current) => {
+			const next = new Set(current);
+			if (next.has(sessionId)) next.delete(sessionId);
+			else next.add(sessionId);
+			return next;
+		});
+	};
 	const prefetch = usePrefetchWorkSession();
 
 	const [expanded, setExpanded] = useState<Record<string, boolean>>(() => ({
@@ -538,6 +572,14 @@ function SessionListContent() {
 	);
 	const visits = useLastVisits();
 	const listRef = useRef<HTMLDivElement>(null);
+	// The section a toggle just opened; its rows fade in once they are rendered.
+	const pendingReveal = useRef<string | null>(null);
+	useLayoutEffect(() => {
+		const sectionKey = pendingReveal.current;
+		if (!sectionKey) return;
+		pendingReveal.current = null;
+		revealSection(listRef.current, sectionKey);
+	});
 	const viewportRef = useRef<SessionListViewportHandle>(null);
 	const [selection, setSelection] = useState(EMPTY_SESSION_LIST_SELECTION);
 	const [deleting, setDeleting] = useState<readonly WorkSession[] | null>(null);
@@ -634,15 +676,22 @@ function SessionListContent() {
 	}, [clearSelection, hasSelection]);
 	const chrome: SessionListChrome = {
 		show,
+		singleWorkspaceFocus: resolvedView.focus !== null,
 		// A session behind a sessions view is not the one shown.
 		activeWorkSessionId: navigator.view ? null : navigator.activeWorkSessionId,
 		workspaces,
 		sessions: sessionsHandle,
 		open,
+		openPane,
 		intendToOpen: prefetch.intend,
 		cancelIntentToOpen: prefetch.cancel,
 		activities,
 		visits,
+		chats,
+		panesByWorkSession,
+		kinds,
+		unfoldedSessionIds,
+		toggleUnfold,
 		shortcutHints,
 		selectedIds,
 		selectRow,
@@ -696,6 +745,7 @@ function SessionListContent() {
 								allCollapsed={allCollapsed}
 								onCollapseAll={() => {
 									if (collapsibleKeys.includes("archived")) writeSessionListArchivedExpanded(false);
+									beginSectionMotion(listRef.current);
 									setExpanded((current) => ({
 										...current,
 										...Object.fromEntries(collapsibleKeys.map((key) => [key, false])),
@@ -703,6 +753,7 @@ function SessionListContent() {
 								}}
 								onExpandAll={() => {
 									if (collapsibleKeys.includes("archived")) writeSessionListArchivedExpanded(true);
+									beginSectionMotion(listRef.current);
 									setExpanded((current) => ({
 										...current,
 										...Object.fromEntries(collapsibleKeys.map((key) => [key, true])),
@@ -715,16 +766,21 @@ function SessionListContent() {
 							handleRef={viewportRef}
 							listRef={listRef}
 							entries={virtualEntries}
+							unfoldedSessionIds={unfoldedSessionIds}
 							renderEntry={(entry) =>
 								entry.kind === "header" ? (
 									<SessionShelfHeader
 										tone={entry.tone}
 										label={entry.label}
+										count={entry.count}
+										spaceBefore={entry.spaceBefore}
 										workspace={workspaces.find((workspace) => workspace.id === entry.workspaceId)}
 										onNewSessionInWorkspace={newSessionInWorkspace}
 										expanded={entry.expanded}
 										onToggle={() => {
 											const nextExpanded = !entry.expanded;
+											beginSectionMotion(listRef.current);
+											pendingReveal.current = nextExpanded ? entry.sectionKey : null;
 											if (entry.sectionKey === "archived") {
 												writeSessionListArchivedExpanded(nextExpanded);
 											}
@@ -739,7 +795,7 @@ function SessionListContent() {
 								) : (
 									<SessionRowSlot
 										session={sessionsById.get(entry.row.id)}
-										indented={entry.indented}
+										workspaceIndented={entry.workspaceIndented}
 									/>
 								)
 							}
@@ -811,7 +867,7 @@ function NewSessionButton() {
 			className="gap-2 rounded-lg"
 			onClick={() => startNewWorkSession({ workSessions, window, workspaces })}
 		>
-			<MessageSquareIcon />
+			<SquarePenIcon />
 			<span>New session</span>
 		</SidebarMenuButton>
 	);
@@ -1081,41 +1137,105 @@ const SessionListSearchDialog: FC<
 	);
 };
 
-const shelfMutedTone = {
-	label: "text-muted-foreground",
-	chevron: "text-muted-foreground",
-} as const;
+interface ShelfTone {
+	readonly label: string;
+	readonly chevron: string;
+	readonly count: string;
+}
 
-const shelfHeaderTones = {
-	attention: { label: "text-warning", chevron: "text-warning" },
-	active: shelfMutedTone,
-	archived: shelfMutedTone,
-	workspace: shelfMutedTone,
+const shelfMutedTone: ShelfTone = {
+	label: "text-foreground/90",
+	chevron: "text-muted-foreground",
+	count: "bg-muted text-muted-foreground",
+};
+
+const shelfHeaderTones: Record<SessionListSection["tone"], ShelfTone> = {
+	attention: {
+		label: "text-warning",
+		chevron: "text-warning",
+		count: "bg-warning-surface text-warning",
+	},
+	working: { ...shelfMutedTone, count: "bg-success-surface text-success" },
+	done: shelfMutedTone,
+	archived: { ...shelfMutedTone, label: "text-muted-foreground" },
+	workspace: { ...shelfMutedTone, label: "text-foreground" },
 	pinned: shelfMutedTone,
 	updated: shelfMutedTone,
 	group: shelfMutedTone,
-} as const;
+};
 
 const SessionShelfHeader: FC<{
 	tone: SessionListSection["tone"];
 	label: string;
+	count: number;
+	spaceBefore: boolean;
 	workspace?: Workspace | undefined;
 	onNewSessionInWorkspace: (workspaceId: string) => void;
 	expanded: boolean;
 	onToggle: () => void;
-}> = ({ tone, label, workspace, onNewSessionInWorkspace, expanded, onToggle }) => {
+}> = ({
+	tone,
+	label,
+	count,
+	spaceBefore,
+	workspace,
+	onNewSessionInWorkspace,
+	expanded,
+	onToggle,
+}) => {
 	const classes = shelfHeaderTones[tone];
 	const glyph = workspaceGlyphColor(workspace?.color);
-	const WorkspaceFolderIcon = expanded ? FolderOpenIcon : FolderIcon;
 	const qaId =
 		tone === "workspace" ? "session-list-workspace-toggle" : `session-list-${tone}-toggle`;
+
+	if (tone === "workspace") {
+		return (
+			<div
+				className={cn(
+					"group/workspace-row hover:bg-sidebar-accent focus-within:bg-sidebar-accent flex items-center rounded-md",
+					spaceBefore && "mt-2.5",
+				)}
+				data-slot={`session-list-${tone}-header`}
+			>
+				<Button
+					type="button"
+					variant="ghost"
+					onClick={onToggle}
+					aria-expanded={expanded}
+					data-qa-id={qaId}
+					className={cn(
+						"group/shelf h-[30px] min-w-0 flex-1 justify-start gap-2 border-0 bg-transparent px-2 font-medium hover:bg-transparent aria-expanded:bg-transparent",
+						sidebarNavRadiusClassName,
+					)}
+				>
+					<WorkspaceFolderPill color={glyph} />
+					<span
+						className={cn("min-w-0 flex-1 truncate text-left text-sm font-medium", classes.label)}
+					>
+						{label}
+					</span>
+					<ChevronDownIcon
+						aria-hidden
+						className={cn(
+							"size-3.5 shrink-0 transition-transform",
+							classes.chevron,
+							!expanded && "-rotate-90",
+						)}
+					/>
+				</Button>
+				{workspace ? (
+					<WorkspaceShelfActions
+						workspace={workspace}
+						onNewSessionInWorkspace={onNewSessionInWorkspace}
+					/>
+				) : null}
+			</div>
+		);
+	}
+
 	return (
 		<div
-			className={cn(
-				"flex items-center",
-				tone === "workspace" &&
-					"group/workspace-row hover:bg-sidebar-accent focus-within:bg-sidebar-accent rounded-md",
-			)}
+			className={cn("flex items-center", spaceBefore && "mt-2.5")}
 			data-slot={`session-list-${tone}-header`}
 		>
 			<Button
@@ -1125,39 +1245,44 @@ const SessionShelfHeader: FC<{
 				aria-expanded={expanded}
 				data-qa-id={qaId}
 				className={cn(
-					"group/shelf h-[30px] min-w-0 flex-1 justify-start gap-2 bg-transparent px-2 font-normal hover:bg-transparent aria-expanded:bg-transparent",
+					"group/shelf hover:bg-sidebar-accent h-7 min-w-0 flex-1 justify-between gap-2 border-0 bg-transparent px-2 font-semibold aria-expanded:bg-transparent aria-expanded:hover:bg-sidebar-accent",
 					sidebarNavRadiusClassName,
 				)}
 			>
-				{tone === "workspace" ? (
-					<WorkspaceFolderIcon
-						aria-hidden
-						className="size-3.5 shrink-0"
-						{...(glyph ? { color: glyph } : {})}
-					/>
-				) : tone === "archived" ? (
-					<ArchiveIcon aria-hidden className="size-3.5 shrink-0" />
-				) : tone === "pinned" ? (
-					<PinIcon aria-hidden className="size-3.5 shrink-0" />
-				) : null}
-				<span className={cn("min-w-0 truncate text-sm font-normal", classes.label)}>{label}</span>
-				{tone === "workspace" ? null : (
+				<span className="flex min-w-0 items-center gap-2">
+					{tone === "pinned" ? (
+						<PinIcon aria-hidden className="text-muted-foreground size-3.5 shrink-0" />
+					) : null}
+					<span
+						className={cn(
+							"min-w-0 truncate text-xs leading-4 font-semibold tracking-[0.01em]",
+							classes.label,
+						)}
+					>
+						{label}
+					</span>
 					<ChevronDownIcon
 						aria-hidden
 						className={cn(
-							"size-3 opacity-0 transition-transform group-hover/shelf:opacity-100 group-focus-visible/shelf:opacity-100",
+							"size-3 shrink-0 transition-transform",
 							classes.chevron,
+							tone === "archived" || !expanded
+								? "opacity-100"
+								: "opacity-0 group-hover/shelf:opacity-100 group-focus-visible/shelf:opacity-100",
 							!expanded && "-rotate-90",
 						)}
 					/>
-				)}
+				</span>
+				<span
+					aria-hidden
+					className={cn(
+						"text-2xs flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1.5 leading-none font-medium tabular-nums",
+						classes.count,
+					)}
+				>
+					{count}
+				</span>
 			</Button>
-			{tone === "workspace" && workspace ? (
-				<WorkspaceShelfActions
-					workspace={workspace}
-					onNewSessionInWorkspace={onNewSessionInWorkspace}
-				/>
-			) : null}
 		</div>
 	);
 };
@@ -1252,6 +1377,7 @@ function SessionListViewport({
 	handleRef,
 	listRef,
 	entries,
+	unfoldedSessionIds,
 	renderEntry,
 	onKeyDown,
 	onClick,
@@ -1260,6 +1386,7 @@ function SessionListViewport({
 	readonly handleRef: Ref<SessionListViewportHandle>;
 	readonly listRef: RefObject<HTMLDivElement | null>;
 	readonly entries: readonly VirtualSessionListEntry[];
+	readonly unfoldedSessionIds: ReadonlySet<string>;
 	readonly renderEntry: (entry: VirtualSessionListEntry) => ReactNode;
 	readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
 	readonly onClick: (event: MouseEvent<HTMLDivElement>) => void;
@@ -1273,18 +1400,53 @@ function SessionListViewport({
 		getScrollElement: () => listRef.current,
 		estimateSize: (index) => {
 			const entry = entries[index];
-			const baseSize = entry?.kind === "header" ? SESSION_SHELF_HEADER_PX : SESSION_ROW_ESTIMATE_PX;
-			return baseSize + (entry?.spaceBefore ? SESSION_SECTION_GAP_PX : 0);
+			if (!entry) return SESSION_ROW_FOLDED_PX;
+			const baseSize =
+				entry.kind === "header"
+					? SESSION_SHELF_HEADER_PX
+					: entry.kind === "empty-section"
+						? SESSION_ROW_ARCHIVED_PX
+						: entry.archivedSection
+							? SESSION_ROW_ARCHIVED_PX
+							: unfoldedSessionIds.has(entry.row.id)
+								? SESSION_ROW_UNFOLDED_PX
+								: SESSION_ROW_FOLDED_PX;
+			return baseSize + (entry.spaceBefore ? SESSION_SECTION_GAP_PX : 0);
 		},
 		getItemKey: (index) => entries[index]?.key ?? index,
 		overscan: SESSION_LIST_OVERSCAN,
-		gap: 1,
+		gap: 2,
 	});
 	useImperativeHandle(
 		handleRef,
 		() => ({ scrollToIndex: (index) => virtualizer.scrollToIndex(index) }),
 		[virtualizer],
 	);
+	// Each render's section per row and offset per entry, to glide sessions that change section.
+	const previousLayout = useRef<{
+		readonly sections: ReadonlyMap<string, string>;
+		readonly offsets: ReadonlyMap<string, number>;
+	} | null>(null);
+	useLayoutEffect(() => {
+		const sections = new Map(
+			entries.flatMap((entry) =>
+				entry.kind === "row" ? [[entry.key, entry.sectionKey] as const] : [],
+			),
+		);
+		const offsets = new Map(
+			virtualizer.measurementsCache.map((item) => [String(item.key), item.start] as const),
+		);
+		const previous = previousLayout.current;
+		previousLayout.current = { sections, offsets };
+		if (!previous) return;
+		const moved = new Set(
+			[...sections].flatMap(([key, section]) => {
+				const was = previous.sections.get(key);
+				return was !== undefined && was !== section ? [key] : [];
+			}),
+		);
+		if (moved.size > 0) playReorder(listRef.current, previous.offsets, offsets, moved);
+	});
 
 	return (
 		// The scroll container delegates key and click events for the focusable rows inside it; it is not a control itself.
@@ -1311,10 +1473,16 @@ function SessionListViewport({
 								key={entry.key}
 								ref={virtualizer.measureElement}
 								data-index={virtualItem.index}
+								data-entry-key={entry.key}
+								data-section-key={entry.kind === "header" ? undefined : entry.sectionKey}
 								aria-posinset={virtualItem.index + 1}
 								aria-setsize={entries.length}
 								className="absolute top-0 left-0 w-full min-w-0 list-none"
-								style={{ transform: `translateY(${virtualItem.start}px)` }}
+								// --session-list-move is set only while a section opens or closes (session-list-motion).
+								style={{
+									transform: `translateY(${virtualItem.start}px)`,
+									transition: "var(--session-list-move, none)",
+								}}
 							>
 								{renderEntry(entry)}
 							</li>
@@ -1329,254 +1497,69 @@ function SessionListViewport({
 
 function SessionRowSlot({
 	session,
-	indented,
+	workspaceIndented,
 }: {
 	session: WorkSession | undefined;
-	indented: boolean;
+	workspaceIndented: boolean;
 }) {
-	if (!session) return null;
-	return <SessionRow session={session} indented={indented} />;
-}
-
-function SessionRow({ session, indented }: { session: WorkSession; indented: boolean }) {
 	const {
 		show,
+		singleWorkspaceFocus,
 		activeWorkSessionId,
 		workspaces,
 		sessions,
 		open,
+		openPane,
 		intendToOpen,
 		cancelIntentToOpen,
 		activities,
 		visits,
+		chats,
+		panesByWorkSession,
+		kinds,
+		unfoldedSessionIds,
+		toggleUnfold,
 		shortcutHints,
 		selectedIds,
 		selectRow,
 		clearSelection,
 		deleteSelection,
 	} = use(SessionListChromeContext);
-	const isSelected = selectedIds.has(session.id);
-	const isBulk = isSelected && selectedIds.size > 1;
-	// Fixed when the menu opens, so acting on the selection doesn't swap its items while it closes.
-	const [bulkMenu, setBulkMenu] = useState(false);
-	const { isRenaming, startRename, finishRename, triggerRef } = useRenameState();
-	const { togglePinned, setArchived, askToDelete, dialogs } = useSessionActions(session);
-	const dragSource = dragSourceProps([{ type: WorkSessionObjectType.id, id: session.id }], {
-		disabled: isRenaming,
-	});
-	const isActive = session.id === activeWorkSessionId;
-	const activity = activities[session.id] ?? activityOfSession(session);
-	const rowState = deriveSessionRowState(activity, lastVisitedOf(visits, session));
-	const shortcutHint = shortcutHints.get(session.id);
-	const { isArchived } = sessionRowCapabilities(session.archived, rowState);
-	const locationLabel = resolveSessionLocationLabel(activity, workspaces);
-	const workspace = workspaces.find((candidate) => candidate.id === session.workspaceId);
-	const workspaceColor = workspaceGlyphColor(workspace?.color);
-	const showWorkspace = show.includes("workspace") && locationLabel !== null;
 
-	const decorations = useExtensions(WorkSessionDecoration).filter(
-		(decoration) => decoration.metadata.slot === "row",
-	);
-	// The "PR" view option shows row decorations; git's pull request badge is the first (step 9).
-	const rowDecorations =
-		show.includes("pr") && decorations.length > 0
-			? decorations.map((decoration) => (
-					<RenderContribution
-						key={decoration.key}
-						contribution={decoration}
-						props={{ workSession: session }}
-					/>
-				))
-			: null;
-	// Without a workspace label the info line would hold only the decorations,
-	// stranded on their own line — they join the title row's trailing slot
-	// instead, fading under the hover actions like the timestamp.
-	const decorationsInTitleRow = !showWorkspace && rowDecorations !== null;
-	const updatedAt = show.includes("updated") ? session.updatedAt : undefined;
-
-	const leadingIcon =
-		rowState !== null ? (
-			<SessionRowGlyph
-				rowState={rowState}
-				isActive={isActive}
-				workingSince={activity.workingSince}
-			/>
-		) : (
-			<span className="inline-flex size-3.5 shrink-0" aria-hidden />
-		);
-	const glyph = indented ? (
-		<span className="flex h-5 w-4 shrink-0 items-center justify-center">{leadingIcon}</span>
-	) : (
-		leadingIcon
-	);
-	const rightSlot =
-		updatedAt !== undefined ? (
-			<span data-qa-id="session-list-item-updated" className={narrowRowYieldsTimeClassName}>
-				<SessionRelativeTime timestamp={updatedAt} />
-			</span>
-		) : null;
-
-	const titleRow = (
-		<span className={cn("flex h-5 min-w-0 items-center", indented ? "gap-1.5" : "gap-2")}>
-			{glyph}
-			<span
-				data-qa-id="session-list-item-title"
-				className={cn(
-					"min-w-0 flex-1 truncate text-sm",
-					// sidebar-accent-foreground is a muted storm step for filled
-					// accent chips; titles sit on a faint wash, so hover/selected
-					// use full sidebar-foreground.
-					isArchived && !isActive
-						? "text-muted-foreground group-hover/sidebar-row:text-sidebar-foreground"
-						: isActive
-							? "text-sidebar-foreground"
-							: "text-sidebar-foreground/85 group-hover/sidebar-row:text-sidebar-foreground",
-				)}
-			>
-				{session.title}
-			</span>
-			<span
-				className={cn(
-					"text-muted-foreground ml-auto flex h-6 min-w-8 shrink-0 items-center justify-end gap-1 text-xs leading-4 tabular-nums",
-					rightSlot || decorationsInTitleRow ? rowHoverLabelFadeClassName : null,
-				)}
-			>
-				{shortcutHint ? (
-					<ShortcutHintChip label={shortcutHint} />
-				) : (
-					<>
-						{decorationsInTitleRow ? (
-							<span className="peer/pr contents">{rowDecorations}</span>
-						) : null}
-						{rightSlot}
-					</>
-				)}
-			</span>
-		</span>
-	);
-
-	const infoLine = showWorkspace ? (
-		<span
-			data-qa-id="session-list-item-info"
-			className={cn(
-				"text-muted-foreground flex min-w-0 items-center gap-1.5 truncate text-xs leading-4",
-				indented && "ml-1.5 pl-4",
-			)}
-		>
-			<FolderIcon
-				aria-hidden
-				className="size-[13px] shrink-0 opacity-70"
-				{...(workspaceColor ? { color: workspaceColor } : {})}
-			/>
-			<span className="min-w-0 flex-1 truncate">{locationLabel}</span>
-			{rowDecorations}
-		</span>
-	) : null;
-
-	const rowPad = indented ? "pl-2 pr-2.5" : "px-2.5";
+	if (!session) return null;
 
 	return (
-		<ContextMenu.Root
-			onOpenChange={(menuOpen) => {
-				if (!menuOpen) return;
-				setBulkMenu(isBulk);
-				// As in Finder: right-clicking outside the selection acts on that session alone.
-				if (!isSelected) clearSelection();
-			}}
-		>
-			<ContextMenu.Trigger
-				{...dragSource}
-				data-session-id={session.id}
-				data-qa-id={isArchived ? "session-list-archived-item" : "session-list-item"}
-				data-active={isActive || undefined}
-				data-selected={isSelected || undefined}
-				onPointerEnter={isActive ? undefined : () => intendToOpen(session.id)}
-				onPointerLeave={cancelIntentToOpen}
-				className={cn(
-					"group/sidebar-row @container/session-row relative mx-px min-w-0 cursor-pointer rounded-md text-left outline-none select-none",
-					isSelected
-						? sidebarSurfaceMultiSelectedClassName
-						: isActive
-							? sidebarSurfaceActiveClassName
-							: sidebarSurfaceIdleClassName,
+		// Active sessions get 3px above and below (6px between rows plus the list's 2px gap); archived rows stay compact.
+		<div className={session.archived ? undefined : "py-0.75"}>
+			<SessionRow
+				session={session}
+				sessionsHandle={sessions}
+				workspaceIndented={workspaceIndented}
+				singleWorkspaceFocus={singleWorkspaceFocus}
+				isUnfolded={unfoldedSessionIds.has(session.id)}
+				onToggleUnfold={toggleUnfold}
+				show={show}
+				activeWorkSessionId={activeWorkSessionId}
+				workspaces={workspaces}
+				activities={activities}
+				visits={visits}
+				chats={chats}
+				workSessionPanes={panesByWorkSession[session.id]}
+				kinds={kinds}
+				shortcutHint={shortcutHints.get(session.id)}
+				selectedIds={selectedIds}
+				onOpen={open}
+				onOpenPane={openPane}
+				onIntendToOpen={intendToOpen}
+				onCancelIntentToOpen={cancelIntentToOpen}
+				onSelectRow={selectRow}
+				onClearSelection={clearSelection}
+				onDeleteSelection={deleteSelection}
+				renderBulkMenuItems={({ onDelete, onDone }) => (
+					<BulkMenuItems onDelete={onDelete} onDone={onDone} />
 				)}
-			>
-				{isRenaming ? (
-					<div className={cn("flex h-7 items-center", rowPad)}>
-						<SessionRenameInput
-							title={session.title}
-							onRename={async (title) => sessions?.methods.rename({ id: session.id, title })}
-							onDone={finishRename}
-						/>
-					</div>
-				) : (
-					<SessionRowHoverCard
-						session={session}
-						title={session.title}
-						activity={activity}
-						locationLabel={locationLabel}
-						workspaceColor={workspaceColor}
-						trigger={
-							<button
-								ref={triggerRef}
-								type="button"
-								data-qa-id="session-list-item-trigger"
-								data-sidebar-select
-								aria-current={isActive ? "page" : undefined}
-								className={cn(
-									"flex w-full flex-col py-1 text-left focus-visible:outline-none",
-									rowPad,
-								)}
-								onClick={(event) => {
-									if (event.metaKey || event.ctrlKey || event.shiftKey) {
-										selectRow(session.id, event.shiftKey);
-										return;
-									}
-									clearSelection();
-									open(session.id);
-								}}
-							>
-								<span className="flex min-w-0 -translate-y-px flex-col">
-									{titleRow}
-									{infoLine}
-								</span>
-								{isSelected ? <span className="sr-only">, selected</span> : null}
-							</button>
-						}
-					/>
-				)}
-				{isRenaming ? null : (
-					<TooltipProvider delay={300}>
-						<span className={cn(rowHoverActionsClassName, "top-1 right-1.5 h-5")}>
-							<SessionRowMenu
-								session={session}
-								onPin={togglePinned}
-								onRename={startRename}
-								onArchive={() => setArchived(true)}
-								onRestore={() => setArchived(false)}
-								onDelete={askToDelete}
-							/>
-						</span>
-					</TooltipProvider>
-				)}
-				{dialogs}
-			</ContextMenu.Trigger>
-			{/* Always mounted: unmounting it mid-close leaves Base UI's menu stuck open on remount. */}
-			<DropdownMenuContent side="bottom" align="start">
-				{bulkMenu ? (
-					<BulkMenuItems onDelete={deleteSelection} onDone={clearSelection} />
-				) : (
-					<SessionRowMenuItems
-						session={session}
-						onPin={togglePinned}
-						onRename={startRename}
-						onArchive={() => setArchived(true)}
-						onRestore={() => setArchived(false)}
-						onDelete={askToDelete}
-					/>
-				)}
-			</DropdownMenuContent>
-		</ContextMenu.Root>
+			/>
+		</div>
 	);
 }
 

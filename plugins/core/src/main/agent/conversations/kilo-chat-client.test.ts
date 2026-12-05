@@ -139,7 +139,7 @@ describe("the Kilo chat client", () => {
 		expect(chats.map((entry) => entry.id)).toEqual(["ses_a"]);
 		expect(one).toMatchObject({ id: "ses_a", directory: "/projects/app", updatedAt: 2 });
 		expect(statuses).toEqual({ ses_a: { type: "busy" } });
-		expect(permissions).toEqual([{ id: "per_1", sessionID: "ses_a" }]);
+		expect(permissions).toEqual([{ id: "per_1", sessionID: "ses_a", summary: "bash" }]);
 		expect(questions).toEqual([{ id: "que_1", sessionID: "ses_a" }]);
 		expect(seen.map(({ path, directory }) => [path, directory])).toEqual([
 			["/experimental/session", undefined],

@@ -1,7 +1,13 @@
 import { createKiloClient } from "@kilocode/sdk/v2/client";
 
 import type { PermissionRequest, ServerConnection, PermissionRule } from "../../../contracts";
-import { readChatInfo, type ChatInfo, type KiloEvent } from "./activity";
+import {
+	formatPermissionSummary,
+	formatQuestionSummary,
+	readChatInfo,
+	type ChatInfo,
+	type KiloEvent,
+} from "./activity";
 import { forkHandoffText } from "./fork-handoff";
 import { listAllSessionPages } from "./session-list-pages";
 import type { PendingRequest } from "./store";
@@ -166,7 +172,10 @@ export function createKiloChatClient(connection: ServerConnection): KiloChatClie
 		},
 		async pendingPermissions(directory) {
 			const { data } = await client.permission.list(at(directory), options);
-			return (data ?? []).map(({ id, sessionID }) => ({ id, sessionID }));
+			return (data ?? []).map(({ id, sessionID, permission, patterns }) => {
+				const summary = formatPermissionSummary(permission, patterns);
+				return { id, sessionID, ...(summary ? { summary } : {}) };
+			});
 		},
 		async permissionRequests(directory) {
 			const { data } = await client.permission.list(at(directory), options);
@@ -180,7 +189,10 @@ export function createKiloChatClient(connection: ServerConnection): KiloChatClie
 		},
 		async pendingQuestions(directory) {
 			const { data } = await client.question.list(at(directory), options);
-			return (data ?? []).map(({ id, sessionID }) => ({ id, sessionID }));
+			return (data ?? []).map(({ id, sessionID, questions }) => {
+				const summary = formatQuestionSummary(questions);
+				return { id, sessionID, ...(summary ? { summary } : {}) };
+			});
 		},
 		async *events(signal) {
 			// The provider owns reconnect hydration and drain-token rotation.

@@ -83,6 +83,11 @@ export const SessionRelativeTime: FC<{ timestamp: number }> = ({ timestamp }) =>
 	return <>{formatRelativeTimeLabel(timestamp, now)}</>;
 };
 
+export const SessionWorkingDuration: FC<{ workingSince: number }> = ({ workingSince }) => {
+	const now = useNow(1_000);
+	return <>{formatWorkingDurationLabel(now - workingSince)}</>;
+};
+
 const WorkingTooltipLabel: FC<{ label: string; startedAt: number }> = ({ label, startedAt }) => {
 	const now = useNow(1_000);
 	return (

@@ -48,7 +48,7 @@ export interface TerminalManagerDeps {
 	readonly environmentReady: () => Promise<void>;
 	readonly resolveCwd: (cwd?: string) => Promise<string>;
 	readonly onSessionExited: (identity: TerminalIdentity, exit: TerminalExit) => void;
-	readonly onLabelChanged: (identity: TerminalIdentity, label: string) => void;
+	readonly onLabelChanged: (identity: TerminalIdentity, label: string, busy?: boolean) => void;
 	readonly logger: KernelLogger;
 }
 
@@ -130,14 +130,30 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 								.catch(() => closeTerminal(identity));
 						} else closeTerminal(identity);
 					},
-					onLabelChanged: (identity, label) => {
+					onLabelChanged: (identity, label, busy = false) => {
 						const located = locateTerminalPane(panesState(), identity);
-						if (!located || !panes || located.pane.title === label) return;
+						if (!located || !panes) return;
+						const nextStatus = busy ? "busy" : null;
+						const currentStatus = located.pane.status ?? null;
+						const currentRunningSince = located.pane.metadata.runningSince;
+						const nextRunningSince = busy ? (currentRunningSince ?? String(Date.now())) : undefined;
+						if (
+							located.pane.title === label &&
+							currentStatus === nextStatus &&
+							currentRunningSince === nextRunningSince
+						) {
+							return;
+						}
+						const { runningSince: _oldRunningSince, ...restMetadata } = located.pane.metadata;
 						void panes.methods
 							.update({
 								workSessionId: located.workSessionId,
 								paneId: located.pane.id,
 								title: label,
+								status: nextStatus,
+								metadata: nextRunningSince
+									? { ...restMetadata, runningSince: nextRunningSince }
+									: restMetadata,
 							})
 							.catch(() => undefined);
 					},

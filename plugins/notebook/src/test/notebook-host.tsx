@@ -90,6 +90,9 @@ export const SIGNED_IN: AccountState = {
 	refreshing: false,
 	switchingOrganization: false,
 	signOutError: null,
+	managed: null,
+	managedWire: false,
+	legacyAccount: false,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
@@ -136,6 +139,11 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 						signIns.push(true);
 						return { signedIn: false };
 					},
+					reconnect: () => {
+						signIns.push(true);
+						return { signedIn: false };
+					},
+					confirmSignIn: unused,
 					cancelSignIn: unused,
 					signOut: unused,
 					refresh: unused,

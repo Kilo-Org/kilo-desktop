@@ -63,6 +63,9 @@ export const SIGNED_OUT: AccountState = {
 	refreshing: false,
 	switchingOrganization: false,
 	signOutError: null,
+	managed: null,
+	managedWire: false,
+	legacyAccount: false,
 };
 
 export const SIGNED_IN: AccountState = { ...SIGNED_OUT, signedIn: true, profile: PROFILE };
@@ -71,6 +74,8 @@ export const SIGNED_IN: AccountState = { ...SIGNED_OUT, signedIn: true, profile:
 function fakeCore(initial: AccountState, termsAccepted: boolean, acceptFails: boolean) {
 	const methods = {
 		signIn: vi.fn(async () => ({ signedIn: false })),
+		reconnect: vi.fn(async () => ({ signedIn: false })),
+		confirmSignIn: vi.fn(),
 		cancelSignIn: vi.fn(),
 		signOut: vi.fn(),
 		refresh: vi.fn(),

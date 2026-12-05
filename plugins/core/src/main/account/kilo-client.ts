@@ -5,7 +5,11 @@ import { errorMessage, KiloUnauthorizedError, type KiloAccountClient } from "./a
 import {
 	DEFAULT_RETRY_AFTER_SECONDS,
 	ManagedAccountState,
+	ManagedAccountMismatch,
+	ManagedAttemptEnded,
 	ManagedRateLimited,
+	ManagedReconnectProjection,
+	ManagedSignInInProgress,
 	ManagedSignOutFailed,
 } from "./managed-errors";
 
@@ -56,6 +60,12 @@ function retryAfterSeconds(body: unknown, response: Response | undefined): numbe
 	return header ?? DEFAULT_RETRY_AFTER_SECONDS;
 }
 
+/** The managed callback/confirm projection; any other body stays untrusted. */
+function reconnectProjection(body: unknown): ManagedReconnectProjection | undefined {
+	const parsed = ManagedReconnectProjection.safeParse(body);
+	return parsed.success ? parsed.data : undefined;
+}
+
 /** The account API of a running Kilo server, through its SDK. */
 export function createKiloAccountClient(connection: ServerConnection): KiloAccountClient {
 	const directory = connection.globalDirectory;
@@ -74,10 +84,15 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			const managedWire = "uts" in data && data.uts !== undefined;
 			const parsed = managedWire ? ManagedAccountState.safeParse(data.uts) : undefined;
 			const managed = parsed?.success === true ? parsed.data : undefined;
+			const legacyAccount =
+				"legacyAccount" in data && typeof data.legacyAccount === "boolean"
+					? data.legacyAccount
+					: undefined;
 			return {
 				authenticated: data.authenticated === true,
 				oauth: data.type === "oauth",
 				managedWire,
+				...(legacyAccount === undefined ? {} : { legacyAccount }),
 				...(managed === undefined ? {} : { managed }),
 			};
 		},
@@ -91,15 +106,57 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 				throw error;
 			}
 		},
-		async authorize() {
+		async authorize(options) {
+			if (options?.reconnect) {
+				const response = await fetch(
+					endpoint(
+						`/provider/${KILO_PROVIDER}/oauth/authorize?directory=${encodeURIComponent(directory)}`,
+					),
+					{
+						method: "POST",
+						headers: { Authorization: authorization, "Content-Type": "application/json" },
+						body: JSON.stringify({ method: DEVICE_METHOD, flow: "device", reconnect: true }),
+						signal: AbortSignal.timeout(30_000),
+					},
+				);
+				const body: unknown = await response.json().catch(() => undefined);
+				if (!response.ok) {
+					const reason = managedReason(body);
+					if (reason === "rate_limited") {
+						throw new ManagedRateLimited(retryAfterSeconds(body, response));
+					}
+					if (reason === "sign_in_in_progress") throw new ManagedSignInInProgress();
+					throw new Error(`Kilo did not start the reconnect (HTTP ${response.status}).`);
+				}
+				const data = typeof body === "object" && body !== null ? body : undefined;
+				if (data === undefined) {
+					throw new Error("Kilo did not start the reconnect.");
+				}
+				const url = wireField(data, "url");
+				const instructions = wireField(data, "instructions");
+				const attemptID = wireField(data, "attemptID");
+				if (typeof url !== "string") throw new Error("Kilo did not start the reconnect.");
+				return {
+					url,
+					...(typeof instructions === "string" ? { instructions } : {}),
+					...(typeof attemptID === "string" && attemptID !== "" ? { attemptID } : {}),
+				};
+			}
 			const result = await client.provider.oauth.authorize(
-				{ providerID: KILO_PROVIDER, method: DEVICE_METHOD, directory },
+				{
+					providerID: KILO_PROVIDER,
+					method: DEVICE_METHOD,
+					directory,
+					...(options?.reconnect ? { flow: "device" as const, reconnect: true } : {}),
+				},
 				{ throwOnError: false },
 			);
 			if (!result.data) {
-				if (managedReason(result.error) === "rate_limited") {
+				const reason = managedReason(result.error);
+				if (reason === "rate_limited") {
 					throw new ManagedRateLimited(retryAfterSeconds(result.error, result.response));
 				}
+				if (reason === "sign_in_in_progress") throw new ManagedSignInInProgress();
 				throw result.error ?? new Error("Sign-in failed");
 			}
 			const data = result.data;
@@ -116,7 +173,7 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 					{ providerID: KILO_PROVIDER, method: DEVICE_METHOD, directory },
 					{ ...options, signal },
 				);
-				return;
+				return undefined;
 			}
 			// A managed attempt echoes its id in the callback body; the generated SDK body
 			// has no room for it, so this one request goes over the same loopback channel.
@@ -131,9 +188,48 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 					signal,
 				},
 			);
+			const body: unknown = await response.json().catch(() => undefined);
 			if (!response.ok) {
+				const reason = managedReason(body);
+				if (reason === "account_mismatch") throw new ManagedAccountMismatch();
+				if (
+					reason === "expired" ||
+					reason === "cancelled" ||
+					reason === "invalid_request" ||
+					reason === "denied"
+				) {
+					throw new ManagedAttemptEnded(reason);
+				}
 				throw new Error(`Kilo did not complete the sign-in (HTTP ${response.status}).`);
 			}
+			if (body === true) return undefined;
+			const projection = reconnectProjection(body);
+			if (projection === undefined) throw new Error("Kilo did not return a sign-in result.");
+			return projection;
+		},
+		async confirm(attemptID) {
+			const response = await fetch(
+				endpoint(
+					`/provider/${KILO_PROVIDER}/oauth/confirm?directory=${encodeURIComponent(directory)}`,
+				),
+				{
+					method: "POST",
+					headers: { Authorization: authorization, "Content-Type": "application/json" },
+					body: JSON.stringify({ attemptID }),
+					signal: AbortSignal.timeout(30_000),
+				},
+			);
+			const body: unknown = await response.json().catch(() => undefined);
+			if (!response.ok) {
+				if (managedReason(body) === "account_mismatch") throw new ManagedAccountMismatch();
+				if (managedReason(body) === "account_busy") {
+					throw new Error("Kilo could not confirm this account. Try again.");
+				}
+				throw new Error(`Kilo did not confirm the sign-in (HTTP ${response.status}).`);
+			}
+			const projection = reconnectProjection(body);
+			if (projection === undefined) throw new Error("Kilo did not confirm the sign-in.");
+			return projection;
 		},
 		async cancel(attemptID) {
 			const url = new URL(endpoint(`/provider/${KILO_PROVIDER}/oauth`));
@@ -144,6 +240,10 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 				signal: AbortSignal.timeout(10_000),
 			});
 			if (!response.ok) {
+				if (response.status === 409) {
+					const body: unknown = await response.json().catch(() => undefined);
+					if (wireField(body, "error") === "invalid_request") return;
+				}
 				throw new Error(`Kilo did not cancel the sign-in (HTTP ${response.status}).`);
 			}
 		},

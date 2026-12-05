@@ -5,35 +5,16 @@ import { z } from "zod";
  * none of these envelopes, so every path here stays dormant for it.
  */
 
-/** The failure reasons the CLI's managed account wire can name. */
-export const ManagedAccountFailure = z.enum([
-	"already_signed_in",
-	"account_busy",
-	"cancelled",
-	"denied",
-	"expired",
-	"inactive",
-	"invalid_request",
-	"revocation_pending",
-	"store_unavailable",
-	"unavailable",
-	"sign_in_progress",
-	"not_available_in_this_mode",
-	"rate_limited",
-]);
+export { ManagedAccountFailure, ManagedAccountState } from "../../contracts";
+export type { ManagedAccountStatus } from "../../contracts";
 
-/** The narrow managed status the CLI reports on auth-status; unknown shapes are not trusted. */
-export const ManagedAccountState = z.discriminatedUnion("state", [
-	z.object({ state: z.literal("pending") }),
-	z.object({ state: z.literal("signed_out") }),
-	z.object({ state: z.literal("signed_in"), displayName: z.string() }),
-	z.object({
-		state: z.literal("failed"),
-		reason: ManagedAccountFailure,
-		retryAfterSeconds: z.number().int().min(1).max(600).optional(),
-	}),
-]);
-export type ManagedAccountStatus = z.output<typeof ManagedAccountState>;
+/** The account a managed attempt attached, or asks the person to confirm first. */
+export const ManagedReconnectProjection = z.object({
+	displayName: z.string(),
+	account: z.object({ email: z.string(), name: z.string().nullable().optional() }),
+	confirmationRequired: z.boolean(),
+});
+export type ManagedReconnectProjection = z.output<typeof ManagedReconnectProjection>;
 
 /** The CLI's own bound for a rate-limit interval. */
 export const MAX_RETRY_AFTER_SECONDS = 600;
@@ -58,6 +39,37 @@ export class ManagedRateLimited extends Error {
 
 	get userMessage(): string {
 		return `Too many sign-in attempts. Try again in ${this.retryAfterSeconds} seconds.`;
+	}
+}
+
+/** A managed sign-in is already running here or in another host. */
+export class ManagedSignInInProgress extends Error {
+	constructor() {
+		super("A Kilo sign-in is already in progress.");
+		this.name = "ManagedSignInInProgress";
+	}
+}
+
+/** The managed callback completed for a different account than the trusted prior one. */
+export class ManagedAccountMismatch extends Error {
+	constructor() {
+		super("That is a different Kilo account. This device stays disconnected.");
+		this.name = "ManagedAccountMismatch";
+	}
+}
+
+export class ManagedAttemptEnded extends Error {
+	constructor(readonly reason: "expired" | "cancelled" | "invalid_request" | "denied") {
+		super(
+			reason === "expired"
+				? "This sign-in attempt expired."
+				: reason === "cancelled"
+					? "This sign-in attempt was cancelled."
+					: reason === "denied"
+						? "Kilo browser sign-in was denied."
+						: "This sign-in attempt is no longer available.",
+		);
+		this.name = "ManagedAttemptEnded";
 	}
 }
 

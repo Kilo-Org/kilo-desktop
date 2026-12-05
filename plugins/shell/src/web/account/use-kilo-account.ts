@@ -5,6 +5,7 @@ import {
 	type AccountState,
 	type DeviceSignInState,
 	type KiloProfile,
+	type ManagedAccountStatus,
 } from "@kilo-desktop/plugin-core/contracts";
 
 export interface KiloAccountView {
@@ -26,7 +27,13 @@ export interface KiloAccountView {
 	readonly switchingOrganization: boolean;
 	/** A managed sign-out that needs another try; the account state is unchanged. */
 	readonly signOutError: string | null;
+	/** The CLI's managed (UTS) status; null for the legacy wire or an untrusted shape. */
+	readonly managed: ManagedAccountStatus | null;
+	/** The CLI reports an existing Kilo auth entry (presence only). */
+	readonly legacyAccount: boolean;
 	signIn(): void;
+	reconnect(): void;
+	confirmSignIn(attemptID: string): void;
 	cancelSignIn(): void;
 	signOut(): void;
 	refresh(): void;
@@ -46,6 +53,9 @@ const UNAVAILABLE: AccountState = {
 	refreshing: false,
 	switchingOrganization: false,
 	signOutError: null,
+	managed: null,
+	managedWire: false,
+	legacyAccount: false,
 };
 
 const selectAccount = (state: AccountState) => state;
@@ -84,7 +94,11 @@ export function useKiloAccount(): KiloAccountView {
 		refreshing: state.refreshing,
 		switchingOrganization: state.switchingOrganization,
 		signOutError: state.signOutError,
+		managed: state.managed,
+		legacyAccount: state.legacyAccount,
 		signIn: () => call((methods) => methods.signIn(undefined)),
+		reconnect: () => call((methods) => methods.reconnect(undefined)),
+		confirmSignIn: (attemptID) => call((methods) => methods.confirmSignIn({ attemptID })),
 		cancelSignIn: () => call((methods) => methods.cancelSignIn(undefined)),
 		signOut: () => call((methods) => methods.signOut(undefined)),
 		refresh: () => call((methods) => methods.refresh(undefined)),

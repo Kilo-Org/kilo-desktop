@@ -27,6 +27,25 @@ const INHERITED_KILO_CREDENTIAL_ENV = new Set(["KILO_API_KEY"]);
 // The CLI's own default gateway origin, used when nothing injects KILO_API_URL.
 const DEFAULT_KILO_GATEWAY_ORIGIN = "https://api.kilo.ai";
 
+/**
+ * How long the CLI gets to exit on SIGTERM before it is force-killed. The
+ * account's pre-stop sign-in cancellation and this wait must both fit the
+ * `server` service's `stopTimeoutMs` (7s in plugin.json), which starts before
+ * either; the remainder is the reserve the force-kill itself runs in.
+ */
+export const KILO_SERVER_SHUTDOWN_TIMEOUT_MS = 4_000;
+
+/** How long the killed CLI gets to be reaped, so a restart never overlaps it. */
+export const FORCE_KILL_WAIT_MS = 500;
+
+/**
+ * Bound for `taskkill /T /F` on Windows. Together with the sign-in cancel (1s),
+ * the graceful wait (4s) and the reap (0.5s) it stays inside the `server`
+ * service's 7s stop budget. `execFile` kills the taskkill process on overrun,
+ * and the caller stops waiting so the reap still runs.
+ */
+export const TASKKILL_TIMEOUT_MS = 1_000;
+
 class KiloOperationalError extends Error {}
 
 export interface KiloInstallation {
@@ -318,6 +337,7 @@ export class KiloServerManager {
 				(async (pid) => {
 					await execFile("taskkill", ["/PID", String(pid), "/T", "/F"], {
 						windowsHide: true,
+						timeout: TASKKILL_TIMEOUT_MS,
 					});
 				}),
 			onStatusChange: options.onStatusChange ?? (() => undefined),
@@ -328,7 +348,7 @@ export class KiloServerManager {
 			healthTimeoutMs: options.healthTimeoutMs ?? 10_000,
 			healthRequestTimeoutMs: options.healthRequestTimeoutMs ?? 3_000,
 			healthRetryDelayMs: options.healthRetryDelayMs ?? 250,
-			shutdownTimeoutMs: options.shutdownTimeoutMs ?? 5_000,
+			shutdownTimeoutMs: options.shutdownTimeoutMs ?? KILO_SERVER_SHUTDOWN_TIMEOUT_MS,
 			telemetryTimeoutMs: options.telemetryTimeoutMs ?? 3_000,
 		};
 		this.#contributedEnv = options.contributedEnv;
@@ -951,7 +971,9 @@ export class KiloServerManager {
 
 		try {
 			if (this.#options.platform === "win32" && pid) {
-				await this.#options.killWindowsTree(pid);
+				// `execFile` bounds taskkill and kills it on overrun; this stops waiting
+				// for a stuck one so the reap below still runs inside the stop budget.
+				await this.#within(this.#options.killWindowsTree(pid), TASKKILL_TIMEOUT_MS);
 			} else if (pid) {
 				this.#options.signalProcessGroup(pid, "SIGKILL");
 			} else {
@@ -959,6 +981,23 @@ export class KiloServerManager {
 			}
 		} catch (error) {
 			this.#options.logger.warn(`Failed to force-stop Kilo: ${safeErrorMessage(error)}.`);
+		}
+		// Reap the killed child before the stop resolves, so a restart never overlaps it.
+		await this.#waitForExit(child, FORCE_KILL_WAIT_MS);
+	}
+
+	/** Waits for a force-kill step no longer than its slice of the stop budget. */
+	async #within(step: Promise<unknown>, timeoutMs: number): Promise<void> {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		try {
+			await Promise.race([
+				step,
+				new Promise<void>((resolve) => {
+					timer = setTimeout(resolve, timeoutMs);
+				}),
+			]);
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 

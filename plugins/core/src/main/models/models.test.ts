@@ -62,6 +62,9 @@ const SIGNED_OUT: AccountState = {
 	refreshing: false,
 	switchingOrganization: false,
 	signOutError: null,
+	managed: null,
+	managedWire: false,
+	legacyAccount: false,
 };
 
 function signedIn(currentOrgId: string | null): AccountState {
@@ -133,6 +136,8 @@ async function bootModels(options: BootOptions = {}) {
 						initialState: initialAccount,
 						methods: {
 							signIn: () => ({ signedIn: true }),
+							reconnect: () => ({ signedIn: true }),
+							confirmSignIn: () => undefined,
 							cancelSignIn: () => undefined,
 							signOut: () => undefined,
 							refresh: () => undefined,

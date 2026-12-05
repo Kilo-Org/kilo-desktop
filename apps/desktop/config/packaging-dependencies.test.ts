@@ -422,9 +422,9 @@ describe("packaged production dependencies", () => {
 			for (const job of Object.values(target.jobs)) {
 				expect(job.permissions?.["id-token"]).toBe("write");
 				expect(job.steps?.some((step) => step.run?.includes("pnpm install"))).toBe(false);
-				expect(
-					job.steps?.some((step) => step.uses?.startsWith("actions/download-artifact@")),
-				).toBe(false);
+				expect(job.steps?.some((step) => step.uses?.startsWith("actions/download-artifact@"))).toBe(
+					false,
+				);
 			}
 		}
 		const setup = parse(

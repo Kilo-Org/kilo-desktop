@@ -1182,10 +1182,8 @@ describe("owned config environment", () => {
 		await manager.ensureRunning();
 		const content = JSON.parse(spawn.mock.calls[0]![2].env.KILO_CONFIG_CONTENT!) as {
 			mcp?: unknown;
-			indexing: { kilo: { baseUrl: string } };
 		};
 		expect(content.mcp).toBeUndefined();
-		expect(content.indexing.kilo.baseUrl).toBe("https://api.kilo.ai");
 		manager.dispose();
 	});
 
@@ -1220,7 +1218,6 @@ describe("owned config environment", () => {
 		await manager.ensureRunning();
 		const firstEnv = spawn.mock.calls[0]![2].env;
 		expect(JSON.parse(firstEnv.KILO_CONFIG_CONTENT!)).toMatchObject({
-			indexing: { kilo: { baseUrl: "https://api.kilo.ai" } },
 			plugin: [pathToFileURL(callerContext).href],
 		});
 		expect(firstEnv.kilo_config_content).toBeUndefined();
@@ -1228,7 +1225,6 @@ describe("owned config environment", () => {
 		await writeFile(notebooks, "export default {};\n");
 		await manager.restart();
 		expect(JSON.parse(spawn.mock.calls[1]![2].env.KILO_CONFIG_CONTENT!)).toMatchObject({
-			indexing: { kilo: { baseUrl: "https://api.kilo.ai" } },
 			plugin: [pathToFileURL(callerContext).href, pathToFileURL(notebooks).href],
 		});
 	});
@@ -1244,6 +1240,23 @@ describe("owned config environment", () => {
 		manager.dispose();
 	});
 
+	it("strips an inherited account issuer, whatever its case", async () => {
+		const { manager, spawn } = createHarness({
+			environment: {
+				PATH: "/bin",
+				KILO_CLI_TOKEN_ISSUER: "uts",
+				kilo_cli_token_issuer: "legacy",
+			},
+		});
+		await manager.ensureRunning();
+		const environment = spawn.mock.calls[0]![2].env;
+
+		expect(environment.KILO_CLI_MANAGED_ACCOUNT_WIRE).toBe("1");
+		expect(environment.KILO_CLI_TOKEN_ISSUER).toBeUndefined();
+		expect(environment.kilo_cli_token_issuer).toBeUndefined();
+		manager.dispose();
+	});
+
 	it("pins the kilo origin from an injected KILO_API_URL (e2e gateway)", async () => {
 		const { manager, spawn } = createHarness({
 			environment: { PATH: "/bin", KILO_API_URL: "http://127.0.0.1:9/api" },
@@ -1252,10 +1265,6 @@ describe("owned config environment", () => {
 		expect(connection.gatewayOrigin).toBe("http://127.0.0.1:9/api");
 		const environment = spawn.mock.calls[0]![2].env;
 		expect(environment.KILO_API_URL).toBe("http://127.0.0.1:9/api");
-		const content = JSON.parse(environment.KILO_CONFIG_CONTENT!) as {
-			indexing: { kilo: { baseUrl: string } };
-		};
-		expect(content.indexing.kilo.baseUrl).toBe("http://127.0.0.1:9/api");
 		manager.dispose();
 	});
 

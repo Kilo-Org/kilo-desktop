@@ -31,6 +31,7 @@ async function listen(
 	seen: Seen[],
 	authorizeBody: unknown,
 	failures: Failures = {},
+	authStatusBody: unknown = {},
 ): Promise<ServerConnection> {
 	server = createServer(async (request: IncomingMessage, response) => {
 		const chunks: Buffer[] = [];
@@ -57,6 +58,7 @@ async function listen(
 			response.end(JSON.stringify(failure.body));
 		} else if (path === "/provider/kilo/oauth/authorize")
 			response.end(JSON.stringify(authorizeBody));
+		else if (path === "/kilo/auth-status") response.end(JSON.stringify(authStatusBody));
 		else if (path === "/provider/kilo/oauth/callback") response.end("true");
 		else if (path === "/provider/kilo/oauth" && request.method === "DELETE") response.end("true");
 		else if (path.startsWith("/auth/") && request.method === "DELETE") response.end("true");
@@ -83,7 +85,7 @@ afterEach(() => {
 });
 
 describe("the Kilo account client's managed attempt bridge", () => {
-	it("returns no attempt id when the server does not send one", async () => {
+	it("rejects a sign-in the server starts without an attempt id", async () => {
 		const seen: Seen[] = [];
 		const client = createKiloAccountClient(
 			await listen(seen, {
@@ -93,23 +95,7 @@ describe("the Kilo account client's managed attempt bridge", () => {
 			}),
 		);
 
-		await expect(client.authorize()).resolves.toEqual({
-			url: "https://app.kilo.ai/device",
-			instructions: "code: ABCD-1234",
-		});
-	});
-
-	it("returns the attempt id the server sends and ignores a non-string one", async () => {
-		const seen: Seen[] = [];
-		const client = createKiloAccountClient(
-			await listen(seen, {
-				url: "https://app.kilo.ai/device",
-				method: "auto",
-				instructions: "",
-				attemptID: "attempt-1",
-			}),
-		);
-		await expect(client.authorize()).resolves.toMatchObject({ attemptID: "attempt-1" });
+		await expect(client.authorize()).rejects.toThrow("did not start a managed sign-in");
 
 		const other = createKiloAccountClient(
 			await listen([], {
@@ -119,10 +105,28 @@ describe("the Kilo account client's managed attempt bridge", () => {
 				attemptID: 7,
 			}),
 		);
-		await expect(other.authorize()).resolves.not.toHaveProperty("attemptID");
+		await expect(other.authorize()).rejects.toThrow("did not start a managed sign-in");
 	});
 
-	it("echoes the attempt id in the callback body and never in a legacy callback", async () => {
+	it("returns the attempt id the server sends", async () => {
+		const seen: Seen[] = [];
+		const client = createKiloAccountClient(
+			await listen(seen, {
+				url: "https://app.kilo.ai/device",
+				method: "auto",
+				instructions: "",
+				attemptID: "attempt-1",
+			}),
+		);
+
+		await expect(client.authorize()).resolves.toEqual({
+			url: "https://app.kilo.ai/device",
+			instructions: "",
+			attemptID: "attempt-1",
+		});
+	});
+
+	it("echoes the attempt id in the callback body", async () => {
 		const seen: Seen[] = [];
 		const connection = await listen(seen, {
 			url: "https://app.kilo.ai/device",
@@ -133,13 +137,11 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		const client = createKiloAccountClient(connection);
 		const { attemptID } = await client.authorize();
 		await client.callback(new AbortController().signal, attemptID);
-		await client.callback(new AbortController().signal);
 
 		const callbacks = seen.filter((entry) => entry.url.startsWith("/provider/kilo/oauth/callback"));
-		expect(callbacks).toHaveLength(2);
+		expect(callbacks).toHaveLength(1);
 		expect(callbacks[0]?.body).toEqual({ method: 0, attemptID: "attempt-2" });
-		expect(callbacks[1]?.body).toEqual({ method: 0 });
-		expect(callbacks.every((entry) => entry.authorization?.startsWith("Basic "))).toBe(true);
+		expect(callbacks[0]?.authorization?.startsWith("Basic ")).toBe(true);
 	});
 
 	it("cancels a managed attempt with DELETE and the attempt id", async () => {
@@ -228,7 +230,7 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		expect(failure.retryAfterSeconds).toBe(42);
 	});
 
-	it("leaves a legacy rate limit as the generic failure", async () => {
+	it("leaves a plain rate limit as the generic failure", async () => {
 		const seen: Seen[] = [];
 		const client = createKiloAccountClient(
 			await listen(seen, {}, { authorize: { status: 429, body: { message: "slow down" } } }),
@@ -260,12 +262,43 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		expect((failure as ManagedSignOutFailed).reason).toBe("revocation_pending");
 	});
 
-	it("keeps a legacy sign-out failure generic", async () => {
+	it("keeps a non-managed sign-out failure generic", async () => {
 		const seen: Seen[] = [];
 		const client = createKiloAccountClient(
 			await listen(seen, {}, { signOut: { status: 500, body: { message: "server failed" } } }),
 		);
 
 		await expect(client.signOut()).rejects.not.toBeInstanceOf(ManagedSignOutFailed);
+	});
+});
+
+describe("the Kilo account client's managed status", () => {
+	it("reads the managed account status", async () => {
+		const seen: Seen[] = [];
+		const client = createKiloAccountClient(
+			await listen(
+				seen,
+				{},
+				{},
+				{
+					authenticated: true,
+					type: "oauth",
+					uts: { state: "signed_in", displayName: "Ada Lovelace" },
+				},
+			),
+		);
+
+		await expect(client.authStatus()).resolves.toEqual({
+			managed: { state: "signed_in", displayName: "Ada Lovelace" },
+		});
+	});
+
+	it("refuses an auth status without a managed account state", async () => {
+		const seen: Seen[] = [];
+		const client = createKiloAccountClient(
+			await listen(seen, {}, {}, { authenticated: true, type: "oauth" }),
+		);
+
+		await expect(client.authStatus()).rejects.toThrow();
 	});
 });

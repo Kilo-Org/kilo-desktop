@@ -13,9 +13,6 @@ import {
 	type WebMcpRelayEntry,
 } from "./webmcp-relay-config.js";
 
-const APP_EXE = "/Applications/Kilo.app/Contents/MacOS/Kilo";
-const RELAY_ENTRY = "/opt/app.asar.unpacked/node_modules/@mcp-b/webmcp-local-relay/dist/cli.mjs";
-
 // The URL and token are per launch, so the entry references them through
 // Kilo's {env:} substitution and Kilo reads them from the `kilo serve` env.
 const EXPECTED_ENTRY: WebMcpRelayEntry = {
@@ -25,25 +22,6 @@ const EXPECTED_ENTRY: WebMcpRelayEntry = {
 	headers: { Authorization: "Bearer {env:KILO_DESKTOP_WEBMCP_TOKEN}" },
 	enabled: true,
 };
-
-/** The stdio relay child entry written by older Desktop builds. */
-function legacyStdioEntry(relayId = "kilo-desktop"): Record<string, unknown> {
-	return {
-		type: "local",
-		command: [
-			APP_EXE,
-			RELAY_ENTRY,
-			"--port",
-			"9345",
-			"--relay-id",
-			relayId,
-			"--label",
-			"Kilo Desktop",
-		],
-		environment: { ELECTRON_RUN_AS_NODE: "1" },
-		enabled: true,
-	};
-}
 
 describe("reconcileWebMcpRelayConfig", () => {
 	let tempDir: string;
@@ -100,44 +78,6 @@ describe("reconcileWebMcpRelayConfig", () => {
 			owners: Record<string, string>;
 		};
 		expect(sidecar.owners).toEqual({ [`mcp:${MCP_ENTRY_NAME}`]: MCP_ENTRY_SOURCE_ID });
-	});
-
-	it("migrates the stdio relay entry written by earlier builds", async () => {
-		await writeFile(
-			configFile,
-			`${JSON.stringify({ mcp: { [MCP_ENTRY_NAME]: legacyStdioEntry() } }, undefined, 2)}\n`,
-		);
-		await writeFile(
-			sidecarFile,
-			`${JSON.stringify({ version: 3, ownedEntryIds: [MCP_ENTRY_NAME], owners: {} }, undefined, 2)}\n`,
-		);
-
-		const outcome = await reconcileWebMcpRelayConfig({ configDirectory: configDir });
-
-		expect(outcome).toMatchObject({ kind: "written", reason: "updated" });
-		expect(await readConfig()).toEqual({ mcp: { [MCP_ENTRY_NAME]: EXPECTED_ENTRY } });
-	});
-
-	it("adopts unowned stdio relay entries left by earlier Desktop builds", async () => {
-		await writeFile(
-			configFile,
-			`${JSON.stringify(
-				{
-					mcp: {
-						[MCP_ENTRY_NAME]: legacyStdioEntry("anaconda-agentic-desktop"),
-						"anaconda-desktop-relay": legacyStdioEntry("anaconda-agentic-desktop"),
-					},
-				},
-				undefined,
-				2,
-			)}\n`,
-		);
-		// No sidecar: an earlier build lost its ownership record.
-
-		const outcome = await reconcileWebMcpRelayConfig({ configDirectory: configDir });
-
-		expect(outcome).toMatchObject({ kind: "written", reason: "updated" });
-		expect(await readConfig()).toEqual({ mcp: { [MCP_ENTRY_NAME]: EXPECTED_ENTRY } });
 	});
 
 	it("is idempotent: a second run returns 'up-to-date' and does not touch the files", async () => {

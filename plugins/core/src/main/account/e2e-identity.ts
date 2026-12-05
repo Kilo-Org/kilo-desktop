@@ -23,14 +23,14 @@ export function isE2eSignedIn(
 }
 
 /**
- * Reports the fixed e2e account as signed in. Everything else (sign-in,
- * sign-out, organizations) still reaches the Kilo server, whose own
- * credentials stay empty — gates that ask the account open, the CLI does not.
+ * Reports the fixed e2e account as signed in. Everything else (sign-in and
+ * sign-out) still reaches the Kilo server, whose own credentials stay empty —
+ * gates that ask the account open, the CLI does not.
  */
 export function withE2eIdentity(client: KiloAccountClient): KiloAccountClient {
 	return {
 		...client,
-		authStatus: async () => ({ authenticated: true }),
+		authStatus: async () => ({ managed: { state: "signed_in" as const, displayName: "E2E" } }),
 		profile: async () => E2E_PROFILE,
 	};
 }

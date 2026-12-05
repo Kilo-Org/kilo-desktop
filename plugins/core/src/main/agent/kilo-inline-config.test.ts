@@ -10,26 +10,18 @@ const ARCHIVE_COMMANDS_ASK = {
 };
 
 describe("Kilo inline config", () => {
-	it("passes plugins to Kilo as file URLs alongside the pinned indexing base", () => {
+	it("passes plugins to Kilo as file URLs", () => {
 		const file = path.join("/tmp", "kilo plugins", "anaconda-notebooks.js");
 
-		expect(JSON.parse(kiloInlineConfigContent([file], "https://api.kilo.ai"))).toEqual({
-			indexing: { kilo: { baseUrl: "https://api.kilo.ai" } },
+		expect(JSON.parse(kiloInlineConfigContent([file]))).toEqual({
 			permission: ARCHIVE_COMMANDS_ASK,
 			plugin: [pathToFileURL(file).href],
 		});
 	});
 
-	it("pins the kilo indexing base even when there are no managed plugin files", () => {
-		expect(JSON.parse(kiloInlineConfigContent([], "https://api.kilo.ai"))).toEqual({
-			indexing: { kilo: { baseUrl: "https://api.kilo.ai" } },
+	it("keeps the archive rules with no managed plugin files", () => {
+		expect(JSON.parse(kiloInlineConfigContent([]))).toEqual({
 			permission: ARCHIVE_COMMANDS_ASK,
 		});
-	});
-
-	it("flows the base URL into the indexing pin unchanged", () => {
-		expect(
-			JSON.parse(kiloInlineConfigContent([], "http://127.0.0.1:4999")).indexing.kilo.baseUrl,
-		).toBe("http://127.0.0.1:4999");
 	});
 });

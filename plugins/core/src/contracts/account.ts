@@ -63,12 +63,7 @@ export const accountStateSchema = z.object({
 	/** Kilo stopped accepting the sign-in, so it was signed out; cleared by the next sign-in. */
 	signInExpired: z.boolean(),
 	deviceSignIn: deviceSignInSchema,
-	/** The last organisation switch that failed, until the next switch. */
-	organizationError: z
-		.object({ message: z.string(), organizationId: z.string().nullable() })
-		.nullable(),
 	refreshing: z.boolean(),
-	switchingOrganization: z.boolean(),
 	/** A managed sign-out that did not finish; the account keeps its actual state until a retry. */
 	signOutError: z.string().nullable(),
 });
@@ -90,8 +85,6 @@ export const KiloAccount = defineDomainObject({
 		cancelSignIn: method(nothing, nothing),
 		signOut: method(nothing, nothing),
 		refresh: method(nothing, nothing),
-		/** Null switches to the personal account. */
-		setOrganization: method(z.object({ organizationId: z.string().nullable() }), nothing),
 	},
 	events: {
 		/** A sign-in completed in this app. */

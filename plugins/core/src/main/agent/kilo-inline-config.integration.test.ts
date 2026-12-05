@@ -81,10 +81,7 @@ describe.skipIf(!kiloExecutable)("Desktop's inline config in the bundled Kilo CL
 	// denies it (asks proceed), so the archive rules are turned into denies to
 	// observe, through Kilo's own bash parser and evaluator, which rule wins.
 	function runBash(command: string) {
-		const inlineConfig = kiloInlineConfigContent([], "https://api.kilo.ai").replaceAll(
-			'"ask"',
-			'"deny"',
-		);
+		const inlineConfig = kiloInlineConfigContent([]).replaceAll('"ask"', '"deny"');
 		return kilo(
 			[
 				"debug",
@@ -110,10 +107,7 @@ describe.skipIf(!kiloExecutable)("Desktop's inline config in the bundled Kilo CL
 	});
 
 	it("keeps a user's scalar bash allow instead of replacing it with Kilo's default table", async () => {
-		const result = await kilo(
-			["debug", "agent", "code"],
-			kiloInlineConfigContent([], "https://api.kilo.ai"),
-		);
+		const result = await kilo(["debug", "agent", "code"], kiloInlineConfigContent([]));
 		expect(result.exitCode).toBe(0);
 		const agent = JSON.parse(result.stdout.slice(result.stdout.indexOf("{"))) as {
 			permission: PermissionRule[];

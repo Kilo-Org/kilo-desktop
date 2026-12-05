@@ -1,8 +1,5 @@
 import type { DeviceSignInState, KiloProfile } from "@kilo-desktop/plugin-core/contracts";
 
-/** Sentinel value for the personal (non-org) account in org selectors. */
-export const PERSONAL_ORG_VALUE = "personal";
-
 export const KILO_PROFILE_URL = "https://app.kilo.ai/profile";
 export const KILO_CREDITS_URL = "https://app.kilo.ai/credits";
 export const KILO_PASS_URL = "https://kilo.ai/pricing/kilo-pass";
@@ -10,21 +7,6 @@ export const KILO_PASS_URL = "https://kilo.ai/pricing/kilo-pass";
 export const ACCOUNT_SETTINGS_SECTION = "kilo.shell/account";
 
 export type DeviceSignInStatus = DeviceSignInState["status"];
-
-export type OrgOption = {
-	value: string;
-	label: string;
-	description?: string;
-};
-
-function formatOrganizationRole(role: string): string {
-	return role
-		.trim()
-		.split(/[\s_-]+/)
-		.filter(Boolean)
-		.map((word) => `${word[0]?.toUpperCase() ?? ""}${word.slice(1).toLowerCase()}`)
-		.join(" ");
-}
 
 export function formatBalance(amount: number): string {
 	return `$${amount.toFixed(2)}`;
@@ -57,36 +39,6 @@ export function formatRenewalDate(iso: string): string {
 	const date = new Date(iso);
 	if (Number.isNaN(date.getTime())) return "";
 	return date.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
-}
-
-export function buildOrgOptions(
-	profile: KiloProfile["profile"],
-	personalLabel = "Personal",
-): OrgOption[] {
-	const orgs = profile.organizations ?? [];
-	if (orgs.length === 0) return [];
-	const personal = profile.hasPersonalAccount !== false;
-	return [
-		...(personal ? [{ value: PERSONAL_ORG_VALUE, label: personalLabel }] : []),
-		...orgs.map((org) => ({
-			value: org.id,
-			label: org.name,
-			description: formatOrganizationRole(org.role),
-		})),
-	];
-}
-
-export function resolveCurrentOrgValue(
-	profile: KiloProfile,
-	options: readonly OrgOption[],
-): string | undefined {
-	if (profile.currentOrgId) return profile.currentOrgId;
-	if (profile.profile.hasPersonalAccount !== false) return PERSONAL_ORG_VALUE;
-	return options[0]?.value;
-}
-
-export function organizationIdFromValue(value: string): string | null {
-	return value === PERSONAL_ORG_VALUE ? null : value;
 }
 
 export function isPersonalAccount(profile: KiloProfile): boolean {

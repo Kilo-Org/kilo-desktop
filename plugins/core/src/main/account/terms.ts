@@ -7,8 +7,6 @@ export interface PersistedTerms extends Record<string, unknown> {
 	acceptedAt: number | null;
 	/** SHA-256 hashes of the accounts the acceptance was reported for; never emails. */
 	linkedAccounts: string[];
-	/** The acceptance saved by kilo.account (or, before it, origin's kilo-ui) was taken over (once). */
-	adoptedPredecessors?: boolean;
 }
 
 export type TermsStorage = Pick<KvStore<PersistedTerms>, "snapshot" | "set">;
@@ -25,32 +23,11 @@ export function inMemoryTerms(initial: PersistedTerms): TermsStorage {
 
 /**
  * An opaque key for an account, so its acceptance is reported once without
- * storing who it is. It matches the keys kilo.account and origin's kilo-ui
- * saved (and kilo.core adopts): origin hashed `userId || email.toLowerCase()`, and its session
- * (built from the Kilo profile) never carried a userId.
+ * storing who it is. Origin hashed `userId || email.toLowerCase()`, and its
+ * session (built from the Kilo profile) never carried a userId.
  */
 export function accountHash(email: string): string {
 	return createHash("sha256").update(`kilo-terms:${email.toLowerCase()}`).digest("hex");
-}
-
-function parseTerms(raw: string | null): Omit<PersistedTerms, "adoptedPredecessors"> | null {
-	if (raw === null) return null;
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(raw);
-	} catch {
-		return null;
-	}
-	if (typeof parsed !== "object" || parsed === null) return null;
-	const { version, acceptedAt, linkedAccounts } = parsed as Record<string, unknown>;
-	if (typeof version !== "string" || typeof acceptedAt !== "number") return null;
-	return {
-		version,
-		acceptedAt,
-		linkedAccounts: Array.isArray(linkedAccounts)
-			? linkedAccounts.filter((key): key is string => typeof key === "string")
-			: [],
-	};
 }
 
 /**
@@ -84,28 +61,6 @@ export class TermsRecord {
 		if (this.acceptedAt(version) !== null) return false;
 		this.#store.set({ version, acceptedAt: this.#now(), linkedAccounts: [] });
 		return true;
-	}
-
-	/**
-	 * Takes over an acceptance saved before kilo.core (same shape), once and
-	 * without overwriting one made here. `predecessors` are read newest first
-	 * (kilo.account's, then origin's kilo-ui's); the first valid acceptance
-	 * wins. A reader returns null when it saved nothing; when one throws, the
-	 * adoption is left to retry next launch. An adopted acceptance is not a
-	 * new one, so nothing is reported for it.
-	 */
-	adoptPredecessors(predecessors: readonly (() => string | null)[]): void {
-		const saved = this.#store.snapshot();
-		if (saved.adoptedPredecessors === true) return;
-		if (saved.version === null) {
-			for (const read of predecessors) {
-				const earlier = parseTerms(read());
-				if (earlier === null) continue;
-				this.#store.set({ ...earlier, adoptedPredecessors: true });
-				return;
-			}
-		}
-		this.#store.set({ adoptedPredecessors: true });
 	}
 
 	/** Marks the acceptance as reported for an account; true the first time. */

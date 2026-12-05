@@ -712,7 +712,7 @@ export class KiloServerManager {
 
 	async #inlineConfigContent(): Promise<string> {
 		const files = await listManagedKiloPluginFiles(this.#options.managedPluginDirectory);
-		return kiloInlineConfigContent(files, this.#kiloBaseUrl());
+		return kiloInlineConfigContent(files);
 	}
 
 	#createEnvironment(password: string, configContent: string): NodeJS.ProcessEnv {
@@ -796,6 +796,12 @@ export class KiloServerManager {
 				continue;
 			}
 			if (upper === "NODE_OPTIONS" || upper === "ELECTRON_RUN_AS_NODE") {
+				delete environment[name];
+				continue;
+			}
+			if (upper === "KILO_CLI_TOKEN_ISSUER") {
+				// The bundled CLI decides its own account issuer; a host shell must
+				// not hand it one, whichever case the inherited name uses.
 				delete environment[name];
 				continue;
 			}

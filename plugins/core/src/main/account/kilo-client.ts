@@ -71,15 +71,7 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 	return {
 		async authStatus() {
 			const { data } = await client.kilo.authStatus({ directory }, options);
-			const managedWire = "uts" in data && data.uts !== undefined;
-			const parsed = managedWire ? ManagedAccountState.safeParse(data.uts) : undefined;
-			const managed = parsed?.success === true ? parsed.data : undefined;
-			return {
-				authenticated: data.authenticated === true,
-				oauth: data.type === "oauth",
-				managedWire,
-				...(managed === undefined ? {} : { managed }),
-			};
+			return { managed: ManagedAccountState.parse(wireField(data, "uts")) };
 		},
 		async profile() {
 			try {
@@ -104,22 +96,14 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			}
 			const data = result.data;
 			const attemptID = "attemptID" in data ? data.attemptID : undefined;
-			return {
-				url: data.url,
-				instructions: data.instructions,
-				...(typeof attemptID === "string" && attemptID !== "" ? { attemptID } : {}),
-			};
+			if (typeof attemptID !== "string" || attemptID === "") {
+				throw new Error("The Kilo CLI did not start a managed sign-in.");
+			}
+			return { url: data.url, instructions: data.instructions, attemptID };
 		},
 		async callback(signal, attemptID) {
-			if (attemptID === undefined) {
-				await client.provider.oauth.callback(
-					{ providerID: KILO_PROVIDER, method: DEVICE_METHOD, directory },
-					{ ...options, signal },
-				);
-				return;
-			}
-			// A managed attempt echoes its id in the callback body; the generated SDK body
-			// has no room for it, so this one request goes over the same loopback channel.
+			// The callback body carries the attempt id; the generated SDK body has no
+			// room for it, so this one request goes over the same loopback channel.
 			const response = await fetch(
 				endpoint(
 					`/provider/${KILO_PROVIDER}/oauth/callback?directory=${encodeURIComponent(directory)}`,
@@ -156,9 +140,6 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			const reason = managedReason(result.error);
 			if (typeof reason === "string") throw new ManagedSignOutFailed(reason);
 			throw result.error ?? new Error("Kilo did not sign out.");
-		},
-		async setOrganization(organizationId) {
-			await client.kilo.organization.set({ organizationId, directory }, options);
 		},
 		async dispose() {
 			await client.global.dispose();

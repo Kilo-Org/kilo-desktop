@@ -26,20 +26,14 @@ const ARCHIVE_COMMAND_PERMISSION: Readonly<Record<string, Record<string, Permiss
  * deep-merges it after the global, project and `KILO_CONFIG_DIR` configs, so
  * its values win over theirs.
  *
- * - Pins the embedder origin, so a project `.kilo/kilo.json` cannot repoint
- *   it. The chat/model-list origin is steered by `KILO_API_URL`, not pinned
- *   here: the CLI derives those paths from `provider.kilo.options.baseURL` in
- *   a way no single value serves correctly.
  * - Loads Desktop's managed plugins (see `managed-kilo-plugins.ts`).
  * - Makes archive commands ask (see `ARCHIVE_COMMAND_PERMISSION`).
  */
-export function kiloInlineConfigContent(pluginFiles: readonly string[], baseUrl: string): string {
+export function kiloInlineConfigContent(pluginFiles: readonly string[]): string {
 	const config: {
-		indexing: { kilo: { baseUrl: string } };
 		permission: typeof ARCHIVE_COMMAND_PERMISSION;
 		plugin?: string[];
 	} = {
-		indexing: { kilo: { baseUrl } },
 		permission: ARCHIVE_COMMAND_PERMISSION,
 	};
 	if (pluginFiles.length > 0) {

@@ -21,27 +21,21 @@ import {
 	type ServerConnection,
 	type TermsState,
 } from "../../contracts";
-import {
-	AccountService,
-	errorMessage,
-	INITIAL_ACCOUNT,
-	type KiloAccountClient,
-} from "./account-service";
+import { AccountService, INITIAL_ACCOUNT, type KiloAccountClient } from "./account-service";
 import { kernelAccountFor } from "./identity";
 import { accountHash, TermsRecord, type TermsStorage } from "./terms";
 
-export { KiloUnauthorizedError, type KiloAccountClient } from "./account-service";
+export {
+	KiloUnauthorizedError,
+	type KiloAccountClient,
+	type ManagedAuthStatus,
+} from "./account-service";
 export type { PersistedTerms, TermsStorage } from "./terms";
 
 export interface AccountOptions {
 	readonly createClient: (connection: ServerConnection) => KiloAccountClient;
 	/** Where this device's terms acceptance is kept. */
 	readonly termsStorage: TermsStorage;
-	/**
-	 * Acceptances saved before kilo.core, newest first (kilo.account's, then
-	 * origin's kilo-ui's): each returns the saved JSON, or null when there is none.
-	 */
-	readonly predecessorTerms?: readonly (() => string | null)[];
 	readonly now?: () => number;
 }
 
@@ -69,14 +63,6 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 			.catch(() => undefined);
 
 	const record = new TermsRecord(options.termsStorage, now);
-	// Before `termsAccepted` is first published, so the server gate and welcome step don't flash.
-	try {
-		record.adoptPredecessors(options.predecessorTerms ?? []);
-	} catch (error) {
-		sdk.logger.warn(
-			`Could not adopt the earlier terms acceptance; will try again next launch: ${errorMessage(error, "unknown error")}`,
-		);
-	}
 	const termsState = (): TermsState => {
 		const acceptedAt = record.acceptedAt(KILO_TERMS_VERSION);
 		return { version: KILO_TERMS_VERSION, accepted: acceptedAt !== null, acceptedAt };
@@ -155,7 +141,6 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 				cancelSignIn: () => service.cancelSignIn(),
 				signOut: () => service.signOut(),
 				refresh: () => service.refresh(),
-				setOrganization: ({ organizationId }) => service.setOrganization(organizationId),
 			},
 			start() {
 				// The server is provided by another kilo.core area, usually after this one,

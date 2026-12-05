@@ -5,37 +5,32 @@ import { ManagedRateLimited, ManagedSignOutFailed, SIGN_OUT_RETRY_MESSAGE } from
 /** The Kilo server answered a request with 401. */
 export class KiloUnauthorizedError extends Error {}
 
+/** The account status the CLI's managed (UTS) wire reports. */
+export interface ManagedAuthStatus {
+	readonly managed: ManagedAccountStatus;
+}
+
 /** The Kilo CLI's account API, reached through the running server. */
 export interface KiloAccountClient {
+	/** The account status the CLI's managed (UTS) wire reports. */
+	authStatus(): Promise<ManagedAuthStatus>;
 	/**
-	 * Whether credentials are stored, and whether they are a device sign-in
-	 * (OAuth); says nothing about whether Kilo still accepts them.
-	 */
-	authStatus(): Promise<{
-		readonly authenticated: boolean;
-		readonly oauth?: boolean | undefined;
-		/** The CLI sent a managed status field (even if its shape was not trusted). */
-		readonly managedWire?: boolean | undefined;
-		readonly managed?: ManagedAccountStatus | undefined;
-	}>;
-	/**
-	 * Rejects with `KiloUnauthorizedError` when the server answers 401: for a
-	 * sign-in, that Kilo refuses it; for credentials that are not a sign-in, always.
+	 * Rejects with `KiloUnauthorizedError` when the server answers 401: Kilo
+	 * refuses the stored sign-in.
 	 */
 	profile(): Promise<KiloProfile>;
 	/** Starts device sign-in; the server opens the browser itself. */
 	authorize(): Promise<{
 		readonly url: string;
 		readonly instructions?: string | undefined;
-		/** Present only for a managed (UTS) attempt the server can cancel by id. */
-		readonly attemptID?: string | undefined;
+		/** The managed attempt the server can cancel and complete by id. */
+		readonly attemptID: string;
 	}>;
 	/** Resolves once the person approves in the browser. */
-	callback(signal: AbortSignal, attemptID?: string): Promise<void>;
-	/** Cancels a managed attempt on the server; a legacy attempt has no id. */
+	callback(signal: AbortSignal, attemptID: string): Promise<void>;
+	/** Cancels the managed attempt on the server. */
 	cancel(attemptID: string): Promise<void>;
 	signOut(): Promise<void>;
-	setOrganization(organizationId: string | null): Promise<void>;
 	/** Reloads the CLI's instance so it picks up new credentials. */
 	dispose(): Promise<void>;
 }
@@ -50,9 +45,7 @@ export const INITIAL_ACCOUNT: AccountState = {
 	profileError: null,
 	signInExpired: false,
 	deviceSignIn: IDLE,
-	organizationError: null,
 	refreshing: false,
-	switchingOrganization: false,
 	signOutError: null,
 };
 
@@ -100,19 +93,18 @@ export interface AccountServiceOptions {
  * sign-in flow. Each flow gets an attempt number: cancelling, signing out or
  * losing the server bumps it, so a late approval from an abandoned flow never
  * lands. Signing out always ends signed out — the CLI may already have
- * dropped the credentials (a 401), which is the same outcome. A failed
- * organisation switch stays in `organizationError` until the next switch (or
- * until the server goes away). Once disposed it never publishes again: reads
- * still in flight finish into nothing, because their owner has deactivated.
+ * dropped the credentials (a 401), which is the same outcome. Once disposed
+ * it never publishes again: reads still in flight finish into nothing,
+ * because their owner has deactivated.
  *
- * `authStatus` only says credentials are stored, so a failed profile read is
- * checked further: only a 401 for a device sign-in means Kilo refuses the
- * credentials. The account then reads signed out with `signInExpired`, which
- * any read that finds it signed in, a sign-out or the credentials disappearing
- * clears; the credentials are kept, as the Kilo CLI and VS Code keep them. Any
- * other failure stays a `profileError` the person can retry. Mid-session the
- * profile is not read again, so a chat request Kilo refuses for the same reason
- * (`signInRefused`) marks a device sign-in expired the same way; API keys never are.
+ * `authStatus` reports the CLI's managed account state, so a failed profile
+ * read that Kilo answers with 401 means Kilo refuses the sign-in. The account
+ * then reads signed out with `signInExpired`, which any read that finds it
+ * signed in, a sign-out or the credentials disappearing clears; the
+ * credentials are kept, as the Kilo CLI and VS Code keep them. Any other
+ * failure stays a `profileError` the person can retry. Mid-session the profile
+ * is not read again, so a chat request Kilo refuses for the same reason
+ * (`signInRefused`) marks the sign-in expired the same way.
  */
 export class AccountService {
 	readonly #options: AccountServiceOptions;
@@ -124,8 +116,6 @@ export class AccountService {
 	/** The server-side attempt a managed authorize returned, so cancel can end it there. */
 	#attemptID: string | undefined;
 	#signingIn: Promise<{ signedIn: boolean }> | undefined;
-	/** The stored credentials are a device sign-in, as of the last read; API keys never expire here. */
-	#oauth = false;
 
 	constructor(options: AccountServiceOptions) {
 		this.#options = options;
@@ -143,10 +133,7 @@ export class AccountService {
 			// A read already in flight must not publish an account after the server went away.
 			this.#reads += 1;
 		}
-		this.#set({
-			connection,
-			...(connection === "connected" ? {} : { organizationError: null }),
-		});
+		this.#set({ connection });
 		if (connection === "connected") void this.refresh();
 	}
 
@@ -166,7 +153,7 @@ export class AccountService {
 	 * accepts it. Signing in again replaces the sign-in (and reloads the server).
 	 */
 	signInRefused(): void {
-		if (this.#state.signedIn !== true || !this.#oauth || this.#signInInProgress()) return;
+		if (this.#state.signedIn !== true || this.#signInInProgress()) return;
 		this.#markExpired();
 	}
 
@@ -205,7 +192,7 @@ export class AccountService {
 				this.#set({ signOutError: SIGN_OUT_RETRY_MESSAGE });
 				return;
 			}
-			// Legacy sign-out errors keep the old outcome: the next read is the authority.
+			// Any other sign-out failure: the next read is the authority.
 		}
 		this.#options.onSignedOut();
 		await client.dispose().catch(() => undefined);
@@ -216,30 +203,9 @@ export class AccountService {
 			profile: null,
 			profileError: null,
 			signInExpired: false,
-			organizationError: null,
 			signOutError: null,
 		});
 		await this.#read(client);
-	}
-
-	async setOrganization(organizationId: string | null): Promise<void> {
-		const client = this.#options.client();
-		if (!client) return;
-		this.#set({ switchingOrganization: true, organizationError: null });
-		try {
-			await client.setOrganization(organizationId);
-			await client.dispose().catch(() => undefined);
-		} catch (error) {
-			this.#set({
-				organizationError: {
-					message: errorMessage(error, "Could not switch organization"),
-					organizationId,
-				},
-			});
-		} finally {
-			await this.#read(client).catch(() => undefined);
-			this.#set({ switchingOrganization: false });
-		}
 	}
 
 	async #runSignIn(): Promise<{ signedIn: boolean }> {
@@ -256,7 +222,7 @@ export class AccountService {
 			if (!current()) {
 				// Cancel while authorize was in flight: drop the late response without showing it,
 				// and end the exact server attempt it names.
-				if (attemptID !== undefined) void client.cancel(attemptID).catch(() => undefined);
+				void client.cancel(attemptID).catch(() => undefined);
 				return { signedIn: false };
 			}
 			this.#attemptID = attemptID;
@@ -309,27 +275,25 @@ export class AccountService {
 
 	async #read(client: KiloAccountClient): Promise<void> {
 		const read = ++this.#reads;
-		let status: Awaited<ReturnType<KiloAccountClient["authStatus"]>>;
+		let status: ManagedAuthStatus;
 		try {
 			status = await client.authStatus();
 		} catch {
 			if (read !== this.#reads) return;
-			this.#oauth = false;
 			// Unknown read errors keep any existing retry notice instead of clearing it.
 			this.#set({ signedIn: false, profile: null, profileError: null });
 			return;
 		}
 		if (read !== this.#reads) return;
-		this.#oauth = status.authenticated === true && status.oauth === true;
 		const managed = status.managed;
-		const pending = managed?.state === "failed" && managed.reason === "revocation_pending";
+		const pending = managed.state === "failed" && managed.reason === "revocation_pending";
 		// Clear the retry notice only on a confirmed outcome; a durable fence survives restarts.
 		const signOutError = pending
 			? SIGN_OUT_RETRY_MESSAGE
-			: status.authenticated || status.managedWire !== true || managed?.state === "signed_out"
+			: managed.state === "signed_in" || managed.state === "signed_out"
 				? null
 				: (this.#state.signOutError ?? null);
-		if (!status.authenticated) {
+		if (managed.state !== "signed_in") {
 			// No credentials (signed out here or in another Kilo app): nothing is left to call expired.
 			this.#set({
 				signedIn: false,
@@ -345,10 +309,9 @@ export class AccountService {
 			profile = await client.profile();
 		} catch (error) {
 			if (read !== this.#reads) return;
-			// Only a 401 for a device sign-in says Kilo refuses it; any other failure is passing.
+			// A 401 says Kilo no longer accepts the sign-in; any other failure is passing.
 			// Not while a sign-in is storing new credentials, which are about to replace these.
-			const refused = error instanceof KiloUnauthorizedError && this.#oauth;
-			if (refused && !this.#signInInProgress()) {
+			if (error instanceof KiloUnauthorizedError && !this.#signInInProgress()) {
 				this.#markExpired({ signOutError });
 				return;
 			}

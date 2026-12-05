@@ -114,8 +114,8 @@ describe("Kilo account panel", () => {
 			.toHaveTextContent("Too many sign-in attempts. Try again in 42 seconds.");
 	});
 
-	it("shows the signed-in account's balance, organization and Kilo Pass", async () => {
-		const { methods, openExternal } = await openAccountPanel({ account: SIGNED_IN });
+	it("shows the signed-in account's balance and Kilo Pass", async () => {
+		const { openExternal } = await openAccountPanel({ account: SIGNED_IN });
 
 		await expect
 			.element(page.getByTestId("account-kilo-email"))
@@ -128,15 +128,6 @@ describe("Kilo account panel", () => {
 		await vi.waitFor(() =>
 			expect(openExternal).toHaveBeenCalledWith(
 				{ url: "https://app.kilo.ai/credits" },
-				expect.anything(),
-			),
-		);
-
-		await page.getByTestId("kilo-account-org").click();
-		await page.getByRole("option", { name: /Analytical Engines/ }).click();
-		await vi.waitFor(() =>
-			expect(methods.setOrganization).toHaveBeenCalledWith(
-				{ organizationId: "org-1" },
 				expect.anything(),
 			),
 		);
@@ -226,43 +217,6 @@ describe("Kilo account panel", () => {
 		await vi.waitFor(() => expect(methods.refresh).toHaveBeenCalled());
 		await page.getByTestId("account-kilo-sign-out").click();
 		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
-	});
-
-	it("keeps the signed-in view when an organization switch fails, until dismissed", async () => {
-		const { methods, setAccount } = await openAccountPanel({
-			account: {
-				...SIGNED_IN,
-				organizationError: { message: "Not a member.", organizationId: "org-1" },
-			},
-		});
-
-		await expect.element(page.getByText("Not a member.")).toBeVisible();
-		await expect.element(page.getByTestId("kilo-account-balance")).toBeInTheDocument();
-		await page.getByTestId("kilo-account-org-retry").click();
-		await vi.waitFor(() =>
-			expect(methods.setOrganization).toHaveBeenCalledWith(
-				{ organizationId: "org-1" },
-				expect.anything(),
-			),
-		);
-
-		await page.getByTestId("kilo-account-org-dismiss").click();
-		await expect.element(page.getByTestId("kilo-account-org-error")).not.toBeInTheDocument();
-		// Other account updates keep it hidden; the next switch's failure shows again.
-		setAccount({
-			...SIGNED_IN,
-			refreshing: true,
-			organizationError: { message: "Not a member.", organizationId: "org-1" },
-		});
-		await expect.element(page.getByTestId("kilo-account-refresh")).toBeDisabled();
-		await expect.element(page.getByTestId("kilo-account-org-error")).not.toBeInTheDocument();
-		setAccount({ ...SIGNED_IN, switchingOrganization: true });
-		await expect.element(page.getByTestId("kilo-account-org")).toBeDisabled();
-		setAccount({
-			...SIGNED_IN,
-			organizationError: { message: "Not a member.", organizationId: "org-1" },
-		});
-		await expect.element(page.getByTestId("kilo-account-org-error")).toBeVisible();
 	});
 
 	it("offers Kilo Pass to a personal account without one", async () => {

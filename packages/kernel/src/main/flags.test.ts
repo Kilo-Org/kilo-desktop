@@ -242,6 +242,24 @@ describe("kernel/flags", () => {
 		expect(observed).toEqual(["linked:activate", "identify:none:linked-1"]);
 		releaseIdentify();
 	});
+
+	it("waits for environmentReady before identifying so shell proxy env vars are loaded first", async () => {
+		let releaseEnv!: () => void;
+		const environmentReady = new Promise<void>((resolve) => {
+			releaseEnv = resolve;
+		});
+		const remote = fakeSource();
+		const kernel = createMainKernel({
+			registrations: [sourcePlugin(remote.source)],
+			host: createTestHost(),
+		});
+		await kernel.start({ environmentReady });
+
+		expect(remote.identities).toHaveLength(0);
+
+		releaseEnv();
+		await vi.waitFor(() => expect(remote.identities).toHaveLength(1));
+	});
 });
 
 describe("disposing the flag source", () => {
@@ -308,11 +326,12 @@ describe("disposing the flag source", () => {
 		expect(error).toHaveBeenCalledWith(expect.stringContaining("flag source"), expect.anything());
 	});
 
-	it("disposes the previous winner and identifies the new one when the flag source changes", async () => {
+	it("keeps a shadowed winner alive for fallback and disposes all bound sources once at quit", async () => {
 		const first = fakeSource({ board: false });
 		const firstDispose = vi.fn();
 		const second = fakeSource({ board: true });
 		const secondDispose = vi.fn();
+		let unbindSecond!: () => void;
 
 		const kernel = createMainKernel({
 			registrations: [
@@ -328,11 +347,12 @@ describe("disposing the flag source", () => {
 						},
 					},
 					entry: {
-						activate: (sdk) =>
-							void sdk.extensions.implement(KernelFlagSource, "alt", {
+						activate: (sdk) => {
+							unbindSecond = sdk.extensions.implement(KernelFlagSource, "alt", {
 								...second.source,
 								dispose: secondDispose,
-							}),
+							});
+						},
 					},
 				}),
 			],
@@ -344,10 +364,18 @@ describe("disposing the flag source", () => {
 		kernel.sdkFor("acme.board").context.set("swap", true);
 		await kernel.flush();
 
-		expect(firstDispose).toHaveBeenCalledOnce();
+		expect(firstDispose).not.toHaveBeenCalled();
 		expect(second.identities).toHaveLength(1);
 		expect(kernel.kernelSdk.domainObjects.get(KernelFlags)!.lookup("board")).toMatchObject({
 			value: true,
+		});
+
+		// Unbinding the shadowing winner disposes it and falls back to the still-alive first source.
+		unbindSecond();
+		expect(secondDispose).toHaveBeenCalledOnce();
+		expect(first.identities).toHaveLength(2);
+		expect(kernel.kernelSdk.domainObjects.get(KernelFlags)!.lookup("board")).toMatchObject({
+			value: false,
 		});
 
 		await kernel.stop();

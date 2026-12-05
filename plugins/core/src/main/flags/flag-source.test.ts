@@ -64,4 +64,34 @@ describe("LaunchDarklyFlagSource", () => {
 		expect(ld.dispose).toHaveBeenCalledOnce();
 		expect(ld.identify).toHaveBeenCalledOnce();
 	});
+
+	it("does not mark answered when a superseded identify settles before the latest one", async () => {
+		const resolvers: Array<() => void> = [];
+		const ld = provider({ beta: true });
+		ld.identify.mockImplementation(
+			() =>
+				new Promise<void>((resolve) => {
+					resolvers.push(resolve);
+				}),
+		);
+		const source = new LaunchDarklyFlagSource({ provider: ld, logger: silent });
+		const listener = vi.fn();
+		source.subscribe(listener);
+
+		const first = source.identify({ primary: null, linked: [] });
+		const second = source.identify({
+			primary: { id: "u1", source: "kilo.core/kilo-account", attributes: {} },
+			linked: [],
+		});
+
+		resolvers[0]!();
+		await first;
+		expect(source.values()).toBeNull();
+		expect(listener).not.toHaveBeenCalled();
+
+		resolvers[1]!();
+		await second;
+		expect(source.values()).toEqual({ beta: true });
+		expect(listener).toHaveBeenCalledOnce();
+	});
 });

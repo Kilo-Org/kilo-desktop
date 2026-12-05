@@ -36,9 +36,9 @@ export interface FlagSource {
 	 */
 	identify(identity: IdentityState): void | Promise<void>;
 	/**
-	 * Called when this source stops being the active winner, or once at quit
-	 * after background services stop (bounded by the kernel's overall stop
-	 * cap): close connections and release resources.
+	 * Called when this source is unbound, or once at quit after background
+	 * services stop (bounded by the kernel's overall stop cap): close
+	 * connections and release resources.
 	 */
 	dispose?(): void | Promise<void>;
 }

@@ -226,8 +226,8 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 		commands,
 		async start(startOptions) {
 			await core.activate();
-			flags.start();
 			if (!startOptions?.environmentReady) {
+				flags.start();
 				services.markActivated();
 				return;
 			}
@@ -235,7 +235,10 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 				() => undefined,
 				() => undefined,
 			);
-			void environmentReady.then(() => services.markActivated());
+			void environmentReady.then(() => {
+				flags.start();
+				services.markActivated();
+			});
 		},
 		async windowShown() {
 			setPhase("started");

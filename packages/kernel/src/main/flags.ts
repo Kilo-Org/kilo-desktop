@@ -28,9 +28,10 @@ interface Declaration {
  * flags are ignored. The `flag-source` winner is followed like any exclusive
  * contribution: the kernel subscribes while it is bound, calls `identify`
  * with `kernel/identity` once initial plugin activation finishes (`start`),
- * then again whenever the identity or winning source changes, and disposes a
- * replaced or quitting source (`dispose`). Without a source, flags are `ready`
- * at once with their defaults; with one, `ready` waits for its first values.
+ * then again whenever the identity or winning source changes, and disposes
+ * unbound sources as well as any remaining bound sources at quit (`dispose`).
+ * Without a source, flags are `ready` at once with their defaults; with one,
+ * `ready` waits for its first values.
  */
 export function provideFlags(
 	core: Kernel,
@@ -41,6 +42,7 @@ export function provideFlags(
 
 	let source: FlagSource | undefined;
 	let stopSource: (() => void) | undefined;
+	const boundSources = new Set<FlagSource>();
 	let started = false;
 	let disposed = false;
 
@@ -125,13 +127,21 @@ export function provideFlags(
 
 	const follow = () => {
 		if (disposed) return;
+		const currentBound = new Set<FlagSource>();
+		for (const contribution of core.extensions.all(KernelFlagSource)) {
+			if (contribution.implementation) currentBound.add(contribution.implementation);
+		}
+		for (const candidate of currentBound) boundSources.add(candidate);
+		for (const candidate of [...boundSources]) {
+			if (currentBound.has(candidate)) continue;
+			boundSources.delete(candidate);
+			void disposeSource(candidate);
+		}
 		const winner = core.extensions.exclusive(KernelFlagSource).winner?.implementation;
 		if (winner === source) return;
-		const previous = source;
 		stopSource?.();
 		stopSource = undefined;
 		source = winner;
-		if (previous) void disposeSource(previous);
 		if (source) {
 			stopSource = safely(() => source!.subscribe(publish), undefined);
 			identify();
@@ -152,11 +162,12 @@ export function provideFlags(
 		async dispose() {
 			if (disposed) return;
 			disposed = true;
-			const active = source;
+			const remaining = [...boundSources];
+			boundSources.clear();
 			stopSource?.();
 			stopSource = undefined;
 			source = undefined;
-			await disposeSource(active);
+			await Promise.all(remaining.map(disposeSource));
 		},
 	};
 }

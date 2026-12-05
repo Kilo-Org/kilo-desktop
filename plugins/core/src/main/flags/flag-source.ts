@@ -18,6 +18,7 @@ export class LaunchDarklyFlagSource implements FlagSource {
 	readonly #logger: KernelLogger;
 	readonly #listeners = new Set<() => void>();
 	#identified: string | undefined;
+	#identifySeq = 0;
 	#answered = false;
 	#disposed = false;
 
@@ -55,12 +56,13 @@ export class LaunchDarklyFlagSource implements FlagSource {
 		const key = JSON.stringify(context);
 		if (key === this.#identified) return;
 		this.#identified = key;
+		const seq = ++this.#identifySeq;
 		try {
 			await this.#provider.identify(context);
 		} catch (cause) {
 			this.#logger.error("Feature-flag identification failed", cause);
 		}
-		if (!this.#answered && !this.#disposed) {
+		if (seq === this.#identifySeq && !this.#answered && !this.#disposed) {
 			this.#answered = true;
 			this.#notify();
 		}

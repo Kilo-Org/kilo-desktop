@@ -14,7 +14,7 @@ export interface FlagsOptions {
  * The flags area: LaunchDarkly as the kernel's flag source (`launchdarkly`).
  * The kernel owns flag declarations, values, overrides and `kernel/flag:*`
  * context keys; it identifies the active source once plugins finish
- * activating and disposes it when replaced or on quit.
+ * activating and disposes it when unbound or on quit.
  */
 export function activateFlags(sdk: PluginSdk, options: FlagsOptions): void {
 	const source = new LaunchDarklyFlagSource({

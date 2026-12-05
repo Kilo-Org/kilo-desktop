@@ -287,7 +287,7 @@ export const SessionRow: FC<SessionRowProps> = ({
 					onPointerEnter={isActive ? undefined : () => onIntendToOpen(session.id)}
 					onPointerLeave={onCancelIntentToOpen}
 					className={cn(
-						"group/sidebar-row @container/session-row relative flex h-7 w-full min-w-0 items-center rounded-md transition-colors",
+						"group/sidebar-row @container/session-row relative flex h-7 w-full min-w-0 items-center rounded-md",
 						isSelected
 							? "bg-state-selected-strong text-sidebar-foreground"
 							: isActive
@@ -383,8 +383,11 @@ export const SessionRow: FC<SessionRowProps> = ({
 		model.agents.length > 0 &&
 		model.agents.every((agent) => agent.state === "idle");
 
-	const fallbackTile = model && !model.canUnfold ? fallbackTileForRowState(rowState) : null;
-	const hasFoldedActivityStrip = Boolean(model && (model.canUnfold || fallbackTile !== null));
+	const hasActivityContent = Boolean(
+		model && (model.activityTiles.length > 0 || model.foldedSummary.length > 0),
+	);
+	const fallbackTile = model && !hasActivityContent ? fallbackTileForRowState(rowState) : null;
+	const hasFoldedActivityStrip = Boolean(model && (hasActivityContent || fallbackTile !== null));
 	const effectiveUnfolded = Boolean(isUnfolded && model?.canUnfold);
 	const activePaneId = isActive ? (workSessionPanes?.activePaneId ?? null) : null;
 
@@ -510,7 +513,7 @@ export const SessionRow: FC<SessionRowProps> = ({
 				onPointerEnter={isActive ? undefined : () => onIntendToOpen(session.id)}
 				onPointerLeave={onCancelIntentToOpen}
 				className={cn(
-					"group/sidebar-row @container/session-row relative flex w-full min-w-0 flex-col rounded-md transition-colors",
+					"group/sidebar-row @container/session-row relative flex w-full min-w-0 flex-col rounded-md",
 					workspaceIndented && "ml-6 w-[calc(100%-1.5rem)]",
 					"gap-1 px-2 py-2",
 					isSelected
@@ -675,7 +678,7 @@ const UnfoldedSessionBody: FC<{
 	onOpenSession,
 	onOpenPane,
 }) => {
-	const showTabsHeading = model.agents.length > 0 && model.tabs.length > 0;
+	const showTabsDivider = model.agents.length > 0 && model.tabs.length > 0;
 	const visibleTabs = tabsExpanded ? model.tabs : model.tabs.slice(0, MAX_VISIBLE_TABS);
 	const hiddenTabCount = model.tabs.length - visibleTabs.length;
 	const hiddenTileKeys = hiddenStackKeys(model.activityTiles);
@@ -703,7 +706,7 @@ const UnfoldedSessionBody: FC<{
 					onFold(event.currentTarget);
 				}}
 				className={cn(
-					"focus-visible:ring-sidebar-ring text-muted-foreground/75 hover:bg-state-hover hover:text-foreground flex h-6 w-full items-center gap-1 rounded-sm px-1 text-xs leading-4 font-medium transition-colors outline-none focus-visible:ring-2",
+					"focus-visible:ring-sidebar-ring text-muted-foreground/75 hover:bg-state-hover hover:text-foreground flex h-6 w-full items-center gap-1 rounded-sm px-1 text-xs leading-4 font-medium outline-none focus-visible:ring-2",
 				)}
 				{...reveal(0)}
 			>
@@ -731,25 +734,16 @@ const UnfoldedSessionBody: FC<{
 				<div
 					className={cn(
 						"flex min-w-0 flex-col gap-0.5",
-						showTabsHeading ? "border-border-subtle/60 mt-1 border-t pt-1.5" : "pt-0.5",
+						showTabsDivider ? "border-border-subtle/60 mt-1 border-t pt-1" : "pt-0.5",
 					)}
 				>
-					{showTabsHeading ? (
-						<div
-							className="text-muted-foreground/70 text-2xs flex items-center justify-between px-1 pb-0.5 leading-4 font-medium tracking-[0.02em]"
-							{...reveal(tabsRevealIndex)}
-						>
-							<span>Tabs</span>
-							<span className="tabular-nums">{model.tabs.length}</span>
-						</div>
-					) : null}
 					{visibleTabs.map((tab, index) => (
 						<UnfoldedTabRow
 							key={tab.pane.id}
 							session={session}
 							tab={tab}
 							hiddenInStack={hiddenTileKeys.has(tabTileKey(tab.pane))}
-							revealIndex={tabsRevealIndex + index + 1}
+							revealIndex={tabsRevealIndex + index}
 							isActivePane={tab.pane.id === activePaneId}
 							kinds={kinds}
 							onClick={() => onOpenPane(tab.pane.id)}
@@ -763,7 +757,7 @@ const UnfoldedSessionBody: FC<{
 								event.stopPropagation();
 								onToggleTabsExpanded();
 							}}
-							className="focus-visible:ring-sidebar-ring text-muted-foreground/75 hover:bg-state-hover hover:text-foreground flex h-6 items-center gap-1 rounded-sm pr-1 pl-7.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2"
+							className="focus-visible:ring-sidebar-ring text-muted-foreground/75 hover:bg-state-hover hover:text-foreground flex h-6 items-center gap-1 rounded-sm pr-1 pl-7.5 text-xs font-medium outline-none focus-visible:ring-2"
 						>
 							<span>
 								{hiddenTabCount} more {hiddenTabCount === 1 ? "tab" : "tabs"}
@@ -778,7 +772,7 @@ const UnfoldedSessionBody: FC<{
 								event.stopPropagation();
 								onToggleTabsExpanded();
 							}}
-							className="focus-visible:ring-sidebar-ring text-muted-foreground/75 hover:bg-state-hover hover:text-foreground flex h-6 items-center gap-1 rounded-sm pr-1 pl-7.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2"
+							className="focus-visible:ring-sidebar-ring text-muted-foreground/75 hover:bg-state-hover hover:text-foreground flex h-6 items-center gap-1 rounded-sm pr-1 pl-7.5 text-xs font-medium outline-none focus-visible:ring-2"
 						>
 							<span>Show fewer tabs</span>
 							<ChevronDownIcon aria-hidden className="size-3 shrink-0 rotate-180" />
@@ -848,7 +842,7 @@ const UnfoldedAgentRow: FC<{
 			<div
 				data-qa-id="session-list-agent-row"
 				className={cn(
-					"flex min-w-0 flex-col rounded-sm px-1 py-1 transition-colors",
+					"flex min-w-0 flex-col rounded-sm px-1 py-1",
 					isActivePane ? "bg-state-selected-strong" : "hover:bg-state-hover",
 				)}
 			>
@@ -951,7 +945,7 @@ const UnfoldedAgentRow: FC<{
 								if (subagent.paneId) onOpenPane(subagent.paneId);
 								else activateAgent();
 							}}
-							className="focus-visible:ring-sidebar-ring hover:bg-state-hover flex h-6 w-full min-w-0 items-center gap-1.5 rounded-sm px-1 text-left transition-colors outline-none focus-visible:ring-2"
+							className="focus-visible:ring-sidebar-ring hover:bg-state-hover flex h-6 w-full min-w-0 items-center gap-1.5 rounded-sm px-1 text-left outline-none focus-visible:ring-2"
 						>
 							<SwarmFaceAvatar subagentId={subagent.id} state={subagent.state} />
 							<span
@@ -1008,7 +1002,7 @@ const UnfoldedTabRow: FC<{
 				onClick();
 			}}
 			className={cn(
-				"focus-visible:ring-sidebar-ring flex h-7 w-full min-w-0 items-center gap-2 rounded-sm px-1 text-left transition-colors outline-none focus-visible:ring-2",
+				"focus-visible:ring-sidebar-ring flex h-7 w-full min-w-0 items-center gap-2 rounded-sm px-1 text-left outline-none focus-visible:ring-2",
 				isActivePane ? "bg-state-selected-strong" : "hover:bg-state-hover",
 			)}
 		>

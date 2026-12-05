@@ -105,7 +105,7 @@ describe("buildSessionRowModel", () => {
 			lastVisitedAt: 0,
 		});
 
-		expect(model.canUnfold).toBe(true);
+		expect(model.canUnfold).toBe(false);
 		expect(model.activityTiles.map((tile) => tile.kind)).toEqual(["permission"]);
 		expect(model.foldedSummary).toEqual([
 			{ text: "Needs permission · bash: stripe keys", tone: "warning" },
@@ -276,5 +276,142 @@ describe("buildSessionRowModel", () => {
 			["webhook-tests", "working", "Reading invoice.test.ts"],
 			["migration-check", "done", "38 passed"],
 		]);
+	});
+
+	it("keeps read idle agents single-line even when lastSummary is set, while preserving lastSummary for unread", () => {
+		const chats = {
+			c1: chat("c1", {
+				title: "Completed without summary",
+				activity: {
+					status: "idle",
+					completedAt: 1_500,
+					pendingPermissionIds: [],
+					pendingQuestionIds: [],
+				},
+			}),
+			c2: chat("c2", {
+				title: "Completed with summary",
+				activity: {
+					status: "idle",
+					completedAt: 1_500,
+					lastSummary: "Updated OpenAPI spec",
+					pendingPermissionIds: [],
+					pendingQuestionIds: [],
+				},
+			}),
+			c3: chat("c3", {
+				title: "Unread with summary",
+				activity: {
+					status: "idle",
+					completedAt: 2_500,
+					lastSummary: "All 38 tests passed",
+					pendingPermissionIds: [],
+					pendingQuestionIds: [],
+				},
+			}),
+		};
+
+		const model = buildSessionRowModel({
+			session: session({ chatIds: ["c1", "c2", "c3"] }),
+			workSessionPanes: undefined,
+			chats,
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 2_000,
+		});
+
+		expect(model.agents.map((a) => [a.id, a.state, a.isDone, a.subtitle])).toEqual([
+			["c1", "idle", true, null],
+			["c2", "idle", true, null],
+			["c3", "unread", false, "All 38 tests passed"],
+		]);
+	});
+
+	it("unifies idle summaries around Ready and gates unfold on extra content", () => {
+		const chats = {
+			c1: chat("c1", { title: "Greeting and light chat" }),
+			c2: chat("c2", { title: "Custom agent name" }),
+		};
+
+		const plain = buildSessionRowModel({
+			session: session({ title: "Greeting and light chat", chatIds: ["c1"] }),
+			workSessionPanes: undefined,
+			chats: { c1: chats.c1 },
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 2_000,
+		});
+		expect(plain.foldedSummary).toEqual([{ text: "Ready", tone: "faint" }]);
+		expect(plain.canUnfold).toBe(false);
+
+		const renamed = buildSessionRowModel({
+			session: session({ title: "Greeting and light chat", chatIds: ["c2"] }),
+			workSessionPanes: undefined,
+			chats: { c2: chats.c2 },
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 2_000,
+		});
+		expect(renamed.foldedSummary).toEqual([{ text: "Custom agent name", tone: "faint" }]);
+		expect(renamed.canUnfold).toBe(false);
+
+		const withTabs = buildSessionRowModel({
+			session: session({ title: "Greeting and light chat", chatIds: ["c1"] }),
+			workSessionPanes: sessionPanes(
+				[
+					pane("p-agent", "kilo.chat/agent", {
+						title: "Greeting and light chat",
+						object: { type: "kilo.core/chat", id: "c1" },
+					}),
+					pane("p-f1", "kilo.files/file", { title: "index.ts" }),
+					pane("p-f2", "kilo.files/file", { title: "app.ts" }),
+				],
+				"p-agent",
+			),
+			chats,
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 2_000,
+		});
+		expect(withTabs.foldedSummary).toEqual([{ text: "Ready · 2 tabs", tone: "faint" }]);
+		expect(withTabs.canUnfold).toBe(true);
+
+		const multiIdle = buildSessionRowModel({
+			session: session({ title: "Multi idle", chatIds: ["c1", "c2"] }),
+			workSessionPanes: undefined,
+			chats,
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 2_000,
+		});
+		expect(multiIdle.foldedSummary).toEqual([{ text: "2 agents · Ready", tone: "faint" }]);
+		expect(multiIdle.canUnfold).toBe(true);
+
+		const withRunningTerminal = buildSessionRowModel({
+			session: session({ title: "Greeting and light chat", chatIds: ["c1"] }),
+			workSessionPanes: sessionPanes(
+				[
+					pane("p-agent", "kilo.chat/agent", {
+						title: "Greeting and light chat",
+						object: { type: "kilo.core/chat", id: "c1" },
+					}),
+					pane("p-term", "kilo.terminal/terminal", {
+						title: "pnpm dev",
+						status: "busy",
+						metadata: { runningSince: "1000" },
+					}),
+					pane("p-term-idle", "kilo.terminal/terminal", {
+						title: "zsh",
+					}),
+				],
+				"p-agent",
+			),
+			chats,
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 2_000,
+		});
+		expect(withRunningTerminal.activityTiles.map((tile) => tile.kind)).toEqual([
+			"terminal-running",
+			"idle",
+		]);
+		expect(withRunningTerminal.foldedSummary).toEqual([
+			{ text: "1 terminal running · pnpm dev", tone: "muted" },
+		]);
+		expect(withRunningTerminal.canUnfold).toBe(true);
 	});
 });

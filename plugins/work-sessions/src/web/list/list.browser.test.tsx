@@ -935,7 +935,7 @@ describe("unfolded session rows", () => {
 			title: "refund.test.ts",
 		});
 
-		// Unfold s1: shows both agents, auto-expanded subagent asking a question, Tabs header + 3 capped tabs + 1 more tab
+		// Unfold s1: shows both agents, auto-expanded subagent asking a question, and 3 capped tabs + 1 more tab
 		await row("Migrate invoices to v2").getByTestId("session-list-item-unfold").click();
 		await expect.element(row("Migrate invoices to v2").getByText("Show less")).toBeVisible();
 		// The folded stack's tiles slide into the agent rows.
@@ -949,7 +949,6 @@ describe("unfolded session rows", () => {
 		await expect
 			.element(row("Migrate invoices to v2").getByText("Regenerate EU VAT snapshots?"))
 			.toBeVisible();
-		await expect.element(row("Migrate invoices to v2").getByText("Tabs")).toBeVisible();
 		await expect.element(row("Migrate invoices to v2").getByText("pnpm dev")).toBeVisible();
 		await expect
 			.element(row("Migrate invoices to v2").getByText("client.ts"))
@@ -961,11 +960,8 @@ describe("unfolded session rows", () => {
 		await row("Migrate invoices to v2").getByText("client.ts").click();
 		await vi.waitFor(() => expect(panes.getState().byWorkSession.s1?.activePaneId).toBe(pf3.id));
 
-		// Unfold s2 (0 agents): drops the "Tabs" heading
+		// Unfold s2 (0 agents): shows tabs directly
 		await row("Review refund flow QA").getByTestId("session-list-item-unfold").click();
 		await expect.element(row("Review refund flow QA").getByText("refund.test.ts")).toBeVisible();
-		await expect
-			.element(row("Review refund flow QA").getByText("Tabs", { exact: true }))
-			.not.toBeInTheDocument();
 	});
 });

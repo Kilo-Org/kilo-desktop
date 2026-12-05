@@ -210,7 +210,7 @@ function buildAgentItem({
 
 	let state: AgentVisualState = "idle";
 	let tileKind: ActivityTileKind = "idle";
-	let subtitle: string | null = activity?.lastSummary ?? null;
+	let subtitle: string | null = null;
 	let subtitleTone: SessionAgentItem["subtitleTone"] = "faint";
 
 	if (hasPermission) {
@@ -248,11 +248,6 @@ function buildAgentItem({
 		tileKind = "unread";
 		subtitle = activity?.lastSummary ?? "Finished";
 		subtitleTone = "muted";
-	} else if (activity?.completedAt !== undefined || activity?.lastSummary) {
-		state = "idle";
-		tileKind = "idle";
-		subtitle = activity?.lastSummary ?? "Done";
-		subtitleTone = "faint";
 	}
 
 	const rawTitle = chat?.title?.trim() || pane?.title?.trim() || DEFAULT_WORK_SESSION_TITLE;
@@ -281,6 +276,7 @@ function buildAgentItem({
 function buildFoldedSummary(
 	agents: readonly SessionAgentItem[],
 	tabs: readonly SessionTabItem[],
+	sessionTitle: string,
 ): FoldedSummarySegment[] {
 	const runningTerminals = tabs.filter((tab) => tab.isRunning && tab.isTerminal);
 	const totalSubagents = agents.reduce((sum, agent) => sum + agent.subagents.length, 0);
@@ -338,7 +334,34 @@ function buildFoldedSummary(
 			}
 			return segments;
 		}
-		return [{ text: only.title, tone: "faint" }];
+		if (runningTerminals.length > 0) {
+			const first = runningTerminals[0]!;
+			const countLabel =
+				runningTerminals.length === 1
+					? "1 terminal running"
+					: `${runningTerminals.length} terminals running`;
+			return [
+				{
+					text: first.pane.title ? `${countLabel} · ${first.pane.title}` : countLabel,
+					tone: "muted",
+				},
+			];
+		}
+		if (totalSubagents > 0 || tabs.length > 0) {
+			const parts = ["Ready"];
+			if (totalSubagents > 0) {
+				parts.push(`${totalSubagents} ${totalSubagents === 1 ? "subagent" : "subagents"}`);
+			}
+			if (tabs.length > 0) {
+				parts.push(`${tabs.length} ${tabs.length === 1 ? "tab" : "tabs"}`);
+			}
+			return [{ text: parts.join(" · "), tone: "faint" }];
+		}
+		const trimmedAgentTitle = only.title.trim();
+		if (trimmedAgentTitle && trimmedAgentTitle !== sessionTitle.trim()) {
+			return [{ text: trimmedAgentTitle, tone: "faint" }];
+		}
+		return [{ text: "Ready", tone: "faint" }];
 	}
 
 	// Multi-agent folded summary
@@ -398,7 +421,30 @@ function buildFoldedSummary(
 		return segments;
 	}
 
-	return [{ text: `${agents.length} agents · All done`, tone: "faint" }];
+	if (runningTerminals.length > 0) {
+		const first = runningTerminals[0]!;
+		const countLabel =
+			runningTerminals.length === 1
+				? "1 terminal running"
+				: `${runningTerminals.length} terminals running`;
+		return [
+			{
+				text: first.pane.title ? `${countLabel} · ${first.pane.title}` : countLabel,
+				tone: "muted",
+			},
+		];
+	}
+
+	if (tabs.length > 0) {
+		return [
+			{
+				text: `${agents.length} agents · ${tabs.length} ${tabs.length === 1 ? "tab" : "tabs"}`,
+				tone: "faint",
+			},
+		];
+	}
+
+	return [{ text: `${agents.length} agents · Ready`, tone: "faint" }];
 }
 
 /**
@@ -474,24 +520,25 @@ export function buildSessionRowModel({
 		})
 		.toSorted((left, right) => Number(right.isRunning) - Number(left.isRunning));
 
-	const rawTiles: ActivityTileItem[] =
-		agents.length > 0
-			? agents.map((agent) => ({ key: agentTileKey(agent), kind: agent.tileKind }))
-			: tabs
-					.filter((tab) => tab.isRunning && tab.isTerminal)
-					.map((tab) => ({ key: tabTileKey(tab.pane), kind: "terminal-running" as const }));
+	const rawTiles: ActivityTileItem[] = [
+		...agents.map((agent) => ({ key: agentTileKey(agent), kind: agent.tileKind })),
+		...tabs
+			.filter((tab) => tab.isRunning && tab.isTerminal)
+			.map((tab) => ({ key: tabTileKey(tab.pane), kind: "terminal-running" as const })),
+	];
 
 	const activityTiles = rawTiles.toSorted(
 		(left, right) => TILE_PRIORITY[left.kind] - TILE_PRIORITY[right.kind],
 	);
 
-	const foldedSummary = buildFoldedSummary(agents, tabs);
+	const foldedSummary = buildFoldedSummary(agents, tabs, session.title);
+	const hasSubagents = agents.some((agent) => agent.subagents.length > 0);
 
 	return {
 		agents,
 		tabs,
 		activityTiles,
 		foldedSummary,
-		canUnfold: agents.length > 0 || tabs.length > 0,
+		canUnfold: agents.length > 1 || tabs.length > 0 || hasSubagents,
 	};
 }

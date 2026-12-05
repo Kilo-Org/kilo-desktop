@@ -25,6 +25,17 @@ on:
       fail_fast:
         type: boolean
         required: true
+    secrets:
+      AZURE_CLIENT_ID:
+        required: false
+      AZURE_TENANT_ID:
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        required: false
+      AZURE_KEY_VAULT_URI:
+        required: false
+      AZURE_CERT_NAME:
+        required: false
 
 jobs:
   publish:

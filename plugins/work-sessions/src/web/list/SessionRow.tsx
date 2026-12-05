@@ -287,7 +287,7 @@ export const SessionRow: FC<SessionRowProps> = ({
 					onPointerEnter={isActive ? undefined : () => onIntendToOpen(session.id)}
 					onPointerLeave={onCancelIntentToOpen}
 					className={cn(
-						"group/sidebar-row @container/session-row relative flex h-7 w-full min-w-0 items-center rounded-sm transition-colors",
+						"group/sidebar-row @container/session-row relative flex h-7 w-full min-w-0 items-center rounded-md transition-colors",
 						isSelected
 							? "bg-state-selected-strong text-sidebar-foreground"
 							: isActive
@@ -320,7 +320,11 @@ export const SessionRow: FC<SessionRowProps> = ({
 									data-sidebar-select
 									aria-current={isActive ? "page" : undefined}
 									onClick={handleHeaderClick}
-									className="focus-visible:ring-sidebar-ring flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left outline-none focus-visible:ring-2"
+									className={cn(
+										"focus-visible:ring-sidebar-ring flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left outline-none focus-visible:ring-2",
+										updatedAt === undefined &&
+											"group-hover/sidebar-row:pr-8 group-has-[:focus-visible]/sidebar-row:pr-8 group-has-[[data-popup-open]]/sidebar-row:pr-8",
+									)}
 								>
 									{showArchivedFolder ? (
 										<WorkspaceFolderPill color={workspaceColor} unscoped={isUnscoped} dimmed />
@@ -328,7 +332,7 @@ export const SessionRow: FC<SessionRowProps> = ({
 									<span
 										data-qa-id="session-list-item-title"
 										className={cn(
-											"min-w-0 flex-1 truncate text-sm leading-[17px]",
+											"min-w-0 flex-1 truncate text-sm leading-4.5",
 											isActive
 												? "text-sidebar-foreground font-medium"
 												: "text-muted-foreground group-hover/sidebar-row:text-sidebar-foreground",
@@ -354,7 +358,7 @@ export const SessionRow: FC<SessionRowProps> = ({
 					)}
 					{isRenaming ? null : (
 						<TooltipProvider delay={300}>
-							<span className={cn(rowHoverActionsClassName, "top-1 right-1.5 h-5")}>
+							<span className={cn(rowHoverActionsClassName, "top-1/2 right-1 -translate-y-1/2")}>
 								<SessionRowMenu
 									session={session}
 									onPin={togglePinned}
@@ -398,7 +402,12 @@ export const SessionRow: FC<SessionRowProps> = ({
 			{showWorkspace ? (
 				<span
 					data-qa-id="session-list-item-info"
-					className="flex min-w-0 items-center justify-between gap-2"
+					className={cn(
+						"flex min-w-0 items-center justify-between gap-2",
+						updatedAt === undefined &&
+							!shortcutHint &&
+							"group-hover/sidebar-row:pr-7 group-has-[:focus-visible]/sidebar-row:pr-7 group-has-[[data-popup-open]]/sidebar-row:pr-7",
+					)}
 				>
 					<span className="flex min-w-0 items-center gap-1.5">
 						<WorkspaceFolderPill
@@ -433,11 +442,20 @@ export const SessionRow: FC<SessionRowProps> = ({
 			) : null}
 
 			{/* Line 2: Session title + PR badge (+ timestamp when eyebrow collapsed) */}
-			<span className="flex min-w-0 items-center justify-between gap-2">
+			<span
+				className={cn(
+					"flex min-w-0 items-center justify-between gap-2",
+					!showWorkspace &&
+						updatedAt === undefined &&
+						rowDecorations === null &&
+						!shortcutHint &&
+						"group-hover/sidebar-row:pr-7 group-has-[:focus-visible]/sidebar-row:pr-7 group-has-[[data-popup-open]]/sidebar-row:pr-7",
+				)}
+			>
 				<span
 					data-qa-id="session-list-item-title"
 					className={cn(
-						"min-w-0 flex-1 truncate text-sm leading-[17px]",
+						"min-w-0 flex-1 truncate text-sm leading-4.5",
 						isActive ? "font-semibold" : "font-medium",
 						isActive || rowState === "approval" || rowState === "input"
 							? "text-foreground"
@@ -492,15 +510,18 @@ export const SessionRow: FC<SessionRowProps> = ({
 				onPointerEnter={isActive ? undefined : () => onIntendToOpen(session.id)}
 				onPointerLeave={onCancelIntentToOpen}
 				className={cn(
-					"group/sidebar-row @container/session-row relative flex w-full min-w-0 flex-col rounded-[8px] transition-colors",
+					"group/sidebar-row @container/session-row relative flex w-full min-w-0 flex-col rounded-md transition-colors",
 					workspaceIndented && "ml-6 w-[calc(100%-1.5rem)]",
-					"gap-1 px-2 py-1.75",
+					"gap-1 px-2 py-2",
 					isSelected
 						? "bg-state-selected-strong text-sidebar-foreground"
 						: isActive
-							? "bg-state-selected text-sidebar-foreground"
+							? cn(
+									"bg-state-selected text-sidebar-foreground",
+									effectiveUnfolded && "ring-border-subtle/80 ring-1 ring-inset",
+								)
 							: effectiveUnfolded
-								? "bg-sidebar-accent/70 text-sidebar-foreground"
+								? "bg-state-hover text-sidebar-foreground ring-border-subtle/50 ring-1 ring-inset"
 								: "bg-transparent text-sidebar-foreground hover:bg-sidebar-accent",
 				)}
 			>
@@ -531,7 +552,7 @@ export const SessionRow: FC<SessionRowProps> = ({
 								<span
 									className={cn(
 										rowHoverActionsClassName,
-										showWorkspace ? "-top-0.5 right-0 h-5" : "-top-0.5 right-0 h-5",
+										showWorkspace ? "-top-1 right-0" : "-top-0.75 right-0",
 									)}
 								>
 									<SessionRowMenu
@@ -557,7 +578,7 @@ export const SessionRow: FC<SessionRowProps> = ({
 									if (model?.canUnfold) toggleUnfoldAnimated(event.currentTarget);
 									else onOpen(session.id);
 								}}
-								className="focus-visible:ring-sidebar-ring group/fold flex min-w-0 items-center gap-1.75 rounded-sm pt-0.5 text-left outline-none focus-visible:ring-2"
+								className="focus-visible:ring-sidebar-ring group/fold flex min-w-0 items-center gap-2 rounded-sm pt-0.5 text-left outline-none focus-visible:ring-2"
 							>
 								<span
 									role={rowState !== null ? "status" : undefined}
@@ -682,12 +703,12 @@ const UnfoldedSessionBody: FC<{
 					onFold(event.currentTarget);
 				}}
 				className={cn(
-					"focus-visible:ring-sidebar-ring text-muted-foreground/70 hover:text-foreground text-xs flex w-full items-center gap-1 rounded-sm px-1 pt-0.5 leading-4 font-medium outline-none focus-visible:ring-2",
+					"focus-visible:ring-sidebar-ring text-muted-foreground/75 hover:bg-state-hover hover:text-foreground flex h-6 w-full items-center gap-1 rounded-sm px-1 text-xs leading-4 font-medium transition-colors outline-none focus-visible:ring-2",
 				)}
 				{...reveal(0)}
 			>
 				<span>Show less</span>
-				<ChevronDownIcon aria-hidden className="size-3 shrink-0" />
+				<ChevronDownIcon aria-hidden className="size-3 shrink-0 rotate-180" />
 			</button>
 
 			{model.agents.length > 0 ? (
@@ -707,15 +728,18 @@ const UnfoldedSessionBody: FC<{
 			) : null}
 
 			{model.tabs.length > 0 ? (
-				<div className="flex min-w-0 flex-col gap-0.5 pt-1">
+				<div
+					className={cn(
+						"flex min-w-0 flex-col gap-0.5",
+						showTabsHeading ? "border-border-subtle/60 mt-1 border-t pt-1.5" : "pt-0.5",
+					)}
+				>
 					{showTabsHeading ? (
 						<div
-							className={cn(
-								"text-muted-foreground/70 text-xs flex items-center justify-between px-1 pt-0.5 pb-1 leading-4",
-							)}
+							className="text-muted-foreground/70 text-2xs flex items-center justify-between px-1 pb-0.5 leading-4 font-medium tracking-[0.02em]"
 							{...reveal(tabsRevealIndex)}
 						>
-							<span className="font-medium">Tabs</span>
+							<span>Tabs</span>
 							<span className="tabular-nums">{model.tabs.length}</span>
 						</div>
 					) : null}
@@ -739,7 +763,7 @@ const UnfoldedSessionBody: FC<{
 								event.stopPropagation();
 								onToggleTabsExpanded();
 							}}
-							className="focus-visible:ring-sidebar-ring text-muted-foreground/70 hover:text-foreground flex h-6 items-center gap-1 rounded-sm pr-1.5 pl-7.25 text-xs font-medium outline-none focus-visible:ring-2"
+							className="focus-visible:ring-sidebar-ring text-muted-foreground/75 hover:bg-state-hover hover:text-foreground flex h-6 items-center gap-1 rounded-sm pr-1 pl-7.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2"
 						>
 							<span>
 								{hiddenTabCount} more {hiddenTabCount === 1 ? "tab" : "tabs"}
@@ -754,7 +778,7 @@ const UnfoldedSessionBody: FC<{
 								event.stopPropagation();
 								onToggleTabsExpanded();
 							}}
-							className="focus-visible:ring-sidebar-ring text-muted-foreground/70 hover:text-foreground flex h-6 items-center gap-1 rounded-sm pr-1.5 pl-7.25 text-xs font-medium outline-none focus-visible:ring-2"
+							className="focus-visible:ring-sidebar-ring text-muted-foreground/75 hover:bg-state-hover hover:text-foreground flex h-6 items-center gap-1 rounded-sm pr-1 pl-7.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2"
 						>
 							<span>Show fewer tabs</span>
 							<ChevronDownIcon aria-hidden className="size-3 shrink-0 rotate-180" />
@@ -817,12 +841,14 @@ const UnfoldedAgentRow: FC<{
 
 	const rollupParts = agent.subagents.length > 0 ? buildSubagentRollupParts(agent.subagents) : [];
 
+	const hasSubtitle = agent.subagents.length === 0 && Boolean(agent.subtitle);
+
 	return (
 		<div className="flex min-w-0 flex-col">
 			<div
 				data-qa-id="session-list-agent-row"
 				className={cn(
-					"flex min-w-0 items-center gap-1.75 rounded-sm px-1 py-1 transition-colors",
+					"flex min-w-0 flex-col rounded-sm px-1 py-1 transition-colors",
 					isActivePane ? "bg-state-selected-strong" : "hover:bg-state-hover",
 				)}
 			>
@@ -832,31 +858,44 @@ const UnfoldedAgentRow: FC<{
 						event.stopPropagation();
 						activateAgent();
 					}}
-					className="focus-visible:ring-sidebar-ring flex min-w-0 flex-1 items-center gap-1.75 rounded-sm text-left outline-none focus-visible:ring-2"
+					className={cn(
+						"focus-visible:ring-sidebar-ring flex w-full min-w-0 gap-2 rounded-sm text-left outline-none focus-visible:ring-2",
+						hasSubtitle ? "items-start" : "items-center",
+					)}
 				>
 					<span
 						data-flip-key={agentTileKey(agent)}
 						data-flip-from={hiddenInStack ? STACK_OVERFLOW_FLIP_KEY : undefined}
-						className="flex shrink-0"
+						className={cn("flex shrink-0", hasSubtitle && "mt-0.5")}
 					>
 						<ActivityTile kind={agent.tileKind} activeSurface={isActivePane} />
 					</span>
-					<span className={cn("flex min-w-0 flex-1 flex-col")} {...reveal(revealIndex)}>
-						<span
-							className={cn(
-								"truncate text-xs leading-4",
-								isActivePane ? "font-semibold" : "font-medium",
-								isActivePane ||
-									agent.state === "permission" ||
-									agent.state === "question" ||
-									agent.state === "working"
-									? "text-foreground"
-									: "text-muted-foreground",
-							)}
-						>
-							{agent.title}
+					<span className="flex min-w-0 flex-1 flex-col gap-0.5" {...reveal(revealIndex)}>
+						<span className="flex min-w-0 items-center justify-between gap-2">
+							<span
+								className={cn(
+									"min-w-0 flex-1 truncate text-xs leading-4",
+									isActivePane ? "font-semibold" : "font-medium",
+									isActivePane ||
+										agent.state === "permission" ||
+										agent.state === "question" ||
+										agent.state === "working"
+										? "text-foreground"
+										: "text-muted-foreground",
+								)}
+							>
+								{agent.title}
+							</span>
+							<span className="text-muted-foreground/70 flex shrink-0 items-center gap-0.75 text-xs leading-4 tabular-nums">
+								{agent.isDone ? <CheckIcon aria-hidden className="size-2.5 shrink-0" /> : null}
+								{agent.state === "working" && agent.workingSince !== undefined ? (
+									<SessionWorkingDuration workingSince={agent.workingSince} />
+								) : agent.updatedAt !== undefined ? (
+									<SessionRelativeTime timestamp={agent.updatedAt} />
+								) : null}
+							</span>
 						</span>
-						{agent.subagents.length === 0 && agent.subtitle ? (
+						{hasSubtitle ? (
 							<span className={cn("truncate text-xs leading-4", TONE_CLASS[agent.subtitleTone])}>
 								{agent.subtitle}
 							</span>
@@ -864,57 +903,42 @@ const UnfoldedAgentRow: FC<{
 					</span>
 				</button>
 
-				<span
-					className={cn(
-						"text-muted-foreground/70 text-xs flex shrink-0 items-center gap-0.75 leading-4 tabular-nums",
-					)}
-					{...reveal(revealIndex)}
-				>
-					{agent.isDone ? <CheckIcon aria-hidden className="size-2.5 shrink-0" /> : null}
-					{agent.state === "working" && agent.workingSince !== undefined ? (
-						<SessionWorkingDuration workingSince={agent.workingSince} />
-					) : agent.updatedAt !== undefined ? (
-						<SessionRelativeTime timestamp={agent.updatedAt} />
-					) : null}
-				</span>
+				{agent.subagents.length > 0 ? (
+					<button
+						type="button"
+						data-qa-id="session-list-subagents-toggle"
+						aria-expanded={subagentsOpen}
+						onClick={(event) => {
+							event.stopPropagation();
+							setSubagentsOpen((current) => !current);
+						}}
+						className="focus-visible:ring-sidebar-ring text-muted-foreground hover:text-foreground mt-0.5 flex w-full items-center justify-between gap-1 rounded-sm pl-6.5 text-left text-xs leading-4 outline-none focus-visible:ring-2"
+						{...reveal(revealIndex)}
+					>
+						<span className="min-w-0 truncate">
+							{rollupParts.map((part, index) => (
+								<span key={`${part.tone}-${index}`}>
+									{index > 0 ? <span className="text-muted-foreground/70"> · </span> : null}
+									<span className={TONE_CLASS[part.tone]}>{part.text}</span>
+								</span>
+							))}
+						</span>
+						<ChevronDownIcon
+							aria-hidden
+							className={cn(
+								"text-muted-foreground/70 size-2.5 shrink-0 transition-transform",
+								!subagentsOpen && "-rotate-90",
+							)}
+						/>
+					</button>
+				) : null}
 			</div>
-
-			{agent.subagents.length > 0 ? (
-				<button
-					type="button"
-					data-qa-id="session-list-subagents-toggle"
-					aria-expanded={subagentsOpen}
-					onClick={(event) => {
-						event.stopPropagation();
-						setSubagentsOpen((current) => !current);
-					}}
-					className={cn(
-						"focus-visible:ring-sidebar-ring text-muted-foreground hover:text-foreground text-xs -mt-1 flex items-center gap-1 rounded-sm pr-1.5 pb-1 pl-7.25 text-left leading-4 outline-none focus-visible:ring-2",
-					)}
-					{...reveal(revealIndex)}
-				>
-					<span className="min-w-0 truncate">
-						{rollupParts.map((part, index) => (
-							<span key={`${part.tone}-${index}`}>
-								{index > 0 ? <span className="text-muted-foreground/70"> · </span> : null}
-								<span className={TONE_CLASS[part.tone]}>{part.text}</span>
-							</span>
-						))}
-					</span>
-					<ChevronDownIcon
-						aria-hidden
-						className={cn(
-							"text-muted-foreground/70 size-2.5 shrink-0 transition-transform",
-							!subagentsOpen && "-rotate-90",
-						)}
-					/>
-				</button>
-			) : null}
 
 			{agent.subagents.length > 0 && subagentsOpen ? (
 				<div
 					data-qa-id="session-list-subagents-list"
-					className={cn("flex min-w-0 flex-col pr-1.5 pb-1 pl-7.25")}
+					// Guide line drops from the center of the parent agent's 18px tile (4px + 9px = 13px); inner buttons align with the 30px text rail and the right timestamp rail.
+					className="border-border-subtle/70 mt-0.5 mb-1 ml-3.25 flex min-w-0 flex-col gap-0.5 border-l pl-3"
 					{...reveal(revealIndex + 1)}
 				>
 					{agent.subagents.map((subagent) => (
@@ -927,7 +951,7 @@ const UnfoldedAgentRow: FC<{
 								if (subagent.paneId) onOpenPane(subagent.paneId);
 								else activateAgent();
 							}}
-							className="focus-visible:ring-sidebar-ring hover:bg-state-hover flex h-5.5 w-full min-w-0 items-center gap-1.5 rounded-sm px-1 text-left outline-none focus-visible:ring-2"
+							className="focus-visible:ring-sidebar-ring hover:bg-state-hover flex h-6 w-full min-w-0 items-center gap-1.5 rounded-sm px-1 text-left transition-colors outline-none focus-visible:ring-2"
 						>
 							<SwarmFaceAvatar subagentId={subagent.id} state={subagent.state} />
 							<span
@@ -946,7 +970,7 @@ const UnfoldedAgentRow: FC<{
 							>
 								{subagent.statusText}
 							</span>
-							<span className="text-muted-foreground/70 w-5 shrink-0 text-right text-xs leading-4 tabular-nums">
+							<span className="text-muted-foreground/70 shrink-0 text-right text-xs leading-4 tabular-nums">
 								{subagent.state === "working" && subagent.workingSince !== undefined ? (
 									<SessionWorkingDuration workingSince={subagent.workingSince} />
 								) : (
@@ -984,7 +1008,7 @@ const UnfoldedTabRow: FC<{
 				onClick();
 			}}
 			className={cn(
-				"focus-visible:ring-sidebar-ring flex h-7 w-full min-w-0 items-center gap-1.75 rounded-sm px-1 text-left transition-colors outline-none focus-visible:ring-2",
+				"focus-visible:ring-sidebar-ring flex h-7 w-full min-w-0 items-center gap-2 rounded-sm px-1 text-left transition-colors outline-none focus-visible:ring-2",
 				isActivePane ? "bg-state-selected-strong" : "hover:bg-state-hover",
 			)}
 		>

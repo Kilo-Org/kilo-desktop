@@ -57,19 +57,21 @@ function WorkspaceFilterTrigger() {
 						size="default"
 						data-qa-id="session-list-workspace-filter"
 						// The enclosing sidebar row owns the hover wash, as on workspace rows.
-						className="h-[30px] min-w-0 flex-1 justify-start gap-2 rounded-md border-0 px-2 font-medium hover:bg-transparent aria-expanded:bg-transparent"
+						className="h-8 min-w-0 flex-1 justify-start gap-2 rounded-md border-0 px-2 font-medium hover:bg-transparent aria-expanded:bg-transparent"
 					/>
 				}
 			>
 				{active ? (
 					<WorkspaceFolderPill color={glyph} />
 				) : (
-					<FallbackIcon data-icon="inline-start" className="text-muted-foreground shrink-0" />
+					<span className="inline-flex size-4 shrink-0 items-center justify-center">
+						<FallbackIcon data-icon="inline-start" className="text-muted-foreground size-3.5" />
+					</span>
 				)}
-				<span className="min-w-0 flex-1 truncate text-left">{triggerLabel}</span>
+				<span className="min-w-0 truncate text-left">{triggerLabel}</span>
 				<ChevronDownIcon
 					data-icon="inline-end"
-					className="text-muted-foreground group-hover/button:text-foreground group-aria-expanded/button:text-foreground -mr-px shrink-0"
+					className="text-muted-foreground group-hover/button:text-foreground group-aria-expanded/button:text-foreground -ml-0.5 shrink-0"
 				/>
 			</WorkspacePickerTrigger>
 			{active && unavailableFolders ? (

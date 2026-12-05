@@ -24,9 +24,9 @@ export const WorkspaceFolderPill: FC<{
 		<span
 			aria-hidden
 			className={cn(
-				"flex size-4.5 shrink-0 items-center justify-center rounded-[5px]",
+				"flex size-4 shrink-0 items-center justify-center rounded-[4px]",
 				!tint && "bg-muted/70 text-muted-foreground",
-				dimmed && "opacity-80",
+				dimmed && "opacity-75",
 				className,
 			)}
 			style={
@@ -38,7 +38,7 @@ export const WorkspaceFolderPill: FC<{
 					: undefined
 			}
 		>
-			<Icon className="size-[11px]" strokeWidth={2.2} />
+			<Icon className="size-2.5" strokeWidth={2.2} />
 		</span>
 	);
 };
@@ -55,10 +55,10 @@ export type ActivityTileKind =
 const MAX_STACKED_TILES = 3;
 
 const TILE_Z_INDEX = ["z-4", "z-3", "z-2"] as const;
-const TILE_OFFSET = ["", "-ml-1", "-ml-1"] as const;
+const TILE_OFFSET = ["", "-ml-0.75", "-ml-0.75"] as const;
 
 /**
- * 20×20 rounded-square status tile for an agent or running terminal pane.
+ * 18×18 rounded-square status tile for an agent or running terminal pane.
  * Shape distinguishes pane-level items (rounded squares) from in-chat subagents (circles).
  */
 export const ActivityTile: FC<{
@@ -67,7 +67,7 @@ export const ActivityTile: FC<{
 	stacked?: boolean | undefined;
 	className?: string | undefined;
 }> = ({ kind, activeSurface = false, stacked = false, className }) => {
-	const cutout = stacked ? "[box-shadow:0_0_0_1.5px_var(--sidebar)]" : undefined;
+	const cutout = stacked ? "[box-shadow:0_0_0_1px_var(--sidebar)]" : undefined;
 
 	switch (kind) {
 		case "permission":
@@ -182,7 +182,7 @@ export const ActivityTile: FC<{
 					)}
 				>
 					<BotIcon className="size-[11px]" strokeWidth={2.2} />
-					<span className="bg-primary-brand border-sidebar absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full border" />
+					<span className="bg-primary-brand border-sidebar absolute -right-0.5 -bottom-0.5 size-2 rounded-full border-[1.5px]" />
 				</span>
 			);
 		case "error":
@@ -255,7 +255,7 @@ export const ActivityTileStack: FC<{
 					aria-hidden
 					data-flip-key={STACK_OVERFLOW_FLIP_KEY}
 					data-flip-from={hidden[0]!.key}
-					className="border-foreground/15 bg-popover text-muted-foreground relative z-5 -ml-1 flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border-[1.25px] text-[9px] leading-none font-semibold [box-shadow:0_0_0_1.5px_var(--sidebar)]"
+					className="border-foreground/15 bg-popover text-muted-foreground relative z-1 -ml-0.75 flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border-[1.25px] text-[9px] leading-none font-semibold tabular-nums [box-shadow:0_0_0_1px_var(--sidebar)]"
 				>
 					+{hidden.length}
 				</span>
@@ -273,17 +273,31 @@ export function hiddenStackKeys(tiles: readonly { readonly key: string }[]): Rea
 }
 
 interface SwarmPalette {
-	readonly bg: string;
-	readonly fg: string;
-	readonly ring: string;
+	readonly surfaceClass: string;
+	readonly ringClass: string;
 }
 
 const SWARM_PALETTES: readonly SwarmPalette[] = [
-	{ bg: "#2E1065", fg: "#A78BFA", ring: "#A78BFA66" },
-	{ bg: "#4A044E", fg: "#E879F9", ring: "#E879F966" },
-	{ bg: "#083344", fg: "#38BDF8", ring: "#38BDF866" },
-	{ bg: "#042F2E", fg: "#2DD4BF", ring: "#2DD4BF66" },
-	{ bg: "#451A03", fg: "#FBBF24", ring: "#FBBF2466" },
+	{
+		surfaceClass: "bg-violet-500/15 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300",
+		ringClass: "border-violet-500/45 dark:border-violet-400/50",
+	},
+	{
+		surfaceClass: "bg-fuchsia-500/15 text-fuchsia-700 dark:bg-fuchsia-500/20 dark:text-fuchsia-300",
+		ringClass: "border-fuchsia-500/45 dark:border-fuchsia-400/50",
+	},
+	{
+		surfaceClass: "bg-sky-500/15 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300",
+		ringClass: "border-sky-500/45 dark:border-sky-400/50",
+	},
+	{
+		surfaceClass: "bg-teal-500/15 text-teal-700 dark:bg-teal-500/20 dark:text-teal-300",
+		ringClass: "border-teal-500/45 dark:border-teal-400/50",
+	},
+	{
+		surfaceClass: "bg-amber-500/15 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300",
+		ringClass: "border-amber-500/45 dark:border-amber-400/50",
+	},
 ];
 
 function hashString(input: string): number {
@@ -429,23 +443,26 @@ export const SwarmFaceAvatar: FC<{
 		);
 	}
 
-	const borderColor =
+	const stateRingClass =
 		state === "question"
-			? "var(--info)"
+			? "border-info"
 			: state === "permission"
-				? "var(--warning)"
+				? "border-warning"
 				: state === "error"
-					? "var(--destructive)"
-					: palette.ring;
+					? "border-destructive"
+					: palette.ringClass;
 
 	return (
 		<span
 			aria-hidden
 			data-subagent-state={state}
-			className="flex size-4 shrink-0 items-center justify-center rounded-full border-[1.5px]"
-			style={{ backgroundColor: palette.bg, borderColor }}
+			className={cn(
+				"flex size-4 shrink-0 items-center justify-center rounded-full border-[1.5px]",
+				palette.surfaceClass,
+				stateRingClass,
+			)}
 		>
-			<SwarmMonsterSvg variant={hash} stroke={palette.fg} />
+			<SwarmMonsterSvg variant={hash} stroke="currentColor" />
 		</span>
 	);
 };

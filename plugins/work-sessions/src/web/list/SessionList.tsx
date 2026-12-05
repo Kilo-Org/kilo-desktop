@@ -148,7 +148,7 @@ import { WorkspaceFilter } from "./WorkspaceFilter";
 const sidebarNavRadiusClassName = "rounded-md!";
 
 const workspaceHeaderActionsClassName =
-	"pointer-events-none mr-1 flex shrink-0 items-center gap-0.5 opacity-0 group-hover/workspace-row:pointer-events-auto group-hover/workspace-row:opacity-100 group-focus-within/workspace-row:pointer-events-auto group-focus-within/workspace-row:opacity-100 group-has-[[data-popup-open]]/workspace-row:pointer-events-auto group-has-[[data-popup-open]]/workspace-row:opacity-100";
+	"pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-hover/workspace-row:pointer-events-auto group-hover/workspace-row:opacity-100 group-focus-within/workspace-row:pointer-events-auto group-focus-within/workspace-row:opacity-100 group-has-[[data-popup-open]]/workspace-row:pointer-events-auto group-has-[[data-popup-open]]/workspace-row:opacity-100";
 
 const SESSION_LIST_OVERSCAN = 10;
 const SESSION_ROW_FOLDED_PX = 64;
@@ -728,7 +728,7 @@ function SessionListContent() {
 					<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 						<div
 							data-qa-id="session-list-grouping-header"
-							className="hover:bg-sidebar-accent focus-within:bg-sidebar-accent has-[[data-popup-open]]:bg-sidebar-accent mb-2 flex h-[30px] min-w-0 shrink-0 items-center gap-0.5 rounded-md pr-1"
+							className="hover:bg-sidebar-accent focus-within:bg-sidebar-accent has-[[data-popup-open]]:bg-sidebar-accent mb-2 flex h-8 min-w-0 shrink-0 items-center gap-0.5 rounded-md pr-1"
 						>
 							<WorkspaceFilter
 								value={focus}
@@ -800,6 +800,7 @@ function SessionListContent() {
 										session={sessionsById.get(entry.row.id)}
 										workspaceIndented={entry.workspaceIndented}
 										firstInSection={entry.firstInSection}
+										spaceBefore={entry.spaceBefore}
 									/>
 								)
 							}
@@ -868,7 +869,7 @@ function NewSessionButton() {
 	return (
 		<SidebarMenuButton
 			data-qa-id="new-chat"
-			className="gap-2 rounded-lg"
+			className="gap-2"
 			onClick={() => startNewWorkSession({ workSessions, window, workspaces })}
 		>
 			<SquarePenIcon />
@@ -1056,7 +1057,7 @@ const SessionListSearchDialog: FC<
 		<>
 			<SidebarMenuButton
 				aria-label="Search"
-				className="gap-2 rounded-lg"
+				className="gap-2"
 				data-qa-id="session-list-search"
 				onClick={workSessionSearch.open}
 			>
@@ -1196,7 +1197,7 @@ const SessionShelfHeader: FC<{
 		return (
 			<div
 				className={cn(
-					"group/workspace-row hover:bg-sidebar-accent focus-within:bg-sidebar-accent flex items-center rounded-md",
+					"group/workspace-row hover:bg-sidebar-accent focus-within:bg-sidebar-accent has-[[data-popup-open]]:bg-sidebar-accent relative flex items-center rounded-md",
 					spaceBefore && "mt-2.5",
 				)}
 				data-slot={`session-list-${tone}-header`}
@@ -1208,24 +1209,43 @@ const SessionShelfHeader: FC<{
 					aria-expanded={expanded}
 					data-qa-id={qaId}
 					className={cn(
-						"group/shelf h-[30px] min-w-0 flex-1 justify-start gap-2 border-0 bg-transparent px-2 font-medium hover:bg-transparent aria-expanded:bg-transparent",
+						"group/shelf h-8 min-w-0 flex-1 justify-between gap-2 border-0 bg-transparent px-2 font-medium hover:bg-transparent aria-expanded:bg-transparent",
 						sidebarNavRadiusClassName,
 					)}
 				>
-					<WorkspaceFolderPill color={glyph} />
 					<span
-						className={cn("min-w-0 flex-1 truncate text-left text-sm font-medium", classes.label)}
+						className={cn(
+							"flex min-w-0 items-center gap-2",
+							workspace &&
+								"group-hover/workspace-row:pr-10 group-focus-within/workspace-row:pr-10 group-has-[[data-popup-open]]/workspace-row:pr-10",
+						)}
 					>
-						{label}
+						<WorkspaceFolderPill color={glyph} unscoped={!workspace} />
+						<span className={cn("min-w-0 truncate text-left text-sm font-medium", classes.label)}>
+							{label}
+						</span>
+						<ChevronDownIcon
+							aria-hidden
+							className={cn(
+								"size-3 shrink-0 transition-transform",
+								classes.chevron,
+								!expanded
+									? "opacity-100 -rotate-90"
+									: "opacity-0 group-hover/workspace-row:opacity-100 group-focus-within/workspace-row:opacity-100",
+							)}
+						/>
 					</span>
-					<ChevronDownIcon
+					<span
 						aria-hidden
 						className={cn(
-							"size-3.5 shrink-0 transition-transform",
-							classes.chevron,
-							!expanded && "-rotate-90",
+							"text-2xs flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1.5 leading-none font-medium tabular-nums transition-opacity",
+							classes.count,
+							workspace &&
+								"group-hover/workspace-row:opacity-0 group-focus-within/workspace-row:opacity-0 group-has-[[data-popup-open]]/workspace-row:opacity-0",
 						)}
-					/>
+					>
+						{count}
+					</span>
 				</Button>
 				{workspace ? (
 					<WorkspaceShelfActions
@@ -1357,14 +1377,12 @@ const WorkspaceShelfActions: FC<{
 	);
 };
 
-/** Mirrors an indented row's glyph slot so the note lines up with session titles. */
+/** Mirrors a workspace-indented row's left edge (`ml-6 px-2` = 32px) so empty notes line up with session titles. */
 const EmptySectionRow: FC<{ qaId: string; label: string }> = ({ qaId, label }) => (
-	<div
-		data-qa-id={qaId}
-		className="mx-px box-content flex h-5 min-w-0 items-center gap-1.5 py-1 pr-2.5 pl-2 select-none"
-	>
-		<span aria-hidden className="w-4 shrink-0" />
-		<span className="text-muted-foreground/60 min-w-0 flex-1 truncate text-sm">{label}</span>
+	<div data-qa-id={qaId} className="flex h-7 min-w-0 items-center pr-2 pl-8 select-none">
+		<span className="text-muted-foreground/60 min-w-0 flex-1 truncate text-xs leading-4">
+			{label}
+		</span>
 	</div>
 );
 
@@ -1503,10 +1521,12 @@ function SessionRowSlot({
 	session,
 	workspaceIndented,
 	firstInSection,
+	spaceBefore,
 }: {
 	session: WorkSession | undefined;
 	workspaceIndented: boolean;
 	firstInSection: boolean;
+	spaceBefore: boolean;
 }) {
 	const {
 		show,
@@ -1535,12 +1555,13 @@ function SessionRowSlot({
 	if (!session) return null;
 
 	return (
-		// Active sessions get 3px above and below (6px between rows plus the list's 2px gap); archived rows stay compact.
+		// Active sessions get 2px above and below (6px between rows with the list's 2px gap); archived rows stay compact.
 		<div
 			className={cn(
-				!session.archived && "py-0.75",
+				!session.archived && "py-0.5",
 				// The first session tucks up under its heading so the two read as one group.
 				!session.archived && firstInSection && "pt-0",
+				spaceBefore && "mt-2.5",
 			)}
 		>
 			<SessionRow

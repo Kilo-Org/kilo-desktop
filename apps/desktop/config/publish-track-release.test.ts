@@ -261,19 +261,30 @@ it("refuses to drop SBOMs from a release that already published", async () => {
 });
 
 describe("draft release upsert", () => {
-	function recordGithubCalls(existing: { id: number; draft: boolean } | null) {
+	function recordGithubCalls(options: {
+		byTag?: { id: number; draft: boolean } | null;
+		pages?: Array<Array<{ id: number; tag_name: string; draft: boolean }>>;
+		savedId?: number;
+	}) {
 		const calls: Array<{ method: string; path: string; body?: unknown }> = [];
-		const fetchStub = async (url: string, options: RequestInit = {}) => {
-			const { pathname } = new URL(url);
+		const fetchStub = async (url: string, init: RequestInit = {}) => {
+			const { pathname, search } = new URL(url);
+			const method = init.method ?? "GET";
 			calls.push({
-				method: options.method ?? "GET",
-				path: pathname,
-				...(options.body ? { body: JSON.parse(String(options.body)) } : {}),
+				method,
+				path: `${pathname}${search}`,
+				...(init.body ? { body: JSON.parse(String(init.body)) } : {}),
 			});
-			if (options.method === "GET") {
-				return existing ? Response.json(existing) : new Response("not found", { status: 404 });
+			if (method === "GET" && pathname.includes("/releases/tags/")) {
+				return options.byTag
+					? Response.json(options.byTag)
+					: new Response("not found", { status: 404 });
 			}
-			return Response.json({ id: 41, draft: true });
+			if (method === "GET" && pathname.endsWith("/releases")) {
+				const page = Number(new URLSearchParams(search).get("page") ?? "1");
+				return Response.json(options.pages?.[page - 1] ?? []);
+			}
+			return Response.json({ id: options.savedId ?? 41, draft: true });
 		};
 		return { calls, fetch: fetchStub };
 	}
@@ -286,18 +297,19 @@ describe("draft release upsert", () => {
 		prerelease: false,
 	};
 
-	it("creates the release as a draft so every asset lands before publication", async () => {
-		const { calls, fetch } = recordGithubCalls(null);
+	it("creates the release as a draft and returns its id", async () => {
+		const { calls, fetch } = recordGithubCalls({ byTag: null, pages: [[]], savedId: 99 });
 		vi.stubGlobal("fetch", fetch);
 		try {
 			await expect(
 				upsertDraftGithubRelease("fixture/desktop", "synthetic-token", draft),
-			).resolves.toBeNull();
+			).resolves.toEqual({ id: 99, existed: false });
 		} finally {
 			vi.unstubAllGlobals();
 		}
 		expect(calls).toEqual([
 			{ method: "GET", path: "/repos/fixture/desktop/releases/tags/v1.2.3" },
+			{ method: "GET", path: "/repos/fixture/desktop/releases?per_page=100&page=1" },
 			{
 				method: "POST",
 				path: "/repos/fixture/desktop/releases",
@@ -313,25 +325,37 @@ describe("draft release upsert", () => {
 		]);
 	});
 
-	it("edits the draft a retry found without publishing it", async () => {
-		const { calls, fetch } = recordGithubCalls({ id: 41, draft: true });
+	it("finds an existing draft from the releases list when /releases/tags returns 404", async () => {
+		const firstPage = Array.from({ length: 100 }, (_, i) => ({
+			id: 1000 + i,
+			tag_name: `v0.0.${i}`,
+			draft: false,
+		}));
+		const secondPage = [{ id: 41, tag_name: "v1.2.3", draft: true }];
+		const { calls, fetch } = recordGithubCalls({
+			byTag: null,
+			pages: [firstPage, secondPage],
+			savedId: 41,
+		});
 		vi.stubGlobal("fetch", fetch);
 		try {
 			await expect(
 				upsertDraftGithubRelease("fixture/desktop", "synthetic-token", draft),
-			).resolves.toBe(41);
+			).resolves.toEqual({ id: 41, existed: true });
 		} finally {
 			vi.unstubAllGlobals();
 		}
 		expect(calls.map(({ method, path: callPath }) => `${method} ${callPath}`)).toEqual([
 			"GET /repos/fixture/desktop/releases/tags/v1.2.3",
+			"GET /repos/fixture/desktop/releases?per_page=100&page=1",
+			"GET /repos/fixture/desktop/releases?per_page=100&page=2",
 			"PATCH /repos/fixture/desktop/releases/41",
 		]);
-		expect(calls[1]?.body).toMatchObject({ draft: true });
+		expect(calls[3]?.body).toMatchObject({ draft: true });
 	});
 
 	it("refuses to write assets to a release that already published", async () => {
-		const { calls, fetch } = recordGithubCalls({ id: 41, draft: false });
+		const { calls, fetch } = recordGithubCalls({ byTag: { id: 41, draft: false } });
 		vi.stubGlobal("fetch", fetch);
 		try {
 			await expect(
@@ -345,24 +369,24 @@ describe("draft release upsert", () => {
 });
 
 describe("release outputs", () => {
-	it("appends the draft tag and latest flag to the GitHub Actions step output file", async () => {
+	it("appends the draft tag, release id, and latest flag to the GitHub Actions step output file", async () => {
 		const directory = await mkdtemp(path.join(tmpdir(), "release-tag-output-test-"));
 		const outputFile = path.join(directory, "output");
 		await writeFile(outputFile, "existing=value\n");
 
 		await writeReleaseOutputs(
-			{ tag: "v1.2.3-preview-261104-11000", makeLatest: false },
+			{ tag: "v1.2.3-preview-261104-11000", releaseId: 470665978, makeLatest: false },
 			{ GITHUB_OUTPUT: outputFile },
 		);
 
 		expect(await readFile(outputFile, "utf8")).toBe(
-			"existing=value\ntag=v1.2.3-preview-261104-11000\nmake_latest=false\n",
+			"existing=value\ntag=v1.2.3-preview-261104-11000\nrelease_id=470665978\nmake_latest=false\n",
 		);
 	});
 
 	it("does nothing outside GitHub Actions", async () => {
 		await expect(
-			writeReleaseOutputs({ tag: "v1.2.3", makeLatest: true }, {}),
+			writeReleaseOutputs({ tag: "v1.2.3", releaseId: 41, makeLatest: true }, {}),
 		).resolves.toBeUndefined();
 	});
 });

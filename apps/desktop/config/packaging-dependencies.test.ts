@@ -347,16 +347,33 @@ describe("packaged production dependencies", () => {
 		expect(script).toContain("draft: true");
 		expect(script).not.toContain("draft: false");
 
+		const release = helper.jobs.release;
+		expect(release?.outputs?.release_id).toBe("${{ steps.publish.outputs.release_id }}");
+
+		const commands = (script: string | undefined) =>
+			(script ?? "")
+				.split("\n")
+				.filter((line) => !line.trimStart().startsWith("#"))
+				.join("\n");
+
 		const publish = helper.jobs["publish-release"];
 		expect(publish?.needs).toEqual(["release", "attach-sbom"]);
 		expect(publish?.permissions).toEqual({ contents: "write" });
 		expect(publish?.steps).toHaveLength(1);
-		expect(publish?.steps?.[0]?.run).toContain("-F draft=false");
+		expect(publish?.steps?.[0]?.env?.RELEASE_ID).toBe("${{ needs.release.outputs.release_id }}");
+		expect(commands(publish?.steps?.[0]?.run)).toContain("repos/$GH_REPO/releases/$RELEASE_ID");
+		expect(commands(publish?.steps?.[0]?.run)).not.toContain("/releases/tags/");
+		expect(commands(publish?.steps?.[0]?.run)).toContain("-F draft=false");
 
 		const sbom = helper.jobs["attach-sbom"];
 		expect(sbom?.needs).toEqual(["release", "sbom"]);
-		// The SBOM upload refuses to touch a release that already published.
-		expect(sbom?.steps?.some((step) => step.run?.includes("--jq .draft"))).toBe(true);
+		const sbomAttach = sbom?.steps?.find((step) => step.run?.includes("gh release upload"));
+		// Draft releases 404 on /releases/tags/{tag}; look them up by release id
+		// and refuse to touch a release that already published.
+		expect(sbomAttach?.env?.RELEASE_ID).toBe("${{ needs.release.outputs.release_id }}");
+		expect(commands(sbomAttach?.run)).toContain("repos/$GH_REPO/releases/$RELEASE_ID");
+		expect(commands(sbomAttach?.run)).not.toContain("/releases/tags/");
+		expect(commands(sbomAttach?.run)).toContain(".draft");
 	});
 
 	it("never assumes the AWS publish role from manual builds", () => {
@@ -746,6 +763,7 @@ interface Workflow {
 			needs?: string | string[];
 			strategy?: { matrix?: Record<string, unknown> };
 			environment?: unknown;
+			outputs?: Record<string, string>;
 			permissions?: Record<string, string>;
 			steps?: {
 				id?: string;

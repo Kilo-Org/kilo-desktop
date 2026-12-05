@@ -61,7 +61,7 @@ import { useFileSession } from "./document/file-session.js";
 import { hasRenderedPreview, isMermaidFile } from "./document/rendered-documents.js";
 import { FilesTree, type FilesWorkspaceFolder } from "./explorer/FilesTree.js";
 import { explorerRootTitle } from "./explorer/explorer-title.js";
-import { filesGitStatusQueryKey, filesListQueryKey } from "./explorer/file-tree-watcher.js";
+import { filesGitStatusQueryKey } from "./explorer/file-tree-watcher.js";
 import {
 	ExternalEditorActions,
 	useExternalEditorActions,
@@ -521,30 +521,13 @@ function FilesViewContent({
 		workspaceFolders.length > 0 &&
 		Boolean(requestedWorkspaceDirectory) &&
 		!workspaceFolders.some((folder) => folder.path === requestedWorkspaceDirectory);
-	const shouldLoadWorkspaceList = Boolean(activeWorkspaceDirectory) && explorerOnly;
-	const workspaceListQuery = useQuery({
-		queryKey: filesListQueryKey(workspaceListDirectory),
-		queryFn: () =>
-			documents?.methods.list({ workspaceDirectory: workspaceListDirectory }) ??
-			documentsUnavailable(),
-		enabled: shouldLoadWorkspaceList,
-		// Events missed while unmounted must not hide behind staleTime when the
-		// explorer comes back.
-		refetchOnMount: "always",
-		// Window-focus safety net (vscode #126817): cover watcher events missed
-		// while unmounted. "always" bypasses staleTime so the safety net works
-		// even right after a fetch. kilo.files' window-focus listener
-		// (focus-refetch.ts) turns window focus into refetches.
-		refetchOnWindowFocus: "always",
-		staleTime: 30_000,
-		gcTime: 5 * 60_000,
-	});
+	const shouldLoadExplorerStatus = Boolean(activeWorkspaceDirectory) && explorerOnly;
 	const gitStatusQuery = useQuery({
 		queryKey: gitStatusQueryKey,
 		queryFn: () =>
 			documents?.methods.gitStatus({ workspaceDirectory: workspaceListDirectory }) ??
 			documentsUnavailable(),
-		enabled: shouldLoadWorkspaceList,
+		enabled: shouldLoadExplorerStatus,
 		// Events missed while unmounted must not hide behind staleTime when the
 		// explorer comes back (FilesTree, which drives the watcher subscription,
 		// only renders in explorerOnly mode).
@@ -557,11 +540,6 @@ function FilesViewContent({
 		staleTime: 30_000,
 		gcTime: 5 * 60_000,
 	});
-	const paths = workspaceListQuery.data?.paths ?? [];
-	const listTruncated = workspaceListQuery.data?.truncated ?? false;
-	const listLoading =
-		Boolean(activeWorkspaceDirectory) && explorerOnly && workspaceListQuery.isPending;
-	const listError = workspaceListQuery.error ? errorMessage(workspaceListQuery.error) : null;
 
 	useEffect(() => {
 		if (!explorerOnly) return;
@@ -846,22 +824,17 @@ function FilesViewContent({
 							<FilesTree
 								key={activeWorkspaceDirectory}
 								activePath={selectedPath}
-								error={listError}
 								gitStatusEntries={gitStatusQuery.data?.entries ?? null}
-								loading={listLoading}
 								onOpenFile={openFileFromTree}
-								onRefresh={() =>
+								onRefreshGitStatus={() =>
 									requestAction(async () => {
-										await workspaceListQuery.refetch();
-										void gitStatusQuery.refetch();
+										await gitStatusQuery.refetch();
 									})
 								}
 								onSelectWorkspaceFolder={(directory) =>
 									requestAction(() => selectWorkspaceFolder(directory))
 								}
-								paths={paths}
 								selectionSyncVersion={selectionSyncVersion}
-								truncated={listTruncated}
 								workspaceDirectory={activeWorkspaceDirectory}
 								workspaceFolders={workspaceFolders}
 								workSessionId={workSessionId}

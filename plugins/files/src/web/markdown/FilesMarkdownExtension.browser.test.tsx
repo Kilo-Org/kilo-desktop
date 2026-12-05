@@ -145,14 +145,13 @@ describe("kilo.files' markdown extension", () => {
 	});
 
 	it("renders plain paths as file chips only when they exist in the workspace", async () => {
-		const list = vi.fn(async () => ({
-			paths: ["AGENTS.md", "docs/", "docs/TESTING.md"],
-			truncated: false,
+		const listDirectory = vi.fn(async () => ({
+			paths: ["AGENTS.md", "docs/"],
 		}));
 		const existingPaths = vi.fn(async () => ({ paths: ["AGENTS.md", "docs/TESTING.md"] }));
 		const host = await boot({
 			existingPaths,
-			list,
+			listDirectory,
 			resolveFileLink: async ({ relativePath }) => exactAt(relativePath),
 		});
 
@@ -180,7 +179,7 @@ describe("kilo.files' markdown extension", () => {
 			workspaceDirectory: "/workspace/project",
 			relativePaths: ["AGENTS.md", "docs/TESTING.md", "docs/missing.md"],
 		});
-		expect(list).not.toHaveBeenCalled();
+		expect(listDirectory).not.toHaveBeenCalled();
 	});
 
 	describe("clicking an unresolved link", () => {

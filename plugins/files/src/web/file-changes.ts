@@ -23,7 +23,7 @@ export interface FileChangeOptions {
 	readonly files?: readonly string[] | undefined;
 	readonly types?: readonly FileChange["type"][] | undefined;
 	readonly enabled?: boolean | undefined;
-	readonly onFileChange: () => void;
+	readonly onFileChange: (changes: readonly FileChange[]) => void;
 }
 
 /**
@@ -53,7 +53,8 @@ export function useWorkspaceFileChanges(options: FileChangeOptions): void {
 	useEffect(() => {
 		if (!files || !watching) return;
 		return files.on("changed", (event) => {
-			if (filter(event.changes).length > 0) onFileChange.current();
+			const matched = filter(event.changes);
+			if (matched.length > 0) onFileChange.current(matched);
 		});
 	}, [files, filter, onFileChange, watching]);
 }

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { defineDomainObject, method, type PluginDefinitions } from "@kilo-desktop/kernel";
 
 import {
+	directoryListResultSchema,
 	existingPathsInputSchema,
 	externalEditorIdSchema,
 	fileGitStatusEntrySchema,
@@ -11,6 +12,7 @@ import {
 	fileReadResultSchema,
 	filesListResultSchema,
 	fileWriteResultSchema,
+	listDirectoryInputSchema,
 	listInputSchema,
 	openExternalEditorInputSchema,
 	openFileForgetSchema,
@@ -19,6 +21,8 @@ import {
 	openFilesMovedSchema,
 	renameInputSchema,
 	renameResultSchema,
+	searchFilesInputSchema,
+	searchFilesResultSchema,
 	writeInputSchema,
 } from "./models";
 
@@ -55,8 +59,13 @@ export const Documents = defineDomainObject({
 	description: "Listing, reading and saving files inside workspace folders.",
 	state: z.object({}),
 	methods: {
-		/** Every path in the folder (folders end in `/`), sorted; capped. */
-		list: method(listInputSchema, filesListResultSchema),
+		/** Immediate children of one folder (folders end in `/`), sorted; uncapped. */
+		listDirectory: method(listDirectoryInputSchema, directoryListResultSchema),
+		/**
+		 * Ranked file and folder paths matching `query` (folders end in `/`),
+		 * skipping gitignored paths and nested worktrees.
+		 */
+		search: method(searchFilesInputSchema, searchFilesResultSchema),
 		/**
 		 * The folder's files only, skipping gitignored paths (`node_modules`,
 		 * `.venv`, …) and nested worktrees, sorted; capped. What `@` mentions offer.

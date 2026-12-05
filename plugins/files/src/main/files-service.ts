@@ -16,8 +16,15 @@ import {
 	type FileReadResult,
 	TABLE_LIMIT_BYTES,
 } from "../contracts/models";
+import { checkGitIgnoredPaths } from "./git-ignore";
+import {
+	WorkspacePathSearch,
+	type PathSearchOptions,
+	type PathSearchResult,
+} from "./workspace-path-search";
 
 const DEFAULT_SCAN_LIMIT = 25_000;
+const SYMLINK_RESOLVE_BATCH_SIZE = 64;
 const DEFAULT_RESOLVE_SCAN_LIMIT = 1000;
 /**
  * Walks that look for project files (link lookups, `@` mention lists) pair these with
@@ -61,6 +68,11 @@ function hasTableMagic(format: BinaryTableFormat, contents: Buffer): boolean {
 				contents.subarray(-PARQUET_MAGIC.byteLength).equals(PARQUET_MAGIC)
 			);
 	}
+}
+
+export interface DirectoryListResult {
+	readonly paths: string[];
+	readonly ignoredPaths?: string[];
 }
 
 export interface FilesServiceOptions {
@@ -134,6 +146,26 @@ function validEntryName(name: string, platform: NodeJS.Platform): boolean {
 		return false;
 	}
 	return platform !== "win32" || !isAmbiguousWindowsName(name);
+}
+
+function hasGitSegment(segments: readonly string[], platform: NodeJS.Platform): boolean {
+	return segments.some((segment) => {
+		const normalized = platform === "win32" ? segment.replace(/[. ]+$/u, "") : segment;
+		return normalized.toLowerCase() === ".git";
+	});
+}
+
+function normalizeDirectorySegments(directoryPath: string): readonly string[] {
+	const stripped = directoryPath.replace(/[\\/]+$/u, "");
+	if (stripped === "") return [];
+	if (!validRelativePath(stripped)) {
+		throw new KernelError("VALIDATION", "Directory path must stay inside the workspace folder.");
+	}
+	const segments = stripped.split(/[\\/]+/u);
+	if (segments.some((segment) => segment === ".")) {
+		throw new KernelError("VALIDATION", "Directory path must stay inside the workspace folder.");
+	}
+	return segments;
 }
 
 function isProtectedEntry(root: string, target: string, platform: NodeJS.Platform): boolean {
@@ -228,6 +260,10 @@ export class FilesService {
 	private readonly resolveScanLimit: number;
 	private readonly platform: NodeJS.Platform;
 	private readonly pendingScanResults = new Map<string, Promise<ScanResult>>();
+	private readonly pathSearch: WorkspacePathSearch;
+	private readonly checkIgnored:
+		| ((canonicalRoot: string, paths: readonly string[]) => Promise<readonly string[]>)
+		| null;
 
 	constructor(private readonly options: FilesServiceOptions) {
 		this.scanLimit = options.scanLimit ?? DEFAULT_SCAN_LIMIT;
@@ -237,20 +273,146 @@ export class FilesService {
 		this.tableLimitBytes = options.tableLimitBytes ?? TABLE_LIMIT_BYTES;
 		this.resolveScanLimit = options.resolveScanLimit ?? DEFAULT_RESOLVE_SCAN_LIMIT;
 		this.platform = options.platform ?? process.platform;
+		this.pathSearch = new WorkspacePathSearch(
+			options.fileSystem ? { fileSystem: options.fileSystem } : {},
+		);
+		this.checkIgnored = options.fileSystem ? null : checkGitIgnoredPaths;
 	}
 
-	/** Every entry the explorer shows: folders (ending in `/`) and files, gitignored ones included. */
-	list(workspaceDirectory: string): Promise<ScanResult> {
-		return this.scan(workspaceDirectory, {
-			ignore: [".git", ".git/**"],
-			markDirectories: true,
-			onlyFiles: false,
-		});
+	/**
+	 * Immediate children of one directory (`""` for the workspace root).
+	 * Directories end in `/`, sorted; gitignored and hidden entries are included
+	 * while `.git` directories and symlinks escaping the workspace or forming
+	 * ancestor cycles are omitted. Never hits a global entry cap.
+	 */
+	async listDirectory(
+		workspaceDirectory: string,
+		directoryPath = "",
+	): Promise<DirectoryListResult> {
+		const root = await this.authorizedRoot(workspaceDirectory);
+		const segments = normalizeDirectorySegments(directoryPath);
+		if (hasGitSegment(segments, this.platform)) {
+			throw new KernelError("VALIDATION", "Path cannot access .git.");
+		}
+		const target = segments.length > 0 ? path.resolve(root, ...segments) : root;
+		let canonicalDir: string;
+		try {
+			canonicalDir = await this.fileSystem.promises.realpath(target);
+		} catch (error) {
+			throw featureErrorForFilesystem(error, "Could not list workspace directory.");
+		}
+		if (!inside(root, canonicalDir)) {
+			throw new KernelError("VALIDATION", "Path escapes the workspace folder.");
+		}
+		const canonicalRel = path.relative(root, canonicalDir);
+		if (canonicalRel && hasGitSegment(canonicalRel.split(path.sep), this.platform)) {
+			throw new KernelError("VALIDATION", "Path cannot access .git.");
+		}
+		let dirStat: fs.Stats;
+		try {
+			dirStat = await this.fileSystem.promises.stat(canonicalDir);
+		} catch (error) {
+			throw featureErrorForFilesystem(error, "Could not list workspace directory.");
+		}
+		if (!dirStat.isDirectory()) {
+			throw new KernelError("VALIDATION", "Path is not a directory.");
+		}
+
+		let dirents: fs.Dirent[];
+		try {
+			dirents = await this.fileSystem.promises.readdir(canonicalDir, { withFileTypes: true });
+		} catch (error) {
+			throw featureErrorForFilesystem(error, "Could not list workspace directory.");
+		}
+
+		const prefix = segments.length > 0 ? `${segments.join("/")}/` : "";
+		const paths: string[] = [];
+		const symlinks: fs.Dirent[] = [];
+
+		for (const entry of dirents) {
+			if (entry.isSymbolicLink()) {
+				symlinks.push(entry);
+				continue;
+			}
+			if (entry.isDirectory()) {
+				if (entry.name.toLowerCase() === ".git") continue;
+				paths.push(`${prefix}${entry.name}/`);
+			} else if (entry.isFile()) {
+				paths.push(`${prefix}${entry.name}`);
+			}
+		}
+
+		if (symlinks.length > 0) {
+			const ancestors = await this.ancestorRealpaths(root, segments, canonicalDir);
+			for (let offset = 0; offset < symlinks.length; offset += SYMLINK_RESOLVE_BATCH_SIZE) {
+				const batch = symlinks.slice(offset, offset + SYMLINK_RESOLVE_BATCH_SIZE);
+				const resolved = await Promise.all(
+					batch.map(async (entry) => {
+						const full = path.join(canonicalDir, entry.name);
+						try {
+							const real = await this.fileSystem.promises.realpath(full);
+							if (!inside(root, real)) return null;
+							const rel = path.relative(root, real);
+							if (rel && hasGitSegment(rel.split(path.sep), this.platform)) return null;
+							const info = await this.fileSystem.promises.stat(real);
+							if (info.isFile()) return `${prefix}${entry.name}`;
+							if (info.isDirectory()) {
+								if (ancestors.has(real)) return null;
+								return `${prefix}${entry.name}/`;
+							}
+							return null;
+						} catch {
+							return null;
+						}
+					}),
+				);
+				for (const item of resolved) {
+					if (item) paths.push(item);
+				}
+			}
+		}
+
+		paths.sort((a, b) => a.localeCompare(b));
+		if (paths.length === 0 || !this.checkIgnored) {
+			return { paths };
+		}
+		const ignoredPaths = [...(await this.checkIgnored(root, paths).catch(() => []))];
+		return ignoredPaths.length > 0 ? { paths, ignoredPaths } : { paths };
+	}
+
+	private async ancestorRealpaths(
+		root: string,
+		segments: readonly string[],
+		canonicalDir: string,
+	): Promise<Set<string>> {
+		const ancestors = new Set<string>([root, canonicalDir]);
+		if (segments.length === 0) return ancestors;
+		let current = root;
+		for (const segment of segments) {
+			current = path.join(current, segment);
+			try {
+				ancestors.add(await this.fileSystem.promises.realpath(current));
+			} catch {
+				// Best effort — root and canonicalDir are already tracked.
+			}
+		}
+		return ancestors;
+	}
+
+	/** Searches files and directories across the workspace without a global entry cap. */
+	async search(
+		workspaceDirectory: string,
+		query: string,
+		options?: PathSearchOptions,
+	): Promise<PathSearchResult> {
+		const root = await this.authorizedRoot(workspaceDirectory);
+		return this.pathSearch.search(root, query, options);
 	}
 
 	/**
 	 * Files a user would mention: gitignored and nested-worktree paths are skipped
-	 * by the walk itself, so dependency trees neither slow it nor use up the cap.
+	 * so dependency trees and other worktrees don't crowd the list or exhaust the
+	 * cap.
 	 */
 	listFiles(workspaceDirectory: string): Promise<ScanResult> {
 		return this.scan(workspaceDirectory, {
@@ -512,14 +674,16 @@ export class FilesService {
 		} catch (error) {
 			throw featureErrorForFilesystem(error, "The item could not be renamed.");
 		}
+		this.pathSearch.invalidate(root);
 		return { relativePath: path.relative(root, destination).split(path.sep).join("/") };
 	}
 
 	async trash(workspaceDirectory: string, relativePath: string): Promise<{ trashed: true }> {
 		const trash = this.options.trash;
 		if (!trash) throw new KernelError("UNAVAILABLE", "Moving files to the trash is unavailable.");
-		const { target } = await this.entryTarget(workspaceDirectory, relativePath);
+		const { root, target } = await this.entryTarget(workspaceDirectory, relativePath);
 		await trash(target);
+		this.pathSearch.invalidate(root);
 		return { trashed: true };
 	}
 

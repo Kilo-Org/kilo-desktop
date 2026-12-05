@@ -568,3 +568,58 @@ export function filesPaneKind(host: FilesHost): PaneImplementation {
 	return host.renderer.extensions.list(PaneKind).find((kind) => kind.key === FILES_PANE_KIND)!
 		.implementation as PaneImplementation;
 }
+
+/**
+ * Slices a flat fixture list of workspace paths into one directory's immediate
+ * children (matching `Documents.listDirectory`), synthesizing implicit parent
+ * folders for deep fixtures.
+ */
+export function listDirectoryFromPaths(
+	allPaths: readonly string[],
+	directoryPath = "",
+): { paths: string[] } {
+	const dir = directoryPath.replace(/\/+$/u, "");
+	const prefix = dir ? `${dir}/` : "";
+	const children = new Set<string>();
+
+	for (const entry of allPaths) {
+		if (!entry.startsWith(prefix)) continue;
+		const rest = entry.slice(prefix.length);
+		if (!rest) continue;
+		const slash = rest.indexOf("/");
+		if (slash === -1) {
+			children.add(`${prefix}${rest}`);
+		} else {
+			children.add(`${prefix}${rest.slice(0, slash + 1)}`);
+		}
+	}
+
+	return { paths: [...children].sort((a, b) => a.localeCompare(b)) };
+}
+
+/** Filters a flat fixture list of workspace paths (matching `Documents.search`). */
+export function searchFromPaths(
+	allPaths: readonly string[],
+	query: string,
+	limit = 200,
+): { paths: string[]; truncated: boolean } {
+	const needle = query.trim().toLowerCase();
+	if (!needle) return { paths: [], truncated: false };
+	const expanded = new Set<string>();
+	for (const entry of allPaths) {
+		expanded.add(entry);
+		const trimmed = entry.replace(/\/+$/u, "");
+		let slash = trimmed.indexOf("/");
+		while (slash !== -1) {
+			expanded.add(`${trimmed.slice(0, slash)}/`);
+			slash = trimmed.indexOf("/", slash + 1);
+		}
+	}
+	const matches = [...expanded]
+		.filter((entry) => entry.toLowerCase().includes(needle))
+		.sort((a, b) => a.localeCompare(b));
+	return {
+		paths: matches.slice(0, limit),
+		truncated: matches.length > limit,
+	};
+}

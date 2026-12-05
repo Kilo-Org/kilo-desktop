@@ -6,6 +6,8 @@ import {
 	Opener,
 	PaneObjectType,
 	Panes,
+	SessionCleanup,
+	SessionCleanupRule,
 	UrlObjectType,
 	Vcs,
 	WorkSessionObjectType,
@@ -14,6 +16,7 @@ import {
 	Workspaces,
 } from "./model";
 import {
+	CleanupSection,
 	LayoutPresets,
 	NewWorkSessionOption,
 	PaneKind,
@@ -71,8 +74,18 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 		PermissionAutoAnswer,
 		WorkspaceSource,
 		ResourceAction,
+		SessionCleanupRule,
+		CleanupSection,
 	],
-	domainObjects: [Workspaces, FileWatcher, WorkSessions, Panes, WorkSessionsWindow, LayoutPresets],
+	domainObjects: [
+		Workspaces,
+		FileWatcher,
+		WorkSessions,
+		Panes,
+		WorkSessionsWindow,
+		LayoutPresets,
+		SessionCleanup,
+	],
 	objectTypes: [
 		WorkspaceObjectType,
 		WorkSessionObjectType,

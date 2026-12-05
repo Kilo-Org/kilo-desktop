@@ -141,12 +141,6 @@ jobs:
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       AZURE_KEY_VAULT_URI: ${{ secrets.AZURE_KEY_VAULT_URI }}
       AZURE_CERT_NAME: ${{ secrets.AZURE_CERT_NAME }}
-      OSX_BUILD_CERTIFICATE_BASE64: ${{ secrets.OSX_BUILD_CERTIFICATE_BASE64 }}
-      OSX_P12_PASSWORD: ${{ secrets.OSX_P12_PASSWORD }}
-      OSX_NOTARIZATION_KEY: ${{ secrets.OSX_NOTARIZATION_KEY }}
-      OSX_NOTARIZATION_KEY_ID: ${{ secrets.OSX_NOTARIZATION_KEY_ID }}
-      OSX_NOTARIZATION_KEY_ISSUER: ${{ secrets.OSX_NOTARIZATION_KEY_ISSUER }}
-      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
     with:
       preview_build_time: ${{ needs.preflight.outputs.preview_build_time }}
       release_track: ${{ needs.preflight.outputs.release_track }}

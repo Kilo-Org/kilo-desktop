@@ -146,11 +146,10 @@ export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions 
 				},
 				preview: (patch) => {
 					const active = rules();
-					if (active.length === 0) return { deleteCount: 0, archiveCount: 0 };
+					if (active.length === 0) return { deleteCount: 0 };
 					const next = mergeSettings(provider.state, patch);
 					const at = now();
 					let deleteCount = 0;
-					let archiveCount = 0;
 					previewInactiveDays = next.inactiveDays;
 					try {
 						for (const workSession of candidates()) {
@@ -162,12 +161,11 @@ export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions 
 								(key, error) => sdk.logger.warn(`Auto-archive rule ${key} failed`, error),
 							);
 							if (decision?.action === "delete") deleteCount += 1;
-							else if (decision?.action === "archive") archiveCount += 1;
 						}
 					} finally {
 						previewInactiveDays = null;
 					}
-					return { deleteCount, archiveCount };
+					return { deleteCount };
 				},
 			},
 		}),

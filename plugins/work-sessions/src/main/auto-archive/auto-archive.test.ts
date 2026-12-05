@@ -445,13 +445,13 @@ describe("automatic archiving", () => {
 				actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
 				inactiveDays: 7,
 			}),
-		).resolves.toEqual({ deleteCount: 1, archiveCount: 0 });
+		).resolves.toEqual({ deleteCount: 1 });
 		await expect(
 			host.autoArchive.methods.preview({
 				actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
 				inactiveDays: 30,
 			}),
-		).resolves.toEqual({ deleteCount: 0, archiveCount: 0 });
+		).resolves.toEqual({ deleteCount: 0 });
 		expect(host.byId(oldSession.id)).toBeDefined();
 		expect(host.autoArchive.getState().actions[INACTIVE_AUTO_ARCHIVE_RULE]).toBeUndefined();
 	});

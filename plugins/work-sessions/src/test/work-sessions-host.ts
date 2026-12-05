@@ -476,7 +476,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 						});
 						return provider.state;
 					},
-					preview: () => ({ deleteCount: 0, archiveCount: 0 }),
+					preview: () => ({ deleteCount: 0 }),
 				},
 			}),
 		);

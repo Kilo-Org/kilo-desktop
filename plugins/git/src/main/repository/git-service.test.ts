@@ -1473,6 +1473,32 @@ describe("GitService hasWorktreeWork", () => {
 			conflicted.hasWorktreeWork({ directory: "/repo/project", strict: true }),
 		).resolves.toBe(true);
 	});
+
+	it("returns false in strict mode when status fails with ENOENT for a missing directory, but rethrows when the directory exists", async () => {
+		const root = await mkdtemp(join(tmpdir(), "git-service-strict-missing-"));
+		const missingDir = join(root, "removed-worktree");
+		try {
+			const enoent = Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });
+			const service = new GitService({
+				logger,
+				workspaces: folders(root),
+				createClient: () =>
+					clientOf({
+						status: async () => {
+							throw enoent;
+						},
+					}),
+			});
+			await expect(service.hasWorktreeWork({ directory: missingDir, strict: true })).resolves.toBe(
+				false,
+			);
+			await expect(service.hasWorktreeWork({ directory: root, strict: true })).rejects.toThrow(
+				"spawn ENOENT",
+			);
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	});
 });
 
 describe("GitService defaultBranch", () => {

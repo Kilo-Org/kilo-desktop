@@ -261,14 +261,17 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 					rename: unused,
 					setPinned: unused,
 					setArchived: unused,
-					remove: ({ id }) => {
+					remove: ({ id, removeCopy }) => {
 						const provider = workSessions!;
 						const target = provider.state.workSessions.find((candidate) => candidate.id === id);
 						if (!target) return { deleted: false };
 						provider.setState({
 							workSessions: provider.state.workSessions.filter((candidate) => candidate.id !== id),
 						});
-						provider.emit("deleted", { workSession: target });
+						provider.emit("deleted", {
+							workSession: target,
+							...(removeCopy ? { removeCopy: true } : {}),
+						});
 						return { deleted: true };
 					},
 					isolationOptions: () => null,

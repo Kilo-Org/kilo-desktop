@@ -6,6 +6,7 @@ import {
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { PullRequests, type PullRequestsState } from "../../contracts";
+import { workSessionPullRequestDirectory } from "../shared/pull-request-source";
 import {
 	archiveWhenPullRequest,
 	keepUntilLookedUp,
@@ -56,16 +57,8 @@ export function activateAutoArchiveRules(sdk: PluginSdk): void {
 			workspaces = null;
 		},
 	});
-	const directoryOf = (workSession: WorkSession): string | null => {
-		// PullRequests only polls sessions that belong to a workspace; returning a directory
-		// for workspace-less sessions would leave `pull-request-pending` vetoing them forever.
-		if (!workSession.workspaceId) return null;
-		if (workSession.directory) return workSession.directory;
-		const workspace = workspaces
-			?.getState()
-			.workspaces.find((candidate) => candidate.id === workSession.workspaceId);
-		return workspace?.folders.find((folder) => folder.isPrimary)?.path ?? null;
-	};
+	const directoryOf = (workSession: WorkSession): string | null =>
+		workSessionPullRequestDirectory(workSession, workspaces?.getState().workspaces ?? []);
 	const pullRequestOf = (workSession: WorkSession) =>
 		workSessionPullRequest(pullRequests.getState(), workSession, directoryOf(workSession));
 

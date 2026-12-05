@@ -60,12 +60,14 @@ export class WorkSessionRegistry {
 		return after;
 	}
 
-	delete(workSession: WorkSession): void {
+	remove(workSession: WorkSession): void {
 		this.save(this.list().filter((candidate) => candidate.id !== workSession.id));
-		this.announceDeleted(workSession);
 	}
 
-	announceDeleted(workSession: WorkSession): void {
-		this.#provider.emit("deleted", { workSession });
+	announceDeleted(workSession: WorkSession, options?: { readonly removeCopy?: boolean }): void {
+		this.#provider.emit("deleted", {
+			workSession,
+			...(options?.removeCopy ? { removeCopy: true } : {}),
+		});
 	}
 }

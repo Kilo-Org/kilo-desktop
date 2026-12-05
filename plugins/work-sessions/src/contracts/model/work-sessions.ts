@@ -204,6 +204,10 @@ export const WorkSessions = defineDomainObject({
 	events: {
 		created: z.object({ workSession: workSessionSchema }),
 		updated: z.object({ before: workSessionSchema, after: workSessionSchema }),
-		deleted: z.object({ workSession: workSessionSchema }),
+		deleted: z.object({
+			workSession: workSessionSchema,
+			/** True when the caller asked `remove` to remove the session's copy itself. */
+			removeCopy: z.boolean().optional(),
+		}),
 	},
 });

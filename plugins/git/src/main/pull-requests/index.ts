@@ -25,7 +25,11 @@ import {
 	type GithubCliStatus,
 	type PullRequestSnapshot,
 } from "../../contracts";
-import type { PullRequestSource } from "../shared/pull-request-source";
+import {
+	primaryFolderByWorkspace,
+	workSessionPullRequestDirectory,
+	type PullRequestSource,
+} from "../shared/pull-request-source";
 import { PrStatusScheduler, type PrStatusLoadResult, type PrStatusTarget } from "./scheduler";
 import {
 	keepDirectories,
@@ -194,17 +198,11 @@ export function activatePullRequests(
 
 	/** Each work session directory, and whether a live (not archived) work session uses it. */
 	function workSessionDirectories(): Map<string, boolean> {
-		const primaryFolderByWorkspace = new Map(
-			(workspaces?.getState().workspaces ?? []).map((workspace) => [
-				workspace.id,
-				workspace.folders.find((folder) => folder.isPrimary)?.path,
-			]),
-		);
+		const allWorkspaces = workspaces?.getState().workspaces ?? [];
+		const primaryFolders = primaryFolderByWorkspace(allWorkspaces);
 		const directories = new Map<string, boolean>();
 		for (const workSession of workSessions?.getState().workSessions ?? []) {
-			if (!workSession.workspaceId) continue;
-			const directory =
-				workSession.directory ?? primaryFolderByWorkspace.get(workSession.workspaceId);
+			const directory = workSessionPullRequestDirectory(workSession, allWorkspaces, primaryFolders);
 			if (directory) {
 				directories.set(directory, (directories.get(directory) ?? false) || !workSession.archived);
 			}

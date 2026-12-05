@@ -157,12 +157,13 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 					if (!workSession) return { deleted: false };
 					const orphaned = isOrphanedCopySession(registry.list(), id);
 					chats.forget(workSession);
-					registry.delete(workSession);
+					registry.remove(workSession);
 					const deletes = workSession.chatIds.map((chatId) =>
 						chats.write("delete chat", (handle) => handle.methods.delete({ id: chatId })),
 					);
-					if (!removeCopy || !orphaned || !workSession.directory) return { deleted: true };
 					await Promise.all(deletes);
+					registry.announceDeleted(workSession, { removeCopy: Boolean(removeCopy) });
+					if (!removeCopy || !orphaned || !workSession.directory) return { deleted: true };
 					try {
 						await removeWorkSessionCopy(ctx, workSession.directory);
 						return { deleted: true, copyRemoved: true };

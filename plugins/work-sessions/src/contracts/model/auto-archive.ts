@@ -43,8 +43,6 @@ export type AutoArchiveUpdatePatch = z.output<typeof autoArchiveUpdatePatchSchem
 export const autoArchivePreviewSchema = z.object({
 	/** Eligible sessions that match a `delete` rule under the proposed settings. */
 	deleteCount: z.number().int().min(0),
-	/** Eligible sessions that match an `archive` rule under the proposed settings. */
-	archiveCount: z.number().int().min(0),
 });
 export type AutoArchivePreview = z.output<typeof autoArchivePreviewSchema>;
 
@@ -62,7 +60,7 @@ export const AutoArchive = defineDomainObject({
 	methods: {
 		/** Merges `rules`/`actions` over the saved choices and replaces `inactiveDays` when given. */
 		update: method(autoArchiveUpdatePatchSchema, autoArchiveStateSchema),
-		/** Counts eligible sessions matching archive or delete under a proposed settings patch without saving. */
+		/** Counts eligible sessions matching a delete rule under a proposed settings patch without saving. */
 		preview: method(autoArchiveUpdatePatchSchema, autoArchivePreviewSchema),
 	},
 });

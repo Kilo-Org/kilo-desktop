@@ -128,6 +128,7 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 	let serviceRunning = false;
 	let running = false;
 	let requested = false;
+	let scheduled = false;
 
 	function mergeState(
 		current: WorktreeCleanupState,
@@ -167,21 +168,21 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 						workSessions.flatMap((session) => (session.directory ? [session.directory] : [])),
 					);
 					const groups = groupWorktreeSessions(workSessions, keyOf);
+					const pullRequestFor = createPullRequestLookup();
 					const at = now();
 					let matchCount = 0;
 					for (const group of groups) {
 						if (!isGroupSafeForCleanup(group, chats)) continue;
-						if (evaluateTimeCleanupRules(group, next, at) !== null) {
-							matchCount += 1;
-							continue;
-						}
-						if (next.deleteMerged) {
+						let matches = evaluateTimeCleanupRules(group, next, at) !== null;
+						if (!matches && next.deleteMerged) {
 							// react-doctor-disable-next-line react-doctor/async-await-in-loop
 							const pr = await pullRequestFor(group.directory, group.key);
-							if (pr?.state === "merged" && pr.headBranch === group.branch) {
-								matchCount += 1;
-							}
+							matches = pr?.state === "merged" && pr.headBranch === group.branch;
 						}
+						if (!matches) continue;
+						// react-doctor-disable-next-line react-doctor/async-await-in-loop
+						if (!(await isDirectoryWithoutSymlink(group.directory))) continue;
+						matchCount += 1;
 					}
 					return { matchCount };
 				},
@@ -191,11 +192,14 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 
 	function requestCheck(): void {
 		if (!serviceRunning) return;
-		if (running) {
-			requested = true;
-			return;
-		}
-		void drain();
+		requested = true;
+		if (running || scheduled) return;
+		scheduled = true;
+		queueMicrotask(() => {
+			scheduled = false;
+			if (!serviceRunning || running || !requested) return;
+			void drain();
+		});
 	}
 
 	async function drain(): Promise<void> {
@@ -211,6 +215,7 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 			});
 		} finally {
 			running = false;
+			if (requested && serviceRunning) requestCheck();
 		}
 	}
 
@@ -230,20 +235,38 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 		return (directory: string) => cache.get(directory) ?? normalizeDirectoryKey(directory);
 	}
 
-	async function pullRequestFor(
+	function createPullRequestLookup(): (
 		directory: string,
 		canonicalDirectoryKey: string,
-	): Promise<PullRequest | null> {
-		const byDirectory = sdk.domainObjects.get(PullRequests)?.getState().byDirectory;
-		if (!byDirectory) return null;
-		const direct = byDirectory[directory]?.snapshot.pullRequest;
-		if (direct !== undefined) return direct;
-		const entries = Object.entries(byDirectory);
-		const keyOf = await buildCanonicalLookup(entries.map(([entryDir]) => entryDir));
-		for (const [entryDir, entry] of entries) {
-			if (keyOf(entryDir) === canonicalDirectoryKey) return entry.snapshot.pullRequest;
-		}
-		return null;
+	) => Promise<PullRequest | null> {
+		let canonicalByKey: Map<string, PullRequest | null> | null = null;
+		let cachedByDirectory:
+			| Readonly<
+					Record<string, { readonly snapshot: { readonly pullRequest: PullRequest | null } }>
+			  >
+			| undefined;
+
+		return async (
+			directory: string,
+			canonicalDirectoryKey: string,
+		): Promise<PullRequest | null> => {
+			const byDirectory = sdk.domainObjects.get(PullRequests)?.getState().byDirectory;
+			if (!byDirectory) return null;
+			const direct = byDirectory[directory]?.snapshot.pullRequest;
+			if (direct !== undefined) return direct;
+			if (canonicalByKey === null || cachedByDirectory !== byDirectory) {
+				cachedByDirectory = byDirectory;
+				canonicalByKey = new Map();
+				const entries = Object.entries(byDirectory);
+				if (entries.length > 0) {
+					const keyOf = await buildCanonicalLookup(entries.map(([entryDir]) => entryDir));
+					for (const [entryDir, entry] of entries) {
+						canonicalByKey.set(keyOf(entryDir), entry.snapshot.pullRequest);
+					}
+				}
+			}
+			return canonicalByKey.get(canonicalDirectoryKey) ?? null;
+		};
 	}
 
 	function repoDirectoryFor(group: WorktreeSessionGroup): string {
@@ -338,16 +361,43 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 		return result !== null && result.exitCode === 0;
 	}
 
+	/**
+	 * Verifies that `directory` is a real (non-symlink) directory on `branch`
+	 * with a clean working tree (and optional matching tip SHA). Returns the
+	 * current tip SHA (or `null` for an unborn branch) when safe, else `undefined`.
+	 */
+	async function verifyCleanWorktree(
+		directory: string,
+		branch: string,
+		expectedHeadSha?: string | null,
+	): Promise<string | null | undefined> {
+		if (!(await isDirectoryWithoutSymlink(directory))) return undefined;
+		const status = await client.status({ cwd: directory }).catch(() => null);
+		if (!status || !status.exists) return undefined;
+		if (status.currentBranch !== branch) return undefined;
+		const headSha = status.currentTip ?? null;
+		if (expectedHeadSha !== undefined && headSha !== expectedHeadSha) return undefined;
+		if (status.workingDirectory.files.length > 0 || status.doConflictedFilesExist) {
+			return undefined;
+		}
+		return headSha;
+	}
+
 	async function checkGroupReason(
 		group: WorktreeSessionGroup,
 		state: WorktreeCleanupState,
 		at: number,
 		getDefaultBranch: (repoDir: string) => Promise<string | null>,
+		pullRequestFor: (
+			directory: string,
+			canonicalDirectoryKey: string,
+		) => Promise<PullRequest | null>,
 	): Promise<{ reason: string; headSha: string | null } | null> {
 		const timeDecision = evaluateTimeCleanupRules(group, state, at);
-		const pullRequest = state.deleteMerged
-			? await pullRequestFor(group.directory, group.key)
-			: null;
+		const pullRequest =
+			timeDecision === null && state.deleteMerged
+				? await pullRequestFor(group.directory, group.key)
+				: null;
 		const mergedCandidate =
 			timeDecision === null &&
 			state.deleteMerged &&
@@ -355,41 +405,24 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 			pullRequest.headBranch === group.branch;
 		if (timeDecision === null && !mergedCandidate) return null;
 
-		if (!(await isDirectoryWithoutSymlink(group.directory))) return null;
+		const headSha = await verifyCleanWorktree(group.directory, group.branch!);
+		if (headSha === undefined) return null;
 
-		const status = await client.status({ cwd: group.directory }).catch(() => null);
-		if (!status || !status.exists) return null;
-		if (status.currentBranch !== group.branch) return null;
-		if (status.workingDirectory.files.length > 0 || status.doConflictedFilesExist) return null;
-
-		const headSha = status.currentTip ?? null;
 		if (timeDecision !== null) {
 			return { reason: timeDecision.reason, headSha };
 		}
 
 		const repoDir = repoDirectoryFor(group);
 		const defaultBranch = await getDefaultBranch(repoDir);
-		// Skip remote fetch + merge-base when the PR's headSha and baseBranch already match.
-		const matchedByHeadSha =
-			defaultBranch !== null &&
-			headSha !== null &&
-			pullRequest!.baseBranch === defaultBranch &&
-			pullRequest!.headSha === headSha;
-		const integrated = matchedByHeadSha
-			? false
-			: defaultBranch !== null
-				? await isHeadIntegratedIntoDefault(group.directory, repoDir, defaultBranch)
-				: false;
-		if (
-			!isPullRequestMergedIntoDefault(pullRequest, {
-				branch: group.branch!,
-				defaultBranch,
-				headSha,
-				integrated,
-			})
-		) {
-			return null;
-		}
+		const candidate = { branch: group.branch!, defaultBranch, headSha, integrated: false };
+		const merged =
+			isPullRequestMergedIntoDefault(pullRequest, candidate) ||
+			(defaultBranch !== null &&
+				isPullRequestMergedIntoDefault(pullRequest, {
+					...candidate,
+					integrated: await isHeadIntegratedIntoDefault(group.directory, repoDir, defaultBranch),
+				}));
+		if (!merged) return null;
 		return { reason: `merged:${pullRequest!.url}`, headSha };
 	}
 
@@ -418,13 +451,9 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 			if (evaluateTimeCleanupRules(latestGroup, state, now()) === null) return false;
 		}
 
-		if (!(await isDirectoryWithoutSymlink(group.directory))) return false;
-		const status = await client.status({ cwd: group.directory }).catch(() => null);
-		if (!status || !status.exists) return false;
-		if (status.currentBranch !== group.branch) return false;
-		if ((status.currentTip ?? null) !== expectedHeadSha) return false;
-		if (status.workingDirectory.files.length > 0 || status.doConflictedFilesExist) return false;
-		return true;
+		return (
+			(await verifyCleanWorktree(group.directory, group.branch!, expectedHeadSha)) !== undefined
+		);
 	}
 
 	async function removeManagedWorktree(
@@ -463,24 +492,10 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 			return dirs.some((dir) => keyOf(dir) === targetKey);
 		};
 		if (await hasRemainingOwner()) return;
-		if (!(await isDirectoryWithoutSymlink(directory))) return;
-		const status = await client.status({ cwd: directory }).catch(() => null);
-		if (!status || !status.exists) return;
-		if (status.currentBranch !== branch) return;
-		if (status.workingDirectory.files.length > 0 || status.doConflictedFilesExist) return;
-		// Re-verify no session re-attached and git stayed clean before removing.
+		const headSha = await verifyCleanWorktree(directory, branch);
+		if (headSha === undefined) return;
+		// Re-verify settings and ownership after git status before removing.
 		if (!provider.state.deleteOnSessionDelete || (await hasRemainingOwner())) return;
-		const recheck = await client.status({ cwd: directory }).catch(() => null);
-		if (
-			!recheck ||
-			!recheck.exists ||
-			recheck.currentBranch !== branch ||
-			(recheck.currentTip ?? null) !== (status.currentTip ?? null) ||
-			recheck.workingDirectory.files.length > 0 ||
-			recheck.doConflictedFilesExist
-		) {
-			return;
-		}
 		await removeManagedWorktree(directory, branch, "session-deleted");
 	}
 
@@ -505,8 +520,12 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 		state: WorktreeCleanupState,
 		at: number,
 		getDefaultBranch: (repoDir: string) => Promise<string | null>,
+		pullRequestFor: (
+			directory: string,
+			canonicalDirectoryKey: string,
+		) => Promise<PullRequest | null>,
 	): Promise<void> {
-		const decision = await checkGroupReason(group, state, at, getDefaultBranch);
+		const decision = await checkGroupReason(group, state, at, getDefaultBranch, pullRequestFor);
 		if (!decision) return;
 		if (!(await stillSafeToDelete(group, decision.headSha, decision.reason))) return;
 		await removeManagedWorktree(group.directory, group.branch!, decision.reason);
@@ -529,6 +548,7 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 			workSessions.flatMap((session) => (session.directory ? [session.directory] : [])),
 		);
 		const groups = groupWorktreeSessions(workSessions, keyOf);
+		const pullRequestFor = createPullRequestLookup();
 		const defaultBranchCache = new Map<string, string | null>();
 		const getDefaultBranch = async (repoDir: string): Promise<string | null> => {
 			const repoKey = normalizeDirectoryKey(await hostPathIdentity.canonical(repoDir));
@@ -542,7 +562,7 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 			if (!serviceRunning) return;
 			if (!isGroupSafeForCleanup(group, chats)) continue;
 			// react-doctor-disable-next-line react-doctor/async-await-in-loop
-			await sweepGroup(group, state, at, getDefaultBranch);
+			await sweepGroup(group, state, at, getDefaultBranch, pullRequestFor);
 		}
 	}
 
@@ -583,8 +603,8 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 						requestCheck();
 					}
 				});
-				const stopDeleted = handle.on("deleted", ({ workSession }) => {
-					if (!provider.state.deleteOnSessionDelete) return;
+				const stopDeleted = handle.on("deleted", ({ workSession, removeCopy }) => {
+					if (removeCopy || !provider.state.deleteOnSessionDelete) return;
 					if (!workSession.directory || !workSession.branch) return;
 					pendingDeleted.set(normalizeDirectoryKey(workSession.directory), {
 						directory: workSession.directory,

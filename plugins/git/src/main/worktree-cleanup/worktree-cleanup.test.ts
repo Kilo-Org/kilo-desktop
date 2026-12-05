@@ -654,8 +654,49 @@ describe("kilo.git worktree cleanup", () => {
 		await expect(
 			cleanup.methods.preview({ deleteInactive: true, inactiveDays: 30 }),
 		).resolves.toEqual({ matchCount: 0 });
+		// Already-removed worktree directories must not be counted in the confirmation preview.
+		await rm(staleDir, { recursive: true, force: true });
+		await expect(
+			cleanup.methods.preview({ deleteInactive: true, inactiveDays: 7 }),
+		).resolves.toEqual({ matchCount: 0 });
 		expect(cleanup.getState().deleteInactive).toBe(false);
 		expect(statusCalls).toEqual([]);
 		expect(removed).toEqual([]);
+	});
+
+	it("skips deleteOnSessionDelete when removeCopy is already handled by WorkSessions.remove", async () => {
+		const explicitDir = await makeTempDir();
+		const autoDir = await makeTempDir();
+		const { client, statusCalls } = makeClient({});
+		const { vcs, removed } = makeVcs();
+
+		const host = await bootGitMain({
+			entry: definePlugin({
+				activate: (sdk) => {
+					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
+				},
+			}),
+			flags: { [SESSION_CLEANUP_FLAG]: true },
+			core: null,
+			workSessions: {
+				workSessions: [
+					workSession("explicit", { directory: explicitDir, branch: "kilo/fix", updatedAt: NOW }),
+					workSession("auto", { directory: autoDir, branch: "kilo/fix", updatedAt: NOW }),
+				],
+			},
+		});
+
+		const cleanup = host.kernel.kernelSdk.domainObjects.get(WorktreeCleanup)!;
+		const sessions = host.kernel.kernelSdk.domainObjects.get(WorkSessions)!;
+		await cleanup.methods.update({ deleteOnSessionDelete: true });
+
+		await sessions.methods.remove({ id: "explicit", removeCopy: true });
+		await sessions.methods.remove({ id: "auto", removeCopy: false });
+
+		await vi.waitFor(
+			() => expect(removed).toEqual([{ directory: autoDir, deleteBranch: false }]),
+			WAIT,
+		);
+		expect(statusCalls).toEqual([autoDir]);
 	});
 });

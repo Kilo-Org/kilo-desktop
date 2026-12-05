@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { open, rm, writeFile } from "node:fs/promises";
+import { lstat, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path, { basename, isAbsolute, relative, resolve, sep } from "node:path";
 
@@ -387,6 +387,24 @@ async function countUntrackedLines(filePath: string): Promise<number> {
 		return 0;
 	} finally {
 		await handle?.close().catch(() => undefined);
+	}
+}
+
+/** True when a spawn/fs error reports a missing directory (`ENOENT` or `ENOTDIR`). */
+function isMissingPathError(error: unknown): boolean {
+	const code =
+		error && typeof error === "object" && "code" in error && typeof error.code === "string"
+			? error.code
+			: undefined;
+	return code === "ENOENT" || code === "ENOTDIR";
+}
+
+async function isDirectoryMissing(directory: string): Promise<boolean> {
+	try {
+		await lstat(directory);
+		return false;
+	} catch (error) {
+		return isMissingPathError(error);
 	}
 }
 
@@ -1797,7 +1815,12 @@ export class GitService {
 		try {
 			status = await this.#client.status({ cwd: input.directory });
 		} catch (error) {
-			if (input.strict) throw error;
+			if (input.strict) {
+				if (isMissingPathError(error) && (await isDirectoryMissing(input.directory))) {
+					return false;
+				}
+				throw error;
+			}
 			return false;
 		}
 		if (status === null) return Boolean(input.strict);

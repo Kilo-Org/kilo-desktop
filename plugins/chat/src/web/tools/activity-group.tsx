@@ -40,6 +40,10 @@ import {
 	type ActivityPart,
 	type ActivitySegment,
 } from "./tool-categories";
+import {
+	resolveToolCallStatus,
+	type VisibleInteractionPrompts,
+} from "../interactions/pending-interactions";
 import { usePendingInteractions } from "../interactions/PendingInteractionsContext";
 import { ReasoningText } from "../thread/reasoning";
 import { getGroupDiffStats } from "./tool-diff-stats";
@@ -220,18 +224,24 @@ export const ActivityDisclosureIcon: FC<{ open: boolean }> = ({ open }) => {
 };
 
 /**
- * Cross-fades the group trigger's label when it changes (settling → "N tools
- * used", summary ↔ "Show less"). Rendered text is aria-hidden; the trigger's
- * aria-label carries the accessible name so it swaps atomically while the
- * outgoing label is still fading out.
+ * Cross-fades the group trigger's label when the header changes mode
+ * (settling → "N tools used", summary ↔ "Show less"). Keyed on mode/segment
+ * rather than the label string so incrementing counts within the same mode
+ * (e.g. "Read 3 files" → "Read 4 files") update in place without flickering.
+ * Rendered text is aria-hidden; the trigger's aria-label carries the
+ * accessible name so it swaps atomically while the outgoing label is still
+ * fading out.
  */
-const ActivityTriggerLabel: FC<{ label: string; children: ReactNode }> = ({ label, children }) => {
+const ActivityTriggerLabel: FC<{ transitionKey: string; children: ReactNode }> = ({
+	transitionKey,
+	children,
+}) => {
 	const reduceMotion = useReducedMotion();
 	return (
 		<span aria-hidden className="relative block min-w-0 font-medium">
 			<AnimatePresence initial={false} mode="popLayout">
 				<motion.span
-					key={label}
+					key={transitionKey}
 					className="block truncate"
 					initial={{ opacity: 0, y: 4 }}
 					animate={{ opacity: 1, y: 0 }}
@@ -484,11 +494,12 @@ function useActivityGroupSummary(group: GroupLike) {
 	const messageId = useAuiState((s) => s.message.id);
 	const messageRequiresAction = useAuiState((s) => s.message.status?.type === "requires-action");
 	const opencodeParts = useOpenCodeParts();
-	const { questions, permissions } = usePendingInteractions();
+	const interactions = usePendingInteractions();
+	const { questions, permissions } = interactions;
 	return {
 		parts,
 		opencodeParts,
-		summary: summarizeActivity(parts, group.indices),
+		summary: summarizeActivity(parts, group.indices, interactions),
 		hasPendingAsk: ownsPendingAsk(parts, group.indices, questions, messageRequiresAction),
 		hasPendingPermission: ownsPendingPermission(
 			parts,
@@ -716,6 +727,11 @@ const SettledGroupHeader: FC<{
 		settlingSegment?.kind === "editing" || settlingSegment?.kind === "writing"
 			? getGroupDiffStats(parts, settlingSegment.indices, opencodeParts)
 			: null;
+	const transitionKey = settlingSegment
+		? `settling:${settlingSegment.kind}:${settlingSegment.indices[0] ?? 0}`
+		: open
+			? "expanded"
+			: "summary";
 	return (
 		<>
 			{open && !settlingSegment ? null : (
@@ -732,7 +748,7 @@ const SettledGroupHeader: FC<{
 					className="-space-x-1"
 				/>
 			)}
-			<ActivityTriggerLabel label={label}>
+			<ActivityTriggerLabel transitionKey={transitionKey}>
 				{open && !settlingSegment ? "Show less" : <ActivityLabel label={label} />}
 			</ActivityTriggerLabel>
 			{settlingDiffStats ? <DiffCounts {...settlingDiffStats} /> : null}
@@ -749,13 +765,9 @@ function useActivitySegment(group: GroupLike, kind: ActivityKind) {
 	const messageId = useAuiState((s) => s.message.id);
 	const messageRequiresAction = useAuiState((s) => s.message.status?.type === "requires-action");
 	const opencodeParts = useOpenCodeParts();
-	const { questions, permissions } = usePendingInteractions();
-	const segment = activitySegment(
-		parts,
-		group.indices,
-		kind,
-		questions.length + permissions.length > 0,
-	);
+	const interactions = usePendingInteractions();
+	const { questions, permissions } = interactions;
+	const segment = activitySegment(parts, group.indices, kind, interactions);
 	return {
 		parts,
 		segment,
@@ -779,7 +791,7 @@ function activitySegment(
 	parts: readonly ActivityPart[],
 	groupIndices: readonly number[],
 	kind: ActivityKind,
-	promptShowing: boolean,
+	interactions: VisibleInteractionPrompts,
 ): ActivitySegment {
 	const indices = groupIndices.filter((index) => {
 		const part = parts[index];
@@ -788,15 +800,13 @@ function activitySegment(
 	let running = false;
 	let requiresAction = false;
 	for (const index of indices) {
-		const status = parts[index]?.status;
+		const part = parts[index];
+		// "requires-action" with no visible prompt for this tool is either a
+		// request auto-approve is answering or a sibling running in parallel:
+		// treating it as waiting would swap its row for an open disclosure.
+		const status = resolveToolCallStatus(part?.status, part?.toolCallId, interactions);
 		if (status?.type === "running") running = true;
-		// "requires-action" with no prompt showing is a request auto-approve is
-		// answering: the tool is still running, and treating it as waiting would
-		// swap its row for an open disclosure until the answer lands.
-		if (status?.type === "requires-action") {
-			if (promptShowing) requiresAction = true;
-			else running = true;
-		}
+		if (status?.type === "requires-action") requiresAction = true;
 	}
 	return { kind, indices, running, requiresAction };
 }
@@ -866,14 +876,22 @@ const ActivitySubgroupImpl: FC<PropsWithChildren<{ group: GroupLike; kind: Activ
 	// A single label-only activity is fully described by its header. Multiple
 	// items need a disclosure for their child list; asking is the exception
 	// because its questionnaire renders outside the activity group.
-	// While the stream row is collapsed, the parent ActivityGroup owns the icon.
+	// While the stream row is collapsed, the parent ActivityGroup owns the icon
+	// and only expands for thinking, multi-item segments, or a pending
+	// permission — solo non-expanding subgroups (like a running terminal command
+	// that stays manually expandable outside preview mode) must stay unmounted
+	// so their detail body does not flash while the outer collapsible closes.
 	const labelOnly =
 		(LABEL_ONLY_ACTIVITY_KINDS.has(kind) && (kind === "asking" || displayStats.count === 1)) ||
 		(kind !== "thinking" && displayRunning && !runningTerminalHasCommand) ||
 		(displayStats.count === 1 &&
 			!runningTerminalHasCommand &&
 			soloRowHidesItself(kind, parts[segment.indices[0]!]));
-	if (labelOnly && streamCollapsed && segment.indices.length <= 1) return null;
+	const streamExpandable =
+		kind === "thinking" || segment.indices.length > 1 || hasPendingPermission;
+	if (streamCollapsed && (!streamExpandable || (labelOnly && segment.indices.length <= 1))) {
+		return null;
+	}
 
 	const label = active ? meta.liveLabel(stats) : meta.doneLabel(displayStats);
 	const disclosure = !labelOnly && !streamCollapsed;

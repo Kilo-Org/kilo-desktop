@@ -20,7 +20,10 @@ const REFRESH_MS = 250;
 type Kernel = ReturnType<typeof useKernel>;
 type Sdk = ReturnType<typeof useSdk>;
 
-type KernelInput = Omit<DomainMapInput, "includeUnprovided" | "includePoints">;
+type KernelInput = Omit<
+	DomainMapInput,
+	"includeDomains" | "includeAllPlugins" | "includeUnprovided" | "includePoints"
+>;
 
 /**
  * The map's input, from what the kernel discovered plus live main-process and
@@ -125,12 +128,22 @@ export function useDomainMapInput(): KernelInput {
 
 /** The live map, as this window's preferences ask for it. */
 export function useDomainMap({
+	includeDomains = true,
+	includeAllPlugins = false,
 	includeUnprovided,
 	includePoints,
 }: {
+	readonly includeDomains?: boolean;
+	readonly includeAllPlugins?: boolean;
 	readonly includeUnprovided: boolean;
 	readonly includePoints: boolean;
 }): DomainMap {
 	const input = useDomainMapInput();
-	return buildDomainMap({ ...input, includeUnprovided, includePoints });
+	return buildDomainMap({
+		...input,
+		includeDomains,
+		includeAllPlugins,
+		includeUnprovided,
+		includePoints,
+	});
 }

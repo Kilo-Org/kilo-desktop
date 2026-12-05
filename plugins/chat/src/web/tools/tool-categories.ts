@@ -17,6 +17,10 @@ import {
 
 import type { ToolCategory } from "../../contracts";
 import {
+	resolveToolCallStatus,
+	type VisibleInteractionPrompts,
+} from "../interactions/pending-interactions";
+import {
 	basename,
 	getCommandSummary,
 	getPatchInfo,
@@ -247,6 +251,7 @@ export type ActivitySegment = {
 const buildActivitySegments = (
 	parts: readonly ActivityPart[],
 	indices: readonly number[],
+	interactions?: VisibleInteractionPrompts | null,
 ): ActivitySegment[] => {
 	const segments: ActivitySegment[] = [];
 	for (const index of indices) {
@@ -254,8 +259,9 @@ const buildActivitySegments = (
 		if (!part) continue;
 		const kind = getActivityKind(part);
 		if (!kind) continue;
-		const running = part.status?.type === "running";
-		const requiresAction = part.status?.type === "requires-action";
+		const status = resolveToolCallStatus(part.status, part.toolCallId, interactions ?? null);
+		const running = status?.type === "running";
+		const requiresAction = status?.type === "requires-action";
 		const last = segments[segments.length - 1];
 		if (last && last.kind === kind) {
 			last.indices.push(index);
@@ -661,7 +667,7 @@ export const soloRowHidesItself = (kind: ActivityKind, part: ActivityPart | unde
 	if (!part) return false;
 	if (kind === "terminal") {
 		if (isCancelledToolStatus(part.status)) return false;
-		const running = part.status?.type === "running";
+		const running = part.status?.type === "running" || part.status?.type === "requires-action";
 		const parsed = parseBashResult(part.result);
 		if (!running && (parsed.exitCode ?? 0) !== 0) return false;
 		return !(parsed.stdout || parsed.stderr);
@@ -669,7 +675,8 @@ export const soloRowHidesItself = (kind: ActivityKind, part: ActivityPart | unde
 	if (kind === "subagent") {
 		const raw = resultText(part.result);
 		if (isTaskErrorOutput(raw)) return false;
-		return !(part.status?.type !== "running" && unwrapTaskOutput(raw).length > 0);
+		const running = part.status?.type === "running" || part.status?.type === "requires-action";
+		return !(!running && unwrapTaskOutput(raw).length > 0);
 	}
 	return false;
 };
@@ -698,8 +705,9 @@ export type ActivitySummary = {
 export const summarizeActivity = (
 	parts: readonly ActivityPart[],
 	indices: readonly number[],
+	interactions?: VisibleInteractionPrompts | null,
 ): ActivitySummary => {
-	const segments = buildActivitySegments(parts, indices);
+	const segments = buildActivitySegments(parts, indices, interactions);
 	const toolCount = segments.reduce(
 		(n, segment) => (segment.kind === "thinking" ? n : n + segment.indices.length),
 		0,

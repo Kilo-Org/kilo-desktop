@@ -16,7 +16,7 @@ import type { ToolCallComponent } from "./tool-call";
 
 export const BashTerminal: ToolCallComponent = ({ args, result, status, toolCallId }) => {
 	const command = typeof args?.command === "string" ? args.command : "";
-	const isRunning = status?.type === "running";
+	const isInFlight = status?.type === "running" || status?.type === "requires-action";
 	const isCancelled = isCancelledToolStatus(status);
 	const liveOutput = useAuiState((s) => {
 		const custom = s.message.metadata?.custom as { opencode?: { parts?: unknown } } | undefined;
@@ -29,7 +29,7 @@ export const BashTerminal: ToolCallComponent = ({ args, result, status, toolCall
 	const stderr = parsed.stderr ? normalizeBashOutput(parsed.stderr) : undefined;
 	const exitCode = parsed.exitCode ?? 0;
 	const hasOutput = Boolean(stdout || stderr);
-	const isError = !isRunning && exitCode !== 0;
+	const isError = !isInFlight && exitCode !== 0;
 
 	const summaryText = getCommandSummary(args);
 
@@ -47,7 +47,8 @@ export const BashTerminal: ToolCallComponent = ({ args, result, status, toolCall
 			object={summaryText || undefined}
 			status={status}
 			disclosureId={toolCallId}
-			hasDetail={isRunning ? Boolean(command) || hasOutput : hasOutput}
+			toolCallId={toolCallId}
+			hasDetail={isInFlight ? Boolean(command) || hasOutput : hasOutput}
 			completeIcon={completeIcon}
 			hideSoloWithoutDetail={!isError && !isCancelled}
 			detail={

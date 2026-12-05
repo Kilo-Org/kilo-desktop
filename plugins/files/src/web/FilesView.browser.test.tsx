@@ -553,7 +553,7 @@ describe("FilesView", () => {
 		);
 	});
 
-	it("ignores persisted file metadata from outside the current workspace", async () => {
+	it("shows an error instead of reading persisted file metadata from outside the current workspace", async () => {
 		const service = handlers();
 		const listDirectory = vi.fn(service.listDirectory);
 		const read = vi.fn(service.read);
@@ -570,6 +570,13 @@ describe("FilesView", () => {
 		expect(listDirectory).not.toHaveBeenCalled();
 		expect(document.querySelector('[data-qa-id="files-tree"]')).toBeNull();
 		expect(document.querySelector('[data-qa-id="files-breadcrumb"]')).toBeNull();
+		await expect
+			.element(
+				page
+					.getByTestId("files-file-error")
+					.getByText("This file is outside the current workspace."),
+			)
+			.toBeVisible();
 	});
 
 	it("does not show a folder selector for a single-folder workspace", async () => {

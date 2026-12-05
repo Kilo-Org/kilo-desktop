@@ -1,5 +1,6 @@
 import { memo } from "react";
 
+import { useResolvedToolCallStatus } from "../interactions/PendingInteractionsContext";
 import { McpAppToolCall } from "../mcp-apps/ElectronMcpAppRenderer";
 import { isHostableMcpAppTool } from "../mcp-apps/mcp-app-registry";
 import { ToolImageAttachments } from "../media/message-media";
@@ -27,7 +28,10 @@ export const ToolCall = memo(function ToolCall({
 	const { live } = useTurnScope();
 	const waiting = useCallWaiting(tool.id, stepId);
 	const renderers = useToolRenderers();
-	const props = toolCallProps(tool, { live, waiting });
+	const rawProps = toolCallProps(tool, { live, waiting });
+	const resolvedStatus = useResolvedToolCallStatus(rawProps.status, rawProps.toolCallId);
+	const props =
+		resolvedStatus === rawProps.status ? rawProps : { ...rawProps, status: resolvedStatus };
 	const Component =
 		renderers.get(tool.name)?.Component ??
 		(isHostableMcpAppTool(tool.name) ? McpAppToolCall : ToolCallFallback);

@@ -25,6 +25,7 @@
 		"@kilo-desktop/ui": "workspace:*",
 		"@tanstack/react-query": "^5.108.4",
 		"@tanstack/react-router": "^1.170.18",
+		"@tanstack/react-virtual": "^3.14.32",
 		"lucide-react": "catalog:",
 		"motion": "^14.14.0",
 		"react": "^19.3.1",

@@ -150,8 +150,8 @@ describe("mapAiProviderList", () => {
 		});
 
 		expect(Object.keys(aiProviders).toSorted()).toEqual([
+			"amazon-bedrock",
 			"anthropic",
-			"deepseek",
 			"google",
 			"kilo",
 			"openai",
@@ -267,5 +267,70 @@ describe("mapAiProviderList", () => {
 		});
 		expect(models["acme/m"]).not.toHaveProperty("contextWindow");
 		expect(models["acme/m"]).not.toHaveProperty("maxOutputTokens");
+	});
+
+	it("maps provider auth methods, description, priority, and treats OAuth-backed credentials as disconnectable oauth", () => {
+		const openai = provider("openai", { name: "OpenAI" });
+		const bedrock = provider("amazon-bedrock", { name: "Amazon Bedrock" });
+		const { aiProviders } = map({
+			providers: [openai, bedrock],
+			integrations: [
+				integration("openai", {
+					name: "OpenAI",
+					metadata: { description: "GPT and reasoning models", priority: 2 },
+					methods: [
+						{ type: "oauth", id: "browser", label: "ChatGPT Pro/Plus (browser)" },
+						{ type: "oauth", id: "headless", label: "ChatGPT Pro/Plus (headless)" },
+						{ type: "key", label: "Manually enter API Key" },
+					],
+					connections: [{ type: "credential", method: "oauth" }],
+				}),
+				integration("amazon-bedrock", {
+					name: "Amazon Bedrock",
+					methods: [{ type: "env", names: ["AWS_ACCESS_KEY_ID"] }],
+					connections: [{ type: "env" }],
+				}),
+			],
+		});
+
+		expect(aiProviders.openai).toMatchObject({
+			id: "openai",
+			name: "OpenAI",
+			description: "GPT and reasoning models",
+			priority: 2,
+			connected: true,
+			source: "oauth",
+			canDisconnect: true,
+			authMethods: [
+				{ type: "oauth", label: "ChatGPT Pro/Plus (browser)" },
+				{ type: "oauth", label: "ChatGPT Pro/Plus (headless)" },
+				{ type: "api", label: "Manually enter API Key" },
+			],
+		});
+		expect(aiProviders["amazon-bedrock"]).toMatchObject({
+			source: "env",
+			canDisconnect: false,
+		});
+		expect(providersSchema.safeParse(aiProviders).success).toBe(true);
+	});
+
+	it("ignores non-interactive integration methods so state validation stays valid", () => {
+		const { aiProviders } = map({
+			providers: [provider("openai", { name: "OpenAI" }), provider("acme", { name: "Acme" })],
+			integrations: [
+				integration("openai", {
+					methods: [{ type: "oauth", id: "browser", label: "ChatGPT Pro/Plus (browser)" }],
+					connections: [{ type: "credential", method: "oauth" }],
+				}),
+				integration("acme", {
+					methods: [{ type: "command" }],
+					connections: [{ type: "credential", method: "key" }],
+				}),
+			],
+		});
+
+		expect(aiProviders.openai?.authMethods).toHaveLength(1);
+		expect(aiProviders.acme?.authMethods).toBeUndefined();
+		expect(providersSchema.safeParse(aiProviders).success).toBe(true);
 	});
 });

@@ -25,7 +25,7 @@
 		"@kilo-desktop/kernel": "workspace:*",
 		"@kilocode/client": "catalog:",
 		"@kilocode/schema": "catalog:",
-		"@launchdarkly/node-client-sdk": "^4.4.5",
+		"@launchdarkly/node-client-sdk": "^4.4.6",
 		"@modelcontextprotocol/server": "2.4.0",
 		"atomically": "catalog:",
 		"execa": "catalog:",

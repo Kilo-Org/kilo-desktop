@@ -56,3 +56,31 @@ export function needsPerson(request: AutoReplyCandidate): boolean {
 		PERSON_ONLY_FLAGS.some((flag) => request.metadata[flag] === true)
 	);
 }
+
+export type AutoAnswerPolicy = "auto" | "sign-in-only" | "off";
+
+export interface AutoAnswerEligibility {
+	readonly mode: ApprovalMode | undefined;
+	readonly signedIn: boolean;
+	readonly hasSignInTools: boolean;
+}
+
+/** Which permission requests main's auto-approver will currently hold and answer. */
+export function autoAnswerPolicy(eligibility: AutoAnswerEligibility): AutoAnswerPolicy {
+	if (eligibility.mode === "auto") return "auto";
+	return !eligibility.signedIn && eligibility.hasSignInTools ? "sign-in-only" : "off";
+}
+
+/** Whether main's auto-approver will hold and answer this request rather than leaving it for the person. */
+export function willAutoAnswerPermission(
+	request: AutoReplyCandidate,
+	eligibility: {
+		readonly mode: ApprovalMode | undefined;
+		readonly signedIn: boolean;
+		readonly matchesSignInTool: boolean;
+	},
+): boolean {
+	if (needsPerson(request)) return false;
+	if (eligibility.mode === "auto") return true;
+	return !eligibility.signedIn && eligibility.matchesSignInTool;
+}

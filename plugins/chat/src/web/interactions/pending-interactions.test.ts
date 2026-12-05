@@ -4,7 +4,11 @@ import type { FormInfo, PermissionRequest } from "@kilocode/client";
 import { assistantMessage, session as sessionInfo, tool } from "../../test/kilo2/fixtures";
 import { createChatSession } from "../runtime/store/chat-store";
 import type { SessionTree } from "../runtime/store/session-tree";
-import { collectPendingInteractions, subagentOriginOf } from "./pending-interactions";
+import {
+	collectPendingInteractions,
+	resolveToolCallStatus,
+	subagentOriginOf,
+} from "./pending-interactions";
 
 const permission = (id: string, sessionID: string): PermissionRequest => ({
 	id,
@@ -122,5 +126,53 @@ describe("collectPendingInteractions", () => {
 			collectPendingInteractions({ tree: tree(), scopeSessionId: "missing" }).permissions,
 		).toEqual([]);
 		expect(collectPendingInteractions({ tree: undefined }).permissions).toEqual([]);
+	});
+});
+
+describe("resolveToolCallStatus", () => {
+	const requiresAction = { type: "requires-action", reason: "tool-calls" } as const;
+
+	it("turns requires-action into running when no visible prompts exist", () => {
+		expect(
+			resolveToolCallStatus(requiresAction, "call-1", { permissions: [], questions: [] }),
+		).toEqual({ type: "running" });
+	});
+
+	it("keeps requires-action only for the tool call that owns a visible prompt", () => {
+		const forCallTwo: PermissionRequest = {
+			...permission("per_2", "root"),
+			source: { type: "tool", messageID: "msg-1", id: "call-2" },
+		};
+		const interactions = { permissions: [forCallTwo], questions: [] };
+
+		expect(resolveToolCallStatus(requiresAction, "call-1", interactions)).toEqual({
+			type: "running",
+		});
+		expect(resolveToolCallStatus(requiresAction, "call-2", interactions)).toBe(requiresAction);
+	});
+
+	it("keeps requires-action when an unattributed prompt is on the active session, not on a subagent", () => {
+		expect(
+			resolveToolCallStatus(requiresAction, "call-1", {
+				activeSessionId: "root",
+				permissions: [permission("per_unscoped_root", "root")],
+				questions: [],
+			}),
+		).toBe(requiresAction);
+		expect(
+			resolveToolCallStatus(requiresAction, "call-1", {
+				activeSessionId: "root",
+				permissions: [permission("per_unscoped_child", "child")],
+				questions: [],
+			}),
+		).toEqual({ type: "running" });
+		expect(resolveToolCallStatus(requiresAction, "call-1", null)).toBe(requiresAction);
+	});
+
+	it("leaves non-requires-action statuses untouched", () => {
+		const complete = { type: "complete" } as const;
+		expect(resolveToolCallStatus(complete, "call-1", { permissions: [], questions: [] })).toBe(
+			complete,
+		);
 	});
 });

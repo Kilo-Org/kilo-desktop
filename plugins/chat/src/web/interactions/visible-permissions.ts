@@ -12,7 +12,7 @@ import {
 
 import {
 	AutoApprove,
-	needsPerson,
+	willAutoAnswerPermission,
 	type ApprovalMode,
 	type AutoReplyCandidate,
 } from "../../contracts";
@@ -40,8 +40,11 @@ export interface AutoAnswerRules {
 
 /** Whether main's auto-approver will take this request (mirrors its rules). */
 export function autoAnswers(request: AutoReplyCandidate, rules: AutoAnswerRules): boolean {
-	if (needsPerson(request)) return false;
-	return rules.mode === "auto" || (!rules.signedIn && rules.signInTools.has(request.action));
+	return willAutoAnswerPermission(request, {
+		mode: rules.mode,
+		signedIn: rules.signedIn,
+		matchesSignInTool: rules.signInTools.has(request.action),
+	});
 }
 
 /** A transcript permission request as the auto-approver's rules read it. */

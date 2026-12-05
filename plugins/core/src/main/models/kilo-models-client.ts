@@ -1,11 +1,15 @@
 import type {
 	CredentialEntry,
+	FormField,
+	IntegrationAttemptStatus,
 	IntegrationInfo,
 	ModelInfo as KiloModelInfo,
 	ProviderInfo,
 } from "@kilocode/client";
 import { KiloGatewayRpc } from "@kilocode/schema/kilocode/gateway";
 import { KiloSettingsRpc } from "@kilocode/schema/kilocode/settings";
+
+import { KernelError } from "@kilo-desktop/kernel";
 
 import type { ServerConnection } from "../../contracts";
 import { callLocationRpc, createServerClient, locationPluginsReady } from "../agent/server-client";
@@ -21,8 +25,25 @@ export interface KiloModelsClient {
 	readGlobalConfig(): Promise<KiloGlobalConfig>;
 	/** Sets keys in the user's global config at their leaf paths; a `null` value removes. */
 	updateGlobalConfig(set: Readonly<Record<string, unknown>>): Promise<void>;
-	/** Stores an API key as the AI provider's integration credential. */
-	setApiKey(aiProviderId: string, key: string): Promise<void>;
+	/** Stores an API key (and optional form answers) as the AI provider's integration credential. */
+	setApiKey(
+		aiProviderId: string,
+		key: string,
+		metadata?: Readonly<Record<string, string>>,
+	): Promise<void>;
+	/** Starts an OAuth authorization flow for a provider's declared auth method index. */
+	authorizeAiProviderOAuth(
+		aiProviderId: string,
+		method: number,
+		inputs?: Readonly<Record<string, string>>,
+	): Promise<KiloProviderOAuthAuthorization>;
+	/** Completes an in-flight OAuth flow (code submission or polling until complete/aborted). */
+	completeAiProviderOAuth(
+		aiProviderId: string,
+		method: number,
+		code?: string,
+		signal?: AbortSignal,
+	): Promise<void>;
 	/** Removes every credential stored for the AI provider's integration. */
 	removeApiKey(aiProviderId: string): Promise<void>;
 	/** Reloads the server's locations so they pick up credentials and config. */
@@ -44,7 +65,15 @@ const CATALOG_EVENTS = [
 	"credential.switched",
 ] as const;
 
+const OAUTH_POLL_MS = 1_000;
+
 export type CreateKiloModelsClient = (connection: ServerConnection) => KiloModelsClient;
+
+export interface KiloProviderOAuthAuthorization {
+	readonly url: string;
+	readonly method: "auto" | "code";
+	readonly instructions: string;
+}
 
 /** The AI providers Kilo has enabled (`provider.list`), the fields read here. */
 export type KiloProvider = Pick<ProviderInfo, "id" | "name" | "activation"> & {
@@ -64,10 +93,30 @@ export type KiloModel = Pick<
 	}[];
 };
 
+export type KiloIntegrationMethod =
+	| {
+			readonly type: "oauth";
+			readonly id: string;
+			readonly label: string;
+			readonly form?: readonly FormField[] | undefined;
+	  }
+	| {
+			readonly type: "key";
+			readonly label?: string | undefined;
+			readonly form?: readonly FormField[] | undefined;
+	  }
+	| { readonly type: "env"; readonly names?: readonly string[] | undefined }
+	| { readonly type: string; readonly names?: readonly string[] | undefined };
+
+export type KiloIntegrationConnection =
+	| { readonly type: "credential"; readonly method?: "key" | "oauth" | "external" | undefined }
+	| { readonly type: "env" };
+
 /** Every AI provider Kilo knows how to connect (`integration.list`), the fields read here. */
 export type KiloIntegration = Pick<IntegrationInfo, "id" | "name"> & {
-	readonly methods: readonly { readonly type: string; readonly names?: readonly string[] }[];
-	readonly connections: readonly { readonly type: "credential" | "env" }[];
+	readonly metadata?: Readonly<Record<string, unknown>> | undefined;
+	readonly methods: readonly KiloIntegrationMethod[];
+	readonly connections: readonly KiloIntegrationConnection[];
 };
 
 /** Kilo's gateway catalog entry (`kilocode.gateway.models`), the fields read here. */
@@ -98,8 +147,50 @@ export interface KiloGlobalConfig {
 	readonly model?: unknown;
 }
 
+interface PendingOAuthAttempt {
+	readonly integrationID: string;
+	readonly attemptID: string;
+	readonly mode: "auto" | "code";
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+	return new Promise((resolve, reject) => {
+		if (signal?.aborted) {
+			reject(signal.reason ?? new Error("Authorization cancelled."));
+			return;
+		}
+		const timer = setTimeout(() => {
+			signal?.removeEventListener("abort", onAbort);
+			resolve();
+		}, ms);
+		const onAbort = () => {
+			clearTimeout(timer);
+			reject(signal?.reason ?? new Error("Authorization cancelled."));
+		};
+		signal?.addEventListener("abort", onAbort, { once: true });
+	});
+}
+
+function attemptFailure(attempt: IntegrationAttemptStatus): Error {
+	if (attempt.status === "failed") return new Error(attempt.message || "Authorization failed.");
+	if (attempt.status === "expired")
+		return new Error("The authorization code expired. Start again.");
+	return new Error("Authorization did not complete.");
+}
+
+/** Filters an integration's interactive auth methods (`oauth` and `key`) in stable order. */
+export function authMethodsOf(
+	integration: Pick<KiloIntegration, "methods"> | undefined,
+): readonly Extract<KiloIntegrationMethod, { type: "oauth" | "key" }>[] {
+	if (!integration) return [];
+	return integration.methods.filter(
+		(method): method is Extract<KiloIntegrationMethod, { type: "oauth" | "key" }> =>
+			method.type === "oauth" || method.type === "key",
+	);
 }
 
 /** The models API of a running Kilo v2 server, in kilo.core's global directory's location. */
@@ -110,6 +201,7 @@ export function createKiloModelsClient(connection: ServerConnection): KiloModels
 	const gateway = server.rpc(KiloGatewayRpc.Definition);
 	const settings = server.rpc(KiloSettingsRpc.Definition);
 	const rpc = <T>(call: () => Promise<T>) => callLocationRpc(server, directory, call);
+	const pendingOAuth = new Map<string, PendingOAuthAttempt>();
 	const integrationOf = async (aiProviderId: string): Promise<string> => {
 		const { data } = await server.provider.list(location);
 		return data.find((provider) => provider.id === aiProviderId)?.integrationID ?? aiProviderId;
@@ -146,13 +238,83 @@ export function createKiloModelsClient(connection: ServerConnection): KiloModels
 				settings.write({ scope: "global", set: set as Record<string, never> }, location),
 			);
 		},
-		async setApiKey(aiProviderId, key) {
+		async setApiKey(aiProviderId, key, metadata) {
 			await locationPluginsReady(server, directory);
+			const hasMetadata = metadata !== undefined && Object.keys(metadata).length > 0;
 			await server.integration.connect.key({
 				integrationID: await integrationOf(aiProviderId),
 				key,
+				...(hasMetadata ? { answer: { ...metadata } } : {}),
 				...location,
 			});
+		},
+		async authorizeAiProviderOAuth(aiProviderId, method, inputs) {
+			await locationPluginsReady(server, directory);
+			const [integrationID, { data: integrations }] = await Promise.all([
+				integrationOf(aiProviderId),
+				server.integration.list(location),
+			]);
+			const target = integrations.find((entry) => entry.id === integrationID);
+			const chosen = authMethodsOf(target)[method];
+			if (!chosen || chosen.type !== "oauth") {
+				throw new KernelError("BUSINESS", "This provider does not support OAuth authorization.");
+			}
+			const hasInputs = inputs !== undefined && Object.keys(inputs).length > 0;
+			const { data: attempt } = await server.integration.oauth.connect({
+				integrationID,
+				methodID: chosen.id,
+				...(hasInputs ? { answer: { ...inputs } } : {}),
+				...location,
+			});
+			pendingOAuth.set(aiProviderId, {
+				integrationID,
+				attemptID: attempt.attemptID,
+				mode: attempt.mode,
+			});
+			return {
+				url: attempt.url,
+				method: attempt.mode,
+				instructions: attempt.instructions,
+			};
+		},
+		async completeAiProviderOAuth(aiProviderId, _method, code, signal) {
+			const pending = pendingOAuth.get(aiProviderId);
+			if (!pending) {
+				throw new KernelError("BUSINESS", "No OAuth authorization is in progress.");
+			}
+			const attempt = {
+				integrationID: pending.integrationID,
+				attemptID: pending.attemptID,
+				...location,
+			};
+			const cancel = () => void server.integration.oauth.cancel(attempt).catch(() => undefined);
+			signal?.addEventListener("abort", cancel, { once: true });
+			try {
+				if (code || pending.mode === "code") {
+					await server.integration.oauth.complete(
+						{ ...attempt, ...(code ? { code } : {}) },
+						signal ? { signal } : undefined,
+					);
+					return;
+				}
+				for (;;) {
+					const { data: status } = await server.integration.oauth
+						.status(attempt, signal ? { signal } : undefined)
+						.catch((error: unknown) => {
+							signal?.throwIfAborted();
+							throw error;
+						});
+					signal?.throwIfAborted();
+					if (status.status === "complete") return;
+					if (status.status !== "pending") throw attemptFailure(status);
+					await delay(OAUTH_POLL_MS, signal);
+				}
+			} finally {
+				signal?.removeEventListener("abort", cancel);
+				if (pendingOAuth.get(aiProviderId) === pending) {
+					pendingOAuth.delete(aiProviderId);
+				}
+			}
 		},
 		async removeApiKey(aiProviderId) {
 			const credentials = await credentialsOf(await integrationOf(aiProviderId));

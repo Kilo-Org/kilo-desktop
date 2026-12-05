@@ -18,8 +18,10 @@ import { PERMISSION_AUTO_ANSWER_TIMEOUT_MS } from "@kilo-desktop/plugin-work-ses
 import {
 	AUTO_APPROVE_TOOL_APPROVAL_ID,
 	AutoApprove,
+	autoAnswerPolicy,
 	CHAT_PLUGIN_ID,
 	needsPerson,
+	willAutoAnswerPermission,
 	type ApprovalMode,
 } from "../../contracts";
 
@@ -208,20 +210,25 @@ export function activateAutoApprove(sdk: PluginSdk): void {
 	async function consider(chatId: string, permissionId: string): Promise<void> {
 		const handle = chats;
 		if (!handle) return;
-		const auto = autoApproveCtx!.state.mode === "auto";
-		if (!auto && (sdk.context.get(SIGNED_IN_KEY) || signInTools().size === 0)) return;
+		const mode = autoApproveCtx!.state.mode;
+		const policy = autoAnswerPolicy({
+			mode,
+			signedIn: sdk.context.get(SIGNED_IN_KEY) === true,
+			hasSignInTools: signInTools().size > 0,
+		});
+		if (policy === "off") return;
 		const snapshot = generation;
 		try {
 			const request = await requestOf(handle, chatId, permissionId);
 			// The mode changed while reading: what was decided for it no longer holds.
 			if (generation !== snapshot) return;
 			if (!request || needsPerson(request)) return;
-			if (
-				!auto &&
-				(sdk.context.get(SIGNED_IN_KEY) || !request.toolKey || !signInTools().has(request.toolKey))
-			) {
-				return;
-			}
+			const shouldHold = willAutoAnswerPermission(request, {
+				mode,
+				signedIn: sdk.context.get(SIGNED_IN_KEY) === true,
+				matchesSignInTool: Boolean(request.toolKey && signInTools().has(request.toolKey)),
+			});
+			if (!shouldHold) return;
 			hold(permissionId);
 			await handle.methods.replyPermission({ chatId, permissionId, decision: "once" });
 		} catch (error) {

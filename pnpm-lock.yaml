@@ -241,8 +241,8 @@ catalogs:
       specifier: ^2.1.1
       version: 2.1.1
     electron:
-      specifier: ^45.4.1
-      version: 45.4.1
+      specifier: ^45.6.1
+      version: 45.6.1
     electron-log:
       specifier: ^5.4.3
       version: 5.4.4
@@ -253,7 +253,7 @@ catalogs:
       specifier: ^4.17.21
       version: 4.18.1
     lucide-react:
-      specifier: ^1.86.0
+      specifier: ^1.87.0
       version: 1.87.0
     p-limit:
       specifier: ^7.3.2
@@ -312,8 +312,8 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       concurrently:
-        specifier: ^10.0.7
-        version: 10.0.7
+        specifier: ^10.1.0
+        version: 10.1.0
       cross-env:
         specifier: ^10.1.0
         version: 10.1.0
@@ -337,7 +337,7 @@ importers:
         version: 1.96.0
       react-doctor:
         specifier: 0.9.23
-        version: 0.9.23(@opentelemetry/core@2.12.1(@opentelemetry/api@1.9.1))(eslint@9.39.4(jiti@2.7.0)(supports-color@10.2.2))(react@19.3.1)(supports-color@10.2.2)
+        version: 0.9.23(@opentelemetry/core@2.12.1(@opentelemetry/api@1.9.1))(eslint@9.39.4(jiti@2.7.0)(supports-color@11.0.0))(react@19.3.1)(supports-color@11.0.0)
       tsrs:
         specifier: 0.25.0-ts7.1.0-beta
         version: 0.25.0-ts7.1.0-beta
@@ -355,7 +355,7 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
       wait-on:
         specifier: ^9.5.1
-        version: 9.5.1(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
+        version: 9.5.1(debug@4.4.3(supports-color@11.0.0))(supports-color@11.0.0)
 
   apps/desktop:
     dependencies:
@@ -427,7 +427,7 @@ importers:
         version: 8.5.0
       '@vscode/proxy-agent':
         specifier: ^0.46.0
-        version: 0.46.0(supports-color@10.2.2)
+        version: 0.46.0(supports-color@11.0.0)
       electron-debug:
         specifier: ^5.0.0
         version: 5.0.0
@@ -436,7 +436,7 @@ importers:
         version: 5.4.4
       electron-squirrel-startup:
         specifier: ^1.0.1
-        version: 1.0.1(supports-color@10.2.2)
+        version: 1.0.1(supports-color@11.0.0)
       electron-store:
         specifier: ^12.0.0
         version: 12.0.0
@@ -461,34 +461,34 @@ importers:
     devDependencies:
       '@electron-forge/cli':
         specifier: 8.0.1
-        version: 8.0.1(@types/react@19.3.3)(supports-color@10.2.2)
+        version: 8.0.1(@types/react@19.3.3)(supports-color@11.0.0)
       '@electron-forge/maker-deb':
         specifier: 8.0.1
-        version: 8.0.1(supports-color@10.2.2)
+        version: 8.0.1(supports-color@11.0.0)
       '@electron-forge/maker-dmg':
         specifier: 8.0.1
-        version: 8.0.1(supports-color@10.2.2)
+        version: 8.0.1(supports-color@11.0.0)
       '@electron-forge/maker-rpm':
         specifier: 8.0.1
-        version: 8.0.1(supports-color@10.2.2)
+        version: 8.0.1(supports-color@11.0.0)
       '@electron-forge/maker-squirrel':
         specifier: 8.0.1
-        version: 8.0.1(supports-color@10.2.2)
+        version: 8.0.1(supports-color@11.0.0)
       '@electron-forge/maker-zip':
         specifier: 8.0.1
-        version: 8.0.1(supports-color@10.2.2)
+        version: 8.0.1(supports-color@11.0.0)
       '@electron-forge/plugin-fuses':
         specifier: 8.0.1
-        version: 8.0.1(@electron/fuses@2.1.3)(supports-color@10.2.2)
+        version: 8.0.1(@electron/fuses@2.1.3)(supports-color@11.0.0)
       '@electron-forge/plugin-vite':
         specifier: 8.0.1
-        version: 8.0.1(supports-color@10.2.2)
+        version: 8.0.1(supports-color@11.0.0)
       '@electron-forge/publisher-s3':
         specifier: 8.0.1
-        version: 8.0.1(supports-color@10.2.2)
+        version: 8.0.1(supports-color@11.0.0)
       '@electron-forge/shared-types':
         specifier: 8.0.1
-        version: 8.0.1(supports-color@10.2.2)
+        version: 8.0.1(supports-color@11.0.0)
       '@electron/fuses':
         specifier: ^2.0.0
         version: 2.1.3
@@ -521,10 +521,10 @@ importers:
         version: 10.1.0
       electron:
         specifier: 'catalog:'
-        version: 45.4.1(supports-color@10.2.2)
+        version: 45.6.1(supports-color@11.0.0)
       electron-winstaller:
         specifier: 5.4.4
-        version: 5.4.4(supports-color@10.2.2)
+        version: 5.4.4(supports-color@11.0.0)
       p-defer:
         specifier: ^4.0.1
         version: 4.0.1
@@ -684,8 +684,8 @@ importers:
         specifier: 'catalog:'
         version: 1.65.2
       shadcn:
-        specifier: ^4.23.1
-        version: 4.24.1(babel-plugin-macros@3.1.0)(supports-color@10.2.2)
+        specifier: ^4.24.0
+        version: 4.24.1(babel-plugin-macros@3.1.0)(supports-color@11.0.0)
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
@@ -1363,7 +1363,7 @@ importers:
         specifier: ^5.108.4
         version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
       '@tanstack/react-virtual':
-        specifier: ^3.14.31
+        specifier: ^3.14.32
         version: 3.14.32(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority:
         specifier: ^0.7.1
@@ -1451,7 +1451,7 @@ importers:
         specifier: 'catalog:'
         version: 0.0.0-v2-273
       '@launchdarkly/node-client-sdk':
-        specifier: ^4.4.5
+        specifier: ^4.4.6
         version: 4.4.6
       '@modelcontextprotocol/server':
         specifier: 2.4.0
@@ -1680,7 +1680,7 @@ importers:
         specifier: ^5.108.4
         version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
       '@tanstack/react-virtual':
-        specifier: ^3.14.31
+        specifier: ^3.14.32
         version: 3.14.32(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
         specifier: 'catalog:'
@@ -1920,7 +1920,7 @@ importers:
         specifier: ^5.108.4
         version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
       '@tanstack/react-virtual':
-        specifier: ^3.14.31
+        specifier: ^3.14.32
         version: 3.14.32(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       cmdk:
         specifier: ^1.1.1
@@ -2272,7 +2272,7 @@ importers:
         specifier: ^4.3.5
         version: 4.3.5
       tar:
-        specifier: ^8.0.4
+        specifier: ^8.1.2
         version: 8.1.2
       tsx:
         specifier: ^4.23.15
@@ -2335,6 +2335,9 @@ importers:
       '@tanstack/react-router':
         specifier: ^1.170.18
         version: 1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@tanstack/react-virtual':
+        specifier: ^3.14.32
+        version: 3.14.32(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
         specifier: 'catalog:'
         version: 1.87.0(@types/react@19.3.3)(react@19.3.1)
@@ -2512,7 +2515,7 @@ importers:
         specifier: ^2.6.0
         version: 2.6.0
       '@tanstack/react-virtual':
-        specifier: ^3.14.31
+        specifier: ^3.14.32
         version: 3.14.32(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@types/picomatch':
         specifier: ^4.0.3
@@ -6601,6 +6604,10 @@ packages:
     resolution: {integrity: sha512-7NzBL0rN6fMUW+f7A6Io4h40qQlG+xGmtMxfbnH/K7TAtt8JQWVQK+6g0UXKMeVJoyV5EkkNsErQ8pVD3bLHbA==}
     engines: {node: ^12.17.0 || ^14.13 || >=16.0.0}
 
+  chalk@6.0.1:
+    resolution: {integrity: sha512-/Ce6KNm3vIbWdMlNna6RVIZ/ICQxnJxCicet5LBKK9ZffBkqzDw0xh9EiKSljdRtiIQ1S1z4YgcscUUGzNCWrA==}
+    engines: {node: '>=22'}
+
   character-entities-html4@2.1.0:
     resolution: {integrity: sha512-1v7fgQRj6hnSwFpq1Eu0ynr/CDEw0rXo2B61qXrLNdHZmPKgb7fqS1a2JwF0rISo9q77jDI8VMEHoApn8qDoZA==}
 
@@ -6719,8 +6726,8 @@ packages:
   concat-map@0.0.1:
     resolution: {integrity: sha512-/Srv4dswyQNBfohGpz9o6Yb3Gz3SrUDqBH5rTuhGR7ahtlbYKnVxw2bCFMRljaA7EXHaXZ8wsHdodFvbkhKmqg==}
 
-  concurrently@10.0.7:
-    resolution: {integrity: sha512-zMCeLhawVIj3SLbpg0/BWCdJl1wcBSpcHKbNrhaM01P3xAlEWcH30Lea2q+F4uGZ7YM0scDK0dgpWyn1uCJj6w==}
+  concurrently@10.1.0:
+    resolution: {integrity: sha512-Zg+cmqvXKtvYnrticZHTusSBbkerXjBJUjvta/ujFIskBX3luCQrKIX/yTuFC42XS/6x6Voe/NeAjwsfrdFz0g==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -6957,8 +6964,8 @@ packages:
     resolution: {integrity: sha512-j9ETcBGJaXxAY/b6UBpR7LZfjdU4BAO+yvr4ifqHEdyuc3UNCy91PDGkWKY5UQ4coHNYfnwFggrqD6QPeFGAlg==}
     engines: {node: '>=8.0.0'}
 
-  electron@45.4.1:
-    resolution: {integrity: sha512-DjsJ/eQhovkjf1vYFFyh5GB8NMx+L5bdYaonvGOlWselg3DQ0fwIF0N/+2hrPsoS4whmmNswh21ym/8dgt1y5Q==}
+  electron@45.6.1:
+    resolution: {integrity: sha512-HgOQLBBGC7adDbgrU/d75XczdR/MFledQootE+nLeXieizOCKaY32LmSb5yzz8MD7R4ILv8FF4ygkl8YmXk8Lw==}
     engines: {node: '>= 22.12.0'}
     hasBin: true
 
@@ -8821,9 +8828,9 @@ packages:
     resolution: {integrity: sha512-MvjXzkz/BOfyVDkG0oFOtBxHX2u3gKbMHIF/dXblZsgD3BWOFLmHovIpZY7BykJdAjcqRCBi1WYBNdEC9yI7vg==}
     engines: {node: '>= 8.0'}
 
-  supports-color@10.2.2:
-    resolution: {integrity: sha512-SS+jx45GF1QjgEXQx4NJZV9ImqmO2NPz5FNsIHrsDjh2YsHnawpan7SNQ1o8NuhrbHZy9AZhIoCUiCeaW/C80g==}
-    engines: {node: '>=18'}
+  supports-color@11.0.0:
+    resolution: {integrity: sha512-/zyImLdxhdygBIaVX0xTlQhKaCDLCrm665aqHk8xqK/Pa6k61fL6gwQGQq1k31yNyz6x55PppQgF2DMyPQa5xw==}
+    engines: {node: '>=22'}
 
   supports-color@7.2.0:
     resolution: {integrity: sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw==}
@@ -9311,6 +9318,10 @@ packages:
     resolution: {integrity: sha512-4UEqdc2RYGHZc7Doyqkrqiln3p9X2DZVxaGbwhn2pi7MrRagKaOcIKe8L3OxYcbhXLgLFUS3zAYuQjKBQgmuNg==}
     engines: {node: ^20.19.0 || ^22.12.0 || >=23}
 
+  yargs@18.2.0:
+    resolution: {integrity: sha512-9OpKOLeaoNFecEp7P6iYbzze/5CqWoH7N3SMs/6y1XF4nMvFMspEGZzJ6uFi9MmQwXhyzqYoSEKO3tvA3Z/o2w==}
+    engines: {node: ^20.19.0 || ^22.12.0 || >=23}
+
   yocto-queue@0.1.0:
     resolution: {integrity: sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q==}
     engines: {node: '>=10'}
@@ -9569,20 +9580,20 @@ snapshots:
 
   '@babel/compat-data@7.29.7': {}
 
-  '@babel/core@7.29.7(supports-color@10.2.2)':
+  '@babel/core@7.29.7(supports-color@11.0.0)':
     dependencies:
       '@babel/code-frame': 7.29.7
       '@babel/generator': 7.29.7
       '@babel/helper-compilation-targets': 7.29.7
-      '@babel/helper-module-transforms': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
+      '@babel/helper-module-transforms': 7.29.7(@babel/core@7.29.7(supports-color@11.0.0))(supports-color@11.0.0)
       '@babel/helpers': 7.29.7
       '@babel/parser': 7.29.7
       '@babel/template': 7.29.7
-      '@babel/traverse': 7.29.7(supports-color@10.2.2)
+      '@babel/traverse': 7.29.7(supports-color@11.0.0)
       '@babel/types': 7.29.7
       '@jridgewell/remapping': 2.3.5
       convert-source-map: 2.0.0
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       gensync: 1.0.0-beta.2
       json5: 2.2.3
       semver: 6.3.1
@@ -9609,41 +9620,41 @@ snapshots:
       lru-cache: 5.1.1
       semver: 6.3.1
 
-  '@babel/helper-create-class-features-plugin@7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)':
+  '@babel/helper-create-class-features-plugin@7.29.7(@babel/core@7.29.7(supports-color@11.0.0))(supports-color@11.0.0)':
     dependencies:
-      '@babel/core': 7.29.7(supports-color@10.2.2)
+      '@babel/core': 7.29.7(supports-color@11.0.0)
       '@babel/helper-annotate-as-pure': 7.29.7
-      '@babel/helper-member-expression-to-functions': 7.29.7(supports-color@10.2.2)
+      '@babel/helper-member-expression-to-functions': 7.29.7(supports-color@11.0.0)
       '@babel/helper-optimise-call-expression': 7.29.7
-      '@babel/helper-replace-supers': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
-      '@babel/helper-skip-transparent-expression-wrappers': 7.29.7(supports-color@10.2.2)
-      '@babel/traverse': 7.29.7(supports-color@10.2.2)
+      '@babel/helper-replace-supers': 7.29.7(@babel/core@7.29.7(supports-color@11.0.0))(supports-color@11.0.0)
+      '@babel/helper-skip-transparent-expression-wrappers': 7.29.7(supports-color@11.0.0)
+      '@babel/traverse': 7.29.7(supports-color@11.0.0)
       semver: 6.3.1
     transitivePeerDependencies:
       - supports-color
 
   '@babel/helper-globals@7.29.7': {}
 
-  '@babel/helper-member-expression-to-functions@7.29.7(supports-color@10.2.2)':
+  '@babel/helper-member-expression-to-functions@7.29.7(supports-color@11.0.0)':
     dependencies:
-      '@babel/traverse': 7.29.7(supports-color@10.2.2)
+      '@babel/traverse': 7.29.7(supports-color@11.0.0)
       '@babel/types': 7.29.7
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/helper-module-imports@7.29.7(supports-color@10.2.2)':
+  '@babel/helper-module-imports@7.29.7(supports-color@11.0.0)':
     dependencies:
-      '@babel/traverse': 7.29.7(supports-color@10.2.2)
+      '@babel/traverse': 7.29.7(supports-color@11.0.0)
       '@babel/types': 7.29.7
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/helper-module-transforms@7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)':
+  '@babel/helper-module-transforms@7.29.7(@babel/core@7.29.7(supports-color@11.0.0))(supports-color@11.0.0)':
     dependencies:
-      '@babel/core': 7.29.7(supports-color@10.2.2)
-      '@babel/helper-module-imports': 7.29.7(supports-color@10.2.2)
+      '@babel/core': 7.29.7(supports-color@11.0.0)
+      '@babel/helper-module-imports': 7.29.7(supports-color@11.0.0)
       '@babel/helper-validator-identifier': 7.29.7
-      '@babel/traverse': 7.29.7(supports-color@10.2.2)
+      '@babel/traverse': 7.29.7(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -9653,18 +9664,18 @@ snapshots:
 
   '@babel/helper-plugin-utils@7.29.7': {}
 
-  '@babel/helper-replace-supers@7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)':
+  '@babel/helper-replace-supers@7.29.7(@babel/core@7.29.7(supports-color@11.0.0))(supports-color@11.0.0)':
     dependencies:
-      '@babel/core': 7.29.7(supports-color@10.2.2)
-      '@babel/helper-member-expression-to-functions': 7.29.7(supports-color@10.2.2)
+      '@babel/core': 7.29.7(supports-color@11.0.0)
+      '@babel/helper-member-expression-to-functions': 7.29.7(supports-color@11.0.0)
       '@babel/helper-optimise-call-expression': 7.29.7
-      '@babel/traverse': 7.29.7(supports-color@10.2.2)
+      '@babel/traverse': 7.29.7(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/helper-skip-transparent-expression-wrappers@7.29.7(supports-color@10.2.2)':
+  '@babel/helper-skip-transparent-expression-wrappers@7.29.7(supports-color@11.0.0)':
     dependencies:
-      '@babel/traverse': 7.29.7(supports-color@10.2.2)
+      '@babel/traverse': 7.29.7(supports-color@11.0.0)
       '@babel/types': 7.29.7
     transitivePeerDependencies:
       - supports-color
@@ -9692,43 +9703,43 @@ snapshots:
     dependencies:
       '@babel/types': 8.0.4
 
-  '@babel/plugin-syntax-jsx@7.29.7(@babel/core@7.29.7(supports-color@10.2.2))':
+  '@babel/plugin-syntax-jsx@7.29.7(@babel/core@7.29.7(supports-color@11.0.0))':
     dependencies:
-      '@babel/core': 7.29.7(supports-color@10.2.2)
+      '@babel/core': 7.29.7(supports-color@11.0.0)
       '@babel/helper-plugin-utils': 7.29.7
 
-  '@babel/plugin-syntax-typescript@7.29.7(@babel/core@7.29.7(supports-color@10.2.2))':
+  '@babel/plugin-syntax-typescript@7.29.7(@babel/core@7.29.7(supports-color@11.0.0))':
     dependencies:
-      '@babel/core': 7.29.7(supports-color@10.2.2)
+      '@babel/core': 7.29.7(supports-color@11.0.0)
       '@babel/helper-plugin-utils': 7.29.7
 
-  '@babel/plugin-transform-modules-commonjs@7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)':
+  '@babel/plugin-transform-modules-commonjs@7.29.7(@babel/core@7.29.7(supports-color@11.0.0))(supports-color@11.0.0)':
     dependencies:
-      '@babel/core': 7.29.7(supports-color@10.2.2)
-      '@babel/helper-module-transforms': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
+      '@babel/core': 7.29.7(supports-color@11.0.0)
+      '@babel/helper-module-transforms': 7.29.7(@babel/core@7.29.7(supports-color@11.0.0))(supports-color@11.0.0)
       '@babel/helper-plugin-utils': 7.29.7
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/plugin-transform-typescript@7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)':
+  '@babel/plugin-transform-typescript@7.29.7(@babel/core@7.29.7(supports-color@11.0.0))(supports-color@11.0.0)':
     dependencies:
-      '@babel/core': 7.29.7(supports-color@10.2.2)
+      '@babel/core': 7.29.7(supports-color@11.0.0)
       '@babel/helper-annotate-as-pure': 7.29.7
-      '@babel/helper-create-class-features-plugin': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
+      '@babel/helper-create-class-features-plugin': 7.29.7(@babel/core@7.29.7(supports-color@11.0.0))(supports-color@11.0.0)
       '@babel/helper-plugin-utils': 7.29.7
-      '@babel/helper-skip-transparent-expression-wrappers': 7.29.7(supports-color@10.2.2)
-      '@babel/plugin-syntax-typescript': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))
+      '@babel/helper-skip-transparent-expression-wrappers': 7.29.7(supports-color@11.0.0)
+      '@babel/plugin-syntax-typescript': 7.29.7(@babel/core@7.29.7(supports-color@11.0.0))
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/preset-typescript@7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)':
+  '@babel/preset-typescript@7.29.7(@babel/core@7.29.7(supports-color@11.0.0))(supports-color@11.0.0)':
     dependencies:
-      '@babel/core': 7.29.7(supports-color@10.2.2)
+      '@babel/core': 7.29.7(supports-color@11.0.0)
       '@babel/helper-plugin-utils': 7.29.7
       '@babel/helper-validator-option': 7.29.7
-      '@babel/plugin-syntax-jsx': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))
-      '@babel/plugin-transform-modules-commonjs': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
-      '@babel/plugin-transform-typescript': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
+      '@babel/plugin-syntax-jsx': 7.29.7(@babel/core@7.29.7(supports-color@11.0.0))
+      '@babel/plugin-transform-modules-commonjs': 7.29.7(@babel/core@7.29.7(supports-color@11.0.0))(supports-color@11.0.0)
+      '@babel/plugin-transform-typescript': 7.29.7(@babel/core@7.29.7(supports-color@11.0.0))(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -9740,7 +9751,7 @@ snapshots:
       '@babel/parser': 7.29.7
       '@babel/types': 7.29.7
 
-  '@babel/traverse@7.29.7(supports-color@10.2.2)':
+  '@babel/traverse@7.29.7(supports-color@11.0.0)':
     dependencies:
       '@babel/code-frame': 7.29.7
       '@babel/generator': 7.29.7
@@ -9748,7 +9759,7 @@ snapshots:
       '@babel/parser': 7.29.7
       '@babel/template': 7.29.7
       '@babel/types': 7.29.7
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -9820,14 +9831,14 @@ snapshots:
 
   '@dotenvx/primitives@0.8.0': {}
 
-  '@electron-forge/cli@8.0.1(@types/react@19.3.3)(supports-color@10.2.2)':
+  '@electron-forge/cli@8.0.1(@types/react@19.3.3)(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/core': 8.0.1(@types/react@19.3.3)(supports-color@10.2.2)
-      '@electron-forge/core-utils': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/shared-types': 8.0.1(supports-color@10.2.2)
-      '@electron/get': 5.1.0(supports-color@10.2.2)
+      '@electron-forge/core': 8.0.1(@types/react@19.3.3)(supports-color@11.0.0)
+      '@electron-forge/core-utils': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
+      '@electron/get': 5.1.0(supports-color@11.0.0)
       commander: 11.1.0
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       listr2: 11.1.1
       semver: 7.8.6
     transitivePeerDependencies:
@@ -9837,29 +9848,29 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/core-utils@8.0.1(supports-color@10.2.2)':
+  '@electron-forge/core-utils@8.0.1(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/shared-types': 8.0.1(supports-color@10.2.2)
-      '@electron/rebuild': 4.2.0(supports-color@10.2.2)
+      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
+      '@electron/rebuild': 4.2.0(supports-color@11.0.0)
       '@malept/cross-spawn-promise': 2.0.0
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       graceful-fs: 4.2.11
       semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/core@8.0.1(@types/react@19.3.3)(supports-color@10.2.2)':
+  '@electron-forge/core@8.0.1(@types/react@19.3.3)(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/core-utils': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/maker-base': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/multi-logger': 8.0.1(@types/react@19.3.3)(supports-color@10.2.2)
-      '@electron-forge/plugin-base': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/publisher-base': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/shared-types': 8.0.1(supports-color@10.2.2)
+      '@electron-forge/core-utils': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/maker-base': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/multi-logger': 8.0.1(@types/react@19.3.3)(supports-color@11.0.0)
+      '@electron-forge/plugin-base': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/publisher-base': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
       '@electron-forge/tracer': 8.0.1
-      '@electron/get': 5.1.0(supports-color@10.2.2)
-      '@electron/packager': 20.3.0(supports-color@10.2.2)
-      debug: 4.4.3(supports-color@10.2.2)
+      '@electron/get': 5.1.0(supports-color@11.0.0)
+      '@electron/packager': 20.3.0(supports-color@11.0.0)
+      debug: 4.4.3(supports-color@11.0.0)
       graceful-fs: 4.2.11
       jiti: 2.7.0
       listr2: 11.1.1
@@ -9871,62 +9882,62 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/maker-base@8.0.1(supports-color@10.2.2)':
+  '@electron-forge/maker-base@8.0.1(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/shared-types': 8.0.1(supports-color@10.2.2)
+      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
       which: 6.0.1
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/maker-deb@8.0.1(supports-color@10.2.2)':
+  '@electron-forge/maker-deb@8.0.1(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/maker-base': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/shared-types': 8.0.1(supports-color@10.2.2)
+      '@electron-forge/maker-base': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
     optionalDependencies:
-      electron-installer-debian: 4.0.0(supports-color@10.2.2)
+      electron-installer-debian: 4.0.0(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/maker-dmg@8.0.1(supports-color@10.2.2)':
+  '@electron-forge/maker-dmg@8.0.1(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/maker-base': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/shared-types': 8.0.1(supports-color@10.2.2)
+      '@electron-forge/maker-base': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
     optionalDependencies:
-      electron-installer-dmg: 5.0.1(supports-color@10.2.2)
+      electron-installer-dmg: 5.0.1(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/maker-rpm@8.0.1(supports-color@10.2.2)':
+  '@electron-forge/maker-rpm@8.0.1(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/maker-base': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/shared-types': 8.0.1(supports-color@10.2.2)
+      '@electron-forge/maker-base': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
     optionalDependencies:
-      electron-installer-redhat: 4.0.0(supports-color@10.2.2)
+      electron-installer-redhat: 4.0.0(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/maker-squirrel@8.0.1(supports-color@10.2.2)':
+  '@electron-forge/maker-squirrel@8.0.1(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/core-utils': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/maker-base': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/shared-types': 8.0.1(supports-color@10.2.2)
+      '@electron-forge/core-utils': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/maker-base': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
     optionalDependencies:
-      electron-winstaller: 5.4.4(supports-color@10.2.2)
+      electron-winstaller: 5.4.4(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/maker-zip@8.0.1(supports-color@10.2.2)':
+  '@electron-forge/maker-zip@8.0.1(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/core-utils': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/maker-base': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/shared-types': 8.0.1(supports-color@10.2.2)
+      '@electron-forge/core-utils': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/maker-base': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
       cross-zip: 4.0.1
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/multi-logger@8.0.1(@types/react@19.3.3)(supports-color@10.2.2)':
+  '@electron-forge/multi-logger@8.0.1(@types/react@19.3.3)(supports-color@11.0.0)':
     dependencies:
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       ink: 7.1.1(@types/react@19.3.3)(react@19.3.1)
       react: 19.3.1
       string-width: 8.2.2
@@ -9938,59 +9949,59 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/plugin-base@8.0.1(supports-color@10.2.2)':
+  '@electron-forge/plugin-base@8.0.1(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/shared-types': 8.0.1(supports-color@10.2.2)
+      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/plugin-fuses@8.0.1(@electron/fuses@2.1.3)(supports-color@10.2.2)':
+  '@electron-forge/plugin-fuses@8.0.1(@electron/fuses@2.1.3)(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/plugin-base': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/shared-types': 8.0.1(supports-color@10.2.2)
+      '@electron-forge/plugin-base': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
       '@electron/fuses': 2.1.3
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/plugin-vite@8.0.1(supports-color@10.2.2)':
+  '@electron-forge/plugin-vite@8.0.1(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/core-utils': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/plugin-base': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/shared-types': 8.0.1(supports-color@10.2.2)
-      debug: 4.4.3(supports-color@10.2.2)
+      '@electron-forge/core-utils': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/plugin-base': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
+      debug: 4.4.3(supports-color@11.0.0)
       listr2: 11.1.1
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/publisher-base@8.0.1(supports-color@10.2.2)':
+  '@electron-forge/publisher-base@8.0.1(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/shared-types': 8.0.1(supports-color@10.2.2)
+      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/publisher-s3@8.0.1(supports-color@10.2.2)':
+  '@electron-forge/publisher-s3@8.0.1(supports-color@11.0.0)':
     dependencies:
       '@aws-sdk/client-s3': 3.1096.0
       '@aws-sdk/lib-storage': 3.1096.0(@aws-sdk/client-s3@3.1096.0)
       '@aws-sdk/types': 3.974.2
-      '@electron-forge/publisher-static': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/shared-types': 8.0.1(supports-color@10.2.2)
-      debug: 4.4.3(supports-color@10.2.2)
+      '@electron-forge/publisher-static': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
+      debug: 4.4.3(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/publisher-static@8.0.1(supports-color@10.2.2)':
+  '@electron-forge/publisher-static@8.0.1(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/publisher-base': 8.0.1(supports-color@10.2.2)
-      '@electron-forge/shared-types': 8.0.1(supports-color@10.2.2)
+      '@electron-forge/publisher-base': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/shared-types@8.0.1(supports-color@10.2.2)':
+  '@electron-forge/shared-types@8.0.1(supports-color@11.0.0)':
     dependencies:
       '@electron-forge/tracer': 8.0.1
-      '@electron/packager': 20.3.0(supports-color@10.2.2)
-      '@electron/rebuild': 4.2.0(supports-color@10.2.2)
+      '@electron/packager': 20.3.0(supports-color@11.0.0)
+      '@electron/rebuild': 4.2.0(supports-color@11.0.0)
       listr2: 11.1.1
     transitivePeerDependencies:
       - supports-color
@@ -10014,48 +10025,48 @@ snapshots:
 
   '@electron/fuses@2.1.3': {}
 
-  '@electron/get@5.1.0(supports-color@10.2.2)':
+  '@electron/get@5.1.0(supports-color@11.0.0)':
     dependencies:
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       env-paths: 3.0.0
       graceful-fs: 4.2.11
       progress: 2.0.3
       semver: 7.8.6
-      sumchecker: 3.0.1(supports-color@10.2.2)
+      sumchecker: 3.0.1(supports-color@11.0.0)
     optionalDependencies:
       undici: 7.30.1
     transitivePeerDependencies:
       - supports-color
 
-  '@electron/notarize@3.1.1(supports-color@10.2.2)':
+  '@electron/notarize@3.1.1(supports-color@11.0.0)':
     dependencies:
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       promise-retry: 2.0.1
     transitivePeerDependencies:
       - supports-color
 
-  '@electron/osx-sign@2.6.0(supports-color@10.2.2)':
+  '@electron/osx-sign@2.6.0(supports-color@11.0.0)':
     dependencies:
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       isbinaryfile: 4.0.10
       plist: 3.1.1
       semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
-  '@electron/packager@20.3.0(supports-color@10.2.2)':
+  '@electron/packager@20.3.0(supports-color@11.0.0)':
     dependencies:
       '@electron-internal/extract-zip': 1.0.4
       '@electron/asar': 4.2.1
-      '@electron/get': 5.1.0(supports-color@10.2.2)
-      '@electron/notarize': 3.1.1(supports-color@10.2.2)
-      '@electron/osx-sign': 2.6.0(supports-color@10.2.2)
-      '@electron/universal': 3.0.6(supports-color@10.2.2)
-      '@electron/windows-sign': 2.0.6(supports-color@10.2.2)
+      '@electron/get': 5.1.0(supports-color@11.0.0)
+      '@electron/notarize': 3.1.1(supports-color@11.0.0)
+      '@electron/osx-sign': 2.6.0(supports-color@11.0.0)
+      '@electron/universal': 3.0.6(supports-color@11.0.0)
+      '@electron/windows-sign': 2.0.6(supports-color@11.0.0)
       '@malept/cross-spawn-promise': 2.0.0
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       filenamify: 6.0.0
-      galactus: 2.0.2(supports-color@10.2.2)
+      galactus: 2.0.2(supports-color@11.0.0)
       graceful-fs: 4.2.11
       junk: 4.0.1
       plist: 3.1.1
@@ -10065,29 +10076,29 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@electron/rebuild@4.2.0(supports-color@10.2.2)':
+  '@electron/rebuild@4.2.0(supports-color@11.0.0)':
     dependencies:
       '@malept/cross-spawn-promise': 2.0.0
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       node-abi: 4.33.0
       node-api-version: 0.2.1
       node-gyp: 12.4.0
-      read-binary-file-arch: 1.0.6(supports-color@10.2.2)
+      read-binary-file-arch: 1.0.6(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
-  '@electron/universal@3.0.6(supports-color@10.2.2)':
+  '@electron/universal@3.0.6(supports-color@11.0.0)':
     dependencies:
       '@electron/asar': 4.2.1
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       plist: 3.1.1
     transitivePeerDependencies:
       - supports-color
 
-  '@electron/windows-sign@1.2.2(supports-color@10.2.2)':
+  '@electron/windows-sign@1.2.2(supports-color@11.0.0)':
     dependencies:
       cross-dirname: 0.1.0
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       fs-extra: 11.4.0
       minimist: 1.2.8
       postject: 1.0.0-alpha.6
@@ -10095,9 +10106,9 @@ snapshots:
       - supports-color
     optional: true
 
-  '@electron/windows-sign@2.0.6(supports-color@10.2.2)':
+  '@electron/windows-sign@2.0.6(supports-color@11.0.0)':
     dependencies:
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       graceful-fs: 4.2.11
       postject: 1.0.0-alpha.6
     transitivePeerDependencies:
@@ -10199,17 +10210,17 @@ snapshots:
   '@esbuild/win32-x64@0.28.1':
     optional: true
 
-  '@eslint-community/eslint-utils@4.10.1(eslint@9.39.4(jiti@2.7.0)(supports-color@10.2.2))':
+  '@eslint-community/eslint-utils@4.10.1(eslint@9.39.4(jiti@2.7.0)(supports-color@11.0.0))':
     dependencies:
-      eslint: 9.39.4(jiti@2.7.0)(supports-color@10.2.2)
+      eslint: 9.39.4(jiti@2.7.0)(supports-color@11.0.0)
       eslint-visitor-keys: 3.4.3
 
   '@eslint-community/regexpp@4.12.2': {}
 
-  '@eslint/config-array@0.21.2(supports-color@10.2.2)':
+  '@eslint/config-array@0.21.2(supports-color@11.0.0)':
     dependencies:
       '@eslint/object-schema': 2.1.7
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       minimatch: 3.1.5
     transitivePeerDependencies:
       - supports-color
@@ -10222,10 +10233,10 @@ snapshots:
     dependencies:
       '@types/json-schema': 7.0.15
 
-  '@eslint/eslintrc@3.3.6(supports-color@10.2.2)':
+  '@eslint/eslintrc@3.3.6(supports-color@11.0.0)':
     dependencies:
       ajv: 6.15.0
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       espree: 10.4.0
       globals: 14.0.0
       ignore: 5.3.2
@@ -10777,12 +10788,12 @@ snapshots:
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/semantic-conventions': 1.45.0
 
-  '@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.9.1)(supports-color@10.2.2)':
+  '@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.9.1)(supports-color@11.0.0)':
     dependencies:
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/api-logs': 0.220.0
       import-in-the-middle: 3.6.0
-      require-in-the-middle: 8.0.1(supports-color@10.2.2)
+      require-in-the-middle: 8.0.1(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -11871,7 +11882,7 @@ snapshots:
     dependencies:
       '@sentry/core': 11.16.0
 
-  '@sentry/node-core@10.78.0(@opentelemetry/api@1.9.1)(@opentelemetry/core@2.12.1(@opentelemetry/api@1.9.1))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.9.1)(supports-color@10.2.2))(@opentelemetry/sdk-trace-base@2.12.1(@opentelemetry/api@1.9.1))':
+  '@sentry/node-core@10.78.0(@opentelemetry/api@1.9.1)(@opentelemetry/core@2.12.1(@opentelemetry/api@1.9.1))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.9.1)(supports-color@11.0.0))(@opentelemetry/sdk-trace-base@2.12.1(@opentelemetry/api@1.9.1))':
     dependencies:
       '@sentry/conventions': 0.16.0
       '@sentry/core': 10.78.0
@@ -11880,17 +11891,17 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/core': 2.12.1(@opentelemetry/api@1.9.1)
-      '@opentelemetry/instrumentation': 0.220.0(@opentelemetry/api@1.9.1)(supports-color@10.2.2)
+      '@opentelemetry/instrumentation': 0.220.0(@opentelemetry/api@1.9.1)(supports-color@11.0.0)
       '@opentelemetry/sdk-trace-base': 2.12.1(@opentelemetry/api@1.9.1)
 
-  '@sentry/node@10.78.0(@opentelemetry/core@2.12.1(@opentelemetry/api@1.9.1))(supports-color@10.2.2)':
+  '@sentry/node@10.78.0(@opentelemetry/core@2.12.1(@opentelemetry/api@1.9.1))(supports-color@11.0.0)':
     dependencies:
       '@opentelemetry/api': 1.9.1
-      '@opentelemetry/instrumentation': 0.220.0(@opentelemetry/api@1.9.1)(supports-color@10.2.2)
+      '@opentelemetry/instrumentation': 0.220.0(@opentelemetry/api@1.9.1)(supports-color@11.0.0)
       '@opentelemetry/sdk-trace-base': 2.12.1(@opentelemetry/api@1.9.1)
       '@sentry/conventions': 0.16.0
       '@sentry/core': 10.78.0
-      '@sentry/node-core': 10.78.0(@opentelemetry/api@1.9.1)(@opentelemetry/core@2.12.1(@opentelemetry/api@1.9.1))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.9.1)(supports-color@10.2.2))(@opentelemetry/sdk-trace-base@2.12.1(@opentelemetry/api@1.9.1))
+      '@sentry/node-core': 10.78.0(@opentelemetry/api@1.9.1)(@opentelemetry/core@2.12.1(@opentelemetry/api@1.9.1))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.9.1)(supports-color@11.0.0))(@opentelemetry/sdk-trace-base@2.12.1(@opentelemetry/api@1.9.1))
       '@sentry/opentelemetry': 10.78.0(@opentelemetry/api@1.9.1)(@opentelemetry/core@2.12.1(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.12.1(@opentelemetry/api@1.9.1))
       '@sentry/server-utils': 10.78.0
       import-in-the-middle: 3.6.0
@@ -11967,12 +11978,12 @@ snapshots:
       '@types/react': 19.3.3
       react: 19.3.1
 
-  '@shadcn/registry@0.3.1(supports-color@10.2.2)':
+  '@shadcn/registry@0.3.1(supports-color@11.0.0)':
     dependencies:
-      '@babel/core': 7.29.7(supports-color@10.2.2)
+      '@babel/core': 7.29.7(supports-color@11.0.0)
       '@babel/parser': 7.29.7
-      '@babel/plugin-transform-typescript': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
-      '@babel/preset-typescript': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
+      '@babel/plugin-transform-typescript': 7.29.7(@babel/core@7.29.7(supports-color@11.0.0))(supports-color@11.0.0)
+      '@babel/preset-typescript': 7.29.7(@babel/core@7.29.7(supports-color@11.0.0))(supports-color@11.0.0)
       '@dotenvx/dotenvx': 1.75.1
       cn: 0.2.6
       code-block-writer: 13.0.3
@@ -12509,14 +12520,14 @@ snapshots:
       convert-source-map: 2.0.0
       tinyrainbow: 3.2.0
 
-  '@vscode/proxy-agent@0.46.0(supports-color@10.2.2)':
+  '@vscode/proxy-agent@0.46.0(supports-color@11.0.0)':
     dependencies:
       '@tootallnate/once': 3.0.1
       agent-base: 7.1.4
-      debug: 4.4.3(supports-color@10.2.2)
-      http-proxy-agent: 7.0.2(supports-color@10.2.2)
-      https-proxy-agent: 7.0.6(supports-color@10.2.2)
-      socks-proxy-agent: 8.0.5(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
+      http-proxy-agent: 7.0.2(supports-color@11.0.0)
+      https-proxy-agent: 7.0.6(supports-color@11.0.0)
+      socks-proxy-agent: 8.0.5(supports-color@11.0.0)
       undici: 7.30.1
     optionalDependencies:
       '@vscode/windows-ca-certs': 0.3.4
@@ -12540,9 +12551,9 @@ snapshots:
 
   acorn@8.18.0: {}
 
-  agent-base@6.0.2(supports-color@10.2.2):
+  agent-base@6.0.2(supports-color@11.0.0):
     dependencies:
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -12656,11 +12667,11 @@ snapshots:
 
   auto-bind@5.0.1: {}
 
-  axios@1.21.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2):
+  axios@1.21.0(debug@4.4.3(supports-color@11.0.0))(supports-color@11.0.0):
     dependencies:
-      follow-redirects: 1.16.2(debug@4.4.3(supports-color@10.2.2))
+      follow-redirects: 1.16.2(debug@4.4.3(supports-color@11.0.0))
       form-data: 4.0.6
-      https-proxy-agent: 5.0.1(supports-color@10.2.2)
+      https-proxy-agent: 5.0.1(supports-color@11.0.0)
       proxy-from-env: 2.1.0
     transitivePeerDependencies:
       - debug
@@ -12750,6 +12761,8 @@ snapshots:
       supports-color: 7.2.0
 
   chalk@5.6.2: {}
+
+  chalk@6.0.1: {}
 
   character-entities-html4@2.1.0: {}
 
@@ -12850,14 +12863,14 @@ snapshots:
 
   concat-map@0.0.1: {}
 
-  concurrently@10.0.7:
+  concurrently@10.1.0:
     dependencies:
-      chalk: 5.6.2
+      chalk: 6.0.1
       rxjs: 7.8.2
       shell-quote: 1.12.0
-      supports-color: 10.2.2
+      supports-color: 11.0.0
       tree-kill: 1.2.2
-      yargs: 18.0.0
+      yargs: 18.2.0
 
   conf@10.2.0:
     dependencies:
@@ -12968,17 +12981,17 @@ snapshots:
     dependencies:
       mimic-function: 5.0.1
 
-  debug@2.6.9(supports-color@10.2.2):
+  debug@2.6.9(supports-color@11.0.0):
     dependencies:
       ms: 2.0.0
     optionalDependencies:
-      supports-color: 10.2.2
+      supports-color: 11.0.0
 
-  debug@4.4.3(supports-color@10.2.2):
+  debug@4.4.3(supports-color@11.0.0):
     dependencies:
       ms: 2.1.3
     optionalDependencies:
-      supports-color: 10.2.2
+      supports-color: 11.0.0
 
   dedent@1.7.2(babel-plugin-macros@3.1.0):
     optionalDependencies:
@@ -13052,11 +13065,11 @@ snapshots:
     dependencies:
       electron-is-dev: 3.0.1
 
-  electron-installer-common@0.10.4(supports-color@10.2.2):
+  electron-installer-common@0.10.4(supports-color@11.0.0):
     dependencies:
       '@electron/asar': 3.4.1
       '@malept/cross-spawn-promise': 1.1.1
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       fs-extra: 9.1.0
       glob: 7.2.3
       lodash: 4.18.1
@@ -13069,11 +13082,11 @@ snapshots:
       - supports-color
     optional: true
 
-  electron-installer-debian@4.0.0(supports-color@10.2.2):
+  electron-installer-debian@4.0.0(supports-color@11.0.0):
     dependencies:
       '@malept/cross-spawn-promise': 2.0.0
-      debug: 4.4.3(supports-color@10.2.2)
-      electron-installer-common: 0.10.4(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
+      electron-installer-common: 0.10.4(supports-color@11.0.0)
       parse-author: 2.0.0
       word-wrap: 1.2.5
       yargs: 18.0.0
@@ -13081,10 +13094,10 @@ snapshots:
       - supports-color
     optional: true
 
-  electron-installer-dmg@5.0.1(supports-color@10.2.2):
+  electron-installer-dmg@5.0.1(supports-color@11.0.0):
     dependencies:
       '@types/appdmg': 0.5.5
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       minimist: 1.2.8
     optionalDependencies:
       appdmg: 0.6.6
@@ -13092,11 +13105,11 @@ snapshots:
       - supports-color
     optional: true
 
-  electron-installer-redhat@4.0.0(supports-color@10.2.2):
+  electron-installer-redhat@4.0.0(supports-color@11.0.0):
     dependencies:
       '@malept/cross-spawn-promise': 2.0.0
-      debug: 4.4.3(supports-color@10.2.2)
-      electron-installer-common: 0.10.4(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
+      electron-installer-common: 0.10.4(supports-color@11.0.0)
       which: 5.0.0
       word-wrap: 1.2.5
       yargs: 18.0.0
@@ -13108,9 +13121,9 @@ snapshots:
 
   electron-log@5.4.4: {}
 
-  electron-squirrel-startup@1.0.1(supports-color@10.2.2):
+  electron-squirrel-startup@1.0.1(supports-color@11.0.0):
     dependencies:
-      debug: 2.6.9(supports-color@10.2.2)
+      debug: 2.6.9(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -13121,23 +13134,23 @@ snapshots:
 
   electron-to-chromium@1.5.472: {}
 
-  electron-winstaller@5.4.4(supports-color@10.2.2):
+  electron-winstaller@5.4.4(supports-color@11.0.0):
     dependencies:
       '@electron/asar': 3.4.1
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       fs-extra: 7.0.1
       lodash: 4.18.1
       semver: 7.8.6
       temp: 0.9.4
     optionalDependencies:
-      '@electron/windows-sign': 1.2.2(supports-color@10.2.2)
+      '@electron/windows-sign': 1.2.2(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
-  electron@45.4.1(supports-color@10.2.2):
+  electron@45.6.1(supports-color@11.0.0):
     dependencies:
       '@electron-internal/extract-zip': 1.0.4
-      '@electron/get': 5.1.0(supports-color@10.2.2)
+      '@electron/get': 5.1.0(supports-color@11.0.0)
       '@types/node': 24.13.3
     transitivePeerDependencies:
       - supports-color
@@ -13241,11 +13254,11 @@ snapshots:
 
   escape-string-regexp@4.0.0: {}
 
-  eslint-plugin-react-hooks@7.1.1(eslint@9.39.4(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2):
+  eslint-plugin-react-hooks@7.1.1(eslint@9.39.4(jiti@2.7.0)(supports-color@11.0.0))(supports-color@11.0.0):
     dependencies:
-      '@babel/core': 7.29.7(supports-color@10.2.2)
+      '@babel/core': 7.29.7(supports-color@11.0.0)
       '@babel/parser': 7.29.7
-      eslint: 9.39.4(jiti@2.7.0)(supports-color@10.2.2)
+      eslint: 9.39.4(jiti@2.7.0)(supports-color@11.0.0)
       hermes-parser: 0.25.1
       zod: 4.6.7
       zod-validation-error: 4.0.2(zod@4.6.7)
@@ -13270,14 +13283,14 @@ snapshots:
 
   eslint-visitor-keys@5.0.1: {}
 
-  eslint@9.39.4(jiti@2.7.0)(supports-color@10.2.2):
+  eslint@9.39.4(jiti@2.7.0)(supports-color@11.0.0):
     dependencies:
-      '@eslint-community/eslint-utils': 4.10.1(eslint@9.39.4(jiti@2.7.0)(supports-color@10.2.2))
+      '@eslint-community/eslint-utils': 4.10.1(eslint@9.39.4(jiti@2.7.0)(supports-color@11.0.0))
       '@eslint-community/regexpp': 4.12.2
-      '@eslint/config-array': 0.21.2(supports-color@10.2.2)
+      '@eslint/config-array': 0.21.2(supports-color@11.0.0)
       '@eslint/config-helpers': 0.4.2
       '@eslint/core': 0.17.0
-      '@eslint/eslintrc': 3.3.6(supports-color@10.2.2)
+      '@eslint/eslintrc': 3.3.6(supports-color@11.0.0)
       '@eslint/js': 9.39.4
       '@eslint/plugin-kit': 0.4.1
       '@humanfs/node': 0.16.8
@@ -13287,7 +13300,7 @@ snapshots:
       ajv: 6.15.0
       chalk: 4.1.2
       cross-spawn: 7.1.0
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       escape-string-regexp: 4.0.0
       eslint-scope: 8.4.0
       eslint-visitor-keys: 4.2.1
@@ -13466,9 +13479,9 @@ snapshots:
 
   flatted@3.4.4: {}
 
-  flora-colossus@3.0.2(supports-color@10.2.2):
+  flora-colossus@3.0.2(supports-color@11.0.0):
     dependencies:
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -13479,9 +13492,9 @@ snapshots:
 
   fn.name@1.1.0: {}
 
-  follow-redirects@1.16.2(debug@4.4.3(supports-color@10.2.2)):
+  follow-redirects@1.16.2(debug@4.4.3(supports-color@11.0.0)):
     optionalDependencies:
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
 
   form-data@4.0.6:
     dependencies:
@@ -13539,10 +13552,10 @@ snapshots:
 
   fuzzysort@3.1.0: {}
 
-  galactus@2.0.2(supports-color@10.2.2):
+  galactus@2.0.2(supports-color@11.0.0):
     dependencies:
-      debug: 4.4.3(supports-color@10.2.2)
-      flora-colossus: 3.0.2(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
+      flora-colossus: 3.0.2(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -13697,24 +13710,24 @@ snapshots:
 
   html-void-elements@3.0.0: {}
 
-  http-proxy-agent@7.0.2(supports-color@10.2.2):
+  http-proxy-agent@7.0.2(supports-color@11.0.0):
     dependencies:
       agent-base: 7.1.4
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
-  https-proxy-agent@5.0.1(supports-color@10.2.2):
+  https-proxy-agent@5.0.1(supports-color@11.0.0):
     dependencies:
-      agent-base: 6.0.2(supports-color@10.2.2)
-      debug: 4.4.3(supports-color@10.2.2)
+      agent-base: 6.0.2(supports-color@11.0.0)
+      debug: 4.4.3(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
-  https-proxy-agent@7.0.6(supports-color@10.2.2):
+  https-proxy-agent@7.0.6(supports-color@11.0.0):
     dependencies:
       agent-base: 7.1.4
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -14788,15 +14801,15 @@ snapshots:
       murmur-32: 0.2.0
     optional: true
 
-  react-doctor@0.9.23(@opentelemetry/core@2.12.1(@opentelemetry/api@1.9.1))(eslint@9.39.4(jiti@2.7.0)(supports-color@10.2.2))(react@19.3.1)(supports-color@10.2.2):
+  react-doctor@0.9.23(@opentelemetry/core@2.12.1(@opentelemetry/api@1.9.1))(eslint@9.39.4(jiti@2.7.0)(supports-color@11.0.0))(react@19.3.1)(supports-color@11.0.0):
     dependencies:
       '@astrojs/compiler': 4.0.0
-      '@sentry/node': 10.78.0(@opentelemetry/core@2.12.1(@opentelemetry/api@1.9.1))(supports-color@10.2.2)
+      '@sentry/node': 10.78.0(@opentelemetry/core@2.12.1(@opentelemetry/api@1.9.1))(supports-color@11.0.0)
       agent-install: 0.0.5
       bippy: 0.6.1(react@19.3.1)
       conf: 15.1.0
       confbox: 0.2.4
-      eslint-plugin-react-hooks: 7.1.1(eslint@9.39.4(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)
+      eslint-plugin-react-hooks: 7.1.1(eslint@9.39.4(jiti@2.7.0)(supports-color@11.0.0))(supports-color@11.0.0)
       is-unicode-supported: 2.1.0
       jiti: 2.7.0
       magicast: 0.5.5
@@ -14883,9 +14896,9 @@ snapshots:
 
   react@19.3.1: {}
 
-  read-binary-file-arch@1.0.6(supports-color@10.2.2):
+  read-binary-file-arch@1.0.6(supports-color@11.0.0):
     dependencies:
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -14918,9 +14931,9 @@ snapshots:
 
   require-from-string@2.0.2: {}
 
-  require-in-the-middle@8.0.1(supports-color@10.2.2):
+  require-in-the-middle@8.0.1(supports-color@11.0.0):
     dependencies:
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       module-details-from-path: 1.0.4
     transitivePeerDependencies:
       - supports-color
@@ -15024,15 +15037,15 @@ snapshots:
 
   set-harmonic-interval@1.0.1: {}
 
-  shadcn@4.24.1(babel-plugin-macros@3.1.0)(supports-color@10.2.2):
+  shadcn@4.24.1(babel-plugin-macros@3.1.0)(supports-color@11.0.0):
     dependencies:
-      '@babel/core': 7.29.7(supports-color@10.2.2)
+      '@babel/core': 7.29.7(supports-color@11.0.0)
       '@babel/parser': 7.29.7
-      '@babel/plugin-transform-typescript': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
-      '@babel/preset-typescript': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
+      '@babel/plugin-transform-typescript': 7.29.7(@babel/core@7.29.7(supports-color@11.0.0))(supports-color@11.0.0)
+      '@babel/preset-typescript': 7.29.7(@babel/core@7.29.7(supports-color@11.0.0))(supports-color@11.0.0)
       '@dotenvx/dotenvx': 1.75.1
       '@modelcontextprotocol/server': 2.4.0
-      '@shadcn/registry': 0.3.1(supports-color@10.2.2)
+      '@shadcn/registry': 0.3.1(supports-color@11.0.0)
       '@types/validate-npm-package-name': 4.0.2
       browserslist: 4.29.5
       cn: 0.2.6
@@ -15118,10 +15131,10 @@ snapshots:
 
   smol-toml@1.9.1: {}
 
-  socks-proxy-agent@8.0.5(supports-color@10.2.2):
+  socks-proxy-agent@8.0.5(supports-color@11.0.0):
     dependencies:
       agent-base: 7.1.4
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
       socks: 2.8.9
     transitivePeerDependencies:
       - supports-color
@@ -15236,13 +15249,13 @@ snapshots:
 
   stylis@4.4.0: {}
 
-  sumchecker@3.0.1(supports-color@10.2.2):
+  sumchecker@3.0.1(supports-color@11.0.0):
     dependencies:
-      debug: 4.4.3(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@11.0.0)
     transitivePeerDependencies:
       - supports-color
 
-  supports-color@10.2.2: {}
+  supports-color@11.0.0: {}
 
   supports-color@7.2.0:
     dependencies:
@@ -15541,9 +15554,9 @@ snapshots:
 
   vscode-jsonrpc@10.0.2: {}
 
-  wait-on@9.5.1(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2):
+  wait-on@9.5.1(debug@4.4.3(supports-color@11.0.0))(supports-color@11.0.0):
     dependencies:
-      axios: 1.21.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
+      axios: 1.21.0(debug@4.4.3(supports-color@11.0.0))(supports-color@11.0.0)
       joi: 18.3.1
       lodash: 4.18.1
       rxjs: 7.8.2
@@ -15655,6 +15668,16 @@ snapshots:
       escalade: 3.2.0
       get-caller-file: 2.0.5
       string-width: 7.2.0
+      y18n: 5.0.8
+      yargs-parser: 22.0.0
+    optional: true
+
+  yargs@18.2.0:
+    dependencies:
+      cliui: 9.0.1
+      escalade: 3.2.0
+      get-caller-file: 2.0.5
+      string-width: 8.2.2
       y18n: 5.0.8
       yargs-parser: 22.0.0
 

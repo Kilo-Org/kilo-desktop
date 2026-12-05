@@ -16,7 +16,7 @@ import type { ToolCallComponent } from "./tool-call";
 export const ShellTerminal: ToolCallComponent = ({ args, result, status, toolCallId }) => {
 	const command = typeof args?.command === "string" ? args.command : "";
 	// A call waiting on a permission has not run yet: it still shows the command it asks to run.
-	const isRunning = status?.type === "running" || status?.type === "requires-action";
+	const isInFlight = status?.type === "running" || status?.type === "requires-action";
 	const isCancelled = isCancelledToolStatus(status);
 	const shell = readShellResult(useKiloTool(toolCallId), result);
 
@@ -24,7 +24,7 @@ export const ShellTerminal: ToolCallComponent = ({ args, result, status, toolCal
 	// A backgrounded command's notice tells the model to wait; the output already says it moved.
 	const notice = shell.notice && !shell.background ? normalizeBashOutput(shell.notice) : undefined;
 	const hasOutput = Boolean(output || notice);
-	const isError = !isRunning && (shell.failed || status?.type === "incomplete") && !isCancelled;
+	const isError = !isInFlight && (shell.failed || status?.type === "incomplete") && !isCancelled;
 
 	const summaryText = getCommandSummary(args);
 
@@ -42,7 +42,8 @@ export const ShellTerminal: ToolCallComponent = ({ args, result, status, toolCal
 			object={summaryText || undefined}
 			status={status}
 			disclosureId={toolCallId}
-			hasDetail={isRunning ? Boolean(command) || hasOutput : hasOutput}
+			toolCallId={toolCallId}
+			hasDetail={isInFlight ? Boolean(command) || hasOutput : hasOutput}
 			completeIcon={completeIcon}
 			hideSoloWithoutDetail={!isError && !isCancelled}
 			detail={

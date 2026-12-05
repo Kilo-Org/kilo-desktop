@@ -1,3 +1,4 @@
+import type { PermissionRequest } from "@kilocode/client";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -20,6 +21,7 @@ import { CollapsibleContent, CollapsibleTrigger } from "@kilo-desktop/ui/compone
 import { Trace, TraceCollapsible } from "@kilo-desktop/ui/components/trace";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
+import { usePendingInteractions } from "../interactions/PendingInteractionsContext";
 import { MarkdownText } from "../thread/markdown-text";
 import { ReasoningText } from "../thread/reasoning";
 import { ToolCall } from "../thread/tool-call-row";
@@ -30,8 +32,6 @@ import type {
 	ActivitySegment as TimelineSegment,
 } from "../timeline/timeline-rows";
 import { useDisclosure, useManualDisclosure } from "./activity-disclosure";
-
-export { useDisclosure };
 import { toolCallProps } from "./tool-call";
 import {
 	getKindMeta,
@@ -43,6 +43,7 @@ import {
 } from "./tool-categories";
 import { DiffCounts } from "./tool-ui-shared";
 
+export { useDisclosure };
 export {
 	DisclosureMemoryProvider,
 	ManualDisclosureProvider,
@@ -148,18 +149,24 @@ export const ActivityDisclosureIcon: FC<{ open: boolean }> = ({ open }) => {
 };
 
 /**
- * Cross-fades the group trigger's label when it changes (settling → "N tools
- * used", summary ↔ "Show less"). Rendered text is aria-hidden; the trigger's
- * aria-label carries the accessible name so it swaps atomically while the
- * outgoing label is still fading out.
+ * Cross-fades the group trigger's label when the header changes mode
+ * (settling → "N tools used", summary ↔ "Show less"). Keyed on mode/segment
+ * rather than the label string so incrementing counts within the same mode
+ * (e.g. "Read 3 files" → "Read 4 files") update in place without flickering.
+ * Rendered text is aria-hidden; the trigger's aria-label carries the
+ * accessible name so it swaps atomically while the outgoing label is still
+ * fading out.
  */
-const ActivityTriggerLabel: FC<{ label: string; children: ReactNode }> = ({ label, children }) => {
+const ActivityTriggerLabel: FC<{ transitionKey: string; children: ReactNode }> = ({
+	transitionKey,
+	children,
+}) => {
 	const reduceMotion = useReducedMotion();
 	return (
 		<span aria-hidden className="relative block min-w-0 font-medium">
 			<AnimatePresence initial={false} mode="popLayout">
 				<motion.span
-					key={label}
+					key={transitionKey}
 					className="block truncate"
 					initial={{ opacity: 0, y: 4 }}
 					animate={{ opacity: 1, y: 0 }}
@@ -248,29 +255,54 @@ interface PlacedSegment {
 	readonly segment: TimelineSegment;
 	readonly index: number;
 	readonly indices: readonly number[];
+	/** Pending permission actually shown to the user (excludes auto-approved holds). */
+	readonly visiblePendingPermission: boolean;
 }
 
-function placeSegments(segments: readonly TimelineSegment[]): {
+function hasVisiblePermissionFor(
+	segment: TimelineSegment,
+	visiblePermissions: readonly PermissionRequest[],
+): boolean {
+	if (!segment.pendingPermission || visiblePermissions.length === 0) return false;
+	return visiblePermissions.some((request) => {
+		const callId = request.source?.id;
+		const messageId = request.source?.messageID;
+		if (!callId) return true;
+		return segment.refs.some(
+			(ref) => ref.partID === callId || (messageId !== undefined && ref.messageID === messageId),
+		);
+	});
+}
+
+function placeSegments(
+	segments: readonly TimelineSegment[],
+	visiblePermissions: readonly PermissionRequest[],
+): {
 	refs: PartRef[];
 	placed: PlacedSegment[];
 } {
 	const refs: PartRef[] = [];
 	const placed = segments.map((segment, index) => {
 		const indices = segment.refs.map((ref) => refs.push(ref) - 1);
-		return { segment, index, indices };
+		return {
+			segment,
+			index,
+			indices,
+			visiblePendingPermission: hasVisiblePermissionFor(segment, visiblePermissions),
+		};
 	});
 	return { refs, placed };
 }
 
-const isSegmentLive = (segment: TimelineSegment) =>
-	segment.running || segment.pendingPermission || segment.pendingQuestion;
+const isSegmentLive = (entry: PlacedSegment) =>
+	entry.segment.running || entry.visiblePendingPermission || entry.segment.pendingQuestion;
 
 const segmentStats = (parts: readonly (ActivityPart | undefined)[], placed: PlacedSegment) =>
 	getSegmentStats(parts as ActivityPart[], {
 		kind: placed.segment.kind,
 		indices: [...placed.indices],
 		running: placed.segment.running,
-		requiresAction: placed.segment.pendingPermission || placed.segment.pendingQuestion,
+		requiresAction: placed.visiblePendingPermission || placed.segment.pendingQuestion,
 	});
 
 const plural = (n: number, singular: string) => `${n} ${n === 1 ? singular : `${singular}s`}`;
@@ -278,12 +310,13 @@ const plural = (n: number, singular: string) => `${n} ${n === 1 ? singular : `${
 /** An `ActivityGroup` timeline row. `rowKey` scopes what it remembers. */
 export const ActivityGroup = memo(function ActivityGroup({ row }: { row: ActivityGroupRow }) {
 	const { live } = useTurnScope();
-	const { refs, placed } = placeSegments(row.segments);
+	const { permissions: visiblePermissions } = usePendingInteractions();
+	const { refs, placed } = placeSegments(row.segments, visiblePermissions);
 	const stored = useParts(refs);
 	const parts = stored.map((part) => activityPartOf(part, live));
-	const pendingPermission = row.segments.some((segment) => segment.pendingPermission);
+	const pendingPermission = placed.some((entry) => entry.visiblePendingPermission);
 
-	const activeSegment = placed.findLast((entry) => isSegmentLive(entry.segment));
+	const activeSegment = placed.findLast((entry) => isSegmentLive(entry));
 	const activeShouldExpand =
 		activeSegment !== undefined &&
 		(activeSegment.segment.kind === "thinking" ||
@@ -326,6 +359,11 @@ export const ActivityGroup = memo(function ActivityGroup({ row }: { row: Activit
 		: open
 			? "Show less"
 			: summaryLabel;
+	const transitionKey = settling
+		? `settling:${settling.segment.kind}:${settling.index}`
+		: open
+			? "expanded"
+			: "summary";
 	const iconItems = placed.map((entry) => {
 		const meta = getKindMeta(entry.segment.kind);
 		return { icon: meta.icon, label: meta.label, className: meta.circleClassName };
@@ -388,7 +426,7 @@ export const ActivityGroup = memo(function ActivityGroup({ row }: { row: Activit
 									className="-space-x-1"
 								/>
 							)}
-							<ActivityTriggerLabel label={triggerLabel}>
+							<ActivityTriggerLabel transitionKey={transitionKey}>
 								{open && !settling ? "Show less" : <ActivityLabel label={triggerLabel} />}
 							</ActivityTriggerLabel>
 							{settling?.segment.diffStats ? <DiffCounts {...settling.segment.diffStats} /> : null}
@@ -432,11 +470,11 @@ const ActivitySubgroup = memo(function ActivitySubgroup({
 	parts: readonly (ActivityPart | undefined)[];
 	stored: readonly (AssistantContent | undefined)[];
 }) {
-	const { segment, index, indices } = placed;
+	const { segment, index, indices, visiblePendingPermission } = placed;
 	const { kind } = segment;
 	const group = useContext(GroupModeContext);
 	const canBeActive = index >= group.progress;
-	const requiresAction = segment.pendingPermission || segment.pendingQuestion;
+	const requiresAction = visiblePendingPermission || segment.pendingQuestion;
 	const statusActive = canBeActive && (segment.running || requiresAction);
 	const expands = kind === "thinking" || indices.length > 1;
 	const { state, view, toggle } = useDisclosure(
@@ -449,8 +487,7 @@ const ActivitySubgroup = memo(function ActivitySubgroup({
 	};
 	const isSettlingSegment = group.settlingSegment === index;
 	const open =
-		(canBeActive && (requiresAction || segment.pendingPermission)) ||
-		(state.manual ?? (isSettlingSegment || view.open));
+		(canBeActive && requiresAction) || (state.manual ?? (isSettlingSegment || view.open));
 	const streamCollapsed = group.streamCollapsed;
 	const stats = segmentStats(parts, placed);
 	const meta = getKindMeta(kind);
@@ -468,11 +505,17 @@ const ActivitySubgroup = memo(function ActivitySubgroup({
 	// A single label-only activity is fully described by its header. Multiple
 	// items need a disclosure for their child list; asking is the exception
 	// because its questionnaire renders outside the activity group.
+	// While the stream row is collapsed, the parent ActivityGroup owns the icon
+	// and only expands for thinking, multi-item segments, or a visible pending
+	// permission — solo non-expanding subgroups (like a running terminal command
+	// that stays manually expandable outside preview mode) must stay unmounted
+	// so their detail body does not flash while the outer collapsible closes.
 	const labelOnly =
 		(LABEL_ONLY_ACTIVITY_KINDS.has(kind) && (kind === "asking" || stats.count === 1)) ||
 		(kind !== "thinking" && segment.running && !runningTerminalHasCommand) ||
 		(stats.count === 1 && !runningTerminalHasCommand && soloRowHidesItself(kind, soloPart));
-	if (labelOnly && streamCollapsed && indices.length <= 1) return null;
+	const streamExpandable = kind === "thinking" || indices.length > 1 || visiblePendingPermission;
+	if (streamCollapsed && (!streamExpandable || (labelOnly && indices.length <= 1))) return null;
 
 	const label = active ? meta.liveLabel(stats) : meta.doneLabel(stats);
 	const disclosure = !labelOnly && !streamCollapsed;

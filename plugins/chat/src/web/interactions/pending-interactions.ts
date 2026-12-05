@@ -2,6 +2,7 @@ import type { FormInfo, PermissionRequest } from "@kilocode/client";
 
 import { walkSessionTree, type SessionTree } from "../runtime/store/session-tree";
 import { subagentCallForChild, subagentTaskTitle } from "../subagents/subagent-state";
+import { questionCallId } from "../timeline/timeline-parts";
 
 /**
  * Prompts (permissions + questions) waiting on the user across a chat's
@@ -12,6 +13,8 @@ import { subagentCallForChild, subagentTaskTitle } from "../subagents/subagent-s
 export type PendingInteractions = {
 	/** The chat's own session; prompts from any other session came from a subagent. */
 	rootSessionId: string | undefined;
+	/** The transcript's own session (the scoped subagent's session, else `rootSessionId`). */
+	activeSessionId: string | undefined;
 	permissions: readonly PermissionRequest[];
 	questions: readonly FormInfo[];
 	/** Display titles for subagent sessions that currently hold a prompt. */
@@ -20,6 +23,7 @@ export type PendingInteractions = {
 
 export const EMPTY_PENDING_INTERACTIONS: PendingInteractions = {
 	rootSessionId: undefined,
+	activeSessionId: undefined,
 	permissions: [],
 	questions: [],
 	subagentTitles: new Map(),
@@ -36,6 +40,7 @@ export function samePendingInteractions(
 	return (
 		left === right ||
 		(left.rootSessionId === right.rootSessionId &&
+			left.activeSessionId === right.activeSessionId &&
 			sameItems(left.permissions, right.permissions) &&
 			sameItems(left.questions, right.questions) &&
 			left.subagentTitles.size === right.subagentTitles.size &&
@@ -102,11 +107,15 @@ export function collectPendingInteractions({
 		}
 	}
 
+	const activeSessionId = scopeSessionId ?? rootSessionId;
 	if (permissions.length === 0 && questions.length === 0) {
-		return tree ? { ...EMPTY_PENDING_INTERACTIONS, rootSessionId } : EMPTY_PENDING_INTERACTIONS;
+		return tree || scopeSessionId
+			? { ...EMPTY_PENDING_INTERACTIONS, rootSessionId, activeSessionId }
+			: EMPTY_PENDING_INTERACTIONS;
 	}
 	return {
 		rootSessionId,
+		activeSessionId,
 		permissions: permissions.toSorted(byCreation),
 		questions: questions.toSorted(byCreation),
 		subagentTitles,
@@ -124,4 +133,48 @@ export function subagentOriginOf(
 		return undefined;
 	}
 	return { title: interactions.subagentTitles.get(sessionId) };
+}
+
+export type VisibleInteractionPrompts = Pick<PendingInteractions, "permissions" | "questions"> & {
+	readonly activeSessionId?: string | undefined;
+};
+
+const RUNNING_STATUS = { type: "running" } as const;
+
+/**
+ * Whether a tool call owns a pending prompt that is actually shown to the user.
+ *
+ * Auto-approved permissions stay in the session's raw interactions until the
+ * reply settles, while `PendingInteractionsProvider` hides them from the UI.
+ * Matching against visible prompts keeps those tool rows spinning instead of
+ * flashing a waiting/warning state.
+ */
+function toolHasVisiblePrompt(
+	toolCallId: string | undefined,
+	interactions: VisibleInteractionPrompts,
+): boolean {
+	const { permissions, questions, activeSessionId } = interactions;
+	if (permissions.length === 0 && questions.length === 0) return false;
+	const matchesUnattributedSession = (requestSessionId: string | undefined) =>
+		!activeSessionId || !requestSessionId || requestSessionId === activeSessionId;
+	const matchesPrompt = (callID: string | undefined, requestSessionId: string | undefined) =>
+		callID ? !toolCallId || callID === toolCallId : matchesUnattributedSession(requestSessionId);
+	return (
+		permissions.some((request) => matchesPrompt(request.source?.id, request.sessionID)) ||
+		questions.some((request) => matchesPrompt(questionCallId(request), request.sessionID))
+	);
+}
+
+/**
+ * Normalizes a tool call's projected status against the prompts actually shown
+ * to the user. When `interactions` is `null` (rendered outside a chat
+ * transcript's `PendingInteractionsProvider`), the raw status is preserved.
+ */
+export function resolveToolCallStatus<T extends { readonly type: string } | undefined>(
+	status: T,
+	toolCallId: string | undefined,
+	interactions: VisibleInteractionPrompts | null,
+): T | { readonly type: "running" } {
+	if (status?.type !== "requires-action" || interactions === null) return status;
+	return toolHasVisiblePrompt(toolCallId, interactions) ? status : RUNNING_STATUS;
 }

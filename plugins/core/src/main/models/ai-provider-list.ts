@@ -1,28 +1,31 @@
+import type { FormField } from "@kilocode/client";
+import { z } from "zod";
+
 import {
+	aiProviderAuthMethodSchema,
 	KILO_AI_PROVIDER_ID,
 	modelKey,
+	POPULAR_AI_PROVIDERS,
 	type AiProvider,
+	type AiProviderAuthMethod,
+	type AiProviderAuthPrompt,
 	type ModelInfo,
 	type ModelRef,
 } from "../../contracts";
 import { isCustomProviderPackage } from "./custom-ai-provider";
-import type {
-	KiloCatalog,
-	KiloGatewayModel,
-	KiloGlobalConfig,
-	KiloIntegration,
-	KiloModel,
+import {
+	authMethodsOf,
+	type KiloCatalog,
+	type KiloGatewayModel,
+	type KiloGlobalConfig,
+	type KiloIntegration,
+	type KiloModel,
 } from "./kilo-models-client";
 
-/** AI providers offered for connecting even when nothing connects them yet. */
-export const POPULAR_AI_PROVIDERS: Readonly<Record<string, string>> = {
-	anthropic: "Anthropic",
-	deepseek: "DeepSeek",
-	openai: "OpenAI",
-	google: "Google",
-	openrouter: "OpenRouter",
-	vercel: "Vercel",
-};
+/** Fallback display names for popular AI providers omitted by Kilo's list (e.g. after a disconnect). */
+const POPULAR_AI_PROVIDER_NAMES: Readonly<Record<string, string>> = Object.fromEntries(
+	POPULAR_AI_PROVIDERS.map(({ id, name }) => [id, name]),
+);
 
 /** Credential-chain variables Kilo reads for Amazon Bedrock but doesn't list. */
 const EXTRA_ENV: Readonly<Record<string, readonly string[]>> = {
@@ -56,6 +59,59 @@ function isCustom(config: KiloGlobalConfig, id: string): boolean {
 	return isCustomProviderPackage(configEntry(config, id)?.package);
 }
 
+const authMethodsSchema = z.array(aiProviderAuthMethodSchema);
+
+function mapPrompt(field: FormField): AiProviderAuthPrompt | undefined {
+	if (field.type !== "string" || field.hidden) return undefined;
+	const firstWhen = field.when?.[0];
+	const when = firstWhen
+		? { key: firstWhen.key, op: firstWhen.op, value: String(firstWhen.value) }
+		: undefined;
+	const message = field.title?.trim() || field.description?.trim() || field.key;
+	if (field.options && field.options.length > 0) {
+		return {
+			type: "select",
+			key: field.key,
+			message,
+			options: field.options.map((option) => ({
+				label: option.label,
+				value: option.value,
+				...(option.description ? { hint: option.description } : {}),
+			})),
+			...(when ? { when } : {}),
+		};
+	}
+	return {
+		type: "text",
+		key: field.key,
+		message,
+		...(field.placeholder ? { placeholder: field.placeholder } : {}),
+		...(when ? { when } : {}),
+	};
+}
+
+function mapAuthMethods(
+	integration: KiloIntegration | undefined,
+): AiProviderAuthMethod[] | undefined {
+	const methods = authMethodsOf(integration);
+	if (methods.length === 0) return undefined;
+	// Omit default API-key-only methods so callers keep using the plain API-key path.
+	if (methods.length === 1 && methods[0]?.type === "key" && !methods[0].label && !methods[0].form) {
+		return undefined;
+	}
+	const mapped = methods.map((method) => {
+		const prompts = method.form?.map(mapPrompt).filter((entry) => entry !== undefined);
+		return {
+			type: method.type === "oauth" ? ("oauth" as const) : ("api" as const),
+			label: method.label ?? "API key",
+			...(prompts && prompts.length > 0 ? { prompts } : {}),
+		};
+	});
+	const parsed = authMethodsSchema.safeParse(mapped);
+	if (!parsed.success || parsed.data.length === 0) return undefined;
+	return parsed.data;
+}
+
 /** Where an AI provider comes from, from the user's point of view. */
 function sourceOf(
 	id: string,
@@ -66,6 +122,13 @@ function sourceOf(
 	if (input.contributed.has(id)) return "plugin";
 	if (isCustom(input.config, id)) return "custom";
 	const connections = integration?.connections ?? [];
+	if (
+		connections.some(
+			(connection) => connection.type === "credential" && connection.method === "oauth",
+		)
+	) {
+		return "oauth";
+	}
 	if (connections.some((connection) => connection.type === "credential")) return "api";
 	if (connections.some((connection) => connection.type === "env")) return "env";
 	return integration ? undefined : "config";
@@ -86,14 +149,23 @@ function row(
 	integration: KiloIntegration | undefined,
 	input: AiProviderListInput,
 ): AiProvider {
+	const authMethods = mapAuthMethods(integration);
 	const source = sourceOf(id, integration, input);
+	const rawDescription = integration?.metadata?.description;
+	const description = typeof rawDescription === "string" ? rawDescription.trim() : "";
+	const rawPriority = integration?.metadata?.priority;
+	const priority =
+		typeof rawPriority === "number" && Number.isFinite(rawPriority) ? rawPriority : undefined;
 	return {
 		id,
 		name,
+		...(description ? { description } : {}),
+		...(priority !== undefined ? { priority } : {}),
 		connected,
 		...(source ? { source } : {}),
 		env: envOf(id, integration),
-		canDisconnect: source === "custom" || source === "api",
+		canDisconnect: source === "custom" || source === "api" || source === "oauth",
+		...(authMethods ? { authMethods } : {}),
 	};
 }
 
@@ -102,10 +174,10 @@ function unlistedName(
 	id: string,
 	integration: KiloIntegration | undefined,
 	input: AiProviderListInput,
-) {
+): string {
 	const configured = configEntry(input.config, id)?.name;
 	const configuredName = typeof configured === "string" ? configured.trim() : "";
-	return configuredName || integration?.name || POPULAR_AI_PROVIDERS[id] || id;
+	return configuredName || integration?.name || POPULAR_AI_PROVIDER_NAMES[id] || id;
 }
 
 const PRICE_MARKER = /\s*\((?:\$+\+?|free)\)/gi;
@@ -206,7 +278,7 @@ export function mapAiProviderList(input: AiProviderListInput): AiProviderListSta
 		models[modelKey(info)] = info;
 	}
 	const unlisted = [
-		...Object.keys(POPULAR_AI_PROVIDERS),
+		...POPULAR_AI_PROVIDERS.map(({ id }) => id),
 		...Object.keys(input.config.providers ?? {}).filter((id) => isCustom(input.config, id)),
 	];
 	for (const id of unlisted) {

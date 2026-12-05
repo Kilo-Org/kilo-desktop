@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, use, useContext, type ReactNode } from "react";
 
 import { useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 
@@ -7,6 +7,7 @@ import { useChatStore } from "../runtime/store/hooks";
 import {
 	collectPendingInteractions,
 	EMPTY_PENDING_INTERACTIONS,
+	resolveToolCallStatus,
 	samePendingInteractions,
 	type PendingInteractions,
 } from "./pending-interactions";
@@ -74,4 +75,18 @@ export function usePendingInteractions(): PendingInteractions {
 	const scoped = useContext(ScopedPendingInteractionsContext);
 	const family = useContext(FamilyPendingInteractionsContext);
 	return scoped ?? family ?? EMPTY_PENDING_INTERACTIONS;
+}
+
+/**
+ * Resolves a tool call's status against visible prompts without subscribing
+ * completed/running tool calls to `PendingInteractionsContext`.
+ */
+export function useResolvedToolCallStatus<T extends { readonly type: string } | undefined>(
+	status: T,
+	toolCallId: string | undefined,
+): T | { readonly type: "running" } {
+	if (status?.type !== "requires-action") return status;
+	const scoped = use(ScopedPendingInteractionsContext);
+	const interactions = scoped ?? use(FamilyPendingInteractionsContext);
+	return resolveToolCallStatus(status, toolCallId, interactions);
 }

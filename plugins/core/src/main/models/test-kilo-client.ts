@@ -5,12 +5,27 @@ import type {
 	KiloModel,
 	KiloModelsClient,
 	KiloProvider,
+	KiloProviderOAuthAuthorization,
 } from "./kilo-models-client";
 
 export interface FakeKiloClient {
 	readonly client: KiloModelsClient;
 	readonly calls: {
-		readonly set: { aiProviderId: string; key: string }[];
+		readonly set: {
+			aiProviderId: string;
+			key: string;
+			metadata?: Readonly<Record<string, string>>;
+		}[];
+		readonly oauthAuthorize: {
+			aiProviderId: string;
+			method: number;
+			inputs?: Readonly<Record<string, string>>;
+		}[];
+		readonly oauthComplete: {
+			aiProviderId: string;
+			method: number;
+			code?: string;
+		}[];
 		readonly remove: string[];
 		readonly update: Readonly<Record<string, unknown>>[];
 		readonly order: string[];
@@ -20,10 +35,18 @@ export interface FakeKiloClient {
 	/** What `readCatalog` returns next. */
 	catalog: KiloCatalog;
 	config: KiloGlobalConfig;
+	/** What `authorizeAiProviderOAuth` returns next. */
+	oauthAuthorization: KiloProviderOAuthAuthorization;
 	/** While set, `readCatalog` fails with it. */
 	listError?: Error;
 	/** While set, `readCatalog` waits for it. */
 	listGate?: Promise<void>;
+	/** While set, `authorizeAiProviderOAuth` fails with it. */
+	oauthAuthorizeError?: Error;
+	/** While set, `completeAiProviderOAuth` waits for it (and rejects on abort). */
+	oauthCompleteGate?: Promise<void>;
+	/** While set, `completeAiProviderOAuth` fails with it. */
+	oauthCompleteError?: Error;
 	/** Announces a catalog change to every watcher, as Kilo's event stream would. */
 	announce(): void;
 }
@@ -79,13 +102,31 @@ function applySet(target: Record<string, unknown>, set: Readonly<Record<string, 
 
 /** A Kilo v2 server's model API in memory. */
 export function createFakeKiloClient(
-	initial: { catalog?: Partial<KiloCatalog>; config?: KiloGlobalConfig } = {},
+	initial: {
+		catalog?: Partial<KiloCatalog>;
+		config?: KiloGlobalConfig;
+		oauthAuthorization?: KiloProviderOAuthAuthorization;
+	} = {},
 ): FakeKiloClient {
 	const watchers = new Set<() => void>();
 	const fake: FakeKiloClient = {
-		calls: { set: [], remove: [], update: [], order: [], reload: 0, list: 0 },
+		calls: {
+			set: [],
+			oauthAuthorize: [],
+			oauthComplete: [],
+			remove: [],
+			update: [],
+			order: [],
+			reload: 0,
+			list: 0,
+		},
 		catalog: { ...EMPTY_CATALOG, ...initial.catalog },
 		config: structuredClone(initial.config ?? {}),
+		oauthAuthorization: initial.oauthAuthorization ?? {
+			url: "https://auth.example.com/authorize",
+			method: "auto",
+			instructions: "Complete authorization in your browser.",
+		},
 		announce: () => {
 			for (const watcher of watchers) watcher();
 		},
@@ -102,9 +143,52 @@ export function createFakeKiloClient(
 				fake.calls.order.push("update");
 				fake.config = applySet(fake.config as Record<string, unknown>, set) as KiloGlobalConfig;
 			},
-			setApiKey: async (aiProviderId, key) => {
-				fake.calls.set.push({ aiProviderId, key });
+			setApiKey: async (aiProviderId, key, metadata) => {
+				fake.calls.set.push({
+					aiProviderId,
+					key,
+					...(metadata ? { metadata } : {}),
+				});
 				fake.calls.order.push("set");
+			},
+			authorizeAiProviderOAuth: async (aiProviderId, method, inputs) => {
+				fake.calls.oauthAuthorize.push({
+					aiProviderId,
+					method,
+					...(inputs ? { inputs } : {}),
+				});
+				fake.calls.order.push("oauthAuthorize");
+				if (fake.oauthAuthorizeError) throw fake.oauthAuthorizeError;
+				return fake.oauthAuthorization;
+			},
+			completeAiProviderOAuth: async (aiProviderId, method, code, signal) => {
+				fake.calls.oauthComplete.push({
+					aiProviderId,
+					method,
+					...(code ? { code } : {}),
+				});
+				fake.calls.order.push("oauthComplete");
+				if (fake.oauthCompleteGate) {
+					await new Promise<void>((resolve, reject) => {
+						if (signal?.aborted) {
+							reject(new Error("aborted"));
+							return;
+						}
+						const onAbort = () => reject(new Error("aborted"));
+						signal?.addEventListener("abort", onAbort, { once: true });
+						void fake.oauthCompleteGate!.then(
+							() => {
+								signal?.removeEventListener("abort", onAbort);
+								resolve();
+							},
+							(error: unknown) => {
+								signal?.removeEventListener("abort", onAbort);
+								reject(error);
+							},
+						);
+					});
+				}
+				if (fake.oauthCompleteError) throw fake.oauthCompleteError;
 			},
 			removeApiKey: async (aiProviderId) => {
 				fake.calls.remove.push(aiProviderId);

@@ -19,6 +19,8 @@ import {
 } from "../../contracts";
 import { mapAiProviderList } from "./ai-provider-list";
 import {
+	authorizeAiProviderOAuth,
+	completeAiProviderOAuth,
 	connectAiProvider,
 	disconnectAiProvider,
 	readCustomAiProvider,
@@ -88,6 +90,12 @@ function assertCredentialCaller(caller: DomainObjectCaller): void {
 	);
 }
 
+function explainOAuthFailure(error: unknown, fallback: string): never {
+	if (error instanceof KernelError) throw error;
+	const message = error instanceof Error && error.message ? error.message : fallback;
+	throw new KernelError("BUSINESS", message, { cause: error });
+}
+
 interface AccountKey {
 	readonly signedIn: boolean | null;
 	readonly organizationId: string | null;
@@ -119,9 +127,18 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 	let accountChanges = 0;
 	let emptyListTimer: ReturnType<typeof setTimeout> | undefined;
 	let watching: AbortController | undefined;
+	const oauthControllers = new Map<string, AbortController>();
+	const abortOAuth = (aiProviderId: string) => {
+		const controller = oauthControllers.get(aiProviderId);
+		if (!controller) return;
+		oauthControllers.delete(aiProviderId);
+		controller.abort();
+	};
 	sdk.onDispose(() => {
 		clearTimeout(emptyListTimer);
 		stopWatching();
+		for (const controller of oauthControllers.values()) controller.abort();
+		oauthControllers.clear();
 	});
 
 	const initialState: ModelsState = {
@@ -158,14 +175,50 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 				setFavorite: ({ favorite, ...model }) =>
 					setPreferences(preferences.setFavorite(model, favorite)),
 				setAutoFreeModels: ({ enabled }) => setPreferences(preferences.setAutoFreeModels(enabled)),
-				connectAiProvider: async ({ aiProviderId, apiKey }, caller) => {
+				connectAiProvider: async ({ aiProviderId, apiKey, metadata }, caller) => {
 					assertCredentialCaller(caller);
 					assertManagedHere(aiProviderId);
-					await mutate((client) => connectAiProvider(client, aiProviderId, apiKey));
+					await mutate((client) => connectAiProvider(client, aiProviderId, apiKey, metadata));
+				},
+				authorizeAiProviderOAuth: async ({ aiProviderId, method, inputs }, caller) => {
+					assertCredentialCaller(caller);
+					assertManagedHere(aiProviderId);
+					const client = await connectClient();
+					try {
+						return await authorizeAiProviderOAuth(client, aiProviderId, method, inputs);
+					} catch (error) {
+						explainOAuthFailure(error, "Could not start authorization.");
+					}
+				},
+				completeAiProviderOAuth: async ({ aiProviderId, method, code }, caller) => {
+					assertCredentialCaller(caller);
+					assertManagedHere(aiProviderId);
+					abortOAuth(aiProviderId);
+					const controller = new AbortController();
+					oauthControllers.set(aiProviderId, controller);
+					try {
+						const client = await connectClient();
+						await completeAiProviderOAuth(client, aiProviderId, method, code, controller.signal);
+					} catch (error) {
+						if (controller.signal.aborted) {
+							throw new KernelError("BUSINESS", "Authorization cancelled.");
+						}
+						explainOAuthFailure(error, "Authorization failed.");
+					} finally {
+						if (oauthControllers.get(aiProviderId) === controller) {
+							oauthControllers.delete(aiProviderId);
+						}
+					}
+					await mutate((client) => client.reload());
+				},
+				cancelAiProviderOAuth: ({ aiProviderId }, caller) => {
+					assertCredentialCaller(caller);
+					abortOAuth(aiProviderId);
 				},
 				disconnectAiProvider: async ({ aiProviderId }, caller) => {
 					assertCredentialCaller(caller);
 					assertManagedHere(aiProviderId);
+					abortOAuth(aiProviderId);
 					await mutate((client) => disconnectAiProvider(client, aiProviderId));
 				},
 				saveCustomAiProvider: async (provider, caller) => {

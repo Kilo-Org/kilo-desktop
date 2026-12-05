@@ -588,6 +588,57 @@ describe("Self-describing solo tool rows", () => {
 		expect(queryByRole("button")).toBeNull();
 	});
 
+	it("keeps parallel command rows spinning without warning icons while auto-approve hides a permission", async () => {
+		const first = running(tool("shell", { command: "ls /tmp", description: "List /tmp" }));
+		const second = running(tool("shell", { command: "ls /var/tmp", description: "List /var/tmp" }));
+		const step = streamingStep([first, second]);
+		const { apply, baseElement, host } = await show(liveTurn(step), {
+			running: true,
+			autoApprove: true,
+		});
+		await vi.waitFor(() =>
+			expect(host.renderer.sdkFor("kilo.chat").domainObjects.get(AutoApprove)).not.toBeNull(),
+		);
+		await host.renderer
+			.sdkFor("kilo.chat")
+			.domainObjects.get(AutoApprove)!
+			.methods.setMode({ mode: "auto" });
+
+		apply(
+			serverEvent("permission.asked", {
+				...permissionRequest(CHAT, {
+					action: "shell",
+					source: { type: "tool", messageID: step.id, id: second.id },
+				}),
+			} as Record<string, unknown>),
+		);
+
+		expect(baseElement.querySelectorAll(".text-warning")).toHaveLength(0);
+		expect(baseElement.textContent).toContain("Running 2 commands");
+		expect(baseElement.textContent).toContain("RunningList /tmp");
+		expect(baseElement.textContent).toContain("RunningList /var/tmp");
+		expect(baseElement.textContent).not.toContain("Ran");
+	});
+
+	it("marks only the command that owns a visible permission with a warning icon", async () => {
+		const first = running(tool("shell", { command: "ls /tmp", description: "List /tmp" }));
+		const second = running(tool("shell", { command: "rm -rf /tmp/x", description: "Clean temp" }));
+		const step = streamingStep([first, second]);
+		const { baseElement } = await show(liveTurn(step), {
+			running: true,
+			permissions: [
+				permissionRequest(CHAT, {
+					action: "shell",
+					source: { type: "tool", messageID: step.id, id: second.id },
+				}),
+			],
+		});
+
+		expect(baseElement.querySelectorAll(".text-warning")).toHaveLength(1);
+		expect(baseElement.textContent).toContain("RunningList /tmp");
+		expect(baseElement.textContent).toContain("RunningClean temp");
+	});
+
 	it("renders a quiet solo command as a single non-collapsible line", async () => {
 		const { baseElement, queryByRole } = await show(settledTurn([shell("pnpm lint")]));
 
@@ -699,5 +750,37 @@ describe("Activity group settling", () => {
 		});
 		expect(getByRole("button", { name: "2 tools used" })).toBeDefined();
 		expect(queryByRole("button", { name: "Ran pnpm test" })).toBeNull();
+	});
+	it("does not flash expanded terminal output when transitioning from thinking to a solo running command", async () => {
+		const step = streamingStep([thinking("Planning the command.")]);
+		const { apply, getByRole, getByText, queryByText } = await show(liveTurn(step), {
+			running: true,
+		});
+		expect(getByText("Planning the command.")).toBeDefined();
+
+		// Transition directly from open Thinking to a solo running shell command:
+		// the outer collapsible closes over 200ms and must never mount the terminal
+		// command/output block inside the closing panel.
+		apply(
+			serverEvent("session.reasoning.completed", {
+				sessionID: CHAT,
+				assistantMessageID: step.id,
+				index: 0,
+			}),
+			...called(step, "call_1", "shell", {
+				command: "echo hello && sleep 2",
+				description: "Print greeting",
+			}),
+		);
+
+		const groupTrigger = getByRole("button", { name: "Running Print greeting" });
+		expect(groupTrigger.getAttribute("aria-expanded")).toBe("false");
+		expect(queryByText("$ echo hello && sleep 2")).toBeNull();
+
+		// Manually expanding the group and then the running terminal row still works.
+		fireEvent.click(groupTrigger);
+		expect(getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
+		fireEvent.click(getByRole("button", { name: "Running Print greeting" }));
+		expect(getByText("$ echo hello && sleep 2")).toBeDefined();
 	});
 });

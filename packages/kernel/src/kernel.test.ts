@@ -510,4 +510,13 @@ describe("createKernel — window hydration", () => {
 		await settled;
 		expect(activate).not.toHaveBeenCalled();
 	});
+
+	it("rejects async callbacks in sdk.onDispose at compile time", () => {
+		const check = (sdk: PluginSdk) => {
+			sdk.onDispose(() => undefined);
+			// @ts-expect-error async teardown belongs in plugin stop(), not onDispose()
+			sdk.onDispose(async () => undefined);
+		};
+		expect(typeof check).toBe("function");
+	});
 });

@@ -11,6 +11,7 @@ import {
 	KernelKeychain,
 	KernelPlugins,
 	KernelQuit,
+	KernelService,
 	KernelSystem,
 	KernelTrash,
 	KernelWindowClose,
@@ -204,14 +205,32 @@ describe("main kernel — stopping", () => {
 		expect(order).toEqual(["second", "first"]);
 	});
 
-	it("never takes longer than the stop cap, even if a plugin hangs", async () => {
+	it("never takes longer than the stop cap, even if a service hangs", async () => {
 		vi.useFakeTimers();
 		const kernel = boot(
 			[
 				testPlugin("acme.hang", {
+					manifest: {
+						contributes: {
+							extensions: {
+								"kernel/service": [
+									{
+										id: "stuck",
+										title: "Stuck",
+										kind: "daemon",
+										startOn: "activation",
+										stopTimeoutMs: DEFAULT_STOP_CAP_MS * 2,
+									},
+								],
+							},
+						},
+					},
 					entry: {
 						register: (sdk) => {
-							sdk.onDispose(() => new Promise(() => {}));
+							sdk.extensions.implement(KernelService, "stuck", {
+								start: async () => undefined,
+								stop: () => new Promise(() => {}),
+							});
 						},
 					},
 				}),
@@ -219,6 +238,7 @@ describe("main kernel — stopping", () => {
 			fakeHost(),
 		);
 		await kernel.start();
+		await kernel.flush();
 
 		const stopping = kernel.stop();
 		await vi.advanceTimersByTimeAsync(DEFAULT_STOP_CAP_MS);

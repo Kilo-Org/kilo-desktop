@@ -4,27 +4,41 @@ import { page, userEvent } from "vitest/browser";
 import { definePlugin } from "@kilo-desktop/kernel";
 import { testManifest } from "@kilo-desktop/kernel/testing";
 import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
+import { expectSettingTargets } from "@kilo-desktop/plugin-shell/testing";
 
-import { AutoArchiveRule, INACTIVE_AUTO_ARCHIVE_RULE } from "../../contracts";
+import {
+	AutoArchiveRule,
+	CleanupSection,
+	INACTIVE_AUTO_ARCHIVE_RULE,
+	SESSION_CLEANUP_FLAG,
+} from "../../contracts";
 import { renderWorkSessions, type GuestPlugin } from "../../testing";
 
-/** Pull request rules as kilo.git contributes them. */
 const pullRequestRules: GuestPlugin = {
 	manifest: testManifest("kilo.git", {
+		requires: { "kilo.work-sessions/auto-archive-rule": "optional" },
 		contributes: {
 			extensions: {
 				"kilo.work-sessions/auto-archive-rule": [
 					{
-						id: "closed",
-						title: "Archive when pull request is closed",
-						description:
-							"Sessions whose pull request is closed without merging are archived automatically.",
+						id: "pending",
+						title: "Wait for pull requests",
+						description: "Wait until pull request status is checked before cleaning up.",
 						configurable: false,
 					},
-					{ id: "merged", title: "Archive when pull request is merged", defaultEnabled: true },
+					{
+						id: "merged",
+						title: "When pull request is merged",
+						defaultEnabled: false,
+					},
+					{
+						id: "closed",
+						title: "When pull request is closed",
+						defaultEnabled: false,
+					},
 					{
 						id: "keep",
-						title: "Keep sessions with a pull request",
+						title: "Keep sessions with an open pull request",
 						parent: INACTIVE_AUTO_ARCHIVE_RULE,
 					},
 				],
@@ -33,53 +47,65 @@ const pullRequestRules: GuestPlugin = {
 	}),
 	main: definePlugin({
 		activate(sdk) {
-			for (const id of ["closed", "merged", "keep"]) {
+			for (const id of ["pending", "merged", "closed", "keep"]) {
 				sdk.extensions.implement(AutoArchiveRule, id, { evaluate: () => null });
 			}
 		},
 	}),
 };
 
+const ruleSelect = (key: string) => page.getByTestId(`auto-archive-rule-${key.replace("/", "-")}`);
+const ruleOption = (key: string, action: "off" | "archive" | "delete") =>
+	page.getByTestId(`auto-archive-rule-${key.replace("/", "-")}-${action}`);
 const toggle = (title: string) => page.getByRole("switch", { name: title });
 const days = () => page.getByTestId("auto-archive-inactive-days");
 
-async function openSessionsSettings(options: Parameters<typeof renderWorkSessions>[0] = {}) {
-	const rendered = await renderWorkSessions({ guests: [pullRequestRules], ...options });
+async function openCleanupSettings(options: Parameters<typeof renderWorkSessions>[0] = {}) {
+	const rendered = await renderWorkSessions({
+		guests: [pullRequestRules],
+		flags: { [SESSION_CLEANUP_FLAG]: true, ...options.flags },
+		...options,
+	});
 	await rendered.host.renderer.kernelSdk.domainObjects
 		.get(Navigation)!
-		.methods.openSettings({ section: "sessions" });
+		.methods.openSettings({ section: "cleanup" });
+	await expect.element(page.getByTestId("cleanup-settings")).toBeVisible();
 	await expect.element(page.getByTestId("auto-archive-settings")).toBeVisible();
 	return rendered;
 }
 
-describe("Sessions settings", () => {
-	it("shows each configurable rule with its default, the child rule and days under their parent, and no row for always-on rules", async () => {
-		await openSessionsSettings();
+describe("Cleanup settings", () => {
+	it("shows the Sessions section with every configurable rule defaulting to Off, and no row for always-on rules", async () => {
+		await openCleanupSettings();
 
-		await expect.element(toggle("Archive when pull request is merged")).toBeChecked();
-		await expect.element(toggle("Archive inactive sessions")).toBeChecked();
-		await expect.element(toggle("Keep sessions with a pull request")).not.toBeChecked();
-		await expect.element(days()).toHaveValue(7);
 		await expect
-			.element(page.getByRole("switch", { name: "Archive when pull request is closed" }))
-			.not.toBeInTheDocument();
+			.element(page.getByTestId("cleanup-section-kilo.work-sessions-sessions"))
+			.toBeVisible();
+		await expect.element(page.getByText("Sessions", { exact: true })).toBeVisible();
+		await expect.element(ruleSelect(INACTIVE_AUTO_ARCHIVE_RULE).getByText("Off")).toBeVisible();
+		await expect.element(ruleSelect("kilo.git/merged").getByText("Off")).toBeVisible();
+		await expect.element(ruleSelect("kilo.git/closed").getByText("Off")).toBeVisible();
+		await expect.element(toggle("Keep sessions with an open pull request")).not.toBeInTheDocument();
+		await expect.element(days()).not.toBeInTheDocument();
 		await expect
-			.element(
-				page.getByText(
-					"Sessions whose pull request is closed without merging are archived automatically.",
-				),
-			)
+			.element(page.getByTestId("auto-archive-rule-kilo.git-pending"))
 			.not.toBeInTheDocument();
 	});
 
-	it("hides the child rule and days while their parent is off, and saves toggles and days once the edit is finished", async () => {
-		const { main } = await openSessionsSettings();
+	it("reveals child options on Archive/Delete, switches label to Delete after on Delete, and saves actions and days", async () => {
+		const { main } = await openCleanupSettings();
 
-		await toggle("Archive inactive sessions").click();
-		await expect.element(toggle("Keep sessions with a pull request")).not.toBeInTheDocument();
-		await expect.element(days()).not.toBeInTheDocument();
-		await toggle("Archive inactive sessions").click();
-		await toggle("Keep sessions with a pull request").click();
+		await ruleSelect(INACTIVE_AUTO_ARCHIVE_RULE).click();
+		await ruleOption(INACTIVE_AUTO_ARCHIVE_RULE, "archive").click();
+		await expect.element(page.getByText("Archive after")).toBeVisible();
+		await expect.element(days()).toHaveValue(7);
+		await expect.element(toggle("Keep sessions with an open pull request")).not.toBeChecked();
+
+		await ruleSelect(INACTIVE_AUTO_ARCHIVE_RULE).click();
+		await ruleOption(INACTIVE_AUTO_ARCHIVE_RULE, "delete").click();
+		await expect.element(page.getByText("Delete after")).toBeVisible();
+		await toggle("Keep sessions with an open pull request").click();
+
 		await days().fill("400");
 		await expect
 			.element(page.getByText("Enter a whole number of days from 1 to 365."))
@@ -92,7 +118,75 @@ describe("Sessions settings", () => {
 			.poll(() => main.autoArchive().state)
 			.toEqual({
 				rules: { [INACTIVE_AUTO_ARCHIVE_RULE]: true, "kilo.git/keep": true },
+				actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
 				inactiveDays: 14,
 			});
+
+		await ruleSelect(INACTIVE_AUTO_ARCHIVE_RULE).click();
+		await ruleOption(INACTIVE_AUTO_ARCHIVE_RULE, "off").click();
+		await expect.element(toggle("Keep sessions with an open pull request")).not.toBeInTheDocument();
+		await expect.element(days()).not.toBeInTheDocument();
+	});
+
+	it("renders contributed cleanup sections alongside Sessions in priority order", async () => {
+		const worktreesGuest: GuestPlugin = {
+			manifest: testManifest("kilo.test-worktrees", {
+				requires: { "kilo.work-sessions/cleanup-section": "optional" },
+				contributes: {
+					extensions: {
+						"kilo.work-sessions/cleanup-section": [
+							{
+								id: "worktrees",
+								title: "Worktrees",
+								description: "Clean up unused worktrees.",
+								priority: 50,
+							},
+						],
+					},
+				},
+			}),
+			web: definePlugin({
+				activate(sdk) {
+					sdk.extensions.implement(CleanupSection, "worktrees", () => (
+						<div data-qa-id="test-worktrees-body">Worktree controls</div>
+					));
+				},
+			}),
+		};
+
+		await openCleanupSettings({ guests: [pullRequestRules, worktreesGuest] });
+
+		await expect.element(page.getByTestId("test-worktrees-body")).toBeVisible();
+		const legends = Array.from(
+			document.querySelectorAll("[data-slot='field-legend']"),
+			(element) => element.textContent,
+		);
+		expect(legends).toEqual(["Sessions", "Worktrees"]);
+	});
+
+	it("marks every contributed setting target for Settings search", async () => {
+		const { host } = await openCleanupSettings();
+		await expectSettingTargets(host.renderer, "kilo.work-sessions");
+	});
+
+	it("hides the Cleanup tab while the session-cleanup flag is off", async () => {
+		const rendered = await renderWorkSessions({ guests: [pullRequestRules] });
+		await rendered.host.renderer.kernelSdk.domainObjects.get(Navigation)!.methods.openSettings({});
+		await expect.element(page.getByTestId("settings-section-cleanup")).not.toBeInTheDocument();
+	});
+
+	it("holds Inactive sessions in draft on enable until committed and cancels on Escape", async () => {
+		const { main } = await openCleanupSettings();
+
+		await ruleSelect(INACTIVE_AUTO_ARCHIVE_RULE).click();
+		await ruleOption(INACTIVE_AUTO_ARCHIVE_RULE, "delete").click();
+		await expect.element(days()).toBeVisible();
+		// Not persisted yet, so historical sessions aren't swept at default 7 days.
+		expect(main.autoArchive().state.actions[INACTIVE_AUTO_ARCHIVE_RULE]).toBeUndefined();
+
+		await days().click();
+		await userEvent.keyboard("{Escape}");
+		await expect.element(days()).not.toBeInTheDocument();
+		expect(main.autoArchive().state.actions[INACTIVE_AUTO_ARCHIVE_RULE]).toBeUndefined();
 	});
 });

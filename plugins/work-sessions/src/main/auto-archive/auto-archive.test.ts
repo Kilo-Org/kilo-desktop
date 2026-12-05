@@ -7,12 +7,16 @@ import {
 	AutoArchiveRule,
 	DEFAULT_INACTIVE_DAYS,
 	INACTIVE_AUTO_ARCHIVE_RULE,
+	SESSION_CLEANUP_FLAG,
+	Vcs,
 	type AutoArchiveRuleImplementation,
+	type VcsImplementation,
 } from "../../contracts";
 import {
 	bootWorkSessions,
 	chat,
 	FakeCore,
+	FakeVcs,
 	storageWithWorkspaces,
 	type MemoryStorage,
 } from "../test-boot";
@@ -52,6 +56,7 @@ async function boot(
 		storage?: MemoryStorage;
 		core?: FakeCore;
 		plugins?: ReturnType<typeof rulesPlugin>[];
+		flag?: boolean;
 	} = {},
 ) {
 	let clock = 1_000;
@@ -60,6 +65,7 @@ async function boot(
 		...(options.storage ? { storage: options.storage } : {}),
 		...(options.core ? { core: options.core } : {}),
 		...(options.plugins ? { plugins: options.plugins } : {}),
+		host: { flagOverrides: { [SESSION_CLEANUP_FLAG]: options.flag ?? true } },
 		now: () => ++clock,
 		options: { autoArchive: () => ({ now: () => at }) },
 	});
@@ -95,6 +101,9 @@ describe("automatic archiving", () => {
 			plugins: [rulesPlugin([MARKER_RULE], { marker: markerRule })],
 		});
 		expect(host.autoArchive.getState().inactiveDays).toBe(DEFAULT_INACTIVE_DAYS);
+		await host.autoArchive.methods.update({
+			actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "archive" },
+		});
 		await host.workSessions.methods.create({ workspaceId: "w1", title: "idle" });
 		const pinned = await host.workSessions.methods.create({ workspaceId: "w1", title: "pinned" });
 		await host.workSessions.methods.setPinned({ id: pinned.id, pinned: true });
@@ -143,7 +152,10 @@ describe("automatic archiving", () => {
 		await host.workSessions.methods.create({ workspaceId: "w1", title: "idle" });
 		host.advance(30 * DAY);
 
-		await host.autoArchive.methods.update({ rules: { "kilo.git/keep": true } });
+		await host.autoArchive.methods.update({
+			actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "archive" },
+			rules: { "kilo.git/keep": true },
+		});
 		await host.checked();
 		expect(host.archived()).toEqual([]);
 
@@ -220,15 +232,198 @@ describe("automatic archiving", () => {
 		const storage = storageWithWorkspaces();
 		const first = await boot({ storage });
 		await first.autoArchive.methods.update({
-			rules: { [INACTIVE_AUTO_ARCHIVE_RULE]: false },
+			actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
 			inactiveDays: 30,
 		});
 
 		const second = await boot({ storage });
 
 		expect(second.autoArchive.getState()).toEqual({
-			rules: { [INACTIVE_AUTO_ARCHIVE_RULE]: false },
+			rules: { [INACTIVE_AUTO_ARCHIVE_RULE]: true },
+			actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
 			inactiveDays: 30,
 		});
+	});
+
+	it("deletes matching sessions when a rule action is set to delete, while skipping sessions with uncommitted worktree changes", async () => {
+		const vcs = new FakeVcs();
+		const implementation: VcsImplementation = {
+			...vcs.implementation,
+			hasCopyWork: async ({ directory }) => directory.endsWith("/brave-fox"),
+		};
+		const vcsPlugin = testPlugin("kilo.git", {
+			manifest: {
+				contributes: {
+					extensions: {
+						"kilo.work-sessions/vcs": [{ id: "git" }],
+						"kilo.work-sessions/auto-archive-rule": [MARKER_RULE],
+					},
+				},
+			},
+			entry: {
+				activate: (sdk) => {
+					sdk.extensions.implement(Vcs, "git", implementation);
+					sdk.extensions.implement(AutoArchiveRule, "marker", markerRule);
+				},
+			},
+		});
+		const host = await boot({ plugins: [vcsPlugin] });
+		const clean = await host.workSessions.methods.create({ workspaceId: "w1", title: "clean" });
+		const dirty = await host.workSessions.methods.create({
+			workspaceId: "w1",
+			title: "dirty",
+			isolation: { kind: "new-copy" },
+		});
+		await host.autoArchive.methods.update({
+			actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
+			inactiveDays: 7,
+		});
+
+		host.advance(8 * DAY);
+		await host.autoArchive.methods.update({ inactiveDays: 7 });
+
+		await vi.waitFor(() => expect(host.byId(clean.id)).toBeUndefined(), WAIT);
+		expect(host.byId(dirty.id)).toBeDefined();
+		expect(vcs.log.filter((entry) => entry.startsWith("remove "))).toEqual([]);
+	});
+
+	it("fails closed when no VCS is registered or strict uncommitted-work check throws", async () => {
+		const vcs = new FakeVcs();
+		const calls: { directory: string; strict?: boolean }[] = [];
+		const implementation: VcsImplementation = {
+			...vcs.implementation,
+			hasCopyWork: async (input) => {
+				calls.push(input);
+				throw new Error("git failed");
+			},
+		};
+		const vcsPlugin = testPlugin("kilo.git", {
+			manifest: {
+				contributes: {
+					extensions: {
+						"kilo.work-sessions/vcs": [{ id: "git" }],
+						"kilo.work-sessions/auto-archive-rule": [MARKER_RULE],
+					},
+				},
+			},
+			entry: {
+				activate: (sdk) => {
+					sdk.extensions.implement(Vcs, "git", implementation);
+					sdk.extensions.implement(AutoArchiveRule, "marker", markerRule);
+				},
+			},
+		});
+		const host = await boot({ plugins: [vcsPlugin] });
+		const session = await host.workSessions.methods.create({
+			workspaceId: "w1",
+			title: "copy",
+			isolation: { kind: "new-copy" },
+		});
+		await host.autoArchive.methods.update({
+			actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
+			inactiveDays: 7,
+		});
+		host.advance(8 * DAY);
+		await host.autoArchive.methods.update({ inactiveDays: 7 });
+
+		await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0), WAIT);
+		expect(calls[0]?.strict).toBe(true);
+		expect(host.byId(session.id)).toBeDefined();
+	});
+
+	it("cancels auto-deletion when the session is pinned while uncommitted-work check is in flight", async () => {
+		const vcs = new FakeVcs();
+		let finishCheck: ((dirty: boolean) => void) | null = null;
+		const implementation: VcsImplementation = {
+			...vcs.implementation,
+			hasCopyWork: () =>
+				new Promise<boolean>((resolve) => {
+					finishCheck = resolve;
+				}),
+		};
+		const vcsPlugin = testPlugin("kilo.git", {
+			manifest: {
+				contributes: {
+					extensions: {
+						"kilo.work-sessions/vcs": [{ id: "git" }],
+						"kilo.work-sessions/auto-archive-rule": [MARKER_RULE],
+					},
+				},
+			},
+			entry: {
+				activate: (sdk) => {
+					sdk.extensions.implement(Vcs, "git", implementation);
+					sdk.extensions.implement(AutoArchiveRule, "marker", markerRule);
+				},
+			},
+		});
+		const host = await boot({ plugins: [vcsPlugin] });
+		const session = await host.workSessions.methods.create({
+			workspaceId: "w1",
+			title: "raced",
+			isolation: { kind: "new-copy" },
+		});
+		host.advance(8 * DAY);
+		await host.autoArchive.methods.update({
+			actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
+			inactiveDays: 7,
+		});
+
+		await vi.waitFor(() => expect(finishCheck).not.toBeNull(), WAIT);
+		await host.workSessions.methods.setPinned({ id: session.id, pinned: true });
+		finishCheck!(false);
+		// A second unpinned local session proves the check cycle completed cleanly.
+		const sentinel = await host.workSessions.methods.create({
+			workspaceId: "w1",
+			title: "sentinel",
+		});
+		await vi.waitFor(() => expect(host.byId(sentinel.id)).toBeUndefined(), WAIT);
+
+		expect(host.byId(session.id)?.pinned).toBe(true);
+	});
+
+	it("applies a cooldown before re-probing a dirty worktree matched by a delete rule", async () => {
+		const vcs = new FakeVcs();
+		const hasCopyWork = vi.fn(async () => true);
+		const implementation: VcsImplementation = {
+			...vcs.implementation,
+			hasCopyWork,
+		};
+		const vcsPlugin = testPlugin("kilo.git", {
+			manifest: {
+				contributes: {
+					extensions: {
+						"kilo.work-sessions/vcs": [{ id: "git" }],
+						"kilo.work-sessions/auto-archive-rule": [MARKER_RULE],
+					},
+				},
+			},
+			entry: {
+				activate: (sdk) => {
+					sdk.extensions.implement(Vcs, "git", implementation);
+					sdk.extensions.implement(AutoArchiveRule, "marker", markerRule);
+				},
+			},
+		});
+		const host = await boot({ plugins: [vcsPlugin] });
+		await host.workSessions.methods.create({
+			workspaceId: "w1",
+			title: "dirty",
+			isolation: { kind: "new-copy" },
+		});
+		host.advance(8 * DAY);
+		await host.autoArchive.methods.update({
+			actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
+			inactiveDays: 7,
+		});
+
+		await vi.waitFor(() => expect(hasCopyWork).toHaveBeenCalledTimes(1), WAIT);
+		// Trigger another check via an unpinned local session that gets deleted in the same sweep.
+		const sentinel = await host.workSessions.methods.create({
+			workspaceId: "w1",
+			title: "other",
+		});
+		await vi.waitFor(() => expect(host.byId(sentinel.id)).toBeUndefined(), WAIT);
+		expect(hasCopyWork).toHaveBeenCalledTimes(1);
 	});
 });

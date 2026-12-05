@@ -16,6 +16,7 @@ import {
 	Workspaces,
 } from "./model";
 import {
+	CleanupSection,
 	LayoutPresets,
 	NewWorkSessionOption,
 	PaneKind,
@@ -74,6 +75,7 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 		WorkspaceSource,
 		ResourceAction,
 		AutoArchiveRule,
+		CleanupSection,
 	],
 	domainObjects: [
 		Workspaces,

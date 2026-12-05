@@ -51,6 +51,12 @@ export type PrStatusSchedulerOptions = {
 	/** Loads many directories at once; absent directories were not answered. */
 	loadMany?: (directories: readonly string[]) => Promise<ReadonlyMap<string, PrStatusLoadResult>>;
 	isVisible: () => boolean;
+	/**
+	 * Whether live directories should keep polling on the long interval while no
+	 * window is visible (for example when a PR-dependent cleanup rule is active).
+	 * Defaults to `false`.
+	 */
+	shouldPollInBackground?: () => boolean;
 	/** Called back whenever visibility may have changed. */
 	subscribeVisibility: (onChange: () => void) => () => void;
 	now?: () => number;
@@ -61,6 +67,7 @@ export class PrStatusScheduler {
 	readonly #load: PrStatusSchedulerOptions["load"];
 	readonly #loadMany: PrStatusSchedulerOptions["loadMany"];
 	readonly #isVisible: () => boolean;
+	readonly #shouldPollInBackground: () => boolean;
 	readonly #subscribeVisibility: (onChange: () => void) => () => void;
 	readonly #now: () => number;
 	readonly #limit = pLimit(LOAD_CONCURRENCY);
@@ -79,6 +86,7 @@ export class PrStatusScheduler {
 		this.#load = options.load;
 		this.#loadMany = options.loadMany;
 		this.#isVisible = options.isVisible;
+		this.#shouldPollInBackground = options.shouldPollInBackground ?? (() => false);
 		this.#subscribeVisibility = options.subscribeVisibility;
 		this.#now = options.now ?? Date.now;
 	}
@@ -118,7 +126,9 @@ export class PrStatusScheduler {
 		);
 		this.#knownTargets = new Map(targets.map((target) => [target.id, target.directory]));
 		if (this.#stopped) return;
-		await this.#refreshMany(this.#isVisible() ? added : added.filter((d) => this.#isLive(d)));
+		const visible = this.#isVisible();
+		if (!visible && !this.#shouldPollInBackground()) return;
+		await this.#refreshMany(visible ? added : added.filter((d) => this.#isLive(d)));
 	}
 
 	/** A forced refresh; `settle` repeats it after 2 s and 8 s, as GitHub catches up with an action. */
@@ -155,6 +165,7 @@ export class PrStatusScheduler {
 	async refreshAll(): Promise<void> {
 		if (this.#stopped) return;
 		const visible = this.#isVisible();
+		if (!visible && !this.#shouldPollInBackground()) return;
 		await this.#refreshMany(
 			this.#getTargets()
 				.filter((target) => visible || target.live !== false)

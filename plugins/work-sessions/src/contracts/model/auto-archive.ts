@@ -9,7 +9,10 @@ import {
 
 import type { WorkSession } from "./work-sessions";
 
-/** The built-in rule that archives work sessions nobody has touched for `inactiveDays`. */
+/** Feature flag gating Settings → Cleanup and automatic session/worktree cleanup. */
+export const SESSION_CLEANUP_FLAG = "session-cleanup";
+
+/** The built-in rule that cleans up work sessions nobody has touched for `inactiveDays`. */
 export const INACTIVE_AUTO_ARCHIVE_RULE = "kilo.work-sessions/inactive";
 
 export const DEFAULT_INACTIVE_DAYS = 7;
@@ -18,28 +21,35 @@ export const MAX_INACTIVE_DAYS = 365;
 
 export const inactiveDaysSchema = z.number().int().min(MIN_INACTIVE_DAYS).max(MAX_INACTIVE_DAYS);
 
+export const autoArchiveActionSchema = z.enum(["off", "archive", "delete"]);
+export type AutoArchiveAction = z.output<typeof autoArchiveActionSchema>;
+
 export const autoArchiveStateSchema = z.object({
-	/** Rules the person turned on or off, by contribution key; others use their `defaultEnabled`. */
+	/** Boolean rule choices (child keep-rules and legacy on/off entries), by contribution key. */
 	rules: z.record(z.string(), z.boolean()),
+	/** Per-rule cleanup action (`off`, `archive`, `delete`), by contribution key. */
+	actions: z.record(z.string(), autoArchiveActionSchema),
 	inactiveDays: inactiveDaysSchema,
 });
 export type AutoArchiveState = z.output<typeof autoArchiveStateSchema>;
 
 /**
- * Settings → Sessions: which `auto-archive-rule` contributions apply and how
- * many idle days the built-in inactivity rule waits. The `auto-archive`
- * service reads them in main.
+ * Settings → Cleanup → Sessions: which `auto-archive-rule` contributions apply,
+ * whether each trigger archives or deletes, and how many idle days the built-in
+ * inactivity rule waits. The `auto-archive` service reads them in main.
  */
 export const AutoArchive = defineDomainObject({
 	id: "kilo.work-sessions/auto-archive",
 	home: "main",
-	description: "Which automatic archive rules apply, and after how many idle days.",
+	description:
+		"Which automatic session cleanup rules apply, whether they archive or delete, and after how many idle days.",
 	state: autoArchiveStateSchema,
 	methods: {
-		/** Merges `rules` over the saved choices and replaces `inactiveDays` when given. */
+		/** Merges `rules`/`actions` over the saved choices and replaces `inactiveDays` when given. */
 		update: method(
 			z.object({
 				rules: z.record(z.string(), z.boolean()).optional(),
+				actions: z.record(z.string(), autoArchiveActionSchema).optional(),
 				inactiveDays: inactiveDaysSchema.optional(),
 			}),
 			autoArchiveStateSchema,
@@ -50,22 +60,23 @@ export const AutoArchive = defineDomainObject({
 export const autoArchiveRuleMetadataSchema = z.object({
 	title: z.string(),
 	description: z.string().optional(),
-	/** False: the rule always applies and Settings shows it as a note, without a toggle. */
+	/** False: the rule always applies and Settings shows no control for it. */
 	configurable: z.boolean().default(true),
-	/** Whether a configurable rule applies before the person chooses. */
+	/** Whether a configurable rule defaults to active (`archive` for triggers, on for child rules). */
 	defaultEnabled: z.boolean().default(false),
 	/**
 	 * Another rule's contribution key: this rule applies only while that one
-	 * does, and Settings indents its toggle under it.
+	 * does, and Settings nests its toggle under it.
 	 */
 	parent: z.string().optional(),
 });
 export type AutoArchiveRuleMetadata = z.output<typeof autoArchiveRuleMetadataSchema>;
 
 /**
- * A rule's answer for one work session. `archive` carries a `reason` (e.g.
- * the pull request and its state) for the log. Any `keep` outweighs every
- * `archive`; null abstains.
+ * A rule's answer for one work session. `archive` signals that the trigger
+ * matched (carrying a `reason` for the log; the service applies the rule's
+ * configured action — archive or delete). Any `keep` outweighs every match;
+ * null abstains.
  */
 export type AutoArchiveVerdict =
 	| { readonly verdict: "archive"; readonly reason: string }
@@ -78,7 +89,7 @@ export interface AutoArchiveRuleInput {
 	/**
 	 * When the person last worked in the work session (ms): the last turn
 	 * they started in one of its chats, else when it was created. Outcomes
-	 * that happened before it (a pull request merged earlier) don't archive.
+	 * that happened before it (a pull request merged earlier) don't trigger.
 	 */
 	readonly userActivityAt: number;
 }
@@ -90,34 +101,56 @@ export interface AutoArchiveRuleImplementation {
 }
 
 /**
- * When a work session is archived automatically. The `auto-archive` service
- * asks every applicable rule about every live, unpinned, idle work session
- * the person hasn't restored since its last turn, and archives (locally,
- * undoably) on an `archive` no rule answered `keep` to.
+ * When a work session is cleaned up automatically (archived or deleted), or
+ * kept from it. The `auto-archive` service asks every applicable rule about
+ * every live, unpinned, idle work session the person hasn't restored since its
+ * last turn.
  */
 export const AutoArchiveRule = defineExtensionPoint({
 	id: "kilo.work-sessions/auto-archive-rule",
 	kind: "additive",
-	description: "When a work session is archived automatically, or kept from it.",
+	description: "When a work session is cleaned up automatically, or kept from it.",
 	metadata: autoArchiveRuleMetadataSchema,
 	implementation: implementation<AutoArchiveRuleImplementation>("main"),
 });
 
-/** Whether a rule applies under `state`: always when not configurable, else the person's choice or its default; and its parent too. */
+/**
+ * Effective action for a rule under `state`: always `"archive"` when not
+ * configurable, else `state.actions[key]`, legacy `state.rules[key]`, or
+ * `defaultEnabled`; `"off"` whenever its parent is `"off"`.
+ */
+export function autoArchiveRuleAction(
+	rules: readonly { readonly key: string; readonly metadata: AutoArchiveRuleMetadata }[],
+	key: string,
+	state: AutoArchiveState,
+	seen: ReadonlySet<string> = new Set(),
+): AutoArchiveAction {
+	const rule = rules.find((candidate) => candidate.key === key);
+	if (!rule || seen.has(key)) return "off";
+	const own: AutoArchiveAction = !rule.metadata.configurable
+		? "archive"
+		: (state.actions?.[key] ??
+			(key in state.rules
+				? state.rules[key]
+					? "archive"
+					: "off"
+				: rule.metadata.defaultEnabled
+					? "archive"
+					: "off"));
+	if (own === "off") return "off";
+	const parent = rule.metadata.parent;
+	if (parent === undefined) return own;
+	return autoArchiveRuleAction(rules, parent, state, new Set([...seen, key])) !== "off"
+		? own
+		: "off";
+}
+
+/** Whether a rule applies under `state` (its effective action is not `"off"`). */
 export function isAutoArchiveRuleEnabled(
 	rules: readonly { readonly key: string; readonly metadata: AutoArchiveRuleMetadata }[],
 	key: string,
 	state: AutoArchiveState,
 	seen: ReadonlySet<string> = new Set(),
 ): boolean {
-	const rule = rules.find((candidate) => candidate.key === key);
-	if (!rule || seen.has(key)) return false;
-	const own = rule.metadata.configurable
-		? (state.rules[key] ?? rule.metadata.defaultEnabled)
-		: true;
-	if (!own) return false;
-	const parent = rule.metadata.parent;
-	return (
-		parent === undefined || isAutoArchiveRuleEnabled(rules, parent, state, new Set([...seen, key]))
-	);
+	return autoArchiveRuleAction(rules, key, state, seen) !== "off";
 }

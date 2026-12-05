@@ -192,6 +192,8 @@ export const pullRequestSchema = z.object({
 	closedAt: z.string().nullable().optional(),
 	/** ISO time it was merged. */
 	mergedAt: z.string().nullable().optional(),
+	/** The pull request's head commit SHA, when read from GitHub. */
+	headSha: z.string().nullable().optional(),
 });
 
 export const pullRequestSnapshotSchema = z.object({

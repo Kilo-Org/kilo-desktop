@@ -453,13 +453,25 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 		const provider: DomainObjectProvider<typeof AutoArchive> = sdk.domainObjects.provide(
 			AutoArchive,
 			() => ({
-				initialState: initial.autoArchive ?? { rules: {}, inactiveDays: DEFAULT_INACTIVE_DAYS },
+				initialState: initial.autoArchive ?? {
+					rules: {},
+					actions: {},
+					inactiveDays: DEFAULT_INACTIVE_DAYS,
+				},
 				methods: {
 					update: (patch) => {
 						calls.updateAutoArchive(patch);
 						fail();
+						const nextRules = { ...provider.state.rules, ...patch.rules };
+						const nextActions = { ...provider.state.actions, ...patch.actions };
+						if (patch.actions) {
+							for (const [key, action] of Object.entries(patch.actions)) {
+								nextRules[key] = action !== "off";
+							}
+						}
 						provider.setState({
-							rules: { ...provider.state.rules, ...patch.rules },
+							rules: nextRules,
+							actions: nextActions,
 							inactiveDays: patch.inactiveDays ?? provider.state.inactiveDays,
 						});
 						return provider.state;

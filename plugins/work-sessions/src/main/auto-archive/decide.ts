@@ -1,5 +1,5 @@
 import {
-	isAutoArchiveRuleEnabled,
+	autoArchiveRuleAction,
 	type AutoArchiveRuleImplementation,
 	type AutoArchiveRuleInput,
 	type AutoArchiveRuleMetadata,
@@ -12,30 +12,44 @@ export interface AutoArchiveRuleEntry {
 	readonly implementation: AutoArchiveRuleImplementation;
 }
 
+export interface AutoArchiveDecision {
+	readonly action: "archive" | "delete";
+	readonly reason: string;
+}
+
 /**
- * The reason to archive the work session now, or null: the first applicable
- * rule's `archive`, unless any applicable rule says `keep`. A rule that
- * throws abstains, so one broken contribution can neither archive nor block
- * everything.
+ * Ask every applicable rule about one work session. Any `keep` outweighs every
+ * match; when multiple triggers match, `delete` takes precedence over
+ * `archive`. A rule that throws is treated as abstaining (and logged via
+ * `onError`) so one broken plugin cannot block the others.
  */
 export function decideAutoArchive(
 	rules: readonly AutoArchiveRuleEntry[],
 	state: AutoArchiveState,
 	input: AutoArchiveRuleInput,
-	onError: (key: string, error: unknown) => void = () => {},
-): string | null {
-	let reason: string | null = null;
+	onError?: (key: string, error: unknown) => void,
+): AutoArchiveDecision | null {
+	let matched: AutoArchiveDecision | null = null;
 	for (const rule of rules) {
-		if (!isAutoArchiveRuleEnabled(rules, rule.key, state)) continue;
-		let answer;
+		const action = autoArchiveRuleAction(rules, rule.key, state);
+		if (action === "off") continue;
+		let verdict;
 		try {
-			answer = rule.implementation.evaluate(input);
+			verdict = rule.implementation.evaluate(input);
 		} catch (error) {
-			onError(rule.key, error);
+			onError?.(rule.key, error);
 			continue;
 		}
-		if (answer?.verdict === "keep") return null;
-		if (answer?.verdict === "archive") reason ??= answer.reason;
+		if (verdict?.verdict === "keep") return null;
+		if (verdict?.verdict === "archive") {
+			const candidate: AutoArchiveDecision = {
+				action,
+				reason: `${rule.key} (${verdict.reason})`,
+			};
+			if (matched === null || (matched.action === "archive" && candidate.action === "delete")) {
+				matched = candidate;
+			}
+		}
 	}
-	return reason;
+	return matched;
 }

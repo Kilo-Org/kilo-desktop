@@ -1,4 +1,5 @@
 import {
+	KernelFlags,
 	KernelWindows,
 	mainHost,
 	type DomainObjectContext,
@@ -6,11 +7,21 @@ import {
 	type DomainObjectProvider,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
-import { WorkSessions, Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	AutoArchive,
+	AutoArchiveRule,
+	autoArchiveRuleAction,
+	INACTIVE_AUTO_ARCHIVE_RULE,
+	isAutoArchiveRuleEnabled,
+	SESSION_CLEANUP_FLAG,
+	WorkSessions,
+	Workspaces,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
 	MAX_BATCHED_DIRECTORIES,
 	PullRequests,
+	WorktreeCleanup,
 	type GithubCliStatus,
 	type PullRequestSnapshot,
 } from "../../contracts";
@@ -130,6 +141,28 @@ export function activatePullRequests(
 		setEntries(withSnapshot(provider.state.byDirectory, directory, snapshot, now()));
 	}
 
+	function shouldPollInBackground(): boolean {
+		const cleanupEnabled =
+			sdk.domainObjects.get(KernelFlags)?.getState().flags[SESSION_CLEANUP_FLAG]?.value === true;
+		if (!cleanupEnabled) return false;
+		if (sdk.domainObjects.get(WorktreeCleanup)?.getState().deleteMerged) return true;
+		const autoArchive = sdk.domainObjects.get(AutoArchive)?.getState();
+		if (!autoArchive) return false;
+		const ruleContributions = sdk.extensions.list(AutoArchiveRule);
+		if (
+			autoArchiveRuleAction(ruleContributions, "kilo.git/pull-request-merged", autoArchive) !==
+				"off" ||
+			autoArchiveRuleAction(ruleContributions, "kilo.git/pull-request-closed", autoArchive) !==
+				"off"
+		) {
+			return true;
+		}
+		return (
+			autoArchiveRuleAction(ruleContributions, INACTIVE_AUTO_ARCHIVE_RULE, autoArchive) !== "off" &&
+			isAutoArchiveRuleEnabled(ruleContributions, "kilo.git/pull-request-keep", autoArchive)
+		);
+	}
+
 	const scheduler = new PrStatusScheduler({
 		getTargets: () => targets,
 		load: async (directory) => apply(directory, await options.source.snapshot(directory)),
@@ -148,6 +181,7 @@ export function activatePullRequests(
 			return answers;
 		},
 		isVisible,
+		shouldPollInBackground,
 		subscribeVisibility: (listener) => {
 			visibilityListeners.add(listener);
 			return () => visibilityListeners.delete(listener);

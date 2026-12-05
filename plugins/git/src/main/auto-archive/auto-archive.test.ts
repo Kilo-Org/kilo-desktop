@@ -70,8 +70,9 @@ describe("kilo.git's auto-archive rules", () => {
 			rule(id).implementation!.evaluate({ workSession: session, now: 0, userActivityAt });
 		const checks = vi.fn();
 		rule("pull-request-closed").implementation!.subscribe!(checks);
-		expect(rule("pull-request-closed").metadata.configurable).toBe(false);
-		expect(rule("pull-request-merged").metadata.defaultEnabled).toBe(true);
+		expect(rule("pull-request-closed").metadata.configurable).toBe(true);
+		expect(rule("pull-request-closed").metadata.defaultEnabled).toBe(false);
+		expect(rule("pull-request-merged").metadata.defaultEnabled).toBe(false);
 		expect(rule("pull-request-keep").metadata.parent).toBe("kilo.work-sessions/inactive");
 		expect(evaluate("pull-request-pending")).toEqual({ verdict: "keep" });
 
@@ -97,5 +98,21 @@ describe("kilo.git's auto-archive rules", () => {
 		expect(evaluate("pull-request-merged")).toBeNull();
 		expect(evaluate("pull-request-keep")).toBeNull();
 		expect(checks).toHaveBeenCalled();
+
+		// Workspace-less sessions are not polled by PullRequests and must not be vetoed forever.
+		const orphan = { ...SESSION, id: "ws_orphan", workspaceId: null };
+		expect(evaluate("pull-request-pending", orphan)).toBeNull();
+
+		// Unchanged refreshes and duplicate subscriptions across rules do not amplify callbacks.
+		checks.mockClear();
+		rule("pull-request-merged").implementation!.subscribe!(checks);
+		rule("pull-request-keep").implementation!.subscribe!(checks);
+		rule("pull-request-pending").implementation!.subscribe!(checks);
+		await pullRequests.methods.refresh({ directory: DIRECTORY });
+		expect(checks).not.toHaveBeenCalled();
+
+		source.pullRequest = { ...PULL_REQUEST, state: "merged", mergedAt: CLOSED_AT };
+		await pullRequests.methods.refresh({ directory: DIRECTORY });
+		await vi.waitFor(() => expect(checks).toHaveBeenCalledTimes(1), WAIT);
 	});
 });

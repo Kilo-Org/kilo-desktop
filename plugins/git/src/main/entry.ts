@@ -8,6 +8,7 @@ import { activatePullRequests } from "./pull-requests";
 import { activateRepository, type RepositoryOptions } from "./repository";
 import { createDefaultGitClient } from "./shared/git-client";
 import type { PullRequestSource } from "./shared/pull-request-source";
+import { activateWorktreeCleanup } from "./worktree-cleanup";
 
 export interface GitMainOptions extends RepositoryOptions {
 	/** Replaces the pull request lookups (tests). */
@@ -40,6 +41,11 @@ export function createGitMainEntry(options: GitMainOptions = {}): PluginEntry {
 				...(options.now ? { now: options.now } : {}),
 			});
 			activateAutoArchiveRules(sdk);
+			activateWorktreeCleanup(sdk, {
+				client,
+				vcs: repository.vcs,
+				...(options.now ? { now: options.now } : {}),
+			});
 			activateBranchNamer(sdk, { vcs: repository.vcs });
 			activateChangesTool(sdk);
 		},

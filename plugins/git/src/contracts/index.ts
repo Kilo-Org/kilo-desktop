@@ -23,8 +23,11 @@ import {
 	pullRequestSnapshotSchema,
 } from "./models";
 
+import { WorktreeCleanup } from "./worktree-cleanup";
+
 export * from "./models";
 export * from "./changes";
+export * from "./worktree-cleanup";
 export { githubRepositoryUrl } from "./github-remote";
 
 /**
@@ -306,6 +309,7 @@ export const GIT_DEFINITIONS: PluginDefinitions = {
 		Clone,
 		GithubRepositories,
 		BranchNamer,
+		WorktreeCleanup,
 		GitWindowDomain,
 	],
 	objectTypes: [PullRequestObjectType],

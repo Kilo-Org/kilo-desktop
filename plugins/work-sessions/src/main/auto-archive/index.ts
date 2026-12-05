@@ -11,7 +11,9 @@ import {
 	AutoArchive,
 	AutoArchiveRule,
 	DEFAULT_INACTIVE_DAYS,
+	Vcs,
 	WorkSessions,
+	type AutoArchiveAction,
 	type AutoArchiveState,
 	type WorkSession,
 } from "../../contracts/model";
@@ -21,6 +23,8 @@ export interface AutoArchiveOptions {
 	readonly now?: () => number;
 	/** How often every work session is checked even when nothing changed (default: every minute). */
 	readonly checkIntervalMs?: number;
+	/** Cooldown before re-probing a dirty worktree matched by a `delete` rule (default: 1 hour). */
+	readonly dirtyCooldownMs?: number;
 }
 
 interface PersistedAutoArchive extends Record<string, unknown>, AutoArchiveState {
@@ -31,6 +35,7 @@ interface PersistedAutoArchive extends Record<string, unknown>, AutoArchiveState
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const DIRTY_DELETE_COOLDOWN_MS = 60 * 60 * 1000;
 
 const isBusy = (chat: ChatSummary | undefined) =>
 	chat !== undefined &&
@@ -63,32 +68,67 @@ const isBusy = (chat: ChatSummary | undefined) =>
  */
 export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions = {}): void {
 	const now = options.now ?? Date.now;
+	const dirtyCooldownMs = options.dirtyCooldownMs ?? DIRTY_DELETE_COOLDOWN_MS;
 	const store = mainHost(sdk).storage.kv<PersistedAutoArchive>({
 		namespace: "auto-archive",
 		defaults: {
 			rules: {},
+			actions: {},
 			inactiveDays: DEFAULT_INACTIVE_DAYS,
 			lastUserMessageAt: {},
 			restored: {},
 		},
 	});
-	const settings = (): AutoArchiveState => {
-		const { rules, inactiveDays } = store.snapshot();
-		return { rules, inactiveDays };
+	// Hydrate persisted state once; KV store snapshots read and parse JSON from disk synchronously.
+	const initial = store.snapshot();
+	let lastUserMessageAt: Record<string, number> = { ...initial.lastUserMessageAt };
+	let restored: Record<string, true> = { ...initial.restored };
+	const dirtyWorktrees = new Map<
+		string,
+		{ readonly checkedAt: number; readonly updatedAt: number }
+	>();
+	const initialSettings: AutoArchiveState = {
+		rules: { ...initial.rules },
+		actions: { ...(initial.actions ?? {}) },
+		inactiveDays: initial.inactiveDays,
 	};
 
 	const provider: DomainObjectProvider<typeof AutoArchive> = sdk.domainObjects.provide(
 		AutoArchive,
 		() => ({
-			initialState: settings(),
+			initialState: initialSettings,
 			methods: {
-				update: ({ rules, inactiveDays }) => {
-					const current = store.snapshot();
-					store.set({
-						rules: { ...current.rules, ...rules },
+				update: ({ rules: rulePatch, actions: actionPatch, inactiveDays }) => {
+					const current = provider.state;
+					const nextRules: Record<string, boolean> = { ...current.rules, ...rulePatch };
+					const nextActions: Record<string, AutoArchiveAction> = {
+						...current.actions,
+					};
+					if (rulePatch) {
+						for (const [key, enabled] of Object.entries(rulePatch)) {
+							if (key in nextActions) {
+								nextActions[key] = enabled
+									? nextActions[key] === "delete"
+										? "delete"
+										: "archive"
+									: "off";
+							}
+						}
+					}
+					if (actionPatch) {
+						for (const [key, action] of Object.entries(actionPatch)) {
+							nextActions[key] = action;
+							nextRules[key] = action !== "off";
+						}
+					}
+					const next: AutoArchiveState = {
+						rules: nextRules,
+						actions: nextActions,
 						inactiveDays: inactiveDays ?? current.inactiveDays,
-					});
-					provider.setState(settings());
+					};
+					store.set(next);
+					dirtyWorktrees.clear();
+					provider.setState(next);
 					requestCheck();
 					return provider.state;
 				},
@@ -117,53 +157,67 @@ export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions 
 		);
 	}
 
+	function isEligibleCandidate(
+		workSession: WorkSession,
+		chats: Record<string, ChatSummary>,
+	): boolean {
+		return (
+			!workSession.archived &&
+			!workSession.pinned &&
+			!restored[workSession.id] &&
+			!workSession.chatIds.some((chatId) => isBusy(chats[chatId]))
+		);
+	}
+
 	function candidates(): WorkSession[] {
 		const chats = sdk.domainObjects.get(Chats)?.getState().chats ?? {};
-		const { restored } = store.snapshot();
 		return (sdk.domainObjects.get(WorkSessions)?.getState().workSessions ?? []).filter(
-			(workSession) =>
-				!workSession.archived &&
-				!workSession.pinned &&
-				!restored[workSession.id] &&
-				!workSession.chatIds.some((chatId) => isBusy(chats[chatId])),
+			(workSession) => isEligibleCandidate(workSession, chats),
 		);
 	}
 
 	/** The work session a root chat belongs to; subagents' messages come from the agent. */
 	function rootChatWorkSession(chatId: string): string | null {
 		const chat = sdk.domainObjects.get(Chats)?.getState().chats[chatId];
-		return chat && chat.parentId === null ? chat.workSessionId : null;
+		if (!chat || chat.parentId !== null) return null;
+		if (chat.workSessionId !== null) return chat.workSessionId;
+		// Adopted and origin-imported root chats carry `workSessionId: null` and link via `chatIds`.
+		return (
+			sdk.domainObjects
+				.get(WorkSessions)
+				?.getState()
+				.workSessions.find((workSession) => workSession.chatIds.includes(chatId))?.id ?? null
+		);
 	}
 
 	function recordUserMessage(chatId: string): void {
 		const id = rootChatWorkSession(chatId);
 		if (!id) return;
-		const { lastUserMessageAt } = store.snapshot();
-		store.set({ lastUserMessageAt: { ...lastUserMessageAt, [id]: now() } });
+		lastUserMessageAt = { ...lastUserMessageAt, [id]: now() };
+		store.set({ lastUserMessageAt });
 	}
 
 	function releaseRestored(chatId: string): void {
 		const id = rootChatWorkSession(chatId);
-		const { restored } = store.snapshot();
 		if (!id || !restored[id]) return;
 		const { [id]: _released, ...rest } = restored;
-		store.set({ restored: rest });
+		restored = rest;
+		store.set({ restored });
 		requestCheck();
 	}
 
 	function holdRestored({ before, after }: { before: WorkSession; after: WorkSession }): void {
 		if (!before.archived || after.archived) return;
-		const { restored } = store.snapshot();
-		store.set({ restored: { ...restored, [after.id]: true } });
+		restored = { ...restored, [after.id]: true };
+		store.set({ restored });
 	}
 
 	/** When the person last worked in each work session, first seen ones taking their `updatedAt`. */
-	function userActivityAt(workSession: WorkSession): number {
-		const { lastUserMessageAt } = store.snapshot();
-		let recorded = lastUserMessageAt[workSession.id];
+	function userActivityAt(workSession: WorkSession, pendingTimes: Record<string, number>): number {
+		let recorded = lastUserMessageAt[workSession.id] ?? pendingTimes[workSession.id];
 		if (recorded === undefined) {
 			recorded = workSession.updatedAt;
-			store.set({ lastUserMessageAt: { ...lastUserMessageAt, [workSession.id]: recorded } });
+			pendingTimes[workSession.id] = recorded;
 		}
 		return Math.max(workSession.createdAt, recorded);
 	}
@@ -172,64 +226,172 @@ export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions 
 		const live = new Set(
 			(sdk.domainObjects.get(WorkSessions)?.getState().workSessions ?? []).map(({ id }) => id),
 		);
-		const { lastUserMessageAt, restored } = store.snapshot();
 		const keep = <T>(record: Record<string, T>) =>
 			Object.fromEntries(Object.entries(record).filter(([id]) => live.has(id)));
 		const nextTimes = keep(lastUserMessageAt);
 		const nextRestored = keep(restored);
-		if (
-			Object.keys(nextTimes).length !== Object.keys(lastUserMessageAt).length ||
-			Object.keys(nextRestored).length !== Object.keys(restored).length
-		) {
-			store.set({ lastUserMessageAt: nextTimes, restored: nextRestored });
+		const timesChanged = Object.keys(nextTimes).length !== Object.keys(lastUserMessageAt).length;
+		const restoredChanged = Object.keys(nextRestored).length !== Object.keys(restored).length;
+		if (timesChanged || restoredChanged) {
+			lastUserMessageAt = nextTimes;
+			restored = nextRestored;
+			store.set({ lastUserMessageAt, restored });
+		}
+		for (const key of dirtyWorktrees.keys()) {
+			const sessionId = key.slice(0, key.indexOf("\0"));
+			if (!live.has(sessionId)) dirtyWorktrees.delete(key);
 		}
 	}
 
+	async function hasUncommittedWork(workSession: WorkSession): Promise<boolean> {
+		if (!workSession.directory) return false;
+		const vcs = sdk.extensions.exclusive(Vcs).winner?.implementation;
+		// Without a VCS provider we cannot verify the worktree is clean — fail closed.
+		if (!vcs) return true;
+		try {
+			return await vcs.hasCopyWork({ directory: workSession.directory, strict: true });
+		} catch {
+			// If we cannot inspect the worktree, err on the side of keeping the session.
+			return true;
+		}
+	}
+
+	/**
+	 * Re-verify eligibility, settings, and rule verdict immediately before mutating a
+	 * session so state changes during async checks cannot archive or delete live work.
+	 */
+	function confirmDecision(
+		workSessionId: string,
+		expectedAction: "archive" | "delete",
+		pendingTimes: Record<string, number>,
+	): boolean {
+		if (!started) return false;
+		const workSessions = sdk.domainObjects.get(WorkSessions);
+		if (!workSessions) return false;
+		const live = workSessions
+			.getState()
+			.workSessions.find((candidate) => candidate.id === workSessionId);
+		if (!live) return false;
+		const chats = sdk.domainObjects.get(Chats)?.getState().chats ?? {};
+		if (!isEligibleCandidate(live, chats)) return false;
+		const latestRules = rules();
+		const recheck = decideAutoArchive(
+			latestRules,
+			provider.state,
+			{ workSession: live, now: now(), userActivityAt: userActivityAt(live, pendingTimes) },
+			(key, error) => sdk.logger.warn(`Auto-archive rule ${key} failed`, error),
+		);
+		return recheck?.action === expectedAction;
+	}
+
 	async function check(): Promise<void> {
+		if (!started) return;
 		const workSessions = sdk.domainObjects.get(WorkSessions);
 		if (!workSessions) return;
 		const active = rules();
 		if (active.length === 0) return;
 		const state = provider.state;
 		const at = now();
-		for (const workSession of candidates()) {
-			const reason = decideAutoArchive(
-				active,
-				state,
-				{ workSession, now: at, userActivityAt: userActivityAt(workSession) },
-				(key, error) => sdk.logger.warn(`Auto-archive rule ${key} failed`, error),
-			);
-			if (!reason) continue;
-			try {
-				// Archiving one at a time keeps each write and its `updated` event in order.
-				// react-doctor-disable-next-line react-doctor/async-await-in-loop
-				await workSessions.methods.setArchived({ id: workSession.id, archived: true });
-				sdk.logger.info(`Archived work session ${workSession.id} automatically (${reason})`);
-			} catch (error) {
-				sdk.logger.warn(`Could not archive work session ${workSession.id} automatically`, error);
+		const pendingTimes: Record<string, number> = {};
+		const flushPendingTimes = () => {
+			if (Object.keys(pendingTimes).length === 0) return;
+			lastUserMessageAt = { ...lastUserMessageAt, ...pendingTimes };
+			for (const key of Object.keys(pendingTimes)) delete pendingTimes[key];
+			store.set({ lastUserMessageAt });
+		};
+		try {
+			for (const workSession of candidates()) {
+				if (!started) return;
+				const decision = decideAutoArchive(
+					active,
+					state,
+					{ workSession, now: at, userActivityAt: userActivityAt(workSession, pendingTimes) },
+					(key, error) => sdk.logger.warn(`Auto-archive rule ${key} failed`, error),
+				);
+				if (!decision) continue;
+				try {
+					if (decision.action === "delete") {
+						const dirtyKey = workSession.directory
+							? `${workSession.id}\0${workSession.directory}`
+							: null;
+						if (dirtyKey) {
+							const cachedDirty = dirtyWorktrees.get(dirtyKey);
+							if (
+								cachedDirty &&
+								cachedDirty.updatedAt === workSession.updatedAt &&
+								at - cachedDirty.checkedAt < dirtyCooldownMs
+							) {
+								continue;
+							}
+						}
+						// Never auto-delete a session whose worktree still has uncommitted changes.
+						// react-doctor-disable-next-line react-doctor/async-await-in-loop
+						if (await hasUncommittedWork(workSession)) {
+							if (dirtyKey) {
+								dirtyWorktrees.set(dirtyKey, {
+									checkedAt: now(),
+									updatedAt: workSession.updatedAt,
+								});
+							}
+							continue;
+						}
+						if (dirtyKey) dirtyWorktrees.delete(dirtyKey);
+						if (!confirmDecision(workSession.id, "delete", pendingTimes)) continue;
+						// react-doctor-disable-next-line react-doctor/async-await-in-loop
+						await workSessions.methods.remove({ id: workSession.id, removeCopy: false });
+						sdk.logger.info(
+							`Deleted work session ${workSession.id} automatically (${decision.reason})`,
+						);
+					} else {
+						if (!confirmDecision(workSession.id, "archive", pendingTimes)) continue;
+						// Archiving one at a time keeps each write and its `updated` event in order.
+						// react-doctor-disable-next-line react-doctor/async-await-in-loop
+						await workSessions.methods.setArchived({ id: workSession.id, archived: true });
+						sdk.logger.info(
+							`Archived work session ${workSession.id} automatically (${decision.reason})`,
+						);
+					}
+				} catch (error) {
+					sdk.logger.warn(
+						`Could not ${decision.action} work session ${workSession.id} automatically`,
+						error,
+					);
+				}
 			}
+		} finally {
+			flushPendingTimes();
+			prune();
 		}
-		prune();
 	}
 
 	let running = false;
 	let requested = false;
+	let scheduled = false;
 	let started = false;
 	function requestCheck(): void {
 		if (!started) return;
 		requested = true;
-		if (running) return;
-		running = true;
-		void (async () => {
-			while (requested) {
-				requested = false;
-				// react-doctor-disable-next-line react-doctor/async-await-in-loop
-				await check().catch((error: unknown) =>
-					sdk.logger.warn("Auto-archive check failed", error),
-				);
-			}
-			running = false;
-		})();
+		if (running || scheduled) return;
+		scheduled = true;
+		queueMicrotask(() => {
+			scheduled = false;
+			if (!started || running || !requested) return;
+			running = true;
+			void (async () => {
+				try {
+					while (requested && started) {
+						requested = false;
+						// react-doctor-disable-next-line react-doctor/async-await-in-loop
+						await check().catch((error: unknown) =>
+							sdk.logger.warn("Auto-archive check failed", error),
+						);
+					}
+				} finally {
+					running = false;
+					if (requested && started) requestCheck();
+				}
+			})();
+		});
 	}
 
 	const stops: (() => void)[] = [];
@@ -287,6 +449,7 @@ export function activateAutoArchive(sdk: PluginSdk, options: AutoArchiveOptions 
 		},
 		stop: () => {
 			started = false;
+			dirtyWorktrees.clear();
 			for (const stop of [
 				...stops.splice(0),
 				...ruleStops,

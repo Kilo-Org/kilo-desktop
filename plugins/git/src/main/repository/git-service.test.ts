@@ -1433,6 +1433,46 @@ describe("GitService hasWorktreeWork", () => {
 		await expect(service.hasWorktreeWork({ directory: "/repo/project" })).resolves.toBe(false);
 		expect(exec).not.toHaveBeenCalled();
 	});
+
+	it("fails closed when strict is true on git errors, non-repos, or conflicted worktrees", async () => {
+		const throwing = new GitService({
+			logger,
+			workspaces: folders("/repo/project"),
+			createClient: () =>
+				clientOf({
+					status: async () => {
+						throw new Error("git spawn failed");
+					},
+				}),
+		});
+		await expect(
+			throwing.hasWorktreeWork({ directory: "/repo/project", strict: true }),
+		).rejects.toThrow("git spawn failed");
+
+		const nonRepo = new GitService({
+			logger,
+			workspaces: folders("/repo/project"),
+			createClient: () => clientOf({ status: async () => null }),
+		});
+		await expect(
+			nonRepo.hasWorktreeWork({ directory: "/repo/project", strict: true }),
+		).resolves.toBe(true);
+
+		const conflicted = new GitService({
+			logger,
+			workspaces: folders("/repo/project"),
+			createClient: () =>
+				clientOf({
+					status: async () => ({
+						...(await statusOn("kilo/topic")())!,
+						doConflictedFilesExist: true,
+					}),
+				}),
+		});
+		await expect(
+			conflicted.hasWorktreeWork({ directory: "/repo/project", strict: true }),
+		).resolves.toBe(true);
+	});
 });
 
 describe("GitService defaultBranch", () => {

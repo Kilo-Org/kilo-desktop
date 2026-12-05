@@ -61,7 +61,40 @@ describe("PrStatusScheduler", () => {
 		scheduler.stop();
 	});
 
-	it("keeps the long interval while hidden, skips the short one, and syncs everything on becoming visible", async () => {
+	it("keeps the long interval while hidden when background polling is enabled, skips the short one, and syncs everything on becoming visible", async () => {
+		vi.useFakeTimers();
+		let visible = false;
+		let onVisible: () => void = () => undefined;
+		const loaded: string[] = [];
+		const scheduler = new PrStatusScheduler({
+			getTargets: () => targets,
+			load: async (directory) => {
+				loaded.push(directory);
+			},
+			isVisible: () => visible,
+			shouldPollInBackground: () => true,
+			subscribeVisibility: (listener) => {
+				onVisible = listener;
+				return () => undefined;
+			},
+		});
+
+		scheduler.start();
+		await vi.waitFor(() => expect(loaded).toEqual(["/a", "/b"]));
+		loaded.length = 0;
+		await vi.advanceTimersByTimeAsync(15_000);
+		expect(loaded).toEqual([]);
+		await vi.advanceTimersByTimeAsync(105_000);
+		expect(loaded).toEqual(["/a", "/b"]);
+
+		loaded.length = 0;
+		visible = true;
+		onVisible();
+		await vi.waitFor(() => expect(loaded).toEqual(["/a", "/b"]));
+		scheduler.stop();
+	});
+
+	it("skips hidden polling and hidden target syncs when background polling is disabled", async () => {
 		vi.useFakeTimers();
 		let visible = false;
 		let onVisible: () => void = () => undefined;
@@ -79,14 +112,10 @@ describe("PrStatusScheduler", () => {
 		});
 
 		scheduler.start();
-		await vi.waitFor(() => expect(loaded).toEqual(["/a", "/b"]));
-		loaded.length = 0;
-		await vi.advanceTimersByTimeAsync(15_000);
+		await vi.advanceTimersByTimeAsync(120_000);
+		await scheduler.syncTargets([...targets, { id: "c", directory: "/c", active: false }]);
 		expect(loaded).toEqual([]);
-		await vi.advanceTimersByTimeAsync(105_000);
-		expect(loaded).toEqual(["/a", "/b"]);
 
-		loaded.length = 0;
 		visible = true;
 		onVisible();
 		await vi.waitFor(() => expect(loaded).toEqual(["/a", "/b"]));
@@ -173,6 +202,7 @@ describe("PrStatusScheduler", () => {
 				loaded.push(directory);
 			},
 			isVisible: () => visible,
+			shouldPollInBackground: () => true,
 			subscribeVisibility: (listener) => {
 				onVisible = listener;
 				return () => undefined;
@@ -192,7 +222,7 @@ describe("PrStatusScheduler", () => {
 		scheduler.stop();
 	});
 
-	it("loads new targets while nothing is visible", async () => {
+	it("loads new targets while nothing is visible when background polling is enabled", async () => {
 		const loaded: string[] = [];
 		const scheduler = new PrStatusScheduler({
 			getTargets: () => targets,
@@ -200,6 +230,7 @@ describe("PrStatusScheduler", () => {
 				loaded.push(directory);
 			},
 			isVisible: () => false,
+			shouldPollInBackground: () => true,
 			subscribeVisibility: () => () => undefined,
 		});
 

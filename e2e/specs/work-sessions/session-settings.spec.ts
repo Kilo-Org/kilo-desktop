@@ -1,7 +1,7 @@
 import { test } from "../../fixtures/work-sessions.js";
 
-test.describe("Sessions settings @smoke", () => {
-	test("shows the automatic archive rules with their defaults and turns the inactivity rule off and on again", async ({
+test.describe("Cleanup settings @smoke", () => {
+	test("shows the Sessions and Worktrees sections with their defaults and toggles their rules", async ({
 		appShellPage,
 		sessionSettingsPage,
 	}) => {
@@ -10,8 +10,13 @@ test.describe("Sessions settings @smoke", () => {
 		await sessionSettingsPage.open();
 		await sessionSettingsPage.verifyDefaults();
 
-		await sessionSettingsPage.setInactive(false);
-		await sessionSettingsPage.setInactive(true);
+		await sessionSettingsPage.setInactiveAction("archive");
+		await sessionSettingsPage.setInactiveAction("delete");
+		await sessionSettingsPage.setInactiveAction("off");
+		await sessionSettingsPage.setDeleteInactiveWorktrees(true);
+		await sessionSettingsPage.setDeleteInactiveWorktrees(false);
+		await sessionSettingsPage.setDeleteArchivedWorktrees(true);
+		await sessionSettingsPage.setDeleteArchivedWorktrees(false);
 
 		await appShellPage.leaveSettings();
 		await appShellPage.verifyShellIsLoaded();

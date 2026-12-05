@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import { describe, expect, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 
 import { definePlugin } from "@kilo-desktop/kernel";
 import { testManifest } from "@kilo-desktop/kernel/testing";
@@ -11,6 +12,7 @@ import {
 	CleanupSection,
 	INACTIVE_AUTO_ARCHIVE_RULE,
 	SESSION_CLEANUP_FLAG,
+	type CleanupSectionProps,
 } from "../../contracts";
 import { renderWorkSessions, type GuestPlugin } from "../../testing";
 
@@ -59,6 +61,9 @@ const ruleOption = (key: string, action: "off" | "archive" | "delete") =>
 	page.getByTestId(`auto-archive-rule-${key.replace("/", "-")}-${action}`);
 const toggle = (title: string) => page.getByRole("switch", { name: title });
 const days = () => page.getByTestId("auto-archive-inactive-days");
+const saveBar = () => page.getByTestId("cleanup-save-bar");
+const saveButton = () => page.getByTestId("cleanup-save");
+const discardButton = () => page.getByTestId("cleanup-discard");
 
 async function openCleanupSettings(options: Parameters<typeof renderWorkSessions>[0] = {}) {
 	const rendered = await renderWorkSessions({
@@ -75,7 +80,7 @@ async function openCleanupSettings(options: Parameters<typeof renderWorkSessions
 }
 
 describe("Cleanup settings", () => {
-	it("shows the Sessions section with every configurable rule defaulting to Off, and no row for always-on rules", async () => {
+	it("shows the Sessions section with every configurable rule defaulting to Off and hides the Save bar until edited", async () => {
 		await openCleanupSettings();
 
 		await expect
@@ -87,19 +92,20 @@ describe("Cleanup settings", () => {
 		await expect.element(ruleSelect("kilo.git/closed").getByText("Off")).toBeVisible();
 		await expect.element(toggle("Keep sessions with an open pull request")).not.toBeInTheDocument();
 		await expect.element(days()).not.toBeInTheDocument();
+		await expect.element(saveBar()).not.toBeInTheDocument();
 		await expect
 			.element(page.getByTestId("auto-archive-rule-kilo.git-pending"))
 			.not.toBeInTheDocument();
 	});
 
-	it("reveals child options on Archive/Delete, switches label to Delete after on Delete, and saves actions and days", async () => {
+	it("stages multiple edits freely, validates days, and saves in one click with no modal when nothing matches", async () => {
 		const { main } = await openCleanupSettings();
 
 		await ruleSelect(INACTIVE_AUTO_ARCHIVE_RULE).click();
 		await ruleOption(INACTIVE_AUTO_ARCHIVE_RULE, "archive").click();
+		await expect.element(saveBar()).toBeVisible();
 		await expect.element(page.getByText("Archive after")).toBeVisible();
 		await expect.element(days()).toHaveValue(7);
-		await expect.element(toggle("Keep sessions with an open pull request")).not.toBeChecked();
 
 		await ruleSelect(INACTIVE_AUTO_ARCHIVE_RULE).click();
 		await ruleOption(INACTIVE_AUTO_ARCHIVE_RULE, "delete").click();
@@ -110,14 +116,16 @@ describe("Cleanup settings", () => {
 		await expect
 			.element(page.getByText("Enter a whole number of days from 1 to 365."))
 			.toBeVisible();
+		await expect.element(saveButton()).toBeDisabled();
 		expect(main.autoArchive().state.inactiveDays).toBe(7);
-		await days().fill("14");
-		await userEvent.keyboard("{Enter}");
 
-		// Enabling Delete confirms with a preview count before persisting.
-		await expect.element(page.getByTestId("auto-archive-delete-confirm")).toBeVisible();
-		await expect.element(page.getByText(/No existing sessions currently match/)).toBeVisible();
-		await page.getByTestId("auto-archive-delete-accept").click();
+		await days().fill("14");
+		await expect.element(saveButton()).toBeEnabled();
+		await saveButton().click();
+
+		// When preview reports 0 matches, Save persists directly with no dialog.
+		await expect.element(page.getByTestId("cleanup-save-confirm")).not.toBeInTheDocument();
+		await expect.element(saveBar()).not.toBeInTheDocument();
 
 		await expect
 			.poll(() => main.autoArchive().state)
@@ -126,14 +134,25 @@ describe("Cleanup settings", () => {
 				actions: { [INACTIVE_AUTO_ARCHIVE_RULE]: "delete" },
 				inactiveDays: 14,
 			});
-
-		await ruleSelect(INACTIVE_AUTO_ARCHIVE_RULE).click();
-		await ruleOption(INACTIVE_AUTO_ARCHIVE_RULE, "off").click();
-		await expect.element(toggle("Keep sessions with an open pull request")).not.toBeInTheDocument();
-		await expect.element(days()).not.toBeInTheDocument();
 	});
 
-	it("renders contributed cleanup sections alongside Sessions in priority order", async () => {
+	it("discards unsaved changes cleanly without persisting", async () => {
+		const { main } = await openCleanupSettings();
+
+		await ruleSelect("kilo.git/merged").click();
+		await ruleOption("kilo.git/merged", "delete").click();
+		await ruleSelect(INACTIVE_AUTO_ARCHIVE_RULE).click();
+		await ruleOption(INACTIVE_AUTO_ARCHIVE_RULE, "archive").click();
+		await expect.element(saveBar()).toBeVisible();
+
+		await discardButton().click();
+		await expect.element(saveBar()).not.toBeInTheDocument();
+		await expect.element(days()).not.toBeInTheDocument();
+		expect(main.autoArchive().state.actions).toEqual({});
+	});
+
+	it("coordinates a shared Save bar across Sessions and contributed sections, confirming once when existing items match", async () => {
+		let savedWorktrees = false;
 		const worktreesGuest: GuestPlugin = {
 			manifest: testManifest("kilo.test-worktrees", {
 				requires: { "kilo.work-sessions/cleanup-section": "optional" },
@@ -152,21 +171,74 @@ describe("Cleanup settings", () => {
 			}),
 			web: definePlugin({
 				activate(sdk) {
-					sdk.extensions.implement(CleanupSection, "worktrees", () => (
-						<div data-qa-id="test-worktrees-body">Worktree controls</div>
-					));
+					function FakeWorktrees({ form }: CleanupSectionProps) {
+						const [dirty, setDirty] = useState(false);
+						useEffect(() => () => form?.setDraft(null), [form]);
+						const toggleDirty = () => {
+							const next = !dirty;
+							setDirty(next);
+							form?.setDraft(
+								next
+									? {
+											dirty: true,
+											valid: true,
+											previewDelete: async () => ({
+												singular: "worktree",
+												plural: "worktrees",
+												count: 2,
+											}),
+											save: async () => {
+												savedWorktrees = true;
+												setDirty(false);
+												form.setDraft(null);
+											},
+											discard: () => {
+												setDirty(false);
+												form.setDraft(null);
+											},
+										}
+									: null,
+							);
+						};
+						return (
+							<button type="button" data-qa-id="test-worktrees-toggle" onClick={toggleDirty}>
+								Worktree controls
+							</button>
+						);
+					}
+					sdk.extensions.implement(CleanupSection, "worktrees", FakeWorktrees);
 				},
 			}),
 		};
 
-		await openCleanupSettings({ guests: [pullRequestRules, worktreesGuest] });
+		const { main } = await openCleanupSettings({ guests: [pullRequestRules, worktreesGuest] });
 
-		await expect.element(page.getByTestId("test-worktrees-body")).toBeVisible();
 		const legends = Array.from(
 			document.querySelectorAll("[data-slot='field-legend']"),
 			(element) => element.textContent,
 		);
 		expect(legends).toEqual(["Sessions", "Worktrees"]);
+
+		await ruleSelect("kilo.git/merged").click();
+		await ruleOption("kilo.git/merged", "delete").click();
+		await page.getByTestId("test-worktrees-toggle").click();
+		await expect.element(saveBar()).toBeVisible();
+
+		await saveButton().click();
+		await expect.element(page.getByTestId("cleanup-save-confirm")).toBeVisible();
+		await expect.element(page.getByText(/2 existing worktrees/)).toBeVisible();
+
+		// Cancelling leaves both sections dirty and unsaved.
+		await page.getByTestId("cleanup-save-cancel").click();
+		expect(savedWorktrees).toBe(false);
+		expect(main.autoArchive().state.actions["kilo.git/merged"]).toBeUndefined();
+
+		// Accepting saves both sections together.
+		await saveButton().click();
+		await page.getByTestId("cleanup-save-accept").click();
+		await expect.poll(() => savedWorktrees).toBe(true);
+		await expect.poll(() => main.autoArchive().state.actions["kilo.git/merged"]).toBe("delete");
+		await expect.element(saveBar()).not.toBeInTheDocument();
 	});
 
 	it("marks every contributed setting target for Settings search", async () => {
@@ -178,42 +250,5 @@ describe("Cleanup settings", () => {
 		const rendered = await renderWorkSessions({ guests: [pullRequestRules] });
 		await rendered.host.renderer.kernelSdk.domainObjects.get(Navigation)!.methods.openSettings({});
 		await expect.element(page.getByTestId("settings-section-cleanup")).not.toBeInTheDocument();
-	});
-
-	it("never commits a Delete draft on blur, confirms immediate Delete rules, and cancels cleanly", async () => {
-		const { main } = await openCleanupSettings();
-
-		// Switching Inactive sessions to Delete opens an uncommitted draft with Save/Cancel.
-		await ruleSelect(INACTIVE_AUTO_ARCHIVE_RULE).click();
-		await ruleOption(INACTIVE_AUTO_ARCHIVE_RULE, "delete").click();
-		await expect.element(days()).toBeVisible();
-
-		// Clicking away from the row does not auto-save or sweep.
-		await page.getByText("Sessions", { exact: true }).click();
-		expect(main.autoArchive().state.actions[INACTIVE_AUTO_ARCHIVE_RULE]).toBeUndefined();
-		await expect.element(days()).toBeVisible();
-
-		// Clicking Save opens confirmation; cancelling leaves the draft unsaved.
-		await page.getByTestId("auto-archive-rule-kilo.work-sessions-inactive-save").click();
-		await expect.element(page.getByTestId("auto-archive-delete-confirm")).toBeVisible();
-		await page.getByTestId("auto-archive-delete-cancel").click();
-		expect(main.autoArchive().state.actions[INACTIVE_AUTO_ARCHIVE_RULE]).toBeUndefined();
-
-		// Clicking Cancel discards the draft.
-		await page.getByTestId("auto-archive-rule-kilo.work-sessions-inactive-cancel").click();
-		await expect.element(days()).not.toBeInTheDocument();
-		expect(main.autoArchive().state.actions[INACTIVE_AUTO_ARCHIVE_RULE]).toBeUndefined();
-
-		// Immediate rules also require confirmation before enabling Delete.
-		await ruleSelect("kilo.git/merged").click();
-		await ruleOption("kilo.git/merged", "delete").click();
-		await expect.element(page.getByTestId("auto-archive-delete-confirm")).toBeVisible();
-		await page.getByTestId("auto-archive-delete-cancel").click();
-		expect(main.autoArchive().state.actions["kilo.git/merged"]).toBeUndefined();
-
-		await ruleSelect("kilo.git/merged").click();
-		await ruleOption("kilo.git/merged", "delete").click();
-		await page.getByTestId("auto-archive-delete-accept").click();
-		await expect.poll(() => main.autoArchive().state.actions["kilo.git/merged"]).toBe("delete");
 	});
 });

@@ -1,14 +1,20 @@
 import { useSyncExternalStore } from "react";
 
 export interface MapPreferencesState {
+	/** Master switch for runtime elements: domain objects, mirrors, subscriptions, and live traffic. */
+	readonly showRuntime: boolean;
+	/** Master switch for assembly elements: plugin platforms, extension points, contribution lines, and unprovided domain objects. */
+	readonly showAssembly: boolean;
 	readonly live: boolean;
 	readonly showState: boolean;
 	readonly includeUnprovided: boolean;
 	readonly rotate: boolean;
-	/** Plugin platforms; hide them to see just the domain objects. */
+	/** Plugin platforms; hide them to see just the domain objects or extension points. */
 	readonly showPlugins: boolean;
-	/** Extension points, and which plugins contribute to them. */
+	/** Extension points on the plugins that offer them. */
 	readonly showPoints: boolean;
+	/** Lines from plugins to the extension points they contribute to (when extension points are shown). */
+	readonly showFeeds: boolean;
 	/** The subscription lines, from each domain object to its live subscribers. */
 	readonly showUses: boolean;
 	/** The dashed vertical lines copying main domain objects down to their window mirrors. */
@@ -23,13 +29,30 @@ export interface MapPreferencesState {
 	readonly logWidth: number;
 }
 
+export interface EffectiveMapPreferences {
+	readonly showDomains: boolean;
+	readonly live: boolean;
+	readonly showState: boolean;
+	readonly includeUnprovided: boolean;
+	readonly rotate: boolean;
+	readonly showPlugins: boolean;
+	readonly showPoints: boolean;
+	readonly showFeeds: boolean;
+	readonly showUses: boolean;
+	readonly showCopies: boolean;
+	readonly onlyActive: boolean;
+}
+
 export const DEFAULT_MAP_PREFERENCES: MapPreferencesState = {
+	showRuntime: true,
+	showAssembly: true,
 	live: true,
 	showState: true,
 	includeUnprovided: false,
 	rotate: false,
 	showPlugins: true,
 	showPoints: false,
+	showFeeds: false,
 	showUses: false,
 	showCopies: false,
 	onlyActive: false,
@@ -37,6 +60,29 @@ export const DEFAULT_MAP_PREFERENCES: MapPreferencesState = {
 	sideTab: "display",
 	logWidth: 320,
 };
+
+/**
+ * Resolves the section-level Runtime and Assembly toggles into what the map
+ * and scene actually draw, so turning a section off suppresses everything in
+ * it without forgetting the individual switches underneath.
+ */
+export function effectiveMapPreferences(preferences: MapPreferencesState): EffectiveMapPreferences {
+	const runtime = preferences.showRuntime;
+	const assembly = preferences.showAssembly;
+	return {
+		showDomains: runtime,
+		live: runtime && preferences.live,
+		showState: runtime && preferences.showState,
+		includeUnprovided: runtime && assembly && preferences.includeUnprovided,
+		rotate: preferences.rotate,
+		showPlugins: assembly && preferences.showPlugins,
+		showPoints: assembly && preferences.showPoints,
+		showFeeds: assembly && preferences.showFeeds,
+		showUses: runtime && preferences.showUses,
+		showCopies: runtime && preferences.showCopies,
+		onlyActive: runtime && preferences.onlyActive,
+	};
+}
 
 /** How this window shows the Domain Map; kept while its panel is closed. */
 export class MapPreferences {

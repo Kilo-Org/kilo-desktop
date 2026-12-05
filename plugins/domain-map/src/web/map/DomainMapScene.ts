@@ -105,6 +105,7 @@ export class DomainMapScene {
 	#onlyActive = false;
 	#showUses = false;
 	#showCopies = false;
+	#showFeeds = false;
 	#nodes = new Map<string, MapNode>();
 	#wasFlashing = new Set<string>();
 	#selected: string | null = null;
@@ -158,7 +159,7 @@ export class DomainMapScene {
 		if (shape === this.#shape) return;
 		this.#shape = shape;
 		this.#rebuild(map);
-		if (!this.#framed && map.domains.length > 0) {
+		if (!this.#framed && (map.domains.length > 0 || map.plugins.length > 0)) {
 			this.#framed = true;
 			this.#view.frame(undefined, { direction: CAMERA_DIRECTION, padding: FRAME_PADDING });
 		}
@@ -210,6 +211,12 @@ export class DomainMapScene {
 		this.#paintLines();
 	}
 
+	/** Lines from plugins to the extension points they contribute to (when extension points are shown). */
+	setShowFeeds(on: boolean): void {
+		this.#showFeeds = on;
+		this.#paintLines();
+	}
+
 	#paintLines(): void {
 		const selected = this.#selected && this.#nodes.has(this.#selected) ? this.#selected : null;
 		const lit = this.#traffic.litLinks();
@@ -223,6 +230,7 @@ export class DomainMapScene {
 				selected: selected !== null,
 				showUses: this.#showUses,
 				showCopies: this.#showCopies,
+				showFeeds: this.#showFeeds,
 				onlyActive: this.#onlyActive,
 				litStrength: litLink?.strength ?? 0,
 			});
@@ -294,50 +302,56 @@ export class DomainMapScene {
 			);
 		}
 
-		const platforms = new InstancedMesh({
-			geometry: cylinder({ radius: 1, height: 0.12, segments: 48 }),
-			material: { roughness: 0.6, metalness: 0.1 },
-			data: map.plugins.map((plugin): Pickable => ({ kind: "plugin", plugin })),
-			labels: {
-				text: (row: Pickable) => (row.kind === "plugin" ? row.plugin.name : null),
-				place: "below",
-				className: this.#options.labelClassName,
-				priority: 5,
-			},
-		});
-		for (const [index, plugin] of map.plugins.entries()) {
-			const placed = layout.plugins.get(plugin.key)!;
-			platforms.setInstance(index, {
-				position: [...placed.position],
-				scale: [placed.radius, 1, placed.radius],
-				color: plugin.process === "main" ? MAP_COLORS.mainPlatform : MAP_COLORS.windowPlatform,
+		if (map.plugins.length > 0) {
+			const platforms = new InstancedMesh({
+				geometry: cylinder({ radius: 1, height: 0.12, segments: 48 }),
+				material: { roughness: 0.6, metalness: 0.1 },
+				data: map.plugins.map((plugin): Pickable => ({ kind: "plugin", plugin })),
+				labels: {
+					text: (row: Pickable) => (row.kind === "plugin" ? row.plugin.name : null),
+					place: "below",
+					className: this.#options.labelClassName,
+					priority: 5,
+				},
 			});
+			for (const [index, plugin] of map.plugins.entries()) {
+				const placed = layout.plugins.get(plugin.key)!;
+				platforms.setInstance(index, {
+					position: [...placed.position],
+					scale: [placed.radius, 1, placed.radius],
+					color: plugin.process === "main" ? MAP_COLORS.mainPlatform : MAP_COLORS.windowPlatform,
+				});
+			}
+			platforms.visible = this.#showPlugins;
+			this.#platforms = platforms;
+			content.add(platforms);
+		} else {
+			this.#platforms = null;
 		}
-		platforms.visible = this.#showPlugins;
-		this.#platforms = platforms;
-		content.add(platforms);
 
 		this.#nodes = new Map();
 		this.#wasFlashing = new Set();
-		const domains = new InstancedMesh({
-			geometry: sphere({ radius: 0.2, segments: 24, rings: 16 }),
-			material: { roughness: 0.35, metalness: 0.2 },
-			data: map.domains.map((domain): Pickable => ({ kind: "domain", domain })),
-			labels: {
-				text: (row: Pickable) => (row.kind === "domain" ? shortName(row.domain.id) : null),
-				place: "above",
-				className: this.#options.labelClassName,
-				minScale: 28,
-				priority: 1,
-			},
-		});
-		for (const [index, domain] of map.domains.entries()) {
-			const position = layout.domains.get(domain.id)!;
-			const color = domainColor(domain);
-			domains.setInstance(index, { position: [...position], color });
-			this.#nodes.set(domain.id, { mesh: domains, index, position, color });
+		if (map.domains.length > 0) {
+			const domains = new InstancedMesh({
+				geometry: sphere({ radius: 0.2, segments: 24, rings: 16 }),
+				material: { roughness: 0.35, metalness: 0.2 },
+				data: map.domains.map((domain): Pickable => ({ kind: "domain", domain })),
+				labels: {
+					text: (row: Pickable) => (row.kind === "domain" ? shortName(row.domain.id) : null),
+					place: "above",
+					className: this.#options.labelClassName,
+					minScale: 28,
+					priority: 1,
+				},
+			});
+			for (const [index, domain] of map.domains.entries()) {
+				const position = layout.domains.get(domain.id)!;
+				const color = domainColor(domain);
+				domains.setInstance(index, { position: [...position], color });
+				this.#nodes.set(domain.id, { mesh: domains, index, position, color });
+			}
+			content.add(domains);
 		}
-		content.add(domains);
 
 		if (map.mirrors.length > 0) {
 			const mirrors = new InstancedMesh({
@@ -551,6 +565,7 @@ export function linkOpacity({
 	selected,
 	showUses,
 	showCopies,
+	showFeeds,
 	onlyActive,
 	litStrength,
 }: {
@@ -559,11 +574,13 @@ export function linkOpacity({
 	readonly selected: boolean;
 	readonly showUses: boolean;
 	readonly showCopies: boolean;
+	readonly showFeeds: boolean;
 	readonly onlyActive: boolean;
 	readonly litStrength: number;
 }): number {
 	const litOpacity = litStrength * 0.9;
 	if (kind === "mirror" && !showCopies) return litOpacity;
+	if (kind === "feed" && !showFeeds) return 0;
 	if (kind === "use" && (onlyActive || !showUses) && !(selected && involved)) return litOpacity;
 	const resting = involved ? (selected ? 0.9 : LINK_OPACITY) : DIMMED_LINK_OPACITY;
 	return Math.max(resting, litOpacity);

@@ -199,15 +199,6 @@
 					"restart": {
 						"policy": "never"
 					}
-				},
-				{
-					"id": "posthog",
-					"title": "Usage analytics",
-					"kind": "daemon",
-					"startOn": "window-shown",
-					"restart": {
-						"policy": "never"
-					}
 				}
 			]
 		}

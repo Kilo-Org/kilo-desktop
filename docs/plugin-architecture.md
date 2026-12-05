@@ -274,8 +274,9 @@ main process                                                  renderer
 4 start      services whose start conditions hold, in parallel
 5 run        crash → restart with backoff; status in kernel/services
 6 stop       kernel/quit decision; services stop in reverse order,
-             each awaited under a timeout and an overall cap; then
-             plugins deactivate (everything registered via sdk is disposed)
+             each awaited under a timeout and an overall cap; telemetry
+             sinks flush; then plugins deactivate (everything registered
+             via sdk is disposed)
 ```
 
 - **Activation declares and wires.** It is budgeted (a warning above 200 ms,
@@ -618,6 +619,7 @@ ones, are gone. Names are today's.
 | 80  | `model-catalog` shows every contribution as a tab keyed by its contribution key (`source`); a vendor's tuned launch settings are a `launch-recipe` contribution under the person's own settings, never written into them                                                                                                                                                                                   |
 | 81  | Actions on a file or folder are `kilo.work-sessions/resource-action` contributions on its `kilo.work-sessions/file` ref, rendered by every surface that shows one (a tab's menu, the Files explorer); kilo.work-sessions ships copy path and reveal through it, so no surface reimplements them                                                                                                            |
 | 82  | Destructive host primitives (`kernel/trash`) are main-only domain objects (`homeCallersOnly`); a window reaches them only through a plugin's main method that authorizes the path first                                                                                                                                                                                                                    |
+| 83  | Locally handled shortcuts are rebound by picking from `keybindingChoices`, never by recording; a command with `keybindingFollows` mirrors another's pick and stores nothing                                                                                                                                                                                                                                |
 
 ---
 

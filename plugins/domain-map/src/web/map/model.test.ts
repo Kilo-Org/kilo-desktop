@@ -182,15 +182,57 @@ describe("buildDomainMap", () => {
 		]);
 	});
 
-	it("leaves the kernel's own points out, and points when asked", () => {
+	it("includes the kernel's own extension points like any other, and omits points when not asked", () => {
 		const withKernel = buildDomainMap(
+			input({
+				points: [
+					{ id: "kernel/command", owner: "kernel", process: "any" },
+					{ id: "kernel/root", owner: "kernel", process: "renderer" },
+				],
+				contributions: [
+					{ pointId: "kernel/command", pluginId: "kilo.chat" },
+					{ pointId: "kernel/root", pluginId: "kilo.shell" },
+				],
+			}),
+		);
+		expect(withKernel.points).toEqual([
+			{
+				key: "main:point:kernel/command",
+				pointId: "kernel/command",
+				owner: "kernel",
+				process: "main",
+			},
+			{
+				key: "window:point:kernel/root",
+				pointId: "kernel/root",
+				owner: "kernel",
+				process: "window",
+			},
+		]);
+		expect(withKernel.feeds).toEqual([
+			{
+				key: "feed:window:kilo.chat>main:point:kernel/command",
+				from: "window:kilo.chat",
+				point: "main:point:kernel/command",
+			},
+			{
+				key: "feed:window:kilo.shell>window:point:kernel/root",
+				from: "window:kilo.shell",
+				point: "window:point:kernel/root",
+			},
+		]);
+		expect(withKernel.plugins.map((p) => p.key)).toContain("main:kernel");
+		expect(withKernel.plugins.map((p) => p.key)).toContain("window:kernel");
+
+		const withoutPoints = buildDomainMap(
 			input({
 				points: [{ id: "kernel/command", owner: "kernel", process: "any" }],
 				contributions: [{ pointId: "kernel/command", pluginId: "kilo.chat" }],
+				includePoints: false,
 			}),
 		);
-		expect(withKernel.points).toEqual([]);
-		expect(buildDomainMap(input({ includePoints: false })).feeds).toEqual([]);
+		expect(withoutPoints.points).toEqual([]);
+		expect(withoutPoints.feeds).toEqual([]);
 	});
 
 	it("excludes self-subscriptions for the active plugin id", () => {
@@ -216,6 +258,62 @@ describe("buildDomainMap", () => {
 		expect(map.uses).toEqual([]);
 		expect(map.mirrors).toEqual([]);
 		expect(map.contributions).toEqual([]);
+	});
+
+	it("omits domain objects (even unprovided), mirrors, and subscriptions when includeDomains is false, while keeping extension points and their plugins", () => {
+		const map = buildDomainMap(
+			input({
+				includeDomains: false,
+				includeUnprovided: true,
+				includePoints: true,
+			}),
+		);
+
+		expect(map.domains).toEqual([]);
+		expect(map.mirrors).toEqual([]);
+		expect(map.contributions).toEqual([]);
+		expect(map.uses).toEqual([]);
+		expect(map.points).toEqual([
+			{
+				key: "window:point:kilo.shell/main",
+				pointId: "kilo.shell/main",
+				owner: "kilo.shell",
+				process: "window",
+			},
+		]);
+		expect(map.feeds).toEqual([
+			{
+				key: "feed:window:kilo.workbench>window:point:kilo.shell/main",
+				from: "window:kilo.workbench",
+				point: "window:point:kilo.shell/main",
+			},
+		]);
+		expect(map.plugins.map((p) => p.key)).toEqual(["window:kilo.shell", "window:kilo.workbench"]);
+	});
+
+	it("places all resolved plugins in their processes when includeAllPlugins is true and domains/points are off", () => {
+		const map = buildDomainMap(
+			input({
+				includeDomains: false,
+				includePoints: false,
+				includeAllPlugins: true,
+			}),
+		);
+
+		expect(map.domains).toEqual([]);
+		expect(map.points).toEqual([]);
+		expect(map.plugins.map((p) => p.key)).toEqual([
+			"main:kernel",
+			"main:kilo.git",
+			"main:kilo.sessions",
+			"main:kilo.shell",
+			"window:kernel",
+			"window:kilo.chat",
+			"window:kilo.git",
+			"window:kilo.sessions",
+			"window:kilo.shell",
+			"window:kilo.workbench",
+		]);
 	});
 });
 

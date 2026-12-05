@@ -218,6 +218,26 @@ describe("createKernel — plugin runtime", () => {
 			"acme.host:resolved",
 		]);
 	});
+
+	it("never invokes main-process start or stop hooks in a renderer kernel", async () => {
+		const start = vi.fn();
+		const stop = vi.fn();
+		const kernel = createKernel({
+			process: "renderer",
+			windowId: "w1",
+			registrations: [
+				testPlugin("acme.web", {
+					entry: { activate: () => {}, start, stop },
+				}),
+			],
+		});
+
+		await kernel.activate();
+		await kernel.deactivate();
+
+		expect(start).not.toHaveBeenCalled();
+		expect(stop).not.toHaveBeenCalled();
+	});
 });
 
 describe("createKernel — plugins behind a `when`", () => {

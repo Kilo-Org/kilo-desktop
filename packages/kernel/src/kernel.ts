@@ -65,8 +65,10 @@ export interface KernelOptions {
 	readonly skipActivation?: () => boolean;
 	/** Checked after hydration; true leaves the plugin `disabled`: never activated, no contributions. */
 	readonly isDisabled?: (pluginId: string) => boolean;
-	/** Runs before a plugin's `deactivate` (main: stops its services). */
+	/** Runs before a plugin's `deactivate` (main: stops its services and runs `stop()`). */
 	readonly beforeDeactivate?: (pluginId: string) => void | Promise<void>;
+	/** True once the host kernel is shutting down; prevents new `when`-driven activations. */
+	readonly isStopping?: () => boolean;
 	/** Builds the host services injected into one plugin's sdk. */
 	readonly hostServices?: (
 		pluginId: string,
@@ -299,6 +301,11 @@ export function createKernel(options: KernelOptions): Kernel {
 		const started = Date.now();
 		try {
 			if (plugin.entry) {
+				if (options.process === "renderer" && (plugin.entry.start || plugin.entry.stop)) {
+					logger.warn(
+						`Plugin "${pluginId}" defines main-process start/stop hooks in its renderer entry; ignoring them.`,
+					);
+				}
 				await withTimeout(
 					Promise.resolve().then(() => plugin.entry!.activate(activation.sdk)),
 					budget.failMs,
@@ -397,7 +404,7 @@ export function createKernel(options: KernelOptions): Kernel {
 		const pluginId = plugin.manifest.id;
 		const state = states.get(pluginId);
 		if (whenHolds(plugin)) {
-			if (state === "inactive") await startGated(plugin);
+			if (state === "inactive" && !options.isStopping?.()) await startGated(plugin);
 		} else if (state === "active") {
 			await deactivatePlugin(pluginId, "inactive");
 		}
@@ -405,6 +412,7 @@ export function createKernel(options: KernelOptions): Kernel {
 	let reconciling: Promise<void> = Promise.resolve();
 	let stopFollowing: (() => void) | undefined;
 	const followWhen = (plugins: readonly DiscoveredPlugin[]) => {
+		if (options.isStopping?.()) return;
 		// Stops in reverse activation order, so a plugin stops before those it uses, as at quit.
 		const stopping = plugins.filter((plugin) => !whenHolds(plugin)).reverse();
 		const starting = plugins.filter((plugin) => whenHolds(plugin));

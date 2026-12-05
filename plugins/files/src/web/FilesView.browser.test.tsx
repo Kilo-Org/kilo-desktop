@@ -12,7 +12,9 @@ import { FILE_OBJECT_TYPE } from "../contracts/panes.js";
 import {
 	bootFilesHost,
 	filesPane,
+	listDirectoryFromPaths,
 	PaneHost,
+	searchFromPaths,
 	WORK_SESSION_ID,
 	type FilesHost,
 	type FilesHostOptions,
@@ -127,11 +129,12 @@ async function renderExplorerAndFilePane(
 	};
 }
 
+const DEFAULT_TREE_PATHS = ["docs/", "docs/readme.md", "src/", "src/index.ts"] as const;
+
 const handlers = (): DocumentMethods => ({
-	list: async () => ({
-		paths: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
-		truncated: false,
-	}),
+	listDirectory: async ({ directoryPath }) =>
+		listDirectoryFromPaths(DEFAULT_TREE_PATHS, directoryPath),
+	search: async ({ query, limit }) => searchFromPaths(DEFAULT_TREE_PATHS, query, limit),
 	listFiles: async () => ({ paths: ["docs/readme.md", "src/index.ts"], truncated: false }),
 	existingPaths: async ({ relativePaths }) => ({ paths: relativePaths }),
 	resolveFileLink: async () => ({ kind: "none", paths: [], truncated: false }),
@@ -319,15 +322,17 @@ describe("FilesView", () => {
 	it("switches between workspace folders from a selector above search", async () => {
 		const service = handlers();
 		const read = vi.fn(service.read);
-		const list = vi.fn<DocumentMethods["list"]>(async ({ workspaceDirectory }) => ({
-			paths:
-				workspaceDirectory === "/reference"
-					? ["guides/", "guides/reference.md"]
-					: ["src/", "src/index.ts"],
-			truncated: false,
-		}));
+		const listDirectory = vi.fn<DocumentMethods["listDirectory"]>(
+			async ({ workspaceDirectory, directoryPath }) =>
+				listDirectoryFromPaths(
+					workspaceDirectory === "/reference"
+						? ["guides/", "guides/reference.md"]
+						: ["src/", "src/index.ts"],
+					directoryPath,
+				),
+		);
 		const view = await renderView(
-			{ ...service, list, read },
+			{ ...service, listDirectory, read },
 			{
 				workspaceFolders: [
 					{ path: "/workspace", isPrimary: true },
@@ -338,12 +343,22 @@ describe("FilesView", () => {
 
 		const folderSelector = page.getByRole("combobox", { name: "Workspace folder" });
 		await expect.element(folderSelector).toBeVisible();
-		await vi.waitFor(() => expect(list).toHaveBeenCalledWith({ workspaceDirectory: "/workspace" }));
+		await vi.waitFor(() =>
+			expect(listDirectory).toHaveBeenCalledWith({
+				workspaceDirectory: "/workspace",
+				directoryPath: "",
+			}),
+		);
 
 		await folderSelector.click();
 		await page.getByRole("option", { name: "reference" }).click();
 
-		await vi.waitFor(() => expect(list).toHaveBeenCalledWith({ workspaceDirectory: "/reference" }));
+		await vi.waitFor(() =>
+			expect(listDirectory).toHaveBeenCalledWith({
+				workspaceDirectory: "/reference",
+				directoryPath: "",
+			}),
+		);
 		await vi.waitFor(() =>
 			expect(view.pane(PANE_ID)).toMatchObject({
 				title: "reference",
@@ -407,10 +422,10 @@ describe("FilesView", () => {
 				}),
 		);
 		const service = handlers();
-		const list = vi.fn(service.list);
+		const listDirectory = vi.fn(service.listDirectory);
 		const listExternalEditors = vi.fn(service.listExternalEditors);
 		const view = await renderView(
-			{ ...service, list, listExternalEditors, read },
+			{ ...service, listDirectory, listExternalEditors, read },
 			{
 				metadata: {
 					workspaceDirectory: "/workspace",
@@ -420,7 +435,7 @@ describe("FilesView", () => {
 		);
 
 		await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
-		expect(list).not.toHaveBeenCalled();
+		expect(listDirectory).not.toHaveBeenCalled();
 		expect(document.querySelector('[data-qa-id="files-breadcrumb"]')?.textContent).toContain(
 			"readme.md",
 		);
@@ -434,7 +449,7 @@ describe("FilesView", () => {
 			revision: "a".repeat(64),
 		});
 		await vi.waitFor(() => expect(listExternalEditors).toHaveBeenCalledOnce());
-		expect(list).not.toHaveBeenCalled();
+		expect(listDirectory).not.toHaveBeenCalled();
 
 		await view.rerenderView({
 			instanceId: "files-2",
@@ -450,7 +465,7 @@ describe("FilesView", () => {
 			).not.toHaveAttribute("disabled");
 		});
 		expect(document.querySelector('[data-qa-id="files-tree"]')).toBeNull();
-		expect(list).not.toHaveBeenCalled();
+		expect(listDirectory).not.toHaveBeenCalled();
 		expect(listExternalEditors).toHaveBeenCalledOnce();
 	});
 
@@ -540,10 +555,10 @@ describe("FilesView", () => {
 
 	it("ignores persisted file metadata from outside the current workspace", async () => {
 		const service = handlers();
-		const list = vi.fn(service.list);
+		const listDirectory = vi.fn(service.listDirectory);
 		const read = vi.fn(service.read);
 		await renderView(
-			{ ...service, list, read },
+			{ ...service, listDirectory, read },
 			{
 				workspaceDirectory: "/reference",
 				workspaceFolders: [{ path: "/reference", isPrimary: true }],
@@ -552,7 +567,7 @@ describe("FilesView", () => {
 		);
 
 		expect(read).not.toHaveBeenCalled();
-		expect(list).not.toHaveBeenCalled();
+		expect(listDirectory).not.toHaveBeenCalled();
 		expect(document.querySelector('[data-qa-id="files-tree"]')).toBeNull();
 		expect(document.querySelector('[data-qa-id="files-breadcrumb"]')).toBeNull();
 	});
@@ -737,17 +752,20 @@ describe("FilesView", () => {
 			saved = true;
 			return { status: "saved", revision: "b".repeat(64) };
 		});
-		const list = vi.fn<DocumentMethods["list"]>(async ({ workspaceDirectory }) => ({
-			paths: workspaceDirectory === "/other" ? ["src/", "src/index.ts"] : ["readme.md"],
-			truncated: false,
-		}));
+		const listDirectory = vi.fn<DocumentMethods["listDirectory"]>(
+			async ({ workspaceDirectory, directoryPath }) =>
+				listDirectoryFromPaths(
+					workspaceDirectory === "/other" ? ["src/", "src/index.ts"] : ["readme.md"],
+					directoryPath,
+				),
+		);
 		const gitStatus = vi.fn<DocumentMethods["gitStatus"]>(async ({ workspaceDirectory }) =>
 			saved && workspaceDirectory === "/workspace"
 				? { entries: [{ path: "readme.md", status: "added" }] }
 				: null,
 		);
 		const view = await renderExplorerAndFilePane(
-			{ ...handlers(), list, write, gitStatus },
+			{ ...handlers(), listDirectory, write, gitStatus },
 			{
 				workspaceFolders: [
 					{ path: "/workspace", isPrimary: true },
@@ -783,14 +801,13 @@ describe("FilesView", () => {
 
 	it("refreshes git decorations from a watcher batch without re-listing the workspace", async () => {
 		let externallyChanged = false;
-		const list = vi.fn<DocumentMethods["list"]>(async () => ({
-			paths: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
-			truncated: false,
-		}));
+		const listDirectory = vi.fn<DocumentMethods["listDirectory"]>(async ({ directoryPath }) =>
+			listDirectoryFromPaths(["docs/", "docs/readme.md", "src/", "src/index.ts"], directoryPath),
+		);
 		const gitStatus = vi.fn<DocumentMethods["gitStatus"]>(async () =>
 			externallyChanged ? { entries: [{ path: "docs/readme.md", status: "untracked" }] } : null,
 		);
-		const view = await renderView({ ...handlers(), list, gitStatus });
+		const view = await renderView({ ...handlers(), listDirectory, gitStatus });
 		await expandTreePath("docs/");
 		await vi.waitFor(() => {
 			expect(
@@ -802,6 +819,7 @@ describe("FilesView", () => {
 				'[data-item-path="docs/readme.md"][data-item-git-status]',
 			),
 		).toBeNull();
+		const listCallsBeforeUpdate = listDirectory.mock.calls.length;
 
 		externallyChanged = true;
 		await view.emitFileChanges("/workspace", [
@@ -815,18 +833,20 @@ describe("FilesView", () => {
 				),
 			).not.toBeNull();
 		});
-		expect(list).toHaveBeenCalledTimes(1);
+		expect(listDirectory).toHaveBeenCalledTimes(listCallsBeforeUpdate);
 	});
 
 	it("adds a watcher-created file to the tree without any refresh action", async () => {
 		let created = false;
-		const list = vi.fn<DocumentMethods["list"]>(async () => ({
-			paths: created
-				? ["created-file.txt", "docs/", "docs/readme.md", "src/", "src/index.ts"]
-				: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
-			truncated: false,
-		}));
-		const view = await renderView({ ...handlers(), list });
+		const listDirectory = vi.fn<DocumentMethods["listDirectory"]>(async ({ directoryPath }) =>
+			listDirectoryFromPaths(
+				created
+					? ["created-file.txt", "docs/", "docs/readme.md", "src/", "src/index.ts"]
+					: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
+				directoryPath,
+			),
+		);
+		const view = await renderView({ ...handlers(), listDirectory });
 		await vi.waitFor(() => expect(treeItem("docs/")).not.toBeNull());
 
 		created = true;
@@ -841,13 +861,18 @@ describe("FilesView", () => {
 	// event paths are backslash-joined, and the tree must still refresh.
 	it("adds a watcher-created file to the tree (Windows paths)", async () => {
 		let created = false;
-		const list = vi.fn<DocumentMethods["list"]>(async () => ({
-			paths: created
-				? ["created-file.txt", "docs/", "docs/readme.md", "src/", "src/index.ts"]
-				: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
-			truncated: false,
-		}));
-		const view = await renderView({ ...handlers(), list }, { workspaceDirectory: "C:\\workspace" });
+		const listDirectory = vi.fn<DocumentMethods["listDirectory"]>(async ({ directoryPath }) =>
+			listDirectoryFromPaths(
+				created
+					? ["created-file.txt", "docs/", "docs/readme.md", "src/", "src/index.ts"]
+					: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
+				directoryPath,
+			),
+		);
+		const view = await renderView(
+			{ ...handlers(), listDirectory },
+			{ workspaceDirectory: "C:\\workspace" },
+		);
 		await vi.waitFor(() => expect(treeItem("docs/")).not.toBeNull());
 
 		created = true;
@@ -858,75 +883,110 @@ describe("FilesView", () => {
 		await vi.waitFor(() => expect(treeItem("created-file.txt")).not.toBeNull());
 	});
 
-	it("removes a watcher-deleted file and refetches the list for a never-listed delete", async () => {
+	it("scopes watcher create/delete refetches to the affected parent directory", async () => {
 		let deleted = false;
-		const list = vi.fn<DocumentMethods["list"]>(async () => ({
-			paths: deleted
-				? ["docs/", "docs/readme.md", "src/", "src/index.ts"]
-				: ["docs/", "docs/readme.md", "src/", "src/index.ts", "temp-file.txt"],
-			truncated: false,
-		}));
-		const view = await renderView({ ...handlers(), list });
+		let docsAdded = false;
+		const listDirectory = vi.fn<DocumentMethods["listDirectory"]>(async ({ directoryPath }) =>
+			listDirectoryFromPaths(
+				[
+					"docs/",
+					"docs/readme.md",
+					...(docsAdded ? ["docs/notes.md"] : []),
+					"src/",
+					"src/index.ts",
+					...(deleted ? [] : ["temp-file.txt"]),
+				],
+				directoryPath,
+			),
+		);
+		const view = await renderView({ ...handlers(), listDirectory });
 		await vi.waitFor(() => expect(treeItem("temp-file.txt")).not.toBeNull());
+		await expandTreePath("docs/");
+		await vi.waitFor(() => expect(treeItem("docs/readme.md")).not.toBeNull());
 
+		// Deleting in root refetches root only.
 		deleted = true;
+		listDirectory.mockClear();
 		await view.emitFileChanges("/workspace", [
 			{ path: "/workspace/temp-file.txt", type: "delete" },
 		]);
 		await vi.waitFor(() => expect(treeItem("temp-file.txt")).toBeNull());
+		expect(listDirectory).toHaveBeenCalledTimes(1);
+		expect(listDirectory).toHaveBeenCalledWith({
+			workspaceDirectory: "/workspace",
+			directoryPath: "",
+		});
 
-		const listCalls = list.mock.calls.length;
+		// Creating in expanded docs/ refetches docs only, leaving root untouched.
+		docsAdded = true;
+		listDirectory.mockClear();
 		await view.emitFileChanges("/workspace", [
+			{ path: "/workspace/docs/notes.md", type: "create" },
+		]);
+		await vi.waitFor(() => expect(treeItem("docs/notes.md")).not.toBeNull());
+		expect(listDirectory).toHaveBeenCalledTimes(1);
+		expect(listDirectory).toHaveBeenCalledWith({
+			workspaceDirectory: "/workspace",
+			directoryPath: "docs",
+		});
+
+		// A change inside an unloaded folder does not spuriously refetch root or docs/.
+		fakeWatcherClock();
+		listDirectory.mockClear();
+		await emitWatcherBatch(view, "/workspace", [
 			{ path: "/workspace/generated/never-listed.ts", type: "delete" },
 		]);
-		await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(listCalls + 1));
+		await advancePastWatcherDebounce();
+		expect(listDirectory).not.toHaveBeenCalled();
 	});
 
 	it("ignores watcher batches for other workspace roots", async () => {
-		const list = vi.fn<DocumentMethods["list"]>(async () => ({
-			paths: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
-			truncated: false,
-		}));
+		const listDirectory = vi.fn<DocumentMethods["listDirectory"]>(async ({ directoryPath }) =>
+			listDirectoryFromPaths(["docs/", "docs/readme.md", "src/", "src/index.ts"], directoryPath),
+		);
 		const gitStatus = vi.fn<DocumentMethods["gitStatus"]>(async () => null);
 		fakeWatcherClock();
-		const view = await renderView({ ...handlers(), list, gitStatus });
+		const view = await renderView({ ...handlers(), listDirectory, gitStatus });
 		await vi.waitFor(() => expect(treeItem("docs/")).not.toBeNull());
-		const listCalls = list.mock.calls.length;
+		const listCalls = listDirectory.mock.calls.length;
 		const gitStatusCalls = gitStatus.mock.calls.length;
 
 		await emitWatcherBatch(view, "/other-workspace", [
 			{ path: "/other-workspace/new-file.txt", type: "create" },
 		]);
 		await advancePastWatcherDebounce();
-		expect(list).toHaveBeenCalledTimes(listCalls);
+		expect(listDirectory).toHaveBeenCalledTimes(listCalls);
 		expect(gitStatus).toHaveBeenCalledTimes(gitStatusCalls);
 	});
 
 	it("preserves expansion across a watcher refresh, including flattened chains", async () => {
 		let created = false;
-		const list = vi.fn<DocumentMethods["list"]>(async () => ({
-			paths: created
-				? [
-						"created-file.txt",
-						"docs/",
-						"docs/readme.md",
-						"packages/core/",
-						"packages/core/index.ts",
-						"src/",
-						"src/index.ts",
-					]
-				: [
-						"docs/",
-						"docs/readme.md",
-						"packages/core/",
-						"packages/core/index.ts",
-						"src/",
-						"src/index.ts",
-					],
-			truncated: false,
-		}));
-		const view = await renderView({ ...handlers(), list });
+		const listDirectory = vi.fn<DocumentMethods["listDirectory"]>(async ({ directoryPath }) =>
+			listDirectoryFromPaths(
+				created
+					? [
+							"created-file.txt",
+							"docs/",
+							"docs/readme.md",
+							"packages/core/",
+							"packages/core/index.ts",
+							"src/",
+							"src/index.ts",
+						]
+					: [
+							"docs/",
+							"docs/readme.md",
+							"packages/core/",
+							"packages/core/index.ts",
+							"src/",
+							"src/index.ts",
+						],
+				directoryPath,
+			),
+		);
+		const view = await renderView({ ...handlers(), listDirectory });
 		await expandTreePath("docs/");
+		await expandTreePath("packages/");
 		await expandTreePath("packages/core/");
 		await vi.waitFor(() => expect(treeItem("packages/core/index.ts")).not.toBeNull());
 		expect(treeItem("docs/readme.md")).not.toBeNull();
@@ -1104,16 +1164,18 @@ describe("FilesView", () => {
 
 	it("refetches both workspace queries when the window regains focus", async () => {
 		let externallyChanged = false;
-		const list = vi.fn<DocumentMethods["list"]>(async () => ({
-			paths: externallyChanged
-				? ["created-file.txt", "docs/", "docs/readme.md", "src/", "src/index.ts"]
-				: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
-			truncated: false,
-		}));
+		const listDirectory = vi.fn<DocumentMethods["listDirectory"]>(async ({ directoryPath }) =>
+			listDirectoryFromPaths(
+				externallyChanged
+					? ["created-file.txt", "docs/", "docs/readme.md", "src/", "src/index.ts"]
+					: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
+				directoryPath,
+			),
+		);
 		const gitStatus = vi.fn<DocumentMethods["gitStatus"]>(async () =>
 			externallyChanged ? { entries: [{ path: "docs/readme.md", status: "untracked" }] } : null,
 		);
-		await renderView({ ...handlers(), list, gitStatus });
+		await renderView({ ...handlers(), listDirectory, gitStatus });
 		await expandTreePath("docs/");
 		expect(
 			treeHost()?.shadowRoot?.querySelector(
@@ -1140,10 +1202,8 @@ describe("FilesView", () => {
 		const view = await renderView(
 			{
 				...service,
-				list: async () => ({
-					paths: ["notebooks/", "notebooks/analysis.ipynb"],
-					truncated: false,
-				}),
+				listDirectory: async ({ directoryPath }) =>
+					listDirectoryFromPaths(["notebooks/", "notebooks/analysis.ipynb"], directoryPath),
 				read,
 			},
 			{},
@@ -1166,10 +1226,8 @@ describe("FilesView", () => {
 		const view = await renderView(
 			{
 				...handlers(),
-				list: async () => ({
-					paths: ["notebooks/", "notebooks/analysis.ipynb"],
-					truncated: false,
-				}),
+				listDirectory: async ({ directoryPath }) =>
+					listDirectoryFromPaths(["notebooks/", "notebooks/analysis.ipynb"], directoryPath),
 			},
 			{},
 			{ notebookOpener: true, openFails: "kernel unavailable" },
@@ -1744,7 +1802,8 @@ describe("FilesView", () => {
 	it("shows image and deferred preview states", async () => {
 		const previewHandlers: DocumentMethods = {
 			...handlers(),
-			list: async () => ({ paths: ["image.png", "manual.pdf"], truncated: false }),
+			listDirectory: async ({ directoryPath }) =>
+				listDirectoryFromPaths(["image.png", "manual.pdf"], directoryPath),
 			read: async ({ relativePath }) =>
 				relativePath === "image.png"
 					? { kind: "image", mimeType: "image/png", base64: "AQID", byteLength: 3 }
@@ -1807,17 +1866,17 @@ describe("FilesView", () => {
 		expect(document.querySelector('[data-qa-id="files-mermaid-preview"] .pele-zoom')).toBeNull();
 	});
 
-	it("shows empty, truncated, list failure, and unsupported-file states", async () => {
+	it("shows empty, list failure, and unsupported-file states", async () => {
 		await renderView({
 			...handlers(),
-			list: async () => ({ paths: [], truncated: false }),
+			listDirectory: async () => ({ paths: [] }),
 		});
 		await expect.element(page.getByTestId("files-empty")).toBeVisible();
 
 		cleanup();
 		await renderView({
 			...handlers(),
-			list: async () => {
+			listDirectory: async () => {
 				throw new Error("scan failed");
 			},
 		});
@@ -1826,27 +1885,223 @@ describe("FilesView", () => {
 			.toBeVisible();
 
 		cleanup();
-		const truncatedHandlers: DocumentMethods = {
+		const previewHandlers: DocumentMethods = {
 			...handlers(),
-			list: async () => ({ paths: ["large.txt", "archive.zip"], truncated: true }),
+			listDirectory: async ({ directoryPath }) =>
+				listDirectoryFromPaths(["large.txt", "archive.zip"], directoryPath),
 			read: async ({ relativePath }) =>
 				relativePath === "large.txt"
 					? { kind: "text", contents: "preview", byteLength: 2_000_000, truncated: true }
 					: { kind: "unsupported", reason: "binary", byteLength: 42 },
 		};
-		await renderView(truncatedHandlers);
-		await expect.element(page.getByText("Showing the first 25,000 entries.")).toBeVisible();
-
-		cleanup();
-		await renderView(truncatedHandlers, filePane("large.txt"));
+		await renderView(previewHandlers, filePane("large.txt"));
 		await expect.element(page.getByTestId("files-truncated")).toBeVisible();
 		expect(document.querySelector('[data-qa-id="files-save"]')).toBeNull();
 
 		cleanup();
-		await renderView(truncatedHandlers, filePane("archive.zip"));
+		await renderView(previewHandlers, filePane("archive.zip"));
 		await expect
 			.element(page.getByTestId("files-unsupported"))
 			.toHaveTextContent("This binary file cannot be previewed.");
+	});
+
+	it("loads subdirectories lazily on expand and searches collapsed folders on the server", async () => {
+		const allPaths = [
+			"docs/",
+			"docs/readme.md",
+			"packages/ui/Button.tsx",
+			"src/",
+			"src/index.ts",
+		] as const;
+		const listDirectory = vi.fn<DocumentMethods["listDirectory"]>(async ({ directoryPath }) =>
+			listDirectoryFromPaths(allPaths, directoryPath),
+		);
+		const search = vi.fn<DocumentMethods["search"]>(async ({ query }) => {
+			if (query === "many") {
+				return { paths: ["packages/ui/Button.tsx"], truncated: true };
+			}
+			return searchFromPaths(allPaths, query);
+		});
+
+		await renderView({ ...handlers(), listDirectory, search });
+		await vi.waitFor(() => expect(treeItem("docs/")).not.toBeNull());
+		// Only root was listed before any folder was expanded.
+		expect(listDirectory).toHaveBeenCalledTimes(1);
+		expect(listDirectory).toHaveBeenCalledWith({
+			workspaceDirectory: "/workspace",
+			directoryPath: "",
+		});
+
+		// Searching finds deep files inside unopened directories without listing every folder.
+		const searchInput = page.getByTestId("files-search");
+		await userEvent.fill(searchInput, "Button");
+		await vi.waitFor(() =>
+			expect(search).toHaveBeenCalledWith({
+				workspaceDirectory: "/workspace",
+				query: "Button",
+				limit: 200,
+			}),
+		);
+		await vi.waitFor(() => expect(treeItem("packages/ui/Button.tsx")).not.toBeNull());
+		expect(listDirectory).toHaveBeenCalledTimes(1);
+
+		// Truncated search displays the refine hint.
+		await userEvent.fill(searchInput, "many");
+		await expect.element(page.getByTestId("files-search-truncated")).toBeVisible();
+
+		// Missing match shows the empty search state.
+		await userEvent.fill(searchInput, "does-not-exist-anywhere");
+		await expect.element(page.getByTestId("files-search-empty")).toBeVisible();
+
+		// Clearing search restores the tree and lazy expansion works on demand.
+		await userEvent.clear(searchInput);
+		await vi.waitFor(() => expect(treeItem("docs/")).not.toBeNull());
+		await expandTreePath("docs/");
+		await vi.waitFor(() => expect(treeItem("docs/readme.md")).not.toBeNull());
+		expect(listDirectory).toHaveBeenCalledWith({
+			workspaceDirectory: "/workspace",
+			directoryPath: "docs",
+		});
+	});
+
+	it("surfaces subdirectory and search failures with click-to-retry without losing the root tree", async () => {
+		let shouldFailDir = true;
+		let shouldFailSearch = true;
+		const listDirectory = vi.fn<DocumentMethods["listDirectory"]>(async ({ directoryPath }) => {
+			if (directoryPath === "locked") {
+				if (shouldFailDir) throw new Error("Permission denied");
+				return { paths: ["locked/secret.txt"] };
+			}
+			return { paths: ["locked/", "README.md"] };
+		});
+		const search = vi.fn<DocumentMethods["search"]>(async () => {
+			if (shouldFailSearch) throw new Error("Search index unavailable");
+			return { paths: ["locked/secret.txt"], truncated: false };
+		});
+		await renderView({ ...handlers(), listDirectory, search });
+		await vi.waitFor(() => expect(treeItem("locked/")).not.toBeNull());
+
+		await expandTreePath("locked/");
+		const dirError = page.getByTestId("files-directory-error");
+		await expect.element(dirError).toHaveTextContent("Permission denied Click to retry.");
+		expect(treeItem("README.md")).not.toBeNull();
+
+		shouldFailDir = false;
+		await dirError.click();
+		await vi.waitFor(() => expect(treeItem("locked/secret.txt")).not.toBeNull());
+		await expect.element(dirError).not.toBeInTheDocument();
+
+		const searchInput = page.getByTestId("files-search");
+		await userEvent.fill(searchInput, "secret");
+		const searchError = page.getByTestId("files-search-error");
+		await expect.element(searchError).toHaveTextContent("Search index unavailable Click to retry.");
+
+		shouldFailSearch = false;
+		await searchError.click();
+		await expect.element(searchError).not.toBeInTheDocument();
+		await vi.waitFor(() => expect(treeItem("locked/secret.txt")).not.toBeNull());
+	});
+
+	it("clears a subdirectory error banner once the vanished folder disappears from its parent", async () => {
+		let folderExists = true;
+		const listDirectory = vi.fn<DocumentMethods["listDirectory"]>(async ({ directoryPath }) => {
+			if (directoryPath === "vanishing") {
+				throw new Error("Directory removed");
+			}
+			return { paths: folderExists ? ["vanishing/", "README.md"] : ["README.md"] };
+		});
+		const view = await renderView({ ...handlers(), listDirectory });
+		await vi.waitFor(() => expect(treeItem("vanishing/")).not.toBeNull());
+
+		await expandTreePath("vanishing/");
+		await expect.element(page.getByTestId("files-directory-error")).toBeVisible();
+
+		folderExists = false;
+		await view.emitFileChanges("/workspace", [{ path: "/workspace/vanishing", type: "delete" }]);
+		await expect.element(page.getByTestId("files-directory-error")).not.toBeInTheDocument();
+	});
+
+	it("does not re-query a cleared search term when typing a new query", async () => {
+		const allPaths = ["alpha.ts", "beta.ts"] as const;
+		const search = vi.fn<DocumentMethods["search"]>(async ({ query }) =>
+			searchFromPaths(allPaths, query),
+		);
+		await renderView({
+			...handlers(),
+			listDirectory: async ({ directoryPath }) => listDirectoryFromPaths(allPaths, directoryPath),
+			search,
+		});
+		await vi.waitFor(() => expect(treeItem("alpha.ts")).not.toBeNull());
+
+		const searchInput = page.getByTestId("files-search");
+		await userEvent.fill(searchInput, "alpha");
+		await vi.waitFor(() => expect(search).toHaveBeenCalledTimes(1));
+
+		await userEvent.clear(searchInput);
+		search.mockClear();
+
+		await userEvent.fill(searchInput, "beta");
+		await vi.waitFor(() =>
+			expect(search).toHaveBeenCalledWith({
+				workspaceDirectory: "/workspace",
+				query: "beta",
+				limit: 200,
+			}),
+		);
+		expect(search).not.toHaveBeenCalledWith(expect.objectContaining({ query: "alpha" }));
+	});
+
+	it("dims gitignored entries while keeping active git statuses higher priority", async () => {
+		await renderView({
+			...handlers(),
+			listDirectory: async () => ({
+				paths: [".env", "dist/", "README.md"],
+				ignoredPaths: [".env", "dist/"],
+			}),
+			gitStatus: async () => ({
+				entries: [{ path: ".env", status: "modified" }],
+			}),
+		});
+
+		await vi.waitFor(() => {
+			expect(
+				treeHost()?.shadowRoot?.querySelector(
+					'[data-item-path="dist/"][data-item-git-status="ignored"]',
+				),
+			).not.toBeNull();
+			expect(
+				treeHost()?.shadowRoot?.querySelector(
+					'[data-item-path=".env"][data-item-git-status="modified"]',
+				),
+			).not.toBeNull();
+		});
+	});
+
+	it("shows a loading row decoration while an expanded folder is fetching and clears it when done", async () => {
+		let finishSlow!: (result: { paths: string[] }) => void;
+		const listDirectory = vi.fn<DocumentMethods["listDirectory"]>(async ({ directoryPath }) => {
+			if (directoryPath === "slow") {
+				return new Promise((resolve) => {
+					finishSlow = resolve;
+				});
+			}
+			return { paths: ["slow/", "README.md"] };
+		});
+		await renderView({ ...handlers(), listDirectory });
+		await vi.waitFor(() => expect(treeItem("slow/")).not.toBeNull());
+
+		await expandTreePath("slow/");
+		await vi.waitFor(() => {
+			const slowRow = treeItem("slow/");
+			expect(slowRow?.querySelector('[title="Loading…"]')).not.toBeNull();
+		});
+
+		finishSlow({ paths: ["slow/loaded.ts"] });
+		await vi.waitFor(() => expect(treeItem("slow/loaded.ts")).not.toBeNull());
+		await vi.waitFor(() => {
+			const slowRow = treeItem("slow/");
+			expect(slowRow?.querySelector('[title="Loading…"]')).toBeNull();
+		});
 	});
 
 	it("guards file switches while dirty with cancel and discard", async () => {

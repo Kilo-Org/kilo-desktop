@@ -13,8 +13,10 @@ import {
 	bootFilesHost,
 	filesPane,
 	filesPaneKind,
+	listDirectoryFromPaths,
 	openedFilePane,
 	PaneHost,
+	searchFromPaths,
 	WORK_SESSION_ID,
 	type FilesHost,
 } from "../test/files-host.js";
@@ -22,13 +24,21 @@ import type { DocumentMethods } from "./documents.js";
 import { FILE_MENTION_RESULT_LIMIT } from "./mentions/file-mention-source.js";
 
 const documents = (overrides: Partial<DocumentMethods> = {}): Partial<DocumentMethods> => ({
-	list: async ({ workspaceDirectory }) => ({
-		paths:
+	listDirectory: async ({ workspaceDirectory, directoryPath }) =>
+		listDirectoryFromPaths(
 			workspaceDirectory === "/docs"
 				? ["guide.md"]
 				: ["src/", "src/App.tsx", "src/app.css", "README.md"],
-		truncated: false,
-	}),
+			directoryPath,
+		),
+	search: async ({ workspaceDirectory, query, limit }) =>
+		searchFromPaths(
+			workspaceDirectory === "/docs"
+				? ["guide.md"]
+				: ["src/", "src/App.tsx", "src/app.css", "README.md"],
+			query,
+			limit,
+		),
 	listFiles: async ({ workspaceDirectory }) => ({
 		paths:
 			workspaceDirectory === "/docs" ? ["guide.md"] : ["src/App.tsx", "src/app.css", "README.md"],

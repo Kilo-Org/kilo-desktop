@@ -22,8 +22,20 @@ describe("kilo.files' documents in main", () => {
 	it("lists and reads files in a workspace folder, validating input", async () => {
 		const { documents, workspace } = await boot();
 
-		await expect(documents.methods.list({ workspaceDirectory: workspace })).resolves.toEqual({
-			paths: ["hello.txt", "src/", "src/a.ts"],
+		await expect(
+			documents.methods.listDirectory({ workspaceDirectory: workspace }),
+		).resolves.toEqual({
+			paths: ["hello.txt", "src/"],
+		});
+		await expect(
+			documents.methods.listDirectory({ workspaceDirectory: workspace, directoryPath: "src" }),
+		).resolves.toEqual({
+			paths: ["src/a.ts"],
+		});
+		await expect(
+			documents.methods.search({ workspaceDirectory: workspace, query: "a.ts" }),
+		).resolves.toEqual({
+			paths: ["src/a.ts"],
 			truncated: false,
 		});
 		await expect(
@@ -45,19 +57,21 @@ describe("kilo.files' documents in main", () => {
 
 	it("refuses folders outside the workspaces, and everything without kilo.work-sessions' workspaces", async () => {
 		const { documents, root } = await boot();
-		await expect(documents.methods.list({ workspaceDirectory: root })).rejects.toMatchObject({
+		await expect(
+			documents.methods.listDirectory({ workspaceDirectory: root }),
+		).rejects.toMatchObject({
 			code: "VALIDATION",
 			message: "Workspace directory is not registered.",
 		});
 
 		const without = await boot({ withoutWorkspaces: true });
 		await expect(
-			without.documents.methods.list({ workspaceDirectory: without.workspace }),
+			without.documents.methods.listDirectory({ workspaceDirectory: without.workspace }),
 		).rejects.toMatchObject({ code: "UNAVAILABLE", message: "Workspaces are unavailable." });
 
 		const withoutWorkSessions = await boot({ withoutWorkSessions: true });
 		await expect(
-			withoutWorkSessions.documents.methods.list({
+			withoutWorkSessions.documents.methods.listDirectory({
 				workspaceDirectory: withoutWorkSessions.workspace,
 			}),
 		).rejects.toMatchObject({ code: "UNAVAILABLE", message: "Workspaces are unavailable." });

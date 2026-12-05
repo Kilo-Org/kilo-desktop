@@ -103,7 +103,17 @@ export function createFilesMainEntry(options: FilesMainOptions = {}): PluginEntr
 				return {
 					initialState: {},
 					methods: {
-						list: ({ workspaceDirectory }) => service.list(workspaceDirectory),
+						listDirectory: async ({ workspaceDirectory, directoryPath }) => {
+							await environmentReady(ctx);
+							return service.listDirectory(workspaceDirectory, directoryPath);
+						},
+						search: async ({ workspaceDirectory, query, limit, refresh }) => {
+							await environmentReady(ctx);
+							return service.search(workspaceDirectory, query, {
+								...(limit !== undefined ? { limit } : {}),
+								...(refresh !== undefined ? { refresh } : {}),
+							});
+						},
 						listFiles: ({ workspaceDirectory }) => service.listFiles(workspaceDirectory),
 						resolveFileLink: ({ workspaceDirectory, relativePath }) =>
 							service.resolveFileLink(workspaceDirectory, relativePath),

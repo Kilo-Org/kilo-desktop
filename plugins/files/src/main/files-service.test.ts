@@ -1,14 +1,18 @@
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import { mkdtemp, mkdir, readFile, realpath, stat, symlink, writeFile } from "node:fs/promises";
 import type * as FsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { KernelError } from "@kilo-desktop/kernel";
 
 import { FilesService } from "./files-service";
+
+const execFileAsync = promisify(execFile);
 
 /**
  * Table-read seam: optionally caps every `FileHandle.read` (short reads are
@@ -87,6 +91,14 @@ function fakeFileSystem(fail: (directory: string) => boolean): typeof fs {
 				if (fail(target)) throw eperm(target);
 				return fs.promises.opendir(directory);
 			}) as typeof fs.promises.opendir,
+			readdir: (async (directory: fs.PathLike, options?: unknown) => {
+				const target = String(directory);
+				if (fail(target)) throw eperm(target);
+				return (fs.promises.readdir as (...args: unknown[]) => Promise<unknown>)(
+					directory,
+					options,
+				);
+			}) as typeof fs.promises.readdir,
 		},
 	};
 }
@@ -112,7 +124,7 @@ afterEach(async () => {
 });
 
 describe("FilesService", () => {
-	it("lists POSIX paths including gitignored entries and hidden entries", async () => {
+	it("lists immediate children of the root and subdirectories, including gitignored and hidden entries", async () => {
 		const workspace = await temporaryWorkspace();
 		await mkdir(path.join(workspace, "src", "generated"), { recursive: true });
 		await writeFile(path.join(workspace, ".hidden"), "visible");
@@ -127,19 +139,17 @@ describe("FilesService", () => {
 			authorize: async () => undefined,
 			gitStatus: async () => null,
 		});
-		await expect(service.list(workspace)).resolves.toEqual({
-			paths: [
-				".env",
-				".gitignore",
-				".hidden",
-				"root-ignored.txt",
-				"src/",
-				"src/.gitignore",
-				"src/generated/",
-				"src/generated/code.ts",
-				"src/index.ts",
-			],
-			truncated: false,
+		await expect(service.listDirectory(workspace)).resolves.toEqual({
+			paths: [".env", ".gitignore", ".hidden", "root-ignored.txt", "src/"],
+		});
+		await expect(service.listDirectory(workspace, "src")).resolves.toEqual({
+			paths: ["src/.gitignore", "src/generated/", "src/index.ts"],
+		});
+		await expect(service.listDirectory(workspace, "src/")).resolves.toEqual({
+			paths: ["src/.gitignore", "src/generated/", "src/index.ts"],
+		});
+		await expect(service.listDirectory(workspace, "src/generated")).resolves.toEqual({
+			paths: ["src/generated/code.ts"],
 		});
 	});
 
@@ -168,7 +178,7 @@ describe("FilesService", () => {
 		});
 	});
 
-	it("excludes the root .git directory but not nested worktree .git pointer files or other dot files", async () => {
+	it("excludes .git directories while keeping nested worktree .git pointer files and other dot files", async () => {
 		const workspace = await temporaryWorkspace();
 		await mkdir(path.join(workspace, ".git", "objects"), { recursive: true });
 		await writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/main\n");
@@ -183,24 +193,49 @@ describe("FilesService", () => {
 			authorize: async () => undefined,
 			gitStatus: async () => null,
 		});
-		await expect(service.list(workspace)).resolves.toEqual({
+		await expect(service.listDirectory(workspace)).resolves.toEqual({
+			paths: [".kilo/", "Thumbs.db"],
+		});
+		await expect(service.listDirectory(workspace, ".kilo/worktrees/kilo-x")).resolves.toEqual({
 			paths: [
-				".kilo/",
-				".kilo/worktrees/",
-				".kilo/worktrees/kilo-x/",
 				".kilo/worktrees/kilo-x/.DS_Store",
 				".kilo/worktrees/kilo-x/.git",
 				".kilo/worktrees/kilo-x/README.md",
-				"Thumbs.db",
 			],
-			truncated: false,
+		});
+		await expect(service.listDirectory(workspace, ".git")).rejects.toMatchObject({
+			code: "VALIDATION",
 		});
 	});
 
-	it("caps scans and reports truncation", async () => {
+	it("rejects listDirectory access to .git through symlinks or Windows dot/space aliases", async () => {
+		const workspace = await temporaryWorkspace();
+		await mkdir(path.join(workspace, ".git"), { recursive: true });
+		await writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/main\n");
+		await symlink(path.join(workspace, ".git"), path.join(workspace, "git-alias"));
+
+		const service = new FilesService({
+			authorize: async () => undefined,
+			gitStatus: async () => null,
+		});
+		await expect(service.listDirectory(workspace, "git-alias")).rejects.toMatchObject({
+			code: "VALIDATION",
+		});
+
+		const winService = new FilesService({
+			authorize: async () => undefined,
+			gitStatus: async () => null,
+			platform: "win32",
+		});
+		await expect(winService.listDirectory(workspace, ".git.")).rejects.toMatchObject({
+			code: "VALIDATION",
+		});
+	});
+
+	it("lists every immediate child in a directory without a scan limit", async () => {
 		const workspace = await temporaryWorkspace();
 		await Promise.all(
-			Array.from({ length: 4 }, (_, index) =>
+			Array.from({ length: 6 }, (_, index) =>
 				writeFile(path.join(workspace, `file-${String(index)}.txt`), "text"),
 			),
 		);
@@ -210,26 +245,87 @@ describe("FilesService", () => {
 			scanLimit: 3,
 		});
 
-		const result = await service.list(workspace);
-		expect(result.paths).toHaveLength(3);
-		expect(result.truncated).toBe(true);
+		const result = await service.listDirectory(workspace);
+		expect(result.paths).toHaveLength(6);
 	});
 
-	it("skips an unreadable subdirectory and still lists the rest of the workspace", async () => {
+	it("reports gitignored files and directories in ignoredPaths for git worktree roots", async () => {
 		const workspace = await temporaryWorkspace();
-		await writeFile(path.join(workspace, "ok.txt"), "ok");
-		await mkdir(path.join(workspace, "locked"));
-		await writeFile(path.join(workspace, "locked", "secret.txt"), "secret");
+		await execFileAsync("git", ["init"], { cwd: workspace });
+		await mkdir(path.join(workspace, "dist"), { recursive: true });
+		await mkdir(path.join(workspace, "src"), { recursive: true });
+		await writeFile(path.join(workspace, ".gitignore"), "dist/\n.env\n");
+		await writeFile(path.join(workspace, ".env"), "SECRET=1");
+		await writeFile(path.join(workspace, "README.md"), "# hi");
+		await writeFile(path.join(workspace, "dist", "bundle.js"), "console.log(1)");
+
 		const service = new FilesService({
 			authorize: async () => undefined,
 			gitStatus: async () => null,
-			// A directory removed or locked mid-walk fails as an EPERM scandir.
-			fileSystem: fakeFileSystem((directory) => path.basename(directory) === "locked"),
 		});
 
-		await expect(service.list(workspace)).resolves.toEqual({
-			paths: ["locked/", "ok.txt"],
-			truncated: false,
+		const result = await service.listDirectory(workspace);
+		expect(result.paths).toEqual([".env", ".gitignore", "dist/", "README.md", "src/"]);
+		expect(result.ignoredPaths?.sort((a, b) => a.localeCompare(b))).toEqual([".env", "dist/"]);
+	});
+
+	it("resolves in-workspace symlinks while omitting escaped, broken, .git, and cyclic symlinks", async () => {
+		const workspace = await temporaryWorkspace();
+		const outside = await temporaryWorkspace();
+		await mkdir(path.join(workspace, "sub", "nested"), { recursive: true });
+		await mkdir(path.join(workspace, ".git"), { recursive: true });
+		await writeFile(path.join(workspace, "target.txt"), "inside");
+		await writeFile(path.join(outside, "secret.txt"), "outside");
+		await symlink(path.join(workspace, "target.txt"), path.join(workspace, "file-link.txt"));
+		await symlink(path.join(workspace, "sub"), path.join(workspace, "dir-link"));
+		await symlink(path.join(outside, "secret.txt"), path.join(workspace, "escaped.txt"));
+		await symlink(path.join(workspace, "missing.txt"), path.join(workspace, "broken.txt"));
+		await symlink(path.join(workspace, ".git"), path.join(workspace, "git-link"));
+		await symlink(workspace, path.join(workspace, "sub", "loop-to-root"));
+		await symlink(
+			path.join(workspace, "sub"),
+			path.join(workspace, "sub", "nested", "loop-to-sub"),
+		);
+
+		const service = new FilesService({
+			authorize: async () => undefined,
+			gitStatus: async () => null,
+		});
+
+		await expect(service.listDirectory(workspace)).resolves.toEqual({
+			paths: ["dir-link/", "file-link.txt", "sub/", "target.txt"],
+		});
+		await expect(service.listDirectory(workspace, "sub")).resolves.toEqual({
+			paths: ["sub/nested/"],
+		});
+		await expect(service.listDirectory(workspace, "sub/nested")).resolves.toEqual({
+			paths: [],
+		});
+	});
+
+	it("rejects unreadable or non-directory targets in listDirectory", async () => {
+		const workspace = await temporaryWorkspace();
+		await writeFile(path.join(workspace, "a.txt"), "a");
+		await mkdir(path.join(workspace, "locked"));
+		const root = await realpath(workspace);
+		const locked = path.join(root, "locked");
+		const service = new FilesService({
+			authorize: async () => undefined,
+			gitStatus: async () => null,
+			fileSystem: fakeFileSystem((directory) => directory === locked),
+		});
+
+		await expect(service.listDirectory(workspace, "locked")).rejects.toMatchObject({
+			code: "VALIDATION",
+		});
+		await expect(service.listDirectory(workspace, "a.txt")).rejects.toMatchObject({
+			code: "VALIDATION",
+		});
+		await expect(service.listDirectory(workspace, "../outside")).rejects.toMatchObject({
+			code: "VALIDATION",
+		});
+		await expect(service.listDirectory(workspace, "missing")).rejects.toMatchObject({
+			code: "NOT_FOUND",
 		});
 	});
 
@@ -243,7 +339,7 @@ describe("FilesService", () => {
 			fileSystem: fakeFileSystem((directory) => directory === root),
 		});
 
-		await expect(service.list(workspace)).rejects.toMatchObject({ code: "VALIDATION" });
+		await expect(service.listDirectory(workspace)).rejects.toMatchObject({ code: "VALIDATION" });
 	});
 
 	it("finds existing files in one authorized batch without scanning the workspace", async () => {
@@ -300,7 +396,7 @@ describe("FilesService", () => {
 		await expect(service.read(workspace, "missing.txt")).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
-		await expect(service.list(outside)).rejects.toMatchObject({ code: "VALIDATION" });
+		await expect(service.listDirectory(outside)).rejects.toMatchObject({ code: "VALIDATION" });
 	});
 
 	it("reads editable UTF-8, detects binary data, and truncates large text", async () => {

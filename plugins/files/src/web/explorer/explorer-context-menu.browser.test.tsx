@@ -9,16 +9,21 @@ import { FILE_OBJECT_TYPE } from "../../contracts/panes.js";
 import {
 	bootFilesHost,
 	filesPane,
+	listDirectoryFromPaths,
 	openedFilePane,
 	PaneHost,
+	searchFromPaths,
 	WORK_SESSION_ID,
 	type FilesHost,
 	type FilesHostOptions,
 } from "../../test/files-host.js";
 import type { DocumentMethods } from "../documents.js";
 
+const DEFAULT_PATHS = ["src/", "src/index.ts", "README.md"] as const;
+
 const documents = (overrides: Partial<DocumentMethods> = {}): Partial<DocumentMethods> => ({
-	list: async () => ({ paths: ["src/", "src/index.ts", "README.md"], truncated: false }),
+	listDirectory: async ({ directoryPath }) => listDirectoryFromPaths(DEFAULT_PATHS, directoryPath),
+	search: async ({ query, limit }) => searchFromPaths(DEFAULT_PATHS, query, limit),
 	gitStatus: async () => null,
 	listExternalEditors: async () => ({ editors: ["vscode", "cursor"] }),
 	openExternalEditor: async () => ({ opened: true }),
@@ -581,8 +586,8 @@ describe("the explorer's context menu", () => {
 
 	it("moves an entry to the trash only once the person confirms, removing its row at once", async () => {
 		const trash = vi.fn(async () => ({ trashed: true as const }));
-		const list = vi.fn(documents().list!);
-		await renderExplorer({ trash, list });
+		const listDirectory = vi.fn(documents().listDirectory!);
+		await renderExplorer({ trash, listDirectory });
 
 		await rightClick("src/");
 		await menuItem("delete").click();
@@ -606,7 +611,7 @@ describe("the explorer's context menu", () => {
 			}),
 		);
 		await vi.waitFor(() => expect(treeItem("README.md")).toBeNull());
-		expect(list).toHaveBeenCalledTimes(1);
+		expect(listDirectory).toHaveBeenCalledTimes(1);
 	});
 
 	it("keeps the row and reports it when the trash fails", async () => {
@@ -626,5 +631,50 @@ describe("the explorer's context menu", () => {
 			]),
 		);
 		expect(treeItem("README.md")).not.toBeNull();
+	});
+
+	it("waits for an expanded folder rename to finish on disk before listing the renamed folder", async () => {
+		let renamedOnDisk = false;
+		let finishRename!: (result: { relativePath: string }) => void;
+		const rename = vi.fn<DocumentMethods["rename"]>(
+			() =>
+				new Promise((resolve) => {
+					finishRename = (result) => {
+						renamedOnDisk = true;
+						resolve(result);
+					};
+				}),
+		);
+		const listDirectory = vi.fn<DocumentMethods["listDirectory"]>(async ({ directoryPath }) => {
+			if (directoryPath === "app" && !renamedOnDisk) {
+				throw new Error("ENOENT: app does not exist yet");
+			}
+			const paths = renamedOnDisk
+				? ["app/", "app/index.ts", "README.md"]
+				: ["src/", "src/index.ts", "README.md"];
+			return listDirectoryFromPaths(paths, directoryPath);
+		});
+
+		await renderExplorer({ listDirectory, rename });
+		await vi.waitFor(() => expect(treeItem("src/")).not.toBeNull());
+		treeItem("src/")!.click();
+		await vi.waitFor(() => expect(treeItem("src/index.ts")).not.toBeNull());
+
+		await rightClick("src/");
+		await menuItem("rename").click();
+		await vi.waitFor(() => expect(renameInput()).not.toBeNull());
+		await userEvent.fill(renameInput()!, "app");
+		await userEvent.keyboard("{Enter}");
+
+		await vi.waitFor(() => expect(rename).toHaveBeenCalledOnce());
+		// While rename IPC is still in flight, destination must not be listed yet.
+		expect(listDirectory).not.toHaveBeenCalledWith({
+			workspaceDirectory: "/workspace",
+			directoryPath: "app",
+		});
+
+		finishRename({ relativePath: "app" });
+		await vi.waitFor(() => expect(treeItem("app/index.ts")).not.toBeNull());
+		expect(document.querySelector('[data-qa-id="files-directory-error"]')).toBeNull();
 	});
 });

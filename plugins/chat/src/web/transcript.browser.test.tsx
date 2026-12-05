@@ -9,9 +9,10 @@ import { toast } from "@kilo-desktop/ui/components/sonner";
 import {
 	chatPaneObject,
 	MarkdownExtension,
+	type ChatMarkdownContext,
 	type MarkdownExtensionImplementation,
 } from "../contracts";
-import { agentPane, chatSummary } from "../test/chat-host";
+import { agentPane, chatSummary, workSession } from "../test/chat-host";
 import {
 	assistantMessage,
 	FakeKiloServer,
@@ -109,6 +110,50 @@ describe("the markdown-extension point", () => {
 
 		await expect.element(page.getByTestId("acme-shout")).toHaveTextContent("credentials!");
 		expect(expectPresent('[data-qa-id="acme-shout"]').dataset.session).toBe("wses_1");
+	});
+
+	it("gives markdown extensions the worktree folder as primary in a worktree session", async () => {
+		const seen: ChatMarkdownContext[] = [];
+		const capture: MarkdownExtensionImplementation = (context) => {
+			seen.push(context);
+			return {};
+		};
+		const worktree = "/projects/app/.kilo/worktrees/fix";
+		const server = new FakeKiloServer();
+		server.addChat({
+			id: "ses_a",
+			directory: worktree,
+			title: "Chat",
+			messages: chatWith([reply("Edited `apps/desktop/config/desktop-version.ts`.")]),
+		});
+		await renderChat({
+			server,
+			directory: worktree,
+			workSession: workSession({ branch: "kilo/fix", directory: worktree }),
+			pane: agentPane({ object: chatPaneObject("ses_a") }),
+			chats: [chatSummary("ses_a", { directory: worktree })],
+			plugins: [
+				contributor(
+					{ "kilo.chat/markdown-extension": [{ id: "capture" }] },
+					{
+						web: {
+							activate(sdk) {
+								sdk.extensions.implement(MarkdownExtension, "capture", capture);
+							},
+						},
+					},
+				),
+			],
+		});
+
+		await expect.element(page.getByText(QUESTION).first()).toBeInTheDocument();
+		await expect
+			.poll(() => seen.at(-1)?.workspaceFolders)
+			.toEqual([
+				{ path: worktree, isPrimary: true },
+				{ path: "/projects/lib", isPrimary: false },
+			]);
+		await expect.element(page.getByTestId("kilo-composer-session-mode")).toHaveTextContent("fix");
 	});
 });
 

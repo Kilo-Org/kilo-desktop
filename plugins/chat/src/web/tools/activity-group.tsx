@@ -876,14 +876,22 @@ const ActivitySubgroupImpl: FC<PropsWithChildren<{ group: GroupLike; kind: Activ
 	// A single label-only activity is fully described by its header. Multiple
 	// items need a disclosure for their child list; asking is the exception
 	// because its questionnaire renders outside the activity group.
-	// While the stream row is collapsed, the parent ActivityGroup owns the icon.
+	// While the stream row is collapsed, the parent ActivityGroup owns the icon
+	// and only expands for thinking, multi-item segments, or a pending
+	// permission — solo non-expanding subgroups (like a running terminal command
+	// that stays manually expandable outside preview mode) must stay unmounted
+	// so their detail body does not flash while the outer collapsible closes.
 	const labelOnly =
 		(LABEL_ONLY_ACTIVITY_KINDS.has(kind) && (kind === "asking" || displayStats.count === 1)) ||
 		(kind !== "thinking" && displayRunning && !runningTerminalHasCommand) ||
 		(displayStats.count === 1 &&
 			!runningTerminalHasCommand &&
 			soloRowHidesItself(kind, parts[segment.indices[0]!]));
-	if (labelOnly && streamCollapsed && segment.indices.length <= 1) return null;
+	const streamExpandable =
+		kind === "thinking" || segment.indices.length > 1 || hasPendingPermission;
+	if (streamCollapsed && (!streamExpandable || (labelOnly && segment.indices.length <= 1))) {
+		return null;
+	}
 
 	const label = active ? meta.liveLabel(stats) : meta.doneLabel(displayStats);
 	const disclosure = !labelOnly && !streamCollapsed;

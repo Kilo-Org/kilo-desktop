@@ -1499,6 +1499,32 @@ describe("GitService hasWorktreeWork", () => {
 			await rm(root, { recursive: true, force: true });
 		}
 	});
+
+	it("resolves pullRequestSnapshot as unsupported when the directory does not exist on disk", async () => {
+		const root = await mkdtemp(join(tmpdir(), "git-service-pr-missing-"));
+		const missingDir = join(root, "removed-worktree");
+		try {
+			const enoent = Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });
+			const service = new GitService({
+				logger,
+				workspaces: folders(root),
+				createClient: () =>
+					clientOf({
+						headBranch: async () => {
+							throw enoent;
+						},
+					}),
+			});
+			await expect(service.pullRequestSnapshot(missingDir)).resolves.toMatchObject({
+				branch: null,
+				pullRequest: null,
+				githubStatus: "unsupported",
+			});
+			await expect(service.pullRequestSnapshot(root)).rejects.toThrow();
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	});
 });
 
 describe("GitService defaultBranch", () => {

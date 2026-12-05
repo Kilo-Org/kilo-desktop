@@ -74,6 +74,7 @@ describe("kilo.git's auto-archive rules", () => {
 		expect(rule("pull-request-closed").metadata.defaultEnabled).toBe(false);
 		expect(rule("pull-request-merged").metadata.defaultEnabled).toBe(false);
 		expect(rule("pull-request-keep").metadata.parent).toBe("kilo.work-sessions/inactive");
+		expect(rule("pull-request-pending").metadata.parent).toBe("kilo.git/pull-request-keep");
 		expect(evaluate("pull-request-pending")).toEqual({ verdict: "keep" });
 
 		const pullRequests = sdk.domainObjects.get(PullRequests)!;

@@ -182,9 +182,14 @@ export const WorkSessions = defineDomainObject({
 		 * server. `removeCopy` then removes its copy when no other work session
 		 * shares it, after releasing the directory's Kilo instance; a removal
 		 * that fails is reported in `copyError`, the work session staying deleted.
+		 * `keepCopy` signals that the user explicitly asked to leave the copy on
+		 * disk, so automatic copy cleanup skips this deletion.
 		 */
 		remove: method(
-			workSessionIdInput.extend({ removeCopy: z.boolean().optional() }),
+			workSessionIdInput.extend({
+				removeCopy: z.boolean().optional(),
+				keepCopy: z.boolean().optional(),
+			}),
 			z.object({
 				deleted: z.boolean(),
 				copyRemoved: z.boolean().optional(),
@@ -208,6 +213,8 @@ export const WorkSessions = defineDomainObject({
 			workSession: workSessionSchema,
 			/** True when the caller asked `remove` to remove the session's copy itself. */
 			removeCopy: z.boolean().optional(),
+			/** True when the user explicitly asked to keep the session's copy on disk. */
+			keepCopy: z.boolean().optional(),
 		}),
 	},
 });

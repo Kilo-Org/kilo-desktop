@@ -603,8 +603,8 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 						requestCheck();
 					}
 				});
-				const stopDeleted = handle.on("deleted", ({ workSession, removeCopy }) => {
-					if (removeCopy || !provider.state.deleteOnSessionDelete) return;
+				const stopDeleted = handle.on("deleted", ({ workSession, removeCopy, keepCopy }) => {
+					if (removeCopy || keepCopy || !provider.state.deleteOnSessionDelete) return;
 					if (!workSession.directory || !workSession.branch) return;
 					pendingDeleted.set(normalizeDirectoryKey(workSession.directory), {
 						directory: workSession.directory,

@@ -974,7 +974,10 @@ export class GitService {
 	): Promise<PullRequestLookupPlan | ResolvedPullRequestLookup> {
 		const headBranch = await this.#client
 			.headBranch({ cwd: workingDirectory })
-			.catch((error: unknown) => {
+			.catch(async (error: unknown) => {
+				if (isMissingPathError(error) && (await isDirectoryMissing(workingDirectory))) {
+					return null;
+				}
 				throw gitUnavailableToKernelError(error);
 			});
 		const branch = headBranch?.name ?? null;

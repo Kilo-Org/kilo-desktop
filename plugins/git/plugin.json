@@ -261,7 +261,8 @@
 					"id": "pull-request-pending",
 					"title": "Wait for pull requests",
 					"description": "Wait until pull request status is checked before cleaning up.",
-					"configurable": false
+					"configurable": false,
+					"parent": "kilo.git/pull-request-keep"
 				}
 			],
 			"kilo.work-sessions/cleanup-section": [

@@ -261,7 +261,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 					rename: unused,
 					setPinned: unused,
 					setArchived: unused,
-					remove: ({ id, removeCopy }) => {
+					remove: ({ id, removeCopy, keepCopy }) => {
 						const provider = workSessions!;
 						const target = provider.state.workSessions.find((candidate) => candidate.id === id);
 						if (!target) return { deleted: false };
@@ -271,6 +271,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 						provider.emit("deleted", {
 							workSession: target,
 							...(removeCopy ? { removeCopy: true } : {}),
+							...(keepCopy ? { keepCopy: true } : {}),
 						});
 						return { deleted: true };
 					},

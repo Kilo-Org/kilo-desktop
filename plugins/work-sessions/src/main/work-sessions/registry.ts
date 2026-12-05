@@ -64,10 +64,14 @@ export class WorkSessionRegistry {
 		this.save(this.list().filter((candidate) => candidate.id !== workSession.id));
 	}
 
-	announceDeleted(workSession: WorkSession, options?: { readonly removeCopy?: boolean }): void {
+	announceDeleted(
+		workSession: WorkSession,
+		options?: { readonly removeCopy?: boolean; readonly keepCopy?: boolean },
+	): void {
 		this.#provider.emit("deleted", {
 			workSession,
 			...(options?.removeCopy ? { removeCopy: true } : {}),
+			...(options?.keepCopy ? { keepCopy: true } : {}),
 		});
 	}
 }

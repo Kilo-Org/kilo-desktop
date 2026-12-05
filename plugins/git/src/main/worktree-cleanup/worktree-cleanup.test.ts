@@ -664,8 +664,9 @@ describe("kilo.git worktree cleanup", () => {
 		expect(removed).toEqual([]);
 	});
 
-	it("skips deleteOnSessionDelete when removeCopy is already handled by WorkSessions.remove", async () => {
+	it("skips deleteOnSessionDelete when removeCopy or keepCopy is set on WorkSessions.remove", async () => {
 		const explicitDir = await makeTempDir();
+		const keptDir = await makeTempDir();
 		const autoDir = await makeTempDir();
 		const { client, statusCalls } = makeClient({});
 		const { vcs, removed } = makeVcs();
@@ -681,6 +682,7 @@ describe("kilo.git worktree cleanup", () => {
 			workSessions: {
 				workSessions: [
 					workSession("explicit", { directory: explicitDir, branch: "kilo/fix", updatedAt: NOW }),
+					workSession("kept", { directory: keptDir, branch: "kilo/fix", updatedAt: NOW }),
 					workSession("auto", { directory: autoDir, branch: "kilo/fix", updatedAt: NOW }),
 				],
 			},
@@ -691,6 +693,7 @@ describe("kilo.git worktree cleanup", () => {
 		await cleanup.methods.update({ deleteOnSessionDelete: true });
 
 		await sessions.methods.remove({ id: "explicit", removeCopy: true });
+		await sessions.methods.remove({ id: "kept", keepCopy: true });
 		await sessions.methods.remove({ id: "auto", removeCopy: false });
 
 		await vi.waitFor(

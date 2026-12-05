@@ -38,8 +38,8 @@ function relevantPullRequestSignature(state: PullRequestsState): string {
  *   request merged or closed after the person last worked in the work session;
  * - `pull-request-keep` keeps work sessions whose pull request is still open
  *   from the inactivity rule;
- * - `pull-request-pending` (always on) keeps a work session whose directory
- *   has not been looked up yet.
+ * - `pull-request-pending` (active while `pull-request-keep` is on) keeps a
+ *   work session whose directory has not been looked up yet.
  *
  * Pull request changes share one subscription and ignore poll ticks where only
  * `updatedAt` advanced. Activated after `kilo.git/pull-requests` is provided.

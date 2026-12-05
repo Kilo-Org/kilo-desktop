@@ -152,7 +152,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 					}
 					return after;
 				},
-				remove: async ({ id, removeCopy }) => {
+				remove: async ({ id, removeCopy, keepCopy }) => {
 					const workSession = registry.find(id);
 					if (!workSession) return { deleted: false };
 					const orphaned = isOrphanedCopySession(registry.list(), id);
@@ -162,7 +162,10 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 						chats.write("delete chat", (handle) => handle.methods.delete({ id: chatId })),
 					);
 					await Promise.all(deletes);
-					registry.announceDeleted(workSession, { removeCopy: Boolean(removeCopy) });
+					registry.announceDeleted(workSession, {
+						removeCopy: Boolean(removeCopy),
+						keepCopy: Boolean(keepCopy),
+					});
 					if (!removeCopy || !orphaned || !workSession.directory) return { deleted: true };
 					try {
 						await removeWorkSessionCopy(ctx, workSession.directory);

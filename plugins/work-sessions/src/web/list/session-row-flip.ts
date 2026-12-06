@@ -53,7 +53,24 @@ function prefersReducedMotion(): boolean {
  */
 export function playFlip(snapshot: FlipSnapshot): void {
 	if (!snapshot.row.isConnected || prefersReducedMotion()) return;
-	for (const text of snapshot.row.querySelectorAll<HTMLElement>(REVEAL_SELECTOR)) {
+	const reveals = [...snapshot.row.querySelectorAll<HTMLElement>(REVEAL_SELECTOR)];
+	const moves: { tile: HTMLElement; dx: number; dy: number; matched: boolean; index: number }[] =
+		[];
+	const tiles = [...snapshot.row.querySelectorAll<HTMLElement>(FLIP_SELECTOR)];
+	// Read all destination rects before starting any animations to avoid forced layout flushes.
+	tiles.forEach((tile, index) => {
+		const key = tile.dataset.flipKey ?? "";
+		const matched = snapshot.rects.get(key);
+		const fallbackKey = tile.dataset.flipFrom;
+		const from = matched ?? (fallbackKey ? snapshot.rects.get(fallbackKey) : undefined);
+		if (!from || typeof tile.animate !== "function") return;
+		const to = tile.getBoundingClientRect();
+		const dx = from.left - to.left;
+		const dy = from.top - to.top;
+		if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+		moves.push({ tile, dx, dy, matched: matched !== undefined, index });
+	});
+	for (const text of reveals) {
 		if (typeof text.animate !== "function") continue;
 		const order = Number(text.dataset.flipReveal) || 0;
 		text.animate(
@@ -69,17 +86,7 @@ export function playFlip(snapshot: FlipSnapshot): void {
 			},
 		);
 	}
-	const tiles = [...snapshot.row.querySelectorAll<HTMLElement>(FLIP_SELECTOR)];
-	tiles.forEach((tile, index) => {
-		const key = tile.dataset.flipKey ?? "";
-		const matched = snapshot.rects.get(key);
-		const fallbackKey = tile.dataset.flipFrom;
-		const from = matched ?? (fallbackKey ? snapshot.rects.get(fallbackKey) : undefined);
-		if (!from || typeof tile.animate !== "function") return;
-		const to = tile.getBoundingClientRect();
-		const dx = from.left - to.left;
-		const dy = from.top - to.top;
-		if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+	for (const { tile, dx, dy, matched, index } of moves) {
 		tile.animate(
 			[
 				{ transform: `translate(${dx}px, ${dy}px)`, opacity: matched ? 1 : 0 },
@@ -87,5 +94,5 @@ export function playFlip(snapshot: FlipSnapshot): void {
 			],
 			{ duration: DURATION_MS, delay: index * STAGGER_MS, easing: EASING, fill: "backwards" },
 		);
-	});
+	}
 }

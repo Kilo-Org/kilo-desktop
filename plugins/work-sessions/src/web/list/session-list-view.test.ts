@@ -7,7 +7,9 @@ import {
 	buildSessionListSections,
 	isDefaultSessionListView,
 	parseSessionListView,
+	readSessionListView,
 	resolveSessionListGrouping,
+	SESSION_LIST_VIEW_STORAGE_KEY,
 	visibleShowFields,
 	writeSessionListView,
 	type SessionListContributedGrouping,
@@ -50,6 +52,39 @@ describe("writeSessionListView", () => {
 		};
 
 		expect(() => writeSessionListView(defaultView, storage)).not.toThrow();
+	});
+
+	it("migrates v1 preferences on read while adopting v2 default show fields", () => {
+		const map = new Map<string, string>([
+			[
+				"kilo-ui.session-list-view:v1",
+				JSON.stringify({
+					grouping: "workspace",
+					ordering: "title",
+					status: "working",
+					pullRequest: "open",
+					show: ["pr"],
+					focus: "ws-1",
+				}),
+			],
+		]);
+		const storage = { getItem: (key: string) => map.get(key) ?? null };
+
+		expect(readSessionListView(storage)).toEqual({
+			grouping: "workspace",
+			ordering: "title",
+			status: "working",
+			pullRequest: "open",
+			show: DEFAULT_SESSION_LIST_VIEW.show,
+			focus: "ws-1",
+		});
+
+		map.set(SESSION_LIST_VIEW_STORAGE_KEY, JSON.stringify({ grouping: "updated", show: ["pr"] }));
+		expect(readSessionListView(storage)).toEqual({
+			...DEFAULT_SESSION_LIST_VIEW,
+			grouping: "updated",
+			show: ["pr"],
+		});
 	});
 
 	it("ignores inaccessible browser storage", () => {

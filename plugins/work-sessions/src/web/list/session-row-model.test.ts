@@ -4,7 +4,7 @@ import type { ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 
 import type { Pane, WorkSession, WorkSessionPanes } from "../../contracts";
 import type { PaneKinds } from "../shared/pane-kinds";
-import { buildSessionRowModel } from "./session-row-model";
+import { buildSessionRowModel, indexChatsForSessionRows } from "./session-row-model";
 
 const EMPTY_KINDS: PaneKinds = {
 	byKey: new Map(),
@@ -181,7 +181,7 @@ describe("buildSessionRowModel", () => {
 		expect(model.foldedSummary).toEqual([
 			{ text: "2 waiting", tone: "warning", medium: true },
 			{ text: " · ", tone: "muted" },
-			{ text: "1 working", tone: "success" },
+			{ text: "1 working", tone: "info" },
 		]);
 	});
 
@@ -365,6 +365,7 @@ describe("buildSessionRowModel", () => {
 			["permission", false],
 		]);
 		expect(model.foldedSummary[0]?.tone).toBe("warning");
+		expect(model.canUnfold).toBe(true);
 	});
 
 	it("does not call chats closed before the session's panes are known", () => {
@@ -592,5 +593,73 @@ describe("buildSessionRowModel", () => {
 			{ text: "1 terminal running · pnpm dev", tone: "muted" },
 		]);
 		expect(withRunningTerminal.canUnfold).toBe(true);
+	});
+
+	it("classifies chat-backed Plan panes as tabs rather than duplicate agent panes", () => {
+		const chats = {
+			c1: chat("c1", { title: "Implement OAuth" }),
+		};
+		const workSessionPanes = sessionPanes(
+			[
+				pane("p-agent", "kilo.chat/agent", {
+					title: "Implement OAuth",
+					object: { type: "kilo.core/chat", id: "c1" },
+				}),
+				pane("p-plan", "kilo.chat/plan", {
+					title: "Plan",
+					object: { type: "kilo.core/chat", id: "c1" },
+				}),
+			],
+			"p-agent",
+		);
+
+		const model = buildSessionRowModel({
+			session: session({ chatIds: ["c1"] }),
+			workSessionPanes,
+			chats,
+			chatIndex: indexChatsForSessionRows(chats),
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 2_000,
+		});
+
+		expect(model.agents.map((agent) => agent.paneId)).toEqual(["p-agent"]);
+		expect(model.tabs.map((tab) => tab.pane.id)).toEqual(["p-plan"]);
+		expect(model.activityTiles).toHaveLength(1);
+	});
+
+	it("keeps historical idle subagents from earlier turns as done when the root starts a new turn", () => {
+		const idle = { status: "idle" as const, pendingPermissionIds: [], pendingQuestionIds: [] };
+		const chats = {
+			root: chat("root", {
+				createdAt: 1_000,
+				activity: { ...idle, status: "busy", workingSince: 5_000 },
+			}),
+			historical: chat("historical", {
+				parentId: "root",
+				title: "older-subagent",
+				createdAt: 2_000,
+				activity: idle,
+			}),
+			currentTurn: chat("currentTurn", {
+				parentId: "root",
+				title: "fresh-subagent",
+				createdAt: 5_100,
+				activity: idle,
+			}),
+		};
+
+		const model = buildSessionRowModel({
+			session: session({ chatIds: ["root"] }),
+			workSessionPanes: undefined,
+			chats,
+			chatIndex: indexChatsForSessionRows(chats),
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 0,
+		});
+
+		expect(model.agents[0]?.subagents.map((sub) => [sub.name, sub.state, sub.statusText])).toEqual([
+			["older-subagent", "done", "Done"],
+			["fresh-subagent", "working", "Starting…"],
+		]);
 	});
 });

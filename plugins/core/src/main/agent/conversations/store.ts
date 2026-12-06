@@ -1,6 +1,7 @@
 import {
 	applyHydratedStatus,
 	applyKiloEvent,
+	chatIdOfEvent,
 	IDLE,
 	resetActivity,
 	sameInfo,
@@ -37,12 +38,6 @@ type PendingKey = "pendingPermissionIds" | "pendingQuestionIds";
 const isWorking = (activity: ChatActivity) =>
 	activity.status === "busy" || activity.status === "retry";
 
-const chatIdOf = (event: KiloEvent): string | undefined => {
-	const id =
-		event.properties.sessionID ?? (event.properties.info as { id?: unknown } | undefined)?.id;
-	return typeof id === "string" ? id : undefined;
-};
-
 /**
  * Every chat the Kilo server has mentioned and its activity, as live events
  * and (re)connect reads merge into it. Ported from origin's activity store.
@@ -78,7 +73,21 @@ export class ConversationStore {
 		const before = this.#chats;
 		const after = applyKiloEvent(before, event, this.now());
 		if (after === before) return false;
-		const chatId = chatIdOf(event);
+		this.#chats = after;
+		const chatId = chatIdOfEvent(event);
+		// Internal-only record updates (such as tracking assistantMessageIds on message.updated)
+		// do not alter published info, activity, or directory; keep them without publishing or
+		// bumping the hydration race epoch.
+		if (
+			chatId &&
+			before[chatId] &&
+			after[chatId] &&
+			before[chatId].info === after[chatId].info &&
+			before[chatId].activity === after[chatId].activity &&
+			before[chatId].directory === after[chatId].directory
+		) {
+			return false;
+		}
 		this.#epoch += 1;
 		if (chatId) {
 			this.#touched.set(chatId, this.#epoch);
@@ -90,7 +99,6 @@ export class ConversationStore {
 				for (const id of now) this.#cleared[key].delete(id);
 			}
 		}
-		this.#chats = after;
 		return true;
 	}
 
@@ -210,11 +218,16 @@ export class ConversationStore {
 				const label = hydratedMap?.[id] ?? prevMap?.[id];
 				if (label) mergedSummaries[id] = label;
 			}
+			const nextMapKeys = Object.keys(mergedSummaries);
+			const prevMapKeys = prevMap ? Object.keys(prevMap) : [];
+			const summariesSame =
+				nextMapKeys.length === prevMapKeys.length &&
+				nextMapKeys.every((id) => prevMap?.[id] === mergedSummaries[id]);
 			const nextSummary = pending.map((id) => mergedSummaries[id]).find(Boolean);
 			const current = record.activity[key];
 			const idsSame =
 				pending.length === current.length && pending.every((id, i) => id === current[i]);
-			if (idsSame && record.activity[fieldKey] === nextSummary) continue;
+			if (idsSame && summariesSame && record.activity[fieldKey] === nextSummary) continue;
 			const activity: Record<string, unknown> = { ...record.activity, [key]: pending };
 			if (nextSummary !== undefined) activity[fieldKey] = nextSummary;
 			else delete activity[fieldKey];

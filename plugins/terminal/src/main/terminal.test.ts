@@ -169,6 +169,29 @@ describe("kilo.terminal in main", () => {
 		fake.deps!.onLabelChanged({ sessionId: SESSION.id, terminalId: "missing" }, "vim");
 	});
 
+	it("clears persisted busy status and runningSince on terminal panes not running at startup", async () => {
+		const { workSessions: sessions } = await boot({
+			panes: {
+				[SESSION.id]: {
+					...EMPTY_WORK_SESSION_PANES,
+					panes: [
+						{
+							...terminalPane("stale"),
+							status: "busy",
+							metadata: { runningSince: "1000", custom: "keep" },
+						},
+					],
+				},
+			},
+		});
+
+		await vi.waitFor(() => {
+			const pane = sessions.panes().state.byWorkSession[SESSION.id]?.panes[0];
+			expect(pane?.status).toBeUndefined();
+			expect(pane?.metadata).toEqual({ custom: "keep" });
+		});
+	});
+
 	it("lists, reads and closes a work session's terminals", async () => {
 		const readout: TerminalReadout = {
 			status: "running",

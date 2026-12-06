@@ -46,6 +46,34 @@ describe("the conversation store", () => {
 		expect(store.epoch).toBe(1);
 	});
 
+	it("tracks assistant messages without publishing, then publishes assistant text summaries", () => {
+		const { store } = storeAt();
+		store.replaceRoots([info("ses-1")], store.epoch);
+		const epochBefore = store.epoch;
+
+		expect(
+			store.apply({
+				type: "message.updated",
+				properties: { info: { id: "msg-1", sessionID: "ses-1", role: "assistant" } },
+			}),
+		).toBe(false);
+		expect(store.epoch).toBe(epochBefore);
+
+		expect(
+			store.apply({
+				type: "message.part.updated",
+				properties: {
+					part: { sessionID: "ses-1", messageID: "msg-1", type: "text", text: "Done fixing" },
+				},
+			}),
+		).toBe(true);
+		expect(store.epoch).toBe(epochBefore + 1);
+		expect(store.chats["ses-1"]?.activity.lastSummary).toBe("Done fixing");
+		// The chat itself (not the message id) was marked touched so a racing root list keeps it.
+		store.replaceRoots([], epochBefore);
+		expect(store.chats["ses-1"]?.activity.lastSummary).toBe("Done fixing");
+	});
+
 	it("keeps live activity when the list is read", () => {
 		const { store } = storeAt();
 		store.apply(asked("question", "q-1", "ses-1"));
@@ -157,6 +185,34 @@ describe("the conversation store", () => {
 			);
 
 			expect(store.chats["ses-1"]?.directory).toBe("/elsewhere");
+		});
+
+		it("merges hydrated summaries for non-first pending requests when the first is unchanged", () => {
+			const { store } = storeAt();
+			store.apply({
+				type: "permission.asked",
+				properties: { id: "perm-1", sessionID: "ses-1", permission: "bash", patterns: ["ls"] },
+			});
+			store.apply({
+				type: "permission.asked",
+				properties: { id: "perm-2", sessionID: "ses-1" },
+			});
+
+			store.hydrateActivity(
+				{
+					permissions: {
+						requests: [
+							{ id: "perm-1", sessionID: "ses-1", summary: "bash: ls" },
+							{ id: "perm-2", sessionID: "ses-1", summary: "edit: foo.ts" },
+						],
+						complete: true,
+					},
+				},
+				store.epoch,
+			);
+
+			store.apply(replied("perm-1", "ses-1"));
+			expect(store.chats["ses-1"]?.activity.pendingPermissionLabel).toBe("edit: foo.ts");
 		});
 	});
 

@@ -182,7 +182,25 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 						ctx.domainObjects.track(Panes, {
 							added: (handle) => {
 								panes = handle;
-								known.remember(handle.getState());
+								const initialState = handle.getState();
+								known.remember(initialState);
+								for (const workSessionId of Object.keys(initialState.byWorkSession)) {
+									for (const pane of terminalPanesOf(initialState, workSessionId)) {
+										if (pane.status !== "busy" && pane.metadata.runningSince === undefined) {
+											continue;
+										}
+										if (manager.isRunning(terminalIdentityOf(workSessionId, pane))) continue;
+										const { runningSince: _staleRunningSince, ...restMetadata } = pane.metadata;
+										void handle.methods
+											.update({
+												workSessionId,
+												paneId: pane.id,
+												...(pane.status === "busy" ? { status: null } : {}),
+												metadata: restMetadata,
+											})
+											.catch(() => undefined);
+									}
+								}
 								const stopState = handle.subscribe((state) => known.remember(state));
 								const stopClosed = handle.on("closed", ({ workSessionId, pane }) => {
 									if (pane.kind !== TERMINAL_PANE_KIND) return;

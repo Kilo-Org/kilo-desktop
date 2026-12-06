@@ -944,7 +944,7 @@ describe("unfolded session rows", () => {
 
 	it("unfolds to show open agents, nested subagents, and capped tabs with overflow", async () => {
 		const panesPlugin = paneKindPlugin("test.panes", [
-			{ id: "agent" },
+			{ id: "agent", metadata: { layoutKind: "agent" } },
 			{ id: "terminal" },
 			{ id: "files" },
 		]);
@@ -1065,5 +1065,33 @@ describe("unfolded session rows", () => {
 		// Unfold s2 (0 agents): shows tabs directly
 		await row("Review refund flow QA").getByTestId("session-list-item-unfold").click();
 		await expect.element(row("Review refund flow QA").getByText("refund.test.ts")).toBeVisible();
+	});
+
+	it("labels failed subagents in the collapsed rollup and supports modifier multi-select on the folded strip", async () => {
+		const { window } = await renderWorkSessions({
+			workSessions: [
+				workSession("s1", { title: "With failed subagent", chatIds: ["c1"] }),
+				workSession("s2", { title: "Single agent row", chatIds: ["c2"] }),
+			],
+			chats: [
+				chat("c1", { status: "idle" }, { title: "Root agent", workSessionId: "s1" }),
+				chat(
+					"sub-err",
+					{ status: "idle", lastError: { name: "APIError", message: "Timed out" } },
+					{ title: "worker (@general)", parentId: "c1", workSessionId: "s1" },
+				),
+				chat("c2", { status: "idle" }, { title: "Single agent row", workSessionId: "s2" }),
+			],
+		});
+
+		await row("With failed subagent").getByTestId("session-list-item-unfold").click();
+		await expect
+			.element(row("With failed subagent").getByTestId("session-list-subagents-toggle"))
+			.toHaveTextContent("1 failed");
+
+		const singleStrip = row("Single agent row").getByText("Ready");
+		await singleStrip.click({ modifiers: ["Meta"] });
+		expect(row("Single agent row").element().getAttribute("data-selected")).toBe("true");
+		expect(window().getState().activeWorkSessionId).not.toBe("s2");
 	});
 });

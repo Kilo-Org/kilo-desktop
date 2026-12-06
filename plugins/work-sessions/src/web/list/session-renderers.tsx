@@ -22,8 +22,7 @@ import {
 	type WorkSessionRenderers,
 } from "../../contracts";
 import { lastVisitedOf, useLastVisits } from "../attention/last-visited";
-import { useChats } from "../attention/live-activity";
-import { sessionActivities } from "../attention/session-chats";
+import { useSessionActivities } from "../attention/live-activity";
 import { reportFailure } from "../shared/report-failure";
 import {
 	activityOfSession,
@@ -45,14 +44,14 @@ import { SESSION_ROW_STATE_LABELS, SessionRowGlyph } from "./session-row-display
  * sessions views (a board card). The row itself uses the same actions.
  */
 
-/** A session's live activity (from its chats) and the row state this window shows. */
+/** A session's live activity (from its chats and busy non-chat panes) and the row state this window shows. */
 export function useSessionRowState(session: WorkSession): {
 	activity: SessionActivity;
 	rowState: SessionRowState;
 } {
-	const chats = useChats();
+	const activities = useSessionActivities([session]);
 	const visits = useLastVisits();
-	const activity = sessionActivities([session], chats)[session.id] ?? activityOfSession(session);
+	const activity = activities[session.id] ?? activityOfSession(session);
 	return { activity, rowState: deriveSessionRowState(activity, lastVisitedOf(visits, session)) };
 }
 

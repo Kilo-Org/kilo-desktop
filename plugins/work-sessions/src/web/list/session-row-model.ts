@@ -60,7 +60,7 @@ export const tabTileKey = (pane: Pick<Pane, "id">) => `tab:${pane.id}`;
 
 export interface FoldedSummarySegment {
 	readonly text: string;
-	readonly tone: "warning" | "info" | "success" | "muted" | "faint" | "destructive";
+	readonly tone: "warning" | "info" | "muted" | "faint" | "destructive";
 	readonly medium?: boolean | undefined;
 }
 
@@ -71,6 +71,29 @@ export interface SessionRowModel {
 	readonly activityTiles: readonly ActivityTileItem[];
 	readonly foldedSummary: readonly FoldedSummarySegment[];
 	readonly canUnfold: boolean;
+}
+
+export interface SessionRowChatIndex {
+	readonly childrenByParent: ReadonlyMap<string, readonly ChatSummary[]>;
+	readonly rootChatsByWorkSession: ReadonlyMap<string, readonly ChatSummary[]>;
+}
+
+/** Pre-indexes chats once per `chats` snapshot so rows avoid repeated full-store scans. */
+export function indexChatsForSessionRows(chats: ChatsById): SessionRowChatIndex {
+	const childrenByParent = new Map<string, ChatSummary[]>();
+	const rootChatsByWorkSession = new Map<string, ChatSummary[]>();
+	for (const summary of Object.values(chats)) {
+		if (summary.parentId) {
+			const list = childrenByParent.get(summary.parentId);
+			if (list) list.push(summary);
+			else childrenByParent.set(summary.parentId, [summary]);
+		} else if (summary.workSessionId) {
+			const roots = rootChatsByWorkSession.get(summary.workSessionId);
+			if (roots) roots.push(summary);
+			else rootChatsByWorkSession.set(summary.workSessionId, [summary]);
+		}
+	}
+	return { childrenByParent, rootChatsByWorkSession };
 }
 
 const TILE_PRIORITY: Record<ActivityTileKind, number> = {
@@ -89,8 +112,7 @@ function isWorkingChat(chat: ChatSummary): boolean {
 
 function isAgentPane(pane: Pane, kinds: PaneKinds): boolean {
 	if (pane.kind === "kilo.chat/subagent") return false;
-	if (kinds.layoutKindOf(pane.kind) === "agent") return true;
-	return pane.kind === "kilo.chat/agent" || pane.object?.type === "kilo.core/chat";
+	return kinds.layoutKindOf(pane.kind) === "agent" || pane.kind === "kilo.chat/agent";
 }
 
 function isTerminalPane(pane: Pane): boolean {
@@ -110,17 +132,12 @@ function formatSubagentName(title: string): string {
 function collectSubagents(
 	rootChatId: string,
 	chats: ChatsById,
+	childrenByParent: ReadonlyMap<string, readonly ChatSummary[]>,
 	subagentPanesByChatId: ReadonlyMap<string, string>,
 ): SessionSubagentItem[] {
 	const root = chats[rootChatId];
-	const rootWorking = root !== undefined && isWorkingChat(root);
-	const childrenByParent = new Map<string, ChatSummary[]>();
-	for (const summary of Object.values(chats)) {
-		if (!summary.parentId) continue;
-		const list = childrenByParent.get(summary.parentId);
-		if (list) list.push(summary);
-		else childrenByParent.set(summary.parentId, [summary]);
-	}
+	const rootWorkingSince =
+		root !== undefined && isWorkingChat(root) ? root.activity.workingSince : undefined;
 
 	const descendants: ChatSummary[] = [];
 	const seen = new Set<string>([rootChatId]);
@@ -154,7 +171,11 @@ function collectSubagents(
 			state = "working";
 			statusText = activity.currentAction ?? "Working…";
 			statusTone = "muted";
-		} else if (rootWorking && hasNeverRun(sub)) {
+		} else if (
+			rootWorkingSince !== undefined &&
+			sub.createdAt >= rootWorkingSince &&
+			hasNeverRun(sub)
+		) {
 			// A just-spawned subagent is idle until its first turn starts; it is starting, not done.
 			state = "working";
 			statusText = "Starting…";
@@ -195,6 +216,7 @@ function buildAgentItem({
 	pane,
 	chat,
 	chats,
+	childrenByParent,
 	lastVisitedAt,
 	subagentPanesByChatId,
 	closed = false,
@@ -202,12 +224,15 @@ function buildAgentItem({
 	pane?: Pane | undefined;
 	chat?: ChatSummary | undefined;
 	chats: ChatsById;
+	childrenByParent: ReadonlyMap<string, readonly ChatSummary[]>;
 	lastVisitedAt: number | undefined;
 	subagentPanesByChatId: ReadonlyMap<string, string>;
 	closed?: boolean;
 }): SessionAgentItem {
 	const chatId = chat?.id ?? (pane?.object?.type === "kilo.core/chat" ? pane.object.id : undefined);
-	const subagents = chatId ? collectSubagents(chatId, chats, subagentPanesByChatId) : [];
+	const subagents = chatId
+		? collectSubagents(chatId, chats, childrenByParent, subagentPanesByChatId)
+		: [];
 
 	const activity = chat?.activity;
 	const hasPermission =
@@ -414,7 +439,7 @@ function buildFoldedSummary(
 				medium: true,
 			},
 			{ text: " · ", tone: "muted" },
-			{ text: `${working.length} working`, tone: "success" },
+			{ text: `${working.length} working`, tone: "info" },
 		];
 	}
 
@@ -429,9 +454,7 @@ function buildFoldedSummary(
 	}
 
 	if (working.length > 0) {
-		const segments: FoldedSummarySegment[] = [
-			{ text: `${working.length} working`, tone: "success" },
-		];
+		const segments: FoldedSummarySegment[] = [{ text: `${working.length} working`, tone: "info" }];
 		if (totalSubagents > 0) {
 			segments.push({
 				text: ` · ${totalSubagents} ${totalSubagents === 1 ? "subagent" : "subagents"}`,
@@ -468,10 +491,14 @@ function buildFoldedSummary(
 }
 
 /** The session's root chats (no parent), most recently updated first. */
-function sessionRootChats(session: WorkSession, chats: ChatsById): ChatSummary[] {
+function sessionRootChats(
+	session: WorkSession,
+	chats: ChatsById,
+	rootChatsByWorkSession: ReadonlyMap<string, readonly ChatSummary[]>,
+): ChatSummary[] {
 	const rootIds = new Set(session.chatIds);
-	for (const summary of Object.values(chats)) {
-		if (summary.parentId === null && summary.workSessionId === session.id) rootIds.add(summary.id);
+	for (const summary of rootChatsByWorkSession.get(session.id) ?? []) {
+		rootIds.add(summary.id);
 	}
 	return [...rootIds]
 		.map((id) => chats[id])
@@ -487,15 +514,18 @@ export function buildSessionRowModel({
 	session,
 	workSessionPanes,
 	chats,
+	chatIndex,
 	kinds,
 	lastVisitedAt,
 }: {
 	session: WorkSession;
 	workSessionPanes: WorkSessionPanes | undefined;
 	chats: ChatsById;
+	chatIndex?: SessionRowChatIndex | undefined;
 	kinds: PaneKinds;
 	lastVisitedAt: number | undefined;
 }): SessionRowModel {
+	const resolvedIndex = chatIndex ?? indexChatsForSessionRows(chats);
 	const panes = workSessionPanes?.panes ?? [];
 
 	const subagentPanesByChatId = new Map<string, string>();
@@ -521,16 +551,32 @@ export function buildSessionRowModel({
 		const chatId = pane.object?.type === "kilo.core/chat" ? pane.object.id : undefined;
 		if (chatId) shownChatIds.add(chatId);
 		const chat = chatId ? chats[chatId] : undefined;
-		agents.push(buildAgentItem({ pane, chat, chats, lastVisitedAt, subagentPanesByChatId }));
+		agents.push(
+			buildAgentItem({
+				pane,
+				chat,
+				chats,
+				childrenByParent: resolvedIndex.childrenByParent,
+				lastVisitedAt,
+				subagentPanesByChatId,
+			}),
+		);
 	}
 	// With the session's panes known, its other root chats are closed. Before they are known
 	// (Panes not hydrated for the session yet), its chats stand in for the panes, as open.
 	const panesKnown = workSessionPanes !== undefined;
 	if (panesKnown || agentPanes.length === 0) {
-		for (const chat of sessionRootChats(session, chats)) {
+		for (const chat of sessionRootChats(session, chats, resolvedIndex.rootChatsByWorkSession)) {
 			if (shownChatIds.has(chat.id)) continue;
 			agents.push(
-				buildAgentItem({ chat, chats, lastVisitedAt, subagentPanesByChatId, closed: panesKnown }),
+				buildAgentItem({
+					chat,
+					chats,
+					childrenByParent: resolvedIndex.childrenByParent,
+					lastVisitedAt,
+					subagentPanesByChatId,
+					closed: panesKnown,
+				}),
 			);
 		}
 	}
@@ -579,12 +625,13 @@ export function buildSessionRowModel({
 					]
 				: buildFoldedSummary(liveAgents, tabs, session.title);
 	const hasSubagents = agents.some((agent) => agent.subagents.length > 0);
+	const hasClosedAgents = agents.some((agent) => agent.closed);
 
 	return {
 		agents,
 		tabs,
 		activityTiles,
 		foldedSummary,
-		canUnfold: liveAgents.length > 1 || tabs.length > 0 || hasSubagents || closedAgents.length > 0,
+		canUnfold: liveAgents.length > 1 || tabs.length > 0 || hasSubagents || hasClosedAgents,
 	};
 }

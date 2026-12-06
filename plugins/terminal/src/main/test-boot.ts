@@ -158,11 +158,16 @@ function fakeWorkSessionsMain(initial: Record<string, WorkSessionPanes>, primary
 					},
 					openObject: () => null,
 					activate: () => undefined,
-					update: ({ workSessionId, paneId, title }) => {
+					update: ({ workSessionId, paneId, title, status, metadata }) => {
 						const current = of(workSessionId);
-						const pane = {
-							...current.panes.find((candidate) => candidate.id === paneId)!,
+						const existing = current.panes.find((candidate) => candidate.id === paneId)!;
+						const { status: _oldStatus, ...rest } = existing;
+						const nextStatus = status === undefined ? existing.status : (status ?? undefined);
+						const pane: Pane = {
+							...rest,
 							...(title ? { title } : {}),
+							...(metadata ? { metadata } : {}),
+							...(nextStatus ? { status: nextStatus } : {}),
 						};
 						write(workSessionId, {
 							...current,

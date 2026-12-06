@@ -367,18 +367,24 @@ function applyStatus(chats: ChatRecords, chatId: string, status: ChatStatus, now
 	});
 }
 
-/** One server event applied; the same object back when it changes nothing. */
-export function applyKiloEvent(chats: ChatRecords, event: KiloEvent, now: number): ChatRecords {
+/** Extracts the chat id an event targets, or undefined when the event has none. */
+export function chatIdOfEvent(event: KiloEvent): string | undefined {
 	const properties = event.properties;
-	const chatId =
+	const direct =
 		asString(properties.sessionID) ??
 		asString(asRecord(properties.part)?.sessionID) ??
 		asString(asRecord(properties.info)?.sessionID);
+	if (direct) return direct;
+	return event.type.startsWith("session.") ? asString(asRecord(properties.info)?.id) : undefined;
+}
+
+/** One server event applied; the same object back when it changes nothing. */
+export function applyKiloEvent(chats: ChatRecords, event: KiloEvent, now: number): ChatRecords {
+	const chatId = chatIdOfEvent(event);
 	const next = applyToActivity(chats, event, chatId, now);
-	const remembered = chatId ?? asString(asRecord(properties.info)?.id);
-	if (!event.directory || !remembered || !next[remembered]) return next;
+	if (!event.directory || !chatId || !next[chatId]) return next;
 	const directory = event.directory;
-	return withRecord(next, remembered, (record) =>
+	return withRecord(next, chatId, (record) =>
 		record.directory === directory ? null : { ...record, directory },
 	);
 }

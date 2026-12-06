@@ -140,6 +140,7 @@ import { MoreActionsTrigger } from "./session-row-actions";
 import { SessionRelativeTime } from "./session-row-display";
 import { SessionListHoverCard, type SessionRowHoverPayload } from "./session-row-hover-card";
 import { SessionRow } from "./SessionRow";
+import { indexChatsForSessionRows, type SessionRowChatIndex } from "./session-row-model";
 import { WorkspaceFolderPill } from "./session-row-tiles";
 import { usePrefetchWorkSession } from "./use-prefetch-work-session";
 import { useContributedGroupings } from "./use-contributed-groupings";
@@ -167,10 +168,8 @@ const SESSION_ROW_UNFOLDED_PX = 180;
 const SESSION_ROW_ARCHIVED_PX = 28;
 const SESSION_SHELF_HEADER_PX = 32;
 const SESSION_EMPTY_NOTE_PX = 24;
-// `mt-3` before each section: a step beyond the gap between rows, enough to read as a new group without floating loose.
-const SESSION_SECTION_GAP_PX = 12;
-// Workspace groups need less: their folder-pill headers already mark each group.
-const SESSION_WORKSPACE_GAP_PX = 4;
+// `mt-1` before each section: keeps section headers tight against the preceding row or header.
+const SESSION_SECTION_GAP_PX = 4;
 const DEFAULT_EXPANDED_SECTIONS: Readonly<Record<string, boolean>> = { archived: false };
 const NO_SESSIONS: readonly WorkSession[] = [];
 const NO_WORKSPACES: readonly Workspace[] = [];
@@ -203,6 +202,7 @@ interface SessionListChrome {
 	readonly activities: Readonly<Record<string, SessionActivity>>;
 	readonly visits: LastVisited;
 	readonly chats: ChatsById;
+	readonly chatIndex: SessionRowChatIndex;
 	readonly panesByWorkSession: PanesState["byWorkSession"];
 	readonly kinds: PaneKinds;
 	readonly unfoldedSessionIds: ReadonlySet<string>;
@@ -240,6 +240,7 @@ const SessionListChromeContext = createContext<SessionListChrome>({
 	activities: {},
 	visits: { sessions: {}, originChats: {} },
 	chats: {},
+	chatIndex: { childrenByParent: new Map(), rootChatsByWorkSession: new Map() },
 	panesByWorkSession: NO_PANES,
 	kinds: EMPTY_PANE_KINDS,
 	unfoldedSessionIds: new Set(),
@@ -523,6 +524,7 @@ function SessionListContent() {
 	const panesByWorkSession = useDomainObjectState(Panes, selectPanesByWorkSession) ?? NO_PANES;
 	const windowsHandle = useDomainObject(KernelWindows);
 	const chats = useChats();
+	const chatIndex = indexChatsForSessionRows(chats);
 	const kinds = usePaneKinds();
 	const [unfoldedSessionIds, setUnfoldedSessionIds] = useState<ReadonlySet<string>>(
 		() => new Set(),
@@ -712,6 +714,7 @@ function SessionListContent() {
 		activities,
 		visits,
 		chats,
+		chatIndex,
 		panesByWorkSession,
 		kinds,
 		unfoldedSessionIds,
@@ -1193,7 +1196,7 @@ const shelfHeaderTones: Record<SessionListSection["tone"], ShelfTone> = {
 	},
 	working: {
 		...shelfMutedTone,
-		count: "bg-success-surface text-success min-w-4 justify-center px-1.5",
+		count: "bg-info-surface text-info min-w-4 justify-center px-1.5",
 	},
 	done: shelfMutedTone,
 	archived: shelfMutedTone,
@@ -1291,7 +1294,7 @@ const SessionShelfHeader: FC<{
 
 	return (
 		<div
-			className={cn("flex items-center", spaceBefore && "mt-3")}
+			className={cn("flex items-center", spaceBefore && "mt-1")}
 			data-slot={`session-list-${tone}-header`}
 		>
 			<Button
@@ -1462,11 +1465,7 @@ function SessionListViewport({
 							: unfoldedSessionIds.has(entry.row.id)
 								? SESSION_ROW_UNFOLDED_PX
 								: SESSION_ROW_FOLDED_PX;
-			const gap =
-				entry.kind === "header" && entry.tone === "workspace"
-					? SESSION_WORKSPACE_GAP_PX
-					: SESSION_SECTION_GAP_PX;
-			return baseSize + (entry.spaceBefore ? gap : 0);
+			return baseSize + (entry.spaceBefore ? SESSION_SECTION_GAP_PX : 0);
 		},
 		getItemKey: (index) => entries[index]?.key ?? index,
 		overscan: SESSION_LIST_OVERSCAN,
@@ -1480,32 +1479,40 @@ function SessionListViewport({
 	// Each render's section per row and offset per entry, to glide sessions that change section.
 	const previousLayout = useRef<{
 		readonly scope: string;
+		readonly entries: readonly VirtualSessionListEntry[];
+		readonly measurements: typeof virtualizer.measurementsCache;
 		readonly sections: ReadonlyMap<string, string>;
 		readonly offsets: ReadonlyMap<string, number>;
 	} | null>(null);
 	const contentRef = useRef<HTMLUListElement>(null);
 	useLayoutEffect(() => {
-		const sections = new Map(
-			entries.flatMap((entry) =>
-				entry.kind === "row" ? [[entry.key, entry.sectionKey] as const] : [],
-			),
-		);
-		const offsets = new Map(
-			virtualizer.measurementsCache.map((item) => [String(item.key), item.start] as const),
-		);
 		const previous = previousLayout.current;
-		previousLayout.current = { scope: viewScope, sections, offsets };
+		const measurements = virtualizer.measurementsCache;
+		if (previous && previous.scope === viewScope && previous.entries === entries) {
+			if (previous.measurements !== measurements) {
+				const offsets = new Map<string, number>();
+				for (const item of measurements) offsets.set(String(item.key), item.start);
+				previousLayout.current = { ...previous, measurements, offsets };
+			}
+			return;
+		}
+		const sections = new Map<string, string>();
+		for (const entry of entries) {
+			if (entry.kind === "row") sections.set(entry.key, entry.sectionKey);
+		}
+		const offsets = new Map<string, number>();
+		for (const item of measurements) offsets.set(String(item.key), item.start);
+		previousLayout.current = { scope: viewScope, entries, measurements, sections, offsets };
 		if (!previous) return;
 		if (previous.scope !== viewScope) {
 			playViewChange(contentRef.current);
 			return;
 		}
-		const moved = new Set(
-			[...sections].flatMap(([key, section]) => {
-				const was = previous.sections.get(key);
-				return was !== undefined && was !== section ? [key] : [];
-			}),
-		);
+		const moved = new Set<string>();
+		for (const [key, section] of sections) {
+			const was = previous.sections.get(key);
+			if (was !== undefined && was !== section) moved.add(key);
+		}
 		if (moved.size > 0) playReorder(listRef.current, previous.offsets, offsets, moved);
 	});
 
@@ -1582,6 +1589,7 @@ function SessionRowSlot({
 		activities,
 		visits,
 		chats,
+		chatIndex,
 		panesByWorkSession,
 		kinds,
 		unfoldedSessionIds,
@@ -1603,7 +1611,7 @@ function SessionRowSlot({
 				!session.archived && "py-0.5",
 				// The first session tucks up under its heading so the two read as one group.
 				!session.archived && firstInSection && "pt-0",
-				spaceBefore && "mt-3",
+				spaceBefore && "mt-1",
 			)}
 		>
 			<SessionRow
@@ -1619,6 +1627,7 @@ function SessionRowSlot({
 				activities={activities}
 				visits={visits}
 				chats={chats}
+				chatIndex={chatIndex}
 				workSessionPanes={panesByWorkSession[session.id]}
 				kinds={kinds}
 				shortcutHint={shortcutHints.get(session.id)}

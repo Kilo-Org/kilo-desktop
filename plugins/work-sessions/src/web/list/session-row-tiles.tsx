@@ -139,7 +139,7 @@ export const ActivityTile: FC<{
 							width="26"
 							height="26"
 							rx="8"
-							className="stroke-success/30"
+							className="stroke-info/30"
 							strokeWidth="2"
 						/>
 						<rect
@@ -148,7 +148,7 @@ export const ActivityTile: FC<{
 							width="26"
 							height="26"
 							rx="8"
-							className="stroke-success motion-safe:animate-[session-tile-spin_1.4s_linear_infinite]"
+							className="stroke-info motion-safe:animate-[session-tile-spin_1.4s_linear_infinite]"
 							strokeWidth="2"
 							strokeLinecap="round"
 							strokeDasharray="22.6 67.7"
@@ -162,7 +162,7 @@ export const ActivityTile: FC<{
 					aria-hidden
 					data-tile-kind="terminal-running"
 					className={cn(
-						"border-success/45 bg-muted/60 text-success flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border-[1.25px]",
+						"border-info/45 bg-muted/60 text-info flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border-[1.25px]",
 						cutout,
 						className,
 					)}

@@ -61,6 +61,7 @@ import {
 	tabTileKey,
 	type FoldedSummarySegment,
 	type SessionAgentItem,
+	type SessionRowChatIndex,
 	type SessionSubagentItem,
 	type SessionTabItem,
 } from "./session-row-model";
@@ -71,7 +72,6 @@ import {
 	STACK_OVERFLOW_FLIP_KEY,
 	SwarmFaceAvatar,
 	WorkspaceFolderPill,
-	type ActivityTileKind,
 } from "./session-row-tiles";
 
 const MAX_VISIBLE_TABS = 3;
@@ -92,41 +92,10 @@ const rowHoverLabelFadeClassName =
 const TONE_CLASS: Record<FoldedSummarySegment["tone"], string> = {
 	warning: "text-warning",
 	info: "text-info",
-	success: "text-success",
 	muted: "text-muted-foreground",
 	faint: "text-muted-foreground/70",
 	destructive: "text-destructive",
 };
-
-function fallbackTileForRowState(rowState: SessionRowState): ActivityTileKind | null {
-	switch (rowState) {
-		case "approval":
-			return "permission";
-		case "input":
-			return "question";
-		case "working":
-			return "working";
-		case "done":
-			return "unread";
-		default:
-			return null;
-	}
-}
-
-function fallbackLabelForRowState(rowState: SessionRowState): string {
-	switch (rowState) {
-		case "approval":
-			return "Needs permission";
-		case "input":
-			return "Asked a question";
-		case "working":
-			return "Working…";
-		case "done":
-			return "Finished";
-		default:
-			return "";
-	}
-}
 
 export interface SessionRowProps {
 	readonly session: WorkSession;
@@ -141,6 +110,7 @@ export interface SessionRowProps {
 	readonly activities: Readonly<Record<string, SessionActivity>>;
 	readonly visits: LastVisited;
 	readonly chats: ChatsById;
+	readonly chatIndex?: SessionRowChatIndex | undefined;
 	readonly workSessionPanes: WorkSessionPanes | undefined;
 	readonly kinds: PaneKinds;
 	readonly shortcutHint: string | undefined;
@@ -176,6 +146,7 @@ export const SessionRow: FC<SessionRowProps> = ({
 	activities,
 	visits,
 	chats,
+	chatIndex,
 	workSessionPanes,
 	kinds,
 	shortcutHint,
@@ -251,6 +222,7 @@ export const SessionRow: FC<SessionRowProps> = ({
 				session,
 				workSessionPanes,
 				chats,
+				chatIndex,
 				kinds,
 				lastVisitedAt,
 			});
@@ -404,11 +376,6 @@ export const SessionRow: FC<SessionRowProps> = ({
 		model.agents.length > 0 &&
 		model.agents.every((agent) => agent.state === "idle");
 
-	const hasActivityContent = Boolean(
-		model && (model.activityTiles.length > 0 || model.foldedSummary.length > 0),
-	);
-	const fallbackTile = model && !hasActivityContent ? fallbackTileForRowState(rowState) : null;
-	const hasFoldedActivityStrip = Boolean(model && (hasActivityContent || fallbackTile !== null));
 	const effectiveUnfolded = Boolean(isUnfolded && model?.canUnfold);
 	const activePaneId = isActive ? (workSessionPanes?.activePaneId ?? null) : null;
 
@@ -599,15 +566,15 @@ export const SessionRow: FC<SessionRowProps> = ({
 						</div>
 
 						{/* Line 3 (Folded): Activity Tile(s) + Summary + Unfold Chevron */}
-						{!effectiveUnfolded && hasFoldedActivityStrip ? (
+						{!effectiveUnfolded && model ? (
 							<button
 								type="button"
-								data-qa-id={model?.canUnfold ? "session-list-item-unfold" : undefined}
-								aria-expanded={model?.canUnfold ? false : undefined}
+								data-qa-id={model.canUnfold ? "session-list-item-unfold" : undefined}
+								aria-expanded={model.canUnfold ? false : undefined}
 								onClick={(event) => {
 									event.stopPropagation();
-									if (model?.canUnfold) toggleUnfoldAnimated(event.currentTarget);
-									else onOpen(session.id);
+									if (model.canUnfold) toggleUnfoldAnimated(event.currentTarget);
+									else handleHeaderClick(event);
 								}}
 								className="focus-visible:ring-sidebar-ring group/fold flex min-w-0 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2"
 							>
@@ -620,40 +587,24 @@ export const SessionRow: FC<SessionRowProps> = ({
 									data-status={rowState ?? undefined}
 									className="flex shrink-0 items-center"
 								>
-									{model && model.activityTiles.length > 0 ? (
+									{model.activityTiles.length > 0 ? (
 										<ActivityTileStack tiles={model.activityTiles} />
-									) : fallbackTile ? (
-										<ActivityTile kind={fallbackTile} />
 									) : (
 										// No tile (an empty session): the slot keeps the summary on the row's text edge.
 										<span aria-hidden className="size-4.5" />
 									)}
 								</span>
 								<span className="min-w-0 flex-1 truncate text-xs leading-4" {...reveal(1)}>
-									{model && model.foldedSummary.length > 0 ? (
-										model.foldedSummary.map((segment, index) => (
-											<span
-												key={`${segment.tone}-${index}`}
-												className={cn(TONE_CLASS[segment.tone], segment.medium && "font-medium")}
-											>
-												{segment.text}
-											</span>
-										))
-									) : fallbackTile ? (
+									{model.foldedSummary.map((segment, index) => (
 										<span
-											className={
-												rowState === "approval"
-													? "text-warning"
-													: rowState === "input"
-														? "text-info"
-														: "text-muted-foreground"
-											}
+											key={`${segment.tone}-${index}`}
+											className={cn(TONE_CLASS[segment.tone], segment.medium && "font-medium")}
 										>
-											{fallbackLabelForRowState(rowState)}
+											{segment.text}
 										</span>
-									) : null}
+									))}
 								</span>
-								{model?.canUnfold ? (
+								{model.canUnfold ? (
 									<ChevronRightIcon
 										aria-hidden
 										className="text-muted-foreground/70 group-hover/fold:text-foreground size-3 shrink-0 transition-colors"
@@ -858,14 +809,15 @@ const UnfoldedSessionBody: FC<{
 
 function buildSubagentRollupParts(subagents: readonly SessionSubagentItem[]): {
 	readonly text: string;
-	readonly tone: "warning" | "info" | "muted";
+	readonly tone: "warning" | "info" | "muted" | "destructive";
 }[] {
 	const permissions = subagents.filter((sub) => sub.state === "permission").length;
 	const questions = subagents.filter((sub) => sub.state === "question").length;
 	const working = subagents.filter((sub) => sub.state === "working").length;
+	const errors = subagents.filter((sub) => sub.state === "error").length;
 	const done = subagents.filter((sub) => sub.state === "done").length;
 
-	const parts: { text: string; tone: "warning" | "info" | "muted" }[] = [];
+	const parts: { text: string; tone: "warning" | "info" | "muted" | "destructive" }[] = [];
 	if (permissions > 0) {
 		parts.push({
 			text: permissions === 1 ? "1 needs permission" : `${permissions} need permission`,
@@ -880,6 +832,9 @@ function buildSubagentRollupParts(subagents: readonly SessionSubagentItem[]): {
 	}
 	if (working > 0) {
 		parts.push({ text: `${working} working`, tone: "muted" });
+	}
+	if (errors > 0) {
+		parts.push({ text: `${errors} failed`, tone: "destructive" });
 	}
 	if (done > 0) {
 		parts.push({ text: `${done} done`, tone: "muted" });
@@ -1118,7 +1073,7 @@ const UnfoldedTabRow: FC<{
 					className={cn(
 						"flex size-4.5 shrink-0 items-center justify-center rounded-[5px]",
 						isRunning
-							? "border-success/45 bg-muted/60 text-success border-[1.25px]"
+							? "border-info/45 bg-muted/60 text-info border-[1.25px]"
 							: "bg-muted/60 text-muted-foreground",
 					)}
 					{...reveal(revealIndex)}

@@ -12,6 +12,7 @@ export { UNSCOPED_WORKSPACE_FOCUS };
 
 /** Versioned key — bump the suffix if the stored shape changes. */
 export const SESSION_LIST_VIEW_STORAGE_KEY = "kilo-ui.session-list-view:v2";
+const LEGACY_SESSION_LIST_VIEW_STORAGE_KEY = "kilo-ui.session-list-view:v1";
 
 export const SESSION_LIST_GROUPINGS = ["lifecycle", "workspace", "updated"] as const;
 export const SESSION_LIST_ORDERINGS = ["recency", "title"] as const;
@@ -226,8 +227,12 @@ export function readSessionListView(
 	if (!storage) return DEFAULT_SESSION_LIST_VIEW;
 	try {
 		const raw = storage.getItem(SESSION_LIST_VIEW_STORAGE_KEY);
-		if (!raw) return DEFAULT_SESSION_LIST_VIEW;
-		return parseSessionListView(JSON.parse(raw));
+		if (raw) return parseSessionListView(JSON.parse(raw));
+		const legacyRaw = storage.getItem(LEGACY_SESSION_LIST_VIEW_STORAGE_KEY);
+		if (!legacyRaw) return DEFAULT_SESSION_LIST_VIEW;
+		const parsed = parseSessionListView(JSON.parse(legacyRaw));
+		// v2 introduced the workspace + updated default show fields; keep all other v1 preferences.
+		return { ...parsed, show: [...DEFAULT_SESSION_LIST_VIEW.show] };
 	} catch {
 		return DEFAULT_SESSION_LIST_VIEW;
 	}

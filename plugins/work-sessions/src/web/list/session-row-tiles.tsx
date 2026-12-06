@@ -221,13 +221,18 @@ export const ActivityTile: FC<{
  * with a `+N` overflow tile when a session has 4+ agents.
  */
 export const ActivityTileStack: FC<{
-	tiles: readonly { readonly key: string; readonly kind: ActivityTileKind }[];
+	tiles: readonly {
+		readonly key: string;
+		readonly kind: ActivityTileKind;
+		/** A closed chat's tile: dimmed, so it doesn't read as live work. */
+		readonly closed?: boolean | undefined;
+	}[];
 }> = ({ tiles }) => {
 	if (tiles.length === 0) return null;
 	if (tiles.length === 1) {
 		const only = tiles[0]!;
 		return (
-			<span data-flip-key={only.key} className="flex shrink-0">
+			<span data-flip-key={only.key} className={cn("flex shrink-0", only.closed && "opacity-50")}>
 				<ActivityTile kind={only.kind} />
 			</span>
 		);
@@ -247,7 +252,11 @@ export const ActivityTileStack: FC<{
 						TILE_OFFSET[index],
 					)}
 				>
-					<ActivityTile kind={tile.kind} stacked />
+					<ActivityTile
+						kind={tile.kind}
+						stacked
+						className={tile.closed ? "opacity-50" : undefined}
+					/>
 				</span>
 			))}
 			{hidden.length > 0 ? (

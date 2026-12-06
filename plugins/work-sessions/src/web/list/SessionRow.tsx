@@ -6,15 +6,21 @@ import type { DomainObjectHandle } from "@kilo-desktop/kernel";
 import {
 	RenderContribution,
 	dragSourceProps,
+	useDomainObject,
 	useExtensions,
 	useKernel,
 } from "@kilo-desktop/kernel/web";
 import { DropdownMenuContent } from "@kilo-desktop/ui/components/dropdown-menu";
+import type { HoverCardHandle } from "@kilo-desktop/ui/components/hover-card";
 import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 import { workspaceGlyphColor } from "@kilo-desktop/ui/components/workspace-picker";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
+import { ref } from "@kilo-desktop/kernel";
+import { Chat } from "@kilo-desktop/plugin-core/contracts";
+
 import {
+	Panes,
 	WorkSessionDecoration,
 	WorkSessionObjectType,
 	type WorkSessions,
@@ -47,7 +53,7 @@ import {
 	SessionWorkingDuration,
 } from "./session-row-display";
 import { captureFlip, playFlip, type FlipSnapshot } from "./session-row-flip";
-import { SessionRowHoverCard } from "./session-row-hover-card";
+import { SessionRowHoverCardTrigger, type SessionRowHoverPayload } from "./session-row-hover-card";
 import { useSessionActions } from "./session-renderers";
 import {
 	agentTileKey,
@@ -146,6 +152,7 @@ export interface SessionRowProps {
 	readonly onSelectRow: (id: string, range: boolean) => void;
 	readonly onClearSelection: () => void;
 	readonly onDeleteSelection: () => void;
+	readonly hoverCardHandle: HoverCardHandle<SessionRowHoverPayload>;
 	readonly renderBulkMenuItems: (props: { onDelete: () => void; onDone: () => void }) => ReactNode;
 }
 
@@ -180,6 +187,7 @@ export const SessionRow: FC<SessionRowProps> = ({
 	onSelectRow,
 	onClearSelection,
 	onDeleteSelection,
+	hoverCardHandle,
 	renderBulkMenuItems,
 }) => {
 	const isSelected = selectedIds.has(session.id);
@@ -187,6 +195,7 @@ export const SessionRow: FC<SessionRowProps> = ({
 	// Fixed when the menu opens, so acting on the selection doesn't swap its items while it closes.
 	const [bulkMenu, setBulkMenu] = useState(false);
 	const [tabsExpanded, setTabsExpanded] = useState(false);
+	const rowRef = useRef<HTMLDivElement>(null);
 	// Tile positions captured just before a fold/unfold, played on the commit that applies it
 	// (the toggle's state update is the next commit of this row).
 	const pendingFlip = useRef<FlipSnapshot | null>(null);
@@ -286,6 +295,7 @@ export const SessionRow: FC<SessionRowProps> = ({
 				}}
 			>
 				<ContextMenu.Trigger
+					ref={rowRef}
 					data-qa-id="session-list-archived-item"
 					data-session-id={session.id}
 					data-active={isActive || undefined}
@@ -313,12 +323,16 @@ export const SessionRow: FC<SessionRowProps> = ({
 							/>
 						</div>
 					) : (
-						<SessionRowHoverCard
-							session={session}
-							title={session.title}
-							activity={activity}
-							locationLabel={locationLabel}
-							workspaceColor={workspaceColor}
+						<SessionRowHoverCardTrigger
+							handle={hoverCardHandle}
+							payload={{
+								session,
+								title: session.title,
+								activity,
+								locationLabel,
+								workspaceColor,
+								anchor: rowRef,
+							}}
 							trigger={
 								<button
 									ref={triggerRef}
@@ -513,6 +527,7 @@ export const SessionRow: FC<SessionRowProps> = ({
 			}}
 		>
 			<ContextMenu.Trigger
+				ref={rowRef}
 				data-qa-id="session-list-item"
 				data-session-id={session.id}
 				data-active={isActive || undefined}
@@ -551,12 +566,16 @@ export const SessionRow: FC<SessionRowProps> = ({
 							{effectiveUnfolded ? (
 								headerTrigger
 							) : (
-								<SessionRowHoverCard
-									session={session}
-									title={session.title}
-									activity={activity}
-									locationLabel={locationLabel}
-									workspaceColor={workspaceColor}
+								<SessionRowHoverCardTrigger
+									handle={hoverCardHandle}
+									payload={{
+										session,
+										title: session.title,
+										activity,
+										locationLabel,
+										workspaceColor,
+										anchor: rowRef,
+									}}
 									trigger={headerTrigger}
 								/>
 							)}
@@ -605,7 +624,10 @@ export const SessionRow: FC<SessionRowProps> = ({
 										<ActivityTileStack tiles={model.activityTiles} />
 									) : fallbackTile ? (
 										<ActivityTile kind={fallbackTile} />
-									) : null}
+									) : (
+										// No tile (an empty session): the slot keeps the summary on the row's text edge.
+										<span aria-hidden className="size-4.5" />
+									)}
 								</span>
 								<span className="min-w-0 flex-1 truncate text-xs leading-4" {...reveal(1)}>
 									{model && model.foldedSummary.length > 0 ? (
@@ -687,12 +709,23 @@ const UnfoldedSessionBody: FC<{
 	onOpenSession,
 	onOpenPane,
 }) => {
+	const openAgents = model.agents.filter((agent) => !agent.closed);
+	const closedAgents = model.agents.filter((agent) => agent.closed);
 	const showTabsDivider = model.agents.length > 0 && model.tabs.length > 0;
 	const visibleTabs = tabsExpanded ? model.tabs : model.tabs.slice(0, MAX_VISIBLE_TABS);
 	const hiddenTabCount = model.tabs.length - visibleTabs.length;
 	const hiddenTileKeys = hiddenStackKeys(model.activityTiles);
 	const tabsRevealIndex = model.agents.length + 1;
 	const kernel = useKernel();
+	const panes = useDomainObject(Panes);
+	// A closed chat reopens through its opener (kilo.chat's agent pane for chats).
+	const reopenChat = (chatId: string | undefined) => {
+		onOpenSession();
+		if (!chatId || !panes) return;
+		void panes.methods
+			.openObject({ workSessionId: session.id, ref: ref(Chat, chatId) })
+			.catch(() => undefined);
+	};
 	// A subagent without a pane yet: kilo.chat owns the subagent pane's shape, so it opens one.
 	const openSubagent = (subagent: SessionSubagentItem) => {
 		if (subagent.paneId) {
@@ -741,7 +774,7 @@ const UnfoldedSessionBody: FC<{
 
 			{model.agents.length > 0 ? (
 				<div className="flex min-w-0 flex-col gap-0.5 pt-0.5">
-					{model.agents.map((agent, index) => (
+					{openAgents.map((agent, index) => (
 						<UnfoldedAgentRow
 							key={agent.id}
 							agent={agent}
@@ -749,6 +782,19 @@ const UnfoldedSessionBody: FC<{
 							revealIndex={index + 1}
 							isActivePane={agent.paneId !== undefined && agent.paneId === activePaneId}
 							onOpenSession={onOpenSession}
+							onOpenPane={onOpenPane}
+							onOpenSubagent={openSubagent}
+						/>
+					))}
+					{/* Closed chats follow the open ones in the same list, dimmed, and reopen on click. */}
+					{closedAgents.map((agent, index) => (
+						<UnfoldedAgentRow
+							key={agent.id}
+							agent={agent}
+							hiddenInStack={hiddenTileKeys.has(agentTileKey(agent))}
+							revealIndex={openAgents.length + index + 1}
+							isActivePane={false}
+							onOpenSession={() => reopenChat(agent.chatId)}
 							onOpenPane={onOpenPane}
 							onOpenSubagent={openSubagent}
 						/>
@@ -901,7 +947,11 @@ const UnfoldedAgentRow: FC<{
 					data-flip-from={hiddenInStack ? STACK_OVERFLOW_FLIP_KEY : undefined}
 					className={cn("flex shrink-0", hasSubtitle && "mt-0.5")}
 				>
-					<ActivityTile kind={agent.tileKind} activeSurface={isActivePane} />
+					<ActivityTile
+						kind={agent.tileKind}
+						activeSurface={isActivePane}
+						className={agent.closed && agent.state === "idle" ? "opacity-50" : undefined}
+					/>
 				</span>
 				<span className="flex min-w-0 flex-1 flex-col gap-0.5" {...reveal(revealIndex)}>
 					<span className="flex min-w-0 items-center justify-between gap-2">
@@ -909,18 +959,22 @@ const UnfoldedAgentRow: FC<{
 							className={cn(
 								"min-w-0 flex-1 truncate text-xs leading-4",
 								isActivePane ? "font-semibold" : "font-medium",
-								isActivePane ||
-									agent.state === "permission" ||
-									agent.state === "question" ||
-									agent.state === "working"
-									? "text-foreground"
-									: "text-muted-foreground",
+								agent.closed && agent.state === "idle"
+									? "text-muted-foreground/70"
+									: isActivePane ||
+										  agent.state === "permission" ||
+										  agent.state === "question" ||
+										  agent.state === "working"
+										? "text-foreground"
+										: "text-muted-foreground",
 							)}
 						>
 							{agent.title}
 						</span>
 						<span className="text-muted-foreground/70 flex shrink-0 items-center gap-0.75 text-xs leading-4 tabular-nums">
-							{agent.isDone ? <CheckIcon aria-hidden className="size-2.5 shrink-0" /> : null}
+							{agent.isDone && !agent.closed ? (
+								<CheckIcon aria-hidden className="size-2.5 shrink-0" />
+							) : null}
 							{agent.state === "working" && agent.workingSince !== undefined ? (
 								<SessionWorkingDuration workingSince={agent.workingSince} />
 							) : agent.updatedAt !== undefined ? (

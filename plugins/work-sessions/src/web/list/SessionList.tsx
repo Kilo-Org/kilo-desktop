@@ -35,6 +35,11 @@ import {
 	useExtensions,
 } from "@kilo-desktop/kernel/web";
 import { Button } from "@kilo-desktop/ui/components/button";
+import {
+	createHoverCardHandle,
+	type HoverCardActions,
+	type HoverCardHandle,
+} from "@kilo-desktop/ui/components/hover-card";
 import { Kbd } from "@kilo-desktop/ui/components/kbd";
 import {
 	Command,
@@ -133,6 +138,7 @@ import {
 import { SessionListViewMenu } from "./session-list-view-menu";
 import { MoreActionsTrigger } from "./session-row-actions";
 import { SessionRelativeTime } from "./session-row-display";
+import { SessionListHoverCard, type SessionRowHoverPayload } from "./session-row-hover-card";
 import { SessionRow } from "./SessionRow";
 import { WorkspaceFolderPill } from "./session-row-tiles";
 import { usePrefetchWorkSession } from "./use-prefetch-work-session";
@@ -209,7 +215,10 @@ interface SessionListChrome {
 	readonly clearSelection: () => void;
 	/** Opens the delete confirm for the selection. */
 	readonly deleteSelection: () => void;
+	readonly hoverCardHandle: HoverCardHandle<SessionRowHoverPayload>;
 }
+
+const DEFAULT_HOVER_CARD_HANDLE = createHoverCardHandle<SessionRowHoverPayload>();
 
 const EMPTY_PANE_KINDS: PaneKinds = {
 	byKey: new Map(),
@@ -240,6 +249,7 @@ const SessionListChromeContext = createContext<SessionListChrome>({
 	selectRow: () => undefined,
 	clearSelection: () => undefined,
 	deleteSelection: () => undefined,
+	hoverCardHandle: DEFAULT_HOVER_CARD_HANDLE,
 });
 
 type VirtualSessionListEntry =
@@ -543,7 +553,10 @@ function SessionListContent() {
 		open(workSessionId);
 		void panesHandle?.methods.activate({ workSessionId, paneId });
 	};
+	const [hoverCardHandle] = useState(() => createHoverCardHandle<SessionRowHoverPayload>());
+	const hoverCardActionsRef = useRef<HoverCardActions>(null);
 	const toggleUnfold = (sessionId: string) => {
+		hoverCardActionsRef.current?.close();
 		setUnfoldedSessionIds((current) => {
 			const next = new Set(current);
 			if (next.has(sessionId)) next.delete(sessionId);
@@ -708,6 +721,7 @@ function SessionListContent() {
 		selectRow,
 		clearSelection,
 		deleteSelection,
+		hoverCardHandle,
 	};
 
 	return (
@@ -815,6 +829,7 @@ function SessionListContent() {
 							}
 							onKeyDown={onListKeyDown}
 							onClick={onListClick}
+							onScroll={() => hoverCardActionsRef.current?.close()}
 						>
 							{emptyLabel && sections.length === 0 ? (
 								<div
@@ -825,6 +840,7 @@ function SessionListContent() {
 								</div>
 							) : null}
 						</SessionListViewport>
+						<SessionListHoverCard handle={hoverCardHandle} actionsRef={hoverCardActionsRef} />
 						{selectedIds.size > 0 ? (
 							<div
 								data-qa-id="session-list-selection-hint"
@@ -1412,6 +1428,7 @@ function SessionListViewport({
 	renderEntry,
 	onKeyDown,
 	onClick,
+	onScroll,
 	children,
 }: {
 	readonly handleRef: Ref<SessionListViewportHandle>;
@@ -1423,6 +1440,7 @@ function SessionListViewport({
 	readonly renderEntry: (entry: VirtualSessionListEntry) => ReactNode;
 	readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
 	readonly onClick: (event: MouseEvent<HTMLDivElement>) => void;
+	readonly onScroll: () => void;
 	readonly children: ReactNode;
 }) {
 	"use no memo"; // useVirtualizer returns a mutable instance the compiler cannot memoize around.
@@ -1499,6 +1517,7 @@ function SessionListViewport({
 			data-qa-id="session-list-inbox"
 			onKeyDown={onKeyDown}
 			onClick={onClick}
+			onScroll={onScroll}
 			className="scroll-fade no-scrollbar relative min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
 		>
 			{entries.length > 0 ? (
@@ -1572,6 +1591,7 @@ function SessionRowSlot({
 		selectRow,
 		clearSelection,
 		deleteSelection,
+		hoverCardHandle,
 	} = use(SessionListChromeContext);
 
 	if (!session) return null;
@@ -1610,6 +1630,7 @@ function SessionRowSlot({
 				onSelectRow={selectRow}
 				onClearSelection={clearSelection}
 				onDeleteSelection={deleteSelection}
+				hoverCardHandle={hoverCardHandle}
 				renderBulkMenuItems={({ onDelete, onDone }) => (
 					<BulkMenuItems onDelete={onDelete} onDone={onDone} />
 				)}

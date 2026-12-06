@@ -278,6 +278,107 @@ describe("buildSessionRowModel", () => {
 		]);
 	});
 
+	it("calls a session with no chats and no panes empty, with nothing to unfold", () => {
+		const model = buildSessionRowModel({
+			session: session({ chatIds: [] }),
+			workSessionPanes: sessionPanes([], null),
+			chats: {},
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 0,
+		});
+
+		expect(model.agents).toEqual([]);
+		expect(model.activityTiles).toEqual([]);
+		expect(model.foldedSummary).toEqual([{ text: "Empty session", tone: "faint" }]);
+		expect(model.canUnfold).toBe(false);
+	});
+
+	it("marks a session's chats closed when its panes are known and none shows them", () => {
+		const chats = {
+			c1: chat("c1", { title: "First", updatedAt: 3_000 }),
+			c2: chat("c2", { title: "Second", updatedAt: 2_000 }),
+		};
+
+		const model = buildSessionRowModel({
+			session: session({ chatIds: ["c1", "c2"] }),
+			workSessionPanes: sessionPanes([], null),
+			chats,
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 0,
+		});
+
+		expect(model.agents.map((agent) => [agent.chatId, agent.closed])).toEqual([
+			["c1", true],
+			["c2", true],
+		]);
+		expect(model.activityTiles.map((tile) => tile.closed)).toEqual([true, true]);
+		expect(model.foldedSummary).toEqual([{ text: "2 agents · none open", tone: "faint" }]);
+		expect(model.canUnfold).toBe(true);
+	});
+
+	it("lists closed chats after the open agents, leaving them out of the folded tiles and summary", () => {
+		const chats = {
+			c1: chat("c1", { title: "Open one", updatedAt: 2_000 }),
+			c2: chat("c2", { title: "Closed one", updatedAt: 3_000 }),
+		};
+
+		const model = buildSessionRowModel({
+			session: session({ chatIds: ["c1", "c2"] }),
+			workSessionPanes: sessionPanes(
+				[pane("p1", "kilo.chat/agent", { object: { type: "kilo.core/chat", id: "c1" } })],
+				"p1",
+			),
+			chats,
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 0,
+		});
+
+		expect(model.agents.map((agent) => [agent.chatId, agent.closed])).toEqual([
+			["c1", false],
+			["c2", true],
+		]);
+		expect(model.activityTiles.map((tile) => tile.key)).toEqual(["agent:p1"]);
+		expect(model.foldedSummary).toEqual([{ text: "Open one", tone: "faint" }]);
+		expect(model.canUnfold).toBe(true);
+	});
+
+	it("keeps a closed chat that needs attention in the folded tiles", () => {
+		const chats = {
+			c1: chat("c1", {
+				activity: {
+					status: "idle",
+					pendingPermissionIds: ["p1"],
+					pendingQuestionIds: [],
+				},
+			}),
+		};
+
+		const model = buildSessionRowModel({
+			session: session({ chatIds: ["c1"] }),
+			workSessionPanes: sessionPanes([], null),
+			chats,
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 0,
+		});
+
+		expect(model.activityTiles.map((tile) => [tile.kind, tile.closed])).toEqual([
+			["permission", false],
+		]);
+		expect(model.foldedSummary[0]?.tone).toBe("warning");
+	});
+
+	it("does not call chats closed before the session's panes are known", () => {
+		const model = buildSessionRowModel({
+			session: session({ chatIds: ["c1"] }),
+			workSessionPanes: undefined,
+			chats: { c1: chat("c1") },
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 0,
+		});
+
+		expect(model.agents.map((agent) => agent.closed)).toEqual([false]);
+	});
+
 	it("keeps subagents in spawn order while their states change", () => {
 		const idle = { status: "idle" as const, pendingPermissionIds: [], pendingQuestionIds: [] };
 		const chats = {

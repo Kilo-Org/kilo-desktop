@@ -30,6 +30,7 @@ import {
 import { renderShell, type GuestPlugin } from "@kilo-desktop/plugin-shell/testing";
 
 import manifest from "../../plugin.json";
+import { openerFor } from "../contracts/model/openers";
 import {
 	DEFAULT_WORK_SESSION_TITLE,
 	EMPTY_WORK_SESSION_PANES,
@@ -297,7 +298,22 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 			initialState: { byWorkSession: { ...(initial.panes ?? {}) } },
 			methods: {
 				open: (input) => open(input),
-				openObject: () => null,
+				// As the real one: the matching opener's kind, reusing the pane already showing the object.
+				openObject: ({ workSessionId, ref, activate }) => {
+					const kind = openerFor(sdk, ref);
+					if (!kind) return null;
+					const showing = of(workSessionId).panes.find(
+						(pane) =>
+							pane.kind === kind && pane.object?.type === ref.type && pane.object.id === ref.id,
+					);
+					return open({
+						workSessionId,
+						kind,
+						object: ref,
+						...(showing ? { paneId: showing.id } : {}),
+						...(activate !== undefined ? { activate } : {}),
+					});
+				},
 				activate: ({ workSessionId, paneId }) => {
 					calls.activatePane(paneId);
 					write(workSessionId, { ...of(workSessionId), activePaneId: paneId });

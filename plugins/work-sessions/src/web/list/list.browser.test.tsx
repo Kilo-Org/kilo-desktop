@@ -579,6 +579,57 @@ describe("view options", () => {
 		await expect.element(details.getByText("fix-login", { exact: true })).toBeVisible();
 		await expect.element(details.getByText("App")).toBeVisible();
 	});
+
+	it("anchors the shared hover card to the row card, follows between rows, and closes on scroll", async () => {
+		await page.viewport(1280, 720);
+		await renderWorkSessions({
+			workSessions: [
+				workSession("a", {
+					title: "First session",
+					workspaceId: "w-app",
+					updatedAt: NOW - 1_000,
+				}),
+				workSession("b", {
+					title: "Second session",
+					workspaceId: "w-app",
+					updatedAt: NOW - 2_000,
+				}),
+			],
+			workspaces: [workspace("w-app", "App")],
+		});
+
+		const firstRow = row("First session");
+		await firstRow.getByTestId("session-list-item-trigger").hover();
+
+		const details = page.getByTestId("session-list-item-details");
+		await expect.element(details.getByText("First session")).toBeVisible();
+
+		await expect
+			.poll(() => {
+				const cardRect = firstRow.element().getBoundingClientRect();
+				const popupRect = details.element().getBoundingClientRect();
+				return {
+					topDelta: Math.abs(popupRect.top - cardRect.top),
+					gap: Math.round(popupRect.left - cardRect.right),
+				};
+			})
+			.toEqual({ topDelta: 0, gap: 6 });
+
+		const secondRow = row("Second session");
+		await secondRow.getByTestId("session-list-item-trigger").hover();
+		await expect.element(details.getByText("Second session")).toBeVisible();
+		await expect
+			.poll(() => {
+				const cardRect = secondRow.element().getBoundingClientRect();
+				const popupRect = details.element().getBoundingClientRect();
+				return Math.abs(popupRect.top - cardRect.top);
+			})
+			.toBeLessThanOrEqual(1);
+
+		const inbox = list().getByTestId("session-list-inbox").element();
+		inbox.dispatchEvent(new Event("scroll"));
+		await expect.element(details).not.toBeInTheDocument();
+	});
 });
 
 describe("contributions", () => {
@@ -842,6 +893,55 @@ describe("section motion", () => {
 });
 
 describe("unfolded session rows", () => {
+	it("lists a session's closed chats and reopens one in its pane", async () => {
+		const agents = paneKindPlugin(
+			"test.agents",
+			[{ id: "agent", component: () => <div>Agent</div> }],
+			{
+				extensions: {
+					"kilo.work-sessions/opener": [
+						{ id: "chat", match: { type: "kilo.core/chat" }, pane: "test.agents/agent" },
+					],
+				},
+			},
+		);
+		const { host } = await renderWorkSessions({
+			workSessions: [workSession("s1", { title: "Closed everything", chatIds: ["c1"] })],
+			chats: [chat("c1", { status: "idle" }, { title: "Draft the RFC", workSessionId: "s1" })],
+			guests: [agents],
+		});
+		const panes = host.main.kernelSdk.domainObjects.get(Panes)!;
+		const opened = await panes.methods.open({
+			workSessionId: "s1",
+			kind: "test.agents/agent",
+			object: { type: "kilo.core/chat", id: "c1" },
+		});
+		await panes.methods.close({ workSessionId: "s1", paneId: opened.id });
+
+		const item = row("Closed everything");
+		await expect.element(item.getByText("1 agent · none open")).toBeVisible();
+		await item.getByTestId("session-list-item-unfold").click();
+		await item.getByTestId("session-list-agent-row").getByText("Draft the RFC").click();
+
+		await vi.waitFor(() =>
+			expect(panes.getState().byWorkSession.s1?.panes.map((shown) => shown.object?.id)).toEqual([
+				"c1",
+			]),
+		);
+	});
+
+	it("shows an empty session as empty, without unfolding", async () => {
+		const { host } = await renderWorkSessions({
+			workSessions: [workSession("s1", { title: "Nothing here" })],
+		});
+		const panes = host.main.kernelSdk.domainObjects.get(Panes)!;
+		await panes.methods.setLayout({ workSessionId: "s1", layout: "{}", activePaneId: null });
+
+		const item = row("Nothing here");
+		await expect.element(item.getByText("Empty session")).toBeVisible();
+		await expect.element(item.getByTestId("session-list-item-unfold")).not.toBeInTheDocument();
+	});
+
 	it("unfolds to show open agents, nested subagents, and capped tabs with overflow", async () => {
 		const panesPlugin = paneKindPlugin("test.panes", [
 			{ id: "agent" },
@@ -937,7 +1037,9 @@ describe("unfolded session rows", () => {
 
 		// Unfold s1: shows both agents, auto-expanded subagent asking a question, and 3 capped tabs + 1 more tab
 		await row("Migrate invoices to v2").getByTestId("session-list-item-unfold").click();
-		await expect.element(row("Migrate invoices to v2").getByText("Show less")).toBeVisible();
+		await expect
+			.element(row("Migrate invoices to v2").getByTestId("session-list-item-fold"))
+			.toBeVisible();
 		// The folded stack's tiles slide into the agent rows.
 		const agentTile = row("Migrate invoices to v2")
 			.element()

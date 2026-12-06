@@ -390,15 +390,6 @@
 			],
 			"kernel/service": [
 				{
-					"id": "file-watcher",
-					"title": "Workspace file watcher",
-					"kind": "daemon",
-					"startOn": "window-shown",
-					"restart": {
-						"policy": "never"
-					}
-				},
-				{
 					"id": "session-cleanup",
 					"title": "Automatic session archiving",
 					"kind": "daemon",

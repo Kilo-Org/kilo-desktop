@@ -323,7 +323,8 @@ main process                                                  renderer
   - **Unregister is automatic (no `unregister()` hook).** Everything registered
     via `sdk` is withdrawn when a plugin stops or fails to register; use
     `sdk.onDispose` / `ctx.onDispose` strictly for local, synchronous
-    listener/timer cleanup next to the code that set it up. Graceful async
+    listener/timer cleanup next to the code that set it up (enforced at
+    compile time by rejecting Promise-returning disposers). Graceful async
     teardown belongs in `stop()`.
 - **Supervised services (`kernel/service`).** Child processes that need crash
   recovery with backoff, `first-use` lazy spawning (`startOn: "activation" |
@@ -600,7 +601,7 @@ open, delete what it settles.
 | Files explorer menu                                             | Acts on the right-clicked row only (the `resource-action` target already takes a list, for a selection later). Not yet: Cut/Copy/Paste, New File/Folder, drag-and-drop moves, undo of a rename or trash.                                                                                                                                                                                                                  |
 | More `resource-action` surfaces and contributors                | Markdown file links in chat and preview now render resource actions; git's Changes pane could too, and git could contribute stage/discard (the `changes-file-action` row).                                                                                                                                                                                                                                                |
 | Renaming a file with unsaved edits                              | Settled (VS Code's behaviour): the work session's mounted Files panes, in every window, carry their drafts to the new path, and a trash warns about unsaved edits wherever they are shown and closes the panes. Windows share their panes' dirty and saving state, and announce renames, through `kilo.files/open-files` in main. Not yet: undo history across a rename.                                                  |
-| Plugin lifecycle refactor follow-ups                            | Migrate in-process `kernel/service` entries (`config-sync`, `tool-gateway`, `import`, `file-watcher`) to plugin `start()` / `stop()`, move PostHog flush and LaunchDarkly quit shutdown into `kilo.core.stop()`, remove `kind: "task"`, and rename `kernel/service` to reflect supervised child processes only.                                                                                                           |
+| Plugin lifecycle refactor follow-ups                            | In-process `kernel/service` entries (`config-sync`, `tool-gateway`, `import`, `file-watcher`) and async `onDispose` teardowns are migrated to `start()` / `stop()`, and `onDispose` rejects async callbacks at compile time. Remaining: move PostHog flush and LaunchDarkly quit shutdown into `kilo.core.stop()`, remove `kind: "task"`, and rename `kernel/service` to reflect supervised child processes only.         |
 
 ---
 

@@ -268,8 +268,15 @@ function resolveExecutable(sdk: PluginSdk): Promise<string> {
 export function createLocalInferenceMainEntry(
 	options: LocalInferenceMainOptions = {},
 ): PluginEntry {
+	let runImport: (() => Promise<void>) | undefined;
+	let teardown: (() => Promise<void>) | undefined;
+
 	return definePlugin({
 		async register(sdk) {
+			let activationStopped = false;
+			let disposed = false;
+			runImport = undefined;
+			teardown = undefined;
 			const host = mainHost(sdk);
 			const storageDir = host.storage.dir;
 			const modelsDir = path.join(storageDir, "models");
@@ -479,17 +486,18 @@ export function createLocalInferenceMainEntry(
 				stop: () => service.stop(),
 			});
 			const importModels = options.importAnacondaDesktopModels ?? importAnacondaDesktopModels;
-			sdk.extensions.implement(KernelService, "import", {
-				start: async () => {
-					if (registry.isAnacondaDesktopModelsImported()) return;
-					try {
-						await importModels((input) => service.add(input), sdk.logger);
-						registry.setAnacondaDesktopModelsImported(true);
-					} catch (error) {
-						sdk.logger.error(`Failed to import Anaconda Desktop models: ${errorMessage(error)}`);
-					}
-				},
-			});
+			runImport = async () => {
+				if (activationStopped || registry.isAnacondaDesktopModelsImported()) return;
+				try {
+					await importModels(
+						(input) => (activationStopped ? Promise.resolve() : service.add(input)),
+						sdk.logger,
+					);
+					if (!activationStopped) registry.setAnacondaDesktopModelsImported(true);
+				} catch (error) {
+					sdk.logger.error(`Failed to import Anaconda Desktop models: ${errorMessage(error)}`);
+				}
+			};
 			const tools = localInferenceTools({
 				openSettings: async () => {
 					await sdk.domainObjects
@@ -501,10 +509,17 @@ export function createLocalInferenceMainEntry(
 				sdk.extensions.implement(Tool, id, tool);
 			}
 
-			sdk.onDispose(async () => {
+			const disposeAll = async () => {
+				if (disposed) return;
+				disposed = true;
+				activationStopped = true;
 				usage.dispose();
 				await downloads.dispose();
 				service.dispose();
+			};
+			teardown = disposeAll;
+			sdk.onDispose(() => {
+				if (!disposed) void disposeAll();
 			});
 
 			try {
@@ -518,6 +533,15 @@ export function createLocalInferenceMainEntry(
 			});
 			sync();
 			sdk.logger.info(`Local inference publishes the "${LOCAL_AI_PROVIDER_ID}" provider.`);
+		},
+		async start() {
+			await runImport?.();
+		},
+		async stop() {
+			runImport = undefined;
+			const dispose = teardown;
+			teardown = undefined;
+			await dispose?.();
 		},
 	});
 }

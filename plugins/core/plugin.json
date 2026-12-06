@@ -159,25 +159,6 @@
 			],
 			"kernel/service": [
 				{
-					"id": "config-sync",
-					"title": "Kilo configuration",
-					"kind": "task",
-					"startOn": "activation",
-					"restart": {
-						"policy": "never"
-					}
-				},
-				{
-					"id": "tool-gateway",
-					"title": "Agent tools",
-					"kind": "daemon",
-					"startOn": "activation",
-					"restart": {
-						"policy": "on-failure",
-						"maxRetries": 3
-					}
-				},
-				{
 					"id": "server",
 					"title": "Kilo server",
 					"kind": "daemon",

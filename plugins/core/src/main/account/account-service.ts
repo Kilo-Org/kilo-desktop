@@ -275,8 +275,9 @@ export class AccountService {
 	}
 
 	/**
-	 * A confirm reply went missing. The attempt's own callback replays its outcome;
-	 * a signed-in auth status is the other proof that the account committed.
+	 * A confirm reply went missing. Only the attempt's own callback can prove this
+	 * exact attempt committed: a validated settled projection for `attemptID`.
+	 * A generic `signed_in` auth status could belong to another attempt or host.
 	 */
 	async #reconcileConfirmed(
 		client: KiloAccountClient,
@@ -288,19 +289,14 @@ export class AccountService {
 	> {
 		try {
 			const replay = await client.callback(AbortSignal.timeout(10_000), attemptID);
-			if (replay === undefined || replay.confirmationRequired === false) {
+			// `undefined` is an unreadable or ordinary completion, not this attempt's proof.
+			if (replay !== undefined && replay.confirmationRequired === false) {
 				return { outcome: "confirmed" };
 			}
 		} catch (error) {
 			if (error instanceof ManagedAttemptEnded || error instanceof ManagedAccountMismatch) {
 				return { outcome: "ended", error };
 			}
-		}
-		try {
-			const status = await client.authStatus();
-			if (status.managed.state === "signed_in") return { outcome: "confirmed" };
-		} catch {
-			// Still unknown; keep the exact attempt for Retry and Cancel.
 		}
 		return { outcome: "unknown" };
 	}

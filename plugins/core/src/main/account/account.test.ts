@@ -86,6 +86,8 @@ class FakeKiloAccount implements KiloAccountClient {
 	/** What a replay of the callback reports after the first call. */
 	replayResult: ManagedReconnectProjection | undefined;
 	replayError: Error | undefined;
+	/** A replay answers with an unreadable body instead of a projection. */
+	replayMissing = false;
 	callbackCalls = 0;
 	callbackAttemptID: string | undefined;
 	#approve: ((projection: ManagedReconnectProjection | undefined) => void) | undefined;
@@ -117,6 +119,9 @@ class FakeKiloAccount implements KiloAccountClient {
 	callback(signal: AbortSignal, attemptID: string) {
 		this.callbackAttemptID = attemptID;
 		this.callbackCalls += 1;
+		if (this.replayMissing && this.callbackCalls > 1) {
+			return Promise.resolve(undefined);
+		}
 		if (this.replayResult !== undefined && this.callbackCalls > 1) {
 			return Promise.resolve(this.replayResult);
 		}
@@ -862,8 +867,6 @@ describe("signing in to Kilo", () => {
 		await vi.waitFor(() =>
 			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
 		);
-		// The held reconnect has not published: auth status is still pending, not signed in.
-		account.managed = { state: "pending" };
 
 		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-1" });
 
@@ -872,6 +875,43 @@ describe("signing in to Kilo", () => {
 			attemptID: "attempt-1",
 			busy: false,
 			error: "socket hang up",
+		});
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+	});
+
+	it("does not treat an unreadable replay or generic sign-in as this attempt's proof", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		account.replayMissing = true;
+		account.confirmError = new Error("socket hang up");
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().legacyAccount).toBe(true));
+
+		void accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		// The generic auth status says signed in; that is not proof for this attempt.
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
+		);
+
+		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-1" });
+
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: false,
+			deviceSignIn: {
+				status: "confirming",
+				attemptID: "attempt-1",
+				busy: false,
+				error: "socket hang up",
+			},
 		});
 		await accountOf(kernel).methods.cancelSignIn(undefined);
 	});

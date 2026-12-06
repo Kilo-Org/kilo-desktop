@@ -219,6 +219,14 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		expect(callbacks[0]?.authorization?.startsWith("Basic ")).toBe(true);
 	});
 
+	it("refuses an unreadable callback body instead of calling it a result", async () => {
+		const client = createKiloAccountClient(await listen([], {}, {}, {}, null));
+
+		await expect(
+			client.callback(new AbortController().signal, "attempt-truncated"),
+		).rejects.toThrow("did not return a sign-in result");
+	});
+
 	it("cancels a managed attempt with DELETE and the attempt id", async () => {
 		const seen: Seen[] = [];
 		const client = createKiloAccountClient(await listen(seen, {}));

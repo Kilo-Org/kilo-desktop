@@ -166,7 +166,7 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 				}
 				throw new Error(`Kilo did not complete the sign-in (HTTP ${response.status}).`);
 			}
-			if (body === true || body === undefined) return undefined;
+			if (body === true) return undefined;
 			const projection = reconnectProjection(body);
 			if (projection === undefined) throw new Error("Kilo did not return a sign-in result.");
 			return projection;

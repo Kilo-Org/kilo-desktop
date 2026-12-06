@@ -1011,6 +1011,83 @@ describe("signing in to Kilo", () => {
 		expect(account.authorizeOptions).toHaveLength(1);
 	});
 
+	it("keeps the confirmation until the CLI confirms a cancel", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		let release!: () => void;
+		account.cancelGate = new Promise<void>((resolve) => (release = resolve));
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().legacyAccount).toBe(true));
+
+		const signingIn = accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
+		);
+
+		accountOf(kernel).methods.cancelSignIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({
+				status: "confirming",
+				busy: true,
+				attemptID: "attempt-1",
+			}),
+		);
+		expect(account.cancelled).toEqual([]);
+
+		release();
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		expect(account.cancelled).toEqual(["attempt-1"]);
+		expect(accountOf(kernel).getState().deviceSignIn).toEqual({ status: "idle" });
+	});
+
+	it("keeps the confirmation and attempt when the confirm-cancel fails", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		account.cancelError = new Error("cancel failed");
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().legacyAccount).toBe(true));
+
+		const signingIn = accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
+		);
+
+		accountOf(kernel).methods.cancelSignIn(undefined);
+
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({
+				status: "confirming",
+				busy: false,
+				attemptID: "attempt-1",
+				error: "cancel failed",
+			}),
+		);
+		expect(account.cancelled).toEqual([]);
+
+		account.cancelError = undefined;
+		accountOf(kernel).methods.cancelSignIn(undefined);
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		expect(account.cancelled).toEqual(["attempt-1"]);
+	});
+
 	it("echoes the managed attempt id when it completes the sign-in", async () => {
 		const account = new FakeKiloAccount();
 		account.attemptID = "attempt-2";

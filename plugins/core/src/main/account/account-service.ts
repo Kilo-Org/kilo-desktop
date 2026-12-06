@@ -338,11 +338,40 @@ export class AccountService {
 		if (pending) {
 			// A confirm reply may already have committed; never discard it mid-flight.
 			if (this.#state.deviceSignIn.busy === true) return;
-			this.#confirmation = undefined;
-			this.#attemptID = undefined;
-			this.#set({ deviceSignIn: IDLE });
-			pending.resolve("cancelled");
-			void client?.cancel(pending.attemptID).catch(() => undefined);
+			const reconnect = this.#state.deviceSignIn.reconnect === true;
+			const current = this.#state.deviceSignIn;
+			this.#set({
+				deviceSignIn: {
+					status: "confirming",
+					...(current.attemptID === undefined ? {} : { attemptID: current.attemptID }),
+					...(current.account === undefined ? {} : { account: current.account }),
+					...(reconnect ? { reconnect: true } : {}),
+					busy: true,
+				},
+			});
+			const finish = () => {
+				if (this.#confirmation !== pending) return;
+				this.#confirmation = undefined;
+				this.#attemptID = undefined;
+				this.#set({ deviceSignIn: IDLE });
+				pending.resolve("cancelled");
+			};
+			if (!client) {
+				finish();
+				return;
+			}
+			// Keep the attempt and the confirmation until the CLI confirms the cancel.
+			void client.cancel(pending.attemptID).then(finish, (error: unknown) => {
+				if (this.#confirmation !== pending) return;
+				this.#attemptID = pending.attemptID;
+				this.#set({
+					deviceSignIn: {
+						...this.#state.deviceSignIn,
+						busy: false,
+						error: errorMessage(error, "Could not cancel the sign-in."),
+					},
+				});
+			});
 			return;
 		}
 		const attemptID = this.#attemptID;

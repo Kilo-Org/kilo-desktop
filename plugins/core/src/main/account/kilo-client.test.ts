@@ -17,6 +17,7 @@ interface Failures {
 	readonly authorize?: Failure;
 	readonly signOut?: Failure;
 	readonly confirm?: Failure;
+	readonly cancel?: Failure;
 }
 
 interface Seen {
@@ -53,9 +54,11 @@ async function listen(
 				? failures.authorize
 				: path === "/provider/kilo/oauth/confirm"
 					? failures.confirm
-					: path.startsWith("/auth/")
-						? failures.signOut
-						: undefined;
+					: path === "/provider/kilo/oauth" && request.method === "DELETE"
+						? failures.cancel
+						: path.startsWith("/auth/")
+							? failures.signOut
+							: undefined;
 		if (failure) {
 			response.statusCode = failure.status;
 			for (const [key, value] of Object.entries(failure.headers ?? {}))
@@ -240,6 +243,23 @@ describe("the Kilo account client's managed attempt bridge", () => {
 				authorization: expect.stringMatching(/^Basic /),
 			}),
 		);
+	});
+
+	it("treats an unknown or already-gone cancel as done", async () => {
+		const notFound = createKiloAccountClient(
+			await listen([], {}, { cancel: { status: 404, body: { message: "not found" } } }),
+		);
+		await expect(notFound.cancel("gone-1")).resolves.toBeUndefined();
+
+		const invalid = createKiloAccountClient(
+			await listen([], {}, { cancel: { status: 409, body: { error: "invalid_request" } } }),
+		);
+		await expect(invalid.cancel("gone-2")).resolves.toBeUndefined();
+
+		const transient = createKiloAccountClient(
+			await listen([], {}, { cancel: { status: 500, body: { message: "boom" } } }),
+		);
+		await expect(transient.cancel("stuck")).rejects.toThrow();
 	});
 
 	it("reports a failed cancel instead of pretending the attempt ended", async () => {

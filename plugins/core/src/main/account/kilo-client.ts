@@ -212,9 +212,14 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 				headers: { Authorization: authorization },
 				signal: AbortSignal.timeout(10_000),
 			});
-			if (!response.ok) {
-				throw new Error(`Kilo did not cancel the sign-in (HTTP ${response.status}).`);
+			if (response.ok) return;
+			// The CLI restarted or already dropped this attempt: the id is dead, not stuck.
+			if (response.status === 404) return;
+			if (response.status === 409) {
+				const body: unknown = await response.json().catch(() => undefined);
+				if (wireField(body, "error") === "invalid_request") return;
 			}
+			throw new Error(`Kilo did not cancel the sign-in (HTTP ${response.status}).`);
 		},
 		async signOut() {
 			const result = await client.auth.remove(

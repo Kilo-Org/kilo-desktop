@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { KernelFlagSource, KernelServices, type FlagValue } from "@kilo-desktop/kernel";
 import { testPlugin } from "@kilo-desktop/kernel/testing";
 
 import {
@@ -456,5 +457,104 @@ describe("session cleanup", () => {
 		).resolves.toEqual({ deleteCount: 0 });
 		expect(host.byId(oldSession.id)).toBeDefined();
 		expect(host.sessionCleanup.getState().actions[INACTIVE_SESSION_CLEANUP_RULE]).toBeUndefined();
+	});
+
+	it("runs via plugin start/stop without registering a kernel/service and scopes all live subscriptions to SessionCleanup", async () => {
+		const host = await boot();
+
+		expect(
+			host.get.get(KernelServices)!.getState().services["kilo.work-sessions/session-cleanup"],
+		).toBeUndefined();
+		const pluginLevel = host.kernel.domainObjects
+			.subscriptions()
+			.filter(
+				(sub) =>
+					sub.subscriber.kind === "plugin" && sub.subscriber.pluginId === "kilo.work-sessions",
+			);
+		expect(pluginLevel).toEqual([]);
+		await host.kernel.stop();
+	});
+
+	it("starts and stops the background sweep dynamically as kernel/flag:session-cleanup toggles", async () => {
+		let flagValues: Record<string, FlagValue> = { [SESSION_CLEANUP_FLAG]: false };
+		const listeners = new Set<() => void>();
+		const setFlag = (enabled: boolean) => {
+			flagValues = { [SESSION_CLEANUP_FLAG]: enabled };
+			for (const listener of listeners) listener();
+		};
+		const flagPlugin = testPlugin("acme.flags", {
+			manifest: { contributes: { extensions: { "kernel/flag-source": [{ id: "remote" }] } } },
+			entry: {
+				register: (sdk) => {
+					sdk.extensions.implement(KernelFlagSource, "remote", {
+						values: () => flagValues,
+						subscribe: (listener) => {
+							listeners.add(listener);
+							return () => listeners.delete(listener);
+						},
+						identify: () => {},
+					});
+				},
+			},
+		});
+
+		let clock = 1_000;
+		let at = 1_000;
+		const booted = await bootWorkSessions({
+			plugins: [flagPlugin, rulesPlugin([MARKER_RULE], { marker: markerRule })],
+			now: () => ++clock,
+			options: { sessionCleanup: () => ({ now: () => at }) },
+		});
+		const sessionCleanup = booted.get.get(SessionCleanup)!;
+		await sessionCleanup.methods.update({
+			actions: { [INACTIVE_SESSION_CLEANUP_RULE]: "archive" },
+			inactiveDays: 7,
+		});
+		const first = await booted.workSessions.methods.create({ workspaceId: "w1", title: "first" });
+		at += 10 * DAY;
+
+		// Flag is off: no archiving happens.
+		await sessionCleanup.methods.update({ inactiveDays: 7 });
+		await booted.kernel.flush();
+		expect(booted.byId(first.id)?.archived).toBe(false);
+
+		// Turn flag on: sweep starts and archives `first`.
+		setFlag(true);
+		await vi.waitFor(() => expect(booted.byId(first.id)?.archived).toBe(true), WAIT);
+
+		// Turn flag off: sweep stops and no longer archives newly created stale sessions.
+		setFlag(false);
+		const second = await booted.workSessions.methods.create({ workspaceId: "w1", title: "second" });
+		at += 10 * DAY;
+		await sessionCleanup.methods.update({ inactiveDays: 7 });
+		await booted.kernel.flush();
+		expect(booted.byId(second.id)?.archived).toBe(false);
+
+		// Turn flag back on: sweep resumes and archives `second`.
+		setFlag(true);
+		await vi.waitFor(() => expect(booted.byId(second.id)?.archived).toBe(true), WAIT);
+
+		await booted.kernel.stop();
+	});
+
+	it("halts cleanly when the kernel stops", async () => {
+		const host = await boot();
+		await host.sessionCleanup.methods.update({
+			actions: { [INACTIVE_SESSION_CLEANUP_RULE]: "archive" },
+			inactiveDays: 7,
+		});
+
+		await host.kernel.stop();
+
+		// No live subscriptions remain for SessionCleanup after stop.
+		expect(
+			host.kernel.domainObjects
+				.subscriptions()
+				.filter(
+					(sub) =>
+						sub.subscriber.kind === "domain-object" &&
+						sub.subscriber.id === "kilo.work-sessions/session-cleanup",
+				),
+		).toEqual([]);
 	});
 });

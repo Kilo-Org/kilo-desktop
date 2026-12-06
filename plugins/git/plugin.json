@@ -340,20 +340,6 @@
 						"all": ["kernel/desktop", "kernel/flag:session-cleanup"]
 					}
 				}
-			],
-			"kernel/service": [
-				{
-					"id": "worktree-cleanup",
-					"title": "Automatic worktree cleanup",
-					"kind": "daemon",
-					"startOn": "activation",
-					"restart": {
-						"policy": "on-failure"
-					},
-					"when": {
-						"all": ["kernel/flag:session-cleanup"]
-					}
-				}
 			]
 		}
 	}

@@ -11,6 +11,7 @@ import {
 	type FlagValue,
 	type KernelLogger,
 	type PluginEntry,
+	type PluginRegistration,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 import { createMainKernel, type MainKernel } from "@kilo-desktop/kernel/main";
@@ -344,6 +345,7 @@ export interface BootGitMainOptions {
 	/** kilo.git's storage, shared across boots to restart. */
 	readonly storage?: MemoryStorage;
 	readonly flags?: Readonly<Record<string, FlagValue>>;
+	readonly plugins?: readonly PluginRegistration[];
 	readonly logger?: KernelLogger;
 }
 
@@ -376,6 +378,7 @@ export async function bootGitMain(options: BootGitMainOptions) {
 					]
 				: []),
 			{ manifest, definitions: GIT_DEFINITIONS, entry: options.entry },
+			...(options.plugins ?? []),
 		],
 		hostServices: (pluginId) =>
 			pluginId === GIT_PLUGIN_ID

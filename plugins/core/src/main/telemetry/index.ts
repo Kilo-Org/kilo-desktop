@@ -17,16 +17,21 @@ export interface TelemetryOptions {
 	readonly appRunId?: string;
 }
 
+export interface TelemetryLifecycle {
+	stop(): Promise<void>;
+}
+
 /**
  * The telemetry area: PostHog as a `kernel/telemetry-sink` (`posthog`). The
  * kernel already applied consent and declaration and built the envelope;
  * this area adds what PostHog reports with every event (installation and
  * run ids, the signed-in email and cohort, whether this is an Anaconda
- * employee, environment and app version). The kernel flushes the sink at
- * quit. "Desktop Initialized" is reported once the window is shown
+ * employee, environment and app version). `kilo.core`'s `stop()` flushes and
+ * closes PostHog last at quit, after every other plugin has stopped.
+ * "Desktop Initialized" is reported once the window is shown
  * (`kernel/app` reaching `started`).
  */
-export function activateTelemetry(sdk: PluginSdk, options: TelemetryOptions): void {
+export function activateTelemetry(sdk: PluginSdk, options: TelemetryOptions): TelemetryLifecycle {
 	const appRunId = options.appRunId ?? crypto.randomUUID();
 	const appVersion = sdk.domainObjects.get(KernelApp)?.getState().version ?? "0.0.0";
 	const provider = options.createProvider({ appVersion });
@@ -58,11 +63,23 @@ export function activateTelemetry(sdk: PluginSdk, options: TelemetryOptions): vo
 
 		return {
 			deliver: (envelope) => provider.track(entryFor(envelope, appRunId)),
-			flush: () => provider.dispose(),
 		};
 	});
 
 	reportIfReady?.();
+
+	let disposePromise: Promise<void> | undefined;
+	const stop = () => {
+		disposePromise ??= provider.dispose();
+		return disposePromise;
+	};
+	sdk.onDispose(() => {
+		if (disposePromise) return;
+		void stop().catch((error: unknown) => {
+			sdk.logger.error("Failed to flush telemetry", error);
+		});
+	});
+	return { stop };
 }
 
 function entryFor(envelope: TelemetryEnvelope, appRunId: string): TelemetryEntry {

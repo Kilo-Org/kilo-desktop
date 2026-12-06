@@ -388,20 +388,6 @@
 					"height": 760
 				}
 			],
-			"kernel/service": [
-				{
-					"id": "session-cleanup",
-					"title": "Automatic session archiving",
-					"kind": "daemon",
-					"startOn": "activation",
-					"restart": {
-						"policy": "on-failure"
-					},
-					"when": {
-						"all": ["kernel/flag:session-cleanup"]
-					}
-				}
-			],
 			"kernel/command": [
 				{
 					"id": "new-work-session",

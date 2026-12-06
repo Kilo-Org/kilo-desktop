@@ -21,6 +21,7 @@ export class LaunchDarklyFlagSource implements FlagSource {
 	#identifySeq = 0;
 	#answered = false;
 	#disposed = false;
+	#disposePromise: Promise<void> | undefined;
 
 	constructor(options: { readonly provider: FeatureFlagProvider; readonly logger: KernelLogger }) {
 		this.#provider = options.provider;
@@ -69,10 +70,12 @@ export class LaunchDarklyFlagSource implements FlagSource {
 	}
 
 	dispose(): Promise<void> {
+		if (this.#disposePromise) return this.#disposePromise;
 		this.#disposed = true;
 		this.#listeners.clear();
 		this.#provider.removeAllListeners("change");
-		return this.#provider.dispose();
+		this.#disposePromise = this.#provider.dispose();
+		return this.#disposePromise;
 	}
 
 	#notify(): void {

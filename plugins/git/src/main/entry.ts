@@ -8,7 +8,7 @@ import { activateRepository, type RepositoryOptions } from "./repository";
 import { activateSessionCleanupRules } from "./session-cleanup";
 import { createDefaultGitClient } from "./shared/git-client";
 import type { PullRequestSource } from "./shared/pull-request-source";
-import { activateWorktreeCleanup } from "./worktree-cleanup";
+import { activateWorktreeCleanup, type WorktreeCleanupLifecycle } from "./worktree-cleanup";
 
 export interface GitMainOptions extends RepositoryOptions {
 	/** Replaces the pull request lookups (tests). */
@@ -31,6 +31,7 @@ export interface GitMainOptions extends RepositoryOptions {
  * as they come and go.
  */
 export function createGitMainEntry(options: GitMainOptions = {}): PluginEntry {
+	let worktreeCleanup: WorktreeCleanupLifecycle | undefined;
 	return definePlugin({
 		register(sdk) {
 			const client = options.createClient?.() ?? createDefaultGitClient(sdk.logger);
@@ -41,13 +42,21 @@ export function createGitMainEntry(options: GitMainOptions = {}): PluginEntry {
 				...(options.now ? { now: options.now } : {}),
 			});
 			activateSessionCleanupRules(sdk);
-			activateWorktreeCleanup(sdk, {
+			worktreeCleanup = activateWorktreeCleanup(sdk, {
 				client,
 				vcs: repository.vcs,
 				...(options.now ? { now: options.now } : {}),
 			});
 			activateBranchNamer(sdk, { vcs: repository.vcs });
 			activateChangesTool(sdk);
+		},
+		start() {
+			worktreeCleanup?.start();
+		},
+		async stop() {
+			const current = worktreeCleanup;
+			worktreeCleanup = undefined;
+			await current?.stop();
 		},
 	});
 }

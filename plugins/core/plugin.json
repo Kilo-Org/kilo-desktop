@@ -161,7 +161,6 @@
 				{
 					"id": "server",
 					"title": "Kilo server",
-					"kind": "daemon",
 					"startOn": "activation",
 					"restart": {
 						"policy": "on-failure",

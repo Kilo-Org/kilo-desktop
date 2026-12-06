@@ -217,7 +217,6 @@ describe("main kernel — stopping", () => {
 									{
 										id: "stuck",
 										title: "Stuck",
-										kind: "daemon",
 										startOn: "activation",
 										stopTimeoutMs: DEFAULT_STOP_CAP_MS * 2,
 									},

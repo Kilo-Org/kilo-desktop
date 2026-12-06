@@ -124,9 +124,7 @@ describe("KernelRoot", () => {
 			manifest: {
 				contributes: {
 					extensions: {
-						"kernel/service": [
-							{ id: "daemon", title: "Daemon", kind: "daemon", startOn: "activation" },
-						],
+						"kernel/service": [{ id: "daemon", title: "Daemon", startOn: "activation" }],
 					},
 				},
 			},

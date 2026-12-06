@@ -17,7 +17,7 @@ import { createTestHost, testPlugin } from "@kilo-desktop/kernel/testing";
 
 import manifest from "../../../plugin.json";
 import { CORE_DEFINITIONS } from "../../contracts";
-import { activateFlags } from "./index";
+import { activateFlags, type FlagsLifecycle } from "./index";
 import type { FeatureFlagEvents, FeatureFlagProvider } from "./types";
 
 class FakeProvider extends EventEmitter<FeatureFlagEvents> implements FeatureFlagProvider {
@@ -73,6 +73,7 @@ async function boot(
 ) {
 	const primary = fakeAccount(options.primary ?? null);
 	const linked = fakeAccount(options.linked ?? null);
+	let flagsLifecycle: FlagsLifecycle | undefined;
 	const kernel = createMainKernel({
 		host: createTestHost(),
 		registrations: [
@@ -83,7 +84,12 @@ async function boot(
 					register(sdk) {
 						// The account area's identity provider, as kilo.core activates it first.
 						sdk.extensions.implement(KernelIdentityProvider, "kilo-account", primary.source);
-						activateFlags(sdk, { createProvider: () => provider });
+						flagsLifecycle = activateFlags(sdk, { createProvider: () => provider });
+					},
+					async stop() {
+						const current = flagsLifecycle;
+						flagsLifecycle = undefined;
+						await current?.stop();
 					},
 				}),
 			},

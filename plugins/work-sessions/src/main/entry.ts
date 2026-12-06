@@ -8,7 +8,11 @@ import {
 import { activateKeybindings } from "./keybindings";
 import { activateLayoutPresets, type LayoutPresetsOptions } from "./layout-presets";
 import { activatePanes, type PanesOptions } from "./panes";
-import { activateSessionCleanup, type SessionCleanupOptions } from "./session-cleanup";
+import {
+	activateSessionCleanup,
+	type SessionCleanupLifecycle,
+	type SessionCleanupOptions,
+} from "./session-cleanup";
 import { activateStorage } from "./storage";
 import { activateWorkSessions, type WorkSessionsOptions } from "./work-sessions";
 import { activateWorkspaces, type WorkspacesOptions } from "./workspaces";
@@ -33,6 +37,7 @@ export interface WorkSessionsMainOptions {
  */
 export function createWorkSessionsMainEntry(options: WorkSessionsMainOptions): PluginEntry {
 	let fileWatcher: FileWatcherLifecycle | undefined;
+	let sessionCleanup: SessionCleanupLifecycle | undefined;
 	return definePlugin({
 		async register(sdk) {
 			await activateStorage(sdk);
@@ -42,15 +47,18 @@ export function createWorkSessionsMainEntry(options: WorkSessionsMainOptions): P
 			await activateLayoutPresets(sdk, options.layoutPresets?.(sdk));
 			activateWorkSessions(sdk, options.workSessions?.(sdk));
 			activatePanes(sdk, options.panes?.(sdk));
-			activateSessionCleanup(sdk, options.sessionCleanup?.(sdk));
+			sessionCleanup = activateSessionCleanup(sdk, options.sessionCleanup?.(sdk));
 		},
 		async start() {
+			sessionCleanup?.start();
 			await fileWatcher?.start();
 		},
 		async stop() {
-			const current = fileWatcher;
+			const currentCleanup = sessionCleanup;
+			const currentWatcher = fileWatcher;
+			sessionCleanup = undefined;
 			fileWatcher = undefined;
-			await current?.stop();
+			await Promise.all([currentCleanup?.stop(), currentWatcher?.stop()]);
 		},
 	});
 }

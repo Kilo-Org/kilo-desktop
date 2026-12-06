@@ -1,7 +1,8 @@
 import {
-	KernelService,
+	KernelFlags,
 	KernelSystem,
 	mainHost,
+	type DomainObjectContext,
 	type DomainObjectProvider,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
@@ -9,6 +10,7 @@ import { Chats, type ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 
 import {
 	DEFAULT_INACTIVE_DAYS,
+	SESSION_CLEANUP_FLAG,
 	SessionCleanup,
 	SessionCleanupRule,
 	Vcs,
@@ -25,6 +27,11 @@ export interface SessionCleanupOptions {
 	readonly checkIntervalMs?: number;
 	/** Cooldown before re-probing a dirty worktree matched by a `delete` rule (default: 1 hour). */
 	readonly dirtyCooldownMs?: number;
+}
+
+export interface SessionCleanupLifecycle {
+	start(): void;
+	stop(): Promise<void>;
 }
 
 interface PersistedSessionCleanup extends Record<string, unknown>, SessionCleanupState {
@@ -45,11 +52,12 @@ const isBusy = (chat: ChatSummary | undefined) =>
 
 /**
  * Automatic session cleanup: the `kilo.work-sessions/session-cleanup` settings
- * and the `session-cleanup` service that applies `session-cleanup-rule`
+ * and the background sweep (started and stopped via plugin lifecycle while
+ * `kernel/flag:session-cleanup` is on) that applies `session-cleanup-rule`
  * contributions.
  *
  * - Ownership: rules (this plugin's `inactive`, kilo.git's pull request
- *   rules) only answer per work session; this service alone archives (through
+ *   rules) only answer per work session; this area alone archives (through
  *   `WorkSessions.setArchived`, local and undoable per decision #40) or
  *   deletes (through `WorkSessions.remove({ removeCopy: false })` after
  *   confirming no uncommitted copy work).
@@ -68,7 +76,10 @@ const isBusy = (chat: ChatSummary | undefined) =>
  *   or rule contributions change, when a rule's `subscribe` fires, after the
  *   computer wakes, and every `checkIntervalMs`.
  */
-export function activateSessionCleanup(sdk: PluginSdk, options: SessionCleanupOptions = {}): void {
+export function activateSessionCleanup(
+	sdk: PluginSdk,
+	options: SessionCleanupOptions = {},
+): SessionCleanupLifecycle {
 	const now = options.now ?? Date.now;
 	const dirtyCooldownMs = options.dirtyCooldownMs ?? DIRTY_DELETE_COOLDOWN_MS;
 	const store = mainHost(sdk).storage.kv<PersistedSessionCleanup>({
@@ -132,45 +143,53 @@ export function activateSessionCleanup(sdk: PluginSdk, options: SessionCleanupOp
 	}
 
 	let previewInactiveDays: number | null = null;
+	let sessionCleanupCtx: DomainObjectContext<typeof SessionCleanup> | undefined;
 
 	const provider: DomainObjectProvider<typeof SessionCleanup> = sdk.domainObjects.provide(
 		SessionCleanup,
-		() => ({
-			initialState: initialSettings,
-			methods: {
-				update: (patch) => {
-					const next = mergeSettings(provider.state, patch);
-					store.set(next);
-					dirtyWorktrees.clear();
-					provider.setState(next);
-					requestCheck();
-					return provider.state;
-				},
-				preview: (patch) => {
-					const active = rules();
-					if (active.length === 0) return { deleteCount: 0 };
-					const next = mergeSettings(provider.state, patch);
-					const at = now();
-					let deleteCount = 0;
-					previewInactiveDays = next.inactiveDays;
-					try {
-						for (const workSession of candidates()) {
-							const recorded = lastUserMessageAt[workSession.id] ?? workSession.updatedAt;
-							const decision = decideSessionCleanup(
-								active,
-								next,
-								{ workSession, now: at, userActivityAt: Math.max(workSession.createdAt, recorded) },
-								(key, error) => sdk.logger.warn(`Session cleanup rule ${key} failed`, error),
-							);
-							if (decision?.action === "delete") deleteCount += 1;
+		(ctx) => {
+			sessionCleanupCtx = ctx;
+			return {
+				initialState: initialSettings,
+				methods: {
+					update: (patch) => {
+						const next = mergeSettings(provider.state, patch);
+						store.set(next);
+						dirtyWorktrees.clear();
+						provider.setState(next);
+						requestCheck();
+						return provider.state;
+					},
+					preview: (patch) => {
+						const active = rules();
+						if (active.length === 0) return { deleteCount: 0 };
+						const next = mergeSettings(provider.state, patch);
+						const at = now();
+						let deleteCount = 0;
+						previewInactiveDays = next.inactiveDays;
+						try {
+							for (const workSession of candidates()) {
+								const recorded = lastUserMessageAt[workSession.id] ?? workSession.updatedAt;
+								const decision = decideSessionCleanup(
+									active,
+									next,
+									{
+										workSession,
+										now: at,
+										userActivityAt: Math.max(workSession.createdAt, recorded),
+									},
+									(key, error) => sdk.logger.warn(`Session cleanup rule ${key} failed`, error),
+								);
+								if (decision?.action === "delete") deleteCount += 1;
+							}
+						} finally {
+							previewInactiveDays = null;
 						}
-					} finally {
-						previewInactiveDays = null;
-					}
-					return { deleteCount };
+						return { deleteCount };
+					},
 				},
-			},
-		}),
+			};
+		},
 	);
 
 	sdk.extensions.implement(SessionCleanupRule, "inactive", {
@@ -405,6 +424,7 @@ export function activateSessionCleanup(sdk: PluginSdk, options: SessionCleanupOp
 	let requested = false;
 	let scheduled = false;
 	let started = false;
+	let inFlight: Promise<void> | undefined;
 	function requestCheck(): void {
 		if (!started) return;
 		requested = true;
@@ -414,7 +434,7 @@ export function activateSessionCleanup(sdk: PluginSdk, options: SessionCleanupOp
 			scheduled = false;
 			if (!started || running || !requested) return;
 			running = true;
-			void (async () => {
+			const run = (async () => {
 				try {
 					while (requested && started) {
 						requested = false;
@@ -428,6 +448,10 @@ export function activateSessionCleanup(sdk: PluginSdk, options: SessionCleanupOp
 					if (requested && started) requestCheck();
 				}
 			})();
+			inFlight = run;
+			void run.finally(() => {
+				if (inFlight === run) inFlight = undefined;
+			});
 		});
 	}
 
@@ -441,61 +465,128 @@ export function activateSessionCleanup(sdk: PluginSdk, options: SessionCleanupOp
 		ruleStops = rules().flatMap((rule) => rule.implementation.subscribe?.(requestCheck) ?? []);
 	}
 
-	sdk.extensions.implement(KernelService, "session-cleanup", {
-		start: () => {
-			started = true;
-			followRules();
-			stops.push(
-				sdk.extensions.subscribe(SessionCleanupRule, () => {
-					followRules();
+	function startLoop(): void {
+		if (started || pluginStopped) return;
+		const domainObjects = sessionCleanupCtx?.domainObjects;
+		if (!domainObjects) return;
+		started = true;
+		followRules();
+		stops.push(
+			sdk.extensions.subscribe(SessionCleanupRule, () => {
+				followRules();
+				requestCheck();
+			}),
+			domainObjects.track(WorkSessions, {
+				added: (handle) => {
+					stopWorkSessions();
+					const unsubs = [handle.subscribe(requestCheck), handle.on("updated", holdRestored)];
+					stopWorkSessions = () => {
+						for (const unsub of unsubs) unsub();
+					};
 					requestCheck();
-				}),
-				sdk.domainObjects.track(WorkSessions, {
-					added: (handle) => {
-						const stops = [handle.subscribe(requestCheck), handle.on("updated", holdRestored)];
-						stopWorkSessions = () => {
-							for (const stop of stops) stop();
-						};
-						requestCheck();
-					},
-					removed: () => stopWorkSessions(),
-				}),
-				sdk.domainObjects.track(Chats, {
-					added: (handle) => {
-						const stops = [
-							handle.on("user-message", ({ chatId }) => recordUserMessage(chatId)),
-							handle.on("turn-started", ({ chatId }) => releaseRestored(chatId)),
-						];
-						stopChats = () => {
-							for (const stop of stops) stop();
-						};
-					},
-					removed: () => stopChats(),
-				}),
-				sdk.domainObjects.track(KernelSystem, {
-					added: (system) => {
-						stopResume = system.on("resume", requestCheck);
-					},
-					removed: () => stopResume(),
-				}),
-			);
-			const timer = setInterval(requestCheck, options.checkIntervalMs ?? 60 * 1000);
-			timer.unref?.();
-			stops.push(() => clearInterval(timer));
-			requestCheck();
-		},
-		stop: () => {
-			started = false;
-			dirtyWorktrees.clear();
-			for (const stop of [
-				...stops.splice(0),
-				...ruleStops,
-				stopWorkSessions,
-				stopChats,
-				stopResume,
-			])
-				stop();
-			ruleStops = [];
-		},
+				},
+				removed: () => {
+					stopWorkSessions();
+					stopWorkSessions = () => {};
+				},
+			}),
+			domainObjects.track(Chats, {
+				added: (handle) => {
+					stopChats();
+					const unsubs = [
+						handle.on("user-message", ({ chatId }) => recordUserMessage(chatId)),
+						handle.on("turn-started", ({ chatId }) => releaseRestored(chatId)),
+					];
+					stopChats = () => {
+						for (const unsub of unsubs) unsub();
+					};
+				},
+				removed: () => {
+					stopChats();
+					stopChats = () => {};
+				},
+			}),
+			domainObjects.track(KernelSystem, {
+				added: (system) => {
+					stopResume();
+					stopResume = system.on("resume", requestCheck);
+				},
+				removed: () => {
+					stopResume();
+					stopResume = () => {};
+				},
+			}),
+		);
+		const timer = setInterval(requestCheck, options.checkIntervalMs ?? 60 * 1000);
+		timer.unref?.();
+		stops.push(() => clearInterval(timer));
+		requestCheck();
+	}
+
+	function stopLoop(): void {
+		if (!started) return;
+		started = false;
+		dirtyWorktrees.clear();
+		for (const stop of [...stops.splice(0), ...ruleStops, stopWorkSessions, stopChats, stopResume])
+			stop();
+		ruleStops = [];
+		stopWorkSessions = () => {};
+		stopChats = () => {};
+		stopResume = () => {};
+	}
+
+	let pluginStarted = false;
+	let pluginStopped = false;
+	let stopFlagTrack: (() => void) | undefined;
+	let stopFlagSub: (() => void) | undefined;
+
+	const reconcileFlag = (enabled: boolean) => {
+		if (enabled && pluginStarted && !pluginStopped) startLoop();
+		else stopLoop();
+	};
+
+	const tearDownFlags = () => {
+		stopFlagSub?.();
+		stopFlagSub = undefined;
+		stopFlagTrack?.();
+		stopFlagTrack = undefined;
+	};
+
+	const start = () => {
+		if (pluginStarted || pluginStopped) return;
+		const domainObjects = sessionCleanupCtx?.domainObjects;
+		if (!domainObjects) return;
+		pluginStarted = true;
+		stopFlagTrack = domainObjects.track(KernelFlags, {
+			added: (handle) => {
+				stopFlagSub?.();
+				stopFlagSub = handle.subscribe((state) => {
+					reconcileFlag(state.flags[SESSION_CLEANUP_FLAG]?.value === true);
+				});
+				reconcileFlag(handle.getState().flags[SESSION_CLEANUP_FLAG]?.value === true);
+			},
+			removed: () => {
+				stopFlagSub?.();
+				stopFlagSub = undefined;
+				stopLoop();
+			},
+		});
+	};
+
+	const stop = async () => {
+		pluginStopped = true;
+		pluginStarted = false;
+		tearDownFlags();
+		stopLoop();
+		await inFlight;
+	};
+
+	sdk.onDispose(() => {
+		pluginStopped = true;
+		pluginStarted = false;
+		tearDownFlags();
+		stopLoop();
 	});
+
+	return { start, stop };
 }

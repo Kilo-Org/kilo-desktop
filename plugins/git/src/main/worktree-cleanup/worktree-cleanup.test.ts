@@ -4,7 +4,14 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { definePlugin } from "@kilo-desktop/kernel";
+import {
+	definePlugin,
+	KernelFlagSource,
+	KernelServices,
+	type FlagValue,
+	type PluginSdk,
+} from "@kilo-desktop/kernel";
+import { testPlugin } from "@kilo-desktop/kernel/testing";
 import { AppFileStatusKind, type IStatusResult } from "@kilo-desktop/git-client";
 import {
 	SESSION_CLEANUP_FLAG,
@@ -23,7 +30,12 @@ import { activatePullRequests } from "../pull-requests";
 import type { GitClientSlice } from "../shared/git-client";
 import type { PullRequestSource } from "../shared/pull-request-source";
 import { bootGitMain, chat, stopGitMains, workSession } from "../test-boot";
-import { activateWorktreeCleanup } from ".";
+import { createGitMainEntry } from "../entry";
+import {
+	activateWorktreeCleanup,
+	type WorktreeCleanupLifecycle,
+	type WorktreeCleanupOptions,
+} from ".";
 import { DAY_MS } from "./rules";
 
 const WAIT = { timeout: 5_000 };
@@ -145,17 +157,25 @@ class StaticPullRequestSource implements PullRequestSource {
 	}
 }
 
+function cleanupEntry(options: WorktreeCleanupOptions, beforeCleanup?: (sdk: PluginSdk) => void) {
+	let lifecycle: WorktreeCleanupLifecycle | undefined;
+	return definePlugin({
+		register: (sdk) => {
+			beforeCleanup?.(sdk);
+			lifecycle = activateWorktreeCleanup(sdk, options);
+		},
+		start: () => lifecycle?.start(),
+		stop: () => lifecycle?.stop(),
+	});
+}
+
 describe("kilo.git worktree cleanup", () => {
 	it("defaults every rule off with 7 days and does no git work while disabled", async () => {
 		const worktreeDir = await makeTempDir();
 		const { client, statusCalls } = makeClient({});
 		const { vcs, removed } = makeVcs();
 		const host = await bootGitMain({
-			entry: definePlugin({
-				register: (sdk) => {
-					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
-				},
-			}),
+			entry: cleanupEntry({ client, vcs, now: () => NOW }),
 			flags: { [SESSION_CLEANUP_FLAG]: true },
 			core: null,
 			workSessions: {
@@ -187,11 +207,7 @@ describe("kilo.git worktree cleanup", () => {
 		const { vcs, removed } = makeVcs();
 
 		const host = await bootGitMain({
-			entry: definePlugin({
-				register: (sdk) => {
-					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
-				},
-			}),
+			entry: cleanupEntry({ client, vcs, now: () => NOW }),
 			flags: { [SESSION_CLEANUP_FLAG]: true },
 			core: null,
 			workSessions: {
@@ -232,11 +248,7 @@ describe("kilo.git worktree cleanup", () => {
 		const { vcs, removed } = makeVcs();
 
 		const host = await bootGitMain({
-			entry: definePlugin({
-				register: (sdk) => {
-					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
-				},
-			}),
+			entry: cleanupEntry({ client, vcs, now: () => NOW }),
 			flags: { [SESSION_CLEANUP_FLAG]: true },
 			core: {
 				chats: [
@@ -309,11 +321,8 @@ describe("kilo.git worktree cleanup", () => {
 		});
 
 		const host = await bootGitMain({
-			entry: definePlugin({
-				register: (sdk) => {
-					activatePullRequests(sdk, { source, now: () => NOW });
-					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
-				},
+			entry: cleanupEntry({ client, vcs, now: () => NOW }, (sdk) => {
+				activatePullRequests(sdk, { source, now: () => NOW });
 			}),
 			flags: { [SESSION_CLEANUP_FLAG]: true },
 			core: null,
@@ -362,11 +371,7 @@ describe("kilo.git worktree cleanup", () => {
 		const { vcs, removed } = makeVcs();
 
 		const host = await bootGitMain({
-			entry: definePlugin({
-				register: (sdk) => {
-					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
-				},
-			}),
+			entry: cleanupEntry({ client, vcs, now: () => NOW }),
 			flags: { [SESSION_CLEANUP_FLAG]: true },
 			core: null,
 			workSessions: {
@@ -401,11 +406,7 @@ describe("kilo.git worktree cleanup", () => {
 		const { vcs, removed } = makeVcs();
 
 		const host = await bootGitMain({
-			entry: definePlugin({
-				register: (sdk) => {
-					activateWorktreeCleanup(sdk, { client, vcs, now: () => currentNow });
-				},
-			}),
+			entry: cleanupEntry({ client, vcs, now: () => currentNow }),
 			flags: { [SESSION_CLEANUP_FLAG]: true },
 			core: null,
 			workSessions: {
@@ -472,11 +473,8 @@ describe("kilo.git worktree cleanup", () => {
 		});
 
 		const host = await bootGitMain({
-			entry: definePlugin({
-				register: (sdk) => {
-					activatePullRequests(sdk, { source, now: () => NOW });
-					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
-				},
+			entry: cleanupEntry({ client, vcs, now: () => NOW }, (sdk) => {
+				activatePullRequests(sdk, { source, now: () => NOW });
 			}),
 			flags: { [SESSION_CLEANUP_FLAG]: true },
 			core: null,
@@ -577,11 +575,8 @@ describe("kilo.git worktree cleanup", () => {
 		});
 
 		const host = await bootGitMain({
-			entry: definePlugin({
-				register: (sdk) => {
-					activatePullRequests(sdk, { source, now: () => NOW });
-					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
-				},
+			entry: cleanupEntry({ client, vcs, now: () => NOW }, (sdk) => {
+				activatePullRequests(sdk, { source, now: () => NOW });
 			}),
 			flags: { [SESSION_CLEANUP_FLAG]: true },
 			core: null,
@@ -624,11 +619,7 @@ describe("kilo.git worktree cleanup", () => {
 		const { vcs, removed } = makeVcs();
 
 		const host = await bootGitMain({
-			entry: definePlugin({
-				register: (sdk) => {
-					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
-				},
-			}),
+			entry: cleanupEntry({ client, vcs, now: () => NOW }),
 			flags: { [SESSION_CLEANUP_FLAG]: true },
 			core: null,
 			workSessions: {
@@ -672,11 +663,7 @@ describe("kilo.git worktree cleanup", () => {
 		const { vcs, removed } = makeVcs();
 
 		const host = await bootGitMain({
-			entry: definePlugin({
-				register: (sdk) => {
-					activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
-				},
-			}),
+			entry: cleanupEntry({ client, vcs, now: () => NOW }),
 			flags: { [SESSION_CLEANUP_FLAG]: true },
 			core: null,
 			workSessions: {
@@ -701,5 +688,147 @@ describe("kilo.git worktree cleanup", () => {
 			WAIT,
 		);
 		expect(statusCalls).toEqual([autoDir]);
+	});
+
+	it("runs via plugin start/stop without registering a kernel/service and scopes all live subscriptions to WorktreeCleanup", async () => {
+		const { client } = makeClient({});
+		const { vcs } = makeVcs();
+		let lifecycle: WorktreeCleanupLifecycle | undefined;
+		const host = await bootGitMain({
+			entry: definePlugin({
+				register: (sdk) => {
+					lifecycle = activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
+				},
+				start: () => lifecycle?.start(),
+				stop: () => lifecycle?.stop(),
+			}),
+			flags: { [SESSION_CLEANUP_FLAG]: true },
+			core: null,
+			workSessions: { workSessions: [] },
+		});
+
+		expect(
+			host.kernel.kernelSdk.domainObjects.get(KernelServices)!.getState().services[
+				"kilo.git/worktree-cleanup"
+			],
+		).toBeUndefined();
+		const pluginLevel = host.kernel.domainObjects
+			.subscriptions()
+			.filter((sub) => sub.subscriber.kind === "plugin" && sub.subscriber.pluginId === "kilo.git");
+		expect(pluginLevel).toEqual([]);
+	});
+
+	it("starts and stops worktree cleanup dynamically as kernel/flag:session-cleanup toggles", async () => {
+		let flagValues: Record<string, FlagValue> = { [SESSION_CLEANUP_FLAG]: false };
+		const listeners = new Set<() => void>();
+		const setFlag = (enabled: boolean) => {
+			flagValues = { [SESSION_CLEANUP_FLAG]: enabled };
+			for (const listener of listeners) listener();
+		};
+		const flagPlugin = testPlugin("acme.flags", {
+			manifest: { contributes: { extensions: { "kernel/flag-source": [{ id: "remote" }] } } },
+			entry: {
+				register: (sdk) => {
+					sdk.extensions.implement(KernelFlagSource, "remote", {
+						values: () => flagValues,
+						subscribe: (listener) => {
+							listeners.add(listener);
+							return () => listeners.delete(listener);
+						},
+						identify: () => {},
+					});
+				},
+			},
+		});
+
+		const firstDir = await makeTempDir();
+		const secondDir = await makeTempDir();
+		const { client } = makeClient({});
+		const { vcs, removed } = makeVcs();
+		let lifecycle: WorktreeCleanupLifecycle | undefined;
+		const host = await bootGitMain({
+			entry: definePlugin({
+				register: (sdk) => {
+					lifecycle = activateWorktreeCleanup(sdk, { client, vcs, now: () => NOW });
+				},
+				start: () => lifecycle?.start(),
+				stop: () => lifecycle?.stop(),
+			}),
+			plugins: [flagPlugin],
+			core: null,
+			workSessions: {
+				workSessions: [
+					workSession("first", {
+						directory: firstDir,
+						branch: "kilo/fix",
+						updatedAt: NOW - 10 * DAY_MS,
+					}),
+				],
+			},
+		});
+
+		const cleanup = host.kernel.kernelSdk.domainObjects.get(WorktreeCleanup)!;
+		await cleanup.methods.update({ deleteInactive: true, inactiveDays: 7 });
+		await host.kernel.flush();
+		expect(removed).toEqual([]);
+
+		// Turn flag on: sweep runs and removes `firstDir`.
+		setFlag(true);
+		await vi.waitFor(
+			() => expect(removed).toEqual([{ directory: firstDir, deleteBranch: false }]),
+			WAIT,
+		);
+
+		// Turn flag off: sweep stops and does not remove `secondDir`.
+		setFlag(false);
+		host.workSessions!.setWorkSessions([
+			workSession("second", {
+				directory: secondDir,
+				branch: "kilo/fix",
+				updatedAt: NOW - 10 * DAY_MS,
+			}),
+		]);
+		await cleanup.methods.update({ deleteInactive: true, inactiveDays: 7 });
+		await host.kernel.flush();
+		expect(removed).toEqual([{ directory: firstDir, deleteBranch: false }]);
+
+		// Turn flag back on: sweep resumes and removes `secondDir`.
+		setFlag(true);
+		await vi.waitFor(
+			() =>
+				expect(removed).toEqual([
+					{ directory: firstDir, deleteBranch: false },
+					{ directory: secondDir, deleteBranch: false },
+				]),
+			WAIT,
+		);
+	});
+
+	it("wires worktree cleanup start/stop through createGitMainEntry and clears subscriptions on stop", async () => {
+		const { client } = makeClient({});
+		const host = await bootGitMain({
+			entry: createGitMainEntry({ createClient: () => client as never, now: () => NOW }),
+			flags: { [SESSION_CLEANUP_FLAG]: true },
+			core: null,
+			workSessions: { workSessions: [] },
+		});
+
+		expect(
+			host.kernel.kernelSdk.domainObjects.get(KernelServices)!.getState().services[
+				"kilo.git/worktree-cleanup"
+			],
+		).toBeUndefined();
+
+		await host.kernel.stop();
+
+		expect(
+			host.kernel.domainObjects
+				.subscriptions()
+				.filter(
+					(sub) =>
+						sub.subscriber.kind === "domain-object" &&
+						sub.subscriber.id === "kilo.git/worktree-cleanup",
+				),
+		).toEqual([]);
 	});
 });

@@ -236,6 +236,16 @@ export class AccountService {
 		if (this.#attempt !== generation) return { signedIn: false };
 		this.#attemptID = undefined;
 		this.#set({ deviceSignIn: IDLE });
+		if (client) {
+			// The lost reply may have hidden a committed sign-in; only a still
+			// signed-out CLI may start another authorize.
+			await this.#read(client);
+			if (this.#attempt !== generation) return { signedIn: false };
+			if (this.#state.signedIn === true) {
+				this.#options.onSignedIn();
+				return { signedIn: true };
+			}
+		}
 		return this.#runSignIn(reconnect);
 	}
 
@@ -394,6 +404,8 @@ export class AccountService {
 				if (generation !== this.#attempt) return;
 				this.#attemptID = undefined;
 				this.#set({ deviceSignIn: IDLE });
+				// The attempt may have committed before its reply was lost.
+				void this.#read(client);
 			},
 			(error: unknown) => {
 				if (generation !== this.#attempt) return;

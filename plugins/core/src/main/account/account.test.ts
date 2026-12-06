@@ -964,6 +964,33 @@ describe("signing in to Kilo", () => {
 		await accountOf(kernel).methods.cancelSignIn(undefined);
 	});
 
+	it("transitions to signed in when a lost callback had already committed", async () => {
+		const account = new FakeKiloAccount();
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const first = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.deny("socket hang up");
+		await expect(first).resolves.toEqual({ signedIn: false });
+		// The CLI committed the sign-in before its reply was lost.
+		account.authenticated = true;
+
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: true,
+		});
+
+		expect(account.authorizeOptions).toHaveLength(1);
+		expect(account.cancelled).toEqual(["attempt-1"]);
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: true,
+			profile: PROFILE,
+			deviceSignIn: { status: "idle" },
+		});
+	});
+
 	it("keeps the attempt and reports a failed cancel instead of starting again", async () => {
 		const account = new FakeKiloAccount();
 		const { kernel } = await boot({ account });

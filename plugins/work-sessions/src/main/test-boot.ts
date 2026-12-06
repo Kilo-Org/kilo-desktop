@@ -168,6 +168,10 @@ export class FakeCore {
 		if (before) this.#provider?.emit("updated", { before, after: next });
 		else this.#provider?.emit("created", { chat: next });
 	}
+	/** Announces one of kilo.core's chat events, e.g. `user-message` or `turn-started`. */
+	emit(...args: Parameters<DomainObjectProvider<typeof Chats>["emit"]>) {
+		this.#provider?.emit(...args);
+	}
 	remove(id: string) {
 		const gone = this.chats.find((candidate) => candidate.id === id)!;
 		this.chats = this.chats.filter((candidate) => candidate.id !== id);
@@ -330,6 +334,8 @@ export async function bootWorkSessions(options: BootOptions = {}) {
 			now: options.now ?? (() => ++clock),
 		}),
 		panes: () => ({ createId: options.createPaneId ?? (() => `pane_${++paneId}`) }),
+		// The work sessions' own clock, so the inactivity rule (on by default) never finds them old.
+		sessionCleanup: () => ({ now: options.now ?? (() => clock) }),
 		...options.options,
 	});
 	const kernel: MainKernel = createMainKernel({

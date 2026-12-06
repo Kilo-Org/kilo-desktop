@@ -63,7 +63,8 @@ export function SignInStep({
 			<DeviceAuthPanel
 				deviceAuth={auth.deviceSignIn}
 				onCancel={auth.cancelSignIn}
-				onRetry={auth.signIn}
+				onRetry={auth.deviceSignIn.reconnect ? auth.reconnect : auth.signIn}
+				onConfirm={auth.confirmSignIn}
 				onOpenBrowser={auth.openExternal}
 				onCopy={onCopy}
 			/>
@@ -103,9 +104,13 @@ export function SignInStep({
 	return (
 		<div className="flex flex-col gap-6">
 			<div className="flex flex-col items-start gap-2.5">
-				<Button type="button" onClick={auth.signIn} data-qa-id="kilo-account-login">
+				<Button
+					type="button"
+					onClick={auth.legacyAccount ? auth.reconnect : auth.signIn}
+					data-qa-id={auth.legacyAccount ? "kilo-account-reconnect" : "kilo-account-login"}
+				>
 					<KiloMark className="size-4 text-current" />
-					Sign in with Kilo
+					{auth.legacyAccount ? "Reconnect Kilo" : "Sign in with Kilo"}
 					<ArrowUpRightIcon data-icon="inline-end" />
 				</Button>
 				<span className="text-muted-foreground text-xs">
@@ -180,10 +185,14 @@ function ApproveInBrowser({
 			<span className="text-muted-foreground -mt-2 flex items-center gap-2 text-xs">
 				<Spinner className="size-3.5" />
 				Waiting for approval
-				<span aria-hidden="true">·</span>
-				<span className="tabular-nums" aria-label={`${formatTime(remaining)} remaining`}>
-					{formatTime(remaining)}
-				</span>
+				{remaining !== undefined ? (
+					<>
+						<span aria-hidden="true">·</span>
+						<span className="tabular-nums" aria-label={`${formatTime(remaining)} remaining`}>
+							{formatTime(remaining)}
+						</span>
+					</>
+				) : null}
 			</span>
 
 			<div className="flex flex-wrap items-center gap-2">

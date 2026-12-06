@@ -1,6 +1,11 @@
 import type { AccountState, DeviceSignInState, KiloProfile } from "../../contracts";
-import type { ManagedAccountStatus } from "./managed-errors";
-import { ManagedRateLimited, ManagedSignOutFailed, SIGN_OUT_RETRY_MESSAGE } from "./managed-errors";
+import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
+import {
+	ManagedRateLimited,
+	ManagedReconnectRequired,
+	ManagedSignOutFailed,
+	SIGN_OUT_RETRY_MESSAGE,
+} from "./managed-errors";
 
 /** The Kilo server answered a request with 401. */
 export class KiloUnauthorizedError extends Error {}
@@ -8,6 +13,8 @@ export class KiloUnauthorizedError extends Error {}
 /** The account status the CLI's managed (UTS) wire reports. */
 export interface ManagedAuthStatus {
 	readonly managed: ManagedAccountStatus;
+	/** The CLI's existing pre-UTS Kilo auth entry is present; presence only. */
+	readonly legacyAccount: boolean;
 }
 
 /** The Kilo CLI's account API, reached through the running server. */
@@ -20,14 +27,18 @@ export interface KiloAccountClient {
 	 */
 	profile(): Promise<KiloProfile>;
 	/** Starts device sign-in; the server opens the browser itself. */
-	authorize(): Promise<{
+	authorize(options?: { readonly reconnect?: boolean }): Promise<{
 		readonly url: string;
 		readonly instructions?: string | undefined;
 		/** The managed attempt the server can cancel and complete by id. */
 		readonly attemptID: string;
+		/** The CLI's deadline for the device code, as Unix milliseconds. */
+		readonly expiresAt?: number | undefined;
 	}>;
 	/** Resolves once the person approves in the browser. */
-	callback(signal: AbortSignal, attemptID: string): Promise<void>;
+	callback(signal: AbortSignal, attemptID: string): Promise<ManagedReconnectProjection | undefined>;
+	/** Confirms the held managed attempt the person chose. */
+	confirm(attemptID: string): Promise<ManagedReconnectProjection>;
 	/** Cancels the managed attempt on the server. */
 	cancel(attemptID: string): Promise<void>;
 	signOut(): Promise<void>;
@@ -35,8 +46,8 @@ export interface KiloAccountClient {
 	dispose(): Promise<void>;
 }
 
-export const DEVICE_CODE_LIFETIME_SECONDS = 900;
 const IDLE: DeviceSignInState = { status: "idle" };
+type ConfirmationOutcome = "confirmed" | "cancelled";
 
 export const INITIAL_ACCOUNT: AccountState = {
 	connection: "pending",
@@ -47,6 +58,7 @@ export const INITIAL_ACCOUNT: AccountState = {
 	deviceSignIn: IDLE,
 	refreshing: false,
 	signOutError: null,
+	legacyAccount: false,
 };
 
 /** The user-enterable code in the CLI's device sign-in instructions. */
@@ -85,6 +97,8 @@ export interface AccountServiceOptions {
 	readonly onSignedIn: () => void;
 	readonly onSignedOut: () => void;
 	readonly focusApp: () => void;
+	/** Opens the CLI's verification URL in the host browser. */
+	readonly openUrl: (url: string) => void;
 }
 
 /**
@@ -105,6 +119,10 @@ export interface AccountServiceOptions {
  * failure stays a `profileError` the person can retry. Mid-session the profile
  * is not read again, so a chat request Kilo refuses for the same reason
  * (`signInRefused`) marks the sign-in expired the same way.
+ *
+ * An existing pre-UTS Kilo sign-in (`legacyAccount`) cannot start an ordinary
+ * managed enrollment: the CLI asks for the explicit reconnect, whose verified
+ * account may still need the person's confirmation before it is attached.
  */
 export class AccountService {
 	readonly #options: AccountServiceOptions;
@@ -115,6 +133,13 @@ export class AccountService {
 	#abort: AbortController | undefined;
 	/** The server-side attempt a managed authorize returned, so cancel can end it there. */
 	#attemptID: string | undefined;
+	/** A held managed reconnect waiting for the person to confirm the account. */
+	#confirmation:
+		| {
+				readonly attemptID: string;
+				readonly resolve: (outcome: ConfirmationOutcome) => void;
+		  }
+		| undefined;
 	#signingIn: Promise<{ signedIn: boolean }> | undefined;
 
 	constructor(options: AccountServiceOptions) {
@@ -133,7 +158,10 @@ export class AccountService {
 			// A read already in flight must not publish an account after the server went away.
 			this.#reads += 1;
 		}
-		this.#set({ connection });
+		this.#set({
+			connection,
+			...(connection === "connected" ? {} : { legacyAccount: false }),
+		});
 		if (connection === "connected") void this.refresh();
 	}
 
@@ -158,13 +186,57 @@ export class AccountService {
 	}
 
 	signIn(): Promise<{ signedIn: boolean }> {
-		this.#signingIn ??= this.#runSignIn().finally(() => (this.#signingIn = undefined));
+		return this.#startSignIn(false);
+	}
+
+	/** Reconnects an existing pre-UTS Kilo sign-in through the managed reconnect. */
+	reconnect(): Promise<{ signedIn: boolean }> {
+		if (!this.#state.legacyAccount || this.#state.signedIn === true) {
+			return Promise.resolve({ signedIn: false });
+		}
+		return this.#startSignIn(true);
+	}
+
+	#startSignIn(reconnect: boolean): Promise<{ signedIn: boolean }> {
+		this.#signingIn ??= this.#runSignIn(reconnect).finally(() => (this.#signingIn = undefined));
 		return this.#signingIn;
 	}
 
-	cancelSignIn(): void {
-		const attemptID = this.#attemptID;
+	/**
+	 * Confirms the exact held managed attempt the caller names. A stale window's
+	 * attempt id never matches, so it cannot confirm a newer attempt.
+	 */
+	async confirmSignIn(attemptID: string): Promise<void> {
+		const pending = this.#confirmation;
 		const client = this.#options.client();
+		if (!pending || pending.attemptID !== attemptID || !client) return;
+		try {
+			const confirmed = await client.confirm(attemptID);
+			if (confirmed.confirmationRequired) throw new Error("Kilo did not confirm the sign-in.");
+			if (this.#confirmation === pending) pending.resolve("confirmed");
+		} catch (error) {
+			if (this.#confirmation !== pending) return;
+			this.#set({
+				deviceSignIn: {
+					...this.#state.deviceSignIn,
+					error: errorMessage(error, "Could not confirm the account"),
+				},
+			});
+		}
+	}
+
+	cancelSignIn(): void {
+		const pending = this.#confirmation;
+		const client = this.#options.client();
+		if (pending) {
+			this.#confirmation = undefined;
+			this.#attemptID = undefined;
+			this.#set({ deviceSignIn: IDLE });
+			pending.resolve("cancelled");
+			void client?.cancel(pending.attemptID).catch(() => undefined);
+			return;
+		}
+		const attemptID = this.#attemptID;
 		this.#attemptID = undefined;
 		this.#abandonSignIn();
 		if (attemptID !== undefined && client) void client.cancel(attemptID).catch(() => undefined);
@@ -208,7 +280,7 @@ export class AccountService {
 		await this.#read(client);
 	}
 
-	async #runSignIn(): Promise<{ signedIn: boolean }> {
+	async #runSignIn(reconnect: boolean): Promise<{ signedIn: boolean }> {
 		const client = this.#options.client();
 		if (!client || this.#state.connection !== "connected") return { signedIn: false };
 		const attempt = ++this.#attempt;
@@ -218,7 +290,9 @@ export class AccountService {
 		const current = () => attempt === this.#attempt;
 		this.#set({ deviceSignIn: { status: "initiating" } });
 		try {
-			const { url, instructions, attemptID } = await client.authorize();
+			const { url, instructions, attemptID, expiresAt } = await client.authorize(
+				reconnect ? { reconnect: true } : undefined,
+			);
 			if (!current()) {
 				// Cancel while authorize was in flight: drop the late response without showing it,
 				// and end the exact server attempt it names.
@@ -227,16 +301,38 @@ export class AccountService {
 			}
 			this.#attemptID = attemptID;
 			const code = deviceUserCode({ url, instructions });
+			const expiresIn =
+				expiresAt === undefined
+					? undefined
+					: Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+			// serve mode has no browser opener of its own; the host opens the exact URL.
+			this.#options.openUrl(url);
 			this.#set({
 				deviceSignIn: {
 					status: "waiting",
 					...(code !== undefined ? { code } : {}),
 					verificationUrl: url,
-					expiresIn: DEVICE_CODE_LIFETIME_SECONDS,
+					...(expiresIn === undefined ? {} : { expiresIn }),
+					...(reconnect ? { reconnect: true } : {}),
 				},
 			});
-			await client.callback(abort.signal, attemptID);
+			const projection = await client.callback(abort.signal, attemptID);
 			if (!current()) return { signedIn: false };
+			if (projection?.confirmationRequired) {
+				this.#set({
+					deviceSignIn: {
+						status: "confirming",
+						account: projection.account,
+						attemptID,
+						...(reconnect ? { reconnect: true } : {}),
+					},
+				});
+				const outcome = await new Promise<ConfirmationOutcome>((resolve) => {
+					this.#confirmation = { attemptID, resolve };
+				});
+				this.#confirmation = undefined;
+				if (!current() || outcome === "cancelled") return { signedIn: false };
+			}
 			// Approval happens in the browser; bring the person back to see it finish.
 			this.#options.focusApp();
 			this.#set({ deviceSignIn: { status: "finishing" } });
@@ -249,6 +345,12 @@ export class AccountService {
 			return { signedIn: this.#state.signedIn === true };
 		} catch (error) {
 			if (current()) {
+				if (error instanceof ManagedReconnectRequired) {
+					// The CLI only learns the legacy entry from auth status; publish it so the
+					// reconnect action is offered instead of another ordinary sign-in.
+					this.#set({ legacyAccount: true, deviceSignIn: IDLE });
+					return { signedIn: false };
+				}
 				this.#set({
 					deviceSignIn: {
 						status: "error",
@@ -256,13 +358,17 @@ export class AccountService {
 							error instanceof ManagedRateLimited
 								? error.userMessage
 								: errorMessage(error, "Sign-in failed"),
+						...(reconnect ? { reconnect: true } : {}),
 					},
 				});
 			}
 			return { signedIn: false };
 		} finally {
-			if (this.#attempt === attempt) this.#attemptID = undefined;
-			if (this.#abort === abort) this.#abort = undefined;
+			if (this.#attempt === attempt) {
+				this.#confirmation = undefined;
+				this.#attemptID = undefined;
+				this.#abort = undefined;
+			}
 		}
 	}
 
@@ -270,6 +376,8 @@ export class AccountService {
 		this.#attempt += 1;
 		this.#abort?.abort();
 		this.#abort = undefined;
+		this.#confirmation?.resolve("cancelled");
+		this.#confirmation = undefined;
 		if (this.#state.deviceSignIn.status !== "idle") this.#set({ deviceSignIn: IDLE });
 	}
 
@@ -286,6 +394,8 @@ export class AccountService {
 		}
 		if (read !== this.#reads) return;
 		const managed = status.managed;
+		const legacyAccount = status.legacyAccount;
+		const inactive = managed.state === "failed" && managed.reason === "inactive";
 		const pending = managed.state === "failed" && managed.reason === "revocation_pending";
 		// Clear the retry notice only on a confirmed outcome; a durable fence survives restarts.
 		const signOutError = pending
@@ -293,14 +403,15 @@ export class AccountService {
 			: managed.state === "signed_in" || managed.state === "signed_out"
 				? null
 				: (this.#state.signOutError ?? null);
+		const accountStatus = { legacyAccount, signOutError };
 		if (managed.state !== "signed_in") {
-			// No credentials (signed out here or in another Kilo app): nothing is left to call expired.
+			// No active account. An inactive grant is recoverable only by signing out.
 			this.#set({
+				...accountStatus,
 				signedIn: false,
 				profile: null,
 				profileError: null,
-				signInExpired: false,
-				signOutError,
+				signInExpired: inactive,
 			});
 			return;
 		}
@@ -312,32 +423,38 @@ export class AccountService {
 			// A 401 says Kilo no longer accepts the sign-in; any other failure is passing.
 			// Not while a sign-in is storing new credentials, which are about to replace these.
 			if (error instanceof KiloUnauthorizedError && !this.#signInInProgress()) {
-				this.#markExpired({ signOutError });
+				this.#markExpired(accountStatus);
 				return;
 			}
 			this.#set({
+				...accountStatus,
 				signedIn: true,
 				profile: null,
 				profileError: errorMessage(error, "Could not load your Kilo account"),
 				signInExpired: false,
-				signOutError,
 			});
 			return;
 		}
 		if (read !== this.#reads) return;
-		this.#set({ signedIn: true, profile, profileError: null, signInExpired: false, signOutError });
+		this.#set({
+			...accountStatus,
+			signedIn: true,
+			profile,
+			profileError: null,
+			signInExpired: false,
+		});
 	}
 
 	#signInInProgress(): boolean {
 		const status = this.#state.deviceSignIn.status;
-		return status === "initiating" || status === "waiting";
+		return status === "initiating" || status === "waiting" || status === "confirming";
 	}
 
 	/**
 	 * The credentials stay: every Kilo app on the machine shares them, and the
 	 * Kilo CLI and VS Code keep them too. Signing in again replaces them.
 	 */
-	#markExpired(patch: Partial<Pick<AccountState, "signOutError">> = {}): void {
+	#markExpired(patch: Partial<Pick<AccountState, "signOutError" | "legacyAccount">> = {}): void {
 		this.#set({
 			signedIn: false,
 			profile: null,

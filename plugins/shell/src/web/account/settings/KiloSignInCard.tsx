@@ -22,14 +22,23 @@ const SIGN_IN_BENEFITS = [
 /** Signed-out CTA used by Settings and the first-run onboarding wizard. */
 export function KiloSignInCard({
 	onLogin,
+	onReconnect,
+	onSignOut,
 	embedded = false,
 	expired = false,
+	reconnect = false,
 }: {
 	onLogin: () => void;
+	/** Reconnects an existing pre-UTS Kilo sign-in instead of a fresh sign-in. */
+	onReconnect?: () => void;
+	/** Clears an inactive grant that keeps the account unavailable. */
+	onSignOut?: () => void;
 	/** Skip the outer frame when nested inside another bordered card. */
 	embedded?: boolean;
 	/** The previous sign-in stopped working, so this asks to sign in again. */
 	expired?: boolean;
+	/** A previous Kilo sign-in on this device waits on the managed reconnect. */
+	reconnect?: boolean;
 }) {
 	return (
 		<div
@@ -39,17 +48,39 @@ export function KiloSignInCard({
 			<div className="flex flex-col items-center px-6 pt-6 pb-5 text-center">
 				<KiloMark />
 				<h2 className="mt-4 text-sm font-medium">
-					{expired ? "Your Kilo sign-in has expired or was revoked" : "Connect your Kilo account"}
+					{reconnect
+						? "Reconnect your Kilo account"
+						: expired
+							? "Your Kilo sign-in has expired or was revoked"
+							: "Connect your Kilo account"}
 				</h2>
 				<p className="text-muted-foreground mt-1.5 max-w-sm text-sm text-balance">
-					{expired
-						? "Sign in again to keep using your models, credit balance, and team workspaces."
-						: "One connection for frontier models, your credit balance, and team workspaces — without leaving the app."}
+					{reconnect
+						? "A previous Kilo sign-in is still on this device. Reconnect it to keep your models, credit balance, and team workspaces."
+						: expired
+							? "Sign in again to keep using your models, credit balance, and team workspaces."
+							: "One connection for frontier models, your credit balance, and team workspaces — without leaving the app."}
 				</p>
-				<Button type="button" className="mt-4" onClick={onLogin} data-qa-id="kilo-account-login">
-					Sign in
+				<Button
+					type="button"
+					className="mt-4"
+					onClick={reconnect ? onReconnect : onLogin}
+					data-qa-id={reconnect ? "kilo-account-reconnect" : "kilo-account-login"}
+				>
+					{reconnect ? "Reconnect Kilo" : "Sign in"}
 					<ArrowUpRightIcon data-icon="inline-end" />
 				</Button>
+				{expired && onSignOut ? (
+					<Button
+						type="button"
+						variant="ghost"
+						className="mt-2"
+						onClick={onSignOut}
+						data-qa-id="kilo-account-sign-out"
+					>
+						Sign out
+					</Button>
+				) : null}
 			</div>
 			<Separator />
 			<ItemGroup className="grid grid-cols-3 gap-2 p-3">

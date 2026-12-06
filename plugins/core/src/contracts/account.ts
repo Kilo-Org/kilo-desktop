@@ -43,11 +43,17 @@ export type KiloProfile = z.output<typeof profileSchema>;
 
 /** Where the device sign-in flow is: the code to show and the page to open while `waiting`. */
 export const deviceSignInSchema = z.object({
-	status: z.enum(["idle", "initiating", "waiting", "finishing", "error"]),
+	status: z.enum(["idle", "initiating", "waiting", "confirming", "finishing", "error"]),
 	code: z.string().optional(),
 	verificationUrl: z.string().optional(),
-	/** Seconds the code stays valid. */
+	/** Seconds the code stays valid, when the CLI names a deadline. */
 	expiresIn: z.number().optional(),
+	/** The account the CLI asks the person to confirm before attaching it. */
+	account: z.object({ email: z.string(), name: z.string().nullable().optional() }).optional(),
+	/** The exact managed attempt awaiting confirmation or still available to cancel after an error. */
+	attemptID: z.string().optional(),
+	/** This attempt is the explicit managed reconnect, not an ordinary sign-in. */
+	reconnect: z.boolean().optional(),
 	error: z.string().optional(),
 });
 export type DeviceSignInState = z.output<typeof deviceSignInSchema>;
@@ -66,6 +72,8 @@ export const accountStateSchema = z.object({
 	refreshing: z.boolean(),
 	/** A managed sign-out that did not finish; the account keeps its actual state until a retry. */
 	signOutError: z.string().nullable(),
+	/** The CLI's existing pre-UTS Kilo auth entry is present; presence only. */
+	legacyAccount: z.boolean(),
 });
 export type AccountState = z.output<typeof accountStateSchema>;
 
@@ -82,6 +90,10 @@ export const KiloAccount = defineDomainObject({
 	methods: {
 		/** Runs the device sign-in flow; resolves once it ends. Concurrent calls share one flow. */
 		signIn: method(nothing, z.object({ signedIn: z.boolean() })),
+		/** Reconnects an existing pre-UTS Kilo sign-in through the managed reconnect. */
+		reconnect: method(nothing, z.object({ signedIn: z.boolean() })),
+		/** Confirms the held managed reconnect for the named attempt. */
+		confirmSignIn: method(z.object({ attemptID: z.string() }), nothing),
 		cancelSignIn: method(nothing, nothing),
 		signOut: method(nothing, nothing),
 		refresh: method(nothing, nothing),

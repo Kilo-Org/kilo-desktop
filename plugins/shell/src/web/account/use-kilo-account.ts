@@ -24,7 +24,11 @@ export interface KiloAccountView {
 	readonly refreshing: boolean;
 	/** A managed sign-out that needs another try; the account state is unchanged. */
 	readonly signOutError: string | null;
+	/** A pre-UTS Kilo sign-in waits on the managed reconnect. */
+	readonly legacyAccount: boolean;
 	signIn(): void;
+	reconnect(): void;
+	confirmSignIn(attemptID: string): void;
 	cancelSignIn(): void;
 	signOut(): void;
 	refresh(): void;
@@ -41,6 +45,7 @@ const UNAVAILABLE: AccountState = {
 	deviceSignIn: { status: "idle" },
 	refreshing: false,
 	signOutError: null,
+	legacyAccount: false,
 };
 
 const selectAccount = (state: AccountState) => state;
@@ -77,7 +82,10 @@ export function useKiloAccount(): KiloAccountView {
 		deviceSignIn: state.deviceSignIn,
 		refreshing: state.refreshing,
 		signOutError: state.signOutError,
+		legacyAccount: state.legacyAccount,
 		signIn: () => call((methods) => methods.signIn(undefined)),
+		reconnect: () => call((methods) => methods.reconnect(undefined)),
+		confirmSignIn: (attemptID) => call((methods) => methods.confirmSignIn({ attemptID })),
 		cancelSignIn: () => call((methods) => methods.cancelSignIn(undefined)),
 		signOut: () => call((methods) => methods.signOut(undefined)),
 		refresh: () => call((methods) => methods.refresh(undefined)),

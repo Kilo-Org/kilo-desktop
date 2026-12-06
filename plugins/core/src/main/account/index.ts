@@ -1,6 +1,7 @@
 import {
 	KernelError,
 	KernelIdentityProvider,
+	KernelOs,
 	KernelTelemetry,
 	KernelWindows,
 	type AccountSource,
@@ -46,6 +47,8 @@ export interface AccountOptions {
 	 * returns the saved JSON, or null when there is none.
 	 */
 	readonly predecessorTerms?: readonly (() => string | null)[];
+	/** Opens the managed sign-in URL; defaults to the host's browser. */
+	readonly openUrl?: (url: string) => void;
 	readonly now?: () => number;
 }
 
@@ -143,8 +146,13 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 			track("logged-out");
 		},
 		focusApp: () => focusApp(),
+		openUrl: (url) => {
+			if (options.openUrl) options.openUrl(url);
+			else openUrl(url);
+		},
 	});
 	let focusApp = () => {};
+	let openUrl = (_url: string) => {};
 	sdk.domainObjects.provide(KiloAccount, (ctx) => {
 		accountCtx = ctx;
 		focusApp = () =>
@@ -152,10 +160,17 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 				.get(KernelWindows)
 				?.methods.focusMain(undefined)
 				.catch(() => undefined);
+		openUrl = (url) =>
+			void ctx.domainObjects
+				.get(KernelOs)
+				?.methods.openExternal({ url })
+				.catch(() => undefined);
 		return {
 			initialState: INITIAL_ACCOUNT,
 			methods: {
 				signIn: () => service.signIn(),
+				reconnect: () => service.reconnect(),
+				confirmSignIn: ({ attemptID }) => service.confirmSignIn(attemptID),
 				cancelSignIn: () => service.cancelSignIn(),
 				signOut: () => service.signOut(),
 				refresh: () => service.refresh(),

@@ -60,6 +60,7 @@ const SIGNED_OUT: AccountState = {
 	deviceSignIn: { status: "idle" },
 	refreshing: false,
 	signOutError: null,
+	legacyAccount: false,
 };
 
 function signedIn(currentOrgId: string | null): AccountState {
@@ -131,6 +132,8 @@ async function bootModels(options: BootOptions = {}) {
 						initialState: initialAccount,
 						methods: {
 							signIn: () => ({ signedIn: true }),
+							reconnect: () => ({ signedIn: false }),
+							confirmSignIn: () => undefined,
 							cancelSignIn: () => undefined,
 							signOut: () => undefined,
 							refresh: () => undefined,

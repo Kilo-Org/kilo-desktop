@@ -219,15 +219,52 @@ describe("Kilo account panel", () => {
 		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
 	});
 
-	it("offers Kilo Pass to a personal account without one", async () => {
-		const { openExternal } = await openAccountPanel({
+	it("does not upsell Kilo Pass when the CLI omits subscription state", async () => {
+		await openAccountPanel({
 			account: { ...SIGNED_IN, profile: { ...PROFILE, kiloPass: null } },
 		});
 
-		await page.getByTestId("kilo-account-get-pass").click();
+		await expect.element(page.getByTestId("kilo-account-balance")).toBeInTheDocument();
+		await expect.element(page.getByTestId("kilo-account-get-pass")).not.toBeInTheDocument();
+	});
+
+	it("offers reconnect for a pre-UTS Kilo sign-in", async () => {
+		const { methods } = await openAccountPanel({
+			account: { ...SIGNED_OUT, legacyAccount: true },
+		});
+
+		await expect.element(page.getByTestId("kilo-account-reconnect")).toBeInTheDocument();
+		await expect.element(page.getByTestId("kilo-account-login")).not.toBeInTheDocument();
+		await page.getByTestId("kilo-account-reconnect").click();
+		await vi.waitFor(() => expect(methods.reconnect).toHaveBeenCalled());
+	});
+
+	it("offers sign-out for an inactive grant", async () => {
+		const { methods } = await openAccountPanel({
+			account: { ...SIGNED_OUT, signInExpired: true },
+		});
+
+		await page.getByTestId("kilo-account-sign-out").click();
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+	});
+
+	it("confirms the held managed account", async () => {
+		const { methods } = await openAccountPanel({
+			account: {
+				...SIGNED_OUT,
+				deviceSignIn: {
+					status: "confirming",
+					attemptID: "attempt-1",
+					account: { email: "ada@example.com", name: "Ada Lovelace" },
+				},
+			},
+		});
+
+		await expect.element(page.getByText("ada@example.com", { exact: false })).toBeVisible();
+		await page.getByTestId("kilo-account-confirm").click();
 		await vi.waitFor(() =>
-			expect(openExternal).toHaveBeenCalledWith(
-				{ url: "https://kilo.ai/pricing/kilo-pass" },
+			expect(methods.confirmSignIn).toHaveBeenCalledWith(
+				{ attemptID: "attempt-1" },
 				expect.anything(),
 			),
 		);

@@ -15,19 +15,19 @@ export function formatTime(seconds: number): string {
 	return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
-/** Seconds left on the device code, ticking while the login is waiting. */
-export function useDeviceAuthCountdown(deviceAuth: DeviceSignInState): number {
-	const expiresIn = deviceAuth.expiresIn ?? 900;
+/** Seconds left on the device code, ticking while the login is waiting; absent without a deadline. */
+export function useDeviceAuthCountdown(deviceAuth: DeviceSignInState): number | undefined {
+	const expiresIn = deviceAuth.expiresIn;
 	const status = deviceAuth.status;
-	const [remaining, setRemaining] = useState(expiresIn);
+	const [remaining, setRemaining] = useState(expiresIn ?? 0);
 	const [countdownFor, setCountdownFor] = useState({ status, expiresIn });
 	if (countdownFor.status !== status || countdownFor.expiresIn !== expiresIn) {
 		setCountdownFor({ status, expiresIn });
-		if (status === "waiting") setRemaining(expiresIn);
+		if (status === "waiting" && expiresIn !== undefined) setRemaining(expiresIn);
 	}
 
 	useEffect(() => {
-		if (status !== "waiting") return;
+		if (status !== "waiting" || expiresIn === undefined) return;
 		const started = Date.now();
 		const id = window.setInterval(() => {
 			const elapsed = Math.floor((Date.now() - started) / 1000);
@@ -36,7 +36,7 @@ export function useDeviceAuthCountdown(deviceAuth: DeviceSignInState): number {
 		return () => window.clearInterval(id);
 	}, [status, expiresIn]);
 
-	return remaining;
+	return expiresIn === undefined ? undefined : remaining;
 }
 
 /**
@@ -47,6 +47,7 @@ export function DeviceAuthPanel({
 	deviceAuth,
 	onCancel,
 	onRetry,
+	onConfirm,
 	onOpenBrowser,
 	onCopy,
 	embedded = false,
@@ -54,6 +55,8 @@ export function DeviceAuthPanel({
 	deviceAuth: DeviceSignInState;
 	onCancel: () => void;
 	onRetry: () => void;
+	/** Confirms the held managed reconnect for its attempt id. */
+	onConfirm?: (attemptID: string) => void;
 	onOpenBrowser: (url: string) => void;
 	onCopy: (text: string) => void;
 	/** Skip the outer frame when nested inside another bordered card. */
@@ -122,6 +125,54 @@ export function DeviceAuthPanel({
 		);
 	}
 
+	if (deviceAuth.status === "confirming") {
+		const account = deviceAuth.account;
+		return (
+			<Panel state="confirming" embedded={embedded}>
+				<div className={cn("flex flex-col gap-3", !embedded && "p-4")}>
+					<div>
+						<p className="text-sm font-medium">Confirm this Kilo account</p>
+						<p className="text-muted-foreground mt-1 text-sm break-words">
+							Kilo verified{" "}
+							{account?.name
+								? `${account.name} (${account.email})`
+								: (account?.email ?? "this account")}
+							. Attach it to this device?
+						</p>
+					</div>
+					{deviceAuth.error ? (
+						<p
+							className="text-destructive text-sm break-words"
+							data-qa-id="kilo-account-confirm-error"
+						>
+							{deviceAuth.error}
+						</p>
+					) : null}
+					<div className="flex flex-wrap items-center gap-2">
+						<Button
+							type="button"
+							size="sm"
+							disabled={!deviceAuth.attemptID}
+							onClick={() => deviceAuth.attemptID && onConfirm?.(deviceAuth.attemptID)}
+							data-qa-id="kilo-account-confirm"
+						>
+							Confirm account
+						</Button>
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							onClick={onCancel}
+							data-qa-id="kilo-account-cancel"
+						>
+							Cancel
+						</Button>
+					</div>
+				</div>
+			</Panel>
+		);
+	}
+
 	if (deviceAuth.status === "finishing") {
 		return (
 			<Panel state="finishing" embedded={embedded}>
@@ -184,10 +235,14 @@ export function DeviceAuthPanel({
 					<span className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs whitespace-nowrap">
 						<Spinner className="size-3.5" />
 						<span>Waiting for approval</span>
-						<span aria-hidden="true">·</span>
-						<span className="tabular-nums" aria-label={`${formatTime(remaining)} remaining`}>
-							{formatTime(remaining)}
-						</span>
+						{remaining !== undefined ? (
+							<>
+								<span aria-hidden="true">·</span>
+								<span className="tabular-nums" aria-label={`${formatTime(remaining)} remaining`}>
+									{formatTime(remaining)}
+								</span>
+							</>
+						) : null}
 					</span>
 
 					<div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:flex-nowrap sm:justify-end">

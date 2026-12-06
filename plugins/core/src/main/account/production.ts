@@ -48,6 +48,8 @@ export function productionAccountOptions(sdk: PluginSdk): AccountOptions {
 		predecessorTerms: [
 			// kilo.account's kv namespace `terms`, which earlier Desktop releases used.
 			() => readIfPresent(path.join(plugins, "kilo.account", "terms.json")),
+			// Older pre-rename profiles saved the acceptance under origin's kilo-ui.
+			() => readIfPresent(path.join(plugins, "kilo-ui", "terms-acceptance.json")),
 		],
 	};
 }

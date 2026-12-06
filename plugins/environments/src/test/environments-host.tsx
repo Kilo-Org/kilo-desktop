@@ -86,6 +86,7 @@ export const SIGNED_IN: AccountState = {
 	deviceSignIn: { status: "idle" },
 	refreshing: false,
 	signOutError: null,
+	legacyAccount: false,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
@@ -179,6 +180,8 @@ export async function bootEnvironmentsHost(options: EnvironmentsHostOptions = {}
 				initialState: initialIdentity,
 				methods: {
 					signIn: () => ({ signedIn: false }),
+					reconnect: () => ({ signedIn: false }),
+					confirmSignIn: unused,
 					cancelSignIn: unused,
 					signOut: unused,
 					refresh: unused,

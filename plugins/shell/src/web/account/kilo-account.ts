@@ -2,7 +2,6 @@ import type { DeviceSignInState, KiloProfile } from "@kilo-desktop/plugin-core/c
 
 export const KILO_PROFILE_URL = "https://app.kilo.ai/profile";
 export const KILO_CREDITS_URL = "https://app.kilo.ai/credits";
-export const KILO_PASS_URL = "https://kilo.ai/pricing/kilo-pass";
 /** The Settings section that hosts the Kilo account panel (`kilo.shell/account`). */
 export const ACCOUNT_SETTINGS_SECTION = "kilo.shell/account";
 

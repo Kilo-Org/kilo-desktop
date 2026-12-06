@@ -35,6 +35,7 @@ export const SIGNED_IN: AccountState = {
 	deviceSignIn: { status: "idle" },
 	refreshing: false,
 	signOutError: null,
+	legacyAccount: false,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
@@ -458,6 +459,11 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 					calls.signIn();
 					return { signedIn: false };
 				},
+				reconnect: () => {
+					calls.signIn();
+					return { signedIn: false };
+				},
+				confirmSignIn: () => undefined,
 				cancelSignIn: () => undefined,
 				signOut: () => undefined,
 				refresh: () => undefined,

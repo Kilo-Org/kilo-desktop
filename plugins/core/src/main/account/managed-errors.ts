@@ -38,6 +38,14 @@ export const ManagedAccountState = z.discriminatedUnion("state", [
 ]);
 export type ManagedAccountStatus = z.output<typeof ManagedAccountState>;
 
+/** The account a managed attempt attached, or asks the person to confirm first. */
+export const ManagedReconnectProjection = z.object({
+	displayName: z.string(),
+	account: z.object({ email: z.string(), name: z.string().nullable().optional() }),
+	confirmationRequired: z.boolean(),
+});
+export type ManagedReconnectProjection = z.output<typeof ManagedReconnectProjection>;
+
 /** The CLI's own bound for a rate-limit interval. */
 export const MAX_RETRY_AFTER_SECONDS = 600;
 /** Used when the managed wire says rate-limited without naming an interval. */
@@ -61,6 +69,46 @@ export class ManagedRateLimited extends Error {
 
 	get userMessage(): string {
 		return `Too many sign-in attempts. Try again in ${this.retryAfterSeconds} seconds.`;
+	}
+}
+
+/** A managed sign-in is already running here or in another host. */
+export class ManagedSignInInProgress extends Error {
+	constructor() {
+		super("A Kilo sign-in is already in progress.");
+		this.name = "ManagedSignInInProgress";
+	}
+}
+
+/** An existing pre-UTS Kilo sign-in must go through the managed reconnect. */
+export class ManagedReconnectRequired extends Error {
+	constructor() {
+		super("Reconnect the existing Kilo sign-in first.");
+		this.name = "ManagedReconnectRequired";
+	}
+}
+
+/** The managed callback completed for a different account than the trusted prior one. */
+export class ManagedAccountMismatch extends Error {
+	constructor() {
+		super("That is a different Kilo account. This device stays disconnected.");
+		this.name = "ManagedAccountMismatch";
+	}
+}
+
+/** The managed attempt is no longer available to complete. */
+export class ManagedAttemptEnded extends Error {
+	constructor(readonly reason: "expired" | "cancelled" | "invalid_request" | "denied") {
+		super(
+			reason === "expired"
+				? "This sign-in attempt expired."
+				: reason === "cancelled"
+					? "This sign-in attempt was cancelled."
+					: reason === "denied"
+						? "Kilo browser sign-in was denied."
+						: "This sign-in attempt is no longer available.",
+		);
+		this.name = "ManagedAttemptEnded";
 	}
 }
 

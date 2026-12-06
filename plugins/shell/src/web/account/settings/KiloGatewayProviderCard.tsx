@@ -70,7 +70,7 @@ export function KiloGatewayProviderDisclosure() {
 							{connected ? "Sign out" : "Sign in"}
 						</ButtonSkeleton>
 					) : null}
-					{connected && !initialLoading ? (
+					{(connected || auth.signInExpired) && !initialLoading ? (
 						<Button
 							type="button"
 							variant="outline"
@@ -83,17 +83,31 @@ export function KiloGatewayProviderDisclosure() {
 						</Button>
 					) : null}
 					{!signedIn && !profileFailed && !showDeviceAuth && !initialLoading ? (
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							disabled={auth.connectionUnavailable}
-							onClick={() => auth.signIn()}
-							data-qa-id="kilo-account-login"
-						>
-							<LogInIcon data-icon="inline-start" />
-							Sign in
-						</Button>
+						auth.legacyAccount && !auth.signInExpired ? (
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={auth.connectionUnavailable}
+								onClick={() => auth.reconnect()}
+								data-qa-id="kilo-account-reconnect"
+							>
+								<LogInIcon data-icon="inline-start" />
+								Reconnect
+							</Button>
+						) : (
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={auth.connectionUnavailable}
+								onClick={() => auth.signIn()}
+								data-qa-id="kilo-account-login"
+							>
+								<LogInIcon data-icon="inline-start" />
+								Sign in
+							</Button>
+						)
 					) : null}
 				</SummaryCard.Actions>
 			</SummaryCard.Row>

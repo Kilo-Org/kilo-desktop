@@ -17,7 +17,6 @@ import {
 	formatRenewalDate,
 	isPersonalAccount,
 	KILO_CREDITS_URL,
-	KILO_PASS_URL,
 	KILO_PROFILE_URL,
 	passUsagePercent,
 } from "../kilo-account";
@@ -72,7 +71,8 @@ export function KiloGatewayAccountPanel({
 					embedded
 					deviceAuth={auth.deviceSignIn}
 					onCancel={auth.cancelSignIn}
-					onRetry={auth.signIn}
+					onRetry={auth.deviceSignIn.reconnect ? auth.reconnect : auth.signIn}
+					onConfirm={auth.confirmSignIn}
 					onOpenBrowser={auth.openExternal}
 					onCopy={copyText}
 				/>
@@ -88,7 +88,14 @@ export function KiloGatewayAccountPanel({
 			) : null}
 
 			{!showDeviceAuth && !signedIn && !profileFailed ? (
-				<KiloSignInCard embedded expired={auth.signInExpired} onLogin={auth.signIn} />
+				<KiloSignInCard
+					embedded
+					expired={auth.signInExpired}
+					reconnect={auth.legacyAccount}
+					onLogin={auth.signIn}
+					onReconnect={auth.reconnect}
+					onSignOut={auth.signOut}
+				/>
 			) : null}
 
 			{signedIn && auth.profile ? (
@@ -220,26 +227,6 @@ function SignedInView({
 
 			{isPersonalAccount(profile) && profile.kiloPass ? (
 				<KiloPassUsage pass={profile.kiloPass} />
-			) : null}
-
-			{isPersonalAccount(profile) && !profile.kiloPass ? (
-				<div className="flex items-center justify-between gap-4">
-					<div className="min-w-0">
-						<p className="text-sm font-medium">Kilo Pass</p>
-						<p className="text-muted-foreground mt-0.5 text-xs">
-							Monthly credits at a flat rate for heavy usage.
-						</p>
-					</div>
-					<ExternalLink
-						href={KILO_PASS_URL}
-						onOpen={auth.openExternal}
-						className={buttonVariants({ variant: "outline", size: "sm" })}
-						data-qa-id="kilo-account-get-pass"
-					>
-						Get Kilo Pass
-						<ArrowUpRightIcon data-icon="inline-end" />
-					</ExternalLink>
-				</div>
 			) : null}
 		</div>
 	);

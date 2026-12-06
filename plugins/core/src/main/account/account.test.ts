@@ -36,7 +36,7 @@ import {
 	type ManagedAuthStatus,
 	type PersistedTerms,
 } from "./index";
-import type { ManagedAccountStatus } from "./managed-errors";
+import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
 import { ManagedRateLimited, ManagedSignOutFailed } from "./managed-errors";
 import { inMemoryTerms, TermsRecord } from "./terms";
 
@@ -69,14 +69,20 @@ const CONNECTION: ServerConnection = {
 /** The Kilo CLI's account API: what the app can read and do through the server. */
 class FakeKiloAccount implements KiloAccountClient {
 	authenticated = false;
+	legacyAccount = false;
 	profileResult: KiloProfile | Error = PROFILE;
 	readonly disposed = vi.fn(async () => {});
 	readonly cancelled: string[] = [];
+	readonly confirmed: string[] = [];
+	readonly authorizeOptions: ({ reconnect?: boolean } | undefined)[] = [];
 	authStatusCalls = 0;
 	managed: ManagedAccountStatus | undefined;
 	attemptID = "attempt-1";
+	expiresAt: number | undefined;
+	/** What the managed callback projects; a confirmation still needs `confirm`. */
+	projection: ManagedReconnectProjection | undefined;
 	callbackAttemptID: string | undefined;
-	#approve: (() => void) | undefined;
+	#approve: ((projection: ManagedReconnectProjection | undefined) => void) | undefined;
 	#reject: ((error: Error) => void) | undefined;
 	signOutError: Error | undefined;
 
@@ -87,26 +93,37 @@ class FakeKiloAccount implements KiloAccountClient {
 			(this.authenticated
 				? { state: "signed_in", displayName: "Ada Lovelace" }
 				: { state: "signed_out" });
-		return { managed };
+		return { managed, legacyAccount: this.legacyAccount };
 	}
 	async profile() {
 		if (this.profileResult instanceof Error) throw this.profileResult;
 		return this.profileResult;
 	}
-	async authorize() {
+	async authorize(options?: { reconnect?: boolean }) {
+		this.authorizeOptions.push(options);
 		return {
 			url: "https://app.kilo.ai/device",
 			instructions: "Enter code: ABCD-1234",
 			attemptID: this.attemptID,
+			...(this.expiresAt === undefined ? {} : { expiresAt: this.expiresAt }),
 		};
 	}
 	callback(signal: AbortSignal, attemptID: string) {
 		this.callbackAttemptID = attemptID;
-		return new Promise<void>((resolve, reject) => {
+		return new Promise<ManagedReconnectProjection | undefined>((resolve, reject) => {
 			this.#approve = resolve;
 			this.#reject = reject;
 			signal.addEventListener("abort", () => reject(new Error("aborted")));
 		});
+	}
+	async confirm(attemptID: string) {
+		this.confirmed.push(attemptID);
+		const projection = this.projection ?? {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: false,
+		};
+		return { ...projection, confirmationRequired: false };
 	}
 	async cancel(attemptID: string) {
 		this.cancelled.push(attemptID);
@@ -114,7 +131,7 @@ class FakeKiloAccount implements KiloAccountClient {
 	/** The person approves the code in their browser. */
 	approve() {
 		this.authenticated = true;
-		this.#approve?.();
+		this.#approve?.(this.projection);
 	}
 	deny(message: string) {
 		this.#reject?.(new Error(message));
@@ -122,6 +139,8 @@ class FakeKiloAccount implements KiloAccountClient {
 	async signOut() {
 		if (this.signOutError) throw this.signOutError;
 		this.authenticated = false;
+		this.legacyAccount = false;
+		this.managed = undefined;
 	}
 	dispose = this.disposed;
 }
@@ -142,6 +161,7 @@ interface Booted {
 	readonly tracked: TelemetryEnvelope[];
 	readonly storage: Storage;
 	readonly focusMain: ReturnType<typeof vi.fn>;
+	readonly opened: string[];
 }
 
 const termsKv = (storage: Storage) =>
@@ -162,6 +182,7 @@ async function boot(
 	const storage = options.storage ?? createMemoryStorage("/data/plugins/kilo.core");
 	const tracked: TelemetryEnvelope[] = [];
 	const focusMain = vi.fn();
+	const opened: string[] = [];
 	let server: DomainObjectProvider<typeof KiloServer> | undefined;
 	let chats: DomainObjectProvider<typeof Chats> | undefined;
 	const unused = () => {
@@ -194,6 +215,7 @@ async function boot(
 							termsStorage: termsKv(storage),
 							...(options.now ? { now: options.now } : {}),
 							...(options.predecessorTerms ? { predecessorTerms: options.predecessorTerms } : {}),
+							openUrl: (url) => void opened.push(url),
 						});
 						// Another area provides the server, usually after the account.
 						if (!options.serverFirst) provideServer();
@@ -250,6 +272,7 @@ async function boot(
 		tracked,
 		storage,
 		focusMain,
+		opened,
 	};
 }
 
@@ -611,6 +634,78 @@ describe("signing in to Kilo", () => {
 		expect(accountOf(kernel).getState().deviceSignIn).toEqual({ status: "idle" });
 	});
 
+	it("reconnects a pre-UTS sign-in and confirms the exact held account", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		const { kernel, opened } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().legacyAccount).toBe(true));
+
+		const signingIn = accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({
+				status: "waiting",
+				reconnect: true,
+				verificationUrl: "https://app.kilo.ai/device",
+			}),
+		);
+		expect(account.authorizeOptions).toEqual([{ reconnect: true }]);
+		expect(opened).toEqual(["https://app.kilo.ai/device"]);
+
+		account.approve();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({
+				status: "confirming",
+				attemptID: "attempt-1",
+				account: { email: "ada@example.com" },
+			}),
+		);
+
+		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-1" });
+		await expect(signingIn).resolves.toEqual({ signedIn: true });
+		expect(account.confirmed).toEqual(["attempt-1"]);
+		expect(accountOf(kernel).getState()).toMatchObject({ signedIn: true, profile: PROFILE });
+	});
+
+	it("uses the CLI's device deadline for the countdown", async () => {
+		const account = new FakeKiloAccount();
+		account.expiresAt = Date.now() + 300_000;
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		void accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({ status: "waiting" }),
+		);
+		const { expiresIn } = accountOf(kernel).getState().deviceSignIn;
+		expect(expiresIn).toBeGreaterThan(290);
+		expect(expiresIn).toBeLessThanOrEqual(300);
+	});
+
+	it("keeps sign-out available for an inactive managed grant", async () => {
+		const account = new FakeKiloAccount();
+		account.managed = { state: "failed", reason: "inactive" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState()).toMatchObject({
+				signedIn: false,
+				signInExpired: true,
+			}),
+		);
+
+		await accountOf(kernel).methods.signOut(undefined);
+
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: false,
+			signInExpired: false,
+			legacyAccount: false,
+		});
+	});
+
 	it("echoes the managed attempt id when it completes the sign-in", async () => {
 		const account = new FakeKiloAccount();
 		account.attemptID = "attempt-2";
@@ -825,6 +920,7 @@ describe("signing in to Kilo", () => {
 					(release = () =>
 						resolve({
 							managed: { state: "failed", reason: "revocation_pending" },
+							legacyAccount: false,
 						})),
 			);
 		};
@@ -848,7 +944,10 @@ describe("signing in to Kilo", () => {
 			expect(accountOf(kernel).getState().signOutError).toBe("Sign-out didn’t finish; retry"),
 		);
 
-		account.authStatus = async () => ({ managed: { state: "failed", reason: "unavailable" } });
+		account.authStatus = async () => ({
+			managed: { state: "failed", reason: "unavailable" },
+			legacyAccount: false,
+		});
 		await accountOf(kernel).methods.refresh(undefined);
 
 		expect(accountOf(kernel).getState()).toMatchObject({
@@ -872,7 +971,10 @@ describe("signing in to Kilo", () => {
 			return new Promise(
 				(resolve) =>
 					(release = () =>
-						resolve({ managed: { state: "signed_in", displayName: "Ada Lovelace" } })),
+						resolve({
+							managed: { state: "signed_in", displayName: "Ada Lovelace" },
+							legacyAccount: false,
+						})),
 			);
 		};
 		const refreshing = accountOf(kernel).methods.refresh(undefined);

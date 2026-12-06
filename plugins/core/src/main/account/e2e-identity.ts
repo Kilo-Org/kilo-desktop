@@ -30,7 +30,10 @@ export function isE2eSignedIn(
 export function withE2eIdentity(client: KiloAccountClient): KiloAccountClient {
 	return {
 		...client,
-		authStatus: async () => ({ managed: { state: "signed_in" as const, displayName: "E2E" } }),
+		authStatus: async () => ({
+			managed: { state: "signed_in" as const, displayName: "E2E" },
+			legacyAccount: false,
+		}),
 		profile: async () => E2E_PROFILE,
 	};
 }

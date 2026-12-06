@@ -187,6 +187,14 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			if (!response.ok) {
 				const reason = managedReason(body);
 				if (reason === "account_mismatch") throw new ManagedAccountMismatch();
+				if (
+					reason === "expired" ||
+					reason === "cancelled" ||
+					reason === "invalid_request" ||
+					reason === "denied"
+				) {
+					throw new ManagedAttemptEnded(reason);
+				}
 				if (reason === "account_busy") {
 					throw new Error("Kilo could not confirm this account. Try again.");
 				}

@@ -101,16 +101,23 @@ export function SignInStep({
 		);
 	}
 
-	if (auth.signInExpired) {
+	if (auth.signInExpired || auth.signOutError) {
+		const signOutError = auth.signOutError;
 		return (
 			<div className="flex flex-col gap-6">
 				<div className="flex flex-col items-start gap-2.5">
-					<span className="text-sm font-medium">Your Kilo sign-in has expired</span>
-					<span className="text-muted-foreground text-sm">
-						Sign out of the stored Kilo grant, then sign in again.
+					<span className="text-sm font-medium">
+						{signOutError ? "Finish signing out of Kilo" : "Your Kilo sign-in has expired"}
 					</span>
-					<Button type="button" onClick={auth.signOut} data-qa-id="kilo-account-sign-out">
-						Sign out
+					<span className="text-muted-foreground text-sm">
+						{signOutError ?? "Sign out of the stored Kilo grant, then sign in again."}
+					</span>
+					<Button
+						type="button"
+						onClick={auth.signOut}
+						data-qa-id={signOutError ? "kilo-account-signout-retry" : "kilo-account-sign-out"}
+					>
+						{signOutError ? "Retry sign out" : "Sign out"}
 					</Button>
 				</div>
 			</div>

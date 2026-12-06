@@ -83,6 +83,10 @@ class FakeKiloAccount implements KiloAccountClient {
 	projection: ManagedReconnectProjection | undefined;
 	confirmError: Error | undefined;
 	confirmGate: Promise<void> | undefined;
+	/** What a replay of the callback reports after the first call. */
+	replayResult: ManagedReconnectProjection | undefined;
+	replayError: Error | undefined;
+	callbackCalls = 0;
 	callbackAttemptID: string | undefined;
 	#approve: ((projection: ManagedReconnectProjection | undefined) => void) | undefined;
 	#reject: ((error: Error) => void) | undefined;
@@ -112,6 +116,13 @@ class FakeKiloAccount implements KiloAccountClient {
 	}
 	callback(signal: AbortSignal, attemptID: string) {
 		this.callbackAttemptID = attemptID;
+		this.callbackCalls += 1;
+		if (this.replayResult !== undefined && this.callbackCalls > 1) {
+			return Promise.resolve(this.replayResult);
+		}
+		if (this.replayError !== undefined && this.callbackCalls > 1) {
+			return Promise.reject(this.replayError);
+		}
 		return new Promise<ManagedReconnectProjection | undefined>((resolve, reject) => {
 			this.#approve = resolve;
 			this.#reject = reject;
@@ -796,6 +807,73 @@ describe("signing in to Kilo", () => {
 
 		release();
 		await expect(signingIn).resolves.toEqual({ signedIn: true });
+	});
+
+	it("treats an ambiguous confirm reply as committed when the attempt replays", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		account.replayResult = { ...account.projection, confirmationRequired: false };
+		account.confirmError = new Error("socket hang up");
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().legacyAccount).toBe(true));
+
+		const signingIn = accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
+		);
+
+		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-1" });
+
+		await expect(signingIn).resolves.toEqual({ signedIn: true });
+		expect(account.callbackCalls).toBe(2);
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: true,
+			deviceSignIn: { status: "idle" },
+		});
+	});
+
+	it("keeps the attempt for retry when a lost confirm cannot be reconciled", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		account.replayError = new Error("still offline");
+		account.confirmError = new Error("socket hang up");
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().legacyAccount).toBe(true));
+
+		void accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
+		);
+		// The held reconnect has not published: auth status is still pending, not signed in.
+		account.managed = { state: "pending" };
+
+		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-1" });
+
+		expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({
+			status: "confirming",
+			attemptID: "attempt-1",
+			busy: false,
+			error: "socket hang up",
+		});
+		await accountOf(kernel).methods.cancelSignIn(undefined);
 	});
 
 	it("echoes the managed attempt id when it completes the sign-in", async () => {

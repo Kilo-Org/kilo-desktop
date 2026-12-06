@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { ServerConnection } from "../../contracts";
 import { createKiloAccountClient } from "./kilo-client";
-import { ManagedRateLimited, ManagedSignOutFailed } from "./managed-errors";
+import { ManagedAttemptEnded, ManagedRateLimited, ManagedSignOutFailed } from "./managed-errors";
 
 interface Failure {
 	readonly status: number;
@@ -16,6 +16,7 @@ interface Failure {
 interface Failures {
 	readonly authorize?: Failure;
 	readonly signOut?: Failure;
+	readonly confirm?: Failure;
 }
 
 interface Seen {
@@ -50,9 +51,11 @@ async function listen(
 		const failure =
 			path === "/provider/kilo/oauth/authorize"
 				? failures.authorize
-				: path.startsWith("/auth/")
-					? failures.signOut
-					: undefined;
+				: path === "/provider/kilo/oauth/confirm"
+					? failures.confirm
+					: path.startsWith("/auth/")
+						? failures.signOut
+						: undefined;
 		if (failure) {
 			response.statusCode = failure.status;
 			for (const [key, value] of Object.entries(failure.headers ?? {}))
@@ -185,6 +188,17 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		await expect(client.confirm("attempt-confirm")).resolves.toEqual(projection);
 		const confirm = seen.find((entry) => entry.url.startsWith("/provider/kilo/oauth/confirm"));
 		expect(confirm?.body).toEqual({ attemptID: "attempt-confirm" });
+	});
+
+	it("reports a terminal confirm refusal as an ended attempt", async () => {
+		const client = createKiloAccountClient(
+			await listen([], {}, { confirm: { status: 409, body: { error: "expired" } } }),
+		);
+
+		const failure = await client.confirm("attempt-expired").catch((error: unknown) => error);
+
+		expect(failure).toBeInstanceOf(ManagedAttemptEnded);
+		expect((failure as ManagedAttemptEnded).reason).toBe("expired");
 	});
 
 	it("echoes the attempt id in the callback body", async () => {

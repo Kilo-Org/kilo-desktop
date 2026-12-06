@@ -50,6 +50,10 @@ export interface KiloAccountClient {
 
 const IDLE: DeviceSignInState = { status: "idle" };
 type ConfirmationOutcome = "confirmed" | "cancelled";
+interface HeldConfirmation {
+	readonly attemptID: string;
+	readonly resolve: (outcome: ConfirmationOutcome) => void;
+}
 
 export const INITIAL_ACCOUNT: AccountState = {
 	connection: "pending",
@@ -136,12 +140,7 @@ export class AccountService {
 	/** The server-side attempt a managed authorize returned, so cancel can end it there. */
 	#attemptID: string | undefined;
 	/** A held managed reconnect waiting for the person to confirm the account. */
-	#confirmation:
-		| {
-				readonly attemptID: string;
-				readonly resolve: (outcome: ConfirmationOutcome) => void;
-		  }
-		| undefined;
+	#confirmation: HeldConfirmation | undefined;
 	#signingIn: Promise<{ signedIn: boolean }> | undefined;
 	/** The CLI reports the managed grant itself inactive; only a sign-out recovers it. */
 	#inactive = false;
@@ -236,18 +235,19 @@ export class AccountService {
 		} catch (error) {
 			if (this.#confirmation !== pending) return;
 			if (error instanceof ManagedAttemptEnded || error instanceof ManagedAccountMismatch) {
-				// The attempt is dead: leave the confirmation screen, settle the flow, and
-				// let the error offer a fresh reconnect instead of a Confirm for a dead id.
-				this.#confirmation = undefined;
-				this.#attemptID = undefined;
-				this.#set({
-					deviceSignIn: {
-						status: "error",
-						error: errorMessage(error, "This sign-in attempt has ended."),
-						...(reconnect ? { reconnect: true } : {}),
-					},
-				});
-				pending.resolve("cancelled");
+				this.#settleEnded(pending, error, reconnect);
+				return;
+			}
+			// A lost or ambiguous reply may hide a committed account. Replay this
+			// attempt's callback, then ask auth status, before showing Confirm again.
+			const reconciled = await this.#reconcileConfirmed(client, attemptID);
+			if (this.#confirmation !== pending) return;
+			if (reconciled.outcome === "confirmed") {
+				pending.resolve("confirmed");
+				return;
+			}
+			if (reconciled.outcome === "ended") {
+				this.#settleEnded(pending, reconciled.error, reconnect);
 				return;
 			}
 			this.#set({
@@ -258,6 +258,51 @@ export class AccountService {
 				},
 			});
 		}
+	}
+
+	/** The attempt is dead: leave confirmation, settle the flow, offer a fresh reconnect. */
+	#settleEnded(pending: HeldConfirmation, error: Error, reconnect: boolean): void {
+		this.#confirmation = undefined;
+		this.#attemptID = undefined;
+		this.#set({
+			deviceSignIn: {
+				status: "error",
+				error: errorMessage(error, "This sign-in attempt has ended."),
+				...(reconnect ? { reconnect: true } : {}),
+			},
+		});
+		pending.resolve("cancelled");
+	}
+
+	/**
+	 * A confirm reply went missing. The attempt's own callback replays its outcome;
+	 * a signed-in auth status is the other proof that the account committed.
+	 */
+	async #reconcileConfirmed(
+		client: KiloAccountClient,
+		attemptID: string,
+	): Promise<
+		| { readonly outcome: "confirmed" }
+		| { readonly outcome: "ended"; readonly error: ManagedAttemptEnded | ManagedAccountMismatch }
+		| { readonly outcome: "unknown" }
+	> {
+		try {
+			const replay = await client.callback(AbortSignal.timeout(10_000), attemptID);
+			if (replay === undefined || replay.confirmationRequired === false) {
+				return { outcome: "confirmed" };
+			}
+		} catch (error) {
+			if (error instanceof ManagedAttemptEnded || error instanceof ManagedAccountMismatch) {
+				return { outcome: "ended", error };
+			}
+		}
+		try {
+			const status = await client.authStatus();
+			if (status.managed.state === "signed_in") return { outcome: "confirmed" };
+		} catch {
+			// Still unknown; keep the exact attempt for Retry and Cancel.
+		}
+		return { outcome: "unknown" };
 	}
 
 	cancelSignIn(): void {

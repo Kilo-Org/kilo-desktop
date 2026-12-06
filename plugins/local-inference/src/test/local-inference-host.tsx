@@ -87,10 +87,9 @@ export const SIGNED_IN: AccountState = {
 	profileError: null,
 	signInExpired: false,
 	deviceSignIn: { status: "idle" },
-	organizationError: null,
 	refreshing: false,
-	switchingOrganization: false,
 	signOutError: null,
+	legacyAccount: false,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
@@ -221,10 +220,11 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 				initialState: accountState,
 				methods: {
 					signIn: () => ({ signedIn: false }),
+					reconnect: () => ({ signedIn: false }),
+					confirmSignIn: unused,
 					cancelSignIn: unused,
 					signOut: unused,
 					refresh: unused,
-					setOrganization: unused,
 				},
 			}));
 		},

@@ -32,11 +32,11 @@
 		"zod": "catalog:"
 	},
 	"optionalDependencies": {
-		"@kilocode/cli-darwin-arm64": "7.8.40",
-		"@kilocode/cli-linux-arm64": "7.8.40",
-		"@kilocode/cli-linux-x64-baseline": "7.8.40",
-		"@kilocode/cli-windows-arm64": "7.8.40",
-		"@kilocode/cli-windows-x64-baseline": "7.8.40"
+		"@kilocode/cli-darwin-arm64": "7.8.43",
+		"@kilocode/cli-linux-arm64": "7.8.43",
+		"@kilocode/cli-linux-x64-baseline": "7.8.43",
+		"@kilocode/cli-windows-arm64": "7.8.43",
+		"@kilocode/cli-windows-x64-baseline": "7.8.43"
 	},
 	"devDependencies": {
 		"@modelcontextprotocol/client": "^2.0.0",

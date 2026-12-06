@@ -83,6 +83,25 @@ describe("onboarding sign-in", () => {
 		await vi.waitFor(() => expect(methods.signIn).toHaveBeenCalled());
 	});
 
+	it("offers sign-out recovery for an expired sign-in", async () => {
+		const { methods } = await openSignInStep({ ...SIGNED_OUT, signInExpired: true });
+
+		await expect.element(page.getByText("Your Kilo sign-in has expired")).toBeVisible();
+		await page.getByTestId("kilo-account-sign-out").click();
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+	});
+
+	it("offers sign-out retry while a durable revocation fence holds", async () => {
+		const { methods } = await openSignInStep({
+			...SIGNED_OUT,
+			signOutError: "Sign-out didn’t finish; retry",
+		});
+
+		await expect.element(page.getByText("Finish signing out of Kilo")).toBeVisible();
+		await page.getByTestId("kilo-account-signout-retry").click();
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+	});
+
 	it("continues once signed in", async () => {
 		const { next } = await openSignInStep(SIGNED_IN);
 
@@ -158,6 +177,19 @@ describe("sidebar account", () => {
 		await page.getByTestId("sidebar-kilo-login").click();
 
 		await vi.waitFor(() => expect(methods.signIn).toHaveBeenCalled());
+		await vi.waitFor(() =>
+			expect(openSettings).toHaveBeenCalledWith({ section: "kilo.shell/account" }),
+		);
+	});
+
+	it("reconnects a previous Kilo sign-in from the sidebar", async () => {
+		const { methods, openSettings } = await renderSidebar({
+			account: { ...SIGNED_OUT, legacyAccount: true },
+		});
+
+		await page.getByTestId("sidebar-kilo-login").click();
+
+		await vi.waitFor(() => expect(methods.reconnect).toHaveBeenCalled());
 		await vi.waitFor(() =>
 			expect(openSettings).toHaveBeenCalledWith({ section: "kilo.shell/account" }),
 		);

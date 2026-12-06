@@ -33,10 +33,9 @@ export const SIGNED_IN: AccountState = {
 	profileError: null,
 	signInExpired: false,
 	deviceSignIn: { status: "idle" },
-	organizationError: null,
 	refreshing: false,
-	switchingOrganization: false,
 	signOutError: null,
+	legacyAccount: false,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
@@ -460,10 +459,14 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 					calls.signIn();
 					return { signedIn: false };
 				},
+				reconnect: () => {
+					calls.signIn();
+					return { signedIn: false };
+				},
+				confirmSignIn: () => undefined,
 				cancelSignIn: () => undefined,
 				signOut: () => undefined,
 				refresh: () => undefined,
-				setOrganization: () => undefined,
 			},
 		}));
 	}

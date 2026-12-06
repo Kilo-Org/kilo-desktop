@@ -78,7 +78,7 @@ export function KiloAccountPanel() {
 					{/* Sign-out stays available whenever credentials exist, even when
 					    the profile fetch failed — otherwise that state is unrecoverable
 					    from this page. */}
-					{auth.signedIn === true ? (
+					{auth.signedIn === true || auth.signInExpired ? (
 						<Button
 							type="button"
 							variant="outline"
@@ -91,17 +91,31 @@ export function KiloAccountPanel() {
 						</Button>
 					) : null}
 					{!signedIn && !profileFailed && !showDeviceAuth && !auth.signOutError ? (
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							disabled={auth.connectionUnavailable}
-							onClick={() => auth.signIn()}
-							data-qa-id="account-kilo-sign-in"
-						>
-							<LogInIcon data-icon="inline-start" />
-							Sign in
-						</Button>
+						auth.legacyAccount && !auth.signInExpired ? (
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={auth.connectionUnavailable}
+								onClick={() => auth.reconnect()}
+								data-qa-id="account-kilo-reconnect"
+							>
+								<LogInIcon data-icon="inline-start" />
+								Reconnect
+							</Button>
+						) : (
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={auth.connectionUnavailable}
+								onClick={() => auth.signIn()}
+								data-qa-id="account-kilo-sign-in"
+							>
+								<LogInIcon data-icon="inline-start" />
+								Sign in
+							</Button>
+						)
 					) : null}
 				</SummaryCard.Actions>
 			</SummaryCard.Row>

@@ -1,17 +1,8 @@
-import { useState } from "react";
 import { ArrowUpRightIcon, CircleAlertIcon, RefreshCwIcon, ZapIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Button, buttonVariants } from "@kilo-desktop/ui/components/button";
 import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
-import {
-	Select,
-	SelectContent,
-	SelectGroup,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@kilo-desktop/ui/components/select";
 import { Progress } from "@kilo-desktop/ui/components/progress";
 import { SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { cn } from "@kilo-desktop/ui/lib/utils";
@@ -21,24 +12,18 @@ import { DeviceAuthPanel } from "./DeviceAuthPanel";
 import { useKiloAccount, type KiloAccountView } from "../use-kilo-account";
 import { KiloSignInCard } from "./KiloSignInCard";
 import {
-	buildOrgOptions,
 	formatBalance,
 	formatPassShort,
 	formatRenewalDate,
 	isPersonalAccount,
 	KILO_CREDITS_URL,
-	KILO_PASS_URL,
 	KILO_PROFILE_URL,
-	organizationIdFromValue,
 	passUsagePercent,
-	PERSONAL_ORG_VALUE,
-	resolveCurrentOrgValue,
-	type OrgOption,
 } from "../kilo-account";
-import type { AccountState, KiloProfile } from "@kilo-desktop/plugin-core/contracts";
+import type { KiloProfile } from "@kilo-desktop/plugin-core/contracts";
 
 /**
- * Kilo Gateway account body: device sign-in, profile, org, balance / Kilo Pass,
+ * Kilo Gateway account body: device sign-in, profile, balance / Kilo Pass,
  * and sign-out. Kept free of a settings PageShell so the Providers page can
  * reuse its authorization and recovery states without duplicating the flow.
  */
@@ -49,11 +34,6 @@ export function KiloGatewayAccountPanel({
 	showSignOut?: boolean;
 } = {}) {
 	const auth = useKiloAccount();
-
-	const orgOptions = auth.profile ? buildOrgOptions(auth.profile.profile) : [];
-	const currentOrgValue = auth.profile
-		? resolveCurrentOrgValue(auth.profile, orgOptions)
-		: undefined;
 
 	const copyText = auth.copyText;
 
@@ -91,7 +71,8 @@ export function KiloGatewayAccountPanel({
 					embedded
 					deviceAuth={auth.deviceSignIn}
 					onCancel={auth.cancelSignIn}
-					onRetry={auth.signIn}
+					onRetry={auth.deviceSignIn.reconnect ? auth.reconnect : auth.signIn}
+					onConfirm={auth.confirmSignIn}
 					onOpenBrowser={auth.openExternal}
 					onCopy={copyText}
 				/>
@@ -107,17 +88,18 @@ export function KiloGatewayAccountPanel({
 			) : null}
 
 			{!showDeviceAuth && !signedIn && !profileFailed ? (
-				<KiloSignInCard embedded expired={auth.signInExpired} onLogin={auth.signIn} />
+				<KiloSignInCard
+					embedded
+					expired={auth.signInExpired}
+					reconnect={auth.legacyAccount}
+					onLogin={auth.signIn}
+					onReconnect={auth.reconnect}
+					onSignOut={auth.signOut}
+				/>
 			) : null}
 
 			{signedIn && auth.profile ? (
-				<SignedInView
-					auth={auth}
-					profile={auth.profile}
-					orgOptions={orgOptions}
-					currentOrgValue={currentOrgValue}
-					showSignOut={showSignOut}
-				/>
+				<SignedInView auth={auth} profile={auth.profile} showSignOut={showSignOut} />
 			) : null}
 		</div>
 	);
@@ -178,36 +160,14 @@ export function KiloGatewayAccountLoadingState({
 function SignedInView({
 	auth,
 	profile,
-	orgOptions,
-	currentOrgValue,
 	showSignOut,
 }: {
 	auth: KiloAccountView;
 	profile: KiloProfile;
-	orgOptions: OrgOption[];
-	currentOrgValue: string | undefined;
 	showSignOut: boolean;
 }) {
-	const orgError = useDismissibleOrganizationError(
-		auth.organizationError,
-		auth.switchingOrganization,
-	);
-
 	return (
 		<div className="flex flex-col gap-4">
-			{orgError ? (
-				<AccountError
-					qa="kilo-account-org-error"
-					title="Could not switch organization"
-					message={orgError.message}
-					retrying={auth.switchingOrganization}
-					onRetry={() => auth.setOrganization(orgError.organizationId)}
-					retryQa="kilo-account-org-retry"
-					onDismiss={orgError.dismiss}
-					dismissQa="kilo-account-org-dismiss"
-				/>
-			) : null}
-
 			<div className="flex flex-col gap-2">
 				<div className="grid items-start gap-5 sm:grid-cols-2">
 					{profile.balance ? (
@@ -233,51 +193,6 @@ function SignedInView({
 								</Button>
 							</div>
 						</section>
-					) : null}
-
-					{orgOptions.length > 0 ? (
-						<div className="min-w-0">
-							<p className="text-muted-foreground text-xs font-medium">Organization</p>
-							<Select
-								items={orgOptions.map((o) => ({ value: o.value, label: o.label }))}
-								value={currentOrgValue}
-								disabled={auth.switchingOrganization}
-								onValueChange={(next) => {
-									if (next == null) return;
-									const id = organizationIdFromValue(next);
-									const current =
-										currentOrgValue === PERSONAL_ORG_VALUE ? null : (currentOrgValue ?? null);
-									if (id === current) return;
-									auth.setOrganization(id);
-								}}
-							>
-								<SelectTrigger
-									aria-label="Organization"
-									data-qa-id="kilo-account-org"
-									className="mt-1 w-full"
-								>
-									<SelectValue>
-										{(value) => orgOptions.find((o) => o.value === value)?.label ?? "Personal"}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									<SelectGroup>
-										{orgOptions.map((option) => (
-											<SelectItem key={option.value} value={option.value}>
-												<span className="flex min-w-0 flex-col">
-													<span className="truncate">{option.label}</span>
-													{option.description ? (
-														<span className="text-muted-foreground truncate text-xs">
-															{option.description}
-														</span>
-													) : null}
-												</span>
-											</SelectItem>
-										))}
-									</SelectGroup>
-								</SelectContent>
-							</Select>
-						</div>
 					) : null}
 				</div>
 
@@ -313,53 +228,8 @@ function SignedInView({
 			{isPersonalAccount(profile) && profile.kiloPass ? (
 				<KiloPassUsage pass={profile.kiloPass} />
 			) : null}
-
-			{isPersonalAccount(profile) && !profile.kiloPass ? (
-				<div className="flex items-center justify-between gap-4">
-					<div className="min-w-0">
-						<p className="text-sm font-medium">Kilo Pass</p>
-						<p className="text-muted-foreground mt-0.5 text-xs">
-							Monthly credits at a flat rate for heavy usage.
-						</p>
-					</div>
-					<ExternalLink
-						href={KILO_PASS_URL}
-						onOpen={auth.openExternal}
-						className={buttonVariants({ variant: "outline", size: "sm" })}
-						data-qa-id="kilo-account-get-pass"
-					>
-						Get Kilo Pass
-						<ArrowUpRightIcon data-icon="inline-end" />
-					</ExternalLink>
-				</div>
-			) : null}
 		</div>
 	);
-}
-
-type OrganizationError = NonNullable<AccountState["organizationError"]>;
-
-/**
- * The failed organization switch, until the person dismisses it. kilo.core
- * keeps the error until the next switch, so dismissing only hides it here;
- * the next switch shows whatever it ends with.
- */
-function useDismissibleOrganizationError(
-	error: AccountState["organizationError"],
-	switching: boolean,
-): (OrganizationError & { dismiss: () => void }) | null {
-	const [dismissed, setDismissed] = useState<OrganizationError | null>(null);
-	const [wasSwitching, setWasSwitching] = useState(switching);
-	if (switching !== wasSwitching) {
-		setWasSwitching(switching);
-		if (switching) setDismissed(null);
-	}
-	if (!error || (dismissed && sameOrganizationError(dismissed, error))) return null;
-	return { ...error, dismiss: () => setDismissed(error) };
-}
-
-function sameOrganizationError(a: OrganizationError, b: OrganizationError): boolean {
-	return a.message === b.message && a.organizationId === b.organizationId;
 }
 
 function ProfileLoadError({
@@ -395,8 +265,6 @@ function AccountError({
 	retrying,
 	onRetry,
 	retryQa,
-	onDismiss,
-	dismissQa,
 }: {
 	qa: string;
 	title: string;
@@ -404,8 +272,6 @@ function AccountError({
 	retrying: boolean;
 	onRetry: () => void;
 	retryQa: string;
-	onDismiss?: () => void;
-	dismissQa?: string;
 }) {
 	return (
 		<Alert variant="destructive" data-qa-id={qa}>
@@ -428,17 +294,6 @@ function AccountError({
 						/>
 						Try again
 					</Button>
-					{onDismiss && dismissQa ? (
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							onClick={onDismiss}
-							data-qa-id={dismissQa}
-						>
-							Dismiss
-						</Button>
-					) : null}
 				</div>
 			</AlertDescription>
 		</Alert>

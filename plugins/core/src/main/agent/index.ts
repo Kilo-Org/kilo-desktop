@@ -247,6 +247,9 @@ export async function activateAgent(
 				connect: async (_input, caller) => {
 					serverClientsOnly(caller);
 					await startupReady;
+					if (stopped || disposed) {
+						throw new KernelError("UNAVAILABLE", "The Kilo server has shut down.");
+					}
 					const gated = !ctx.extensions
 						.list(KernelService)
 						.some((contribution) => contribution.key === SERVER_SERVICE_KEY);
@@ -261,6 +264,7 @@ export async function activateAgent(
 				},
 				restart: async () => {
 					await startupReady;
+					if (stopped || disposed) return;
 					if (server.isRunning || server.isStarting) await server.restart();
 					else await services()?.methods.restart({ key: SERVER_SERVICE_KEY });
 				},
@@ -360,8 +364,12 @@ export async function activateAgent(
 			serviceContext = undefined;
 			context.progress("Starting Kilo…");
 			await startupReady;
-			if (stopped) return;
+			if (stopped || context.signal.aborted) return;
 			await server.ensureRunning();
+			if (stopped || context.signal.aborted) {
+				await server.stop();
+				return;
+			}
 			serviceContext = context;
 		},
 		stop: async () => {

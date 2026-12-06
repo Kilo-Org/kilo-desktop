@@ -512,10 +512,12 @@ describe("createKernel — window hydration", () => {
 	});
 
 	it("rejects async callbacks in sdk.onDispose at compile time", () => {
-		const check = (sdk: PluginSdk) => {
+		const check = (sdk: PluginSdk, maybeAsync: () => void | Promise<void>) => {
 			sdk.onDispose(() => undefined);
 			// @ts-expect-error async teardown belongs in plugin stop(), not onDispose()
 			sdk.onDispose(async () => undefined);
+			// @ts-expect-error union disposers that may return a Promise are also rejected
+			sdk.onDispose(maybeAsync);
 		};
 		expect(typeof check).toBe("function");
 	});

@@ -188,11 +188,14 @@ describe("kilo.local-inference in main", () => {
 
 	it("tears down usage and service in stop(), even while import is still in flight", async () => {
 		let finishImport!: () => void;
+		let addModel!: (input: { path: string; name?: string }) => Promise<unknown>;
 		const importStarted = vi.fn(
-			() =>
-				new Promise<void>((resolve) => {
+			(add: (input: { path: string; name?: string }) => Promise<unknown>) => {
+				addModel = add;
+				return new Promise<void>((resolve) => {
 					finishImport = resolve;
-				}),
+				});
+			},
 		);
 		const disposeUsage = vi.fn();
 		const host = await boot({
@@ -219,11 +222,15 @@ describe("kilo.local-inference in main", () => {
 		expect(disposeUsage).toHaveBeenCalledOnce();
 		expect(host.proxy.close).toHaveBeenCalled();
 
+		await addModel({ path: "/tmp/should-not-be-added.gguf", name: "Stale" });
 		finishImport();
 		await host.main.flush();
 		expect(host.storage.saved.get("models")).not.toMatchObject({
 			anacondaDesktopModelsImported: true,
 		});
+		expect(
+			(host.storage.saved.get("models") as { models?: unknown[] } | undefined)?.models ?? [],
+		).toEqual([]);
 	});
 
 	it("opens its settings section when the agent calls its tool", async () => {

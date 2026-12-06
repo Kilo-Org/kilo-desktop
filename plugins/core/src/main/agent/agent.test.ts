@@ -252,11 +252,15 @@ describe("the Kilo server", () => {
 		});
 	});
 
-	it("stops cleanly when quit happens before environmentReady settles", async () => {
+	it("stops cleanly when quit happens before environmentReady settles and rejects pending connect()", async () => {
 		const environmentReady = new Promise<void>(() => {});
 		const { kernel, server } = await boot([], { showWindow: false, environmentReady });
 
+		const connecting = serverOf(kernel).methods.connect(undefined);
+		await kernel.flush();
+
 		await expect(kernel.stop()).resolves.toBeUndefined();
+		await expect(connecting).rejects.toMatchObject({ code: "UNAVAILABLE" });
 		expect(server.spawns).toHaveLength(0);
 		expect(server.endpoints).toHaveLength(0);
 	});

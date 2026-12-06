@@ -76,9 +76,6 @@ export function activateFileWatcher(
 				else if (phase === "stopping" || phase === "stopped") finish(false);
 			});
 			stopWaiting = () => finish(false);
-			const current = app.getState().phase;
-			if (current === "started" || current === "ready") finish(true);
-			else if (current === "stopping" || current === "stopped") finish(false);
 		});
 	};
 

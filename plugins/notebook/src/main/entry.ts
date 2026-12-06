@@ -362,9 +362,14 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 				},
 			} as NotebookHostPlatform["events"]);
 
+			let stopped = false;
+			let disposed = false;
 			let hostService: NotebookHostServiceLike | undefined;
-			const acquire = () =>
-				(hostService ??= options.createHostService({
+			const acquire = () => {
+				if (stopped) {
+					throw new KernelError("UNAVAILABLE", "Notebook runtime has shut down.");
+				}
+				return (hostService ??= options.createHostService({
 					platform,
 					...(explicitSocket ? { socketPath: explicitSocket } : {}),
 					runtimeChannel,
@@ -380,12 +385,16 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 						void telemetry.setNotebookActive(notebookId, false).catch(reportTelemetryError);
 					},
 				}));
+			};
 			const release = async () => {
 				const current = hostService;
 				hostService = undefined;
 				await current?.dispose();
 			};
-			teardown = async () => {
+			const disposeAll = async () => {
+				if (disposed) return;
+				disposed = true;
+				stopped = true;
 				try {
 					await telemetry.dispose();
 				} finally {
@@ -396,6 +405,10 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 					}
 				}
 			};
+			teardown = disposeAll;
+			sdk.onDispose(() => {
+				if (!disposed) void disposeAll();
+			});
 
 			sdk.extensions.implement(KernelService, "runtimed", {
 				start: async () => {

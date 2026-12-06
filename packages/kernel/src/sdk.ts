@@ -1,4 +1,4 @@
-import { DisposableScope } from "./disposables";
+import { DisposableScope, type Disposer } from "./disposables";
 import type { AnyDomainObject } from "./domain-object";
 import type {
 	DomainObjectHandle,
@@ -104,6 +104,9 @@ export interface ActiveDomainObjectImpl<
 	readonly start?: () => void;
 }
 
+/** Rejects any disposer whose return type includes a `PromiseLike` (including unions). */
+type SyncDisposer<R> = () => [Extract<R, PromiseLike<unknown>>] extends [never] ? R : never;
+
 /** Scoped context given to an active domain object factory. */
 export interface DomainObjectContext<
 	TDomain extends AnyDomainObject,
@@ -122,7 +125,7 @@ export interface DomainObjectContext<
 	 * Registers synchronous cleanup to run when this domain object is withdrawn.
 	 * Async teardown belongs in the plugin's `stop()` hook.
 	 */
-	onDispose<R = void>(disposer: () => R extends PromiseLike<unknown> ? never : R): () => void;
+	onDispose<R = void>(disposer: SyncDisposer<R>): () => void;
 }
 
 export type DomainObjectFactory<TDomain extends AnyDomainObject> = (
@@ -146,7 +149,7 @@ export interface ContributionContext {
 	 * Registers synchronous cleanup to run when this contribution is unbound.
 	 * Async teardown belongs in the plugin's `stop()` hook.
 	 */
-	onDispose<R = void>(disposer: () => R extends PromiseLike<unknown> ? never : R): () => void;
+	onDispose<R = void>(disposer: SyncDisposer<R>): () => void;
 }
 
 export interface PluginDomainObjects extends DomainObjectAccess {
@@ -190,7 +193,7 @@ export interface PluginSdk {
 	 * Registers synchronous cleanup to run when the plugin unregisters.
 	 * Async teardown belongs in the plugin's `stop()` hook.
 	 */
-	onDispose<R = void>(disposer: () => R extends PromiseLike<unknown> ? never : R): () => void;
+	onDispose<R = void>(disposer: SyncDisposer<R>): () => void;
 }
 
 export interface PluginPorts {
@@ -308,10 +311,7 @@ export function createPluginSdk(deps: SdkDependencies): PluginSdk {
 					logger: deps.logger,
 					host: deps.host,
 					ports: contributionServices.ports,
-					onDispose: (disposer) =>
-						contributionScope.add(() => {
-							disposer();
-						}),
+					onDispose: (disposer) => contributionScope.add(disposer as Disposer),
 				};
 				let implementation: ReturnType<typeof factory>;
 				try {
@@ -429,10 +429,7 @@ export function createPluginSdk(deps: SdkDependencies): PluginSdk {
 					logger: deps.logger,
 					host: deps.host,
 					ports: objectServices.ports,
-					onDispose: (disposer) =>
-						objectScope.add(() => {
-							disposer();
-						}),
+					onDispose: (disposer) => objectScope.add(disposer as Disposer),
 				};
 				let impl: ActiveDomainObjectImpl<typeof domain>;
 				try {
@@ -482,9 +479,6 @@ export function createPluginSdk(deps: SdkDependencies): PluginSdk {
 		},
 		context: root.context,
 		ports: root.ports,
-		onDispose: (disposer) =>
-			scope.add(() => {
-				disposer();
-			}),
+		onDispose: (disposer) => scope.add(disposer as Disposer),
 	};
 }

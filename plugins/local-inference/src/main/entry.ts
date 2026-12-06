@@ -268,13 +268,13 @@ function resolveExecutable(sdk: PluginSdk): Promise<string> {
 export function createLocalInferenceMainEntry(
 	options: LocalInferenceMainOptions = {},
 ): PluginEntry {
-	let stopped = false;
 	let runImport: (() => Promise<void>) | undefined;
 	let teardown: (() => Promise<void>) | undefined;
 
 	return definePlugin({
 		async register(sdk) {
-			stopped = false;
+			let activationStopped = false;
+			let disposed = false;
 			runImport = undefined;
 			teardown = undefined;
 			const host = mainHost(sdk);
@@ -487,10 +487,13 @@ export function createLocalInferenceMainEntry(
 			});
 			const importModels = options.importAnacondaDesktopModels ?? importAnacondaDesktopModels;
 			runImport = async () => {
-				if (stopped || registry.isAnacondaDesktopModelsImported()) return;
+				if (activationStopped || registry.isAnacondaDesktopModelsImported()) return;
 				try {
-					await importModels((input) => service.add(input), sdk.logger);
-					if (!stopped) registry.setAnacondaDesktopModelsImported(true);
+					await importModels(
+						(input) => (activationStopped ? Promise.resolve() : service.add(input)),
+						sdk.logger,
+					);
+					if (!activationStopped) registry.setAnacondaDesktopModelsImported(true);
 				} catch (error) {
 					sdk.logger.error(`Failed to import Anaconda Desktop models: ${errorMessage(error)}`);
 				}
@@ -506,11 +509,18 @@ export function createLocalInferenceMainEntry(
 				sdk.extensions.implement(Tool, id, tool);
 			}
 
-			teardown = async () => {
+			const disposeAll = async () => {
+				if (disposed) return;
+				disposed = true;
+				activationStopped = true;
 				usage.dispose();
 				await downloads.dispose();
 				service.dispose();
 			};
+			teardown = disposeAll;
+			sdk.onDispose(() => {
+				if (!disposed) void disposeAll();
+			});
 
 			try {
 				await downloads.initialize();
@@ -528,7 +538,6 @@ export function createLocalInferenceMainEntry(
 			await runImport?.();
 		},
 		async stop() {
-			stopped = true;
 			runImport = undefined;
 			const dispose = teardown;
 			teardown = undefined;

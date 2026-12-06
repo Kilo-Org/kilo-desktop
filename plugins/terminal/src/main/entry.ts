@@ -144,7 +144,16 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 							.catch(() => undefined);
 					},
 				});
-				teardown = () => manager.dispose();
+				let disposed = false;
+				const disposeAll = async () => {
+					if (disposed) return;
+					disposed = true;
+					await manager.dispose();
+				};
+				teardown = disposeAll;
+				ctx.onDispose(() => {
+					if (!disposed) void disposeAll();
+				});
 
 				return {
 					initialState: {},

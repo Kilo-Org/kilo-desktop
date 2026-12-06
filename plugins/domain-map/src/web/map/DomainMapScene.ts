@@ -30,8 +30,6 @@ export const MAP_COLORS = {
 	unprovided: "#4a5068",
 	mainPlatform: "#2b3a67",
 	windowPlatform: "#24564a",
-	/** A subscription line to a domain object or contribution. */
-	use: "#5eead4",
 	/** A contribution node on a plugin platform. */
 	contribution: "#a78bfa",
 	/** A plugin-level listener (code subscribed directly on the plugin's sdk) — red to flag the smell. */
@@ -99,11 +97,12 @@ export class DomainMapScene {
 			readonly line: Lines;
 			readonly involves: readonly string[];
 			readonly kind: "mirror" | "use" | "feed";
+			readonly signal?: "event" | "state";
 			readonly baseColor: string;
 		}
 	>();
-	#onlyActive = false;
-	#showUses = false;
+	#showEventUses = false;
+	#showStateUses = false;
 	#showCopies = false;
 	#showFeeds = false;
 	#nodes = new Map<string, MapNode>();
@@ -187,18 +186,21 @@ export class DomainMapScene {
 		this.#paintLines();
 	}
 
-	/** Show uses only while something travels them (the selected object's always show). */
-	setOnlyActive(on: boolean): void {
-		this.#onlyActive = on;
+	/**
+	 * Event subscription lines at rest; hidden, each still lights up while
+	 * something travels it (and the selected object's always show).
+	 */
+	setShowEventUses(on: boolean): void {
+		this.#showEventUses = on;
 		this.#paintLines();
 	}
 
 	/**
-	 * The subscription lines at rest; hidden, each still lights up while
+	 * State subscription lines at rest; hidden, each still lights up while
 	 * something travels it (and the selected object's always show).
 	 */
-	setShowUses(on: boolean): void {
-		this.#showUses = on;
+	setShowStateUses(on: boolean): void {
+		this.#showStateUses = on;
 		this.#paintLines();
 	}
 
@@ -220,18 +222,19 @@ export class DomainMapScene {
 	#paintLines(): void {
 		const selected = this.#selected && this.#nodes.has(this.#selected) ? this.#selected : null;
 		const lit = this.#traffic.litLinks();
-		for (const [key, { line, involves, kind, baseColor }] of this.#lines) {
+		for (const [key, { line, involves, kind, signal, baseColor }] of this.#lines) {
 			const involved =
 				!selected || involves.some((id) => id === selected || id === `mirror:${selected}`);
 			const litLink = lit.get(key);
 			const opacity = linkOpacity({
 				kind,
+				signal,
 				involved,
 				selected: selected !== null,
-				showUses: this.#showUses,
+				showEventUses: this.#showEventUses,
+				showStateUses: this.#showStateUses,
 				showCopies: this.#showCopies,
 				showFeeds: this.#showFeeds,
-				onlyActive: this.#onlyActive,
 				litStrength: litLink?.strength ?? 0,
 			});
 			line.visible = opacity > 0;
@@ -441,7 +444,13 @@ export class DomainMapScene {
 			});
 			const involves =
 				use.targetKind === "domain-object" ? [use.domainId, use.targetId] : [use.domainId];
-			this.#lines.set(use.key, { line, involves, kind: "use", baseColor });
+			this.#lines.set(use.key, {
+				line,
+				involves,
+				kind: "use",
+				signal: use.signal,
+				baseColor,
+			});
 			content.add(line);
 		}
 
@@ -480,7 +489,6 @@ export class DomainMapScene {
 				arrows: "end",
 				data: { kind: "feed", feed } satisfies Pickable,
 			});
-			// Structure, like the copy lines: shown even when only active lines are.
 			this.#lines.set(feed.key, { line, involves: [], kind: "feed", baseColor: MAP_COLORS.point });
 			content.add(line);
 		}
@@ -544,7 +552,7 @@ function shapeOf(map: DomainMap): string {
 		map.domains.map((d) => [d.id, d.provided]),
 		map.plugins.map((p) => p.key),
 		map.contributions.map((c) => c.key),
-		map.uses.map((u) => [u.key, u.state, u.events]),
+		map.uses.map((u) => [u.key, u.signal, u.state, u.events]),
 		map.mirrors.map((m) => m.key),
 		map.points.map((p) => p.key),
 		map.feeds.map((f) => f.key),
@@ -556,32 +564,37 @@ const shortName = (id: string) => id.slice(id.indexOf("/") + 1);
 const domainColor = (domain: MapDomain) =>
 	domain.provided ? MAP_COLORS.domain : MAP_COLORS.unprovided;
 
-const subscriptionColor = (use: MapUse) =>
-	use.targetKind === "plugin" ? MAP_COLORS.pluginUse : MAP_COLORS.use;
+export function subscriptionColor(use: Pick<MapUse, "targetKind" | "signal">): string {
+	if (use.targetKind === "plugin") return MAP_COLORS.pluginUse;
+	return use.signal === "state" ? MAP_COLORS.state : MAP_COLORS.event;
+}
 
 export function linkOpacity({
 	kind,
+	signal,
 	involved,
 	selected,
-	showUses,
+	showEventUses,
+	showStateUses,
 	showCopies,
 	showFeeds,
-	onlyActive,
 	litStrength,
 }: {
 	readonly kind: "mirror" | "use" | "feed";
+	readonly signal?: "event" | "state" | undefined;
 	readonly involved: boolean;
 	readonly selected: boolean;
-	readonly showUses: boolean;
+	readonly showEventUses: boolean;
+	readonly showStateUses: boolean;
 	readonly showCopies: boolean;
 	readonly showFeeds: boolean;
-	readonly onlyActive: boolean;
 	readonly litStrength: number;
 }): number {
 	const litOpacity = litStrength * 0.9;
 	if (kind === "mirror" && !showCopies) return litOpacity;
 	if (kind === "feed" && !showFeeds) return 0;
-	if (kind === "use" && (onlyActive || !showUses) && !(selected && involved)) return litOpacity;
+	const useShown = signal === "state" ? showStateUses : showEventUses;
+	if (kind === "use" && !useShown && !(selected && involved)) return litOpacity;
 	const resting = involved ? (selected ? 0.9 : LINK_OPACITY) : DIMMED_LINK_OPACITY;
 	return Math.max(resting, litOpacity);
 }

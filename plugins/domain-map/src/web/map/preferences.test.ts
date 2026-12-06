@@ -3,21 +3,20 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_MAP_PREFERENCES, effectiveMapPreferences, MapPreferences } from "./preferences";
 
 describe("MapPreferences", () => {
-	it("starts with only runtime, live, state changes, assembly, and plugins enabled", () => {
+	it("starts with only runtime, events, state changes, assembly, and plugins enabled", () => {
 		expect(new MapPreferences().current).toEqual(DEFAULT_MAP_PREFERENCES);
 		expect(DEFAULT_MAP_PREFERENCES).toEqual({
 			showRuntime: true,
 			showAssembly: true,
-			live: true,
+			showEvents: true,
 			showState: true,
+			activeOnly: true,
 			includeUnprovided: false,
 			rotate: false,
-			showPlugins: true,
+			showDomainObjects: true,
 			showPoints: false,
 			showFeeds: false,
-			showUses: false,
 			showCopies: false,
-			onlyActive: false,
 			showLog: true,
 			sideTab: "display",
 			logWidth: 320,
@@ -27,15 +26,15 @@ describe("MapPreferences", () => {
 	it("changes one preference at a time, telling listeners", () => {
 		const preferences = new MapPreferences();
 		const seen: boolean[] = [];
-		const stop = preferences.subscribe(() => void seen.push(preferences.current.live));
+		const stop = preferences.subscribe(() => void seen.push(preferences.current.showEvents));
 
-		preferences.set({ live: false });
+		preferences.set({ showEvents: false });
 		preferences.set({ rotate: true });
 		stop();
-		preferences.set({ live: true });
+		preferences.set({ showEvents: true });
 
 		expect(seen).toEqual([false, false]);
-		expect(preferences.current).toMatchObject({ live: true, rotate: true });
+		expect(preferences.current).toMatchObject({ showEvents: true, rotate: true });
 	});
 
 	it("keeps the same snapshot when nothing changed, so React doesn't re-render", () => {
@@ -44,7 +43,7 @@ describe("MapPreferences", () => {
 		let changes = 0;
 		preferences.subscribe(() => void (changes += 1));
 
-		preferences.set({ live: true });
+		preferences.set({ showEvents: true });
 
 		expect(preferences.current).toBe(before);
 		expect(changes).toBe(0);
@@ -61,49 +60,120 @@ describe("MapPreferences", () => {
 });
 
 describe("effectiveMapPreferences", () => {
-	it("starts with runtime (live + state) and plugin platforms active, and other assembly features off", () => {
+	it("starts with runtime (events + state) and plugin platforms active, and other assembly features off", () => {
 		expect(effectiveMapPreferences(DEFAULT_MAP_PREFERENCES)).toEqual({
 			showDomains: true,
-			live: true,
+			showSubscriptions: true,
+			showEvents: true,
 			showState: true,
 			includeUnprovided: false,
 			rotate: false,
 			showPlugins: true,
 			showPoints: false,
 			showFeeds: false,
-			showUses: false,
+			showEventUses: false,
+			showStateUses: false,
 			showCopies: false,
-			onlyActive: false,
 		});
 	});
 
-	it("disables domain objects (including unprovided) and all runtime lines/traffic when runtime is off", () => {
+	it("derives resting event and state subscription lines when activeOnly is off, combined with showEvents and showState", () => {
+		expect(
+			effectiveMapPreferences({
+				...DEFAULT_MAP_PREFERENCES,
+				activeOnly: false,
+				showEvents: true,
+				showState: false,
+			}),
+		).toMatchObject({
+			showEventUses: true,
+			showStateUses: false,
+		});
+
+		expect(
+			effectiveMapPreferences({
+				...DEFAULT_MAP_PREFERENCES,
+				activeOnly: false,
+				showEvents: false,
+				showState: true,
+			}),
+		).toMatchObject({
+			showEventUses: false,
+			showStateUses: true,
+		});
+
+		expect(
+			effectiveMapPreferences({
+				...DEFAULT_MAP_PREFERENCES,
+				activeOnly: false,
+				showEvents: false,
+				showState: false,
+			}),
+		).toMatchObject({
+			showEventUses: false,
+			showStateUses: false,
+		});
+	});
+
+	it("keeps owned domain objects (and unprovided when enabled) while disabling runtime subscriptions and traffic when runtime is off", () => {
 		const effective = effectiveMapPreferences({
 			...DEFAULT_MAP_PREFERENCES,
 			showRuntime: false,
 			showAssembly: true,
 			showPoints: true,
 			showFeeds: true,
-			showUses: true,
+			activeOnly: false,
 			showCopies: true,
-			onlyActive: true,
-			live: true,
+			showEvents: true,
 			showState: true,
 			includeUnprovided: true,
 		});
 
 		expect(effective).toEqual({
-			showDomains: false,
-			live: false,
+			showDomains: true,
+			showSubscriptions: false,
+			showEvents: false,
 			showState: false,
-			includeUnprovided: false,
+			includeUnprovided: true,
 			rotate: false,
 			showPlugins: true,
 			showPoints: true,
 			showFeeds: true,
-			showUses: false,
+			showEventUses: false,
+			showStateUses: false,
 			showCopies: false,
-			onlyActive: false,
+		});
+	});
+
+	it("lets Plugin System hide domain objects (and unprovided) when runtime is off", () => {
+		const effective = effectiveMapPreferences({
+			...DEFAULT_MAP_PREFERENCES,
+			showRuntime: false,
+			showAssembly: true,
+			showDomainObjects: false,
+			includeUnprovided: true,
+		});
+
+		expect(effective).toMatchObject({
+			showDomains: false,
+			showSubscriptions: false,
+			includeUnprovided: false,
+			showPlugins: true,
+		});
+	});
+
+	it("hides domain objects completely when both runtime and assembly are off", () => {
+		const effective = effectiveMapPreferences({
+			...DEFAULT_MAP_PREFERENCES,
+			showRuntime: false,
+			showAssembly: false,
+		});
+
+		expect(effective).toMatchObject({
+			showDomains: false,
+			showSubscriptions: false,
+			showPlugins: false,
+			showPoints: false,
 		});
 	});
 
@@ -112,16 +182,17 @@ describe("effectiveMapPreferences", () => {
 			...DEFAULT_MAP_PREFERENCES,
 			showRuntime: true,
 			showAssembly: false,
-			showPlugins: true,
 			showPoints: true,
 			showFeeds: true,
 			includeUnprovided: true,
-			showUses: true,
+			activeOnly: false,
 		});
 
 		expect(effective).toMatchObject({
 			showDomains: true,
-			showUses: true,
+			showSubscriptions: true,
+			showEventUses: true,
+			showStateUses: true,
 			showPlugins: false,
 			showPoints: false,
 			showFeeds: false,

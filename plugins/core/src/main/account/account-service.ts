@@ -204,8 +204,25 @@ export class AccountService {
 	}
 
 	#startSignIn(reconnect: boolean): Promise<{ signedIn: boolean }> {
-		this.#signingIn ??= this.#runSignIn(reconnect).finally(() => (this.#signingIn = undefined));
+		this.#signingIn ??= this.#beginSignIn(reconnect).finally(() => {
+			this.#signingIn = undefined;
+		});
 		return this.#signingIn;
+	}
+
+	async #beginSignIn(reconnect: boolean): Promise<{ signedIn: boolean }> {
+		const stale = this.#attemptID;
+		if (stale !== undefined) {
+			// A previous attempt never settled (its callback reply was lost). End it
+			// before starting another, or the CLI refuses with sign_in_in_progress.
+			this.#attemptID = undefined;
+			this.#set({ deviceSignIn: IDLE });
+			await this.#options
+				.client()
+				?.cancel(stale)
+				.catch(() => undefined);
+		}
+		return this.#runSignIn(reconnect);
 	}
 
 	/**
@@ -366,6 +383,8 @@ export class AccountService {
 		this.#abort = abort;
 		this.#attemptID = undefined;
 		const current = () => attempt === this.#attempt;
+		/** An attempt whose callback reply was lost, kept cancellable for Try again. */
+		let unresolvedAttemptID: string | undefined;
 		this.#set({ deviceSignIn: { status: "initiating" } });
 		try {
 			const { url, instructions, attemptID, expiresAt } = await client.authorize(
@@ -429,6 +448,15 @@ export class AccountService {
 					this.#set({ legacyAccount: true, deviceSignIn: IDLE });
 					return { signedIn: false };
 				}
+				// A terminal attempt is dead; any other failure may leave the CLI holding
+				// this attempt, so keep its id available to Cancel and for Try again.
+				if (
+					this.#attemptID !== undefined &&
+					!(error instanceof ManagedAttemptEnded) &&
+					!(error instanceof ManagedAccountMismatch)
+				) {
+					unresolvedAttemptID = this.#attemptID;
+				}
 				this.#set({
 					deviceSignIn: {
 						status: "error",
@@ -436,6 +464,7 @@ export class AccountService {
 							error instanceof ManagedRateLimited
 								? error.userMessage
 								: errorMessage(error, "Sign-in failed"),
+						...(unresolvedAttemptID === undefined ? {} : { attemptID: unresolvedAttemptID }),
 						...(reconnect ? { reconnect: true } : {}),
 					},
 				});
@@ -444,7 +473,7 @@ export class AccountService {
 		} finally {
 			if (this.#attempt === attempt) {
 				this.#confirmation = undefined;
-				this.#attemptID = undefined;
+				this.#attemptID = unresolvedAttemptID;
 				this.#abort = undefined;
 			}
 		}

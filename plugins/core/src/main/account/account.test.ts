@@ -916,6 +916,50 @@ describe("signing in to Kilo", () => {
 		await accountOf(kernel).methods.cancelSignIn(undefined);
 	});
 
+	it("keeps a lost initial callback cancellable on the server", async () => {
+		const account = new FakeKiloAccount();
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.deny("socket hang up");
+
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({
+			status: "error",
+			error: "socket hang up",
+			attemptID: "attempt-1",
+		});
+
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+
+		expect(account.cancelled).toEqual(["attempt-1"]);
+		expect(accountOf(kernel).getState().deviceSignIn).toEqual({ status: "idle" });
+	});
+
+	it("cancels a lost attempt before starting another one", async () => {
+		const account = new FakeKiloAccount();
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const first = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.deny("socket hang up");
+		await expect(first).resolves.toEqual({ signedIn: false });
+		expect(account.cancelled).toEqual([]);
+
+		void accountOf(kernel).methods.signIn(undefined);
+
+		await vi.waitFor(() => expect(account.cancelled).toEqual(["attempt-1"]));
+		await vi.waitFor(() => expect(account.authorizeOptions).toHaveLength(2));
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+	});
+
 	it("echoes the managed attempt id when it completes the sign-in", async () => {
 		const account = new FakeKiloAccount();
 		account.attemptID = "attempt-2";
@@ -960,9 +1004,11 @@ describe("signing in to Kilo", () => {
 		account.deny("The code expired.");
 
 		await expect(signingIn).resolves.toEqual({ signedIn: false });
-		expect(accountOf(kernel).getState().deviceSignIn).toEqual({
+		expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({
 			status: "error",
 			error: "The code expired.",
+			// An unclassified failure keeps the attempt available to Cancel.
+			attemptID: "attempt-1",
 		});
 	});
 

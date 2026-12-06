@@ -528,37 +528,130 @@ describe("right sidebar", () => {
 		await expect.poll(width).toBe(280);
 	});
 
-	it("can take the whole content area, and comes straight back from it", async () => {
+	it("keeps a minimum width for the main area when dragged wide, and comes straight back from it", async () => {
 		await page.viewport(1600, 900);
 		await renderShell([product(), panels(2)]);
 		await openPanel("acme.panels/outline");
 
 		drag(-5000);
-		await expect.poll(mainWidth).toBe(0);
-		const full = width();
+		await expect.poll(mainWidth).toBe(360);
+		const widest = width();
 
 		drag(100);
-		await expect.poll(width).toBe(full - 100);
+		await expect.poll(width).toBe(widest - 100);
+		await expect.poll(mainWidth).toBe(460);
 	});
 
-	it("gives way when the window narrows, and returns to its width when it widens", async () => {
+	it("caps a wide panel on initial open so the main area is never crushed", async () => {
+		await page.viewport(1100, 900);
+		const wide = contributor(
+			"acme.wide",
+			{ "kilo.shell/right-sidebar-panel": [{ id: "map", title: "Map", width: 960 }] },
+			(sdk) => {
+				sdk.extensions.implement(RightSidebarPanel, "map", { component: () => <p>Map body</p> });
+			},
+		);
+		await renderShell([product(), wide]);
+		await openPanel("acme.wide/map");
+
+		await expect.poll(mainWidth).toBe(360);
+		expect(width()).toBeLessThan(960);
+	});
+
+	it("gives way when the window narrows while protecting the main area, and returns when it widens", async () => {
 		await page.viewport(1600, 900);
 		await renderShell([product(), panels(2)]);
 		await openPanel("acme.panels/outline");
-		drag(-600);
-		await expect.poll(width).toBe(1100);
+		drag(-350);
+		await expect.poll(width).toBe(850);
 
 		await page.viewport(1000, 900);
-		await expect.poll(mainWidth).toBe(0);
-		expect(width()).toBeLessThan(1000);
+		await expect.poll(mainWidth).toBe(360);
+		expect(width()).toBeLessThan(850);
 		await page.viewport(1600, 900);
-		await expect.poll(width).toBe(1100);
+		await expect.poll(width).toBe(850);
 
 		// Dragging while it has given way starts from where it shows, not its remembered width.
 		await page.viewport(1000, 900);
-		await expect.poll(mainWidth).toBe(0);
-		drag(100);
-		await expect.poll(mainWidth).toBe(100);
+		await expect.poll(mainWidth).toBe(360);
+		drag(40);
+		await expect.poll(mainWidth).toBe(400);
+	});
+
+	it("expands to fill the content area without unmounting the main view, and restores its width", async () => {
+		await page.viewport(1600, 900);
+		await renderShell([product(), panels(2)]);
+		await openPanel("acme.panels/outline");
+		drag(-120);
+		await expect.poll(width).toBe(620);
+
+		const homeBody = page.getByText("Home body").element();
+		const mainLeft = page.getByTestId("shell-main").element().getBoundingClientRect().left;
+		const expandButton = page.getByTestId("right-sidebar-expand");
+		await expect.element(expandButton).toHaveAttribute("aria-label", "Expand Outline");
+		await expect.element(expandButton).toHaveAttribute("aria-pressed", "false");
+
+		await expandButton.click();
+		await expect.element(page.getByTestId("shell-main")).not.toBeVisible();
+		expect(homeBody.isConnected).toBe(true);
+		await expect.element(page.getByTestId("right-sidebar-resize")).not.toBeInTheDocument();
+		await expect.element(expandButton).toHaveAttribute("aria-label", "Restore Outline");
+		await expect.element(expandButton).toHaveAttribute("aria-pressed", "true");
+		await expect
+			.poll(() => (sidebar().element() as HTMLElement).getBoundingClientRect().left)
+			.toBe(mainLeft);
+		expect(width()).toBeGreaterThan(1000);
+
+		await expandButton.click();
+		await expect.element(page.getByTestId("shell-main")).toBeVisible();
+		expect(page.getByText("Home body").element()).toBe(homeBody);
+		await expect.poll(width).toBe(620);
+		await expect.element(page.getByTestId("right-sidebar-resize")).toBeInTheDocument();
+	});
+
+	it("restores the main view and split mode when closing an expanded panel", async () => {
+		await page.viewport(1600, 900);
+		await renderShell([product(), panels(1)]);
+		await openPanel("acme.panels/outline");
+
+		await page.getByTestId("right-sidebar-expand").click();
+		await expect.element(page.getByTestId("shell-main")).not.toBeVisible();
+
+		await page.getByTestId("right-sidebar-close").click();
+		await expect.element(sidebar()).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("shell-main")).toBeVisible();
+
+		await openPanel("acme.panels/outline");
+		await expect.element(page.getByTestId("shell-main")).toBeVisible();
+		await expect.poll(width).toBe(500);
+	});
+
+	it("restores the main view if an expanded panel disappears", async () => {
+		await page.viewport(1600, 900);
+		const gated = contributor(
+			"acme.gated",
+			{
+				"kilo.shell/right-sidebar-panel": [
+					{ id: "inspector", title: "Inspector", when: { all: ["acme.gated/visible"] } },
+				],
+			},
+			(sdk) => {
+				sdk.context.set("visible", true);
+				sdk.extensions.implement(RightSidebarPanel, "inspector", {
+					component: () => <p>Inspector body</p>,
+				});
+			},
+			{ contextKeys: [{ id: "visible", scope: "window" }] },
+		);
+		const { renderer } = await renderShell([product(), gated]);
+		await openPanel("acme.gated/inspector");
+
+		await page.getByTestId("right-sidebar-expand").click();
+		await expect.element(page.getByTestId("shell-main")).not.toBeVisible();
+
+		renderer.sdkFor("acme.gated").context.set("visible", false);
+		await expect.element(sidebar()).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("shell-main")).toBeVisible();
 	});
 });
 

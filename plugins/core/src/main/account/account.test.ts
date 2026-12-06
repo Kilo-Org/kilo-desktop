@@ -1115,6 +1115,39 @@ describe("signing in to Kilo", () => {
 		expect(account.cancelled).toEqual(["attempt-1"]);
 	});
 
+	it("refreshes to the CLI's state after a confirm-cancel without attributing the sign-in", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		const { kernel, tracked } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().legacyAccount).toBe(true));
+
+		const signingIn = accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
+		);
+
+		accountOf(kernel).methods.cancelSignIn(undefined);
+
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState()).toMatchObject({
+				signedIn: true,
+				profile: PROFILE,
+				deviceSignIn: { status: "idle" },
+			}),
+		);
+		expect(events(tracked)).not.toContain("kilo.core/logged-in");
+	});
+
 	it("echoes the managed attempt id when it completes the sign-in", async () => {
 		const account = new FakeKiloAccount();
 		account.attemptID = "attempt-2";

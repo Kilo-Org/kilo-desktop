@@ -365,6 +365,9 @@ export class AccountService {
 				this.#attemptID = undefined;
 				this.#set({ deviceSignIn: IDLE });
 				pending.resolve("cancelled");
+				// Report the CLI's actual state, but do not attribute this cancelled
+				// attempt to a sign-in it cannot prove.
+				if (client) void this.#read(client);
 			};
 			if (!client) {
 				finish();

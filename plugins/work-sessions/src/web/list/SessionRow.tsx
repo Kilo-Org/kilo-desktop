@@ -400,13 +400,12 @@ export const SessionRow: FC<SessionRowProps> = ({
 							"group-hover/sidebar-row:pr-7 group-has-[:focus-visible]/sidebar-row:pr-7 group-has-[[data-popup-open]]/sidebar-row:pr-7",
 					)}
 				>
-					{/* The 16px pill plus mx-px fills the activity tile's 18px slot (+ gap-2), so both muted lines share a text edge and the title hangs out as the row's lead. */}
-					<span className="flex min-w-0 items-center gap-2">
+					{/* The 16px pill sits flush on the left rail with gap-2.5 (26px total), matching the 18px activity tile (+ gap-2 = 26px) so both muted lines share a text edge. */}
+					<span className="flex min-w-0 items-center gap-2.5">
 						<WorkspaceFolderPill
 							color={workspaceColor}
 							unscoped={isUnscoped}
 							dimmed={isQuietDone}
-							className="mx-px"
 						/>
 						<span
 							className={cn(

@@ -64,9 +64,10 @@ function WorkspaceFilterTrigger() {
 				{active ? (
 					<WorkspaceFolderPill color={glyph} />
 				) : (
-					<span className="inline-flex size-4 shrink-0 items-center justify-center">
-						<FallbackIcon data-icon="inline-start" className="text-muted-foreground size-3.5" />
-					</span>
+					<FallbackIcon
+						data-icon="inline-start"
+						className="text-muted-foreground size-3.5 shrink-0"
+					/>
 				)}
 				<span className="min-w-0 truncate text-left">{triggerLabel}</span>
 				<ChevronDownIcon

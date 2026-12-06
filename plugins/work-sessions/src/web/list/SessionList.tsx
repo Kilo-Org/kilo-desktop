@@ -837,7 +837,7 @@ function SessionListContent() {
 							{emptyLabel && sections.length === 0 ? (
 								<div
 									data-qa-id="session-list-empty"
-									className="text-muted-foreground px-2.5 py-4 text-sm"
+									className="text-muted-foreground px-2 py-4 text-sm"
 								>
 									{emptyLabel}
 								</div>

@@ -1094,4 +1094,94 @@ describe("unfolded session rows", () => {
 		expect(row("Single agent row").element().getAttribute("data-selected")).toBe("true");
 		expect(window().getState().activeWorkSessionId).not.toBe("s2");
 	});
+
+	it("aligns the left edge of navigation icons, workspace filter, shelf headers, and row leads", async () => {
+		await renderWorkSessions({
+			workSessions: [
+				workSession("s0", {
+					title: "Pinned chat",
+					workspaceId: "w-data",
+					pinned: true,
+				}),
+				workSession("s1", {
+					title: "Greeting and light chat",
+					workspaceId: "w-data",
+					chatIds: ["c1"],
+				}),
+				workSession("s2", {
+					title: "Archived chat",
+					workspaceId: "w-data",
+					archived: true,
+				}),
+			],
+			workspaces: [workspace("w-data", "Data Analysis")],
+			chats: [chat("c1", { status: "idle" }, { title: "Root agent", workSessionId: "s1" })],
+		});
+
+		await expect.element(row("Greeting and light chat")).toBeVisible();
+		await list().getByTestId("session-list-archived-toggle").click();
+		await expect.element(row("Archived chat")).toBeVisible();
+
+		const leftOf = (element: Element | null) => {
+			expect(element).not.toBeNull();
+			return Math.round(element!.getBoundingClientRect().left * 10) / 10;
+		};
+
+		const root = list().element();
+		const newSessionIcon = root.querySelector('[data-qa-id="new-chat"] svg');
+		const newSessionLabel = root.querySelector('[data-qa-id="new-chat"] span');
+		const searchIcon = root.querySelector('[data-qa-id="session-list-search"] svg');
+		const searchLabel = root.querySelector('[data-qa-id="session-list-search"] span');
+		const allWorkspacesIcon = root.querySelector(
+			'[data-qa-id="session-list-workspace-filter"] svg',
+		);
+		const allWorkspacesLabel = root.querySelector(
+			'[data-qa-id="session-list-workspace-filter"] span',
+		);
+		const pinnedIcon = root.querySelector('[data-qa-id="session-list-pinned-toggle"] svg');
+		const doneLabel = root.querySelector('[data-qa-id="session-list-done-toggle"] > span');
+		const rowElement = row("Greeting and light chat").element();
+		const workspaceEyebrow = rowElement.querySelector(
+			'[data-qa-id="session-list-item-info"] > span',
+		);
+		const workspaceBox = workspaceEyebrow?.children[0] ?? null;
+		const workspaceName = workspaceEyebrow?.children[1] ?? null;
+		const sessionTitle = rowElement.querySelector('[data-qa-id="session-list-item-title"]');
+		const activityTile = rowElement.querySelector('[data-tile-kind="idle"]');
+		const activitySummary = activityTile?.closest("button")?.children[1] ?? null;
+		const archivedLabel = root.querySelector('[data-qa-id="session-list-archived-toggle"] > span');
+		const archivedFolderBox = row("Archived chat")
+			.element()
+			.querySelector('[data-qa-id="session-list-item-trigger"] > span');
+
+		const edges = {
+			newSessionIcon: leftOf(newSessionIcon),
+			searchIcon: leftOf(searchIcon),
+			allWorkspacesIcon: leftOf(allWorkspacesIcon),
+			pinnedIcon: leftOf(pinnedIcon),
+			doneLabel: leftOf(doneLabel),
+			workspaceBox: leftOf(workspaceBox),
+			sessionTitle: leftOf(sessionTitle),
+			activityTile: leftOf(activityTile),
+			archivedLabel: leftOf(archivedLabel),
+			archivedFolderBox: leftOf(archivedFolderBox),
+		};
+
+		const expected = edges.newSessionIcon;
+		expect(edges).toEqual({
+			newSessionIcon: expected,
+			searchIcon: expected,
+			allWorkspacesIcon: expected,
+			pinnedIcon: expected,
+			doneLabel: expected,
+			workspaceBox: expected,
+			sessionTitle: expected,
+			activityTile: expected,
+			archivedLabel: expected,
+			archivedFolderBox: expected,
+		});
+		expect(leftOf(allWorkspacesLabel)).toBe(leftOf(newSessionLabel));
+		expect(leftOf(searchLabel)).toBe(leftOf(newSessionLabel));
+		expect(leftOf(workspaceName)).toBe(leftOf(activitySummary));
+	});
 });

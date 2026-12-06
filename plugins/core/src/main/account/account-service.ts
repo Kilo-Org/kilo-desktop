@@ -1,6 +1,8 @@
 import type { AccountState, DeviceSignInState, KiloProfile } from "../../contracts";
 import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
 import {
+	ManagedAccountMismatch,
+	ManagedAttemptEnded,
 	ManagedRateLimited,
 	ManagedReconnectRequired,
 	ManagedSignOutFailed,
@@ -141,6 +143,8 @@ export class AccountService {
 		  }
 		| undefined;
 	#signingIn: Promise<{ signedIn: boolean }> | undefined;
+	/** The CLI reports the managed grant itself inactive; only a sign-out recovers it. */
+	#inactive = false;
 
 	constructor(options: AccountServiceOptions) {
 		this.#options = options;
@@ -186,6 +190,9 @@ export class AccountService {
 	}
 
 	signIn(): Promise<{ signedIn: boolean }> {
+		// An inactive grant must be cleared first; a pre-UTS sign-in only reconnects.
+		if (this.#inactive) return Promise.resolve({ signedIn: false });
+		if (this.#state.legacyAccount) return this.reconnect();
 		return this.#startSignIn(false);
 	}
 
@@ -210,15 +217,43 @@ export class AccountService {
 		const pending = this.#confirmation;
 		const client = this.#options.client();
 		if (!pending || pending.attemptID !== attemptID || !client) return;
+		if (this.#state.deviceSignIn.busy === true) return;
+		const reconnect = this.#state.deviceSignIn.reconnect === true;
+		const current = this.#state.deviceSignIn;
+		this.#set({
+			deviceSignIn: {
+				status: "confirming",
+				...(current.attemptID === undefined ? {} : { attemptID: current.attemptID }),
+				...(current.account === undefined ? {} : { account: current.account }),
+				...(reconnect ? { reconnect: true } : {}),
+				busy: true,
+			},
+		});
 		try {
 			const confirmed = await client.confirm(attemptID);
 			if (confirmed.confirmationRequired) throw new Error("Kilo did not confirm the sign-in.");
 			if (this.#confirmation === pending) pending.resolve("confirmed");
 		} catch (error) {
 			if (this.#confirmation !== pending) return;
+			if (error instanceof ManagedAttemptEnded || error instanceof ManagedAccountMismatch) {
+				// The attempt is dead: leave the confirmation screen, settle the flow, and
+				// let the error offer a fresh reconnect instead of a Confirm for a dead id.
+				this.#confirmation = undefined;
+				this.#attemptID = undefined;
+				this.#set({
+					deviceSignIn: {
+						status: "error",
+						error: errorMessage(error, "This sign-in attempt has ended."),
+						...(reconnect ? { reconnect: true } : {}),
+					},
+				});
+				pending.resolve("cancelled");
+				return;
+			}
 			this.#set({
 				deviceSignIn: {
 					...this.#state.deviceSignIn,
+					busy: false,
 					error: errorMessage(error, "Could not confirm the account"),
 				},
 			});
@@ -229,6 +264,8 @@ export class AccountService {
 		const pending = this.#confirmation;
 		const client = this.#options.client();
 		if (pending) {
+			// A confirm reply may already have committed; never discard it mid-flight.
+			if (this.#state.deviceSignIn.busy === true) return;
 			this.#confirmation = undefined;
 			this.#attemptID = undefined;
 			this.#set({ deviceSignIn: IDLE });
@@ -396,6 +433,7 @@ export class AccountService {
 		const managed = status.managed;
 		const legacyAccount = status.legacyAccount;
 		const inactive = managed.state === "failed" && managed.reason === "inactive";
+		this.#inactive = inactive;
 		const pending = managed.state === "failed" && managed.reason === "revocation_pending";
 		// Clear the retry notice only on a confirmed outcome; a durable fence survives restarts.
 		const signOutError = pending

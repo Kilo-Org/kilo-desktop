@@ -101,6 +101,22 @@ export function SignInStep({
 		);
 	}
 
+	if (auth.signInExpired) {
+		return (
+			<div className="flex flex-col gap-6">
+				<div className="flex flex-col items-start gap-2.5">
+					<span className="text-sm font-medium">Your Kilo sign-in has expired</span>
+					<span className="text-muted-foreground text-sm">
+						Sign out of the stored Kilo grant, then sign in again.
+					</span>
+					<Button type="button" onClick={auth.signOut} data-qa-id="kilo-account-sign-out">
+						Sign out
+					</Button>
+				</div>
+			</div>
+		);
+	}
+
 	return (
 		<div className="flex flex-col gap-6">
 			<div className="flex flex-col items-start gap-2.5">

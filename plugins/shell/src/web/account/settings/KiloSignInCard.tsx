@@ -61,26 +61,26 @@ export function KiloSignInCard({
 							? "Sign in again to keep using your models, credit balance, and team workspaces."
 							: "One connection for frontier models, your credit balance, and team workspaces — without leaving the app."}
 				</p>
-				<Button
-					type="button"
-					className="mt-4"
-					onClick={reconnect ? onReconnect : onLogin}
-					data-qa-id={reconnect ? "kilo-account-reconnect" : "kilo-account-login"}
-				>
-					{reconnect ? "Reconnect Kilo" : "Sign in"}
-					<ArrowUpRightIcon data-icon="inline-end" />
-				</Button>
 				{expired && onSignOut ? (
 					<Button
 						type="button"
-						variant="ghost"
-						className="mt-2"
+						className="mt-4"
 						onClick={onSignOut}
 						data-qa-id="kilo-account-sign-out"
 					>
 						Sign out
 					</Button>
-				) : null}
+				) : (
+					<Button
+						type="button"
+						className="mt-4"
+						onClick={reconnect ? onReconnect : onLogin}
+						data-qa-id={reconnect ? "kilo-account-reconnect" : "kilo-account-login"}
+					>
+						{reconnect ? "Reconnect Kilo" : "Sign in"}
+						<ArrowUpRightIcon data-icon="inline-end" />
+					</Button>
+				)}
 			</div>
 			<Separator />
 			<ItemGroup className="grid grid-cols-3 gap-2 p-3">

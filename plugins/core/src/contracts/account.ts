@@ -54,6 +54,8 @@ export const deviceSignInSchema = z.object({
 	attemptID: z.string().optional(),
 	/** This attempt is the explicit managed reconnect, not an ordinary sign-in. */
 	reconnect: z.boolean().optional(),
+	/** A confirm request is in flight; Confirm and Cancel are disabled until it settles. */
+	busy: z.boolean().optional(),
 	error: z.string().optional(),
 });
 export type DeviceSignInState = z.output<typeof deviceSignInSchema>;

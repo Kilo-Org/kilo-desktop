@@ -152,16 +152,17 @@ export function DeviceAuthPanel({
 						<Button
 							type="button"
 							size="sm"
-							disabled={!deviceAuth.attemptID}
+							disabled={!deviceAuth.attemptID || deviceAuth.busy === true}
 							onClick={() => deviceAuth.attemptID && onConfirm?.(deviceAuth.attemptID)}
 							data-qa-id="kilo-account-confirm"
 						>
-							Confirm account
+							{deviceAuth.busy ? "Confirming…" : "Confirm account"}
 						</Button>
 						<Button
 							type="button"
 							variant="ghost"
 							size="sm"
+							disabled={deviceAuth.busy === true}
 							onClick={onCancel}
 							data-qa-id="kilo-account-cancel"
 						>

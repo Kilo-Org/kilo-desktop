@@ -37,7 +37,7 @@ import {
 	type PersistedTerms,
 } from "./index";
 import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
-import { ManagedRateLimited, ManagedSignOutFailed } from "./managed-errors";
+import { ManagedAttemptEnded, ManagedRateLimited, ManagedSignOutFailed } from "./managed-errors";
 import { inMemoryTerms, TermsRecord } from "./terms";
 
 const KILO_GATEWAY_URL = "https://api.kilo.ai/api/gateway/v1/chat/completions";
@@ -81,6 +81,8 @@ class FakeKiloAccount implements KiloAccountClient {
 	expiresAt: number | undefined;
 	/** What the managed callback projects; a confirmation still needs `confirm`. */
 	projection: ManagedReconnectProjection | undefined;
+	confirmError: Error | undefined;
+	confirmGate: Promise<void> | undefined;
 	callbackAttemptID: string | undefined;
 	#approve: ((projection: ManagedReconnectProjection | undefined) => void) | undefined;
 	#reject: ((error: Error) => void) | undefined;
@@ -118,6 +120,8 @@ class FakeKiloAccount implements KiloAccountClient {
 	}
 	async confirm(attemptID: string) {
 		this.confirmed.push(attemptID);
+		await this.confirmGate;
+		if (this.confirmError) throw this.confirmError;
 		const projection = this.projection ?? {
 			displayName: "Ada Lovelace",
 			account: { email: "ada@example.com", name: "Ada Lovelace" },
@@ -704,6 +708,94 @@ describe("signing in to Kilo", () => {
 			signInExpired: false,
 			legacyAccount: false,
 		});
+	});
+
+	it("routes an ordinary sign-in through the reconnect for a legacy account", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().legacyAccount).toBe(true));
+
+		void accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() => expect(account.authorizeOptions).toEqual([{ reconnect: true }]));
+	});
+
+	it("does not start an ordinary sign-in while the grant is inactive", async () => {
+		const account = new FakeKiloAccount();
+		account.managed = { state: "failed", reason: "inactive" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signInExpired).toBe(true));
+
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(account.authorizeOptions).toEqual([]);
+	});
+
+	it("leaves the confirmation screen when the attempt has expired", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().legacyAccount).toBe(true));
+
+		const signingIn = accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
+		);
+		account.confirmError = new ManagedAttemptEnded("expired");
+
+		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-1" });
+
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		expect(accountOf(kernel).getState().deviceSignIn).toEqual({
+			status: "error",
+			reconnect: true,
+			error: "This sign-in attempt expired.",
+		});
+	});
+
+	it("ignores Cancel while a confirm request is in flight", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		let release!: () => void;
+		account.confirmGate = new Promise<void>((resolve) => (release = resolve));
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().legacyAccount).toBe(true));
+
+		const signingIn = accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
+		);
+
+		void accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-1" });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({ busy: true }),
+		);
+
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+		expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming");
+		expect(account.cancelled).toEqual([]);
+
+		release();
+		await expect(signingIn).resolves.toEqual({ signedIn: true });
 	});
 
 	it("echoes the managed attempt id when it completes the sign-in", async () => {

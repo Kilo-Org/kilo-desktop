@@ -377,12 +377,12 @@ describe("the Domain Map", () => {
 		await expect.element(legend).toMatchTextContent(/proxy/);
 	});
 
-	it("shows the inspector beside the map with Display first and Activity second, and hides it on request", async () => {
+	it("shows the inspector beside the map with Display first and Activity Log second, and hides it on request", async () => {
 		await openDomainMap([ticker().plugin, listener]);
 		const side = page.getByTestId("domain-map-side");
 		const tabs = side.getByRole("tab");
 		await expect.element(tabs.nth(0)).toHaveTextContent("Display");
-		await expect.element(tabs.nth(1)).toHaveTextContent("Activity");
+		await expect.element(tabs.nth(1)).toHaveTextContent("Activity Log");
 		await expect.element(page.getByTestId("domain-map-section-runtime")).toBeVisible();
 		await expect.element(page.getByTestId("domain-map-section-plugins")).toBeVisible();
 

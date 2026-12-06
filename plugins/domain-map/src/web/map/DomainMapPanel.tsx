@@ -62,7 +62,7 @@ interface SwitchSection {
 const DISPLAY_SECTIONS: readonly SwitchSection[] = [
 	{
 		id: "runtime",
-		title: "Domain Model",
+		title: "Activity",
 		icon: ActivityIcon,
 		toggleKey: "showRuntime",
 		switches: [
@@ -70,7 +70,7 @@ const DISPLAY_SECTIONS: readonly SwitchSection[] = [
 				id: "events",
 				key: "showEvents",
 				label: "Events",
-				hint: "Watch named domain object events",
+				hint: "Watch domain object events",
 			},
 			{
 				id: "state",
@@ -81,7 +81,7 @@ const DISPLAY_SECTIONS: readonly SwitchSection[] = [
 			{
 				id: "active-only",
 				key: "activeOnly",
-				label: "Active only",
+				label: "Active subscriptions only",
 				hint: "Only show event and state change lines when active",
 				isDisabled: (preferences) => !preferences.showEvents && !preferences.showState,
 			},
@@ -95,7 +95,7 @@ const DISPLAY_SECTIONS: readonly SwitchSection[] = [
 	},
 	{
 		id: "plugins",
-		title: "Plugin System",
+		title: "Plugins",
 		icon: BlocksIcon,
 		toggleKey: "showAssembly",
 		switches: [
@@ -442,10 +442,10 @@ export function DomainMapPanel() {
 								</TabsTrigger>
 								<TabsTrigger
 									value="activity"
-									className="text-xs"
 									data-qa-id="domain-map-tab-activity"
+									className="data-[state=active]:border-primary h-full flex-1 rounded-none border-b-2 border-transparent px-3 text-xs data-[state=active]:bg-transparent data-[state=active]:shadow-none"
 								>
-									Activity
+									Activity Log
 								</TabsTrigger>
 							</TabsList>
 							<TabsContent value="display" className="flex min-h-0 flex-1 flex-col">

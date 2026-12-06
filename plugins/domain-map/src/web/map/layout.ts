@@ -242,8 +242,7 @@ function raisedMiddle(from: Vec3, to: Vec3, arcOffset = 0): Vec3 {
 	const middle: Vec3 = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2];
 	if (Math.abs(from[1] - to[1]) > DOMAIN_LIFT * 2) {
 		// Between planes: bow outwards so lines between processes don't run through the kernel.
-		const bow = 1.25 + (arcOffset > 0 ? 0.12 : arcOffset < 0 ? -0.12 : 0);
-		return [middle[0] * bow, middle[1], middle[2] * bow];
+		return [middle[0] * 1.25, middle[1], middle[2] * 1.25];
 	}
 	const span = Math.hypot(from[0] - to[0], from[2] - to[2]);
 	return [middle[0], Math.max(from[1], to[1]) + 0.5 + arcOffset + 0.12 * span, middle[2]];

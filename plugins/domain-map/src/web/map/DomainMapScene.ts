@@ -552,7 +552,7 @@ function shapeOf(map: DomainMap): string {
 		map.domains.map((d) => [d.id, d.provided]),
 		map.plugins.map((p) => p.key),
 		map.contributions.map((c) => c.key),
-		map.uses.map((u) => [u.key, u.signal, u.state, u.events]),
+		map.uses.map((u) => [u.key, u.signal, u.events]),
 		map.mirrors.map((m) => m.key),
 		map.points.map((p) => p.key),
 		map.feeds.map((f) => f.key),

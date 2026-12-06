@@ -121,7 +121,6 @@ export interface MapUse {
 	/** Plugin that owns the subscribing actor. */
 	readonly user: string;
 	readonly process: MapProcess;
-	readonly state: boolean;
 	readonly events: readonly string[];
 }
 
@@ -250,7 +249,7 @@ export function buildDomainMap(input: DomainMapInput): DomainMap {
 			if (state) {
 				const key = `use:state:${process}:${subscriber.kind}:${targetKey}<${domain.id}`;
 				if (!usesByKey.has(key)) {
-					usesByKey.set(key, { ...base, key, signal: "state", state: true, events: [] });
+					usesByKey.set(key, { ...base, key, signal: "state", events: [] });
 				}
 			}
 			if (events.length > 0) {
@@ -259,7 +258,7 @@ export function buildDomainMap(input: DomainMapInput): DomainMap {
 				const mergedEvents = existing
 					? [...new Set([...existing.events, ...events])].sort()
 					: [...new Set(events)].sort();
-				usesByKey.set(key, { ...base, key, signal: "event", state: false, events: mergedEvents });
+				usesByKey.set(key, { ...base, key, signal: "event", events: mergedEvents });
 			}
 		}
 		if (mirrored.size > 0) place("window", KERNEL);
@@ -357,12 +356,10 @@ export function formatSubscriber(use: Pick<MapUse, "targetKind" | "targetId">): 
 	return `${use.targetId} (plugin)`;
 }
 
-/** Readable summary of what a subscription listens to (`state` and/or event names). */
-export function formatSignals(use: Pick<MapUse, "state" | "events">): string {
-	const parts: string[] = [];
-	if (use.state) parts.push("state");
-	parts.push(...use.events);
-	return parts.length > 0 ? parts.join(", ") : "none";
+/** Readable summary of what a subscription listens to (`state` or event names). */
+export function formatSignals(use: Pick<MapUse, "signal" | "events">): string {
+	if (use.signal === "state") return "state";
+	return use.events.length > 0 ? use.events.join(", ") : "none";
 }
 
 /** Live subscriptions on a domain object. */

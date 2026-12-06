@@ -212,16 +212,30 @@ export class AccountService {
 
 	async #beginSignIn(reconnect: boolean): Promise<{ signedIn: boolean }> {
 		const stale = this.#attemptID;
-		if (stale !== undefined) {
-			// A previous attempt never settled (its callback reply was lost). End it
-			// before starting another, or the CLI refuses with sign_in_in_progress.
-			this.#attemptID = undefined;
-			this.#set({ deviceSignIn: IDLE });
-			await this.#options
-				.client()
-				?.cancel(stale)
-				.catch(() => undefined);
+		if (stale === undefined) return this.#runSignIn(reconnect);
+		const generation = this.#attempt;
+		const client = this.#options.client();
+		try {
+			await client?.cancel(stale);
+		} catch (error) {
+			if (this.#attempt === generation) {
+				// The CLI still holds this attempt; keep it cancellable.
+				this.#attemptID = stale;
+				this.#set({
+					deviceSignIn: {
+						status: "error",
+						attemptID: stale,
+						error: errorMessage(error, "Could not cancel the previous sign-in."),
+						...(this.#state.deviceSignIn.reconnect ? { reconnect: true } : {}),
+					},
+				});
+			}
+			return { signedIn: false };
 		}
+		// A concurrent Cancel advanced the flow while the cancel was in flight.
+		if (this.#attempt !== generation) return { signedIn: false };
+		this.#attemptID = undefined;
+		this.#set({ deviceSignIn: IDLE });
 		return this.#runSignIn(reconnect);
 	}
 
@@ -332,9 +346,39 @@ export class AccountService {
 			return;
 		}
 		const attemptID = this.#attemptID;
-		this.#attemptID = undefined;
+		if (attemptID === undefined) {
+			this.#abandonSignIn();
+			return;
+		}
+		const reconnect = this.#state.deviceSignIn.reconnect === true;
 		this.#abandonSignIn();
-		if (attemptID !== undefined && client) void client.cancel(attemptID).catch(() => undefined);
+		const generation = this.#attempt;
+		if (!client) {
+			this.#attemptID = undefined;
+			this.#set({ deviceSignIn: IDLE });
+			return;
+		}
+		this.#set({ deviceSignIn: IDLE });
+		// The attempt id stays set until the CLI confirms the cancel.
+		void client.cancel(attemptID).then(
+			() => {
+				if (generation !== this.#attempt) return;
+				this.#attemptID = undefined;
+				this.#set({ deviceSignIn: IDLE });
+			},
+			(error: unknown) => {
+				if (generation !== this.#attempt) return;
+				this.#attemptID = attemptID;
+				this.#set({
+					deviceSignIn: {
+						status: "error",
+						attemptID,
+						error: errorMessage(error, "Could not cancel the sign-in."),
+						...(reconnect ? { reconnect: true } : {}),
+					},
+				});
+			},
+		);
 	}
 
 	/** Ends any sign-in and stops publishing state. */

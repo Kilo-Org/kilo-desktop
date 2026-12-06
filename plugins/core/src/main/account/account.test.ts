@@ -93,6 +93,8 @@ class FakeKiloAccount implements KiloAccountClient {
 	#approve: ((projection: ManagedReconnectProjection | undefined) => void) | undefined;
 	#reject: ((error: Error) => void) | undefined;
 	signOutError: Error | undefined;
+	cancelError: Error | undefined;
+	cancelGate: Promise<void> | undefined;
 
 	async authStatus(): Promise<ManagedAuthStatus> {
 		this.authStatusCalls += 1;
@@ -146,6 +148,8 @@ class FakeKiloAccount implements KiloAccountClient {
 		return { ...projection, confirmationRequired: false };
 	}
 	async cancel(attemptID: string) {
+		await this.cancelGate;
+		if (this.cancelError) throw this.cancelError;
 		this.cancelled.push(attemptID);
 	}
 	/** The person approves the code in their browser. */
@@ -958,6 +962,53 @@ describe("signing in to Kilo", () => {
 		await vi.waitFor(() => expect(account.cancelled).toEqual(["attempt-1"]));
 		await vi.waitFor(() => expect(account.authorizeOptions).toHaveLength(2));
 		await accountOf(kernel).methods.cancelSignIn(undefined);
+	});
+
+	it("keeps the attempt and reports a failed cancel instead of starting again", async () => {
+		const account = new FakeKiloAccount();
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const first = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.deny("socket hang up");
+		await expect(first).resolves.toEqual({ signedIn: false });
+
+		account.cancelError = new Error("cancel failed");
+		void accountOf(kernel).methods.signIn(undefined);
+
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({
+				status: "error",
+				attemptID: "attempt-1",
+				error: "cancel failed",
+			}),
+		);
+		expect(account.authorizeOptions).toHaveLength(1);
+	});
+
+	it("bails out of a retry when Cancel advances the flow during the cancel", async () => {
+		const account = new FakeKiloAccount();
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const first = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.deny("socket hang up");
+		await expect(first).resolves.toEqual({ signedIn: false });
+
+		let release!: () => void;
+		account.cancelGate = new Promise<void>((resolve) => (release = resolve));
+		void accountOf(kernel).methods.signIn(undefined);
+		void accountOf(kernel).methods.cancelSignIn(undefined);
+		release();
+
+		await vi.waitFor(() => expect(accountOf(kernel).getState().deviceSignIn.status).toBe("idle"));
+		expect(account.authorizeOptions).toHaveLength(1);
 	});
 
 	it("echoes the managed attempt id when it completes the sign-in", async () => {

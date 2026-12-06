@@ -237,8 +237,10 @@ const copyFilter = (filter: { readonly name: string; readonly extensions: readon
 });
 
 export function createNotebookMainEntry(options: NotebookMainOptions): PluginEntry {
+	let teardown: (() => Promise<void>) | undefined;
 	return definePlugin({
 		register(sdk) {
+			teardown = undefined;
 			const host = mainHost(sdk);
 			const settings = new NotebookSettingsStore(host.storage);
 			const notebookState = new NotebookStateStore(host.storage);
@@ -307,13 +309,6 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 				isEnabled: () => settings.get().trustNewNotebooks,
 				logger: sdk.logger,
 			});
-			notebooksCtx!.onDispose(async () => {
-				try {
-					await telemetry.dispose();
-				} finally {
-					await trust.dispose();
-				}
-			});
 			let allowed = false;
 			void telemetry.setAllowed(allowed).catch(reportTelemetryError);
 			const followConsent = (next: boolean) => {
@@ -367,9 +362,14 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 				},
 			} as NotebookHostPlatform["events"]);
 
+			let stopped = false;
+			let disposed = false;
 			let hostService: NotebookHostServiceLike | undefined;
-			const acquire = () =>
-				(hostService ??= options.createHostService({
+			const acquire = () => {
+				if (stopped) {
+					throw new KernelError("UNAVAILABLE", "Notebook runtime has shut down.");
+				}
+				return (hostService ??= options.createHostService({
 					platform,
 					...(explicitSocket ? { socketPath: explicitSocket } : {}),
 					runtimeChannel,
@@ -385,12 +385,30 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 						void telemetry.setNotebookActive(notebookId, false).catch(reportTelemetryError);
 					},
 				}));
+			};
 			const release = async () => {
 				const current = hostService;
 				hostService = undefined;
 				await current?.dispose();
 			};
-			sdk.onDispose(release);
+			const disposeAll = async () => {
+				if (disposed) return;
+				disposed = true;
+				stopped = true;
+				try {
+					await telemetry.dispose();
+				} finally {
+					try {
+						await trust.dispose();
+					} finally {
+						await release();
+					}
+				}
+			};
+			teardown = disposeAll;
+			sdk.onDispose(() => {
+				if (!disposed) void disposeAll();
+			});
 
 			sdk.extensions.implement(KernelService, "runtimed", {
 				start: async () => {
@@ -503,6 +521,11 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 					notebooksCtx!.onDispose(stop);
 				}
 			}
+		},
+		async stop() {
+			const dispose = teardown;
+			teardown = undefined;
+			await dispose?.();
 		},
 	});
 }

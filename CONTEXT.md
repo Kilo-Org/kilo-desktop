@@ -37,14 +37,14 @@ plugins/          Bundled plugins, in layers: kernel → kilo.core → kilo.shel
 ├── domain-map/   @kilo-desktop/plugin-domain-map kilo.domain-map: the app's domain objects in 3D, live, in the shell's right sidebar, behind the `developer` flag
 ├── environments/ @kilo-desktop/plugin-environments kilo.environments: conda environments and packages through the bundled conda bridge, for the person and the agent
 ├── files/        @kilo-desktop/plugin-files kilo.files: the Files pane — browse, edit, rename, trash and mention the files in a work session's workspace folders
-├── git/          @kilo-desktop/plugin-git   kilo.git: git for workspace folders — work sessions' isolation (`kilo.work-sessions/vcs`), the Changes pane, branches, repository actions, pull requests and cloning a repository into a new workspace
+├── git/          @kilo-desktop/plugin-git   kilo.git: git for workspace folders — work sessions' isolation (`kilo.work-sessions/vcs`), the Changes pane, branches, repository actions, pull requests (and the automatic archive rules built on them) and cloning a repository into a new workspace
 ├── local-inference/ @kilo-desktop/plugin-local-inference kilo.local-inference: the Local Model Server — GGUF models on this device through a managed llama.cpp router, offered to Kilo as an AI provider and to the composer's model picker
 ├── marketplace/  @kilo-desktop/plugin-marketplace kilo.marketplace: Kilo's Marketplace of agents, skills and MCP servers — the Agent Behavior settings section
 ├── nvidia/       @kilo-desktop/plugin-nvidia kilo.nvidia: NVIDIA's recommended GGUF models as a Local Model Server catalog, launched with NVIDIA's local inference recipes (behind the `nvidia-models` flag)
 ├── notebook/     @kilo-desktop/plugin-notebook kilo.notebook: Notebook panes — nteract notebooks over the runtimed daemon, the `*.ipynb` opener, notebook agent tools and Kilo plugin
 ├── shell/        @kilo-desktop/plugin-shell kilo.shell: the window and everything the user sees of kilo.core
 ├── terminal/     @kilo-desktop/plugin-terminal kilo.terminal: terminal panes — interactive shells (node-pty) in a work session's folder, drawn in an embedded frame
-├── work-sessions/ @kilo-desktop/plugin-work-sessions kilo.work-sessions: workspaces, work sessions and their panes, and everything the user sees of them
+├── work-sessions/ @kilo-desktop/plugin-work-sessions kilo.work-sessions: workspaces, work sessions and their panes (including automatic archiving), and everything the user sees of them
 └── workspace-board/ @kilo-desktop/plugin-workspace-board kilo.workspace-board: the workspace board — work sessions organised into named columns, a detachable work sessions view of kilo.work-sessions
 ```
 

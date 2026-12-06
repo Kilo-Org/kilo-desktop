@@ -27,7 +27,7 @@ import {
 	KiloAccount,
 	type AccountState,
 } from "../../contracts";
-import { activateAgent, type AgentOptions } from "../../main/agent";
+import { activateAgent, type AgentLifecycle, type AgentOptions } from "../../main/agent";
 import { FakeKiloChats } from "./fake-kilo-chats";
 import { FakeServer } from "./fake-server";
 
@@ -110,6 +110,8 @@ export interface BootOptions {
 	readonly agent?: Partial<AgentOptions>;
 	/** Waits for the server service to be ready (when the window shows and terms are accepted). */
 	readonly waitForServer?: boolean;
+	/** Deferred login-shell env gate passed to `kernel.start({ environmentReady })`. */
+	readonly environmentReady?: Promise<unknown>;
 	/**
 	 * Each plugin's own folder, where its host assets resolve (so the kernel
 	 * expands `${resources}` to `<folder>/resources`); others have no assets.
@@ -151,6 +153,8 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 	const flagListeners = new Set<() => void>();
 	const failingStorage = new Set<string>();
 
+	let agent: AgentLifecycle | undefined;
+
 	const entry = definePlugin({
 		register: async (sdk) => {
 			coreSdk = sdk;
@@ -174,13 +178,21 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 				},
 				identify: () => undefined,
 			});
-			await activateAgent(sdk, {
+			agent = await activateAgent(sdk, {
 				createServer: (input) => (server = new FakeServer(input)),
 				createChatClient: () => chats,
 				userConfigDirectory: path.join(storage, "user-config"),
 				envRestartDebounceMs: 5,
 				...options.agent,
 			});
+		},
+		start: async () => {
+			await agent?.start();
+		},
+		stop: async () => {
+			const current = agent;
+			agent = undefined;
+			await current?.stop();
 		},
 	});
 	const kernel = createMainKernel({
@@ -206,7 +218,9 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 		},
 		methods: { setChoice: () => {} },
 	}));
-	await kernel.start();
+	await kernel.start(
+		options.environmentReady ? { environmentReady: options.environmentReady } : undefined,
+	);
 	cleanups.push(() => kernel.stop());
 	if (options.showWindow !== false) await kernel.windowShown();
 	if (options.waitForServer) {

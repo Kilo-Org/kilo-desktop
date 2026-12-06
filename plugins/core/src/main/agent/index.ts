@@ -88,13 +88,17 @@ export interface AgentOptions {
 	readonly disposeInstance?: InstanceDisposer;
 }
 
+export interface AgentLifecycle {
+	start(): Promise<void>;
+	stop(): Promise<void>;
+}
+
 /**
  * The source id of kilo.core's own entries in the app-owned Kilo config. It
  * is kilo.agent's, which wrote them first: config ownership is persisted, so
  * keeping the id keeps those entries ours.
  */
 const OWN_SOURCE_ID = MCP_ENTRY_SOURCE_ID;
-const CONFIG_SYNC = "config-sync";
 const SERVER = "server";
 
 function publicStatus(status: KiloServerStatus): ServerStatus {
@@ -119,9 +123,9 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
  * chats and the agent tool gateway. Ported from kilo.agent.
  *
  * The Kilo CLI server is a supervised daemon (`server`, gated on
- * `kilo.core/termsAccepted` in the manifest) that starts once the window
- * shows, after the `config-sync` task has written the app-owned Kilo config,
- * so its first read already has every contribution.
+ * `kilo.core/termsAccepted` in the manifest) that starts after `kilo.core`'s
+ * `start()` hook has written the app-owned Kilo config and started the agent
+ * tool gateway, so its first read already has every contribution and endpoint.
  *
  * Contributions shape the server: every `ai-provider` entry, `mcp-server`
  * and `agent-extension` (agent, command, skill, Kilo plugin) is written to
@@ -136,10 +140,10 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
  * it collecting.
  *
  * Agent tools reach Kilo as its `mcp.desktop` entry, pointing at the tool
- * gateway's endpoint through env vars set at every spawn; config-sync waits
- * for the gateway's first start so the first spawn already has them, and a
- * new endpoint (the gateway restarted) restarts a server spawned with the old
- * one. Desktop's caller-context Kilo plugin stamps tool calls with their chat.
+ * gateway's endpoint through env vars set at every spawn; `start()` brings up
+ * the gateway before registering `mcp.desktop` and before `server` spawns, and
+ * `stop()` closes both gateway listeners on shutdown. Desktop's caller-context
+ * Kilo plugin stamps tool calls with their chat.
  *
  * Kilo chats are `kilo.core/chats` (`./conversations`), read from one event
  * stream that follows the server's status; `kilo.core/generation` uses the
@@ -152,7 +156,10 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
  * Storage: kilo.agent's folder is adopted once as `<storage>/agent` (see
  * `storage.ts`) before anything reads it.
  */
-export async function activateAgent(sdk: PluginSdk, options: AgentOptions): Promise<void> {
+export async function activateAgent(
+	sdk: PluginSdk,
+	options: AgentOptions,
+): Promise<AgentLifecycle> {
 	const storageDirectory = mainHost(sdk).storage.dir;
 	await adoptKiloAgentStorage(storageDirectory).catch((error) =>
 		sdk.logger.warn(`Could not adopt kilo.agent's storage: ${errorMessage(error)}`),
@@ -213,8 +220,9 @@ export async function activateAgent(sdk: PluginSdk, options: AgentOptions): Prom
 			: {}),
 	});
 
-	let markConfigSynced = () => {};
-	const configSynced = new Promise<void>((resolve) => (markConfigSynced = resolve));
+	let stopped = false;
+	let settleStartup = () => {};
+	const startupReady = new Promise<void>((resolve) => (settleStartup = resolve));
 	const contributedEnv = new ContributedEnvManager(scheduleRestart, sdk.logger);
 	const kiloConfig = new KiloConfigManager(directories.configDirectory, sdk.logger);
 	const configuration = new KiloConfiguration({
@@ -238,7 +246,10 @@ export async function activateAgent(sdk: PluginSdk, options: AgentOptions): Prom
 			methods: {
 				connect: async (_input, caller) => {
 					serverClientsOnly(caller);
-					await configSynced;
+					await startupReady;
+					if (stopped || disposed) {
+						throw new KernelError("UNAVAILABLE", "The Kilo server has shut down.");
+					}
 					const gated = !ctx.extensions
 						.list(KernelService)
 						.some((contribution) => contribution.key === SERVER_SERVICE_KEY);
@@ -252,7 +263,8 @@ export async function activateAgent(sdk: PluginSdk, options: AgentOptions): Prom
 					return server.ensureRunning();
 				},
 				restart: async () => {
-					await configSynced;
+					await startupReady;
+					if (stopped || disposed) return;
 					if (server.isRunning || server.isStarting) await server.restart();
 					else await services()?.methods.restart({ key: SERVER_SERVICE_KEY });
 				},
@@ -304,7 +316,6 @@ export async function activateAgent(sdk: PluginSdk, options: AgentOptions): Prom
 		}
 	};
 
-	let configSyncDone = false;
 	const registerToolEndpoint = async () => {
 		await reconcileKiloCallerContextPlugin(directories.managedPluginDirectory);
 		const outcome = await reconcileWebMcpRelayConfig({
@@ -316,47 +327,49 @@ export async function activateAgent(sdk: PluginSdk, options: AgentOptions): Prom
 		if (outcome.kind === "skipped-error") throw new Error(outcome.reason);
 		return outcome;
 	};
-	const followToolEndpoint = async () => {
-		if (!configSyncDone) return;
-		const outcome = await registerToolEndpoint().catch((error) => {
-			sdk.logger.warn(`Registering the agent tools failed: ${errorMessage(error)}`);
-			return undefined;
-		});
-		if (outcome?.kind === "written" || outcome?.kind === "removed") requestConfigRestart();
-		else if (server.webMcpEndpointChangedSinceSpawn()) scheduleRestart();
-	};
-	gateway.onEndpointChange(() => void followToolEndpoint());
 
-	sdk.extensions.implement(KernelService, CONFIG_SYNC, {
-		start: async () => {
-			try {
-				await step("Applying telemetry consent", () => applyConsent(consent()?.allowed === true));
-				await step("Removing legacy Kilo config plugins", () =>
-					removeLegacyKiloConfigPlugins(directories.configDirectory),
-				);
-				await step("Applying MCP servers", () => mcpServers.reconcile());
-				await step("Applying agent extensions", () => agentExtensions.reconcile());
-				await step("Applying AI providers", () => providers.reconcile());
-				await step("Applying server environment", () => serverEnv.reconcile());
-				// Kilo's `suggest` tool has no UI here; left on it blocks the turn.
-				await step("Disabling Kilo's suggest tool", () =>
-					kiloConfig.setPermissionEntry(OWN_SOURCE_ID, "suggest", "deny"),
-				);
-				await gateway.firstStart;
-				await step("Registering the agent tools", registerToolEndpoint);
-			} finally {
-				configSyncDone = true;
-				markConfigSynced();
-			}
-		},
-	});
+	const start = async () => {
+		try {
+			if (stopped) return;
+			await step("Applying telemetry consent", () => applyConsent(consent()?.allowed === true));
+			await step("Removing legacy Kilo config plugins", () =>
+				removeLegacyKiloConfigPlugins(directories.configDirectory),
+			);
+			await step("Applying MCP servers", () => mcpServers.reconcile());
+			await step("Applying agent extensions", () => agentExtensions.reconcile());
+			await step("Applying AI providers", () => providers.reconcile());
+			await step("Applying server environment", () => serverEnv.reconcile());
+			// Kilo's `suggest` tool has no UI here; left on it blocks the turn.
+			await step("Disabling Kilo's suggest tool", () =>
+				kiloConfig.setPermissionEntry(OWN_SOURCE_ID, "suggest", "deny"),
+			);
+			if (stopped) return;
+			await step("Starting the agent tool gateway", () => gateway.start());
+			if (stopped) return;
+			await step("Registering the agent tools", registerToolEndpoint);
+		} finally {
+			settleStartup();
+		}
+	};
+
+	const stop = async () => {
+		stopped = true;
+		clearTimeout(restartTimer);
+		settleStartup();
+		await gateway.stop();
+	};
 
 	sdk.extensions.implement(KernelService, SERVER, {
 		start: async (context) => {
 			serviceContext = undefined;
 			context.progress("Starting Kilo…");
-			await configSynced;
+			await startupReady;
+			if (stopped || context.signal.aborted) return;
 			await server.ensureRunning();
+			if (stopped || context.signal.aborted) {
+				await server.stop();
+				return;
+			}
 			serviceContext = context;
 		},
 		stop: async () => {
@@ -378,6 +391,8 @@ export async function activateAgent(sdk: PluginSdk, options: AgentOptions): Prom
 
 	sdk.onDispose(() => {
 		disposed = true;
+		stopped = true;
+		settleStartup();
 		clearTimeout(restartTimer);
 		stopConsent?.();
 		providers.dispose();
@@ -386,4 +401,6 @@ export async function activateAgent(sdk: PluginSdk, options: AgentOptions): Prom
 		agentExtensions.dispose();
 		server.dispose();
 	});
+
+	return { start, stop };
 }

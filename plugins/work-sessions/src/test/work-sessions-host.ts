@@ -31,6 +31,9 @@ import { renderShell, type GuestPlugin } from "@kilo-desktop/plugin-shell/testin
 
 import manifest from "../../plugin.json";
 import {
+	SessionCleanup,
+	SessionCleanupRule,
+	DEFAULT_INACTIVE_DAYS,
 	DEFAULT_WORK_SESSION_TITLE,
 	EMPTY_WORK_SESSION_PANES,
 	LayoutPresets,
@@ -41,6 +44,7 @@ import {
 	WorkSessions,
 	WorkSessionsWindow,
 	Workspaces,
+	type SessionCleanupState,
 	type IsolationOptions,
 	type LayoutPreset,
 	type OpenPaneInput,
@@ -141,6 +145,8 @@ export interface WorkSessionsMainState {
 	readonly isolation?: IsolationOptions | null;
 	/** `remove({removeCopy})` reports this copy removal failure. */
 	readonly copyError?: string;
+	/** Settings → Sessions' saved choices. */
+	readonly sessionCleanup?: SessionCleanupState;
 }
 
 /**
@@ -165,6 +171,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 		setArrangement: vi.fn(),
 		savePreset: vi.fn(),
 		revealInFileManager: vi.fn<(path: string) => void>(),
+		updateSessionCleanup: vi.fn(),
 	};
 	let failNext: string | undefined;
 	let held: Promise<void> | undefined;
@@ -173,6 +180,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 	let workspaces: DomainObjectProvider<typeof Workspaces> | undefined;
 	let panes: DomainObjectProvider<typeof Panes> | undefined;
 	let presets: DomainObjectProvider<typeof LayoutPresets> | undefined;
+	let sessionCleanup: DomainObjectProvider<typeof SessionCleanup> | undefined;
 	let nextId = 0;
 	const fail = () => {
 		if (!failNext) return;
@@ -441,8 +449,44 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 		return provider;
 	}
 
+	function provideSessionCleanup(sdk: PluginSdk) {
+		const provider: DomainObjectProvider<typeof SessionCleanup> = sdk.domainObjects.provide(
+			SessionCleanup,
+			() => ({
+				initialState: initial.sessionCleanup ?? {
+					rules: {},
+					actions: {},
+					inactiveDays: DEFAULT_INACTIVE_DAYS,
+				},
+				methods: {
+					update: (patch) => {
+						calls.updateSessionCleanup(patch);
+						fail();
+						const nextRules = { ...provider.state.rules, ...patch.rules };
+						const nextActions = { ...provider.state.actions, ...patch.actions };
+						if (patch.actions) {
+							for (const [key, action] of Object.entries(patch.actions)) {
+								nextRules[key] = action !== "off";
+							}
+						}
+						provider.setState({
+							rules: nextRules,
+							actions: nextActions,
+							inactiveDays: patch.inactiveDays ?? provider.state.inactiveDays,
+						});
+						return provider.state;
+					},
+					preview: () => ({ deleteCount: 0 }),
+				},
+			}),
+		);
+		sdk.extensions.implement(SessionCleanupRule, "inactive", { evaluate: () => null });
+		return provider;
+	}
+
 	const entry: PluginEntry = definePlugin({
 		register(sdk) {
+			sessionCleanup = provideSessionCleanup(sdk);
 			workspaces = provideWorkspaces(sdk);
 			workSessions = provideWorkSessions(sdk);
 			panes = providePanes(sdk);
@@ -473,6 +517,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 		workspaces: () => workspaces!,
 		panes: () => panes!,
 		presets: () => presets!,
+		sessionCleanup: () => sessionCleanup!,
 	};
 }
 

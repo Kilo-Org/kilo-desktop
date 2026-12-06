@@ -171,10 +171,66 @@ describe("kilo.local-inference in main", () => {
 		await expect(host.server.methods.retry(undefined)).resolves.toEqual({ ok: true });
 	});
 
-	it("imports Anaconda Desktop models once the window shows", async () => {
+	it("only registers the llama-router as a kernel/service (not import)", async () => {
 		const host = await boot();
+
+		const keys = Object.keys(
+			host.main.kernelSdk.domainObjects.get(KernelServices)!.getState().services,
+		).filter((key) => key.startsWith("kilo.local-inference/"));
+		expect(keys).toEqual([ROUTER_SERVICE_KEY]);
+	});
+
+	it("imports Anaconda Desktop models in plugin start() without waiting for windowShown", async () => {
+		const host = await boot({ windowShown: false });
 		await vi.waitFor(() => expect(host.importModels).toHaveBeenCalledOnce(), WAIT);
 		expect(host.storage.saved.get("models")).toMatchObject({ anacondaDesktopModelsImported: true });
+	});
+
+	it("tears down usage and service in stop(), even while import is still in flight", async () => {
+		let finishImport!: () => void;
+		let addModel!: (input: { path: string; name?: string }) => Promise<unknown>;
+		const importStarted = vi.fn(
+			(add: (input: { path: string; name?: string }) => Promise<unknown>) => {
+				addModel = add;
+				return new Promise<void>((resolve) => {
+					finishImport = resolve;
+				});
+			},
+		);
+		const disposeUsage = vi.fn();
+		const host = await boot({
+			windowShown: false,
+			importAnacondaDesktopModels: importStarted,
+			usage: () => ({
+				read: async () => ({
+					system: {
+						cpuPercent: 1,
+						cpuSpeedGHz: null,
+						gpuMemoryUsedBytes: null,
+						gpuMemoryTotalBytes: null,
+						memoryUsedBytes: 1,
+						memoryTotalBytes: 2,
+					},
+				}),
+				dispose: disposeUsage,
+			}),
+		});
+		await vi.waitFor(() => expect(importStarted).toHaveBeenCalledOnce(), WAIT);
+
+		await host.main.stop();
+
+		expect(disposeUsage).toHaveBeenCalledOnce();
+		expect(host.proxy.close).toHaveBeenCalled();
+
+		await addModel({ path: "/tmp/should-not-be-added.gguf", name: "Stale" });
+		finishImport();
+		await host.main.flush();
+		expect(host.storage.saved.get("models")).not.toMatchObject({
+			anacondaDesktopModelsImported: true,
+		});
+		expect(
+			(host.storage.saved.get("models") as { models?: unknown[] } | undefined)?.models ?? [],
+		).toEqual([]);
 	});
 
 	it("opens its settings section when the agent calls its tool", async () => {

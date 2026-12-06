@@ -5,22 +5,20 @@ export interface MapPreferencesState {
 	readonly showRuntime: boolean;
 	/** Master switch for assembly elements: plugin platforms, extension points, contribution lines, and unprovided domain objects. */
 	readonly showAssembly: boolean;
-	readonly live: boolean;
+	readonly showEvents: boolean;
 	readonly showState: boolean;
 	readonly includeUnprovided: boolean;
 	readonly rotate: boolean;
-	/** Plugin platforms; hide them to see just the domain objects or extension points. */
-	readonly showPlugins: boolean;
+	/** Owned domain objects under Plugin System when Domain Model is off. */
+	readonly showDomainObjects: boolean;
 	/** Extension points on the plugins that offer them. */
 	readonly showPoints: boolean;
 	/** Lines from plugins to the extension points they contribute to (when extension points are shown). */
 	readonly showFeeds: boolean;
-	/** The subscription lines, from each domain object to its live subscribers. */
-	readonly showUses: boolean;
+	/** Hide resting subscription lines until traffic flows (or an object is selected). */
+	readonly activeOnly: boolean;
 	/** The dashed vertical lines copying main domain objects down to their window mirrors. */
 	readonly showCopies: boolean;
-	/** Show the subscription lines only while something travels them. */
-	readonly onlyActive: boolean;
 	/** The inspector sidebar (activity log and display controls) beside the map. */
 	readonly showLog: boolean;
 	/** Which tab is shown in the inspector sidebar. */
@@ -31,31 +29,31 @@ export interface MapPreferencesState {
 
 export interface EffectiveMapPreferences {
 	readonly showDomains: boolean;
-	readonly live: boolean;
+	readonly showSubscriptions: boolean;
+	readonly showEvents: boolean;
 	readonly showState: boolean;
 	readonly includeUnprovided: boolean;
 	readonly rotate: boolean;
 	readonly showPlugins: boolean;
 	readonly showPoints: boolean;
 	readonly showFeeds: boolean;
-	readonly showUses: boolean;
+	readonly showEventUses: boolean;
+	readonly showStateUses: boolean;
 	readonly showCopies: boolean;
-	readonly onlyActive: boolean;
 }
 
 export const DEFAULT_MAP_PREFERENCES: MapPreferencesState = {
 	showRuntime: true,
 	showAssembly: true,
-	live: true,
+	showEvents: true,
 	showState: true,
+	activeOnly: true,
 	includeUnprovided: false,
 	rotate: false,
-	showPlugins: true,
+	showDomainObjects: true,
 	showPoints: false,
 	showFeeds: false,
-	showUses: false,
 	showCopies: false,
-	onlyActive: false,
 	showLog: true,
 	sideTab: "display",
 	logWidth: 320,
@@ -69,18 +67,23 @@ export const DEFAULT_MAP_PREFERENCES: MapPreferencesState = {
 export function effectiveMapPreferences(preferences: MapPreferencesState): EffectiveMapPreferences {
 	const runtime = preferences.showRuntime;
 	const assembly = preferences.showAssembly;
+	const showEvents = runtime && preferences.showEvents;
+	const showState = runtime && preferences.showState;
+	const showRestingLines = runtime && !preferences.activeOnly;
+	const showDomains = runtime || (assembly && preferences.showDomainObjects);
 	return {
-		showDomains: runtime,
-		live: runtime && preferences.live,
-		showState: runtime && preferences.showState,
-		includeUnprovided: runtime && assembly && preferences.includeUnprovided,
+		showDomains,
+		showSubscriptions: runtime,
+		showEvents,
+		showState,
+		includeUnprovided: showDomains && assembly && preferences.includeUnprovided,
 		rotate: preferences.rotate,
-		showPlugins: assembly && preferences.showPlugins,
+		showPlugins: assembly,
 		showPoints: assembly && preferences.showPoints,
 		showFeeds: assembly && preferences.showFeeds,
-		showUses: runtime && preferences.showUses,
+		showEventUses: showRestingLines && showEvents,
+		showStateUses: showRestingLines && showState,
 		showCopies: runtime && preferences.showCopies,
-		onlyActive: runtime && preferences.onlyActive,
 	};
 }
 

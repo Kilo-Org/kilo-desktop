@@ -514,3 +514,126 @@ describe("the conversation map", () => {
 		);
 	});
 });
+
+describe("a turn Kilo couldn't run", () => {
+	const noModel = {
+		name: "UnknownError",
+		data: { message: "ProviderNoProvidersError: No providers are available\n    at defaultModel" },
+	};
+
+	async function send(text: string) {
+		await userEvent.fill(page.getByTestId("kilo-composer-input"), text);
+		await page.getByTestId("kilo-composer-send").click();
+	}
+
+	it("says why instead of working forever", async () => {
+		const host = await showChat([]);
+		host.server.promptSessionError = noModel;
+
+		await send("Fix the login form");
+
+		await expect
+			.element(page.getByTestId("chat-message-error"))
+			.toHaveTextContent("No model is available. Connect a provider in Settings to send messages.");
+		await expect.element(page.getByTestId("kilo-turn-working")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("kilo-composer-send")).toBeVisible();
+		await expect.element(page.getByText("Fix the login form")).toBeVisible();
+	});
+
+	it("says why for a chat whose first prompt never made it into the transcript", async () => {
+		const host = await showChat([]);
+
+		host.server.emit("session.error", { sessionID: "ses_a", error: noModel });
+		host.server.emit("session.idle", { sessionID: "ses_a" });
+
+		await expect
+			.element(page.getByTestId("chat-message-error"))
+			.toHaveTextContent("No model is available. Connect a provider in Settings to send messages.");
+	});
+
+	it("doesn't show an earlier turn's error on a chat reverted to its first message", async () => {
+		const prompt = userMessage("ses_a", "msg_1", "Go");
+		const changed = {
+			...prompt,
+			info: { ...prompt.info, summary: { diffs: [{ file: "a.ts", additions: 1, deletions: 0 }] } },
+		};
+		const server = new FakeKiloServer();
+		server.addChat({
+			id: "ses_a",
+			directory: "/projects/app",
+			title: "Chat",
+			messages: [
+				changed,
+				assistantMessage("ses_a", "msg_2", "msg_1", [
+					{ type: "text", text: "Done", time: { start: 1, end: 2 } },
+				]),
+			],
+		});
+		await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_a") }),
+			chats: [
+				chatSummary("ses_a", {
+					activity: {
+						status: "idle",
+						pendingPermissionIds: [],
+						pendingQuestionIds: [],
+						lastError: { name: "APIError", message: "Rate limited" },
+					},
+				}),
+			],
+		});
+
+		const revert = page.getByTestId("kilo-revert-to-here-button");
+		await expect.element(revert).toBeInTheDocument();
+		(revert.element() as HTMLElement).click();
+
+		await expect.element(page.getByTestId("kilo-composer-input")).toHaveTextContent("Go");
+		await expect.element(page.getByText("Done")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("chat-message-error")).not.toBeInTheDocument();
+	});
+
+	it("doesn't explain a failed reply again while the chat's history loads", async () => {
+		const server = new FakeKiloServer();
+		server.historyReadDelayMs = 300;
+		const prompt = userMessage("ses_a", "msg_1", "Go");
+		const failed = assistantMessage("ses_a", "msg_2", "msg_1", []);
+		const error = { name: "APIError", data: { message: "Rate limited" } };
+		server.addChat({
+			id: "ses_a",
+			directory: "/projects/app",
+			title: "Chat",
+			messages: [prompt, { ...failed, info: { ...failed.info, error } }],
+		});
+		// A reply's banner sits inside its message; the transcript's card doesn't.
+		const turnCardShown = () =>
+			[...document.querySelectorAll('[data-qa-id="chat-message-error"]')].some(
+				(card) => card.closest("[data-message-id]") === null,
+			);
+		let flashed = false;
+		const observer = new MutationObserver(() => {
+			flashed ||= turnCardShown();
+		});
+		observer.observe(document.body, { childList: true, subtree: true });
+		onTestFinished(() => observer.disconnect());
+
+		await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_a") }),
+			chats: [
+				chatSummary("ses_a", {
+					activity: {
+						status: "idle",
+						pendingPermissionIds: [],
+						pendingQuestionIds: [],
+						lastError: { name: "APIError", message: "Rate limited" },
+					},
+				}),
+			],
+		});
+
+		await expect.element(page.getByText("Go", { exact: true })).toBeVisible();
+		await expect.element(page.getByTestId("chat-message-error")).toBeVisible();
+		expect(flashed).toBe(false);
+	});
+});

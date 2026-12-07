@@ -92,6 +92,9 @@ import {
 	openCodeTextIsStreaming,
 } from "./assistant-working-indicator-mode";
 import { UserMessageAttachments } from "./attachment";
+import { ReplyTextSurface } from "../reading/reading-ui";
+import { ReadReplyButton } from "../reading/reply-focus";
+import { BookmarkButton } from "../saved/BookmarkButton";
 import { UserEditComposer } from "./user-edit-composer";
 import { chatErrorHint, displayChatError, isKiloSignInError, messageErrorText } from "./chat-error";
 import { MarkdownText } from "./markdown-text";
@@ -529,7 +532,11 @@ const AssistantMessage: FC = () => {
 								case "group-activity":
 									return <ActivityGroup group={part}>{children}</ActivityGroup>;
 								case "text":
-									return <MarkdownText />;
+									return (
+										<ReplyTextSurface>
+											<MarkdownText />
+										</ReplyTextSurface>
+									);
 								case "reasoning":
 									return <Reasoning {...part} />;
 								case "tool-call":
@@ -607,6 +614,8 @@ const AssistantActionBar: FC<{ hidden: boolean }> = ({ hidden }) => (
 		)}
 	>
 		<MessageCopyButton />
+		<BookmarkButton />
+		<ReadReplyButton />
 		<ActionBarMorePrimitive.Root>
 			<Tooltip disableHoverablePopup>
 				<TooltipTrigger

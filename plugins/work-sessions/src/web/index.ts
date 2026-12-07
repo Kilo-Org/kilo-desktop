@@ -9,6 +9,7 @@ import { activateList } from "./list";
 import { activateNotifications } from "./notifications";
 import { activatePanes } from "./panes";
 import { activateResourceActions } from "./resource-actions";
+import { activateSaved } from "./saved";
 import { activateSessionCleanupSettings } from "./session-cleanup";
 import { activateViews } from "./views";
 import { activateWindow } from "./window";
@@ -29,6 +30,7 @@ export const workSessionsWebEntry = definePlugin({
 		activatePanes(windowSdk);
 		activateLayouts(sdk);
 		activateViews(sdk);
+		activateSaved(sdk);
 		activateAttention(windowSdk);
 		activateList(windowSdk);
 		activateHome(sdk);

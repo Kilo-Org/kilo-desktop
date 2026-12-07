@@ -8,6 +8,7 @@ import {
 import { activateKeybindings } from "./keybindings";
 import { activateLayoutPresets, type LayoutPresetsOptions } from "./layout-presets";
 import { activatePanes, type PanesOptions } from "./panes";
+import { activateSaved, type SavedOptions } from "./saved";
 import { activateSessionCleanup, type SessionCleanupOptions } from "./session-cleanup";
 import { activateStorage } from "./storage";
 import { activateWorkSessions, type WorkSessionsOptions } from "./work-sessions";
@@ -20,6 +21,7 @@ export interface WorkSessionsMainOptions {
 	readonly workSessions?: (sdk: PluginSdk) => WorkSessionsOptions;
 	readonly panes?: (sdk: PluginSdk) => PanesOptions;
 	readonly layoutPresets?: (sdk: PluginSdk) => LayoutPresetsOptions;
+	readonly saved?: (sdk: PluginSdk) => SavedOptions;
 	readonly sessionCleanup?: (sdk: PluginSdk) => SessionCleanupOptions;
 }
 
@@ -28,8 +30,8 @@ export interface WorkSessionsMainOptions {
  * plugin's own domain objects. Order matters at activation: storage adopts
  * the predecessors' data before any area opens its kv; workspaces come
  * before what reads them (the watcher, work sessions); work sessions come
- * before panes, which drop a deleted work session's panes, and before
- * session cleanup, which archives or deletes them.
+ * before panes and Saved, which drop a deleted work session's panes and items,
+ * and before session cleanup, which archives or deletes them.
  */
 export function createWorkSessionsMainEntry(options: WorkSessionsMainOptions): PluginEntry {
 	let fileWatcher: FileWatcherLifecycle | undefined;
@@ -42,6 +44,7 @@ export function createWorkSessionsMainEntry(options: WorkSessionsMainOptions): P
 			await activateLayoutPresets(sdk, options.layoutPresets?.(sdk));
 			activateWorkSessions(sdk, options.workSessions?.(sdk));
 			activatePanes(sdk, options.panes?.(sdk));
+			activateSaved(sdk, options.saved?.(sdk));
 			activateSessionCleanup(sdk, options.sessionCleanup?.(sdk));
 		},
 		async start() {

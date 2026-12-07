@@ -9,6 +9,7 @@ import { ArrowDownIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type FC, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
+import { useContextKey } from "@kilo-desktop/kernel/web";
 import { useFindScopeOpen } from "@kilo-desktop/ui/components/find-bar";
 import { menuSurface } from "@kilo-desktop/ui/lib/menu-styles";
 import { cn } from "@kilo-desktop/ui/lib/utils";
@@ -17,6 +18,16 @@ import { ComposerHeader } from "../checkpoints/composer-header";
 import { Composer } from "../composer/composer";
 import { ComposerFooter } from "../composer/composer-footer";
 import { OpenCodeComposerInteraction } from "../interactions/opencode-composer-interaction";
+import {
+	ReplyFocusPortal,
+	TranscriptFocusRail,
+	useTranscriptReading,
+} from "../reading/reply-focus";
+import { useChatReading } from "../reading/chat-reading";
+import { useOlderHistoryStatus } from "../runtime/use-optional-opencode-runtime-extras";
+import { useExcerptPasteTelemetry } from "../reading/excerpt-paste";
+import { SavedLayer } from "../saved/saved-layer";
+import { useRevealRequests } from "../saved/use-reveal-requests";
 import { ManualDisclosureMemoryProvider } from "../tools/activity-group";
 import { ConversationMapRail } from "./conversation-map-rail";
 import { WindowedMessages } from "./message-window";
@@ -71,6 +82,8 @@ function useThreadHeightVariable(ref: RefObject<HTMLDivElement | null>) {
 		return () => observer.disconnect();
 	}, [ref]);
 }
+
+const selectHasMessages = (s: AssistantState) => s.thread.messages.length > 0;
 
 const COMPOSER_INSET_VAR = "--composer-inset";
 
@@ -139,6 +152,24 @@ export const Thread: FC = () => {
 	const viewportRef = useRef<HTMLDivElement>(null);
 	const [dock, setDock] = useState<HTMLDivElement | null>(null);
 	useThreadHeightVariable(rootRef);
+	const [column, setColumn] = useState<HTMLDivElement | null>(null);
+	const reading = useTranscriptReading(column);
+	const chatReading = useChatReading();
+	const secondary = useContextKey("kernel/secondaryWindow");
+	const [toastSlot, setToastSlot] = useState<HTMLDivElement | null>(null);
+	const viewport = () => column?.closest('[data-slot="aui_thread-viewport"]') ?? null;
+	const hasMessages = useAuiState(selectHasMessages);
+	const historyLoading = useOlderHistoryStatus() === "loading";
+	useRevealRequests(
+		chatReading?.reading.saved?.reveals,
+		chatReading?.chatId ?? null,
+		viewport,
+		hasMessages && !historyLoading,
+	);
+	useAuiEvent("composer.send", () => {
+		if (chatReading) chatReading.reading.notePromptSent(chatReading.workSessionId);
+	});
+	useExcerptPasteTelemetry(rootRef, chatReading?.reading);
 	useComposerInsetVariable(rootRef, dock);
 	useScrollbarGutterVariable(rootRef, viewportRef);
 
@@ -176,12 +207,25 @@ export const Thread: FC = () => {
 				/>
 				{isDraft ? null : <ConversationMapRail />}
 				<div
+					ref={setColumn}
 					data-slot="aui_thread-column"
-					className={cn("mx-auto flex flex-1 flex-col pt-4", THREAD_COLUMN_WIDTH_CLASS)}
+					className={cn("relative mx-auto flex flex-1 flex-col pt-4", THREAD_COLUMN_WIDTH_CLASS)}
 				>
-					<div data-slot="aui_message-group" className={cn("mb-16", MESSAGE_GROUP_CLASS)}>
-						<TranscriptMessages />
-					</div>
+					{reading.available ? <TranscriptFocusRail column={column} enter={reading.enter} /> : null}
+					<ReplyFocusPortal />
+					<SavedLayer
+						saved={chatReading?.reading.saved}
+						workSessionId={chatReading?.workSessionId ?? ""}
+						chatId={chatReading?.chatId ?? null}
+						root={column}
+						surface="chat"
+						toastSlot={toastSlot}
+						canView={!secondary}
+					>
+						<div data-slot="aui_message-group" className={cn("mb-16", MESSAGE_GROUP_CLASS)}>
+							<TranscriptMessages />
+						</div>
+					</SavedLayer>
 					<div aria-hidden className="h-(--composer-inset) shrink-0" />
 				</div>
 				{/* Not ThreadPrimitive.ViewportFooter: autoscroll counts the footer's height as
@@ -198,7 +242,15 @@ export const Thread: FC = () => {
 									THREAD_COLUMN_WIDTH_CLASS,
 								)}
 							>
-								<ThreadScrollToBottom />
+								{/* The Saved toast portals in here; the scroll button gives way to it. */}
+								<div
+									ref={setToastSlot}
+									className="peer pointer-events-none absolute inset-x-0 -top-13 z-20 flex justify-center empty:hidden"
+									data-qa-id="chat-toast-slot"
+								/>
+								<div className="contents peer-[:not(:empty)]:hidden">
+									<ThreadScrollToBottom />
+								</div>
 								<div className="relative flex w-full flex-col">
 									<ComposerDockMask />
 									<ComposerHeader />

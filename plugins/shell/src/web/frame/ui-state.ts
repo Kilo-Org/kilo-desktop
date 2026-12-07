@@ -16,10 +16,16 @@ export interface RightSidebarState {
 	readonly open: boolean;
 	/** The chosen panel's contribution key; the first panel when unset or gone. */
 	readonly selected: string | undefined;
+	/** True while the open panel fills the content area, hiding the main area. */
+	readonly expanded: boolean;
 }
 
 /** The rail opens one panel at a time; none at first. */
-export const INITIAL_RIGHT_SIDEBAR: RightSidebarState = { open: false, selected: undefined };
+export const INITIAL_RIGHT_SIDEBAR: RightSidebarState = {
+	open: false,
+	selected: undefined,
+	expanded: false,
+};
 
 /**
  * Window-local UI state that commands and navigation requests drive from

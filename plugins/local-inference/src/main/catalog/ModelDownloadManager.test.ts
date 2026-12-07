@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -439,19 +439,19 @@ describe("ModelDownloadManager", () => {
 		]);
 	});
 
-	it("cleans stale partials and reuses an already verified model", async () => {
+	it("preserves partials across startup and reuses an already verified model", async () => {
 		const bytes = Buffer.from("GGUF-model-data");
 		const root = await mkdtemp(path.join(tmpdir(), "model-download-manager-stale-"));
 		roots.push(root);
 		const modelsDir = path.join(root, "models");
 		await mkdir(modelsDir, { recursive: true });
-		await writeFile(path.join(modelsDir, "stale.gguf.part"), "partial");
+		await writeFile(path.join(modelsDir, "resumable.gguf.part"), "partial");
 		const destinationName = `Catalog-Model_Q4_K_M_${artifactIdentitySuffix(artifact())}.gguf`;
 		await writeFile(path.join(modelsDir, destinationName), bytes);
 		const fetch = vi.fn();
 		const { manager, addModel } = await setup({ modelsDir, fetch });
 
-		expect(await readdir(modelsDir)).toEqual([destinationName]);
+		expect((await readdir(modelsDir)).toSorted()).toEqual([destinationName, "resumable.gguf.part"]);
 		await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
 		await waitForStatus(manager, "completed");
 
@@ -459,26 +459,46 @@ describe("ModelDownloadManager", () => {
 		expect(addModel).toHaveBeenCalledOnce();
 	});
 
-	it("aborts and cleans unfinished work during shutdown", async () => {
-		const fetch = vi.fn(
+	it("aborts during shutdown while preserving partial files for resume after restart", async () => {
+		const bytes = Buffer.from("GGUF-model-data");
+		const firstFetch = vi.fn(
 			async () =>
 				new Response(
 					new ReadableStream<Uint8Array>({
 						start(controller) {
-							controller.enqueue(Buffer.from("GGUF"));
+							controller.enqueue(bytes.subarray(0, 4));
 						},
 					}),
+					{ status: 200, headers: { "content-length": String(bytes.byteLength) } },
 				),
 		);
-		const { manager, modelsDir, addModel } = await setup({ fetch });
+		const { manager, modelsDir, addModel } = await setup({ fetch: firstFetch });
 
 		await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
 		await vi.waitFor(() => expect(manager.list()[0]?.transferredBytes).toBe(4));
 		await manager.dispose();
 
 		expect(manager.list()[0]?.status).toBe("cancelled");
-		expect(await readdir(modelsDir)).toEqual([]);
 		expect(addModel).not.toHaveBeenCalled();
+		const partName = `Catalog-Model_Q4_K_M_${artifactIdentitySuffix(artifact())}.gguf.part`;
+		expect((await readdir(modelsDir)).toSorted()).toEqual([partName, `${partName}.json`]);
+
+		const secondFetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+			expect(new Headers(init?.headers).get("range")).toBe("bytes=4-");
+			return new Response(bytes.subarray(4), {
+				status: 206,
+				headers: { "content-range": `bytes 4-${bytes.byteLength - 1}/${bytes.byteLength}` },
+			});
+		});
+		const restarted = await setup({ modelsDir, fetch: secondFetch });
+		await restarted.manager.start({
+			modelId: "catalog-model",
+			quantizationId: "catalog-model-q4",
+		});
+		await waitForStatus(restarted.manager, "completed");
+
+		expect(secondFetch).toHaveBeenCalledOnce();
+		expect(restarted.addModel).toHaveBeenCalledOnce();
 	});
 
 	it("does not start a download when shutdown finishes during artifact resolution", async () => {
@@ -617,6 +637,492 @@ describe("ModelDownloadManager", () => {
 			});
 			await waitForStatus(manager, "failed");
 
+			expect(await readdir(modelsDir)).toEqual([]);
+			expect(addModel).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("resilience, retries, and resume", () => {
+		it("retries transient HTTP statuses and network errors with exponential backoff", async () => {
+			const delays: number[] = [];
+			const retryDelay = vi.fn(async (ms: number) => {
+				delays.push(ms);
+			});
+			const fetch = vi
+				.fn()
+				.mockResolvedValueOnce(new Response(null, { status: 503 }))
+				.mockResolvedValueOnce(new Response(null, { status: 429 }))
+				.mockResolvedValueOnce(new Response(null, { status: 408 }))
+				.mockRejectedValueOnce(new TypeError("socket hang up"))
+				.mockResolvedValueOnce(new Response(Buffer.from("GGUF-model-data")));
+
+			const { manager, addModel } = await setup({ fetch, retryDelay });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "completed");
+
+			expect(fetch).toHaveBeenCalledTimes(5);
+			expect(delays).toEqual([1000, 2000, 4000, 8000]);
+			expect(addModel).toHaveBeenCalledOnce();
+		});
+
+		it("fails after 8 consecutive zero-progress transient attempts", async () => {
+			const delays: number[] = [];
+			const retryDelay = vi.fn(async (ms: number) => {
+				delays.push(ms);
+			});
+			const fetch = vi.fn(async () => new Response(null, { status: 503 }));
+
+			const { manager, events, addModel } = await setup({ fetch, retryDelay });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "failed");
+
+			expect(fetch).toHaveBeenCalledTimes(8);
+			expect(delays).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000]);
+			expect(events.at(-1)).toMatchObject({
+				status: "failed",
+				error: "The model download was interrupted. Try again to resume.",
+			});
+			expect(addModel).not.toHaveBeenCalled();
+		});
+
+		it("retries when connecting exceeds connectTimeoutMs", async () => {
+			const delays: number[] = [];
+			const retryDelay = vi.fn(async (ms: number) => {
+				delays.push(ms);
+			});
+			const fetch = vi
+				.fn()
+				.mockImplementationOnce(
+					(_url: string | URL | Request, init?: RequestInit) =>
+						new Promise<Response>((_resolve, reject) => {
+							init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
+								once: true,
+							});
+						}),
+				)
+				.mockResolvedValueOnce(new Response(Buffer.from("GGUF-model-data")));
+
+			const { manager, addModel } = await setup({ fetch, retryDelay, connectTimeoutMs: 25 });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "completed");
+
+			expect(fetch).toHaveBeenCalledTimes(2);
+			expect(delays).toEqual([1000]);
+			expect(addModel).toHaveBeenCalledOnce();
+		});
+
+		it("retries when an active stream stalls past idleTimeoutMs", async () => {
+			const delays: number[] = [];
+			const retryDelay = vi.fn(async (ms: number) => {
+				delays.push(ms);
+			});
+			let firstCancelled = false;
+			const fetch = vi
+				.fn()
+				.mockResolvedValueOnce(
+					new Response(
+						new ReadableStream<Uint8Array>({
+							start(controller) {
+								controller.enqueue(Buffer.from("GGUF"));
+							},
+							cancel() {
+								firstCancelled = true;
+							},
+						}),
+					),
+				)
+				.mockResolvedValueOnce(new Response(Buffer.from("GGUF-model-data")));
+
+			const { manager, addModel } = await setup({ fetch, retryDelay, idleTimeoutMs: 25 });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "completed");
+
+			expect(firstCancelled).toBe(true);
+			expect(fetch).toHaveBeenCalledTimes(2);
+			expect(delays).toEqual([1000]);
+			expect(addModel).toHaveBeenCalledOnce();
+		});
+
+		it("resumes mid-file via Range and If-Match after a dropped stream and verifies full-file SHA-256", async () => {
+			const bytes = Buffer.from("GGUF-model-data");
+			const seenHeaders: Record<string, string>[] = [];
+			const retryDelay = vi.fn(async () => undefined);
+			const fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+				const headers = Object.fromEntries(new Headers(init?.headers).entries());
+				seenHeaders.push(headers);
+				if (seenHeaders.length === 1) {
+					return new Response(bytes.subarray(0, 5), {
+						status: 200,
+						headers: { etag: '"v1"', "content-length": String(bytes.byteLength) },
+					});
+				}
+				return new Response(bytes.subarray(5), {
+					status: 206,
+					headers: {
+						etag: '"v1"',
+						"content-range": `bytes 5-${bytes.byteLength - 1}/${bytes.byteLength}`,
+					},
+				});
+			});
+
+			const { manager, modelsDir, addModel } = await setup({ fetch, retryDelay });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "completed");
+
+			expect(seenHeaders).toEqual([
+				{ "accept-encoding": "identity" },
+				{ "accept-encoding": "identity", range: "bytes=5-", "if-match": '"v1"' },
+			]);
+			const destination = path.join(
+				modelsDir,
+				`Catalog-Model_Q4_K_M_${artifactIdentitySuffix(artifact())}.gguf`,
+			);
+			expect(await readFile(destination)).toEqual(bytes);
+			expect(await readdir(modelsDir)).toEqual([path.basename(destination)]);
+			expect(addModel).toHaveBeenCalledOnce();
+		});
+
+		it("resets the transient failure budget whenever an attempt writes new bytes", async () => {
+			const bytes = Buffer.from("GGUF-model-data"); // 15 bytes -> 15 one-byte drops (> 8 attempts)
+			const delays: number[] = [];
+			const retryDelay = vi.fn(async (ms: number) => {
+				delays.push(ms);
+			});
+			let cursor = 0;
+			const fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+				const rangeHeader = new Headers(init?.headers).get("range");
+				const start = rangeHeader ? Number(/^bytes=(\d+)-$/.exec(rangeHeader)?.[1] ?? 0) : 0;
+				const nextEnd = Math.min(start + 1, bytes.byteLength);
+				cursor = nextEnd;
+				const chunk = bytes.subarray(start, nextEnd);
+				return start === 0
+					? new Response(chunk, {
+							status: 200,
+							headers: { "content-length": String(bytes.byteLength) },
+						})
+					: new Response(chunk, {
+							status: 206,
+							headers: {
+								"content-range": `bytes ${start}-${bytes.byteLength - 1}/${bytes.byteLength}`,
+							},
+						});
+			});
+
+			const { manager, addModel } = await setup({ fetch, retryDelay });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "completed");
+
+			expect(cursor).toBe(bytes.byteLength);
+			expect(fetch).toHaveBeenCalledTimes(bytes.byteLength);
+			expect(delays).toEqual(Array(bytes.byteLength - 1).fill(1000));
+			expect(addModel).toHaveBeenCalledOnce();
+		});
+
+		it("restarts from zero on 416 or when the server ignores Range with 200", async () => {
+			const bytes = Buffer.from("GGUF-model-data");
+			const seenRanges: Array<string | null> = [];
+			const retryDelay = vi.fn(async () => undefined);
+			const fetch = vi
+				.fn()
+				.mockImplementationOnce(async (_url: string | URL | Request, init?: RequestInit) => {
+					seenRanges.push(new Headers(init?.headers).get("range"));
+					return new Response(bytes.subarray(0, 5), {
+						status: 200,
+						headers: { "content-length": String(bytes.byteLength) },
+					});
+				})
+				.mockImplementationOnce(async (_url: string | URL | Request, init?: RequestInit) => {
+					seenRanges.push(new Headers(init?.headers).get("range"));
+					return new Response(null, { status: 416 });
+				})
+				.mockImplementationOnce(async (_url: string | URL | Request, init?: RequestInit) => {
+					seenRanges.push(new Headers(init?.headers).get("range"));
+					return new Response(bytes.subarray(0, 4), { status: 200 });
+				})
+				.mockImplementationOnce(async (_url: string | URL | Request, init?: RequestInit) => {
+					seenRanges.push(new Headers(init?.headers).get("range"));
+					// Server ignores Range and responds 200 with full body
+					return new Response(bytes, {
+						status: 200,
+						headers: { "content-length": String(bytes.byteLength) },
+					});
+				});
+
+			const { manager, modelsDir, addModel } = await setup({ fetch, retryDelay });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "completed");
+
+			expect(seenRanges).toEqual([null, "bytes=5-", null, "bytes=4-"]);
+			const destination = path.join(
+				modelsDir,
+				`Catalog-Model_Q4_K_M_${artifactIdentitySuffix(artifact())}.gguf`,
+			);
+			expect(await readFile(destination)).toEqual(bytes);
+			expect(addModel).toHaveBeenCalledOnce();
+		});
+
+		it("fails with identityChanged and removes partial on 412 or unexpected Content-Range", async () => {
+			const bytes = Buffer.from("GGUF-model-data");
+			const retryDelay = vi.fn(async () => undefined);
+			const fetch = vi
+				.fn()
+				.mockResolvedValueOnce(
+					new Response(bytes.subarray(0, 5), {
+						status: 200,
+						headers: { etag: '"v1"', "content-length": String(bytes.byteLength) },
+					}),
+				)
+				.mockResolvedValueOnce(new Response(null, { status: 412 }));
+
+			const { manager, modelsDir, events, addModel } = await setup({ fetch, retryDelay });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "failed");
+
+			expect(events.at(-1)).toMatchObject({
+				status: "failed",
+				error: "The model was updated on the server. Try again to download the latest files.",
+			});
+			expect(await readdir(modelsDir)).toEqual([]);
+			expect(addModel).not.toHaveBeenCalled();
+		});
+
+		it("preserves partial files after transient failure so a manual retry resumes via Range", async () => {
+			const bytes = Buffer.from("GGUF-model-data");
+			const retryDelay = vi.fn(async () => undefined);
+			let attempt = 0;
+			const fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+				attempt += 1;
+				if (attempt === 1) {
+					return new Response(bytes.subarray(0, 5), {
+						status: 200,
+						headers: { "content-length": String(bytes.byteLength) },
+					});
+				}
+				if (attempt <= 8) {
+					return new Response(null, { status: 503 });
+				}
+				expect(new Headers(init?.headers).get("range")).toBe("bytes=5-");
+				return new Response(bytes.subarray(5), {
+					status: 206,
+					headers: { "content-range": `bytes 5-${bytes.byteLength - 1}/${bytes.byteLength}` },
+				});
+			});
+
+			const { manager, modelsDir, addModel } = await setup({ fetch, retryDelay });
+			const identity = { modelId: "catalog-model", quantizationId: "catalog-model-q4" };
+			await manager.start(identity);
+			await waitForStatus(manager, "failed");
+
+			const partName = `Catalog-Model_Q4_K_M_${artifactIdentitySuffix(artifact())}.gguf.part`;
+			expect((await readdir(modelsDir)).toSorted()).toEqual([partName, `${partName}.json`]);
+
+			await manager.start(identity);
+			await waitForStatus(manager, "completed");
+
+			expect(addModel).toHaveBeenCalledOnce();
+		});
+
+		it("renews expired download URLs on 401/403 up to two times without consuming transient retries", async () => {
+			const bytes = Buffer.from("GGUF-model-data");
+			let urlVersion = 0;
+			const resolveDownloadUrl = vi.fn(
+				async () => `https://download.example.test/v${++urlVersion}`,
+			);
+			const retryDelay = vi.fn(async () => undefined);
+			let call = 0;
+			const fetch = vi.fn(async (url: string | URL | Request) => {
+				call += 1;
+				if (call === 1) {
+					expect(String(url)).toBe("https://download.example.test/v1");
+					return new Response(bytes.subarray(0, 5), {
+						status: 200,
+						headers: { "content-length": String(bytes.byteLength) },
+					});
+				}
+				if (call === 2) {
+					expect(String(url)).toBe("https://download.example.test/v1");
+					return new Response(null, { status: 401 });
+				}
+				if (call === 3) {
+					expect(String(url)).toBe("https://download.example.test/v2");
+					return new Response(null, { status: 403 });
+				}
+				expect(String(url)).toBe("https://download.example.test/v3");
+				return new Response(bytes.subarray(5), {
+					status: 206,
+					headers: { "content-range": `bytes 5-${bytes.byteLength - 1}/${bytes.byteLength}` },
+				});
+			});
+
+			const { manager, addModel } = await setup({ fetch, resolveDownloadUrl, retryDelay });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "completed");
+
+			expect(resolveDownloadUrl).toHaveBeenCalledTimes(3);
+			expect(retryDelay).toHaveBeenCalledTimes(1);
+			expect(addModel).toHaveBeenCalledOnce();
+		});
+
+		it("fails with accessExpired after exhausting URL renewals on 401/403", async () => {
+			let urlVersion = 0;
+			const resolveDownloadUrl = vi.fn(
+				async () => `https://download.example.test/v${++urlVersion}`,
+			);
+			const retryDelay = vi.fn(async () => undefined);
+			const fetch = vi.fn(async () => new Response(null, { status: 403 }));
+
+			const { manager, events, addModel } = await setup({ fetch, resolveDownloadUrl, retryDelay });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "failed");
+
+			expect(resolveDownloadUrl).toHaveBeenCalledTimes(3);
+			expect(retryDelay).not.toHaveBeenCalled();
+			expect(events.at(-1)).toMatchObject({
+				status: "failed",
+				error: "The download link expired before the download finished. Try again to continue.",
+			});
+			expect(addModel).not.toHaveBeenCalled();
+		});
+
+		it("fails immediately without retrying on 404", async () => {
+			const retryDelay = vi.fn(async () => undefined);
+			const fetch = vi.fn(async () => new Response(null, { status: 404 }));
+
+			const { manager, events, addModel } = await setup({ fetch, retryDelay });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "failed");
+
+			expect(fetch).toHaveBeenCalledTimes(1);
+			expect(retryDelay).not.toHaveBeenCalled();
+			expect(events.at(-1)).toMatchObject({
+				status: "failed",
+				error: "This model file is not available right now.",
+			});
+			expect(addModel).not.toHaveBeenCalled();
+		});
+
+		it("retries file placement on transient EBUSY and EPERM rename errors", async () => {
+			let attempts = 0;
+			const renameMock = vi.fn(async (from: string, to: string) => {
+				attempts += 1;
+				if (attempts === 1) throw Object.assign(new Error("busy"), { code: "EBUSY" });
+				if (attempts === 2) throw Object.assign(new Error("perm"), { code: "EPERM" });
+				await rename(from, to);
+			});
+
+			const { manager, addModel } = await setup({ rename: renameMock, renameRetryDelayMs: 0 });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "completed");
+
+			expect(renameMock).toHaveBeenCalledTimes(3);
+			expect(addModel).toHaveBeenCalledOnce();
+		});
+
+		it("classifies persistent EBUSY rename failures as filesInUse after exhausting retries", async () => {
+			const renameMock = vi.fn(async () => {
+				throw Object.assign(new Error("locked"), { code: "EBUSY" });
+			});
+
+			const { manager, events, addModel } = await setup({
+				rename: renameMock,
+				renameRetryDelayMs: 0,
+			});
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "failed");
+
+			expect(renameMock).toHaveBeenCalledTimes(5);
+			expect(events.at(-1)).toMatchObject({
+				status: "failed",
+				error: "Some model files are in use. Close other apps using this model and try again.",
+			});
+			expect(addModel).not.toHaveBeenCalled();
+		});
+
+		it("classifies EDQUOT errors as disk full", async () => {
+			const quotaError = Object.assign(new Error("quota exceeded"), { code: "EDQUOT" });
+			const { manager, events, addModel } = await setup({
+				fetch: async () =>
+					new Response(
+						new ReadableStream({
+							start(controller) {
+								controller.error(quotaError);
+							},
+						}),
+					),
+			});
+
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "failed");
+
+			expect(events.at(-1)).toMatchObject({
+				status: "failed",
+				error: "There is not enough disk space to download this model.",
+			});
+			expect(addModel).not.toHaveBeenCalled();
+		});
+
+		it("cancels immediately during retry backoff sleep and removes partial files", async () => {
+			const bytes = Buffer.from("GGUF-model-data");
+			let enteredBackoff: (() => void) | undefined;
+			const backoffStarted = new Promise<void>((resolve) => {
+				enteredBackoff = resolve;
+			});
+			const retryDelay = vi.fn(
+				(_ms: number, signal: AbortSignal) =>
+					new Promise<void>((resolve) => {
+						enteredBackoff?.();
+						if (signal.aborted) {
+							resolve();
+							return;
+						}
+						signal.addEventListener("abort", () => resolve(), { once: true });
+					}),
+			);
+			const fetch = vi.fn(
+				async () =>
+					new Response(bytes.subarray(0, 5), {
+						status: 200,
+						headers: { "content-length": String(bytes.byteLength) },
+					}),
+			);
+
+			const { manager, modelsDir, addModel } = await setup({ fetch, retryDelay });
+			const identity = { modelId: "catalog-model", quantizationId: "catalog-model-q4" };
+			await manager.start(identity);
+			await backoffStarted;
+
+			manager.cancel(identity);
+			await waitForStatus(manager, "cancelled");
+
+			expect(fetch).toHaveBeenCalledTimes(1);
+			expect(await readdir(modelsDir)).toEqual([]);
+			expect(addModel).not.toHaveBeenCalled();
+		});
+
+		it("cancels immediately during connect wait and leaves no partial files", async () => {
+			let connectStarted: (() => void) | undefined;
+			const waitingForConnect = new Promise<void>((resolve) => {
+				connectStarted = resolve;
+			});
+			const fetch = vi.fn(
+				(_url: string | URL | Request, init?: RequestInit) =>
+					new Promise<Response>((_resolve, reject) => {
+						connectStarted?.();
+						init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
+							once: true,
+						});
+					}),
+			);
+
+			const { manager, modelsDir, addModel } = await setup({ fetch });
+			const identity = { modelId: "catalog-model", quantizationId: "catalog-model-q4" };
+			await manager.start(identity);
+			await waitingForConnect;
+
+			manager.cancel(identity);
+			await waitForStatus(manager, "cancelled");
+
+			expect(fetch).toHaveBeenCalledTimes(1);
 			expect(await readdir(modelsDir)).toEqual([]);
 			expect(addModel).not.toHaveBeenCalled();
 		});

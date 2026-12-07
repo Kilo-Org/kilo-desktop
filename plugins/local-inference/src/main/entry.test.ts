@@ -401,7 +401,7 @@ describe("kilo.local-inference in main", () => {
 
 		it("downloads a catalog model from the catalog's URL into the registry", async () => {
 			const catalog = catalogStandIn();
-			const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("", { status: 500 }));
+			const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("", { status: 404 }));
 			const host = await boot({ fetch, plugins: [catalog.registration] });
 
 			await host.server.methods.startDownload({ modelId: "llama", quantizationId: "llama-q4" });
@@ -430,7 +430,7 @@ describe("kilo.local-inference in main", () => {
 				access: { status: "signed-out" },
 				models: [catalogModel({ id: "second" })],
 			});
-			const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("", { status: 500 }));
+			const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("", { status: 404 }));
 			const host = await boot({ fetch, plugins: [first.registration, second.registration] });
 
 			expect(host.server.getState().catalogs).toEqual([

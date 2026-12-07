@@ -50,10 +50,15 @@ const SavedToastBody: FC<SavedToastProps> = ({
 	const [paused, setPaused] = useState(false);
 	const latest = useLatestRef(onClose);
 	const remaining = useRef(durationMs);
+	// Once the countdown has run out, pausing and resuming must not close it again.
+	const expired = useRef(false);
 	useEffect(() => {
-		if (paused) return;
+		if (paused || expired.current) return;
 		const started = performance.now();
-		const timer = setTimeout(() => latest.current(), remaining.current);
+		const timer = setTimeout(() => {
+			expired.current = true;
+			latest.current();
+		}, remaining.current);
 		return () => {
 			clearTimeout(timer);
 			remaining.current = Math.max(0, remaining.current - (performance.now() - started));

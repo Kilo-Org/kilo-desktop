@@ -182,6 +182,21 @@ describe("SavedToast", () => {
 		// About 100ms were left; starting over would take the full 400.
 		await expect.poll(() => onClose.mock.calls.length, { timeout: 300, interval: 20 }).toBe(1);
 	});
+
+	it("closes only once, even when hovered after its countdown ran out", async () => {
+		const onClose = vi.fn();
+		render(<SavedToast message="Added to Saved" onClose={onClose} durationMs={50} />);
+		const toast = page.getByRole("status");
+		await expect.poll(() => onClose.mock.calls.length, { interval: 10 }).toBe(1);
+
+		await page.elementLocator(document.body).hover({ position: { x: 1, y: 1 } });
+		await toast.hover();
+		await page.elementLocator(document.body).hover({ position: { x: 1, y: 1 } });
+		const leftAt = performance.now();
+		await expect.poll(() => performance.now() - leftAt, { interval: 20 }).toBeGreaterThan(100);
+
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
 });
 
 describe("saved highlights", () => {

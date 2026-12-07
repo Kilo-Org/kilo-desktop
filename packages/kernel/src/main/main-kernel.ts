@@ -2,12 +2,12 @@ import {
 	KERNEL_CONTEXT_KEYS,
 	KERNEL_DEFINITIONS,
 	KernelApp,
+	KernelDaemons,
 	KernelDomainObjects,
 	KernelExtensions,
 	KernelKeybindings,
 	KernelPlugins,
 	KernelQuit,
-	KernelServices,
 	KernelSystem,
 	KernelWindowClose,
 	KernelWindows,
@@ -23,10 +23,10 @@ import { KernelError } from "../errors";
 import { KERNEL_OWNER, ownerOf, type QualifiedId } from "../ids";
 import { createKernel, type Kernel, type KernelOptions } from "../kernel";
 import type { KeyboardPlatform } from "../keybindings";
+import { DaemonSupervisor } from "./daemon-supervisor";
 import { provideFlags } from "./flags";
 import { provideIdentity } from "./identity";
 import { DEFAULT_PLUGIN_STOP_TIMEOUT_MS, PluginLifecycle } from "./plugin-lifecycle";
-import { ServiceSupervisor } from "./service-supervisor";
 import { provideTelemetry } from "./telemetry";
 
 export { DEFAULT_PLUGIN_STOP_TIMEOUT_MS } from "./plugin-lifecycle";
@@ -89,18 +89,18 @@ interface SystemState {
 }
 
 export interface MainKernel extends Kernel {
-	readonly services: ServiceSupervisor;
+	readonly daemons: DaemonSupervisor;
 	readonly commands: CommandService;
 	/**
 	 * Activates plugins (phase stays `starting` until the window shows) and
-	 * resolves. Services wait for `environmentReady`: the host's process
-	 * environment is final (the login shell's), as services spawn processes
-	 * that inherit it. Activation services start as soon as it settles.
+	 * resolves. Daemons wait for `environmentReady`: the host's process
+	 * environment is final (the login shell's), as daemons spawn processes
+	 * that inherit it. Activation daemons start as soon as it settles.
 	 */
 	start(options?: { readonly environmentReady?: Promise<unknown> }): Promise<void>;
 	/**
 	 * The main window is visible: `started`, then (once the environment is
-	 * ready) window-shown services, then `ready`.
+	 * ready) window-shown daemons, then `ready`.
 	 */
 	windowShown(): Promise<void>;
 	/** Runs `kernel/quit`; resolves true when the app should quit. */
@@ -108,7 +108,7 @@ export interface MainKernel extends Kernel {
 	/** Runs `kernel/window-close`; resolves true when the window should close. */
 	requestWindowClose(windowId: string): Promise<boolean>;
 	/**
-	 * `stopping`: services stop, plugins `stop()` in reverse dependency order,
+	 * `stopping`: daemons stop, plugins `stop()` in reverse dependency order,
 	 * plugins deactivate (reverse order), then `stopped`.
 	 */
 	stop(): Promise<void>;
@@ -132,11 +132,11 @@ export const DEFAULT_STOP_CAP_MS = 10_000;
 
 /**
  * The main-process kernel. Owns the application lifecycle and the kernel's
- * hook domain objects (`kernel/app`, `plugins`, `services`, `domain-objects`,
+ * hook domain objects (`kernel/app`, `plugins`, `daemons`, `domain-objects`,
  * `extensions`, `windows`, `system`, `keybindings`) and its product
  * vocabulary (`identity`, `flags`, `telemetry`, filled from above through
  * their extension points), runs the quit and
- * window-close decisions, and supervises services. Host primitives (dialogs,
+ * window-close decisions, and supervises daemons. Host primitives (dialogs,
  * clipboard…) are provided by the host through `kernelSdk`. The plugins the
  * user turned off are read from the host once, here, so turning one on or off
  * applies from the next launch; renderers follow main's `disabled` states.
@@ -149,9 +149,9 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 		...options,
 		registrations: host.safeMode ? [] : options.registrations,
 		isDisabled: (pluginId) => disabledAtLaunch.has(pluginId),
-		// A plugin switched off by its `when` stops its services and runs `stop()` first, as at quit.
+		// A plugin switched off by its `when` stops its daemons and runs `stop()` first, as at quit.
 		beforeDeactivate: async (pluginId) => {
-			await services.stopPlugin(pluginId);
+			await daemons.stopPlugin(pluginId);
 			await pluginLifecycle.stopPlugin(pluginId);
 		},
 		process: "main",
@@ -201,16 +201,16 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 	const flags = provideFlags(core, host.flagOverrides);
 	provideTelemetry(core);
 
-	const servicesProvider = kernelSdk.domainObjects.provide(KernelServices, () => ({
-		initialState: { services: {} },
+	const daemonsProvider = kernelSdk.domainObjects.provide(KernelDaemons, () => ({
+		initialState: { daemons: {} },
 		methods: {
-			ensureStarted: ({ key }) => services.ensureStarted(key),
-			restart: ({ key }) => services.restart(key),
+			ensureStarted: ({ key }) => daemons.ensureStarted(key),
+			restart: ({ key }) => daemons.restart(key),
 		},
 	}));
-	const services = new ServiceSupervisor({
+	const daemons = new DaemonSupervisor({
 		extensions: core.extensions,
-		provider: servicesProvider,
+		provider: daemonsProvider,
 		pluginOrder: (pluginId) =>
 			core.discovery.plugins.findIndex((plugin) => plugin.manifest.id === pluginId),
 		logger: kernelSdk.logger,
@@ -239,13 +239,13 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 	const onEnvironmentReady = () => {
 		if (stopping) return;
 		flags.start();
-		services.markActivated();
+		daemons.markActivated();
 		pluginLifecycle.markReady();
 	};
 
 	return {
 		...core,
-		services,
+		daemons,
 		commands,
 		async start(startOptions) {
 			await core.activate();
@@ -263,7 +263,7 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 		async windowShown() {
 			setPhase("started");
 			await environmentReady;
-			await services.markWindowShown();
+			await daemons.markWindowShown();
 			setPhase("ready");
 		},
 		async requestQuit() {
@@ -293,7 +293,7 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 					(async () => {
 						await prepared;
 						if (timedOut) return;
-						await services.stopAll();
+						await daemons.stopAll();
 						if (timedOut) return;
 						await pluginLifecycle.stopAll();
 						if (timedOut) return;

@@ -2,20 +2,20 @@ import path from "node:path";
 
 import {
 	KernelApp,
+	KernelDaemon,
+	KernelDaemons,
 	KernelDataCollection,
 	KernelError,
-	KernelService,
-	KernelServices,
 	mainHost,
+	type DaemonContext,
 	type DomainObjectContext,
 	type PluginSdk,
-	type ServiceContext,
 } from "@kilo-desktop/kernel";
 
 import {
 	KiloServer,
 	SERVER_CLIENT_PLUGINS,
-	SERVER_SERVICE_KEY,
+	SERVER_DAEMON_KEY,
 	type ServerConnection,
 	type ServerStatus,
 } from "../../contracts";
@@ -169,9 +169,9 @@ export async function activateAgent(
 	const consent = () => sdk.domainObjects.get(KernelDataCollection)?.getState();
 	let disposed = false;
 	let configRestartRequested = false;
-	let serviceContext: ServiceContext | undefined;
+	let daemonContext: DaemonContext | undefined;
 	let restartTimer: ReturnType<typeof setTimeout> | undefined;
-	/** Bumped when the server service stops: a restart decided before then is void. */
+	/** Bumped when the server daemon stops: a restart decided before then is void. */
 	let serverRun = 0;
 
 	const restartIfNeeded = async () => {
@@ -240,7 +240,7 @@ export async function activateAgent(
 	let serverCtx: DomainObjectContext<typeof KiloServer> | undefined;
 	const status = sdk.domainObjects.provide(KiloServer, (ctx) => {
 		serverCtx = ctx;
-		const services = () => ctx.domainObjects.get(KernelServices);
+		const daemons = () => ctx.domainObjects.get(KernelDaemons);
 		return {
 			initialState: { status: "stopped" as const },
 			methods: {
@@ -251,14 +251,14 @@ export async function activateAgent(
 						throw new KernelError("UNAVAILABLE", "The Kilo server has shut down.");
 					}
 					const gated = !ctx.extensions
-						.list(KernelService)
-						.some((contribution) => contribution.key === SERVER_SERVICE_KEY);
+						.list(KernelDaemon)
+						.some((contribution) => contribution.key === SERVER_DAEMON_KEY);
 					if (gated) {
 						throw new KernelError("UNAVAILABLE", "The Kilo server isn't available yet.");
 					}
-					const record = services()?.getState().services[SERVER_SERVICE_KEY];
+					const record = daemons()?.getState().daemons[SERVER_DAEMON_KEY];
 					if (record?.status === "failed" || record?.status === "stopped") {
-						await services()?.methods.restart({ key: SERVER_SERVICE_KEY });
+						await daemons()?.methods.restart({ key: SERVER_DAEMON_KEY });
 					}
 					return server.ensureRunning();
 				},
@@ -266,7 +266,7 @@ export async function activateAgent(
 					await startupReady;
 					if (stopped || disposed) return;
 					if (server.isRunning || server.isStarting) await server.restart();
-					else await services()?.methods.restart({ key: SERVER_SERVICE_KEY });
+					else await daemons()?.methods.restart({ key: SERVER_DAEMON_KEY });
 				},
 				disposeInstance: async ({ directory }) => {
 					if (!server.isRunning) return;
@@ -286,7 +286,7 @@ export async function activateAgent(
 			installationId: consent()?.installationId,
 			onStatusChange: (next) => {
 				status.setState(publicStatus(next));
-				if (next.status === "error") serviceContext?.fail(new Error(next.message));
+				if (next.status === "error") daemonContext?.fail(new Error(next.message));
 			},
 			webMcpEndpoint: () => gateway.kiloEndpoint(),
 		},
@@ -359,9 +359,9 @@ export async function activateAgent(
 		await gateway.stop();
 	};
 
-	sdk.extensions.implement(KernelService, SERVER, {
+	sdk.extensions.implement(KernelDaemon, SERVER, {
 		start: async (context) => {
-			serviceContext = undefined;
+			daemonContext = undefined;
 			context.progress("Starting Kilo…");
 			await startupReady;
 			if (stopped || context.signal.aborted) return;
@@ -370,10 +370,10 @@ export async function activateAgent(
 				await server.stop();
 				return;
 			}
-			serviceContext = context;
+			daemonContext = context;
 		},
 		stop: async () => {
-			serviceContext = undefined;
+			daemonContext = undefined;
 			// The next start reads the config and env afresh.
 			serverRun += 1;
 			clearTimeout(restartTimer);

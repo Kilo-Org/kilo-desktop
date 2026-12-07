@@ -13,13 +13,13 @@ import {
 import {
 	KERNEL_OWNER,
 	KernelApp,
-	KernelPlugins,
-	KernelServices,
+	KernelDaemons,
 	KernelOs,
+	KernelPlugins,
 	ownerOf,
+	type DaemonRecord,
 	type DomainObjectState,
 	type QualifiedId,
-	type ServiceRecord,
 } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState, useKernel } from "@kilo-desktop/kernel/web";
 import { Button } from "@kilo-desktop/ui/components/button";
@@ -31,9 +31,9 @@ import { Tabs, TabsContent } from "@kilo-desktop/ui/components/tabs";
 
 import { DEVELOPER_PLUGIN_ID } from "../../contracts";
 import {
+	summarizeDaemon,
 	summarizeKernel,
 	summarizePlugin,
-	summarizeService,
 	type IssueRecord,
 } from "./diagnostics-summary";
 import {
@@ -50,13 +50,13 @@ import { NavigationProvider, TrailScope } from "./inspector/navigation";
 import { Details, ExpandableRow, Panel, ROW_COLUMNS, StatusBadge, SwitchSpacer } from "./parts";
 
 const PLUGIN_COLUMNS = ROW_COLUMNS;
-const SERVICE_COLUMNS = "grid-cols-[minmax(0,min(16rem,45%))_minmax(0,1fr)]";
+const DAEMON_COLUMNS = "grid-cols-[minmax(0,min(16rem,45%))_minmax(0,1fr)]";
 
 const PLATFORM_NAMES = { mac: "macOS", windows: "Windows", linux: "Linux" } as const;
 
 const selectApp = (state: DomainObjectState<typeof KernelApp>) => state;
 const selectPlugins = (state: DomainObjectState<typeof KernelPlugins>) => state;
-const selectServices = (state: DomainObjectState<typeof KernelServices>) => state.services;
+const selectDaemons = (state: DomainObjectState<typeof KernelDaemons>) => state.daemons;
 
 type PluginRecord = DomainObjectState<typeof KernelPlugins>["plugins"][string];
 
@@ -185,35 +185,35 @@ function PluginChanges({
 	);
 }
 
-function ServiceRow({
-	serviceKey,
-	service,
+function DaemonRow({
+	daemonKey,
+	daemon,
 }: {
-	readonly serviceKey: string;
-	readonly service: ServiceRecord;
+	readonly daemonKey: string;
+	readonly daemon: DaemonRecord;
 }) {
 	const kernel = useKernel();
-	const services = useDomainObject(KernelServices);
+	const daemons = useDomainObject(KernelDaemons);
 	return (
 		<ExpandableRow
-			name={service.title}
-			testId={`diagnostics-service-${serviceKey}`}
-			columns={[service.title, <code>{service.pluginId}</code>]}
-			columnsClassName={SERVICE_COLUMNS}
-			status={<StatusBadge status={service.status} />}
+			name={daemon.title}
+			testId={`diagnostics-daemon-${daemonKey}`}
+			columns={[daemon.title, <code>{daemon.pluginId}</code>]}
+			columnsClassName={DAEMON_COLUMNS}
+			status={<StatusBadge status={daemon.status} />}
 			actions={
 				<Button
 					variant="ghost"
 					size="sm"
-					onClick={() => void services?.methods.restart({ key: serviceKey })}
+					onClick={() => void daemons?.methods.restart({ key: daemonKey })}
 				>
 					Restart
 				</Button>
 			}
 			details={() => (
 				<Details
-					items={summarizeService(kernel, serviceKey, service)}
-					testId={`diagnostics-service-details-${serviceKey}`}
+					items={summarizeDaemon(kernel, daemonKey, daemon)}
+					testId={`diagnostics-daemon-details-${daemonKey}`}
 				/>
 			)}
 		/>
@@ -244,7 +244,7 @@ function uniqueIssues(issues: readonly IssueRecord[]): IssueRecord[] {
 }
 
 /**
- * What's running: the kernel, plugins and services, flags and identity, and
+ * What's running: the kernel, plugins and daemons, flags and identity, and
  * any problems they reported, plus the domain model (extension points, domain
  * objects, object types, context keys) to drill into. The overview stays mounted, hidden, while the inspector shows an
  * entity, so coming back finds its tab, filters and expanded rows as left.
@@ -253,7 +253,7 @@ export function DiagnosticsSettings() {
 	const kernel = useKernel();
 	const app = useDomainObjectState(KernelApp, selectApp);
 	const plugins = useDomainObjectState(KernelPlugins, selectPlugins);
-	const services = useDomainObjectState(KernelServices, selectServices) ?? {};
+	const daemons = useDomainObjectState(KernelDaemons, selectDaemons) ?? {};
 	const os = useDomainObject(KernelOs);
 	const localIssues = useSyncExternalStore(
 		(onChange) => kernel.onIssuesChange(onChange),
@@ -366,9 +366,9 @@ export function DiagnosticsSettings() {
 								<FlagIcon aria-hidden />
 								Flags
 							</PaneTabsTrigger>
-							<PaneTabsTrigger value="services" data-qa-id="diagnostics-tab-services">
+							<PaneTabsTrigger value="daemons" data-qa-id="diagnostics-tab-daemons">
 								<CogIcon aria-hidden />
-								Services
+								Daemons
 							</PaneTabsTrigger>
 							<PaneTabsTrigger value="identity" data-qa-id="diagnostics-tab-identity">
 								<UserIcon aria-hidden />
@@ -410,16 +410,16 @@ export function DiagnosticsSettings() {
 						<TabsContent value="identity">
 							<IdentitySection />
 						</TabsContent>
-						<TabsContent value="services">
-							{Object.keys(services).length > 0 ? (
-								<Panel testId="diagnostics-services">
-									{sortedBy(services, (service) => service.title).map(([key, service]) => (
-										<ServiceRow key={key} serviceKey={key} service={service} />
+						<TabsContent value="daemons">
+							{Object.keys(daemons).length > 0 ? (
+								<Panel testId="diagnostics-daemons">
+									{sortedBy(daemons, (daemon) => daemon.title).map(([key, daemon]) => (
+										<DaemonRow key={key} daemonKey={key} daemon={daemon} />
 									))}
 								</Panel>
 							) : (
-								<p className="text-muted-foreground text-sm" data-qa-id="diagnostics-no-services">
-									No plugin runs a background service.
+								<p className="text-muted-foreground text-sm" data-qa-id="diagnostics-no-daemons">
+									No plugin runs a supervised daemon.
 								</p>
 							)}
 						</TabsContent>

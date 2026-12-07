@@ -2,11 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
+	KernelDaemon,
 	KernelFlags,
 	KernelFlagSource,
 	KernelIdentityProvider,
 	KernelLinkedAccount,
-	KernelService,
 	type AccountInput,
 	type FlagSource,
 	type FlagValue,
@@ -285,17 +285,17 @@ describe("flag source lifecycle and fallback", () => {
 						requires: { "acme.flags/store": "optional" },
 						contributes: {
 							extensions: {
-								"kernel/service": [{ id: "sync", title: "Sync", startOn: "activation" }],
+								"kernel/daemon": [{ id: "sync", title: "Sync", startOn: "activation" }],
 							},
 						},
 					},
 					entry: {
 						register: (sdk) =>
-							void sdk.extensions.implement(KernelService, "sync", {
+							void sdk.extensions.implement(KernelDaemon, "sync", {
 								start: () => {},
 								stop: () => {
 									order.push(
-										`service stopped (board=${sdk.domainObjects.get(KernelFlags)?.getState().flags["board"]?.value})`,
+										`daemon stopped (board=${sdk.domainObjects.get(KernelFlags)?.getState().flags["board"]?.value})`,
 									);
 								},
 							}),
@@ -329,7 +329,7 @@ describe("flag source lifecycle and fallback", () => {
 
 		expect(dispose).toHaveBeenCalledOnce();
 		expect(order).toEqual([
-			"service stopped (board=true)",
+			"daemon stopped (board=true)",
 			"worker stopped (board=true)",
 			"flags stopped",
 		]);

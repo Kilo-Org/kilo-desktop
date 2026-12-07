@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
 	definePlugin,
+	KernelDaemons,
 	KernelDataCollection,
 	KernelIdentityProvider,
-	KernelServices,
 	KernelTelemetry,
 	type AccountInput,
 	type DomainObjectProvider,
@@ -183,11 +183,11 @@ describe("PostHog as a telemetry sink", () => {
 		expect(provider.dispose).toHaveBeenCalledOnce();
 	});
 
-	it("is a sink, not a supervised background service", async () => {
+	it("is a sink, not a supervised daemon", async () => {
 		const { kernel } = await boot();
 
 		expect(
-			Object.keys(kernel.kernelSdk.domainObjects.get(KernelServices)!.getState().services),
+			Object.keys(kernel.kernelSdk.domainObjects.get(KernelDaemons)!.getState().daemons),
 		).not.toContain("kilo.core/posthog");
 	});
 

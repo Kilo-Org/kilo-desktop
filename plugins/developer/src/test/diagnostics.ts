@@ -122,13 +122,13 @@ export const Jobs = defineDomainObject({
 	objectType: Job,
 });
 
-/** A plugin that offers a point, domain objects and an object type, contributes to several, runs a service and uses permissions. */
+/** A plugin that offers a point, domain objects and an object type, contributes to several, runs a daemon and uses permissions. */
 export function agentServer(): GuestPlugin {
 	return {
 		...contributor(
 			"acme.server",
 			{
-				"kernel/service": [
+				"kernel/daemon": [
 					{ id: "daemon", title: "Agent server", startOn: "activation" },
 					{
 						id: "index",

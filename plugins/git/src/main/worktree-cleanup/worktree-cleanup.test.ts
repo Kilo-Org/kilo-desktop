@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
 	definePlugin,
+	KernelDaemons,
 	KernelFlagSource,
-	KernelServices,
 	type FlagValue,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
@@ -690,7 +690,7 @@ describe("kilo.git worktree cleanup", () => {
 		expect(statusCalls).toEqual([autoDir]);
 	});
 
-	it("runs via plugin start/stop without registering a kernel/service and scopes all live subscriptions to WorktreeCleanup", async () => {
+	it("runs via plugin start/stop without registering a kernel/daemon and scopes all live subscriptions to WorktreeCleanup", async () => {
 		const { client } = makeClient({});
 		const { vcs } = makeVcs();
 		let lifecycle: WorktreeCleanupLifecycle | undefined;
@@ -708,7 +708,7 @@ describe("kilo.git worktree cleanup", () => {
 		});
 
 		expect(
-			host.kernel.kernelSdk.domainObjects.get(KernelServices)!.getState().services[
+			host.kernel.kernelSdk.domainObjects.get(KernelDaemons)!.getState().daemons[
 				"kilo.git/worktree-cleanup"
 			],
 		).toBeUndefined();
@@ -814,7 +814,7 @@ describe("kilo.git worktree cleanup", () => {
 		});
 
 		expect(
-			host.kernel.kernelSdk.domainObjects.get(KernelServices)!.getState().services[
+			host.kernel.kernelSdk.domainObjects.get(KernelDaemons)!.getState().daemons[
 				"kilo.git/worktree-cleanup"
 			],
 		).toBeUndefined();

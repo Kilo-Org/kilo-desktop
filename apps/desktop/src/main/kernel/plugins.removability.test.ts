@@ -2,7 +2,7 @@
 // leaves the app booting. Boots the main kernel with every bundled plugin's
 // real main entry except the removed one (and plugins that `require` it),
 // with a renderer kernel holding the same manifests, and checks every
-// remaining plugin activates. Services are not started (that needs the
+// remaining plugin activates. Daemons are not started (that needs the
 // window and spawns real processes); the browser-side half is
 // apps/web/src/kernel/removability.app.test.tsx.
 import { mkdtemp, rm } from "node:fs/promises";

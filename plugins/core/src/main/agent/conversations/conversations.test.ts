@@ -3,14 +3,14 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { KernelServices, type DecisionAnswer, type PluginRegistration } from "@kilo-desktop/kernel";
+import { KernelDaemons, type DecisionAnswer, type PluginRegistration } from "@kilo-desktop/kernel";
 import { testPlugin } from "@kilo-desktop/kernel/testing";
 
 import {
 	ChatConfigPoint,
 	Chats,
 	Generation,
-	SERVER_SERVICE_KEY,
+	SERVER_DAEMON_KEY,
 	Tool,
 	ToolApproval,
 } from "../../../contracts";
@@ -237,8 +237,8 @@ describe("chat work completion", () => {
 			});
 			if (cause === "server stop") {
 				await kernel.kernelSdk.domainObjects
-					.get(KernelServices)!
-					.methods.restart({ key: SERVER_SERVICE_KEY });
+					.get(KernelDaemons)!
+					.methods.restart({ key: SERVER_DAEMON_KEY });
 				await whenReady();
 			}
 			if (cause !== "disposal") {
@@ -445,8 +445,8 @@ describe("following the server's chats", () => {
 		await eventually(() => expect(state().ready).toBe(false));
 		expect(state().chats.ses_a?.activity.status).toBe("idle");
 		await kernel.kernelSdk.domainObjects
-			.get(KernelServices)!
-			.methods.restart({ key: SERVER_SERVICE_KEY });
+			.get(KernelDaemons)!
+			.methods.restart({ key: SERVER_DAEMON_KEY });
 		await whenReady();
 		expect(chats.listCalls).toBe(listed + 1);
 	});

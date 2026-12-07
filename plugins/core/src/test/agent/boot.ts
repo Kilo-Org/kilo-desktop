@@ -6,9 +6,9 @@ import { vi } from "vitest";
 
 import {
 	definePlugin,
+	KernelDaemons,
 	KernelDataCollection,
 	KernelFlagSource,
-	KernelServices,
 	type DomainObjectProvider,
 	type FlagValue,
 	type KvStore,
@@ -109,7 +109,7 @@ export interface BootOptions {
 	/** kilo.core's storage folder (a fresh one by default); booting again on it keeps its kv. */
 	readonly storage?: string;
 	readonly agent?: Partial<AgentOptions>;
-	/** Waits for the server service to be ready (when the window shows and terms are accepted). */
+	/** Waits for the server daemon to be ready (when the window shows and terms are accepted). */
 	readonly waitForServer?: boolean;
 	/** Deferred login-shell env gate passed to `kernel.start({ environmentReady })`. */
 	readonly environmentReady?: Promise<unknown>;
@@ -135,8 +135,8 @@ export interface BootedAgent {
 	setExternalApps(on: boolean): void;
 }
 
-export const serviceStatus = (kernel: MainKernel, key: string) =>
-	kernel.kernelSdk.domainObjects.get(KernelServices)!.getState().services[key]?.status;
+export const daemonStatus = (kernel: MainKernel, key: string) =>
+	kernel.kernelSdk.domainObjects.get(KernelDaemons)!.getState().daemons[key]?.status;
 
 /**
  * Boots a real main kernel with kilo.core running only its agent area, on a
@@ -225,7 +225,7 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 	if (options.showWindow !== false) await kernel.windowShown();
 	if (options.waitForServer) {
 		await eventually(() => {
-			if (serviceStatus(kernel, "kilo.core/server") !== "ready") throw new Error("not ready");
+			if (daemonStatus(kernel, "kilo.core/server") !== "ready") throw new Error("not ready");
 		});
 	}
 	return {

@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
+	KernelDaemon,
 	KernelDataCollection,
-	KernelService,
 	KernelTelemetry,
 	KernelTelemetrySink,
 	type TelemetryEnvelope,
@@ -187,22 +187,22 @@ describe("telemetry delivery during quit", () => {
 					contributes: {
 						extensions: {
 							"kernel/telemetry-event": [
-								{ id: "service-closed", name: "Service Closed" },
+								{ id: "daemon-closed", name: "Daemon Closed" },
 								{ id: "board-closed", name: "Board Closed" },
 							],
-							"kernel/service": [{ id: "sync", title: "Sync", startOn: "activation" }],
+							"kernel/daemon": [{ id: "sync", title: "Sync", startOn: "activation" }],
 						},
 					},
 				},
 				entry: {
 					register: (sdk) =>
-						void sdk.extensions.implement(KernelService, "sync", {
+						void sdk.extensions.implement(KernelDaemon, "sync", {
 							start: () => {},
 							stop: async () => {
 								await sdk.domainObjects
 									.get(KernelTelemetry)
-									?.methods.track({ event: "service-closed" });
-								order.push("service stopped");
+									?.methods.track({ event: "daemon-closed" });
+								order.push("daemon stopped");
 							},
 						}),
 					stop: async () => {
@@ -234,8 +234,8 @@ describe("telemetry delivery during quit", () => {
 		await kernel.stop();
 
 		expect(order).toEqual([
-			"delivered Service Closed",
-			"service stopped",
+			"delivered Daemon Closed",
+			"daemon stopped",
 			"delivered Board Closed",
 			"board stopped",
 			"sink flushed",

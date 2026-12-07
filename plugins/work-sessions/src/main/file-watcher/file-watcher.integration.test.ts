@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import parcelWatcher from "@parcel/watcher";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { KernelServices } from "@kilo-desktop/kernel";
+import { KernelDaemons } from "@kilo-desktop/kernel";
 import type { MainKernel } from "@kilo-desktop/kernel/main";
 import { createMemoryStorage } from "@kilo-desktop/kernel/testing";
 
@@ -48,7 +48,7 @@ async function boot(environmentReady?: Promise<unknown>) {
 }
 
 describe("workspace file watcher", () => {
-	it("watches every workspace folder once the window shows, without registering a kernel/service", async () => {
+	it("watches every workspace folder once the window shows, without registering a kernel/daemon", async () => {
 		const app = path.join(root, "app");
 		await mkdir(app);
 		const booted = await boot();
@@ -57,7 +57,7 @@ describe("workspace file watcher", () => {
 		await booted.kernel.flush();
 		expect(booted.files.getState().watched).toEqual([]);
 		expect(
-			booted.kernel.kernelSdk.domainObjects.get(KernelServices)!.getState().services[
+			booted.kernel.kernelSdk.domainObjects.get(KernelDaemons)!.getState().daemons[
 				"kilo.work-sessions/file-watcher"
 			],
 		).toBeUndefined();

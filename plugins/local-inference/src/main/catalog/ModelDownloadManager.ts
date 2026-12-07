@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createWriteStream, type Stats } from "node:fs";
-import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -42,6 +42,7 @@ const DOWNLOAD_RETRY_BASE_DELAY_MS = 1_000;
 const DOWNLOAD_RETRY_MAX_DELAY_MS = 30_000;
 const DOWNLOAD_MAX_URL_RENEWALS = 2;
 const HASH_CHUNK_BYTES = 1024 * 1024;
+const PARTIAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const PLACE_RENAME_RETRIES = 4;
 const PLACE_RENAME_RETRY_DELAY_MS = 250;
 const CONTENT_RANGE = /^bytes (?<start>\d+)-(?<end>\d+)\/(?<total>\d+)$/;
@@ -506,6 +507,35 @@ export class ModelDownloadManager {
 
 	async initialize(): Promise<void> {
 		await mkdir(this.#options.modelsDir, { recursive: true });
+		const now = Date.now();
+		const sweepPartials = async (folder: string, depth: number): Promise<void> => {
+			const entries = await readdir(folder, { withFileTypes: true });
+			await Promise.all(
+				entries.map(async (entry) => {
+					const entryPath = path.join(folder, entry.name);
+					if (entry.isFile() && entry.name.endsWith(".part")) {
+						const sidecarPath = `${entryPath}.json`;
+						const [sidecar, partialStat] = await Promise.all([
+							readSidecar(sidecarPath),
+							statOrUndefined(entryPath).catch(() => undefined),
+						]);
+						const expired = !partialStat || now - partialStat.mtimeMs > PARTIAL_RETENTION_MS;
+						if (!sidecar || expired) {
+							await Promise.all([rm(entryPath, { force: true }), rm(sidecarPath, { force: true })]);
+						}
+					} else if (entry.isFile() && entry.name.endsWith(".part.json")) {
+						const partialPath = entryPath.slice(0, -".json".length);
+						const partialStat = await statOrUndefined(partialPath).catch(() => undefined);
+						if (!partialStat?.isFile()) {
+							await rm(entryPath, { force: true });
+						}
+					} else if (entry.isDirectory() && depth > 0) {
+						await sweepPartials(entryPath, depth - 1);
+					}
+				}),
+			);
+		};
+		await sweepPartials(this.#options.modelsDir, 1);
 	}
 
 	list(): ModelDownload[] {
@@ -602,8 +632,11 @@ export class ModelDownloadManager {
 		if (!record.cleanupPath) return false;
 		if (record.userCancelled || record.committing) return true;
 		if (
-			isDownloadError(error) &&
-			(error.code === "integrity" || error.code === "identityChanged")
+			classifyFileSystemError(error) === "diskFull" ||
+			(isDownloadError(error) &&
+				(error.code === "integrity" ||
+					error.code === "identityChanged" ||
+					error.code === "diskFull"))
 		) {
 			return true;
 		}

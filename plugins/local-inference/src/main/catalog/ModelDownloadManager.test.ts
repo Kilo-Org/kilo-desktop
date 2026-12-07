@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -455,12 +455,25 @@ describe("ModelDownloadManager", () => {
 		const modelsDir = path.join(root, "models");
 		await mkdir(modelsDir, { recursive: true });
 		await writeFile(path.join(modelsDir, "resumable.gguf.part"), "partial");
+		await writeFile(
+			path.join(modelsDir, "resumable.gguf.part.json"),
+			JSON.stringify({
+				modelId: "other-model",
+				quantizationId: "other-model-q4",
+				totalBytes: 100,
+				sha256: "abc",
+			}),
+		);
 		const destinationName = `Catalog-Model_Q4_K_M_${artifactIdentitySuffix(artifact())}.gguf`;
 		await writeFile(path.join(modelsDir, destinationName), bytes);
 		const fetch = vi.fn();
 		const { manager, addModel } = await setup({ modelsDir, fetch });
 
-		expect((await readdir(modelsDir)).toSorted()).toEqual([destinationName, "resumable.gguf.part"]);
+		expect((await readdir(modelsDir)).toSorted()).toEqual([
+			destinationName,
+			"resumable.gguf.part",
+			"resumable.gguf.part.json",
+		]);
 		await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
 		await waitForStatus(manager, "completed");
 
@@ -1316,6 +1329,71 @@ describe("ModelDownloadManager", () => {
 
 			expect(await readdir(modelsDir)).toEqual([]);
 			expect(addModel).not.toHaveBeenCalled();
+		});
+
+		it("removes non-empty partial files on mid-transfer ENOSPC failures", async () => {
+			const bytes = Buffer.from("GGUF-model-data");
+			const diskSpaceError = Object.assign(new Error("no space left"), { code: "ENOSPC" });
+			const { manager, modelsDir, events, addModel } = await setup({
+				fetch: async () =>
+					new Response(
+						new ReadableStream({
+							start(controller) {
+								controller.enqueue(bytes.subarray(0, 6));
+								controller.error(diskSpaceError);
+							},
+						}),
+						{
+							status: 200,
+							headers: { "content-length": String(bytes.byteLength) },
+						},
+					),
+			});
+
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "failed");
+
+			expect(events.at(-1)).toMatchObject({
+				status: "failed",
+				error: "There is not enough disk space to download this model.",
+			});
+			expect(await readdir(modelsDir)).toEqual([]);
+			expect(addModel).not.toHaveBeenCalled();
+		});
+
+		it("evicts orphaned and expired partial files on initialize while keeping fresh resumable partials", async () => {
+			const { manager, modelsDir } = await setup();
+			const validSidecar = JSON.stringify({
+				modelId: "catalog-model",
+				quantizationId: "catalog-model-q4",
+				totalBytes: 100,
+				sha256: "abc",
+			});
+
+			const orphanPart = path.join(modelsDir, "orphan.gguf.part");
+			const orphanSidecar = path.join(modelsDir, "orphan-sidecar.gguf.part.json");
+			const expiredPart = path.join(modelsDir, "expired.gguf.part");
+			const expiredSidecar = `${expiredPart}.json`;
+			const freshPart = path.join(modelsDir, "fresh.gguf.part");
+			const freshSidecar = `${freshPart}.json`;
+
+			await Promise.all([
+				writeFile(orphanPart, "stale"),
+				writeFile(orphanSidecar, validSidecar),
+				writeFile(expiredPart, "old"),
+				writeFile(expiredSidecar, validSidecar),
+				writeFile(freshPart, "recent"),
+				writeFile(freshSidecar, validSidecar),
+			]);
+			const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+			await utimes(expiredPart, eightDaysAgo, eightDaysAgo);
+
+			await manager.initialize();
+
+			expect((await readdir(modelsDir)).sort()).toEqual([
+				"fresh.gguf.part",
+				"fresh.gguf.part.json",
+			]);
 		});
 	});
 });

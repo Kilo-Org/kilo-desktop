@@ -314,9 +314,20 @@ Stable requires all five platforms; Preview can publish the successful platforms
 | `OSX_BUILD_CERTIFICATE_BASE64` | macOS Developer ID `.p12` (base64); imported into a temporary keychain |
 | `OSX_P12_PASSWORD`             | Password for the macOS signing certificate                             |
 | `OSX_NOTARIZATION_KEY`         | App Store Connect API `.p8` key material                               |
-| `OSX_NOTARIZATION_KEY_ID`      | App Store Connect API key ID                                           |
-| `OSX_NOTARIZATION_KEY_ISSUER`  | App Store Connect API issuer ID                                        |
 | `DESKTOP_SENTRY_AUTH_TOKEN`    | Source-map upload (exported as `SENTRY_AUTH_TOKEN`)                    |
+
+The App Store Connect key ID and issuer ID are public identifiers, not secrets, so they
+come from repository variables instead of the STS bundle:
+
+| Repository variable           | Usage                        |
+| ----------------------------- | ---------------------------- |
+| `OSX_NOTARIZATION_KEY_ID`     | App Store Connect API key ID |
+| `OSX_NOTARIZATION_KEY_ISSUER` | App Store Connect API issuer |
+
+The macOS packaging jobs pass both variables to the packaging step and fail before
+packaging when either is unset. While the STS policy transition runs its course, bundles
+may still include the two names; the packaging action accepts and ignores them, so the
+job keeps working before and after STS stops serving them.
 
 Windows signing reads these Azure OIDC values from the `preview` and `production`
 GitHub Environments:

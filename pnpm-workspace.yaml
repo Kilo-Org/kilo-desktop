@@ -66,6 +66,9 @@ overrides:
   # bundler-plugins and the FSL-licensed Sentry CLI (`sentry`) out of app.asar.
   # Source-map upload still gets both through the @sentry/vite-plugin devDep.
   "@sentry/node>@sentry/bundler-plugins": "-"
+  # cross-spawn 7.1.0 quotes bare .cmd names in cmd.exe, breaking %~dp0 in
+  # pnpm.CMD shims on Windows ("The system cannot find the path specified.").
+  "cross-spawn@^7.1.0": "^7.1.2"
 
 # Every `true` costs install time in each fresh worktree whose package versions
 # are not yet built in the store, so allow only scripts that are needed.

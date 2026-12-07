@@ -158,9 +158,6 @@ export function loginShellsOf(
 function windowsProfiles(system32: string): UnresolvedProfile[] {
 	return [
 		detected("PowerShell", { source: "pwsh" }),
-		detected("Windows PowerShell", [
-			path.win32.join(system32, "WindowsPowerShell", "v1.0", "powershell.exe"),
-		]),
 		detected("Git Bash", { source: "git-bash" }, SOURCE_DEFAULT_ARGS["git-bash"]),
 		detected("Command Prompt", [path.win32.join(system32, "cmd.exe")]),
 	];

@@ -253,24 +253,21 @@ describe("detectProfiles on Windows", () => {
 			expect(summary(profiles)).toEqual([
 				{ label: "Command Prompt", path: "C:\\Windows\\System32\\cmd.exe", args: [] },
 				{ label: "PowerShell", path: WINDOWS_POWERSHELL, args: [] },
-				{ label: "Windows PowerShell", path: WINDOWS_POWERSHELL, args: [] },
 			]);
 		});
 	});
 
-	it("finds Command Prompt and Windows PowerShell at their fixed paths", async () => {
+	it("finds Command Prompt and PowerShell without duplicating Windows PowerShell", async () => {
 		const profiles = await detectProfiles(
 			windowsDeps(["C:\\Windows\\System32\\cmd.exe", WINDOWS_POWERSHELL]),
 		);
 		expect(summary(profiles)).toEqual([
 			{ label: "Command Prompt", path: "C:\\Windows\\System32\\cmd.exe", args: [] },
 			{ label: "PowerShell", path: WINDOWS_POWERSHELL, args: [] },
-			{ label: "Windows PowerShell", path: WINDOWS_POWERSHELL, args: [] },
 		]);
 		expect(profiles.map((profile) => profile.id).toSorted()).toEqual([
 			"detected:command-prompt",
 			"detected:powershell",
-			"detected:windows-powershell",
 		]);
 	});
 
@@ -290,7 +287,6 @@ describe("detectProfiles on Windows", () => {
 		expect(summary(profiles)).toEqual([
 			{ label: "Command Prompt", path: cmd, args: [] },
 			{ label: "PowerShell", path: winPs, args: [] },
-			{ label: "Windows PowerShell", path: winPs, args: [] },
 		]);
 	});
 

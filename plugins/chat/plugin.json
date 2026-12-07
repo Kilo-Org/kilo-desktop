@@ -58,7 +58,7 @@
 		{
 			"id": "drafts",
 			"home": "main",
-			"description": "Unsent composer text by work session, for every window."
+			"description": "Unsent composer text by work session and for the New Session page, for every window."
 		},
 		{
 			"id": "prompt-queues",
@@ -79,6 +79,16 @@
 			"id": "media-viewers",
 			"home": "main",
 			"description": "The diagrams and images each media viewer pane shows, kept until it closes."
+		},
+		{
+			"id": "chat-panes",
+			"home": "main",
+			"description": "Keeps agent and subagent panes synchronized with their work sessions and chats."
+		},
+		{
+			"id": "window",
+			"home": "renderer",
+			"description": "This window's shared Kilo server connection, live event stream, and chat query cache."
 		}
 	],
 	"extensionPoints": [
@@ -219,6 +229,7 @@
 					"category": "Composer",
 					"order": 10,
 					"keybinding": "Enter",
+					"keybindingChoices": ["Enter", "Mod+Enter"],
 					"handledLocally": true,
 					"palette": false
 				},
@@ -228,6 +239,8 @@
 					"category": "Composer",
 					"order": 11,
 					"keybinding": "Shift+Enter",
+					"keybindingChoices": ["Shift+Enter", "Enter"],
+					"keybindingFollows": "kilo.chat/send-message",
 					"handledLocally": true,
 					"palette": false
 				},
@@ -362,6 +375,10 @@
 				{
 					"id": "bash",
 					"tools": ["bash"]
+				},
+				{
+					"id": "background-process",
+					"tools": ["background_process"]
 				},
 				{
 					"id": "search",

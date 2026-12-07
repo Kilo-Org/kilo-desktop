@@ -41,7 +41,7 @@ export function provideReadingPresets(
 
 	const provider: DomainObjectProvider<typeof ReadingPresets> = sdk.domainObjects.provide(
 		ReadingPresets,
-		{
+		() => ({
 			initialState: deps.initialState,
 			methods: {
 				save: ({ name, fallbackBackground }) => {
@@ -125,7 +125,7 @@ export function provideReadingPresets(
 					write({ presets: remaining, activeId: next?.id ?? null });
 				},
 			},
-		},
+		}),
 	);
 
 	function write(next: ReadingPresetsState): void {

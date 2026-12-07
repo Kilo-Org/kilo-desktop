@@ -273,6 +273,29 @@ export const SettingsSection = defineExtensionPoint({
 });
 
 /**
+ * One searchable setting on a Settings page, so Settings search can find it
+ * and jump to its row. `section` names the page: a `kilo.shell/settings-section`
+ * contribution key, or a bare id for one of the contributing plugin's own
+ * sections. Its row marks itself with `useSettingsTarget(<contribution key>)`
+ * from `@kilo-desktop/ui/components/settings-page-header`. Settings that exist
+ * only at runtime (one per command, per provider) are added with
+ * `sdk.extensions.add`.
+ */
+export const Setting = defineExtensionPoint({
+	id: "kilo.shell/setting",
+	kind: "additive",
+	description: "A searchable setting on a Settings page.",
+	metadata: z.object({
+		title: z.string().min(1),
+		section: z.string().min(1),
+		/** Other words people may search for it by. */
+		keywords: z.array(z.string()).default([]),
+		/** Listed after primary settings, e.g. one per command on the Shortcuts page. */
+		secondary: z.boolean().default(false),
+	}),
+});
+
+/**
  * An AI provider's panel in Settings → AI Providers, contributed by the
  * plugin that owns its account (Kilo Gateway, the local model server). The
  * page shows these above the provider list and leaves those AI providers out
@@ -475,6 +498,7 @@ export const SHELL_EXTENSION_POINTS = [
 	Takeover,
 	SettingsCategory,
 	SettingsSection,
+	Setting,
 	AiProviderPanel,
 	ShortcutsPanel,
 	AccountPanel,

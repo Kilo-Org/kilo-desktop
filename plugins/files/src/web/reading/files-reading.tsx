@@ -14,6 +14,7 @@ import {
 	KernelCommand,
 	KernelTelemetry,
 	parseChord,
+	type DomainObjectAccess,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState, useKernel } from "@kilo-desktop/kernel/web";
@@ -187,7 +188,10 @@ export class FilesReading {
 }
 
 /** Starts Reading Mode for kilo.files in a window. */
-export function activateFilesReading(sdk: PluginSdk): FilesReading {
+export function activateFilesReading(sdk: PluginSdk): {
+	reading: FilesReading;
+	bindDomainObjects: (domainObjects: DomainObjectAccess) => () => void;
+} {
 	const reading = new FilesReading(sdk);
 	const { focus } = reading;
 	focus.openTakeover = async (session) => {
@@ -219,33 +223,46 @@ export function activateFilesReading(sdk: PluginSdk): FilesReading {
 		sdk.context.set("focusAvailable", next);
 	};
 	sdk.onDispose(focus.subscribe(publish));
-	for (const domain of [WorkSessionsWindow, Panes] as const) {
-		let stop: (() => void) | undefined;
-		sdk.domainObjects.track(domain, {
-			added: (handle) => {
-				stop = handle.subscribe(() => {
-					const session = focus.session();
-					const window = sdk.domainObjects.get(WorkSessionsWindow)?.getState();
-					if (
-						session &&
-						window &&
-						(window.activeWorkSessionId !== session.workSessionId || window.view !== null)
-					) {
-						void focus.exit("session-switched");
-					}
+	sdk.onDispose(() => {
+		void focus.exit("window-closed");
+	});
+
+	const bindDomainObjects = (domainObjects: DomainObjectAccess): (() => void) => {
+		const cleanups: (() => void)[] = [];
+		for (const domain of [WorkSessionsWindow, Panes] as const) {
+			let stop: (() => void) | undefined;
+			const stopTrack = domainObjects.track(domain, {
+				added: (handle) => {
+					stop = handle.subscribe(() => {
+						const session = focus.session();
+						const window = sdk.domainObjects.get(WorkSessionsWindow)?.getState();
+						if (
+							session &&
+							window &&
+							(window.activeWorkSessionId !== session.workSessionId || window.view !== null)
+						) {
+							void focus.exit("session-switched");
+						}
+						publish();
+					});
 					publish();
-				});
-				publish();
-			},
-			removed: () => {
+				},
+				removed: () => {
+					stop?.();
+					publish();
+				},
+			});
+			cleanups.push(() => {
+				stopTrack();
 				stop?.();
-				publish();
-			},
-		});
-		sdk.onDispose(() => stop?.());
-	}
-	sdk.onDispose(() => void focus.exit("window-closed"));
-	return reading;
+			});
+		}
+		return () => {
+			for (const cleanup of cleanups) cleanup();
+		};
+	};
+
+	return { reading, bindDomainObjects };
 }
 
 interface FilesReadingContextValue {

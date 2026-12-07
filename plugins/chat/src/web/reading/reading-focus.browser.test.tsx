@@ -30,7 +30,7 @@ function telemetrySink(envelopes: TelemetryEnvelope[]) {
 			contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } },
 		}),
 		main: definePlugin({
-			activate(sdk) {
+			register(sdk) {
 				sdk.extensions.implement(KernelTelemetrySink, "sink", {
 					deliver: (envelope) => void envelopes.push(envelope),
 				});

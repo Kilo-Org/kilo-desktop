@@ -73,13 +73,59 @@ export function provideReading(
 	// writes (nor fails on a full or read-only disk).
 	const launch = launchState(store.get("preferences"), store.get("presets"));
 
-	const reading: DomainObjectProvider<typeof Reading> = sdk.domainObjects.provide(Reading, {
-		initialState: launch.preferences,
-		methods: {
-			update: (patch) => save(merge(reading.state, patch)),
-			reset: () => save(DEFAULT_READING_SETTINGS),
+	const reading: DomainObjectProvider<typeof Reading> = sdk.domainObjects.provide(
+		Reading,
+		(ctx) => {
+			let stopConsent: (() => void) | undefined;
+			const snapshot = () => {
+				if (!ctx.domainObjects.get(KernelDataCollection)?.getState().allowed) return;
+				const last = store.get("lastSnapshotAt");
+				if (last !== null && now() - last < DAY_MS) return;
+				// Best-effort reporting: a failed write (a full or read-only disk) must
+				// not surface from a consent subscription or the timer.
+				try {
+					store.set({ lastSnapshotAt: now() });
+				} catch {
+					return;
+				}
+				const settings = reading.state;
+				track("reading-preferences-snapshot", {
+					background: settings.background ?? "auto",
+					dimOtherParagraphs: settings.dimOtherParagraphs,
+					font: settings.font,
+					textSizeStep: settings.textSizeStep,
+					lineSpacing: settings.lineSpacing,
+					columnWidth: settings.columnWidth,
+					isDefault: isDefaultReadingSettings(settings),
+				});
+			};
+			return {
+				initialState: launch.preferences,
+				methods: {
+					update: (patch) => save(merge(reading.state, patch)),
+					reset: () => save(DEFAULT_READING_SETTINGS),
+				},
+				start() {
+					ctx.domainObjects.track(KernelDataCollection, {
+						added: (collection) => {
+							stopConsent = collection.subscribe(snapshot);
+							snapshot();
+						},
+						removed: () => {
+							stopConsent?.();
+							stopConsent = undefined;
+						},
+					});
+					snapshot();
+					const timer = setInterval(snapshot, SNAPSHOT_CHECK_MS);
+					ctx.onDispose(() => {
+						clearInterval(timer);
+						stopConsent?.();
+					});
+				},
+			};
 		},
-	});
+	);
 	const save = (next: ReadingSettings) => {
 		store.set({ preferences: next });
 		reading.setState(next);
@@ -95,63 +141,26 @@ export function provideReading(
 		...(options.createPresetId ? { createId: options.createPresetId } : {}),
 	});
 
-	const usage: DomainObjectProvider<typeof ReadingUsage> = sdk.domainObjects.provide(ReadingUsage, {
-		initialState: normalizeUsage(store.get("usage")),
-		methods: {
-			recordFocusEntered: () => {
-				const before = usage.state;
-				saveUsage({ ...before, focusVisits: before.focusVisits + 1, lastFocusEnteredAt: now() });
-				return before;
+	const usage: DomainObjectProvider<typeof ReadingUsage> = sdk.domainObjects.provide(
+		ReadingUsage,
+		() => ({
+			initialState: normalizeUsage(store.get("usage")),
+			methods: {
+				recordFocusEntered: () => {
+					const before = usage.state;
+					saveUsage({ ...before, focusVisits: before.focusVisits + 1, lastFocusEnteredAt: now() });
+					return before;
+				},
+				recordFocusExited: () => {
+					saveUsage({ ...usage.state, lastFocusExit: { at: now() } });
+				},
 			},
-			recordFocusExited: () => {
-				saveUsage({ ...usage.state, lastFocusExit: { at: now() } });
-			},
-		},
-	});
+		}),
+	);
 	const saveUsage = (next: ReadingUsageState) => {
 		store.set({ usage: next });
 		usage.setState(next);
 	};
-
-	const snapshot = () => {
-		if (!sdk.domainObjects.get(KernelDataCollection)?.getState().allowed) return;
-		const last = store.get("lastSnapshotAt");
-		if (last !== null && now() - last < DAY_MS) return;
-		// Best-effort reporting: a failed write (a full or read-only disk) must
-		// not surface from a consent subscription or the timer.
-		try {
-			store.set({ lastSnapshotAt: now() });
-		} catch {
-			return;
-		}
-		const settings = reading.state;
-		track("reading-preferences-snapshot", {
-			background: settings.background ?? "auto",
-			dimOtherParagraphs: settings.dimOtherParagraphs,
-			font: settings.font,
-			textSizeStep: settings.textSizeStep,
-			lineSpacing: settings.lineSpacing,
-			columnWidth: settings.columnWidth,
-			isDefault: isDefaultReadingSettings(settings),
-		});
-	};
-	let stopConsent: (() => void) | undefined;
-	sdk.domainObjects.track(KernelDataCollection, {
-		added: (collection) => {
-			stopConsent = collection.subscribe(snapshot);
-			snapshot();
-		},
-		removed: () => {
-			stopConsent?.();
-			stopConsent = undefined;
-		},
-	});
-	snapshot();
-	const timer = setInterval(snapshot, SNAPSHOT_CHECK_MS);
-	sdk.onDispose(() => {
-		clearInterval(timer);
-		stopConsent?.();
-	});
 }
 
 /**

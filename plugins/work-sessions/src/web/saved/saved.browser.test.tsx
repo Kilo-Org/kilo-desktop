@@ -54,7 +54,7 @@ function chatSource(reveal: SavedSourceImplementation["reveal"]) {
 			},
 		}),
 		web: definePlugin({
-			activate(sdk: PluginSdk) {
+			register(sdk: PluginSdk) {
 				sdk.extensions.implement(SavedSource, "chat-text", { reveal });
 				sdk.extensions.implement(SavedSource, "chat-bookmark", { reveal });
 			},

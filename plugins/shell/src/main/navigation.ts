@@ -2,7 +2,6 @@ import {
 	KernelError,
 	KernelWindows,
 	type DomainObjectCaller,
-	type DomainObjectProvider,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 
@@ -23,70 +22,69 @@ export interface NavigationOptions {
  * goes when it closes.
  */
 export function provideNavigation(sdk: PluginSdk, options: NavigationOptions = {}): void {
-	const target = createWindowTarget(sdk, {
-		frameWindows: () => Object.keys(navigation.state.windows),
-	});
-	const requestPath = (
-		path: string,
-		search: Record<string, string>,
-		windowId: string | undefined,
-		caller: DomainObjectCaller,
-	) => {
-		navigation.emit("navigate-requested", { windowId: target(windowId, caller), path, search });
-	};
+	sdk.domainObjects.provide(Navigation, (ctx) => {
+		const target = createWindowTarget(ctx, {
+			frameWindows: () => Object.keys(ctx.state.windows),
+		});
+		const requestPath = (
+			path: string,
+			search: Record<string, string>,
+			windowId: string | undefined,
+			caller: DomainObjectCaller,
+		) => {
+			ctx.emit("navigate-requested", { windowId: target(windowId, caller), path, search });
+		};
+		const forget = (windowId: string) => {
+			const { [windowId]: _closed, ...rest } = ctx.state.windows;
+			if (_closed) ctx.setState({ windows: rest });
+		};
 
-	const navigation: DomainObjectProvider<typeof Navigation> = sdk.domainObjects.provide(
-		Navigation,
-		{
+		return {
 			initialState: { windows: {} },
 			methods: {
 				navigate: ({ path, search, windowId }, caller) =>
 					requestPath(path, search ?? {}, windowId, caller),
-				openSettings: ({ section, windowId }, caller) =>
-					requestPath(settingsPath(section), {}, windowId, caller),
+				openSettings: ({ section, setting, windowId }, caller) =>
+					requestPath(settingsPath(section), setting ? { setting } : {}, windowId, caller),
 				goHome: ({ windowId }, caller) => requestPath("/", {}, windowId, caller),
 				openDialog: ({ dialog, input, windowId }, caller) => {
-					navigation.emit("dialog-requested", {
+					ctx.emit("dialog-requested", {
 						windowId: target(windowId, caller),
 						dialog,
 						...(input === undefined ? {} : { input }),
 					});
 				},
 				openTakeover: ({ takeover, input, windowId }, caller) => {
-					navigation.emit("takeover-requested", {
+					ctx.emit("takeover-requested", {
 						windowId: target(windowId, caller),
 						takeover,
 						...(input === undefined ? {} : { input }),
 					});
 				},
 				closeTakeover: ({ windowId }, caller) => {
-					navigation.emit("takeover-close-requested", { windowId: target(windowId, caller) });
+					ctx.emit("takeover-close-requested", { windowId: target(windowId, caller) });
 				},
 				reportLocation: (location, caller) => {
 					const windowId = reportingWindow(caller);
-					const previous = navigation.state.windows[windowId];
-					navigation.setState({ windows: { ...navigation.state.windows, [windowId]: location } });
+					const previous = ctx.state.windows[windowId];
+					ctx.setState({ windows: { ...ctx.state.windows, [windowId]: location } });
 					if (previous?.path !== location.path) options.onPathChanged?.(windowId, location.path);
 				},
 			},
-		},
-	);
-
-	const forget = (windowId: string) => {
-		const { [windowId]: _closed, ...rest } = navigation.state.windows;
-		if (_closed) navigation.setState({ windows: rest });
-	};
-	let stopListening: (() => void) | undefined;
-	sdk.domainObjects.track(KernelWindows, {
-		added: (windows) => {
-			stopListening = windows.on("closed", ({ windowId }) => forget(windowId));
-		},
-		removed: () => {
-			stopListening?.();
-			stopListening = undefined;
-		},
+			start() {
+				let stopListening: (() => void) | undefined;
+				ctx.domainObjects.track(KernelWindows, {
+					added: (windows) => {
+						stopListening = windows.on("closed", ({ windowId }) => forget(windowId));
+					},
+					removed: () => {
+						stopListening?.();
+						stopListening = undefined;
+					},
+				});
+			},
+		};
 	});
-	sdk.onDispose(() => stopListening?.());
 }
 
 /**

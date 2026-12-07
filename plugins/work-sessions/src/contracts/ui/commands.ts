@@ -38,6 +38,8 @@ export const CLOSE_ALL_PANES_COMMAND = "kilo.work-sessions/close-all-panes";
 export const COPY_PANE_PATH_COMMAND = "kilo.work-sessions/copy-pane-path";
 /** Copies the pane's file path relative to the work session folder holding it. */
 export const COPY_PANE_RELATIVE_PATH_COMMAND = "kilo.work-sessions/copy-pane-relative-path";
+/** Reveals the pane's file in the OS file manager, when it is inside the work session's folders. */
+export const REVEAL_PANE_IN_FILE_MANAGER_COMMAND = "kilo.work-sessions/reveal-pane-in-file-manager";
 /** Moves the pane into the group above, else into a new group above. */
 export const MOVE_PANE_UP_COMMAND = "kilo.work-sessions/move-pane-up";
 /** Moves the pane into the group below, else into a new group below. */

@@ -7,6 +7,8 @@ import {
 	PaneObjectType,
 	Panes,
 	SavedItems,
+	SessionCleanup,
+	SessionCleanupRule,
 	UrlObjectType,
 	Vcs,
 	WorkSessionObjectType,
@@ -15,10 +17,12 @@ import {
 	Workspaces,
 } from "./model";
 import {
+	CleanupSection,
 	LayoutPresets,
 	NewWorkSessionOption,
 	PaneKind,
 	PermissionAutoAnswer,
+	ResourceAction,
 	SavedSource,
 	WorkSessionAction,
 	WorkSessionDecoration,
@@ -72,6 +76,9 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 		PermissionAutoAnswer,
 		SavedSource,
 		WorkspaceSource,
+		ResourceAction,
+		SessionCleanupRule,
+		CleanupSection,
 	],
 	domainObjects: [
 		Workspaces,
@@ -81,6 +88,7 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 		WorkSessionsWindow,
 		LayoutPresets,
 		SavedItems,
+		SessionCleanup,
 	],
 	objectTypes: [
 		WorkspaceObjectType,

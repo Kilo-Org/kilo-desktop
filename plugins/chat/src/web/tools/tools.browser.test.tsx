@@ -135,6 +135,36 @@ describe("kilo.chat's tool renderers", () => {
 		);
 	});
 
+	it("renders background_process with action labels alongside bash calls", async () => {
+		await showChat(
+			chatWith([
+				toolPart(
+					"bash",
+					{
+						input: { command: "gh run list", description: "Get latest CI run ID" },
+						output: "123",
+					},
+					"c1",
+				),
+				toolPart(
+					"background_process",
+					{
+						input: { action: "monitor", command: "for i in 1 2; do sleep 1; done" },
+						output: "done",
+					},
+					"c2",
+				),
+				reply("All set."),
+			]),
+		);
+
+		await expandAll();
+		await expect
+			.element(page.getByRole("button", { name: "Monitored for i in 1 2; do sleep 1; done" }))
+			.toBeVisible();
+		expect(document.body.textContent).not.toContain("background_process");
+	});
+
 	it("groups a turn's searches and web lookups", async () => {
 		await showChat(
 			chatWith([
@@ -378,7 +408,7 @@ describe("the tool-renderer point", () => {
 		},
 		{
 			web: {
-				activate(sdk) {
+				register(sdk) {
 					sdk.extensions.implement(ToolRenderer, "framed-bash", { component: Framed });
 					sdk.extensions.implement(ToolRenderer, "ping", { component: Ping });
 				},
@@ -434,7 +464,7 @@ describe("the mcp-app point", () => {
 						},
 						{
 							web: {
-								activate(sdk) {
+								register(sdk) {
 									sdk.extensions.implement(McpApp, "list", { loadHtml });
 								},
 							},
@@ -489,7 +519,7 @@ describe("tools that need sign-in", () => {
 		{ "kilo.core/tool": [{ id: "secret", title: "Read secrets", requiresSignIn: true }] },
 		{
 			main: {
-				activate(sdk) {
+				register(sdk) {
 					sdk.extensions.implement(
 						Tool,
 						"secret",
@@ -536,7 +566,7 @@ describe("tools that need sign-in", () => {
 			},
 			{
 				main: {
-					activate(sdk) {
+					register(sdk) {
 						sdk.extensions.implement(
 							Tool,
 							"secret",

@@ -85,15 +85,31 @@ describe("shell frame", () => {
 		await expect.element(page.getByText(/no enabled plugin contributes a main view/)).toBeVisible();
 	});
 
-	it("opens settings from the gear and returns with Back to app", async () => {
+	it("opens settings as a modal over the home view and closes it", async () => {
 		await renderShell([product()]);
+		await expect.element(page.getByText("Home body")).toBeVisible();
+		const homeBody = page.getByText("Home body").element();
 
 		await page.getByTestId("nav-settings").click();
-		await expect.element(page.getByTestId("settings-page")).toBeVisible();
-		await expect.element(page.getByTestId("shell-top-bar-title")).toHaveTextContent("Settings");
+		await expect
+			.element(page.getByRole("dialog", { name: "Settings" }))
+			.toContainElement(page.getByTestId("settings-page").element());
+		expect(homeBody.isConnected).toBe(true);
 
-		await page.getByTestId("settings-back").click();
-		await expect.element(page.getByText("Home body")).toBeVisible();
+		await page.getByTestId("settings-close").click();
+		await expect.element(page.getByTestId("settings-page")).not.toBeInTheDocument();
+		expect(page.getByText("Home body").element()).toBe(homeBody);
+	});
+
+	it("keeps settings open when the backdrop is clicked", async () => {
+		await renderShell([product()]);
+		await page.getByTestId("nav-settings").click();
+		await expect.element(page.getByTestId("settings-page")).toBeVisible();
+
+		const backdrop = document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]')!;
+		await page.elementLocator(backdrop).click({ position: { x: 4, y: 4 } });
+
+		await expect.element(page.getByTestId("settings-page")).toBeVisible();
 	});
 
 	it("moves between home and settings with the open-settings and go-home commands", async () => {
@@ -222,14 +238,14 @@ describe("top bar", () => {
 		await expect.poll(headerHeight).toBeGreaterThanOrEqual(40);
 	});
 
-	it("leaves out the home view's title and actions in Settings", async () => {
+	it("keeps the home view's actions behind the Settings modal", async () => {
 		const { renderer } = await renderShell([home(["action"])]);
 		await openSession(renderer, true);
 		await expect.element(header().getByText("Share")).toBeVisible();
 
 		await renderer.commands.execute("kilo.shell/open-settings");
-		await expect.element(page.getByTestId("shell-top-bar-title")).toHaveTextContent("Settings");
-		await expect.element(header().getByText("Share")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("settings-page")).toBeVisible();
+		await expect.element(header().getByText("Share")).toBeInTheDocument();
 	});
 });
 
@@ -702,5 +718,24 @@ describe("notifications", () => {
 
 		await expect.element(page.getByTestId("settings-page")).toBeVisible();
 		await expect.poll(() => notifications.getState().notices).toEqual({});
+	});
+
+	it("shows a notice's detail when the user opens it", async () => {
+		const { main } = await renderShell([product()]);
+		const notifications = main.kernelSdk.domainObjects.get(Notifications)!;
+
+		await notifications.methods.post({
+			id: "server",
+			title: "Kilo isn't running",
+			description: "Kilo server exited before becoming ready (code 1).",
+			detail: "Configuration is invalid\n↳ Unrecognized key: reasoning_display",
+			level: "error",
+		});
+
+		const detail = page.getByTestId("shell-notice-detail-kernel/server");
+		await expect.element(detail).not.toBeInTheDocument();
+		await page.getByTestId("shell-notice-detail-toggle-kernel/server").click();
+		await expect.element(detail).toBeVisible();
+		expect(detail.element().textContent).toContain("Unrecognized key: reasoning_display");
 	});
 });

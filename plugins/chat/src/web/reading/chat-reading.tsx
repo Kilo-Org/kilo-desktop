@@ -1,6 +1,6 @@
 import { createContext, use, useSyncExternalStore, type ReactNode } from "react";
 
-import { KernelCommand, type PluginSdk } from "@kilo-desktop/kernel";
+import { KernelCommand, type DomainObjectAccess, type PluginSdk } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import {
 	Appearance,
@@ -221,7 +221,10 @@ export class ChatReading {
  * Starts Reading Mode in a window: the take-over link, the command, the
  * context key, and ending Focus when the open work session changes.
  */
-export function activateChatReading(sdk: PluginSdk): ChatReading {
+export function activateChatReading(
+	sdk: PluginSdk,
+	domainObjects?: DomainObjectAccess,
+): ChatReading {
 	const reading = new ChatReading(sdk);
 	const { focus } = reading;
 	focus.openTakeover = async (session) => {
@@ -267,25 +270,32 @@ export function activateChatReading(sdk: PluginSdk): ChatReading {
 		}
 		publish();
 	};
-	for (const domain of [WorkSessionsWindow, Panes] as const) {
-		let stop: (() => void) | undefined;
-		sdk.domainObjects.track(domain, {
-			added: (handle) => {
-				stop = handle.subscribe(() => {
-					const window = sdk.domainObjects.get(WorkSessionsWindow)?.getState();
-					if (window) followWindow(window);
-					else publish();
-				});
-				publish();
-			},
-			removed: () => {
+	if (domainObjects) {
+		for (const domain of [WorkSessionsWindow, Panes] as const) {
+			let stop: (() => void) | undefined;
+			const stopTrack = domainObjects.track(domain, {
+				added: (handle) => {
+					stop = handle.subscribe(() => {
+						const window = sdk.domainObjects.get(WorkSessionsWindow)?.getState();
+						if (window) followWindow(window);
+						else publish();
+					});
+					publish();
+				},
+				removed: () => {
+					stop?.();
+					publish();
+				},
+			});
+			sdk.onDispose(() => {
+				stopTrack();
 				stop?.();
-				publish();
-			},
-		});
-		sdk.onDispose(() => stop?.());
+			});
+		}
 	}
-	sdk.onDispose(() => void focus.exit("window-closed"));
+	sdk.onDispose(() => {
+		void focus.exit("window-closed");
+	});
 	return reading;
 }
 

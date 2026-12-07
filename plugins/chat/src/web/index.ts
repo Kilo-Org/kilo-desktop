@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 
-import { definePlugin, KernelCommand } from "@kilo-desktop/kernel";
+import { definePlugin, KernelCommand, type DomainObjectAccess } from "@kilo-desktop/kernel";
 import { Chats, KiloServer } from "@kilo-desktop/plugin-core/contracts";
 import {
 	PaneKind,
@@ -10,7 +10,7 @@ import {
 
 import { Takeover } from "@kilo-desktop/plugin-shell/contracts";
 
-import { ComposerAction, paneChatId, ToolRenderer } from "../contracts";
+import { ChatWindow, ComposerAction, paneChatId, ToolRenderer } from "../contracts";
 import { AgentIcon, createAgentPane } from "./AgentPane";
 import { createCompactCommand } from "./compaction/compact-command";
 import { BUILTIN_COMPOSER_ACTIONS } from "./composer/builtin-actions";
@@ -43,14 +43,23 @@ const LOCALLY_HANDLED_COMMANDS = ["send-message", "new-line", "cycle-agent"] as 
  * shared by every pane in the window.
  */
 export const chatWebEntry = definePlugin({
-	activate(sdk) {
-		const chat = new ChatServices(() => sdk.domainObjects.get(KiloServer));
+	register(sdk) {
+		let chat!: ChatServices;
+		let queries!: QueryClient;
+		let windowDomainObjects: DomainObjectAccess | undefined;
+		sdk.domainObjects.provide(ChatWindow, (ctx) => {
+			windowDomainObjects = ctx.domainObjects;
+			chat = new ChatServices(() => ctx.domainObjects.get(KiloServer));
+			queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			ctx.onDispose(() => {
+				chat.dispose();
+				queries.clear();
+			});
+			return { initialState: {}, methods: {} };
+		});
 		const focus = new ComposerFocus();
-		const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		sdk.onDispose(() => chat.dispose());
-		sdk.onDispose(() => queries.clear());
 		activateComposerFocus(sdk, focus);
-		const reading = activateChatReading(sdk);
+		const reading = activateChatReading(sdk, windowDomainObjects);
 		reading.saved = activateChatSaved(sdk, reading);
 		sdk.extensions.implement(Takeover, "focus", createFocusTakeover(reading));
 

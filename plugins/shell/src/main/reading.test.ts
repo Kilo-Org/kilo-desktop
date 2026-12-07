@@ -38,14 +38,14 @@ async function boot(
 						createPresetId: () => `preset-${++presetIds}`,
 					},
 				}),
-				web: { activate: () => {} },
+				web: { register: () => {} },
 			},
 			{
 				manifest: testManifest("acme.sink", {
 					contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } },
 				}),
 				main: {
-					activate: (sdk) => {
+					register: (sdk) => {
 						sdk.extensions.implement(KernelTelemetrySink, "sink", {
 							deliver: (envelope) => void envelopes.push(envelope),
 						});
@@ -61,10 +61,10 @@ async function boot(
 		},
 	);
 	hosts.push(host);
-	host.main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	host.main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "preview" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 	const reading = host.main.kernelSdk.domainObjects.get(Reading)!;
 	const usage = host.main.kernelSdk.domainObjects.get(ReadingUsage)!;
 	const presets = host.main.kernelSdk.domainObjects.get(ReadingPresets)!;

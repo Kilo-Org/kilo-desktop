@@ -1,12 +1,22 @@
 import path from "node:path";
 
 import {
+	click,
+	expectElementToBeDisabled,
+	expectElementToBeEnabled,
+	expectElementToBeHidden,
 	expectElementToBeVisible,
+	expectElementToContainText,
 	expectElementToHaveText,
+	expectElementToHaveValue,
+	expectElementValueNotToBeEmpty,
+	fill,
+	getLocatorByRole,
 	getLocatorByTestId,
 	getLocatorByText,
 	getText,
 	isElementVisible,
+	pressPageKeyboard,
 } from "@anaconda/playwright-utils";
 import type { Locator } from "@playwright/test";
 
@@ -36,6 +46,15 @@ export class EnvironmentsPage {
 		});
 	private readonly rowName = (prefix: string) =>
 		this.rowAt(prefix).getByTestId("environments-conda-name");
+	private readonly controls = () => getLocatorByTestId("environments-controls");
+	private readonly newEnvironmentMenu = () => getLocatorByTestId("environments-new-menu");
+	private readonly createMenuItem = () => getLocatorByTestId("environments-create-item");
+	private readonly createDialog = () => getLocatorByTestId("environments-create-dialog");
+	private readonly createNameInput = () => getLocatorByTestId("environments-create-name");
+	private readonly createLocationInput = () => getLocatorByTestId("environments-create-location");
+	private readonly createSubmit = () => getLocatorByTestId("environments-create-submit");
+	private readonly createSuccess = () => getLocatorByTestId("environments-create-success");
+	private readonly createPrefixError = () => getLocatorByTestId("environments-create-prefix-error");
 
 	constructor(private readonly sandbox: CondaSandbox) {}
 
@@ -59,6 +78,22 @@ export class EnvironmentsPage {
 		await this.throwIfShown(this.loadError(), "Conda Environments failed to load");
 	}
 
+	/** The page states that the bridge payload is missing instead of rendering blank. */
+	async verifyUnavailable(): Promise<void> {
+		await expectElementToBeVisible(getLocatorByTestId("environments-page"), {
+			message: "The Conda Environments page should render",
+			timeout: environmentsData.settledTimeoutMs,
+		});
+		await expectElementToContainText(
+			this.unavailableMessage(),
+			"Conda Environments is unavailable. The conda bridge payload was not found. Check the application logs for details.",
+			{
+				message: "The page should state why Conda Environments is unavailable",
+				timeout: environmentsData.settledTimeoutMs,
+			},
+		);
+	}
+
 	async verifySectionDescription(): Promise<void> {
 		await expectElementToHaveText(this.sectionDescription(), environmentsData.description, {
 			message: "The page should show the description kilo.environments contributes",
@@ -74,6 +109,117 @@ export class EnvironmentsPage {
 		await expectElementToHaveText(this.rowName(prefix), name, {
 			message: `The environment at "${prefix}" should be named "${name}"`,
 		});
+	}
+
+	/**
+	 * Opens the panel's "New environment" menu and its Create new item. Waits for the location to
+	 * arrive from the real bridge's `conda.info`, the one field the popup cannot render without.
+	 */
+	async openCreateDialog(): Promise<void> {
+		await click(this.newEnvironmentMenu());
+		await click(this.createMenuItem());
+		await expectElementToBeVisible(
+			this.createDialog(),
+			"Create new should open the Create environment popup",
+		);
+		await expectElementValueNotToBeEmpty(this.createLocationInput(), {
+			message: "The popup should fill its location from conda",
+		});
+	}
+
+	/** The location dropdown offers the worker's sandbox directory, from the real `conda.info`. */
+	async verifySandboxLocationIsOffered(): Promise<void> {
+		await click(this.createLocationInput());
+		const option = getLocatorByRole("option").filter({ hasText: this.sandbox.envsDir });
+		await expectElementToBeVisible(
+			option,
+			`The location list should offer "${this.sandbox.envsDir}"`,
+		);
+		// Leave the popup's own state as it found it: an open list would swallow the
+		// next click on Cancel.
+		await pressPageKeyboard("Escape");
+		await expectElementToBeHidden(option, "Escape should close the location list");
+	}
+
+	/** Points the popup at the worker's sandbox so prefix checks never touch the host's conda. */
+	async selectSandboxLocation(): Promise<void> {
+		await click(this.createLocationInput());
+		const option = getLocatorByRole("option").filter({ hasText: this.sandbox.envsDir });
+		await click(option);
+		await expectElementToHaveValue(this.createLocationInput(), this.sandbox.envsDir, {
+			message: "Picking the sandbox directory should set the location",
+		});
+	}
+
+	/** The seeded environment already occupies the prefix the typed name would create. */
+	async verifySeededNameIsRejected(): Promise<void> {
+		const prefix = path.join(this.sandbox.envsDir, environmentsData.seededEnvName);
+		await this.selectSandboxLocation();
+		await fill(this.createNameInput(), environmentsData.seededEnvName);
+		await expectElementToContainText(
+			this.createPrefixError(),
+			`An environment already exists at ${prefix}.`,
+			{ message: "The popup should report the seeded environment at the target prefix" },
+		);
+		await expectElementToBeDisabled(this.createSubmit(), {
+			message: "Create should stay disabled when the prefix holds an environment",
+		});
+	}
+
+	/** conda keeps `base` for its own root environment; the real prefix check knows that. */
+	async verifyReservedNameIsRejected(): Promise<void> {
+		const name = environmentsData.reservedEnvName;
+		await this.selectSandboxLocation();
+		await fill(this.createNameInput(), name);
+		await expectElementToContainText(this.createPrefixError(), `"${name}" is reserved by conda.`, {
+			message: `The popup should refuse conda's reserved name "${name}"`,
+		});
+		await expectElementToBeDisabled(this.createSubmit(), {
+			message: "Create should stay disabled for a reserved name",
+		});
+	}
+
+	/** A free name in the sandbox passes the real prefix check, the only gate on Create. */
+	async verifyFreeNameIsCreatable(): Promise<void> {
+		await this.selectSandboxLocation();
+		await fill(this.createNameInput(), environmentsData.freeEnvName);
+		await expectElementToBeEnabled(this.createSubmit(), {
+			message: "Create should enable once the free name's prefix checks out",
+		});
+	}
+
+	/** Creates an empty environment in the sandbox through the real bridge. */
+	async createEnvironment(name: string): Promise<void> {
+		await this.selectSandboxLocation();
+		await fill(this.createNameInput(), name);
+		await expectElementToBeEnabled(this.createSubmit(), {
+			message: `Create should enable for the free name "${name}"`,
+		});
+		await click(this.createSubmit());
+		await expectElementToContainText(this.createSuccess(), `${name} was created.`, {
+			message: `Creating "${name}" should finish successfully`,
+			timeout: environmentsData.createTimeoutMs,
+		});
+	}
+
+	async cancelCreateDialog(): Promise<void> {
+		await click(this.createDialog().getByRole("button", { name: "Cancel" }));
+		await expectElementToBeHidden(this.createDialog(), "Cancel should close the popup");
+		await expectElementToBeVisible(
+			this.controls(),
+			"The environments panel should be back after closing the popup",
+		);
+	}
+
+	/** Closes the popup when a test leaves it open, so the next test starts at the panel. */
+	async dismissCreateDialogIfOpen(): Promise<void> {
+		if (!(await isElementVisible(this.createDialog(), { timeout: 0 }))) return;
+		// The first Escape closes an open location list; a second closes the dialog if it remains.
+		await pressPageKeyboard("Escape");
+		if (await isElementVisible(this.createDialog(), { timeout: 0 })) {
+			await pressPageKeyboard("Escape");
+		}
+		await expectElementToBeHidden(this.createDialog(), "The popup should close between tests");
 	}
 
 	private async throwIfShown(failure: Locator, reason: string): Promise<void> {

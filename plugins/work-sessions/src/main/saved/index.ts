@@ -48,53 +48,57 @@ export function activateSaved(sdk: PluginSdk, options: SavedOptions = {}): void 
 		defaults: { items: [], addedTotal: 0 },
 	});
 
-	const saved: DomainObjectProvider<typeof SavedItems> = sdk.domainObjects.provide(SavedItems, {
-		initialState: readStored(store.get("items"), store.get("addedTotal")),
-		methods: {
-			add: (input) => {
-				const existing = saved.state.items.find((item) => sameItem(item, input));
-				if (existing) return { item: existing, created: false };
-				if (
-					!sdk.domainObjects
-						.get(WorkSessions)
-						?.getState()
-						.workSessions.some((workSession) => workSession.id === input.workSessionId)
-				) {
-					throw new KernelError("NOT_FOUND", "That session no longer exists.");
-				}
-				const item: SavedItem = { ...input, id: createId(), createdAt: now() };
-				write([item, ...saved.state.items], saved.state.addedTotal + 1);
-				saved.emit("added", { item });
-				return { item, created: true };
-			},
-			remove: ({ id }) => {
-				const item = saved.state.items.find((candidate) => candidate.id === id) ?? null;
-				if (!item) return { removed: null };
-				write(saved.state.items.filter((candidate) => candidate.id !== id));
-				saved.emit("removed", { item });
-				return { removed: item };
-			},
-			restore: ({ item }) => {
-				const existing = saved.state.items.find((candidate) => candidate.id === item.id);
-				if (existing) return existing;
-				const items = [...saved.state.items, item].sort((a, b) => b.createdAt - a.createdAt);
-				write(items);
-				saved.emit("added", { item });
-				return item;
-			},
+	const saved: DomainObjectProvider<typeof SavedItems> = sdk.domainObjects.provide(
+		SavedItems,
+		(ctx) => {
+			const stopDeleted = ctx.domainObjects.get(WorkSessions)?.on("deleted", ({ workSession }) => {
+				const kept = saved.state.items.filter((item) => item.workSessionId !== workSession.id);
+				if (kept.length !== saved.state.items.length) write(kept);
+			});
+			ctx.onDispose(() => stopDeleted?.());
+			return {
+				initialState: readStored(store.get("items"), store.get("addedTotal")),
+				methods: {
+					add: (input) => {
+						const existing = saved.state.items.find((item) => sameItem(item, input));
+						if (existing) return { item: existing, created: false };
+						if (
+							!ctx.domainObjects
+								.get(WorkSessions)
+								?.getState()
+								.workSessions.some((workSession) => workSession.id === input.workSessionId)
+						) {
+							throw new KernelError("NOT_FOUND", "That session no longer exists.");
+						}
+						const item: SavedItem = { ...input, id: createId(), createdAt: now() };
+						write([item, ...saved.state.items], saved.state.addedTotal + 1);
+						saved.emit("added", { item });
+						return { item, created: true };
+					},
+					remove: ({ id }) => {
+						const item = saved.state.items.find((candidate) => candidate.id === id) ?? null;
+						if (!item) return { removed: null };
+						write(saved.state.items.filter((candidate) => candidate.id !== id));
+						saved.emit("removed", { item });
+						return { removed: item };
+					},
+					restore: ({ item }) => {
+						const existing = saved.state.items.find((candidate) => candidate.id === item.id);
+						if (existing) return existing;
+						const items = [...saved.state.items, item].sort((a, b) => b.createdAt - a.createdAt);
+						write(items);
+						saved.emit("added", { item });
+						return item;
+					},
+				},
+			};
 		},
-	});
+	);
 
 	function write(items: SavedItem[], addedTotal = saved.state.addedTotal): void {
 		store.set({ items, addedTotal });
 		saved.setState({ items, addedTotal });
 	}
-
-	const stopDeleted = sdk.domainObjects.get(WorkSessions)?.on("deleted", ({ workSession }) => {
-		const kept = saved.state.items.filter((item) => item.workSessionId !== workSession.id);
-		if (kept.length !== saved.state.items.length) write(kept);
-	});
-	sdk.onDispose(() => stopDeleted?.());
 }
 
 /**

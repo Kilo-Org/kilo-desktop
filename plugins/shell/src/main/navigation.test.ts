@@ -27,12 +27,12 @@ async function boot() {
 			manifest,
 			definitions: SHELL_DEFINITIONS,
 			main: createShellMainEntry(),
-			web: { activate: () => {} },
+			web: { register: () => {} },
 		},
 		{
 			manifest: testManifest("acme.guest"),
-			web: { activate: () => {} },
-			main: { activate: () => {} },
+			web: { register: () => {} },
+			main: { register: () => {} },
 		},
 	]);
 	hosts.push(host);
@@ -236,14 +236,14 @@ describe("telemetry (main)", () => {
 				manifest,
 				definitions: SHELL_DEFINITIONS,
 				main: createShellMainEntry(),
-				web: { activate: () => {} },
+				web: { register: () => {} },
 			},
 			{
 				manifest: testManifest("acme.sink", {
 					contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } },
 				}),
 				main: {
-					activate: (sdk) => {
+					register: (sdk) => {
 						sdk.extensions.implement(KernelTelemetrySink, "sink", {
 							deliver: (envelope) => void envelopes.push(envelope),
 						});
@@ -252,10 +252,10 @@ describe("telemetry (main)", () => {
 			},
 		]);
 		hosts.push(host);
-		host.main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+		host.main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 			initialState: { choice: true, allowed: true, installationId: "i", environment: "preview" },
 			methods: { setChoice: () => {} },
-		});
+		}));
 		// The daily reading-preferences snapshot has its own tests (reading.test.ts).
 		const sent = () =>
 			envelopes

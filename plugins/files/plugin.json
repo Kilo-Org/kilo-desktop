@@ -16,6 +16,8 @@
 		"kilo.work-sessions/window": "optional",
 		"kilo.work-sessions/pane-kind": "optional",
 		"kilo.work-sessions/opener": "optional",
+		"kilo.work-sessions/resource-action": "optional",
+		"kilo.chat/composer": "optional",
 		"kilo.chat/composer-mention": "optional",
 		"kilo.chat/markdown-extension": "optional",
 		"kilo.shell/theme": "optional",
@@ -25,13 +27,23 @@
 		"kilo.shell/reading-usage": "optional",
 		"kilo.shell/notifications": "optional",
 		"kilo.shell/appearance": "optional",
-		"kilo.shell/navigation": "optional"
+		"kilo.shell/navigation": "optional",
+		"kernel/trash": "optional",
+		"kernel/windows": "optional"
+	},
+	"permissions": {
+		"host": ["trash"]
 	},
 	"domainObjects": [
 		{
 			"id": "documents",
 			"home": "main",
 			"description": "Listing, reading and saving files inside workspace folders."
+		},
+		{
+			"id": "open-files",
+			"home": "main",
+			"description": "The files Files panes show in every window, and whether they hold unsaved edits."
 		}
 	],
 	"contributes": {
@@ -91,6 +103,20 @@
 					"id": "files",
 					"trigger": "@",
 					"title": "Files"
+				}
+			],
+			"kilo.work-sessions/resource-action": [
+				{
+					"id": "open-with",
+					"title": "Open with",
+					"group": "open",
+					"order": 10
+				},
+				{
+					"id": "add-to-chat",
+					"title": "Add to chat",
+					"group": "chat",
+					"order": 10
 				}
 			],
 			"kilo.chat/markdown-extension": [

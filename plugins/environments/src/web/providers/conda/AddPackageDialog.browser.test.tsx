@@ -75,6 +75,7 @@ async function renderDialog(
 
 	const hostOptions: EnvironmentsHostOptions = {
 		handlers: {
+			"conda.channels.list": async () => options.channels ?? ["defaults", "conda-forge"],
 			"conda.envs.prefixOptions": async () => ({
 				envsDirs: ["/opt/anaconda3/envs"],
 				channels: options.channels ?? ["defaults", "conda-forge"],
@@ -169,9 +170,9 @@ describe("AddPackageDialog", () => {
 			<AddPackageDialog env={ENV} open onClose={() => {}} />,
 			{
 				handlers: {
-					"conda.envs.prefixOptions": async () => {
+					"conda.channels.list": async () => {
 						if (fail) throw new Error("PROVIDER_NOT_READY: anaconda-bridge-sidecar error: exited");
-						return { envsDirs: [], channels: ["acme/main"] };
+						return ["acme/main"];
 					},
 					"conda.packages.list": async () => ({ envName: "dev", packages: [] }),
 					"conda.repodata.find": async (input: CondaRepodataFindInput) => ({
@@ -753,6 +754,35 @@ describe("AddPackageDialog", () => {
 				);
 			expect(channelPolicies).toHaveBeenCalledWith({ channels: ["defaults", "conda-forge"] });
 			expect(page.getByTestId("environments-channel-chooser").query()).toBeNull();
+		});
+
+		it("filters the policy hint on channel toggles without re-querying channelPolicies", async () => {
+			const channelPolicies = vi.fn(async (_input: CondaChannelPoliciesInput) => ({
+				channels: [withPolicy("defaults"), { channel: "conda-forge", entries: [] }],
+			}));
+			const { baseElement } = await renderDialog({ channelPolicies });
+			const screen = page.elementLocator(baseElement);
+
+			await expect
+				.element(screen.getByTestId("environments-conda-add-pkg-policy-hint"))
+				.toHaveTextContent(
+					"Your organization's package policy may hide some packages on Anaconda Main.",
+				);
+			expect(channelPolicies).toHaveBeenCalledTimes(1);
+
+			await userEvent.click(screen.getByTestId("environments-conda-add-pkg-channels-btn"));
+			await userEvent.click(page.getByTestId("environments-channel-option-defaults"));
+			await expect
+				.element(screen.getByTestId("environments-conda-add-pkg-policy-hint"))
+				.not.toBeInTheDocument();
+
+			await userEvent.click(page.getByTestId("environments-channel-option-defaults"));
+			await expect
+				.element(screen.getByTestId("environments-conda-add-pkg-policy-hint"))
+				.toHaveTextContent(
+					"Your organization's package policy may hide some packages on Anaconda Main.",
+				);
+			expect(channelPolicies).toHaveBeenCalledTimes(1);
 		});
 
 		it("never holds the results, and says nothing when no policy could be read", async () => {

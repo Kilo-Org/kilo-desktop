@@ -8,14 +8,14 @@ export type ConfiguredChannels =
 	| { readonly status: "failed"; readonly error: unknown }
 	| { readonly status: "loaded"; readonly channels: readonly string[] };
 
-/** {@link ConfiguredChannels} from a `prefixOptions` query. */
+/** {@link ConfiguredChannels} from a `listChannels` query. */
 export function configuredChannelsOf(query: {
 	readonly isPending: boolean;
 	readonly isError: boolean;
 	readonly error: unknown;
-	readonly data?: { readonly channels: readonly string[] } | undefined;
+	readonly data?: readonly string[] | undefined;
 }): ConfiguredChannels {
-	if (query.data) return { status: "loaded", channels: query.data.channels };
+	if (query.data) return { status: "loaded", channels: query.data };
 	if (query.isError) return { status: "failed", error: query.error };
 	return { status: "loading" };
 }

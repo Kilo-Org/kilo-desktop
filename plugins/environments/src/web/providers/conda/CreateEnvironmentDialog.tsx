@@ -27,17 +27,12 @@ import { CheckIcon, FolderIcon } from "lucide-react";
 
 import { parseEnvironmentsErrorMessage } from "../../../contracts/common";
 import { ENVIRONMENTS_TELEMETRY_EVENTS } from "../../../contracts/index";
-import {
-	condaQueryKey,
-	condaQueryOptions,
-	useConda,
-	useCondaMutation,
-	useCondaQuery,
-} from "../../conda";
+import { condaQueryKey, useConda, useCondaMutation, useCondaQuery } from "../../conda";
 import { useTrack } from "../../app";
 import type { CondaEnv, CondaRepodataFindResult } from "../../../contracts/providers/conda";
 import { ChannelChooserPopover } from "./ChannelChooserPopover";
 import { ChannelPolicyHint } from "./ChannelPolicyHint";
+import { accountCondaQueryOptions, useAnacondaAccountKey } from "./use-anaconda-account-key";
 import { configuredChannelsOf, useChannelSelection } from "./use-channel-selection";
 import { validateEnvironmentName } from "./environment-display";
 import { friendlyEnvironmentsError } from "./environments-error-message";
@@ -131,6 +126,7 @@ export function CreateEnvironmentDialog({
 	} | null>(null);
 
 	const prefixQuery = useCondaQuery(conda, "prefixOptions");
+	const channelsQuery = useCondaQuery(conda, "listChannels");
 	const mutation = useCondaMutation(conda, "createEnvironment", {
 		invalidates: ["listEnvironments", "checkPrefix"],
 	});
@@ -157,7 +153,7 @@ export function CreateEnvironmentDialog({
 				})
 			: null;
 	const canCreate = prefixCheck.status === "available" && !mutation.isPending;
-	const channels = useChannelSelection(configuredChannelsOf(prefixQuery), preset?.channels);
+	const channels = useChannelSelection(configuredChannelsOf(channelsQuery), preset?.channels);
 	const search = usePackageSearch({
 		conda,
 		open,
@@ -177,8 +173,9 @@ export function CreateEnvironmentDialog({
 	// full version list (newest first, patch-level included). No version is
 	// ever made up: when the lookup fails (e.g. an Anaconda sign-in), only
 	// "Latest" is offered and the failure is shown under the picker.
+	const account = useAnacondaAccountKey();
 	const pythonLookup = useQuery({
-		...condaQueryOptions(conda, "findRepodata", {
+		...accountCondaQueryOptions(conda, account, "findRepodata", {
 			names: ["python"],
 			limit: 1,
 			...(channels.channelsArg ? { channels: channels.channelsArg } : {}),
@@ -408,14 +405,16 @@ export function CreateEnvironmentDialog({
 								/>
 							</div>
 							<ChannelPolicyHint
-								channels={channels.channelsArg}
+								available={channels.available}
+								selected={channels.selected}
+								ready={channels.ready}
 								qaId="environments-create-policy-hint"
 							/>
 
 							{channels.status === "failed" ? (
 								<ChannelListFailure
 									reason={channels.error}
-									onRetry={() => void prefixQuery.refetch()}
+									onRetry={() => void channelsQuery.refetch()}
 									qaPrefix="environments-create-package"
 								/>
 							) : (

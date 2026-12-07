@@ -914,6 +914,26 @@ describe("SidecarCondaBackend", () => {
 				channels: [],
 			});
 		});
+
+		it("still returns envsDirs when list_channels fails", async () => {
+			mockConnection.sendRequest.mockImplementation((method: string) => {
+				if (method === "bridge.ping") return Promise.resolve({});
+				if (method === "conda.info") {
+					return Promise.resolve({ envs_dirs: ["/opt/conda/envs", "/home/user/.conda/envs"] });
+				}
+				if (method === "conda_tools.list_channels") {
+					return Promise.reject(new Error("channels unavailable"));
+				}
+				return Promise.resolve({});
+			});
+
+			const backend = createBackend();
+
+			expect(await backend.prefixOptions()).toEqual({
+				envsDirs: ["/opt/conda/envs", "/home/user/.conda/envs"],
+				channels: [],
+			});
+		});
 	});
 
 	describe("addChannel()", () => {

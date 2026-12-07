@@ -3,8 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { ShieldIcon } from "lucide-react";
 
 import type { CondaChannelPoliciesResult } from "../../../contracts/providers/conda";
-import { condaQueryOptions, useConda } from "../../conda";
+import { useConda } from "../../conda";
 import { getChannelPresentation } from "./channel-presentation";
+import { accountCondaQueryOptions, useAnacondaAccountKey } from "./use-anaconda-account-key";
 
 /** The chooser's name for a channel, e.g. "Anaconda Main" for `defaults`. */
 function channelLabel(channel: string): string {
@@ -39,22 +40,28 @@ export function channelsWithPolicy(
  * out of the channel chooser itself.
  */
 export function ChannelPolicyHint({
-	channels,
+	available,
+	selected,
+	ready,
 	qaId,
 }: {
-	/** The selected channels, once the configured ones are known. */
-	channels: readonly string[] | undefined;
+	/** All offered channels; queried once with a stable key instead of per toggle. */
+	available: readonly string[];
+	/** The currently selected channels, filtered client-side from the fetched policies. */
+	selected: readonly string[];
+	/** Wait until the configured channel list has loaded before looking up policies. */
+	ready: boolean;
 	qaId: string;
 }) {
 	const conda = useConda();
-	const selected = channels ?? [];
+	const account = useAnacondaAccountKey();
 	const policies = useQuery({
-		...condaQueryOptions(conda, "channelPolicies", { channels: [...selected] }),
-		enabled: selected.length > 0,
+		...accountCondaQueryOptions(conda, account, "channelPolicies", { channels: [...available] }),
+		enabled: ready && available.length > 0,
 		retry: false,
 	});
 	const governed = channelsWithPolicy(policies.data, selected);
-	if (governed.length === 0) return null;
+	if (!ready || governed.length === 0) return null;
 	return (
 		<p
 			className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs"

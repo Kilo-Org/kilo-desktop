@@ -414,6 +414,7 @@ describe("EnvironmentDetail", () => {
 		const { baseElement } = await renderDetail({
 			handlers: {
 				repodataFind: async () => ({ packages: repodataPackages, truncated: false }),
+				channelsList: async () => ["conda-forge"],
 				prefixOptions: async () => ({ envsDirs: ["/opt/conda/envs"], channels: ["conda-forge"] }),
 			},
 		});

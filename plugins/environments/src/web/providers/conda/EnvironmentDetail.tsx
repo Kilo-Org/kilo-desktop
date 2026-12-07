@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
+import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
 	ArrowLeftIcon,
@@ -68,6 +69,7 @@ import { environmentDisplayName } from "./environment-display";
 import { friendlyEnvironmentsError } from "./environments-error-message";
 import { InlineFailure } from "./EnvironmentsFailure";
 import { ListViewMenu, type SortDirection } from "./ListViewMenu";
+import { accountCondaQueryOptions, useAnacondaAccountKey } from "./use-anaconda-account-key";
 import { PackageRowActions } from "./PackageRowActions";
 import { UpdateIcon } from "./package-change-icons";
 import {
@@ -588,7 +590,8 @@ function usePackageUpgrades(
 	const repodataArgs = hasCondaPackages
 		? { names: condaPackageNames.slice(0, 500), limit: 500 }
 		: { names: ["__placeholder__"], limit: 1 };
-	const repodata = useCondaQuery(conda, "findRepodata", repodataArgs);
+	const account = useAnacondaAccountKey();
+	const repodata = useQuery(accountCondaQueryOptions(conda, account, "findRepodata", repodataArgs));
 	const failed = repodata.isError && hasCondaPackages;
 	const upgrades = deriveUpgrades(
 		failed ? undefined : (repodata.data as CondaRepodataFindResult | undefined),

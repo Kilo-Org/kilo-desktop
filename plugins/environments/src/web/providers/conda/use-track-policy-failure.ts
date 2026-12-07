@@ -17,17 +17,23 @@ export function useTrackPolicyFailure(): (reason: unknown) => void {
 	};
 }
 
+const UNREPORTED = Symbol("unreported");
+
 /**
- * Reports the failure a component shows ({@link useTrackPolicyFailure}) once,
- * when it mounts; a failure shown again (a new toast, the error state
- * reappearing) is reported again.
+ * Reports each failure a component shows ({@link useTrackPolicyFailure}) once
+ * per failure value: re-renders with the same error do not duplicate the event,
+ * while a retry that settles on a new failure while mounted is reported.
  */
 export function useReportPolicyFailureOnce(reason: unknown): void {
 	const trackPolicyFailure = useTrackPolicyFailure();
-	const reported = useRef(false);
+	const lastReported = useRef<unknown>(UNREPORTED);
 	useEffect(() => {
-		if (reported.current) return;
-		reported.current = true;
+		if (reason === undefined) {
+			lastReported.current = UNREPORTED;
+			return;
+		}
+		if (Object.is(lastReported.current, reason)) return;
+		lastReported.current = reason;
 		trackPolicyFailure(reason);
 	}, [reason, trackPolicyFailure]);
 }

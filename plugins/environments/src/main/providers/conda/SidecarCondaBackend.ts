@@ -378,7 +378,9 @@ export class SidecarCondaBackend implements CondaBackend {
 	async prefixOptions(ctx?: CondaCallContext): Promise<{ envsDirs: string[]; channels: string[] }> {
 		const [info, configured] = await Promise.all([
 			this.#call<CondaInfoResult>("conda.info", {}, ctx),
-			this.listChannels(ctx),
+			// A channel-list failure must not discard `envs_dirs`; dialogs read
+			// channels through `listChannels` separately to surface channel errors.
+			this.listChannels(ctx).catch(() => []),
 		]);
 		const envsDirs = Array.isArray(info.envs_dirs)
 			? info.envs_dirs.filter((d): d is string => typeof d === "string" && d.length > 0)

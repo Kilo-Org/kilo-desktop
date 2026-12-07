@@ -89,8 +89,8 @@ export function AddPackageDialog({
 	const selection = usePackageSelection(preset?.packages);
 	const { selected } = selection;
 
-	const prefixQuery = useCondaQuery(conda, "prefixOptions");
-	const channels = useChannelSelection(configuredChannelsOf(prefixQuery), preset?.channels);
+	const channelsQuery = useCondaQuery(conda, "listChannels");
+	const channels = useChannelSelection(configuredChannelsOf(channelsQuery), preset?.channels);
 	const search = usePackageSearch({
 		conda,
 		open,
@@ -328,13 +328,15 @@ export function AddPackageDialog({
 								/>
 							</div>
 							<ChannelPolicyHint
-								channels={channels.channelsArg}
+								available={channels.available}
+								selected={channels.selected}
+								ready={channels.ready}
 								qaId="environments-conda-add-pkg-policy-hint"
 							/>
 							{channels.status === "failed" ? (
 								<ChannelListFailure
 									reason={channels.error}
-									onRetry={() => void prefixQuery.refetch()}
+									onRetry={() => void channelsQuery.refetch()}
 									qaPrefix="environments-conda-add-pkg"
 								/>
 							) : (

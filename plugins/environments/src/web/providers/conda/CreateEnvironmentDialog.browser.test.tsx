@@ -84,6 +84,7 @@ async function renderDialog(
 	const hostOptions: EnvironmentsHostOptions = {
 		handlers: {
 			"conda.envs.list": async () => [],
+			"conda.channels.list": async () => options.channels ?? ["defaults", "conda-forge"],
 			"conda.envs.prefixOptions": async () => ({
 				envsDirs: options.envsDirs ?? ["/opt/anaconda3/envs"],
 				channels: options.channels ?? ["defaults", "conda-forge"],
@@ -795,6 +796,50 @@ describe("CreateEnvironmentDialog (modal)", () => {
 		});
 		const payload = create.mock.calls[0]![0];
 		expect(payload.prefix).toBe("/home/user/.conda/envs/myenv");
+	});
+
+	it("keeps the default location and prefix check when loading channels fails", async () => {
+		let failChannels = true;
+		const find = vi.fn(() => ({ packages: [pkg("numpy")], truncated: false }));
+		const { baseElement } = await renderWithConda(
+			<>
+				<CreateEnvironmentDialog open onClose={() => {}} />
+				<ShellHostedToaster />
+			</>,
+			{
+				handlers: {
+					"conda.envs.list": async () => [],
+					"conda.envs.prefixOptions": async () => ({
+						envsDirs: ["/opt/anaconda3/envs"],
+						channels: [],
+					}),
+					"conda.channels.list": async () => {
+						if (failChannels) throw new Error("PROVIDER_NOT_READY: channel lookup failed");
+						return ["acme/main"];
+					},
+					"conda.envs.checkPrefix": async () => ({ available: true }),
+					"conda.repodata.find": find,
+				},
+			},
+		);
+		const screen = page.elementLocator(baseElement);
+
+		await expect
+			.element(screen.getByTestId("environments-create-location"))
+			.toHaveValue("/opt/anaconda3/envs");
+		await expect
+			.element(screen.getByTestId("environments-create-package-channels-error"))
+			.toBeVisible();
+		expect(find).not.toHaveBeenCalled();
+
+		await userEvent.fill(screen.getByTestId("environments-create-name"), "myenv");
+		await expect.element(screen.getByTestId("environments-create-submit")).toBeEnabled();
+
+		failChannels = false;
+		await userEvent.click(screen.getByTestId("environments-create-package-channels-error-retry"));
+		await expect
+			.element(screen.getByTestId("environments-create-package-row").first())
+			.toBeVisible();
 	});
 });
 

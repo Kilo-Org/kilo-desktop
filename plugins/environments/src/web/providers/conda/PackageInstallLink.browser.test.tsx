@@ -82,6 +82,7 @@ function renderLink(options: FlowOptions) {
 		...(options.logger ? { logger: options.logger } : {}),
 		handlers: {
 			listEnvironments: options.listEnvironments ?? (async () => ENVIRONMENTS),
+			listChannels: async () => ["defaults", "conda-forge"],
 			prefixOptions: async () => ({
 				envsDirs: ["/opt/anaconda3/envs"],
 				channels: ["defaults", "conda-forge"],

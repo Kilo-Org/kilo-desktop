@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
@@ -7,7 +7,7 @@ import {
 	type AnacondaAccountState,
 } from "@kilo-desktop/plugin-anaconda/contracts";
 
-import { condaQueryKey, type CondaMethod } from "../../conda";
+import { condaQueryKey, condaQueryOptions, type CondaClient, type CondaMethod } from "../../conda";
 
 function accountKey({ session }: AnacondaAccountState): string {
 	if (session.status !== "authenticated") return session.status;
@@ -25,12 +25,34 @@ export function useAnacondaAccountKey(): string | null {
 }
 
 /** The cached reads whose answer depends on the Anaconda account. */
-const ACCOUNT_FILTERED_READS: readonly CondaMethod[] = [
+const ACCOUNT_FILTERED_READS = [
 	"findRepodata",
 	"previewInstall",
 	"previewUpdate",
 	"channelPolicies",
-];
+] as const satisfies readonly CondaMethod[];
+
+export type AccountFilteredCondaMethod = (typeof ACCOUNT_FILTERED_READS)[number];
+
+/**
+ * TanStack Query options for an account-filtered conda read, keyed on the
+ * active Anaconda account so switching accounts while the panel is closed
+ * cannot serve the previous account's cached result within `staleTime`.
+ */
+export function accountCondaQueryOptions<M extends AccountFilteredCondaMethod>(
+	conda: CondaClient,
+	account: string | null,
+	method: M,
+	...input: undefined extends Parameters<CondaClient[M]>[0]
+		? [Parameters<CondaClient[M]>[0]?]
+		: [Parameters<CondaClient[M]>[0]]
+) {
+	const base = condaQueryOptions(conda, method, ...input);
+	return queryOptions({
+		...base,
+		queryKey: [...base.queryKey, account] as const,
+	});
+}
 
 /** Refreshes the account-filtered conda reads when the Anaconda account changes. */
 export function useRefreshOnAnacondaAccountChange(): void {

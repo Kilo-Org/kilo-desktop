@@ -67,6 +67,7 @@ async function renderDialog(
 		channels?: string[];
 		envsDirs?: string[];
 		track?: (input: { event: string; data: Record<string, unknown> }) => unknown;
+		onClose?: () => void;
 	} = {},
 ) {
 	const find = options.find ?? (() => [pkg("numpy", ["1.26.4", "1.25.0"]), pkg("pandas")]);
@@ -79,6 +80,7 @@ async function renderDialog(
 		options.checkPrefix ??
 		(async ({ prefix }: CondaEnvsCheckPrefixInput): Promise<CondaEnvsCheckPrefixResult> =>
 			disk.has(prefix) ? { available: false, reason: "exists-environment" } : { available: true });
+	const onClose = options.onClose ?? (() => {});
 	const hostOptions: EnvironmentsHostOptions = {
 		handlers: {
 			"conda.envs.list": async () => [],
@@ -100,7 +102,7 @@ async function renderDialog(
 
 	return renderWithConda(
 		<>
-			<CreateEnvironmentDialog open onClose={() => {}} />
+			<CreateEnvironmentDialog open onClose={onClose} />
 			<ShellHostedToaster />
 		</>,
 		hostOptions,
@@ -131,6 +133,16 @@ describe("CreateEnvironmentDialog (modal)", () => {
 		// fine, hence the explicit timeout.
 		const rows = screen.getByTestId("environments-create-package-row");
 		await expect.element(rows.first(), { timeout: 10_000 }).toBeVisible();
+	});
+
+	it("calls onClose when Cancel is clicked", async () => {
+		const onClose = vi.fn();
+		const { baseElement } = await renderDialog({ onClose });
+		const screen = page.elementLocator(baseElement);
+
+		await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+		expect(onClose).toHaveBeenCalledOnce();
 	});
 
 	it("selecting a package adds it to the Selected Packages sidebar", async () => {

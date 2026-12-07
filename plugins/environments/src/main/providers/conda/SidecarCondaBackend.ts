@@ -1402,7 +1402,6 @@ interface ListChannelsResult {
 	channels: BridgeChannel[];
 }
 
-/** `ResolvedChannel` from `conda_tools.resolve_channel`; defaulted fields may be absent. */
 /** Result of `auth.channel_policies` (bridge `ChannelPoliciesResult`). */
 interface BridgeChannelPoliciesResult {
 	channels?: {
@@ -1417,6 +1416,7 @@ interface BridgeChannelPoliciesResult {
 	}[];
 }
 
+/** `ResolvedChannel` from `conda_tools.resolve_channel`; defaulted fields may be absent. */
 interface BridgeResolvedChannel {
 	channel: string;
 	name: string;

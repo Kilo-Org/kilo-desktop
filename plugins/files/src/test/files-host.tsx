@@ -2,9 +2,10 @@
 // with stand-ins (their real manifests and contracts) for kilo.work-sessions
 // (workspaces, file changes, the `hasVcs` key, work sessions, panes, their
 // openers reduced to "files open here, notebooks in a notebook pane", and the
-// window's `window` object), kilo.shell's theme, a telemetry sink with
+// window's `window` object), kilo.shell's theme and toasts (recorded), kilo.chat's composer when a
+// test asks for it, a telemetry sink with
 // consent, and kilo.files' `documents` in
-// main faked from the test's methods. kilo.core and kilo.chat are present for
+// main faked from the test's methods (its real `open-files` beside it). kilo.core and kilo.chat are present for
 // their manifests. Panes render as kilo.work-sessions' canvas renders them,
 // from the Panes state.
 import { act, cleanup, render } from "@testing-library/react";
@@ -22,13 +23,19 @@ import {
 	type PluginRegistration,
 } from "@kilo-desktop/kernel";
 import { createTestHost, createTestKernelPair, testPlugin } from "@kilo-desktop/kernel/testing";
-import { KernelProvider, RenderContribution, useDomainObjectState } from "@kilo-desktop/kernel/web";
+import {
+	KernelProvider,
+	RenderContribution,
+	useDomainObjectState,
+	useKernel,
+	type RendererKernel,
+} from "@kilo-desktop/kernel/web";
 import chatManifest from "@kilo-desktop/plugin-chat/plugin.json";
-import { CHAT_DEFINITIONS } from "@kilo-desktop/plugin-chat/contracts";
+import { CHAT_DEFINITIONS, Composer } from "@kilo-desktop/plugin-chat/contracts";
 import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import { CORE_DEFINITIONS } from "@kilo-desktop/plugin-core/contracts";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
-import { SHELL_DEFINITIONS, Theme } from "@kilo-desktop/plugin-shell/contracts";
+import { Notifications, SHELL_DEFINITIONS, Theme } from "@kilo-desktop/plugin-shell/contracts";
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import {
 	EMPTY_WORK_SESSION_PANES,
@@ -51,6 +58,7 @@ import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 import manifest from "../../plugin.json";
 import { Documents, FILES_DEFINITIONS } from "../contracts/index.js";
 import { basename, FILE_OBJECT_TYPE, FILES_PANE_KIND } from "../contracts/panes.js";
+import { provideOpenFiles } from "../main/open-files.js";
 import type { DocumentMethods } from "../web/documents.js";
 import { filesWebEntry } from "../web/index.js";
 
@@ -87,6 +95,17 @@ export interface FilesHostOptions {
 	readonly openFails?: string;
 	/** What `WorkSessionsWindow.openPane` does; by default it opens the pane in the work session. */
 	readonly openPane?: (input: { kind: string }) => void;
+	/** Boots as the desktop app (`kernel/desktop`). */
+	readonly desktop?: boolean;
+	/** `Workspaces.revealInFileManager` rejects with this message. */
+	readonly revealFails?: string;
+	/** Provides kilo.chat's composer in the window, its `insertMention` calling this. */
+	readonly insertMention?: (input: {
+		workSessionId?: string | undefined;
+		source: string;
+		id: string;
+		label: string;
+	}) => void;
 	readonly main?: readonly PluginRegistration[];
 	readonly renderer?: readonly PluginRegistration[];
 }
@@ -130,6 +149,8 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	const openedObjects: { workSessionId: string; ref: { type: string; id: string } }[] = [];
 	const updates: UpdateInput[] = [];
 	const tracked: TrackedEvent[] = [];
+	const revealed: string[] = [];
+	const toasts: { title: string; description?: string }[] = [];
 	let files!: DomainObjectProvider<typeof FileWatcher>;
 	let panes!: DomainObjectProvider<typeof Panes>;
 	let workspaces!: DomainObjectProvider<typeof Workspaces>;
@@ -154,8 +175,8 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	};
 
 	const workSessionsMain: PluginEntry = definePlugin({
-		activate(sdk) {
-			workspaces = sdk.domainObjects.provide(Workspaces, {
+		register(sdk) {
+			workspaces = sdk.domainObjects.provide(Workspaces, () => ({
 				initialState: {
 					workspaces:
 						folders.length > 0
@@ -188,14 +209,19 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 						throw new Error("newFolderPath is not faked here.");
 					},
 					rememberNewFolderLocation: () => undefined,
+					revealInFileManager: ({ path }) => {
+						if (options.revealFails) throw new KernelError("BUSINESS", options.revealFails);
+						revealed.push(path);
+						return { revealed: true };
+					},
 				},
-			});
-			files = sdk.domainObjects.provide(FileWatcher, {
+			}));
+			files = sdk.domainObjects.provide(FileWatcher, () => ({
 				initialState: { watched: [] },
 				methods: {},
-			});
+			}));
 			sdk.context.set("hasVcs", true);
-			sdk.domainObjects.provide(WorkSessions, {
+			sdk.domainObjects.provide(WorkSessions, () => ({
 				initialState: {
 					workSessions: [workSession(options.directory ?? null, workspaceId)],
 				},
@@ -210,8 +236,8 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 					remove: unused("remove"),
 					isolationOptions: () => null,
 				},
-			});
-			panes = sdk.domainObjects.provide(Panes, {
+			}));
+			panes = sdk.domainObjects.provide(Panes, () => ({
 				initialState: {
 					byWorkSession: {
 						[WORK_SESSION_ID]: {
@@ -263,6 +289,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 								...(input.title === undefined ? {} : { title: input.title }),
 								...(input.iconKey === undefined ? {} : { iconKey: input.iconKey }),
 								...(input.metadata ? { metadata: input.metadata } : {}),
+								...(input.object ? { object: input.object } : {}),
 							},
 							false,
 						);
@@ -275,14 +302,15 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 					setLayout: () => undefined,
 					setArrangement: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 
 	const documentsMain: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
+			provideOpenFiles(sdk);
 			const fake = options.documents ?? {};
-			sdk.domainObjects.provide(Documents, {
+			sdk.domainObjects.provide(Documents, () => ({
 				initialState: {},
 				methods: new Proxy({} as Record<string, (input: unknown) => unknown>, {
 					get: (_target, key: string) => (input: unknown) => {
@@ -302,14 +330,14 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 							});
 					},
 				}) as never,
-			});
+			}));
 		},
 	});
 
 	const telemetrySink = testPlugin("test.telemetry-sink", {
 		manifest: { contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } } },
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(KernelTelemetrySink, "sink", {
 					deliver: ({ name, data }) => void tracked.push({ event: name, data }),
 				});
@@ -317,17 +345,36 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 		},
 	});
 
+	const shellMain: PluginEntry = definePlugin({
+		register(sdk) {
+			sdk.domainObjects.provide(Notifications, () => ({
+				initialState: { notices: {} },
+				methods: {
+					toast: ({ title, description }) => {
+						toasts.push({ title, ...(description === undefined ? {} : { description }) });
+					},
+					post: ({ id }) => id ?? "notice",
+					dismiss: () => undefined,
+				},
+			}));
+		},
+	});
+
 	const shellWeb: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			if (options.theme) {
-				theme = sdk.domainObjects.provide(Theme, { initialState: options.theme, methods: {} });
+				const initialTheme = options.theme;
+				theme = sdk.domainObjects.provide(Theme, () => ({
+					initialState: initialTheme,
+					methods: {},
+				}));
 			}
 		},
 	});
 
 	const workSessionsWeb: PluginEntry = definePlugin({
-		activate(sdk) {
-			sdk.domainObjects.provide(WorkSessionsWindow, {
+		register(sdk) {
+			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
 				initialState: {
 					focus: null,
 					activeWorkSessionId: WORK_SESSION_ID,
@@ -346,17 +393,33 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 							?.methods.open({ workSessionId: WORK_SESSION_ID, kind: input.kind });
 					},
 				},
-			});
+			}));
 			sdk.context.set("workSessionActive", true);
 			sdk.context.set("paneTargetActive", true);
 		},
 	});
 
-	const { main, renderer } = await createTestKernelPair({
-		host: createTestHost(),
+	const insertMention = options.insertMention;
+	const chatWeb: PluginEntry = definePlugin({
+		register(sdk) {
+			if (!insertMention) return;
+			sdk.domainObjects.provide(Composer, () => ({
+				initialState: { focusedWorkSessionId: null },
+				methods: {
+					focus: unused("focus"),
+					insert: unused("insert"),
+					insertMention: (input) => insertMention(input),
+					startChat: unused("startChat"),
+				},
+			}));
+		},
+	});
+
+	const { main, renderer, openWindow } = await createTestKernelPair({
+		host: createTestHost(options.desktop ? { desktop: true } : {}),
 		main: [
 			{ manifest: coreManifest, definitions: CORE_DEFINITIONS },
-			{ manifest: shellManifest, definitions: SHELL_DEFINITIONS },
+			{ manifest: shellManifest, definitions: SHELL_DEFINITIONS, entry: shellMain },
 			{
 				manifest: workSessionsManifest,
 				definitions: WORK_SESSIONS_DEFINITIONS,
@@ -375,27 +438,39 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 				definitions: WORK_SESSIONS_DEFINITIONS,
 				entry: workSessionsWeb,
 			},
-			{ manifest: chatManifest, definitions: CHAT_DEFINITIONS },
+			{ manifest: chatManifest, definitions: CHAT_DEFINITIONS, entry: chatWeb },
 			{ manifest, definitions: FILES_DEFINITIONS, entry: filesWebEntry },
 			...(options.renderer ?? []),
 		],
 	});
-	main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "test" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 	await main.flush();
 
-	const wrap = (element: ReactNode) => (
-		<KernelProvider kernel={renderer}>
+	const wrap = (element: ReactNode, kernel: RendererKernel = renderer) => (
+		<KernelProvider kernel={kernel}>
 			<TooltipProvider>{element}</TooltipProvider>
-			<Toaster />
+			{kernel === renderer ? <Toaster /> : null}
 		</KernelProvider>
 	);
 
 	return {
 		main,
 		renderer,
+		/**
+		 * Boots another window on the same main, as a pop-out gets, and renders
+		 * into it (beside the first window's render, in the same page).
+		 */
+		openWindow: async (windowId: string) => {
+			const kernel = await openWindow(windowId, { role: "secondary", params: {} });
+			await act(() => main.flush());
+			return {
+				renderer: kernel,
+				render: (element: ReactNode) => render(wrap(element, kernel)),
+			};
+		},
 		/** The work session's folders now. */
 		folders: () => currentFolders,
 		directory: options.directory ?? null,
@@ -405,6 +480,10 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 		updates,
 		/** Telemetry events sent. */
 		tracked,
+		/** Paths `Workspaces.revealInFileManager` revealed, in order. */
+		revealed,
+		/** `Notifications.toast` calls, in order. */
+		toasts,
 		sessionPanes: current,
 		pane: (paneId: string) => current().panes.find((pane) => pane.id === paneId),
 		/** Adds or replaces a pane, as another window or an opener would. */
@@ -455,13 +534,16 @@ export type FilesHost = Awaited<ReturnType<typeof bootFilesHost>>;
 
 const selectComponent = (implementation: PaneImplementation) => implementation.component;
 
-/** One pane of the session as kilo.work-sessions' canvas renders it: its kind's component, from the Panes state. */
+/**
+ * One pane of the session as kilo.work-sessions' canvas renders it: its
+ * kind's component, from the Panes state, in the window it's rendered in.
+ */
 export function PaneHost({ host, paneId }: { readonly host: FilesHost; readonly paneId: string }) {
 	const pane = useDomainObjectState(Panes, (state: DomainObjectState<typeof Panes>) =>
 		state.byWorkSession[WORK_SESSION_ID]?.panes.find((candidate) => candidate.id === paneId),
 	);
-	const kind = host.renderer.extensions
-		.list(PaneKind)
+	const kind = useKernel()
+		.extensions.list(PaneKind)
 		.find((candidate) => candidate.key === (pane?.kind ?? FILES_PANE_KIND));
 	if (!pane || !kind) return null;
 	const props: PaneProps = {

@@ -28,19 +28,26 @@ permissions:
   contents: read
 
 jobs:
+  mac_sts:
+    if: inputs.platform == 'all' || inputs.platform == 'mac'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/build_macos_sts.yml
+
   build:
+    if: inputs.platform != 'mac'
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ inputs.platform == 'all' && fromJSON('["mac","windows","windows-arm64","linux","linux-arm64"]') || fromJSON(format('["{0}"]', inputs.platform)) }}
-    runs-on: ${{ matrix.target == 'mac' && 'blacksmith-6vcpu-macos-latest' || matrix.target == 'windows' && 'blacksmith-8vcpu-windows-2025' || matrix.target == 'windows-arm64' && 'windows-11-vs2026-arm' || matrix.target == 'linux-arm64' && 'blacksmith-4vcpu-ubuntu-2404-arm' || 'blacksmith-4vcpu-ubuntu-2404' }}
+        target: ${{ inputs.platform == 'all' && fromJSON('["windows","windows-arm64","linux","linux-arm64"]') || fromJSON(format('["{0}"]', inputs.platform)) }}
+    runs-on: ${{ matrix.target == 'windows' && 'blacksmith-8vcpu-windows-2025' || matrix.target == 'windows-arm64' && 'windows-11-vs2026-arm' || matrix.target == 'linux-arm64' && 'blacksmith-4vcpu-ubuntu-2404-arm' || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 90
     environment: preview
     permissions:
       contents: read
       id-token: write
     env:
-      NODE_AUTH_TOKEN: ${{ secrets.ANACONDA_PACKAGES_TOKEN }}
       RELEASE_TRACK: preview
       UPDATE_PUBLISH_URL: ${{ vars.UPDATE_PUBLISH_URL }}
       UPDATE_PUBLISH_URL_PREVIEW: ${{ vars.UPDATE_PUBLISH_URL_PREVIEW }}
@@ -75,18 +82,6 @@ jobs:
 
       - uses: ./.github/actions/cache-electron-rebuild
 
-      # Signing material is loaded after dependency install so package install
-      # scripts never run with the certificate, notarization key or Azure login.
-      - name: Setup macOS code signing
-        if: matrix.target == 'mac'
-        uses: ./.github/actions/setup-macos-codesign
-        with:
-          certificate_base64: ${{ secrets.OSX_BUILD_CERTIFICATE_BASE64 }}
-          certificate_password: ${{ secrets.OSX_P12_PASSWORD }}
-          notarization_key: ${{ secrets.OSX_NOTARIZATION_KEY }}
-          notarization_key_id: ${{ secrets.OSX_NOTARIZATION_KEY_ID }}
-          notarization_key_issuer: ${{ secrets.OSX_NOTARIZATION_KEY_ISSUER }}
-
       - name: Setup Windows code signing
         if: matrix.target == 'windows' || matrix.target == 'windows-arm64'
         uses: ./.github/actions/setup-windows-codesign
@@ -102,7 +97,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.target == 'mac' && 'mac-arm64' || endsWith(matrix.target, '-arm64') && matrix.target || format('{0}-x64', matrix.target) }}
+          name: ${{ endsWith(matrix.target, '-arm64') && matrix.target || format('{0}-x64', matrix.target) }}
           path: |
             apps/desktop/out/make/**/*.dmg
             apps/desktop/out/make/**/*.zip

@@ -52,8 +52,8 @@ jobs:
       UPDATE_PUBLISH_URL: ${{ vars.UPDATE_PUBLISH_URL }}
       UPDATE_PUBLISH_URL_PREVIEW: ${{ vars.UPDATE_PUBLISH_URL_PREVIEW }}
       UPDATE_PUBLISH_URL_STABLE: ${{ vars.UPDATE_PUBLISH_URL_STABLE }}
-      AZURE_KEY_VAULT_URI: ${{ secrets.AZURE_KEY_VAULT_URI }}
-      AZURE_CERT_NAME: ${{ secrets.AZURE_CERT_NAME }}
+      AZURE_KEY_VAULT_URI: ${{ vars.AZURE_KEY_VAULT_URI }}
+      AZURE_CERT_NAME: ${{ vars.AZURE_CERT_NAME }}
       # Service IDs for official builds (see docs/releases.md); not committed.
       VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
       VITE_BRIDGE_SENTRY_DSN: ${{ vars.VITE_BRIDGE_SENTRY_DSN }}
@@ -86,11 +86,11 @@ jobs:
         if: matrix.target == 'windows' || matrix.target == 'windows-arm64'
         uses: ./.github/actions/setup-windows-codesign
         with:
-          client_id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant_id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          key_vault_uri: ${{ secrets.AZURE_KEY_VAULT_URI }}
-          cert_name: ${{ secrets.AZURE_CERT_NAME }}
+          client_id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant_id: ${{ vars.AZURE_TENANT_ID }}
+          subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          key_vault_uri: ${{ vars.AZURE_KEY_VAULT_URI }}
+          cert_name: ${{ vars.AZURE_CERT_NAME }}
 
       - name: Make
         run: pnpm run make

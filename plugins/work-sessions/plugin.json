@@ -120,6 +120,11 @@
 			"description": "Saved layout presets and the default one."
 		},
 		{
+			"id": "saved-items",
+			"home": "main",
+			"description": "Bookmarked chats and saved text from every work session."
+		},
+		{
 			"id": "session-cleanup",
 			"home": "main",
 			"description": "Which automatic session cleanup rules apply, whether they archive or delete, and after how many idle days."
@@ -190,6 +195,11 @@
 			"id": "permission-auto-answer",
 			"kind": "additive",
 			"description": "Whether a plugin answers an agent permission request for the person."
+		},
+		{
+			"id": "saved-source",
+			"kind": "additive",
+			"description": "A kind of Saved item: what saves it and how to go back to it."
 		},
 		{
 			"id": "workspace-source",
@@ -386,20 +396,6 @@
 					"title": "Sessions",
 					"width": 1240,
 					"height": 760
-				}
-			],
-			"kernel/service": [
-				{
-					"id": "session-cleanup",
-					"title": "Automatic session archiving",
-					"kind": "daemon",
-					"startOn": "activation",
-					"restart": {
-						"policy": "on-failure"
-					},
-					"when": {
-						"all": ["kernel/flag:session-cleanup"]
-					}
 				}
 			],
 			"kernel/command": [
@@ -959,6 +955,14 @@
 					"palette": false
 				},
 				{
+					"id": "show-saved",
+					"title": "Show Saved",
+					"category": "Sessions",
+					"when": {
+						"none": ["kernel/secondaryWindow"]
+					}
+				},
+				{
 					"id": "add-workspace",
 					"title": "Add workspace",
 					"category": "Workspaces",
@@ -1037,6 +1041,34 @@
 				{
 					"id": "layout-preset-default-changed",
 					"name": "Layout Preset Default Changed"
+				},
+				{
+					"id": "saved-page-opened",
+					"name": "Saved Page Opened"
+				},
+				{
+					"id": "saved-item-opened",
+					"name": "Saved Item Opened"
+				},
+				{
+					"id": "saved-item-removed",
+					"name": "Saved Item Removed"
+				},
+				{
+					"id": "saved-toast-action",
+					"name": "Saved Toast Action"
+				},
+				{
+					"id": "saved-page-searched",
+					"name": "Saved Page Searched"
+				},
+				{
+					"id": "saved-page-filtered",
+					"name": "Saved Page Filtered"
+				},
+				{
+					"id": "saved-action-failed",
+					"name": "Saved Action Failed"
 				}
 			],
 			"kilo.work-sessions/work-session-action": [
@@ -1045,6 +1077,13 @@
 					"when": {
 						"all": ["kernel/flag:chat-layouts"]
 					}
+				}
+			],
+			"kilo.work-sessions/work-sessions-view": [
+				{
+					"id": "saved",
+					"title": "Saved",
+					"scope": "all-workspaces"
 				}
 			],
 			"kilo.work-sessions/resource-action": [

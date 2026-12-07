@@ -91,7 +91,6 @@ export const SERVICE_STATUSES = [
 	"idle",
 	"starting",
 	"ready",
-	"completed",
 	"restarting",
 	"stopping",
 	"stopped",
@@ -102,7 +101,6 @@ export type ServiceStatus = (typeof SERVICE_STATUSES)[number];
 export const serviceRecordSchema = z.object({
 	pluginId: z.string(),
 	title: z.string(),
-	kind: z.enum(["daemon", "task"]),
 	status: z.enum(SERVICE_STATUSES),
 	progress: z.string().optional(),
 	error: z.string().optional(),

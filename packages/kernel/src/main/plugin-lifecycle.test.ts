@@ -246,7 +246,7 @@ describe("plugin lifecycle — start", () => {
 });
 
 describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
-	it("stops services, then plugins in reverse dependency order, then flags/telemetry, then deactivates", async () => {
+	it("stops services, then plugins in reverse dependency order, then deactivates", async () => {
 		const order: string[] = [];
 		const CoreStore = defineDomainObject({
 			id: "acme.core/store",
@@ -257,7 +257,6 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 			values: () => ({}),
 			subscribe: () => () => {},
 			identify: () => {},
-			dispose: () => void order.push("flags:dispose"),
 		};
 
 		// Register feature BEFORE core to prove dependency order (not registration order) governs stop().
@@ -267,9 +266,7 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 					requires: { "acme.core/store": "required" },
 					contributes: {
 						extensions: {
-							"kernel/service": [
-								{ id: "daemon", title: "Daemon", kind: "daemon", startOn: "activation" },
-							],
+							"kernel/service": [{ id: "daemon", title: "Daemon", startOn: "activation" }],
 						},
 					},
 				},
@@ -310,9 +307,6 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 						sdk.extensions.implement(KernelFlagSource, "flags", flagSource);
 						sdk.extensions.implement(KernelTelemetrySink, "sink", {
 							deliver: () => {},
-							flush: async () => {
-								order.push("telemetry:flush");
-							},
 						});
 						sdk.onDispose(() => void order.push("dispose:core"));
 					},
@@ -329,8 +323,6 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 			"service:stop",
 			"stop:feature:coreAlive=true",
 			"stop:core",
-			"flags:dispose",
-			"telemetry:flush",
 			"dispose:feature",
 			"dispose:core",
 		]);
@@ -483,9 +475,7 @@ describe("plugin lifecycle — early stop and at-most-once stop()", () => {
 				manifest: {
 					contributes: {
 						extensions: {
-							"kernel/service": [
-								{ id: "svc", title: "Svc", kind: "daemon", startOn: "activation" },
-							],
+							"kernel/service": [{ id: "svc", title: "Svc", startOn: "activation" }],
 						},
 					},
 				},
@@ -596,9 +586,7 @@ describe("plugin lifecycle — when-gated plugins", () => {
 					when: { all: ["acme.flags/flag:beta"] },
 					contributes: {
 						extensions: {
-							"kernel/service": [
-								{ id: "svc", title: "Svc", kind: "daemon", startOn: "activation" },
-							],
+							"kernel/service": [{ id: "svc", title: "Svc", startOn: "activation" }],
 						},
 					},
 				},
@@ -755,9 +743,7 @@ describe("plugin lifecycle — when-gated plugins", () => {
 					requires: { "acme.core/store": "required" },
 					contributes: {
 						extensions: {
-							"kernel/service": [
-								{ id: "svc", title: "Svc", kind: "daemon", startOn: "activation" },
-							],
+							"kernel/service": [{ id: "svc", title: "Svc", startOn: "activation" }],
 						},
 					},
 				},

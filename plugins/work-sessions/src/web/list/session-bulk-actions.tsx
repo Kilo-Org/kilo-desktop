@@ -223,7 +223,7 @@ export const SessionBulkDeleteDialog: FC<{
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>
-					<AlertDialogCancel>Cancel</AlertDialogCancel>
+					<AlertDialogCancel data-qa-id="session-bulk-delete-cancel">Cancel</AlertDialogCancel>
 					{worktrees.length > 0 ? (
 						<AlertDialogAction
 							data-qa-id="session-bulk-delete-keep-worktrees"

@@ -109,8 +109,7 @@ export interface MainKernel extends Kernel {
 	requestWindowClose(windowId: string): Promise<boolean>;
 	/**
 	 * `stopping`: services stop, plugins `stop()` in reverse dependency order,
-	 * flag source disposes, telemetry sinks flush, plugins deactivate (reverse
-	 * order), then `stopped`.
+	 * plugins deactivate (reverse order), then `stopped`.
 	 */
 	stop(): Promise<void>;
 	/** An app URL was opened: kept as the launch URL before the window shows, announced after. */
@@ -200,7 +199,7 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 	provideKeybindings(core, host);
 	provideIdentity(core);
 	const flags = provideFlags(core, host.flagOverrides);
-	const telemetry = provideTelemetry(core);
+	provideTelemetry(core);
 
 	const servicesProvider = kernelSdk.domainObjects.provide(KernelServices, () => ({
 		initialState: { services: {} },
@@ -297,10 +296,6 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 						await services.stopAll();
 						if (timedOut) return;
 						await pluginLifecycle.stopAll();
-						if (timedOut) return;
-						await flags.dispose();
-						if (timedOut) return;
-						await telemetry.flush();
 						if (timedOut) return;
 						await core.deactivate();
 					})().catch((error: unknown) => logger?.error("Shutdown failed", error)),

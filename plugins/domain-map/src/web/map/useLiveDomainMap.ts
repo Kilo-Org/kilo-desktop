@@ -134,7 +134,8 @@ export function useLiveDomainMap({
 	const effective = effectiveMapPreferences(preferences);
 	const map = useDomainMap({
 		includeDomains: effective.showDomains,
-		includeAllPlugins: effective.showPlugins && !effective.showDomains && !effective.showPoints,
+		includeSubscriptions: effective.showSubscriptions,
+		includeAllPlugins: effective.showPlugins && !effective.showSubscriptions,
 		includeUnprovided: effective.includeUnprovided,
 		includePoints: effective.showPoints,
 	});
@@ -142,11 +143,12 @@ export function useLiveDomainMap({
 	const [log] = useState(() => new ActivityLog());
 	const [entries, setEntries] = useState<readonly ActivityEntry[]>([]);
 
+	const trafficActive = effective.showEvents || effective.showState;
 	useEffect(() => scene?.show(map), [scene, map]);
 	useEffect(() => scene?.select(selected), [scene, selected]);
 	useEffect(() => {
-		if (scene) scene.setPaused(!effective.live);
-	}, [scene, effective.live]);
+		if (scene) scene.setPaused(!trafficActive);
+	}, [scene, trafficActive]);
 	useEffect(() => {
 		if (scene) scene.setAutoRotate(effective.rotate);
 	}, [scene, effective.rotate]);
@@ -154,24 +156,24 @@ export function useLiveDomainMap({
 		if (scene) scene.setShowPlugins(effective.showPlugins);
 	}, [scene, effective.showPlugins]);
 	useEffect(() => {
-		if (scene) scene.setShowUses(effective.showUses);
-	}, [scene, effective.showUses]);
+		if (scene) scene.setShowEventUses(effective.showEventUses);
+	}, [scene, effective.showEventUses]);
+	useEffect(() => {
+		if (scene) scene.setShowStateUses(effective.showStateUses);
+	}, [scene, effective.showStateUses]);
 	useEffect(() => {
 		if (scene) scene.setShowCopies(effective.showCopies);
 	}, [scene, effective.showCopies]);
 	useEffect(() => {
 		if (scene) scene.setShowFeeds(effective.showFeeds);
 	}, [scene, effective.showFeeds]);
-	useEffect(() => {
-		if (scene) scene.setOnlyActive(effective.onlyActive);
-	}, [scene, effective.onlyActive]);
 
 	const latest = useLatestRef({ map, scene, effective });
 	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	useEffect(() => () => clearTimeout(timer.current), []);
 	useDomainActivity(map, (activity) => {
 		const current = latest.current;
-		if (!current.effective.live) return;
+		if (activity.kind === "event" && !current.effective.showEvents) return;
 		if (activity.kind === "state" && !current.effective.showState) return;
 		let recipients: number;
 		if (current.scene) {

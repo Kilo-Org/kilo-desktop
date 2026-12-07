@@ -57,7 +57,7 @@ export interface ServiceSupervisorOptions {
  * stopping starts once the stop settles. `stopPlugin()` stops a plugin's
  * services ahead of its deactivation and holds them stopped until the plugin
  * has unbound them. `restart()` starts a service afresh even
- * after it gave up or completed. At quit everything stops in reverse plugin
+ * after it gave up. At quit everything stops in reverse plugin
  * order, each stop bounded by its `stopTimeoutMs`.
  */
 export class ServiceSupervisor {
@@ -92,9 +92,9 @@ export class ServiceSupervisor {
 	}
 
 	/**
-	 * Starts a first-use service (if needed) and resolves when it is ready or
-	 * completed. A service the phase still holds (booting, or window-shown
-	 * before the window) is waited for.
+	 * Starts a first-use service (if needed) and resolves when it is ready.
+	 * A service the phase still holds (booting, or window-shown before the
+	 * window) is waited for.
 	 */
 	async ensureStarted(key: string): Promise<void> {
 		this.#requested.add(key);
@@ -113,8 +113,8 @@ export class ServiceSupervisor {
 		if (!run) return;
 		await this.#stop(run);
 		run.restarts = 0;
-		// A service that gave up (or finished) is otherwise never started again.
-		if (run.status === "failed" || run.status === "completed") {
+		// A service that gave up is otherwise never started again.
+		if (run.status === "failed") {
 			this.#setStatus(run, "idle", { progress: undefined, error: undefined, detail: undefined });
 		}
 		this.#requested.add(key);
@@ -171,7 +171,7 @@ export class ServiceSupervisor {
 			run.implementation = contribution.implementation;
 			run.metadata = contribution.metadata;
 			if (!RUNNING.has(run.status) && run.status !== "stopping" && this.#eligible(run)) {
-				if (run.status === "completed" || run.status === "failed") continue;
+				if (run.status === "failed") continue;
 				this.#start(run);
 			}
 		}
@@ -240,9 +240,7 @@ export class ServiceSupervisor {
 				});
 				if (controller.signal.aborted || run.controller !== controller) return;
 				// Start-up progress is over; a ready daemon may report new progress later.
-				this.#setStatus(run, run.metadata.kind === "daemon" ? "ready" : "completed", {
-					progress: undefined,
-				});
+				this.#setStatus(run, "ready", { progress: undefined });
 			} catch (error) {
 				if (controller.signal.aborted || run.controller !== controller) return;
 				this.#onFailure(run, error);
@@ -339,7 +337,6 @@ export class ServiceSupervisor {
 		const record: ServiceRecord = {
 			pluginId: run.pluginId,
 			title: run.metadata.title,
-			kind: run.metadata.kind,
 			status: run.status,
 			restarts: run.restarts,
 			...(progress === undefined ? {} : { progress }),

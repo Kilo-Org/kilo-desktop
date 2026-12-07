@@ -489,6 +489,17 @@ describe("LocalModelServerSettings", () => {
 			1,
 		);
 
+		await host.emitDownload({
+			...initialDownload,
+			status: "verifying",
+			transferredBytes: 2 * 1024 ** 3,
+			percentage: 50,
+		});
+		await expect.element(dialog.getByText("Verifying 50%", { exact: true })).toBeVisible();
+		await expect
+			.element(dialog.getByRole("button", { name: "Cancel verification at 50%" }))
+			.toBeEnabled();
+
 		models = [
 			{
 				id: "downloaded-model",

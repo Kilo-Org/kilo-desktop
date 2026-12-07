@@ -295,7 +295,11 @@ function totalBytes(artifact: CatalogDownloadArtifact): number {
 	return (artifact.files ?? []).reduce((total, file) => total + file.sizeBytes, artifact.sizeBytes);
 }
 
-async function sha256File(filePath: string, signal: AbortSignal): Promise<string> {
+async function sha256File(
+	filePath: string,
+	signal: AbortSignal,
+	onBytes?: (bytes: number) => void,
+): Promise<string> {
 	const hash = createHash("sha256");
 	const handle = await open(filePath, "r");
 	try {
@@ -307,6 +311,7 @@ async function sha256File(filePath: string, signal: AbortSignal): Promise<string
 			if (bytesRead === 0) break;
 			hash.update(buffer.subarray(0, bytesRead));
 			position += bytesRead;
+			onBytes?.(position);
 		}
 	} finally {
 		await handle.close();
@@ -471,6 +476,14 @@ function failureMessage(error: unknown): string {
 	return "The model could not be downloaded.";
 }
 
+function isActiveDownloadStatus(status: ModelDownload["status"]): boolean {
+	return status === "downloading" || status === "verifying" || status === "cancelling";
+}
+
+function isCancelableDownloadStatus(status: ModelDownload["status"]): boolean {
+	return status === "downloading" || status === "verifying";
+}
+
 /**
  * Owns catalog download jobs for one local-inference plugin lifetime. Jobs are
  * keyed by catalog model and quantization so identical starts share work while
@@ -503,20 +516,14 @@ export class ModelDownloadManager {
 		if (this.#disposed) throw new Error("Model downloads are unavailable while shutting down.");
 		const key = keyFor(identity);
 		const current = this.#records.get(key);
-		if (
-			current &&
-			(current.state.status === "downloading" || current.state.status === "cancelling")
-		) {
+		if (current && isActiveDownloadStatus(current.state.status)) {
 			return structuredClone(current.state);
 		}
 
 		const artifact = await this.#options.resolveArtifact(identity);
 		if (this.#disposed) throw new Error("Model downloads are unavailable while shutting down.");
 		const afterResolve = this.#records.get(key);
-		if (
-			afterResolve &&
-			(afterResolve.state.status === "downloading" || afterResolve.state.status === "cancelling")
-		) {
+		if (afterResolve && isActiveDownloadStatus(afterResolve.state.status)) {
 			return structuredClone(afterResolve.state);
 		}
 
@@ -547,7 +554,7 @@ export class ModelDownloadManager {
 	cancel(identity: ModelDownloadIdentity): ModelDownload {
 		const record = this.#records.get(keyFor(identity));
 		if (!record) throw new Error("No matching model download is active.");
-		if (record.state.status !== "downloading" || record.committing) {
+		if (!isCancelableDownloadStatus(record.state.status) || record.committing) {
 			return structuredClone(record.state);
 		}
 		record.userCancelled = true;
@@ -561,7 +568,7 @@ export class ModelDownloadManager {
 		if (this.#disposed) return;
 		this.#disposed = true;
 		for (const record of this.#records.values()) {
-			if (record.state.status !== "downloading" || record.committing) continue;
+			if (!isCancelableDownloadStatus(record.state.status) || record.committing) continue;
 			record.state = { ...record.state, status: "cancelling" };
 			record.controller.abort();
 		}
@@ -636,12 +643,15 @@ export class ModelDownloadManager {
 		for (const [index, file] of planned.entries()) {
 			if (current[index]) {
 				completedBytes += file.sizeBytes;
-				this.#progress(record, completedBytes);
+				this.#progress(record, "downloading", completedBytes);
 				continue;
 			}
 			const before = completedBytes;
-			await this.#downloadFile(record, file, (transferred) =>
-				this.#progress(record, before + transferred),
+			await this.#downloadFile(
+				record,
+				file,
+				(transferred) => this.#progress(record, "downloading", before + transferred),
+				(verified) => this.#progress(record, "verifying", before + verified),
 			);
 			completedBytes += file.sizeBytes;
 		}
@@ -659,6 +669,7 @@ export class ModelDownloadManager {
 		record: DownloadRecord,
 		file: PlannedFile,
 		onProgress: (transferredBytes: number) => void,
+		onVerifyProgress: (verifiedBytes: number) => void,
 	): Promise<void> {
 		const { artifact } = record;
 		const { signal } = record.controller;
@@ -902,10 +913,11 @@ export class ModelDownloadManager {
 		}
 
 		const finalPartialStat = await statOrUndefined(partialPath);
-		const digest =
-			finalPartialStat?.isFile() && finalPartialStat.size === file.sizeBytes
-				? await sha256File(partialPath, signal)
-				: undefined;
+		let digest: string | undefined;
+		if (finalPartialStat?.isFile() && finalPartialStat.size === file.sizeBytes) {
+			onVerifyProgress(0);
+			digest = await sha256File(partialPath, signal, onVerifyProgress);
+		}
 		if (digest !== file.sha256) {
 			await resetPartial();
 			throw new DownloadError("integrity", "The downloaded model failed its integrity check.");
@@ -959,11 +971,16 @@ export class ModelDownloadManager {
 		});
 	}
 
-	#progress(record: DownloadRecord, transferredBytes: number): void {
+	#progress(
+		record: DownloadRecord,
+		status: "downloading" | "verifying",
+		transferredBytes: number,
+	): void {
+		if (record.controller.signal.aborted || record.state.status === "cancelling") return;
 		const boundedBytes = Math.min(transferredBytes, record.state.totalBytes);
 		const percentage = Math.min(99, Math.floor((boundedBytes / record.state.totalBytes) * 100));
-		const changed = percentage !== record.state.percentage;
-		record.state = { ...record.state, transferredBytes: boundedBytes, percentage };
+		const changed = status !== record.state.status || percentage !== record.state.percentage;
+		record.state = { ...record.state, status, transferredBytes: boundedBytes, percentage };
 		if (changed) this.#emit(record);
 	}
 

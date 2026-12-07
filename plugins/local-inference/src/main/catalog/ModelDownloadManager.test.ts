@@ -140,7 +140,16 @@ describe("ModelDownloadManager", () => {
 			managedFile: true,
 			sizeBytes: bytes.byteLength,
 		});
-		expect(events.map((event) => event.percentage)).toEqual([0, 33, 99, 100]);
+		expect(events.map((event) => ({ status: event.status, percentage: event.percentage }))).toEqual(
+			[
+				{ status: "downloading", percentage: 0 },
+				{ status: "downloading", percentage: 33 },
+				{ status: "downloading", percentage: 99 },
+				{ status: "verifying", percentage: 0 },
+				{ status: "verifying", percentage: 99 },
+				{ status: "completed", percentage: 100 },
+			],
+		);
 	});
 
 	it("removes a promoted artifact when model registration fails", async () => {
@@ -197,7 +206,7 @@ describe("ModelDownloadManager", () => {
 
 		await manager.start(identity);
 		await vi.waitFor(() => expect(addModel).toHaveBeenCalledOnce());
-		expect(manager.cancel(identity)).toMatchObject({ status: "downloading", percentage: 99 });
+		expect(manager.cancel(identity)).toMatchObject({ status: "verifying", percentage: 99 });
 		finishRegistration?.();
 		await waitForStatus(manager, "completed");
 
@@ -1200,6 +1209,48 @@ describe("ModelDownloadManager", () => {
 			await waitForStatus(manager, "cancelled");
 
 			expect(fetch).toHaveBeenCalledTimes(1);
+			expect(await readdir(modelsDir)).toEqual([]);
+			expect(addModel).not.toHaveBeenCalled();
+		});
+
+		it("emits incremental verifying progress and supports cancellation during verification", async () => {
+			const bytes = Buffer.alloc(3 * 1024 * 1024, 0x61);
+			bytes.write("GGUF", 0, "ascii");
+			const largeArtifact = artifact({}, bytes);
+			const identity = { modelId: "catalog-model", quantizationId: "catalog-model-q4" };
+
+			const { manager, events } = await setup({ fetch: async () => new Response(bytes) }, [
+				largeArtifact,
+			]);
+			await manager.start(identity);
+			await waitForStatus(manager, "completed");
+
+			const verifyingPercentages = events
+				.filter((event) => event.status === "verifying")
+				.map((event) => event.percentage);
+			expect(verifyingPercentages).toEqual([0, 33, 66, 99]);
+
+			let cancelledDuringVerify = false;
+			const {
+				manager: cancellingManager,
+				modelsDir,
+				addModel,
+			} = await setup(
+				{
+					fetch: async () => new Response(bytes),
+					emit: (event) => {
+						if (!cancelledDuringVerify && event.status === "verifying") {
+							cancelledDuringVerify = true;
+							cancellingManager.cancel(identity);
+						}
+					},
+				},
+				[largeArtifact],
+			);
+			await cancellingManager.start(identity);
+			await waitForStatus(cancellingManager, "cancelled");
+
+			expect(cancelledDuringVerify).toBe(true);
 			expect(await readdir(modelsDir)).toEqual([]);
 			expect(addModel).not.toHaveBeenCalled();
 		});

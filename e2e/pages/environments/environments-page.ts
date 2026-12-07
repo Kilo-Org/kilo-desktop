@@ -28,11 +28,19 @@ import { type CondaSandbox, environmentsData } from "../../testdata/environments
  * plugin's browser tests, so this checks only what needs the real conda bridge: the list settles
  * and shows the sandbox's seeded environment.
  */
+type SortFieldLabel =
+	| (typeof environmentsData.sortLabels)["name"]
+	| (typeof environmentsData.sortLabels)["location"];
+type SortDirectionLabel =
+	| (typeof environmentsData.sortLabels)["ascending"]
+	| (typeof environmentsData.sortLabels)["descending"];
+
 export class EnvironmentsPage {
 	private readonly sectionDescription = () => getLocatorByTestId("settings-section-description");
 	private readonly provider = () => getLocatorByTestId("environments-provider-conda");
 	private readonly unavailableMessage = () =>
 		getLocatorByTestId("environments-unavailable-message");
+	private readonly pageRoot = () => getLocatorByTestId("environments-page");
 	private readonly list = () => getLocatorByTestId("environments-conda-list");
 	private readonly emptyList = () => getLocatorByTestId("environments-conda-empty");
 	private readonly loadError = () => getLocatorByTestId("environments-conda-error");
@@ -55,6 +63,20 @@ export class EnvironmentsPage {
 	private readonly createSubmit = () => getLocatorByTestId("environments-create-submit");
 	private readonly createSuccess = () => getLocatorByTestId("environments-create-success");
 	private readonly createPrefixError = () => getLocatorByTestId("environments-create-prefix-error");
+	private readonly createCancelButton = () =>
+		this.createDialog().getByRole("button", { name: "Cancel" });
+	private readonly sandboxLocationOption = () =>
+		getLocatorByRole("option").filter({ hasText: this.sandbox.envsDir });
+	private readonly sortMenu = () => getLocatorByTestId("environments-sort-menu");
+	private readonly sortByMenuItem = () =>
+		getLocatorByRole("menuitem").filter({ hasText: environmentsData.sortLabels.sortBy });
+	private readonly orderMenuItem = () =>
+		getLocatorByRole("menuitem").filter({ hasText: environmentsData.sortLabels.order });
+	private readonly sortOption = (label: string) =>
+		getLocatorByRole("menuitemradio", { name: label });
+	private readonly environmentNames = () => getLocatorByTestId("environments-conda-name");
+	private readonly matchingEnvironmentNames = (pattern: RegExp) =>
+		this.environmentNames().filter({ hasText: pattern });
 
 	constructor(private readonly sandbox: CondaSandbox) {}
 
@@ -80,7 +102,7 @@ export class EnvironmentsPage {
 
 	/** The page states that the bridge payload is missing instead of rendering blank. */
 	async verifyUnavailable(): Promise<void> {
-		await expectElementToBeVisible(getLocatorByTestId("environments-page"), {
+		await expectElementToBeVisible(this.pageRoot(), {
 			message: "The Conda Environments page should render",
 			timeout: environmentsData.settledTimeoutMs,
 		});
@@ -111,6 +133,42 @@ export class EnvironmentsPage {
 		});
 	}
 
+	/** The names matching `namePattern`, in the order the panel renders their rows. */
+	async verifyEnvironmentOrder(names: readonly string[], namePattern: RegExp): Promise<void> {
+		await expectElementToHaveText(this.matchingEnvironmentNames(namePattern), [...names], {
+			message: `The environments matching ${namePattern} should be ordered as ${names.join(", ")}`,
+		});
+	}
+
+	/** Chooses the list's sort field from its toolbar menu. */
+	async sortEnvironmentsBy(field: SortFieldLabel): Promise<void> {
+		await click(this.sortMenu());
+		await click(this.sortByMenuItem());
+		await click(this.sortOption(field));
+		await this.closeSortMenu();
+	}
+
+	/** Chooses the list's sort direction from its toolbar menu. */
+	async setEnvironmentSortOrder(direction: SortDirectionLabel): Promise<void> {
+		await click(this.sortMenu());
+		await click(this.orderMenuItem());
+		await click(this.sortOption(direction));
+		await this.closeSortMenu();
+	}
+
+	/** Closes the toolbar menu if a test left it open, so Settings can be dismissed. */
+	async dismissSortMenuIfOpen(): Promise<void> {
+		if (!(await isElementVisible(this.sortByMenuItem(), { timeout: 0 }))) return;
+		await this.closeSortMenu();
+	}
+
+	private async closeSortMenu(): Promise<void> {
+		// The first Escape closes the open submenu, the second the menu itself.
+		await pressPageKeyboard("Escape");
+		await pressPageKeyboard("Escape");
+		await expectElementToBeHidden(this.sortByMenuItem(), "The sort menu should close");
+	}
+
 	/**
 	 * Opens the panel's "New environment" menu and its Create new item. Waits for the location to
 	 * arrive from the real bridge's `conda.info`, the one field the popup cannot render without.
@@ -130,7 +188,7 @@ export class EnvironmentsPage {
 	/** The location dropdown offers the worker's sandbox directory, from the real `conda.info`. */
 	async verifySandboxLocationIsOffered(): Promise<void> {
 		await click(this.createLocationInput());
-		const option = getLocatorByRole("option").filter({ hasText: this.sandbox.envsDir });
+		const option = this.sandboxLocationOption();
 		await expectElementToBeVisible(
 			option,
 			`The location list should offer "${this.sandbox.envsDir}"`,
@@ -144,7 +202,7 @@ export class EnvironmentsPage {
 	/** Points the popup at the worker's sandbox so prefix checks never touch the host's conda. */
 	async selectSandboxLocation(): Promise<void> {
 		await click(this.createLocationInput());
-		const option = getLocatorByRole("option").filter({ hasText: this.sandbox.envsDir });
+		const option = this.sandboxLocationOption();
 		await click(option);
 		await expectElementToHaveValue(this.createLocationInput(), this.sandbox.envsDir, {
 			message: "Picking the sandbox directory should set the location",
@@ -203,7 +261,7 @@ export class EnvironmentsPage {
 	}
 
 	async cancelCreateDialog(): Promise<void> {
-		await click(this.createDialog().getByRole("button", { name: "Cancel" }));
+		await click(this.createCancelButton());
 		await expectElementToBeHidden(this.createDialog(), "Cancel should close the popup");
 		await expectElementToBeVisible(
 			this.controls(),

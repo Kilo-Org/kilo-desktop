@@ -129,11 +129,10 @@ export function agentServer(): GuestPlugin {
 			"acme.server",
 			{
 				"kernel/service": [
-					{ id: "daemon", title: "Agent server", kind: "daemon", startOn: "activation" },
+					{ id: "daemon", title: "Agent server", startOn: "activation" },
 					{
 						id: "index",
 						title: "Index files",
-						kind: "task",
 						startOn: "first-use",
 						restart: { policy: "never" },
 					},

@@ -10,7 +10,7 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 import type { DetailItem, DetailValue } from "./diagnostics-summary";
 import { EntityLink } from "./inspector/navigation";
 
-// Name, plugin id, then version (plugins, kernel) or kind (services). Fixed tracks
+// Name, plugin id, then version (plugins, kernel). Fixed tracks
 // are sized before flexible ones, so a fixed-width name would leave the id nothing
 // in a narrow window: it is capped at a share of the row instead. Rows in a tab
 // share their trailing controls, so their columns line up. Service progress and
@@ -19,7 +19,7 @@ export const ROW_COLUMNS = "grid-cols-[minmax(0,min(16rem,45%))_minmax(0,1fr)_mi
 /** Catalog rows lead with a qualified id, which needs more room than a name. */
 export const CATALOG_COLUMNS = "grid-cols-[minmax(0,min(22rem,55%))_minmax(0,1fr)_minmax(0,5rem)]";
 
-const GOOD = new Set(["active", "ready", "completed", "winner", "provided", "resolved", "on"]);
+const GOOD = new Set(["active", "ready", "winner", "provided", "resolved", "on"]);
 const BAD = new Set(["failed", "unresolved", "unimplemented"]);
 
 export function StatusBadge({ status }: { readonly status: string }) {

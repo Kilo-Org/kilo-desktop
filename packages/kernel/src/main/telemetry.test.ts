@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
 	KernelDataCollection,
@@ -8,6 +9,7 @@ import {
 	type TelemetryEnvelope,
 	type TelemetrySink,
 } from "../builtins";
+import { defineDomainObject } from "../domain-object";
 import type { PluginRegistration } from "../plugin";
 import { testPlugin } from "../test-fixtures";
 import { createTestHost, createTestKernelPair } from "../testing";
@@ -170,18 +172,25 @@ describe("kernel/telemetry", () => {
 	});
 });
 
-describe("flushing telemetry sinks at quit", () => {
-	it("flushes every sink after background work stops, so events sent while stopping are kept", async () => {
+describe("telemetry delivery during quit", () => {
+	it("delivers events from service stops and dependent plugin stops before the sink plugin stops", async () => {
 		const order: string[] = [];
+		const SinkAnchor = defineDomainObject({
+			id: "acme.sink/anchor",
+			home: "main",
+			state: z.object({}),
+		});
 		const kernel = await boot([
 			testPlugin("acme.board", {
 				manifest: {
+					requires: { "acme.sink/anchor": "optional" },
 					contributes: {
 						extensions: {
-							"kernel/telemetry-event": [{ id: "board-closed", name: "Board Closed" }],
-							"kernel/service": [
-								{ id: "sync", title: "Sync", kind: "daemon", startOn: "activation" },
+							"kernel/telemetry-event": [
+								{ id: "service-closed", name: "Service Closed" },
+								{ id: "board-closed", name: "Board Closed" },
 							],
+							"kernel/service": [{ id: "sync", title: "Sync", startOn: "activation" }],
 						},
 					},
 				},
@@ -192,48 +201,55 @@ describe("flushing telemetry sinks at quit", () => {
 							stop: async () => {
 								await sdk.domainObjects
 									.get(KernelTelemetry)
-									?.methods.track({ event: "board-closed" });
+									?.methods.track({ event: "service-closed" });
 								order.push("service stopped");
 							},
 						}),
+					stop: async () => {
+						await kernel
+							.sdkFor("acme.board")
+							.domainObjects.get(KernelTelemetry)
+							?.methods.track({ event: "board-closed" });
+						order.push("board stopped");
+					},
 				},
 			}),
-			sinkPlugin("acme.sink", {
-				deliver: (envelope) => void order.push(`delivered ${envelope.name}`),
-				flush: async () => void order.push("flushed"),
+			testPlugin("acme.sink", {
+				manifest: {
+					domainObjects: [{ id: "anchor", home: "main" }],
+					contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } },
+				},
+				definitions: { domainObjects: [SinkAnchor] },
+				entry: {
+					register: (sdk) =>
+						void sdk.extensions.implement(KernelTelemetrySink, "sink", {
+							deliver: (envelope) => void order.push(`delivered ${envelope.name}`),
+						}),
+					stop: async () => void order.push("sink flushed"),
+				},
 			}),
 		]);
 		await kernel.windowShown();
 
 		await kernel.stop();
 
-		expect(order).toEqual(["delivered Board Closed", "service stopped", "flushed"]);
+		expect(order).toEqual([
+			"delivered Service Closed",
+			"service stopped",
+			"delivered Board Closed",
+			"board stopped",
+			"sink flushed",
+		]);
 	});
 
-	it("still flushes the other sinks when one fails to flush", async () => {
-		const flushed = vi.fn(async () => {});
-		const error = vi.fn();
-		const kernel = createMainKernel({
-			registrations: [
-				sinkPlugin("acme.broken", {
-					deliver: () => {},
-					flush: () => Promise.reject(new Error("offline")),
-				}),
-				sinkPlugin("acme.plain", { deliver: () => {} }),
-				sinkPlugin("acme.sink", { deliver: () => {}, flush: flushed }),
-			],
-			host: createTestHost(),
-			logger: { debug() {}, info() {}, warn() {}, error },
-		});
-		consent(kernel, true);
-		await kernel.start();
+	it("does not call a bespoke flush method on a telemetry sink", async () => {
+		const legacyFlush = vi.fn(async () => {});
+		const kernel = await boot([
+			sinkPlugin("acme.sink", { deliver: () => {}, flush: legacyFlush } as TelemetrySink),
+		]);
 
 		await kernel.stop();
 
-		expect(flushed).toHaveBeenCalledOnce();
-		expect(error).toHaveBeenCalledWith(
-			expect.stringContaining("acme.broken/sink"),
-			expect.anything(),
-		);
+		expect(legacyFlush).not.toHaveBeenCalled();
 	});
 });

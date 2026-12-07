@@ -103,20 +103,19 @@ export interface ServiceContext {
 }
 
 export interface ServiceImplementation {
-	/** Daemons resolve once ready; tasks resolve when done. */
+	/** Resolves once the daemon is ready. */
 	start(context: ServiceContext): void | Promise<void>;
 	stop?(): void | Promise<void>;
 	health?(): boolean | Promise<boolean>;
 }
 
-/** Supervised long-running (daemon) or one-off background (task) work. */
+/** Supervised long-running daemon (child process). */
 export const KernelService = defineExtensionPoint({
 	id: "kernel/service",
 	kind: "additive",
-	description: "A supervised daemon or background task.",
+	description: "A supervised daemon.",
 	metadata: z.object({
 		title: z.string(),
-		kind: z.enum(["daemon", "task"]),
 		startOn: z.enum(["activation", "window-shown", "first-use"]).default("window-shown"),
 		restart: z
 			.object({

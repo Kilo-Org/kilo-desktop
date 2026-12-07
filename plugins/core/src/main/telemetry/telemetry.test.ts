@@ -14,7 +14,7 @@ import { createTestHost, testPlugin } from "@kilo-desktop/kernel/testing";
 
 import manifest from "../../../plugin.json";
 import { CORE_DEFINITIONS } from "../../contracts";
-import { activateTelemetry } from "./index";
+import { activateTelemetry, type TelemetryLifecycle } from "./index";
 import type { TelemetryProvider } from "./types";
 
 function fakeProvider() {
@@ -34,6 +34,7 @@ async function boot(
 ) {
 	const provider = options.provider ?? fakeProvider();
 	const createProvider = vi.fn(() => provider);
+	let telemetryLifecycle: TelemetryLifecycle | undefined;
 	const kernel = createMainKernel({
 		host: createTestHost({ version: "2.0.0" }),
 		registrations: [
@@ -47,7 +48,12 @@ async function boot(
 							current: () => options.primary ?? null,
 							subscribe: () => () => {},
 						});
-						activateTelemetry(sdk, { createProvider, appRunId: "run-1" });
+						telemetryLifecycle = activateTelemetry(sdk, { createProvider, appRunId: "run-1" });
+					},
+					async stop() {
+						const current = telemetryLifecycle;
+						telemetryLifecycle = undefined;
+						await current?.stop();
 					},
 				}),
 			},

@@ -31,7 +31,6 @@ import { Tabs, TabsContent } from "@kilo-desktop/ui/components/tabs";
 
 import { DEVELOPER_PLUGIN_ID } from "../../contracts";
 import {
-	serviceKindLabel,
 	summarizeKernel,
 	summarizePlugin,
 	summarizeService,
@@ -51,7 +50,7 @@ import { NavigationProvider, TrailScope } from "./inspector/navigation";
 import { Details, ExpandableRow, Panel, ROW_COLUMNS, StatusBadge, SwitchSpacer } from "./parts";
 
 const PLUGIN_COLUMNS = ROW_COLUMNS;
-const SERVICE_COLUMNS = ROW_COLUMNS;
+const SERVICE_COLUMNS = "grid-cols-[minmax(0,min(16rem,45%))_minmax(0,1fr)]";
 
 const PLATFORM_NAMES = { mac: "macOS", windows: "Windows", linux: "Linux" } as const;
 
@@ -199,7 +198,7 @@ function ServiceRow({
 		<ExpandableRow
 			name={service.title}
 			testId={`diagnostics-service-${serviceKey}`}
-			columns={[service.title, <code>{service.pluginId}</code>, serviceKindLabel(service.kind)]}
+			columns={[service.title, <code>{service.pluginId}</code>]}
 			columnsClassName={SERVICE_COLUMNS}
 			status={<StatusBadge status={service.status} />}
 			actions={

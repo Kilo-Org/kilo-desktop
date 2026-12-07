@@ -765,7 +765,7 @@ describe("ModelDownloadManager", () => {
 			expect(addModel).toHaveBeenCalledOnce();
 		});
 
-		it("resumes mid-file via Range and If-Match after a dropped stream and verifies full-file SHA-256", async () => {
+		it("resumes mid-file via Range without sending If-Match and ignores ETag changes across CDN edges", async () => {
 			const bytes = Buffer.from("GGUF-model-data");
 			const seenHeaders: Record<string, string>[] = [];
 			const retryDelay = vi.fn(async () => undefined);
@@ -775,13 +775,13 @@ describe("ModelDownloadManager", () => {
 				if (seenHeaders.length === 1) {
 					return new Response(bytes.subarray(0, 5), {
 						status: 200,
-						headers: { etag: '"v1"', "content-length": String(bytes.byteLength) },
+						headers: { etag: '"edge-1"', "content-length": String(bytes.byteLength) },
 					});
 				}
 				return new Response(bytes.subarray(5), {
 					status: 206,
 					headers: {
-						etag: '"v1"',
+						etag: '"edge-2"',
 						"content-range": `bytes 5-${bytes.byteLength - 1}/${bytes.byteLength}`,
 					},
 				});
@@ -793,7 +793,7 @@ describe("ModelDownloadManager", () => {
 
 			expect(seenHeaders).toEqual([
 				{ "accept-encoding": "identity" },
-				{ "accept-encoding": "identity", range: "bytes=5-", "if-match": '"v1"' },
+				{ "accept-encoding": "identity", range: "bytes=5-" },
 			]);
 			const destination = path.join(
 				modelsDir,
@@ -801,6 +801,49 @@ describe("ModelDownloadManager", () => {
 			);
 			expect(await readFile(destination)).toEqual(bytes);
 			expect(await readdir(modelsDir)).toEqual([path.basename(destination)]);
+			expect(addModel).toHaveBeenCalledOnce();
+		});
+
+		it("accepts 206 sub-range windows and continues immediately without backoff", async () => {
+			const bytes = Buffer.from("GGUF-model-data");
+			const seenRanges: Array<string | null> = [];
+			const retryDelay = vi.fn(async () => undefined);
+			const fetch = vi
+				.fn()
+				.mockImplementationOnce(async (_url: string | URL | Request, init?: RequestInit) => {
+					seenRanges.push(new Headers(init?.headers).get("range"));
+					return new Response(bytes.subarray(0, 5), {
+						status: 200,
+						headers: { "content-length": String(bytes.byteLength) },
+					});
+				})
+				.mockImplementationOnce(async (_url: string | URL | Request, init?: RequestInit) => {
+					seenRanges.push(new Headers(init?.headers).get("range"));
+					return new Response(bytes.subarray(5, 10), {
+						status: 206,
+						headers: { "content-range": `bytes 5-9/${bytes.byteLength}` },
+					});
+				})
+				.mockImplementationOnce(async (_url: string | URL | Request, init?: RequestInit) => {
+					seenRanges.push(new Headers(init?.headers).get("range"));
+					return new Response(bytes.subarray(10), {
+						status: 206,
+						headers: { "content-range": `bytes 10-${bytes.byteLength - 1}/*` },
+					});
+				});
+
+			const { manager, modelsDir, addModel } = await setup({ fetch, retryDelay });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "completed");
+
+			expect(seenRanges).toEqual([null, "bytes=5-", "bytes=10-"]);
+			// Only the initial premature EOF triggered backoff; the valid 206 sub-range continued immediately
+			expect(retryDelay).toHaveBeenCalledTimes(1);
+			const destination = path.join(
+				modelsDir,
+				`Catalog-Model_Q4_K_M_${artifactIdentitySuffix(artifact())}.gguf`,
+			);
+			expect(await readFile(destination)).toEqual(bytes);
 			expect(addModel).toHaveBeenCalledOnce();
 		});
 
@@ -960,7 +1003,7 @@ describe("ModelDownloadManager", () => {
 			expect(addModel).not.toHaveBeenCalled();
 		});
 
-		it("fails with identityChanged and removes partial on 412 or unexpected Content-Range", async () => {
+		it("fails with identityChanged and removes partial on mismatched Content-Range total", async () => {
 			const bytes = Buffer.from("GGUF-model-data");
 			const retryDelay = vi.fn(async () => undefined);
 			const fetch = vi
@@ -968,10 +1011,15 @@ describe("ModelDownloadManager", () => {
 				.mockResolvedValueOnce(
 					new Response(bytes.subarray(0, 5), {
 						status: 200,
-						headers: { etag: '"v1"', "content-length": String(bytes.byteLength) },
+						headers: { "content-length": String(bytes.byteLength) },
 					}),
 				)
-				.mockResolvedValueOnce(new Response(null, { status: 412 }));
+				.mockResolvedValueOnce(
+					new Response(bytes.subarray(5), {
+						status: 206,
+						headers: { "content-range": `bytes 5-19/20` },
+					}),
+				);
 
 			const { manager, modelsDir, events, addModel } = await setup({ fetch, retryDelay });
 			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });

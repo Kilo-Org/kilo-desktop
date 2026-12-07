@@ -45,14 +45,13 @@ const HASH_CHUNK_BYTES = 1024 * 1024;
 const PARTIAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const PLACE_RENAME_RETRIES = 4;
 const PLACE_RENAME_RETRY_DELAY_MS = 250;
-const CONTENT_RANGE = /^bytes (?<start>\d+)-(?<end>\d+)\/(?<total>\d+)$/;
+const CONTENT_RANGE = /^bytes (?<start>\d+)-(?<end>\d+)\/(?<total>\d+|\*)$/;
 
 interface PartialSidecar {
 	readonly modelId: string;
 	readonly quantizationId: string;
 	readonly totalBytes: number;
 	readonly sha256: string;
-	readonly etag?: string;
 }
 
 type ModelDownloadErrorCode =
@@ -111,25 +110,17 @@ function hostForLog(url: string): string {
 	}
 }
 
-function strongEtag(etag: string | null | undefined): string | undefined {
-	return etag && !/^\s*W\//i.test(etag) ? etag : undefined;
-}
-
-function etagsMatch(a: string | null | undefined, b: string | null | undefined): boolean {
-	if (!a || !b) return true;
-	const normalize = (value: string) => value.trim().replace(/^W\//i, "").replace(/^"|"$/g, "");
-	return normalize(a) === normalize(b);
-}
-
 function parseContentRange(
 	value: string | null | undefined,
-): { readonly start: number; readonly end: number; readonly total: number } | undefined {
+):
+	| { readonly start: number; readonly end: number; readonly total: number | undefined }
+	| undefined {
 	const match = value ? CONTENT_RANGE.exec(value.trim()) : null;
 	if (!match?.groups) return undefined;
 	return {
 		start: Number(match.groups.start),
 		end: Number(match.groups.end),
-		total: Number(match.groups.total),
+		total: match.groups.total === "*" ? undefined : Number(match.groups.total),
 	};
 }
 
@@ -166,7 +157,6 @@ async function readSidecar(sidecarPath: string): Promise<PartialSidecar | undefi
 			quantizationId: record.quantizationId,
 			totalBytes: record.totalBytes,
 			sha256: record.sha256,
-			...(typeof record.etag === "string" ? { etag: record.etag } : {}),
 		};
 	} catch {
 		return undefined;
@@ -489,8 +479,8 @@ function isCancelableDownloadStatus(status: ModelDownload["status"]): boolean {
  * Owns catalog download jobs for one local-inference plugin lifetime. Jobs are
  * keyed by catalog model and quantization so identical starts share work while
  * distinct artifacts stream concurrently. Each file streams to `<dest>.part`
- * paired with a `.part.json` identity sidecar, resuming via `Range`/`If-Match`
- * across connect/idle timeouts, transient HTTP/network failures (progress-reset
+ * paired with a `.part.json` identity sidecar, resuming via `Range` across
+ * connect/idle timeouts, transient HTTP/network failures (progress-reset
  * exponential backoff), signed-URL renewals (`401`/`403`), and app restarts;
  * explicit user cancellation and integrity/identity mismatches discard partials.
  * The manager alone writes the models directory, verifies full-file SHA-256 and
@@ -716,7 +706,6 @@ export class ModelDownloadManager {
 		signal.throwIfAborted();
 
 		let offset = 0;
-		let etag: string | undefined;
 		const [existingSidecar, partialStat] = await Promise.all([
 			readSidecar(sidecarPath),
 			statOrUndefined(partialPath),
@@ -731,7 +720,6 @@ export class ModelDownloadManager {
 			existingSidecar.sha256 === file.sha256
 		) {
 			offset = partialStat.size;
-			etag = existingSidecar.etag;
 			if (offset > 0) onProgress(offset);
 		} else {
 			await Promise.all([
@@ -762,8 +750,6 @@ export class ModelDownloadManager {
 				const headers: Record<string, string> = { "Accept-Encoding": "identity" };
 				if (offset > 0) {
 					headers.Range = `bytes=${offset}-`;
-					const matchTag = strongEtag(etag);
-					if (matchTag) headers["If-Match"] = matchTag;
 				}
 				const connectController = new AbortController();
 				const connectSignal = AbortSignal.any([signal, connectController.signal]);
@@ -823,15 +809,6 @@ export class ModelDownloadManager {
 					);
 				}
 
-				const responseEtag = response.headers.get("etag");
-				if (response.status === 412 || !etagsMatch(responseEtag, etag)) {
-					void response.body?.cancel().catch(() => undefined);
-					await resetPartial();
-					throw new DownloadError(
-						"identityChanged",
-						"The model was updated on the server. Try again to download the latest files.",
-					);
-				}
 				if (response.status === 416) {
 					void response.body?.cancel().catch(() => undefined);
 					if (offset === 0 || rangeResets >= 1) {
@@ -846,15 +823,21 @@ export class ModelDownloadManager {
 				}
 
 				let writeFrom: number;
+				let expectedEnd = file.sizeBytes;
 				if (response.status === 206 && offset > 0) {
-					const range = parseContentRange(response.headers.get("content-range"));
+					const contentRange = response.headers.get("content-range");
+					const range = parseContentRange(contentRange);
 					if (
 						!range ||
 						range.start !== offset ||
-						range.end !== file.sizeBytes - 1 ||
-						range.total !== file.sizeBytes
+						range.end < offset ||
+						range.end >= file.sizeBytes ||
+						(range.total !== undefined && range.total !== file.sizeBytes)
 					) {
 						void response.body?.cancel().catch(() => undefined);
+						this.#options.logger.warn(
+							`Model download from ${hostForLog(downloadUrl)} returned unexpected Content-Range (${contentRange ?? "none"}) at offset ${offset} of ${file.sizeBytes}`,
+						);
 						await resetPartial();
 						throw new DownloadError(
 							"identityChanged",
@@ -862,30 +845,26 @@ export class ModelDownloadManager {
 						);
 					}
 					writeFrom = offset;
+					expectedEnd = range.end + 1;
 				} else if (response.status === 200) {
 					const contentLength = response.headers.get("content-length");
 					if (contentLength !== null && Number(contentLength) !== file.sizeBytes) {
 						void response.body?.cancel().catch(() => undefined);
+						this.#options.logger.warn(
+							`Model download from ${hostForLog(downloadUrl)} returned unexpected Content-Length (${contentLength}) for expected size ${file.sizeBytes}`,
+						);
 						await resetPartial();
 						throw new DownloadError(
 							"identityChanged",
 							"The model was updated on the server. Try again to download the latest files.",
 						);
 					}
-					const freshEtag = strongEtag(responseEtag);
-					if (freshEtag && freshEtag !== etag) {
-						etag = freshEtag;
-						await writeSidecar(sidecarPath, {
-							modelId: artifact.modelId,
-							quantizationId: artifact.quantizationId,
-							totalBytes: file.sizeBytes,
-							sha256: file.sha256,
-							etag,
-						});
-					}
 					writeFrom = 0;
 				} else {
 					void response.body?.cancel().catch(() => undefined);
+					this.#options.logger.warn(
+						`Model download from ${hostForLog(downloadUrl)} returned unexpected HTTP ${response.status} at offset ${offset}`,
+					);
 					throw new DownloadError("network", "The model file could not be downloaded.");
 				}
 
@@ -895,17 +874,10 @@ export class ModelDownloadManager {
 
 				let writtenBytes = writeFrom;
 				const source = Readable.from(
-					trackDownload(
-						response.body,
-						signal,
-						writeFrom,
-						file.sizeBytes,
-						idleTimeoutMs,
-						(written) => {
-							writtenBytes = written;
-							onProgress(written);
-						},
-					),
+					trackDownload(response.body, signal, writeFrom, expectedEnd, idleTimeoutMs, (written) => {
+						writtenBytes = written;
+						onProgress(written);
+					}),
 				);
 				await pipeline(
 					source,
@@ -915,6 +887,11 @@ export class ModelDownloadManager {
 					},
 				);
 				offset = writtenBytes;
+				if (offset === expectedEnd && offset < file.sizeBytes) {
+					maxOffset = Math.max(maxOffset, offset);
+					transientFailures = 0;
+					continue;
+				}
 				if (offset < file.sizeBytes) {
 					throw new DownloadError(
 						"network",

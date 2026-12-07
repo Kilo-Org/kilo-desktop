@@ -1254,5 +1254,68 @@ describe("ModelDownloadManager", () => {
 			expect(await readdir(modelsDir)).toEqual([]);
 			expect(addModel).not.toHaveBeenCalled();
 		});
+
+		it("resets retry progress tracking after a 416 restart from zero", async () => {
+			const bytes = Buffer.from("GGUF-model-data");
+			const delays: number[] = [];
+			const retryDelay = vi.fn(async (ms: number) => {
+				delays.push(ms);
+			});
+			let call = 0;
+			let cursor = 0;
+			const fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+				call += 1;
+				if (call === 1) {
+					return new Response(bytes.subarray(0, 10), {
+						status: 200,
+						headers: { "content-length": String(bytes.byteLength) },
+					});
+				}
+				if (call === 2) {
+					return new Response(null, { status: 416 });
+				}
+				const range = new Headers(init?.headers).get("range");
+				if (!range) {
+					cursor = 1;
+					return new Response(bytes.subarray(0, 1), {
+						status: 200,
+						headers: { "content-length": String(bytes.byteLength) },
+					});
+				}
+				const start = Number(range.slice("bytes=".length, -1));
+				const next = Math.min(bytes.byteLength, start + 1);
+				cursor = next;
+				return new Response(bytes.subarray(start, next), {
+					status: 206,
+					headers: {
+						"content-range": `bytes ${start}-${bytes.byteLength - 1}/${bytes.byteLength}`,
+					},
+				});
+			});
+
+			const { manager, addModel } = await setup({ fetch, retryDelay });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "completed");
+
+			expect(cursor).toBe(bytes.byteLength);
+			expect(delays.every((ms) => ms === 1000)).toBe(true);
+			expect(addModel).toHaveBeenCalledOnce();
+		});
+
+		it("removes the promoted model file when cancelled during file placement", async () => {
+			const identity = { modelId: "catalog-model", quantizationId: "catalog-model-q4" };
+			const { manager, modelsDir, addModel } = await setup({
+				rename: async (from: string, to: string) => {
+					await rename(from, to);
+					manager.cancel(identity);
+				},
+			});
+
+			await manager.start(identity);
+			await waitForStatus(manager, "cancelled");
+
+			expect(await readdir(modelsDir)).toEqual([]);
+			expect(addModel).not.toHaveBeenCalled();
+		});
 	});
 });

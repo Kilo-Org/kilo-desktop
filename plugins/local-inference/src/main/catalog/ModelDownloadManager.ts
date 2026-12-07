@@ -808,6 +808,7 @@ export class ModelDownloadManager {
 					rangeResets += 1;
 					await rm(partialPath, { force: true });
 					offset = 0;
+					maxOffset = 0;
 					continue;
 				}
 
@@ -928,8 +929,8 @@ export class ModelDownloadManager {
 		}
 		signal.throwIfAborted();
 		await this.#place(partialPath, file.destination, signal);
+		if (!record.cleanupRecursive) record.cleanupPath = file.destination;
 		await rm(sidecarPath, { force: true });
-		if (!record.cleanupRecursive) record.cleanupPath = undefined;
 	}
 
 	async #place(partialPath: string, destination: string, signal: AbortSignal): Promise<void> {

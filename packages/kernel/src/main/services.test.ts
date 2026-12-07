@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { KernelApp, KernelService, KernelServices, type ServiceImplementation } from "../builtins";
+import {
+	KernelApp,
+	KernelService,
+	KernelServices,
+	SERVICE_STATUSES,
+	type ServiceImplementation,
+} from "../builtins";
+import { KernelError } from "../errors";
 import type { PluginSdk } from "../sdk";
 import { testPlugin } from "../test-fixtures";
 import { createMainKernel } from "./main-kernel";
@@ -25,7 +32,7 @@ function servicePlugin(
 			...extra.manifest,
 		},
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(KernelService, "svc", implementation);
 				extra.activate?.(sdk);
 			},
@@ -52,7 +59,7 @@ describe("service supervision — starting", () => {
 		});
 		const kernel = createMainKernel({
 			host: host(),
-			registrations: [servicePlugin("acme.svc", { title: "Server", kind: "daemon" }, { start })],
+			registrations: [servicePlugin("acme.svc", { title: "Server" }, { start })],
 		});
 
 		await kernel.start();
@@ -87,11 +94,7 @@ describe("service supervision — starting", () => {
 		const kernel = createMainKernel({
 			host: host(),
 			registrations: [
-				servicePlugin(
-					"acme.svc",
-					{ title: "Early", kind: "daemon", startOn: "activation" },
-					{ start },
-				),
+				servicePlugin("acme.svc", { title: "Early", startOn: "activation" }, { start }),
 			],
 		});
 
@@ -106,11 +109,7 @@ describe("service supervision — starting", () => {
 		const kernel = createMainKernel({
 			host: host(),
 			registrations: [
-				servicePlugin(
-					"acme.svc",
-					{ title: "Early", kind: "daemon", startOn: "activation" },
-					{ start },
-				),
+				servicePlugin("acme.svc", { title: "Early", startOn: "activation" }, { start }),
 			],
 		});
 
@@ -132,11 +131,7 @@ describe("service supervision — starting", () => {
 		const kernel = createMainKernel({
 			host: host(),
 			registrations: [
-				servicePlugin(
-					"acme.svc",
-					{ title: "Lazy", kind: "daemon", startOn: "first-use" },
-					{ start },
-				),
+				servicePlugin("acme.svc", { title: "Lazy", startOn: "first-use" }, { start }),
 			],
 		});
 		await kernel.start({
@@ -157,7 +152,7 @@ describe("service supervision — starting", () => {
 		const start = vi.fn();
 		const kernel = createMainKernel({
 			host: host(),
-			registrations: [servicePlugin("acme.svc", { title: "Router", kind: "daemon" }, { start })],
+			registrations: [servicePlugin("acme.svc", { title: "Router" }, { start })],
 		});
 		await kernel.start();
 
@@ -170,24 +165,26 @@ describe("service supervision — starting", () => {
 		expect(start).toHaveBeenCalledOnce();
 	});
 
-	it("starts first-use services only when asked, and marks tasks completed", async () => {
+	it("starts first-use services only when asked and marks them ready without a kind field", async () => {
 		const start = vi.fn();
 		const kernel = createMainKernel({
 			host: host(),
 			registrations: [
-				servicePlugin("acme.svc", { title: "Lazy", kind: "task", startOn: "first-use" }, { start }),
+				servicePlugin("acme.svc", { title: "Lazy", startOn: "first-use" }, { start }),
 			],
 		});
 		await kernel.start();
 		await kernel.windowShown();
 		expect(start).not.toHaveBeenCalled();
+		expect(SERVICE_STATUSES).not.toContain("completed");
 
 		await kernel.kernelSdk.domainObjects
 			.get(KernelServices)!
 			.methods.ensureStarted({ key: "acme.svc/svc" });
 
 		expect(start).toHaveBeenCalledOnce();
-		expect(statusOf(kernel, "acme.svc/svc")?.status).toBe("completed");
+		expect(statusOf(kernel, "acme.svc/svc")?.status).toBe("ready");
+		expect(statusOf(kernel, "acme.svc/svc")).not.toHaveProperty("kind");
 	});
 
 	it("starts and stops a service as its when condition changes", async () => {
@@ -199,7 +196,7 @@ describe("service supervision — starting", () => {
 			registrations: [
 				servicePlugin(
 					"acme.svc",
-					{ title: "Gated", kind: "daemon", when: { all: ["acme.svc/enabled"] } },
+					{ title: "Gated", when: { all: ["acme.svc/enabled"] } },
 					{ start, stop },
 					{
 						manifest: { contextKeys: [{ id: "enabled" }] },
@@ -232,7 +229,7 @@ describe("service supervision — starting", () => {
 			registrations: [
 				servicePlugin(
 					"acme.svc",
-					{ title: "Gated", kind: "daemon", when: { all: ["acme.svc/enabled"] } },
+					{ title: "Gated", when: { all: ["acme.svc/enabled"] } },
 					{ start, stop },
 					{
 						manifest: { contextKeys: [{ id: "enabled" }] },
@@ -268,21 +265,16 @@ describe("service supervision — plugins behind a manifest `when`", () => {
 				testPlugin("acme.flags", {
 					manifest: { contextKeys: [{ id: "flag:*", scope: "global" }] },
 					entry: {
-						activate: (sdk) => {
+						register: (sdk) => {
 							flags = sdk;
 							sdk.context.set("flag:beta", true);
 						},
 					},
 				}),
-				servicePlugin(
-					"acme.beta",
-					{ title: "Beta", kind: "daemon", startOn: "activation" },
-					implementation,
-					{
-						manifest: { when: { all: ["acme.flags/flag:beta"] } },
-						activate: (sdk) => sdk.onDispose(onDeactivate),
-					},
-				),
+				servicePlugin("acme.beta", { title: "Beta", startOn: "activation" }, implementation, {
+					manifest: { when: { all: ["acme.flags/flag:beta"] } },
+					activate: (sdk) => sdk.onDispose(onDeactivate),
+				}),
 			],
 		});
 		return { kernel, setFlag: (on: boolean) => flags!.context.set("flag:beta", on) };
@@ -337,7 +329,6 @@ describe("service supervision — failures", () => {
 					"acme.svc",
 					{
 						title: "Flaky",
-						kind: "daemon",
 						restart: {
 							policy: "on-failure",
 							maxRetries: 2,
@@ -375,7 +366,6 @@ describe("service supervision — failures", () => {
 					"acme.svc",
 					{
 						title: "Flaky",
-						kind: "daemon",
 						restart: { policy: "on-failure", maxRetries: 1, initialDelayMs: 100, maxDelayMs: 100 },
 					},
 					{ start },
@@ -401,6 +391,38 @@ describe("service supervision — failures", () => {
 		expect(statusOf(kernel, "acme.svc/svc")).not.toHaveProperty("error");
 	});
 
+	it("keeps a failure's local detail on the record, apart from its message, until the next start", async () => {
+		let healthy = false;
+		const start = vi.fn(async () => {
+			if (!healthy) {
+				throw new KernelError("BUSINESS", "Server exited before becoming ready (code 1).", {
+					detail: "Configuration is invalid\n↳ Unrecognized key: reasoning_display",
+				});
+			}
+		});
+		const kernel = createMainKernel({
+			host: host(),
+			registrations: [
+				servicePlugin("acme.svc", { title: "Server", restart: { policy: "never" } }, { start }),
+			],
+		});
+		await kernel.start();
+		await kernel.windowShown();
+
+		expect(statusOf(kernel, "acme.svc/svc")).toMatchObject({
+			status: "failed",
+			error: "Server exited before becoming ready (code 1).",
+			detail: "Configuration is invalid\n↳ Unrecognized key: reasoning_display",
+		});
+
+		healthy = true;
+		await kernel.kernelSdk.domainObjects
+			.get(KernelServices)!
+			.methods.restart({ key: "acme.svc/svc" });
+		expect(statusOf(kernel, "acme.svc/svc")).toMatchObject({ status: "ready" });
+		expect(statusOf(kernel, "acme.svc/svc")).not.toHaveProperty("detail");
+	});
+
 	it("restarts a daemon that reports a crash after becoming ready", async () => {
 		vi.useFakeTimers();
 		let fail: ((error: unknown) => void) | undefined;
@@ -410,11 +432,7 @@ describe("service supervision — failures", () => {
 		const kernel = createMainKernel({
 			host: host(),
 			registrations: [
-				servicePlugin(
-					"acme.svc",
-					{ title: "Daemon", kind: "daemon", restart: { initialDelayMs: 50 } },
-					{ start },
-				),
+				servicePlugin("acme.svc", { title: "Daemon", restart: { initialDelayMs: 50 } }, { start }),
 			],
 		});
 		await kernel.start();
@@ -440,8 +458,8 @@ describe("service supervision — stopping", () => {
 		const kernel = createMainKernel({
 			host: host(),
 			registrations: [
-				servicePlugin("acme.first", { title: "First", kind: "daemon" }, service("first")),
-				servicePlugin("acme.second", { title: "Second", kind: "daemon" }, service("second"), {
+				servicePlugin("acme.first", { title: "First" }, service("first")),
+				servicePlugin("acme.second", { title: "Second" }, service("second"), {
 					activate: (sdk) => sdk.onDispose(() => void order.push("deactivate second")),
 				}),
 			],
@@ -462,7 +480,7 @@ describe("service supervision — stopping", () => {
 			registrations: [
 				servicePlugin(
 					"acme.svc",
-					{ title: "Stubborn", kind: "daemon", stopTimeoutMs: 100 },
+					{ title: "Stubborn", stopTimeoutMs: 100 },
 					{ start: () => {}, stop: () => new Promise(() => {}) },
 				),
 			],
@@ -474,6 +492,35 @@ describe("service supervision — stopping", () => {
 		await vi.advanceTimersByTimeAsync(100);
 
 		await expect(stopping).resolves.toBeUndefined();
+		expect(statusOf(kernel, "acme.svc/svc")?.status).toBe("stopped");
+	});
+
+	it("still stops a service without a stop() hook after it has been restarted once", async () => {
+		const signals: AbortSignal[] = [];
+		const kernel = createMainKernel({
+			host: host(),
+			registrations: [
+				servicePlugin(
+					"acme.svc",
+					{ title: "Signal-only" },
+					{ start: ({ signal }) => void signals.push(signal) },
+				),
+			],
+		});
+		await kernel.start();
+		await kernel.windowShown();
+		expect(signals).toHaveLength(1);
+
+		await kernel.kernelSdk.domainObjects
+			.get(KernelServices)!
+			.methods.restart({ key: "acme.svc/svc" });
+		expect(signals).toHaveLength(2);
+		expect(signals[0]!.aborted).toBe(true);
+		expect(signals[1]!.aborted).toBe(false);
+
+		await kernel.stop();
+
+		expect(signals[1]!.aborted).toBe(true);
 		expect(statusOf(kernel, "acme.svc/svc")?.status).toBe("stopped");
 	});
 });

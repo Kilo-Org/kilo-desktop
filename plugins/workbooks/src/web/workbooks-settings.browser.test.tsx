@@ -31,7 +31,7 @@ const exampleTemplates: GuestPlugin = {
 		},
 	},
 	main: definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			sdk.extensions.implement(WorkbookTemplatePoint, "research", {
 				read: () => ({
 					id: "research",
@@ -89,7 +89,7 @@ async function renderSettings(options: SettingsOptions = {}) {
 /** Records the URLs the window asks the OS to open. */
 function captureOpened(host: PluginHost): string[] {
 	const opened: string[] = [];
-	host.main.kernelSdk.domainObjects.provide(KernelOs, {
+	host.main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 		initialState: {},
 		methods: {
 			openExternal: ({ url }) => {
@@ -100,7 +100,7 @@ function captureOpened(host: PluginHost): string[] {
 			showLogs: () => ({ revealed: false }),
 			logFilePath: () => "",
 		},
-	});
+	}));
 	return opened;
 }
 

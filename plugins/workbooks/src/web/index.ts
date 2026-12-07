@@ -21,7 +21,7 @@ import { WorkbooksSettings } from "./WorkbooksSettings";
  * `workbooks` flag.
  */
 export const workbooksWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		sdk.extensions.implement(
 			NewWorkSessionSettingPoint,
 			"workbook",

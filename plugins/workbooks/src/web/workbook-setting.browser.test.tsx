@@ -37,7 +37,7 @@ function manyTemplates(names: readonly string[]) {
 			},
 		},
 		main: definePlugin({
-			activate(sdk) {
+			register(sdk) {
 				for (const name of names) {
 					sdk.extensions.implement(WorkbookTemplatePoint, id(name), {
 						read: () => ({

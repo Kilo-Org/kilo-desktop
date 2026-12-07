@@ -1,4 +1,9 @@
-import { KernelError, mainHost, type PluginSdk } from "@kilo-desktop/kernel";
+import {
+	type DomainObjectProvider,
+	KernelError,
+	mainHost,
+	type PluginSdk,
+} from "@kilo-desktop/kernel";
 import { WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { SessionWorkbooks, Workbooks } from "../contracts";
@@ -33,20 +38,33 @@ export function provideSessionWorkbooks(sdk: PluginSdk, deps: SessionWorkbooksDe
 			deps.currentId(workbook) ?? workbook,
 		]),
 	);
-	const sessions = sdk.domainObjects.provide(SessionWorkbooks, {
-		initialState: { bySession: upgraded },
-		methods: {
-			setActive: ({ workSessionId, workbookId }) => {
-				if (workbookId && !sdk.domainObjects.get(Workbooks)?.lookup(workbookId)) {
-					throw new KernelError("NOT_FOUND", `No workbook "${workbookId}".`);
-				}
-				const next = { ...sessions.state.bySession };
-				if (workbookId) next[workSessionId] = workbookId;
-				else delete next[workSessionId];
-				save(next);
-				if (workbookId) deps.recordUse(workbookId, workspaceOfSession(workSessionId));
+	let sessions: DomainObjectProvider<typeof SessionWorkbooks>;
+	sdk.domainObjects.provide(SessionWorkbooks, (ctx) => {
+		sessions = ctx;
+		return {
+			initialState: { bySession: upgraded },
+			methods: {
+				setActive: ({ workSessionId, workbookId }) => {
+					if (workbookId && !ctx.domainObjects.get(Workbooks)?.lookup(workbookId)) {
+						throw new KernelError("NOT_FOUND", `No workbook "${workbookId}".`);
+					}
+					const next = { ...sessions.state.bySession };
+					if (workbookId) next[workSessionId] = workbookId;
+					else delete next[workSessionId];
+					save(next);
+					if (workbookId) deps.recordUse(workbookId, workspaceOfSession(workSessionId));
+				},
 			},
-		},
+			start: () => {
+				ctx.domainObjects
+					.get(WorkSessions)
+					?.on("deleted", ({ workSession }) => keep((session) => session !== workSession.id));
+				ctx.domainObjects.get(Workbooks)?.subscribe((state) => {
+					const ids = new Set(state.workbooks.map((workbook) => workbook.id));
+					keep((_, workbook) => ids.has(workbook));
+				});
+			},
+		};
 	});
 
 	function save(next: Record<string, string>) {
@@ -70,12 +88,4 @@ export function provideSessionWorkbooks(sdk: PluginSdk, deps: SessionWorkbooksDe
 				.workSessions.find((session) => session.id === workSessionId)?.workspaceId ?? null
 		);
 	}
-
-	const workSessions = sdk.domainObjects.get(WorkSessions);
-	workSessions?.on("deleted", ({ workSession }) => keep((session) => session !== workSession.id));
-	const workbooks = sdk.domainObjects.get(Workbooks);
-	workbooks?.subscribe((state) => {
-		const ids = new Set(state.workbooks.map((workbook) => workbook.id));
-		keep((_, workbook) => ids.has(workbook));
-	});
 }

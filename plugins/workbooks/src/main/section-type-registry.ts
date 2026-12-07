@@ -65,10 +65,10 @@ export function provideSectionTypes(sdk: PluginSdk): SectionTypeRegistry {
 	let types = new Map<string, SectionTypeDefinition>();
 	const listeners = new Set<() => void>();
 	const warned = new Set<string>();
-	const object = sdk.domainObjects.provide(SectionTypes, {
+	const object = sdk.domainObjects.provide(SectionTypes, () => ({
 		initialState: { types: [], issues: [] },
 		methods: {},
-	});
+	}));
 
 	const reread = () => {
 		const next = new Map<string, SectionTypeDefinition>();

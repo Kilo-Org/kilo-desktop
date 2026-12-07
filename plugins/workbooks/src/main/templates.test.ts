@@ -40,7 +40,7 @@ function templatePlugin(templates: Record<string, () => unknown>) {
 			},
 		},
 		main: definePlugin({
-			activate(sdk) {
+			register(sdk) {
 				for (const [id, read] of Object.entries(templates)) {
 					sdk.extensions.implement(WorkbookTemplatePoint, id, { read });
 				}

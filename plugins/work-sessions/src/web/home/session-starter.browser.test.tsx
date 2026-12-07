@@ -76,7 +76,7 @@ const starterPlugin = {
 		},
 	}),
 	web: {
-		activate(sdk: PluginSdk) {
+		register(sdk: PluginSdk) {
 			sdk.extensions.implement(WorkSessionStarter, "composer", TestStarter);
 		},
 	},
@@ -115,7 +115,7 @@ const kindsPlugin = {
 		},
 	}),
 	web: {
-		activate(sdk: PluginSdk) {
+		register(sdk: PluginSdk) {
 			sdk.extensions.implement(KernelCommand, "open-terminal", () =>
 				sdk.domainObjects
 					.get(WorkSessionsWindow)
@@ -144,7 +144,7 @@ const settingPlugin = {
 		contributes: { extensions: { "kilo.work-sessions/new-work-session-setting": [{ id: "s" }] } },
 	}),
 	web: {
-		activate(sdk: PluginSdk) {
+		register(sdk: PluginSdk) {
 			sdk.extensions.implement(NewWorkSessionSettingPoint, "s", {
 				component: TestSetting,
 				apply: (session) => {

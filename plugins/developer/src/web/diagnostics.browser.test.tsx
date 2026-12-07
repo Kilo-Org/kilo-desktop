@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
-import { KernelFlags, KernelOs, KernelService } from "@kilo-desktop/kernel";
+import { KernelError, KernelFlags, KernelOs, KernelService } from "@kilo-desktop/kernel";
 import { SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
 import { renderShell } from "@kilo-desktop/plugin-shell/testing";
 
@@ -283,7 +283,7 @@ describe("diagnostics settings — services and logs", () => {
 		const showLogs = vi.fn(() => ({ revealed: true }));
 		const { main } = await openDiagnostics();
 		main.sdkFor("acme.server").extensions.implement(KernelService, "daemon", service);
-		main.kernelSdk.domainObjects.provide(KernelOs, {
+		main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 			initialState: {},
 			methods: {
 				openExternal: () => true,
@@ -291,7 +291,7 @@ describe("diagnostics settings — services and logs", () => {
 				showLogs,
 				logFilePath: () => "/logs/main.log",
 			},
-		});
+		}));
 		await page.getByTestId("diagnostics-tab-services").click();
 		const row = page.getByTestId("diagnostics-service-acme.server/daemon");
 		await expect.element(row.getByText("Agent server")).toBeVisible();
@@ -318,7 +318,6 @@ describe("diagnostics settings — services and logs", () => {
 
 		const details = page.getByTestId("diagnostics-service-details-acme.server/daemon");
 		await expect.element(details.getByText("acme.server", { exact: true })).toBeVisible();
-		await expect.element(details.getByText("Daemon")).toBeVisible();
 		await expect.element(details.getByText("When its plugin activates")).toBeVisible();
 		await expect.element(details.getByText("On failure, up to 3 times")).toBeVisible();
 		await expect.element(details.getByText("0", { exact: true })).toBeVisible();
@@ -327,8 +326,8 @@ describe("diagnostics settings — services and logs", () => {
 	it("lists services alphabetically by title", async () => {
 		const services = contributor("acme.jobs", {
 			"kernel/service": [
-				{ id: "zip", title: "Zip archives", kind: "task", startOn: "first-use" },
-				{ id: "build", title: "Build cache", kind: "task", startOn: "first-use" },
+				{ id: "zip", title: "Zip archives", startOn: "first-use" },
+				{ id: "build", title: "Build cache", startOn: "first-use" },
 			],
 		});
 		await openDiagnostics([services, agentServer()]);
@@ -343,34 +342,52 @@ describe("diagnostics settings — services and logs", () => {
 		]);
 	});
 
-	it("lines up each service's kind, plugin and restart button in columns", async () => {
+	it("lines up each service's plugin and restart button in columns", async () => {
 		await openDiagnostics();
 		await page.getByTestId("diagnostics-tab-services").click();
 		const daemon = page.getByTestId("diagnostics-service-acme.server/daemon");
-		const task = page.getByTestId("diagnostics-service-acme.server/index");
-		await expect.element(daemon.getByText("Daemon", { exact: true })).toBeVisible();
-		await expect.element(task.getByText("Task", { exact: true })).toBeVisible();
+		const index = page.getByTestId("diagnostics-service-acme.server/index");
+		await expect.element(daemon.getByText("acme.server", { exact: true })).toBeVisible();
+		await expect.element(index.getByText("acme.server", { exact: true })).toBeVisible();
 
 		const left = (locator: { element(): Element }) =>
 			locator.element().getBoundingClientRect().left;
-		expect(left(daemon.getByText("Daemon"))).toBe(left(task.getByText("Task")));
-		expect(left(daemon.getByText("acme.server"))).toBe(left(task.getByText("acme.server")));
+		expect(left(daemon.getByText("acme.server"))).toBe(left(index.getByText("acme.server")));
 		// The status badges differ in width; the restart buttons must not shift with them.
 		expect(left(daemon.getByRole("button", { name: "Restart" }))).toBe(
-			left(task.getByRole("button", { name: "Restart" })),
+			left(index.getByRole("button", { name: "Restart" })),
 		);
 	});
 
-	it("describes a task that is never restarted", async () => {
+	it("describes a service that is never restarted", async () => {
 		await openDiagnostics();
 		await page.getByTestId("diagnostics-tab-services").click();
 
 		await page.getByRole("button", { name: "Show details for Index files" }).click();
 
 		const details = page.getByTestId("diagnostics-service-details-acme.server/index");
-		await expect.element(details.getByText("Task")).toBeVisible();
 		await expect.element(details.getByText("On first use")).toBeVisible();
 		await expect.element(details.getByText("Never restarted")).toBeVisible();
+	});
+
+	it("shows a failed service's local detail next to its error", async () => {
+		const { main } = await openDiagnostics();
+		main.sdkFor("acme.server").extensions.implement(KernelService, "daemon", {
+			start: async () => {
+				throw new KernelError("BUSINESS", "Server exited before becoming ready (code 1).", {
+					detail: "Configuration is invalid\n↳ Unrecognized key: reasoning_display",
+				});
+			},
+		});
+		await page.getByTestId("diagnostics-tab-services").click();
+
+		await page.getByRole("button", { name: "Show details for Agent server" }).click();
+
+		const details = page.getByTestId("diagnostics-service-details-acme.server/daemon");
+		await expect
+			.element(details.getByText("Server exited before becoming ready (code 1)."))
+			.toBeVisible();
+		await expect.element(details.getByText(/Unrecognized key: reasoning_display/)).toBeVisible();
 	});
 });
 

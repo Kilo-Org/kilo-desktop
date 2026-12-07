@@ -172,20 +172,16 @@ export function summarizeKernel(
 	];
 }
 
-export function serviceKindLabel(kind: string): string {
-	return kind === "daemon" ? "Daemon" : "Task";
-}
-
 /** How a supervised service runs, from its contribution and live record. */
 export function summarizeService(
 	kernel: Kernel,
 	key: string,
 	record: {
 		readonly pluginId: string;
-		readonly kind: string;
 		readonly restarts: number;
 		readonly progress?: string | undefined;
 		readonly error?: string | undefined;
+		readonly detail?: string | undefined;
 	},
 ): readonly DetailItem[] {
 	const contribution = kernel.discovery.contributions.find(
@@ -197,7 +193,6 @@ export function summarizeService(
 	const restart = metadata?.restart;
 	return [
 		{ label: "Plugin", values: [ownerLink(record.pluginId)] },
-		{ label: "Kind", values: [text(serviceKindLabel(record.kind))] },
 		...item("Starts", metadata ? [text(START_ON[metadata.startOn])] : []),
 		...item(
 			"Restart policy",
@@ -214,5 +209,6 @@ export function summarizeService(
 		{ label: "Restarts", values: [text(String(record.restarts))] },
 		...item("Progress", record.progress ? [text(record.progress)] : []),
 		...item("Error", record.error ? [text(record.error)] : []),
+		...item("Detail", record.detail ? [{ block: record.detail }] : []),
 	];
 }

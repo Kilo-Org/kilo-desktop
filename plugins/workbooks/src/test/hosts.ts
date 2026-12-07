@@ -67,19 +67,19 @@ export function workSessionsStandIn(
 		manifest: workSessionsManifest,
 		definitions: WORK_SESSIONS_DEFINITIONS,
 		main: definePlugin({
-			activate(sdk) {
-				sdk.domainObjects.provide(Workspaces, {
+			register(sdk) {
+				sdk.domainObjects.provide(Workspaces, () => ({
 					initialState: {
 						workspaces,
 						activeId: workspaces[0]?.id ?? null,
 						unavailableFolderIds: [],
 					},
 					methods: new Proxy({}, { get: () => unused }) as never,
-				});
-				const sessions = sdk.domainObjects.provide(WorkSessions, {
+				}));
+				const sessions = sdk.domainObjects.provide(WorkSessions, () => ({
 					initialState: { workSessions },
 					methods: new Proxy({}, { get: () => unused }) as never,
-				});
+				}));
 				control.current = {
 					delete: (id) => sessions.emit("deleted", { workSession: workSession(id) }),
 				};
@@ -99,12 +99,13 @@ export function chatStandIn(draft: NewSessionDraft) {
 		manifest: chatManifest,
 		definitions: CHAT_DEFINITIONS,
 		web: definePlugin({
-			activate(sdk) {
-				sdk.domainObjects.provide(Composer, {
+			register(sdk) {
+				sdk.domainObjects.provide(Composer, () => ({
 					initialState: { focusedWorkSessionId: null },
 					methods: {
 						focus: () => undefined,
 						insert: unused,
+						insertMention: unused,
 						startChat: unused,
 						prefillNewSession: ({ text, replacing }) => {
 							if (draft.text.trim() && draft.text !== replacing) return false;
@@ -112,7 +113,7 @@ export function chatStandIn(draft: NewSessionDraft) {
 							return true;
 						},
 					},
-				});
+				}));
 			},
 		}),
 	};
@@ -128,6 +129,7 @@ export const KILO_CONNECTION = {
 	password: "secret",
 	version: "1",
 	globalDirectory: "/runtime",
+	gatewayOrigin: "https://api.kilo.ai",
 };
 
 /** kilo.core with a ready Kilo server, so kilo.workbooks reaches Pages over HTTP. */
@@ -135,16 +137,16 @@ function coreWithServer() {
 	return {
 		...coreRegistration,
 		main: definePlugin({
-			activate(sdk) {
-				sdk.domainObjects.provide(KiloServer, {
-					initialState: { status: "ready" },
+			register(sdk) {
+				sdk.domainObjects.provide(KiloServer, () => ({
+					initialState: { status: "ready" as const },
 					methods: {
 						connect: () => KILO_CONNECTION,
 						restart: unused,
 						disposeInstance: unused,
 						userConfigFile: unused,
 					},
-				});
+				}));
 			},
 		}),
 	};

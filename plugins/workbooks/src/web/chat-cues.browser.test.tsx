@@ -25,7 +25,7 @@ describe("the session header's workbook chip", () => {
 		const opened: string[] = [];
 		const { host } = await bootWorkbooks();
 		hosts.push(host);
-		host.main.kernelSdk.domainObjects.provide(KernelOs, {
+		host.main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 			initialState: {},
 			methods: {
 				openExternal: ({ url }) => {
@@ -36,7 +36,7 @@ describe("the session header's workbook chip", () => {
 				showLogs: () => ({ revealed: false }),
 				logFilePath: () => "",
 			},
-		});
+		}));
 		const workbook = await host.invoke(Workbooks, "create", {
 			workspaceId: "ws-1",
 			templateId: "coding",

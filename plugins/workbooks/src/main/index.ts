@@ -41,7 +41,7 @@ export interface WorkbooksMainOptions {
  */
 export function createWorkbooksMainEntry(options: WorkbooksMainOptions = {}): PluginEntry {
 	return definePlugin({
-		async activate(sdk) {
+		async register(sdk) {
 			for (const [id, definition] of Object.entries(BUILT_IN_SECTION_TYPES)) {
 				sdk.extensions.implement(SectionTypePoint, id, definition);
 			}

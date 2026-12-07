@@ -49,7 +49,7 @@ export function provideTemplates(
 	let templates = new Map<string, WorkbookTemplate>();
 	const warned = new Set<string>();
 
-	const templatesObject = sdk.domainObjects.provide(WorkbookTemplates, {
+	const templatesObject = sdk.domainObjects.provide(WorkbookTemplates, () => ({
 		initialState: { templates: [], issues: [] },
 		methods: {
 			get: ({ id }) => {
@@ -58,7 +58,7 @@ export function provideTemplates(
 				return template;
 			},
 		},
-	});
+	}));
 
 	const reread = () => {
 		const next = new Map<string, WorkbookTemplate>();

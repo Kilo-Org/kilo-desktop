@@ -1,6 +1,7 @@
 import type { KernelServices, ServiceRecord, ServiceStatus } from "../builtins/domain-objects";
 import { KernelService, type ServiceImplementation } from "../builtins/extension-points";
 import type { DomainObjectProvider } from "../domain-object-registry";
+import { KernelError } from "../errors";
 import type { MetadataOf } from "../extension-point";
 import type { Contribution, ExtensionRegistry } from "../extension-registry";
 import type { QualifiedId } from "../ids";
@@ -20,7 +21,14 @@ interface Run {
 	controller: AbortController | undefined;
 	timer: ReturnType<typeof setTimeout> | undefined;
 	attempt: Promise<void> | undefined;
+	stopping: Promise<void> | undefined;
 }
+
+type RecordPatch = {
+	progress?: string | undefined;
+	error?: string | undefined;
+	detail?: string | undefined;
+};
 
 function deferred(): { readonly promise: Promise<void>; resolve(): void } {
 	let resolve = () => {};
@@ -49,7 +57,7 @@ export interface ServiceSupervisorOptions {
  * stopping starts once the stop settles. `stopPlugin()` stops a plugin's
  * services ahead of its deactivation and holds them stopped until the plugin
  * has unbound them. `restart()` starts a service afresh even
- * after it gave up or completed. At quit everything stops in reverse plugin
+ * after it gave up. At quit everything stops in reverse plugin
  * order, each stop bounded by its `stopTimeoutMs`.
  */
 export class ServiceSupervisor {
@@ -84,9 +92,9 @@ export class ServiceSupervisor {
 	}
 
 	/**
-	 * Starts a first-use service (if needed) and resolves when it is ready or
-	 * completed. A service the phase still holds (booting, or window-shown
-	 * before the window) is waited for.
+	 * Starts a first-use service (if needed) and resolves when it is ready.
+	 * A service the phase still holds (booting, or window-shown before the
+	 * window) is waited for.
 	 */
 	async ensureStarted(key: string): Promise<void> {
 		this.#requested.add(key);
@@ -105,9 +113,9 @@ export class ServiceSupervisor {
 		if (!run) return;
 		await this.#stop(run);
 		run.restarts = 0;
-		// A service that gave up (or finished) is otherwise never started again.
-		if (run.status === "failed" || run.status === "completed") {
-			this.#setStatus(run, "idle", { progress: undefined, error: undefined });
+		// A service that gave up is otherwise never started again.
+		if (run.status === "failed") {
+			this.#setStatus(run, "idle", { progress: undefined, error: undefined, detail: undefined });
 		}
 		this.#requested.add(key);
 		this.#reconcile();
@@ -163,7 +171,7 @@ export class ServiceSupervisor {
 			run.implementation = contribution.implementation;
 			run.metadata = contribution.metadata;
 			if (!RUNNING.has(run.status) && run.status !== "stopping" && this.#eligible(run)) {
-				if (run.status === "completed" || run.status === "failed") continue;
+				if (run.status === "failed") continue;
 				this.#start(run);
 			}
 		}
@@ -207,6 +215,7 @@ export class ServiceSupervisor {
 			controller: undefined,
 			timer: undefined,
 			attempt: undefined,
+			stopping: undefined,
 		};
 		this.#runs.set(run.key, run);
 		this.#publish(run);
@@ -215,7 +224,7 @@ export class ServiceSupervisor {
 	#start(run: Run): void {
 		const controller = new AbortController();
 		run.controller = controller;
-		this.#setStatus(run, "starting", { progress: undefined, error: undefined });
+		this.#setStatus(run, "starting", { progress: undefined, error: undefined, detail: undefined });
 		const attempt = (async () => {
 			try {
 				await run.implementation.start({
@@ -231,9 +240,7 @@ export class ServiceSupervisor {
 				});
 				if (controller.signal.aborted || run.controller !== controller) return;
 				// Start-up progress is over; a ready daemon may report new progress later.
-				this.#setStatus(run, run.metadata.kind === "daemon" ? "ready" : "completed", {
-					progress: undefined,
-				});
+				this.#setStatus(run, "ready", { progress: undefined });
 			} catch (error) {
 				if (controller.signal.aborted || run.controller !== controller) return;
 				this.#onFailure(run, error);
@@ -245,6 +252,7 @@ export class ServiceSupervisor {
 
 	#onFailure(run: Run, error: unknown): void {
 		const message = error instanceof Error ? error.message : String(error);
+		const detail = error instanceof KernelError ? error.detail : undefined;
 		this.#options.logger.error(`Service "${run.key}" failed: ${message}`);
 		const { restart } = run.metadata;
 		if (
@@ -254,27 +262,34 @@ export class ServiceSupervisor {
 		) {
 			const delay = Math.min(restart.initialDelayMs * 2 ** run.restarts, restart.maxDelayMs);
 			run.restarts += 1;
-			this.#setStatus(run, "restarting", { error: message });
+			this.#setStatus(run, "restarting", { error: message, detail });
 			run.timer = setTimeout(() => {
 				run.timer = undefined;
 				if (run.status === "restarting") this.#start(run);
 			}, delay);
 			return;
 		}
-		this.#setStatus(run, "failed", { error: message });
+		this.#setStatus(run, "failed", { error: message, detail });
 	}
 
-	async #stop(run: Run): Promise<void> {
+	#stop(run: Run): Promise<void> {
+		if (run.stopping) return run.stopping;
 		if (run.timer !== undefined) {
 			clearTimeout(run.timer);
 			run.timer = undefined;
 		}
 		const wasRunning = run.status === "starting" || run.status === "ready";
-		if (!RUNNING.has(run.status)) return;
+		if (!RUNNING.has(run.status)) return Promise.resolve();
 		this.#setStatus(run, "stopping");
 		run.controller?.abort();
 		run.controller = undefined;
-		if (wasRunning && run.implementation.stop) {
+		if (!wasRunning || !run.implementation.stop) {
+			this.#setStatus(run, "stopped");
+			// Its plugin may have bound it again while it was stopping, which `#reconcile` skipped.
+			this.#reconcile();
+			return Promise.resolve();
+		}
+		const stopping = (async () => {
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			try {
 				await Promise.race([
@@ -292,11 +307,14 @@ export class ServiceSupervisor {
 				this.#options.logger.error(`Service "${run.key}" failed to stop cleanly`, error);
 			} finally {
 				if (timer !== undefined) clearTimeout(timer);
+				this.#setStatus(run, "stopped");
+				run.stopping = undefined;
+				// Its plugin may have bound it again while it was stopping, which `#reconcile` skipped.
+				this.#reconcile();
 			}
-		}
-		this.#setStatus(run, "stopped");
-		// Its plugin may have bound it again while it was stopping, which `#reconcile` skipped.
-		this.#reconcile();
+		})();
+		run.stopping = stopping;
+		return stopping;
 	}
 
 	#track(promise: Promise<unknown>): void {
@@ -304,32 +322,26 @@ export class ServiceSupervisor {
 		void promise.finally(() => this.#pending.delete(promise));
 	}
 
-	#setStatus(
-		run: Run,
-		status: ServiceStatus,
-		patch: { progress?: string | undefined; error?: string | undefined } = {},
-	): void {
+	#setStatus(run: Run, status: ServiceStatus, patch: RecordPatch = {}): void {
 		const changed = run.status !== status;
 		run.status = status;
 		this.#publish(run, patch);
 		if (changed) this.#options.provider.emit("status-changed", { key: run.key, status });
 	}
 
-	#publish(
-		run: Run,
-		patch: { progress?: string | undefined; error?: string | undefined } = {},
-	): void {
+	#publish(run: Run, patch: RecordPatch = {}): void {
 		const previous = this.#options.provider.state.services[run.key];
 		const progress = "progress" in patch ? patch.progress : previous?.progress;
 		const error = "error" in patch ? patch.error : previous?.error;
+		const detail = "detail" in patch ? patch.detail : previous?.detail;
 		const record: ServiceRecord = {
 			pluginId: run.pluginId,
 			title: run.metadata.title,
-			kind: run.metadata.kind,
 			status: run.status,
 			restarts: run.restarts,
 			...(progress === undefined ? {} : { progress }),
 			...(error === undefined ? {} : { error }),
+			...(detail === undefined ? {} : { detail }),
 		};
 		this.#options.provider.update((state) => ({
 			services: { ...state.services, [run.key]: record },

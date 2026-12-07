@@ -95,7 +95,7 @@ export function provideWorkbooks(sdk: PluginSdk, deps: WorkbookStoreDeps): Workb
 	/** Workbooks created while a refresh lists Pages, which its listing may have missed. */
 	const createdDuringRefresh = new Set<string>();
 
-	const workbooks = sdk.domainObjects.provide(Workbooks, {
+	const workbooks = sdk.domainObjects.provide(Workbooks, () => ({
 		initialState: { workbooks: loaded, refreshing: false, refreshError: null },
 		methods: {
 			refresh: () => {
@@ -184,7 +184,7 @@ export function provideWorkbooks(sdk: PluginSdk, deps: WorkbookStoreDeps): Workb
 				};
 			},
 		},
-	});
+	}));
 
 	/** A page's markdown, or undefined when Pages can't be read (the instructions then point at it instead). */
 	async function readMarkdown(

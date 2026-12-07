@@ -93,7 +93,7 @@ function calendarPlugin(types: Record<string, unknown> = { calendar }) {
 			},
 		},
 		main: definePlugin({
-			activate(sdk) {
+			register(sdk) {
 				for (const [id, type] of Object.entries(types)) {
 					sdk.extensions.implement(SectionTypePoint, id, type as SectionTypeDefinition);
 				}

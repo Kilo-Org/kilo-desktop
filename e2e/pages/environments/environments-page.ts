@@ -28,6 +28,13 @@ import { type CondaSandbox, environmentsData } from "../../testdata/environments
  * plugin's browser tests, so this checks only what needs the real conda bridge: the list settles
  * and shows the sandbox's seeded environment.
  */
+type SortFieldLabel =
+	| (typeof environmentsData.sortLabels)["name"]
+	| (typeof environmentsData.sortLabels)["location"];
+type SortDirectionLabel =
+	| (typeof environmentsData.sortLabels)["ascending"]
+	| (typeof environmentsData.sortLabels)["descending"];
+
 export class EnvironmentsPage {
 	private readonly sectionDescription = () => getLocatorByTestId("settings-section-description");
 	private readonly provider = () => getLocatorByTestId("environments-provider-conda");
@@ -55,6 +62,12 @@ export class EnvironmentsPage {
 	private readonly createSubmit = () => getLocatorByTestId("environments-create-submit");
 	private readonly createSuccess = () => getLocatorByTestId("environments-create-success");
 	private readonly createPrefixError = () => getLocatorByTestId("environments-create-prefix-error");
+	private readonly sortMenu = () => getLocatorByTestId("environments-sort-menu");
+	private readonly sortByMenuItem = () =>
+		getLocatorByRole("menuitem").filter({ hasText: environmentsData.sortLabels.sortBy });
+	private readonly orderMenuItem = () =>
+		getLocatorByRole("menuitem").filter({ hasText: environmentsData.sortLabels.order });
+	private readonly environmentNames = () => getLocatorByTestId("environments-conda-name");
 
 	constructor(private readonly sandbox: CondaSandbox) {}
 
@@ -109,6 +122,46 @@ export class EnvironmentsPage {
 		await expectElementToHaveText(this.rowName(prefix), name, {
 			message: `The environment at "${prefix}" should be named "${name}"`,
 		});
+	}
+
+	/** The names matching `namePattern`, in the order the panel renders their rows. */
+	async verifyEnvironmentOrder(names: readonly string[], namePattern: RegExp): Promise<void> {
+		await expectElementToHaveText(
+			this.environmentNames().filter({ hasText: namePattern }),
+			[...names],
+			{
+				message: `The environments matching ${namePattern} should be ordered as ${names.join(", ")}`,
+			},
+		);
+	}
+
+	/** Chooses the list's sort field from its toolbar menu. */
+	async sortEnvironmentsBy(field: SortFieldLabel): Promise<void> {
+		await click(this.sortMenu());
+		await click(this.sortByMenuItem());
+		await click(getLocatorByRole("menuitemradio", { name: field }));
+		await this.closeSortMenu();
+	}
+
+	/** Chooses the list's sort direction from its toolbar menu. */
+	async setEnvironmentSortOrder(direction: SortDirectionLabel): Promise<void> {
+		await click(this.sortMenu());
+		await click(this.orderMenuItem());
+		await click(getLocatorByRole("menuitemradio", { name: direction }));
+		await this.closeSortMenu();
+	}
+
+	/** Closes the toolbar menu if a test left it open, so Settings can be dismissed. */
+	async dismissSortMenuIfOpen(): Promise<void> {
+		if (!(await isElementVisible(this.sortByMenuItem(), { timeout: 0 }))) return;
+		await this.closeSortMenu();
+	}
+
+	private async closeSortMenu(): Promise<void> {
+		// The first Escape closes the open submenu, the second the menu itself.
+		await pressPageKeyboard("Escape");
+		await pressPageKeyboard("Escape");
+		await expectElementToBeHidden(this.sortByMenuItem(), "The sort menu should close");
 	}
 
 	/**

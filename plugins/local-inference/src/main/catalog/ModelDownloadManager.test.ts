@@ -861,6 +861,83 @@ describe("ModelDownloadManager", () => {
 			expect(addModel).toHaveBeenCalledOnce();
 		});
 
+		it("fails immediately without retrying on 416 when offset is zero", async () => {
+			const retryDelay = vi.fn(async () => undefined);
+			const fetch = vi.fn(async () => new Response(null, { status: 416 }));
+
+			const { manager, modelsDir, events, addModel } = await setup({ fetch, retryDelay });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "failed");
+
+			expect(fetch).toHaveBeenCalledTimes(1);
+			expect(retryDelay).not.toHaveBeenCalled();
+			expect(events.at(-1)).toMatchObject({
+				status: "failed",
+				error: "The model file could not be downloaded.",
+			});
+			expect(await readdir(modelsDir)).toEqual([]);
+			expect(addModel).not.toHaveBeenCalled();
+		});
+
+		it("caps 416 restarts to one reset per file", async () => {
+			const bytes = Buffer.from("GGUF-model-data");
+			const retryDelay = vi.fn(async () => undefined);
+			const fetch = vi
+				.fn()
+				.mockResolvedValueOnce(
+					new Response(bytes.subarray(0, 5), {
+						status: 200,
+						headers: { "content-length": String(bytes.byteLength) },
+					}),
+				)
+				.mockResolvedValueOnce(new Response(null, { status: 416 }))
+				.mockResolvedValueOnce(
+					new Response(bytes.subarray(0, 4), {
+						status: 200,
+						headers: { "content-length": String(bytes.byteLength) },
+					}),
+				)
+				.mockResolvedValueOnce(new Response(null, { status: 416 }));
+
+			const { manager, modelsDir, events, addModel } = await setup({ fetch, retryDelay });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "failed");
+
+			expect(fetch).toHaveBeenCalledTimes(4);
+			expect(events.at(-1)).toMatchObject({
+				status: "failed",
+				error: "The model file could not be downloaded.",
+			});
+			expect(await readdir(modelsDir)).toEqual([]);
+			expect(addModel).not.toHaveBeenCalled();
+		});
+
+		it("does not reset transient retries when a non-Range server drops at oscillating sizes below the prior peak", async () => {
+			const bytes = Buffer.from("GGUF-model-data");
+			const retryDelay = vi.fn(async () => undefined);
+			const dropSizes = [5, 3, 4, 3, 4, 3, 4, 3, 4];
+			let attempt = 0;
+			const fetch = vi.fn(async () => {
+				const size = dropSizes[attempt] ?? 4;
+				attempt += 1;
+				return new Response(bytes.subarray(0, size), {
+					status: 200,
+					headers: { "content-length": String(bytes.byteLength) },
+				});
+			});
+
+			const { manager, events, addModel } = await setup({ fetch, retryDelay });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "failed");
+
+			expect(fetch).toHaveBeenCalledTimes(8);
+			expect(events.at(-1)).toMatchObject({
+				status: "failed",
+				error: "The model download was interrupted. Try again to resume.",
+			});
+			expect(addModel).not.toHaveBeenCalled();
+		});
+
 		it("fails with identityChanged and removes partial on 412 or unexpected Content-Range", async () => {
 			const bytes = Buffer.from("GGUF-model-data");
 			const retryDelay = vi.fn(async () => undefined);

@@ -54,7 +54,7 @@ interface PartialSidecar {
 	readonly etag?: string;
 }
 
-export type ModelDownloadErrorCode =
+type ModelDownloadErrorCode =
 	| "network"
 	| "accessExpired"
 	| "identityChanged"
@@ -62,8 +62,7 @@ export type ModelDownloadErrorCode =
 	| "notPublished"
 	| "diskFull"
 	| "filesInUse"
-	| "storage"
-	| "cancelled";
+	| "storage";
 
 interface DownloadErrorOptions {
 	readonly transient?: boolean;
@@ -168,8 +167,7 @@ async function readSidecar(sidecarPath: string): Promise<PartialSidecar | undefi
 			sha256: record.sha256,
 			...(typeof record.etag === "string" ? { etag: record.etag } : {}),
 		};
-	} catch (error) {
-		if (fsErrorCode(error) === "ENOENT" || error instanceof SyntaxError) return undefined;
+	} catch {
 		return undefined;
 	}
 }
@@ -378,12 +376,7 @@ function readWithTimeout(
 					reject(error);
 					return;
 				}
-				if (
-					error instanceof Error &&
-					"code" in error &&
-					typeof error.code === "string" &&
-					(error.code === "ENOSPC" || error.code === "EDQUOT")
-				) {
+				if (classifyFileSystemError(error) === "diskFull") {
 					reject(error);
 					return;
 				}
@@ -453,36 +446,27 @@ function classifyFileSystemError(error: unknown): "diskFull" | "filesInUse" | "s
 	}
 }
 
-function fileSystemDownloadError(error: unknown): DownloadError {
-	const code = classifyFileSystemError(error);
+function fileSystemErrorMessage(code: "diskFull" | "filesInUse" | "storage"): string {
 	switch (code) {
 		case "diskFull":
-			return new DownloadError(code, "There is not enough disk space to download this model.", {
-				cause: error,
-			});
+			return "There is not enough disk space to download this model.";
 		case "filesInUse":
-			return new DownloadError(
-				code,
-				"Some model files are in use. Close other apps using this model and try again.",
-				{ cause: error },
-			);
+			return "Some model files are in use. Close other apps using this model and try again.";
 		case "storage":
-			return new DownloadError(
-				code,
-				"The model could not be written to disk. Check available storage and try again.",
-				{ cause: error },
-			);
+			return "The model could not be written to disk. Check available storage and try again.";
 	}
+}
+
+function fileSystemDownloadError(error: unknown): DownloadError {
+	const code = classifyFileSystemError(error);
+	return new DownloadError(code, fileSystemErrorMessage(code), { cause: error });
 }
 
 function failureMessage(error: unknown): string {
 	if (isDownloadError(error)) return error.userMessage;
-	const code = fsErrorCode(error);
-	if (code === "ENOSPC" || code === "EDQUOT") {
-		return "There is not enough disk space to download this model.";
-	}
-	if (code === "EBUSY" || code === "EPERM" || code === "EACCES") {
-		return "Some model files are in use. Close other apps using this model and try again.";
+	const code = classifyFileSystemError(error);
+	if (code === "diskFull" || code === "filesInUse") {
+		return fileSystemErrorMessage(code);
 	}
 	return "The model could not be downloaded.";
 }
@@ -725,10 +709,11 @@ export class ModelDownloadManager {
 				: "";
 		signal.throwIfAborted();
 
+		let maxOffset = offset;
 		let transientFailures = 0;
 		let urlRenewals = 0;
+		let rangeResets = 0;
 		while (offset < file.sizeBytes) {
-			const attemptOffset = offset;
 			try {
 				const headers: Record<string, string> = { "Accept-Encoding": "identity" };
 				if (offset > 0) {
@@ -805,6 +790,11 @@ export class ModelDownloadManager {
 				}
 				if (response.status === 416) {
 					void response.body?.cancel().catch(() => undefined);
+					if (offset === 0 || rangeResets >= 1) {
+						await resetPartial();
+						throw new DownloadError("network", "The model file could not be downloaded.");
+					}
+					rangeResets += 1;
 					await rm(partialPath, { force: true });
 					offset = 0;
 					continue;
@@ -893,7 +883,12 @@ export class ModelDownloadManager {
 				}
 				const onDisk = Math.min((await statOrUndefined(partialPath))?.size ?? 0, file.sizeBytes);
 				offset = onDisk;
-				transientFailures = onDisk > attemptOffset ? 1 : transientFailures + 1;
+				if (onDisk > maxOffset) {
+					maxOffset = onDisk;
+					transientFailures = 1;
+				} else {
+					transientFailures += 1;
+				}
 				if (transientFailures >= DOWNLOAD_MAX_TRANSFER_ATTEMPTS) {
 					throw error;
 				}
@@ -933,8 +928,7 @@ export class ModelDownloadManager {
 				await renameFile(partialPath, destination);
 				return;
 			} catch (error) {
-				const code = fsErrorCode(error);
-				const retryable = code === "EBUSY" || code === "EPERM" || code === "EACCES";
+				const retryable = classifyFileSystemError(error) === "filesInUse";
 				if (!retryable || attempt >= PLACE_RENAME_RETRIES) {
 					throw fileSystemDownloadError(error);
 				}

@@ -551,6 +551,48 @@ describe("a turn Kilo couldn't run", () => {
 			.toHaveTextContent("No model is available. Connect a provider in Settings to send messages.");
 	});
 
+	it("doesn't show an earlier turn's error on a chat reverted to its first message", async () => {
+		const prompt = userMessage("ses_a", "msg_1", "Go");
+		const changed = {
+			...prompt,
+			info: { ...prompt.info, summary: { diffs: [{ file: "a.ts", additions: 1, deletions: 0 }] } },
+		};
+		const server = new FakeKiloServer();
+		server.addChat({
+			id: "ses_a",
+			directory: "/projects/app",
+			title: "Chat",
+			messages: [
+				changed,
+				assistantMessage("ses_a", "msg_2", "msg_1", [
+					{ type: "text", text: "Done", time: { start: 1, end: 2 } },
+				]),
+			],
+		});
+		await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_a") }),
+			chats: [
+				chatSummary("ses_a", {
+					activity: {
+						status: "idle",
+						pendingPermissionIds: [],
+						pendingQuestionIds: [],
+						lastError: { name: "APIError", message: "Rate limited" },
+					},
+				}),
+			],
+		});
+
+		const revert = page.getByTestId("kilo-revert-to-here-button");
+		await expect.element(revert).toBeInTheDocument();
+		(revert.element() as HTMLElement).click();
+
+		await expect.element(page.getByTestId("kilo-composer-input")).toHaveTextContent("Go");
+		await expect.element(page.getByText("Done")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("chat-message-error")).not.toBeInTheDocument();
+	});
+
 	it("doesn't explain a failed reply again while the chat's history loads", async () => {
 		const server = new FakeKiloServer();
 		server.historyReadDelayMs = 300;

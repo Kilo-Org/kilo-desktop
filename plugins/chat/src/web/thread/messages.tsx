@@ -272,6 +272,8 @@ const ChatErrorContent: FC<{ errorText: string | undefined }> = ({ errorText }) 
 const selectSendError = (extras: OpenCodeRuntimeExtras) => extras.state.turnError;
 const selectHistoryLoaded = (extras: OpenCodeRuntimeExtras) =>
 	extras.state.loadState.type === "ready";
+const selectReverted = (extras: OpenCodeRuntimeExtras) =>
+	extras.session?.revert?.messageID !== undefined;
 
 /**
  * The chat's last turn failed before Kilo replied (e.g. it had no model, or
@@ -288,12 +290,17 @@ export const UnansweredTurnError: FC = () => {
 		chatId ? state.chats[chatId]?.activity.lastError : undefined,
 	);
 	const sendError = useOpenCodeExtrasSlice(selectSendError);
-	// An empty transcript only means "no prompt recorded" once its history has loaded.
+	// An empty transcript only means "no prompt recorded" once its history has
+	// loaded, and not when a revert hides every message (kilo.core keeps the
+	// reverted turn's lastError until the next turn starts).
 	const historyLoaded = useOpenCodeExtrasSlice(selectHistoryLoaded) ?? false;
+	const reverted = useOpenCodeExtrasSlice(selectReverted) ?? false;
 	const unanswered = useAuiState(
 		(s) =>
 			!s.thread.isRunning &&
-			(s.thread.messages.length === 0 ? historyLoaded : s.thread.messages.at(-1)?.role === "user"),
+			(s.thread.messages.length === 0
+				? historyLoaded && !reverted
+				: s.thread.messages.at(-1)?.role === "user"),
 	);
 	const error = sendError?.error ?? (unanswered ? lastError : undefined);
 	if (!error) return null;

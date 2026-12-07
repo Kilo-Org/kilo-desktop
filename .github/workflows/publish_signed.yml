@@ -34,17 +34,6 @@ on:
         description: Upload the packaged apps for SBOM generation
         required: true
         type: boolean
-    secrets:
-      AZURE_CLIENT_ID:
-        required: false
-      AZURE_TENANT_ID:
-        required: false
-      AZURE_SUBSCRIPTION_ID:
-        required: false
-      AZURE_KEY_VAULT_URI:
-        required: false
-      AZURE_CERT_NAME:
-        required: false
 
 jobs:
   mac_sts:
@@ -63,12 +52,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    secrets:
-      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      AZURE_KEY_VAULT_URI: ${{ secrets.AZURE_KEY_VAULT_URI }}
-      AZURE_CERT_NAME: ${{ secrets.AZURE_CERT_NAME }}
     with:
       release_track: ${{ inputs.release_track }}
       release_version: ${{ inputs.release_version }}

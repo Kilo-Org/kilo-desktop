@@ -22,7 +22,11 @@ type Sdk = ReturnType<typeof useSdk>;
 
 type KernelInput = Omit<
 	DomainMapInput,
-	"includeDomains" | "includeAllPlugins" | "includeUnprovided" | "includePoints"
+	| "includeDomains"
+	| "includeSubscriptions"
+	| "includeAllPlugins"
+	| "includeUnprovided"
+	| "includePoints"
 >;
 
 /**
@@ -129,11 +133,13 @@ export function useDomainMapInput(): KernelInput {
 /** The live map, as this window's preferences ask for it. */
 export function useDomainMap({
 	includeDomains = true,
+	includeSubscriptions = includeDomains,
 	includeAllPlugins = false,
 	includeUnprovided,
 	includePoints,
 }: {
 	readonly includeDomains?: boolean;
+	readonly includeSubscriptions?: boolean;
 	readonly includeAllPlugins?: boolean;
 	readonly includeUnprovided: boolean;
 	readonly includePoints: boolean;
@@ -142,6 +148,7 @@ export function useDomainMap({
 	return buildDomainMap({
 		...input,
 		includeDomains,
+		includeSubscriptions,
 		includeAllPlugins,
 		includeUnprovided,
 		includePoints,

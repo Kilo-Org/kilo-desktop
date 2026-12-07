@@ -163,6 +163,73 @@ describe("settings host", () => {
 		await expect.element(page.getByTestId("settings-group-empty")).not.toBeInTheDocument();
 	});
 
+	it("draws a section with a parent at the end of the parent's page, not in the sidebar", async () => {
+		await renderShell([
+			settingsPlugin(),
+			contributor(
+				"acme.child",
+				{
+					"kilo.shell/settings-section": [
+						{
+							id: "board",
+							title: "Board",
+							description: "How agents share a board.",
+							parent: "acme.settings/models",
+						},
+					],
+				},
+				(sdk) => {
+					sdk.extensions.implement(SettingsSection, "board", {
+						component: () => (
+							<div>
+								<SettingsPageHeader />
+								<p>Board switch</p>
+							</div>
+						),
+					});
+				},
+			),
+		]);
+		await page.getByTestId("nav-settings").click();
+		await expect.element(page.getByTestId("settings-section-models")).toBeVisible();
+		await expect.element(page.getByTestId("settings-section-board")).not.toBeInTheDocument();
+
+		await page.getByTestId("settings-section-models").click();
+		await expect.element(page.getByText("Model list")).toBeVisible();
+		await expect.element(page.getByText("Board switch")).toBeVisible();
+		await expect.element(page.getByRole("heading", { level: 2, name: "Board" })).toBeVisible();
+		await expect.element(page.getByRole("heading", { level: 1, name: "Models" })).toBeVisible();
+		await expect.element(page.getByTestId("settings-section-heading")).toHaveTextContent("Models");
+		await expect
+			.element(page.getByTestId("settings-subsection-heading"))
+			.toHaveTextContent("Board");
+
+		await openSettings("/settings/board");
+		await expect.element(page.getByText("Model list")).toBeVisible();
+		await expect.element(page.getByText("Board switch")).toBeVisible();
+	});
+
+	it("keeps a section whose parent isn't installed in the sidebar", async () => {
+		await renderShell([
+			contributor(
+				"acme.child",
+				{
+					"kilo.shell/settings-section": [
+						{ id: "board", title: "Board", parent: "someone.else/missing" },
+					],
+				},
+				(sdk) => {
+					sdk.extensions.implement(SettingsSection, "board", {
+						component: () => <SettingsPageHeader />,
+					});
+				},
+			),
+		]);
+		await page.getByTestId("nav-settings").click();
+		await page.getByTestId("settings-section-board").click();
+		await expect.element(page.getByRole("heading", { level: 1, name: "Board" })).toBeVisible();
+	});
+
 	it("filters sections by title", async () => {
 		await renderShell([settingsPlugin()]);
 		await page.getByTestId("nav-settings").click();

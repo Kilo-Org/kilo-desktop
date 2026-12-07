@@ -13,9 +13,13 @@ import { createPortal } from "react-dom";
 import { useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 import { scrollIntoNearestView } from "@kilo-desktop/ui/lib/scroll-into-view";
 
+import { cn } from "@kilo-desktop/ui/lib/utils";
+
 export type SettingsSectionInfo = {
 	title: string;
 	description?: ReactNode;
+	/** Drawn at the end of another section's page: its title is a subheading. */
+	nested?: boolean;
 };
 
 const SettingsSectionContext = createContext<SettingsSectionInfo | null>(null);
@@ -54,8 +58,8 @@ export const SettingsHeaderSlotsProvider = SettingsHeaderSlotsContext.Provider;
 export function SettingsPageHeader({
 	title,
 	description,
-	titleQaId = "settings-section-heading",
-	descriptionQaId = "settings-section-description",
+	titleQaId,
+	descriptionQaId,
 	leading,
 	actions,
 	children,
@@ -72,16 +76,22 @@ export function SettingsPageHeader({
 	const slots = useContext(SettingsHeaderSlotsContext);
 	const displayedTitle = title ?? section?.title;
 	const displayedDescription = description === undefined ? section?.description : description;
+	const Heading = section?.nested ? "h2" : "h1";
+	const resolvedTitleQaId =
+		titleQaId ?? (section?.nested ? "settings-subsection-heading" : "settings-section-heading");
+	const resolvedDescriptionQaId =
+		descriptionQaId ??
+		(section?.nested ? "settings-subsection-description" : "settings-section-description");
 	const descriptionTitle =
 		typeof displayedDescription === "string" ? displayedDescription : undefined;
 
-	if (slots) {
+	if (slots && !section?.nested) {
 		return (
 			<>
 				{slots.title
 					? createPortal(
 							<>
-								<h1 className="min-w-0 truncate" data-qa-id={titleQaId}>
+								<h1 className="min-w-0 truncate" data-qa-id={resolvedTitleQaId}>
 									{displayedTitle}
 								</h1>
 								{children}
@@ -91,7 +101,7 @@ export function SettingsPageHeader({
 					: null}
 				{slots.description && displayedDescription
 					? createPortal(
-							<p data-qa-id={descriptionQaId}>{displayedDescription}</p>,
+							<p data-qa-id={resolvedDescriptionQaId}>{displayedDescription}</p>,
 							slots.description,
 						)
 					: null}
@@ -112,15 +122,21 @@ export function SettingsPageHeader({
 			<div className="min-w-0">
 				<div className="flex min-w-0 items-center gap-2">
 					{leading}
-					<h1 className="truncate text-base font-semibold tracking-tight" data-qa-id={titleQaId}>
+					<Heading
+						className={cn(
+							"truncate font-semibold tracking-tight",
+							section?.nested ? "text-sm" : "text-base",
+						)}
+						data-qa-id={resolvedTitleQaId}
+					>
 						{displayedTitle}
-					</h1>
+					</Heading>
 					{children}
 				</div>
 				{displayedDescription ? (
 					<p
 						className="text-muted-foreground mt-0.5 truncate text-sm leading-snug"
-						data-qa-id={descriptionQaId}
+						data-qa-id={resolvedDescriptionQaId}
 						title={descriptionTitle}
 					>
 						{displayedDescription}

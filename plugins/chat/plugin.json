@@ -17,14 +17,18 @@
 		"kilo.work-sessions/work-sessions": "optional",
 		"kilo.work-sessions/panes": "optional",
 		"kilo.work-sessions/window": "optional",
+		"kilo.work-sessions/notification-preferences": "optional",
 		"kilo.work-sessions/pane-kind": "optional",
 		"kilo.work-sessions/work-session-action": "optional",
+		"kilo.work-sessions/work-session-decoration": "optional",
 		"kilo.work-sessions/work-session-starter": "optional",
 		"kilo.work-sessions/opener": "optional",
 		"kilo.work-sessions/permission-auto-answer": "optional",
 		"kilo.shell/navigation": "optional",
+		"kilo.shell/settings-section": "optional",
 		"kilo.shell/notifications": "optional",
-		"kilo.shell/theme": "optional"
+		"kilo.shell/theme": "optional",
+		"kilo.core/swarm": "optional"
 	},
 	"permissions": {
 		"host": ["clipboard", "os", "windows"],
@@ -167,6 +171,17 @@
 					},
 					"layoutKind": "document",
 					"order": 40
+				},
+				{
+					"id": "swarm",
+					"title": "Swarm board",
+					"keepAlive": true,
+					"description": "A chat's team of agents and the board they coordinate on, read-only.",
+					"launch": {
+						"newSession": false,
+						"inSession": false
+					},
+					"order": 35
 				}
 			],
 			"kilo.work-sessions/work-session-action": [
@@ -174,6 +189,12 @@
 					"id": "agents",
 					"placement": "end",
 					"priority": 10
+				}
+			],
+			"kilo.work-sessions/work-session-decoration": [
+				{
+					"id": "swarm",
+					"slot": "status"
 				}
 			],
 			"kilo.work-sessions/opener": [
@@ -195,6 +216,16 @@
 			"kilo.work-sessions/permission-auto-answer": [
 				{
 					"id": "auto-approve"
+				}
+			],
+			"kilo.shell/settings-section": [
+				{
+					"id": "swarm-board",
+					"title": "Swarm Board",
+					"description": "How Kilo delegates work to other agents.",
+					"category": "kilo.shell/ai",
+					"parent": "kilo.marketplace/kilo-marketplace",
+					"priority": 85
 				}
 			],
 			"kernel/command": [
@@ -253,6 +284,22 @@
 				{
 					"id": "chat-forked",
 					"name": "Chat Forked"
+				},
+				{
+					"id": "swarm-board-opened",
+					"name": "Swarm Board Opened"
+				},
+				{
+					"id": "swarm-board-reset",
+					"name": "Swarm Board Reset"
+				},
+				{
+					"id": "swarm-agent-opened",
+					"name": "Swarm Agent Opened"
+				},
+				{
+					"id": "swarm-job-cancelled",
+					"name": "Swarm Job Cancelled"
 				}
 			],
 			"kilo.chat/composer-action": [
@@ -387,6 +434,15 @@
 					"tools": ["plan_exit"],
 					"standalone": true,
 					"category": "planning"
+				},
+				{
+					"id": "board-post",
+					"tools": ["board_post"],
+					"standalone": true
+				},
+				{
+					"id": "board-read",
+					"tools": ["board_read"]
 				}
 			]
 		}

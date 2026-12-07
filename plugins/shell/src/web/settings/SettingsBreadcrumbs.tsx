@@ -13,7 +13,7 @@ import type {
 	SettingsTrailStore,
 } from "@kilo-desktop/ui/components/settings-page-header";
 
-import { useSettingsSections } from "./sections";
+import { parentOf, useSettingsSections } from "./sections";
 
 type Crumb =
 	| { readonly kind: "text"; readonly label: string }
@@ -52,7 +52,9 @@ export function SettingsBreadcrumbs({
 }) {
 	const trail = useSyncExternalStore(store.subscribe, store.get, store.get);
 	const { section: sectionId } = useParams({ strict: false }) as { section?: string };
-	const section = useSettingsSections().find((candidate) => candidate.id === sectionId);
+	const sections = useSettingsSections();
+	const requested = sections.find((candidate) => candidate.id === sectionId);
+	const section = requested && (parentOf(sections, requested) ?? requested);
 	const drilled = section ? (trail?.crumbs ?? []) : [];
 
 	const crumbs: Crumb[] = [{ kind: "text", label: "Settings" }];

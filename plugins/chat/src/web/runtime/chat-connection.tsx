@@ -24,6 +24,11 @@ export function ChatConnectionProvider({
 	return <ServicesContext.Provider value={services}>{children}</ServicesContext.Provider>;
 }
 
+/** The window's chat services; null outside a chat connection. */
+export function useChatServices(): ChatServices | null {
+	return useContext(ServicesContext);
+}
+
 /** The window's per-chat agent and model selections; undefined outside a chat connection. */
 export function useChatSelections(): ChatSelections | undefined {
 	return useContext(ServicesContext)?.selections;

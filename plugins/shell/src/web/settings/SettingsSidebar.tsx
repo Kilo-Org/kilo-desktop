@@ -14,6 +14,8 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 import type { SettingsSectionImplementation } from "../../contracts";
 import { searchSettings, useSearchableSettings } from "./search";
 import {
+	childSections,
+	pageSections,
 	useSettingsGroups,
 	useSettingsSections,
 	type SettingsSectionContribution,
@@ -85,10 +87,16 @@ export function SettingsSidebar() {
 	useSearchShortcut(input);
 
 	const needle = query.trim().toLowerCase();
+	const matches = (section: (typeof sections)[number]) =>
+		section.metadata.title.toLowerCase().includes(needle);
+	const pages = pageSections(sections);
+	// A page also matches through the sections drawn on it.
 	const filtered =
 		needle === ""
-			? sections
-			: sections.filter((section) => section.metadata.title.toLowerCase().includes(needle));
+			? pages
+			: pages.filter(
+					(section) => matches(section) || childSections(sections, section).some(matches),
+				);
 	const groups = useSettingsGroups(filtered);
 	const results = searchSettings(query, searchable);
 	const [searchFocused, setSearchFocused] = useState(false);

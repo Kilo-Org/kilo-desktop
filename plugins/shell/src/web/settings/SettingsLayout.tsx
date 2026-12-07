@@ -31,6 +31,9 @@ import {
 
 import type { SettingsSectionImplementation } from "../../contracts";
 import {
+	childSections,
+	pageSections,
+	parentOf,
 	readLastSettingsSection,
 	resolveLandingSection,
 	useSettingsGroups,
@@ -163,11 +166,12 @@ export function SettingsLayout() {
 
 /** `/settings`: lands on the last visited section, or the first. */
 export function SettingsLanding() {
-	const sections = useSettingsSections();
+	const allSections = useSettingsSections();
+	const sections = pageSections(allSections);
 	const inSidebarOrder = useSettingsGroups(sections).flatMap((group) => group.sections);
 	const { setting } = useSearch({ strict: false }) as { setting?: string };
 	// Opened to a setting without its section: go to the section it's on.
-	const owner = useSearchableSettings(sections).find((entry) => entry.setting.key === setting);
+	const owner = useSearchableSettings(allSections).find((entry) => entry.setting.key === setting);
 	if (owner) {
 		return <Navigate to={`/settings/${owner.section.id}`} search={{ setting }} replace />;
 	}
@@ -224,8 +228,19 @@ function useSectionTarget(): SettingsTargetState {
 /** `/settings/<id>`: the contributed section, with its title and description as header defaults. */
 export function SettingsSectionRoute() {
 	const { section: sectionId = "" } = useParams({ strict: false }) as { section?: string };
-	const section = useSettingsSections().find((candidate) => candidate.id === sectionId);
+	const sections = useSettingsSections();
+	const requested = sections.find((candidate) => candidate.id === sectionId);
+	// A section with a parent lives on its parent's page.
+	const section = requested && (parentOf(sections, requested) ?? requested);
+	const children = section ? childSections(sections, section) : [];
+	const childRequested = requested && requested !== section ? requested.id : null;
 	const target = useSectionTarget();
+	useEffect(() => {
+		if (!childRequested) return;
+		document
+			.querySelector(`[data-qa-id="settings-child-section-${CSS.escape(childRequested)}"]`)
+			?.scrollIntoView({ block: "start" });
+	}, [childRequested]);
 	useEffect(() => {
 		if (section) writeLastSettingsSection(section.id);
 	}, [section]);
@@ -248,16 +263,33 @@ export function SettingsSectionRoute() {
 	}
 	return (
 		<SectionFrame>
-			<SettingsSectionProvider
-				value={{
-					title: section.metadata.title,
-					...(section.metadata.description ? { description: section.metadata.description } : {}),
-				}}
-			>
-				<SettingsTargetProvider value={target}>
+			<SettingsTargetProvider value={target}>
+				<SettingsSectionProvider
+					value={{
+						title: section.metadata.title,
+						...(section.metadata.description ? { description: section.metadata.description } : {}),
+					}}
+				>
 					<RenderContribution contribution={section} select={selectComponent} />
-				</SettingsTargetProvider>
-			</SettingsSectionProvider>
+				</SettingsSectionProvider>
+				{children.map((child) => (
+					<section
+						key={child.key}
+						className="border-border mt-8 border-t pt-6"
+						data-qa-id={`settings-child-section-${child.id}`}
+					>
+						<SettingsSectionProvider
+							value={{
+								title: child.metadata.title,
+								nested: true,
+								...(child.metadata.description ? { description: child.metadata.description } : {}),
+							}}
+						>
+							<RenderContribution contribution={child} select={selectComponent} />
+						</SettingsSectionProvider>
+					</section>
+				))}
+			</SettingsTargetProvider>
 		</SectionFrame>
 	);
 }

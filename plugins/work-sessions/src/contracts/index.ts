@@ -19,6 +19,7 @@ import {
 	CleanupSection,
 	LayoutPresets,
 	NewWorkSessionOption,
+	NotificationPreferences,
 	PaneKind,
 	PermissionAutoAnswer,
 	ResourceAction,
@@ -85,6 +86,7 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 		WorkSessionsWindow,
 		LayoutPresets,
 		SessionCleanup,
+		NotificationPreferences,
 	],
 	objectTypes: [
 		WorkspaceObjectType,

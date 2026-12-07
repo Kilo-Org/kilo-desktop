@@ -123,6 +123,11 @@
 			"id": "session-cleanup",
 			"home": "main",
 			"description": "Which automatic session cleanup rules apply, whether they archive or delete, and after how many idle days."
+		},
+		{
+			"id": "notification-preferences",
+			"home": "renderer",
+			"description": "When chats' cues notify on this device: done, and needs you."
 		}
 	],
 	"extensionPoints": [

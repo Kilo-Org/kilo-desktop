@@ -3,8 +3,8 @@ import { z } from "zod";
 
 import {
 	KernelApp,
+	KernelDaemon,
 	KernelFlagSource,
-	KernelService,
 	KernelTelemetrySink,
 	type FlagSource,
 } from "../builtins";
@@ -246,7 +246,7 @@ describe("plugin lifecycle — start", () => {
 });
 
 describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
-	it("stops services, then plugins in reverse dependency order, then deactivates", async () => {
+	it("stops daemons, then plugins in reverse dependency order, then deactivates", async () => {
 		const order: string[] = [];
 		const CoreStore = defineDomainObject({
 			id: "acme.core/store",
@@ -266,15 +266,15 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 					requires: { "acme.core/store": "required" },
 					contributes: {
 						extensions: {
-							"kernel/service": [{ id: "daemon", title: "Daemon", startOn: "activation" }],
+							"kernel/daemon": [{ id: "daemon", title: "Daemon", startOn: "activation" }],
 						},
 					},
 				},
 				entry: {
 					register: (sdk) => {
-						sdk.extensions.implement(KernelService, "daemon", {
+						sdk.extensions.implement(KernelDaemon, "daemon", {
 							start: () => {},
-							stop: () => void order.push("service:stop"),
+							stop: () => void order.push("daemon:stop"),
 						});
 						sdk.onDispose(() => void order.push("dispose:feature"));
 					},
@@ -316,11 +316,11 @@ describe("plugin lifecycle — stop ordering, isolation, and timeouts", () => {
 		]);
 
 		await kernel.start();
-		await kernel.services.settled();
+		await kernel.daemons.settled();
 		await kernel.stop();
 
 		expect(order).toEqual([
-			"service:stop",
+			"daemon:stop",
 			"stop:feature:coreAlive=true",
 			"stop:core",
 			"dispose:feature",
@@ -469,19 +469,19 @@ describe("plugin lifecycle — early stop and at-most-once stop()", () => {
 		const env = deferred();
 		const start = vi.fn();
 		const stop = vi.fn();
-		const serviceStart = vi.fn();
+		const daemonStart = vi.fn();
 		const kernel = boot([
 			testPlugin("acme.a", {
 				manifest: {
 					contributes: {
 						extensions: {
-							"kernel/service": [{ id: "svc", title: "Svc", startOn: "activation" }],
+							"kernel/daemon": [{ id: "svc", title: "Svc", startOn: "activation" }],
 						},
 					},
 				},
 				entry: {
 					register: (sdk) => {
-						sdk.extensions.implement(KernelService, "svc", { start: serviceStart });
+						sdk.extensions.implement(KernelDaemon, "svc", { start: daemonStart });
 					},
 					start,
 					stop,
@@ -497,7 +497,7 @@ describe("plugin lifecycle — early stop and at-most-once stop()", () => {
 		await Promise.resolve();
 
 		expect(start).not.toHaveBeenCalled();
-		expect(serviceStart).not.toHaveBeenCalled();
+		expect(daemonStart).not.toHaveBeenCalled();
 		expect(stop).toHaveBeenCalledOnce();
 	});
 
@@ -576,7 +576,7 @@ describe("plugin lifecycle — when-gated plugins", () => {
 		await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
 	});
 
-	it("runs service stop -> plugin stop() -> deactivate() -> dispose when a when-gated plugin turns off, and re-runs on re-activation", async () => {
+	it("runs daemon stop -> plugin stop() -> deactivate() -> dispose when a when-gated plugin turns off, and re-runs on re-activation", async () => {
 		const order: string[] = [];
 		const flags = flagsPlugin({ beta: true });
 		const kernel = boot([
@@ -586,16 +586,16 @@ describe("plugin lifecycle — when-gated plugins", () => {
 					when: { all: ["acme.flags/flag:beta"] },
 					contributes: {
 						extensions: {
-							"kernel/service": [{ id: "svc", title: "Svc", startOn: "activation" }],
+							"kernel/daemon": [{ id: "svc", title: "Svc", startOn: "activation" }],
 						},
 					},
 				},
 				entry: {
 					register: (sdk) => {
 						order.push("activate");
-						sdk.extensions.implement(KernelService, "svc", {
+						sdk.extensions.implement(KernelDaemon, "svc", {
 							start: () => {},
-							stop: () => void order.push("service:stop"),
+							stop: () => void order.push("daemon:stop"),
 						});
 						sdk.onDispose(() => void order.push("dispose"));
 					},
@@ -606,25 +606,25 @@ describe("plugin lifecycle — when-gated plugins", () => {
 		]);
 
 		await kernel.start();
-		await kernel.services.settled();
+		await kernel.daemons.settled();
 		order.length = 0;
 
 		flags.set("beta", false);
 		await kernel.flush();
 
-		expect(order).toEqual(["service:stop", "stop", "dispose"]);
+		expect(order).toEqual(["daemon:stop", "stop", "dispose"]);
 
 		order.length = 0;
 		flags.set("beta", true);
 		await kernel.flush();
-		await kernel.services.settled();
+		await kernel.daemons.settled();
 
 		expect(order).toEqual(["activate", "start"]);
 
 		order.length = 0;
 		await kernel.stop();
 
-		expect(order).toEqual(["service:stop", "stop", "dispose"]);
+		expect(order).toEqual(["daemon:stop", "stop", "dispose"]);
 	});
 
 	it("awaits an in-flight when-gated stop() during kernel.stop() without invoking stop() a second time", async () => {
@@ -718,8 +718,8 @@ describe("plugin lifecycle — when-gated plugins", () => {
 		expect(order).toEqual(["stop:beta", "stop:core"]);
 	});
 
-	it("waits for an in-flight when-gated service stop before running plugin stop() hooks", async () => {
-		const finishServiceStop = deferred();
+	it("waits for an in-flight when-gated daemon stop before running plugin stop() hooks", async () => {
+		const finishDaemonStop = deferred();
 		const order: string[] = [];
 		const CoreStore = defineDomainObject({
 			id: "acme.core/store",
@@ -743,18 +743,18 @@ describe("plugin lifecycle — when-gated plugins", () => {
 					requires: { "acme.core/store": "required" },
 					contributes: {
 						extensions: {
-							"kernel/service": [{ id: "svc", title: "Svc", startOn: "activation" }],
+							"kernel/daemon": [{ id: "svc", title: "Svc", startOn: "activation" }],
 						},
 					},
 				},
 				entry: {
 					register: (sdk) => {
-						sdk.extensions.implement(KernelService, "svc", {
+						sdk.extensions.implement(KernelDaemon, "svc", {
 							start: () => {},
 							stop: async () => {
-								order.push("service:stop:begin");
-								await finishServiceStop.promise;
-								order.push("service:stop:end");
+								order.push("daemon:stop:begin");
+								await finishDaemonStop.promise;
+								order.push("daemon:stop:end");
 							},
 						});
 					},
@@ -764,21 +764,21 @@ describe("plugin lifecycle — when-gated plugins", () => {
 		]);
 
 		await kernel.start();
-		await kernel.services.settled();
+		await kernel.daemons.settled();
 
 		flags.set("beta", false);
-		await vi.waitFor(() => expect(order).toEqual(["service:stop:begin"]));
+		await vi.waitFor(() => expect(order).toEqual(["daemon:stop:begin"]));
 
 		const stopping = kernel.stop();
-		// Give stop() a chance to proceed if it failed to wait for the in-flight service stop.
+		// Give stop() a chance to proceed if it failed to wait for the in-flight daemon stop.
 		await Promise.resolve();
 		await Promise.resolve();
-		expect(order).toEqual(["service:stop:begin"]);
+		expect(order).toEqual(["daemon:stop:begin"]);
 
-		finishServiceStop.resolve();
+		finishDaemonStop.resolve();
 		await stopping;
 
-		expect(order).toEqual(["service:stop:begin", "service:stop:end", "stop:beta", "stop:core"]);
+		expect(order).toEqual(["daemon:stop:begin", "daemon:stop:end", "stop:beta", "stop:core"]);
 	});
 
 	it("halts remaining activations and cleans up cleanly when kernel.stop() is called mid-activate()", async () => {

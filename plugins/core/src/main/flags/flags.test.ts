@@ -5,10 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 import {
 	definePlugin,
 	flagKey,
+	KernelDaemons,
 	KernelFlags,
 	KernelIdentityProvider,
 	KernelLinkedAccount,
-	KernelServices,
 	type AccountInput,
 	type AccountSource,
 } from "@kilo-desktop/kernel";
@@ -167,12 +167,12 @@ describe("LaunchDarkly as the flag source", () => {
 		expect(value("theme")).toBe("red");
 	});
 
-	it("closes the provider when the app stops, without registering a background service", async () => {
+	it("closes the provider when the app stops, without registering a supervised daemon", async () => {
 		const provider = new FakeProvider();
 		const { kernel } = await boot(provider);
 
 		expect(
-			kernel.kernelSdk.domainObjects.get(KernelServices)?.getState().services,
+			kernel.kernelSdk.domainObjects.get(KernelDaemons)?.getState().daemons,
 		).not.toHaveProperty("kilo.core/launchdarkly");
 
 		await kernel.stop();

@@ -93,8 +93,8 @@ export const KernelCommand = defineExtensionPoint({
 	implementation: implementation<CommandHandler>("any"),
 });
 
-export interface ServiceContext {
-	/** Aborted when the service is being stopped. */
+export interface DaemonContext {
+	/** Aborted when the daemon is being stopped. */
 	readonly signal: AbortSignal;
 	/** Reports human-readable progress ("Starting Kilo…"). */
 	progress(message: string): void;
@@ -102,16 +102,16 @@ export interface ServiceContext {
 	fail(error: unknown): void;
 }
 
-export interface ServiceImplementation {
+export interface DaemonImplementation {
 	/** Resolves once the daemon is ready. */
-	start(context: ServiceContext): void | Promise<void>;
+	start(context: DaemonContext): void | Promise<void>;
 	stop?(): void | Promise<void>;
 	health?(): boolean | Promise<boolean>;
 }
 
 /** Supervised long-running daemon (child process). */
-export const KernelService = defineExtensionPoint({
-	id: "kernel/service",
+export const KernelDaemon = defineExtensionPoint({
+	id: "kernel/daemon",
 	kind: "additive",
 	description: "A supervised daemon.",
 	metadata: z.object({
@@ -127,7 +127,7 @@ export const KernelService = defineExtensionPoint({
 			.default({ policy: "on-failure", maxRetries: 3, initialDelayMs: 1_000, maxDelayMs: 60_000 }),
 		stopTimeoutMs: z.number().int().positive().default(5_000),
 	}),
-	implementation: implementation<ServiceImplementation>("main"),
+	implementation: implementation<DaemonImplementation>("main"),
 });
 
 /** Asked before quitting. Fails open so a plugin can never trap the user. */
@@ -154,7 +154,7 @@ export const KERNEL_EXTENSION_POINTS = [
 	KernelRoot,
 	KernelWindowView,
 	KernelCommand,
-	KernelService,
+	KernelDaemon,
 	KernelQuit,
 	KernelWindowClose,
 ];

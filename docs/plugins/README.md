@@ -27,7 +27,7 @@ Design the feature first, in terms of the building blocks:
 - Which domain objects own its state?
 - Which existing extension points does it contribute to?
 - Does it need an extension point of its own?
-- Which commands, context keys, object types and services does it add?
+- Which commands, context keys, object types and daemons does it add?
 
 [plugin-architecture.md](../plugin-architecture.md#designing-a-feature)
 walks through these questions, and the
@@ -207,11 +207,11 @@ export const todosMainEntry = definePlugin({
    commands.
 3. **Window shown.** Each window runs the web entries' `register(sdk)`.
 4. **Start (main).** Once `environmentReady` settles, main entries' optional
-   `start(sdk)` hooks and `startOn: "activation"` `kernel/service` daemons run
+   `start(sdk)` hooks and `startOn: "activation"` `kernel/daemon` daemons run
    non-blockingly in parallel. Use `start()` for in-process async work
-   (watchers, local servers, disk sync, network) and `kernel/service` for
+   (watchers, local servers, disk sync, network) and `kernel/daemon` for
    supervised child processes that need crash restarts or `startOn: "first-use"`.
-5. **Stop (main).** Supervised services stop in reverse order, then main
+5. **Stop (main).** Supervised daemons stop in reverse order, then main
    entries' optional `stop()` hooks are awaited in reverse plugin dependency
    order (3 s per-plugin timeout, 10 s overall cap) while dependencies' domain
    objects are still alive.

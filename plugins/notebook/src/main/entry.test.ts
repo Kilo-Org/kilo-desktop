@@ -5,10 +5,10 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+	KernelDaemons,
 	KernelDialogs,
 	KernelError,
 	KernelOs,
-	KernelServices,
 	type KernelLogger,
 } from "@kilo-desktop/kernel";
 import {
@@ -24,7 +24,7 @@ import {
 	NOTEBOOK_PANE_KIND,
 	NOTEBOOK_TELEMETRY_FLAG,
 	Notebooks,
-	RUNTIMED_SERVICE_KEY,
+	RUNTIMED_DAEMON_KEY,
 } from "../contracts/index.js";
 import { findRuntimedArtifact } from "../packaging/artifacts.js";
 import { NOTEBOOK_ID } from "../test/fake-host-service.js";
@@ -176,9 +176,7 @@ describe("kilo.notebook in main", () => {
 			runtimedBinaryPath: "/resources/runtimed/runtimed-nightly",
 		});
 		expect(
-			host.main.kernelSdk.domainObjects.get(KernelServices)!.getState().services[
-				RUNTIMED_SERVICE_KEY
-			],
+			host.main.kernelSdk.domainObjects.get(KernelDaemons)!.getState().daemons[RUNTIMED_DAEMON_KEY],
 		).toMatchObject({ status: "ready" });
 	});
 
@@ -196,19 +194,18 @@ describe("kilo.notebook in main", () => {
 			},
 		});
 		expect(
-			host.main.kernelSdk.domainObjects.get(KernelServices)!.getState().services[
-				RUNTIMED_SERVICE_KEY
-			]?.status,
+			host.main.kernelSdk.domainObjects.get(KernelDaemons)!.getState().daemons[RUNTIMED_DAEMON_KEY]
+				?.status,
 		).toBe("failed");
 	});
 
-	it("releases the runtime when its service stops, and starts a new one on next use", async () => {
+	it("releases the runtime when its daemon stops, and starts a new one on next use", async () => {
 		const host = await boot();
 		await host.notebooks.methods.status(undefined);
 
 		await host.main.kernelSdk.domainObjects
-			.get(KernelServices)!
-			.methods.restart({ key: RUNTIMED_SERVICE_KEY });
+			.get(KernelDaemons)!
+			.methods.restart({ key: RUNTIMED_DAEMON_KEY });
 		await host.notebooks.methods.status(undefined);
 
 		expect(host.services.disposed).toHaveBeenCalled();

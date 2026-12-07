@@ -8,11 +8,11 @@
  *   the router, the proxy and the provider entry, as in origin. Activation
  *   refreshes the registry and publishes the entry (the proxy listens, no
  *   process yet), so kilo.core's first config sync already has it.
- * - The router process belongs to the `router` kernel service
+ * - The router process belongs to the `router` kernel daemon
  *   (`window-shown`, its own restart): starting it lets the service run the
  *   router when models are registered; stopping it (quit, or a restart from
  *   Diagnostics) stops the router and the proxy. `prepare`, `connect` and the
- *   proxy's model loads ask `kernel/services` for it first, so a failed start
+ *   proxy's model loads ask `kernel/daemons` for it first, so a failed start
  *   shows in Diagnostics. llama.cpp comes from `LOCAL_LLAMA_SERVER_PATH`, else
  *   the `kilo.local-inference/llama-runtime` contributions (e.g.
  *   kilo.environments' conda environment), read per start.
@@ -45,9 +45,9 @@ import path from "node:path";
 
 import {
 	definePlugin,
+	KernelDaemon,
+	KernelDaemons,
 	KernelError,
-	KernelService,
-	KernelServices,
 	mainHost,
 	type Contribution,
 	type PluginEntry,
@@ -66,7 +66,7 @@ import {
 	ModelLaunchRecipePoint,
 	modelLaunchRecipeSchema,
 	ModelServer,
-	ROUTER_SERVICE_KEY,
+	ROUTER_DAEMON_KEY,
 	type LocalModel,
 	type LocalModelsState,
 	type ModelCatalogAccess,
@@ -298,8 +298,8 @@ export function createLocalInferenceMainEntry(
 			const ensureRouter = async () => {
 				// A failed start shows in Diagnostics; the caller still gets the service's own answer.
 				await sdk.domainObjects
-					.get(KernelServices)
-					?.methods.ensureStarted({ key: ROUTER_SERVICE_KEY })
+					.get(KernelDaemons)
+					?.methods.ensureStarted({ key: ROUTER_DAEMON_KEY })
 					.catch(() => undefined);
 			};
 
@@ -481,7 +481,7 @@ export function createLocalInferenceMainEntry(
 			};
 
 			sdk.extensions.implement(AiProviderPoint, LOCAL_MODEL_SERVER_CONTRIBUTION, provider.source);
-			sdk.extensions.implement(KernelService, "router", {
+			sdk.extensions.implement(KernelDaemon, "router", {
 				start: () => service.start(),
 				stop: () => service.stop(),
 			});

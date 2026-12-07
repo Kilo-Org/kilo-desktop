@@ -157,7 +157,7 @@
 					"name": "Terms Acceptance Linked"
 				}
 			],
-			"kernel/service": [
+			"kernel/daemon": [
 				{
 					"id": "server",
 					"title": "Kilo server",

@@ -62,8 +62,8 @@ export const ENVIRONMENTS_FLAG = "environments-feature";
 /** The settings section's id (its path is `/settings/environments`). */
 export const ENVIRONMENTS_SETTINGS_SECTION = "environments";
 
-/** The `kernel/services` key of the conda bridge daemon. */
-export const BRIDGE_SERVICE_KEY = "kilo.environments/bridge";
+/** The `kernel/daemons` key of the conda bridge daemon. */
+export const BRIDGE_DAEMON_KEY = "kilo.environments/bridge";
 
 /**
  * Origin's agent tools (`kilo.core/tool` ids), so Kilo still sees

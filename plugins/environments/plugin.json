@@ -35,7 +35,7 @@
 	],
 	"contributes": {
 		"extensions": {
-			"kernel/service": [
+			"kernel/daemon": [
 				{
 					"id": "bridge",
 					"title": "Conda environments bridge",

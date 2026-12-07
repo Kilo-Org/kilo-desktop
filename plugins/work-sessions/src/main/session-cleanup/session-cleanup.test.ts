@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { KernelFlagSource, KernelServices, type FlagValue } from "@kilo-desktop/kernel";
+import { KernelDaemons, KernelFlagSource, type FlagValue } from "@kilo-desktop/kernel";
 import { testPlugin } from "@kilo-desktop/kernel/testing";
 
 import {
@@ -459,11 +459,11 @@ describe("session cleanup", () => {
 		expect(host.sessionCleanup.getState().actions[INACTIVE_SESSION_CLEANUP_RULE]).toBeUndefined();
 	});
 
-	it("runs via plugin start/stop without registering a kernel/service and scopes all live subscriptions to SessionCleanup", async () => {
+	it("runs via plugin start/stop without registering a kernel/daemon and scopes all live subscriptions to SessionCleanup", async () => {
 		const host = await boot();
 
 		expect(
-			host.get.get(KernelServices)!.getState().services["kilo.work-sessions/session-cleanup"],
+			host.get.get(KernelDaemons)!.getState().daemons["kilo.work-sessions/session-cleanup"],
 		).toBeUndefined();
 		const pluginLevel = host.kernel.domainObjects
 			.subscriptions()

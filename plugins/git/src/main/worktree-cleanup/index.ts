@@ -1,16 +1,18 @@
 import { lstat } from "node:fs/promises";
 
 import {
-	KernelService,
+	KernelFlags,
 	KernelSystem,
 	mainHost,
 	type AnyDomainObject,
+	type DomainObjectContext,
 	type DomainObjectHandle,
 	type DomainObjectProvider,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 import { Chats, KiloServer } from "@kilo-desktop/plugin-core/contracts";
 import {
+	SESSION_CLEANUP_FLAG,
 	WorkSessions,
 	Workspaces,
 	type VcsImplementation,
@@ -50,11 +52,17 @@ export interface WorktreeCleanupOptions {
 	readonly checkIntervalMs?: number;
 }
 
+export interface WorktreeCleanupLifecycle {
+	start(): void;
+	stop(): Promise<void>;
+}
+
 /**
  * Automatic worktree cleanup in main: persists the Settings → Cleanup →
  * Worktrees toggles and day thresholds (`kilo.git/worktree-cleanup`), and runs
- * a serialized background sweep (`kernel/service` `"worktree-cleanup"`) that
- * removes managed git worktrees when one of the enabled rules applies:
+ * a serialized background sweep (started and stopped via plugin lifecycle while
+ * `kernel/flag:session-cleanup` is on) that removes managed git worktrees when
+ * one of the enabled rules applies:
  *
  * - **Merged**: the worktree's pull request is merged and its HEAD is included
  *   in the repository's default branch (via `merge-base --is-ancestor`, or an
@@ -83,7 +91,10 @@ export interface WorktreeCleanupOptions {
  *   history; disposes the Kilo server instance first (best effort) so open file
  *   handles don't block deletion.
  */
-export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanupOptions): void {
+export function activateWorktreeCleanup(
+	sdk: PluginSdk,
+	options: WorktreeCleanupOptions,
+): WorktreeCleanupLifecycle {
 	const { client, vcs } = options;
 	const now = options.now ?? Date.now;
 	const checkIntervalMs = options.checkIntervalMs ?? CHECK_INTERVAL_MS;
@@ -144,51 +155,58 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 		});
 	}
 
+	let worktreeCleanupCtx: DomainObjectContext<typeof WorktreeCleanup> | undefined;
+
 	const provider: DomainObjectProvider<typeof WorktreeCleanup> = sdk.domainObjects.provide(
 		WorktreeCleanup,
-		() => ({
-			initialState: readState(),
-			methods: {
-				update: (patch) => {
-					const next = mergeState(readState(), patch);
-					store.set(next);
-					provider.setState(next);
-					if (!next.deleteOnSessionDelete) pendingDeleted.clear();
-					requestCheck();
-					return next;
-				},
-				preview: async (patch) => {
-					const next = mergeState(provider.state, patch);
-					if (!next.deleteMerged && !next.deleteInactive && !next.deleteArchived) {
-						return { matchCount: 0 };
-					}
-					const workSessions = sdk.domainObjects.get(WorkSessions)?.getState().workSessions ?? [];
-					const chats = sdk.domainObjects.get(Chats)?.getState().chats ?? {};
-					const keyOf = await buildCanonicalLookup(
-						workSessions.flatMap((session) => (session.directory ? [session.directory] : [])),
-					);
-					const groups = groupWorktreeSessions(workSessions, keyOf);
-					const pullRequestFor = createPullRequestLookup();
-					const at = now();
-					let matchCount = 0;
-					for (const group of groups) {
-						if (!isGroupSafeForCleanup(group, chats)) continue;
-						let matches = evaluateTimeCleanupRules(group, next, at) !== null;
-						if (!matches && next.deleteMerged) {
-							// react-doctor-disable-next-line react-doctor/async-await-in-loop
-							const pr = await pullRequestFor(group.directory, group.key);
-							matches = pr?.state === "merged" && pr.headBranch === group.branch;
+		(ctx) => {
+			worktreeCleanupCtx = ctx;
+			return {
+				initialState: readState(),
+				methods: {
+					update: (patch) => {
+						const next = mergeState(readState(), patch);
+						store.set(next);
+						provider.setState(next);
+						if (!next.deleteOnSessionDelete) pendingDeleted.clear();
+						requestCheck();
+						return next;
+					},
+					preview: async (patch) => {
+						const next = mergeState(provider.state, patch);
+						if (!next.deleteMerged && !next.deleteInactive && !next.deleteArchived) {
+							return { matchCount: 0 };
 						}
-						if (!matches) continue;
-						// react-doctor-disable-next-line react-doctor/async-await-in-loop
-						if (!(await isDirectoryWithoutSymlink(group.directory))) continue;
-						matchCount += 1;
-					}
-					return { matchCount };
+						const workSessions = sdk.domainObjects.get(WorkSessions)?.getState().workSessions ?? [];
+						const chats = sdk.domainObjects.get(Chats)?.getState().chats ?? {};
+						const keyOf = await buildCanonicalLookup(
+							workSessions.flatMap((session) => (session.directory ? [session.directory] : [])),
+						);
+						const groups = groupWorktreeSessions(workSessions, keyOf);
+						const pullRequestFor = createPullRequestLookup();
+						const at = now();
+						let matchCount = 0;
+						for (const group of groups) {
+							if (!isGroupSafeForCleanup(group, chats)) continue;
+							let matches = evaluateTimeCleanupRules(group, next, at) !== null;
+							if (!matches && next.deleteMerged) {
+								// react-doctor-disable-next-line react-doctor/async-await-in-loop
+								const pr = await pullRequestFor(group.directory, group.key);
+								matches = pr?.state === "merged" && pr.headBranch === group.branch;
+							}
+							if (!matches) continue;
+							// react-doctor-disable-next-line react-doctor/async-await-in-loop
+							if (!(await isDirectoryWithoutSymlink(group.directory))) continue;
+							matchCount += 1;
+						}
+						return { matchCount };
+					},
 				},
-			},
-		}),
+			};
+		},
 	);
+
+	let inFlight: Promise<void> | undefined;
 
 	function requestCheck(): void {
 		if (!serviceRunning) return;
@@ -198,7 +216,10 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 		queueMicrotask(() => {
 			scheduled = false;
 			if (!serviceRunning || running || !requested) return;
-			void drain();
+			const run = drain().finally(() => {
+				if (inFlight === run) inFlight = undefined;
+			});
+			inFlight = run;
 		});
 	}
 
@@ -568,78 +589,137 @@ export function activateWorktreeCleanup(sdk: PluginSdk, options: WorktreeCleanup
 
 	const stops: (() => void)[] = [];
 
-	sdk.extensions.implement(KernelService, "worktree-cleanup", {
-		start() {
-			serviceRunning = true;
-			const track = <T extends AnyDomainObject>(
-				object: T,
-				subscribe: (handle: DomainObjectHandle<T>) => () => void,
-			) => {
-				let unsubscribe: (() => void) | undefined;
-				stops.push(
-					sdk.domainObjects.track(object, {
-						added: (handle) => {
-							unsubscribe?.();
-							unsubscribe = subscribe(handle);
-							requestCheck();
-						},
-						removed: () => {
-							unsubscribe?.();
-							unsubscribe = undefined;
-						},
-					}),
-				);
-				stops.push(() => unsubscribe?.());
-			};
-
-			track(WorkSessions, (handle) => {
-				const stopUpdated = handle.on("updated", ({ before, after }) => {
-					if (
-						provider.state.deleteArchived &&
-						provider.state.archivedDays === 0 &&
-						!before.archived &&
-						after.archived
-					) {
+	function startLoop(): void {
+		if (serviceRunning || pluginStopped) return;
+		const domainObjects = worktreeCleanupCtx?.domainObjects;
+		if (!domainObjects) return;
+		serviceRunning = true;
+		const track = <T extends AnyDomainObject>(
+			object: T,
+			subscribe: (handle: DomainObjectHandle<T>) => () => void,
+		) => {
+			let unsubscribe: (() => void) | undefined;
+			stops.push(
+				domainObjects.track(object, {
+					added: (handle) => {
+						unsubscribe?.();
+						unsubscribe = subscribe(handle);
 						requestCheck();
-					}
-				});
-				const stopDeleted = handle.on("deleted", ({ workSession, removeCopy, keepCopy }) => {
-					if (removeCopy || keepCopy || !provider.state.deleteOnSessionDelete) return;
-					if (!workSession.directory || !workSession.branch) return;
-					pendingDeleted.set(normalizeDirectoryKey(workSession.directory), {
-						directory: workSession.directory,
-						branch: workSession.branch,
-					});
+					},
+					removed: () => {
+						unsubscribe?.();
+						unsubscribe = undefined;
+					},
+				}),
+			);
+			stops.push(() => unsubscribe?.());
+		};
+
+		track(WorkSessions, (handle) => {
+			const stopUpdated = handle.on("updated", ({ before, after }) => {
+				if (
+					provider.state.deleteArchived &&
+					provider.state.archivedDays === 0 &&
+					!before.archived &&
+					after.archived
+				) {
 					requestCheck();
-				});
-				return () => {
-					stopUpdated();
-					stopDeleted();
-				};
+				}
 			});
-			track(PullRequests, (handle) => {
-				syncMergedPullRequests(handle.getState().byDirectory);
-				const stopSubscribe = handle.subscribe((state) => {
-					if (syncMergedPullRequests(state.byDirectory) && provider.state.deleteMerged) {
-						requestCheck();
-					}
+			const stopDeleted = handle.on("deleted", ({ workSession, removeCopy, keepCopy }) => {
+				if (removeCopy || keepCopy || !provider.state.deleteOnSessionDelete) return;
+				if (!workSession.directory || !workSession.branch) return;
+				pendingDeleted.set(normalizeDirectoryKey(workSession.directory), {
+					directory: workSession.directory,
+					branch: workSession.branch,
 				});
-				return () => {
-					stopSubscribe();
-					seenMerged.clear();
-				};
+				requestCheck();
 			});
-			track(KernelSystem, (handle) => handle.on("resume", requestCheck));
+			return () => {
+				stopUpdated();
+				stopDeleted();
+			};
+		});
+		track(PullRequests, (handle) => {
+			syncMergedPullRequests(handle.getState().byDirectory);
+			const stopSubscribe = handle.subscribe((state) => {
+				if (syncMergedPullRequests(state.byDirectory) && provider.state.deleteMerged) {
+					requestCheck();
+				}
+			});
+			return () => {
+				stopSubscribe();
+				seenMerged.clear();
+			};
+		});
+		track(KernelSystem, (handle) => handle.on("resume", requestCheck));
 
-			const timer = setInterval(() => requestCheck(), checkIntervalMs);
-			timer.unref?.();
-			stops.push(() => clearInterval(timer));
-			requestCheck();
-		},
-		stop() {
-			serviceRunning = false;
-			seenMerged.clear();
-			for (const stop of stops.splice(0)) stop();
-		},
+		const timer = setInterval(() => requestCheck(), checkIntervalMs);
+		timer.unref?.();
+		stops.push(() => clearInterval(timer));
+		requestCheck();
+	}
+
+	function stopLoop(): void {
+		if (!serviceRunning) return;
+		serviceRunning = false;
+		seenMerged.clear();
+		pendingDeleted.clear();
+		for (const stop of stops.splice(0)) stop();
+	}
+
+	let pluginStarted = false;
+	let pluginStopped = false;
+	let stopFlagTrack: (() => void) | undefined;
+	let stopFlagSub: (() => void) | undefined;
+
+	const reconcileFlag = (enabled: boolean) => {
+		if (enabled && pluginStarted && !pluginStopped) startLoop();
+		else stopLoop();
+	};
+
+	const tearDownFlags = () => {
+		stopFlagSub?.();
+		stopFlagSub = undefined;
+		stopFlagTrack?.();
+		stopFlagTrack = undefined;
+	};
+
+	const start = () => {
+		if (pluginStarted || pluginStopped) return;
+		const domainObjects = worktreeCleanupCtx?.domainObjects;
+		if (!domainObjects) return;
+		pluginStarted = true;
+		stopFlagTrack = domainObjects.track(KernelFlags, {
+			added: (handle) => {
+				stopFlagSub?.();
+				stopFlagSub = handle.subscribe((state) => {
+					reconcileFlag(state.flags[SESSION_CLEANUP_FLAG]?.value === true);
+				});
+				reconcileFlag(handle.getState().flags[SESSION_CLEANUP_FLAG]?.value === true);
+			},
+			removed: () => {
+				stopFlagSub?.();
+				stopFlagSub = undefined;
+				stopLoop();
+			},
+		});
+	};
+
+	const stop = async () => {
+		pluginStopped = true;
+		pluginStarted = false;
+		tearDownFlags();
+		stopLoop();
+		await inFlight;
+	};
+
+	sdk.onDispose(() => {
+		pluginStopped = true;
+		pluginStarted = false;
+		tearDownFlags();
+		stopLoop();
 	});
+
+	return { start, stop };
 }

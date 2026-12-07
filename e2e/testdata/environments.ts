@@ -46,6 +46,24 @@ export const environmentsData = {
 		ascending: "Ascending",
 		descending: "Descending",
 	},
+	/**
+	 * Search queries and the empty state's copy. Each query matches only a sandbox
+	 * fixture, so host environments cannot change the expected result count.
+	 */
+	search: {
+		/** One-letter query; every listed row's name or prefix must contain it. */
+		oneLetterQuery: "l",
+		/** Two-letter prefix of the all-caps fixture's name. */
+		twoLetterQuery: "mi",
+		/** Lowercase query for the all-caps fixture, proving case-insensitive matching. */
+		nameQuery: "e2e-sort-mike",
+		/** Matches only the sort-b directory in the prefix, not any fixture's name. */
+		prefixQuery: "sort-b",
+		noMatchQuery: "no-such-environment-xyz",
+		emptyTitle: "No environments match",
+		emptyDescription: "Try a different name or location.",
+		clearLabel: "Clear search",
+	},
 	/** The real bridge applies an empty create offline; allow for its cold start. */
 	createTimeoutMs: 180_000,
 	/**

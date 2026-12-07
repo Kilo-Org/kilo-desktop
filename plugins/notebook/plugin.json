@@ -77,7 +77,6 @@
 				{
 					"id": "runtimed",
 					"title": "Notebook runtime",
-					"kind": "daemon",
 					"startOn": "first-use",
 					"restart": {
 						"policy": "never"

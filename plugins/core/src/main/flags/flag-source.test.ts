@@ -65,6 +65,16 @@ describe("LaunchDarklyFlagSource", () => {
 		expect(ld.identify).toHaveBeenCalledOnce();
 	});
 
+	it("disposes the underlying provider only once when called repeatedly", async () => {
+		const ld = provider({});
+		const source = new LaunchDarklyFlagSource({ provider: ld, logger: silent });
+
+		await Promise.all([source.dispose(), source.dispose()]);
+		await source.dispose();
+
+		expect(ld.dispose).toHaveBeenCalledOnce();
+	});
+
 	it("does not mark answered when a superseded identify settles before the latest one", async () => {
 		const resolvers: Array<() => void> = [];
 		const ld = provider({ beta: true });

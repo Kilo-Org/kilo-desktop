@@ -38,8 +38,7 @@
 			"kernel/service": [
 				{
 					"id": "bridge",
-					"title": "Conda bridge",
-					"kind": "daemon",
+					"title": "Conda environments bridge",
 					"startOn": "first-use",
 					"restart": {
 						"policy": "never"

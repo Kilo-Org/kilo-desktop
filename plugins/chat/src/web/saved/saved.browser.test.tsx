@@ -132,6 +132,11 @@ describe("Save in the chat", () => {
 	it("says a selection is too long to save instead of failing silently", async () => {
 		const long = "Detail. ".repeat(1_400).trim();
 		const host = await showReply({ answer: `${ANSWER}\n\n${long}` });
+		// The menu closes when the transcript scrolls: let the long reply finish scrolling to the bottom first.
+		const viewport = document.querySelector<HTMLElement>('[data-slot="aui_thread-viewport"]')!;
+		await expect
+			.poll(() => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop)
+			.toBeLessThan(2);
 
 		await selectText(long, long);
 		await page.getByTestId("chat-selection-menu-save").click();

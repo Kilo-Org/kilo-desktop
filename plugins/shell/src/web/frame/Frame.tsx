@@ -184,16 +184,16 @@ export function Frame({ children }: { readonly children: ReactNode }) {
 					The right sidebar sits beside the main area, under the top bar, which keeps the full width.
 					--shell-main-inset is the space at the main area's right edge, between its surface and the
 					panel: the card's margin (mx-2), or a canvas's own padding (a work session's p-1.5).
-					--shell-main-x is the horizontal margin outside shell-main so the right sidebar can cap its
-					width via 100cqi without squeezing shell-main below its minimum width.
+					--shell-main-mx is shell-main's per-side horizontal margin, shared with RightSidebar so it
+					can cap its width via 100cqi without squeezing shell-main below its minimum width.
 				*/}
-				<div className="@container flex min-h-0 min-w-0 flex-1 [--shell-main-inset:--spacing(2)] [--shell-main-x:--spacing(4)] has-[[data-shell-canvas]:not([hidden]_*)]:[--shell-main-inset:--spacing(1.5)] has-[[data-shell-canvas]:not([hidden]_*)]:[--shell-main-x:0px]">
+				<div className="@container flex min-h-0 min-w-0 flex-1 [--shell-main-inset:--spacing(2)] [--shell-main-mx:--spacing(2)] has-[[data-shell-canvas]:not([hidden]_*)]:[--shell-main-inset:--spacing(1.5)] has-[[data-shell-canvas]:not([hidden]_*)]:[--shell-main-mx:0px]">
 					{/* [data-shell-canvas] is SHELL_CANVAS_ATTRIBUTE, spelled out for Tailwind; one under a `hidden` element doesn't count. */}
 					<div
 						ref={main}
 						data-qa-id="shell-main"
 						hidden={rightSidebarExpanded}
-						className="bg-card pane-edge mx-2 mb-2 flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain rounded-lg [--pane-surface:var(--color-card)] has-[[data-shell-canvas]:not([hidden]_*)]:m-0 has-[[data-shell-canvas]:not([hidden]_*)]:overflow-visible has-[[data-shell-canvas]:not([hidden]_*)]:rounded-none has-[[data-shell-canvas]:not([hidden]_*)]:bg-transparent has-[[data-shell-canvas]:not([hidden]_*)]:ring-0"
+						className="bg-card pane-edge mx-(--shell-main-mx) mb-2 flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain rounded-lg [--pane-surface:var(--color-card)] has-[[data-shell-canvas]:not([hidden]_*)]:mb-0 has-[[data-shell-canvas]:not([hidden]_*)]:overflow-visible has-[[data-shell-canvas]:not([hidden]_*)]:rounded-none has-[[data-shell-canvas]:not([hidden]_*)]:bg-transparent has-[[data-shell-canvas]:not([hidden]_*)]:ring-0"
 					>
 						{children}
 					</div>

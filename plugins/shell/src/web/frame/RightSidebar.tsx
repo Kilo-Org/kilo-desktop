@@ -19,9 +19,7 @@ const DEFAULT_WIDTH = 420;
 const MIN_WIDTH = 280;
 /** Minimum width reserved for the main area beside an open right sidebar panel. */
 const MAIN_MIN_WIDTH = 360;
-/** Fixed right-side chrome around the panel: aside mr-1.5 (6) + rail w-7 (28) + area mr-2 (8). */
-const RIGHT_CHROME_PX = 42;
-const MAX_WIDTH_CSS = `max(${MIN_WIDTH}px, calc(100cqi - ${MAIN_MIN_WIDTH + RIGHT_CHROME_PX}px - var(--shell-main-x, 0px)))`;
+const MAX_WIDTH_CSS = `max(${MIN_WIDTH}px, calc(100cqi - ${MAIN_MIN_WIDTH}px - var(--right-sidebar-gap) - var(--right-sidebar-rail) - var(--right-sidebar-edge) - (var(--shell-main-mx, 0px) * 2)))`;
 
 const selectComponent = (implementation: RightSidebarPanelImplementation) =>
 	implementation.component;
@@ -75,7 +73,7 @@ function Rail({
 			aria-label="Right sidebar"
 			// pt-1.5 is a work session's pane tab strip padding (p-1.5), so the first icon
 			// centres on the panes' tab headers beside it.
-			className="flex w-7 shrink-0 flex-col items-center gap-1 pt-1.5"
+			className="flex w-(--right-sidebar-rail) shrink-0 flex-col items-center gap-1 pt-1.5"
 			data-qa-id="right-sidebar-rail"
 		>
 			{panels.map((panel) => {
@@ -132,7 +130,7 @@ function PanelSlot({
 				expanded
 					? "min-w-0 flex-1"
 					: settled
-						? "min-w-[calc(280px+--spacing(1.5))]"
+						? "min-w-[calc(280px+var(--right-sidebar-gap))]"
 						: "overflow-hidden",
 			)}
 			// A one-shot reveal that must reflow the main pane; it snaps under reduced motion.
@@ -195,7 +193,7 @@ function OpenPanel({
 				aria-label={panel.metadata.title}
 				data-qa-id="right-sidebar"
 				className={cn(
-					"bg-card pane-edge mr-1.5 flex min-h-0 flex-col overflow-hidden rounded-lg [--pane-surface:var(--color-card)]",
+					"bg-card pane-edge mr-(--right-sidebar-gap) flex min-h-0 flex-col overflow-hidden rounded-lg [--pane-surface:var(--color-card)]",
 					expanded ? "min-w-0 flex-1" : settled ? "min-w-[280px] shrink" : "shrink-0",
 				)}
 				style={expanded ? undefined : { width, maxWidth: MAX_WIDTH_CSS }}
@@ -239,11 +237,16 @@ function OpenPanel({
 	);
 }
 
-/** True while a right sidebar panel is open and expanded over the main area. */
-export function useRightSidebarExpanded(): boolean {
+function useRightSidebarSelection() {
 	const { open, selected, expanded } = useRightSidebar();
 	const panels = useExtensions(RightSidebarPanel);
-	return Boolean(open && expanded && panels.some((panel) => panel.key === selected));
+	const current = open ? panels.find((panel) => panel.key === selected) : undefined;
+	return { panels, current, isExpanded: Boolean(current && expanded) };
+}
+
+/** True while a right sidebar panel is open and expanded over the main area. */
+export function useRightSidebarExpanded(): boolean {
+	return useRightSidebarSelection().isExpanded;
 }
 
 /**
@@ -255,11 +258,8 @@ export function useRightSidebarExpanded(): boolean {
  */
 export function RightSidebar({ main }: { readonly main: RefObject<HTMLElement | null> }) {
 	const ui = useShellUi();
-	const { open, selected, expanded } = useRightSidebar();
-	const panels = useExtensions(RightSidebarPanel);
+	const { panels, current, isExpanded } = useRightSidebarSelection();
 	if (panels.length === 0) return null;
-	const current = open ? panels.find((panel) => panel.key === selected) : undefined;
-	const isExpanded = Boolean(current && expanded);
 	const toggle = (key: string) =>
 		ui.setRightSidebar(
 			current?.key === key
@@ -268,7 +268,10 @@ export function RightSidebar({ main }: { readonly main: RefObject<HTMLElement | 
 		);
 	return (
 		<div
-			className={cn("mr-2 mb-2 flex min-h-0 min-w-0", isExpanded && "ml-2 flex-1")}
+			className={cn(
+				"mr-(--right-sidebar-edge) mb-2 flex min-h-0 min-w-0 [--right-sidebar-edge:--spacing(2)] [--right-sidebar-gap:--spacing(1.5)] [--right-sidebar-rail:--spacing(7)]",
+				isExpanded && "ml-(--right-sidebar-edge) flex-1",
+			)}
 			data-qa-id="right-sidebar-area"
 		>
 			<AnimatePresence initial={false}>

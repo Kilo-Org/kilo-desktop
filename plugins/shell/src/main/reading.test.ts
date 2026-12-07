@@ -5,7 +5,8 @@ import {
 	KernelTelemetrySink,
 	type TelemetryEnvelope,
 } from "@kilo-desktop/kernel";
-import { createMemoryStorage, testManifest } from "@kilo-desktop/kernel/testing";
+import { createMainKernel, type MainKernel } from "@kilo-desktop/kernel/main";
+import { createMemoryStorage, createTestHost, testManifest } from "@kilo-desktop/kernel/testing";
 import { createPluginHost, type PluginHost } from "@kilo-desktop/kernel/testing/plugin-host";
 import { DEFAULT_READING_SETTINGS } from "@kilo-desktop/ui/lib/reading/settings";
 
@@ -167,6 +168,59 @@ describe("reading preferences (main)", () => {
 		// The decision is made at boot: a send would have moved this on.
 		expect(storage.saved.get("reading")).toMatchObject({ lastSnapshotAt: DAY * 10 });
 		expect(sameDay.sent()).toEqual([]);
+	});
+});
+
+describe("reading activation (main)", () => {
+	const kernels: MainKernel[] = [];
+	afterEach(async () => {
+		for (const kernel of kernels.splice(0)) await kernel.stop();
+	});
+
+	it("activates kilo.shell when data collection is already allowed, as at app start", async () => {
+		const envelopes: TelemetryEnvelope[] = [];
+		const activationErrors: unknown[] = [];
+		const kernel = createMainKernel({
+			host: createTestHost(),
+			registrations: [
+				{
+					manifest: testManifest("acme.sink", {
+						contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } },
+					}),
+					entry: {
+						register: (sdk) => {
+							sdk.extensions.implement(KernelTelemetrySink, "sink", {
+								deliver: (envelope) => void envelopes.push(envelope),
+							});
+						},
+					},
+				},
+				{
+					manifest,
+					definitions: SHELL_DEFINITIONS,
+					entry: createShellMainEntry({ reading: { now: () => DAY * 10 } }),
+				},
+			],
+			hostServices: (pluginId) => ({ storage: createMemoryStorage(`/data/${pluginId}`) }),
+			logger: {
+				debug: () => {},
+				info: () => {},
+				warn: () => {},
+				error: (...args: unknown[]) => void activationErrors.push(args),
+			},
+		});
+		kernels.push(kernel);
+		kernel.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
+			initialState: { choice: true, allowed: true, installationId: "i", environment: "preview" },
+			methods: { setChoice: () => {} },
+		}));
+
+		await kernel.start();
+
+		expect(activationErrors).toEqual([]);
+		await expect
+			.poll(() => envelopes.map(({ name }) => name))
+			.toEqual(["Reading Preferences Snapshot"]);
 	});
 });
 

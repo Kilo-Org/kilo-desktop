@@ -88,7 +88,9 @@ export function provideReading(
 				} catch {
 					return;
 				}
-				const settings = reading.state;
+				// `ctx.state`, not `reading.state`: `start()` runs inside `provide`, before
+				// `reading` is assigned, and snapshots at once when consent already exists.
+				const settings = ctx.state;
 				track("reading-preferences-snapshot", {
 					background: settings.background ?? "auto",
 					dimOtherParagraphs: settings.dimOtherParagraphs,

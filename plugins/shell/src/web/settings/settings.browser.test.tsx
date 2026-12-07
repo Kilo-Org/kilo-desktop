@@ -199,6 +199,10 @@ describe("settings host", () => {
 		await expect.element(page.getByText("Board switch")).toBeVisible();
 		await expect.element(page.getByRole("heading", { level: 2, name: "Board" })).toBeVisible();
 		await expect.element(page.getByRole("heading", { level: 1, name: "Models" })).toBeVisible();
+		await expect.element(page.getByTestId("settings-section-heading")).toHaveTextContent("Models");
+		await expect
+			.element(page.getByTestId("settings-subsection-heading"))
+			.toHaveTextContent("Board");
 
 		await openSettings("/settings/board");
 		await expect.element(page.getByText("Model list")).toBeVisible();

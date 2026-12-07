@@ -256,8 +256,11 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 		return { deleted: true };
 	}
 
+	let disposed = false;
+
 	async function checkFolders(): Promise<void> {
 		const next = await unavailableFolderIds(store.snapshot().workspaces);
+		if (disposed) return;
 		if (JSON.stringify(next) === JSON.stringify(unavailable)) return;
 		unavailable = next;
 		publish();
@@ -270,11 +273,15 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 		options.folderCheckIntervalMs ?? 30_000,
 	);
 	folderTimer.unref?.();
-	sdk.onDispose(() => clearInterval(folderTimer));
+	sdk.onDispose(() => {
+		disposed = true;
+		clearInterval(folderTimer);
+	});
 
 	const mode = originImportMode(store.snapshot());
 	if (options.originDatabase && mode !== "done") {
 		void importOrigin(sdk, options.originDatabase, options.loadSqlite, (imported) => {
+			if (disposed) return;
 			const current = store.snapshot().workspaces;
 			const existing = new Set(current.map((workspace) => workspace.id));
 			const merging =

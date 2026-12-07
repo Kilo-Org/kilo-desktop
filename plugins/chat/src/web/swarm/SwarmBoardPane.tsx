@@ -304,6 +304,7 @@ function usePostExtensions(
 	rootChatId: string,
 	workSessionId: string,
 	numbers: ReadonlyMap<string, number>,
+	onJump: (number: number) => void,
 ) {
 	const workspaceFolders =
 		useDomainObjectState(
@@ -311,7 +312,7 @@ function usePostExtensions(
 			(state: DomainObjectState<typeof Chats>) => state.chats[rootChatId]?.workspaceFolders,
 		) ?? NO_FOLDERS;
 	const files = useChatMarkdownExtensions({ workSessionId, workspaceFolders });
-	const refs = postRefsExtension(new Set(numbers.values()));
+	const refs = postRefsExtension(new Set(numbers.values()), onJump);
 	return refs ? [...files, refs] : files;
 }
 
@@ -379,7 +380,25 @@ function SwarmBoard({
 	readonly services: ChatMirrorServices;
 	readonly conversation: readonly [string, string] | null;
 }) {
-	const board = useSwarmBoard(rootChatId);
+	const storedFilter = useBoardFilter(rootChatId);
+	const setStoredFilter = useSwarmBoardStore((state) => state.setFilter);
+	const markSeen = useSwarmBoardStore((state) => state.markSeen);
+	const clearFocus = useSwarmBoardStore((state) => state.clearFocus);
+	const filter: BoardFilter = conversation
+		? { ...EMPTY_FILTER, agents: new Set(conversation), direction: "between" }
+		: storedFilter;
+	const setFilter = (next: BoardFilter) => setStoredFilter(rootChatId, next);
+	const filtering = isFiltering(filter);
+	const following = useRef(true);
+	const [arrivals, setArrivals] = useState<readonly string[]>([]);
+	const board = useSwarmBoard(rootChatId, {
+		onIncoming: (incoming) => {
+			if (visible && following.current && !filtering) return;
+			setArrivals((current) => [
+				...new Set([...current, ...incoming.map((message) => message.id)]),
+			]);
+		},
+	});
 	const openSubagent = useOpenSubagentPane();
 	const track = useTrack();
 	const copyText = useShellCopyText();
@@ -392,10 +411,6 @@ function SwarmBoard({
 	const now = useNow();
 	const panes = useDomainObject(Panes);
 	const interactions = usePendingInteractions();
-	const storedFilter = useBoardFilter(rootChatId);
-	const setStoredFilter = useSwarmBoardStore((state) => state.setFilter);
-	const markSeen = useSwarmBoardStore((state) => state.markSeen);
-	const clearFocus = useSwarmBoardStore((state) => state.clearFocus);
 	const chats = useDomainObjectState(
 		Chats,
 		(state: DomainObjectState<typeof Chats>) => state.chats,
@@ -409,29 +424,20 @@ function SwarmBoard({
 	const [copiedBoard, setCopiedBoard] = useState(false);
 	/** Posts the person folded or unfolded, overriding the default (long ones fold). */
 	const [folded, setFolded] = useState<ReadonlyMap<string, boolean>>(new Map());
-	const [pendingReveal, setPendingReveal] = useState<string | null>(() =>
-		revealFor(useSwarmBoardStore.getState().focus[rootChatId]),
-	);
+	const pendingReveal = useRef<string | null>(null);
 	const listRef = useRef<HTMLDivElement>(null);
-	const following = useRef(true);
 	const previousPosts = useRef<readonly BoardMessage[]>([]);
 	const readingAnchor = useRef<{ element: HTMLElement; top: number } | null>(null);
-	const [arrivals, setArrivals] = useState<readonly string[]>([]);
 	const viewedPosts = useRef(new Set<string>());
-	const filter: BoardFilter = conversation
-		? { ...EMPTY_FILTER, agents: new Set(conversation), direction: "between" }
-		: storedFilter;
-	const setFilter = (next: BoardFilter) => setStoredFilter(rootChatId, next);
 
 	const messages = board.feed.messages;
+	const visibleArrivals = arrivals.filter((id) => messages.some((message) => message.id === id));
 	const numbers = postNumbers(board.feed);
-	const extensions = usePostExtensions(rootChatId, workSessionId, numbers);
 	const colorOf = (id: string) => board.colors.get(id) ?? MAIN_AGENT_COLOR;
 	const nameOf = (id: string, label?: string) => participantName(id, label, board.team);
 	const memberOf = (id: string) =>
 		board.team.find((member) => (id === MAIN ? member.main : member.chatId === id));
 	const boardId = (member: TeamMember) => (member.main ? MAIN : member.chatId);
-	const filtering = isFiltering(filter);
 	const shown = filterMessages(messages, filter, { mainChatId: rootChatId, nameOf, numbers });
 	const newest = messages.at(-1);
 	const workers = board.team.filter((member) => !member.main);
@@ -548,17 +554,25 @@ function SwarmBoard({
 
 	/** Shows a post: unfolds it, drops a filter hiding it, then scrolls to it. */
 	const jumpTo = (messageId: string) => {
-		if (filtering && !conversation && !shown.some((message) => message.id === messageId)) {
+		const selector = postSelector(messageId);
+		const clearingFilter =
+			filtering && !conversation && !shown.some((message) => message.id === messageId);
+		if (clearingFilter) {
 			setFilter(EMPTY_FILTER);
 		}
 		setFolded((current) => new Map(current).set(messageId, false));
-		setPendingReveal(postSelector(messageId));
 		setArrivals((current) => current.filter((id) => id !== messageId));
+		if (clearingFilter || !reveal(listRef.current, selector)) {
+			pendingReveal.current = selector;
+		} else {
+			pendingReveal.current = null;
+		}
 	};
 	const jumpToNumber = (number: number) => {
 		const id = [...numbers].find(([, n]) => n === number)?.[0];
 		if (id) jumpTo(id);
 	};
+	const extensions = usePostExtensions(rootChatId, workSessionId, numbers, jumpToNumber);
 
 	const context: PostContext = {
 		nameOf,
@@ -584,12 +598,24 @@ function SwarmBoard({
 			setFilter({ ...EMPTY_FILTER, agents: new Set([focus.chatId]) });
 			return;
 		}
-		if (filter.chip !== "all" || filter.query) setFilter(EMPTY_FILTER);
-		setPendingReveal(questionSelector(focus.chatId));
+		const selector = questionSelector(focus.chatId);
+		const clearingFilter = filter.chip !== "all" || Boolean(filter.query);
+		if (clearingFilter) setFilter(EMPTY_FILTER);
+		if (clearingFilter || !reveal(listRef.current, selector)) {
+			pendingReveal.current = selector;
+		} else {
+			pendingReveal.current = null;
+		}
 	});
 	useEffect(() => {
-		// A request made before the board opened was taken up when its state started.
-		clearFocus(rootChatId);
+		const initial = useSwarmBoardStore.getState().focus[rootChatId];
+		if (initial) {
+			clearFocus(rootChatId);
+			const selector = revealFor(initial);
+			if (selector && !reveal(listRef.current, selector)) {
+				pendingReveal.current = selector;
+			}
+		}
 		return useSwarmBoardStore.subscribe((state) => {
 			const focus = state.focus[rootChatId];
 			if (!focus) return;
@@ -599,8 +625,8 @@ function SwarmBoard({
 	}, [clearFocus, rootChatId]);
 
 	useEffect(() => {
-		if (!pendingReveal) return;
-		if (reveal(listRef.current, pendingReveal)) setPendingReveal(null);
+		if (!pendingReveal.current) return;
+		if (reveal(listRef.current, pendingReveal.current)) pendingReveal.current = null;
 	});
 
 	// Read marks: posts at least half seen, in order, move the "seen" mark on.
@@ -629,30 +655,21 @@ function SwarmBoard({
 			},
 			{ root: list, threshold: 0.5 },
 		);
-		const observeAll = () => {
-			for (const element of list.querySelectorAll<HTMLElement>("[data-read-message-id]"))
-				observer.observe(element);
-		};
-		observeAll();
-		// Unfolding a post renders its read target anew; watch those too.
-		const mutations = new MutationObserver(observeAll);
-		mutations.observe(list, { childList: true, subtree: true });
+		for (const element of list.querySelectorAll<HTMLElement>("[data-read-message-id]")) {
+			const id = element.dataset.readMessageId;
+			if (id && !folded.get(id)) observer.observe(element);
+		}
 		return () => {
-			mutations.disconnect();
 			observer.disconnect();
 		};
-	}, [visible, filtering, confirmReset, messages, markSeen, rootChatId]);
+	}, [visible, filtering, confirmReset, messages, folded, markSeen, rootChatId]);
 
-	// New posts: follow the bottom when there, else keep the reading position and offer a jump.
+	// New posts: follow the bottom when there, else keep the reading position.
 	useLayoutEffect(() => {
 		const list = listRef.current;
 		if (!list || board.loading) return;
 		const previous = previousPosts.current;
 		previousPosts.current = messages;
-		setArrivals((current) => {
-			const remaining = current.filter((id) => messages.some((message) => message.id === id));
-			return remaining.length === current.length ? current : remaining;
-		});
 		if (previous.length === 0) {
 			if (visible && !filtering) list.scrollTop = list.scrollHeight;
 			rememberPosition();
@@ -671,10 +688,6 @@ function SwarmBoard({
 					anchor.element.getBoundingClientRect().top -
 					list.getBoundingClientRect().top -
 					anchor.top;
-			if (incoming.length > 0)
-				setArrivals((current) => [
-					...new Set([...current, ...incoming.map((message) => message.id)]),
-				]);
 		}
 		rememberPosition();
 	}, [messages, board.loading, filtering, rememberPosition, visible]);
@@ -899,17 +912,6 @@ function SwarmBoard({
 					following.current = list.scrollHeight - list.scrollTop - list.clientHeight < 32;
 					rememberPosition();
 				}}
-				onClick={(event) => {
-					const ref = (event.target as HTMLElement).closest<HTMLElement>("[data-post-ref]");
-					if (ref) jumpToNumber(Number(ref.dataset.postRef));
-				}}
-				onKeyDown={(event) => {
-					const ref = (event.target as HTMLElement).closest<HTMLElement>("[data-post-ref]");
-					if (ref && (event.key === "Enter" || event.key === " ")) {
-						event.preventDefault();
-						jumpToNumber(Number(ref.dataset.postRef));
-					}
-				}}
 			>
 				{board.feed.hasMore ? (
 					<div className="mb-3 flex justify-center">
@@ -941,16 +943,16 @@ function SwarmBoard({
 					<ol className="flex flex-col gap-5">{feed()}</ol>
 				)}
 			</div>
-			{arrivals.length > 0 ? (
+			{visibleArrivals.length > 0 ? (
 				<div className="flex shrink-0 justify-center pb-3">
 					<button
 						type="button"
 						className="bg-foreground text-background focus-visible:ring-ring flex items-center gap-1 rounded-full px-3 py-[5px] text-xs font-medium outline-none focus-visible:ring-2"
 						data-qa-id="swarm-board-new-messages"
-						onClick={() => jumpTo(arrivals[0]!)}
+						onClick={() => jumpTo(visibleArrivals[0]!)}
 					>
 						<ArrowDownIcon aria-hidden className="size-3" />
-						{arrivals.length} more new {arrivals.length === 1 ? "post" : "posts"}
+						{visibleArrivals.length} more new {visibleArrivals.length === 1 ? "post" : "posts"}
 					</button>
 				</div>
 			) : null}
@@ -1138,7 +1140,7 @@ function SwarmBoard({
 									onOpenConversation={openConversation}
 									onShowQuestion={(chatId) => {
 										setTeamOpen(false);
-										setPendingReveal(questionSelector(chatId));
+										pendingReveal.current = questionSelector(chatId);
 									}}
 									onStop={stop}
 								/>

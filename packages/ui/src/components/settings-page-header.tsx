@@ -58,8 +58,8 @@ export const SettingsHeaderSlotsProvider = SettingsHeaderSlotsContext.Provider;
 export function SettingsPageHeader({
 	title,
 	description,
-	titleQaId = "settings-section-heading",
-	descriptionQaId = "settings-section-description",
+	titleQaId,
+	descriptionQaId,
 	leading,
 	actions,
 	children,
@@ -77,6 +77,11 @@ export function SettingsPageHeader({
 	const displayedTitle = title ?? section?.title;
 	const displayedDescription = description === undefined ? section?.description : description;
 	const Heading = section?.nested ? "h2" : "h1";
+	const resolvedTitleQaId =
+		titleQaId ?? (section?.nested ? "settings-subsection-heading" : "settings-section-heading");
+	const resolvedDescriptionQaId =
+		descriptionQaId ??
+		(section?.nested ? "settings-subsection-description" : "settings-section-description");
 	const descriptionTitle =
 		typeof displayedDescription === "string" ? displayedDescription : undefined;
 
@@ -86,7 +91,7 @@ export function SettingsPageHeader({
 				{slots.title
 					? createPortal(
 							<>
-								<h1 className="min-w-0 truncate" data-qa-id={titleQaId}>
+								<h1 className="min-w-0 truncate" data-qa-id={resolvedTitleQaId}>
 									{displayedTitle}
 								</h1>
 								{children}
@@ -96,7 +101,7 @@ export function SettingsPageHeader({
 					: null}
 				{slots.description && displayedDescription
 					? createPortal(
-							<p data-qa-id={descriptionQaId}>{displayedDescription}</p>,
+							<p data-qa-id={resolvedDescriptionQaId}>{displayedDescription}</p>,
 							slots.description,
 						)
 					: null}
@@ -122,7 +127,7 @@ export function SettingsPageHeader({
 							"truncate font-semibold tracking-tight",
 							section?.nested ? "text-sm" : "text-base",
 						)}
-						data-qa-id={titleQaId}
+						data-qa-id={resolvedTitleQaId}
 					>
 						{displayedTitle}
 					</Heading>
@@ -131,7 +136,7 @@ export function SettingsPageHeader({
 				{displayedDescription ? (
 					<p
 						className="text-muted-foreground mt-0.5 truncate text-sm leading-snug"
-						data-qa-id={descriptionQaId}
+						data-qa-id={resolvedDescriptionQaId}
 						title={descriptionTitle}
 					>
 						{displayedDescription}

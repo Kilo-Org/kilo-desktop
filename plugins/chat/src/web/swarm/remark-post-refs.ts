@@ -1,3 +1,5 @@
+import { createElement, type ComponentPropsWithoutRef } from "react";
+
 import type { MarkdownRendererExtension } from "@kilo-desktop/ui/lib/markdown-extension";
 
 interface MdNode {
@@ -26,11 +28,10 @@ function split(value: string, known: ReadonlySet<number>): MdNode[] | null {
 		nodes.push({
 			type: "postRef",
 			data: {
-				hName: "span",
+				hName: "button",
 				hProperties: {
+					type: "button",
 					className: POST_REF_CLASS,
-					role: "button",
-					tabIndex: 0,
 					dataPostRef: String(number),
 					ariaLabel: `Show post #${number}`,
 				},
@@ -53,11 +54,47 @@ function walk(node: MdNode, known: ReadonlySet<number>): void {
 	});
 }
 
+type PostRefButtonProps = ComponentPropsWithoutRef<"button"> & {
+	"data-post-ref"?: string;
+	node?: unknown;
+};
+
 /**
- * Turns `#n` in a post's prose into a chip for post n when the board has it
- * loaded; the board handles clicks on `[data-post-ref]`.
+ * Turns `#n` in a post's prose into a button for post n when the board has it
+ * loaded, invoking `onJump` when clicked.
  */
-export function postRefsExtension(known: ReadonlySet<number>): MarkdownRendererExtension | null {
+export function postRefsExtension(
+	known: ReadonlySet<number>,
+	onJump?: (number: number) => void,
+): MarkdownRendererExtension | null {
 	if (known.size === 0) return null;
-	return { remarkPlugins: [() => (tree: MdNode) => walk(tree, known)] };
+	return {
+		remarkPlugins: [() => (tree: MdNode) => walk(tree, known)],
+		...(onJump
+			? {
+					decorateComponents: (components) => {
+						const BaseButton = components.button;
+						return {
+							...components,
+							button: ({ node: _node, ...props }: PostRefButtonProps) => {
+								const ref = props["data-post-ref"];
+								if (ref !== undefined) {
+									const number = Number(ref);
+									return createElement("button", {
+										...props,
+										onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+											props.onClick?.(event);
+											onJump(number);
+										},
+									});
+								}
+								return BaseButton
+									? createElement(BaseButton, props)
+									: createElement("button", props);
+							},
+						};
+					},
+				}
+			: {}),
+	};
 }

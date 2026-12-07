@@ -8,6 +8,7 @@ import {
 	Swarm,
 	SWARM_BOARD_PAGE_LIMIT,
 	type BackgroundJob,
+	type BoardMessage,
 	type ChatSummary,
 	type SwarmTeam,
 } from "@kilo-desktop/plugin-core/contracts";
@@ -80,7 +81,12 @@ const newScope = (chatId: string): ReadScope => ({
  * reset and chat changes invalidate older-page reads independently, so polling
  * cannot starve pagination and a late response cannot resurrect cleared posts.
  */
-export function useSwarmBoard(rootChatId: string): SwarmBoardView {
+export interface UseSwarmBoardOptions {
+	/** Called when a refresh appends posts newer than the already-loaded feed. */
+	readonly onIncoming?: (messages: readonly BoardMessage[]) => void;
+}
+
+export function useSwarmBoard(rootChatId: string, options?: UseSwarmBoardOptions): SwarmBoardView {
 	const swarm = useDomainObject(Swarm);
 	const boardEvents =
 		useDomainObjectState(Swarm, (state: DomainObjectState<typeof Swarm>) => state.boardEvents) ??
@@ -105,6 +111,7 @@ export function useSwarmBoard(rootChatId: string): SwarmBoardView {
 		setLoading(true);
 	}
 	const feedRef = useLatestRef(feed);
+	const onIncomingRef = useLatestRef(options?.onIncoming);
 	const reads = useRef<ReadScope | null>(null);
 	/** The current chat's scope, replacing the previous chat's. Call outside render only. */
 	const scopeFor = (chatId: string): ReadScope => {
@@ -137,7 +144,17 @@ export function useSwarmBoard(rootChatId: string): SwarmBoardView {
 				if (!landed()) return;
 				const failures: string[] = [];
 				if (board.status === "fulfilled") {
-					setFeed((current) => (landed() ? mergeNewest(current, board.value) : current));
+					const previous = feedRef.current.messages;
+					const next = mergeNewest(feedRef.current, board.value);
+					setFeed(next);
+					if (previous.length > 0 && onIncomingRef.current) {
+						const ids = new Set(previous.map((message) => message.id));
+						const floor = previous.at(-1)?.timestamp ?? 0;
+						const incoming = next.messages.filter(
+							(message) => !ids.has(message.id) && message.timestamp >= floor,
+						);
+						if (incoming.length > 0) onIncomingRef.current(incoming);
+					}
 				} else failures.push(`Board: ${messageOf(board.reason)}`);
 				if (nextJobs.status === "fulfilled") setJobs(nextJobs.value);
 				else failures.push(`Background jobs: ${messageOf(nextJobs.reason)}`);
@@ -169,7 +186,7 @@ export function useSwarmBoard(rootChatId: string): SwarmBoardView {
 
 	useEffect(() => {
 		if (!swarm) return;
-		return swarm.on("board-updated", ({ chatId, cleared }) => {
+		const unsubscribe = swarm.on("board-updated", ({ chatId, cleared }) => {
 			const owner = feedRef.current.ownerChatId;
 			if (chatId !== rootChatId && chatId !== owner) return;
 			const scope = scopeFor(rootChatId);
@@ -179,6 +196,9 @@ export function useSwarmBoard(rootChatId: string): SwarmBoardView {
 			}
 			refresh();
 		});
+		return () => {
+			unsubscribe();
+		};
 	}, [feedRef, invalidateOlder, refresh, rootChatId, scopeFor, swarm]);
 
 	useEffect(() => {

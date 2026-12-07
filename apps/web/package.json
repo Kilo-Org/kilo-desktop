@@ -38,7 +38,7 @@
 		"@kilo-desktop/ui": "workspace:*",
 		"@sentry/electron": "catalog:",
 		"@sentry/react": "catalog:",
-		"@tanstack/react-query": "^5.108.4",
+		"@tanstack/react-query": "^5.108.6",
 		"lucide-react": "catalog:",
 		"motion": "^14.14.0",
 		"react": "^19.3.1",

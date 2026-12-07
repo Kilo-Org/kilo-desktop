@@ -848,18 +848,35 @@ export class ModelDownloadManager {
 					expectedEnd = range.end + 1;
 				} else if (response.status === 200) {
 					const contentLength = response.headers.get("content-length");
-					if (contentLength !== null && Number(contentLength) !== file.sizeBytes) {
+					const parsedLength = contentLength === null ? undefined : Number(contentLength);
+					const contentRange = parseContentRange(response.headers.get("content-range"));
+					const validRangeOn200 =
+						offset > 0 &&
+						contentRange !== undefined &&
+						contentRange.start === offset &&
+						contentRange.end >= offset &&
+						contentRange.end < file.sizeBytes &&
+						(contentRange.total === undefined || contentRange.total === file.sizeBytes);
+					if (validRangeOn200) {
+						writeFrom = offset;
+						expectedEnd = contentRange.end + 1;
+					} else if (offset > 0 && parsedLength === file.sizeBytes - offset) {
+						// Some proxies (including Anaconda's download endpoint) honor Range
+						// requests by streaming the remaining tail bytes with HTTP 200.
+						writeFrom = offset;
+					} else if (parsedLength !== undefined && parsedLength !== file.sizeBytes) {
 						void response.body?.cancel().catch(() => undefined);
 						this.#options.logger.warn(
-							`Model download from ${hostForLog(downloadUrl)} returned unexpected Content-Length (${contentLength}) for expected size ${file.sizeBytes}`,
+							`Model download from ${hostForLog(downloadUrl)} returned unexpected Content-Length (${contentLength}) at offset ${offset} for expected size ${file.sizeBytes}`,
 						);
 						await resetPartial();
 						throw new DownloadError(
 							"identityChanged",
 							"The model was updated on the server. Try again to download the latest files.",
 						);
+					} else {
+						writeFrom = 0;
 					}
-					writeFrom = 0;
 				} else {
 					void response.body?.cancel().catch(() => undefined);
 					this.#options.logger.warn(

@@ -847,6 +847,37 @@ describe("ModelDownloadManager", () => {
 			expect(addModel).toHaveBeenCalledOnce();
 		});
 
+		it("appends and verifies when a server honors Range with HTTP 200 and remaining Content-Length", async () => {
+			const bytes = Buffer.from("GGUF-model-data");
+			const retryDelay = vi.fn(async () => undefined);
+			const fetch = vi
+				.fn()
+				.mockResolvedValueOnce(
+					new Response(bytes.subarray(0, 5), {
+						status: 200,
+						headers: { "content-length": String(bytes.byteLength) },
+					}),
+				)
+				.mockImplementationOnce(async (_url: string | URL | Request, init?: RequestInit) => {
+					expect(new Headers(init?.headers).get("range")).toBe("bytes=5-");
+					return new Response(bytes.subarray(5), {
+						status: 200,
+						headers: { "content-length": String(bytes.byteLength - 5) },
+					});
+				});
+
+			const { manager, modelsDir, addModel } = await setup({ fetch, retryDelay });
+			await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+			await waitForStatus(manager, "completed");
+
+			const destination = path.join(
+				modelsDir,
+				`Catalog-Model_Q4_K_M_${artifactIdentitySuffix(artifact())}.gguf`,
+			);
+			expect(await readFile(destination)).toEqual(bytes);
+			expect(addModel).toHaveBeenCalledOnce();
+		});
+
 		it("resets the transient failure budget whenever an attempt writes new bytes", async () => {
 			const bytes = Buffer.from("GGUF-model-data"); // 15 bytes -> 15 one-byte drops (> 8 attempts)
 			const delays: number[] = [];

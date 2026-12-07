@@ -47,8 +47,9 @@ export interface ReadingControlProps {
 }
 
 const SPACING_GAPS: readonly [number, number, number] = [2.5, 4, 5.5];
-const WIDTH_BARS: readonly [number, number, number] = [6, 9.5, 13];
-const WIDTH_YS = [3.25, 7.25, 11.25] as const;
+/** Gap between each edge bar and the 20px-wide icon's border, narrowest column first. */
+const WIDTH_INSETS: readonly [number, number, number] = [4.5, 2.75, 1];
+const WIDTH_YS = [4.25, 7.25, 10.25] as const;
 
 function SpacingIcon({ step }: { readonly step: LineSpacing }) {
 	const gap = SPACING_GAPS[step];
@@ -63,13 +64,17 @@ function SpacingIcon({ step }: { readonly step: LineSpacing }) {
 	);
 }
 
+/** Text lines between two edge bars; the bars move apart as the column widens. */
 function WidthIcon({ step }: { readonly step: ColumnWidth }) {
-	const width = WIDTH_BARS[step];
-	const x = (16 - width) / 2;
+	const inset = WIDTH_INSETS[step];
+	const lineStart = inset + 2.5;
+	const lineWidth = 20 - 2 * lineStart;
 	return (
-		<svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" fill="currentColor">
+		<svg aria-hidden="true" viewBox="0 0 20 16" className="h-4 w-5" fill="currentColor">
+			<rect x={inset} y={2.5} width={1.5} height={11} rx={0.75} />
+			<rect x={20 - inset - 1.5} y={2.5} width={1.5} height={11} rx={0.75} />
 			{WIDTH_YS.map((y) => (
-				<rect key={y} x={x} y={y} width={width} height={1.5} rx={0.75} />
+				<rect key={y} x={lineStart} y={y} width={lineWidth} height={1.5} rx={0.75} />
 			))}
 		</svg>
 	);
@@ -79,7 +84,7 @@ function WidthIcon({ step }: { readonly step: ColumnWidth }) {
  * Top-right Reading Mode (`Aa`) button and its simplified settings popover:
  * Presets header (save / update / create new / rename / delete), 3 Backgrounds
  * (Light, Sepia, Dark), Dim other paragraphs toggle (fixed 75%), Font
- * (Sans / Serif), Text size stepper, and 3 Line height options.
+ * (Sans / Serif), Text size stepper, 3 Line height and 3 Column width options.
  * Inside `FocusReader` its popover portals into the reader's popup layer,
  * keeping the app's theme and size, and Escape closes inner layers before
  * exiting Reading Mode.
@@ -206,18 +211,19 @@ export function ReadingControl({
 							</div>
 						</div>
 
-						<div className="flex flex-col gap-3 px-3.5 py-3">
-							<Row label="Dim other paragraphs">
-								<Switch
-									aria-label="Dim other paragraphs"
-									data-qa-id={`${qaId}-dimming-switch`}
-									checked={settings.dimOtherParagraphs}
-									onCheckedChange={(checked) =>
-										onChange({ dimOtherParagraphs: Boolean(checked) }, "dimming")
-									}
-								/>
-							</Row>
+						<div className="border-border-subtle flex min-h-8 items-center justify-between gap-3 border-b px-3.5 py-3">
+							<span className="text-foreground text-xs">Dim other paragraphs</span>
+							<Switch
+								aria-label="Dim other paragraphs"
+								data-qa-id={`${qaId}-dimming-switch`}
+								checked={settings.dimOtherParagraphs}
+								onCheckedChange={(checked) =>
+									onChange({ dimOtherParagraphs: Boolean(checked) }, "dimming")
+								}
+							/>
+						</div>
 
+						<div className="flex flex-col gap-3 px-3.5 py-3">
 							<Row label="Font">
 								<Segmented label="Font" className="w-[156px]">
 									<SegmentButton
@@ -292,8 +298,8 @@ export function ReadingControl({
 								</Segmented>
 							</Row>
 
-							<Row label="Text width">
-								<Segmented label="Text width" className="w-[156px]">
+							<Row label="Column width">
+								<Segmented label="Column width" className="w-[156px]">
 									{COLUMN_WIDTHS.map((step) => (
 										<SegmentButton
 											key={step}

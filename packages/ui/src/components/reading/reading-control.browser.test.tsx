@@ -62,6 +62,8 @@ describe("ReadingControl", () => {
 		await expect
 			.element(page.getByRole("radio", { name: "Narrow" }))
 			.toHaveAttribute("aria-checked", "true");
+		await expect.element(page.getByRole("radiogroup", { name: "Column width" })).toBeVisible();
+		await expect.element(popover.getByText("Column width", { exact: true })).toBeVisible();
 
 		await expect.poll(() => Math.round(popover.element().getBoundingClientRect().width)).toBe(304);
 		const popoverBox = popover.element().getBoundingClientRect();

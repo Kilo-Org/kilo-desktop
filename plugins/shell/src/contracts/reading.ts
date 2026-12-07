@@ -9,35 +9,32 @@ import {
 	type ReadingPresetsState,
 } from "@kilo-desktop/ui/lib/reading/presets";
 import {
-	FOCUS_MOVES_WITH,
+	COLUMN_WIDTHS,
 	LINE_SPACINGS,
-	READING_MODES,
+	READING_BACKGROUNDS,
+	READING_FONTS,
 	TEXT_SIZE_STEP_RANGE,
 	type ReadingSettings,
 } from "@kilo-desktop/ui/lib/reading/settings";
-import { APP_THEMES } from "@kilo-desktop/ui/themes/app-themes";
 
 const nothing = z.undefined();
-const themeIds = APP_THEMES.map(({ id }) => id) as [string, ...string[]];
 const lineSpacingSchema = z.union(LINE_SPACINGS.map((step) => z.literal(step)));
-
-const readingFocusSchema = z.object({
-	movesWith: z.enum(FOCUS_MOVES_WITH),
-	dimming: z.number().int().min(0).max(100),
-});
+const columnWidthSchema = z.union(COLUMN_WIDTHS.map((step) => z.literal(step)));
 
 export const readingStateSchema = z.object({
-	/** One of the app's Appearance themes; null follows the app's theme. */
-	themeId: z.enum(themeIds).nullable(),
-	mode: z.enum(READING_MODES),
+	/** Light, Sepia or Dark; null follows the app's current dark/light setting. */
+	background: z.enum(READING_BACKGROUNDS).nullable(),
+	dimOtherParagraphs: z.boolean(),
+	font: z.enum(READING_FONTS),
 	textSizeStep: z.number().int().min(TEXT_SIZE_STEP_RANGE.min).max(TEXT_SIZE_STEP_RANGE.max),
 	lineSpacing: lineSpacingSchema,
-	focus: readingFocusSchema,
+	columnWidth: columnWidthSchema,
 }) as unknown as z.ZodType<ReadingSettings>;
 
 export const readingPatchSchema = z.object({
-	themeId: z.enum(themeIds).nullable().optional(),
-	mode: z.enum(READING_MODES).optional(),
+	background: z.enum(READING_BACKGROUNDS).nullable().optional(),
+	dimOtherParagraphs: z.boolean().optional(),
+	font: z.enum(READING_FONTS).optional(),
 	textSizeStep: z
 		.number()
 		.int()
@@ -45,15 +42,14 @@ export const readingPatchSchema = z.object({
 		.max(TEXT_SIZE_STEP_RANGE.max)
 		.optional(),
 	lineSpacing: lineSpacingSchema.optional(),
-	focus: readingFocusSchema.partial().optional(),
+	columnWidth: columnWidthSchema.optional(),
 });
 export type ReadingPatch = z.output<typeof readingPatchSchema>;
 
 /**
- * Reading preferences for long text, shared by every window: the reading
- * theme (Focus only), text size step and line spacing (reply text, plans,
- * Markdown previews and Focus), and Focus's options. Owned by kilo.shell next
- * to Appearance so every reading surface, in any plugin, reads one set.
+ * Reading Mode preferences shared by every window: background, paragraph
+ * dimming, font, text size step and line height. Owned by kilo.shell so every
+ * reading surface in any plugin reads one set.
  */
 export const Reading = defineDomainObject({
 	id: "kilo.shell/reading",
@@ -74,21 +70,20 @@ export const readingPresetSchema = z.object({
 	id: presetId,
 	name: presetName,
 	settings: readingStateSchema,
+	updatedAt: z.number().int().min(0),
 }) as unknown as z.ZodType<ReadingPreset>;
 
 export const readingPresetsStateSchema = z.object({
 	presets: z.array(readingPresetSchema).max(READING_PRESET_LIMIT),
 	activeId: presetId.nullable(),
-	defaultId: presetId.nullable(),
 }) as unknown as z.ZodType<ReadingPresetsState>;
 
 /**
  * Named snapshots of the Reading preferences, shared by every window. Applying
  * one replaces the Reading preferences everywhere; `activeId` names the preset
- * last applied, saved or updated, so the Aa control can show it and offer to
- * update it once the preferences move on. The default preset (`defaultId`) is
- * applied each time Kilo opens. Snapshots are always taken in main from the
- * current Reading state, never sent by a window.
+ * last applied, saved or updated, so the Aa control can show it and prompt to
+ * update or create a new one once the preferences move on. The most recently
+ * modified preset (`updatedAt`) is applied automatically when Kilo opens.
  */
 export const ReadingPresets = defineDomainObject({
 	id: "kilo.shell/reading-presets",
@@ -98,19 +93,21 @@ export const ReadingPresets = defineDomainObject({
 	methods: {
 		/** Saves the current Reading preferences as a new preset, which becomes the active one. */
 		save: method(
-			z.object({ name: presetName, makeDefault: z.boolean().optional() }),
+			z.object({
+				name: presetName,
+				fallbackBackground: z.enum(["light", "dark"]).optional(),
+			}),
 			readingPresetSchema,
 		),
 		/**
-		 * Replaces the Reading preferences with the preset's; null matches
-		 * Settings → Appearance (the standard preferences) and leaves no preset active.
+		 * Replaces the Reading preferences with the preset's; null resets to the
+		 * standard preferences and leaves no preset active.
 		 */
 		apply: method(z.object({ id: presetId.nullable() }), readingStateSchema),
 		/** Overwrites the preset with the current Reading preferences. */
 		update: method(z.object({ id: presetId }), readingPresetSchema),
 		rename: method(z.object({ id: presetId, name: presetName }), nothing),
 		remove: method(z.object({ id: presetId }), nothing),
-		setDefault: method(z.object({ id: presetId.nullable() }), nothing),
 	},
 });
 

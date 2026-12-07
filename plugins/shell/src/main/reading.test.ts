@@ -73,44 +73,71 @@ async function boot(
 }
 
 describe("reading preferences (main)", () => {
-	it("starts from the defaults and keeps changes across restarts", async () => {
+	it("starts from the defaults and keeps changes across restarts when no presets exist", async () => {
 		const { reading, storage } = await boot();
-		expect(reading.getState()).toMatchObject({ themeId: null, textSizeStep: 0, lineSpacing: 1 });
+		expect(reading.getState()).toEqual(DEFAULT_READING_SETTINGS);
+		expect(reading.getState().dimOtherParagraphs).toBe(false);
 
-		await reading.methods.update({ themeId: "gruvbox", mode: "light", focus: { dimming: 80 } });
+		await reading.methods.update({
+			background: "sepia",
+			dimOtherParagraphs: true,
+			font: "serif",
+			columnWidth: 2,
+		});
 		await reading.methods.update({ textSizeStep: 2 });
 
 		const restarted = await boot({ storage });
 		expect(restarted.reading.getState()).toEqual({
-			themeId: "gruvbox",
-			mode: "light",
+			background: "sepia",
+			dimOtherParagraphs: true,
+			font: "serif",
 			textSizeStep: 2,
 			lineSpacing: 1,
-			focus: { movesWith: "scroll", dimming: 80 },
+			columnWidth: 2,
 		});
+	});
+
+	it("keeps Dim other paragraphs off by default when upgrading from legacy stored preferences", async () => {
+		const storage = createMemoryStorage("/data/kilo.shell");
+		storage.saved.set("reading", {
+			preferences: {
+				themeId: null,
+				mode: "auto",
+				textSizeStep: 0,
+				lineSpacing: 1,
+				focus: { movesWith: "scroll", dimming: 60 },
+			},
+			presets: { presets: [], activeId: null, defaultId: null },
+			usage: { focusVisits: 2, lastFocusEnteredAt: 100, lastFocusExit: null },
+			lastSnapshotAt: null,
+		});
+
+		const { reading } = await boot({ storage });
+
+		expect(reading.getState().dimOtherParagraphs).toBe(false);
 	});
 
 	it("resets everything to the defaults", async () => {
 		const { reading } = await boot();
-		await reading.methods.update({ themeId: "nord", lineSpacing: 3, focus: { movesWith: "keys" } });
+		await reading.methods.update({
+			background: "dark",
+			dimOtherParagraphs: true,
+			font: "serif",
+			lineSpacing: 2,
+		});
 
 		const reset = await reading.methods.reset(undefined);
 
-		expect(reset).toEqual({
-			themeId: null,
-			mode: "auto",
-			textSizeStep: 0,
-			lineSpacing: 1,
-			focus: { movesWith: "scroll", dimming: 60 },
-		});
+		expect(reset).toEqual(DEFAULT_READING_SETTINGS);
 		expect(reading.getState()).toEqual(reset);
 	});
 
 	it("rejects values out of range", async () => {
 		const { reading } = await boot();
 
-		await expect(reading.methods.update({ textSizeStep: 9 })).rejects.toThrow();
-		await expect(reading.methods.update({ themeId: "solarized" as never })).rejects.toThrow();
+		await expect(reading.methods.update({ textSizeStep: 11 })).rejects.toThrow();
+		await expect(reading.methods.update({ columnWidth: 3 as never })).rejects.toThrow();
+		await expect(reading.methods.update({ background: "solarized" as never })).rejects.toThrow();
 	});
 
 	it("reports the preferences once a day, content-free", async () => {
@@ -122,12 +149,12 @@ describe("reading preferences (main)", () => {
 			{
 				name: "Reading Preferences Snapshot",
 				data: {
-					themeId: "app",
-					mode: "auto",
+					background: "auto",
+					dimOtherParagraphs: false,
+					font: "sans",
 					textSizeStep: 0,
 					lineSpacing: 1,
-					movesWith: "scroll",
-					dimming: 60,
+					columnWidth: 0,
 					isDefault: true,
 				},
 			},
@@ -145,40 +172,62 @@ describe("reading preferences (main)", () => {
 
 describe("reading presets (main)", () => {
 	const LATE_NIGHT = {
-		themeId: "gruvbox",
-		mode: "dark",
+		background: "dark",
+		dimOtherParagraphs: true,
+		font: "serif",
 		textSizeStep: 2,
 		lineSpacing: 2,
-		focus: { movesWith: "keys", dimming: 80 },
+		columnWidth: 1,
+	} as const;
+
+	const DAYTIME = {
+		background: "light",
+		dimOtherParagraphs: false,
+		font: "sans",
+		textSizeStep: 0,
+		lineSpacing: 1,
+		columnWidth: 0,
 	} as const;
 
 	it("starts empty", async () => {
 		const { presets } = await boot();
-		expect(presets.getState()).toEqual({ presets: [], activeId: null, defaultId: null });
+		expect(presets.getState()).toEqual({ presets: [], activeId: null });
 	});
 
-	it("saves the current settings as the active preset, optionally as the default", async () => {
-		const { reading, presets } = await boot();
-		await reading.methods.update(LATE_NIGHT);
+	it("saves the current settings as the active preset and materializes fallbackBackground when background is null", async () => {
+		let now = 1_000;
+		const { reading, presets } = await boot({ now: () => now });
 
-		const saved = await presets.methods.save({ name: "  Late night ", makeDefault: true });
-
-		expect(saved).toEqual({ id: "preset-1", name: "Late night", settings: LATE_NIGHT });
-		expect(presets.getState()).toEqual({
-			presets: [saved],
-			activeId: "preset-1",
-			defaultId: "preset-1",
+		const first = await presets.methods.save({
+			name: "  First preset ",
+			fallbackBackground: "dark",
 		});
-		await presets.methods.save({ name: "Second" });
-		expect(presets.getState().defaultId).toBe("preset-1");
+		expect(first).toEqual({
+			id: "preset-1",
+			name: "First preset",
+			settings: { ...DEFAULT_READING_SETTINGS, background: "dark" },
+			updatedAt: 1_000,
+		});
+		expect(reading.getState().background).toBe("dark");
+		expect(presets.getState()).toEqual({
+			presets: [first],
+			activeId: "preset-1",
+		});
+
+		now = 2_000;
+		await reading.methods.update(LATE_NIGHT);
+		const second = await presets.methods.save({ name: "Late night" });
+		expect(second.updatedAt).toBe(2_000);
 		expect(presets.getState().activeId).toBe("preset-2");
 	});
 
-	it("applies a preset to Reading and marks it active", async () => {
-		const { reading, presets } = await boot();
+	it("applies a preset to Reading and marks it active, keeping that selection in-session", async () => {
+		let now = 1_000;
+		const { reading, presets } = await boot({ now: () => now });
 		await reading.methods.update(LATE_NIGHT);
 		await presets.methods.save({ name: "Late night" });
-		await reading.methods.reset(undefined);
+		now = 2_000;
+		await reading.methods.update(DAYTIME);
 		await presets.methods.save({ name: "Daytime" });
 
 		const applied = await presets.methods.apply({ id: "preset-1" });
@@ -188,38 +237,46 @@ describe("reading presets (main)", () => {
 		expect(presets.getState().activeId).toBe("preset-1");
 	});
 
-	it("matches Appearance: standard settings and no preset active", async () => {
+	it("apply(null) resets to standard settings with no preset active", async () => {
 		const { reading, presets } = await boot();
 		await reading.methods.update(LATE_NIGHT);
-		await presets.methods.save({ name: "Late night", makeDefault: true });
+		await presets.methods.save({ name: "Late night" });
 
 		const applied = await presets.methods.apply({ id: null });
 
 		expect(applied).toEqual(DEFAULT_READING_SETTINGS);
 		expect(reading.getState()).toEqual(DEFAULT_READING_SETTINGS);
-		expect(presets.getState()).toMatchObject({ activeId: null, defaultId: "preset-1" });
+		expect(presets.getState()).toMatchObject({ activeId: null });
 	});
 
-	it("updates a preset from the current settings", async () => {
-		const { reading, presets } = await boot();
+	it("updates a preset from the current settings and bumps updatedAt", async () => {
+		let now = 1_000;
+		const { reading, presets } = await boot({ now: () => now });
+		await reading.methods.update(LATE_NIGHT);
 		await presets.methods.save({ name: "Late night" });
+		now = 5_000;
 		await reading.methods.update({ textSizeStep: 3 });
 
 		const updated = await presets.methods.update({ id: "preset-1" });
 
 		expect(updated.settings.textSizeStep).toBe(3);
+		expect(updated.updatedAt).toBe(5_000);
 		expect(presets.getState().presets[0]?.settings.textSizeStep).toBe(3);
 	});
 
-	it("renames, refusing a name another preset uses", async () => {
-		const { presets } = await boot();
-		await presets.methods.save({ name: "Late night" });
-		await presets.methods.save({ name: "Daytime" });
+	it("renames a preset, bumps updatedAt, and refuses a name another preset uses", async () => {
+		let now = 1_000;
+		const { presets } = await boot({ now: () => now });
+		await presets.methods.save({ name: "Late night", fallbackBackground: "dark" });
+		now = 2_000;
+		await presets.methods.save({ name: "Daytime", fallbackBackground: "light" });
 
+		now = 3_000;
 		await presets.methods.rename({ id: "preset-1", name: "Big print" });
 		await presets.methods.rename({ id: "preset-1", name: "BIG PRINT" });
 
 		expect(presets.getState().presets.map(({ name }) => name)).toEqual(["BIG PRINT", "Daytime"]);
+		expect(presets.getState().presets[0]?.updatedAt).toBe(3_000);
 		await expect(presets.methods.rename({ id: "preset-1", name: "daytime" })).rejects.toThrow(
 			/already exists/,
 		);
@@ -228,60 +285,54 @@ describe("reading presets (main)", () => {
 		await expect(presets.methods.save({ name: "x".repeat(101) })).rejects.toThrow();
 	});
 
-	it("removing the active or default preset clears it and keeps the settings", async () => {
-		const { reading, presets } = await boot();
+	it("removing the active preset falls back to the next most recently modified preset, or clears activeId when none remain", async () => {
+		let now = 1_000;
+		const { reading, presets } = await boot({ now: () => now });
+		await reading.methods.update(DAYTIME);
+		await presets.methods.save({ name: "Daytime" });
+		now = 2_000;
 		await reading.methods.update(LATE_NIGHT);
-		await presets.methods.save({ name: "Late night", makeDefault: true });
-
-		await presets.methods.remove({ id: "preset-1" });
-
-		expect(presets.getState()).toEqual({ presets: [], activeId: null, defaultId: null });
-		expect(reading.getState()).toEqual(LATE_NIGHT);
-		await expect(presets.methods.apply({ id: "preset-1" })).rejects.toThrow(/not found/);
-	});
-
-	it("sets and clears the default", async () => {
-		const { presets } = await boot();
 		await presets.methods.save({ name: "Late night" });
 
-		await presets.methods.setDefault({ id: "preset-1" });
-		expect(presets.getState().defaultId).toBe("preset-1");
-		await presets.methods.setDefault({ id: null });
-		expect(presets.getState().defaultId).toBeNull();
-		await expect(presets.methods.setDefault({ id: "nope" })).rejects.toThrow(/not found/);
+		await presets.methods.remove({ id: "preset-2" });
+		expect(presets.getState().activeId).toBe("preset-1");
+		expect(reading.getState()).toEqual(DAYTIME);
+
+		await presets.methods.remove({ id: "preset-1" });
+		expect(presets.getState()).toEqual({ presets: [], activeId: null });
+		expect(reading.getState()).toEqual(DAYTIME);
+		await expect(presets.methods.apply({ id: "preset-1" })).rejects.toThrow(/not found/);
 	});
 
 	it("refuses more than 100 presets", async () => {
 		const { presets } = await boot();
-		for (let index = 0; index < 100; index++) await presets.methods.save({ name: `P${index}` });
+		for (let index = 0; index < 100; index++) {
+			await presets.methods.save({ name: `P${index}`, fallbackBackground: "dark" });
+		}
 
 		await expect(presets.methods.save({ name: "One more" })).rejects.toThrow(/up to 100/);
 	});
 
-	it("opens with the default preset, marked active", async () => {
+	it("opens with the most recently modified preset as the default on launch", async () => {
+		let now = 1_000;
 		const storage = createMemoryStorage("/data/kilo.shell");
-		const first = await boot({ storage });
+		const first = await boot({ storage, now: () => now });
 		await first.reading.methods.update(LATE_NIGHT);
-		await first.presets.methods.save({ name: "Late night", makeDefault: true });
-		await first.reading.methods.update({ textSizeStep: 5, themeId: "nord" });
-		await first.presets.methods.save({ name: "Other" });
-
-		const restarted = await boot({ storage });
-
-		expect(restarted.reading.getState()).toEqual(LATE_NIGHT);
-		expect(restarted.presets.getState().activeId).toBe("preset-1");
-	});
-
-	it("without a default, opens with the last settings and the preset active then", async () => {
-		const storage = createMemoryStorage("/data/kilo.shell");
-		const first = await boot({ storage });
 		await first.presets.methods.save({ name: "Late night" });
+		now = 2_000;
+		await first.reading.methods.update(DAYTIME);
+		await first.presets.methods.save({ name: "Daytime" });
+		// Now update Late night at t=3000 so Late night becomes last modified, then switch to Daytime in-session
+		now = 3_000;
+		await first.presets.methods.apply({ id: "preset-1" });
 		await first.reading.methods.update({ textSizeStep: 4 });
+		await first.presets.methods.update({ id: "preset-1" });
+		await first.presets.methods.apply({ id: "preset-2" });
 
-		const restarted = await boot({ storage });
+		const restarted = await boot({ storage, now: () => now });
 
-		expect(restarted.reading.getState().textSizeStep).toBe(4);
-		expect(restarted.presets.getState()).toMatchObject({ activeId: "preset-1", defaultId: null });
+		expect(restarted.presets.getState().activeId).toBe("preset-1");
+		expect(restarted.reading.getState()).toEqual({ ...LATE_NIGHT, textSizeStep: 4 });
 	});
 
 	it("ignores corrupt stored presets", async () => {
@@ -292,12 +343,12 @@ describe("reading presets (main)", () => {
 		hosts.splice(0);
 		storage.saved.set("reading", {
 			...storage.saved.get("reading"),
-			presets: { presets: [{ id: 3 }, "junk"], activeId: "gone", defaultId: "gone" },
+			presets: { presets: [{ id: 3 }, "junk"], activeId: "gone" },
 		});
 
 		const restarted = await boot({ storage });
 
-		expect(restarted.presets.getState()).toEqual({ presets: [], activeId: null, defaultId: null });
+		expect(restarted.presets.getState()).toEqual({ presets: [], activeId: null });
 		expect(restarted.reading.getState().textSizeStep).toBe(4);
 	});
 
@@ -305,7 +356,7 @@ describe("reading presets (main)", () => {
 		const storage = createMemoryStorage("/data/kilo.shell");
 		const first = await boot({ storage });
 		await first.reading.methods.update(LATE_NIGHT);
-		await first.presets.methods.save({ name: "Late night", makeDefault: true });
+		await first.presets.methods.save({ name: "Late night" });
 		await first.reading.methods.update({ textSizeStep: 5 });
 		await first.host.dispose();
 		hosts.splice(0);

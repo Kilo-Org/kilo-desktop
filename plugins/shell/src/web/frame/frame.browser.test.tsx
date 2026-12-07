@@ -414,9 +414,11 @@ describe("take-overs", () => {
 		await open(renderer, "acme.reader/reader", { what: "x" });
 
 		await expect.element(page.getByText("Reading x")).toBeVisible();
-		const z = Number(getComputedStyle(page.getByTestId("shell-takeover").element()).zIndex);
+		const style = getComputedStyle(page.getByTestId("shell-takeover").element());
+		const z = Number(style.zIndex);
 		expect(z).toBeGreaterThan(40);
 		expect(z).toBeLessThan(50);
+		expect(style.clipPath).toBe("inset(0px)");
 	});
 });
 

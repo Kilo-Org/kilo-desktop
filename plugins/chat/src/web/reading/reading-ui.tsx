@@ -1,12 +1,4 @@
-import {
-	use,
-	useEffect,
-	useLayoutEffect,
-	useState,
-	type CSSProperties,
-	type FC,
-	type ReactNode,
-} from "react";
+import { use, useEffect, useLayoutEffect, useState, type FC, type ReactNode } from "react";
 
 import { useContextKey } from "@kilo-desktop/kernel/web";
 import type { TakeoverProps } from "@kilo-desktop/plugin-shell/contracts";
@@ -15,15 +7,14 @@ import {
 	FocusReader,
 	type FocusReaderProps,
 } from "@kilo-desktop/ui/components/reading/focus-reader";
-import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 import { ReadingControl } from "@kilo-desktop/ui/components/reading/reading-control";
-import { useDimmingPreview } from "@kilo-desktop/ui/lib/reading/use-dimming-preview";
+import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 import { rememberExcerpt } from "@kilo-desktop/ui/lib/reading/excerpts";
 import {
-	readingSurfaceTheme,
-	readingThemeStyle,
-	resolveReadingTheme,
+	readingBackgroundStyle,
+	resolveReadingBackground,
 } from "@kilo-desktop/ui/lib/reading/reading-theme";
+import { READING_DIMMING_PERCENT } from "@kilo-desktop/ui/lib/reading/settings";
 import { readingTypography } from "@kilo-desktop/ui/lib/reading/typography";
 
 import { TurnWorkFoldContext } from "../tools/turn-work-fold-context";
@@ -36,86 +27,20 @@ import {
 } from "./chat-reading";
 import { useShortcutLabel } from "./use-shortcut-label";
 
-const TOGGLE_FOCUS = "kilo.chat/toggle-focus";
-export const FOCUS_FOOTNOTE = "Works in the chat, plans and Markdown files. Esc turns it off.";
-
-/** CSS variables that set reading text at the reading size and spacing, from a base size. */
-export function useReadingSurfaceStyle(base: "chat" | "ui"): CSSProperties {
-	const reading = useChatReading()?.reading;
-	const { settings, textSizes } = useReadingPreferences(reading);
-	return readingTypography("chat", settings, textSizes[base]).cssVars as CSSProperties;
-}
+export const TOGGLE_FOCUS = "kilo.chat/toggle-focus";
 
 /**
- * The reading theme over a pane's reading area outside Focus (the chat, a
- * plan): its tokens, scheme, background and text colour, spread on the area's
- * root; nothing while the reading theme is the app's own.
- */
-export function useReadingThemeScope(): {
-	style?: CSSProperties;
-	"data-theme"?: "light" | "dark";
-} {
-	const reading = useChatReading()?.reading;
-	const { settings, appTheme } = useReadingPreferences(reading);
-	const scope = reading ? readingSurfaceTheme(settings, appTheme) : null;
-	return scope ? { style: scope.style, ...scope.attributes } : {};
-}
-
-/**
- * A reply's answer text as a reading surface: set at the reading size and
- * spacing, read by Focus and the rail. Narration folded into the turn's work
- * is left as it is.
+ * A reply's answer text marked as a reading surface so the paragraph rail and
+ * saved-text highlights find its blocks. Normal chat panes use standard App
+ * Appearance; Reading Mode preferences apply only inside the Reading Mode take-over.
  */
 export const ReplyTextSurface: FC<{ children: ReactNode }> = ({ children }) => {
 	const inFold = use(TurnWorkFoldContext);
-	const style = useReadingSurfaceStyle("chat");
 	if (inFold) return children;
-	return (
-		<div data-reading-surface="reply" style={style}>
-			{children}
-		</div>
-	);
+	return <div data-reading-surface="reply">{children}</div>;
 };
 
-/** The Aa control for a pane (a transcript or a plan), entering Focus from its switch. */
-export const PaneReadingControl: FC<{
-	surface: "chat" | "plan";
-	base: "chat" | "ui";
-	enterFocus: () => void;
-	className?: string;
-}> = ({ surface, base, enterFocus, className }) => {
-	const context = useChatReading();
-	const reading = context?.reading;
-	const preferences = useReadingPreferences(reading);
-	const secondary = useContextKey("kernel/secondaryWindow");
-	const shortcut = useShortcutLabel(TOGGLE_FOCUS);
-	if (!reading) return null;
-	return (
-		<ReadingControl
-			settings={preferences.settings}
-			onChange={(patch, setting) => preferences.update(patch, setting, surface)}
-			onReset={() => preferences.reset(surface)}
-			appTheme={preferences.appTheme}
-			baseSize={preferences.textSizes[base]}
-			inFocus={false}
-			focusOn={false}
-			onFocusChange={(on) => {
-				if (on) enterFocus();
-			}}
-			focusAvailable={!secondary}
-			{...(shortcut ? { focusShortcut: shortcut } : {})}
-			footnote={FOCUS_FOOTNOTE}
-			onOpenChange={(open) => {
-				if (open) reading.track("reading-control-opened", { surface });
-			}}
-			qaId={`chat-reading-${surface}`}
-			{...(preferences.presets ? { presets: preferences.presets } : {})}
-			{...(className ? { className } : {})}
-		/>
-	);
-};
-
-/** "Focus from here" over a pane's reading text; hidden in pop-out windows (no take-over there). */
+/** "Read from here" beside a pane's hovered paragraph; hidden in pop-out windows. */
 export const PaneFocusRail: FC<{
 	host: HTMLElement | null;
 	onFocusFrom: (target: FocusRailTarget) => void;
@@ -136,7 +61,7 @@ export const PaneFocusRail: FC<{
 	);
 };
 
-/** The reply target a rail click means: the block at the middle of the text in view, within its reply. */
+/** The reply target a rail click means: the hovered block within its reply. */
 export function replyTargetFromRail(target: FocusRailTarget): ChatFocusTarget | null {
 	const first = target.block.elements[0];
 	const message = first?.closest<HTMLElement>("[data-message-id]");
@@ -147,10 +72,9 @@ export function replyTargetFromRail(target: FocusRailTarget): ChatFocusTarget | 
 }
 
 /**
- * The `kilo.chat/focus` take-over: the Focus reader in the reading theme,
- * holding a container the source pane portals its content into. It holds
- * the open session while mounted and closes itself whenever there is none,
- * so the window is never left covered by an empty take-over.
+ * The `kilo.chat/focus` take-over: full-window Reading Mode in Light, Sepia or
+ * Dark, holding a container the source pane portals its content into. Top-right
+ * carries the Aa settings button and Exit reading pill.
  */
 export function createFocusTakeover(reading: ChatReading): FC<TakeoverProps> {
 	return (props) => <ChatFocusTakeover {...props} reading={reading} />;
@@ -159,7 +83,6 @@ export function createFocusTakeover(reading: ChatReading): FC<TakeoverProps> {
 function ChatFocusTakeover({ close, reading }: TakeoverProps & { reading: ChatReading }) {
 	const session = useFocusSession(reading);
 	const preferences = useReadingPreferences(reading);
-	const shortcut = useShortcutLabel(TOGGLE_FOCUS);
 	const [container, setContainer] = useState<HTMLDivElement | null>(null);
 	const sessionId = session?.id ?? null;
 
@@ -174,19 +97,19 @@ function ChatFocusTakeover({ close, reading }: TakeoverProps & { reading: ChatRe
 		}
 		return reading.focus.hold(sessionId);
 	}, [closeRef, reading, sessionId]);
-	const { dimming, onDimmingInput } = useDimmingPreview(preferences.settings.focus.dimming);
 
 	if (!session) return null;
-	const resolved = resolveReadingTheme(preferences.settings, preferences.appTheme);
-	const theme = readingThemeStyle(resolved.themeId, resolved.mode);
+	const background = resolveReadingBackground(preferences.settings, preferences.appTheme.mode);
+	const theme = readingBackgroundStyle(background);
+	const dimming = preferences.settings.dimOtherParagraphs ? READING_DIMMING_PERCENT : 0;
+
 	return (
 		<FocusReader
 			key={session.id}
 			theme={theme}
-			scheme={resolved.mode}
+			scheme={theme.scheme}
 			typography={readingTypography("focus", preferences.settings)}
 			dimming={dimming}
-			movesWith={preferences.settings.focus.movesWith}
 			initialBlock={startBlock(session.target)}
 			onExit={(request) => void reading.focus.exit(request)}
 			onFocusChange={(index, block) =>
@@ -201,17 +124,7 @@ function ChatFocusTakeover({ close, reading }: TakeoverProps & { reading: ChatRe
 				<ReadingControl
 					settings={preferences.settings}
 					onChange={(patch, setting) => preferences.update(patch, setting, "focus")}
-					onDimmingInput={onDimmingInput}
-					onReset={() => preferences.reset("focus")}
-					appTheme={preferences.appTheme}
-					baseSize={16}
-					inFocus
-					focusOn
-					onFocusChange={(on) => {
-						if (!on) void reading.focus.exit("reading-control");
-					}}
-					{...(shortcut ? { focusShortcut: shortcut } : {})}
-					footnote={FOCUS_FOOTNOTE}
+					appMode={preferences.appTheme.mode}
 					onOpenChange={(open) => {
 						if (open) reading.track("reading-control-opened", { surface: "focus" });
 					}}

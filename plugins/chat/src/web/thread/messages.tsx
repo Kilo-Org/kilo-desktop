@@ -93,6 +93,7 @@ import {
 import { UserMessageAttachments } from "./attachment";
 import { displayChatError, isKiloSignInError, messageErrorText } from "./chat-error";
 import { ReplyTextSurface } from "../reading/reading-ui";
+import { ReadReplyButton } from "../reading/reply-focus";
 import { BookmarkButton } from "../saved/BookmarkButton";
 import { MarkdownText } from "./markdown-text";
 import { Reasoning } from "./reasoning";
@@ -575,6 +576,7 @@ const AssistantActionBar: FC<{ hidden: boolean }> = ({ hidden }) => (
 	>
 		<MessageCopyButton />
 		<BookmarkButton />
+		<ReadReplyButton />
 		<ActionBarMorePrimitive.Root>
 			<Tooltip disableHoverablePopup>
 				<TooltipTrigger

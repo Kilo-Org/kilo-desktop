@@ -1,8 +1,8 @@
 import type { CSSProperties } from "react";
 
-import { APP_THEMES, getThemeVariant } from "../../themes/app-themes";
+import { getThemeVariant } from "../../themes/app-themes";
 import type { ResolvedColorScheme } from "../../themes/theme-tokens";
-import type { ReadingSettings } from "./settings";
+import type { ReadingBackground, ReadingSettings } from "./settings";
 
 /**
  * Roles globals.css derives from the palette at `:root`. A custom property's
@@ -24,96 +24,92 @@ const DERIVED_ROLES: Readonly<Record<string, string>> = {
 	"--sidebar-accent": "var(--state-hover)",
 };
 
-export interface AppThemeSnapshot {
-	readonly themeId: string;
-	readonly mode: ResolvedColorScheme;
+const SEPIA_TOKEN_OVERRIDES: Readonly<Record<string, string>> = {
+	background: "#f5eedc",
+	foreground: "#2f271e",
+	card: "#ebe2cc",
+	"composer-draft": "#ebe2cc",
+	"pane-raised-tint": "#ebe2cc",
+	"card-foreground": "#2f271e",
+	popover: "#f5eedc",
+	"popover-foreground": "#2f271e",
+	secondary: "#e6dcc4",
+	"secondary-foreground": "#2f271e",
+	muted: "#e6dcc4",
+	"muted-foreground": "#6f6253",
+	accent: "#e6dcc4",
+	"accent-foreground": "#2f271e",
+	border: "#dcd0b6",
+	input: "#dcd0b6",
+	"state-tint": "#2f271e",
+	"app-scrollbar-thumb": "color-mix(in srgb, #6f6253 40%, transparent)",
+	"app-scrollbar-thumb-hover": "color-mix(in srgb, #6f6253 60%, transparent)",
+};
+
+export interface ReadingBackgroundOption {
+	readonly value: ReadingBackground;
+	readonly label: string;
+	readonly previewBackground: string;
+	readonly previewForeground: string;
 }
 
-export interface ResolvedReadingTheme extends AppThemeSnapshot {
-	/** Whether it differs from the app's theme (a reading theme or mode was chosen). */
-	readonly applied: boolean;
-}
-
-/** The reading theme in effect: the chosen theme and mode, else the app's. */
-export function resolveReadingTheme(
-	settings: ReadingSettings,
-	app: AppThemeSnapshot,
-): ResolvedReadingTheme {
-	const themeId = settings.themeId ?? app.themeId;
-	const mode = settings.mode === "auto" ? app.mode : settings.mode;
-	return { themeId, mode, applied: themeId !== app.themeId || mode !== app.mode };
-}
+export const READING_BACKGROUND_OPTIONS: readonly ReadingBackgroundOption[] = [
+	{
+		value: "light",
+		label: "Light",
+		previewBackground: "#fafafa",
+		previewForeground: "#18181b",
+	},
+	{
+		value: "sepia",
+		label: "Sepia",
+		previewBackground: "#f5eedc",
+		previewForeground: "#2f271e",
+	},
+	{
+		value: "dark",
+		label: "Dark",
+		previewBackground: "#212228",
+		previewForeground: "#e4e4e7",
+	},
+];
 
 export interface ReadingThemeStyle {
 	/** Spread on the subtree's root: tokens, derived roles and `color-scheme`. */
 	readonly style: CSSProperties;
 	/** Spread on the root too: scopes the `dark:` variant to the subtree's scheme. */
 	readonly attributes: { readonly "data-theme": ResolvedColorScheme };
-	/** The theme's code highlighting. */
+	/** Resolved scheme ("light" for Light & Sepia, "dark" for Dark). */
+	readonly scheme: ResolvedColorScheme;
+	/** The surface's code highlighting theme. */
 	readonly shiki: string;
 }
 
-/**
- * Paints a subtree (the Focus take-over, a reading surface) with one of the
- * app's themes, whatever the app's own. Popovers and menus opened inside
- * portal out of it and keep the app's theme.
- */
-export function readingThemeStyle(themeId: string, mode: ResolvedColorScheme): ReadingThemeStyle {
-	const variant = getThemeVariant(themeId, mode);
-	const tokens = Object.fromEntries(
-		Object.entries(variant.tokens).map(([key, value]) => [`--${key}`, value]),
-	);
-	const tint = "state-tint" in variant.tokens ? {} : { "--state-tint": "var(--foreground)" };
-	return {
-		style: { ...tokens, ...tint, ...DERIVED_ROLES, colorScheme: mode } as CSSProperties,
-		attributes: { "data-theme": mode },
-		shiki: variant.shiki,
-	};
-}
-
-/**
- * The reading theme over a reading surface outside Focus (a chat, a plan, a
- * Markdown preview), painted with its own background and text colour (text
- * colour inherits computed, so it must be restated); null while the reading
- * theme is the app's own.
- */
-export function readingSurfaceTheme(
+/** Effective Reading Mode background: explicit choice, or the app's current dark/light setting. */
+export function resolveReadingBackground(
 	settings: ReadingSettings,
-	app: AppThemeSnapshot,
-): ReadingThemeStyle | null {
-	const resolved = resolveReadingTheme(settings, app);
-	if (!resolved.applied) return null;
-	const theme = readingThemeStyle(resolved.themeId, resolved.mode);
+	appMode: ResolvedColorScheme,
+): ReadingBackground {
+	return settings.background ?? appMode;
+}
+
+/**
+ * Paints the Reading Mode take-over with Light, Sepia or Dark. Popovers and
+ * menus opened inside portal into the popup layer and keep the app's theme.
+ */
+export function readingBackgroundStyle(background: ReadingBackground): ReadingThemeStyle {
+	const scheme: ResolvedColorScheme = background === "dark" ? "dark" : "light";
+	const variant = getThemeVariant("kilo", scheme);
+	const rawTokens: Readonly<Record<string, string>> =
+		background === "sepia" ? { ...variant.tokens, ...SEPIA_TOKEN_OVERRIDES } : variant.tokens;
+	const tokens = Object.fromEntries(
+		Object.entries(rawTokens).map(([key, value]) => [`--${key}`, value]),
+	);
+	const tint = "state-tint" in rawTokens ? {} : { "--state-tint": "var(--foreground)" };
 	return {
-		...theme,
-		style: { ...theme.style, backgroundColor: "var(--background)", color: "var(--foreground)" },
+		style: { ...tokens, ...tint, ...DERIVED_ROLES, colorScheme: scheme } as CSSProperties,
+		attributes: { "data-theme": scheme },
+		scheme,
+		shiki: background === "sepia" ? "github-light" : variant.shiki,
 	};
-}
-
-export interface ReadingThemeSwatch {
-	readonly id: (typeof APP_THEMES)[number]["id"];
-	readonly name: string;
-	readonly background: string;
-	readonly accent: string;
-}
-
-const isLiteral = (value: string | undefined): value is string =>
-	value !== undefined && !value.startsWith("var(");
-
-/** One swatch per Appearance theme: its background with its accent (brand colour where it has one). */
-export function readingThemeSwatches(mode: ResolvedColorScheme): readonly ReadingThemeSwatch[] {
-	return APP_THEMES.map((theme) => {
-		const tokens = theme.variants[mode].tokens as Readonly<Record<string, string>>;
-		const brand = tokens["primary-brand"];
-		return {
-			id: theme.id,
-			name: theme.name,
-			background: tokens.background!,
-			accent: isLiteral(brand) ? brand : tokens.primary!,
-		};
-	});
-}
-
-export function readingThemeName(themeId: string): string {
-	return APP_THEMES.find(({ id }) => id === themeId)?.name ?? themeId;
 }

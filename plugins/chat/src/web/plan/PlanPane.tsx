@@ -24,13 +24,7 @@ import {
 	useFocusSession,
 	type ChatReading,
 } from "../reading/chat-reading";
-import { READING_CONTROL_POSITION } from "@kilo-desktop/ui/components/reading/reading-control";
-import {
-	PaneFocusRail,
-	PaneReadingControl,
-	useReadingSurfaceStyle,
-	useReadingThemeScope,
-} from "../reading/reading-ui";
+import { PaneFocusRail } from "../reading/reading-ui";
 import { useFocusSource } from "../reading/use-focus-source";
 import { ApprovePlanButton } from "./ApprovePlanButton";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "./plan-markdown";
@@ -132,8 +126,6 @@ function PlanRevision({
 	const canApprove =
 		projection.status === "ready" && isCurrentPlanVersion(planThread, projection.anchorCallId);
 	const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-	const surfaceStyle = useReadingSurfaceStyle("ui");
-	const readingTheme = useReadingThemeScope();
 	const context = useChatReading();
 	const surface = () => scroller?.querySelector('[data-reading-surface="plan"]') ?? null;
 	const targetNearMiddle = (): ChatFocusTarget | null => {
@@ -158,9 +150,9 @@ function PlanRevision({
 		},
 		entryContext,
 	});
-	const enter = (source: "rail" | "reading-control", target = targetNearMiddle()) => {
+	const enter = (target = targetNearMiddle()) => {
 		if (!context || !target) return;
-		void context.reading.enter(context, target, source, entryContext());
+		void context.reading.enter(context, target, "rail", entryContext());
 	};
 
 	return (
@@ -184,7 +176,7 @@ function PlanRevision({
 					approvedQaId="chat-pane-plan-approved"
 				/>
 			</div>
-			<div className="relative flex min-h-0 flex-1 flex-col" {...readingTheme}>
+			<div className="relative flex min-h-0 flex-1 flex-col">
 				<div
 					ref={setScroller}
 					className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4"
@@ -207,26 +199,17 @@ function PlanRevision({
 						</Alert>
 					) : null}
 					{body ? (
-						<div data-reading-surface="plan" style={surfaceStyle}>
+						<div data-reading-surface="plan">
 							<PlanMarkdown text={body} />
 						</div>
 					) : null}
 					{body ? (
 						<PaneFocusRail
 							host={scroller}
-							onFocusFrom={(target) => enter("rail", { kind: "plan", block: target.index })}
+							onFocusFrom={(target) => enter({ kind: "plan", block: target.index })}
 						/>
 					) : null}
 				</div>
-				{body ? (
-					<div className={READING_CONTROL_POSITION}>
-						<PaneReadingControl
-							surface="plan"
-							base="ui"
-							enterFocus={() => enter("reading-control")}
-						/>
-					</div>
-				) : null}
 			</div>
 			{body ? <PlanFocusPortal body={body} /> : null}
 		</FindScope>

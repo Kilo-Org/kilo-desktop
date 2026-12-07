@@ -249,7 +249,7 @@
 				},
 				{
 					"id": "toggle-focus",
-					"title": "Focus",
+					"title": "Read",
 					"category": "Reading",
 					"order": 0,
 					"keybinding": {
@@ -263,7 +263,7 @@
 				},
 				{
 					"id": "exit-focus",
-					"title": "Exit Focus",
+					"title": "Exit reading",
 					"category": "Reading",
 					"order": 1,
 					"keybinding": "Escape",
@@ -272,7 +272,7 @@
 				},
 				{
 					"id": "focus-move",
-					"title": "Move between paragraphs in Focus",
+					"title": "Move between paragraphs in reading mode",
 					"category": "Reading",
 					"order": 2,
 					"keybinding": ["ArrowUp", "ArrowDown"],

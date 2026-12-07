@@ -1,11 +1,8 @@
-import { APP_THEMES } from "../../themes/app-themes";
+import type { ResolvedColorScheme } from "../../themes/theme-tokens";
 import {
-	DEFAULT_READING_SETTINGS,
-	LINE_SPACING_LABELS,
 	isDefaultReadingSettings,
 	normalizeReadingSettings,
 	sameReadingSettings,
-	type FocusMovesWith,
 	type ReadingSettings,
 } from "./settings";
 
@@ -18,20 +15,19 @@ export interface ReadingPreset {
 	readonly id: string;
 	readonly name: string;
 	readonly settings: ReadingSettings;
+	/** Epoch ms when created, updated or renamed; the newest preset is used at launch. */
+	readonly updatedAt: number;
 }
 
 export interface ReadingPresetsState {
 	readonly presets: readonly ReadingPreset[];
 	/** The preset last applied, saved or updated; the live settings may have moved on from it. */
 	readonly activeId: string | null;
-	/** Applied each time Kilo opens; null keeps the last settings used. */
-	readonly defaultId: string | null;
 }
 
 export const EMPTY_READING_PRESETS: ReadingPresetsState = {
 	presets: [],
 	activeId: null,
-	defaultId: null,
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -76,51 +72,52 @@ export function normalizeReadingPresets(value: unknown): ReadingPresetsState {
 		const name = normalizePresetName(entry.name);
 		if (id === null || name === null) continue;
 		if (presets.some((preset) => preset.id === id) || presetNameTaken(presets, name)) continue;
-		presets.push({ id, name, settings: normalizeReadingSettings(entry.settings) });
+		const updatedAt =
+			typeof entry.updatedAt === "number" &&
+			Number.isFinite(entry.updatedAt) &&
+			entry.updatedAt >= 0
+				? Math.floor(entry.updatedAt)
+				: presets.length;
+		presets.push({ id, name, settings: normalizeReadingSettings(entry.settings), updatedAt });
 	}
-	const pointer = (id: unknown) =>
-		typeof id === "string" && presets.some((preset) => preset.id === id) ? id : null;
-	return { presets, activeId: pointer(input.activeId), defaultId: pointer(input.defaultId) };
+	const activeId =
+		typeof input.activeId === "string" && presets.some((preset) => preset.id === input.activeId)
+			? input.activeId
+			: null;
+	return { presets, activeId };
 }
 
 export function activeReadingPreset(state: ReadingPresetsState): ReadingPreset | null {
 	return state.presets.find((preset) => preset.id === state.activeId) ?? null;
 }
 
+/** The most recently modified preset (ties go to the later entry). */
+export function latestModifiedPreset(presets: readonly ReadingPreset[]): ReadingPreset | null {
+	let best: ReadingPreset | null = null;
+	for (const preset of presets) {
+		if (best === null || preset.updatedAt >= best.updatedAt) best = preset;
+	}
+	return best;
+}
+
 /**
- * Whether the live settings are worth saving: they differ from the active
- * preset, or, with none active, from the defaults.
+ * Whether the live settings differ from the active preset (resolving a `null`
+ * background against `appMode`), or, with none active, from the defaults.
  */
 export function hasUnsavedReadingChanges(
 	live: ReadingSettings,
 	state: ReadingPresetsState,
+	appMode: ResolvedColorScheme,
 ): boolean {
 	const active = activeReadingPreset(state);
-	return active ? !sameReadingSettings(live, active.settings) : !isDefaultReadingSettings(live);
-}
-
-const MOVES_WITH_NAMES: Record<FocusMovesWith, string> = {
-	scroll: "Scrolling",
-	pointer: "Pointer",
-	keys: "Keys",
-};
-
-/** What a preset holds, as short parts: theme, a fixed mode, size, spacing and how Focus moves. */
-export function readingPresetSummary(
-	settings: ReadingSettings,
-	chatBaseSize: number,
-): readonly string[] {
-	const theme =
-		settings.themeId === null
-			? "App theme"
-			: (APP_THEMES.find(({ id }) => id === settings.themeId)?.name ?? settings.themeId);
-	const mode = settings.mode === "light" ? "Light" : settings.mode === "dark" ? "Dark" : null;
-	return [
-		theme,
-		...(mode ? [mode] : []),
-		`${chatBaseSize + settings.textSizeStep}px`,
-		LINE_SPACING_LABELS[settings.lineSpacing] ??
-			LINE_SPACING_LABELS[DEFAULT_READING_SETTINGS.lineSpacing],
-		`Focus: ${MOVES_WITH_NAMES[settings.focus.movesWith]}`,
-	];
+	if (!active) return !isDefaultReadingSettings(live);
+	const resolvedLive: ReadingSettings = {
+		...live,
+		background: live.background ?? appMode,
+	};
+	const resolvedPreset: ReadingSettings = {
+		...active.settings,
+		background: active.settings.background ?? appMode,
+	};
+	return !sameReadingSettings(resolvedLive, resolvedPreset);
 }

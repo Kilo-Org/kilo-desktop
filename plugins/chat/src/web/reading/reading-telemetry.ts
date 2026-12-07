@@ -10,7 +10,7 @@ import type { FocusEntrySource, FocusExitReason } from "./chat-focus";
 
 /** Where reading happened in kilo.chat. */
 export type ReadingSurfaceName = "reply" | "plan";
-export type ControlSurface = "chat" | "plan" | "focus";
+export type ControlSurface = "focus";
 
 /**
  * kilo.chat's Reading Mode events (declared in plugin.json). Every value is
@@ -28,9 +28,9 @@ export interface ReadingEvents {
 		blockCount: CountBucket;
 		startBlockPct: number;
 		streaming: boolean;
-		readingThemeApplied: boolean;
-		movesWith: "scroll" | "pointer" | "keys";
-		dimming: number;
+		background: "light" | "sepia" | "dark";
+		dimOtherParagraphs: boolean;
+		font: "sans" | "serif";
 	};
 	"focus-exited": {
 		surface: ReadingSurfaceName;
@@ -53,8 +53,8 @@ export interface ReadingEvents {
 	"focus-entry-failed": { reason: "no-content" | "unavailable" | "secondary-window" };
 	"reading-control-opened": { surface: ControlSurface };
 	"reading-setting-changed": {
-		setting: "theme" | "mode" | "text-size" | "line-spacing" | "moves-with" | "dimming" | "reset";
-		value: string | number | null;
+		setting: "background" | "dimming" | "font" | "text-size" | "line-spacing" | "column-width";
+		value: string | number | boolean | null;
 		surface: ControlSurface;
 	};
 	"focus-round-trip": {

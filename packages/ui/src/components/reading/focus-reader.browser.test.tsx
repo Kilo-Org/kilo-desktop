@@ -3,13 +3,14 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { readingThemeStyle } from "@kilo-desktop/ui/lib/reading/reading-theme";
+import { readingBackgroundStyle } from "@kilo-desktop/ui/lib/reading/reading-theme";
 import {
 	DEFAULT_READING_SETTINGS,
+	READING_DIMMING_PERCENT,
 	type FocusMovesWith,
+	type ReadingBackground,
 } from "@kilo-desktop/ui/lib/reading/settings";
-import { readingTypography } from "@kilo-desktop/ui/lib/reading/typography";
-import { useDimmingPreview } from "@kilo-desktop/ui/lib/reading/use-dimming-preview";
+import { READING_SERIF_FONT, readingTypography } from "@kilo-desktop/ui/lib/reading/typography";
 
 import { useFocusLayer } from "./focus-context";
 import { FocusReader, type FocusExitRequest, type FocusVisitSummary } from "./focus-reader";
@@ -20,27 +21,28 @@ const PARAGRAPHS = Array.from({ length: 8 }, (_, index) => `Paragraph ${index + 
 function Reader({
 	initialBlock = 0,
 	movesWith = "scroll",
+	dimming = READING_DIMMING_PERCENT,
 	paragraphs = PARAGRAPHS,
 	onExit = () => {},
 	onVisitEnd,
-	themeId = "kilo",
-	scheme = "dark",
+	background = "dark",
 }: {
 	initialBlock?: number;
 	movesWith?: FocusMovesWith;
+	dimming?: number;
 	paragraphs?: readonly string[];
 	onExit?: (request: FocusExitRequest) => void;
 	onVisitEnd?: (summary: FocusVisitSummary) => void;
-	themeId?: string;
-	scheme?: "light" | "dark";
+	background?: ReadingBackground;
 }) {
+	const theme = readingBackgroundStyle(background);
 	return (
 		<div style={{ position: "fixed", inset: 0 }}>
 			<FocusReader
-				theme={readingThemeStyle(themeId, scheme)}
-				scheme={scheme}
+				theme={theme}
+				scheme={theme.scheme}
 				typography={readingTypography("focus", DEFAULT_READING_SETTINGS)}
-				dimming={60}
+				dimming={dimming}
 				movesWith={movesWith}
 				initialBlock={initialBlock}
 				onExit={onExit}
@@ -64,18 +66,27 @@ afterEach(() => {
 });
 
 describe("FocusReader", () => {
-	it("shows the focused block at full colour and fades the rest by distance", async () => {
+	it("shows the focused block at full colour and fades the rest at 75% dimming", async () => {
 		render(<Reader initialBlock={3} />);
 
 		await expect.element(page.getByText("Paragraph 4.")).toBeVisible();
 		await expect.poll(() => opacity("Paragraph 4.").style.opacity).toBe("");
-		expect(opacity("Paragraph 3.").style.opacity).toBe("0.3");
-		expect(opacity("Paragraph 5.").style.opacity).toBe("0.3");
-		expect(opacity("Paragraph 6.").style.opacity).toBe("0.22");
-		expect(opacity("Paragraph 8.").style.opacity).toBe("0.14");
+		expect(Number.parseFloat(opacity("Paragraph 3.").style.opacity)).toBeLessThan(0.3);
+		expect(Number.parseFloat(opacity("Paragraph 6.").style.opacity)).toBeLessThan(
+			Number.parseFloat(opacity("Paragraph 3.").style.opacity),
+		);
 		await expect
 			.element(page.getByTestId("focus-hint"))
-			.toHaveTextContent("↑ ↓ to move between paragraphs");
+			.toHaveTextContent("↑ ↓ to move between paragraphs · Esc to exit");
+	});
+
+	it("leaves all paragraphs at full colour when dimming is off (0)", async () => {
+		render(<Reader initialBlock={2} dimming={0} />);
+
+		await expect.element(page.getByText("Paragraph 1.")).toBeVisible();
+		expect(opacity("Paragraph 1.").style.opacity).toBe("");
+		expect(opacity("Paragraph 3.").style.opacity).toBe("");
+		expect(opacity("Paragraph 5.").style.opacity).toBe("");
 	});
 
 	it("moves between blocks with ↑ ↓ and stops at the ends", async () => {
@@ -87,7 +98,7 @@ describe("FocusReader", () => {
 		await userEvent.keyboard("{ArrowDown}");
 
 		await expect.poll(() => opacity("Paragraph 3.").style.opacity).toBe("");
-		expect(opacity("Paragraph 1.").style.opacity).toBe("0.22");
+		expect(opacity("Paragraph 1.").style.opacity).not.toBe("");
 	});
 
 	it("leaves Shift+↑ ↓ to extend a text selection", async () => {
@@ -106,20 +117,47 @@ describe("FocusReader", () => {
 		expect(opacity("Paragraph 1.").style.opacity).toBe("");
 	});
 
-	it("uses the reading theme for the whole reader, with dimming from its own text colour", async () => {
-		render(<Reader themeId="gruvbox" scheme="light" initialBlock={1} />);
+	it("applies the Sepia background, Serif font and Wide column width while keeping code monospace", async () => {
+		const theme = readingBackgroundStyle("sepia");
+		const settings = {
+			...DEFAULT_READING_SETTINGS,
+			background: "sepia" as const,
+			font: "serif" as const,
+			columnWidth: 2 as const,
+		};
+		render(
+			<div style={{ position: "fixed", inset: 0 }}>
+				<FocusReader
+					theme={theme}
+					scheme={theme.scheme}
+					typography={readingTypography("focus", settings)}
+					dimming={0}
+					initialBlock={0}
+					onExit={() => {}}
+				>
+					<div className="aui-md">
+						<p>Editorial prose.</p>
+						<pre>
+							<code>const x = 1;</code>
+						</pre>
+					</div>
+				</FocusReader>
+			</div>,
+		);
 		const root = page.getByTestId("focus-reader").element() as HTMLElement;
+		const column = root.querySelector<HTMLElement>(".focus-reader-column")!;
 
-		await expect.poll(() => getComputedStyle(root).backgroundColor).toBe("rgb(251, 241, 199)");
-		expect(getComputedStyle(root).color).toBe("rgb(60, 56, 54)");
+		await expect.poll(() => getComputedStyle(root).backgroundColor).toBe("rgb(245, 238, 220)");
+		expect(getComputedStyle(root).color).toBe("rgb(47, 39, 30)");
 		expect(root.dataset.theme).toBe("light");
-		await expect.poll(() => opacity("Paragraph 1.").style.opacity).toBe("0.34");
+		expect(column.getAttribute("style")).toContain(READING_SERIF_FONT);
+		expect(column.style.maxWidth).toBe("1188px");
 	});
 
-	it("exits on Esc and from the Exit focus pill", async () => {
+	it("exits on Esc and from the Exit reading pill", async () => {
 		const exits: FocusExitRequest[] = [];
 		render(<Reader onExit={(request) => exits.push(request)} />);
-		await expect.element(page.getByTestId("focus-exit")).toHaveAccessibleName("Exit focus");
+		await expect.element(page.getByTestId("focus-exit")).toHaveAccessibleName("Exit reading");
 
 		await userEvent.keyboard("{Escape}");
 		await page.getByTestId("focus-exit").click();
@@ -155,7 +193,7 @@ describe("FocusReader", () => {
 		await page.getByRole("button", { name: "grow" }).click();
 
 		await expect.element(page.getByText("More.")).toBeInTheDocument();
-		await expect.poll(() => opacity("Intro.").style.opacity).toBe("0.22");
+		await expect.poll(() => opacity("Intro.").style.opacity).not.toBe("");
 		expect(opacity("Paragraph 2.").style.opacity).toBe("");
 		await userEvent.keyboard("{ArrowDown}");
 		view.unmount();
@@ -186,20 +224,12 @@ describe("FocusReader", () => {
 
 		watcher.disconnect();
 		expect([...restyled]).toEqual(["Paragraph 9."]);
-		expect(opacity("Paragraph 3. more").style.opacity).toBe("0.3");
+		expect(opacity("Paragraph 3. more").style.opacity).not.toBe("");
 	});
 
-	it("follows the pointer in pointer mode, and the column's middle while scrolling", async () => {
-		const view = render(<Reader initialBlock={0} movesWith="pointer" />);
-		await expect.poll(() => opacity("Paragraph 1.").style.opacity).toBe("");
-
-		await page.getByText("Paragraph 2.").hover();
-		await expect.poll(() => opacity("Paragraph 2.").style.opacity).toBe("");
-
-		view.unmount();
+	it("follows the column's middle while scrolling", async () => {
 		render(<Reader initialBlock={0} movesWith="scroll" />);
 		await expect.poll(() => opacity("Paragraph 1.").style.opacity).toBe("");
-		// Scrolls right after the reader centres itself count as its own; move past that.
 		vi.useFakeTimers({ toFake: ["Date"] });
 		vi.setSystemTime(Date.now() + 1_000);
 		const scroller = page.getByTestId("focus-reader-scroller").element();
@@ -211,31 +241,19 @@ describe("FocusReader", () => {
 		vi.useRealTimers();
 	});
 
-	it("sets only the reading column at the reading size, and opens its Aa menu in the app's theme and size", async () => {
+	it("renders the Aa button in the top-right beside Exit reading, opening its popover below in the app's theme", async () => {
 		const settings = { ...DEFAULT_READING_SETTINGS, textSizeStep: 4 };
+		const theme = readingBackgroundStyle("sepia");
 		render(
 			<div style={{ position: "fixed", inset: 0 }}>
 				<FocusReader
-					theme={readingThemeStyle("gruvbox", "light")}
-					scheme="light"
+					theme={theme}
+					scheme={theme.scheme}
 					typography={readingTypography("focus", settings)}
-					dimming={60}
-					movesWith="scroll"
+					dimming={0}
 					initialBlock={0}
 					onExit={() => {}}
-					control={
-						<ReadingControl
-							settings={settings}
-							onChange={() => {}}
-							onReset={() => {}}
-							appTheme={{ themeId: "kilo", mode: "dark" }}
-							baseSize={16}
-							inFocus
-							focusOn
-							onFocusChange={() => {}}
-							footnote="Esc turns it off."
-						/>
-					}
+					control={<ReadingControl settings={settings} onChange={() => {}} appMode="dark" />}
 				>
 					<div className="aui-md">
 						<p>Read me.</p>
@@ -247,6 +265,13 @@ describe("FocusReader", () => {
 		const textSize = (element: Element) =>
 			getComputedStyle(element).getPropertyValue("--app-ui-text-size");
 
+		const triggerBox = page.getByTestId("reading-trigger").element().getBoundingClientRect();
+		const exitBox = page.getByTestId("focus-exit").element().getBoundingClientRect();
+		expect(triggerBox.right).toBeLessThan(exitBox.left + 1);
+		expect(
+			Math.abs((triggerBox.top + triggerBox.bottom) / 2 - (exitBox.top + exitBox.bottom) / 2),
+		).toBeLessThan(2);
+
 		expect(textSize(page.getByText("Read me.").element())).toBe("20px");
 		expect(textSize(page.getByTestId("focus-exit").element())).toBe(
 			app.getPropertyValue("--app-ui-text-size"),
@@ -256,7 +281,8 @@ describe("FocusReader", () => {
 		const popover = page.getByTestId("reading-popover").element();
 		await expect.element(popover).toBeVisible();
 		expect(page.getByTestId("focus-reader").element().contains(popover)).toBe(false);
-		expect(textSize(popover)).toBe(app.getPropertyValue("--app-ui-text-size"));
+		expect(popover.getBoundingClientRect().top).toBeGreaterThanOrEqual(triggerBox.bottom - 1);
+		expect(getComputedStyle(popover).backdropFilter).toBe("none");
 		expect(getComputedStyle(popover).getPropertyValue("--popover")).toBe(
 			app.getPropertyValue("--popover"),
 		);
@@ -265,35 +291,35 @@ describe("FocusReader", () => {
 		await expect.element(page.getByTestId("focus-reader")).toBeInTheDocument();
 	});
 
-	it("closes a preset dialog, then the Aa menu, then Focus, one Escape at a time", async () => {
+	it("closes the delete confirmation dialog, then the Aa menu, then Reading Mode, one Escape at a time", async () => {
 		const exits: FocusExitRequest[] = [];
 		const done = async () => {};
+		const theme = readingBackgroundStyle("dark");
 		render(
 			<div style={{ position: "fixed", inset: 0 }}>
 				<FocusReader
-					theme={readingThemeStyle("kilo", "dark")}
-					scheme="dark"
+					theme={theme}
+					scheme={theme.scheme}
 					typography={readingTypography("focus", DEFAULT_READING_SETTINGS)}
-					dimming={60}
-					movesWith="scroll"
+					dimming={0}
 					initialBlock={0}
 					onExit={(request) => exits.push(request)}
 					control={
 						<ReadingControl
-							settings={DEFAULT_READING_SETTINGS}
+							settings={{ ...DEFAULT_READING_SETTINGS, background: "dark" }}
 							onChange={() => {}}
-							onReset={() => {}}
-							appTheme={{ themeId: "kilo", mode: "dark" }}
-							baseSize={16}
-							inFocus
-							focusOn
-							onFocusChange={() => {}}
-							footnote=""
+							appMode="dark"
 							presets={{
 								state: {
-									presets: [{ id: "a", name: "Late night", settings: DEFAULT_READING_SETTINGS }],
+									presets: [
+										{
+											id: "a",
+											name: "Late night",
+											settings: { ...DEFAULT_READING_SETTINGS, background: "dark" },
+											updatedAt: 1,
+										},
+									],
 									activeId: "a",
-									defaultId: null,
 								},
 								unsaved: false,
 								apply: done,
@@ -301,7 +327,6 @@ describe("FocusReader", () => {
 								update: done,
 								rename: done,
 								remove: done,
-								setDefault: done,
 								reportFailure: () => {},
 							}}
 						/>
@@ -315,8 +340,8 @@ describe("FocusReader", () => {
 		);
 		await page.getByTestId("reading-trigger").click();
 		await page.getByTestId("reading-presets-trigger").click();
-		await page.getByTestId("reading-preset-manage").click();
-		const dialog = page.getByTestId("reading-preset-manage-dialog");
+		await page.getByTestId("reading-preset-delete-a").click();
+		const dialog = page.getByTestId("reading-preset-delete-dialog");
 		await expect.element(dialog).toBeVisible();
 		expect(page.getByTestId("focus-reader").element().contains(dialog.element())).toBe(false);
 
@@ -333,96 +358,18 @@ describe("FocusReader", () => {
 		expect(exits).toEqual(["escape"]);
 	});
 
-	it("re-dims while the Dimming slider is dragged, and saves the value on release", async () => {
-		const saved: number[] = [];
-		function DimmingReader() {
-			const [settings, setSettings] = useState(DEFAULT_READING_SETTINGS);
-			const { dimming, onDimmingInput } = useDimmingPreview(settings.focus.dimming);
-			return (
-				<div style={{ position: "fixed", inset: 0 }}>
-					<FocusReader
-						theme={readingThemeStyle("kilo", "dark")}
-						scheme="dark"
-						typography={readingTypography("focus", settings)}
-						dimming={dimming}
-						movesWith="keys"
-						initialBlock={1}
-						onExit={() => {}}
-						control={
-							<ReadingControl
-								settings={settings}
-								onChange={(patch) => {
-									const next = { ...settings.focus, ...patch.focus };
-									saved.push(next.dimming);
-									setSettings({ ...settings, focus: next });
-								}}
-								onDimmingInput={onDimmingInput}
-								onReset={() => {}}
-								appTheme={{ themeId: "kilo", mode: "dark" }}
-								baseSize={16}
-								inFocus
-								focusOn
-								onFocusChange={() => {}}
-								footnote="Esc turns it off."
-							/>
-						}
-					>
-						<div className="aui-md">
-							{PARAGRAPHS.slice(0, 3).map((text) => (
-								<p key={text}>{text}</p>
-							))}
-						</div>
-					</FocusReader>
-				</div>
-			);
-		}
-		render(<DimmingReader />);
-		await expect.poll(() => opacity("Paragraph 1.").style.opacity).toBe("0.3");
-		await page.getByTestId("reading-trigger").click();
-		const slider = page.getByTestId("reading-dimming").element();
-		const control = slider.querySelector('[data-slot="slider-track"]')!.parentElement!;
-		const thumb = slider.querySelector('[data-slot="slider-thumb"]')!;
-		// Measured once the popover's open animation has settled.
-		await expect.poll(() => Math.round(control.getBoundingClientRect().width)).toBeGreaterThan(80);
-		const box = control.getBoundingClientRect();
-		const thumbBox = thumb.getBoundingClientRect();
-		const pointer = (x: number, buttons: number) => ({
-			bubbles: true,
-			pointerId: 1,
-			pointerType: "mouse",
-			isPrimary: true,
-			button: 0,
-			buttons,
-			clientX: x,
-			clientY: box.top + box.height / 2,
-		});
-
-		thumb.dispatchEvent(new PointerEvent("pointerdown", pointer(thumbBox.left + 6, 1)));
-		document.dispatchEvent(new PointerEvent("pointermove", pointer(box.left - 20, 1)));
-
-		await expect.poll(() => opacity("Paragraph 1.").style.opacity).toBe("");
-		expect(saved).toEqual([]);
-
-		document.dispatchEvent(new PointerEvent("pointermove", pointer(box.right + 20, 1)));
-		await expect.poll(() => opacity("Paragraph 1.").style.opacity).toBe("0.12");
-		expect(saved).toEqual([]);
-
-		document.dispatchEvent(new PointerEvent("pointerup", pointer(box.right + 20, 0)));
-		await expect.poll(() => saved).toEqual([100]);
-		expect(opacity("Paragraph 1.").style.opacity).toBe("0.12");
-	});
-
 	it("leaves Escape to an open layer, counts typing and find attempts, and remembers copies", async () => {
 		const summaries: FocusVisitSummary[] = [];
 		const copies: string[] = [];
+		const theme = readingBackgroundStyle("dark");
 		function WithLayer() {
 			return (
 				<div style={{ position: "fixed", inset: 0 }}>
 					<FocusReader
-						theme={readingThemeStyle("kilo", "dark")}
-						scheme="dark"
+						theme={theme}
+						scheme={theme.scheme}
 						typography={readingTypography("focus", DEFAULT_READING_SETTINGS)}
-						dimming={60}
+						dimming={READING_DIMMING_PERCENT}
 						movesWith="keys"
 						initialBlock={0}
 						onExit={() => copies.push("exit")}

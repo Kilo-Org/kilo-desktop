@@ -14,7 +14,6 @@ import {
 	readingBlocks,
 	type ReadingBlock,
 } from "@kilo-desktop/ui/lib/reading/blocks";
-import { READING_CONTROL_POSITION } from "@kilo-desktop/ui/components/reading/reading-control";
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 import { useStableCallback } from "@kilo-desktop/ui/hooks/use-stable";
 import { blockOpacity } from "@kilo-desktop/ui/lib/reading/dimming";
@@ -52,10 +51,10 @@ export interface FocusVisitSummary {
 
 export interface FocusReaderProps {
 	readonly theme: ReadingThemeStyle;
-	readonly scheme: ResolvedColorScheme;
+	readonly scheme?: ResolvedColorScheme;
 	readonly typography: ReadingTypography;
 	readonly dimming: number;
-	readonly movesWith: FocusMovesWith;
+	readonly movesWith?: FocusMovesWith;
 	/**
 	 * The block to start on, or how to find it among the blocks once the
 	 * content is in (a whole chat starts on one reply's paragraph); the
@@ -68,7 +67,7 @@ export interface FocusReaderProps {
 	readonly onCopy?: (text: string) => void;
 	/** Called once when the reader goes away, however it was closed. */
 	readonly onVisitEnd?: (summary: FocusVisitSummary) => void;
-	/** The Aa control, bottom right. */
+	/** The Aa control, rendered top-right beside Exit reading. */
 	readonly control?: ReactNode;
 	/**
 	 * Receives the bottom-centre slot a toast portals into; the hint hides
@@ -115,10 +114,10 @@ function sameBlocks(a: readonly ReadingBlock[], b: readonly ReadingBlock[]): boo
  */
 export function FocusReader({
 	theme,
-	scheme,
+	scheme: explicitScheme,
 	typography,
 	dimming,
-	movesWith,
+	movesWith = "scroll",
 	initialBlock,
 	onExit,
 	onFocusChange,
@@ -129,6 +128,7 @@ export function FocusReader({
 	children,
 	className,
 }: FocusReaderProps) {
+	const scheme = explicitScheme ?? theme.scheme;
 	const [root, setRoot] = useState<HTMLDivElement | null>(null);
 	const [popupLayer, setPopupLayer] = useState<HTMLDivElement | null>(null);
 	const scroller = useRef<HTMLDivElement>(null);
@@ -372,7 +372,7 @@ export function FocusReader({
 		color: "var(--foreground)",
 	} as CSSProperties;
 	const columnStyle = {
-		maxWidth: FOCUS_COLUMN_WIDTH + 48,
+		maxWidth: (typography.columnWidth ?? FOCUS_COLUMN_WIDTH) + 48,
 		"--focus-font-size": `${typography.fontSize}px`,
 		"--focus-heading-size": `${typography.headingSize}px`,
 		"--focus-line-height": String(typography.lineHeight),
@@ -410,29 +410,31 @@ export function FocusReader({
 						{children}
 					</div>
 				</div>
-				<button
-					type="button"
-					onClick={() => latest.current.onExit("exit-button")}
-					aria-label="Exit focus"
-					aria-keyshortcuts="Escape"
-					data-qa-id="focus-exit"
-					className="text-muted-foreground hover:text-foreground bg-background/80 border-border-subtle focus-visible:ring-ring/50 absolute top-5 right-[calc(24px+var(--window-controls-width,0px))] z-10 inline-flex h-[30px] items-center gap-2 rounded-full border px-3 text-xs backdrop-blur outline-none [-webkit-app-region:no-drag] focus-visible:ring-3"
-				>
-					Exit focus
-					<kbd aria-hidden="true" className="text-muted-foreground/80 font-sans text-[11px]">
-						Esc
-					</kbd>
-				</button>
+				<div className="absolute top-5 right-[calc(24px+var(--window-controls-width,0px))] z-10 flex items-center gap-2 [-webkit-app-region:no-drag]">
+					{control}
+					<button
+						type="button"
+						onClick={() => latest.current.onExit("exit-button")}
+						aria-label="Exit reading"
+						aria-keyshortcuts="Escape"
+						data-qa-id="focus-exit"
+						className="text-muted-foreground hover:text-foreground bg-background/80 border-border-subtle focus-visible:ring-ring/50 inline-flex h-[30px] items-center gap-2 rounded-full border px-3 text-xs backdrop-blur outline-none focus-visible:ring-3"
+					>
+						Exit reading
+						<kbd aria-hidden="true" className="text-muted-foreground/80 font-sans text-[11px]">
+							Esc
+						</kbd>
+					</button>
+				</div>
 				<div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center [&>*]:pointer-events-auto">
 					<div ref={toastSlot} className="peer contents" data-qa-id="focus-toast-slot" />
 					<p
-						className="text-muted-foreground/80 text-xs peer-[:not(:empty)]:hidden"
+						className="border-border-subtle bg-background/80 text-muted-foreground/80 rounded-full border px-3.5 py-1 text-xs backdrop-blur peer-[:not(:empty)]:hidden"
 						data-qa-id="focus-hint"
 					>
-						↑ ↓ to move between paragraphs
+						↑ ↓ to move between paragraphs · Esc to exit
 					</p>
 				</div>
-				{control ? <div className={READING_CONTROL_POSITION}>{control}</div> : null}
 			</div>
 			<div ref={setPopupLayer} className="contents" data-qa-id="focus-reader-popups" />
 		</FocusReaderContext>

@@ -1,491 +1,384 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
-import { ArrowUpDownIcon, ScanLineIcon } from "lucide-react";
 
-import { Kbd } from "@kilo-desktop/ui/components/kbd";
-import { Slider } from "@kilo-desktop/ui/components/slider";
 import { Switch } from "@kilo-desktop/ui/components/switch";
-import { menuSurface } from "@kilo-desktop/ui/lib/menu-styles";
 import {
-	readingThemeName,
-	readingThemeSwatches,
-	resolveReadingTheme,
-	type AppThemeSnapshot,
+	READING_BACKGROUND_OPTIONS,
+	resolveReadingBackground,
 } from "@kilo-desktop/ui/lib/reading/reading-theme";
 import {
-	LINE_SPACING_COUNT,
+	COLUMN_WIDTHS,
+	COLUMN_WIDTH_LABELS,
+	LINE_SPACINGS,
 	LINE_SPACING_LABELS,
 	TEXT_SIZE_STEP_RANGE,
-	type FocusMovesWith,
+	type ColumnWidth,
 	type LineSpacing,
-	type ReadingMode,
 	type ReadingSettings,
 	type ReadingSettingsPatch,
 } from "@kilo-desktop/ui/lib/reading/settings";
+import { FOCUS_BASE_SIZE, READING_SERIF_FONT } from "@kilo-desktop/ui/lib/reading/typography";
 import { cn } from "@kilo-desktop/ui/lib/utils";
+import type { ResolvedColorScheme } from "@kilo-desktop/ui/themes/theme-tokens";
 
 import "./reading.css";
 import { useFocusLayer, useFocusPortalContainer } from "./focus-context";
-import {
-	ReadingPresetDialogs,
-	ReadingPresetsHeader,
-	type ReadingPresetsControl,
-	type ReadingPresetsDialog,
-} from "./reading-presets";
+import { ReadingPresetsHeader, type ReadingPresetsControl } from "./reading-presets";
 
 export type ReadingSettingName =
-	| "theme"
-	| "mode"
+	| "background"
+	| "dimming"
+	| "font"
 	| "text-size"
 	| "line-spacing"
-	| "moves-with"
-	| "dimming"
-	| "reset";
+	| "column-width";
 
 export interface ReadingControlProps {
 	readonly settings: ReadingSettings;
 	readonly onChange: (patch: ReadingSettingsPatch, setting: ReadingSettingName) => void;
-	/**
-	 * The Dimming slider's value while it is dragged, so Focus re-dims as it
-	 * moves; `onChange` saves it on release.
-	 */
-	readonly onDimmingInput?: (dimming: number) => void;
-	readonly onReset: () => void;
-	/** The app's effective theme: what Auto and "no reading theme" mean. */
-	readonly appTheme: AppThemeSnapshot;
-	/** The surface's text size at step 0, shown in the stepper with the step added. */
-	readonly baseSize: number;
-	/** Whether the control sits in Focus (where the Focus switch turns Focus off). */
-	readonly inFocus: boolean;
-	readonly focusOn: boolean;
-	readonly onFocusChange: (on: boolean) => void;
-	/** Hides the Focus row where Focus is not available (a pop-out window). */
-	readonly focusAvailable?: boolean;
-	/** The Focus shortcut as shown to the person, e.g. "⌘⇧F". */
-	readonly focusShortcut?: string;
-	readonly footnote: string;
-	readonly onOpenChange?: (open: boolean) => void;
-	/** Saved reading presets; without them the header has only Reset. */
+	/** The app's active light/dark scheme, used as the default background when none is chosen. */
+	readonly appMode: ResolvedColorScheme;
+	/** Saved reading presets, when kilo.shell provides `kilo.shell/reading-presets`. */
 	readonly presets?: ReadingPresetsControl;
+	readonly onOpenChange?: (open: boolean) => void;
 	readonly className?: string;
 	/** Prefix for `data-qa-id`s, e.g. "chat-reading". */
 	readonly qaId?: string;
 }
 
-const MODE_OPTIONS: readonly { value: ReadingMode; label: string }[] = [
-	{ value: "auto", label: "Auto" },
-	{ value: "light", label: "Light" },
-	{ value: "dark", label: "Dark" },
-];
+const SPACING_GAPS: readonly [number, number, number] = [2.5, 4, 5.5];
+const WIDTH_BARS: readonly [number, number, number] = [6, 9.5, 13];
+const WIDTH_YS = [3.25, 7.25, 11.25] as const;
 
-const MOVES_WITH_OPTIONS: readonly SegmentedOption<FocusMovesWith>[] = [
-	{ value: "scroll", label: "Scrolling" },
-	{ value: "pointer", label: "Pointer" },
-	{
-		value: "keys",
-		label: (
-			<>
-				<ArrowUpDownIcon aria-hidden="true" className="size-3" />
-				Keys
-			</>
-		),
-		name: "Arrow keys",
-	},
-];
+function SpacingIcon({ step }: { readonly step: LineSpacing }) {
+	const gap = SPACING_GAPS[step];
+	const mid = 7.25;
+	const ys = [mid - gap, mid, mid + gap] as const;
+	return (
+		<svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" fill="currentColor">
+			{ys.map((y) => (
+				<rect key={y} x={2} y={y} width={12} height={1.5} rx={0.75} />
+			))}
+		</svg>
+	);
+}
+
+function WidthIcon({ step }: { readonly step: ColumnWidth }) {
+	const width = WIDTH_BARS[step];
+	const x = (16 - width) / 2;
+	return (
+		<svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" fill="currentColor">
+			{WIDTH_YS.map((y) => (
+				<rect key={y} x={x} y={y} width={width} height={1.5} rx={0.75} />
+			))}
+		</svg>
+	);
+}
 
 /**
- * The "Aa" reading control: a 36px round trigger and a popover (304px, 12px
- * radius, 14px padding) above it, right-aligned. Theme, text size and line
- * spacing apply to reading surfaces only; Focus options show while Focus is
- * on. Inside the Focus reader its popover portals into the reader's popup
- * layer, keeping the app's theme and size, and Escape closes it before Focus.
- * Given `presets`, the header also offers saved reading presets (see
- * reading-presets.tsx).
+ * Top-right Reading Mode (`Aa`) button and its simplified settings popover:
+ * Presets header (save / update / create new / rename / delete), 3 Backgrounds
+ * (Light, Sepia, Dark), Dim other paragraphs toggle (fixed 75%), Font
+ * (Sans / Serif), Text size stepper, and 3 Line height options.
+ * Inside `FocusReader` its popover portals into the reader's popup layer,
+ * keeping the app's theme and size, and Escape closes inner layers before
+ * exiting Reading Mode.
  */
-/**
- * Where the Aa control sits, in Focus and out of it: 24px in from the
- * bottom-right corner of what it reads (the window in Focus, the pane
- * otherwise), so turning Focus on from it doesn't move it. Apply to a
- * wrapper positioned in that corner's container.
- */
-export const READING_CONTROL_POSITION = "absolute right-6 bottom-6 z-10";
-
-export function ReadingControl(props: ReadingControlProps) {
-	const { className, qaId = "reading", onOpenChange, presets } = props;
+export function ReadingControl({
+	settings,
+	onChange,
+	appMode,
+	presets,
+	onOpenChange,
+	className,
+	qaId = "reading",
+}: ReadingControlProps) {
 	const [open, setOpen] = useState(false);
-	const [dialog, setDialog] = useState<ReadingPresetsDialog>(null);
+	const innerEscapeRef = useRef<(() => boolean) | null>(null);
+	const modalOpenRef = useRef(false);
 	const container = useFocusPortalContainer();
 	useFocusLayer(open);
-	const change = (next: boolean) => {
+
+	const effectiveBackground = resolveReadingBackground(settings, appMode);
+	const canDecreaseSize = settings.textSizeStep > TEXT_SIZE_STEP_RANGE.min;
+	const canIncreaseSize = settings.textSizeStep < TEXT_SIZE_STEP_RANGE.max;
+
+	const changeOpen = (next: boolean) => {
 		setOpen(next);
 		onOpenChange?.(next);
 	};
-	// A preset dialog stands in for the popover while it is open and hands back
-	// to it, so to the host the popover never closed.
-	const openDialog = (next: Exclude<ReadingPresetsDialog, null>) => {
-		setOpen(false);
-		setDialog(next);
-	};
-	const closeDialog = () => {
-		setDialog(null);
-		setOpen(true);
-	};
+
 	return (
-		<>
-			<PopoverPrimitive.Root open={open} onOpenChange={change}>
-				<PopoverPrimitive.Trigger
-					aria-label="Reading settings"
-					data-qa-id={`${qaId}-trigger`}
-					className={cn(
-						"bg-popover text-muted-foreground hover:text-foreground border-border-subtle inline-flex size-9 shrink-0 items-center justify-center rounded-full border font-sans font-semibold text-[15px] leading-none shadow-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:bg-muted data-popup-open:text-foreground data-popup-open:shadow-inner",
-						className,
-					)}
+		<PopoverPrimitive.Root
+			open={open}
+			onOpenChange={(next, details) => {
+				if (!next) {
+					if (modalOpenRef.current) {
+						details.cancel();
+						return;
+					}
+					if (details.reason === "escape-key" && innerEscapeRef.current?.()) {
+						details.cancel();
+						return;
+					}
+				}
+				changeOpen(next);
+			}}
+		>
+			<PopoverPrimitive.Trigger
+				aria-label="Reading settings"
+				data-qa-id={`${qaId}-trigger`}
+				className={cn(
+					"bg-foreground text-background hover:opacity-90 focus-visible:ring-ring/50 inline-flex size-[30px] shrink-0 items-center justify-center rounded-full font-sans text-xs leading-none font-semibold tracking-tight shadow-sm transition-opacity outline-none select-none focus-visible:ring-3",
+					className,
+				)}
+			>
+				<span aria-hidden="true">Aa</span>
+			</PopoverPrimitive.Trigger>
+			<PopoverPrimitive.Portal container={container ?? undefined}>
+				<PopoverPrimitive.Positioner
+					side="bottom"
+					align="end"
+					sideOffset={8}
+					className="isolate z-50"
 				>
-					<span aria-hidden="true">
-						A<span className="text-[11px]">a</span>
-					</span>
-				</PopoverPrimitive.Trigger>
-				<PopoverPrimitive.Portal container={container ?? undefined}>
-					<PopoverPrimitive.Positioner
-						side="top"
-						align="end"
-						sideOffset={8}
-						className="isolate z-50"
+					<PopoverPrimitive.Popup
+						aria-label="Reading settings"
+						data-qa-id={`${qaId}-popover`}
+						className={cn(
+							// Opaque card without backdrop-filter on the popup itself: blurring directly
+							// over FocusReader's scrolling column flickers on macOS Electron.
+							"bg-popover text-popover-foreground inset-ring-foreground/10 flex w-[304px] origin-(--transform-origin) flex-col gap-0 rounded-[12px] p-0 text-[13px] shadow-md inset-ring outline-hidden",
+							"data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+						)}
 					>
-						<PopoverPrimitive.Popup
-							data-qa-id={`${qaId}-popover`}
-							className={cn(
-								"flex w-[304px] origin-(--transform-origin) flex-col gap-3 rounded-[12px] p-[14px] text-[13px] outline-hidden",
-								menuSurface,
-								"data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-							)}
-						>
-							<ReadingPanel
-								{...props}
-								onOpenPresetsDialog={openDialog}
-								onFocusChange={(on) => {
-									// Entering Focus covers this control's surface; its popover goes with it.
-									if (on && !props.inFocus) change(false);
-									props.onFocusChange(on);
-								}}
+						{presets ? (
+							<ReadingPresetsHeader
+								presets={presets}
+								qaId={qaId}
+								innerEscapeRef={innerEscapeRef}
+								modalOpenRef={modalOpenRef}
 							/>
-						</PopoverPrimitive.Popup>
-					</PopoverPrimitive.Positioner>
-				</PopoverPrimitive.Portal>
-			</PopoverPrimitive.Root>
-			{presets ? (
-				<ReadingPresetDialogs
-					presets={presets}
-					settings={props.settings}
-					appTheme={props.appTheme}
-					baseSize={props.baseSize}
-					dialog={dialog}
-					onClose={closeDialog}
-					qaId={qaId}
-				/>
-			) : null}
-		</>
-	);
-}
+						) : null}
 
-function ReadingPanel({
-	settings,
-	onChange,
-	onDimmingInput,
-	onReset,
-	appTheme,
-	baseSize,
-	focusOn,
-	onFocusChange,
-	focusAvailable = true,
-	focusShortcut,
-	footnote,
-	presets,
-	onOpenPresetsDialog,
-	qaId = "reading",
-}: ReadingControlProps & {
-	onOpenPresetsDialog: (dialog: Exclude<ReadingPresetsDialog, null>) => void;
-}) {
-	const resolved = resolveReadingTheme(settings, appTheme);
-	const swatches = readingThemeSwatches(resolved.mode);
-	const size = baseSize + settings.textSizeStep;
-	return (
-		<>
-			<div className="flex items-center justify-between gap-2">
-				<PopoverPrimitive.Title className="text-foreground text-[13px] font-semibold">
-					Reading
-				</PopoverPrimitive.Title>
-				<div className="flex min-w-0 items-center gap-1.5">
-					{presets ? (
-						<ReadingPresetsHeader
-							presets={presets}
-							appTheme={appTheme}
-							onOpenDialog={onOpenPresetsDialog}
-							qaId={qaId}
-						/>
-					) : null}
-					<button
-						type="button"
-						onClick={onReset}
-						data-qa-id={`${qaId}-reset`}
-						className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 rounded px-1 text-xs outline-none focus-visible:ring-2"
-					>
-						Reset
-					</button>
-				</div>
-			</div>
+						<div className="border-border-subtle border-b px-3.5 py-3">
+							<div className="text-muted-foreground mb-2.5 text-xs">Background</div>
+							<div role="radiogroup" aria-label="Background" className="grid grid-cols-3 gap-2">
+								{READING_BACKGROUND_OPTIONS.map((option) => {
+									const selected = effectiveBackground === option.value;
+									return (
+										<button
+											key={option.value}
+											type="button"
+											role="radio"
+											aria-checked={selected}
+											aria-label={option.label}
+											data-qa-id={`${qaId}-background-${option.value}`}
+											onClick={() => onChange({ background: option.value }, "background")}
+											className="focus-visible:ring-ring/50 flex flex-col items-center gap-1.5 rounded-lg outline-none focus-visible:ring-2"
+										>
+											<span
+												className={cn(
+													"flex h-10 w-full items-center justify-center rounded-lg border text-sm font-medium transition-colors",
+													selected
+														? "border-primary ring-primary/40 ring-1"
+														: "border-border-subtle",
+												)}
+												style={{
+													backgroundColor: option.previewBackground,
+													color: option.previewForeground,
+													...(settings.font === "serif" ? { fontFamily: READING_SERIF_FONT } : {}),
+												}}
+											>
+												Aa
+											</span>
+											<span
+												className={cn(
+													"text-[11px]",
+													selected ? "text-foreground font-medium" : "text-muted-foreground",
+												)}
+											>
+												{option.label}
+											</span>
+										</button>
+									);
+								})}
+							</div>
+						</div>
 
-			<section aria-label="Theme" className="flex flex-col gap-2">
-				<div className="flex items-center justify-between gap-2">
-					<span className="text-muted-foreground text-xs">
-						Theme{" "}
-						<span className="text-foreground" data-qa-id={`${qaId}-theme-name`}>
-							{readingThemeName(resolved.themeId)}
-						</span>
-					</span>
-					<Segmented
-						label="Theme mode"
-						options={MODE_OPTIONS}
-						value={settings.mode}
-						onChange={(mode) => onChange({ mode }, "mode")}
-						qaId={`${qaId}-mode`}
-					/>
-				</div>
-				<div role="radiogroup" aria-label="Reading theme" className="flex justify-between">
-					{swatches.map((swatch) => {
-						const selected = swatch.id === resolved.themeId;
-						return (
-							<button
-								key={swatch.id}
-								type="button"
-								role="radio"
-								aria-checked={selected}
-								aria-label={swatch.name}
-								title={swatch.name}
-								data-qa-id={`${qaId}-theme-${swatch.id}`}
-								onClick={() => onChange({ themeId: swatch.id }, "theme")}
-								className={cn(
-									"border-foreground/15 flex size-7 items-center justify-center rounded-full border outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-									selected && "ring-foreground ring-offset-popover ring-[1.5px] ring-offset-2",
-								)}
-								style={{ backgroundColor: swatch.background }}
-							>
-								<span
-									aria-hidden="true"
-									className="size-2 rounded-full"
-									style={{ backgroundColor: swatch.accent }}
+						<div className="flex flex-col gap-3 px-3.5 py-3">
+							<Row label="Dim other paragraphs">
+								<Switch
+									aria-label="Dim other paragraphs"
+									data-qa-id={`${qaId}-dimming-switch`}
+									checked={settings.dimOtherParagraphs}
+									onCheckedChange={(checked) =>
+										onChange({ dimOtherParagraphs: Boolean(checked) }, "dimming")
+									}
 								/>
-							</button>
-						);
-					})}
-				</div>
-			</section>
+							</Row>
 
-			{/* A slider with its size beside it, like Settings → Appearance's text sizes. */}
-			<Row label="Text size">
-				<div className="flex w-36 items-center gap-2">
-					<Slider
-						aria-label="Text size"
-						min={baseSize + TEXT_SIZE_STEP_RANGE.min}
-						max={baseSize + TEXT_SIZE_STEP_RANGE.max}
-						step={1}
-						value={size}
-						onValueChange={(value) => {
-							const next = (Array.isArray(value) ? value[0]! : value) - baseSize;
-							if (next !== settings.textSizeStep) onChange({ textSizeStep: next }, "text-size");
-						}}
-						data-qa-id={`${qaId}-size-slider`}
-					/>
-					<span
-						className="text-muted-foreground w-9 text-right text-xs tabular-nums"
-						data-qa-id={`${qaId}-size`}
-					>
-						{size}px
-					</span>
-				</div>
-			</Row>
+							<Row label="Font">
+								<Segmented label="Font" className="w-[156px]">
+									<SegmentButton
+										selected={settings.font === "sans"}
+										label="Sans"
+										qaId={`${qaId}-font-sans`}
+										onSelect={() => onChange({ font: "sans" }, "font")}
+									>
+										Sans
+									</SegmentButton>
+									<SegmentButton
+										selected={settings.font === "serif"}
+										label="Serif"
+										qaId={`${qaId}-font-serif`}
+										onSelect={() => onChange({ font: "serif" }, "font")}
+									>
+										<span style={{ fontFamily: READING_SERIF_FONT }}>Serif</span>
+									</SegmentButton>
+								</Segmented>
+							</Row>
 
-			<Row label="Line spacing">
-				<Segmented
-					label="Line spacing"
-					options={Array.from({ length: LINE_SPACING_COUNT }, (_, index) => ({
-						value: index as LineSpacing,
-						label: <SpacingIcon spacing={index as LineSpacing} />,
-						name: LINE_SPACING_LABELS[index]!,
-					}))}
-					value={settings.lineSpacing}
-					onChange={(lineSpacing) => onChange({ lineSpacing }, "line-spacing")}
-					qaId={`${qaId}-spacing`}
-				/>
-			</Row>
+							<Row label="Text size">
+								<div className="border-border-subtle bg-muted/40 flex h-8 w-[156px] items-center rounded-lg border p-0.5">
+									<button
+										type="button"
+										aria-label="Decrease text size"
+										data-qa-id={`${qaId}-size-decrease`}
+										disabled={!canDecreaseSize}
+										onClick={() =>
+											onChange({ textSizeStep: settings.textSizeStep - 1 }, "text-size")
+										}
+										className="text-foreground hover:bg-state-hover focus-visible:ring-ring/50 flex h-full w-11 items-center justify-center rounded-md text-xs font-semibold transition-colors outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-35"
+									>
+										A
+									</button>
+									<span aria-hidden="true" className="bg-border-subtle h-4 w-px shrink-0" />
+									<span
+										data-qa-id={`${qaId}-size`}
+										className="text-foreground flex-1 text-center text-xs tabular-nums select-none"
+									>
+										{FOCUS_BASE_SIZE + settings.textSizeStep}px
+									</span>
+									<span aria-hidden="true" className="bg-border-subtle h-4 w-px shrink-0" />
+									<button
+										type="button"
+										aria-label="Increase text size"
+										data-qa-id={`${qaId}-size-increase`}
+										disabled={!canIncreaseSize}
+										onClick={() =>
+											onChange({ textSizeStep: settings.textSizeStep + 1 }, "text-size")
+										}
+										className="text-foreground hover:bg-state-hover focus-visible:ring-ring/50 flex h-full w-11 items-center justify-center rounded-md text-sm font-semibold transition-colors outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-35"
+									>
+										A
+									</button>
+								</div>
+							</Row>
 
-			{focusAvailable ? (
-				<>
-					<hr className="bg-border -mx-[14px] h-px border-0" />
-					<label className="flex items-center gap-2">
-						<ScanLineIcon aria-hidden="true" className="text-muted-foreground size-4" />
-						<span className="text-foreground flex-1 font-medium">Focus</span>
-						{focusShortcut ? <Kbd>{focusShortcut}</Kbd> : null}
-						<Switch
-							checked={focusOn}
-							onCheckedChange={(checked) => onFocusChange(checked)}
-							aria-label="Focus"
-							data-qa-id={`${qaId}-focus-switch`}
-						/>
-					</label>
-					{focusOn ? (
-						<FocusOptions
-							settings={settings}
-							onChange={onChange}
-							{...(onDimmingInput ? { onDimmingInput } : {})}
-							qaId={qaId}
-							footnote={footnote}
-						/>
-					) : null}
-				</>
-			) : null}
-		</>
+							<Row label="Line height">
+								<Segmented label="Line height" className="w-[156px]">
+									{LINE_SPACINGS.map((step) => (
+										<SegmentButton
+											key={step}
+											selected={settings.lineSpacing === step}
+											label={LINE_SPACING_LABELS[step]}
+											qaId={`${qaId}-spacing-${step}`}
+											onSelect={() => onChange({ lineSpacing: step }, "line-spacing")}
+										>
+											<SpacingIcon step={step} />
+										</SegmentButton>
+									))}
+								</Segmented>
+							</Row>
+
+							<Row label="Text width">
+								<Segmented label="Text width" className="w-[156px]">
+									{COLUMN_WIDTHS.map((step) => (
+										<SegmentButton
+											key={step}
+											selected={settings.columnWidth === step}
+											label={COLUMN_WIDTH_LABELS[step]}
+											qaId={`${qaId}-width-${step}`}
+											onSelect={() => onChange({ columnWidth: step }, "column-width")}
+										>
+											<WidthIcon step={step} />
+										</SegmentButton>
+									))}
+								</Segmented>
+							</Row>
+						</div>
+					</PopoverPrimitive.Popup>
+				</PopoverPrimitive.Positioner>
+			</PopoverPrimitive.Portal>
+		</PopoverPrimitive.Root>
 	);
 }
 
-function FocusOptions({
-	settings,
-	onChange,
-	onDimmingInput,
-	qaId,
-	footnote,
-}: Pick<ReadingControlProps, "settings" | "onChange" | "onDimmingInput" | "footnote"> & {
-	qaId: string;
-}) {
-	// The slider's own value while dragged; a newly saved value replaces it.
-	const [dimming, setDimming] = useState(settings.focus.dimming);
-	const [savedDimming, setSavedDimming] = useState(settings.focus.dimming);
-	if (savedDimming !== settings.focus.dimming) {
-		setSavedDimming(settings.focus.dimming);
-		setDimming(settings.focus.dimming);
-	}
+function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
 	return (
-		<div className="flex flex-col gap-3" data-qa-id={`${qaId}-focus-options`}>
-			<Row label="Moves with">
-				<Segmented
-					label="Moves with"
-					options={MOVES_WITH_OPTIONS}
-					value={settings.focus.movesWith}
-					onChange={(movesWith) => onChange({ focus: { movesWith } }, "moves-with")}
-					qaId={`${qaId}-moves-with`}
-				/>
-			</Row>
-			<Row label="Dimming">
-				<div className="flex w-36 items-center gap-2">
-					<Slider
-						aria-label="Dimming"
-						min={0}
-						max={100}
-						step={5}
-						value={dimming}
-						onValueChange={(value) => {
-							const next = Array.isArray(value) ? value[0]! : value;
-							setDimming(next);
-							onDimmingInput?.(next);
-						}}
-						onValueCommitted={(value) =>
-							onChange({ focus: { dimming: Array.isArray(value) ? value[0]! : value } }, "dimming")
-						}
-						data-qa-id={`${qaId}-dimming`}
-					/>
-					<span
-						className="text-muted-foreground w-9 text-right text-xs tabular-nums"
-						data-qa-id={`${qaId}-dimming-value`}
-					>
-						{dimming}%
-					</span>
-				</div>
-			</Row>
-			<p className="text-muted-foreground text-[11px] leading-snug" data-qa-id={`${qaId}-footnote`}>
-				{footnote}
-			</p>
-		</div>
-	);
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-	return (
-		<div className="flex items-center justify-between gap-3">
-			<span className="text-muted-foreground min-w-0 text-xs whitespace-nowrap">{label}</span>
+		<div className="flex min-h-8 items-center justify-between gap-3">
+			<span className="text-muted-foreground text-xs">{label}</span>
 			{children}
 		</div>
 	);
 }
 
-interface SegmentedOption<T> {
-	readonly value: T;
-	readonly label: ReactNode;
-	/** Accessible name when the label is an icon. */
-	readonly name?: string;
-}
-
-function Segmented<T extends string | number>({
+function Segmented({
 	label,
-	options,
-	value,
-	onChange,
 	qaId,
+	className,
+	children,
 }: {
-	label: string;
-	options: readonly SegmentedOption<T>[];
-	value: T;
-	onChange: (value: T) => void;
-	qaId: string;
+	readonly label: string;
+	readonly qaId?: string;
+	readonly className?: string;
+	readonly children: ReactNode;
 }) {
 	return (
 		<div
 			role="radiogroup"
 			aria-label={label}
-			className="bg-muted flex shrink-0 items-center gap-0.5 rounded-md p-0.5"
 			data-qa-id={qaId}
+			className={cn(
+				"border-border-subtle bg-muted/40 flex h-8 items-center rounded-lg border p-0.5",
+				className,
+			)}
 		>
-			{options.map((option) => {
-				const checked = option.value === value;
-				return (
-					<button
-						key={String(option.value)}
-						type="button"
-						role="radio"
-						aria-checked={checked}
-						aria-label={option.name}
-						data-qa-id={`${qaId}-${option.value}`}
-						onClick={() => onChange(option.value)}
-						className={cn(
-							"text-muted-foreground hover:text-foreground flex h-6 min-w-7 items-center justify-center gap-1 rounded-[5px] px-2 text-xs leading-none whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-							checked && "bg-popover text-foreground shadow-sm",
-						)}
-					>
-						{option.label}
-					</button>
-				);
-			})}
+			{children}
 		</div>
 	);
 }
 
-/** Three lines, further apart for each looser option. */
-function SpacingIcon({ spacing }: { spacing: LineSpacing }) {
-	const gap = 2.5 + spacing;
-	const top = 8 - gap;
+function SegmentButton({
+	selected,
+	label,
+	qaId,
+	onSelect,
+	children,
+}: {
+	readonly selected: boolean;
+	readonly label: string;
+	readonly qaId: string;
+	readonly onSelect: () => void;
+	readonly children: ReactNode;
+}) {
 	return (
-		<svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5">
-			{[0, 1, 2].map((line) => (
-				<line
-					key={line}
-					x1="2"
-					x2="14"
-					y1={top + line * gap}
-					y2={top + line * gap}
-					stroke="currentColor"
-					strokeWidth="1.4"
-					strokeLinecap="round"
-				/>
-			))}
-		</svg>
+		<button
+			type="button"
+			role="radio"
+			aria-checked={selected}
+			aria-label={label}
+			data-qa-id={qaId}
+			onClick={onSelect}
+			className={cn(
+				"focus-visible:ring-ring/50 flex h-full min-w-0 flex-1 items-center justify-center rounded-md px-2 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2",
+				selected
+					? "bg-accent text-accent-foreground shadow-xs"
+					: "text-muted-foreground hover:text-foreground",
+			)}
+		>
+			{children}
+		</button>
 	);
 }

@@ -37,7 +37,8 @@ export function TakeoverHost() {
 			aria-label={contribution.metadata.title}
 			data-qa-id="shell-takeover"
 			data-takeover={shown.key}
-			className="fixed inset-0 z-[45] flex flex-col"
+			// A backdrop root: prevents backdrop-filter inside a takeover from reaching the vibrant macOS window and flickering on scroll.
+			className="fixed inset-0 z-[45] flex flex-col [clip-path:inset(0)]"
 		>
 			<div
 				aria-hidden

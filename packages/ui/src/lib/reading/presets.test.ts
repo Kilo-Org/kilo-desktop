@@ -5,26 +5,33 @@ import {
 	READING_PRESET_LIMIT,
 	activeReadingPreset,
 	hasUnsavedReadingChanges,
+	latestModifiedPreset,
 	normalizePresetName,
 	normalizeReadingPresets,
 	presetNameTaken,
-	readingPresetSummary,
 	type ReadingPreset,
 } from "./presets";
 import { DEFAULT_READING_SETTINGS, type ReadingSettings } from "./settings";
 
 const LATE_NIGHT: ReadingSettings = {
-	themeId: "gruvbox",
-	mode: "dark",
+	background: "dark",
+	dimOtherParagraphs: true,
+	font: "serif",
 	textSizeStep: 2,
 	lineSpacing: 2,
-	focus: { movesWith: "keys", dimming: 80 },
+	columnWidth: 1,
 };
 
-const preset = (id: string, name: string, settings = DEFAULT_READING_SETTINGS): ReadingPreset => ({
+const preset = (
+	id: string,
+	name: string,
+	settings: ReadingSettings = { ...DEFAULT_READING_SETTINGS, background: "dark" },
+	updatedAt = 0,
+): ReadingPreset => ({
 	id,
 	name,
 	settings,
+	updatedAt,
 });
 
 describe("reading preset names", () => {
@@ -45,22 +52,21 @@ describe("reading preset names", () => {
 });
 
 describe("normalizeReadingPresets", () => {
-	it("keeps valid presets and normalizes their settings", () => {
+	it("keeps valid presets, normalizes settings and preserves or assigns updatedAt", () => {
 		const state = normalizeReadingPresets({
 			presets: [
-				{ id: "a", name: " Late night ", settings: LATE_NIGHT },
-				{ id: "b", name: "Odd", settings: { textSizeStep: 40 } },
+				{ id: "a", name: " Late night ", settings: LATE_NIGHT, updatedAt: 200 },
+				{ id: "b", name: "Legacy", settings: { textSizeStep: 40 } },
 			],
 			activeId: "a",
 			defaultId: "b",
 		});
 		expect(state).toEqual({
 			presets: [
-				preset("a", "Late night", LATE_NIGHT),
-				preset("b", "Odd", { ...DEFAULT_READING_SETTINGS, textSizeStep: 6 }),
+				preset("a", "Late night", LATE_NIGHT, 200),
+				preset("b", "Legacy", { ...DEFAULT_READING_SETTINGS, textSizeStep: 10 }, 1),
 			],
 			activeId: "a",
-			defaultId: "b",
 		});
 	});
 
@@ -75,12 +81,10 @@ describe("normalizeReadingPresets", () => {
 				"junk",
 			],
 			activeId: "gone",
-			defaultId: 7,
 		});
 		expect(state).toEqual({
-			presets: [preset("a", "One")],
+			presets: [preset("a", "One", DEFAULT_READING_SETTINGS, 0)],
 			activeId: null,
-			defaultId: null,
 		});
 	});
 
@@ -93,44 +97,44 @@ describe("normalizeReadingPresets", () => {
 	});
 });
 
-describe("active preset and unsaved changes", () => {
-	const state = {
-		presets: [preset("a", "Late night", LATE_NIGHT)],
-		activeId: "a",
-		defaultId: null,
-	};
+describe("latestModifiedPreset, active preset and unsaved changes", () => {
+	it("picks the preset with the highest updatedAt (breaking ties by later position)", () => {
+		expect(latestModifiedPreset([])).toBeNull();
+		expect(
+			latestModifiedPreset([
+				preset("a", "Daytime", DEFAULT_READING_SETTINGS, 100),
+				preset("b", "Late night", LATE_NIGHT, 250),
+				preset("c", "Midday", DEFAULT_READING_SETTINGS, 150),
+			])?.id,
+		).toBe("b");
+		expect(
+			latestModifiedPreset([
+				preset("a", "First", DEFAULT_READING_SETTINGS, 100),
+				preset("b", "Second", LATE_NIGHT, 100),
+			])?.id,
+		).toBe("b");
+	});
 
-	it("resolves the active preset", () => {
+	it("resolves the active preset and compares live settings (resolving null background against app mode)", () => {
+		const state = {
+			presets: [preset("a", "Late night", LATE_NIGHT, 100)],
+			activeId: "a",
+		};
 		expect(activeReadingPreset(state)?.name).toBe("Late night");
 		expect(activeReadingPreset({ ...state, activeId: null })).toBeNull();
-	});
 
-	it("compares the live settings with the active preset, or the defaults without one", () => {
-		expect(hasUnsavedReadingChanges(LATE_NIGHT, state)).toBe(false);
-		expect(hasUnsavedReadingChanges({ ...LATE_NIGHT, textSizeStep: 3 }, state)).toBe(true);
+		expect(hasUnsavedReadingChanges(LATE_NIGHT, state, "dark")).toBe(false);
+		expect(hasUnsavedReadingChanges({ ...LATE_NIGHT, background: null }, state, "dark")).toBe(
+			false,
+		);
+		expect(hasUnsavedReadingChanges({ ...LATE_NIGHT, background: null }, state, "light")).toBe(
+			true,
+		);
+		expect(hasUnsavedReadingChanges({ ...LATE_NIGHT, textSizeStep: 3 }, state, "dark")).toBe(true);
+		expect(hasUnsavedReadingChanges({ ...LATE_NIGHT, columnWidth: 2 }, state, "dark")).toBe(true);
+
 		const none = { ...state, activeId: null };
-		expect(hasUnsavedReadingChanges(DEFAULT_READING_SETTINGS, none)).toBe(false);
-		expect(hasUnsavedReadingChanges(LATE_NIGHT, none)).toBe(true);
-	});
-});
-
-describe("readingPresetSummary", () => {
-	it("names the theme, a fixed mode, the size in px, the spacing and how Focus moves", () => {
-		expect(readingPresetSummary(LATE_NIGHT, 14)).toEqual([
-			"Gruvbox",
-			"Dark",
-			"16px",
-			"Loose",
-			"Focus: Keys",
-		]);
-	});
-
-	it("says App theme and leaves out Auto", () => {
-		expect(readingPresetSummary(DEFAULT_READING_SETTINGS, 14)).toEqual([
-			"App theme",
-			"14px",
-			"Tight",
-			"Focus: Scrolling",
-		]);
+		expect(hasUnsavedReadingChanges(DEFAULT_READING_SETTINGS, none, "dark")).toBe(false);
+		expect(hasUnsavedReadingChanges(LATE_NIGHT, none, "dark")).toBe(true);
 	});
 });

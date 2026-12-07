@@ -1,6 +1,7 @@
 import { KernelError, type DomainObjectProvider, type PluginSdk } from "@kilo-desktop/kernel";
 import {
 	READING_PRESET_LIMIT,
+	latestModifiedPreset,
 	presetNameTaken,
 	type ReadingPreset,
 	type ReadingPresetsState,
@@ -19,28 +20,31 @@ export interface ReadingPresetsDeps {
 	/** Replaces the Reading preferences (saved and published). */
 	readonly replace: (settings: ReadingSettings) => ReadingSettings;
 	readonly persist: (state: ReadingPresetsState) => void;
+	readonly now?: () => number;
 	readonly createId?: () => string;
 }
 
 /**
  * Provides `kilo.shell/reading-presets` next to the Reading preferences.
- * Which preset to start from at launch is decided by the caller, before
- * Reading is provided, so the first Reading state a window sees is already
- * the default preset's. Names are unique regardless of case; a save beyond
- * the limit or a name already taken is refused with a VALIDATION error.
+ * Which preset to start from at launch (the most recently modified one) is
+ * decided by the caller before Reading is provided, so the first Reading
+ * state a window sees is already that preset's. Names are unique regardless
+ * of case; a save beyond the limit or a name already taken is refused with a
+ * VALIDATION error.
  */
 export function provideReadingPresets(
 	sdk: PluginSdk,
 	deps: ReadingPresetsDeps,
 ): DomainObjectProvider<typeof ReadingPresets> {
 	const createId = deps.createId ?? (() => crypto.randomUUID());
+	const now = deps.now ?? Date.now;
 
 	const provider: DomainObjectProvider<typeof ReadingPresets> = sdk.domainObjects.provide(
 		ReadingPresets,
 		{
 			initialState: deps.initialState,
 			methods: {
-				save: ({ name, makeDefault }) => {
+				save: ({ name, fallbackBackground }) => {
 					const state = provider.state;
 					if (state.presets.length >= READING_PRESET_LIMIT) {
 						throw new KernelError(
@@ -49,11 +53,20 @@ export function provideReadingPresets(
 						);
 					}
 					requireFreeName(state, name);
-					const preset: ReadingPreset = { id: createId(), name, settings: deps.current() };
+					const live = deps.current();
+					const settings: ReadingSettings =
+						live.background === null
+							? deps.replace({ ...live, background: fallbackBackground ?? "dark" })
+							: live;
+					const preset: ReadingPreset = {
+						id: createId(),
+						name,
+						settings,
+						updatedAt: Math.max(0, Math.floor(now())),
+					};
 					write({
 						presets: [...state.presets, preset],
 						activeId: preset.id,
-						defaultId: makeDefault ? preset.id : state.defaultId,
 					});
 					return preset;
 				},
@@ -70,9 +83,18 @@ export function provideReadingPresets(
 				},
 				update: ({ id }) => {
 					const state = provider.state;
-					const updated = { ...requirePreset(state, id), settings: deps.current() };
+					const existing = requirePreset(state, id);
+					const live = deps.current();
+					const settings: ReadingSettings =
+						live.background === null
+							? deps.replace({ ...live, background: existing.settings.background ?? "dark" })
+							: live;
+					const updated: ReadingPreset = {
+						...existing,
+						settings,
+						updatedAt: Math.max(0, Math.floor(now())),
+					};
 					write({
-						...state,
 						presets: state.presets.map((preset) => (preset.id === id ? updated : preset)),
 						activeId: id,
 					});
@@ -82,26 +104,25 @@ export function provideReadingPresets(
 					const state = provider.state;
 					requirePreset(state, id);
 					requireFreeName(state, name, id);
+					const updatedAt = Math.max(0, Math.floor(now()));
 					write({
 						...state,
 						presets: state.presets.map((preset) =>
-							preset.id === id ? { ...preset, name } : preset,
+							preset.id === id ? { ...preset, name, updatedAt } : preset,
 						),
 					});
 				},
 				remove: ({ id }) => {
 					const state = provider.state;
 					requirePreset(state, id);
-					write({
-						presets: state.presets.filter((preset) => preset.id !== id),
-						activeId: state.activeId === id ? null : state.activeId,
-						defaultId: state.defaultId === id ? null : state.defaultId,
-					});
-				},
-				setDefault: ({ id }) => {
-					const state = provider.state;
-					if (id !== null) requirePreset(state, id);
-					write({ ...state, defaultId: id });
+					const remaining = state.presets.filter((preset) => preset.id !== id);
+					if (state.activeId !== id) {
+						write({ presets: remaining, activeId: state.activeId });
+						return;
+					}
+					const next = latestModifiedPreset(remaining);
+					if (next) deps.replace(next.settings);
+					write({ presets: remaining, activeId: next?.id ?? null });
 				},
 			},
 		},

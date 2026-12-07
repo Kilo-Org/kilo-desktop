@@ -1,82 +1,121 @@
 import { describe, expect, it } from "vitest";
 
 import {
-	readingSurfaceTheme,
-	readingThemeStyle,
-	readingThemeSwatches,
-	resolveReadingTheme,
+	READING_BACKGROUND_OPTIONS,
+	readingBackgroundStyle,
+	resolveReadingBackground,
 } from "./reading-theme";
-import { DEFAULT_READING_SETTINGS } from "./settings";
+import {
+	DEFAULT_READING_SETTINGS,
+	READING_DIMMING_PERCENT,
+	normalizeReadingSettings,
+} from "./settings";
+import { READING_SERIF_FONT, readingTypography } from "./typography";
 
-describe("reading theme", () => {
-	const app = { themeId: "kilo", mode: "dark" as const };
-
-	it("follows the app's theme and mode by default", () => {
-		expect(resolveReadingTheme(DEFAULT_READING_SETTINGS, app)).toEqual({
-			themeId: "kilo",
-			mode: "dark",
-			applied: false,
+describe("reading settings & normalization", () => {
+	it("defaults to auto background, dimming off (75% when enabled), sans font, 16px step 0, normal line height, narrow width", () => {
+		expect(DEFAULT_READING_SETTINGS).toEqual({
+			background: null,
+			dimOtherParagraphs: false,
+			font: "sans",
+			textSizeStep: 0,
+			lineSpacing: 1,
+			columnWidth: 0,
 		});
+		expect(READING_DIMMING_PERCENT).toBe(75);
 	});
 
-	it("uses the chosen theme, and the app's mode on Auto", () => {
-		const gruvbox = { ...DEFAULT_READING_SETTINGS, themeId: "gruvbox" as const };
-
-		expect(resolveReadingTheme(gruvbox, app)).toEqual({
-			themeId: "gruvbox",
-			mode: "dark",
-			applied: true,
+	it("migrates legacy stored reading settings with Dim other paragraphs off and narrow width by default", () => {
+		expect(
+			normalizeReadingSettings({
+				themeId: "gruvbox",
+				mode: "dark",
+				textSizeStep: 3,
+				lineSpacing: 3,
+				focus: { movesWith: "keys", dimming: 60 },
+			}),
+		).toEqual({
+			background: "dark",
+			dimOtherParagraphs: false,
+			font: "sans",
+			textSizeStep: 3,
+			lineSpacing: 2,
+			columnWidth: 0,
 		});
-		expect(resolveReadingTheme({ ...gruvbox, mode: "light" }, app)).toEqual({
-			themeId: "gruvbox",
-			mode: "light",
-			applied: true,
-		});
-		expect(resolveReadingTheme({ ...DEFAULT_READING_SETTINGS, mode: "light" }, app).applied).toBe(
-			true,
-		);
+
+		expect(
+			normalizeReadingSettings({
+				themeId: null,
+				mode: "auto",
+				textSizeStep: 0,
+				lineSpacing: 1,
+				focus: { movesWith: "scroll", dimming: 60 },
+			}),
+		).toEqual(DEFAULT_READING_SETTINGS);
+	});
+});
+
+describe("reading background & typography", () => {
+	it("defaults background to the app's current dark/light setting on first entry", () => {
+		expect(resolveReadingBackground(DEFAULT_READING_SETTINGS, "dark")).toBe("dark");
+		expect(resolveReadingBackground(DEFAULT_READING_SETTINGS, "light")).toBe("light");
 	});
 
-	it("styles a subtree with the theme's tokens, scheme and the roles derived from them", () => {
-		const style = readingThemeStyle("gruvbox", "light");
-
-		expect(style.attributes).toEqual({ "data-theme": "light" });
-		expect(style.style.colorScheme).toBe("light");
-		expect(style.style["--background" as never]).toBe("#fbf1c7");
-		expect(style.style["--foreground" as never]).toBe("#3c3836");
-		expect(style.style["--state-hover" as never]).toContain("var(--state-tint)");
-		expect(style.style["--pane-surface" as never]).toBe("var(--background)");
-		expect(style.shiki).toBe("gruvbox-light-medium");
+	it("uses an explicit Light, Sepia or Dark background when chosen", () => {
+		expect(
+			resolveReadingBackground({ ...DEFAULT_READING_SETTINGS, background: "sepia" }, "dark"),
+		).toBe("sepia");
+		expect(
+			resolveReadingBackground({ ...DEFAULT_READING_SETTINGS, background: "light" }, "dark"),
+		).toBe("light");
 	});
 
-	it("scopes a reading surface to the reading theme, with its background and text colour, only when it differs from the app's", () => {
-		expect(readingSurfaceTheme(DEFAULT_READING_SETTINGS, app)).toBeNull();
+	it("builds theme tokens and color scheme for Light, Sepia and Dark", () => {
+		const sepia = readingBackgroundStyle("sepia");
+		expect(sepia.scheme).toBe("light");
+		expect(sepia.attributes).toEqual({ "data-theme": "light" });
+		expect(sepia.style.colorScheme).toBe("light");
+		expect(sepia.style["--background" as never]).toBe("#f5eedc");
+		expect(sepia.style["--foreground" as never]).toBe("#2f271e");
+		expect(sepia.style["--pane-surface" as never]).toBe("var(--background)");
 
-		const scope = readingSurfaceTheme(
-			{ ...DEFAULT_READING_SETTINGS, themeId: "gruvbox", mode: "light" },
-			app,
-		)!;
+		const dark = readingBackgroundStyle("dark");
+		expect(dark.scheme).toBe("dark");
+		expect(dark.attributes).toEqual({ "data-theme": "dark" });
 
-		expect(scope.attributes).toEqual({ "data-theme": "light" });
-		expect(scope.style["--background" as never]).toBe("#fbf1c7");
-		expect(scope.style.backgroundColor).toBe("var(--background)");
-		expect(scope.style.color).toBe("var(--foreground)");
+		const light = readingBackgroundStyle("light");
+		expect(light.scheme).toBe("light");
+		expect(light.attributes).toEqual({ "data-theme": "light" });
 	});
 
-	it("offers one swatch per Appearance theme: background with an accent dot", () => {
-		const swatches = readingThemeSwatches("dark");
-
-		expect(swatches.map((swatch) => swatch.name)).toEqual([
-			"Kilo",
-			"Anaconda",
-			"Dracula",
-			"Catppuccin",
-			"Gruvbox",
-			"GitHub",
-			"Everforest",
-			"Nord",
+	it("lists the three background preview options in order: Light, Sepia, Dark", () => {
+		expect(READING_BACKGROUND_OPTIONS.map((option) => option.label)).toEqual([
+			"Light",
+			"Sepia",
+			"Dark",
 		]);
-		expect(swatches[0]).toMatchObject({ id: "kilo", background: expect.any(String) });
-		expect(swatches[0]!.accent).toBeTruthy();
+		expect(READING_BACKGROUND_OPTIONS.map((option) => option.value)).toEqual([
+			"light",
+			"sepia",
+			"dark",
+		]);
+	});
+
+	it("resolves Sans vs Serif font and 3 line-height steps in Focus typography", () => {
+		const sans = readingTypography("focus", DEFAULT_READING_SETTINGS);
+		expect(sans.fontFamily).toBe("var(--font-sans)");
+		expect(sans.lineHeight).toBe(1.75);
+		expect(sans.cssVars["--focus-font-family"]).toBe("var(--font-sans)");
+
+		const serifLoose = readingTypography("focus", {
+			...DEFAULT_READING_SETTINGS,
+			font: "serif",
+			textSizeStep: 2,
+			lineSpacing: 2,
+		});
+		expect(serifLoose.fontFamily).toBe(READING_SERIF_FONT);
+		expect(serifLoose.fontSize).toBe(18);
+		expect(serifLoose.lineHeight).toBe(2);
+		expect(serifLoose.cssVars["--focus-font-family"]).toBe(READING_SERIF_FONT);
 	});
 });

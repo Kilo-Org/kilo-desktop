@@ -2,63 +2,81 @@ import { describe, expect, it } from "vitest";
 
 import {
 	DEFAULT_READING_SETTINGS,
+	READING_DIMMING_PERCENT,
 	isDefaultReadingSettings,
 	normalizeReadingSettings,
 } from "./settings";
 
 describe("reading settings", () => {
-	it("defaults to the app theme, size step 0, the second spacing, scrolling and 60% dimming", () => {
+	it("defaults to auto background, dimming off (75% when enabled), sans, size step 0, normal spacing and narrow width", () => {
 		expect(DEFAULT_READING_SETTINGS).toEqual({
-			themeId: null,
-			mode: "auto",
+			background: null,
+			dimOtherParagraphs: false,
+			font: "sans",
 			textSizeStep: 0,
 			lineSpacing: 1,
-			focus: { movesWith: "scroll", dimming: 60 },
+			columnWidth: 0,
 		});
+		expect(READING_DIMMING_PERCENT).toBe(75);
 	});
 
-	it("keeps valid values and replaces anything else with the default", () => {
+	it("keeps valid values, migrates legacy fields and replaces invalid values with defaults", () => {
 		expect(
 			normalizeReadingSettings({
-				themeId: "gruvbox",
-				mode: "light",
+				background: "sepia",
+				dimOtherParagraphs: true,
+				font: "serif",
 				textSizeStep: 3,
-				lineSpacing: 3,
-				focus: { movesWith: "keys", dimming: 85 },
+				lineSpacing: 2,
+				columnWidth: 2,
 			}),
 		).toEqual({
-			themeId: "gruvbox",
-			mode: "light",
+			background: "sepia",
+			dimOtherParagraphs: true,
+			font: "serif",
 			textSizeStep: 3,
-			lineSpacing: 3,
-			focus: { movesWith: "keys", dimming: 85 },
+			lineSpacing: 2,
+			columnWidth: 2,
 		});
 		expect(
 			normalizeReadingSettings({
-				themeId: "solarized",
-				mode: "sepia",
+				background: "solarized",
+				dimOtherParagraphs: "lots",
+				font: "comic",
 				textSizeStep: 2.5,
-				lineSpacing: 7,
-				focus: { movesWith: "eyes", dimming: "lots" },
+				lineSpacing: "wide",
+				columnWidth: "wide",
 			}),
 		).toEqual(DEFAULT_READING_SETTINGS);
 		expect(normalizeReadingSettings(null)).toEqual(DEFAULT_READING_SETTINGS);
 	});
 
-	it("clamps the size step to -2…+6 and dimming to 0–100", () => {
-		const clamped = normalizeReadingSettings({ textSizeStep: 40, focus: { dimming: -5 } });
-		expect(clamped.textSizeStep).toBe(6);
-		expect(clamped.focus.dimming).toBe(0);
-		expect(normalizeReadingSettings({ textSizeStep: -9 }).textSizeStep).toBe(-2);
+	it("clamps the size step to -2…+10 and line spacing / column width to 0…2", () => {
+		const clamped = normalizeReadingSettings({ textSizeStep: 40, lineSpacing: 9, columnWidth: 7 });
+		expect(clamped.textSizeStep).toBe(10);
+		expect(clamped.lineSpacing).toBe(2);
+		expect(clamped.columnWidth).toBe(2);
+		expect(normalizeReadingSettings({ textSizeStep: -9, columnWidth: -3 })).toMatchObject({
+			textSizeStep: -2,
+			columnWidth: 0,
+		});
 	});
 
 	it("tells the defaults apart from any change", () => {
 		expect(isDefaultReadingSettings(DEFAULT_READING_SETTINGS)).toBe(true);
-		expect(isDefaultReadingSettings({ ...DEFAULT_READING_SETTINGS, mode: "dark" })).toBe(false);
+		expect(isDefaultReadingSettings({ ...DEFAULT_READING_SETTINGS, background: "dark" })).toBe(
+			false,
+		);
 		expect(
 			isDefaultReadingSettings({
 				...DEFAULT_READING_SETTINGS,
-				focus: { movesWith: "scroll", dimming: 70 },
+				dimOtherParagraphs: true,
+			}),
+		).toBe(false);
+		expect(
+			isDefaultReadingSettings({
+				...DEFAULT_READING_SETTINGS,
+				columnWidth: 1,
 			}),
 		).toBe(false);
 	});

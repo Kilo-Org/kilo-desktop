@@ -1,53 +1,60 @@
-import { APP_THEMES } from "../../themes/app-themes";
+/** Reading Mode background surfaces; null follows the app's resolved light/dark on first entry. */
+export const READING_BACKGROUNDS = ["light", "sepia", "dark"] as const;
+export type ReadingBackground = (typeof READING_BACKGROUNDS)[number];
 
-/** Reading theme modes: "auto" follows the app's resolved light/dark. */
-export const READING_MODES = ["auto", "light", "dark"] as const;
-export type ReadingMode = (typeof READING_MODES)[number];
+/** Prose typeface inside Reading Mode. */
+export const READING_FONTS = ["sans", "serif"] as const;
+export type ReadingFont = (typeof READING_FONTS)[number];
 
 /** How the focused passage in Focus follows the reader. */
 export const FOCUS_MOVES_WITH = ["scroll", "pointer", "keys"] as const;
 export type FocusMovesWith = (typeof FOCUS_MOVES_WITH)[number];
 
-/** Text size steps are 1px each, relative to a surface's base size. */
-export const TEXT_SIZE_STEP_RANGE = { min: -2, max: 6 } as const;
+/** Fixed dimming strength (75%) when "Dim other paragraphs" is turned on. */
+export const READING_DIMMING_PERCENT = 75;
 
-/** Four line spacings, tightest to loosest; each surface maps them to line heights. */
-/** The line spacing steps, tightest first: the type, the count and schemas derive from it. */
-export const LINE_SPACINGS = [0, 1, 2, 3] as const;
+/** Text size steps are 1px each, relative to a surface's base size (16px in Reading Mode: 14px–26px). */
+export const TEXT_SIZE_STEP_RANGE = { min: -2, max: 10 } as const;
+
+/** Three line-height steps, tightest first: the type, the count and schemas derive from it. */
+export const LINE_SPACINGS = [0, 1, 2] as const;
 export const LINE_SPACING_COUNT = LINE_SPACINGS.length;
 export type LineSpacing = (typeof LINE_SPACINGS)[number];
-export const LINE_SPACING_LABELS = ["Tightest", "Tight", "Loose", "Loosest"] as const;
+export const LINE_SPACING_LABELS = ["Tight", "Normal", "Loose"] as const;
 
-export type ReadingThemeId = (typeof APP_THEMES)[number]["id"];
+/** Three reading column width steps, narrowest first (680px / 900px / 1140px). */
+export const COLUMN_WIDTHS = [0, 1, 2] as const;
+export const COLUMN_WIDTH_COUNT = COLUMN_WIDTHS.length;
+export type ColumnWidth = (typeof COLUMN_WIDTHS)[number];
+export const COLUMN_WIDTH_LABELS = ["Narrow", "Medium", "Wide"] as const;
 
 export interface ReadingSettings {
-	/** One of the app's Appearance themes; null follows the app's theme. */
-	readonly themeId: ReadingThemeId | null;
-	readonly mode: ReadingMode;
+	/** Explicit reading background, or null when never customized (follows app light/dark). */
+	readonly background: ReadingBackground | null;
+	/** Dims non-focused paragraphs at READING_DIMMING_PERCENT (75%) when true. */
+	readonly dimOtherParagraphs: boolean;
+	readonly font: ReadingFont;
 	readonly textSizeStep: number;
 	readonly lineSpacing: LineSpacing;
-	readonly focus: {
-		readonly movesWith: FocusMovesWith;
-		/** 0 (no dimming) – 100 (strongest); 60 draws the designed steps. */
-		readonly dimming: number;
-	};
+	readonly columnWidth: ColumnWidth;
 }
 
-/** A change to some settings; `focus` fields merge into the current ones. */
 export interface ReadingSettingsPatch {
-	readonly themeId?: ReadingThemeId | null;
-	readonly mode?: ReadingMode;
+	readonly background?: ReadingBackground | null;
+	readonly dimOtherParagraphs?: boolean;
+	readonly font?: ReadingFont;
 	readonly textSizeStep?: number;
 	readonly lineSpacing?: LineSpacing;
-	readonly focus?: Partial<ReadingSettings["focus"]>;
+	readonly columnWidth?: ColumnWidth;
 }
 
 export const DEFAULT_READING_SETTINGS: ReadingSettings = {
-	themeId: null,
-	mode: "auto",
+	background: null,
+	dimOtherParagraphs: false,
+	font: "sans",
 	textSizeStep: 0,
 	lineSpacing: 1,
-	focus: { movesWith: "scroll", dimming: 60 },
+	columnWidth: 0,
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -59,47 +66,55 @@ function oneOf<T extends string>(options: readonly T[], value: unknown, fallback
 	return options.includes(value as T) ? (value as T) : fallback;
 }
 
-/** Keeps the valid parts of stored or patched settings; everything else falls back to the default. */
+/** Keeps the valid parts of stored or patched settings and migrates legacy stored shapes. */
 export function normalizeReadingSettings(value: unknown): ReadingSettings {
 	const input = isObject(value) ? value : {};
-	const focus = isObject(input.focus) ? input.focus : {};
 	const defaults = DEFAULT_READING_SETTINGS;
-	const themeId = APP_THEMES.some(({ id }) => id === input.themeId)
-		? (input.themeId as ReadingThemeId)
-		: null;
+
+	let background: ReadingBackground | null = defaults.background;
+	if (READING_BACKGROUNDS.includes(input.background as ReadingBackground)) {
+		background = input.background as ReadingBackground;
+	} else if (input.background === null) {
+		background = null;
+	} else if (input.mode === "light" || input.mode === "dark") {
+		background = input.mode;
+	}
+
+	const dimOtherParagraphs =
+		typeof input.dimOtherParagraphs === "boolean"
+			? input.dimOtherParagraphs
+			: defaults.dimOtherParagraphs;
+
 	const step = Number.isInteger(input.textSizeStep)
 		? clamp(input.textSizeStep as number, TEXT_SIZE_STEP_RANGE.min, TEXT_SIZE_STEP_RANGE.max)
 		: defaults.textSizeStep;
-	const spacing =
-		Number.isInteger(input.lineSpacing) &&
-		(input.lineSpacing as number) >= 0 &&
-		(input.lineSpacing as number) < LINE_SPACING_COUNT
-			? (input.lineSpacing as LineSpacing)
-			: defaults.lineSpacing;
-	const dimming =
-		typeof focus.dimming === "number" && Number.isFinite(focus.dimming)
-			? Math.round(clamp(focus.dimming, 0, 100))
-			: defaults.focus.dimming;
+
+	const spacing = Number.isInteger(input.lineSpacing)
+		? (clamp(input.lineSpacing as number, 0, LINE_SPACING_COUNT - 1) as LineSpacing)
+		: defaults.lineSpacing;
+
+	const width = Number.isInteger(input.columnWidth)
+		? (clamp(input.columnWidth as number, 0, COLUMN_WIDTH_COUNT - 1) as ColumnWidth)
+		: defaults.columnWidth;
+
 	return {
-		themeId,
-		mode: oneOf(READING_MODES, input.mode, defaults.mode),
+		background,
+		dimOtherParagraphs,
+		font: oneOf(READING_FONTS, input.font, defaults.font),
 		textSizeStep: step,
 		lineSpacing: spacing,
-		focus: {
-			movesWith: oneOf(FOCUS_MOVES_WITH, focus.movesWith, defaults.focus.movesWith),
-			dimming,
-		},
+		columnWidth: width,
 	};
 }
 
 export function sameReadingSettings(a: ReadingSettings, b: ReadingSettings): boolean {
 	return (
-		a.themeId === b.themeId &&
-		a.mode === b.mode &&
+		a.background === b.background &&
+		a.dimOtherParagraphs === b.dimOtherParagraphs &&
+		a.font === b.font &&
 		a.textSizeStep === b.textSizeStep &&
 		a.lineSpacing === b.lineSpacing &&
-		a.focus.movesWith === b.focus.movesWith &&
-		a.focus.dimming === b.focus.dimming
+		a.columnWidth === b.columnWidth
 	);
 }
 

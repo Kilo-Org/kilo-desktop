@@ -1,19 +1,13 @@
-/* Reading surfaces: reply text, plan bodies and Markdown previews set at the
-   reading text size and line spacing. Sizes come from the surface root's
-   scoped variables (readingTypography().cssVars). */
-[data-reading-surface] .aui-md {
-	font-size: var(--app-ui-text-size);
-}
-
-[data-reading-surface] .aui-md :is(p, li, blockquote, td, th) {
-	line-height: var(--reading-line-height, 1.5);
-}
-
 /* The Focus column: body 16px on 28px lines, 18px semibold headings and a
-   16px gap between blocks, all following the reading text size. */
+   16px gap between blocks, all following the reading text size and font. */
 .focus-reader-column .aui-md {
+	font-family: var(--focus-font-family, var(--font-sans));
 	font-size: var(--focus-font-size);
 	line-height: var(--focus-line-height);
+}
+
+.focus-reader-column .aui-md :is(code, pre, kbd, samp) {
+	font-family: var(--font-mono);
 }
 
 .focus-reader-column .aui-md > * {
@@ -31,6 +25,7 @@
 }
 
 .focus-reader-column .aui-md :is(h1, h2, h3, h4, h5, h6) {
+	font-family: var(--focus-font-family, var(--font-heading));
 	font-size: var(--focus-heading-size);
 	line-height: calc(var(--focus-font-size) * var(--focus-line-height));
 	font-weight: 600;

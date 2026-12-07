@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { definePlugin, KernelTelemetrySink, type TelemetryEnvelope } from "@kilo-desktop/kernel";
 import { testManifest } from "@kilo-desktop/kernel/testing";
-import { Reading, Theme } from "@kilo-desktop/plugin-shell/contracts";
-import { readingThemeStyle } from "@kilo-desktop/ui/lib/reading/reading-theme";
+import { Reading, ReadingPresets } from "@kilo-desktop/plugin-shell/contracts";
+import { readingBackgroundStyle } from "@kilo-desktop/ui/lib/reading/reading-theme";
 
 import { chatPaneObject } from "../../contracts";
 import { agentPane, chatSummary } from "../../test/chat-host";
@@ -15,7 +15,7 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-const reply = (text: string) => ({ type: "text", text, time: { start: 3, end: 4 } });
+const reply = (text: string) => ({ type: "text", text, time: { start: 3_000, end: 44_000 } });
 
 const ANSWER = [
 	"## Plan",
@@ -44,23 +44,43 @@ const EARLIER_ANSWER = "Login starts in the session middleware.";
 
 async function showReply(
 	envelopes: TelemetryEnvelope[] = [],
-	options: { strictMode?: boolean; earlierTurn?: boolean } = {},
+	options: { strictMode?: boolean; earlierTurn?: boolean; withToolStep?: boolean } = {},
 ) {
 	const server = new FakeKiloServer();
+	const earlier = options.earlierTurn
+		? [
+				userMessage("ses_a", "msg_0", EARLIER_PROMPT),
+				assistantMessage("ses_a", "msg_00", "msg_0", [reply(EARLIER_ANSWER)]),
+			]
+		: [];
+	const prompt = userMessage("ses_a", "msg_1", "How do we fix login?");
+	const msg2 = assistantMessage("ses_a", "msg_2", "msg_1", [
+		...(options.withToolStep
+			? [
+					{
+						type: "tool",
+						callID: "call_read",
+						tool: "read",
+						state: {
+							status: "completed",
+							input: { filePath: "/projects/app/login.ts" },
+							output: "export function login() {}",
+							title: "login.ts",
+							metadata: {},
+							time: { start: 1, end: 2 },
+						},
+					},
+				]
+			: []),
+		reply(ANSWER),
+	]);
+	const created = (msg2.info.time as { created: number }).created;
+	(msg2.info as Record<string, unknown>).time = { created, completed: created + 41_000 };
 	server.addChat({
 		id: "ses_a",
 		directory: "/projects/app",
 		title: "Fix login",
-		messages: [
-			...(options.earlierTurn
-				? [
-						userMessage("ses_a", "msg_0", EARLIER_PROMPT),
-						assistantMessage("ses_a", "msg_00", "msg_0", [reply(EARLIER_ANSWER)]),
-					]
-				: []),
-			userMessage("ses_a", "msg_1", "How do we fix login?"),
-			assistantMessage("ses_a", "msg_2", "msg_1", [reply(ANSWER)]),
-		],
+		messages: [...earlier, prompt, msg2],
 	});
 	const host = await renderChat({
 		server,
@@ -77,7 +97,6 @@ async function showReply(
 
 const inFocus = () => page.getByTestId("chat-focus-content");
 
-/** The reply's blocks in order, as Focus moves through them. */
 const REPLY_BLOCKS = [
 	"Plan",
 	"First we read the login handler.",
@@ -85,224 +104,188 @@ const REPLY_BLOCKS = [
 	"Finally we add a regression test.",
 ];
 
-/** Of `blocks`, the one level with the rail: where "Focus from here" enters (the text's middle in view). */
-function paragraphAtRail(blocks: readonly string[]): string {
-	const rail = page.getByTestId("chat-focus-rail").element().getBoundingClientRect();
-	const y = (rail.top + rail.bottom) / 2;
-	const distance = (text: string) => {
-		const box = page.getByText(text, { exact: true }).first().element().getBoundingClientRect();
-		return y < box.top ? box.top - y : y > box.bottom ? y - box.bottom : 0;
-	};
-	return blocks.reduce((best, text) => (distance(text) < distance(best) ? text : best));
-}
+describe("Reading Mode in the chat", () => {
+	it("removes the floating Aa button from the chat and offers only the paragraph rail and last-message Read action", async () => {
+		await showReply([], { earlierTurn: true });
 
-describe("Focus in the chat", () => {
-	it("enters from the rail at the paragraph level with it and exits on Esc", async () => {
+		await expect.element(page.getByTestId("chat-reading-corner")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("chat-reading-chat-trigger")).not.toBeInTheDocument();
+
+		const readButtons = page.getByTestId("chat-message-read");
+		expect(readButtons.elements()).toHaveLength(1);
+		const lastMsgId = readButtons.element().closest<HTMLElement>("[data-message-id]")
+			?.dataset.messageId;
+		expect(lastMsgId).toBe("msg_2");
+	});
+
+	it("enters from the paragraph rail at the hovered paragraph, toggles 75% dimming in top-right Aa, and exits on Esc", async () => {
+		await page.viewport(1200, 800);
 		await showReply();
 		const opacity = (text: string) =>
 			(inFocus().getByText(text, { exact: true }).element() as HTMLElement).style.opacity;
 
-		await page.getByText("Then we fix the redirect after sign-in.").first().hover();
-		const started = paragraphAtRail(REPLY_BLOCKS);
-		await page.getByRole("button", { name: "Focus from here" }).click();
+		const para = page.getByText("Then we fix the redirect after sign-in.").first();
+		await para.hover();
+		const surfaceBox = para.element().closest("[data-reading-surface]")!.getBoundingClientRect();
+		const railBox = page.getByTestId("chat-focus-rail").element().getBoundingClientRect();
+		const y = (railBox.top + railBox.bottom) / 2;
+		for (let x = surfaceBox.right - 2; x <= railBox.left + 8; x += 2) {
+			document
+				.elementFromPoint(x, y)
+				?.dispatchEvent(
+					new PointerEvent("pointermove", { bubbles: true, clientX: x, clientY: y, buttons: 0 }),
+				);
+			await expect.element(page.getByTestId("chat-focus-rail")).toBeVisible();
+		}
+		await page.getByRole("button", { name: "Read from here" }).click();
 
-		const takeover = page.getByTestId("shell-takeover");
-		await expect.element(takeover).toBeVisible();
-		await expect.poll(() => opacity(started)).toBe("");
-		const index = REPLY_BLOCKS.indexOf(started);
-		const [key, neighbour] =
-			index < REPLY_BLOCKS.length - 1
-				? (["{ArrowDown}", REPLY_BLOCKS[index + 1]!] as const)
-				: (["{ArrowUp}", REPLY_BLOCKS[index - 1]!] as const);
-		expect(opacity(neighbour)).toBe("0.3");
+		await expect.element(page.getByTestId("shell-takeover")).toBeVisible();
+		// Dimming is off by default on first entry
+		expect(opacity("First we read the login handler.")).toBe("");
+		expect(opacity("Then we fix the redirect after sign-in.")).toBe("");
 
-		await userEvent.keyboard(key);
-		await expect.poll(() => opacity(neighbour)).toBe("");
+		// Turn on Dim other paragraphs from top-right Aa -> dims other paragraphs at 75%
+		await page.getByTestId("chat-reading-focus-trigger").click();
+		await page.getByTestId("chat-reading-focus-dimming-switch").click();
+		await userEvent.keyboard("{Escape}"); // closes Aa popover
+
+		await expect.poll(() => opacity("Then we fix the redirect after sign-in.")).toBe("");
+		expect(Number.parseFloat(opacity("First we read the login handler."))).toBeLessThan(0.3);
+
+		await userEvent.keyboard("{ArrowDown}");
+		await expect.poll(() => opacity("Finally we add a regression test.")).toBe("");
 
 		await userEvent.keyboard("{Escape}");
 		await expect.element(page.getByTestId("shell-takeover")).not.toBeInTheDocument();
 	});
 
-	it("shows the whole chat, prompts included, starting on the paragraph it was entered from", async () => {
-		await showReply([], { earlierTurn: true });
+	it("enters from the Read button below the last message at the start of that reply, rendering YOU and hidden tool steps", async () => {
+		const envelopes: TelemetryEnvelope[] = [];
+		const host = await showReply(envelopes, { earlierTurn: true, withToolStep: true });
+		await host.host.renderer.kernelSdk.domainObjects
+			.get(Reading)!
+			.methods.update({ dimOtherParagraphs: true });
 		const opacity = (text: string) =>
 			(inFocus().getByText(text, { exact: true }).element() as HTMLElement).style.opacity;
 
-		await page.getByText("Then we fix the redirect after sign-in.").first().hover();
-		const started = paragraphAtRail([EARLIER_ANSWER, ...REPLY_BLOCKS]);
-		await page.getByRole("button", { name: "Focus from here" }).click();
+		await page.getByTestId("chat-message-read").click();
 
-		await expect.poll(() => opacity(started)).toBe("");
+		await expect.element(page.getByTestId("shell-takeover")).toBeVisible();
+		// Starts at block 0 ("Plan") of the last reply ("msg_2") once painted
+		await expect.poll(() => opacity("First we read the login handler.")).not.toBe("");
+		expect(opacity("Plan")).toBe("");
+
+		await expect.element(inFocus().getByText("YOU").first()).toBeVisible();
+		await expect
+			.element(inFocus().getByTestId("chat-focus-turn-work"))
+			.toHaveTextContent("1 tool step hidden · Worked for 41s");
+
 		for (const text of [EARLIER_PROMPT, EARLIER_ANSWER, "How do we fix login?"]) {
 			await expect.element(inFocus().getByText(text)).toBeInTheDocument();
 		}
-		const prompt = inFocus().getByText("How do we fix login?").element();
-		expect(prompt.closest('[data-role="user"]')).not.toBeNull();
-		expect(prompt.closest("[data-reading-surface]")).toBeNull();
 
 		// ↑ walks back through every block before it, prompts included, to the first prompt.
-		const chat = [EARLIER_PROMPT, EARLIER_ANSWER, "How do we fix login?", ...REPLY_BLOCKS];
-		for (let index = chat.indexOf(started) - 1; index >= 0; index -= 1) {
+		const beforePlan = [EARLIER_PROMPT, EARLIER_ANSWER, "How do we fix login?"];
+		for (let index = beforePlan.length - 1; index >= 0; index -= 1) {
 			await userEvent.keyboard("{ArrowUp}");
-			await expect.poll(() => opacity(chat[index]!)).toBe("");
+			await expect.poll(() => opacity(beforePlan[index]!)).toBe("");
 		}
 
-		await userEvent.keyboard("{Escape}");
-		await expect.element(page.getByTestId("shell-takeover")).not.toBeInTheDocument();
-	});
+		await expect
+			.poll(() => envelopes.find(({ name }) => name === "Focus Entered")?.data)
+			.toMatchObject({ surface: "reply", source: "action-bar" });
 
-	it("enters from the reading control's Focus switch and leaves from the Exit focus pill", async () => {
-		await showReply();
-
-		await page.getByTestId("chat-reading-chat-trigger").click();
-		await page.getByRole("switch", { name: "Focus" }).click();
-
-		await expect.element(inFocus().getByText("First we read the login handler.")).toBeVisible();
 		await page.getByTestId("focus-exit").click();
 		await expect.element(page.getByTestId("shell-takeover")).not.toBeInTheDocument();
 	});
 
-	it("keeps the Aa control in Focus's corner, in Focus and out of it", async () => {
-		await page.viewport(1400, 900);
-		onTestFinished(() => page.viewport(1280, 720));
-		await showReply();
-		const fromCorner = (element: Element, box: DOMRect) => {
-			const control = element.getBoundingClientRect();
-			return { right: box.right - control.right, bottom: box.bottom - control.bottom };
-		};
-		const trigger = () => page.getByTestId("chat-reading-chat-trigger").element();
-		const pane = page.getByTestId("kilo-chat-thread").element().getBoundingClientRect();
+	it("places the Aa button in the top-right beside Exit reading and keeps normal chat unaffected by Reading Mode settings", async () => {
+		const host = await showReply([], { strictMode: true });
+		const normalParagraph = () =>
+			page.getByText("First we read the login handler.").first().element() as HTMLElement;
+		const thread = () => page.getByTestId("kilo-chat-thread").element() as HTMLElement;
+		const initialChatSize = getComputedStyle(normalParagraph()).fontSize;
 
-		expect(fromCorner(trigger(), pane)).toEqual({ right: 24, bottom: 24 });
-
-		await page.getByTestId("chat-reading-chat-trigger").click();
-		await page.getByRole("switch", { name: "Focus" }).click();
-		await expect.element(page.getByTestId("shell-takeover")).toBeVisible();
-		const reader = page.getByTestId("focus-reader").element().getBoundingClientRect();
-		expect(fromCorner(page.getByTestId("chat-reading-focus-trigger").element(), reader)).toEqual({
-			right: 24,
-			bottom: 24,
+		await host.host.renderer.kernelSdk.domainObjects.get(Reading)!.methods.update({
+			background: "sepia",
+			font: "serif",
+			textSizeStep: 4,
 		});
+
+		// Normal chat stays in standard App Appearance
+		expect(thread().style.getPropertyValue("--background")).toBe("");
+		expect(getComputedStyle(normalParagraph()).fontSize).toBe(initialChatSize);
+
+		await page.getByTestId("chat-message-read").click();
+		await expect.element(page.getByTestId("shell-takeover")).toBeVisible();
+
+		const triggerBox = page
+			.getByTestId("chat-reading-focus-trigger")
+			.element()
+			.getBoundingClientRect();
+		const exitBox = page.getByTestId("focus-exit").element().getBoundingClientRect();
+		expect(triggerBox.right).toBeLessThan(exitBox.left + 1);
+		expect(triggerBox.top).toBeLessThan(80);
+
+		const sepia = readingBackgroundStyle("sepia").style as Record<string, string>;
+		expect(
+			(page.getByTestId("focus-reader").element() as HTMLElement).style.getPropertyValue(
+				"--background",
+			),
+		).toBe(sepia["--background"]);
+
+		await userEvent.keyboard("{Escape}");
+		await expect.element(page.getByTestId("shell-takeover")).not.toBeInTheDocument();
 	});
 
-	it("lifts the Aa control above the composer when the pane is too narrow for both", async () => {
-		await page.viewport(820, 700);
-		onTestFinished(() => page.viewport(1280, 720));
-		await showReply();
-		const control = page.getByTestId("chat-reading-chat-trigger").element().getBoundingClientRect();
-		const composer = page.getByTestId("kilo-composer-dock").element().getBoundingClientRect();
-		const pane = page.getByTestId("kilo-chat-thread").element().getBoundingClientRect();
-
-		expect(control.bottom).toBeLessThanOrEqual(composer.top);
-		expect(pane.right - control.right).toBe(24);
-	});
-
-	it("says so when a reading setting can't be saved, and reports it only once saved", async () => {
+	it("prompts Update / Create new in place when tweaking a saved preset, and reports save errors on settings", async () => {
 		const envelopes: TelemetryEnvelope[] = [];
 		const host = await showReply(envelopes);
 		const changed = () => envelopes.filter(({ name }) => name === "Reading Setting Changed");
-		await page.getByTestId("chat-reading-chat-trigger").click();
 
-		await page.getByTestId("chat-reading-chat-theme-nord").click();
-		await expect.poll(() => changed()).toHaveLength(1);
+		await page.getByTestId("chat-message-read").click();
+		await page.getByTestId("chat-reading-focus-trigger").click();
+
+		// Save initial configuration as preset "test"
+		await page.getByTestId("chat-reading-focus-preset-save").click();
+		await page.getByTestId("chat-reading-focus-preset-name").fill("test");
+		await page.getByTestId("chat-reading-focus-preset-save-confirm").click();
+		await expect
+			.element(page.getByTestId("chat-reading-focus-presets-trigger"))
+			.toHaveTextContent("test");
+
+		// Tweak background and text width -> widens column and prompts Create new + boxed Update in place
+		await page.getByTestId("chat-reading-focus-background-sepia").click();
+		await page.getByTestId("chat-reading-focus-width-2").click();
+		await expect.poll(() => changed()).toHaveLength(2);
+		expect(page.getByTestId("focus-reader-content").element().getAttribute("style")).toContain(
+			"max-width: 1188px",
+		);
+		await expect.element(page.getByTestId("chat-reading-focus-preset-create-new")).toBeVisible();
+		await expect.element(page.getByTestId("chat-reading-focus-preset-update")).toBeVisible();
+		await page.getByTestId("chat-reading-focus-preset-update").click();
+		await expect
+			.element(page.getByTestId("chat-reading-focus-preset-update"))
+			.not.toBeInTheDocument();
+		expect(
+			host.host.renderer.kernelSdk.domainObjects.get(ReadingPresets)!.getState().presets[0]
+				?.settings,
+		).toMatchObject({ background: "sepia", columnWidth: 2 });
 
 		const stored = host.host.storage.saved;
 		stored.set = () => {
 			throw new Error("disk full");
 		};
-		await page.getByTestId("chat-reading-chat-theme-gruvbox").click();
+		await page.getByTestId("chat-reading-focus-background-light").click();
 
 		await expect.element(page.getByText("Couldn't save the reading setting").first()).toBeVisible();
-		expect(changed()).toHaveLength(1);
-		expect(host.host.renderer.kernelSdk.domainObjects.get(Reading)!.getState().themeId).toBe(
-			"nord",
+		expect(changed()).toHaveLength(2);
+		expect(host.host.renderer.kernelSdk.domainObjects.get(Reading)!.getState().background).toBe(
+			"sepia",
 		);
 	});
 
-	it("shows the reader, in the chosen reading theme, when the window renders under StrictMode", async () => {
-		const host = await showReply([], { strictMode: true });
-		await host.host.renderer.kernelSdk.domainObjects
-			.get(Reading)!
-			.methods.update({ themeId: "gruvbox" });
-
-		await page.getByTestId("chat-reading-chat-trigger").click();
-		await page.getByRole("switch", { name: "Focus" }).click();
-
-		await expect.element(inFocus().getByText("First we read the login handler.")).toBeVisible();
-		const { mode } = host.host.renderer.kernelSdk.domainObjects.get(Theme)!.getState();
-		const gruvbox = readingThemeStyle("gruvbox", mode).style as Record<string, string>;
-		expect(
-			(page.getByTestId("focus-reader").element() as HTMLElement).style.getPropertyValue(
-				"--background",
-			),
-		).toBe(gruvbox["--background"]);
-		await userEvent.keyboard("{Escape}");
-		await expect.element(page.getByTestId("shell-takeover")).not.toBeInTheDocument();
-	});
-
-	it("paints the chat in the reading theme outside Focus, and in the app's own when none is chosen", async () => {
-		const host = await showReply();
-		const thread = () => page.getByTestId("kilo-chat-thread").element() as HTMLElement;
-		expect(thread().style.getPropertyValue("--background")).toBe("");
-
-		await host.host.renderer.kernelSdk.domainObjects
-			.get(Reading)!
-			.methods.update({ themeId: "gruvbox", mode: "light" });
-
-		const gruvbox = readingThemeStyle("gruvbox", "light").style as Record<string, string>;
-		await expect
-			.poll(() => thread().style.getPropertyValue("--background"))
-			.toBe(gruvbox["--background"]);
-		expect(thread().dataset.theme).toBe("light");
-		const probe = document.createElement("span");
-		probe.style.color = gruvbox["--foreground"]!;
-		document.body.append(probe);
-		const readingForeground = getComputedStyle(probe).color;
-		probe.remove();
-		const paragraph = page.getByText("First we read the login handler.").first().element();
-		expect(getComputedStyle(paragraph).color).toBe(readingForeground);
-
-		await host.host.renderer.kernelSdk.domainObjects.get(Reading)!.methods.reset(undefined);
-		await expect.poll(() => thread().style.getPropertyValue("--background")).toBe("");
-	});
-
-	it("sets reply text at the reading text size, and leaves the rest of the transcript alone", async () => {
-		const host = await showReply();
-		const paragraph = () =>
-			page.getByText("First we read the login handler.").first().element() as HTMLElement;
-		const prompt = () => page.getByText("How do we fix login?").first().element() as HTMLElement;
-		await expect.poll(() => getComputedStyle(paragraph()).fontSize).toBe("14px");
-		const promptSize = getComputedStyle(prompt()).fontSize;
-
-		await host.host.renderer.kernelSdk.domainObjects
-			.get(Reading)!
-			.methods.update({ textSizeStep: 2 });
-
-		await expect.poll(() => getComputedStyle(paragraph()).fontSize).toBe("16px");
-		expect(getComputedStyle(prompt()).fontSize).toBe(promptSize);
-	});
-
-	it("reports entering and leaving Focus without any text", async () => {
-		const envelopes: TelemetryEnvelope[] = [];
-		await showReply(envelopes);
-
-		await page.getByText("First we read the login handler.").first().hover();
-		await page.getByRole("button", { name: "Focus from here" }).click();
-		await expect.element(inFocus()).toBeInTheDocument();
-		await userEvent.keyboard("{Escape}");
-
-		await expect.element(page.getByTestId("shell-takeover")).not.toBeInTheDocument();
-		await expect
-			.poll(() => envelopes.map(({ name }) => name).filter((name) => name.startsWith("Focus")))
-			.toEqual(["Focus Entered", "Focus Exited"]);
-		const entered = envelopes.find(({ name }) => name === "Focus Entered")!.data;
-		expect(entered).toMatchObject({ surface: "reply", source: "rail", isFirstTime: true });
-		const exited = envelopes.find(({ name }) => name === "Focus Exited")!.data;
-		expect(exited).toMatchObject({ surface: "reply", exitReason: "escape" });
-		expect(JSON.stringify(envelopes.map(({ data }) => data))).not.toMatch(/login|redirect/u);
-	});
-
-	it("reports what the shortcut enters on, as the rail does", async () => {
+	it("reports entering and leaving Reading Mode without any text, including via shortcut", async () => {
 		const envelopes: TelemetryEnvelope[] = [];
 		const host = await showReply(envelopes);
 		await expect
@@ -310,17 +293,23 @@ describe("Focus in the chat", () => {
 			.toBe(true);
 
 		await host.run("toggle-focus");
-
 		await expect.element(inFocus()).toBeInTheDocument();
 		await expect
 			.poll(() => envelopes.find(({ name }) => name === "Focus Entered")?.data)
 			.toMatchObject({ source: "shortcut", blockCount: "2-5", streaming: false });
+
+		await userEvent.keyboard("{Escape}");
+		await expect.element(page.getByTestId("shell-takeover")).not.toBeInTheDocument();
+		await expect
+			.poll(() => envelopes.map(({ name }) => name).filter((name) => name.startsWith("Focus")))
+			.toEqual(["Focus Entered", "Focus Exited"]);
+		expect(JSON.stringify(envelopes.map(({ data }) => data))).not.toMatch(/login|redirect/u);
 	});
 
-	it("saves text selected in Focus, marked in the reading theme's inverted colours", async () => {
+	it("saves text selected in Reading Mode, marked in the reading background's inverted colours", async () => {
 		const host = await showReply();
-		await page.getByText("Finally we add a regression test.").first().hover();
-		await page.getByRole("button", { name: "Focus from here" }).click();
+		await page.getByText(REPLY_BLOCKS[3]!).first().hover();
+		await page.getByRole("button", { name: "Read from here" }).click();
 		const paragraph = inFocus().getByText("Finally we add a regression test.").element();
 		const node = [...paragraph.childNodes].find((child): child is Text => child instanceof Text)!;
 		const range = document.createRange();

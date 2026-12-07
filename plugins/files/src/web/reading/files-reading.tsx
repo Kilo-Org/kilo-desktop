@@ -38,7 +38,6 @@ import {
 import {
 	readingPresetSavedTitle,
 	readingPresetsControl,
-	resetsToPreset,
 } from "@kilo-desktop/ui/components/reading/reading-presets";
 import type { ReadingPresetsState } from "@kilo-desktop/ui/lib/reading/presets";
 import {
@@ -53,14 +52,17 @@ import {
 	type ReadingFocusSession,
 } from "@kilo-desktop/ui/lib/reading/focus-controller";
 import { rememberExcerpt } from "@kilo-desktop/ui/lib/reading/excerpts";
-import { readingThemeStyle, resolveReadingTheme } from "@kilo-desktop/ui/lib/reading/reading-theme";
+import {
+	readingBackgroundStyle,
+	resolveReadingBackground,
+} from "@kilo-desktop/ui/lib/reading/reading-theme";
 import {
 	DEFAULT_READING_SETTINGS,
+	READING_DIMMING_PERCENT,
 	type ReadingSettings,
 	type ReadingSettingsPatch,
 } from "@kilo-desktop/ui/lib/reading/settings";
 import { readingTypography } from "@kilo-desktop/ui/lib/reading/typography";
-import { useDimmingPreview } from "@kilo-desktop/ui/lib/reading/use-dimming-preview";
 import type { FocusVisitSummary } from "@kilo-desktop/ui/components/reading/focus-reader";
 import { DEFAULT_TEXT_SIZES, type ResolvedColorScheme } from "@kilo-desktop/ui/themes/theme-tokens";
 
@@ -69,7 +71,6 @@ export type FilesFocusSession = ReadingFocusSession<FileFocusTarget>;
 
 export const FILES_FOCUS_TAKEOVER = "kilo.files/focus";
 const FILES_TOGGLE_FOCUS = "kilo.files/toggle-focus";
-export const FOCUS_FOOTNOTE = "Works in the chat, plans and Markdown files. Esc turns it off.";
 
 /** kilo.files' Reading Mode events (declared in plugin.json); content-free, see docs/telemetry/reading-mode.md. */
 type FilesReadingEvent =
@@ -130,12 +131,9 @@ export class FilesReading {
 			blockCount: countBucket(blockCount),
 			startBlockPct: blockCount === 0 ? 0 : roundToTen(((target.block + 1) / blockCount) * 100),
 			streaming: false,
-			readingThemeApplied: resolveReadingTheme(settings, {
-				themeId: theme?.themeId ?? "kilo",
-				mode: theme?.mode ?? "dark",
-			}).applied,
-			movesWith: settings.focus.movesWith,
-			dimming: roundToTen(settings.focus.dimming),
+			background: resolveReadingBackground(settings, theme?.mode ?? "dark"),
+			dimOtherParagraphs: settings.dimOtherParagraphs,
+			font: settings.font,
 		});
 		await this.focus.enter(pane, target, source);
 	}
@@ -318,15 +316,12 @@ export function useFilesReadingPreferences(reading: FilesReading | undefined) {
 	const presetsHandle = useDomainObject(ReadingPresets);
 	const presetsState = useDomainObjectState(ReadingPresets, selectPresets);
 	const notifications = useDomainObject(Notifications);
+	const appMode: ResolvedColorScheme = theme?.mode ?? "dark";
 	const notifyFailed = () =>
 		void notifications?.methods
 			.toast({ level: "error", title: "Couldn't save the reading setting" })
 			.catch(() => {});
-	const update = (
-		patch: ReadingSettingsPatch,
-		setting: ReadingSettingName,
-		surface: "file" | "focus",
-	) => {
+	const update = (patch: ReadingSettingsPatch, setting: ReadingSettingName, surface: "focus") => {
 		// Reported once it's saved: a failed write changes nothing, and says so.
 		void handle?.methods.update(patch as ReadingPatch).then(() => {
 			reading?.noteSettingChanged();
@@ -337,36 +332,25 @@ export function useFilesReadingPreferences(reading: FilesReading | undefined) {
 			});
 		}, notifyFailed);
 	};
-	const reset = (surface: "file" | "focus") => {
-		const preset = resetsToPreset(presetsState);
-		const done =
-			preset && presetsHandle
-				? presetsHandle.methods.apply({ id: preset })
-				: handle?.methods.reset(undefined);
-		void done?.then(() => {
-			reading?.noteSettingChanged();
-			reading?.track("reading-setting-changed", { setting: "reset", value: null, surface });
-		}, notifyFailed);
-	};
 	const presets =
 		presetsHandle && presetsState
 			? readingPresetsControl({
 					state: presetsState,
 					methods: presetsHandle.methods,
 					live: settings,
-					onSaved: (preset, isDefault) =>
+					appMode,
+					onSaved: (preset) =>
 						void notifications?.methods
-							.toast({ level: "success", title: readingPresetSavedTitle(preset, isDefault) })
+							.toast({ level: "success", title: readingPresetSavedTitle(preset) })
 							.catch(() => {}),
 					onFailed: notifyFailed,
 				})
 			: undefined;
 	return {
 		settings,
-		appTheme: { themeId: theme?.themeId ?? "kilo", mode: theme?.mode ?? "dark" },
+		appTheme: { themeId: theme?.themeId ?? "kilo", mode: appMode },
 		textSizes,
 		update,
-		reset,
 		presets,
 	};
 }
@@ -374,20 +358,20 @@ export function useFilesReadingPreferences(reading: FilesReading | undefined) {
 function settingValue(
 	patch: ReadingSettingsPatch,
 	setting: ReadingSettingName,
-): string | number | null {
+): string | number | boolean | null {
 	switch (setting) {
-		case "theme":
-			return patch.themeId ?? "app";
-		case "mode":
-			return patch.mode ?? null;
+		case "background":
+			return patch.background ?? null;
+		case "dimming":
+			return patch.dimOtherParagraphs ?? null;
+		case "font":
+			return patch.font ?? null;
 		case "text-size":
 			return patch.textSizeStep ?? null;
 		case "line-spacing":
 			return patch.lineSpacing ?? null;
-		case "moves-with":
-			return patch.focus?.movesWith ?? null;
-		case "dimming":
-			return patch.focus?.dimming === undefined ? null : roundToTen(patch.focus.dimming);
+		case "column-width":
+			return patch.columnWidth ?? null;
 		default:
 			return null;
 	}
@@ -406,7 +390,6 @@ export function createFilesFocusTakeover(reading: FilesReading): FC<TakeoverProp
 function FilesFocusTakeover({ close, reading }: TakeoverProps & { reading: FilesReading }) {
 	const session = useFilesFocusSession(reading);
 	const preferences = useFilesReadingPreferences(reading);
-	const shortcut = useFocusShortcut();
 	const [container, setContainer] = useState<HTMLDivElement | null>(null);
 	const sessionId = session?.id ?? null;
 	const closeRef = useLatestRef(close);
@@ -420,17 +403,17 @@ function FilesFocusTakeover({ close, reading }: TakeoverProps & { reading: Files
 		}
 		return reading.focus.hold(sessionId);
 	}, [closeRef, reading, sessionId]);
-	const { dimming, onDimmingInput } = useDimmingPreview(preferences.settings.focus.dimming);
 	if (!session) return null;
-	const resolved = resolveReadingTheme(preferences.settings, preferences.appTheme);
+	const background = resolveReadingBackground(preferences.settings, preferences.appTheme.mode);
+	const theme = readingBackgroundStyle(background);
+	const dimming = preferences.settings.dimOtherParagraphs ? READING_DIMMING_PERCENT : 0;
 	return (
 		<FocusReader
 			key={session.id}
-			theme={readingThemeStyle(resolved.themeId, resolved.mode)}
-			scheme={resolved.mode}
+			theme={theme}
+			scheme={theme.scheme}
 			typography={readingTypography("focus", preferences.settings)}
 			dimming={dimming}
-			movesWith={preferences.settings.focus.movesWith}
 			initialBlock={session.target.block}
 			onExit={(request) => void reading.focus.exit(request)}
 			onFocusChange={(index) => reading.focus.focusedBlock(index)}
@@ -440,18 +423,8 @@ function FilesFocusTakeover({ close, reading }: TakeoverProps & { reading: Files
 				<ReadingControl
 					settings={preferences.settings}
 					onChange={(patch, setting) => preferences.update(patch, setting, "focus")}
-					onDimmingInput={onDimmingInput}
-					onReset={() => preferences.reset("focus")}
-					appTheme={preferences.appTheme}
-					baseSize={16}
+					appMode={preferences.appTheme.mode}
 					{...(preferences.presets ? { presets: preferences.presets } : {})}
-					inFocus
-					focusOn
-					onFocusChange={(on) => {
-						if (!on) void reading.focus.exit("reading-control");
-					}}
-					{...(shortcut ? { focusShortcut: shortcut } : {})}
-					footnote={FOCUS_FOOTNOTE}
 					onOpenChange={(open) => {
 						if (open) reading.track("reading-control-opened", { surface: "focus" });
 					}}

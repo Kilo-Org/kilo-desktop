@@ -3,24 +3,16 @@ import type { MarkdownRendererComponents } from "@kilo-desktop/ui/lib/markdown-e
 import { createMermaidMarkdownExtension } from "@kilo-desktop/ui/components/mermaid-diagram";
 import { useContextKey } from "@kilo-desktop/kernel/web";
 import { FocusRail } from "@kilo-desktop/ui/components/reading/focus-rail";
-import {
-	READING_CONTROL_POSITION,
-	ReadingControl,
-} from "@kilo-desktop/ui/components/reading/reading-control";
 import { blockIndexAt, readingBlocks } from "@kilo-desktop/ui/lib/reading/blocks";
-import { readingSurfaceTheme } from "@kilo-desktop/ui/lib/reading/reading-theme";
-import { readingTypography } from "@kilo-desktop/ui/lib/reading/typography";
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import type { FileReadResult } from "../../contracts/models.js";
 import type { ReadFile } from "../documents.js";
 import {
-	FOCUS_FOOTNOTE,
 	useFilesFocusContainer,
 	useFilesFocusSession,
 	useFilesReading,
-	useFilesReadingPreferences,
 	useFocusShortcut,
 	type FileFocusTarget,
 } from "../reading/files-reading.js";
@@ -145,19 +137,15 @@ export function MarkdownPreview({
 }
 
 /**
- * The preview as a reading surface: set at the reading text size and
- * spacing, with "Focus from here", the Aa control and the Focus portal.
+ * The preview as a reading surface: offers "Read from here" beside hovered
+ * paragraphs, ⌘⇧F shortcut registration, and the Reading Mode portal.
  */
 function ReadingMarkdownPreview({ hasText, children }: { hasText: boolean; children: ReactNode }) {
 	const context = useFilesReading();
 	const reading = context?.reading;
-	const preferences = useFilesReadingPreferences(reading);
 	const secondary = useContextKey("kernel/secondaryWindow");
 	const shortcut = useFocusShortcut();
 	const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-	const surfaceStyle = readingTypography("chat", preferences.settings, preferences.textSizes.ui)
-		.cssVars as CSSProperties;
-	const readingTheme = readingSurfaceTheme(preferences.settings, preferences.appTheme);
 	const surface = () => scroller?.querySelector(".aui-md") ?? null;
 	const targetNearMiddle = (): FileFocusTarget | null => {
 		const root = surface();
@@ -182,57 +170,28 @@ function ReadingMarkdownPreview({ hasText, children }: { hasText: boolean; child
 		},
 		blockCount,
 	});
-	const enter = (source: "rail" | "reading-control", target = targetNearMiddle()) => {
+	const enter = (target = targetNearMiddle()) => {
 		if (!context || !target) return;
-		void context.reading.enter(context, target, source, blockCount());
+		void context.reading.enter(context, target, "rail", blockCount());
 	};
 	return (
-		<div
-			className="relative flex min-h-0 flex-1 flex-col"
-			{...readingTheme?.attributes}
-			style={readingTheme?.style}
-		>
+		<div className="relative flex min-h-0 flex-1 flex-col">
 			<div
 				ref={setScroller}
 				className="relative min-h-0 flex-1 overflow-auto px-6 py-5"
 				data-qa-id="files-markdown-preview"
-				style={surfaceStyle}
 			>
 				{/* The surface sits inside the scroller: the rail looks for surfaces within its host. */}
 				<div data-reading-surface="file">{children}</div>
 				{reading && !secondary && hasText ? (
 					<FocusRail
 						host={scroller}
-						onFocusFrom={(target) => enter("rail", { kind: "file", block: target.index })}
+						onFocusFrom={(target) => enter({ kind: "file", block: target.index })}
 						{...(shortcut ? { shortcut } : {})}
 						qaId="files-focus-rail"
 					/>
 				) : null}
 			</div>
-			{reading && hasText ? (
-				<div className={READING_CONTROL_POSITION}>
-					<ReadingControl
-						settings={preferences.settings}
-						onChange={(patch, setting) => preferences.update(patch, setting, "file")}
-						onReset={() => preferences.reset("file")}
-						appTheme={preferences.appTheme}
-						baseSize={preferences.textSizes.ui}
-						inFocus={false}
-						focusOn={false}
-						onFocusChange={(on) => {
-							if (on) enter("reading-control");
-						}}
-						focusAvailable={!secondary}
-						{...(shortcut ? { focusShortcut: shortcut } : {})}
-						footnote={FOCUS_FOOTNOTE}
-						onOpenChange={(open) => {
-							if (open) reading.track("reading-control-opened", { surface: "file" });
-						}}
-						qaId="files-reading"
-						{...(preferences.presets ? { presets: preferences.presets } : {})}
-					/>
-				</div>
-			) : null}
 			<FilesFocusPortal>{children}</FilesFocusPortal>
 		</div>
 	);

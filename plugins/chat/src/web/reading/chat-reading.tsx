@@ -19,7 +19,7 @@ import {
 	durationBucket,
 	roundToTen,
 } from "@kilo-desktop/ui/lib/reading/buckets";
-import { resolveReadingTheme } from "@kilo-desktop/ui/lib/reading/reading-theme";
+import { resolveReadingBackground } from "@kilo-desktop/ui/lib/reading/reading-theme";
 import {
 	DEFAULT_READING_SETTINGS,
 	type ReadingSettings,
@@ -30,7 +30,6 @@ import type { ReadingSettingName } from "@kilo-desktop/ui/components/reading/rea
 import {
 	readingPresetSavedTitle,
 	readingPresetsControl,
-	resetsToPreset,
 	type ReadingPresetsControl,
 } from "@kilo-desktop/ui/components/reading/reading-presets";
 import type { ReadingPresetsState } from "@kilo-desktop/ui/lib/reading/presets";
@@ -131,9 +130,9 @@ export class ChatReading {
 			startBlockPct:
 				context.blockCount === 0 ? 0 : roundToTen(((target.block + 1) / context.blockCount) * 100),
 			streaming: context.streaming,
-			readingThemeApplied: resolveReadingTheme(settings, app).applied,
-			movesWith: settings.focus.movesWith,
-			dimming: roundToTen(settings.focus.dimming),
+			background: resolveReadingBackground(settings, app.mode),
+			dimOtherParagraphs: settings.dimOtherParagraphs,
+			font: settings.font,
 		});
 		await this.focus.enter(pane, target, source);
 	}
@@ -362,7 +361,6 @@ export interface ReadingPreferences {
 		setting: ReadingSettingName,
 		surface: ControlSurface,
 	) => void;
-	readonly reset: (surface: ControlSurface) => void;
 	/** Saved reading presets; undefined without the presets domain object. */
 	readonly presets: ReadingPresetsControl | undefined;
 }
@@ -376,6 +374,7 @@ export function useReadingPreferences(reading: ChatReading | undefined): Reading
 	const presetsHandle = useDomainObject(ReadingPresets);
 	const presetsState = useDomainObjectState(ReadingPresets, selectPresets);
 	const notifications = useDomainObject(Notifications);
+	const appMode: ResolvedColorScheme = theme?.mode ?? "dark";
 	const notifyFailed = () =>
 		void notifications?.methods
 			.toast({ level: "error", title: "Couldn't save the reading setting" })
@@ -395,36 +394,25 @@ export function useReadingPreferences(reading: ChatReading | undefined): Reading
 			});
 		}, notifyFailed);
 	};
-	const reset = (surface: ControlSurface) => {
-		const preset = resetsToPreset(presetsState);
-		const done =
-			preset && presetsHandle
-				? presetsHandle.methods.apply({ id: preset })
-				: handle?.methods.reset(undefined);
-		void done?.then(() => {
-			reading?.noteSettingChanged();
-			reading?.track("reading-setting-changed", { setting: "reset", value: null, surface });
-		}, notifyFailed);
-	};
 	const presets =
 		presetsHandle && presetsState
 			? readingPresetsControl({
 					state: presetsState,
 					methods: presetsHandle.methods,
 					live: settings,
-					onSaved: (preset, isDefault) =>
+					appMode,
+					onSaved: (preset) =>
 						void notifications?.methods
-							.toast({ level: "success", title: readingPresetSavedTitle(preset, isDefault) })
+							.toast({ level: "success", title: readingPresetSavedTitle(preset) })
 							.catch(() => {}),
 					onFailed: notifyFailed,
 				})
 			: undefined;
 	return {
 		settings,
-		appTheme: { themeId: theme?.themeId ?? "kilo", mode: theme?.mode ?? "dark" },
+		appTheme: { themeId: theme?.themeId ?? "kilo", mode: appMode },
 		textSizes,
 		update,
-		reset,
 		presets,
 	};
 }
@@ -434,20 +422,20 @@ const selectPresets = (state: ReadingPresetsState) => state;
 function settingValue(
 	patch: ReadingSettingsPatch,
 	setting: ReadingSettingName,
-): string | number | null {
+): string | number | boolean | null {
 	switch (setting) {
-		case "theme":
-			return patch.themeId ?? "app";
-		case "mode":
-			return patch.mode ?? null;
+		case "background":
+			return patch.background ?? null;
+		case "dimming":
+			return patch.dimOtherParagraphs ?? null;
+		case "font":
+			return patch.font ?? null;
 		case "text-size":
 			return patch.textSizeStep ?? null;
 		case "line-spacing":
 			return patch.lineSpacing ?? null;
-		case "moves-with":
-			return patch.focus?.movesWith ?? null;
-		case "dimming":
-			return patch.focus?.dimming === undefined ? null : roundToTen(patch.focus.dimming);
+		case "column-width":
+			return patch.columnWidth ?? null;
 		default:
 			return null;
 	}

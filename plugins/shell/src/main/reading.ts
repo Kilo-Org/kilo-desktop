@@ -12,6 +12,7 @@ import {
 } from "@kilo-desktop/ui/lib/reading/settings";
 import {
 	EMPTY_READING_PRESETS,
+	latestModifiedPreset,
 	normalizeReadingPresets,
 	type ReadingPresetsState,
 } from "@kilo-desktop/ui/lib/reading/presets";
@@ -45,12 +46,11 @@ const NO_USAGE: ReadingUsageState = {
 /**
  * Owns the reading preferences, the reading presets and the local Focus
  * visit counts in main, saved in kilo.shell's kv store (`reading`). At
- * launch the default preset, if any, replaces the saved preferences before
- * Reading is provided, so no window ever paints the previous session's
- * settings first. Also sends the daily
- * "Reading Preferences Snapshot": once per 24 hours, only once data
- * collection allows it (checked on start, when consent changes and hourly),
- * so a day is never marked as reported when the event was dropped.
+ * launch the most recently modified preset, if any, replaces the saved
+ * preferences before Reading is provided, so no window ever paints stale
+ * settings first. Also sends the daily "Reading Preferences Snapshot": once
+ * per 24 hours, only once data collection allows it (checked on start, when
+ * consent changes and hourly).
  */
 export function provideReading(
 	sdk: PluginSdk,
@@ -68,7 +68,7 @@ export function provideReading(
 		namespace: "reading",
 	});
 
-	// Read only: the default preset applies in memory for this launch, and a
+	// Read only: the last-modified preset applies in memory for this launch, and a
 	// stored value it can't use stays on disk untouched, so starting never
 	// writes (nor fails on a full or read-only disk).
 	const launch = launchState(store.get("preferences"), store.get("presets"));
@@ -91,6 +91,7 @@ export function provideReading(
 		current: () => reading.state,
 		replace: save,
 		persist: (presets) => store.set({ presets }),
+		now,
 		...(options.createPresetId ? { createId: options.createPresetId } : {}),
 	});
 
@@ -125,12 +126,12 @@ export function provideReading(
 		}
 		const settings = reading.state;
 		track("reading-preferences-snapshot", {
-			themeId: settings.themeId ?? "app",
-			mode: settings.mode,
+			background: settings.background ?? "auto",
+			dimOtherParagraphs: settings.dimOtherParagraphs,
+			font: settings.font,
 			textSizeStep: settings.textSizeStep,
 			lineSpacing: settings.lineSpacing,
-			movesWith: settings.focus.movesWith,
-			dimming: Math.round(settings.focus.dimming / 10) * 10,
+			columnWidth: settings.columnWidth,
 			isDefault: isDefaultReadingSettings(settings),
 		});
 	};
@@ -154,16 +155,15 @@ export function provideReading(
 }
 
 /**
- * What Kilo opens with: the default preset's settings, marked active, when
- * there is one; otherwise the last settings used and the preset that was
- * active then.
+ * What Kilo opens with: the most recently modified preset's settings, marked
+ * active, when any preset exists; otherwise the stored preferences.
  */
 function launchState(
 	storedPreferences: unknown,
 	storedPresets: unknown,
 ): { preferences: ReadingSettings; presets: ReadingPresetsState } {
 	const presets = normalizeReadingPresets(storedPresets);
-	const preferred = presets.presets.find((preset) => preset.id === presets.defaultId);
+	const preferred = latestModifiedPreset(presets.presets);
 	if (!preferred) return { preferences: normalizeReadingSettings(storedPreferences), presets };
 	return { preferences: preferred.settings, presets: { ...presets, activeId: preferred.id } };
 }
@@ -183,14 +183,8 @@ function normalizeUsage(value: unknown): ReadingUsageState {
 }
 
 function merge(current: ReadingSettings, patch: ReadingPatch): ReadingSettings {
-	const defined = <T extends object>(value: T) =>
-		Object.fromEntries(
-			Object.entries(value).filter(([, field]) => field !== undefined),
-		) as Partial<T>;
-	const { focus, ...rest } = patch;
-	return normalizeReadingSettings({
-		...current,
-		...defined(rest),
-		focus: { ...current.focus, ...(focus ? defined(focus) : {}) },
-	});
+	const defined = Object.fromEntries(
+		Object.entries(patch).filter(([, field]) => field !== undefined),
+	);
+	return normalizeReadingSettings({ ...current, ...defined });
 }

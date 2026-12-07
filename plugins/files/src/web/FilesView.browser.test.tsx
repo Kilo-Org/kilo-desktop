@@ -1471,18 +1471,14 @@ describe("FilesView", () => {
 		fireEvent.click(document.querySelector('[data-qa-id="files-markdown-toggle"]')!);
 		await expect.element(page.getByTestId("files-markdown-preview")).toBeVisible();
 
-		await expect.element(page.getByTestId("files-reading-trigger")).toBeVisible();
+		await expect.element(page.getByTestId("files-reading-trigger")).not.toBeInTheDocument();
 		await expect.poll(() => view.renderer.contextKeys.get("kilo.files/focusAvailable")).toBe(true);
 		expect(
 			view.renderer.commands.list().some((command) => command.key === "kilo.files/toggle-focus"),
 		).toBe(true);
-
-		await page.getByTestId("files-reading-trigger").click();
-		await expect.element(page.getByTestId("files-reading-popover")).toBeVisible();
-		await expect.element(page.getByTestId("files-reading-size")).toHaveTextContent("13px");
 	});
 
-	it("reads rendered Markdown in Focus, entered with ⌘⇧F or from the rail, and reports it", async () => {
+	it("reads rendered Markdown in Reading Mode, entered with ⌘⇧F or from the rail, with Aa in top-right", async () => {
 		const view = await renderView(
 			{
 				...handlers(),
@@ -1504,6 +1500,7 @@ describe("FilesView", () => {
 
 		await expect.element(page.getByTestId("shell-takeover")).toBeVisible();
 		await expect.element(inFocus.getByText("Second paragraph.")).toBeVisible();
+		await expect.element(page.getByTestId("files-reading-focus-trigger")).toBeVisible();
 		await userEvent.keyboard("{Escape}");
 		await expect.element(page.getByTestId("shell-takeover")).not.toBeInTheDocument();
 		await expect
@@ -1515,7 +1512,7 @@ describe("FilesView", () => {
 		});
 
 		await page.getByText("First paragraph.").hover();
-		await page.getByRole("button", { name: "Focus from here" }).click();
+		await page.getByRole("button", { name: "Read from here" }).click();
 
 		await expect.element(page.getByTestId("shell-takeover")).toBeVisible();
 		await expect.element(inFocus.getByText("First paragraph.")).toBeVisible();

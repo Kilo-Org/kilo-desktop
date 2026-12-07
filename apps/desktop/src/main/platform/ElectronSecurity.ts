@@ -24,6 +24,19 @@ export function isTrustedRendererUrl(rawUrl: string): boolean {
 	}
 }
 
+const APP_SHELL_PATHS = new Set(["/", "/index.html"]);
+
+/**
+ * Whether `rawUrl` loads the app shell itself. The shell is a hash-routed SPA
+ * and the protocol serves nothing else as a document, so any other path on the
+ * trusted origin (e.g. a relative file link resolved against it) would replace
+ * the app with an empty page.
+ */
+export function isAppShellUrl(rawUrl: string): boolean {
+	if (!isTrustedRendererUrl(rawUrl)) return false;
+	return APP_SHELL_PATHS.has(new URL(rawUrl).pathname);
+}
+
 export function isTrustedIpcSender(event: IpcMainInvokeEvent): boolean {
 	return isTrustedRendererUrl(event.senderFrame?.url ?? "");
 }

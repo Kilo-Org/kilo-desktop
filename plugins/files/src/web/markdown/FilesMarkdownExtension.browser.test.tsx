@@ -183,6 +183,23 @@ describe("kilo.files' markdown extension", () => {
 		expect(list).not.toHaveBeenCalled();
 	});
 
+	it("opens the file on a modified click instead of following the path as a URL", async () => {
+		const host = await boot({
+			resolveFileLink: async ({ relativePath }) => exactAt(relativePath),
+			existingPaths: async () => ({ paths: [] }),
+		});
+		host.render(<MarkdownContent text="[notes](docs/notes.md)" extensions={[extensionOf(host)]} />);
+		const chip = page.getByTestId("markdown-file-link");
+		await expect.element(chip).toBeInTheDocument();
+
+		const followed = chip
+			.element()
+			.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true }));
+
+		expect(followed).toBe(false);
+		await vi.waitFor(() => expect(host.openedObjects).toEqual([opened("docs/notes.md")]));
+	});
+
 	describe("clicking an unresolved link", () => {
 		async function renderSubfolderLink(resolution: FileLinkResolution) {
 			const resolveFileLink = vi.fn(async () => resolution);

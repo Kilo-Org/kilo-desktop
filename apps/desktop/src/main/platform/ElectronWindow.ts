@@ -13,7 +13,7 @@ import type { EmbeddedWebHost } from "./embedded-web-host.js";
 import { BROWSER_PARTITION } from "./ElectronBrowserHost.js";
 import { attachContextMenu } from "./ElectronContextMenu.js";
 import { getDesktopUrl } from "./ElectronProtocol.js";
-import { isPinnedEmbeddedFrame, isTrustedRendererUrl } from "./ElectronSecurity.js";
+import { isAppShellUrl, isPinnedEmbeddedFrame, isTrustedRendererUrl } from "./ElectronSecurity.js";
 import type { ElectronShell } from "./ElectronShell.js";
 
 type ThemeChromeByScheme = Readonly<Record<"light" | "dark", ThemeChromeColors>>;
@@ -230,14 +230,16 @@ export class ElectronWindow {
 			webPreferences.allowRunningInsecureContent = false;
 			delete webPreferences.preload;
 		});
+		// App-origin URLs are never handed to the OS: they would come back to us
+		// as a deep link instead of opening anything.
 		window.webContents.setWindowOpenHandler(({ url }) => {
-			void this.electronShell.openExternal(url);
+			if (!isTrustedRendererUrl(url)) void this.electronShell.openExternal(url);
 			return { action: "deny" };
 		});
 		window.webContents.on("will-navigate", (event, url) => {
-			if (isTrustedRendererUrl(url)) return;
+			if (isAppShellUrl(url)) return;
 			event.preventDefault();
-			void this.electronShell.openExternal(url);
+			if (!isTrustedRendererUrl(url)) void this.electronShell.openExternal(url);
 		});
 		// Below the per-realm strip: with no proxy, WebRTC still reaches TURN
 		// over TCP, but no frame can send UDP to a STUN or TURN server.

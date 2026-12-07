@@ -162,4 +162,14 @@ describe("toolResultPayload", () => {
 		).toThrow("Pages x failed: boom");
 		expect(() => toolResultPayload("x", { isError: true })).toThrow("Pages x failed: no details");
 	});
+
+	it("marks a stale revision as a conflict, so the write can be read again and retried", () => {
+		const stale = () =>
+			toolResultPayload("edit_page", {
+				isError: true,
+				content: [{ type: "text", text: '{"error":"The Page changed.","code":"stale_revision"}' }],
+			});
+		expect(stale).toThrow(expect.objectContaining({ code: "CONFLICT" }));
+		expect(stale).toThrow("Pages edit_page failed: The Page changed.");
+	});
 });

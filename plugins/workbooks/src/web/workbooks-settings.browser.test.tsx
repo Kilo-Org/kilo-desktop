@@ -181,7 +181,7 @@ describe("Settings → Workbooks: your workbooks", () => {
 
 	it("keeps the wizard open, saying why, when the workbook can't be created", async () => {
 		const pages = new FakePages();
-		pages.failOn = "create_project";
+		pages.failOn = "manage_project";
 		const { host } = await boot({ pages });
 		render(host);
 

@@ -332,7 +332,7 @@ describe("the Workbook setting on the New Session page", () => {
 
 	it("shows why a workbook couldn't be created, selecting nothing", async () => {
 		const pages = new FakePages();
-		pages.failOn = "create_project";
+		pages.failOn = "manage_project";
 		await renderSetting({ pages });
 		await newWorkbook();
 

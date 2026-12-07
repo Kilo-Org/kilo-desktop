@@ -40,9 +40,9 @@ export function replaceBodyEdits(
 }
 
 /**
- * Line edits across a page's blocks, turned into one replace (or delete) per
- * changed block. Pages may keep a section's heading, text and list in one
- * block or split them across several, so sections are edited by line.
+ * Line edits across a page's top-level nodes, turned into one `replace_nodes`
+ * (or `delete_node`) per changed node. A section's heading, text and list are
+ * separate nodes, so sections are edited by line.
  */
 export class LineEdits {
 	readonly #blocks = new Map<
@@ -107,11 +107,11 @@ export class LineEdits {
 			const markdown = tidy(out);
 			operations.push(
 				markdown
-					? { op: "replace_block_markdown", node_id: block.node_id, markdown }
-					: { op: "delete_block", node_id: block.node_id },
+					? { op: "replace_nodes", node_id: block.node_id, markdown }
+					: { op: "delete_node", node_id: block.node_id },
 			);
 		}
-		for (const id of this.#removedBlocks) operations.push({ op: "delete_block", node_id: id });
+		for (const id of this.#removedBlocks) operations.push({ op: "delete_node", node_id: id });
 		if (this.#pending.length > 0)
 			operations.push({ op: "insert_markdown", markdown: this.pendingText() });
 		return operations;

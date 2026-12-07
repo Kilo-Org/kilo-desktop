@@ -9,6 +9,7 @@ import {
 	type WorkbookSectionRef,
 	type WorkbookTemplate,
 } from "../contracts";
+import { readPageNodes } from "./page-nodes";
 import type { PagesToolCaller } from "./pages-tools";
 
 type Types = (type: string) => SectionTypeDefinition | undefined;
@@ -102,7 +103,8 @@ export async function createWorkbookContent(
 	}
 	const nonce = content.nonce ?? (() => globalThis.crypto.randomUUID().replaceAll("-", ""));
 
-	const project = (await pages.call("create_project", {
+	const project = (await pages.call("manage_project", {
+		action: "create",
 		title: name,
 		description: content.description,
 		nonce: nonce(),
@@ -138,21 +140,14 @@ async function writeHome(
 	markdown: string,
 	nonce: () => string,
 ): Promise<void> {
-	const document = (await pages.call("read_page", {
-		project_id: projectId,
-		comments: "none",
-	})) as { revision?: string; blocks?: { node_id: string }[] };
-	const [first, ...rest] = document?.blocks ?? [];
-	if (!document?.revision || !first) {
-		throw new KernelError("UNAVAILABLE", "Pages didn't return the new Project's document.");
-	}
+	const document = await readPageNodes(pages, { project_id: projectId });
 	await pages.call("edit_page", {
 		project_id: projectId,
 		revision: document.revision,
 		nonce: nonce(),
 		operations: [
-			{ op: "replace_block_markdown", node_id: first.node_id, markdown },
-			...rest.map((block) => ({ op: "delete_block", node_id: block.node_id })),
+			{ op: "insert_markdown", after_node_id: null, markdown },
+			...document.blocks.map((node) => ({ op: "delete_node", node_id: node.node_id })),
 		],
 	});
 }

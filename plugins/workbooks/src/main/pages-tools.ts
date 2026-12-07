@@ -20,7 +20,13 @@ export function toolResultPayload(tool: string, result: unknown): unknown {
 	const typed = (result ?? {}) as McpToolResult;
 	const text = typed.content?.find((part) => part.type === "text")?.text;
 	if (typed.isError) {
-		throw new KernelError("UNAVAILABLE", `Pages ${tool} failed: ${errorText(text)}`);
+		const { message, code } = errorOf(text);
+		// A stale revision is the one refusal a caller recovers from: read again, then write.
+		throw new KernelError(
+			code === "stale_revision" ? "CONFLICT" : "UNAVAILABLE",
+			`Pages ${tool} failed: ${message}`,
+			code ? { detail: code } : undefined,
+		);
 	}
 	if (typed.structuredContent !== undefined) return typed.structuredContent;
 	if (text === undefined) return undefined;
@@ -31,12 +37,15 @@ export function toolResultPayload(tool: string, result: unknown): unknown {
 	}
 }
 
-function errorText(text: string | undefined): string {
-	if (!text) return "no details";
+function errorOf(text: string | undefined): { message: string; code?: string } {
+	if (!text) return { message: "no details" };
 	try {
-		const parsed = JSON.parse(text) as { error?: unknown };
-		return typeof parsed.error === "string" ? parsed.error : text;
+		const parsed = JSON.parse(text) as { error?: unknown; code?: unknown };
+		return {
+			message: typeof parsed.error === "string" ? parsed.error : text,
+			...(typeof parsed.code === "string" ? { code: parsed.code } : {}),
+		};
 	} catch {
-		return text;
+		return { message: text };
 	}
 }

@@ -1,4 +1,4 @@
-/** A Pages block, as `read_page` returns it. */
+/** A run of a page's markdown that edits address by `node_id`: one top-level Pages node. */
 export interface Block {
 	readonly node_id: string;
 	readonly markdown?: string;
@@ -25,9 +25,8 @@ export interface SectionScope {
 const HEADING = /^(#{1,6}) +(.*?)\s*$/;
 
 /**
- * Where a section is on its page. Pages may keep a heading, its text and its
- * list in one block or split them across several, so a section is found by
- * line across blocks, never by block. Without a heading the section is the
+ * Where a section is on its page. A heading, its text and its list are
+ * separate nodes, so a section is found by line across them, never by node. Without a heading the section is the
  * whole page.
  */
 export function sectionScope(blocks: readonly Block[], heading?: string): SectionScope {

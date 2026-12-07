@@ -1,6 +1,7 @@
 import type { PagesToolCaller } from "../main/pages-tools";
 
-interface FakeBlock {
+/** A top-level Pages node: a heading, a paragraph, a whole list… */
+interface FakeNode {
 	node_id: string;
 	markdown: string;
 }
@@ -9,7 +10,7 @@ interface FakePage {
 	id: string;
 	title: string;
 	projectId: string;
-	blocks: FakeBlock[];
+	nodes: FakeNode[];
 	revision: number;
 }
 
@@ -18,8 +19,10 @@ type Args = Readonly<Record<string, unknown>>;
 /**
  * An in-memory stand-in for the Pages MCP tools kilo.workbooks calls, with the
  * same argument and result shapes (a Project's document is a page whose id is
- * its `document_id`). Each block holds markdown; `replace_match` and `set_node`
- * act on that markdown, which is enough to check what the workbook writes.
+ * its `document_id`). A page is a list of top-level nodes, as Pages keeps it:
+ * markdown is split into nodes at blank lines (a list stays one node), node ids
+ * come only from the outline and `node_ids` reads, and edits address nodes.
+ * Retired tools and operations answer as Pages does, with `tool_renamed`.
  */
 export class FakePages implements PagesToolCaller {
 	readonly calls: { tool: string; args: Args }[] = [];
@@ -37,8 +40,12 @@ export class FakePages implements PagesToolCaller {
 		this.calls.push({ tool, args });
 		if (this.failOn === tool) throw new Error(`${tool} failed`);
 		switch (tool) {
-			case "create_project":
+			case "manage_project":
+				if (args.action !== "create")
+					throw new Error(`FakePages doesn't know ${String(args.action)}`);
 				return this.#createProject(args);
+			case "create_project":
+				throw new Error("tool_renamed: create_project was renamed manage_project");
 			case "create_page":
 				return this.#createPage(args);
 			case "read_page":
@@ -72,10 +79,10 @@ export class FakePages implements PagesToolCaller {
 		}
 	}
 
-	/** A page's markdown, blocks joined. */
+	/** A page's markdown, nodes joined. */
 	markdown(pageId: string): string {
 		return this.#page(pageId)
-			.blocks.map((block) => block.markdown)
+			.nodes.map((node) => node.markdown)
 			.join("\n\n");
 	}
 
@@ -118,10 +125,7 @@ export class FakePages implements PagesToolCaller {
 			id: documentId,
 			title: String(args.title),
 			projectId,
-			blocks: [
-				{ node_id: this.#id("n"), markdown: `${description}\n\n## Guidance\n\nSeeded.` },
-				{ node_id: this.#id("n"), markdown: "Second seeded block." },
-			],
+			nodes: this.#nodes(`${description}\n\n## Guidance\n\nSeeded.`),
 			revision: 1,
 		});
 		return {
@@ -137,15 +141,19 @@ export class FakePages implements PagesToolCaller {
 			id,
 			title: String(args.title),
 			projectId: String(args.project_id),
-			blocks: this.#blocks(String(args.markdown ?? "")),
+			nodes: this.#nodes(String(args.markdown ?? "")),
 			revision: 1,
 		});
 		return { page_id: id, url: `https://pages.test/p/${id}` };
 	}
 
-	/** One block for the whole of the markdown, as Pages keeps a page created or inserted in one go. */
-	#blocks(markdown: string): FakeBlock[] {
-		return markdown.trim() ? [{ node_id: this.#id("n"), markdown }] : [];
+	/** Markdown as top-level nodes: split at blank lines, so a list's lines stay one node. */
+	#nodes(markdown: string): FakeNode[] {
+		return markdown
+			.split(/\n\s*\n/)
+			.map((part) => part.replace(/^\n+|\s+$/g, ""))
+			.filter((part) => part.trim())
+			.map((part) => ({ node_id: this.#id("n"), markdown: part }));
 	}
 
 	#target(args: Args): FakePage {
@@ -171,11 +179,33 @@ export class FakePages implements PagesToolCaller {
 
 	#readPage(args: Args) {
 		const page = this.#target(args);
+		const base = { page_id: page.id, title: page.title, revision: `r${page.revision}` };
+		if (args.node_ids) {
+			const wanted = args.node_ids as string[];
+			return {
+				...base,
+				blocks: [],
+				nodes: page.nodes
+					.filter((node) => wanted.includes(node.node_id))
+					.map((node) => ({ ...node })),
+			};
+		}
+		if (args.outline_offset && args.revision !== base.revision) {
+			throw new Error("read_revision_changed");
+		}
+		const offset = Number(args.outline_offset ?? 0);
+		const limit = Number(args.outline_limit ?? 100);
+		const entries = page.nodes.slice(offset, offset + limit).map((node) => ({
+			node_id: node.node_id,
+			type: node.markdown.startsWith("#") ? "heading" : "paragraph",
+			markdown_bytes: node.markdown.length,
+		}));
+		const next = offset + limit < page.nodes.length ? offset + limit : null;
+		const markdown = this.markdown(page.id);
 		return {
-			page_id: page.id,
-			title: page.title,
-			revision: `r${page.revision}`,
-			blocks: page.blocks.map((block) => ({ ...block })),
+			...base,
+			blocks: args.include_content === false || !markdown ? [] : [{ position: "a0", markdown }],
+			outline: { entries, total: page.nodes.length, offset, next_offset: next },
 		};
 	}
 
@@ -193,28 +223,44 @@ export class FakePages implements PagesToolCaller {
 	}
 
 	#apply(page: FakePage, operation: Record<string, unknown>) {
-		const block = () => {
-			const found = page.blocks.find((candidate) => candidate.node_id === operation.node_id);
-			if (!found) throw new Error(`no block ${String(operation.node_id)}`);
-			return found;
+		const indexOf = (id: unknown) => {
+			const index = page.nodes.findIndex((candidate) => candidate.node_id === id);
+			if (index === -1) throw new Error(`node_not_found: ${String(id)}`);
+			return index;
+		};
+		const run = () => {
+			const from = indexOf(operation.node_id);
+			const to =
+				operation.through_node_id === undefined ? from : indexOf(operation.through_node_id);
+			if (to < from) throw new Error("invalid_delete");
+			return { from, count: to - from + 1 };
 		};
 		switch (operation.op) {
-			case "replace_block_markdown":
-				block().markdown = String(operation.markdown);
+			case "replace_nodes": {
+				const markdown = String(operation.markdown ?? "");
+				if (!markdown.trim()) throw new Error("invalid_replace");
+				const { from, count } = run();
+				page.nodes.splice(from, count, ...this.#nodes(markdown));
 				return;
-			case "delete_block":
-				page.blocks = page.blocks.filter((candidate) => candidate.node_id !== operation.node_id);
+			}
+			case "delete_node": {
+				const { from, count } = run();
+				page.nodes.splice(from, count);
 				return;
+			}
 			case "insert_markdown": {
-				const added = this.#blocks(String(operation.markdown));
-				const after = page.blocks.findIndex(
-					(candidate) => candidate.node_id === operation.after_node_id,
-				);
-				page.blocks.splice(after === -1 ? page.blocks.length : after + 1, 0, ...added);
+				const added = this.#nodes(String(operation.markdown));
+				const at =
+					operation.after_node_id === undefined
+						? page.nodes.length
+						: operation.after_node_id === null
+							? 0
+							: indexOf(operation.after_node_id) + 1;
+				page.nodes.splice(at, 0, ...added);
 				return;
 			}
 			case "replace_match": {
-				const target = block();
+				const target = page.nodes[indexOf(operation.node_id)]!;
 				const match = String(operation.match_text);
 				if (target.markdown.split(match).length !== 2) throw new Error("invalid_edit_selector");
 				const replacement = String(operation.replacement ?? operation.replacement_markdown);
@@ -222,7 +268,7 @@ export class FakePages implements PagesToolCaller {
 				return;
 			}
 			case "set_node": {
-				const target = block();
+				const target = page.nodes[indexOf(operation.node_id)]!;
 				const match = String(operation.match_text);
 				const attrs = operation.attrs as { checked?: boolean };
 				target.markdown = target.markdown
@@ -236,7 +282,7 @@ export class FakePages implements PagesToolCaller {
 				return;
 			}
 			default:
-				throw new Error(`FakePages doesn't know op ${String(operation.op)}`);
+				throw new Error(`invalid_edit_selector: unknown operation ${String(operation.op)}`);
 		}
 	}
 }

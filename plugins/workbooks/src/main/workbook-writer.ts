@@ -10,19 +10,15 @@ import {
 	type Workbook,
 	type WorkbookSectionRef,
 } from "../contracts";
+import { readPageNodes, type PageNodes } from "./page-nodes";
 import type { PagesToolCaller } from "./pages-tools";
-import { sectionScope, type Block } from "./section-scope";
+import { sectionScope } from "./section-scope";
 import { LineEdits, replaceBodyEdits, sectionEdits } from "./section-edits";
 
 export { replaceBodyEdits } from "./section-edits";
 
 /** Where to read or write: a page (the Brief without one), and a section's heading on it. */
 type Target = Pick<WorkbookSectionRef, "pageId" | "heading">;
-
-interface ReadPage {
-	readonly revision: string;
-	readonly blocks: readonly Block[];
-}
 
 /**
  * Writes a workbook's sections through their section types
@@ -211,13 +207,8 @@ export class WorkbookWriter {
 		return target.pageId ? { page_id: target.pageId } : { project_id: this.workbook.projectId };
 	}
 
-	async #read(target: Target): Promise<ReadPage> {
-		const page = (await this.pages.call("read_page", {
-			...this.#target(target),
-			comments: "none",
-		})) as Partial<ReadPage> | undefined;
-		if (!page?.revision) throw new KernelError("UNAVAILABLE", "Pages didn't return the page.");
-		return { revision: page.revision, blocks: page.blocks ?? [] };
+	async #read(target: Target): Promise<PageNodes> {
+		return readPageNodes(this.pages, this.#target(target));
 	}
 
 	async #edit(target: Target, revision: string, operations: unknown[]): Promise<void> {
@@ -234,7 +225,10 @@ export class WorkbookWriter {
 		try {
 			return await write();
 		} catch (error) {
-			if (!String(error).includes("stale_revision")) throw error;
+			const stale =
+				(error instanceof KernelError && error.code === "CONFLICT") ||
+				String(error).includes("stale_revision");
+			if (!stale) throw error;
 			return write();
 		}
 	}

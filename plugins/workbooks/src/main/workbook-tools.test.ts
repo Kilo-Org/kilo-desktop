@@ -132,7 +132,11 @@ describe("workbook tools", () => {
 			"  - [ ] Confirm the Plan (you)\n- [ ] **2. Ship it**: release\n  - [ ] Write notes\n  - [ ] Approve the release (you)",
 		);
 		const plan = workbook.sections.find((entry) => entry.id === "plan")!;
-		expect(pages.pages.get(plan.pageId!)!.blocks).toHaveLength(1);
+		// The new step joins the plan's list rather than starting a second one.
+		const lists = pages.pages
+			.get(plan.pageId!)!
+			.nodes.filter((node) => node.markdown.startsWith("- "));
+		expect(lists).toHaveLength(1);
 
 		await call("add_task", { step: "1", text: "**brief.md**: say who it's for" });
 		expect(section("plan")).toContain(
@@ -612,7 +616,7 @@ describe("withStatus and replaceBodyEdits", () => {
 		);
 	});
 
-	it("replace a section's body, keeping its note, however Pages splits the blocks", () => {
+	it("replace a section's body, keeping its note, node by node", () => {
 		const body = "- new";
 		expect(
 			replaceBodyEdits(
@@ -627,9 +631,9 @@ describe("withStatus and replaceBodyEdits", () => {
 				body,
 			),
 		).toEqual([
-			{ op: "delete_block", node_id: "b" },
-			{ op: "delete_block", node_id: "c" },
-			{ op: "replace_block_markdown", node_id: "a", markdown: "_note_\n\n- new" },
+			{ op: "delete_node", node_id: "b" },
+			{ op: "delete_node", node_id: "c" },
+			{ op: "replace_nodes", node_id: "a", markdown: "_note_\n\n- new" },
 		]);
 		expect(
 			replaceBodyEdits(
@@ -644,7 +648,7 @@ describe("withStatus and replaceBodyEdits", () => {
 			),
 		).toEqual([
 			{
-				op: "replace_block_markdown",
+				op: "replace_nodes",
 				node_id: "b",
 				markdown: "## Where we left off\n\n*note*\n\n- new\n\n## Goal\n\nG",
 			},

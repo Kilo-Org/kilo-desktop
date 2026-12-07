@@ -233,9 +233,9 @@ describe("Kilo account panel", () => {
 			account: { ...SIGNED_OUT, legacyAccount: true },
 		});
 
-		await expect.element(page.getByTestId("kilo-account-reconnect")).toBeInTheDocument();
-		await expect.element(page.getByTestId("kilo-account-login")).not.toBeInTheDocument();
-		await page.getByTestId("kilo-account-reconnect").click();
+		await expect.element(page.getByTestId("account-kilo-reconnect")).toBeInTheDocument();
+		await expect.element(page.getByTestId("account-kilo-sign-in")).not.toBeInTheDocument();
+		await page.getByTestId("account-kilo-reconnect").click();
 		await vi.waitFor(() => expect(methods.reconnect).toHaveBeenCalled());
 	});
 
@@ -244,7 +244,7 @@ describe("Kilo account panel", () => {
 			account: { ...SIGNED_OUT, signInExpired: true },
 		});
 
-		await page.getByTestId("kilo-account-sign-out").click();
+		await page.getByTestId("account-kilo-sign-out").click();
 		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
 	});
 

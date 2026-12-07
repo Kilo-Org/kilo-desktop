@@ -22,7 +22,7 @@ export { EnvironmentsPage } from "./EnvironmentsPage";
  * navigation.
  */
 export const environmentsWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		sdk.extensions.implement(SettingsSection, ENVIRONMENTS_SETTINGS_SECTION, {
 			component: EnvironmentsPage,
 			icon: EnvironmentsNavIcon,

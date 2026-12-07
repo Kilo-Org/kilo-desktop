@@ -91,6 +91,26 @@ describe("the Files pane kind", () => {
 		});
 	});
 
+	it("scopes its open-files rename subscription to the files pane-kind contribution", async () => {
+		const host = await bootFilesHost({ documents: documents() });
+		const subscriptions = host.renderer.domainObjects.subscriptions();
+
+		expect(subscriptions.filter((sub) => sub.subscriber.kind === "plugin")).toEqual([]);
+		expect(subscriptions.filter((sub) => sub.domainId === "kilo.files/open-files")).toEqual([
+			{
+				domainId: "kilo.files/open-files",
+				subscriber: {
+					kind: "contribution",
+					id: FILES_PANE_KIND,
+					pointId: PaneKind.id,
+					pluginId: "kilo.files",
+				},
+				state: false,
+				events: ["moved"],
+			},
+		]);
+	});
+
 	it("shows a file kilo.work-sessions opened as an object, from its absolute path", async () => {
 		const read = vi.fn(documents().read!);
 		const host = await bootFilesHost({
@@ -158,6 +178,19 @@ describe("the Files pane kind", () => {
 		await host.setPane(filesPane("p1", { ...metadata, line: "100", revealRequest: "two" }));
 
 		await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2), { timeout: 5_000 });
+	});
+});
+
+describe("a Files pane's path (the tab menu's Copy path)", () => {
+	it("is the opened file's, else origin's folder and relative path; none for an explorer", async () => {
+		const host = await bootFilesHost({ documents: documents() });
+		const path = filesPaneKind(host).path!;
+
+		expect(path(openedFilePane("o", "/work/app/src/App.tsx"))).toBe("/work/app/src/App.tsx");
+		expect(
+			path(filesPane("f", { workspaceDirectory: "C:\\work\\app", relativePath: "src/App.tsx" })),
+		).toBe("C:\\work\\app\\src\\App.tsx");
+		expect(path(filesPane("e", { workspaceDirectory: "/work/app" }))).toBeUndefined();
 	});
 });
 

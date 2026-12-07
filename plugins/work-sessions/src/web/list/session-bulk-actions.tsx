@@ -48,6 +48,8 @@ async function runEach<T, R>(items: readonly T[], act: (item: T) => Promise<R>) 
 	const failed: unknown[] = [];
 	for (const item of items) {
 		try {
+			// In turn: a delete drops a shared worktree only once no other session holds it, which concurrent deletes would race.
+			// react-doctor-disable-next-line react-doctor/async-await-in-loop
 			results.push(await act(item));
 		} catch (error) {
 			failed.push(error);
@@ -181,20 +183,25 @@ export const SessionBulkDeleteDialog: FC<{
 		new Set(shown.map((session) => session.id)),
 	);
 	const remove = (removeCopy: boolean) => {
+		const keepCopy = !removeCopy && worktrees.length > 0;
 		onClose();
-		void runEach(shown, (session) => sessions!.methods.remove({ id: session.id, removeCopy })).then(
-			({ results, failed }) => {
-				reportBatch(["Deleted", "delete"], results.length, failed);
-				const copyError = results.find((result) => result.copyError)?.copyError;
-				if (copyError !== undefined) {
-					notify({
-						level: "warning",
-						title: "Some worktrees were left in place",
-						description: copyError,
-					});
-				}
-			},
-		);
+		void runEach(shown, (session) =>
+			sessions!.methods.remove({
+				id: session.id,
+				removeCopy,
+				...(keepCopy ? { keepCopy: true } : {}),
+			}),
+		).then(({ results, failed }) => {
+			reportBatch(["Deleted", "delete"], results.length, failed);
+			const copyError = results.find((result) => result.copyError)?.copyError;
+			if (copyError !== undefined) {
+				notify({
+					level: "warning",
+					title: "Some worktrees were left in place",
+					description: copyError,
+				});
+			}
+		});
 	};
 
 	return (

@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
-import { KernelError, type DomainObjectProvider, type PluginSdk } from "@kilo-desktop/kernel";
+import {
+	definePlugin,
+	KernelError,
+	type DomainObjectProvider,
+	type PluginSdk,
+} from "@kilo-desktop/kernel";
 import { Swarm } from "@kilo-desktop/plugin-core/contracts";
 import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 import { renderShell } from "@kilo-desktop/plugin-shell/testing";
@@ -32,13 +37,13 @@ async function showSettings(options: Options) {
 			{
 				manifest,
 				definitions: CHAT_DEFINITIONS,
-				web: { activate: (sdk: PluginSdk) => implementSwarmSettings(sdk) },
+				web: definePlugin({ register: (sdk: PluginSdk) => implementSwarmSettings(sdk) }),
 			},
 		],
 		{
 			core: (sdk) => {
 				sdk.context.set("termsAccepted", true);
-				swarm = sdk.domainObjects.provide(Swarm, {
+				swarm = sdk.domainObjects.provide(Swarm, () => ({
 					initialState: { boardEvents: true, team: true, enabled: options.enabled },
 					methods: {
 						board: () => {
@@ -57,7 +62,7 @@ async function showSettings(options: Options) {
 							swarm!.setState({ ...swarm!.state, enabled });
 						},
 					},
-				});
+				}));
 			},
 		},
 	);

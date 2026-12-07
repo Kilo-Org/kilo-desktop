@@ -24,7 +24,7 @@ function commandPlugin(
 ) {
 	return testPlugin(id, {
 		manifest: { contributes: { extensions: { "kernel/command": commands } }, ...manifest },
-		entry: { activate },
+		entry: { register: activate },
 	});
 }
 
@@ -277,6 +277,77 @@ describe("resolveKeybindings", () => {
 		expect(result.conflicts).toEqual([]);
 	});
 
+	it("gives a following command its choice at the position of the leader's pick", () => {
+		const commands = [
+			{
+				key: "c/send",
+				scoped: false,
+				metadata: {
+					keybinding: "Enter",
+					keybindingChoices: ["Enter", "Mod+Enter"],
+					handledLocally: true,
+				},
+			},
+			{
+				key: "c/new-line",
+				scoped: false,
+				metadata: {
+					keybinding: "Shift+Enter",
+					keybindingChoices: ["Shift+Enter", "Enter"],
+					keybindingFollows: "c/send",
+					handledLocally: true,
+				},
+			},
+		];
+		const resolve = (overrides: Record<string, string | null>) =>
+			resolveKeybindings({ commands, overrides, platform: "mac" }).byCommand;
+
+		expect(resolve({})).toEqual({ "c/send": ["Enter"], "c/new-line": ["Shift+Enter"] });
+		expect(resolve({ "c/send": "Meta+Enter" })).toEqual({
+			"c/send": ["Meta+Enter"],
+			"c/new-line": ["Enter"],
+		});
+	});
+
+	it("keeps leader and follower positions when a choice doesn't resolve on this platform", () => {
+		const result = resolveKeybindings({
+			commands: [
+				{
+					key: "c/send",
+					scoped: false,
+					metadata: {
+						keybinding: "Enter",
+						keybindingChoices: [{ mac: "Ctrl+Enter" }, "Enter", "Mod+Enter"],
+						handledLocally: true,
+					},
+				},
+				{
+					key: "c/new-line",
+					scoped: false,
+					metadata: {
+						keybinding: "Shift+Enter",
+						keybindingChoices: ["Alt+Enter", "Shift+Enter", "Enter"],
+						keybindingFollows: "c/send",
+						handledLocally: true,
+					},
+				},
+			],
+			overrides: { "c/send": "Ctrl+Enter" },
+			platform: "linux",
+		});
+
+		expect(result.byCommand["c/new-line"]).toEqual(["Enter"]);
+	});
+
+	it("refuses key choices on a command whose owner doesn't handle the key", () => {
+		const parse = (metadata: Record<string, unknown>) =>
+			KernelCommand.metadata.safeParse({ title: "Send", keybinding: "Enter", ...metadata }).success;
+
+		expect(parse({ keybindingChoices: ["Enter", "Mod+Enter"] })).toBe(false);
+		expect(parse({ handledLocally: true, keybindingFollows: "c/send" })).toBe(false);
+		expect(parse({ handledLocally: true, keybindingChoices: ["Enter", "Mod+Enter"] })).toBe(true);
+	});
+
 	it("binds conditional commands alongside the owner without contesting the chord", () => {
 		const result = resolveKeybindings({
 			commands: [command("a/clear", "Mod+K", true), command("b/search", "Mod+K")],
@@ -300,10 +371,12 @@ describe("keyboard dispatch", () => {
 			manifest: { contextKeys: [{ id: "focused", scope: "window" }] },
 			renderer: (sdk) => sdk.extensions.implement(KernelCommand, "clear", handler),
 		});
-		expect(renderer.keyboard.chords()).toEqual(["Meta+KeyK"]);
+		expect(renderer.keyboard.bindings()).toEqual([]);
 		await expect(renderer.keyboard.dispatch("Meta+KeyK")).resolves.toBe(false);
 
 		renderer.sdkFor("acme.cmd").context.set("focused", true);
+
+		expect(renderer.keyboard.bindings()).toEqual([{ chord: "Meta+KeyK", repeatable: false }]);
 
 		await expect(renderer.keyboard.dispatch("Meta+KeyK")).resolves.toBe(true);
 		await expect(renderer.keyboard.dispatch("Meta+KeyJ")).resolves.toBe(false);
@@ -322,7 +395,7 @@ describe("keyboard dispatch", () => {
 			.methods.setOverride({ command: "acme.cmd/save", chord: "Alt+KeyS" });
 		await main.flush();
 
-		expect(renderer.keyboard.chords()).toEqual(["Alt+KeyS"]);
+		expect(renderer.keyboard.bindings()).toEqual([{ chord: "Alt+KeyS", repeatable: false }]);
 	});
 });
 
@@ -391,10 +464,11 @@ describe("keyboard recording", () => {
 
 		renderer.keyboard.setRecording(true);
 
-		expect(renderer.keyboard.chords()).toEqual([]);
+		expect(renderer.keyboard.bindings()).toEqual([]);
+		expect(renderer.keyboard.isRecording()).toBe(true);
 		await expect(renderer.keyboard.dispatch("Meta+KeyS")).resolves.toBe(false);
 		expect(changes).toHaveBeenCalled();
 		renderer.keyboard.setRecording(false);
-		expect(renderer.keyboard.chords()).toEqual(["Meta+KeyS"]);
+		expect(renderer.keyboard.bindings()).toEqual([{ chord: "Meta+KeyS", repeatable: false }]);
 	});
 });

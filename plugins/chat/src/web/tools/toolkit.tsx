@@ -1,4 +1,8 @@
-import type { ToolCallMessagePartComponent, Toolkit } from "@assistant-ui/react";
+import type {
+	ToolCallMessagePartComponent,
+	ToolCallMessagePartProps,
+	Toolkit,
+} from "@assistant-ui/react";
 import { memo, type ComponentType, type FC } from "react";
 
 import type { Contribution } from "@kilo-desktop/kernel";
@@ -11,6 +15,7 @@ import {
 	type ToolCategory,
 	type ToolRendererImplementation,
 } from "../../contracts";
+import { useResolvedToolCallStatus } from "../interactions/PendingInteractionsContext";
 import { setHostableMcpApps, type HostableMcpApp } from "../mcp-apps/mcp-app-registry";
 import { toToolCallProps, type ToolCallProps } from "./tool-call";
 import { setContributedToolCategories } from "./tool-categories";
@@ -51,9 +56,22 @@ function rendererChain(
 	return memo(Rendered);
 }
 
+function ResolvedToolRenderer({
+	Chain,
+	part,
+}: {
+	Chain: ComponentType<ToolCallProps>;
+	part: ToolCallMessagePartProps;
+}) {
+	const status = useResolvedToolCallStatus(part.status, part.toolCallId);
+	return <Chain {...toToolCallProps(part, status)} />;
+}
+
 /** A chain as the transcript's tool-call part renders it, handed kilo.chat's tool-call shape. */
 function partRenderer(Chain: ComponentType<ToolCallProps>): ToolCallMessagePartComponent {
-	const Part: ToolCallMessagePartComponent = (part) => <Chain {...toToolCallProps(part)} />;
+	const Part: ToolCallMessagePartComponent = (part) => (
+		<ResolvedToolRenderer Chain={Chain} part={part} />
+	);
 	Part.displayName = Chain.displayName ?? "ToolRenderer";
 	return memo(Part);
 }

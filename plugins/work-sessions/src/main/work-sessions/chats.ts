@@ -1,4 +1,8 @@
-import type { DomainObjectHandle, PluginSdk } from "@kilo-desktop/kernel";
+import type { DomainObjectAccess, DomainObjectHandle, PluginSdk } from "@kilo-desktop/kernel";
+
+type ChatsFollowerSdk = Pick<PluginSdk, "extensions" | "logger" | "onDispose"> & {
+	readonly domainObjects: DomainObjectAccess;
+};
 import { Chats, type ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 
 import { DEFAULT_WORK_SESSION_TITLE, Workspaces, type WorkSession } from "../../contracts/model";
@@ -42,7 +46,7 @@ export interface ChatFollower {
  * back. Without kilo.core there are no chats and nothing changes.
  */
 export function followChats(
-	sdk: PluginSdk,
+	sdk: ChatsFollowerSdk,
 	registry: WorkSessionRegistry,
 	options: { readonly createId: () => string; readonly after: Promise<unknown> },
 ): ChatFollower {
@@ -144,6 +148,8 @@ export function followChats(
 		void (async () => {
 			let linked = 0;
 			for (const link of copyChatLinks(all)) {
+				// Links write the repository's shared Agent Manager state; one at a time avoids racing writes.
+				// react-doctor-disable-next-line react-doctor/async-await-in-loop
 				if (await linkAgentManager(sdk, link)) linked += 1;
 			}
 			if (linked > 0) {

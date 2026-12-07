@@ -1,33 +1,39 @@
 import { RotateCcwIcon, XIcon } from "lucide-react";
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type ComponentProps, type KeyboardEvent } from "react";
 
 import {
 	chordFromKeyboardEvent,
+	defaultChords,
 	formatChord,
 	hasCommandModifier,
 	reservedChordAction,
 	serializeChord,
+	type KeybindingCommand,
 	type KeyboardPlatform,
 } from "@kilo-desktop/kernel";
 import { useKernel } from "@kilo-desktop/kernel/web";
 import { Button } from "@kilo-desktop/ui/components/button";
+import { FieldContent, FieldLegend, FieldSet } from "@kilo-desktop/ui/components/field";
 import {
-	FieldContent,
-	FieldDescription,
-	FieldLegend,
-	FieldSet,
-} from "@kilo-desktop/ui/components/field";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
+	DropdownMenuTrigger,
+} from "@kilo-desktop/ui/components/dropdown-menu";
+import {
+	SettingsPageHeader,
+	useSettingsTarget,
+} from "@kilo-desktop/ui/components/settings-page-header";
+import { SHORTCUT_CHIP, ShortcutLabels } from "@kilo-desktop/ui/components/shortcut-chip";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { groupShortcutCommands } from "../shared/shortcuts/shortcut-groups";
-import {
-	chordLabels,
-	keysLabel,
-	SHORTCUT_CHIP,
-	ShortcutLabels,
-} from "../shared/shortcuts/ShortcutKeys";
+import { shortcutSettingKey } from "./shortcut-settings";
+import { ShortcutsPanels } from "./ShortcutsPanels";
+import { useClaimedCommands } from "../shared/shortcuts/shortcuts-panels";
+import { chordLabels, keysLabel } from "../shared/shortcuts/ShortcutKeys";
 import { useShortcuts } from "../shared/shortcuts/use-shortcuts";
 
 /**
@@ -134,9 +140,74 @@ function ShortcutField({
 	);
 }
 
+/** Canonical chords of a keybinding spec on this platform. */
+function chordsOf(
+	key: string,
+	keybinding: KeybindingCommand["metadata"]["keybinding"],
+	platform: KeyboardPlatform,
+): string[] {
+	return defaultChords({ key, scoped: false, metadata: { keybinding } }, platform);
+}
+
+/**
+ * A locally handled shortcut its owner lets the user change, but only among
+ * the keys it supports (Enter or ⌘ Enter to send), so it is a pick, not a recorder.
+ */
+function ShortcutChoice({
+	commandKey,
+	label,
+	choices,
+	value,
+	platform,
+	onChange,
+}: {
+	readonly commandKey: string;
+	readonly label: string;
+	readonly choices: readonly string[];
+	readonly value: string | undefined;
+	readonly platform: KeyboardPlatform;
+	readonly onChange: (chord: string) => void;
+}) {
+	const labels = chordLabels(choices, platform);
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				aria-label={`Change shortcut for ${label}`}
+				data-qa-id={`shortcut-choice-${commandKey}`}
+				className={cn(
+					SHORTCUT_CHIP,
+					"focus-visible:ring-ring/50 transition-colors outline-none hover:bg-(color:--state-selected-strong) focus-visible:ring-3 data-popup-open:bg-(color:--state-selected-strong)",
+				)}
+			>
+				<ShortcutLabels labels={chordLabels(value ? [value] : [], platform)} />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end">
+				<DropdownMenuRadioGroup
+					value={value ?? null}
+					onValueChange={(chord) => {
+						if (typeof chord === "string") onChange(chord);
+					}}
+				>
+					{choices.map((chord, index) => (
+						<DropdownMenuRadioItem key={chord} value={chord} closeOnClick>
+							{labels[index]}
+						</DropdownMenuRadioItem>
+					))}
+				</DropdownMenuRadioGroup>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
+function ShortcutListItem({
+	setting,
+	...props
+}: ComponentProps<"li"> & { readonly setting: string }) {
+	return <li {...props} {...useSettingsTarget(setting)} />;
+}
+
 /** Settings → Shortcuts: every command with a shortcut, grouped, each one changeable. */
 export function ShortcutsSettings() {
-	const kernel = useKernel();
 	const { commands, overrides, resolution, keybindings, platform } = useShortcuts();
 	const titles = new Map<string, string>(
 		commands.map((command) => [command.key, command.metadata.title]),
@@ -146,7 +217,8 @@ export function ShortcutsSettings() {
 		const [winner, ...losers] = contenders;
 		for (const loser of losers) takenBy.set(loser, titles.get(winner!) ?? winner!);
 	}
-	const groups = groupShortcutCommands(commands);
+	const claimed = useClaimedCommands();
+	const groups = groupShortcutCommands(commands.filter((command) => !claimed.has(command.key)));
 	const hasOverrides = Object.keys(overrides).length > 0;
 
 	return (
@@ -165,117 +237,120 @@ export function ShortcutsSettings() {
 					</Button>
 				}
 			/>
-			<FieldSet className="min-w-0" aria-labelledby="all-shortcuts-heading">
-				<FieldContent>
-					<FieldLegend id="all-shortcuts-heading" variant="label" className="mb-0">
-						All shortcuts
-					</FieldLegend>
-					<FieldDescription>
-						To change a shortcut, select it and press the new keys (Esc cancels). To turn one off,
-						hover it and select ×. Shortcuts you can’t change, like Enter to send, are in the{" "}
-						{/* Styled like FieldDescription's own links, which only targets <a>. */}
-						<button
-							type="button"
-							className="hover:text-primary-ink underline underline-offset-4"
-							data-qa-id="keyboard-shortcuts-show-all"
-							onClick={() => void kernel.commands.execute("kilo.shell/show-shortcuts")}
-						>
-							full list
-						</button>
-						.
-					</FieldDescription>
-				</FieldContent>
-				<div className="flex min-w-0 flex-col gap-6">
-					{groups.map((group) => (
-						<FieldSet
-							key={group.name}
-							aria-labelledby={`shortcut-group-${group.name}`}
-							className="min-w-0"
-						>
-							<FieldContent>
-								<FieldLegend id={`shortcut-group-${group.name}`} variant="label" className="mb-0">
-									{group.name}
-								</FieldLegend>
-							</FieldContent>
-							<ul className="border-border bg-card divide-border divide-y overflow-hidden rounded-lg border">
-								{group.commands.map((command) => {
-									const overridden = command.key in overrides;
-									const enabled = overrides[command.key] !== null;
-									const chords = resolution.byCommand[command.key] ?? [];
-									const conflict = takenBy.get(command.key);
-									const label = command.metadata.title;
-									return (
-										// The row sets border-0, so the li carries the list's divider.
-										<li key={command.key} data-qa-id={`shortcut-row-${command.key}`}>
-											<SummaryCard.Row>
-												<SummaryCard.Content>
-													<SummaryCard.Title
-														className={cn("truncate", !enabled && "text-muted-foreground")}
+			<ShortcutsPanels />
+			<div className="flex min-w-0 flex-col gap-6">
+				{groups.map((group) => (
+					<FieldSet
+						key={group.name}
+						aria-labelledby={`shortcut-group-${group.name}`}
+						className="min-w-0"
+					>
+						<FieldContent>
+							<FieldLegend id={`shortcut-group-${group.name}`} variant="label" className="mb-0">
+								{group.name}
+							</FieldLegend>
+						</FieldContent>
+						<ul className="border-border bg-card divide-border divide-y overflow-hidden rounded-lg border">
+							{group.commands.map((command) => {
+								const overridden = command.key in overrides;
+								const enabled = overrides[command.key] !== null;
+								const chords = resolution.byCommand[command.key] ?? [];
+								const conflict = takenBy.get(command.key);
+								const label = command.metadata.title;
+								return (
+									// The row sets border-0, so the li carries the list's divider.
+									<ShortcutListItem
+										key={command.key}
+										setting={shortcutSettingKey(command.key)}
+										data-qa-id={`shortcut-row-${command.key}`}
+									>
+										<SummaryCard.Row>
+											<SummaryCard.Content>
+												<SummaryCard.Title
+													className={cn("truncate", !enabled && "text-muted-foreground")}
+												>
+													{label}
+												</SummaryCard.Title>
+												{conflict && enabled ? (
+													<SummaryCard.Description
+														className="text-warning"
+														data-qa-id={`shortcut-conflict-${command.key}`}
 													>
-														{label}
-													</SummaryCard.Title>
-													{conflict && enabled ? (
-														<SummaryCard.Description
-															className="text-warning"
-															data-qa-id={`shortcut-conflict-${command.key}`}
-														>
-															Its shortcut is used by “{conflict}”.
-														</SummaryCard.Description>
-													) : null}
-												</SummaryCard.Content>
-												<SummaryCard.Actions className="gap-1">
-													{command.metadata.handledLocally ? (
-														<span
-															className={cn(SHORTCUT_CHIP, "px-2.5")}
-															data-qa-id={`shortcut-fixed-${command.key}`}
-														>
-															<ShortcutLabels labels={chordLabels(chords, platform)} />
-														</span>
-													) : (
-														<ShortcutField
-															commandKey={command.key}
-															label={label}
-															chords={enabled ? chords : []}
-															platform={platform}
-															onRecord={(chord) =>
-																void keybindings?.methods.setOverride({
-																	command: command.key,
-																	chord,
-																})
-															}
-															onTurnOff={() =>
-																void keybindings?.methods.setOverride({
-																	command: command.key,
-																	chord: null,
-																})
-															}
-														/>
-													)}
-													<span className="flex size-6 shrink-0 items-center justify-center">
-														{overridden ? (
-															<Button
-																variant="ghost"
-																size="icon-xs"
-																aria-label={`Reset ${label}`}
-																data-qa-id={`shortcut-reset-${command.key}`}
-																onClick={() =>
-																	void keybindings?.methods.reset({ command: command.key })
-																}
-															>
-																<RotateCcwIcon aria-hidden />
-															</Button>
-														) : null}
+														Its shortcut is used by “{conflict}”.
+													</SummaryCard.Description>
+												) : null}
+											</SummaryCard.Content>
+											<SummaryCard.Actions className="gap-1">
+												{/* Before the chip, so every chip lines up at the row's edge. */}
+												{overridden ? (
+													<Button
+														variant="ghost"
+														size="icon-xs"
+														aria-label={`Reset ${label}`}
+														data-qa-id={`shortcut-reset-${command.key}`}
+														onClick={() =>
+															void keybindings?.methods.reset({ command: command.key })
+														}
+													>
+														<RotateCcwIcon aria-hidden />
+													</Button>
+												) : null}
+												{command.metadata.handledLocally &&
+												command.metadata.keybindingChoices &&
+												!command.metadata.keybindingFollows ? (
+													<ShortcutChoice
+														commandKey={command.key}
+														label={label}
+														choices={chordsOf(
+															command.key,
+															command.metadata.keybindingChoices,
+															platform,
+														)}
+														value={chords[0]}
+														platform={platform}
+														onChange={(chord) =>
+															void (chord ===
+															chordsOf(command.key, command.metadata.keybinding, platform)[0]
+																? keybindings?.methods.reset({ command: command.key })
+																: keybindings?.methods.setOverride({ command: command.key, chord }))
+														}
+													/>
+												) : command.metadata.handledLocally ? (
+													<span
+														className={cn(SHORTCUT_CHIP, "px-2.5")}
+														data-qa-id={`shortcut-fixed-${command.key}`}
+													>
+														<ShortcutLabels labels={chordLabels(chords, platform)} />
 													</span>
-												</SummaryCard.Actions>
-											</SummaryCard.Row>
-										</li>
-									);
-								})}
-							</ul>
-						</FieldSet>
-					))}
-				</div>
-			</FieldSet>
+												) : (
+													<ShortcutField
+														commandKey={command.key}
+														label={label}
+														chords={enabled ? chords : []}
+														platform={platform}
+														onRecord={(chord) =>
+															void keybindings?.methods.setOverride({
+																command: command.key,
+																chord,
+															})
+														}
+														onTurnOff={() =>
+															void keybindings?.methods.setOverride({
+																command: command.key,
+																chord: null,
+															})
+														}
+													/>
+												)}
+											</SummaryCard.Actions>
+										</SummaryCard.Row>
+									</ShortcutListItem>
+								);
+							})}
+						</ul>
+					</FieldSet>
+				))}
+			</div>
 		</div>
 	);
 }

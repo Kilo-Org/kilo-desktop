@@ -17,11 +17,12 @@ import {
 	KernelOs,
 	type DomainObjectProvider,
 	type DomainObjectState,
+	type FlagValue,
 	type ObjectRef,
 	type PluginEntry,
 	type PluginRegistration,
 } from "@kilo-desktop/kernel";
-import { createTestKernelPair, testPlugin } from "@kilo-desktop/kernel/testing";
+import { createTestHost, createTestKernelPair, testPlugin } from "@kilo-desktop/kernel/testing";
 import { KernelProvider, RenderContribution } from "@kilo-desktop/kernel/web";
 import chatManifest from "@kilo-desktop/plugin-chat/plugin.json";
 import { CHAT_DEFINITIONS } from "@kilo-desktop/plugin-chat/contracts";
@@ -55,16 +56,26 @@ import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 import manifest from "../../plugin.json";
 import {
 	CHANGES_PANE_KIND,
+	Clone,
+	DEFAULT_WORKTREE_CLEANUP_STATE,
 	GIT_DEFINITIONS,
+	GithubRepositories,
 	PullRequests,
 	Repository,
+	WorktreeCleanup,
 	type PullRequestsState,
+	type WorktreeCleanupState,
 } from "../contracts";
 
 export type ThemeState = DomainObjectState<typeof Theme>;
 /** Fakes for some of kilo.git's repository methods, by name. */
 export type RepositoryFake = Partial<
 	Record<keyof (typeof Repository)["methods"], (input: never) => unknown>
+>;
+
+/** Fakes for kilo.git's GitHub repository list methods, by name. */
+export type GithubRepositoriesFake = Partial<
+	Record<keyof (typeof GithubRepositories)["methods"], (input: never) => unknown>
 >;
 
 export const ROOT = "/workspace/project";
@@ -99,7 +110,7 @@ export const LIGHT_THEME: ThemeState = {
 };
 
 /** An entry that does nothing, for plugins present only for their manifest's points. */
-export const EMPTY_ENTRY: PluginEntry = definePlugin({ activate: () => {} });
+export const EMPTY_ENTRY: PluginEntry = definePlugin({ register: () => {} });
 
 export function changesPane(metadata: Record<string, string> = {}): Pane {
 	return { id: "changes_1", kind: CHANGES_PANE_KIND, title: "Changes", metadata, ordinal: 1 };
@@ -156,7 +167,7 @@ export interface GitHostOptions {
 	readonly vcs?: boolean;
 	readonly activeWorkSessionId?: string | null;
 	/** What `WorkSessionsWindow.openPane` does; by default it opens the pane in the open work session. */
-	readonly openPane?: (input: { kind: string }) => void;
+	readonly openPane?: (input: { kind: string; placement?: "tab" | "group" | undefined }) => void;
 	readonly theme?: ThemeState;
 	/** kilo.git's pull requests in main; its methods are recorded. */
 	readonly pullRequests?: Partial<PullRequestsState>;
@@ -176,6 +187,18 @@ export interface GitHostOptions {
 	readonly chatWeb?: PluginEntry;
 	/** kilo.git's window entry; the real one by default. */
 	readonly gitWeb?: PluginEntry;
+	/** Sets `kernel/desktop` (the clone sources show only on desktop). */
+	readonly desktop?: boolean;
+	/** Host feature flag overrides for the test kernel. */
+	readonly flags?: Readonly<Record<string, FlagValue>>;
+	/** `Workspaces.newFolderLocation`'s answer. */
+	readonly newFolderLocation?: string | null;
+	/** Fakes for `kilo.git/github-repositories`, by method name; absent leaves it unprovided. */
+	readonly githubRepositories?: GithubRepositoriesFake;
+	/** `kilo.git/clone`'s `cloneWorkspace`, recorded as `cloneWorkspace`; absent leaves it unprovided. */
+	readonly cloneWorkspace?: (input: never) => unknown;
+	/** Initial state of `kilo.git/worktree-cleanup` in main. */
+	readonly worktreeCleanup?: Partial<WorktreeCleanupState>;
 }
 
 /**
@@ -196,8 +219,8 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 	const branchesSet: { id: string; branch: string }[] = [];
 
 	const workSessionsMain: PluginEntry = definePlugin({
-		activate(sdk) {
-			workspaces = sdk.domainObjects.provide(Workspaces, {
+		register(sdk) {
+			workspaces = sdk.domainObjects.provide(Workspaces, () => ({
 				initialState: {
 					workspaces: [workspace(options.folders ?? [{ path: ROOT, isPrimary: true }])],
 					activeId: "w1",
@@ -210,14 +233,18 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 					setActive: unused("setActive"),
 					authorize: () => ({ allowed: true }),
 					checkFolders: () => undefined,
+					newFolderLocation: () => ({ path: options.newFolderLocation ?? null }),
+					newFolderPath: unused("newFolderPath"),
+					rememberNewFolderLocation: unused("rememberNewFolderLocation"),
+					revealInFileManager: () => ({ revealed: true }),
 				},
-			});
-			files = sdk.domainObjects.provide(FileWatcher, {
+			}));
+			files = sdk.domainObjects.provide(FileWatcher, () => ({
 				initialState: { watched: [] },
 				methods: {},
-			});
+			}));
 			sdk.context.set("hasVcs", options.vcs ?? true);
-			workSessions = sdk.domainObjects.provide(WorkSessions, {
+			workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
 				initialState: { workSessions: options.workSessions ?? [workSession(WORK_SESSION_ID)] },
 				methods: {
 					create: unused("create"),
@@ -237,8 +264,8 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 					remove: unused("remove"),
 					isolationOptions: () => null,
 				},
-			});
-			const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, {
+			}));
+			const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, () => ({
 				initialState: { byWorkSession: {} },
 				methods: {
 					open: (input) => {
@@ -261,7 +288,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 					setLayout: () => undefined,
 					setArrangement: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 
@@ -271,18 +298,19 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 	const opens: string[] = [];
 	let pullRequests!: DomainObjectProvider<typeof PullRequests>;
 	let repository: DomainObjectProvider<typeof Repository> | undefined;
+	let githubRepositories: DomainObjectProvider<typeof GithubRepositories> | undefined;
 	const gitMain: PluginEntry = definePlugin({
-		activate(sdk) {
-			pullRequests = sdk.domainObjects.provide(PullRequests, {
+		register(sdk) {
+			pullRequests = sdk.domainObjects.provide(PullRequests, () => ({
 				initialState: { byDirectory: {}, githubStatus: null, ...options.pullRequests },
 				methods: {
 					setActive: (input) => void record("pullRequests.setActive", input),
 					refresh: (input) => void record("pullRequests.refresh", input),
 					recordCreated: (input) => void record("pullRequests.recordCreated", input),
 				},
-			});
+			}));
 			const fake = options.repository ?? {};
-			repository = sdk.domainObjects.provide(Repository, {
+			repository = sdk.domainObjects.provide(Repository, () => ({
 				initialState: {},
 				methods: new Proxy({} as Record<string, (input: unknown) => unknown>, {
 					get: (_target, key: string) => (input: unknown) => {
@@ -292,22 +320,74 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 						return method(input as never);
 					},
 				}) as never,
-			});
+			}));
+			const cloneFake = options.cloneWorkspace;
+			if (cloneFake) {
+				sdk.domainObjects.provide(Clone, () => ({
+					initialState: {},
+					methods: {
+						cloneWorkspace: (input) => {
+							record("cloneWorkspace", input);
+							return cloneFake(input as never) as never;
+						},
+					},
+				}));
+			}
+			const githubFake = options.githubRepositories;
+			if (githubFake) {
+				githubRepositories = sdk.domainObjects.provide(GithubRepositories, () => ({
+					initialState: {},
+					methods: {
+						list: (input) => {
+							record("github.list", input);
+							return (githubFake.list ?? unused("list"))(input as never) as never;
+						},
+						resolve: (input) => {
+							record("github.resolve", input);
+							return (githubFake.resolve ?? unused("resolve"))(input as never) as never;
+						},
+					},
+				}));
+			}
+			const worktreeCleanup = sdk.domainObjects.provide(WorktreeCleanup, () => ({
+				initialState: { ...DEFAULT_WORKTREE_CLEANUP_STATE, ...options.worktreeCleanup },
+				methods: {
+					update: (patch) => {
+						record("worktreeCleanup.update", patch);
+						const next: WorktreeCleanupState = {
+							deleteMerged: patch.deleteMerged ?? worktreeCleanup.state.deleteMerged,
+							deleteInactive: patch.deleteInactive ?? worktreeCleanup.state.deleteInactive,
+							inactiveDays: patch.inactiveDays ?? worktreeCleanup.state.inactiveDays,
+							deleteArchived: patch.deleteArchived ?? worktreeCleanup.state.deleteArchived,
+							archivedDays: patch.archivedDays ?? worktreeCleanup.state.archivedDays,
+							deleteOnSessionDelete:
+								patch.deleteOnSessionDelete ?? worktreeCleanup.state.deleteOnSessionDelete,
+						};
+						worktreeCleanup.setState(next);
+						return next;
+					},
+					preview: () => ({ matchCount: 0 }),
+				},
+			}));
 		},
 	});
 
 	const shellWeb: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			if (options.theme) {
-				theme = sdk.domainObjects.provide(Theme, { initialState: options.theme, methods: {} });
+				const initialTheme = options.theme;
+				theme = sdk.domainObjects.provide(Theme, () => ({
+					initialState: initialTheme,
+					methods: {},
+				}));
 			}
 		},
 	});
 	const activeWorkSessionId =
 		options.activeWorkSessionId === undefined ? WORK_SESSION_ID : options.activeWorkSessionId;
 	const workSessionsWeb: PluginEntry = definePlugin({
-		activate(sdk) {
-			sdk.domainObjects.provide(WorkSessionsWindow, {
+		register(sdk) {
+			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
 				initialState: { focus: null, activeWorkSessionId, view: null, detachedViews: [] },
 				methods: {
 					setFocus: () => undefined,
@@ -322,13 +402,17 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 							?.methods.open({ workSessionId: activeWorkSessionId, kind: input.kind });
 					},
 				},
-			});
+			}));
 			sdk.context.set("workSessionActive", activeWorkSessionId !== null);
 		},
 	});
 
 	const gitWeb = options.gitWeb ?? (await import("../web/index")).gitWebEntry;
 	const { main, renderer } = await createTestKernelPair({
+		host: createTestHost({
+			desktop: options.desktop ?? false,
+			...(options.flags ? { flagOverrides: options.flags } : {}),
+		}),
 		main: [
 			{
 				manifest: coreManifest,
@@ -368,7 +452,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 			...(options.renderer ?? []),
 		],
 	});
-	main.kernelSdk.domainObjects.provide(KernelOs, {
+	main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 		initialState: {},
 		methods: {
 			openExternal: ({ url }) => {
@@ -379,16 +463,16 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 			showLogs: unused("showLogs"),
 			logFilePath: unused("logFilePath"),
 		},
-	});
+	}));
 	const copied: string[] = [];
-	main.kernelSdk.domainObjects.provide(KernelClipboard, {
+	main.kernelSdk.domainObjects.provide(KernelClipboard, () => ({
 		initialState: {},
 		methods: {
 			writeText: ({ text }) => {
 				copied.push(text);
 			},
 		},
-	});
+	}));
 	await main.flush();
 
 	return {
@@ -413,6 +497,12 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 		setWorkSessions: (list: WorkSession[]) =>
 			act(async () => {
 				workSessions.setState({ workSessions: list });
+				await main.flush();
+			}),
+		/** kilo.git's main announces that a background GitHub list refresh settled. */
+		emitGithubRefreshed: () =>
+			act(async () => {
+				githubRepositories?.emit("refreshed", {});
 				await main.flush();
 			}),
 		/** kilo.git's main announces a renamed worktree branch. */
@@ -687,9 +777,10 @@ export const WAIT = { timeout: 15_000 };
 
 export async function waitForTreePath(relativePath: string): Promise<void> {
 	await vi.waitFor(() => {
+		// Not .not.toBeNull(): the chain is undefined until the shadow root mounts.
 		expect(
 			treeHost()?.shadowRoot?.querySelector(`[data-item-path="${relativePath}"]`),
-		).not.toBeNull();
+		).toBeTruthy();
 	}, WAIT);
 }
 

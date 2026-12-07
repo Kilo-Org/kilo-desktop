@@ -100,8 +100,8 @@ function fakeWorkSessionsMain(initial: Record<string, WorkSessionPanes>, primary
 		panes.setState({ byWorkSession });
 	};
 	const entry: PluginEntry = definePlugin({
-		activate(sdk) {
-			sdk.domainObjects.provide(Workspaces, {
+		register(sdk) {
+			sdk.domainObjects.provide(Workspaces, () => ({
 				initialState: { workspaces: [], activeId: null, unavailableFolderIds: [] },
 				methods: {
 					create: unused,
@@ -113,9 +113,15 @@ function fakeWorkSessionsMain(initial: Record<string, WorkSessionPanes>, primary
 							? { allowed: true, workspaceId: "w", folder: target, path: target }
 							: { allowed: false },
 					checkFolders: () => undefined,
+					newFolderLocation: () => ({ path: null }),
+					newFolderPath: () => {
+						throw new Error("newFolderPath is not faked here.");
+					},
+					rememberNewFolderLocation: () => undefined,
+					revealInFileManager: () => ({ revealed: true }),
 				},
-			});
-			workSessions = sdk.domainObjects.provide(WorkSessions, {
+			}));
+			workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
 				initialState: { workSessions: [WORK_SESSION] },
 				methods: {
 					create: () => WORK_SESSION,
@@ -132,8 +138,8 @@ function fakeWorkSessionsMain(initial: Record<string, WorkSessionPanes>, primary
 					},
 					isolationOptions: () => null,
 				},
-			});
-			panes = sdk.domainObjects.provide(Panes, {
+			}));
+			panes = sdk.domainObjects.provide(Panes, () => ({
 				initialState: { byWorkSession: initial },
 				methods: {
 					open: ({ workSessionId, kind }) => {
@@ -178,7 +184,7 @@ function fakeWorkSessionsMain(initial: Record<string, WorkSessionPanes>, primary
 					setLayout: () => undefined,
 					setArrangement: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 	return { entry, panes: () => panes };
@@ -239,7 +245,7 @@ export async function bootTerminalMain(options: BootOptions = {}) {
 					{
 						manifest: coreManifest,
 						definitions: CORE_DEFINITIONS,
-						...(withEntry ? { entry: definePlugin({ activate() {} }) } : {}),
+						...(withEntry ? { entry: definePlugin({ register() {} }) } : {}),
 					},
 				];
 	const sessions = (withEntry: boolean): PluginRegistration[] =>
@@ -261,7 +267,7 @@ export async function bootTerminalMain(options: BootOptions = {}) {
 		renderer: [
 			...core(false),
 			...sessions(false),
-			{ manifest, definitions: TERMINAL_DEFINITIONS, entry: definePlugin({ activate: () => {} }) },
+			{ manifest, definitions: TERMINAL_DEFINITIONS, entry: definePlugin({ register: () => {} }) },
 		],
 		mainHostServices: (pluginId) =>
 			pluginId === manifest.id

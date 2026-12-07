@@ -34,7 +34,7 @@ import { fakeWorkSessionsMain, type FakeWorkSessionsMainOptions } from "./fake-w
 export { SIGNED_IN, SIGNED_OUT } from "./fake-core";
 
 /** An entry that does nothing: main only takes window calls from plugins that run there. */
-export const EMPTY_ENTRY: PluginEntry = definePlugin({ activate: () => {} });
+export const EMPTY_ENTRY: PluginEntry = definePlugin({ register: () => {} });
 
 /**
  * kilo.shell's navigation and notifications in main, recording settings
@@ -49,8 +49,8 @@ export function fakeShellMain() {
 	};
 	let navigation: DomainObjectProvider<typeof Navigation> | undefined;
 	const entry: PluginEntry = definePlugin({
-		activate(sdk) {
-			navigation = sdk.domainObjects.provide(Navigation, {
+		register(sdk) {
+			navigation = sdk.domainObjects.provide(Navigation, () => ({
 				initialState: { windows: {} },
 				methods: {
 					navigate: () => undefined,
@@ -59,15 +59,15 @@ export function fakeShellMain() {
 					openDialog: ({ dialog, input }) => calls.openDialog(dialog, input),
 					reportLocation: () => undefined,
 				},
-			});
-			sdk.domainObjects.provide(Notifications, {
+			}));
+			sdk.domainObjects.provide(Notifications, () => ({
 				initialState: { notices: {} },
 				methods: {
 					toast: (toast) => calls.toast(toast),
 					post: ({ id }) => id ?? "notice",
 					dismiss: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 	return {
@@ -111,7 +111,7 @@ export async function renderInKernel(ui: ReactNode, options: RenderInKernelOptio
 	const host = await createTestKernelPair({
 		host: createTestHost(),
 		main: [
-			{ manifest: coreManifest, definitions: CORE_DEFINITIONS, entry: { activate: core.activate } },
+			{ manifest: coreManifest, definitions: CORE_DEFINITIONS, entry: { register: core.activate } },
 			{ manifest: shell.manifest, definitions: shell.definitions, entry: shell.entry },
 			{
 				manifest: workSessionsManifest,
@@ -133,7 +133,7 @@ export async function renderInKernel(ui: ReactNode, options: RenderInKernelOptio
 				? { storage }
 				: { storage: createMemoryStorage(`/data/${pluginId}`) },
 	});
-	host.main.kernelSdk.domainObjects.provide(KernelOs, {
+	host.main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 		initialState: {},
 		methods: {
 			openExternal: ({ url }: { url: string }) => {
@@ -144,7 +144,7 @@ export async function renderInKernel(ui: ReactNode, options: RenderInKernelOptio
 			showLogs: () => ({ revealed: false }),
 			logFilePath: () => "/logs/main.log",
 		} as never,
-	});
+	}));
 	await host.main.flush();
 	const view = render(
 		<KernelProvider kernel={host.renderer} as={manifest.id}>

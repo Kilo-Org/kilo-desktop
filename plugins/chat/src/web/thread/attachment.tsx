@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type FC } from "react";
+import { useState, type FC } from "react";
 import { CircleAlertIcon, FileTextIcon, XIcon } from "lucide-react";
 import {
 	AttachmentPrimitive,
@@ -9,7 +9,6 @@ import {
 } from "@assistant-ui/react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
-import { Avatar, AvatarImage, AvatarFallback } from "@kilo-desktop/ui/components/avatar";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { useFileObjectUrl } from "./file-object-url";
@@ -21,10 +20,13 @@ const useAttachmentFile = () =>
 		s.attachment.type === "image" ? (s.attachment.file ?? undefined) : undefined,
 	);
 
+// The object URL only exists once its subscription commits, so the inline
+// data covers the first frame (a just-sent message would otherwise paint an
+// empty tile).
 const useAttachmentSrc = () => {
 	const file = useAttachmentFile();
 	const src = useAuiState((s) =>
-		s.attachment.type === "image" && !s.attachment.file
+		s.attachment.type === "image"
 			? s.attachment.content?.find((part) => part.type === "image")?.image
 			: undefined,
 	);
@@ -50,20 +52,31 @@ const useAttachmentLightbox = (gallery: boolean) => {
 	return useLightboxItem(input, { gallery });
 };
 
+/**
+ * A plain `<img>`, not a loading-state avatar: sending remounts the tile as
+ * the message swaps ids, and an avatar shows its fallback icon for a frame on
+ * every mount, even for an image the browser already has decoded.
+ */
 const AttachmentThumb: FC = () => {
 	const src = useAttachmentSrc();
+	const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
-	return (
-		<Avatar className="aui-attachment-tile-avatar h-full w-full rounded-none after:hidden">
-			<AvatarImage
-				src={src}
-				alt="Attachment preview"
-				className="aui-attachment-tile-image rounded-none object-cover"
-			/>
-			<AvatarFallback className="rounded-none">
+	if (!src || failedSrc === src) {
+		return (
+			<span className="flex size-full items-center justify-center">
 				<FileTextIcon className="aui-attachment-tile-fallback-icon text-muted-foreground/80 size-6 stroke-[1.5]" />
-			</AvatarFallback>
-		</Avatar>
+			</span>
+		);
+	}
+	return (
+		<img
+			src={src}
+			alt="Attachment preview"
+			decoding="sync"
+			draggable={false}
+			onError={() => setFailedSrc(src)}
+			className="aui-attachment-tile-image size-full object-cover"
+		/>
 	);
 };
 
@@ -107,11 +120,6 @@ const AttachmentUI: FC = () => {
 		lightbox,
 		available: lightboxAvailable,
 	} = useAttachmentLightbox(!isComposer);
-	const onTileKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-		if (event.key !== "Enter" && event.key !== " ") return;
-		event.preventDefault();
-		openLightbox();
-	};
 
 	return (
 		<Tooltip>
@@ -124,18 +132,16 @@ const AttachmentUI: FC = () => {
 			>
 				<TooltipTrigger
 					render={
-						<div
+						<button
+							type="button"
 							ref={lightboxRef}
 							onClick={openLightbox}
-							onKeyDown={lightboxAvailable ? onTileKeyDown : undefined}
 							data-qa-id="chat-attachment-tile"
 							className={cn(
-								"aui-attachment-tile bg-muted hover:after:bg-foreground/10 focus-visible:ring-ring/50 relative size-14 cursor-pointer overflow-hidden rounded-[calc(var(--composer-radius)-var(--composer-padding))] transition-transform outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-black/10 after:transition-colors after:ring-inset focus-visible:ring-3 active:scale-[0.96] motion-reduce:transition-none dark:after:ring-white/10",
+								"aui-attachment-tile bg-muted block hover:after:bg-foreground/10 focus-visible:ring-ring/50 relative size-14 cursor-pointer overflow-hidden rounded-[calc(var(--composer-radius)-var(--composer-padding))] transition-transform outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-black/10 after:transition-colors after:ring-inset focus-visible:ring-3 active:scale-[0.96] motion-reduce:transition-none dark:after:ring-white/10",
 								isError && "after:ring-destructive/60 dark:after:ring-destructive/60",
 								lightboxAvailable && "cursor-zoom-in",
 							)}
-							role="button"
-							tabIndex={0}
 							aria-label={`${typeLabel} attachment${
 								isError ? ", upload failed" : isUploading ? ", uploading" : ""
 							}`}
@@ -144,20 +150,20 @@ const AttachmentUI: FC = () => {
 				>
 					<AttachmentThumb />
 					{isUploading && (
-						<div
+						<span
 							aria-hidden="true"
 							className="aui-attachment-tile-uploading bg-background/60 animate-in fade-in-0 absolute inset-0 flex items-center justify-center backdrop-blur-[2px] motion-reduce:animate-none"
 						>
 							<Spinner className="text-muted-foreground size-4" />
-						</div>
+						</span>
 					)}
 					{isError && (
-						<div
+						<span
 							aria-hidden="true"
 							className="aui-attachment-tile-error bg-background/70 animate-in fade-in-0 absolute inset-0 flex items-center justify-center backdrop-blur-[2px] motion-reduce:animate-none"
 						>
 							<CircleAlertIcon className="text-destructive size-4" />
-						</div>
+						</span>
 					)}
 				</TooltipTrigger>
 				{lightbox}

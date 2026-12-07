@@ -20,12 +20,12 @@ import { startChatNotifier } from "./start-notifier";
  */
 export function activateNotifications(sdk: PluginSdk): void {
 	notificationPreferences.reload();
-	const preferences = sdk.domainObjects.provide(NotificationPreferences, {
+	const preferences = sdk.domainObjects.provide(NotificationPreferences, () => ({
 		initialState: notificationPreferences.get(),
 		methods: {
 			setMode: ({ cue, mode }) => notificationPreferences.setMode(cue, mode),
 		},
-	});
+	}));
 	notificationPreferences.subscribe(() => preferences.setState(notificationPreferences.get()));
 	// Another window changed them: read storage again.
 	globalThis.addEventListener?.("storage", (event) => {

@@ -106,6 +106,8 @@ export const serviceRecordSchema = z.object({
 	status: z.enum(SERVICE_STATUSES),
 	progress: z.string().optional(),
 	error: z.string().optional(),
+	/** Local diagnostic text from the last failure (`KernelError.detail`), such as a process's output. */
+	detail: z.string().optional(),
 	restarts: z.number().int().min(0),
 });
 export type ServiceRecord = z.output<typeof serviceRecordSchema>;
@@ -136,12 +138,34 @@ const domainObjectRecord = z.object({
 	provided: z.boolean(),
 });
 
+export const domainObjectSubscriberSchema = z.discriminatedUnion("kind", [
+	z.object({ kind: z.literal("domain-object"), id: z.string(), pluginId: z.string() }),
+	z.object({
+		kind: z.literal("contribution"),
+		id: z.string(),
+		pointId: z.string(),
+		pluginId: z.string(),
+	}),
+	z.object({ kind: z.literal("plugin"), id: z.string(), pluginId: z.string() }),
+]);
+
+export const domainObjectSubscriptionSchema = z.object({
+	domainId: z.string(),
+	subscriber: domainObjectSubscriberSchema,
+	state: z.boolean(),
+	events: z.array(z.string()),
+});
+
 /** Every domain object the installed plugins define, by id, and whether main provides it now. */
 export const KernelDomainObjects = defineDomainObject({
 	id: "kernel/domain-objects",
 	home: "main",
-	description: "Every defined domain object and whether it is provided.",
-	state: z.object({ domainObjects: z.record(z.string(), domainObjectRecord) }),
+	description:
+		"Every defined domain object, whether it is provided, and its main-process subscriptions.",
+	state: z.object({
+		domainObjects: z.record(z.string(), domainObjectRecord),
+		subscriptions: z.array(domainObjectSubscriptionSchema),
+	}),
 	events: {
 		provided: z.object({ id: z.string() }),
 		withdrawn: z.object({ id: z.string() }),
@@ -257,6 +281,14 @@ export const KernelKeybindings = defineDomainObject({
 	methods: {
 		setOverride: method(z.object({ command: z.string(), chord: z.string().nullable() }), nothing),
 		reset: method(z.object({ command: z.string() }), nothing),
+		/** Several overrides set and reset as one change, so no half-applied state is ever seen. */
+		update: method(
+			z.object({
+				set: z.record(z.string(), z.string().nullable()),
+				reset: z.array(z.string()),
+			}),
+			nothing,
+		),
 		resetAll: method(nothing, nothing),
 	},
 });
@@ -349,6 +381,23 @@ export const KernelOs = defineDomainObject({
 		/** Reveals the application log file in the OS file manager. */
 		showLogs: method(nothing, z.object({ revealed: z.boolean() })),
 		logFilePath: method(nothing, z.string()),
+	},
+});
+
+/**
+ * Moves files and folders to the OS trash. Main-process callers only: the
+ * host trashes any absolute path, so a plugin's main code authorizes the path
+ * first, and a window reaches this only through such a method.
+ */
+export const KernelTrash = defineDomainObject({
+	id: "kernel/trash",
+	home: "main",
+	description: "Moves files and folders to the OS trash.",
+	permission: "trash",
+	homeCallersOnly: true,
+	state: z.object({}),
+	methods: {
+		moveToTrash: method(z.object({ path: z.string() }), nothing),
 	},
 });
 
@@ -494,6 +543,11 @@ export const updaterStateSchema = z.object({
 	status: z.enum(UPDATER_STATUSES),
 	/** The release track the app follows, e.g. `stable` or `preview`. */
 	track: z.string().min(1),
+	/**
+	 * The track the running build was published on. Differs from `track` after
+	 * a switch until an update from the new track is installed.
+	 */
+	installedTrack: z.string().min(1),
 	currentVersion: z.string(),
 	availableVersion: z.string().nullable(),
 	downloadedVersion: z.string().nullable(),
@@ -561,6 +615,7 @@ export const KERNEL_DOMAIN_OBJECTS = [
 	KernelDialogs,
 	KernelClipboard,
 	KernelOs,
+	KernelTrash,
 	KernelNotifications,
 	KernelAppMenu,
 	KernelKeychain,

@@ -142,11 +142,11 @@ export function createSessionsHost(options: SessionsHostOptions = {}): SessionsH
 	}
 
 	const entry: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			sdkRef = sdk;
 			const { authorize } = options;
 			if (authorize) {
-				sdk.domainObjects.provide(Workspaces, {
+				sdk.domainObjects.provide(Workspaces, () => ({
 					initialState: { workspaces: [], activeId: null, unavailableFolderIds: [] },
 					methods: {
 						create: unused,
@@ -155,10 +155,16 @@ export function createSessionsHost(options: SessionsHostOptions = {}): SessionsH
 						setActive: unused,
 						authorize: async (input) => ({ allowed: await authorize(input) }),
 						checkFolders: () => undefined,
+						newFolderLocation: () => ({ path: null }),
+						newFolderPath: () => {
+							throw new Error("newFolderPath is not faked here.");
+						},
+						rememberNewFolderLocation: () => undefined,
+						revealInFileManager: () => ({ revealed: true }),
 					},
-				});
+				}));
 			}
-			workSessions = sdk.domainObjects.provide(WorkSessions, {
+			workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
 				initialState: { workSessions: [session()] },
 				methods: {
 					create: unused,
@@ -171,8 +177,8 @@ export function createSessionsHost(options: SessionsHostOptions = {}): SessionsH
 					remove: unused,
 					isolationOptions: () => null,
 				},
-			});
-			panes = sdk.domainObjects.provide(Panes, {
+			}));
+			panes = sdk.domainObjects.provide(Panes, () => ({
 				initialState: {
 					byWorkSession: {
 						[SESSION_ID]: { ...EMPTY_WORK_SESSION_PANES, panes: [...(options.panes ?? [])] },
@@ -240,7 +246,7 @@ export function createSessionsHost(options: SessionsHostOptions = {}): SessionsH
 					setLayout: unused,
 					setArrangement: unused,
 				},
-			});
+			}));
 		},
 	});
 

@@ -43,7 +43,7 @@ type ModelListActions = {
 	onRemove: (model: LocalModel) => void;
 	onReveal: (model: LocalModel) => void;
 	onDelete: (model: LocalModel) => void;
-	onOpenCatalog: (model: ModelCatalogEntry) => void;
+	onOpenCatalog: (catalogModel: ModelCatalogEntry, model: LocalModel) => void;
 };
 
 type ModelCardProps = ModelListActions & {
@@ -186,7 +186,7 @@ function ModelAbout({
 	model: LocalModel;
 	catalogModel: ModelCatalogEntry | undefined;
 	onReveal: (model: LocalModel) => void;
-	onOpenCatalog: (model: ModelCatalogEntry) => void;
+	onOpenCatalog: (catalogModel: ModelCatalogEntry, model: LocalModel) => void;
 }) {
 	const quantization = catalogQuantization(model, catalogModel);
 	const sizeBytes = model.sizeBytes ?? quantization?.sizeBytes;
@@ -221,7 +221,7 @@ function ModelAbout({
 						size="xs"
 						className="w-fit"
 						data-qa-id={`local-model-view-catalog-${model.id}`}
-						onClick={() => onOpenCatalog(catalogModel)}
+						onClick={() => onOpenCatalog(catalogModel, model)}
 					>
 						View in catalog
 						<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
@@ -352,6 +352,7 @@ export function ModelList({
 	...actions
 }: ModelListActions & {
 	models: readonly LocalModel[];
+	/** Catalog metadata keyed by installed model id. */
 	catalogModels: ReadonlyMap<string, ModelCatalogEntry>;
 	loadedModelIds: ReadonlySet<string>;
 	expandedModelIds: ReadonlySet<string>;
@@ -359,8 +360,7 @@ export function ModelList({
 	renderSettings: (model: LocalModel) => ReactNode;
 }) {
 	return (
-		<div
-			role="list"
+		<ul
 			aria-label="Available models"
 			className="border-border bg-card divide-border @container min-w-0 divide-y overflow-hidden rounded-lg border"
 			data-qa-id="local-model-list"
@@ -368,19 +368,19 @@ export function ModelList({
 			{models.map((model) => {
 				const open = expandedModelIds.has(model.id);
 				return (
-					<div key={model.id} role="listitem" className="min-w-0">
+					<li key={model.id} className="min-w-0">
 						<ModelCard
 							model={model}
-							catalogModel={model.catalog ? catalogModels.get(model.catalog.modelId) : undefined}
+							catalogModel={catalogModels.get(model.id)}
 							loaded={loadedModelIds.has(model.id)}
 							open={open}
 							onOpenChange={(next) => onExpandedChange(model.id, next)}
 							settings={open ? renderSettings(model) : null}
 							{...actions}
 						/>
-					</div>
+					</li>
 				);
 			})}
-		</div>
+		</ul>
 	);
 }

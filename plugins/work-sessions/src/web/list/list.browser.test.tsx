@@ -51,7 +51,7 @@ function contributorPlugin() {
 				},
 			},
 			web: {
-				activate(sdk: PluginSdk) {
+				register(sdk: PluginSdk) {
 					sdk.extensions.implement(WorkSessionMenu, "share", { run: shared });
 					sdk.extensions.implement(WorkSessionMenu, "discard", {
 						run: () => undefined,
@@ -281,8 +281,8 @@ describe("session list", () => {
 		await expect
 			.element(
 				page
-					.getByTestId("workspace-form-dialog")
-					.getByRole("heading", { name: "Create workspace" }),
+					.getByTestId("workspace-create-dialog")
+					.getByRole("heading", { name: "New workspace", exact: true }),
 			)
 			.toBeVisible();
 	});
@@ -654,7 +654,7 @@ describe("contributions", () => {
 				},
 			},
 			web: {
-				activate(sdk: PluginSdk) {
+				register(sdk: PluginSdk) {
 					sdk.extensions.implement(WorkSessionFacet, "pr", {
 						get: () => current,
 						subscribe: (listener) => {
@@ -712,7 +712,7 @@ describe("contributions", () => {
 				},
 			},
 			web: {
-				activate(sdk: PluginSdk) {
+				register(sdk: PluginSdk) {
 					sdk.extensions.implement(WorkSessionGrouping, "board", {
 						get: () => groups,
 						subscribe: (listener) => {

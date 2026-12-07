@@ -3,6 +3,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { KernelCommand, KernelKeybindings } from "@kilo-desktop/kernel";
 
+import { ShortcutsPanel } from "../../contracts";
 import { contributor, renderShell } from "../../testing";
 
 function commandPlugin(run = vi.fn()) {
@@ -50,7 +51,7 @@ describe("shortcuts settings", () => {
 		const { main, renderer } = await openShortcuts();
 
 		await page.getByTestId("shortcut-recorder-acme.cmds/deploy").click();
-		await expect.poll(() => renderer.keyboard.chords()).toEqual([]);
+		await expect.poll(() => renderer.keyboard.bindings()).toEqual([]);
 		await userEvent.keyboard("{Control>}{Alt>}j{/Alt}{/Control}");
 
 		await expect.poll(() => overridesOf(main)).toEqual({ "acme.cmds/deploy": "Ctrl+Alt+KeyJ" });
@@ -84,6 +85,77 @@ describe("shortcuts settings", () => {
 
 		await page.getByTestId("keyboard-shortcuts-reset-all").click();
 		await expect.poll(() => overridesOf(main)).toEqual({});
+	});
+
+	it("shows contributed shortcuts panels above the list and leaves out the commands they claim", async () => {
+		const panel = contributor(
+			"acme.panel",
+			{
+				"kernel/command": [
+					{ id: "jump", title: "Jump", category: "Release", keybinding: "Mod+Alt+J" },
+				],
+				"kilo.shell/shortcuts-panel": [
+					{ id: "jumps", title: "Jumps", commands: ["acme.panel/jump"] },
+				],
+			},
+			(sdk) => {
+				sdk.extensions.implement(KernelCommand, "jump", () => {});
+				sdk.extensions.implement(ShortcutsPanel, "jumps", {
+					component: () => <p>Jump keys</p>,
+				});
+			},
+		);
+		await openShortcuts([commandPlugin().plugin, panel]);
+
+		const section = page.getByRole("region", { name: "Jumps" });
+		await expect.element(section.getByText("Jump keys")).toBeVisible();
+		await expect.element(page.getByTestId("shortcut-row-acme.cmds/deploy")).toBeVisible();
+		await expect.element(page.getByTestId("shortcut-row-acme.panel/jump")).not.toBeInTheDocument();
+	});
+
+	it("lets a locally handled shortcut switch among the keys its owner supports", async () => {
+		const composer = contributor(
+			"acme.compose",
+			{
+				"kernel/command": [
+					{
+						id: "send",
+						title: "Send",
+						keybinding: "Enter",
+						keybindingChoices: ["Enter", "Mod+Enter"],
+						handledLocally: true,
+						palette: false,
+					},
+					{
+						id: "new-line",
+						title: "New line",
+						keybinding: "Shift+Enter",
+						keybindingChoices: ["Shift+Enter", "Enter"],
+						keybindingFollows: "acme.compose/send",
+						handledLocally: true,
+						palette: false,
+					},
+				],
+			},
+			(sdk) => {
+				sdk.extensions.implement(KernelCommand, "send", () => {});
+				sdk.extensions.implement(KernelCommand, "new-line", () => {});
+			},
+		);
+		const { main } = await openShortcuts([composer]);
+		const send = page.getByTestId("shortcut-choice-acme.compose/send");
+		const newLine = page.getByTestId("shortcut-fixed-acme.compose/new-line");
+		const enter = send.element().textContent!;
+
+		await send.click();
+		await page.getByRole("menuitemradio").nth(1).click();
+		await expect.poll(() => overridesOf(main)["acme.compose/send"]).toMatch(/^(Meta|Ctrl)\+Enter$/);
+		await expect.element(newLine).toHaveTextContent(enter);
+
+		await send.click();
+		await page.getByRole("menuitemradio").nth(0).click();
+		await expect.poll(() => overridesOf(main)).toEqual({});
+		await expect.element(newLine).not.toHaveTextContent(enter);
 	});
 
 	it("explains which command kept a shortcut two commands want", async () => {

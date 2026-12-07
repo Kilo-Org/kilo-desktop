@@ -190,7 +190,7 @@ export function provideSwarm(sdk: PluginSdk, conversations: ConversationsService
 
 	let writingSetting: Promise<unknown> = Promise.resolve();
 
-	const swarm = sdk.domainObjects.provide(Swarm, {
+	const swarm = sdk.domainObjects.provide(Swarm, () => ({
 		initialState: { boardEvents: false, team: false, enabled: null },
 		methods: {
 			board: ({ chatId, before, limit }) =>
@@ -232,7 +232,7 @@ export function provideSwarm(sdk: PluginSdk, conversations: ConversationsService
 				return run;
 			},
 		},
-	});
+	}));
 
 	/** Kilo's own message (a read-only config, say) is what the person needs to fix it. */
 	function explainFailure(error: unknown): never {

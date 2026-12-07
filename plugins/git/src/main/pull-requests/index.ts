@@ -1,19 +1,35 @@
 import {
+	KernelFlags,
 	KernelWindows,
 	mainHost,
+	type DomainObjectContext,
 	type DomainObjectHandle,
 	type DomainObjectProvider,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
-import { WorkSessions, Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	INACTIVE_SESSION_CLEANUP_RULE,
+	isSessionCleanupRuleEnabled,
+	SESSION_CLEANUP_FLAG,
+	SessionCleanup,
+	SessionCleanupRule,
+	sessionCleanupRuleAction,
+	WorkSessions,
+	Workspaces,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
 	MAX_BATCHED_DIRECTORIES,
 	PullRequests,
+	WorktreeCleanup,
 	type GithubCliStatus,
 	type PullRequestSnapshot,
 } from "../../contracts";
-import type { PullRequestSource } from "../shared/pull-request-source";
+import {
+	primaryFolderByWorkspace,
+	workSessionPullRequestDirectory,
+	type PullRequestSource,
+} from "../shared/pull-request-source";
 import { PrStatusScheduler, type PrStatusLoadResult, type PrStatusTarget } from "./scheduler";
 import {
 	keepDirectories,
@@ -45,9 +61,11 @@ interface WindowReport {
  *   one per directory; work sessions sharing a checkout share its pull request.
  * - Windows report what they show (`setActive`): the directories of their
  *   open work session, polled on the short interval, and whether they are
- *   visible. Polling starts with the first visible window and pauses while no
- *   window is; becoming visible syncs every directory once. A closed window's
- *   report is dropped (`kernel/windows`).
+ *   visible. Polling starts with the first visible window; afterwards every
+ *   directory a live work session uses keeps its long interval while no
+ *   window is visible (the short one pauses; archived-only directories wait),
+ *   and becoming visible syncs every directory once. A closed
+ *   window's report is dropped (`kernel/windows`).
  * - Lookups are silent: an unusable GitHub CLI only updates `githubStatus`
  *   and keeps the last snapshot ("unavailable", never backed off).
  * - Snapshots are kept in kv (`pull-requests`) and restored for a day, so rows
@@ -68,38 +86,36 @@ export function activatePullRequests(
 	let targets: PrStatusTarget[] = [];
 	let started = false;
 
+	let prCtx: DomainObjectContext<typeof PullRequests> | undefined;
 	const provider: DomainObjectProvider<typeof PullRequests> = sdk.domainObjects.provide(
 		PullRequests,
-		{
-			initialState: {
-				byDirectory: restoreEntries(store.get("byDirectory"), now()),
-				githubStatus: null,
-			},
-			methods: {
-				setActive: ({ windowId, directories, visible }) => {
-					const wasVisible = isVisible();
-					reports.set(windowId, { directories, visible });
-					updateTargets();
-					if (!isVisible()) return;
-					if (!started) {
-						started = true;
-						scheduler.start();
-					} else if (!wasVisible) notifyVisibility();
+		(ctx) => {
+			prCtx = ctx;
+			return {
+				initialState: {
+					byDirectory: restoreEntries(store.get("byDirectory"), now()),
+					githubStatus: null,
 				},
-				refresh: ({ directory, settle }) => {
-					void scheduler.request(directory, settle ?? false);
-				},
-				recordCreated: ({ directory, branch, pullRequest }) =>
-					setEntries(
-						withCreatedPullRequest(
-							provider.state.byDirectory,
-							directory,
-							branch,
-							pullRequest,
-							now(),
+				methods: {
+					setActive: ({ windowId, directories, visible }) => {
+						const wasVisible = isVisible();
+						reports.set(windowId, { directories, visible });
+						updateTargets();
+						if (!isVisible()) return;
+						if (!started) {
+							started = true;
+							scheduler.start();
+						} else if (!wasVisible) notifyVisibility();
+					},
+					refresh: ({ directory, settle }) => {
+						void scheduler.request(directory, settle ?? false);
+					},
+					recordCreated: ({ directory, branch, pullRequest }) =>
+						setEntries(
+							withCreatedPullRequest(ctx.state.byDirectory, directory, branch, pullRequest, now()),
 						),
-					),
-			},
+				},
+			};
 		},
 	);
 
@@ -111,13 +127,13 @@ export function activatePullRequests(
 	}
 
 	function setEntries(byDirectory: PullRequestEntries): void {
-		if (byDirectory === provider.state.byDirectory) return;
-		provider.setState({ ...provider.state, byDirectory });
+		if (byDirectory === prCtx!.state.byDirectory) return;
+		prCtx!.setState({ ...prCtx!.state, byDirectory });
 		store.set({ byDirectory });
 	}
 	function setGithubStatus(status: GithubCliStatus): void {
-		if (provider.state.githubStatus?.status === status) return;
-		provider.setState({ ...provider.state, githubStatus: { status, checkedAt: now() } });
+		if (prCtx!.state.githubStatus?.status === status) return;
+		prCtx!.setState({ ...prCtx!.state, githubStatus: { status, checkedAt: now() } });
 	}
 
 	function apply(directory: string, snapshot: PullRequestSnapshot): PrStatusLoadResult {
@@ -129,12 +145,43 @@ export function activatePullRequests(
 		setEntries(withSnapshot(provider.state.byDirectory, directory, snapshot, now()));
 	}
 
+	function shouldPollInBackground(): boolean {
+		const cleanupEnabled =
+			sdk.domainObjects.get(KernelFlags)?.getState().flags[SESSION_CLEANUP_FLAG]?.value === true;
+		if (!cleanupEnabled) return false;
+		if (sdk.domainObjects.get(WorktreeCleanup)?.getState().deleteMerged) return true;
+		const sessionCleanup = sdk.domainObjects.get(SessionCleanup)?.getState();
+		if (!sessionCleanup) return false;
+		const ruleContributions = sdk.extensions.list(SessionCleanupRule);
+		if (
+			sessionCleanupRuleAction(
+				ruleContributions,
+				"kilo.git/pull-request-merged",
+				sessionCleanup,
+			) !== "off" ||
+			sessionCleanupRuleAction(
+				ruleContributions,
+				"kilo.git/pull-request-closed",
+				sessionCleanup,
+			) !== "off"
+		) {
+			return true;
+		}
+		return (
+			sessionCleanupRuleAction(ruleContributions, INACTIVE_SESSION_CLEANUP_RULE, sessionCleanup) !==
+				"off" &&
+			isSessionCleanupRuleEnabled(ruleContributions, "kilo.git/pull-request-keep", sessionCleanup)
+		);
+	}
+
 	const scheduler = new PrStatusScheduler({
 		getTargets: () => targets,
 		load: async (directory) => apply(directory, await options.source.snapshot(directory)),
 		loadMany: async (directories) => {
 			const answers = new Map<string, PrStatusLoadResult>();
 			for (let start = 0; start < directories.length; start += MAX_BATCHED_DIRECTORIES) {
+				// One batch at a time bounds concurrent `gh` processes and GitHub API load.
+				// react-doctor-disable-next-line react-doctor/async-await-in-loop
 				const results = await options.source.snapshots(
 					directories.slice(start, start + MAX_BATCHED_DIRECTORIES),
 				);
@@ -145,6 +192,7 @@ export function activatePullRequests(
 			return answers;
 		},
 		isVisible,
+		shouldPollInBackground,
 		subscribeVisibility: (listener) => {
 			visibilityListeners.add(listener);
 			return () => visibilityListeners.delete(listener);
@@ -155,29 +203,29 @@ export function activatePullRequests(
 	let workSessions: DomainObjectHandle<typeof WorkSessions> | null = null;
 	let workspaces: DomainObjectHandle<typeof Workspaces> | null = null;
 
-	function workSessionDirectories(): string[] {
-		const folders = workspaces?.getState().workspaces ?? [];
-		const directories = new Set<string>();
+	/** Each work session directory, and whether a live (not archived) work session uses it. */
+	function workSessionDirectories(): Map<string, boolean> {
+		const allWorkspaces = workspaces?.getState().workspaces ?? [];
+		const primaryFolders = primaryFolderByWorkspace(allWorkspaces);
+		const directories = new Map<string, boolean>();
 		for (const workSession of workSessions?.getState().workSessions ?? []) {
-			if (!workSession.workspaceId) continue;
-			const directory =
-				workSession.directory ??
-				folders
-					.find((workspace) => workspace.id === workSession.workspaceId)
-					?.folders.find((folder) => folder.isPrimary)?.path;
-			if (directory) directories.add(directory);
+			const directory = workSessionPullRequestDirectory(workSession, allWorkspaces, primaryFolders);
+			if (directory) {
+				directories.set(directory, (directories.get(directory) ?? false) || !workSession.archived);
+			}
 		}
-		return [...directories];
+		return directories;
 	}
 
 	function updateTargets(): void {
 		const shown = new Set(
 			[...reports.values()].flatMap((report) => (report.visible ? report.directories : [])),
 		);
-		targets = workSessionDirectories().map((directory) => ({
+		targets = [...workSessionDirectories()].map(([directory, live]) => ({
 			id: directory,
 			directory,
 			active: shown.has(directory),
+			live,
 		}));
 		if (targets.length === 0) return;
 		setEntries(
@@ -186,19 +234,20 @@ export function activatePullRequests(
 				new Set(targets.map((target) => target.directory)),
 			),
 		);
-		void scheduler.syncTargets(targets);
+		// Before the first visible window, `start` loads every target at once.
+		if (started) void scheduler.syncTargets(targets);
 	}
 
 	let stopWorkSessions = () => {};
 	let stopWorkspaces = () => {};
 	let stopWindows = () => {};
-	sdk.onDispose(() => {
+	prCtx!.onDispose(() => {
 		stopWorkSessions();
 		stopWorkspaces();
 		stopWindows();
 		scheduler.stop();
 	});
-	sdk.domainObjects.track(WorkSessions, {
+	prCtx!.domainObjects.track(WorkSessions, {
 		added: (handle) => {
 			workSessions = handle;
 			stopWorkSessions = handle.subscribe(updateTargets);
@@ -209,7 +258,7 @@ export function activatePullRequests(
 			workSessions = null;
 		},
 	});
-	sdk.domainObjects.track(Workspaces, {
+	prCtx!.domainObjects.track(Workspaces, {
 		added: (handle) => {
 			workspaces = handle;
 			stopWorkspaces = handle.subscribe(updateTargets);
@@ -220,7 +269,7 @@ export function activatePullRequests(
 			workspaces = null;
 		},
 	});
-	sdk.domainObjects.track(KernelWindows, {
+	prCtx!.domainObjects.track(KernelWindows, {
 		added: (windows) => {
 			stopWindows = windows.subscribe(({ windows: open }) => {
 				let pruned = false;

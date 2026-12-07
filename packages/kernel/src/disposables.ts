@@ -39,7 +39,13 @@ export class DisposableScope {
 		this.#disposed = true;
 		for (const disposer of this.#disposers.splice(0).reverse()) {
 			try {
-				await disposer();
+				// Disposal is sequential and in reverse registration order: later disposers may depend on earlier ones.
+				// Only await genuinely async disposers so synchronous cleanups complete immediately on rollback/unbind.
+				const result = disposer();
+				if (result && typeof (result as PromiseLike<void>).then === "function") {
+					// react-doctor-disable-next-line react-doctor/async-await-in-loop
+					await result;
+				}
 			} catch (error) {
 				onError?.(error);
 			}

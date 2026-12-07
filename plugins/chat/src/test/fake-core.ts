@@ -35,10 +35,12 @@ export const SIGNED_IN: AccountState = {
 	signedIn: true,
 	profile: null,
 	profileError: null,
+	signInExpired: false,
 	deviceSignIn: { status: "idle" },
 	organizationError: null,
 	refreshing: false,
 	switchingOrganization: false,
+	signOutError: null,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
@@ -258,16 +260,16 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 	}
 
 	function provideChats(sdk: PluginSdk): void {
-		sdk.domainObjects.provide(KiloServer, {
-			initialState: { status: "ready", version: server.connection.version },
+		sdk.domainObjects.provide(KiloServer, () => ({
+			initialState: { status: "ready" as const, version: server.connection.version },
 			methods: {
 				connect: () => server.connection,
 				restart: () => undefined,
 				disposeInstance: () => undefined,
 				userConfigFile: () => ({ path: "/home/kilo/.config/kilo/kilo.json", exists: false }),
 			},
-		});
-		const provider: DomainObjectProvider<typeof Chats> = sdk.domainObjects.provide(Chats, {
+		}));
+		const provider: DomainObjectProvider<typeof Chats> = sdk.domainObjects.provide(Chats, () => ({
 			initialState: {
 				ready: true,
 				chats: Object.fromEntries((options.chats ?? []).map((chat) => [chat.id, chat])),
@@ -402,14 +404,14 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 					});
 				},
 			},
-		});
+		}));
 		chats = provider;
 		followServer();
 		sdk.onDispose(server.onEvent(followServer));
 	}
 
 	function provideModels(sdk: PluginSdk, initial: Partial<ModelsState>): void {
-		const provider: DomainObjectProvider<typeof Models> = sdk.domainObjects.provide(Models, {
+		const provider: DomainObjectProvider<typeof Models> = sdk.domainObjects.provide(Models, () => ({
 			initialState: { ...TEST_MODELS, ...initial },
 			methods: {
 				refresh: () => void calls.refreshModels(),
@@ -464,17 +466,20 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 					});
 				},
 				connectAiProvider: unavailable,
+				authorizeAiProviderOAuth: unavailable,
+				completeAiProviderOAuth: unavailable,
+				cancelAiProviderOAuth: () => undefined,
 				disconnectAiProvider: unavailable,
 				saveCustomAiProvider: unavailable,
 				customAiProvider: () => null,
 				presentEnv: () => ({ names: [] }),
 			},
-		});
+		}));
 		models = provider;
 	}
 
 	function provideSwarm(sdk: PluginSdk): void {
-		swarm = sdk.domainObjects.provide(Swarm, {
+		swarm = sdk.domainObjects.provide(Swarm, () => ({
 			initialState: {
 				boardEvents: options.boardEvents ?? false,
 				team: options.teams !== undefined,
@@ -520,12 +525,12 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 				},
 				usage: () => null,
 			},
-		});
+		}));
 	}
 
 	function provideAccount(sdk: PluginSdk, initial: AccountState): void {
 		sdk.context.set("signedIn", initial.signedIn === true);
-		account = sdk.domainObjects.provide(KiloAccount, {
+		account = sdk.domainObjects.provide(KiloAccount, () => ({
 			initialState: initial,
 			methods: {
 				signIn: () => {
@@ -537,7 +542,7 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 				refresh: () => undefined,
 				setOrganization: () => undefined,
 			},
-		});
+		}));
 	}
 
 	return {

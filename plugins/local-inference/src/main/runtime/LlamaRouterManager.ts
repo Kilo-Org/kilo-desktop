@@ -9,7 +9,7 @@ import type { Readable } from "node:stream";
 import { execa } from "execa";
 
 import type { LocalInferenceStatus, LocalModel } from "../../contracts";
-import { renderModelPreset } from "../integrations/kilo-provider-config";
+import { renderModelPreset, type LaunchRecipeLookup } from "../integrations/kilo-provider-config";
 import {
 	compactServerSettings,
 	renderRouterArgs,
@@ -59,6 +59,8 @@ export interface LlamaRouterManagerOptions {
 	readonly healthRetryDelayMs?: number;
 	readonly modelLoadTimeoutMs?: number;
 	readonly stopTimeoutMs?: number;
+	/** A model's `launch-recipe`, rendered into its preset section under the person's settings. */
+	readonly launchRecipe?: LaunchRecipeLookup;
 }
 
 function defaultSpawn(
@@ -148,6 +150,9 @@ function defaultQueryVersion(executable: string): Promise<string> {
 function listPresetPids(presetPath: string): Promise<number[]> {
 	if (process.platform === "win32") return Promise.resolve([]);
 	return new Promise((resolve) => {
+		// `presetPath` is an app-owned file path passed as one argv entry to a fixed
+		// binary with no shell, so it is matched as data, never executed.
+		// react-doctor-disable-next-line react-doctor/import-metadata-execution-risk
 		execFile("pgrep", ["-f", presetPath], { windowsHide: true }, (error, stdout) => {
 			if (error || !stdout.trim()) {
 				resolve([]);
@@ -173,8 +178,10 @@ function processName(pid: number): Promise<string> {
 
 async function reclaimStaleRouters(presetPath: string, logger: RouterLogger): Promise<void> {
 	const pids = await listPresetPids(presetPath);
-	for (const pid of pids) {
-		const name = await processName(pid);
+	const processes = await Promise.all(
+		pids.map(async (pid) => ({ pid, name: await processName(pid) })),
+	);
+	for (const { pid, name } of processes) {
 		if (!name.endsWith("llama-server")) continue;
 		logger.warn(`Stopping leftover llama-server (pid ${String(pid)}).`);
 		try {
@@ -328,7 +335,7 @@ export class LlamaRouterManager {
 	): Promise<LlamaRouterConnection | null> {
 		if (this.#disposed) throw new Error("Local inference has been disposed.");
 		this.#settings = settings;
-		const nextPreset = renderModelPreset(models);
+		const nextPreset = renderModelPreset(models, this.#options.launchRecipe);
 		if (!nextPreset) {
 			const inflight = this.#start;
 			await this.#stop();

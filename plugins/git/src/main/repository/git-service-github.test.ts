@@ -7,7 +7,8 @@ import { UnsupportedGitVersionError } from "@kilo-desktop/git-client";
 import type { GitClient } from "@kilo-desktop/git-client";
 
 import { folders } from "./test-workspace-access";
-import { ghErrorToKernelError, GitService } from "./git-service";
+import { ghErrorToKernelError } from "../shared/git-errors";
+import { GitService } from "./git-service";
 
 const logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 
@@ -346,6 +347,19 @@ describe("GitService pull request snapshot", () => {
 			const snapshot = await snapshotService({ ancestry }).pullRequestSnapshot("/repo");
 
 			expect(snapshot.pullRequest?.number).toBe(number);
+		});
+
+		it("reads when it closed and merged, dropping times GitHub leaves unset", async () => {
+			mockMergedByName({ closedAt: "2026-09-22T00:00:00Z", mergedAt: "0001-01-01T00:00:00Z" });
+
+			const snapshot = await snapshotService({
+				ancestry: [`${PR_HEAD}..HEAD`],
+			}).pullRequestSnapshot("/repo");
+
+			expect(snapshot.pullRequest).toMatchObject({
+				closedAt: "2026-09-22T00:00:00Z",
+				mergedAt: null,
+			});
 		});
 
 		it("treats a head that is not an object name as unknown instead of passing it to git", async () => {

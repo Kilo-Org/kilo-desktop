@@ -130,6 +130,9 @@ async function deleteManagedModelFile(
 		if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
 	}
 	await rm(candidate, { force: true });
+	// A multi-file catalog download (shards, draft, projector) owns its whole folder.
+	const folder = path.dirname(candidate);
+	if (isWithinDirectory(managedRoot, folder)) await rm(folder, { force: true, recursive: true });
 	if (!originLink) return;
 	await rm(originLink, { force: true }).catch((error: unknown) =>
 		logger.warn(
@@ -386,6 +389,9 @@ export class LocalInferenceService {
 		}
 		if (this.#stopped) return;
 		const settings = this.serverSettings();
+		// The proxy must listen even without a kilo session (direct and LAN
+		// clients use it), so this await cannot move below the `!kilo` guard.
+		// react-doctor-disable-next-line react-doctor/async-defer-await
 		const proxy = await this.#options.proxy.ensureListening(
 			settings.port,
 			proxyBindHost(settings.serveOnLocalNetwork),

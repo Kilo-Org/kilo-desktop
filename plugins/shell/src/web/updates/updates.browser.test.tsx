@@ -26,6 +26,7 @@ const downloadedState: UpdateState = {
 	enabled: true,
 	status: "downloaded",
 	track: "stable",
+	installedTrack: "stable",
 	currentVersion: "1.2.2",
 	availableVersion: "1.2.3",
 	downloadedVersion: "1.2.3",
@@ -57,6 +58,22 @@ const availableState: UpdateState = {
 	downloadedVersion: null,
 	downloadUrl:
 		"https://updates.example.com/kilo-desktop/latest/linux/x64/kilo-desktop_1.2.3_amd64.deb",
+};
+
+/** A Preview installation on the Preview track, before any switch. */
+const previewInstallState: UpdateState = {
+	...idleState,
+	track: "preview",
+	installedTrack: "preview",
+	currentVersion: "1.2.3-preview-261118-10302",
+	availableVersion: null,
+};
+
+/** The same installation after switching to Stable, before Stable has caught up. */
+const waitingForStableState: UpdateState = {
+	...previewInstallState,
+	status: "up-to-date",
+	track: "stable",
 };
 
 type ActionResult = { accepted: boolean; state: UpdateState };
@@ -95,7 +112,7 @@ async function renderApp(
 		flags: { [UPDATE_TRACK_SWITCHER_FLAG]: options.flag !== false },
 		shellMain: { legalResources: () => options.resources ?? packagedResources({}) },
 		beforeRender: (main) => {
-			main.kernelSdk.domainObjects.provide(KernelOs, {
+			main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 				initialState: {},
 				methods: {
 					openExternal: ({ url }) => options.os?.openExternal?.(url) ?? true,
@@ -103,7 +120,7 @@ async function renderApp(
 					showLogs: () => ({ revealed: true }),
 					logFilePath: () => "/user-data/logs/main.log",
 				},
-			});
+			}));
 			if (options.state !== null)
 				provideUpdater(main, options.state ?? downloadedState, options.updater ?? {});
 		},
@@ -115,7 +132,7 @@ async function renderApp(
 function provideUpdater(main: MainKernel, initialState: UpdateState, fake: UpdaterFake): void {
 	const updater: DomainObjectProvider<typeof KernelUpdater> = main.kernelSdk.domainObjects.provide(
 		KernelUpdater,
-		{
+		() => ({
 			initialState,
 			methods: {
 				check: () => settle(fake.check?.() ?? { accepted: true, state: current() }),
@@ -123,7 +140,7 @@ function provideUpdater(main: MainKernel, initialState: UpdateState, fake: Updat
 					settle(fake.setTrack?.(track) ?? { accepted: false, state: current() }),
 				install: () => settle(fake.install?.() ?? { accepted: true, state: current() }),
 			},
-		},
+		}),
 	);
 	const current = () => updater.state;
 	const settle = async (result: ActionResult | Promise<ActionResult>) => {
@@ -250,7 +267,7 @@ describe("update-ready notice on its own", () => {
 	it("renders through the sidebar-notice point without the shell's window", async () => {
 		cleanup();
 		const host = await createPluginHost(
-			[{ manifest, definitions: SHELL_DEFINITIONS, web: { activate: activateUpdates } }],
+			[{ manifest, definitions: SHELL_DEFINITIONS, web: { register: activateUpdates } }],
 			{ host: { desktop: true } },
 		);
 		try {
@@ -269,12 +286,12 @@ describe("update-ready notice on its own", () => {
 	it("opens the download itself where there is no settings page to open", async () => {
 		cleanup();
 		const host = await createPluginHost(
-			[{ manifest, definitions: SHELL_DEFINITIONS, web: { activate: activateUpdates } }],
+			[{ manifest, definitions: SHELL_DEFINITIONS, web: { register: activateUpdates } }],
 			{ host: { desktop: true } },
 		);
 		try {
 			const openExternal = vi.fn((_url: string) => true);
-			host.main.kernelSdk.domainObjects.provide(KernelOs, {
+			host.main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 				initialState: {},
 				methods: {
 					openExternal: ({ url }) => openExternal(url),
@@ -282,7 +299,7 @@ describe("update-ready notice on its own", () => {
 					showLogs: () => ({ revealed: true }),
 					logFilePath: () => "/user-data/logs/main.log",
 				},
-			});
+			}));
 			provideUpdater(host.main, availableState, {});
 			host.renderSlot(SidebarNotice);
 
@@ -529,6 +546,47 @@ describe("About settings", () => {
 		await page.getByTestId("update-track-preview").click();
 
 		await expect.element(page.getByText("Switching update tracks is not enabled.")).toBeVisible();
+	});
+
+	it("explains that a Preview installation moves to Stable with the next Stable release", async () => {
+		const openExternal = vi.fn(() => true);
+		await openAbout({
+			state: previewInstallState,
+			os: { openExternal },
+			updater: { setTrack: () => ({ accepted: true, state: waitingForStableState }) },
+		});
+		await expect.element(page.getByTestId("update-track-awaiting-stable")).not.toBeInTheDocument();
+
+		await page.getByTestId("update-track").click();
+		await page.getByTestId("update-track-stable").click();
+
+		await vi.waitFor(() =>
+			expect(page.getByTestId("update-track-awaiting-stable").element().textContent).toContain(
+				"You'll be offered Stable 1.2.3 or later once it's released.",
+			),
+		);
+		await expect
+			.element(page.getByTestId("update-status-message"))
+			.toHaveTextContent("Waiting for Stable 1.2.3 or later.");
+
+		await page.getByTestId("update-track-download-stable").click();
+
+		await vi.waitFor(() => expect(openExternal).toHaveBeenCalledWith("https://kilo.ai/install"));
+	});
+
+	it("drops the Stable explanation once a Stable update is on its way", async () => {
+		await openAbout({
+			state: {
+				...downloadedState,
+				installedTrack: "preview",
+				currentVersion: "1.2.3-preview-261118-10302",
+			},
+		});
+
+		await expect
+			.element(page.getByTestId("update-status-message"))
+			.toHaveTextContent("Version 1.2.3 is ready to install.");
+		await expect.element(page.getByTestId("update-track-awaiting-stable")).not.toBeInTheDocument();
 	});
 
 	it("offers the track only while the switcher flag is on", async () => {

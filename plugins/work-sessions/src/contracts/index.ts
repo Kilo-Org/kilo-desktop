@@ -6,6 +6,8 @@ import {
 	Opener,
 	PaneObjectType,
 	Panes,
+	SessionCleanup,
+	SessionCleanupRule,
 	UrlObjectType,
 	Vcs,
 	WorkSessionObjectType,
@@ -14,11 +16,13 @@ import {
 	Workspaces,
 } from "./model";
 import {
+	CleanupSection,
 	LayoutPresets,
 	NewWorkSessionOption,
 	NotificationPreferences,
 	PaneKind,
 	PermissionAutoAnswer,
+	ResourceAction,
 	WorkSessionAction,
 	WorkSessionDecoration,
 	WorkSessionFacet,
@@ -28,6 +32,7 @@ import {
 	WorkSessionStarter,
 	WorkSessionsView,
 	WorkSessionsWindow,
+	WorkspaceSource,
 } from "./ui";
 
 export * from "./model";
@@ -68,6 +73,10 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 		NewWorkSessionOption,
 		WorkSessionStarter,
 		PermissionAutoAnswer,
+		WorkspaceSource,
+		ResourceAction,
+		SessionCleanupRule,
+		CleanupSection,
 	],
 	domainObjects: [
 		Workspaces,
@@ -76,6 +85,7 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 		Panes,
 		WorkSessionsWindow,
 		LayoutPresets,
+		SessionCleanup,
 		NotificationPreferences,
 	],
 	objectTypes: [

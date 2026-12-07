@@ -2,7 +2,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { KernelError, type DomainObjectProvider } from "@kilo-desktop/kernel";
+import { definePlugin, KernelError, type DomainObjectProvider } from "@kilo-desktop/kernel";
 import { createTestKernelPair, type TestKernelPair } from "@kilo-desktop/kernel/testing";
 import { KernelProvider } from "@kilo-desktop/kernel/web";
 import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
@@ -65,14 +65,14 @@ async function mountBoard() {
 			{
 				manifest: coreManifest,
 				definitions: CORE_DEFINITIONS,
-				entry: {
-					activate(sdk) {
-						swarm = sdk.domainObjects.provide(Swarm, {
+				entry: definePlugin({
+					register(sdk) {
+						swarm = sdk.domainObjects.provide(Swarm, () => ({
 							initialState: { boardEvents: true, team: true, enabled: true },
 							methods,
-						});
+						}));
 					},
-				},
+				}),
 			},
 			{ manifest, definitions: CHAT_DEFINITIONS, entry: EMPTY_ENTRY },
 		],

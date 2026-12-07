@@ -96,7 +96,7 @@ index 9f1e69a..7d8d2c6 100644
 +{"version":3,"file":"OpenCodeEventSource.js","names":[],"sources":["../src/OpenCodeEventSource.ts"],"sourcesContent":["import type { OpencodeClient } from \"@opencode-ai/sdk/v2/client\";\nimport type { OpenCodeServerEvent } from \"./types\";\n\ntype Listener = (event: OpenCodeServerEvent) => void;\n\nexport type OpenCodeEventSubscriber = (options: {\n  signal: AbortSignal;\n  sseMaxRetryAttempts: number;\n}) => Promise<{ stream: AsyncIterable<unknown> }>;\n\nconst asRecord = (value: unknown): Record<string, unknown> | null => {\n  return typeof value === \"object\" && value !== null\n    ? (value as Record<string, unknown>)\n    : null;\n};\n\nconst extractSessionId = (\n  type: string,\n  properties: Record<string, unknown>,\n): string | undefined => {\n  if (typeof properties.sessionID === \"string\") {\n    return properties.sessionID;\n  }\n\n  const info = asRecord(properties.info);\n  if (info) {\n    if (typeof info.sessionID === \"string\") {\n      return info.sessionID;\n    }\n\n    if (\n      (type === \"session.created\" ||\n        type === \"session.updated\" ||\n        type === \"session.deleted\") &&\n      typeof info.id === \"string\"\n    ) {\n      return info.id;\n    }\n  }\n\n  const part = asRecord(properties.part);\n  if (part && typeof part.sessionID === \"string\") {\n    return part.sessionID;\n  }\n\n  return undefined;\n};\n\nconst normalizeEventPayload = (event: unknown): OpenCodeServerEvent | null => {\n  const outer = asRecord(event);\n  if (!outer) return null;\n\n  const payload = asRecord(outer.payload);\n  const candidate = payload ?? outer;\n\n  if (\n    typeof candidate.type !== \"string\" ||\n    !(\"properties\" in candidate) ||\n    !asRecord(candidate.properties)\n  ) {\n    return null;\n  }\n\n  const normalized = {\n    type: candidate.type,\n    properties: candidate.properties as Record<string, unknown>,\n    directory: typeof outer.directory === \"string\" ? outer.directory : undefined,\n    sessionId: extractSessionId(\n      candidate.type,\n      candidate.properties as Record<string, unknown>,\n    ),\n    raw: event,\n  } satisfies OpenCodeServerEvent;\n\n  return normalized;\n};\n\nexport const STREAM_RECONNECTED_EVENT_TYPE = \"stream.reconnected\";\n\nexport class OpenCodeEventSource {\n  private readonly listeners = new Set<Listener>();\n  private readonly reconnectDelayMs = 1_000;\n  private readonly maxReconnectDelayMs = 30_000;\n  private abortController: AbortController | null = null;\n  private connectionPromise: Promise<void> | null = null;\n  private stopped = false;\n  private nextReconnectDelayMs = this.reconnectDelayMs;\n  private hadConnection = false;\n\n  private readonly client: OpencodeClient;\n  private readonly subscribeToEvents: OpenCodeEventSubscriber;\n  private readonly onEvent: ((event: OpenCodeServerEvent) => void) | undefined;\n\n  constructor(\n    client: OpencodeClient,\n    subscribeToEvents?: OpenCodeEventSubscriber,\n    onEvent?: (event: OpenCodeServerEvent) => void,\n  ) {\n    this.client = client;\n    this.subscribeToEvents =\n      subscribeToEvents ??\n      ((options) => this.client.event.subscribe(undefined, options));\n    this.onEvent = onEvent;\n  }\n\n  public subscribe(listener: Listener) {\n    this.listeners.add(listener);\n    this.connect();\n\n    return () => {\n      this.listeners.delete(listener);\n      if (this.listeners.size === 0) {\n        this.disconnect();\n      }\n    };\n  }\n\n  public dispose() {\n    this.stopped = true;\n    this.disconnect();\n  }\n\n  private emit(event: OpenCodeServerEvent) {\n    for (const listener of this.listeners) {\n      try {\n        listener(event);\n      } catch (error) {\n        console.error(\"[react-opencode] Listener threw an error\", error);\n      }\n    }\n  }\n\n  private connect() {\n    if (this.connectionPromise || this.stopped) return;\n    const connection = this.run().finally(() => {\n      if (this.connectionPromise === connection) {\n        this.connectionPromise = null;\n        if (!this.stopped && this.listeners.size > 0) {\n          this.connect();\n        }\n      }\n    });\n    this.connectionPromise = connection;\n  }\n\n  private disconnect() {\n    this.abortController?.abort();\n    this.abortController = null;\n  }\n\n  private async run() {\n    while (!this.stopped) {\n      if (this.listeners.size === 0) return;\n\n      const abortController = new AbortController();\n      this.abortController = abortController;\n      let failedToConnect = true;\n      let reconnectDelayMs = this.reconnectDelayMs;\n\n      try {\n        const subscription = await this.subscribeToEvents({\n          signal: abortController.signal,\n          sseMaxRetryAttempts: 1,\n        });\n        failedToConnect = false;\n        this.nextReconnectDelayMs = this.reconnectDelayMs;\n\n        if (this.hadConnection) {\n          this.emit({\n            type: STREAM_RECONNECTED_EVENT_TYPE,\n            sessionId: undefined,\n            raw: undefined,\n            properties: {},\n          });\n        }\n        this.hadConnection = true;\n\n        for await (const event of subscription.stream) {\n          if (abortController.signal.aborted || this.stopped) {\n            return;\n          }\n\n          const normalized = normalizeEventPayload(event);\n          if (!normalized) continue;\n          this.onEvent?.(normalized);\n          this.emit(normalized);\n        }\n        if (abortController.signal.aborted || this.stopped) {\n          return;\n        }\n      } catch (error) {\n        if (abortController.signal.aborted || this.stopped) return;\n        console.warn(\n          \"[react-opencode] OpenCode event stream disconnected\",\n          error,\n        );\n        if (failedToConnect) {\n          reconnectDelayMs = this.nextReconnectDelayMs;\n          this.nextReconnectDelayMs = Math.min(\n            this.nextReconnectDelayMs * 2,\n            this.maxReconnectDelayMs,\n          );\n        }\n      } finally {\n        if (this.abortController === abortController) {\n          this.abortController = null;\n        }\n      }\n\n      if (this.listeners.size === 0) return;\n\n      await new Promise((resolve) => setTimeout(resolve, reconnectDelayMs));\n    }\n  }\n}\n"],"mappings":";AAUA,MAAM,YAAY,UAAmD;CACnE,OAAO,OAAO,UAAU,YAAY,UAAU,OACzC,QACD;AACN;AAEA,MAAM,oBACJ,MACA,eACuB;CACvB,IAAI,OAAO,WAAW,cAAc,UAClC,OAAO,WAAW;CAGpB,MAAM,OAAO,SAAS,WAAW,IAAI;CACrC,IAAI,MAAM;EACR,IAAI,OAAO,KAAK,cAAc,UAC5B,OAAO,KAAK;EAGd,KACG,SAAS,qBACR,SAAS,qBACT,SAAS,sBACX,OAAO,KAAK,OAAO,UAEnB,OAAO,KAAK;CAEhB;CAEA,MAAM,OAAO,SAAS,WAAW,IAAI;CACrC,IAAI,QAAQ,OAAO,KAAK,cAAc,UACpC,OAAO,KAAK;AAIhB;AAEA,MAAM,yBAAyB,UAA+C;CAC5E,MAAM,QAAQ,SAAS,KAAK;CAC5B,IAAI,CAAC,OAAO,OAAO;CAGnB,MAAM,YADU,SAAS,MAAM,OACP,KAAK;CAE7B,IACE,OAAO,UAAU,SAAS,YAC1B,EAAE,gBAAgB,cAClB,CAAC,SAAS,UAAU,UAAU,GAE9B,OAAO;CAcT,OAAO;EAVL,MAAM,UAAU;EAChB,YAAY,UAAU;EACtB,WAAW,OAAO,MAAM,cAAc,WAAW,MAAM,YAAY,KAAA;EACnE,WAAW,iBACT,UAAU,MACV,UAAU,UACZ;EACA,KAAK;CAGS;AAClB;AAEA,MAAa,gCAAgC;AAE7C,IAAa,sBAAb,MAAiC;CAC/B,4BAA6B,IAAI,IAAc;CAC/C,mBAAoC;CACpC,sBAAuC;CACvC,kBAAkD;CAClD,oBAAkD;CAClD,UAAkB;CAClB,uBAA+B,KAAK;CACpC,gBAAwB;CAExB;CACA;CACA;CAEA,YACE,QACA,mBACA,SACA;EACA,KAAK,SAAS;EACd,KAAK,oBACH,uBACE,YAAY,KAAK,OAAO,MAAM,UAAU,KAAA,GAAW,OAAO;EAC9D,KAAK,UAAU;CACjB;CAEA,UAAiB,UAAoB;EACnC,KAAK,UAAU,IAAI,QAAQ;EAC3B,KAAK,QAAQ;EAEb,aAAa;GACX,KAAK,UAAU,OAAO,QAAQ;GAC9B,IAAI,KAAK,UAAU,SAAS,GAC1B,KAAK,WAAW;EAEpB;CACF;CAEA,UAAiB;EACf,KAAK,UAAU;EACf,KAAK,WAAW;CAClB;CAEA,KAAa,OAA4B;EACvC,KAAK,MAAM,YAAY,KAAK,WAC1B,IAAI;GACF,SAAS,KAAK;EAChB,SAAS,OAAO;GACd,QAAQ,MAAM,4CAA4C,KAAK;EACjE;CAEJ;CAEA,UAAkB;EAChB,IAAI,KAAK,qBAAqB,KAAK,SAAS;EAC5C,MAAM,aAAa,KAAK,IAAI,CAAC,CAAC,cAAc;GAC1C,IAAI,KAAK,sBAAsB,YAAY;IACzC,KAAK,oBAAoB;IACzB,IAAI,CAAC,KAAK,WAAW,KAAK,UAAU,OAAO,GACzC,KAAK,QAAQ;GAEjB;EACF,CAAC;EACD,KAAK,oBAAoB;CAC3B;CAEA,aAAqB;EACnB,KAAK,iBAAiB,MAAM;EAC5B,KAAK,kBAAkB;CACzB;CAEA,MAAc,MAAM;EAClB,OAAO,CAAC,KAAK,SAAS;GACpB,IAAI,KAAK,UAAU,SAAS,GAAG;GAE/B,MAAM,kBAAkB,IAAI,gBAAgB;GAC5C,KAAK,kBAAkB;GACvB,IAAI,kBAAkB;GACtB,IAAI,mBAAmB,KAAK;GAE5B,IAAI;IACF,MAAM,eAAe,MAAM,KAAK,kBAAkB;KAChD,QAAQ,gBAAgB;KACxB,qBAAqB;IACvB,CAAC;IACD,kBAAkB;IAClB,KAAK,uBAAuB,KAAK;IAEjC,IAAI,KAAK,eACP,KAAK,KAAK;KACR,MAAM;KACN,WAAW,KAAA;KACX,KAAK,KAAA;KACL,YAAY,CAAC;IACf,CAAC;IAEH,KAAK,gBAAgB;IAErB,WAAW,MAAM,SAAS,aAAa,QAAQ;KAC7C,IAAI,gBAAgB,OAAO,WAAW,KAAK,SACzC;KAGF,MAAM,aAAa,sBAAsB,KAAK;KAC9C,IAAI,CAAC,YAAY;KACjB,KAAK,UAAU,UAAU;KACzB,KAAK,KAAK,UAAU;IACtB;IACA,IAAI,gBAAgB,OAAO,WAAW,KAAK,SACzC;GAEJ,SAAS,OAAO;IACd,IAAI,gBAAgB,OAAO,WAAW,KAAK,SAAS;IACpD,QAAQ,KACN,uDACA,KACF;IACA,IAAI,iBAAiB;KACnB,mBAAmB,KAAK;KACxB,KAAK,uBAAuB,KAAK,IAC/B,KAAK,uBAAuB,GAC5B,KAAK,mBACP;IACF;GACF,UAAU;IACR,IAAI,KAAK,oBAAoB,iBAC3B,KAAK,kBAAkB;GAE3B;GAEA,IAAI,KAAK,UAAU,SAAS,GAAG;GAE/B,MAAM,IAAI,SAAS,YAAY,WAAW,SAAS,gBAAgB,CAAC;EACtE;CACF;AACF"}
 \ No newline at end of file
 diff --git a/dist/OpenCodeThreadController.d.ts b/dist/OpenCodeThreadController.d.ts
-index 6ccaa3d..a240225 100644
+index 6ccaa3d..deae5cc 100644
 --- a/dist/OpenCodeThreadController.d.ts
 +++ b/dist/OpenCodeThreadController.d.ts
 @@ -3,6 +3,8 @@ import { OpenCodeEventSource } from "./OpenCodeEventSource.js";
@@ -108,7 +108,16 @@ index 6ccaa3d..a240225 100644
  type OpenCodeEventSourceProvider = () => Pick<OpenCodeEventSource, "subscribe">;
  declare class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    private state;
-@@ -53,5 +55,5 @@ declare class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -32,6 +34,8 @@ declare class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+   private ensureEventSubscription;
+   private handleStreamReconnect;
+   dispose(): void;
++  /** Still applying its session's events: listened to, or running without listeners. */
++  isAttachedToEvents(): boolean;
+   getState: () => OpenCodeThreadState;
+   subscribe: (listener: () => void) => () => void;
+   load(force?: boolean): Promise<void>;
+@@ -53,5 +57,5 @@ declare class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    private dispatch;
  }
  //#endregion
@@ -117,10 +126,10 @@ index 6ccaa3d..a240225 100644
  //# sourceMappingURL=OpenCodeThreadController.d.ts.map
 \ No newline at end of file
 diff --git a/dist/OpenCodeThreadController.js b/dist/OpenCodeThreadController.js
-index 81f121b..100b8e4 100644
+index 81f121b..a745360 100644
 --- a/dist/OpenCodeThreadController.js
 +++ b/dist/OpenCodeThreadController.js
-@@ -103,13 +103,34 @@ const isSupportedDelta = (state, messageId, partId, field) => {
+@@ -103,13 +103,36 @@ const isSupportedDelta = (state, messageId, partId, field) => {
  	if (!part) return false;
  	return field === "text" && (part.type === "text" || part.type === "reasoning");
  };
@@ -141,6 +150,7 @@ index 81f121b..100b8e4 100644
 +	"run.cancelling",
 +	"run.reverting"
 +]);
++const isThreadRunning = (state) => state.runState.type === "streaming" || state.runState.type === "cancelling" || state.runState.type === "reverting" || state.sessionStatus?.type === "busy" || state.sessionStatus?.type === "retry";
  var OpenCodeThreadController = class OpenCodeThreadController {
  	state;
  	listeners = /* @__PURE__ */ new Set();
@@ -148,6 +158,7 @@ index 81f121b..100b8e4 100644
  	unsubscribeFromEvents = null;
 +	stopStaleWatch = null;
 +	stale = false;
++	disposed = false;
  	loadPromise = null;
 +	historyEpoch = 0;
  	reconnectSyncToken = 0;
@@ -155,7 +166,7 @@ index 81f121b..100b8e4 100644
  	childControllersById = /* @__PURE__ */ new Map();
  	childSessionIdByPartId = /* @__PURE__ */ new Map();
  	ancestorSessionIds;
-@@ -158,9 +179,12 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -158,9 +181,12 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	}
  	discard() {
  		this.loadPromise = null;
@@ -168,7 +179,7 @@ index 81f121b..100b8e4 100644
  		for (const entry of this.childControllersById.values()) {
  			entry.unsubscribe?.();
  			entry.controller.discard();
-@@ -230,6 +254,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -230,6 +256,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	syncChildSessionIndex(event) {
  		switch (event.type) {
  			case "history.loaded":
@@ -176,13 +187,14 @@ index 81f121b..100b8e4 100644
  			case "message.removed":
  				this.rebuildChildSessionIndex();
  				break;
-@@ -242,8 +267,23 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -242,8 +269,24 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  			default: break;
  		}
  	}
-+	watchForStaleness() {
++	watchForStaleness(applied) {
 +		if (this.stopStaleWatch) return;
 +		this.stopStaleWatch = this.getEventSource().subscribe((event) => {
++			if (event === applied) return;
 +			if (event.type !== "stream.reconnected" && event.sessionId !== this.sessionId) return;
 +			this.stale = true;
 +			this.stopWatchingForStaleness();
@@ -200,9 +212,11 @@ index 81f121b..100b8e4 100644
  		this.unsubscribeFromEvents = this.getEventSource().subscribe((event) => {
  			if (event.type === "stream.reconnected") {
  				this.handleStreamReconnect();
-@@ -252,14 +292,13 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -251,15 +294,15 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+ 			}
  			if (event.sessionId !== this.sessionId) return;
  			this.handleServerEvent(event);
++			this.detachFromEventsIfUnobserved(event);
  		});
 +		this.syncSessionStatus();
  	}
@@ -221,7 +235,7 @@ index 81f121b..100b8e4 100644
  			if (status) this.dispatch({
  				type: "session.status",
  				status
-@@ -269,6 +308,12 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -269,6 +312,12 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  				sessionId: this.sessionId
  			});
  		});
@@ -234,20 +248,49 @@ index 81f121b..100b8e4 100644
  		this.client.permission.list(void 0, OPEN_CODE_REQUEST_OPTIONS).catch(() => null).then((response) => {
  			if (!response || token !== this.reconnectSyncToken) return;
  			for (const item of response.data ?? []) {
-@@ -297,6 +342,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -295,38 +344,68 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+ 		});
+ 	}
  	dispose() {
++		this.disposed = true;
++		this.listeners.clear();
++		this.stopWatchingForStaleness();
++		if (isThreadRunning(this.state)) return;
  		this.unsubscribeFromEvents?.();
  		this.unsubscribeFromEvents = null;
 +		this.stopWatchingForStaleness();
  		this.detachChildControllers();
- 		this.listeners.clear();
+-		this.listeners.clear();
++	}
++	/** Still applying its session's events: listened to, or running without listeners. */
++	isAttachedToEvents() {
++		return this.unsubscribeFromEvents !== null;
++	}
++	detachFromEventsIfUnobserved(applied) {
++		if (this.listeners.size > 0) return;
++		if (this.unsubscribeFromEvents && isThreadRunning(this.state)) return;
++		this.unsubscribeFromEvents?.();
++		this.unsubscribeFromEvents = null;
++		this.detachChildControllers();
++		if (!this.disposed) this.watchForStaleness(applied);
  	}
-@@ -314,19 +360,37 @@ var OpenCodeThreadController = class OpenCodeThreadController {
- 				this.unsubscribeFromEvents?.();
- 				this.unsubscribeFromEvents = null;
- 				this.detachChildControllers();
-+				this.watchForStaleness();
- 			}
+ 	getState = () => {
+ 		return this.state;
+ 	};
+ 	subscribe = (listener) => {
+ 		const wasDetached = this.listeners.size === 0;
++		this.disposed = false;
+ 		this.listeners.add(listener);
+ 		this.ensureEventSubscription();
+ 		if (wasDetached) for (const [sessionId, entry] of this.childControllersById) this.attachChildController(sessionId, entry);
+ 		return () => {
+ 			this.listeners.delete(listener);
+-			if (this.listeners.size === 0) {
+-				this.unsubscribeFromEvents?.();
+-				this.unsubscribeFromEvents = null;
+-				this.detachChildControllers();
+-			}
++			this.detachFromEventsIfUnobserved();
  		};
  	};
  	async load(force = false) {
@@ -283,7 +326,7 @@ index 81f121b..100b8e4 100644
  		}).catch((error) => {
  			if (this.loadPromise !== request) throw error;
  			this.dispatch({
-@@ -343,6 +407,32 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -343,6 +422,32 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	refresh() {
  		return this.load(true);
  	}
@@ -316,7 +359,7 @@ index 81f121b..100b8e4 100644
  	createPendingMessage(message) {
  		const parts = flattenMessageParts(message);
  		return {
-@@ -358,6 +448,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -358,6 +463,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  		};
  	}
  	async promptMessage(message, pending, options) {
@@ -324,7 +367,7 @@ index 81f121b..100b8e4 100644
  		this.dispatch({ type: "run.started" });
  		try {
  			await this.client.session.promptAsync({
-@@ -424,10 +515,13 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -424,10 +530,13 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	async revert(messageId) {
  		this.dispatch({ type: "run.reverting" });
  		try {
@@ -339,7 +382,7 @@ index 81f121b..100b8e4 100644
  		} catch (error) {
  			this.dispatch({
  				type: "run.failed",
-@@ -437,7 +531,16 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -437,7 +546,16 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  		}
  	}
  	async unrevert() {
@@ -357,7 +400,7 @@ index 81f121b..100b8e4 100644
  	}
  	async fork(messageId) {
  		const response = await this.client.session.fork({
-@@ -450,7 +553,8 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -450,7 +568,8 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	async replyToPermission(permissionId, response) {
  		await this.client.permission.reply({
  			requestID: permissionId,
@@ -367,7 +410,7 @@ index 81f121b..100b8e4 100644
  		}, OPEN_CODE_REQUEST_OPTIONS);
  		this.dispatch({
  			type: "permission.replied",
-@@ -621,6 +725,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -621,6 +740,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  		});
  	}
  	dispatch(event) {
@@ -375,7 +418,7 @@ index 81f121b..100b8e4 100644
  		const nextState = reduceOpenCodeThreadState(this.state, event);
  		if (nextState === this.state) return;
  		this.state = nextState;
-@@ -629,6 +734,6 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -629,6 +749,6 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	}
  };
  //#endregion
@@ -385,10 +428,10 @@ index 81f121b..100b8e4 100644
  //# sourceMappingURL=OpenCodeThreadController.js.map
 \ No newline at end of file
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index e97bb56..5a4d67d 100644
+index e97bb56..862629b 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
-@@ -1,11 +1,12 @@
+@@ -1,11 +1,13 @@
 -import { AssistantMessage, Event, FilePart, GlobalSession, Message, MessageWithParts, Model, OpenCodeLoadState, OpenCodePartPayload, OpenCodePermissionRequest, OpenCodePermissionResponse, OpenCodeProjectedThreadMessage, OpenCodeQuestionRequest, OpenCodeRunState, OpenCodeRuntime, OpenCodeRuntimeExtras, OpenCodeRuntimeOptions, OpenCodeServerEvent, OpenCodeServerMessage, OpenCodeStateEvent, OpenCodeThreadControllerLike, OpenCodeThreadControllerSnapshot, OpenCodeThreadState, OpenCodeThreadStateSelector, OpenCodeUnhandledEvent, OpenCodeUserMessageOptions, OpencodeClient, OpencodeClientConfig, Part, PendingUserMessage, PermissionRequest, Provider, QuestionAnswer, QuestionRequest, ReasoningPart, Session, SessionStatus, SnapshotPart, StepFinishPart, StepStartPart, TextPart, ToolPart, ToolState, UserMessage } from "./types.js";
 -import { OpenCodeEventSource, STREAM_RECONNECTED_EVENT_TYPE } from "./OpenCodeEventSource.js";
 -import { OpenCodeThreadController } from "./OpenCodeThreadController.js";
@@ -403,16 +446,16 @@ index e97bb56..5a4d67d 100644
  import { createOpenCodeThreadState, reduceOpenCodeThreadState } from "./openCodeThreadState.js";
 -import { projectOpenCodeThreadMessages } from "./openCodeMessageProjection.js";
 +import { LocalMcpApp, OpenCodeProjectionCache, createOpenCodeProjectionCache, projectOpenCodeThreadMessages, projectOpenCodeThreadRepository, setLocalMcpApps } from "./openCodeMessageProjection.js";
++import { OpenCodeEditError } from "./openCodeEditError.js";
  import { createOpencodeClient } from "@opencode-ai/sdk/v2/client";
 -export { type AssistantMessage, type Event, type FilePart, type GlobalSession, type Message, type MessageWithParts, type Model, OpenCodeAttachmentAdapter, type OpenCodeAttachmentAdapterOptions, OpenCodeEventSource, type OpenCodeLoadState, type OpenCodePartPayload, type OpenCodePermissionRequest, type OpenCodePermissionResponse, type OpenCodeProjectedThreadMessage, type OpenCodeQuestionRequest, type OpenCodeRunState, type OpenCodeRuntime, type OpenCodeRuntimeExtras, type OpenCodeRuntimeOptions, type OpenCodeServerEvent, type OpenCodeServerMessage, type OpenCodeStateEvent, OpenCodeThreadController, type OpenCodeThreadControllerLike, type OpenCodeThreadControllerSnapshot, type OpenCodeThreadState, type OpenCodeThreadStateSelector, type OpenCodeUnhandledEvent, type OpenCodeUserMessageOptions, type OpencodeClient, type OpencodeClientConfig, type Part, type PendingUserMessage, type PermissionRequest, type Provider, type QuestionAnswer, type QuestionRequest, type ReasoningPart, STREAM_RECONNECTED_EVENT_TYPE, type Session, type SessionStatus, type SnapshotPart, type StepFinishPart, type StepStartPart, type TextPart, type ToolPart, type ToolState, type UserMessage, createOpenCodeThreadState, createOpencodeClient, projectOpenCodeThreadMessages, reduceOpenCodeThreadState, useOpenCodePermissions, useOpenCodeQuestions, useOpenCodeRuntime, useOpenCodeRuntimeExtras, useOpenCodeSession, useOpenCodeStreamingTiming, useOpenCodeThreadState };
 \ No newline at end of file
-+export { OPEN_CODE_HISTORY_PAGE_SIZE, type AssistantMessage, type Event, type FilePart, type GlobalSession, type LocalMcpApp, type Message, type MessageWithParts, type Model, OpenCodeAttachmentAdapter, type OpenCodeAttachmentAdapterOptions, OpenCodeEventSource, type OpenCodeEventSourceLike, type OpenCodeEventSubscriber, type OpenCodeLoadState, type OpenCodeMessageQueueController, type OpenCodeOlderHistory, type OpenCodeMessageQueueControls, type OpenCodeMessageQueueDriver, type OpenCodeMessageQueueOptions, type OpenCodePartPayload, type OpenCodePermissionRequest, type OpenCodePermissionResponse, type OpenCodeProjectedThreadMessage, type OpenCodeProjectionCache, type OpenCodeQuestionRequest, type OpenCodeRunState, type OpenCodeRuntime, type OpenCodeRuntimeBackend, type OpenCodeRuntimeExtras, type OpenCodeRuntimeOptions, type OpenCodeServerEvent, type OpenCodeServerMessage, type OpenCodeSessionRef, type OpenCodeStateEvent, OpenCodeThreadController, type OpenCodeThreadControllerLike, type OpenCodeThreadControllerSnapshot, type OpenCodeThreadState, type OpenCodeThreadStateSelector, type OpenCodeUnhandledEvent, type OpenCodeUserMessageOptions, type OpencodeClient, type OpencodeClientConfig, type Part, type PendingUserMessage, type PermissionRequest, type Provider, type QuestionAnswer, type QuestionRequest, type ReasoningPart, STREAM_RECONNECTED_EVENT_TYPE, type Session, type SessionStatus, type SnapshotPart, type StepFinishPart, type StepStartPart, type TextPart, type ToolPart, type ToolState, type UserMessage, createOpenCodeMessageQueue, createOpenCodeProjectionCache, createOpenCodeThreadState, createOpencodeClient, projectOpenCodeThreadMessages, projectOpenCodeThreadRepository, reduceOpenCodeThreadState, setLocalMcpApps, useOpenCodePermissions, useOpenCodeQuestions, useOpenCodeRuntime, useOpenCodeRuntimeExtras, useOpenCodeSession, useOpenCodeStreamingTiming, useOpenCodeThreadState };
-\ No newline at end of file
++export { OPEN_CODE_HISTORY_PAGE_SIZE, type AssistantMessage, type Event, type FilePart, type GlobalSession, type LocalMcpApp, type Message, type MessageWithParts, type Model, OpenCodeAttachmentAdapter, type OpenCodeAttachmentAdapterOptions, OpenCodeEditError, OpenCodeEventSource, type OpenCodeEventSourceLike, type OpenCodeEventSubscriber, type OpenCodeLoadState, type OpenCodeMessageQueueController, type OpenCodeOlderHistory, type OpenCodeMessageQueueControls, type OpenCodeMessageQueueDriver, type OpenCodeMessageQueueOptions, type OpenCodePartPayload, type OpenCodePermissionRequest, type OpenCodePermissionResponse, type OpenCodeProjectedThreadMessage, type OpenCodeProjectionCache, type OpenCodeQuestionRequest, type OpenCodeRunState, type OpenCodeRuntime, type OpenCodeRuntimeBackend, type OpenCodeRuntimeExtras, type OpenCodeRuntimeOptions, type OpenCodeServerEvent, type OpenCodeServerMessage, type OpenCodeSessionRef, type OpenCodeStateEvent, OpenCodeThreadController, type OpenCodeThreadControllerLike, type OpenCodeThreadControllerSnapshot, type OpenCodeThreadState, type OpenCodeThreadStateSelector, type OpenCodeUnhandledEvent, type OpenCodeUserMessageOptions, type OpencodeClient, type OpencodeClientConfig, type Part, type PendingUserMessage, type PermissionRequest, type Provider, type QuestionAnswer, type QuestionRequest, type ReasoningPart, STREAM_RECONNECTED_EVENT_TYPE, type Session, type SessionStatus, type SnapshotPart, type StepFinishPart, type StepStartPart, type TextPart, type ToolPart, type ToolState, type UserMessage, createOpenCodeMessageQueue, createOpenCodeProjectionCache, createOpenCodeThreadState, createOpencodeClient, projectOpenCodeThreadMessages, projectOpenCodeThreadRepository, reduceOpenCodeThreadState, setLocalMcpApps, useOpenCodePermissions, useOpenCodeQuestions, useOpenCodeRuntime, useOpenCodeRuntimeExtras, useOpenCodeSession, useOpenCodeStreamingTiming, useOpenCodeThreadState };
 diff --git a/dist/index.js b/dist/index.js
-index 835997d..0358789 100644
+index 835997d..b57623b 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -1,10 +1,11 @@
+@@ -1,10 +1,12 @@
  import { OpenCodeEventSource, STREAM_RECONNECTED_EVENT_TYPE } from "./OpenCodeEventSource.js";
  import { createOpenCodeThreadState, reduceOpenCodeThreadState } from "./openCodeThreadState.js";
 -import { OpenCodeThreadController } from "./OpenCodeThreadController.js";
@@ -424,9 +467,69 @@ index 835997d..0358789 100644
  import { useOpenCodeStreamingTiming } from "./useOpenCodeStreamingTiming.js";
  import { useOpenCodeRuntime } from "./useOpenCodeRuntime.js";
  import { OpenCodeAttachmentAdapter } from "./openCodeAttachmentAdapter.js";
++import { OpenCodeEditError } from "./openCodeEditError.js";
  import { createOpencodeClient } from "@opencode-ai/sdk/v2/client";
 -export { OpenCodeAttachmentAdapter, OpenCodeEventSource, OpenCodeThreadController, STREAM_RECONNECTED_EVENT_TYPE, createOpenCodeThreadState, createOpencodeClient, projectOpenCodeThreadMessages, reduceOpenCodeThreadState, useOpenCodePermissions, useOpenCodeQuestions, useOpenCodeRuntime, useOpenCodeRuntimeExtras, useOpenCodeSession, useOpenCodeStreamingTiming, useOpenCodeThreadState };
-+export { OPEN_CODE_HISTORY_PAGE_SIZE, OpenCodeAttachmentAdapter, OpenCodeEventSource, OpenCodeThreadController, STREAM_RECONNECTED_EVENT_TYPE, createOpenCodeMessageQueue, createOpenCodeProjectionCache, createOpenCodeThreadState, createOpencodeClient, projectOpenCodeThreadMessages, projectOpenCodeThreadRepository, reduceOpenCodeThreadState, setLocalMcpApps, useOpenCodePermissions, useOpenCodeQuestions, useOpenCodeRuntime, useOpenCodeRuntimeExtras, useOpenCodeSession, useOpenCodeStreamingTiming, useOpenCodeThreadState };
++export { OPEN_CODE_HISTORY_PAGE_SIZE, OpenCodeAttachmentAdapter, OpenCodeEditError, OpenCodeEventSource, OpenCodeThreadController, STREAM_RECONNECTED_EVENT_TYPE, createOpenCodeMessageQueue, createOpenCodeProjectionCache, createOpenCodeThreadState, createOpencodeClient, projectOpenCodeThreadMessages, projectOpenCodeThreadRepository, reduceOpenCodeThreadState, setLocalMcpApps, useOpenCodePermissions, useOpenCodeQuestions, useOpenCodeRuntime, useOpenCodeRuntimeExtras, useOpenCodeSession, useOpenCodeStreamingTiming, useOpenCodeThreadState };
+diff --git a/dist/openCodeEditError.d.ts b/dist/openCodeEditError.d.ts
+new file mode 100644
+index 0000000..8aed5c1
+--- /dev/null
++++ b/dist/openCodeEditError.d.ts
+@@ -0,0 +1,23 @@
++import { AppendMessage, MessageNotSentError } from "@assistant-ui/react";
++
++//#region src/openCodeEditError.d.ts
++/**
++ * Editing a sent message failed before the edit was prompted. As a
++ * `MessageNotSentError`, assistant-ui reopens the edit with its draft while
++ * the edited message is still shown (a failed revert). It also carries what
++ * the app needs to recover once the revert has hidden the message (a failed
++ * prompt): which step failed, the edited message's id, and the draft.
++ */
++declare class OpenCodeEditError extends MessageNotSentError {
++  readonly stage: "revert" | "send";
++  readonly sourceId: string;
++  readonly draft: AppendMessage;
++  constructor(input: {
++    stage: "revert" | "send";
++    sourceId: string;
++    draft: AppendMessage;
++    cause: unknown;
++  });
++}
++//#endregion
++export { OpenCodeEditError };
+diff --git a/dist/openCodeEditError.js b/dist/openCodeEditError.js
+new file mode 100644
+index 0000000..f91ce0a
+--- /dev/null
++++ b/dist/openCodeEditError.js
+@@ -0,0 +1,24 @@
++import { MessageNotSentError } from "@assistant-ui/react";
++//#region src/openCodeEditError.ts
++/**
++* Editing a sent message failed before the edit was prompted. As a
++* `MessageNotSentError`, assistant-ui reopens the edit with its draft while
++* the edited message is still shown (a failed revert). It also carries what
++* the app needs to recover once the revert has hidden the message (a failed
++* prompt): which step failed, the edited message's id, and the draft.
++*/
++var OpenCodeEditError = class extends MessageNotSentError {
++	stage;
++	sourceId;
++	draft;
++	constructor(input) {
++		super(input.stage === "revert" ? "Could not revert to the edited message" : "Could not send the edited message");
++		this.name = "OpenCodeEditError";
++		this.cause = input.cause;
++		this.stage = input.stage;
++		this.sourceId = input.sourceId;
++		this.draft = input.draft;
++	}
++};
++//#endregion
++export { OpenCodeEditError };
 diff --git a/dist/openCodeMessageProjection.d.ts b/dist/openCodeMessageProjection.d.ts
 index 2ee4f06..013cb77 100644
 --- a/dist/openCodeMessageProjection.d.ts
@@ -460,7 +563,7 @@ index 2ee4f06..013cb77 100644
  //# sourceMappingURL=openCodeMessageProjection.d.ts.map
 \ No newline at end of file
 diff --git a/dist/openCodeMessageProjection.js b/dist/openCodeMessageProjection.js
-index 014532f..1857c26 100644
+index 014532f..7c755b4 100644
 --- a/dist/openCodeMessageProjection.js
 +++ b/dist/openCodeMessageProjection.js
 @@ -3,6 +3,10 @@ import { projectOpenCodePermissionApproval, projectResolvedOpenCodePermissionApp
@@ -536,8 +639,13 @@ index 014532f..1857c26 100644
  	}
  	return content;
  };
-@@ -264,17 +279,29 @@ const projectUserMessage = (message) => {
- 	if (message.parts.length === 0) return splitUserParts(message.shadowParts ?? []);
+@@ -261,20 +276,36 @@ const projectUserFileAttachment = (part) => {
+ 	};
+ };
+ const projectUserMessage = (message) => {
+-	if (message.parts.length === 0) return splitUserParts(message.shadowParts ?? []);
++	const sent = splitUserParts(message.shadowParts ?? []);
++	if (message.parts.length === 0) return sent;
  	const content = [];
  	const attachments = [];
 -	for (const part of message.parts) if (part.type === "text") content.push({
@@ -552,9 +660,14 @@ index 014532f..1857c26 100644
 +		});
 +	}
  	else if (part.type === "file") attachments.push(projectUserFileAttachment(part));
++	// The server echoes a sent message one part at a time (its text before its
++	// files): until a kind has arrived, the sent copy stands in for it, so the
++	// message doesn't lose its images (or text) for a frame and jump.
  	return {
- 		content,
- 		attachments
+-		content,
+-		attachments
++		content: content.length === 0 ? sent.content : content,
++		attachments: attachments.length < sent.attachments.length ? sent.attachments : attachments
  	};
  };
 -const getMessageStatus = (state, message) => {
@@ -571,7 +684,7 @@ index 014532f..1857c26 100644
  	if (!isAssistantMessage(message.info)) return;
  	if (hasPendingInteractionForMessage(state, message)) return {
  		type: "requires-action",
-@@ -282,6 +309,7 @@ const getMessageStatus = (state, message) => {
+@@ -282,6 +313,7 @@ const getMessageStatus = (state, message) => {
  	};
  	if (message.info.error) {
  		const error = message.info.error;
@@ -579,7 +692,7 @@ index 014532f..1857c26 100644
  		const maybeMessage = isRecord(error) && isRecord(error.data) && typeof error.data.message === "string" ? error.data.message : void 0;
  		const fallbackMessage = typeof error === "string" ? error : isRecord(error) && typeof error.name === "string" ? error.name : "OpenCode run failed";
  		return {
-@@ -290,30 +318,56 @@ const getMessageStatus = (state, message) => {
+@@ -290,30 +322,56 @@ const getMessageStatus = (state, message) => {
  			error: maybeMessage ?? fallbackMessage
  		};
  	}
@@ -650,7 +763,7 @@ index 014532f..1857c26 100644
  	if (!message.info) return null;
  	const metadata = { custom: { opencode: {
  		originalMessage: message.info,
-@@ -322,11 +376,11 @@ const projectServerMessage = (state, message, timing) => {
+@@ -322,11 +380,11 @@ const projectServerMessage = (state, message, timing) => {
  	if (message.info.role === "assistant") {
  		const assistantInfo = message.info;
  		return {
@@ -664,7 +777,7 @@ index 014532f..1857c26 100644
  			metadata: {
  				custom: {
  					...metadata.custom,
-@@ -343,7 +397,7 @@ const projectServerMessage = (state, message, timing) => {
+@@ -343,7 +401,7 @@ const projectServerMessage = (state, message, timing) => {
  	if (message.info.role === "user") {
  		const { content, attachments } = projectUserMessage(message);
  		return {
@@ -673,7 +786,7 @@ index 014532f..1857c26 100644
  			role: "user",
  			createdAt: new Date(message.info.time?.created ?? Date.now()),
  			content,
-@@ -364,18 +418,87 @@ const projectPendingMessage = (pending) => ({
+@@ -364,18 +422,87 @@ const projectPendingMessage = (pending) => ({
  		error: pending.status === "failed" ? pending.error instanceof Error ? pending.error.message : String(pending.error ?? "Failed to send message") : void 0
  	} } }
  });
@@ -1746,13 +1859,14 @@ index 48cc456..651f9e8 100644
 +{"version":3,"file":"useOpenCodeRuntime.d.ts","names":[],"sources":["../src/useOpenCodeRuntime.ts"],"mappings":";;;cAsea,qBACX,UAAS,2BACR"}
 \ No newline at end of file
 diff --git a/dist/useOpenCodeRuntime.js b/dist/useOpenCodeRuntime.js
-index d795d57..fb9f644 100644
+index d795d57..1a99767 100644
 --- a/dist/useOpenCodeRuntime.js
 +++ b/dist/useOpenCodeRuntime.js
-@@ -1,27 +1,31 @@
+@@ -1,38 +1,74 @@
  "use client";
  import { OpenCodeEventSource } from "./OpenCodeEventSource.js";
  import { EMPTY_OPENCODE_THREAD_STATE } from "./openCodeThreadState.js";
++import { OpenCodeEditError } from "./openCodeEditError.js";
 +import { OPEN_CODE_REQUEST_OPTIONS } from "./openCodeRequestOptions.js";
  import { OpenCodeThreadController } from "./OpenCodeThreadController.js";
  import { openCodeExtras } from "./openCodeExtras.js";
@@ -1784,9 +1898,11 @@ index d795d57..fb9f644 100644
  		controllers,
 +		queues,
  		dispose() {
++			for (const controller of controllers.values()) controller.dispose();
++			if ([...controllers.values()].some((controller) => controller.isAttachedToEvents())) return;
  			eventSource?.dispose();
  			eventSource = null;
-@@ -29,10 +33,40 @@ const createRegistry = (client) => {
+-			for (const controller of controllers.values()) controller.dispose();
  		}
  	};
  };
@@ -1829,7 +1945,7 @@ index d795d57..fb9f644 100644
  	registry.controllers.set(sessionId, controller);
  	return controller;
  };
-@@ -52,19 +86,69 @@ const NOOP_CONTROLLER = {
+@@ -52,19 +88,69 @@ const NOOP_CONTROLLER = {
  	replyToQuestion: async () => {},
  	rejectQuestion: async () => {}
  };
@@ -1903,7 +2019,7 @@ index d795d57..fb9f644 100644
  	const extras = useMemo(() => openCodeExtras.provide({
  		session: state.session,
  		state,
-@@ -79,24 +163,16 @@ const useOpenCodeThreadRuntime = (controller, options) => {
+@@ -79,24 +165,16 @@ const useOpenCodeThreadRuntime = (controller, options) => {
  		replyToQuestion: (questionId, answers) => controller.replyToQuestion(questionId, answers),
  		rejectQuestion: (questionId) => controller.rejectQuestion(questionId)
  	}), [controller, state]);
@@ -1931,9 +2047,29 @@ index d795d57..fb9f644 100644
  			} catch (error) {
  				options.onError?.(error);
  				throw error;
-@@ -131,36 +207,179 @@ const useOpenCodeThreadRuntime = (controller, options) => {
+@@ -130,37 +208,199 @@ const useOpenCodeThreadRuntime = (controller, options) => {
+ 				options.onError?.(error);
  				throw error;
  			}
++		},
++		onEdit: async (message) => {
++			const sourceId = message.sourceId;
++			if (!sourceId) throw new Error("Editing needs the edited message id");
++			let stage = "revert";
++			try {
++				await controller.revert(sourceId);
++				stage = "send";
++				await sendMessage(controller, message, options);
++			} catch (cause) {
++				const error = new OpenCodeEditError({
++					stage,
++					sourceId,
++					draft: message,
++					cause
++				});
++				options.onError?.(error);
++				throw error;
++			}
  		}
 -	});
 +	}), [
@@ -2158,6 +2294,103 @@ index 1222a43..d9488b5 100644
 \ No newline at end of file
 +{"version":3,"file":"useOpenCodeStreamingTiming.js","names":[],"sources":["../src/useOpenCodeStreamingTiming.ts"],"sourcesContent":["\"use client\";\n\nimport { useMemo } from \"react\";\nimport type { MessageTiming } from \"@assistant-ui/react\";\nimport {\n  useStreamingTiming,\n  type StreamingTimingAccessors,\n} from \"@assistant-ui/core/react\";\nimport type { OpenCodeThreadState } from \"./types\";\n\nexport function getMessageTextLength(\n  state: OpenCodeThreadState,\n  messageId: string,\n): number {\n  const message = state.messagesById[messageId];\n  if (!message?.info || message.info.role !== \"assistant\") return 0;\n  let len = 0;\n  for (const part of message.parts) {\n    if (\n      (part.type === \"text\" || part.type === \"reasoning\") &&\n      typeof part.text === \"string\"\n    ) {\n      len += part.text.length;\n    }\n  }\n  return len;\n}\n\nexport function getMessageToolCallCount(\n  state: OpenCodeThreadState,\n  messageId: string,\n): number {\n  const message = state.messagesById[messageId];\n  if (!message?.info || message.info.role !== \"assistant\") return 0;\n  return message.parts.filter((p) => p.type === \"tool\").length;\n}\n\nexport function getLastAssistantId(\n  state: OpenCodeThreadState,\n): string | undefined {\n  for (let i = state.messageOrder.length - 1; i >= 0; i--) {\n    const messageId = state.messageOrder[i];\n    if (!messageId) continue;\n    const message = state.messagesById[messageId];\n    if (message?.info?.role === \"assistant\") {\n      return messageId;\n    }\n  }\n  return undefined;\n}\n\n// OpenCode tracks timing off a single thread-state snapshot rather than a\n// message list, so the snapshot is wrapped in a one-element array to satisfy\n// the shared primitive's `readonly TMessage[]` contract. The wrapper is\n// memoized on `state` so the primitive's effect keeps the original\n// `[state, isRunning]` reactivity (runs on state change, not every render).\nconst stateOf = (messages: readonly OpenCodeThreadState[]) => messages[0];\n\nconst openCodeStreamingTimingAccessors: StreamingTimingAccessors<OpenCodeThreadState> =\n  {\n    getAssistantMessageId: (messages) => {\n      const state = stateOf(messages);\n      return state ? getLastAssistantId(state) : undefined;\n    },\n    getTextLength: (messages, messageId) => {\n      const state = stateOf(messages);\n      return state ? getMessageTextLength(state, messageId) : 0;\n    },\n    getToolCallCount: (messages, messageId) => {\n      const state = stateOf(messages);\n      return state ? getMessageToolCallCount(state, messageId) : 0;\n    },\n  };\n\n/**\n * Tracks per-message streaming timing for OpenCode messages. Delegates to\n * the shared `useStreamingTiming` primitive in `@assistant-ui/core/react`,\n * adapted to the `OpenCodeThreadState` snapshot shape (`messagesById` +\n * `messageOrder`). Timing is finalized when streaming ends and stored per\n * message id.\n */\nexport const useOpenCodeStreamingTiming = (\n  state: OpenCodeThreadState,\n  isRunning: boolean,\n): Record<string, MessageTiming> => {\n  const messages = useMemo(() => [state], [state]);\n  return useStreamingTiming(\n    messages,\n    isRunning,\n    openCodeStreamingTimingAccessors,\n  );\n};\n"],"mappings":";;;;AAUA,SAAgB,qBACd,OACA,WACQ;CACR,MAAM,UAAU,MAAM,aAAa;CACnC,IAAI,CAAC,SAAS,QAAQ,QAAQ,KAAK,SAAS,aAAa,OAAO;CAChE,IAAI,MAAM;CACV,KAAK,MAAM,QAAQ,QAAQ,OACzB,KACG,KAAK,SAAS,UAAU,KAAK,SAAS,gBACvC,OAAO,KAAK,SAAS,UAErB,OAAO,KAAK,KAAK;CAGrB,OAAO;AACT;AAEA,SAAgB,wBACd,OACA,WACQ;CACR,MAAM,UAAU,MAAM,aAAa;CACnC,IAAI,CAAC,SAAS,QAAQ,QAAQ,KAAK,SAAS,aAAa,OAAO;CAChE,OAAO,QAAQ,MAAM,QAAQ,MAAM,EAAE,SAAS,MAAM,CAAC,CAAC;AACxD;AAEA,SAAgB,mBACd,OACoB;CACpB,KAAK,IAAI,IAAI,MAAM,aAAa,SAAS,GAAG,KAAK,GAAG,KAAK;EACvD,MAAM,YAAY,MAAM,aAAa;EACrC,IAAI,CAAC,WAAW;EAEhB,IADgB,MAAM,aAAa,UACxB,EAAE,MAAM,SAAS,aAC1B,OAAO;CAEX;AAEF;AAOA,MAAM,WAAW,aAA6C,SAAS;AAEvE,MAAM,mCACJ;CACE,wBAAwB,aAAa;EACnC,MAAM,QAAQ,QAAQ,QAAQ;EAC9B,OAAO,QAAQ,mBAAmB,KAAK,IAAI,KAAA;CAC7C;CACA,gBAAgB,UAAU,cAAc;EACtC,MAAM,QAAQ,QAAQ,QAAQ;EAC9B,OAAO,QAAQ,qBAAqB,OAAO,SAAS,IAAI;CAC1D;CACA,mBAAmB,UAAU,cAAc;EACzC,MAAM,QAAQ,QAAQ,QAAQ;EAC9B,OAAO,QAAQ,wBAAwB,OAAO,SAAS,IAAI;CAC7D;AACF;;;;;;;;AASF,MAAa,8BACX,OACA,cACkC;CAClC,MAAM,WAAW,cAAc,CAAC,KAAK,GAAG,CAAC,KAAK,CAAC;CAC/C,OAAO,mBACL,UACA,WACA,gCACF;AACF"}
 \ No newline at end of file
+diff --git a/openCodeEditError.d.ts b/openCodeEditError.d.ts
+new file mode 100644
+index 0000000..8aed5c1
+--- /dev/null
++++ b/openCodeEditError.d.ts
+@@ -0,0 +1,23 @@
++import { AppendMessage, MessageNotSentError } from "@assistant-ui/react";
++
++//#region src/openCodeEditError.d.ts
++/**
++ * Editing a sent message failed before the edit was prompted. As a
++ * `MessageNotSentError`, assistant-ui reopens the edit with its draft while
++ * the edited message is still shown (a failed revert). It also carries what
++ * the app needs to recover once the revert has hidden the message (a failed
++ * prompt): which step failed, the edited message's id, and the draft.
++ */
++declare class OpenCodeEditError extends MessageNotSentError {
++  readonly stage: "revert" | "send";
++  readonly sourceId: string;
++  readonly draft: AppendMessage;
++  constructor(input: {
++    stage: "revert" | "send";
++    sourceId: string;
++    draft: AppendMessage;
++    cause: unknown;
++  });
++}
++//#endregion
++export { OpenCodeEditError };
+diff --git a/openCodeEditError.js b/openCodeEditError.js
+new file mode 100644
+index 0000000..f91ce0a
+--- /dev/null
++++ b/openCodeEditError.js
+@@ -0,0 +1,24 @@
++import { MessageNotSentError } from "@assistant-ui/react";
++//#region src/openCodeEditError.ts
++/**
++* Editing a sent message failed before the edit was prompted. As a
++* `MessageNotSentError`, assistant-ui reopens the edit with its draft while
++* the edited message is still shown (a failed revert). It also carries what
++* the app needs to recover once the revert has hidden the message (a failed
++* prompt): which step failed, the edited message's id, and the draft.
++*/
++var OpenCodeEditError = class extends MessageNotSentError {
++	stage;
++	sourceId;
++	draft;
++	constructor(input) {
++		super(input.stage === "revert" ? "Could not revert to the edited message" : "Could not send the edited message");
++		this.name = "OpenCodeEditError";
++		this.cause = input.cause;
++		this.stage = input.stage;
++		this.sourceId = input.sourceId;
++		this.draft = input.draft;
++	}
++};
++//#endregion
++export { OpenCodeEditError };
+diff --git a/openCodeEditError.ts b/openCodeEditError.ts
+new file mode 100644
+index 0000000..3b30280
+--- /dev/null
++++ b/openCodeEditError.ts
+@@ -0,0 +1,32 @@
++import { MessageNotSentError, type AppendMessage } from "@assistant-ui/react";
++
++/**
++ * Editing a sent message failed before the edit was prompted. As a
++ * `MessageNotSentError`, assistant-ui reopens the edit with its draft while
++ * the edited message is still shown (a failed revert). It also carries what
++ * the app needs to recover once the revert has hidden the message (a failed
++ * prompt): which step failed, the edited message's id, and the draft.
++ */
++export class OpenCodeEditError extends MessageNotSentError {
++  public readonly stage: "revert" | "send";
++  public readonly sourceId: string;
++  public readonly draft: AppendMessage;
++
++  constructor(input: {
++    stage: "revert" | "send";
++    sourceId: string;
++    draft: AppendMessage;
++    cause: unknown;
++  }) {
++    super(
++      input.stage === "revert"
++        ? "Could not revert to the edited message"
++        : "Could not send the edited message",
++    );
++    this.name = "OpenCodeEditError";
++    this.cause = input.cause;
++    this.stage = input.stage;
++    this.sourceId = input.sourceId;
++    this.draft = input.draft;
++  }
++}
 diff --git a/src/OpenCodeEventSource.ts b/src/OpenCodeEventSource.ts
 index 4acaaa7..8576332 100644
 --- a/src/OpenCodeEventSource.ts
@@ -2221,10 +2454,10 @@ index 4acaaa7..8576332 100644
          }
          if (abortController.signal.aborted || this.stopped) {
 diff --git a/src/OpenCodeThreadController.ts b/src/OpenCodeThreadController.ts
-index 5ebfe4f..29ef78c 100644
+index 5ebfe4f..2e4b8e2 100644
 --- a/src/OpenCodeThreadController.ts
 +++ b/src/OpenCodeThreadController.ts
-@@ -216,13 +216,62 @@ const isSupportedDelta = (
+@@ -216,13 +216,79 @@ const isSupportedDelta = (
    );
  };
  
@@ -2257,6 +2490,13 @@ index 5ebfe4f..29ef78c 100644
 +  "run.reverting",
 +]);
 +
++const isThreadRunning = (state: OpenCodeThreadState): boolean =>
++  state.runState.type === "streaming" ||
++  state.runState.type === "cancelling" ||
++  state.runState.type === "reverting" ||
++  state.sessionStatus?.type === "busy" ||
++  state.sessionStatus?.type === "retry";
++
  export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    private state: OpenCodeThreadState;
    private readonly listeners = new Set<() => void>();
@@ -2271,6 +2511,16 @@ index 5ebfe4f..29ef78c 100644
 +   */
 +  private stopStaleWatch: (() => void) | null = null;
 +  private stale = false;
++  // Set by `dispose` until a listener returns: a disposed thread whose run
++  // ends lets go of the event source entirely, as no one can read `stale`.
++  private disposed = false;
++  /*
++   * A running thread keeps applying its session's events after its last
++   * listener leaves (and after `dispose`), and only lets go once its run ends.
++   * A streamed part's text exists only as deltas until the part ends, so a
++   * thread that dropped them could not get them back from a history refresh;
++   * one shown again mid-run instead shows exactly what was streamed.
++   */
    private loadPromise: Promise<void> | null = null;
 +  /*
 +   * A history loads its newest page, shows it, then fetches everything older
@@ -2287,7 +2537,7 @@ index 5ebfe4f..29ef78c 100644
    private readonly childControllersById = new Map<
      string,
      ChildControllerEntry
-@@ -304,9 +353,12 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -304,9 +370,12 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
  
    private discard() {
      this.loadPromise = null;
@@ -2300,7 +2550,7 @@ index 5ebfe4f..29ef78c 100644
      for (const entry of this.childControllersById.values()) {
        entry.unsubscribe?.();
        entry.controller.discard();
-@@ -403,6 +455,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -403,6 +472,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    private syncChildSessionIndex(event: OpenCodeStateEvent) {
      switch (event.type) {
        case "history.loaded":
@@ -2308,13 +2558,16 @@ index 5ebfe4f..29ef78c 100644
        case "message.removed":
          this.rebuildChildSessionIndex();
          break;
-@@ -417,8 +470,32 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -417,8 +487,35 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
      }
    }
  
-+  private watchForStaleness() {
++  // `applied` is the event being handled when the watch starts: a source may
++  // deliver it to a listener added during its delivery.
++  private watchForStaleness(applied?: OpenCodeServerEvent) {
 +    if (this.stopStaleWatch) return;
 +    this.stopStaleWatch = this.getEventSource().subscribe((event) => {
++      if (event === applied) return;
 +      if (
 +        event.type !== STREAM_RECONNECTED_EVENT_TYPE &&
 +        event.sessionId !== this.sessionId
@@ -2341,9 +2594,11 @@ index 5ebfe4f..29ef78c 100644
  
      this.unsubscribeFromEvents = this.getEventSource().subscribe((event) => {
        if (event.type === STREAM_RECONNECTED_EVENT_TYPE) {
-@@ -428,26 +505,35 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -427,27 +524,37 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+       }
        if (event.sessionId !== this.sessionId) return;
        this.handleServerEvent(event);
++      this.detachFromEventsIfUnobserved(event);
      });
 +    // Status only arrives as live events; any missed while unsubscribed (never
 +    // opened, thread switched away, reload mid-run) must be fetched.
@@ -2387,23 +2642,58 @@ index 5ebfe4f..29ef78c 100644
  
      void this.client.permission
        .list(undefined, OPEN_CODE_REQUEST_OPTIONS)
-@@ -483,6 +569,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -481,10 +588,28 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+   }
+ 
    public dispose() {
++    this.disposed = true;
++    this.listeners.clear();
++    this.stopWatchingForStaleness();
++    if (isThreadRunning(this.state)) return;
      this.unsubscribeFromEvents?.();
      this.unsubscribeFromEvents = null;
 +    this.stopWatchingForStaleness();
      this.detachChildControllers();
-     this.listeners.clear();
+-    this.listeners.clear();
++  }
++
++  /** Still applying its session's events: listened to, or running without listeners. */
++  public isAttachedToEvents() {
++    return this.unsubscribeFromEvents !== null;
++  }
++
++  private detachFromEventsIfUnobserved(applied?: OpenCodeServerEvent) {
++    if (this.listeners.size > 0) return;
++    if (this.unsubscribeFromEvents && isThreadRunning(this.state)) return;
++    this.unsubscribeFromEvents?.();
++    this.unsubscribeFromEvents = null;
++    this.detachChildControllers();
++    if (!this.disposed) this.watchForStaleness(applied);
    }
-@@ -507,6 +594,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
-         this.unsubscribeFromEvents?.();
-         this.unsubscribeFromEvents = null;
-         this.detachChildControllers();
-+        this.watchForStaleness();
-       }
+ 
+   public getState = () => {
+@@ -493,6 +618,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+ 
+   public subscribe = (listener: () => void) => {
+     const wasDetached = this.listeners.size === 0;
++    this.disposed = false;
+     this.listeners.add(listener);
+     this.ensureEventSubscription();
+     if (wasDetached) {
+@@ -503,11 +629,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+ 
+     return () => {
+       this.listeners.delete(listener);
+-      if (this.listeners.size === 0) {
+-        this.unsubscribeFromEvents?.();
+-        this.unsubscribeFromEvents = null;
+-        this.detachChildControllers();
+-      }
++      this.detachFromEventsIfUnobserved();
      };
    };
-@@ -515,6 +603,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+ 
+@@ -515,6 +637,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
      if (this.loadPromise && !force) return this.loadPromise;
  
      this.dispatch({ type: "history.loading" });
@@ -2411,7 +2701,7 @@ index 5ebfe4f..29ef78c 100644
  
      const request = Promise.all([
        this.client.session.get(
-@@ -522,19 +611,36 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -522,19 +645,36 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
          OPEN_CODE_REQUEST_OPTIONS,
        ),
        this.client.session.messages(
@@ -2454,7 +2744,7 @@ index 5ebfe4f..29ef78c 100644
        })
        .catch((error) => {
          if (this.loadPromise !== request) throw error;
-@@ -555,6 +661,33 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -555,6 +695,33 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
      return this.load(true);
    }
  
@@ -2488,7 +2778,7 @@ index 5ebfe4f..29ef78c 100644
    private createPendingMessage(message: AppendMessage): PendingUserMessage {
      const parts = flattenMessageParts(
        message,
-@@ -578,6 +711,11 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -578,6 +745,11 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
      pending: PendingUserMessage,
      options?: OpenCodeUserMessageOptions,
    ) {
@@ -2500,7 +2790,7 @@ index 5ebfe4f..29ef78c 100644
      this.dispatch({ type: "run.started" });
  
      try {
-@@ -675,13 +813,23 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -675,13 +847,23 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    public async revert(messageId: string) {
      this.dispatch({ type: "run.reverting" });
      try {
@@ -2525,7 +2815,7 @@ index 5ebfe4f..29ef78c 100644
      } catch (error) {
        this.dispatch({ type: "run.failed", error });
        throw error;
-@@ -689,12 +837,23 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -689,12 +871,23 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    }
  
    public async unrevert() {
@@ -2555,7 +2845,7 @@ index 5ebfe4f..29ef78c 100644
    }
  
    public async fork(messageId: string) {
-@@ -719,6 +878,13 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -719,6 +912,13 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
        {
          requestID: permissionId,
          reply: response,
@@ -2569,7 +2859,7 @@ index 5ebfe4f..29ef78c 100644
        },
        OPEN_CODE_REQUEST_OPTIONS,
      );
-@@ -963,6 +1129,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -963,6 +1163,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    }
  
    private dispatch(event: Parameters<typeof reduceOpenCodeThreadState>[1]) {
@@ -2578,10 +2868,16 @@ index 5ebfe4f..29ef78c 100644
      if (nextState === this.state) return;
      this.state = nextState;
 diff --git a/src/index.ts b/src/index.ts
-index 4ac43be..a33d6e0 100644
+index 4ac43be..a1aba4c 100644
 --- a/src/index.ts
 +++ b/src/index.ts
-@@ -19,17 +19,37 @@ export { useOpenCodeStreamingTiming } from "./useOpenCodeStreamingTiming";
+@@ -1,4 +1,5 @@
+ export { useOpenCodeRuntime } from "./useOpenCodeRuntime";
++export { OpenCodeEditError } from "./openCodeEditError";
+ export {
+   OpenCodeAttachmentAdapter,
+   type OpenCodeAttachmentAdapterOptions,
+@@ -19,17 +20,37 @@ export { useOpenCodeStreamingTiming } from "./useOpenCodeStreamingTiming";
  export {
    OpenCodeEventSource,
    STREAM_RECONNECTED_EVENT_TYPE,
@@ -2621,7 +2917,7 @@ index 4ac43be..a33d6e0 100644
    OpenCodePartPayload,
    OpenCodePermissionRequest,
    OpenCodePermissionResponse,
-@@ -37,9 +57,11 @@ export type {
+@@ -37,9 +58,11 @@ export type {
    OpenCodeQuestionRequest,
    OpenCodeRunState,
    OpenCodeRuntime,
@@ -2633,8 +2929,46 @@ index 4ac43be..a33d6e0 100644
    OpenCodeServerMessage,
    OpenCodeStateEvent,
    OpenCodeThreadControllerLike,
+diff --git a/src/openCodeEditError.ts b/src/openCodeEditError.ts
+new file mode 100644
+index 0000000..3b30280
+--- /dev/null
++++ b/src/openCodeEditError.ts
+@@ -0,0 +1,32 @@
++import { MessageNotSentError, type AppendMessage } from "@assistant-ui/react";
++
++/**
++ * Editing a sent message failed before the edit was prompted. As a
++ * `MessageNotSentError`, assistant-ui reopens the edit with its draft while
++ * the edited message is still shown (a failed revert). It also carries what
++ * the app needs to recover once the revert has hidden the message (a failed
++ * prompt): which step failed, the edited message's id, and the draft.
++ */
++export class OpenCodeEditError extends MessageNotSentError {
++  public readonly stage: "revert" | "send";
++  public readonly sourceId: string;
++  public readonly draft: AppendMessage;
++
++  constructor(input: {
++    stage: "revert" | "send";
++    sourceId: string;
++    draft: AppendMessage;
++    cause: unknown;
++  }) {
++    super(
++      input.stage === "revert"
++        ? "Could not revert to the edited message"
++        : "Could not send the edited message",
++    );
++    this.name = "OpenCodeEditError";
++    this.cause = input.cause;
++    this.stage = input.stage;
++    this.sourceId = input.sourceId;
++    this.draft = input.draft;
++  }
++}
 diff --git a/src/openCodeMessageProjection.ts b/src/openCodeMessageProjection.ts
-index 2c792f2..8f3c78d 100644
+index 2c792f2..d496747 100644
 --- a/src/openCodeMessageProjection.ts
 +++ b/src/openCodeMessageProjection.ts
 @@ -28,6 +28,22 @@ type ProjectedContentPart = Exclude<
@@ -2711,8 +3045,35 @@ index 2c792f2..8f3c78d 100644
            ...(currentStepId() ? { parentId: currentStepId() } : {}),
          });
          break;
-@@ -520,9 +561,43 @@ const projectUserMessage = (
-   return { content, attachments };
+@@ -504,25 +545,66 @@ const projectUserFileAttachment = (
+ const projectUserMessage = (
+   message: OpenCodeServerMessage,
+ ): { content: ProjectedContentPart[]; attachments: ProjectedAttachment[] } => {
+-  if (message.parts.length === 0) {
+-    return splitUserParts(message.shadowParts ?? []);
+-  }
++  const sent = splitUserParts(message.shadowParts ?? []);
++  if (message.parts.length === 0) return sent;
+ 
+   const content: ProjectedContentPart[] = [];
+   const attachments: ProjectedAttachment[] = [];
+   for (const part of message.parts) {
+     if (part.type === "text") {
++      if (part.synthetic) continue;
+       content.push({ type: "text", text: part.text ?? "" });
+     } else if (part.type === "file") {
+       attachments.push(projectUserFileAttachment(part));
+     }
+   }
+-  return { content, attachments };
++  // The server echoes a sent message one part at a time (its text before its
++  // files): until a kind has arrived, the sent copy stands in for it, so the
++  // message doesn't lose its images (or text) for a frame and jump.
++  return {
++    content: content.length === 0 ? sent.content : content,
++    attachments:
++      attachments.length < sent.attachments.length ? sent.attachments : attachments,
++  };
  };
  
 +const CANCELLED_STATUS = { type: "incomplete", reason: "cancelled" } as const;
@@ -2755,7 +3116,7 @@ index 2c792f2..8f3c78d 100644
  ): OpenCodeProjectedThreadMessage["status"] => {
    if (!isAssistantMessage(message.info)) {
      return undefined;
-@@ -537,6 +612,9 @@ const getMessageStatus = (
+@@ -537,6 +619,9 @@ const getMessageStatus = (
  
    if (message.info.error) {
      const error = message.info.error;
@@ -2765,7 +3126,7 @@ index 2c792f2..8f3c78d 100644
      const maybeMessage =
        isRecord(error) &&
        isRecord(error.data) &&
-@@ -557,52 +635,112 @@ const getMessageStatus = (
+@@ -557,52 +642,112 @@ const getMessageStatus = (
      };
    }
  
@@ -2818,7 +3179,7 @@ index 2c792f2..8f3c78d 100644
 +      part.synthetic === true &&
 +      part.metadata?.background === true,
 +  );
- 
++
 +// Kilo-only context with nothing the person wrote (a fork's handoff note):
 +// projected, it would be an empty bubble with its own actions.
 +const isHiddenUserMessage = (message: OpenCodeServerMessage) =>
@@ -2848,7 +3209,7 @@ index 2c792f2..8f3c78d 100644
 +      : undefined,
 +  };
 +};
-+
+ 
 +const groupServerMessages = (
 +  messages: readonly OpenCodeServerMessage[],
 +): ServerMessageGroup[] => {
@@ -2899,7 +3260,7 @@ index 2c792f2..8f3c78d 100644
  ): OpenCodeProjectedThreadMessage | null => {
    if (!message.info) return null;
  
-@@ -618,11 +756,11 @@ const projectServerMessage = (
+@@ -618,11 +763,11 @@ const projectServerMessage = (
    if (message.info.role === "assistant") {
      const assistantInfo = message.info as AssistantMessage;
      return {
@@ -2913,7 +3274,7 @@ index 2c792f2..8f3c78d 100644
        metadata: {
          custom: {
            ...metadata.custom,
-@@ -640,7 +778,7 @@ const projectServerMessage = (
+@@ -640,7 +785,7 @@ const projectServerMessage = (
    if (message.info.role === "user") {
      const { content, attachments } = projectUserMessage(message);
      return {
@@ -2922,7 +3283,7 @@ index 2c792f2..8f3c78d 100644
        role: "user",
        createdAt: new Date(message.info.time?.created ?? Date.now()),
        content,
-@@ -675,39 +813,185 @@ const projectPendingMessage = (
+@@ -675,39 +820,185 @@ const projectPendingMessage = (
    },
  });
  
@@ -4171,7 +4532,7 @@ index a87d890..83109cc 100644
    | { type: "session.updated"; session: Session }
    | { type: "session.status"; status: SessionStatus }
 diff --git a/src/useOpenCodeRuntime.ts b/src/useOpenCodeRuntime.ts
-index 66a324b..6aa4c3b 100644
+index 66a324b..b389a14 100644
 --- a/src/useOpenCodeRuntime.ts
 +++ b/src/useOpenCodeRuntime.ts
 @@ -3,6 +3,7 @@
@@ -4205,7 +4566,7 @@ index 66a324b..6aa4c3b 100644
    OpenCodeRuntimeOptions,
    OpenCodeThreadControllerLike,
    OpenCodeThreadState,
-@@ -22,33 +33,47 @@ import type {
+@@ -22,55 +33,124 @@ import type {
  import { OpenCodeEventSource } from "./OpenCodeEventSource";
  import { toOpenCodePermissionResponse } from "./openCodePermissionApproval";
  import { OpenCodeThreadController } from "./OpenCodeThreadController";
@@ -4215,6 +4576,7 @@ index 66a324b..6aa4c3b 100644
 +  projectOpenCodeThreadRepository,
 +} from "./openCodeMessageProjection";
  import { EMPTY_OPENCODE_THREAD_STATE } from "./openCodeThreadState";
++import { OpenCodeEditError } from "./openCodeEditError";
  import { openCodeExtras } from "./openCodeExtras";
  import { createOpenCodeThreadListAdapter } from "./openCodeThreadListAdapter";
 +import { OPEN_CODE_REQUEST_OPTIONS } from "./openCodeRequestOptions";
@@ -4256,9 +4618,22 @@ index 66a324b..6aa4c3b 100644
      controllers,
 +    queues,
      dispose() {
-       eventSource?.dispose();
-       eventSource = null;
-@@ -61,16 +86,64 @@ const createRegistry = (
+-      eventSource?.dispose();
+-      eventSource = null;
+       for (const controller of controllers.values()) {
+         controller.dispose();
+       }
+       // Keep controllers cached across React StrictMode cleanup/remount.
+       // Cleanup only detaches subscriptions; a real unmount drops this registry.
++      // A running controller keeps applying its events until its run ends, so
++      // the source it listens to stays open meanwhile.
++      const inUse = [...controllers.values()].some((controller) =>
++        controller.isAttachedToEvents(),
++      );
++      if (inUse) return;
++      eventSource?.dispose();
++      eventSource = null;
+     },
    };
  };
  
@@ -4325,7 +4700,7 @@ index 66a324b..6aa4c3b 100644
      registry.getEventSource,
      sessionId,
    );
-@@ -95,9 +168,6 @@ const NOOP_CONTROLLER: OpenCodeThreadControllerLike = {
+@@ -95,9 +175,6 @@ const NOOP_CONTROLLER: OpenCodeThreadControllerLike = {
    rejectQuestion: async () => {},
  };
  
@@ -4335,7 +4710,7 @@ index 66a324b..6aa4c3b 100644
  const isOpenCodeStateRunning = (state: OpenCodeThreadState): boolean =>
    state.runState.type === "streaming" ||
    state.runState.type === "cancelling" ||
-@@ -105,27 +175,104 @@ const isOpenCodeStateRunning = (state: OpenCodeThreadState): boolean =>
+@@ -105,27 +182,104 @@ const isOpenCodeStateRunning = (state: OpenCodeThreadState): boolean =>
    state.sessionStatus?.type === "busy" ||
    state.sessionStatus?.type === "retry";
  
@@ -4444,7 +4819,7 @@ index 66a324b..6aa4c3b 100644
    );
  
    const extras = useMemo(
-@@ -154,90 +301,257 @@ const useOpenCodeThreadRuntime = (
+@@ -154,90 +308,278 @@ const useOpenCodeThreadRuntime = (
      [controller, state],
    );
  
@@ -4557,6 +4932,27 @@ index 66a324b..6aa4c3b 100644
 +          throw error;
 +        }
 +      },
++      // Editing a sent message reverts to it, then prompts with the edit; the
++      // server drops the reverted messages when that prompt arrives.
++      onEdit: async (message: AppendMessage) => {
++        const sourceId = message.sourceId;
++        if (!sourceId) throw new Error("Editing needs the edited message id");
++        let stage: "revert" | "send" = "revert";
++        try {
++          await controller.revert(sourceId);
++          stage = "send";
++          await sendMessage(controller, message, options);
++        } catch (cause) {
++          const error = new OpenCodeEditError({
++            stage,
++            sourceId,
++            draft: message,
++            cause,
++          });
++          options.onError?.(error);
++          throw error;
++        }
++      },
 +    }),
 +    [controller, extras, isRunning, messageRepository, options, state],
 +  );
@@ -4647,7 +5043,12 @@ index 66a324b..6aa4c3b 100644
 +  const liveState = useOpenCodeControllerState(controller);
 +  const liveHasUserMessage = liveThreadHasUserMessage(liveState);
 +  const threadStore = useOpenCodeThreadStore(controller, options);
-+
+ 
+-  const fallbackRuntime = useExternalStoreRuntime<ThreadMessage>({
+-    isDisabled: true,
+-    isLoading: true,
+-    messageRepository: ExportedMessageRepository.fromArray([]),
+-    onNew: NOOP_ON_NEW,
 +  const optimisticRepository = useMemo(
 +    () => ExportedMessageRepository.fromArray(optimisticMessages),
 +    [optimisticMessages],
@@ -4657,12 +5058,7 @@ index 66a324b..6aa4c3b 100644
 +    if (!liveHasUserMessage || optimisticMessages.length === 0) return;
 +    setOptimisticMessages([]);
 +  }, [liveHasUserMessage, optimisticMessages.length]);
- 
--  const fallbackRuntime = useExternalStoreRuntime<ThreadMessage>({
--    isDisabled: true,
--    isLoading: true,
--    messageRepository: ExportedMessageRepository.fromArray([]),
--    onNew: NOOP_ON_NEW,
++
 +  const newThreadStore = useMemo<ExternalStoreAdapter<ThreadMessage>>(
 +    () => ({
 +      ...pickExternalStoreSharedOptions(options),
@@ -4768,7 +5164,7 @@ index 66a324b..6aa4c3b 100644
  };
  
  export const useOpenCodeRuntime = (
-@@ -245,10 +559,35 @@ export const useOpenCodeRuntime = (
+@@ -245,10 +587,35 @@ export const useOpenCodeRuntime = (
  ): AssistantRuntime => {
    const baseUrl = options.baseUrl ?? "http://localhost:4096";
    const client = useMemo(
@@ -4807,7 +5203,7 @@ index 66a324b..6aa4c3b 100644
  
    useEffect(() => {
      return () => {
-@@ -257,8 +596,11 @@ export const useOpenCodeRuntime = (
+@@ -257,8 +624,11 @@ export const useOpenCodeRuntime = (
    }, [registry]);
  
    const adapter = useMemo(
@@ -4821,7 +5217,7 @@ index 66a324b..6aa4c3b 100644
    );
  
    return useRemoteThreadListRuntime({
-@@ -267,6 +609,6 @@ export const useOpenCodeRuntime = (
+@@ -267,6 +637,6 @@ export const useOpenCodeRuntime = (
      initialThreadId: options.initialSessionId,
      onThreadIdChange: options.onThreadIdChange,
      // oxlint-disable-next-line react-hooks/rules-of-hooks -- runtimeHook callback is invoked by useRemoteThreadListRuntime at the appropriate hook position

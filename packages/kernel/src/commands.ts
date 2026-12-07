@@ -157,6 +157,9 @@ export interface KeybindingCommand {
 		readonly keybinding?: LooseKeybindingSpec | readonly LooseKeybindingSpec[] | undefined;
 		/** Listed with its chords, but never bound: its owner handles the key. */
 		readonly handledLocally?: boolean | undefined;
+		readonly keybindingChoices?: readonly LooseKeybindingSpec[] | undefined;
+		/** Takes its choice at the position of this command's pick. */
+		readonly keybindingFollows?: string | undefined;
 	};
 }
 
@@ -192,7 +195,8 @@ export interface KeybindingResolution {
  * chords first, then defaults in command order; the first claimer keeps a
  * contested chord and the rest are reported as conflicts. Conditional
  * commands never contest a chord: they share it and win while their `when`
- * holds.
+ * holds. A command that follows another's `keybindingChoices` pick takes
+ * its own choice at the same position.
  */
 export function resolveKeybindings(input: {
 	readonly commands: readonly KeybindingCommand[];
@@ -209,6 +213,20 @@ export function resolveKeybindings(input: {
 			: defaultChords(command, input.platform);
 		return { command, chords, precedence: overridden ? 0 : 1, index };
 	});
+	// One entry per choice, unresolved ones included, so leader and follower positions line up.
+	const choicesOf = (command: KeybindingCommand) =>
+		(command.metadata.keybindingChoices ?? []).map(
+			(spec) => defaultChords({ ...command, metadata: { keybinding: spec } }, input.platform)[0],
+		);
+	const byKey = new Map(requested.map((request) => [request.command.key, request]));
+	for (const request of requested) {
+		const leaderKey = request.command.metadata.keybindingFollows;
+		if (!leaderKey || request.command.key in input.overrides) continue;
+		const leader = byKey.get(leaderKey);
+		const position = leader ? choicesOf(leader.command).indexOf(leader.chords[0] ?? "") : -1;
+		const chord = choicesOf(request.command)[position];
+		if (chord) request.chords = [chord];
+	}
 
 	const owner = new Map<string, string>();
 	const contenders = new Map<string, string[]>();
@@ -267,26 +285,49 @@ export class KeyboardService {
 		});
 	}
 
-	/** Chords that are bound, for the host's key capture. */
-	chords(): string[] {
-		return Object.keys(this.resolution().bindings);
+	/**
+	 * Chords a command would run right now, for the host's key capture; any
+	 * other key reaches the page (a pop-out terminal keeps ⌘1, Home keeps ⌘W).
+	 */
+	bindings(): KeyBinding[] {
+		const active = this.#activeCommands();
+		return Object.entries(this.resolution().bindings).flatMap(([chord, keys]) => {
+			const command = target(keys, active);
+			return command ? [{ chord, repeatable: command.metadata.repeatable === true }] : [];
+		});
 	}
 
-	/**
-	 * Runs the command a chord means right now: a conditional command whose
-	 * `when` holds, otherwise the chord's owner. Among conditional commands the
-	 * last contributed wins (as later keybinding rules do in VS Code), so a
-	 * plugin can narrow a chord another plugin binds under a broader
-	 * condition. Resolves false when nothing runs.
-	 */
+	/** Runs the command a chord means right now; resolves false when nothing runs. */
 	async dispatch(chord: string): Promise<boolean> {
-		const keys = this.resolution().bindings[chord] ?? [];
-		const active = new Map(this.#options.commands.list().map((command) => [command.key, command]));
-		const key =
-			keys.findLast((candidate) => active.get(candidate as QualifiedId)?.when !== undefined) ??
-			keys.find((candidate) => active.has(candidate as QualifiedId));
-		if (!key) return false;
-		await this.#options.commands.execute(key);
+		const command = target(this.resolution().bindings[chord] ?? [], this.#activeCommands());
+		if (!command) return false;
+		await this.#options.commands.execute(command.key);
 		return true;
 	}
+
+	#activeCommands(): ReadonlyMap<string, CommandContribution> {
+		return new Map(this.#options.commands.list().map((command) => [command.key, command]));
+	}
+}
+
+/** A chord the host captures; held repeatable keys run their command again (next tab). */
+export interface KeyBinding {
+	readonly chord: string;
+	readonly repeatable: boolean;
+}
+
+/**
+ * The command a chord's keys mean: a conditional command whose `when` holds,
+ * otherwise the chord's owner. Among conditional commands the last
+ * contributed wins (as later keybinding rules do in VS Code), so a plugin can
+ * narrow a chord another plugin binds under a broader condition.
+ */
+function target(
+	keys: readonly string[],
+	active: ReadonlyMap<string, CommandContribution>,
+): CommandContribution | undefined {
+	const key =
+		keys.findLast((candidate) => active.get(candidate)?.when !== undefined) ??
+		keys.find((candidate) => active.has(candidate));
+	return key === undefined ? undefined : active.get(key);
 }

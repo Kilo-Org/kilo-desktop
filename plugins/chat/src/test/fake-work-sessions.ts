@@ -136,7 +136,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 	function provideWorkspaces(sdk: PluginSdk) {
 		const workspaces = options.workspaces ?? [WORKSPACE];
 		sdk.context.set("hasWorkspaces", workspaces.length > 0);
-		sdk.domainObjects.provide(Workspaces, {
+		sdk.domainObjects.provide(Workspaces, () => ({
 			initialState: {
 				workspaces: [...workspaces],
 				activeId: workspaces[0]?.id ?? null,
@@ -152,12 +152,18 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 					return options.authorize?.(path) ?? { allowed: true, path };
 				},
 				checkFolders: () => undefined,
+				newFolderLocation: () => ({ path: null }),
+				newFolderPath: () => {
+					throw new Error("newFolderPath is not faked here.");
+				},
+				rememberNewFolderLocation: () => undefined,
+				revealInFileManager: () => ({ revealed: true }),
 			},
-		});
+		}));
 	}
 
 	function provideWorkSessions(sdk: PluginSdk) {
-		workSessions = sdk.domainObjects.provide(WorkSessions, {
+		workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
 			initialState: { workSessions: [...(options.workSessions ?? [workSession()])] },
 			methods: {
 				create: (input) => {
@@ -239,7 +245,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 				},
 				isolationOptions: () => null,
 			},
-		});
+		}));
 	}
 
 	function providePanes(sdk: PluginSdk) {
@@ -249,7 +255,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 		const titleOf = (kind: string) =>
 			sdk.extensions.list(PaneKind).find((contribution) => contribution.key === kind)?.metadata
 				.title;
-		panes = sdk.domainObjects.provide(Panes, {
+		panes = sdk.domainObjects.provide(Panes, () => ({
 			initialState: { byWorkSession: { ...(options.panes ?? {}) } },
 			methods: {
 				open: (input) => {
@@ -335,11 +341,11 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 				},
 				setArrangement: () => undefined,
 			},
-		});
+		}));
 	}
 
 	const entry: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			provideWorkspaces(sdk);
 			provideWorkSessions(sdk);
 			providePanes(sdk);
@@ -373,10 +379,10 @@ export function fakeWorkSessionsWindow(workSessionId: string | null) {
 		setNotificationMode: vi.fn<(input: { cue: string; mode: string }) => void>(),
 	};
 	const entry: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			const window: DomainObjectProvider<typeof WorkSessionsWindow> = sdk.domainObjects.provide(
 				WorkSessionsWindow,
-				{
+				() => ({
 					initialState: {
 						focus: null,
 						activeWorkSessionId: workSessionId,
@@ -397,11 +403,11 @@ export function fakeWorkSessionsWindow(workSessionId: string | null) {
 						showView: () => undefined,
 						openPane: ({ kind }) => calls.openPane(kind),
 					},
-				},
+				}),
 			);
 			sdk.context.set("workSessionActive", workSessionId !== null);
 			const notifications: DomainObjectProvider<typeof NotificationPreferences> =
-				sdk.domainObjects.provide(NotificationPreferences, {
+				sdk.domainObjects.provide(NotificationPreferences, () => ({
 					initialState: { done: "smart", needsYou: "smart" },
 					methods: {
 						setMode: (input) => {
@@ -409,7 +415,7 @@ export function fakeWorkSessionsWindow(workSessionId: string | null) {
 							notifications.setState({ ...notifications.state, [input.cue]: input.mode });
 						},
 					},
-				});
+				}));
 			sdk.extensions.implement(KernelCommand, "edit-workspace", (input: unknown) =>
 				calls.editWorkspace(input),
 			);

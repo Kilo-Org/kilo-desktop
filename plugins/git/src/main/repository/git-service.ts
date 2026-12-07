@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { open, rm, writeFile } from "node:fs/promises";
+import { lstat, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path, { basename, isAbsolute, relative, resolve, sep } from "node:path";
 
@@ -7,13 +7,12 @@ import { execa, type ExecaError } from "execa";
 import pLimit from "p-limit";
 
 import { KernelError, type KernelLogger } from "@kilo-desktop/kernel";
-import type { GitClient, GitPatchFile } from "@kilo-desktop/git-client";
+import type { GitPatchFile } from "@kilo-desktop/git-client";
 import {
 	GitErrorCode,
 	GitFileTooLargeError,
 	GitNotDetectedError,
 	UnsupportedGitVersionError,
-	createGitClient,
 	isGitError,
 	isMaxBufferExceededError,
 } from "@kilo-desktop/git-client";
@@ -36,8 +35,17 @@ import {
 	finderPick,
 	parseBatchResponse,
 } from "./pull-request-batch";
-import { unsupportedGitVersionToKernelError } from "./unsupported-git-version";
-import { GIT_NOT_FOUND_MESSAGE, WorktreeManager } from "./worktree-manager";
+import {
+	afterEnvironment,
+	createDefaultGitClient,
+	type GitClientSlice,
+} from "../shared/git-client";
+import {
+	GIT_NOT_FOUND_MESSAGE,
+	ghErrorToKernelError,
+	unsupportedGitVersionToKernelError,
+} from "../shared/git-errors";
+import { WorktreeManager } from "./worktree-manager";
 
 export interface GitPullRequest {
 	readonly number: number;
@@ -47,6 +55,9 @@ export interface GitPullRequest {
 	readonly headBranch: string;
 	readonly state: "open" | "closed" | "merged";
 	readonly isDraft: boolean;
+	readonly closedAt?: string | null;
+	readonly mergedAt?: string | null;
+	readonly headSha?: string | null;
 }
 
 /** A lookup match plus its commits, which stay in the main process. */
@@ -103,7 +114,8 @@ const PULL_REQUEST_TEMPLATE_DIRECTORIES = [
 	"docs/PULL_REQUEST_TEMPLATE",
 ] as const;
 const PULL_REQUEST_TEMPLATE_MAX_CHARS = 8_000;
-const PULL_REQUEST_FIELDS = "number,url,title,baseRefName,headRefName,state,isDraft,updatedAt";
+const PULL_REQUEST_FIELDS =
+	"number,url,title,baseRefName,headRefName,state,isDraft,updatedAt,closedAt,mergedAt";
 /** Lookups also read the commits that tie a pull request to a checkout's history. */
 const PULL_REQUEST_LOOKUP_FIELDS = `${PULL_REQUEST_FIELDS},headRefOid,mergeCommit`;
 /** Commit ids from `gh` become git arguments, so only hex object names pass. */
@@ -156,9 +168,6 @@ function visibleBranches(branches: ReadonlyArray<IBranch>): GitBranch[] {
 		return [{ ...branch, kind }];
 	});
 }
-
-/** `GitClient` minus what the service does not use; new `GitClient` members join the slice automatically. */
-export type GitClientSlice = Omit<GitClient, "path" | "satisfies" | "symbolicRef">;
 
 /**
  * The visible branches' recently checked-out local branch names, in reflog
@@ -223,20 +232,6 @@ export interface GitServiceOptions {
 	readonly environmentReady?: () => Promise<void>;
 }
 
-/** `client`, each of whose (async) methods first waits for `ready`. */
-function afterEnvironment(client: GitClientSlice, ready: () => Promise<void>): GitClientSlice {
-	return new Proxy(client, {
-		get(target, prop, receiver) {
-			const value: unknown = Reflect.get(target, prop, receiver);
-			if (typeof value !== "function") return value;
-			return async (...args: unknown[]) => {
-				await ready();
-				return Reflect.apply(value, target, args);
-			};
-		},
-	});
-}
-
 /**
  * Defense in depth for a renderer-reachable file-read primitive: the contract
  * only validates non-empty strings, so the service itself rejects absolute
@@ -283,12 +278,6 @@ function toWorktreeEntries(entries: ReadonlyArray<WorktreeEntry>): GitWorktreeEn
 			},
 		];
 	});
-}
-
-function createDefaultClient(logger: KernelLogger): GitClientSlice {
-	// git-client's `GitLogger` is the narrow `{ error }` interface, which
-	// `KernelLogger` satisfies directly.
-	return createGitClient({ logger });
 }
 
 /**
@@ -341,24 +330,6 @@ function gitActionErrorToKernelError(error: unknown): unknown {
 		return new KernelError("BUSINESS", error.result.gitErrorDescription ?? error.message);
 	}
 	return gitUnavailableToKernelError(error);
-}
-
-export function ghErrorToKernelError(error: unknown): KernelError {
-	const failure = error as Partial<ExecaError>;
-	const detail = typeof failure.stderr === "string" ? failure.stderr.trim() : "";
-	if ((failure as { code?: string }).code === "ENOENT") {
-		return new KernelError(
-			"BUSINESS",
-			"GitHub CLI (gh) is not installed. Install it from https://cli.github.com/.",
-		);
-	}
-	if (/auth login|not logged|authentication/i.test(detail)) {
-		return new KernelError(
-			"BUSINESS",
-			"Not authenticated with GitHub CLI. Run 'gh auth login' first.",
-		);
-	}
-	return new KernelError("BUSINESS", detail || "GitHub CLI operation failed.");
 }
 
 function classifyGithubCliError(error: unknown): Exclude<GithubCliStatus, "ready"> {
@@ -419,6 +390,31 @@ async function countUntrackedLines(filePath: string): Promise<number> {
 	}
 }
 
+/** True when a spawn/fs error reports a missing directory (`ENOENT` or `ENOTDIR`). */
+function isMissingPathError(error: unknown): boolean {
+	const code =
+		error && typeof error === "object" && "code" in error && typeof error.code === "string"
+			? error.code
+			: undefined;
+	return code === "ENOENT" || code === "ENOTDIR";
+}
+
+async function isDirectoryMissing(directory: string): Promise<boolean> {
+	try {
+		await lstat(directory);
+		return false;
+	} catch (error) {
+		return isMissingPathError(error);
+	}
+}
+
+/** An ISO time from `gh`; GitHub reports unset times as null (and old `gh` as the zero time). */
+function timestamp(value: unknown): string | null {
+	return typeof value === "string" && !value.startsWith("0001-") && !Number.isNaN(Date.parse(value))
+		? value
+		: null;
+}
+
 function parsePullRequest(json: string): GitPullRequest {
 	try {
 		const value = JSON.parse(json) as Record<string, unknown>;
@@ -435,6 +431,7 @@ function parsePullRequest(json: string): GitPullRequest {
 		) {
 			throw new Error("missing fields");
 		}
+		const headSha = commitSha(value.headRefOid);
 		return {
 			number: value.number,
 			url: value.url,
@@ -443,6 +440,9 @@ function parsePullRequest(json: string): GitPullRequest {
 			headBranch: value.headRefName,
 			state: (value.state as "OPEN" | "CLOSED" | "MERGED").toLowerCase() as GitPullRequest["state"],
 			isDraft: value.isDraft,
+			closedAt: timestamp(value.closedAt),
+			mergedAt: timestamp(value.mergedAt),
+			...(headSha ? { headSha } : {}),
 		};
 	} catch {
 		throw new KernelError("BUSINESS", "GitHub CLI returned invalid pull request data.");
@@ -582,7 +582,7 @@ export class GitService {
 	readonly #fetches = new Map<string, { promise: Promise<void> | null; settledAt: number }>();
 
 	constructor(options: GitServiceOptions) {
-		const client = options.createClient?.() ?? createDefaultClient(options.logger);
+		const client = options.createClient?.() ?? createDefaultGitClient(options.logger);
 		this.#environmentReady = options.environmentReady ?? (() => Promise.resolve());
 		this.#client = options.environmentReady
 			? afterEnvironment(client, options.environmentReady)
@@ -868,6 +868,8 @@ export class GitService {
 		}
 		for (const group of pending.values()) {
 			for (let start = 0; start < group.length; start += BATCH_CHUNK_SIZE) {
+				// One `gh` GraphQL request at a time keeps within GitHub's rate limits.
+				// react-doctor-disable-next-line react-doctor/async-await-in-loop
 				await this.#answerBatch(group.slice(start, start + BATCH_CHUNK_SIZE), answers);
 			}
 		}
@@ -972,7 +974,10 @@ export class GitService {
 	): Promise<PullRequestLookupPlan | ResolvedPullRequestLookup> {
 		const headBranch = await this.#client
 			.headBranch({ cwd: workingDirectory })
-			.catch((error: unknown) => {
+			.catch(async (error: unknown) => {
+				if (isMissingPathError(error) && (await isDirectoryMissing(workingDirectory))) {
+					return null;
+				}
 				throw gitUnavailableToKernelError(error);
 			});
 		const branch = headBranch?.name ?? null;
@@ -1369,6 +1374,9 @@ export class GitService {
 				.filter(Boolean)
 				.slice(0, UNTRACKED_STATS_MAX_FILES);
 			for (const relativePath of untrackedPaths) {
+				// Up to 500 files of up to 1 MiB each: one at a time bounds memory and
+				// open file handles.
+				// react-doctor-disable-next-line react-doctor/async-await-in-loop
 				totals.additions += await countUntrackedLines(path.join(workingDirectory, relativePath));
 			}
 			return totals;
@@ -1632,9 +1640,11 @@ export class GitService {
 
 	/** Best-effort sweep of in-flight patch files (plugin teardown). */
 	async dispose(): Promise<void> {
-		for (const patchPath of [...this.#inFlightPatchPaths]) {
-			await this.releasePatch(patchPath).catch(() => undefined);
-		}
+		await Promise.all(
+			[...this.#inFlightPatchPaths].map((patchPath) =>
+				this.releasePatch(patchPath).catch(() => undefined),
+			),
+		);
 	}
 
 	async available(): Promise<boolean> {
@@ -1798,23 +1808,42 @@ export class GitService {
 	 * generation, same collapsing precedent as `available()`; git-client logs
 	 * the probe detail via the adapted logger at the source).
 	 */
-	async hasWorktreeWork(input: { directory: string; baseBranch?: string }): Promise<boolean> {
+	async hasWorktreeWork(input: {
+		directory: string;
+		baseBranch?: string;
+		strict?: boolean;
+	}): Promise<boolean> {
 		await this.#assertWithinWorkspaceFolders(input.directory);
+		let status: Awaited<ReturnType<GitClientSlice["status"]>>;
 		try {
-			const status = await this.#client.status({ cwd: input.directory });
-			if (status === null) return false;
-			if (status.workingDirectory.files.length > 0) return true;
-			if (!input.baseBranch) return false;
-			// Leading-dash guard before interpolation into the rev-list args array.
-			if (input.baseBranch.startsWith("-")) return false;
-			const result = await this.#client
-				.exec(["rev-list", "--count", `${input.baseBranch}..HEAD`], "revListCount", {
+			status = await this.#client.status({ cwd: input.directory });
+		} catch (error) {
+			if (input.strict) {
+				if (isMissingPathError(error) && (await isDirectoryMissing(input.directory))) {
+					return false;
+				}
+				throw error;
+			}
+			return false;
+		}
+		if (status === null) return Boolean(input.strict);
+		if (status.workingDirectory.files.length > 0 || status.doConflictedFilesExist) return true;
+		if (!input.baseBranch) return false;
+		// Leading-dash guard before interpolation into the rev-list args array.
+		if (input.baseBranch.startsWith("-")) return Boolean(input.strict);
+		try {
+			const result = await this.#client.exec(
+				["rev-list", "--count", `${input.baseBranch}..HEAD`],
+				"revListCount",
+				{
 					cwd: input.directory,
 					successExitCodes: new Set([0, 128]),
-				})
-				.catch(() => null);
-			return result !== null && result.exitCode === 0 && parseInt(result.stdout.trim(), 10) > 0;
-		} catch {
+				},
+			);
+			if (result.exitCode !== 0) return Boolean(input.strict);
+			return parseInt(result.stdout.trim(), 10) > 0;
+		} catch (error) {
+			if (input.strict) throw error;
 			return false;
 		}
 	}

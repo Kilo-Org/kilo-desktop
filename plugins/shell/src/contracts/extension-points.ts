@@ -1,7 +1,12 @@
 import type { ComponentType, ReactNode } from "react";
 import { z } from "zod";
 
-import { defineExtensionPoint, implementation, whenSchema } from "@kilo-desktop/kernel";
+import {
+	defineExtensionPoint,
+	implementation,
+	whenSchema,
+	type KeyboardPlatform,
+} from "@kilo-desktop/kernel";
 
 /**
  * The frame's regions are named by where they are (`main`, `left-sidebar`,
@@ -250,6 +255,29 @@ export const SettingsSection = defineExtensionPoint({
 });
 
 /**
+ * One searchable setting on a Settings page, so Settings search can find it
+ * and jump to its row. `section` names the page: a `kilo.shell/settings-section`
+ * contribution key, or a bare id for one of the contributing plugin's own
+ * sections. Its row marks itself with `useSettingsTarget(<contribution key>)`
+ * from `@kilo-desktop/ui/components/settings-page-header`. Settings that exist
+ * only at runtime (one per command, per provider) are added with
+ * `sdk.extensions.add`.
+ */
+export const Setting = defineExtensionPoint({
+	id: "kilo.shell/setting",
+	kind: "additive",
+	description: "A searchable setting on a Settings page.",
+	metadata: z.object({
+		title: z.string().min(1),
+		section: z.string().min(1),
+		/** Other words people may search for it by. */
+		keywords: z.array(z.string()).default([]),
+		/** Listed after primary settings, e.g. one per command on the Shortcuts page. */
+		secondary: z.boolean().default(false),
+	}),
+});
+
+/**
  * An AI provider's panel in Settings → AI Providers, contributed by the
  * plugin that owns its account (Kilo Gateway, the local model server). The
  * page shows these above the provider list and leaves those AI providers out
@@ -261,6 +289,45 @@ export const AiProviderPanel = defineExtensionPoint({
 	description: "An AI provider's panel in Settings → AI Providers.",
 	metadata: z.object({ aiProviderId: z.string().min(1) }),
 	implementation: implementation<ComponentType>("renderer"),
+});
+
+/** One row of the ⌘/ shortcuts list that a shortcuts panel draws for some of its commands. */
+export interface ShortcutsListRow {
+	readonly title: string;
+	/** Shortcut labels as shown, e.g. `["⇧⌘E"]`. */
+	readonly labels: readonly string[];
+	/** Command keys the row stands for; it takes the place of the first one. */
+	readonly commands: readonly string[];
+	/** Extra words the list's search matches, e.g. the titles of `commands`. */
+	readonly searchText?: string;
+}
+
+export interface ShortcutsPanelImplementation {
+	/** Drawn above the shortcut list in Settings → Shortcuts. */
+	readonly component: ComponentType;
+	/**
+	 * Rows for the ⌘/ list. A claimed command no row covers gets its own row,
+	 * so a panel can return nothing (or leave this out) for a state it can't
+	 * sum up.
+	 */
+	readonly listRows?: (input: {
+		readonly platform: KeyboardPlatform;
+		readonly overrides: Readonly<Record<string, string | null>>;
+	}) => readonly ShortcutsListRow[];
+}
+
+/**
+ * A panel in Settings → Shortcuts for shortcuts a plugin edits in its own
+ * way (several commands changed together), ordered by `priority`.
+ * Settings leaves the `commands` it claims (qualified command keys) out of
+ * its list; the ⌘/ list shows the panel's `listRows` for them.
+ */
+export const ShortcutsPanel = defineExtensionPoint({
+	id: "kilo.shell/shortcuts-panel",
+	kind: "additive",
+	description: "A panel of shortcuts in Settings → Shortcuts.",
+	metadata: z.object({ title: z.string(), commands: z.array(z.string()) }),
+	implementation: implementation<ShortcutsPanelImplementation>("renderer"),
 });
 
 /**
@@ -412,7 +479,9 @@ export const SHELL_EXTENSION_POINTS = [
 	Dialog,
 	SettingsCategory,
 	SettingsSection,
+	Setting,
 	AiProviderPanel,
+	ShortcutsPanel,
 	AccountPanel,
 	AboutSection,
 	SupportRow,

@@ -7,11 +7,11 @@ import { chatSmokeData } from "../../testdata/chat/smoke.js";
 
 /**
  * Reading Mode end to end: a reply from the mock chat-completions stub is
- * read in Focus (the full-window take-over) and left with Esc, then saved
- * from a selection; the toast opens the Saved page, which lists it and goes
- * back to the chat. Reading presets are saved, switched, updated and starred
- * from the transcript's Aa control; opening with the default preset is
- * covered by kilo.shell's main tests (it needs a restart).
+ * read in the full-window take-over and left with Esc, then saved from a
+ * selection; the toast opens the Saved page, which lists it and goes back to
+ * the chat. Reading presets are saved, created, switched, updated, renamed
+ * and deleted from the take-over's Aa menu; opening with the most recently
+ * modified preset is covered by kilo.shell's main tests (it needs a restart).
  */
 test.describe("Reading Mode @smoke", () => {
 	test("reads a reply in Focus, saves text from it and goes back to it from Saved", async ({
@@ -41,7 +41,7 @@ test.describe("Reading Mode @smoke", () => {
 		await readingPage.openSavedRow(chatSmokeData.reply);
 	});
 
-	test("saves, switches, updates and stars reading presets from the Aa control", async ({
+	test("saves, switches, updates, renames and deletes reading presets from the Aa menu", async ({
 		appShellPage,
 		chatStubProviderPage,
 		chatComposerPage,
@@ -60,14 +60,15 @@ test.describe("Reading Mode @smoke", () => {
 		await chatComposerPage.verifyAssistantReplyVisible(chatSmokeData.reply);
 
 		await readingPage.openReadingPanel();
-		await readingPage.pickReadingTheme("Gruvbox");
+		await readingPage.pickBackground("Sepia");
 		await readingPage.savePreset("Late night");
-		await readingPage.pickReadingTheme("Nord");
-		await readingPage.savePreset("Daytime", { fromMenu: true });
+		await readingPage.pickBackground("Light");
+		await readingPage.createNewPreset("Daytime");
 
 		await readingPage.applyPreset("Late night");
 		await readingPage.makeTextLarger();
 		await readingPage.updateActivePreset("Late night");
-		await readingPage.setDefaultPreset("Late night");
+		await readingPage.renamePreset("Daytime", "Morning");
+		await readingPage.deletePreset("Morning");
 	});
 });

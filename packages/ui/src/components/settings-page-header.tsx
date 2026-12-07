@@ -1,8 +1,12 @@
 import { createContext, useContext, type ReactNode } from "react";
 
+import { cn } from "@kilo-desktop/ui/lib/utils";
+
 export type SettingsSectionInfo = {
 	title: string;
 	description?: ReactNode;
+	/** Drawn at the end of another section's page: its title is a subheading. */
+	nested?: boolean;
 };
 
 const SettingsSectionContext = createContext<SettingsSectionInfo | null>(null);
@@ -38,15 +42,22 @@ export function SettingsPageHeader({
 	const section = useContext(SettingsSectionContext);
 	const displayedTitle = title ?? section?.title;
 	const displayedDescription = description === undefined ? section?.description : description;
+	const Heading = section?.nested ? "h2" : "h1";
 
 	return (
 		<header className="flex min-w-0 shrink-0 items-start justify-between gap-3">
 			<div className="min-w-0">
 				<div className="flex min-w-0 items-center gap-2">
 					{leading}
-					<h1 className="truncate text-base font-semibold tracking-tight" data-qa-id={titleQaId}>
+					<Heading
+						className={cn(
+							"truncate font-semibold tracking-tight",
+							section?.nested ? "text-sm" : "text-base",
+						)}
+						data-qa-id={titleQaId}
+					>
 						{displayedTitle}
-					</h1>
+					</Heading>
 					{children}
 				</div>
 				{displayedDescription ? (

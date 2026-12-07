@@ -249,6 +249,7 @@ describe("the Swarm Board as a live conversation", () => {
 
 		await textOf(pane().getByTestId("swarm-board-done")).toContain("Swarm done");
 		await textOf(pane().getByTestId("swarm-board-done")).toContain("2 agents");
+		await expect.element(pane().getByTestId("swarm-team-summary")).toHaveTextContent("2 done");
 		await expect
 			.element(pane().getByTestId("swarm-board-status"))
 			.toHaveAttribute("data-status", "done");

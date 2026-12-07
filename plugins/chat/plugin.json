@@ -212,8 +212,9 @@
 				{
 					"id": "swarm-board",
 					"title": "Swarm Board",
-					"description": "How delegated agents coordinate on a shared board you can watch.",
+					"description": "How Kilo delegates work to other agents.",
 					"category": "kilo.shell/ai",
+					"parent": "kilo.marketplace/kilo-marketplace",
 					"priority": 85
 				}
 			],

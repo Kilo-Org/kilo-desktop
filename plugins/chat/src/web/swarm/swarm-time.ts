@@ -20,6 +20,15 @@ export function duration(ms: number): string {
 	return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
+/** A rounded span for summaries: "42s", "17m", "1h 05m". */
+export function shortDuration(ms: number): string {
+	const seconds = Math.max(0, Math.round(ms / 1000));
+	if (seconds < 60) return `${seconds}s`;
+	const minutes = Math.round(seconds / 60);
+	if (minutes < 60) return `${minutes}m`;
+	return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+}
+
 /** The current time, updated every `everyMs` while mounted (one timer per caller). */
 export function useNow(everyMs = 30_000): number {
 	const [now, setNow] = useState(() => Date.now());

@@ -15,6 +15,9 @@ import {
 
 import type { SettingsSectionImplementation } from "../../contracts";
 import {
+	childSections,
+	pageSections,
+	parentOf,
 	readLastSettingsSection,
 	resolveLandingSection,
 	useSettingsGroups,
@@ -69,7 +72,7 @@ export function SettingsLayout() {
 
 /** `/settings`: lands on the last visited section, or the first. */
 export function SettingsLanding() {
-	const sections = useSettingsSections();
+	const sections = pageSections(useSettingsSections());
 	const inSidebarOrder = useSettingsGroups(sections).flatMap((group) => group.sections);
 	const landing = resolveLandingSection(inSidebarOrder, readLastSettingsSection());
 	if (landing) return <Navigate to={`/settings/${landing.id}`} replace />;
@@ -95,7 +98,18 @@ function SectionFrame({ children }: { readonly children: ReactNode }) {
 /** `/settings/<id>`: the contributed section, with its title and description as header defaults. */
 export function SettingsSectionRoute() {
 	const { section: sectionId = "" } = useParams({ strict: false }) as { section?: string };
-	const section = useSettingsSections().find((candidate) => candidate.id === sectionId);
+	const sections = useSettingsSections();
+	const requested = sections.find((candidate) => candidate.id === sectionId);
+	// A section with a parent lives on its parent's page.
+	const section = requested && (parentOf(sections, requested) ?? requested);
+	const children = section ? childSections(sections, section) : [];
+	const childRequested = requested && requested !== section ? requested.id : null;
+	useEffect(() => {
+		if (!childRequested) return;
+		document
+			.querySelector(`[data-qa-id="settings-child-section-${CSS.escape(childRequested)}"]`)
+			?.scrollIntoView({ block: "start" });
+	}, [childRequested]);
 	useEffect(() => {
 		if (section) writeLastSettingsSection(section.id);
 	}, [section]);
@@ -126,6 +140,23 @@ export function SettingsSectionRoute() {
 			>
 				<RenderContribution contribution={section} select={selectComponent} />
 			</SettingsSectionProvider>
+			{children.map((child) => (
+				<section
+					key={child.key}
+					className="border-border mt-8 border-t pt-6"
+					data-qa-id={`settings-child-section-${child.id}`}
+				>
+					<SettingsSectionProvider
+						value={{
+							title: child.metadata.title,
+							nested: true,
+							...(child.metadata.description ? { description: child.metadata.description } : {}),
+						}}
+					>
+						<RenderContribution contribution={child} select={selectComponent} />
+					</SettingsSectionProvider>
+				</section>
+			))}
 		</SectionFrame>
 	);
 }

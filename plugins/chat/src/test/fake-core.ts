@@ -133,6 +133,8 @@ export interface FakeCoreOptions {
 	readonly boardEvents?: boolean;
 	/** Kilo's team rosters by root chat; set, the server has the roster. */
 	readonly teams?: Readonly<Record<string, SwarmTeam>>;
+	/** Kilo's config turns the Swarm Board off (on by default). */
+	readonly swarmEnabled?: boolean;
 }
 
 const unavailable = () => {
@@ -476,7 +478,7 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 			initialState: {
 				boardEvents: options.boardEvents ?? false,
 				team: options.teams !== undefined,
-				enabled: true,
+				enabled: options.swarmEnabled ?? true,
 			},
 			methods: {
 				board: ({ chatId, before, limit }) => {

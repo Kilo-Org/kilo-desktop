@@ -56,6 +56,30 @@ export function useSettingsSections(): readonly SettingsSectionContribution[] {
 	return useExtensions(SettingsSection);
 }
 
+/** The section whose page `section` is drawn on: its installed parent, else none. */
+export function parentOf(
+	sections: readonly SettingsSectionContribution[],
+	section: SettingsSectionContribution,
+): SettingsSectionContribution | undefined {
+	const parent = section.metadata.parent;
+	return parent === undefined ? undefined : sections.find((candidate) => candidate.key === parent);
+}
+
+/** Sections with a page of their own: those without an installed parent. */
+export function pageSections(
+	sections: readonly SettingsSectionContribution[],
+): SettingsSectionContribution[] {
+	return sections.filter((section) => !parentOf(sections, section));
+}
+
+/** The sections drawn at the end of `parent`'s page, in priority order. */
+export function childSections(
+	sections: readonly SettingsSectionContribution[],
+	parent: SettingsSectionContribution,
+): SettingsSectionContribution[] {
+	return sections.filter((section) => section.metadata.parent === parent.key);
+}
+
 /** The section `/settings` lands on: the last one visited if it still exists, else the first. */
 export function resolveLandingSection(
 	sections: readonly SettingsSectionContribution[],

@@ -23,6 +23,8 @@ export interface SwarmSummary {
 	readonly live: boolean;
 	/** When the last worker stopped, once nobody works. */
 	readonly finishedAt?: number;
+	/** How long the swarm ran, from the first worker's start to `finishedAt`. */
+	readonly took?: number;
 }
 
 /** The newest page of a board, as far as the summary needs it. */
@@ -51,6 +53,10 @@ export function summarizeSwarm({
 		member.completedAt === undefined ? [] : [member.completedAt],
 	);
 	const latest = page?.messages.at(-1);
+	const started = workers.flatMap((member) =>
+		member.startedAt === undefined ? [] : [member.startedAt],
+	);
+	const finishedAt = !live && stopped.length > 0 ? Math.max(...stopped) : undefined;
 	return {
 		posts: page?.revision ?? 0,
 		...(latest ? { latest } : {}),
@@ -61,7 +67,10 @@ export function summarizeSwarm({
 		done: workers.length - working,
 		needsYou: workers.filter((member) => member.needsYou),
 		live,
-		...(!live && stopped.length > 0 ? { finishedAt: Math.max(...stopped) } : {}),
+		...(finishedAt !== undefined ? { finishedAt } : {}),
+		...(finishedAt !== undefined && started.length > 0
+			? { took: finishedAt - Math.min(...started) }
+			: {}),
 	};
 }
 

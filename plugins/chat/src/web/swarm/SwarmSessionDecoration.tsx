@@ -7,12 +7,14 @@ import type { WorkSessionDecorationProps } from "@kilo-desktop/plugin-work-sessi
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { sessionSwarmState, swarmLabel } from "./session-swarm";
+import { useSwarmEnabled } from "./use-swarm-summary";
 
 /**
  * The work session row's swarm glyph (`status` decoration): shown once a chat of
  * the work session has delegated to subagents, with a dot in the text color
  * while one waits on the person, green while any works, and none once all
- * finished. Never interactive: it sits inside the row's button.
+ * finished; none with the Swarm Board off. Never interactive: it sits inside
+ * the row's button.
  */
 export function SwarmSessionDecoration({ workSession }: WorkSessionDecorationProps) {
 	// A string, so the row re-renders only when the counts change.
@@ -21,8 +23,9 @@ export function SwarmSessionDecoration({ workSession }: WorkSessionDecorationPro
 			const { subagents, working, needsYou } = sessionSwarmState(workSession.chatIds, state.chats);
 			return `${subagents}:${working}:${needsYou}`;
 		}) ?? "0:0:0";
+	const enabled = useSwarmEnabled();
 	const [subagents = 0, working = 0, needsYou = 0] = key.split(":").map(Number);
-	if (subagents === 0) return null;
+	if (subagents === 0 || !enabled) return null;
 	const label = swarmLabel({ subagents, working, needsYou });
 	const dot = needsYou > 0 ? "needs-you" : working > 0 ? "working" : null;
 	return (

@@ -45,7 +45,8 @@ export function implementSwarmSettings(sdk: PluginSdk): void {
 }
 
 /**
- * Settings → Swarm Board: Kilo's own `shared_agent_board` switch (through
+ * The Swarm Board's settings, at the end of Settings → Agent Behavior (or
+ * their own page without kilo.marketplace): Kilo's own `shared_agent_board` switch (through
  * kilo.core/swarm, so the Kilo CLI and VS Code share it) and this device's
  * board preferences.
  */
@@ -73,13 +74,14 @@ export function SwarmSettings() {
 
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="swarm-settings">
-			<SettingsPageHeader />
+			<SettingsPageHeader>
+				<Badge variant="secondary">Preview</Badge>
+			</SettingsPageHeader>
 			<section className="border-border bg-card min-w-0 overflow-hidden rounded-lg border">
 				<SummaryCard.Row>
 					<SummaryCard.Content>
-						<SummaryCard.Title className="flex items-center gap-2">
-							<label htmlFor="swarm-board-enabled">Swarm Board</label>
-							<Badge variant="secondary">Preview</Badge>
+						<SummaryCard.Title>
+							<label htmlFor="swarm-board-enabled">Turn on the Swarm Board</label>
 						</SummaryCard.Title>
 						<SummaryCard.Description className="line-clamp-none">
 							Let delegated agents coordinate on a shared board you can watch live. Useful for

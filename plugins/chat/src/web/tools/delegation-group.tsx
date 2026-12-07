@@ -24,7 +24,9 @@ import {
 	isActiveSubagentStatus,
 	type SubagentDisplayStatus,
 } from "../subagents/subagent-state";
+import { LiteSubagents, liteDelegations } from "../swarm/LiteSubagents";
 import { SwarmCard } from "../swarm/SwarmCard";
+import { useSwarmEnabled } from "../swarm/use-swarm-summary";
 import {
 	ACTIVITY_CONTENT_ANIMATION,
 	ActivityDisclosureIcon,
@@ -96,13 +98,19 @@ export const useIsDelegationRowHidden = (toolCallId: string): boolean =>
  * A run of subagent delegations, sealed off from activity groups but styled
  * as a subagent activity subgroup. It is open exactly while one of its
  * subagents is working or waiting, and settles closed once they all finish;
- * a manual toggle overrides both.
+ * a manual toggle overrides both. With the Swarm Board off it is the lite
+ * subagent list instead.
  */
 const DelegationGroupImpl: FC<PropsWithChildren<{ group: { indices: readonly number[] } }>> = ({
 	group,
 	children,
 }) => {
 	const parts = useAuiState((s) => s.message.parts);
+	const originalParts = useAuiState((s) => {
+		const custom = s.message.metadata?.custom as { opencode?: { parts?: unknown } } | undefined;
+		return custom?.opencode?.parts;
+	});
+	const boardEnabled = useSwarmEnabled();
 	const { activityByToolCallId } = useSubagentActivity();
 	const [toggled, setToggled] = useManualDisclosure(`delegation:${group.indices[0] ?? 0}`);
 	const [showAll, setShowAll] = useState(false);
@@ -128,6 +136,14 @@ const DelegationGroupImpl: FC<PropsWithChildren<{ group: { indices: readonly num
 		if (toggled !== true) setToggled(true);
 	}, [revealNonce, setToggled, toggled]);
 	const open = revealNonce !== null || (toggled ?? automaticOpen);
+
+	if (!boardEnabled) {
+		return (
+			<div data-slot="activity-group" className={spacing}>
+				<LiteSubagents delegations={liteDelegations(parts, group.indices, originalParts)} />
+			</div>
+		);
+	}
 
 	return (
 		<div data-slot="activity-group" className={spacing}>

@@ -166,7 +166,6 @@ function renderMembers(patch: Partial<MembersViewProps> = {}) {
 	const server = seedServer();
 	const handlers = {
 		onOpen: vi.fn(),
-		onShowPosts: vi.fn(),
 		onOpenConversation: vi.fn(),
 		onShowQuestion: vi.fn(),
 		onStop: vi.fn(),
@@ -279,6 +278,18 @@ describe("MembersView", () => {
 		expect(onOpenConversation).toHaveBeenLastCalledWith("ses_coder", "main");
 	});
 
+	it("says what a waiting member asked, with an Answer button that jumps to it", async () => {
+		const { onShowQuestion } = renderMembers({
+			askOf: (id) => (id === "ses_asker" ? "Asked you: Which config wins?" : undefined),
+		});
+		await expect
+			.poll(() => inRow("ses_asker", "swarm-member-now")?.textContent)
+			.toBe("Asked you: Which config wins?");
+		inRow("ses_asker", "swarm-member-answer")!.click();
+		expect(onShowQuestion).toHaveBeenCalledWith("ses_asker");
+		expect(inRow("ses_coder", "swarm-member-answer")).toBeNull();
+	});
+
 	it("offers the person's open question as a chip", async () => {
 		const { onShowQuestion } = renderMembers();
 		await expand("ses_asker");
@@ -299,7 +310,7 @@ describe("MembersView", () => {
 	});
 
 	it("offers Stop only for a member running a background job", async () => {
-		const { onStop, onOpen, onShowPosts } = renderMembers();
+		const { onStop, onOpen } = renderMembers();
 		await expand("ses_coder");
 		await expand("ses_reviewer");
 
@@ -309,15 +320,14 @@ describe("MembersView", () => {
 
 		inRow("ses_reviewer", "swarm-member-open")!.click();
 		expect(onOpen).toHaveBeenCalledWith("ses_reviewer");
-		inRow("ses_reviewer", "swarm-member-show-posts")!.click();
-		expect(onShowPosts).toHaveBeenCalledWith("ses_reviewer");
+		expect(inRow("ses_reviewer", "swarm-member-show-posts")).toBeNull();
 	});
 
-	it("disables Open when the transcript can't open, and shows the cost", async () => {
-		renderMembers({ canOpen: (id) => id !== "ses_coder", costOf: () => 0.123 });
+	it("disables Open when the transcript can't open", async () => {
+		renderMembers({ canOpen: (id) => id !== "ses_coder" });
 		await expand("ses_coder");
 		expect(inRow("ses_coder", "swarm-member-open")).toHaveProperty("disabled", true);
 		expect(inRow("ses_coder", "swarm-member-open")?.textContent).toBe("Open Fix retries");
-		expect(inRow("ses_coder", "swarm-member-cost")?.textContent).toBe("$0.12");
+		expect(inRow("ses_coder", "swarm-member-cost")).toBeNull();
 	});
 });

@@ -22,11 +22,10 @@ import {
 	type FC,
 	type ReactNode,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
 
 import { KernelTelemetry, type DomainObjectState } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
-import { Chats, Swarm, type BoardMessage } from "@kilo-desktop/plugin-core/contracts";
+import { Chats, type BoardMessage } from "@kilo-desktop/plugin-core/contracts";
 import {
 	NotificationPreferences,
 	Panes,
@@ -291,7 +290,7 @@ function TeamSummary({ team }: { team: readonly TeamMember[] }) {
 				{failed} failed
 			</span>,
 		);
-	if (working || parts.length === 0) parts.push(`${working} working`);
+	if (working || (parts.length === 0 && !done)) parts.push(`${working} working`);
 	if (done) parts.push(`${done} done`);
 	return (
 		<span className="text-muted-foreground truncate" data-qa-id="swarm-team-summary">
@@ -365,33 +364,6 @@ function FailedWorker({
 			canOpen={canOpen}
 		/>
 	);
-}
-
-/** Each worker's own cost, read from Kilo while the Members tab shows. */
-function useMemberCosts(team: readonly TeamMember[], enabled: boolean) {
-	const swarm = useDomainObject(Swarm);
-	const ids = team.filter((member) => !member.main).map((member) => member.chatId);
-	const query = useQuery({
-		queryKey: ["kilo.chat", "swarm-member-costs", ids.join(",")],
-		enabled: enabled && !!swarm?.methods.usage && ids.length > 0,
-		staleTime: 15_000,
-		queryFn: async () =>
-			new Map(
-				await Promise.all(
-					ids.map(
-						async (chatId) =>
-							[
-								chatId,
-								await swarm!.methods
-									.usage({ chatId })
-									.then((usage) => usage?.ownCost ?? usage?.cost)
-									.catch(() => undefined),
-							] as const,
-					),
-				),
-			),
-	});
-	return (chatId: string) => query.data?.get(chatId);
 }
 
 function SwarmBoard({
@@ -485,6 +457,16 @@ function SwarmBoard({
 			request,
 		})),
 	].toSorted((a, b) => a.askedAt - b.askedAt);
+	/** What a member waiting on the person asked, in one line for its Team row. */
+	const askOf = (chatId: string) => {
+		const item = waiting.find((candidate) => candidate.chatId === chatId);
+		if (!item) return undefined;
+		if (item.kind === "question") {
+			const asked = item.request.questions[0]?.question.trim();
+			return asked ? `Asked you: ${asked}` : "Asked you a question";
+		}
+		return `Needs your permission to ${item.request.toolName ?? item.request.permission}`;
+	};
 	const chipCounts = {
 		"needs-you": waiting.length,
 		blocking: messages.filter(isBlocking).length,
@@ -725,8 +707,6 @@ function SwarmBoard({
 			() => toast.error("Could not copy the board"),
 		);
 	};
-
-	const memberCosts = useMemberCosts(board.team, teamOpen);
 
 	if (board.loading) {
 		return (
@@ -1152,13 +1132,9 @@ function SwarmBoard({
 									numbers={numbers}
 									directoryOf={(chatId) => chats?.[chatId]?.directory ?? undefined}
 									updatedAtOf={(chatId) => chats?.[chatId]?.updatedAt}
-									costOf={memberCosts}
+									askOf={askOf}
 									onOpen={openAgent}
 									canOpen={canOpen}
-									onShowPosts={(chatId) => {
-										setFilter({ ...EMPTY_FILTER, agents: new Set([chatId]) });
-										setTeamOpen(false);
-									}}
 									onOpenConversation={openConversation}
 									onShowQuestion={(chatId) => {
 										setTeamOpen(false);

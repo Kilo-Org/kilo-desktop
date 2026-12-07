@@ -137,6 +137,8 @@ export interface ChatHostOptions {
 	readonly boardEvents?: boolean;
 	/** Kilo's team rosters by root chat. */
 	readonly teams?: Readonly<Record<string, SwarmTeam>>;
+	/** Kilo's config turns the Swarm Board off. */
+	readonly swarmEnabled?: boolean;
 }
 
 const CHAT_PANE_KINDS: readonly string[] = [
@@ -206,6 +208,7 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 		...(options.jobs ? { jobs: options.jobs } : {}),
 		...(options.boardEvents ? { boardEvents: true } : {}),
 		...(options.teams ? { teams: options.teams } : {}),
+		...(options.swarmEnabled !== undefined ? { swarmEnabled: options.swarmEnabled } : {}),
 		onChatCreated: (chat) => workSessions.attachChat(chat),
 	});
 	const window = fakeWorkSessionsWindow(options.starter ? null : initialWorkSession.id);

@@ -229,7 +229,10 @@ export const SettingsCategory = defineExtensionPoint({
  * A Settings page, at `/settings/<contribution key>`. It sits under the
  * category whose contribution key it names (General when that category isn't
  * installed), ordered by `priority`. Settings stay per plugin: each plugin
- * keeps its own domain object and draws its own page.
+ * keeps its own domain object and draws its own page. With a `parent`, it is
+ * drawn at the end of that section's page instead (its header a subheading)
+ * and left out of the sidebar, so a plugin can add to another's page without
+ * importing it; when the parent isn't installed it is a page of its own.
  */
 export const SettingsSection = defineExtensionPoint({
 	id: "kilo.shell/settings-section",
@@ -240,6 +243,8 @@ export const SettingsSection = defineExtensionPoint({
 		description: z.string().optional(),
 		/** A `kilo.shell/settings-category` contribution key, e.g. `kilo.shell/ai`. */
 		category: z.string().default(SETTINGS_CATEGORY.general),
+		/** A `kilo.shell/settings-section` contribution key whose page this section ends. */
+		parent: z.string().optional(),
 	}),
 	implementation: implementation<SettingsSectionImplementation>("renderer"),
 });

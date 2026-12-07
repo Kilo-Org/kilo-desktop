@@ -10,6 +10,7 @@ import {
 	type BoardPage,
 } from "./swarm-summary";
 import type { TeamMember } from "./swarm-team";
+import { shortDuration } from "./swarm-time";
 
 const member = (chatId: string, patch: Partial<TeamMember> = {}): TeamMember => ({
 	chatId,
@@ -92,6 +93,19 @@ describe("summarizeSwarm", () => {
 		const running: BackgroundJob = { id: "j", type: "task", status: "running", startedAt: 1 };
 		expect(summary(team, { jobs: [running] })).toMatchObject({ live: true });
 		expect(summary(team, { jobs: [running] }).finishedAt).toBeUndefined();
+	});
+
+	it("says how long the swarm ran, from the first start to the last stop", () => {
+		const team = [
+			MAIN,
+			member("ses_w1", { startedAt: 60_000, completedAt: 300_000 }),
+			member("ses_w2", { startedAt: 120_000, completedAt: 1_080_000 }),
+		];
+
+		expect(summary(team).took).toBe(1_020_000);
+		expect(shortDuration(1_020_000)).toBe("17m");
+		expect(shortDuration(42_000)).toBe("42s");
+		expect(shortDuration(3_900_000)).toBe("1h 05m");
 	});
 });
 

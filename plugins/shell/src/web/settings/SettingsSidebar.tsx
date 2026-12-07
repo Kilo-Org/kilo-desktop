@@ -11,7 +11,7 @@ import {
 } from "@kilo-desktop/ui/components/sidebar";
 
 import type { SettingsSectionImplementation } from "../../contracts";
-import { useSettingsGroups, useSettingsSections } from "./sections";
+import { childSections, pageSections, useSettingsGroups, useSettingsSections } from "./sections";
 
 /**
  * Replaces the sidebar while Settings is open: back to the app, section
@@ -22,10 +22,16 @@ export function SettingsSidebar() {
 	const pathname = useRouterState({ select: (state) => state.location.pathname });
 	const [query, setQuery] = useState("");
 	const needle = query.trim().toLowerCase();
+	const matches = (section: (typeof sections)[number]) =>
+		section.metadata.title.toLowerCase().includes(needle);
+	const pages = pageSections(sections);
+	// A page also matches through the sections drawn on it.
 	const filtered =
 		needle === ""
-			? sections
-			: sections.filter((section) => section.metadata.title.toLowerCase().includes(needle));
+			? pages
+			: pages.filter(
+					(section) => matches(section) || childSections(sections, section).some(matches),
+				);
 	const groups = useSettingsGroups(filtered);
 
 	return (

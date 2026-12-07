@@ -7,6 +7,7 @@ import { CHAT_TELEMETRY_EVENTS } from "../../contracts";
 import { SwarmFaces } from "./SwarmFaces";
 import { workCounts, type SwarmSummary } from "./swarm-summary";
 import { useOpenSwarmBoard } from "./use-open-swarm-board";
+import { shortDuration } from "./swarm-time";
 import { useSwarmEnabled, useSwarmSummary } from "./use-swarm-summary";
 
 const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
@@ -77,6 +78,7 @@ export function SwarmCard() {
 					data-qa-id="kilo-swarm-card-counts"
 				>
 					{workCounts(summary.working, summary.done)} · {plural(summary.posts, "post")}
+					{summary.took !== undefined ? ` · ${shortDuration(summary.took)}` : ""}
 				</span>
 			</span>
 			<span className="flex shrink-0 items-center gap-1.5" data-qa-id="kilo-swarm-card-status">

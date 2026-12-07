@@ -33,14 +33,13 @@ export interface MembersViewProps {
 	readonly numbers: ReadonlyMap<string, number>;
 	readonly directoryOf: (chatId: string) => string | undefined;
 	readonly updatedAtOf: (chatId: string) => number | undefined;
-	readonly costOf?: (chatId: string) => number | undefined;
+	/** What a member waiting on the person asked, for its row ("Asked you: …"). */
+	readonly askOf?: (chatId: string) => string | undefined;
 	readonly onOpen: (chatId: string) => void;
 	readonly canOpen: (chatId: string) => boolean;
-	/** Filters the board to this agent's posts. */
-	readonly onShowPosts: (chatId: string) => void;
 	/** Opens the A ↔ B conversation, by board ids (`main` or chat ids). */
 	readonly onOpenConversation: (a: string, b: string) => void;
-	/** Jumps to the agent's open question on the board. */
+	/** Jumps to what the agent is waiting on the person for (its question or prompt) on the board. */
 	readonly onShowQuestion: (chatId: string) => void;
 	/** Stops a member's background job; offered only when it has one. */
 	readonly onStop: (member: TeamMember) => void;
@@ -86,12 +85,6 @@ const firstLine = (value: string | undefined) =>
 		?.split("\n")
 		.map((line) => line.trim())
 		.find(Boolean) ?? "";
-
-/** "$0.12"; "<$0.01" for a cost too small to show in cents. */
-function formatCost(cost: number): string {
-	if (cost > 0 && cost < 0.005) return "<$0.01";
-	return `$${cost.toFixed(2)}`;
-}
 
 interface Partner {
 	readonly id: string;
@@ -234,10 +227,9 @@ function MemberRow({
 	numbers,
 	directoryOf,
 	updatedAtOf,
-	costOf,
+	askOf,
 	onOpen,
 	canOpen,
-	onShowPosts,
 	onOpenConversation,
 	onShowQuestion,
 	onStop,
@@ -260,9 +252,9 @@ function MemberRow({
 	const name = memberName(member);
 	const word = statusWord(member);
 	const finished = member.state === "done";
-	const now = doingNow(member, activity, lastPost?.body, teamWorking);
+	const ask = member.needsYou ? askOf?.(member.chatId) : undefined;
+	const now = ask ?? doingNow(member, activity, lastPost?.body, teamWorking);
 	const postNumber = lastPost ? numbers.get(lastPost.id) : undefined;
-	const cost = costOf?.(member.chatId);
 	const boardId = boardIdOf(member);
 	const question = member.attention?.includes("question") ?? false;
 	const showTalking = partners.length > 0 || question;
@@ -309,8 +301,23 @@ function MemberRow({
 						{now}
 					</span>
 				</button>
-				<span className="flex w-16 shrink-0 items-center justify-end gap-1">
-					{active && !member.needsYou ? (
+				<span className="flex min-w-16 shrink-0 items-center justify-end gap-1">
+					{member.needsYou ? (
+						<>
+							<span className="sr-only" data-qa-id="swarm-member-status" data-status={word}>
+								{word}
+							</span>
+							<button
+								type="button"
+								className="bg-foreground text-background focus-visible:ring-ring rounded-full px-2.5 py-0.5 text-xs leading-4 font-medium outline-none focus-visible:ring-2"
+								aria-label={`Answer ${name}`}
+								onClick={() => onShowQuestion(member.chatId)}
+								data-qa-id="swarm-member-answer"
+							>
+								Answer
+							</button>
+						</>
+					) : active ? (
 						<span className="sr-only" data-qa-id="swarm-member-status" data-status={word}>
 							{word}
 						</span>
@@ -435,13 +442,6 @@ function MemberRow({
 							</dl>
 						</Section>
 					) : null}
-					{cost !== undefined ? (
-						<Section title="Cost">
-							<p className="text-sm tabular-nums" data-qa-id="swarm-member-cost">
-								{formatCost(cost)}
-							</p>
-						</Section>
-					) : null}
 					<div className="flex flex-wrap items-center gap-2">
 						<Button
 							size="sm"
@@ -452,15 +452,6 @@ function MemberRow({
 						>
 							Open {name}
 							<ArrowUpRightIcon aria-hidden data-icon="inline-end" />
-						</Button>
-						<Button
-							size="sm"
-							variant="link"
-							className="px-1"
-							onClick={() => onShowPosts(member.chatId)}
-							data-qa-id="swarm-member-show-posts"
-						>
-							Show posts on board
 						</Button>
 					</div>
 				</div>

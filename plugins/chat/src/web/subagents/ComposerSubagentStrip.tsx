@@ -20,6 +20,7 @@ import { useSubagentActivity } from "./SubagentActivityContext";
  * Swarm Board) where the chat has a board and the person keeps the shelf on;
  * otherwise the one-line strip, which jumps to the first running delegation
  * row (the transcript's rows are where subagents are opened and stopped).
+ * Nothing at all with the Swarm Board off: the reply's lite list stands in.
  * It also opens the board by itself when the swarm grows past the person's
  * threshold.
  */
@@ -28,11 +29,13 @@ export function ComposerSubagentStrip() {
 	const reveal = useDelegationRevealStore((state) => state.reveal);
 	const shelfOn = useSwarmPreferences((state) => state.shelf);
 	const board = useOpenSwarmBoard();
-	const openBoard = useSwarmEnabled() ? board : null;
+	const enabled = useSwarmEnabled();
+	const openBoard = enabled ? board : null;
 	const telemetry = useDomainObject(KernelTelemetry);
 	const summary = useSwarmSummary(activities.length > 0 && openBoard ? openBoard.rootChatId : null);
 	useSwarmAutoOpen(openBoard, activities.length, activeActivities.length);
-	if (activities.length === 0) return null;
+	// With the board off, the reply's lite subagent list is the only view.
+	if (activities.length === 0 || !enabled) return null;
 
 	const trackedOpen = () => {
 		if (!openBoard) return;

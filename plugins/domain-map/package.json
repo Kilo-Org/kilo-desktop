@@ -20,7 +20,7 @@
 		"@kilo-desktop/kernel": "workspace:*",
 		"@kilo-desktop/plugin-shell": "workspace:*",
 		"lucide-react": "catalog:",
-		"phoria2": "1.13.0"
+		"phoria2": "1.14.1"
 	},
 	"devDependencies": {
 		"@kilo-desktop/ui": "workspace:*",

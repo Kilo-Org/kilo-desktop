@@ -16,14 +16,17 @@ async function startUtsAuthStub(electronApp: ElectronApplication): Promise<UtsAu
 	const stub = await UtsAuthStub.start();
 	await stub.attach(electronApp);
 	await stub.reset();
+	await stub.cancelSignIn();
 	await stub.refreshAccount();
+	await stub.reset();
 	return stub;
 }
 
 /** Leaves the app signed out and stops routing its account reads to the stub. */
 async function stopUtsAuthStub(stub: UtsAuthStub): Promise<void> {
-	await stub.cancelSignIn();
 	await stub.reset();
+	await stub.cancelSignIn();
+	await stub.refreshAccount().catch(() => undefined);
 	await stub.close();
 }
 
@@ -38,11 +41,14 @@ export const test = shellTest.extend<{
 	// owns that state; a worker of its own keeps the restart specs out of it.
 	appIsolationKey: "uts-auth",
 	appLaunchEnv: UTS_AUTH_LAUNCH_ENV,
-	utsAuth: async ({ electronApp }, use) => {
-		const stub = await startUtsAuthStub(electronApp);
-		await use(stub);
-		await stopUtsAuthStub(stub);
-	},
+	utsAuth: [
+		async ({ electronApp }, use) => {
+			const stub = await startUtsAuthStub(electronApp);
+			await use(stub);
+			await stopUtsAuthStub(stub);
+		},
+		{ auto: true },
+	],
 	utsAuthPage: async ({ electronApp }, use) => {
 		await use(new UtsAuthPage(electronApp));
 	},
@@ -65,11 +71,14 @@ export const onboardingTest = shellTest.extend<{
 	// A fresh profile that shows onboarding: nothing accepted, nothing skipped.
 	appIsolationKey: "uts-auth-onboarding",
 	appLaunchEnv: UTS_ONBOARDING_LAUNCH_ENV,
-	utsAuth: async ({ electronApp }, use) => {
-		const stub = await startUtsAuthStub(electronApp);
-		await use(stub);
-		await stopUtsAuthStub(stub);
-	},
+	utsAuth: [
+		async ({ electronApp }, use) => {
+			const stub = await startUtsAuthStub(electronApp);
+			await use(stub);
+			await stopUtsAuthStub(stub);
+		},
+		{ auto: true },
+	],
 	utsAuthPage: async ({ electronApp }, use) => {
 		await use(new UtsAuthPage(electronApp));
 	},

@@ -48,6 +48,8 @@ export type CapturedCompletionRequest = {
 	promptText: string;
 	/** Kilo asked for the chat's title, not a reply. */
 	isTitleRequest: boolean;
+	/** No tool result is in the conversation yet: the model has not acted. */
+	isFirstTurn: boolean;
 	images: CapturedImagePart[];
 	files: CapturedFilePart[];
 };
@@ -96,6 +98,9 @@ export type ChatCompletionsStub = {
  * a fixed session title. Title requests are not logged for introspection,
  * so a marker always finds the reply request.
  *
+ * `approvals` lists markers whose first reply is a shell tool call, so the
+ * chat waits on the user's approval.
+ *
  * `holds` lists markers whose reply stream opens and never finishes, so a
  * spec can act on a chat while it is still working.
  *
@@ -108,6 +113,7 @@ export async function startChatCompletionsStub(
 	titles: Record<string, string> = {},
 	errors: Record<string, ChatCompletionsStubError> = {},
 	holds: readonly string[] = [],
+	approvals: readonly string[] = [],
 ): Promise<ChatCompletionsStub> {
 	const requests: CapturedCompletionRequest[] = [];
 	const errorsByPrompt = new Map<string, CapturedCompletionError>();
@@ -135,6 +141,10 @@ export async function startChatCompletionsStub(
 				return error;
 			},
 			getErrorHistory: () => [...errorsByPrompt.values()],
+			needsApproval: (captured) =>
+				!captured.isTitleRequest &&
+				captured.isFirstTurn &&
+				approvals.some((marker) => captured.promptText.includes(marker)),
 			isHeld: (captured) =>
 				!captured.isTitleRequest && holds.some((marker) => captured.promptText.includes(marker)),
 		}).catch((error: unknown) => {
@@ -183,6 +193,7 @@ async function handle(
 		getError: (captured: CapturedCompletionRequest) => ChatCompletionsStubError | undefined;
 		getErrorHistory: () => readonly CapturedCompletionError[];
 		isHeld: (captured: CapturedCompletionRequest) => boolean;
+		needsApproval: (captured: CapturedCompletionRequest) => boolean;
 	},
 ): Promise<void> {
 	const url = new URL(request.url ?? "/", "http://stub");
@@ -211,6 +222,11 @@ async function handle(
 				error: { message: error.message, type: "e2e_test_error", code: "e2e_test_error" },
 			}),
 		);
+		return;
+	}
+
+	if (options.needsApproval(captured)) {
+		writeToolCallReply(response);
 		return;
 	}
 
@@ -271,8 +287,10 @@ function extractCaptured(body: ChatCompletionsRequestBody | undefined): Captured
 	const images: CapturedImagePart[] = [];
 	const files: CapturedFilePart[] = [];
 	let isTitleRequest = false;
+	let isFirstTurn = true;
 
 	for (const message of body?.messages ?? []) {
+		if (message.role === "tool") isFirstTurn = false;
 		if (message.role === "system" && TITLE_REQUEST_PATTERN.test(messageText(message.content))) {
 			isTitleRequest = true;
 		}
@@ -297,7 +315,7 @@ function extractCaptured(body: ChatCompletionsRequestBody | undefined): Captured
 		}
 	}
 
-	return { promptText: promptChunks.join(" "), isTitleRequest, images, files };
+	return { promptText: promptChunks.join(" "), isTitleRequest, isFirstTurn, images, files };
 }
 
 type MessageContent = NonNullable<ChatCompletionsRequestBody["messages"]>[number]["content"];
@@ -341,6 +359,54 @@ function writeStreamedReply(response: ServerResponse, reply: string): void {
 	response.write(`data: ${chunk({ role: "assistant", content: "" }, null)}\n\n`);
 	response.write(`data: ${chunk({ content: reply }, null)}\n\n`);
 	response.write(`data: ${chunk({}, "stop")}\n\n`);
+	response.write("data: [DONE]\n\n");
+	response.end();
+}
+
+/**
+ * Answers with one shell tool call. Under Manual approval Kilo asks the user
+ * before running it, so the chat waits on an approval for as long as a spec
+ * leaves it unanswered.
+ */
+function writeToolCallReply(response: ServerResponse): void {
+	response.writeHead(200, {
+		"content-type": "text/event-stream",
+		"cache-control": "no-cache",
+		connection: "keep-alive",
+	});
+	const chunk = (delta: Record<string, unknown>, finishReason: string | null) =>
+		JSON.stringify({
+			id: "chatcmpl-e2e-stub",
+			object: "chat.completion.chunk",
+			created: 0,
+			model: "e2e-stub-model",
+			choices: [{ index: 0, delta, finish_reason: finishReason }],
+		});
+	response.write(`data: ${chunk({ role: "assistant", content: "" }, null)}\n\n`);
+	response.write(
+		`data: ${chunk(
+			{
+				tool_calls: [
+					{
+						index: 0,
+						id: "call_e2e_approval",
+						type: "function",
+						function: {
+							name: "bash",
+							arguments: JSON.stringify({
+								// Harmless, and not on Kilo's allow-list ("*": "ask"), so it
+								// always waits for approval; `echo` would run unasked.
+								command: "true e2e-approval",
+								description: "A no-op the e2e approval test never approves",
+							}),
+						},
+					},
+				],
+			},
+			null,
+		)}\n\n`,
+	);
+	response.write(`data: ${chunk({}, "tool_calls")}\n\n`);
 	response.write("data: [DONE]\n\n");
 	response.end();
 }

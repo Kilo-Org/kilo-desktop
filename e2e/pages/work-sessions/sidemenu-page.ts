@@ -9,6 +9,7 @@ import {
 	expectElementToHaveValue,
 	fill,
 	getAttribute,
+	getLocatorByPlaceholder,
 	getLocatorByRole,
 	getLocatorByText,
 	getLocatorByTestId,
@@ -76,6 +77,20 @@ export class SidemenuPage {
 		getLocatorByRole("combobox", { name: sessionListData.workspaceFilterLabel });
 	private readonly unavailableWarning = () =>
 		getLocatorByTestId(SESSION_LIST.workspaceFilterUnavailableIndicatorTestId);
+
+	private readonly viewMenuShow = () =>
+		getLocatorByRole("menuitem", { name: new RegExp(`^${sessionListData.viewShowMenuLabel}`) });
+	private readonly viewMenuShowWorkspace = () =>
+		getLocatorByRole("menuitemcheckbox", { name: sessionListData.viewShowWorkspaceLabel });
+	private readonly workspacePickerSearch = () =>
+		getLocatorByPlaceholder(sessionListData.workspacePickerSearchPlaceholder);
+	// An option's accessible name also carries its actions button's label, so
+	// match the option by the name it shows instead.
+	private readonly workspacePickerOptions = () => getLocatorByRole("option");
+	private readonly workspacePickerOption = (name: string) =>
+		this.workspacePickerOptions().filter({ has: getLocatorByText(name, { exact: true }) });
+	private readonly workspacePickerOptionsStartingWith = (prefix: string) =>
+		this.workspacePickerOptions().filter({ hasText: new RegExp(`^${prefix}`) });
 
 	private readonly boardToggle = () => getLocatorByTestId(SESSION_LIST.boardToggleTestId);
 	private readonly board = () => getLocatorByTestId(SESSION_LIST.boardTestId);
@@ -196,6 +211,64 @@ export class SidemenuPage {
 			this.workspaceFilter().getByText(sessionListData.allWorkspacesLabel, { exact: true }),
 			"The filter should fall back to All workspaces",
 		);
+	}
+
+	/**
+	 * A long name stays inside the filter trigger: the label truncates rather
+	 * than pushing the trigger wider than the sidebar. Geometry has no wrapper
+	 * in the library, as `verifyRowListTallerThanViewport` notes.
+	 */
+	async verifyFilterTriggerFitsSidebar(): Promise<void> {
+		const trigger = await this.workspaceFilter().boundingBox();
+		const sidebar = await this.sidemenu().boundingBox();
+		expect(
+			(trigger?.x ?? 0) + (trigger?.width ?? 0),
+			"The filter trigger should end inside the side menu",
+		).toBeLessThanOrEqual((sidebar?.x ?? 0) + (sidebar?.width ?? 0));
+	}
+
+	async verifyFilterLabelIsTruncated(name: string): Promise<void> {
+		const label = this.workspaceFilter().getByText(name, { exact: true });
+		const truncation = await label.evaluate((element) => ({
+			hasOverflow: element.scrollWidth > element.clientWidth,
+			textOverflow: getComputedStyle(element).textOverflow,
+		}));
+		expect(
+			truncation.hasOverflow,
+			"The long workspace label should overflow its available space",
+		).toBe(true);
+		expect(
+			truncation.textOverflow,
+			"The long workspace label should be clipped with an ellipsis",
+		).toBe("ellipsis");
+	}
+
+	/** Opens the workspace picker and narrows it with its own search field. */
+	async searchWorkspacePicker(query: string): Promise<void> {
+		await click(this.workspaceFilter());
+		await fill(this.workspacePickerSearch(), query);
+	}
+
+	async verifyWorkspacePickerOffers(name: string): Promise<void> {
+		await expectElementToBeVisible(
+			this.workspacePickerOption(name),
+			`The workspace picker should offer ${name}`,
+		);
+	}
+
+	async verifyWorkspacePickerOptionCount(prefix: string, count: number): Promise<void> {
+		await expectElementToHaveCount(this.workspacePickerOptionsStartingWith(prefix), count, {
+			message: `The workspace picker should offer ${count} workspaces named "${prefix}…"`,
+		});
+	}
+
+	/** Shows each row's workspace on its info line (View → Show → Workspace). */
+	async showWorkspaceOnRows(): Promise<void> {
+		await this.openViewMenu();
+		await pressLocatorKeyboard(this.viewMenuShow(), "ArrowRight");
+		await click(this.viewMenuShowWorkspace());
+		await pressPageKeyboard("Escape");
+		await pressPageKeyboard("Escape");
 	}
 
 	async verifyUnavailableFoldersWarning(workspaceName: string): Promise<void> {

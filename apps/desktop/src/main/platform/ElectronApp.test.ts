@@ -6,47 +6,9 @@ vi.mock("electron", () => ({ app: {} }));
 
 import { getAppIdentity } from "$config/app-identity.js";
 
-import { configureAppProfile, ElectronApp, migrateAppProfile } from "./ElectronApp.js";
+import { configureAppProfile, ElectronApp } from "./ElectronApp.js";
 
 describe("ElectronApp", () => {
-	it("moves the original development profile into the canonical Kilo directory", () => {
-		const rename = vi.fn();
-		const existing = new Set([path.join("/profiles", "Anaconda Agentic Desktop Dev")]);
-
-		expect(
-			migrateAppProfile(
-				"/profiles",
-				"development",
-				"Kilo Desktop Dev",
-				(candidate) => existing.has(candidate),
-				rename,
-			),
-		).toBe(path.join("/profiles", "Anaconda Agentic Desktop Dev"));
-		expect(rename).toHaveBeenCalledWith(
-			path.join("/profiles", "Anaconda Agentic Desktop Dev"),
-			path.join("/profiles", "Kilo Desktop Dev"),
-		);
-	});
-
-	it("never overwrites an existing canonical profile", () => {
-		const rename = vi.fn();
-		const existing = new Set([
-			path.join("/profiles", "Kilo Desktop Dev"),
-			path.join("/profiles", "Anaconda Agentic Desktop Dev"),
-		]);
-
-		expect(
-			migrateAppProfile(
-				"/profiles",
-				"development",
-				"Kilo Desktop Dev",
-				(candidate) => existing.has(candidate),
-				rename,
-			),
-		).toBeUndefined();
-		expect(rename).not.toHaveBeenCalled();
-	});
-
 	const originalPlatform = process.platform;
 
 	afterEach(() => {
@@ -84,7 +46,7 @@ describe("ElectronApp", () => {
 		expect(adapter.requestSingleInstanceLock()).toBe(true);
 		const identity = getAppIdentity("preview");
 		adapter.setIdentity(identity);
-		expect(electronApp.setName).toHaveBeenCalledWith("Kilo Preview");
+		expect(electronApp.setName).toHaveBeenCalledWith("Kilo");
 		expect(electronApp.setAppUserModelId).toHaveBeenCalledWith(
 			process.platform === "win32" ? identity.windowsAppUserModelId : identity.appBundleId,
 		);
@@ -180,7 +142,7 @@ describe("ElectronApp", () => {
 	});
 
 	it.each([
-		["preview", "Kilo Preview", "Kilo Desktop Preview"],
+		["preview", "Kilo", "Kilo Desktop"],
 		["stable", "Kilo", "Kilo Desktop"],
 	] as const)("configures the %s packaged data path", (environment, productName, userDataName) => {
 		const makeDirectory = vi.fn();
@@ -199,6 +161,25 @@ describe("ElectronApp", () => {
 		expect(electronApp.setPath).toHaveBeenCalledWith("userData", userData);
 	});
 
+	it.each([
+		["preview", 1],
+		["stable", 0],
+		["development", 0],
+	] as const)("adopts the Preview profile only on %s builds", (environment, calls) => {
+		const adopt = vi.fn(() => ({ outcome: "adopted" }) as const);
+		const electronApp = {
+			isPackaged: true,
+			getPath: vi.fn(() => "/profiles"),
+			setName: vi.fn(),
+			setPath: vi.fn(),
+		};
+
+		configureAppProfile(electronApp as never, vi.fn(), environment, ["kilo-desktop"], adopt);
+
+		expect(adopt).toHaveBeenCalledTimes(calls);
+		if (calls) expect(adopt).toHaveBeenCalledWith("/profiles", "Kilo Desktop");
+	});
+
 	it("preserves an explicit user-data directory", () => {
 		const makeDirectory = vi.fn();
 		const electronApp = {
@@ -213,7 +194,7 @@ describe("ElectronApp", () => {
 			"--user-data-dir=/tmp/e2e-profile",
 		]);
 
-		expect(electronApp.setName).toHaveBeenCalledWith("Kilo Preview");
+		expect(electronApp.setName).toHaveBeenCalledWith("Kilo");
 		expect(electronApp.getPath).not.toHaveBeenCalled();
 		expect(makeDirectory).not.toHaveBeenCalled();
 		expect(electronApp.setPath).not.toHaveBeenCalled();

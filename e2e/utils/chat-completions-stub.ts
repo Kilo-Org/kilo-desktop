@@ -226,7 +226,7 @@ async function handle(
 	}
 
 	if (options.needsApproval(captured)) {
-		writeToolCallReply(response);
+		writeToolCallReply(response, Boolean(parsed?.stream));
 		return;
 	}
 
@@ -368,7 +368,40 @@ function writeStreamedReply(response: ServerResponse, reply: string): void {
  * before running it, so the chat waits on an approval for as long as a spec
  * leaves it unanswered.
  */
-function writeToolCallReply(response: ServerResponse): void {
+function writeToolCallReply(response: ServerResponse, stream: boolean): void {
+	const toolCall = {
+		id: "call_e2e_approval",
+		type: "function",
+		function: {
+			name: "bash",
+			arguments: JSON.stringify({
+				// Harmless, and not on Kilo's allow-list ("*": "ask"), so it
+				// always waits for approval; `echo` would run unasked.
+				command: "true e2e-approval",
+				description: "A no-op the e2e approval test never approves",
+			}),
+		},
+	};
+	if (!stream) {
+		response.writeHead(200, { "content-type": "application/json" });
+		response.end(
+			JSON.stringify({
+				id: "chatcmpl-e2e-stub",
+				object: "chat.completion",
+				created: 0,
+				model: "e2e-stub-model",
+				choices: [
+					{
+						index: 0,
+						message: { role: "assistant", content: null, tool_calls: [toolCall] },
+						finish_reason: "tool_calls",
+					},
+				],
+				usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+			}),
+		);
+		return;
+	}
 	response.writeHead(200, {
 		"content-type": "text/event-stream",
 		"cache-control": "no-cache",
@@ -386,22 +419,7 @@ function writeToolCallReply(response: ServerResponse): void {
 	response.write(
 		`data: ${chunk(
 			{
-				tool_calls: [
-					{
-						index: 0,
-						id: "call_e2e_approval",
-						type: "function",
-						function: {
-							name: "bash",
-							arguments: JSON.stringify({
-								// Harmless, and not on Kilo's allow-list ("*": "ask"), so it
-								// always waits for approval; `echo` would run unasked.
-								command: "true e2e-approval",
-								description: "A no-op the e2e approval test never approves",
-							}),
-						},
-					},
-				],
+				tool_calls: [{ index: 0, ...toolCall }],
 			},
 			null,
 		)}\n\n`,

@@ -40,11 +40,11 @@ import {
 	ContextKeysCatalog,
 	DomainsCatalog,
 	FlagsCatalog,
-	ObjectTypesCatalog,
+	EntitiesCatalog,
 	PointsCatalog,
 } from "./catalogs";
 import { IdentitySection } from "./identity";
-import { ownerRef, type EntityRef } from "./domain-model";
+import { ownerRef, type InspectorTarget } from "./domain-model";
 import { Inspector } from "./inspector/Inspector";
 import { NavigationProvider, TrailScope } from "./inspector/navigation";
 import { Details, ExpandableRow, Panel, ROW_COLUMNS, StatusBadge, SwitchSpacer } from "./parts";
@@ -246,8 +246,8 @@ function uniqueIssues(issues: readonly IssueRecord[]): IssueRecord[] {
 /**
  * What's running: the kernel, plugins and daemons, flags and identity, and
  * any problems they reported, plus the domain model (extension points, domain
- * objects, object types, context keys) to drill into. The overview stays mounted, hidden, while the inspector shows an
- * entity, so coming back finds its tab, filters and expanded rows as left.
+ * objects, entities, context keys) to drill into. The overview stays mounted, hidden, while the inspector shows an
+ * target, so coming back finds its tab, filters and expanded rows as left.
  */
 export function DiagnosticsSettings() {
 	const kernel = useKernel();
@@ -267,8 +267,8 @@ export function DiagnosticsSettings() {
 	const restartPending = Object.entries(plugins?.plugins ?? {}).some(
 		([id, plugin]) => (plugin.state === "disabled") !== disabled.has(id),
 	);
-	const [trail, setTrail] = useState<readonly EntityRef[]>([]);
-	const go = (next: readonly EntityRef[]) => setTrail(next);
+	const [trail, setTrail] = useState<readonly InspectorTarget[]>([]);
+	const go = (next: readonly InspectorTarget[]) => setTrail(next);
 	const inspecting = trail.length > 0;
 
 	return (
@@ -354,9 +354,9 @@ export function DiagnosticsSettings() {
 								<BoxIcon aria-hidden />
 								Domain objects
 							</PaneTabsTrigger>
-							<PaneTabsTrigger value="object-types" data-qa-id="diagnostics-tab-object-types">
+							<PaneTabsTrigger value="entities" data-qa-id="diagnostics-tab-entities">
 								<ShapesIcon aria-hidden />
-								Object types
+								Entities
 							</PaneTabsTrigger>
 							<PaneTabsTrigger value="context-keys" data-qa-id="diagnostics-tab-context-keys">
 								<KeyRoundIcon aria-hidden />
@@ -398,8 +398,8 @@ export function DiagnosticsSettings() {
 						<TabsContent value="domains">
 							<DomainsCatalog />
 						</TabsContent>
-						<TabsContent value="object-types">
-							<ObjectTypesCatalog />
+						<TabsContent value="entities">
+							<EntitiesCatalog />
 						</TabsContent>
 						<TabsContent value="context-keys">
 							<ContextKeysCatalog />

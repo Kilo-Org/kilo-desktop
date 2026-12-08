@@ -25,7 +25,7 @@ import type {
 import { qualify, type QualifiedId } from "./ids";
 import type { PluginManifest } from "./manifest";
 import type { PortHandler, PortRegistry } from "./ports";
-import type { ObjectRef } from "./object-type";
+import type { EntityRef } from "./entity";
 import type { KernelTransport } from "./transport";
 import type { ContextKeyStore, WhenExpression } from "./when";
 
@@ -92,8 +92,8 @@ export interface DomainObjectAccess {
 		domain: TDomain,
 		tracker: DomainObjectTracker<TDomain>,
 	): () => void;
-	/** Resolves a reference through the collection that owns its object type; `null` when gone. */
-	resolve(reference: ObjectRef): unknown;
+	/** Resolves a reference through the collection that owns its entity; `null` when gone. */
+	resolve(reference: EntityRef): unknown;
 }
 
 /** A domain object implementation returned by a factory, with an optional post-registration `start` hook. */

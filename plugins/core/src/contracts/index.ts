@@ -48,5 +48,5 @@ export const CORE_DEFINITIONS: PluginDefinitions = {
 		ExternalApps,
 		KiloWorkStyle,
 	],
-	objectTypes: [Chat, Model],
+	entities: [Chat, Model],
 };

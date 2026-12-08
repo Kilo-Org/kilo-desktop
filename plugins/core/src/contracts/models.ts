@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
 	defineDomainObject,
 	defineExtensionPoint,
-	defineObjectType,
+	defineEntity,
 	implementation,
 	method,
 } from "@kilo-desktop/kernel";
@@ -45,7 +45,7 @@ export function modelKey(model: ModelRef): string {
 }
 
 /** One model an AI provider offers, resolved by `kilo.core/models`. */
-export const Model = defineObjectType({
+export const Model = defineEntity({
 	id: "kilo.core/model",
 	description: "A model of an AI provider, keyed `<aiProviderId>/<modelId>`.",
 });
@@ -256,7 +256,7 @@ export const Models = defineDomainObject({
 		"Available models with their AI providers, the preferred model, favourites, recent models and the gateway catalog.",
 	state: modelsStateSchema,
 	lookup: (state, key) => state.models[key],
-	objectType: Model,
+	entity: Model,
 	methods: {
 		/** Reads the AI providers and their models again. */
 		refresh: method(nothing, nothing),

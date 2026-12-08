@@ -42,7 +42,7 @@
 		"protocols": ["kilo-git"],
 		"host": ["os", "clipboard"]
 	},
-	"objectTypes": [
+	"entities": [
 		{
 			"id": "pull-request",
 			"description": "The pull request of a work session's directory, keyed by the directory."
@@ -58,7 +58,7 @@
 			"id": "pull-requests",
 			"home": "main",
 			"description": "The pull request of each work session's directory, looked up in the background.",
-			"objectType": "kilo.git/pull-request"
+			"entity": "kilo.git/pull-request"
 		},
 		{
 			"id": "clone",

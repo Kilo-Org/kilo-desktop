@@ -2,7 +2,7 @@ export * from "./session-cleanup";
 export * from "./change-filter";
 export * from "./file-watcher";
 export * from "./identity-color";
-export * from "./object-types";
+export * from "./entities";
 export * from "./panes";
 export * from "./saved";
 export * from "./vcs";

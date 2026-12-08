@@ -8,7 +8,7 @@ import { Switch } from "@kilo-desktop/ui/components/switch";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { DetailItem, DetailValue } from "./diagnostics-summary";
-import { EntityLink } from "./inspector/navigation";
+import { TargetLink } from "./inspector/navigation";
 
 // Name, plugin id, then version (plugins, kernel). Fixed tracks
 // are sized before flexible ones, so a fixed-width name would leave the id nothing
@@ -113,7 +113,7 @@ function groupValues(values: readonly DetailValue[]): DetailValue[][] {
 
 function Id({ value }: { readonly value: DetailValue }) {
 	const id = value.link ? (
-		<EntityLink entity={value.link}>{value.code}</EntityLink>
+		<TargetLink target={value.link}>{value.code}</TargetLink>
 	) : (
 		<code className="text-2xs">{value.code}</code>
 	);
@@ -248,7 +248,7 @@ export function ExpandableRow({
 	);
 }
 
-/** A row that opens something, e.g. an entity in the inspector. */
+/** A row that opens something, e.g. a target in the inspector. */
 export function NavigableRow({
 	name,
 	testId,

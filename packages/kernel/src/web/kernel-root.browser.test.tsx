@@ -2,7 +2,7 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
-import { KernelRoot as RootPoint, KernelService, KernelWindowView } from "../builtins";
+import { KernelDaemon, KernelRoot as RootPoint, KernelWindowView } from "../builtins";
 import { createMainKernel, type MainKernelHost } from "../main/main-kernel";
 import type { PluginRegistration } from "../plugin";
 import { testPlugin } from "../test-fixtures";
@@ -119,25 +119,25 @@ describe("KernelRoot", () => {
 			.toBeVisible();
 	});
 
-	it("counts the services that are running", async () => {
-		const withService = testPlugin("acme.server", {
+	it("counts the daemons that are running", async () => {
+		const withDaemon = testPlugin("acme.server", {
 			manifest: {
 				contributes: {
 					extensions: {
-						"kernel/service": [{ id: "daemon", title: "Daemon", startOn: "activation" }],
+						"kernel/daemon": [{ id: "daemon", title: "Daemon", startOn: "activation" }],
 					},
 				},
 			},
 			entry: {
 				register: (sdk) => {
-					sdk.extensions.implement(KernelService, "daemon", { start: () => {} });
+					sdk.extensions.implement(KernelDaemon, "daemon", { start: () => {} });
 				},
 			},
 		});
 
-		await boot([], { main: [withService] });
+		await boot([], { main: [withDaemon] });
 
-		await expect.element(page.getByText("1 service running")).toBeVisible();
+		await expect.element(page.getByText("1 daemon running")).toBeVisible();
 	});
 
 	it("explains a secondary window whose view is gone, and closes it on request", async () => {

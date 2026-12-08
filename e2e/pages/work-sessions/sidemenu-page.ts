@@ -190,6 +190,14 @@ export class SidemenuPage {
 		);
 	}
 
+	/** The filter's trigger reads "All workspaces" while it is focused on none. */
+	async verifyFilterShowsAllWorkspaces(): Promise<void> {
+		await expectElementToBeVisible(
+			this.workspaceFilter().getByText(sessionListData.allWorkspacesLabel, { exact: true }),
+			"The filter should fall back to All workspaces",
+		);
+	}
+
 	async verifyUnavailableFoldersWarning(workspaceName: string): Promise<void> {
 		await expectElementToHaveAttribute(
 			this.unavailableWarning(),

@@ -36,20 +36,19 @@ vi.mock("node:http", async (importOriginal) => {
 });
 
 import { startLoopbackAuthorize } from "./callback-server";
-import { DEFAULT_REDIRECT_URL } from "./constants";
+import { REDIRECT_URI_PORT } from "./constants";
 import { OAuthCancelledError } from "./errors";
 
 const AUTH_URL = "https://issuer.example/authorize?client_id=abc&state=abc";
 
-// Bind an ephemeral port (`0`) so tests never depend on the fixed prod port
-// 8000 being free.
+// The default port is 0 (OS-assigned), so tests never depend on a fixed port
+// being free.
 const silentLogger = { info() {}, warn() {} };
 const DOMAIN = "anaconda.test";
 const startAuthorize = (overrides: { timeoutMs?: number; port?: number; domain?: string } = {}) =>
 	startLoopbackAuthorize({
 		logger: silentLogger,
 		openExternal,
-		port: 0,
 		domain: DOMAIN,
 		...overrides,
 	});
@@ -72,8 +71,8 @@ describe("startLoopbackAuthorize", () => {
 		}
 	});
 
-	it("uses the fixed registered port by default (production)", () => {
-		expect(DEFAULT_REDIRECT_URL).toBe("http://127.0.0.1:8000/auth/oidc");
+	it("defaults to an OS-assigned port so a busy fixed port cannot block sign-in", () => {
+		expect(REDIRECT_URI_PORT).toBe(0);
 	});
 
 	it("opens the browser and resolves with the callback URL when the redirect arrives", async () => {

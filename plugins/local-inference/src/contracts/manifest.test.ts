@@ -26,7 +26,7 @@ import {
 	ModelCatalogPoint,
 	ModelServer,
 	OPEN_SETTINGS_TOOL,
-	ROUTER_SERVICE_KEY,
+	ROUTER_DAEMON_KEY,
 } from "./index";
 
 describe("kilo.local-inference manifest", () => {
@@ -61,8 +61,8 @@ describe("kilo.local-inference manifest", () => {
 		expect(LlamaRuntime.id).toBe("kilo.local-inference/llama-runtime");
 	});
 
-	it("keeps origin's router service, AI provider, settings section, deep link, flag and events", () => {
-		expect(keys("kernel/service")).toEqual([ROUTER_SERVICE_KEY]);
+	it("keeps origin's router daemon, AI provider, settings section, deep link, flag and events", () => {
+		expect(keys("kernel/daemon")).toEqual([ROUTER_DAEMON_KEY]);
 		expect(contributions("kilo.core/ai-provider")).toEqual([
 			{ id: LOCAL_MODEL_SERVER_CONTRIBUTION, aiProviderId: LOCAL_AI_PROVIDER_ID },
 		]);

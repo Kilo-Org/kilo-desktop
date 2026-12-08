@@ -250,6 +250,15 @@
 					}
 				},
 				{
+					"id": "open-documentation",
+					"title": "Open Kilo Desktop documentation",
+					"category": "App",
+					"order": 70,
+					"when": {
+						"all": ["kernel/desktop"]
+					}
+				},
+				{
 					"id": "restart-server",
 					"title": "Restart Kilo",
 					"category": "Kilo",
@@ -493,6 +502,12 @@
 					"menu": "view",
 					"group": "app",
 					"priority": 10
+				},
+				{
+					"id": "documentation",
+					"command": "kilo.shell/open-documentation",
+					"menu": "help",
+					"label": "Documentation"
 				},
 				{
 					"id": "show-shortcuts",

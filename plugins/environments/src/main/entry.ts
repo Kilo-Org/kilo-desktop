@@ -5,9 +5,9 @@
  * llama.cpp for the Local Model Server).
  *
  * Ownership and lifecycle:
- * - The bridge process belongs to the `bridge` kernel service (`first-use`):
- *   every `conda` method asks `kernel/services` to start it, which spawns and
- *   health-checks it once; stopping the service (quit, or a restart from
+ * - The bridge process belongs to the `bridge` kernel daemon (`first-use`):
+ *   every `conda` method asks `kernel/daemons` to start it, which spawns and
+ *   health-checks it once; stopping the daemon (quit, or a restart from
  *   Diagnostics) releases the process, and the next call starts a new one.
  *   The backend also respawns a bridge that exits on its own, so a failed
  *   start never blocks a later call.
@@ -21,7 +21,9 @@
  *   refuse unless `ready`. The agent sees no conda tools while it is not
  *   (the `kilo.core/chat-config` contribution's `disableTools`).
  * - Writes are serialised and reads cached by one `JobQueue`, whose progress
- *   events are `conda`'s `job-progress`.
+ *   events are `conda`'s `job-progress`. The cache is also cleared whenever
+ *   kilo.anaconda's account `changed` (sign-in, sign-out, a rotated key):
+ *   repo.anaconda.cloud filters repodata for the key the bridge sends.
  * - Every chat is created with origin's ask rules for mutating conda-family
  *   commands run through `bash` (`chat-config` permissions); the mutating
  *   conda tools ask through their own `approval`.
@@ -33,28 +35,29 @@
  * - The `kilo.local-inference/llama-runtime` contribution `conda` installs
  *   llama.cpp into the `local-inference-llama` runtime environment, whatever
  *   the flag says.
- * - kilo.core, kilo.shell, kilo.chat and kilo.local-inference are optional:
+ * - kilo.core, kilo.shell, kilo.chat, kilo.local-inference and kilo.anaconda are optional:
  *   their domain objects are looked up per call, and contributions to their
  *   points simply go unused without them.
  */
 import {
 	definePlugin,
+	KernelDaemon,
+	KernelDaemons,
 	KernelDialogs,
 	KernelError,
 	KernelFlags,
-	KernelService,
-	KernelServices,
 	KernelTelemetry,
 	mainHost,
 	type PluginEntry,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
+import { AnacondaAccount } from "@kilo-desktop/plugin-anaconda/contracts";
 import { ChatConfigPoint, Tool } from "@kilo-desktop/plugin-core/contracts";
 import { LlamaRuntime } from "@kilo-desktop/plugin-local-inference/contracts";
 import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 
 import {
-	BRIDGE_SERVICE_KEY,
+	BRIDGE_DAEMON_KEY,
 	Conda,
 	CONDA_CHAT_CONFIG,
 	CONDA_LLAMA_RUNTIME,
@@ -199,11 +202,11 @@ export function createEnvironmentsMainEntry(options: EnvironmentsMainOptions = {
 				};
 
 				const startBridge = async () => {
-					const services = ctx.domainObjects.get(KernelServices);
-					if (!services) return;
-					// A failed start is reported by the service; the call still gets its
+					const daemons = ctx.domainObjects.get(KernelDaemons);
+					if (!daemons) return;
+					// A failed start is reported by the daemon; the call still gets its
 					// own chance, since the backend spawns a bridge on demand.
-					await services.methods.ensureStarted({ key: BRIDGE_SERVICE_KEY }).catch(() => undefined);
+					await daemons.methods.ensureStarted({ key: BRIDGE_DAEMON_KEY }).catch(() => undefined);
 				};
 
 				const assertReady = () => {
@@ -235,6 +238,20 @@ export function createEnvironmentsMainEntry(options: EnvironmentsMainOptions = {
 						};
 						const flags = ctx.domainObjects.get(KernelFlags);
 						if (flags) ctx.onDispose(flags.subscribe(follow));
+
+						// repo.anaconda.cloud filters repodata for the Anaconda account whose
+						// key the bridge sends, so cached lookups may be the previous account's.
+						let stopFollowingAccount = () => {};
+						ctx.domainObjects.track(AnacondaAccount, {
+							added(account) {
+								stopFollowingAccount = account.on("changed", () => queue.clearReadCache("conda"));
+							},
+							removed() {
+								stopFollowingAccount();
+								stopFollowingAccount = () => {};
+							},
+						});
+						ctx.onDispose(() => stopFollowingAccount());
 					},
 				};
 			});
@@ -268,7 +285,7 @@ export function createEnvironmentsMainEntry(options: EnvironmentsMainOptions = {
 				};
 			});
 
-			sdk.extensions.implement(KernelService, "bridge", {
+			sdk.extensions.implement(KernelDaemon, "bridge", {
 				start: () => bridge.acquire().warmUp(),
 				stop: () => bridge.release(),
 			});

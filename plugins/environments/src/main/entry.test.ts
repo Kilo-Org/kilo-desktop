@@ -2,9 +2,9 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { KernelServices } from "@kilo-desktop/kernel";
+import { KernelDaemons } from "@kilo-desktop/kernel";
 
-import { BRIDGE_SERVICE_KEY, ENVIRONMENTS_SETTINGS_SECTION } from "../contracts/index";
+import { BRIDGE_DAEMON_KEY, ENVIRONMENTS_SETTINGS_SECTION } from "../contracts/index";
 import {
 	BLOCKED_POLICY_ID,
 	blockedByPolicy,
@@ -45,7 +45,7 @@ describe("kilo.environments in main", () => {
 		expect(bridges[0]!.calls.map((call) => call.method)).toEqual(["list"]);
 		expect(bridges[0]!.starts).toBe(1);
 		expect(
-			main.kernelSdk.domainObjects.get(KernelServices)!.getState().services[BRIDGE_SERVICE_KEY]
+			main.kernelSdk.domainObjects.get(KernelDaemons)!.getState().daemons[BRIDGE_DAEMON_KEY]
 				?.status,
 		).toBe("ready");
 	});
@@ -70,6 +70,23 @@ describe("kilo.environments in main", () => {
 		expect(ownMessages(warnings).flat().join("\n")).toContain(
 			"The conda bridge payload was not found.",
 		);
+	});
+
+	it("forgets cached package lookups when the Anaconda account changes", async () => {
+		const { conda, bridges, anacondaAccountChanged } = await boot({
+			withAnaconda: true,
+			answers: { findRepodata: [] },
+		});
+		const lookups = () => bridges[0]!.calls.filter((call) => call.method === "findRepodata");
+
+		await conda().methods.findRepodata({ names: ["pillow"] });
+		await conda().methods.findRepodata({ names: ["pillow"] });
+		expect(lookups()).toHaveLength(1);
+
+		anacondaAccountChanged();
+		await conda().methods.findRepodata({ names: ["pillow"] });
+
+		expect(lookups()).toHaveLength(2);
 	});
 
 	it("emits each write's progress and returns its job id", async () => {

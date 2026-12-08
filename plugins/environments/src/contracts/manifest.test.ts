@@ -14,7 +14,7 @@ import { WORK_SESSIONS_DEFINITIONS } from "@kilo-desktop/plugin-work-sessions/co
 
 import manifest from "../../plugin.json";
 import {
-	BRIDGE_SERVICE_KEY,
+	BRIDGE_DAEMON_KEY,
 	Conda,
 	CONDA_CHAT_CONFIG,
 	CONDA_LLAMA_RUNTIME,
@@ -58,13 +58,13 @@ describe("kilo.environments manifest", () => {
 
 	const key = (id: string) => `${ENVIRONMENTS_PLUGIN_ID}/${id}`;
 
-	it("keeps origin's domain objects, service, settings section and flag, and declares its events", () => {
+	it("keeps origin's domain objects, daemon, settings section and flag, and declares its events", () => {
 		expect([Conda.id, CondaRuntime.id]).toEqual([
 			"kilo.environments/conda",
 			"kilo.environments/conda-runtime",
 		]);
-		expect(contributions("kernel/service").map((entry) => key(String(entry.id)))).toEqual([
-			BRIDGE_SERVICE_KEY,
+		expect(contributions("kernel/daemon").map((entry) => key(String(entry.id)))).toEqual([
+			BRIDGE_DAEMON_KEY,
 		]);
 		expect(contributions("kilo.shell/settings-section")).toEqual([
 			expect.objectContaining({

@@ -100,7 +100,7 @@ async function discoverConfiguration(
  *   {
  *     domain: "anaconda.com",
  *     clientId: import.meta.env.VITE_AUTH_CLIENT_ID,
- *     redirectUrl: "http://127.0.0.1:8000/auth/oidc",
+ *     redirectUrl: "http://127.0.0.1:54321/auth/oidc",
  *   },
  *   { authorize },
  * );

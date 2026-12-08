@@ -96,7 +96,7 @@ index 9f1e69a..7d8d2c6 100644
 +{"version":3,"file":"OpenCodeEventSource.js","names":[],"sources":["../src/OpenCodeEventSource.ts"],"sourcesContent":["import type { OpencodeClient } from \"@opencode-ai/sdk/v2/client\";\nimport type { OpenCodeServerEvent } from \"./types\";\n\ntype Listener = (event: OpenCodeServerEvent) => void;\n\nexport type OpenCodeEventSubscriber = (options: {\n  signal: AbortSignal;\n  sseMaxRetryAttempts: number;\n}) => Promise<{ stream: AsyncIterable<unknown> }>;\n\nconst asRecord = (value: unknown): Record<string, unknown> | null => {\n  return typeof value === \"object\" && value !== null\n    ? (value as Record<string, unknown>)\n    : null;\n};\n\nconst extractSessionId = (\n  type: string,\n  properties: Record<string, unknown>,\n): string | undefined => {\n  if (typeof properties.sessionID === \"string\") {\n    return properties.sessionID;\n  }\n\n  const info = asRecord(properties.info);\n  if (info) {\n    if (typeof info.sessionID === \"string\") {\n      return info.sessionID;\n    }\n\n    if (\n      (type === \"session.created\" ||\n        type === \"session.updated\" ||\n        type === \"session.deleted\") &&\n      typeof info.id === \"string\"\n    ) {\n      return info.id;\n    }\n  }\n\n  const part = asRecord(properties.part);\n  if (part && typeof part.sessionID === \"string\") {\n    return part.sessionID;\n  }\n\n  return undefined;\n};\n\nconst normalizeEventPayload = (event: unknown): OpenCodeServerEvent | null => {\n  const outer = asRecord(event);\n  if (!outer) return null;\n\n  const payload = asRecord(outer.payload);\n  const candidate = payload ?? outer;\n\n  if (\n    typeof candidate.type !== \"string\" ||\n    !(\"properties\" in candidate) ||\n    !asRecord(candidate.properties)\n  ) {\n    return null;\n  }\n\n  const normalized = {\n    type: candidate.type,\n    properties: candidate.properties as Record<string, unknown>,\n    directory: typeof outer.directory === \"string\" ? outer.directory : undefined,\n    sessionId: extractSessionId(\n      candidate.type,\n      candidate.properties as Record<string, unknown>,\n    ),\n    raw: event,\n  } satisfies OpenCodeServerEvent;\n\n  return normalized;\n};\n\nexport const STREAM_RECONNECTED_EVENT_TYPE = \"stream.reconnected\";\n\nexport class OpenCodeEventSource {\n  private readonly listeners = new Set<Listener>();\n  private readonly reconnectDelayMs = 1_000;\n  private readonly maxReconnectDelayMs = 30_000;\n  private abortController: AbortController | null = null;\n  private connectionPromise: Promise<void> | null = null;\n  private stopped = false;\n  private nextReconnectDelayMs = this.reconnectDelayMs;\n  private hadConnection = false;\n\n  private readonly client: OpencodeClient;\n  private readonly subscribeToEvents: OpenCodeEventSubscriber;\n  private readonly onEvent: ((event: OpenCodeServerEvent) => void) | undefined;\n\n  constructor(\n    client: OpencodeClient,\n    subscribeToEvents?: OpenCodeEventSubscriber,\n    onEvent?: (event: OpenCodeServerEvent) => void,\n  ) {\n    this.client = client;\n    this.subscribeToEvents =\n      subscribeToEvents ??\n      ((options) => this.client.event.subscribe(undefined, options));\n    this.onEvent = onEvent;\n  }\n\n  public subscribe(listener: Listener) {\n    this.listeners.add(listener);\n    this.connect();\n\n    return () => {\n      this.listeners.delete(listener);\n      if (this.listeners.size === 0) {\n        this.disconnect();\n      }\n    };\n  }\n\n  public dispose() {\n    this.stopped = true;\n    this.disconnect();\n  }\n\n  private emit(event: OpenCodeServerEvent) {\n    for (const listener of this.listeners) {\n      try {\n        listener(event);\n      } catch (error) {\n        console.error(\"[react-opencode] Listener threw an error\", error);\n      }\n    }\n  }\n\n  private connect() {\n    if (this.connectionPromise || this.stopped) return;\n    const connection = this.run().finally(() => {\n      if (this.connectionPromise === connection) {\n        this.connectionPromise = null;\n        if (!this.stopped && this.listeners.size > 0) {\n          this.connect();\n        }\n      }\n    });\n    this.connectionPromise = connection;\n  }\n\n  private disconnect() {\n    this.abortController?.abort();\n    this.abortController = null;\n  }\n\n  private async run() {\n    while (!this.stopped) {\n      if (this.listeners.size === 0) return;\n\n      const abortController = new AbortController();\n      this.abortController = abortController;\n      let failedToConnect = true;\n      let reconnectDelayMs = this.reconnectDelayMs;\n\n      try {\n        const subscription = await this.subscribeToEvents({\n          signal: abortController.signal,\n          sseMaxRetryAttempts: 1,\n        });\n        failedToConnect = false;\n        this.nextReconnectDelayMs = this.reconnectDelayMs;\n\n        if (this.hadConnection) {\n          this.emit({\n            type: STREAM_RECONNECTED_EVENT_TYPE,\n            sessionId: undefined,\n            raw: undefined,\n            properties: {},\n          });\n        }\n        this.hadConnection = true;\n\n        for await (const event of subscription.stream) {\n          if (abortController.signal.aborted || this.stopped) {\n            return;\n          }\n\n          const normalized = normalizeEventPayload(event);\n          if (!normalized) continue;\n          this.onEvent?.(normalized);\n          this.emit(normalized);\n        }\n        if (abortController.signal.aborted || this.stopped) {\n          return;\n        }\n      } catch (error) {\n        if (abortController.signal.aborted || this.stopped) return;\n        console.warn(\n          \"[react-opencode] OpenCode event stream disconnected\",\n          error,\n        );\n        if (failedToConnect) {\n          reconnectDelayMs = this.nextReconnectDelayMs;\n          this.nextReconnectDelayMs = Math.min(\n            this.nextReconnectDelayMs * 2,\n            this.maxReconnectDelayMs,\n          );\n        }\n      } finally {\n        if (this.abortController === abortController) {\n          this.abortController = null;\n        }\n      }\n\n      if (this.listeners.size === 0) return;\n\n      await new Promise((resolve) => setTimeout(resolve, reconnectDelayMs));\n    }\n  }\n}\n"],"mappings":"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"}
 \ No newline at end of file
 diff --git a/dist/OpenCodeThreadController.d.ts b/dist/OpenCodeThreadController.d.ts
-index 6ccaa3d..deae5cc 100644
+index 6ccaa3d798ab963f81b60cd8b436ebc45455875a..d771176edb6f8d73f94eac7fc741436bcf3254d1 100644
 --- a/dist/OpenCodeThreadController.d.ts
 +++ b/dist/OpenCodeThreadController.d.ts
 @@ -3,6 +3,8 @@ import { OpenCodeEventSource } from "./OpenCodeEventSource.js";
@@ -108,7 +108,17 @@ index 6ccaa3d..deae5cc 100644
  type OpenCodeEventSourceProvider = () => Pick<OpenCodeEventSource, "subscribe">;
  declare class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    private state;
-@@ -32,6 +34,8 @@ declare class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -10,7 +12,8 @@ declare class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+   private readonly getEventSource;
+   private unsubscribeFromEvents;
+   private loadPromise;
+-  private reconnectSyncToken;
++  private permissionSyncToken;
++  private questionSyncToken;
+   private readonly childControllersById;
+   private readonly childSessionIdByPartId;
+   private ancestorSessionIds;
+@@ -32,6 +35,8 @@ declare class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    private ensureEventSubscription;
    private handleStreamReconnect;
    dispose(): void;
@@ -117,7 +127,7 @@ index 6ccaa3d..deae5cc 100644
    getState: () => OpenCodeThreadState;
    subscribe: (listener: () => void) => () => void;
    load(force?: boolean): Promise<void>;
-@@ -53,5 +57,5 @@ declare class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -53,5 +58,5 @@ declare class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    private dispatch;
  }
  //#endregion
@@ -126,10 +136,10 @@ index 6ccaa3d..deae5cc 100644
  //# sourceMappingURL=OpenCodeThreadController.d.ts.map
 \ No newline at end of file
 diff --git a/dist/OpenCodeThreadController.js b/dist/OpenCodeThreadController.js
-index 81f121b..cfd3d35 100644
+index 81f121b24a9c1e80b42c52859e76dae3faae7512..43d35f39dffce236234ca89c2fda778c9270b037 100644
 --- a/dist/OpenCodeThreadController.js
 +++ b/dist/OpenCodeThreadController.js
-@@ -103,13 +103,36 @@ const isSupportedDelta = (state, messageId, partId, field) => {
+@@ -103,13 +103,56 @@ const isSupportedDelta = (state, messageId, partId, field) => {
  	if (!part) return false;
  	return field === "text" && (part.type === "text" || part.type === "reasoning");
  };
@@ -151,6 +161,25 @@ index 81f121b..cfd3d35 100644
 +	"run.reverting"
 +]);
 +const isThreadRunning = (state) => state.runState.type === "streaming" || state.runState.type === "cancelling" || state.runState.type === "reverting" || state.sessionStatus?.type === "busy" || state.sessionStatus?.type === "retry";
++/*
++ * The server lists pending prompts for the whole client, and a thread attaches
++ * together with its subagent threads: share one pair of reads per burst.
++ */
++const pendingPromptLists = /* @__PURE__ */ new WeakMap();
++const listPendingPrompts = (client) => {
++	let lists = pendingPromptLists.get(client);
++	if (!lists) {
++		lists = {
++			permissions: client.permission.list(void 0, OPEN_CODE_REQUEST_OPTIONS).catch(() => null),
++			questions: client.question.list(void 0, OPEN_CODE_REQUEST_OPTIONS).catch(() => null)
++		};
++		pendingPromptLists.set(client, lists);
++		queueMicrotask(() => {
++			if (pendingPromptLists.get(client) === lists) pendingPromptLists.delete(client);
++		});
++	}
++	return lists;
++};
  var OpenCodeThreadController = class OpenCodeThreadController {
  	state;
  	listeners = /* @__PURE__ */ new Set();
@@ -160,18 +189,22 @@ index 81f121b..cfd3d35 100644
 +	stale = false;
 +	disposed = false;
  	loadPromise = null;
+-	reconnectSyncToken = 0;
 +	historyEpoch = 0;
- 	reconnectSyncToken = 0;
++	permissionSyncToken = 0;
++	questionSyncToken = 0;
 +	statusEpoch = 0;
  	childControllersById = /* @__PURE__ */ new Map();
  	childSessionIdByPartId = /* @__PURE__ */ new Map();
  	ancestorSessionIds;
-@@ -158,9 +181,12 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -158,9 +201,13 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	}
  	discard() {
  		this.loadPromise = null;
+-		this.reconnectSyncToken += 1;
 +		this.historyEpoch += 1;
- 		this.reconnectSyncToken += 1;
++		this.permissionSyncToken += 1;
++		this.questionSyncToken += 1;
 +		this.statusEpoch += 1;
  		this.unsubscribeFromEvents?.();
  		this.unsubscribeFromEvents = null;
@@ -179,7 +212,7 @@ index 81f121b..cfd3d35 100644
  		for (const entry of this.childControllersById.values()) {
  			entry.unsubscribe?.();
  			entry.controller.discard();
-@@ -230,6 +256,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -230,6 +277,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	syncChildSessionIndex(event) {
  		switch (event.type) {
  			case "history.loaded":
@@ -187,7 +220,7 @@ index 81f121b..cfd3d35 100644
  			case "message.removed":
  				this.rebuildChildSessionIndex();
  				break;
-@@ -242,8 +269,24 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -242,8 +290,24 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  			default: break;
  		}
  	}
@@ -212,15 +245,13 @@ index 81f121b..cfd3d35 100644
  		this.unsubscribeFromEvents = this.getEventSource().subscribe((event) => {
  			if (event.type === "stream.reconnected") {
  				this.handleStreamReconnect();
-@@ -251,15 +294,16 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -251,15 +315,16 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  			}
  			if (event.sessionId !== this.sessionId) return;
  			this.handleServerEvent(event);
 +			this.detachFromEventsIfUnobserved(event);
  		});
-+		this.syncSessionStatus();
-+		this.syncPendingInteractions();
- 	}
+-	}
 -	handleStreamReconnect() {
 -		this.refreshInBackground();
 -		const token = ++this.reconnectSyncToken;
@@ -228,6 +259,9 @@ index 81f121b..cfd3d35 100644
 -		this.client.session.status(void 0, OPEN_CODE_REQUEST_OPTIONS).catch(() => null).then((response) => {
 -			if (!response || token !== this.reconnectSyncToken) return;
 -			const status = response.data?.[this.sessionId];
++		this.syncSessionStatus();
++		this.syncPendingInteractions();
++	}
 +	syncSessionStatus() {
 +		const epoch = this.statusEpoch;
 +		Promise.resolve().then(() => this.client.session.status(void 0, OPEN_CODE_REQUEST_OPTIONS)).catch(() => null).then((response) => {
@@ -236,10 +270,12 @@ index 81f121b..cfd3d35 100644
  			if (status) this.dispatch({
  				type: "session.status",
  				status
-@@ -269,6 +313,20 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -269,24 +334,42 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  				sessionId: this.sessionId
  			});
  		});
+-		this.client.permission.list(void 0, OPEN_CODE_REQUEST_OPTIONS).catch(() => null).then((response) => {
+-			if (!response || token !== this.reconnectSyncToken) return;
 +	}
 +	handleStreamReconnect() {
 +		this.refreshInBackground();
@@ -253,11 +289,37 @@ index 81f121b..cfd3d35 100644
 +	 * raised meanwhile exists only in the server's list.
 +	 */
 +	syncPendingInteractions() {
-+		const token = ++this.reconnectSyncToken;
- 		this.client.permission.list(void 0, OPEN_CODE_REQUEST_OPTIONS).catch(() => null).then((response) => {
- 			if (!response || token !== this.reconnectSyncToken) return;
++		const permissionToken = ++this.permissionSyncToken;
++		const questionToken = ++this.questionSyncToken;
++		const lists = listPendingPrompts(this.client);
++		lists.permissions.then((response) => {
++			if (!response || permissionToken !== this.permissionSyncToken) return;
  			for (const item of response.data ?? []) {
-@@ -295,38 +353,68 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+ 				const request = toPermissionRequest(item);
+ 				if (!request || request.sessionId !== this.sessionId) continue;
+-				if (request.id in this.state.interactions.permissions.pending) continue;
++				const permissions = this.state.interactions.permissions;
++				if (request.id in permissions.pending || request.id in permissions.resolved) continue;
+ 				this.dispatch({
+ 					type: "permission.asked",
+ 					request
+ 				});
+ 			}
+ 		});
+-		this.client.question.list(void 0, OPEN_CODE_REQUEST_OPTIONS).catch(() => null).then((response) => {
+-			if (!response || token !== this.reconnectSyncToken) return;
++		lists.questions.then((response) => {
++			if (!response || questionToken !== this.questionSyncToken) return;
+ 			for (const item of response.data ?? []) {
+ 				const request = toQuestionRequest(item);
+ 				if (!request || request.sessionID !== this.sessionId) continue;
+-				if (request.id in this.state.interactions.questions.pending) continue;
++				const questions = this.state.interactions.questions;
++				if (request.id in questions.pending || request.id in questions.answered || request.id in questions.rejected) continue;
+ 				this.dispatch({
+ 					type: "question.asked",
+ 					request
+@@ -295,38 +378,68 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  		});
  	}
  	dispose() {
@@ -335,7 +397,7 @@ index 81f121b..cfd3d35 100644
  		}).catch((error) => {
  			if (this.loadPromise !== request) throw error;
  			this.dispatch({
-@@ -343,6 +431,32 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -343,6 +456,32 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	refresh() {
  		return this.load(true);
  	}
@@ -368,7 +430,7 @@ index 81f121b..cfd3d35 100644
  	createPendingMessage(message) {
  		const parts = flattenMessageParts(message);
  		return {
-@@ -358,6 +472,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -358,6 +497,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  		};
  	}
  	async promptMessage(message, pending, options) {
@@ -376,7 +438,7 @@ index 81f121b..cfd3d35 100644
  		this.dispatch({ type: "run.started" });
  		try {
  			await this.client.session.promptAsync({
-@@ -424,10 +539,13 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -424,10 +564,13 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	async revert(messageId) {
  		this.dispatch({ type: "run.reverting" });
  		try {
@@ -391,7 +453,7 @@ index 81f121b..cfd3d35 100644
  		} catch (error) {
  			this.dispatch({
  				type: "run.failed",
-@@ -437,7 +555,16 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -437,7 +580,16 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  		}
  	}
  	async unrevert() {
@@ -409,7 +471,7 @@ index 81f121b..cfd3d35 100644
  	}
  	async fork(messageId) {
  		const response = await this.client.session.fork({
-@@ -450,7 +577,8 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -450,7 +602,8 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	async replyToPermission(permissionId, response) {
  		await this.client.permission.reply({
  			requestID: permissionId,
@@ -419,7 +481,7 @@ index 81f121b..cfd3d35 100644
  		}, OPEN_CODE_REQUEST_OPTIONS);
  		this.dispatch({
  			type: "permission.replied",
-@@ -516,7 +644,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -516,7 +669,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  			case "session.error":
  				if (event.properties.error !== void 0) {
  					this.dispatch({
@@ -428,15 +490,17 @@ index 81f121b..cfd3d35 100644
  						error: event.properties.error
  					});
  					return;
-@@ -621,6 +749,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -621,6 +774,9 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  		});
  	}
  	dispatch(event) {
 +		if (STATUS_EVENT_TYPES.has(event.type)) this.statusEpoch += 1;
++		if (event.type === "permission.replied") this.permissionSyncToken += 1;
++		if (event.type === "question.replied" || event.type === "question.rejected") this.questionSyncToken += 1;
  		const nextState = reduceOpenCodeThreadState(this.state, event);
  		if (nextState === this.state) return;
  		this.state = nextState;
-@@ -629,6 +758,6 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -629,6 +785,6 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	}
  };
  //#endregion
@@ -2568,10 +2632,10 @@ index 4acaaa7..8576332 100644
          }
          if (abortController.signal.aborted || this.stopped) {
 diff --git a/src/OpenCodeThreadController.ts b/src/OpenCodeThreadController.ts
-index 5ebfe4f..d31e4c9 100644
+index 5ebfe4f59ba04cdfb9a4c5fc324b98e99716e850..8a4be521beef0b68a2cd9613ecb6ab13e995495f 100644
 --- a/src/OpenCodeThreadController.ts
 +++ b/src/OpenCodeThreadController.ts
-@@ -216,13 +216,79 @@ const isSupportedDelta = (
+@@ -216,13 +216,112 @@ const isSupportedDelta = (
    );
  };
  
@@ -2611,6 +2675,38 @@ index 5ebfe4f..d31e4c9 100644
 +  state.sessionStatus?.type === "busy" ||
 +  state.sessionStatus?.type === "retry";
 +
++type PendingPromptLists = {
++  permissions: Promise<{ data?: readonly PermissionRequest[] } | null>;
++  questions: Promise<{ data?: readonly QuestionRequest[] } | null>;
++};
++
++/*
++ * The server lists pending prompts for the whole client, and a thread attaches
++ * together with its subagent threads: share one pair of reads per burst.
++ */
++const pendingPromptLists = new WeakMap<OpencodeClient, PendingPromptLists>();
++
++const listPendingPrompts = (client: OpencodeClient): PendingPromptLists => {
++  const cached = pendingPromptLists.get(client);
++  if (cached) return cached;
++
++  const lists: PendingPromptLists = {
++    permissions: client.permission
++      .list(undefined, OPEN_CODE_REQUEST_OPTIONS)
++      .catch(() => null),
++    questions: client.question
++      .list(undefined, OPEN_CODE_REQUEST_OPTIONS)
++      .catch(() => null),
++  };
++  pendingPromptLists.set(client, lists);
++  queueMicrotask(() => {
++    if (pendingPromptLists.get(client) === lists) {
++      pendingPromptLists.delete(client);
++    }
++  });
++  return lists;
++};
++
  export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    private state: OpenCodeThreadState;
    private readonly listeners = new Set<() => void>();
@@ -2636,6 +2732,7 @@ index 5ebfe4f..d31e4c9 100644
 +   * one shown again mid-run instead shows exactly what was streamed.
 +   */
    private loadPromise: Promise<void> | null = null;
+-  private reconnectSyncToken = 0;
 +  /*
 +   * A history loads its newest page, shows it, then fetches everything older
 +   * once the browser is idle and adds it in one dispatch: a long session opens
@@ -2644,19 +2741,22 @@ index 5ebfe4f..d31e4c9 100644
 +   * the epoch, so older history fetched for a superseded load is dropped.
 +   */
 +  private historyEpoch = 0;
-   private reconnectSyncToken = 0;
++  private permissionSyncToken = 0;
++  private questionSyncToken = 0;
 +  // Bumped by every event that sets run/session status, so a status fetch
 +  // that resolves after a newer live event cannot overwrite it.
 +  private statusEpoch = 0;
    private readonly childControllersById = new Map<
      string,
      ChildControllerEntry
-@@ -304,9 +370,12 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -304,9 +403,13 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
  
    private discard() {
      this.loadPromise = null;
+-    this.reconnectSyncToken += 1;
 +    this.historyEpoch += 1;
-     this.reconnectSyncToken += 1;
++    this.permissionSyncToken += 1;
++    this.questionSyncToken += 1;
 +    this.statusEpoch += 1;
      this.unsubscribeFromEvents?.();
      this.unsubscribeFromEvents = null;
@@ -2664,7 +2764,7 @@ index 5ebfe4f..d31e4c9 100644
      for (const entry of this.childControllersById.values()) {
        entry.unsubscribe?.();
        entry.controller.discard();
-@@ -403,6 +472,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -403,6 +506,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    private syncChildSessionIndex(event: OpenCodeStateEvent) {
      switch (event.type) {
        case "history.loaded":
@@ -2672,7 +2772,7 @@ index 5ebfe4f..d31e4c9 100644
        case "message.removed":
          this.rebuildChildSessionIndex();
          break;
-@@ -417,8 +487,35 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -417,8 +521,35 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
      }
    }
  
@@ -2708,7 +2808,7 @@ index 5ebfe4f..d31e4c9 100644
  
      this.unsubscribeFromEvents = this.getEventSource().subscribe((event) => {
        if (event.type === STREAM_RECONNECTED_EVENT_TYPE) {
-@@ -427,27 +524,37 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -427,64 +558,106 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
        }
        if (event.sessionId !== this.sessionId) return;
        this.handleServerEvent(event);
@@ -2717,6 +2817,7 @@ index 5ebfe4f..d31e4c9 100644
 +    // Status only arrives as live events; any missed while unsubscribed (never
 +    // opened, thread switched away, reload mid-run) must be fetched.
 +    this.syncSessionStatus();
++    this.syncPendingInteractions();
    }
  
 -  private handleStreamReconnect() {
@@ -2746,17 +2847,82 @@ index 5ebfe4f..d31e4c9 100644
          }
        });
 +  }
-+
+ 
+-    void this.client.permission
+-      .list(undefined, OPEN_CODE_REQUEST_OPTIONS)
+-      .catch(() => null)
+-      .then((response) => {
+-        if (!response || token !== this.reconnectSyncToken) return;
+-        for (const item of response.data ?? []) {
+-          const request = toPermissionRequest(item);
+-          if (!request || request.sessionId !== this.sessionId) continue;
+-          if (request.id in this.state.interactions.permissions.pending) {
+-            continue;
+-          }
+-          this.dispatch({ type: "permission.asked", request });
 +  private handleStreamReconnect() {
 +    this.refreshInBackground();
-+    const token = ++this.reconnectSyncToken;
 +    this.syncSessionStatus();
++    this.syncPendingInteractions();
++  }
 +
-+    if (this.isChildSession) return;
++  /**
++   * Reads back the prompts the server is waiting on for this session, adding
++   * any the thread did not see. It runs on attach and after a reconnect: a
++   * child thread only listens while its delegation is in view, so a prompt
++   * raised meanwhile exists only in the server's list.
++   */
++  private syncPendingInteractions() {
++    const permissionToken = ++this.permissionSyncToken;
++    const questionToken = ++this.questionSyncToken;
++    const lists = listPendingPrompts(this.client);
++
++    void lists.permissions.then((response) => {
++      if (!response || permissionToken !== this.permissionSyncToken) return;
++      for (const item of response.data ?? []) {
++        const request = toPermissionRequest(item);
++        if (!request || request.sessionId !== this.sessionId) continue;
++        const permissions = this.state.interactions.permissions;
++        if (
++          request.id in permissions.pending ||
++          request.id in permissions.resolved
++        ) {
++          continue;
+         }
+-      });
++        this.dispatch({ type: "permission.asked", request });
++      }
++    });
  
-     void this.client.permission
-       .list(undefined, OPEN_CODE_REQUEST_OPTIONS)
-@@ -481,10 +588,28 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+-    void this.client.question
+-      .list(undefined, OPEN_CODE_REQUEST_OPTIONS)
+-      .catch(() => null)
+-      .then((response) => {
+-        if (!response || token !== this.reconnectSyncToken) return;
+-        for (const item of response.data ?? []) {
+-          const request = toQuestionRequest(item);
+-          if (!request || request.sessionID !== this.sessionId) continue;
+-          if (request.id in this.state.interactions.questions.pending) {
+-            continue;
+-          }
+-          this.dispatch({ type: "question.asked", request });
++    void lists.questions.then((response) => {
++      if (!response || questionToken !== this.questionSyncToken) return;
++      for (const item of response.data ?? []) {
++        const request = toQuestionRequest(item);
++        if (!request || request.sessionID !== this.sessionId) continue;
++        const questions = this.state.interactions.questions;
++        if (
++          request.id in questions.pending ||
++          request.id in questions.answered ||
++          request.id in questions.rejected
++        ) {
++          continue;
+         }
+-      });
++        this.dispatch({ type: "question.asked", request });
++      }
++    });
    }
  
    public dispose() {
@@ -2786,7 +2952,7 @@ index 5ebfe4f..d31e4c9 100644
    }
  
    public getState = () => {
-@@ -493,6 +618,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -493,6 +666,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
  
    public subscribe = (listener: () => void) => {
      const wasDetached = this.listeners.size === 0;
@@ -2794,7 +2960,7 @@ index 5ebfe4f..d31e4c9 100644
      this.listeners.add(listener);
      this.ensureEventSubscription();
      if (wasDetached) {
-@@ -503,11 +629,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -503,11 +677,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
  
      return () => {
        this.listeners.delete(listener);
@@ -2807,7 +2973,7 @@ index 5ebfe4f..d31e4c9 100644
      };
    };
  
-@@ -515,6 +637,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -515,6 +685,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
      if (this.loadPromise && !force) return this.loadPromise;
  
      this.dispatch({ type: "history.loading" });
@@ -2815,7 +2981,7 @@ index 5ebfe4f..d31e4c9 100644
  
      const request = Promise.all([
        this.client.session.get(
-@@ -522,19 +645,36 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -522,19 +693,36 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
          OPEN_CODE_REQUEST_OPTIONS,
        ),
        this.client.session.messages(
@@ -2858,7 +3024,7 @@ index 5ebfe4f..d31e4c9 100644
        })
        .catch((error) => {
          if (this.loadPromise !== request) throw error;
-@@ -555,6 +695,33 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -555,6 +743,33 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
      return this.load(true);
    }
  
@@ -2892,7 +3058,7 @@ index 5ebfe4f..d31e4c9 100644
    private createPendingMessage(message: AppendMessage): PendingUserMessage {
      const parts = flattenMessageParts(
        message,
-@@ -578,6 +745,11 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -578,6 +793,11 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
      pending: PendingUserMessage,
      options?: OpenCodeUserMessageOptions,
    ) {
@@ -2904,7 +3070,7 @@ index 5ebfe4f..d31e4c9 100644
      this.dispatch({ type: "run.started" });
  
      try {
-@@ -675,13 +847,23 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -675,13 +895,23 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    public async revert(messageId: string) {
      this.dispatch({ type: "run.reverting" });
      try {
@@ -2929,7 +3095,7 @@ index 5ebfe4f..d31e4c9 100644
      } catch (error) {
        this.dispatch({ type: "run.failed", error });
        throw error;
-@@ -689,12 +871,23 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -689,12 +919,23 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    }
  
    public async unrevert() {
@@ -2959,7 +3125,7 @@ index 5ebfe4f..d31e4c9 100644
    }
  
    public async fork(messageId: string) {
-@@ -719,6 +912,13 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -719,6 +960,13 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
        {
          requestID: permissionId,
          reply: response,
@@ -2973,7 +3139,7 @@ index 5ebfe4f..d31e4c9 100644
        },
        OPEN_CODE_REQUEST_OPTIONS,
      );
-@@ -803,7 +1003,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -803,7 +1051,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
        case "session.error":
          if (event.properties.error !== undefined) {
            this.dispatch({
@@ -2982,11 +3148,14 @@ index 5ebfe4f..d31e4c9 100644
              error: event.properties.error,
            });
            return;
-@@ -963,6 +1163,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -963,6 +1211,10 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    }
  
    private dispatch(event: Parameters<typeof reduceOpenCodeThreadState>[1]) {
 +    if (STATUS_EVENT_TYPES.has(event.type)) this.statusEpoch += 1;
++    if (event.type === "permission.replied") this.permissionSyncToken += 1;
++    if (event.type === "question.replied" || event.type === "question.rejected")
++      this.questionSyncToken += 1;
      const nextState = reduceOpenCodeThreadState(this.state, event);
      if (nextState === this.state) return;
      this.state = nextState;

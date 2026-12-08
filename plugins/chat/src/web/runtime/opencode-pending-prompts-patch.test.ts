@@ -32,29 +32,47 @@ function setup(sessionId = "ses_1") {
 	const listeners = new Set<Listener>();
 	const permissions = vi.fn().mockResolvedValue({ data: [] });
 	const questions = vi.fn().mockResolvedValue({ data: [] });
+	const permissionReply = vi.fn().mockResolvedValue({ data: {} });
+	const questionReply = vi.fn().mockResolvedValue({ data: {} });
+	const questionReject = vi.fn().mockResolvedValue({ data: {} });
 	const client = {
 		session: {
 			get: vi.fn().mockResolvedValue({ data: { id: sessionId } }),
 			messages: vi.fn().mockResolvedValue({ data: [] }),
 			status: vi.fn().mockResolvedValue({ data: {} }),
 		},
-		permission: { list: permissions },
-		question: { list: questions },
+		permission: { list: permissions, reply: permissionReply },
+		question: { list: questions, reply: questionReply, reject: questionReject },
 	} as never as OpencodeClient;
-	const controller = new OpenCodeThreadController(
-		client,
-		() => ({
-			subscribe: (listener: Listener) => {
-				listeners.add(listener);
-				return () => listeners.delete(listener);
-			},
-		}),
-		sessionId,
-	);
+	const eventSource = () => ({
+		subscribe: (listener: Listener) => {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+	});
+	const controllerFor = (id = sessionId) => new OpenCodeThreadController(client, eventSource, id);
+	const controller = controllerFor();
 	const emit = (event: Partial<OpenCodeServerEvent>) => {
 		for (const listener of [...listeners]) listener(event as OpenCodeServerEvent);
 	};
-	return { controller, permissions, questions, emit };
+	return {
+		controller,
+		controllerFor,
+		permissions,
+		questions,
+		permissionReply,
+		questionReply,
+		questionReject,
+		emit,
+	};
+}
+
+function deferred<T>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((res) => {
+		resolve = res;
+	});
+	return { promise, resolve };
 }
 
 const asChild = (controller: OpenCodeThreadController) => {
@@ -98,5 +116,80 @@ describe("OpenCodeThreadController pending prompts", () => {
 		await vi.waitFor(() => {
 			expect(controller.getState().interactions.permissions.pending["per_1"]).toBeDefined();
 		});
+	});
+
+	it("reads the pending lists once per client for threads attached together", async () => {
+		const { controllerFor, permissions, questions } = setup();
+		const controllers = [controllerFor("ses_1"), controllerFor("ses_2"), controllerFor("ses_3")];
+
+		for (const controller of controllers) controller.subscribe(() => undefined);
+
+		await vi.waitFor(() => expect(permissions).toHaveBeenCalled());
+		expect(permissions).toHaveBeenCalledTimes(1);
+		expect(questions).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not resurrect a permission answered while its read was in flight", async () => {
+		const { controller, permissions, questions, emit } = setup();
+		const permissionsRead = deferred<{ data: unknown[] }>();
+		const questionsRead = deferred<{ data: unknown[] }>();
+		permissions.mockReturnValue(permissionsRead.promise);
+		questions.mockReturnValue(questionsRead.promise);
+
+		controller.subscribe(() => undefined);
+		emit({
+			type: "permission.asked",
+			sessionId: "ses_1",
+			properties: permission("ses_1"),
+		});
+		await vi.waitFor(() => {
+			expect(controller.getState().interactions.permissions.pending["per_1"]).toBeDefined();
+		});
+
+		await controller.replyToPermission("per_1", "once");
+		expect(controller.getState().interactions.permissions.resolved["per_1"]).toBeDefined();
+
+		// The read resolves after the answer with the prompt it had already seen;
+		// the queued question proves both reads were applied.
+		permissionsRead.resolve({ data: [permission("ses_1")] });
+		questionsRead.resolve({ data: [question("ses_1", "que_after")] });
+		await vi.waitFor(() => {
+			expect(controller.getState().interactions.questions.pending["que_after"]).toBeDefined();
+		});
+
+		expect(controller.getState().interactions.permissions.pending["per_1"]).toBeUndefined();
+		expect(controller.getState().interactions.permissions.resolved["per_1"]).toBeDefined();
+	});
+
+	it("does not resurrect a question rejected while its read was in flight", async () => {
+		const { controller, permissions, questions, emit } = setup();
+		const permissionsRead = deferred<{ data: unknown[] }>();
+		const questionsRead = deferred<{ data: unknown[] }>();
+		permissions.mockReturnValue(permissionsRead.promise);
+		questions.mockReturnValue(questionsRead.promise);
+
+		controller.subscribe(() => undefined);
+		emit({
+			type: "question.asked",
+			sessionId: "ses_1",
+			properties: question("ses_1"),
+		});
+		await vi.waitFor(() => {
+			expect(controller.getState().interactions.questions.pending["que_1"]).toBeDefined();
+		});
+
+		await controller.rejectQuestion("que_1");
+		expect(controller.getState().interactions.questions.rejected["que_1"]).toBeDefined();
+
+		// Applied in this order, the permission read lands after the stale
+		// question read, so its prompt proves the question read was applied.
+		questionsRead.resolve({ data: [question("ses_1")] });
+		permissionsRead.resolve({ data: [permission("ses_1", "per_after")] });
+		await vi.waitFor(() => {
+			expect(controller.getState().interactions.permissions.pending["per_after"]).toBeDefined();
+		});
+
+		expect(controller.getState().interactions.questions.pending["que_1"]).toBeUndefined();
+		expect(controller.getState().interactions.questions.rejected["que_1"]).toBeDefined();
 	});
 });

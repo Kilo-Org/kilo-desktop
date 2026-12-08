@@ -351,7 +351,7 @@ export class ElectronProtocol {
 		readonly pluginSchemes?: readonly string[];
 		/**
 		 * Files the host serves on the app host itself under `prefix`, ahead of
-		 * the renderer's (local plugins' approved modules): same origin, so
+		 * the renderer's (user plugins' approved modules): same origin, so
 		 * `script-src 'self'` admits them without widening the policy. A miss
 		 * under the prefix is a 404, never the renderer's file.
 		 */

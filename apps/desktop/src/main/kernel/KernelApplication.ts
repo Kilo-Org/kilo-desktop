@@ -15,7 +15,7 @@ import {
 
 import { protocolSchemes, BUNDLED_PLUGINS } from "@kilo-desktop/bundled-plugins";
 import {
-	EXTERNAL_PLUGINS_CHANNEL,
+	USER_PLUGINS_CHANNEL,
 	KERNEL_API_VERSION,
 	KernelError,
 	KernelKeybindings,
@@ -57,7 +57,7 @@ import { createFeatureKvStoreFactory } from "../platform/featureKvStore.js";
 import {
 	featureFsSandboxDir,
 	featureStorageDir,
-	localPluginsDir,
+	userPluginsDir,
 } from "../platform/featureStorage.js";
 import { HttpClient } from "../platform/HttpClient.js";
 import { createLogger, getLogFilePath } from "../platform/logger.js";
@@ -72,16 +72,16 @@ import { WindowsUpdateFeed } from "../platform/WindowsUpdateFeed.js";
 import { windowArguments } from "../../preload/window-arguments.js";
 import { buildMenuTemplate, WindowMenus, type MenuCommands } from "./app-menu.js";
 import { ElectronKernelTransport } from "./ElectronKernelTransport.js";
-import { loadPluginModulesFrom } from "./external-plugin-modules.js";
+import { loadPluginModulesFrom } from "./user-plugin-modules.js";
 import {
-	EXTERNAL_PLUGINS_PATH,
-	ExternalPlugins,
-	LOCAL_PLUGINS_FLAG,
-	localPluginsFlagAtLaunch,
+	USER_PLUGINS_PATH,
+	UserPlugins,
+	USER_PLUGINS_FLAG,
+	userPluginsFlagAtLaunch,
 	type ApprovalRequest,
 	type ReplaceRequest,
-	type ExternalPluginsSettings,
-} from "./external-plugins.js";
+	type UserPluginsSettings,
+} from "./user-plugins.js";
 import { parseFlagOverrides } from "./flag-overrides.js";
 import { provideHostPrimitives, type NativeChrome } from "./host-primitives.js";
 import { createHostServices } from "./host-services.js";
@@ -145,17 +145,17 @@ export class KernelApplication {
 	readonly #embeddedHosts = new Map<string, EmbeddedWebHost>();
 	readonly #storageRoot = app.getPath("userData");
 	readonly #flagOverrides = parseFlagOverrides(import.meta.env.VITE_FEATURE_FLAG_OVERRIDES);
-	readonly #externalPlugins = new ExternalPlugins({
-		directory: localPluginsDir(this.#storageRoot),
-		store: this.#kernelStore<ExternalPluginsSettings>({
+	readonly #userPlugins = new UserPlugins({
+		directory: userPluginsDir(this.#storageRoot),
+		store: this.#kernelStore<UserPluginsSettings>({
 			defaults: { enabled: false, approvals: {}, featureAvailable: false },
-			namespace: "external-plugins",
+			namespace: "user-plugins",
 		}),
 		...optionalFeatureAtLaunch(
-			localPluginsFlagAtLaunch({
-				override: this.#flagOverrides[LOCAL_PLUGINS_FLAG],
+			userPluginsFlagAtLaunch({
+				override: this.#flagOverrides[USER_PLUGINS_FLAG],
 				flagSourceConfigured: Boolean(import.meta.env.VITE_LAUNCHDARKLY_CLIENT_SIDE_ID),
-				declaredDefault: declaredFlagDefault(LOCAL_PLUGINS_FLAG),
+				declaredDefault: declaredFlagDefault(USER_PLUGINS_FLAG),
 			}),
 		),
 		reservedIds: new Set(
@@ -166,7 +166,7 @@ export class KernelApplication {
 		chooseArchive: () => this.#choosePluginArchive(),
 		confirmReplace: (request) => this.#confirmPluginReplace(request),
 		beforeImport: loadPluginModulesFrom,
-		logger: createLogger("external-plugins"),
+		logger: createLogger("user-plugins"),
 	});
 	readonly #disposers: (() => void)[] = [];
 	readonly #updaterListeners = new Set<(state: unknown) => void>();
@@ -252,10 +252,10 @@ export class KernelApplication {
 		this.#loginEnvironment = loginEnvironment;
 
 		const safeMode = process.argv.includes(SAFE_MODE_SWITCH);
-		// Local plugins are imported before the kernels exist, so main and every
+		// User plugins are imported before the kernels exist, so main and every
 		// window run the same set for the whole launch. Safe mode runs no plugin
 		// code at all, so it imports none.
-		if (!safeMode) await this.#externalPlugins.load();
+		if (!safeMode) await this.#userPlugins.load();
 		const kernel = this.#createKernel(identity.squirrelName, safeMode);
 		this.#kernel = kernel;
 		this.#watchAppUrls(kernel);
@@ -280,8 +280,8 @@ export class KernelApplication {
 			embeddedHosts: () => [...this.#embeddedHosts.values()],
 			pluginSchemes,
 			appHostFiles: {
-				prefix: EXTERNAL_PLUGINS_PATH,
-				file: (pathname) => this.#externalPlugins.file(pathname),
+				prefix: USER_PLUGINS_PATH,
+				file: (pathname) => this.#userPlugins.file(pathname),
 			},
 		});
 		installProxyAgent();
@@ -293,7 +293,7 @@ export class KernelApplication {
 			this.#transport.on(KEYBOARD_SYNC_CHANNEL, (payload, from) =>
 				this.#syncShortcuts(payload, from),
 			),
-			this.#transport.handle(EXTERNAL_PLUGINS_CHANNEL, () => this.#externalPlugins.windowPlugins()),
+			this.#transport.handle(USER_PLUGINS_CHANNEL, () => this.#userPlugins.windowPlugins()),
 		);
 
 		this.#mark("app ready");
@@ -340,8 +340,8 @@ export class KernelApplication {
 		);
 
 		const kernel = createMainKernel({
-			registrations: [...mainRegistrations(), ...this.#externalPlugins.registrations()],
-			webPlugins: [...bundledWebPluginIds(), ...this.#externalPlugins.webPluginIds()],
+			registrations: [...mainRegistrations(), ...this.#userPlugins.registrations()],
+			webPlugins: [...bundledWebPluginIds(), ...this.#userPlugins.webPluginIds()],
 			transport: this.#transport,
 			logger: kernelLogger(),
 			host: {
@@ -388,7 +388,7 @@ export class KernelApplication {
 					},
 					saveDisabled: (disabled) => void pluginsStore.set({ disabled: [...disabled] }),
 				},
-				externalPlugins: this.#externalPlugins,
+				userPlugins: this.#userPlugins,
 			},
 			hostServices: (pluginId, manifest) =>
 				createHostServices(
@@ -549,9 +549,9 @@ export class KernelApplication {
 		this.#trackWindow(kernel, "main", window, { role: "main" });
 	}
 
-	/** Lets a window skip asking for local plugins when main loaded none this launch. */
-	#windowArgumentOptions(): { readonly externalPlugins: boolean } {
-		return { externalPlugins: this.#externalPlugins.windowPlugins().length > 0 };
+	/** Lets a window skip asking for user plugins when main loaded none this launch. */
+	#windowArgumentOptions(): { readonly userPlugins: boolean } {
+		return { userPlugins: this.#userPlugins.windowPlugins().length > 0 };
 	}
 
 	async #openSecondaryWindow(request: WindowOpenRequest): Promise<string> {
@@ -729,7 +729,7 @@ export class KernelApplication {
 
 	/**
 	 * Asks in a native dialog, which no plugin can draw or click, whether a
-	 * local plugin may run with the app's access.
+	 * user plugin may run with the app's access.
 	 */
 	async #confirmPluginApproval(request: ApprovalRequest): Promise<boolean> {
 		const options: Electron.MessageBoxOptions = {

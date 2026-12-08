@@ -6,9 +6,9 @@ import * as kernel from "@kilo-desktop/kernel";
 import * as zod from "zod";
 
 /**
- * How main loads local plugins' modules: only the bytes the user approved.
+ * How main loads user plugins' modules: only the bytes the user approved.
  *
- * A plugin's approval is pinned to a digest of its files (external-plugins.ts),
+ * A plugin's approval is pinned to a digest of its files (user-plugins.ts),
  * and windows are served those bytes from memory. Main must run the same
  * bytes, so it never reads a plugin's modules from disk: these loader hooks
  * serve every `file:` URL under a registered plugin folder from its approved
@@ -19,7 +19,7 @@ import * as zod from "zod";
  *
  * The shared modules are main's counterpart of the renderer's import map
  * (apps/web/plugin-shared-modules.ts): a plugin keeps these specifiers
- * external and gets the app's instances. Public API for local plugins, like
+ * external and gets the app's instances. Public API for user plugins, like
  * the renderer's list.
  */
 const SHARED: Readonly<Record<string, Record<string, unknown>>> = {
@@ -112,7 +112,7 @@ export function createPluginModuleHooks(plugins: readonly RegisteredPlugin[]) {
 				isRelative || specifier.startsWith("file:") ? new URL(specifier, parentURL) : undefined;
 			if (!url || !url.href.startsWith(parent.root)) {
 				refuse(
-					`A local plugin can only import its own files, Node's built-ins and the modules Kilo Desktop shares; "${specifier}" is none of these. Bundle it.`,
+					`A user plugin can only import its own files, Node's built-ins and the modules Kilo Desktop shares; "${specifier}" is none of these. Bundle it.`,
 				);
 			}
 			// Keep the parent's cache-busting query string so relative imports of

@@ -1,9 +1,9 @@
 {
 	"manifestVersion": 1,
-	"id": "example.local-hello",
-	"displayName": "Local Hello",
+	"id": "example.user-hello",
+	"displayName": "User Hello",
 	"version": "0.1.0",
-	"description": "An example local plugin in plain JavaScript: a counter in main and a Settings page.",
+	"description": "An example user plugin in plain JavaScript: a counter in main and a Settings page.",
 	"engines": {
 		"kilo-desktop": "^1.0"
 	},
@@ -24,16 +24,16 @@
 		"extensions": {
 			"kilo.shell/settings-section": [
 				{
-					"id": "local-hello",
-					"title": "Local Hello",
-					"description": "An example local plugin's page."
+					"id": "user-hello",
+					"title": "User Hello",
+					"description": "An example user plugin's page."
 				}
 			],
 			"kernel/command": [
 				{
 					"id": "increment",
 					"title": "Count one more",
-					"category": "Local Hello"
+					"category": "User Hello"
 				}
 			]
 		}

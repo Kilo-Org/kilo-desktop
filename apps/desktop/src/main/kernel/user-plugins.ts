@@ -19,8 +19,8 @@ import {
 	KernelError,
 	manifestSchema,
 	type DomainObjectState,
-	type ExternalPluginRecord,
-	type ExternalPluginsState,
+	type UserPluginRecord,
+	type UserPluginsState,
 	type HostPermission,
 	type KernelFlags,
 	type KvStore,
@@ -28,29 +28,29 @@ import {
 	type PluginEntry,
 	type PluginManifest,
 	type PluginRegistration,
-	type WindowExternalPlugin,
+	type WindowUserPlugin,
 } from "@kilo-desktop/kernel";
-import type { ExternalPluginsHost } from "@kilo-desktop/kernel/main";
+import type { UserPluginsHost } from "@kilo-desktop/kernel/main";
 
-import { readPluginArchive } from "./external-plugin-archive.js";
+import { readPluginArchive } from "./user-plugin-archive.js";
 import { pluginRelativePath } from "./plugin-relative-path.js";
 
 /**
- * The user's local plugins: trusted code they wrote or chose, loaded from
- * `<userData>/local-plugins/<folder>/` into the packaged app (not `plugins/`,
+ * The user's plugins: trusted code they wrote or chose, loaded from
+ * `<userData>/user-plugins/<folder>/` into the packaged app (not `plugins/`,
  * which holds every plugin's data).
  *
- * Trust model (decision 88 in docs/plugin-architecture.md): a local plugin
+ * Trust model (decision 88 in docs/plugin-architecture.md): a user plugin
  * runs with the app's privileges — its main entry in Electron main, its web
  * entry in every window's realm — exactly like a bundled plugin. Nothing
  * sandboxes it, so what keeps a stranger's code out is consent:
- * - local plugins are off until the user turns them on;
+ * - user plugins are off until the user turns them on;
  * - each plugin is approved in a native dialog (the host's UI, not a window
  *   a plugin could draw in) for the digest of its files, so any change to
  *   them — a rebuild, or something else writing there — asks again;
  * - main and windows run only the bytes that were hashed, held in memory:
  *   windows are served them from the app origin, and main's loader hooks
- *   (external-plugin-modules.ts) load a plugin's modules from them and refuse
+ *   (user-plugin-modules.ts) load a plugin's modules from them and refuse
  *   any other file — so nothing the digest skipped (`node_modules`, dot
  *   entries, symlinks) or wrote later can run under an approval.
  *
@@ -64,12 +64,12 @@ import { pluginRelativePath } from "./plugin-relative-path.js";
  * validates contracts and contributions like any plugin's.
  */
 
-export interface ExternalPluginsSettings extends Record<string, unknown> {
+export interface UserPluginsSettings extends Record<string, unknown> {
 	enabled: boolean;
 	/** Plugin id → digest of the files the user approved. */
 	approvals: Record<string, string>;
 	/**
-	 * The `local-plugins` flag's last known value. Plugins load before the flag
+	 * The `user-plugins` flag's last known value. Plugins load before the flag
 	 * source answers, so launch decides from this; a change applies next launch.
 	 */
 	featureAvailable: boolean;
@@ -94,16 +94,16 @@ export interface ReplaceRequest {
 	readonly installedVersion?: string;
 }
 
-export interface ExternalPluginsOptions {
+export interface UserPluginsOptions {
 	readonly directory: string;
-	readonly store: KvStore<ExternalPluginsSettings>;
-	/** Bundled plugin ids, which a local plugin may not take. */
+	readonly store: KvStore<UserPluginsSettings>;
+	/** Bundled plugin ids, which a user plugin may not take. */
 	readonly reservedIds: ReadonlySet<string>;
 	/** The kernel's plugin API version, checked against `engines["kilo-desktop"]`. */
 	readonly apiVersion: string;
 	/**
-	 * The `local-plugins` flag's value when it is already known at launch (see
-	 * {@link localPluginsFlagAtLaunch}); it decides ahead of the remembered value.
+	 * The `user-plugins` flag's value when it is already known at launch (see
+	 * {@link userPluginsFlagAtLaunch}); it decides ahead of the remembered value.
 	 */
 	readonly featureAtLaunch?: boolean;
 	/** Asks the user, in the host's own UI, for a plugin archive (.zip) to import; undefined when they cancel. */
@@ -118,7 +118,7 @@ export interface ExternalPluginsOptions {
 	};
 	/**
 	 * Runs before a plugin's modules are imported from `root`: main then loads
-	 * them only from `files`, the approved bytes (external-plugin-modules.ts).
+	 * them only from `files`, the approved bytes (user-plugin-modules.ts).
 	 * May return a disposer invoked if importing fails.
 	 */
 	readonly beforeImport?: (
@@ -130,18 +130,18 @@ export interface ExternalPluginsOptions {
 }
 
 /**
- * The feature flag that gates local plugins as a whole. kilo.shell declares it
+ * The feature flag that gates user plugins as a whole. kilo.shell declares it
  * (and gates Settings → Plugins on it); the host only reads its value.
  */
-export const LOCAL_PLUGINS_FLAG = "local-plugins";
+export const USER_PLUGINS_FLAG = "user-plugins";
 
 /**
- * The `local-plugins` flag's value if it can be known before plugins load:
+ * The `user-plugins` flag's value if it can be known before plugins load:
  * the build's override, or — with no flag source configured — its declared
  * default, which is all it will ever resolve to. Undefined when only the flag
  * source can say, so launch falls back to the value it last reported.
  */
-export function localPluginsFlagAtLaunch(input: {
+export function userPluginsFlagAtLaunch(input: {
 	readonly override: unknown;
 	readonly flagSourceConfigured: boolean;
 	readonly declaredDefault: boolean;
@@ -151,7 +151,7 @@ export function localPluginsFlagAtLaunch(input: {
 }
 
 /** Path prefix on the app origin under which loaded plugins' files are served. */
-export const EXTERNAL_PLUGINS_PATH = "/external-plugins/";
+export const USER_PLUGINS_PATH = "/user-plugins/";
 
 const RESERVED_PUBLISHER = "kilo";
 const MANIFEST_FILE = "plugin.json";
@@ -162,7 +162,7 @@ const NODE_MODULES_HINT =
 	"Its node_modules folder isn't loaded. Bundle its dependencies into its JavaScript.";
 /** What main and windows can import as-is: built ES modules, not TypeScript or JSX source. */
 const MODULE_EXTENSIONS = new Set([".js", ".mjs"]);
-/** Host permissions a local plugin may hold; the rest govern the app itself or other plugins. */
+/** Host permissions a user plugin may hold; the rest govern the app itself or other plugins. */
 const ALLOWED_HOST_PERMISSIONS: ReadonlySet<HostPermission> = new Set([
 	"windows",
 	"dialogs",
@@ -193,13 +193,13 @@ interface LoadedPlugin {
 
 const defaultImport = (url: string): Promise<unknown> => import(/* @vite-ignore */ url);
 
-export function externalPluginUrl(pluginId: string, entryPath: string, hash: string): string {
+export function userPluginUrl(pluginId: string, entryPath: string, hash: string): string {
 	const relative = pluginRelativePath(entryPath) ?? entryPath;
-	return `${EXTERNAL_PLUGINS_PATH}${pluginId}/${hash.slice(0, 12)}/${relative}`;
+	return `${USER_PLUGINS_PATH}${pluginId}/${hash.slice(0, 12)}/${relative}`;
 }
 
-export class ExternalPlugins implements ExternalPluginsHost {
-	readonly #options: ExternalPluginsOptions;
+export class UserPlugins implements UserPluginsHost {
+	readonly #options: UserPluginsOptions;
 	readonly #listeners = new Set<() => void>();
 	#scanned: readonly ScannedPlugin[] = [];
 	#loaded = new Map<string, LoadedPlugin>();
@@ -210,7 +210,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 	/** Plugin id → why its files (by digest) failed to load this launch. */
 	#failures = new Map<string, { readonly hash: string; readonly message: string }>();
 
-	constructor(options: ExternalPluginsOptions) {
+	constructor(options: UserPluginsOptions) {
 		this.#options = options;
 		const persisted = options.store.snapshot();
 		this.#persistedAvailable = persisted.featureAvailable === true;
@@ -220,7 +220,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 	}
 
 	/**
-	 * Records the `local-plugins` flag's value. While it is off nothing loads,
+	 * Records the `user-plugins` flag's value. While it is off nothing loads,
 	 * nothing is scanned and `state()` is null; like every change here, it
 	 * applies to loading from the next launch.
 	 */
@@ -235,26 +235,26 @@ export class ExternalPlugins implements ExternalPluginsHost {
 		if (available) {
 			if (this.#enabled()) {
 				this.refresh().catch((error: unknown) =>
-					this.#options.logger.error("Couldn't scan the local plugins directory", error),
+					this.#options.logger.error("Couldn't scan the user plugins directory", error),
 				);
 			} else {
 				mkdir(this.#options.directory, { recursive: true }).catch((error: unknown) =>
-					this.#options.logger.warn("Couldn't create the local plugins directory", error),
+					this.#options.logger.warn("Couldn't create the user plugins directory", error),
 				);
 			}
 		}
 	}
 
 	onFlags(state: DomainObjectState<typeof KernelFlags>): void {
-		this.setFeatureAvailable(state.flags[LOCAL_PLUGINS_FLAG]?.value === true);
+		this.setFeatureAvailable(state.flags[USER_PLUGINS_FLAG]?.value === true);
 	}
 
-	/** At launch, before the kernels exist: scans and imports approved plugins, when local plugins are on. */
+	/** At launch, before the kernels exist: scans and imports approved plugins, when user plugins are on. */
 	async load(): Promise<void> {
 		if (!this.#available) return;
-		// Always there, so Settings can reveal it before local plugins are turned on.
+		// Always there, so Settings can reveal it before user plugins are turned on.
 		await mkdir(this.#options.directory, { recursive: true }).catch((error: unknown) =>
-			this.#options.logger.warn("Couldn't create the local plugins directory", error),
+			this.#options.logger.warn("Couldn't create the user plugins directory", error),
 		);
 		if (!this.#enabled()) return;
 		await this.#scan({ retainFiles: true });
@@ -267,7 +267,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
 				this.#failures.set(scanned.manifest.id, { hash: scanned.hash, message });
-				this.#options.logger.error(`Local plugin "${scanned.manifest.id}" failed to load`, error);
+				this.#options.logger.error(`User plugin "${scanned.manifest.id}" failed to load`, error);
 			}
 		}
 		// Only loaded plugins keep their file bytes in memory; drop the rest.
@@ -278,12 +278,12 @@ export class ExternalPlugins implements ExternalPluginsHost {
 		return [...this.#loaded.values()].map(({ scanned, definitions, entry }) => ({
 			manifest: scanned.manifest,
 			definitions,
-			source: "external" as const,
+			source: "user" as const,
 			...(entry ? { entry } : {}),
 		}));
 	}
 
-	/** Loaded plugins with a window entry: the only local plugins a window may call main as. */
+	/** Loaded plugins with a window entry: the only user plugins a window may call main as. */
 	webPluginIds(): string[] {
 		return [...this.#loaded.values()]
 			.filter(({ scanned }) => scanned.manifest.web !== undefined)
@@ -291,22 +291,22 @@ export class ExternalPlugins implements ExternalPluginsHost {
 	}
 
 	/** Every loaded plugin, since a window's discovery must know them all, even main-only ones. */
-	windowPlugins(): WindowExternalPlugin[] {
+	windowPlugins(): WindowUserPlugin[] {
 		return [...this.#loaded.values()].map(({ scanned: { manifest, hash } }) => ({
 			manifest,
 			...(manifest.contracts
-				? { contracts: externalPluginUrl(manifest.id, manifest.contracts, hash) }
+				? { contracts: userPluginUrl(manifest.id, manifest.contracts, hash) }
 				: {}),
-			...(manifest.web ? { web: externalPluginUrl(manifest.id, manifest.web, hash) } : {}),
+			...(manifest.web ? { web: userPluginUrl(manifest.id, manifest.web, hash) } : {}),
 		}));
 	}
 
-	/** A loaded plugin's file for a request path under {@link EXTERNAL_PLUGINS_PATH}, as approved. */
+	/** A loaded plugin's file for a request path under {@link USER_PLUGINS_PATH}, as approved. */
 	file(pathname: string): { readonly body: Uint8Array; readonly filePath: string } | undefined {
-		if (!pathname.startsWith(EXTERNAL_PLUGINS_PATH)) return undefined;
+		if (!pathname.startsWith(USER_PLUGINS_PATH)) return undefined;
 		let rest: string;
 		try {
-			rest = decodeURIComponent(pathname.slice(EXTERNAL_PLUGINS_PATH.length));
+			rest = decodeURIComponent(pathname.slice(USER_PLUGINS_PATH.length));
 		} catch {
 			return undefined;
 		}
@@ -323,7 +323,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 		return body ? { body, filePath: relative } : undefined;
 	}
 
-	state(): ExternalPluginsState | null {
+	state(): UserPluginsState | null {
 		if (!this.#available) return null;
 		const records = this.#scanned.map((scanned) => this.#record(scanned));
 		const loadable = new Map(
@@ -333,7 +333,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 						.filter(
 							(
 								record,
-							): record is ExternalPluginRecord & {
+							): record is UserPluginRecord & {
 								readonly id: string;
 								readonly hash: string;
 							} =>
@@ -368,7 +368,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 		// Lists what is already there.
 		if (enabled) {
 			this.refresh().catch((error: unknown) =>
-				this.#options.logger.error("Couldn't scan the local plugins directory", error),
+				this.#options.logger.error("Couldn't scan the user plugins directory", error),
 			);
 		}
 	}
@@ -379,7 +379,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 			(candidate) => candidate.manifest?.id === pluginId && !candidate.error,
 		);
 		if (!scanned?.manifest || !scanned.hash) {
-			throw new KernelError("NOT_FOUND", `No local plugin "${pluginId}" can be approved.`);
+			throw new KernelError("NOT_FOUND", `No user plugin "${pluginId}" can be approved.`);
 		}
 		if (scanned.hash !== hash) {
 			throw new KernelError("CONFLICT", "The plugin's files changed. Refresh and review it again.");
@@ -425,7 +425,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 		const file = await this.#options.chooseArchive();
 		if (file === undefined) return { imported: false };
 		if ((await stat(file)).size > MAX_BYTES) {
-			throw new KernelError("VALIDATION", "The archive is too large for a local plugin.");
+			throw new KernelError("VALIDATION", "The archive is too large for a user plugin.");
 		}
 		const files = await readPluginArchive(await readFile(file), {
 			maxFiles: MAX_FILES,
@@ -466,7 +466,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 			if (occupant && !installed && !occupant.isSymbolicLink()) {
 				throw new KernelError(
 					"CONFLICT",
-					`The folder "${folder}" in the local plugins folder isn't the "${manifest.id}" plugin. Move or rename it, then import again.`,
+					`The folder "${folder}" in the user plugins folder isn't the "${manifest.id}" plugin. Move or rename it, then import again.`,
 				);
 			}
 			if (occupant) {
@@ -515,7 +515,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 
 	#requireAvailable(): void {
 		if (!this.#available) {
-			throw new KernelError("UNAVAILABLE", "Local plugins are not available.");
+			throw new KernelError("UNAVAILABLE", "User plugins are not available.");
 		}
 	}
 
@@ -535,7 +535,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 		);
 	}
 
-	#record(scanned: ScannedPlugin): ExternalPluginRecord {
+	#record(scanned: ScannedPlugin): UserPluginRecord {
 		const { manifest } = scanned;
 		// A failure belongs to the files that failed: a rebuilt plugin is judged afresh.
 		const failed = manifest ? this.#failures.get(manifest.id) : undefined;
@@ -667,12 +667,12 @@ function rejectDuplicateIds(scanned: readonly ScannedPlugin[]): ScannedPlugin[] 
 		const sharing = plugin.manifest && !plugin.error ? folders.get(plugin.manifest.id) : undefined;
 		if (!sharing || sharing.length < 2) return plugin;
 		const others = sharing.filter((folder) => folder !== plugin.folder).join(", ");
-		return { ...plugin, error: `Another local plugin (${others}) has the same id.` };
+		return { ...plugin, error: `Another user plugin (${others}) has the same id.` };
 	});
 }
 
 async function scanDirectory(
-	options: Pick<ExternalPluginsOptions, "directory" | "reservedIds" | "apiVersion">,
+	options: Pick<UserPluginsOptions, "directory" | "reservedIds" | "apiVersion">,
 	retainFiles: boolean,
 ): Promise<ScannedPlugin[]> {
 	let entries: string[];
@@ -699,7 +699,7 @@ async function scanDirectory(
 async function scanPlugin(
 	folder: string,
 	root: string,
-	options: Pick<ExternalPluginsOptions, "reservedIds" | "apiVersion">,
+	options: Pick<UserPluginsOptions, "reservedIds" | "apiVersion">,
 	retainFiles: boolean,
 ): Promise<ScannedPlugin> {
 	const invalid = (error: string, manifest?: PluginManifest): ScannedPlugin => ({
@@ -766,7 +766,7 @@ async function scanPlugin(
 
 function manifestProblem(
 	manifest: PluginManifest,
-	options: Pick<ExternalPluginsOptions, "reservedIds" | "apiVersion">,
+	options: Pick<UserPluginsOptions, "reservedIds" | "apiVersion">,
 ): string | undefined {
 	if (manifest.id.split(".")[0] === RESERVED_PUBLISHER || options.reservedIds.has(manifest.id)) {
 		return `The id "${manifest.id}" is reserved for plugins that ship with the app.`;
@@ -783,13 +783,13 @@ function manifestProblem(
 	}
 	const { permissions } = manifest;
 	if (permissions?.protocols?.length || permissions?.embeddedHosts?.length) {
-		return "Local plugins can't register URL schemes or embedded hosts.";
+		return "User plugins can't register URL schemes or embedded hosts.";
 	}
 	const withheld = (permissions?.host ?? []).filter(
 		(permission) => !ALLOWED_HOST_PERMISSIONS.has(permission),
 	);
 	if (withheld.length > 0) {
-		return `Local plugins can't hold the ${withheld.join(", ")} permission${withheld.length > 1 ? "s" : ""}.`;
+		return `User plugins can't hold the ${withheld.join(", ")} permission${withheld.length > 1 ? "s" : ""}.`;
 	}
 	return undefined;
 }
@@ -813,7 +813,7 @@ async function collectFiles(root: string, retainFiles: boolean): Promise<Collect
 	let manifestBytes: Uint8Array | undefined;
 	let bytes = 0;
 	let hasNodeModules = false;
-	const tooLarge = `It's too large for a local plugin (over ${MAX_FILES} files or ${MAX_BYTES / 1024 / 1024} MB).`;
+	const tooLarge = `It's too large for a user plugin (over ${MAX_FILES} files or ${MAX_BYTES / 1024 / 1024} MB).`;
 	const walk = async (relative: string, depth: number): Promise<string | undefined> => {
 		if (depth > MAX_DEPTH) return "Its folders are nested too deeply.";
 		const entries = await readdir(path.join(root, relative), { withFileTypes: true });

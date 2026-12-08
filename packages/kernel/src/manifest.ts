@@ -27,7 +27,7 @@ export const manifestSchema = z.strictObject({
 	engines: z.strictObject({ "kilo-desktop": z.string().min(1) }).optional(),
 	/**
 	 * Entry paths, relative to the manifest. Bundled entries are wired by the
-	 * plugin list, so for them these are informational; an external plugin is
+	 * plugin list, so for them these are informational; a user plugin is
 	 * loaded from them (`contracts` exports its `definitions`, `main` and `web`
 	 * default-export a plugin entry).
 	 */

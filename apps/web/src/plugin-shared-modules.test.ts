@@ -74,10 +74,9 @@ describe("pluginSharedModules", () => {
 	});
 });
 
-describe("the right-panel example's local plugin build", () => {
+describe("the right-panel example's user plugin build", () => {
 	it("keeps exactly the shared modules external", async () => {
-		const { SHARED } =
-			await import("../../../examples/right-panel-plugin/vite.local-plugin.config");
+		const { SHARED } = await import("../../../examples/right-panel-plugin/vite.user-plugin.config");
 
 		expect(SHARED).toEqual(SHARED_MODULES.map((shared) => shared.specifier));
 	});

@@ -5,40 +5,40 @@ import path from "node:path";
 import { setPage } from "@anaconda/playwright-utils/page-utils";
 import { _electron as electron, type ElectronApplication } from "playwright";
 
-import { LocalPluginsPage } from "../../pages/shell/local-plugins-page.js";
+import { UserPluginsPage } from "../../pages/shell/user-plugins-page.js";
 import { PACKAGED_APP_POINTER_ARGS, packagedAppLaunchEnv } from "../../utils/app-launcher.js";
 import { packagedExecutable, repoRoot } from "../../utils/paths.js";
 import { removePathAfterAppStops, waitForMainWindow } from "../electron.js";
 import { test as shellTest } from "../shell.js";
 
-/** A profile of its own, with the example local plugin in its plugins folder, launched on demand. */
-export interface LocalPluginsProfile {
+/** A profile of its own, with the example user plugin in its plugins folder, launched on demand. */
+export interface UserPluginsProfile {
 	/** Launches the app on this profile (closing the previous launch) and makes it the page under test. */
 	launch(): Promise<ElectronApplication>;
 	/** Answers the host's native approval dialog with "Allow". */
 	allowApprovals(app: ElectronApplication): Promise<void>;
 }
 
-export const EXAMPLE_PLUGIN_FOLDER = "local-plugin";
+export const EXAMPLE_PLUGIN_FOLDER = "user-plugin";
 
 export const test = shellTest.extend<{
-	localPluginsPage: LocalPluginsPage;
-	localPluginsProfile: LocalPluginsProfile;
+	userPluginsPage: UserPluginsPage;
+	userPluginsProfile: UserPluginsProfile;
 }>({
-	appIsolationKey: "local-plugins",
+	appIsolationKey: "user-plugins",
 	// oxlint-disable-next-line no-empty-pattern -- Playwright requires `{}` destructuring
-	localPluginsPage: async ({}, use) => {
-		await use(new LocalPluginsPage());
+	userPluginsPage: async ({}, use) => {
+		await use(new UserPluginsPage());
 	},
-	localPluginsProfile: async ({ electronApp }, use) => {
+	userPluginsProfile: async ({ electronApp }, use) => {
 		const sharedPage = await waitForMainWindow(electronApp);
-		const userData = await mkdtemp(path.join(os.tmpdir(), "kilo-e2e-local-plugins-"));
+		const userData = await mkdtemp(path.join(os.tmpdir(), "kilo-e2e-user-plugins-"));
 		removePathAfterAppStops(userData);
 		await Promise.all([
 			writeFile(path.join(userData, ".gitconfig"), ""),
 			writeFile(path.join(userData, ".gitconfig-system"), ""),
 		]);
-		const plugins = path.join(userData, "local-plugins");
+		const plugins = path.join(userData, "user-plugins");
 		await mkdir(plugins, { recursive: true });
 		await cp(
 			path.join(repoRoot, "examples", EXAMPLE_PLUGIN_FOLDER),

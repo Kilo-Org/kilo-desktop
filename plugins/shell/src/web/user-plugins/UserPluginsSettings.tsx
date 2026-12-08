@@ -13,8 +13,8 @@ import {
 	KernelPlugins,
 	type DomainObjectMethods,
 	type DomainObjectState,
-	type ExternalPluginRecord,
-	type ExternalPluginsState,
+	type UserPluginRecord,
+	type UserPluginsState,
 } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState, useKernel } from "@kilo-desktop/kernel/web";
 import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
@@ -29,14 +29,14 @@ import { revealInFileManagerLabel } from "@kilo-desktop/ui/lib/reveal-in-file-ma
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
-	localPluginStatus,
+	userPluginStatus,
 	mergeKernelFacts,
 	type KernelPluginFacts,
-	type LocalPluginStatus,
+	type UserPluginStatus,
 	type PluginStatusKind,
 } from "./plugin-status";
 
-const selectExternal = (state: { external: ExternalPluginsState | null }) => state.external;
+const selectUserPlugins = (state: { userPlugins: UserPluginsState | null }) => state.userPlugins;
 
 const CARD_CLASS =
 	"border-border bg-card divide-border min-w-0 divide-y overflow-hidden rounded-lg border";
@@ -103,7 +103,7 @@ function errorsOf(id: string, issues: readonly IssueLike[] | undefined): string[
 }
 
 /**
- * This window's kernel, which runs local plugins' window entries: main never
+ * This window's kernel, which runs user plugins' window entries: main never
  * imports them, so only this kernel knows whether one failed. Re-renders when
  * its plugin states or issues change; `facts` reads one plugin's.
  */
@@ -144,12 +144,12 @@ function kernelFacts(
 }
 
 /**
- * Settings → Plugins: the user's local plugins. Approving one opens the
+ * Settings → Plugins: the user's plugins. Approving one opens the
  * host's native confirmation, so this page never decides on its own that
  * code may run; every change applies from the next launch.
  */
-export function LocalPluginsSettings() {
-	const external = useDomainObjectState(KernelPlugins, selectExternal);
+export function UserPluginsSettings() {
+	const userPlugins = useDomainObjectState(KernelPlugins, selectUserPlugins);
 	const kernelPlugins = useDomainObjectState(KernelPlugins, selectKernelPlugins);
 	const issues = useDomainObjectState(KernelPlugins, selectIssues);
 	const windowFacts = useWindowKernelFacts();
@@ -159,20 +159,20 @@ export function LocalPluginsSettings() {
 	const [pendingEnabled, setPendingEnabled] = useState<boolean | null>(null);
 	const [refreshing, setRefreshing] = useState(false);
 
-	if (external === undefined) {
+	if (userPlugins === undefined) {
 		return (
-			<div className="flex min-w-0 flex-col gap-6" data-qa-id="local-plugins-settings">
+			<div className="flex min-w-0 flex-col gap-6" data-qa-id="user-plugins-settings">
 				<SettingsPageHeader />
-				<LocalPluginsSkeleton />
+				<UserPluginsSkeleton />
 			</div>
 		);
 	}
-	if (external === null) {
+	if (userPlugins === null) {
 		return (
-			<div className="flex min-w-0 flex-col gap-6" data-qa-id="local-plugins-settings">
+			<div className="flex min-w-0 flex-col gap-6" data-qa-id="user-plugins-settings">
 				<SettingsPageHeader />
-				<p className="text-muted-foreground text-sm" data-qa-id="local-plugins-unavailable">
-					Local plugins are available in the desktop app.
+				<p className="text-muted-foreground text-sm" data-qa-id="user-plugins-unavailable">
+					User plugins are available in the desktop app.
 				</p>
 			</div>
 		);
@@ -181,24 +181,26 @@ export function LocalPluginsSettings() {
 	// Only a rescan spins the Refresh icon; other actions just disable the buttons.
 	const refresh = () => {
 		setRefreshing(true);
-		return run((methods) => methods.refreshExternal(undefined)).finally(() => setRefreshing(false));
+		return run((methods) => methods.refreshUserPlugins(undefined)).finally(() =>
+			setRefreshing(false),
+		);
 	};
 
 	const importArchive = () =>
 		run(async (methods) => {
-			const result = await methods.importExternal(undefined);
+			const result = await methods.importUserPlugin(undefined);
 			if (!result.imported) return;
 			toast.success(`Imported ${result.displayName ?? result.pluginId ?? "the plugin"}`);
 		});
 
 	const setEnabled = async (enabled: boolean) => {
 		setPendingEnabled(enabled);
-		await run((methods) => methods.setExternalEnabled({ enabled }));
+		await run((methods) => methods.setUserPluginsEnabled({ enabled }));
 		setPendingEnabled(null);
 	};
 
 	return (
-		<div className="flex min-w-0 flex-col gap-6" data-qa-id="local-plugins-settings">
+		<div className="flex min-w-0 flex-col gap-6" data-qa-id="user-plugins-settings">
 			<SettingsPageHeader />
 			{/*
 			 * The restart prompt takes the warning's place in one grid cell, so the
@@ -210,22 +212,22 @@ export function LocalPluginsSettings() {
 			<div className="grid min-w-0 *:col-start-1 *:row-start-1">
 				<Alert
 					variant="danger"
-					className={external.restartNeeded ? "invisible" : undefined}
-					aria-hidden={external.restartNeeded}
-					data-qa-id="local-plugins-warning"
+					className={userPlugins.restartNeeded ? "invisible" : undefined}
+					aria-hidden={userPlugins.restartNeeded}
+					data-qa-id="user-plugins-warning"
 				>
 					<TriangleAlertIcon aria-hidden="true" />
 					<AlertTitle>Only use plugins you wrote or trust!</AlertTitle>
 					<AlertDescription>
-						Plugins installed from your local folder have the same access to this computer as Kilo
-						Desktop: your files, the network, and the accounts you're signed in to here.
+						Plugins you add here have the same access to this computer as Kilo Desktop: your files,
+						the network, and the accounts you're signed in to here.
 					</AlertDescription>
 				</Alert>
 				<Alert
 					variant="info"
-					className={cn("content-start", !external.restartNeeded && "invisible")}
-					aria-hidden={!external.restartNeeded}
-					data-qa-id="local-plugins-restart"
+					className={cn("content-start", !userPlugins.restartNeeded && "invisible")}
+					aria-hidden={!userPlugins.restartNeeded}
+					data-qa-id="user-plugins-restart"
 				>
 					<InfoIcon aria-hidden="true" />
 					<AlertTitle>Restart to apply your changes</AlertTitle>
@@ -233,8 +235,8 @@ export function LocalPluginsSettings() {
 					<div className="col-start-2 mt-2">
 						<Button
 							size="sm"
-							tabIndex={external.restartNeeded ? undefined : -1}
-							data-qa-id="local-plugins-restart-button"
+							tabIndex={userPlugins.restartNeeded ? undefined : -1}
+							data-qa-id="user-plugins-restart-button"
 							onClick={() => void app?.methods.relaunch({ safeMode: false })}
 						>
 							Restart
@@ -247,7 +249,7 @@ export function LocalPluginsSettings() {
 					<SummaryCard.Row>
 						<SummaryCard.Content>
 							<SummaryCard.Title>
-								<label htmlFor="local-plugins-enabled">Allow plugins</label>
+								<label htmlFor="user-plugins-enabled">Allow plugins</label>
 							</SummaryCard.Title>
 							<SummaryCard.Description className="line-clamp-none">
 								Load the plugins when Kilo Desktop opens.
@@ -255,9 +257,9 @@ export function LocalPluginsSettings() {
 						</SummaryCard.Content>
 						<SummaryCard.Actions>
 							<Switch
-								id="local-plugins-enabled"
-								data-qa-id="local-plugins-enabled"
-								checked={pendingEnabled ?? external.enabled}
+								id="user-plugins-enabled"
+								data-qa-id="user-plugins-enabled"
+								checked={pendingEnabled ?? userPlugins.enabled}
 								disabled={pendingEnabled !== null}
 								onCheckedChange={(enabled) => void setEnabled(enabled)}
 							/>
@@ -269,7 +271,7 @@ export function LocalPluginsSettings() {
 						<SummaryCard.Content>
 							<SummaryCard.Title>Plugins folder</SummaryCard.Title>
 							<SummaryCard.Description className="line-clamp-none">
-								<MiddleTruncatedPath path={external.directory} />
+								<MiddleTruncatedPath path={userPlugins.directory} />
 							</SummaryCard.Description>
 						</SummaryCard.Content>
 						<SummaryCard.Actions>
@@ -277,8 +279,8 @@ export function LocalPluginsSettings() {
 								variant="outline"
 								size="sm"
 								disabled={!reveal.available}
-								data-qa-id="local-plugins-reveal"
-								onClick={() => void reveal.reveal(external.directory)}
+								data-qa-id="user-plugins-reveal"
+								onClick={() => void reveal.reveal(userPlugins.directory)}
 							>
 								{revealInFileManagerLabel()}
 							</Button>
@@ -287,17 +289,17 @@ export function LocalPluginsSettings() {
 				</div>
 			</section>
 			{error ? (
-				<FieldError className="text-sm" data-qa-id="local-plugins-error">
+				<FieldError className="text-sm" data-qa-id="user-plugins-error">
 					{error}
 				</FieldError>
 			) : null}
 			<FieldSet
 				className="min-w-0"
-				aria-labelledby="local-plugins-list-heading"
-				data-qa-id="local-plugins-installed"
+				aria-labelledby="user-plugins-list-heading"
+				data-qa-id="user-plugins-installed"
 			>
 				<div className="flex min-w-0 items-center justify-between gap-4">
-					<FieldLegend id="local-plugins-list-heading" variant="label" className="mb-0">
+					<FieldLegend id="user-plugins-list-heading" variant="label" className="mb-0">
 						Installed
 					</FieldLegend>
 					<div className="flex shrink-0 items-center gap-2">
@@ -305,7 +307,7 @@ export function LocalPluginsSettings() {
 							variant="outline"
 							size="sm"
 							disabled={busy}
-							data-qa-id="local-plugins-import"
+							data-qa-id="user-plugins-import"
 							onClick={() => void importArchive()}
 						>
 							<FileArchiveIcon data-icon="inline-start" />
@@ -315,7 +317,7 @@ export function LocalPluginsSettings() {
 							variant="outline"
 							size="sm"
 							disabled={busy}
-							data-qa-id="local-plugins-refresh"
+							data-qa-id="user-plugins-refresh"
 							onClick={() => void refresh()}
 						>
 							<RefreshCwIcon
@@ -326,24 +328,24 @@ export function LocalPluginsSettings() {
 						</Button>
 					</div>
 				</div>
-				{external.plugins.length === 0 ? (
+				{userPlugins.plugins.length === 0 ? (
 					<p
 						className="border-border text-muted-foreground rounded-lg border px-3 py-3 text-sm"
-						data-qa-id="local-plugins-empty"
+						data-qa-id="user-plugins-empty"
 					>
-						No local plugins yet. Import one from a zip, or put its folder in the local plugins
-						folder and refresh.
+						No user plugins yet. Import one from a zip, or put its folder in the user plugins folder
+						and refresh.
 					</p>
 				) : (
-					<ul aria-label="Local plugins" className={CARD_CLASS} data-qa-id="local-plugins-list">
-						{external.plugins.map((plugin) => (
-							<li key={plugin.folder} data-qa-id={`local-plugin-${plugin.folder}`}>
+					<ul aria-label="User plugins" className={CARD_CLASS} data-qa-id="user-plugins-list">
+						{userPlugins.plugins.map((plugin) => (
+							<li key={plugin.folder} data-qa-id={`user-plugin-${plugin.folder}`}>
 								<PluginRow
 									plugin={plugin}
-									status={localPluginStatus(
+									status={userPluginStatus(
 										plugin,
 										kernelFacts(plugin.id, kernelPlugins, issues, windowFacts),
-										external.enabled,
+										userPlugins.enabled,
 									)}
 									busy={busy}
 									run={run}
@@ -370,7 +372,7 @@ function MiddleTruncatedPath({ path }: { readonly path: string }) {
 		<code
 			className="text-2xs flex min-w-0 whitespace-nowrap"
 			title={path}
-			data-qa-id="local-plugins-directory"
+			data-qa-id="user-plugins-directory"
 		>
 			<span className="sr-only">{path}</span>
 			<span className="min-w-0 truncate" aria-hidden="true">
@@ -389,8 +391,8 @@ function PluginRow({
 	busy,
 	run,
 }: {
-	readonly plugin: ExternalPluginRecord;
-	readonly status: LocalPluginStatus;
+	readonly plugin: UserPluginRecord;
+	readonly status: UserPluginStatus;
 	readonly busy: boolean;
 	readonly run: Run;
 }) {
@@ -418,7 +420,7 @@ function PluginRow({
 								data-status={status.kind}
 								aria-hidden
 							/>
-							<span data-qa-id="local-plugin-status">{status.label}</span>
+							<span data-qa-id="user-plugin-status">{status.label}</span>
 						</span>
 					) : null}
 				</SummaryCard.Title>
@@ -428,12 +430,12 @@ function PluginRow({
 					</SummaryCard.Description>
 				) : null}
 				{status.message ? (
-					<p className="text-destructive text-2xs" data-qa-id="local-plugin-message">
+					<p className="text-destructive text-2xs" data-qa-id="user-plugin-message">
 						{status.message}
 					</p>
 				) : null}
 				{plugin.hint ? (
-					<p className="text-warning-foreground text-2xs" data-qa-id="local-plugin-hint">
+					<p className="text-warning-foreground text-2xs" data-qa-id="user-plugin-hint">
 						{plugin.hint}
 					</p>
 				) : null}
@@ -442,15 +444,15 @@ function PluginRow({
 				<Switch
 					aria-label={`Enable ${name}`}
 					title={approvable ? `Enable ${name}` : "This plugin can't load"}
-					data-qa-id="local-plugin-allowed"
+					data-qa-id="user-plugin-allowed"
 					checked={plugin.approved}
 					disabled={busy || !approvable}
 					onCheckedChange={(allowed) => {
 						if (id === undefined || hash === undefined) return;
 						void run((methods) =>
 							allowed
-								? methods.approveExternal({ pluginId: id, hash })
-								: methods.revokeExternal({ pluginId: id }),
+								? methods.approveUserPlugin({ pluginId: id, hash })
+								: methods.revokeUserPlugin({ pluginId: id }),
 						);
 					}}
 				/>
@@ -459,7 +461,7 @@ function PluginRow({
 	);
 }
 
-function LocalPluginsSkeleton() {
+function UserPluginsSkeleton() {
 	return (
 		<section className={CARD_CLASS} role="status" aria-busy="true" aria-label="Loading plugins">
 			{[0, 1].map((row) => (

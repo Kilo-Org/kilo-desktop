@@ -4,7 +4,7 @@ import { z } from "zod";
 import { defineDomainObject, method } from "@kilo-desktop/kernel";
 
 export const Counter = defineDomainObject({
-	id: "example.local-hello/counter",
+	id: "example.user-hello/counter",
 	home: "main",
 	state: z.object({ count: z.number().int().min(0) }),
 	methods: {

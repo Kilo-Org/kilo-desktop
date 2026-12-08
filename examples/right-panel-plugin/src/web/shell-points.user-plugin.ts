@@ -1,4 +1,4 @@
-// kilo.shell's extension points as a local plugin references them: by id, since
+// kilo.shell's extension points as a user plugin references them: by id, since
 // the kernel matches points by id. Bundling kilo.shell's contracts instead
-// would pull in modules the app doesn't share with local plugins.
+// would pull in modules the app doesn't share with user plugins.
 export const RightSidebarPanel = { id: "kilo.shell/right-sidebar-panel" } as const;

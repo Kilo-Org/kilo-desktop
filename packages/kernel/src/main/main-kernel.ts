@@ -14,7 +14,7 @@ import {
 	KernelWindows,
 	KernelWindowView,
 	type AppPhase,
-	type ExternalPluginsState,
+	type UserPluginsState,
 	type FlagValue,
 } from "../builtins";
 import { CommandService } from "../commands";
@@ -72,20 +72,20 @@ export interface MainKernelHost {
 		saveDisabled(disabled: readonly string[]): void;
 	};
 	/**
-	 * The user's local plugins, where the host loads them from disk (it passes
-	 * the approved ones in `registrations` as `source: "external"`). Absent,
-	 * `kernel/plugins` reports `external: null`.
+	 * The user's plugins, where the host loads them from disk (it passes
+	 * the approved ones in `registrations` as `source: "user"`). Absent,
+	 * `kernel/plugins` reports `userPlugins: null`.
 	 */
-	readonly externalPlugins?: ExternalPluginsHost;
+	readonly userPlugins?: UserPluginsHost;
 	readonly initialSystem?: Partial<SystemState>;
 	/** Flag values forced by the build or the environment (development, e2e); they win over the flag source. */
 	readonly flagOverrides?: Readonly<Record<string, FlagValue>>;
 }
 
-/** What `kernel/plugins` relays to the host for local plugins; every change applies from the next launch. */
-export interface ExternalPluginsHost {
+/** What `kernel/plugins` relays to the host for user plugins; every change applies from the next launch. */
+export interface UserPluginsHost {
 	/** Null while the feature is unavailable (its flag is off); its methods then throw UNAVAILABLE. */
-	state(): ExternalPluginsState | null;
+	state(): UserPluginsState | null;
 	onChange(listener: () => void): () => void;
 	setEnabled(enabled: boolean): void;
 	/** Confirms with the user, then approves; false when they decline. */
@@ -373,13 +373,13 @@ function providePlugins(
 		),
 		issues: core.issues().map((issue) => ({ ...issue })),
 		disabled,
-		external: host.externalPlugins?.state() ?? null,
+		userPlugins: host.userPlugins?.state() ?? null,
 	});
-	const external = () => {
-		if (!host.externalPlugins) {
-			throw new KernelError("UNAVAILABLE", "Local plugins are not available here.");
+	const userPlugins = () => {
+		if (!host.userPlugins) {
+			throw new KernelError("UNAVAILABLE", "User plugins are not available here.");
 		}
-		return host.externalPlugins;
+		return host.userPlugins;
 	};
 	const assertInstalled = (pluginIds: readonly string[]) => {
 		const missing = pluginIds.find((id) => !core.manifest(id));
@@ -404,21 +404,21 @@ function providePlugins(
 					assertInstalled(pluginIds);
 					saveDisabled([...new Set(pluginIds)]);
 				},
-				setExternalEnabled: ({ enabled }) => external().setEnabled(enabled),
-				approveExternal: async ({ pluginId, hash }) => ({
-					approved: await external().approve(pluginId, hash),
+				setUserPluginsEnabled: ({ enabled }) => userPlugins().setEnabled(enabled),
+				approveUserPlugin: async ({ pluginId, hash }) => ({
+					approved: await userPlugins().approve(pluginId, hash),
 				}),
-				revokeExternal: ({ pluginId }) => external().revoke(pluginId),
-				refreshExternal: () => external().refresh(),
-				importExternal: () => external().importArchive(),
+				revokeUserPlugin: ({ pluginId }) => userPlugins().revoke(pluginId),
+				refreshUserPlugins: () => userPlugins().refresh(),
+				importUserPlugin: () => userPlugins().importArchive(),
 			},
 			start() {
-				const onFlags = host.externalPlugins?.onFlags;
+				const onFlags = host.userPlugins?.onFlags;
 				if (!onFlags || host.safeMode) return;
 				ctx.domainObjects.track(KernelFlags, {
 					added: (flags) => {
 						const apply = (state: DomainObjectState<typeof KernelFlags>) => {
-							if (activated && state.ready) onFlags.call(host.externalPlugins, state);
+							if (activated && state.ready) onFlags.call(host.userPlugins, state);
 						};
 						applyCurrentFlags = () => apply(flags.getState());
 						applyCurrentFlags();
@@ -436,7 +436,7 @@ function providePlugins(
 		provider.emit("state-changed", { pluginId, state });
 	});
 	core.onIssuesChange(() => provider.setState(snapshot()));
-	host.externalPlugins?.onChange(() => provider.setState(snapshot()));
+	host.userPlugins?.onChange(() => provider.setState(snapshot()));
 	return {
 		onActivated() {
 			activated = true;

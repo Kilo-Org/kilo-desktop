@@ -7,17 +7,17 @@ import {
 	getLocatorByTestId,
 } from "@anaconda/playwright-utils";
 
-/** Settings → Plugins (kilo.shell over `kernel/plugins`), and the example local plugin's page. */
-export class LocalPluginsPage {
-	private readonly toggle = () => getLocatorByTestId("local-plugins-enabled");
-	private readonly pluginRow = (folder: string) => getLocatorByTestId(`local-plugin-${folder}`);
+/** Settings → Plugins (kilo.shell over `kernel/plugins`), and the example user plugin's page. */
+export class UserPluginsPage {
+	private readonly toggle = () => getLocatorByTestId("user-plugins-enabled");
+	private readonly pluginRow = (folder: string) => getLocatorByTestId(`user-plugin-${folder}`);
 	private readonly pluginSwitch = (folder: string) =>
-		this.pluginRow(folder).getByTestId("local-plugin-allowed");
+		this.pluginRow(folder).getByTestId("user-plugin-allowed");
 
 	async open(): Promise<void> {
-		await click(getLocatorByTestId("settings-section-local-plugins"));
+		await click(getLocatorByTestId("settings-section-user-plugins"));
 		await expectElementToBeVisible(
-			getLocatorByTestId("local-plugins-settings"),
+			getLocatorByTestId("user-plugins-settings"),
 			"Plugins settings should open from the settings navigation",
 		);
 	}
@@ -25,7 +25,7 @@ export class LocalPluginsPage {
 	async enable(): Promise<void> {
 		await click(this.toggle());
 		await expectElementToHaveAttribute(this.toggle(), "aria-checked", "true", {
-			message: "Local plugins should be on",
+			message: "User plugins should be on",
 		});
 	}
 
@@ -38,7 +38,7 @@ export class LocalPluginsPage {
 			message: `The "${folder}" plugin should start after a restart once approved`,
 		});
 		await expectElementToBeVisible(
-			getLocatorByTestId("local-plugins-restart"),
+			getLocatorByTestId("user-plugins-restart"),
 			"Plugins settings should offer a restart",
 		);
 	}
@@ -48,26 +48,26 @@ export class LocalPluginsPage {
 		await expectElementToHaveAttribute(this.pluginSwitch(folder), "aria-checked", "true", {
 			message: `The "${folder}" plugin should be enabled after the restart`,
 		});
-		await expectElementToBeHidden(this.pluginRow(folder).getByTestId("local-plugin-status"), {
+		await expectElementToBeHidden(this.pluginRow(folder).getByTestId("user-plugin-status"), {
 			message: `The "${folder}" plugin should be active after the restart, with no status to report`,
 		});
 	}
 
 	async openExamplePage(): Promise<void> {
-		await click(getLocatorByTestId("settings-section-local-hello"));
+		await click(getLocatorByTestId("settings-section-user-hello"));
 		await expectElementToBeVisible(
-			getLocatorByTestId("local-hello-page"),
-			"The local plugin's settings page should render inside the app",
+			getLocatorByTestId("user-hello-page"),
+			"The user plugin's settings page should render inside the app",
 		);
 	}
 
 	async countOnce(): Promise<void> {
-		await expectElementToContainText(getLocatorByTestId("local-hello-count"), "Counted 0 times", {
-			message: "The local plugin's counter should start at zero",
+		await expectElementToContainText(getLocatorByTestId("user-hello-count"), "Counted 0 times", {
+			message: "The user plugin's counter should start at zero",
 		});
-		await click(getLocatorByTestId("local-hello-increment"));
-		await expectElementToContainText(getLocatorByTestId("local-hello-count"), "Counted 1 times", {
-			message: "The local plugin's main entry should count the press",
+		await click(getLocatorByTestId("user-hello-increment"));
+		await expectElementToContainText(getLocatorByTestId("user-hello-count"), "Counted 1 times", {
+			message: "The user plugin's main entry should count the press",
 		});
 	}
 }

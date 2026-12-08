@@ -32,7 +32,7 @@ import {
 
 import { getKernelBridge } from "./bridge";
 import { startBrowserMainKernel } from "./browser-main";
-import { externalPluginRegistrations } from "./external-plugins";
+import { userPluginRegistrations } from "./user-plugins";
 import { WEB_ENTRIES } from "./plugins";
 
 const KEYBOARD_SYNC_CHANNEL = "kernel:keyboard-sync";
@@ -79,10 +79,10 @@ export async function bootKernel(
 
 	let kernel: RendererKernel;
 	if (bridge) {
-		// Local plugins exist only on the desktop, where main loaded them from disk;
+		// User plugins exist only on the desktop, where main loaded them from disk;
 		// main says whether it loaded any, so most windows skip the round trip.
-		const external = bridge.externalPlugins
-			? await externalPluginRegistrations({
+		const userPlugins = bridge.userPlugins
+			? await userPluginRegistrations({
 					request: async (channel, payload) =>
 						unwrapTransportResult(await bridge.request(channel, payload)),
 					logger: consoleLogger,
@@ -94,7 +94,7 @@ export async function bootKernel(
 			platform: bridge.platform,
 			transport: createBridgeTransport(bridge),
 			pathForFile: (file) => bridge.getPathForFile(file),
-			registrations: [...registrations, ...external],
+			registrations: [...registrations, ...userPlugins],
 			logger: consoleLogger,
 		});
 		await kernel.activate();

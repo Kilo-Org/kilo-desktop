@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-	readExternalPluginsArgument,
-	readWindowArguments,
-	windowArguments,
-} from "./window-arguments";
+import { readUserPluginsArgument, readWindowArguments, windowArguments } from "./window-arguments";
 
 describe("window arguments", () => {
 	it("round-trips a secondary window's identity, view and params", () => {
@@ -26,12 +22,10 @@ describe("window arguments", () => {
 		expect(readWindowArguments(["--kilo-window-params=%7Bnot-json"]).params).toEqual({});
 	});
 
-	it("tells the window whether main loaded local plugins", () => {
+	it("tells the window whether main loaded user plugins", () => {
 		const window = { id: "main", role: "main" as const, params: {} };
 
-		expect(readExternalPluginsArgument(windowArguments(window, { externalPlugins: true }))).toBe(
-			true,
-		);
-		expect(readExternalPluginsArgument(windowArguments(window))).toBe(false);
+		expect(readUserPluginsArgument(windowArguments(window, { userPlugins: true }))).toBe(true);
+		expect(readUserPluginsArgument(windowArguments(window))).toBe(false);
 	});
 });

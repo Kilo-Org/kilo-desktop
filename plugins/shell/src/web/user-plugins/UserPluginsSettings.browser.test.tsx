@@ -4,16 +4,16 @@ import { page } from "vitest/browser";
 import {
 	KernelError,
 	KernelOs,
-	type ExternalPluginRecord,
-	type ExternalPluginsState,
+	type UserPluginRecord,
+	type UserPluginsState,
 } from "@kilo-desktop/kernel";
-import type { ExternalPluginsHost } from "@kilo-desktop/kernel/main";
+import type { UserPluginsHost } from "@kilo-desktop/kernel/main";
 
 import { renderShell, type GuestPlugin } from "../../testing";
 
-const LOCAL_PLUGINS_FLAG = "local-plugins";
+const USER_PLUGINS_FLAG = "user-plugins";
 
-function plugin(overrides: Partial<ExternalPluginRecord> = {}): ExternalPluginRecord {
+function plugin(overrides: Partial<UserPluginRecord> = {}): UserPluginRecord {
 	return {
 		folder: "hello",
 		id: "acme.hello",
@@ -28,16 +28,16 @@ function plugin(overrides: Partial<ExternalPluginRecord> = {}): ExternalPluginRe
 }
 
 /** A host whose approvals and toggles change its state the way the desktop host's do. */
-function fakeExternalPlugins(initial: Partial<ExternalPluginsState> = {}) {
-	let state: ExternalPluginsState = {
+function fakeUserPlugins(initial: Partial<UserPluginsState> = {}) {
+	let state: UserPluginsState = {
 		enabled: true,
-		directory: "/Users/me/Library/Application Support/Kilo Desktop/local-plugins",
+		directory: "/Users/me/Library/Application Support/Kilo Desktop/user-plugins",
 		plugins: [],
 		restartNeeded: false,
 		...initial,
 	};
 	const listeners = new Set<() => void>();
-	const update = (next: Partial<ExternalPluginsState>) => {
+	const update = (next: Partial<UserPluginsState>) => {
 		state = { ...state, ...next };
 		for (const listener of listeners) listener();
 	};
@@ -64,19 +64,19 @@ function fakeExternalPlugins(initial: Partial<ExternalPluginsState> = {}) {
 			pluginId: "acme.zipped",
 			displayName: "Zipped",
 		})),
-	} satisfies ExternalPluginsHost;
+	} satisfies UserPluginsHost;
 	return host;
 }
 
-async function openLocalPlugins(
-	externalPlugins: ExternalPluginsHost,
+async function openUserPlugins(
+	userPlugins: UserPluginsHost,
 	options: { relaunch?: () => void; guests?: readonly GuestPlugin[] } = {},
 ) {
 	const showItemInFolder = vi.fn();
 	await renderShell(options.guests ?? [], {
 		desktop: true,
-		flags: { [LOCAL_PLUGINS_FLAG]: true },
-		externalPlugins,
+		flags: { [USER_PLUGINS_FLAG]: true },
+		userPlugins,
 		...(options.relaunch ? { relaunch: options.relaunch } : {}),
 		beforeRender: (main) => {
 			main.kernelSdk.domainObjects.provide(KernelOs, () => ({
@@ -90,50 +90,50 @@ async function openLocalPlugins(
 			}));
 		},
 	});
-	window.location.hash = "#/settings/local-plugins";
+	window.location.hash = "#/settings/user-plugins";
 	return { showItemInFolder };
 }
 
-describe("Local plugins settings", () => {
-	it("warns that local plugins run with the app's access, and turns them on", async () => {
-		const host = fakeExternalPlugins({ enabled: false });
-		await openLocalPlugins(host);
+describe("User plugins settings", () => {
+	it("warns that user plugins run with the app's access, and turns them on", async () => {
+		const host = fakeUserPlugins({ enabled: false });
+		await openUserPlugins(host);
 		await expect
 			.element(
-				page.getByTestId("local-plugins-warning").getByText("Only use plugins you wrote or trust!"),
+				page.getByTestId("user-plugins-warning").getByText("Only use plugins you wrote or trust!"),
 			)
 			.toBeInTheDocument();
 
-		await page.getByTestId("local-plugins-enabled").click();
+		await page.getByTestId("user-plugins-enabled").click();
 
 		expect(host.setEnabled).toHaveBeenCalledWith(true);
-		await expect.element(page.getByTestId("local-plugins-restart")).toBeVisible();
-		await expect.element(page.getByTestId("local-plugins-warning")).not.toBeVisible();
+		await expect.element(page.getByTestId("user-plugins-restart")).toBeVisible();
+		await expect.element(page.getByTestId("user-plugins-warning")).not.toBeVisible();
 	});
 
 	it("approves a plugin through the host and offers a restart", async () => {
-		const host = fakeExternalPlugins({ plugins: [plugin()] });
+		const host = fakeUserPlugins({ plugins: [plugin()] });
 		const relaunch = vi.fn();
-		await openLocalPlugins(host, { relaunch });
-		const row = page.getByTestId("local-plugin-hello");
-		await expect.element(row.getByTestId("local-plugin-status")).not.toBeInTheDocument();
+		await openUserPlugins(host, { relaunch });
+		const row = page.getByTestId("user-plugin-hello");
+		await expect.element(row.getByTestId("user-plugin-status")).not.toBeInTheDocument();
 
 		await expect
-			.element(row.getByTestId("local-plugin-allowed"))
+			.element(row.getByTestId("user-plugin-allowed"))
 			.toHaveAttribute("aria-checked", "false");
-		await row.getByTestId("local-plugin-allowed").click();
+		await row.getByTestId("user-plugin-allowed").click();
 
 		expect(host.approve).toHaveBeenCalledWith("acme.hello", "abc123");
 		await expect
-			.element(row.getByTestId("local-plugin-status"))
+			.element(row.getByTestId("user-plugin-status"))
 			.toHaveTextContent("Starts after restart");
-		await page.getByTestId("local-plugins-restart-button").click();
+		await page.getByTestId("user-plugins-restart-button").click();
 		expect(relaunch).toHaveBeenCalledWith({ safeMode: false });
 	});
 
 	it("shows why a plugin can't load, and can't be allowed", async () => {
-		await openLocalPlugins(
-			fakeExternalPlugins({
+		await openUserPlugins(
+			fakeUserPlugins({
 				plugins: [
 					plugin({
 						status: "invalid",
@@ -142,55 +142,55 @@ describe("Local plugins settings", () => {
 				],
 			}),
 		);
-		const row = page.getByTestId("local-plugin-hello");
+		const row = page.getByTestId("user-plugin-hello");
 
 		await expect
-			.element(row.getByTestId("local-plugin-message"))
+			.element(row.getByTestId("user-plugin-message"))
 			.toHaveTextContent("Needs plugin API ^2.0; this app offers 1.0.0.");
-		await expect.element(row.getByTestId("local-plugin-status")).toHaveTextContent("Can't load");
-		await expect.element(row.getByTestId("local-plugin-allowed")).toBeDisabled();
+		await expect.element(row.getByTestId("user-plugin-status")).toHaveTextContent("Can't load");
+		await expect.element(row.getByTestId("user-plugin-allowed")).toBeDisabled();
 	});
 
 	it("withdraws a running plugin's permission", async () => {
-		const host = fakeExternalPlugins({ plugins: [plugin({ approved: true, loaded: true })] });
-		await openLocalPlugins(host);
-		const row = page.getByTestId("local-plugin-hello");
+		const host = fakeUserPlugins({ plugins: [plugin({ approved: true, loaded: true })] });
+		await openUserPlugins(host);
+		const row = page.getByTestId("user-plugin-hello");
 
 		await expect
-			.element(row.getByTestId("local-plugin-allowed"))
+			.element(row.getByTestId("user-plugin-allowed"))
 			.toHaveAttribute("aria-checked", "true");
-		await row.getByTestId("local-plugin-allowed").click();
+		await row.getByTestId("user-plugin-allowed").click();
 
 		expect(host.revoke).toHaveBeenCalledWith("acme.hello");
 	});
 
 	it("explains a failed approval", async () => {
-		const host = fakeExternalPlugins({ plugins: [plugin()] });
+		const host = fakeUserPlugins({ plugins: [plugin()] });
 		host.approve.mockRejectedValueOnce(
 			new KernelError("CONFLICT", "The plugin's files changed. Refresh and review it again."),
 		);
-		await openLocalPlugins(host);
+		await openUserPlugins(host);
 
-		await page.getByTestId("local-plugin-hello").getByTestId("local-plugin-allowed").click();
+		await page.getByTestId("user-plugin-hello").getByTestId("user-plugin-allowed").click();
 
 		await expect.element(page.getByText(/files changed/)).toBeVisible();
 	});
 
 	it("reveals the plugins folder and rescans it", async () => {
-		const host = fakeExternalPlugins({ plugins: [plugin()] });
-		const { showItemInFolder } = await openLocalPlugins(host);
+		const host = fakeUserPlugins({ plugins: [plugin()] });
+		const { showItemInFolder } = await openUserPlugins(host);
 
-		await page.getByTestId("local-plugins-reveal").click();
-		await page.getByTestId("local-plugins-refresh").click();
+		await page.getByTestId("user-plugins-reveal").click();
+		await page.getByTestId("user-plugins-refresh").click();
 
 		expect(showItemInFolder.mock.calls).toEqual([[host.state().directory]]);
 		expect(host.refresh).toHaveBeenCalled();
 	});
 
 	it("says there are no plugins yet", async () => {
-		await openLocalPlugins(fakeExternalPlugins());
+		await openUserPlugins(fakeUserPlugins());
 
-		await expect.element(page.getByTestId("local-plugins-empty")).toBeVisible();
+		await expect.element(page.getByTestId("user-plugins-empty")).toBeVisible();
 	});
 	it("says a loaded plugin failed to start, with the kernel's reason", async () => {
 		const crashing: GuestPlugin = {
@@ -206,16 +206,16 @@ describe("Local plugins settings", () => {
 				},
 			},
 		};
-		await openLocalPlugins(
-			fakeExternalPlugins({ plugins: [plugin({ approved: true, loaded: true })] }),
+		await openUserPlugins(
+			fakeUserPlugins({ plugins: [plugin({ approved: true, loaded: true })] }),
 			{ guests: [crashing] },
 		);
-		const row = page.getByTestId("local-plugin-hello");
+		const row = page.getByTestId("user-plugin-hello");
 
 		await expect
-			.element(row.getByTestId("local-plugin-status"))
+			.element(row.getByTestId("user-plugin-status"))
 			.toHaveTextContent("Failed to start");
-		await expect.element(row.getByTestId("local-plugin-message")).toBeInTheDocument();
+		await expect.element(row.getByTestId("user-plugin-message")).toBeInTheDocument();
 	});
 	it("says a plugin failed to start in this window, though main started it", async () => {
 		const crashingInWindow: GuestPlugin = {
@@ -232,22 +232,22 @@ describe("Local plugins settings", () => {
 				},
 			},
 		};
-		await openLocalPlugins(
-			fakeExternalPlugins({ plugins: [plugin({ approved: true, loaded: true })] }),
+		await openUserPlugins(
+			fakeUserPlugins({ plugins: [plugin({ approved: true, loaded: true })] }),
 			{ guests: [crashingInWindow] },
 		);
-		const row = page.getByTestId("local-plugin-hello");
+		const row = page.getByTestId("user-plugin-hello");
 
 		await expect
-			.element(row.getByTestId("local-plugin-status"))
+			.element(row.getByTestId("user-plugin-status"))
 			.toHaveTextContent("Failed to start");
 		await expect
-			.element(row.getByTestId("local-plugin-message"))
+			.element(row.getByTestId("user-plugin-message"))
 			.toHaveTextContent("Activation failed: Window boom.");
 	});
 	it("passes on the host's hint about a plugin's node_modules folder", async () => {
-		await openLocalPlugins(
-			fakeExternalPlugins({
+		await openUserPlugins(
+			fakeUserPlugins({
 				plugins: [
 					plugin({
 						hint: "Its node_modules folder isn't loaded. Bundle its dependencies into its JavaScript.",
@@ -257,44 +257,44 @@ describe("Local plugins settings", () => {
 		);
 
 		await expect
-			.element(page.getByTestId("local-plugin-hello").getByTestId("local-plugin-hint"))
+			.element(page.getByTestId("user-plugin-hello").getByTestId("user-plugin-hint"))
 			.toHaveTextContent(
 				"Its node_modules folder isn't loaded. Bundle its dependencies into its JavaScript.",
 			);
 	});
 	it("imports a plugin from a zip through the host", async () => {
-		const host = fakeExternalPlugins();
-		await openLocalPlugins(host);
+		const host = fakeUserPlugins();
+		await openUserPlugins(host);
 
-		await page.getByTestId("local-plugins-import").click();
+		await page.getByTestId("user-plugins-import").click();
 
 		expect(host.importArchive).toHaveBeenCalled();
 		await expect.element(page.getByText("Imported Zipped")).toBeInTheDocument();
 	});
 
 	it("explains why an archive couldn't be imported", async () => {
-		const host = fakeExternalPlugins();
+		const host = fakeUserPlugins();
 		host.importArchive.mockRejectedValueOnce(
 			new KernelError("VALIDATION", "The archive has no plugin.json at its top."),
 		);
-		await openLocalPlugins(host);
+		await openUserPlugins(host);
 
-		await page.getByTestId("local-plugins-import").click();
+		await page.getByTestId("user-plugins-import").click();
 
 		await expect
-			.element(page.getByTestId("local-plugins-error"))
+			.element(page.getByTestId("user-plugins-error"))
 			.toHaveTextContent("The archive has no plugin.json at its top.");
 	});
 	it("shows the plugins folder on one line, keeping its name and the full path", async () => {
-		const host = fakeExternalPlugins();
-		await openLocalPlugins(host);
-		const path = page.getByTestId("local-plugins-directory");
+		const host = fakeUserPlugins();
+		await openUserPlugins(host);
+		const path = page.getByTestId("user-plugins-directory");
 
 		await expect.element(path).toHaveAttribute("title", host.state().directory);
 		await expect
 			.element(path.getByText(host.state().directory, { exact: true }))
 			.toBeInTheDocument();
-		await expect.element(path.getByText("/local-plugins", { exact: true })).toBeVisible();
+		await expect.element(path.getByText("/user-plugins", { exact: true })).toBeVisible();
 		const lineHeight = Number.parseFloat(getComputedStyle(path.element()).lineHeight);
 		expect(path.element().getBoundingClientRect().height).toBeLessThan(lineHeight * 1.5);
 	});

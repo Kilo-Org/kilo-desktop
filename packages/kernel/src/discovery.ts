@@ -21,8 +21,8 @@ export interface DiscoveredPlugin {
 	readonly manifest: PluginManifest;
 	readonly definitions: PluginDefinitions;
 	readonly entry?: PluginEntry;
-	/** Shipped with the app, or loaded from outside it (a local plugin). */
-	readonly source: "bundled" | "external";
+	/** Shipped with the app, or loaded from outside it (a user plugin). */
+	readonly source: "bundled" | "user";
 	readonly status: DiscoveryStatus;
 	readonly unresolvedReasons: readonly string[];
 }
@@ -166,7 +166,7 @@ function validateManifests(
 			continue;
 		}
 		if (
-			registration.source === "external" &&
+			registration.source === "user" &&
 			manifest.id.split(".")[0] === RESERVED_BUNDLED_PUBLISHER
 		) {
 			issues.push({

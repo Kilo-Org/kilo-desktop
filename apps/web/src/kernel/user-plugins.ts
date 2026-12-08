@@ -1,23 +1,23 @@
 import {
-	EXTERNAL_PLUGINS_CHANNEL,
+	USER_PLUGINS_CHANNEL,
 	type KernelLogger,
 	type PluginDefinitions,
 	type PluginEntry,
 	type PluginRegistration,
-	type WindowExternalPlugin,
+	type WindowUserPlugin,
 } from "@kilo-desktop/kernel";
 
 const defaultImport = (url: string): Promise<unknown> => import(/* @vite-ignore */ url);
 
 /**
- * Registrations for the local plugins main loaded this launch: their
+ * Registrations for the user plugins main loaded this launch: their
  * contracts and window entry, imported from the app origin (main serves the
  * bytes the user approved). A plugin whose modules fail to load here is still
  * registered, with an entry that rethrows the failure, so this window's kernel
  * marks it failed and records the issue (main never imports window code, so
  * only this window can tell); the rest still run.
  */
-export async function externalPluginRegistrations(options: {
+export async function userPluginRegistrations(options: {
 	readonly request: (channel: string, payload: unknown) => Promise<unknown>;
 	readonly logger: Pick<KernelLogger, "error">;
 	readonly importModule?: (url: string) => Promise<unknown>;
@@ -25,14 +25,14 @@ export async function externalPluginRegistrations(options: {
 	const importModule = options.importModule ?? defaultImport;
 	let plugins: unknown;
 	try {
-		plugins = await options.request(EXTERNAL_PLUGINS_CHANNEL, null);
+		plugins = await options.request(USER_PLUGINS_CHANNEL, null);
 	} catch (error) {
-		options.logger.error("Couldn't list local plugins", error);
+		options.logger.error("Couldn't list user plugins", error);
 		return [];
 	}
 	if (!Array.isArray(plugins)) return [];
 	return Promise.all(
-		(plugins as WindowExternalPlugin[]).map(async (plugin) => {
+		(plugins as WindowUserPlugin[]).map(async (plugin) => {
 			try {
 				const definitions = plugin.contracts
 					? definitionsOf(await importModule(plugin.contracts))
@@ -40,16 +40,16 @@ export async function externalPluginRegistrations(options: {
 				const entry = plugin.web ? entryOf(await importModule(plugin.web)) : undefined;
 				return {
 					manifest: plugin.manifest,
-					source: "external" as const,
+					source: "user" as const,
 					...(definitions ? { definitions } : {}),
 					...(entry ? { entry } : {}),
 				};
 			} catch (error) {
 				const id = (plugin.manifest as { id?: unknown } | null)?.id;
-				options.logger.error(`Local plugin "${String(id)}" failed to load in this window`, error);
+				options.logger.error(`User plugin "${String(id)}" failed to load in this window`, error);
 				return {
 					manifest: plugin.manifest,
-					source: "external" as const,
+					source: "user" as const,
 					entry: failingEntry(error),
 				};
 			}

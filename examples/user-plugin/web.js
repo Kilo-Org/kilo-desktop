@@ -1,6 +1,6 @@
 // Runs in every window, inside the app's React tree. React, the kernel and
 // some @kilo-desktop/ui components come from the app (see
-// docs/plugins/local-plugins.md); write JSX and bundle it, or call `jsx`
+// docs/plugins/user-plugins.md); write JSX and bundle it, or call `jsx`
 // directly as here.
 import { jsx, jsxs } from "react/jsx-runtime";
 import { definePlugin, KernelCommand } from "@kilo-desktop/kernel";
@@ -19,15 +19,15 @@ function HelloPage() {
 	const count = useDomainObjectState(Counter, selectCount);
 	return jsxs("div", {
 		className: "flex flex-col items-start gap-3 p-1",
-		"data-qa-id": "local-hello-page",
+		"data-qa-id": "user-hello-page",
 		children: [
 			jsx("p", {
 				className: "text-sm",
-				"data-qa-id": "local-hello-count",
+				"data-qa-id": "user-hello-count",
 				children: `Counted ${count ?? 0} times.`,
 			}),
 			jsx(Button, {
-				"data-qa-id": "local-hello-increment",
+				"data-qa-id": "user-hello-increment",
 				onClick: () => void counter?.methods.increment(undefined),
 				children: "Count one more",
 			}),
@@ -37,7 +37,7 @@ function HelloPage() {
 
 export default definePlugin({
 	register(sdk) {
-		sdk.extensions.implement(SettingsSection, "local-hello", { component: HelloPage });
+		sdk.extensions.implement(SettingsSection, "user-hello", { component: HelloPage });
 		sdk.extensions.implement(KernelCommand, "increment", async () => {
 			await sdk.domainObjects.get(Counter)?.methods.increment(undefined);
 		});

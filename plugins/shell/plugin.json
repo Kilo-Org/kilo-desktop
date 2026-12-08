@@ -272,8 +272,8 @@
 					"default": false
 				},
 				{
-					"id": "local-plugins",
-					"description": "Local plugins: loading the user's own plugins, and Settings → Plugins. Off, none load and the page is hidden (applies from the next launch).",
+					"id": "user-plugins",
+					"description": "User plugins: loading the user's own plugins, and Settings → Plugins. Off, none load and the page is hidden (applies from the next launch).",
 					"default": false
 				}
 			],
@@ -364,12 +364,12 @@
 					"priority": 90
 				},
 				{
-					"id": "local-plugins",
+					"id": "user-plugins",
 					"title": "Plugins",
-					"description": "Use plugins installed in your local plugins folder.",
+					"description": "Use plugins installed in your user plugins folder.",
 					"priority": 71,
 					"when": {
-						"all": ["kernel/desktop", "kernel/flag:local-plugins"]
+						"all": ["kernel/desktop", "kernel/flag:user-plugins"]
 					}
 				},
 				{

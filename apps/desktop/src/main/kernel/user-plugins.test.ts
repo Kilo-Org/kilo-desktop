@@ -20,27 +20,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KvStore } from "@kilo-desktop/kernel";
 
 import {
-	ExternalPlugins,
-	externalPluginUrl,
-	localPluginsFlagAtLaunch,
-	type ExternalPluginsOptions,
-	type ExternalPluginsSettings,
-} from "./external-plugins.js";
+	UserPlugins,
+	userPluginUrl,
+	userPluginsFlagAtLaunch,
+	type UserPluginsOptions,
+	type UserPluginsSettings,
+} from "./user-plugins.js";
 
 let directory: string;
 
 beforeEach(async () => {
-	directory = await realpath(await mkdtemp(path.join(os.tmpdir(), "kilo-external-plugins-")));
+	directory = await realpath(await mkdtemp(path.join(os.tmpdir(), "kilo-user-plugins-")));
 });
 
 afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-function memoryStore(
-	initial: Partial<ExternalPluginsSettings> = {},
-): KvStore<ExternalPluginsSettings> {
-	let value: ExternalPluginsSettings = {
+function memoryStore(initial: Partial<UserPluginsSettings> = {}): KvStore<UserPluginsSettings> {
+	let value: UserPluginsSettings = {
 		enabled: false,
 		approvals: {},
 		featureAvailable: true,
@@ -88,8 +86,8 @@ async function writePlugin(
 	return root;
 }
 
-function create(overrides: Partial<ExternalPluginsOptions> = {}) {
-	return new ExternalPlugins({
+function create(overrides: Partial<UserPluginsOptions> = {}) {
+	return new UserPlugins({
 		directory,
 		store: memoryStore(),
 		reservedIds: new Set(["kilo.shell"]),
@@ -103,22 +101,22 @@ function create(overrides: Partial<ExternalPluginsOptions> = {}) {
 }
 
 /** Its state, which is null only while the feature is unavailable. */
-function stateOf(plugins: ExternalPlugins) {
+function stateOf(plugins: UserPlugins) {
 	const state = plugins.state();
-	if (!state) throw new Error("Local plugins are unavailable.");
+	if (!state) throw new Error("User plugins are unavailable.");
 	return state;
 }
 
 /** Scans, then approves every ready plugin as the user would. */
-async function approveAll(plugins: ExternalPlugins): Promise<void> {
+async function approveAll(plugins: UserPlugins): Promise<void> {
 	await plugins.refresh();
 	for (const record of stateOf(plugins).plugins) {
 		if (record.status === "ready") await plugins.approve(record.id!, record.hash!);
 	}
 }
 
-describe("ExternalPlugins — scanning", () => {
-	it("lists nothing and reads nothing at launch while local plugins are off", async () => {
+describe("UserPlugins — scanning", () => {
+	it("lists nothing and reads nothing at launch while user plugins are off", async () => {
 		await writePlugin("hello", manifest("acme.hello"));
 		const plugins = create();
 
@@ -154,15 +152,15 @@ describe("ExternalPlugins — scanning", () => {
 		]);
 	});
 
-	it("accepts the example local plugin", async () => {
-		const example = path.resolve(import.meta.dirname, "../../../../../examples/local-plugin");
-		await symlink(example, path.join(directory, "local-plugin"));
+	it("accepts the example user plugin", async () => {
+		const example = path.resolve(import.meta.dirname, "../../../../../examples/user-plugin");
+		await symlink(example, path.join(directory, "user-plugin"));
 		const plugins = create();
 
 		await plugins.refresh();
 
 		expect(stateOf(plugins).plugins).toEqual([
-			expect.objectContaining({ id: "example.local-hello", status: "ready" }),
+			expect.objectContaining({ id: "example.user-hello", status: "ready" }),
 		]);
 	});
 
@@ -302,7 +300,7 @@ describe("ExternalPlugins — scanning", () => {
 	});
 });
 
-describe("ExternalPlugins — approval", () => {
+describe("UserPlugins — approval", () => {
 	it("asks the user before approving, and approves nothing they decline", async () => {
 		await writePlugin("hello", manifest("acme.hello"));
 		const confirmApproval = vi.fn(async () => false);
@@ -362,7 +360,7 @@ describe("ExternalPlugins — approval", () => {
 		expect(stateOf(plugins).plugins[0]?.approved).toBe(false);
 	});
 
-	it("creates the plugins folder at launch, even while local plugins are off", async () => {
+	it("creates the plugins folder at launch, even while user plugins are off", async () => {
 		const folder = path.join(directory, "not-yet");
 
 		await create({ directory: folder }).load();
@@ -383,8 +381,8 @@ describe("ExternalPlugins — approval", () => {
 	});
 });
 
-describe("ExternalPlugins — loading at launch", () => {
-	it("loads approved plugins' contracts and main entry as external registrations", async () => {
+describe("UserPlugins — loading at launch", () => {
+	it("loads approved plugins' contracts and main entry as user registrations", async () => {
 		await writePlugin(
 			"hello",
 			manifest("acme.hello", { contracts: "./contracts.js", web: "./web.js" }),
@@ -404,7 +402,7 @@ describe("ExternalPlugins — loading at launch", () => {
 		expect(registration).toMatchObject({
 			manifest: { id: "acme.hello" },
 			definitions: { domainObjects: [] },
-			source: "external",
+			source: "user",
 			entry: { register: expect.any(Function) },
 		});
 		expect(plugins.webPluginIds()).toEqual(["acme.hello"]);
@@ -437,9 +435,7 @@ describe("ExternalPlugins — loading at launch", () => {
 
 		await plugins.load();
 
-		expect(plugins.registrations().map((registration) => registration.source)).toEqual([
-			"external",
-		]);
+		expect(plugins.registrations().map((registration) => registration.source)).toEqual(["user"]);
 		expect(stateOf(plugins).plugins).toEqual([
 			expect.objectContaining({
 				id: "acme.bad",
@@ -537,7 +533,7 @@ describe("ExternalPlugins — loading at launch", () => {
 		expect(url).toMatch(/\?v=[0-9a-f]+$/);
 	});
 
-	it("turning local plugins off unloads them from the next launch", async () => {
+	it("turning user plugins off unloads them from the next launch", async () => {
 		await writePlugin("hello", manifest("acme.hello"));
 		const store = memoryStore({ enabled: true });
 		await approveAll(create({ store }));
@@ -551,7 +547,7 @@ describe("ExternalPlugins — loading at launch", () => {
 	});
 });
 
-describe("ExternalPlugins — feature flag", () => {
+describe("UserPlugins — feature flag", () => {
 	it("is unavailable, loads nothing and creates no folder while the feature is off", async () => {
 		const folder = path.join(directory, "not-yet");
 		await writePlugin("hello", manifest("acme.hello"));
@@ -595,7 +591,7 @@ describe("ExternalPlugins — feature flag", () => {
 			undefined,
 		],
 	])("knows the flag at launch from %s", (_case, input, expected) => {
-		expect(localPluginsFlagAtLaunch(input)).toBe(expected);
+		expect(userPluginsFlagAtLaunch(input)).toBe(expected);
 	});
 
 	it("remembers the flag for the next launch, and says a restart applies it", async () => {
@@ -616,7 +612,7 @@ describe("ExternalPlugins — feature flag", () => {
 	});
 });
 
-describe("ExternalPlugins — importing a zip", () => {
+describe("UserPlugins — importing a zip", () => {
 	async function archive(files: Record<string, string>): Promise<string> {
 		const entries: Zippable = {};
 		for (const [name, content] of Object.entries(files)) entries[name] = strToU8(content);
@@ -737,7 +733,7 @@ describe("ExternalPlugins — importing a zip", () => {
 	});
 });
 
-describe("ExternalPlugins — windows", () => {
+describe("UserPlugins — windows", () => {
 	async function loadedWebPlugin() {
 		await writePlugin(
 			"hello",
@@ -766,11 +762,9 @@ describe("ExternalPlugins — windows", () => {
 			{
 				manifest: expect.objectContaining({ id: "acme.hello" }),
 				contracts: expect.stringMatching(
-					/^\/external-plugins\/acme\.hello\/[0-9a-f]{12}\/dist\/contracts\.js$/,
+					/^\/user-plugins\/acme\.hello\/[0-9a-f]{12}\/dist\/contracts\.js$/,
 				),
-				web: expect.stringMatching(
-					/^\/external-plugins\/acme\.hello\/[0-9a-f]{12}\/dist\/web\.js$/,
-				),
+				web: expect.stringMatching(/^\/user-plugins\/acme\.hello\/[0-9a-f]{12}\/dist\/web\.js$/),
 			},
 		]);
 	});
@@ -781,25 +775,23 @@ describe("ExternalPlugins — windows", () => {
 
 		expect(
 			new TextDecoder().decode(
-				plugins.file(`/external-plugins/acme.hello/${version}/dist/chunk.js`)?.body,
+				plugins.file(`/user-plugins/acme.hello/${version}/dist/chunk.js`)?.body,
 			),
 		).toBe("export const x = 1;");
-		expect(plugins.file(`/external-plugins/acme.hello/${version}/plugin.json`)).toBeDefined();
-		expect(plugins.file("/external-plugins/acme.hello/wrongversion/dist/chunk.js")).toBeUndefined();
-		expect(
-			plugins.file(`/external-plugins/acme.hello/${version}/../acme.other/x.js`),
-		).toBeUndefined();
-		expect(plugins.file(`/external-plugins/acme.hello/${version}/missing.js`)).toBeUndefined();
-		expect(plugins.file(`/external-plugins/acme.other/${version}/dist/web.js`)).toBeUndefined();
+		expect(plugins.file(`/user-plugins/acme.hello/${version}/plugin.json`)).toBeDefined();
+		expect(plugins.file("/user-plugins/acme.hello/wrongversion/dist/chunk.js")).toBeUndefined();
+		expect(plugins.file(`/user-plugins/acme.hello/${version}/../acme.other/x.js`)).toBeUndefined();
+		expect(plugins.file(`/user-plugins/acme.hello/${version}/missing.js`)).toBeUndefined();
+		expect(plugins.file(`/user-plugins/acme.other/${version}/dist/web.js`)).toBeUndefined();
 		expect(plugins.file("/assets/index.js")).toBeUndefined();
 	});
 
 	it("builds versioned path URLs from a plugin id and path so relative imports share the same cache key", () => {
-		expect(externalPluginUrl("acme.hello", "./dist/web.js", "abcdef0123456789")).toBe(
-			"/external-plugins/acme.hello/abcdef012345/dist/web.js",
+		expect(userPluginUrl("acme.hello", "./dist/web.js", "abcdef0123456789")).toBe(
+			"/user-plugins/acme.hello/abcdef012345/dist/web.js",
 		);
-		expect(externalPluginUrl("acme.hello", ".\\dist\\web.js", "abcdef0123456789")).toBe(
-			"/external-plugins/acme.hello/abcdef012345/dist/web.js",
+		expect(userPluginUrl("acme.hello", ".\\dist\\web.js", "abcdef0123456789")).toBe(
+			"/user-plugins/acme.hello/abcdef012345/dist/web.js",
 		);
 	});
 

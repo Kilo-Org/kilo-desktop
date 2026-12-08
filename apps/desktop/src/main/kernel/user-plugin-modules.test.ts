@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createPluginModuleHooks, sharedModuleSource } from "./external-plugin-modules.js";
+import { createPluginModuleHooks, sharedModuleSource } from "./user-plugin-modules.js";
 
 const REGISTRY = Symbol.for("kilo-desktop.plugin-shared-modules");
 
@@ -57,17 +57,15 @@ describe("createPluginModuleHooks", () => {
 	});
 
 	it("short-circuits host imports of a plugin's approved entry URLs without touching disk", () => {
-		expect(
-			hooks.resolve(`${root}main.js?v=abc`, "file:///app/external-plugins.js", fromApp),
-		).toEqual({
+		expect(hooks.resolve(`${root}main.js?v=abc`, "file:///app/user-plugins.js", fromApp)).toEqual({
 			url: `${root}main.js?v=abc`,
 			shortCircuit: true,
 		});
 		expect(() =>
-			hooks.resolve(`${root}unapproved.js`, "file:///app/external-plugins.js", fromApp),
+			hooks.resolve(`${root}unapproved.js`, "file:///app/user-plugins.js", fromApp),
 		).toThrow(/approved files/);
 		expect(() =>
-			hooks.resolve(`${root}../other/main.js`, "file:///app/external-plugins.js", fromApp),
+			hooks.resolve(`${root}../other/main.js`, "file:///app/user-plugins.js", fromApp),
 		).toThrow(/approved files/);
 	});
 

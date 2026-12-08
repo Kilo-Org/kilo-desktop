@@ -1,8 +1,8 @@
-import type { ExternalPluginRecord, PluginState } from "@kilo-desktop/kernel";
+import type { UserPluginRecord, PluginState } from "@kilo-desktop/kernel";
 
 export type PluginStatusKind = "active" | "pending" | "attention" | "idle" | "problem";
 
-export interface LocalPluginStatus {
+export interface UserPluginStatus {
 	readonly label: string;
 	readonly kind: PluginStatusKind;
 	/** Why it can't load or start, when it can't. */
@@ -38,22 +38,22 @@ export function mergeKernelFacts(
 }
 
 /**
- * A local plugin's status in the user's words. Before its code runs the
+ * A user plugin's status in the user's words. Before its code runs the
  * scanner decides (can it load? is it allowed?); once main loaded it, the
  * kernel's plugin state does, so a plugin that failed to start says so
  * instead of looking fine. Allowing or withdrawing applies from the next
  * launch, which the pending labels say.
  */
-export function localPluginStatus(
-	plugin: ExternalPluginRecord,
+export function userPluginStatus(
+	plugin: UserPluginRecord,
 	kernel: KernelPluginFacts,
-	/** Whether local plugins load at the next launch ("Allow plugins"). */
-	localPluginsEnabled: boolean,
-): LocalPluginStatus {
-	// What loads at the next launch: only enabled plugins, and only while local plugins are on.
-	const willLoad = localPluginsEnabled && plugin.approved;
+	/** Whether user plugins load at the next launch ("Allow plugins"). */
+	userPluginsEnabled: boolean,
+): UserPluginStatus {
+	// What loads at the next launch: only enabled plugins, and only while user plugins are on.
+	const willLoad = userPluginsEnabled && plugin.approved;
 	const reason = plugin.message ?? kernel.errors[0];
-	const withReason = (status: Omit<LocalPluginStatus, "message">): LocalPluginStatus =>
+	const withReason = (status: Omit<UserPluginStatus, "message">): UserPluginStatus =>
 		reason ? { ...status, message: reason } : status;
 
 	if (plugin.status === "invalid") return withReason({ label: "Can't load", kind: "problem" });

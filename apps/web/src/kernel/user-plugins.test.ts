@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { EXTERNAL_PLUGINS_CHANNEL } from "@kilo-desktop/kernel";
+import { USER_PLUGINS_CHANNEL } from "@kilo-desktop/kernel";
 
-import { externalPluginRegistrations } from "./external-plugins";
+import { userPluginRegistrations } from "./user-plugins";
 
 const entry = { register: () => {} };
 const definitions = { domainObjects: [] };
@@ -14,28 +14,28 @@ function modules(table: Record<string, unknown>) {
 	});
 }
 
-describe("externalPluginRegistrations", () => {
-	it("imports each local plugin's contracts and window entry from main's list", async () => {
+describe("userPluginRegistrations", () => {
+	it("imports each user plugin's contracts and window entry from main's list", async () => {
 		const request = vi.fn(async () => [
 			{ manifest: { id: "acme.both" }, contracts: "/c.js", web: "/w.js" },
 			{ manifest: { id: "acme.main-only" } },
 		]);
 
-		const registrations = await externalPluginRegistrations({
+		const registrations = await userPluginRegistrations({
 			request,
 			logger: { error: vi.fn() },
 			importModule: modules({ "/c.js": { definitions }, "/w.js": { default: entry } }),
 		});
 
-		expect(request).toHaveBeenCalledWith(EXTERNAL_PLUGINS_CHANNEL, null);
+		expect(request).toHaveBeenCalledWith(USER_PLUGINS_CHANNEL, null);
 		expect(registrations).toEqual([
-			{ manifest: { id: "acme.both" }, source: "external", definitions, entry },
-			{ manifest: { id: "acme.main-only" }, source: "external" },
+			{ manifest: { id: "acme.both" }, source: "user", definitions, entry },
+			{ manifest: { id: "acme.main-only" }, source: "user" },
 		]);
 	});
 
 	it("registers a plugin whose modules fail to load with an entry that fails, so the kernel reports it", async () => {
-		const registrations = await externalPluginRegistrations({
+		const registrations = await userPluginRegistrations({
 			request: async () => [
 				{ manifest: { id: "acme.missing" }, web: "/gone.js" },
 				{ manifest: { id: "acme.odd" }, web: "/odd.js" },
@@ -69,7 +69,7 @@ describe("externalPluginRegistrations", () => {
 	});
 
 	it("gives a plugin whose contracts export nothing empty definitions", async () => {
-		const [registration] = await externalPluginRegistrations({
+		const [registration] = await userPluginRegistrations({
 			request: async () => [{ manifest: { id: "acme.empty" }, contracts: "/empty.js" }],
 			logger: { error: vi.fn() },
 			importModule: modules({ "/empty.js": {} }),
@@ -77,13 +77,13 @@ describe("externalPluginRegistrations", () => {
 
 		expect(registration).toEqual({
 			manifest: { id: "acme.empty" },
-			source: "external",
+			source: "user",
 			definitions: {},
 		});
 	});
 
 	it("loads none when main can't list them", async () => {
-		const registrations = await externalPluginRegistrations({
+		const registrations = await userPluginRegistrations({
 			request: async () => {
 				throw new Error("no handler");
 			},

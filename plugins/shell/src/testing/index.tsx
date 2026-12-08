@@ -73,8 +73,8 @@ export interface ShellHostOptions {
 	readonly windows?: MainKernelHost["windows"];
 	/** Where the host keeps the plugins the user turned off. */
 	readonly plugins?: MainKernelHost["plugins"];
-	/** The user's local plugins, where the host loads them. */
-	readonly externalPlugins?: MainKernelHost["externalPlugins"];
+	/** The user's plugins, where the host loads them. */
+	readonly userPlugins?: MainKernelHost["userPlugins"];
 	readonly relaunch?: MainKernelHost["relaunch"];
 	/** Renders the window under React StrictMode, as the app does in development. */
 	readonly strictMode?: boolean;
@@ -156,7 +156,7 @@ export async function renderShell(
 			...(options.flags ? { flagOverrides: options.flags } : {}),
 			...(options.windows ? { windows: options.windows } : {}),
 			...(options.plugins ? { plugins: options.plugins } : {}),
-			...(options.externalPlugins ? { externalPlugins: options.externalPlugins } : {}),
+			...(options.userPlugins ? { userPlugins: options.userPlugins } : {}),
 			...(options.relaunch ? { relaunch: options.relaunch } : {}),
 		}),
 		main: [

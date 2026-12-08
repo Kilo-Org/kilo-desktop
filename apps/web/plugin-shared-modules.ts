@@ -4,14 +4,14 @@ import path from "node:path";
 import type { Plugin } from "vite";
 
 /**
- * Modules the renderer shares with local plugins' window code, so a plugin
+ * Modules the renderer shares with user plugins' window code, so a plugin
  * renders into the app's own React tree and kernel context instead of
  * bringing copies (two Reacts break hooks; two kernel/web copies break
  * `useDomainObject`). A plugin's bundle keeps these specifiers external, and
  * the page's import map points each one at a tiny module that re-exports the
  * app's instance.
  *
- * This list is public API for local plugins (see docs/plugins/local-plugins.md):
+ * This list is public API for user plugins (see docs/plugins/user-plugins.md):
  * adding is cheap, removing or renaming breaks plugins and needs a plugin API
  * major version (KERNEL_API_VERSION). `cjs` modules have no static export
  * list, so their names are read here, at build time.
@@ -95,7 +95,7 @@ function sharedModuleSource(
  *
  * Extra entries make the bundler split out every module the page shares with
  * one of them, by which entries share it: dozens of chunks the page then
- * loads at startup, local plugins or not. One group gathers the page's
+ * loads at startup, user plugins or not. One group gathers the page's
  * startup modules (`$initial`) that more than one entry uses into a single
  * chunk, so the page loads it and the shared entries re-export from it.
  */

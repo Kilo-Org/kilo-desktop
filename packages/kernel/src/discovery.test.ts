@@ -73,7 +73,7 @@ describe("discoverPlugins", () => {
 	});
 
 	it("reserves the kilo publisher for bundled plugins", () => {
-		const result = discoverPlugins([{ manifest: manifest("kilo.fake"), source: "external" }]);
+		const result = discoverPlugins([{ manifest: manifest("kilo.fake"), source: "user" }]);
 
 		expect(result.plugins).toEqual([]);
 		expect(result.issues).toEqual([

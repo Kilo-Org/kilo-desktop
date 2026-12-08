@@ -18,13 +18,13 @@ export function featureStorageDir(storageRoot: string, featureId: string): strin
 }
 
 /**
- * Where the user's local plugins (their code) live: `${userData}/local-plugins/`.
+ * Where the user's plugins (their code) live: `${userData}/user-plugins/`.
  * Deliberately not under `plugins/`, which holds every plugin's data by id — a
- * local plugin's folder there would also be its storage directory, so its own
+ * user plugin's folder there would also be its storage directory, so its own
  * writes would change the files its approval is pinned to.
  */
-export function localPluginsDir(storageRoot: string): string {
-	return path.join(storageRoot, "local-plugins");
+export function userPluginsDir(storageRoot: string): string {
+	return path.join(storageRoot, "user-plugins");
 }
 
 export function featureFsSandboxDir(storageRoot: string, featureId: string): string {

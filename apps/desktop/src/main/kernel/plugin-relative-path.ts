@@ -1,7 +1,7 @@
 import path from "node:path";
 
 /**
- * A path inside a local plugin's folder (from its manifest or its archive) as
+ * A path inside a user plugin's folder (from its manifest or its archive) as
  * a normalised `/`-separated relative path, or undefined when it would leave
  * the folder: `..`, absolute, or drive-prefixed (`C:\…`, which `path.resolve`
  * on Windows takes as another drive whatever the folder).

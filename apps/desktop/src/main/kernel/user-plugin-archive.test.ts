@@ -1,7 +1,7 @@
 import { strToU8, zipSync, type Zippable } from "fflate";
 import { describe, expect, it } from "vitest";
 
-import { readPluginArchive } from "./external-plugin-archive.js";
+import { readPluginArchive } from "./user-plugin-archive.js";
 
 const limits = { maxFiles: 10, maxBytes: 1024 };
 

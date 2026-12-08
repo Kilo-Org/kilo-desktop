@@ -85,11 +85,11 @@ function PluginRow({
 			name={id}
 			testId={`diagnostics-plugin-${id}`}
 			columns={[
-				plugin.source === "external" ? (
+				plugin.source === "user" ? (
 					<span className="flex items-center gap-1.5">
 						{plugin.displayName}
-						<Badge variant="outline" data-qa-id={`diagnostics-plugin-external-${id}`}>
-							local
+						<Badge variant="outline" data-qa-id={`diagnostics-plugin-user-${id}`}>
+							user
 						</Badge>
 					</span>
 				) : (

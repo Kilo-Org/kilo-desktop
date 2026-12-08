@@ -17,7 +17,7 @@ import {
 	KernelWindowClose,
 	KernelWindows,
 	type AppPhase,
-	type ExternalPluginsState,
+	type UserPluginsState,
 } from "../builtins";
 import { defineDomainObject } from "../domain-object";
 import type { DecisionAnswer } from "../extension-point";
@@ -27,7 +27,7 @@ import { createTestKernelPair } from "../testing";
 import {
 	createMainKernel,
 	DEFAULT_STOP_CAP_MS,
-	type ExternalPluginsHost,
+	type UserPluginsHost,
 	type MainKernelHost,
 } from "./main-kernel";
 
@@ -593,9 +593,9 @@ describe("main kernel — disabled plugins", () => {
 	});
 });
 
-describe("main kernel — local plugins", () => {
-	function externalHost(): ExternalPluginsHost & { emit(next: ExternalPluginsState): void } {
-		let state: ExternalPluginsState = {
+describe("main kernel — user plugins", () => {
+	function userPluginsHost(): UserPluginsHost & { emit(next: UserPluginsState): void } {
+		let state: UserPluginsState = {
 			enabled: false,
 			directory: "/plugins",
 			plugins: [],
@@ -620,78 +620,78 @@ describe("main kernel — local plugins", () => {
 		};
 	}
 
-	it("tells bundled plugins from external ones", async () => {
+	it("tells bundled plugins from user ones", async () => {
 		const kernel = boot([
 			testPlugin("acme.bundled"),
-			{ ...testPlugin("acme.local"), source: "external" },
+			{ ...testPlugin("acme.mine"), source: "user" },
 		]);
 		await kernel.start();
 
 		expect(kernel.kernelSdk.domainObjects.get(KernelPlugins)!.getState().plugins).toMatchObject({
 			"acme.bundled": { source: "bundled" },
-			"acme.local": { source: "external" },
+			"acme.mine": { source: "user" },
 		});
 	});
 
-	it("reports no local plugins where the host can't load them", async () => {
+	it("reports no user plugins where the host can't load them", async () => {
 		const kernel = boot([]);
 		await kernel.start();
 		const plugins = kernel.kernelSdk.domainObjects.get(KernelPlugins)!;
 
-		expect(plugins.getState().external).toBeNull();
-		await expect(plugins.methods.setExternalEnabled({ enabled: true })).rejects.toMatchObject({
+		expect(plugins.getState().userPlugins).toBeNull();
+		await expect(plugins.methods.setUserPluginsEnabled({ enabled: true })).rejects.toMatchObject({
 			code: "UNAVAILABLE",
 		});
 	});
 
-	it("relays local plugin changes to the host and follows its state", async () => {
-		const externalPlugins = externalHost();
-		const kernel = boot([], fakeHost({ externalPlugins }));
+	it("relays user plugin changes to the host and follows its state", async () => {
+		const userPlugins = userPluginsHost();
+		const kernel = boot([], fakeHost({ userPlugins }));
 		await kernel.start();
 		const plugins = kernel.kernelSdk.domainObjects.get(KernelPlugins)!;
 
-		await plugins.methods.setExternalEnabled({ enabled: true });
+		await plugins.methods.setUserPluginsEnabled({ enabled: true });
 		await expect(
-			plugins.methods.approveExternal({ pluginId: "acme.local", hash: "abc" }),
+			plugins.methods.approveUserPlugin({ pluginId: "acme.mine", hash: "abc" }),
 		).resolves.toEqual({ approved: true });
-		await plugins.methods.revokeExternal({ pluginId: "acme.local" });
-		await plugins.methods.refreshExternal(undefined);
-		await expect(plugins.methods.importExternal(undefined)).resolves.toEqual({
+		await plugins.methods.revokeUserPlugin({ pluginId: "acme.mine" });
+		await plugins.methods.refreshUserPlugins(undefined);
+		await expect(plugins.methods.importUserPlugin(undefined)).resolves.toEqual({
 			imported: true,
 			pluginId: "acme.zipped",
 		});
-		externalPlugins.emit({
+		userPlugins.emit({
 			enabled: true,
 			directory: "/plugins",
 			plugins: [],
 			restartNeeded: true,
 		});
 
-		expect(externalPlugins.setEnabled).toHaveBeenCalledWith(true);
-		expect(externalPlugins.approve).toHaveBeenCalledWith("acme.local", "abc");
-		expect(externalPlugins.revoke).toHaveBeenCalledWith("acme.local");
-		expect(externalPlugins.refresh).toHaveBeenCalled();
-		expect(plugins.getState().external).toMatchObject({ enabled: true, restartNeeded: true });
+		expect(userPlugins.setEnabled).toHaveBeenCalledWith(true);
+		expect(userPlugins.approve).toHaveBeenCalledWith("acme.mine", "abc");
+		expect(userPlugins.revoke).toHaveBeenCalledWith("acme.mine");
+		expect(userPlugins.refresh).toHaveBeenCalled();
+		expect(plugins.getState().userPlugins).toMatchObject({ enabled: true, restartNeeded: true });
 	});
 
-	it("needs the plugins permission to change local plugins", async () => {
-		const externalPlugins = externalHost();
-		const kernel = boot([testPlugin("acme.nosy")], fakeHost({ externalPlugins }));
+	it("needs the plugins permission to change user plugins", async () => {
+		const userPlugins = userPluginsHost();
+		const kernel = boot([testPlugin("acme.nosy")], fakeHost({ userPlugins }));
 		await kernel.start();
 
 		await expect(
 			kernel
 				.sdkFor("acme.nosy")
 				.domainObjects.get(KernelPlugins)!
-				.methods.approveExternal({ pluginId: "acme.evil", hash: "abc" }),
+				.methods.approveUserPlugin({ pluginId: "acme.evil", hash: "abc" }),
 		).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
-		expect(externalPlugins.approve).not.toHaveBeenCalled();
+		expect(userPlugins.approve).not.toHaveBeenCalled();
 	});
 
-	it("delivers ready flags to externalPlugins via kernel/plugins only after start, and never in safe mode", async () => {
+	it("delivers ready flags to userPlugins via kernel/plugins only after start, and never in safe mode", async () => {
 		const onFlags = vi.fn();
-		const externalPlugins = { ...externalHost(), onFlags };
-		const kernel = boot([], fakeHost({ externalPlugins }));
+		const userPlugins = { ...userPluginsHost(), onFlags };
+		const kernel = boot([], fakeHost({ userPlugins }));
 
 		expect(onFlags).not.toHaveBeenCalled();
 		await kernel.start();
@@ -709,7 +709,7 @@ describe("main kernel — local plugins", () => {
 		const safeOnFlags = vi.fn();
 		const safeKernel = boot(
 			[],
-			fakeHost({ safeMode: true, externalPlugins: { ...externalHost(), onFlags: safeOnFlags } }),
+			fakeHost({ safeMode: true, userPlugins: { ...userPluginsHost(), onFlags: safeOnFlags } }),
 		);
 		await safeKernel.start();
 		expect(safeOnFlags).not.toHaveBeenCalled();

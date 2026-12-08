@@ -134,12 +134,12 @@ describe("ElectronProtocol", () => {
 			rendererRoot: "/unused",
 			developmentOrigin: "http://localhost:5173",
 			appHostFiles: {
-				prefix: "/external-plugins/",
+				prefix: "/user-plugins/",
 				file: (pathname) => {
-					if (pathname === "/external-plugins/acme.hello/web.js") {
+					if (pathname === "/user-plugins/acme.hello/web.js") {
 						return { body: new TextEncoder().encode("export default {};"), filePath: "web.js" };
 					}
-					if (pathname === "/external-plugins/acme.hello/web.mjs") {
+					if (pathname === "/user-plugins/acme.hello/web.mjs") {
 						return { body: new TextEncoder().encode("export default {};"), filePath: "web.mjs" };
 					}
 					return undefined;
@@ -151,13 +151,13 @@ describe("ElectronProtocol", () => {
 		) => Promise<Response>;
 
 		const served = await protocolHandler(
-			new Request("kilo-desktop-dev://app/external-plugins/acme.hello/web.js?v=abc"),
+			new Request("kilo-desktop-dev://app/user-plugins/acme.hello/web.js?v=abc"),
 		);
 		const servedMjs = await protocolHandler(
-			new Request("kilo-desktop-dev://app/external-plugins/acme.hello/web.mjs?v=abc"),
+			new Request("kilo-desktop-dev://app/user-plugins/acme.hello/web.mjs?v=abc"),
 		);
 		const missing = await protocolHandler(
-			new Request("kilo-desktop-dev://app/external-plugins/acme.hello/other.js"),
+			new Request("kilo-desktop-dev://app/user-plugins/acme.hello/other.js"),
 		);
 
 		expect(await served.text()).toBe("export default {};");

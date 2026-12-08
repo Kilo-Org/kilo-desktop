@@ -35,14 +35,14 @@ export interface PluginDefinitions {
 }
 
 /**
- * The request a window makes to main before its kernel starts: the local
+ * The request a window makes to main before its kernel starts: the user
  * plugins main loaded this launch, which the window loads too so both
  * kernels run the same set.
  */
-export const EXTERNAL_PLUGINS_CHANNEL = "kernel:external-plugins";
+export const USER_PLUGINS_CHANNEL = "kernel:user-plugins";
 
-/** One local plugin as a window loads it: same-origin URLs of its modules. */
-export interface WindowExternalPlugin {
+/** One user plugin as a window loads it: same-origin URLs of its modules. */
+export interface WindowUserPlugin {
 	readonly manifest: unknown;
 	/** Module exporting its `definitions`. */
 	readonly contracts?: string;
@@ -55,5 +55,5 @@ export interface PluginRegistration {
 	readonly definitions?: PluginDefinitions;
 	/** This process's entry; absent when the plugin has nothing to run here. */
 	readonly entry?: PluginEntry;
-	readonly source?: "bundled" | "external";
+	readonly source?: "bundled" | "user";
 }

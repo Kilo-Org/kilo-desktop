@@ -5,7 +5,7 @@ import { KernelError } from "@kilo-desktop/kernel";
 import { pluginRelativePath } from "./plugin-relative-path.js";
 
 /**
- * Reads a local plugin shared as a zip: the plugin's folder zipped either
+ * Reads a user plugin shared as a zip: the plugin's folder zipped either
  * from inside (plugin.json at the top) or as the folder itself (one top-level
  * folder holding plugin.json, as Finder's Compress makes it).
  *

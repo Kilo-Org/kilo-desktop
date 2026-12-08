@@ -275,7 +275,6 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 		await utsAuthPage.verifySignedOutSummary();
 
 		await signInThroughAccount(utsAuth, utsAuthPage);
-		await utsAuthPage.openNotebooksSection();
-		await utsAuthPage.verifyNotebooksUnlocked();
+		await utsAuthPage.openNotebooksUnlocked();
 	});
 });

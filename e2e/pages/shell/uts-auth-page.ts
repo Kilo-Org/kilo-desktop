@@ -644,7 +644,8 @@ export class UtsAuthPage {
 		});
 	}
 
-	async verifyNotebooksUnlocked(): Promise<void> {
+	async openNotebooksUnlocked(): Promise<void> {
+		await click(getLocatorByTestId("settings-section-notebooks"));
 		await expectElementToBeVisible(this.notebookSettings(), {
 			message: "Signing in should unlock the Notebooks settings",
 			timeout: utsAuthTimeouts.accountSettledMs,

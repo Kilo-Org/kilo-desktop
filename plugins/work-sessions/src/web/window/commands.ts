@@ -25,6 +25,7 @@ import {
 	type CloseScope,
 } from "../shared/pane-actions";
 import { paneFilePath } from "../shared/pane-path";
+import { paneTitle } from "../shared/pane-title";
 import { copyPath, revealPath } from "../shared/path-actions";
 import { notify, reportFailure } from "../shared/report-failure";
 import { sessionLayout } from "../shared/session-layout";
@@ -206,7 +207,12 @@ export function implementPaneCommands(sdk: PluginSdk): void {
 		void (
 			window
 				? windows.methods.focus({ windowId: window.windowId })
-				: popOut(windows, session.workSessionId, pane)
+				: popOut(
+						windows,
+						session.workSessionId,
+						pane,
+						paneTitle(pane, implementationOf(sdk, pane.kind)),
+					)
 		).catch(reportFailure("Could not move the tab into a new window", "Nothing changed."));
 	});
 	command("next-pane", () => show((order, active) => adjacentId(order, active ?? undefined, 1)));

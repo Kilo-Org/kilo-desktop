@@ -51,11 +51,12 @@ const CREDENTIALS_UNAVAILABLE = "Anaconda sign-in is unavailable.";
  *
  * Invariants: the session is derived from the stored key via `whoami` and
  * cached until `refresh()`/`login()`/`logout()`; concurrent refreshes share
- * one resolve, and concurrent sign-ins share one OAuth flow (there is only one
- * registered loopback port, so a second flow could never bind); a repeated
- * sign-in reopens the pending authorization page, and a cancel ends the flow
- * quietly. The loopback server is always closed when a sign-in ends, however
- * it ends. Listeners fire when the session OR the underlying key changes,
+ * one resolve, and concurrent sign-ins share one OAuth flow (one pending
+ * browser flow per process — a second callback server would strand the first
+ * browser tab); a repeated sign-in reopens the pending authorization page, and
+ * a cancel ends the flow quietly. The loopback server is always closed when a
+ * sign-in ends, however it ends. Listeners fire when the session OR the
+ * underlying key changes,
  * so key-derived consumers can refetch on a silent rotation. Every public
  * method resolves to a session — failures become `error`/`anonymous`, never a
  * rejection — and the key itself never leaves the main process.

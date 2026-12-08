@@ -1,5 +1,16 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
+import {
+	cp,
+	mkdir,
+	mkdtemp,
+	readFile,
+	readdir,
+	rename,
+	rm,
+	stat,
+	utimes,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -91,6 +102,121 @@ async function waitForStatus(manager: ModelDownloadManager, status: ModelDownloa
 		},
 		{ timeout: 10_000 },
 	);
+}
+
+const partIdentity = { modelId: "catalog-model", quantizationId: "catalog-model-q4" };
+
+/** A 40-byte GGUF fixture; with 10-byte parts it downloads as four ranges. */
+function partedBytes() {
+	return Buffer.from("GGUF-0123-abcdefghi-ABCDEFGHI-9876543210");
+}
+
+const tenByteParts = { minPartBytes: 10, maxPartBytes: 10 };
+
+interface RangeRequest {
+	readonly index: number;
+	readonly url: string;
+	readonly range: string | null;
+	readonly start: number;
+	readonly end: number;
+}
+
+interface RangeServerOptions {
+	/** Bodies wait for this before sending, so a test can observe requests in flight. */
+	readonly gate?: Promise<void>;
+	/** Answers a request itself; returning undefined serves the requested range. */
+	readonly respond?: (
+		request: RangeRequest,
+	) => Response | undefined | Promise<Response | undefined>;
+}
+
+/** A fake `fetch` that serves byte ranges of `bytes` and records what was asked of it. */
+function rangeServer(bytes: Buffer, options: RangeServerOptions = {}) {
+	const requests: RangeRequest[] = [];
+	const state = { inFlight: 0, maxInFlight: 0 };
+	const serveRange = (start: number, end: number): Response => {
+		state.inFlight += 1;
+		state.maxInFlight = Math.max(state.maxInFlight, state.inFlight);
+		let open = true;
+		const finish = () => {
+			if (open) state.inFlight -= 1;
+			open = false;
+		};
+		return new Response(
+			new ReadableStream<Uint8Array>({
+				async start(controller) {
+					await options.gate;
+					if (!open) return;
+					controller.enqueue(bytes.subarray(start, end));
+					controller.close();
+					finish();
+				},
+				cancel: finish,
+			}),
+			{
+				status: 206,
+				headers: { "content-range": `bytes ${start}-${end - 1}/${bytes.byteLength}` },
+			},
+		);
+	};
+	const fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+		const range = new Headers(init?.headers).get("range");
+		const match = range ? /^bytes=(\d+)-(\d*)$/.exec(range) : null;
+		const start = match ? Number(match[1]) : 0;
+		const end = match?.[2] ? Number(match[2]) + 1 : bytes.byteLength;
+		const request = { index: requests.length, url: String(url), range, start, end };
+		requests.push(request);
+		return (await options.respond?.(request)) ?? serveRange(start, end);
+	});
+	return { fetch, requests, state };
+}
+
+/** A ranged response that sends only the first `count` bytes of its range, then stays open or ends early. */
+function shortRange(
+	bytes: Buffer,
+	request: RangeRequest,
+	count: number,
+	then: "hang" | "end",
+): Response {
+	return new Response(
+		new ReadableStream<Uint8Array>({
+			start(controller) {
+				if (count > 0) controller.enqueue(bytes.subarray(request.start, request.start + count));
+				if (then === "end") controller.close();
+			},
+		}),
+		{
+			status: 206,
+			headers: {
+				"content-range": `bytes ${request.start}-${request.end - 1}/${bytes.byteLength}`,
+			},
+		},
+	);
+}
+
+function otherArtifact(bytes: Buffer): CatalogDownloadArtifact {
+	return artifact(
+		{ modelId: "other-model", quantizationId: "other-model-q4", modelName: "Other Model" },
+		bytes,
+	);
+}
+
+const otherIdentity = { modelId: "other-model", quantizationId: "other-model-q4" };
+
+function sortedRanges(requests: readonly RangeRequest[]): Array<string | null> {
+	return requests.map((request) => request.range).toSorted();
+}
+
+function deferred(): { readonly promise: Promise<void>; readonly resolve: () => void } {
+	let resolve: () => void = () => undefined;
+	const promise = new Promise<void>((done) => {
+		resolve = done;
+	});
+	return { promise, resolve };
+}
+
+function placedPath(modelsDir: string, entry: CatalogDownloadArtifact): string {
+	return path.join(modelsDir, `Catalog-Model_Q4_K_M_${artifactIdentitySuffix(entry)}.gguf`);
 }
 
 afterEach(async () => {
@@ -462,6 +588,7 @@ describe("ModelDownloadManager", () => {
 				quantizationId: "other-model-q4",
 				totalBytes: 100,
 				sha256: "abc",
+				parts: [{ start: 0, end: 100, completed: 7 }],
 			}),
 		);
 		const destinationName = `Catalog-Model_Q4_K_M_${artifactIdentitySuffix(artifact())}.gguf`;
@@ -1447,6 +1574,7 @@ describe("ModelDownloadManager", () => {
 				quantizationId: "catalog-model-q4",
 				totalBytes: 100,
 				sha256: "abc",
+				parts: [{ start: 0, end: 100, completed: 5 }],
 			});
 
 			const orphanPart = path.join(modelsDir, "orphan.gguf.part");
@@ -1473,6 +1601,566 @@ describe("ModelDownloadManager", () => {
 				"fresh.gguf.part",
 				"fresh.gguf.part.json",
 			]);
+		});
+	});
+	describe("parallel ranged parts", () => {
+		it("downloads a file larger than one part as byte ranges and assembles it", async () => {
+			const bytes = partedBytes();
+			const server = rangeServer(bytes);
+			const { manager, modelsDir, addModel } = await setup(
+				{ fetch: server.fetch, ...tenByteParts },
+				[artifact({}, bytes)],
+			);
+
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "completed");
+
+			expect(server.requests.map((request) => request.range).toSorted()).toEqual([
+				"bytes=0-9",
+				"bytes=10-19",
+				"bytes=20-29",
+				"bytes=30-",
+			]);
+			expect(await readFile(placedPath(modelsDir, artifact({}, bytes)))).toEqual(bytes);
+			expect(await readdir(modelsDir)).toHaveLength(1);
+			expect(addModel).toHaveBeenCalledOnce();
+		});
+
+		it("fetches parts concurrently without exceeding the per-host connection cap", async () => {
+			const bytes = partedBytes();
+			const gate = deferred();
+			const server = rangeServer(bytes, { gate: gate.promise });
+			const { manager, modelsDir } = await setup(
+				{ fetch: server.fetch, ...tenByteParts, maxConnectionsPerHost: 3 },
+				[artifact({}, bytes)],
+			);
+
+			await manager.start(partIdentity);
+			await vi.waitFor(() => expect(server.state.inFlight).toBe(3));
+			expect(server.requests).toHaveLength(3);
+			gate.resolve();
+			await waitForStatus(manager, "completed");
+
+			expect(server.state.maxInFlight).toBe(3);
+			expect(server.requests).toHaveLength(4);
+			expect(await readFile(placedPath(modelsDir, artifact({}, bytes)))).toEqual(bytes);
+		});
+		it("shares the connection cap between downloads from the same host", async () => {
+			const bytes = partedBytes();
+			const gate = deferred();
+			const server = rangeServer(bytes, { gate: gate.promise });
+			const { manager } = await setup(
+				{ fetch: server.fetch, ...tenByteParts, maxConnectionsPerHost: 2 },
+				[artifact({}, bytes), otherArtifact(bytes)],
+			);
+
+			await manager.start(partIdentity);
+			await manager.start(otherIdentity);
+			await vi.waitFor(() => expect(server.state.inFlight).toBe(2));
+			expect(server.requests).toHaveLength(2);
+			gate.resolve();
+			await vi.waitFor(() =>
+				expect(manager.list().map((download) => download.status)).toEqual([
+					"completed",
+					"completed",
+				]),
+			);
+
+			expect(server.state.maxInFlight).toBe(2);
+		});
+
+		it("gives each download host its own connection cap", async () => {
+			const bytes = partedBytes();
+			const gate = deferred();
+			const server = rangeServer(bytes, { gate: gate.promise });
+			const { manager } = await setup(
+				{
+					fetch: server.fetch,
+					...tenByteParts,
+					maxConnectionsPerHost: 2,
+					resolveDownloadUrl: async (entry) => `https://${entry.modelId}.example.test/model.gguf`,
+				},
+				[artifact({}, bytes), otherArtifact(bytes)],
+			);
+
+			await manager.start(partIdentity);
+			await manager.start(otherIdentity);
+			await vi.waitFor(() => expect(server.state.inFlight).toBe(4));
+			gate.resolve();
+			await vi.waitFor(() =>
+				expect(manager.list().map((download) => download.status)).toEqual([
+					"completed",
+					"completed",
+				]),
+			);
+
+			expect(server.state.maxInFlight).toBe(4);
+		});
+
+		it("does not time out parts that are waiting for a connection", async () => {
+			const bytes = partedBytes();
+			const retryDelay = vi.fn(async () => undefined);
+			const server = rangeServer(bytes, {
+				respond: (request) =>
+					new Response(
+						new ReadableStream<Uint8Array>({
+							start(controller) {
+								// A slow body: longer than the connect timeout the queued parts would hit.
+								setTimeout(() => {
+									controller.enqueue(bytes.subarray(request.start, request.end));
+									controller.close();
+								}, 60);
+							},
+						}),
+						{
+							status: 206,
+							headers: {
+								"content-range": `bytes ${request.start}-${request.end - 1}/${bytes.byteLength}`,
+							},
+						},
+					),
+			});
+			const { manager, modelsDir } = await setup(
+				{
+					fetch: server.fetch,
+					retryDelay,
+					...tenByteParts,
+					maxConnectionsPerHost: 1,
+					connectTimeoutMs: 20,
+				},
+				[artifact({}, bytes)],
+			);
+
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "completed");
+
+			expect(retryDelay).not.toHaveBeenCalled();
+			expect(server.requests).toHaveLength(4);
+			expect(await readFile(placedPath(modelsDir, artifact({}, bytes)))).toEqual(bytes);
+		});
+
+		it("retries only the part that failed, from where that part stopped", async () => {
+			const bytes = partedBytes();
+			const retryDelay = vi.fn(async () => undefined);
+			const seen = new Set<number>();
+			const server = rangeServer(bytes, {
+				respond: (request) => {
+					if (seen.has(request.start)) return undefined;
+					seen.add(request.start);
+					if (request.start === 10) return new Response(null, { status: 503 });
+					if (request.start === 20) return shortRange(bytes, request, 4, "end");
+					return undefined;
+				},
+			});
+			const { manager, modelsDir } = await setup(
+				{ fetch: server.fetch, retryDelay, ...tenByteParts },
+				[artifact({}, bytes)],
+			);
+
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "completed");
+
+			expect(sortedRanges(server.requests)).toEqual([
+				"bytes=0-9",
+				"bytes=10-19",
+				"bytes=10-19",
+				"bytes=20-29",
+				"bytes=24-29",
+				"bytes=30-",
+			]);
+			expect(await readFile(placedPath(modelsDir, artifact({}, bytes)))).toEqual(bytes);
+		});
+
+		it("stops the other parts when one fails for good, and a retry fetches only what is missing", async () => {
+			const bytes = partedBytes();
+			let failing = true;
+			const server = rangeServer(bytes, {
+				respond: async (request) => {
+					if (!failing || request.start === 0) return undefined;
+					if (request.start === 10) return shortRange(bytes, request, 5, "hang");
+					if (request.start === 30) return shortRange(bytes, request, 0, "hang");
+					await vi.waitFor(() => expect(manager.list()[0]?.transferredBytes).toBe(15));
+					return new Response(null, { status: 404 });
+				},
+			});
+			const { manager, modelsDir, events } = await setup({ fetch: server.fetch, ...tenByteParts }, [
+				artifact({}, bytes),
+			]);
+
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "failed");
+
+			expect(events.at(-1)).toMatchObject({
+				status: "failed",
+				error: "This model file is not available right now.",
+			});
+			const firstRun = server.requests.length;
+
+			failing = false;
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "completed");
+
+			expect(sortedRanges(server.requests.slice(firstRun))).toEqual([
+				"bytes=15-19",
+				"bytes=20-29",
+				"bytes=30-",
+			]);
+			expect(await readFile(placedPath(modelsDir, artifact({}, bytes)))).toEqual(bytes);
+		});
+
+		it("resumes after shutdown with the part boundaries it started with", async () => {
+			const bytes = partedBytes();
+			const interrupted = rangeServer(bytes, {
+				respond: (request) => {
+					if (request.start === 0) return undefined;
+					return shortRange(bytes, request, request.start === 10 ? 5 : 0, "hang");
+				},
+			});
+			const first = await setup({ fetch: interrupted.fetch, ...tenByteParts }, [
+				artifact({}, bytes),
+			]);
+			await first.manager.start(partIdentity);
+			await vi.waitFor(() => expect(first.manager.list()[0]?.transferredBytes).toBe(15));
+			await first.manager.dispose();
+
+			const server = rangeServer(bytes);
+			const restarted = await setup(
+				{
+					modelsDir: first.modelsDir,
+					fetch: server.fetch,
+					minPartBytes: 20,
+					maxPartBytes: 20,
+				},
+				[artifact({}, bytes)],
+			);
+			await restarted.manager.start(partIdentity);
+			await waitForStatus(restarted.manager, "completed");
+
+			expect(sortedRanges(server.requests)).toEqual(["bytes=15-19", "bytes=20-29", "bytes=30-"]);
+			expect(await readFile(placedPath(first.modelsDir, artifact({}, bytes)))).toEqual(bytes);
+		});
+
+		it("keeps progress made before the app stopped without shutting down", async () => {
+			const bytes = partedBytes();
+			const interrupted = rangeServer(bytes, {
+				respond: (request) => {
+					if (request.start === 0) return undefined;
+					return shortRange(bytes, request, request.start === 10 ? 5 : 0, "hang");
+				},
+			});
+			const first = await setup(
+				{ fetch: interrupted.fetch, ...tenByteParts, sidecarSaveIntervalMs: 0 },
+				[artifact({}, bytes)],
+			);
+			await first.manager.start(partIdentity);
+			// What a crash leaves behind is the models folder as it is on disk right
+			// now, so the saved progress has to be read there rather than from the manager.
+			const sidecarPath = `${placedPath(first.modelsDir, artifact({}, bytes))}.part.json`;
+			await vi.waitFor(async () => {
+				const saved = JSON.parse(await readFile(sidecarPath, "utf8")) as {
+					parts: Array<{ completed: number }>;
+				};
+				expect(saved.parts.map((part) => part.completed)).toEqual([10, 5, 0, 0]);
+			});
+			const crashedModelsDir = path.join(first.root, "after-crash");
+			await cp(first.modelsDir, crashedModelsDir, { recursive: true });
+
+			const server = rangeServer(bytes);
+			const restarted = await setup(
+				{ modelsDir: crashedModelsDir, fetch: server.fetch, ...tenByteParts },
+				[artifact({}, bytes)],
+			);
+			await restarted.manager.start(partIdentity);
+			await waitForStatus(restarted.manager, "completed");
+			await first.manager.dispose();
+
+			expect(sortedRanges(server.requests)).toEqual(["bytes=15-19", "bytes=20-29", "bytes=30-"]);
+			expect(await readFile(placedPath(crashedModelsDir, artifact({}, bytes)))).toEqual(bytes);
+		});
+
+		it.each([
+			{
+				name: "a sidecar written before downloads had parts",
+				partial: Buffer.from("GGUF-"),
+				parts: undefined,
+			},
+			{
+				name: "a sidecar whose parts leave a gap",
+				partial: Buffer.alloc(40),
+				parts: [
+					{ start: 0, end: 10, completed: 10 },
+					{ start: 20, end: 40, completed: 0 },
+				],
+			},
+			{
+				name: "a partial file of the wrong size",
+				partial: Buffer.from("GGUF-01"),
+				parts: [{ start: 0, end: 40, completed: 40 }],
+			},
+		])("starts over when it finds $name", async ({ partial, parts }) => {
+			const bytes = partedBytes();
+			const entry = artifact({}, bytes);
+			const root = await mkdtemp(path.join(tmpdir(), "model-download-manager-stale-"));
+			roots.push(root);
+			const modelsDir = path.join(root, "models");
+			await mkdir(modelsDir, { recursive: true });
+			const partialPath = `${placedPath(modelsDir, entry)}.part`;
+			await writeFile(partialPath, partial);
+			await writeFile(
+				`${partialPath}.json`,
+				JSON.stringify({
+					modelId: entry.modelId,
+					quantizationId: entry.quantizationId,
+					totalBytes: entry.sizeBytes,
+					sha256: entry.sha256,
+					...(parts ? { parts } : {}),
+				}),
+			);
+			const server = rangeServer(bytes);
+			const { manager } = await setup({ modelsDir, fetch: server.fetch, ...tenByteParts }, [entry]);
+
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "completed");
+
+			expect(sortedRanges(server.requests)).toEqual([
+				"bytes=0-9",
+				"bytes=10-19",
+				"bytes=20-29",
+				"bytes=30-",
+			]);
+			expect(await readFile(placedPath(modelsDir, entry))).toEqual(bytes);
+		});
+
+		it("downloads in one request when the server ignores Range", async () => {
+			const bytes = partedBytes();
+			const server = rangeServer(bytes, {
+				respond: () =>
+					new Response(bytes, {
+						status: 200,
+						headers: { "content-length": String(bytes.byteLength) },
+					}),
+			});
+			const { manager, modelsDir } = await setup({ fetch: server.fetch, ...tenByteParts }, [
+				artifact({}, bytes),
+			]);
+
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "completed");
+
+			expect(server.requests.map((request) => request.range)).toEqual(["bytes=0-9"]);
+			expect(await readFile(placedPath(modelsDir, artifact({}, bytes)))).toEqual(bytes);
+		});
+
+		it("hands the whole file to one part when the server stops honoring Range midway", async () => {
+			const bytes = partedBytes();
+			const server = rangeServer(bytes, {
+				respond: (request) => {
+					if (request.start === 0) return undefined;
+					if (request.start === 10) {
+						return new Response(bytes, {
+							status: 200,
+							headers: { "content-length": String(bytes.byteLength) },
+						});
+					}
+					return shortRange(bytes, request, 3, "hang");
+				},
+			});
+			const { manager, modelsDir } = await setup({ fetch: server.fetch, ...tenByteParts }, [
+				artifact({}, bytes),
+			]);
+
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "completed");
+
+			expect(server.requests).toHaveLength(4);
+			expect(await readFile(placedPath(modelsDir, artifact({}, bytes)))).toEqual(bytes);
+		});
+
+		it("accepts a part answered with HTTP 200 carrying just the requested bytes", async () => {
+			const bytes = partedBytes();
+			const server = rangeServer(bytes, {
+				respond: (request) =>
+					request.start === 10
+						? new Response(bytes.subarray(10, 20), {
+								status: 200,
+								headers: { "content-length": "10" },
+							})
+						: undefined,
+			});
+			const { manager, modelsDir } = await setup({ fetch: server.fetch, ...tenByteParts }, [
+				artifact({}, bytes),
+			]);
+
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "completed");
+
+			expect(server.requests).toHaveLength(4);
+			expect(await readFile(placedPath(modelsDir, artifact({}, bytes)))).toEqual(bytes);
+		});
+
+		it("renews an expired download URL once for all the parts it was refused on", async () => {
+			const bytes = partedBytes();
+			let urlVersion = 0;
+			const resolveDownloadUrl = vi.fn(
+				async () => `https://download.example.test/v${++urlVersion}`,
+			);
+			const server = rangeServer(bytes, {
+				respond: async (request) => {
+					if (request.start === 0 || !request.url.endsWith("/v1")) return undefined;
+					if (request.start === 30) {
+						// This refusal arrives after the others already had the URL renewed.
+						await vi.waitFor(() => expect(resolveDownloadUrl).toHaveBeenCalledTimes(2));
+					}
+					return new Response(null, { status: 403 });
+				},
+			});
+			const { manager, modelsDir } = await setup(
+				{ fetch: server.fetch, resolveDownloadUrl, ...tenByteParts },
+				[artifact({}, bytes)],
+			);
+
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "completed");
+
+			expect(resolveDownloadUrl).toHaveBeenCalledTimes(2);
+			expect(await readFile(placedPath(modelsDir, artifact({}, bytes)))).toEqual(bytes);
+		});
+
+		it("keeps renewing the download URL as long as the download progresses in between", async () => {
+			const bytes = partedBytes();
+			let urlVersion = 0;
+			const resolveDownloadUrl = vi.fn(
+				async () => `https://download.example.test/v${++urlVersion}`,
+			);
+			const refused = new Set<number>();
+			const server = rangeServer(bytes, {
+				respond: (request) => {
+					if (refused.has(request.start)) return undefined;
+					refused.add(request.start);
+					return new Response(null, { status: 401 });
+				},
+			});
+			const { manager, modelsDir } = await setup(
+				{ fetch: server.fetch, resolveDownloadUrl, ...tenByteParts, maxConnectionsPerHost: 1 },
+				[artifact({}, bytes)],
+			);
+
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "completed");
+
+			expect(resolveDownloadUrl).toHaveBeenCalledTimes(5);
+			expect(await readFile(placedPath(modelsDir, artifact({}, bytes)))).toEqual(bytes);
+		});
+
+		it("re-downloads only the part the server refused with 416", async () => {
+			const bytes = partedBytes();
+			const retryDelay = vi.fn(async () => undefined);
+			const server = rangeServer(bytes, {
+				respond: (request) => {
+					if (request.range === "bytes=15-19") return new Response(null, { status: 416 });
+					const firstTry = !server.requests.some(
+						(earlier) => earlier.index < request.index && earlier.start === 10,
+					);
+					if (request.start === 10 && firstTry) return shortRange(bytes, request, 5, "end");
+					return undefined;
+				},
+			});
+			const { manager, modelsDir } = await setup(
+				{ fetch: server.fetch, retryDelay, ...tenByteParts },
+				[artifact({}, bytes)],
+			);
+
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "completed");
+
+			expect(sortedRanges(server.requests)).toEqual([
+				"bytes=0-9",
+				"bytes=10-19",
+				"bytes=10-19",
+				"bytes=15-19",
+				"bytes=20-29",
+				"bytes=30-",
+			]);
+			expect(await readFile(placedPath(modelsDir, artifact({}, bytes)))).toEqual(bytes);
+		});
+
+		it("removes the partial download when cancelled mid-transfer", async () => {
+			const bytes = partedBytes();
+			const server = rangeServer(bytes, {
+				respond: (request) =>
+					request.start === 0 ? undefined : shortRange(bytes, request, 0, "hang"),
+			});
+			const { manager, modelsDir } = await setup({ fetch: server.fetch, ...tenByteParts }, [
+				artifact({}, bytes),
+			]);
+
+			await manager.start(partIdentity);
+			await vi.waitFor(() => expect(manager.list()[0]?.transferredBytes).toBe(10));
+			manager.cancel(partIdentity);
+			await waitForStatus(manager, "cancelled");
+
+			expect(await readdir(modelsDir)).toEqual([]);
+		});
+
+		it("leaves nothing behind when a download fails before receiving any bytes", async () => {
+			const bytes = partedBytes();
+			const server = rangeServer(bytes, {
+				respond: () => new Response(null, { status: 404 }),
+			});
+			const { manager, modelsDir } = await setup({ fetch: server.fetch, ...tenByteParts }, [
+				artifact({}, bytes),
+			]);
+
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "failed");
+
+			expect(await readdir(modelsDir)).toEqual([]);
+		});
+
+		it("marks a new partial sparse before sizing it, and carries on when that fails", async () => {
+			const bytes = partedBytes();
+			const sizesWhenMarked: number[] = [];
+			const markSparse = vi.fn(async (filePath: string) => {
+				sizesWhenMarked.push((await stat(filePath)).size);
+				throw new Error("fsutil is unavailable");
+			});
+			const server = rangeServer(bytes);
+			const { manager, modelsDir } = await setup(
+				{ fetch: server.fetch, markSparse, ...tenByteParts },
+				[artifact({}, bytes)],
+			);
+
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "completed");
+
+			expect(sizesWhenMarked).toEqual([0]);
+			expect(await readFile(placedPath(modelsDir, artifact({}, bytes)))).toEqual(bytes);
+		});
+
+		it("never reports progress going backwards while parts arrive out of order", async () => {
+			const bytes = partedBytes();
+			const server = rangeServer(bytes);
+			const { manager, events } = await setup({ fetch: server.fetch, ...tenByteParts }, [
+				artifact({}, bytes),
+			]);
+
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "completed");
+
+			const percentages = events
+				.filter((event) => event.status === "downloading")
+				.map((event) => event.percentage);
+			expect(percentages).toEqual(percentages.toSorted((a, b) => a - b));
+			expect(percentages.at(-1)).toBe(99);
+		});
+
+		it("removes a sidecar left half-written by a crash", async () => {
+			const { manager, modelsDir } = await setup();
+			await writeFile(path.join(modelsDir, "crashed.gguf.part.json.tmp"), "{");
+
+			await manager.initialize();
+
+			expect(await readdir(modelsDir)).toEqual([]);
 		});
 	});
 });

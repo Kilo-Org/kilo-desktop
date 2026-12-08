@@ -221,10 +221,15 @@ export class SidemenuPage {
 	async verifyFilterTriggerFitsSidebar(): Promise<void> {
 		const trigger = await this.workspaceFilter().boundingBox();
 		const sidebar = await this.sidemenu().boundingBox();
+		if (!trigger || !sidebar) {
+			throw new Error(
+				"Both the filter trigger and the side menu should be rendered to measure them.",
+			);
+		}
 		expect(
-			(trigger?.x ?? 0) + (trigger?.width ?? 0),
+			trigger.x + trigger.width,
 			"The filter trigger should end inside the side menu",
-		).toBeLessThanOrEqual((sidebar?.x ?? 0) + (sidebar?.width ?? 0));
+		).toBeLessThanOrEqual(sidebar.x + sidebar.width);
 	}
 
 	async verifyFilterLabelIsTruncated(name: string): Promise<void> {
@@ -262,11 +267,17 @@ export class SidemenuPage {
 		});
 	}
 
-	/** Shows each row's workspace on its info line (View → Show → Workspace). */
-	async showWorkspaceOnRows(): Promise<void> {
+	/**
+	 * Shows or hides each row's workspace on its info line (View → Show →
+	 * Workspace). Idempotent: reads the menu item's checked state first, so a
+	 * repeated call cannot flip the setting the wrong way.
+	 */
+	async setWorkspaceShownOnRows(shown: boolean): Promise<void> {
 		await this.openViewMenu();
 		await pressLocatorKeyboard(this.viewMenuShow(), "ArrowRight");
-		await click(this.viewMenuShowWorkspace());
+		const workspaceItem = this.viewMenuShowWorkspace();
+		const checked = (await getAttribute(workspaceItem, "aria-checked")) === "true";
+		if (checked !== shown) await click(workspaceItem);
 		await pressPageKeyboard("Escape");
 		await pressPageKeyboard("Escape");
 	}

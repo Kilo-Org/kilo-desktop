@@ -35,13 +35,26 @@ async function toggleRapidly(
  * archive and toggles fired faster than they land.
  *
  * Every test seeds its own uniquely named sessions and workspaces and removes
- * them by id, so it leaves the shared app as it found it whichever step fails.
+ * them by id. Tests that change the list's view flag it, so `afterEach`
+ * restores the filter and the row labels before deleting what they point at,
+ * leaving the shared app as it found it whichever step fails.
  */
 test.describe("Side menu edge cases @packaged", () => {
 	let seededSessions: string[] = [];
 	const seededWorkspaces: string[] = [];
+	let restoreAllWorkspacesFilter = false;
+	let restoreWorkspaceShownOnRows = false;
 
-	test.afterEach(async ({ sessionListPage }) => {
+	test.afterEach(async ({ sidemenuPage, sessionListPage }) => {
+		// Before the workspaces go: the filter may still point at one of them.
+		if (restoreAllWorkspacesFilter) {
+			restoreAllWorkspacesFilter = false;
+			await sidemenuPage.focusAllWorkspacesInFilter();
+		}
+		if (restoreWorkspaceShownOnRows) {
+			restoreWorkspaceShownOnRows = false;
+			await sidemenuPage.setWorkspaceShownOnRows(false);
+		}
 		await sessionListPage.removeSessions(seededSessions.splice(0));
 		for (const id of seededWorkspaces.splice(0)) await sessionListPage.removeWorkspace(id);
 	});
@@ -79,11 +92,10 @@ test.describe("Side menu edge cases @packaged", () => {
 		);
 		await sessionListPage.reloadWindow();
 
+		restoreAllWorkspacesFilter = true;
 		await sidemenuPage.focusWorkspaceInFilter(DATA.longWorkspaceName);
 		await sidemenuPage.verifyFilterTriggerFitsSidebar();
 		await sidemenuPage.verifyFilterLabelIsTruncated(DATA.longWorkspaceName);
-
-		await sidemenuPage.focusAllWorkspacesInFilter();
 	});
 
 	// With far more workspaces than fit, the picker's own search still finds
@@ -118,14 +130,14 @@ test.describe("Side menu edge cases @packaged", () => {
 			await sessionListPage.seedSessionInWorkspace(DATA.locationLabel, workspaceId),
 		];
 		await sessionListPage.reloadWindow();
-		await sidemenuPage.showWorkspaceOnRows();
+		restoreWorkspaceShownOnRows = true;
+		await sidemenuPage.setWorkspaceShownOnRows(true);
 		await sessionListPage.verifyRowLocation(DATA.locationLabel, name);
 
 		await sessionListPage.removeWorkspace(workspaceId);
 
 		await sessionListPage.verifyListed(DATA.locationLabel);
 		await sessionListPage.verifyNoRowLocation(DATA.locationLabel);
-		await sidemenuPage.showWorkspaceOnRows();
 	});
 
 	// Sessions started without a title are stamped "New session - <time>", so

@@ -224,7 +224,10 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 		const authorizeBaseline = utsAuth.requestCount("authorize");
 		const cancelBaseline = utsAuth.requestCount("cancel");
 		await utsAuthPage.openNotebooksSection();
-		await utsAuthPage.verifyGate(utsAuthCopy.notebooksGateActive, utsAuthCopy.gateContinueInSettings);
+		await utsAuthPage.verifyGate(
+			utsAuthCopy.notebooksGateActive,
+			utsAuthCopy.gateContinueInSettings,
+		);
 		await utsAuthPage.clickGateButton();
 		await utsAuthPage.openAccountSection();
 		await utsAuthPage.verifyDeviceError("Kilo did not start the sign-in (HTTP 500).");

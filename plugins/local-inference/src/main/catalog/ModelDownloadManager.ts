@@ -1356,15 +1356,14 @@ export class ModelDownloadManager {
 		transfer.urlRenewal ??= (async () => {
 			if (transfer.consecutiveUrlRenewals >= DOWNLOAD_MAX_URL_RENEWALS) throw expired();
 			transfer.consecutiveUrlRenewals += 1;
-			const jobSignal = transfer.record.controller.signal;
 			try {
 				transfer.url = await this.#options.resolveDownloadUrl(
 					transfer.record.artifact,
-					jobSignal,
+					transfer.signal,
 					transfer.file.file,
 				);
 			} catch (error) {
-				if (jobSignal.aborted) throw error;
+				if (transfer.signal.aborted) throw error;
 				throw expired(error);
 			}
 			transfer.urlVersion += 1;

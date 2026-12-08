@@ -2247,5 +2247,55 @@ describe("ModelDownloadManager", () => {
 				),
 			);
 		});
+
+		it("aborts an in-flight URL renewal when a sibling part fails fatally", async () => {
+			const bytes = partedBytes();
+			let renewalStarted: (() => void) | undefined;
+			const waitingForRenewal = new Promise<void>((resolve) => {
+				renewalStarted = resolve;
+			});
+			let renewalAborted = false;
+			let urlCalls = 0;
+			const resolveDownloadUrl = vi.fn(async (_a: unknown, signal: AbortSignal) => {
+				urlCalls += 1;
+				if (urlCalls === 1) return "https://example.test/v1";
+				renewalStarted?.();
+				return new Promise<string>((_resolve, reject) => {
+					signal.addEventListener(
+						"abort",
+						() => {
+							renewalAborted = true;
+							reject(signal.reason);
+						},
+						{ once: true },
+					);
+				});
+			});
+			const server = rangeServer(bytes, {
+				respond: async (request) => {
+					if (request.start === 0) return undefined;
+					if (request.start === 10) return new Response(null, { status: 401 });
+					if (request.start === 20) {
+						await waitingForRenewal;
+						return new Response(null, { status: 404 });
+					}
+					return shortRange(bytes, request, 0, "hang");
+				},
+			});
+			const { manager } = await setup(
+				{
+					fetch: server.fetch,
+					resolveDownloadUrl,
+					...tenByteParts,
+					maxConnectionsPerHost: 4,
+				},
+				[artifact({}, bytes)],
+			);
+
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "failed");
+
+			expect(renewalAborted).toBe(true);
+		});
 	});
 });

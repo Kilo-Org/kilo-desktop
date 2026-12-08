@@ -90,6 +90,7 @@ describe("readPluginArchive", () => {
 			/outside/,
 		],
 		["has absolute entries", zip({ "plugin.json": "{}", "/etc/evil.js": "" }), /outside/],
+		["has drive-prefixed entries", zip({ "plugin.json": "{}", "C:\\evil.js": "" }), /outside/],
 		[
 			"has too many files",
 			zip(Object.fromEntries([...Array(12).keys()].map((i) => [`f${i}.js`, ""]))),

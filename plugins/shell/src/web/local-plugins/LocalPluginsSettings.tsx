@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import {
 	FileArchiveIcon,
 	InfoIcon,
@@ -16,7 +16,7 @@ import {
 	type ExternalPluginRecord,
 	type ExternalPluginsState,
 } from "@kilo-desktop/kernel";
-import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
+import { useDomainObject, useDomainObjectState, useKernel } from "@kilo-desktop/kernel/web";
 import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { FieldError, FieldLegend, FieldSet } from "@kilo-desktop/ui/components/field";
@@ -30,6 +30,7 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
 	localPluginStatus,
+	mergeKernelFacts,
 	type KernelPluginFacts,
 	type LocalPluginStatus,
 	type PluginStatusKind,
@@ -93,20 +94,53 @@ type KernelPluginsState = DomainObjectState<typeof KernelPlugins>;
 const selectKernelPlugins = (state: KernelPluginsState) => state.plugins;
 const selectIssues = (state: KernelPluginsState) => state.issues;
 
-/** The kernel's state and errors for one plugin this launch. */
+type IssueLike = Pick<KernelPluginsState["issues"][number], "pluginId" | "severity" | "message">;
+
+function errorsOf(id: string, issues: readonly IssueLike[] | undefined): string[] {
+	return (issues ?? [])
+		.filter((issue) => issue.pluginId === id && issue.severity === "error")
+		.map((issue) => issue.message);
+}
+
+/**
+ * This window's kernel, which runs local plugins' window entries: main never
+ * imports them, so only this kernel knows whether one failed. Re-renders when
+ * its plugin states or issues change; `facts` reads one plugin's.
+ */
+function useWindowKernelFacts(): (id: string) => KernelPluginFacts {
+	const kernel = useKernel();
+	const issues = useSyncExternalStore(
+		(onChange) => kernel.onIssuesChange(onChange),
+		() => kernel.issues(),
+		() => kernel.issues(),
+	);
+	const version = useRef(0);
+	const subscribeToStates = (onChange: () => void) =>
+		kernel.onPluginStateChange(() => {
+			version.current++;
+			onChange();
+		});
+	const readVersion = () => version.current;
+	useSyncExternalStore(subscribeToStates, readVersion, readVersion);
+	return (id) => {
+		const state = kernel.pluginState(id);
+		return { ...(state ? { state } : {}), errors: errorsOf(id, issues) };
+	};
+}
+
+/** Both kernels' state and errors for one plugin this launch. */
 function kernelFacts(
 	id: string | undefined,
 	plugins: KernelPluginsState["plugins"] | undefined,
 	issues: KernelPluginsState["issues"] | undefined,
+	windowFacts: (id: string) => KernelPluginFacts,
 ): KernelPluginFacts {
 	if (id === undefined) return { errors: [] };
 	const state = plugins?.[id]?.state;
-	return {
-		...(state ? { state } : {}),
-		errors: (issues ?? [])
-			.filter((issue) => issue.pluginId === id && issue.severity === "error")
-			.map((issue) => issue.message),
-	};
+	return mergeKernelFacts(
+		{ ...(state ? { state } : {}), errors: errorsOf(id, issues) },
+		windowFacts(id),
+	);
 }
 
 /**
@@ -118,6 +152,7 @@ export function LocalPluginsSettings() {
 	const external = useDomainObjectState(KernelPlugins, selectExternal);
 	const kernelPlugins = useDomainObjectState(KernelPlugins, selectKernelPlugins);
 	const issues = useDomainObjectState(KernelPlugins, selectIssues);
+	const windowFacts = useWindowKernelFacts();
 	const app = useDomainObject(KernelApp);
 	const { busy, error, run } = usePluginsActions();
 	const reveal = useReveal();
@@ -307,7 +342,7 @@ export function LocalPluginsSettings() {
 									plugin={plugin}
 									status={localPluginStatus(
 										plugin,
-										kernelFacts(plugin.id, kernelPlugins, issues),
+										kernelFacts(plugin.id, kernelPlugins, issues, windowFacts),
 										external.enabled,
 									)}
 									busy={busy}

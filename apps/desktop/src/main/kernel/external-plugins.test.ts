@@ -224,6 +224,12 @@ describe("ExternalPlugins — scanning", () => {
 		["no entry", manifest("acme.empty", { main: undefined }), /neither a main nor a web entry/],
 		["a missing entry", manifest("acme.lost", { main: "./dist/main.js" }), /dist\/main\.js/],
 		["an entry outside its folder", manifest("acme.escape", { main: "../main.js" }), /outside/],
+		["a Windows drive-prefixed entry", manifest("acme.drive", { main: "C:\\evil.js" }), /outside/],
+		[
+			"a drive-prefixed entry with forward slashes",
+			manifest("acme.drive", { main: "C:/evil.js" }),
+			/outside/,
+		],
 		[
 			"a TypeScript source entry",
 			manifest("acme.source", { main: undefined, web: "./src/web/index.tsx" }),

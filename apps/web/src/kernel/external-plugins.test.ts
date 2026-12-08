@@ -34,21 +34,52 @@ describe("externalPluginRegistrations", () => {
 		]);
 	});
 
-	it("leaves out a plugin whose modules fail to load, and reports it", async () => {
-		const logger = { error: vi.fn() };
-
+	it("registers a plugin whose modules fail to load with an entry that fails, so the kernel reports it", async () => {
 		const registrations = await externalPluginRegistrations({
 			request: async () => [
 				{ manifest: { id: "acme.missing" }, web: "/gone.js" },
 				{ manifest: { id: "acme.odd" }, web: "/odd.js" },
+				{ manifest: { id: "acme.bad-contracts" }, contracts: "/null.js", web: "/ok.js" },
 				{ manifest: { id: "acme.ok" }, web: "/ok.js" },
 			],
-			logger,
-			importModule: modules({ "/odd.js": { default: 42 }, "/ok.js": { default: entry } }),
+			logger: { error: vi.fn() },
+			importModule: modules({
+				"/odd.js": { default: 42 },
+				"/null.js": { default: null },
+				"/ok.js": { default: entry },
+			}),
 		});
 
-		expect(registrations.map((registration) => registration.manifest)).toEqual([{ id: "acme.ok" }]);
-		expect(logger.error).toHaveBeenCalledTimes(2);
+		expect(registrations.map((registration) => registration.manifest)).toEqual([
+			{ id: "acme.missing" },
+			{ id: "acme.odd" },
+			{ id: "acme.bad-contracts" },
+			{ id: "acme.ok" },
+		]);
+		const [missing, odd, badContracts, ok] = registrations;
+		expect(ok!.entry).toBe(entry);
+		for (const failed of [missing!, odd!, badContracts!]) {
+			expect(failed.definitions).toBeUndefined();
+			expect(() => failed.entry!.register({} as never)).toThrow();
+		}
+		expect(() => missing!.entry!.register({} as never)).toThrow("Failed to fetch /gone.js");
+		expect(() => badContracts!.entry!.register({} as never)).toThrow(
+			"Its contracts module must export `definitions`.",
+		);
+	});
+
+	it("gives a plugin whose contracts export nothing empty definitions", async () => {
+		const [registration] = await externalPluginRegistrations({
+			request: async () => [{ manifest: { id: "acme.empty" }, contracts: "/empty.js" }],
+			logger: { error: vi.fn() },
+			importModule: modules({ "/empty.js": {} }),
+		});
+
+		expect(registration).toEqual({
+			manifest: { id: "acme.empty" },
+			source: "external",
+			definitions: {},
+		});
 	});
 
 	it("loads none when main can't list them", async () => {

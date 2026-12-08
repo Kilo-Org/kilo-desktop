@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ExternalPluginRecord } from "@kilo-desktop/kernel";
 
-import { localPluginStatus } from "./plugin-status";
+import { localPluginStatus, mergeKernelFacts } from "./plugin-status";
 
 function record(overrides: Partial<ExternalPluginRecord> = {}): ExternalPluginRecord {
 	return {
@@ -77,5 +77,38 @@ describe("localPluginStatus", () => {
 		expect(localPluginStatus(record(), { state: "active", errors: [] }, false).label).toBe(
 			"Stops after restart",
 		);
+	});
+});
+
+describe("mergeKernelFacts", () => {
+	it("lets this window's failure win over main's active state", () => {
+		expect(
+			mergeKernelFacts(
+				{ state: "active", errors: [] },
+				{ state: "failed", errors: ["Activation failed: boom"] },
+			),
+		).toEqual({ state: "failed", errors: ["Activation failed: boom"] });
+		expect(
+			mergeKernelFacts({ state: "active", errors: [] }, { state: "unresolved", errors: [] }).state,
+		).toBe("unresolved");
+	});
+
+	it("keeps main's state while the window agrees or doesn't know the plugin", () => {
+		expect(
+			mergeKernelFacts({ state: "active", errors: [] }, { state: "active", errors: [] }),
+		).toEqual({ state: "active", errors: [] });
+		expect(mergeKernelFacts({ state: "failed", errors: ["main"] }, { errors: [] })).toEqual({
+			state: "failed",
+			errors: ["main"],
+		});
+	});
+
+	it("collects both kernels' errors, main's first and without repeats", () => {
+		expect(
+			mergeKernelFacts(
+				{ state: "failed", errors: ["main", "shared"] },
+				{ state: "failed", errors: ["shared", "window"] },
+			).errors,
+		).toEqual(["main", "shared", "window"]);
 	});
 });

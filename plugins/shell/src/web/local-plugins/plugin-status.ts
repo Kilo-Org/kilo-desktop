@@ -15,6 +15,28 @@ export interface KernelPluginFacts {
 	readonly errors: readonly string[];
 }
 
+/** States in which a plugin isn't running, whichever kernel reports them. */
+const NOT_RUNNING: ReadonlySet<PluginState> = new Set(["failed", "unresolved"]);
+
+/**
+ * One plugin's facts across main's kernel and this window's. Main never runs
+ * a plugin's window code, so a window failure is only visible here: it wins
+ * over main's state, and both kernels' errors are kept.
+ */
+export function mergeKernelFacts(
+	main: KernelPluginFacts,
+	window: KernelPluginFacts,
+): KernelPluginFacts {
+	const state =
+		window.state && NOT_RUNNING.has(window.state) && !(main.state && NOT_RUNNING.has(main.state))
+			? window.state
+			: (main.state ?? window.state);
+	return {
+		...(state ? { state } : {}),
+		errors: [...new Set([...main.errors, ...window.errors])],
+	};
+}
+
 /**
  * A local plugin's status in the user's words. Before its code runs the
  * scanner decides (can it load? is it allowed?); once main loaded it, the

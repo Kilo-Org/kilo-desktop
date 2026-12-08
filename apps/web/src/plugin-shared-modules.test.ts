@@ -2,7 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
-import type { HtmlTagDescriptor, IndexHtmlTransformContext } from "vite";
+import type { HtmlTagDescriptor, IndexHtmlTransformContext, UserConfig } from "vite";
 
 import { pluginSharedModules, SHARED_MODULES } from "../plugin-shared-modules";
 
@@ -34,6 +34,24 @@ describe("pluginSharedModules", () => {
 		expect(Object.keys(imports)).toEqual(SHARED_MODULES.map((shared) => shared.specifier));
 		expect(imports["react"]).toBe("/plugin-shared/react.js");
 		expect(imports["@kilo-desktop/kernel/web"]).toBe("/plugin-shared/kilo-desktop__kernel__web.js");
+	});
+
+	it("builds each shared module as an entry, keeping the app's startup code in one shared chunk", () => {
+		const config = call<UserConfig>(plugin.config, { root }, { command: "build" });
+		const options = config.build!.rolldownOptions!;
+		const input = options.input as Record<string, string>;
+
+		expect(input["plugin-shared/react"]).toBe("virtual:kilo-shared/react");
+		expect(Object.keys(input)).toHaveLength(SHARED_MODULES.length + 1);
+		// Without one group, every module the page shares with an entry gets its own startup chunk.
+		const output = options.output as { codeSplitting?: { groups?: unknown[] } };
+		expect(output.codeSplitting?.groups).toEqual([
+			expect.objectContaining({ tags: ["$initial"], minShareCount: 2 }),
+		]);
+	});
+
+	it("leaves the dev server's config alone", () => {
+		expect(call(plugin.config, { root }, { command: "serve" })).toBeUndefined();
 	});
 
 	it("points the map at the dev server's modules in development", () => {

@@ -12,8 +12,10 @@ const defaultImport = (url: string): Promise<unknown> => import(/* @vite-ignore 
 /**
  * Registrations for the local plugins main loaded this launch: their
  * contracts and window entry, imported from the app origin (main serves the
- * bytes the user approved). A plugin whose modules fail to load here is left
- * out of this window and reported; the rest still run.
+ * bytes the user approved). A plugin whose modules fail to load here is still
+ * registered, with an entry that rethrows the failure, so this window's kernel
+ * marks it failed and records the issue (main never imports window code, so
+ * only this window can tell); the rest still run.
  */
 export async function externalPluginRegistrations(options: {
 	readonly request: (channel: string, payload: unknown) => Promise<unknown>;
@@ -29,7 +31,7 @@ export async function externalPluginRegistrations(options: {
 		return [];
 	}
 	if (!Array.isArray(plugins)) return [];
-	const loaded = await Promise.all(
+	return Promise.all(
 		(plugins as WindowExternalPlugin[]).map(async (plugin) => {
 			try {
 				const definitions = plugin.contracts
@@ -45,16 +47,28 @@ export async function externalPluginRegistrations(options: {
 			} catch (error) {
 				const id = (plugin.manifest as { id?: unknown } | null)?.id;
 				options.logger.error(`Local plugin "${String(id)}" failed to load in this window`, error);
-				return undefined;
+				return {
+					manifest: plugin.manifest,
+					source: "external" as const,
+					entry: failingEntry(error),
+				};
 			}
 		}),
 	);
-	return loaded.filter((registration) => registration !== undefined);
+}
+
+function failingEntry(error: unknown): PluginEntry {
+	return {
+		register() {
+			throw error;
+		},
+	};
 }
 
 function definitionsOf(module: unknown): PluginDefinitions {
 	const exports = module as { definitions?: unknown; default?: unknown } | null;
-	const definitions = exports?.definitions ?? exports?.default ?? {};
+	const definitions = exports?.definitions ?? exports?.default;
+	if (definitions === undefined) return {};
 	if (typeof definitions !== "object" || definitions === null) {
 		throw new Error("Its contracts module must export `definitions`.");
 	}

@@ -1,8 +1,8 @@
-import path from "node:path";
-
 import { Unzip, UnzipInflate, UnzipPassThrough } from "fflate";
 
 import { KernelError } from "@kilo-desktop/kernel";
+
+import { pluginRelativePath } from "./plugin-relative-path.js";
 
 /**
  * Reads a local plugin shared as a zip: the plugin's folder zipped either
@@ -51,13 +51,8 @@ function refuse(message: string): never {
 
 /** An entry's path inside the plugin, or undefined for directories and what the scanner ignores. */
 function entryPath(name: string): string | undefined {
-	const normalized = path.posix.normalize(name.replaceAll("\\", "/"));
-	if (
-		path.posix.isAbsolute(normalized) ||
-		/^[A-Za-z]:/.test(normalized) ||
-		normalized === ".." ||
-		normalized.startsWith("../")
-	) {
+	const normalized = pluginRelativePath(name);
+	if (normalized === undefined) {
 		refuse(`The archive has a file outside the plugin's folder ("${name}").`);
 	}
 	if (normalized.endsWith("/") || name.endsWith("/")) return undefined;

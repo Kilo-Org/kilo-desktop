@@ -92,6 +92,12 @@ function sharedModuleSource(
  * (`plugin-shared/<name>.js`, from the app's own module graph so it is the
  * same instance) and adds the import map to the page. In development the map
  * points at the dev server's copy of each virtual module instead.
+ *
+ * Extra entries make the bundler split out every module the page shares with
+ * one of them, by which entries share it: dozens of chunks the page then
+ * loads at startup, local plugins or not. One group gathers the page's
+ * startup modules (`$initial`) that more than one entry uses into a single
+ * chunk, so the page loads it and the shared entries re-export from it.
  */
 export function pluginSharedModules(root: string): Plugin {
 	const resolveFrom = path.join(root, "package.json");
@@ -105,7 +111,7 @@ export function pluginSharedModules(root: string): Plugin {
 			const pageRoot = config.root ? path.resolve(config.root) : root;
 			return {
 				build: {
-					rollupOptions: {
+					rolldownOptions: {
 						input: {
 							index: path.join(pageRoot, "index.html"),
 							...Object.fromEntries(
@@ -122,6 +128,9 @@ export function pluginSharedModules(root: string): Plugin {
 								chunk.name.startsWith(`${OUTPUT_DIRECTORY}/`)
 									? "[name].js"
 									: "assets/[name]-[hash].js",
+							codeSplitting: {
+								groups: [{ name: "shared", tags: ["$initial"], minShareCount: 2 }],
+							},
 						},
 					},
 				},

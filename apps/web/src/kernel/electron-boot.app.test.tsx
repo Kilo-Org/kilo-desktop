@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	createLinkedTransports,
 	definePlugin,
+	EXTERNAL_PLUGINS_CHANNEL,
 	KernelCommand,
 	type KernelBridge,
 	type TransportResult,
+	type WindowExternalPlugin,
 } from "@kilo-desktop/kernel";
 import { createMainKernel } from "@kilo-desktop/kernel/main";
 import { createTestHost, testManifest } from "@kilo-desktop/kernel/testing";
@@ -21,13 +23,18 @@ const manifest = testManifest("acme.keys", {
 });
 
 /** A preload bridge backed by an in-memory main kernel, as the desktop preload would provide. */
-async function fakeDesktop() {
+async function fakeDesktop(options: { readonly external?: readonly WindowExternalPlugin[] } = {}) {
+	const external = options.external ?? [];
 	const transports = createLinkedTransports();
 	const main = createMainKernel({
 		host: createTestHost(),
 		transport: transports.main,
-		registrations: [{ manifest }],
+		registrations: [
+			{ manifest },
+			...external.map((plugin) => ({ manifest: plugin.manifest, source: "external" as const })),
+		],
 	});
+	transports.main.handle(EXTERNAL_PLUGINS_CHANNEL, () => external);
 	await main.start();
 	const renderer = transports.connectRenderer("main");
 	const shortcutListeners = new Set<(chord: string) => void>();
@@ -36,6 +43,7 @@ async function fakeDesktop() {
 	const bridge: KernelBridge = {
 		window: { id: "main", role: "main", params: {} },
 		platform: "mac",
+		externalPlugins: external.length > 0,
 		async request(channel, payload): Promise<TransportResult> {
 			try {
 				return { ok: true, value: await renderer.request(channel, payload) };
@@ -117,5 +125,21 @@ describe("kernel boot (desktop)", () => {
 
 		expect(kernel.pathForFile(new File(["x"], "data.csv"))).toBe("/dropped/data.csv");
 		expect(kernel.pluginState("acme.keys")).toBe("failed");
+	});
+
+	it("reports a local plugin whose window module fails to import as failed", async () => {
+		const local = testManifest("acme.local", { web: "web.js" });
+		const desktop = await fakeDesktop({
+			external: [{ manifest: local, web: "/external-plugins/acme.local/0123456789ab/web.js" }],
+		});
+		(globalThis as { kernelBridge?: KernelBridge }).kernelBridge = desktop.bridge;
+		vi.spyOn(console, "error").mockImplementation(() => {});
+
+		const { kernel } = await bootKernel({ bundled: [{ manifest }], webEntries: {} });
+
+		expect(kernel.pluginState("acme.local")).toBe("failed");
+		expect(kernel.issues()).toContainEqual(
+			expect.objectContaining({ pluginId: "acme.local", severity: "error" }),
+		);
 	});
 });

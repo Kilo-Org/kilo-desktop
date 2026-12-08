@@ -33,6 +33,7 @@ import {
 import type { ExternalPluginsHost } from "@kilo-desktop/kernel/main";
 
 import { readPluginArchive } from "./external-plugin-archive.js";
+import { pluginRelativePath } from "./plugin-relative-path.js";
 
 /**
  * The user's local plugins: trusted code they wrote or chose, loaded from
@@ -193,7 +194,7 @@ interface LoadedPlugin {
 const defaultImport = (url: string): Promise<unknown> => import(/* @vite-ignore */ url);
 
 export function externalPluginUrl(pluginId: string, entryPath: string, hash: string): string {
-	const relative = normalizeEntry(entryPath) ?? entryPath;
+	const relative = pluginRelativePath(entryPath) ?? entryPath;
 	return `${EXTERNAL_PLUGINS_PATH}${pluginId}/${hash.slice(0, 12)}/${relative}`;
 }
 
@@ -567,7 +568,7 @@ export class ExternalPlugins implements ExternalPluginsHost {
 	async #import(scanned: LoadedPlugin["scanned"]): Promise<LoadedPlugin> {
 		const importModule = this.#options.importModule ?? defaultImport;
 		const urlOf = (entryPath: string) => {
-			const normalized = normalizeEntry(entryPath);
+			const normalized = pluginRelativePath(entryPath);
 			if (!normalized) {
 				throw new Error(`Entry "${entryPath}" is outside the plugin's folder.`);
 			}
@@ -743,11 +744,11 @@ async function scanPlugin(
 	}
 
 	const missing = [manifest.contracts, manifest.main, manifest.web].find(
-		(entry) => entry !== undefined && !scan.hashes.has(normalizeEntry(entry) ?? ""),
+		(entry) => entry !== undefined && !scan.hashes.has(pluginRelativePath(entry) ?? ""),
 	);
 	if (missing !== undefined) {
 		return invalid(
-			normalizeEntry(missing) === undefined
+			pluginRelativePath(missing) === undefined
 				? `Entry "${missing}" is outside the plugin's folder.`
 				: `Entry "${missing}" doesn't exist (build the plugin first?).`,
 			manifest,
@@ -791,15 +792,6 @@ function manifestProblem(
 		return `Local plugins can't hold the ${withheld.join(", ")} permission${withheld.length > 1 ? "s" : ""}.`;
 	}
 	return undefined;
-}
-
-/** A manifest entry path as a key of the collected files, or undefined when it leaves the folder. */
-function normalizeEntry(entry: string): string | undefined {
-	const normalized = path.posix.normalize(entry.replaceAll("\\", "/"));
-	if (normalized.startsWith("../") || normalized === ".." || path.posix.isAbsolute(normalized)) {
-		return undefined;
-	}
-	return normalized.replace(/^\.\//, "");
 }
 
 interface CollectedFiles {

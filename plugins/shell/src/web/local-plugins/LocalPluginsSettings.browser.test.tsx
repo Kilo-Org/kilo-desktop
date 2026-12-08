@@ -217,6 +217,34 @@ describe("Local plugins settings", () => {
 			.toHaveTextContent("Failed to start");
 		await expect.element(row.getByTestId("local-plugin-message")).toBeInTheDocument();
 	});
+	it("says a plugin failed to start in this window, though main started it", async () => {
+		const crashingInWindow: GuestPlugin = {
+			manifest: {
+				manifestVersion: 1,
+				id: "acme.hello",
+				displayName: "Hello",
+				version: "0.1.0",
+				web: "web.js",
+			},
+			web: {
+				register() {
+					throw new Error("Window boom.");
+				},
+			},
+		};
+		await openLocalPlugins(
+			fakeExternalPlugins({ plugins: [plugin({ approved: true, loaded: true })] }),
+			{ guests: [crashingInWindow] },
+		);
+		const row = page.getByTestId("local-plugin-hello");
+
+		await expect
+			.element(row.getByTestId("local-plugin-status"))
+			.toHaveTextContent("Failed to start");
+		await expect
+			.element(row.getByTestId("local-plugin-message"))
+			.toHaveTextContent("Activation failed: Window boom.");
+	});
 	it("passes on the host's hint about a plugin's node_modules folder", async () => {
 		await openLocalPlugins(
 			fakeExternalPlugins({

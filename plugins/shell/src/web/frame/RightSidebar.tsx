@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { Contribution } from "@kilo-desktop/kernel";
 import { RenderContribution, useExtensions } from "@kilo-desktop/kernel/web";
 import { Button } from "@kilo-desktop/ui/components/button";
-import { ResizableHandle } from "@kilo-desktop/ui/components/resizable";
+import { ResizableHandle, ResizePill } from "@kilo-desktop/ui/components/resizable";
 import { SHELL_LAYOUT_SNAP, SHELL_LAYOUT_SPRING } from "@kilo-desktop/ui/lib/shell-motion";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
@@ -182,10 +182,12 @@ function OpenPanel({
 				<div className="relative w-0 shrink-0">
 					<ResizableHandle
 						ariaLabel="Resize right sidebar"
-						className="right-auto left-[calc(var(--shell-main-inset)/-2_-_0.25rem)]"
+						className="right-auto left-[calc(var(--shell-main-inset)/-2_-_0.25rem)] z-20"
 						onResize={resize}
 						qaId="right-sidebar-resize"
-					/>
+					>
+						<ResizePill />
+					</ResizableHandle>
 				</div>
 			) : null}
 			<aside

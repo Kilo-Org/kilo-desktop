@@ -266,6 +266,8 @@ function Sidebar({
 	side = "left",
 	variant = "sidebar",
 	collapsible = "offcanvas",
+	// local: allows Frame to mount SidebarRail alongside the main container so it aligns with its inset and height.
+	rail = true,
 	className,
 	children,
 	dir,
@@ -277,6 +279,7 @@ function Sidebar({
 	side?: "left" | "right";
 	variant?: "sidebar" | "floating" | "inset";
 	collapsible?: "offcanvas" | "icon" | "none";
+	rail?: boolean;
 }) {
 	const {
 		isMobile,
@@ -401,7 +404,7 @@ function Sidebar({
 				>
 					{children}
 				</div>
-				<SidebarRail />
+				{rail ? <SidebarRail /> : null}
 			</motion.div>
 		</div>
 	);

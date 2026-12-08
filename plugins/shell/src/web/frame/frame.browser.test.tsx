@@ -238,6 +238,73 @@ describe("top bar", () => {
 		await expect.poll(headerHeight).toBeGreaterThanOrEqual(40);
 	});
 
+	it("aligns the left sidebar resize indicator flush with the main container's outer edge and height", async () => {
+		await page.viewport(1400, 900);
+		await renderShell([product()]);
+		await expect.element(page.getByText("Home body")).toBeVisible();
+
+		const railEl = page.getByTestId("sidebar-resize").element();
+		const railBox = railEl.getBoundingClientRect();
+		const mainBox = page.getByTestId("shell-main").element().getBoundingClientRect();
+		const indicator = getComputedStyle(railEl, "::before");
+
+		expect(railBox.right).toBe(mainBox.left);
+		expect(railBox.top).toBe(mainBox.top);
+		expect(railBox.bottom).toBe(mainBox.bottom);
+		expect(indicator.right).toBe("0px");
+		expect(Number.parseFloat(indicator.top)).toBeGreaterThan(0);
+		expect(Number.parseFloat(indicator.bottom)).toBeGreaterThan(0);
+		expect(indicator.maskImage).toContain("linear-gradient");
+
+		const beforeWidth = sidebarRight();
+		railEl.dispatchEvent(
+			new PointerEvent("pointerdown", {
+				clientX: railBox.right,
+				clientY: 300,
+				button: 0,
+				bubbles: true,
+			}),
+		);
+		window.dispatchEvent(
+			new PointerEvent("pointermove", { clientX: railBox.right + 40, clientY: 300, bubbles: true }),
+		);
+		window.dispatchEvent(
+			new PointerEvent("pointerup", { clientX: railBox.right + 40, clientY: 300, bubbles: true }),
+		);
+		await expect.poll(sidebarRight).toBe(beforeWidth + 40);
+	});
+
+	it("keeps the left sidebar resize indicator flush with a work-session canvas island", async () => {
+		await page.viewport(1400, 900);
+		await renderShell([
+			contributor(
+				"acme.canvas",
+				{ "kilo.shell/main": [{ id: "home", title: "Canvas" }] },
+				(sdk) => {
+					sdk.extensions.implement(Main, "home", {
+						component: () => (
+							<div data-shell-canvas="" className="relative -mt-0.5 flex min-h-0 flex-1 p-1.5 pt-0">
+								<div className="flex flex-1 p-0.5">
+									<div data-qa-id="pane-island" className="flex-1 rounded-lg">
+										Pane
+									</div>
+								</div>
+							</div>
+						),
+					});
+				},
+			),
+		]);
+		await expect.element(page.getByTestId("pane-island")).toBeVisible();
+
+		const railBox = page.getByTestId("sidebar-resize").element().getBoundingClientRect();
+		const islandBox = page.getByTestId("pane-island").element().getBoundingClientRect();
+
+		expect(railBox.right).toBe(islandBox.left);
+		expect(railBox.top).toBe(islandBox.top);
+		expect(railBox.bottom).toBe(islandBox.bottom);
+	});
+
 	it("keeps the home view's actions behind the Settings modal", async () => {
 		const { renderer } = await renderShell([home(["action"])]);
 		await openSession(renderer, true);

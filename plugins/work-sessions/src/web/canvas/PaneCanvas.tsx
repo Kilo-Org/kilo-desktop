@@ -41,7 +41,11 @@ import {
 	EmptyDescription,
 	EmptyHeader,
 } from "@kilo-desktop/ui/components/empty";
-import { ResizableHandle } from "@kilo-desktop/ui/components/resizable";
+import {
+	RESIZE_EDGE_INDICATOR_CLASS,
+	ResizableHandle,
+	ResizePill,
+} from "@kilo-desktop/ui/components/resizable";
 import { Tabs, TabsContent } from "@kilo-desktop/ui/components/tabs";
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 import { cn } from "@kilo-desktop/ui/lib/utils";
@@ -314,11 +318,7 @@ const StackResizeHandle: FC<{
 				aria-orientation="horizontal"
 				tabIndex={0}
 				data-qa-id="chat-pane-stack-resize"
-				className={cn(
-					"group absolute inset-x-0 -inset-y-1 z-10 cursor-row-resize touch-none bg-transparent outline-none",
-					"before:absolute before:inset-x-0 before:top-1/2 before:h-0.5 before:-translate-y-1/2 before:bg-transparent before:content-['']",
-					"hover:before:bg-muted-foreground/35 focus-visible:before:bg-muted-foreground/60 active:before:bg-muted-foreground/60 before:transition-colors before:duration-150 motion-reduce:before:transition-none",
-				)}
+				className="group absolute inset-x-0 -inset-y-1 z-20 cursor-row-resize touch-none bg-transparent outline-none"
 				onPointerDown={(event: ReactPointerEvent<HTMLDivElement>) => {
 					if (event.button !== 0) return;
 					const measured = measure(event.currentTarget);
@@ -366,7 +366,9 @@ const StackResizeHandle: FC<{
 					const pairHeight = resized.upperHeight + resized.lowerHeight;
 					if (pairHeight > 0) onCommit(resized.upperHeight / pairHeight);
 				}}
-			/>
+			>
+				<ResizePill orientation="horizontal" />
+			</div>
 		</div>
 	);
 };
@@ -379,6 +381,7 @@ const PaneCanvasColumn: FC<{
 	activeGroupId: string;
 	expandedGroupId?: string;
 	showResize: boolean;
+	flushResize?: boolean;
 	poppedOutPaneIds?: ReadonlySet<string>;
 	onLayoutChange: (layout: PaneLayout) => void;
 	onSelectPane: (paneId: string) => void;
@@ -407,6 +410,7 @@ const PaneCanvasColumn: FC<{
 	activeGroupId,
 	expandedGroupId,
 	showResize,
+	flushResize = false,
 	poppedOutPaneIds,
 	onLayoutChange,
 	onSelectPane,
@@ -434,7 +438,7 @@ const PaneCanvasColumn: FC<{
 	return (
 		<div
 			className={cn(
-				"relative isolate flex h-full min-h-0 min-w-0 flex-col rounded-sm",
+				"relative isolate flex h-full min-h-0 min-w-0 flex-col rounded-sm has-[>[data-qa-id=chat-pane-resize]:focus-visible]:z-20 has-[>[data-qa-id=chat-pane-resize]:hover]:z-20 has-[>[data-qa-id=chat-pane-resize][data-active=true]]:z-20",
 				expandedGroupId ? "flex-1" : "shrink-0",
 				(column.groups.some((group) => group.id === activeGroupId) || column.pinned) && "z-10",
 			)}
@@ -573,7 +577,15 @@ const PaneCanvasColumn: FC<{
 					</Fragment>
 				);
 			})}
-			{showResize ? <ResizableHandle ariaLabel="Resize column" onResize={onResize} /> : null}
+			{showResize ? (
+				<ResizableHandle
+					ariaLabel="Resize column"
+					className={flushResize ? cn("before:left-0", RESIZE_EDGE_INDICATOR_CLASS) : "z-20"}
+					onResize={onResize}
+				>
+					{flushResize ? null : <ResizePill />}
+				</ResizableHandle>
+			) : null}
 		</div>
 	);
 };
@@ -801,6 +813,11 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 			showResize={
 				!paneExpand.isExpanded &&
 				(arrangement === "carousel" || (arrangement === "tiles" && index < siblings.length - 1))
+			}
+			flushResize={
+				arrangement === "carousel" &&
+				index === siblings.length - 1 &&
+				(!column.pinned || scrollingColumns.length === 0)
 			}
 			{...(poppedOutPaneIds ? { poppedOutPaneIds } : {})}
 			onLayoutChange={onLayoutChange}

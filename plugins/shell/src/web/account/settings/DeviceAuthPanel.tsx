@@ -24,18 +24,15 @@ export function useDeviceAuthCountdown(deviceAuth: DeviceSignInState): number | 
 	const expiresAt = deviceAuth.expiresAt;
 	const status = deviceAuth.status;
 	const [now, setNow] = useState(() => Date.now());
-	const [readingFor, setReadingFor] = useState({ status, expiresAt });
-	// A new phase or deadline reads the clock before this render commits, so a
-	// panel that opened earlier never shows more time than the deadline allows.
-	if (readingFor.status !== status || readingFor.expiresAt !== expiresAt) {
-		setReadingFor({ status, expiresAt });
-		setNow(Date.now());
-	}
 
 	useEffect(() => {
 		if (status !== "waiting" || expiresAt === undefined) return;
+		const sync = window.setTimeout(() => setNow(Date.now()), 0);
 		const id = window.setInterval(() => setNow(Date.now()), 1000);
-		return () => window.clearInterval(id);
+		return () => {
+			window.clearTimeout(sync);
+			window.clearInterval(id);
+		};
 	}, [status, expiresAt]);
 
 	if (expiresAt === undefined) return undefined;

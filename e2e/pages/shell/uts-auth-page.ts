@@ -911,9 +911,13 @@ export class UtsAuthPage {
 			method: "connect",
 			caller: "kilo.shell",
 		});
-		const fields: Record<string, unknown> =
-			typeof value === "object" && value !== null ? value : {};
-		const { baseUrl, username, password, version, globalDirectory } = fields;
+		const read = (key: string): unknown =>
+			typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+		const baseUrl = read("baseUrl");
+		const username = read("username");
+		const password = read("password");
+		const version = read("version");
+		const globalDirectory = read("globalDirectory");
 		if (
 			typeof baseUrl !== "string" ||
 			typeof username !== "string" ||
@@ -942,15 +946,12 @@ export class UtsAuthPage {
 				`The running Kilo CLI should be the pinned ${pinned}; it reports ${connection.version}`,
 			);
 		}
-		const credentials = Buffer.from(
-			`${connection.username}:${connection.password}`,
-		).toString("base64");
+		const credentials = Buffer.from(`${connection.username}:${connection.password}`).toString(
+			"base64",
+		);
 		const authorization = `Basic ${credentials}`;
 		const answer = await this.app.evaluate(
-			async (
-				_electron,
-				options: { baseUrl: string; directory: string; authorization: string },
-			) => {
+			async (_electron, options: { baseUrl: string; directory: string; authorization: string }) => {
 				const url = new URL("/kilo/auth-status", options.baseUrl);
 				url.searchParams.set("directory", options.directory);
 				const response = await fetch(url, {

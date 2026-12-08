@@ -64,7 +64,7 @@ describe("onboarding sign-in", () => {
 				status: "waiting",
 				code: "ABCD-1234",
 				verificationUrl: "https://app.kilo.ai/device",
-				expiresIn: 900,
+				expiresAt: Date.now() + 900_000,
 			},
 		});
 
@@ -139,7 +139,7 @@ describe("onboarding sign-in", () => {
 				status: "waiting",
 				code: "ABCD-1234",
 				verificationUrl: "https://app.kilo.ai/device",
-				expiresIn: 900,
+				expiresAt: Date.now() + 900_000,
 			},
 		});
 
@@ -237,5 +237,23 @@ describe("sidebar account", () => {
 		});
 
 		await expect.element(page.getByTestId("sidebar-kilo-login")).toBeVisible();
+	});
+
+	it("retries an unfinished sign-out from the sidebar", async () => {
+		const { methods, openSettings } = await renderSidebar({
+			account: { ...SIGNED_OUT, signOutError: "Sign-out didn’t finish; retry" },
+		});
+
+		const retry = page.getByTestId("sidebar-kilo-signout-retry");
+		await expect.element(retry).toHaveTextContent("Retry sign out");
+		await expect.element(page.getByTestId("sidebar-kilo-login")).not.toBeInTheDocument();
+		await retry.click();
+
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+		await vi.waitFor(() =>
+			expect(openSettings).toHaveBeenCalledWith({ section: "kilo.shell/account" }),
+		);
+		expect(methods.signIn).not.toHaveBeenCalled();
+		expect(methods.reconnect).not.toHaveBeenCalled();
 	});
 });

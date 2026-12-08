@@ -430,6 +430,15 @@ export class UtsAuthStub {
 			.toEqual(expected);
 	}
 
+	/** One recorded (e.g. held) request carried the exact JSON body the CLI contract names. */
+	async verifyRecordedBody(
+		request: RecordedAuthRequest,
+		expected: unknown,
+		message: string,
+	): Promise<void> {
+		await expect(request.body, message).toEqual(expected);
+	}
+
 	/** The last request of a route named the attempt in its query string. */
 	async verifyAttemptQuery(route: UtsAuthRoute, attemptID: string, message: string): Promise<void> {
 		await expect

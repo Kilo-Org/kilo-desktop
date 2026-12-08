@@ -1,13 +1,18 @@
 import { test } from "../../fixtures/shell/uts-auth.js";
 import {
+	confirmedProjection,
 	heldProjection,
 	managedStatus,
 	personalProfile,
 	UTS_ATTEMPT_ID,
 	UTS_DEVICE_CODE,
+	UTS_DEVICE_URL,
 	UTS_EMAIL,
 	utsAuthCopy,
 } from "../../testdata/uts-auth.js";
+
+/** The fresh attempt this reconnect's authorize returns, so a replay can be matched exactly. */
+const REPLAY_ATTEMPT_ID = "att-confirm-replay-1";
 
 test.beforeEach(async ({ appShellPage, utsAuthPage }) => {
 	await appShellPage.verifyShellIsLoaded();
@@ -180,14 +185,33 @@ test.describe("UTS managed sign-in failures", () => {
 		await utsAuthPage.verifyDevicePanelClosed();
 		await utsAuthPage.verifyReconnectOffered();
 
-		// A lost confirm reply is reconciled by replaying the attempt's callback.
+		// A lost confirm reply is reconciled only by replaying this exact attempt's
+		// callback; a generic signed-in status could belong to another host.
+		utsAuth.enqueue("authorize", () => ({
+			body: {
+				url: UTS_DEVICE_URL,
+				attemptID: REPLAY_ATTEMPT_ID,
+				expiresAt: Date.now() + 300_000,
+			},
+		}));
 		await utsAuthPage.clickReconnect();
 		await utsAuthPage.verifyConfirming();
+		const replayCallback = utsAuth.gate("callback");
 		utsAuth.setReply("callback", { body: { ...heldProjection, confirmationRequired: false } });
-		utsAuth.setAuthStatus(managedStatus.signedIn);
-		utsAuth.setProfile(personalProfile);
+		// The CLI keeps reporting a signed-out account while confirm fails, so no
+		// generic status can be mistaken for this attempt's proof.
+		utsAuth.setAuthStatus(managedStatus.signedOut, true);
 		utsAuth.enqueue("confirm", () => ({ status: 500, body: { message: "boom" } }));
 		await utsAuthPage.clickConfirm();
+		const replay = await replayCallback;
+		await utsAuth.verifyRecordedBody(
+			replay.request,
+			{ method: 0, attemptID: REPLAY_ATTEMPT_ID },
+			"The lost confirm should replay the exact held attempt's callback",
+		);
+		utsAuth.setAuthStatus(managedStatus.signedIn);
+		utsAuth.setProfile(personalProfile);
+		await replay.respond(200, confirmedProjection);
 		await utsAuthPage.verifySignedIn(UTS_EMAIL);
 
 		// A terminal confirm error ends the attempt and retries as a reconnect.

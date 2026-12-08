@@ -69,6 +69,36 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 		await utsAuthPage.verifySignOutFenceCleared();
 	});
 
+	test("offers the durable fence's sign-out retry from the sidebar", async ({
+		appShellPage,
+		utsAuth,
+		utsAuthPage,
+	}) => {
+		utsAuth.setAuthStatus(managedStatus.revocationPending);
+		await utsAuth.refreshAccount();
+		await appShellPage.leaveSettings();
+
+		// Nothing else is offered while the fence holds: the retry is the action.
+		await utsAuthPage.verifySidebarSignOutRetryLabel();
+		const signOutBaseline = utsAuth.requestCount("signOut");
+		await utsAuthPage.clickSidebarRetrySignOut();
+
+		// The sidebar action opens Account settings itself and finishes the sign-out.
+		await utsAuthPage.verifyAccountSectionVisible();
+		await utsAuth.verifyRequestCount(
+			"signOut",
+			signOutBaseline + 1,
+			"The sidebar retry should finish the fenced sign-out with DELETE /auth/kilo",
+		);
+		await utsAuthPage.verifySignedOutBehindFence();
+
+		// The CLI's still-durable fence clears only once it reports a plain sign-out.
+		utsAuth.setAuthStatus(managedStatus.signedOut);
+		await utsAuthPage.clickSignOutRetry();
+		await utsAuthPage.verifySignedOutSummary();
+		await utsAuthPage.verifySignOutFenceCleared();
+	});
+
 	test("refuses to sign in an inactive grant and recovers by signing out", async ({
 		utsAuth,
 		utsAuthPage,
@@ -118,7 +148,7 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 		await utsAuthPage.verifySidebarSignInLabel("Sign in");
 		const sidebarCallback = utsAuth.gate("callback");
 		await utsAuthPage.clickSidebarSignIn();
-		await utsAuthPage.openAccountSection();
+		await utsAuthPage.verifyAccountSectionVisible();
 		await utsAuthPage.verifyWaiting(UTS_DEVICE_CODE);
 		const sidebarGate = await sidebarCallback;
 		await utsAuthPage.clickCancel();
@@ -132,7 +162,7 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 		await utsAuthPage.verifySidebarSignInLabel("Reconnect");
 		const reconnectCallback = utsAuth.gate("callback");
 		await utsAuthPage.clickSidebarSignIn();
-		await utsAuthPage.openAccountSection();
+		await utsAuthPage.verifyAccountSectionVisible();
 		await utsAuth.verifyBody(
 			"authorize",
 			{ method: 0, flow: "device", reconnect: true },
@@ -194,7 +224,7 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 		await utsAuthPage.verifyGate(utsAuthCopy.notebooksGate, utsAuthCopy.gateSignIn);
 		const gateCallback = utsAuth.gate("callback");
 		await utsAuthPage.clickGateButton();
-		await utsAuthPage.openAccountSection();
+		await utsAuthPage.verifyAccountSectionVisible();
 		await utsAuthPage.verifyWaiting(UTS_DEVICE_CODE);
 		const gateCallbackRequest = await gateCallback;
 		await utsAuthPage.clickCancel();
@@ -208,7 +238,7 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 		await utsAuthPage.verifyGate(utsAuthCopy.notebooksGateReconnect, utsAuthCopy.gateReconnect);
 		const reconnectCallback = utsAuth.gate("callback");
 		await utsAuthPage.clickGateButton();
-		await utsAuthPage.openAccountSection();
+		await utsAuthPage.verifyAccountSectionVisible();
 		await utsAuthPage.verifyWaiting(UTS_DEVICE_CODE);
 		const reconnectGate = await reconnectCallback;
 		await utsAuthPage.clickCancel();
@@ -229,7 +259,7 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 			utsAuthCopy.gateContinueInSettings,
 		);
 		await utsAuthPage.clickGateButton();
-		await utsAuthPage.openAccountSection();
+		await utsAuthPage.verifyAccountSectionVisible();
 		await utsAuthPage.verifyDeviceError("Kilo did not start the sign-in (HTTP 500).");
 		await utsAuth.verifyNoNewRequests(
 			"authorize",
@@ -260,7 +290,7 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 			signOutBaseline + 1,
 			"The fence's gate action should remove the CLI's credentials",
 		);
-		await utsAuthPage.openAccountSection();
+		await utsAuthPage.verifyAccountSectionVisible();
 		await utsAuthPage.verifySignedOutSummary();
 
 		// 5. An inactive grant: the gate signs out, and signing in then unlocks.
@@ -271,7 +301,7 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 		await utsAuthPage.verifyEnvironmentsGated();
 		utsAuth.setAuthStatus(managedStatus.signedOut);
 		await utsAuthPage.clickGateButton();
-		await utsAuthPage.openAccountSection();
+		await utsAuthPage.verifyAccountSectionVisible();
 		await utsAuthPage.verifySignedOutSummary();
 
 		await signInThroughAccount(utsAuth, utsAuthPage);

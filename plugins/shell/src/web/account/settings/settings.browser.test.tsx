@@ -32,9 +32,18 @@ const WAITING = {
 		status: "waiting" as const,
 		code: "ABCD-1234",
 		verificationUrl: "https://app.kilo.ai/device",
-		expiresIn: 900,
+		expiresAt: Date.now() + 900_000,
 	},
 };
+
+/** Seconds the device panel's countdown says are left. */
+function countdownSeconds(): number {
+	const label =
+		page.getByTestId("kilo-account-countdown").element().getAttribute("aria-label") ?? "";
+	const match = /^(\d+):(\d{2}) remaining$/.exec(label);
+	if (!match) throw new Error(`The device panel should show a mm:ss countdown; saw "${label}"`);
+	return Number(match[1]) * 60 + Number(match[2]);
+}
 
 async function openAccountPanel(options: Parameters<typeof bootAccount>[0] = {}) {
 	const app = await bootAccount(options);
@@ -180,6 +189,40 @@ describe("Kilo account panel", () => {
 		);
 		await page.getByTestId("kilo-account-cancel").click();
 		await vi.waitFor(() => expect(methods.cancelSignIn).toHaveBeenCalled());
+	});
+
+	it("continues the device deadline after the panel remounts", async () => {
+		const deadline = Date.now() + 90_000;
+		const app = await bootAccount({
+			account: {
+				...SIGNED_OUT,
+				deviceSignIn: {
+					status: "waiting",
+					code: "ABCD-1234",
+					verificationUrl: "https://app.kilo.ai/device",
+					expiresAt: deadline,
+				},
+			},
+		});
+		const panel = app.host.renderSlot(AccountPanel);
+
+		await expect.element(page.getByTestId("kilo-account-countdown")).toBeVisible();
+		const before = countdownSeconds();
+		expect(before).toBeGreaterThan(80);
+		expect(before).toBeLessThanOrEqual(90);
+
+		// Leaving Account settings and returning remounts the panel after 31 s.
+		// With the CLI's absolute deadline it shows 31 s less, never the full
+		// interval again — a mounted duration would restart at `before`.
+		panel.unmount();
+		const clock = vi.spyOn(Date, "now");
+		try {
+			clock.mockReturnValue(deadline - (before - 31) * 1_000);
+			app.host.renderSlot(AccountPanel);
+			await vi.waitFor(() => expect(countdownSeconds()).toBe(before - 31));
+		} finally {
+			clock.mockRestore();
+		}
 	});
 
 	it("shows sign-in starting and finishing", async () => {

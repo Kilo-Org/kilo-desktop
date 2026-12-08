@@ -705,9 +705,10 @@ describe("signing in to Kilo", () => {
 		await vi.waitFor(() =>
 			expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({ status: "waiting" }),
 		);
-		const { expiresIn } = accountOf(kernel).getState().deviceSignIn;
-		expect(expiresIn).toBeGreaterThan(290);
-		expect(expiresIn).toBeLessThanOrEqual(300);
+		const { expiresAt } = accountOf(kernel).getState().deviceSignIn;
+		// Published as the CLI's absolute deadline, so a remounted panel can
+		// compute the time actually left instead of restarting the interval.
+		expect(expiresAt).toBe(account.expiresAt);
 	});
 
 	it("keeps sign-out available for an inactive managed grant", async () => {
@@ -750,6 +751,105 @@ describe("signing in to Kilo", () => {
 			signedIn: false,
 		});
 		expect(account.authorizeOptions).toEqual([]);
+	});
+
+	it("refuses to enroll while a managed sign-out is unfinished", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.managed = { state: "failed", reason: "revocation_pending" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState()).toMatchObject({
+				signOutError: "Sign-out didn’t finish; retry",
+				legacyAccount: true,
+			}),
+		);
+
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		await expect(accountOf(kernel).methods.reconnect(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+
+		expect(account.authorizeOptions).toEqual([]);
+	});
+
+	it("does not authorize after a lost attempt unless the CLI reads as plain signed out", async () => {
+		const cases: readonly {
+			readonly label: string;
+			readonly read: () => Promise<ManagedAuthStatus>;
+		}[] = [
+			{
+				label: "an inactive grant",
+				read: async () => ({
+					managed: { state: "failed", reason: "inactive" },
+					legacyAccount: false,
+				}),
+			},
+			{
+				label: "a revocation fence",
+				read: async () => ({
+					managed: { state: "failed", reason: "revocation_pending" },
+					legacyAccount: false,
+				}),
+			},
+			{
+				label: "a pending attempt",
+				read: async () => ({ managed: { state: "pending" }, legacyAccount: false }),
+			},
+			{
+				label: "an unreadable reply",
+				read: async () => {
+					throw new Error("offline");
+				},
+			},
+		];
+		for (const { label, read } of cases) {
+			const account = new FakeKiloAccount();
+			const { kernel } = await boot({ account });
+			await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+			const first = accountOf(kernel).methods.signIn(undefined);
+			await vi.waitFor(() =>
+				expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+			);
+			account.deny("socket hang up");
+			await expect(first).resolves.toEqual({ signedIn: false });
+
+			account.authStatus = read;
+			await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+				signedIn: false,
+			});
+			expect(account.authorizeOptions, label).toHaveLength(1);
+			await accountOf(kernel).methods.cancelSignIn(undefined);
+		}
+	});
+
+	it("reconnects when the read after a lost attempt finds a pre-UTS sign-in", async () => {
+		const account = new FakeKiloAccount();
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const first = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.deny("socket hang up");
+		await expect(first).resolves.toEqual({ signedIn: false });
+
+		// The CLI's own fresh read owns the marker, so the retry reconnects.
+		account.legacyAccount = true;
+		void accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() => expect(account.authorizeOptions).toHaveLength(2));
+		expect(account.authorizeOptions[1]).toEqual({ reconnect: true });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({
+				status: "waiting",
+				reconnect: true,
+			}),
+		);
+		await accountOf(kernel).methods.cancelSignIn(undefined);
 	});
 
 	it("leaves the confirmation screen when the attempt has expired", async () => {
@@ -966,7 +1066,7 @@ describe("signing in to Kilo", () => {
 
 	it("transitions to signed in when a lost callback had already committed", async () => {
 		const account = new FakeKiloAccount();
-		const { kernel } = await boot({ account });
+		const { kernel, tracked } = await boot({ account });
 		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
 
 		const first = accountOf(kernel).methods.signIn(undefined);
@@ -989,6 +1089,8 @@ describe("signing in to Kilo", () => {
 			profile: PROFILE,
 			deviceSignIn: { status: "idle" },
 		});
+		// A sign-in this flow cannot prove is not reported as an app login.
+		expect(events(tracked)).not.toContain("kilo.core/logged-in");
 	});
 
 	it("keeps the attempt and reports a failed cancel instead of starting again", async () => {

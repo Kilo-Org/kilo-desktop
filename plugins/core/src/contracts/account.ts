@@ -46,8 +46,8 @@ export const deviceSignInSchema = z.object({
 	status: z.enum(["idle", "initiating", "waiting", "confirming", "finishing", "error"]),
 	code: z.string().optional(),
 	verificationUrl: z.string().optional(),
-	/** Seconds the code stays valid, when the CLI names a deadline. */
-	expiresIn: z.number().optional(),
+	/** When the CLI's device code deadline passes, as Unix milliseconds. */
+	expiresAt: z.number().optional(),
 	/** The account the CLI asks the person to confirm before attaching it. */
 	account: z.object({ email: z.string(), name: z.string().nullable().optional() }).optional(),
 	/** The exact managed attempt awaiting confirmation or still available to cancel after an error. */

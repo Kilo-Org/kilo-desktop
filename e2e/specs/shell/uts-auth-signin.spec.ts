@@ -61,6 +61,11 @@ test.describe("UTS managed sign-in", () => {
 			stubReads,
 			"The detached stub must not answer the real CLI's account read",
 		);
+		// With only the bundled CLI answering, prove it is the pinned binary the
+		// server manager started and that its own loopback account route returns
+		// HTTP 200 JSON behind the app's Basic credential. The UI's signed-out row
+		// alone cannot tell that apart from a failed read.
+		await utsAuthPage.verifyRealCliAccountStatus();
 		await utsAuth.attach();
 		await utsAuth.refreshAccount();
 		await utsAuthPage.verifySignedOutSummary();
@@ -136,6 +141,38 @@ test.describe("UTS managed sign-in", () => {
 		await utsAuthPage.clickRefreshBalance();
 		await utsAuthPage.verifyBalance("$30.25");
 		await utsAuthPage.verifySidebarSignedIn(UTS_DISPLAY_NAME);
+	});
+
+	test("keeps the CLI's device deadline across leaving Account settings", async ({
+		utsAuth,
+		utsAuthPage,
+	}) => {
+		const callback = utsAuth.gate("callback");
+		const authorize = utsAuth.gate("authorize");
+		await utsAuthPage.clickSignIn();
+		const authorizeGate = await authorize;
+		await authorizeGate.respond(200, {
+			url: UTS_DEVICE_URL,
+			attemptID: "att-deadline-1",
+			expiresAt: Date.now() + 90_000,
+		});
+		await utsAuthPage.verifyWaiting(UTS_DEVICE_CODE);
+		await utsAuthPage.verifyCountdownWithin(90);
+		// Let the absolute deadline tick down first, so a remount that restarted
+		// the full interval would show more time than this.
+		await utsAuthPage.waitForCountdownBelow(90);
+		const before = await utsAuthPage.readCountdownSeconds();
+
+		// AI Providers replaces the Account page, unmounting the device panel.
+		await utsAuthPage.openAiProvidersSection();
+		await utsAuthPage.openAccountSection();
+		await utsAuthPage.verifyWaiting(UTS_DEVICE_CODE);
+		await utsAuthPage.verifyCountdownContinues(before);
+
+		const callbackGate = await callback;
+		await utsAuthPage.clickCancel();
+		await callbackGate.waitForAbort();
+		await utsAuthPage.verifySignedOutSummary();
 	});
 
 	test("renders an organization account without Kilo Pass or a switcher", async ({

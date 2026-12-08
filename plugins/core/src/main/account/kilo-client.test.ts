@@ -27,7 +27,13 @@ interface Seen {
 	readonly body: unknown;
 }
 
-let server: Server | undefined;
+/** Every loopback server a test started, so teardown closes all of them. */
+const servers: Server[] = [];
+
+function closeServer(server: Server): Promise<void> {
+	server.closeAllConnections();
+	return new Promise((resolve) => server.close(() => resolve()));
+}
 
 async function listen(
 	seen: Seen[],
@@ -37,7 +43,7 @@ async function listen(
 	callbackBody: unknown = true,
 	confirmBody: unknown = {},
 ): Promise<ServerConnection> {
-	server = createServer(async (request: IncomingMessage, response) => {
+	const server = createServer(async (request: IncomingMessage, response) => {
 		const chunks: Buffer[] = [];
 		for await (const chunk of request) chunks.push(chunk as Buffer);
 		const text = Buffer.concat(chunks).toString("utf8");
@@ -76,7 +82,8 @@ async function listen(
 			response.end(JSON.stringify({ message: "not found" }));
 		}
 	});
-	await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+	servers.push(server);
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	const address = server.address() as AddressInfo;
 	return {
 		baseUrl: `http://127.0.0.1:${address.port}`,
@@ -88,9 +95,8 @@ async function listen(
 	};
 }
 
-afterEach(() => {
-	server?.close();
-	server = undefined;
+afterEach(async () => {
+	await Promise.all(servers.splice(0).map(closeServer));
 });
 
 describe("the Kilo account client's managed attempt bridge", () => {

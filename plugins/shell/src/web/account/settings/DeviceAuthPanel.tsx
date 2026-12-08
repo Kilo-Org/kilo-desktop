@@ -15,28 +15,31 @@ export function formatTime(seconds: number): string {
 	return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
-/** Seconds left on the device code, ticking while the login is waiting; absent without a deadline. */
+/**
+ * Seconds left on the device code, computed from the CLI's absolute deadline so
+ * leaving and returning to the panel continues the same countdown; absent
+ * without a deadline.
+ */
 export function useDeviceAuthCountdown(deviceAuth: DeviceSignInState): number | undefined {
-	const expiresIn = deviceAuth.expiresIn;
+	const expiresAt = deviceAuth.expiresAt;
 	const status = deviceAuth.status;
-	const [remaining, setRemaining] = useState(expiresIn ?? 0);
-	const [countdownFor, setCountdownFor] = useState({ status, expiresIn });
-	if (countdownFor.status !== status || countdownFor.expiresIn !== expiresIn) {
-		setCountdownFor({ status, expiresIn });
-		if (status === "waiting" && expiresIn !== undefined) setRemaining(expiresIn);
+	const [now, setNow] = useState(() => Date.now());
+	const [readingFor, setReadingFor] = useState({ status, expiresAt });
+	// A new phase or deadline reads the clock before this render commits, so a
+	// panel that opened earlier never shows more time than the deadline allows.
+	if (readingFor.status !== status || readingFor.expiresAt !== expiresAt) {
+		setReadingFor({ status, expiresAt });
+		setNow(Date.now());
 	}
 
 	useEffect(() => {
-		if (status !== "waiting" || expiresIn === undefined) return;
-		const started = Date.now();
-		const id = window.setInterval(() => {
-			const elapsed = Math.floor((Date.now() - started) / 1000);
-			setRemaining(Math.max(0, expiresIn - elapsed));
-		}, 1000);
+		if (status !== "waiting" || expiresAt === undefined) return;
+		const id = window.setInterval(() => setNow(Date.now()), 1000);
 		return () => window.clearInterval(id);
-	}, [status, expiresIn]);
+	}, [status, expiresAt]);
 
-	return expiresIn === undefined ? undefined : remaining;
+	if (expiresAt === undefined) return undefined;
+	return Math.max(0, Math.ceil((expiresAt - now) / 1000));
 }
 
 /**
@@ -239,7 +242,11 @@ export function DeviceAuthPanel({
 						{remaining !== undefined ? (
 							<>
 								<span aria-hidden="true">·</span>
-								<span className="tabular-nums" aria-label={`${formatTime(remaining)} remaining`}>
+								<span
+									className="tabular-nums"
+									data-qa-id="kilo-account-countdown"
+									aria-label={`${formatTime(remaining)} remaining`}
+								>
 									{formatTime(remaining)}
 								</span>
 							</>

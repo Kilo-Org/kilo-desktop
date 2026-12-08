@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import {
 	click,
 	expectElementToBeDisabled,
@@ -15,10 +18,29 @@ import {
 import { expect, type ElectronApplication } from "@playwright/test";
 
 import { utsAuthCopy, utsAuthTimeouts } from "../../testdata/uts-auth.js";
+import { callDomainObject } from "../../utils/kernel-bridge.js";
+import { repoRoot } from "../../utils/paths.js";
 import { UTS_BRIDGE_KEYS } from "../../utils/uts-auth-stub.js";
 
 /** The device panel's own controls, which the Account, Providers and onboarding views share. */
 const DEVICE_PANEL = '[data-qa-id="kilo-account-device-auth"]';
+
+/** The Kilo CLI version kilo.core pins for every platform package. */
+function pinnedCliVersion(): string {
+	const manifest = JSON.parse(
+		readFileSync(path.join(repoRoot, "plugins/core/package.json"), "utf8"),
+	) as { optionalDependencies?: Record<string, string> };
+	const pins = new Set(
+		Object.entries(manifest.optionalDependencies ?? {})
+			.filter(([name]) => name.startsWith("@kilocode/cli-"))
+			.map(([, version]) => version),
+	);
+	const [version] = pins;
+	if (version === undefined || pins.size !== 1) {
+		throw new Error("plugins/core should pin one Kilo CLI version for every platform");
+	}
+	return version;
+}
 
 /**
  * Every surface the managed (UTS) Kilo account draws: Settings → Account, the
@@ -79,6 +101,7 @@ export class UtsAuthPage {
 	private readonly sidebarAccount = () => getLocatorByTestId("sidebar-kilo-account");
 	private readonly sidebarSignIn = () => getLocatorByTestId("sidebar-kilo-login");
 	private readonly sidebarSignOut = () => getLocatorByTestId("sidebar-kilo-logout");
+	private readonly sidebarSignOutRetry = () => getLocatorByTestId("sidebar-kilo-signout-retry");
 	private readonly sidebarSigningIn = () => getLocatorByTestId("sidebar-kilo-signing-in");
 	private readonly sidebarProfileError = () => getLocatorByTestId("sidebar-kilo-profile-error");
 	private readonly sidebarMenuSettings = () => getLocatorByTestId("sidebar-kilo-settings");
@@ -107,6 +130,21 @@ export class UtsAuthPage {
 		await click(getLocatorByTestId("settings-section-account"));
 		await expectElementToBeVisible(getLocatorByTestId("account-page"), {
 			message: "Account settings should open",
+		});
+		await this.waitForAccountSettled();
+	}
+
+	/**
+	 * The account action itself must have opened Settings → Account: this never
+	 * clicks the settings section, so a gate, sidebar or panel action that only
+	 * starts a sign-in without navigating fails here.
+	 */
+	async verifyAccountSectionVisible(): Promise<void> {
+		await expectElementToBeVisible(getLocatorByTestId("account-page"), {
+			message: "The account action should open Settings → Account",
+		});
+		await expectElementToBeVisible(this.kiloRow(), {
+			message: "The account page should show the Kilo account row",
 		});
 		await this.waitForAccountSettled();
 	}
@@ -232,6 +270,49 @@ export class UtsAuthPage {
 			message: "The waiting panel should offer to open the browser again",
 		});
 		await expectElementToBeVisible(this.deviceCancel(), "The waiting panel should offer Cancel");
+	}
+
+	/** Seconds left on the device code, read from the panel's own countdown label. */
+	async readCountdownSeconds(): Promise<number> {
+		const label = await getAttribute(this.countdown(), "aria-label");
+		const match = /^(\d+):(\d{2}) remaining$/.exec(label ?? "");
+		if (!match) {
+			throw new Error(`The device panel should show a mm:ss countdown; saw "${label}"`);
+		}
+		return Number(match[1]) * 60 + Number(match[2]);
+	}
+
+	/** The countdown names a deadline no further than `seconds` away. */
+	async verifyCountdownWithin(seconds: number): Promise<void> {
+		const remaining = await this.readCountdownSeconds();
+		if (remaining <= 0 || remaining > seconds) {
+			throw new Error(
+				`The countdown should be within 1..${seconds} seconds; it shows ${remaining}`,
+			);
+		}
+	}
+
+	/** Waits until the countdown shows fewer seconds than `seconds`. */
+	async waitForCountdownBelow(seconds: number): Promise<void> {
+		await expect
+			.poll(() => this.readCountdownSeconds(), {
+				message: `The countdown should fall below ${seconds} seconds`,
+				timeout: utsAuthTimeouts.uiMs,
+			})
+			.toBeLessThan(seconds);
+	}
+
+	/**
+	 * A remounted panel counts down from the CLI's absolute deadline, so it may
+	 * only show the same or less time than before — never the full interval again.
+	 */
+	async verifyCountdownContinues(before: number): Promise<void> {
+		const remaining = await this.readCountdownSeconds();
+		if (remaining > before) {
+			throw new Error(
+				`The remounted countdown should keep falling from ${before} seconds; it shows ${remaining}`,
+			);
+		}
 	}
 
 	async verifyConfirming(): Promise<void> {
@@ -474,6 +555,20 @@ export class UtsAuthPage {
 		});
 	}
 
+	/** A durable revocation fence: the sidebar's only account action is the retry. */
+	async verifySidebarSignOutRetryLabel(): Promise<void> {
+		await expectElementToBeVisible(this.sidebarSignOutRetry(), {
+			message: "A fenced sign-out should offer its retry in the sidebar",
+			timeout: utsAuthTimeouts.accountSettledMs,
+		});
+		await expectElementToContainText(this.sidebarSignOutRetry(), "Retry sign out", {
+			message: "The sidebar action should be labelled Retry sign out",
+		});
+		await expectElementToBeHidden(this.sidebarSignIn(), {
+			message: "A fenced sign-out should not offer Sign in in the sidebar",
+		});
+	}
+
 	async verifySidebarSigningIn(): Promise<void> {
 		await expectElementToBeVisible(this.sidebarSigningIn(), {
 			message: "The sidebar should show the sign-in in progress",
@@ -498,6 +593,10 @@ export class UtsAuthPage {
 
 	async clickSidebarSignOut(): Promise<void> {
 		await click(this.sidebarSignOut());
+	}
+
+	async clickSidebarRetrySignOut(): Promise<void> {
+		await click(this.sidebarSignOutRetry());
 	}
 
 	async openSidebarMenu(): Promise<void> {
@@ -795,6 +894,94 @@ export class UtsAuthPage {
 
 	async clickOnboardingSignOutRetry(): Promise<void> {
 		await click(this.onboardingSignOutRetry());
+	}
+
+	// — Bundled Kilo CLI ——————————————————————————————————————————————
+
+	/** The app's own connection to the bundled Kilo CLI it started. */
+	private async serverConnection(): Promise<{
+		readonly baseUrl: string;
+		readonly username: string;
+		readonly password: string;
+		readonly version: string;
+		readonly globalDirectory: string;
+	}> {
+		const value = await callDomainObject({
+			domainId: "kilo.core/server",
+			method: "connect",
+			caller: "kilo.shell",
+		});
+		const fields: Record<string, unknown> =
+			typeof value === "object" && value !== null ? value : {};
+		const { baseUrl, username, password, version, globalDirectory } = fields;
+		if (
+			typeof baseUrl !== "string" ||
+			typeof username !== "string" ||
+			typeof password !== "string" ||
+			typeof version !== "string" ||
+			typeof globalDirectory !== "string"
+		) {
+			throw new Error(
+				`kilo.core/server connect should answer with a server connection; got ${JSON.stringify(value)}`,
+			);
+		}
+		return { baseUrl, username, password, version, globalDirectory };
+	}
+
+	/**
+	 * Proves the real bundled CLI answers the account read: the server manager
+	 * started the pinned binary, it answers its loopback auth-status route with
+	 * HTTP 200 JSON behind its Basic credential, and the pinned version is the
+	 * one running. Run with the auth stub detached, so only the real CLI answers.
+	 */
+	async verifyRealCliAccountStatus(): Promise<void> {
+		const connection = await this.serverConnection();
+		const pinned = pinnedCliVersion();
+		if (connection.version !== pinned) {
+			throw new Error(
+				`The running Kilo CLI should be the pinned ${pinned}; it reports ${connection.version}`,
+			);
+		}
+		const credentials = Buffer.from(
+			`${connection.username}:${connection.password}`,
+		).toString("base64");
+		const authorization = `Basic ${credentials}`;
+		const answer = await this.app.evaluate(
+			async (
+				_electron,
+				options: { baseUrl: string; directory: string; authorization: string },
+			) => {
+				const url = new URL("/kilo/auth-status", options.baseUrl);
+				url.searchParams.set("directory", options.directory);
+				const response = await fetch(url, {
+					headers: { Authorization: options.authorization },
+				});
+				return { status: response.status, text: await response.text() };
+			},
+			{
+				baseUrl: connection.baseUrl,
+				directory: connection.globalDirectory,
+				authorization,
+			},
+		);
+		if (answer.status !== 200) {
+			throw new Error(
+				`The bundled Kilo CLI should answer GET /kilo/auth-status with HTTP 200; got ${answer.status}: ${answer.text}`,
+			);
+		}
+		let body: unknown;
+		try {
+			body = JSON.parse(answer.text);
+		} catch {
+			throw new Error(
+				`The bundled Kilo CLI should answer GET /kilo/auth-status with JSON; got ${answer.text}`,
+			);
+		}
+		if (typeof body !== "object" || body === null || Array.isArray(body)) {
+			throw new Error(
+				`The bundled Kilo CLI's account status should be a JSON object; got ${answer.text}`,
+			);
+		}
 	}
 
 	// — OS hand-offs recorded in the main process ——————————————————————

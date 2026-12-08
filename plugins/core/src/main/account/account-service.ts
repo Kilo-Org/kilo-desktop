@@ -50,6 +50,15 @@ export interface KiloAccountClient {
 
 const IDLE: DeviceSignInState = { status: "idle" };
 type ConfirmationOutcome = "confirmed" | "cancelled";
+/**
+ * What one account read proved: a still signed-out CLI, a signed-in one, or a
+ * reply that cannot justify starting or attributing a sign-in (a transport
+ * error, `pending`, an inactive or revocation-pending grant, or a stale read).
+ */
+type ReadOutcome =
+	| { readonly kind: "signed_out"; readonly legacyAccount: boolean }
+	| { readonly kind: "signed_in" }
+	| { readonly kind: "other" };
 interface HeldConfirmation {
 	readonly attemptID: string;
 	readonly resolve: (outcome: ConfirmationOutcome) => void;
@@ -189,15 +198,22 @@ export class AccountService {
 	}
 
 	signIn(): Promise<{ signedIn: boolean }> {
-		// An inactive grant must be cleared first; a pre-UTS sign-in only reconnects.
-		if (this.#inactive) return Promise.resolve({ signedIn: false });
+		// An unfinished sign-out must finish first; an inactive grant is cleared the
+		// same way, and a pre-UTS sign-in only reconnects.
+		if (this.#state.signOutError !== null || this.#inactive) {
+			return Promise.resolve({ signedIn: false });
+		}
 		if (this.#state.legacyAccount) return this.reconnect();
 		return this.#startSignIn(false);
 	}
 
 	/** Reconnects an existing pre-UTS Kilo sign-in through the managed reconnect. */
 	reconnect(): Promise<{ signedIn: boolean }> {
-		if (!this.#state.legacyAccount || this.#state.signedIn === true) {
+		if (
+			this.#state.signOutError !== null ||
+			!this.#state.legacyAccount ||
+			this.#state.signedIn === true
+		) {
 			return Promise.resolve({ signedIn: false });
 		}
 		return this.#startSignIn(true);
@@ -239,12 +255,17 @@ export class AccountService {
 		if (client) {
 			// The lost reply may have hidden a committed sign-in; only a still
 			// signed-out CLI may start another authorize.
-			await this.#read(client);
+			const observed = await this.#read(client);
 			if (this.#attempt !== generation) return { signedIn: false };
-			if (this.#state.signedIn === true) {
-				this.#options.onSignedIn();
-				return { signedIn: true };
-			}
+			// An unrelated host or CLI may have signed in; without attempt-scoped
+			// proof this flow cannot attribute that sign-in to the app.
+			if (observed.kind === "signed_in") return { signedIn: true };
+			// An unreadable reply, a pending attempt, or a grant that needs a
+			// sign-out first cannot justify starting another authorize.
+			if (observed.kind !== "signed_out") return { signedIn: false };
+			if (this.#state.signOutError !== null) return { signedIn: false };
+			// The fresh read owns the pre-UTS marker: start the reconnect it names.
+			return this.#runSignIn(observed.legacyAccount || reconnect);
 		}
 		return this.#runSignIn(reconnect);
 	}
@@ -486,10 +507,6 @@ export class AccountService {
 			}
 			this.#attemptID = attemptID;
 			const code = deviceUserCode({ url, instructions });
-			const expiresIn =
-				expiresAt === undefined
-					? undefined
-					: Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
 			// serve mode has no browser opener of its own; the host opens the exact URL.
 			this.#options.openUrl(url);
 			this.#set({
@@ -497,7 +514,7 @@ export class AccountService {
 					status: "waiting",
 					...(code !== undefined ? { code } : {}),
 					verificationUrl: url,
-					...(expiresIn === undefined ? {} : { expiresIn }),
+					...(expiresAt === undefined ? {} : { expiresAt }),
 					...(reconnect ? { reconnect: true } : {}),
 				},
 			});
@@ -576,18 +593,18 @@ export class AccountService {
 		if (this.#state.deviceSignIn.status !== "idle") this.#set({ deviceSignIn: IDLE });
 	}
 
-	async #read(client: KiloAccountClient): Promise<void> {
+	async #read(client: KiloAccountClient): Promise<ReadOutcome> {
 		const read = ++this.#reads;
 		let status: ManagedAuthStatus;
 		try {
 			status = await client.authStatus();
 		} catch {
-			if (read !== this.#reads) return;
+			if (read !== this.#reads) return { kind: "other" };
 			// Unknown read errors keep any existing retry notice instead of clearing it.
 			this.#set({ signedIn: false, profile: null, profileError: null });
-			return;
+			return { kind: "other" };
 		}
-		if (read !== this.#reads) return;
+		if (read !== this.#reads) return { kind: "other" };
 		const managed = status.managed;
 		const legacyAccount = status.legacyAccount;
 		const inactive = managed.state === "failed" && managed.reason === "inactive";
@@ -609,18 +626,22 @@ export class AccountService {
 				profileError: null,
 				signInExpired: inactive,
 			});
-			return;
+			// Only a plain signed-out CLI may start or attribute a sign-in; `pending`
+			// and every failure (including a revocation fence) cannot.
+			return managed.state === "signed_out"
+				? { kind: "signed_out", legacyAccount }
+				: { kind: "other" };
 		}
 		let profile: KiloProfile;
 		try {
 			profile = await client.profile();
 		} catch (error) {
-			if (read !== this.#reads) return;
+			if (read !== this.#reads) return { kind: "other" };
 			// A 401 says Kilo no longer accepts the sign-in; any other failure is passing.
 			// Not while a sign-in is storing new credentials, which are about to replace these.
 			if (error instanceof KiloUnauthorizedError && !this.#signInInProgress()) {
 				this.#markExpired(accountStatus);
-				return;
+				return { kind: "other" };
 			}
 			this.#set({
 				...accountStatus,
@@ -629,9 +650,9 @@ export class AccountService {
 				profileError: errorMessage(error, "Could not load your Kilo account"),
 				signInExpired: false,
 			});
-			return;
+			return { kind: "signed_in" };
 		}
-		if (read !== this.#reads) return;
+		if (read !== this.#reads) return { kind: "other" };
 		this.#set({
 			...accountStatus,
 			signedIn: true,
@@ -639,6 +660,7 @@ export class AccountService {
 			profileError: null,
 			signInExpired: false,
 		});
+		return { kind: "signed_in" };
 	}
 
 	#signInInProgress(): boolean {

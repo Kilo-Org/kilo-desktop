@@ -14,20 +14,31 @@ import { test as shellTest } from "../shell.js";
  */
 async function startUtsAuthStub(electronApp: ElectronApplication): Promise<UtsAuthStub> {
 	const stub = await UtsAuthStub.start();
-	await stub.attach(electronApp);
-	await stub.reset();
-	await stub.cancelSignIn();
-	await stub.refreshAccount();
-	await stub.reset();
+	try {
+		await stub.attach(electronApp);
+		await stub.reset();
+		await stub.cancelSignIn();
+		await stub.refreshAccount();
+		await stub.reset();
+	} catch (error) {
+		// A half-started stub must not keep its loopback port or bridge alive.
+		await stub.close().catch(() => undefined);
+		throw error;
+	}
 	return stub;
 }
 
 /** Leaves the app signed out and stops routing its account reads to the stub. */
 async function stopUtsAuthStub(stub: UtsAuthStub): Promise<void> {
-	await stub.reset();
-	await stub.cancelSignIn();
-	await stub.refreshAccount().catch(() => undefined);
-	await stub.close();
+	try {
+		await stub.reset();
+		await stub.cancelSignIn();
+		await stub.refreshAccount().catch(() => undefined);
+	} finally {
+		// Closing always runs: it also detaches the Electron main bridge, even when
+		// a teardown RPC failed against an app that is already gone.
+		await stub.close();
+	}
 }
 
 /** Settings → Account flows, with the Kilo Gateway card and the sidebar dock. */

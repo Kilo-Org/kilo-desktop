@@ -973,7 +973,7 @@ describe("signing in to Kilo", () => {
 
 	it("keeps the reconcile guard across a CLI restart while the startup read is pending", async () => {
 		const account = new FakeKiloAccount();
-		const { kernel, setServer } = await boot({ account });
+		const { kernel, setServerStatus } = await boot({ account });
 		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
 
 		const first = accountOf(kernel).methods.signIn(undefined);
@@ -994,11 +994,14 @@ describe("signing in to Kilo", () => {
 
 		// Restart the CLI while the startup auth-status read is still held; the
 		// committed durable grant must be reconciled before any fresh authorize.
-		setServer({ status: "starting" });
+		setServerStatus({ status: "starting" });
 		await vi.waitFor(() => expect(accountOf(kernel).getState().connection).toBe("pending"));
 
 		account.authenticated = true;
-		const { promise: heldReads, resolve: releaseReads } = Promise.withResolvers<void>();
+		let releaseReads!: () => void;
+		const heldReads = new Promise<void>((resolve) => {
+			releaseReads = resolve;
+		});
 		let pendingReads = 0;
 		account.authStatus = async () => {
 			pendingReads += 1;
@@ -1006,7 +1009,7 @@ describe("signing in to Kilo", () => {
 			return read();
 		};
 
-		setServer({ status: "ready" });
+		setServerStatus({ status: "ready", version: "7.8.27" });
 		await vi.waitFor(() => expect(pendingReads).toBe(1));
 
 		const retry = accountOf(kernel).methods.signIn(undefined);

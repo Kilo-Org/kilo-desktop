@@ -2,6 +2,7 @@ import { createElement } from "react";
 
 import {
 	KernelCommand,
+	KernelOs,
 	KernelRoot,
 	KernelWindows,
 	type DomainObjectContext,
@@ -9,6 +10,7 @@ import {
 } from "@kilo-desktop/kernel";
 
 import { ShellWindow } from "../../contracts";
+import { DOCUMENTATION_URL } from "../documentation";
 import { startAppMenu } from "./app-menu";
 import { connectWindowNavigation, routeDeepLinks, routerGo } from "./navigation";
 import { createShellRouter } from "./router";
@@ -51,6 +53,9 @@ export function activateFrame(sdk: PluginSdk): DomainObjectContext<typeof ShellW
 		if (!sdk.windowId) return;
 		return sdk.domainObjects.get(KernelWindows)?.methods.close({ windowId: sdk.windowId });
 	});
+	sdk.extensions.implement(KernelCommand, "open-documentation", () =>
+		sdk.domainObjects.get(KernelOs)?.methods.openExternal({ url: DOCUMENTATION_URL }),
+	);
 
 	if (!router || !ui || !go) return windowCtx;
 

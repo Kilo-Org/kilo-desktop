@@ -109,16 +109,14 @@ export const heldProjection = {
 export const utsAuthCopy = {
 	notSignedIn: "Not signed in.",
 	signedInAs: (email: string) => `Signed in as ${email}`,
-	expired:
-		"Your sign-in has expired or was revoked. Sign out, then sign in again.",
+	expired: "Your sign-in has expired or was revoked. Sign out, then sign in again.",
 	profileUnavailable: "Your account is connected, but its profile could not be loaded.",
 	signOutFence: "Sign-out didn’t finish; retry",
 	confirmHeading: "Confirm this Kilo account",
 	confirmAccount: `${UTS_DISPLAY_NAME} (${UTS_EMAIL})`,
 	confirmBusy: "Confirming…",
 	confirmAccountBusy: "Kilo could not confirm this account. Try again.",
-	rateLimited: (seconds: number) =>
-		`Too many sign-in attempts. Try again in ${seconds} seconds.`,
+	rateLimited: (seconds: number) => `Too many sign-in attempts. Try again in ${seconds} seconds.`,
 	signInInProgress: "A Kilo sign-in is already in progress.",
 	expiredAttempt: "This sign-in attempt expired.",
 	deniedAttempt: "Kilo browser sign-in was denied.",

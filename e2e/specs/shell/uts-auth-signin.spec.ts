@@ -166,10 +166,7 @@ test.describe("UTS managed sign-in", () => {
 		await utsAuthPage.verifySidebarSigningIn();
 		await utsAuthPage.clickCancel();
 		await callbackGate.waitForAbort();
-		await utsAuth.verifyRequestAborted(
-			"callback",
-			"Cancelling should drop the waiting callback",
-		);
+		await utsAuth.verifyRequestAborted("callback", "Cancelling should drop the waiting callback");
 		await utsAuthPage.verifySignedOutSummary();
 	});
 

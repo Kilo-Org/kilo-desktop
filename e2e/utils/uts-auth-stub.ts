@@ -194,10 +194,7 @@ export class UtsAuthStub {
 		const attached = this.app;
 		if (!attached) throw new Error("The UTS auth stub needs an app to attach to.");
 		await attached.evaluate(
-			async (
-				{ shell, clipboard },
-				{ stubUrl, paths }: { stubUrl: string; paths: string[] },
-			) => {
+			async ({ shell, clipboard }, { stubUrl, paths }: { stubUrl: string; paths: string[] }) => {
 				const scope = globalThis as unknown as UtsBridgeScope;
 				const stubOrigin = new URL(stubUrl).origin;
 
@@ -209,7 +206,7 @@ export class UtsAuthStub {
 					shell.openExternal = async (url: string) => {
 						scope.__kiloUtsOpenedUrls?.push(url);
 					};
-					clipboard.writeText = (text: string) => {
+					clipboard.writeText = async (text: string) => {
 						scope.__kiloUtsCopiedTexts?.push(text);
 					};
 					scope.__kiloUtsShellInstalled = true;
@@ -223,19 +220,14 @@ export class UtsAuthStub {
 					init?: RequestInit,
 				): Promise<Response> => {
 					const target =
-						typeof input === "string"
-							? input
-							: input instanceof URL
-								? input.toString()
-								: input.url;
+						typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
 					let parsed: URL;
 					try {
 						parsed = new URL(target);
 					} catch {
 						return originalFetch(input, init);
 					}
-					const loopback =
-						parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
+					const loopback = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
 					if (!loopback || parsed.origin === stubOrigin || !paths.includes(parsed.pathname)) {
 						return originalFetch(input, init);
 					}
@@ -422,20 +414,12 @@ export class UtsAuthStub {
 	}
 
 	/** Waits until the route has been requested `expected` times. */
-	async verifyRequestCount(
-		route: UtsAuthRoute,
-		expected: number,
-		message: string,
-	): Promise<void> {
+	async verifyRequestCount(route: UtsAuthRoute, expected: number, message: string): Promise<void> {
 		await expect.poll(() => this.requestCount(route), { message }).toBe(expected);
 	}
 
 	/** Waits until the route's request count is still the `baseline` the caller saw. */
-	async verifyNoNewRequests(
-		route: UtsAuthRoute,
-		baseline: number,
-		message: string,
-	): Promise<void> {
+	async verifyNoNewRequests(route: UtsAuthRoute, baseline: number, message: string): Promise<void> {
 		await expect.poll(() => this.requestCount(route), { message }).toBe(baseline);
 	}
 
@@ -447,11 +431,7 @@ export class UtsAuthStub {
 	}
 
 	/** The last request of a route named the attempt in its query string. */
-	async verifyAttemptQuery(
-		route: UtsAuthRoute,
-		attemptID: string,
-		message: string,
-	): Promise<void> {
+	async verifyAttemptQuery(route: UtsAuthRoute, attemptID: string, message: string): Promise<void> {
 		await expect
 			.poll(() => this.lastRequest(route)?.query["attemptID"], { message })
 			.toBe(attemptID);

@@ -777,11 +777,9 @@ export class UtsAuthPage {
 	}
 
 	async verifyOnboardingSignOutFence(): Promise<void> {
-		await expectElementToContainText(
-			this.onboardingOverlay(),
-			utsAuthCopy.onboardingSignOutFence,
-			{ message: "A durable sign-out fence should say the sign-out needs finishing" },
-		);
+		await expectElementToContainText(this.onboardingOverlay(), utsAuthCopy.onboardingSignOutFence, {
+			message: "A durable sign-out fence should say the sign-out needs finishing",
+		});
 		await expectElementToContainText(this.onboardingOverlay(), utsAuthCopy.signOutFence, {
 			message: "The sign-out fence should show its retry notice",
 		});
@@ -856,5 +854,4 @@ export class UtsAuthPage {
 			if (Array.isArray(scope[name])) scope[name] = [];
 		}, key);
 	}
-
 }

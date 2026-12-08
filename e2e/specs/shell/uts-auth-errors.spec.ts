@@ -106,6 +106,7 @@ test.describe("UTS managed sign-in failures", () => {
 		const signedOutAuthorize = utsAuth.requestCount("authorize");
 		utsAuth.setReply("cancel", { body: true });
 		utsAuth.setAuthStatus(managedStatus.signedOut);
+		const retryCallback = utsAuth.gate("callback");
 		await utsAuthPage.clickRetry();
 		await utsAuth.verifyRequestOrder(
 			["cancel", "authorize"],
@@ -116,8 +117,10 @@ test.describe("UTS managed sign-in failures", () => {
 			signedOutAuthorize + 1,
 			"A still signed-out CLI should start a fresh authorize",
 		);
+		const retryGate = await retryCallback;
+		await utsAuthPage.clickCancel();
+		await retryGate.waitForAbort();
 		await utsAuthPage.verifySignedOutSummary();
-
 		// The reply may have hidden a committed sign-in: the retry re-reads and
 		// settles signed in without authorizing again.
 		utsAuth.setReply("callback", { status: 500, body: { message: "boom" } });

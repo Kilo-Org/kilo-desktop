@@ -32,7 +32,7 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 	}) => {
 		await signInThroughAccount(utsAuth, utsAuthPage);
 		await utsAuthPage.verifyBalance("$24.50");
-
+		utsAuth.setAuthStatus(managedStatus.signedOut);
 		await utsAuthPage.clickSignOut();
 		await utsAuthPage.verifySignedOutSummary();
 		await utsAuth.verifyRequestCount(
@@ -205,7 +205,7 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 		utsAuth.setAuthStatus(managedStatus.signedOut, true);
 		await utsAuth.refreshAccount();
 		await utsAuthPage.openNotebooksSection();
-		await utsAuthPage.verifyGate(utsAuthCopy.notebooksGate, utsAuthCopy.gateReconnect);
+		await utsAuthPage.verifyGate(utsAuthCopy.notebooksGateReconnect, utsAuthCopy.gateReconnect);
 		const reconnectCallback = utsAuth.gate("callback");
 		await utsAuthPage.clickGateButton();
 		await utsAuthPage.openAccountSection();
@@ -216,13 +216,15 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 		await utsAuthPage.verifyReconnectOffered();
 
 		// 3. A device flow already running: the gate only brings Settings forward.
+		utsAuth.setAuthStatus(managedStatus.signedOut);
+		await utsAuth.refreshAccount();
 		utsAuth.enqueue("authorize", () => ({ status: 500, body: { message: "boom" } }));
 		await utsAuthPage.clickSignIn();
 		await utsAuthPage.verifyDeviceError("Kilo did not start the sign-in (HTTP 500).");
 		const authorizeBaseline = utsAuth.requestCount("authorize");
 		const cancelBaseline = utsAuth.requestCount("cancel");
 		await utsAuthPage.openNotebooksSection();
-		await utsAuthPage.verifyGate(utsAuthCopy.notebooksGate, utsAuthCopy.gateContinueInSettings);
+		await utsAuthPage.verifyGate(utsAuthCopy.notebooksGateActive, utsAuthCopy.gateContinueInSettings);
 		await utsAuthPage.clickGateButton();
 		await utsAuthPage.openAccountSection();
 		await utsAuthPage.verifyDeviceError("Kilo did not start the sign-in (HTTP 500).");
@@ -243,7 +245,10 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 		utsAuth.setAuthStatus(managedStatus.revocationPending);
 		await utsAuth.refreshAccount();
 		await utsAuthPage.openNotebooksSection();
-		await utsAuthPage.verifyGate(utsAuthCopy.notebooksGate, utsAuthCopy.gateRetrySignOut);
+		await utsAuthPage.verifyGate(
+			utsAuthCopy.notebooksGateSignOutFence,
+			utsAuthCopy.gateRetrySignOut,
+		);
 		utsAuth.setAuthStatus(managedStatus.signedOut);
 		const signOutBaseline = utsAuth.requestCount("signOut");
 		await utsAuthPage.clickGateButton();
@@ -259,7 +264,7 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 		utsAuth.setAuthStatus(managedStatus.inactive);
 		await utsAuth.refreshAccount();
 		await utsAuthPage.openEnvironmentsSection();
-		await utsAuthPage.verifyGate(utsAuthCopy.environmentsGate, utsAuthCopy.gateSignOut);
+		await utsAuthPage.verifyGate(utsAuthCopy.environmentsGateExpired, utsAuthCopy.gateSignOut);
 		await utsAuthPage.verifyEnvironmentsGated();
 		utsAuth.setAuthStatus(managedStatus.signedOut);
 		await utsAuthPage.clickGateButton();

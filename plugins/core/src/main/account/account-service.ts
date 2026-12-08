@@ -214,11 +214,7 @@ export class AccountService {
 
 	/** Reconnects an existing pre-UTS Kilo sign-in through the managed reconnect. */
 	reconnect(): Promise<{ signedIn: boolean }> {
-		if (
-			this.#enrollmentBlocked() ||
-			!this.#state.legacyAccount ||
-			this.#state.signedIn === true
-		) {
+		if (this.#enrollmentBlocked() || !this.#state.legacyAccount || this.#state.signedIn === true) {
 			return Promise.resolve({ signedIn: false });
 		}
 		return this.#startSignIn(true);

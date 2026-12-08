@@ -126,7 +126,7 @@ index 6ccaa3d..deae5cc 100644
  //# sourceMappingURL=OpenCodeThreadController.d.ts.map
 \ No newline at end of file
 diff --git a/dist/OpenCodeThreadController.js b/dist/OpenCodeThreadController.js
-index 81f121b..ffdfc3b 100644
+index 81f121b..cfd3d35 100644
 --- a/dist/OpenCodeThreadController.js
 +++ b/dist/OpenCodeThreadController.js
 @@ -103,13 +103,36 @@ const isSupportedDelta = (state, messageId, partId, field) => {
@@ -212,13 +212,14 @@ index 81f121b..ffdfc3b 100644
  		this.unsubscribeFromEvents = this.getEventSource().subscribe((event) => {
  			if (event.type === "stream.reconnected") {
  				this.handleStreamReconnect();
-@@ -251,15 +294,15 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -251,15 +294,16 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  			}
  			if (event.sessionId !== this.sessionId) return;
  			this.handleServerEvent(event);
 +			this.detachFromEventsIfUnobserved(event);
  		});
 +		this.syncSessionStatus();
++		this.syncPendingInteractions();
  	}
 -	handleStreamReconnect() {
 -		this.refreshInBackground();
@@ -235,20 +236,28 @@ index 81f121b..ffdfc3b 100644
  			if (status) this.dispatch({
  				type: "session.status",
  				status
-@@ -269,6 +312,12 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -269,6 +313,20 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  				sessionId: this.sessionId
  			});
  		});
 +	}
 +	handleStreamReconnect() {
 +		this.refreshInBackground();
-+		const token = ++this.reconnectSyncToken;
 +		this.syncSessionStatus();
-+		if (this.isChildSession) return;
++		this.syncPendingInteractions();
++	}
++	/**
++	 * Reads back the prompts the server is waiting on for this session, adding
++	 * any the thread did not see. It runs on attach and after a reconnect: a
++	 * child thread only listens while its delegation is in view, so a prompt
++	 * raised meanwhile exists only in the server's list.
++	 */
++	syncPendingInteractions() {
++		const token = ++this.reconnectSyncToken;
  		this.client.permission.list(void 0, OPEN_CODE_REQUEST_OPTIONS).catch(() => null).then((response) => {
  			if (!response || token !== this.reconnectSyncToken) return;
  			for (const item of response.data ?? []) {
-@@ -295,38 +344,68 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -295,38 +353,68 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  		});
  	}
  	dispose() {
@@ -326,7 +335,7 @@ index 81f121b..ffdfc3b 100644
  		}).catch((error) => {
  			if (this.loadPromise !== request) throw error;
  			this.dispatch({
-@@ -343,6 +422,32 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -343,6 +431,32 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	refresh() {
  		return this.load(true);
  	}
@@ -359,7 +368,7 @@ index 81f121b..ffdfc3b 100644
  	createPendingMessage(message) {
  		const parts = flattenMessageParts(message);
  		return {
-@@ -358,6 +463,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -358,6 +472,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  		};
  	}
  	async promptMessage(message, pending, options) {
@@ -367,7 +376,7 @@ index 81f121b..ffdfc3b 100644
  		this.dispatch({ type: "run.started" });
  		try {
  			await this.client.session.promptAsync({
-@@ -424,10 +530,13 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -424,10 +539,13 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	async revert(messageId) {
  		this.dispatch({ type: "run.reverting" });
  		try {
@@ -382,7 +391,7 @@ index 81f121b..ffdfc3b 100644
  		} catch (error) {
  			this.dispatch({
  				type: "run.failed",
-@@ -437,7 +546,16 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -437,7 +555,16 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  		}
  	}
  	async unrevert() {
@@ -400,7 +409,7 @@ index 81f121b..ffdfc3b 100644
  	}
  	async fork(messageId) {
  		const response = await this.client.session.fork({
-@@ -450,7 +568,8 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -450,7 +577,8 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	async replyToPermission(permissionId, response) {
  		await this.client.permission.reply({
  			requestID: permissionId,
@@ -410,7 +419,7 @@ index 81f121b..ffdfc3b 100644
  		}, OPEN_CODE_REQUEST_OPTIONS);
  		this.dispatch({
  			type: "permission.replied",
-@@ -516,7 +635,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -516,7 +644,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  			case "session.error":
  				if (event.properties.error !== void 0) {
  					this.dispatch({
@@ -419,7 +428,7 @@ index 81f121b..ffdfc3b 100644
  						error: event.properties.error
  					});
  					return;
-@@ -621,6 +740,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -621,6 +749,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  		});
  	}
  	dispatch(event) {
@@ -427,7 +436,7 @@ index 81f121b..ffdfc3b 100644
  		const nextState = reduceOpenCodeThreadState(this.state, event);
  		if (nextState === this.state) return;
  		this.state = nextState;
-@@ -629,6 +749,6 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -629,6 +758,6 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	}
  };
  //#endregion

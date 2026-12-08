@@ -37,7 +37,7 @@ export function popOut(
 	windows: DomainObjectHandle<typeof KernelWindows>,
 	workSessionId: string,
 	pane: Pane,
-	title: string = pane.title,
+	title: string,
 ): Promise<unknown> {
 	return windows.methods.open({
 		view: PANE_WINDOW_VIEW,

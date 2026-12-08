@@ -65,6 +65,7 @@ const DOWNLOAD_MAX_CONNECTIONS_PER_HOST = 6;
 const SIDECAR_SAVE_INTERVAL_MS = 2_000;
 const MARK_SPARSE_TIMEOUT_MS = 5_000;
 const HASH_CHUNK_BYTES = 1024 * 1024;
+const WRITE_BUFFER_BYTES = 1024 * 1024;
 const PARTIAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const PLACE_RENAME_RETRIES = 4;
 const PLACE_RENAME_RETRY_DELAY_MS = 250;
@@ -174,17 +175,40 @@ function planBody(
 	return { kind: "whole" };
 }
 
-async function writeFully(handle: FileHandle, bytes: Uint8Array, position: number): Promise<void> {
+async function writevFully(
+	handle: FileHandle,
+	chunks: readonly Uint8Array[],
+	position: number,
+): Promise<number> {
+	let total = 0;
+	for (const chunk of chunks) total += chunk.byteLength;
 	let written = 0;
-	while (written < bytes.byteLength) {
-		const { bytesWritten } = await handle.write(
-			bytes,
-			written,
-			bytes.byteLength - written,
-			position + written,
-		);
+	let chunkIndex = 0;
+	let chunkOffset = 0;
+	while (written < total) {
+		const slice =
+			chunkOffset === 0
+				? chunks.slice(chunkIndex)
+				: [chunks[chunkIndex]!.subarray(chunkOffset), ...chunks.slice(chunkIndex + 1)];
+		const { bytesWritten } = await handle.writev(slice, position + written);
+		if (bytesWritten === 0) {
+			throw new Error("Short write: wrote 0 bytes to partial download file.");
+		}
 		written += bytesWritten;
+		let remaining = bytesWritten;
+		while (remaining > 0 && chunkIndex < chunks.length) {
+			const available = chunks[chunkIndex]!.byteLength - chunkOffset;
+			if (remaining < available) {
+				chunkOffset += remaining;
+				remaining = 0;
+			} else {
+				remaining -= available;
+				chunkIndex += 1;
+				chunkOffset = 0;
+			}
+		}
 	}
+	return total;
 }
 
 async function discardPartial(partialPath: string, sidecarPath: string): Promise<void> {
@@ -967,13 +991,15 @@ export class ModelDownloadManager {
 				return saving;
 			}
 			saving = (async () => {
-				do {
-					saveAgain = false;
-					await writeSidecar(sidecarPath, snapshot());
-				} while (saveAgain);
-			})().finally(() => {
-				saving = undefined;
-			});
+				try {
+					do {
+						saveAgain = false;
+						await writeSidecar(sidecarPath, snapshot());
+					} while (saveAgain);
+				} finally {
+					saving = undefined;
+				}
+			})();
 			return saving;
 		};
 		const warnSaveFailed = (error: unknown) => {
@@ -1249,18 +1275,56 @@ export class ModelDownloadManager {
 		const bodyEnd = plan.kind === "range" ? plan.end : target.end;
 		let position = target.start + target.completed;
 		const idleTimeoutMs = this.#options.idleTimeoutMs ?? DOWNLOAD_IDLE_TIMEOUT_MS;
-		for await (const bytes of trackDownload(
-			response.body,
-			signal,
-			position,
-			bodyEnd,
-			idleTimeoutMs,
-		)) {
-			await writeFully(handle, bytes, position);
-			position += bytes.byteLength;
-			target.completed = position - target.start;
-			transfer.reportProgress();
+		let pending: Uint8Array[] = [];
+		let pendingBytes = 0;
+		let writing: Promise<void> | undefined;
+		let writeError: unknown;
+		let failed = false;
+		const startDrain = () => {
+			if (writing) return;
+			writing = (async () => {
+				try {
+					while (pending.length > 0 && !failed) {
+						const batch = pending;
+						pending = [];
+						pendingBytes = 0;
+						const written = await writevFully(handle, batch, position);
+						position += written;
+						target.completed = position - target.start;
+						transfer.reportProgress();
+					}
+				} catch (error) {
+					failed = true;
+					writeError = error;
+				} finally {
+					writing = undefined;
+				}
+			})();
+		};
+		try {
+			for await (const bytes of trackDownload(
+				response.body,
+				signal,
+				position,
+				bodyEnd,
+				idleTimeoutMs,
+			)) {
+				if (failed) throw writeError;
+				pending.push(bytes);
+				pendingBytes += bytes.byteLength;
+				startDrain();
+				if (pendingBytes >= WRITE_BUFFER_BYTES && writing) {
+					await writing;
+					if (failed) throw writeError;
+				}
+			}
+		} catch (error) {
+			failed = true;
+			throw error;
+		} finally {
+			if (writing) await writing;
 		}
+		if (failed) throw writeError;
 		if (isIncomplete(target)) {
 			if (position !== bodyEnd) {
 				throw new DownloadError(

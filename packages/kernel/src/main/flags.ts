@@ -26,25 +26,23 @@ interface Declaration {
  * by it. A flag's value is, in order: the host's override, the flag source's
  * value, its declared default. Values the source reports for undeclared
  * flags are ignored. The `flag-source` winner is followed like any exclusive
- * contribution: the kernel subscribes while it is bound, calls `identify`
+ * contribution: the kernel subscribes while it is bound and calls `identify`
  * with `kernel/identity` once initial plugin activation finishes (`start`),
- * then again whenever the identity or winning source changes, and disposes
- * unbound sources as well as any remaining bound sources at quit (`dispose`).
+ * then again whenever the identity or winning source changes. Each contributing
+ * plugin owns closing its flag client in its `stop()` hook.
  * Without a source, flags are `ready` at once with their defaults; with one,
  * `ready` waits for its first values.
  */
 export function provideFlags(
 	core: Kernel,
 	overrides: Readonly<Record<string, FlagValue>> = {},
-): { start(): void; dispose(): Promise<void> } {
+): { start(): void } {
 	const sdk = core.kernelSdk;
 	const declarations = collectDeclarations(core);
 
 	let source: FlagSource | undefined;
 	let stopSource: (() => void) | undefined;
-	const boundSources = new Set<FlagSource>();
 	let started = false;
-	let disposed = false;
 
 	const snapshot = () => {
 		const values = source ? safely(() => source!.values(), null) : {};
@@ -117,26 +115,7 @@ export function provideFlags(
 		sdk.context.set(`flag:${id}`, flag.value === true);
 	}
 
-	const disposeSource = async (target: FlagSource | undefined): Promise<void> => {
-		try {
-			await target?.dispose?.();
-		} catch (error) {
-			sdk.logger.error("The flag source failed to dispose", error);
-		}
-	};
-
 	const follow = () => {
-		if (disposed) return;
-		const currentBound = new Set<FlagSource>();
-		for (const contribution of core.extensions.all(KernelFlagSource)) {
-			if (contribution.implementation) currentBound.add(contribution.implementation);
-		}
-		for (const candidate of currentBound) boundSources.add(candidate);
-		for (const candidate of [...boundSources]) {
-			if (currentBound.has(candidate)) continue;
-			boundSources.delete(candidate);
-			void disposeSource(candidate);
-		}
 		const winner = core.extensions.exclusive(KernelFlagSource).winner?.implementation;
 		if (winner === source) return;
 		stopSource?.();
@@ -155,19 +134,9 @@ export function provideFlags(
 
 	return {
 		start() {
-			if (started || disposed) return;
+			if (started) return;
 			started = true;
 			identify();
-		},
-		async dispose() {
-			if (disposed) return;
-			disposed = true;
-			const remaining = [...boundSources];
-			boundSources.clear();
-			stopSource?.();
-			stopSource = undefined;
-			source = undefined;
-			await Promise.all(remaining.map(disposeSource));
 		},
 	};
 }

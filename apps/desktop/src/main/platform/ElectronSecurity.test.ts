@@ -12,6 +12,7 @@ import {
 import {
 	configureTrustedSchemes,
 	ElectronSecurity,
+	isAppShellUrl,
 	isEmbeddedHostPermissionGranted,
 	isPinnedEmbeddedFrame,
 	isTrustedIpcSender,
@@ -39,6 +40,20 @@ describe("ElectronSecurity", () => {
 	])("rejects renderer URL %s", (url) => {
 		expect(isTrustedRendererUrl(url)).toBe(false);
 	});
+
+	it.each(["kilo-desktop://app/", "kilo-desktop://app/#/chat/1", "kilo-desktop://app/index.html"])(
+		"treats %s as the app shell",
+		(url) => {
+			expect(isAppShellUrl(url)).toBe(true);
+		},
+	);
+
+	it.each(["kilo-desktop://app/Users/me/notes.md", "kilo-desktop://evil/"])(
+		"does not treat %s as the app shell",
+		(url) => {
+			expect(isAppShellUrl(url)).toBe(false);
+		},
+	);
 
 	it("trusts IPC senders by their frame URL", () => {
 		expect(

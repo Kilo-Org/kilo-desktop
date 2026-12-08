@@ -56,11 +56,10 @@
 	],
 	"contributes": {
 		"extensions": {
-			"kernel/service": [
+			"kernel/daemon": [
 				{
 					"id": "router",
 					"title": "Local model server",
-					"kind": "daemon",
 					"startOn": "window-shown",
 					"restart": {
 						"policy": "never"

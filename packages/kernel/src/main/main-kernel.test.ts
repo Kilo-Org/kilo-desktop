@@ -5,13 +5,13 @@ import { z } from "zod";
 import {
 	KernelApp,
 	KernelCommand,
+	KernelDaemon,
 	KernelDomainObjects,
 	KernelExtensions,
 	KernelKeybindings,
 	KernelKeychain,
 	KernelPlugins,
 	KernelQuit,
-	KernelService,
 	KernelSystem,
 	KernelTrash,
 	KernelWindowClose,
@@ -205,7 +205,7 @@ describe("main kernel — stopping", () => {
 		expect(order).toEqual(["second", "first"]);
 	});
 
-	it("never takes longer than the stop cap, even if a service hangs", async () => {
+	it("never takes longer than the stop cap, even if a daemon hangs", async () => {
 		vi.useFakeTimers();
 		const kernel = boot(
 			[
@@ -213,11 +213,10 @@ describe("main kernel — stopping", () => {
 					manifest: {
 						contributes: {
 							extensions: {
-								"kernel/service": [
+								"kernel/daemon": [
 									{
 										id: "stuck",
 										title: "Stuck",
-										kind: "daemon",
 										startOn: "activation",
 										stopTimeoutMs: DEFAULT_STOP_CAP_MS * 2,
 									},
@@ -227,7 +226,7 @@ describe("main kernel — stopping", () => {
 					},
 					entry: {
 						register: (sdk) => {
-							sdk.extensions.implement(KernelService, "stuck", {
+							sdk.extensions.implement(KernelDaemon, "stuck", {
 								start: async () => undefined,
 								stop: () => new Promise(() => {}),
 							});

@@ -61,7 +61,7 @@ export type WorktreeCleanupPreview = z.output<typeof worktreeCleanupPreviewSchem
 /**
  * Settings → Cleanup → Worktrees: which automatic worktree cleanup rules apply
  * and how many days the inactivity and archived-session rules wait. The
- * `worktree-cleanup` service reads them in main.
+ * worktree-cleanup sweep reads them in main.
  */
 export const WorktreeCleanup = defineDomainObject({
 	id: "kilo.git/worktree-cleanup",

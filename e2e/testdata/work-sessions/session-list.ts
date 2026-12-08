@@ -42,10 +42,22 @@ export const sessionListData = {
 		deleteWorktreeDialogTestId: "session-delete-worktree-dialog",
 		deleteWorktreeConfirmTestId: "session-delete-worktree-confirm",
 		bulkRestoreTestId: "session-bulk-restore",
+		bulkDeleteTestId: "session-bulk-delete",
+		bulkDeleteDialogTestId: "session-bulk-delete-dialog",
+		bulkDeleteCancelTestId: "session-bulk-delete-cancel",
+		menuRestoreTestId: "session-menu-restore",
+		newSessionPageTestId: "workbench-launcher",
+		selectionHintTestId: "session-list-selection-hint",
+		emptyAreaTestId: "session-list-empty-area",
 		bulkArchiveTestId: "session-bulk-archive",
 		breadcrumbTestId: "session-breadcrumb",
 		searchTestId: "session-list-search",
 		viewMenuTestId: "session-list-view-menu",
+		viewStorageKey: "kilo-ui.session-list-view:v1",
+		boardToggleTestId: "session-list-board",
+		boardTestId: "workspace-board",
+		viewPopOutTestId: "sessions-view-pop-out",
+		viewWindowTestId: "sessions-view-window",
 		workspaceFilterTestId: "session-list-workspace-filter",
 		workspaceAllCommandTestId: "workspace-all-command",
 		workspaceUnscopedCommandTestId: "workspace-unscoped-command",
@@ -57,6 +69,12 @@ export const sessionListData = {
 	},
 	/** The filter's own accessible name, which has no test id of its own. */
 	workspaceFilterLabel: "Filter by workspace",
+	/** The filter trigger's label while it is focused on no workspace. */
+	allWorkspacesLabel: "All workspaces",
+	/** What the search dialog says when a query matches nothing, in any scope. */
+	searchNoResultsMessage: "No results.",
+	/** The row glyph's accessible name while its chat is working. */
+	workingStatusLabel: "Working",
 	/** Scripts, combining marks, an emoji and a tail the row has to truncate. */
 	awkwardTitle: "Ünïcode — 作業セッション 🚀 with a long trailing title the row has to truncate",
 } as const;

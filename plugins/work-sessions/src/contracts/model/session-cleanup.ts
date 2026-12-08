@@ -110,7 +110,7 @@ export interface SessionCleanupRuleImplementation {
 
 /**
  * When a work session is cleaned up automatically (archived or deleted), or
- * kept from it. The `session-cleanup` service asks every applicable rule about
+ * kept from it. The session-cleanup sweep asks every applicable rule about
  * every live, unpinned, idle work session the person hasn't restored since its
  * last turn.
  */

@@ -100,9 +100,11 @@ export function ModelDownloadSection({
 		? downloads.find((entry) => catalogArtifactKey(entry, firstSource) === artifactKey)
 		: undefined;
 	const addedModel = artifactKey ? addedCatalogArtifacts.get(artifactKey) : undefined;
-	const starting = artifactKey === startingKey && download?.status !== "downloading";
+	const active = download?.status === "downloading" || download?.status === "verifying";
+	const starting = artifactKey === startingKey && !active;
 	const cancelling = artifactKey === cancellingKey || download?.status === "cancelling";
-	const downloading = starting || download?.status === "downloading";
+	const verifying = !starting && download?.status === "verifying";
+	const downloading = starting || active;
 	const failed = download?.status === "failed";
 	const percentage = starting ? 0 : (download?.percentage ?? 0);
 	const actionError = (artifactKey ? actionErrors[artifactKey] : undefined) ?? download?.error;
@@ -126,7 +128,7 @@ export function ModelDownloadSection({
 		setStartingKey((current) => (current === artifactKey ? undefined : current));
 	};
 	const cancelDownload = async () => {
-		if (!identity || !artifactKey || download?.status !== "downloading") return;
+		if (!identity || !artifactKey || !active) return;
 		updateError(artifactKey, undefined);
 		setCancellingKey(artifactKey);
 		try {
@@ -243,7 +245,7 @@ export function ModelDownloadSection({
 								>
 									<Spinner aria-hidden="true" />
 									<span>
-										Downloading{" "}
+										{verifying ? "Verifying" : "Downloading"}{" "}
 										<span className="inline-block w-[4ch] text-right tabular-nums">
 											{percentage}%
 										</span>
@@ -256,7 +258,11 @@ export function ModelDownloadSection({
 									disabled={starting || cancelling}
 									onClick={() => void cancelDownload()}
 									aria-label={
-										cancelling ? "Cancelling download" : `Cancel download at ${percentage}%`
+										cancelling
+											? "Cancelling download"
+											: verifying
+												? `Cancel verification at ${percentage}%`
+												: `Cancel download at ${percentage}%`
 									}
 									data-qa-id="model-catalog-download-cancel"
 								>

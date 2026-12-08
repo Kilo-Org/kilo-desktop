@@ -4,12 +4,12 @@
  *
  * Ownership and lifecycle:
  * - The host service (relays, nteract's Electron host protocol, the daemon
- *   manager) belongs to the `runtimed` kernel service (`first-use`, its own
+ *   manager) belongs to the `runtimed` kernel daemon (`first-use`, its own
  *   restart policy): every method and frame connection that needs the runtime
- *   asks `kernel/services` to start it, and stopping the service (quit, or a
+ *   asks `kernel/daemons` to start it, and stopping the daemon (quit, or a
  *   restart from Diagnostics) disposes the host service, closing its
  *   notebooks; the next use creates a new one. Once the app is ready the
- *   service is started anyway, as origin started the daemon at boot, unless
+ *   daemon is started anyway, as origin started the daemon at boot, unless
  *   `KILO_NOTEBOOK_DEFER_RUNTIMED=1` (packaged e2e) defers it to first use.
  * - Every Notebook pane gets its notebook here (`NotebookPanes`): a new id,
  *   or the file it was opened for, opened when the pane is opened; a pane's
@@ -38,12 +38,12 @@ import type { ElectronMainPort } from "@runtimed/node/electron";
 import {
 	definePlugin,
 	KernelApp,
+	KernelDaemon,
+	KernelDaemons,
 	KernelDataCollection,
 	KernelDialogs,
 	KernelError,
 	KernelFlags,
-	KernelService,
-	KernelServices,
 	KernelOs,
 	KernelWindows,
 	mainHost,
@@ -66,7 +66,7 @@ import {
 	NOTEBOOK_TELEMETRY_FLAG,
 	notebookConnectionArgsSchema,
 	Notebooks,
-	RUNTIMED_SERVICE_KEY,
+	RUNTIMED_DAEMON_KEY,
 	type NotebookOpenFileResult,
 	type NotebookSaveResult,
 	type NotebookStatus,
@@ -410,7 +410,7 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 				if (!disposed) void disposeAll();
 			});
 
-			sdk.extensions.implement(KernelService, "runtimed", {
+			sdk.extensions.implement(KernelDaemon, "runtimed", {
 				start: async () => {
 					const state = await acquire().start();
 					if (state.status === "failed") throw new KernelError("UNAVAILABLE", state.reason);
@@ -420,8 +420,8 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 			const ensureRuntime = async () => {
 				// A failed start shows in Diagnostics; the caller still gets the runtime's own answer.
 				await sdk.domainObjects
-					.get(KernelServices)
-					?.methods.ensureStarted({ key: RUNTIMED_SERVICE_KEY })
+					.get(KernelDaemons)
+					?.methods.ensureStarted({ key: RUNTIMED_DAEMON_KEY })
 					.catch(() => undefined);
 				return acquire();
 			};

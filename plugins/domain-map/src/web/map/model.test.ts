@@ -110,14 +110,22 @@ describe("buildDomainMap", () => {
 		);
 	});
 
-	it("builds live subscriptions to domain objects, contributions, and plugins (excluding kilo.domain-map)", () => {
+	it("builds separate event and state subscriptions to domain objects, contributions, and plugins (excluding kilo.domain-map)", () => {
 		const map = buildDomainMap(input());
 
 		expect(
-			map.uses.map((use) => [use.domainId, use.targetKind, use.targetId, use.process, use.source]),
+			map.uses.map((use) => [
+				use.domainId,
+				use.signal,
+				use.targetKind,
+				use.targetId,
+				use.process,
+				use.source,
+			]),
 		).toEqual([
 			[
 				"kilo.sessions/session",
+				"event",
 				"domain-object",
 				"kilo.git/pull-requests",
 				"main",
@@ -125,12 +133,21 @@ describe("buildDomainMap", () => {
 			],
 			[
 				"kilo.sessions/session",
+				"state",
+				"domain-object",
+				"kilo.git/pull-requests",
+				"main",
+				"kilo.sessions/session",
+			],
+			[
+				"kilo.sessions/session",
+				"state",
 				"contribution",
 				"kilo.workbench/main",
 				"window",
 				"mirror:kilo.sessions/session",
 			],
-			["kilo.shell/theme", "plugin", "kilo.workbench", "window", "kilo.shell/theme"],
+			["kilo.shell/theme", "state", "plugin", "kilo.workbench", "window", "kilo.shell/theme"],
 		]);
 		expect(map.contributions).toEqual([
 			{
@@ -258,6 +275,27 @@ describe("buildDomainMap", () => {
 		expect(map.uses).toEqual([]);
 		expect(map.mirrors).toEqual([]);
 		expect(map.contributions).toEqual([]);
+	});
+
+	it("keeps owned domain objects while omitting runtime subscriptions and mirrors when includeSubscriptions is false", () => {
+		const map = buildDomainMap(
+			input({
+				includeDomains: true,
+				includeSubscriptions: false,
+				includePoints: true,
+			}),
+		);
+
+		expect(map.domains.map((d) => d.id)).toEqual([
+			"kilo.git/pull-requests",
+			"kilo.sessions/session",
+			"kilo.shell/theme",
+		]);
+		expect(map.mirrors).toEqual([]);
+		expect(map.contributions).toEqual([]);
+		expect(map.uses).toEqual([]);
+		expect(map.points).toHaveLength(1);
+		expect(map.feeds).toHaveLength(1);
 	});
 
 	it("omits domain objects (even unprovided), mirrors, and subscriptions when includeDomains is false, while keeping extension points and their plugins", () => {

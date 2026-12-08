@@ -9,14 +9,42 @@ import { composeMarkdownRenderer, type MarkdownRendererExtension } from "./markd
 
 const NO_MARKDOWN_EXTENSIONS: readonly MarkdownRendererExtension[] = [];
 
-export function MarkdownAnchor({ className, ...props }: ComponentProps<"a">) {
+/**
+ * Whether following `anchor` would load another document from the app's own
+ * origin. The app is a single hash-routed document, so a relative or
+ * root-relative link (often a file path the agent wrote) would replace it with
+ * an empty page.
+ */
+function leavesAppDocument(anchor: HTMLAnchorElement): boolean {
+	const current = anchor.ownerDocument.location;
+	let target: URL;
+	try {
+		target = new URL(anchor.href);
+	} catch {
+		return false;
+	}
+	return (
+		target.protocol === current.protocol &&
+		target.host === current.host &&
+		(target.pathname !== current.pathname || target.search !== current.search)
+	);
+}
+
+export function MarkdownAnchor({ className, href, onClick, ...props }: ComponentProps<"a">) {
 	return (
 		<a
+			href={href}
 			className={cn(
 				"aui-md-a text-primary-ink hover:text-primary-ink/80 underline underline-offset-2",
 				className,
 			)}
 			{...props}
+			onClick={(event) => {
+				onClick?.(event);
+				if (!event.defaultPrevented && leavesAppDocument(event.currentTarget)) {
+					event.preventDefault();
+				}
+			}}
 		/>
 	);
 }

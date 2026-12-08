@@ -1,7 +1,6 @@
 import { test } from "../../fixtures/shell/uts-auth.js";
 import {
 	managedStatus,
-	organizationProfile,
 	personalProfile,
 	profileWithBalance,
 	UTS_ATTEMPT_ID,
@@ -12,25 +11,9 @@ import {
 	UTS_FALLBACK_CODE,
 	UTS_FALLBACK_INSTRUCTIONS,
 	UTS_FALLBACK_URL,
-	UTS_ORGANIZATION_EMAIL,
 	utsAuthCopy,
 	utsAuthLinks,
 } from "../../testdata/uts-auth.js";
-import type { UtsAuthPage } from "../../pages/shell/uts-auth-page.js";
-import type { UtsAuthStub } from "../../utils/uts-auth-stub.js";
-
-/** Signs in through the Account row with every wire answer already in place. */
-async function signInThroughUi(
-	utsAuth: UtsAuthStub,
-	utsAuthPage: UtsAuthPage,
-	profile: unknown,
-	email: string,
-): Promise<void> {
-	utsAuth.setAuthStatus(managedStatus.signedIn);
-	utsAuth.setProfile(profile);
-	await utsAuthPage.clickSignIn();
-	await utsAuthPage.verifySignedIn(email);
-}
 
 test.beforeEach(async ({ appShellPage, utsAuthPage }) => {
 	await appShellPage.verifyShellIsLoaded();
@@ -40,13 +23,16 @@ test.beforeEach(async ({ appShellPage, utsAuthPage }) => {
 });
 
 test.describe("UTS managed sign-in", () => {
-	test("reads the real bundled Kilo CLI when the stub is detached @smoke", async ({
+	test("verifies transport reachability of the pinned bundled Kilo CLI while the stub is detached @smoke", async ({
 		utsAuth,
 		utsAuthPage,
 	}) => {
 		// The launch env names a case-variant issuer the Kilo server manager must
 		// scrub; the real CLI still answers, so the app settles signed out rather
-		// than crashing or hanging on the account read.
+		// than crashing or hanging on the account read. This is a transport-only
+		// check of the pinned 7.8.40 binary: real managed-wire contract assertions
+		// and an isolated OS credential store replace it once a compatible managed
+		// CLI (> 7.8.44) is bundled.
 		await utsAuth.verifyLaunchEnvValue(
 			"kilo_cli_token_issuer",
 			"legacy",
@@ -124,7 +110,9 @@ test.describe("UTS managed sign-in", () => {
 		await disposeGate.respond(200, true);
 		await utsAuthPage.verifySignedIn(UTS_EMAIL);
 		await utsAuthPage.verifyBalance("$24.50");
-		await utsAuthPage.verifyPassUsage("$4 / $10", "+$2.00 bonus");
+		// The managed wire reports no Kilo Pass and no organization for a personal
+		// account, so neither surface may appear. Component tests cover their display.
+		await utsAuthPage.verifyNoPassSection();
 		await utsAuthPage.verifyNoOrganizationSwitcher();
 
 		await utsAuthPage.clickTopUp();
@@ -157,32 +145,21 @@ test.describe("UTS managed sign-in", () => {
 			expiresAt: Date.now() + 90_000,
 		});
 		await utsAuthPage.verifyWaiting(UTS_DEVICE_CODE);
-		await utsAuthPage.verifyCountdownWithin(90);
+		const initial = await utsAuthPage.readInitialCountdownSeconds(90);
 		// Let the absolute deadline tick down first, so a remount that restarted
 		// the full interval would show more time than this.
-		await utsAuthPage.waitForCountdownBelow(90);
-		const before = await utsAuthPage.readCountdownSeconds();
+		await utsAuthPage.waitForCountdownBelow(initial);
 
 		// AI Providers replaces the Account page, unmounting the device panel.
 		await utsAuthPage.openAiProvidersSection();
 		await utsAuthPage.openAccountSection();
 		await utsAuthPage.verifyWaiting(UTS_DEVICE_CODE);
-		await utsAuthPage.verifyCountdownContinues(before);
+		await utsAuthPage.verifyCountdownBelow(initial);
 
 		const callbackGate = await callback;
 		await utsAuthPage.clickCancel();
 		await callbackGate.waitForAbort();
 		await utsAuthPage.verifySignedOutSummary();
-	});
-
-	test("renders an organization account without Kilo Pass or a switcher", async ({
-		utsAuth,
-		utsAuthPage,
-	}) => {
-		await signInThroughUi(utsAuth, utsAuthPage, organizationProfile, UTS_ORGANIZATION_EMAIL);
-		await utsAuthPage.verifyBalance("$15.00");
-		await utsAuthPage.verifyNoPassSection();
-		await utsAuthPage.verifyNoOrganizationSwitcher();
 	});
 
 	test("takes the device code from the instructions and omits a missing countdown", async ({

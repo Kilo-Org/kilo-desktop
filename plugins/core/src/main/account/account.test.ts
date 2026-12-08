@@ -753,6 +753,28 @@ describe("signing in to Kilo", () => {
 		expect(account.authorizeOptions).toEqual([]);
 	});
 
+	it("refuses to reconnect an inactive grant, even with a pre-UTS sign-in present", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.managed = { state: "failed", reason: "inactive" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState()).toMatchObject({
+				legacyAccount: true,
+				signInExpired: true,
+			}),
+		);
+
+		// Only a sign-out clears an inactive grant; a reconnect cannot enroll it.
+		await expect(accountOf(kernel).methods.reconnect(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(account.authorizeOptions).toEqual([]);
+	});
+
 	it("refuses to enroll while a managed sign-out is unfinished", async () => {
 		const account = new FakeKiloAccount();
 		account.legacyAccount = true;
@@ -848,6 +870,103 @@ describe("signing in to Kilo", () => {
 				status: "waiting",
 				reconnect: true,
 			}),
+		);
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+	});
+
+	it("starts the sign-in the fresh read names, not the stale attempt's reconnect", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().legacyAccount).toBe(true));
+
+		const reconnect = accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		expect(account.authorizeOptions).toEqual([{ reconnect: true }]);
+		account.deny("socket hang up");
+		await expect(reconnect).resolves.toEqual({ signedIn: false });
+
+		// The CLI no longer holds the pre-UTS entry, so the retry is an ordinary
+		// sign-in even though the abandoned attempt was a reconnect.
+		account.legacyAccount = false;
+		void accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() => expect(account.authorizeOptions).toHaveLength(2));
+		expect(account.authorizeOptions[1]).toBeUndefined();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+	});
+
+	it("keeps a reconcile after an unreadable retry, settling a committed sign-in without authorizing", async () => {
+		const account = new FakeKiloAccount();
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const first = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.deny("socket hang up");
+		await expect(first).resolves.toEqual({ signedIn: false });
+
+		// The retry ends the lost attempt, but the account read is unreadable.
+		const read = account.authStatus.bind(account);
+		account.authStatus = async () => {
+			throw new Error("offline");
+		};
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(account.cancelled).toEqual(["attempt-1"]);
+		expect(accountOf(kernel).getState().deviceSignIn).toEqual({
+			status: "error",
+			error: "Could not verify the account status. Try again.",
+		});
+
+		// The CLI committed the sign-in before its reply was lost; the next
+		// attempt proves it with a read instead of authorizing blindly.
+		account.authStatus = read;
+		account.authenticated = true;
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: true,
+		});
+		expect(account.authorizeOptions).toHaveLength(1);
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: true,
+			profile: PROFILE,
+			deviceSignIn: { status: "idle" },
+		});
+	});
+
+	it("authorizes only once an unreadable retry re-reads a plain signed-out CLI", async () => {
+		const account = new FakeKiloAccount();
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const first = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.deny("socket hang up");
+		await expect(first).resolves.toEqual({ signedIn: false });
+
+		const read = account.authStatus.bind(account);
+		account.authStatus = async () => {
+			throw new Error("offline");
+		};
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(account.authorizeOptions).toHaveLength(1);
+
+		account.authStatus = read;
+		void accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() => expect(account.authorizeOptions).toHaveLength(2));
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
 		);
 		await accountOf(kernel).methods.cancelSignIn(undefined);
 	});

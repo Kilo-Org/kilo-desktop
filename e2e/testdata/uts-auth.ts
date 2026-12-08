@@ -22,7 +22,6 @@ export const UTS_FALLBACK_CODE = "FALL-9999";
 /** The account narrow managed reconnects ask the person to confirm. */
 export const UTS_DISPLAY_NAME = "Ada Lovelace";
 export const UTS_EMAIL = "ada@example.com";
-export const UTS_ORGANIZATION_EMAIL = "ada@acme.example";
 
 /**
  * Launch env for a signed-out app whose account is read through the stub: the
@@ -48,37 +47,16 @@ export const managedStatus = {
 	revocationPending: { state: "failed", reason: "revocation_pending" },
 } as const;
 
-/** A personal Kilo account: a credit balance and an active Kilo Pass. */
+/** A personal Kilo account, shaped as the managed CLI answers `/kilo/profile`. */
 export const personalProfile = {
 	profile: {
 		email: UTS_EMAIL,
 		name: UTS_DISPLAY_NAME,
 		hasPersonalAccount: true,
-		organizations: null,
-		selectedOrganizationId: null,
 	},
 	balance: { balance: 24.5 },
-	kiloPass: {
-		currentPeriodBaseCreditsUsd: 10,
-		currentPeriodUsageUsd: 4,
-		currentPeriodBonusCreditsUsd: 2,
-		nextBillingAt: "2026-09-01T00:00:00.000Z",
-	},
-	currentOrgId: null,
-} as const;
-
-/** An organization account: balance only, so no Kilo Pass and no upsell. */
-export const organizationProfile = {
-	profile: {
-		email: UTS_ORGANIZATION_EMAIL,
-		name: UTS_DISPLAY_NAME,
-		hasPersonalAccount: true,
-		organizations: [{ id: "org-acme", name: "Acme", role: "owner" }],
-		selectedOrganizationId: "org-acme",
-	},
-	balance: { balance: 15 },
 	kiloPass: null,
-	currentOrgId: "org-acme",
+	currentOrgId: null,
 } as const;
 
 /** A personal profile with a different balance, for the Refresh control. */

@@ -153,6 +153,12 @@ export class AccountService {
 	#signingIn: Promise<{ signedIn: boolean }> | undefined;
 	/** The CLI reports the managed grant itself inactive; only a sign-out recovers it. */
 	#inactive = false;
+	/**
+	 * An abandoned attempt's reply went missing, so only a fresh account read can
+	 * prove the CLI's state before another authorize starts. Cleared once a read
+	 * proves a signed-in or plain signed-out CLI.
+	 */
+	#needsReconcile = false;
 
 	constructor(options: AccountServiceOptions) {
 		this.#options = options;
@@ -167,6 +173,7 @@ export class AccountService {
 		if (this.#disposed || connection === this.#state.connection) return;
 		if (connection !== "connected") {
 			this.#abandonSignIn();
+			this.#needsReconcile = false;
 			// A read already in flight must not publish an account after the server went away.
 			this.#reads += 1;
 		}
@@ -198,11 +205,9 @@ export class AccountService {
 	}
 
 	signIn(): Promise<{ signedIn: boolean }> {
-		// An unfinished sign-out must finish first; an inactive grant is cleared the
-		// same way, and a pre-UTS sign-in only reconnects.
-		if (this.#state.signOutError !== null || this.#inactive) {
-			return Promise.resolve({ signedIn: false });
-		}
+		// An unfinished sign-out must finish first, and an inactive grant is cleared
+		// the same way; neither may start an ordinary or a reconnect enrollment.
+		if (this.#enrollmentBlocked()) return Promise.resolve({ signedIn: false });
 		if (this.#state.legacyAccount) return this.reconnect();
 		return this.#startSignIn(false);
 	}
@@ -210,13 +215,18 @@ export class AccountService {
 	/** Reconnects an existing pre-UTS Kilo sign-in through the managed reconnect. */
 	reconnect(): Promise<{ signedIn: boolean }> {
 		if (
-			this.#state.signOutError !== null ||
+			this.#enrollmentBlocked() ||
 			!this.#state.legacyAccount ||
 			this.#state.signedIn === true
 		) {
 			return Promise.resolve({ signedIn: false });
 		}
 		return this.#startSignIn(true);
+	}
+
+	/** No enrollment may start while the grant is inactive or a sign-out is unfinished. */
+	#enrollmentBlocked(): boolean {
+		return this.#inactive || this.#state.signOutError !== null;
 	}
 
 	#startSignIn(reconnect: boolean): Promise<{ signedIn: boolean }> {
@@ -228,46 +238,57 @@ export class AccountService {
 
 	async #beginSignIn(reconnect: boolean): Promise<{ signedIn: boolean }> {
 		const stale = this.#attemptID;
-		if (stale === undefined) return this.#runSignIn(reconnect);
+		if (stale === undefined && !this.#needsReconcile) return this.#runSignIn(reconnect);
 		const generation = this.#attempt;
 		const client = this.#options.client();
-		try {
-			await client?.cancel(stale);
-		} catch (error) {
-			if (this.#attempt === generation) {
-				// The CLI still holds this attempt; keep it cancellable.
-				this.#attemptID = stale;
-				this.#set({
-					deviceSignIn: {
-						status: "error",
-						attemptID: stale,
-						error: errorMessage(error, "Could not cancel the previous sign-in."),
-						...(this.#state.deviceSignIn.reconnect ? { reconnect: true } : {}),
-					},
-				});
+		if (stale !== undefined) {
+			try {
+				await client?.cancel(stale);
+			} catch (error) {
+				if (this.#attempt === generation) {
+					// The CLI still holds this attempt; keep it cancellable.
+					this.#attemptID = stale;
+					this.#set({
+						deviceSignIn: {
+							status: "error",
+							attemptID: stale,
+							error: errorMessage(error, "Could not cancel the previous sign-in."),
+							...(this.#state.deviceSignIn.reconnect ? { reconnect: true } : {}),
+						},
+					});
+				}
+				return { signedIn: false };
 			}
-			return { signedIn: false };
-		}
-		// A concurrent Cancel advanced the flow while the cancel was in flight.
-		if (this.#attempt !== generation) return { signedIn: false };
-		this.#attemptID = undefined;
-		this.#set({ deviceSignIn: IDLE });
-		if (client) {
-			// The lost reply may have hidden a committed sign-in; only a still
-			// signed-out CLI may start another authorize.
-			const observed = await this.#read(client);
+			// A concurrent Cancel advanced the flow while the cancel was in flight.
 			if (this.#attempt !== generation) return { signedIn: false };
-			// An unrelated host or CLI may have signed in; without attempt-scoped
-			// proof this flow cannot attribute that sign-in to the app.
-			if (observed.kind === "signed_in") return { signedIn: true };
-			// An unreadable reply, a pending attempt, or a grant that needs a
-			// sign-out first cannot justify starting another authorize.
-			if (observed.kind !== "signed_out") return { signedIn: false };
-			if (this.#state.signOutError !== null) return { signedIn: false };
-			// The fresh read owns the pre-UTS marker: start the reconnect it names.
-			return this.#runSignIn(observed.legacyAccount || reconnect);
+			this.#attemptID = undefined;
 		}
-		return this.#runSignIn(reconnect);
+		this.#set({ deviceSignIn: IDLE });
+		// The lost reply may have hidden a committed sign-in. Stay on this path
+		// until a read proves the CLI's state, so no retry authorizes blindly.
+		this.#needsReconcile = true;
+		if (!client) return { signedIn: false };
+		const observed = await this.#read(client);
+		if (this.#attempt !== generation) return { signedIn: false };
+		// An unrelated host or CLI may have signed in; without attempt-scoped
+		// proof this flow cannot attribute that sign-in to the app.
+		if (observed.kind === "signed_in") return { signedIn: true };
+		if (observed.kind === "signed_out") {
+			if (this.#enrollmentBlocked()) return { signedIn: false };
+			// The fresh read owns the pre-UTS marker: start the reconnect it names.
+			return this.#runSignIn(observed.legacyAccount);
+		}
+		// An unreadable reply, a pending attempt, or a grant that needs a
+		// sign-out first cannot justify starting another authorize.
+		if (!this.#enrollmentBlocked()) {
+			this.#set({
+				deviceSignIn: {
+					status: "error",
+					error: "Could not verify the account status. Try again.",
+				},
+			});
+		}
+		return { signedIn: false };
 	}
 
 	/**
@@ -384,6 +405,8 @@ export class AccountService {
 				if (this.#confirmation !== pending) return;
 				this.#confirmation = undefined;
 				this.#attemptID = undefined;
+				// The cancelled attempt may have committed; the read below decides.
+				this.#needsReconcile = true;
 				this.#set({ deviceSignIn: IDLE });
 				pending.resolve("cancelled");
 				// Report the CLI's actual state, but do not attribute this cancelled
@@ -427,8 +450,9 @@ export class AccountService {
 			() => {
 				if (generation !== this.#attempt) return;
 				this.#attemptID = undefined;
-				this.#set({ deviceSignIn: IDLE });
 				// The attempt may have committed before its reply was lost.
+				this.#needsReconcile = true;
+				this.#set({ deviceSignIn: IDLE });
 				void this.#read(client);
 			},
 			(error: unknown) => {
@@ -456,6 +480,7 @@ export class AccountService {
 		const client = this.#options.client();
 		if (!client) return;
 		this.#abandonSignIn();
+		this.#needsReconcile = false;
 		// Invalidate any read that started before this sign-out.
 		this.#reads += 1;
 		try {
@@ -628,9 +653,11 @@ export class AccountService {
 			});
 			// Only a plain signed-out CLI may start or attribute a sign-in; `pending`
 			// and every failure (including a revocation fence) cannot.
-			return managed.state === "signed_out"
-				? { kind: "signed_out", legacyAccount }
-				: { kind: "other" };
+			if (managed.state === "signed_out") {
+				this.#needsReconcile = false;
+				return { kind: "signed_out", legacyAccount };
+			}
+			return { kind: "other" };
 		}
 		let profile: KiloProfile;
 		try {
@@ -650,6 +677,7 @@ export class AccountService {
 				profileError: errorMessage(error, "Could not load your Kilo account"),
 				signInExpired: false,
 			});
+			this.#needsReconcile = false;
 			return { kind: "signed_in" };
 		}
 		if (read !== this.#reads) return { kind: "other" };
@@ -660,6 +688,7 @@ export class AccountService {
 			profileError: null,
 			signInExpired: false,
 		});
+		this.#needsReconcile = false;
 		return { kind: "signed_in" };
 	}
 

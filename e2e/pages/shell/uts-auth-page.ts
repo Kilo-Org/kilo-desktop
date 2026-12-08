@@ -77,7 +77,6 @@ export class UtsAuthPage {
 
 	private readonly balance = () => getLocatorByTestId("kilo-account-balance-value");
 	private readonly passBar = () => getLocatorByTestId("kilo-account-pass-bar");
-	private readonly passUsage = () => getLocatorByTestId("kilo-account-pass-usage");
 	private readonly passUpsell = () => getLocatorByTestId("kilo-account-get-pass");
 	private readonly organizationControls = () => getLocator('[data-qa-id^="kilo-account-org"]');
 	private readonly refreshBalance = () => getLocatorByTestId("kilo-account-refresh");
@@ -282,14 +281,18 @@ export class UtsAuthPage {
 		return Number(match[1]) * 60 + Number(match[2]);
 	}
 
-	/** The countdown names a deadline no further than `seconds` away. */
-	async verifyCountdownWithin(seconds: number): Promise<void> {
-		const remaining = await this.readCountdownSeconds();
-		if (remaining <= 0 || remaining > seconds) {
+	/**
+	 * The countdown's first displayed value. It must sit inside the CLI's own
+	 * window, so a mount that restarted the full interval cannot pass.
+	 */
+	async readInitialCountdownSeconds(maxSeconds: number): Promise<number> {
+		const initial = await this.readCountdownSeconds();
+		if (initial <= 1 || initial > maxSeconds) {
 			throw new Error(
-				`The countdown should be within 1..${seconds} seconds; it shows ${remaining}`,
+				`The initial countdown should be within 2..${maxSeconds} seconds; it shows ${initial}`,
 			);
 		}
+		return initial;
 	}
 
 	/** Waits until the countdown shows fewer seconds than `seconds`. */
@@ -303,14 +306,14 @@ export class UtsAuthPage {
 	}
 
 	/**
-	 * A remounted panel counts down from the CLI's absolute deadline, so it may
-	 * only show the same or less time than before — never the full interval again.
+	 * A remounted panel keeps counting from the CLI's absolute deadline: it shows
+	 * at least one second less than the first mount, never the full interval again.
 	 */
-	async verifyCountdownContinues(before: number): Promise<void> {
+	async verifyCountdownBelow(initial: number): Promise<void> {
 		const remaining = await this.readCountdownSeconds();
-		if (remaining > before) {
+		if (remaining > initial - 1) {
 			throw new Error(
-				`The remounted countdown should keep falling from ${before} seconds; it shows ${remaining}`,
+				`The remounted countdown should be below ${initial} seconds; it shows ${remaining}`,
 			);
 		}
 	}
@@ -407,16 +410,6 @@ export class UtsAuthPage {
 	async verifyBalance(amount: string): Promise<void> {
 		await expectElementToHaveText(this.balance(), amount, {
 			message: `The account should show a balance of ${amount}`,
-		});
-	}
-
-	async verifyPassUsage(usage: string, bonus: string): Promise<void> {
-		await expectElementToBeVisible(this.passBar(), "A personal account should show its Kilo Pass");
-		await expectElementToHaveText(this.passUsage(), usage, {
-			message: `Kilo Pass should show ${usage} used`,
-		});
-		await expectElementToContainText(getLocatorByTestId("kilo-account-settings"), bonus, {
-			message: `Kilo Pass should show ${bonus}`,
 		});
 	}
 
@@ -937,6 +930,11 @@ export class UtsAuthPage {
 	 * started the pinned binary, it answers its loopback auth-status route with
 	 * HTTP 200 JSON behind its Basic credential, and the pinned version is the
 	 * one running. Run with the auth stub detached, so only the real CLI answers.
+	 *
+	 * Transport reachability only: the pinned 7.8.40 predates the managed wire,
+	 * so the body can hold no `uts` block. Real managed-wire contract assertions
+	 * and an isolated OS credential store replace this once a compatible managed
+	 * CLI (> 7.8.44) is bundled.
 	 */
 	async verifyRealCliAccountStatus(): Promise<void> {
 		const connection = await this.serverConnection();
@@ -981,6 +979,17 @@ export class UtsAuthPage {
 		if (typeof body !== "object" || body === null || Array.isArray(body)) {
 			throw new Error(
 				`The bundled Kilo CLI's account status should be a JSON object; got ${answer.text}`,
+			);
+		}
+		const status = body as Record<string, unknown>;
+		if (status.authenticated !== false) {
+			throw new Error(
+				`The pinned Kilo CLI should report the account as signed out; got ${answer.text}`,
+			);
+		}
+		if ("uts" in status) {
+			throw new Error(
+				`The pinned 7.8.40 Kilo CLI reported a managed uts block; got ${answer.text}`,
 			);
 		}
 	}

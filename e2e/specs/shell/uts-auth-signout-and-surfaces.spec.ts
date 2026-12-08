@@ -80,19 +80,23 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 
 		// Nothing else is offered while the fence holds: the retry is the action.
 		await utsAuthPage.verifySidebarSignOutRetryLabel();
+		// A retry that does not clear the fence must keep the fence and the setting
+		// it opened, so the person can try again from where they landed.
+		utsAuth.setReply("signOut", { status: 503, body: { error: "revocation_pending" } });
 		const signOutBaseline = utsAuth.requestCount("signOut");
 		await utsAuthPage.clickSidebarRetrySignOut();
 
-		// The sidebar action opens Account settings itself and finishes the sign-out.
+		// The sidebar action opens Account settings itself and reaches DELETE /auth/kilo.
 		await utsAuthPage.verifyAccountSectionVisible();
 		await utsAuth.verifyRequestCount(
 			"signOut",
 			signOutBaseline + 1,
-			"The sidebar retry should finish the fenced sign-out with DELETE /auth/kilo",
+			"The sidebar retry should attempt the fenced sign-out with DELETE /auth/kilo",
 		);
 		await utsAuthPage.verifySignedOutBehindFence();
 
 		// The CLI's still-durable fence clears only once it reports a plain sign-out.
+		utsAuth.setReply("signOut", { body: true });
 		utsAuth.setAuthStatus(managedStatus.signedOut);
 		await utsAuthPage.clickSignOutRetry();
 		await utsAuthPage.verifySignedOutSummary();

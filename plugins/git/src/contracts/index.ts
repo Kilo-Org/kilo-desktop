@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import {
 	defineDomainObject,
-	defineObjectType,
+	defineEntity,
 	method,
 	type PluginDefinitions,
 } from "@kilo-desktop/kernel";
@@ -226,7 +226,7 @@ export const GithubRepositories = defineDomainObject({
 });
 
 /** The pull request of one directory, resolved by `kilo.git/pull-requests`; keyed by the directory. */
-export const PullRequestObjectType = defineObjectType({
+export const PullRequestEntity = defineEntity({
 	id: "kilo.git/pull-request",
 	description: "The pull request of a work session's directory, keyed by the directory.",
 });
@@ -265,7 +265,7 @@ export const PullRequests = defineDomainObject({
 	description: "The pull request of each work session's directory, looked up in the background.",
 	state: pullRequestsStateSchema,
 	lookup: (state, directory) => state.byDirectory[directory],
-	objectType: PullRequestObjectType,
+	entity: PullRequestEntity,
 	methods: {
 		/** The directories a window shows (its open work session's), and whether it is visible. */
 		setActive: method(
@@ -312,5 +312,5 @@ export const GIT_DEFINITIONS: PluginDefinitions = {
 		WorktreeCleanup,
 		GitWindowDomain,
 	],
-	objectTypes: [PullRequestObjectType],
+	entities: [PullRequestEntity],
 };

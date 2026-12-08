@@ -458,7 +458,7 @@ function provideDomainObjectsAndExtensions(core: Kernel): void {
 						...(definition.description === undefined
 							? {}
 							: { description: definition.description }),
-						...(definition.objectType ? { objectType: definition.objectType.id } : {}),
+						...(definition.entity ? { entity: definition.entity.id } : {}),
 						provided: provided.has(id) || id === KernelDomainObjects.id,
 					},
 				]),

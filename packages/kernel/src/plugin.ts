@@ -1,6 +1,6 @@
 import type { AnyDomainObject } from "./domain-object";
 import type { AnyExtensionPoint } from "./extension-point";
-import type { ObjectTypeDefinition } from "./object-type";
+import type { EntityDefinition } from "./entity";
 import type { PluginSdk } from "./sdk";
 
 /**
@@ -31,7 +31,7 @@ export function definePlugin(entry: PluginEntry): PluginEntry {
 export interface PluginDefinitions {
 	readonly extensionPoints?: readonly AnyExtensionPoint[];
 	readonly domainObjects?: readonly AnyDomainObject[];
-	readonly objectTypes?: readonly ObjectTypeDefinition[];
+	readonly entities?: readonly EntityDefinition[];
 }
 
 /**

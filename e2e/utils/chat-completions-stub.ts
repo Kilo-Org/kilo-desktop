@@ -96,6 +96,9 @@ export type ChatCompletionsStub = {
  * a fixed session title. Title requests are not logged for introspection,
  * so a marker always finds the reply request.
  *
+ * `holds` lists markers whose reply stream opens and never finishes, so a
+ * spec can act on a chat while it is still working.
+ *
  * Streams a standard OpenAI SSE response (`stream: true` is the AI SDK's
  * default for this provider), matching the real wire format observed from
  * the packaged Kilo CLI's `@ai-sdk/openai-compatible` client.
@@ -104,6 +107,7 @@ export async function startChatCompletionsStub(
 	replies: Record<string, string>,
 	titles: Record<string, string> = {},
 	errors: Record<string, ChatCompletionsStubError> = {},
+	holds: readonly string[] = [],
 ): Promise<ChatCompletionsStub> {
 	const requests: CapturedCompletionRequest[] = [];
 	const errorsByPrompt = new Map<string, CapturedCompletionError>();
@@ -131,6 +135,8 @@ export async function startChatCompletionsStub(
 				return error;
 			},
 			getErrorHistory: () => [...errorsByPrompt.values()],
+			isHeld: (captured) =>
+				!captured.isTitleRequest && holds.some((marker) => captured.promptText.includes(marker)),
 		}).catch((error: unknown) => {
 			logger.warn(
 				`Chat completions stub failed ${request.method} ${request.url}: ${String(error)}`,
@@ -176,6 +182,7 @@ async function handle(
 		onRequest: (captured: CapturedCompletionRequest) => void;
 		getError: (captured: CapturedCompletionRequest) => ChatCompletionsStubError | undefined;
 		getErrorHistory: () => readonly CapturedCompletionError[];
+		isHeld: (captured: CapturedCompletionRequest) => boolean;
 	},
 ): Promise<void> {
 	const url = new URL(request.url ?? "/", "http://stub");
@@ -204,6 +211,11 @@ async function handle(
 				error: { message: error.message, type: "e2e_test_error", code: "e2e_test_error" },
 			}),
 		);
+		return;
+	}
+
+	if (options.isHeld(captured)) {
+		writeHeldReply(response);
 		return;
 	}
 
@@ -331,6 +343,28 @@ function writeStreamedReply(response: ServerResponse, reply: string): void {
 	response.write(`data: ${chunk({}, "stop")}\n\n`);
 	response.write("data: [DONE]\n\n");
 	response.end();
+}
+
+/**
+ * Opens the stream and never finishes it, so the chat stays working for as
+ * long as a spec needs it to. The connection closes when Kilo aborts the turn
+ * or the stub shuts down (`closeAllConnections`).
+ */
+function writeHeldReply(response: ServerResponse): void {
+	response.writeHead(200, {
+		"content-type": "text/event-stream",
+		"cache-control": "no-cache",
+		connection: "keep-alive",
+	});
+	response.write(
+		`data: ${JSON.stringify({
+			id: "chatcmpl-e2e-stub",
+			object: "chat.completion.chunk",
+			created: 0,
+			model: "e2e-stub-model",
+			choices: [{ index: 0, delta: { role: "assistant", content: "" }, finish_reason: null }],
+		})}\n\n`,
+	);
 }
 
 function readBody(request: IncomingMessage): Promise<Buffer> {

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { defineDomainObject, method } from "../domain-object";
-import { defineObjectType } from "../object-type";
+import { defineEntity } from "../entity";
 
 const nothing = z.undefined();
 
@@ -208,8 +208,8 @@ const domainObjectRecord = z.object({
 	owner: z.string(),
 	home: z.enum(["main", "renderer"]),
 	description: z.string().optional(),
-	/** The object type it resolves, for a collection. */
-	objectType: z.string().optional(),
+	/** The entity it resolves, for a collection. */
+	entity: z.string().optional(),
 	/** Whether its provider is up; a renderer-home domain object is never provided in main. */
 	provided: z.boolean(),
 });
@@ -279,7 +279,7 @@ const windowRecord = z.object({
 });
 
 /** One of the app's windows, resolved by `kernel/windows`. */
-export const KernelWindow = defineObjectType({
+export const KernelWindow = defineEntity({
 	id: "kernel/window",
 	description: "One of the app's windows.",
 });
@@ -321,7 +321,7 @@ export const KernelWindows = defineDomainObject({
 		closed: z.object({ windowId: z.string() }),
 	},
 	lookup: (state, id) => state.windows[id],
-	objectType: KernelWindow,
+	entity: KernelWindow,
 });
 
 /** Operating-system state. */

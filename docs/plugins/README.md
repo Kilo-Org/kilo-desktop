@@ -6,20 +6,20 @@ For the design and its reasons, read
 [plugin-architecture.md](../plugin-architecture.md); these pages are the
 how-to.
 
-| Page                                                             | What it covers                                                                               |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| This page                                                        | What a plugin is, the package layout, the manifest, lifecycle                                |
-| [extension-points.md](./extension-points.md)                     | Defining and contributing to points                                                          |
-| [domain-objects.md](./domain-objects.md)                         | Domain objects, object types, identity, flags and telemetry                                  |
-| [commands-and-keys.md](./commands-and-keys.md)                   | Commands, keybindings, `when` and context keys                                               |
-| [panes-and-openers.md](./panes-and-openers.md)                   | Pane kinds, openers, close guards, pop-outs                                                  |
-| [chat-and-tools.md](./chat-and-tools.md)                         | Agent tools, tool renderers, composer actions and mentions                                   |
-| [testing.md](./testing.md)                                       | Test hosts, robustness rules, removability and isolation checks                              |
-| [user-plugins.md](./user-plugins.md)                             | Running your own plugin in the installed app, from your plugins folder                       |
-| [schema.md](./schema.md)                                         | Generated catalog: every plugin, extension point, domain object, object type and context key |
-| [examples/hello-plugin](../../examples/hello-plugin)             | A small plugin to copy                                                                       |
-| [examples/right-panel-plugin](../../examples/right-panel-plugin) | Panels in the shell's right sidebar, opened from its rail                                    |
-| [examples/user-plugin](../../examples/user-plugin)               | A user plugin in plain JavaScript, ready to drop in your plugins folder                      |
+| Page                                                             | What it covers                                                                          |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| This page                                                        | What a plugin is, the package layout, the manifest, lifecycle                           |
+| [extension-points.md](./extension-points.md)                     | Defining and contributing to points                                                     |
+| [domain-objects.md](./domain-objects.md)                         | Domain objects, entities, identity, flags and telemetry                                 |
+| [commands-and-keys.md](./commands-and-keys.md)                   | Commands, keybindings, `when` and context keys                                          |
+| [panes-and-openers.md](./panes-and-openers.md)                   | Pane kinds, openers, close guards, pop-outs                                             |
+| [chat-and-tools.md](./chat-and-tools.md)                         | Agent tools, tool renderers, composer actions and mentions                              |
+| [testing.md](./testing.md)                                       | Test hosts, robustness rules, removability and isolation checks                         |
+| [user-plugins.md](./user-plugins.md)                             | Running your own plugin in the installed app, from your plugins folder                  |
+| [schema.md](./schema.md)                                         | Generated catalog: every plugin, extension point, domain object, entity and context key |
+| [examples/hello-plugin](../../examples/hello-plugin)             | A small plugin to copy                                                                  |
+| [examples/right-panel-plugin](../../examples/right-panel-plugin) | Panels in the shell's right sidebar, opened from its rail                               |
+| [examples/user-plugin](../../examples/user-plugin)               | A user plugin in plain JavaScript, ready to drop in your plugins folder                 |
 
 ## Before you write a plugin
 
@@ -29,7 +29,7 @@ Design the feature first, in terms of the building blocks:
 - Which domain objects own its state?
 - Which existing extension points does it contribute to?
 - Does it need an extension point of its own?
-- Which commands, context keys, object types and daemons does it add?
+- Which commands, context keys, entities and daemons does it add?
 
 [plugin-architecture.md](../plugin-architecture.md#designing-a-feature)
 walks through these questions, and the
@@ -55,7 +55,7 @@ import (`pnpm lint` checks this).
 
 To see this domain model in the running app, turn on the `developer` flag
 and open Settings → Developer → Diagnostics: its Extension points, Domain
-objects, Object types, Context keys and Flags tabs list every one, and any id
+objects, Entities, Context keys and Flags tabs list every one, and any id
 there drills into its definition (kind, metadata, state, methods and events as
 TypeScript types), what contributes to it and whether each contribution is
 live, who requires it, and — for keys and flags — their current value and the
@@ -136,18 +136,18 @@ validate, order and list everything up front. Every field:
 	],
 
 	// Domain objects it provides (see domain-objects.md); defined in its contracts.
-	// A collection names the object type it resolves.
+	// A collection names the entity it resolves.
 	"domainObjects": [
 		{
 			"id": "todos",
 			"home": "main",
 			"description": "The todo lists.",
-			"objectType": "acme.todos/todo",
+			"entity": "acme.todos/todo",
 		},
 	],
 
-	// Object types other plugins point at with an ObjectRef; defined in its contracts.
-	"objectTypes": [{ "id": "todo", "description": "One todo." }],
+	// Entities other plugins point at with an EntityRef; defined in its contracts.
+	"entities": [{ "id": "todo", "description": "One todo." }],
 
 	// Static contributions, by qualified point id. Each entry has a local `id`,
 	// optional `priority` (higher first) and `when`, plus the point's own fields.

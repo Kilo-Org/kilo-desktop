@@ -66,7 +66,7 @@ import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 
 import manifest from "../../plugin.json";
 import { Documents, FILES_DEFINITIONS } from "../contracts/index.js";
-import { basename, FILE_OBJECT_TYPE, FILES_PANE_KIND } from "../contracts/panes.js";
+import { basename, FILE_ENTITY, FILES_PANE_KIND } from "../contracts/panes.js";
 import { provideOpenFiles } from "../main/open-files.js";
 import type { DocumentMethods } from "../web/documents.js";
 import { filesWebEntry } from "../web/index.js";
@@ -129,7 +129,7 @@ export function filesPane(
 
 /** A Files pane showing the file at `path`, as `Panes.openObject` opens it. */
 export function openedFilePane(id: string, path: string): Pane {
-	return { ...filesPane(id, {}, basename(path)), object: { type: FILE_OBJECT_TYPE, id: path } };
+	return { ...filesPane(id, {}, basename(path)), object: { type: FILE_ENTITY, id: path } };
 }
 
 function workSession(directory: string | null, workspaceId: string | null): WorkSession {
@@ -268,7 +268,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 					openObject: ({ workSessionId, ref }) => {
 						openedObjects.push({ workSessionId, ref });
 						if (options.openFails) throw new KernelError("BUSINESS", options.openFails);
-						if (ref.type !== FILE_OBJECT_TYPE) return null;
+						if (ref.type !== FILE_ENTITY) return null;
 						const notebook = options.notebookOpener && ref.id.endsWith(".ipynb");
 						const kind = notebook ? NOTEBOOK_PANE_KIND : FILES_PANE_KIND;
 						const existing = current().panes.find(

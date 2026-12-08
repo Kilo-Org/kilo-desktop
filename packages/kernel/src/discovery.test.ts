@@ -4,7 +4,7 @@ import { z } from "zod";
 import { discoverPlugins } from "./discovery";
 import { defineDomainObject } from "./domain-object";
 import { defineExtensionPoint } from "./extension-point";
-import { defineObjectType } from "./object-type";
+import { defineEntity } from "./entity";
 import type { PluginRegistration } from "./plugin";
 
 function manifest(id: string, extra: Record<string, unknown> = {}) {
@@ -260,112 +260,112 @@ describe("discoverPlugins", () => {
 		expect(result.contributions).toHaveLength(1);
 	});
 
-	describe("object types", () => {
-		const Item = defineObjectType({ id: "acme.host/item" });
+	describe("entities", () => {
+		const Item = defineEntity({ id: "acme.host/item" });
 		const Items = defineDomainObject({
 			id: "acme.host/items",
 			home: "main",
 			state: z.object({}),
 			lookup: () => null,
-			objectType: Item,
+			entity: Item,
 		});
 
-		it("registers declared object types and the collection that resolves each", () => {
+		it("registers declared entities and the collection that resolves each", () => {
 			const result = discoverPlugins([
 				{
 					manifest: manifest("acme.host", {
-						objectTypes: [{ id: "item" }],
-						domainObjects: [{ id: "items", home: "main", objectType: "acme.host/item" }],
+						entities: [{ id: "item" }],
+						domainObjects: [{ id: "items", home: "main", entity: "acme.host/item" }],
 					}),
-					definitions: { objectTypes: [Item], domainObjects: [Items] },
+					definitions: { entities: [Item], domainObjects: [Items] },
 				},
 			]);
 
 			expect(result.issues).toEqual([]);
-			expect(result.objectTypes.get("acme.host/item")).toEqual({
+			expect(result.entities.get("acme.host/item")).toEqual({
 				owner: "acme.host",
 				definition: Item,
 				collection: "acme.host/items",
 			});
 		});
 
-		it("reports object types declared without a definition, and foreign or undeclared definitions", () => {
+		it("reports entities declared without a definition, and foreign or undeclared definitions", () => {
 			const result = discoverPlugins([
-				{ manifest: manifest("acme.host", { objectTypes: [{ id: "item" }] }) },
-				{ manifest: manifest("acme.other"), definitions: { objectTypes: [Item] } },
+				{ manifest: manifest("acme.host", { entities: [{ id: "item" }] }) },
+				{ manifest: manifest("acme.other"), definitions: { entities: [Item] } },
 				{
 					manifest: manifest("acme.third"),
-					definitions: { objectTypes: [defineObjectType({ id: "acme.third/thing" })] },
+					definitions: { entities: [defineEntity({ id: "acme.third/thing" })] },
 				},
 			]);
 
-			expect(result.objectTypes.size).toBe(0);
+			expect(result.entities.size).toBe(0);
 			expect(result.issues.map((issue) => [issue.pluginId, issue.code])).toEqual([
-				["acme.host", "undefined-object-type"],
+				["acme.host", "undefined-entity"],
 				["acme.other", "foreign-definition"],
-				["acme.third", "undeclared-object-type"],
+				["acme.third", "undeclared-entity"],
 			]);
 		});
 
-		it("requires a collection's object type to match its manifest and be its plugin's", () => {
+		it("requires a collection's entity to match its manifest and be its plugin's", () => {
 			const result = discoverPlugins([
 				{
 					manifest: manifest("acme.host", {
-						objectTypes: [{ id: "item" }],
+						entities: [{ id: "item" }],
 						domainObjects: [{ id: "items", home: "main" }],
 					}),
-					definitions: { objectTypes: [Item], domainObjects: [Items] },
+					definitions: { entities: [Item], domainObjects: [Items] },
 				},
 			]);
 
 			expect(result.domainObjects.size).toBe(0);
 			expect(result.issues).toEqual([
-				expect.objectContaining({ pluginId: "acme.host", code: "object-type-mismatch" }),
+				expect.objectContaining({ pluginId: "acme.host", code: "entity-mismatch" }),
 			]);
 		});
 
-		it("lets only one collection resolve an object type", () => {
+		it("lets only one collection resolve an entity", () => {
 			const Others = defineDomainObject({
 				id: "acme.host/others",
 				home: "main",
 				state: z.object({}),
 				lookup: () => null,
-				objectType: Item,
+				entity: Item,
 			});
 			const result = discoverPlugins([
 				{
 					manifest: manifest("acme.host", {
-						objectTypes: [{ id: "item" }],
+						entities: [{ id: "item" }],
 						domainObjects: [
-							{ id: "items", home: "main", objectType: "acme.host/item" },
-							{ id: "others", home: "main", objectType: "acme.host/item" },
+							{ id: "items", home: "main", entity: "acme.host/item" },
+							{ id: "others", home: "main", entity: "acme.host/item" },
 						],
 					}),
-					definitions: { objectTypes: [Item], domainObjects: [Items, Others] },
+					definitions: { entities: [Item], domainObjects: [Items, Others] },
 				},
 			]);
 
-			expect(result.objectTypes.get("acme.host/item")?.collection).toBe("acme.host/items");
+			expect(result.entities.get("acme.host/item")?.collection).toBe("acme.host/items");
 			expect(result.domainObjects.has("acme.host/others")).toBe(false);
 			expect(result.issues).toEqual([
 				expect.objectContaining({ pluginId: "acme.host", code: "duplicate-collection" }),
 			]);
 		});
 
-		it("requires a collection that resolves an object type to declare a lookup", () => {
+		it("requires a collection that resolves an entity to declare a lookup", () => {
 			const NoLookup = defineDomainObject({
 				id: "acme.host/items",
 				home: "main",
 				state: z.object({}),
-				objectType: Item,
+				entity: Item,
 			});
 			const result = discoverPlugins([
 				{
 					manifest: manifest("acme.host", {
-						objectTypes: [{ id: "item" }],
-						domainObjects: [{ id: "items", home: "main", objectType: "acme.host/item" }],
+						entities: [{ id: "item" }],
+						domainObjects: [{ id: "items", home: "main", entity: "acme.host/item" }],
 					}),
-					definitions: { objectTypes: [Item], domainObjects: [NoLookup] },
+					definitions: { entities: [Item], domainObjects: [NoLookup] },
 				},
 			]);
 
@@ -376,7 +376,7 @@ describe("discoverPlugins", () => {
 		});
 	});
 
-	it("never lets an extension point, a domain object, a context key or an object type share an id", () => {
+	it("never lets an extension point, a domain object, a context key or an entity share an id", () => {
 		const Thing = defineExtensionPoint({ id: "acme.host/thing", kind: "additive" });
 		const ThingStore = defineDomainObject({
 			id: "acme.host/thing",
@@ -389,12 +389,12 @@ describe("discoverPlugins", () => {
 					extensionPoints: [{ id: "thing", kind: "additive" }],
 					domainObjects: [{ id: "thing", home: "main" }],
 					contextKeys: [{ id: "thing" }],
-					objectTypes: [{ id: "thing" }],
+					entities: [{ id: "thing" }],
 				}),
 				definitions: {
 					extensionPoints: [Thing],
 					domainObjects: [ThingStore],
-					objectTypes: [defineObjectType({ id: "acme.host/thing" })],
+					entities: [defineEntity({ id: "acme.host/thing" })],
 				},
 			},
 		]);

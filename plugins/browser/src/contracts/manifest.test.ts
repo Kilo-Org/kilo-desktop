@@ -17,9 +17,9 @@ import {
 	BROWSER_PANE_KIND,
 	BROWSER_PLUGIN_ID,
 	BROWSER_TELEMETRY_EVENTS,
-	FILE_OBJECT_TYPE,
+	FILE_ENTITY,
 	OPEN_URL_TOOL_ID,
-	URL_OBJECT_TYPE,
+	URL_ENTITY,
 } from "./index";
 
 describe("kilo.browser manifest", () => {
@@ -61,9 +61,9 @@ describe("kilo.browser manifest", () => {
 		expect(
 			contributions("kilo.work-sessions/opener").map(({ match, pane }) => ({ match, pane })),
 		).toEqual([
-			{ match: { type: URL_OBJECT_TYPE }, pane: BROWSER_PANE_KIND },
-			{ match: { type: FILE_OBJECT_TYPE, pattern: "*.html" }, pane: BROWSER_PANE_KIND },
-			{ match: { type: FILE_OBJECT_TYPE, pattern: "*.htm" }, pane: BROWSER_PANE_KIND },
+			{ match: { type: URL_ENTITY }, pane: BROWSER_PANE_KIND },
+			{ match: { type: FILE_ENTITY, pattern: "*.html" }, pane: BROWSER_PANE_KIND },
+			{ match: { type: FILE_ENTITY, pattern: "*.htm" }, pane: BROWSER_PANE_KIND },
 		]);
 	});
 

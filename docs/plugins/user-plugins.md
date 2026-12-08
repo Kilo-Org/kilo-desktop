@@ -3,7 +3,7 @@
 A user plugin is your own plugin, run by the installed app (Stable or
 Preview) from your plugins folder. It is the same kind of plugin as a bundled
 one — a `plugin.json`, a main and/or web entry, contracts — loaded from disk
-at launch instead of compiled in. The design is decision 88 in
+at launch instead of compiled in. The design is decision 89 in
 [plugin-architecture.md](../plugin-architecture.md#decision-log).
 
 ## Trust
@@ -41,7 +41,7 @@ are neither approved nor loadable — **bundle your dependencies**.
 user-plugins/
 └── my-plugin/
     ├── plugin.json
-    ├── contracts.js   ← export const definitions = { domainObjects, extensionPoints, objectTypes }
+    ├── contracts.js   ← export const definitions = { domainObjects, extensionPoints, entities }
     ├── main.js        ← export default definePlugin({ register(sdk) { … } })
     └── web.js         ← export default definePlugin({ register(sdk) { … } })
 ```

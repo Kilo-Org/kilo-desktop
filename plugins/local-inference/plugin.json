@@ -18,7 +18,7 @@
 	"permissions": {
 		"host": ["clipboard", "os"]
 	},
-	"objectTypes": [
+	"entities": [
 		{
 			"id": "local-model",
 			"description": "A GGUF model installed in the Local Model Server, keyed by its id."
@@ -29,7 +29,7 @@
 			"id": "local-models",
 			"home": "main",
 			"description": "The GGUF models installed in the Local Model Server.",
-			"objectType": "kilo.local-inference/local-model"
+			"entity": "kilo.local-inference/local-model"
 		},
 		{
 			"id": "model-server",

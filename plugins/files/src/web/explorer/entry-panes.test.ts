@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { FILE_OBJECT_TYPE, FILES_PANE_KIND } from "../../contracts/panes.js";
+import { FILE_ENTITY, FILES_PANE_KIND } from "../../contracts/panes.js";
 import { isAtOrUnder, movedPath, panesUnder, renamedPanes } from "./entry-panes.js";
 
 const file = (id: string, path: string) => ({
 	id,
-	object: { type: FILE_OBJECT_TYPE, id: path },
+	object: { type: FILE_ENTITY, id: path },
 	metadata: {},
 });
 /** A file pane from before panes carried objects: only origin's metadata names its file. */
@@ -57,9 +57,7 @@ describe("renamedPanes", () => {
 				"/app/src/a.ts",
 				"/app/src/c.ts",
 			),
-		).toEqual([
-			{ paneId: "a", object: { type: FILE_OBJECT_TYPE, id: "/app/src/c.ts" }, title: "c.ts" },
-		]);
+		).toEqual([{ paneId: "a", object: { type: FILE_ENTITY, id: "/app/src/c.ts" }, title: "c.ts" }]);
 	});
 
 	it("moves panes showing files inside a renamed folder, keeping their names", () => {
@@ -69,13 +67,13 @@ describe("renamedPanes", () => {
 				"/app/src/lib",
 				"/app/src/core",
 			),
-		).toEqual([{ paneId: "a", object: { type: FILE_OBJECT_TYPE, id: "/app/src/core/a.ts" } }]);
+		).toEqual([{ paneId: "a", object: { type: FILE_ENTITY, id: "/app/src/core/a.ts" } }]);
 	});
 
 	it("follows Windows separators", () => {
 		expect(
 			renamedPanes([file("a", "C:\\app\\lib\\a.ts")], "C:\\app\\lib", "C:\\app\\core"),
-		).toEqual([{ paneId: "a", object: { type: FILE_OBJECT_TYPE, id: "C:\\app\\core\\a.ts" } }]);
+		).toEqual([{ paneId: "a", object: { type: FILE_ENTITY, id: "C:\\app\\core\\a.ts" } }]);
 	});
 
 	it("renames a pane whose path is written differently from the entry", () => {
@@ -86,8 +84,8 @@ describe("renamedPanes", () => {
 				"C:\\app\\core",
 			),
 		).toEqual([
-			{ paneId: "a", object: { type: FILE_OBJECT_TYPE, id: "C:\\app\\core\\a.ts" } },
-			{ paneId: "b", object: { type: FILE_OBJECT_TYPE, id: "C:\\app\\core" }, title: "core" },
+			{ paneId: "a", object: { type: FILE_ENTITY, id: "C:\\app\\core\\a.ts" } },
+			{ paneId: "b", object: { type: FILE_ENTITY, id: "C:\\app\\core" }, title: "core" },
 		]);
 	});
 
@@ -98,9 +96,7 @@ describe("renamedPanes", () => {
 				"/app/src/a.ts",
 				"/app/src/c.ts",
 			),
-		).toEqual([
-			{ paneId: "a", object: { type: FILE_OBJECT_TYPE, id: "/app/src/c.ts" }, title: "c.ts" },
-		]);
+		).toEqual([{ paneId: "a", object: { type: FILE_ENTITY, id: "/app/src/c.ts" }, title: "c.ts" }]);
 	});
 });
 

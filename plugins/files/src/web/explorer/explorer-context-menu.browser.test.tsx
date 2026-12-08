@@ -5,7 +5,7 @@ import type { Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { OpenFiles } from "../../contracts/index.js";
 import type { FileReadResult, OpenFile } from "../../contracts/models.js";
-import { FILE_OBJECT_TYPE } from "../../contracts/panes.js";
+import { FILE_ENTITY } from "../../contracts/panes.js";
 import {
 	bootFilesHost,
 	filesPane,
@@ -171,7 +171,7 @@ describe("the explorer's context menu", () => {
 			expect(host.openedObjects).toEqual([
 				{
 					workSessionId: WORK_SESSION_ID,
-					ref: { type: FILE_OBJECT_TYPE, id: "/workspace/README.md" },
+					ref: { type: FILE_ENTITY, id: "/workspace/README.md" },
 				},
 			]),
 		);
@@ -251,7 +251,7 @@ describe("the explorer's context menu", () => {
 		await vi.waitFor(() =>
 			expect(host.pane("readme")).toMatchObject({
 				title: "GUIDE.md",
-				object: { type: FILE_OBJECT_TYPE, id: "/workspace/GUIDE.md" },
+				object: { type: FILE_ENTITY, id: "/workspace/GUIDE.md" },
 			}),
 		);
 		expect(host.openedObjects).toEqual([]);
@@ -308,7 +308,7 @@ describe("the explorer's context menu", () => {
 			await vi.waitFor(() =>
 				expect(host.pane("readme")).toMatchObject({
 					title: "GUIDE.md",
-					object: { type: FILE_OBJECT_TYPE, id: "/workspace/GUIDE.md" },
+					object: { type: FILE_ENTITY, id: "/workspace/GUIDE.md" },
 				}),
 			);
 			await expect.element(page.getByTestId("files-save")).toBeVisible();
@@ -340,7 +340,7 @@ describe("the explorer's context menu", () => {
 			await vi.waitFor(() =>
 				expect(host.pane("index")).toMatchObject({
 					title: "index.ts",
-					object: { type: FILE_OBJECT_TYPE, id: "/workspace/lib/index.ts" },
+					object: { type: FILE_ENTITY, id: "/workspace/lib/index.ts" },
 				}),
 			);
 			await expect.element(page.getByTestId("files-save")).toBeVisible();

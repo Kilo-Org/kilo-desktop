@@ -3,7 +3,7 @@ import { page } from "vitest/browser";
 
 import { MarkdownContent } from "@kilo-desktop/ui/components/markdown-content";
 
-import { BROWSER_PANE_KIND, URL_OBJECT_TYPE } from "../contracts/index.js";
+import { BROWSER_PANE_KIND, URL_ENTITY } from "../contracts/index.js";
 import { bootBrowserHost, type BrowserHostOptions } from "../test/browser-host.js";
 import { SESSION_ID } from "../test/sessions-host.js";
 
@@ -51,7 +51,7 @@ describe("kilo.browser's web links", () => {
 				expect(host.sessions.panes().panes).toEqual([
 					expect.objectContaining({
 						kind: BROWSER_PANE_KIND,
-						object: { type: URL_OBJECT_TYPE, id: "https://example.com/docs" },
+						object: { type: URL_ENTITY, id: "https://example.com/docs" },
 						metadata: {},
 					}),
 				]),

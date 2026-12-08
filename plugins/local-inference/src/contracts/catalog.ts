@@ -80,6 +80,7 @@ export type ModelCatalog = z.infer<typeof modelCatalogSchema>;
 
 export const modelDownloadStatusSchema = z.enum([
 	"downloading",
+	"verifying",
 	"cancelling",
 	"completed",
 	"failed",

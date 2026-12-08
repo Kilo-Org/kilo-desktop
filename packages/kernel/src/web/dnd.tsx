@@ -1,12 +1,12 @@
 import { useState, type DragEvent } from "react";
 
 import { acceptsDrag, readDraggedRefs, writeDraggedRefs } from "../dnd";
-import type { ObjectRef, ObjectTypeDefinition } from "../object-type";
+import type { EntityRef, EntityDefinition } from "../entity";
 import type { QualifiedId } from "../ids";
 
-/** Props that make an element drag the given domain object references. */
+/** Props that make an element drag the given entity references. */
 export function dragSourceProps(
-	refs: readonly ObjectRef[],
+	refs: readonly EntityRef[],
 	options: { readonly disabled?: boolean } = {},
 ) {
 	return {
@@ -25,8 +25,8 @@ export function dragSourceProps(
  * element (where to insert), `onLeave` fires when it leaves or ends here.
  */
 export function useDropTarget(options: {
-	readonly accepts: readonly (ObjectTypeDefinition | QualifiedId)[];
-	readonly onDrop: (refs: ObjectRef[], event: DragEvent) => void;
+	readonly accepts: readonly (EntityDefinition | QualifiedId)[];
+	readonly onDrop: (refs: EntityRef[], event: DragEvent) => void;
 	readonly onOver?: (event: DragEvent) => void;
 	readonly onLeave?: () => void;
 }) {

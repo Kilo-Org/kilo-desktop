@@ -63,7 +63,7 @@
 			"description": "True while opening a pane has somewhere to go: an open session, or the New Session page, which starts a session with it."
 		}
 	],
-	"objectTypes": [
+	"entities": [
 		{
 			"id": "workspace",
 			"description": "A workspace: a named project of one or more folders, keyed by its id."
@@ -90,7 +90,7 @@
 			"id": "workspaces",
 			"home": "main",
 			"description": "Workspaces, the active one, folder availability and path authorisation.",
-			"objectType": "kilo.work-sessions/workspace"
+			"entity": "kilo.work-sessions/workspace"
 		},
 		{
 			"id": "file-watcher",
@@ -101,13 +101,13 @@
 			"id": "work-sessions",
 			"home": "main",
 			"description": "Every work session: create, rename, pin, archive and delete, and the chats it holds.",
-			"objectType": "kilo.work-sessions/work-session"
+			"entity": "kilo.work-sessions/work-session"
 		},
 		{
 			"id": "panes",
 			"home": "main",
 			"description": "The panes open in every work session, their layout and arrangement.",
-			"objectType": "kilo.work-sessions/pane"
+			"entity": "kilo.work-sessions/pane"
 		},
 		{
 			"id": "window",

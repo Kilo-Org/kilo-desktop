@@ -5,7 +5,7 @@ import { page } from "vitest/browser";
 import { z } from "zod";
 
 import { defineDomainObject } from "../domain-object";
-import { defineObjectType, ref, type ObjectRef } from "../object-type";
+import { defineEntity, ref, type EntityRef } from "../entity";
 import { defineExtensionPoint, implementation } from "../extension-point";
 import type { PluginSdk } from "../sdk";
 import { createTestKernelPair, testPlugin } from "../testing";
@@ -31,15 +31,15 @@ const Badge = defineExtensionPoint({
 	metadata: z.object({ label: z.string() }),
 });
 
-const Session = defineObjectType({ id: "acme.host/session" });
+const Session = defineEntity({ id: "acme.host/session" });
 
 const hostManifest = {
 	domainObjects: [{ id: "counter", home: "main" }],
-	objectTypes: [{ id: "session" }],
+	entities: [{ id: "session" }],
 	extensionPoints: [{ id: "badge", kind: "additive" }],
 	contextKeys: [{ id: "busy", scope: "window" }],
 };
-const definitions = { domainObjects: [Counter], objectTypes: [Session], extensionPoints: [Badge] };
+const definitions = { domainObjects: [Counter], entities: [Session], extensionPoints: [Badge] };
 
 const selectCount = (state: { count: number }) => state.count;
 
@@ -164,7 +164,7 @@ describe("useDomainObjectState with an equality check", () => {
 });
 
 describe("drag and drop hooks", () => {
-	function DragAndDrop({ onDrop }: { readonly onDrop: (refs: ObjectRef[]) => void }) {
+	function DragAndDrop({ onDrop }: { readonly onDrop: (refs: EntityRef[]) => void }) {
 		const source = dragSourceProps([ref(Session, "s1")]);
 		const target = useDropTarget({ accepts: [Session], onDrop });
 		return (

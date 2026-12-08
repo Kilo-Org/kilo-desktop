@@ -6,14 +6,14 @@ exactly the API a third party gets. This document is the design: the building
 blocks, the kernel, how the plugins are layered, how to design a feature with
 them, and the decisions behind it.
 
-| Read                                              | For                                                                                          |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| This page                                         | The model and its rules; [designing a feature](#designing-a-feature) before you build one    |
-| [docs/plugins/schema.md](./plugins/schema.md)     | Generated catalog: every plugin, extension point, domain object, object type and context key |
-| [docs/plugins](./plugins/README.md)               | How to write a plugin: manifest, lifecycle, each building block, testing                     |
-| [docs/agent-tools.md](./agent-tools.md)           | How agent tools reach Kilo and paired external apps                                          |
-| [CONTEXT.md](../CONTEXT.md)                       | Packages and plugins in one line each, conventions                                           |
-| `.agents/skills/design-feature`, `…/write-plugin` | Agent workflows for designing a feature and building a plugin                                |
+| Read                                              | For                                                                                       |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| This page                                         | The model and its rules; [designing a feature](#designing-a-feature) before you build one |
+| [docs/plugins/schema.md](./plugins/schema.md)     | Generated catalog: every plugin, extension point, domain object, entity and context key   |
+| [docs/plugins](./plugins/README.md)               | How to write a plugin: manifest, lifecycle, each building block, testing                  |
+| [docs/agent-tools.md](./agent-tools.md)           | How agent tools reach Kilo and paired external apps                                       |
+| [CONTEXT.md](../CONTEXT.md)                       | Packages and plugins in one line each, conventions                                        |
+| `.agents/skills/design-feature`, `…/write-plugin` | Agent workflows for designing a feature and building a plugin                             |
 
 ---
 
@@ -78,25 +78,25 @@ mounted **views** — talk to each other directly, and plugins hold no live
 domain-object subscriptions in `activate()`. Every feature is designed in these
 terms:
 
-| Building block                | What it is                                                                                                                                                  | Declared in `plugin.json`               | Defined in `./contracts`             | Use it for                                                                     |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------ |
-| **Plugin**                    | A workspace package with a manifest, a `main` and/or `web` entry and a `./contracts` export. A product area.                                                | the whole file                          | `*_DEFINITIONS`                      | Delivering everything below                                                    |
-| **Domain object**             | A named object (`<plugin>/<name>`) with state, methods and events, provided in one process (its `home`) and usable from any process and window              | `domainObjects`                         | `defineDomainObject`                 | State and actions other plugins (or your own other half) read and call         |
-| **Object type**               | The `type` of an `ObjectRef` (`{type, id}`): a kind of thing other plugins point at. A collection domain object resolves it                                 | `objectTypes`                           | `defineObjectType`                   | Passing things between plugins: drag and drop, openers, mentions               |
-| **Extension point**           | A typed slot (`<plugin>/<point>`) other plugins contribute to: **additive** (many, ordered), **exclusive** (one winner, with fallback) or **decision**      | `extensionPoints`                       | `defineExtensionPoint`, `…Decision…` | Letting other plugins add to a surface or a behaviour you own                  |
-| **Contribution**              | One entry in an extension point: metadata in the manifest, plus an implementation bound in code when the point takes one                                    | `contributes.extensions`                | —                                    | Adding to another plugin's (or your own) surface or behaviour                  |
-| **Command**                   | A named action a person can trigger: a `kernel/command` contribution with a handler and no placement. Surfaces (palette, keys, menus, buttons) reference it | `kernel/command`                        | —                                    | Anything a person does; one id for every surface, rebindable keys              |
-| **Context key**               | A named boolean condition, `global` or per `window`, set by the plugin that owns the concept and read by `when` clauses                                     | `contextKeys`                           | —                                    | Showing, hiding and enabling contributions without running plugin code         |
-| **Daemon**                    | A supervised child process: a `kernel/daemon` contribution with `start` / `stop` / `health`                                                                 | `kernel/daemon`                         | —                                    | Supervised child processes needing crash recovery, restart backoff, and status |
-| **Flag**, **telemetry event** | A declared feature flag (`kernel/flag`, read as `kernel/flag:<id>`) or analytics event (`kernel/telemetry-event`)                                           | `kernel/flag`, `kernel/telemetry-event` | —                                    | Gating unfinished features; reporting usage                                    |
-| **Host primitive**            | A `kernel/*` domain object (windows, dialogs, clipboard, OS, keychain…) gated by `permissions.host`, or a per-plugin host service (`mainHost(sdk)`)         | `permissions`                           | (the kernel's)                       | Reaching the OS; never import Electron                                         |
+| Building block                | What it is                                                                                                                                                               | Declared in `plugin.json`               | Defined in `./contracts`             | Use it for                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------ |
+| **Plugin**                    | A workspace package with a manifest, a `main` and/or `web` entry and a `./contracts` export. A product area.                                                             | the whole file                          | `*_DEFINITIONS`                      | Delivering everything below                                                    |
+| **Domain object**             | A named object (`<plugin>/<name>`) with state, methods and events, provided in one process (its `home`) and usable from any process and window                           | `domainObjects`                         | `defineDomainObject`                 | State and actions other plugins (or your own other half) read and call         |
+| **Entity**                    | A domain concept (`kilo.core/chat`, `kilo.work-sessions/work-session`) other plugins point at with an `EntityRef` (`{type, id}`). A collection domain object resolves it | `entities`                              | `defineEntity`                       | Passing things between plugins: drag and drop, openers, mentions               |
+| **Extension point**           | A typed slot (`<plugin>/<point>`) other plugins contribute to: **additive** (many, ordered), **exclusive** (one winner, with fallback) or **decision**                   | `extensionPoints`                       | `defineExtensionPoint`, `…Decision…` | Letting other plugins add to a surface or a behaviour you own                  |
+| **Contribution**              | One entry in an extension point: metadata in the manifest, plus an implementation bound in code when the point takes one                                                 | `contributes.extensions`                | —                                    | Adding to another plugin's (or your own) surface or behaviour                  |
+| **Command**                   | A named action a person can trigger: a `kernel/command` contribution with a handler and no placement. Surfaces (palette, keys, menus, buttons) reference it              | `kernel/command`                        | —                                    | Anything a person does; one id for every surface, rebindable keys              |
+| **Context key**               | A named boolean condition, `global` or per `window`, set by the plugin that owns the concept and read by `when` clauses                                                  | `contextKeys`                           | —                                    | Showing, hiding and enabling contributions without running plugin code         |
+| **Daemon**                    | A supervised child process: a `kernel/daemon` contribution with `start` / `stop` / `health`                                                                              | `kernel/daemon`                         | —                                    | Supervised child processes needing crash recovery, restart backoff, and status |
+| **Flag**, **telemetry event** | A declared feature flag (`kernel/flag`, read as `kernel/flag:<id>`) or analytics event (`kernel/telemetry-event`)                                                        | `kernel/flag`, `kernel/telemetry-event` | —                                    | Gating unfinished features; reporting usage                                    |
+| **Host primitive**            | A `kernel/*` domain object (windows, dialogs, clipboard, OS, keychain…) gated by `permissions.host`, or a per-plugin host service (`mainHost(sdk)`)                      | `permissions`                           | (the kernel's)                       | Reaching the OS; never import Electron                                         |
 
 One domain action is usually exposed three ways, all calling the same code: a
 **method** on a domain object for other plugins' code, a **command** for
 people, and an agent **tool** (`kilo.core/tool`) for the agent.
 
 The generated [schema](./plugins/schema.md) lists every plugin, extension
-point (with its contributing plugins), domain object, object type and context
+point (with its contributing plugins), domain object, entity and context
 key. Commands, daemons, flags and telemetry events are contributions: find
 them in each plugin's `plugin.json`. How to use each one: [extension points](./plugins/extension-points.md),
 [domain objects](./plugins/domain-objects.md), [commands and
@@ -122,7 +122,7 @@ enforces trust:
 | Security: protocol schemes and embedded hosts from manifests, IPC sender trust, payload validation, permission checks                 | Enforcement cannot live with the enforced                                      |
 | Host primitives as permissioned `kernel/*` domain objects                                                                             | Plugins never import Electron                                                  |
 | Commands (`kernel/command`) and keyboard dispatch                                                                                     | Shortcuts must work in every window, and keep working if the shell is replaced |
-| Typed drag and drop of `ObjectRef`s                                                                                                   | A drag starts in one plugin's surface and ends in another's                    |
+| Typed drag and drop of `EntityRef`s                                                                                                   | A drag starts in one plugin's surface and ends in another's                    |
 | Identity, flags and telemetry as vocabulary, with vendors plugged in from above                                                       | Every plugin needs them; no plugin should depend on the vendor                 |
 | The renderer root (`kernel/root`), with a recovery screen when nothing is contributed or the root fails                               | Something must render when nothing else does                                   |
 
@@ -177,7 +177,7 @@ export const WorkSessions = defineDomainObject({
 	methods: { create: method(createInput, workSessionSchema) /* … */ },
 	events: { deleted: z.object({ workSession: workSessionSchema }) /* … */ },
 	lookup: (state, id) => state.workSessions.find((s) => s.id === id),
-	objectType: WorkSessionType, // kilo.work-sessions/work-session
+	entity: WorkSessionEntity, // kilo.work-sessions/work-session
 });
 
 // inside another domain object's factory (any plugin, any process, any window)
@@ -218,7 +218,7 @@ await ctx.domainObjects.get(WorkSessions)?.methods.rename({ id, title }); // nul
   sees the same objects as the main window. Per-window state (focus, the
   open work session) uses `home: "renderer"` and never leaves its window.
 - **Collections** are plural, declare a `lookup` by key, and name the
-  object type they resolve; `sdk.domainObjects.resolve(ref)` finds the item.
+  entity they resolve; `sdk.domainObjects.resolve(ref)` finds the item.
   Exactly one plugin provides a given domain object.
 - **Callers.** A provider can check which plugin is calling a method, and
   kernel host primitives require the matching `permissions.host` entry from
@@ -228,10 +228,10 @@ await ctx.domainObjects.get(WorkSessions)?.methods.rename({ id, title }); // nul
 **Not registries:** `sdk.ports` (streams between a plugin's own renderer and
 main halves) and the per-plugin host services.
 
-### Object references
+### Entity references
 
-An `ObjectRef` (`{type, id}`) is how plugins hand each other things. Drag
-sources offer refs and drop targets declare the object types they accept
+An `EntityRef` (`{type, id}`) is how plugins hand each other things. Drag
+sources offer refs and drop targets declare the entities they accept
 (the board accepts `kilo.work-sessions/work-session`); openers match on type
 (a `kilo.work-sessions/file` ending `.ipynb` opens a notebook pane); mentions
 resolve to refs. Plugins never exchange internal ids or components.
@@ -248,17 +248,17 @@ activating and deactivating it live.
 
 ### Identifiers
 
-| Thing                                                    | Form                      | Example                      |
-| -------------------------------------------------------- | ------------------------- | ---------------------------- |
-| Plugin                                                   | dotted `publisher.name`   | `kilo.chat`                  |
-| Extension point, domain object, object type, context key | `<plugin>/<local name>`   | `kilo.chat/composer-mention` |
-| Command, contribution                                    | `<plugin>/<id>` (its key) | `kilo.workspace-board/open`  |
+| Thing                                               | Form                      | Example                      |
+| --------------------------------------------------- | ------------------------- | ---------------------------- |
+| Plugin                                              | dotted `publisher.name`   | `kilo.chat`                  |
+| Extension point, domain object, entity, context key | `<plugin>/<local name>`   | `kilo.chat/composer-mention` |
+| Command, contribution                               | `<plugin>/<id>` (its key) | `kilo.workspace-board/open`  |
 
 Manifests use local names and the kernel qualifies them, so a plugin cannot
 declare anything in another plugin's namespace. Contributions name their
 target point by its qualified id. The `kilo.` publisher is reserved for
 bundled plugins and `kernel` is a reserved owner. An extension point, a
-domain object, an object type and a context key of one plugin never share an
+domain object, an entity and a context key of one plugin never share an
 id. Ids name the owning plugin, for traceability: moving one to another
 plugin changes its id.
 
@@ -400,7 +400,7 @@ contributes and requires is in the generated [schema](./plugins/schema.md);
 
 Design every feature in building blocks before writing code. The outcome is
 a short list, in the issue or PR description, of the plugins, domain objects,
-object types, extension points, contributions, commands, context keys,
+entities, extension points, contributions, commands, context keys,
 daemons, flags and telemetry events the feature adds or changes. Start from
 the [schema](./plugins/schema.md): most features are contributions to
 extension points that already exist.
@@ -413,7 +413,7 @@ extension points that already exist.
 2. **Put state in domain objects.** State and actions other plugins, or your
    own other half, need are a domain object of the owner: `home: "main"` for
    shared state, `renderer` for per-window state. A collection is plural,
-   has a `lookup` and an object type if other plugins refer to its items.
+   has a `lookup` and an entity if other plugins refer to its items.
    Persist in the owner's own storage. Never mirror another plugin's state;
    read its domain object.
 3. **Put UI in contributions.** Pane kinds, settings pages, composer
@@ -539,7 +539,7 @@ purpose as third-party surfaces: `kilo.core/mcp-server`, `kilo.chat/mcp-app`,
 | Terms               | "Domain object" and "extension point" in full, in docs and code (`domainObjects`, `extensionPoints`); never "domain" or "point" alone in new prose                                                                                                                                                     |
 | Domain object ids   | A collection is plural and declares a `lookup`; a singleton is singular (`kilo.core/server`, `kilo.chat/composer`). Name the concept in full, even when it repeats the plugin's name (`kilo.work-sessions/work-sessions`)                                                                              |
 | Extension point ids | Singular: one contribution is one thing (`kilo.core/tool`, `kilo.core/ai-provider`). Name what it is, not just what it does                                                                                                                                                                            |
-| Object types        | Singular, declared by the plugin that owns the concept and resolved by its collection (`kilo.core/chat`). A type with no collection (`kilo.work-sessions/file`, `…/url`) has an owner but no lookup                                                                                                    |
+| Entities            | Singular, declared by the plugin that owns the concept and resolved by its collection (`kilo.core/chat`). A type with no collection (`kilo.work-sessions/file`, `…/url`) has an owner but no lookup                                                                                                    |
 | Context keys        | camelCase, saying what holds (`workSessionActive`, `composerFocused`); `window` scope for anything about one window                                                                                                                                                                                    |
 | Methods             | Verbs; setters are `setX({x})`. No migration or `importLegacy*` methods in contracts                                                                                                                                                                                                                   |
 | Events              | Past tense, saying what changed (`deleted`, `phase-changed`)                                                                                                                                                                                                                                           |
@@ -557,15 +557,17 @@ open, delete what it settles.
 
 **Open decisions**
 
-| Question                            | Notes                                                                                                                                                                                                                                                                                                                     |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Agent name clashes between plugins  | `agent.<id>` and `command.<id>` from `kilo.core/agent-extension` use the bare contribution id, so two plugins contributing `review` clash (the first keeps it, the other is warned and skipped). Prefix with the plugin, or accept first-wins?                                                                            |
-| `agent.mode` is always written      | The contract defaults it to `subagent`; decide whether omitting it should let Kilo pick its own default.                                                                                                                                                                                                                  |
-| Commands that target an object type | Instead of action points per surface (`work-session-menu`, `work-session-action`), a command could declare the object type it acts on and every surface showing one would offer it. Files and folders took the action-point route: `kilo.work-sessions/resource-action`, rendered by the tab menu and the Files explorer. |
-| Distributing plugins                | User plugins (decision 88) are trusted, user-approved code. Sharing plugins needs isolation (a utility-process plugin host, remote-rendered or framed UI), signing and a block list before `kilo.marketplace` could list them. `activateOn` (lazy activation) is not built either.                                        |
-| The public plugin API               | User plugins see the kernel sdk, manifest, the shared modules (`apps/web/plugin-shared-modules.ts`, `apps/desktop/src/main/kernel/user-plugin-modules.ts`) and other plugins' points by id. Which plugins' contracts are public, and an SDK package with their types, are undecided; `KERNEL_API_VERSION` is `1.0.0`.     |
-| Shortcut sets: listed or inferred   | App Navigation lists the commands of its tab and session sets in code (`NUMBER_SETS`) and claims them in `plugin.json`; a unit test keeps the two equal. A `series` field on `kernel/command` would let any plugin's numbered commands form a set without a panel. Build it when a second plugin needs sets.              |
-| The ⌘/ list's row contract          | `kilo.shell/shortcuts-panel` `listRows` returns `{ title, labels, commands, searchText? }` from the platform and overrides only. A row can't yet read other panels' state or say which group it belongs in (it takes the first command's place).                                                                          |
+| Question                           | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agent name clashes between plugins | `agent.<id>` and `command.<id>` from `kilo.core/agent-extension` use the bare contribution id, so two plugins contributing `review` clash (the first keeps it, the other is warned and skipped). Prefix with the plugin, or accept first-wins?                                                                                                                                                                                                                                              |
+| `agent.mode` is always written     | The contract defaults it to `subagent`; decide whether omitting it should let Kilo pick its own default.                                                                                                                                                                                                                                                                                                                                                                                    |
+| Commands that target an entity     | Instead of action points per surface (`work-session-menu`, `work-session-action`), a command could declare the entity it acts on and every surface showing one would offer it. Files and folders took the action-point route: `kilo.work-sessions/resource-action`, rendered by the tab menu and the Files explorer.                                                                                                                                                                        |
+| `EntityRef` as a URI               | `kilo.work-sessions/file` and `…/url` have no collection: a URL is a value and a file an OS resource rather than a domain entity. A URI form (`file:`, `https:`, `kilo:`) would fit them naturally; #88 kept `{ type, id }`. Persisted refs keep their pre-#88 names (a pane's `object`, a saved item's `ref`), so `Pane.object` / `Panes.openObject` / `titleOfObject` still say "object"; rename them to `entity` together with any URI change, in one migration of the `panes` kv value. |
+| Domain object → service            | With "service" freed (#87) and entities named (#88), "domain object" still names the managers (`kilo.work-sessions/work-sessions`). Renaming them to services is the next vocabulary step.                                                                                                                                                                                                                                                                                                  |
+| Distributing plugins               | User plugins (decision 89) are trusted, user-approved code. Sharing plugins needs isolation (a utility-process plugin host, remote-rendered or framed UI), signing and a block list before `kilo.marketplace` could list them. `activateOn` (lazy activation) is not built either.                                                                                                                                                                                                          |
+| The public plugin API              | User plugins see the kernel sdk, manifest, the shared modules (`apps/web/plugin-shared-modules.ts`, `apps/desktop/src/main/kernel/user-plugin-modules.ts`) and other plugins' points by id. Which plugins' contracts are public, and an SDK package with their types, are undecided; `KERNEL_API_VERSION` is `1.0.0`.                                                                                                                                                                       |
+| Shortcut sets: listed or inferred  | App Navigation lists the commands of its tab and session sets in code (`NUMBER_SETS`) and claims them in `plugin.json`; a unit test keeps the two equal. A `series` field on `kernel/command` would let any plugin's numbered commands form a set without a panel. Build it when a second plugin needs sets.                                                                                                                                                                                |
+| The ⌘/ list's row contract         | `kilo.shell/shortcuts-panel` `listRows` returns `{ title, labels, commands, searchText? }` from the platform and overrides only. A row can't yet read other panels' state or say which group it belongs in (it takes the first command's place).                                                                                                                                                                                                                                            |
 
 **Follow-ups**
 
@@ -595,7 +597,9 @@ open, delete what it settles.
 | Revert and Edit gated on `Project.vcs`                          | kilo.chat offers both on every answered prompt in a git project (as VS Code, JetBrains and the TUI offer Revert) and hides them elsewhere; it asks `project.current` every 30 s at most, so a `git init` shows up after that.                                                                                                                                                                                             |
 | NVIDIA recipes follow-ups                                       | Recipes' `backend_min_version` is not checked against the bundled llama.cpp; gated Hugging Face repos need a token.                                                                                                                                                                                                                                                                                                       |
 | One Kilo sign-in gate                                           | kilo.environments, kilo.notebook and kilo.local-inference each have a copy.                                                                                                                                                                                                                                                                                                                                               |
-| Generic conda transaction failures                              | kilo.environments maps the bridge's `execution_failed` and `internal_error` (and clone failures) to `SOLVE_FAILED`, so Settings still titles them "Dependency conflict"; give them their own code.                                                                                                                                                                                                                        |
+| Generic conda transaction failures                              | kilo.environments maps the bridge's `execution_failed` and `internal_error` (and clone failures) to `SOLVE_FAILED`, so Settings still titles them "Dependency conflict" (clones excepted); give them their own code.                                                                                                                                                                                                      |
+| Conda channel management in Settings                            | Settings offers exactly the configured conda channels (`defaults` and `conda-forge` only when none are); adding or removing channels from the chooser, per-channel trust and policy badges (`auth.channel_policies` feeds only a "may hide packages" hint) wait for the channel management redesign.                                                                                                                      |
+| Conda repodata cache per Anaconda account                       | kilo.environments clears its read cache when the Anaconda account changes, but the bridge's on-disk repodata cache is not keyed by credential, so the previous account's filtered repodata can still be read right after a switch.                                                                                                                                                                                        |
 | Signing out of Anaconda outside the model catalog               | kilo.environments offers "Sign in to Anaconda" for policy channels, but signing out or switching accounts is only in kilo.anaconda's account panel, behind `local-model-catalog`.                                                                                                                                                                                                                                         |
 | Workspace sources follow-ups                                    | The New workspace dialog's sources can't yet show clone progress or cancel a clone (git-client's `exec` takes a signal but no progress); self-hosted GitHub Enterprise isn't listed (the GitHub CLI's default host only).                                                                                                                                                                                                 |
 | Automatic archiving follow-ups                                  | Not yet: archiving as soon as the agent merges or closes a pull request itself (today the next lookup notices), and a per-session opt-out.                                                                                                                                                                                                                                                                                |
@@ -684,8 +688,9 @@ ones, are gone. Names are today's.
 | 85  | Only kilo.work-sessions' `session-cleanup` service archives (`setArchived`) or deletes (`remove({ removeCopy: false })`) sessions automatically; plugins contribute `session-cleanup-rule` answers, any `keep` wins, deletes verify clean worktrees, and a restore holds until the session's next turn                                                                                                                                                                                                                                                                                                                                             |
 | 86  | Reading Mode preferences are one shared kilo.shell state (`reading`, `reading-presets`) scoped to the Reading Mode take-over (`kilo.shell/takeover`), not normal panes: the most recently modified preset applies at launch (else background follows app light/dark), and the reading UI is shared `@kilo-desktop/ui` components each surface's plugin wires                                                                                                                                                                                                                                                                                       |
 | 87  | `kernel/service` and `kernel/services` are renamed to `kernel/daemon` and `kernel/daemons` (`KernelDaemon`, `KernelDaemons`, `DaemonSupervisor`, Diagnostics tab "Daemons") now that they supervise OS child processes exclusively, freeing "service" for domain concepts                                                                                                                                                                                                                                                                                                                                                                          |
-| 88  | Users may run their own plugins (local plugins) in packaged builds as trusted code with the app's privileges: off by default, each approved in a native host dialog for the digest of its files, loaded once at launch into main and every window (windows get the approved bytes from the app origin), sharing React, the kernel and some `@kilo-desktop/ui` with the app. No `kilo.` ids, URL schemes, embedded hosts or app-level permissions                                                                                                                                                                                                   |
-| 89  | Plugins that don't ship with the app are **user plugins**, one name everywhere: the kernel's registration `source` (`"bundled" \| "user"`), the host (`UserPlugins`), `kernel/plugins` state and methods (`userPlugins`, `approveUserPlugin`…), the `user-plugins` flag, Settings section and docs, and the `<userData>/user-plugins/` folder. This supersedes "local plugins" in decision 88. Plugins from a future marketplace install into the same folder and are user plugins too; how one was installed is a separate per-plugin field (e.g. `manual \| marketplace`), never "local", and trust stays in the approval record, not the folder |
+| 88  | `ObjectType` / `ObjectRef` are renamed to **entity** / `EntityRef` (`defineEntity`, `EntityDefinition`, manifest `entities` and a collection's `entity`, Diagnostics tab "Entities"): an entity is the domain concept a plugin owns (`kilo.core/chat`), an `EntityRef` the serializable `{ type, id }` pointer to one instance, and "domain object" keeps naming the managers; persisted pane `object` refs keep their shape                                                                                                                                                                                                                       |
+| 89  | Users may run their own plugins (local plugins) in packaged builds as trusted code with the app's privileges: off by default, each approved in a native host dialog for the digest of its files, loaded once at launch into main and every window (windows get the approved bytes from the app origin), sharing React, the kernel and some `@kilo-desktop/ui` with the app. No `kilo.` ids, URL schemes, embedded hosts or app-level permissions                                                                                                                                                                                                   |
+| 90  | Plugins that don't ship with the app are **user plugins**, one name everywhere: the kernel's registration `source` (`"bundled" \| "user"`), the host (`UserPlugins`), `kernel/plugins` state and methods (`userPlugins`, `approveUserPlugin`…), the `user-plugins` flag, Settings section and docs, and the `<userData>/user-plugins/` folder. This supersedes "local plugins" in decision 89. Plugins from a future marketplace install into the same folder and are user plugins too; how one was installed is a separate per-plugin field (e.g. `manual \| marketplace`), never "local", and trust stays in the approval record, not the folder |
 
 ---
 

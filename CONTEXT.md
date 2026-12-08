@@ -6,7 +6,7 @@ plugin's own docs and code comments, not here. -->
 
 ## What is this project?
 
-An Electron desktop app (React renderer) built as plugins on a product-agnostic kernel. The design lives in [docs/plugin-architecture.md](./docs/plugin-architecture.md): the app boots from `packages/kernel` and every feature is a plugin (listed in `packages/bundled-plugins`), built from the same blocks — plugins, domain objects, object types, extension points and their contributions, commands, context keys and daemons. The host (`apps/*`) only provides `kernel/*` primitives. Every plugin, extension point, domain object, object type and context key is listed in the generated [docs/plugins/schema.md](./docs/plugins/schema.md). Design a feature in those blocks first ([Designing a feature](./docs/plugin-architecture.md#designing-a-feature), the `design-feature` skill), then build it: [docs/plugins](./docs/plugins/README.md) (with [examples/hello-plugin](./examples/hello-plugin) and the `write-plugin` skill).
+An Electron desktop app (React renderer) built as plugins on a product-agnostic kernel. The design lives in [docs/plugin-architecture.md](./docs/plugin-architecture.md): the app boots from `packages/kernel` and every feature is a plugin (listed in `packages/bundled-plugins`), built from the same blocks — plugins, domain objects, entities, extension points and their contributions, commands, context keys and daemons. The host (`apps/*`) only provides `kernel/*` primitives. Every plugin, extension point, domain object, entity and context key is listed in the generated [docs/plugins/schema.md](./docs/plugins/schema.md). Design a feature in those blocks first ([Designing a feature](./docs/plugin-architecture.md#designing-a-feature), the `design-feature` skill), then build it: [docs/plugins](./docs/plugins/README.md) (with [examples/hello-plugin](./examples/hello-plugin) and the `write-plugin` skill).
 
 ## Architecture
 
@@ -54,9 +54,9 @@ plugins/          Bundled plugins, in layers: kernel → kilo.core → kilo.shel
 The design is [docs/plugin-architecture.md](./docs/plugin-architecture.md); in short:
 
 - **Plugins are product areas, in layers.** Dependencies only point down (kernel → `kilo.core` → `kilo.shell` → `kilo.work-sessions` → `kilo.chat` → features); where a lower layer needs something from a higher one, it declares an extension point. Declare an extension point only where something outside its owner contributes.
-- **Kernel and plugins.** `packages/kernel` runs one main kernel (Electron main) and one kernel per window, joined by one transport. It knows nothing about the product: it hosts the extension registry (extension points and their implementations), the domain object registry (named objects with state, methods and events, provided in one process and used from any), object types, commands, `when` conditions, lifecycle and daemons.
+- **Kernel and plugins.** `packages/kernel` runs one main kernel (Electron main) and one kernel per window, joined by one transport. It knows nothing about the product: it hosts the extension registry (extension points and their implementations), the domain object registry (named objects with state, methods and events, provided in one process and used from any), entities, commands, `when` conditions, lifecycle and daemons.
 - **Identity, flags and telemetry are kernel vocabulary.** `kernel/identity`, `kernel/flags` (and `kernel/flag:<id>` context keys) and `kernel/telemetry` name these concepts; vendors (the Kilo account, LaunchDarkly, PostHog) plug in from above through `kernel/identity-provider`, `kernel/linked-account`, `kernel/flag-source` and `kernel/telemetry-sink`. Plugins declare flags and events as `kernel/flag` and `kernel/telemetry-event` contributions.
-- **Plugins talk through the kernel.** A plugin's `plugin.json` (v1 manifest) declares what it provides and uses; another plugin is reached only through the kernel, and its `./contracts` export (types, domain object, extension point and object type definitions) is the one allowed import. `pnpm lint` runs `scripts/check-boundaries.mjs`.
+- **Plugins talk through the kernel.** A plugin's `plugin.json` (v1 manifest) declares what it provides and uses; another plugin is reached only through the kernel, and its `./contracts` export (types, domain object, extension point and entity definitions) is the one allowed import. `pnpm lint` runs `scripts/check-boundaries.mjs`.
 - **The host provides primitives, not features.** `apps/desktop/src/main/kernel` and `apps/web/src/kernel` boot the kernels and provide `kernel/*` primitives (windows, storage and kv, files, notifications, protocols, embedded hosts, OS open/reveal, updater…) behind manifest permissions. Plugins never import Electron or app code.
 - **Registration.** Bundled plugins are listed once in `packages/bundled-plugins` and mapped to their entries in `apps/desktop/src/main/kernel/plugins.ts` and `apps/web/src/kernel/plugins.ts`. User plugins (the user's own, trusted and approved per plugin) are loaded from disk at launch by the desktop host ([docs/plugins/user-plugins.md](./docs/plugins/user-plugins.md)).
 - **Storage.** Each plugin owns its data under its own storage directory (kv stores, files); nothing shares a database. A plugin that replaced older code imports its saved data once (decision 37).
@@ -71,17 +71,17 @@ The design is [docs/plugin-architecture.md](./docs/plugin-architecture.md); in s
 
 ## Terminology
 
-| Term                | Meaning                                                                                                                                                        |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Kernel**          | `packages/kernel`: the product-agnostic plugin runtime (registries, lifecycle, commands, transport, React root).                                               |
-| **Plugin**          | A package in `plugins/` with a v1 `plugin.json`, a `main` and/or `web` entry, and a `./contracts` export.                                                      |
-| **Host**            | The apps that boot the kernels and provide `kernel/*` primitives (`apps/desktop`, `apps/web`).                                                                 |
-| **Extension point** | A typed slot a plugin declares (`<plugin>/<point>`) for other plugins to implement — additive, exclusive or a decision chain.                                  |
-| **Domain object**   | A named object (`<plugin>/<name>`) with state, methods and events, provided in one process and usable from any. Collections are plural and declare a `lookup`. |
-| **Object type**     | The `type` of an `ObjectRef` (`{type, id}`), declared by the plugin that owns the concept and resolved by its collection.                                      |
-| **Contribution**    | One entry in an extension point: metadata in `plugin.json`, plus an implementation bound in code when the extension point takes one.                           |
-| **Context key**     | A named boolean condition for `when` clauses, declared by the plugin that owns the concept (`kernel/flag:<id>` for flags).                                     |
-| **Work session**    | The unit in the sidebar: a workspace directory (or worktree) with panes; it can hold many chats. A **chat** is one Kilo session with the agent.                |
+| Term                | Meaning                                                                                                                                                                          |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Kernel**          | `packages/kernel`: the product-agnostic plugin runtime (registries, lifecycle, commands, transport, React root).                                                                 |
+| **Plugin**          | A package in `plugins/` with a v1 `plugin.json`, a `main` and/or `web` entry, and a `./contracts` export.                                                                        |
+| **Host**            | The apps that boot the kernels and provide `kernel/*` primitives (`apps/desktop`, `apps/web`).                                                                                   |
+| **Extension point** | A typed slot a plugin declares (`<plugin>/<point>`) for other plugins to implement — additive, exclusive or a decision chain.                                                    |
+| **Domain object**   | A named object (`<plugin>/<name>`) with state, methods and events, provided in one process and usable from any. Collections are plural and declare a `lookup`.                   |
+| **Entity**          | A domain concept (a chat, a work session, a file) other plugins point at with an `EntityRef` (`{type, id}`), declared by the plugin that owns it and resolved by its collection. |
+| **Contribution**    | One entry in an extension point: metadata in `plugin.json`, plus an implementation bound in code when the extension point takes one.                                             |
+| **Context key**     | A named boolean condition for `when` clauses, declared by the plugin that owns the concept (`kernel/flag:<id>` for flags).                                                       |
+| **Work session**    | The unit in the sidebar: a workspace directory (or worktree) with panes; it can hold many chats. A **chat** is one Kilo session with the agent.                                  |
 
 ## Conventions
 
@@ -100,7 +100,7 @@ The design is [docs/plugin-architecture.md](./docs/plugin-architecture.md); in s
 - Tests boot real kernels: `@kilo-desktop/kernel/testing` (`createTestKernelPair`, `createTestHost`), `@kilo-desktop/kernel/testing/plugin-host` (`createPluginHost` → `renderSlot`, `invoke`) and host plugins' `./testing` fixtures
 - CI boots the bundled set with each plugin removed and builds every bundled plugin outside the monorepo (`pnpm check:plugin-isolation`): declare every import in the plugin's package.json
 - Interactive elements use stable `data-qa-id` attributes (queried by Vitest browser + Playwright)
-- Ids are qualified by their plugin: `<plugin-id>/<name>` for extension points, domain objects, object types, context keys and commands
+- Ids are qualified by their plugin: `<plugin-id>/<name>` for extension points, domain objects, entities, context keys and commands
 - After changing a `plugin.json` or a contract definition run `pnpm docs:schema` (`pnpm lint` checks `docs/plugins/schema.md` is current)
 - Expected failures throw `KernelError` (its code and message survive the process boundary; other errors are scrubbed)
 

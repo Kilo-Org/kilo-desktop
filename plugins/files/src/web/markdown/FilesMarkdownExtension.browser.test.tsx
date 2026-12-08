@@ -16,7 +16,7 @@ import {
 import { MarkdownAnchor, MarkdownContent } from "@kilo-desktop/ui/components/markdown-content";
 
 import type { FileLinkResolution } from "../../contracts/models.js";
-import { FILE_OBJECT_TYPE, FILES_PANE_KIND } from "../../contracts/panes.js";
+import { FILE_ENTITY, FILES_PANE_KIND } from "../../contracts/panes.js";
 import {
 	bootFilesHost,
 	WORK_SESSION_ID,
@@ -54,7 +54,7 @@ async function boot(
 
 const opened = (path: string) => ({
 	workSessionId: WORK_SESSION_ID,
-	ref: { type: FILE_OBJECT_TYPE, id: `/workspace/project/${path}` },
+	ref: { type: FILE_ENTITY, id: `/workspace/project/${path}` },
 });
 
 describe("kilo.files' markdown extension", () => {
@@ -183,6 +183,23 @@ describe("kilo.files' markdown extension", () => {
 		expect(list).not.toHaveBeenCalled();
 	});
 
+	it("opens the file on a modified click instead of following the path as a URL", async () => {
+		const host = await boot({
+			resolveFileLink: async ({ relativePath }) => exactAt(relativePath),
+			existingPaths: async () => ({ paths: [] }),
+		});
+		host.render(<MarkdownContent text="[notes](docs/notes.md)" extensions={[extensionOf(host)]} />);
+		const chip = page.getByTestId("markdown-file-link");
+		await expect.element(chip).toBeInTheDocument();
+
+		const followed = chip
+			.element()
+			.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true }));
+
+		expect(followed).toBe(false);
+		await vi.waitFor(() => expect(host.openedObjects).toEqual([opened("docs/notes.md")]));
+	});
+
 	describe("clicking an unresolved link", () => {
 		async function renderSubfolderLink(resolution: FileLinkResolution) {
 			const resolveFileLink = vi.fn(async () => resolution);
@@ -270,11 +287,11 @@ describe("kilo.files' markdown extension", () => {
 				entry: {
 					register: (sdk) => {
 						sdk.extensions.implement(ResourceAction, "reveal-in-file-manager", {
-							appliesTo: (target) => singleResource(target)?.ref.type === FILE_OBJECT_TYPE,
+							appliesTo: (target) => singleResource(target)?.ref.type === FILE_ENTITY,
 							run: (target) => onReveal(target),
 						});
 						sdk.extensions.implement(ResourceAction, "copy-path", {
-							appliesTo: (target) => singleResource(target)?.ref.type === FILE_OBJECT_TYPE,
+							appliesTo: (target) => singleResource(target)?.ref.type === FILE_ENTITY,
 							run: (target) => onCopyPath(target),
 						});
 					},
@@ -372,7 +389,7 @@ describe("kilo.files' markdown extension", () => {
 					resources: [
 						{
 							ref: {
-								type: FILE_OBJECT_TYPE,
+								type: FILE_ENTITY,
 								id: "/workspace/project/nested/handoff/anaconda_agent_handoff.zip",
 							},
 						},
@@ -409,7 +426,7 @@ describe("kilo.files' markdown extension", () => {
 					resources: [
 						{
 							ref: {
-								type: FILE_OBJECT_TYPE,
+								type: FILE_ENTITY,
 								id: "/workspace/project/b/src/kilo-plugin/index.ts",
 							},
 						},
@@ -440,9 +457,7 @@ describe("kilo.files' markdown extension", () => {
 			await vi.waitFor(() =>
 				expect(onCopyPath).toHaveBeenCalledWith({
 					workSessionId: WORK_SESSION_ID,
-					resources: [
-						{ ref: { type: FILE_OBJECT_TYPE, id: "/workspace/project/missing/missing.zip" } },
-					],
+					resources: [{ ref: { type: FILE_ENTITY, id: "/workspace/project/missing/missing.zip" } }],
 				}),
 			);
 

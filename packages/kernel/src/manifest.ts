@@ -73,12 +73,12 @@ export const manifestSchema = z.strictObject({
 				id: localName,
 				home: z.enum(["main", "renderer"]),
 				description: z.string().optional(),
-				/** The object type this collection resolves. */
-				objectType: qualifiedId.optional(),
+				/** The entity this collection resolves. */
+				entity: qualifiedId.optional(),
 			}),
 		)
 		.optional(),
-	objectTypes: z
+	entities: z
 		.array(z.strictObject({ id: localName, description: z.string().optional() }))
 		.optional(),
 	contributes: z

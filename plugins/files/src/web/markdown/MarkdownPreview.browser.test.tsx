@@ -9,7 +9,7 @@ import {
 	type ResourceActionTarget,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { FILE_OBJECT_TYPE } from "../../contracts/panes.js";
+import { FILE_ENTITY } from "../../contracts/panes.js";
 import { bootFilesHost, WORK_SESSION_ID } from "../../test/files-host.js";
 import type { ReadFile } from "../documents.js";
 import { MarkdownPreview } from "./MarkdownPreview.js";
@@ -69,12 +69,12 @@ describe("MarkdownPreview", () => {
 				register: (sdk) => {
 					sdk.extensions.implement(ResourceAction, "reveal-in-file-manager", {
 						appliesTo: (target: ResourceActionTarget) =>
-							singleResource(target)?.ref.type === FILE_OBJECT_TYPE,
+							singleResource(target)?.ref.type === FILE_ENTITY,
 						run: (target: ResourceActionTarget) => onReveal(target),
 					});
 					sdk.extensions.implement(ResourceAction, "copy-path", {
 						appliesTo: (target: ResourceActionTarget) =>
-							singleResource(target)?.ref.type === FILE_OBJECT_TYPE,
+							singleResource(target)?.ref.type === FILE_ENTITY,
 						run: (target: ResourceActionTarget) => onCopyPath(target),
 					});
 				},
@@ -118,7 +118,7 @@ describe("MarkdownPreview", () => {
 		await vi.waitFor(() =>
 			expect(onReveal).toHaveBeenCalledWith({
 				workSessionId: WORK_SESSION_ID,
-				resources: [{ ref: { type: FILE_OBJECT_TYPE, id: "/workspace/project/docs/guide.md" } }],
+				resources: [{ ref: { type: FILE_ENTITY, id: "/workspace/project/docs/guide.md" } }],
 			}),
 		);
 
@@ -127,7 +127,7 @@ describe("MarkdownPreview", () => {
 		await vi.waitFor(() =>
 			expect(onCopyPath).toHaveBeenCalledWith({
 				workSessionId: WORK_SESSION_ID,
-				resources: [{ ref: { type: FILE_OBJECT_TYPE, id: "/workspace/project/docs/guide.md" } }],
+				resources: [{ ref: { type: FILE_ENTITY, id: "/workspace/project/docs/guide.md" } }],
 			}),
 		);
 

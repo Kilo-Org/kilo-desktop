@@ -112,16 +112,9 @@ function FileLinkAnchor({
 			data-qa-id="markdown-file-link"
 			onClick={(event) => {
 				onClick?.(event);
-				if (
-					event.defaultPrevented ||
-					event.button !== 0 ||
-					event.metaKey ||
-					event.ctrlKey ||
-					event.shiftKey ||
-					event.altKey
-				) {
-					return;
-				}
+				if (event.defaultPrevented || event.button !== 0) return;
+				// Modified clicks open the file too: the href is a filesystem path,
+				// which the browser would resolve against the app's own origin.
 				event.preventDefault();
 				onOpenFile(fileTarget);
 			}}

@@ -3,7 +3,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { KernelError } from "@kilo-desktop/kernel";
 
-import { BrowserPages, FILE_OBJECT_TYPE, localFileUrl } from "../contracts/index.js";
+import { BrowserPages, FILE_ENTITY, localFileUrl } from "../contracts/index.js";
 import { attachGuest, bootBrowserHost, webview } from "../test/browser-host.js";
 import { browserPane, SESSION_ID } from "../test/sessions-host.js";
 
@@ -48,7 +48,7 @@ describe("the Browser pane", () => {
 	});
 
 	it("opens the page or workspace file it was opened for", async () => {
-		await bootPane({}, { type: FILE_OBJECT_TYPE, id: "/work/Chart one.html" });
+		await bootPane({}, { type: FILE_ENTITY, id: "/work/Chart one.html" });
 
 		expect(webview().getAttribute("src")).toBe(localFileUrl("/work/Chart one.html"));
 		await expect

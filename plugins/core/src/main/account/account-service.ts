@@ -173,7 +173,6 @@ export class AccountService {
 		if (this.#disposed || connection === this.#state.connection) return;
 		if (connection !== "connected") {
 			this.#abandonSignIn();
-			this.#needsReconcile = false;
 			// A read already in flight must not publish an account after the server went away.
 			this.#reads += 1;
 		}

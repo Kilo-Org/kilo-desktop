@@ -83,9 +83,8 @@ test.describe("UTS managed sign-in", () => {
 		await authorizeGate.respond(200, {
 			url: UTS_DEVICE_URL,
 			attemptID: UTS_ATTEMPT_ID,
-			expiresAt: Date.now() + 300_000,
 		});
-		await utsAuthPage.verifyWaiting(UTS_DEVICE_CODE);
+		await utsAuthPage.verifyWaiting(UTS_DEVICE_CODE, { countdown: false });
 		await utsAuthPage.verifyOpenedUrl(UTS_DEVICE_URL);
 
 		await utsAuthPage.clickOpenBrowser();
@@ -135,10 +134,19 @@ test.describe("UTS managed sign-in", () => {
 		utsAuth,
 		utsAuthPage,
 	}) => {
+		utsAuth.setAuthStatus(managedStatus.signedOut, true);
+		await utsAuth.refreshAccount();
+		await utsAuthPage.verifyReconnectOffered();
+
 		const callback = utsAuth.gate("callback");
 		const authorize = utsAuth.gate("authorize");
-		await utsAuthPage.clickSignIn();
+		await utsAuthPage.clickReconnect();
 		const authorizeGate = await authorize;
+		await utsAuth.verifyBody(
+			"authorize",
+			{ method: 0, flow: "device", reconnect: true },
+			"A reconnect with a deadline should ask the CLI for the device reconnect flow",
+		);
 		await authorizeGate.respond(200, {
 			url: UTS_DEVICE_URL,
 			attemptID: "att-deadline-1",
@@ -159,7 +167,7 @@ test.describe("UTS managed sign-in", () => {
 		const callbackGate = await callback;
 		await utsAuthPage.clickCancel();
 		await callbackGate.waitForAbort();
-		await utsAuthPage.verifySignedOutSummary();
+		await utsAuthPage.verifyReconnectOffered();
 	});
 
 	test("takes the device code from the instructions and omits a missing countdown", async ({

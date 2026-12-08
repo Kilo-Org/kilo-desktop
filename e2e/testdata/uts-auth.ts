@@ -41,6 +41,7 @@ export const UTS_ONBOARDING_LAUNCH_ENV: Record<string, string> = {
 
 /** The managed account statuses `GET /kilo/auth-status` can report. */
 export const managedStatus = {
+	pending: { state: "pending" },
 	signedOut: { state: "signed_out" },
 	signedIn: { state: "signed_in", displayName: UTS_DISPLAY_NAME },
 	inactive: { state: "failed", reason: "inactive" },

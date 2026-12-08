@@ -971,6 +971,58 @@ describe("signing in to Kilo", () => {
 		await accountOf(kernel).methods.cancelSignIn(undefined);
 	});
 
+	it("keeps the reconcile guard across a CLI restart while the startup read is pending", async () => {
+		const account = new FakeKiloAccount();
+		const { kernel, setServer } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const first = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.deny("socket hang up");
+		await expect(first).resolves.toEqual({ signedIn: false });
+
+		const read = account.authStatus.bind(account);
+		account.authStatus = async () => {
+			throw new Error("offline");
+		};
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(account.authorizeOptions).toHaveLength(1);
+
+		// Restart the CLI while the startup auth-status read is still held; the
+		// committed durable grant must be reconciled before any fresh authorize.
+		setServer({ status: "starting" });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().connection).toBe("pending"));
+
+		account.authenticated = true;
+		const { promise: heldReads, resolve: releaseReads } = Promise.withResolvers<void>();
+		let pendingReads = 0;
+		account.authStatus = async () => {
+			pendingReads += 1;
+			await heldReads;
+			return read();
+		};
+
+		setServer({ status: "ready" });
+		await vi.waitFor(() => expect(pendingReads).toBe(1));
+
+		const retry = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() => expect(pendingReads).toBe(2));
+		expect(account.authorizeOptions).toHaveLength(1);
+
+		releaseReads();
+		await expect(retry).resolves.toEqual({ signedIn: true });
+		expect(account.authorizeOptions).toHaveLength(1);
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: true,
+			profile: PROFILE,
+			deviceSignIn: { status: "idle" },
+		});
+	});
+
 	it("leaves the confirmation screen when the attempt has expired", async () => {
 		const account = new FakeKiloAccount();
 		account.legacyAccount = true;

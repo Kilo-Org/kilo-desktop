@@ -80,21 +80,20 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 
 		// Nothing else is offered while the fence holds: the retry is the action.
 		await utsAuthPage.verifySidebarSignOutRetryLabel();
-		// A retry that does not clear the fence must keep the fence and the setting
-		// it opened, so the person can try again from where they landed.
-		utsAuth.setReply("signOut", { status: 503, body: { error: "revocation_pending" } });
-		const signOutBaseline = utsAuth.requestCount("signOut");
+		// Switch status to pending before retrying: if Desktop wrongly cleared the
+		// fence on a failed 503 DELETE, a follow-up refresh will not re-create it.
+		utsAuth.setAuthStatus(managedStatus.pending);
+		const firstDelete = utsAuth.gate("signOut");
 		await utsAuthPage.clickSidebarRetrySignOut();
 
 		// The sidebar action opens Account settings itself and reaches DELETE /auth/kilo.
 		await utsAuthPage.verifyAccountSectionVisible();
-		await utsAuth.verifyRequestCount(
-			"signOut",
-			signOutBaseline + 1,
-			"The sidebar retry should attempt the fenced sign-out with DELETE /auth/kilo",
-		);
+		const firstAttempt = await firstDelete;
+		await firstAttempt.respond(503, { error: "revocation_pending" });
+		// Wait for Desktop to process the 503 and settle an unrelated status read,
+		// proving the fence survived the failed DELETE rather than the earlier state.
+		await utsAuth.refreshAccount();
 		await utsAuthPage.verifySignedOutBehindFence();
-
 		// The CLI's still-durable fence clears only once it reports a plain sign-out.
 		utsAuth.setReply("signOut", { body: true });
 		utsAuth.setAuthStatus(managedStatus.signedOut);

@@ -54,6 +54,7 @@ export function KiloGatewayProviderDisclosure() {
 								showDeviceAuth,
 								signedIn,
 								profileFailed,
+								expired: auth.signInExpired,
 								email,
 							})}
 						</SummaryCard.Description>
@@ -82,8 +83,13 @@ export function KiloGatewayProviderDisclosure() {
 							Sign out
 						</Button>
 					) : null}
-					{!signedIn && !profileFailed && !showDeviceAuth && !initialLoading ? (
-						auth.legacyAccount && !auth.signInExpired ? (
+					{!signedIn &&
+					!profileFailed &&
+					!showDeviceAuth &&
+					!initialLoading &&
+					!auth.signOutError &&
+					!auth.signInExpired ? (
+						auth.legacyAccount ? (
 							<Button
 								type="button"
 								variant="outline"
@@ -112,6 +118,25 @@ export function KiloGatewayProviderDisclosure() {
 				</SummaryCard.Actions>
 			</SummaryCard.Row>
 
+			{auth.signOutError && !initialLoading ? (
+				<div
+					data-qa-id="kilo-provider-signout-error"
+					role="alert"
+					className="border-border flex items-center justify-between gap-2 border-t px-4 py-2 text-sm"
+				>
+					<span data-qa-id="kilo-provider-signout-message">{auth.signOutError}</span>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={auth.signOut}
+						data-qa-id="kilo-provider-signout-retry"
+					>
+						Retry
+					</Button>
+				</div>
+			) : null}
+
 			{initialLoading && connected ? (
 				<div className="border-border bg-background/60 border-t p-4">
 					<KiloGatewayAccountLoadingState showSignOut={false} />
@@ -131,11 +156,14 @@ function gatewayDescription(input: {
 	showDeviceAuth: boolean;
 	signedIn: boolean;
 	profileFailed: boolean;
+	expired: boolean;
 	email: string | undefined;
 }): string {
 	if (input.unavailableMessage) return input.unavailableMessage;
 	if (input.showDeviceAuth) return "Finish connecting your Kilo account.";
 	if (input.profileFailed) return "Your account is connected, but its profile could not be loaded.";
 	if (input.signedIn) return input.email ?? "Your Kilo account is connected.";
+	if (input.expired)
+		return "Your sign-in has expired or was revoked. Sign out, then sign in again.";
 	return "One gateway to every model and provider";
 }

@@ -63,6 +63,43 @@ describe("the Notebook pane", () => {
 		await expect.element(page.getByTestId("notebook-view-loading")).toBeVisible();
 	});
 
+	it("keeps the button on Account settings while a device sign-in shows an error", async () => {
+		vi.stubEnv("VITE_NTERACT_ORIGIN", DESKTOP_ORIGIN);
+		const host = await renderPane(notebookPane("pane_a", { notebookId: NOTEBOOK_ID }), {
+			account: {
+				...SIGNED_OUT,
+				deviceSignIn: { status: "error", error: "The code expired." },
+			},
+		});
+
+		const button = page.getByTestId("kilo-auth-gate-sign-in-button");
+		await expect.element(button).toHaveTextContent("Continue in Account settings");
+		await expect
+			.element(page.getByText("Notebooks needs you to finish connecting Kilo in Account settings."))
+			.toBeVisible();
+
+		await button.click();
+		// The device flow already runs in Account settings; a second sign-in must not start.
+		expect(host.signIns).toHaveLength(0);
+	});
+
+	it("retries a sign-out that did not finish", async () => {
+		vi.stubEnv("VITE_NTERACT_ORIGIN", DESKTOP_ORIGIN);
+		const host = await renderPane(notebookPane("pane_a", { notebookId: NOTEBOOK_ID }), {
+			account: { ...SIGNED_OUT, signOutError: "Sign-out didn’t finish; retry" },
+		});
+
+		const button = page.getByTestId("kilo-auth-gate-sign-in-button");
+		await expect.element(button).toHaveTextContent("Retry sign out");
+		await expect
+			.element(page.getByText("Notebooks needs you to finish signing out of Kilo."))
+			.toBeVisible();
+
+		await button.click();
+		await vi.waitFor(() => expect(host.signOuts).toHaveLength(1), WAIT);
+		expect(host.signIns).toHaveLength(0);
+	});
+
 	it.each([
 		{
 			name: "shows the right-side rail with its drawer initially collapsed when supported",

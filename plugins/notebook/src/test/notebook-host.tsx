@@ -116,6 +116,7 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 	let notebooks!: DomainObjectProvider<typeof Notebooks>;
 	const sessions = createSessionsHost(options.panes ?? [notebookPane("pane_a")]);
 	const signIns: unknown[] = [];
+	const signOuts: unknown[] = [];
 	const openedPanes: { kind: string }[] = [];
 	let theme!: DomainObjectProvider<typeof Theme>;
 	let account: DomainObjectProvider<typeof KiloAccount> | undefined;
@@ -138,7 +139,9 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 					reconnect: () => ({ signedIn: false }),
 					confirmSignIn: unused,
 					cancelSignIn: unused,
-					signOut: unused,
+					signOut: () => {
+						signOuts.push(true);
+					},
 					refresh: unused,
 				},
 			}));
@@ -279,6 +282,7 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 		calls,
 		sessions,
 		signIns,
+		signOuts,
 		openedPanes,
 		paneKind,
 		currentPane,

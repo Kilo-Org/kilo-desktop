@@ -246,6 +246,7 @@ describe("Kilo account panel", () => {
 
 		await page.getByTestId("account-kilo-sign-out").click();
 		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+		await expect.element(page.getByTestId("account-kilo-sign-in")).not.toBeInTheDocument();
 	});
 
 	it("confirms the held managed account", async () => {
@@ -398,5 +399,46 @@ describe("Kilo Gateway AI provider panel", () => {
 		await expect
 			.element(row().getByTestId("kilo-account-settings"))
 			.toHaveAttribute("data-state", "loading");
+	});
+
+	it("signs out an inactive grant without offering a dead Sign in", async () => {
+		const { methods } = await openGatewayRow({
+			account: { ...SIGNED_OUT, signInExpired: true },
+		});
+
+		const header = row().getByTestId("kilo-provider-header-actions");
+		await expect.element(header.getByTestId("kilo-account-logout")).toBeInTheDocument();
+		await expect.element(row().getByTestId("kilo-account-login")).not.toBeInTheDocument();
+		await vi.waitFor(() =>
+			expect(row().element().textContent ?? "").toContain(
+				"Your sign-in has expired or was revoked. Sign out, then sign in again.",
+			),
+		);
+		await header.getByTestId("kilo-account-logout").click();
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+	});
+
+	it("retries a sign-out that did not finish without offering Sign in", async () => {
+		const { methods } = await openGatewayRow({
+			account: { ...SIGNED_OUT, signOutError: "Sign-out didn’t finish; retry" },
+		});
+
+		await expect.element(row().getByTestId("kilo-account-login")).not.toBeInTheDocument();
+		await expect
+			.element(row().getByTestId("kilo-provider-signout-message"))
+			.toHaveTextContent("Sign-out didn’t finish; retry");
+		await row().getByTestId("kilo-provider-signout-retry").click();
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+	});
+
+	it("reconnects a pre-UTS Kilo sign-in instead of offering Sign in", async () => {
+		const { methods } = await openGatewayRow({
+			account: { ...SIGNED_OUT, legacyAccount: true },
+		});
+
+		await expect.element(row().getByTestId("kilo-account-reconnect")).toBeInTheDocument();
+		await expect.element(row().getByTestId("kilo-account-login")).not.toBeInTheDocument();
+		await row().getByTestId("kilo-account-reconnect").click();
+		await vi.waitFor(() => expect(methods.reconnect).toHaveBeenCalled());
 	});
 });

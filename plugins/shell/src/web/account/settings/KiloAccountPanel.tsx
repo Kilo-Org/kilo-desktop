@@ -90,8 +90,12 @@ export function KiloAccountPanel() {
 							Sign out
 						</Button>
 					) : null}
-					{!signedIn && !profileFailed && !showDeviceAuth && !auth.signOutError ? (
-						auth.legacyAccount && !auth.signInExpired ? (
+					{!signedIn &&
+					!profileFailed &&
+					!showDeviceAuth &&
+					!auth.signOutError &&
+					!auth.signInExpired ? (
+						auth.legacyAccount ? (
 							<Button
 								type="button"
 								variant="outline"
@@ -160,7 +164,8 @@ function kiloDescription(input: {
 	if (input.showDeviceAuth) return "Finish connecting your Kilo account.";
 	if (input.profileFailed) return "Your account is connected, but its profile could not be loaded.";
 	if (input.signedIn) return `Signed in as ${input.email ?? "your Kilo account"}`;
-	if (input.expired) return "Your sign-in has expired or was revoked. Sign in again.";
+	if (input.expired)
+		return "Your sign-in has expired or was revoked. Sign out, then sign in again.";
 	return "Not signed in.";
 }
 

@@ -17,7 +17,8 @@ export interface OAuthConfig {
 	/**
 	 * The redirect URL for the OAuth callback. For desktop this is the loopback
 	 * URL the app's local callback server listens on
-	 * (e.g. "http://127.0.0.1:8000/auth/oidc").
+	 * (e.g. "http://127.0.0.1:54321/auth/oidc"); the port is the one the server
+	 * actually bound, not a fixed value.
 	 */
 	redirectUrl: string;
 	/**
@@ -52,7 +53,7 @@ export type Authorize = (authorizationUrl: string) => Promise<string>;
 
 /** A started loopback callback server plus the redirect URL it is bound to. */
 export interface LoopbackAuthorizer {
-	/** The `http://127.0.0.1:8000/auth/oidc` the server is bound to. */
+	/** The loopback URL the server is bound to, e.g. `http://127.0.0.1:<port>/auth/oidc`. */
 	redirectUrl: string;
 	/** Opens the browser and awaits the single callback request. */
 	authorize: Authorize;

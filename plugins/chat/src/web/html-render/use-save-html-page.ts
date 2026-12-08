@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import type { DomainObjectHandle } from "@kilo-desktop/kernel";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
-import { FileObjectType, Opener, Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { FileEntity, Opener, Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 
 import { HtmlPages } from "../../contracts";
@@ -48,7 +48,7 @@ async function savePageToWorkspace({
 									.openObject({
 										workSessionId,
 										ref: {
-											type: FileObjectType.id,
+											type: FileEntity.id,
 											id: joinPath(workspaceDirectory, relativePath),
 										},
 									})
@@ -74,7 +74,7 @@ export function useSaveHtmlPage(): SaveHtmlPage | undefined {
 	const pages = useDomainObject(HtmlPages);
 	const panes = useDomainObject(Panes);
 	const fileOpeners = useOptionalExtensions(Opener).filter(
-		(opener) => opener.metadata.match.type === FileObjectType.id,
+		(opener) => opener.metadata.match.type === FileEntity.id,
 	);
 	const chat = useChatMarkdownContext();
 	const theme = useHtmlRenderTheme();

@@ -11,7 +11,7 @@ import { Panes, Vcs, Workspaces } from "@kilo-desktop/plugin-work-sessions/contr
 
 import { Documents } from "../contracts";
 import type { ExternalEditorId } from "../contracts/models";
-import { basename, FILE_OBJECT_TYPE, FILES_PANE_KIND } from "../contracts/panes";
+import { basename, FILE_ENTITY, FILES_PANE_KIND } from "../contracts/panes";
 import { ExternalEditorService } from "./external-editors";
 import { FilesService } from "./files-service";
 import { createGitStatusLookup } from "./git-status";
@@ -57,7 +57,7 @@ function nameOpenedFilePanes(
 		sdk.domainObjects.track(Panes, {
 			added: (panes) => {
 				stop = panes.on("opened", ({ workSessionId, pane }) => {
-					if (pane.kind !== FILES_PANE_KIND || pane.object?.type !== FILE_OBJECT_TYPE) return;
+					if (pane.kind !== FILES_PANE_KIND || pane.object?.type !== FILE_ENTITY) return;
 					const name = basename(pane.object.id);
 					void panes.methods
 						.update({ workSessionId, paneId: pane.id, title: name, iconKey: name })

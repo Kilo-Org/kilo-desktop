@@ -46,7 +46,7 @@ import { Documents, FILES_TELEMETRY_EVENTS } from "../contracts/index.js";
 import type { FileReadResult } from "../contracts/models.js";
 import {
 	absoluteFilePath,
-	FILE_OBJECT_TYPE,
+	FILE_ENTITY,
 	FILE_PANE_METADATA,
 	filePaneTarget,
 	FILES_PANE_KIND,
@@ -619,7 +619,7 @@ function FilesViewContent({
 	const relocate = (path: string) => {
 		if (!file || fileLoading) return;
 		const target = filePaneTarget(
-			{ object: { type: FILE_OBJECT_TYPE, id: path }, metadata: {} },
+			{ object: { type: FILE_ENTITY, id: path }, metadata: {} },
 			workspaceFolders,
 		);
 		if (!target) return;

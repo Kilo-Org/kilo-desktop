@@ -11,7 +11,7 @@ const crumbs = () =>
 		.elements()
 		.map((item) => item.textContent);
 
-async function openTab(tab: "object-types" | "context-keys" | "flags" | "identity") {
+async function openTab(tab: "entities" | "context-keys" | "flags" | "identity") {
 	await page.getByTestId(`diagnostics-tab-${tab}`).click();
 }
 
@@ -186,28 +186,26 @@ describe("diagnostics — context keys", () => {
 	});
 });
 
-describe("diagnostics — object types", () => {
-	it("lists object types with the collection that resolves each", async () => {
+describe("diagnostics — entities", () => {
+	it("lists entities with the collection that resolves each", async () => {
 		await openDiagnostics();
-		await openTab("object-types");
+		await openTab("entities");
 
-		const job = page.getByTestId("diagnostics-object-type-row-acme.server/job");
+		const job = page.getByTestId("diagnostics-entity-row-acme.server/job");
 		await expect.element(job.getByText("acme.server/jobs")).toBeVisible();
 		await expect.element(job.getByTestId("diagnostics-status")).toHaveTextContent("unresolved");
 		await expect
-			.element(
-				page.getByTestId("diagnostics-object-type-row-kernel/window").getByText("kernel/windows"),
-			)
+			.element(page.getByTestId("diagnostics-entity-row-kernel/window").getByText("kernel/windows"))
 			.toBeVisible();
 	});
 
-	it("opens an object type and follows it to its collection and back", async () => {
+	it("opens an entity and follows it to its collection and back", async () => {
 		await openDiagnostics();
-		await openTab("object-types");
+		await openTab("entities");
 
-		await page.getByTestId("diagnostics-object-type-row-acme.server/job").click();
+		await page.getByTestId("diagnostics-entity-row-acme.server/job").click();
 
-		const detail = page.getByTestId("diagnostics-object-type-acme.server/job");
+		const detail = page.getByTestId("diagnostics-entity-acme.server/job");
 		await expect.element(detail.getByText("One agent job.")).toBeVisible();
 		await expect.element(detail.getByText('{ type: "acme.server/job", id: string }')).toBeVisible();
 		await detail.getByTestId("diagnostics-link-acme.server/jobs").click();
@@ -219,7 +217,7 @@ describe("diagnostics — object types", () => {
 		expect(crumbs()).toEqual(["Diagnostics", "acme.server/job"]);
 	});
 
-	it("lists the object types the kernel and a plugin own", async () => {
+	it("lists the entities the kernel and a plugin own", async () => {
 		await openDiagnostics();
 		await page.getByRole("button", { name: "Show details for kernel" }).click();
 		await expect
@@ -237,16 +235,16 @@ describe("diagnostics — object types", () => {
 			.click();
 
 		await expect.element(inspector()).toBeVisible();
-		await expect.element(page.getByTestId("diagnostics-object-type-acme.server/job")).toBeVisible();
+		await expect.element(page.getByTestId("diagnostics-entity-acme.server/job")).toBeVisible();
 	});
 
-	it("filters object types", async () => {
+	it("filters entities", async () => {
 		await openDiagnostics();
-		await openTab("object-types");
+		await openTab("entities");
 
-		await page.getByTestId("diagnostics-filter-object-types").fill("nothing like this");
+		await page.getByTestId("diagnostics-filter-entities").fill("nothing like this");
 
-		await expect.element(page.getByTestId("diagnostics-no-object-types")).toBeVisible();
+		await expect.element(page.getByTestId("diagnostics-no-entities")).toBeVisible();
 	});
 });
 

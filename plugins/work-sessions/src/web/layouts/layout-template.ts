@@ -7,7 +7,7 @@ import {
 	type PaneKind as LayoutKind,
 	type PaneLayout,
 } from "@kilo-desktop/pane-layout";
-import type { ObjectRef } from "@kilo-desktop/kernel";
+import type { EntityRef } from "@kilo-desktop/kernel";
 import type { LayoutTemplate, Pane, WorkSessionPanes } from "../../contracts";
 import { panesInOrder, saveLayout, sessionPanesOf, type PanesHandle } from "../shared/pane-actions";
 import { sessionLayout } from "../shared/session-layout";
@@ -105,7 +105,7 @@ export function captureLayoutTemplate(
 /** Something the work session holds but no pane shows (a closed chat), and the pane kind that opens it. */
 export interface ClosedObject {
 	readonly kind: string;
-	readonly object: ObjectRef;
+	readonly object: EntityRef;
 }
 
 export interface LayoutPlan {
@@ -115,7 +115,7 @@ export interface LayoutPlan {
 	readonly opens: readonly {
 		readonly slotId: string;
 		readonly kind: string;
-		readonly object?: ObjectRef;
+		readonly object?: EntityRef;
 	}[];
 	/** Slots left out because no plugin in this window contributes their kind. */
 	readonly skipped: readonly string[];
@@ -152,7 +152,7 @@ export function planLayoutTemplate(
 	});
 	const reopenable = [...closed];
 	const reused = new Map<string, Pane>();
-	const opens: { slotId: string; kind: string; object?: ObjectRef }[] = [];
+	const opens: { slotId: string; kind: string; object?: EntityRef }[] = [];
 	const skipped: string[] = [];
 	for (const slot of template.slots) {
 		if (!kinds.byKey.has(slot.kind)) {

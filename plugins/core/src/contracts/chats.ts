@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
 	defineDomainObject,
 	defineExtensionPoint,
-	defineObjectType,
+	defineEntity,
 	implementation,
 	method,
 } from "@kilo-desktop/kernel";
@@ -18,7 +18,7 @@ import { modelRefSchema } from "./models";
  */
 
 /** One Kilo chat, resolved by `kilo.core/chats`. */
-export const Chat = defineObjectType({
+export const Chat = defineEntity({
 	id: "kilo.core/chat",
 	description: "A Kilo chat (a Kilo session), keyed by its session id.",
 });
@@ -182,7 +182,7 @@ export const Chats = defineDomainObject({
 		declinedSignInTools: z.array(z.string()),
 	}),
 	lookup: (state, id) => state.chats[id],
-	objectType: Chat,
+	entity: Chat,
 	methods: {
 		/** Creates a chat, waiting for the server, with this app's stamp and permission rules. */
 		create: method(createChatInputSchema, chatSummarySchema),

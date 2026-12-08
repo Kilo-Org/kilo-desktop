@@ -614,7 +614,7 @@ describe("main kernel — registry hooks", () => {
 		expect(domainObjects.lookup("acme.thing/thing")).toMatchObject({ provided: true });
 		expect(domainObjects.lookup("kernel/windows")).toMatchObject({
 			owner: "kernel",
-			objectType: "kernel/window",
+			entity: "kernel/window",
 			provided: true,
 		});
 		await kernel.stop();

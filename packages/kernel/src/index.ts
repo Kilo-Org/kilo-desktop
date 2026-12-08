@@ -16,7 +16,7 @@ export * from "./ids";
 export * from "./kernel";
 export * from "./keybindings";
 export * from "./manifest";
-export * from "./object-type";
+export * from "./entity";
 export * from "./permissions";
 export * from "./plugin";
 export * from "./sdk";

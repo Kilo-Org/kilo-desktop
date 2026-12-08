@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ELECTRON_HOST_PROTOCOL_VERSION } from "@runtimed/node/electron";
 
 import {
-	FILE_OBJECT_TYPE,
+	FILE_ENTITY,
 	notebookFileOf,
 	notebookIdOf,
 	notebookOpenState,
@@ -11,7 +11,7 @@ import {
 } from "./index";
 
 const NOTEBOOK_ID = "669d39ec-39d6-4160-815c-b46e170cde8d";
-const file = (id: string) => ({ type: FILE_OBJECT_TYPE, id });
+const file = (id: string) => ({ type: FILE_ENTITY, id });
 
 describe("notebook host contract", () => {
 	it("matches the protocol implemented by the installed nteract adapter", () => {

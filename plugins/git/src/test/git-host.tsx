@@ -18,7 +18,7 @@ import {
 	type DomainObjectProvider,
 	type DomainObjectState,
 	type FlagValue,
-	type ObjectRef,
+	type EntityRef,
 	type PluginEntry,
 	type PluginRegistration,
 } from "@kilo-desktop/kernel";
@@ -33,7 +33,7 @@ import { SHELL_DEFINITIONS, Theme } from "@kilo-desktop/plugin-shell/contracts";
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import {
 	EMPTY_WORK_SESSION_PANES,
-	FileObjectType,
+	FileEntity,
 	FileWatcher,
 	NewWorkSessionOption,
 	PaneKind,
@@ -84,7 +84,7 @@ export const WORK_SESSION_ID = "wses_1";
 /** What `Panes.openObject` is asked to open. */
 export interface OpenObjectInput {
 	readonly workSessionId: string;
-	readonly ref: ObjectRef;
+	readonly ref: EntityRef;
 }
 
 /** kilo.files as far as the Changes pane sees it: an opener for workspace files. */
@@ -94,7 +94,7 @@ const fileOpenerPlugin = testPlugin("kilo.files", {
 		contributes: {
 			extensions: {
 				"kilo.work-sessions/opener": [
-					{ id: "file", match: { type: FileObjectType.id }, pane: "kilo.files/files" },
+					{ id: "file", match: { type: FileEntity.id }, pane: "kilo.files/files" },
 				],
 			},
 		},

@@ -19,7 +19,7 @@ import {
 } from "@kilo-desktop/plugin-core/contracts";
 
 import {
-	FILE_OBJECT_TYPE,
+	FILE_ENTITY,
 	NOTEBOOK_HOST_PORT,
 	NOTEBOOK_PANE_KIND,
 	NOTEBOOK_TELEMETRY_FLAG,
@@ -82,11 +82,11 @@ describe("kilo.notebook in main", () => {
 
 		const notebook = await host.panes().methods.openObject({
 			workSessionId: SESSION_ID,
-			ref: { type: FILE_OBJECT_TYPE, id: "/work/analysis.ipynb" },
+			ref: { type: FILE_ENTITY, id: "/work/analysis.ipynb" },
 		});
 		const script = await host.panes().methods.openObject({
 			workSessionId: SESSION_ID,
-			ref: { type: FILE_OBJECT_TYPE, id: "/work/app.py" },
+			ref: { type: FILE_ENTITY, id: "/work/app.py" },
 		});
 
 		expect(notebook?.kind).toBe(NOTEBOOK_PANE_KIND);
@@ -95,7 +95,7 @@ describe("kilo.notebook in main", () => {
 			() =>
 				expect(host.paneOf(notebook!.id)).toMatchObject({
 					title: "analysis.ipynb",
-					object: { type: FILE_OBJECT_TYPE, id: "/work/analysis.ipynb" },
+					object: { type: FILE_ENTITY, id: "/work/analysis.ipynb" },
 					metadata: {
 						notebookPath: "/work/analysis.ipynb",
 						notebookId: NOTEBOOK_ID,
@@ -115,7 +115,7 @@ describe("kilo.notebook in main", () => {
 
 		const pane = await host.panes().methods.openObject({
 			workSessionId: SESSION_ID,
-			ref: { type: FILE_OBJECT_TYPE, id: "/work/analysis.ipynb" },
+			ref: { type: FILE_ENTITY, id: "/work/analysis.ipynb" },
 		});
 
 		await vi.waitFor(

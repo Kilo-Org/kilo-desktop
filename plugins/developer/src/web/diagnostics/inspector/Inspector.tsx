@@ -12,47 +12,47 @@ import {
 import { Button } from "@kilo-desktop/ui/components/button";
 
 import type { IssueRecord } from "../diagnostics-summary";
-import type { EntityRef } from "../domain-model";
+import type { InspectorTarget } from "../domain-model";
 import { ContextKeyDetail } from "./ContextKeyDetail";
 import { DomainDetail } from "./DomainDetail";
 import { FlagDetail } from "./FlagDetail";
 import { useNavigation, TrailScope } from "./navigation";
-import { ObjectTypeDetail } from "./ObjectTypeDetail";
+import { EntityDetail } from "./EntityDetail";
 import { OwnerDetail } from "./OwnerDetail";
 import { PointDetail } from "./PointDetail";
 
 function Detail({
-	entity,
+	target,
 	issues,
 	turnedOff,
 }: {
-	readonly entity: EntityRef;
+	readonly target: InspectorTarget;
 	readonly issues: readonly IssueRecord[];
 	readonly turnedOff: ReadonlySet<string>;
 }) {
-	switch (entity.kind) {
+	switch (target.kind) {
 		case "point":
-			return <PointDetail id={entity.id} />;
+			return <PointDetail id={target.id} />;
 		case "domain":
-			return <DomainDetail id={entity.id} />;
-		case "objectType":
-			return <ObjectTypeDetail id={entity.id} />;
+			return <DomainDetail id={target.id} />;
+		case "entity":
+			return <EntityDetail id={target.id} />;
 		case "contextKey":
-			return <ContextKeyDetail id={entity.id} />;
+			return <ContextKeyDetail id={target.id} />;
 		case "flag":
-			return <FlagDetail id={entity.id} />;
+			return <FlagDetail id={target.id} />;
 		case "owner":
-			return <OwnerDetail id={entity.id} issues={issues} turnedOff={turnedOff} />;
+			return <OwnerDetail id={target.id} issues={issues} turnedOff={turnedOff} />;
 	}
 }
 
-/** The entity at the end of `trail`, under breadcrumbs back to Diagnostics. */
+/** The target at the end of `trail`, under breadcrumbs back to Diagnostics. */
 export function Inspector({
 	trail,
 	issues,
 	turnedOff,
 }: {
-	readonly trail: readonly EntityRef[];
+	readonly trail: readonly InspectorTarget[];
 	readonly issues: readonly IssueRecord[];
 	readonly turnedOff: ReadonlySet<string>;
 }) {
@@ -85,19 +85,19 @@ export function Inspector({
 								Diagnostics
 							</BreadcrumbLink>
 						</BreadcrumbItem>
-						{trail.map((entity, index) => (
-							<Fragment key={`${entity.kind}:${entity.id}`}>
+						{trail.map((target, index) => (
+							<Fragment key={`${target.kind}:${target.id}`}>
 								<BreadcrumbSeparator />
 								<BreadcrumbItem className="min-w-0 font-mono text-xs">
 									{index === trail.length - 1 ? (
-										<BreadcrumbPage className="break-all">{entity.id}</BreadcrumbPage>
+										<BreadcrumbPage className="break-all">{target.id}</BreadcrumbPage>
 									) : (
 										<BreadcrumbLink
 											render={<button type="button" />}
 											className="break-all"
 											onClick={() => go(trail.slice(0, index + 1))}
 										>
-											{entity.id}
+											{target.id}
 										</BreadcrumbLink>
 									)}
 								</BreadcrumbItem>
@@ -109,7 +109,7 @@ export function Inspector({
 			<TrailScope trail={trail}>
 				<Detail
 					key={`${current.kind}:${current.id}`}
-					entity={current}
+					target={current}
 					issues={issues}
 					turnedOff={turnedOff}
 				/>

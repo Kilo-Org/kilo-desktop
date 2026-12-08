@@ -2,7 +2,7 @@ import type { AnyDomainObject } from "./domain-object";
 import type { AnyExtensionPoint } from "./extension-point";
 import { KERNEL_OWNER, ownerOf, qualify, type QualifiedId } from "./ids";
 import { manifestSchema, type PluginManifest } from "./manifest";
-import type { ObjectTypeDefinition } from "./object-type";
+import type { EntityDefinition } from "./entity";
 import type { PluginDefinitions, PluginEntry, PluginRegistration } from "./plugin";
 import { whenKeys, whenSchema, type WhenExpression } from "./when";
 
@@ -35,9 +35,9 @@ export interface DomainObjectRecord {
 	readonly definition: AnyDomainObject;
 }
 
-export interface ObjectTypeRecord {
+export interface EntityRecord {
 	readonly owner: string;
-	readonly definition: ObjectTypeDefinition;
+	readonly definition: EntityDefinition;
 	/** The collection domain object that resolves references of this type, if any. */
 	readonly collection?: QualifiedId;
 }
@@ -67,7 +67,7 @@ export interface DiscoveryResult {
 	readonly plugins: readonly DiscoveredPlugin[];
 	readonly extensionPoints: ReadonlyMap<QualifiedId, ExtensionPointRecord>;
 	readonly domainObjects: ReadonlyMap<QualifiedId, DomainObjectRecord>;
-	readonly objectTypes: ReadonlyMap<QualifiedId, ObjectTypeRecord>;
+	readonly entities: ReadonlyMap<QualifiedId, EntityRecord>;
 	readonly contextKeys: readonly ContextKeyRecord[];
 	readonly contributions: readonly DiscoveredContribution[];
 	readonly issues: readonly KernelIssue[];
@@ -103,22 +103,22 @@ export function discoverPlugins(
 	const records: DefinitionRecords = {
 		extensionPoints: new Map(),
 		domainObjects: new Map(),
-		objectTypes: new Map(),
+		entities: new Map(),
 	};
 	const kernel = options.kernelDefinitions;
 	for (const definition of kernel?.extensionPoints ?? []) {
 		records.extensionPoints.set(definition.id, { owner: KERNEL_OWNER, definition });
 	}
-	for (const definition of kernel?.objectTypes ?? []) {
-		records.objectTypes.set(definition.id, { owner: KERNEL_OWNER, definition });
+	for (const definition of kernel?.entities ?? []) {
+		records.entities.set(definition.id, { owner: KERNEL_OWNER, definition });
 	}
 	for (const definition of kernel?.domainObjects ?? []) {
 		records.domainObjects.set(definition.id, { owner: KERNEL_OWNER, definition });
-		const type = definition.objectType && records.objectTypes.get(definition.objectType.id);
-		if (type) records.objectTypes.set(type.definition.id, { ...type, collection: definition.id });
+		const type = definition.entity && records.entities.get(definition.entity.id);
+		if (type) records.entities.set(type.definition.id, { ...type, collection: definition.id });
 	}
 	for (const candidate of candidates) collectDefinitions(candidate, records, issues);
-	const { extensionPoints, domainObjects, objectTypes } = records;
+	const { extensionPoints, domainObjects, entities } = records;
 
 	const contextKeys = collectContextKeys(candidates, options.kernelContextKeys ?? []);
 	const contributions = collectContributions(candidates, extensionPoints, contextKeys, issues);
@@ -128,7 +128,7 @@ export function discoverPlugins(
 		plugins,
 		extensionPoints,
 		domainObjects,
-		objectTypes,
+		entities,
 		contextKeys,
 		contributions,
 		issues,
@@ -184,7 +184,7 @@ function validateManifests(
 interface DefinitionRecords {
 	readonly extensionPoints: Map<QualifiedId, ExtensionPointRecord>;
 	readonly domainObjects: Map<QualifiedId, DomainObjectRecord>;
-	readonly objectTypes: Map<QualifiedId, ObjectTypeRecord>;
+	readonly entities: Map<QualifiedId, EntityRecord>;
 }
 
 /**
@@ -239,12 +239,12 @@ function collectDefinitions(
 		...(manifest.extensionPoints ?? []),
 		...(manifest.domainObjects ?? []),
 		...(manifest.contextKeys ?? []),
-		...(manifest.objectTypes ?? []),
+		...(manifest.entities ?? []),
 	].map((entry) => qualify(pluginId, entry.id));
 	for (const id of new Set(ids.filter((id, index) => ids.indexOf(id) !== index))) {
 		issue(
 			"duplicate-id",
-			`"${id}" names more than one extension point, domain object, context key or object type.`,
+			`"${id}" names more than one extension point, domain object, context key or entity.`,
 		);
 	}
 
@@ -267,12 +267,12 @@ function collectDefinitions(
 
 	for (const [id, , definition] of pairDeclarations(
 		pluginId,
-		{ label: "Object type", code: "object-type" },
-		manifest.objectTypes ?? [],
-		definitions.objectTypes ?? [],
+		{ label: "Entity", code: "entity" },
+		manifest.entities ?? [],
+		definitions.entities ?? [],
 		issue,
 	)) {
-		records.objectTypes.set(id, { owner: pluginId, definition });
+		records.entities.set(id, { owner: pluginId, definition });
 	}
 
 	for (const [id, declared, definition] of pairDeclarations(
@@ -282,7 +282,7 @@ function collectDefinitions(
 		definitions.domainObjects ?? [],
 		issue,
 	)) {
-		const problem = collectionProblem(id, declared.objectType, definition, records.objectTypes);
+		const problem = collectionProblem(id, declared.entity, definition, records.entities);
 		if (definition.home !== declared.home) {
 			issue(
 				"home-mismatch",
@@ -292,38 +292,38 @@ function collectDefinitions(
 			issue(problem.code, problem.message);
 		} else {
 			records.domainObjects.set(id, { owner: pluginId, definition });
-			const type = definition.objectType && records.objectTypes.get(definition.objectType.id);
-			if (type) records.objectTypes.set(type.definition.id, { ...type, collection: id });
+			const type = definition.entity && records.entities.get(definition.entity.id);
+			if (type) records.entities.set(type.definition.id, { ...type, collection: id });
 		}
 	}
 }
 
-/** Checks the object type a collection resolves: declared alike, owned by its plugin, resolved once. */
+/** Checks the entity a collection resolves: declared alike, owned by its plugin, resolved once. */
 function collectionProblem(
 	id: QualifiedId,
 	declared: string | undefined,
 	definition: AnyDomainObject,
-	objectTypes: ReadonlyMap<QualifiedId, ObjectTypeRecord>,
+	entities: ReadonlyMap<QualifiedId, EntityRecord>,
 ): { readonly code: string; readonly message: string } | undefined {
-	const defined = definition.objectType?.id;
+	const defined = definition.entity?.id;
 	if (declared !== defined) {
 		return {
-			code: "object-type-mismatch",
+			code: "entity-mismatch",
 			message: `Domain object "${id}" is declared to resolve "${declared ?? "nothing"}" but defined to resolve "${defined ?? "nothing"}".`,
 		};
 	}
 	if (defined === undefined) return undefined;
-	const type = objectTypes.get(defined);
+	const type = entities.get(defined);
 	if (!type || type.owner !== ownerOf(id)) {
 		return {
-			code: "foreign-object-type",
-			message: `Domain object "${id}" resolves "${defined}", which is not an object type of its plugin.`,
+			code: "foreign-entity",
+			message: `Domain object "${id}" resolves "${defined}", which is not an entity of its plugin.`,
 		};
 	}
 	if (type.collection !== undefined) {
 		return {
 			code: "duplicate-collection",
-			message: `Object type "${defined}" is already resolved by "${type.collection}".`,
+			message: `Entity "${defined}" is already resolved by "${type.collection}".`,
 		};
 	}
 	if (!definition.lookup) {

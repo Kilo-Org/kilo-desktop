@@ -7,7 +7,7 @@ Electron shell is hardened. Every feature is a plugin on a product-agnostic kern
 - [plugin-architecture.md](plugin-architecture.md) is the kernel and plugin design, and how
   to design a feature in its building blocks.
 - [plugins/schema.md](plugins/schema.md) is the generated catalog of every plugin, extension
-  point, domain object, object type and context key.
+  point, domain object, entity and context key.
 - [plugins/](plugins/README.md) is the guide to writing a plugin, with an
   [example plugin](../examples/hello-plugin) and [llms.txt](../llms.txt) for coding
   agents.

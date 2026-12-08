@@ -76,30 +76,37 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 	}) => {
 		utsAuth.setAuthStatus(managedStatus.revocationPending);
 		await utsAuth.refreshAccount();
-		await appShellPage.leaveSettings();
 
-		// Nothing else is offered while the fence holds: the retry is the action.
-		await utsAuthPage.verifySidebarSignOutRetryLabel();
-		// Switch status to pending before retrying: if Desktop wrongly cleared the
-		// fence on a failed 503 DELETE, a follow-up refresh will not re-create it.
+		// First prove a failed 503 retry keeps the fence after the signOut RPC itself
+		// settles (with status set to pending so nothing else can recreate the notice).
 		utsAuth.setAuthStatus(managedStatus.pending);
-		const firstDelete = utsAuth.gate("signOut");
-		await utsAuthPage.clickSidebarRetrySignOut();
-
-		// The sidebar action opens Account settings itself and reaches DELETE /auth/kilo.
-		await utsAuthPage.verifyAccountSectionVisible();
-		const firstAttempt = await firstDelete;
-		await firstAttempt.respond(503, { error: "revocation_pending" });
-		// Wait for Desktop to process the 503 and settle an unrelated status read,
-		// proving the fence survived the failed DELETE rather than the earlier state.
-		await utsAuth.refreshAccount();
+		utsAuth.setReply("signOut", { status: 503, body: { error: "revocation_pending" } });
+		await utsAuth.signOutFromDomain();
+		await utsAuth.verifyNoNewRequests(
+			"dispose",
+			0,
+			"A failed fenced sign-out must not dispose the CLI instance",
+		);
 		await utsAuthPage.verifySignedOutBehindFence();
-		// The CLI's still-durable fence clears only once it reports a plain sign-out.
-		utsAuth.setReply("signOut", { body: true });
+
+		// Nothing else is offered in the sidebar while the fence holds: Retry sign out
+		// opens Account settings itself and clears the fence once DELETE succeeds.
+		await appShellPage.leaveSettings();
+		await utsAuthPage.verifySidebarSignOutRetryLabel();
+		const sidebarDelete = utsAuth.gate("signOut");
 		utsAuth.setAuthStatus(managedStatus.signedOut);
-		await utsAuthPage.clickSignOutRetry();
+		await utsAuthPage.clickSidebarRetrySignOut();
+		await utsAuthPage.verifyAccountSectionVisible();
+		const deleteAttempt = await sidebarDelete;
+		await utsAuthPage.verifySignedOutBehindFence();
+		await deleteAttempt.respond(200, true);
 		await utsAuthPage.verifySignedOutSummary();
 		await utsAuthPage.verifySignOutFenceCleared();
+		await utsAuth.verifyRequestCount(
+			"dispose",
+			1,
+			"Clearing the fence should reload the CLI instance once",
+		);
 	});
 
 	test("refuses to sign in an inactive grant and recovers by signing out", async ({

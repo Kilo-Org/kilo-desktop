@@ -5,7 +5,6 @@ import { type FileHandle, mkdir, open, readdir, rename, rm, stat } from "node:fs
 import path from "node:path";
 
 import type { KernelLogger } from "@kilo-desktop/kernel";
-import pLimit, { type LimitFunction } from "p-limit";
 
 import type { LocalModel, ModelCatalogFile, ModelDownload } from "../../contracts";
 import type { CatalogDownloadArtifact, ModelDownloadIdentity } from "./catalog-download";
@@ -255,6 +254,66 @@ function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
 		const timer = setTimeout(done, ms);
 		signal.addEventListener("abort", done, { once: true });
 	});
+}
+
+/** Per-host concurrency gate whose queued waiters leave immediately when aborted. */
+class HostLimiter {
+	readonly #concurrency: number;
+	#active = 0;
+	readonly #queue: Array<{
+		readonly grant: () => void;
+		readonly cancel: () => void;
+	}> = [];
+
+	constructor(concurrency: number) {
+		this.#concurrency = Math.max(1, concurrency);
+	}
+
+	async run<T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
+		signal.throwIfAborted();
+		if (this.#active >= this.#concurrency) {
+			await this.#wait(signal);
+		} else {
+			this.#active += 1;
+		}
+		try {
+			signal.throwIfAborted();
+			return await fn();
+		} finally {
+			this.#release();
+		}
+	}
+
+	#wait(signal: AbortSignal): Promise<void> {
+		return new Promise<void>((resolve, reject) => {
+			const entry = {
+				grant: () => {
+					signal.removeEventListener("abort", onAbort);
+					resolve();
+				},
+				cancel: () => {
+					signal.removeEventListener("abort", onAbort);
+					reject(signal.reason);
+				},
+			};
+			const onAbort = () => {
+				const index = this.#queue.indexOf(entry);
+				if (index >= 0) this.#queue.splice(index, 1);
+				entry.cancel();
+			};
+			this.#queue.push(entry);
+			signal.addEventListener("abort", onAbort, { once: true });
+		});
+	}
+
+	#release(): void {
+		const next = this.#queue.shift();
+		if (next) {
+			next.grant();
+			return;
+		}
+		this.#active -= 1;
+	}
 }
 
 interface DownloadRecord {
@@ -588,6 +647,15 @@ function failureMessage(error: unknown): string {
 	return "The model could not be downloaded.";
 }
 
+function shouldDiscardPartialForError(record: DownloadRecord, error: unknown): boolean {
+	return (
+		record.userCancelled ||
+		classifyFileSystemError(error) === "diskFull" ||
+		(isDownloadError(error) &&
+			(error.code === "integrity" || error.code === "identityChanged" || error.code === "diskFull"))
+	);
+}
+
 function isActiveDownloadStatus(status: ModelDownload["status"]): boolean {
 	return status === "downloading" || status === "verifying" || status === "cancelling";
 }
@@ -629,7 +697,7 @@ function isCancelableDownloadStatus(status: ModelDownload["status"]): boolean {
 export class ModelDownloadManager {
 	readonly #options: ModelDownloadManagerOptions;
 	readonly #records = new Map<string, DownloadRecord>();
-	readonly #hostLimits = new Map<string, LimitFunction>();
+	readonly #hostLimits = new Map<string, HostLimiter>();
 	#disposed = false;
 
 	constructor(options: ModelDownloadManagerOptions) {
@@ -763,16 +831,7 @@ export class ModelDownloadManager {
 
 	async #shouldCleanup(record: DownloadRecord, error: unknown): Promise<boolean> {
 		if (!record.cleanupPath) return false;
-		if (record.userCancelled || record.committing) return true;
-		if (
-			classifyFileSystemError(error) === "diskFull" ||
-			(isDownloadError(error) &&
-				(error.code === "integrity" ||
-					error.code === "identityChanged" ||
-					error.code === "diskFull"))
-		) {
-			return true;
-		}
+		if (record.committing || shouldDiscardPartialForError(record, error)) return true;
 		if (!record.cleanupRecursive && record.cleanupPath.endsWith(".part")) {
 			const partialStat = await statOrUndefined(record.cleanupPath).catch(() => undefined);
 			return !partialStat || partialStat.size === 0;
@@ -975,14 +1034,13 @@ export class ModelDownloadManager {
 				await this.#runWorkers(transfer);
 			}
 		} catch (error) {
-			discard =
-				isDownloadError(error) && (error.code === "identityChanged" || error.code === "integrity");
+			discard = shouldDiscardPartialForError(record, error);
 			throw error;
 		} finally {
 			// Nothing may be saved, closed or removed while a part can still write.
 			await Promise.allSettled(transfer.workers.map((worker) => worker.done));
 			await saving?.catch(() => undefined);
-			const keep = !discard && completedBytes(transfer.parts) > 0;
+			const keep = !discard && !record.userCancelled && completedBytes(transfer.parts) > 0;
 			if (keep) await saveSidecar().catch(warnSaveFailed);
 			await handle.close().catch((error: unknown) => {
 				this.#options.logger.warn(`Could not close ${path.basename(partialPath)}.`, error);
@@ -1066,7 +1124,7 @@ export class ModelDownloadManager {
 		const run: PartRun = { part, highWater: part.completed, failures: 0, rangeResets: 0 };
 		while (isIncomplete(run.part)) {
 			try {
-				const outcome = await this.#limitFor(transfer.url)(() =>
+				const outcome = await this.#limitFor(transfer.url).run(signal, () =>
 					this.#attemptPart(transfer, worker, run, signal),
 				);
 				if (outcome.expiredUrlVersion !== undefined) {
@@ -1263,10 +1321,15 @@ export class ModelDownloadManager {
 			transfer.reportProgress();
 			return;
 		}
+		if (transfer.singleStream || worker.controller.signal.aborted) {
+			worker.controller.signal.throwIfAborted();
+			throw new Error("Single-stream fallback already in progress.");
+		}
 		transfer.singleStream = true;
 		const others = transfer.workers.filter((other) => other !== worker);
 		for (const other of others) other.controller.abort();
 		await Promise.allSettled(others.map((other) => other.done));
+		transfer.signal.throwIfAborted();
 		const whole: DownloadPart = { start: 0, end: transfer.file.sizeBytes, completed: 0 };
 		transfer.parts = [whole];
 		transfer.taken.add(whole);
@@ -1311,11 +1374,13 @@ export class ModelDownloadManager {
 		await transfer.urlRenewal;
 	}
 
-	#limitFor(url: string): LimitFunction {
+	#limitFor(url: string): HostLimiter {
 		const host = hostForLog(url);
 		let limit = this.#hostLimits.get(host);
 		if (!limit) {
-			limit = pLimit(this.#options.maxConnectionsPerHost ?? DOWNLOAD_MAX_CONNECTIONS_PER_HOST);
+			limit = new HostLimiter(
+				this.#options.maxConnectionsPerHost ?? DOWNLOAD_MAX_CONNECTIONS_PER_HOST,
+			);
 			this.#hostLimits.set(host, limit);
 		}
 		return limit;

@@ -2162,5 +2162,90 @@ describe("ModelDownloadManager", () => {
 
 			expect(await readdir(modelsDir)).toEqual([]);
 		});
+
+		it("does not deadlock when multiple workers fall back to a single stream concurrently", async () => {
+			const bytes = partedBytes();
+			let releaseWhole: (() => void) | undefined;
+			const wholeReady = new Promise<void>((resolve) => {
+				releaseWhole = resolve;
+			});
+			let waitingForWhole = 0;
+			const server = rangeServer(bytes, {
+				respond: async (request) => {
+					if (request.start === 0) return undefined;
+					if (request.start === 10 || request.start === 20) {
+						waitingForWhole += 1;
+						if (waitingForWhole === 2) releaseWhole?.();
+						await wholeReady;
+						return new Response(bytes, {
+							status: 200,
+							headers: { "content-length": String(bytes.byteLength) },
+						});
+					}
+					return shortRange(bytes, request, 0, "hang");
+				},
+			});
+			const { manager, modelsDir } = await setup(
+				{ fetch: server.fetch, ...tenByteParts, maxConnectionsPerHost: 4 },
+				[artifact({}, bytes)],
+			);
+
+			await manager.start(partIdentity);
+			await waitForStatus(manager, "completed");
+
+			expect(await readFile(placedPath(modelsDir, artifact({}, bytes)))).toEqual(bytes);
+		});
+
+		it("cancels a download promptly while its workers are queued behind another download on the same host", async () => {
+			const bytes = partedBytes();
+			const first = artifact({ modelId: "model-1", quantizationId: "q4" }, bytes);
+			const second = artifact({ modelId: "model-2", quantizationId: "q4" }, bytes);
+			let firstStarted: (() => void) | undefined;
+			const firstActive = new Promise<void>((resolve) => {
+				firstStarted = resolve;
+			});
+			let releaseFirst: (() => void) | undefined;
+			const firstCanFinish = new Promise<void>((resolve) => {
+				releaseFirst = resolve;
+			});
+			const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+				const url = String(input);
+				if (url.includes("model-1")) {
+					firstStarted?.();
+					await firstCanFinish;
+					if (init?.signal?.aborted) throw init.signal.reason;
+				}
+				return new Response(bytes, {
+					status: 200,
+					headers: { "content-length": String(bytes.byteLength) },
+				});
+			});
+			const { manager } = await setup(
+				{
+					fetch,
+					maxConnectionsPerHost: 1,
+					...tenByteParts,
+					resolveDownloadUrl: async (a) => `https://shared.example.test/${a.modelId}`,
+				},
+				[first, second],
+			);
+
+			await manager.start({ modelId: "model-1", quantizationId: "q4" });
+			await firstActive;
+			await manager.start({ modelId: "model-2", quantizationId: "q4" });
+			manager.cancel({ modelId: "model-2", quantizationId: "q4" });
+
+			await vi.waitFor(() =>
+				expect(manager.list().find((entry) => entry.modelId === "model-2")?.status).toBe(
+					"cancelled",
+				),
+			);
+			releaseFirst?.();
+			await vi.waitFor(() =>
+				expect(manager.list().find((entry) => entry.modelId === "model-1")?.status).toBe(
+					"completed",
+				),
+			);
+		});
 	});
 });

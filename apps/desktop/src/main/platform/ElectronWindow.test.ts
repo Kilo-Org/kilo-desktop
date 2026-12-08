@@ -117,6 +117,7 @@ vi.mock("./ElectronProtocol.js", () => ({
 	getDesktopUrl: vi.fn(() => "desktop://app"),
 }));
 vi.mock("./ElectronSecurity.js", () => ({
+	isAppShellUrl: vi.fn(() => true),
 	isTrustedRendererUrl: vi.fn(() => true),
 	isPinnedEmbeddedFrame: vi.fn(() => false),
 }));
@@ -124,7 +125,7 @@ vi.mock("./ElectronContextMenu.js", () => ({ attachContextMenu: vi.fn() }));
 
 import { attachContextMenu } from "./ElectronContextMenu.js";
 import { ElectronWindow } from "./ElectronWindow.js";
-import { isPinnedEmbeddedFrame, isTrustedRendererUrl } from "./ElectronSecurity.js";
+import { isAppShellUrl, isPinnedEmbeddedFrame, isTrustedRendererUrl } from "./ElectronSecurity.js";
 
 function createShell() {
 	return { openExternal: vi.fn(async () => undefined) };
@@ -145,6 +146,7 @@ describe("ElectronWindow theme chrome", () => {
 	afterEach(() => {
 		createdWindows.length = 0;
 		vi.clearAllMocks();
+		vi.mocked(isAppShellUrl).mockReturnValue(true);
 		vi.mocked(isTrustedRendererUrl).mockReturnValue(true);
 		vi.mocked(isPinnedEmbeddedFrame).mockReturnValue(false);
 		Object.defineProperty(process, "platform", { value: originalPlatform });
@@ -377,10 +379,6 @@ describe("ElectronWindow theme chrome", () => {
 		});
 		expect(guestPreferences).not.toHaveProperty("preload");
 
-		const openHandler = window?.webContents.setWindowOpenHandler.mock.calls[0]?.[0];
-		expect(openHandler?.({ url: "https://example.com" })).toEqual({ action: "deny" });
-		expect(shell.openExternal).toHaveBeenCalledWith("https://example.com");
-
 		const willNavigate = window?.webContents.on.mock.calls.find(
 			(call) => call[0] === "will-navigate",
 		)?.[1];
@@ -388,15 +386,42 @@ describe("ElectronWindow theme chrome", () => {
 		willNavigate?.(trustedEvent, "desktop://app");
 		expect(trustedEvent.preventDefault).not.toHaveBeenCalled();
 
+		vi.mocked(isAppShellUrl).mockReturnValue(false);
 		vi.mocked(isTrustedRendererUrl).mockReturnValue(false);
 		const untrustedEvent = { preventDefault: vi.fn() };
 		willNavigate?.(untrustedEvent, "https://untrusted.example");
 		expect(untrustedEvent.preventDefault).toHaveBeenCalled();
 		expect(shell.openExternal).toHaveBeenCalledWith("https://untrusted.example");
 
+		const openHandler = window?.webContents.setWindowOpenHandler.mock.calls[0]?.[0];
+		expect(openHandler?.({ url: "https://example.com" })).toEqual({ action: "deny" });
+		expect(shell.openExternal).toHaveBeenCalledWith("https://example.com");
+
 		const closed = window?.on.mock.calls.find((call) => call[0] === "closed")?.[1];
 		closed?.();
 		expect(windows.main).toBeUndefined();
+	});
+
+	it("keeps the app shell when a link points at another path on the app origin", () => {
+		const shell = createShell();
+		const windows = new ElectronWindow(shell as never, () => false);
+		windows.create({ isDevelopment: false });
+		const webContents = createdWindows[0]?.webContents;
+		vi.mocked(isAppShellUrl).mockReturnValue(false);
+		vi.mocked(isTrustedRendererUrl).mockReturnValue(true);
+
+		const willNavigate = webContents?.on.mock.calls.find(
+			(call) => call[0] === "will-navigate",
+		)?.[1];
+		const event = { preventDefault: vi.fn() };
+		willNavigate?.(event, "kilo-desktop://app/Users/me/notes.md");
+		const openHandler = webContents?.setWindowOpenHandler.mock.calls[0]?.[0];
+
+		expect(event.preventDefault).toHaveBeenCalled();
+		expect(openHandler?.({ url: "kilo-desktop://app/Users/me/notes.md" })).toEqual({
+			action: "deny",
+		});
+		expect(shell.openExternal).not.toHaveBeenCalled();
 	});
 
 	it("enables webviews in main and pop-out windows, with the guest guard on both", () => {

@@ -58,6 +58,12 @@ import { pluginRelativePath } from "./plugin-relative-path.js";
  * or off: `load()` runs once before the kernels are created, and the rest of
  * the session only rescans and records approvals. A plugin is never
  * hot-swapped, so the main and window kernels always agree on the set.
+ * Because launch waits on `load()`, each plugin's import is bounded by
+ * {@link IMPORT_TIMEOUT_MS}: one that never settles (a top-level `await`) is
+ * recorded as failed rather than leaving the app without a window.
+ *
+ * The host never deletes a plugin's folder: replacing one on import moves it
+ * to the OS trash whole, since it may hold the author's sources or `.git`.
  *
  * Validation here is what the host decides (where plugins live, which engine
  * and permissions it allows, ids it reserves); the kernel's discovery still
@@ -92,6 +98,8 @@ export interface ReplaceRequest {
 	readonly version: string;
 	/** The installed plugin's version. */
 	readonly installedVersion?: string;
+	/** Absolute path of the folder that would move to the trash. */
+	readonly folder: string;
 }
 
 export interface UserPluginsOptions {
@@ -112,6 +120,8 @@ export interface UserPluginsOptions {
 	confirmReplace(request: ReplaceRequest): Promise<boolean>;
 	/** Asks the user, in the host's own UI, whether this plugin may run. */
 	confirmApproval(request: ApprovalRequest): Promise<boolean>;
+	/** Moves a file or folder to the OS trash (Electron's `shell.trashItem`); rejects when it can't. */
+	trashItem(item: string): Promise<void>;
 	readonly logger: {
 		warn(message: string, ...details: unknown[]): void;
 		error(message: string, ...details: unknown[]): void;
@@ -119,7 +129,7 @@ export interface UserPluginsOptions {
 	/**
 	 * Runs before a plugin's modules are imported from `root`: main then loads
 	 * them only from `files`, the approved bytes (user-plugin-modules.ts).
-	 * May return a disposer invoked if importing fails.
+	 * May return a disposer invoked if importing fails or times out.
 	 */
 	readonly beforeImport?: (
 		root: string,
@@ -127,7 +137,12 @@ export interface UserPluginsOptions {
 	) => (() => void) | void;
 	/** Loads an ES module by URL; tests inject it. */
 	readonly importModule?: (url: string) => Promise<unknown>;
+	/** How long one plugin's modules may take to import; defaults to {@link IMPORT_TIMEOUT_MS}. */
+	readonly importTimeoutMs?: number;
 }
+
+/** How long launch waits for one plugin's modules to import before recording it as failed. */
+export const IMPORT_TIMEOUT_MS = 10_000;
 
 /**
  * The feature flag that gates user plugins as a whole. kilo.shell declares it
@@ -162,7 +177,14 @@ const NODE_MODULES_HINT =
 	"Its node_modules folder isn't loaded. Bundle its dependencies into its JavaScript.";
 /** What main and windows can import as-is: built ES modules, not TypeScript or JSX source. */
 const MODULE_EXTENSIONS = new Set([".js", ".mjs"]);
-/** Host permissions a user plugin may hold; the rest govern the app itself or other plugins. */
+/**
+ * Host permissions a user plugin's manifest may declare; the rest govern the
+ * app itself or other plugins. This is a manifest check, not a boundary: a
+ * user plugin's main code has full Node, and its web code shares the
+ * window's realm and `@kilo-desktop/kernel/web` (so it can reach the kernel
+ * sdk and other plugins' sdks). It keeps a plugin from *asking* for app-level
+ * access through the kernel; consent is what keeps untrusted code out.
+ */
 const ALLOWED_HOST_PERMISSIONS: ReadonlySet<HostPermission> = new Set([
 	"windows",
 	"dialogs",
@@ -475,24 +497,15 @@ export class UserPlugins implements UserPluginsHost {
 					displayName: manifest.displayName,
 					version: manifest.version,
 					...(installed?.version ? { installedVersion: installed.version } : {}),
+					folder: target,
 				});
 				if (!replace) {
 					await this.refresh();
 					return { imported: false };
 				}
-				const replaced = path.join(directory, `.replaced-${randomUUID()}`);
-				await rename(target, replaced);
-				try {
-					await rename(staging, target);
-				} catch (error) {
-					await rename(replaced, target).catch(() => {});
-					throw error;
-				}
-				// Removes a linked folder's link, never what it points to.
-				await rm(replaced, { recursive: true, force: true });
-			} else {
-				await rename(staging, target);
+				await this.#moveToTrash(target, folder);
 			}
+			await rename(staging, target);
 			// Clear any prior approval for this id so re-importing a previously approved archive still requires confirmation.
 			if (Object.hasOwn(this.#approvalsMap, manifest.id)) {
 				const { [manifest.id]: _cleared, ...rest } = this.#approvalsMap;
@@ -503,6 +516,23 @@ export class UserPlugins implements UserPluginsHost {
 			return { imported: true, pluginId: manifest.id, displayName: manifest.displayName };
 		} finally {
 			await rm(staging, { recursive: true, force: true });
+		}
+	}
+
+	/**
+	 * Moves the folder an import replaces to the OS trash, whole and under its
+	 * own name, so anything the archive lacks can be restored. Trashing a link
+	 * moves the link, never what it points to. Nothing else changes when it
+	 * fails.
+	 */
+	async #moveToTrash(target: string, folder: string): Promise<void> {
+		try {
+			await this.#options.trashItem(target);
+		} catch (error) {
+			throw new KernelError(
+				"BUSINESS",
+				`Couldn't move "${folder}" to the Trash, so the plugin wasn't replaced: ${errorText(error)}`,
+			);
 		}
 	}
 
@@ -579,12 +609,18 @@ export class UserPlugins implements UserPluginsHost {
 		const unregister = needsMainModules
 			? this.#options.beforeImport?.(scanned.root, scanned.files)
 			: undefined;
-		try {
+		const importModules = async (): Promise<LoadedPlugin> => {
 			const definitions = manifest.contracts
 				? definitionsOf(await importModule(urlOf(manifest.contracts)))
 				: {};
 			const entry = manifest.main ? entryOf(await importModule(urlOf(manifest.main))) : undefined;
 			return { scanned, definitions, ...(entry ? { entry } : {}) };
+		};
+		try {
+			// An import can't be cancelled: a plugin that times out may still finish in
+			// the background, but it is never registered, and its modules stay served
+			// only from the approved bytes (the disposer revokes them, see beforeImport).
+			return await withTimeout(importModules(), this.#options.importTimeoutMs ?? IMPORT_TIMEOUT_MS);
 		} catch (error) {
 			unregister?.();
 			throw error;
@@ -594,6 +630,93 @@ export class UserPlugins implements UserPluginsHost {
 	#notify(): void {
 		for (const listener of [...this.#listeners]) listener();
 	}
+}
+
+/** Settles as `promise` does, or rejects once `ms` pass first. */
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<never>((_, reject) => {
+		timer = setTimeout(
+			() => reject(new Error(`Its code didn't finish loading within ${ms / 1000} seconds.`)),
+			ms,
+		);
+	});
+	try {
+		return await Promise.race([promise, timeout]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+const PROMPT_NAME_LENGTH = 60;
+/**
+ * Characters that would let manifest text reshape a native dialog: C0/C1
+ * controls (newlines included), Unicode line and paragraph separators,
+ * bidirectional overrides and isolates, and zero-width characters.
+ */
+// oxlint-disable no-control-regex -- matching control characters is the point
+const PROMPT_UNSAFE =
+	/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/gu;
+// oxlint-enable no-control-regex
+
+/** Manifest or path text made safe to show on one line of a native dialog. */
+function promptText(text: string, maxLength = Number.POSITIVE_INFINITY): string {
+	const flat = text.replace(PROMPT_UNSAFE, " ").replace(/\s+/gu, " ").trim();
+	const characters = [...flat];
+	return characters.length > maxLength
+		? `${characters
+				.slice(0, maxLength - 1)
+				.join("")
+				.trimEnd()}\u2026`
+		: flat;
+}
+
+/** A plugin's display name for a dialog title, falling back to its id when nothing printable is left. */
+function promptName(request: { readonly id: string; readonly displayName: string }): string {
+	return promptText(request.displayName, PROMPT_NAME_LENGTH) || promptText(request.id);
+}
+
+/**
+ * The approval dialog's text. The display name is the plugin's own and could
+ * copy a trusted plugin's, so the dialog also shows what identifies these
+ * files: the id, version, folder and the digest the approval is pinned to.
+ */
+export function approvalPrompt(request: ApprovalRequest): {
+	readonly message: string;
+	readonly detail: string;
+} {
+	return {
+		message: `Enable \u201c${promptName(request)}\u201d?`,
+		detail: [
+			[
+				`ID: ${promptText(request.id)}`,
+				`Version: ${promptText(request.version)}`,
+				`Folder: ${promptText(request.folder)}`,
+				`Files (SHA-256): ${request.hash}`,
+			].join("\n"),
+			"It will have the same access to your files, network and accounts as Kilo Desktop.",
+			"ONLY ENABLE PLUGINS YOU WROTE OR TRUST.",
+		].join("\n\n"),
+	};
+}
+
+/** The replace dialog's text: which folder moves to the trash, and that all of it goes. */
+export function replacePrompt(request: ReplaceRequest): {
+	readonly message: string;
+	readonly detail: string;
+} {
+	const folder = promptText(request.folder);
+	const installed = request.installedVersion
+		? `Version ${promptText(request.installedVersion)} is installed in ${folder}.`
+		: `${folder} is in the way.`;
+	return {
+		message: `Replace \u201c${promptName(request)}\u201d?`,
+		detail: [
+			installed,
+			`That folder, and everything in it the archive doesn't include (sources, .git), will be moved to the Trash and replaced with version ${promptText(request.version)}.`,
+			"You'll need to enable the plugin again.",
+		].join("\n\n"),
+	};
 }
 
 function isReady(scanned: ScannedPlugin): scanned is LoadedPlugin["scanned"] {

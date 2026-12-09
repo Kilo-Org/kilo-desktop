@@ -10,17 +10,26 @@ import {
 const defaultImport = (url: string): Promise<unknown> => import(/* @vite-ignore */ url);
 
 /**
+ * How long a window waits for one plugin's modules before registering it as
+ * failed: the window boots only once every plugin settles, so one that never
+ * does (a top-level `await`) would otherwise leave it blank.
+ */
+export const IMPORT_TIMEOUT_MS = 10_000;
+
+/**
  * Registrations for the user plugins main loaded this launch: their
  * contracts and window entry, imported from the app origin (main serves the
  * bytes the user approved). A plugin whose modules fail to load here is still
  * registered, with an entry that rethrows the failure, so this window's kernel
  * marks it failed and records the issue (main never imports window code, so
- * only this window can tell); the rest still run.
+ * only this window can tell); the rest still run. The same goes for a plugin
+ * whose modules don't finish loading within {@link IMPORT_TIMEOUT_MS}.
  */
 export async function userPluginRegistrations(options: {
 	readonly request: (channel: string, payload: unknown) => Promise<unknown>;
 	readonly logger: Pick<KernelLogger, "error">;
 	readonly importModule?: (url: string) => Promise<unknown>;
+	readonly importTimeoutMs?: number;
 }): Promise<PluginRegistration[]> {
 	const importModule = options.importModule ?? defaultImport;
 	let plugins: unknown;
@@ -33,7 +42,7 @@ export async function userPluginRegistrations(options: {
 	if (!Array.isArray(plugins)) return [];
 	return Promise.all(
 		(plugins as WindowUserPlugin[]).map(async (plugin) => {
-			try {
+			const importModules = async (): Promise<PluginRegistration> => {
 				const definitions = plugin.contracts
 					? definitionsOf(await importModule(plugin.contracts))
 					: undefined;
@@ -44,6 +53,9 @@ export async function userPluginRegistrations(options: {
 					...(definitions ? { definitions } : {}),
 					...(entry ? { entry } : {}),
 				};
+			};
+			try {
+				return await withTimeout(importModules(), options.importTimeoutMs ?? IMPORT_TIMEOUT_MS);
 			} catch (error) {
 				const id = (plugin.manifest as { id?: unknown } | null)?.id;
 				options.logger.error(`User plugin "${String(id)}" failed to load in this window`, error);
@@ -55,6 +67,22 @@ export async function userPluginRegistrations(options: {
 			}
 		}),
 	);
+}
+
+/** Settles as `promise` does, or rejects once `ms` pass first. */
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<never>((_, reject) => {
+		timer = setTimeout(
+			() => reject(new Error(`Its code didn't finish loading within ${ms / 1000} seconds.`)),
+			ms,
+		);
+	});
+	try {
+		return await Promise.race([promise, timeout]);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 function failingEntry(error: unknown): PluginEntry {

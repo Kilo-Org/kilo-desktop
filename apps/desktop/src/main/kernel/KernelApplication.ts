@@ -78,6 +78,8 @@ import {
 	UserPlugins,
 	USER_PLUGINS_FLAG,
 	userPluginsFlagAtLaunch,
+	approvalPrompt,
+	replacePrompt,
 	type ApprovalRequest,
 	type ReplaceRequest,
 	type UserPluginsSettings,
@@ -165,6 +167,9 @@ export class KernelApplication {
 		confirmApproval: (request) => this.#confirmPluginApproval(request),
 		chooseArchive: () => this.#choosePluginArchive(),
 		confirmReplace: (request) => this.#confirmPluginReplace(request),
+		trashItem: async (item) => {
+			if (!(await this.#shell.trashItem(item))) throw new Error("the system refused.");
+		},
 		beforeImport: loadPluginModulesFrom,
 		logger: createLogger("user-plugins"),
 	});
@@ -734,11 +739,7 @@ export class KernelApplication {
 	async #confirmPluginApproval(request: ApprovalRequest): Promise<boolean> {
 		const options: Electron.MessageBoxOptions = {
 			type: "warning",
-			message: `Enable \u201c${request.displayName}\u201d?`,
-			detail: [
-				"It will have the same access to your files, network and accounts as Kilo Desktop.",
-				"ONLY ENABLE PLUGINS YOU WROTE OR TRUST.",
-			].join("\n\n"),
+			...approvalPrompt(request),
 			buttons: ["Enable", "Cancel"],
 			defaultId: 1,
 			cancelId: 1,
@@ -767,11 +768,8 @@ export class KernelApplication {
 
 	async #confirmPluginReplace(request: ReplaceRequest): Promise<boolean> {
 		const options: Electron.MessageBoxOptions = {
-			type: "question",
-			message: `Replace \u201c${request.displayName}\u201d?`,
-			detail: request.installedVersion
-				? `Version ${request.installedVersion} is installed. Replace it with ${request.version}? You'll need to enable it again.`
-				: `Replace it with ${request.version}? You'll need to enable it again.`,
+			type: "warning",
+			...replacePrompt(request),
 			buttons: ["Replace", "Cancel"],
 			defaultId: 1,
 			cancelId: 1,

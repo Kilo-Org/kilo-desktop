@@ -82,6 +82,41 @@ describe("userPluginRegistrations", () => {
 		});
 	});
 
+	it("gives up on a plugin whose modules never finish loading, so the window still boots", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			let startStuck!: () => void;
+			const stuckStarted = new Promise<void>((resolve) => {
+				startStuck = resolve;
+			});
+			const loading = userPluginRegistrations({
+				request: async () => [
+					{ manifest: { id: "acme.stuck" }, web: "/stuck.js" },
+					{ manifest: { id: "acme.ok" }, web: "/ok.js" },
+				],
+				logger: { error: vi.fn() },
+				importTimeoutMs: 5_000,
+				importModule: async (url) => {
+					if (url === "/ok.js") return { default: entry };
+					startStuck();
+					// A top-level await that never settles.
+					return new Promise(() => {});
+				},
+			});
+			await stuckStarted;
+			await vi.advanceTimersByTimeAsync(5_000);
+
+			const [stuck, ok] = await loading;
+
+			expect(ok!.entry).toBe(entry);
+			expect(() => stuck!.entry!.register({} as never)).toThrow(
+				/didn't finish loading within 5 seconds/,
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("loads none when main can't list them", async () => {
 		const registrations = await userPluginRegistrations({
 			request: async () => {

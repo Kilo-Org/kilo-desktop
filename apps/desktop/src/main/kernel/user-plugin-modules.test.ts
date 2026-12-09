@@ -92,6 +92,15 @@ describe("createPluginModuleHooks", () => {
 		expect(() => hooks.load(`${root}written-later.js`, loadFromDisk)).toThrow(/approved files/);
 	});
 
+	it("refuses every module of a revoked plugin rather than reading it from disk", () => {
+		const revoked = createPluginModuleHooks([{ root, files: new Map() }]);
+
+		expect(() => revoked.resolve("./lib/util.js", `${root}main.js`, fromApp)).toThrow(
+			/approved files/,
+		);
+		expect(() => revoked.load(`${root}main.js`, loadFromDisk)).toThrow(/approved files/);
+	});
+
 	it("loads valid ESM for every real shared module", async () => {
 		const previous = (globalThis as Record<symbol, unknown>)[REGISTRY];
 		const zod = await import("zod");

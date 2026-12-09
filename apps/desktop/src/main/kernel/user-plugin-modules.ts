@@ -50,8 +50,10 @@ export function sharedModuleSource(specifier: string, exports: Record<string, un
 /** A plugin folder as a `file:` URL with a trailing slash, and its approved files by relative path. */
 interface RegisteredPlugin {
 	readonly root: string;
-	readonly files: ReadonlyMap<string, Uint8Array>;
+	files: ReadonlyMap<string, Uint8Array>;
 }
+
+const NO_FILES: ReadonlyMap<string, Uint8Array> = new Map();
 
 type ResolveResult = { readonly url: string; readonly shortCircuit?: boolean | undefined };
 type LoadResult = {
@@ -150,7 +152,10 @@ let installed = false;
 /**
  * Registers a plugin folder (a real path) and its approved files before its
  * modules are imported: from then on main loads them only from `files`.
- * Returns a disposer so a failed import can release its file bytes.
+ * Returns a disposer for an import that failed or timed out: it releases the
+ * file bytes but keeps the folder registered with no approved files, so code
+ * of that plugin still running (an import can't be cancelled) is refused any
+ * further module rather than falling back to reading it from disk.
  */
 export function loadPluginModulesFrom(
 	root: string,
@@ -161,11 +166,10 @@ export function loadPluginModulesFrom(
 		files,
 	};
 	registered.push(entry);
-	const unregister = () => {
-		const index = registered.indexOf(entry);
-		if (index >= 0) registered.splice(index, 1);
+	const revoke = () => {
+		entry.files = NO_FILES;
 	};
-	if (installed) return unregister;
+	if (installed) return revoke;
 	installed = true;
 	(globalThis as Record<symbol, unknown>)[REGISTRY] = SHARED;
 	const hooks = createPluginModuleHooks(registered);
@@ -175,5 +179,5 @@ export function loadPluginModulesFrom(
 		load: (url, context, nextLoad) =>
 			hooks.load(url, () => nextLoad(url, context)) as ReturnType<typeof nextLoad>,
 	});
-	return unregister;
+	return revoke;
 }

@@ -22,13 +22,17 @@ So:
   flag is its default, off), applies at once.
 - User plugins are **off** until you turn them on in **Settings → Plugins**.
 - Each plugin runs only once you **approve** it. The app asks in a native
-  dialog and pins the approval to a digest of the plugin's files: change any
+  dialog, showing the plugin's id, version, folder and the digest of its
+  files alongside its name, and pins the approval to that digest: change any
   file (a rebuild included) and it asks again.
 - Main and windows run only the exact bytes you approved, held in memory:
   a plugin can import its own approved files, Node's built-ins (main) and
   the shared modules below — nothing else.
 - Everything applies **from the next launch**; the page offers a restart.
 - Safe mode (`--safe-mode`) loads no user plugins.
+- A plugin whose modules don't finish loading within 10 seconds (in main or
+  in a window) is marked failed, so a top-level `await` that never settles
+  can't keep the app from opening.
 
 ## Where plugins live
 
@@ -71,11 +75,13 @@ Zip the plugin's folder (from inside it, or the folder itself, as Finder's
 Settings → Plugins: the archive is checked like any plugin (a valid
 manifest, built JavaScript entries, no files outside its folder, the same
 size limits) and installed in a folder named after its id, or in place of an
-installed plugin with the same id once they confirm. If a folder with that
-name already holds something else, the import is refused rather than
-replacing it. An imported plugin
-always starts **disabled**; the recipient enables it like any other. Leave
-out `node_modules`: it isn't loaded.
+installed plugin with the same id once they confirm. Replacing moves the
+installed plugin's whole folder — including anything the archive lacks, such
+as sources or `.git` — to the system Trash; if it can't be moved there, the
+import stops and nothing changes. If a folder with that name already holds
+something else, the import is refused rather than replacing it. An imported
+plugin always starts **disabled**; the recipient enables it like any other.
+Leave out `node_modules`: it isn't loaded.
 
 ## The manifest
 
@@ -93,6 +99,12 @@ A v1 manifest, as for any plugin ([README.md](./README.md#the-manifest)), plus:
 Not allowed: ids under the `kilo.` publisher or a bundled plugin's id, URL
 schemes (`permissions.protocols`), embedded hosts, and host permissions
 other than `windows`, `dialogs`, `clipboard`, `os` and `notifications`.
+
+These are manifest checks, not a sandbox. They decide what a plugin may
+declare and so what the kernel grants it, but a user plugin's main code has
+full Node, and its window code shares the window with the app (including
+`@kilo-desktop/kernel/web`, which reaches the kernel and other plugins'
+sdks). Your approval is the protection, not the permission list.
 
 ## Shared modules
 

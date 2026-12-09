@@ -4,6 +4,7 @@ import {
 	readdir,
 	readFile,
 	realpath,
+	rename,
 	rm,
 	stat,
 	symlink,
@@ -20,6 +21,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KvStore } from "@kilo-desktop/kernel";
 
 import {
+	approvalPrompt,
+	replacePrompt,
 	UserPlugins,
 	userPluginUrl,
 	userPluginsFlagAtLaunch,
@@ -28,14 +31,22 @@ import {
 } from "./user-plugins.js";
 
 let directory: string;
+let trash: string;
 
 beforeEach(async () => {
 	directory = await realpath(await mkdtemp(path.join(os.tmpdir(), "kilo-user-plugins-")));
+	trash = await realpath(await mkdtemp(path.join(os.tmpdir(), "kilo-user-plugins-trash-")));
 });
 
 afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
+	await rm(trash, { recursive: true, force: true });
 });
+
+/** Moves an item into the test's trash folder, keeping its name, as the OS trash does. */
+async function moveToTrash(item: string): Promise<void> {
+	await rename(item, path.join(trash, path.basename(item)));
+}
 
 function memoryStore(initial: Partial<UserPluginsSettings> = {}): KvStore<UserPluginsSettings> {
 	let value: UserPluginsSettings = {
@@ -95,6 +106,7 @@ function create(overrides: Partial<UserPluginsOptions> = {}) {
 		confirmApproval: vi.fn(async () => true),
 		chooseArchive: vi.fn(async () => undefined),
 		confirmReplace: vi.fn(async () => true),
+		trashItem: vi.fn(moveToTrash),
 		logger: silent,
 		...overrides,
 	});
@@ -381,6 +393,61 @@ describe("UserPlugins — approval", () => {
 	});
 });
 
+describe("UserPlugins — dialog text", () => {
+	const request = {
+		id: "acme.hello",
+		displayName: "Hello",
+		version: "0.1.0",
+		folder: "/plugins/hello",
+		hash: "a".repeat(64),
+	};
+
+	it("names the plugin by what identifies it, not only by its display name", () => {
+		const { message, detail } = approvalPrompt(request);
+
+		expect(message).toBe("Enable \u201cHello\u201d?");
+		expect(detail).toContain("ID: acme.hello");
+		expect(detail).toContain("Version: 0.1.0");
+		expect(detail).toContain("Folder: /plugins/hello");
+		expect(detail).toContain(`Files (SHA-256): ${"a".repeat(64)}`);
+		expect(detail).toMatch(/ONLY ENABLE PLUGINS YOU WROTE OR TRUST/);
+	});
+
+	it("keeps a display name from adding lines, hiding text or running on", () => {
+		const { message } = approvalPrompt({
+			...request,
+			displayName: `Kilo\n\n\nIt is safe.\u202e\u200b\u0007 ${"x".repeat(200)}`,
+		});
+
+		for (const unsafe of ["\n", "\u202e", "\u200b", "\u0007"]) {
+			expect(message).not.toContain(unsafe);
+		}
+		expect(message.length).toBeLessThan(80);
+		expect(message).toMatch(/^Enable \u201cKilo It is safe\. x+\u2026\u201d\?$/);
+	});
+
+	it("falls back to the plugin's id when its display name is only control characters", () => {
+		expect(approvalPrompt({ ...request, displayName: "\u202e\n" }).message).toBe(
+			"Enable \u201cacme.hello\u201d?",
+		);
+	});
+
+	it("says which folder a replace moves to the Trash, including files the archive lacks", () => {
+		const { message, detail } = replacePrompt({
+			id: "acme.hello",
+			displayName: "Hello\nworld",
+			version: "0.2.0",
+			installedVersion: "0.1.0",
+			folder: "/plugins/my-hello",
+		});
+
+		expect(message).toBe("Replace \u201cHello world\u201d?");
+		expect(detail).toContain("Version 0.1.0 is installed in /plugins/my-hello.");
+		expect(detail).toMatch(/moved to the Trash/);
+		expect(detail).toMatch(/everything in it/i);
+	});
+});
+
 describe("UserPlugins — loading at launch", () => {
 	it("loads approved plugins' contracts and main entry as user registrations", async () => {
 		await writePlugin(
@@ -445,6 +512,52 @@ describe("UserPlugins — loading at launch", () => {
 			expect.objectContaining({ id: "acme.good", loaded: true }),
 		]);
 		expect(stateOf(plugins).restartNeeded).toBe(false);
+	});
+
+	it("gives up on a plugin whose modules never finish loading, and loads the rest", async () => {
+		await writePlugin("good", manifest("acme.good"));
+		await writePlugin("stuck", manifest("acme.stuck"));
+		const store = memoryStore({ enabled: true });
+		await approveAll(create({ store }));
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			let startStuck!: () => void;
+			const stuckStarted = new Promise<void>((resolve) => {
+				startStuck = resolve;
+			});
+			const revoke = vi.fn();
+			const plugins = create({
+				store,
+				importTimeoutMs: 5_000,
+				beforeImport: (root) => (path.basename(root) === "stuck" ? revoke : undefined),
+				importModule: async (url) => {
+					if (!url.includes("/stuck/")) return { default: { register() {} } };
+					startStuck();
+					// A top-level await that never settles.
+					return new Promise(() => {});
+				},
+			});
+
+			const loading = plugins.load();
+			await stuckStarted;
+			await vi.advanceTimersByTimeAsync(5_000);
+			await loading;
+
+			expect(
+				plugins.registrations().map(({ manifest }) => (manifest as { id: string }).id),
+			).toEqual(["acme.good"]);
+			expect(stateOf(plugins).plugins).toEqual([
+				expect.objectContaining({ id: "acme.good", loaded: true }),
+				expect.objectContaining({
+					id: "acme.stuck",
+					status: "failed",
+					message: expect.stringMatching(/didn't finish loading within 5 seconds/),
+				}),
+			]);
+			expect(revoke).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("judges a rebuilt plugin afresh after its old files failed to load", async () => {
@@ -677,12 +790,54 @@ describe("UserPlugins — importing a zip", () => {
 		await plugins.importArchive();
 
 		expect(confirmReplace).toHaveBeenCalledWith(
-			expect.objectContaining({ displayName: "Plugin acme.hello", version: "0.2.0" }),
+			expect.objectContaining({
+				displayName: "Plugin acme.hello",
+				version: "0.2.0",
+				installedVersion: "0.1.0",
+				folder: path.join(directory, "my-hello"),
+			}),
 		);
 		expect(stateOf(plugins).plugins).toEqual([
 			expect.objectContaining({ folder: "my-hello", version: "0.2.0" }),
 		]);
 		expect((await readdir(directory)).filter((name) => name.startsWith("."))).toEqual([]);
+	});
+
+	it("moves the replaced folder to the Trash whole, never deleting what the archive lacks", async () => {
+		await writePlugin("my-hello", manifest("acme.hello"), {
+			"main.js": "export default { register() {} };",
+			"src/main.ts": "// the author's source",
+			".git/HEAD": "ref: refs/heads/main",
+		});
+		const file = await archive(helloFiles("0.2.0"));
+		const plugins = create({ chooseArchive: vi.fn(async () => file) });
+
+		await plugins.importArchive();
+
+		expect(await readFile(path.join(trash, "my-hello", "src", "main.ts"), "utf8")).toBe(
+			"// the author's source",
+		);
+		expect(await readFile(path.join(trash, "my-hello", ".git", "HEAD"), "utf8")).toBe(
+			"ref: refs/heads/main",
+		);
+		expect(await readdir(path.join(directory, "my-hello"))).toEqual(["main.js", "plugin.json"]);
+	});
+
+	it("keeps the installed plugin, and installs nothing, when it can't be moved to the Trash", async () => {
+		await writePlugin("my-hello", manifest("acme.hello"));
+		const file = await archive(helloFiles("0.2.0"));
+		const plugins = create({
+			chooseArchive: vi.fn(async () => file),
+			trashItem: vi.fn(async () => {
+				throw new Error("No trash on this volume");
+			}),
+		});
+
+		await expect(plugins.importArchive()).rejects.toThrow(/Trash/);
+		await plugins.refresh();
+
+		expect(stateOf(plugins).plugins).toEqual([expect.objectContaining({ version: "0.1.0" })]);
+		expect(await readdir(directory)).toEqual(["my-hello"]);
 	});
 
 	it("keeps the existing plugin when the user declines replacing it", async () => {

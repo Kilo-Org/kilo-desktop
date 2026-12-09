@@ -39,4 +39,12 @@ describe("appearance settings", () => {
 		await expect.poll(appTheme).toBe(themeCss({ themeId: "anaconda", accentId: "theme" }));
 		expect(appTheme()).not.toContain("#93c5fd");
 	});
+
+	it("exposes accessible slider names for interface and chat text size", async () => {
+		await renderShell();
+		window.location.hash = "#/settings/appearance";
+
+		await expect.element(page.getByRole("slider", { name: "Interface text size" })).toBeVisible();
+		await expect.element(page.getByRole("slider", { name: "Chat text size" })).toBeVisible();
+	});
 });

@@ -8,6 +8,7 @@ import {
 	expectElementToBeDisabled,
 	expectElementToBeEnabled,
 	expectElementToBeHidden,
+	expectElementToBeInViewport,
 	expectElementToBeVisible,
 	expectElementToContainText,
 	expectElementToHaveAttribute,
@@ -438,11 +439,48 @@ export class NotebookPage {
 			await this.electronApp.evaluate(({ BrowserWindow }, size) => {
 				BrowserWindow.getAllWindows()[0]?.setSize(size.minWidth, size.minHeight);
 			}, original);
+			await expect
+				.poll(
+					() =>
+						this.electronApp.evaluate(({ BrowserWindow }) =>
+							BrowserWindow.getAllWindows()[0]?.getSize(),
+						),
+					{ message: "The window should reach its minimum size" },
+				)
+				.toEqual([original.minWidth, original.minHeight]);
+			const contentSize = await this.electronApp.evaluate(({ BrowserWindow }) =>
+				BrowserWindow.getAllWindows()[0]!.getContentSize(),
+			);
+			const waitForViewport = async (zoom: number): Promise<void> => {
+				await expect
+					.poll(
+						() =>
+							getPage().evaluate(() => ({
+								width: window.innerWidth,
+								height: window.innerHeight,
+							})),
+						{ message: `The renderer viewport should reflect the window at ${zoom}x zoom` },
+					)
+					.toEqual({
+						width: Math.round(contentSize[0]! / zoom),
+						height: Math.round(contentSize[1]! / zoom),
+					});
+			};
+			await waitForViewport(1);
 			await expectElementToBeVisible(this.tab(paneId), "The notebook tab should stay visible");
 			await expectElementToBeVisible(this.frame(paneId), "The notebook should stay visible");
+			await expectElementToBeInViewport(
+				this.tab(paneId),
+				"The notebook tab should intersect the viewport at minimum size",
+			);
+			await expectElementToBeInViewport(
+				this.frame(paneId),
+				"The notebook should intersect the viewport at minimum size",
+			);
 			await this.electronApp.evaluate(({ BrowserWindow }) => {
 				BrowserWindow.getAllWindows()[0]?.webContents.setZoomFactor(1.5);
 			});
+			await waitForViewport(1.5);
 			await expectElementToBeVisible(
 				this.tab(paneId),
 				"The notebook tab should stay visible when zoomed in",
@@ -450,6 +488,14 @@ export class NotebookPage {
 			await expectElementToBeVisible(
 				this.frame(paneId),
 				"The notebook should stay visible when zoomed in",
+			);
+			await expectElementToBeInViewport(
+				this.tab(paneId),
+				"The notebook tab should intersect the viewport when zoomed in",
+			);
+			await expectElementToBeInViewport(
+				this.frame(paneId),
+				"The notebook should intersect the viewport when zoomed in",
 			);
 		} finally {
 			await this.electronApp.evaluate(({ BrowserWindow }) => {

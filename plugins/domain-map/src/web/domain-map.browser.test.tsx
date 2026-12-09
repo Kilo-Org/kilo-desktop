@@ -168,7 +168,7 @@ describe("the Domain Map", () => {
 		// acme.listener runs only in the window, so it listens to the clock through its mirror.
 		await expect.element(page.getByTestId("domain-map-selected-mirror")).toBeVisible();
 
-		await page.getByTestId("domain-map-deselect").click();
+		pick(page.getByTestId("domain-map-deselect"));
 		await expect.element(selected).not.toBeInTheDocument();
 	});
 
@@ -416,9 +416,11 @@ describe("the Domain Map", () => {
 		await openDomainMap([clock.plugin, listener]);
 
 		// Rotating redraws every frame, which starves a software-WebGL test browser: on and straight off.
-		await page.getByTestId("domain-map-rotate").click();
-		await page.getByTestId("domain-map-rotate").click();
-		await expect.element(page.getByTestId("domain-map-rotate")).not.toBeChecked();
+		const rotate = page.getByTestId("domain-map-rotate");
+		await rotate.click();
+		await expect.element(rotate).toBeChecked();
+		pick(rotate);
+		await expect.element(rotate).not.toBeChecked();
 
 		for (const id of ["unprovided", "state"]) {
 			const toggle = page.getByTestId(`domain-map-${id}`);
@@ -426,8 +428,10 @@ describe("the Domain Map", () => {
 			await toggle.click();
 			await expect.element(toggle).not.toHaveAttribute("aria-checked", before ?? "");
 		}
+		const reset = page.getByTestId("domain-map-reset");
+		await expect.element(reset).toBeEnabled();
 		clock.tick();
-		await page.getByTestId("domain-map-reset").click();
+		pick(reset);
 
 		await expect.element(page.getByTestId("domain-map-canvas")).toBeVisible();
 		await expect.element(counts()).toMatchTextContent(/domain objects/);

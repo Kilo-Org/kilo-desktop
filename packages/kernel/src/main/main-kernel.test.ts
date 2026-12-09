@@ -17,13 +17,19 @@ import {
 	KernelWindowClose,
 	KernelWindows,
 	type AppPhase,
+	type UserPluginsState,
 } from "../builtins";
 import { defineDomainObject } from "../domain-object";
 import type { DecisionAnswer } from "../extension-point";
 import type { PluginEntry, PluginRegistration } from "../plugin";
 import { testPlugin } from "../test-fixtures";
 import { createTestKernelPair } from "../testing";
-import { createMainKernel, DEFAULT_STOP_CAP_MS, type MainKernelHost } from "./main-kernel";
+import {
+	createMainKernel,
+	DEFAULT_STOP_CAP_MS,
+	type UserPluginsHost,
+	type MainKernelHost,
+} from "./main-kernel";
 
 function fakeHost(overrides: Partial<MainKernelHost> = {}): MainKernelHost {
 	return {
@@ -556,6 +562,33 @@ describe("main kernel — disabled plugins", () => {
 		expect(save).toHaveBeenLastCalledWith([]);
 	});
 
+	it("leaves user plugins to their own switch: it ignores and refuses turning them on or off here", async () => {
+		const register = vi.fn();
+		const { host, save } = pluginsHost(["acme.mine"]);
+		const kernel = boot(
+			[
+				{ ...testPlugin("acme.mine", { entry: { register } }), source: "user" },
+				testPlugin("acme.a"),
+			],
+			host,
+		);
+		await kernel.start();
+		const plugins = kernel.kernelSdk.domainObjects.get(KernelPlugins)!;
+
+		expect(register).toHaveBeenCalled();
+		expect(kernel.pluginState("acme.mine")).toBe("active");
+		expect(plugins.getState().disabled).toEqual([]);
+		for (const enabled of [false, true]) {
+			await expect(
+				plugins.methods.setEnabled({ pluginId: "acme.mine", enabled }),
+			).rejects.toMatchObject({ code: "BUSINESS", message: expect.stringMatching(/Settings/) });
+		}
+		await expect(
+			plugins.methods.setDisabled({ pluginIds: ["acme.a", "acme.mine"] }),
+		).rejects.toMatchObject({ code: "BUSINESS" });
+		expect(save).not.toHaveBeenCalled();
+	});
+
 	it("needs the plugins permission to turn plugins on or off", async () => {
 		const { host } = pluginsHost();
 		const kernel = boot([testPlugin("acme.a"), testPlugin("acme.nosy")], host);
@@ -584,6 +617,129 @@ describe("main kernel — disabled plugins", () => {
 				.get(KernelPlugins)!
 				.methods.setDisabled({ pluginIds: ["acme.ghost"] }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
+});
+
+describe("main kernel — user plugins", () => {
+	function userPluginsHost(): UserPluginsHost & { emit(next: UserPluginsState): void } {
+		let state: UserPluginsState = {
+			enabled: false,
+			directory: "/plugins",
+			plugins: [],
+			restartNeeded: false,
+		};
+		const listeners = new Set<() => void>();
+		return {
+			state: () => state,
+			onChange: (listener) => {
+				listeners.add(listener);
+				return () => listeners.delete(listener);
+			},
+			setEnabled: vi.fn(),
+			approve: vi.fn(async () => true),
+			revoke: vi.fn(),
+			refresh: vi.fn(async () => {}),
+			importArchive: vi.fn(async () => ({ imported: true, pluginId: "acme.zipped" })),
+			emit(next) {
+				state = next;
+				for (const listener of listeners) listener();
+			},
+		};
+	}
+
+	it("tells bundled plugins from user ones", async () => {
+		const kernel = boot([
+			testPlugin("acme.bundled"),
+			{ ...testPlugin("acme.mine"), source: "user" },
+		]);
+		await kernel.start();
+
+		expect(kernel.kernelSdk.domainObjects.get(KernelPlugins)!.getState().plugins).toMatchObject({
+			"acme.bundled": { source: "bundled" },
+			"acme.mine": { source: "user" },
+		});
+	});
+
+	it("reports no user plugins where the host can't load them", async () => {
+		const kernel = boot([]);
+		await kernel.start();
+		const plugins = kernel.kernelSdk.domainObjects.get(KernelPlugins)!;
+
+		expect(plugins.getState().userPlugins).toBeNull();
+		await expect(plugins.methods.setUserPluginsEnabled({ enabled: true })).rejects.toMatchObject({
+			code: "UNAVAILABLE",
+		});
+	});
+
+	it("relays user plugin changes to the host and follows its state", async () => {
+		const userPlugins = userPluginsHost();
+		const kernel = boot([], fakeHost({ userPlugins }));
+		await kernel.start();
+		const plugins = kernel.kernelSdk.domainObjects.get(KernelPlugins)!;
+
+		await plugins.methods.setUserPluginsEnabled({ enabled: true });
+		await expect(
+			plugins.methods.approveUserPlugin({ pluginId: "acme.mine", hash: "abc" }),
+		).resolves.toEqual({ approved: true });
+		await plugins.methods.revokeUserPlugin({ pluginId: "acme.mine" });
+		await plugins.methods.refreshUserPlugins(undefined);
+		await expect(plugins.methods.importUserPlugin(undefined)).resolves.toEqual({
+			imported: true,
+			pluginId: "acme.zipped",
+		});
+		userPlugins.emit({
+			enabled: true,
+			directory: "/plugins",
+			plugins: [],
+			restartNeeded: true,
+		});
+
+		expect(userPlugins.setEnabled).toHaveBeenCalledWith(true);
+		expect(userPlugins.approve).toHaveBeenCalledWith("acme.mine", "abc");
+		expect(userPlugins.revoke).toHaveBeenCalledWith("acme.mine");
+		expect(userPlugins.refresh).toHaveBeenCalled();
+		expect(plugins.getState().userPlugins).toMatchObject({ enabled: true, restartNeeded: true });
+	});
+
+	it("needs the plugins permission to change user plugins", async () => {
+		const userPlugins = userPluginsHost();
+		const kernel = boot([testPlugin("acme.nosy")], fakeHost({ userPlugins }));
+		await kernel.start();
+
+		await expect(
+			kernel
+				.sdkFor("acme.nosy")
+				.domainObjects.get(KernelPlugins)!
+				.methods.approveUserPlugin({ pluginId: "acme.evil", hash: "abc" }),
+		).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+		expect(userPlugins.approve).not.toHaveBeenCalled();
+	});
+
+	it("delivers ready flags to userPlugins via kernel/plugins only after start, and never in safe mode", async () => {
+		const onFlags = vi.fn();
+		const userPlugins = { ...userPluginsHost(), onFlags };
+		const kernel = boot([], fakeHost({ userPlugins }));
+
+		expect(onFlags).not.toHaveBeenCalled();
+		await kernel.start();
+		expect(onFlags).toHaveBeenCalledWith({ ready: true, flags: {} });
+		expect(
+			kernel.kernelSdk.domainObjects.get(KernelDomainObjects)!.getState().subscriptions,
+		).toContainEqual(
+			expect.objectContaining({
+				domainId: "kernel/flags",
+				subscriber: { kind: "domain-object", id: "kernel/plugins", pluginId: "kernel" },
+				state: true,
+			}),
+		);
+
+		const safeOnFlags = vi.fn();
+		const safeKernel = boot(
+			[],
+			fakeHost({ safeMode: true, userPlugins: { ...userPluginsHost(), onFlags: safeOnFlags } }),
+		);
+		await safeKernel.start();
+		expect(safeOnFlags).not.toHaveBeenCalled();
 	});
 });
 

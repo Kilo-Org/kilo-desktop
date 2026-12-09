@@ -52,6 +52,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 	{ id: "notifications", title: "Notifications" },
 	{ id: "cleanup", title: "Cleanup", contentTestId: "cleanup-settings" },
 	{ id: "privacy", title: "Privacy" },
+	// kilo.shell's `user-plugins` flag; `package:e2e` forces it on.
+	{ id: "user-plugins", title: "Plugins" },
 	{ id: "ai-providers", title: "AI Providers" },
 	{ id: "kilo-marketplace", title: "Agent Behavior" },
 	{

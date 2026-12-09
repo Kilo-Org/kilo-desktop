@@ -9,7 +9,12 @@ import { test } from "../../fixtures/notebook.js";
  * before a test could observe them.
  */
 test.describe("Notebook UI @packaged", () => {
-	test.afterEach(async ({ notebookPage }) => notebookPage.cleanup());
+	test.afterEach(async ({ notebookPage }, testInfo) => {
+		// The diagnostics fixture attaches the failure screenshot and page HTML
+		// after this hook; keep the session a failed test opened so they show it.
+		if (testInfo.status !== testInfo.expectedStatus) return;
+		await notebookPage.cleanup();
+	});
 
 	test("Verify the launcher card opens a notebook by pointer and keyboard", async ({
 		appShellPage,

@@ -56,6 +56,7 @@ export class NotebookPage {
 	private readonly launcherEntry = () => getLocatorByTestId(`launcher-pane-${NOTEBOOK_KIND}`);
 	private readonly launcherShortcut = () =>
 		this.launcherEntry().getByTestId("launcher-pane-shortcut");
+	private readonly launcherHeadline = () => getLocatorByTestId("launcher-headline");
 	private readonly workbench = () =>
 		getLocatorByTestId(notebookLocators.sessionWorkbench, { onlyVisible: true });
 	private readonly pane = (paneId: string) => getLocatorByTestId(`chat-pane-${paneId}`);
@@ -94,11 +95,20 @@ export class NotebookPage {
 		await expectElementToHaveAttribute(entry, "title", notebookData.launcherDescription, {
 			message: "The Notebook tile should describe what the pane does",
 		});
+		const shortcutOpacity = (): Promise<number> =>
+			this.launcherShortcut().evaluate((element) => Number(getComputedStyle(element).opacity));
+		await hover(this.launcherHeadline());
+		await expect
+			.poll(shortcutOpacity, {
+				message: "The Notebook tile's shortcut should stay hidden until the tile is hovered",
+			})
+			.toBeLessThan(0.1);
 		await hover(entry);
-		await expectElementToBeVisible(
-			this.launcherShortcut(),
-			"Hovering the Notebook tile should reveal its open shortcut",
-		);
+		await expect
+			.poll(shortcutOpacity, {
+				message: "Hovering the Notebook tile should reveal its open shortcut",
+			})
+			.toBeGreaterThan(0.9);
 	}
 
 	/** Starts a session with a notebook from the launcher tile; returns the pane id. */
@@ -340,6 +350,9 @@ export class NotebookPage {
 	async verifyTwoNotebooksPreserved(first: string, second: string): Promise<void> {
 		await expectElementToBeVisible(this.tab(first), "The first notebook tab should stay open");
 		await expectElementToBeVisible(this.tab(second), "The second notebook tab should stay open");
+		// Cold runtimes mount the frame only after their status and environment settle.
+		await this.verifyFrameVisible(first);
+		await this.verifyFrameVisible(second);
 		const sourceOf = async (paneId: string, name: string): Promise<string> => {
 			const src = await getAttribute(this.frame(paneId), "src");
 			expect(src, `${name} should have a frame source`).not.toBeNull();
@@ -390,10 +403,7 @@ export class NotebookPage {
 			);
 		}
 		await click(this.tab(paneIds[0]!));
-		await expectElementToBeVisible(
-			this.frame(paneIds[0]!),
-			"Reopening a session should restore its notebook",
-		);
+		await this.verifyFrameVisible(paneIds[0]!);
 	}
 
 	/** At the minimum window size and zoomed in, the tab and notebook stay visible. */

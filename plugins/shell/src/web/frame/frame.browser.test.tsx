@@ -136,12 +136,19 @@ describe("shell frame", () => {
 				page.getByText("Session list").element().closest<HTMLElement>("[data-slot='sidebar']"),
 			)
 			.toHaveAttribute("data-state", "collapsed");
+		const motionEl = () => document.querySelector<HTMLElement>("[data-slot='sidebar-motion']")!;
+		const containerEl = () =>
+			document.querySelector<HTMLElement>("[data-slot='sidebar-container']")!;
+		await expect.poll(() => Number(getComputedStyle(motionEl()).opacity)).toBe(0);
+		await expect.poll(() => getComputedStyle(containerEl()).clipPath).toContain("inset(");
 
 		await renderer.commands.execute("kilo.shell/toggle-sidebar");
 
 		await expect
 			.element(page.getByTestId("sidebar-nav-toggle"))
 			.toHaveAttribute("aria-pressed", "true");
+		await expect.poll(() => Number(getComputedStyle(motionEl()).opacity)).toBe(1);
+		await expect.poll(() => getComputedStyle(containerEl()).clipPath).toBe("none");
 	});
 });
 

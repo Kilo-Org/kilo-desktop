@@ -1,3 +1,5 @@
+import { createServer } from "node:net";
+
 import type { ElectronApplication } from "@playwright/test";
 import { expect } from "@playwright/test";
 
@@ -234,7 +236,7 @@ export class NotebookPage {
 	}
 
 	/** The runtime error card explains the failure and re-checks when asked to try again. */
-	async verifyRuntimeUnavailable(): Promise<void> {
+	async verifyRuntimeUnavailable(socketPath: string): Promise<void> {
 		await this.openLauncher();
 		await this.launchNotebook();
 		await expectElementToBeVisible(
@@ -249,11 +251,28 @@ export class NotebookPage {
 		await expectElementToHaveCount(this.workbench().getByTestId(notebookLocators.frame), 0, {
 			message: "An unavailable runtime should not frame the notebook",
 		});
-		await click(this.runtimeRetry());
-		await expectElementToBeVisible(
-			this.runtimeError(),
-			"Try again should re-check the runtime and keep the error while it stays unavailable",
-		);
+		let connections = 0;
+		const server = createServer((socket) => {
+			connections++;
+			server.close();
+			socket.destroy();
+		});
+		await new Promise<void>((resolve, reject) => {
+			server.once("error", reject);
+			server.listen(socketPath, resolve);
+		});
+		try {
+			await click(this.runtimeRetry());
+			await expect
+				.poll(() => connections, { message: "Try again should probe the runtime endpoint" })
+				.toBeGreaterThan(0);
+		} finally {
+			if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
+		}
+		await expectElementToBeVisible(this.runtimeError(), {
+			message: "Try again should keep the error while the runtime stays unavailable",
+			timeout: 45_000,
+		});
 	}
 
 	/** The embedded notebook is mounted. */
@@ -412,12 +431,13 @@ export class NotebookPage {
 			const window = BrowserWindow.getAllWindows()[0];
 			if (!window) throw new Error("No app window to resize");
 			const [width = 0, height = 0] = window.getSize();
-			return { width, height };
+			const [minWidth = 0, minHeight = 0] = window.getMinimumSize();
+			return { width, height, minWidth, minHeight };
 		});
 		try {
-			await this.electronApp.evaluate(({ BrowserWindow }) => {
-				BrowserWindow.getAllWindows()[0]?.setSize(900, 600);
-			});
+			await this.electronApp.evaluate(({ BrowserWindow }, size) => {
+				BrowserWindow.getAllWindows()[0]?.setSize(size.minWidth, size.minHeight);
+			}, original);
 			await expectElementToBeVisible(this.tab(paneId), "The notebook tab should stay visible");
 			await expectElementToBeVisible(this.frame(paneId), "The notebook should stay visible");
 			await this.electronApp.evaluate(({ BrowserWindow }) => {
@@ -426,6 +446,10 @@ export class NotebookPage {
 			await expectElementToBeVisible(
 				this.tab(paneId),
 				"The notebook tab should stay visible when zoomed in",
+			);
+			await expectElementToBeVisible(
+				this.frame(paneId),
+				"The notebook should stay visible when zoomed in",
 			);
 		} finally {
 			await this.electronApp.evaluate(({ BrowserWindow }) => {

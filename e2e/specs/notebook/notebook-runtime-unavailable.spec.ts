@@ -11,8 +11,9 @@ test.describe("Notebook runtime unavailable @packaged", () => {
 	test("Verify an unavailable runtime explains itself and retries in place", async ({
 		appShellPage,
 		notebookPage,
+		runtimeSocketPath,
 	}) => {
 		await appShellPage.verifyShellIsLoaded();
-		await notebookPage.verifyRuntimeUnavailable();
+		await notebookPage.verifyRuntimeUnavailable(runtimeSocketPath);
 	});
 });

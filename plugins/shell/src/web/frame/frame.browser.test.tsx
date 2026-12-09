@@ -856,6 +856,53 @@ describe("notifications", () => {
 		await expect.poll(() => ran).toEqual([{ id: 1 }]);
 	});
 
+	it("draws toasts above an open modal while the app behind it is blurred", async () => {
+		await renderShell([product()]);
+		await expect.element(page.getByText("Home body")).toBeVisible();
+		// As in the app: the frame renders into #root, which blurs (a stacking context) behind a modal.
+		const appRoot = page.getByTestId("app-sidebar").element().closest("body > *")!;
+		appRoot.id = "root";
+		const blur = document.createElement("style");
+		blur.textContent = "#root[data-modal-behind] { filter: blur(6px); }";
+		document.head.append(blur);
+		try {
+			await page.getByTestId("nav-settings").click();
+			await expect.element(page.getByTestId("settings-page")).toBeVisible();
+			await expect.poll(() => appRoot.hasAttribute("data-modal-behind")).toBe(true);
+
+			toast("Install link is invalid");
+
+			const message = page.getByText("Install link is invalid");
+			await expect.element(message).toBeVisible();
+			const toastElement = message.element().closest<HTMLElement>("[data-sonner-toast]")!;
+			expect(toastElement.closest("[data-modal-behind]")).toBeNull();
+			const box = toastElement.getBoundingClientRect();
+			const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+			expect(toastElement.contains(hit)).toBe(true);
+		} finally {
+			blur.remove();
+			appRoot.removeAttribute("id");
+		}
+	});
+
+	it("keeps toasts clear of the status bar while it shows", async () => {
+		const toastBottom = async (text: string) => {
+			await expect.element(page.getByText(text)).toBeVisible();
+			const list = page.getByText(text).element().closest<HTMLElement>("[data-sonner-toaster]")!;
+			return getComputedStyle(list).bottom;
+		};
+
+		await renderShell();
+		toast("Without status bar");
+		expect(await toastBottom("Without status bar")).toBe("24px");
+		toast.dismiss();
+
+		await renderShell([product()]);
+		await expect.element(page.getByText("Server ready")).toBeVisible();
+		toast("With status bar");
+		expect(await toastBottom("With status bar")).toBe("72px");
+	});
+
 	it("lists notices in the sidebar until they are dismissed or acted on", async () => {
 		const { main } = await renderShell([product()]);
 		const notifications = main.kernelSdk.domainObjects.get(Notifications)!;

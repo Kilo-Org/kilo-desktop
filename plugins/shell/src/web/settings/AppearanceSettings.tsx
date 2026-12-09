@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { MonitorIcon, MoonIcon, RotateCcwIcon, SunIcon, type LucideIcon } from "lucide-react";
 
@@ -215,6 +216,7 @@ function TextSizeRow({
 	description: string;
 }) {
 	const { textSizes, setTextSize } = useAppearance();
+	const labelId = useId();
 	const value = textSizes[target];
 	const isDefault = value === DEFAULT_TEXT_SIZES[target];
 	return (
@@ -224,6 +226,9 @@ function TextSizeRow({
 				<SummaryCard.Description>{description}</SummaryCard.Description>
 			</SummaryCard.Content>
 			<SummaryCard.Actions className="gap-2.5">
+				<span id={labelId} className="sr-only">
+					{accessibleTitle}
+				</span>
 				<Button
 					type="button"
 					variant="secondary"
@@ -240,10 +245,10 @@ function TextSizeRow({
 				>
 					A
 				</span>
-				{/* The stock Slider is w-full, which collapses in a shrink-0 slot. */}
+				{/* The stock Slider is w-full, which collapses in a shrink-0 slot. Base UI forwards aria-labelledby (not aria-label) to the range input. */}
 				<div className="w-32">
 					<Slider
-						aria-label={accessibleTitle}
+						aria-labelledby={labelId}
 						value={value}
 						min={TEXT_SIZE_RANGE.min}
 						max={TEXT_SIZE_RANGE.max}

@@ -382,8 +382,9 @@ export function ModelSettingsPanel({
 									Coding tools and instructions
 								</FieldLabel>
 								<FieldDescription>
-									Off by default for faster local inference. Turn on to give this model the coding
-									instructions and tools available in chat.
+									Off by default for faster local inference. Workspace instructions (AGENTS.md) are
+									always included. Turn on to also give this model Kilo&apos;s coding instructions
+									and the tools available in chat.
 								</FieldDescription>
 							</FieldContent>
 							<Switch

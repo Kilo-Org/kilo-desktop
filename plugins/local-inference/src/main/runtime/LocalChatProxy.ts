@@ -5,6 +5,7 @@ import {
 	type LocalModelSettings,
 } from "../../shared/settings/model-settings";
 import { LOOPBACK_HOST } from "../../shared/settings/server-settings";
+import { extractInstructionBlocks, localSystemContent } from "./instruction-blocks";
 
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 const LOCAL_SYSTEM_PROMPT =
@@ -73,8 +74,11 @@ export interface LocalChatProxyConnection {
  * Listens on loopback by default; LAN serving rebinds this proxy only and
  * leaves the router on 127.0.0.1. Kilo's coding context is too large for
  * interactive local-model latency, so requests default to a compact system
- * prompt with tools stripped. Models can opt into the full Kilo prompt and
- * tools. Non-chat OpenAI-compatible routes pass through unchanged. Chat
+ * prompt with tools stripped; the workspace's instruction files (AGENTS.md,
+ * Kilo's `Instructions from:` blocks) are always kept after it, capped at
+ * 48 KB, because they are the person's own rules for the project. Models can
+ * opt into the full Kilo prompt and tools. Non-chat OpenAI-compatible routes
+ * pass through unchanged. Chat
  * completions load the requested GGUF first so curl and other clients work
  * while models are still cold (`--no-models-autoload`).
  */
@@ -343,7 +347,13 @@ function compactChatBody(
 		: {
 				...record,
 				messages: [
-					{ role: "system", content: LOCAL_SYSTEM_PROMPT },
+					{
+						role: "system",
+						content: localSystemContent(
+							LOCAL_SYSTEM_PROMPT,
+							extractInstructionBlocks(record.messages),
+						),
+					},
 					...(Array.isArray(record.messages)
 						? record.messages.filter(
 								(message) =>

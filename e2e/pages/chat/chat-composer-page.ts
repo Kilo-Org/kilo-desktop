@@ -287,6 +287,19 @@ export class ChatComposerPage {
 	}
 
 	/**
+	 * The footer under the open chat's composer names the instruction files
+	 * the packaged Kilo CLI reports for its folder (or that there are none).
+	 */
+	async verifyInstructionsInFooter(): Promise<void> {
+		await expectElementToBeVisible(
+			this.agentPane()
+				.getByTestId("kilo-composer-footer")
+				.getByTestId("kilo-instructions-selector-trigger"),
+			"The composer footer should show which instructions the chat follows",
+		);
+	}
+
+	/**
 	 * The work session took its chat's title: its session list row and the
 	 * open session's header name it. Requires the session to be open.
 	 */

@@ -14,6 +14,8 @@ export interface ActiveModelSource {
 	readonly hasModels: boolean;
 	/** True until the source's models are known. */
 	readonly pending: boolean;
+	/** Its models sent without Kilo's coding instructions and tools (`ModelSourceState`). */
+	readonly withoutCodingContext?: readonly string[] | undefined;
 	readonly start?: (() => Promise<void>) | undefined;
 }
 

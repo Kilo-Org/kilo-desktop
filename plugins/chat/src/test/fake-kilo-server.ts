@@ -145,8 +145,19 @@ export class FakeKiloServer {
 		default: { acme: "fast-1" },
 		connected: ["acme"],
 	};
+	/** What `/agent` lists for a directory that has its own agents (`.kilo/agent`, a project `kilo.json`). */
+	agentsByDirectory: Record<string, Record<string, unknown>[]> = {};
 	/** Kilo's config: the model new chats use. */
 	config: Record<string, unknown> = { model: "acme/fast-1" };
+	/** Project config merged over `config` for a directory, as a project `kilo.json` is. */
+	configByDirectory: Record<string, Record<string, unknown>> = {};
+	/**
+	 * The project instruction files `/config/rules` reports, by directory. A
+	 * directory not listed reports an `AGENTS.md` that does not exist yet.
+	 */
+	rules: Record<string, { name: string; path: string; content: string }[]> = {};
+	/** Whether `/config/rules` is missing, as on Kilo builds older than it. */
+	rulesUnavailable = false;
 	/** What `/command` lists: Kilo's slash commands. */
 	commands: Record<string, unknown>[] = [
 		{
@@ -352,9 +363,16 @@ export class FakeKiloServer {
 			if (content === undefined) return json({ message: "No such file" }, 404);
 			return json(typeof content === "string" ? { type: "text", content } : content);
 		}
-		if (url.pathname === "/agent") return json(this.agents);
+		if (url.pathname === "/agent") {
+			const own = recorded.directory ? this.agentsByDirectory[recorded.directory] : undefined;
+			return json(own ?? this.agents);
+		}
 		if (url.pathname === "/provider") return json(this.providers);
-		if (url.pathname === "/config") return json(this.config);
+		if (url.pathname === "/config") {
+			const project = recorded.directory ? this.configByDirectory[recorded.directory] : undefined;
+			return json({ ...this.config, ...project });
+		}
+		if (url.pathname === "/config/rules") return this.#rules(request.method, recorded);
 		if (url.pathname === "/command") {
 			await this.commandsGate;
 			return json(this.commands);
@@ -529,6 +547,29 @@ export class FakeKiloServer {
 					})),
 				};
 			}),
+		});
+	}
+
+	/**
+	 * `/config/rules` as Kilo serves it: the directory's project instruction
+	 * files (GET), or its `AGENTS.md` written with the given content (PUT).
+	 */
+	#rules(method: string, recorded: RecordedRequest): Response {
+		if (this.rulesUnavailable) return json({ message: "Not found" }, 404);
+		const directory = recorded.directory ?? "/";
+		const target = `${directory.replace(/\/$/, "")}/AGENTS.md`;
+		if (method === "PUT") {
+			const { content } = recorded.body as { content: string };
+			const others = (this.rules[directory] ?? []).filter((file) => file.path !== target);
+			this.rules[directory] = [{ name: "AGENTS.md", path: target, content }, ...others];
+		}
+		const files = this.rules[directory];
+		return json({
+			scope: "project",
+			target,
+			files: files?.length
+				? files.map((file) => ({ ...file, exists: true, editable: file.path === target }))
+				: [{ name: "AGENTS.md", path: target, exists: false, editable: true, content: "" }],
 		});
 	}
 

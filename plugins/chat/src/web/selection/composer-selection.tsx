@@ -1,5 +1,5 @@
 import { useAuiState } from "@assistant-ui/react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import {
@@ -9,6 +9,7 @@ import {
 	type GatewayModelDetails,
 	type ModelsState,
 } from "@kilo-desktop/plugin-core/contracts";
+import { ComposerContextContext } from "../composer/composer-actions";
 import { useChatConnection, useChatSelections } from "../runtime/chat-connection";
 import type { PromptModelRef } from "../runtime/prompt-options";
 import { findCatalogAgent, type KiloAgentCatalog } from "./agent-catalog";
@@ -99,6 +100,19 @@ function useModelCatalog() {
 }
 
 /**
+ * Where Kilo resolves the composer's agents: the chat's folder, else the
+ * workspace's primary folder; null (the app's own folder) without either.
+ */
+function useAgentDirectory(): string | null {
+	const context = useContext(ComposerContextContext);
+	if (!context) return null;
+	const folders = context.workspaceFolders;
+	return (
+		context.directory ?? (folders.find((folder) => folder.isPrimary) ?? folders[0])?.path ?? null
+	);
+}
+
+/**
  * The agent pane's agent and model selection, for its pickers and its
  * prompts. A draft starts from the remembered choices (what is picked there
  * is remembered for new chats); a chat follows what Kilo recorded for it
@@ -121,7 +135,7 @@ export function ComposerSelectionProvider({
 }) {
 	const { connection } = useChatConnection();
 	const chatId = useAuiState((state) => state.threadListItem.remoteId);
-	const agentCatalog = useKiloAgentCatalog(connection);
+	const agentCatalog = useKiloAgentCatalog(connection, useAgentDirectory());
 	const modelCatalog = useModelCatalog();
 	const { catalog, handle: modelsHandle } = modelCatalog;
 	const preferences = modelCatalog.preferences

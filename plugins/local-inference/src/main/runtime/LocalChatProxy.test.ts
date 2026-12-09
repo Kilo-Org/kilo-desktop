@@ -88,6 +88,52 @@ describe("LocalChatProxy", () => {
 		});
 	});
 
+	it("keeps the workspace's instruction blocks while dropping Kilo context and tools", async () => {
+		let forwarded: { messages: { role: string; content: string }[]; tools?: unknown } | undefined;
+		const upstreamPort = await allocateLoopbackPort();
+		const upstream = createServer(async (request, response) => {
+			const chunks: Buffer[] = [];
+			for await (const chunk of request) chunks.push(Buffer.from(chunk));
+			forwarded = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+			response.setHeader("Content-Type", "application/json");
+			response.end(JSON.stringify({ choices: [] }));
+		});
+		servers.push(upstream);
+		await new Promise<void>((resolve) => upstream.listen(upstreamPort, "127.0.0.1", resolve));
+		const proxy = new LocalChatProxy({
+			apiKey: "secret",
+			allocatePort: allocateLoopbackPort,
+			fetch,
+			logger: { info() {}, warn() {}, error() {} },
+		});
+		servers.push(proxy);
+		const connection = await proxy.ensureRunning(`http://127.0.0.1:${String(upstreamPort)}`);
+
+		await fetch(`${connection.baseUrl}/v1/chat/completions`, {
+			method: "POST",
+			headers: { Authorization: "Bearer secret", "Content-Type": "application/json" },
+			body: JSON.stringify({
+				model: "local-model",
+				messages: [
+					{ role: "system", content: "Very large Kilo prompt" },
+					{ role: "system", content: "Instructions from: /app/AGENTS.md\nUse tabs." },
+					{ role: "user", content: "hi" },
+				],
+				tools: [{ type: "function", function: { name: "read" } }],
+			}),
+		});
+
+		expect(forwarded?.tools).toBeUndefined();
+		expect(forwarded?.messages).toEqual([
+			{
+				role: "system",
+				content:
+					"You are a helpful assistant running locally. Answer the user's request directly and concisely.\n\nInstructions from: /app/AGENTS.md\nUse tabs.",
+			},
+			{ role: "user", content: "hi" },
+		]);
+	});
+
 	it("rejects requests without the managed API key", async () => {
 		const proxy = new LocalChatProxy({
 			apiKey: "secret",

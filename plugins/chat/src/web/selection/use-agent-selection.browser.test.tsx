@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { OPTIMISTIC_AGENT_CATALOG } from "./agent-catalog";
+import { OPTIMISTIC_AGENT_CATALOG, type KiloAgentCatalog } from "./agent-catalog";
 import { ChatSelections } from "./chat-selections";
 import { useAgentSelection } from "./use-agent-selection";
 
@@ -111,6 +111,57 @@ describe("useAgentSelection", () => {
 		expect(result.current.agent).toBe("debug");
 
 		rerender({ resolved: true });
+		expect(result.current.agent).toBe("plan");
+	});
+
+	it("starts an untouched draft on the workspace's default agent", () => {
+		type Props = { catalog: KiloAgentCatalog | undefined };
+		const { result, rerender } = renderHook(({ catalog }: Props) => useAgentSelection(catalog), {
+			initialProps: { catalog: undefined } as Props,
+		});
+		expect(result.current.agent).toBe("code");
+
+		rerender({ catalog: { ...OPTIMISTIC_AGENT_CATALOG, defaultAgent: "plan" } });
+		expect(result.current.agent).toBe("plan");
+		expect(result.current.getAgent()).toBe("plan");
+
+		act(() => result.current.resetDraftAgent());
+		expect(result.current.agent).toBe("plan");
+		act(() => result.current.resetAgent());
+		expect(result.current.agent).toBe("plan");
+	});
+
+	it("keeps the person's pick over the workspace's default agent", () => {
+		type Props = { catalog: KiloAgentCatalog | undefined };
+		const { result, rerender } = renderHook(({ catalog }: Props) => useAgentSelection(catalog), {
+			initialProps: { catalog: undefined } as Props,
+		});
+
+		act(() => result.current.setAgent("debug"));
+		rerender({ catalog: { ...OPTIMISTIC_AGENT_CATALOG, defaultAgent: "plan" } });
+
+		expect(result.current.agent).toBe("debug");
+	});
+
+	it("keeps the agent Kilo saved for a chat over the workspace's default", () => {
+		const catalog = { ...OPTIMISTIC_AGENT_CATALOG, defaultAgent: "plan" };
+		const { result } = renderHook(() => useAgentSelection(catalog, "chat-a"));
+
+		act(() => result.current.hydrateThreadAgent("chat-a", "ask"));
+
+		expect(result.current.agent).toBe("ask");
+	});
+
+	it("promotes an untouched draft with the workspace's default agent", () => {
+		const catalog = { ...OPTIMISTIC_AGENT_CATALOG, defaultAgent: "plan" };
+		const { result, rerender } = renderHook(
+			({ threadId }: { threadId: string | undefined }) => useAgentSelection(catalog, threadId),
+			{ initialProps: { threadId: undefined as string | undefined } },
+		);
+
+		act(() => result.current.promoteDraftAgent("thread-new"));
+		rerender({ threadId: "thread-new" });
+
 		expect(result.current.agent).toBe("plan");
 	});
 

@@ -45,7 +45,12 @@ import type { CreatedChat } from "./runtime/chat-backend";
 import { ChatConnectionProvider } from "./runtime/chat-connection";
 import type { ChatServices } from "./runtime/chat-services";
 import type { PromptPart } from "./runtime/prompt-options";
-import { chatSystemPrompt, sessionFolders, type PromptFolder } from "./runtime/system-prompt";
+import {
+	chatSystemPrompt,
+	folderInstructionsOver,
+	sessionFolders,
+	type PromptFolder,
+} from "./runtime/system-prompt";
 import { useChatRuntime } from "./runtime/use-chat-runtime";
 import { ComposerSelectionProvider, type PromptSelection } from "./selection/composer-selection";
 import { prepareForPrompt, useModelSourcesRef } from "./selection/model-source";
@@ -183,15 +188,18 @@ function AgentPane({
 	const getSystem = async (id: string) => {
 		const current = latest.current;
 		const folders = chats?.getState().chats[id]?.workspaceFolders ?? current.folders;
-		const config = await chats?.methods
-			.chatConfig({
-				chatId: id,
-				workSessionId: current.workSessionId,
-				workspaceId: current.workspaceId,
-				directory: current.directory,
-			})
-			.catch(() => undefined);
-		return chatSystemPrompt(folders, config?.instructions ?? []);
+		const [config, folderInstructions] = await Promise.all([
+			chats?.methods
+				.chatConfig({
+					chatId: id,
+					workSessionId: current.workSessionId,
+					workspaceId: current.workspaceId,
+					directory: current.directory,
+				})
+				.catch(() => undefined),
+			folderInstructionsOver(() => services.chat.connection(), folders),
+		]);
+		return chatSystemPrompt(folders, config?.instructions ?? [], folderInstructions);
 	};
 
 	const track = useTracker();

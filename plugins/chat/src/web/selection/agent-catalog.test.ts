@@ -169,6 +169,35 @@ describe("agent-catalog", () => {
 		expect(findCatalogAgent(catalog, "code")?.displayName).toBe("Code");
 	});
 
+	describe("default agent", () => {
+		const agents = [
+			agent({ name: "code", mode: "primary" }),
+			agent({ name: "plan", mode: "primary" }),
+			agent({ name: "reviewer", mode: "all" }),
+			agent({ name: "explore", mode: "subagent" }),
+			agent({ name: "secret", mode: "primary", hidden: true }),
+		];
+
+		it("defaults to code when the workspace names none", () => {
+			expect(buildAgentCatalog(agents).defaultAgent).toBe("code");
+		});
+
+		it("takes a configured default that names a selectable agent", () => {
+			expect(buildAgentCatalog(agents, "plan").defaultAgent).toBe("plan");
+			expect(buildAgentCatalog(agents, "reviewer").defaultAgent).toBe("reviewer");
+		});
+
+		it("ignores a configured default the switcher doesn't list", () => {
+			expect(buildAgentCatalog(agents, "missing").defaultAgent).toBe("code");
+			expect(buildAgentCatalog(agents, "explore").defaultAgent).toBe("code");
+			expect(buildAgentCatalog(agents, "secret").defaultAgent).toBe("code");
+		});
+
+		it("aliases a legacy build default to code", () => {
+			expect(buildAgentCatalog(agents, "build").defaultAgent).toBe("code");
+		});
+	});
+
 	describe("isCssColor", () => {
 		it.each([
 			["#fff", true],

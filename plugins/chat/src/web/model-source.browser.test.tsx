@@ -157,3 +157,37 @@ describe("the model-source point", () => {
 			.toBeVisible();
 	});
 });
+
+describe("the instructions popover with a local model", () => {
+	const notice = () => page.getByTestId("kilo-instructions-local-notice");
+
+	async function pickQwen(withoutCodingContext: readonly string[]) {
+		await renderAgentPane({
+			models: modelsWithLocalModel,
+			plugins: [
+				localSource({
+					State: ({ children }) => children(state({ modelIds: ["qwen"], withoutCodingContext })),
+				}),
+			],
+		});
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByRole("option", { name: /Qwen/ }).click();
+		await page.getByTestId("kilo-instructions-selector-trigger").click();
+		await expect.element(page.getByTestId("kilo-instructions-popover")).toBeVisible();
+	}
+
+	it("warns that the model gets only the workspace's instructions", async () => {
+		await pickQwen(["qwen"]);
+
+		await expect
+			.element(notice().getByText("without Kilo's coding instructions and tools", { exact: false }))
+			.toBeVisible();
+		await expect.element(page.getByTestId("kilo-instructions-local-settings")).toBeVisible();
+	});
+
+	it("says nothing when the model gets Kilo's coding context", async () => {
+		await pickQwen([]);
+
+		await expect.element(notice()).not.toBeInTheDocument();
+	});
+});

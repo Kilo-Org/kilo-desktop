@@ -9,7 +9,7 @@ import { IMPLEMENTING_AGENT } from "../plan/use-approve-plan";
 import { useTranscriptAui } from "../thread/transcript-scope";
 import { ChatConnectionProvider } from "./chat-connection";
 import type { ChatServices } from "./chat-services";
-import { chatSystemPrompt } from "./system-prompt";
+import { chatSystemPrompt, folderInstructionsOver } from "./system-prompt";
 import { useChatRuntime } from "./use-chat-runtime";
 
 export interface ChatMirrorServices {
@@ -70,15 +70,19 @@ function MirrorRuntime({
 	const directoryOf = (id: string) => chats?.getState().chats[id]?.directory ?? null;
 	const getSystem = async (id: string) => {
 		const chat = chats?.getState().chats[id];
-		const config = await chats?.methods
-			.chatConfig({
-				chatId: id,
-				workSessionId,
-				workspaceId: chat?.workspaceId ?? null,
-				directory: chat?.directory ?? null,
-			})
-			.catch(() => undefined);
-		return chatSystemPrompt(chat?.workspaceFolders ?? [], config?.instructions ?? []);
+		const folders = chat?.workspaceFolders ?? [];
+		const [config, folderInstructions] = await Promise.all([
+			chats?.methods
+				.chatConfig({
+					chatId: id,
+					workSessionId,
+					workspaceId: chat?.workspaceId ?? null,
+					directory: chat?.directory ?? null,
+				})
+				.catch(() => undefined),
+			folderInstructionsOver(() => services.connection(), folders),
+		]);
+		return chatSystemPrompt(folders, config?.instructions ?? [], folderInstructions);
 	};
 	const runtime = useChatRuntime({
 		services,

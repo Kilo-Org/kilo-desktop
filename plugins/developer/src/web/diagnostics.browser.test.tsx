@@ -489,6 +489,25 @@ describe("diagnostics settings — turning plugins on and off", () => {
 		await expect.element(restart()).toBeDisabled();
 	});
 
+	it("leaves user plugins to Settings → Plugins: their switch is locked and Disable all skips them", async () => {
+		const { saveDisabled, options } = pluginsHost();
+		await openDiagnostics(
+			[agentServer(), { ...contributor("acme.mine", {}), source: "user" }],
+			options,
+		);
+		const toggle = page.getByRole("switch", { name: "Enable acme.mine" });
+		await expect.element(toggle).toBeChecked();
+		await expect.element(toggle).toBeDisabled();
+		await expect
+			.element(toggle)
+			.toHaveAttribute("title", "Turn user plugins on or off in Settings → Plugins");
+
+		await page.getByTestId("diagnostics-disable-all").click();
+
+		await expect.poll(() => saveDisabled).toHaveBeenLastCalledWith(["acme.server", "kilo.core"]);
+		await expect.element(toggle).toBeChecked();
+	});
+
 	it("shows which turned-off plugins another plugin uses", async () => {
 		const user = contributor("acme.user", {}, () => {}, {
 			requires: { "acme.server/tool-panel": "optional" },

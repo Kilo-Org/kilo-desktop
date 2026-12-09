@@ -39,6 +39,8 @@ export interface GuestPlugin {
 	readonly definitions?: PluginDefinitions;
 	readonly main?: PluginEntry;
 	readonly web?: PluginEntry;
+	/** Registers it as a user plugin, as the desktop host does for the user's own plugins. */
+	readonly source?: PluginRegistration["source"];
 }
 
 export interface ShellHostOptions {
@@ -145,6 +147,7 @@ export async function renderShell(
 		manifest: guest.manifest,
 		...(guest.definitions ? { definitions: guest.definitions } : {}),
 		...(entry ? { entry } : {}),
+		...(guest.source ? { source: guest.source } : {}),
 	});
 	const {
 		main,

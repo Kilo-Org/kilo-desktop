@@ -70,7 +70,7 @@ function fakeUserPlugins(initial: Partial<UserPluginsState> = {}) {
 
 async function openUserPlugins(
 	userPlugins: UserPluginsHost,
-	options: { relaunch?: () => void; guests?: readonly GuestPlugin[] } = {},
+	options: { relaunch?: () => void; guests?: readonly GuestPlugin[]; withoutOs?: boolean } = {},
 ) {
 	const showItemInFolder = vi.fn();
 	await renderShell(options.guests ?? [], {
@@ -79,6 +79,7 @@ async function openUserPlugins(
 		userPlugins,
 		...(options.relaunch ? { relaunch: options.relaunch } : {}),
 		beforeRender: (main) => {
+			if (options.withoutOs) return;
 			main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 				initialState: {},
 				methods: {
@@ -185,6 +186,12 @@ describe("User plugins settings", () => {
 
 		expect(showItemInFolder.mock.calls).toEqual([[host.state().directory]]);
 		expect(host.refresh).toHaveBeenCalled();
+	});
+
+	it("can't reveal the plugins folder where the host can't show files", async () => {
+		await openUserPlugins(fakeUserPlugins({ plugins: [plugin()] }), { withoutOs: true });
+
+		await expect.element(page.getByTestId("user-plugins-reveal")).toBeDisabled();
 	});
 
 	it("says there are no plugins yet", async () => {

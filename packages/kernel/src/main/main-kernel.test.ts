@@ -562,6 +562,31 @@ describe("main kernel — disabled plugins", () => {
 		expect(save).toHaveBeenLastCalledWith([]);
 	});
 
+	it("leaves user plugins to their own switch: it ignores and refuses turning them off here", async () => {
+		const register = vi.fn();
+		const { host, save } = pluginsHost(["acme.mine"]);
+		const kernel = boot(
+			[
+				{ ...testPlugin("acme.mine", { entry: { register } }), source: "user" },
+				testPlugin("acme.a"),
+			],
+			host,
+		);
+		await kernel.start();
+		const plugins = kernel.kernelSdk.domainObjects.get(KernelPlugins)!;
+
+		expect(register).toHaveBeenCalled();
+		expect(kernel.pluginState("acme.mine")).toBe("active");
+		expect(plugins.getState().disabled).toEqual([]);
+		await expect(
+			plugins.methods.setEnabled({ pluginId: "acme.mine", enabled: false }),
+		).rejects.toMatchObject({ code: "BUSINESS", message: expect.stringMatching(/Settings/) });
+		await expect(
+			plugins.methods.setDisabled({ pluginIds: ["acme.a", "acme.mine"] }),
+		).rejects.toMatchObject({ code: "BUSINESS" });
+		expect(save).not.toHaveBeenCalled();
+	});
+
 	it("needs the plugins permission to turn plugins on or off", async () => {
 		const { host } = pluginsHost();
 		const kernel = boot([testPlugin("acme.a"), testPlugin("acme.nosy")], host);

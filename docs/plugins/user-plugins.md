@@ -25,10 +25,15 @@ So:
   dialog, showing the plugin's id, version, folder and the digest of its
   files alongside its name, and pins the approval to that digest: change any
   file (a rebuild included) and it asks again.
-- Main and windows run only the exact bytes you approved, held in memory:
-  a plugin can import its own approved files, Node's built-ins (main) and
-  the shared modules below — nothing else.
+- The app loads only the exact files you approved, held in memory. In main,
+  a plugin can import only its own approved files, Node's built-ins and the
+  shared modules below. Windows are served its approved files from the app's
+  origin; nothing stops its window code importing other modules the app
+  itself serves, since it runs with the app's access anyway.
 - Everything applies **from the next launch**; the page offers a restart.
+- Settings → Plugins is a user plugin's only switch. Diagnostics lists user
+  plugins but can't turn them off: their code is imported before the kernel
+  starts, so switching one off there couldn't stop it from running.
 - Safe mode (`--safe-mode`) loads no user plugins.
 - A plugin whose modules don't finish loading within 3 seconds (in main or
   in a window) is marked failed, so a top-level `await` that never settles
@@ -86,7 +91,7 @@ Leave out `node_modules`: it isn't loaded.
 
 ## The manifest
 
-A v1 manifest, as for any plugin ([README.md](./README.md#the-manifest)), plus:
+A v1 manifest, as for any plugin ([README.md](./README.md#the-manifest-pluginjson-v1)), plus:
 
 - `engines["kilo-desktop"]` — **required**: the plugin API versions it works
   with, as a semver range (`"^1.0"`). The app offers `KERNEL_API_VERSION`

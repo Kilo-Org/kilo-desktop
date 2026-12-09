@@ -75,7 +75,7 @@ function useReveal() {
 			});
 		}
 	};
-	return { available: os !== undefined, reveal };
+	return { available: os !== null, reveal };
 }
 
 /**

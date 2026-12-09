@@ -168,10 +168,20 @@ export const DEFAULT_STOP_CAP_MS = 10_000;
  * clipboard…) are provided by the host through `kernelSdk`. The plugins the
  * user turned off are read from the host once, here, so turning one on or off
  * applies from the next launch; renderers follow main's `disabled` states.
+ * User plugins have their own switch (approval, through the host) and are
+ * never in `disabled`: the host imports their code before this kernel exists,
+ * so turning one off here couldn't stop its code from running.
  */
 export function createMainKernel(options: MainKernelOptions): MainKernel {
 	const { host } = options;
-	const disabledAtLaunch = new Set(host.plugins?.loadDisabled() ?? []);
+	const userPluginIds = new Set(
+		options.registrations
+			.filter((registration) => registration.source === "user")
+			.map((registration) => (registration.manifest as { readonly id?: unknown } | null)?.id),
+	);
+	const disabledAtLaunch = new Set(
+		(host.plugins?.loadDisabled() ?? []).filter((id) => !userPluginIds.has(id)),
+	);
 	let stopping = false;
 	const core = createKernel({
 		...options,
@@ -385,6 +395,19 @@ function providePlugins(
 		const missing = pluginIds.find((id) => !core.manifest(id));
 		if (missing !== undefined) throw new KernelError("NOT_FOUND", `No plugin "${missing}".`);
 	};
+	const assertNotUserPlugins = (pluginIds: readonly string[]) => {
+		const user = pluginIds.find((id) =>
+			core.discovery.plugins.some(
+				(plugin) => plugin.manifest.id === id && plugin.source === "user",
+			),
+		);
+		if (user !== undefined) {
+			throw new KernelError(
+				"BUSINESS",
+				`"${user}" is a user plugin: turn it on or off in Settings → Plugins.`,
+			);
+		}
+	};
 	const saveDisabled = (next: string[]) => {
 		disabled = next;
 		host.plugins?.saveDisabled(next);
@@ -396,12 +419,16 @@ function providePlugins(
 			initialState: snapshot(),
 			methods: {
 				setEnabled: ({ pluginId, enabled }) => {
-					if (!enabled) assertInstalled([pluginId]);
+					if (!enabled) {
+						assertInstalled([pluginId]);
+						assertNotUserPlugins([pluginId]);
+					}
 					const others = disabled.filter((id) => id !== pluginId);
 					saveDisabled(enabled ? others : [...others, pluginId]);
 				},
 				setDisabled: ({ pluginIds }) => {
 					assertInstalled(pluginIds);
+					assertNotUserPlugins(pluginIds);
 					saveDisabled([...new Set(pluginIds)]);
 				},
 				setUserPluginsEnabled: ({ enabled }) => userPlugins().setEnabled(enabled),

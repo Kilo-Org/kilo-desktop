@@ -140,7 +140,13 @@ function unwrapSingleFolder(files: Map<string, Uint8Array>): Map<string, Uint8Ar
 	if (files.has(MANIFEST_FILE)) return files;
 	const tops = new Set([...files.keys()].map((file) => file.split("/")[0]));
 	const [top] = tops;
-	if (tops.size === 1 && top !== undefined && files.has(`${top}/${MANIFEST_FILE}`)) {
+	if (
+		tops.size === 1 &&
+		top !== undefined &&
+		files.has(`${top}/${MANIFEST_FILE}`) &&
+		// A file named like the folder would have no path once unwrapped.
+		!files.has(top)
+	) {
 		return new Map(
 			[...files].map(([file, content]) => [file.slice(top.length + 1), content] as const),
 		);

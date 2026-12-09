@@ -150,8 +150,27 @@ const registered: RegisteredPlugin[] = [];
 let installed = false;
 
 /**
+ * Installs the process-wide hooks once. `installed` is set only after they
+ * are in place: if installing throws, every plugin's import keeps failing
+ * rather than going to Node's default loader, which would read it from disk.
+ */
+function installHooks(): void {
+	if (installed) return;
+	(globalThis as Record<symbol, unknown>)[REGISTRY] = SHARED;
+	const hooks = createPluginModuleHooks(registered);
+	module.registerHooks({
+		resolve: (specifier, context, nextResolve) =>
+			hooks.resolve(specifier, context.parentURL, () => nextResolve(specifier, context)),
+		load: (url, context, nextLoad) =>
+			hooks.load(url, () => nextLoad(url, context)) as ReturnType<typeof nextLoad>,
+	});
+	installed = true;
+}
+
+/**
  * Registers a plugin folder (a real path) and its approved files before its
  * modules are imported: from then on main loads them only from `files`.
+ * Throws if the hooks can't be installed, so the plugin's import fails.
  * Returns a disposer for an import that failed or timed out: it releases the
  * file bytes but keeps the folder registered with no approved files, so code
  * of that plugin still running (an import can't be cancelled) is refused any
@@ -161,23 +180,13 @@ export function loadPluginModulesFrom(
 	root: string,
 	files: ReadonlyMap<string, Uint8Array>,
 ): () => void {
+	installHooks();
 	const entry: RegisteredPlugin = {
 		root: pathToFileURL(root.endsWith(path.sep) ? root : `${root}${path.sep}`).href,
 		files,
 	};
 	registered.push(entry);
-	const revoke = () => {
+	return () => {
 		entry.files = NO_FILES;
 	};
-	if (installed) return revoke;
-	installed = true;
-	(globalThis as Record<symbol, unknown>)[REGISTRY] = SHARED;
-	const hooks = createPluginModuleHooks(registered);
-	module.registerHooks({
-		resolve: (specifier, context, nextResolve) =>
-			hooks.resolve(specifier, context.parentURL, () => nextResolve(specifier, context)),
-		load: (url, context, nextLoad) =>
-			hooks.load(url, () => nextLoad(url, context)) as ReturnType<typeof nextLoad>,
-	});
-	return revoke;
 }

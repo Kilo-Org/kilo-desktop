@@ -42,7 +42,8 @@ export function mergeKernelFacts(
  * scanner decides (can it load? is it allowed?); once main loaded it, the
  * kernel's plugin state does, so a plugin that failed to start says so
  * instead of looking fine. Allowing or withdrawing applies from the next
- * launch, which the pending labels say.
+ * launch, which the pending labels say. Approval is a user plugin's only
+ * switch (Diagnostics can't turn one off), so it alone decides what loads.
  */
 export function userPluginStatus(
 	plugin: UserPluginRecord,
@@ -68,8 +69,6 @@ export function userPluginStatus(
 			return withReason({ label: "Failed to start", kind: "problem" });
 		case "unresolved":
 			return withReason({ label: "Can't start", kind: "problem" });
-		case "disabled":
-			return { label: "Turned off in Diagnostics", kind: "idle" };
 		case "active":
 			return willLoad
 				? { label: "Active", kind: "active" }

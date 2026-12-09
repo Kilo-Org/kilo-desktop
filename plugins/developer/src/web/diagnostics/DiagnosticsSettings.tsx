@@ -66,7 +66,7 @@ function PluginRow({
 	plugin,
 	issues,
 	enabled,
-	locked,
+	lockedBecause,
 	turnedOff,
 }: {
 	readonly id: string;
@@ -75,8 +75,8 @@ function PluginRow({
 	readonly turnedOff: ReadonlySet<string>;
 	/** Whether the plugin runs from the next launch. */
 	readonly enabled: boolean;
-	/** Diagnostics needs the plugin, so it can't be turned off here. */
-	readonly locked: boolean;
+	/** Why it can't be turned on or off here, when it can't. */
+	readonly lockedBecause: string | undefined;
 }) {
 	const kernel = useKernel();
 	const plugins = useDomainObject(KernelPlugins);
@@ -104,10 +104,10 @@ function PluginRow({
 				<Switch
 					size="sm"
 					aria-label={`Enable ${plugin.displayName}`}
-					{...(locked ? { title: "Diagnostics needs this plugin" } : {})}
+					{...(lockedBecause ? { title: lockedBecause } : {})}
 					data-qa-id={`diagnostics-plugin-enabled-${id}`}
 					checked={enabled}
-					disabled={locked || !plugins}
+					disabled={lockedBecause !== undefined || !plugins}
 					onCheckedChange={(checked) =>
 						void plugins?.methods.setEnabled({ pluginId: id, enabled: checked })
 					}
@@ -129,11 +129,26 @@ function PluginRow({
 	);
 }
 
-/** This plugin and the owners of what it requires: turning one off would hide the way back. */
-function useLockedPlugins(): ReadonlySet<string> {
+const USER_PLUGIN_LOCK = "Turn user plugins on or off in Settings → Plugins";
+
+/**
+ * Plugins that can't be turned on or off here, and why: this plugin and the
+ * owners of what it requires (turning one off would hide the way back), and
+ * user plugins, which have their own switch in Settings → Plugins.
+ */
+function useLockedPlugins(
+	plugins: Readonly<Record<string, PluginRecord>>,
+): ReadonlyMap<string, string> {
 	const kernel = useKernel();
 	const requires = Object.keys(kernel.manifest(DEVELOPER_PLUGIN_ID)?.requires ?? {});
-	return new Set([DEVELOPER_PLUGIN_ID, ...requires.map((id) => ownerOf(id as QualifiedId))]);
+	const locked = new Map<string, string>();
+	for (const [id, plugin] of Object.entries(plugins)) {
+		if (plugin.source === "user") locked.set(id, USER_PLUGIN_LOCK);
+	}
+	for (const id of [DEVELOPER_PLUGIN_ID, ...requires.map((id) => ownerOf(id as QualifiedId))]) {
+		locked.set(id, "Diagnostics needs this plugin");
+	}
+	return locked;
 }
 
 /**
@@ -148,7 +163,7 @@ function PluginChanges({
 }: {
 	readonly ids: readonly string[];
 	readonly disabled: ReadonlySet<string>;
-	readonly locked: ReadonlySet<string>;
+	readonly locked: ReadonlyMap<string, string>;
 	readonly restartPending: boolean;
 }) {
 	const app = useDomainObject(KernelApp);
@@ -276,7 +291,7 @@ export function DiagnosticsSettings() {
 	);
 	const issues = uniqueIssues([...(plugins?.issues ?? []), ...localIssues]);
 	const problems = issues.filter((issue) => issue.severity === "error");
-	const locked = useLockedPlugins();
+	const locked = useLockedPlugins(plugins?.plugins ?? {});
 	const disabled = new Set(plugins?.disabled ?? []);
 	const restartPending = Object.entries(plugins?.plugins ?? {}).some(
 		([id, plugin]) => (plugin.state === "disabled") !== disabled.has(id),
@@ -399,7 +414,7 @@ export function DiagnosticsSettings() {
 											plugin={plugin}
 											issues={issues}
 											enabled={!disabled.has(id)}
-											locked={locked.has(id)}
+											lockedBecause={locked.get(id)}
 											turnedOff={disabled}
 										/>
 									),

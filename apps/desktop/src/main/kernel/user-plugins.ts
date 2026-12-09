@@ -7,6 +7,7 @@ import {
 	realpath,
 	rename,
 	rm,
+	rmdir,
 	stat,
 	writeFile,
 } from "node:fs/promises";
@@ -221,9 +222,15 @@ interface LoadedPlugin {
 
 const defaultImport = (url: string): Promise<unknown> => import(/* @vite-ignore */ url);
 
+/**
+ * A loaded plugin file's path on the app origin. Each segment is encoded, so
+ * file names with `#`, `?` or `%` stay part of the path; {@link UserPlugins.file}
+ * decodes them back.
+ */
 export function userPluginUrl(pluginId: string, entryPath: string, hash: string): string {
 	const relative = pluginRelativePath(entryPath) ?? entryPath;
-	return `${USER_PLUGINS_PATH}${pluginId}/${hash.slice(0, 12)}/${relative}`;
+	const encoded = relative.split("/").map(encodeURIComponent).join("/");
+	return `${USER_PLUGINS_PATH}${encodeURIComponent(pluginId)}/${hash.slice(0, 12)}/${encoded}`;
 }
 
 export class UserPlugins implements UserPluginsHost {
@@ -285,11 +292,23 @@ export class UserPlugins implements UserPluginsHost {
 			this.#options.logger.warn("Couldn't create the user plugins directory", error),
 		);
 		if (!this.#enabled()) return;
-		await this.#scan({ retainFiles: true });
-		for (const scanned of this.#scanned) {
+		try {
+			await this.#scan();
+		} catch (error) {
+			this.#options.logger.error("Couldn't read the user plugins directory", error);
+			return;
+		}
+		// Sequential, in folder order, so a plugin's import never races another's, and
+		// only one plugin's bytes are read at a time; only loaded plugins keep theirs.
+		for (const [index, listed] of this.#scanned.entries()) {
+			if (listed.error || !this.#isApproved(listed)) continue;
+			// Read again, keeping its bytes this time: it loads only if they are still the approved files.
+			// react-doctor-disable-next-line react-doctor/async-await-in-loop
+			const scanned = await this.#readForLoading(listed);
+			const { files: _files, ...withoutFiles } = scanned;
+			this.#scanned = this.#scanned.map((plugin, at) => (at === index ? withoutFiles : plugin));
 			if (!isReady(scanned) || !this.#isApproved(scanned)) continue;
 			try {
-				// Sequential, in folder order, so a plugin's import never races another's.
 				// react-doctor-disable-next-line react-doctor/async-await-in-loop
 				this.#loaded.set(scanned.manifest.id, await this.#import(scanned));
 			} catch (error) {
@@ -298,8 +317,14 @@ export class UserPlugins implements UserPluginsHost {
 				this.#options.logger.error(`User plugin "${scanned.manifest.id}" failed to load`, error);
 			}
 		}
-		// Only loaded plugins keep their file bytes in memory; drop the rest.
-		this.#scanned = this.#scanned.map(({ files: _files, ...rest }) => rest);
+	}
+
+	async #readForLoading(listed: ScannedPlugin): Promise<ScannedPlugin> {
+		try {
+			return await scanPlugin(listed.folder, listed.root, this.#options, true);
+		} catch (error) {
+			return { ...listed, error: `Couldn't read it: ${errorText(error)}` };
+		}
 	}
 
 	registrations(): PluginRegistration[] {
@@ -332,20 +357,25 @@ export class UserPlugins implements UserPluginsHost {
 	/** A loaded plugin's file for a request path under {@link USER_PLUGINS_PATH}, as approved. */
 	file(pathname: string): { readonly body: Uint8Array; readonly filePath: string } | undefined {
 		if (!pathname.startsWith(USER_PLUGINS_PATH)) return undefined;
-		let rest: string;
-		try {
-			rest = decodeURIComponent(pathname.slice(USER_PLUGINS_PATH.length));
-		} catch {
+		// Split before decoding, so an encoded `/` can't join two segments.
+		const segments: string[] = [];
+		for (const segment of pathname.slice(USER_PLUGINS_PATH.length).split("/")) {
+			let decoded: string;
+			try {
+				decoded = decodeURIComponent(segment);
+			} catch {
+				return undefined;
+			}
+			if (decoded.includes("/")) return undefined;
+			segments.push(decoded);
+		}
+		const [pluginId, version, ...fileSegments] = segments;
+		if (pluginId === undefined || version === undefined || fileSegments.length === 0) {
 			return undefined;
 		}
-		const firstSlash = rest.indexOf("/");
-		if (firstSlash < 0) return undefined;
-		const secondSlash = rest.indexOf("/", firstSlash + 1);
-		if (secondSlash < 0) return undefined;
-		const loaded = this.#loaded.get(rest.slice(0, firstSlash));
-		const version = rest.slice(firstSlash + 1, secondSlash);
+		const loaded = this.#loaded.get(pluginId);
 		if (!loaded || loaded.scanned.hash.slice(0, 12) !== version) return undefined;
-		const relative = rest.slice(secondSlash + 1);
+		const relative = fileSegments.join("/");
 		// Keys are normalised relative paths, so `..` or a leading `/` never match one.
 		const body = loaded.scanned.files.get(relative);
 		return body ? { body, filePath: relative } : undefined;
@@ -463,6 +493,7 @@ export class UserPlugins implements UserPluginsHost {
 		const { directory } = this.#options;
 		await mkdir(directory, { recursive: true });
 		const staging = path.join(directory, `.import-${randomUUID()}`);
+		let succeeded = false;
 		try {
 			for (const [relative, content] of files) {
 				const target = path.join(staging, relative);
@@ -509,36 +540,73 @@ export class UserPlugins implements UserPluginsHost {
 					await this.refresh();
 					return { imported: false };
 				}
-				await this.#moveToTrash(target, folder);
+				await this.#replace(staging, target, folder);
+			} else {
+				await rename(staging, target);
 			}
-			await rename(staging, target);
 			// Clear any prior approval for this id so re-importing a previously approved archive still requires confirmation.
 			if (Object.hasOwn(this.#approvalsMap, manifest.id)) {
 				const { [manifest.id]: _cleared, ...rest } = this.#approvalsMap;
 				this.#approvalsMap = rest;
 				this.#options.store.set({ approvals: rest });
 			}
+			succeeded = true;
 			await this.refresh();
 			return { imported: true, pluginId: manifest.id, displayName: manifest.displayName };
 		} finally {
 			await rm(staging, { recursive: true, force: true });
+			// So the list matches the folder whatever step failed.
+			if (!succeeded) {
+				await this.refresh().catch((error: unknown) =>
+					this.#options.logger.error("Couldn't rescan the user plugins directory", error),
+				);
+			}
 		}
 	}
 
 	/**
-	 * Moves the folder an import replaces to the OS trash, whole and under its
-	 * own name, so anything the archive lacks can be restored. Trashing a link
-	 * moves the link, never what it points to. Nothing else changes when it
-	 * fails.
+	 * Puts an imported plugin (`staging`) in place of the installed one at
+	 * `target`, all or nothing. The installed folder is moved aside under its
+	 * own name, the new one moved in, and only then the old one moved to the OS
+	 * trash, whole, so anything the archive lacks can be restored from there.
+	 * If any step fails, the installed folder goes back and the new files go
+	 * back to `staging` (which the caller removes). Trashing a link moves the
+	 * link, never what it points to.
 	 */
-	async #moveToTrash(target: string, folder: string): Promise<void> {
+	async #replace(staging: string, target: string, folder: string): Promise<void> {
+		const holding = path.join(this.#options.directory, `.replacing-${randomUUID()}`);
+		const held = path.join(holding, folder);
+		await mkdir(holding);
 		try {
-			await this.#options.trashItem(target);
+			await rename(target, held);
+			try {
+				await rename(staging, target);
+			} catch (error) {
+				await this.#restore(held, target);
+				throw error;
+			}
+			try {
+				await this.#options.trashItem(held);
+			} catch (error) {
+				await rename(target, staging);
+				await this.#restore(held, target);
+				throw new KernelError(
+					"BUSINESS",
+					`Couldn't move "${folder}" to the Trash, so the plugin wasn't replaced: ${errorText(error)}`,
+				);
+			}
+		} finally {
+			// Empty unless restoring failed. Never removed recursively: it may hold the user's folder.
+			await rmdir(holding).catch(() => {});
+		}
+	}
+
+	async #restore(held: string, target: string): Promise<void> {
+		try {
+			await rename(held, target);
 		} catch (error) {
-			throw new KernelError(
-				"BUSINESS",
-				`Couldn't move "${folder}" to the Trash, so the plugin wasn't replaced: ${errorText(error)}`,
-			);
+			this.#options.logger.error(`Couldn't restore the replaced plugin; it is at ${held}`, error);
+			throw error;
 		}
 	}
 
@@ -596,8 +664,9 @@ export class UserPlugins implements UserPluginsHost {
 		};
 	}
 
-	async #scan(options?: { readonly retainFiles?: boolean }): Promise<void> {
-		const scanned = await scanDirectory(this.#options, options?.retainFiles ?? false);
+	/** Lists every plugin with its digest, without keeping file bytes; throws if the folder can't be read. */
+	async #scan(): Promise<void> {
+		const scanned = await scanDirectory(this.#options);
 		this.#scanned = rejectDuplicateIds(scanned);
 	}
 
@@ -775,7 +844,31 @@ function definitionsOf(module: unknown): PluginDefinitions {
 	if (typeof definitions !== "object" || definitions === null) {
 		throw new Error("Its contracts module must export `definitions`.");
 	}
+	checkDefinitionLists(definitions);
 	return definitions as PluginDefinitions;
+}
+
+const DEFINITION_LISTS = ["extensionPoints", "domainObjects", "entities"] as const;
+
+/** Each list the contracts export holds definitions with an id, so discovery can't trip over them. */
+function checkDefinitionLists(definitions: object): void {
+	for (const list of DEFINITION_LISTS) {
+		const value = (definitions as Record<string, unknown>)[list];
+		if (value === undefined) continue;
+		const valid =
+			Array.isArray(value) &&
+			value.every(
+				(item: unknown) =>
+					typeof item === "object" &&
+					item !== null &&
+					typeof (item as { id?: unknown }).id === "string",
+			);
+		if (!valid) {
+			throw new Error(
+				`Its contracts' \`definitions.${list}\` must be a list of definitions, each with an id.`,
+			);
+		}
+	}
 }
 
 function entryOf(module: unknown): PluginEntry {
@@ -800,15 +893,20 @@ function rejectDuplicateIds(scanned: readonly ScannedPlugin[]): ScannedPlugin[] 
 	});
 }
 
+/**
+ * Every plugin folder, scanned. A missing folder is empty; any other read
+ * failure throws, so a briefly locked or unreadable folder isn't mistaken for
+ * one without plugins.
+ */
 async function scanDirectory(
 	options: Pick<UserPluginsOptions, "directory" | "reservedIds" | "apiVersion">,
-	retainFiles: boolean,
 ): Promise<ScannedPlugin[]> {
 	let entries: string[];
 	try {
 		entries = await readdir(options.directory);
-	} catch {
-		return [];
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return [];
+		throw new KernelError("BUSINESS", `Couldn't read the user plugins folder: ${errorText(error)}`);
 	}
 	const folders = entries.filter((name) => !name.startsWith(".")).sort();
 	const scanned = await Promise.all(
@@ -816,7 +914,7 @@ async function scanDirectory(
 			const location = path.join(options.directory, folder);
 			try {
 				if (!(await stat(location)).isDirectory()) return undefined;
-				return await scanPlugin(folder, await realpath(location), options, retainFiles);
+				return await scanPlugin(folder, await realpath(location), options, false);
 			} catch (error) {
 				return { folder, root: location, error: `Couldn't read it: ${errorText(error)}` };
 			}

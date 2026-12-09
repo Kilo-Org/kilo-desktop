@@ -127,8 +127,9 @@ export const KernelPlugins = defineDomainObject({
 		userPlugins: userPluginsStateSchema.nullable(),
 	}),
 	methods: {
+		/** Turns a bundled plugin on or off from the next launch; user plugins use approval instead (BUSINESS). */
 		setEnabled: method(z.object({ pluginId: z.string(), enabled: z.boolean() }), nothing),
-		/** Replaces the whole list, e.g. `[]` turns every plugin on. */
+		/** Replaces the whole list, e.g. `[]` turns every plugin on. Rejects user plugins, like `setEnabled`. */
 		setDisabled: method(z.object({ pluginIds: z.array(z.string()) }), nothing),
 		/** Turns user plugins on or off from the next launch. */
 		setUserPluginsEnabled: method(z.object({ enabled: z.boolean() }), nothing),

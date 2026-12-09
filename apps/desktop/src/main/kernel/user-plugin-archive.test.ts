@@ -81,8 +81,34 @@ describe("readPluginArchive", () => {
 		expect(names(files)).toEqual(["plugin.json"]);
 	});
 
+	it("skips ignored entries that hold data, without unpacking them or counting them", async () => {
+		// Larger than maxBytes and spanning several read chunks, stored and deflated.
+		const filler = new Uint8Array(64 * 1024).map((_, i) => (i * 7919) % 251);
+		for (const level of [0, 6] as const) {
+			const files = await readPluginArchive(
+				zipSync(
+					{
+						"__MACOSX/._plugin.json": filler,
+						"node_modules/dep/index.js": filler,
+						".git/objects/pack": filler,
+						"plugin.json": strToU8("{}"),
+					},
+					{ level },
+				),
+				limits,
+			);
+
+			expect(names(files)).toEqual(["plugin.json"]);
+		}
+	});
+
 	it.each([
 		["isn't a zip file", strToU8("not a zip"), /isn't a zip/],
+		[
+			"has a file named like the folder holding plugin.json",
+			zip({ pkg: "", "pkg/plugin.json": "{}" }),
+			/plugin\.json/,
+		],
 		["has no plugin.json", zip({ "web.js": "" }), /plugin\.json/],
 		[
 			"has entries that escape its folder",

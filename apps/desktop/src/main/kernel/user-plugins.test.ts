@@ -1,4 +1,5 @@
 import {
+	chmod,
 	mkdir,
 	mkdtemp,
 	readdir,
@@ -274,6 +275,28 @@ describe("UserPlugins — scanning", () => {
 			}),
 		]);
 	});
+
+	// Windows ignores POSIX modes, so the folder can't be made unreadable this way there.
+	it.skipIf(process.platform === "win32")(
+		"keeps the list and says why when the folder can't be read, rather than showing it empty",
+		async () => {
+			await writePlugin("hello", manifest("acme.hello"));
+			const plugins = create();
+			await plugins.refresh();
+
+			await chmod(directory, 0o000);
+			try {
+				await expect(plugins.refresh()).rejects.toMatchObject({
+					code: "BUSINESS",
+					message: expect.stringMatching(/Couldn't read the user plugins folder/),
+				});
+			} finally {
+				await chmod(directory, 0o700);
+			}
+
+			expect(stateOf(plugins).plugins).toEqual([expect.objectContaining({ id: "acme.hello" })]);
+		},
+	);
 
 	it("rejects every folder that claims the same id", async () => {
 		await writePlugin("one", manifest("acme.twin"));
@@ -618,6 +641,38 @@ describe("UserPlugins — loading at launch", () => {
 		]);
 	});
 
+	it("marks a plugin failed when its contracts export malformed definitions", async () => {
+		const contracts = {
+			"acme.object": "export const definitions = { domainObjects: {} };",
+			"acme.null": "export const definitions = { entities: [null] };",
+			"acme.no-id": "export const definitions = { extensionPoints: [{ kind: 'additive' }] };",
+		};
+		for (const [id, source] of Object.entries(contracts)) {
+			await writePlugin(id, manifest(id, { contracts: "./contracts.js" }), {
+				"main.js": "export default { register() {} };",
+				"contracts.js": source,
+			});
+		}
+		const store = memoryStore({ enabled: true });
+		await approveAll(create({ store }));
+		const plugins = create({ store });
+
+		await plugins.load();
+
+		expect(plugins.registrations()).toEqual([]);
+		expect(stateOf(plugins).plugins).toEqual(
+			Object.keys(contracts)
+				.sort()
+				.map((id) =>
+					expect.objectContaining({
+						id,
+						status: "failed",
+						message: expect.stringMatching(/definitions/),
+					}),
+				),
+		);
+	});
+
 	it("rejects a main entry that is not a plugin entry", async () => {
 		await writePlugin("odd", manifest("acme.odd"), { "main.js": "export default 42;" });
 		const store = memoryStore({ enabled: true });
@@ -823,6 +878,27 @@ describe("UserPlugins — importing a zip", () => {
 		expect(await readdir(path.join(directory, "my-hello"))).toEqual(["main.js", "plugin.json"]);
 	});
 
+	it("moves the old folder to the Trash only once the new one is in place", async () => {
+		await writePlugin("my-hello", manifest("acme.hello"));
+		const file = await archive(helloFiles("0.2.0"));
+		const installedWhenTrashed: string[] = [];
+		const plugins = create({
+			chooseArchive: vi.fn(async () => file),
+			trashItem: vi.fn(async (item: string) => {
+				const installed = JSON.parse(
+					await readFile(path.join(directory, "my-hello", "plugin.json"), "utf8"),
+				) as { version: string };
+				installedWhenTrashed.push(installed.version);
+				await moveToTrash(item);
+			}),
+		});
+
+		await plugins.importArchive();
+
+		expect(installedWhenTrashed).toEqual(["0.2.0"]);
+		expect(await readdir(trash)).toEqual(["my-hello"]);
+	});
+
 	it("keeps the installed plugin, and installs nothing, when it can't be moved to the Trash", async () => {
 		await writePlugin("my-hello", manifest("acme.hello"));
 		const file = await archive(helloFiles("0.2.0"));
@@ -834,10 +910,13 @@ describe("UserPlugins — importing a zip", () => {
 		});
 
 		await expect(plugins.importArchive()).rejects.toThrow(/Trash/);
-		await plugins.refresh();
 
+		// Rescanned on failure, so the list matches the folder.
 		expect(stateOf(plugins).plugins).toEqual([expect.objectContaining({ version: "0.1.0" })]);
 		expect(await readdir(directory)).toEqual(["my-hello"]);
+		expect(await readFile(path.join(directory, "my-hello", "plugin.json"), "utf8")).toContain(
+			'"version":"0.1.0"',
+		);
 	});
 
 	it("keeps the existing plugin when the user declines replacing it", async () => {
@@ -939,6 +1018,23 @@ describe("UserPlugins — windows", () => {
 		expect(plugins.file(`/user-plugins/acme.hello/${version}/missing.js`)).toBeUndefined();
 		expect(plugins.file(`/user-plugins/acme.other/${version}/dist/web.js`)).toBeUndefined();
 		expect(plugins.file("/assets/index.js")).toBeUndefined();
+	});
+
+	it("encodes entry paths, so names with #, ? or % still reach their file as a window requests it", async () => {
+		const web = "web #1?%2e%2e.js";
+		await writePlugin("odd", manifest("acme.odd", { main: undefined, web: `./my dir/${web}` }), {
+			[`my dir/${web}`]: "export default { register() {} };",
+		});
+		const store = memoryStore({ enabled: true });
+		await approveAll(create({ store }));
+		const plugins = create({ store });
+		await plugins.load();
+
+		const [plugin] = plugins.windowPlugins();
+		const { pathname } = new URL(plugin!.web!, "app://kilo.app");
+
+		expect(plugins.file(pathname)?.filePath).toBe(`my dir/${web}`);
+		expect(plugins.file("/user-plugins/acme.odd/abc/%E0%A4%A")).toBeUndefined();
 	});
 
 	it("builds versioned path URLs from a plugin id and path so relative imports share the same cache key", () => {

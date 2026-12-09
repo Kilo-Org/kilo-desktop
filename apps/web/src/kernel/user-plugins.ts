@@ -42,10 +42,11 @@ export async function userPluginRegistrations(options: {
 	if (!Array.isArray(plugins)) return [];
 	return Promise.all(
 		(plugins as WindowUserPlugin[]).map(async (plugin) => {
+			// Kept when only the window entry fails: main still runs the plugin, so this
+			// window's discovery must still know what its contracts declare.
+			let definitions: PluginDefinitions | undefined;
 			const importModules = async (): Promise<PluginRegistration> => {
-				const definitions = plugin.contracts
-					? definitionsOf(await importModule(plugin.contracts))
-					: undefined;
+				if (plugin.contracts) definitions = definitionsOf(await importModule(plugin.contracts));
 				const entry = plugin.web ? entryOf(await importModule(plugin.web)) : undefined;
 				return {
 					manifest: plugin.manifest,
@@ -62,6 +63,7 @@ export async function userPluginRegistrations(options: {
 				return {
 					manifest: plugin.manifest,
 					source: "user" as const,
+					...(definitions ? { definitions } : {}),
 					entry: failingEntry(error),
 				};
 			}
@@ -100,7 +102,31 @@ function definitionsOf(module: unknown): PluginDefinitions {
 	if (typeof definitions !== "object" || definitions === null) {
 		throw new Error("Its contracts module must export `definitions`.");
 	}
+	checkDefinitionLists(definitions);
 	return definitions as PluginDefinitions;
+}
+
+const DEFINITION_LISTS = ["extensionPoints", "domainObjects", "entities"] as const;
+
+/** Each list the contracts export holds definitions with an id, so discovery can't trip over them. */
+function checkDefinitionLists(definitions: object): void {
+	for (const list of DEFINITION_LISTS) {
+		const value = (definitions as Record<string, unknown>)[list];
+		if (value === undefined) continue;
+		const valid =
+			Array.isArray(value) &&
+			value.every(
+				(item: unknown) =>
+					typeof item === "object" &&
+					item !== null &&
+					typeof (item as { id?: unknown }).id === "string",
+			);
+		if (!valid) {
+			throw new Error(
+				`Its contracts' \`definitions.${list}\` must be a list of definitions, each with an id.`,
+			);
+		}
+	}
 }
 
 function entryOf(module: unknown): PluginEntry {

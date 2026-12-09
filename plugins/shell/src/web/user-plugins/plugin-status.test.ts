@@ -49,9 +49,6 @@ describe("userPluginStatus", () => {
 			label: "Active",
 			kind: "active",
 		});
-		expect(userPluginStatus(record(), { state: "disabled", errors: [] }, true).label).toBe(
-			"Turned off in Diagnostics",
-		);
 		expect(userPluginStatus(record(), { state: "activating", errors: [] }, true).label).toBe(
 			"Starting",
 		);

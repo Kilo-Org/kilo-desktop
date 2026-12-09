@@ -68,6 +68,36 @@ describe("userPluginRegistrations", () => {
 		);
 	});
 
+	it("registers a plugin whose contracts export malformed definitions as failing", async () => {
+		const registrations = await userPluginRegistrations({
+			request: async () => [
+				{ manifest: { id: "acme.object" }, contracts: "/object.js" },
+				{ manifest: { id: "acme.null" }, contracts: "/null-item.js" },
+			],
+			logger: { error: vi.fn() },
+			importModule: modules({
+				"/object.js": { definitions: { domainObjects: {} } },
+				"/null-item.js": { definitions: { entities: [null] } },
+			}),
+		});
+
+		for (const registration of registrations) {
+			expect(registration.definitions).toBeUndefined();
+			expect(() => registration.entry!.register({} as never)).toThrow(/definitions/);
+		}
+	});
+
+	it("keeps a plugin's contracts when only its window entry fails, so its declarations stay known", async () => {
+		const [registration] = await userPluginRegistrations({
+			request: async () => [{ manifest: { id: "acme.half" }, contracts: "/c.js", web: "/gone.js" }],
+			logger: { error: vi.fn() },
+			importModule: modules({ "/c.js": { definitions } }),
+		});
+
+		expect(registration!.definitions).toEqual(definitions);
+		expect(() => registration!.entry!.register({} as never)).toThrow("Failed to fetch /gone.js");
+	});
+
 	it("gives a plugin whose contracts export nothing empty definitions", async () => {
 		const [registration] = await userPluginRegistrations({
 			request: async () => [{ manifest: { id: "acme.empty" }, contracts: "/empty.js" }],

@@ -112,7 +112,7 @@ type DialogState =
  * still loading, a selected prefix shows the detail loading state instead of
  * the list skeleton.
  *
- * An anaconda.org install link opens its flow on top of whichever view shows.
+ * A package install link opens its flow on top of whichever view shows.
  * Package lookups refresh when the Anaconda account changes.
  */
 export function EnvironmentsPanel() {

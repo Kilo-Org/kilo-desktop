@@ -144,8 +144,8 @@ export const ENVIRONMENTS_TELEMETRY_EVENTS = {
 } as const;
 
 /**
- * Its `kilo.shell/deep-link` contribution: anaconda.org's "Install via Desktop"
- * (`kilo-desktop://packages/install?package=<name>[&version=…][&channel=…]`),
+ * Its `kilo.shell/deep-link` contribution: a web page's package install link
+ * (`kilo-desktop://packages/install?package=<name>[=<version>][,<name>…][&version=…][&channel=…]`),
  * opened on the settings page with the action as `packageAction`.
  */
 export const PACKAGE_INSTALL_DEEP_LINK = {

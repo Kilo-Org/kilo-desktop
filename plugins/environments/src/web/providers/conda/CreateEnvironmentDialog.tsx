@@ -42,6 +42,7 @@ import {
 	ChannelListFailure,
 	PackageResultsTable,
 	PackageSearchInput,
+	presetQuery,
 	SelectedPackagesPane,
 	selectedPackageToSpec,
 	usePackageSelection,
@@ -111,7 +112,7 @@ export function CreateEnvironmentDialog({
 	const [name, setName] = useState(initialName ?? "");
 	const [location, setLocation] = useState("");
 	const [pythonVersion, setPythonVersion] = useState(PYTHON_LATEST);
-	const [query, setQuery] = useState(() => preset?.packages[0]?.name ?? "");
+	const [query, setQuery] = useState(() => presetQuery(preset));
 	// The last environment created from this dialog. Its confirmation shows
 	// only while the form still targets the same prefix.
 	const [created, setCreated] = useState<{ prefix: string; envName: string } | null>(null);

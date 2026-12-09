@@ -1732,8 +1732,8 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
       systeminformation:
-        specifier: 5.33.31
-        version: 5.33.31
+        specifier: 5.33.32
+        version: 5.33.32
       vscode-jsonrpc:
         specifier: ^10.0.2
         version: 10.0.2
@@ -2075,8 +2075,8 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
       systeminformation:
-        specifier: 5.33.31
-        version: 5.33.31
+        specifier: 5.33.32
+        version: 5.33.32
       zod:
         specifier: ^4.6.6
         version: 4.6.7
@@ -9546,8 +9546,8 @@ packages:
     resolution: {integrity: sha512-ot0WnXS9fgdkgIcePe6RHNk1WA8+muPa6cSjeR3V8K27q9BB1rTE3R1p7Hv0z1ZyAc8s6Vvv8DIyWf681MAt0w==}
     engines: {node: '>= 0.4'}
 
-  systeminformation@5.33.31:
-    resolution: {integrity: sha512-TZS9xN3eil3Et4jPOk7Sn7/d1oMoH7yV2Zz6pT7qhyhfTu6CdGNOl9QY6JtXoZGxyH/M2Y7OpbnHaMSxy9v8jA==}
+  systeminformation@5.33.32:
+    resolution: {integrity: sha512-TNTTTJ7tXTdxtXxmOieiZgQ7wzrSkgBLNNWhVcckNSQ3wqKP58Nq7xBAi3LBAXkonYkY/av8690i8QVO7GYWcw==}
     engines: {node: '>=10.0.0'}
     os: [darwin, linux, win32, freebsd, openbsd, netbsd, sunos, android]
     hasBin: true
@@ -10669,7 +10669,7 @@ snapshots:
       object-treeify: 1.1.33
       open: 8.4.2
       picomatch: 4.0.7
-      systeminformation: 5.33.31
+      systeminformation: 5.33.32
       undici: 7.30.1
       which: 4.0.0
       yocto-spinner: 1.2.2
@@ -17094,7 +17094,7 @@ snapshots:
   supports-preserve-symlinks-flag@1.0.0:
     optional: true
 
-  systeminformation@5.33.31: {}
+  systeminformation@5.33.32: {}
 
   tabbable@6.5.1: {}
 

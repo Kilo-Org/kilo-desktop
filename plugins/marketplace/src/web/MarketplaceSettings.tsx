@@ -471,7 +471,7 @@ function TypeCount({
 	stableWidth?: boolean | undefined;
 }) {
 	return (
-		<span className={cn(COUNT_CLASS, stableWidth ? "min-w-[3ch] text-left" : "min-w-[1ch]")}>
+		<span className={cn(COUNT_CLASS, "text-left", stableWidth ? "min-w-[3ch]" : "min-w-[2ch]")}>
 			{loading ? <SkeletonText className={stableWidth ? "w-[2ch]" : "w-[1ch]"} /> : count}
 		</span>
 	);

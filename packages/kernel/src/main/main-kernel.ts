@@ -419,10 +419,8 @@ function providePlugins(
 			initialState: snapshot(),
 			methods: {
 				setEnabled: ({ pluginId, enabled }) => {
-					if (!enabled) {
-						assertInstalled([pluginId]);
-						assertNotUserPlugins([pluginId]);
-					}
+					assertNotUserPlugins([pluginId]);
+					if (!enabled) assertInstalled([pluginId]);
 					const others = disabled.filter((id) => id !== pluginId);
 					saveDisabled(enabled ? others : [...others, pluginId]);
 				},

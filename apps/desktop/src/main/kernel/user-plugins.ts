@@ -493,7 +493,6 @@ export class UserPlugins implements UserPluginsHost {
 		const { directory } = this.#options;
 		await mkdir(directory, { recursive: true });
 		const staging = path.join(directory, `.import-${randomUUID()}`);
-		let succeeded = false;
 		try {
 			for (const [relative, content] of files) {
 				const target = path.join(staging, relative);
@@ -536,10 +535,7 @@ export class UserPlugins implements UserPluginsHost {
 					...(installed?.version ? { installedVersion: installed.version } : {}),
 					folder: target,
 				});
-				if (!replace) {
-					await this.refresh();
-					return { imported: false };
-				}
+				if (!replace) return { imported: false };
 				await this.#replace(staging, target, folder);
 			} else {
 				await rename(staging, target);
@@ -550,17 +546,17 @@ export class UserPlugins implements UserPluginsHost {
 				this.#approvalsMap = rest;
 				this.#options.store.set({ approvals: rest });
 			}
-			succeeded = true;
-			await this.refresh();
 			return { imported: true, pluginId: manifest.id, displayName: manifest.displayName };
 		} finally {
-			await rm(staging, { recursive: true, force: true });
-			// So the list matches the folder whatever step failed.
-			if (!succeeded) {
-				await this.refresh().catch((error: unknown) =>
-					this.#options.logger.error("Couldn't rescan the user plugins directory", error),
-				);
-			}
+			// Cleaning up and rescanning never fail the import: by now the plugin is installed
+			// or nothing changed. A leftover staging folder is a dot folder, which scans ignore.
+			await rm(staging, { recursive: true, force: true }).catch((error: unknown) =>
+				this.#options.logger.warn(`Couldn't remove the import's staging folder ${staging}`, error),
+			);
+			// Rescans whatever happened, so the list matches the folder.
+			await this.refresh().catch((error: unknown) =>
+				this.#options.logger.error("Couldn't rescan the user plugins directory", error),
+			);
 		}
 	}
 

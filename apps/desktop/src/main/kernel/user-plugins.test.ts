@@ -899,6 +899,35 @@ describe("UserPlugins — importing a zip", () => {
 		expect(await readdir(trash)).toEqual(["my-hello"]);
 	});
 
+	// Windows ignores POSIX modes, so the folder can't be made unreadable this way there.
+	it.skipIf(process.platform === "win32")(
+		"reports an import that installed as imported, even if rescanning the folder then fails",
+		async () => {
+			await writePlugin("my-hello", manifest("acme.hello"));
+			const file = await archive(helloFiles("0.2.0"));
+			const plugins = create({
+				chooseArchive: vi.fn(async () => file),
+				trashItem: vi.fn(async (item: string) => {
+					await moveToTrash(item);
+					// The new plugin is in place; the folder becomes unreadable before the rescan.
+					await chmod(directory, 0o000);
+				}),
+			});
+
+			try {
+				await expect(plugins.importArchive()).resolves.toMatchObject({
+					imported: true,
+					pluginId: "acme.hello",
+				});
+			} finally {
+				await chmod(directory, 0o700);
+			}
+			expect(await readFile(path.join(directory, "my-hello", "plugin.json"), "utf8")).toContain(
+				'"version":"0.2.0"',
+			);
+		},
+	);
+
 	it("keeps the installed plugin, and installs nothing, when it can't be moved to the Trash", async () => {
 		await writePlugin("my-hello", manifest("acme.hello"));
 		const file = await archive(helloFiles("0.2.0"));

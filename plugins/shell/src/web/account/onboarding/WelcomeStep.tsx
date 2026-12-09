@@ -67,62 +67,48 @@ export function WelcomeStep({
 				</div>
 			</div>
 
-			<div className="welcome-action-enter flex max-w-full flex-col items-center gap-3">
-				<div className="bg-muted/60 dark:bg-card/90 has-[label:hover]:bg-muted/80 dark:has-[label:hover]:bg-card inline-flex max-w-full items-center rounded-xl p-1.5 backdrop-blur-sm transition-colors">
-					<label className="group text-muted-foreground hover:text-foreground/85 flex min-h-9 cursor-pointer items-center gap-3 rounded-lg px-3 py-1.5 text-left text-sm transition-colors">
-						<Checkbox
-							className="border-muted-foreground/70 group-hover:not-data-checked:not-group-has-[a:hover]:border-foreground size-[18px] rounded-[5px] transition-[scale,border-color,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.94] [&_svg]:size-3.5"
-							checked={termsAccepted}
-							onCheckedChange={(checked) => onTermsAcceptedChange(checked === true)}
-							data-qa-id="onboarding-accept-terms"
-						/>
-						<span className="leading-snug text-pretty">
-							By checking this box, I&nbsp;agree to the{" "}
-							<a
-								href={KILO_TERMS_URL}
-								target="_blank"
-								rel="noreferrer"
-								onClick={(event) => event.stopPropagation()}
-								className="text-foreground decoration-foreground/45 hover:decoration-foreground font-medium whitespace-nowrap underline underline-offset-3 transition-colors"
-								data-qa-id="onboarding-terms-link"
-							>
-								terms of service
-							</a>
-							.
-						</span>
-					</label>
-
-					<div
-						data-open={termsAccepted || undefined}
-						className="grid grid-cols-[0fr] transition-[grid-template-columns] delay-40 duration-160 ease-[cubic-bezier(0.23,1,0.32,1)] data-open:grid-cols-[1fr] data-open:delay-0 data-open:duration-200 motion-reduce:transition-none"
-					>
-						<div className="-my-1 min-w-0 overflow-hidden py-1">
-							<div
-								data-open={termsAccepted || undefined}
-								className="w-max origin-right translate-x-1.5 scale-[0.96] pl-2 opacity-0 transition-[translate,scale,opacity] delay-0 duration-110 ease-[cubic-bezier(0.23,1,0.32,1)] data-open:translate-x-0 data-open:scale-100 data-open:opacity-100 data-open:delay-60 data-open:duration-180 motion-reduce:translate-x-0 motion-reduce:scale-100 motion-reduce:delay-0 motion-reduce:duration-150"
-							>
-								<Button
-									type="button"
-									disabled={!termsAccepted || busy}
-									onClick={onContinue}
-									className="bg-primary-brand text-primary-brand-foreground border-primary-brand-edge hover:bg-primary-brand/90 h-9 rounded-lg px-3.5 text-sm font-medium whitespace-nowrap transition-[scale,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] disabled:opacity-100"
-									data-qa-id="onboarding-get-started"
-								>
-									Get started
-									<ArrowRightIcon
-										data-icon="inline-end"
-										className="transition-[translate] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none pointer-fine:group-hover/button:translate-x-0.5 motion-reduce:pointer-fine:group-hover/button:translate-x-0"
-									/>
-								</Button>
-							</div>
-						</div>
-					</div>
-				</div>
+			<div className="welcome-action-enter flex w-full max-w-[400px] flex-col items-center gap-4">
+				<label className="group bg-muted/60 dark:bg-card/90 hover:bg-muted/80 dark:hover:bg-card text-muted-foreground hover:text-foreground/85 flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-xl px-4 py-2.5 text-left text-sm backdrop-blur-sm transition-colors">
+					<Checkbox
+						className="border-muted-foreground/70 group-hover:not-data-checked:not-group-has-[a:hover]:border-foreground size-[18px] rounded-[5px] transition-[scale,border-color,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.94] [&_svg]:size-3.5"
+						checked={termsAccepted}
+						onCheckedChange={(checked) => onTermsAcceptedChange(checked === true)}
+						data-qa-id="onboarding-accept-terms"
+					/>
+					<span className="leading-snug text-pretty">
+						By checking this box, I&nbsp;agree to the{" "}
+						<a
+							href={KILO_TERMS_URL}
+							target="_blank"
+							rel="noreferrer"
+							onClick={(event) => event.stopPropagation()}
+							className="text-foreground decoration-foreground/45 hover:decoration-foreground font-medium whitespace-nowrap underline underline-offset-3 transition-colors"
+							data-qa-id="onboarding-terms-link"
+						>
+							terms of service
+						</a>
+						.
+					</span>
+				</label>
 				{error ? (
 					<p role="alert" className="text-destructive text-sm" data-qa-id="onboarding-terms-error">
 						{error}
 					</p>
 				) : null}
+				<Button
+					type="button"
+					size="lg"
+					disabled={!termsAccepted || busy}
+					onClick={onContinue}
+					className="bg-primary-brand text-primary-brand-foreground border-primary-brand-edge hover:bg-primary-brand/90 disabled:bg-muted/60 dark:disabled:bg-card/90 disabled:text-muted-foreground/70 h-10 rounded-xl px-4 text-sm font-medium transition-[scale,background-color,color,border-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] disabled:border-transparent disabled:opacity-100 has-data-[icon=inline-end]:pr-3.5"
+					data-qa-id="onboarding-get-started"
+				>
+					Get started
+					<ArrowRightIcon
+						data-icon="inline-end"
+						className="transition-[translate] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none pointer-fine:group-hover/button:translate-x-0.5 motion-reduce:pointer-fine:group-hover/button:translate-x-0"
+					/>
+				</Button>
 			</div>
 		</div>
 	);

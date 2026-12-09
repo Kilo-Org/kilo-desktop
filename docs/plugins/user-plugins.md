@@ -30,9 +30,10 @@ So:
   the shared modules below — nothing else.
 - Everything applies **from the next launch**; the page offers a restart.
 - Safe mode (`--safe-mode`) loads no user plugins.
-- A plugin whose modules don't finish loading within 10 seconds (in main or
+- A plugin whose modules don't finish loading within 3 seconds (in main or
   in a window) is marked failed, so a top-level `await` that never settles
-  can't keep the app from opening.
+  can't keep the app from opening. Keep module top levels quick: start slow
+  work from `register` or `start`, not with a top-level `await`.
 
 ## Where plugins live
 

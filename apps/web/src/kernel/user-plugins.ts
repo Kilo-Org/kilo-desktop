@@ -14,7 +14,7 @@ const defaultImport = (url: string): Promise<unknown> => import(/* @vite-ignore 
  * failed: the window boots only once every plugin settles, so one that never
  * does (a top-level `await`) would otherwise leave it blank.
  */
-export const IMPORT_TIMEOUT_MS = 10_000;
+export const IMPORT_TIMEOUT_MS = 3_000;
 
 /**
  * Registrations for the user plugins main loaded this launch: their

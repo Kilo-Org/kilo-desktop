@@ -141,8 +141,14 @@ export interface UserPluginsOptions {
 	readonly importTimeoutMs?: number;
 }
 
-/** How long launch waits for one plugin's modules to import before recording it as failed. */
-export const IMPORT_TIMEOUT_MS = 10_000;
+/**
+ * How long launch waits for one plugin's modules to import before recording
+ * it as failed. Imports come from in-memory bytes and should take
+ * milliseconds; slow setup belongs in the entry's `start`. Plugins import one
+ * after another before any window opens, so each second here can delay launch
+ * once per plugin.
+ */
+export const IMPORT_TIMEOUT_MS = 3_000;
 
 /**
  * The feature flag that gates user plugins as a whole. kilo.shell declares it

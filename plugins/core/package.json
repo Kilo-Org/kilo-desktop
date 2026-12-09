@@ -39,7 +39,7 @@
 		"@kilocode/cli-windows-x64-baseline": "7.8.40"
 	},
 	"devDependencies": {
-		"@modelcontextprotocol/client": "^2.0.0",
+		"@modelcontextprotocol/client": "^2.5.0",
 		"@types/lodash": "^4.17.28",
 		"@types/node": "^26.6.11",
 		"@types/react": "^19.3.3",

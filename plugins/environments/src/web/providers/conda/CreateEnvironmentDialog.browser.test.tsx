@@ -326,6 +326,8 @@ describe("CreateEnvironmentDialog (modal)", () => {
 			.element(screen.getByTestId("environments-create-prefix-error"))
 			.not.toBeInTheDocument();
 		expect(create).toHaveBeenCalledOnce();
+		// The inline status reports it; a toast would repeat it over the dialog's footer.
+		expect(page.getByText("The environment is ready to use.").query()).toBeNull();
 
 		await userEvent.fill(screen.getByTestId("environments-create-name"), "myenv2");
 

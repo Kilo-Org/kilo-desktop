@@ -156,7 +156,7 @@ export function Frame({ children }: { readonly children: ReactNode }) {
 				<SidebarContent>
 					<div className="contents" data-qa-id="app-sidebar-primary">
 						{navigator ? (
-							<div className="flex min-h-0 flex-1 flex-col gap-2 px-2">
+							<div className="flex min-h-0 flex-1 flex-col gap-2 pr-1 pl-2.5">
 								<RenderContribution contribution={navigator} />
 							</div>
 						) : null}
@@ -165,7 +165,7 @@ export function Frame({ children }: { readonly children: ReactNode }) {
 				<SidebarFooter
 					role="group"
 					aria-label="Account and settings"
-					className="gap-2 px-2 pt-[7px] pb-2"
+					className="gap-2 pt-[7px] pr-1 pb-2 pl-2.5"
 				>
 					<section aria-label="User controls" className="flex flex-col gap-2">
 						<SidebarNotices />

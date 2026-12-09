@@ -250,11 +250,7 @@ export function AboutVersionSection() {
 								</code>
 							</FieldLegend>
 							<div className="scroll-fade-y max-h-64 min-h-0 overflow-y-auto">
-								<ReleaseNotesList
-									notes={state.releaseNotes}
-									targetVersion={releaseNotesVersion}
-									showHeading={false}
-								/>
+								<ReleaseNotesList notes={state.releaseNotes} targetVersion={releaseNotesVersion} />
 							</div>
 						</FieldSet>
 					</div>

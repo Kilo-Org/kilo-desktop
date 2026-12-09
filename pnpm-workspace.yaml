@@ -30,7 +30,7 @@ catalog:
   react-use: ^17.6.1
   type-fest: ^6.0.3
   typescript: ^7.0.2
-  vite: ^8.4.1
+  vite: ^8.4.2
   vitest: 5.1.2
   "@vitest/coverage-v8": 5.1.2
   "@tanstack/react-query": ^5.108.6

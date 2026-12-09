@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LAN_BIND_HOST, LOOPBACK_HOST } from "../../shared/settings/server-settings";
 import { allocateLoopbackPort } from "./allocatePort";
+import { localInstructionsBudget } from "./instruction-blocks";
 import { LocalChatProxy, type LocalChatProxyConnection } from "./LocalChatProxy";
 
 const servers: Array<{ close(): void }> = [];
@@ -132,6 +133,45 @@ describe("LocalChatProxy", () => {
 			},
 			{ role: "user", content: "hi" },
 		]);
+	});
+
+	it("sizes the kept instructions to the model's context", async () => {
+		let forwarded: { messages: { role: string; content: string }[] } | undefined;
+		const upstreamPort = await allocateLoopbackPort();
+		const upstream = createServer(async (request, response) => {
+			const chunks: Buffer[] = [];
+			for await (const chunk of request) chunks.push(Buffer.from(chunk));
+			forwarded = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+			response.setHeader("Content-Type", "application/json");
+			response.end(JSON.stringify({ choices: [] }));
+		});
+		servers.push(upstream);
+		await new Promise<void>((resolve) => upstream.listen(upstreamPort, "127.0.0.1", resolve));
+		const proxy = new LocalChatProxy({
+			apiKey: "secret",
+			allocatePort: allocateLoopbackPort,
+			fetch,
+			logger: { info() {}, warn() {}, error() {} },
+			getContextLength: (modelId) => (modelId === "small-model" ? 512 : undefined),
+		});
+		servers.push(proxy);
+		const connection = await proxy.ensureRunning(`http://127.0.0.1:${String(upstreamPort)}`);
+
+		await fetch(`${connection.baseUrl}/v1/chat/completions`, {
+			method: "POST",
+			headers: { Authorization: "Bearer secret", "Content-Type": "application/json" },
+			body: JSON.stringify({
+				model: "small-model",
+				messages: [
+					{ role: "system", content: `Instructions from: /app/AGENTS.md\n${"x".repeat(2_000)}` },
+					{ role: "user", content: "hi" },
+				],
+			}),
+		});
+
+		const system = forwarded?.messages[0]?.content ?? "";
+		expect(system).toContain(`${String(localInstructionsBudget(512))}-character budget`);
+		expect(system.length).toBeLessThan(localInstructionsBudget(512) + 400);
 	});
 
 	it("rejects requests without the managed API key", async () => {

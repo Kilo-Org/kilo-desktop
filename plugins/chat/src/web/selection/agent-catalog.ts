@@ -22,8 +22,8 @@ export type KiloAgentCatalog = {
 	agents: readonly KiloCatalogAgent[];
 	/**
 	 * The agent an untouched chat starts on: the workspace's `default_agent`
-	 * when it names a listed agent, else `DEFAULT_AGENT`. Absent before the
-	 * server's catalog arrives.
+	 * when it names a listed agent, else `DEFAULT_AGENT`. Absent
+	 * before the server's catalog arrives.
 	 */
 	defaultAgent?: string;
 };
@@ -93,7 +93,7 @@ function prettifyAgentId(id: string): string {
  * Curated built-ins appear first in their fixed order, followed by any
  * additional selectable custom agents in server order. `configuredDefault`
  * (the workspace's `default_agent`) becomes the catalog's default only when
- * it names a listed agent.
+ * it names a listed agent, built-in or the workspace's own.
  */
 export function buildAgentCatalog(
 	agents: readonly Agent[],
@@ -132,6 +132,9 @@ export function buildAgentCatalog(
 
 	const listed = [...builtIns, ...custom];
 	const wanted = configuredDefault ? canonicalizeAgentName(configuredDefault) : undefined;
+	// As the CLI does, any agent the switcher lists may be the default. The
+	// project's config already shapes every agent's prompt and permissions,
+	// so limiting the default to built-ins would protect nothing.
 	const defaultAgent =
 		wanted && listed.some((entry) => entry.name === wanted) ? wanted : DEFAULT_AGENT;
 	return { agents: listed, defaultAgent };
@@ -144,7 +147,8 @@ export function findCatalogAgent(
 	if (!catalog || !name) {
 		return undefined;
 	}
-	return catalog.agents.find((agent) => agent.name === name);
+	const wanted = canonicalizeAgentName(name);
+	return catalog.agents.find((agent) => agent.name === wanted);
 }
 
 /** Next/previous switcher agent, wrapping at the ends. */

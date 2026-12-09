@@ -1,7 +1,15 @@
+import type { QueryClient } from "@tanstack/react-query";
+
 import type { ServerConnection } from "@kilo-desktop/plugin-core/contracts";
 
-import { HTML_RENDER_SYSTEM_PROMPT } from "../../contracts";
-import { readFolderRules, type RulesReader } from "./workspace-rules";
+import {
+	DESKTOP_CONTEXT_END,
+	DESKTOP_CONTEXT_START,
+	HTML_RENDER_SYSTEM_PROMPT,
+	INSTRUCTIONS_HEADING,
+} from "../../contracts";
+import { cachedRulesReader } from "./rules-query";
+import type { RulesReader } from "./workspace-rules";
 
 export interface PromptFolder {
 	readonly path: string;
@@ -36,20 +44,25 @@ export function sessionFolders(
 }
 
 /**
- * The workspace context, the additional folders' instruction files, when to
- * show visuals (`html_render`), and kilo.core's session-config instructions,
- * as one system prompt.
+ * The workspace context, when to show visuals (`html_render`), kilo.core's
+ * session-config instructions, and the additional folders' instruction files,
+ * as one system prompt between `DESKTOP_CONTEXT_START` and
+ * `DESKTOP_CONTEXT_END`: Kilo joins it into the same system message as its
+ * own prompt, and the local model proxy ends instruction blocks at those
+ * lines so neither side's other text is kept with the other's blocks.
  */
 export function chatSystemPrompt(
 	folders: readonly PromptFolder[],
 	instructions: readonly string[],
-	folderInstructions: readonly string[] = [],
+	folderInstructions: readonly string[],
 ): string {
 	return [
+		DESKTOP_CONTEXT_START,
 		workspaceSystemPrompt(folders),
-		...folderInstructions,
 		HTML_RENDER_SYSTEM_PROMPT,
 		...instructions,
+		...folderInstructions,
+		DESKTOP_CONTEXT_END,
 	]
 		.filter((part): part is string => Boolean(part?.trim()))
 		.join("\n\n");
@@ -57,9 +70,6 @@ export function chatSystemPrompt(
 
 export const MAX_INSTRUCTION_FILE_CHARS = 16 * 1024;
 export const MAX_FOLDER_INSTRUCTIONS_CHARS = 48 * 1024;
-
-/** Kilo's own heading for an instruction file; the local model proxy keeps blocks by it. */
-const INSTRUCTIONS_HEADING = "Instructions from: ";
 
 function instructionBlock(path: string, content: string): string {
 	const body =
@@ -73,32 +83,34 @@ function instructionBlock(path: string, content: string): string {
  * The instruction files (AGENTS.md) of the workspace's additional folders,
  * one block each, as Kilo writes the primary folder's: Kilo loads only the
  * folder a chat runs in, so the others' instructions would otherwise be
- * missed. Each file is capped at 16 KB and all of them at 48 KB; what didn't
- * fit is named in a closing note. A folder whose rules can't be read adds
- * nothing.
+ * missed. Each file is capped at 16 KB as soon as it is read (so an oversized
+ * file is not held whole) and all of them at 48 KB; what didn't fit is named
+ * in a closing note. A folder whose rules can't be read adds nothing.
  */
 export async function additionalFolderInstructions(
 	readRules: RulesReader,
 	folders: readonly PromptFolder[],
 ): Promise<string[]> {
 	const additional = folders.filter((folder) => !folder.isPrimary);
-	const rules = await Promise.all(
-		additional.map((folder) => readRules(folder.path).catch(() => undefined)),
+	const perFolder = await Promise.all(
+		additional.map(async (folder) => {
+			const rules = await readRules(folder.path).catch(() => undefined);
+			return (rules?.files ?? [])
+				.filter((file) => file.exists && file.content.trim())
+				.map((file) => ({ path: file.path, block: instructionBlock(file.path, file.content) }));
+		}),
 	);
-	const files = rules.flatMap((folder) =>
-		(folder?.files ?? []).filter((file) => file.exists && file.content.trim()),
-	);
+	const files = perFolder.flat();
 	const blocks: string[] = [];
 	const omitted: string[] = [];
 	let total = 0;
 	for (const file of files) {
-		const block = instructionBlock(file.path, file.content);
-		if (total + block.length > MAX_FOLDER_INSTRUCTIONS_CHARS) {
+		if (total + file.block.length > MAX_FOLDER_INSTRUCTIONS_CHARS) {
 			omitted.push(file.path);
 			continue;
 		}
-		blocks.push(block);
-		total += block.length + 2;
+		blocks.push(file.block);
+		total += file.block.length + 2;
 	}
 	if (omitted.length > 0) {
 		blocks.push(
@@ -109,18 +121,19 @@ export async function additionalFolderInstructions(
 }
 
 /**
- * `additionalFolderInstructions` over the window's Kilo connection; none
- * while the server isn't connected.
+ * `additionalFolderInstructions` over the window's Kilo connection and its
+ * shared rules cache (`cachedRulesReader`); none while the server isn't
+ * connected, and a cold folder that answers too slowly adds nothing rather
+ * than holding the prompt.
  */
 export async function folderInstructionsOver(
+	queries: QueryClient,
 	connect: () => Promise<ServerConnection>,
 	folders: readonly PromptFolder[],
+	timeoutMs?: number,
 ): Promise<string[]> {
 	if (!folders.some((folder) => !folder.isPrimary)) return [];
 	const connection = await connect().catch(() => undefined);
 	if (!connection) return [];
-	return additionalFolderInstructions(
-		(directory) => readFolderRules(connection, directory),
-		folders,
-	);
+	return additionalFolderInstructions(cachedRulesReader(queries, connection, timeoutMs), folders);
 }

@@ -77,6 +77,7 @@ describe("agent-catalog", () => {
 		]);
 		expect(catalog.agents.map((entry) => entry.name)).toEqual(["code", "plan"]);
 		expect(findCatalogAgent(catalog, "code")?.displayName).toBe("Code");
+		expect(findCatalogAgent(catalog, "build")?.name).toBe("code");
 	});
 
 	it("omits switcher agents that are missing or not selectable", () => {
@@ -182,8 +183,12 @@ describe("agent-catalog", () => {
 			expect(buildAgentCatalog(agents).defaultAgent).toBe("code");
 		});
 
-		it("takes a configured default that names a selectable agent", () => {
+		it("takes a configured default that names a built-in agent", () => {
 			expect(buildAgentCatalog(agents, "plan").defaultAgent).toBe("plan");
+			expect(buildAgentCatalog(agents, "build").defaultAgent).toBe("code");
+		});
+
+		it("takes a configured default that names the workspace's own agent, as the CLI does", () => {
 			expect(buildAgentCatalog(agents, "reviewer").defaultAgent).toBe("reviewer");
 		});
 
@@ -191,10 +196,6 @@ describe("agent-catalog", () => {
 			expect(buildAgentCatalog(agents, "missing").defaultAgent).toBe("code");
 			expect(buildAgentCatalog(agents, "explore").defaultAgent).toBe("code");
 			expect(buildAgentCatalog(agents, "secret").defaultAgent).toBe("code");
-		});
-
-		it("aliases a legacy build default to code", () => {
-			expect(buildAgentCatalog(agents, "build").defaultAgent).toBe("code");
 		});
 	});
 

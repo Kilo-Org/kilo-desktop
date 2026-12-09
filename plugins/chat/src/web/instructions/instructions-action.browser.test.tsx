@@ -98,6 +98,61 @@ describe("the footer's instructions", () => {
 		await expect.element(trigger()).toHaveTextContent("AGENTS.md");
 	});
 
+	it("opens an AGENTS.md created since the popover read, never replacing it", async () => {
+		const server = new FakeKiloServer();
+		const host = await renderChat({ server });
+		await trigger().click();
+		const create = popover().getByTestId("kilo-instructions-create");
+		await expect.element(create).toBeVisible();
+
+		server.rules["/projects/app"] = [
+			{ name: "AGENTS.md", path: "/projects/app/AGENTS.md", content: "Written by the agent." },
+		];
+		await create.click();
+
+		await vi.waitFor(() =>
+			expect(host.workSessions.calls.openObject).toHaveBeenCalledWith({
+				workSessionId: "wses_1",
+				ref: { type: FileEntity.id, id: "/projects/app/AGENTS.md" },
+			}),
+		);
+		expect(server.requestsTo("PUT", "/config/rules")).toHaveLength(0);
+		expect(server.rules["/projects/app"]![0]!.content).toBe("Written by the agent.");
+		await expect.element(trigger()).toHaveTextContent("AGENTS.md");
+	});
+
+	it("says it couldn't read the instructions, and reads them again on Try again", async () => {
+		const server = new FakeKiloServer();
+		server.rulesFailureStatus = 500;
+		await renderChat({ server });
+
+		await expect.element(trigger()).toHaveTextContent("Couldn't read instructions");
+		await trigger().click();
+		await expect.element(popover().getByTestId("kilo-instructions-error")).toBeVisible();
+
+		server.rulesFailureStatus = undefined;
+		server.rules["/projects/app"] = [
+			{ name: "AGENTS.md", path: "/projects/app/AGENTS.md", content: "Use tabs." },
+		];
+		await popover().getByTestId("kilo-instructions-retry").click();
+
+		await expect.element(trigger()).toHaveTextContent("AGENTS.md");
+		await expect.element(popover().getByTestId("kilo-instructions-error")).not.toBeInTheDocument();
+	});
+
+	it("says it couldn't read the instructions when only the primary folder fails", async () => {
+		const server = new FakeKiloServer();
+		server.rulesFailingDirectories.add("/projects/app");
+		server.rules["/projects/lib"] = [
+			{ name: "AGENTS.md", path: "/projects/lib/AGENTS.md", content: "Be terse." },
+		];
+		await renderChat({ server });
+
+		await expect.element(trigger()).toHaveTextContent("Couldn't read instructions");
+		await trigger().click();
+		await expect.element(popover().getByTestId("kilo-instructions-create")).not.toBeInTheDocument();
+	});
+
 	it("says instructions are unavailable on a Kilo build without config.rules", async () => {
 		const server = new FakeKiloServer();
 		server.rulesUnavailable = true;

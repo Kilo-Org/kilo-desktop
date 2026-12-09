@@ -81,6 +81,7 @@ import { ModelDownloadManager } from "./catalog/ModelDownloadManager";
 import { importOriginLocalInference, type OriginLocalInferenceStore } from "./import-origin";
 import { LocalInferenceService } from "./inference/LocalInferenceService";
 import { importAnacondaDesktopModels } from "./integrations/anaconda-desktop";
+import { launchContextLength } from "./integrations/kilo-provider-config";
 import { createKiloProvider } from "./kilo-provider";
 import { LocalModelRegistry } from "./models/LocalModelRegistry";
 import { allocateLoopbackPort } from "./runtime/allocatePort";
@@ -337,6 +338,10 @@ export function createLocalInferenceMainEntry(
 				},
 				getSamplingSettings: samplingFor,
 				getIncludeKiloContext: (modelId) => settingsFor(modelId)?.includeKiloContext,
+				getContextLength: (modelId) => {
+					const model = modelFor(modelId);
+					return model ? launchContextLength(model, launchRecipes.recipeFor(model)) : undefined;
+				},
 			};
 			const proxy = (options.createProxy ?? ((o) => new LocalChatProxy(o)))(proxyOptions);
 			const provider = createKiloProvider(() => router.apiKey);

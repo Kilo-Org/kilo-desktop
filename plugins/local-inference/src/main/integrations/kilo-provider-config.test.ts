@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import type { LocalModel } from "../../contracts";
-import { createProviderEntry, renderModelPreset } from "./kilo-provider-config";
+import {
+	createProviderEntry,
+	launchContextLength,
+	renderModelPreset,
+} from "./kilo-provider-config";
 
 const models: LocalModel[] = [
 	{
@@ -129,6 +133,21 @@ n-gpu-layers = 99
 model = /models/Qwen 3.gguf
 ctx-size = 16384
 `);
+	});
+
+	it("reports the context a model launches with, as the preset writes it", () => {
+		const recipe = { title: "Tuned", contextLength: 65_536 };
+		expect(launchContextLength(models[0]!, null)).toBeUndefined();
+		expect(launchContextLength(models[0]!, recipe)).toBe(65_536);
+		expect(launchContextLength({ ...models[0]!, settings: { contextLength: 8192 } }, recipe)).toBe(
+			8192,
+		);
+		expect(
+			launchContextLength(
+				{ ...models[0]!, settings: { contextLength: 8192, llamaFlags: { "ctx-size": "16384" } } },
+				recipe,
+			),
+		).toBe(16_384);
 	});
 
 	it("creates one OpenAI-compatible provider containing every available model", () => {

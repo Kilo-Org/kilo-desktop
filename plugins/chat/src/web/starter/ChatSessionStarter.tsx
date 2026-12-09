@@ -158,7 +158,7 @@ function ChatSessionStarter({
 					directory: chat?.directory ?? directory,
 				})
 				.catch(() => undefined),
-			folderInstructionsOver(() => services.chat.connection(), chatFolders),
+			folderInstructionsOver(services.queries, () => services.chat.connection(), chatFolders),
 		]);
 		return chatSystemPrompt(chatFolders, config?.instructions ?? [], folderInstructions);
 	};

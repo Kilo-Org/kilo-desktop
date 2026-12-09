@@ -1,9 +1,8 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 
-import type { ServerConnection } from "@kilo-desktop/plugin-core/contracts";
-
 import type { ComposerContext } from "../../contracts";
 import { useChatConnection } from "../runtime/chat-connection";
+import { fetchRules, rulesQueryKey } from "../runtime/rules-query";
 import {
 	readFolderRules,
 	writeFolderRules,
@@ -24,7 +23,7 @@ export interface InstructionFile extends RulesFile {
 	readonly folder: RulesFolder;
 }
 
-export type WorkspaceRulesStatus = "pending" | "unavailable" | "ready";
+export type WorkspaceRulesStatus = "pending" | "unavailable" | "error" | "ready";
 
 export interface WorkspaceRules {
 	readonly status: WorkspaceRulesStatus;
@@ -56,12 +55,29 @@ export function rulesFolders({
 	return primary ? [{ path: primary, isPrimary: true }, ...additional] : additional;
 }
 
-const rulesQueryKey = (connection: ServerConnection | undefined, directory: string) => [
-	"kilo.chat",
-	"config.rules",
-	connection?.baseUrl,
-	directory,
-];
+interface FolderRead {
+	readonly isPending: boolean;
+	readonly isError: boolean;
+	readonly data: FolderRules | null | undefined;
+}
+
+/**
+ * `error` when the primary folder (where the chat works) couldn't be read,
+ * even if other folders answered, so its files never silently drop out;
+ * `ready` once any folder answered; `error` when every folder failed;
+ * `unavailable` when the server has no `config.rules`.
+ */
+function rulesStatus(
+	connected: boolean,
+	reads: readonly FolderRead[],
+	primaryIndex: number,
+): WorkspaceRulesStatus {
+	if (!connected || reads.some((read) => read.isPending)) return "pending";
+	if (reads[primaryIndex]?.isError) return "error";
+	if (reads.some((read) => read.data)) return "ready";
+	if (reads.some((read) => read.isError)) return "error";
+	return "unavailable";
+}
 
 const trimSeparators = (path: string) => path.replace(/[\\/]+$/u, "");
 
@@ -84,8 +100,8 @@ function filesOf(folder: RulesFolder, rules: FolderRules | undefined): Instructi
 /**
  * The instruction files (AGENTS.md) Kilo loads for a chat's folders, read
  * from the server's `config.rules` — never from the disk directly — and
- * cached per folder until `refetch`. `unavailable` when the server can't say
- * for any folder (older Kilo builds).
+ * cached per folder until `refetch`. `unavailable` when the server has no
+ * route (older Kilo builds), `error` when a read failed for another reason.
  */
 export function useWorkspaceRules(folders: readonly RulesFolder[]): WorkspaceRules {
 	const { connection } = useChatConnection();
@@ -93,19 +109,17 @@ export function useWorkspaceRules(folders: readonly RulesFolder[]): WorkspaceRul
 	const results = useQueries({
 		queries: folders.map((folder) => ({
 			queryKey: rulesQueryKey(connection, folder.path),
-			queryFn: () => readFolderRules(connection!, folder.path).then((rules) => rules ?? null),
+			queryFn: () => (connection ? fetchRules(connection, folder.path) : null),
 			enabled: connection !== undefined,
 			staleTime: Number.POSITIVE_INFINITY,
 			refetchOnWindowFocus: false,
 		})),
 	});
-	const pending = connection === undefined || results.some((result) => result.isPending);
 	const files = folders.flatMap((folder, index) =>
 		filesOf(folder, results[index]?.data ?? undefined),
 	);
-	const anyAnswered = results.some((result) => result.data);
-	const status: WorkspaceRulesStatus = pending ? "pending" : anyAnswered ? "ready" : "unavailable";
 	const primaryIndex = folders.findIndex((folder) => folder.isPrimary);
+	const status = rulesStatus(connection !== undefined, results, primaryIndex);
 	const primary = folders[primaryIndex];
 	const primaryRules = results[primaryIndex]?.data ?? undefined;
 	const primaryTargetExists = primaryRules?.files.some(
@@ -120,9 +134,19 @@ export function useWorkspaceRules(folders: readonly RulesFolder[]): WorkspaceRul
 	const createPrimary =
 		connection && primary
 			? async (content: string) => {
-					const written = await writeFolderRules(connection, primary.path, content);
-					queryClient.setQueryData(rulesQueryKey(connection, primary.path), written);
-					return written.target;
+					// Re-read before writing: a file created since the cached read must not be
+					// replaced with the starter template.
+					const key = rulesQueryKey(connection, primary.path);
+					const settle = async (rules: FolderRules) => {
+						await queryClient.cancelQueries({ queryKey: key });
+						queryClient.setQueryData(key, rules);
+						return rules.target;
+					};
+					const current = await readFolderRules(connection, primary.path);
+					if (current?.files.some((file) => file.path === current.target && file.exists)) {
+						return settle(current);
+					}
+					return settle(await writeFolderRules(connection, primary.path, content));
 				}
 			: undefined;
 

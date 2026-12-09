@@ -45,6 +45,9 @@ function triggerLabel(rules: WorkspaceRules) {
 	if (rules.status === "unavailable") {
 		return <span className="text-muted-foreground">Instructions unavailable</span>;
 	}
+	if (rules.status === "error") {
+		return <span className="text-muted-foreground">Couldn&apos;t read instructions</span>;
+	}
 	const [only, ...others] = rules.loaded;
 	if (!only) return <span className="text-muted-foreground">No instructions</span>;
 	if (others.length === 0 && only.name === "AGENTS.md") return "AGENTS.md";
@@ -222,6 +225,21 @@ function InstructionsContent(props: ComposerActionPopoverProps) {
 				<p className="text-muted-foreground text-xs" data-qa-id="kilo-instructions-unavailable">
 					This version of Kilo can&apos;t list instruction files.
 				</p>
+			) : rules.status === "error" ? (
+				<div className="flex flex-col items-start gap-2">
+					<p className="text-muted-foreground text-xs" data-qa-id="kilo-instructions-error">
+						Couldn&apos;t read instruction files.
+					</p>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						data-qa-id="kilo-instructions-retry"
+						onClick={() => rules.refetch()}
+					>
+						Try again
+					</Button>
+				</div>
 			) : (
 				<ul className="flex flex-col gap-2" data-qa-id="kilo-instructions-files">
 					{rules.files.map((file) => (

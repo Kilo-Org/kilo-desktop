@@ -244,7 +244,7 @@ describe("ModelSettingsPanel", () => {
 		await expect
 			.element(
 				screen.getByText(
-					"Off by default for faster local inference. Workspace instructions (AGENTS.md) are always included. Turn on to also give this model Kilo's coding instructions and the tools available in chat.",
+					"Off by default for faster local inference. Workspace instructions (AGENTS.md) are always included, trimmed to fit the context length. Turn on to also give this model Kilo's coding instructions and the tools available in chat.",
 				),
 			)
 			.toBeVisible();

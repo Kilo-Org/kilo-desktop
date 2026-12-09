@@ -37,6 +37,24 @@ function launchFlags(model: LocalModel, recipe: ModelLaunchRecipe | null): Recor
 	return Object.fromEntries([...recipeEntries, ...ownEntries]);
 }
 
+/**
+ * The context, in tokens, llama-server launches `model` with: a context flag
+ * when one is set, else the person's setting, else the recipe's; undefined
+ * when none is, so llama-server picks its own.
+ */
+export function launchContextLength(
+	model: LocalModel,
+	recipe: ModelLaunchRecipe | null,
+): number | undefined {
+	const flags = launchFlags(model, recipe);
+	const flag = CONTEXT_FLAGS.map((key) => flags[key]).find((value) => value !== undefined);
+	if (flag !== undefined) {
+		const tokens = Number(flag);
+		return Number.isFinite(tokens) && tokens > 0 ? tokens : undefined;
+	}
+	return model.settings?.contextLength ?? recipe?.contextLength;
+}
+
 function renderPresetSection(model: LocalModel, recipe: ModelLaunchRecipe | null): string {
 	const lines = [`[${model.id}]`, `model = ${model.path}`];
 	const flags = launchFlags(model, recipe);

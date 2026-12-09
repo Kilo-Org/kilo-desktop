@@ -197,7 +197,7 @@ function AgentPane({
 					directory: current.directory,
 				})
 				.catch(() => undefined),
-			folderInstructionsOver(() => services.chat.connection(), folders),
+			folderInstructionsOver(services.queries, () => services.chat.connection(), folders),
 		]);
 		return chatSystemPrompt(folders, config?.instructions ?? [], folderInstructions);
 	};

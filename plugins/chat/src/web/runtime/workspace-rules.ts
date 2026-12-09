@@ -22,19 +22,27 @@ export interface FolderRules {
 export type RulesReader = (directory: string) => Promise<FolderRules | undefined>;
 
 /**
- * The project instruction files Kilo loads for `directory`. Undefined when
- * the server has no `config.rules` (older builds) or can't read them: callers
- * show the instructions as unavailable rather than failing the chat.
+ * The project instruction files Kilo loads for `directory`. Undefined when the
+ * server has no `config.rules` (older builds); any other failure throws so a
+ * caller can tell an unsupported server from a transient error.
  */
 export async function readFolderRules(
 	connection: ServerConnection,
 	directory: string,
 ): Promise<FolderRules | undefined> {
-	const { data } = await directoryClient(connection, directory)
-		.config.rules({}, { throwOnError: false })
-		.catch(() => ({ data: undefined }));
-	if (!data || !Array.isArray(data.files)) return undefined;
-	return { directory, target: data.target, files: data.files };
+	const { data, response } = await directoryClient(connection, directory).config.rules(
+		{},
+		{ throwOnError: false },
+	);
+	if (data && Array.isArray(data.files)) {
+		return { directory, target: data.target, files: data.files };
+	}
+	// 404/405: an older build without the route. Anything else is a real
+	// failure (5xx, network, abort) that the caller should surface or retry.
+	if (response?.status === 404 || response?.status === 405) return undefined;
+	throw new Error(
+		`Could not read instructions for ${directory}${response ? ` (${String(response.status)})` : ""}`,
+	);
 }
 
 /**

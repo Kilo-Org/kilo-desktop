@@ -158,6 +158,12 @@ export class FakeKiloServer {
 	rules: Record<string, { name: string; path: string; content: string }[]> = {};
 	/** Whether `/config/rules` is missing, as on Kilo builds older than it. */
 	rulesUnavailable = false;
+	/** When set, `/config/rules` fails with this status instead of answering. */
+	rulesFailureStatus: number | undefined;
+	/** Folders whose `/config/rules` fails with 500 while the others answer. */
+	rulesFailingDirectories: Set<string> = new Set();
+	/** Holds `/config/rules` answers until it resolves, as a slow or cold server would. */
+	rulesGate?: Promise<void>;
 	/** What `/command` lists: Kilo's slash commands. */
 	commands: Record<string, unknown>[] = [
 		{
@@ -372,7 +378,10 @@ export class FakeKiloServer {
 			const project = recorded.directory ? this.configByDirectory[recorded.directory] : undefined;
 			return json({ ...this.config, ...project });
 		}
-		if (url.pathname === "/config/rules") return this.#rules(request.method, recorded);
+		if (url.pathname === "/config/rules") {
+			await this.rulesGate;
+			return this.#rules(request.method, recorded);
+		}
 		if (url.pathname === "/command") {
 			await this.commandsGate;
 			return json(this.commands);
@@ -557,6 +566,9 @@ export class FakeKiloServer {
 	#rules(method: string, recorded: RecordedRequest): Response {
 		if (this.rulesUnavailable) return json({ message: "Not found" }, 404);
 		const directory = recorded.directory ?? "/";
+		if (this.rulesFailureStatus !== undefined || this.rulesFailingDirectories.has(directory)) {
+			return json({ message: "Could not read rules" }, this.rulesFailureStatus ?? 500);
+		}
 		const target = `${directory.replace(/\/$/, "")}/AGENTS.md`;
 		if (method === "PUT") {
 			const { content } = recorded.body as { content: string };

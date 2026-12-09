@@ -152,6 +152,15 @@ describe("useAgentSelection", () => {
 		expect(result.current.agent).toBe("ask");
 	});
 
+	it("resolves a legacy `build` agent Kilo saved for a chat to `code`", () => {
+		const catalog = { ...OPTIMISTIC_AGENT_CATALOG, defaultAgent: "plan" };
+		const { result } = renderHook(() => useAgentSelection(catalog, "chat-a"));
+
+		act(() => result.current.hydrateThreadAgent("chat-a", "build"));
+
+		expect(result.current.agent).toBe("code");
+	});
+
 	it("promotes an untouched draft with the workspace's default agent", () => {
 		const catalog = { ...OPTIMISTIC_AGENT_CATALOG, defaultAgent: "plan" };
 		const { result, rerender } = renderHook(

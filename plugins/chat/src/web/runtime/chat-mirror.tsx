@@ -1,5 +1,5 @@
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
-import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { QueryClientProvider, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import { useDomainObject } from "@kilo-desktop/kernel/web";
@@ -67,6 +67,7 @@ function MirrorRuntime({
 	children: ReactNode;
 }) {
 	const chats = useDomainObject(Chats);
+	const queries = useQueryClient();
 	const directoryOf = (id: string) => chats?.getState().chats[id]?.directory ?? null;
 	const getSystem = async (id: string) => {
 		const chat = chats?.getState().chats[id];
@@ -80,7 +81,7 @@ function MirrorRuntime({
 					directory: chat?.directory ?? null,
 				})
 				.catch(() => undefined),
-			folderInstructionsOver(() => services.connection(), folders),
+			folderInstructionsOver(queries, () => services.connection(), folders),
 		]);
 		return chatSystemPrompt(folders, config?.instructions ?? [], folderInstructions);
 	};

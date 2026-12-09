@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { HTML_RENDER_SYSTEM_PROMPT } from "../../contracts";
+import {
+	DESKTOP_CONTEXT_END,
+	DESKTOP_CONTEXT_START,
+	HTML_RENDER_SYSTEM_PROMPT,
+} from "../../contracts";
 import {
 	additionalFolderInstructions,
 	chatSystemPrompt,
@@ -25,20 +29,29 @@ describe("chat system prompts", () => {
 
 	it("has no workspace context without a primary folder", () => {
 		expect(workspaceSystemPrompt([])).toBeUndefined();
-		expect(chatSystemPrompt([], [" "])).toBe(HTML_RENDER_SYSTEM_PROMPT);
+		expect(chatSystemPrompt([], [" "], [])).toBe(
+			[DESKTOP_CONTEXT_START, HTML_RENDER_SYSTEM_PROMPT, DESKTOP_CONTEXT_END].join("\n\n"),
+		);
 	});
 
 	it("joins the context, when to show visuals and session instructions", () => {
-		expect(chatSystemPrompt([], ["One", "Two"])).toBe(`${HTML_RENDER_SYSTEM_PROMPT}\n\nOne\n\nTwo`);
-		expect(chatSystemPrompt(FOLDERS, [])).toContain("desktop_chat_html_render");
+		expect(chatSystemPrompt([], ["One", "Two"], [])).toBe(
+			[DESKTOP_CONTEXT_START, HTML_RENDER_SYSTEM_PROMPT, "One", "Two", DESKTOP_CONTEXT_END].join(
+				"\n\n",
+			),
+		);
+		expect(chatSystemPrompt(FOLDERS, [], [])).toContain("desktop_chat_html_render");
 	});
 
-	it("puts additional folders' instructions after the workspace context", () => {
+	it("puts additional folders' instructions last, inside the Desktop context lines", () => {
 		const prompt = chatSystemPrompt(FOLDERS, ["Session"], ["Instructions from: /lib/AGENTS.md\nX"]);
 		const parts = prompt.split("\n\n");
-		expect(parts[0]).toContain("Workspace context");
-		expect(parts[1]).toBe("Instructions from: /lib/AGENTS.md\nX");
-		expect(parts.at(-1)).toBe("Session");
+		expect(parts[0]).toBe(DESKTOP_CONTEXT_START);
+		expect(parts[1]).toContain("Workspace context");
+		expect(parts[2]).toBe(HTML_RENDER_SYSTEM_PROMPT);
+		expect(parts[3]).toBe("Session");
+		expect(parts[4]).toBe("Instructions from: /lib/AGENTS.md\nX");
+		expect(parts.at(-1)).toBe(DESKTOP_CONTEXT_END);
 	});
 
 	it("puts a worktree in place of the primary folder", () => {

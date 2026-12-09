@@ -143,8 +143,6 @@ async function openInstalledFilters() {
 }
 
 async function openShowFilters() {
-	if (page.getByTestId("marketplace-user-filter").query()) return;
-	await page.getByTestId("marketplace-show-filter").click();
 	await expect.element(page.getByTestId("marketplace-user-filter")).toBeVisible();
 }
 
@@ -742,7 +740,7 @@ describe("MarketplaceSettings", () => {
 			.toBeVisible();
 	});
 
-	it("clips a collapsed header description at the first sentence", async () => {
+	it("uses the first sentence for the installed card summary and the full description in details", async () => {
 		await renderPage({
 			...snapshot,
 			items: [],
@@ -915,7 +913,8 @@ describe("MarketplaceSettings", () => {
 		});
 
 		await openInstalledFilters();
-		await expect.element(page.getByTestId("marketplace-user-filter")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("marketplace-user-filter")).toBeVisible();
+		await expect.element(page.getByTestId("marketplace-built-in-filter")).toBeVisible();
 		await expect.element(page.getByTestId("marketplace-reset-filters")).not.toBeInTheDocument();
 		await expect
 			.element(page.getByTestId("marketplace-workspace-filter-workspace-1"))
@@ -1807,16 +1806,27 @@ describe("MarketplaceSettings", () => {
 		await openBrowse();
 		await expect.element(page.getByTestId("marketplace-item-agent-reviewer")).toBeVisible();
 		await page.getByTestId("marketplace-type-agent").click();
-		await page.getByTestId("marketplace-type-skill").click();
-		await expect.element(page.getByTestId("marketplace-item-skill-notebooks")).toBeVisible();
-		await expect.element(page.getByTestId("marketplace-item-agent-reviewer")).toBeVisible();
 		await expect
 			.element(page.getByTestId("marketplace-type-agent"))
 			.toHaveAttribute("aria-pressed", "true");
+		await expect.element(page.getByTestId("marketplace-item-agent-reviewer")).toBeVisible();
+		await expect
+			.element(page.getByTestId("marketplace-item-skill-notebooks"))
+			.not.toBeInTheDocument();
+
+		await page.getByTestId("marketplace-type-skill").click();
+		await expect.element(page.getByTestId("marketplace-item-skill-notebooks")).toBeVisible();
+		await expect
+			.element(page.getByTestId("marketplace-item-agent-reviewer"))
+			.not.toBeInTheDocument();
+		await expect
+			.element(page.getByTestId("marketplace-type-agent"))
+			.toHaveAttribute("aria-pressed", "false");
 		await expect
 			.element(page.getByTestId("marketplace-type-skill"))
 			.toHaveAttribute("aria-pressed", "true");
 
+		await page.getByTestId("marketplace-type-all").click();
 		await page.getByTestId("marketplace-category-data").click();
 		await page.getByTestId("marketplace-category-engineering").click();
 		await expect.element(page.getByTestId("marketplace-item-skill-notebooks")).toBeVisible();
@@ -1825,7 +1835,6 @@ describe("MarketplaceSettings", () => {
 		await expect
 			.element(page.getByTestId("marketplace-category-all"))
 			.toHaveAttribute("aria-pressed", "true");
-		await page.getByTestId("marketplace-type-all").click();
 		await expect
 			.element(page.getByTestId("marketplace-type-all"))
 			.toHaveAttribute("aria-pressed", "true");

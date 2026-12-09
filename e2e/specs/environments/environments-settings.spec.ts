@@ -16,7 +16,6 @@ test.describe("Conda Environments settings", () => {
 	});
 
 	test("lists the sandbox's conda environments @smoke", async ({ environmentsPage }) => {
-		await environmentsPage.verifySectionDescription();
 		await environmentsPage.verifyEnvironmentListed(environmentsData.seededEnvName);
 	});
 });

@@ -55,7 +55,7 @@ export function SettingsBreadcrumbs({
 	const section = useSettingsSections().find((candidate) => candidate.id === sectionId);
 	const drilled = section ? (trail?.crumbs ?? []) : [];
 
-	const crumbs: Crumb[] = [{ kind: "text", label: "Settings" }];
+	const crumbs: Crumb[] = [];
 	if (section) {
 		if (drilled.length > 0) {
 			crumbs.push(
@@ -81,7 +81,7 @@ export function SettingsBreadcrumbs({
 
 	return (
 		<Breadcrumb className="min-w-0" data-qa-id="settings-breadcrumbs">
-			<BreadcrumbList className="flex-nowrap">
+			<BreadcrumbList className="flex-nowrap text-sm">
 				{keyed.map(({ key, crumb }, index) => (
 					<Fragment key={key}>
 						{index > 0 ? <BreadcrumbSeparator /> : null}
@@ -108,11 +108,11 @@ export function SettingsBreadcrumbs({
 						</BreadcrumbItem>
 					</Fragment>
 				))}
-				<BreadcrumbSeparator />
+				{keyed.length > 0 ? <BreadcrumbSeparator /> : null}
 				<BreadcrumbItem className="min-w-0">
 					<span
 						aria-current="page"
-						className="text-foreground flex min-w-0 items-center font-medium"
+						className="text-foreground flex min-w-0 items-center text-sm font-semibold"
 						data-qa-id="settings-breadcrumb-current"
 					>
 						<span ref={titleSlot} className="peer flex min-w-0 items-center gap-2 empty:hidden" />

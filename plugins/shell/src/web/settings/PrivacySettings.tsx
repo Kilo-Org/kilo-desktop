@@ -11,8 +11,13 @@ import {
 	SettingsTarget,
 } from "@kilo-desktop/ui/components/settings-page-header";
 import { Skeleton, SkeletonText } from "@kilo-desktop/ui/components/skeleton";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import {
+	SUMMARY_CARD_FILL,
+	SUMMARY_CARD_SURFACE,
+	SummaryCard,
+} from "@kilo-desktop/ui/components/summary-card";
 import { Switch } from "@kilo-desktop/ui/components/switch";
+import { cn } from "@kilo-desktop/ui/lib/utils";
 
 const FREE_MODELS_DATA_HANDLING_URL = "https://kilo.ai/docs/getting-started/using-kilo-for-free";
 
@@ -48,8 +53,8 @@ export function PrivacySettings() {
 	return (
 		<div className="flex min-w-0 flex-col gap-6">
 			<SettingsPageHeader />
-			<div className="min-w-0" data-qa-id="privacy-settings">
-				<div className="bg-card min-w-0 overflow-hidden rounded-lg border">
+			<div className="flex min-w-0 flex-col gap-4" data-qa-id="privacy-settings">
+				<div className={SUMMARY_CARD_SURFACE}>
 					{choice === undefined ? (
 						<SummaryCard.Row role="status" aria-busy="true" aria-label="Loading privacy settings">
 							<SummaryCard.Content>
@@ -65,7 +70,7 @@ export function PrivacySettings() {
 							</SummaryCard.Actions>
 						</SummaryCard.Row>
 					) : (
-						<div className="divide-border divide-y">
+						<>
 							<SettingsTarget setting="kilo.shell/usage-analytics">
 								<SummaryCard.Row>
 									<SummaryCard.Content>
@@ -89,14 +94,17 @@ export function PrivacySettings() {
 									</SummaryCard.Actions>
 								</SummaryCard.Row>
 							</SettingsTarget>
-							{error ? <FieldError className="px-3 py-3 text-sm">{error}</FieldError> : null}
-						</div>
+							{error ? <FieldError className="px-4 py-3 text-xs">{error}</FieldError> : null}
+						</>
 					)}
 				</div>
-				<Alert className="mt-4" data-qa-id="privacy-free-models-note">
-					<TriangleAlertIcon aria-hidden="true" className="text-amber-500" />
+				<Alert
+					className={cn(SUMMARY_CARD_FILL, "rounded-lg border-0 px-4 py-3")}
+					data-qa-id="privacy-free-models-note"
+				>
+					<TriangleAlertIcon aria-hidden="true" className="text-warning" />
 					<AlertTitle>Data handling for free models</AlertTitle>
-					<AlertDescription>
+					<AlertDescription className="text-xs">
 						Free models may route your requests to providers that log prompts and outputs and use
 						them to improve their services. Do not submit personal or confidential data when using
 						free models. Learn more about data handling for free models{" "}

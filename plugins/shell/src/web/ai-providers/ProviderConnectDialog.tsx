@@ -388,7 +388,7 @@ function MethodSelectView({
 			</ItemGroup>
 
 			<DialogFooter>
-				<Button type="button" variant="outline" disabled={disabled} onClick={onBack}>
+				<Button type="button" variant="secondary" disabled={disabled} onClick={onBack}>
 					Back
 				</Button>
 				<Button type="button" variant="ghost" disabled={disabled} onClick={onCancel}>
@@ -671,7 +671,7 @@ function ApiKeyConnectView({
 			{shownServerError ? <FieldError>{shownServerError}</FieldError> : null}
 
 			<DialogFooter>
-				<Button type="button" variant="outline" disabled={pending} onClick={onBack}>
+				<Button type="button" variant="secondary" disabled={pending} onClick={onBack}>
 					Back
 				</Button>
 				<Button type="submit" disabled={pending} data-qa-id="kilo-providers-connect">
@@ -743,7 +743,7 @@ function OAuthPromptsView({
 			/>
 
 			<DialogFooter>
-				<Button type="button" variant="outline" onClick={onBack}>
+				<Button type="button" variant="secondary" onClick={onBack}>
 					Back
 				</Button>
 				<Button type="submit" data-qa-id="kilo-providers-oauth-continue">
@@ -773,7 +773,7 @@ function OAuthAuthorizingView({
 			</div>
 
 			<DialogFooter>
-				<Button type="button" variant="outline" onClick={onBack}>
+				<Button type="button" variant="secondary" onClick={onBack}>
 					Back
 				</Button>
 				<Button type="button" variant="ghost" onClick={onCancel}>
@@ -901,7 +901,7 @@ function OAuthAutoView({
 			</div>
 
 			<DialogFooter>
-				<Button type="button" variant="outline" onClick={onBack}>
+				<Button type="button" variant="secondary" onClick={onBack}>
 					Back
 				</Button>
 				<Button type="button" variant="ghost" onClick={onCancel}>
@@ -976,7 +976,7 @@ function OAuthCodeView({
 				<div>
 					<Button
 						type="button"
-						variant="outline"
+						variant="secondary"
 						size="sm"
 						onClick={() => onOpenExternal(authorization.url)}
 						data-qa-id="kilo-providers-oauth-open-browser"
@@ -1008,7 +1008,7 @@ function OAuthCodeView({
 			</Field>
 
 			<DialogFooter>
-				<Button type="button" variant="outline" disabled={submitting} onClick={onBack}>
+				<Button type="button" variant="secondary" disabled={submitting} onClick={onBack}>
 					Back
 				</Button>
 				<Button type="submit" disabled={submitting} data-qa-id="kilo-providers-connect">

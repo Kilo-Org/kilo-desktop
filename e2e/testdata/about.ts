@@ -1,6 +1,5 @@
 export const aboutData = {
 	pageTitle: "About",
-	pageDescription: "Check the app version, manage updates, and find application logs.",
 	// Semver with an optional prerelease tag, e.g. `0.1.13-preview-261019-10491`.
 	versionPattern: /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/,
 	// The e2e build has no update host compiled in, on any platform.
@@ -10,7 +9,6 @@ export const aboutData = {
 	updateTrackDescription: "Use stable releases or preview builds.",
 	updateTrackValuePattern: /^(?:Stable|Preview)$/,
 	supportTitle: "Support",
-	supportDescription: "Information to include when you contact support.",
 	applicationLogsTitle: "Application logs",
 	// Absolute POSIX or Windows path to electron-log's main log file.
 	logFilePathPattern: /^(?:\/|[A-Za-z]:\\).*main\.log$/,

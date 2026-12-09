@@ -9,15 +9,10 @@ import {
 	useExtensions,
 } from "@kilo-desktop/kernel/web";
 import { Button } from "@kilo-desktop/ui/components/button";
-import {
-	FieldContent,
-	FieldDescription,
-	FieldLegend,
-	FieldSet,
-} from "@kilo-desktop/ui/components/field";
+import { SettingsSection } from "@kilo-desktop/ui/components/settings-page-header";
 import { SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { toast } from "@kilo-desktop/ui/components/sonner";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { revealInFileManagerLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
 import { SupportRow } from "../../../contracts";
@@ -39,20 +34,8 @@ export function AboutSupportSection() {
 	if (!desktopOs && rows.length === 0) return null;
 
 	return (
-		<FieldSet
-			className="min-w-0"
-			aria-labelledby="about-support-heading"
-			data-qa-id="about-support"
-		>
-			<FieldContent>
-				<FieldLegend id="about-support-heading" variant="label" className="mb-0">
-					Support
-				</FieldLegend>
-				<FieldDescription>
-					Learn how to use Kilo Desktop, and find information to include when you contact support.
-				</FieldDescription>
-			</FieldContent>
-			<section className="border-border bg-card divide-border min-w-0 divide-y overflow-hidden rounded-lg border">
+		<SettingsSection title="Support" headingId="about-support-heading" data-qa-id="about-support">
+			<section className={SUMMARY_CARD_SURFACE}>
 				{desktopOs ? (
 					<>
 						<div data-qa-id="about-documentation">
@@ -69,7 +52,7 @@ export function AboutSupportSection() {
 					</div>
 				))}
 			</section>
-		</FieldSet>
+		</SettingsSection>
 	);
 }
 
@@ -82,8 +65,7 @@ function DocumentationRow({ os }: { readonly os: Os }) {
 			</SummaryCard.Content>
 			<SummaryCard.Actions>
 				<Button
-					size="sm"
-					variant="outline"
+					variant="secondary"
 					data-qa-id="about-open-documentation"
 					onClick={() =>
 						void os.methods.openExternal({ url: DOCUMENTATION_URL }).catch(() => undefined)
@@ -122,15 +104,14 @@ function ApplicationLogsRow({ os }: { readonly os: Os }) {
 						{logFilePath === undefined ? (
 							<SkeletonText className="w-56" />
 						) : (
-							<code className="text-2xs break-all">{logFilePath}</code>
+							<code className="text-xs break-all">{logFilePath}</code>
 						)}
 					</SummaryCard.Description>
 				)}
 			</SummaryCard.Content>
 			<SummaryCard.Actions>
 				<Button
-					size="sm"
-					variant="outline"
+					variant="secondary"
 					data-qa-id="about-show-log-file"
 					onClick={() => void showLogFile()}
 				>

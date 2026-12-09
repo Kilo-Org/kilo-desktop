@@ -10,7 +10,6 @@ test.beforeEach(async ({ appShellPage, accountPage }) => {
 test.describe("Account settings @smoke", () => {
 	test("verifies account page layout", async ({ accountPage }) => {
 		await accountPage.verifyPageHeading();
-		await accountPage.verifyPageDescription();
 		await accountPage.verifyAccountsRegion();
 	});
 

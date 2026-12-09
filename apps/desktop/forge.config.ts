@@ -35,6 +35,7 @@ import { writeAppLegalFiles } from "./config/third-party-notices.js";
 import { listWorkspacePackageNames } from "./config/workspace-packages.js";
 import { getRpmVersion, LINUX_PACKAGE_FORMAT_FILE } from "./config/linux-package.js";
 import { createNotebookPackagingPlan } from "@kilo-desktop/plugin-notebook/packaging";
+import { createPagesPackagingPlan } from "@kilo-desktop/plugin-pages/packaging";
 import { createBridgePackagingPlan } from "@kilo-desktop/plugin-environments/packaging";
 import {
 	ensureNodePtySpawnHelpersExecutable,
@@ -82,6 +83,9 @@ const notebookPackaging = publishingSavedMakeResults ? undefined : createNoteboo
 // kilo.environments' conda bridge (staged by its prepare-assets) and the
 // third-party notices its payload carries.
 const bridgePackaging = publishingSavedMakeResults ? undefined : createBridgePackagingPlan();
+// kilo.pages' Pages server bundle and celld sidecar (staged by its
+// prepare-assets on darwin-arm64, linux-x64 and linux-arm64).
+const pagesPackaging = publishingSavedMakeResults ? undefined : createPagesPackagingPlan();
 const parcelWatcherBindingPackages = [
 	"@parcel/watcher-android-arm64",
 	"@parcel/watcher-darwin-arm64",
@@ -131,6 +135,7 @@ const extraResources = [
 	path.join(workspaceRoot, "plugins/terminal/resources/terminal"),
 	...(notebookPackaging?.extraResources ?? []),
 	...(bridgePackaging?.extraResources ?? []),
+	...(pagesPackaging?.extraResources ?? []),
 ];
 
 // Vite `build.license` lists of every bundle that ships, read by

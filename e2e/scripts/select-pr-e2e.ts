@@ -142,6 +142,7 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 		specDirectory("e2e", "specs", "notebook"),
 		specDirectory("e2e", "specs", "chat") + "welcome-shortcuts",
 	],
+	pages: [specDirectory("e2e", "specs", "pages")],
 	marketplace: [specDirectory("e2e", "specs", "marketplace")],
 	"local-inference": [
 		specDirectory("e2e", "specs", "local-inference"),

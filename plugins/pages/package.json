@@ -1,0 +1,53 @@
+{
+	"name": "@kilo-desktop/plugin-pages",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"description": "kilo.pages: nteract Pages served on this device, in a work session's panes and to the agent",
+	"author": "Anaconda, Inc.",
+	"license": "SEE LICENSE IN ../../LICENSE.md",
+	"exports": {
+		"./plugin.json": "./plugin.json",
+		"./main": "./src/main/index.ts",
+		"./web": "./src/web/index.ts",
+		"./contracts": "./src/contracts/index.ts",
+		"./packaging": "./src/packaging/index.ts"
+	},
+	"scripts": {
+		"check": "tsc --noEmit -p tsconfig.json",
+		"fetch-celld": "node --env-file-if-exists=.env.local --import tsx scripts/fetch-celld.ts",
+		"fetch-pages-server": "node --env-file-if-exists=.env.local --import tsx scripts/fetch-pages-server.ts",
+		"prepare-assets": "pnpm run fetch-celld && pnpm run fetch-pages-server",
+		"test": "vitest run",
+		"coverage": "vitest run --coverage"
+	},
+	"dependencies": {
+		"@kilo-desktop/kernel": "workspace:*",
+		"@kilo-desktop/plugin-core": "workspace:*",
+		"@kilo-desktop/plugin-work-sessions": "workspace:*",
+		"@kilo-desktop/ui": "workspace:*",
+		"lucide-react": "catalog:",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
+		"tar": "^8.1.4",
+		"zod": "catalog:"
+	},
+	"devDependencies": {
+		"@tailwindcss/vite": "^4.3.5",
+		"@testing-library/react": "^16.3.2",
+		"@types/node": "^26.6.11",
+		"@types/react": "^19.3.3",
+		"@types/react-dom": "^19.3.0",
+		"@vitejs/plugin-react": "^6.3.1",
+		"@vitest/browser": "5.1.2",
+		"@vitest/browser-playwright": "5.1.2",
+		"@vitest/coverage-v8": "catalog:",
+		"oxc-transform-react": "~0.158.0",
+		"playwright": "catalog:",
+		"tailwindcss": "^4.3.5",
+		"tsx": "^4.23.15",
+		"typescript": "catalog:",
+		"vite": "catalog:",
+		"vitest": "catalog:"
+	}
+}

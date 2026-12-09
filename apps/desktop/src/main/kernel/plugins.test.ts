@@ -10,6 +10,7 @@ import environmentsManifest from "@kilo-desktop/plugin-environments/plugin.json"
 import filesManifest from "@kilo-desktop/plugin-files/plugin.json";
 import gitManifest from "@kilo-desktop/plugin-git/plugin.json";
 import notebookManifest from "@kilo-desktop/plugin-notebook/plugin.json";
+import pagesManifest from "@kilo-desktop/plugin-pages/plugin.json";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import terminalManifest from "@kilo-desktop/plugin-terminal/plugin.json";
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
@@ -64,6 +65,14 @@ describe("bundled plugin wiring", () => {
 		expect(root).toBeDefined();
 		const manifest = JSON.parse(readFileSync(path.join(root!, "plugin.json"), "utf8"));
 		expect(manifest.id).toBe(environmentsManifest.id);
+	});
+
+	it("resolves kilo.pages' package folder, where its Pages build and celld are staged into resources/", () => {
+		const root = bundledPluginRoot(pagesManifest.id);
+
+		expect(root).toBeDefined();
+		const manifest = JSON.parse(readFileSync(path.join(root!, "plugin.json"), "utf8"));
+		expect(manifest.id).toBe(pagesManifest.id);
 	});
 
 	it("has no package folder for plugins without resources", () => {

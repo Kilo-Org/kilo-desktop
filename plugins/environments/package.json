@@ -28,7 +28,7 @@
 		"@kilo-desktop/plugin-local-inference": "workspace:*",
 		"@kilo-desktop/plugin-shell": "workspace:*",
 		"@kilo-desktop/ui": "workspace:*",
-		"@tanstack/react-query": "^5.108.6",
+		"@tanstack/react-query": "^5.108.7",
 		"@tanstack/react-virtual": "^3.14.32",
 		"lucide-react": "catalog:",
 		"react": "^19.3.1",

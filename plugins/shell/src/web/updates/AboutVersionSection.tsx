@@ -6,7 +6,11 @@ import { Button } from "@kilo-desktop/ui/components/button";
 import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
 import { SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { FieldLegend, FieldSet } from "@kilo-desktop/ui/components/field";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import {
+	SUMMARY_CARD_DETAIL,
+	SUMMARY_CARD_SURFACE,
+	SummaryCard,
+} from "@kilo-desktop/ui/components/summary-card";
 import {
 	Select,
 	SelectContent,
@@ -104,21 +108,18 @@ export function AboutVersionSection() {
 
 	return (
 		<>
-			<section
-				className="border-border bg-card divide-border min-w-0 divide-y overflow-hidden rounded-lg border"
-				data-qa-id="about-version"
-			>
+			<section className={SUMMARY_CARD_SURFACE} data-qa-id="about-version">
 				<div>
 					<SummaryCard.Row>
 						<SummaryCard.Content>
 							<SummaryCard.Title>
 								Version
 								{state ? (
-									<code className="text-muted-foreground text-2xs font-medium">
+									<code className="text-muted-foreground text-xs font-medium">
 										{state.currentVersion}
 									</code>
 								) : (
-									<SkeletonText className="text-2xs w-12" />
+									<SkeletonText className="w-12 text-xs" />
 								)}
 							</SummaryCard.Title>
 							{state ? (
@@ -139,7 +140,6 @@ export function AboutVersionSection() {
 						<SummaryCard.Actions>
 							{state?.status === "downloaded" ? (
 								<Button
-									size="sm"
 									className={ACTION_WIDTH}
 									data-qa-id="update-install"
 									onClick={() => setConfirmOpen(true)}
@@ -148,7 +148,6 @@ export function AboutVersionSection() {
 								</Button>
 							) : downloadUrl ? (
 								<Button
-									size="sm"
 									className={ACTION_WIDTH}
 									data-qa-id="update-download"
 									onClick={() => void openDownload(downloadUrl)}
@@ -158,8 +157,7 @@ export function AboutVersionSection() {
 								</Button>
 							) : (
 								<Button
-									size="sm"
-									variant="outline"
+									variant="secondary"
 									className={ACTION_WIDTH}
 									disabled={!state?.enabled || updateBusy}
 									data-qa-id="update-check"
@@ -196,7 +194,7 @@ export function AboutVersionSection() {
 								>
 									<SelectTrigger
 										id="update-track"
-										size="sm"
+										variant="secondary"
 										aria-label="Update track"
 										className={ACTION_WIDTH}
 										disabled={!state?.enabled || updateBusy || state?.status === "downloaded"}
@@ -220,7 +218,7 @@ export function AboutVersionSection() {
 						{/* Below the row, not inside it, so the select keeps its place as this comes and goes. */}
 						{stableVersion ? (
 							<SummaryCard.Description
-								className="-mt-1.5 line-clamp-none px-3 pb-3 text-xs"
+								className="-mt-1.5 line-clamp-none px-4 pb-3.5 text-xs"
 								data-qa-id="update-track-awaiting-stable"
 							>
 								You're on a Preview build. You'll be offered Stable {stableVersion} or later once
@@ -241,11 +239,11 @@ export function AboutVersionSection() {
 				{state?.releaseNotes.some(hasVisibleReleaseNotes) ? (
 					// Native fieldsets paint their border and background from the legend's
 					// midline, so the surface lives on this wrapper instead.
-					<div className="bg-background/60 p-4">
-						<FieldSet data-qa-id="update-release-notes">
-							<FieldLegend className="flex items-baseline gap-2">
+					<div className={SUMMARY_CARD_DETAIL}>
+						<FieldSet className="gap-2.5" data-qa-id="update-release-notes">
+							<FieldLegend variant="label" className="mb-0 flex items-baseline gap-2">
 								What's changed
-								<code className="text-muted-foreground text-2xs font-medium">
+								<code className="text-muted-foreground text-xs font-medium">
 									{releaseNotesVersion}
 								</code>
 							</FieldLegend>

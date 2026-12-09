@@ -32,7 +32,7 @@ describe("Account settings", () => {
 		await openAccount([accounts()]);
 
 		await expect.element(page.getByTestId("settings-section-heading")).toHaveTextContent("Account");
-		const general = page.getByTestId("settings-group-general").element().parentElement!;
+		const general = document.querySelector("[data-settings-group='general']")!;
 		expect(general.contains(page.getByTestId("settings-section-account").element())).toBe(true);
 
 		await expect.element(page.getByText("First account")).toBeVisible();

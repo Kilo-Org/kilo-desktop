@@ -2,6 +2,7 @@ import {
 	createContext,
 	useContext,
 	useEffect,
+	useId,
 	useLayoutEffect,
 	useRef,
 	useState,
@@ -12,6 +13,7 @@ import { createPortal } from "react-dom";
 
 import { useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 import { scrollIntoNearestView } from "@kilo-desktop/ui/lib/scroll-into-view";
+import { cn } from "@kilo-desktop/ui/lib/utils";
 
 export type SettingsSectionInfo = {
 	title: string;
@@ -41,15 +43,17 @@ export const SettingsHeaderSlotsProvider = SettingsHeaderSlotsContext.Provider;
 
 /**
  * Page header for a settings section. Every section renders one as the first
- * child of its root, so all settings pages share one heading style. Title and
- * description default to the section's manifest entry; pass them to override
- * (a drill-down view), or pass `description={null}` to hide the default.
- * `leading` renders left of the title (a back button), `children` beside it
- * (a badge), and `actions` on the right (page-level buttons).
+ * child of its root, so all settings pages share one heading style. Title
+ * defaults to the section's manifest entry; pass `title` to override (a
+ * drill-down view), and pass `description` when a drill-down or error view
+ * needs subtitle text. `leading` renders left of the title (a back button),
+ * `children` beside it (a badge), and `actions` on the right (page-level
+ * buttons).
  *
  * In the Settings modal it renders into the modal's frame instead: the title
- * becomes the breadcrumbs' last crumb, the description and actions head the
- * page in one row, and `leading` is left out since the breadcrumbs lead back.
+ * becomes the breadcrumbs' last crumb, `actions` sit beside the close button,
+ * `description` heads the page when provided, and `leading` is left out since
+ * the breadcrumbs lead back.
  */
 export function SettingsPageHeader({
 	title,
@@ -71,9 +75,7 @@ export function SettingsPageHeader({
 	const section = useContext(SettingsSectionContext);
 	const slots = useContext(SettingsHeaderSlotsContext);
 	const displayedTitle = title ?? section?.title;
-	const displayedDescription = description === undefined ? section?.description : description;
-	const descriptionTitle =
-		typeof displayedDescription === "string" ? displayedDescription : undefined;
+	const displayedDescription = description;
 
 	if (slots) {
 		return (
@@ -108,7 +110,7 @@ export function SettingsPageHeader({
 	}
 
 	return (
-		<header className="flex min-w-0 shrink-0 items-start justify-between gap-3">
+		<header className="flex min-w-0 shrink-0 items-start justify-between gap-4 px-4">
 			<div className="min-w-0">
 				<div className="flex min-w-0 items-center gap-2">
 					{leading}
@@ -119,9 +121,8 @@ export function SettingsPageHeader({
 				</div>
 				{displayedDescription ? (
 					<p
-						className="text-muted-foreground mt-0.5 truncate text-sm leading-snug"
+						className="text-muted-foreground mt-1 text-sm leading-normal text-pretty break-words"
 						data-qa-id={descriptionQaId}
-						title={descriptionTitle}
 					>
 						{displayedDescription}
 					</p>
@@ -177,6 +178,53 @@ export function useSettingsTarget(setting: string) {
 		onReached();
 	}, [element, target, setting, onReached]);
 	return { ref: setElement, "data-setting": setting } as const;
+}
+
+export type SettingsSectionProps = Omit<ComponentProps<"section">, "title"> & {
+	title?: ReactNode;
+	actions?: ReactNode;
+	headingId?: string;
+};
+
+/**
+ * Standard Settings section container: single-line subordinate `12px` muted
+ * label aligned to card inner padding (`px-4`, or `pl-4` when trailing
+ * `actions` flush-align to the card's right edge) with `gap-2` vertical rhythm.
+ */
+export function SettingsSection({
+	title,
+	actions,
+	headingId,
+	className,
+	children,
+	...props
+}: SettingsSectionProps) {
+	const generatedId = useId();
+	const id = headingId ?? (title ? generatedId : undefined);
+	return (
+		<section
+			aria-labelledby={id}
+			className={cn("flex min-w-0 flex-col gap-2", className)}
+			{...props}
+		>
+			{title || actions ? (
+				<div
+					className={cn(
+						"flex min-w-0 items-center justify-between gap-4",
+						actions ? "pl-4" : "px-4",
+					)}
+				>
+					{title ? (
+						<h2 id={id} className="text-muted-foreground text-xs font-medium">
+							{title}
+						</h2>
+					) : null}
+					{actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+				</div>
+			) : null}
+			{children}
+		</section>
+	);
 }
 
 /** A `<div>` marking the row a `kilo.shell/setting` lives in; see `useSettingsTarget`. */

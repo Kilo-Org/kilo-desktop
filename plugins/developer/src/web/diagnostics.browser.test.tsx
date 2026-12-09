@@ -20,10 +20,9 @@ import { DEVELOPER_FLAG, DEVELOPER_SETTINGS_CATEGORY } from "../contracts";
 describe("the Developer settings category", () => {
 	const sectionsIn = (id: string) =>
 		[
-			...page
-				.getByTestId(`settings-group-${id}`)
-				.element()
-				.parentElement!.querySelectorAll("[data-qa-id^='settings-section-']"),
+			...document
+				.querySelector(`[data-settings-group="${id}"]`)!
+				.querySelectorAll("[data-qa-id^='settings-section-']"),
 		].map((element) => element.getAttribute("data-qa-id"));
 
 	it("comes last in Settings, with Diagnostics and other plugins' developer sections under it", async () => {
@@ -59,7 +58,7 @@ describe("the Developer settings category", () => {
 
 	async function expectDeveloperHidden() {
 		await page.getByTestId("nav-settings").click();
-		await expect.element(page.getByTestId("settings-group-general")).toBeVisible();
+		await expect.element(page.getByTestId("settings-section-nav")).toBeVisible();
 
 		await expect.element(page.getByTestId("settings-group-developer")).not.toBeInTheDocument();
 		await expect.element(page.getByTestId("settings-section-diagnostics")).not.toBeInTheDocument();

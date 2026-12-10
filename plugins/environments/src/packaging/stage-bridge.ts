@@ -10,10 +10,13 @@
  *   resources/bridge/manifest.json
  *   resources/bridge/python/...
  *   resources/bridge/...
+ *
+ * Staging also adds one file of its own, `python/condarc.d/kilo-desktop-ssl-verify.yml`
+ * (see {@link applySslVerifyDefault}).
  */
 
 import { accessSync, constants, existsSync } from "node:fs";
-import { chmod, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -49,6 +52,62 @@ interface StagedState {
 
 function stateFilePath(resourceRoot: string): string {
 	return path.join(resourceRoot, ".staged-state.json");
+}
+
+/**
+ * The bundled conda's `$CONDA_ROOT/condarc.d`. `CONDA_ROOT` defaults to the
+ * interpreter's `sys.prefix`, which is the payload's `python/` directory on
+ * every platform (`python/bin/python3.11`, `python/python.exe`). The payload
+ * already ships its own rule there (`anaconda-desktop-bridge.yml`).
+ */
+const PAYLOAD_CONDARC_D = path.join("python", "condarc.d");
+const SSL_VERIFY_DEFAULT_FILE = "kilo-desktop-ssl-verify.yml";
+const SSL_VERIFY_DEFAULT = `# Written by kilo-desktop's stage-bridge.ts. Remove once the bridge payload ships this default.
+# Validates TLS against the operating-system certificate store instead of the bundled
+# certifi list, so HTTPS-inspecting corporate proxies with an OS-trusted CA work.
+ssl_verify: truststore
+`;
+const SETS_SSL_VERIFY = /^ssl_verify\s*:/m;
+
+/**
+ * Makes the bundled conda trust the operating-system certificate store.
+ *
+ * Interim: this belongs to the payload build, next to its own `condarc.d`
+ * rule; once a payload sets
+ * `ssl_verify` itself, this steps aside (and should be deleted).
+ *
+ * `$CONDA_ROOT` files sit below the user's in conda's search path, so a
+ * user's `ssl_verify` in `~/.condarc` still wins; only system-wide files
+ * (`C:\ProgramData\conda`, `/etc/conda`) rank lower. An environment variable
+ * (`CONDA_SSL_VERIFY`) was rejected because it overrides every config file.
+ *
+ * Runs on every staging, including an already-staged payload, so staged
+ * directories from before this change pick it up.
+ */
+async function applySslVerifyDefault(resourceRoot: string): Promise<void> {
+	const condarcD = path.join(resourceRoot, PAYLOAD_CONDARC_D);
+	if (!existsSync(condarcD)) {
+		throw new Error(
+			`Bridge payload has no ${PAYLOAD_CONDARC_D} directory, so its conda root moved; ` +
+				`update PAYLOAD_CONDARC_D in stage-bridge.ts: ${resourceRoot}`,
+		);
+	}
+	const target = path.join(condarcD, SSL_VERIFY_DEFAULT_FILE);
+	const payloadFiles = (await readdir(condarcD)).filter(
+		(name) => name !== SSL_VERIFY_DEFAULT_FILE && /\.ya?ml$/.test(name),
+	);
+	for (const name of payloadFiles) {
+		const content = await readFile(path.join(condarcD, name), "utf8");
+		if (SETS_SSL_VERIFY.test(content)) {
+			console.warn(
+				`Bridge payload already sets ssl_verify in ${PAYLOAD_CONDARC_D}/${name}; ` +
+					`not writing ${SSL_VERIFY_DEFAULT_FILE}. Remove applySslVerifyDefault from stage-bridge.ts.`,
+			);
+			await rm(target, { force: true });
+			return;
+		}
+	}
+	await writeFile(target, SSL_VERIFY_DEFAULT);
 }
 
 /**
@@ -140,6 +199,7 @@ export async function stageBridge(options: StageBridgeOptions): Promise<StageBri
 	// Idempotency check
 	if (await isAlreadyStaged(options.resourceRoot, version)) {
 		console.log(`Bridge payload v${version} already staged — skipping.`);
+		await applySslVerifyDefault(options.resourceRoot);
 		return { staged: false, payloadRoot: options.resourceRoot, version };
 	}
 
@@ -192,6 +252,8 @@ export async function stageBridge(options: StageBridgeOptions): Promise<StageBri
 				.map((abs) => chmod(abs, 0o755)),
 		);
 	}
+
+	await applySslVerifyDefault(options.resourceRoot);
 
 	// Write state file for idempotency
 	const state: StagedState = {

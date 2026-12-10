@@ -3,6 +3,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	rmSync,
 	statSync,
 	writeFileSync,
@@ -43,7 +44,14 @@ interface PayloadOptions {
 	/** Inventory field(s) to emit. Mirrors the `macho` → `natives` rename. */
 	readonly inventoryField?: "natives" | "macho" | "both" | "none";
 	readonly version?: string;
+	/**
+	 * The payload's own `python/condarc.d/anaconda-desktop-bridge.yml`, or
+	 * `null` to ship no `condarc.d` at all (a layout this code cannot target).
+	 */
+	readonly bridgeCondarc?: string | null;
 }
+
+const BRIDGE_RULE = 'channel_settings:\n- channel: "https://repo.anaconda.cloud/*"\n  auth: "x"\n';
 
 /**
  * Build a fake payload directory: a launch interpreter plus one shared object,
@@ -51,8 +59,14 @@ interface PayloadOptions {
  * observable. This is exactly the state pnpm's hardlinking can leave behind.
  */
 function makePayload(options: PayloadOptions = {}): string {
-	const { inventoryField = "natives", version = "0.1.7" } = options;
+	const { inventoryField = "natives", version = "0.1.7", bridgeCondarc = BRIDGE_RULE } = options;
 	const root = makeTempDir("bridge-payload-");
+
+	if (bridgeCondarc !== null) {
+		const condarcD = path.join(root, "python", "condarc.d");
+		mkdirSync(condarcD, { recursive: true });
+		writeFileSync(path.join(condarcD, "anaconda-desktop-bridge.yml"), bridgeCondarc);
+	}
 
 	const binary = path.join(root, "python", "bin", "python3.11");
 	mkdirSync(path.dirname(binary), { recursive: true });
@@ -261,6 +275,61 @@ describe("stageBridge", () => {
 		await expect(stageBridge({ resourceRoot, sourcePath, platform: "linux" })).rejects.toThrow(
 			/does not contain a manifest\.json/,
 		);
+	});
+
+	describe("ssl_verify default", () => {
+		const sslDefaultPath = (resourceRoot: string) =>
+			path.join(resourceRoot, "python", "condarc.d", "kilo-desktop-ssl-verify.yml");
+
+		it("makes the bundled conda trust the operating-system certificate store", async () => {
+			const sourcePath = makePayload();
+			const resourceRoot = path.join(makeTempDir("bridge-stage-"), "bridge");
+
+			await stageBridge({ resourceRoot, sourcePath, platform: "linux" });
+
+			expect(readFileSync(sslDefaultPath(resourceRoot), "utf8")).toMatch(
+				/^ssl_verify: truststore$/m,
+			);
+			// The payload's own rule is kept alongside it.
+			expect(
+				existsSync(path.join(resourceRoot, "python", "condarc.d", "anaconda-desktop-bridge.yml")),
+			).toBe(true);
+		});
+
+		it("adds the default to a payload staged before it existed", async () => {
+			const sourcePath = makePayload();
+			const resourceRoot = path.join(makeTempDir("bridge-stage-"), "bridge");
+			await stageBridge({ resourceRoot, sourcePath, platform: "linux" });
+			rmSync(sslDefaultPath(resourceRoot));
+
+			const result = await stageBridge({ resourceRoot, sourcePath, platform: "linux" });
+
+			expect(result.staged).toBe(false);
+			expect(readFileSync(sslDefaultPath(resourceRoot), "utf8")).toMatch(
+				/^ssl_verify: truststore$/m,
+			);
+		});
+
+		it("defers to a payload that sets ssl_verify itself", async () => {
+			const sourcePath = makePayload({
+				bridgeCondarc: `${BRIDGE_RULE}ssl_verify: true\n`,
+			});
+			const resourceRoot = path.join(makeTempDir("bridge-stage-"), "bridge");
+
+			await stageBridge({ resourceRoot, sourcePath, platform: "linux" });
+
+			expect(existsSync(sslDefaultPath(resourceRoot))).toBe(false);
+			expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("already sets ssl_verify"));
+		});
+
+		it("fails staging when the payload has no conda config directory to write to", async () => {
+			const sourcePath = makePayload({ bridgeCondarc: null });
+			const resourceRoot = path.join(makeTempDir("bridge-stage-"), "bridge");
+
+			await expect(stageBridge({ resourceRoot, sourcePath, platform: "linux" })).rejects.toThrow(
+				/condarc\.d/,
+			);
+		});
 	});
 
 	it("throws when the payload manifest is malformed", async () => {

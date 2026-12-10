@@ -335,6 +335,13 @@
 					"kind": "view",
 					"title": "Unavailable workspace folders",
 					"priority": 200
+				},
+				{
+					"id": "instructions",
+					"slot": "footer",
+					"kind": "popover",
+					"title": "Instructions",
+					"priority": 50
 				}
 			],
 			"kilo.chat/client-slash-command": [

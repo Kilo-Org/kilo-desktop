@@ -21,7 +21,7 @@ import { ComposerActionSlotView } from "../composer/composer-actions";
 import { focusComposerIn } from "../composer-focus";
 import type { CreatedChat } from "../runtime/chat-backend";
 import { ChatConnectionProvider } from "../runtime/chat-connection";
-import { chatSystemPrompt, sessionFolders } from "../runtime/system-prompt";
+import { chatSystemPrompt, folderInstructionsOver, sessionFolders } from "../runtime/system-prompt";
 
 import "../thread/composer.css";
 
@@ -145,19 +145,22 @@ function ChatSessionStarter({
 
 	const getSystem = async (id: string) => {
 		const chat = chats?.getState().chats[id];
-		const config = await chats?.methods
-			.chatConfig({
-				chatId: id,
-				workSessionId: chat?.workSessionId ?? started.current?.workSessionId ?? null,
-				workspaceId: chat?.workspaceId ?? workspaceId,
-				directory: chat?.directory ?? directory,
-			})
-			.catch(() => undefined);
-		const chatFolders = chat?.workspaceFolders.length ? chat.workspaceFolders : folders;
-		return chatSystemPrompt(
-			sessionFolders(chatFolders, chat?.directory ?? directory),
-			config?.instructions ?? [],
+		const chatFolders = sessionFolders(
+			chat?.workspaceFolders.length ? chat.workspaceFolders : folders,
+			chat?.directory ?? directory,
 		);
+		const [config, folderInstructions] = await Promise.all([
+			chats?.methods
+				.chatConfig({
+					chatId: id,
+					workSessionId: chat?.workSessionId ?? started.current?.workSessionId ?? null,
+					workspaceId: chat?.workspaceId ?? workspaceId,
+					directory: chat?.directory ?? directory,
+				})
+				.catch(() => undefined),
+			folderInstructionsOver(services.queries, () => services.chat.connection(), chatFolders),
+		]);
+		return chatSystemPrompt(chatFolders, config?.instructions ?? [], folderInstructions);
 	};
 
 	const composer: ComposerContext = {

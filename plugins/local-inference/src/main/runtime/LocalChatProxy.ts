@@ -5,6 +5,11 @@ import {
 	type LocalModelSettings,
 } from "../../shared/settings/model-settings";
 import { LOOPBACK_HOST } from "../../shared/settings/server-settings";
+import {
+	extractInstructionBlocks,
+	localInstructionsBudget,
+	localSystemContent,
+} from "./instruction-blocks";
 
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 const LOCAL_SYSTEM_PROMPT =
@@ -61,6 +66,8 @@ export interface LocalChatProxyOptions {
 		  >
 		| undefined;
 	readonly getIncludeKiloContext?: (modelId: string) => boolean | undefined;
+	/** The model's context in tokens, as it is launched; sizes the instructions a compact prompt keeps. */
+	readonly getContextLength?: (modelId: string) => Promise<number | undefined> | number | undefined;
 }
 
 export interface LocalChatProxyConnection {
@@ -73,8 +80,12 @@ export interface LocalChatProxyConnection {
  * Listens on loopback by default; LAN serving rebinds this proxy only and
  * leaves the router on 127.0.0.1. Kilo's coding context is too large for
  * interactive local-model latency, so requests default to a compact system
- * prompt with tools stripped. Models can opt into the full Kilo prompt and
- * tools. Non-chat OpenAI-compatible routes pass through unchanged. Chat
+ * prompt with tools stripped; the workspace's instruction files (AGENTS.md,
+ * Kilo's `Instructions from:` blocks) are kept after it, within a quarter of
+ * the model's context (`localInstructionsBudget`), because they are the
+ * person's own rules for the project. Models can
+ * opt into the full Kilo prompt and tools. Non-chat OpenAI-compatible routes
+ * pass through unchanged. Chat
  * completions load the requested GGUF first so curl and other clients work
  * while models are still cold (`--no-models-autoload`).
  */
@@ -226,6 +237,9 @@ export class LocalChatProxy {
 						includeKiloContext: modelId
 							? Boolean(this.#options.getIncludeKiloContext?.(modelId))
 							: false,
+						instructionsBudget: localInstructionsBudget(
+							modelId ? await this.#options.getContextLength?.(modelId) : undefined,
+						),
 					})
 				: body;
 			const upstreamResponse = await this.#options.fetch(requestUrl, {
@@ -333,6 +347,7 @@ function compactChatBody(
 		maxResponseTokens?: number | undefined;
 		llamaFlags?: Record<string, string> | undefined;
 		includeKiloContext?: boolean;
+		instructionsBudget: number;
 	},
 ): Buffer {
 	const payload: unknown = JSON.parse(body.toString("utf8"));
@@ -343,7 +358,14 @@ function compactChatBody(
 		: {
 				...record,
 				messages: [
-					{ role: "system", content: LOCAL_SYSTEM_PROMPT },
+					{
+						role: "system",
+						content: localSystemContent(
+							LOCAL_SYSTEM_PROMPT,
+							extractInstructionBlocks(record.messages),
+							overlays.instructionsBudget,
+						),
+					},
 					...(Array.isArray(record.messages)
 						? record.messages.filter(
 								(message) =>

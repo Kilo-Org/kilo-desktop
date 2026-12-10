@@ -22,17 +22,27 @@ const selectModelIds = (state: LocalModelsState) =>
 		.filter((model) => model.available)
 		.map((model) => model.id)
 		.join("\n");
+// The proxy sends these with its compact prompt and no tools (`LocalChatProxy`).
+const selectWithoutCodingContext = (state: LocalModelsState) =>
+	state.models
+		.filter((model) => model.available && model.settings?.includeKiloContext !== true)
+		.map((model) => model.id)
+		.join("\n");
+
+const splitIds = (ids: string) => (ids ? ids.split("\n") : []);
 
 function LocalModelSourceState({ children }: ModelSourceStateProps) {
 	const status = useDomainObjectState(ModelServer, selectStatus);
 	const modelIds = useDomainObjectState(LocalModels, selectModelIds);
+	const withoutCodingContext = useDomainObjectState(LocalModels, selectWithoutCodingContext);
 	return children(
 		status === null || status === undefined || modelIds === null || modelIds === undefined
 			? PENDING
 			: {
 					status: parseLocalInferenceStatus(status),
-					modelIds: modelIds ? modelIds.split("\n") : [],
+					modelIds: splitIds(modelIds),
 					pending: false,
+					withoutCodingContext: splitIds(withoutCodingContext ?? ""),
 				},
 	);
 }

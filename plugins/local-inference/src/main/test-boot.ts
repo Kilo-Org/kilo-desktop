@@ -40,6 +40,7 @@ import {
 } from "../contracts";
 import { createLocalInferenceMainEntry, type LocalInferenceMainOptions } from "./entry";
 import type { LlamaRouterManagerOptions, LlamaRouterStatus } from "./runtime/LlamaRouterManager";
+import type { LocalChatProxyOptions } from "./runtime/LocalChatProxy";
 
 export const WAIT = { timeout: 5_000 };
 
@@ -117,16 +118,22 @@ export function fakeProxy() {
 	const close = vi.fn(() => {
 		port = undefined;
 	});
+	let options: LocalChatProxyOptions | undefined;
 	return {
 		close,
-		create: (() => ({
-			get port() {
-				return port;
-			},
-			ensureListening: connection,
-			ensureRunning: connection,
-			close,
-		})) satisfies NonNullable<LocalInferenceMainOptions["createProxy"]>,
+		/** The options the entry gave the proxy (how it reads each model's settings). */
+		options: () => options!,
+		create: ((given) => {
+			options = given;
+			return {
+				get port() {
+					return port;
+				},
+				ensureListening: connection,
+				ensureRunning: connection,
+				close,
+			};
+		}) satisfies NonNullable<LocalInferenceMainOptions["createProxy"]>,
 	};
 }
 

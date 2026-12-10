@@ -97,6 +97,7 @@ function ActiveSource({
 		status: state.status,
 		hasModels,
 		pending: state.pending,
+		withoutCodingContext: state.withoutCodingContext,
 		start: implementation.start,
 	});
 }

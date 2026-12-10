@@ -81,7 +81,9 @@ import { ModelDownloadManager } from "./catalog/ModelDownloadManager";
 import { importOriginLocalInference, type OriginLocalInferenceStore } from "./import-origin";
 import { LocalInferenceService } from "./inference/LocalInferenceService";
 import { importAnacondaDesktopModels } from "./integrations/anaconda-desktop";
+import { requestContextLength } from "./integrations/kilo-provider-config";
 import { createKiloProvider } from "./kilo-provider";
+import { cachedGgufContextLength } from "./models/gguf-context-length";
 import { LocalModelRegistry } from "./models/LocalModelRegistry";
 import { allocateLoopbackPort } from "./runtime/allocatePort";
 import { LlamaRouterManager, type LlamaRouterManagerOptions } from "./runtime/LlamaRouterManager";
@@ -320,6 +322,14 @@ export function createLocalInferenceMainEntry(
 			const router = (options.createRouter ?? ((o) => new LlamaRouterManager(o)))(routerOptions);
 			const modelFor = (modelId: string) => registry.list().find((model) => model.id === modelId);
 			const settingsFor = (modelId: string) => modelFor(modelId)?.settings;
+			const unreadableModels = new Set<string>();
+			const trainedContextLength = cachedGgufContextLength((modelPath) => {
+				if (unreadableModels.has(modelPath)) return;
+				unreadableModels.add(modelPath);
+				sdk.logger.warn(
+					`Couldn't read the context length of ${modelPath}; instructions are sized for a small context until it can be read.`,
+				);
+			});
 			const samplingFor = (modelId: string) => {
 				const model = modelFor(modelId);
 				return model
@@ -337,6 +347,16 @@ export function createLocalInferenceMainEntry(
 				},
 				getSamplingSettings: samplingFor,
 				getIncludeKiloContext: (modelId) => settingsFor(modelId)?.includeKiloContext,
+				getContextLength: async (modelId) => {
+					const model = modelFor(modelId);
+					if (!model) return undefined;
+					return requestContextLength(
+						model,
+						launchRecipes.recipeFor(model),
+						service.serverSettings().llamaFlags ?? {},
+						() => trainedContextLength(model.path),
+					);
+				},
 			};
 			const proxy = (options.createProxy ?? ((o) => new LocalChatProxy(o)))(proxyOptions);
 			const provider = createKiloProvider(() => router.apiKey);

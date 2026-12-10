@@ -98,6 +98,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 		forkChat: vi.fn(),
 		remove: vi.fn(),
 		open: vi.fn<(input: OpenPaneInput) => void>(),
+		openObject: vi.fn(),
 		update: vi.fn(),
 		close: vi.fn(),
 		authorize: vi.fn(),
@@ -294,7 +295,10 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 					if (!existing) panes.emit("opened", { workSessionId: input.workSessionId, pane });
 					return pane;
 				},
-				openObject: () => null,
+				openObject: (input) => {
+					calls.openObject(input);
+					return null;
+				},
 				activate: ({ workSessionId, paneId }) =>
 					write(workSessionId, { ...of(workSessionId), activePaneId: paneId }),
 				update: ({ workSessionId, paneId, status, object, ...patch }) => {

@@ -4,7 +4,13 @@ import { page, userEvent } from "vitest/browser";
 import { KernelError } from "@kilo-desktop/kernel";
 import { Panes, type Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { chatPaneObject, COMPOSER_FOCUSED_KEY, Drafts } from "../contracts";
+import {
+	chatPaneObject,
+	COMPOSER_FOCUSED_KEY,
+	DESKTOP_CONTEXT_END,
+	DESKTOP_CONTEXT_START,
+	Drafts,
+} from "../contracts";
 import { agentPane, chatSummary, workSession } from "../test/chat-host";
 import { renderChat } from "../test/render-chat";
 import {
@@ -134,6 +140,28 @@ describe("a draft agent pane", () => {
 		expect(host.server.requestsTo("GET", "/session/ses_new_1/message").length).toBeLessThanOrEqual(
 			1,
 		);
+	});
+
+	it("gives the agent the additional folders' AGENTS.md, but not the primary's Kilo loads", async () => {
+		const server = new FakeKiloServer();
+		server.rules["/projects/app"] = [
+			{ name: "AGENTS.md", path: "/projects/app/AGENTS.md", content: "Primary rules." },
+		];
+		server.rules["/projects/lib"] = [
+			{ name: "AGENTS.md", path: "/projects/lib/AGENTS.md", content: "Be terse." },
+		];
+		const host = await renderChat({ server, instructions: ["Prefer small diffs."] });
+
+		await send("Fix the login form");
+
+		const [prompt] = await promptsTo(host.server, "ses_new_1");
+		const { system } = prompt!.body as { system: string };
+		const block = "Instructions from: /projects/lib/AGENTS.md\nBe terse.";
+		expect(system).toContain(block);
+		expect(system.indexOf(block)).toBeGreaterThan(system.indexOf("Prefer small diffs."));
+		expect(system).not.toContain("Primary rules.");
+		expect(system.startsWith(DESKTOP_CONTEXT_START)).toBe(true);
+		expect(system.endsWith(DESKTOP_CONTEXT_END)).toBe(true);
 	});
 
 	it("starts an unscoped session's chat without a directory", async () => {

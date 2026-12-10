@@ -29,6 +29,22 @@ import { KeyboardShortcutsPage } from "../shell/keyboard-shortcuts-page.js";
 import { SessionListPage } from "../work-sessions/session-list-page.js";
 import { NewWorkSessionPage } from "../work-sessions/new-work-session-page.js";
 
+/**
+ * The first notebook in a worker waits for its runtime check, and for a new
+ * untitled notebook the environment preparation before it, so its frame can
+ * take far longer than the default assertion timeout.
+ */
+const FRAME_APPEARS_TIMEOUT_MS = 180_000;
+
+/** The embedded notebook boots its kernel inside the frame after the frame itself mounts. */
+const NOTEBOOK_BOOT_TIMEOUT_MS = 120_000;
+
+/**
+ * The unavailable-endpoint app reports the failure after its attach probe; a
+ * retry runs that probe again before the error returns.
+ */
+const RUNTIME_ERROR_TIMEOUT_MS = 45_000;
+
 /** A workspace seeded for the file-backed notebook cases. */
 export interface NotebookWorkspace {
 	readonly path: string;
@@ -242,13 +258,19 @@ export class NotebookPage {
 		await this.launchNotebook();
 		await expectElementToBeVisible(
 			this.workbench().getByText(notebookData.states.runtimeErrorTitle, { exact: true }),
-			"The pane should title the runtime failure",
+			{
+				message: "The pane should title the runtime failure",
+				timeout: RUNTIME_ERROR_TIMEOUT_MS,
+			},
 		);
-		await expectElementToBeVisible(
-			this.runtimeError(),
-			"The pane should explain why the runtime is unavailable",
-		);
-		await expectElementToBeVisible(this.runtimeRetry(), "The pane should offer Try again");
+		await expectElementToBeVisible(this.runtimeError(), {
+			message: "The pane should explain why the runtime is unavailable",
+			timeout: RUNTIME_ERROR_TIMEOUT_MS,
+		});
+		await expectElementToBeVisible(this.runtimeRetry(), {
+			message: "The pane should offer Try again",
+			timeout: RUNTIME_ERROR_TIMEOUT_MS,
+		});
 		await expectElementToHaveCount(this.workbench().getByTestId(notebookLocators.frame), 0, {
 			message: "An unavailable runtime should not frame the notebook",
 		});
@@ -272,7 +294,7 @@ export class NotebookPage {
 		}
 		await expectElementToBeVisible(this.runtimeError(), {
 			message: "Try again should keep the error while the runtime stays unavailable",
-			timeout: 45_000,
+			timeout: RUNTIME_ERROR_TIMEOUT_MS,
 		});
 	}
 
@@ -280,7 +302,7 @@ export class NotebookPage {
 	async verifyFrameVisible(paneId: string): Promise<void> {
 		await expectElementToBeVisible(this.frame(paneId), {
 			message: "The notebook should show its embedded interface",
-			timeout: 180_000,
+			timeout: FRAME_APPEARS_TIMEOUT_MS,
 		});
 	}
 
@@ -289,13 +311,13 @@ export class NotebookPage {
 		const frame = this.frame(paneId);
 		await expectElementToBeVisible(frame, {
 			message: "The notebook should show its embedded interface",
-			timeout: 180_000,
+			timeout: FRAME_APPEARS_TIMEOUT_MS,
 		});
 		await expectElementToBeVisible(
 			frame.contentFrame().getByRole("button", { name: "Add code cell", exact: true }),
 			{
 				message: "The embedded notebook should show its code-cell control",
-				timeout: 120_000,
+				timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
 			},
 		);
 	}
@@ -309,7 +331,7 @@ export class NotebookPage {
 		const openError = view.getByTestId(notebookLocators.fileOpenError);
 		await expectElementToBeVisible(frame.or(error).or(placeholder).or(openError), {
 			message: "The notebook should finish opening or report why it could not start",
-			timeout: 180_000,
+			timeout: FRAME_APPEARS_TIMEOUT_MS,
 		});
 		for (const failure of [error, placeholder, openError]) {
 			const reason = (await failure.isVisible()) ? await failure.textContent() : "No error shown";
@@ -317,12 +339,15 @@ export class NotebookPage {
 				message: `The notebook should open without an error: ${reason}`,
 			});
 		}
-		await expectElementToBeVisible(frame, "The notebook should show its embedded interface");
+		await expectElementToBeVisible(frame, {
+			message: "The notebook should show its embedded interface",
+			timeout: FRAME_APPEARS_TIMEOUT_MS,
+		});
 		await expectElementToBeVisible(
 			frame.contentFrame().getByRole("button", { name: "Add code cell", exact: true }),
 			{
 				message: "The embedded notebook should show its code-cell control",
-				timeout: 120_000,
+				timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
 			},
 		);
 	}
@@ -342,7 +367,7 @@ export class NotebookPage {
 	/** The frame is the notebook app, titled and allowed the capabilities it uses, not sandboxed. */
 	async verifyFrameAttributes(paneId: string): Promise<void> {
 		const frame = this.frame(paneId);
-		await expectElementToBeVisible(frame, "The notebook should show its embedded interface");
+		await this.verifyFrameVisible(paneId);
 		await expectElementToHaveAttribute(frame, "title", notebookData.frame.title, {
 			message: "The notebook frame should be titled for assistive tech",
 		});
@@ -433,12 +458,18 @@ export class NotebookPage {
 			if (!window) throw new Error("No app window to resize");
 			const [width = 0, height = 0] = window.getSize();
 			const [minWidth = 0, minHeight = 0] = window.getMinimumSize();
-			return { width, height, minWidth, minHeight };
+			const zoom = window.webContents.getZoomFactor();
+			return { width, height, minWidth, minHeight, zoom };
 		});
 		try {
 			await this.electronApp.evaluate(({ BrowserWindow }, size) => {
 				BrowserWindow.getAllWindows()[0]?.setSize(size.minWidth, size.minHeight);
 			}, original);
+			// Without a minimum the window would shrink to nothing and this case would prove nothing.
+			expect(
+				original.minWidth > 0 && original.minHeight > 0,
+				"The app window should set a minimum size",
+			).toBe(true);
 			await expect
 				.poll(
 					() =>
@@ -451,20 +482,24 @@ export class NotebookPage {
 			const contentSize = await this.electronApp.evaluate(({ BrowserWindow }) =>
 				BrowserWindow.getAllWindows()[0]!.getContentSize(),
 			);
+			// Chromium may floor or ceil a CSS-pixel size that does not divide evenly
+			// by the zoom, so allow a pixel either way rather than matching a round.
 			const waitForViewport = async (zoom: number): Promise<void> => {
+				const difference = async (): Promise<number> => {
+					const viewport = await getPage().evaluate(() => ({
+						width: window.innerWidth,
+						height: window.innerHeight,
+					}));
+					return Math.max(
+						Math.abs(viewport.width - Math.round(contentSize[0]! / zoom)),
+						Math.abs(viewport.height - Math.round(contentSize[1]! / zoom)),
+					);
+				};
 				await expect
-					.poll(
-						() =>
-							getPage().evaluate(() => ({
-								width: window.innerWidth,
-								height: window.innerHeight,
-							})),
-						{ message: `The renderer viewport should reflect the window at ${zoom}x zoom` },
-					)
-					.toEqual({
-						width: Math.round(contentSize[0]! / zoom),
-						height: Math.round(contentSize[1]! / zoom),
-					});
+					.poll(difference, {
+						message: `The renderer viewport should reflect the window at ${zoom}x zoom`,
+					})
+					.toBeLessThanOrEqual(1);
 			};
 			await waitForViewport(1);
 			await expectElementToBeVisible(this.tab(paneId), "The notebook tab should stay visible");
@@ -498,11 +533,10 @@ export class NotebookPage {
 				"The notebook should intersect the viewport when zoomed in",
 			);
 		} finally {
-			await this.electronApp.evaluate(({ BrowserWindow }) => {
-				BrowserWindow.getAllWindows()[0]?.webContents.setZoomFactor(1);
-			});
-			await this.electronApp.evaluate(({ BrowserWindow }, size) => {
-				BrowserWindow.getAllWindows()[0]?.setSize(size.width, size.height);
+			await this.electronApp.evaluate(({ BrowserWindow }, restore) => {
+				const window = BrowserWindow.getAllWindows()[0];
+				window?.webContents.setZoomFactor(restore.zoom);
+				window?.setSize(restore.width, restore.height);
 			}, original);
 		}
 	}

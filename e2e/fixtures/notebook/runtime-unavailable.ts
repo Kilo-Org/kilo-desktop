@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -15,13 +15,16 @@ export const test = notebookTest.extend<object, { runtimeSocketPath: string }>({
 	runtimeSocketPath: [
 		// oxlint-disable-next-line no-empty-pattern -- Playwright requires `{}` destructuring
 		async ({}, use) => {
-			const directory = await mkdtemp(path.join(os.tmpdir(), "kilo-e2e-notebook-runtime-"));
+			// Short names: a Unix socket path cannot exceed the OS sun_path limit
+			// (~104 bytes on macOS, where a temp directory alone can be ~48).
+			// os.tmpdir() can carry a symlink there, so resolve it first.
+			const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), "kilo-nb-")));
 			removePathAfterAppStops(directory);
-			await use(
+			const socket =
 				process.platform === "win32"
 					? `\\\\.\\pipe\\${path.basename(directory)}`
-					: path.join(directory, "missing-runtimed.sock"),
-			);
+					: path.join(directory, "rt.sock");
+			await use(socket);
 		},
 		{ scope: "worker" },
 	],

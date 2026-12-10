@@ -1,14 +1,18 @@
-import { fileURLToPath } from "node:url";
+import path from "node:path";
 
 import { hasAzureWindowsSigningCredentials, signWindowsFile } from "./windows-sign.js";
 
 /**
  * electron-winstaller serializes `windowsSign` options to JSON for its fake
  * signtool.exe, so a `hookFunction` is dropped; Squirrel needs a module path.
+ *
+ * Resolved lazily with `import.meta.dirname`: the main process bundles this
+ * module through release.ts, and Vite would inline `new URL(..., import.meta.url)`
+ * as a data URL that throws at app startup.
  */
-export const WINDOWS_SIGN_HOOK_MODULE_PATH = fileURLToPath(
-	new URL("./windows-sign.ts", import.meta.url),
-);
+export function windowsSignHookModulePath(): string {
+	return path.join(import.meta.dirname, "windows-sign.ts");
+}
 
 export interface SigningEnvironment {
 	readonly APPLE_API_ISSUER?: string;
@@ -116,7 +120,7 @@ export function planWindowsSigning(
 		case "azure":
 			return {
 				packager: { hookFunction: signFile },
-				squirrel: { windowsSign: { hookModulePath: WINDOWS_SIGN_HOOK_MODULE_PATH } },
+				squirrel: { windowsSign: { hookModulePath: windowsSignHookModulePath() } },
 				postMakeSign: true,
 			};
 		case "certificate":

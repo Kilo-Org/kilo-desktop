@@ -9,7 +9,7 @@ import {
 	resolveOsxNotarize,
 	resolveOsxSign,
 	resolveWindowsSigning,
-	WINDOWS_SIGN_HOOK_MODULE_PATH,
+	windowsSignHookModulePath,
 } from "./signing.js";
 
 const execFile = promisify(execFileCallback);
@@ -104,7 +104,7 @@ describe("signing strategy resolution", () => {
 			),
 		).toEqual({
 			packager: { hookFunction: signFile },
-			squirrel: { windowsSign: { hookModulePath: WINDOWS_SIGN_HOOK_MODULE_PATH } },
+			squirrel: { windowsSign: { hookModulePath: windowsSignHookModulePath() } },
 			postMakeSign: true,
 		});
 
@@ -133,7 +133,7 @@ describe("signing strategy resolution", () => {
 
 	// electron-winstaller's fake signtool.exe imports the hook with plain `node`, not tsx.
 	it("exposes a Squirrel sign hook module that plain node can load", async () => {
-		const script = `const hook = await import(${JSON.stringify(pathToFileURL(WINDOWS_SIGN_HOOK_MODULE_PATH).href)}); process.stdout.write(typeof hook.default);`;
+		const script = `const hook = await import(${JSON.stringify(pathToFileURL(windowsSignHookModulePath()).href)}); process.stdout.write(typeof hook.default);`;
 		const { stdout } = await execFile(process.execPath, ["--input-type=module", "-e", script]);
 		expect(stdout).toBe("function");
 	});

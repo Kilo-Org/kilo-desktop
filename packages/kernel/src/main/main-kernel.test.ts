@@ -8,6 +8,8 @@ import {
 	KernelDaemon,
 	KernelDomainObjects,
 	KernelExtensions,
+	KernelFlags,
+	KernelFlagSource,
 	KernelKeybindings,
 	KernelKeychain,
 	KernelPlugins,
@@ -740,6 +742,66 @@ describe("main kernel — user plugins", () => {
 		);
 		await safeKernel.start();
 		expect(safeOnFlags).not.toHaveBeenCalled();
+	});
+
+	it("does not overwrite userPlugins flags with defaults when the flag source tears down on stop", async () => {
+		const onFlags = vi.fn();
+		const userPlugins = { ...userPluginsHost(), onFlags };
+		const kernel = boot(
+			[
+				testPlugin("acme.shell", {
+					manifest: {
+						contributes: {
+							extensions: {
+								"kernel/flag": [
+									{ id: "user-plugins", description: "User plugins.", default: false },
+								],
+							},
+						},
+					},
+					entry: { register: () => {} },
+				}),
+				testPlugin("acme.flags", {
+					manifest: {
+						contributes: { extensions: { "kernel/flag-source": [{ id: "remote" }] } },
+					},
+					entry: {
+						register: (sdk) => {
+							sdk.extensions.implement(KernelFlagSource, "remote", {
+								values: () => ({ "user-plugins": true }),
+								subscribe: () => () => {},
+								identify: () => {},
+							});
+						},
+					},
+				}),
+			],
+			fakeHost({ userPlugins }),
+		);
+
+		await kernel.start();
+		expect(onFlags).toHaveBeenCalledTimes(1);
+		expect(onFlags).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				ready: true,
+				flags: expect.objectContaining({
+					"user-plugins": expect.objectContaining({ value: true, origin: "source" }),
+				}),
+			}),
+		);
+
+		onFlags.mockClear();
+		const observedFlagStates: boolean[] = [];
+		const flags = kernel.kernelSdk.domainObjects.get(KernelFlags)!;
+		flags.subscribe((state) => {
+			observedFlagStates.push(state.flags["user-plugins"]?.value === true);
+		});
+
+		await kernel.stop();
+
+		expect(onFlags).not.toHaveBeenCalled();
+		expect(observedFlagStates).toEqual([]);
+		expect(flags.lookup("user-plugins")).toMatchObject({ value: true, origin: "source" });
 	});
 });
 

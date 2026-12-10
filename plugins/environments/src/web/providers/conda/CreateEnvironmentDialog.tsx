@@ -37,7 +37,7 @@ import { configuredChannelsOf, useChannelSelection } from "./use-channel-selecti
 import { validateEnvironmentName } from "./environment-display";
 import { friendlyEnvironmentsError } from "./environments-error-message";
 import { InlineFailure } from "./EnvironmentsFailure";
-import { createEnvironmentJob, showJobSuccess, useJobToasts } from "./environments-toasts";
+import { createEnvironmentJob, useJobToasts } from "./environments-toasts";
 import {
 	ChannelListFailure,
 	PackageResultsTable,
@@ -251,8 +251,8 @@ export function CreateEnvironmentDialog({
 			({ environment }) => {
 				// Tracked before the backgrounded check so jobs moved to a toast still count.
 				track(ENVIRONMENTS_TELEMETRY_EVENTS.environmentCreated, telemetryData);
+				// The dialog stays open and reports it inline, so no toast.
 				if (pending.backgrounded) return;
-				showJobSuccess(job);
 				setCreated({ prefix: payload.prefix, envName });
 				onCreated?.(environment);
 			},
@@ -273,10 +273,14 @@ export function CreateEnvironmentDialog({
 	}
 
 	function handleOpenChange(next: boolean) {
-		if (!next) {
-			resetForm();
-			onClose();
+		if (next) return;
+		// A running create moves to the background instead of finishing unreported.
+		if (mutation.isPending) {
+			handleRunInBackground();
+			return;
 		}
+		resetForm();
+		onClose();
 	}
 
 	return (

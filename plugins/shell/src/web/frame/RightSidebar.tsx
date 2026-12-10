@@ -6,6 +6,7 @@ import type { Contribution } from "@kilo-desktop/kernel";
 import { RenderContribution, useExtensions } from "@kilo-desktop/kernel/web";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { ResizableHandle, ResizePill } from "@kilo-desktop/ui/components/resizable";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { SHELL_LAYOUT_SNAP, SHELL_LAYOUT_SPRING } from "@kilo-desktop/ui/lib/shell-motion";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
@@ -80,19 +81,27 @@ function Rail({
 				const Icon = (panel.implementation as RightSidebarPanelImplementation | undefined)?.icon;
 				const pressed = panel.key === open;
 				return (
-					<Button
-						key={panel.key}
-						variant="ghost"
-						size="icon-sm"
-						aria-label={panel.metadata.title}
-						title={panel.metadata.title}
-						aria-pressed={pressed}
-						className={cn("text-muted-foreground", pressed && "bg-accent text-accent-foreground")}
-						onClick={() => onToggle(panel.key)}
-						data-qa-id={`right-sidebar-panel-${panel.key}`}
-					>
-						{Icon ? <Icon /> : panel.metadata.title.slice(0, 1)}
-					</Button>
+					<Tooltip key={panel.key}>
+						<TooltipTrigger
+							render={
+								<Button
+									variant="ghost"
+									size="icon-sm"
+									aria-label={panel.metadata.title}
+									aria-pressed={pressed}
+									className={cn(
+										"text-muted-foreground",
+										pressed && "bg-accent text-accent-foreground",
+									)}
+									onClick={() => onToggle(panel.key)}
+									data-qa-id={`right-sidebar-panel-${panel.key}`}
+								/>
+							}
+						>
+							{Icon ? <Icon /> : panel.metadata.title.slice(0, 1)}
+						</TooltipTrigger>
+						<TooltipContent side="left">{panel.metadata.title}</TooltipContent>
+					</Tooltip>
 				);
 			})}
 		</nav>
@@ -202,31 +211,43 @@ function OpenPanel({
 			>
 				<header className="flex h-10 shrink-0 items-center gap-1 border-b pr-1.5 pl-3">
 					<h2 className="min-w-0 flex-1 truncate text-sm font-medium">{panel.metadata.title}</h2>
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label={
-							expanded ? `Restore ${panel.metadata.title}` : `Expand ${panel.metadata.title}`
-						}
-						title={expanded ? "Restore" : "Expand"}
-						aria-pressed={expanded}
-						className="text-muted-foreground"
-						onClick={onToggleExpand}
-						data-qa-id="right-sidebar-expand"
-					>
-						{expanded ? <Minimize2Icon /> : <Maximize2Icon />}
-					</Button>
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label={`Close ${panel.metadata.title}`}
-						title="Close"
-						className="text-muted-foreground"
-						onClick={onClose}
-						data-qa-id="right-sidebar-close"
-					>
-						<XIcon />
-					</Button>
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<Button
+									variant="ghost"
+									size="icon-sm"
+									aria-label={
+										expanded ? `Restore ${panel.metadata.title}` : `Expand ${panel.metadata.title}`
+									}
+									aria-pressed={expanded}
+									className="text-muted-foreground"
+									onClick={onToggleExpand}
+									data-qa-id="right-sidebar-expand"
+								/>
+							}
+						>
+							{expanded ? <Minimize2Icon /> : <Maximize2Icon />}
+						</TooltipTrigger>
+						<TooltipContent side="bottom">{expanded ? "Restore" : "Expand"}</TooltipContent>
+					</Tooltip>
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<Button
+									variant="ghost"
+									size="icon-sm"
+									aria-label={`Close ${panel.metadata.title}`}
+									className="text-muted-foreground"
+									onClick={onClose}
+									data-qa-id="right-sidebar-close"
+								/>
+							}
+						>
+							<XIcon />
+						</TooltipTrigger>
+						<TooltipContent side="bottom">Close</TooltipContent>
+					</Tooltip>
 				</header>
 				<div
 					className="flex min-h-0 flex-1 flex-col overflow-y-auto"

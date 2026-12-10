@@ -63,12 +63,7 @@ import {
 	SidebarMenuItem,
 } from "@kilo-desktop/ui/components/sidebar";
 import { ToggleGroup, ToggleGroupItem } from "@kilo-desktop/ui/components/toggle-group";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipProvider,
-	TooltipTrigger,
-} from "@kilo-desktop/ui/components/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import {
 	useWorkspacePickerSource,
 	workspaceGlyphColor,
@@ -141,7 +136,7 @@ import {
 import { useSessionActions } from "./session-renderers";
 import { SessionRelativeTime, SessionRowGlyph } from "./session-row-display";
 import { usePrefetchWorkSession } from "./use-prefetch-work-session";
-import { SessionRowHoverCard } from "./session-row-hover-card";
+import { SessionRowHoverCard, SessionRowHoverCardScope } from "./session-row-hover-card";
 import { useContributedGroupings } from "./use-contributed-groupings";
 import { usePullRequestFacet } from "./use-pull-request-facet";
 import { useSessionListView } from "./use-session-list-view";
@@ -720,50 +715,52 @@ function SessionListContent() {
 							/>
 							<NavigatorActions />
 						</div>
-						<SessionListViewport
-							handleRef={viewportRef}
-							listRef={listRef}
-							entries={virtualEntries}
-							renderEntry={(entry) =>
-								entry.kind === "header" ? (
-									<SessionShelfHeader
-										tone={entry.tone}
-										label={entry.label}
-										workspace={workspaces.find((workspace) => workspace.id === entry.workspaceId)}
-										onNewSessionInWorkspace={newSessionInWorkspace}
-										expanded={entry.expanded}
-										onToggle={() => {
-											const nextExpanded = !entry.expanded;
-											if (entry.sectionKey === "archived") {
-												writeSessionListArchivedExpanded(nextExpanded);
-											}
-											setExpanded((current) => ({
-												...current,
-												[entry.sectionKey]: nextExpanded,
-											}));
-										}}
-									/>
-								) : entry.kind === "empty-section" ? (
-									<EmptySectionRow qaId={entry.qaId} label={entry.label} />
-								) : (
-									<SessionRowSlot
-										session={sessionsById.get(entry.row.id)}
-										indented={entry.indented}
-									/>
-								)
-							}
-							onKeyDown={onListKeyDown}
-							onClick={onListClick}
-						>
-							{emptyLabel && sections.length === 0 ? (
-								<div
-									data-qa-id="session-list-empty"
-									className="text-muted-foreground px-2.5 py-4 text-sm"
-								>
-									{emptyLabel}
-								</div>
-							) : null}
-						</SessionListViewport>
+						<SessionRowHoverCardScope>
+							<SessionListViewport
+								handleRef={viewportRef}
+								listRef={listRef}
+								entries={virtualEntries}
+								renderEntry={(entry) =>
+									entry.kind === "header" ? (
+										<SessionShelfHeader
+											tone={entry.tone}
+											label={entry.label}
+											workspace={workspaces.find((workspace) => workspace.id === entry.workspaceId)}
+											onNewSessionInWorkspace={newSessionInWorkspace}
+											expanded={entry.expanded}
+											onToggle={() => {
+												const nextExpanded = !entry.expanded;
+												if (entry.sectionKey === "archived") {
+													writeSessionListArchivedExpanded(nextExpanded);
+												}
+												setExpanded((current) => ({
+													...current,
+													[entry.sectionKey]: nextExpanded,
+												}));
+											}}
+										/>
+									) : entry.kind === "empty-section" ? (
+										<EmptySectionRow qaId={entry.qaId} label={entry.label} />
+									) : (
+										<SessionRowSlot
+											session={sessionsById.get(entry.row.id)}
+											indented={entry.indented}
+										/>
+									)
+								}
+								onKeyDown={onListKeyDown}
+								onClick={onListClick}
+							>
+								{emptyLabel && sections.length === 0 ? (
+									<div
+										data-qa-id="session-list-empty"
+										className="text-muted-foreground px-2.5 py-4 text-sm"
+									>
+										{emptyLabel}
+									</div>
+								) : null}
+							</SessionListViewport>
+						</SessionRowHoverCardScope>
 						{selectedIds.size > 0 ? (
 							<div
 								data-qa-id="session-list-selection-hint"
@@ -772,17 +769,15 @@ function SessionListContent() {
 								<span className="flex-1">
 									{selectedIds.size} selected · <Kbd>Esc</Kbd> to clear
 								</span>
-								<TooltipProvider delay={300}>
-									<DropdownMenu>
-										<MoreActionsTrigger
-											aria-label="Selection actions"
-											data-qa-id="session-list-selection-actions"
-										/>
-										<DropdownMenuContent side="top" align="end">
-											<BulkMenuItems onDelete={deleteSelection} onDone={clearSelection} />
-										</DropdownMenuContent>
-									</DropdownMenu>
-								</TooltipProvider>
+								<DropdownMenu>
+									<MoreActionsTrigger
+										aria-label="Selection actions"
+										data-qa-id="session-list-selection-actions"
+									/>
+									<DropdownMenuContent side="top" align="end">
+										<BulkMenuItems onDelete={deleteSelection} onDone={clearSelection} />
+									</DropdownMenuContent>
+								</DropdownMenu>
 							</div>
 						) : null}
 					</div>
@@ -1204,62 +1199,60 @@ const WorkspaceShelfActions: FC<{
 	const { openEdit, openDelete } = useWorkspacePickerSource();
 
 	return (
-		<TooltipProvider delay={300}>
-			<div
-				className={workspaceHeaderActionsClassName}
-				data-qa-id={`session-list-workspace-controls-${workspace.id}`}
-			>
-				<DropdownMenu>
-					<Tooltip>
-						<TooltipTrigger
-							render={
-								<DropdownMenuTrigger
-									render={
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon-xs"
-											aria-label={`Workspace actions for ${workspace.name}`}
-											data-qa-id={`session-list-workspace-actions-${workspace.id}`}
-										/>
-									}
-								/>
-							}
-						>
-							<EllipsisIcon aria-hidden className="size-3.5" />
-						</TooltipTrigger>
-						<TooltipContent side="bottom">More</TooltipContent>
-					</Tooltip>
-					<DropdownMenuContent align="end" side="right">
-						<DropdownMenuItem onClick={() => openEdit(workspace)}>
-							<PencilIcon />
-							Edit
-						</DropdownMenuItem>
-						<DropdownMenuItem variant="destructive" onClick={() => openDelete(workspace)}>
-							<Trash2Icon />
-							Delete
-						</DropdownMenuItem>
-					</DropdownMenuContent>
-				</DropdownMenu>
+		<div
+			className={workspaceHeaderActionsClassName}
+			data-qa-id={`session-list-workspace-controls-${workspace.id}`}
+		>
+			<DropdownMenu>
 				<Tooltip>
 					<TooltipTrigger
 						render={
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon-xs"
-								aria-label={`New session in ${workspace.name}`}
-								data-qa-id={`session-list-workspace-new-${workspace.id}`}
-								onClick={() => onNewSessionInWorkspace(workspace.id)}
+							<DropdownMenuTrigger
+								render={
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon-xs"
+										aria-label={`Workspace actions for ${workspace.name}`}
+										data-qa-id={`session-list-workspace-actions-${workspace.id}`}
+									/>
+								}
 							/>
 						}
 					>
-						<PlusIcon aria-hidden className="size-3.5" />
+						<EllipsisIcon aria-hidden className="size-3.5" />
 					</TooltipTrigger>
-					<TooltipContent side="bottom">New session</TooltipContent>
+					<TooltipContent side="bottom">More</TooltipContent>
 				</Tooltip>
-			</div>
-		</TooltipProvider>
+				<DropdownMenuContent align="end" side="right">
+					<DropdownMenuItem onClick={() => openEdit(workspace)}>
+						<PencilIcon />
+						Edit
+					</DropdownMenuItem>
+					<DropdownMenuItem variant="destructive" onClick={() => openDelete(workspace)}>
+						<Trash2Icon />
+						Delete
+					</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
+			<Tooltip>
+				<TooltipTrigger
+					render={
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-xs"
+							aria-label={`New session in ${workspace.name}`}
+							data-qa-id={`session-list-workspace-new-${workspace.id}`}
+							onClick={() => onNewSessionInWorkspace(workspace.id)}
+						/>
+					}
+				>
+					<PlusIcon aria-hidden className="size-3.5" />
+				</TooltipTrigger>
+				<TooltipContent side="bottom">New session</TooltipContent>
+			</Tooltip>
+		</div>
 	);
 };
 
@@ -1583,18 +1576,16 @@ function SessionRow({ session, indented }: { session: WorkSession; indented: boo
 					/>
 				)}
 				{isRenaming ? null : (
-					<TooltipProvider delay={300}>
-						<span className={cn(rowHoverActionsClassName, "top-1 right-1.5 h-5")}>
-							<SessionRowMenu
-								session={session}
-								onPin={togglePinned}
-								onRename={startRename}
-								onArchive={() => setArchived(true)}
-								onRestore={() => setArchived(false)}
-								onDelete={askToDelete}
-							/>
-						</span>
-					</TooltipProvider>
+					<span className={cn(rowHoverActionsClassName, "top-1 right-1.5 h-5")}>
+						<SessionRowMenu
+							session={session}
+							onPin={togglePinned}
+							onRename={startRename}
+							onArchive={() => setArchived(true)}
+							onRestore={() => setArchived(false)}
+							onDelete={askToDelete}
+						/>
+					</span>
 				)}
 				{dialogs}
 			</ContextMenu.Trigger>

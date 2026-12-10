@@ -1,13 +1,14 @@
 import type { WorkStyle } from "../../contracts";
+import { envGuards, windowsEnvGuards } from "./shell-env-files";
 
 type PermissionLevel = "allow" | "ask" | "deny";
 type PermissionRule = PermissionLevel | null | Record<string, PermissionLevel | null>;
 export type PermissionConfig = Partial<Record<string, PermissionRule>>;
 
-// Copied verbatim from kilocode packages/kilo-vscode/src/shared/work-style-presets.ts
-// (the "human-in-the-loop" preset's `permission` block). Keep in sync with it.
-const BASH: Record<string, PermissionLevel> = {
-	"*": "ask",
+// Mirrors kilocode packages/kilo-vscode/src/shared/work-style-presets.ts (the
+// "human-in-the-loop" preset's `permission` block): its `READERS` allowlist plus
+// `envGuards(READERS)`. Keep in sync with it. Desktop adds `windowsEnvGuards`.
+const READERS: Record<string, PermissionLevel> = {
 	"cat *": "allow",
 	"head *": "allow",
 	"tail *": "allow",
@@ -35,6 +36,15 @@ const BASH: Record<string, PermissionLevel> = {
 	"cut *": "allow",
 	"tr *": "allow",
 	"jq *": "allow",
+};
+
+// The last matching rule wins: the catch-all comes first, the guards follow the
+// allows they override, and the redirect guard comes last.
+const BASH: Record<string, PermissionLevel> = {
+	"*": "ask",
+	...READERS,
+	...envGuards(READERS),
+	...windowsEnvGuards(READERS),
 	"*>*": "ask",
 };
 

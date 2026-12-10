@@ -72,6 +72,21 @@ describe("appearance (main)", () => {
 		expect(next.accentId).toBe(DEFAULT_APPEARANCE.accentId);
 	});
 
+	it("persists and restores a normalized custom hex accent without re-syncing native chrome", async () => {
+		const storage = createMemoryStorage();
+		const first = await boot(storage);
+		first.nativeTheme.setSource.mockClear();
+		first.nativeTheme.setChrome.mockClear();
+
+		const next = await first.appearance.methods.update({ accentId: "#38BDF8" });
+		expect(next.accentId).toBe("#38bdf8");
+		expect(first.nativeTheme.setSource).not.toHaveBeenCalled();
+		expect(first.nativeTheme.setChrome).not.toHaveBeenCalled();
+
+		const second = await boot(storage);
+		expect(second.appearance.getState().accentId).toBe("#38bdf8");
+	});
+
 	it("restores saved preferences on the next start", async () => {
 		const storage = createMemoryStorage();
 		const first = await boot(storage);

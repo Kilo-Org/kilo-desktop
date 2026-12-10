@@ -1,8 +1,9 @@
 import type { FC, ReactNode } from "react";
 import { ArrowDownToLineIcon, ArrowUpIcon, FolderIcon, GitForkIcon } from "lucide-react";
 
+import type { DomainObjectState } from "@kilo-desktop/kernel";
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
-import { WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { WorkSessions, Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import type { ComposerUsageView } from "../usage/session-model-usage";
 import { useComposerUsageView } from "../usage/use-session-model-usage";
@@ -40,10 +41,11 @@ export const ComposerSessionMode: FC<{ isWorktree: boolean; name?: string | unde
 		<span
 			data-qa-id="kilo-composer-session-mode"
 			aria-label={`Session mode ${label}`}
+			title={label}
 			className="text-foreground/70 flex h-7 min-w-0 items-center gap-1.5 text-xs"
 		>
 			<Icon className="text-foreground/40 size-3 shrink-0" aria-hidden />
-			<span key={label} className={FOOTER_FADE_IN}>
+			<span key={label} className={`truncate ${FOOTER_FADE_IN}`}>
 				{label}
 			</span>
 		</span>
@@ -58,14 +60,19 @@ export const ComposerSessionMode: FC<{ isWorktree: boolean; name?: string | unde
  */
 export const ComposerFooter: FC = () => {
 	const view = useComposerUsageView();
-	const { workSessionId, directory, workspaceFolders } = useComposerContext();
+	const { workSessionId, directory, workspaceId } = useComposerContext();
 	const isolation = useDomainObjectState(WorkSessions, (state) =>
 		workSessionId
 			? state.workSessions.find((session) => session.id === workSessionId)?.isolation
 			: undefined,
 	);
+	const workspace = useDomainObjectState(
+		Workspaces,
+		(state: DomainObjectState<typeof Workspaces>) =>
+			state.workspaces.find((candidate) => candidate.id === workspaceId),
+	);
 	const workspaceDirectory =
-		workspaceFolders.find((folder) => folder.isPrimary)?.path ?? workspaceFolders[0]?.path;
+		workspace?.folders.find((folder) => folder.isPrimary)?.path ?? workspace?.folders[0]?.path;
 	const isWorktree =
 		isolation === "new-copy" ||
 		isolation === "existing-copy" ||

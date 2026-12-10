@@ -17,10 +17,22 @@ export interface PaneProps {
 	readonly visible: boolean;
 }
 
+/**
+ * Live display titles for panes of a kind, without rewriting their saved
+ * `pane.title`. `get` returns undefined to fall back to the saved title;
+ * `subscribe` reports when any pane's title may have changed.
+ */
+export interface PaneTitleSource {
+	get(pane: Pane): string | undefined;
+	subscribe(listener: () => void): () => void;
+}
+
 export interface PaneImplementation {
 	readonly component: ComponentType<PaneProps>;
 	/** The tab's icon; `status` lets a kind change its shape (the tab colours it by status). */
 	readonly icon?: ComponentType<{ className?: string; iconKey?: string; status?: PaneStatus }>;
+	/** Live display titles for panes of this kind, shown in place of their saved `pane.title`. */
+	readonly title?: PaneTitleSource;
 	/**
 	 * Asked before the person closes one of its panes (unsaved changes);
 	 * false keeps it open. Closing fails open: a guard that rejects closes it.

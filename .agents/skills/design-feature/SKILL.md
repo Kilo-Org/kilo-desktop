@@ -2,8 +2,8 @@
 name: design-feature
 description: >-
   Design a Kilo Desktop feature in plugin building blocks — plugins, domain
-  objects, object types, extension points, contributions, commands, context
-  keys, services, flags — before writing code. Use at the start of any new
+  objects, entities, extension points, contributions, commands, context
+  keys, daemons, flags — before writing code. Use at the start of any new
   feature, change to a user-facing surface, or cross-plugin behaviour, when
   deciding where code should live, or when the user asks "how should we build
   X", "which plugin owns this", or "do we need a new extension point".
@@ -19,7 +19,7 @@ down, then build it (with the `write-plugin` skill for plugin work and the
 Read first: [Building blocks](../../../docs/plugin-architecture.md#building-blocks)
 and [Designing a feature](../../../docs/plugin-architecture.md#designing-a-feature).
 The generated [schema](../../../docs/plugins/schema.md) lists every plugin,
-extension point, domain object, object type and context key that exists:
+extension point, domain object, entity and context key that exists:
 search it before inventing anything.
 
 ## Workflow
@@ -36,7 +36,7 @@ search it before inventing anything.
 3. **State → domain objects.** List the state and actions other plugins (or
    the owner's other half) need. Extend the owner's domain object, or add one
    (`home: "main"` for shared state, `"renderer"` for per-window). A
-   collection is plural, has a `lookup`, and an object type if others refer
+   collection is plural, has a `lookup`, and an entity if others refer
    to its items. Never copy another plugin's state; read its domain object.
 4. **UI → contributions.** For each piece of UI, find the existing extension
    point it belongs in (schema → Extension points: pane kinds, settings
@@ -50,8 +50,9 @@ search it before inventing anything.
 6. **Conditions → context keys.** Visibility and enablement are `when` clauses
    over keys owned by the concept's plugin. Unfinished work goes behind a
    `kernel/flag`.
-7. **Slow work → services.** Child processes and slow startup work are a
-   `kernel/service` (prefer `startOn: "first-use"`).
+7. **Supervised child processes → daemons.** Long-running child processes are a
+   `kernel/daemon` (prefer `startOn: "first-use"`). In-process async startup
+   work and teardown belong in plugin `start()` / `stop()`.
 8. **New extension point? Only for others.** Add one only if something outside
    the owner will contribute (another bundled plugin, or third parties by
    design). Product-named, singular, right kind (additive / exclusive /
@@ -68,12 +69,12 @@ search it before inventing anything.
 ### Design: <feature>
 - Owner: kilo.<plugin> (new area `src/<main|web>/<area>`) | new plugin kilo.<x> (why)
 - Domain objects: kilo.<plugin>/<name> (home, new / changed state, methods, events)
-- Object types: …
+- Entities: …
 - Contributes to: <point> → <what> (one line each)
 - New extension points: <id> (kind, who contributes, why it can't be plain code)
 - Commands / tools: …
 - Context keys / flags: …
-- Services: …
+- Daemons: …
 - Telemetry events: …
 - Without it / without its requirements: …
 - Extensibility map rows added: …
@@ -101,3 +102,6 @@ search it before inventing anything.
   mind.
 - A plugin requiring a higher layer.
 - Slow work in `activate`.
+- Subscribing to domain objects on the plugin's root `sdk` in `activate()`
+  instead of inside a domain object's factory (`ctx`), a mounted React view
+  (`RenderContribution`), or `implementWith`.

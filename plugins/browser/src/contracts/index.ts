@@ -2,12 +2,12 @@ import { z } from "zod";
 
 import {
 	defineDomainObject,
-	defineObjectType,
+	defineEntity,
 	method,
-	type ObjectRef,
+	type EntityRef,
 	type PluginDefinitions,
 } from "@kilo-desktop/kernel";
-import { FileObjectType, UrlObjectType } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { FileEntity, UrlEntity } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { basename, localFilePath, localFileUrl } from "./urls";
 
@@ -25,10 +25,10 @@ export const BROWSER_PLUGIN_ID = "kilo.browser";
 export const BROWSER_PANE_KIND = "kilo.browser/browser";
 
 /** A web page as an object to open (`kilo.work-sessions/url`): its id is the normalized http(s) URL. */
-export const URL_OBJECT_TYPE = UrlObjectType.id;
+export const URL_ENTITY = UrlEntity.id;
 
 /** kilo.work-sessions' file objects (an absolute path); `.html` / `.htm` ones open here. */
-export const FILE_OBJECT_TYPE = FileObjectType.id;
+export const FILE_ENTITY = FileEntity.id;
 
 /** The agent tool that shows a web page (origin's id, kept for its wire name `desktop_browser_open`). */
 export const OPEN_URL_TOOL_ID = "open";
@@ -54,14 +54,14 @@ export const DEFAULT_BROWSER_ICON_KEY = "globe";
 
 /** What `paneUrl` reads of a pane. */
 export interface BrowserPaneFacts {
-	readonly object?: ObjectRef | { readonly type: string; readonly id: string } | undefined;
+	readonly object?: EntityRef | { readonly type: string; readonly id: string } | undefined;
 	readonly metadata: Readonly<Record<string, string>>;
 }
 
 /** The object a page is: a workspace file for `kilo-file:` URLs, else the URL. */
-export function objectRefOfUrl(url: string, windows: boolean): ObjectRef {
+export function entityRefOfUrl(url: string, windows: boolean): EntityRef {
 	const path = localFilePath(url, windows);
-	return path ? { type: FILE_OBJECT_TYPE, id: path } : { type: URL_OBJECT_TYPE, id: url };
+	return path ? { type: FILE_ENTITY, id: path } : { type: URL_ENTITY, id: url };
 }
 
 /** The page a Browser pane shows: its last page, else the object it was opened for; "" for none. */
@@ -70,9 +70,9 @@ export function paneUrl(pane: BrowserPaneFacts): string {
 	if (url) return url;
 	if (!pane.object?.id) return "";
 	switch (pane.object.type) {
-		case URL_OBJECT_TYPE:
+		case URL_ENTITY:
 			return pane.object.id;
-		case FILE_OBJECT_TYPE:
+		case FILE_ENTITY:
 			return localFileUrl(pane.object.id);
 		default:
 			return "";
@@ -84,8 +84,8 @@ export function titleOfObject(ref: {
 	readonly type: string;
 	readonly id: string;
 }): string | undefined {
-	if (ref.type === FILE_OBJECT_TYPE) return basename(ref.id);
-	if (ref.type !== URL_OBJECT_TYPE) return undefined;
+	if (ref.type === FILE_ENTITY) return basename(ref.id);
+	if (ref.type !== URL_ENTITY) return undefined;
 	try {
 		return new URL(ref.id).host || undefined;
 	} catch {
@@ -131,7 +131,7 @@ export const browserPageSchema = paneTarget.extend({
 export type BrowserPage = z.output<typeof browserPageSchema>;
 
 /** The page a Browser pane shows, resolved by `kilo.browser/pages`; keyed `<workSessionId>/<paneId>`. */
-export const BrowserPageObjectType = defineObjectType({
+export const BrowserPageEntity = defineEntity({
 	id: "kilo.browser/page",
 	description: "The web page a Browser pane shows, keyed <workSessionId>/<paneId>.",
 });
@@ -148,7 +148,7 @@ export const BrowserPages = defineDomainObject({
 		"The web page each Browser pane shows: attaching its guest, navigation and page commands.",
 	state: z.object({ pages: z.record(z.string(), browserPageSchema) }),
 	lookup: (state, key) => state.pages[key],
-	objectType: BrowserPageObjectType,
+	entity: BrowserPageEntity,
 	methods: {
 		/** Readies the guests' session; the partition a pane's guest must use. */
 		prepare: method(z.undefined(), z.object({ partition: z.string().min(1) })),
@@ -163,5 +163,5 @@ export const BrowserPages = defineDomainObject({
 
 export const BROWSER_DEFINITIONS: PluginDefinitions = {
 	domainObjects: [BrowserPages],
-	objectTypes: [BrowserPageObjectType],
+	entities: [BrowserPageEntity],
 };

@@ -46,7 +46,9 @@ function heldChat() {
 	return { create: () => created, finish };
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+const flush = async () => {
+	for (let i = 0; i < 6; i++) await Promise.resolve();
+};
 
 describe("createFirstPromptHandover", () => {
 	it("queues the message in main once the chat exists, when the thread went away first", async () => {

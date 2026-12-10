@@ -11,7 +11,7 @@ import {
 import type { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
-	FILE_OBJECT_TYPE,
+	FILE_ENTITY,
 	NOTEBOOK_PANE_KIND,
 	NOTEBOOK_PANE_METADATA,
 	notebookIdOf,
@@ -118,7 +118,7 @@ export function notebookTools(options: NotebookToolsOptions): Record<string, Too
 						})
 					: await panes.methods.openObject({
 							workSessionId,
-							ref: { type: FILE_OBJECT_TYPE, id: notebookPath },
+							ref: { type: FILE_ENTITY, id: notebookPath },
 						});
 				if (!pane || pane.kind !== NOTEBOOK_PANE_KIND) {
 					throw new KernelError("UNAVAILABLE", "Notebook files can't be opened in a pane here.");

@@ -6,18 +6,20 @@ For the design and its reasons, read
 [plugin-architecture.md](../plugin-architecture.md); these pages are the
 how-to.
 
-| Page                                                             | What it covers                                                                               |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| This page                                                        | What a plugin is, the package layout, the manifest, lifecycle                                |
-| [extension-points.md](./extension-points.md)                     | Defining and contributing to points                                                          |
-| [domain-objects.md](./domain-objects.md)                         | Domain objects, object types, identity, flags and telemetry                                  |
-| [commands-and-keys.md](./commands-and-keys.md)                   | Commands, keybindings, `when` and context keys                                               |
-| [panes-and-openers.md](./panes-and-openers.md)                   | Pane kinds, openers, close guards, pop-outs                                                  |
-| [chat-and-tools.md](./chat-and-tools.md)                         | Agent tools, tool renderers, composer actions and mentions                                   |
-| [testing.md](./testing.md)                                       | Test hosts, robustness rules, removability and isolation checks                              |
-| [schema.md](./schema.md)                                         | Generated catalog: every plugin, extension point, domain object, object type and context key |
-| [examples/hello-plugin](../../examples/hello-plugin)             | A small plugin to copy                                                                       |
-| [examples/right-panel-plugin](../../examples/right-panel-plugin) | Panels in the shell's right sidebar, opened from its rail                                    |
+| Page                                                             | What it covers                                                                          |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| This page                                                        | What a plugin is, the package layout, the manifest, lifecycle                           |
+| [extension-points.md](./extension-points.md)                     | Defining and contributing to points                                                     |
+| [domain-objects.md](./domain-objects.md)                         | Domain objects, entities, identity, flags and telemetry                                 |
+| [commands-and-keys.md](./commands-and-keys.md)                   | Commands, keybindings, `when` and context keys                                          |
+| [panes-and-openers.md](./panes-and-openers.md)                   | Pane kinds, openers, close guards, pop-outs                                             |
+| [chat-and-tools.md](./chat-and-tools.md)                         | Agent tools, tool renderers, composer actions and mentions                              |
+| [testing.md](./testing.md)                                       | Test hosts, robustness rules, removability and isolation checks                         |
+| [user-plugins.md](./user-plugins.md)                             | Running your own plugin in the installed app, from your plugins folder                  |
+| [schema.md](./schema.md)                                         | Generated catalog: every plugin, extension point, domain object, entity and context key |
+| [examples/hello-plugin](../../examples/hello-plugin)             | A small plugin to copy                                                                  |
+| [examples/right-panel-plugin](../../examples/right-panel-plugin) | Panels in the shell's right sidebar, opened from its rail                               |
+| [examples/user-plugin](../../examples/user-plugin)               | A user plugin in plain JavaScript, ready to drop in your plugins folder                 |
 
 ## Before you write a plugin
 
@@ -27,7 +29,7 @@ Design the feature first, in terms of the building blocks:
 - Which domain objects own its state?
 - Which existing extension points does it contribute to?
 - Does it need an extension point of its own?
-- Which commands, context keys, object types and services does it add?
+- Which commands, context keys, entities and daemons does it add?
 
 [plugin-architecture.md](../plugin-architecture.md#designing-a-feature)
 walks through these questions, and the
@@ -53,7 +55,7 @@ import (`pnpm lint` checks this).
 
 To see this domain model in the running app, turn on the `developer` flag
 and open Settings → Developer → Diagnostics: its Extension points, Domain
-objects, Object types, Context keys and Flags tabs list every one, and any id
+objects, Entities, Context keys and Flags tabs list every one, and any id
 there drills into its definition (kind, metadata, state, methods and events as
 TypeScript types), what contributes to it and whether each contribution is
 live, who requires it, and — for keys and flags — their current value and the
@@ -134,18 +136,18 @@ validate, order and list everything up front. Every field:
 	],
 
 	// Domain objects it provides (see domain-objects.md); defined in its contracts.
-	// A collection names the object type it resolves.
+	// A collection names the entity it resolves.
 	"domainObjects": [
 		{
 			"id": "todos",
 			"home": "main",
 			"description": "The todo lists.",
-			"objectType": "acme.todos/todo",
+			"entity": "acme.todos/todo",
 		},
 	],
 
-	// Object types other plugins point at with an ObjectRef; defined in its contracts.
-	"objectTypes": [{ "id": "todo", "description": "One todo." }],
+	// Entities other plugins point at with an EntityRef; defined in its contracts.
+	"entities": [{ "id": "todo", "description": "One todo." }],
 
 	// Static contributions, by qualified point id. Each entry has a local `id`,
 	// optional `priority` (higher first) and `when`, plus the point's own fields.
@@ -173,37 +175,52 @@ unknown on an installed owner is an error.
 ## Lifecycle
 
 Each plugin has up to two entries: `main` (Electron main, one instance) and
-`web` (every window, including pop-outs). Each is a `definePlugin`:
+`web` (every window, including pop-outs). Both use `definePlugin` (see the
+[lifecycle diagram in `docs/plugin-architecture.md`](../plugin-architecture.md#lifecycle)):
 
 ```ts
 import { definePlugin, mainHost } from "@kilo-desktop/kernel";
 import { Todos } from "../contracts";
 
 export const todosMainEntry = definePlugin({
-	activate(sdk) {
-		const store = mainHost(sdk).storage.kv({ namespace: "todos", defaults: { items: [] } });
-		sdk.domainObjects.provide(Todos, {
-			initialState: store.snapshot(),
-			methods: {/* … */},
+	register(sdk) {
+		sdk.domainObjects.provide(Todos, (ctx) => {
+			const store = mainHost(ctx).storage.kv({ namespace: "todos", defaults: { items: [] } });
+			return {
+				initialState: store.snapshot(),
+				methods: {/* … */},
+			};
 		});
 	},
-	// deactivate() is optional: everything registered through `sdk` is removed for you.
+	async start(sdk) {
+		// Optional (main only): non-blocking async startup after environmentReady.
+	},
+	async stop() {
+		// Optional (main only): graceful teardown in reverse dependency order (3 s timeout).
+	},
 });
 ```
 
 1. **Discover.** The kernel reads every manifest and orders plugins from
    `requires`. No plugin code runs.
-2. **Activate (main).** `activate(sdk)` runs in dependency order. Keep it
-   fast: it is budgeted (a warning above 200 ms, failure and rollback at
-   10 s). Provide domain objects, bind contributions, subscribe to events.
-3. **Window shown.** Each window activates the web entries.
-4. **Services start.** Slow work — child processes, network, migrations —
-   is a `kernel/service` (daemon or task) the kernel starts after the
-   window shows, restarts on failure and stops at quit. Use
-   `startOn: "first-use"` for anything rarely needed.
-5. **Stop.** Services stop in reverse order, then plugins deactivate. All
-   registrations made through `sdk` are disposed automatically; add your own
-   cleanup with `sdk.onDispose(fn)`.
+2. **Register (main).** `register(sdk)` runs in dependency order before the
+   window opens. Keep it fast: it is budgeted (a warning above 200 ms, failure
+   and rollback at 10 s). Provide domain objects, bind contributions, register
+   commands.
+3. **Window shown.** Each window runs the web entries' `register(sdk)`.
+4. **Start (main).** Once `environmentReady` settles, main entries' optional
+   `start(sdk)` hooks and `startOn: "activation"` `kernel/daemon` daemons run
+   non-blockingly in parallel. Use `start()` for in-process async work
+   (watchers, local servers, disk sync, network) and `kernel/daemon` for
+   supervised child processes that need crash restarts or `startOn: "first-use"`.
+5. **Stop (main).** Supervised daemons stop in reverse order, then main
+   entries' optional `stop()` hooks are awaited in reverse plugin dependency
+   order (3 s per-plugin timeout, 10 s overall cap) while dependencies' domain
+   objects are still alive.
+6. **Unregister (automatic, no plugin hook).** Everything registered through
+   `sdk` is withdrawn, along with synchronous `sdk.onDispose(fn)` /
+   `ctx.onDispose(fn)` cleanups. `register` pairs with this automatic
+   unregister; `start` pairs with `stop`.
 
 Rules:
 
@@ -275,9 +292,8 @@ declares. A plugin's own domain objects can check who is calling — see
    `CONTEXT.md`.
 
 The removability tests then boot the app without it, and the isolation
-check builds it outside the monorepo. Loading third-party plugins from
-outside the app is not built yet; the example plugin shows the shape they
-will have.
+check builds it outside the monorepo. To run a plugin of your own in the
+installed app without shipping it, see [user-plugins.md](./user-plugins.md).
 
 ## Worked example
 

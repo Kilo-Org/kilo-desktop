@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { defineDomainObject, method } from "../domain-object";
-import { defineObjectType } from "../object-type";
+import { defineEntity } from "../entity";
 
 const nothing = z.undefined();
 
@@ -52,11 +52,59 @@ const issueSchema = z.object({
 	pluginId: z.string().optional(),
 });
 
+export const USER_PLUGIN_STATUSES = [
+	/** Valid: it loads once approved (and user plugins are on). */
+	"ready",
+	/** Rejected before running: unreadable, an invalid manifest, an unsupported engine… */
+	"invalid",
+	/** Approved, but loading its code failed this launch. */
+	"failed",
+] as const;
+export type UserPluginStatus = (typeof USER_PLUGIN_STATUSES)[number];
+
+export const userPluginRecordSchema = z.object({
+	/** Its folder's name in the user plugins directory. */
+	folder: z.string(),
+	id: z.string().optional(),
+	displayName: z.string().optional(),
+	version: z.string().optional(),
+	description: z.string().optional(),
+	/** Digest of its files; approval is pinned to it, so any change asks again. */
+	hash: z.string().optional(),
+	status: z.enum(USER_PLUGIN_STATUSES),
+	/** Why it is `invalid` or `failed`. */
+	message: z.string().optional(),
+	/** Advice that doesn't stop it loading, e.g. that its node_modules folder is ignored. */
+	hint: z.string().optional(),
+	/** The user approved exactly these files. */
+	approved: z.boolean(),
+	/** Running this launch. */
+	loaded: z.boolean(),
+});
+export type UserPluginRecord = z.output<typeof userPluginRecordSchema>;
+
+export const userPluginsStateSchema = z.object({
+	/** Whether user plugins load, from the next launch. Off until the user turns it on. */
+	enabled: z.boolean(),
+	/** Where user plugins live: one folder per plugin. */
+	directory: z.string(),
+	/** By folder, sorted. Empty until the directory is scanned (at launch when on, or on refresh). */
+	plugins: z.array(userPluginRecordSchema),
+	/** What loads at the next launch differs from what runs now. */
+	restartNeeded: z.boolean(),
+});
+export type UserPluginsState = z.output<typeof userPluginsStateSchema>;
+
 /**
  * Plugin states and issues in the main process, and which plugins the user
  * turned off. Turning a plugin on or off applies from the next launch (a
  * plugin off for this launch has state `disabled`) and needs the `plugins`
  * permission.
+ *
+ * `userPlugins` is the user's plugins, where the host can load them
+ * (`null` elsewhere): trusted code from the user plugins directory, off by
+ * default, each approved by the user for its exact files. Like turning
+ * plugins on or off, every change applies from the next launch.
  */
 export const KernelPlugins = defineDomainObject({
 	id: "kernel/plugins",
@@ -70,16 +118,47 @@ export const KernelPlugins = defineDomainObject({
 				displayName: z.string(),
 				version: z.string(),
 				state: z.enum(PLUGIN_STATES),
+				source: z.enum(["bundled", "user"]),
 			}),
 		),
 		issues: z.array(issueSchema),
 		/** Plugins turned off from the next launch. */
 		disabled: z.array(z.string()),
+		userPlugins: userPluginsStateSchema.nullable(),
 	}),
 	methods: {
+		/** Turns a bundled plugin on or off from the next launch; user plugins use approval instead (BUSINESS). */
 		setEnabled: method(z.object({ pluginId: z.string(), enabled: z.boolean() }), nothing),
-		/** Replaces the whole list, e.g. `[]` turns every plugin on. */
+		/** Replaces the whole list, e.g. `[]` turns every plugin on. Rejects user plugins, like `setEnabled`. */
 		setDisabled: method(z.object({ pluginIds: z.array(z.string()) }), nothing),
+		/** Turns user plugins on or off from the next launch. */
+		setUserPluginsEnabled: method(z.object({ enabled: z.boolean() }), nothing),
+		/**
+		 * Approves a user plugin's files (`hash`, as last scanned) to load from
+		 * the next launch. The host asks the user to confirm in its own UI;
+		 * resolves false when they decline.
+		 */
+		approveUserPlugin: method(
+			z.object({ pluginId: z.string(), hash: z.string() }),
+			z.object({ approved: z.boolean() }),
+		),
+		/** Withdraws a user plugin's approval; it stops loading from the next launch. */
+		revokeUserPlugin: method(z.object({ pluginId: z.string() }), nothing),
+		/** Rescans the user plugins directory (it is read at launch only while user plugins are on). */
+		refreshUserPlugins: method(nothing, nothing),
+		/**
+		 * Imports a user plugin from a zip the user picks in the host's own UI,
+		 * replacing an installed one with the same id once they confirm. The
+		 * imported plugin is disabled until the user enables it.
+		 */
+		importUserPlugin: method(
+			nothing,
+			z.object({
+				imported: z.boolean(),
+				pluginId: z.string().optional(),
+				displayName: z.string().optional(),
+			}),
+		),
 	},
 	events: {
 		"state-changed": z.object({ pluginId: z.string(), state: z.enum(PLUGIN_STATES) }),
@@ -87,63 +166,83 @@ export const KernelPlugins = defineDomainObject({
 	lookup: (state, id) => state.plugins[id],
 });
 
-export const SERVICE_STATUSES = [
+export const DAEMON_STATUSES = [
 	"idle",
 	"starting",
 	"ready",
-	"completed",
 	"restarting",
 	"stopping",
 	"stopped",
 	"failed",
 ] as const;
-export type ServiceStatus = (typeof SERVICE_STATUSES)[number];
+export type DaemonStatus = (typeof DAEMON_STATUSES)[number];
 
-export const serviceRecordSchema = z.object({
+export const daemonRecordSchema = z.object({
 	pluginId: z.string(),
 	title: z.string(),
-	kind: z.enum(["daemon", "task"]),
-	status: z.enum(SERVICE_STATUSES),
+	status: z.enum(DAEMON_STATUSES),
 	progress: z.string().optional(),
 	error: z.string().optional(),
 	/** Local diagnostic text from the last failure (`KernelError.detail`), such as a process's output. */
 	detail: z.string().optional(),
 	restarts: z.number().int().min(0),
 });
-export type ServiceRecord = z.output<typeof serviceRecordSchema>;
+export type DaemonRecord = z.output<typeof daemonRecordSchema>;
 
-/** Supervised services, keyed by contribution key (`<plugin>/<service>`). */
-export const KernelServices = defineDomainObject({
-	id: "kernel/services",
+/** Supervised daemons, keyed by contribution key (`<plugin>/<daemon>`). */
+export const KernelDaemons = defineDomainObject({
+	id: "kernel/daemons",
 	home: "main",
-	description: "Supervised services: status, progress, start and restart.",
-	state: z.object({ services: z.record(z.string(), serviceRecordSchema) }),
+	description: "Supervised daemons: status, progress, start and restart.",
+	state: z.object({ daemons: z.record(z.string(), daemonRecordSchema) }),
 	methods: {
 		ensureStarted: method(z.object({ key: z.string() }), nothing),
 		restart: method(z.object({ key: z.string() }), nothing),
 	},
 	events: {
-		"status-changed": z.object({ key: z.string(), status: z.enum(SERVICE_STATUSES) }),
+		"status-changed": z.object({ key: z.string(), status: z.enum(DAEMON_STATUSES) }),
 	},
-	lookup: (state, id) => state.services[id],
+	lookup: (state, id) => state.daemons[id],
 });
 
 const domainObjectRecord = z.object({
 	owner: z.string(),
 	home: z.enum(["main", "renderer"]),
 	description: z.string().optional(),
-	/** The object type it resolves, for a collection. */
-	objectType: z.string().optional(),
+	/** The entity it resolves, for a collection. */
+	entity: z.string().optional(),
 	/** Whether its provider is up; a renderer-home domain object is never provided in main. */
 	provided: z.boolean(),
+});
+
+export const domainObjectSubscriberSchema = z.discriminatedUnion("kind", [
+	z.object({ kind: z.literal("domain-object"), id: z.string(), pluginId: z.string() }),
+	z.object({
+		kind: z.literal("contribution"),
+		id: z.string(),
+		pointId: z.string(),
+		pluginId: z.string(),
+	}),
+	z.object({ kind: z.literal("plugin"), id: z.string(), pluginId: z.string() }),
+]);
+
+export const domainObjectSubscriptionSchema = z.object({
+	domainId: z.string(),
+	subscriber: domainObjectSubscriberSchema,
+	state: z.boolean(),
+	events: z.array(z.string()),
 });
 
 /** Every domain object the installed plugins define, by id, and whether main provides it now. */
 export const KernelDomainObjects = defineDomainObject({
 	id: "kernel/domain-objects",
 	home: "main",
-	description: "Every defined domain object and whether it is provided.",
-	state: z.object({ domainObjects: z.record(z.string(), domainObjectRecord) }),
+	description:
+		"Every defined domain object, whether it is provided, and its main-process subscriptions.",
+	state: z.object({
+		domainObjects: z.record(z.string(), domainObjectRecord),
+		subscriptions: z.array(domainObjectSubscriptionSchema),
+	}),
 	events: {
 		provided: z.object({ id: z.string() }),
 		withdrawn: z.object({ id: z.string() }),
@@ -181,7 +280,7 @@ const windowRecord = z.object({
 });
 
 /** One of the app's windows, resolved by `kernel/windows`. */
-export const KernelWindow = defineObjectType({
+export const KernelWindow = defineEntity({
 	id: "kernel/window",
 	description: "One of the app's windows.",
 });
@@ -223,7 +322,7 @@ export const KernelWindows = defineDomainObject({
 		closed: z.object({ windowId: z.string() }),
 	},
 	lookup: (state, id) => state.windows[id],
-	objectType: KernelWindow,
+	entity: KernelWindow,
 });
 
 /** Operating-system state. */
@@ -359,6 +458,23 @@ export const KernelOs = defineDomainObject({
 		/** Reveals the application log file in the OS file manager. */
 		showLogs: method(nothing, z.object({ revealed: z.boolean() })),
 		logFilePath: method(nothing, z.string()),
+	},
+});
+
+/**
+ * Moves files and folders to the OS trash. Main-process callers only: the
+ * host trashes any absolute path, so a plugin's main code authorizes the path
+ * first, and a window reaches this only through such a method.
+ */
+export const KernelTrash = defineDomainObject({
+	id: "kernel/trash",
+	home: "main",
+	description: "Moves files and folders to the OS trash.",
+	permission: "trash",
+	homeCallersOnly: true,
+	state: z.object({}),
+	methods: {
+		moveToTrash: method(z.object({ path: z.string() }), nothing),
 	},
 });
 
@@ -566,7 +682,7 @@ export const KernelDataCollection = defineDomainObject({
 export const KERNEL_DOMAIN_OBJECTS = [
 	KernelApp,
 	KernelPlugins,
-	KernelServices,
+	KernelDaemons,
 	KernelDomainObjects,
 	KernelExtensions,
 	KernelWindows,
@@ -576,6 +692,7 @@ export const KERNEL_DOMAIN_OBJECTS = [
 	KernelDialogs,
 	KernelClipboard,
 	KernelOs,
+	KernelTrash,
 	KernelNotifications,
 	KernelAppMenu,
 	KernelKeychain,

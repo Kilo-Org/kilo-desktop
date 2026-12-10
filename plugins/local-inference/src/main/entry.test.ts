@@ -3,18 +3,19 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { KernelServices } from "@kilo-desktop/kernel";
+import { KernelDaemons } from "@kilo-desktop/kernel";
 
 import {
 	LOCAL_AI_PROVIDER_ID,
 	LOCAL_MODEL_SERVER_SETTINGS_SECTION,
 	OPEN_SETTINGS_TOOL,
-	ROUTER_SERVICE_KEY,
+	ROUTER_DAEMON_KEY,
 } from "../contracts";
 import { catalogModel, catalogStandIn } from "./test-catalog";
 import {
 	bootLocalInferenceMain as boot,
 	gguf,
+	launchRecipeStandIn,
 	recordingLogger,
 	runtimeStandIn,
 	stopLocalInferenceMains,
@@ -57,7 +58,7 @@ describe("kilo.local-inference in main", () => {
 		expect(host.models.getState().models.map((model) => model.name)).toEqual(["tiny"]);
 	});
 
-	it("starts the router through its kernel service and loads a model on prepare", async () => {
+	it("starts the router through its kernel daemon and loads a model on prepare", async () => {
 		const modelsDir = await temporaryDirectory();
 		const host = await boot();
 		const model = await host.models.methods.addModel({ path: await gguf(modelsDir, "a.gguf") });
@@ -73,8 +74,8 @@ describe("kilo.local-inference in main", () => {
 				}),
 			WAIT,
 		);
-		const services = host.main.kernelSdk.domainObjects.get(KernelServices)!;
-		expect(services.getState().services[ROUTER_SERVICE_KEY]?.status).toBe("ready");
+		const daemons = host.main.kernelSdk.domainObjects.get(KernelDaemons)!;
+		expect(daemons.getState().daemons[ROUTER_DAEMON_KEY]?.status).toBe("ready");
 	});
 
 	it("reports a model that cannot be prepared", async () => {
@@ -90,17 +91,17 @@ describe("kilo.local-inference in main", () => {
 		});
 	});
 
-	it("stops the router and the proxy when its service restarts, then serves again", async () => {
+	it("stops the router and the proxy when its daemon restarts, then serves again", async () => {
 		const host = await boot();
 		const model = await host.models.methods.addModel({
 			path: await gguf(await temporaryDirectory(), "c.gguf"),
 		});
 		await host.server.methods.prepare({ modelId: model.id });
-		const services = host.main.kernelSdk.domainObjects.get(KernelServices)!;
+		const daemons = host.main.kernelSdk.domainObjects.get(KernelDaemons)!;
 
 		host.router.ensureRunning.mockClear();
 
-		await services.methods.restart({ key: ROUTER_SERVICE_KEY });
+		await daemons.methods.restart({ key: ROUTER_DAEMON_KEY });
 
 		expect(host.proxy.close).toHaveBeenCalled();
 		expect(host.router.ensureRunning).toHaveBeenCalledWith([]);
@@ -170,10 +171,66 @@ describe("kilo.local-inference in main", () => {
 		await expect(host.server.methods.retry(undefined)).resolves.toEqual({ ok: true });
 	});
 
-	it("imports Anaconda Desktop models once the window shows", async () => {
+	it("only registers the llama-router as a kernel/daemon (not import)", async () => {
 		const host = await boot();
+
+		const keys = Object.keys(
+			host.main.kernelSdk.domainObjects.get(KernelDaemons)!.getState().daemons,
+		).filter((key) => key.startsWith("kilo.local-inference/"));
+		expect(keys).toEqual([ROUTER_DAEMON_KEY]);
+	});
+
+	it("imports Anaconda Desktop models in plugin start() without waiting for windowShown", async () => {
+		const host = await boot({ windowShown: false });
 		await vi.waitFor(() => expect(host.importModels).toHaveBeenCalledOnce(), WAIT);
 		expect(host.storage.saved.get("models")).toMatchObject({ anacondaDesktopModelsImported: true });
+	});
+
+	it("tears down usage and service in stop(), even while import is still in flight", async () => {
+		let finishImport!: () => void;
+		let addModel!: (input: { path: string; name?: string }) => Promise<unknown>;
+		const importStarted = vi.fn(
+			(add: (input: { path: string; name?: string }) => Promise<unknown>) => {
+				addModel = add;
+				return new Promise<void>((resolve) => {
+					finishImport = resolve;
+				});
+			},
+		);
+		const disposeUsage = vi.fn();
+		const host = await boot({
+			windowShown: false,
+			importAnacondaDesktopModels: importStarted,
+			usage: () => ({
+				read: async () => ({
+					system: {
+						cpuPercent: 1,
+						cpuSpeedGHz: null,
+						gpuMemoryUsedBytes: null,
+						gpuMemoryTotalBytes: null,
+						memoryUsedBytes: 1,
+						memoryTotalBytes: 2,
+					},
+				}),
+				dispose: disposeUsage,
+			}),
+		});
+		await vi.waitFor(() => expect(importStarted).toHaveBeenCalledOnce(), WAIT);
+
+		await host.main.stop();
+
+		expect(disposeUsage).toHaveBeenCalledOnce();
+		expect(host.proxy.close).toHaveBeenCalled();
+
+		await addModel({ path: "/tmp/should-not-be-added.gguf", name: "Stale" });
+		finishImport();
+		await host.main.flush();
+		expect(host.storage.saved.get("models")).not.toMatchObject({
+			anacondaDesktopModelsImported: true,
+		});
+		expect(
+			(host.storage.saved.get("models") as { models?: unknown[] } | undefined)?.models ?? [],
+		).toEqual([]);
 	});
 
 	it("opens its settings section when the agent calls its tool", async () => {
@@ -231,7 +288,7 @@ describe("kilo.local-inference in main", () => {
 		it("shows no catalog while none is contributed", async () => {
 			const host = await boot();
 
-			expect(host.server.getState().catalog).toBeNull();
+			expect(host.server.getState().catalogs).toEqual([]);
 			await expect(host.server.methods.signInToCatalog(undefined)).resolves.toEqual({
 				ok: false,
 				reason: "Sign-in is unavailable.",
@@ -253,10 +310,13 @@ describe("kilo.local-inference in main", () => {
 			const catalog = catalogStandIn();
 			const host = await boot({ plugins: [catalog.registration] });
 
-			expect(host.server.getState().catalog).toEqual({
-				title: "Anaconda",
-				access: { status: "signed-in", accountKey: "account" },
-			});
+			expect(host.server.getState().catalogs).toEqual([
+				{
+					source: "test.catalog/catalog",
+					title: "Anaconda",
+					access: { status: "signed-in", accountKey: "account" },
+				},
+			]);
 			await expect(host.server.methods.listCatalog(undefined)).resolves.toEqual({
 				models: [expect.objectContaining({ id: "llama" })],
 				total: 1,
@@ -267,14 +327,14 @@ describe("kilo.local-inference in main", () => {
 			const catalog = catalogStandIn({ access: { status: "signed-out" } });
 			const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("", { status: 500 }));
 			const host = await boot({ fetch, plugins: [catalog.registration] });
-			expect(host.server.getState().catalog?.access).toEqual({ status: "signed-out" });
+			expect(host.server.getState().catalogs[0]?.access).toEqual({ status: "signed-out" });
 			await host.server.methods.listCatalog(undefined);
 
 			catalog.setAccess({ status: "signed-in", accountKey: "other" });
 
 			await vi.waitFor(
 				() =>
-					expect(host.server.getState().catalog?.access).toEqual({
+					expect(host.server.getState().catalogs[0]?.access).toEqual({
 						status: "signed-in",
 						accountKey: "other",
 					}),
@@ -294,7 +354,7 @@ describe("kilo.local-inference in main", () => {
 			};
 			const host = await boot({ plugins: [catalog.registration] });
 
-			expect(host.server.getState().catalog?.access).toEqual({
+			expect(host.server.getState().catalogs[0]?.access).toEqual({
 				status: "error",
 				reason: "broken",
 			});
@@ -310,7 +370,7 @@ describe("kilo.local-inference in main", () => {
 			});
 			const host = await boot({ plugins: [low.registration, high.registration] });
 
-			expect(host.server.getState().catalog?.title).toBe("High");
+			expect(host.server.getState().catalogs[0]?.title).toBe("High");
 			await expect(host.server.methods.listCatalog(undefined)).resolves.toMatchObject({
 				models: [{ id: "high" }],
 			});
@@ -341,7 +401,7 @@ describe("kilo.local-inference in main", () => {
 
 		it("downloads a catalog model from the catalog's URL into the registry", async () => {
 			const catalog = catalogStandIn();
-			const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("", { status: 500 }));
+			const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("", { status: 404 }));
 			const host = await boot({ fetch, plugins: [catalog.registration] });
 
 			await host.server.methods.startDownload({ modelId: "llama", quantizationId: "llama-q4" });
@@ -354,10 +414,124 @@ describe("kilo.local-inference in main", () => {
 				WAIT,
 			);
 			expect(catalog.source.downloadUrl).toHaveBeenCalledWith(
-				{ modelId: "llama", quantizationId: "llama-q4" },
+				{ source: "test.catalog/catalog", modelId: "llama", quantizationId: "llama-q4" },
 				expect.any(AbortSignal),
 			);
 			expect(fetch).toHaveBeenCalledWith("https://downloads.test/model.gguf", expect.anything());
+			expect(host.server.getState().downloads[0]?.source).toBe("test.catalog/catalog");
+		});
+
+		it("shows every catalog and reads, signs in to and downloads from the one named", async () => {
+			const first = catalogStandIn({ pluginId: "test.first", title: "First", priority: 10 });
+			const second = catalogStandIn({
+				pluginId: "test.second",
+				title: "Second",
+				priority: 1,
+				access: { status: "signed-out" },
+				models: [catalogModel({ id: "second" })],
+			});
+			const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("", { status: 404 }));
+			const host = await boot({ fetch, plugins: [first.registration, second.registration] });
+
+			expect(host.server.getState().catalogs).toEqual([
+				expect.objectContaining({ source: "test.first/catalog", title: "First" }),
+				{ source: "test.second/catalog", title: "Second", access: { status: "signed-out" } },
+			]);
+			await expect(
+				host.server.methods.listCatalog({ source: "test.second/catalog" }),
+			).resolves.toMatchObject({ models: [{ id: "second" }] });
+			await host.server.methods.signInToCatalog({ source: "test.second/catalog" });
+			expect(second.source.signIn).toHaveBeenCalledOnce();
+			expect(first.source.signIn).not.toHaveBeenCalled();
+
+			second.setAccess({ status: "signed-in", accountKey: "other" });
+			await vi.waitFor(
+				() =>
+					expect(host.server.getState().catalogs[1]?.access).toEqual({
+						status: "signed-in",
+						accountKey: "other",
+					}),
+				WAIT,
+			);
+
+			await host.server.methods.startDownload({
+				source: "test.second/catalog",
+				modelId: "second",
+				quantizationId: "llama-q4",
+			});
+			await vi.waitFor(() => expect(second.source.downloadUrl).toHaveBeenCalled(), WAIT);
+			expect(first.source.downloadUrl).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("launch recipes", () => {
+		const model = { id: "m", name: "M", path: "/m.gguf", available: true, addedAt: 0 };
+
+		it("hands the router the highest-priority recipe for a model", async () => {
+			const low = launchRecipeStandIn(
+				"test.low",
+				() => ({ title: "Low", llamaFlags: { a: "1" } }),
+				{
+					priority: 1,
+				},
+			);
+			const high = launchRecipeStandIn(
+				"test.high",
+				(candidate) => (candidate.id === "m" ? { title: "High", llamaFlags: { b: "2" } } : null),
+				{ priority: 10 },
+			);
+			const host = await boot({ plugins: [low.registration, high.registration] });
+
+			expect(host.router.launchRecipe(model)).toMatchObject({ title: "High" });
+			expect(host.router.launchRecipe({ ...model, id: "other" })).toMatchObject({ title: "Low" });
+		});
+
+		it("reconciles the router and updates listed models when a recipe changes", async () => {
+			const recipes = launchRecipeStandIn("test.recipes", () => null);
+			const host = await boot({ plugins: [recipes.registration] });
+			await host.models.methods.addModel({
+				path: await gguf(await temporaryDirectory(), "a.gguf"),
+			});
+			expect((await host.models.methods.listModels(undefined))[0]?.launchRecipe).toBeUndefined();
+			const calls = host.router.ensureRunning.mock.calls.length;
+
+			recipes.setRecipe(() => ({
+				title: "Tuned",
+				contextLength: 65_536,
+				sampling: { temperature: 0.6, topP: 0.9 },
+				llamaFlags: { "spec-type": "draft-mtp", port: "9999" },
+			}));
+
+			await vi.waitFor(
+				() => expect(host.router.ensureRunning.mock.calls.length).toBeGreaterThan(calls),
+				WAIT,
+			);
+			const [listed] = await host.models.methods.listModels(undefined);
+			expect(listed?.launchRecipe).toEqual({
+				title: "Tuned",
+				contextLength: 65_536,
+				sampling: { temperature: 0.6, topP: 0.9 },
+				llamaFlags: { "spec-type": "draft-mtp" },
+			});
+			expect(host.models.getState().models[0]?.launchRecipe).toEqual(listed?.launchRecipe);
+		});
+
+		it("skips a launch recipe that violates the schema without breaking model sync", async () => {
+			const { logger, warnings } = recordingLogger();
+			const bad = launchRecipeStandIn("test.bad", () => ({
+				title: "Broken",
+				sampling: { topK: 500 },
+				llamaFlags: { "batch-size": "1024\nhost = 0.0.0.0" },
+			}));
+			const host = await boot({ logger, plugins: [bad.registration] });
+			await host.models.methods.addModel({
+				path: await gguf(await temporaryDirectory(), "a.gguf"),
+			});
+
+			const [listed] = await host.models.methods.listModels(undefined);
+			expect(listed?.launchRecipe).toBeUndefined();
+			expect(host.models.getState().models).toHaveLength(1);
+			expect(warnings.flat().join("\n")).toContain("invalid recipe");
 		});
 	});
 
@@ -428,7 +602,7 @@ describe("kilo.local-inference in main", () => {
 
 			expect(host.provider()).toBeUndefined();
 			expect(host.tool(OPEN_SETTINGS_TOOL)).toBeUndefined();
-			expect(host.server.getState().catalog).toBeNull();
+			expect(host.server.getState().catalogs).toEqual([]);
 			expect(ownMessages(warnings)).toEqual([]);
 			expect(ownMessages(errors)).toEqual([]);
 		});

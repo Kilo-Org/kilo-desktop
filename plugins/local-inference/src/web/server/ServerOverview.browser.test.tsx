@@ -26,7 +26,7 @@ describe("Local model server overview", () => {
 		const ram = screen.getByTestId("local-model-server-usage-ram");
 		const gpu = screen.getByTestId("local-model-server-usage-gpu");
 
-		await expect.element(screen.getByRole("heading", { name: "System Monitor" })).toBeVisible();
+		await expect.element(screen.getByRole("region", { name: "System Monitor" })).toBeVisible();
 		await expect.element(cpu.getByText("48%", { exact: true })).toBeVisible();
 		await expect.element(cpu.getByText("System usage", { exact: true })).toBeVisible();
 		await expect.element(cpu.getByText(/GHz/)).not.toBeInTheDocument();
@@ -44,13 +44,15 @@ describe("Local model server overview", () => {
 
 		await expect.element(screen.getByRole("heading", { name: "Connect" })).toBeVisible();
 		await expect
-			.element(screen.getByLabelText("Server Address"))
+			.element(screen.getByLabelText("Server address"))
 			.toHaveValue("http://127.0.0.1:59632/v1");
 		await screen.getByRole("button", { name: "Copy server address" }).click();
 		await expect.poll(() => writeText).toHaveBeenCalledWith(copyText("http://127.0.0.1:59632/v1"));
-		const apiKey = screen.getByLabelText("API Key");
+		const apiKey = screen.getByLabelText("API key");
 		await expect.element(apiKey).toHaveValue("local-secret");
 		await expect.element(apiKey).toHaveAttribute("type", "password");
+		const apiKeyRow = apiKey.element().closest("[data-slot='item']");
+		expect(apiKeyRow && getComputedStyle(apiKeyRow).borderTopWidth).toBe("1px");
 		await screen.getByRole("button", { name: "Show api key" }).click();
 		await expect.element(apiKey).toHaveAttribute("type", "text");
 		await screen.getByRole("button", { name: "Copy api key" }).click();
@@ -82,10 +84,7 @@ describe("Local model server overview", () => {
 				text: 'curl -sS -X POST \'http://127.0.0.1:59632/v1/chat/completions\' -H \'Authorization: Bearer local-secret\' -H \'Content-Type: application/json\' -d \'{"model":"model-id","messages":[{"role":"user","content":"Hello!"}]}\'',
 			});
 
-		await expect.element(screen.getByRole("group", { name: "Models" })).toBeVisible();
-		await expect
-			.element(screen.getByText("Manage local models and configure how each one runs."))
-			.toBeVisible();
+		await expect.element(screen.getByRole("region", { name: "Models" })).toBeVisible();
 		await expect.element(screen.getByRole("button", { name: "Add model" })).toBeEnabled();
 	});
 
@@ -103,7 +102,7 @@ describe("Local model server overview", () => {
 		});
 		const screen = page.elementLocator(baseElement);
 
-		await expect.element(screen.getByRole("group", { name: "Runtime" })).toBeVisible();
+		await expect.element(screen.getByRole("region", { name: "Runtime" })).toBeVisible();
 		await expect
 			.element(screen.getByRole("button", { name: "Server settings" }))
 			.not.toBeInTheDocument();

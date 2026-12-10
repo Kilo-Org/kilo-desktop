@@ -6,6 +6,7 @@ import { KernelWindowView, KernelWindows } from "@kilo-desktop/kernel";
 import type { MainKernel, MainKernelHost } from "@kilo-desktop/kernel/main";
 import { KernelProvider, RenderContribution, useDomainObject } from "@kilo-desktop/kernel/web";
 import { flattenPanes, parseLayoutJson } from "@kilo-desktop/pane-layout";
+import { revealInFileManagerLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 import { render } from "@testing-library/react";
 
 import {
@@ -22,6 +23,7 @@ import {
 import {
 	EMPTY_WORK_SESSION_PANES,
 	Panes,
+	ResourceAction,
 	type Pane,
 	type PaneProps,
 	type WorkSessionPanes,
@@ -120,18 +122,21 @@ const openerPlugin = paneKindPlugin("test.opener", [
 
 async function renderPanes(
 	options: {
-		session?: typeof SESSION;
 		panes?: Record<string, WorkSessionPanes>;
 		open?: boolean;
 		windows?: MainKernelHost["windows"];
 		extraPlugins?: readonly GuestPlugin[];
 		beforeRender?: (main: MainKernel) => void;
 		clipboard?: boolean;
+		desktop?: boolean;
+		/** Replaces the work session (keep its id). */
+		session?: typeof SESSION;
 	} = {},
 ) {
 	const session = options.session ?? SESSION;
 	const rendered = await renderWorkSessions({
 		...(options.clipboard === false ? { clipboard: false } : {}),
+		...(options.desktop ? { desktop: true } : {}),
 		workSessions: [session],
 		workspaces: [APP],
 		activeWorkspaceId: APP.id,
@@ -292,6 +297,50 @@ describe("session panes", () => {
 		await expect.element(page.getByTestId("session-canvas")).toBeVisible();
 		expect(frame().marginLeft).toBe("0px");
 		expect(frame().overflowY).toBe("visible");
+	});
+
+	it("keeps the tiled pane's right gap steady while the sidebar collapses and expands", async () => {
+		const { host } = await renderPanes({ panes: withPanes([pane("a")]) });
+		const islandLocator = page.getByTestId("chat-pane-island");
+		await expect.element(islandLocator).toBeVisible();
+		const island = islandLocator.element();
+		const gap = document.querySelector<HTMLElement>('[data-slot="sidebar-gap"]')!;
+		const initialGapWidth = gap.getBoundingClientRect().width;
+		expect(initialGapWidth).toBeGreaterThan(0);
+		await vi.waitFor(() => {
+			expect(
+				Math.abs(window.innerWidth - island.getBoundingClientRect().right - 8),
+			).toBeLessThanOrEqual(1);
+		});
+		const initialRightGap = window.innerWidth - island.getBoundingClientRect().right;
+
+		const trackRightGap = (settled: (gapWidth: number) => boolean) =>
+			new Promise<{ maxDrift: number; midFrames: number }>((resolve) => {
+				let maxDrift = 0;
+				let midFrames = 0;
+				const step = () => {
+					const gapWidth = gap.getBoundingClientRect().width;
+					const rightGap = window.innerWidth - island.getBoundingClientRect().right;
+					maxDrift = Math.max(maxDrift, Math.abs(rightGap - initialRightGap));
+					if (gapWidth > 1 && gapWidth < initialGapWidth - 1) midFrames += 1;
+					if (settled(gapWidth)) {
+						resolve({ maxDrift, midFrames });
+						return;
+					}
+					requestAnimationFrame(step);
+				};
+				requestAnimationFrame(step);
+			});
+
+		await host.renderer.commands.execute("kilo.shell/toggle-sidebar");
+		const collapse = await trackRightGap((width) => width <= 0.5);
+		expect(collapse.midFrames).toBeGreaterThan(0);
+		expect(collapse.maxDrift).toBeLessThanOrEqual(1);
+
+		await host.renderer.commands.execute("kilo.shell/toggle-sidebar");
+		const expand = await trackRightGap((width) => Math.abs(width - initialGapWidth) <= 0.5);
+		expect(expand.midFrames).toBeGreaterThan(0);
+		expect(expand.maxDrift).toBeLessThanOrEqual(1);
 	});
 
 	it("brings the shell's card back on the New Session page while a left work session stays mounted", async () => {
@@ -1000,6 +1049,48 @@ describe("copying a tab's path", () => {
 		await vi.waitFor(() => expect(copied).toEqual(["src/a.ts"]));
 	});
 
+	it("adds plugins' resource actions for the tab's file, as submenus when they offer choices", async () => {
+		const ran = vi.fn();
+		const actionsPlugin = paneKindPlugin("test.actions", [], {
+			extensions: {
+				"kilo.work-sessions/resource-action": [
+					{ id: "open-with", title: "Open with", group: "open", order: 10 },
+					{ id: "skip", title: "Never shown", group: "chat" },
+				],
+			},
+			activate(sdk) {
+				sdk.extensions.implement(ResourceAction, "open-with", {
+					choices: () => [{ id: "zed", title: "Zed" }],
+					run: (target, choiceId) => ran(target, choiceId),
+				});
+				sdk.extensions.implement(ResourceAction, "skip", {
+					appliesTo: () => false,
+					run: () => undefined,
+				});
+			},
+		});
+		await renderPanes({
+			panes: withPanes([file("a", "/projects/app/src/a.ts")]),
+			extraPlugins: [actionsPlugin],
+		});
+		await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+
+		await openTabMenu("a");
+		await expect.element(page.getByTestId("pane-tab-menu-skip")).not.toBeInTheDocument();
+		await page.getByTestId("pane-tab-menu-open-with").click();
+		await page.getByTestId("pane-tab-menu-open-with-zed").click();
+
+		await vi.waitFor(() =>
+			expect(ran).toHaveBeenCalledWith(
+				{
+					workSessionId: SESSION.id,
+					resources: [{ ref: { type: "kilo.work-sessions/file", id: "/projects/app/src/a.ts" } }],
+				},
+				"zed",
+			),
+		);
+	});
+
 	it("says so when no clipboard is available", async () => {
 		const original = Object.getOwnPropertyDescriptor(globalThis.navigator, "clipboard");
 		Object.defineProperty(globalThis.navigator, "clipboard", {
@@ -1031,6 +1122,112 @@ describe("copying a tab's path", () => {
 
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		expect(copied).toEqual([]);
+	});
+
+	describe("revealing a tab's file in the file manager", () => {
+		it("reveals the file a tab shows through the workspaces' reveal", async () => {
+			const { run, calls } = await renderPanes({
+				panes: withPanes([file("a", "/projects/app/src/a.ts")]),
+				desktop: true,
+			});
+			await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+
+			await run("reveal-pane-in-file-manager", { paneId: "a" });
+
+			await vi.waitFor(() =>
+				expect(calls.revealInFileManager).toHaveBeenCalledWith("/projects/app/src/a.ts"),
+			);
+		});
+
+		it("offers the reveal, labelled for the platform, only for a file inside the session's folders", async () => {
+			const { calls } = await renderPanes({
+				panes: withPanes([
+					file("a", "/projects/app/src/a.ts"),
+					note("n", "/elsewhere/notes.md"),
+					pane("t"),
+				]),
+				extraPlugins: [notesPlugin],
+				desktop: true,
+			});
+			await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+
+			for (const outside of ["n", "t"]) {
+				await openTabMenu(outside);
+				await expect
+					.element(page.getByTestId("pane-tab-menu-reveal-in-file-manager"))
+					.not.toBeInTheDocument();
+				await userEvent.keyboard("{Escape}");
+			}
+
+			await openTabMenu("a");
+			const reveal = page.getByTestId("pane-tab-menu-reveal-in-file-manager");
+			await expect.element(reveal).toHaveTextContent(revealInFileManagerLabel());
+			await reveal.click();
+			await vi.waitFor(() =>
+				expect(calls.revealInFileManager).toHaveBeenCalledWith("/projects/app/src/a.ts"),
+			);
+		});
+
+		it("is not offered in a work session without a workspace, whose files main won't reveal", async () => {
+			await renderPanes({
+				session: workSession(SESSION.id, { workspaceId: null, directory: "/scratch" }),
+				panes: withPanes([file("a", "/scratch/a.ts")]),
+				desktop: true,
+			});
+			await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+
+			await openTabMenu("a");
+
+			await expect.element(page.getByTestId("pane-tab-menu-copy-path")).toBeVisible();
+			await expect
+				.element(page.getByTestId("pane-tab-menu-reveal-in-file-manager"))
+				.not.toBeInTheDocument();
+		});
+
+		it("is offered for a file in the workspace's own folder from a branched work session", async () => {
+			const { calls } = await renderPanes({
+				session: {
+					...SESSION,
+					branch: "kilo/fix",
+					directory: "/projects/app/.kilo/worktrees/fix",
+				},
+				panes: withPanes([file("a", "/projects/app/src/a.ts")]),
+				desktop: true,
+			});
+			await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+
+			await openTabMenu("a");
+			await page.getByTestId("pane-tab-menu-reveal-in-file-manager").click();
+
+			await vi.waitFor(() =>
+				expect(calls.revealInFileManager).toHaveBeenCalledWith("/projects/app/src/a.ts"),
+			);
+		});
+
+		it("is not offered outside the desktop app", async () => {
+			await renderPanes({ panes: withPanes([file("a", "/projects/app/src/a.ts")]) });
+			await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+
+			await openTabMenu("a");
+
+			await expect.element(page.getByTestId("pane-tab-menu-copy-path")).toBeVisible();
+			await expect
+				.element(page.getByTestId("pane-tab-menu-reveal-in-file-manager"))
+				.not.toBeInTheDocument();
+		});
+
+		it("says so when the file can't be revealed", async () => {
+			const { run, main } = await renderPanes({
+				panes: withPanes([file("a", "/projects/app/src/a.ts")]),
+				desktop: true,
+			});
+			await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+			main.failNextWith("The file could not be shown in the file manager.");
+
+			await run("reveal-pane-in-file-manager", { paneId: "a" });
+
+			await expect.element(page.getByText("Could not reveal the file")).toBeVisible();
+		});
 	});
 });
 
@@ -1102,5 +1299,136 @@ describe("worktree setup gating", () => {
 		await expect.element(page.getByText("worktree add failed")).toBeVisible();
 		await page.getByRole("button", { name: "Retry" }).click();
 		await expect.element(page.getByTestId("session-setup-preparing")).toBeVisible();
+	});
+});
+
+describe("live pane titles", () => {
+	it("shows a kind's live title on tabs and pop-outs without rewriting the saved pane", async () => {
+		const titles = new Map<string, string | undefined>([
+			["a", "Fix login"],
+			["b", undefined],
+		]);
+		const listeners = new Set<() => void>();
+		const setTitle = (id: string, title: string | undefined) => {
+			titles.set(id, title);
+			for (const listener of listeners) listener();
+		};
+		const titledPlugin = paneKindPlugin("test.titled", [
+			{
+				id: "agent",
+				metadata: { title: "Agent", launch: { inSession: true } },
+				component: ({ pane: entry }: PaneProps) => (
+					<div data-qa-id={`titled-${entry.id}`}>{entry.id}</div>
+				),
+				title: {
+					get: (entry) => titles.get(entry.id),
+					subscribe(listener) {
+						listeners.add(listener);
+						return () => listeners.delete(listener);
+					},
+				},
+			},
+		]);
+		const openedWindows: { title: string }[] = [];
+		const { state } = await renderPanes({
+			desktop: true,
+			extraPlugins: [titledPlugin],
+			panes: withPanes([
+				pane("a", "test.titled/agent", "Agent"),
+				pane("b", "test.titled/agent", "Agent 2"),
+			]),
+			windows: {
+				open: async (input) => {
+					openedWindows.push({ title: input.title });
+					return "win_pop";
+				},
+				focus: vi.fn(),
+				close: vi.fn(),
+				setHidden: vi.fn(),
+				focusMain: vi.fn(),
+			},
+		});
+
+		await expect.element(page.getByTestId("chat-pane-tab-a")).toHaveTextContent("Fix login");
+		await expect.element(page.getByTestId("chat-pane-tab-b")).toHaveTextContent("Agent 2");
+
+		setTitle("a", "Add tests");
+		setTitle("b", "New chat");
+
+		await expect.element(page.getByTestId("chat-pane-tab-a")).toHaveTextContent("Add tests");
+		await expect.element(page.getByTestId("chat-pane-tab-b")).toHaveTextContent("New chat");
+		// Saved pane titles stay untouched — no migration or disk rewrite.
+		expect(state().panes.map((entry) => [entry.id, entry.title])).toEqual([
+			["a", "Agent"],
+			["b", "Agent 2"],
+		]);
+
+		await page.getByRole("button", { name: "Pop out Add tests" }).click();
+		await vi.waitFor(() => expect(openedWindows).toEqual([{ title: "Add tests" }]));
+	});
+
+	it("updates a popped-out PaneWindowView header live and survives a throwing title source", async () => {
+		let current = "Live chat";
+		const listeners = new Set<() => void>();
+		const titledPlugin = paneKindPlugin("test.titled", [
+			{
+				id: "agent",
+				metadata: { title: "Agent", launch: { inSession: true } },
+				component: ({ pane: entry }: PaneProps) => (
+					<div data-qa-id={`titled-${entry.id}`}>{entry.id}</div>
+				),
+				title: {
+					get: () => current,
+					subscribe(listener) {
+						listeners.add(listener);
+						return () => listeners.delete(listener);
+					},
+				},
+			},
+			{
+				id: "broken",
+				metadata: { title: "Broken", launch: { inSession: true } },
+				component: ({ pane: entry }: PaneProps) => (
+					<div data-qa-id={`broken-${entry.id}`}>{entry.id}</div>
+				),
+				title: {
+					get: () => {
+						throw new Error("get failed");
+					},
+					subscribe: () => {
+						throw new Error("subscribe failed");
+					},
+				},
+			},
+		]);
+		const { host } = await renderPanes({
+			extraPlugins: [titledPlugin],
+			panes: withPanes([
+				pane("a", "test.titled/agent", "Agent"),
+				pane("b", "test.titled/broken", "Saved title"),
+			]),
+		});
+
+		await expect.element(page.getByTestId("chat-pane-tab-b")).toHaveTextContent("Saved title");
+
+		const view = host.renderer.extensions
+			.list(KernelWindowView)
+			.find((contribution) => contribution.key === "kilo.work-sessions/pane")!;
+		render(
+			<KernelProvider kernel={host.renderer}>
+				<RenderContribution
+					contribution={view}
+					props={{ params: { workSessionId: SESSION.id, paneId: "a" } }}
+				/>
+			</KernelProvider>,
+		);
+
+		const header = page.getByTestId("pane-window-header");
+		await expect.element(header.getByText("Live chat")).toBeVisible();
+
+		current = "Renamed chat";
+		for (const listener of listeners) listener();
+
+		await expect.element(header.getByText("Renamed chat")).toBeVisible();
 	});
 });

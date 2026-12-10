@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
 	KernelError,
 	type DomainObjectProvider,
-	type ObjectRef,
+	type EntityRef,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 
@@ -40,7 +40,7 @@ export interface PanesOptions {
 interface PanePatch {
 	readonly title?: string | undefined;
 	readonly iconKey?: string | undefined;
-	readonly object?: ObjectRef | null | undefined;
+	readonly object?: EntityRef | null | undefined;
 	readonly metadata?: Record<string, string> | undefined;
 	readonly status?: PaneStatus | null | undefined;
 }
@@ -58,7 +58,7 @@ export function paneTypeOf(kind: string): string {
 	return bundled ? `${bundled[1]}.${bundled[2]}` : kind;
 }
 
-const sameRef = (left: ObjectRef | undefined, right: ObjectRef) =>
+const sameRef = (left: EntityRef | undefined, right: EntityRef) =>
 	left?.type === right.type && left.id === right.id;
 
 /**
@@ -76,7 +76,7 @@ export function activatePanes(sdk: PluginSdk, options: PanesOptions = {}): void 
 	const createId = options.createId ?? (() => `pane_${randomUUID()}`);
 	const store = panesStore(sdk);
 
-	const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, {
+	const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, (ctx) => ({
 		initialState: { byWorkSession: store.snapshot().byWorkSession },
 		methods: {
 			open: (input) => openPane(input),
@@ -137,7 +137,12 @@ export function activatePanes(sdk: PluginSdk, options: PanesOptions = {}): void 
 				write(workSessionId, { ...of(workSessionId), arrangement });
 			},
 		},
-	});
+		start() {
+			ctx.domainObjects.get(WorkSessions)?.on("deleted", ({ workSession }) => {
+				if (store.snapshot().byWorkSession[workSession.id]) write(workSession.id, null);
+			});
+		},
+	}));
 
 	function openPane(input: OpenPaneInput): Pane {
 		const current = of(input.workSessionId);
@@ -247,9 +252,4 @@ export function activatePanes(sdk: PluginSdk, options: PanesOptions = {}): void 
 		const title = kindMetadata(kind)?.title ?? "Pane";
 		return ordinal > 1 ? `${title} ${ordinal}` : title;
 	}
-
-	const stopDeleted = sdk.domainObjects.get(WorkSessions)?.on("deleted", ({ workSession }) => {
-		if (store.snapshot().byWorkSession[workSession.id]) write(workSession.id, null);
-	});
-	sdk.onDispose(() => stopDeleted?.());
 }

@@ -19,7 +19,7 @@
 	"permissions": {
 		"host": ["browser-host", "os"]
 	},
-	"objectTypes": [
+	"entities": [
 		{
 			"id": "page",
 			"description": "The web page a Browser pane shows, keyed <workSessionId>/<paneId>."
@@ -30,7 +30,7 @@
 			"id": "pages",
 			"home": "main",
 			"description": "The web page each Browser pane shows: attaching its guest, navigation and page commands.",
-			"objectType": "kilo.browser/page"
+			"entity": "kilo.browser/page"
 		}
 	],
 	"contributes": {

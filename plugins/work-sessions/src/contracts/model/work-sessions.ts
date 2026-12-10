@@ -1,10 +1,10 @@
 import { z } from "zod";
 
-import { defineDomainObject, defineObjectType, method } from "@kilo-desktop/kernel";
+import { defineDomainObject, defineEntity, method } from "@kilo-desktop/kernel";
 import { chatModelSchema, chatSummarySchema } from "@kilo-desktop/plugin-core/contracts";
 
 /** One work session, resolved by `kilo.work-sessions/work-sessions`; keyed by its id. */
-export const WorkSessionObjectType = defineObjectType({
+export const WorkSessionEntity = defineEntity({
 	id: "kilo.work-sessions/work-session",
 	description:
 		"A work session: a workspace, where it works and the chats it holds, keyed by its id.",
@@ -144,7 +144,7 @@ export const WorkSessions = defineDomainObject({
 		"Every work session: create, rename, pin, archive and delete, and the chats it holds.",
 	state: workSessionsStateSchema,
 	lookup: (state, id) => state.workSessions.find((workSession) => workSession.id === id),
-	objectType: WorkSessionObjectType,
+	entity: WorkSessionEntity,
 	methods: {
 		/**
 		 * Creates a work session. With `isolation` it is placed now: a copy is
@@ -207,9 +207,14 @@ export const WorkSessions = defineDomainObject({
 		 * server. `removeCopy` then removes its copy when no other work session
 		 * shares it, after releasing the directory's Kilo instance; a removal
 		 * that fails is reported in `copyError`, the work session staying deleted.
+		 * `keepCopy` signals that the user explicitly asked to leave the copy on
+		 * disk, so automatic copy cleanup skips this deletion.
 		 */
 		remove: method(
-			workSessionIdInput.extend({ removeCopy: z.boolean().optional() }),
+			workSessionIdInput.extend({
+				removeCopy: z.boolean().optional(),
+				keepCopy: z.boolean().optional(),
+			}),
 			z.object({
 				deleted: z.boolean(),
 				copyRemoved: z.boolean().optional(),
@@ -229,6 +234,12 @@ export const WorkSessions = defineDomainObject({
 	events: {
 		created: z.object({ workSession: workSessionSchema }),
 		updated: z.object({ before: workSessionSchema, after: workSessionSchema }),
-		deleted: z.object({ workSession: workSessionSchema }),
+		deleted: z.object({
+			workSession: workSessionSchema,
+			/** True when the caller asked `remove` to remove the session's copy itself. */
+			removeCopy: z.boolean().optional(),
+			/** True when the user explicitly asked to keep the session's copy on disk. */
+			keepCopy: z.boolean().optional(),
+		}),
 	},
 });

@@ -23,8 +23,8 @@
 	"dependencies": {
 		"@kilo-desktop/kernel": "workspace:*",
 		"@kilocode/sdk": "7.8.40",
-		"@launchdarkly/node-client-sdk": "^4.4.4",
-		"@modelcontextprotocol/server": "2.4.0",
+		"@launchdarkly/node-client-sdk": "^4.4.7",
+		"@modelcontextprotocol/server": "2.5.0",
 		"atomically": "catalog:",
 		"execa": "catalog:",
 		"jsonc-parser": "^3.3.1",
@@ -39,9 +39,9 @@
 		"@kilocode/cli-windows-x64-baseline": "7.8.40"
 	},
 	"devDependencies": {
-		"@modelcontextprotocol/client": "^2.0.0",
+		"@modelcontextprotocol/client": "^2.5.0",
 		"@types/lodash": "^4.17.28",
-		"@types/node": "^26.0.0",
+		"@types/node": "^26.6.11",
 		"@types/react": "^19.3.3",
 		"@vitest/coverage-v8": "catalog:",
 		"tsx": "^4.23.15",

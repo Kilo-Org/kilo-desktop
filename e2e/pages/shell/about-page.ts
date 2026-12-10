@@ -33,7 +33,6 @@ export class AboutPage {
 	private readonly loadingPlaceholders = () =>
 		this.aboutSettings().locator('[data-slot="skeleton-text"]');
 	private readonly pageHeading = () => getLocatorByTestId("settings-section-heading");
-	private readonly pageDescription = () => this.aboutSettings().locator("header p");
 
 	private readonly versionSection = () => getLocatorByTestId("about-version");
 	private readonly versionNumber = () =>
@@ -55,8 +54,6 @@ export class AboutPage {
 
 	private readonly supportSection = () => getLocatorByTestId("about-support");
 	private readonly supportHeading = () => this.supportSection().locator("#about-support-heading");
-	private readonly supportDescription = () =>
-		this.supportSection().locator('[data-slot="field-description"]');
 
 	private readonly applicationLogsRow = () => getLocatorByTestId("about-logs");
 	private readonly applicationLogsTitle = () =>
@@ -97,16 +94,6 @@ export class AboutPage {
 		await expectElementToBeVisible(this.pageHeading(), "About page heading should be visible");
 		await expectElementToHaveText(this.pageHeading(), aboutData.pageTitle, {
 			message: "About page should open with its section heading",
-		});
-	}
-
-	async verifyPageDescription(): Promise<void> {
-		await expectElementToBeVisible(
-			this.pageDescription(),
-			"About page header should show a description",
-		);
-		await expectElementToHaveText(this.pageDescription(), aboutData.pageDescription, {
-			message: "About page header should show the section description",
 		});
 	}
 
@@ -194,9 +181,6 @@ export class AboutPage {
 		await expectElementToBeVisible(this.supportHeading(), "Support section should have a heading");
 		await expectElementToHaveText(this.supportHeading(), aboutData.supportTitle, {
 			message: "Support section heading should read Support",
-		});
-		await expectElementToHaveText(this.supportDescription(), aboutData.supportDescription, {
-			message: "Support section should explain what the information is for",
 		});
 	}
 

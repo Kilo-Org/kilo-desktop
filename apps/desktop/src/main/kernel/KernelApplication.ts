@@ -15,7 +15,8 @@ import {
 
 import { protocolSchemes, BUNDLED_PLUGINS } from "@kilo-desktop/bundled-plugins";
 import {
-	KernelCommand,
+	USER_PLUGINS_CHANNEL,
+	KERNEL_API_VERSION,
 	KernelError,
 	KernelKeybindings,
 	resolveKeybindings,
@@ -53,7 +54,11 @@ import { ElectronShell } from "../platform/ElectronShell.js";
 import { ElectronShortcuts } from "../platform/ElectronShortcuts.js";
 import { ElectronWindow } from "../platform/ElectronWindow.js";
 import { createFeatureKvStoreFactory } from "../platform/featureKvStore.js";
-import { featureFsSandboxDir, featureStorageDir } from "../platform/featureStorage.js";
+import {
+	featureFsSandboxDir,
+	featureStorageDir,
+	userPluginsDir,
+} from "../platform/featureStorage.js";
 import { HttpClient } from "../platform/HttpClient.js";
 import { createLogger, getLogFilePath } from "../platform/logger.js";
 import type { PreferencesStore } from "../platform/PreferencesStore.js";
@@ -67,6 +72,18 @@ import { WindowsUpdateFeed } from "../platform/WindowsUpdateFeed.js";
 import { windowArguments } from "../../preload/window-arguments.js";
 import { buildMenuTemplate, WindowMenus, type MenuCommands } from "./app-menu.js";
 import { ElectronKernelTransport } from "./ElectronKernelTransport.js";
+import { loadPluginModulesFrom } from "./user-plugin-modules.js";
+import {
+	USER_PLUGINS_PATH,
+	UserPlugins,
+	USER_PLUGINS_FLAG,
+	userPluginsFlagAtLaunch,
+	approvalPrompt,
+	replacePrompt,
+	type ApprovalRequest,
+	type ReplaceRequest,
+	type UserPluginsSettings,
+} from "./user-plugins.js";
 import { parseFlagOverrides } from "./flag-overrides.js";
 import { provideHostPrimitives, type NativeChrome } from "./host-primitives.js";
 import { createHostServices } from "./host-services.js";
@@ -129,6 +146,33 @@ export class KernelApplication {
 	);
 	readonly #embeddedHosts = new Map<string, EmbeddedWebHost>();
 	readonly #storageRoot = app.getPath("userData");
+	readonly #flagOverrides = parseFlagOverrides(import.meta.env.VITE_FEATURE_FLAG_OVERRIDES);
+	readonly #userPlugins = new UserPlugins({
+		directory: userPluginsDir(this.#storageRoot),
+		store: this.#kernelStore<UserPluginsSettings>({
+			defaults: { enabled: false, approvals: {}, featureAvailable: false },
+			namespace: "user-plugins",
+		}),
+		...optionalFeatureAtLaunch(
+			userPluginsFlagAtLaunch({
+				override: this.#flagOverrides[USER_PLUGINS_FLAG],
+				flagSourceConfigured: Boolean(import.meta.env.VITE_LAUNCHDARKLY_CLIENT_SIDE_ID),
+				declaredDefault: declaredFlagDefault(USER_PLUGINS_FLAG),
+			}),
+		),
+		reservedIds: new Set(
+			BUNDLED_PLUGINS.map((plugin) => (plugin.manifest as { readonly id: string }).id),
+		),
+		apiVersion: KERNEL_API_VERSION,
+		confirmApproval: (request) => this.#confirmPluginApproval(request),
+		chooseArchive: () => this.#choosePluginArchive(),
+		confirmReplace: (request) => this.#confirmPluginReplace(request),
+		trashItem: async (item) => {
+			if (!(await this.#shell.trashItem(item))) throw new Error("the system refused.");
+		},
+		beforeImport: loadPluginModulesFrom,
+		logger: createLogger("user-plugins"),
+	});
 	readonly #disposers: (() => void)[] = [];
 	readonly #updaterListeners = new Set<(state: unknown) => void>();
 	readonly #menus = new WindowMenus({
@@ -179,7 +223,23 @@ export class KernelApplication {
 		}
 	}
 
+	/**
+	 * Marks the start of a new application session in the main log with a
+	 * version/platform/pid banner, so session boundaries and build/OS context
+	 * are easy to spot when scanning or grepping a log file.
+	 */
+	#logAppSessionStart(): void {
+		const { appVersion, isPackaged } = this.#app.metadata;
+		const divider = "=".repeat(100);
+		this.#logger.info(
+			`New application session started\n${divider}\n` +
+				`version=${appVersion} | packaged=${isPackaged} | track=${RELEASE_TRACK} | platform=${process.platform} | arch=${process.arch} | pid=${process.pid}\n` +
+				divider,
+		);
+	}
+
 	async start(): Promise<void> {
+		this.#logAppSessionStart();
 		const identity = getAppIdentity(this.#app.metadata.isPackaged ? RELEASE_TRACK : "development");
 		this.#app.setIdentity(identity);
 		if (!this.#app.requestSingleInstanceLock()) {
@@ -196,7 +256,12 @@ export class KernelApplication {
 		const loginEnvironment = this.#isDevelopment ? Promise.resolve() : this.#syncLoginEnvironment();
 		this.#loginEnvironment = loginEnvironment;
 
-		const kernel = this.#createKernel(identity.squirrelName);
+		const safeMode = process.argv.includes(SAFE_MODE_SWITCH);
+		// User plugins are imported before the kernels exist, so main and every
+		// window run the same set for the whole launch. Safe mode runs no plugin
+		// code at all, so it imports none.
+		if (!safeMode) await this.#userPlugins.load();
+		const kernel = this.#createKernel(identity.squirrelName, safeMode);
 		this.#kernel = kernel;
 		this.#watchAppUrls(kernel);
 		this.#disposers.push(
@@ -219,6 +284,10 @@ export class KernelApplication {
 			...(developmentOrigin ? { developmentOrigin } : {}),
 			embeddedHosts: () => [...this.#embeddedHosts.values()],
 			pluginSchemes,
+			appHostFiles: {
+				prefix: USER_PLUGINS_PATH,
+				file: (pathname) => this.#userPlugins.file(pathname),
+			},
 		});
 		installProxyAgent();
 		this.#disposers.push(
@@ -229,18 +298,18 @@ export class KernelApplication {
 			this.#transport.on(KEYBOARD_SYNC_CHANNEL, (payload, from) =>
 				this.#syncShortcuts(payload, from),
 			),
+			this.#transport.handle(USER_PLUGINS_CHANNEL, () => this.#userPlugins.windowPlugins()),
 		);
 
 		this.#mark("app ready");
 		// The window opens as soon as plugins are active; the login shell's
 		// environment arrives meanwhile. Everything that spawns tools waits for
-		// it: services (the kernel holds them), and plugin code that resolves or
+		// it: daemons (the kernel holds them), and plugin code that resolves or
 		// spawns a tool on request (`environmentReady(sdk)`).
 		await kernel.start({ environmentReady: loginEnvironment });
 		this.#mark("plugins activated");
 		void loginEnvironment.then(() => this.#mark("login environment ready"));
 		this.#watchSystem(kernel);
-		this.#watchMenuCommands(kernel);
 		this.#openMainWindow(kernel);
 		await this.#windows.whenReady();
 		this.#windows.reveal();
@@ -259,7 +328,7 @@ export class KernelApplication {
 		);
 	}
 
-	#createKernel(squirrelName: string): MainKernel {
+	#createKernel(squirrelName: string, safeMode: boolean): MainKernel {
 		const updates = this.#createUpdater(squirrelName);
 		const keybindingsStore = this.#kernelStore({
 			defaults: { overrides: {} as Record<string, string | null> },
@@ -276,16 +345,16 @@ export class KernelApplication {
 		);
 
 		const kernel = createMainKernel({
-			registrations: mainRegistrations(),
-			webPlugins: bundledWebPluginIds(),
+			registrations: [...mainRegistrations(), ...this.#userPlugins.registrations()],
+			webPlugins: [...bundledWebPluginIds(), ...this.#userPlugins.webPluginIds()],
 			transport: this.#transport,
 			logger: kernelLogger(),
 			host: {
 				platform: keyboardPlatform(),
 				version: this.#app.metadata.appVersion,
 				rendererOrigins: [getDesktopOrigin(this.#isDevelopment)],
-				safeMode: process.argv.includes(SAFE_MODE_SWITCH),
-				flagOverrides: parseFlagOverrides(import.meta.env.VITE_FEATURE_FLAG_OVERRIDES),
+				safeMode,
+				flagOverrides: this.#flagOverrides,
 				initialSystem: {
 					appearance: nativeTheme.shouldUseDarkColors ? "dark" : "light",
 					online: net.isOnline(),
@@ -324,6 +393,7 @@ export class KernelApplication {
 					},
 					saveDisabled: (disabled) => void pluginsStore.set({ disabled: [...disabled] }),
 				},
+				userPlugins: this.#userPlugins,
 			},
 			hostServices: (pluginId, manifest) =>
 				createHostServices(
@@ -372,6 +442,7 @@ export class KernelApplication {
 				showLogs: () => this.#shell.showItemInFolder(getLogFilePath()),
 				logFilePath: () => getLogFilePath(),
 			},
+			trash: { moveToTrash: (filePath) => this.#shell.trashItem(filePath) },
 			notifications: {
 				show: (input) => notifications.show({ ...input, type: "info" }),
 				setBadge: (count) => notifications.setBadge(count),
@@ -393,6 +464,7 @@ export class KernelApplication {
 			},
 			appMenu: (windowId: string, menus: readonly AppMenuNode[]) =>
 				this.#menus.set(windowId, menus),
+			refreshAppMenu: () => this.#menus.refresh(),
 			nativeTheme: {
 				source: nativeTheme.themeSource,
 				shouldUseDarkColors: () => nativeTheme.shouldUseDarkColors,
@@ -472,11 +544,19 @@ export class KernelApplication {
 			deferShow: true,
 			options: {
 				webPreferences: {
-					additionalArguments: windowArguments({ id: "main", role: "main", params: {} }),
+					additionalArguments: windowArguments(
+						{ id: "main", role: "main", params: {} },
+						this.#windowArgumentOptions(),
+					),
 				},
 			},
 		});
 		this.#trackWindow(kernel, "main", window, { role: "main" });
+	}
+
+	/** Lets a window skip asking for user plugins when main loaded none this launch. */
+	#windowArgumentOptions(): { readonly userPlugins: boolean } {
+		return { userPlugins: this.#userPlugins.windowPlugins().length > 0 };
 	}
 
 	async #openSecondaryWindow(request: WindowOpenRequest): Promise<string> {
@@ -488,12 +568,15 @@ export class KernelApplication {
 			title: request.title,
 			...(request.width === undefined ? {} : { width: request.width }),
 			...(request.height === undefined ? {} : { height: request.height }),
-			additionalArguments: windowArguments({
-				id: windowId,
-				role: "secondary",
-				view: request.view,
-				params: request.params,
-			}),
+			additionalArguments: windowArguments(
+				{
+					id: windowId,
+					role: "secondary",
+					view: request.view,
+					params: request.params,
+				},
+				this.#windowArgumentOptions(),
+			),
 		});
 		this.#trackWindow(kernel, windowId, window, { role: "secondary", view: request.view });
 		return windowId;
@@ -576,17 +659,6 @@ export class KernelApplication {
 		};
 	}
 
-	/** Redraws the menu when commands or their shortcuts change. */
-	#watchMenuCommands(kernel: MainKernel): void {
-		const stopCommands = kernel.extensions.subscribe((pointId) => {
-			if (pointId === KernelCommand.id) this.#menus.refresh();
-		});
-		const stopKeybindings = kernel.kernelSdk.domainObjects
-			.get(KernelKeybindings)
-			?.subscribe(() => this.#menus.refresh());
-		this.#disposers.push(stopCommands, () => stopKeybindings?.());
-	}
-
 	/**
 	 * App URLs (`<scheme>://…`) reach the kernel raw; the plugin that owns
 	 * deep links decides what they mean. On macOS they arrive as `open-url`
@@ -660,6 +732,56 @@ export class KernelApplication {
 		return response === 0;
 	}
 
+	/**
+	 * Asks in a native dialog, which no plugin can draw or click, whether a
+	 * user plugin may run with the app's access.
+	 */
+	async #confirmPluginApproval(request: ApprovalRequest): Promise<boolean> {
+		const options: Electron.MessageBoxOptions = {
+			type: "warning",
+			...approvalPrompt(request),
+			buttons: ["Enable", "Cancel"],
+			defaultId: 1,
+			cancelId: 1,
+			noLink: true,
+		};
+		const window = BrowserWindow.getFocusedWindow() ?? this.#windows.main;
+		const { response } = window
+			? await dialog.showMessageBox(window, options)
+			: await dialog.showMessageBox(options);
+		return response === 0;
+	}
+
+	async #choosePluginArchive(): Promise<string | undefined> {
+		const options: Electron.OpenDialogOptions = {
+			title: "Import a plugin",
+			buttonLabel: "Import",
+			properties: ["openFile"],
+			filters: [{ name: "Plugin archive", extensions: ["zip"] }],
+		};
+		const window = BrowserWindow.getFocusedWindow() ?? this.#windows.main;
+		const { canceled, filePaths } = window
+			? await dialog.showOpenDialog(window, options)
+			: await dialog.showOpenDialog(options);
+		return canceled ? undefined : filePaths[0];
+	}
+
+	async #confirmPluginReplace(request: ReplaceRequest): Promise<boolean> {
+		const options: Electron.MessageBoxOptions = {
+			type: "warning",
+			...replacePrompt(request),
+			buttons: ["Replace", "Cancel"],
+			defaultId: 1,
+			cancelId: 1,
+			noLink: true,
+		};
+		const window = BrowserWindow.getFocusedWindow() ?? this.#windows.main;
+		const { response } = window
+			? await dialog.showMessageBox(window, options)
+			: await dialog.showMessageBox(options);
+		return response === 0;
+	}
+
 	#onBeforeQuit(event: { preventDefault(): void }): void {
 		if (this.#quitting) return;
 		event.preventDefault();
@@ -704,4 +826,26 @@ export class KernelApplication {
 		}
 		this.#protocol.dispose();
 	}
+}
+
+function optionalFeatureAtLaunch(value: boolean | undefined): {
+	readonly featureAtLaunch?: boolean;
+} {
+	return value === undefined ? {} : { featureAtLaunch: value };
+}
+
+/** A bundled plugin's declared default for a boolean flag (false when undeclared). */
+function declaredFlagDefault(flagId: string): boolean {
+	for (const { manifest } of BUNDLED_PLUGINS) {
+		const flags = (
+			manifest as {
+				readonly contributes?: {
+					readonly extensions?: Record<string, readonly { id?: unknown; default?: unknown }[]>;
+				};
+			}
+		).contributes?.extensions?.["kernel/flag"];
+		const flag = flags?.find((candidate) => candidate.id === flagId);
+		if (flag) return flag.default === true;
+	}
+	return false;
 }

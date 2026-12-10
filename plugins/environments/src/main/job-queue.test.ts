@@ -238,6 +238,45 @@ describe("JobQueue.enqueue — progress event emission", () => {
 		queue.dispose();
 	});
 
+	it("carries a failure's policy notice on the failed event, out of its message", async () => {
+		const emit = vi.fn<(event: JobProgressEvent) => void>();
+		const queue = new JobQueue({ emit });
+		const policy = {
+			blocked: [
+				{
+					package: "pillow",
+					version: "8.4.0",
+					channel: "acme/main",
+					org: "acme",
+					policy: "No critical CVEs",
+					policyId: null,
+					reason: "critical CVE",
+				},
+			],
+		};
+
+		const { result } = queue.enqueue({
+			providerId: "conda",
+			kind: "packages.install",
+			run: async () => {
+				throw new KernelError(
+					"BUSINESS",
+					formatEnvironmentsErrorMessage("POLICY_BLOCKED", "pillow 8.4.0 is blocked", policy),
+				);
+			},
+		});
+		await expect(result).rejects.toBeInstanceOf(KernelError);
+
+		const failed = emit.mock.calls.map(([evt]) => evt).at(-1)!;
+		expect((failed as Extract<JobProgressEvent, { status: "failed" }>).error).toEqual({
+			code: "POLICY_BLOCKED",
+			message: "pillow 8.4.0 is blocked",
+			policy,
+		});
+
+		queue.dispose();
+	});
+
 	it("buckets non-KernelError failures under PROVIDER_NOT_READY", async () => {
 		const emit = vi.fn<(event: JobProgressEvent) => void>();
 		const queue = new JobQueue({ emit });
@@ -864,6 +903,73 @@ describe("JobQueue read-cache invalidation isolation", () => {
 			run: async () => "should-not-run",
 		});
 		expect(again).toBe("cached");
+
+		queue.dispose();
+	});
+});
+
+describe("JobQueue.clearReadCache", () => {
+	it("drops one provider's cached reads and keeps the queue usable", async () => {
+		const queue = new JobQueue({ emit: () => {} });
+		const condaRun = vi
+			.fn<() => Promise<string>>()
+			.mockResolvedValueOnce("conda-1")
+			.mockResolvedValueOnce("conda-2");
+		const uvRun = vi.fn<() => Promise<string>>().mockResolvedValue("uv-1");
+		const uv = "uv" as unknown as "conda";
+		await queue.read({ providerId: "conda", opName: "repodata.find", run: condaRun });
+		await queue.read({ providerId: uv, opName: "envs.list", run: uvRun });
+
+		queue.clearReadCache("conda");
+
+		await expect(
+			queue.read({ providerId: "conda", opName: "repodata.find", run: condaRun }),
+		).resolves.toBe("conda-2");
+		await expect(queue.read({ providerId: uv, opName: "envs.list", run: uvRun })).resolves.toBe(
+			"uv-1",
+		);
+		expect(uvRun).toHaveBeenCalledTimes(1);
+		await expect(
+			queue.enqueue({ providerId: "conda", kind: "envs.create", run: async () => "ok" }).result,
+		).resolves.toBe("ok");
+
+		queue.dispose();
+	});
+
+	it("drops every provider's cached reads when no provider is named", async () => {
+		const queue = new JobQueue({ emit: () => {} });
+		const run = vi.fn<() => Promise<string>>().mockResolvedValue("value");
+		const uv = "uv" as unknown as "conda";
+		await queue.read({ providerId: "conda", opName: "envs.list", run });
+		await queue.read({ providerId: uv, opName: "envs.list", run });
+
+		queue.clearReadCache();
+		await queue.read({ providerId: "conda", opName: "envs.list", run });
+		await queue.read({ providerId: uv, opName: "envs.list", run });
+
+		expect(run).toHaveBeenCalledTimes(4);
+		queue.dispose();
+	});
+
+	it("neither caches nor shares a read that started before the clear", async () => {
+		const queue = new JobQueue({ emit: () => {} });
+		const before = deferred<string>();
+		const run = vi
+			.fn<() => Promise<string>>()
+			.mockImplementationOnce(() => before.promise)
+			.mockResolvedValueOnce("after-clear");
+
+		const started = queue.read({ providerId: "conda", opName: "repodata.find", run });
+		queue.clearReadCache("conda");
+		const afterClear = queue.read({ providerId: "conda", opName: "repodata.find", run });
+		before.resolve("previous-account");
+
+		await expect(started).resolves.toBe("previous-account");
+		await expect(afterClear).resolves.toBe("after-clear");
+		await expect(queue.read({ providerId: "conda", opName: "repodata.find", run })).resolves.toBe(
+			"after-clear",
+		);
+		expect(run).toHaveBeenCalledTimes(2);
 
 		queue.dispose();
 	});

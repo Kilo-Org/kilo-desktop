@@ -4,6 +4,7 @@ import { activateAccount } from "./account";
 import { activateAiProviders } from "./ai-providers";
 import { activateExternalApps } from "./external-apps";
 import { activateFrame } from "./frame";
+import { activateUserPlugins } from "./user-plugins";
 import { activateSettings } from "./settings";
 import { activateSupport } from "./support";
 import { activateUpdates } from "./updates";
@@ -15,14 +16,15 @@ import { activateWorkStyleStep } from "./work-style";
  * which every other area's UI reads.
  */
 export const shellWebEntry = definePlugin({
-	activate(sdk) {
-		activateFrame(sdk);
+	register(sdk) {
+		const windowCtx = activateFrame(sdk);
 		activateSettings(sdk);
 		activateUpdates(sdk);
 		activateAccount(sdk);
 		activateAiProviders(sdk);
 		activateExternalApps(sdk);
+		activateUserPlugins(sdk);
 		activateWorkStyleStep(sdk);
-		activateSupport(sdk);
+		activateSupport(sdk, windowCtx);
 	},
 });

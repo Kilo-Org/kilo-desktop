@@ -13,15 +13,16 @@ import {
 import {
 	KERNEL_OWNER,
 	KernelApp,
-	KernelPlugins,
-	KernelServices,
+	KernelDaemons,
 	KernelOs,
+	KernelPlugins,
 	ownerOf,
+	type DaemonRecord,
 	type DomainObjectState,
 	type QualifiedId,
-	type ServiceRecord,
 } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState, useKernel } from "@kilo-desktop/kernel/web";
+import { Badge } from "@kilo-desktop/ui/components/badge";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { PaneTabsList, PaneTabsTrigger } from "@kilo-desktop/ui/components/pane-tabs";
 import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
@@ -31,33 +32,32 @@ import { Tabs, TabsContent } from "@kilo-desktop/ui/components/tabs";
 
 import { DEVELOPER_PLUGIN_ID } from "../../contracts";
 import {
-	serviceKindLabel,
+	summarizeDaemon,
 	summarizeKernel,
 	summarizePlugin,
-	summarizeService,
 	type IssueRecord,
 } from "./diagnostics-summary";
 import {
 	ContextKeysCatalog,
 	DomainsCatalog,
 	FlagsCatalog,
-	ObjectTypesCatalog,
+	EntitiesCatalog,
 	PointsCatalog,
 } from "./catalogs";
 import { IdentitySection } from "./identity";
-import { ownerRef, type EntityRef } from "./domain-model";
+import { ownerRef, type InspectorTarget } from "./domain-model";
 import { Inspector } from "./inspector/Inspector";
 import { NavigationProvider, TrailScope } from "./inspector/navigation";
 import { Details, ExpandableRow, Panel, ROW_COLUMNS, StatusBadge, SwitchSpacer } from "./parts";
 
 const PLUGIN_COLUMNS = ROW_COLUMNS;
-const SERVICE_COLUMNS = ROW_COLUMNS;
+const DAEMON_COLUMNS = "grid-cols-[minmax(0,min(16rem,45%))_minmax(0,1fr)]";
 
 const PLATFORM_NAMES = { mac: "macOS", windows: "Windows", linux: "Linux" } as const;
 
 const selectApp = (state: DomainObjectState<typeof KernelApp>) => state;
 const selectPlugins = (state: DomainObjectState<typeof KernelPlugins>) => state;
-const selectServices = (state: DomainObjectState<typeof KernelServices>) => state.services;
+const selectDaemons = (state: DomainObjectState<typeof KernelDaemons>) => state.daemons;
 
 type PluginRecord = DomainObjectState<typeof KernelPlugins>["plugins"][string];
 
@@ -66,7 +66,7 @@ function PluginRow({
 	plugin,
 	issues,
 	enabled,
-	locked,
+	lockedBecause,
 	turnedOff,
 }: {
 	readonly id: string;
@@ -75,8 +75,8 @@ function PluginRow({
 	readonly turnedOff: ReadonlySet<string>;
 	/** Whether the plugin runs from the next launch. */
 	readonly enabled: boolean;
-	/** Diagnostics needs the plugin, so it can't be turned off here. */
-	readonly locked: boolean;
+	/** Why it can't be turned on or off here, when it can't. */
+	readonly lockedBecause: string | undefined;
 }) {
 	const kernel = useKernel();
 	const plugins = useDomainObject(KernelPlugins);
@@ -84,17 +84,30 @@ function PluginRow({
 		<ExpandableRow
 			name={id}
 			testId={`diagnostics-plugin-${id}`}
-			columns={[plugin.displayName, <code>{id}</code>, plugin.version]}
+			columns={[
+				plugin.source === "user" ? (
+					<span className="flex items-center gap-1.5">
+						{plugin.displayName}
+						<Badge variant="outline" data-qa-id={`diagnostics-plugin-user-${id}`}>
+							user
+						</Badge>
+					</span>
+				) : (
+					plugin.displayName
+				),
+				<code>{id}</code>,
+				plugin.version,
+			]}
 			columnsClassName={PLUGIN_COLUMNS}
 			status={<StatusBadge status={plugin.state} />}
 			leading={
 				<Switch
 					size="sm"
 					aria-label={`Enable ${plugin.displayName}`}
-					{...(locked ? { title: "Diagnostics needs this plugin" } : {})}
+					{...(lockedBecause ? { title: lockedBecause } : {})}
 					data-qa-id={`diagnostics-plugin-enabled-${id}`}
 					checked={enabled}
-					disabled={locked || !plugins}
+					disabled={lockedBecause !== undefined || !plugins}
 					onCheckedChange={(checked) =>
 						void plugins?.methods.setEnabled({ pluginId: id, enabled: checked })
 					}
@@ -116,11 +129,26 @@ function PluginRow({
 	);
 }
 
-/** This plugin and the owners of what it requires: turning one off would hide the way back. */
-function useLockedPlugins(): ReadonlySet<string> {
+const USER_PLUGIN_LOCK = "Turn user plugins on or off in Settings → Plugins";
+
+/**
+ * Plugins that can't be turned on or off here, and why: this plugin and the
+ * owners of what it requires (turning one off would hide the way back), and
+ * user plugins, which have their own switch in Settings → Plugins.
+ */
+function useLockedPlugins(
+	plugins: Readonly<Record<string, PluginRecord>>,
+): ReadonlyMap<string, string> {
 	const kernel = useKernel();
 	const requires = Object.keys(kernel.manifest(DEVELOPER_PLUGIN_ID)?.requires ?? {});
-	return new Set([DEVELOPER_PLUGIN_ID, ...requires.map((id) => ownerOf(id as QualifiedId))]);
+	const locked = new Map<string, string>();
+	for (const [id, plugin] of Object.entries(plugins)) {
+		if (plugin.source === "user") locked.set(id, USER_PLUGIN_LOCK);
+	}
+	for (const id of [DEVELOPER_PLUGIN_ID, ...requires.map((id) => ownerOf(id as QualifiedId))]) {
+		locked.set(id, "Diagnostics needs this plugin");
+	}
+	return locked;
 }
 
 /**
@@ -135,7 +163,7 @@ function PluginChanges({
 }: {
 	readonly ids: readonly string[];
 	readonly disabled: ReadonlySet<string>;
-	readonly locked: ReadonlySet<string>;
+	readonly locked: ReadonlyMap<string, string>;
 	readonly restartPending: boolean;
 }) {
 	const app = useDomainObject(KernelApp);
@@ -155,8 +183,7 @@ function PluginChanges({
 				</SummaryCard.Content>
 				<SummaryCard.Actions className="gap-1.5">
 					<Button
-						variant="outline"
-						size="sm"
+						variant="secondary"
 						data-qa-id="diagnostics-enable-all"
 						disabled={!plugins || disabled.size === 0}
 						onClick={() => setDisabled([])}
@@ -164,8 +191,7 @@ function PluginChanges({
 						Enable all
 					</Button>
 					<Button
-						variant="outline"
-						size="sm"
+						variant="secondary"
 						data-qa-id="diagnostics-disable-all"
 						disabled={!plugins || unlocked.every((id) => disabled.has(id))}
 						onClick={() => setDisabled(unlocked)}
@@ -173,7 +199,6 @@ function PluginChanges({
 						Disable all
 					</Button>
 					<Button
-						size="sm"
 						data-qa-id="diagnostics-restart"
 						disabled={!app || !restartPending}
 						onClick={() => void app?.methods.relaunch({ safeMode: false })}
@@ -186,35 +211,31 @@ function PluginChanges({
 	);
 }
 
-function ServiceRow({
-	serviceKey,
-	service,
+function DaemonRow({
+	daemonKey,
+	daemon,
 }: {
-	readonly serviceKey: string;
-	readonly service: ServiceRecord;
+	readonly daemonKey: string;
+	readonly daemon: DaemonRecord;
 }) {
 	const kernel = useKernel();
-	const services = useDomainObject(KernelServices);
+	const daemons = useDomainObject(KernelDaemons);
 	return (
 		<ExpandableRow
-			name={service.title}
-			testId={`diagnostics-service-${serviceKey}`}
-			columns={[service.title, <code>{service.pluginId}</code>, serviceKindLabel(service.kind)]}
-			columnsClassName={SERVICE_COLUMNS}
-			status={<StatusBadge status={service.status} />}
+			name={daemon.title}
+			testId={`diagnostics-daemon-${daemonKey}`}
+			columns={[daemon.title, <code>{daemon.pluginId}</code>]}
+			columnsClassName={DAEMON_COLUMNS}
+			status={<StatusBadge status={daemon.status} />}
 			actions={
-				<Button
-					variant="ghost"
-					size="sm"
-					onClick={() => void services?.methods.restart({ key: serviceKey })}
-				>
+				<Button variant="ghost" onClick={() => void daemons?.methods.restart({ key: daemonKey })}>
 					Restart
 				</Button>
 			}
 			details={() => (
 				<Details
-					items={summarizeService(kernel, serviceKey, service)}
-					testId={`diagnostics-service-details-${serviceKey}`}
+					items={summarizeDaemon(kernel, daemonKey, daemon)}
+					testId={`diagnostics-daemon-details-${daemonKey}`}
 				/>
 			)}
 		/>
@@ -245,16 +266,16 @@ function uniqueIssues(issues: readonly IssueRecord[]): IssueRecord[] {
 }
 
 /**
- * What's running: the kernel, plugins and services, flags and identity, and
+ * What's running: the kernel, plugins and daemons, flags and identity, and
  * any problems they reported, plus the domain model (extension points, domain
- * objects, object types, context keys) to drill into. The overview stays mounted, hidden, while the inspector shows an
- * entity, so coming back finds its tab, filters and expanded rows as left.
+ * objects, entities, context keys) to drill into. The overview stays mounted, hidden, while the inspector shows an
+ * target, so coming back finds its tab, filters and expanded rows as left.
  */
 export function DiagnosticsSettings() {
 	const kernel = useKernel();
 	const app = useDomainObjectState(KernelApp, selectApp);
 	const plugins = useDomainObjectState(KernelPlugins, selectPlugins);
-	const services = useDomainObjectState(KernelServices, selectServices) ?? {};
+	const daemons = useDomainObjectState(KernelDaemons, selectDaemons) ?? {};
 	const os = useDomainObject(KernelOs);
 	const localIssues = useSyncExternalStore(
 		(onChange) => kernel.onIssuesChange(onChange),
@@ -263,13 +284,13 @@ export function DiagnosticsSettings() {
 	);
 	const issues = uniqueIssues([...(plugins?.issues ?? []), ...localIssues]);
 	const problems = issues.filter((issue) => issue.severity === "error");
-	const locked = useLockedPlugins();
+	const locked = useLockedPlugins(plugins?.plugins ?? {});
 	const disabled = new Set(plugins?.disabled ?? []);
 	const restartPending = Object.entries(plugins?.plugins ?? {}).some(
 		([id, plugin]) => (plugin.state === "disabled") !== disabled.has(id),
 	);
-	const [trail, setTrail] = useState<readonly EntityRef[]>([]);
-	const go = (next: readonly EntityRef[]) => setTrail(next);
+	const [trail, setTrail] = useState<readonly InspectorTarget[]>([]);
+	const go = (next: readonly InspectorTarget[]) => setTrail(next);
 	const inspecting = trail.length > 0;
 
 	return (
@@ -279,8 +300,7 @@ export function DiagnosticsSettings() {
 					actions={
 						os ? (
 							<Button
-								variant="outline"
-								size="sm"
+								variant="secondary"
 								data-qa-id="diagnostics-open-logs"
 								onClick={() => void os.methods.showLogs(undefined)}
 							>
@@ -355,9 +375,9 @@ export function DiagnosticsSettings() {
 								<BoxIcon aria-hidden />
 								Domain objects
 							</PaneTabsTrigger>
-							<PaneTabsTrigger value="object-types" data-qa-id="diagnostics-tab-object-types">
+							<PaneTabsTrigger value="entities" data-qa-id="diagnostics-tab-entities">
 								<ShapesIcon aria-hidden />
-								Object types
+								Entities
 							</PaneTabsTrigger>
 							<PaneTabsTrigger value="context-keys" data-qa-id="diagnostics-tab-context-keys">
 								<KeyRoundIcon aria-hidden />
@@ -367,9 +387,9 @@ export function DiagnosticsSettings() {
 								<FlagIcon aria-hidden />
 								Flags
 							</PaneTabsTrigger>
-							<PaneTabsTrigger value="services" data-qa-id="diagnostics-tab-services">
+							<PaneTabsTrigger value="daemons" data-qa-id="diagnostics-tab-daemons">
 								<CogIcon aria-hidden />
-								Services
+								Daemons
 							</PaneTabsTrigger>
 							<PaneTabsTrigger value="identity" data-qa-id="diagnostics-tab-identity">
 								<UserIcon aria-hidden />
@@ -386,7 +406,7 @@ export function DiagnosticsSettings() {
 											plugin={plugin}
 											issues={issues}
 											enabled={!disabled.has(id)}
-											locked={locked.has(id)}
+											lockedBecause={locked.get(id)}
 											turnedOff={disabled}
 										/>
 									),
@@ -399,8 +419,8 @@ export function DiagnosticsSettings() {
 						<TabsContent value="domains">
 							<DomainsCatalog />
 						</TabsContent>
-						<TabsContent value="object-types">
-							<ObjectTypesCatalog />
+						<TabsContent value="entities">
+							<EntitiesCatalog />
 						</TabsContent>
 						<TabsContent value="context-keys">
 							<ContextKeysCatalog />
@@ -411,16 +431,16 @@ export function DiagnosticsSettings() {
 						<TabsContent value="identity">
 							<IdentitySection />
 						</TabsContent>
-						<TabsContent value="services">
-							{Object.keys(services).length > 0 ? (
-								<Panel testId="diagnostics-services">
-									{sortedBy(services, (service) => service.title).map(([key, service]) => (
-										<ServiceRow key={key} serviceKey={key} service={service} />
+						<TabsContent value="daemons">
+							{Object.keys(daemons).length > 0 ? (
+								<Panel testId="diagnostics-daemons">
+									{sortedBy(daemons, (daemon) => daemon.title).map(([key, daemon]) => (
+										<DaemonRow key={key} daemonKey={key} daemon={daemon} />
 									))}
 								</Panel>
 							) : (
-								<p className="text-muted-foreground text-sm" data-qa-id="diagnostics-no-services">
-									No plugin runs a background service.
+								<p className="text-muted-foreground text-sm" data-qa-id="diagnostics-no-daemons">
+									No plugin runs a supervised daemon.
 								</p>
 							)}
 						</TabsContent>

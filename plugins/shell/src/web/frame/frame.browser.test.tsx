@@ -15,9 +15,11 @@ import {
 	RightSidebarPanel,
 	SidebarNotice,
 	StatusBarItem,
+	Takeover,
 	TopBarAction,
 	TopBarTitle,
 	type DialogProps,
+	type TakeoverProps,
 } from "../../contracts";
 import { contributor, renderShell } from "../../testing";
 
@@ -83,15 +85,31 @@ describe("shell frame", () => {
 		await expect.element(page.getByText(/no enabled plugin contributes a main view/)).toBeVisible();
 	});
 
-	it("opens settings from the gear and returns with Back to app", async () => {
+	it("opens settings as a modal over the home view and closes it", async () => {
 		await renderShell([product()]);
+		await expect.element(page.getByText("Home body")).toBeVisible();
+		const homeBody = page.getByText("Home body").element();
 
 		await page.getByTestId("nav-settings").click();
-		await expect.element(page.getByTestId("settings-page")).toBeVisible();
-		await expect.element(page.getByTestId("shell-top-bar-title")).toHaveTextContent("Settings");
+		await expect
+			.element(page.getByRole("dialog", { name: "Settings" }))
+			.toContainElement(page.getByTestId("settings-page").element());
+		expect(homeBody.isConnected).toBe(true);
 
-		await page.getByTestId("settings-back").click();
-		await expect.element(page.getByText("Home body")).toBeVisible();
+		await page.getByTestId("settings-close").click();
+		await expect.element(page.getByTestId("settings-page")).not.toBeInTheDocument();
+		expect(page.getByText("Home body").element()).toBe(homeBody);
+	});
+
+	it("keeps settings open when the backdrop is clicked", async () => {
+		await renderShell([product()]);
+		await page.getByTestId("nav-settings").click();
+		await expect.element(page.getByTestId("settings-page")).toBeVisible();
+
+		const backdrop = document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]')!;
+		await page.elementLocator(backdrop).click({ position: { x: 4, y: 4 } });
+
+		await expect.element(page.getByTestId("settings-page")).toBeVisible();
 	});
 
 	it("moves between home and settings with the open-settings and go-home commands", async () => {
@@ -118,12 +136,19 @@ describe("shell frame", () => {
 				page.getByText("Session list").element().closest<HTMLElement>("[data-slot='sidebar']"),
 			)
 			.toHaveAttribute("data-state", "collapsed");
+		const motionEl = () => document.querySelector<HTMLElement>("[data-slot='sidebar-motion']")!;
+		const containerEl = () =>
+			document.querySelector<HTMLElement>("[data-slot='sidebar-container']")!;
+		await expect.poll(() => Number(getComputedStyle(motionEl()).opacity)).toBe(0);
+		await expect.poll(() => getComputedStyle(containerEl()).clipPath).toContain("inset(");
 
 		await renderer.commands.execute("kilo.shell/toggle-sidebar");
 
 		await expect
 			.element(page.getByTestId("sidebar-nav-toggle"))
 			.toHaveAttribute("aria-pressed", "true");
+		await expect.poll(() => Number(getComputedStyle(motionEl()).opacity)).toBe(1);
+		await expect.poll(() => getComputedStyle(containerEl()).clipPath).toBe("none");
 	});
 });
 
@@ -220,14 +245,81 @@ describe("top bar", () => {
 		await expect.poll(headerHeight).toBeGreaterThanOrEqual(40);
 	});
 
-	it("leaves out the home view's title and actions in Settings", async () => {
+	it("aligns the left sidebar resize indicator flush with the main container's outer edge and height", async () => {
+		await page.viewport(1400, 900);
+		await renderShell([product()]);
+		await expect.element(page.getByText("Home body")).toBeVisible();
+
+		const railEl = page.getByTestId("sidebar-resize").element();
+		const railBox = railEl.getBoundingClientRect();
+		const mainBox = page.getByTestId("shell-main").element().getBoundingClientRect();
+		const indicator = getComputedStyle(railEl, "::before");
+
+		expect(railBox.right).toBe(mainBox.left);
+		expect(railBox.top).toBe(mainBox.top);
+		expect(railBox.bottom).toBe(mainBox.bottom);
+		expect(indicator.right).toBe("0px");
+		expect(Number.parseFloat(indicator.top)).toBeGreaterThan(0);
+		expect(Number.parseFloat(indicator.bottom)).toBeGreaterThan(0);
+		expect(indicator.maskImage).toContain("linear-gradient");
+
+		const beforeWidth = sidebarRight();
+		railEl.dispatchEvent(
+			new PointerEvent("pointerdown", {
+				clientX: railBox.right,
+				clientY: 300,
+				button: 0,
+				bubbles: true,
+			}),
+		);
+		window.dispatchEvent(
+			new PointerEvent("pointermove", { clientX: railBox.right + 40, clientY: 300, bubbles: true }),
+		);
+		window.dispatchEvent(
+			new PointerEvent("pointerup", { clientX: railBox.right + 40, clientY: 300, bubbles: true }),
+		);
+		await expect.poll(sidebarRight).toBe(beforeWidth + 40);
+	});
+
+	it("keeps the left sidebar resize indicator flush with a work-session canvas island", async () => {
+		await page.viewport(1400, 900);
+		await renderShell([
+			contributor(
+				"acme.canvas",
+				{ "kilo.shell/main": [{ id: "home", title: "Canvas" }] },
+				(sdk) => {
+					sdk.extensions.implement(Main, "home", {
+						component: () => (
+							<div data-shell-canvas="" className="relative -mt-0.5 flex min-h-0 flex-1 p-1.5 pt-0">
+								<div className="flex flex-1 p-0.5">
+									<div data-qa-id="pane-island" className="flex-1 rounded-lg">
+										Pane
+									</div>
+								</div>
+							</div>
+						),
+					});
+				},
+			),
+		]);
+		await expect.element(page.getByTestId("pane-island")).toBeVisible();
+
+		const railBox = page.getByTestId("sidebar-resize").element().getBoundingClientRect();
+		const islandBox = page.getByTestId("pane-island").element().getBoundingClientRect();
+
+		expect(railBox.right).toBe(islandBox.left);
+		expect(railBox.top).toBe(islandBox.top);
+		expect(railBox.bottom).toBe(islandBox.bottom);
+	});
+
+	it("keeps the home view's actions behind the Settings modal", async () => {
 		const { renderer } = await renderShell([home(["action"])]);
 		await openSession(renderer, true);
 		await expect.element(header().getByText("Share")).toBeVisible();
 
 		await renderer.commands.execute("kilo.shell/open-settings");
-		await expect.element(page.getByTestId("shell-top-bar-title")).toHaveTextContent("Settings");
-		await expect.element(header().getByText("Share")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("settings-page")).toBeVisible();
+		await expect.element(header().getByText("Share")).toBeInTheDocument();
 	});
 });
 
@@ -312,6 +404,111 @@ describe("dialogs", () => {
 
 		await expect.element(page.getByText("Renaming a")).toBeVisible();
 		expect(page.getByRole("dialog").elements()).toHaveLength(1);
+	});
+});
+
+function takeoverPlugin(onShortcut: () => void = () => {}) {
+	return contributor(
+		"acme.reader",
+		{
+			"kilo.shell/takeover": [
+				{ id: "reader", title: "Reader" },
+				{ id: "slides", title: "Slides" },
+			],
+			"kernel/command": [{ id: "ping", title: "Ping", keybinding: "Mod+Shift+Y" }],
+		},
+		(sdk) => {
+			sdk.extensions.implement(Takeover, "reader", ({ close, input }: TakeoverProps) => (
+				<div>
+					<p>Reading {String((input as { what: string }).what)}</p>
+					<button type="button" onClick={close}>
+						Exit
+					</button>
+				</div>
+			));
+			sdk.extensions.implement(Takeover, "slides", () => <p>Slides body</p>);
+			sdk.extensions.implement(KernelCommand, "ping", onShortcut);
+		},
+	);
+}
+
+describe("take-overs", () => {
+	const open = (renderer: RendererKernel, takeover: string, input?: unknown) =>
+		renderer
+			.sdkFor("acme.reader")
+			.domainObjects.get(Navigation)!
+			.methods.openTakeover({ takeover, ...(input === undefined ? {} : { input }) });
+
+	it("covers the whole window while shown, leaving the frame mounted but inert", async () => {
+		const { renderer } = await renderShell([product(), takeoverPlugin()]);
+		await expect.element(page.getByText("Home body")).toBeVisible();
+
+		await open(renderer, "acme.reader/reader", { what: "a reply" });
+
+		const layer = page.getByRole("region", { name: "Reader" });
+		await expect.element(layer.getByText("Reading a reply")).toBeVisible();
+		const box = layer.element().getBoundingClientRect();
+		expect(box.left).toBe(0);
+		expect(box.top).toBe(0);
+		expect(box.width).toBe(window.innerWidth);
+		expect(box.height).toBe(window.innerHeight);
+		expect(page.getByText("Home body").element().closest("[inert]")).not.toBeNull();
+		expect(page.getByText("Session list").element().closest("[inert]")).not.toBeNull();
+		expect(renderer.contextKeys.get("kilo.shell/takeoverShown")).toBe(true);
+
+		await layer.getByRole("button", { name: "Exit" }).click();
+
+		await expect.element(page.getByRole("region", { name: "Reader" })).not.toBeInTheDocument();
+		expect(page.getByText("Home body").element().closest("[inert]")).toBeNull();
+		expect(renderer.contextKeys.get("kilo.shell/takeoverShown")).toBe(false);
+	});
+
+	it("keeps the window's shortcuts working, unlike a dialog", async () => {
+		let pinged = 0;
+		const { renderer } = await renderShell([product(), takeoverPlugin(() => (pinged += 1))]);
+		await open(renderer, "acme.reader/reader", { what: "x" });
+		await expect.element(page.getByText("Reading x")).toBeVisible();
+
+		const [chord] = renderer.keyboard.resolution().byCommand["acme.reader/ping"] ?? [];
+		expect(await renderer.keyboard.dispatch(chord!)).toBe(true);
+
+		expect(pinged).toBe(1);
+		const active = renderer.commands.list().map((command) => command.key);
+		expect(active).not.toContain("kilo.shell/toggle-sidebar");
+	});
+
+	it("shows one take-over at a time and closes it when main asks", async () => {
+		const { renderer, main } = await renderShell([product(), takeoverPlugin()]);
+		await open(renderer, "acme.reader/reader", { what: "x" });
+		await expect.element(page.getByText("Reading x")).toBeVisible();
+
+		await open(renderer, "acme.reader/slides");
+
+		await expect.element(page.getByText("Slides body")).toBeVisible();
+		expect(page.getByTestId("shell-takeover").elements()).toHaveLength(1);
+		await main.kernelSdk.domainObjects.get(Navigation)!.methods.closeTakeover({});
+		await expect.element(page.getByTestId("shell-takeover")).not.toBeInTheDocument();
+	});
+
+	it("shows nothing for a take-over no plugin contributes", async () => {
+		const { renderer } = await renderShell([product(), takeoverPlugin()]);
+
+		await open(renderer, "acme.reader/missing");
+
+		await expect.element(page.getByText("Home body")).toBeVisible();
+		expect(page.getByTestId("shell-takeover").elements()).toHaveLength(0);
+	});
+
+	it("stacks above the frame's fixed controls and below popovers, dialogs and toasts (z-50)", async () => {
+		const { renderer } = await renderShell([product(), takeoverPlugin()]);
+		await open(renderer, "acme.reader/reader", { what: "x" });
+
+		await expect.element(page.getByText("Reading x")).toBeVisible();
+		const style = getComputedStyle(page.getByTestId("shell-takeover").element());
+		const z = Number(style.zIndex);
+		expect(z).toBeGreaterThan(40);
+		expect(z).toBeLessThan(50);
+		expect(style.clipPath).toBe("inset(0px)");
 	});
 });
 
@@ -512,37 +709,130 @@ describe("right sidebar", () => {
 		await expect.poll(width).toBe(280);
 	});
 
-	it("can take the whole content area, and comes straight back from it", async () => {
+	it("keeps a minimum width for the main area when dragged wide, and comes straight back from it", async () => {
 		await page.viewport(1600, 900);
 		await renderShell([product(), panels(2)]);
 		await openPanel("acme.panels/outline");
 
 		drag(-5000);
-		await expect.poll(mainWidth).toBe(0);
-		const full = width();
+		await expect.poll(mainWidth).toBe(360);
+		const widest = width();
 
 		drag(100);
-		await expect.poll(width).toBe(full - 100);
+		await expect.poll(width).toBe(widest - 100);
+		await expect.poll(mainWidth).toBe(460);
 	});
 
-	it("gives way when the window narrows, and returns to its width when it widens", async () => {
+	it("caps a wide panel on initial open so the main area is never crushed", async () => {
+		await page.viewport(1100, 900);
+		const wide = contributor(
+			"acme.wide",
+			{ "kilo.shell/right-sidebar-panel": [{ id: "map", title: "Map", width: 960 }] },
+			(sdk) => {
+				sdk.extensions.implement(RightSidebarPanel, "map", { component: () => <p>Map body</p> });
+			},
+		);
+		await renderShell([product(), wide]);
+		await openPanel("acme.wide/map");
+
+		await expect.poll(mainWidth).toBe(360);
+		expect(width()).toBeLessThan(960);
+	});
+
+	it("gives way when the window narrows while protecting the main area, and returns when it widens", async () => {
 		await page.viewport(1600, 900);
 		await renderShell([product(), panels(2)]);
 		await openPanel("acme.panels/outline");
-		drag(-600);
-		await expect.poll(width).toBe(1100);
+		drag(-350);
+		await expect.poll(width).toBe(850);
 
 		await page.viewport(1000, 900);
-		await expect.poll(mainWidth).toBe(0);
-		expect(width()).toBeLessThan(1000);
+		await expect.poll(mainWidth).toBe(360);
+		expect(width()).toBeLessThan(850);
 		await page.viewport(1600, 900);
-		await expect.poll(width).toBe(1100);
+		await expect.poll(width).toBe(850);
 
 		// Dragging while it has given way starts from where it shows, not its remembered width.
 		await page.viewport(1000, 900);
-		await expect.poll(mainWidth).toBe(0);
-		drag(100);
-		await expect.poll(mainWidth).toBe(100);
+		await expect.poll(mainWidth).toBe(360);
+		drag(40);
+		await expect.poll(mainWidth).toBe(400);
+	});
+
+	it("expands to fill the content area without unmounting the main view, and restores its width", async () => {
+		await page.viewport(1600, 900);
+		await renderShell([product(), panels(2)]);
+		await openPanel("acme.panels/outline");
+		drag(-120);
+		await expect.poll(width).toBe(620);
+
+		const homeBody = page.getByText("Home body").element();
+		const mainLeft = page.getByTestId("shell-main").element().getBoundingClientRect().left;
+		const expandButton = page.getByTestId("right-sidebar-expand");
+		await expect.element(expandButton).toHaveAttribute("aria-label", "Expand Outline");
+		await expect.element(expandButton).toHaveAttribute("aria-pressed", "false");
+
+		await expandButton.click();
+		await expect.element(page.getByTestId("shell-main")).not.toBeVisible();
+		expect(homeBody.isConnected).toBe(true);
+		await expect.element(page.getByTestId("right-sidebar-resize")).not.toBeInTheDocument();
+		await expect.element(expandButton).toHaveAttribute("aria-label", "Restore Outline");
+		await expect.element(expandButton).toHaveAttribute("aria-pressed", "true");
+		await expect
+			.poll(() => (sidebar().element() as HTMLElement).getBoundingClientRect().left)
+			.toBe(mainLeft);
+		expect(width()).toBeGreaterThan(1000);
+
+		await expandButton.click();
+		await expect.element(page.getByTestId("shell-main")).toBeVisible();
+		expect(page.getByText("Home body").element()).toBe(homeBody);
+		await expect.poll(width).toBe(620);
+		await expect.element(page.getByTestId("right-sidebar-resize")).toBeInTheDocument();
+	});
+
+	it("restores the main view and split mode when closing an expanded panel", async () => {
+		await page.viewport(1600, 900);
+		await renderShell([product(), panels(1)]);
+		await openPanel("acme.panels/outline");
+
+		await page.getByTestId("right-sidebar-expand").click();
+		await expect.element(page.getByTestId("shell-main")).not.toBeVisible();
+
+		await page.getByTestId("right-sidebar-close").click();
+		await expect.element(sidebar()).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("shell-main")).toBeVisible();
+
+		await openPanel("acme.panels/outline");
+		await expect.element(page.getByTestId("shell-main")).toBeVisible();
+		await expect.poll(width).toBe(500);
+	});
+
+	it("restores the main view if an expanded panel disappears", async () => {
+		await page.viewport(1600, 900);
+		const gated = contributor(
+			"acme.gated",
+			{
+				"kilo.shell/right-sidebar-panel": [
+					{ id: "inspector", title: "Inspector", when: { all: ["acme.gated/visible"] } },
+				],
+			},
+			(sdk) => {
+				sdk.context.set("visible", true);
+				sdk.extensions.implement(RightSidebarPanel, "inspector", {
+					component: () => <p>Inspector body</p>,
+				});
+			},
+			{ contextKeys: [{ id: "visible", scope: "window" }] },
+		);
+		const { renderer } = await renderShell([product(), gated]);
+		await openPanel("acme.gated/inspector");
+
+		await page.getByTestId("right-sidebar-expand").click();
+		await expect.element(page.getByTestId("shell-main")).not.toBeVisible();
+
+		renderer.sdkFor("acme.gated").context.set("visible", false);
+		await expect.element(sidebar()).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("shell-main")).toBeVisible();
 	});
 });
 

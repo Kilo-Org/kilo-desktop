@@ -49,7 +49,7 @@ async function renderPanel(
 			"conda.packages.list": notImpl,
 			"conda.packages.install": notImpl,
 			"conda.packages.remove": notImpl,
-			"conda.channels.list": notImpl,
+			"conda.channels.list": async () => ["defaults", "conda-forge"],
 			"conda.channels.add": notImpl,
 			"conda.channels.remove": notImpl,
 			"conda.repodata.find": async () => ({ packages: [], truncated: false }),

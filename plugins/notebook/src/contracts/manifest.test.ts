@@ -12,7 +12,7 @@ import { WORK_SESSIONS_DEFINITIONS } from "@kilo-desktop/plugin-work-sessions/co
 
 import manifest from "../../plugin.json";
 import {
-	FILE_OBJECT_TYPE,
+	FILE_ENTITY,
 	NOTEBOOK_COMMANDS,
 	NOTEBOOK_DEFINITIONS,
 	NOTEBOOK_HOST,
@@ -22,7 +22,7 @@ import {
 	NOTEBOOK_SERVER_ENV_CONTRIBUTION,
 	NOTEBOOK_TELEMETRY_FLAG,
 	NOTEBOOK_TOOL_IDS,
-	RUNTIMED_SERVICE_KEY,
+	RUNTIMED_DAEMON_KEY,
 } from "./index";
 
 describe("kilo.notebook manifest", () => {
@@ -49,17 +49,17 @@ describe("kilo.notebook manifest", () => {
 	const keys = (point: `${string}/${string}`) =>
 		contributions(point).map((entry) => `${NOTEBOOK_PLUGIN_ID}/${String(entry.id)}`);
 
-	it("contributes the pane kind, opener, command, service and flag its contracts name", () => {
+	it("contributes the pane kind, opener, command, daemon and flag its contracts name", () => {
 		expect(keys("kilo.work-sessions/pane-kind")).toEqual([NOTEBOOK_PANE_KIND]);
 		expect(contributions("kilo.work-sessions/pane-kind")[0]).toMatchObject({
 			openCommand: NOTEBOOK_COMMANDS.open,
 		});
 		expect(contributions("kilo.work-sessions/opener")[0]).toMatchObject({
-			match: { type: FILE_OBJECT_TYPE, pattern: "*.ipynb" },
+			match: { type: FILE_ENTITY, pattern: "*.ipynb" },
 			pane: NOTEBOOK_PANE_KIND,
 		});
 		expect(keys("kernel/command")).toEqual(Object.values(NOTEBOOK_COMMANDS));
-		expect(keys("kernel/service")).toEqual([RUNTIMED_SERVICE_KEY]);
+		expect(keys("kernel/daemon")).toEqual([RUNTIMED_DAEMON_KEY]);
 		expect(contributions("kernel/flag").map((entry) => entry.id)).toEqual([
 			NOTEBOOK_TELEMETRY_FLAG,
 		]);

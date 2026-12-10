@@ -18,7 +18,11 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@kilo-desktop/ui/components/dropdown-menu";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import {
+	SUMMARY_CARD_DETAIL,
+	SUMMARY_CARD_SURFACE,
+	SummaryCard,
+} from "@kilo-desktop/ui/components/summary-card";
 import { revealInFileManagerLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
@@ -43,7 +47,7 @@ type ModelListActions = {
 	onRemove: (model: LocalModel) => void;
 	onReveal: (model: LocalModel) => void;
 	onDelete: (model: LocalModel) => void;
-	onOpenCatalog: (model: ModelCatalogEntry) => void;
+	onOpenCatalog: (catalogModel: ModelCatalogEntry, model: LocalModel) => void;
 };
 
 type ModelCardProps = ModelListActions & {
@@ -186,7 +190,7 @@ function ModelAbout({
 	model: LocalModel;
 	catalogModel: ModelCatalogEntry | undefined;
 	onReveal: (model: LocalModel) => void;
-	onOpenCatalog: (model: ModelCatalogEntry) => void;
+	onOpenCatalog: (catalogModel: ModelCatalogEntry, model: LocalModel) => void;
 }) {
 	const quantization = catalogQuantization(model, catalogModel);
 	const sizeBytes = model.sizeBytes ?? quantization?.sizeBytes;
@@ -217,11 +221,11 @@ function ModelAbout({
 					/>
 					<Button
 						type="button"
-						variant="outline"
+						variant="secondary"
 						size="xs"
 						className="w-fit"
 						data-qa-id={`local-model-view-catalog-${model.id}`}
-						onClick={() => onOpenCatalog(catalogModel)}
+						onClick={() => onOpenCatalog(catalogModel, model)}
 					>
 						View in catalog
 						<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
@@ -233,7 +237,7 @@ function ModelAbout({
 				<DetailList entries={fileEntries} />
 				<Button
 					type="button"
-					variant="outline"
+					variant="secondary"
 					size="xs"
 					className="w-fit"
 					data-qa-id={`local-model-about-reveal-${model.id}`}
@@ -320,7 +324,10 @@ function ModelCard({
 				<section
 					id={detailsId}
 					aria-label={`${name} model settings`}
-					className="border-border bg-background/60 grid min-w-0 items-start gap-6 border-t p-4 @2xl:grid-cols-[minmax(0,1fr)_15rem]"
+					className={cn(
+						SUMMARY_CARD_DETAIL,
+						"grid min-w-0 items-start gap-6 @2xl:grid-cols-[minmax(0,1fr)_15rem]",
+					)}
 					data-qa-id={detailsId}
 					data-model-id={model.id}
 				>
@@ -352,6 +359,7 @@ export function ModelList({
 	...actions
 }: ModelListActions & {
 	models: readonly LocalModel[];
+	/** Catalog metadata keyed by installed model id. */
 	catalogModels: ReadonlyMap<string, ModelCatalogEntry>;
 	loadedModelIds: ReadonlySet<string>;
 	expandedModelIds: ReadonlySet<string>;
@@ -361,7 +369,7 @@ export function ModelList({
 	return (
 		<ul
 			aria-label="Available models"
-			className="border-border bg-card divide-border @container min-w-0 divide-y overflow-hidden rounded-lg border"
+			className={cn(SUMMARY_CARD_SURFACE, "@container")}
 			data-qa-id="local-model-list"
 		>
 			{models.map((model) => {
@@ -370,7 +378,7 @@ export function ModelList({
 					<li key={model.id} className="min-w-0">
 						<ModelCard
 							model={model}
-							catalogModel={model.catalog ? catalogModels.get(model.catalog.modelId) : undefined}
+							catalogModel={catalogModels.get(model.id)}
 							loaded={loadedModelIds.has(model.id)}
 							open={open}
 							onOpenChange={(next) => onExpandedChange(model.id, next)}

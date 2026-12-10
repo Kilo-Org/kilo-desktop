@@ -22,9 +22,8 @@ export interface LoopbackAuthorizeOptions {
 	domain?: string;
 	timeoutMs?: number;
 	/**
-	 * Port to bind. Defaults to the fixed, registered {@link REDIRECT_URI_PORT}.
-	 * Overridable only so tests can bind an ephemeral port (`0`); production must
-	 * use the registered port or the authorization server rejects the redirect.
+	 * Port to bind. Defaults to {@link REDIRECT_URI_PORT} (`0`), which lets the
+	 * OS pick a free port; the returned `redirectUrl` carries the bound port.
 	 */
 	port?: number;
 }
@@ -38,16 +37,16 @@ function loginResultUrls(domain: string): { success: string; error: string } {
 }
 
 /**
- * Starts a loopback HTTP server on the fixed, registered port to receive the
- * OAuth callback. Returns the bound `redirectUrl` (so the caller builds the
- * authorization URL with the matching, registered `redirect_uri`) and an
- * `authorize` function that opens the browser and resolves with the full
- * callback URL.
+ * Starts a loopback HTTP server to receive the OAuth callback and returns the
+ * bound `redirectUrl`. The caller builds the authorization URL with that URL,
+ * so the `redirect_uri` always matches the port the server actually bound.
+ * Also returns an `authorize` function that opens the browser and resolves
+ * with the full callback URL.
  *
- * The port is fixed (not auto-selected): the OAuth client only allowlists
- * `http://127.0.0.1:8000/auth/oidc`, so any other port would be rejected as an
- * invalid redirect_uri. On `EADDRINUSE` it rejects with a clear error rather
- * than silently picking an unregistered port.
+ * By default the OS picks a free port, so a busy fixed port (e.g. 8000, a
+ * common dev-server port) cannot block sign-in. On `EADDRINUSE` — only
+ * reachable when an explicit `port` was requested — it rejects with a clear
+ * error rather than silently picking a different port.
  *
  * On callback the server issues a `302` to the hosted success page (when a
  * `code` is present) or error page (when an `error` is present), then closes.

@@ -48,6 +48,8 @@ export type CapturedCompletionRequest = {
 	promptText: string;
 	/** Kilo asked for the chat's title, not a reply. */
 	isTitleRequest: boolean;
+	/** No tool result is in the conversation yet: the model has not acted. */
+	isFirstTurn: boolean;
 	images: CapturedImagePart[];
 	files: CapturedFilePart[];
 };
@@ -96,6 +98,12 @@ export type ChatCompletionsStub = {
  * a fixed session title. Title requests are not logged for introspection,
  * so a marker always finds the reply request.
  *
+ * `approvals` lists markers whose first reply is a shell tool call, so the
+ * chat waits on the user's approval.
+ *
+ * `holds` lists markers whose reply stream opens and never finishes, so a
+ * spec can act on a chat while it is still working.
+ *
  * Streams a standard OpenAI SSE response (`stream: true` is the AI SDK's
  * default for this provider), matching the real wire format observed from
  * the packaged Kilo CLI's `@ai-sdk/openai-compatible` client.
@@ -104,6 +112,8 @@ export async function startChatCompletionsStub(
 	replies: Record<string, string>,
 	titles: Record<string, string> = {},
 	errors: Record<string, ChatCompletionsStubError> = {},
+	holds: readonly string[] = [],
+	approvals: readonly string[] = [],
 ): Promise<ChatCompletionsStub> {
 	const requests: CapturedCompletionRequest[] = [];
 	const errorsByPrompt = new Map<string, CapturedCompletionError>();
@@ -131,6 +141,12 @@ export async function startChatCompletionsStub(
 				return error;
 			},
 			getErrorHistory: () => [...errorsByPrompt.values()],
+			needsApproval: (captured) =>
+				!captured.isTitleRequest &&
+				captured.isFirstTurn &&
+				approvals.some((marker) => captured.promptText.includes(marker)),
+			isHeld: (captured) =>
+				!captured.isTitleRequest && holds.some((marker) => captured.promptText.includes(marker)),
 		}).catch((error: unknown) => {
 			logger.warn(
 				`Chat completions stub failed ${request.method} ${request.url}: ${String(error)}`,
@@ -176,6 +192,8 @@ async function handle(
 		onRequest: (captured: CapturedCompletionRequest) => void;
 		getError: (captured: CapturedCompletionRequest) => ChatCompletionsStubError | undefined;
 		getErrorHistory: () => readonly CapturedCompletionError[];
+		isHeld: (captured: CapturedCompletionRequest) => boolean;
+		needsApproval: (captured: CapturedCompletionRequest) => boolean;
 	},
 ): Promise<void> {
 	const url = new URL(request.url ?? "/", "http://stub");
@@ -204,6 +222,16 @@ async function handle(
 				error: { message: error.message, type: "e2e_test_error", code: "e2e_test_error" },
 			}),
 		);
+		return;
+	}
+
+	if (options.needsApproval(captured)) {
+		writeToolCallReply(response, Boolean(parsed?.stream));
+		return;
+	}
+
+	if (options.isHeld(captured)) {
+		writeHeldReply(response);
 		return;
 	}
 
@@ -259,8 +287,10 @@ function extractCaptured(body: ChatCompletionsRequestBody | undefined): Captured
 	const images: CapturedImagePart[] = [];
 	const files: CapturedFilePart[] = [];
 	let isTitleRequest = false;
+	let isFirstTurn = true;
 
 	for (const message of body?.messages ?? []) {
+		if (message.role === "tool") isFirstTurn = false;
 		if (message.role === "system" && TITLE_REQUEST_PATTERN.test(messageText(message.content))) {
 			isTitleRequest = true;
 		}
@@ -285,7 +315,7 @@ function extractCaptured(body: ChatCompletionsRequestBody | undefined): Captured
 		}
 	}
 
-	return { promptText: promptChunks.join(" "), isTitleRequest, images, files };
+	return { promptText: promptChunks.join(" "), isTitleRequest, isFirstTurn, images, files };
 }
 
 type MessageContent = NonNullable<ChatCompletionsRequestBody["messages"]>[number]["content"];
@@ -331,6 +361,94 @@ function writeStreamedReply(response: ServerResponse, reply: string): void {
 	response.write(`data: ${chunk({}, "stop")}\n\n`);
 	response.write("data: [DONE]\n\n");
 	response.end();
+}
+
+/**
+ * Answers with one shell tool call. Under Manual approval Kilo asks the user
+ * before running it, so the chat waits on an approval for as long as a spec
+ * leaves it unanswered.
+ */
+function writeToolCallReply(response: ServerResponse, stream: boolean): void {
+	const toolCall = {
+		id: "call_e2e_approval",
+		type: "function",
+		function: {
+			name: "bash",
+			arguments: JSON.stringify({
+				// Harmless, and not on Kilo's allow-list ("*": "ask"), so it
+				// always waits for approval; `echo` would run unasked.
+				command: "true e2e-approval",
+				description: "A no-op the e2e approval test never approves",
+			}),
+		},
+	};
+	if (!stream) {
+		response.writeHead(200, { "content-type": "application/json" });
+		response.end(
+			JSON.stringify({
+				id: "chatcmpl-e2e-stub",
+				object: "chat.completion",
+				created: 0,
+				model: "e2e-stub-model",
+				choices: [
+					{
+						index: 0,
+						message: { role: "assistant", content: null, tool_calls: [toolCall] },
+						finish_reason: "tool_calls",
+					},
+				],
+				usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+			}),
+		);
+		return;
+	}
+	response.writeHead(200, {
+		"content-type": "text/event-stream",
+		"cache-control": "no-cache",
+		connection: "keep-alive",
+	});
+	const chunk = (delta: Record<string, unknown>, finishReason: string | null) =>
+		JSON.stringify({
+			id: "chatcmpl-e2e-stub",
+			object: "chat.completion.chunk",
+			created: 0,
+			model: "e2e-stub-model",
+			choices: [{ index: 0, delta, finish_reason: finishReason }],
+		});
+	response.write(`data: ${chunk({ role: "assistant", content: "" }, null)}\n\n`);
+	response.write(
+		`data: ${chunk(
+			{
+				tool_calls: [{ index: 0, ...toolCall }],
+			},
+			null,
+		)}\n\n`,
+	);
+	response.write(`data: ${chunk({}, "tool_calls")}\n\n`);
+	response.write("data: [DONE]\n\n");
+	response.end();
+}
+
+/**
+ * Opens the stream and never finishes it, so the chat stays working for as
+ * long as a spec needs it to. The connection closes when Kilo aborts the turn
+ * or the stub shuts down (`closeAllConnections`).
+ */
+function writeHeldReply(response: ServerResponse): void {
+	response.writeHead(200, {
+		"content-type": "text/event-stream",
+		"cache-control": "no-cache",
+		connection: "keep-alive",
+	});
+	response.write(
+		`data: ${JSON.stringify({
+			id: "chatcmpl-e2e-stub",
+			object: "chat.completion.chunk",
+			created: 0,
+			model: "e2e-stub-model",
+			choices: [{ index: 0, delta: { role: "assistant", content: "" }, finish_reason: null }],
+		})}\n\n`,
+	);
 }
 
 function readBody(request: IncomingMessage): Promise<Buffer> {

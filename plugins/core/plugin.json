@@ -20,7 +20,7 @@
 			"description": "True once the current terms of service are accepted on this device."
 		}
 	],
-	"objectTypes": [
+	"entities": [
 		{
 			"id": "chat",
 			"description": "A Kilo chat (a Kilo session), keyed by its session id."
@@ -50,7 +50,7 @@
 			"id": "chats",
 			"home": "main",
 			"description": "Kilo chats (Kilo sessions): activity, prompts, permission requests and questions.",
-			"objectType": "kilo.core/chat"
+			"entity": "kilo.core/chat"
 		},
 		{
 			"id": "generation",
@@ -61,7 +61,7 @@
 			"id": "models",
 			"home": "main",
 			"description": "Available models with their AI providers, the preferred model, favourites, recent models and the gateway catalog.",
-			"objectType": "kilo.core/model"
+			"entity": "kilo.core/model"
 		},
 		{
 			"id": "external-apps",
@@ -157,30 +157,10 @@
 					"name": "Terms Acceptance Linked"
 				}
 			],
-			"kernel/service": [
-				{
-					"id": "config-sync",
-					"title": "Kilo configuration",
-					"kind": "task",
-					"startOn": "activation",
-					"restart": {
-						"policy": "never"
-					}
-				},
-				{
-					"id": "tool-gateway",
-					"title": "Agent tools",
-					"kind": "daemon",
-					"startOn": "activation",
-					"restart": {
-						"policy": "on-failure",
-						"maxRetries": 3
-					}
-				},
+			"kernel/daemon": [
 				{
 					"id": "server",
 					"title": "Kilo server",
-					"kind": "daemon",
 					"startOn": "activation",
 					"restart": {
 						"policy": "on-failure",
@@ -189,24 +169,6 @@
 					"stopTimeoutMs": 7000,
 					"when": {
 						"all": ["kilo.core/termsAccepted"]
-					}
-				},
-				{
-					"id": "launchdarkly",
-					"title": "Feature flags",
-					"kind": "daemon",
-					"startOn": "activation",
-					"restart": {
-						"policy": "never"
-					}
-				},
-				{
-					"id": "posthog",
-					"title": "Usage analytics",
-					"kind": "daemon",
-					"startOn": "window-shown",
-					"restart": {
-						"policy": "never"
 					}
 				}
 			]

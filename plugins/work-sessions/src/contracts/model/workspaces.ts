@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { defineDomainObject, defineObjectType, method } from "@kilo-desktop/kernel";
+import { defineDomainObject, defineEntity, method } from "@kilo-desktop/kernel";
 
 import { workspaceIdentityColorSchema } from "./identity-color";
 
@@ -11,7 +11,7 @@ export const HAS_WORKSPACES_KEY = "kilo.work-sessions/hasWorkspaces";
 export const KILO_WORKTREE_SEGMENTS = [".kilo", "worktrees"] as const;
 
 /** One workspace, resolved by `kilo.work-sessions/workspaces`; keyed by its id. */
-export const WorkspaceObjectType = defineObjectType({
+export const WorkspaceEntity = defineEntity({
 	id: "kilo.work-sessions/workspace",
 	description: "A workspace: a named project of one or more folders, keyed by its id.",
 });
@@ -110,7 +110,7 @@ export const Workspaces = defineDomainObject({
 	description: "Workspaces, the active one, folder availability and path authorisation.",
 	state: workspacesStateSchema,
 	lookup: (state, id) => state.workspaces.find((workspace) => workspace.id === id),
-	objectType: WorkspaceObjectType,
+	entity: WorkspaceEntity,
 	methods: {
 		create: method(createWorkspaceInputSchema, workspaceSchema),
 		update: method(updateWorkspaceInputSchema, workspaceSchema),
@@ -141,6 +141,14 @@ export const Workspaces = defineDomainObject({
 		),
 		/** Offers `path` as the next `newFolderLocation`, after a source made a folder in it. */
 		rememberNewFolderLocation: method(z.object({ path: z.string().min(1) }), z.undefined()),
+		/**
+		 * Shows an existing path inside a workspace folder (rule `inside`) in
+		 * Finder, File Explorer or the file manager, through the host's `kernel/os`.
+		 */
+		revealInFileManager: method(
+			z.object({ path: z.string().min(1) }),
+			z.object({ revealed: z.literal(true) }),
+		),
 	},
 	events: {
 		created: workspaceChangeSchema,

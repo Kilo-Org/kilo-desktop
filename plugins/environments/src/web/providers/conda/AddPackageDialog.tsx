@@ -9,15 +9,14 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@kilo-desktop/ui/components/dialog";
-import { FieldError } from "@kilo-desktop/ui/components/field";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { CondaEnv, CondaPackagesPreviewResult } from "../../../contracts/providers/conda";
 import { useConda, useCondaMutation, useCondaQuery } from "../../conda";
-import { parseEnvironmentsErrorMessage } from "../../../contracts/common";
 import { ChannelChooserPopover } from "./ChannelChooserPopover";
+import { ChannelPolicyHint } from "./ChannelPolicyHint";
 import {
 	ChangeFilterMenu,
 	DependencyChangeList,
@@ -27,14 +26,14 @@ import {
 	type ChangeSummary,
 } from "./DependencyPreview";
 import { environmentDisplayName } from "./environment-display";
-import { friendlyEnvironmentsError } from "./environments-error-message";
+import { InlineFailure } from "./EnvironmentsFailure";
 import {
-	installPackagesJob,
-	jobToastOptions,
-	showJobError,
-	showJobSuccess,
-} from "./environments-toasts";
+	friendlyEnvironmentsError,
+	type FriendlyEnvironmentsError,
+} from "./environments-error-message";
+import { installPackagesJob, showJobSuccess, useJobToasts } from "./environments-toasts";
 import {
+	ChannelListFailure,
 	PackageResultsTable,
 	PackageSearchInput,
 	PanelSectionHeading,
@@ -43,7 +42,12 @@ import {
 	usePackageSelection,
 	type PackageInstallPreset,
 } from "./PackageSearch";
-import { useChannelSelection } from "./use-channel-selection";
+import {
+	configuredChannelsOf,
+	useChannelSelection,
+	type ConfiguredChannels,
+} from "./use-channel-selection";
+import { useTrackPolicyFailure } from "./use-track-policy-failure";
 import { usePackageSearch } from "./use-package-search";
 
 interface AddPackageDialogProps {
@@ -73,6 +77,8 @@ export function AddPackageDialog({
 	onInstalled,
 }: AddPackageDialogProps) {
 	const conda = useConda();
+	const trackPolicyFailure = useTrackPolicyFailure();
+	const { jobToastOptions, showJobError } = useJobToasts();
 	const install = useCondaMutation(conda, "installPackages", {
 		invalidates: ["listPackages", "findRepodata"],
 	});
@@ -83,12 +89,12 @@ export function AddPackageDialog({
 	const selection = usePackageSelection(preset?.packages);
 	const { selected } = selection;
 
-	const prefixQuery = useCondaQuery(conda, "prefixOptions");
-	const channels = useChannelSelection(prefixQuery.data?.channels, preset?.channels);
+	const channelsQuery = useCondaQuery(conda, "listChannels");
+	const channels = useChannelSelection(configuredChannelsOf(channelsQuery), preset?.channels);
 	const search = usePackageSearch({
 		conda,
 		open,
-		ready: !prefixQuery.isPending,
+		ready: channels.ready,
 		query,
 		channels: channels.channelsArg,
 	});
@@ -106,14 +112,12 @@ export function AddPackageDialog({
 	// ─── Install preview ─────────────────────────────────────────────
 	const [preview, setPreview] = useState<CondaPackagesPreviewResult | null>(null);
 	const [previewLoading, setPreviewLoading] = useState(false);
-	const [previewError, setPreviewError] = useState<{ message: string; detail?: string } | null>(
-		null,
-	);
+	const [previewError, setPreviewError] = useState<FriendlyEnvironmentsError | null>(null);
 	const [depFilter, setDepFilter] = useState<ChangeFilter>("all");
 	const previewGenRef = useRef(0);
 	const lastSolveKeyRef = useRef("");
 	const previewRef = useRef<CondaPackagesPreviewResult | null>(null);
-	const previewErrorRef = useRef<{ message: string; detail?: string } | null>(null);
+	const previewErrorRef = useRef<FriendlyEnvironmentsError | null>(null);
 	// Key of the selection+channels the current `preview` was solved for. Install
 	// eligibility compares this against the live `solveKey` so a preview can only
 	// unlock the button for the exact specs and channels the solver validated.
@@ -126,7 +130,7 @@ export function AddPackageDialog({
 	const solveKey = `${selected.map(selectedPackageToSpec).join(",")}|${(channels.channelsArg ?? []).join(",")}`;
 
 	const runPreview = () => {
-		if (selected.length === 0) return;
+		if (selected.length === 0 || !channels.ready) return;
 		const specs = selected.map(selectedPackageToSpec);
 		if (solveKey === lastSolveKeyRef.current && previewRef.current && !previewErrorRef.current)
 			return;
@@ -151,12 +155,8 @@ export function AddPackageDialog({
 			})
 			.catch((reason) => {
 				if (gen !== previewGenRef.current) return;
-				const raw =
-					reason instanceof Error ? reason.message : typeof reason === "string" ? reason : "";
-				const parsed = raw ? parseEnvironmentsErrorMessage(raw) : null;
-				const message = friendlyEnvironmentsError(reason, "Could not preview the install.");
-				const detail = parsed?.detail;
-				const err = detail ? { message, detail } : { message };
+				const err = friendlyEnvironmentsError(reason, "Could not preview the install.");
+				trackPolicyFailure(reason);
 				previewErrorRef.current = err;
 				setPreviewError(err);
 				previewRef.current = null;
@@ -171,7 +171,7 @@ export function AddPackageDialog({
 	// or channels change, so the install button re-locks until the solver
 	// re-solves the new specs — otherwise it would stay enabled against a stale
 	// solve during the debounce window.
-	const previewKey = open && selected.length > 0 ? solveKey : null;
+	const previewKey = open && selected.length > 0 && channels.ready ? solveKey : null;
 	const [shownPreviewKey, setShownPreviewKey] = useState(previewKey);
 	if (shownPreviewKey !== previewKey) {
 		setShownPreviewKey(previewKey);
@@ -182,7 +182,7 @@ export function AddPackageDialog({
 	// Auto-preview when the selection changes — debounced so rapid clicks
 	// don't fire a solver request per toggle.
 	useEffect(() => {
-		if (!open || selected.length === 0) {
+		if (!open || selected.length === 0 || !channels.ready) {
 			lastSolveKeyRef.current = "";
 			return;
 		}
@@ -196,7 +196,7 @@ export function AddPackageDialog({
 		}
 		const timer = setTimeout(runPreview, PREVIEW_DEBOUNCE_MS);
 		return () => clearTimeout(timer);
-	}, [open, selected, solveKey, runPreview]);
+	}, [open, selected, solveKey, runPreview, channels.ready]);
 
 	const selectedNames = new Set(selected.map((s) => s.name));
 	const changes = summarizeChanges(preview, selectedNames, depFilter);
@@ -327,14 +327,28 @@ export function AddPackageDialog({
 									onToggle={channels.toggle}
 								/>
 							</div>
-							<PackageResultsTable
-								search={search}
-								query={query}
-								selection={selection}
-								installedByName={installedByName}
-								disabled={install.isPending}
-								qaPrefix="environments-conda-add-pkg"
+							<ChannelPolicyHint
+								available={channels.available}
+								selected={channels.selected}
+								ready={channels.ready}
+								qaId="environments-conda-add-pkg-policy-hint"
 							/>
+							{channels.status === "failed" ? (
+								<ChannelListFailure
+									reason={channels.error}
+									onRetry={() => void channelsQuery.refetch()}
+									qaPrefix="environments-conda-add-pkg"
+								/>
+							) : (
+								<PackageResultsTable
+									search={search}
+									query={query}
+									selection={selection}
+									installedByName={installedByName}
+									disabled={install.isPending}
+									qaPrefix="environments-conda-add-pkg"
+								/>
+							)}
 						</div>
 
 						{selected.length > 0 ? (
@@ -347,6 +361,7 @@ export function AddPackageDialog({
 									filter={depFilter}
 									onFilterChange={setDepFilter}
 									onRetry={runPreview}
+									channelsStatus={channels.status}
 								/>
 							</SelectedPackagesPane>
 						) : null}
@@ -354,12 +369,17 @@ export function AddPackageDialog({
 
 					<DialogFooter className="sm:items-center">
 						{install.isError ? (
-							<FieldError className="sm:mr-auto" data-qa-id="environments-conda-add-pkg-error">
-								{friendlyEnvironmentsError(
+							<InlineFailure
+								reason={install.error}
+								error={friendlyEnvironmentsError(
 									install.error,
 									"Could not install the selected packages.",
 								)}
-							</FieldError>
+								// The job's failure toast reports it.
+								reported={false}
+								className="sm:mr-auto"
+								qaId="environments-conda-add-pkg-error"
+							/>
 						) : null}
 						{install.isPending ? (
 							<Button
@@ -404,14 +424,17 @@ function DependencyChangesSection({
 	filter,
 	onFilterChange,
 	onRetry,
+	channelsStatus,
 }: {
 	preview: CondaPackagesPreviewResult | null;
 	loading: boolean;
-	error: { message: string; detail?: string } | null;
+	error: FriendlyEnvironmentsError | null;
 	changes: ChangeSummary;
 	filter: ChangeFilter;
 	onFilterChange: (filter: ChangeFilter) => void;
 	onRetry: () => void;
+	/** The preview waits for the configured channels, and never runs without them. */
+	channelsStatus: ConfiguredChannels["status"];
 }) {
 	const resolved = preview !== null && !loading && !error;
 	const categoryCount = Object.values(changes.counts).filter((count) => count > 0).length;
@@ -438,11 +461,14 @@ function DependencyChangesSection({
 			>
 				Dependency changes
 			</PanelSectionHeading>
-			{error ? (
+			{channelsStatus === "failed" ? (
+				<p className="text-muted-foreground px-4 py-1.5 text-xs">
+					Load your conda channels to see what else changes.
+				</p>
+			) : error ? (
 				<div className="px-4">
 					<SolverErrorCard
-						message={error.message}
-						{...(error.detail ? { detail: error.detail } : {})}
+						error={error}
 						qaId="environments-conda-add-pkg-preview-error"
 						onRetry={onRetry}
 					/>

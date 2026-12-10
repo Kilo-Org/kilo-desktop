@@ -48,11 +48,18 @@ function createFakeViewer(
 		updateItem: () => false,
 		updateItemId: vi.fn(),
 		scrollTo: () => {},
+		captureScrollAnchor: () => undefined,
+		scrollToAnchor: () => {},
+		cancelScroll: () => {},
 		setSelectedLines: () => {},
 		getSelectedLines: () => null,
 		clearSelectedLines: () => {},
 		getEditor: () => undefined,
 		getInstance: () => undefined,
+		openSearch: () => {},
+		closeSearch: () => {},
+		isSearchOpen: () => false,
+		navigateSearch: () => {},
 	};
 }
 

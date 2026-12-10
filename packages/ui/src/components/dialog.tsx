@@ -2,6 +2,7 @@ import * as React from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 
 import { cn } from "@kilo-desktop/ui/lib/utils";
+import { useModalLayerRef } from "@kilo-desktop/ui/lib/modal-stack";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { XIcon } from "lucide-react";
 
@@ -21,12 +22,18 @@ function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
 	return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
 }
 
-function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
+function DialogOverlay({
+	className,
+	// local: keep the scrim on nested dialogs so a modal over another modal dims the parent behind it.
+	forceRender = true,
+	...props
+}: DialogPrimitive.Backdrop.Props) {
 	return (
 		<DialogPrimitive.Backdrop
 			data-slot="dialog-overlay"
+			forceRender={forceRender}
 			className={cn(
-				"fixed inset-0 isolate z-50 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+				"fixed inset-0 isolate z-50 bg-black/25 duration-100 dark:bg-black/60 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
 				className,
 			)}
 			{...props}
@@ -35,41 +42,30 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
 }
 
 function DialogContent({
+	ref,
 	className,
 	overlayClassName,
-	visualOverlayClassName,
 	children,
 	showCloseButton = true,
+	container,
 	...props
 }: DialogPrimitive.Popup.Props & {
-	// local: overlay props for nested dialogs (not in stock).
+	// local: portal container, for dialogs opened inside a layered surface (not in stock).
+	container?: DialogPrimitive.Portal.Props["container"] | undefined;
+	// local: overlay prop for nested dialogs (not in stock).
 	overlayClassName?: string | undefined;
-	/**
-	 * Additional visual-only backdrop for nested dialogs. Base UI suppresses
-	 * nested Backdrop elements, so use this when a child dialog must visibly
-	 * blur a parent dialog without changing dismissal or focus behavior.
-	 */
-	visualOverlayClassName?: string | undefined;
 	showCloseButton?: boolean | undefined;
 }) {
+	const popupRef = useModalLayerRef(ref);
 	return (
-		<DialogPortal>
+		<DialogPortal container={container}>
 			<DialogOverlay className={overlayClassName} />
-			{visualOverlayClassName ? (
-				<div
-					aria-hidden="true"
-					data-slot="dialog-visual-overlay"
-					className={cn(
-						"pointer-events-none fixed inset-0 isolate bg-black/10 supports-backdrop-filter:backdrop-blur-xs",
-						visualOverlayClassName,
-					)}
-				/>
-			) : null}
 			<DialogPrimitive.Popup
+				ref={popupRef}
 				data-slot="dialog-content"
-				// local: page background (bg-background) instead of stock bg-popover.
+				// local: unified elevated modal surface (card in light, slightly lifted card in dark).
 				className={cn(
-					"fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-background p-4 text-sm text-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+					"fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-(--dialog-surface) p-4 text-sm text-foreground shadow-2xl ring-1 ring-foreground/10 duration-100 outline-none [--dialog-surface:var(--card)] sm:max-w-sm dark:ring-foreground/15 dark:[--dialog-surface:color-mix(in_oklab,var(--card)_96%,var(--foreground))] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
 					className,
 				)}
 				{...props}
@@ -113,7 +109,7 @@ function DialogFooter({
 			data-slot="dialog-footer"
 			// local: bg-foreground/3 footer tint instead of stock bg-muted/50.
 			className={cn(
-				"-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-foreground/3 p-4 sm:flex-row sm:justify-end",
+				"-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t border-border-subtle bg-foreground/3 p-4 sm:flex-row sm:justify-end",
 				className,
 			)}
 			{...props}

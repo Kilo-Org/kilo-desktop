@@ -29,7 +29,7 @@ import {
 	type WorkSessionPanes,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { FILE_OBJECT_TYPE, NOTEBOOK_PANE_KIND } from "../contracts/index.js";
+import { FILE_ENTITY, NOTEBOOK_PANE_KIND } from "../contracts/index.js";
 
 export const SESSION_ID = "wses_1";
 
@@ -142,9 +142,9 @@ export function createSessionsHost(initialPanes: readonly Pane[] = []): Sessions
 	}
 
 	const entry: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			sdkRef = sdk;
-			workSessions = sdk.domainObjects.provide(WorkSessions, {
+			workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
 				initialState: { workSessions: [session()] },
 				methods: {
 					create: unused,
@@ -158,8 +158,8 @@ export function createSessionsHost(initialPanes: readonly Pane[] = []): Sessions
 					retrySetup: unused,
 					isolationOptions: () => null,
 				},
-			});
-			panes = sdk.domainObjects.provide(Panes, {
+			}));
+			panes = sdk.domainObjects.provide(Panes, () => ({
 				initialState: {
 					byWorkSession: {
 						[SESSION_ID]: { ...EMPTY_WORK_SESSION_PANES, panes: [...initialPanes] },
@@ -227,7 +227,7 @@ export function createSessionsHost(initialPanes: readonly Pane[] = []): Sessions
 					setLayout: unused,
 					setArrangement: unused,
 				},
-			});
+			}));
 		},
 	});
 
@@ -270,7 +270,7 @@ export const filesOpener = testPlugin("kilo.files", {
 				"kilo.work-sessions/opener": [
 					{
 						id: "file",
-						match: { type: FILE_OBJECT_TYPE },
+						match: { type: FILE_ENTITY },
 						pane: "kilo.files/files",
 						priority: -100,
 					},

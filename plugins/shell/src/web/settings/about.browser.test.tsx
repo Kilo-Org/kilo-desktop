@@ -8,6 +8,7 @@ import { AboutSection, SupportRow } from "../../contracts";
 import { contributor, renderShell } from "../../testing";
 
 interface OsFake {
+	openExternal?: () => boolean;
 	showLogs?: () => { revealed: boolean };
 	logFilePath?: () => string | Promise<string>;
 }
@@ -23,15 +24,15 @@ async function openAbout(
 		desktop: options.desktop ?? true,
 		beforeRender: (main) => {
 			if (options.os === null) return;
-			main.kernelSdk.domainObjects.provide(KernelOs, {
+			main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 				initialState: {},
 				methods: {
-					openExternal: () => true,
+					openExternal: options.os?.openExternal ?? (() => true),
 					showItemInFolder: () => {},
 					showLogs: options.os?.showLogs ?? (() => ({ revealed: true })),
 					logFilePath: options.os?.logFilePath ?? (() => "/user-data/logs/main.log"),
 				},
-			});
+			}));
 		},
 	});
 	window.location.hash = "#/settings/about";
@@ -88,6 +89,20 @@ describe("About settings", () => {
 });
 
 describe("About → Support", () => {
+	it("opens the documentation in the browser", async () => {
+		const openExternal = vi.fn(() => true);
+		await openAbout({ os: { openExternal } });
+
+		await page.getByTestId("about-open-documentation").click();
+
+		await vi.waitFor(() =>
+			expect(openExternal).toHaveBeenCalledWith(
+				{ url: "https://kilo.ai/docs/desktop/overview" },
+				expect.anything(),
+			),
+		);
+	});
+
 	it("shows the application log's path and reveals it", async () => {
 		const showLogs = vi.fn(() => ({ revealed: true }));
 		await openAbout({ os: { showLogs } });
@@ -163,5 +178,6 @@ describe("About → Support", () => {
 
 		await expect.element(page.getByTestId("contributed-support-row")).toBeVisible();
 		await expect.element(page.getByTestId("about-logs")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("about-documentation")).not.toBeInTheDocument();
 	});
 });

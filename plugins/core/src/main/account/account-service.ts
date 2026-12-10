@@ -102,7 +102,8 @@ export interface AccountServiceOptions {
  * lands. Signing out always ends signed out — the CLI may already have
  * dropped the credentials (a 401), which is the same outcome. A failed
  * organisation switch stays in `organizationError` until the next switch (or
- * until the server goes away).
+ * until the server goes away). Once disposed it never publishes again: reads
+ * still in flight finish into nothing, because their owner has deactivated.
  *
  * `authStatus` only says credentials are stored, so a failed profile read is
  * checked further: only a 401 for a device sign-in means Kilo refuses the
@@ -116,6 +117,7 @@ export interface AccountServiceOptions {
 export class AccountService {
 	readonly #options: AccountServiceOptions;
 	#state: AccountState = INITIAL_ACCOUNT;
+	#disposed = false;
 	#attempt = 0;
 	#reads = 0;
 	#abort: AbortController | undefined;
@@ -135,7 +137,7 @@ export class AccountService {
 
 	/** Follows the server: read the account once it is ready. */
 	setConnection(connection: AccountState["connection"]): void {
-		if (connection === this.#state.connection) return;
+		if (this.#disposed || connection === this.#state.connection) return;
 		if (connection !== "connected") {
 			this.#abandonSignIn();
 			// A read already in flight must not publish an account after the server went away.
@@ -179,6 +181,12 @@ export class AccountService {
 		this.#attemptID = undefined;
 		this.#abandonSignIn();
 		if (attemptID !== undefined && client) void client.cancel(attemptID).catch(() => undefined);
+	}
+
+	/** Ends any sign-in and stops publishing state. */
+	dispose(): void {
+		this.#disposed = true;
+		this.cancelSignIn();
 	}
 
 	async signOut(): Promise<void> {
@@ -377,6 +385,7 @@ export class AccountService {
 	}
 
 	#set(patch: Partial<AccountState>): void {
+		if (this.#disposed) return;
 		this.#state = { ...this.#state, ...patch };
 		this.#options.onChange(this.#state);
 	}

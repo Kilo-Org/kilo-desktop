@@ -10,10 +10,10 @@ import {
 	BROWSER_DEFINITIONS,
 	BROWSER_PANE_KIND,
 	BrowserPages,
-	FILE_OBJECT_TYPE,
+	FILE_ENTITY,
 	localFileUrl,
 	pageKey,
-	URL_OBJECT_TYPE,
+	URL_ENTITY,
 } from "../contracts/index.js";
 import { createFakeBrowserHost } from "../test/fake-browser-host.js";
 import {
@@ -232,7 +232,7 @@ describe("kilo.browser in main", () => {
 		expect(paneOf("pane_a")).toMatchObject({
 			title: "Docs",
 			iconKey: "data:image/png;base64,AA==",
-			object: { type: URL_OBJECT_TYPE, id: "https://example.com/docs" },
+			object: { type: URL_ENTITY, id: "https://example.com/docs" },
 			metadata: { url: "https://example.com/docs" },
 		});
 
@@ -246,7 +246,7 @@ describe("kilo.browser in main", () => {
 		expect(paneOf("pane_a")).toMatchObject({
 			title: "Docs",
 			iconKey: "globe",
-			object: { type: FILE_OBJECT_TYPE, id: "/work/Chart one.html" },
+			object: { type: FILE_ENTITY, id: "/work/Chart one.html" },
 		});
 	});
 
@@ -284,7 +284,7 @@ describe("kilo.browser's openers", () => {
 
 		const pane = await panes().methods.openObject({
 			workSessionId: SESSION_ID,
-			ref: { type: URL_OBJECT_TYPE, id: "https://example.com/docs" },
+			ref: { type: URL_ENTITY, id: "https://example.com/docs" },
 		});
 		await settle();
 		expect(pane?.kind).toBe(BROWSER_PANE_KIND);
@@ -294,7 +294,7 @@ describe("kilo.browser's openers", () => {
 
 		const again = await panes().methods.openObject({
 			workSessionId: SESSION_ID,
-			ref: { type: URL_OBJECT_TYPE, id: "https://example.com/docs" },
+			ref: { type: URL_ENTITY, id: "https://example.com/docs" },
 		});
 		expect(again?.id).toBe(pane?.id);
 		expect(sessions.panes().panes).toHaveLength(1);
@@ -305,7 +305,7 @@ describe("kilo.browser's openers", () => {
 		const open = (id: string) =>
 			panes().methods.openObject({
 				workSessionId: SESSION_ID,
-				ref: { type: FILE_OBJECT_TYPE, id },
+				ref: { type: FILE_ENTITY, id },
 			});
 
 		const html = await open("/work/site/Index.HTML");
@@ -333,7 +333,7 @@ describe("the open agent tool", () => {
 			paneId: pane?.id,
 			url: "http://localhost:3000/",
 		});
-		expect(pane?.object).toEqual({ type: URL_OBJECT_TYPE, id: "http://localhost:3000/" });
+		expect(pane?.object).toEqual({ type: URL_ENTITY, id: "http://localhost:3000/" });
 		expect(await callTool({ url: "http://localhost:3000" })).toEqual(result);
 	});
 

@@ -9,12 +9,16 @@ import {
 	expectElementToHaveValue,
 	fill,
 	getAttribute,
+	getLocatorByPlaceholder,
 	getLocatorByRole,
 	getLocatorByText,
 	getLocatorByTestId,
 	pressLocatorKeyboard,
 	pressPageKeyboard,
 } from "@anaconda/playwright-utils";
+
+import { getAllPages } from "@anaconda/playwright-utils/page-utils";
+import { expect, type Page } from "@playwright/test";
 
 import type { KeyboardShortcutsPage } from "../shell/keyboard-shortcuts-page.js";
 import { shellSidebarData } from "../../testdata/shell/sidebar.js";
@@ -47,6 +51,8 @@ export class SidemenuPage {
 		getLocatorByTestId(SESSION_LIST.searchSessionTestIdPattern).filter({ hasText: title });
 	private readonly searchWorkspaceResult = (name: string) =>
 		getLocatorByTestId(SESSION_LIST.searchWorkspaceTestIdPattern).filter({ hasText: name });
+	private readonly searchSessionResults = () =>
+		getLocatorByTestId(SESSION_LIST.searchSessionTestIdPattern);
 	private readonly groupingHeader = () => getLocatorByTestId(SESSION_LIST.groupingHeaderTestId);
 	private readonly viewMenu = () => getLocatorByTestId(SESSION_LIST.viewMenuTestId);
 	private readonly viewMenuGrouping = () => getLocatorByRole("menuitem", { name: /^Grouping/ });
@@ -72,7 +78,77 @@ export class SidemenuPage {
 	private readonly unavailableWarning = () =>
 		getLocatorByTestId(SESSION_LIST.workspaceFilterUnavailableIndicatorTestId);
 
+	private readonly viewMenuShow = () =>
+		getLocatorByRole("menuitem", { name: new RegExp(`^${sessionListData.viewShowMenuLabel}`) });
+	private readonly viewMenuShowWorkspace = () =>
+		getLocatorByRole("menuitemcheckbox", { name: sessionListData.viewShowWorkspaceLabel });
+	private readonly workspacePickerSearch = () =>
+		getLocatorByPlaceholder(sessionListData.workspacePickerSearchPlaceholder);
+	// An option's accessible name also carries its actions button's label, so
+	// match the option by the name it shows instead.
+	private readonly workspacePickerOptions = () => getLocatorByRole("option");
+	private readonly workspacePickerOption = (name: string) =>
+		this.workspacePickerOptions().filter({ has: getLocatorByText(name, { exact: true }) });
+	private readonly workspacePickerOptionsStartingWith = (prefix: string) =>
+		this.workspacePickerOptions().filter({ hasText: new RegExp(`^${prefix}`) });
+
+	private readonly boardToggle = () => getLocatorByTestId(SESSION_LIST.boardToggleTestId);
+	private readonly board = () => getLocatorByTestId(SESSION_LIST.boardTestId);
+	private readonly viewPopOut = () => getLocatorByTestId(SESSION_LIST.viewPopOutTestId);
+
 	// --- Steps and assertions ---
+
+	/**
+	 * Opens a second window on the app's origin: the workspace board popped out.
+	 * Only the main window carries a session list, so this is the one other
+	 * window that can share its localStorage.
+	 */
+	async openSecondWindow(): Promise<Page> {
+		if ((await getAttribute(this.boardToggle(), "aria-pressed")) !== "true") {
+			await click(this.boardToggle());
+		}
+		await expectElementToBeVisible(this.board(), "The board should open");
+		await click(this.viewPopOut());
+		let secondWindow: Page | undefined;
+		await expect
+			.poll(
+				async () => {
+					[secondWindow] = await viewWindows();
+					return secondWindow !== undefined;
+				},
+				{ message: "The board should open in a window of its own" },
+			)
+			.toBe(true);
+		if (!secondWindow) throw new Error("The second window closed as it opened.");
+		return secondWindow;
+	}
+
+	/**
+	 * Writes the session list's view options from `window`, as the list in
+	 * another window does when someone changes them there. The second window
+	 * has no view menu, so the write is the only way it can make the change.
+	 */
+	async writeViewFromWindow(
+		window: Page,
+		view: { grouping: string; ordering: string },
+	): Promise<void> {
+		await window.evaluate(([key, value]) => localStorage.setItem(key, value), [
+			SESSION_LIST.viewStorageKey,
+			JSON.stringify({ ...view, show: ["pr"], status: "all", pullRequest: "all", focus: null }),
+		] as const);
+	}
+
+	/**
+	 * Runs in a spec's `finally`, so it must not throw over the test's own
+	 * failure: a window that already went away is skipped, and a close that
+	 * races its own shutdown is ignored.
+	 */
+	async closeSecondWindows(): Promise<void> {
+		for (const page of await viewWindows()) {
+			if (page.isClosed()) continue;
+			await page.close().catch(() => undefined);
+		}
+	}
 
 	async openSearch(): Promise<void> {
 		await click(this.search());
@@ -127,6 +203,83 @@ export class SidemenuPage {
 			this.workspaceFilter().getByText(name, { exact: true }),
 			`The filter should be focused on ${name}`,
 		);
+	}
+
+	/** The filter's trigger reads "All workspaces" while it is focused on none. */
+	async verifyFilterShowsAllWorkspaces(): Promise<void> {
+		await expectElementToBeVisible(
+			this.workspaceFilter().getByText(sessionListData.allWorkspacesLabel, { exact: true }),
+			"The filter should fall back to All workspaces",
+		);
+	}
+
+	/**
+	 * A long name stays inside the filter trigger: the label truncates rather
+	 * than pushing the trigger wider than the sidebar. Geometry has no wrapper
+	 * in the library, as `verifyRowListTallerThanViewport` notes.
+	 */
+	async verifyFilterTriggerFitsSidebar(): Promise<void> {
+		const trigger = await this.workspaceFilter().boundingBox();
+		const sidebar = await this.sidemenu().boundingBox();
+		if (!trigger || !sidebar) {
+			throw new Error(
+				"Both the filter trigger and the side menu should be rendered to measure them.",
+			);
+		}
+		expect(
+			trigger.x + trigger.width,
+			"The filter trigger should end inside the side menu",
+		).toBeLessThanOrEqual(sidebar.x + sidebar.width);
+	}
+
+	async verifyFilterLabelIsTruncated(name: string): Promise<void> {
+		const label = this.workspaceFilter().getByText(name, { exact: true });
+		const truncation = await label.evaluate((element) => ({
+			hasOverflow: element.scrollWidth > element.clientWidth,
+			textOverflow: getComputedStyle(element).textOverflow,
+		}));
+		expect(
+			truncation.hasOverflow,
+			"The long workspace label should overflow its available space",
+		).toBe(true);
+		expect(
+			truncation.textOverflow,
+			"The long workspace label should be clipped with an ellipsis",
+		).toBe("ellipsis");
+	}
+
+	/** Opens the workspace picker and narrows it with its own search field. */
+	async searchWorkspacePicker(query: string): Promise<void> {
+		await click(this.workspaceFilter());
+		await fill(this.workspacePickerSearch(), query);
+	}
+
+	async verifyWorkspacePickerOffers(name: string): Promise<void> {
+		await expectElementToBeVisible(
+			this.workspacePickerOption(name),
+			`The workspace picker should offer ${name}`,
+		);
+	}
+
+	async verifyWorkspacePickerOptionCount(prefix: string, count: number): Promise<void> {
+		await expectElementToHaveCount(this.workspacePickerOptionsStartingWith(prefix), count, {
+			message: `The workspace picker should offer ${count} workspaces named "${prefix}…"`,
+		});
+	}
+
+	/**
+	 * Shows or hides each row's workspace on its info line (View → Show →
+	 * Workspace). Idempotent: reads the menu item's checked state first, so a
+	 * repeated call cannot flip the setting the wrong way.
+	 */
+	async setWorkspaceShownOnRows(shown: boolean): Promise<void> {
+		await this.openViewMenu();
+		await pressLocatorKeyboard(this.viewMenuShow(), "ArrowRight");
+		const workspaceItem = this.viewMenuShowWorkspace();
+		const checked = (await getAttribute(workspaceItem, "aria-checked")) === "true";
+		if (checked !== shown) await click(workspaceItem);
+		await pressPageKeyboard("Escape");
+		await pressPageKeyboard("Escape");
 	}
 
 	async verifyUnavailableFoldersWarning(workspaceName: string): Promise<void> {
@@ -188,6 +341,13 @@ export class SidemenuPage {
 	async openSearchWithShortcut(shortcuts: KeyboardShortcutsPage): Promise<void> {
 		await shortcuts.pressAppShortcut("K", { shift: process.platform !== "darwin" });
 		await this.verifySearchDialogOpen();
+	}
+
+	/** How many session results the dialog is showing, for its own cap. */
+	async verifySearchSessionResultCount(count: number): Promise<void> {
+		await expectElementToHaveCount(this.searchSessionResults(), count, {
+			message: `The search should list ${count} sessions`,
+		});
 	}
 
 	/** Narrows the search to sessions, leaving the workspaces out of the results. */
@@ -360,4 +520,13 @@ export class SidemenuPage {
 			"Session list should hold no Archived shelf while nothing is archived",
 		);
 	}
+}
+
+/** Secondary windows load the main window's URL; a popped-out view shows its window frame. */
+async function viewWindows(): Promise<Page[]> {
+	const pages = getAllPages();
+	const shown = await Promise.all(
+		pages.map(async (page) => (await page.getByTestId(SESSION_LIST.viewWindowTestId).count()) > 0),
+	);
+	return pages.filter((_, index) => shown[index]);
 }

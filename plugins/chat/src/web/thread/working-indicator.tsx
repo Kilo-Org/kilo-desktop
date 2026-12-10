@@ -61,11 +61,8 @@ export const WorkingStatusContent: FC<{ readonly label: string }> = ({ label }) 
 				</AvatarFallback>
 			</Avatar>
 		</AvatarGroup>
-		<span aria-hidden className="relative inline-block font-normal">
+		<span aria-hidden className="shimmer shimmer-color-foreground font-normal">
 			{label}
-			<span className="shimmer shimmer-color-foreground pointer-events-none absolute top-0 left-0 motion-reduce:animate-none">
-				{label}
-			</span>
 		</span>
 	</>
 );

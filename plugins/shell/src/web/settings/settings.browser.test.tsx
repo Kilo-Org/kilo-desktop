@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import { useState } from "react";
+
+import {
+	SettingsPageHeader,
+	useSettingsBreadcrumbs,
+} from "@kilo-desktop/ui/components/settings-page-header";
 
 import { SettingsSection } from "../../contracts";
 import { contributor, renderShell } from "../../testing";
@@ -38,19 +43,59 @@ async function openSettings(path = "/settings") {
 }
 
 describe("settings host", () => {
+	it("shows the path to the current page in breadcrumbs, including a drilled-in section", async () => {
+		await renderShell([
+			contributor(
+				"acme.drill",
+				{ "kilo.shell/settings-section": [{ id: "things", title: "Things" }] },
+				(sdk) => {
+					sdk.extensions.implement(SettingsSection, "things", {
+						component: function Things() {
+							const [open, setOpen] = useState(false);
+							useSettingsBreadcrumbs(open ? [{ label: "Thing one" }] : [], {
+								onSectionSelect: () => setOpen(false),
+							});
+							return (
+								<button type="button" onClick={() => setOpen(true)}>
+									Open thing
+								</button>
+							);
+						},
+					});
+				},
+			),
+		]);
+		await page.getByTestId("nav-settings").click();
+		await page.getByTestId("settings-section-things").click();
+		const crumbs = page.getByTestId("settings-breadcrumbs");
+		// A page without a SettingsPageHeader is named by its section.
+		await expect.poll(() => crumbs.element().textContent).toBe("Things");
+
+		await page.getByRole("button", { name: "Open thing" }).click();
+		await expect.poll(() => crumbs.element().textContent).toBe("ThingsThing one");
+
+		// The section's crumb goes back to its own page.
+		await page.getByTestId("settings-breadcrumb-section").click();
+		await expect.poll(() => crumbs.element().textContent).toBe("Things");
+		await expect.element(page.getByRole("button", { name: "Open thing" })).toBeVisible();
+	});
+
 	it("lists the shell's and contributed sections by category and opens one with its header", async () => {
 		await renderShell([settingsPlugin()]);
 		await page.getByTestId("nav-settings").click();
 
-		await expect.element(page.getByTestId("settings-group-general")).toBeVisible();
+		await expect.element(page.getByTestId("settings-section-appearance")).toBeVisible();
+		await expect.element(page.getByTestId("settings-group-general")).not.toBeInTheDocument();
 		await expect.element(page.getByTestId("settings-group-agent")).toBeVisible();
 		await page.getByTestId("settings-section-models").click();
 
 		await expect.element(page.getByText("Model list")).toBeVisible();
-		await expect.element(page.getByTestId("settings-section-heading")).toHaveTextContent("Models");
+		// The page's header renders into the modal's: its title is the last crumb.
 		await expect
-			.element(page.getByTestId("settings-section-description"))
-			.toHaveTextContent("Choose which models the agent may use.");
+			.element(page.getByTestId("settings-breadcrumb-current"))
+			.toContainElement(page.getByTestId("settings-section-heading").element());
+		await expect.element(page.getByTestId("settings-section-heading")).toHaveTextContent("Models");
+		await expect.element(page.getByTestId("settings-section-description")).not.toBeInTheDocument();
 	});
 
 	it("orders categories and the sections in them by priority", async () => {
@@ -80,7 +125,7 @@ describe("settings host", () => {
 			.getByTestId(/^settings-group-/)
 			.elements()
 			.map((element) => element.textContent);
-		expect(groups).toEqual(["General", "Lab", "AI"]);
+		expect(groups).toEqual(["Lab", "AI"]);
 		const sectionsIn = (id: string) =>
 			[
 				...page
@@ -111,7 +156,7 @@ describe("settings host", () => {
 		]);
 		await page.getByTestId("nav-settings").click();
 
-		const general = page.getByTestId("settings-group-general").element().parentElement!;
+		const general = document.querySelector("[data-settings-group='general']")!;
 		await expect.element(page.getByTestId("settings-section-stray")).toBeVisible();
 		expect(general.querySelector("[data-qa-id='settings-section-stray']")).not.toBeNull();
 		await expect.element(page.getByTestId("settings-group-empty")).not.toBeInTheDocument();
@@ -131,21 +176,33 @@ describe("settings host", () => {
 		await renderShell([settingsPlugin()]);
 		await page.getByTestId("nav-settings").click();
 		await page.getByTestId("settings-section-models").click();
-		await page.getByTestId("settings-back").click();
+		await page.getByTestId("settings-close").click();
+		await expect.element(page.getByTestId("settings-page")).not.toBeInTheDocument();
 
 		await page.getByTestId("nav-settings").click();
 
 		await expect.element(page.getByText("Model list")).toBeVisible();
 	});
 
-	it("leaves settings with Escape", async () => {
+	it("closes settings with Escape", async () => {
 		await renderShell([settingsPlugin()]);
 		await page.getByTestId("nav-settings").click();
 		await expect.element(page.getByTestId("settings-page")).toBeVisible();
 
 		await userEvent.keyboard("{Escape}");
 
+		await expect.element(page.getByTestId("settings-page")).not.toBeInTheDocument();
 		await expect.element(page.getByTestId("shell-home-empty")).toBeVisible();
+	});
+
+	it("focuses the search field on desktop when opening settings", async () => {
+		await page.viewport(1200, 800);
+		onTestFinished(() => page.viewport(414, 896));
+		await renderShell([settingsPlugin()]);
+
+		await page.getByTestId("nav-settings").click();
+
+		await expect.element(page.getByTestId("settings-search")).toHaveFocus();
 	});
 
 	it("explains a section no plugin provides", async () => {

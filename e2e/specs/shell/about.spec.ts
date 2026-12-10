@@ -34,7 +34,6 @@ test.describe("About settings", () => {
 
 	test("verifies about page layout", async ({ aboutPage }) => {
 		await aboutPage.verifyPageHeading();
-		await aboutPage.verifyPageDescription();
 		await aboutPage.verifyVersionSectionVisible();
 		await aboutPage.verifySupportSectionVisible();
 	});

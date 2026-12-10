@@ -1,6 +1,25 @@
-import { isRef, ref, type ObjectRef } from "@kilo-desktop/kernel";
+import { z } from "zod";
+
+import { defineDomainObject, isRef, ref, type EntityRef } from "@kilo-desktop/kernel";
 import { Chat } from "@kilo-desktop/plugin-core/contracts";
 import type { Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
+
+/** Keeps agent and subagent panes synchronized with their work sessions and chats. */
+export const ChatPanes = defineDomainObject({
+	id: "kilo.chat/chat-panes",
+	home: "main",
+	description: "Keeps agent and subagent panes synchronized with their work sessions and chats.",
+	state: z.object({}),
+});
+
+/** This window's shared Kilo server connection, live event stream, and chat query cache. */
+export const ChatWindow = defineDomainObject({
+	id: "kilo.chat/window",
+	home: "renderer",
+	description:
+		"This window's shared Kilo server connection, live event stream, and chat query cache.",
+	state: z.object({}),
+});
 
 /** The agent pane kind's contribution key. */
 export const AGENT_PANE_KIND = "kilo.chat/agent";
@@ -39,7 +58,7 @@ export const SUBAGENT_CHILD_SESSION_METADATA_KEY = "childSessionId";
 export const subagentPaneId = (childChatId: string): string => `subagent:${childChatId}`;
 
 /** The `object` of a pane showing a chat. */
-export const chatPaneObject = (chatId: string): ObjectRef => ref(Chat, chatId);
+export const chatPaneObject = (chatId: string): EntityRef => ref(Chat, chatId);
 
 /**
  * The chat a pane names: its `object` when that is a chat, else the chat

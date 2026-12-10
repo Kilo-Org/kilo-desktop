@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { KernelAppMenu, KernelCommand, type AppMenuNode } from "@kilo-desktop/kernel";
+import { KernelAppMenu, KernelCommand, KernelOs, type AppMenuNode } from "@kilo-desktop/kernel";
 import type { MainKernel } from "@kilo-desktop/kernel/main";
 
 import { contributor, renderShell } from "../../testing";
@@ -9,12 +9,12 @@ type MenuCall = { readonly windowId: string | undefined; readonly menus: readonl
 
 /** The host's `kernel/app-menu`, recording each window's latest menu. */
 function provideAppMenu(main: MainKernel, calls: MenuCall[]) {
-	main.kernelSdk.domainObjects.provide(KernelAppMenu, {
+	main.kernelSdk.domainObjects.provide(KernelAppMenu, () => ({
 		initialState: {},
 		methods: {
 			setMenu: ({ menus }, caller) => void calls.push({ windowId: caller.windowId, menus }),
 		},
-	});
+	}));
 }
 
 function latestMenu(calls: readonly MenuCall[], windowId: string) {
@@ -67,6 +67,41 @@ describe("app menu", () => {
 		renderer.sdkFor("acme.tabs").context.set("tabOpen", true);
 
 		await expect.poll(closeTab).toMatchObject({ enabled: true });
+	});
+
+	it("offers the documentation first in Help, and opens it in the browser", async () => {
+		const calls: MenuCall[] = [];
+		const openExternal = vi.fn(() => true);
+		const { renderer } = await renderShell([], {
+			desktop: true,
+			beforeRender: (main) => {
+				provideAppMenu(main, calls);
+				main.kernelSdk.domainObjects.provide(KernelOs, () => ({
+					initialState: {},
+					methods: {
+						openExternal,
+						showItemInFolder: () => {},
+						showLogs: () => ({ revealed: true }),
+						logFilePath: () => "/logs/main.log",
+					},
+				}));
+			},
+		});
+
+		await expect
+			.poll(() => itemsOf(latestMenu(calls, "main"), "Help")[0])
+			.toEqual({
+				type: "command",
+				command: "kilo.shell/open-documentation",
+				label: "Documentation",
+				enabled: true,
+			});
+		await renderer.commands.execute("kilo.shell/open-documentation");
+
+		expect(openExternal).toHaveBeenCalledWith(
+			{ url: "https://kilo.ai/docs/desktop/overview" },
+			expect.anything(),
+		);
 	});
 
 	it("gives a pop-out window its own menu", async () => {

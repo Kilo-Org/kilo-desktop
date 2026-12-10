@@ -11,11 +11,12 @@ import {
 	EmptyTitle,
 } from "@kilo-desktop/ui/components/empty";
 
-import { Panes, type WorkSession, type WorkSessionPanes } from "../../contracts";
+import { Panes, type Pane, type WorkSession, type WorkSessionPanes } from "../../contracts";
 import { PaneCanvas } from "../canvas/PaneCanvas";
 import { paneMoves } from "../canvas/pane-moves";
 import { closePane, launchPane, panesInOrder, saveLayout } from "../shared/pane-actions";
 import { implementationOf, usePaneKinds, type CanvasPaneKind } from "../shared/pane-kinds";
+import { usePaneTitles } from "../shared/pane-title";
 import { reportFailure } from "../shared/report-failure";
 import { sessionLayout } from "../shared/session-layout";
 import { useShortcutHints } from "../shared/shortcut-hints";
@@ -123,12 +124,14 @@ export function SessionCanvas({ workSession }: { readonly workSession: WorkSessi
 	const panes = useDomainObject(Panes);
 	const state = useWorkSessionPanes(workSession.id);
 	const kinds = usePaneKinds();
+	const titles = usePaneTitles(state.panes, kinds);
+	const titleOf = (pane: Pane) => titles.get(pane.id) ?? pane.title;
 	const directory = useWorkSessionDirectory(workSession);
 	const windows = useDomainObject(KernelWindows);
 	const desktop = useContextKey("kernel/desktop");
 	const poppedOut = usePoppedOutPanes(workSession.id);
 	const canPopOut = desktop && windows !== null;
-	const derived = sessionLayout(state, kinds.layoutKindOf);
+	const derived = sessionLayout(state, kinds.layoutKindOf, titleOf);
 	const [pending, setPending] = useState<{ basis: string; layout: PaneLayout } | null>(null);
 	const basis = basisOf(state);
 	const layout = pending?.basis === basis ? pending.layout : derived;
@@ -214,7 +217,9 @@ export function SessionCanvas({ workSession }: { readonly workSession: WorkSessi
 							onPopOutPane: (paneId: string) => {
 								const pane = paneOf(paneId);
 								if (pane && windows) {
-									void popOut(windows, workSession.id, pane).catch(failed("pop out the pane"));
+									void popOut(windows, workSession.id, pane, titleOf(pane)).catch(
+										failed("pop out the pane"),
+									);
 								}
 							},
 							onFocusPoppedOutPane: (paneId: string) => {

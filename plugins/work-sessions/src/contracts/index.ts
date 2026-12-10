@@ -1,23 +1,29 @@
 import type { PluginDefinitions } from "@kilo-desktop/kernel";
 
 import {
-	FileObjectType,
+	FileEntity,
 	FileWatcher,
 	Opener,
-	PaneObjectType,
+	PaneEntity,
 	Panes,
-	UrlObjectType,
+	SavedItems,
+	SessionCleanup,
+	SessionCleanupRule,
+	UrlEntity,
 	Vcs,
-	WorkSessionObjectType,
+	WorkSessionEntity,
 	WorkSessions,
-	WorkspaceObjectType,
+	WorkspaceEntity,
 	Workspaces,
 } from "./model";
 import {
+	CleanupSection,
 	LayoutPresets,
 	NewWorkSessionOption,
 	PaneKind,
 	PermissionAutoAnswer,
+	ResourceAction,
+	SavedSource,
 	WorkSessionAction,
 	WorkSessionDecoration,
 	WorkSessionFacet,
@@ -42,7 +48,7 @@ export * from "./ui";
  * page.
  *
  * The model (`./model`: zod schemas, the main-home domain objects, the `vcs`
- * and `opener` extension points, object types) carries no React, so main
+ * and `opener` extension points, entities) carries no React, so main
  * code — this plugin's and other plugins' — imports only from it. The UI
  * (`./ui`: renderer extension points and their props, each window's
  * `window` object, layout presets, commands) sits on top. Isolation is
@@ -68,14 +74,21 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 		NewWorkSessionOption,
 		WorkSessionStarter,
 		PermissionAutoAnswer,
+		SavedSource,
 		WorkspaceSource,
+		ResourceAction,
+		SessionCleanupRule,
+		CleanupSection,
 	],
-	domainObjects: [Workspaces, FileWatcher, WorkSessions, Panes, WorkSessionsWindow, LayoutPresets],
-	objectTypes: [
-		WorkspaceObjectType,
-		WorkSessionObjectType,
-		PaneObjectType,
-		FileObjectType,
-		UrlObjectType,
+	domainObjects: [
+		Workspaces,
+		FileWatcher,
+		WorkSessions,
+		Panes,
+		WorkSessionsWindow,
+		LayoutPresets,
+		SavedItems,
+		SessionCleanup,
 	],
+	entities: [WorkspaceEntity, WorkSessionEntity, PaneEntity, FileEntity, UrlEntity],
 };

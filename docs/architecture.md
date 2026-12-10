@@ -7,7 +7,7 @@ Electron shell is hardened. Every feature is a plugin on a product-agnostic kern
 - [plugin-architecture.md](plugin-architecture.md) is the kernel and plugin design, and how
   to design a feature in its building blocks.
 - [plugins/schema.md](plugins/schema.md) is the generated catalog of every plugin, extension
-  point, domain object, object type and context key.
+  point, domain object, entity and context key.
 - [plugins/](plugins/README.md) is the guide to writing a plugin, with an
   [example plugin](../examples/hello-plugin) and [llms.txt](../llms.txt) for coding
   agents.
@@ -90,7 +90,7 @@ the sender and validates payloads against the target's declared contract.
 
 Production navigation uses `kilo-desktop://app/#/`; development uses
 `kilo-desktop-dev://app/#/`. OS deep links use the same scheme with a dedicated host (for
-example, `kilo-desktop://model-catalog/{modelId}` opens the Local Model Catalog). The
+example, `kilo-desktop://models/install?model={modelId}` opens the Local Model Catalog). The
 custom protocol serves the independently built web `dist` — staged into
 `.vite/renderer/main_window` during packaging — or proxies the web Vite server in
 development, with a strict Content Security Policy.

@@ -157,6 +157,7 @@ const termsKv = (storage: Storage) =>
 async function boot(
 	options: {
 		server?: ServerStatus;
+		serverFirst?: boolean;
 		account?: FakeKiloAccount;
 		storage?: Storage;
 		now?: () => number;
@@ -182,24 +183,28 @@ async function boot(
 				manifest,
 				definitions: CORE_DEFINITIONS,
 				entry: definePlugin({
-					activate(sdk) {
+					register(sdk) {
+						const provideServer = () => {
+							server = sdk.domainObjects.provide(KiloServer, () => ({
+								initialState: options.server ?? { status: "ready", version: "7.8.27" },
+								methods: {
+									connect: options.connect ?? (async () => CONNECTION),
+									restart: () => {},
+									disposeInstance: () => {},
+									userConfigFile: () => ({ path: "/home/.config/kilo/kilo.jsonc", exists: false }),
+								},
+							}));
+						};
+						if (options.serverFirst) provideServer();
 						activateAccount(sdk, {
 							createClient: () => account,
 							termsStorage: termsKv(storage),
 							...(options.now ? { now: options.now } : {}),
 							...(options.predecessorTerms ? { predecessorTerms: options.predecessorTerms } : {}),
 						});
-						// Another area provides the server, after the account.
-						server = sdk.domainObjects.provide(KiloServer, {
-							initialState: options.server ?? { status: "ready", version: "7.8.27" },
-							methods: {
-								connect: options.connect ?? (async () => CONNECTION),
-								restart: () => {},
-								disposeInstance: () => {},
-								userConfigFile: () => ({ path: "/home/.config/kilo/kilo.jsonc", exists: false }),
-							},
-						});
-						chats = sdk.domainObjects.provide(Chats, {
+						// Another area provides the server, usually after the account.
+						if (!options.serverFirst) provideServer();
+						chats = sdk.domainObjects.provide(Chats, () => ({
 							initialState: { ready: true, chats: {}, declinedSignInTools: [] },
 							methods: {
 								create: unused,
@@ -217,7 +222,7 @@ async function boot(
 								prompt: unused,
 								abort: unused,
 							},
-						});
+						}));
 					},
 				}),
 			},
@@ -226,7 +231,7 @@ async function boot(
 					contributes: { extensions: { "kernel/telemetry-sink": [{ id: "recorder" }] } },
 				},
 				entry: {
-					activate: (sdk) =>
+					register: (sdk) =>
 						void sdk.extensions.implement(KernelTelemetrySink, "recorder", {
 							deliver: (envelope) => void tracked.push(envelope),
 						}),
@@ -234,7 +239,7 @@ async function boot(
 			}),
 		],
 	});
-	kernel.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	kernel.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: {
 			choice: true,
 			allowed: true,
@@ -242,7 +247,7 @@ async function boot(
 			environment: "stable",
 		},
 		methods: { setChoice: () => {} },
-	});
+	}));
 	await kernel.start();
 	return {
 		kernel,
@@ -1147,6 +1152,14 @@ describe("the terms of service", () => {
 		const second = await boot({ storage, predecessorTerms: [() => JSON.stringify(earlier)] });
 
 		expect(termsOf(second.kernel).getState().accepted).toBe(true);
+	});
+	it("handles KiloServer already in error state when activateAccount runs", async () => {
+		const { kernel } = await boot({
+			serverFirst: true,
+			server: { status: "error", message: "failed to boot" },
+		});
+
+		expect(accountOf(kernel).getState().connection).toBe("unavailable");
 	});
 });
 

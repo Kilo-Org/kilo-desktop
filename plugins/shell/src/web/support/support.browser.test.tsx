@@ -53,10 +53,10 @@ async function bootSupport(options: BootOptions = {}) {
 	let notices: () => Record<string, Notice> = () => ({});
 
 	const coreMain: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			const server: DomainObjectProvider<typeof KiloServer> = sdk.domainObjects.provide(
 				KiloServer,
-				{
+				() => ({
 					initialState: options.status ?? { status: "ready", version: "7.8.17" },
 					methods: {
 						connect: () => {
@@ -66,17 +66,17 @@ async function bootSupport(options: BootOptions = {}) {
 						disposeInstance: () => {},
 						userConfigFile: options.userConfigFile ?? (() => ({ path: CONFIG_PATH, exists: true })),
 					},
-				},
+				}),
 			);
 			setStatus = (status) => server.setState(status);
 		},
 	});
 	const shellMain: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			if (options.withoutNotifications) return;
 			const notifications: DomainObjectProvider<typeof Notifications> = sdk.domainObjects.provide(
 				Notifications,
-				{
+				() => ({
 					initialState: { notices: {} },
 					methods: {
 						toast: (content) => void toasts.push(content),
@@ -101,7 +101,7 @@ async function bootSupport(options: BootOptions = {}) {
 							notifications.setState({ notices: rest });
 						},
 					},
-				},
+				}),
 			);
 			notices = () => notifications.state.notices;
 		},
@@ -114,13 +114,13 @@ async function bootSupport(options: BootOptions = {}) {
 				manifest: shellManifest,
 				definitions: SHELL_DEFINITIONS,
 				main: shellMain,
-				web: definePlugin({ activate: activateSupport }),
+				web: definePlugin({ register: activateSupport }),
 			},
 		],
 		{ host: { desktop: true } },
 	);
 	const showItemInFolder = vi.fn(options.showItemInFolder ?? (() => {}));
-	host.main.kernelSdk.domainObjects.provide(KernelOs, {
+	host.main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 		initialState: {},
 		methods: {
 			openExternal: () => true,
@@ -128,7 +128,7 @@ async function bootSupport(options: BootOptions = {}) {
 			showLogs: () => ({ revealed: true }),
 			logFilePath: () => "/logs/main.log",
 		},
-	});
+	}));
 	return {
 		host,
 		restart,

@@ -22,6 +22,7 @@ export const sessionListData = {
 		itemRenameTestId: "session-list-item-rename",
 		itemTitleTestId: "session-list-item-title",
 		pinnedToggleTestId: "session-list-pinned-toggle",
+		shelfToggleTestIdPattern: /^session-list-(attention|pinned|active|archived)-toggle$/,
 		archivedToggleTestId: "session-list-archived-toggle",
 		menuPinTestId: "session-menu-pin",
 		menuRenameTestId: "session-menu-rename",
@@ -42,10 +43,23 @@ export const sessionListData = {
 		deleteWorktreeDialogTestId: "session-delete-worktree-dialog",
 		deleteWorktreeConfirmTestId: "session-delete-worktree-confirm",
 		bulkRestoreTestId: "session-bulk-restore",
+		bulkDeleteTestId: "session-bulk-delete",
+		bulkDeleteDialogTestId: "session-bulk-delete-dialog",
+		bulkDeleteCancelTestId: "session-bulk-delete-cancel",
+		menuRestoreTestId: "session-menu-restore",
+		newSessionPageTestId: "workbench-launcher",
+		selectionHintTestId: "session-list-selection-hint",
+		emptyAreaTestId: "session-list-empty-area",
+		itemInfoTestId: "session-list-item-info",
 		bulkArchiveTestId: "session-bulk-archive",
 		breadcrumbTestId: "session-breadcrumb",
 		searchTestId: "session-list-search",
 		viewMenuTestId: "session-list-view-menu",
+		viewStorageKey: "kilo-ui.session-list-view:v1",
+		boardToggleTestId: "session-list-board",
+		boardTestId: "workspace-board",
+		viewPopOutTestId: "sessions-view-pop-out",
+		viewWindowTestId: "sessions-view-window",
 		workspaceFilterTestId: "session-list-workspace-filter",
 		workspaceAllCommandTestId: "workspace-all-command",
 		workspaceUnscopedCommandTestId: "workspace-unscoped-command",
@@ -57,6 +71,22 @@ export const sessionListData = {
 	},
 	/** The filter's own accessible name, which has no test id of its own. */
 	workspaceFilterLabel: "Filter by workspace",
+	/** The filter trigger's label while it is focused on no workspace. */
+	allWorkspacesLabel: "All workspaces",
+	/** The workspace picker's own search field. */
+	workspacePickerSearchPlaceholder: "Search workspaces",
+	/** What the search dialog says when a query matches nothing, in any scope. */
+	searchNoResultsMessage: "No results.",
+	/** The row glyph's accessible name while its chat is working. */
+	workingStatusLabel: "Working",
+	/** The row glyph's accessible name while its chat waits on an approval. */
+	approvalStatusLabel: "Requires approval",
+	/** The shelf headers the lifecycle grouping shows. */
+	pinnedShelfLabel: "Pinned",
+	attentionShelfLabel: "Needs attention",
+	/** The view menu's Show submenu and its Workspace field. */
+	viewShowMenuLabel: "Show",
+	viewShowWorkspaceLabel: "Workspace",
 	/** Scripts, combining marks, an emoji and a tail the row has to truncate. */
 	awkwardTitle: "Ünïcode — 作業セッション 🚀 with a long trailing title the row has to truncate",
 } as const;

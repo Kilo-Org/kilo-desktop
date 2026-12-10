@@ -54,7 +54,7 @@ export const HELLO_DEFINITIONS: PluginDefinitions = { domainObjects: [Greetings]
 - **Collections** are plural (`kilo.core/chats`) and always declare
   `lookup(state, key)`, so any plugin can read one item with
   `handle.lookup(key)`. A collection other plugins point at also names its
-  `objectType` (see below); a singleton is singular and has neither.
+  `entity` (see below); a singleton is singular and has neither.
 - Optional: `permission` makes non-owners need a host
   permission (used by the kernel's own objects), and `homeCallersOnly`
   refuses every call from another process (secrets that must never reach a
@@ -62,27 +62,46 @@ export const HELLO_DEFINITIONS: PluginDefinitions = { domainObjects: [Greetings]
 
 ## Providing it
 
-In the home process, at activation:
+In the home process, at activation, pass a factory
+`(ctx) => ({ initialState, methods, start? })`:
 
 ```ts
-const greetings = sdk.domainObjects.provide(Greetings, {
+sdk.domainObjects.provide(Greetings, (ctx) => ({
 	initialState: { count: 0, last: null },
 	methods: {
-		greet: ({ name }, caller) => {
-			greetings.setState({ count: greetings.state.count + 1, last: name });
-			greetings.emit("greeted", { name });
+		greet: ({ name }) => {
+			ctx.setState({ count: ctx.state.count + 1, last: name });
+			ctx.emit("greeted", { name });
 			return `Hello, ${name}!`;
 		},
-		reset: () => greetings.setState({ count: 0, last: null }),
+		reset: () => ctx.setState({ count: 0, last: null }),
 	},
-});
+	start() {
+		// Subscriptions on `ctx` are attributed to `Greetings` and disposed when it is withdrawn.
+		ctx.domainObjects.track(OtherDomain, {
+			added: (handle) => handle.on("changed", () => ctx.setState({ count: 0, last: null })),
+			removed: () => {},
+		});
+	},
+}));
 ```
 
-The provider handle has `state`, `setState(next)`, `update(fn)` and
-`emit(event, payload)`. The object is withdrawn when your plugin
-deactivates. Persist what must survive a restart in your own storage
-(`mainHost(sdk).storage.kv`), as the [example](../../examples/hello-plugin)
-does.
+`ctx` carries `state`, `setState(next)`, `update(fn)`, `emit(event, payload)`,
+`domainObjects` (`get`/`track`/`resolve` attributed to this domain object),
+`extensions`, `context`, `host`, `ports`, `logger`, and `onDispose`. `start()`
+runs immediately after `initialState` is registered (if `start()` throws, the
+object is withdrawn and its `ctx` disposers are rolled back). The object is
+withdrawn when your plugin deactivates. Persist what must survive a restart in
+your own storage (`mainHost(ctx).storage.kv`), as the
+[example](../../examples/hello-plugin) does.
+
+For imperative contributions (`kernel/command`, `kilo.core/tool`,
+`kernel/daemon`, etc.) that subscribe to domain objects, use
+`sdk.extensions.implementWith(Point, id, (ctx) => impl)` so subscriptions are
+attributed to the contribution and disposed when it is unbound. React
+contributions rendered through `RenderContribution` receive a
+contribution-scoped SDK automatically via `useDomainObject` /
+`useDomainObjectState`.
 
 ### Callers and permissions
 
@@ -117,23 +136,31 @@ code and message reach the caller in any process.
 
 ## Using it
 
-From any plugin, any process:
+From another domain object's factory (`ctx`) — or an imperative contribution
+(`sdk.extensions.implementWith`):
 
 ```ts
-const greetings = sdk.domainObjects.get(Greetings); // null when nobody provides it
+const greetings = ctx.domainObjects.get(Greetings); // null when nobody provides it
 if (greetings) {
 	await greetings.methods.greet({ name: "Ada" });
 	greetings.getState().count;
-	greetings.subscribe((state) => render(state));
+	greetings.subscribe((state) => sync(state));
 	greetings.on("greeted", ({ name }) => console.log(name));
 }
 ```
 
-Subscriptions made through `sdk` are removed when your plugin deactivates.
-To bind to a provider that may appear late or go away, use
-`sdk.domainObjects.track(Greetings, { added(handle) {…}, removed() {…} })`;
-`added` runs at once if the provider already exists. Subscribe inside
-`added`: a provider that is withdrawn and provided again starts with no
+Do not subscribe (`subscribe`, `on`, or `track`) on the plugin's root `sdk` in
+`activate()`: plugins are assembly-time delivery units, and live subscriptions
+belong to a domain object (`ctx`), a mounted React view (`RenderContribution` +
+`useDomainObject` / `useDomainObjectState`), or an imperative contribution
+(`implementWith`).
+
+Subscriptions made through `ctx` are removed automatically when that domain
+object is withdrawn (or when its plugin deactivates). To bind to a provider
+that may appear late or go away, use
+`ctx.domainObjects.track(Greetings, { added(handle) {…}, removed() {…} })`
+inside `start()`; `added` runs at once if the provider already exists. Subscribe
+inside `added`: a provider that is withdrawn and provided again starts with no
 listeners.
 
 Listeners run in the order they subscribed, and each one is isolated: one
@@ -174,27 +201,27 @@ export function GreetingCount() {
 - Don't use React context to share data with other plugins; share it
   through a domain object.
 
-## Object types and references
+## Entities and references
 
 To point at one object across plugins — a drag, an opener, a mention — pass
-a typed reference (`ObjectRef`, `{ type, id }`) instead of an internal id.
-Its `type` is an **object type**: a singular name declared by the plugin that
-owns the concept, and resolved by that plugin's collection:
+an entity reference (`EntityRef`, `{ type, id }`) instead of an internal id.
+Its `type` names an **entity**: a domain concept with a singular name,
+declared by the plugin that owns it and resolved by that plugin's collection:
 
 ```jsonc
-"objectTypes": [{ "id": "chat", "description": "A Kilo chat." }],
-"domainObjects": [{ "id": "chats", "home": "main", "objectType": "kilo.core/chat" }]
+"entities": [{ "id": "chat", "description": "A Kilo chat." }],
+"domainObjects": [{ "id": "chats", "home": "main", "entity": "kilo.core/chat" }]
 ```
 
 ```ts
-import { defineObjectType, ref, isRef } from "@kilo-desktop/kernel";
+import { defineEntity, ref, isRef } from "@kilo-desktop/kernel";
 
-export const Chat = defineObjectType({ id: "kilo.core/chat" });
+export const Chat = defineEntity({ id: "kilo.core/chat" });
 export const Chats = defineDomainObject({
 	id: "kilo.core/chats",
 	// …
 	lookup: (state, id) => state.chats[id],
-	objectType: Chat,
+	entity: Chat,
 });
 
 const chatRef = ref(Chat, chatId); // { type: "kilo.core/chat", id }
@@ -202,11 +229,11 @@ if (isRef(Chat, value)) open(value.id);
 sdk.domainObjects.resolve(chatRef); // the item, through kilo.core/chats; null when gone
 ```
 
-A type with no collection (a file path, a URL) is declared the same way and
+An entity with no collection (a file path, a URL) is declared the same way and
 simply has no lookup. Discovery checks that each collection's manifest and
-contract agree on its object type, that the type is its own plugin's, that
+contract agree on its entity, that the type is its own plugin's, that
 only one collection resolves a type and that it declares a `lookup`. An
-extension point, a domain object, a context key and an object type of one
+extension point, a domain object, a context key and an entity of one
 plugin never share an id.
 
 Drag and drop uses references directly: `dragSourceProps([chatRef])` on the
@@ -218,8 +245,8 @@ target (both from `@kilo-desktop/kernel/web`).
 The kernel provides `kernel/app` (phase, version, quit), `kernel/plugins`
 (states, issues, and turning plugins on or off from the next launch —
 `plugins` permission),
-`kernel/services` (status, `ensureStarted`, `restart`), `kernel/windows`
-(object type `kernel/window`), `kernel/system` (suspend / resume, online),
+`kernel/daemons` (status, `ensureStarted`, `restart`), `kernel/windows`
+(entity `kernel/window`), `kernel/system` (suspend / resume, online),
 `kernel/keybindings`, `kernel/domain-objects` and `kernel/extensions`
 (introspection for developer tooling), the product vocabulary below, and the
 permissioned host primitives listed in the
@@ -231,11 +258,11 @@ permissioned host primitives listed in the
 The kernel names these so no plugin has to depend on the vendors behind
 them. Vendors plug in from above:
 
-| Domain object      | Filled by                                                                                       | Use it to                                                                                                                                                  |
-| ------------------ | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kernel/identity`  | `kernel/identity-provider` (exclusive: the primary account), `kernel/linked-account` (additive) | Read who the user is: `{ primary, linked }`, each an account (`id`, `email`, `name`, `organization`, `attributes`) with the contribution it came from.     |
-| `kernel/flags`     | `kernel/flag` (declarations, from manifests), `kernel/flag-source` (exclusive: the evaluator)   | Read a flag (`lookup(id)`), or gate on the `kernel/flag:<id>` context key. Without a source every flag has its declared default; host overrides win.       |
-| `kernel/telemetry` | `kernel/telemetry-event` (declarations, from manifests), `kernel/telemetry-sink` (additive)     | `track({ event, data })` with the id of an event your manifest declares. Nothing is sent without consent (`kernel/data-collection`); sinks never fail you. |
+| Domain object      | Filled by                                                                                       | Use it to                                                                                                                                                                                                                                                                       |
+| ------------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kernel/identity`  | `kernel/identity-provider` (exclusive: the primary account), `kernel/linked-account` (additive) | Read who the user is: `{ primary, linked }`, each an account (`id`, `email`, `name`, `organization`, `attributes`) with the contribution it came from.                                                                                                                          |
+| `kernel/flags`     | `kernel/flag` (declarations, from manifests), `kernel/flag-source` (exclusive: the evaluator)   | Read a flag (`lookup(id)`), or gate on the `kernel/flag:<id>` context key. Without a source every flag has its declared default; host overrides win. The active source is identified after initial plugin activation; clean up its client in the owning plugin's `stop()` hook. |
+| `kernel/telemetry` | `kernel/telemetry-event` (declarations, from manifests), `kernel/telemetry-sink` (additive)     | `track({ event, data })` with the id of an event your manifest declares. Nothing is sent without consent (`kernel/data-collection`); sinks never fail you. Flush buffered events in the owning plugin's `stop()` hook.                                                          |
 
 ```jsonc
 "contributes": {

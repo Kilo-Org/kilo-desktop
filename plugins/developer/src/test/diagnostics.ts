@@ -5,7 +5,7 @@ import { z } from "zod";
 import {
 	defineDomainObject,
 	defineExtensionPoint,
-	defineObjectType,
+	defineEntity,
 	KernelFlagSource,
 	KernelIdentityProvider,
 	KernelLinkedAccount,
@@ -57,7 +57,7 @@ export function flagSource(initial: Record<string, FlagValue> = {}) {
 			contributes: { extensions: { "kernel/flag-source": [{ id: "source" }] } },
 		}),
 		main: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(KernelFlagSource, "source", source);
 			},
 		},
@@ -87,7 +87,7 @@ export function accounts(primary: AccountInput | null, linked?: AccountInput) {
 			},
 		}),
 		main: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(KernelIdentityProvider, "primary", source(primary));
 				if (linked) {
 					sdk.extensions.implement(KernelLinkedAccount, "linked", source(linked));
@@ -111,7 +111,7 @@ export const ServerStatus = defineDomainObject({
 	methods: {},
 });
 
-export const Job = defineObjectType({ id: "acme.server/job", description: "One agent job." });
+export const Job = defineEntity({ id: "acme.server/job", description: "One agent job." });
 
 export const Jobs = defineDomainObject({
 	id: "acme.server/jobs",
@@ -119,21 +119,20 @@ export const Jobs = defineDomainObject({
 	description: "The agent's jobs.",
 	state: z.object({ jobs: z.record(z.string(), z.object({ title: z.string() })) }),
 	lookup: (state, id) => state.jobs[id],
-	objectType: Job,
+	entity: Job,
 });
 
-/** A plugin that offers a point, domain objects and an object type, contributes to several, runs a service and uses permissions. */
+/** A plugin that offers a point, domain objects and an entity, contributes to several, runs a daemon and uses permissions. */
 export function agentServer(): GuestPlugin {
 	return {
 		...contributor(
 			"acme.server",
 			{
-				"kernel/service": [
-					{ id: "daemon", title: "Agent server", kind: "daemon", startOn: "activation" },
+				"kernel/daemon": [
+					{ id: "daemon", title: "Agent server", startOn: "activation" },
 					{
 						id: "index",
 						title: "Index files",
-						kind: "task",
 						startOn: "first-use",
 						restart: { policy: "never" },
 					},
@@ -152,9 +151,9 @@ export function agentServer(): GuestPlugin {
 				extensionPoints: [{ id: "tool-panel", kind: "additive" }],
 				domainObjects: [
 					{ id: "status", home: "renderer" },
-					{ id: "jobs", home: "main", objectType: "acme.server/job" },
+					{ id: "jobs", home: "main", entity: "acme.server/job" },
 				],
-				objectTypes: [{ id: "job", description: "One agent job." }],
+				entities: [{ id: "job", description: "One agent job." }],
 				permissions: { host: ["os"] },
 				contextKeys: [{ id: "busy", description: "True while the agent works." }],
 				requires: {
@@ -166,7 +165,7 @@ export function agentServer(): GuestPlugin {
 		definitions: {
 			extensionPoints: [ToolPanel],
 			domainObjects: [ServerStatus, Jobs],
-			objectTypes: [Job],
+			entities: [Job],
 		},
 	};
 }

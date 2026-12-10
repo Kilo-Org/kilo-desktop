@@ -30,6 +30,7 @@ import {
 	type SqliteLoader,
 } from "../origin-database";
 import { readOriginWorkspaces } from "./import-origin";
+import { revealInFileManager } from "./reveal";
 
 export interface WorkspacesOptions {
 	readonly createId?: () => string;
@@ -84,7 +85,7 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 	};
 	const workspaces: DomainObjectProvider<typeof Workspaces> = sdk.domainObjects.provide(
 		Workspaces,
-		{
+		() => ({
 			initialState: snapshot(),
 			methods: {
 				create: (input) => create(createWorkspaceInputSchema.parse(input)),
@@ -104,8 +105,10 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 				rememberNewFolderLocation: ({ path: parentPath }) => {
 					newFolderLocation.remember(parentPath);
 				},
+				revealInFileManager: ({ path: target }) =>
+					revealInFileManager(sdk, store.snapshot().workspaces, target),
 			},
-		},
+		}),
 	);
 
 	function publish(): void {
@@ -253,9 +256,10 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 		return { deleted: true };
 	}
 
+	let disposed = false;
 	async function checkFolders(): Promise<void> {
 		const next = await unavailableFolderIds(store.snapshot().workspaces);
-		if (JSON.stringify(next) === JSON.stringify(unavailable)) return;
+		if (disposed || JSON.stringify(next) === JSON.stringify(unavailable)) return;
 		unavailable = next;
 		publish();
 	}
@@ -267,7 +271,10 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 		options.folderCheckIntervalMs ?? 30_000,
 	);
 	folderTimer.unref?.();
-	sdk.onDispose(() => clearInterval(folderTimer));
+	sdk.onDispose(() => {
+		disposed = true;
+		clearInterval(folderTimer);
+	});
 
 	const mode = originImportMode(store.snapshot());
 	if (options.originDatabase && mode !== "done") {

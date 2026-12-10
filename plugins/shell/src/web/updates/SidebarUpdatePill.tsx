@@ -1,18 +1,16 @@
-import { useRef, type ReactNode, type RefObject } from "react";
-// The tooltip must close synchronously before the blocking confirm() dialog opens.
-// react-doctor-disable-next-line react-doctor/no-flush-sync
-import { flushSync } from "react-dom";
-import { CircleArrowUpIcon, RotateCwIcon } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
+import { ChevronUpIcon, CircleArrowUpIcon, RotateCwIcon } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@kilo-desktop/ui/components/popover";
 import { toast } from "@kilo-desktop/ui/components/sonner";
-import type { TooltipRoot } from "@base-ui/react/tooltip";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
+import { cn } from "@kilo-desktop/ui/lib/utils";
 import type { UpdaterState } from "@kilo-desktop/kernel";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 
 import { Navigation } from "../../contracts";
+import { formatReleaseVersion } from "./formatReleaseNotes";
 import { useOpenDownload } from "./useOpenDownload";
 import { useUpdates, type Updates } from "./useUpdates";
-
 import { hasVisibleReleaseNotes, ReleaseNotesList } from "./ReleaseNotesList";
 import {
 	getInstallConfirmationMessage,
@@ -29,8 +27,9 @@ function waitForPaint(): Promise<void> {
 }
 
 /**
- * The sidebar's update notice: restart into a downloaded update or, where the
- * app can't install updates itself (Linux), say one is available and open About.
+ * The sidebar's update card: a fixed single-line bar above the account row.
+ * Clicking its label opens a floating release-notes popover above the bar so
+ * the session list behind it never shifts.
  */
 export function SidebarUpdatePill() {
 	const updates = useUpdates();
@@ -44,12 +43,12 @@ export function SidebarUpdatePill() {
 }
 
 function RestartToUpdatePill({ updates, state }: { updates: Updates; state: UpdaterState }) {
-	const tooltipActionsRef = useRef<TooltipRoot.Actions | null>(null);
+	const [installing, setInstalling] = useState(false);
 	const label = updateReadyLabel(state);
 	const install = async () => {
-		flushSync(() => tooltipActionsRef.current?.close());
-		await waitForPaint();
+		if (installing) return;
 		if (!globalThis.confirm(getInstallConfirmationMessage(state, navigator.platform))) return;
+		setInstalling(true);
 		try {
 			const result = await updates.install();
 			if (!result.accepted || result.state.message) {
@@ -62,15 +61,24 @@ function RestartToUpdatePill({ updates, state }: { updates: Updates; state: Upda
 				description: error instanceof Error ? error.message : "An unexpected error occurred.",
 			});
 		}
+		setInstalling(false);
 	};
 
 	return (
-		<UpdateNoticePill
-			tooltipActionsRef={tooltipActionsRef}
+		<UpdateNoticeBar
 			state={state}
 			label={label}
-			action="Restart to update"
-			icon={<RotateCwIcon className="size-3.5" />}
+			heading="Update ready"
+			accessibleAction="Restart to update"
+			buttonLabel={installing ? "Restarting…" : "Restart"}
+			statusDotClass="bg-success"
+			disabled={installing}
+			icon={
+				<RotateCwIcon
+					className={cn("size-3", installing && "animate-spin [animation-duration:700ms]")}
+					aria-hidden="true"
+				/>
+			}
 			qaId="update-ready-pill"
 			targetVersion={state.downloadedVersion ?? state.availableVersion}
 			onClick={() => void install()}
@@ -83,20 +91,20 @@ function RestartToUpdatePill({ updates, state }: { updates: Updates; state: Upda
  * sidebar; where there is no settings page to open, opens the download itself.
  */
 function UpdateAvailablePill({ state, downloadUrl }: { state: UpdaterState; downloadUrl: string }) {
-	const tooltipActionsRef = useRef<TooltipRoot.Actions | null>(null);
 	const navigation = useDomainObject(Navigation);
 	const openDownload = useOpenDownload();
 	return (
-		<UpdateNoticePill
-			tooltipActionsRef={tooltipActionsRef}
+		<UpdateNoticeBar
 			state={state}
 			label={updateAvailableLabel(state)}
-			action="Update available"
-			icon={<CircleArrowUpIcon className="size-3.5" />}
+			heading="Update available"
+			accessibleAction="Update available"
+			buttonLabel="Update"
+			statusDotClass="bg-info"
+			icon={<CircleArrowUpIcon className="size-3" aria-hidden="true" />}
 			qaId="update-available-pill"
 			targetVersion={state.availableVersion}
 			onClick={() => {
-				tooltipActionsRef.current?.close();
 				if (!navigation) {
 					void openDownload(downloadUrl);
 					return;
@@ -109,46 +117,117 @@ function UpdateAvailablePill({ state, downloadUrl }: { state: UpdaterState; down
 	);
 }
 
-function UpdateNoticePill(props: {
-	tooltipActionsRef: RefObject<TooltipRoot.Actions | null>;
+function UpdateNoticeBar(props: {
 	state: UpdaterState;
 	label: string;
-	action: string;
+	heading: string;
+	accessibleAction: string;
+	buttonLabel: string;
+	statusDotClass: string;
+	disabled?: boolean;
 	icon: ReactNode;
 	qaId: string;
 	targetVersion: string | null;
 	onClick: () => void;
 }) {
+	const cardRef = useRef<HTMLDivElement>(null);
+	const popoverActionsRef = useRef<PopoverPrimitive.Root.Actions | null>(null);
+	const pendingActionRef = useRef(false);
 	const { state, label } = props;
-	return (
-		<Tooltip actionsRef={props.tooltipActionsRef}>
-			<TooltipTrigger
-				render={
-					<button
-						type="button"
-						aria-label={`${props.action}: ${label}`}
-						data-qa-id={props.qaId}
-						className="bg-primary-soft text-primary-soft-foreground focus-visible:ring-ring/50 flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 text-xs font-medium transition-colors hover:bg-[color-mix(in_oklch,var(--primary-soft),var(--foreground)_5%)] focus-visible:ring-2 focus-visible:outline-none"
-						onClick={props.onClick}
-					>
-						{props.icon}
-						<span>{props.action}</span>
-					</button>
-				}
+	const hasNotes = state.releaseNotes.some(hasVisibleReleaseNotes);
+	const versionInfo = formatReleaseVersion(props.targetVersion);
+
+	const handleActionClick = () => {
+		if (pendingActionRef.current) return;
+		if (!document.querySelector("[data-qa-id='update-notes-popover']")) {
+			props.onClick();
+			return;
+		}
+		// Unmount any open or closing popover before a blocking native confirm() opens.
+		pendingActionRef.current = true;
+		popoverActionsRef.current?.close();
+		popoverActionsRef.current?.unmount();
+		void waitForPaint().then(() => {
+			pendingActionRef.current = false;
+			props.onClick();
+		});
+	};
+
+	const headingContent = (
+		<>
+			<span
+				aria-hidden="true"
+				className={cn("size-1.5 shrink-0 rounded-full", props.statusDotClass)}
 			/>
-			<TooltipContent
-				align="start"
-				side="top"
-				arrowClassName="hidden"
-				className="border-border bg-popover text-popover-foreground pointer-events-auto flex max-h-[min(28rem,calc(100dvh-5rem))] w-96 max-w-[calc(100vw-2rem)] flex-col border p-4 text-left shadow-lg"
+			<span className="font-heading text-foreground truncate text-xs font-semibold tracking-tight">
+				{props.heading}
+			</span>
+		</>
+	);
+
+	return (
+		<div
+			ref={cardRef}
+			data-qa-id="update-notice-card"
+			className="bg-foreground/[0.045] dark:bg-foreground/[0.055] text-foreground has-[[data-qa-id=update-notes-toggle]:hover]:bg-foreground/[0.075] dark:has-[[data-qa-id=update-notes-toggle]:hover]:bg-foreground/[0.085] flex origin-bottom items-center gap-1.5 rounded-xl p-1.5 transition-[background-color,opacity,transform] duration-[220ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-opacity motion-reduce:duration-150 starting:translate-y-1 starting:scale-[0.97] starting:opacity-0 motion-reduce:starting:translate-y-0 motion-reduce:starting:scale-100"
+		>
+			{hasNotes ? (
+				<Popover actionsRef={popoverActionsRef}>
+					<PopoverTrigger
+						render={
+							<button
+								type="button"
+								data-qa-id="update-notes-toggle"
+								aria-label={`Toggle release notes for ${props.heading}`}
+								className="group focus-visible:ring-ring/50 flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-lg px-1.5 text-left transition-transform duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 focus-visible:outline-none active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
+							>
+								{headingContent}
+								<ChevronUpIcon
+									aria-hidden="true"
+									className="text-muted-foreground size-3.5 shrink-0 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-data-[popup-open]:rotate-180 motion-reduce:transition-none"
+								/>
+							</button>
+						}
+					/>
+					<PopoverContent
+						side="top"
+						align="start"
+						sideOffset={8}
+						anchor={cardRef}
+						initialFocus={false}
+						data-qa-id="update-notes-popover"
+						// Solid popover fill: over Electron's transparent vibrancy sidebar,
+						// backdrop-filter leaves session text unblurred behind translucent popups.
+						className="bg-popover! flex max-h-[min(26rem,calc(100dvh-6rem))] w-[max(var(--anchor-width),22rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-3.5 backdrop-blur-none!"
+					>
+						{versionInfo ? (
+							<div className="text-muted-foreground mb-2.5 flex items-center justify-between gap-2 text-xs">
+								<span className="font-medium">What&apos;s new</span>
+								<code title={versionInfo.full} className="font-mono tabular-nums">
+									{versionInfo.label}
+								</code>
+							</div>
+						) : null}
+						<div className="scroll-fade-y min-h-0 flex-1 overflow-y-auto pr-0.5">
+							<ReleaseNotesList notes={state.releaseNotes} mergeReleases />
+						</div>
+					</PopoverContent>
+				</Popover>
+			) : (
+				<div className="flex h-7 min-w-0 flex-1 items-center gap-1.5 px-1.5">{headingContent}</div>
+			)}
+
+			<button
+				type="button"
+				disabled={props.disabled}
+				aria-label={`${props.accessibleAction}: ${label}`}
+				data-qa-id={props.qaId}
+				className="bg-primary-soft text-primary-soft-foreground focus-visible:ring-ring/50 flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-[background-color,transform] duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-[color-mix(in_oklch,var(--primary-soft),var(--foreground)_6%)] focus-visible:ring-2 focus-visible:outline-none active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60 motion-reduce:transition-colors motion-reduce:active:scale-100"
+				onClick={handleActionClick}
 			>
-				<div className="text-sm font-medium">{label}</div>
-				{state.releaseNotes.some(hasVisibleReleaseNotes) ? (
-					<div className="border-border scroll-fade-y mt-3 min-h-0 overflow-y-auto border-t pt-3">
-						<ReleaseNotesList notes={state.releaseNotes} targetVersion={props.targetVersion} />
-					</div>
-				) : null}
-			</TooltipContent>
-		</Tooltip>
+				<span className="shrink-0 opacity-85">{props.icon}</span>
+				<span>{props.buttonLabel}</span>
+			</button>
+		</div>
 	);
 }

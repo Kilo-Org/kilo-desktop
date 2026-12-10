@@ -13,7 +13,7 @@ describe("kilo.core manifest", () => {
 		});
 
 		expect(result.issues).toEqual([]);
-		expect(result.objectTypes.get("kilo.core/chat")?.collection).toBe("kilo.core/chats");
-		expect(result.objectTypes.get("kilo.core/model")?.collection).toBe("kilo.core/models");
+		expect(result.entities.get("kilo.core/chat")?.collection).toBe("kilo.core/chats");
+		expect(result.entities.get("kilo.core/model")?.collection).toBe("kilo.core/models");
 	});
 });

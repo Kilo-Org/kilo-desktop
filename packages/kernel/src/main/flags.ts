@@ -27,19 +27,22 @@ interface Declaration {
  * value, its declared default. Values the source reports for undeclared
  * flags are ignored. The `flag-source` winner is followed like any exclusive
  * contribution: the kernel subscribes while it is bound and calls `identify`
- * with `kernel/identity` on binding and whenever the identity changes.
+ * with `kernel/identity` once initial plugin activation finishes (`start`),
+ * then again whenever the identity or winning source changes. Each contributing
+ * plugin owns closing its flag client in its `stop()` hook.
  * Without a source, flags are `ready` at once with their defaults; with one,
  * `ready` waits for its first values.
  */
 export function provideFlags(
 	core: Kernel,
 	overrides: Readonly<Record<string, FlagValue>> = {},
-): void {
+): { start(): void } {
 	const sdk = core.kernelSdk;
 	const declarations = collectDeclarations(core);
 
 	let source: FlagSource | undefined;
 	let stopSource: (() => void) | undefined;
+	let started = false;
 
 	const snapshot = () => {
 		const values = source ? safely(() => source!.values(), null) : {};
@@ -71,11 +74,29 @@ export function provideFlags(
 		}
 	};
 
+	let identify = () => {};
 	const provider: DomainObjectProvider<typeof KernelFlags> = sdk.domainObjects.provide(
 		KernelFlags,
-		{
-			initialState: snapshot(),
-			methods: {},
+		(ctx) => {
+			identify = () => {
+				if (!started || !source) return;
+				const identity = ctx.domainObjects.get(KernelIdentity)?.getState();
+				if (!identity) return;
+				const failed = (error: unknown) =>
+					ctx.logger.error("The flag source failed to identify", error);
+				try {
+					void Promise.resolve(source.identify(identity)).catch(failed);
+				} catch (error) {
+					failed(error);
+				}
+			};
+			return {
+				initialState: snapshot(),
+				methods: {},
+				start() {
+					ctx.domainObjects.get(KernelIdentity)?.on("changed", identify);
+				},
+			};
 		},
 	);
 
@@ -94,18 +115,6 @@ export function provideFlags(
 		sdk.context.set(`flag:${id}`, flag.value === true);
 	}
 
-	const identify = () => {
-		const identity = sdk.domainObjects.get(KernelIdentity)?.getState();
-		if (!source || !identity) return;
-		const failed = (error: unknown) =>
-			sdk.logger.error("The flag source failed to identify", error);
-		try {
-			void Promise.resolve(source.identify(identity)).catch(failed);
-		} catch (error) {
-			failed(error);
-		}
-	};
-
 	const follow = () => {
 		const winner = core.extensions.exclusive(KernelFlagSource).winner?.implementation;
 		if (winner === source) return;
@@ -122,7 +131,14 @@ export function provideFlags(
 	core.extensions.subscribe((extensionPointId) => {
 		if (extensionPointId === KernelFlagSource.id) follow();
 	});
-	sdk.domainObjects.get(KernelIdentity)?.on("changed", identify);
+
+	return {
+		start() {
+			if (started) return;
+			started = true;
+			identify();
+		},
+	};
 }
 
 /** Flag declarations from every manifest, by flag id; the first plugin to declare an id keeps it. */

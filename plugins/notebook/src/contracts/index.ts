@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { defineDomainObject, method, type PluginDefinitions } from "@kilo-desktop/kernel";
-import { FileObjectType } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { FileEntity } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 export * from "./notebook-theme";
 
@@ -21,7 +21,7 @@ export const NOTEBOOK_PANE_KIND = "kilo.notebook/notebook";
 export const LEGACY_NOTEBOOK_TAB_ID = "notebook.notebook";
 
 /** kilo.work-sessions' file objects (an absolute path); `.ipynb` ones open here. */
-export const FILE_OBJECT_TYPE = FileObjectType.id;
+export const FILE_ENTITY = FileEntity.id;
 
 /** kilo.notebook's commands, by key (origin's id, so saved keybindings keep working). */
 export const NOTEBOOK_COMMANDS = {
@@ -62,8 +62,8 @@ export const NOTEBOOK_HOST_PORT = "host";
 
 export const NTERACT_ELECTRON_HOST_PROTOCOL_VERSION = 1;
 
-/** The `kernel/service` running the notebook runtime daemon. */
-export const RUNTIMED_SERVICE_KEY = "kilo.notebook/runtimed";
+/** The `kernel/daemon` running the notebook runtime daemon. */
+export const RUNTIMED_DAEMON_KEY = "kilo.notebook/runtimed";
 
 export const NOTEBOOK_PANE_TITLE = "Notebook";
 
@@ -106,7 +106,7 @@ export function notebookOpenState(
 export function notebookFileOf(pane: NotebookPaneFacts): string | undefined {
 	const path = pane.metadata[NOTEBOOK_PANE_METADATA.notebookPath];
 	if (path) return path;
-	return pane.object?.type === FILE_OBJECT_TYPE ? pane.object.id || undefined : undefined;
+	return pane.object?.type === FILE_ENTITY ? pane.object.id || undefined : undefined;
 }
 
 /** The daemon's id for a pane's notebook; undefined until main has given it one. */
@@ -211,7 +211,7 @@ export type NotebookConnectionArgs = z.infer<typeof notebookConnectionArgsSchema
 
 /**
  * The notebook runtime and the panes' notebooks. Methods that need the
- * runtime start it (`kernel/service` `runtimed`, first use). Main gives every
+ * runtime start it (`kernel/daemon` `runtimed`, first use). Main gives every
  * Notebook pane its notebook (a new one, or the file it was opened for) and
  * titles the pane after it; `dirty` lists connected notebooks with unsaved
  * changes, by notebook id.

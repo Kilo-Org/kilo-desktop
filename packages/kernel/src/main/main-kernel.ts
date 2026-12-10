@@ -2,17 +2,19 @@ import {
 	KERNEL_CONTEXT_KEYS,
 	KERNEL_DEFINITIONS,
 	KernelApp,
+	KernelDaemons,
 	KernelDomainObjects,
 	KernelExtensions,
+	KernelFlags,
 	KernelKeybindings,
 	KernelPlugins,
 	KernelQuit,
-	KernelServices,
 	KernelSystem,
 	KernelWindowClose,
 	KernelWindows,
 	KernelWindowView,
 	type AppPhase,
+	type UserPluginsState,
 	type FlagValue,
 } from "../builtins";
 import { CommandService } from "../commands";
@@ -23,10 +25,13 @@ import { KernelError } from "../errors";
 import { KERNEL_OWNER, ownerOf, type QualifiedId } from "../ids";
 import { createKernel, type Kernel, type KernelOptions } from "../kernel";
 import type { KeyboardPlatform } from "../keybindings";
+import { DaemonSupervisor } from "./daemon-supervisor";
 import { provideFlags } from "./flags";
 import { provideIdentity } from "./identity";
-import { ServiceSupervisor } from "./service-supervisor";
+import { DEFAULT_PLUGIN_STOP_TIMEOUT_MS, PluginLifecycle } from "./plugin-lifecycle";
 import { provideTelemetry } from "./telemetry";
+
+export { DEFAULT_PLUGIN_STOP_TIMEOUT_MS } from "./plugin-lifecycle";
 
 export interface WindowOpenRequest {
 	readonly view: QualifiedId;
@@ -66,9 +71,35 @@ export interface MainKernelHost {
 		loadDisabled(): readonly string[];
 		saveDisabled(disabled: readonly string[]): void;
 	};
+	/**
+	 * The user's plugins, where the host loads them from disk (it passes
+	 * the approved ones in `registrations` as `source: "user"`). Absent,
+	 * `kernel/plugins` reports `userPlugins: null`.
+	 */
+	readonly userPlugins?: UserPluginsHost;
 	readonly initialSystem?: Partial<SystemState>;
 	/** Flag values forced by the build or the environment (development, e2e); they win over the flag source. */
 	readonly flagOverrides?: Readonly<Record<string, FlagValue>>;
+}
+
+/** What `kernel/plugins` relays to the host for user plugins; every change applies from the next launch. */
+export interface UserPluginsHost {
+	/** Null while the feature is unavailable (its flag is off); its methods then throw UNAVAILABLE. */
+	state(): UserPluginsState | null;
+	onChange(listener: () => void): () => void;
+	setEnabled(enabled: boolean): void;
+	/** Confirms with the user, then approves; false when they decline. */
+	approve(pluginId: string, hash: string): Promise<boolean>;
+	revoke(pluginId: string): void;
+	refresh(): Promise<void>;
+	/** Asks the user for a plugin zip and installs it; `imported` is false when they cancel. */
+	importArchive(): Promise<{
+		readonly imported: boolean;
+		readonly pluginId?: string;
+		readonly displayName?: string;
+	}>;
+	/** Called with ready flag snapshots once plugins have activated (skipped in safe mode). */
+	onFlags?(state: DomainObjectState<typeof KernelFlags>): void;
 }
 
 export interface MainKernelOptions extends Omit<
@@ -86,25 +117,28 @@ interface SystemState {
 }
 
 export interface MainKernel extends Kernel {
-	readonly services: ServiceSupervisor;
+	readonly daemons: DaemonSupervisor;
 	readonly commands: CommandService;
 	/**
 	 * Activates plugins (phase stays `starting` until the window shows) and
-	 * resolves. Services wait for `environmentReady`: the host's process
-	 * environment is final (the login shell's), as services spawn processes
-	 * that inherit it. Activation services start as soon as it settles.
+	 * resolves. Daemons wait for `environmentReady`: the host's process
+	 * environment is final (the login shell's), as daemons spawn processes
+	 * that inherit it. Activation daemons start as soon as it settles.
 	 */
 	start(options?: { readonly environmentReady?: Promise<unknown> }): Promise<void>;
 	/**
 	 * The main window is visible: `started`, then (once the environment is
-	 * ready) window-shown services, then `ready`.
+	 * ready) window-shown daemons, then `ready`.
 	 */
 	windowShown(): Promise<void>;
 	/** Runs `kernel/quit`; resolves true when the app should quit. */
 	requestQuit(): Promise<boolean>;
 	/** Runs `kernel/window-close`; resolves true when the window should close. */
 	requestWindowClose(windowId: string): Promise<boolean>;
-	/** `stopping`: services stop, plugins deactivate (reverse order), then `stopped`. */
+	/**
+	 * `stopping`: daemons stop, plugins `stop()` in reverse dependency order,
+	 * plugins deactivate (reverse order), then `stopped`.
+	 */
 	stop(): Promise<void>;
 	/** An app URL was opened: kept as the launch URL before the window shows, announced after. */
 	openUrl(url: string): void;
@@ -126,24 +160,38 @@ export const DEFAULT_STOP_CAP_MS = 10_000;
 
 /**
  * The main-process kernel. Owns the application lifecycle and the kernel's
- * hook domain objects (`kernel/app`, `plugins`, `services`, `domain-objects`,
+ * hook domain objects (`kernel/app`, `plugins`, `daemons`, `domain-objects`,
  * `extensions`, `windows`, `system`, `keybindings`) and its product
  * vocabulary (`identity`, `flags`, `telemetry`, filled from above through
  * their extension points), runs the quit and
- * window-close decisions, and supervises services. Host primitives (dialogs,
+ * window-close decisions, and supervises daemons. Host primitives (dialogs,
  * clipboard…) are provided by the host through `kernelSdk`. The plugins the
  * user turned off are read from the host once, here, so turning one on or off
  * applies from the next launch; renderers follow main's `disabled` states.
+ * User plugins have their own switch (approval, through the host) and are
+ * never in `disabled`: the host imports their code before this kernel exists,
+ * so turning one off here couldn't stop its code from running.
  */
 export function createMainKernel(options: MainKernelOptions): MainKernel {
 	const { host } = options;
-	const disabledAtLaunch = new Set(host.plugins?.loadDisabled() ?? []);
+	const userPluginIds = new Set(
+		options.registrations
+			.filter((registration) => registration.source === "user")
+			.map((registration) => (registration.manifest as { readonly id?: unknown } | null)?.id),
+	);
+	const disabledAtLaunch = new Set(
+		(host.plugins?.loadDisabled() ?? []).filter((id) => !userPluginIds.has(id)),
+	);
+	let stopping = false;
 	const core = createKernel({
 		...options,
 		registrations: host.safeMode ? [] : options.registrations,
 		isDisabled: (pluginId) => disabledAtLaunch.has(pluginId),
-		// A plugin switched off by its `when` stops its services first, as at quit.
-		beforeDeactivate: (pluginId) => services.stopPlugin(pluginId),
+		// A plugin switched off by its `when` stops its daemons and runs `stop()` first, as at quit.
+		beforeDeactivate: async (pluginId) => {
+			await daemons.stopPlugin(pluginId);
+			await pluginLifecycle.stopPlugin(pluginId);
+		},
 		process: "main",
 		kernelDefinitions: KERNEL_DEFINITIONS,
 		kernelContextKeys: KERNEL_CONTEXT_KEYS,
@@ -158,7 +206,7 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 	kernelSdk.context.set("safeMode", host.safeMode ?? false);
 
 	let launchUrl: string | null = null;
-	const app = kernelSdk.domainObjects.provide(KernelApp, {
+	const app = kernelSdk.domainObjects.provide(KernelApp, () => ({
 		initialState: {
 			phase: "starting",
 			safeMode: host.safeMode ?? false,
@@ -175,35 +223,40 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 				return url;
 			},
 		},
-	});
+	}));
 	const setPhase = (phase: AppPhase) => {
 		if (app.state.phase === phase) return;
 		app.update((state) => ({ ...state, phase }));
 		app.emit("phase-changed", { phase });
 	};
 
-	providePlugins(core, host, [...disabledAtLaunch]);
+	const plugins = providePlugins(core, host, [...disabledAtLaunch]);
 	provideDomainObjectsAndExtensions(core);
 	const windows = provideWindows(core, host);
 	const system = provideSystem(core, host);
 	provideKeybindings(core, host);
 	provideIdentity(core);
-	provideFlags(core, host.flagOverrides);
+	const flags = provideFlags(core, host.flagOverrides);
 	provideTelemetry(core);
 
-	const servicesProvider = kernelSdk.domainObjects.provide(KernelServices, {
-		initialState: { services: {} },
+	const daemonsProvider = kernelSdk.domainObjects.provide(KernelDaemons, () => ({
+		initialState: { daemons: {} },
 		methods: {
-			ensureStarted: ({ key }) => services.ensureStarted(key),
-			restart: ({ key }) => services.restart(key),
+			ensureStarted: ({ key }) => daemons.ensureStarted(key),
+			restart: ({ key }) => daemons.restart(key),
 		},
-	});
-	const services = new ServiceSupervisor({
+	}));
+	const daemons = new DaemonSupervisor({
 		extensions: core.extensions,
-		provider: servicesProvider,
+		provider: daemonsProvider,
 		pluginOrder: (pluginId) =>
 			core.discovery.plugins.findIndex((plugin) => plugin.manifest.id === pluginId),
 		logger: kernelSdk.logger,
+	});
+	const pluginLifecycle = new PluginLifecycle({
+		core,
+		logger: kernelSdk.logger,
+		stopTimeoutMs: DEFAULT_PLUGIN_STOP_TIMEOUT_MS,
 	});
 	const commands = new CommandService({
 		process: "main",
@@ -218,28 +271,38 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 	let promptedToQuit = false;
 	/** Settles once the host's process environment is final (see `start`). */
 	let environmentReady: Promise<void> = Promise.resolve();
+	let stopPromise: Promise<void> | undefined;
 	const stopCapMs = DEFAULT_STOP_CAP_MS;
+
+	const onEnvironmentReady = () => {
+		if (stopping) return;
+		flags.start();
+		daemons.markActivated();
+		pluginLifecycle.markReady();
+	};
 
 	return {
 		...core,
-		services,
+		daemons,
 		commands,
 		async start(startOptions) {
 			await core.activate();
+			if (stopping) return;
+			plugins.onActivated();
 			if (!startOptions?.environmentReady) {
-				services.markActivated();
+				onEnvironmentReady();
 				return;
 			}
 			environmentReady = startOptions.environmentReady.then(
 				() => undefined,
 				() => undefined,
 			);
-			void environmentReady.then(() => services.markActivated());
+			void environmentReady.then(onEnvironmentReady);
 		},
 		async windowShown() {
 			setPhase("started");
 			await environmentReady;
-			await services.markWindowShown();
+			await daemons.markWindowShown();
 			setPhase("ready");
 		},
 		async requestQuit() {
@@ -256,23 +319,38 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 			const reasons = decision.outcome === "ask" ? decision.reasons : [decision.reason];
 			return host.confirm("window-close", reasons);
 		},
-		async stop() {
+		stop() {
+			if (stopPromise) return stopPromise;
+			stopping = true;
+			pluginLifecycle.markStopping();
+			const prepared = core.prepareDeactivate();
 			setPhase("stopping");
-			let timer: ReturnType<typeof setTimeout> | undefined;
-			await Promise.race([
-				(async () => {
-					await services.stopAll();
-					await core.deactivate();
-				})().catch((error: unknown) => logger?.error("Shutdown failed", error)),
-				new Promise<void>((resolve) => {
-					timer = setTimeout(() => {
-						logger?.warn(`Shutdown exceeded ${stopCapMs} ms; quitting anyway.`);
-						resolve();
-					}, stopCapMs);
-				}),
-			]);
-			if (timer !== undefined) clearTimeout(timer);
-			setPhase("stopped");
+			stopPromise = (async () => {
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				let timedOut = false;
+				await Promise.race([
+					(async () => {
+						await prepared;
+						if (timedOut) return;
+						await daemons.stopAll();
+						if (timedOut) return;
+						await pluginLifecycle.stopAll();
+						if (timedOut) return;
+						await core.deactivate();
+					})().catch((error: unknown) => logger?.error("Shutdown failed", error)),
+					new Promise<void>((resolve) => {
+						timer = setTimeout(() => {
+							timedOut = true;
+							pluginLifecycle.markStopTimedOut();
+							logger?.warn(`Shutdown exceeded ${stopCapMs} ms; quitting anyway.`);
+							resolve();
+						}, stopCapMs);
+					}),
+				]);
+				if (timer !== undefined) clearTimeout(timer);
+				setPhase("stopped");
+			})();
+			return stopPromise;
 		},
 		openUrl(url) {
 			if (app.state.phase === "starting") launchUrl = url;
@@ -283,8 +361,14 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 	};
 }
 
-function providePlugins(core: Kernel, host: MainKernelHost, disabledAtLaunch: string[]): void {
+function providePlugins(
+	core: Kernel,
+	host: MainKernelHost,
+	disabledAtLaunch: string[],
+): { onActivated(): void } {
 	let disabled = disabledAtLaunch;
+	let activated = false;
+	let applyCurrentFlags = () => {};
 	const snapshot = () => ({
 		plugins: Object.fromEntries(
 			core.discovery.plugins.map((plugin) => [
@@ -293,15 +377,36 @@ function providePlugins(core: Kernel, host: MainKernelHost, disabledAtLaunch: st
 					displayName: plugin.manifest.displayName,
 					version: plugin.manifest.version,
 					state: core.pluginState(plugin.manifest.id) ?? plugin.status,
+					source: plugin.source,
 				},
 			]),
 		),
 		issues: core.issues().map((issue) => ({ ...issue })),
 		disabled,
+		userPlugins: host.userPlugins?.state() ?? null,
 	});
+	const userPlugins = () => {
+		if (!host.userPlugins) {
+			throw new KernelError("UNAVAILABLE", "User plugins are not available here.");
+		}
+		return host.userPlugins;
+	};
 	const assertInstalled = (pluginIds: readonly string[]) => {
 		const missing = pluginIds.find((id) => !core.manifest(id));
 		if (missing !== undefined) throw new KernelError("NOT_FOUND", `No plugin "${missing}".`);
+	};
+	const assertNotUserPlugins = (pluginIds: readonly string[]) => {
+		const user = pluginIds.find((id) =>
+			core.discovery.plugins.some(
+				(plugin) => plugin.manifest.id === id && plugin.source === "user",
+			),
+		);
+		if (user !== undefined) {
+			throw new KernelError(
+				"BUSINESS",
+				`"${user}" is a user plugin: turn it on or off in Settings → Plugins.`,
+			);
+		}
 	};
 	const saveDisabled = (next: string[]) => {
 		disabled = next;
@@ -310,26 +415,59 @@ function providePlugins(core: Kernel, host: MainKernelHost, disabledAtLaunch: st
 	};
 	const provider: DomainObjectProvider<typeof KernelPlugins> = core.kernelSdk.domainObjects.provide(
 		KernelPlugins,
-		{
+		(ctx) => ({
 			initialState: snapshot(),
 			methods: {
 				setEnabled: ({ pluginId, enabled }) => {
+					assertNotUserPlugins([pluginId]);
 					if (!enabled) assertInstalled([pluginId]);
 					const others = disabled.filter((id) => id !== pluginId);
 					saveDisabled(enabled ? others : [...others, pluginId]);
 				},
 				setDisabled: ({ pluginIds }) => {
 					assertInstalled(pluginIds);
+					assertNotUserPlugins(pluginIds);
 					saveDisabled([...new Set(pluginIds)]);
 				},
+				setUserPluginsEnabled: ({ enabled }) => userPlugins().setEnabled(enabled),
+				approveUserPlugin: async ({ pluginId, hash }) => ({
+					approved: await userPlugins().approve(pluginId, hash),
+				}),
+				revokeUserPlugin: ({ pluginId }) => userPlugins().revoke(pluginId),
+				refreshUserPlugins: () => userPlugins().refresh(),
+				importUserPlugin: () => userPlugins().importArchive(),
 			},
-		},
+			start() {
+				const onFlags = host.userPlugins?.onFlags;
+				if (!onFlags || host.safeMode) return;
+				ctx.domainObjects.track(KernelFlags, {
+					added: (flags) => {
+						const apply = (state: DomainObjectState<typeof KernelFlags>) => {
+							if (activated && state.ready) onFlags.call(host.userPlugins, state);
+						};
+						applyCurrentFlags = () => apply(flags.getState());
+						applyCurrentFlags();
+						ctx.onDispose(flags.subscribe(apply));
+					},
+					removed: () => {
+						applyCurrentFlags = () => {};
+					},
+				});
+			},
+		}),
 	);
 	core.onPluginStateChange((pluginId, state) => {
 		provider.setState(snapshot());
 		provider.emit("state-changed", { pluginId, state });
 	});
 	core.onIssuesChange(() => provider.setState(snapshot()));
+	host.userPlugins?.onChange(() => provider.setState(snapshot()));
+	return {
+		onActivated() {
+			activated = true;
+			applyCurrentFlags();
+		},
+	};
 }
 
 function provideDomainObjectsAndExtensions(core: Kernel): void {
@@ -345,24 +483,30 @@ function provideDomainObjectsAndExtensions(core: Kernel): void {
 						...(definition.description === undefined
 							? {}
 							: { description: definition.description }),
-						...(definition.objectType ? { objectType: definition.objectType.id } : {}),
+						...(definition.entity ? { entity: definition.entity.id } : {}),
 						provided: provided.has(id) || id === KernelDomainObjects.id,
 					},
 				]),
 			),
+			subscriptions: core.domainObjects
+				.subscriptions()
+				.map((sub) => ({ ...sub, events: [...sub.events] })),
 		};
 	};
-	const domainObjects = core.kernelSdk.domainObjects.provide(KernelDomainObjects, {
+	const domainObjects = core.kernelSdk.domainObjects.provide(KernelDomainObjects, () => ({
 		initialState: snapshot(),
 		methods: {},
-	});
+	}));
 	core.domainObjects.onChange((id, change) => {
 		if (id === KernelDomainObjects.id) return;
 		domainObjects.setState(snapshot());
 		domainObjects.emit(change, { id });
 	});
+	core.domainObjects.onSubscriptionsChange(() => {
+		domainObjects.setState(snapshot());
+	});
 
-	const extensions = core.kernelSdk.domainObjects.provide(KernelExtensions, {
+	const extensions = core.kernelSdk.domainObjects.provide(KernelExtensions, () => ({
 		initialState: {
 			extensionPoints: Object.fromEntries(
 				[...core.discovery.extensionPoints].map(([id, { owner, definition }]) => [
@@ -378,7 +522,7 @@ function provideDomainObjectsAndExtensions(core: Kernel): void {
 			),
 		},
 		methods: {},
-	});
+	}));
 	core.extensions.subscribe((extensionPointId) =>
 		extensions.emit("contributions-changed", { extensionPointId }),
 	);
@@ -411,7 +555,7 @@ function provideWindows(core: Kernel, host: MainKernelHost): MainKernel["windowE
 
 	const provider: DomainObjectProvider<typeof KernelWindows> = core.kernelSdk.domainObjects.provide(
 		KernelWindows,
-		{
+		() => ({
 			initialState: { windows: {} },
 			methods: {
 				open: async ({ view, params, key, title, width, height }, caller) => {
@@ -470,7 +614,7 @@ function provideWindows(core: Kernel, host: MainKernelHost): MainKernel["windowE
 				},
 				focusMain: () => requireHost().focusMain(),
 			},
-		},
+		}),
 	);
 	return {
 		opened(windowId, info) {
@@ -510,16 +654,16 @@ function provideWindows(core: Kernel, host: MainKernelHost): MainKernel["windowE
 type WindowRecord = DomainObjectState<typeof KernelWindows>["windows"][string];
 
 function provideSystem(core: Kernel, host: MainKernelHost): MainKernel["systemEvents"] {
-	const provider = core.kernelSdk.domainObjects.provide(KernelSystem, {
+	const provider = core.kernelSdk.domainObjects.provide(KernelSystem, () => ({
 		initialState: {
 			online: true,
-			appearance: "light",
+			appearance: "light" as const,
 			appFocused: true,
 			suspended: false,
 			...host.initialSystem,
 		},
 		methods: {},
-	});
+	}));
 	return {
 		update(patch) {
 			const previous = provider.state;
@@ -546,7 +690,7 @@ function provideKeybindings(core: Kernel, host: MainKernelHost): void {
 		host.keybindings?.save(overrides);
 	};
 	const provider: DomainObjectProvider<typeof KernelKeybindings> =
-		core.kernelSdk.domainObjects.provide(KernelKeybindings, {
+		core.kernelSdk.domainObjects.provide(KernelKeybindings, () => ({
 			initialState: { overrides: { ...host.keybindings?.load() } },
 			methods: {
 				setOverride: ({ command, chord }) =>
@@ -562,5 +706,5 @@ function provideKeybindings(core: Kernel, host: MainKernelHost): void {
 				},
 				resetAll: () => save({}),
 			},
-		});
+		}));
 }

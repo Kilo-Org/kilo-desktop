@@ -5,10 +5,10 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+	KernelDaemons,
 	KernelDialogs,
 	KernelError,
 	KernelOs,
-	KernelServices,
 	type KernelLogger,
 } from "@kilo-desktop/kernel";
 import {
@@ -19,11 +19,12 @@ import {
 } from "@kilo-desktop/plugin-core/contracts";
 
 import {
-	FILE_OBJECT_TYPE,
+	FILE_ENTITY,
 	NOTEBOOK_HOST_PORT,
 	NOTEBOOK_PANE_KIND,
 	NOTEBOOK_TELEMETRY_FLAG,
-	RUNTIMED_SERVICE_KEY,
+	Notebooks,
+	RUNTIMED_DAEMON_KEY,
 } from "../contracts/index.js";
 import { findRuntimedArtifact } from "../packaging/artifacts.js";
 import { NOTEBOOK_ID } from "../test/fake-host-service.js";
@@ -81,11 +82,11 @@ describe("kilo.notebook in main", () => {
 
 		const notebook = await host.panes().methods.openObject({
 			workSessionId: SESSION_ID,
-			ref: { type: FILE_OBJECT_TYPE, id: "/work/analysis.ipynb" },
+			ref: { type: FILE_ENTITY, id: "/work/analysis.ipynb" },
 		});
 		const script = await host.panes().methods.openObject({
 			workSessionId: SESSION_ID,
-			ref: { type: FILE_OBJECT_TYPE, id: "/work/app.py" },
+			ref: { type: FILE_ENTITY, id: "/work/app.py" },
 		});
 
 		expect(notebook?.kind).toBe(NOTEBOOK_PANE_KIND);
@@ -94,7 +95,7 @@ describe("kilo.notebook in main", () => {
 			() =>
 				expect(host.paneOf(notebook!.id)).toMatchObject({
 					title: "analysis.ipynb",
-					object: { type: FILE_OBJECT_TYPE, id: "/work/analysis.ipynb" },
+					object: { type: FILE_ENTITY, id: "/work/analysis.ipynb" },
 					metadata: {
 						notebookPath: "/work/analysis.ipynb",
 						notebookId: NOTEBOOK_ID,
@@ -114,7 +115,7 @@ describe("kilo.notebook in main", () => {
 
 		const pane = await host.panes().methods.openObject({
 			workSessionId: SESSION_ID,
-			ref: { type: FILE_OBJECT_TYPE, id: "/work/analysis.ipynb" },
+			ref: { type: FILE_ENTITY, id: "/work/analysis.ipynb" },
 		});
 
 		await vi.waitFor(
@@ -175,9 +176,7 @@ describe("kilo.notebook in main", () => {
 			runtimedBinaryPath: "/resources/runtimed/runtimed-nightly",
 		});
 		expect(
-			host.main.kernelSdk.domainObjects.get(KernelServices)!.getState().services[
-				RUNTIMED_SERVICE_KEY
-			],
+			host.main.kernelSdk.domainObjects.get(KernelDaemons)!.getState().daemons[RUNTIMED_DAEMON_KEY],
 		).toMatchObject({ status: "ready" });
 	});
 
@@ -195,19 +194,18 @@ describe("kilo.notebook in main", () => {
 			},
 		});
 		expect(
-			host.main.kernelSdk.domainObjects.get(KernelServices)!.getState().services[
-				RUNTIMED_SERVICE_KEY
-			]?.status,
+			host.main.kernelSdk.domainObjects.get(KernelDaemons)!.getState().daemons[RUNTIMED_DAEMON_KEY]
+				?.status,
 		).toBe("failed");
 	});
 
-	it("releases the runtime when its service stops, and starts a new one on next use", async () => {
+	it("releases the runtime when its daemon stops, and starts a new one on next use", async () => {
 		const host = await boot();
 		await host.notebooks.methods.status(undefined);
 
 		await host.main.kernelSdk.domainObjects
-			.get(KernelServices)!
-			.methods.restart({ key: RUNTIMED_SERVICE_KEY });
+			.get(KernelDaemons)!
+			.methods.restart({ key: RUNTIMED_DAEMON_KEY });
 		await host.notebooks.methods.status(undefined);
 
 		expect(host.services.disposed).toHaveBeenCalled();
@@ -507,14 +505,14 @@ describe("kilo.notebook in main", () => {
 			message: vi.fn(() => ({ response: 0 })),
 		};
 		const openExternal = vi.fn(() => true);
-		host.main.kernelSdk.domainObjects.provide(KernelDialogs, {
+		host.main.kernelSdk.domainObjects.provide(KernelDialogs, () => ({
 			initialState: {},
 			methods: dialogs as never,
-		});
-		host.main.kernelSdk.domainObjects.provide(KernelOs, {
+		}));
+		host.main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 			initialState: {},
 			methods: { openExternal } as never,
-		});
+		}));
 		await host.notebooks.methods.status(undefined);
 		const platform = host.services.options().platform.host!;
 		const filters = [{ name: "Notebooks", extensions: ["ipynb"] }];
@@ -593,6 +591,49 @@ describe("kilo.notebook in main", () => {
 		expect(openTelemetryRegistration.mock.lastCall?.[0]).toMatchObject({
 			socketPath: SOCKET_PATH,
 		});
+	});
+
+	it("closes telemetry, trust sessions, and runtime host in plugin stop() while domain objects are still alive", async () => {
+		let notebooksAliveOnTelemetryClose = false;
+		let notebooksAliveOnTrustClose = false;
+		const registration = {
+			updatePermission: vi.fn(async () => undefined),
+			close: vi.fn(async () => {
+				notebooksAliveOnTelemetryClose = host.main.kernelSdk.domainObjects.get(Notebooks) !== null;
+			}),
+		};
+		const trustSession = {
+			runtimeState$: { subscribe: () => ({ unsubscribe: () => undefined }) },
+			getDependencyStatus: vi.fn(async () => ({ trust: { needsApproval: false } })),
+			getRuntimeStatus: vi.fn(async () => ({ lifecycle: "Running" })),
+			approveTrust: vi.fn(async () => undefined),
+			restartKernel: vi.fn(async () => undefined),
+			syncEnvironment: vi.fn(async () => undefined),
+			close: vi.fn(async () => {
+				notebooksAliveOnTrustClose = host.main.kernelSdk.domainObjects.get(Notebooks) !== null;
+			}),
+		};
+		const host = await boot({
+			entry: {
+				openTelemetryRegistration: async () => registration,
+				openTrustSession: async () => trustSession as never,
+			},
+			allowed: true,
+			flags: { [NOTEBOOK_TELEMETRY_FLAG]: true },
+		});
+		await host.notebooks.methods.updateSettings({ trustNewNotebooks: true });
+		await host.notebooks.methods.status(undefined);
+		host.services.options().onNotebookConnected?.({ notebookId: NOTEBOOK_ID, untitled: true });
+
+		await vi.waitFor(() => expect(registration.updatePermission).toHaveBeenCalledWith(true), WAIT);
+		await vi.waitFor(() => expect(trustSession.getDependencyStatus).toHaveBeenCalled(), WAIT);
+
+		await host.main.stop();
+
+		expect(registration.close).toHaveBeenCalledOnce();
+		expect(trustSession.close).toHaveBeenCalledOnce();
+		expect(notebooksAliveOnTelemetryClose).toBe(true);
+		expect(notebooksAliveOnTrustClose).toBe(true);
 	});
 
 	it("activates without kilo.work-sessions, kilo.core and kilo.shell, warning of nothing", async () => {

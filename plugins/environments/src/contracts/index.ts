@@ -5,6 +5,8 @@ import { defineDomainObject, method, type PluginDefinitions } from "@kilo-deskto
 import { cancelInputSchema, cancelResultSchema, jobProgressEventSchema } from "./common";
 import {
 	channelSchema,
+	condaChannelPoliciesInputSchema,
+	condaChannelPoliciesResultSchema,
 	condaChannelsAddInputSchema,
 	condaChannelsListResultSchema,
 	condaChannelsRemoveInputSchema,
@@ -62,8 +64,8 @@ export const ENVIRONMENTS_FLAG = "environments-feature";
 /** The settings section's id (its path is `/settings/environments`). */
 export const ENVIRONMENTS_SETTINGS_SECTION = "environments";
 
-/** The `kernel/services` key of the conda bridge daemon. */
-export const BRIDGE_SERVICE_KEY = "kilo.environments/bridge";
+/** The `kernel/daemons` key of the conda bridge daemon. */
+export const BRIDGE_DAEMON_KEY = "kilo.environments/bridge";
 
 /**
  * Origin's agent tools (`kilo.core/tool` ids), so Kilo still sees
@@ -98,7 +100,7 @@ export const MUTATING_CONDA_TOOL_IDS = [
 	"conda.channels.remove",
 ] as const;
 
-/** Its `kilo.core/chat-config` contribution: hides the conda tools while conda isn't ready, asks before conda-family `bash` commands. */
+/** Its `kilo.core/chat-config` contribution: hides the conda tools while conda isn't ready, asks before conda-family `bash` commands, and tells the agent not to repeat what the policy card shows. */
 export const CONDA_CHAT_CONFIG = "conda";
 
 /** Its `kilo.local-inference/llama-runtime` contribution: llama.cpp from a `conda-runtime` environment. */
@@ -111,12 +113,34 @@ export const PERMISSION_RENDERERS = {
 	localFileAnswers: "local-file-answers",
 } as const;
 
+/** Its `kilo.chat/tool-renderer` contributions. */
+export const TOOL_RENDERERS = {
+	/** Package-policy and Anaconda sign-in failures as a card in the transcript. */
+	condaPolicy: "conda-policy",
+} as const;
+
+/** The conda tools whose failures may be a package-policy block or an Anaconda sign-in refusal. */
+export const POLICY_CARD_TOOL_IDS = [
+	"conda.envs.create",
+	"conda.envs.clone",
+	"conda.packages.install",
+	"conda.packages.update",
+	"conda.packages.remove",
+	"conda.repodata.find",
+] as const;
+
 /** The telemetry events kilo.environments declares (`kernel/telemetry-event` ids). */
 export const ENVIRONMENTS_TELEMETRY_EVENTS = {
 	environmentCreated: "environment-created",
 	environmentRemoved: "environment-removed",
 	packageInstallLinkReceived: "package-install-link-received",
 	packageInstallLinkRejected: "package-install-link-rejected",
+	/**
+	 * A package-policy block or an Anaconda sign-in refusal was shown: `surface`
+	 * (`ui` | `agent_tool` | `notebook`), `errorCode`, `blockedCount`,
+	 * `policyNote` and up to 5 `policyIds` (UUIDs). Never names.
+	 */
+	environmentPolicyBlocked: "environment-policy-blocked",
 } as const;
 
 /**
@@ -188,6 +212,12 @@ export const Conda = defineDomainObject({
 		removeChannel: method(condaChannelsRemoveInputSchema, condaChannelsListResultSchema),
 		/** Whether the configured channels already provide a channel. Not an agent tool. */
 		resolveChannel: method(condaChannelsResolveInputSchema, condaChannelsResolveResultSchema),
+		/**
+		 * Which organization package policy each channel gets on
+		 * repo.anaconda.cloud, for a "may hide packages" hint; empty from conda
+		 * bridges without it. Never a block claim. Not an agent tool.
+		 */
+		channelPolicies: method(condaChannelPoliciesInputSchema, condaChannelPoliciesResultSchema),
 		findRepodata: method(condaRepodataFindInputSchema, condaRepodataFindResultSchema),
 		cancelJob: method(cancelInputSchema, cancelResultSchema),
 	},

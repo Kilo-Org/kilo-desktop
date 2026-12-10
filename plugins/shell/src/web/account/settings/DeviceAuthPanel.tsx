@@ -4,7 +4,7 @@ import { ArrowUpRightIcon, CircleAlertIcon, CopyIcon } from "lucide-react";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { Button, buttonVariants } from "@kilo-desktop/ui/components/button";
 import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { SUMMARY_CARD_FILL, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { DeviceSignInState } from "@kilo-desktop/plugin-core/contracts";
@@ -72,13 +72,7 @@ export function DeviceAuthPanel({
 						<Spinner className="text-primary-ink size-4" />
 						<span>Contacting Kilo…</span>
 					</div>
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						onClick={onCancel}
-						data-qa-id="kilo-account-cancel"
-					>
+					<Button type="button" variant="ghost" onClick={onCancel} data-qa-id="kilo-account-cancel">
 						Cancel
 					</Button>
 				</div>
@@ -106,13 +100,12 @@ export function DeviceAuthPanel({
 							</p>
 						) : null}
 						<div className="mt-3 flex flex-wrap items-center gap-2">
-							<Button type="button" size="sm" onClick={onRetry} data-qa-id="kilo-account-retry">
+							<Button type="button" onClick={onRetry} data-qa-id="kilo-account-retry">
 								Try again
 							</Button>
 							<Button
 								type="button"
 								variant="ghost"
-								size="sm"
 								onClick={onCancel}
 								data-qa-id="kilo-account-cancel"
 							>
@@ -203,7 +196,7 @@ export function DeviceAuthPanel({
 					</p>
 				</div>
 
-				<div className="border-border bg-muted/40 overflow-hidden rounded-lg border">
+				<div className="bg-foreground/[0.04] overflow-hidden rounded-lg">
 					<SummaryCard.Row>
 						<SummaryCard.Content>
 							<SummaryCard.Description>Confirmation code</SummaryCard.Description>
@@ -219,8 +212,7 @@ export function DeviceAuthPanel({
 						<SummaryCard.Actions>
 							<Button
 								type="button"
-								variant="outline"
-								size="sm"
+								variant="secondary"
 								disabled={!deviceAuth.code}
 								onClick={() => deviceAuth.code && onCopy(deviceAuth.code)}
 								data-qa-id="kilo-account-copy-code"
@@ -254,7 +246,6 @@ export function DeviceAuthPanel({
 						<Button
 							type="button"
 							variant="ghost"
-							size="sm"
 							onClick={onCancel}
 							data-qa-id="kilo-account-cancel"
 						>
@@ -264,8 +255,7 @@ export function DeviceAuthPanel({
 							<>
 								<Button
 									type="button"
-									variant="outline"
-									size="sm"
+									variant="secondary"
 									onClick={() => onCopy(deviceAuth.verificationUrl!)}
 									data-qa-id="kilo-account-copy-url"
 								>
@@ -275,7 +265,7 @@ export function DeviceAuthPanel({
 								<ExternalLink
 									href={deviceAuth.verificationUrl}
 									onOpen={onOpenBrowser}
-									className={buttonVariants({ size: "sm" })}
+									className={buttonVariants()}
 									data-qa-id="kilo-account-open-browser"
 								>
 									Open browser
@@ -303,11 +293,7 @@ function Panel({
 }) {
 	return (
 		<div
-			className={cn(
-				"overflow-hidden",
-				!embedded && "border-border bg-card rounded-xl border",
-				className,
-			)}
+			className={cn("overflow-hidden", !embedded && cn(SUMMARY_CARD_FILL, "rounded-lg"), className)}
 			data-qa-id="kilo-account-device-auth"
 			data-state={state}
 		>

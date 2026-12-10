@@ -11,7 +11,7 @@ import {
 } from "@kilo-desktop/ui/components/sidebar";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import type { SettingsSectionImplementation } from "../../contracts";
+import { SETTINGS_CATEGORY, type SettingsSectionImplementation } from "../../contracts";
 import { searchSettings, useSearchableSettings } from "./search";
 import {
 	useSettingsGroups,
@@ -105,9 +105,9 @@ export function SettingsSidebar() {
 		<nav
 			aria-label="Settings"
 			className={cn(
-				"bg-muted/40 flex w-60 shrink-0 flex-col border-r px-2 pt-2 pb-2 max-md:w-14",
+				"flex w-52 shrink-0 flex-col px-3 pt-3 pb-3 max-md:w-14 max-md:px-2",
 				expanded &&
-					"max-md:bg-background max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-10 max-md:w-full",
+					"max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-10 max-md:w-full max-md:bg-[var(--settings-surface,var(--card))]",
 			)}
 			onFocus={() => setFocusWithin(true)}
 			onBlur={onBlur}
@@ -115,7 +115,7 @@ export function SettingsSidebar() {
 			data-qa-id="settings-sidebar"
 		>
 			{sections.length > 0 ? (
-				<div className="mb-1 [&_[data-sidebar=search]]:gap-2">
+				<div className="[&_[data-sidebar=search]]:bg-foreground/[0.05] hover:[&_[data-sidebar=search]]:bg-foreground/[0.07] focus-within:[&_[data-sidebar=search]]:bg-foreground/[0.08] focus-within:[&_[data-sidebar=search]]:ring-foreground/15 mb-3 [&_[data-sidebar=search]]:gap-2 [&_[data-sidebar=search]]:rounded-lg focus-within:[&_[data-sidebar=search]]:ring-1">
 					<SidebarSearch
 						ref={input}
 						value={query}
@@ -136,7 +136,7 @@ export function SettingsSidebar() {
 			) : null}
 			{results.length > 0 || filtered.length > 0 ? (
 				<div
-					className="scroll-fade-y -mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1 pb-0.5"
+					className="scroll-fade-y -mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1 pb-0.5"
 					data-qa-id="settings-section-nav"
 					aria-label="Settings sections"
 				>
@@ -144,7 +144,7 @@ export function SettingsSidebar() {
 						<div className="flex flex-col gap-px" data-qa-id="settings-results">
 							<SidebarGroupLabel
 								className={cn(
-									"text-sidebar-foreground/60 h-7 px-2 text-sm font-medium",
+									"text-sidebar-foreground/60 h-6 px-2 text-xs font-medium",
 									compactHidden,
 								)}
 							>
@@ -179,16 +179,22 @@ export function SettingsSidebar() {
 						</div>
 					) : null}
 					{groups.map((category) => (
-						<div key={category.key} className="flex flex-col gap-px">
-							<SidebarGroupLabel
-								className={cn(
-									"text-sidebar-foreground/60 h-7 px-2 text-sm font-medium",
-									compactHidden,
-								)}
-								data-qa-id={`settings-group-${category.id}`}
-							>
-								{category.title}
-							</SidebarGroupLabel>
+						<div
+							key={category.key}
+							className="flex flex-col gap-px"
+							data-settings-group={category.id}
+						>
+							{category.key !== SETTINGS_CATEGORY.general ? (
+								<SidebarGroupLabel
+									className={cn(
+										"text-sidebar-foreground/60 h-6 px-2 text-xs font-medium",
+										compactHidden,
+									)}
+									data-qa-id={`settings-group-${category.id}`}
+								>
+									{category.title}
+								</SidebarGroupLabel>
+							) : null}
 							<SidebarMenu className="gap-px">
 								{category.sections.map((section) => {
 									const Icon = sectionIcon(section);

@@ -33,10 +33,7 @@ export function EnvironmentsListSkeleton() {
 		>
 			<span className="sr-only">Loading environments</span>
 			<ToolbarSkeleton />
-			<div
-				className="border-border bg-card divide-border divide-y overflow-hidden rounded-lg border"
-				aria-hidden="true"
-			>
+			<SummaryCard.Group aria-hidden="true">
 				{PLACEHOLDER_ROWS.map((row) => (
 					<SummaryCard.Row key={row}>
 						<SummaryCard.Content>
@@ -52,7 +49,7 @@ export function EnvironmentsListSkeleton() {
 						</SummaryCard.Actions>
 					</SummaryCard.Row>
 				))}
-			</div>
+			</SummaryCard.Group>
 		</div>
 	);
 }

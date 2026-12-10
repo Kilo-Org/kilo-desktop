@@ -63,7 +63,7 @@ export function ListViewMenu<Field extends string>({
 				render={
 					<Button
 						type="button"
-						variant="outline"
+						variant="secondary"
 						size="icon-sm"
 						aria-label={label}
 						className="shrink-0"

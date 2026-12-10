@@ -3,16 +3,16 @@ import { z } from "zod";
 import {
 	defineDomainObject,
 	defineExtensionPoint,
-	defineObjectType,
+	defineEntity,
 	isQualifiedId,
 	method,
 	whenSchema,
-	type ObjectRef,
+	type EntityRef,
 	type QualifiedId,
 } from "@kilo-desktop/kernel";
 
 /** One pane of a work session, resolved by `kilo.work-sessions/panes`; keyed `<workSessionId>/<paneId>`. */
-export const PaneObjectType = defineObjectType({
+export const PaneEntity = defineEntity({
 	id: "kilo.work-sessions/pane",
 	description: "A pane open in a work session, keyed <workSessionId>/<paneId>.",
 });
@@ -26,10 +26,10 @@ export function paneKey(workSessionId: string, paneId: string): string {
 export const PANE_LAYOUT_KINDS = ["agent", "document", "notebook", "tool"] as const;
 
 /** A reference to any object by its type (`kilo.work-sessions/file`, `kilo.core/chat`…) and id. */
-export const objectRefSchema: z.ZodType<ObjectRef, ObjectRef> = z.object({
+export const entityRefSchema: z.ZodType<EntityRef, EntityRef> = z.object({
 	type: z.custom<QualifiedId>(
 		(value) => typeof value === "string" && isQualifiedId(value),
-		"Expected a qualified object type: <owner>/<name>",
+		"Expected a qualified entity id: <owner>/<name>",
 	),
 	id: z.string().min(1),
 });
@@ -47,7 +47,7 @@ export const paneSchema = z.object({
 	/** Lets a kind vary its icon per pane (a file type). */
 	iconKey: z.string().optional(),
 	/** What the pane shows (a file, a URL, a chat), resolvable by its type. */
-	object: objectRefSchema.optional(),
+	object: entityRefSchema.optional(),
 	/** The kind's own small facts. */
 	metadata: z.record(z.string(), z.string()),
 	/** 1 for the first pane of its kind in the work session, 2 for the next… */
@@ -83,7 +83,7 @@ export const openPaneInputSchema = z.object({
 	kind: z.string().min(1),
 	title: z.string().optional(),
 	iconKey: z.string().optional(),
-	object: objectRefSchema.optional(),
+	object: entityRefSchema.optional(),
 	metadata: z.record(z.string(), z.string()).optional(),
 	/** Reuses this pane when it exists (it must be of the same kind). */
 	paneId: z.string().min(1).optional(),
@@ -109,7 +109,7 @@ export const updatePaneInputSchema = paneTarget.extend({
 	title: z.string().optional(),
 	iconKey: z.string().optional(),
 	/** Null clears it. */
-	object: objectRefSchema.nullable().optional(),
+	object: entityRefSchema.nullable().optional(),
 	metadata: z.record(z.string(), z.string()).optional(),
 	/** Null clears it. */
 	status: z.enum(PANE_STATUSES).nullable().optional(),
@@ -138,7 +138,7 @@ export const Panes = defineDomainObject({
 			(pane) => pane.id === key.slice(slash + 1),
 		);
 	},
-	objectType: PaneObjectType,
+	entity: PaneEntity,
 	methods: {
 		/** Opens a pane; a singleton kind's existing pane is activated instead. */
 		open: method(openPaneInputSchema, paneSchema),
@@ -150,7 +150,7 @@ export const Panes = defineDomainObject({
 		openObject: method(
 			z.object({
 				workSessionId: z.string().min(1),
-				ref: objectRefSchema,
+				ref: entityRefSchema,
 				/** Makes it the work session's active pane (default true). */
 				activate: z.boolean().optional(),
 			}),
@@ -190,7 +190,7 @@ export const Opener = defineExtensionPoint({
 	description: "Opens an object (a file, a URL) in a pane kind.",
 	metadata: z.object({
 		match: z.object({
-			/** An object type, e.g. `kilo.work-sessions/file`. */
+			/** An entity, e.g. `kilo.work-sessions/file`. */
 			type: z.string().min(1),
 			/** A glob on the object's id, e.g. `*.ipynb`. */
 			pattern: z.string().optional(),

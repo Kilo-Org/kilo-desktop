@@ -20,7 +20,7 @@
 			"description": "True once the current terms of service are accepted on this device."
 		}
 	],
-	"objectTypes": [
+	"entities": [
 		{
 			"id": "chat",
 			"description": "A Kilo chat (a Kilo session), keyed by its session id."
@@ -50,7 +50,7 @@
 			"id": "chats",
 			"home": "main",
 			"description": "Kilo chats (Kilo sessions): activity, prompts, permission requests and questions.",
-			"objectType": "kilo.core/chat"
+			"entity": "kilo.core/chat"
 		},
 		{
 			"id": "generation",
@@ -61,7 +61,7 @@
 			"id": "models",
 			"home": "main",
 			"description": "Available models with their AI providers, the preferred model, favourites, recent models and the gateway catalog.",
-			"objectType": "kilo.core/model"
+			"entity": "kilo.core/model"
 		},
 		{
 			"id": "external-apps",

@@ -1,23 +1,23 @@
 import { useKernel } from "@kilo-desktop/kernel/web";
 
 import { item } from "../diagnostics-summary";
-import { describeObjectType } from "../domain-model";
+import { describeEntity } from "../domain-model";
 import { DetailHeader, Details, Panel, StatusBadge } from "../parts";
 import { useKernelChanges, useMainDomainObjects } from "./navigation";
 import { ownerValue } from "./PointDetail";
 
-/** An object type: who owns the concept and which collection resolves references to it. */
-export function ObjectTypeDetail({ id }: { readonly id: string }) {
+/** An entity: who owns the concept and which collection resolves references to it. */
+export function EntityDetail({ id }: { readonly id: string }) {
 	const kernel = useKernel();
 	useKernelChanges();
-	const view = describeObjectType(kernel, id, useMainDomainObjects());
-	if (!view) return <p className="text-muted-foreground text-sm">No object type "{id}".</p>;
+	const view = describeEntity(kernel, id, useMainDomainObjects());
+	if (!view) return <p className="text-muted-foreground text-sm">No entity "{id}".</p>;
 	return (
-		<div className="flex min-w-0 flex-col gap-6" data-qa-id={`diagnostics-object-type-${id}`}>
+		<div className="flex min-w-0 flex-col gap-6" data-qa-id={`diagnostics-entity-${id}`}>
 			<Panel>
 				<DetailHeader
 					title={<code>{view.id}</code>}
-					subtitle="Object type"
+					subtitle="Entity"
 					status={
 						<StatusBadge
 							status={

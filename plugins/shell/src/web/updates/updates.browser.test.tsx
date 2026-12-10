@@ -164,7 +164,7 @@ describe("update-ready notice", () => {
 		await expect
 			.element(page.getByTestId("update-ready-pill"))
 			.toHaveAccessibleName(`Restart to update: ${updateReadyLabel(downloadedState)}`);
-		await page.getByTestId("update-ready-pill").hover();
+		await page.getByTestId("update-notes-toggle").click();
 		await expect.element(page.getByText("Faster startup", { exact: true })).toBeVisible();
 		await expect.element(page.getByText("1.2.3", { exact: true })).not.toBeInTheDocument();
 
@@ -173,7 +173,7 @@ describe("update-ready notice", () => {
 		await expect.element(page.getByTestId("update-ready-pill")).not.toBeInTheDocument();
 	});
 
-	it("labels earlier notes with their version when the update itself has none", async () => {
+	it("shows earlier notes when the target release itself has none", async () => {
 		await renderApp({
 			state: {
 				...downloadedState,
@@ -191,9 +191,91 @@ describe("update-ready notice", () => {
 			},
 		});
 
-		await page.getByTestId("update-ready-pill").hover();
-		await expect.element(page.getByText("1.2.3", { exact: true })).toBeVisible();
+		await page.getByTestId("update-notes-toggle").click();
 		await expect.element(page.getByText("Faster startup", { exact: true })).toBeVisible();
+	});
+
+	it("merges multi-release conventional notes into one flat list and omits dependency bumps", async () => {
+		await renderApp({
+			state: {
+				...downloadedState,
+				track: "preview",
+				installedTrack: "preview",
+				availableVersion: "1.0.2-preview-261209-03081",
+				downloadedVersion: "1.0.2-preview-261209-03081",
+				releaseNotes: [
+					{
+						...downloadedState.releaseNotes[0]!,
+						version: "1.0.2-preview-261209-03081",
+						items: [
+							"feat(shell): reveal the app log",
+							"fix(files): reopen the file pane",
+							"chore(deps-dev): bump oxfmt from 0.81.0 to 0.82.0 in the oxfmt group",
+						],
+					},
+					{
+						...downloadedState.releaseNotes[0]!,
+						version: "1.0.2-preview-261208-19420",
+						items: [
+							"feat(notebooks): show kernel restart status",
+							"chore(deps): bump phoria2 from 1.13.0 to 1.14.1",
+						],
+					},
+				],
+			},
+		});
+
+		const card = page.getByTestId("update-notice-card");
+		await expect.element(card).toBeVisible();
+		await expect.element(page.getByTestId("update-notes-popover")).not.toBeInTheDocument();
+
+		await page.getByTestId("update-notes-toggle").click();
+		const popover = page.getByTestId("update-notes-popover");
+		await expect.element(popover).toBeVisible();
+		await expect.element(popover.getByText("v1.0.2", { exact: true })).toBeVisible();
+		await expect.element(popover.getByText("Reveal the app log", { exact: true })).toBeVisible();
+		await expect
+			.element(popover.getByText("Show kernel restart status", { exact: true }))
+			.toBeVisible();
+		await expect.element(popover.getByText("Reopen the file pane", { exact: true })).toBeVisible();
+		await expect.element(popover.getByText(/oxfmt|phoria2|dependency/i)).not.toBeInTheDocument();
+	});
+
+	it("omits the notes toggle when a release only contains dependency bumps", async () => {
+		await renderApp({
+			state: {
+				...downloadedState,
+				releaseNotes: [
+					{
+						...downloadedState.releaseNotes[0]!,
+						items: [
+							"chore(deps-dev): bump oxfmt from 0.81.0 to 0.82.0 in the oxfmt group",
+							"chore(deps): bump phoria2 from 1.13.0 to 1.14.1",
+						],
+					},
+				],
+			},
+		});
+
+		await expect.element(page.getByTestId("update-ready-pill")).toBeVisible();
+		await expect.element(page.getByTestId("update-notes-toggle")).not.toBeInTheDocument();
+	});
+
+	it("closes the notes popover before prompting to confirm an install", async () => {
+		let popoverOpenDuringConfirm = true;
+		const confirm = vi.spyOn(globalThis, "confirm").mockImplementation(() => {
+			popoverOpenDuringConfirm =
+				document.querySelector("[data-qa-id='update-notes-popover']") !== null;
+			return false;
+		});
+		await renderApp({ state: downloadedState });
+
+		await page.getByTestId("update-notes-toggle").click();
+		await expect.element(page.getByTestId("update-notes-popover")).toBeVisible();
+
+		await page.getByTestId("update-ready-pill").click();
+		await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+		expect(popoverOpenDuringConfirm).toBe(false);
 	});
 
 	it("installs only after the person confirms", async () => {
@@ -253,7 +335,7 @@ describe("update-available notice", () => {
 			.element(pill)
 			.toHaveAccessibleName(`Update available: ${updateAvailableLabel(availableState)}`);
 		await expect.element(page.getByTestId("update-ready-pill")).not.toBeInTheDocument();
-		await pill.hover();
+		await page.getByTestId("update-notes-toggle").click();
 		await expect.element(page.getByText("Faster startup", { exact: true })).toBeVisible();
 
 		await pill.click();

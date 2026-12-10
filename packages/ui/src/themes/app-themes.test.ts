@@ -9,7 +9,10 @@ import {
 	getThemeAppearance,
 	getThemeChrome,
 	getThemeVariant,
+	isCustomAccent,
 	normalizeAppThemePreferences,
+	resolveAccentColor,
+	resolveAccentPalette,
 	themeCss,
 } from "./app-themes.js";
 
@@ -319,6 +322,71 @@ describe("app theme presets", () => {
 					contrast(terminal.selectionForeground, terminal.selectionBackground),
 					`${theme.id} ${mode} selected text`,
 				).toBeGreaterThanOrEqual(3);
+			}
+		}
+	});
+
+	it("supports custom hex accents with readable light and dark variants", () => {
+		expect(isCustomAccent("#38BDF8")).toBe(true);
+		expect(isCustomAccent("#38bdf8")).toBe(true);
+		expect(isCustomAccent("blue")).toBe(false);
+		expect(isCustomAccent("#fff")).toBe(false);
+		expect(isCustomAccent("#123456;color:red")).toBe(false);
+
+		expect(normalizeAppThemePreferences({ themeId: "dracula", accentId: " #38BDF8 " })).toEqual({
+			themeId: "dracula",
+			accentId: "#38bdf8",
+		});
+		for (const bad of ["#fff", "#gggggg", "#123456;color:red", "rgb(0,0,0)"]) {
+			expect(normalizeAppThemePreferences({ themeId: "kilo", accentId: bad })).toEqual(
+				DEFAULT_APP_THEME_PREFERENCES,
+			);
+		}
+
+		// Preserves colours that already clear contrast in a given mode.
+		expect(resolveAccentColor("#1d4ed8", "light")).toBe("#1d4ed8");
+		expect(resolveAccentColor("#38bdf8", "dark")).toBe("#38bdf8");
+		expect(resolveAccentColor("theme", "dark")).toBeNull();
+		expect(resolveAccentColor("blue", "dark")).toBe("#93c5fd");
+
+		const css = accentCss("#38BDF8");
+		expect(css).toContain("--primary:#38bdf8;");
+		expect(css).toContain("--primary-brand:var(--primary);");
+		expect(css).not.toContain("--background:");
+		expect(getThemeAppearance({ themeId: "anaconda", accentId: "#38bdf8" }, "dark")).toEqual(
+			getThemeAppearance({ themeId: "anaconda", accentId: "theme" }, "dark"),
+		);
+
+		const samples = [
+			"#000000",
+			"#ffffff",
+			"#ffdd00",
+			"#00ff00",
+			"#0000ff",
+			"#ff0000",
+			"#808080",
+			"#3b82f6",
+			"#e11d48",
+			"#10b981",
+			"#38bdf8",
+			"#f59e0b",
+		];
+		for (const hex of samples) {
+			const palette = resolveAccentPalette(hex);
+			expect(palette).not.toBeNull();
+			for (const mode of ["light", "dark"] as const) {
+				const { color, foreground } = palette![mode];
+				expect(color).toMatch(/^#[0-9a-f]{6}$/);
+				expect(foreground).toMatch(/^#[0-9a-f]{6}$/);
+				for (const background of [
+					foreground,
+					...APP_THEMES.map((theme) => getThemeChrome(theme.id)[mode].background),
+				]) {
+					expect(
+						contrast(color, background),
+						`custom ${hex} ${mode} (${color}) on ${background}`,
+					).toBeGreaterThanOrEqual(4.5);
+				}
 			}
 		}
 	});

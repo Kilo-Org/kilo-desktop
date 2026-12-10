@@ -52,7 +52,7 @@ export function TopBar({
 
 	return (
 		<header
-			className="titlebar-row mb-2 flex shrink-0 items-center pr-[calc(0.75rem+var(--window-controls-width))] pl-5.5 transition-[height,padding-top,margin-bottom] duration-150 ease-out data-collapsed:mb-0 data-collapsed:h-[max(0.5rem,env(titlebar-area-height,0px))] data-collapsed:pt-0 motion-reduce:transition-none"
+			className="titlebar-row mb-2 flex shrink-0 items-center pr-[calc(0.75rem+var(--window-controls-width))] pl-5.5 transition-[height,padding-top,margin-bottom] duration-[240ms] ease-[cubic-bezier(0.23,1,0.32,1)] data-collapsed:mb-0 data-collapsed:h-[max(0.5rem,env(titlebar-area-height,0px))] data-collapsed:pt-0 motion-reduce:transition-none"
 			data-qa-id="shell-top-bar"
 			data-sidebar-docked={open || undefined}
 			data-collapsed={(empty && open) || undefined}

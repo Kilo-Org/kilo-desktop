@@ -171,7 +171,7 @@ describe("LocalModelServerSettings", () => {
 	});
 
 	it("opens the catalog on the model from a models/install deep link", async () => {
-		const { baseElement } = await renderSettings(
+		await renderSettings(
 			{
 				"catalog.list": async () => ({ models: [catalogModel], total: 1 }),
 				"hardware.profile": async () => hardwareProfile,
@@ -185,7 +185,7 @@ describe("LocalModelServerSettings", () => {
 				search: { modelAction: "install", model: catalogModel.id },
 			}),
 		);
-		const dialog = page.elementLocator(baseElement).getByRole("dialog", {
+		const dialog = page.getByRole("dialog", {
 			name: "Anaconda Model Catalog",
 		});
 		await expect.element(dialog).toBeVisible();
@@ -194,7 +194,7 @@ describe("LocalModelServerSettings", () => {
 	});
 
 	it("keeps the details panel closed when a models/install deep link model is unknown", async () => {
-		const { baseElement } = await renderSettings(
+		await renderSettings(
 			{
 				"catalog.list": async () => ({ models: [catalogModel], total: 1 }),
 				"hardware.profile": async () => hardwareProfile,
@@ -208,7 +208,7 @@ describe("LocalModelServerSettings", () => {
 				search: { modelAction: "install", model: "missing-model" },
 			}),
 		);
-		const dialog = page.elementLocator(baseElement).getByRole("dialog", {
+		const dialog = page.getByRole("dialog", {
 			name: "Anaconda Model Catalog",
 		});
 		await expect.element(dialog.getByTestId("model-catalog-table")).toBeVisible();
@@ -302,7 +302,7 @@ describe("LocalModelServerSettings", () => {
 				resolveCatalog = resolve;
 			},
 		);
-		const { baseElement } = await renderSettings(
+		await renderSettings(
 			{
 				"catalog.list": () => catalogResponse,
 				"hardware.profile": async () => hardwareProfile,
@@ -316,7 +316,7 @@ describe("LocalModelServerSettings", () => {
 				search: { modelAction: "install", model: catalogModel.id },
 			}),
 		);
-		const dialog = page.elementLocator(baseElement).getByRole("dialog", {
+		const dialog = page.getByRole("dialog", {
 			name: "Anaconda Model Catalog",
 		});
 		await expect.element(dialog.getByTestId("model-catalog-detail-loading")).toBeVisible();

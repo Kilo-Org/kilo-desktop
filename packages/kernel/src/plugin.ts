@@ -1,6 +1,6 @@
 import type { AnyDomainObject } from "./domain-object";
 import type { AnyExtensionPoint } from "./extension-point";
-import type { ObjectTypeDefinition } from "./object-type";
+import type { EntityDefinition } from "./entity";
 import type { PluginSdk } from "./sdk";
 
 /**
@@ -31,7 +31,23 @@ export function definePlugin(entry: PluginEntry): PluginEntry {
 export interface PluginDefinitions {
 	readonly extensionPoints?: readonly AnyExtensionPoint[];
 	readonly domainObjects?: readonly AnyDomainObject[];
-	readonly objectTypes?: readonly ObjectTypeDefinition[];
+	readonly entities?: readonly EntityDefinition[];
+}
+
+/**
+ * The request a window makes to main before its kernel starts: the user
+ * plugins main loaded this launch, which the window loads too so both
+ * kernels run the same set.
+ */
+export const USER_PLUGINS_CHANNEL = "kernel:user-plugins";
+
+/** One user plugin as a window loads it: same-origin URLs of its modules. */
+export interface WindowUserPlugin {
+	readonly manifest: unknown;
+	/** Module exporting its `definitions`. */
+	readonly contracts?: string;
+	/** Module default-exporting its window entry. */
+	readonly web?: string;
 }
 
 export interface PluginRegistration {
@@ -39,5 +55,5 @@ export interface PluginRegistration {
 	readonly definitions?: PluginDefinitions;
 	/** This process's entry; absent when the plugin has nothing to run here. */
 	readonly entry?: PluginEntry;
-	readonly source?: "bundled" | "external";
+	readonly source?: "bundled" | "user";
 }

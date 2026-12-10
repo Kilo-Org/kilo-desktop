@@ -1,8 +1,8 @@
 import type { TerminalPalette, ThemeAppearance } from "./appearance-types.js";
 
-import type { ResolvedColorScheme } from "./theme-tokens.js";
+import { ACCENT_ROLE_DEFAULTS, type ResolvedColorScheme } from "./theme-tokens.js";
 
-export { APP_THEME_STORAGE_KEY } from "./theme-tokens.js";
+export { ACCENT_ROLE_DEFAULTS, APP_THEME_STORAGE_KEY } from "./theme-tokens.js";
 const ansiRoles = [
 	"black",
 	"red",
@@ -92,26 +92,6 @@ type RolePalette = {
 	/** Per-theme remap of accent roles onto existing tokens (see ACCENT_ROLE_DEFAULTS). */
 	roles?: Partial<typeof ACCENT_ROLE_DEFAULTS>;
 	ansi: AnsiPalette;
-};
-
-/**
- * Accent roles for places the raw accent can be unreadable. Defaults alias the
- * accent so themes render exactly as with `primary` directly; a theme may
- * remap them onto other existing tokens (never new colors).
- * - ink: link text, spinners, status dots, progress, checked toggle track.
- * - soft: selected/active chips, badges and icon tiles (wash + accent text).
- * - brand: the few brand moments (composer Send); edge outlines a fill too pale for its surface.
- */
-export const ACCENT_ROLE_DEFAULTS = {
-	"primary-ink": "var(--primary)",
-	"primary-ink-foreground": "var(--primary-foreground)",
-	"primary-soft": "color-mix(in oklab, var(--primary) 10%, transparent)",
-	"primary-soft-foreground": "var(--primary)",
-	"primary-brand": "var(--primary)",
-	"primary-brand-foreground": "var(--primary-foreground)",
-	"primary-brand-edge": "transparent",
-	"primary-brand-badge": "var(--primary-soft)",
-	"primary-brand-badge-foreground": "var(--primary-soft-foreground)",
 };
 
 const KILO_YELLOW = "#ffdd00";
@@ -1060,6 +1040,94 @@ export const DEFAULT_APP_THEME_PREFERENCES: AppThemePreferences = {
 	accentId: "theme",
 };
 
+const CUSTOM_ACCENT_HEX = /^#[0-9a-f]{6}$/i;
+const LIGHT_CONTRAST_SURFACE = APP_THEMES.map(
+	({ id }) => getThemeChrome(id).light.background,
+).reduce((darkest, bg) => (relativeLuminance(bg) < relativeLuminance(darkest) ? bg : darkest));
+const DARK_CONTRAST_SURFACE = APP_THEMES.map(({ id }) => getThemeChrome(id).dark.background).reduce(
+	(lightest, bg) => (relativeLuminance(bg) > relativeLuminance(lightest) ? bg : lightest),
+);
+
+export type AccentPalette = Record<ResolvedColorScheme, { color: string; foreground: string }>;
+
+export function isCustomAccent(accentId: string): boolean {
+	return CUSTOM_ACCENT_HEX.test(accentId);
+}
+
+function normalizeCustomAccent(value: unknown): string | null {
+	if (typeof value !== "string") return null;
+	const trimmed = value.trim();
+	return CUSTOM_ACCENT_HEX.test(trimmed) ? trimmed.toLowerCase() : null;
+}
+
+function hexToHsl(hex: string): [number, number, number] {
+	const r = Number.parseInt(hex.slice(1, 3), 16) / 255;
+	const g = Number.parseInt(hex.slice(3, 5), 16) / 255;
+	const b = Number.parseInt(hex.slice(5, 7), 16) / 255;
+	const max = Math.max(r, g, b);
+	const min = Math.min(r, g, b);
+	const l = (max + min) / 2;
+	if (max === min) return [0, 0, l];
+	const d = max - min;
+	const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+	let h = 0;
+	if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+	else if (max === g) h = (b - r) / d + 2;
+	else h = (r - g) / d + 4;
+	return [h / 6, s, l];
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+	const channel = (offset: number) => {
+		const k = (offset + h * 12) % 12;
+		const a = s * Math.min(l, 1 - l);
+		const value = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+		return Math.round(value * 255)
+			.toString(16)
+			.padStart(2, "0");
+	};
+	return `#${channel(0)}${channel(8)}${channel(4)}`;
+}
+
+function adjustLightnessForContrast(
+	hex: string,
+	surface: string,
+	direction: "darken" | "lighten",
+): string {
+	if (contrastRatio(hex, surface) >= MIN_TEXT_CONTRAST) return hex;
+	const [h, s, l] = hexToHsl(hex);
+	let low = direction === "darken" ? 0 : l;
+	let high = direction === "darken" ? l : 1;
+	let best = direction === "darken" ? "#000000" : "#ffffff";
+	for (let step = 0; step < 14; step += 1) {
+		const mid = (low + high) / 2;
+		const candidate = hslToHex(h, s, mid);
+		if (contrastRatio(candidate, surface) >= MIN_TEXT_CONTRAST) {
+			best = candidate;
+			if (direction === "darken") low = mid;
+			else high = mid;
+		} else if (direction === "darken") {
+			high = mid;
+		} else {
+			low = mid;
+		}
+	}
+	return best;
+}
+
+function customAccentPalette(hex: string): AccentPalette {
+	const [h, s] = hexToHsl(hex);
+	const lightColor = adjustLightnessForContrast(hex, LIGHT_CONTRAST_SURFACE, "darken");
+	const darkColor = adjustLightnessForContrast(hex, DARK_CONTRAST_SURFACE, "lighten");
+	const tintedDarkInk = hslToHex(h, Math.min(s, 0.7), 0.1);
+	const darkForeground =
+		contrastRatio(darkColor, tintedDarkInk) >= MIN_TEXT_CONTRAST ? tintedDarkInk : "#090b0c";
+	return {
+		light: { color: lightColor, foreground: "#ffffff" },
+		dark: { color: darkColor, foreground: darkForeground },
+	};
+}
+
 export function normalizeAppThemePreferences(value: unknown): AppThemePreferences {
 	const input =
 		value !== null && typeof value === "object" && !Array.isArray(value)
@@ -1069,7 +1137,10 @@ export function normalizeAppThemePreferences(value: unknown): AppThemePreference
 		themeId:
 			APP_THEMES.find(({ id }) => id === input.themeId)?.id ??
 			DEFAULT_APP_THEME_PREFERENCES.themeId,
-		accentId: ACCENTS.find(({ id }) => id === input.accentId)?.id ?? "theme",
+		accentId:
+			ACCENTS.find(({ id }) => id === input.accentId)?.id ??
+			normalizeCustomAccent(input.accentId) ??
+			"theme",
 	};
 }
 
@@ -1080,13 +1151,18 @@ export function getThemeVariant(themeId: string, mode: ResolvedColorScheme): The
 	return theme.variants[mode];
 }
 
-type Accent = (typeof ACCENTS)[number];
-
-function curatedAccent(accentId: string): Accent | undefined {
-	return ACCENTS.find(({ id }) => id === accentId && id !== "theme");
+export function resolveAccentPalette(accentId: string): AccentPalette | null {
+	const preset = ACCENTS.find(({ id }) => id === accentId && id !== "theme");
+	if (preset) return { light: preset.light, dark: preset.dark };
+	const custom = normalizeCustomAccent(accentId);
+	return custom ? customAccentPalette(custom) : null;
 }
 
-function accentTokens(accent: Accent, mode: ResolvedColorScheme): Record<string, string> {
+export function resolveAccentColor(accentId: string, mode: ResolvedColorScheme): string | null {
+	return resolveAccentPalette(accentId)?.[mode].color ?? null;
+}
+
+function accentTokens(accent: AccentPalette, mode: ResolvedColorScheme): Record<string, string> {
 	const { color, foreground } = accent[mode];
 	return {
 		...ACCENT_ROLE_DEFAULTS,
@@ -1117,7 +1193,7 @@ function schemeRules(tokensFor: (mode: ResolvedColorScheme) => Record<string, st
 
 export function themeCss(preferences: AppThemePreferences): string {
 	const { themeId, accentId } = normalizeAppThemePreferences(preferences);
-	const accent = curatedAccent(accentId);
+	const accent = resolveAccentPalette(accentId);
 	return schemeRules((mode) => ({
 		...getThemeVariant(themeId, mode).tokens,
 		...(accent && accentTokens(accent, mode)),
@@ -1129,7 +1205,7 @@ export function themeCss(preferences: AppThemePreferences): string {
  * saved theme's CSS, so it must not restate any theme surface.
  */
 export function accentCss(accentId: string): string {
-	const accent = curatedAccent(accentId);
+	const accent = resolveAccentPalette(accentId);
 	return accent ? schemeRules((mode) => accentTokens(accent, mode)) : "";
 }
 

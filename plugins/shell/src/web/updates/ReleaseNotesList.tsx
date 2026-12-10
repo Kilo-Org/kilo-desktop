@@ -1,65 +1,224 @@
-import type { ReleaseNotes as DesktopReleaseNotes } from "@kilo-desktop/kernel";
+import type { ReleaseNotes } from "@kilo-desktop/kernel";
 import { MarkdownContent } from "@kilo-desktop/ui/components/markdown-content";
-import { Separator } from "@kilo-desktop/ui/components/separator";
+import { cn } from "@kilo-desktop/ui/lib/utils";
+
+import {
+	extractHighlightItems,
+	formatReleaseDate,
+	formatReleaseVersion,
+	groupReleaseNoteItems,
+} from "./formatReleaseNotes";
+
+const MARKDOWN_NOTES_CLASS =
+	"text-foreground/90 space-y-1.5 text-[13px] leading-[1.5] [&_h1]:text-[13px] [&_h2]:text-[13px] [&_h3]:text-[13px] [&_li]:my-0.5 [&_p]:my-1 [&_ul]:my-1 [&_ul]:pl-4";
+
+interface ReleaseNotesListProps {
+	notes: readonly ReleaseNotes[];
+	/** Release whose version is already named by the surrounding heading. */
+	targetVersion?: string | null | undefined;
+	/** Combine all releases into one flat categorized list without per-build headers. */
+	mergeReleases?: boolean;
+}
+
+interface NoteGroup {
+	readonly label: string | null;
+	readonly badgeClass: string;
+	readonly dotClass: string;
+	readonly items: readonly string[];
+}
+
+function ReleaseVersionLabel({
+	version,
+	publishedAt,
+}: {
+	readonly version: string;
+	readonly publishedAt?: string | null;
+}) {
+	const parsed = formatReleaseVersion(version);
+	const date = formatReleaseDate(publishedAt);
+	if (parsed?.channel) {
+		const secondary = date ?? parsed.channel;
+		return (
+			<div className="text-muted-foreground/75 text-2xs flex shrink-0 items-center gap-1">
+				<code title={parsed.full} className="text-muted-foreground font-mono tabular-nums">
+					{parsed.label}
+				</code>
+				<span aria-hidden="true">·</span>
+				<span>{secondary}</span>
+			</div>
+		);
+	}
+	return (
+		<code className="text-muted-foreground text-2xs inline-block shrink-0 font-mono tabular-nums">
+			{version}
+		</code>
+	);
+}
+
+function GroupedItemsList({
+	items,
+	highlights,
+}: {
+	readonly items: readonly string[];
+	readonly highlights?: ReadonlySet<string>;
+}) {
+	const grouped = groupReleaseNoteItems(items, highlights);
+	const hasNamedCategories =
+		grouped.highlights.length > 0 || grouped.features.length > 0 || grouped.fixes.length > 0;
+	const groups: readonly NoteGroup[] = [
+		{
+			label: "Highlights",
+			badgeClass: "bg-foreground/10 text-foreground",
+			dotClass: "bg-foreground/60",
+			items: grouped.highlights,
+		},
+		{
+			label: "New",
+			badgeClass: "bg-success-surface text-success-foreground",
+			dotClass: "bg-success/70",
+			items: grouped.features,
+		},
+		{
+			label: "Fixed",
+			badgeClass: "bg-info-surface text-info-foreground",
+			dotClass: "bg-info/70",
+			items: grouped.fixes,
+		},
+		{
+			label: hasNamedCategories ? "Other" : null,
+			badgeClass: "bg-muted text-muted-foreground",
+			dotClass: "bg-muted-foreground/45",
+			items: grouped.other,
+		},
+	].filter((group) => group.items.length > 0);
+
+	if (groups.length === 0) return null;
+
+	return (
+		<div className="space-y-3">
+			{groups.map((group) => (
+				<div key={group.label ?? "changes"} className="space-y-2">
+					{group.label ? (
+						<span
+							className={cn(
+								"inline-flex items-center rounded px-2 py-0.5 text-[11px] leading-tight font-semibold",
+								group.badgeClass,
+							)}
+						>
+							{group.label}
+						</span>
+					) : null}
+					<ul className="space-y-2">
+						{group.items.map((item, itemIndex) => (
+							<li
+								key={`${itemIndex}-${item}`}
+								className="text-foreground/90 flex items-start gap-2 text-[13px] leading-[1.5]"
+							>
+								<span
+									aria-hidden="true"
+									className={cn("mt-[0.52rem] size-1.5 shrink-0 rounded-full", group.dotClass)}
+								/>
+								<span className="min-w-0 break-words">{item}</span>
+							</li>
+						))}
+					</ul>
+				</div>
+			))}
+		</div>
+	);
+}
 
 /**
- * Lists release notes newest first. The block for `targetVersion` (the update being installed)
- * sits unlabeled under the heading; every other block names its version, so when the target
- * release has no notes of its own, the earlier items are not mistaken for its changes.
+ * Renders the release notes for the pending update (newest first). Each
+ * release shows its grouped user-facing items when present, omitting
+ * dependency bumps, or falls back to sanitized markdown prose.
  */
 export function ReleaseNotesList({
 	notes,
 	targetVersion,
-	showHeading = true,
-}: {
-	readonly notes: readonly DesktopReleaseNotes[];
-	readonly targetVersion: string | null | undefined;
-	readonly showHeading?: boolean;
-}) {
-	const visibleNotes = notes.filter(hasVisibleReleaseNotes);
+	mergeReleases = false,
+}: ReleaseNotesListProps) {
+	const visible = notes.filter(hasVisibleReleaseNotes);
+	if (visible.length === 0) return null;
+
+	if (mergeReleases) {
+		const mergedItems = visible.flatMap((release) => release.items);
+		const mergedHighlights = new Set<string>();
+		for (const release of visible) {
+			for (const item of extractHighlightItems(release.bodyMarkdown)) {
+				mergedHighlights.add(item);
+			}
+		}
+		const markdownEntries = visible
+			.filter((release) => release.items.length === 0)
+			.map((release) => ({
+				version: release.version,
+				body: renderableBodyMarkdown(release.bodyMarkdown),
+			}))
+			.filter((entry) => entry.body.length > 0);
+		return (
+			<div className="space-y-3">
+				{mergedItems.length > 0 ? (
+					<GroupedItemsList items={mergedItems} highlights={mergedHighlights} />
+				) : null}
+				{markdownEntries.map((entry) => (
+					<MarkdownContent key={entry.version} text={entry.body} className={MARKDOWN_NOTES_CLASS} />
+				))}
+			</div>
+		);
+	}
 
 	return (
-		<section aria-label="Release notes">
-			{showHeading ? (
-				<h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
-					What's changed
-				</h3>
-			) : null}
-			{visibleNotes.map((release, releaseIndex) => {
-				const labeled = releaseIndex > 0 || release.version !== targetVersion;
+		<div className="space-y-3">
+			{visible.map((release, releaseIndex) => {
+				const showVersionLabel = releaseIndex > 0 || release.version !== targetVersion;
 				return (
-					<div key={release.version} className={showHeading && releaseIndex === 0 ? "mt-2" : ""}>
-						{releaseIndex > 0 ? <Separator className="my-3" /> : null}
-						{labeled ? (
-							<code className="text-muted-foreground text-2xs font-medium">{release.version}</code>
+					<section
+						key={`${release.version}-${releaseIndex}`}
+						className={cn("space-y-2", releaseIndex > 0 && "border-border-subtle border-t pt-3")}
+					>
+						{showVersionLabel ? (
+							<ReleaseVersionLabel version={release.version} publishedAt={release.publishedAt} />
 						) : null}
 						{release.items.length > 0 ? (
-							<ul className={`${labeled ? "mt-2" : ""} space-y-1.5 pl-4 text-xs leading-5`}>
-								{release.items.map((item, itemIndex) => (
-									<li className="list-disc break-words" key={`${itemIndex}:${item}`}>
-										{item}
-									</li>
-								))}
-							</ul>
+							<GroupedItemsList
+								items={release.items}
+								highlights={extractHighlightItems(release.bodyMarkdown)}
+							/>
 						) : (
 							<MarkdownContent
-								text={bodyWithoutChangelogLink(release)}
-								className={`${labeled ? "mt-2" : ""} text-xs leading-5 break-words`}
+								text={renderableBodyMarkdown(release.bodyMarkdown)}
+								className={MARKDOWN_NOTES_CLASS}
 							/>
 						)}
-					</div>
+					</section>
 				);
 			})}
-		</section>
+		</div>
 	);
 }
 
-export function hasVisibleReleaseNotes(release: DesktopReleaseNotes): boolean {
-	return release.items.length > 0 || bodyWithoutChangelogLink(release).length > 0;
+/** Whether a release has any user-visible notes to render. */
+export function hasVisibleReleaseNotes(release: ReleaseNotes): boolean {
+	if (release.items.length > 0) {
+		const grouped = groupReleaseNoteItems(
+			release.items,
+			extractHighlightItems(release.bodyMarkdown),
+		);
+		return (
+			grouped.highlights.length > 0 ||
+			grouped.features.length > 0 ||
+			grouped.fixes.length > 0 ||
+			grouped.other.length > 0
+		);
+	}
+	return renderableBodyMarkdown(release.bodyMarkdown).length > 0;
 }
 
-// GitHub's generated notes always end with a "**Full Changelog**: <compare URL>" line, so a
-// re-published build with no new commits has nothing else; that link alone is not worth showing.
-function bodyWithoutChangelogLink(release: DesktopReleaseNotes): string {
-	return release.bodyMarkdown.replace(/^\s*\*\*full changelog\*\*:.*$/gim, "").trim();
+function renderableBodyMarkdown(markdown: string): string {
+	return markdown
+		.split("\n")
+		.filter((line) => !/^\*\*full changelog\*\*:/i.test(line.trim()))
+		.join("\n")
+		.trim();
 }

@@ -5,7 +5,7 @@ import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { AnacondaLogo } from "@kilo-desktop/ui/components/anaconda-logo";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Skeleton, SkeletonText } from "@kilo-desktop/ui/components/skeleton";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 
 import { AnacondaAccount, type AnacondaAccountSession } from "../contracts";
@@ -51,70 +51,71 @@ function AnacondaAccountRowView({
 	};
 
 	return (
-		<SummaryCard.Row data-qa-id="account-anaconda-row">
-			<AnacondaIcon />
-			<SummaryCard.Content>
-				<SummaryCard.Title className="w-full min-w-0 gap-1.5">
-					<span className="shrink-0">Anaconda</span>
-					<span aria-hidden="true" className="text-muted-foreground font-normal">
-						·
-					</span>
-					<span
-						className="text-muted-foreground min-w-0 truncate font-normal"
-						data-qa-id={
-							session.status === "authenticated"
-								? "account-anaconda-email"
-								: "account-anaconda-status"
-						}
-					>
-						{describe(session)}
-					</span>
-				</SummaryCard.Title>
-				<SummaryCard.Description className="line-clamp-none">
-					{ANACONDA_ACCOUNT_SUMMARY}
-				</SummaryCard.Description>
-			</SummaryCard.Content>
-			<SummaryCard.Actions className="gap-1" data-qa-id="account-anaconda-actions">
-				{session.status === "authenticated" ? (
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						disabled={pending !== null}
-						onClick={() => void handleSignOut()}
-						data-qa-id="account-anaconda-sign-out"
-					>
-						<LogOutIcon data-icon="inline-start" />
-						Sign out
-					</Button>
-				) : (
-					<>
-						{pending === "sign-in" ? (
-							<Button
-								type="button"
-								variant="ghost"
-								size="sm"
-								onClick={() => void cancelSignIn()}
-								data-qa-id="account-anaconda-cancel-sign-in"
-							>
-								Cancel
-							</Button>
-						) : null}
+		<div className={SUMMARY_CARD_SURFACE}>
+			<SummaryCard.Row data-qa-id="account-anaconda-row">
+				<AnacondaIcon />
+				<SummaryCard.Content>
+					<SummaryCard.Title className="w-full min-w-0 gap-1.5">
+						<span className="shrink-0">Anaconda</span>
+						<span aria-hidden="true" className="text-muted-foreground font-normal">
+							·
+						</span>
+						<span
+							className="text-muted-foreground min-w-0 truncate font-normal"
+							data-qa-id={
+								session.status === "authenticated"
+									? "account-anaconda-email"
+									: "account-anaconda-status"
+							}
+						>
+							{describe(session)}
+						</span>
+					</SummaryCard.Title>
+					<SummaryCard.Description className="line-clamp-none">
+						{ANACONDA_ACCOUNT_SUMMARY}
+					</SummaryCard.Description>
+				</SummaryCard.Content>
+				<SummaryCard.Actions className="gap-1" data-qa-id="account-anaconda-actions">
+					{session.status === "authenticated" ? (
 						<Button
 							type="button"
-							variant="outline"
-							size="sm"
+							variant="secondary"
+
 							disabled={pending !== null}
-							onClick={() => void handleSignIn()}
-							data-qa-id="account-anaconda-sign-in"
+							onClick={() => void handleSignOut()}
+							data-qa-id="account-anaconda-sign-out"
 						>
-							<LogInIcon data-icon="inline-start" />
-							{pending === "sign-in" ? "Waiting for browser…" : "Sign in"}
+							<LogOutIcon data-icon="inline-start" />
+							Sign out
 						</Button>
-					</>
-				)}
-			</SummaryCard.Actions>
-		</SummaryCard.Row>
+					) : (
+						<>
+							{pending === "sign-in" ? (
+								<Button
+									type="button"
+									variant="ghost"
+
+									onClick={() => void cancelSignIn()}
+									data-qa-id="account-anaconda-cancel-sign-in"
+								>
+									Cancel
+								</Button>
+							) : null}
+							<Button
+								type="button"
+								variant="secondary"
+								disabled={pending !== null}
+								onClick={() => void handleSignIn()}
+								data-qa-id="account-anaconda-sign-in"
+							>
+								<LogInIcon data-icon="inline-start" />
+								{pending === "sign-in" ? "Waiting for browser…" : "Sign in"}
+							</Button>
+						</>
+					)}
+				</SummaryCard.Actions>
+			</SummaryCard.Row>
+		</div>
 	);
 }
 
@@ -138,20 +139,22 @@ function AnacondaIcon() {
 
 function AnacondaRowLoading() {
 	return (
-		<SummaryCard.Row data-qa-id="account-anaconda-row" data-state="loading" aria-busy="true">
-			<AnacondaIcon />
-			<SummaryCard.Content>
-				<SummaryCard.Title className="w-full min-w-0 gap-1.5">
-					<span className="shrink-0">Anaconda</span>
-					<SkeletonText className="w-40" />
-				</SummaryCard.Title>
-				<SummaryCard.Description className="line-clamp-none">
-					{ANACONDA_ACCOUNT_SUMMARY}
-				</SummaryCard.Description>
-			</SummaryCard.Content>
-			<SummaryCard.Actions>
-				<Skeleton className="h-7 w-20" />
-			</SummaryCard.Actions>
-		</SummaryCard.Row>
+		<div className={SUMMARY_CARD_SURFACE}>
+			<SummaryCard.Row data-qa-id="account-anaconda-row" data-state="loading" aria-busy="true">
+				<AnacondaIcon />
+				<SummaryCard.Content>
+					<SummaryCard.Title className="w-full min-w-0 gap-1.5">
+						<span className="shrink-0">Anaconda</span>
+						<SkeletonText className="w-40" />
+					</SummaryCard.Title>
+					<SummaryCard.Description className="line-clamp-none">
+						{ANACONDA_ACCOUNT_SUMMARY}
+					</SummaryCard.Description>
+				</SummaryCard.Content>
+				<SummaryCard.Actions>
+					<Skeleton className="h-8 w-20" />
+				</SummaryCard.Actions>
+			</SummaryCard.Row>
+		</div>
 	);
 }

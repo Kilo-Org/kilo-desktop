@@ -206,7 +206,7 @@ describe("an anaconda.org install link", () => {
 			expect(host.tracked).toEqual([
 				{
 					event: "Package Install Link Received",
-					data: { hasVersion: true, hasChannel: true, source: "dot-org" },
+					data: { packageCount: 1, hasVersion: true, hasChannel: true, source: "dot-org" },
 				},
 			]);
 		});
@@ -341,6 +341,70 @@ describe("an anaconda.org install link", () => {
 			prefix: "/opt/anaconda3/envs/numpy",
 			packages: ["numpy=1.26.4"],
 			// The link's own channel leads.
+			channels: ["conda-forge", "defaults"],
+		});
+	});
+
+	it("lists every package of an Install all link and installs them all into an environment", async () => {
+		const installPackages = vi.fn(async (_input: CondaPackagesInstallInput) => ({
+			jobId: "j",
+			envName: "dev",
+			installed: [],
+		}));
+		await renderLink({
+			search: link({ package: "matplotlib,pandas=2.2.3,scipy", channel: "main" }),
+			installPackages,
+		});
+
+		const dialog = screen.getByTestId("environments-install-link-dialog");
+		await expect.element(dialog).toHaveAttribute("data-step", "target");
+		await expect.element(dialog).toMatchTextContent("Install 3 packages");
+		await expect
+			.element(screen.getByTestId("environments-install-link-packages"))
+			.toHaveTextContent("matplotlibpandas=2.2.3scipy");
+
+		await userEvent.click(screen.getByRole("button", { name: "Install into dev" }));
+		await expect.element(screen.getByTestId("environments-conda-add-pkg-dialog")).toBeVisible();
+		await expect
+			.element(screen.getByTestId("environments-conda-add-pkg-selected-item"))
+			.toHaveLength(3);
+		// Searching for one of several packages would hide the others' rows.
+		await expect.element(screen.getByTestId("environments-conda-add-pkg-search")).toHaveValue("");
+
+		const install = screen.getByTestId("environments-conda-add-pkg-install-btn");
+		await expect.element(install, { timeout: 4000 }).toBeEnabled();
+		await userEvent.click(install);
+		await vi.waitFor(() => expect(installPackages).toHaveBeenCalledOnce());
+		expect(installPackages.mock.calls[0]![0]).toMatchObject({
+			prefix: "/opt/anaconda3/envs/dev",
+			packages: ["matplotlib", "pandas=2.2.3", "scipy"],
+			channels: ["defaults", "conda-forge"],
+		});
+	});
+
+	it("creates a new environment, named after the first package, with every package of the link", async () => {
+		const createEnvironment = vi.fn(async (input: CondaEnvsCreateInput) => ({
+			jobId: "j",
+			environment: { name: input.name, prefix: input.prefix ?? "" },
+		}));
+		await renderLink({
+			search: link({ package: "matplotlib,pandas,scipy", channel: "conda-forge" }),
+			createEnvironment,
+		});
+
+		await userEvent.click(screen.getByTestId("environments-install-link-new-env"));
+		await expect.element(screen.getByTestId("environments-create-dialog")).toBeVisible();
+		await expect.element(screen.getByTestId("environments-create-name")).toHaveValue("matplotlib");
+		await expect.element(screen.getByTestId("environments-create-selected-item")).toHaveLength(3);
+		await expect.element(screen.getByTestId("environments-create-package-search")).toHaveValue("");
+
+		const submit = screen.getByTestId("environments-create-submit");
+		await expect.element(submit).toBeEnabled();
+		await userEvent.click(submit);
+		await vi.waitFor(() => expect(createEnvironment).toHaveBeenCalledOnce());
+		expect(createEnvironment.mock.calls[0]![0]).toMatchObject({
+			name: "matplotlib",
+			packages: ["matplotlib", "pandas", "scipy"],
 			channels: ["conda-forge", "defaults"],
 		});
 	});

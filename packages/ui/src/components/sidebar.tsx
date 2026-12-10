@@ -41,6 +41,12 @@ const SIDEBAR_WIDTH_MOBILE = "18rem";
 const SIDEBAR_WIDTH_ICON = "3rem";
 const SIDEBAR_KEYBOARD_SHORTCUT = "b";
 const SIDEBAR_HOVER_CLOSE_DELAY_MS = 200;
+const SIDEBAR_TOGGLE_SPRING = {
+	type: "spring" as const,
+	stiffness: 640,
+	damping: 44,
+	mass: 0.75,
+};
 
 type SidebarContextProps = {
 	state: "expanded" | "collapsed";
@@ -144,12 +150,12 @@ function SidebarProvider({
 			void animate(
 				progress,
 				openState ? 1 : 0,
-				reduceMotion ? SHELL_LAYOUT_SNAP : SHELL_LAYOUT_SPRING,
+				reduceMotion ? SHELL_LAYOUT_SNAP : SIDEBAR_TOGGLE_SPRING,
 			);
 			void animate(
 				panelProgress,
 				openState ? 1 : 0,
-				reduceMotion ? SHELL_LAYOUT_SNAP : SHELL_LAYOUT_SPRING,
+				reduceMotion ? SHELL_LAYOUT_SNAP : SIDEBAR_TOGGLE_SPRING,
 			);
 		},
 		[cancelTransientClose, setOpenProp, open, progress, panelProgress, reduceMotion],
@@ -266,6 +272,8 @@ function Sidebar({
 	side = "left",
 	variant = "sidebar",
 	collapsible = "offcanvas",
+	// local: allows Frame to mount SidebarRail alongside the main container so it aligns with its inset and height.
+	rail = true,
 	className,
 	children,
 	dir,
@@ -277,6 +285,7 @@ function Sidebar({
 	side?: "left" | "right";
 	variant?: "sidebar" | "floating" | "inset";
 	collapsible?: "offcanvas" | "icon" | "none";
+	rail?: boolean;
 }) {
 	const {
 		isMobile,
@@ -291,13 +300,59 @@ function Sidebar({
 		panelProgress,
 		widthPx,
 	} = useSidebar();
+	const isOverlay = (nextProgress: number, nextPanelProgress: number) =>
+		nextPanelProgress > nextProgress + 0.001;
 	const gapWidth = useTransform(
 		[progress, widthPx],
 		([nextProgress, nextWidth]) => (nextWidth as number) * (nextProgress as number),
 	);
 	const offcanvasOffset = useTransform(
-		[panelProgress, widthPx],
-		([nextProgress, nextWidth]) => -(nextWidth as number) * (1 - (nextProgress as number)),
+		[progress, panelProgress, widthPx],
+		([nextProgress, nextPanelProgress, nextWidth]) =>
+			isOverlay(nextProgress as number, nextPanelProgress as number)
+				? -(nextWidth as number) * (1 - (nextPanelProgress as number))
+				: 0,
+	);
+	const containerClipPath = useTransform(
+		[progress, panelProgress, widthPx],
+		([nextProgress, nextPanelProgress, nextWidth]) => {
+			const raw = nextProgress as number;
+			if (isOverlay(raw, nextPanelProgress as number) || raw >= 0.999) return "none";
+			const hidden = Math.max(0, (nextWidth as number) * (1 - Math.max(0, raw)));
+			return side === "left" ? `inset(0px ${hidden}px 0px 0px)` : `inset(0px 0px 0px ${hidden}px)`;
+		},
+	);
+	const contentTransform = useTransform(
+		[progress, panelProgress, widthPx],
+		([nextProgress, nextPanelProgress, nextWidth]) => {
+			const raw = nextProgress as number;
+			if (isOverlay(raw, nextPanelProgress as number) || raw >= 0.999) return "none";
+			const p = Math.max(0, Math.min(1, raw));
+			const inv = 1 - p;
+			const direction = side === "left" ? -1 : 1;
+			const dx = direction * (nextWidth as number) * inv;
+			const rotY = direction * 28 * inv;
+			return `translate3d(${dx}px, 0, 0) perspective(1180px) rotateY(${rotY}deg)`;
+		},
+	);
+	const contentFilter = useTransform(
+		[progress, panelProgress],
+		([nextProgress, nextPanelProgress]) => {
+			const raw = nextProgress as number;
+			if (isOverlay(raw, nextPanelProgress as number) || raw >= 0.999) return "none";
+			const p = Math.max(0, Math.min(1, raw));
+			const blur = 3.5 * (1 - p);
+			const brightness = 0.78 + 0.22 * p;
+			return `blur(${blur.toFixed(2)}px) brightness(${brightness.toFixed(3)})`;
+		},
+	);
+	const contentOpacity = useTransform(
+		[progress, panelProgress],
+		([nextProgress, nextPanelProgress]) => {
+			const raw = nextProgress as number;
+			if (isOverlay(raw, nextPanelProgress as number)) return 1;
+			return Math.max(0, Math.min(1, (raw - 0.16) / 0.84));
+		},
 	);
 
 	if (collapsible === "none") {
@@ -359,9 +414,12 @@ function Sidebar({
 			<motion.div
 				data-slot="sidebar-container"
 				data-side={side}
-				style={side === "left" ? { left: offcanvasOffset } : { right: offcanvasOffset }}
+				style={{
+					...(side === "left" ? { left: offcanvasOffset } : { right: offcanvasOffset }),
+					clipPath: containerClipPath,
+				}}
 				className={cn(
-					"fixed inset-y-0 z-10 flex h-svh w-(--sidebar-width) group-data-[transient=true]:z-40",
+					"fixed inset-y-0 z-10 flex h-svh w-(--sidebar-width) group-data-[state=collapsed]:pointer-events-none group-data-[transient=true]:pointer-events-auto group-data-[transient=true]:z-40",
 					variant === "floating" || variant === "inset"
 						? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
 						: "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
@@ -399,9 +457,20 @@ function Sidebar({
 					}}
 					{...props}
 				>
-					{children}
+					<motion.div
+						data-slot="sidebar-motion"
+						className="flex size-full min-h-0 flex-col [backface-visibility:hidden]"
+						style={{
+							transform: contentTransform,
+							filter: contentFilter,
+							opacity: contentOpacity,
+							transformOrigin: side === "left" ? "100% 50%" : "0% 50%",
+						}}
+					>
+						{children}
+					</motion.div>
 				</div>
-				<SidebarRail />
+				{rail ? <SidebarRail /> : null}
 			</motion.div>
 		</div>
 	);

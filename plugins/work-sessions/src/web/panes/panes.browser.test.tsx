@@ -298,6 +298,50 @@ describe("session panes", () => {
 		expect(frame().overflowY).toBe("visible");
 	});
 
+	it("keeps the tiled pane's right gap steady while the sidebar collapses and expands", async () => {
+		const { host } = await renderPanes({ panes: withPanes([pane("a")]) });
+		const islandLocator = page.getByTestId("chat-pane-island");
+		await expect.element(islandLocator).toBeVisible();
+		const island = islandLocator.element();
+		const gap = document.querySelector<HTMLElement>('[data-slot="sidebar-gap"]')!;
+		const initialGapWidth = gap.getBoundingClientRect().width;
+		expect(initialGapWidth).toBeGreaterThan(0);
+		await vi.waitFor(() => {
+			expect(
+				Math.abs(window.innerWidth - island.getBoundingClientRect().right - 8),
+			).toBeLessThanOrEqual(1);
+		});
+		const initialRightGap = window.innerWidth - island.getBoundingClientRect().right;
+
+		const trackRightGap = (settled: (gapWidth: number) => boolean) =>
+			new Promise<{ maxDrift: number; midFrames: number }>((resolve) => {
+				let maxDrift = 0;
+				let midFrames = 0;
+				const step = () => {
+					const gapWidth = gap.getBoundingClientRect().width;
+					const rightGap = window.innerWidth - island.getBoundingClientRect().right;
+					maxDrift = Math.max(maxDrift, Math.abs(rightGap - initialRightGap));
+					if (gapWidth > 1 && gapWidth < initialGapWidth - 1) midFrames += 1;
+					if (settled(gapWidth)) {
+						resolve({ maxDrift, midFrames });
+						return;
+					}
+					requestAnimationFrame(step);
+				};
+				requestAnimationFrame(step);
+			});
+
+		await host.renderer.commands.execute("kilo.shell/toggle-sidebar");
+		const collapse = await trackRightGap((width) => width <= 0.5);
+		expect(collapse.midFrames).toBeGreaterThan(0);
+		expect(collapse.maxDrift).toBeLessThanOrEqual(1);
+
+		await host.renderer.commands.execute("kilo.shell/toggle-sidebar");
+		const expand = await trackRightGap((width) => Math.abs(width - initialGapWidth) <= 0.5);
+		expect(expand.midFrames).toBeGreaterThan(0);
+		expect(expand.maxDrift).toBeLessThanOrEqual(1);
+	});
+
 	it("brings the shell's card back on the New Session page while a left work session stays mounted", async () => {
 		const other = workSession("wses_2", { title: "Other", workspaceId: APP.id });
 		const frame = () => getComputedStyle(page.getByTestId("shell-main").element());

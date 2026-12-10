@@ -7,8 +7,14 @@ export const ACCOUNT_SETTINGS_SECTION = "kilo.shell/account";
 
 export type DeviceSignInStatus = DeviceSignInState["status"];
 
+const usdFormatter = new Intl.NumberFormat("en-US", {
+	style: "currency",
+	currency: "USD",
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 2,
+});
 export function formatBalance(amount: number): string {
-	return `$${amount.toFixed(2)}`;
+	return usdFormatter.format(amount);
 }
 
 export function formatPassShort(amount: number): string {

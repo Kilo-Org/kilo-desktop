@@ -9,6 +9,7 @@ import {
 	ItemTitle,
 } from "@kilo-desktop/ui/components/item";
 import { Separator } from "@kilo-desktop/ui/components/separator";
+import { SUMMARY_CARD_FILL } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { KiloMark } from "./KiloMark";
@@ -42,7 +43,7 @@ export function KiloSignInCard({
 }) {
 	return (
 		<div
-			className={cn("overflow-hidden", !embedded && "border-border bg-card rounded-xl border")}
+			className={cn("overflow-hidden", !embedded && cn(SUMMARY_CARD_FILL, "rounded-lg"))}
 			data-qa-id="kilo-account-signed-out"
 		>
 			<div className="flex flex-col items-center px-6 pt-6 pb-5 text-center">
@@ -85,13 +86,7 @@ export function KiloSignInCard({
 			<Separator />
 			<ItemGroup className="grid grid-cols-3 gap-2 p-3">
 				{SIGN_IN_BENEFITS.map(({ Icon, label }) => (
-					<Item
-						key={label}
-						variant="muted"
-						size="sm"
-						role="listitem"
-						className="flex-col justify-center"
-					>
+					<Item key={label} variant="muted" role="listitem" className="flex-col justify-center">
 						<ItemMedia variant="icon" className="text-primary-ink">
 							<Icon />
 						</ItemMedia>

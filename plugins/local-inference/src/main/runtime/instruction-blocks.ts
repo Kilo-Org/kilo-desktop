@@ -13,7 +13,10 @@ import {
 
 /** The most instruction text a compact local prompt carries, whatever the model's context. */
 export const MAX_LOCAL_INSTRUCTIONS_CHARS = 48 * 1024;
-/** llama-server's context when neither the person nor a recipe sets one. */
+/**
+ * A floor for when the model's context can't be known at all (no setting,
+ * recipe, or readable GGUF metadata): llama-server never runs below it.
+ */
 const FALLBACK_CONTEXT_TOKENS = 4096;
 /** The share of the model's context instructions may take, leaving room for the chat. */
 const INSTRUCTIONS_CONTEXT_SHARE = 0.25;
@@ -79,7 +82,7 @@ export function extractInstructionBlocks(messages: unknown): string[] {
 
 /**
  * How much instruction text a model with `contextTokens` of context can take:
- * a quarter of its context (llama-server's 4096 when unknown), at most
+ * a quarter of its context (the 4096-token floor when unknown), at most
  * `MAX_LOCAL_INSTRUCTIONS_CHARS`, so the chat itself still fits.
  */
 export function localInstructionsBudget(contextTokens: number | undefined): number {

@@ -114,7 +114,7 @@ describe("localInstructionsBudget", () => {
 		expect(localInstructionsBudget(8_192)).toBe(Math.floor(8_192 * 0.25 * 3.5));
 	});
 
-	it("assumes llama-server's 4096-token context when the model sets none", () => {
+	it("falls back to a 4096-token floor when the context can't be known", () => {
 		expect(localInstructionsBudget(undefined)).toBe(localInstructionsBudget(4_096));
 	});
 

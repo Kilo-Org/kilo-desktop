@@ -39,8 +39,9 @@ function launchFlags(model: LocalModel, recipe: ModelLaunchRecipe | null): Recor
 
 /**
  * The context, in tokens, llama-server launches `model` with: a context flag
- * when one is set, else the person's setting, else the recipe's; undefined
- * when none is, so llama-server picks its own.
+ * when one is set, else the person's setting, else the recipe's. Undefined
+ * when none is, or the flag is 0: llama-server then uses the model's own
+ * training context (`ggufContextLength`).
  */
 export function launchContextLength(
 	model: LocalModel,
@@ -53,6 +54,53 @@ export function launchContextLength(
 		return Number.isFinite(tokens) && tokens > 0 ? tokens : undefined;
 	}
 	return model.settings?.contextLength ?? recipe?.contextLength;
+}
+
+const PARALLEL_FLAGS = ["np", "parallel"];
+const UNIFIED_KV_FLAGS = ["kvu", "kv-unified"];
+
+/**
+ * The most context assumed for a model whose context nobody set. llama-server
+ * may shrink an unset context to fit memory (`--fit`), and older builds run
+ * 4096, so the model's training context is only an upper bound; until the
+ * router reports the context it actually loaded, budgets assume no more than
+ * this.
+ */
+export const UNSET_CONTEXT_ASSUMPTION_TOKENS = 8192;
+
+function positiveFlag(flags: Readonly<Record<string, string>>, keys: readonly string[]) {
+	const value = keys.map((key) => flags[key]).find((candidate) => candidate !== undefined);
+	const tokens = Number(value);
+	return value !== undefined && Number.isFinite(tokens) && tokens > 0 ? tokens : undefined;
+}
+
+function isOn(flags: Readonly<Record<string, string>>, keys: readonly string[]) {
+	return keys.some((key) => key in flags && !["0", "false", "off"].includes(flags[key]!));
+}
+
+/**
+ * The context one request to `model` gets, in tokens: the model's own context
+ * (`launchContextLength`), else a context flag in the server's flags, else its
+ * training context (`readTrained`, read only then) capped at
+ * `UNSET_CONTEXT_ASSUMPTION_TOKENS`; divided across parallel slots when the
+ * KV cache isn't unified, as llama-server does. Undefined when nothing says.
+ */
+export async function requestContextLength(
+	model: LocalModel,
+	recipe: ModelLaunchRecipe | null,
+	serverFlags: Readonly<Record<string, string>>,
+	readTrained: () => Promise<number | undefined>,
+): Promise<number | undefined> {
+	const flags = launchFlags(model, recipe);
+	const configured = launchContextLength(model, recipe) ?? positiveFlag(serverFlags, CONTEXT_FLAGS);
+	const trained = configured === undefined ? await readTrained() : undefined;
+	const total =
+		configured ?? (trained ? Math.min(trained, UNSET_CONTEXT_ASSUMPTION_TOKENS) : undefined);
+	if (total === undefined) return undefined;
+	const slots =
+		positiveFlag(flags, PARALLEL_FLAGS) ?? positiveFlag(serverFlags, PARALLEL_FLAGS) ?? 1;
+	const unified = isOn(flags, UNIFIED_KV_FLAGS) || isOn(serverFlags, UNIFIED_KV_FLAGS);
+	return unified || slots <= 1 ? total : Math.floor(total / slots);
 }
 
 function renderPresetSection(model: LocalModel, recipe: ModelLaunchRecipe | null): string {

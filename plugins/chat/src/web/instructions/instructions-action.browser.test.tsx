@@ -121,6 +121,62 @@ describe("the footer's instructions", () => {
 		await expect.element(trigger()).toHaveTextContent("AGENTS.md");
 	});
 
+	it("offers no AGENTS.md where Kilo already loads a CLAUDE.md, which it would shadow", async () => {
+		const server = new FakeKiloServer();
+		server.rules["/projects/app"] = [
+			{ name: "CLAUDE.md", path: "/projects/app/CLAUDE.md", content: "Never touch prod." },
+		];
+		await renderChat({ server });
+
+		await trigger().click();
+		await expect.element(popover().getByText("CLAUDE.md", { exact: true })).toBeVisible();
+		await expect.element(popover().getByTestId("kilo-instructions-create")).not.toBeInTheDocument();
+	});
+
+	it("offers no AGENTS.md under a parent folder's CLAUDE.md, which it would shadow", async () => {
+		const server = new FakeKiloServer();
+		server.rules["/projects/app"] = [
+			{ name: "CLAUDE.md", path: "/projects/CLAUDE.md", content: "Never touch prod." },
+		];
+		await renderChat({ server });
+
+		await trigger().click();
+		await expect.element(popover().getByText("/projects/CLAUDE.md", { exact: true })).toBeVisible();
+		await expect.element(popover().getByTestId("kilo-instructions-create")).not.toBeInTheDocument();
+	});
+
+	it("still offers AGENTS.md when only a parent folder's AGENTS.md is loaded", async () => {
+		const server = new FakeKiloServer();
+		server.rules["/projects/app"] = [
+			{ name: "AGENTS.md", path: "/projects/AGENTS.md", content: "Shared rules." },
+		];
+		await renderChat({ server });
+
+		await trigger().click();
+		await expect.element(popover().getByTestId("kilo-instructions-create")).toBeVisible();
+	});
+
+	it("opens a CLAUDE.md that appeared since the popover read instead of shadowing it", async () => {
+		const server = new FakeKiloServer();
+		const host = await renderChat({ server });
+		await trigger().click();
+		const create = popover().getByTestId("kilo-instructions-create");
+		await expect.element(create).toBeVisible();
+
+		server.rules["/projects/app"] = [
+			{ name: "CLAUDE.md", path: "/projects/app/CLAUDE.md", content: "Never touch prod." },
+		];
+		await create.click();
+
+		await vi.waitFor(() =>
+			expect(host.workSessions.calls.openObject).toHaveBeenCalledWith({
+				workSessionId: "wses_1",
+				ref: { type: FileEntity.id, id: "/projects/app/CLAUDE.md" },
+			}),
+		);
+		expect(server.requestsTo("PUT", "/config/rules")).toHaveLength(0);
+	});
+
 	it("says it couldn't read the instructions, and reads them again on Try again", async () => {
 		const server = new FakeKiloServer();
 		server.rulesFailureStatus = 500;

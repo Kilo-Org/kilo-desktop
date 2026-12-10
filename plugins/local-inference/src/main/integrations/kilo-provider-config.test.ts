@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { LocalModel } from "../../contracts";
 import {
 	createProviderEntry,
 	launchContextLength,
 	renderModelPreset,
+	requestContextLength,
+	UNSET_CONTEXT_ASSUMPTION_TOKENS,
 } from "./kilo-provider-config";
 
 const models: LocalModel[] = [
@@ -148,6 +150,47 @@ ctx-size = 16384
 				recipe,
 			),
 		).toBe(16_384);
+	});
+
+	describe("requestContextLength", () => {
+		const trained = (tokens: number | undefined) => vi.fn(async () => tokens);
+
+		it("uses the model's own context without reading the file", async () => {
+			const read = trained(131_072);
+			await expect(
+				requestContextLength(
+					{ ...models[0]!, settings: { contextLength: 16_384 } },
+					null,
+					{},
+					read,
+				),
+			).resolves.toBe(16_384);
+			expect(read).not.toHaveBeenCalled();
+		});
+
+		it("takes the server's context flag when the model sets none", async () => {
+			await expect(
+				requestContextLength(models[0]!, null, { "ctx-size": "12288" }, trained(131_072)),
+			).resolves.toBe(12_288);
+		});
+
+		it("caps an unset context at the assumption, since llama-server may fit it smaller", async () => {
+			await expect(requestContextLength(models[0]!, null, {}, trained(131_072))).resolves.toBe(
+				UNSET_CONTEXT_ASSUMPTION_TOKENS,
+			);
+			await expect(requestContextLength(models[0]!, null, {}, trained(2_048))).resolves.toBe(2_048);
+			await expect(
+				requestContextLength(models[0]!, null, {}, trained(undefined)),
+			).resolves.toBeUndefined();
+		});
+
+		it("splits the context across parallel slots unless the KV cache is unified", async () => {
+			const model = { ...models[0]!, settings: { contextLength: 32_768 } };
+			await expect(requestContextLength(model, null, { np: "4" }, trained(0))).resolves.toBe(8_192);
+			await expect(
+				requestContextLength(model, null, { parallel: "4", "kv-unified": "" }, trained(0)),
+			).resolves.toBe(32_768);
+		});
 	});
 
 	it("creates one OpenAI-compatible provider containing every available model", () => {

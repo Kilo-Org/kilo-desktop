@@ -11,6 +11,7 @@ import {
 	OPEN_SETTINGS_TOOL,
 	ROUTER_DAEMON_KEY,
 } from "../contracts";
+import { UNSET_CONTEXT_ASSUMPTION_TOKENS } from "./integrations/kilo-provider-config";
 import { catalogModel, catalogStandIn } from "./test-catalog";
 import {
 	bootLocalInferenceMain as boot,
@@ -24,6 +25,21 @@ import {
 } from "./test-boot";
 
 afterEach(stopLocalInferenceMains);
+
+/** A GGUF v3 header whose only metadata is `llama.context_length`. */
+function ggufWithContextLength(tokens: number): Buffer {
+	const key = Buffer.from("llama.context_length");
+	const header = Buffer.alloc(4 + 4 + 8 + 8 + 8);
+	header.write("GGUF", 0, "ascii");
+	header.writeUInt32LE(3, 4);
+	header.writeBigUInt64LE(0n, 8);
+	header.writeBigUInt64LE(1n, 16);
+	header.writeBigUInt64LE(BigInt(key.length), 24);
+	const value = Buffer.alloc(8);
+	value.writeUInt32LE(4, 0);
+	value.writeUInt32LE(tokens, 4);
+	return Buffer.concat([header, key, value]);
+}
 
 /** The kernel reports kilo.local-inference's manifest contributions to absent plugins; the entry says nothing. */
 const ownMessages = (messages: unknown[][]) =>
@@ -514,6 +530,26 @@ describe("kilo.local-inference in main", () => {
 				llamaFlags: { "spec-type": "draft-mtp" },
 			});
 			expect(host.models.getState().models[0]?.launchRecipe).toEqual(listed?.launchRecipe);
+		});
+
+		it("tells the proxy each model's context: as launched, else its training context, capped", async () => {
+			const recipes = launchRecipeStandIn("test.recipes", () => null);
+			const host = await boot({ plugins: [recipes.registration] });
+			const file = path.join(await temporaryDirectory(), "trained.gguf");
+			await writeFile(file, ggufWithContextLength(40_960));
+			const added = await host.models.methods.addModel({ path: file });
+
+			await expect(host.proxy.options().getContextLength?.(added.id)).resolves.toBe(
+				UNSET_CONTEXT_ASSUMPTION_TOKENS,
+			);
+			await expect(host.proxy.options().getContextLength?.(added.id)).resolves.toBeLessThan(40_960);
+
+			recipes.setRecipe(() => ({ title: "Tuned", contextLength: 16_384 }));
+			await vi.waitFor(
+				() => expect(host.proxy.options().getContextLength?.(added.id)).resolves.toBe(16_384),
+				WAIT,
+			);
+			await expect(host.proxy.options().getContextLength?.("unknown")).resolves.toBeUndefined();
 		});
 
 		it("skips a launch recipe that violates the schema without breaking model sync", async () => {

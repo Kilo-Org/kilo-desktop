@@ -31,11 +31,14 @@ export interface WorkspaceRules {
 	readonly files: readonly InstructionFile[];
 	/** The files that exist, so the chat gets them. */
 	readonly loaded: readonly InstructionFile[];
-	/** The primary folder's `AGENTS.md` path while it doesn't exist yet. */
+	/** The primary folder's `AGENTS.md` path while the folder has no instruction file at all. */
 	readonly missingPrimaryTarget: string | undefined;
 	/** Reads the folders' files again. */
 	readonly refetch: () => void;
-	/** Writes the primary folder's `AGENTS.md`, answering its path; undefined before Kilo connects. */
+	/**
+	 * Writes the primary folder's `AGENTS.md`, answering its path, or the path
+	 * of an instruction file that appeared there meanwhile; undefined before Kilo connects.
+	 */
 	readonly createPrimary: ((content: string) => Promise<string>) | undefined;
 }
 
@@ -89,6 +92,31 @@ function relativeTo(folder: string, path: string): string {
 	return path;
 }
 
+/** A path compared regardless of separator style and (for Windows drives) case. */
+const comparable = (path: string) => {
+	const slashed = path.replaceAll("\\", "/").replace(/\/+$/u, "");
+	return /^[a-z]:\//iu.test(slashed) ? slashed.toLowerCase() : slashed;
+};
+const parentOf = (path: string) => {
+	const normalized = comparable(path);
+	return normalized.slice(0, normalized.lastIndexOf("/"));
+};
+
+/**
+ * An existing instruction file that a new `AGENTS.md` at `target` would
+ * shadow or duplicate, if any. Kilo walks up from the folder to the project
+ * root and keeps the first file name it finds there (AGENTS.md, else
+ * CLAUDE.md, …): a CLAUDE.md in the folder or any parent stops loading once
+ * an AGENTS.md exists below it. Only a parent folder's AGENTS.md stays loaded
+ * alongside a new one, so it's the one existing file that still allows Create.
+ */
+function activeProjectFile(rules: FolderRules): RulesFile | undefined {
+	const folder = parentOf(rules.target);
+	return rules.files.find(
+		(file) => file.exists && (file.name !== "AGENTS.md" || parentOf(file.path) === folder),
+	);
+}
+
 function filesOf(folder: RulesFolder, rules: FolderRules | undefined): InstructionFile[] {
 	return (rules?.files ?? []).map((file) => ({
 		...file,
@@ -122,11 +150,8 @@ export function useWorkspaceRules(folders: readonly RulesFolder[]): WorkspaceRul
 	const status = rulesStatus(connection !== undefined, results, primaryIndex);
 	const primary = folders[primaryIndex];
 	const primaryRules = results[primaryIndex]?.data ?? undefined;
-	const primaryTargetExists = primaryRules?.files.some(
-		(file) => file.path === primaryRules.target && file.exists,
-	);
 	const missingPrimaryTarget =
-		primaryRules && !primaryTargetExists ? primaryRules.target : undefined;
+		primaryRules && !activeProjectFile(primaryRules) ? primaryRules.target : undefined;
 
 	const refetch = () => {
 		for (const result of results) void result.refetch();
@@ -134,19 +159,19 @@ export function useWorkspaceRules(folders: readonly RulesFolder[]): WorkspaceRul
 	const createPrimary =
 		connection && primary
 			? async (content: string) => {
-					// Re-read before writing: a file created since the cached read must not be
-					// replaced with the starter template.
+					// Re-read before writing: a file created since the cached read (AGENTS.md
+					// or another file Kilo loads instead) is opened, never shadowed or replaced.
 					const key = rulesQueryKey(connection, primary.path);
-					const settle = async (rules: FolderRules) => {
+					const settle = async (rules: FolderRules, path: string) => {
 						await queryClient.cancelQueries({ queryKey: key });
 						queryClient.setQueryData(key, rules);
-						return rules.target;
+						return path;
 					};
 					const current = await readFolderRules(connection, primary.path);
-					if (current?.files.some((file) => file.path === current.target && file.exists)) {
-						return settle(current);
-					}
-					return settle(await writeFolderRules(connection, primary.path, content));
+					const existing = current && activeProjectFile(current);
+					if (current && existing) return settle(current, existing.path);
+					const written = await writeFolderRules(connection, primary.path, content);
+					return settle(written, written.target);
 				}
 			: undefined;
 

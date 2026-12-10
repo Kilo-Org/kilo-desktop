@@ -67,7 +67,7 @@ export interface LocalChatProxyOptions {
 		| undefined;
 	readonly getIncludeKiloContext?: (modelId: string) => boolean | undefined;
 	/** The model's context in tokens, as it is launched; sizes the instructions a compact prompt keeps. */
-	readonly getContextLength?: (modelId: string) => number | undefined;
+	readonly getContextLength?: (modelId: string) => Promise<number | undefined> | number | undefined;
 }
 
 export interface LocalChatProxyConnection {
@@ -238,7 +238,7 @@ export class LocalChatProxy {
 							? Boolean(this.#options.getIncludeKiloContext?.(modelId))
 							: false,
 						instructionsBudget: localInstructionsBudget(
-							modelId ? this.#options.getContextLength?.(modelId) : undefined,
+							modelId ? await this.#options.getContextLength?.(modelId) : undefined,
 						),
 					})
 				: body;

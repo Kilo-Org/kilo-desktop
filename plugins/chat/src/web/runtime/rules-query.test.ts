@@ -69,13 +69,58 @@ describe("folderInstructionsOver", () => {
 			release = resolve;
 		});
 
-		await expect(folderInstructionsOver(queries, connect, FOLDERS, 10)).resolves.toEqual([]);
+		await expect(
+			folderInstructionsOver(queries, connect, FOLDERS, { timeoutMs: 10 }),
+		).resolves.toEqual([]);
 
 		release();
 		await vi.waitFor(() =>
 			expect(queries.getQueryData(rulesQueryKey(server.connection, "/projects/lib"))).toBeTruthy(),
 		);
-		await expect(folderInstructionsOver(queries, connect, FOLDERS, 10)).resolves.toHaveLength(1);
+		await expect(
+			folderInstructionsOver(queries, connect, FOLDERS, { timeoutMs: 10 }),
+		).resolves.toHaveLength(1);
+	});
+
+	it("keeps sending cached rules while a slow refresh of stale ones runs", async () => {
+		const key = rulesQueryKey(server.connection, "/projects/lib");
+		queries.setQueryData(key, LIB_RULES, { updatedAt: Date.now() - 60_000 });
+		server.rules["/projects/lib"] = [
+			{ name: "AGENTS.md", path: "/projects/lib/AGENTS.md", content: "Be thorough." },
+		];
+		let release!: () => void;
+		server.rulesGate = new Promise((resolve) => {
+			release = resolve;
+		});
+
+		await expect(
+			folderInstructionsOver(queries, connect, FOLDERS, { timeoutMs: 10 }),
+		).resolves.toEqual(["Instructions from: /projects/lib/AGENTS.md\nBe terse."]);
+		expect(server.requestsTo("GET", "/config/rules")).toHaveLength(1);
+
+		release();
+		await vi.waitFor(() =>
+			expect(queries.getQueryData<{ files: { content: string }[] }>(key)?.files[0]?.content).toBe(
+				"Be thorough.",
+			),
+		);
+		await expect(folderInstructionsOver(queries, connect, FOLDERS)).resolves.toEqual([
+			"Instructions from: /projects/lib/AGENTS.md\nBe thorough.",
+		]);
+	});
+
+	it("doesn't read a folder that just failed again on every send", async () => {
+		server.rulesFailingDirectories.add("/projects/lib");
+
+		await expect(folderInstructionsOver(queries, connect, FOLDERS)).resolves.toEqual([]);
+		await expect(folderInstructionsOver(queries, connect, FOLDERS)).resolves.toEqual([]);
+		expect(server.requestsTo("GET", "/config/rules")).toHaveLength(1);
+
+		server.rulesFailingDirectories.clear();
+		server.rules["/projects/lib"] = LIB_RULES.files;
+		await expect(
+			folderInstructionsOver(queries, connect, FOLDERS, { staleMs: 0 }),
+		).resolves.toHaveLength(1);
 	});
 
 	it("doesn't connect when the workspace has no additional folder", async () => {

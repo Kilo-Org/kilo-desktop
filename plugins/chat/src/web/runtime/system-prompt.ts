@@ -8,7 +8,7 @@ import {
 	HTML_RENDER_SYSTEM_PROMPT,
 	INSTRUCTIONS_HEADING,
 } from "../../contracts";
-import { cachedRulesReader } from "./rules-query";
+import { cachedRulesReader, type RulesReadOptions } from "./rules-query";
 import type { RulesReader } from "./workspace-rules";
 
 export interface PromptFolder {
@@ -130,10 +130,10 @@ export async function folderInstructionsOver(
 	queries: QueryClient,
 	connect: () => Promise<ServerConnection>,
 	folders: readonly PromptFolder[],
-	timeoutMs?: number,
+	options?: RulesReadOptions,
 ): Promise<string[]> {
 	if (!folders.some((folder) => !folder.isPrimary)) return [];
 	const connection = await connect().catch(() => undefined);
 	if (!connection) return [];
-	return additionalFolderInstructions(cachedRulesReader(queries, connection, timeoutMs), folders);
+	return additionalFolderInstructions(cachedRulesReader(queries, connection, options), folders);
 }

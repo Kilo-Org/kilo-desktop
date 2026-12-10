@@ -1,5 +1,4 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { BorderBeam } from "border-beam";
 import { useEffect, useRef, type FC } from "react";
 
 import type { DomainObjectState } from "@kilo-desktop/kernel";
@@ -15,14 +14,23 @@ import {
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import { AGENT_PANE_KIND, chatPaneObject, type ComposerContext } from "../../contracts";
-import { ChatThread, type AgentPaneServices } from "../AgentPane";
+import {
+	AGENT_PANE_KIND,
+	PromptQueues,
+	chatPaneObject,
+	type ComposerContext,
+} from "../../contracts";
+import { ChatThread, reportStartFailure, type AgentPaneServices } from "../AgentPane";
 import { Composer } from "../composer/composer";
 import { ComposerActionSlotView } from "../composer/composer-actions";
 import { focusComposerIn } from "../composer-focus";
 import type { CreatedChat } from "../runtime/chat-backend";
 import { ChatConnectionProvider } from "../runtime/chat-connection";
+import type { UnsentMessage } from "../runtime/first-prompt-handover";
+import { prepareQueuedPrompt, type QueuePromptOptions } from "../runtime/queued-prompt";
 import { chatSystemPrompt, sessionFolders } from "../runtime/system-prompt";
+import type { PromptSelection } from "../selection/composer-selection";
+import { clearPendingStart, setPendingStart } from "./pending-start";
 
 import "../thread/composer.css";
 
@@ -36,7 +44,7 @@ const CHAT_TYPOGRAPHY_CLASS =
  * something (kilo.work-sessions draws where the work session runs above the
  * starter).
  */
-function StarterComposer({ starting }: { readonly starting: boolean }) {
+function StarterComposer() {
 	return (
 		<div
 			data-qa-id="kilo-session-starter"
@@ -49,20 +57,9 @@ function StarterComposer({ starting }: { readonly starting: boolean }) {
 				["--composer-padding" as string]: "8px",
 			}}
 		>
-			{/* shortcut: experiment — theme "auto" follows the OS, not the app's theme setting. */}
-			<BorderBeam
-				active={starting}
-				borderRadius={16}
-				theme="auto"
-				brightness={2}
-				saturation={1.6}
-				glowSize={1.6}
-				className="relative z-10"
-			>
-				<div>
-					<Composer isDraft />
-				</div>
-			</BorderBeam>
+			<div className="relative z-10">
+				<Composer isDraft />
+			</div>
 			<div
 				data-qa-id="kilo-composer-draft-footer"
 				className="border-border-subtle bg-foreground/[0.06] dark:bg-muted relative z-0 -mt-(--composer-radius) flex w-full items-center justify-between gap-2 rounded-b-(--composer-radius) border border-t-0 px-1 pt-5 pb-1 has-[>[data-slot=composer-draft-actions]:empty]:hidden"
@@ -89,17 +86,15 @@ function workspaceFolders(
 /**
  * kilo.chat's work session starter (`kilo.work-sessions/work-session-starter`):
  * a chat with no work session yet. Its first send starts the work session
- * where the New Session page says, creates the chat in it (stamped by
- * kilo.work-sessions) and an Agent pane showing it, and opens the work
- * session once the server has the message, so the pane shows it (or once
- * the server refused it, so the pane shows why). A work session whose chat
- * can't be created is discarded again, the message going back to the
- * composer. Either way the starter ends a start with `open` or `discard`,
- * which the New Session page waits for. The page may close first (another
- * session opened while a worktree is made): the message then goes to main's
- * prompt queue once the chat exists, or else to the new work session's draft,
- * and the work session isn't opened. Each `focusRequest` (New session)
- * focuses the composer.
+ * where the New Session page says.
+ * - For a ready work session (local or existing copy): creates the chat and an
+ *   Agent pane showing it, then opens the work session once the server has the
+ *   message (or refused it). Discards the work session if chat creation fails.
+ * - For a preparing work session (new worktree created asynchronously in main):
+ *   opens a draft Agent pane and switches to the work session at once, showing
+ *   the sent message optimistically while git creates the worktree; once the
+ *   chat is ready, handover enqueues the message in main and attaches the chat
+ *   to the pane.
  */
 export function createChatSessionStarter(services: AgentPaneServices): FC<WorkSessionStarterProps> {
 	return (props) => <ChatSessionStarter {...props} services={services} />;
@@ -108,7 +103,6 @@ export function createChatSessionStarter(services: AgentPaneServices): FC<WorkSe
 function ChatSessionStarter({
 	workspaceId,
 	directory,
-	starting,
 	start,
 	focusRequest,
 	services,
@@ -116,10 +110,18 @@ function ChatSessionStarter({
 	const chats = useDomainObject(Chats);
 	const workSessions = useDomainObject(WorkSessions);
 	const panes = useDomainObject(Panes);
+	const queue = useDomainObject(PromptQueues);
 	const workspaces = useDomainObjectState(Workspaces, selectWorkspaces);
 	const rootRef = useRef<HTMLDivElement>(null);
 	const latestStart = useLatestRef(start);
 	const started = useRef<StartedWorkSession | null>(null);
+	const outgoing = useRef<{
+		message: UnsentMessage;
+		prompt: QueuePromptOptions;
+		selection: PromptSelection;
+	} | null>(null);
+	const preparingPane = useRef<{ workSessionId: string; paneId: string } | null>(null);
+	const handedOff = useRef(false);
 
 	useEffect(() => {
 		if (!focusRequest) return;
@@ -129,26 +131,112 @@ function ChatSessionStarter({
 	}, [focusRequest]);
 	const folders = workspaceFolders(workspaces, workspaceId);
 
+	const attachPreparedPane = async (workSessionId: string, chatId: string) => {
+		const target = preparingPane.current;
+		if (!target || target.workSessionId !== workSessionId) return;
+		preparingPane.current = null;
+		await panes?.methods
+			.update({
+				workSessionId: target.workSessionId,
+				paneId: target.paneId,
+				object: chatPaneObject(chatId),
+			})
+			.catch(() => undefined);
+	};
+
 	const createChat = async (): Promise<CreatedChat> => {
 		if (!workSessions || !chats) throw new Error("Kilo chats aren't available.");
 		const workSession = await latestStart.current();
+		const pending = outgoing.current;
+		const seedSelection = (chatId: string) => {
+			if (pending?.selection) services.chat.selections.seed(chatId, pending.selection);
+		};
+		if (workSession.preparing) {
+			const pane = await panes?.methods.open({
+				workSessionId: workSession.workSessionId,
+				kind: AGENT_PANE_KIND,
+			});
+			if (pane) {
+				preparingPane.current = { workSessionId: workSession.workSessionId, paneId: pane.id };
+			}
+			if (pending) {
+				setPendingStart(workSession.workSessionId, {
+					message: pending.message,
+					selection: pending.selection,
+					retry: async () => {
+						await workSessions.methods.retrySetup({ id: workSession.workSessionId });
+						const chat = await workSessions.methods.createChat({ id: workSession.workSessionId });
+						seedSelection(chat.id);
+						if (queue) {
+							const prompt = await prepareQueuedPrompt(
+								{
+									content: pending.message.text
+										? [{ type: "text", text: pending.message.text }]
+										: [],
+									attachments: pending.message.attachments,
+								},
+								chat.id,
+								pending.prompt,
+							);
+							await queue.methods.enqueue({ chatId: chat.id, id: crypto.randomUUID(), prompt });
+						}
+						await attachPreparedPane(workSession.workSessionId, chat.id);
+					},
+				});
+			}
+			handedOff.current = true;
+			await workSession.open();
+			// Waits for main's background copy creation and creates the chat in it.
+			try {
+				const chat = await workSessions.methods.createChat({ id: workSession.workSessionId });
+				seedSelection(chat.id);
+				return { id: chat.id, directory: chat.directory, workSessionId: workSession.workSessionId };
+			} catch (error) {
+				const current = workSessions
+					.getState()
+					.workSessions.find((session) => session.id === workSession.workSessionId);
+				if (current?.setup?.status !== "failed") {
+					clearPendingStart(workSession.workSessionId);
+					reportStartFailure(error);
+				}
+				throw error;
+			}
+		}
 		try {
 			const chat = await workSessions.methods.createChat({ id: workSession.workSessionId });
+			seedSelection(chat.id);
 			await panes?.methods.open({
 				workSessionId: workSession.workSessionId,
 				kind: AGENT_PANE_KIND,
 				object: chatPaneObject(chat.id),
 			});
+			if (pending) {
+				setPendingStart(
+					workSession.workSessionId,
+					{
+						message: pending.message,
+						selection: pending.selection,
+						retry: async () => undefined,
+					},
+					{ ttlMs: 10_000 },
+				);
+			}
 			started.current = workSession;
 			return { id: chat.id, directory: chat.directory, workSessionId: workSession.workSessionId };
 		} catch (error) {
+			clearPendingStart(workSession.workSessionId);
 			await workSession.discard().catch(() => undefined);
 			throw error;
 		}
 	};
 
 	/** Opens the work session once its first message is sent, or failed: its chat then shows why. */
-	const openStarted = () => {
+	const openStarted = (chatId: string) => {
+		const prepared = preparingPane.current;
+		if (prepared) {
+			void attachPreparedPane(prepared.workSessionId, chatId);
+			return;
+		}
 		const workSession = started.current;
 		started.current = null;
 		void workSession?.open();
@@ -197,10 +285,29 @@ function ChatSessionStarter({
 						onChatId={() => undefined}
 						onPrompted={openStarted}
 						onPromptFailed={openStarted}
+						onCreateFailed={(error) => {
+							if (!handedOff.current) reportStartFailure(error);
+						}}
 						handOverFirstPrompt
+						onSending={(message, prompt) => {
+							outgoing.current = {
+								message,
+								prompt,
+								selection: {
+									agent: prompt.getAgent?.(),
+									model: prompt.getModel?.(),
+									variant: prompt.getVariant?.(),
+								},
+							};
+						}}
+						onHandedOver={async (chat, outcome) => {
+							if (!chat.workSessionId) return;
+							await attachPreparedPane(chat.workSessionId, chat.id);
+							if (!outcome.ok) clearPendingStart(chat.workSessionId);
+						}}
 						focusRoot={() => focusComposerIn(rootRef.current)}
 					>
-						<StarterComposer starting={starting} />
+						<StarterComposer />
 					</ChatThread>
 				</ChatConnectionProvider>
 			</QueryClientProvider>

@@ -174,6 +174,7 @@ export function createSessionsHost(options: SessionsHostOptions = {}): SessionsH
 					setArchived: unused,
 					setBranch: unused,
 					remove: unused,
+					retrySetup: unused,
 					isolationOptions: () => null,
 				},
 			});

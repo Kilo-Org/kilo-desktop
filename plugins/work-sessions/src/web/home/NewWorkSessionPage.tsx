@@ -45,27 +45,22 @@ function usePrimaryFolder(workspaceId: string | null): string | null {
 	return (folders.find((folder) => folder.isPrimary) ?? folders[0])?.path ?? null;
 }
 
-/** Where a start is: creating the session (and its worktree), then opening it. */
-type StartPhase = "creating" | "opening";
-
 /**
  * Starting sessions from the New Session page: in the active workspace, with
- * the isolation chosen there, one at a time. A start holds the page from
- * creating the session (a worktree may take a while) until whoever started
- * it releases it: once the session is open or discarded, so the page never
- * shows as idle in between. Another start meanwhile is refused rather than
- * queued, so a second click never makes a second session. The ref guards
- * clicks that land before React re-renders.
+ * the isolation chosen there, one at a time. A start holds the page until
+ * whoever started it releases it (once the session is open or discarded), so
+ * another click never makes a second session. The ref guards clicks that land
+ * before React re-renders.
  */
 function useSessionCreation(isolation: LauncherIsolation) {
 	const sessions = useDomainObject(WorkSessions);
 	const { activeWorkspaceId } = useWorkspacePickerSource();
-	const [phase, setPhase] = useState<StartPhase | null>(null);
+	const [starting, setStarting] = useState(false);
 	const inFlight = useRef(false);
 
 	const release = () => {
 		inFlight.current = false;
-		setPhase(null);
+		setStarting(false);
 	};
 
 	/** Creates the session; the caller calls `release` once it is open or discarded. */
@@ -73,14 +68,13 @@ function useSessionCreation(isolation: LauncherIsolation) {
 		if (!sessions) throw new Error("Sessions aren't available.");
 		if (inFlight.current) throw new Error("A session is already starting.");
 		inFlight.current = true;
-		setPhase("creating");
+		setStarting(true);
 		try {
 			const chosen = await isolation.resolve();
 			const session = await sessions.methods.create({
 				workspaceId: activeWorkspaceId,
 				...(chosen ? { isolation: chosen } : {}),
 			});
-			setPhase("opening");
 			return { session, release: once(release) };
 		} catch (error) {
 			release();
@@ -88,7 +82,7 @@ function useSessionCreation(isolation: LauncherIsolation) {
 		}
 	};
 	const busy = () => inFlight.current;
-	return { available: sessions !== null, phase, starting: phase !== null, busy, create, sessions };
+	return { available: sessions !== null, starting, busy, create, sessions };
 }
 
 function once(run: () => void): () => void {
@@ -296,14 +290,6 @@ export function NewWorkSessionPage() {
 					primaryFolder={directory}
 				/>
 			}
-			progress={
-				creation.phase && isolation.value?.kind === "new-copy" ? (
-					<WorktreeProgress
-						phase={creation.phase}
-						baseBranch={isolation.value.baseBranch ?? isolation.options?.defaultBranch ?? null}
-					/>
-				) : null
-			}
 		>
 			<StartWithTool
 				starter={
@@ -344,50 +330,16 @@ function StarterView({
 }
 
 /**
- * A new worktree is being made, then its session opened: one card over the
- * page, its message following along, until the session shows, so the page
- * never looks idle in between. Nothing to dismiss; there is nothing to cancel.
- */
-function WorktreeProgress({
-	phase,
-	baseBranch,
-}: {
-	readonly phase: StartPhase;
-	readonly baseBranch: string | null;
-}) {
-	const message =
-		phase === "opening"
-			? "Opening the session…"
-			: baseBranch
-				? `Creating a worktree from ${baseBranch}…`
-				: "Creating a worktree…";
-	// Experiment: no overlay; the starter's composer shows a border beam while the page waits.
-	return (
-		<p
-			role="status"
-			aria-live="polite"
-			data-qa-id="launcher-isolation-progress"
-			className="text-muted-foreground animate-in fade-in-0 pointer-events-none absolute inset-x-0 bottom-8 text-center text-sm duration-300 motion-reduce:animate-none"
-		>
-			{message}
-		</p>
-	);
-}
-
-/**
  * The page: the headline, where the session runs, then how it starts, none
- * of which take input while a session is starting; `progress` covers the
- * page when there is something to wait for.
+ * of which take input while a session is starting.
  */
 function LauncherPage({
 	starting,
 	location,
-	progress,
 	children,
 }: {
 	readonly starting: boolean;
 	readonly location: ReactNode;
-	readonly progress: ReactNode;
 	readonly children: ReactNode;
 }) {
 	return (
@@ -404,7 +356,6 @@ function LauncherPage({
 					<div className="mt-3 flex w-full flex-col items-center">{children}</div>
 				</div>
 			</div>
-			{progress}
 		</div>
 	);
 }
@@ -418,11 +369,13 @@ function startedSession(
 	/** Lets the New Session page take input again, once the session is open or gone. */
 	release: () => void,
 ): StartedWorkSession {
+	const preparing = session.setup?.status === "preparing";
 	return {
 		workSessionId: session.id,
-		directory: session.directory ?? workspaceDirectory,
+		directory: preparing ? null : (session.directory ?? workspaceDirectory),
 		workspaceId: session.workspaceId,
 		branch: session.branch,
+		...(preparing ? { preparing: true } : {}),
 		open: async () => {
 			try {
 				await navigator?.methods.openWorkSession({ workSessionId: session.id });

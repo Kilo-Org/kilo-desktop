@@ -123,6 +123,7 @@
 						"inSession": true
 					},
 					"keepAlive": true,
+					"supportsPreparing": true,
 					"layoutKind": "agent",
 					"order": 10
 				},

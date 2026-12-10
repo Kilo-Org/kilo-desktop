@@ -260,6 +260,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 					setPinned: unused,
 					setArchived: unused,
 					remove: unused,
+					retrySetup: unused,
 					isolationOptions: () => null,
 					setBranch: ({ id, branch }) => {
 						branches.push({ id, branch });

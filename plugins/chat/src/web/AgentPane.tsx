@@ -44,9 +44,13 @@ import { ForkProvider, type ForkRequest, type ForkValue } from "./fork/fork-cont
 import type { CreatedChat } from "./runtime/chat-backend";
 import { ChatConnectionProvider } from "./runtime/chat-connection";
 import type { ChatServices } from "./runtime/chat-services";
+import type { UnsentMessage } from "./runtime/first-prompt-handover";
 import type { PromptPart } from "./runtime/prompt-options";
+import type { QueuePromptOptions } from "./runtime/queued-prompt";
 import { chatSystemPrompt, sessionFolders, type PromptFolder } from "./runtime/system-prompt";
 import { useChatRuntime } from "./runtime/use-chat-runtime";
+import { clearPendingStart, usePendingStart } from "./starter/pending-start";
+import { PreparingContent } from "./starter/PreparingContent";
 import { ComposerSelectionProvider, type PromptSelection } from "./selection/composer-selection";
 import { prepareForPrompt, useModelSourcesRef } from "./selection/model-source";
 import {
@@ -86,7 +90,7 @@ interface ChatContext {
 }
 
 /** Says why a draft's first send failed; the message goes back to the composer. */
-function reportStartFailure(error: unknown): void {
+export function reportStartFailure(error: unknown): void {
 	console.error("[kilo.chat] Could not start the chat", error);
 	toast.error("Could not start the chat", {
 		description:
@@ -222,6 +226,17 @@ function AgentPane({
 		workspaceId,
 		workspaceFolders,
 	};
+	const pendingStart = usePendingStart(workSessionId);
+	const setup = workSession?.setup;
+	const preparing =
+		setup || pendingStart ? (
+			<PreparingContent
+				workSessionId={workSessionId}
+				setup={setup}
+				pendingStart={pendingStart}
+				workSessions={workSessions}
+			/>
+		) : null;
 
 	return (
 		<div
@@ -248,6 +263,7 @@ function AgentPane({
 							focus={services.focus}
 							paneId={pane.id}
 							composer={composer}
+							initialSelection={pendingStart?.selection}
 							createChat={createChat}
 							directoryOf={directoryOf}
 							getSystem={getSystem}
@@ -257,7 +273,11 @@ function AgentPane({
 							focusRoot={() => focusComposerIn(rootRef.current)}
 						>
 							<ForkProvider value={forkValue}>
-								<Thread />
+								<Thread
+									preparing={preparing}
+									composerDisabled={setup !== undefined}
+									onHasMessages={pendingStart ? () => clearPendingStart(workSessionId) : undefined}
+								/>
 							</ForkProvider>
 						</ChatThread>
 					</ChatConnectionProvider>
@@ -352,7 +372,11 @@ function useMountedChat(chatId: string | null) {
 	// A remount shows its chat until the thread reports another.
 	const shownChatId = report.reports === mounted.reports ? mounted.chatId : report.chatId;
 	if (!report.creating && chatId !== mounted.chatId && chatId !== shownChatId) {
-		setMounted({ generation: mounted.generation + 1, chatId, reports: report.reports });
+		// Attaching a first chat to a draft/preparing pane switches the runtime in
+		// place so the composer, pickers, and footer never unmount and flicker.
+		const generation =
+			mounted.chatId === null && chatId !== null ? mounted.generation : mounted.generation + 1;
+		setMounted({ generation, chatId, reports: report.reports });
 	}
 	return { mounted, thread };
 }
@@ -363,18 +387,26 @@ export interface ChatThreadProps {
 	readonly focus: ComposerFocus;
 	readonly paneId: string;
 	readonly composer: ComposerContext;
+	readonly initialSelection?: PromptSelection | undefined;
 	readonly createChat: () => Promise<CreatedChat>;
 	readonly directoryOf: (chatId: string) => string | null;
 	readonly getSystem: (chatId: string) => Promise<string | undefined>;
 	readonly onChatId: (chatId: string | undefined) => void;
 	readonly onPrompted?: (chatId: string) => void;
 	readonly onPromptFailed?: (chatId: string) => void;
+	/** Overrides the default failure toast when creating the chat fails. */
+	readonly onCreateFailed?: (error: unknown) => void;
 	/**
 	 * The thread's unmount is final (the New Session page): a first message it
 	 * hadn't sent yet goes to main's prompt queue, or else to the work
 	 * session's draft. Not for a pane a hidden Activity keeps sending.
 	 */
 	readonly handOverFirstPrompt?: boolean;
+	readonly onSending?: (message: UnsentMessage, prompt: QueuePromptOptions) => void;
+	readonly onHandedOver?: (
+		chat: CreatedChat,
+		outcome: { readonly ok: boolean },
+	) => void | Promise<void>;
 	readonly focusRoot: () => void;
 	/** What shows the thread: the transcript and composer, or the New Session page's composer. */
 	readonly children: ReactNode;
@@ -387,10 +419,14 @@ export interface ChatThreadProps {
  */
 export function ChatThread({
 	composer,
+	initialSelection,
 	focus,
 	paneId,
 	focusRoot,
 	handOverFirstPrompt,
+	onSending,
+	onHandedOver,
+	onCreateFailed,
 	children,
 	...options
 }: ChatThreadProps) {
@@ -401,7 +437,7 @@ export function ChatThread({
 	const modelSources = useModelSourcesRef();
 	const runtime = useChatRuntime({
 		...options,
-		onCreateFailed: reportStartFailure,
+		onCreateFailed: onCreateFailed ?? reportStartFailure,
 		getAgent: () => selection.current.agent,
 		getModel: () => selection.current.model,
 		getVariant: () => selection.current.variant,
@@ -416,6 +452,8 @@ export function ChatThread({
 			? {
 					firstPromptHandover: {
 						keepDraft: (workSessionId: string, text: string) => focus.setDraft(workSessionId, text),
+						...(onSending ? { onSending } : {}),
+						...(onHandedOver ? { onHandedOver } : {}),
 					},
 				}
 			: {}),
@@ -427,6 +465,8 @@ export function ChatThread({
 			<ComposerContextProvider composer={composer}>
 				<ComposerSelectionProvider
 					draft={options.chatId === null}
+					chatId={options.chatId}
+					initialSelection={initialSelection}
 					onSelection={(next) => {
 						selection.current = next;
 					}}

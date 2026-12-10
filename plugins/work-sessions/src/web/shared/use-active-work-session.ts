@@ -43,6 +43,7 @@ export function workSessionDirectory(
 	workSession: WorkSession,
 	workspace: Workspace | null,
 ): string | null {
+	if (workSession.setup) return null;
 	return (
 		workSession.directory ??
 		workspace?.folders.find((folder) => folder.isPrimary)?.path ??

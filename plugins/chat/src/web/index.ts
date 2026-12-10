@@ -5,6 +5,7 @@ import { Chats, KiloServer } from "@kilo-desktop/plugin-core/contracts";
 import {
 	PaneKind,
 	WorkSessionAction,
+	WorkSessions,
 	WorkSessionStarter,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
@@ -20,6 +21,7 @@ import { AgentsMenu } from "./panes/AgentsMenu";
 import { createPlanPane, PlanIcon } from "./plan/PlanPane";
 import { ChatServices } from "./runtime/chat-services";
 import { createChatSessionStarter } from "./starter/ChatSessionStarter";
+import { clearAllPendingStarts, clearPendingStart } from "./starter/pending-start";
 import { createSubagentPane, SubagentIcon } from "./subagents/SubagentPane";
 import { BUILTIN_TOOL_RENDERERS } from "./tools/builtin-renderers";
 
@@ -43,6 +45,11 @@ export const chatWebEntry = definePlugin({
 		const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 		sdk.onDispose(() => chat.dispose());
 		sdk.onDispose(() => queries.clear());
+		sdk.onDispose(() => clearAllPendingStarts());
+		const unsubDeleted = sdk.domainObjects
+			.get(WorkSessions)
+			?.on("deleted", ({ workSession }) => clearPendingStart(workSession.id));
+		if (unsubDeleted) sdk.onDispose(unsubDeleted);
 		activateComposerFocus(sdk, focus);
 
 		sdk.extensions.implement(PaneKind, "agent", {

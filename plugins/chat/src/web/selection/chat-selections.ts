@@ -65,4 +65,39 @@ export class ChatSelections {
 	readonly agents = new SelectionRecords<AgentSelectionState>();
 	readonly models = new SelectionRecords<ModelSelectionState>();
 	readonly loaded = new SelectionRecords<true>();
+
+	/**
+	 * Seeds a newly created chat with the draft selection that started it, so
+	 * the opened pane renders that agent, model, and effort on its very first
+	 * frame instead of flashing a loading placeholder until Kilo replies.
+	 */
+	seed(
+		chatId: string,
+		selection: {
+			readonly agent?: string | undefined;
+			readonly model?: KiloModelRef | undefined;
+			readonly variant?: string | undefined;
+		},
+	): void {
+		const agent = selection.agent ?? "";
+		if (selection.agent) {
+			this.agents.update((current) => ({
+				...current,
+				[chatId]: { agent: selection.agent!, dirty: true },
+			}));
+		}
+		if (selection.model) {
+			this.models.update((current) => ({
+				...current,
+				[`${chatId}:${agent}`]: {
+					modelOverride: selection.model,
+					name: undefined,
+					effort: selection.variant,
+					efforts: undefined,
+					dirty: true,
+				},
+			}));
+		}
+		this.loaded.update((current) => (current[chatId] ? current : { ...current, [chatId]: true }));
+	}
 }

@@ -120,6 +120,7 @@ const openerPlugin = paneKindPlugin("test.opener", [
 
 async function renderPanes(
 	options: {
+		session?: typeof SESSION;
 		panes?: Record<string, WorkSessionPanes>;
 		open?: boolean;
 		windows?: MainKernelHost["windows"];
@@ -128,18 +129,19 @@ async function renderPanes(
 		clipboard?: boolean;
 	} = {},
 ) {
+	const session = options.session ?? SESSION;
 	const rendered = await renderWorkSessions({
 		...(options.clipboard === false ? { clipboard: false } : {}),
-		workSessions: [SESSION],
+		workSessions: [session],
 		workspaces: [APP],
 		activeWorkspaceId: APP.id,
 		...(options.panes ? { panes: options.panes } : {}),
-		...(options.open === false ? {} : { open: SESSION.id }),
+		...(options.open === false ? {} : { open: session.id }),
 		...(options.windows ? { windows: options.windows } : {}),
 		...(options.beforeRender ? { beforeRender: options.beforeRender } : {}),
 		guests: [panesPlugin, ...(options.extraPlugins ?? [])],
 	});
-	const state = () => rendered.panesState(SESSION.id);
+	const state = () => rendered.panesState(session.id);
 	return { ...rendered, state };
 }
 
@@ -1055,5 +1057,50 @@ describe("pane status", () => {
 
 		await panes.methods.update({ workSessionId: SESSION.id, paneId: "a", status: null });
 		await expect.element(page.getByTestId("chat-pane-tab-status-a")).not.toBeInTheDocument();
+	});
+});
+
+describe("worktree setup gating", () => {
+	it("shows WorkSessionSetupView instead of mounting a pane while setup is preparing, then mounts when ready", async () => {
+		const preparingSession = {
+			...SESSION,
+			isolation: "new-copy" as const,
+			directory: null,
+			setup: { status: "preparing" as const, baseBranch: "main" },
+		};
+		const { main } = await renderPanes({
+			session: preparingSession,
+			panes: withPanes([pane("a")]),
+		});
+
+		await expect
+			.element(page.getByTestId("session-setup-preparing"))
+			.toHaveTextContent("Creating worktree from main…");
+		expect(page.getByTestId("terminal-a").elements()).toHaveLength(0);
+
+		main.workSessions().setState({
+			workSessions: [
+				{ ...SESSION, isolation: "new-copy", directory: "/projects/app/.kilo/worktrees/fox" },
+			],
+		});
+		await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+	});
+
+	it("shows retry and delete controls when worktree setup fails", async () => {
+		const failedSession = {
+			...SESSION,
+			isolation: "new-copy" as const,
+			directory: null,
+			setup: { status: "failed" as const, baseBranch: "main", error: "worktree add failed" },
+		};
+		await renderPanes({
+			session: failedSession,
+			panes: withPanes([pane("a")]),
+		});
+
+		await expect.element(page.getByTestId("session-setup-failed")).toBeVisible();
+		await expect.element(page.getByText("worktree add failed")).toBeVisible();
+		await page.getByRole("button", { name: "Retry" }).click();
+		await expect.element(page.getByTestId("session-setup-preparing")).toBeVisible();
 	});
 });

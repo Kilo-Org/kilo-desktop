@@ -206,6 +206,7 @@ export class FakeVcs {
 	];
 	failCreate = false;
 	failRemove = false;
+	holdCreate: Promise<void> | undefined;
 	readonly links: { directory: string; chatId: string; baseRef?: string | undefined }[] = [];
 
 	constructor(readonly log: string[] = []) {}
@@ -218,6 +219,7 @@ export class FakeVcs {
 		copies: async () => (this.branchesResult ? this.copyList : null),
 		createCopy: async ({ directory, baseBranch }) => {
 			this.log.push(`create ${directory} from ${baseBranch ?? "default"}`);
+			if (this.holdCreate) await this.holdCreate;
 			if (this.failCreate) throw new KernelError("CONFLICT", "worktree add failed");
 			return {
 				directory: `${directory}/.kilo/worktrees/brave-fox`,

@@ -43,6 +43,8 @@ export interface StartedWorkSession {
 	readonly directory: string | null;
 	readonly workspaceId: string | null;
 	readonly branch: string | null;
+	/** True while an isolated copy is still being created in the background. */
+	readonly preparing?: boolean;
 	/**
 	 * Opens the work session in the window (the starter calls it once its
 	 * first message is on its way). The starter must end every start with

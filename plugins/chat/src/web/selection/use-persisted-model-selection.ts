@@ -78,6 +78,12 @@ type ChatScope = {
 	readonly startedAsDraft?: boolean;
 	/** The pane opens an existing chat, so without a thread id it is still loading, not a draft. */
 	readonly opensChat?: boolean;
+	/** Draft selection carried over from another starter while a worktree prepares. */
+	readonly initialDraft?: {
+		readonly agent: string;
+		readonly model: KiloModelRef;
+		readonly effort?: string | undefined;
+	};
 };
 
 function markLoaded(chatId: string) {
@@ -210,14 +216,27 @@ export function usePersistedModelSelection(
 	preferences?: PersistedModelPreferences,
 	onRemember?: RememberModelPreference,
 	onRecent?: (model: KiloModelRef) => void,
-	{ chats: windowChats, startedAsDraft = false, opensChat = false }: ChatScope = {},
+	{ chats: windowChats, startedAsDraft = false, opensChat = false, initialDraft }: ChatScope = {},
 ) {
 	const agent = agentDefault?.agent ?? "";
 	const draftScope = `draft:${agent}`;
 	const scope = threadId === undefined ? draftScope : `${threadId}:${agent}`;
 	const [ownChats] = useState(() => new ChatSelections());
 	const chats = windowChats ?? ownChats;
-	const [drafts] = useState(() => new SelectionRecords<SelectionState>());
+	const [drafts] = useState(() => {
+		const records = new SelectionRecords<SelectionState>();
+		if (initialDraft) {
+			records.update(() => ({
+				[`draft:${initialDraft.agent}`]: {
+					...DEFAULT_SELECTION,
+					modelOverride: initialDraft.model,
+					effort: initialDraft.effort,
+					dirty: true,
+				},
+			}));
+		}
+		return records;
+	});
 	const store = threadId === undefined ? drafts : chats.models;
 	const draftSelections = useSelectionRecords(drafts);
 	const chatSelections = useSelectionRecords(chats.models);

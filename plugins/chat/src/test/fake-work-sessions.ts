@@ -80,6 +80,8 @@ export interface FakeWorkSessionsMainOptions {
 	readonly panes?: Readonly<Record<string, WorkSessionPanes>>;
 	/** Folder ids reported missing. */
 	readonly unavailableFolderIds?: readonly string[];
+	/** Holds `createChat` until this resolves, simulating a background worktree setup. */
+	readonly holdCreateChat?: Promise<unknown>;
 	/** What `authorize` answers; allowed by default. */
 	readonly authorize?: (path: string) => Authorization;
 }
@@ -184,6 +186,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 				},
 				createChat: async ({ id, agent, model, title }, caller) => {
 					calls.createChat({ id, agent, model, title, caller: caller.pluginId });
+					if (options.holdCreateChat) await options.holdCreateChat;
 					const owner = workSessions.state.workSessions.find((candidate) => candidate.id === id);
 					if (!owner) throw new KernelError("NOT_FOUND", `No work session ${id}.`);
 					const chats = sdk.domainObjects.get(Chats);
@@ -242,6 +245,11 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 					return { deleted: true };
 				},
 				isolationOptions: () => null,
+				retrySetup: ({ id }) => {
+					const found = workSessions.state.workSessions.find((session) => session.id === id);
+					if (!found) throw new Error(`Unknown work session ${id}`);
+					return found;
+				},
 			},
 		});
 	}

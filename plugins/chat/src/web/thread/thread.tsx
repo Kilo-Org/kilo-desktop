@@ -6,7 +6,15 @@ import {
 	type AssistantState,
 } from "@assistant-ui/react";
 import { ArrowDownIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type FC, type RefObject } from "react";
+import {
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+	type FC,
+	type ReactNode,
+	type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 
 import { useFindScopeOpen } from "@kilo-desktop/ui/components/find-bar";
@@ -122,8 +130,20 @@ function useScrollbarGutterVariable(
 	}, [rootRef, viewportRef]);
 }
 
-export const Thread: FC = () => {
-	const isDraft = useAuiState(isDraftView);
+export interface ThreadProps {
+	/**
+	 * Shown in the transcript column while it has no real messages yet (e.g.
+	 * while a new worktree is created and the first prompt is on its way).
+	 */
+	readonly preparing?: ReactNode;
+	/** Disables the docked composer while the work session isn't ready for input. */
+	readonly composerDisabled?: boolean;
+	/** Fires once real messages arrive in the thread (so optimistic state can clear). */
+	readonly onHasMessages?: (() => void) | undefined;
+}
+
+export const Thread: FC<ThreadProps> = ({ preparing, composerDisabled = false, onHasMessages }) => {
+	const isDraft = useAuiState(isDraftView) && !preparing && !composerDisabled;
 	const rootRef = useRef<HTMLDivElement>(null);
 	const viewportRef = useRef<HTMLDivElement>(null);
 	const [dock, setDock] = useState<HTMLDivElement | null>(null);
@@ -169,7 +189,7 @@ export const Thread: FC = () => {
 					className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-1 pt-4"
 				>
 					<div data-slot="aui_message-group" className={cn("mb-16", MESSAGE_GROUP_CLASS)}>
-						<TranscriptMessages />
+						<TranscriptMessages preparing={preparing} onHasMessages={onHasMessages} />
 					</div>
 					<div aria-hidden className="h-(--composer-inset) shrink-0" />
 				</div>
@@ -186,7 +206,15 @@ export const Thread: FC = () => {
 								<div className="relative flex w-full flex-col">
 									<ComposerDockMask />
 									<ComposerHeader />
-									<div className="flex flex-col" data-qa-id="kilo-composer-dock">
+									<div
+										className={cn(
+											"flex flex-col transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+											composerDisabled && "pointer-events-none opacity-60",
+										)}
+										inert={composerDisabled}
+										aria-disabled={composerDisabled || undefined}
+										data-qa-id="kilo-composer-dock"
+									>
 										<div className="relative flex flex-col gap-3">
 											<OpenCodeComposerInteraction fallback={<Composer isDraft={isDraft} />} />
 											<ComposerCornerFills />
@@ -215,13 +243,23 @@ export const Thread: FC = () => {
  * The transcript's messages, windowed to those near the viewport (see
  * message-window.tsx); all of them while the find bar searches.
  */
-const TranscriptMessages: FC = () => (
-	<ManualDisclosureMemoryProvider>
-		<OlderHistoryStatus />
-		<WindowedMessages Message={ThreadMessage} disabled={useFindScopeOpen()} />
-		<UnansweredTurnError />
-	</ManualDisclosureMemoryProvider>
-);
+const TranscriptMessages: FC<{
+	readonly preparing?: ReactNode;
+	readonly onHasMessages?: (() => void) | undefined;
+}> = ({ preparing, onHasMessages }) => {
+	const hasMessages = useAuiState((s) => s.thread.messages.length > 0);
+	useEffect(() => {
+		if (hasMessages) onHasMessages?.();
+	}, [hasMessages, onHasMessages]);
+	return (
+		<ManualDisclosureMemoryProvider>
+			<OlderHistoryStatus />
+			{hasMessages ? null : preparing}
+			<WindowedMessages Message={ThreadMessage} disabled={useFindScopeOpen()} />
+			<UnansweredTurnError />
+		</ManualDisclosureMemoryProvider>
+	);
+};
 
 // The fill under the dock is exactly the footer's pb-1.5, so it reaches the
 // pane's bottom edge without overflowing it.

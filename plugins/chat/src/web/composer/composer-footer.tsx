@@ -1,6 +1,9 @@
 import type { FC, ReactNode } from "react";
 import { ArrowDownToLineIcon, ArrowUpIcon, FolderIcon, GitForkIcon } from "lucide-react";
 
+import { useDomainObjectState } from "@kilo-desktop/kernel/web";
+import { WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
+
 import type { ComposerUsageView } from "../usage/session-model-usage";
 import { useComposerUsageView } from "../usage/use-session-model-usage";
 import { ComposerContext as ComposerUsage } from "../usage/composer-context";
@@ -24,6 +27,9 @@ const Metric: FC<{ icon?: ReactNode; value: string; qa: string }> = ({ icon, val
 
 const metricIcon = "size-3 text-foreground/40";
 
+const FOOTER_FADE_IN =
+	"transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] starting:opacity-0 motion-reduce:transition-none";
+
 export const ComposerSessionMode: FC<{ isWorktree: boolean; name?: string | undefined }> = ({
 	isWorktree,
 	name,
@@ -37,7 +43,9 @@ export const ComposerSessionMode: FC<{ isWorktree: boolean; name?: string | unde
 			className="text-foreground/70 flex h-7 min-w-0 items-center gap-1.5 text-xs"
 		>
 			<Icon className="text-foreground/40 size-3 shrink-0" aria-hidden />
-			<span>{label}</span>
+			<span key={label} className={FOOTER_FADE_IN}>
+				{label}
+			</span>
 		</span>
 	);
 };
@@ -50,11 +58,18 @@ export const ComposerSessionMode: FC<{ isWorktree: boolean; name?: string | unde
  */
 export const ComposerFooter: FC = () => {
 	const view = useComposerUsageView();
-	const { directory, workspaceFolders } = useComposerContext();
+	const { workSessionId, directory, workspaceFolders } = useComposerContext();
+	const isolation = useDomainObjectState(WorkSessions, (state) =>
+		workSessionId
+			? state.workSessions.find((session) => session.id === workSessionId)?.isolation
+			: undefined,
+	);
 	const workspaceDirectory =
 		workspaceFolders.find((folder) => folder.isPrimary)?.path ?? workspaceFolders[0]?.path;
 	const isWorktree =
-		workspaceDirectory !== undefined && directory !== null && directory !== workspaceDirectory;
+		isolation === "new-copy" ||
+		isolation === "existing-copy" ||
+		(workspaceDirectory !== undefined && directory !== null && directory !== workspaceDirectory);
 
 	return (
 		<div
@@ -68,7 +83,7 @@ export const ComposerFooter: FC = () => {
 			<div className="relative flex min-w-0 flex-1 items-center gap-2 overflow-hidden pl-2.5 @min-[32rem]:gap-4">
 				<ComposerSessionMode
 					isWorktree={isWorktree}
-					name={isWorktree ? basename(directory) : undefined}
+					name={isWorktree ? (directory ? basename(directory) : "New worktree") : undefined}
 				/>
 				<ComposerActionSlotView slot="footer" />
 			</div>
@@ -80,7 +95,7 @@ export const ComposerFooter: FC = () => {
 /** The chat's context and cost, once it has run. */
 const FooterUsage: FC<{ view: ComposerUsageView }> = ({ view }) => (
 	<ComposerUsage
-		className="relative shrink-0"
+		className={`relative shrink-0 ${FOOTER_FADE_IN}`}
 		usage={view.context}
 		tokens={view.tokenUsage}
 		rail={

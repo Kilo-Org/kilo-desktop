@@ -39,11 +39,18 @@ export function useAgentSelection(
 	catalog: KiloAgentCatalog | undefined,
 	threadId?: string,
 	chats?: ChatSelections,
+	initialAgent?: string,
 ) {
 	const scope = threadId ?? DRAFT_SCOPE;
 	const [ownChats] = useState(() => new ChatSelections());
 	const chatAgents = (chats ?? ownChats).agents;
-	const [drafts] = useState(() => new SelectionRecords<AgentSelection>());
+	const [drafts] = useState(() => {
+		const records = new SelectionRecords<AgentSelection>();
+		if (initialAgent) {
+			records.update(() => ({ [DRAFT_SCOPE]: { agent: initialAgent, dirty: true } }));
+		}
+		return records;
+	});
 	const store = threadId === undefined ? drafts : chatAgents;
 	const selections = useSelectionRecords(store);
 	const selection = selections[scope] ?? DEFAULT_SELECTION;

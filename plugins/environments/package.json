@@ -29,7 +29,7 @@
 		"@kilo-desktop/plugin-shell": "workspace:*",
 		"@kilo-desktop/ui": "workspace:*",
 		"@tanstack/react-query": "^5.108.7",
-		"@tanstack/react-virtual": "^3.14.32",
+		"@tanstack/react-virtual": "^3.14.33",
 		"lucide-react": "catalog:",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",

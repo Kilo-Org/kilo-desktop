@@ -46,10 +46,19 @@ export function isSurveyDue({
 	return (
 		enabled &&
 		onboarded &&
-		campaign.url !== "" &&
+		surveyLink(campaign) !== null &&
 		record.launchDays >= SURVEY_MIN_LAUNCH_DAYS &&
 		!record.answered.includes(campaign.id)
 	);
+}
+
+/** The link "Let's go" opens, or null when the campaign has no usable `https` link. */
+export function surveyLink(campaign: SurveyCampaign): string | null {
+	if (!URL.canParse(campaign.url)) return null;
+	const url = new URL(campaign.url);
+	if (url.protocol !== "https:") return null;
+	url.searchParams.set("campaign", campaign.id);
+	return url.href;
 }
 
 /** The local calendar day, `YYYY-MM-DD`. */

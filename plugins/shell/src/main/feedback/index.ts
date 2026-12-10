@@ -9,6 +9,7 @@ import {
 	localDay,
 	recordAnswer,
 	recordLaunch,
+	surveyLink,
 	type SurveyRecord,
 } from "./policy";
 
@@ -29,8 +30,11 @@ export interface SurveyPromptOptions {
  * local day in kilo.shell's `survey-prompt` kv; the prompt becomes visible
  * `showAfterMs` after launch once it is due (`policy.ts`), re-checked when the
  * `survey-prompt` flag or onboarding changes, and hides again if the flag goes
- * off. Accepting or declining records the campaign as answered, so only a new
- * campaign id asks again; an unanswered prompt shows again next launch.
+ * off. Declining, or accepting once the survey opened, records the campaign as
+ * answered, so only a new campaign id asks again; an unanswered prompt
+ * (including one whose survey failed to open) shows again next launch. The
+ * launch count is best effort: it runs in kilo.shell's register(), where a
+ * storage failure must not fail the plugin.
  */
 export function provideSurveyPrompt(
 	sdk: PluginSdk,
@@ -46,7 +50,13 @@ export function provideSurveyPrompt(
 	const today = options.today?.() ?? localDay(new Date());
 	const saved = store.snapshot();
 	const launched = recordLaunch(saved, today);
-	if (launched !== saved) store.set(launched);
+	try {
+		if (launched !== saved) store.set(launched);
+	} catch (error) {
+		sdk.logger.warn(
+			`Could not count today's launch for the survey prompt: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	}
 
 	sdk.domainObjects.provide(SurveyPrompt, (ctx) => {
 		let timer: ReturnType<typeof setTimeout> | undefined;
@@ -79,11 +89,15 @@ export function provideSurveyPrompt(
 			if (ctx.state.visible) ctx.setState({ visible: false });
 		};
 
-		const answer = (event: "survey-prompt-accepted" | "survey-prompt-declined") => {
-			store.set(recordAnswer(store.snapshot(), campaign.id));
+		const hide = () => {
 			clearTimeout(timer);
 			timer = undefined;
 			ctx.setState({ visible: false });
+		};
+
+		const answer = (event: "survey-prompt-accepted" | "survey-prompt-declined") => {
+			store.set(recordAnswer(store.snapshot(), campaign.id));
+			hide();
 			track(event, { campaign: campaign.id });
 		};
 
@@ -93,11 +107,16 @@ export function provideSurveyPrompt(
 			initialState: { visible: false },
 			methods: {
 				accept: async () => {
-					answer("survey-prompt-accepted");
-					if (campaign.url === "") return;
-					const url = new URL(campaign.url);
-					url.searchParams.set("campaign", campaign.id);
-					await ctx.domainObjects.get(KernelOs)?.methods.openExternal({ url: url.href });
+					const link = surveyLink(campaign);
+					const opened =
+						link !== null &&
+						(await ctx.domainObjects.get(KernelOs)?.methods.openExternal({ url: link })) === true;
+					if (opened) {
+						answer("survey-prompt-accepted");
+						return;
+					}
+					sdk.logger.warn("Could not open the survey; the prompt will show again next launch.");
+					hide();
 				},
 				decline: () => answer("survey-prompt-declined"),
 			},

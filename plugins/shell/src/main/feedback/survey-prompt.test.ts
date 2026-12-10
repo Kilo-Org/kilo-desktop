@@ -4,6 +4,7 @@ import {
 	definePlugin,
 	KernelDataCollection,
 	KernelOs,
+	KernelPlugins,
 	KernelTelemetrySink,
 	type TelemetryEnvelope,
 } from "@kilo-desktop/kernel";
@@ -60,6 +61,9 @@ async function boot(
 		enabled?: boolean;
 		onboarded?: boolean;
 		storage?: ReturnType<typeof createMemoryStorage>;
+		campaign?: typeof CAMPAIGN;
+		/** What the OS answers when asked to open the survey. */
+		opens?: boolean;
 	} = {},
 ) {
 	const storage = options.storage ?? createMemoryStorage("/data/kilo.shell");
@@ -76,7 +80,7 @@ async function boot(
 				definitions: SHELL_DEFINITIONS,
 				entry: createShellMainEntry({
 					surveyPrompt: {
-						campaign: CAMPAIGN,
+						campaign: options.campaign ?? CAMPAIGN,
 						showAfterMs: SHOW_AFTER_MS,
 						today: () => TODAY,
 					},
@@ -92,7 +96,7 @@ async function boot(
 		methods: {
 			openExternal: ({ url }) => {
 				opened.push(url);
-				return true;
+				return options.opens ?? true;
 			},
 			showItemInFolder: () => {},
 			showLogs: () => ({ revealed: true }),
@@ -188,5 +192,50 @@ describe("survey prompt", () => {
 		await waitAfterLaunch();
 
 		expect(relaunched.visible()).toBe(true);
+	});
+	it("keeps asking when the survey couldn't be opened", async () => {
+		const storage = createMemoryStorage("/data/kilo.shell");
+		const { prompt, visible, events, saved } = await boot({ storage, record: DUE, opens: false });
+		await waitAfterLaunch();
+
+		await prompt.methods.accept(undefined);
+
+		expect(visible()).toBe(false);
+		expect(saved()?.answered).toEqual([]);
+		expect(events().map(([key]) => key)).toEqual(["survey-prompt-shown"]);
+		const relaunched = await boot({ storage });
+		await waitAfterLaunch();
+		expect(relaunched.visible()).toBe(true);
+	});
+
+	it("never shows with a survey link that isn't a web address", async () => {
+		const { visible } = await boot({
+			record: DUE,
+			campaign: { ...CAMPAIGN, url: "research.example/survey" },
+		});
+
+		await waitAfterLaunch();
+
+		expect(visible()).toBe(false);
+	});
+
+	it("still starts kilo.shell when today's launch can't be saved", async () => {
+		const storage = createMemoryStorage("/data/kilo.shell");
+		const kv = storage.kv.bind(storage);
+		storage.kv = (options) => {
+			const store = kv(options);
+			if (options.namespace !== "survey-prompt") return store;
+			return {
+				...store,
+				set: () => {
+					throw new Error("disk full");
+				},
+			};
+		};
+
+		const { kernel } = await boot({ storage });
+
+		const plugins = kernel.kernelSdk.domainObjects.get(KernelPlugins)!.getState().plugins;
+		expect(plugins["kilo.shell"]?.state).toBe("active");
 	});
 });

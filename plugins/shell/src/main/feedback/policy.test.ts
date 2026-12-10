@@ -58,9 +58,12 @@ describe("isSurveyDue", () => {
 		expect(due(thirdDay, { onboarded: false })).toBe(false);
 	});
 
-	it("is never due for a campaign without a survey link", () => {
-		expect(due(thirdDay, { campaign: { ...campaign, url: "" } })).toBe(false);
-	});
+	it.each(["", "research.example/survey", "http://survey.test/desktop"])(
+		"is never due without a usable https survey link (%j)",
+		(url) => {
+			expect(due(thirdDay, { campaign: { ...campaign, url } })).toBe(false);
+		},
+	);
 
 	it("is not due again once this campaign was answered, but a new campaign is", () => {
 		const answered = recordAnswer(thirdDay, campaign.id);

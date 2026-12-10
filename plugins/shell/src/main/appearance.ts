@@ -35,10 +35,13 @@ export function provideAppearance(sdk: PluginSdk): void {
 			initialState: normalize(DEFAULT_APPEARANCE, store.get("preferences")),
 			methods: {
 				update: (patch) => {
-					const next = normalize(ctx.state, patch);
+					const previous = ctx.state;
+					const next = normalize(previous, patch);
 					store.set({ preferences: next });
 					ctx.setState(next);
-					syncNativeTheme(next);
+					if (next.source !== previous.source || next.themeId !== previous.themeId) {
+						syncNativeTheme(next);
+					}
 					return next;
 				},
 			},

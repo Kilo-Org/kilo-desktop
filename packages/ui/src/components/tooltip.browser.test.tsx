@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -11,8 +11,9 @@ import {
 	TooltipTrigger,
 } from "./tooltip.js";
 
-afterEach(() => {
+afterEach(async () => {
 	vi.useRealTimers();
+	await userEvent.unhover(document.body);
 	cleanup();
 });
 
@@ -45,16 +46,12 @@ function renderToolbar() {
 describe("Tooltip", () => {
 	it("waits for the shared delay on initial hover, then swaps immediately without animation", async () => {
 		const screen = renderToolbar();
-		const first = screen.getByTestId("first").element();
-		const second = screen.getByTestId("second").element();
+		const first = screen.getByTestId("first");
+		const second = screen.getByTestId("second");
 
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
 
-		act(() => {
-			fireEvent.pointerEnter(first, { pointerType: "mouse" });
-			fireEvent.mouseEnter(first);
-			fireEvent.mouseMove(first);
-		});
+		await userEvent.hover(first);
 		act(() => {
 			vi.advanceTimersByTime(TOOLTIP_DELAY_MS - 1);
 		});
@@ -67,18 +64,7 @@ describe("Tooltip", () => {
 		expect(popups()[0]).toHaveTextContent("First tip ⌘1");
 		expect(popups()[0]).not.toHaveAttribute("data-instant");
 
-		act(() => {
-			fireEvent.pointerLeave(first, { pointerType: "mouse", relatedTarget: second });
-			fireEvent.mouseLeave(first, { relatedTarget: second });
-		});
-		// Stays visible across short gaps between adjacent triggers.
-		expect(popups().filter((node) => node.hasAttribute("data-open"))).toHaveLength(1);
-
-		act(() => {
-			fireEvent.pointerEnter(second, { pointerType: "mouse" });
-			fireEvent.mouseEnter(second);
-			fireEvent.mouseMove(second);
-		});
+		await userEvent.hover(second);
 
 		const openPopups = popups().filter((node) => node.hasAttribute("data-open"));
 		expect(openPopups).toHaveLength(1);

@@ -1,6 +1,12 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
+import {
+	createPreviewCardHandle,
+	PreviewCard,
+	PreviewCardContent,
+	PreviewCardTrigger,
+} from "@kilo-desktop/ui/components/preview-card";
+import { TOOLTIP_DELAY_MS } from "@kilo-desktop/ui/components/tooltip";
 import { CircleAlertIcon, FolderIcon, GitBranchIcon, GitForkIcon, MonitorIcon } from "lucide-react";
-import type { FC, ReactElement, ReactNode } from "react";
+import { createContext, use, useState, type FC, type ReactElement, type ReactNode } from "react";
 
 import { RenderContribution, useExtensions } from "@kilo-desktop/kernel/web";
 import { type WorkSession } from "../../contracts";
@@ -10,9 +16,7 @@ import { SessionRelativeTime } from "./session-row-display";
 import { directoryBasename } from "../shared/directory";
 import { WorkSessionDecoration } from "../../contracts";
 
-type SessionRowHoverCardProps = {
-	/** The row trigger; the card opens while it is hovered or focused. */
-	trigger: ReactElement;
+type SessionRowDetailsProps = {
 	session: WorkSession;
 	title: string;
 	activity: SessionActivity | undefined;
@@ -20,21 +24,74 @@ type SessionRowHoverCardProps = {
 	workspaceColor: string | undefined;
 };
 
-export const SessionRowHoverCard: FC<SessionRowHoverCardProps> = ({ trigger, ...details }) => {
+type SessionRowHoverCardProps = SessionRowDetailsProps & {
+	/** The row trigger; the card opens while it is hovered or focused. */
+	trigger: ReactElement;
+};
+
+type SessionRowHoverCardHandle = ReturnType<typeof createPreviewCardHandle<SessionRowDetailsProps>>;
+
+const SessionRowHoverCardContext = createContext<SessionRowHoverCardHandle | null>(null);
+
+const PREVIEW_CLOSE_DELAY_MS = 150;
+
+/**
+ * Shares one PreviewCard across all session rows so moving between rows swaps
+ * content in place without disappearing, while keeping interactive links (PRs)
+ * out of a `role="tooltip"` container.
+ */
+export function SessionRowHoverCardScope({ children }: { readonly children: ReactNode }) {
+	const [handle] = useState(() => createPreviewCardHandle<SessionRowDetailsProps>());
 	return (
-		<Tooltip>
-			<TooltipTrigger render={trigger} />
-			<TooltipContent
+		<SessionRowHoverCardContext value={handle}>
+			{children}
+			<PreviewCard handle={handle}>
+				{({ payload }) => (
+					<PreviewCardContent
+						side="right"
+						align="start"
+						sideOffset={10}
+						data-qa-id="session-list-item-details"
+						className="w-80 gap-3 p-3"
+					>
+						{payload ? <SessionRowDetails {...payload} /> : null}
+					</PreviewCardContent>
+				)}
+			</PreviewCard>
+		</SessionRowHoverCardContext>
+	);
+}
+
+export const SessionRowHoverCard: FC<SessionRowHoverCardProps> = ({ trigger, ...details }) => {
+	const handle = use(SessionRowHoverCardContext);
+	if (handle) {
+		return (
+			<PreviewCardTrigger
+				handle={handle}
+				payload={details}
+				delay={TOOLTIP_DELAY_MS}
+				closeDelay={PREVIEW_CLOSE_DELAY_MS}
+				render={trigger}
+			/>
+		);
+	}
+	return (
+		<PreviewCard>
+			<PreviewCardTrigger
+				delay={TOOLTIP_DELAY_MS}
+				closeDelay={PREVIEW_CLOSE_DELAY_MS}
+				render={trigger}
+			/>
+			<PreviewCardContent
 				side="right"
 				align="start"
 				sideOffset={10}
-				arrowClassName="hidden"
 				data-qa-id="session-list-item-details"
-				className="flex w-80 max-w-80 flex-col items-stretch gap-3 rounded-lg p-3 text-sm"
+				className="w-80 gap-3 p-3"
 			>
 				<SessionRowDetails {...details} />
-			</TooltipContent>
-		</Tooltip>
+			</PreviewCardContent>
+		</PreviewCard>
 	);
 };
 

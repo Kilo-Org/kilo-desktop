@@ -413,4 +413,27 @@ describe("flag source lifecycle and fallback", () => {
 
 		expect(legacyDispose).not.toHaveBeenCalled();
 	});
+
+	it("freezes flags on stop instead of publishing defaults when the flag source tears down", async () => {
+		const remote = fakeSource({ board: true });
+		const { kernel, flags } = await boot([
+			declaring("acme.board", [BOARD]),
+			sourcePlugin(remote.source),
+		]);
+		expect(flags.lookup("board")).toMatchObject({ value: true, origin: "source" });
+		expect(kernel.contextKeys.get("kernel/flag:board")).toBe(true);
+
+		const changed = vi.fn();
+		const stateUpdates = vi.fn();
+		flags.on("changed", changed);
+		flags.subscribe(stateUpdates);
+
+		await kernel.stop();
+		remote.set({ board: false });
+
+		expect(changed).not.toHaveBeenCalled();
+		expect(stateUpdates).not.toHaveBeenCalled();
+		expect(flags.lookup("board")).toMatchObject({ value: true, origin: "source" });
+		expect(kernel.contextKeys.get("kernel/flag:board")).toBe(true);
+	});
 });

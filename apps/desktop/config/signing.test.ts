@@ -1,3 +1,7 @@
+import { execFile as execFileCallback } from "node:child_process";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -5,7 +9,10 @@ import {
 	resolveOsxNotarize,
 	resolveOsxSign,
 	resolveWindowsSigning,
+	windowsSignHookModulePath,
 } from "./signing.js";
+
+const execFile = promisify(execFileCallback);
 
 describe("signing strategy resolution", () => {
 	it("resolves macOS sign and notarize from environment", () => {
@@ -97,6 +104,7 @@ describe("signing strategy resolution", () => {
 			),
 		).toEqual({
 			packager: { hookFunction: signFile },
+			squirrel: { windowsSign: { hookModulePath: windowsSignHookModulePath() } },
 			postMakeSign: true,
 		});
 
@@ -113,7 +121,7 @@ describe("signing strategy resolution", () => {
 				certificateFile: "certificate.pfx",
 				certificatePassword: "secret",
 			},
-			squirrelCertificate: {
+			squirrel: {
 				certificateFile: "certificate.pfx",
 				certificatePassword: "secret",
 			},
@@ -121,5 +129,12 @@ describe("signing strategy resolution", () => {
 		});
 
 		expect(planWindowsSigning({}, signFile)).toEqual({ postMakeSign: false });
+	});
+
+	// electron-winstaller's fake signtool.exe imports the hook with plain `node`, not tsx.
+	it("exposes a Squirrel sign hook module that plain node can load", async () => {
+		const script = `const hook = await import(${JSON.stringify(pathToFileURL(windowsSignHookModulePath()).href)}); process.stdout.write(typeof hook.default);`;
+		const { stdout } = await execFile(process.execPath, ["--input-type=module", "-e", script]);
+		expect(stdout).toBe("function");
 	});
 });

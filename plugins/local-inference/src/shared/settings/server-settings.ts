@@ -119,6 +119,11 @@ export function renderRouterArgs(input: {
 		"--no-models-autoload",
 		"--jinja",
 	];
+	if (flags.parallel === undefined && flags.np === undefined) {
+		// Single slot prevents concurrent requests (e.g. title generation or chunked
+		// compaction) from sharing one unified KV cache and aborting mid-stream.
+		args.push("--parallel", "1");
+	}
 	for (const key of Object.keys(flags).toSorted()) {
 		args.push(`--${key}`, flags[key] ?? "");
 	}

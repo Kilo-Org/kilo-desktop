@@ -154,6 +154,8 @@ describe("LlamaRouterManager", () => {
 				"--models-max",
 				"1",
 				"--no-models-autoload",
+				"--parallel",
+				"1",
 			]),
 			expect.objectContaining({ detached: true }),
 		);
@@ -208,6 +210,17 @@ describe("LlamaRouterManager", () => {
 			llamaFlags: { timeout: "120" },
 		});
 		expect(ctx.spawn).toHaveBeenCalledTimes(2);
+	});
+
+	it("lets server llamaFlags override the default single-slot parallel limit", async () => {
+		const ctx = await setup();
+		const models = [model()];
+
+		await ctx.manager.ensureRunning(models, { llamaFlags: { parallel: "4" } });
+
+		const args = ctx.spawn.mock.calls[0]?.[1] ?? [];
+		expect(args.filter((arg) => arg === "--parallel")).toHaveLength(1);
+		expect(args).toEqual(expect.arrayContaining(["--parallel", "4"]));
 	});
 
 	it("coalesces model preparation and waits for llama.cpp to accept the load", async () => {

@@ -71,6 +71,8 @@ describe("renderRouterArgs", () => {
 			"1",
 			"--no-models-autoload",
 			"--jinja",
+			"--parallel",
+			"1",
 		]);
 	});
 
@@ -96,6 +98,8 @@ describe("renderRouterArgs", () => {
 			"1",
 			"--no-models-autoload",
 			"--jinja",
+			"--parallel",
+			"1",
 		]);
 	});
 
@@ -124,10 +128,64 @@ describe("renderRouterArgs", () => {
 			"5",
 			"--no-models-autoload",
 			"--jinja",
+			"--parallel",
+			"1",
 			"--threads-http",
 			"8",
 			"--timeout",
 			"120",
+		]);
+	});
+
+	it("omits the default --parallel 1 when overridden via parallel or np llamaFlags", () => {
+		expect(
+			renderRouterArgs({
+				port: 8080,
+				apiKeyPath: "/tmp/api-key",
+				presetPath: "/tmp/models.ini",
+				modelCount: 1,
+				settings: { llamaFlags: { parallel: "4" } },
+			}),
+		).toEqual([
+			"--host",
+			"127.0.0.1",
+			"--port",
+			"8080",
+			"--api-key-file",
+			"/tmp/api-key",
+			"--models-preset",
+			"/tmp/models.ini",
+			"--models-max",
+			"1",
+			"--no-models-autoload",
+			"--jinja",
+			"--parallel",
+			"4",
+		]);
+
+		expect(
+			renderRouterArgs({
+				port: 8080,
+				apiKeyPath: "/tmp/api-key",
+				presetPath: "/tmp/models.ini",
+				modelCount: 1,
+				settings: { llamaFlags: { np: "2" } },
+			}),
+		).toEqual([
+			"--host",
+			"127.0.0.1",
+			"--port",
+			"8080",
+			"--api-key-file",
+			"/tmp/api-key",
+			"--models-preset",
+			"/tmp/models.ini",
+			"--models-max",
+			"1",
+			"--no-models-autoload",
+			"--jinja",
+			"--np",
+			"2",
 		]);
 	});
 });

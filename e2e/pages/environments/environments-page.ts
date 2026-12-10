@@ -37,7 +37,6 @@ type SortDirectionLabel =
 	| (typeof environmentsData.sortLabels)["descending"];
 
 export class EnvironmentsPage {
-	private readonly sectionDescription = () => getLocatorByTestId("settings-section-description");
 	private readonly provider = () => getLocatorByTestId("environments-provider-conda");
 	private readonly unavailableMessage = () =>
 		getLocatorByTestId("environments-unavailable-message");
@@ -128,12 +127,6 @@ export class EnvironmentsPage {
 				timeout: environmentsData.settledTimeoutMs,
 			},
 		);
-	}
-
-	async verifySectionDescription(): Promise<void> {
-		await expectElementToHaveText(this.sectionDescription(), environmentsData.description, {
-			message: "The page should show the description kilo.environments contributes",
-		});
 	}
 
 	async verifyEnvironmentListed(name: string): Promise<void> {

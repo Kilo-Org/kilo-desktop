@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
 	defineDomainObject,
 	defineExtensionPoint,
-	defineObjectType,
+	defineEntity,
 	implementation,
 	method,
 	type PluginDefinitions,
@@ -112,7 +112,7 @@ const ok = z.object({ ok: z.literal(true) });
 // --- Installed models ---
 
 /** One installed GGUF model, resolved by `kilo.local-inference/local-models`; keyed by its id. */
-export const LocalModelObjectType = defineObjectType({
+export const LocalModelEntity = defineEntity({
 	id: "kilo.local-inference/local-model",
 	description: "A GGUF model installed in the Local Model Server, keyed by its id.",
 });
@@ -129,7 +129,7 @@ export const LocalModels = defineDomainObject({
 	description: "The GGUF models installed in the Local Model Server.",
 	state: localModelsStateSchema,
 	lookup: (state, id) => state.models.find((model) => model.id === id),
-	objectType: LocalModelObjectType,
+	entity: LocalModelEntity,
 	methods: {
 		listModels: method(z.undefined(), z.array(localModelSchema)),
 		addModel: method(
@@ -327,5 +327,5 @@ export const ModelServer = defineDomainObject({
 export const LOCAL_INFERENCE_DEFINITIONS: PluginDefinitions = {
 	extensionPoints: [ModelCatalogPoint, ModelLaunchRecipePoint, LlamaRuntime],
 	domainObjects: [LocalModels, ModelServer],
-	objectTypes: [LocalModelObjectType],
+	entities: [LocalModelEntity],
 };

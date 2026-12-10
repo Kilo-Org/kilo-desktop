@@ -25,7 +25,6 @@ describe("App Navigation", () => {
 		const { overrides } = await openShortcuts();
 		await expect.element(page.getByTestId(`shortcut-row-${tab(1)}`)).not.toBeInTheDocument();
 
-		await page.getByTestId("number-keys-customize").click();
 		await page.getByTestId("number-keys-tabs-ctrl").click();
 		await expect.poll(() => overrides()[tab(1)]).toBe("Ctrl+Digit1");
 		expect(overrides()[tab("last")]).toBe("Ctrl+Digit9");
@@ -38,7 +37,7 @@ describe("App Navigation", () => {
 		await page.getByTestId("number-keys-toggle-sessions").click();
 		await expect.poll(() => overrides()[session(1)]).toBeNull();
 
-		await page.getByTestId("number-keys-restore-defaults").click();
+		await page.getByTestId("keyboard-shortcuts-reset-all").click();
 		await expect.poll(overrides).toEqual({});
 	});
 

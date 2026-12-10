@@ -39,6 +39,8 @@ export interface GuestPlugin {
 	readonly definitions?: PluginDefinitions;
 	readonly main?: PluginEntry;
 	readonly web?: PluginEntry;
+	/** Registers it as a user plugin, as the desktop host does for the user's own plugins. */
+	readonly source?: PluginRegistration["source"];
 }
 
 export interface ShellHostOptions {
@@ -75,6 +77,8 @@ export interface ShellHostOptions {
 	readonly windows?: MainKernelHost["windows"];
 	/** Where the host keeps the plugins the user turned off. */
 	readonly plugins?: MainKernelHost["plugins"];
+	/** The user's plugins, where the host loads them. */
+	readonly userPlugins?: MainKernelHost["userPlugins"];
 	readonly relaunch?: MainKernelHost["relaunch"];
 	/** Renders the window under React StrictMode, as the app does in development. */
 	readonly strictMode?: boolean;
@@ -146,6 +150,7 @@ export async function renderShell(
 		manifest: guest.manifest,
 		...(guest.definitions ? { definitions: guest.definitions } : {}),
 		...(entry ? { entry } : {}),
+		...(guest.source ? { source: guest.source } : {}),
 	});
 	const {
 		main,
@@ -157,6 +162,7 @@ export async function renderShell(
 			...(options.flags ? { flagOverrides: options.flags } : {}),
 			...(options.windows ? { windows: options.windows } : {}),
 			...(options.plugins ? { plugins: options.plugins } : {}),
+			...(options.userPlugins ? { userPlugins: options.userPlugins } : {}),
 			...(options.relaunch ? { relaunch: options.relaunch } : {}),
 		}),
 		main: [

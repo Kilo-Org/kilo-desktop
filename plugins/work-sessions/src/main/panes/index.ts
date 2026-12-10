@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
 	KernelError,
 	type DomainObjectProvider,
-	type ObjectRef,
+	type EntityRef,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 
@@ -40,7 +40,7 @@ export interface PanesOptions {
 interface PanePatch {
 	readonly title?: string | undefined;
 	readonly iconKey?: string | undefined;
-	readonly object?: ObjectRef | null | undefined;
+	readonly object?: EntityRef | null | undefined;
 	readonly metadata?: Record<string, string> | undefined;
 	readonly status?: PaneStatus | null | undefined;
 }
@@ -58,7 +58,7 @@ export function paneTypeOf(kind: string): string {
 	return bundled ? `${bundled[1]}.${bundled[2]}` : kind;
 }
 
-const sameRef = (left: ObjectRef | undefined, right: ObjectRef) =>
+const sameRef = (left: EntityRef | undefined, right: EntityRef) =>
 	left?.type === right.type && left.id === right.id;
 
 /**

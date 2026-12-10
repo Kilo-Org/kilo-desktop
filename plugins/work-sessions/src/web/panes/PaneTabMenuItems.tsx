@@ -14,7 +14,7 @@ import {
 	CLOSE_OTHER_PANES_COMMAND,
 	CLOSE_PANE_COMMAND,
 	CLOSE_PANES_TO_THE_RIGHT_COMMAND,
-	FileObjectType,
+	FileEntity,
 	MOVE_PANE_DOWN_COMMAND,
 	MOVE_PANE_LEFT_COMMAND,
 	MOVE_PANE_RIGHT_COMMAND,
@@ -53,7 +53,7 @@ function PaneResourceActions({
 }) {
 	const groups = shownResourceActions(useExtensions(ResourceAction), {
 		workSessionId,
-		resources: [{ ref: { type: FileObjectType.id, id: path } }],
+		resources: [{ ref: { type: FileEntity.id, id: path } }],
 	}).map(({ actions }) => actions);
 	return <ActionMenuGroups groups={groups} qaPrefix="pane-tab-menu" separated />;
 }

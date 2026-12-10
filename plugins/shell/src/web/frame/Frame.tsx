@@ -11,6 +11,7 @@ import {
 	useExtensions,
 } from "@kilo-desktop/kernel/web";
 import { Button } from "@kilo-desktop/ui/components/button";
+import { RESIZE_EDGE_INDICATOR_CLASS } from "@kilo-desktop/ui/components/resizable";
 import {
 	Sidebar,
 	SidebarContent,
@@ -18,6 +19,7 @@ import {
 	SidebarHeader,
 	SidebarInset,
 	SidebarProvider,
+	SidebarRail,
 	useSidebar,
 } from "@kilo-desktop/ui/components/sidebar";
 import { Toaster } from "@kilo-desktop/ui/components/sonner";
@@ -133,6 +135,7 @@ export function Frame({ children }: { readonly children: ReactNode }) {
 			<SidebarToggleBridge />
 			<Sidebar
 				collapsible="offcanvas"
+				rail={false}
 				className="group-data-[transient=true]:bg-sidebar! h-svh bg-transparent! group-data-[side=left]:border-r-0 group-data-[transient=true]:shadow-xl [&_[data-sidebar=sidebar]]:bg-transparent"
 				data-qa-id="app-sidebar"
 				inert={covered}
@@ -154,7 +157,7 @@ export function Frame({ children }: { readonly children: ReactNode }) {
 				<SidebarContent>
 					<div className="contents" data-qa-id="app-sidebar-primary">
 						{navigator ? (
-							<div className="flex min-h-0 flex-1 flex-col gap-2 px-2">
+							<div className="flex min-h-0 flex-1 flex-col gap-2 pr-1 pl-2.5">
 								<RenderContribution contribution={navigator} />
 							</div>
 						) : null}
@@ -163,7 +166,7 @@ export function Frame({ children }: { readonly children: ReactNode }) {
 				<SidebarFooter
 					role="group"
 					aria-label="Account and settings"
-					className="gap-2 px-2 pt-[7px] pb-2"
+					className="gap-2 pt-[7px] pr-1 pb-2 pl-2.5"
 				>
 					<section aria-label="User controls" className="flex flex-col gap-2">
 						<SidebarNotices />
@@ -199,7 +202,11 @@ export function Frame({ children }: { readonly children: ReactNode }) {
 					--shell-main-mx is shell-main's per-side horizontal margin, shared with RightSidebar so it
 					can cap its width via 100cqi without squeezing shell-main below its minimum width.
 				*/}
-				<div className="@container flex min-h-0 min-w-0 flex-1 [--shell-main-inset:--spacing(2)] [--shell-main-mx:--spacing(2)] has-[[data-shell-canvas]:not([hidden]_*)]:[--shell-main-inset:--spacing(1.5)] has-[[data-shell-canvas]:not([hidden]_*)]:[--shell-main-mx:0px]">
+				<div className="@container relative flex min-h-0 min-w-0 flex-1 [--shell-main-inset:--spacing(2)] [--shell-main-mx:--spacing(2)] has-[[data-shell-canvas]:not([hidden]_*)]:[--shell-main-inset:--spacing(1.5)] has-[[data-shell-canvas]:not([hidden]_*)]:[--shell-main-mx:0px]">
+					{/* Mounted here so the rail tracks the container height (under TopBar, above StatusBar) and sits flush on its outer left edge. */}
+					<SidebarRail
+						className={`inset-y-auto top-0 right-auto bottom-2 -left-1 w-3 before:right-0 before:left-auto ltr:translate-x-0 rtl:translate-x-0 ${RESIZE_EDGE_INDICATOR_CLASS}`}
+					/>
 					{/* [data-shell-canvas] is SHELL_CANVAS_ATTRIBUTE, spelled out for Tailwind; one under a `hidden` element doesn't count. */}
 					<div
 						ref={main}

@@ -39,8 +39,8 @@ describe("shortcuts settings", () => {
 	it("groups commands that have shortcuts under their category", async () => {
 		await openShortcuts();
 
-		await expect.element(page.getByRole("group", { name: "Release" })).toBeVisible();
-		await expect.element(page.getByRole("group", { name: "App" })).toBeVisible();
+		await expect.element(page.getByRole("region", { name: "Release" })).toBeVisible();
+		await expect.element(page.getByRole("region", { name: "App" })).toBeVisible();
 		await expect.element(page.getByTestId("shortcut-row-kilo.shell/open-settings")).toBeVisible();
 		await expect
 			.element(page.getByTestId("shortcut-row-kilo.shell/go-home"))

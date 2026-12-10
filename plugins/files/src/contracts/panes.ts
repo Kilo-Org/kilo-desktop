@@ -1,5 +1,5 @@
 import {
-	FileObjectType,
+	FileEntity,
 	resolvePathInFolders,
 	type WorkSessionFolder,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
@@ -10,8 +10,8 @@ import {
  */
 export const FILES_PANE_KIND = "kilo.files/files";
 
-/** The object type file panes open: `kilo.work-sessions/file`, its id an absolute path. */
-export const FILE_OBJECT_TYPE = FileObjectType.id;
+/** The entity file panes open: `kilo.work-sessions/file`, its id an absolute path. */
+export const FILE_ENTITY = FileEntity.id;
 
 /** Pane metadata keys (origin's tab keys). The file a pane opened is its `object`. */
 export const FILE_PANE_METADATA = {
@@ -57,7 +57,7 @@ export function filePaneTarget(
 	pane: FilePaneFacts,
 	folders: readonly WorkSessionFolder[],
 ): FileTarget | null {
-	if (pane.object?.type === FILE_OBJECT_TYPE) {
+	if (pane.object?.type === FILE_ENTITY) {
 		const resolved = resolvePathInFolders(folders, pane.object.id);
 		return resolved?.relativePath ? resolved : null;
 	}
@@ -74,7 +74,7 @@ export function filePaneTarget(
  * origin's folder and relative path; undefined for an explorer.
  */
 export function filePanePath(pane: FilePaneFacts): string | undefined {
-	if (pane.object?.type === FILE_OBJECT_TYPE) return pane.object.id || undefined;
+	if (pane.object?.type === FILE_ENTITY) return pane.object.id || undefined;
 	const workspaceDirectory = pane.metadata[FILE_PANE_METADATA.workspaceDirectory];
 	const relativePath = pane.metadata[FILE_PANE_METADATA.relativePath];
 	return workspaceDirectory && relativePath

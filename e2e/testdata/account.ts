@@ -5,7 +5,6 @@
  */
 export const accountData = {
 	pageTitle: "Account",
-	pageDescription: "See where you are signed in and manage your accounts.",
 	accountsRegionLabel: "Accounts",
 	kiloTitle: "Kilo",
 	signedOutStatus: "Not signed in.",

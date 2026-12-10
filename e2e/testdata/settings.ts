@@ -10,9 +10,8 @@ export type SettingsSection = {
 	contentTestId?: string;
 };
 
-/** The settings categories (`kilo.shell/settings-category`). */
+/** The labeled settings categories (`kilo.shell/settings-category`); General sits unlabeled at the top. */
 export const SETTINGS_GROUPS = [
-	{ id: "general", label: "General" },
 	{ id: "ai", label: "AI" },
 	// kilo.developer runs behind the `developer` flag, which package:e2e forces on.
 	{ id: "developer", label: "Developer" },
@@ -52,6 +51,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 	{ id: "notifications", title: "Notifications" },
 	{ id: "cleanup", title: "Cleanup", contentTestId: "cleanup-settings" },
 	{ id: "privacy", title: "Privacy" },
+	// kilo.shell's `user-plugins` flag; `package:e2e` forces it on.
+	{ id: "user-plugins", title: "Plugins" },
 	{ id: "ai-providers", title: "AI Providers" },
 	{ id: "kilo-marketplace", title: "Agent Behavior" },
 	{

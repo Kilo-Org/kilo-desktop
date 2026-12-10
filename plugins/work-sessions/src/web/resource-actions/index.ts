@@ -2,7 +2,7 @@ import type { PluginSdk } from "@kilo-desktop/kernel";
 import { revealInFileManagerLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
 import {
-	FileObjectType,
+	FileEntity,
 	resolvePathInFolders,
 	ResourceAction,
 	singleResource,
@@ -14,7 +14,7 @@ import { copyPath, revealPath } from "../shared/path-actions";
 
 function targetPath(target: ResourceActionTarget): string | undefined {
 	const resource = singleResource(target);
-	return resource?.ref.type === FileObjectType.id && resource.ref.id ? resource.ref.id : undefined;
+	return resource?.ref.type === FileEntity.id && resource.ref.id ? resource.ref.id : undefined;
 }
 
 /** Every registered workspace's folders: what `Workspaces.revealInFileManager` authorizes ("inside"). */

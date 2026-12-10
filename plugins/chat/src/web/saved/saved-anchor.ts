@@ -17,7 +17,7 @@ export interface ChatBookmarkAnchor {
 
 export const CHAT_TEXT_SOURCE = "kilo.chat/chat-text";
 export const CHAT_BOOKMARK_SOURCE = "kilo.chat/chat-bookmark";
-export const CHAT_OBJECT_TYPE = "kilo.core/chat";
+export const CHAT_ENTITY = "kilo.core/chat";
 
 export function parseTextAnchor(anchor: string): ChatTextAnchor | null {
 	try {

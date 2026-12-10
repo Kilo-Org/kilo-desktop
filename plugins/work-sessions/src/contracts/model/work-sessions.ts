@@ -1,10 +1,10 @@
 import { z } from "zod";
 
-import { defineDomainObject, defineObjectType, method } from "@kilo-desktop/kernel";
+import { defineDomainObject, defineEntity, method } from "@kilo-desktop/kernel";
 import { chatModelSchema, chatSummarySchema } from "@kilo-desktop/plugin-core/contracts";
 
 /** One work session, resolved by `kilo.work-sessions/work-sessions`; keyed by its id. */
-export const WorkSessionObjectType = defineObjectType({
+export const WorkSessionEntity = defineEntity({
 	id: "kilo.work-sessions/work-session",
 	description:
 		"A work session: a workspace, where it works and the chats it holds, keyed by its id.",
@@ -124,7 +124,7 @@ export const WorkSessions = defineDomainObject({
 		"Every work session: create, rename, pin, archive and delete, and the chats it holds.",
 	state: workSessionsStateSchema,
 	lookup: (state, id) => state.workSessions.find((workSession) => workSession.id === id),
-	objectType: WorkSessionObjectType,
+	entity: WorkSessionEntity,
 	methods: {
 		/**
 		 * Creates a work session. With `isolation` it is placed now: a copy is

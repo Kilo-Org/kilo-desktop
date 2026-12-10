@@ -80,7 +80,7 @@ import {
 	UNSCOPED_WORKSPACE_FOCUS,
 	WorkSessionDecoration,
 	WorkSessionListAction,
-	WorkSessionObjectType,
+	WorkSessionEntity,
 	WorkSessions,
 	WorkSessionsWindow,
 	Workspaces,
@@ -1398,7 +1398,7 @@ function SessionRow({ session, indented }: { session: WorkSession; indented: boo
 	const [bulkMenu, setBulkMenu] = useState(false);
 	const { isRenaming, startRename, finishRename, triggerRef } = useRenameState();
 	const { togglePinned, setArchived, askToDelete, dialogs } = useSessionActions(session);
-	const dragSource = dragSourceProps([{ type: WorkSessionObjectType.id, id: session.id }], {
+	const dragSource = dragSourceProps([{ type: WorkSessionEntity.id, id: session.id }], {
 		disabled: isRenaming,
 	});
 	const isActive = session.id === activeWorkSessionId;

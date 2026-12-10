@@ -15,7 +15,16 @@
 		"kilo.core/server": "optional"
 	},
 	"permissions": {
-		"host": ["appearance", "windows", "app-menu", "os", "updater", "clipboard", "data-collection"]
+		"host": [
+			"appearance",
+			"windows",
+			"app-menu",
+			"os",
+			"updater",
+			"clipboard",
+			"data-collection",
+			"plugins"
+		]
 	},
 	"extensionPoints": [
 		{
@@ -277,6 +286,11 @@
 					"default": false
 				},
 				{
+					"id": "user-plugins",
+					"description": "User plugins: loading the user's own plugins, and Settings → Plugins. Off, none load and the page is hidden (applies from the next launch).",
+					"default": false
+				},
+				{
 					"id": "survey-prompt",
 					"description": "Invites people to take the product survey, from their third launch day.",
 					"default": false
@@ -379,6 +393,15 @@
 					"description": "Choose where your models come from.",
 					"category": "kilo.shell/ai",
 					"priority": 90
+				},
+				{
+					"id": "user-plugins",
+					"title": "Plugins",
+					"description": "Use plugins installed in your user plugins folder.",
+					"priority": 71,
+					"when": {
+						"all": ["kernel/desktop", "kernel/flag:user-plugins"]
+					}
 				},
 				{
 					"id": "external-ai-apps",

@@ -335,6 +335,26 @@ describe("CreateEnvironmentDialog (modal)", () => {
 		await expect.element(submit).toBeEnabled();
 	});
 
+	it("moves a running create to a toast when the dialog is dismissed", async () => {
+		const done = deferred<void>();
+		const onClose = vi.fn();
+		const create = async (): Promise<CondaEnvsCreateResult> => {
+			await done.promise;
+			return { jobId: "j", environment: { name: "myenv", prefix: "/opt/anaconda3/envs/myenv" } };
+		};
+		const { baseElement } = await renderDialog({ create, onClose });
+		const screen = page.elementLocator(baseElement);
+
+		await userEvent.fill(screen.getByTestId("environments-create-name"), "myenv");
+		await userEvent.click(screen.getByTestId("environments-create-submit"));
+		await expect.element(screen.getByTestId("environments-create-background")).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		expect(onClose).toHaveBeenCalledOnce();
+		done.resolve();
+
+		await expect.element(page.getByText("The environment is ready to use.")).toBeVisible();
+	});
+
 	it("tells the user the prefix was taken when the create itself hits an existing env", async () => {
 		const prefix = "/opt/anaconda3/envs/myenv";
 		let checks = 0;

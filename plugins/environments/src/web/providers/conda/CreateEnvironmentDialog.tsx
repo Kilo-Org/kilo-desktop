@@ -273,10 +273,14 @@ export function CreateEnvironmentDialog({
 	}
 
 	function handleOpenChange(next: boolean) {
-		if (!next) {
-			resetForm();
-			onClose();
+		if (next) return;
+		// A running create moves to the background instead of finishing unreported.
+		if (mutation.isPending) {
+			handleRunInBackground();
+			return;
 		}
+		resetForm();
+		onClose();
 	}
 
 	return (

@@ -282,8 +282,11 @@ export function ImportEnvironmentDialog({ open, onClose }: ImportEnvironmentDial
 	function handleRunInBackground() {
 		const pending = pendingImportRef.current;
 		if (!pending) return;
-		pending.backgrounded = true;
-		toast.promise(pending.promise, jobToastOptions(importEnvironmentJob(pending.envName)));
+		// A reopened dialog can show an import that already has a toast.
+		if (!pending.backgrounded) {
+			pending.backgrounded = true;
+			toast.promise(pending.promise, jobToastOptions(importEnvironmentJob(pending.envName)));
+		}
 		resetForm();
 		onClose();
 	}

@@ -1,4 +1,5 @@
 import { cleanup } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -32,6 +33,7 @@ async function renderDialog(
 			input: CondaEnvsCreateFromFileInput,
 		) => CondaEnvsCreateFromFileResult | Promise<CondaEnvsCreateFromFileResult>;
 		onClose?: () => void;
+		reopenable?: boolean;
 	} = {},
 ) {
 	const pickFile = options.pickFile ?? (() => ({ filePath: "/tmp/env.yml" }));
@@ -69,10 +71,33 @@ async function renderDialog(
 
 	return renderWithConda(
 		<>
-			<ImportEnvironmentDialog open onClose={onClose} />
+			{options.reopenable ? (
+				<ReopenableDialog onClose={onClose} />
+			) : (
+				<ImportEnvironmentDialog open onClose={onClose} />
+			)}
 			<ShellHostedToaster />
 		</>,
 		hostOptions,
+	);
+}
+
+// Stays mounted across close and reopen, as the environments panel keeps it.
+function ReopenableDialog({ onClose }: { onClose: () => void }) {
+	const [open, setOpen] = useState(true);
+	return (
+		<>
+			<button type="button" onClick={() => setOpen(true)}>
+				Reopen import
+			</button>
+			<ImportEnvironmentDialog
+				open={open}
+				onClose={() => {
+					setOpen(false);
+					onClose();
+				}}
+			/>
+		</>
 	);
 }
 
@@ -337,26 +362,30 @@ describe("ImportEnvironmentDialog", () => {
 		expect(payload.name).toBeUndefined();
 	});
 
-	it("moves a running import to a toast when the dialog is dismissed", async () => {
+	it("moves a running import to a single toast when the dialog is dismissed", async () => {
 		const result = deferred<CondaEnvsCreateFromFileResult>();
 		const onClose = vi.fn();
-		const { baseElement } = await renderDialog({
-			createFromFile: () => result.promise,
-			onClose,
-		});
-		const screen = page.elementLocator(baseElement);
+		await renderDialog({ createFromFile: () => result.promise, onClose, reopenable: true });
+		const screen = page;
 
 		await userEvent.click(screen.getByTestId("environments-import-browse"));
 		await userEvent.click(screen.getByTestId("environments-import-submit"));
 		await expect.element(screen.getByTestId("environments-import-background")).toBeVisible();
-
 		await userEvent.keyboard("{Escape}");
 		expect(onClose).toHaveBeenCalledOnce();
 		await expect.element(screen.getByText("Creating testenv…")).toBeVisible();
 
+		// Reopening shows the still-running import; dismissing it must not toast it again.
+		await userEvent.click(screen.getByRole("button", { name: "Reopen import" }));
+		await expect.element(screen.getByTestId("environments-import-background")).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		expect(onClose).toHaveBeenCalledTimes(2);
+
 		result.resolve({ jobId: "j", environment: { name: "testenv", prefix: "/opt/envs/testenv" } });
-		await expect.element(screen.getByText("The environment is ready to use.")).toBeVisible();
-		expect(onClose).toHaveBeenCalledOnce();
+		const success = screen.getByText("The environment is ready to use.");
+		await vi.waitFor(() => expect(success.elements().length).toBeGreaterThan(0));
+		expect(success.elements()).toHaveLength(1);
+		expect(onClose).toHaveBeenCalledTimes(2);
 	});
 
 	it("shows error toast when the import fails in the foreground", async () => {

@@ -289,10 +289,14 @@ export function ImportEnvironmentDialog({ open, onClose }: ImportEnvironmentDial
 	}
 
 	function handleOpenChange(nextOpen: boolean) {
-		if (!nextOpen) {
-			resetForm();
-			onClose();
+		if (nextOpen) return;
+		// Background a running import so its completion cannot reset a reopened dialog.
+		if (mutation.isPending) {
+			handleRunInBackground();
+			return;
 		}
+		resetForm();
+		onClose();
 	}
 
 	function clearFile() {

@@ -2,13 +2,19 @@ import { cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import { toast } from "@kilo-desktop/ui/components/sonner";
+
 import type {
 	CondaEnvsCreateFromFileInput,
 	CondaEnvsCreateFromFileResult,
 	CondaEnvsPickFileResult,
 	CondaEnvsReadFileResult,
 } from "../../../contracts/providers/conda";
-import { renderWithConda, type EnvironmentsHostOptions } from "../../../test/environments-host";
+import {
+	renderWithConda,
+	ShellHostedToaster,
+	type EnvironmentsHostOptions,
+} from "../../../test/environments-host";
 import { ImportEnvironmentDialog } from "./ImportEnvironmentDialog";
 
 const YAML_CONTENT = "name: testenv\ndependencies:\n  - numpy\n  - pandas\n";
@@ -22,14 +28,18 @@ async function renderDialog(
 	options: {
 		pickFile?: () => CondaEnvsPickFileResult;
 		readFile?: () => CondaEnvsReadFileResult | Promise<CondaEnvsReadFileResult>;
-		createFromFile?: (input: CondaEnvsCreateFromFileInput) => CondaEnvsCreateFromFileResult;
+		createFromFile?: (
+			input: CondaEnvsCreateFromFileInput,
+		) => CondaEnvsCreateFromFileResult | Promise<CondaEnvsCreateFromFileResult>;
 		onClose?: () => void;
 	} = {},
 ) {
 	const pickFile = options.pickFile ?? (() => ({ filePath: "/tmp/env.yml" }));
 	const readFile =
 		options.readFile ?? (() => ({ content: YAML_CONTENT, stagedHandle: STAGED_HANDLE }));
-	const createFromFile: (input: CondaEnvsCreateFromFileInput) => CondaEnvsCreateFromFileResult =
+	const createFromFile: (
+		input: CondaEnvsCreateFromFileInput,
+	) => CondaEnvsCreateFromFileResult | Promise<CondaEnvsCreateFromFileResult> =
 		options.createFromFile ??
 		(() => ({ jobId: "j", environment: { name: "testenv", prefix: "/opt/envs/testenv" } }));
 
@@ -60,12 +70,24 @@ async function renderDialog(
 	return renderWithConda(
 		<>
 			<ImportEnvironmentDialog open onClose={onClose} />
+			<ShellHostedToaster />
 		</>,
 		hostOptions,
 	);
 }
 
-afterEach(cleanup);
+function deferred<T>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((r) => {
+		resolve = r;
+	});
+	return { promise, resolve };
+}
+
+afterEach(() => {
+	toast.dismiss();
+	cleanup();
+});
 
 describe("ImportEnvironmentDialog", () => {
 	it("renders the import sheet with the drop zone visible", async () => {
@@ -313,6 +335,28 @@ describe("ImportEnvironmentDialog", () => {
 		expect(payload.stagedHandle).toBe(STAGED_HANDLE);
 		// name should not be sent when field is empty
 		expect(payload.name).toBeUndefined();
+	});
+
+	it("moves a running import to a toast when the dialog is dismissed", async () => {
+		const result = deferred<CondaEnvsCreateFromFileResult>();
+		const onClose = vi.fn();
+		const { baseElement } = await renderDialog({
+			createFromFile: () => result.promise,
+			onClose,
+		});
+		const screen = page.elementLocator(baseElement);
+
+		await userEvent.click(screen.getByTestId("environments-import-browse"));
+		await userEvent.click(screen.getByTestId("environments-import-submit"));
+		await expect.element(screen.getByTestId("environments-import-background")).toBeVisible();
+
+		await userEvent.keyboard("{Escape}");
+		expect(onClose).toHaveBeenCalledOnce();
+		await expect.element(screen.getByText("Creating testenv…")).toBeVisible();
+
+		result.resolve({ jobId: "j", environment: { name: "testenv", prefix: "/opt/envs/testenv" } });
+		await expect.element(screen.getByText("The environment is ready to use.")).toBeVisible();
+		expect(onClose).toHaveBeenCalledOnce();
 	});
 
 	it("shows error toast when the import fails in the foreground", async () => {

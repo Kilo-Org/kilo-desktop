@@ -1,7 +1,7 @@
 import type { PluginSdk } from "@kilo-desktop/kernel";
 
 import {
-	FileObjectType,
+	FileEntity,
 	resolvePathInFolders,
 	workSessionFolders,
 	WorkSessions,
@@ -28,7 +28,7 @@ export function paneFilePath(
 			return undefined;
 		}
 	}
-	return pane.object?.type === FileObjectType.id && pane.object.id ? pane.object.id : undefined;
+	return pane.object?.type === FileEntity.id && pane.object.id ? pane.object.id : undefined;
 }
 
 /** The folders a work session shows: its workspace's with its copy for the primary, else its directory. */

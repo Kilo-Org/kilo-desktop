@@ -20,10 +20,9 @@ import { DEVELOPER_FLAG, DEVELOPER_SETTINGS_CATEGORY } from "../contracts";
 describe("the Developer settings category", () => {
 	const sectionsIn = (id: string) =>
 		[
-			...page
-				.getByTestId(`settings-group-${id}`)
-				.element()
-				.parentElement!.querySelectorAll("[data-qa-id^='settings-section-']"),
+			...document
+				.querySelector(`[data-settings-group="${id}"]`)!
+				.querySelectorAll("[data-qa-id^='settings-section-']"),
 		].map((element) => element.getAttribute("data-qa-id"));
 
 	it("comes last in Settings, with Diagnostics and other plugins' developer sections under it", async () => {
@@ -59,7 +58,7 @@ describe("the Developer settings category", () => {
 
 	async function expectDeveloperHidden() {
 		await page.getByTestId("nav-settings").click();
-		await expect.element(page.getByTestId("settings-group-general")).toBeVisible();
+		await expect.element(page.getByTestId("settings-section-nav")).toBeVisible();
 
 		await expect.element(page.getByTestId("settings-group-developer")).not.toBeInTheDocument();
 		await expect.element(page.getByTestId("settings-section-diagnostics")).not.toBeInTheDocument();
@@ -487,6 +486,25 @@ describe("diagnostics settings — turning plugins on and off", () => {
 		await expect.element(page.getByRole("switch", { name: "Enable acme.zeta" })).toBeChecked();
 		await expect.element(enableAll).toBeDisabled();
 		await expect.element(restart()).toBeDisabled();
+	});
+
+	it("leaves user plugins to Settings → Plugins: their switch is locked and Disable all skips them", async () => {
+		const { saveDisabled, options } = pluginsHost();
+		await openDiagnostics(
+			[agentServer(), { ...contributor("acme.mine", {}), source: "user" }],
+			options,
+		);
+		const toggle = page.getByRole("switch", { name: "Enable acme.mine" });
+		await expect.element(toggle).toBeChecked();
+		await expect.element(toggle).toBeDisabled();
+		await expect
+			.element(toggle)
+			.toHaveAttribute("title", "Turn user plugins on or off in Settings → Plugins");
+
+		await page.getByTestId("diagnostics-disable-all").click();
+
+		await expect.poll(() => saveDisabled).toHaveBeenLastCalledWith(["acme.server", "kilo.core"]);
+		await expect.element(toggle).toBeChecked();
 	});
 
 	it("shows which turned-off plugins another plugin uses", async () => {

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { defineObjectType, isRef, ref } from "./object-type";
+import { defineEntity, isRef, ref } from "./entity";
 
-const Chat = defineObjectType({ id: "acme.core/chat", description: "A chat." });
+const Chat = defineEntity({ id: "acme.core/chat", description: "A chat." });
 
-describe("object references", () => {
-	it("builds a reference of an object type", () => {
+describe("entity references", () => {
+	it("builds a reference of an entity", () => {
 		expect(ref(Chat, "c1")).toEqual({ type: "acme.core/chat", id: "c1" });
 	});
 

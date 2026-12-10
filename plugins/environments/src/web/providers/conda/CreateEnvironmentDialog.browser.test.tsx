@@ -84,6 +84,7 @@ async function renderDialog(
 	const hostOptions: EnvironmentsHostOptions = {
 		handlers: {
 			"conda.envs.list": async () => [],
+			"conda.channels.list": async () => options.channels ?? ["defaults", "conda-forge"],
 			"conda.envs.prefixOptions": async () => ({
 				envsDirs: options.envsDirs ?? ["/opt/anaconda3/envs"],
 				channels: options.channels ?? ["defaults", "conda-forge"],
@@ -325,11 +326,33 @@ describe("CreateEnvironmentDialog (modal)", () => {
 			.element(screen.getByTestId("environments-create-prefix-error"))
 			.not.toBeInTheDocument();
 		expect(create).toHaveBeenCalledOnce();
+		// The inline status reports it; a toast would repeat it over the dialog's footer.
+		expect(page.getByText("The environment is ready to use.").query()).toBeNull();
 
 		await userEvent.fill(screen.getByTestId("environments-create-name"), "myenv2");
 
 		await expect.element(success).not.toBeInTheDocument();
 		await expect.element(submit).toBeEnabled();
+	});
+
+	it("moves a running create to a toast when the dialog is dismissed", async () => {
+		const done = deferred<void>();
+		const onClose = vi.fn();
+		const create = async (): Promise<CondaEnvsCreateResult> => {
+			await done.promise;
+			return { jobId: "j", environment: { name: "myenv", prefix: "/opt/anaconda3/envs/myenv" } };
+		};
+		const { baseElement } = await renderDialog({ create, onClose });
+		const screen = page.elementLocator(baseElement);
+
+		await userEvent.fill(screen.getByTestId("environments-create-name"), "myenv");
+		await userEvent.click(screen.getByTestId("environments-create-submit"));
+		await expect.element(screen.getByTestId("environments-create-background")).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		expect(onClose).toHaveBeenCalledOnce();
+		done.resolve();
+
+		await expect.element(page.getByText("The environment is ready to use.")).toBeVisible();
 	});
 
 	it("tells the user the prefix was taken when the create itself hits an existing env", async () => {
@@ -447,6 +470,19 @@ describe("CreateEnvironmentDialog (modal)", () => {
 			.element(chooser.getByRole("menuitemcheckbox", { name: /conda-forge/ }))
 			.toBeVisible();
 		await expect.element(chooser.getByRole("menuitemcheckbox", { name: /Anaconda/ })).toBeVisible();
+	});
+
+	it("offers exactly the configured channels, adding no product channel", async () => {
+		const { baseElement } = await renderDialog({ channels: ["acme/main", "bioconda"] });
+		const screen = page.elementLocator(baseElement);
+
+		await userEvent.click(screen.getByTestId("environments-create-channels-button"));
+		const chooser = page.getByTestId("environments-channel-chooser");
+		await expect
+			.element(chooser.getByRole("menuitemcheckbox", { name: /acme\/main/ }))
+			.toBeChecked();
+		await expect.element(chooser.getByRole("menuitemcheckbox", { name: /bioconda/ })).toBeChecked();
+		expect(await chooser.getByRole("menuitemcheckbox").all()).toHaveLength(2);
 	});
 
 	it("offers the product channel selector when conda reports no configured channels", async () => {
@@ -603,8 +639,11 @@ describe("CreateEnvironmentDialog (modal)", () => {
 			jobId: "j",
 			environment: { name: "env", prefix: "/custom/myenv" },
 		}));
-		const { baseElement } = await renderDialog({ create });
+		const { baseElement } = await renderDialog({ create, channels: ["conda-forge", "bioconda"] });
 		const screen = page.elementLocator(baseElement);
+		await expect
+			.element(screen.getByTestId("environments-create-package-row").first())
+			.toBeVisible();
 
 		// Change location to a custom path
 		await userEvent.clear(screen.getByTestId("environments-create-location"));
@@ -617,7 +656,7 @@ describe("CreateEnvironmentDialog (modal)", () => {
 		});
 		const payload = create.mock.calls[0]![0];
 		expect(payload.prefix).toBe("/custom/myenv");
-		expect(payload.channels).toEqual(["defaults", "conda-forge"]);
+		expect(payload.channels).toEqual(["conda-forge", "bioconda"]);
 	});
 
 	it("filters the Python version list via the picker search box", async () => {
@@ -635,6 +674,39 @@ describe("CreateEnvironmentDialog (modal)", () => {
 		await vi.waitFor(async () => {
 			expect(await screen.getByRole("option", { name: "3.11.9" }).all()).toHaveLength(0);
 		});
+	});
+
+	it("offers only Latest, and says why, when the Python versions can't be looked up", async () => {
+		const { baseElement } = await renderDialog({
+			search: (input) => {
+				if (input.names?.includes("python")) {
+					throw new Error(
+						formatEnvironmentsErrorMessage("NOT_SIGNED_IN", "Sign in to use acme/main", {
+							refused: { org: "acme", channel: "acme/main" },
+						}),
+					);
+				}
+				return { packages: [pkg("numpy")], truncated: false };
+			},
+		});
+		const screen = page.elementLocator(baseElement);
+
+		const failure = screen.getByTestId("environments-create-python-error");
+		await expect.element(failure).toBeVisible();
+		await expect
+			.element(failure.getByText("Couldn't load Python versions, so only Latest is offered."))
+			.toBeVisible();
+		await expect
+			.element(
+				failure.getByText(
+					"acme/main needs an Anaconda account. Sign in to Anaconda, then try again.",
+				),
+			)
+			.toBeVisible();
+
+		await userEvent.click(screen.getByTestId("environments-create-python"));
+		await expect.element(screen.getByRole("option", { name: "Latest" })).toBeVisible();
+		expect(await screen.getByRole("option").all()).toHaveLength(1);
 	});
 
 	it("shows the package size column for the latest version by default", async () => {
@@ -746,6 +818,50 @@ describe("CreateEnvironmentDialog (modal)", () => {
 		});
 		const payload = create.mock.calls[0]![0];
 		expect(payload.prefix).toBe("/home/user/.conda/envs/myenv");
+	});
+
+	it("keeps the default location and prefix check when loading channels fails", async () => {
+		let failChannels = true;
+		const find = vi.fn(() => ({ packages: [pkg("numpy")], truncated: false }));
+		const { baseElement } = await renderWithConda(
+			<>
+				<CreateEnvironmentDialog open onClose={() => {}} />
+				<ShellHostedToaster />
+			</>,
+			{
+				handlers: {
+					"conda.envs.list": async () => [],
+					"conda.envs.prefixOptions": async () => ({
+						envsDirs: ["/opt/anaconda3/envs"],
+						channels: [],
+					}),
+					"conda.channels.list": async () => {
+						if (failChannels) throw new Error("PROVIDER_NOT_READY: channel lookup failed");
+						return ["acme/main"];
+					},
+					"conda.envs.checkPrefix": async () => ({ available: true }),
+					"conda.repodata.find": find,
+				},
+			},
+		);
+		const screen = page.elementLocator(baseElement);
+
+		await expect
+			.element(screen.getByTestId("environments-create-location"))
+			.toHaveValue("/opt/anaconda3/envs");
+		await expect
+			.element(screen.getByTestId("environments-create-package-channels-error"))
+			.toBeVisible();
+		expect(find).not.toHaveBeenCalled();
+
+		await userEvent.fill(screen.getByTestId("environments-create-name"), "myenv");
+		await expect.element(screen.getByTestId("environments-create-submit")).toBeEnabled();
+
+		failChannels = false;
+		await userEvent.click(screen.getByTestId("environments-create-package-channels-error-retry"));
+		await expect
+			.element(screen.getByTestId("environments-create-package-row").first())
+			.toBeVisible();
 	});
 });
 

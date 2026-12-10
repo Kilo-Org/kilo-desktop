@@ -71,6 +71,7 @@ import {
 import { openerFor } from "../../contracts/model/openers";
 import { closePane, sessionPanesOf } from "../shared/pane-actions";
 import { implementationOf, usePaneKinds } from "../shared/pane-kinds";
+import { paneTitle } from "../shared/pane-title";
 import { notify } from "../shared/report-failure";
 import { useTracker } from "../shared/telemetry";
 import { closedChatsOf } from "./closed-chats";
@@ -126,7 +127,8 @@ function LayoutAction({
 
 const LIST_FORMAT = new Intl.ListFormat("en", { type: "conjunction" });
 
-const titlesOf = (panes: readonly Pane[]) => LIST_FORMAT.format(panes.map((pane) => pane.title));
+const titlesOf = (panes: readonly Pane[], titleOf: (pane: Pane) => string) =>
+	LIST_FORMAT.format(panes.map(titleOf));
 
 /**
  * What applying a layout closes: the panes it has no slot for, split into
@@ -136,9 +138,11 @@ const titlesOf = (panes: readonly Pane[]) => LIST_FORMAT.format(panes.map((pane)
 function ClosingPanes({
 	panes,
 	reopens,
+	titleOf,
 }: {
 	readonly panes: readonly Pane[];
 	readonly reopens: (pane: Pane) => boolean;
+	readonly titleOf: (pane: Pane) => string;
 }) {
 	const reopenable = panes.filter(reopens);
 	const lost = panes.filter((pane) => !reopens(pane));
@@ -146,13 +150,13 @@ function ClosingPanes({
 	return (
 		<>
 			<p>
-				This layout has no place for {titlesOf(panes)}, so applying it closes{" "}
+				This layout has no place for {titlesOf(panes, titleOf)}, so applying it closes{" "}
 				{verb(panes.length, "it", "them")}.
 			</p>
-			{reopenable.length > 0 ? <p>{titlesOf(reopenable)} can be reopened later.</p> : null}
+			{reopenable.length > 0 ? <p>{titlesOf(reopenable, titleOf)} can be reopened later.</p> : null}
 			{lost.length > 0 ? (
 				<p>
-					{titlesOf(lost)} can't be reopened: anything running or unsent in{" "}
+					{titlesOf(lost, titleOf)} can't be reopened: anything running or unsent in{" "}
 					{verb(lost.length, "it", "them")} is lost.
 				</p>
 			) : null}
@@ -564,7 +568,13 @@ export function LayoutPresetsMenu({ workSession }: WorkSessionActionProps) {
 					<AlertDialogHeader>
 						<AlertDialogTitle>Apply {confirming?.preset.name}?</AlertDialogTitle>
 						<AlertDialogDescription render={<div />} className="space-y-2">
-							{confirming ? <ClosingPanes panes={confirming.closing} reopens={reopens} /> : null}
+							{confirming ? (
+								<ClosingPanes
+									panes={confirming.closing}
+									reopens={reopens}
+									titleOf={(pane) => paneTitle(pane, implementationOf(kinds.byKey.get(pane.kind)))}
+								/>
+							) : null}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					{errorAlert}

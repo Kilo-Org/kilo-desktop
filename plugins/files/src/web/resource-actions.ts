@@ -12,7 +12,7 @@ import {
 
 import { Documents } from "../contracts/index.js";
 import { externalEditorIdSchema } from "../contracts/models.js";
-import { basename, FILE_OBJECT_TYPE } from "../contracts/panes.js";
+import { basename, FILE_ENTITY } from "../contracts/panes.js";
 import { foldersOfWorkSession } from "../shared/session-folders.js";
 import {
 	cachedInstalledEditors,
@@ -25,7 +25,7 @@ import { toastError } from "./report-error.js";
 /** The file or folder a target names, with where it sits in the work session's folders. */
 function located(sdk: PluginSdk, target: ResourceActionTarget) {
 	const resource = singleResource(target);
-	if (resource?.ref.type !== FILE_OBJECT_TYPE || !resource.ref.id) return null;
+	if (resource?.ref.type !== FILE_ENTITY || !resource.ref.id) return null;
 	const folders = foldersOfWorkSession(sdk, target.workSessionId);
 	const resolved = resolvePathInFolders(folders, resource.ref.id);
 	return {

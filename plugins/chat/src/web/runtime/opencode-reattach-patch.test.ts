@@ -21,6 +21,8 @@ function setup() {
 			messages,
 			status: vi.fn().mockResolvedValue({ data: {} }),
 		},
+		permission: { list: vi.fn().mockResolvedValue({ data: [] }) },
+		question: { list: vi.fn().mockResolvedValue({ data: [] }) },
 	} as never as OpencodeClient;
 	const controller = new OpenCodeThreadController(
 		client,

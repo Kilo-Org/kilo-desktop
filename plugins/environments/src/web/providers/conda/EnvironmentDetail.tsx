@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
+import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
 	ArrowLeftIcon,
@@ -42,6 +43,7 @@ import {
 } from "@kilo-desktop/ui/components/input-group";
 import { Skeleton, SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
+import { SUMMARY_CARD_EMPTY, SUMMARY_CARD_FILL } from "@kilo-desktop/ui/components/summary-card";
 import {
 	Table,
 	TableBody,
@@ -51,6 +53,7 @@ import {
 	TableRow,
 } from "@kilo-desktop/ui/components/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
+import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type {
 	CondaEnv,
@@ -65,7 +68,10 @@ import { CloneEnvironmentDialog } from "./CloneEnvironmentDialog";
 import { compareCondaVersions } from "./compare-conda-versions";
 import { DeleteEnvironmentDialog } from "./DeleteEnvironmentDialog";
 import { environmentDisplayName } from "./environment-display";
+import { friendlyEnvironmentsError } from "./environments-error-message";
+import { InlineFailure } from "./EnvironmentsFailure";
 import { ListViewMenu, type SortDirection } from "./ListViewMenu";
+import { accountCondaQueryOptions, useAnacondaAccountKey } from "./use-anaconda-account-key";
 import { PackageRowActions } from "./PackageRowActions";
 import { UpdateIcon } from "./package-change-icons";
 import {
@@ -200,7 +206,8 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 		prefix: env.prefix,
 	});
 	const installed = packages.data?.packages ?? [];
-	const { upgrades, allUpgradable, checkingUpdates } = usePackageUpgrades(conda, installed);
+	const { upgrades, allUpgradable, checkingUpdates, updateCheckError, retryUpdateCheck } =
+		usePackageUpgrades(conda, installed);
 	const { upgradableMap } = upgrades;
 
 	const [search, setSearch] = useState("");
@@ -257,8 +264,7 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 						{checkingUpdates ? (
 							<Button
 								type="button"
-								variant="outline"
-								size="sm"
+								variant="secondary"
 								disabled
 								data-qa-id="environments-conda-detail-update-all"
 							>
@@ -268,8 +274,7 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 						) : updatingCount > 0 ? (
 							<Button
 								type="button"
-								variant="outline"
-								size="sm"
+								variant="secondary"
 								disabled
 								data-qa-id="environments-conda-detail-update-all"
 							>
@@ -279,8 +284,7 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 						) : allUpgradable.length > 0 ? (
 							<Button
 								type="button"
-								variant="outline"
-								size="sm"
+								variant="secondary"
 								onClick={() => setDialog("update-all")}
 								data-qa-id="environments-conda-detail-update-all"
 							>
@@ -290,7 +294,6 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 						) : null}
 						<Button
 							type="button"
-							size="sm"
 							onClick={() => setDialog("add")}
 							data-qa-id="environments-conda-detail-add-pkg"
 						>
@@ -345,8 +348,7 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 						</span>
 						<Button
 							type="button"
-							variant="outline"
-							size="sm"
+							variant="secondary"
 							disabled={updatingCount > 0}
 							onClick={() => setDialog("bulk-update")}
 							data-qa-id="environments-conda-detail-bulk-update"
@@ -357,20 +359,13 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 						<Button
 							type="button"
 							variant="destructive"
-							size="sm"
 							onClick={() => setDialog("bulk-remove")}
 							data-qa-id="environments-conda-detail-bulk-remove"
 						>
 							<Trash2Icon data-icon="inline-start" aria-hidden="true" />
 							Remove
 						</Button>
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							className="ml-auto"
-							onClick={clearSelection}
-						>
+						<Button type="button" variant="ghost" className="ml-auto" onClick={clearSelection}>
 							Clear
 						</Button>
 					</div>
@@ -413,10 +408,36 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 					</div>
 				)}
 
+				{updateCheckError && !packages.isPending && !packages.isError ? (
+					<InlineFailure
+						reason={updateCheckError}
+						error={friendlyEnvironmentsError(
+							updateCheckError,
+							"Could not look up newer versions of the installed packages.",
+						)}
+						title="Couldn't check for updates"
+						onSignedIn={retryUpdateCheck}
+						className="shrink-0 rounded-lg border p-3"
+						qaId="environments-conda-detail-update-check-error"
+					>
+						<Button
+							type="button"
+							variant="outline"
+							size="xs"
+							className="self-start"
+							onClick={retryUpdateCheck}
+							data-qa-id="environments-conda-detail-update-check-retry"
+						>
+							<RefreshCwIcon data-icon="inline-start" aria-hidden="true" />
+							Try again
+						</Button>
+					</InlineFailure>
+				) : null}
+
 				{packages.isPending ? (
 					<PackagesLoading />
 				) : packages.isError ? (
-					<Empty className="border" data-qa-id="environments-conda-detail-error">
+					<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="environments-conda-detail-error">
 						<EmptyHeader>
 							<EmptyMedia variant="icon">
 								<CircleAlertIcon aria-hidden="true" />
@@ -425,14 +446,14 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 							<EmptyDescription>{packages.error.message}</EmptyDescription>
 						</EmptyHeader>
 						<EmptyContent>
-							<Button type="button" variant="outline" onClick={() => void packages.refetch()}>
+							<Button type="button" variant="secondary" onClick={() => void packages.refetch()}>
 								<RefreshCwIcon data-icon="inline-start" aria-hidden="true" />
 								Try again
 							</Button>
 						</EmptyContent>
 					</Empty>
 				) : installed.length === 0 ? (
-					<Empty className="border" data-qa-id="environments-conda-detail-empty">
+					<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="environments-conda-detail-empty">
 						<EmptyHeader>
 							<EmptyMedia variant="icon">
 								<PackageIcon aria-hidden="true" />
@@ -442,7 +463,7 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 						</EmptyHeader>
 					</Empty>
 				) : visible.length === 0 ? (
-					<Empty className="border" data-qa-id="environments-conda-detail-empty">
+					<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="environments-conda-detail-empty">
 						<EmptyHeader>
 							<EmptyMedia variant="icon">
 								<SearchXIcon aria-hidden="true" />
@@ -458,8 +479,7 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 							<EmptyContent>
 								<Button
 									type="button"
-									variant="outline"
-									size="sm"
+									variant="secondary"
 									onClick={() => {
 										setSearch("");
 										setShowUpgradableOnly(false);
@@ -536,12 +556,21 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 
 /**
  * Latest versions for installed conda packages, to detect upgrades. Pip
- * packages are excluded (no conda repodata); names are capped at 500.
+ * packages are excluded (no conda repodata); names are capped at 500. A
+ * failed lookup (e.g. an Anaconda sign-in) is reported, so the environment
+ * never looks up to date when it could not be checked.
  */
 function usePackageUpgrades(
 	conda: ReturnType<typeof useConda>,
 	installed: readonly CondaPackage[],
-): { upgrades: Upgrades; allUpgradable: UpgradablePackage[]; checkingUpdates: boolean } {
+): {
+	upgrades: Upgrades;
+	allUpgradable: UpgradablePackage[];
+	checkingUpdates: boolean;
+	/** The lookup failed: updates are unknown, never "up to date". */
+	updateCheckError: Error | null;
+	retryUpdateCheck: () => void;
+} {
 	const condaPackageNames = installed.filter((p) => p.channel !== "pypi").map((p) => p.name);
 	const hasCondaPackages = condaPackageNames.length > 0;
 	// Query uses the installed package names when available, or a dummy
@@ -550,12 +579,19 @@ function usePackageUpgrades(
 	const repodataArgs = hasCondaPackages
 		? { names: condaPackageNames.slice(0, 500), limit: 500 }
 		: { names: ["__placeholder__"], limit: 1 };
-	const repodata = useCondaQuery(conda, "findRepodata", repodataArgs);
-	const upgrades = deriveUpgrades(repodata.data as CondaRepodataFindResult | undefined, installed);
+	const account = useAnacondaAccountKey();
+	const repodata = useQuery(accountCondaQueryOptions(conda, account, "findRepodata", repodataArgs));
+	const failed = repodata.isError && hasCondaPackages;
+	const upgrades = deriveUpgrades(
+		failed ? undefined : (repodata.data as CondaRepodataFindResult | undefined),
+		installed,
+	);
 	return {
 		upgrades,
 		allUpgradable: toUpgradables(upgradableOf(installed, upgrades.upgradableMap), upgrades),
 		checkingUpdates: repodata.isPending && hasCondaPackages,
+		updateCheckError: failed ? repodata.error : null,
+		retryUpdateCheck: () => void repodata.refetch(),
 	};
 }
 
@@ -663,7 +699,7 @@ export function EnvironmentDetailLoading({
 				prefix={prefix}
 				onBack={onBack}
 				actions={
-					<Button type="button" size="sm" disabled>
+					<Button type="button" disabled>
 						<PlusIcon data-icon="inline-start" aria-hidden="true" />
 						Add packages
 					</Button>
@@ -744,7 +780,7 @@ function PackagesTable({
 	);
 
 	return (
-		<div className="border-border flex min-h-0 flex-col overflow-hidden rounded-lg border">
+		<div className={cn(SUMMARY_CARD_FILL, "flex min-h-0 flex-col overflow-hidden rounded-lg")}>
 			<div
 				ref={scrollRef}
 				className="scroll-fade-y min-h-0 overflow-y-auto"
@@ -893,7 +929,7 @@ function PackagesLoading() {
 			role="status"
 			aria-busy="true"
 			aria-label="Loading packages"
-			className="border-border overflow-hidden rounded-lg border"
+			className={cn(SUMMARY_CARD_FILL, "overflow-hidden rounded-lg")}
 			data-qa-id="environments-conda-detail-loading"
 		>
 			<span className="sr-only">Loading packages</span>

@@ -19,7 +19,7 @@ import type { ChatReading } from "../reading/chat-reading";
 import { RevealRequests } from "./reveal-requests";
 import {
 	CHAT_BOOKMARK_SOURCE,
-	CHAT_OBJECT_TYPE,
+	CHAT_ENTITY,
 	CHAT_TEXT_SOURCE,
 	parseBookmarkAnchor,
 	parseTextAnchor,
@@ -62,9 +62,7 @@ export class ChatSaved {
 	}
 
 	itemsOfChat(chatId: string): readonly SavedItem[] {
-		return this.items().filter(
-			(item) => item.ref.type === CHAT_OBJECT_TYPE && item.ref.id === chatId,
-		);
+		return this.items().filter((item) => item.ref.type === CHAT_ENTITY && item.ref.id === chatId);
 	}
 
 	#title(chatId: string): string {

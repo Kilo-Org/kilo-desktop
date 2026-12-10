@@ -12,7 +12,7 @@ import { WORK_SESSIONS_DEFINITIONS } from "@kilo-desktop/plugin-work-sessions/co
 
 import manifest from "../../plugin.json";
 import {
-	FILE_OBJECT_TYPE,
+	FILE_ENTITY,
 	FILES_COMMANDS,
 	FILES_DEFINITIONS,
 	FILES_PANE_KIND,
@@ -60,7 +60,7 @@ describe("kilo.files manifest", () => {
 		expect(contributions("kilo.work-sessions/opener")).toEqual([
 			expect.objectContaining({
 				id: "file",
-				match: { type: FILE_OBJECT_TYPE },
+				match: { type: FILE_ENTITY },
 				pane: FILES_PANE_KIND,
 				priority: -100,
 			}),

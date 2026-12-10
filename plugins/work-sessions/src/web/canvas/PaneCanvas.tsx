@@ -41,7 +41,11 @@ import {
 	EmptyDescription,
 	EmptyHeader,
 } from "@kilo-desktop/ui/components/empty";
-import { ResizableHandle } from "@kilo-desktop/ui/components/resizable";
+import {
+	RESIZE_EDGE_INDICATOR_CLASS,
+	ResizableHandle,
+	ResizePill,
+} from "@kilo-desktop/ui/components/resizable";
 import { Tabs, TabsContent } from "@kilo-desktop/ui/components/tabs";
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 import { cn } from "@kilo-desktop/ui/lib/utils";
@@ -314,11 +318,7 @@ const StackResizeHandle: FC<{
 				aria-orientation="horizontal"
 				tabIndex={0}
 				data-qa-id="chat-pane-stack-resize"
-				className={cn(
-					"group absolute inset-x-0 -inset-y-1 z-10 cursor-row-resize touch-none bg-transparent outline-none",
-					"before:absolute before:inset-x-0 before:top-1/2 before:h-0.5 before:-translate-y-1/2 before:bg-transparent before:content-['']",
-					"hover:before:bg-muted-foreground/35 focus-visible:before:bg-muted-foreground/60 active:before:bg-muted-foreground/60 before:transition-colors before:duration-150 motion-reduce:before:transition-none",
-				)}
+				className="group absolute inset-x-0 -inset-y-1 z-20 cursor-row-resize touch-none bg-transparent outline-none"
 				onPointerDown={(event: ReactPointerEvent<HTMLDivElement>) => {
 					if (event.button !== 0) return;
 					const measured = measure(event.currentTarget);
@@ -366,7 +366,9 @@ const StackResizeHandle: FC<{
 					const pairHeight = resized.upperHeight + resized.lowerHeight;
 					if (pairHeight > 0) onCommit(resized.upperHeight / pairHeight);
 				}}
-			/>
+			>
+				<ResizePill orientation="horizontal" />
+			</div>
 		</div>
 	);
 };
@@ -374,11 +376,13 @@ const StackResizeHandle: FC<{
 const PaneCanvasColumn: FC<{
 	canDrop: (drop: PaneDrop) => boolean;
 	column: ProjectedColumn;
+	flexWeight: number;
 	layout: PaneLayout;
 	arrangement: Arrangement;
 	activeGroupId: string;
 	expandedGroupId?: string;
 	showResize: boolean;
+	flushResize?: boolean;
 	poppedOutPaneIds?: ReadonlySet<string>;
 	onLayoutChange: (layout: PaneLayout) => void;
 	onSelectPane: (paneId: string) => void;
@@ -402,11 +406,13 @@ const PaneCanvasColumn: FC<{
 }> = ({
 	canDrop,
 	column,
+	flexWeight,
 	layout,
 	arrangement,
 	activeGroupId,
 	expandedGroupId,
 	showResize,
+	flushResize = false,
 	poppedOutPaneIds,
 	onLayoutChange,
 	onSelectPane,
@@ -431,17 +437,24 @@ const PaneCanvasColumn: FC<{
 	const columnExpanded = expandedGroupId
 		? column.groups.some((group) => group.id === expandedGroupId)
 		: false;
+	const isTiles = arrangement === "tiles";
 	return (
 		<div
 			className={cn(
-				"relative isolate flex h-full min-h-0 min-w-0 flex-col rounded-sm",
-				expandedGroupId ? "flex-1" : "shrink-0",
+				"relative isolate flex h-full min-h-0 min-w-0 flex-col rounded-sm has-[>[data-qa-id=chat-pane-resize]:focus-visible]:z-20 has-[>[data-qa-id=chat-pane-resize]:hover]:z-20 has-[>[data-qa-id=chat-pane-resize][data-active=true]]:z-20",
+				expandedGroupId ? "flex-1" : isTiles ? undefined : "shrink-0",
 				(column.groups.some((group) => group.id === activeGroupId) || column.pinned) && "z-10",
 			)}
 			data-column-id={column.id}
 			data-pinned={column.pinned ? "true" : undefined}
 			hidden={Boolean(expandedGroupId) && !columnExpanded}
-			style={columnExpanded ? { width: "100%" } : { width: column.width }}
+			style={
+				columnExpanded
+					? { width: "100%" }
+					: isTiles
+						? { flex: `${flexWeight} 1 0%` }
+						: { width: column.width }
+			}
 		>
 			{column.groups.map((group, index) => {
 				const sourceGroup = findGroup(layout, group.id) ?? group;
@@ -573,7 +586,15 @@ const PaneCanvasColumn: FC<{
 					</Fragment>
 				);
 			})}
-			{showResize ? <ResizableHandle ariaLabel="Resize column" onResize={onResize} /> : null}
+			{showResize ? (
+				<ResizableHandle
+					ariaLabel="Resize column"
+					className={flushResize ? cn("before:left-0", RESIZE_EDGE_INDICATOR_CLASS) : "z-20"}
+					onResize={onResize}
+				>
+					{flushResize ? null : <ResizePill />}
+				</ResizableHandle>
+			) : null}
 		</div>
 	);
 };
@@ -642,12 +663,17 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 	const userScrolledRef = useRef(false);
 	const revealedGroupIdRef = useRef<string | null>(null);
 	const revealNonceRef = useRef(revealActivePaneNonce);
-	const [viewportWidth, setViewportWidth] = useState(FALLBACK_VIEWPORT_WIDTH);
 	const dockedLayout = withoutPoppedOutPanes(layout, poppedOutPaneIds);
 	const dockedPanes = flattenPanes(dockedLayout).filter((pane) => !poppedOutPaneIds?.has(pane.id));
 	const activeGroupId = findPaneGroup(dockedLayout, dockedLayout.activePaneId)?.id ?? "";
 	const paneExpand = usePaneExpand(arrangement, dockedLayout.groups.length, activeGroupId);
-	const projection = projectLayout(dockedLayout, arrangement, viewportWidth);
+	const columnWeights = new Map(
+		getPaneColumns(dockedLayout.groups, dockedLayout.sizes).map((column) => [
+			column.id,
+			column.width,
+		]),
+	);
+	const projection = projectLayout(dockedLayout, arrangement, FALLBACK_VIEWPORT_WIDTH);
 	const pinnedColumns =
 		arrangement === "carousel" ? projection.columns.filter((column) => column.pinned) : [];
 	const scrollingColumns =
@@ -664,19 +690,6 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 	useLayoutEffect(() => {
 		contentRegistry.restoreParked();
 	});
-
-	useEffect(() => {
-		const node = viewportRef.current;
-		if (!node) return;
-		const update = () => {
-			const width = node.clientWidth;
-			if (width > 0) setViewportWidth(width);
-		};
-		update();
-		const observer = new ResizeObserver(update);
-		observer.observe(node);
-		return () => observer.disconnect();
-	}, []);
 
 	useEffect(() => {
 		if (arrangement !== "carousel") return;
@@ -794,6 +807,7 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 			canDrop={canDrop}
 			key={column.id}
 			column={column}
+			flexWeight={columnWeights.get(column.id) ?? column.width}
 			layout={layout}
 			arrangement={arrangement}
 			activeGroupId={activeGroupId}
@@ -801,6 +815,11 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 			showResize={
 				!paneExpand.isExpanded &&
 				(arrangement === "carousel" || (arrangement === "tiles" && index < siblings.length - 1))
+			}
+			flushResize={
+				arrangement === "carousel" &&
+				index === siblings.length - 1 &&
+				(!column.pinned || scrollingColumns.length === 0)
 			}
 			{...(poppedOutPaneIds ? { poppedOutPaneIds } : {})}
 			onLayoutChange={onLayoutChange}
@@ -828,7 +847,11 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 					onLayoutChange(carouselResize(layout, column, delta));
 					return;
 				}
-				onLayoutChange(tileResize(layout, column, siblings[index + 1], delta));
+				const liveWidth = viewportRef.current?.clientWidth || FALLBACK_VIEWPORT_WIDTH;
+				const liveColumns = projectLayout(dockedLayout, "tiles", liveWidth).columns;
+				onLayoutChange(
+					tileResize(layout, liveColumns[index] ?? column, liveColumns[index + 1], delta),
+				);
 			}}
 			onDrop={onDrop}
 			kinds={kinds}

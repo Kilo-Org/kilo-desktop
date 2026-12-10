@@ -24,7 +24,11 @@ import {
 	InputGroupAddon,
 	InputGroupInput,
 } from "@kilo-desktop/ui/components/input-group";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import {
+	SUMMARY_CARD_EMPTY,
+	SUMMARY_CARD_SURFACE,
+	SummaryCard,
+} from "@kilo-desktop/ui/components/summary-card";
 import {
 	BoxIcon,
 	BoxesIcon,
@@ -53,6 +57,7 @@ import { isProviderNotReadyError } from "./environments-error-message";
 import { ListViewMenu, type SortDirection } from "./ListViewMenu";
 import { PackageInstallRequestDialog } from "./PackageInstallRequestDialog";
 import { usePackageInstallLink } from "./use-package-install-link";
+import { useRefreshOnAnacondaAccountChange } from "./use-anaconda-account-key";
 import { useProviderNotReadySince } from "./useProviderNotReadySince";
 
 /**
@@ -111,9 +116,11 @@ type DialogState =
  * still loading, a selected prefix shows the detail loading state instead of
  * the list skeleton.
  *
- * An anaconda.org install link opens its flow on top of whichever view shows.
+ * A package install link opens its flow on top of whichever view shows.
+ * Package lookups refresh when the Anaconda account changes.
  */
 export function EnvironmentsPanel() {
+	useRefreshOnAnacondaAccountChange();
 	const [installRequest, dismissInstallRequest] = usePackageInstallLink();
 	const [, setSelectedPrefix] = useSelectedEnvironment();
 	return (
@@ -176,7 +183,7 @@ function EnvironmentsPanelContent() {
 				actions={
 					<DropdownMenu>
 						<DropdownMenuTrigger
-							render={<Button type="button" size="sm" data-qa-id="environments-new-menu" />}
+							render={<Button type="button" data-qa-id="environments-new-menu" />}
 						>
 							<PlusIcon data-icon="inline-start" aria-hidden="true" />
 							New environment
@@ -207,7 +214,7 @@ function EnvironmentsPanelContent() {
 			<div className="flex min-w-0 flex-col gap-4">
 				{envs.isSuccess ? (
 					(envs.data ?? []).length === 0 ? (
-						<Empty className="border" data-qa-id="environments-conda-empty">
+						<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="environments-conda-empty">
 							<EmptyHeader>
 								<EmptyMedia variant="icon">
 									<BoxesIcon aria-hidden="true" />
@@ -312,7 +319,7 @@ function EnvironmentsList({ rows, onSelectEnv, onClone, onDelete }: Environments
 			</div>
 
 			{visible.length === 0 ? (
-				<Empty className="border" data-qa-id="environments-conda-empty-filtered">
+				<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="environments-conda-empty-filtered">
 					<EmptyHeader>
 						<EmptyMedia variant="icon">
 							<SearchXIcon aria-hidden="true" />
@@ -321,14 +328,14 @@ function EnvironmentsList({ rows, onSelectEnv, onClone, onDelete }: Environments
 						<EmptyDescription>Try a different name or location.</EmptyDescription>
 					</EmptyHeader>
 					<EmptyContent>
-						<Button type="button" variant="outline" size="sm" onClick={() => setSearchQuery("")}>
+						<Button type="button" variant="secondary" onClick={() => setSearchQuery("")}>
 							Clear search
 						</Button>
 					</EmptyContent>
 				</Empty>
 			) : (
 				<ul
-					className="border-border bg-card divide-border min-w-0 divide-y overflow-hidden rounded-lg border"
+					className={SUMMARY_CARD_SURFACE}
 					aria-label="Conda environments"
 					data-qa-id="environments-conda-list"
 				>
@@ -361,7 +368,7 @@ function EnvironmentRow({
 	const displayName = environmentDisplayName(env);
 
 	return (
-		<li className="hover:bg-muted transition-colors" data-qa-id="environments-conda-row">
+		<li className="hover:bg-state-hover transition-colors" data-qa-id="environments-conda-row">
 			<SummaryCard.Row>
 				<SummaryCard.Button
 					className="focus-visible:ring-ring/50 rounded-md outline-none focus-visible:ring-[3px]"

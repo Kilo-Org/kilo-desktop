@@ -67,7 +67,7 @@ export function ProviderApiKeyEditor({
 			</Field>
 
 			<div className="flex items-center justify-end gap-2">
-				<Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
+				<Button type="button" variant="secondary" disabled={pending} onClick={onCancel}>
 					Cancel
 				</Button>
 				<Button type="submit" disabled={pending} data-qa-id="kilo-providers-edit-save">

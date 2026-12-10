@@ -196,9 +196,7 @@ function UpdateNoticeBar(props: {
 						anchor={cardRef}
 						initialFocus={false}
 						data-qa-id="update-notes-popover"
-						// Solid popover fill: over Electron's transparent vibrancy sidebar,
-						// backdrop-filter leaves session text unblurred behind translucent popups.
-						className="bg-popover! flex max-h-[min(26rem,calc(100dvh-6rem))] w-[max(var(--anchor-width),22rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-3.5 backdrop-blur-none!"
+						className="flex max-h-[min(26rem,calc(100dvh-6rem))] w-[max(var(--anchor-width),22rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-3.5"
 					>
 						{versionInfo ? (
 							<div className="text-muted-foreground mb-2.5 flex items-center justify-between gap-2 text-xs">

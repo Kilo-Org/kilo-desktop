@@ -2,12 +2,7 @@ import { CircleAlertIcon, MessageCircleQuestionMarkIcon } from "lucide-react";
 import { useEffect, useState, type FC } from "react";
 
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipProvider,
-	TooltipTrigger,
-} from "@kilo-desktop/ui/components/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
@@ -132,21 +127,17 @@ export const SessionRowGlyph: FC<{
 		);
 	}
 	return (
-		<TooltipProvider delay={300}>
-			<Tooltip>
-				<TooltipTrigger
-					render={<span role="status" aria-label={label} className={glyphClassName} />}
-				>
-					<SessionRowGlyphIcon rowState={rowState} />
-				</TooltipTrigger>
-				<TooltipContent side="right">
-					{rowState === "working" && workingSince !== undefined ? (
-						<WorkingTooltipLabel label={label} startedAt={workingSince} />
-					) : (
-						label
-					)}
-				</TooltipContent>
-			</Tooltip>
-		</TooltipProvider>
+		<Tooltip>
+			<TooltipTrigger render={<span role="status" aria-label={label} className={glyphClassName} />}>
+				<SessionRowGlyphIcon rowState={rowState} />
+			</TooltipTrigger>
+			<TooltipContent side="right">
+				{rowState === "working" && workingSince !== undefined ? (
+					<WorkingTooltipLabel label={label} startedAt={workingSince} />
+				) : (
+					label
+				)}
+			</TooltipContent>
+		</Tooltip>
 	);
 };

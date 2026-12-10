@@ -1,8 +1,4 @@
-import {
-	PreviewCard,
-	PreviewCardContent,
-	PreviewCardTrigger,
-} from "@kilo-desktop/ui/components/preview-card";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { CircleAlertIcon, FolderIcon, GitBranchIcon, GitForkIcon, MonitorIcon } from "lucide-react";
 import type { FC, ReactElement, ReactNode } from "react";
 
@@ -26,18 +22,19 @@ type SessionRowHoverCardProps = {
 
 export const SessionRowHoverCard: FC<SessionRowHoverCardProps> = ({ trigger, ...details }) => {
 	return (
-		<PreviewCard>
-			<PreviewCardTrigger delay={600} closeDelay={150} render={trigger} />
-			<PreviewCardContent
+		<Tooltip>
+			<TooltipTrigger render={trigger} />
+			<TooltipContent
 				side="right"
 				align="start"
 				sideOffset={10}
+				arrowClassName="hidden"
 				data-qa-id="session-list-item-details"
-				className="w-80 gap-3 p-3"
+				className="flex w-80 max-w-80 flex-col items-stretch gap-3 rounded-lg p-3 text-sm"
 			>
 				<SessionRowDetails {...details} />
-			</PreviewCardContent>
-		</PreviewCard>
+			</TooltipContent>
+		</Tooltip>
 	);
 };
 

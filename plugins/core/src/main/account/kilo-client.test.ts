@@ -47,6 +47,7 @@ async function listen(
 	authStatusBody: unknown = {},
 	callbackBody: unknown = true,
 	confirmBody: unknown = {},
+	profileBody: unknown = undefined,
 ): Promise<ServerConnection> {
 	const server = createServer(async (request: IncomingMessage, response) => {
 		const chunks: Buffer[] = [];
@@ -78,6 +79,8 @@ async function listen(
 		} else if (path === "/provider/kilo/oauth/authorize")
 			response.end(JSON.stringify(authorizeBody));
 		else if (path === "/kilo/auth-status") response.end(JSON.stringify(authStatusBody));
+		else if (path === "/kilo/profile" && profileBody !== undefined)
+			response.end(JSON.stringify(profileBody));
 		else if (path === "/provider/kilo/oauth/callback") response.end(JSON.stringify(callbackBody));
 		else if (path === "/provider/kilo/oauth/confirm") response.end(JSON.stringify(confirmBody));
 		else if (path === "/provider/kilo/oauth" && request.method === "DELETE") response.end("true");
@@ -142,6 +145,14 @@ describe("the Kilo account client's managed attempt bridge", () => {
 			expect(error).toBeInstanceOf(ManagedInvalidAuthorizeResponse);
 			expect((error as ManagedInvalidAuthorizeResponse).attemptID).toBe("attempt-bad-url");
 		}
+	});
+
+	it("reports a plain error instead of raw schema output when the profile is malformed", async () => {
+		const client = createKiloAccountClient(
+			await listen([], {}, {}, {}, true, {}, { broken: true }),
+		);
+
+		await expect(client.profile()).rejects.toThrow(/^Could not load your Kilo account$/);
 	});
 
 	it("returns the attempt id the server sends", async () => {

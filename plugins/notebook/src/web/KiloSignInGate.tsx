@@ -88,7 +88,7 @@ export function KiloSignInGate({
 	}
 
 	// Keep `children` at the same element path across unfenced <-> fenced transitions
-	// so a dirty notebook keeps its live iframe and save MessagePort intact.
+	// so an already-open notebook keeps its live iframe and save MessagePort intact.
 	const keepMounted = Boolean(keepMountedWhenFenced && signOutError);
 	const showChildren = !gated || keepMounted;
 	return (

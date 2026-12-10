@@ -101,7 +101,9 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 		async profile() {
 			try {
 				const { data } = await client.kilo.profile({ directory }, options);
-				return profileSchema.parse(data);
+				const parsed = profileSchema.safeParse(data);
+				if (!parsed.success) throw new Error("Could not load your Kilo account");
+				return parsed.data;
 			} catch (error) {
 				if (statusOf(error) === 401)
 					throw new KiloUnauthorizedError(errorMessage(error, "Unauthorized"));

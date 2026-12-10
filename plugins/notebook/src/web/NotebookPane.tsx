@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useDomainObject, useDomainObjectState, useSdk } from "@kilo-desktop/kernel/web";
 import { Theme } from "@kilo-desktop/plugin-shell/contracts";
@@ -56,6 +56,7 @@ export function NotebookPane(props: PaneProps) {
 	const dirty = useDomainObjectState(Notebooks, (state) =>
 		notebookId ? state.dirty[notebookId] === true : false,
 	);
+	const [connectedNotebookId, setConnectedNotebookId] = useState<string | null>(null);
 	const [closeRequest, setCloseRequest] = useState<((close: boolean) => void) | null>(null);
 	const closeGuard =
 		dirty && notebookId
@@ -73,9 +74,9 @@ export function NotebookPane(props: PaneProps) {
 			<KiloSignInGate
 				featureName="Notebooks"
 				pendingFallback={<NotebookPaneLoading />}
-				keepMountedWhenFenced={Boolean(dirty)}
+				keepMountedWhenFenced={Boolean(notebookId && connectedNotebookId === notebookId)}
 			>
-				<NotebookPaneContent {...props} />
+				<NotebookPaneContent {...props} onHostConnectedChange={setConnectedNotebookId} />
 			</KiloSignInGate>
 			{closeRequest && notebookId && notebooks ? (
 				<PaneCloseDialog
@@ -121,9 +122,15 @@ function Waiting({ qaId, title }: { readonly qaId: string; readonly title: strin
 	);
 }
 
-function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
+function NotebookPaneContent({
+	workSessionId,
+	pane,
+	directory,
+	onHostConnectedChange,
+}: PaneProps & { readonly onHostConnectedChange: (notebookId: string | null) => void }) {
 	const sdk = useSdk();
 	const notebooks = useDomainObject(Notebooks);
+	const notifyHostConnected = useEffectEvent(onHostConnectedChange);
 	const mode = useDomainObjectState(Theme, selectMode) ?? "light";
 	const { object, metadata, title } = pane;
 	const notebookId = notebookIdOf(pane);
@@ -267,6 +274,7 @@ function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
 					[port],
 				);
 				transferred = true;
+				notifyHostConnected(notebookId);
 			} catch (error) {
 				port.close();
 				port = null;
@@ -280,6 +288,9 @@ function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
 		};
 	}, [directory, frameSrc, metadata, notebookId, object, sdk, workSessionId, title]);
 
+	useEffect(() => {
+		return () => notifyHostConnected(null);
+	}, []);
 	useEffect(() => {
 		if (!frameSrc) return;
 		const frameUrl = new URL(frameSrc);

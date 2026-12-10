@@ -8,6 +8,7 @@ import {
 	NOTEBOOK_THEME_READY_MESSAGE_TYPE,
 } from "../contracts/index.js";
 import {
+	AVAILABLE,
 	bootNotebookHost,
 	NOTEBOOK_ID,
 	SIGNED_IN,
@@ -123,22 +124,103 @@ describe("the Notebook pane", () => {
 		const pane = notebookPane("pane_a", { notebookId: NOTEBOOK_ID });
 		const host = await renderPane(pane, { account: SIGNED_IN });
 		await expect.element(page.getByTestId("notebook-frame")).toBeVisible();
-		const iframeBefore = document.querySelector('[data-qa-id="notebook-frame"]');
+		const iframeBefore = frame();
 		expect(iframeBefore).not.toBeNull();
-		await host.setDirty(NOTEBOOK_ID, true);
+		const frameWindow = iframeBefore!.contentWindow!;
+		const channel = new MessageChannel();
+		const openPort = vi.spyOn(host.sdk.ports, "open").mockReturnValue(channel.port1);
+		const postMessage = vi.spyOn(frameWindow, "postMessage").mockImplementation(() => {});
+		try {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					origin: DESKTOP_ORIGIN,
+					source: frameWindow,
+					data: { type: "nteract:electron-host-ready", protocolVersion: 1 },
+				}),
+			);
+			expect(openPort).toHaveBeenCalledTimes(1);
+			// Fence arrives before the dirty broadcast lands: the connected iframe must still survive.
+			await host.setAccount({ ...SIGNED_IN, signOutError: "Sign-out didn’t finish; retry" });
+			await host.setDirty(NOTEBOOK_ID, true);
+
+			await expect.element(page.getByTestId("kilo-auth-gate-signin")).toBeVisible();
+			// Exact same iframe node survives (no remount) while hidden and inert.
+			expect(frame()).toBe(iframeBefore);
+			// Even if a fenced refresh flips raw signedIn to false, the connected iframe stays alive.
+			await host.setAccount({ ...SIGNED_OUT, signOutError: "Sign-out didn’t finish; retry" });
+			expect(frame()).toBe(iframeBefore);
+			const closing = host.canClose(pane);
+			await expect.element(page.getByRole("button", { name: "Save" })).toBeVisible();
+			await page.getByRole("button", { name: "Save" }).click();
+			await expect(closing).resolves.toBe(true);
+			expect(host.calls.save).toEqual([{ notebookId: NOTEBOOK_ID }]);
+		} finally {
+			postMessage.mockRestore();
+			openPort.mockRestore();
+			channel.port1.close();
+			channel.port2.close();
+		}
+	});
+
+	it("unmounts an iframe that has not completed its host-port handshake when fenced", async () => {
+		vi.stubEnv("VITE_NTERACT_ORIGIN", DESKTOP_ORIGIN);
+		const pane = notebookPane("pane_unconnected", { notebookId: NOTEBOOK_ID });
+		const host = await renderPane(pane, { account: SIGNED_IN });
+		await expect.element(page.getByTestId("notebook-frame")).toBeVisible();
+		const frameWindow = frame()!.contentWindow!;
+		const openPort = vi.spyOn(host.sdk.ports, "open");
+		try {
+			await host.setAccount({ ...SIGNED_IN, signOutError: "Sign-out didn’t finish; retry" });
+			await expect.element(page.getByTestId("kilo-auth-gate-signin")).toBeVisible();
+			expect(frame()).toBeNull();
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					origin: DESKTOP_ORIGIN,
+					source: frameWindow,
+					data: { type: "nteract:electron-host-ready", protocolVersion: 1 },
+				}),
+			);
+			expect(openPort).not.toHaveBeenCalled();
+		} finally {
+			openPort.mockRestore();
+		}
+	});
+
+	it("does not keep a starting notebook mounted when a sign-out fence lands before its iframe exists", async () => {
+		vi.stubEnv("VITE_NTERACT_ORIGIN", DESKTOP_ORIGIN);
+		let resolveStatus!: (value: typeof AVAILABLE) => void;
+		const status = new Promise<typeof AVAILABLE>((resolve) => {
+			resolveStatus = resolve;
+		});
+		const pane = notebookPane("pane_starting", { notebookId: NOTEBOOK_ID });
+		const host = await renderPane(pane, {
+			account: SIGNED_IN,
+			notebooks: { status: () => status },
+		});
+		await expect.element(page.getByTestId("notebook-runtime-starting")).toBeVisible();
 		await host.setAccount({ ...SIGNED_IN, signOutError: "Sign-out didn’t finish; retry" });
+		resolveStatus(AVAILABLE);
+		await status;
+		// Flush another kernel round-trip so any still-mounted status().then() would have rendered.
+		await host.setAccount({ ...SIGNED_IN, signOutError: "Sign-out didn’t finish; retry again" });
 
 		await expect.element(page.getByTestId("kilo-auth-gate-signin")).toBeVisible();
-		// Exact same iframe node survives (no remount) while hidden and inert.
-		expect(document.querySelector('[data-qa-id="notebook-frame"]')).toBe(iframeBefore);
-		// Even if a fenced refresh flips raw signedIn to false, the dirty iframe stays alive.
-		await host.setAccount({ ...SIGNED_OUT, signOutError: "Sign-out didn’t finish; retry" });
-		expect(document.querySelector('[data-qa-id="notebook-frame"]')).toBe(iframeBefore);
-		const closing = host.canClose(pane);
-		await expect.element(page.getByRole("button", { name: "Save" })).toBeVisible();
-		await page.getByRole("button", { name: "Save" }).click();
-		await expect(closing).resolves.toBe(true);
-		expect(host.calls.save).toEqual([{ notebookId: NOTEBOOK_ID }]);
+		expect(document.querySelector('[data-qa-id="notebook-frame"]')).toBeNull();
+	});
+
+	it("does not mount a frame when a pane resolves its notebook id after a sign-out fence lands", async () => {
+		vi.stubEnv("VITE_NTERACT_ORIGIN", DESKTOP_ORIGIN);
+		const unresolved = notebookPane("pane_resolving", { notebookOpenState: "opening" });
+		const host = await renderPane(unresolved, { account: SIGNED_IN });
+		await expect.element(page.getByTestId("notebook-file-opening")).toBeVisible();
+		await host.setAccount({ ...SIGNED_IN, signOutError: "Sign-out didn’t finish; retry" });
+		host.rerenderPane({ pane: notebookPane("pane_resolving", { notebookId: NOTEBOOK_ID }) });
+		// Flush kernel round-trip so any cold-mounted pane would have queried status() and rendered.
+		await host.setAccount({ ...SIGNED_IN, signOutError: "Sign-out didn’t finish; retry again" });
+
+		await expect.element(page.getByTestId("kilo-auth-gate-signin")).toBeVisible();
+		expect(host.calls.status).toBe(0);
+		expect(document.querySelector('[data-qa-id="notebook-frame"]')).toBeNull();
 	});
 
 	it.each([

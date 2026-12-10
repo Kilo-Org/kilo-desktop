@@ -27,8 +27,9 @@ function waitForPaint(): Promise<void> {
 }
 
 /**
- * The sidebar's update card: a fixed single-line bar above the account row.
- * Clicking its label opens a floating release-notes popover above the bar so
+ * The sidebar's update card: a two-line card above the account row so narrow
+ * sidebars keep the heading and action button readable without crowding.
+ * Clicking its label opens a floating release-notes popover above the card so
  * the session list behind it never shifts.
  */
 export function SidebarUpdatePill() {
@@ -169,7 +170,7 @@ function UpdateNoticeBar(props: {
 		<div
 			ref={cardRef}
 			data-qa-id="update-notice-card"
-			className="bg-foreground/[0.045] dark:bg-foreground/[0.055] text-foreground has-[[data-qa-id=update-notes-toggle]:hover]:bg-foreground/[0.075] dark:has-[[data-qa-id=update-notes-toggle]:hover]:bg-foreground/[0.085] flex origin-bottom items-center gap-1.5 rounded-xl p-1.5 transition-[background-color,opacity,transform] duration-[220ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-opacity motion-reduce:duration-150 starting:translate-y-1 starting:scale-[0.97] starting:opacity-0 motion-reduce:starting:translate-y-0 motion-reduce:starting:scale-100"
+			className="bg-foreground/[0.045] dark:bg-foreground/[0.055] text-foreground flex origin-bottom flex-col gap-1.5 rounded-xl p-1.5 transition-[opacity,transform] duration-[220ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-opacity motion-reduce:duration-150 starting:translate-y-1 starting:scale-[0.97] starting:opacity-0 motion-reduce:starting:translate-y-0 motion-reduce:starting:scale-100"
 		>
 			{hasNotes ? (
 				<Popover actionsRef={popoverActionsRef}>
@@ -179,12 +180,12 @@ function UpdateNoticeBar(props: {
 								type="button"
 								data-qa-id="update-notes-toggle"
 								aria-label={`Toggle release notes for ${props.heading}`}
-								className="group focus-visible:ring-ring/50 flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-lg px-1.5 text-left transition-transform duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 focus-visible:outline-none active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
+								className="group focus-visible:ring-ring/50 hover:bg-foreground/[0.05] dark:hover:bg-foreground/[0.06] flex h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-left transition-[background-color,transform] duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 focus-visible:outline-none active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
 							>
 								{headingContent}
 								<ChevronUpIcon
 									aria-hidden="true"
-									className="text-muted-foreground size-3.5 shrink-0 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-data-[popup-open]:rotate-180 motion-reduce:transition-none"
+									className="text-muted-foreground ml-auto size-3.5 shrink-0 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-data-[popup-open]:rotate-180 motion-reduce:transition-none"
 								/>
 							</button>
 						}
@@ -214,7 +215,7 @@ function UpdateNoticeBar(props: {
 					</PopoverContent>
 				</Popover>
 			) : (
-				<div className="flex h-7 min-w-0 flex-1 items-center gap-1.5 px-1.5">{headingContent}</div>
+				<div className="flex h-6 w-full min-w-0 items-center gap-1.5 px-2">{headingContent}</div>
 			)}
 
 			<button
@@ -222,7 +223,7 @@ function UpdateNoticeBar(props: {
 				disabled={props.disabled}
 				aria-label={`${props.accessibleAction}: ${label}`}
 				data-qa-id={props.qaId}
-				className="bg-primary-soft text-primary-soft-foreground focus-visible:ring-ring/50 flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-[background-color,transform] duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-[color-mix(in_oklch,var(--primary-soft),var(--foreground)_6%)] focus-visible:ring-2 focus-visible:outline-none active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60 motion-reduce:transition-colors motion-reduce:active:scale-100"
+				className="bg-primary-soft text-primary-soft-foreground focus-visible:ring-ring/50 flex h-7 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-[background-color,transform] duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-[color-mix(in_oklch,var(--primary-soft),var(--foreground)_6%)] focus-visible:ring-2 focus-visible:outline-none active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60 motion-reduce:transition-colors motion-reduce:active:scale-100"
 				onClick={handleActionClick}
 			>
 				<span className="shrink-0 opacity-85">{props.icon}</span>

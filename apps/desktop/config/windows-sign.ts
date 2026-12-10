@@ -142,3 +142,12 @@ export async function signWindowsFile(
 		console.log(stdout);
 	}
 }
+
+/**
+ * `hookModulePath` entry for Squirrel signing. The fake signtool.exe imports this
+ * file with plain `node`, so it must stay loadable by Node's type stripping:
+ * no relative imports and only erasable TypeScript syntax.
+ */
+export default async function signWindowsFileHook(filePath: string): Promise<void> {
+	await signWindowsFile(filePath);
+}

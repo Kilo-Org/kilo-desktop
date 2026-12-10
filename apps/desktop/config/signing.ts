@@ -1,4 +1,14 @@
+import { fileURLToPath } from "node:url";
+
 import { hasAzureWindowsSigningCredentials, signWindowsFile } from "./windows-sign.js";
+
+/**
+ * electron-winstaller serializes `windowsSign` options to JSON for its fake
+ * signtool.exe, so a `hookFunction` is dropped; Squirrel needs a module path.
+ */
+export const WINDOWS_SIGN_HOOK_MODULE_PATH = fileURLToPath(
+	new URL("./windows-sign.ts", import.meta.url),
+);
 
 export interface SigningEnvironment {
 	readonly APPLE_API_ISSUER?: string;
@@ -39,12 +49,18 @@ export type PackagerWindowsSign =
 	| { readonly hookFunction: (fileToSign: string) => Promise<void> }
 	| { readonly certificateFile: string; readonly certificatePassword: string };
 
+/**
+ * Spread into the Squirrel maker config. Squirrel signs the files it creates
+ * after packaging (Update.exe, the launcher stub the shortcuts start, Setup.exe),
+ * so without this those ship unsigned and Smart App Control blocks launch.
+ */
+export type SquirrelWindowsSign =
+	| { readonly windowsSign: { readonly hookModulePath: string } }
+	| { readonly certificateFile: string; readonly certificatePassword: string };
+
 export type WindowsSigningPlan = {
 	readonly packager?: PackagerWindowsSign;
-	readonly squirrelCertificate?: {
-		readonly certificateFile: string;
-		readonly certificatePassword: string;
-	};
+	readonly squirrel?: SquirrelWindowsSign;
 	readonly postMakeSign: boolean;
 };
 
@@ -100,6 +116,7 @@ export function planWindowsSigning(
 		case "azure":
 			return {
 				packager: { hookFunction: signFile },
+				squirrel: { windowsSign: { hookModulePath: WINDOWS_SIGN_HOOK_MODULE_PATH } },
 				postMakeSign: true,
 			};
 		case "certificate":
@@ -108,7 +125,7 @@ export function planWindowsSigning(
 					certificateFile: signing.certificateFile,
 					certificatePassword: signing.certificatePassword,
 				},
-				squirrelCertificate: {
+				squirrel: {
 					certificateFile: signing.certificateFile,
 					certificatePassword: signing.certificatePassword,
 				},

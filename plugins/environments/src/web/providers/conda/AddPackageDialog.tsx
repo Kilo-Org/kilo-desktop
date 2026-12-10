@@ -36,6 +36,7 @@ import {
 	ChannelListFailure,
 	PackageResultsTable,
 	PackageSearchInput,
+	presetQuery,
 	PanelSectionHeading,
 	SelectedPackagesPane,
 	selectedPackageToSpec,
@@ -85,7 +86,7 @@ export function AddPackageDialog({
 
 	const targetName = env.name || "base";
 	const displayName = environmentDisplayName(env);
-	const [query, setQuery] = useState(() => preset?.packages[0]?.name ?? "");
+	const [query, setQuery] = useState(() => presetQuery(preset));
 	const selection = usePackageSelection(preset?.packages);
 	const { selected } = selection;
 

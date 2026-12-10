@@ -384,7 +384,7 @@ const config: ForgeConfig = {
 					version: appVersion,
 					loadingGif: path.join(packageRoot, "assets/installing-kilo.gif"),
 					...(remoteReleases ? { remoteReleases } : {}),
-					...(windowsPlan.squirrelCertificate ?? {}),
+					...(windowsPlan.squirrel ?? {}),
 				};
 			},
 		},

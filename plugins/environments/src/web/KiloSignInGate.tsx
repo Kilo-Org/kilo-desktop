@@ -37,7 +37,7 @@ export function KiloSignInGate({
 
 	if (!account) return children;
 
-	const signedOut = !signedIn;
+	const gated = !signedIn || Boolean(signOutError);
 	const active = deviceStatus !== "idle";
 	const action = () => {
 		void navigation?.methods
@@ -84,7 +84,7 @@ export function KiloSignInGate({
 		);
 	}
 
-	if (signedOut) {
+	if (gated) {
 		return (
 			<div
 				className="flex flex-1 items-center justify-center p-8"

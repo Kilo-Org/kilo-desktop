@@ -28,7 +28,12 @@ export function useDeviceAuthCountdown(deviceAuth: DeviceSignInState): number | 
 	useEffect(() => {
 		if (status !== "waiting" || expiresAt === undefined) return;
 		const sync = window.setTimeout(() => setNow(Date.now()), 0);
-		const id = window.setInterval(() => setNow(Date.now()), 1000);
+		const id = window.setInterval(() => {
+			const current = Date.now();
+			setNow(current);
+			if (current >= expiresAt) window.clearInterval(id);
+		}, 1000);
+		if (Date.now() >= expiresAt) window.clearInterval(id);
 		return () => {
 			window.clearTimeout(sync);
 			window.clearInterval(id);
@@ -62,8 +67,6 @@ export function DeviceAuthPanel({
 	/** Skip the outer frame when nested inside another bordered card. */
 	embedded?: boolean;
 }) {
-	const remaining = useDeviceAuthCountdown(deviceAuth);
-
 	if (deviceAuth.status === "initiating") {
 		return (
 			<Panel state="initiating" embedded={embedded}>
@@ -184,6 +187,33 @@ export function DeviceAuthPanel({
 	}
 
 	if (deviceAuth.status !== "waiting") return null;
+
+	return (
+		<WaitingDeviceAuth
+			key={deviceAuth.expiresAt ?? "none"}
+			deviceAuth={deviceAuth}
+			embedded={embedded}
+			onCancel={onCancel}
+			onOpenBrowser={onOpenBrowser}
+			onCopy={onCopy}
+		/>
+	);
+}
+
+function WaitingDeviceAuth({
+	deviceAuth,
+	embedded,
+	onCancel,
+	onOpenBrowser,
+	onCopy,
+}: {
+	deviceAuth: DeviceSignInState;
+	embedded: boolean;
+	onCancel: () => void;
+	onOpenBrowser: (url: string) => void;
+	onCopy: (text: string) => void;
+}) {
+	const remaining = useDeviceAuthCountdown(deviceAuth);
 
 	return (
 		<Panel state="waiting" embedded={embedded}>

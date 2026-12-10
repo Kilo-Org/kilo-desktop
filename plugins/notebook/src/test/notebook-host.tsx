@@ -26,6 +26,7 @@ import {
 } from "@kilo-desktop/plugin-core/contracts";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import {
+	Navigation,
 	SettingsSection,
 	SHELL_DEFINITIONS,
 	Theme,
@@ -117,6 +118,7 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 	const sessions = createSessionsHost(options.panes ?? [notebookPane("pane_a")]);
 	const signIns: unknown[] = [];
 	const signOuts: unknown[] = [];
+	const settingsOpened: (string | undefined)[] = [];
 	const openedPanes: { kind: string }[] = [];
 	let theme!: DomainObjectProvider<typeof Theme>;
 	let account: DomainObjectProvider<typeof KiloAccount> | undefined;
@@ -143,6 +145,22 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 						signOuts.push(true);
 					},
 					refresh: unused,
+				},
+			}));
+		},
+	});
+	const shellMain: PluginEntry = definePlugin({
+		register(sdk) {
+			sdk.domainObjects.provide(Navigation, () => ({
+				initialState: { windows: {} },
+				methods: {
+					navigate: () => undefined,
+					openSettings: ({ section }) => void settingsOpened.push(section),
+					goHome: () => undefined,
+					openDialog: () => undefined,
+					openTakeover: () => undefined,
+					closeTakeover: () => undefined,
+					reportLocation: () => undefined,
 				},
 			}));
 		},
@@ -227,7 +245,7 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 	const { main, renderer } = await createTestKernelPair({
 		main: [
 			{ ...core, entry: coreMain },
-			shell,
+			{ ...shell, entry: shellMain },
 			chat,
 			sessions.registration,
 			{
@@ -283,6 +301,7 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 		sessions,
 		signIns,
 		signOuts,
+		settingsOpened,
 		openedPanes,
 		paneKind,
 		currentPane,

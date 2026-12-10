@@ -11,12 +11,13 @@ import {
 	toolWireName,
 	type AccountState,
 } from "@kilo-desktop/plugin-core/contracts";
+import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 
 import { useOptionalExtensions } from "../optional-extensions";
 import { useOptionalChatModelSelection } from "../selection/ChatModelSelectionContext";
-import { useKiloSignIn } from "../selection/use-kilo-sign-in";
+import { ACCOUNT_SETTINGS_SECTION, useKiloSignIn } from "../selection/use-kilo-sign-in";
 import {
 	DEFAULT_TOOL_SIGN_IN_PROMPT,
 	signInRefusalKind,
@@ -88,7 +89,9 @@ const declinedCalls = {
 	},
 };
 
-const selectSignedIn = (state: AccountState) => state.signedIn === true;
+const selectSignedIn = (state: AccountState) =>
+	state.signedIn === true && state.signOutError === null;
+const selectSignOutError = (state: AccountState) => state.signOutError;
 const selectSigningIn = (state: AccountState) =>
 	state.deviceSignIn.status === "initiating" ||
 	state.deviceSignIn.status === "waiting" ||
@@ -240,20 +243,31 @@ const SignInPrompt: FC<{
 	onSignIn: () => void;
 	onDecline: () => void;
 }> = ({ prompt, onSignIn, onDecline }) => {
+	const account = useDomainObject(KiloAccount);
+	const navigation = useDomainObject(Navigation);
+	const signOutError = useDomainObjectState(KiloAccount, selectSignOutError);
 	const signingIn = useDomainObjectState(KiloAccount, selectSigningIn) ?? false;
 	const canSignIn = useDomainObjectState(KiloAccount, selectCanSignIn) ?? false;
+	const retrySignOut = () => {
+		void navigation?.methods
+			.openSettings({ section: ACCOUNT_SETTINGS_SECTION })
+			.catch(() => undefined);
+		void account?.methods.signOut(undefined).catch(() => undefined);
+	};
 	return (
 		<div
 			role="group"
-			aria-label={prompt.title}
+			aria-label={signOutError ? "Finish signing out of Kilo" : prompt.title}
 			className={CARD_CLASS}
 			data-qa-id="kilo-tool-signin-prompt"
 		>
 			<div className="flex items-start gap-2">
 				<ShieldCheckIcon className="text-primary-ink mt-0.5 size-4 shrink-0" aria-hidden="true" />
 				<div className="flex min-w-0 flex-col gap-1">
-					<span className="font-medium">{prompt.title}</span>
-					<span className="text-muted-foreground">{prompt.body}</span>
+					<span className="font-medium">
+						{signOutError ? "Finish signing out of Kilo" : prompt.title}
+					</span>
+					<span className="text-muted-foreground">{signOutError ?? prompt.body}</span>
 				</div>
 			</div>
 			<div className="flex justify-end gap-2">
@@ -267,16 +281,28 @@ const SignInPrompt: FC<{
 				>
 					Not now
 				</Button>
-				<Button
-					type="button"
-					size="sm"
-					onClick={onSignIn}
-					disabled={signingIn || !canSignIn}
-					data-qa-id="kilo-tool-signin-prompt-signin"
-				>
-					{signingIn ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
-					{signingIn ? "Signing in…" : "Sign in"}
-				</Button>
+				{signOutError ? (
+					<Button
+						type="button"
+						size="sm"
+						onClick={retrySignOut}
+						disabled={!canSignIn}
+						data-qa-id="kilo-tool-signin-prompt-signout-retry"
+					>
+						Retry sign out
+					</Button>
+				) : (
+					<Button
+						type="button"
+						size="sm"
+						onClick={onSignIn}
+						disabled={signingIn || !canSignIn}
+						data-qa-id="kilo-tool-signin-prompt-signin"
+					>
+						{signingIn ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
+						{signingIn ? "Signing in…" : "Sign in"}
+					</Button>
+				)}
 			</div>
 		</div>
 	);

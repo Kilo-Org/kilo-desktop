@@ -50,11 +50,47 @@ const selectMode = (state: { mode: "light" | "dark" }) => state.mode;
  * notebook, which reconnects once the person signs in.
  */
 export function NotebookPane(props: PaneProps) {
+	const { workSessionId, pane } = props;
+	const notebooks = useDomainObject(Notebooks);
+	const notebookId = notebookIdOf(pane);
+	const dirty = useDomainObjectState(Notebooks, (state) =>
+		notebookId ? state.dirty[notebookId] === true : false,
+	);
+	const [closeRequest, setCloseRequest] = useState<((close: boolean) => void) | null>(null);
+	const closeGuard =
+		dirty && notebookId
+			? () => new Promise<boolean>((resolve) => setCloseRequest(() => resolve))
+			: null;
+	useCloseGuard(workSessionId, pane.id, closeGuard);
+
+	const settleClose = (close: boolean) => {
+		closeRequest?.(close);
+		setCloseRequest(null);
+	};
+
 	return (
 		<div className="bg-pane flex min-h-0 flex-1 flex-col">
-			<KiloSignInGate featureName="Notebooks" pendingFallback={<NotebookPaneLoading />}>
+			<KiloSignInGate
+				featureName="Notebooks"
+				pendingFallback={<NotebookPaneLoading />}
+				keepMountedWhenFenced={Boolean(dirty)}
+			>
 				<NotebookPaneContent {...props} />
 			</KiloSignInGate>
+			{closeRequest && notebookId && notebooks ? (
+				<PaneCloseDialog
+					title={pane.title}
+					onSave={async () => {
+						const result = await notebooks.methods.save({ notebookId });
+						if (result.outcome === "failed")
+							return result.reason ?? `Could not save ${pane.title}.`;
+						if (result.outcome === "saved") settleClose(true);
+						return null;
+					}}
+					onDiscard={async () => settleClose(true)}
+					onCancel={() => settleClose(false)}
+				/>
+			) : null}
 		</div>
 	);
 }
@@ -92,9 +128,6 @@ function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
 	const { object, metadata, title } = pane;
 	const notebookId = notebookIdOf(pane);
 	const openState = notebookOpenState(metadata);
-	const dirty = useDomainObjectState(Notebooks, (state) =>
-		notebookId ? state.dirty[notebookId] === true : false,
-	);
 	const viewRef = useRef<HTMLDivElement>(null);
 	const frameRef = useRef<HTMLIFrameElement>(null);
 	const frameSrc = notebookId ? nteractSrc(notebookId) : undefined;
@@ -126,18 +159,11 @@ function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
 		(preparedEnvironment?.runtime === runtime &&
 			preparedEnvironment.notebookId === notebookId &&
 			preparedEnvironment.directory === directory);
-	const [closeRequest, setCloseRequest] = useState<((close: boolean) => void) | null>(null);
 
 	useEffect(() => {
 		if (notebookId || openState === "error" || !notebooks) return;
 		void notebooks.methods.resolvePane({ workSessionId, paneId: pane.id }).catch(() => undefined);
 	}, [notebookId, notebooks, openState, pane.id, workSessionId]);
-
-	const closeGuard =
-		dirty && notebookId
-			? () => new Promise<boolean>((resolve) => setCloseRequest(() => resolve))
-			: null;
-	useCloseGuard(workSessionId, pane.id, closeGuard);
 
 	useEffect(() => {
 		if (!desktopFrame || !notebooks) return;
@@ -283,11 +309,6 @@ function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
 		return () => window.removeEventListener("message", onMessage);
 	}, [mode, frameSrc]);
 
-	const settleClose = (close: boolean) => {
-		closeRequest?.(close);
-		setCloseRequest(null);
-	};
-
 	return (
 		<div ref={viewRef} className="bg-pane flex min-h-0 flex-1 flex-col" data-qa-id="notebook-view">
 			{openState === "error" ? (
@@ -364,19 +385,6 @@ function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
 					data-qa-id="notebook-frame"
 				/>
 			)}
-			{closeRequest && notebookId && notebooks ? (
-				<PaneCloseDialog
-					title={title}
-					onSave={async () => {
-						const result = await notebooks.methods.save({ notebookId });
-						if (result.outcome === "failed") return result.reason ?? `Could not save ${title}.`;
-						if (result.outcome === "saved") settleClose(true);
-						return null;
-					}}
-					onDiscard={async () => settleClose(true)}
-					onCancel={() => settleClose(false)}
-				/>
-			) : null}
 		</div>
 	);
 }

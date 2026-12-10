@@ -1,18 +1,29 @@
 import { createKiloClient } from "@kilocode/sdk/v2/client";
 
-import type { KiloProfile, ServerConnection } from "../../contracts";
+import { profileSchema, type ServerConnection } from "../../contracts";
 import { errorMessage, KiloUnauthorizedError, type KiloAccountClient } from "./account-service";
 import {
 	DEFAULT_RETRY_AFTER_SECONDS,
 	ManagedAccountMismatch,
 	ManagedAccountState,
 	ManagedAttemptEnded,
+	ManagedInvalidAuthorizeResponse,
 	ManagedRateLimited,
 	ManagedReconnectProjection,
 	ManagedReconnectRequired,
 	ManagedSignInInProgress,
 	ManagedSignOutFailed,
 } from "./managed-errors";
+
+/** Only absolute HTTP(S) URLs can be handed to the host browser for device sign-in. */
+function isWebUrl(value: string): boolean {
+	try {
+		const parsed = new URL(value);
+		return parsed.protocol === "http:" || parsed.protocol === "https:";
+	} catch {
+		return false;
+	}
+}
 
 /** The HTTP status the SDK attaches to a failed request (`cause.status`). */
 function statusOf(error: unknown): number | undefined {
@@ -90,7 +101,7 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 		async profile() {
 			try {
 				const { data } = await client.kilo.profile({ directory }, options);
-				return data as KiloProfile;
+				return profileSchema.parse(data);
 			} catch (error) {
 				if (statusOf(error) === 401)
 					throw new KiloUnauthorizedError(errorMessage(error, "Unauthorized"));
@@ -128,8 +139,11 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			const instructions = wireField(body, "instructions");
 			const attemptID = wireField(body, "attemptID");
 			const expiresAt = wireField(body, "expiresAt");
-			if (typeof url !== "string" || typeof attemptID !== "string" || attemptID === "") {
+			if (typeof attemptID !== "string" || attemptID === "") {
 				throw new Error("The Kilo CLI did not start a managed sign-in.");
+			}
+			if (typeof url !== "string" || !isWebUrl(url)) {
+				throw new ManagedInvalidAuthorizeResponse(attemptID);
 			}
 			return {
 				url,

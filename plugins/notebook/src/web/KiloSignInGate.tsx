@@ -17,12 +17,15 @@ const ACCOUNT_SETTINGS_SECTION = "kilo.shell/account";
 export function KiloSignInGate({
 	featureName,
 	pendingFallback = null,
+	keepMountedWhenFenced = false,
 	children,
 }: {
 	/** Shown in the sign-in prompt. */
 	readonly featureName: string;
 	/** Rendered until sign-in is known — pass the page's loading skeleton. */
 	readonly pendingFallback?: ReactNode;
+	/** Keep `children` mounted (hidden and inert) while a signed-in sign-out fence holds, e.g. to preserve an active save channel. */
+	readonly keepMountedWhenFenced?: boolean;
 	readonly children: ReactNode;
 }) {
 	const account = useDomainObject(KiloAccount);
@@ -37,7 +40,7 @@ export function KiloSignInGate({
 
 	if (!account) return children;
 
-	const signedOut = !signedIn;
+	const gated = !signedIn || Boolean(signOutError);
 	const active = deviceStatus !== "idle";
 	const action = () => {
 		void navigation?.methods
@@ -84,27 +87,40 @@ export function KiloSignInGate({
 		);
 	}
 
-	if (signedOut) {
-		return (
-			<div
-				className="flex flex-1 items-center justify-center p-8"
-				data-qa-id="kilo-auth-gate-signin"
-			>
-				<div className="flex max-w-sm flex-col items-center gap-4 text-center">
-					<h2 className="text-base font-semibold">Sign in to Kilo</h2>
-					<p className="text-muted-foreground text-sm">{description}</p>
-					<Button
-						type="button"
-						data-qa-id="kilo-auth-gate-sign-in-button"
-						disabled={connection !== "connected"}
-						onClick={action}
-					>
-						{label}
-					</Button>
+	// Keep `children` at the same element path across unfenced <-> fenced transitions
+	// so a dirty notebook keeps its live iframe and save MessagePort intact.
+	const keepMounted = Boolean(keepMountedWhenFenced && signOutError);
+	const showChildren = !gated || keepMounted;
+	return (
+		<>
+			{gated ? (
+				<div
+					className="flex flex-1 items-center justify-center p-8"
+					data-qa-id="kilo-auth-gate-signin"
+				>
+					<div className="flex max-w-sm flex-col items-center gap-4 text-center">
+						<h2 className="text-base font-semibold">Sign in to Kilo</h2>
+						<p className="text-muted-foreground text-sm">{description}</p>
+						<Button
+							type="button"
+							data-qa-id="kilo-auth-gate-sign-in-button"
+							disabled={connection !== "connected"}
+							onClick={action}
+						>
+							{label}
+						</Button>
+					</div>
 				</div>
-			</div>
-		);
-	}
-
-	return children;
+			) : null}
+			{showChildren ? (
+				<div
+					className={gated ? "hidden" : "contents"}
+					aria-hidden={gated || undefined}
+					inert={gated || undefined}
+				>
+					{children}
+				</div>
+			) : null}
+		</>
+	);
 }

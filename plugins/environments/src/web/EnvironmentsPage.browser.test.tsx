@@ -196,6 +196,23 @@ describe("EnvironmentsPage", () => {
 			await vi.waitFor(() => expect(host.signOuts).toHaveLength(1));
 			expect(host.signIns).toHaveLength(0);
 		});
+
+		it("gates the page with Retry sign out when signOutError is set while still signed in", async () => {
+			const { baseElement, host } = await renderPage({
+				identity: { ...SIGNED_IN, signOutError: "Sign-out didn’t finish; retry" },
+			});
+			const screen = page.elementLocator(baseElement);
+
+			await expect.element(screen.getByTestId("kilo-auth-gate-signin")).toBeVisible();
+			await expect.element(screen.getByTestId("environments-page")).not.toBeInTheDocument();
+			await expect
+				.element(screen.getByTestId("kilo-auth-gate-sign-in-button"))
+				.toHaveTextContent("Retry sign out");
+
+			await screen.getByTestId("kilo-auth-gate-sign-in-button").click();
+			await vi.waitFor(() => expect(host.signOuts).toHaveLength(1));
+			expect(host.settingsOpened).toEqual(["kilo.shell/account"]);
+		});
 	});
 
 	describe("provider boot status gate", () => {

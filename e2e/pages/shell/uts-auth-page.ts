@@ -918,8 +918,14 @@ export class UtsAuthPage {
 			typeof version !== "string" ||
 			typeof globalDirectory !== "string"
 		) {
+			const shape =
+				typeof value === "object" && value !== null
+					? Object.entries(value)
+							.map(([key, field]) => `${key}:${typeof field}`)
+							.join(", ")
+					: typeof value;
 			throw new Error(
-				`kilo.core/server connect should answer with a server connection; got ${JSON.stringify(value)}`,
+				`kilo.core/server connect should answer with a server connection; got ${shape}`,
 			);
 		}
 		return { baseUrl, username, password, version, globalDirectory };

@@ -122,3 +122,14 @@ export class ManagedSignOutFailed extends Error {
 		this.reason = reason;
 	}
 }
+
+/** The CLI started a managed attempt but returned an unusable verification URL. */
+export class ManagedInvalidAuthorizeResponse extends Error {
+	readonly attemptID: string;
+
+	constructor(attemptID: string) {
+		super("The Kilo CLI did not start a managed sign-in.");
+		this.name = "ManagedInvalidAuthorizeResponse";
+		this.attemptID = attemptID;
+	}
+}

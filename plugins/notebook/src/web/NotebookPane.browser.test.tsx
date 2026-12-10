@@ -79,6 +79,7 @@ describe("the Notebook pane", () => {
 			.toBeVisible();
 
 		await button.click();
+		await vi.waitFor(() => expect(host.settingsOpened).toEqual(["kilo.shell/account"]), WAIT);
 		// The device flow already runs in Account settings; a second sign-in must not start.
 		expect(host.signIns).toHaveLength(0);
 	});
@@ -98,6 +99,46 @@ describe("the Notebook pane", () => {
 		await button.click();
 		await vi.waitFor(() => expect(host.signOuts).toHaveLength(1), WAIT);
 		expect(host.signIns).toHaveLength(0);
+	});
+
+	it("gates the notebook with Retry sign out when signOutError is set while still signed in", async () => {
+		vi.stubEnv("VITE_NTERACT_ORIGIN", DESKTOP_ORIGIN);
+		const host = await renderPane(notebookPane("pane_a", { notebookId: NOTEBOOK_ID }), {
+			account: { ...SIGNED_IN, signOutError: "Sign-out didn’t finish; retry" },
+		});
+
+		await expect.element(page.getByTestId("kilo-auth-gate-signin")).toBeVisible();
+		expect(document.querySelector('[data-qa-id="notebook-frame"]')).toBeNull();
+		const button = page.getByTestId("kilo-auth-gate-sign-in-button");
+		await expect.element(button).toHaveTextContent("Retry sign out");
+
+		await button.click();
+		await vi.waitFor(() => expect(host.signOuts).toHaveLength(1), WAIT);
+		await vi.waitFor(() => expect(host.settingsOpened).toEqual(["kilo.shell/account"]), WAIT);
+		expect(host.signIns).toHaveLength(0);
+	});
+
+	it("preserves the unsaved close guard and exact iframe across sign-out fence transitions", async () => {
+		vi.stubEnv("VITE_NTERACT_ORIGIN", DESKTOP_ORIGIN);
+		const pane = notebookPane("pane_a", { notebookId: NOTEBOOK_ID });
+		const host = await renderPane(pane, { account: SIGNED_IN });
+		await expect.element(page.getByTestId("notebook-frame")).toBeVisible();
+		const iframeBefore = document.querySelector('[data-qa-id="notebook-frame"]');
+		expect(iframeBefore).not.toBeNull();
+		await host.setDirty(NOTEBOOK_ID, true);
+		await host.setAccount({ ...SIGNED_IN, signOutError: "Sign-out didn’t finish; retry" });
+
+		await expect.element(page.getByTestId("kilo-auth-gate-signin")).toBeVisible();
+		// Exact same iframe node survives (no remount) while hidden and inert.
+		expect(document.querySelector('[data-qa-id="notebook-frame"]')).toBe(iframeBefore);
+		// Even if a fenced refresh flips raw signedIn to false, the dirty iframe stays alive.
+		await host.setAccount({ ...SIGNED_OUT, signOutError: "Sign-out didn’t finish; retry" });
+		expect(document.querySelector('[data-qa-id="notebook-frame"]')).toBe(iframeBefore);
+		const closing = host.canClose(pane);
+		await expect.element(page.getByRole("button", { name: "Save" })).toBeVisible();
+		await page.getByRole("button", { name: "Save" }).click();
+		await expect(closing).resolves.toBe(true);
+		expect(host.calls.save).toEqual([{ notebookId: NOTEBOOK_ID }]);
 	});
 
 	it.each([

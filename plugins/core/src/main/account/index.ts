@@ -133,9 +133,15 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 		client: () => client,
 		onChange: (state) => {
 			accountCtx!.setState(state);
-			sdk.context.set(SIGNED_IN, state.signedIn === true);
+			sdk.context.set(SIGNED_IN, state.signedIn === true && state.signOutError === null);
 			for (const listener of identityListeners) listener();
-			linkSignedInAccount(state);
+			try {
+				linkSignedInAccount(state);
+			} catch (error) {
+				sdk.logger.warn(
+					`Could not link terms acceptance to signed-in account: ${errorMessage(error, "unknown error")}`,
+				);
+			}
 		},
 		onSignedIn: () => {
 			accountCtx!.emit("signed-in", {});

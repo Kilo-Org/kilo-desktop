@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { ServerConnection } from "../../contracts";
 import { createKiloAccountClient } from "./kilo-client";
-import { ManagedAttemptEnded, ManagedRateLimited, ManagedSignOutFailed } from "./managed-errors";
+import {
+	ManagedAttemptEnded,
+	ManagedInvalidAuthorizeResponse,
+	ManagedRateLimited,
+	ManagedSignOutFailed,
+} from "./managed-errors";
 
 interface Failure {
 	readonly status: number;
@@ -121,6 +126,22 @@ describe("the Kilo account client's managed attempt bridge", () => {
 			}),
 		);
 		await expect(other.authorize()).rejects.toThrow("did not start a managed sign-in");
+	});
+
+	it("rejects empty or non-web verification urls while retaining the attempt id", async () => {
+		for (const badUrl of ["", "   ", "not-a-url", "javascript:alert(1)"]) {
+			const client = createKiloAccountClient(
+				await listen([], {
+					url: badUrl,
+					method: "auto",
+					instructions: "",
+					attemptID: "attempt-bad-url",
+				}),
+			);
+			const error = await client.authorize().catch((caught: unknown) => caught);
+			expect(error).toBeInstanceOf(ManagedInvalidAuthorizeResponse);
+			expect((error as ManagedInvalidAuthorizeResponse).attemptID).toBe("attempt-bad-url");
+		}
 	});
 
 	it("returns the attempt id the server sends", async () => {

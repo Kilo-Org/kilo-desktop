@@ -68,21 +68,31 @@ export const UTS_BRIDGE_KEYS = {
 	originalOpenExternal: "__kiloUtsOriginalOpenExternal",
 	originalClipboardWriteText: "__kiloUtsOriginalClipboardWriteText",
 	fetchInstalled: "__kiloUtsFetchInstalled",
+	fetchOrigin: "__kiloUtsFetchOrigin",
 	shellInstalled: "__kiloUtsShellInstalled",
 } as const;
 
 interface Deferred<T> {
 	readonly promise: Promise<T>;
 	resolve(value: T): void;
+	reject(reason: unknown): void;
 }
 
 /** A promise settled once, later, by the request it belongs to. */
 function deferred<T>(): Deferred<T> {
-	const box: { settle: (value: T) => void } = { settle: () => undefined };
-	const promise = new Promise<T>((resolve) => {
-		box.settle = resolve;
+	const box: {
+		resolve: (value: T) => void;
+		reject: (reason: unknown) => void;
+	} = { resolve: () => undefined, reject: () => undefined };
+	const promise = new Promise<T>((resolve, reject) => {
+		box.resolve = resolve;
+		box.reject = reject;
 	});
-	return { promise, resolve: (value) => box.settle(value) };
+	return {
+		promise,
+		resolve: (value) => box.resolve(value),
+		reject: (reason) => box.reject(reason),
+	};
 }
 
 /** What the bridge keeps on the Electron main process's `globalThis`. */
@@ -93,6 +103,7 @@ interface UtsBridgeScope {
 	__kiloUtsOriginalOpenExternal?: unknown;
 	__kiloUtsOriginalClipboardWriteText?: unknown;
 	__kiloUtsFetchInstalled?: boolean;
+	__kiloUtsFetchOrigin?: string;
 	__kiloUtsShellInstalled?: boolean;
 }
 
@@ -212,8 +223,10 @@ export class UtsAuthStub {
 					scope.__kiloUtsShellInstalled = true;
 				}
 
-				if (scope.__kiloUtsFetchInstalled === true) return;
-				const originalFetch = globalThis.fetch;
+				if (scope.__kiloUtsFetchInstalled === true && scope.__kiloUtsFetchOrigin === stubOrigin) {
+					return;
+				}
+				const originalFetch = scope.__kiloUtsOriginalFetch ?? globalThis.fetch;
 				scope.__kiloUtsOriginalFetch = originalFetch;
 				globalThis.fetch = async (
 					input: string | URL | Request,
@@ -255,6 +268,7 @@ export class UtsAuthStub {
 					});
 				};
 				scope.__kiloUtsFetchInstalled = true;
+				scope.__kiloUtsFetchOrigin = stubOrigin;
 			},
 			{ stubUrl: this.stubUrl, paths: MANAGED_AUTH_PATHS },
 		);
@@ -265,8 +279,12 @@ export class UtsAuthStub {
 		const app = this.app;
 		if (!app) return;
 		await app
-			.evaluate(({ shell, clipboard }) => {
+			.evaluate(({ shell, clipboard }, stubUrl: string) => {
 				const scope = globalThis as unknown as UtsBridgeScope;
+				const stubOrigin = new URL(stubUrl).origin;
+				if (scope.__kiloUtsFetchOrigin !== undefined && scope.__kiloUtsFetchOrigin !== stubOrigin) {
+					return;
+				}
 				if (scope.__kiloUtsOriginalFetch) globalThis.fetch = scope.__kiloUtsOriginalFetch;
 				if (scope.__kiloUtsOriginalOpenExternal !== undefined) {
 					shell.openExternal = scope.__kiloUtsOriginalOpenExternal as typeof shell.openExternal;
@@ -276,8 +294,9 @@ export class UtsAuthStub {
 						scope.__kiloUtsOriginalClipboardWriteText as typeof clipboard.writeText;
 				}
 				delete scope.__kiloUtsFetchInstalled;
+				delete scope.__kiloUtsFetchOrigin;
 				delete scope.__kiloUtsShellInstalled;
-			})
+			}, this.stubUrl)
 			.catch(() => undefined);
 	}
 
@@ -285,9 +304,8 @@ export class UtsAuthStub {
 	async reset(): Promise<void> {
 		this.recorded.length = 0;
 		this.sequence = 0;
-		this.gates.clear();
 		this.handlers.clear();
-		this.resetOpenWork();
+		this.resetOpenWork("reset");
 		const defaults = defaultReplies();
 		for (const route of Object.keys(defaults) as UtsAuthRoute[]) {
 			this.replies[route] = defaults[route];
@@ -298,7 +316,7 @@ export class UtsAuthStub {
 	/** Stops the server. Held requests are dropped so `close` never waits on them. */
 	async close(): Promise<void> {
 		await this.detach();
-		this.resetOpenWork();
+		this.resetOpenWork("close");
 		const server = this.server;
 		this.server = undefined;
 		if (!server) return;
@@ -349,6 +367,7 @@ export class UtsAuthStub {
 			throw new Error(`The UTS auth stub already holds a pending ${route} gate.`);
 		}
 		const pending = deferred<UtsAuthGate>();
+		void pending.promise.catch(() => undefined);
 		this.gates.set(route, pending);
 		return pending.promise;
 	}
@@ -676,7 +695,10 @@ export class UtsAuthStub {
 		});
 	}
 
-	private resetOpenWork(): void {
+	private resetOpenWork(reason: string): void {
+		for (const [route, pending] of this.gates) {
+			pending.reject(new Error(`The pending ${route} gate was cleared by ${reason}.`));
+		}
 		this.gates.clear();
 		for (const gate of this.activeGates) gate.drop();
 		this.activeGates.clear();

@@ -29,6 +29,7 @@ import {
 	type ServerConnection,
 	type ServerStatus,
 } from "../../contracts";
+import { AccountService } from "./account-service";
 import {
 	activateAccount,
 	KiloUnauthorizedError,
@@ -37,7 +38,12 @@ import {
 	type PersistedTerms,
 } from "./index";
 import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
-import { ManagedAttemptEnded, ManagedRateLimited, ManagedSignOutFailed } from "./managed-errors";
+import {
+	ManagedAttemptEnded,
+	ManagedInvalidAuthorizeResponse,
+	ManagedRateLimited,
+	ManagedSignOutFailed,
+} from "./managed-errors";
 import { inMemoryTerms, TermsRecord } from "./terms";
 
 const KILO_GATEWAY_URL = "https://api.kilo.ai/api/gateway/v1/chat/completions";
@@ -1422,6 +1428,386 @@ describe("signing in to Kilo", () => {
 			}),
 		);
 		expect(events(tracked)).not.toContain("kilo.core/logged-in");
+	});
+
+	it("settles a held confirmation when disposed during a busy confirm or failed cancel", async () => {
+		const busyAccount = new FakeKiloAccount();
+		busyAccount.legacyAccount = true;
+		busyAccount.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		let releaseConfirm!: () => void;
+		busyAccount.confirmGate = new Promise<void>((resolve) => (releaseConfirm = resolve));
+		busyAccount.confirmError = new Error("socket hang up");
+		busyAccount.replayError = new Error("still offline");
+		const busyService = new AccountService({
+			client: () => busyAccount,
+			onChange: () => undefined,
+			onSignedIn: () => undefined,
+			onSignedOut: () => undefined,
+			focusApp: () => undefined,
+			openUrl: () => undefined,
+		});
+		busyService.setConnection("connected");
+		await vi.waitFor(() => expect(busyService.state.legacyAccount).toBe(true));
+
+		const busyReconnect = busyService.reconnect();
+		await vi.waitFor(() => expect(busyService.state.deviceSignIn.status).toBe("waiting"));
+		busyAccount.approve();
+		await vi.waitFor(() => expect(busyService.state.deviceSignIn.status).toBe("confirming"));
+
+		const confirming = busyService.confirmSignIn("attempt-1");
+		await vi.waitFor(() => expect(busyService.state.deviceSignIn.busy).toBe(true));
+		busyService.dispose();
+		releaseConfirm();
+		await confirming;
+		await expect(busyReconnect).resolves.toEqual({ signedIn: false });
+
+		const failedCancelAccount = new FakeKiloAccount();
+		failedCancelAccount.legacyAccount = true;
+		failedCancelAccount.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		failedCancelAccount.cancelError = new Error("cancel failed");
+		const failedCancelService = new AccountService({
+			client: () => failedCancelAccount,
+			onChange: () => undefined,
+			onSignedIn: () => undefined,
+			onSignedOut: () => undefined,
+			focusApp: () => undefined,
+			openUrl: () => undefined,
+		});
+		failedCancelService.setConnection("connected");
+		await vi.waitFor(() => expect(failedCancelService.state.legacyAccount).toBe(true));
+
+		const cancelReconnect = failedCancelService.reconnect();
+		await vi.waitFor(() => expect(failedCancelService.state.deviceSignIn.status).toBe("waiting"));
+		failedCancelAccount.approve();
+		await vi.waitFor(() =>
+			expect(failedCancelService.state.deviceSignIn.status).toBe("confirming"),
+		);
+		failedCancelService.dispose();
+		await expect(cancelReconnect).resolves.toEqual({ signedIn: false });
+	});
+
+	it("handles a synchronous cancel during the confirming state publish without wedging", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		let cancelledOnce = false;
+		const service = new AccountService({
+			client: () => account,
+			onChange: (state) => {
+				if (state.deviceSignIn.status === "confirming" && !cancelledOnce) {
+					cancelledOnce = true;
+					service.cancelSignIn();
+				}
+			},
+			onSignedIn: () => undefined,
+			onSignedOut: () => undefined,
+			focusApp: () => undefined,
+			openUrl: () => undefined,
+		});
+		service.setConnection("connected");
+		await vi.waitFor(() => expect(service.state.legacyAccount).toBe(true));
+
+		const signingIn = service.reconnect();
+		await vi.waitFor(() => expect(service.state.deviceSignIn.status).toBe("waiting"));
+		account.approve();
+
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		expect(account.cancelled).toEqual(["attempt-1"]);
+		expect(service.state.deviceSignIn).toEqual({ status: "idle" });
+	});
+
+	it("retains and cancels a late-authorized attempt when its background cancel fails", async () => {
+		const account = new FakeKiloAccount();
+		let release!: (value: { url: string; instructions: string; attemptID: string }) => void;
+		const defaultAuthorize = account.authorize.bind(account);
+		account.authorize = () => new Promise((resolve) => (release = resolve));
+		account.cancelError = new Error("cancel failed");
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const first = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("initiating"),
+		);
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+		release({
+			url: "https://app.kilo.ai/device",
+			instructions: "code: ABCD-1234",
+			attemptID: "attempt-late",
+		});
+		await expect(first).resolves.toEqual({ signedIn: false });
+
+		// Restore normal authorize; the next sign-in must still try to cancel
+		// `attempt-late` first and keep it cancellable if cancel keeps failing.
+		account.authorize = defaultAuthorize;
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(account.authorizeOptions).toEqual([]);
+		expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({
+			status: "error",
+			attemptID: "attempt-late",
+			error: "cancel failed",
+		});
+
+		// Once cancel succeeds, retry clears the late attempt and authorizes cleanly.
+		account.cancelError = undefined;
+		void accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() => expect(account.cancelled).toEqual(["attempt-late"]));
+		await vi.waitFor(() => expect(account.authorizeOptions).toHaveLength(1));
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+	});
+
+	it("does not report a verification error when a concurrent refresh supersedes a reconcile read", async () => {
+		const account = new FakeKiloAccount();
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const first = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.deny("socket hang up");
+		await expect(first).resolves.toEqual({ signedIn: false });
+
+		const defaultRead = account.authStatus.bind(account);
+		let releaseReconcileRead!: () => void;
+		let readCount = 0;
+		account.authStatus = async () => {
+			readCount += 1;
+			if (readCount === 1) {
+				await new Promise<void>((resolve) => (releaseReconcileRead = resolve));
+			}
+			return defaultRead();
+		};
+
+		const retry = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() => expect(readCount).toBe(1));
+		// A concurrent refresh starts and completes cleanly while the reconcile read is held.
+		await accountOf(kernel).methods.refresh(undefined);
+		expect(readCount).toBe(2);
+		releaseReconcileRead();
+
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		expect(account.authorizeOptions).toHaveLength(2);
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+		await expect(retry).resolves.toEqual({ signedIn: false });
+	});
+
+	it("does not authorize from a stale reconcile read when a newer refresh reported pending", async () => {
+		const account = new FakeKiloAccount();
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const first = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.deny("socket hang up");
+		await expect(first).resolves.toEqual({ signedIn: false });
+
+		const defaultRead = account.authStatus.bind(account);
+		let releaseReconcileRead!: () => void;
+		let readCount = 0;
+		account.authStatus = async () => {
+			readCount += 1;
+			if (readCount === 1) {
+				await new Promise<void>((resolve) => (releaseReconcileRead = resolve));
+			}
+			return defaultRead();
+		};
+
+		const retry = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() => expect(readCount).toBe(1));
+		// First refresh proves signed_out, then a later refresh reports pending.
+		await accountOf(kernel).methods.refresh(undefined);
+		account.managed = { state: "pending" };
+		await accountOf(kernel).methods.refresh(undefined);
+		releaseReconcileRead();
+
+		await expect(retry).resolves.toEqual({ signedIn: false });
+		expect(account.authorizeOptions).toHaveLength(1);
+
+		// Pressing Try again while still pending must still reconcile instead of authorizing.
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(account.authorizeOptions).toHaveLength(1);
+	});
+
+	it("refuses confirmSignIn once a refresh observes an enrollment block", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().legacyAccount).toBe(true));
+
+		const signingIn = accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
+		);
+
+		account.managed = { state: "failed", reason: "revocation_pending" };
+		await accountOf(kernel).methods.refresh(undefined);
+		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-1" });
+		expect(account.confirmed).toEqual([]);
+
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+	});
+
+	it("does not attribute an in-app login when another client swaps accounts during reconnect finish", async () => {
+		const account = new FakeKiloAccount();
+		account.legacyAccount = true;
+		account.projection = {
+			displayName: "Ada Lovelace",
+			account: { email: "ada@example.com", name: "Ada Lovelace" },
+			confirmationRequired: true,
+		};
+		const { kernel, tracked } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().legacyAccount).toBe(true));
+
+		const signingIn = accountOf(kernel).methods.reconnect(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("confirming"),
+		);
+		// Another client replaces the shared credential store before the finishing read.
+		account.profileResult = {
+			...PROFILE,
+			profile: { ...PROFILE.profile, email: "other@example.com" },
+		};
+		await accountOf(kernel).methods.confirmSignIn({ attemptID: "attempt-1" });
+
+		await expect(signingIn).resolves.toEqual({ signedIn: false });
+		expect(accountOf(kernel).getState().profile?.profile.email).toBe("other@example.com");
+		expect(events(tracked)).not.toContain("kilo.core/logged-in");
+	});
+	it("keeps the attempt cancellable when authorize returns a valid id with an invalid verification url", async () => {
+		const account = new FakeKiloAccount();
+		account.authorize = async () => {
+			throw new ManagedInvalidAuthorizeResponse("attempt-bad-url");
+		};
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(accountOf(kernel).getState().deviceSignIn).toMatchObject({
+			status: "error",
+			attemptID: "attempt-bad-url",
+		});
+
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+		await vi.waitFor(() => expect(account.cancelled).toEqual(["attempt-bad-url"]));
+	});
+
+	it("shares an in-flight late-authorize cancel with a sign-in retry instead of sending two deletes", async () => {
+		const account = new FakeKiloAccount();
+		let releaseAuthorize!: (value: {
+			url: string;
+			instructions: string;
+			attemptID: string;
+		}) => void;
+		const defaultAuthorize = account.authorize.bind(account);
+		account.authorize = () => new Promise((resolve) => (releaseAuthorize = resolve));
+		let cancelCalls = 0;
+		let releaseCancel!: () => void;
+		account.cancel = async (attemptID) => {
+			cancelCalls += 1;
+			await new Promise<void>((resolve) => (releaseCancel = resolve));
+			account.cancelled.push(attemptID);
+		};
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const first = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("initiating"),
+		);
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+		releaseAuthorize({
+			url: "https://app.kilo.ai/device",
+			instructions: "code: ABCD-1234",
+			attemptID: "attempt-late",
+		});
+		await expect(first).resolves.toEqual({ signedIn: false });
+		await vi.waitFor(() => expect(cancelCalls).toBe(1));
+
+		// Retry while the late cancel is still in flight; it must await the same cancel.
+		account.authorize = defaultAuthorize;
+		const second = accountOf(kernel).methods.signIn(undefined);
+		releaseCancel();
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		expect(cancelCalls).toBe(1);
+		expect(account.cancelled).toEqual(["attempt-late"]);
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+		await expect(second).resolves.toEqual({ signedIn: false });
+	});
+
+	it("keeps the sign-out retry notice when sign-out fails generically while still signed in and across signed-in refreshes", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.signOutError = new Error("network reset");
+		const { kernel, tracked } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+
+		await accountOf(kernel).methods.signOut(undefined);
+
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: true,
+			signOutError: "Sign-out didn’t finish; retry",
+		});
+		expect(kernel.kernelSdk.context.get(SIGNED_IN_KEY)).toBe(false);
+		expect(events(tracked)).not.toContain("kilo.core/logged-out");
+
+		// A later refresh still reporting signed_in must not erase the retry fence.
+		await accountOf(kernel).methods.refresh(undefined);
+		expect(accountOf(kernel).getState().signOutError).toBe("Sign-out didn’t finish; retry");
+	});
+
+	it("keeps an inactive grant blocked across an indeterminate pending refresh", async () => {
+		const account = new FakeKiloAccount();
+		account.managed = { state: "failed", reason: "inactive" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signInExpired).toBe(true));
+
+		account.managed = { state: "pending" };
+		await accountOf(kernel).methods.refresh(undefined);
+
+		expect(accountOf(kernel).getState().signInExpired).toBe(true);
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(account.authorizeOptions).toEqual([]);
 	});
 
 	it("echoes the managed attempt id when it completes the sign-in", async () => {

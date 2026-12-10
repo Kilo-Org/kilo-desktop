@@ -225,6 +225,35 @@ describe("Kilo account panel", () => {
 		}
 	});
 
+	it("shows the current countdown on the first frame after transitioning from initiating to waiting", async () => {
+		const t0 = 1_700_000_000_000;
+		const clock = vi.spyOn(Date, "now");
+		try {
+			clock.mockReturnValue(t0);
+			const { setAccount } = await openAccountPanel({
+				account: { ...SIGNED_OUT, deviceSignIn: { status: "initiating" } },
+			});
+			await expect
+				.element(page.getByTestId("kilo-account-device-auth"))
+				.toHaveAttribute("data-state", "initiating");
+
+			clock.mockReturnValue(t0 + 20_000);
+			setAccount({
+				...SIGNED_OUT,
+				deviceSignIn: {
+					status: "waiting",
+					code: "ABCD-1234",
+					verificationUrl: "https://app.kilo.ai/device",
+					expiresAt: t0 + 20_000 + 60_000,
+				},
+			});
+			await expect.element(page.getByTestId("kilo-account-countdown")).toBeVisible();
+			expect(countdownSeconds()).toBe(60);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	it("shows sign-in starting and finishing", async () => {
 		const { setAccount, methods } = await openAccountPanel({
 			account: { ...SIGNED_OUT, deviceSignIn: { status: "initiating" } },
@@ -388,6 +417,21 @@ describe("Kilo Gateway panel hosted elsewhere", () => {
 
 		await gateway().getByTestId("kilo-account-logout").click();
 
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+	});
+
+	it("gives expired precedence over reconnect in the sign-in card copy and button", async () => {
+		const { methods } = await openHostedGateway({
+			account: { ...SIGNED_OUT, signInExpired: true, legacyAccount: true },
+		});
+
+		await expect
+			.element(gateway().getByText("Your Kilo sign-in has expired or was revoked"))
+			.toBeVisible();
+		await expect
+			.element(gateway().getByText("Reconnect your Kilo account"))
+			.not.toBeInTheDocument();
+		await gateway().getByTestId("kilo-account-sign-out").click();
 		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
 	});
 });

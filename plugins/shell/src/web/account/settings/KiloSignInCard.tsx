@@ -49,17 +49,19 @@ export function KiloSignInCard({
 			<div className="flex flex-col items-center px-6 pt-6 pb-5 text-center">
 				<KiloMark />
 				<h2 className="mt-4 text-sm font-medium">
-					{reconnect
-						? "Reconnect your Kilo account"
-						: expired
-							? "Your Kilo sign-in has expired or was revoked"
+					{expired
+						? "Your Kilo sign-in has expired or was revoked"
+						: reconnect
+							? "Reconnect your Kilo account"
 							: "Connect your Kilo account"}
 				</h2>
 				<p className="text-muted-foreground mt-1.5 max-w-sm text-sm text-balance">
-					{reconnect
-						? "A previous Kilo sign-in is still on this device. Reconnect it to keep your models, credit balance, and team workspaces."
-						: expired
-							? "Sign in again to keep using your models, credit balance, and team workspaces."
+					{expired
+						? onSignOut
+							? "Sign out, then sign in again to keep using your models, credit balance, and team workspaces."
+							: "Sign in again to keep using your models, credit balance, and team workspaces."
+						: reconnect
+							? "A previous Kilo sign-in is still on this device. Reconnect it to keep your models, credit balance, and team workspaces."
 							: "One connection for frontier models, your credit balance, and team workspaces — without leaving the app."}
 				</p>
 				{expired && onSignOut ? (

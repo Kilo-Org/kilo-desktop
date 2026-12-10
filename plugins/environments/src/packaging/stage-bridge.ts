@@ -144,6 +144,7 @@ async function isAlreadyStaged(resourceRoot: string, version: string): Promise<b
 	if (!launchEntry) return false;
 	const launchPath = path.join(resourceRoot, launchEntry);
 	if (!existsSync(launchPath)) return false;
+	if (!existsSync(path.join(resourceRoot, PAYLOAD_CONDARC_D))) return false;
 	// Verify the binary is executable — pnpm can strip +x bits during
 	// install, which would leave a "staged" payload that cannot launch.
 	// Note: on Windows X_OK is not a meaningful check (Node treats it as F_OK),

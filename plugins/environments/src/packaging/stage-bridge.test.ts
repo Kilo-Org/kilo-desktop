@@ -310,6 +310,18 @@ describe("stageBridge", () => {
 			);
 		});
 
+		it("re-stages when the staged condarc.d was removed", async () => {
+			const sourcePath = makePayload();
+			const resourceRoot = path.join(makeTempDir("bridge-stage-"), "bridge");
+			await stageBridge({ resourceRoot, sourcePath, platform: "linux" });
+			rmSync(path.join(resourceRoot, "python", "condarc.d"), { recursive: true, force: true });
+
+			const result = await stageBridge({ resourceRoot, sourcePath, platform: "linux" });
+
+			expect(result.staged).toBe(true);
+			expect(existsSync(sslDefaultPath(resourceRoot))).toBe(true);
+		});
+
 		it("defers to a payload that sets ssl_verify itself", async () => {
 			const sourcePath = makePayload({
 				bridgeCondarc: `${BRIDGE_RULE}ssl_verify: true\n`,

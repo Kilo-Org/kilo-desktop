@@ -1,0 +1,28 @@
+/*
+ * Chromium composites backdrop-filter output over the framebuffer with SrcOver.
+ * Over Electron's transparent vibrancy sidebar, the blurred backdrop has alpha < 1,
+ * so the sharp unblurred sidebar text underneath bleeds through. Merging the blurred
+ * backdrop over an opaque feFlood brings the filter output's alpha to 1 without
+ * unpremultiplying near-transparent blur tails (which would otherwise halo), while
+ * leaving opaque surfaces (where SourceGraphic alpha is already 1) untouched.
+ */
+@layer components {
+	@supports (backdrop-filter: blur(1px)) {
+		.kilo-menu-backdrop,
+		[data-theme="light"] .kilo-menu-backdrop {
+			backdrop-filter: blur(var(--blur-md, 12px)) saturate(1.5)
+				url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='f' color-interpolation-filters='sRGB'%3E%3CfeFlood flood-color='%23f4f4f5' flood-opacity='1' result='bg'/%3E%3CfeMerge%3E%3CfeMergeNode in='bg'/%3E%3CfeMergeNode in='SourceGraphic'/%3E%3C/feMerge%3E%3C/filter%3E%3C/svg%3E#f");
+		}
+
+		[data-theme="dark"] .kilo-menu-backdrop {
+			backdrop-filter: blur(var(--blur-md, 12px)) saturate(1.5)
+				url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='f' color-interpolation-filters='sRGB'%3E%3CfeFlood flood-color='%23121212' flood-opacity='1' result='bg'/%3E%3CfeMerge%3E%3CfeMergeNode in='bg'/%3E%3CfeMergeNode in='SourceGraphic'/%3E%3C/feMerge%3E%3C/filter%3E%3C/svg%3E#f");
+		}
+	}
+
+	@media (prefers-reduced-transparency: reduce) {
+		.kilo-menu-backdrop {
+			backdrop-filter: none !important;
+		}
+	}
+}

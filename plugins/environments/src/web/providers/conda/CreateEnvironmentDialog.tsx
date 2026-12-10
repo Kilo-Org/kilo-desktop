@@ -267,8 +267,11 @@ export function CreateEnvironmentDialog({
 	function handleRunInBackground() {
 		const pending = pendingCreateRef.current;
 		if (!pending) return;
-		pending.backgrounded = true;
-		toast.promise(pending.promise, jobToastOptions(createEnvironmentJob(pending.envName)));
+		// A reopened dialog can show a create that already has a toast.
+		if (!pending.backgrounded) {
+			pending.backgrounded = true;
+			toast.promise(pending.promise, jobToastOptions(createEnvironmentJob(pending.envName)));
+		}
 		resetForm();
 		onClose();
 	}

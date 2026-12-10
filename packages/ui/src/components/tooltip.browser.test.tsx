@@ -45,11 +45,14 @@ function renderToolbar() {
 
 describe("Tooltip", () => {
 	it("waits for the shared delay on initial hover, then swaps immediately without animation", async () => {
+		// Park the pointer away from the p-8 toolbar and arm fake timers before mount
+		// so no real hover timer can start if a prior test left the cursor over `first`.
+		await userEvent.unhover(document.body);
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
 		const screen = renderToolbar();
 		const first = screen.getByTestId("first");
 		const second = screen.getByTestId("second");
-
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
 
 		await userEvent.hover(first);
 		act(() => {

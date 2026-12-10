@@ -150,9 +150,10 @@ export function provideFlags(
 			stopExtensions();
 			stopIdentity?.();
 			stopIdentity = undefined;
-			stopSource?.();
+			const unsubscribe = stopSource;
 			stopSource = undefined;
 			source = undefined;
+			if (unsubscribe) safely(unsubscribe, undefined);
 		},
 	};
 }

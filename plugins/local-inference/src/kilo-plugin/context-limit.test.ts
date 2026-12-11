@@ -113,6 +113,16 @@ describe("applyContextLimit", () => {
 		expect(target.limit).toEqual({ context: 1024, output: 512 });
 	});
 
+	it("never derives a zero output reserve for a context of 1", () => {
+		const target = model({ context: 0, output: 0 });
+		const params: { maxOutputTokens?: number } = {};
+
+		applyContextLimit(target, params, 1);
+
+		expect(target.limit).toEqual({ context: 1, output: 1 });
+		expect(params.maxOutputTokens).toBe(1);
+	});
+
 	it("leaves an input limit alone", () => {
 		const target = model({ context: 0, input: 3000, output: 0 });
 

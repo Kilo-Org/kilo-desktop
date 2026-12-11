@@ -174,6 +174,40 @@ describe("local model context sync", () => {
 		expect(fetch).toHaveBeenCalledOnce();
 	});
 
+	it("coalesces concurrent cache misses for the same model", async () => {
+		let resolveFetch!: (response: Response) => void;
+		const { fetch, sync } = setup(
+			() =>
+				new Promise<Response>((resolve) => {
+					resolveFetch = resolve;
+				}),
+		);
+		const first = chatInput();
+		const second = chatInput();
+
+		const p1 = sync(first, {});
+		const p2 = sync(second, {});
+		resolveFetch(propsResponse(16384));
+		await Promise.all([p1, p2]);
+
+		expect(fetch).toHaveBeenCalledOnce();
+		expect(first.model.limit.context).toBe(16384);
+		expect(second.model.limit.context).toBe(16384);
+	});
+
+	it("cancels non-OK response bodies so connections are not leaked", async () => {
+		const cancel = vi.fn(async () => undefined);
+		const response = new Response("model is not loaded", { status: 400 });
+		Object.defineProperty(response, "body", {
+			value: { cancel },
+		});
+		const { sync } = setup(async () => response);
+
+		await sync(chatInput(), {});
+
+		expect(cancel).toHaveBeenCalledOnce();
+	});
+
 	it("never throws on input it does not recognise", async () => {
 		const { sync } = setup();
 

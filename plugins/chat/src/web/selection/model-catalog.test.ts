@@ -231,6 +231,20 @@ describe("model-catalog", () => {
 		expect(attachSourceContextWindows(catalog, "kilo-desktop-model-server", {})).toBe(catalog);
 	});
 
+	it("ignores inherited Object.prototype properties when overlaying context windows", () => {
+		const catalog = buildCatalogFromModels(
+			state(
+				[aiProvider("kilo-desktop-model-server", "Local")],
+				[model("kilo-desktop-model-server", "toString")],
+			),
+		);
+
+		const enriched = attachSourceContextWindows(catalog, "kilo-desktop-model-server", {});
+
+		expect(enriched).toBe(catalog);
+		expect(enriched?.models[0]?.contextWindow).toBeUndefined();
+	});
+
 	it("attaches gateway details only to matching Gateway models", () => {
 		const catalog = buildCatalogFromModels(
 			state(

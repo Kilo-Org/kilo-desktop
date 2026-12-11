@@ -46,20 +46,45 @@ export function createContextSync(options: ContextSyncOptions): ContextSync {
 	const now = options.now ?? Date.now;
 	const origin = loopbackOrigin(options.baseUrl);
 	const cache = new Map<string, { contextSize: number; expiresAt: number }>();
+	const inflight = new Map<string, Promise<number | undefined>>();
 
-	async function contextSizeAt(propsUrl: string): Promise<number | undefined> {
-		const cached = cache.get(propsUrl);
-		if (cached && now() < cached.expiresAt) return cached.contextSize;
+	function pruneExpired(at: number): void {
+		for (const [key, entry] of cache) {
+			if (at >= entry.expiresAt) cache.delete(key);
+		}
+	}
+
+	async function fetchContextSize(propsUrl: string): Promise<number | undefined> {
 		const response = await options.fetch(propsUrl, {
 			headers: options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {},
 			redirect: "error",
 			signal: AbortSignal.timeout(PROPS_TIMEOUT_MS),
 		});
-		if (!response.ok) return undefined;
+		if (!response.ok) {
+			await response.body?.cancel().catch(() => undefined);
+			return undefined;
+		}
 		const contextSize = readContextSize(await response.json());
 		if (contextSize === undefined) return undefined;
-		cache.set(propsUrl, { contextSize, expiresAt: now() + CACHE_TTL_MS });
+		const at = now();
+		pruneExpired(at);
+		cache.set(propsUrl, { contextSize, expiresAt: at + CACHE_TTL_MS });
 		return contextSize;
+	}
+
+	function contextSizeAt(propsUrl: string): Promise<number | undefined> {
+		const cached = cache.get(propsUrl);
+		if (cached) {
+			if (now() < cached.expiresAt) return Promise.resolve(cached.contextSize);
+			cache.delete(propsUrl);
+		}
+		const pending = inflight.get(propsUrl);
+		if (pending) return pending;
+		const request = fetchContextSize(propsUrl).finally(() => {
+			if (inflight.get(propsUrl) === request) inflight.delete(propsUrl);
+		});
+		inflight.set(propsUrl, request);
+		return request;
 	}
 
 	return async (input, output) => {

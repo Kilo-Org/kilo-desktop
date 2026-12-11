@@ -65,7 +65,7 @@ export function applyContextLimit(
 function outputReserveFor(contextSize: number): number {
 	const quarter = Math.floor(contextSize / 4);
 	const reserve = Math.min(Math.max(quarter, MIN_OUTPUT_RESERVE), MAX_OUTPUT_RESERVE);
-	return Math.min(reserve, Math.floor(contextSize / 2));
+	return Math.max(1, Math.min(reserve, Math.floor(contextSize / 2)));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

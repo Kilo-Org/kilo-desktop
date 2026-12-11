@@ -212,6 +212,7 @@ export function attachSourceContextWindows(
 	let changed = false;
 	const models = catalog.models.map((model) => {
 		if (model.providerID !== providerId) return model;
+		if (!Object.hasOwn(contextWindows, model.modelID)) return model;
 		const contextWindow = contextWindows[model.modelID];
 		if (contextWindow === undefined || contextWindow === model.contextWindow) return model;
 		changed = true;

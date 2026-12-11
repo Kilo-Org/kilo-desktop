@@ -536,6 +536,7 @@ export class LlamaRouterManager {
 		} catch (error) {
 			if (isCancelled(error)) throw error;
 			if (!this.#disposed && this.#generation === generation && this.#connection === connection) {
+				this.#loaded.clear();
 				this.#setStatus(publicError());
 			}
 			throw error;
@@ -655,6 +656,12 @@ interface LoadedRouterModel {
 	readonly contextWindow?: number | undefined;
 }
 
+const UNSAFE_MODEL_IDS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isValidLoadedModelId(id: unknown): id is string {
+	return typeof id === "string" && id.trim().length > 0 && !UNSAFE_MODEL_IDS.has(id);
+}
+
 function parseLoadedModels(payload: unknown): LoadedRouterModel[] {
 	if (!payload || typeof payload !== "object" || !("data" in payload)) return [];
 	const data = (payload as { data?: unknown }).data;
@@ -662,7 +669,7 @@ function parseLoadedModels(payload: unknown): LoadedRouterModel[] {
 	return data.flatMap((entry) => {
 		if (!entry || typeof entry !== "object") return [];
 		const model = entry as { id?: unknown; status?: unknown; meta?: unknown };
-		if (typeof model.id !== "string") return [];
+		if (!isValidLoadedModelId(model.id)) return [];
 		const isLoaded =
 			model.status === "loaded" ||
 			(typeof model.status === "object" &&

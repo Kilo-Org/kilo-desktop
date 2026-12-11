@@ -1,5 +1,6 @@
 import type { AiProviderSource } from "@kilo-desktop/plugin-core/contracts";
 
+import { LOOPBACK_HOST } from "../shared/settings/server-settings";
 import type { KiloCapability } from "./inference/LocalInferenceService";
 import { LLAMA_API_KEY_ENV, LLAMA_BASE_URL_ENV } from "./integrations/kilo-constants";
 
@@ -8,7 +9,9 @@ function originOf(entry: Readonly<Record<string, unknown>>): string | undefined 
 	if (typeof options !== "object" || options === null) return undefined;
 	const baseURL = (options as { baseURL?: unknown }).baseURL;
 	if (typeof baseURL !== "string" || !URL.canParse(baseURL)) return undefined;
-	return new URL(baseURL).origin;
+	const url = new URL(baseURL);
+	if (url.protocol !== "http:" || url.hostname !== LOOPBACK_HOST) return undefined;
+	return url.origin;
 }
 
 /**

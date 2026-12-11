@@ -22,6 +22,7 @@ import {
 	ENVIRONMENTS_PLUGIN_ID,
 	ENVIRONMENTS_TELEMETRY_EVENTS,
 } from "../contracts/index";
+import { condaToolName } from "../shared/conda-permissions";
 import { policyBlockedTelemetry } from "../shared/policy-telemetry";
 import type { CondaMethods } from "./conda-service";
 
@@ -108,6 +109,25 @@ export const POLICY_CARD_INSTRUCTION =
 	"one short sentence with the next step: ask the organization's administrator, choose a " +
 	"version the policy allows, or sign in to Anaconda, then ask again. Still never retry " +
 	"from another channel, pip or a URL.";
+
+/**
+ * Sent only while conda is ready (its tools are hidden otherwise). A project
+ * that defines its own conda environment keeps the person's choice of
+ * environment; without one, the agent finds Python through the conda tools
+ * before it says Python is missing. pip-only files (requirements.txt, a
+ * pyproject.toml without pixi) define no conda environment, so they are not
+ * listed. Names the tools as Kilo exposes them to the model.
+ */
+export const CONDA_LOOKUP_INSTRUCTION =
+	"When the task needs Python, first check if the project defines its own conda environment: " +
+	"an environment file (environment.yml, environment.yaml or a variant such as " +
+	"environment-dev.yml), conda-lock.yml, anaconda-project.yml, pixi.toml, a pyproject.toml " +
+	"with a [tool.pixi] section, an environment folder in the project (such as .conda/), or a " +
+	"README or setup guide that names one (for example `conda activate <name>`). If the project " +
+	"defines one, ask the user if they want to use that environment before you use another one. " +
+	"If it does not, use the conda environment tools " +
+	`(${condaToolName("conda.envs.list")}, ${condaToolName("conda.packages.list")}) to find ` +
+	"Python interpreters and packages. Never say Python is not installed before you check.";
 
 /**
  * Clone's counterpart to {@link POLICY_GUIDANCE}: the backend reports every

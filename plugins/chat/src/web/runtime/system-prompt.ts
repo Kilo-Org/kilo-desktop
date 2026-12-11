@@ -1,4 +1,4 @@
-import { HTML_RENDER_SYSTEM_PROMPT } from "../../contracts";
+import { HTML_RENDER_SYSTEM_PROMPT, VERIFY_BEFORE_CLAIMING_SYSTEM_PROMPT } from "../../contracts";
 
 export interface PromptFolder {
 	readonly path: string;
@@ -33,14 +33,20 @@ export function sessionFolders(
 }
 
 /**
- * The workspace context, when to show visuals (`html_render`), and kilo.core's
- * session-config instructions, as one system prompt.
+ * The workspace context, when to show visuals (`html_render`), checking before
+ * claiming work or a missing tool, and kilo.core's session-config
+ * instructions, as one system prompt.
  */
 export function chatSystemPrompt(
 	folders: readonly PromptFolder[],
 	instructions: readonly string[],
 ): string {
-	return [workspaceSystemPrompt(folders), HTML_RENDER_SYSTEM_PROMPT, ...instructions]
+	return [
+		workspaceSystemPrompt(folders),
+		HTML_RENDER_SYSTEM_PROMPT,
+		VERIFY_BEFORE_CLAIMING_SYSTEM_PROMPT,
+		...instructions,
+	]
 		.filter((part): part is string => Boolean(part?.trim()))
 		.join("\n\n");
 }

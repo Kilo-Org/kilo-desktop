@@ -219,7 +219,7 @@ describe("kilo.environments in main", () => {
 		expect(openSettings).toHaveBeenCalledWith(ENVIRONMENTS_SETTINGS_SECTION);
 	});
 
-	it("asks before conda-family commands in every chat, keeps the agent from repeating the policy card, and hides its tools while unavailable", async () => {
+	it("asks before conda-family commands in every chat, keeps the agent from repeating the policy card, points it at the conda tools before it says Python is missing, and hides them while unavailable", async () => {
 		const ready = await boot();
 		const config = await ready.chatConfig();
 		expect(config.disableTools).toBeUndefined();
@@ -233,6 +233,9 @@ describe("kilo.environments in main", () => {
 			expect.stringMatching(
 				/POLICY_BLOCKED, NOT_SIGNED_IN or CHANNEL_ACCESS_DENIED.*`policyNote: true`.*already shows the person a card/s,
 			),
+			expect.stringMatching(
+				/environment\.yml.*conda-lock\.yml.*pixi\.toml.*conda activate.*ask the user if they want to use that environment.*If it does not.*desktop_environments_conda_envs_list.*desktop_environments_conda_packages_list.*Never say Python is not installed/s,
+			),
 		]);
 		expect(config.instructions?.[0]).toMatch(/Do not repeat those details or the channel/);
 		expect(config.instructions?.[0]).toMatch(/one short sentence with the next step/);
@@ -244,6 +247,8 @@ describe("kilo.environments in main", () => {
 		expect(hidden.disableTools).toContain("desktop_environments_conda_envs_list");
 		expect(hidden.disableTools).toContain("desktop_environments_conda_packages_install");
 		expect(hidden.disableTools).toContain("desktop_environments_conda_setup_open");
+		// The lookup hint names tools the chat cannot call while conda is unavailable.
+		expect(hidden.instructions).toEqual([config.instructions?.[0]]);
 	});
 
 	it("releases the bridge when its service stops, and disposes it on deactivation", async () => {

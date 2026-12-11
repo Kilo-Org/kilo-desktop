@@ -156,4 +156,46 @@ describe("the model-source point", () => {
 			.element(page.getByRole("button", { name: "Add a local model" }), { timeout: 10_000 })
 			.toBeVisible();
 	});
+
+	it("tells the person a chat-only model can't use tools, and opens its settings", async () => {
+		await renderAgentPane({
+			models: modelsWithLocalModel,
+			plugins: [
+				localSource({
+					State: ({ children }) =>
+						children(state({ modelIds: ["qwen"], chatOnlyModelIds: ["qwen"] })),
+				}),
+			],
+		});
+
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByRole("option", { name: /Qwen/ }).click();
+		const hint = page.getByTestId("composer-chat-only-hint");
+		await expect
+			.element(hint, { timeout: 10_000 })
+			.toHaveTextContent(
+				"Chat only: this model can’t edit files or run commands.Turn on Coding tools",
+			);
+
+		await page.getByTestId("composer-chat-only-hint-settings").click();
+		await vi.waitFor(() => expect(window.location.hash).toContain("/settings/local-model-server"));
+	});
+
+	it("shows no chat-only hint for a model with tools", async () => {
+		await renderAgentPane({
+			models: modelsWithLocalModel,
+			plugins: [
+				localSource({
+					State: ({ children }) => children(state({ modelIds: ["qwen"], chatOnlyModelIds: [] })),
+				}),
+			],
+		});
+
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByRole("option", { name: /Qwen/ }).click();
+		await expect
+			.element(page.getByTestId("kilo-model-selector-trigger"), { timeout: 10_000 })
+			.toHaveTextContent("Qwen");
+		await expect.element(page.getByTestId("composer-chat-only-hint")).not.toBeInTheDocument();
+	});
 });

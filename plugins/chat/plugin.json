@@ -485,6 +485,10 @@
 				{
 					"id": "saved-action-failed",
 					"name": "Saved Action Failed"
+				},
+				{
+					"id": "unverified-completion-shown",
+					"name": "Unverified Completion Shown"
 				}
 			],
 			"kilo.work-sessions/saved-source": [

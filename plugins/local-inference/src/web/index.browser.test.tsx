@@ -44,7 +44,9 @@ function SourceProbe() {
 		<State>
 			{(state) => (
 				<div data-qa-id="source-probe">
-					{state.pending ? "pending" : `${state.status?.status}:${state.modelIds.join(",")}`}
+					{state.pending
+						? "pending"
+						: `${state.status?.status}:${state.modelIds.join(",")}|chat-only:${state.chatOnlyModelIds?.join(",")}`}
 				</div>
 			)}
 		</State>
@@ -75,12 +77,25 @@ describe("kilo.local-inference's renderer entry", () => {
 		});
 
 		host.render(<SourceProbe />);
-		await expect.element(page.getByTestId("source-probe"), WAIT).toHaveTextContent("idle:");
+		await expect
+			.element(page.getByTestId("source-probe"), WAIT)
+			.toHaveTextContent("idle:|chat-only:");
 		await host.update({
 			status: { status: "ready", loadedModelIds: [] },
 			models: [MODEL, { ...MODEL, id: "gone", available: false }],
 		});
-		await expect.element(page.getByTestId("source-probe"), WAIT).toHaveTextContent("ready:qwen-1");
+		await expect
+			.element(page.getByTestId("source-probe"), WAIT)
+			.toHaveTextContent("ready:qwen-1|chat-only:qwen-1");
+		await host.update({
+			models: [
+				{ ...MODEL, settings: { includeKiloContext: true } },
+				{ ...MODEL, id: "llama-1" },
+			],
+		});
+		await expect
+			.element(page.getByTestId("source-probe"), WAIT)
+			.toHaveTextContent("ready:qwen-1,llama-1|chat-only:llama-1");
 
 		await source!.implementation!.start!();
 		await source!.implementation!.prepare!("qwen-1");

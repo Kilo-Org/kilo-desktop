@@ -81,7 +81,7 @@ describe("LocalChatProxy", () => {
 				{
 					role: "system",
 					content:
-						"You are a helpful assistant running locally. Answer the user's request directly and concisely.",
+						"You are a helpful assistant running locally. You have no tools: you cannot read or edit files, run commands or tests. Never claim you did. If the request needs those actions, say you cannot do them and that the user can turn on 'Coding tools and instructions' in this model's settings.",
 				},
 				{ role: "user", content: "hi" },
 			],

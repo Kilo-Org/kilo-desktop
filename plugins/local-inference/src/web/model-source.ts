@@ -22,17 +22,26 @@ const selectModelIds = (state: LocalModelsState) =>
 		.filter((model) => model.available)
 		.map((model) => model.id)
 		.join("\n");
+// The proxy strips tools and Kilo's instructions unless a model opts in.
+const selectChatOnlyIds = (state: LocalModelsState) =>
+	state.models
+		.filter((model) => model.available && model.settings?.includeKiloContext !== true)
+		.map((model) => model.id)
+		.join("\n");
+const splitIds = (ids: string) => (ids ? ids.split("\n") : []);
 
 function LocalModelSourceState({ children }: ModelSourceStateProps) {
 	const status = useDomainObjectState(ModelServer, selectStatus);
 	const modelIds = useDomainObjectState(LocalModels, selectModelIds);
+	const chatOnlyIds = useDomainObjectState(LocalModels, selectChatOnlyIds) ?? "";
 	return children(
 		status === null || status === undefined || modelIds === null || modelIds === undefined
 			? PENDING
 			: {
 					status: parseLocalInferenceStatus(status),
-					modelIds: modelIds ? modelIds.split("\n") : [],
+					modelIds: splitIds(modelIds),
 					pending: false,
+					chatOnlyModelIds: splitIds(chatOnlyIds),
 				},
 	);
 }

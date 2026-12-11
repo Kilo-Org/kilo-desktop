@@ -19,9 +19,11 @@ import {
 	CopyIcon,
 	DownloadIcon,
 	EllipsisIcon,
+	TriangleAlertIcon,
 } from "lucide-react";
 import {
 	useEffect,
+	useEffectEvent,
 	useLayoutEffect,
 	useRef,
 	useState,
@@ -69,8 +71,12 @@ import {
 	useOpenCodeExtrasSlice,
 	useOptionalOpenCodeSession,
 } from "../runtime/use-optional-opencode-runtime-extras";
-import { useOptionalChatModelSelection } from "../selection/ChatModelSelectionContext";
-import { isKiloGatewayProvider } from "../selection/model-catalog";
+import { CHAT_TELEMETRY_EVENTS } from "../../contracts";
+import {
+	isChatOnlyModel,
+	useOptionalChatModelSelection,
+} from "../selection/ChatModelSelectionContext";
+import { isKiloGatewayProvider, isKiloModelRef } from "../selection/model-catalog";
 import { useKiloSignIn } from "../selection/use-kilo-sign-in";
 import { useDelegationRevealNonce } from "../subagents/delegation-reveal-store";
 import { useSubagentActivity } from "../subagents/SubagentActivityContext";
@@ -110,6 +116,8 @@ import {
 import { MarkdownText } from "./markdown-text";
 import { Reasoning } from "./reasoning";
 import { TooltipIconButton } from "./tooltip-icon-button";
+import { useTracker } from "../shared/telemetry";
+import { isUnverifiedCompletion } from "./unverified-completion";
 import { useShellCopyText } from "./use-shell-copy-text";
 import {
 	AssistantWorkingIndicator,
@@ -330,6 +338,66 @@ const TurnStoppedNote: FC<{ timing: TurnTiming | null }> = ({ timing }) => (
 	</p>
 );
 
+/**
+ * States, without judging the reply, that a turn claiming finished work
+ * changed nothing and ran nothing. Reports itself once per turn, and only for
+ * a turn that settled on screen (not one loaded from history).
+ */
+const UnverifiedCompletionNote: FC<{
+	messageId: string;
+	agent: string | undefined;
+	chatOnlyModel: boolean;
+	settledOnScreen: boolean;
+}> = ({ messageId, agent, chatOnlyModel, settledOnScreen }) => {
+	const track = useTracker();
+	const trackedId = useRef<string | null>(null);
+	const report = useEffectEvent(() => {
+		track(CHAT_TELEMETRY_EVENTS.unverifiedCompletionShown, {
+			agent: agent ?? null,
+			chatOnlyModel,
+		});
+	});
+	useEffect(() => {
+		if (!settledOnScreen || trackedId.current === messageId) return;
+		trackedId.current = messageId;
+		report();
+	}, [settledOnScreen, messageId]);
+	return (
+		<p
+			className="text-muted-foreground mt-2 flex items-start gap-1.5 text-xs"
+			data-qa-id="kilo-turn-unverified-completion"
+		>
+			<TriangleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0" />
+			<span>
+				No files were changed and no commands were run in this turn.
+				{chatOnlyModel ? " This model has no coding tools." : null}
+			</span>
+		</p>
+	);
+};
+
+interface TurnMetadata {
+	readonly agent: string | undefined;
+	readonly model: { providerID: string; modelID: string } | undefined;
+}
+
+/** The agent and model Kilo recorded for a turn. */
+function turnMetadata(metadata: { custom?: unknown } | undefined): TurnMetadata {
+	const custom = metadata?.custom as
+		| {
+				modelID?: unknown;
+				providerID?: unknown;
+				opencode?: { originalMessage?: { agent?: unknown } };
+		  }
+		| undefined;
+	const agent = custom?.opencode?.originalMessage?.agent;
+	const model = { providerID: custom?.providerID, modelID: custom?.modelID };
+	return {
+		agent: typeof agent === "string" ? agent : undefined,
+		model: isKiloModelRef(model) ? model : undefined,
+	};
+}
+
 /** When a settled turn began and, once recorded, ended; null while it runs. */
 interface TurnTiming {
 	readonly startedAt: number;
@@ -503,10 +571,23 @@ const AssistantMessage: FC = () => {
 	// True from the render in which the turn ends until the fold latches it on
 	// mount, so a later remount does not replay the collapse.
 	const [animateWorkCollapse, setAnimateWorkCollapse] = useState(false);
+	// Unlike the fold's flag, stays set until the turn runs again.
+	const [settledOnScreen, setSettledOnScreen] = useState(false);
 	if (wasRunning !== isRunning) {
 		setWasRunning(isRunning);
 		setAnimateWorkCollapse(wasRunning && !isRunning);
+		setSettledOnScreen(wasRunning && !isRunning);
 	}
+	const unverifiedCompletion =
+		!isRunning && !interrupted && isUnverifiedCompletion(messageParts, status);
+	const turnAgent = useAuiState((s) => turnMetadata(s.message.metadata).agent);
+	const turnProviderId = useAuiState((s) => turnMetadata(s.message.metadata).model?.providerID);
+	const turnModelId = useAuiState((s) => turnMetadata(s.message.metadata).model?.modelID);
+	const modelSource = useOptionalChatModelSelection()?.modelSource;
+	const chatOnlyModel =
+		turnProviderId !== undefined &&
+		turnModelId !== undefined &&
+		isChatOnlyModel(modelSource, { providerID: turnProviderId, modelID: turnModelId });
 	const delegationToolCallIds = messageParts.flatMap((part) =>
 		part.type === "tool-call" && isDelegationTool(part.toolName) ? [part.toolCallId] : [],
 	);
@@ -607,6 +688,14 @@ const AssistantMessage: FC = () => {
 					<TurnSavedImages />
 					{interrupted && !isRunning && !hasTurnWorkFold ? (
 						<TurnStoppedNote timing={timing} />
+					) : null}
+					{unverifiedCompletion ? (
+						<UnverifiedCompletionNote
+							messageId={messageId}
+							agent={turnAgent}
+							chatOnlyModel={chatOnlyModel}
+							settledOnScreen={settledOnScreen}
+						/>
 					) : null}
 					{isRunning ? (
 						<AssistantWorkingIndicator

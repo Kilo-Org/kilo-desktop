@@ -14,7 +14,22 @@ export interface ActiveModelSource {
 	readonly hasModels: boolean;
 	/** True until the source's models are known. */
 	readonly pending: boolean;
+	/** Models served without tools or Kilo instructions (see `ModelSourceState`). */
+	readonly chatOnlyModelIds: readonly string[];
 	readonly start?: (() => Promise<void>) | undefined;
+}
+
+/** True when `model` is one its model source serves without tools or Kilo instructions. */
+export function isChatOnlyModel(
+	source: ActiveModelSource | undefined,
+	model: KiloModelRef | undefined,
+): boolean {
+	return (
+		source !== undefined &&
+		model !== undefined &&
+		model.providerID === source.providerId &&
+		source.chatOnlyModelIds.includes(model.modelID)
+	);
 }
 
 type ChatModelSelectionStatus = {

@@ -7,8 +7,13 @@ import {
 import { LOOPBACK_HOST } from "../../shared/settings/server-settings";
 
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
+/**
+ * Replaces Kilo's instructions when a model's "Coding tools and instructions"
+ * is off: the request also loses its tools, so the model is told it has none
+ * rather than left to claim work it cannot do.
+ */
 const LOCAL_SYSTEM_PROMPT =
-	"You are a helpful assistant running locally. Answer the user's request directly and concisely.";
+	"You are a helpful assistant running locally. You have no tools: you cannot read or edit files, run commands or tests. Never claim you did. If the request needs those actions, say you cannot do them and that the user can turn on 'Coding tools and instructions' in this model's settings.";
 const STRIPPED_REQUEST_HEADERS = new Set([
 	"connection",
 	"content-length",

@@ -20,6 +20,11 @@ export interface ModelSourceState {
 	readonly modelIds: readonly string[];
 	/** True until `modelIds` is known. */
 	readonly pending: boolean;
+	/**
+	 * Models that get no tools or Kilo instructions: they cannot edit files or
+	 * run commands. The composer tells the person when one is selected.
+	 */
+	readonly chatOnlyModelIds?: readonly string[];
 }
 
 /**

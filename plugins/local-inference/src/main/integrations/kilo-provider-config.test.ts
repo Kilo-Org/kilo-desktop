@@ -21,9 +21,17 @@ const models: LocalModel[] = [
 ];
 
 describe("local provider configuration", () => {
-	it("renders only available models into llama.cpp router presets", () => {
+	it("renders only available models into llama.cpp router presets, pinning the context", () => {
 		expect(renderModelPreset(models)).toBe(`[qwen-3-a1b2c3d4]
 model = /models/Qwen 3.gguf
+ctx-size = 32768
+`);
+	});
+
+	it("caps the default context at the model's maximum", () => {
+		expect(renderModelPreset([{ ...models[0]!, maxContextLength: 8192 }])).toBe(`[qwen-3-a1b2c3d4]
+model = /models/Qwen 3.gguf
+ctx-size = 8192
 `);
 	});
 
@@ -88,6 +96,7 @@ spec-type = draft-mtp
 			),
 		).toBe(`[qwen-3-a1b2c3d4]
 model = /models/Qwen 3.gguf
+ctx-size = 32768
 batch-size = 2048
 n-gpu-layers = 99
 `);
@@ -143,8 +152,20 @@ ctx-size = 16384
 				"qwen-3-a1b2c3d4": {
 					name: "Qwen 3",
 					modalities: { input: ["text"], output: ["text"] },
+					limit: { context: 32_768, output: 6553 },
 				},
 			},
+		});
+	});
+
+	it("tells Kilo the same context llama.cpp runs with, and the response reserve", () => {
+		const entry = createProviderEntry(
+			[{ ...models[0]!, settings: { maxResponseTokens: 1024 } }],
+			"http://127.0.0.1:43123/v1",
+			() => ({ title: "Tuned", contextLength: 65_536, llamaFlags: {} }),
+		);
+		expect(entry["models"]).toEqual({
+			"qwen-3-a1b2c3d4": expect.objectContaining({ limit: { context: 65_536, output: 1024 } }),
 		});
 	});
 });

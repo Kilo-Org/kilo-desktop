@@ -52,6 +52,19 @@ export class ModelCatalogService {
 		return catalog;
 	}
 
+	/**
+	 * A catalog model's context window from the last snapshot read, without
+	 * fetching: undefined when that catalog wasn't read yet, or doesn't list one.
+	 */
+	cachedContextWindow(sourceKey: string | undefined, modelId: string): number | undefined {
+		const entry = this.#resolveSource(sourceKey);
+		if (!entry) return undefined;
+		const size = this.#cachedCatalogs
+			.get(entry.key)
+			?.models.find((model) => model.id === modelId)?.contextWindowSize;
+		return size && size > 0 ? size : undefined;
+	}
+
 	async resolveArtifact(identity: ModelDownloadIdentity): Promise<CatalogDownloadArtifact> {
 		const { key } = this.#requireSource(identity.source);
 		const find = (catalog: ModelCatalog | undefined) => {
@@ -81,6 +94,9 @@ export class ModelCatalogService {
 			modelName: resolved.model.name,
 			publisher: resolved.model.publisher,
 			quantization: resolved.quantization.method,
+			...(resolved.model.contextWindowSize > 0
+				? { contextWindowSize: resolved.model.contextWindowSize }
+				: {}),
 			...(resolved.quantization.fileName ? { fileName: resolved.quantization.fileName } : {}),
 			sizeBytes: resolved.quantization.sizeBytes,
 			sha256: resolved.quantization.sha256,

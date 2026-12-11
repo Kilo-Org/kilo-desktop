@@ -1,6 +1,11 @@
 import type { PartState } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/react";
 
+import {
+	COMPACTION_DATA_PART,
+	CompactionCard,
+	readCompactionData,
+} from "../compaction/compaction-card";
 import { HtmlRenderPart } from "../html-render/HtmlRenderToolUI";
 import { isFoldHoistedPart, showsHoistedPage } from "../tools/activity-grouping";
 import { useIsInTurnWorkFold } from "../tools/turn-work-fold-context";
@@ -105,6 +110,11 @@ export function FoldHoistedParts({ parts }: { parts: readonly PartState[] }) {
 					filename={part.filename}
 				/>
 			);
+		}
+		if (part.type === "data") {
+			return part.name === COMPACTION_DATA_PART ? (
+				<CompactionCard key={readCompactionData(part.data).id} data={part.data} />
+			) : null;
 		}
 		if (part.type !== "tool-call") return null;
 		if (isFoldHoistedPart(part)) {

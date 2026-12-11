@@ -347,6 +347,8 @@ export function createLocalInferenceMainEntry(
 				router,
 				proxy,
 				getKilo: () => provider.kilo,
+				launchRecipe: (model) => launchRecipes.recipeFor(model),
+				describeModel: (model) => withMaxContextLength(model),
 				emit: () => sync(),
 				logger: sdk.logger,
 				startHalted: true,
@@ -381,7 +383,20 @@ export function createLocalInferenceMainEntry(
 				logger: sdk.logger,
 			});
 
-			const withLaunchRecipe = (model: LocalModel): LocalModel => {
+			/**
+			 * The catalog's maximum context: recorded at download, else the
+			 * catalog's last snapshot (models downloaded before it was recorded).
+			 */
+			const withMaxContextLength = (model: LocalModel): LocalModel => {
+				const maxContextLength =
+					model.catalog?.contextWindowSize ??
+					(model.catalog
+						? catalog.cachedContextWindow(model.catalog.source, model.catalog.modelId)
+						: undefined);
+				return maxContextLength === undefined ? model : { ...model, maxContextLength };
+			};
+			const withLaunchRecipe = (registered: LocalModel): LocalModel => {
+				const model = withMaxContextLength(registered);
 				const recipe = launchRecipes.recipeFor(model);
 				if (!recipe) return model;
 				const llamaFlags = Object.fromEntries(
@@ -458,7 +473,13 @@ export function createLocalInferenceMainEntry(
 					updateSettings: (input) => guarded(() => service.updateServerSettings(input)),
 					usage: () => usage.read(),
 					hardwareProfile: () => hardware.read(),
-					listCatalog: (input) => guarded(() => catalog.list(input?.source)),
+					listCatalog: (input) =>
+						guarded(async () => {
+							const listed = await catalog.list(input?.source);
+							// A fresh snapshot can name the maximum context of older downloads.
+							sync();
+							return listed;
+						}),
 					resolveCatalogAccess: async (input) => {
 						await guarded(() => catalogFor(input)?.source.resolveAccess?.());
 					},

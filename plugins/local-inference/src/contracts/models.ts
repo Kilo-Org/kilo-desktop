@@ -37,6 +37,8 @@ export const localModelSchema = z.object({
 			publisher: z.string().min(1).max(200).optional(),
 			/** The `model-catalog` contribution key; models added before catalogs were keyed have none. */
 			source: z.string().min(1).optional(),
+			/** The model's trained context window, as the catalog listed it when downloaded. */
+			contextWindowSize: z.number().int().positive().optional(),
 			/** Downloaded files besides `path` a launch recipe may point llama.cpp at (drafts, projectors). */
 			files: z
 				.array(
@@ -50,6 +52,8 @@ export const localModelSchema = z.object({
 		.optional(),
 	/** Active launch recipe applied when this model runs (derived from `launch-recipe` contributions; never persisted). */
 	launchRecipe: modelLaunchRecipeSchema.optional(),
+	/** The model's maximum context length from its catalog, when known (derived; never persisted). */
+	maxContextLength: z.number().int().positive().optional(),
 	managedFile: z.boolean().optional(),
 	sizeBytes: z.number().int().positive().optional(),
 });

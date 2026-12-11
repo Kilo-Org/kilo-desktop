@@ -1,6 +1,7 @@
 import { getMcpAppFromToolPart, type GroupByContext, type PartState } from "@assistant-ui/react";
 
 import { isHtmlRenderToolName, readHtmlRenderArgs } from "../../contracts";
+import { COMPACTION_DATA_PART } from "../compaction/compaction-card";
 import { isHostableMcpAppTool } from "../mcp-apps/mcp-app-registry";
 import { shouldExcludeToolCallFromActivityGroup } from "../plan/plan-projection";
 import { isHiddenOpenCodeDataPart } from "./opencode-data-part";
@@ -26,13 +27,15 @@ type ActivityNeighbors = {
 
 /**
  * Parts that are part of the answer: an `html_render` page, an image the
- * assistant attached. Like t3code, they never fold: while the turn runs they
- * show in place, outside any activity group; once it settles they join the
- * turn fold invisibly, so the work on both sides folds as one, and the message
- * shows them right below the fold (`FoldHoistedParts`).
+ * assistant attached, a compaction card. Like t3code, they never fold: while
+ * the turn runs they show in place, outside any activity group; once it
+ * settles they join the turn fold invisibly, so the work on both sides folds
+ * as one, and the message shows them right below the fold (`FoldHoistedParts`).
  */
 export const isFoldHoistedPart = (part: PartState): boolean =>
-	part.type === "image" || (part.type === "tool-call" && isHtmlRenderToolName(part.toolName));
+	part.type === "image" ||
+	(part.type === "tool-call" && isHtmlRenderToolName(part.toolName)) ||
+	(part.type === "data" && part.name === COMPACTION_DATA_PART);
 
 /**
  * Whether a fold-hoisted call has a page to show. One that failed has none;

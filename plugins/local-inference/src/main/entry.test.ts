@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { KernelDaemons } from "@kilo-desktop/kernel";
+import { KernelDaemons, type PluginRegistration } from "@kilo-desktop/kernel";
 
 import {
 	LOCAL_AI_PROVIDER_ID,
@@ -282,6 +282,80 @@ describe("kilo.local-inference in main", () => {
 		]);
 		await expect(host.server.methods.settings(undefined)).resolves.toMatchObject({ port: 8123 });
 		expect(host.storage.saved.get("models")).toMatchObject({ importedFromOrigin: true });
+	});
+
+	describe("context limits", () => {
+		/** Boots with one registered model (seeded through origin's registry). */
+		async function bootWithModel(
+			model: Record<string, unknown>,
+			plugins: readonly PluginRegistration[] = [],
+		) {
+			const root = await temporaryDirectory();
+			const originDir = path.join(root, "local-inference");
+			await mkdir(path.join(originDir, "models"), { recursive: true });
+			const file = await gguf(path.join(originDir, "models"), "m.gguf");
+			await writeFile(
+				path.join(originDir, "models.json"),
+				JSON.stringify({
+					models: [{ id: "m-1", name: "M", path: file, available: true, addedAt: 1, ...model }],
+					anacondaDesktopModelsImported: true,
+				}),
+			);
+			return boot({
+				storageDir: path.join(root, "kilo.local-inference"),
+				originStorageDir: (dir) => path.join(dir, "..", "local-inference"),
+				plugins,
+			});
+		}
+
+		const publishedLimit = (host: Awaited<ReturnType<typeof boot>>) =>
+			(
+				host.provider()?.implementation?.read()?.entry as
+					| { models: Record<string, { limit?: unknown }> }
+					| undefined
+			)?.models["m-1"]?.limit;
+
+		it("tells Kilo the pinned context and output reserve of every model", async () => {
+			const host = await bootWithModel({});
+
+			await vi.waitFor(
+				() => expect(publishedLimit(host)).toEqual({ context: 32_768, output: 6553 }),
+				WAIT,
+			);
+		});
+
+		it("derives the maximum context recorded at download and caps the default by it", async () => {
+			const host = await bootWithModel({
+				catalog: { modelId: "small", quantizationId: "q4", contextWindowSize: 8192 },
+			});
+
+			expect(host.models.getState().models[0]?.maxContextLength).toBe(8192);
+			await vi.waitFor(
+				() => expect(publishedLimit(host)).toEqual({ context: 8192, output: 1638 }),
+				WAIT,
+			);
+			await vi.waitFor(
+				() =>
+					expect(host.router.ensureRunning).toHaveBeenCalledWith(
+						[expect.objectContaining({ maxContextLength: 8192 })],
+						expect.anything(),
+					),
+				WAIT,
+			);
+		});
+
+		it("derives an older download's maximum context from the catalog once it is read", async () => {
+			const catalog = catalogStandIn();
+			const host = await bootWithModel(
+				{ catalog: { modelId: "llama", quantizationId: "llama-q4" } },
+				[catalog.registration],
+			);
+			expect(host.models.getState().models[0]?.maxContextLength).toBeUndefined();
+
+			await host.server.methods.listCatalog(undefined);
+
+			expect(host.models.getState().models[0]?.maxContextLength).toBe(131_072);
+		});
 	});
 
 	describe("the model catalog", () => {

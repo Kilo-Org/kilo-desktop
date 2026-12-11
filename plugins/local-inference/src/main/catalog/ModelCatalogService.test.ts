@@ -45,6 +45,22 @@ describe("ModelCatalogService", () => {
 		expect(catalogSource.list).toHaveBeenCalledTimes(2);
 	});
 
+	it("carries the model's context window into the artifact and its cached snapshot", async () => {
+		const unknown = catalogModel({ id: "unknown", contextWindowSize: 0 });
+		const service = new ModelCatalogService(
+			() => ({ key: "test/catalog", source: source([catalogModel(), unknown]) }),
+			hardware,
+		);
+		expect(service.cachedContextWindow(undefined, "llama")).toBeUndefined();
+
+		await expect(
+			service.resolveArtifact({ modelId: "llama", quantizationId: "llama-q4" }),
+		).resolves.toMatchObject({ contextWindowSize: 131_072 });
+		expect(service.cachedContextWindow(undefined, "llama")).toBe(131_072);
+		expect(service.cachedContextWindow("test/catalog", "unknown")).toBeUndefined();
+		expect(service.cachedContextWindow(undefined, "missing")).toBeUndefined();
+	});
+
 	it("refuses a quantization the catalog no longer offers, or that does not fit", async () => {
 		const huge = catalogModel({
 			id: "huge",

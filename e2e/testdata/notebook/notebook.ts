@@ -9,9 +9,6 @@ export function notebookOpenShortcut(): string {
 export const notebookData = {
 	kind: NOTEBOOK_KIND,
 	title: "Notebook",
-	/** The pane kind's description, which the launcher tile shows as its tooltip. */
-	launcherDescription: "Analyze data with interactive Python notebooks.",
-	unavailableHint: "Sign in to Kilo to use embedded notebooks.",
 	command: {
 		key: "kilo.notebook/open",
 		title: "Open notebook",

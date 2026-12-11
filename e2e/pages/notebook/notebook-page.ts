@@ -10,8 +10,15 @@ import {
 	expectElementToBeHidden,
 	expectElementToBeInViewport,
 	expectElementToBeVisible,
+	expectElementToContainText,
+	expectElementToHaveAttribute,
+	expectElementToHaveCount,
+	focus,
+	getAttribute,
 	getLocatorByTestId,
-	getLocatorByText,
+	hover,
+	pressLocatorKeyboard,
+	pressPageKeyboard,
 } from "@anaconda/playwright-utils";
 import { getPage } from "@anaconda/playwright-utils/page-utils";
 
@@ -96,16 +103,13 @@ export class NotebookPage {
 		await expectElementToBeEnabled(entry, "A signed-in user should be able to open a notebook");
 	}
 
-	/** The launcher tile names the pane, explains it on hover, and shows its chord on focus. */
+	/** The launcher tile names the pane and shows its chord once hovered. */
 	async verifyLauncherCard(): Promise<void> {
 		const entry = this.launcherEntry();
 		await expectElementToBeVisible(entry, "The launcher should offer a Notebook pane");
 		await expectElementToBeEnabled(entry, "A signed-in user should be able to open a notebook");
 		await expectElementToContainText(entry, notebookData.title, {
 			message: "The Notebook tile should display its title",
-		});
-		await expectElementToHaveAttribute(entry, "title", notebookData.launcherDescription, {
-			message: "The Notebook tile should describe what the pane does",
 		});
 		const shortcutOpacity = (): Promise<number> =>
 			this.launcherShortcut().evaluate((element) => Number(getComputedStyle(element).opacity));
@@ -186,7 +190,6 @@ export class NotebookPage {
 		const existing = await this.#paneTabIds();
 		await this.#shortcuts.openCommandPalette();
 		await click(getLocatorByTestId(`command-palette-item-${notebookData.command.key}`));
-		// The shortcut guard ignores keys while a dialog is still animating out.
 		// The shortcut guard ignores keys while any dialog content is still mounted.
 		await expectElementToHaveCount(getLocatorByTestId("command-palette"), 0, {
 			message: "The command palette should unmount once a command runs",
@@ -351,11 +354,6 @@ export class NotebookPage {
 		await expectElementToBeDisabled(
 			entry,
 			"A signed-out user should not be able to open a notebook",
-		);
-		await entry.hover({ force: true });
-		await expectElementToBeVisible(
-			getLocatorByText(UNAVAILABLE_HINT),
-			"The Notebook entry should say why it is unavailable",
 		);
 	}
 

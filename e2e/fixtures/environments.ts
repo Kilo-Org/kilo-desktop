@@ -25,9 +25,6 @@ async function createCondaSandbox(): Promise<CondaSandbox> {
 		path.join(root, "sort-c"),
 	] as const;
 	await seedEnvironment(envsDir, environmentsData.seededEnvName);
-	await seedEnvironment(envsDir, environmentsData.packageActions.packageEnvName);
-	await seedEnvironment(envsDir, environmentsData.packageActions.removeEnvName);
-	await seedEnvironment(envsDir, environmentsData.packageActions.deleteEnvName);
 	// One environment per directory: sorting by name (alpha, MIKE, zulu) and by
 	// location (sort-a, sort-b, sort-c) then produce different orders. MIKE is
 	// all caps to pin the sort's case handling.

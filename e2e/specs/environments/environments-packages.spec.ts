@@ -1,5 +1,5 @@
 import { test } from "../../fixtures/environments.js";
-import { environmentsData } from "../../testdata/environments.js";
+import { environmentsData, uniqueEnvironmentName } from "../../testdata/environments.js";
 import { CONDA_ENVIRONMENTS_SECTION } from "../../testdata/settings.js";
 
 const { packageName, packageEnvName, removeEnvName, deleteEnvName } =
@@ -23,17 +23,23 @@ test.describe("Conda Environments actions", () => {
 	});
 
 	test("verify an environment can be deleted from the page", async ({ environmentsPage }) => {
-		await environmentsPage.deleteEnvironment(deleteEnvName);
-		await environmentsPage.verifyEnvironmentDeleted(deleteEnvName);
+		const name = uniqueEnvironmentName(deleteEnvName);
+		await environmentsPage.createEmptyEnvironment(name);
+		await environmentsPage.deleteEnvironment(name);
+		await environmentsPage.verifyEnvironmentDeleted(name);
 	});
 
 	test("verify a package can be added to an environment", async ({ environmentsPage }) => {
-		await environmentsPage.addPackage(packageEnvName, packageName);
+		const name = uniqueEnvironmentName(packageEnvName);
+		await environmentsPage.createEmptyEnvironment(name);
+		await environmentsPage.addPackage(name, packageName);
 		await environmentsPage.verifyPackageInstalled(packageName);
 	});
 
 	test("verify a package can be removed from an environment", async ({ environmentsPage }) => {
-		await environmentsPage.addPackage(removeEnvName, packageName);
+		const name = uniqueEnvironmentName(removeEnvName);
+		await environmentsPage.createEmptyEnvironment(name);
+		await environmentsPage.addPackage(name, packageName);
 		await environmentsPage.verifyPackageInstalled(packageName);
 		await environmentsPage.removePackage(packageName);
 		await environmentsPage.verifyPackageRemoved(packageName);

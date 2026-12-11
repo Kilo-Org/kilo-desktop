@@ -225,7 +225,11 @@ export class EnvironmentsPage {
 	/** The deleted environment is gone from the list. */
 	async verifyEnvironmentDeleted(name: string): Promise<void> {
 		const prefix = path.join(this.sandbox.envsDir, name);
-		await expectElementToBeHidden(this.rowAt(prefix), `Deleting "${name}" should remove its row`);
+		await expectElementToBeHidden(this.rowAt(prefix), {
+			message: `Deleting "${name}" should remove its row`,
+			// The list invalidates only after the bridge's delete transaction finishes.
+			timeout: environmentsData.deleteTimeoutMs,
+		});
 	}
 
 	/** Opens an environment and waits for its package list to settle. */
@@ -250,10 +254,19 @@ export class EnvironmentsPage {
 	async selectLocalPackageChannel(): Promise<void> {
 		await click(this.addPackageChannelsButton());
 		await expectElementToBeVisible(this.channelChooser(), "The channel chooser should open");
-		await this.deselectChannelIfChecked(environmentsData.packageActions.defaultsChannel);
-		await this.deselectChannelIfChecked(environmentsData.packageActions.condaForgeChannel);
-		// conda reports the configured channel as its noarch and platform subdirs.
+		// Wait for the configured channel before toggling: a late channel list
+		// re-seeds every channel when the selection has been emptied.
 		const localNoarch = this.localNoarchChannel();
+		await expectElementToBeVisible(
+			localNoarch,
+			"The configured vendored channel should be offered",
+		);
+		const defaults = this.channelOption(environmentsData.packageActions.defaultsChannel);
+		const condaForge = this.channelOption(environmentsData.packageActions.condaForgeChannel);
+		await expectElementToBeVisible(defaults, "The defaults channel should be offered");
+		await expectElementToBeVisible(condaForge, "The conda-forge channel should be offered");
+		await this.deselectChannel(environmentsData.packageActions.defaultsChannel);
+		await this.deselectChannel(environmentsData.packageActions.condaForgeChannel);
 		await expectElementToHaveAttribute(localNoarch, "aria-checked", "true", {
 			message: "The vendored package channel should stay selected",
 		});
@@ -261,12 +274,16 @@ export class EnvironmentsPage {
 		await expectElementToBeHidden(this.channelChooser(), "The channel chooser should close");
 	}
 
-	private async deselectChannelIfChecked(channel: string): Promise<void> {
+	private async deselectChannel(channel: string): Promise<void> {
 		const option = this.channelOption(channel);
-		// Probe only: skip channels the chooser does not offer.
-		if (!(await isElementVisible(option, { timeout: 0 }))) return;
-		if ((await option.getAttribute("aria-checked")) !== "true") return;
+		await expectElementToBeVisible(option, `The ${channel} channel should be offered`);
+		await expectElementToHaveAttribute(option, "aria-checked", "true", {
+			message: `The ${channel} channel should start selected`,
+		});
 		await click(option);
+		await expectElementToHaveAttribute(option, "aria-checked", "false", {
+			message: `The ${channel} channel should be deselected`,
+		});
 	}
 
 	/** Installs the local channel's package through the Add Package dialog. */
@@ -499,6 +516,13 @@ export class EnvironmentsPage {
 			// The real bridge solves and applies the create before the success text renders.
 			timeout: environmentsData.createTimeoutMs,
 		});
+	}
+
+	/** Creates an empty environment through the popup and closes it. */
+	async createEmptyEnvironment(name: string): Promise<void> {
+		await this.openCreateDialog();
+		await this.createEnvironment(name);
+		await this.cancelCreateDialog();
 	}
 
 	async cancelCreateDialog(): Promise<void> {

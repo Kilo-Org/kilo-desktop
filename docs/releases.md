@@ -5,8 +5,8 @@ Reference material for packaging, publishing, and signing Kilo Desktop. See
 [architecture.md](architecture.md) for the repository architecture.
 
 Implementation lives in `apps/desktop/config/`: `release.ts` (channels, artifact keys,
-feed URLs), `signing.ts` (credential resolution), `windows-sign.ts` (post-make Windows
-signing), and `preflight-publish.ts` (publish validation).
+feed URLs), `signing.ts` (credential resolution), `windows-sign.ts` (AzureSignTool
+signing of every Windows binary), and `preflight-publish.ts` (publish validation).
 
 ## Release tracks
 
@@ -339,6 +339,19 @@ GitHub Environments:
 | `AZURE_SUBSCRIPTION_ID` | Azure subscription                 |
 | `AZURE_KEY_VAULT_URI`   | Key Vault URI for `AzureSignTool`  |
 | `AZURE_CERT_NAME`       | Certificate name in Key Vault      |
+
+AzureSignTool signs in three places, all through `signWindowsFile`:
+
+1. The staged Kilo CLI (`plugins/core/scripts/fetch-cli.ts`).
+2. Every PE file in the packaged app, through the packager `windowsSign` hook.
+3. The files Squirrel creates after packaging: `Squirrel.exe` (installed as `Update.exe`),
+   the `<exe>_ExecutionStub.exe` launcher that the shortcuts start, and `Setup.exe`.
+   electron-winstaller sends these through a fake `signtool.exe` that serializes its options,
+   so it gets `hookModulePath` pointing at `windows-sign.ts` (loaded by plain `node`)
+   rather than a hook function.
+
+Smart App Control blocks a launch when any of these is unsigned. The release smoke test
+checks the signatures of the app executable, the stub, and `Squirrel.exe` in the full nupkg.
 
 Forge also accepts local/optional fallbacks:
 

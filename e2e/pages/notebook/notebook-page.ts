@@ -10,15 +10,8 @@ import {
 	expectElementToBeHidden,
 	expectElementToBeInViewport,
 	expectElementToBeVisible,
-	expectElementToContainText,
-	expectElementToHaveAttribute,
-	expectElementToHaveCount,
-	focus,
-	hover,
-	getAttribute,
 	getLocatorByTestId,
-	pressLocatorKeyboard,
-	pressPageKeyboard,
+	getLocatorByText,
 } from "@anaconda/playwright-utils";
 import { getPage } from "@anaconda/playwright-utils/page-utils";
 
@@ -359,9 +352,11 @@ export class NotebookPage {
 			entry,
 			"A signed-out user should not be able to open a notebook",
 		);
-		await expectElementToHaveAttribute(entry, "title", notebookData.unavailableHint, {
-			message: "The Notebook entry should say why it is unavailable",
-		});
+		await entry.hover({ force: true });
+		await expectElementToBeVisible(
+			getLocatorByText(UNAVAILABLE_HINT),
+			"The Notebook entry should say why it is unavailable",
+		);
 	}
 
 	/** The frame is the notebook app, titled and allowed the capabilities it uses, not sandboxed. */

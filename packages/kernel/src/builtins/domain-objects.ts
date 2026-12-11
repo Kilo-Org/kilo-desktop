@@ -52,11 +52,59 @@ const issueSchema = z.object({
 	pluginId: z.string().optional(),
 });
 
+export const USER_PLUGIN_STATUSES = [
+	/** Valid: it loads once approved (and user plugins are on). */
+	"ready",
+	/** Rejected before running: unreadable, an invalid manifest, an unsupported engine… */
+	"invalid",
+	/** Approved, but loading its code failed this launch. */
+	"failed",
+] as const;
+export type UserPluginStatus = (typeof USER_PLUGIN_STATUSES)[number];
+
+export const userPluginRecordSchema = z.object({
+	/** Its folder's name in the user plugins directory. */
+	folder: z.string(),
+	id: z.string().optional(),
+	displayName: z.string().optional(),
+	version: z.string().optional(),
+	description: z.string().optional(),
+	/** Digest of its files; approval is pinned to it, so any change asks again. */
+	hash: z.string().optional(),
+	status: z.enum(USER_PLUGIN_STATUSES),
+	/** Why it is `invalid` or `failed`. */
+	message: z.string().optional(),
+	/** Advice that doesn't stop it loading, e.g. that its node_modules folder is ignored. */
+	hint: z.string().optional(),
+	/** The user approved exactly these files. */
+	approved: z.boolean(),
+	/** Running this launch. */
+	loaded: z.boolean(),
+});
+export type UserPluginRecord = z.output<typeof userPluginRecordSchema>;
+
+export const userPluginsStateSchema = z.object({
+	/** Whether user plugins load, from the next launch. Off until the user turns it on. */
+	enabled: z.boolean(),
+	/** Where user plugins live: one folder per plugin. */
+	directory: z.string(),
+	/** By folder, sorted. Empty until the directory is scanned (at launch when on, or on refresh). */
+	plugins: z.array(userPluginRecordSchema),
+	/** What loads at the next launch differs from what runs now. */
+	restartNeeded: z.boolean(),
+});
+export type UserPluginsState = z.output<typeof userPluginsStateSchema>;
+
 /**
  * Plugin states and issues in the main process, and which plugins the user
  * turned off. Turning a plugin on or off applies from the next launch (a
  * plugin off for this launch has state `disabled`) and needs the `plugins`
  * permission.
+ *
+ * `userPlugins` is the user's plugins, where the host can load them
+ * (`null` elsewhere): trusted code from the user plugins directory, off by
+ * default, each approved by the user for its exact files. Like turning
+ * plugins on or off, every change applies from the next launch.
  */
 export const KernelPlugins = defineDomainObject({
 	id: "kernel/plugins",
@@ -70,16 +118,47 @@ export const KernelPlugins = defineDomainObject({
 				displayName: z.string(),
 				version: z.string(),
 				state: z.enum(PLUGIN_STATES),
+				source: z.enum(["bundled", "user"]),
 			}),
 		),
 		issues: z.array(issueSchema),
 		/** Plugins turned off from the next launch. */
 		disabled: z.array(z.string()),
+		userPlugins: userPluginsStateSchema.nullable(),
 	}),
 	methods: {
+		/** Turns a bundled plugin on or off from the next launch; user plugins use approval instead (BUSINESS). */
 		setEnabled: method(z.object({ pluginId: z.string(), enabled: z.boolean() }), nothing),
-		/** Replaces the whole list, e.g. `[]` turns every plugin on. */
+		/** Replaces the whole list, e.g. `[]` turns every plugin on. Rejects user plugins, like `setEnabled`. */
 		setDisabled: method(z.object({ pluginIds: z.array(z.string()) }), nothing),
+		/** Turns user plugins on or off from the next launch. */
+		setUserPluginsEnabled: method(z.object({ enabled: z.boolean() }), nothing),
+		/**
+		 * Approves a user plugin's files (`hash`, as last scanned) to load from
+		 * the next launch. The host asks the user to confirm in its own UI;
+		 * resolves false when they decline.
+		 */
+		approveUserPlugin: method(
+			z.object({ pluginId: z.string(), hash: z.string() }),
+			z.object({ approved: z.boolean() }),
+		),
+		/** Withdraws a user plugin's approval; it stops loading from the next launch. */
+		revokeUserPlugin: method(z.object({ pluginId: z.string() }), nothing),
+		/** Rescans the user plugins directory (it is read at launch only while user plugins are on). */
+		refreshUserPlugins: method(nothing, nothing),
+		/**
+		 * Imports a user plugin from a zip the user picks in the host's own UI,
+		 * replacing an installed one with the same id once they confirm. The
+		 * imported plugin is disabled until the user enables it.
+		 */
+		importUserPlugin: method(
+			nothing,
+			z.object({
+				imported: z.boolean(),
+				pluginId: z.string().optional(),
+				displayName: z.string().optional(),
+			}),
+		),
 	},
 	events: {
 		"state-changed": z.object({ pluginId: z.string(), state: z.enum(PLUGIN_STATES) }),

@@ -39,6 +39,7 @@ import {
 } from "@kilo-desktop/ui/components/item";
 import { ProviderIcon } from "@kilo-desktop/ui/components/provider-icon";
 import { Separator } from "@kilo-desktop/ui/components/separator";
+import { SUMMARY_CARD_FILL } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { filterAiProviders } from "./ai-provider-rows";
@@ -239,7 +240,7 @@ export function AddProviderDialog({
 								</InputGroup>
 								<Button
 									type="button"
-									variant="outline"
+									variant="secondary"
 									disabled={pending}
 									onClick={openCustom}
 									data-qa-id="kilo-providers-add-custom"
@@ -266,7 +267,7 @@ export function AddProviderDialog({
 										<p className="text-muted-foreground text-sm">
 											No providers match &ldquo;{trimmedSearch}&rdquo;.
 										</p>
-										<Button type="button" variant="outline" size="sm" onClick={openCustom}>
+										<Button type="button" variant="secondary" size="sm" onClick={openCustom}>
 											<PlusIcon data-icon="inline-start" />
 											Configure custom provider
 										</Button>
@@ -276,7 +277,7 @@ export function AddProviderDialog({
 						</div>
 
 						<DialogFooter>
-							<Button type="button" variant="outline" onClick={() => changeOpen(false)}>
+							<Button type="button" variant="secondary" onClick={() => changeOpen(false)}>
 								Cancel
 							</Button>
 						</DialogFooter>
@@ -299,9 +300,11 @@ function RecommendedProviderItem({
 	return (
 		<Item
 			render={<button type="button" disabled={disabled} />}
-			variant="outline"
 			size="xs"
-			className="bg-card/60 hover:bg-muted/70 min-w-0 flex-nowrap text-left"
+			className={cn(
+				SUMMARY_CARD_FILL,
+				"hover:bg-foreground/[0.08] dark:hover:bg-foreground/[0.09] min-w-0 flex-nowrap rounded-lg text-left transition-colors",
+			)}
 			onClick={onSelect}
 			data-qa-id={`kilo-providers-add-${provider.id}`}
 		>

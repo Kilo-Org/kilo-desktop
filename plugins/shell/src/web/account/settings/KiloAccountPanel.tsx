@@ -1,24 +1,26 @@
-import { LogInIcon, LogOutIcon } from "lucide-react";
+import { ArrowUpRightIcon, LogInIcon, LogOutIcon } from "lucide-react";
 
-import { Button } from "@kilo-desktop/ui/components/button";
-import { SkeletonText } from "@kilo-desktop/ui/components/skeleton";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
-
-import { ProviderIcon } from "@kilo-desktop/ui/components/provider-icon";
+import { Button, buttonVariants } from "@kilo-desktop/ui/components/button";
 import { ButtonSkeleton } from "@kilo-desktop/ui/components/button-skeleton";
-import { KiloGatewayAccountLoadingState, KiloGatewayAccountPanel } from "./KiloGatewayAccountPanel";
-import { useKiloAccount } from "../use-kilo-account";
-import { useSettingsTarget } from "@kilo-desktop/ui/components/settings-page-header";
+import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
+import { ProviderIcon } from "@kilo-desktop/ui/components/provider-icon";
+import {
+	SettingsSection,
+	useSettingsTarget,
+} from "@kilo-desktop/ui/components/settings-page-header";
+import { SkeletonText } from "@kilo-desktop/ui/components/skeleton";
+import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { cn } from "@kilo-desktop/ui/lib/utils";
 
-/** What a Kilo account gives you; matches the onboarding sign-in step. */
-const KILO_ACCOUNT_SUMMARY = "One account for frontier models, credits, and your team's settings.";
+import { KILO_PROFILE_URL } from "../kilo-account";
+import { useKiloAccount } from "../use-kilo-account";
+import { KiloGatewayAccountLoadingState, KiloGatewayAccountPanel } from "./KiloGatewayAccountPanel";
 
 /**
  * The Kilo panel in Settings → Account, contributed to
- * `kilo.shell/account-panel`: the Kilo account row (sign-in status with
- * sign-in/out controls, and the account's details once connected), in the
- * SummaryCard row pattern the other account panels use. State comes from
- * kilo.core's account domain object.
+ * `kilo.shell/account-panel`: an identity card (Kilo sign-in status, Dashboard,
+ * Sign in/out) followed by a separate Billing & team card once signed in. State
+ * comes from kilo.core's account domain object.
  */
 export function KiloAccountPanel() {
 	const auth = useKiloAccount();
@@ -27,7 +29,8 @@ export function KiloAccountPanel() {
 	const signedIn = connected && Boolean(auth.profile);
 	const profileFailed = connected && !auth.profile && Boolean(auth.profileError);
 	const initialLoading = auth.isLoading && !showDeviceAuth && !auth.profile;
-	const showAccountDetails = signedIn || showDeviceAuth || profileFailed;
+	const showInlineRecovery = showDeviceAuth || profileFailed;
+	const showAccountDetails = signedIn || showInlineRecovery;
 	const email = auth.profile?.profile.email;
 
 	const target = useSettingsTarget("kilo.shell/kilo-account");
@@ -36,24 +39,18 @@ export function KiloAccountPanel() {
 	return (
 		<div
 			{...target}
-			className="min-w-0"
+			className="flex min-w-0 flex-col gap-6"
 			data-qa-id="account-kilo-row"
 			data-state={showAccountDetails ? "expanded" : "summary"}
 		>
-			<SummaryCard.Row>
-				<SummaryCard.Icon>
-					<ProviderIcon provider="kilo" variant="color" size={18} fallbackLabel="Kilo" />
-				</SummaryCard.Icon>
-				<SummaryCard.Content>
-					<SummaryCard.Title className="w-full min-w-0 gap-1.5">
-						<span className="shrink-0" data-qa-id="account-kilo-title">
-							Kilo
-						</span>
-						<span aria-hidden="true" className="text-muted-foreground font-normal">
-							·
-						</span>
-						<span
-							className="text-muted-foreground min-w-0 truncate font-normal"
+			<div className={SUMMARY_CARD_SURFACE}>
+				<SummaryCard.Row>
+					<SummaryCard.Icon>
+						<ProviderIcon provider="kilo" variant="color" size={18} fallbackLabel="Kilo" />
+					</SummaryCard.Icon>
+					<SummaryCard.Content>
+						<SummaryCard.Title data-qa-id="account-kilo-title">Kilo</SummaryCard.Title>
+						<SummaryCard.Description
 							{...(signedIn && email
 								? { "data-qa-id": "account-kilo-email" }
 								: { "data-qa-id": "account-kilo-status" })}
@@ -68,67 +65,83 @@ export function KiloAccountPanel() {
 								expired: auth.signInExpired,
 								email,
 							})}
-						</span>
-					</SummaryCard.Title>
-					<SummaryCard.Description className="line-clamp-none">
-						{KILO_ACCOUNT_SUMMARY}
-					</SummaryCard.Description>
-				</SummaryCard.Content>
-				<SummaryCard.Actions className="gap-1" data-qa-id="account-kilo-actions">
-					{/* Sign-out stays available whenever credentials exist, even when
-					    the profile fetch failed — otherwise that state is unrecoverable
-					    from this page. */}
-					{auth.signedIn === true ? (
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							onClick={auth.signOut}
-							data-qa-id="account-kilo-sign-out"
-						>
-							<LogOutIcon data-icon="inline-start" />
-							Sign out
-						</Button>
-					) : null}
-					{!signedIn && !profileFailed && !showDeviceAuth && !auth.signOutError ? (
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							disabled={auth.connectionUnavailable}
-							onClick={() => auth.signIn()}
-							data-qa-id="account-kilo-sign-in"
-						>
-							<LogInIcon data-icon="inline-start" />
-							Sign in
-						</Button>
-					) : null}
-				</SummaryCard.Actions>
-			</SummaryCard.Row>
+						</SummaryCard.Description>
+					</SummaryCard.Content>
+					<SummaryCard.Actions className="gap-2" data-qa-id="account-kilo-actions">
+						{signedIn ? (
+							<ExternalLink
+								href={KILO_PROFILE_URL}
+								onOpen={auth.openExternal}
+								className={cn(
+									buttonVariants({ variant: "ghost" }),
+									"text-muted-foreground hover:text-foreground",
+								)}
+								data-qa-id="kilo-account-dashboard"
+							>
+								Dashboard
+								<ArrowUpRightIcon data-icon="inline-end" />
+							</ExternalLink>
+						) : null}
+						{/* Sign-out stays available whenever credentials exist, even when
+						    the profile fetch failed — otherwise that state is unrecoverable
+						    from this page. */}
+						{auth.signedIn === true ? (
+							<Button
+								type="button"
+								variant="secondary"
+								onClick={auth.signOut}
+								data-qa-id="account-kilo-sign-out"
+							>
+								<LogOutIcon data-icon="inline-start" />
+								Sign out
+							</Button>
+						) : null}
+						{!signedIn && !profileFailed && !showDeviceAuth && !auth.signOutError ? (
+							<Button
+								type="button"
+								variant="secondary"
+								disabled={auth.connectionUnavailable}
+								onClick={() => auth.signIn()}
+								data-qa-id="account-kilo-sign-in"
+							>
+								<LogInIcon data-icon="inline-start" />
+								Sign in
+							</Button>
+						) : null}
+					</SummaryCard.Actions>
+				</SummaryCard.Row>
 
-			{auth.signOutError ? (
-				<div
-					data-qa-id="account-kilo-signout-error"
-					role="alert"
-					className="border-border flex items-center justify-between gap-2 border-t px-4 py-2 text-sm"
-				>
-					<span data-qa-id="account-kilo-signout-message">{auth.signOutError}</span>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						onClick={auth.signOut}
-						data-qa-id="account-kilo-signout-retry"
+				{auth.signOutError ? (
+					<div
+						data-qa-id="account-kilo-signout-error"
+						role="alert"
+						className="border-border-subtle flex items-center justify-between gap-2 border-t px-4 py-2.5 text-sm"
 					>
-						Retry
-					</Button>
-				</div>
-			) : null}
+						<span data-qa-id="account-kilo-signout-message">{auth.signOutError}</span>
+						<Button
+							type="button"
+							variant="secondary"
+							onClick={auth.signOut}
+							data-qa-id="account-kilo-signout-retry"
+						>
+							Retry
+						</Button>
+					</div>
+				) : null}
 
-			{showAccountDetails ? (
-				<div className="border-border bg-background/60 border-t p-4">
-					<KiloGatewayAccountPanel showSignOut={false} />
-				</div>
+				{showInlineRecovery ? (
+					<div className="border-border-subtle border-t">
+						<KiloGatewayAccountPanel showSignOut={false} />
+					</div>
+				) : null}
+			</div>
+
+			{signedIn && !showInlineRecovery ? (
+				<SettingsSection title="Billing & team" headingId="account-billing-heading">
+					<div className={SUMMARY_CARD_SURFACE}>
+						<KiloGatewayAccountPanel showSignOut={false} />
+					</div>
+				</SettingsSection>
 			) : null}
 		</div>
 	);
@@ -157,30 +170,40 @@ function kiloDescription(input: {
  */
 function KiloRowLoading({ connected }: { connected: boolean }) {
 	return (
-		<div className="min-w-0" data-qa-id="account-kilo-row" data-state="loading" aria-busy="true">
-			<SummaryCard.Row>
-				<SummaryCard.Icon>
-					<ProviderIcon provider="kilo" variant="color" size={18} fallbackLabel="Kilo" />
-				</SummaryCard.Icon>
-				<SummaryCard.Content>
-					<SummaryCard.Title className="w-full min-w-0 gap-1.5">
-						<span className="shrink-0" data-qa-id="account-kilo-title">
-							Kilo
-						</span>
-						<SkeletonText className="w-40" />
-					</SummaryCard.Title>
-					<SummaryCard.Description className="line-clamp-none">
-						{KILO_ACCOUNT_SUMMARY}
-					</SummaryCard.Description>
-				</SummaryCard.Content>
-				<SummaryCard.Actions>
-					<AccountActionSkeleton signedIn={connected} />
-				</SummaryCard.Actions>
-			</SummaryCard.Row>
+		<div
+			className="flex min-w-0 flex-col gap-6"
+			data-qa-id="account-kilo-row"
+			data-state="loading"
+			aria-busy="true"
+		>
+			<div className={SUMMARY_CARD_SURFACE}>
+				<SummaryCard.Row>
+					<SummaryCard.Icon>
+						<ProviderIcon provider="kilo" variant="color" size={18} fallbackLabel="Kilo" />
+					</SummaryCard.Icon>
+					<SummaryCard.Content>
+						<SummaryCard.Title data-qa-id="account-kilo-title">Kilo</SummaryCard.Title>
+						<SummaryCard.Description>
+							<SkeletonText className="w-40" />
+						</SummaryCard.Description>
+					</SummaryCard.Content>
+					<SummaryCard.Actions className="gap-2">
+						{connected ? (
+							<ButtonSkeleton>
+								Dashboard
+								<ArrowUpRightIcon data-icon="inline-end" />
+							</ButtonSkeleton>
+						) : null}
+						<AccountActionSkeleton signedIn={connected} />
+					</SummaryCard.Actions>
+				</SummaryCard.Row>
+			</div>
 			{connected ? (
-				<div className="border-border bg-background/60 border-t p-4">
-					<KiloGatewayAccountLoadingState showSignOut={false} />
-				</div>
+				<SettingsSection title="Billing & team" headingId="account-billing-heading">
+					<div className={SUMMARY_CARD_SURFACE}>
+						<KiloGatewayAccountLoadingState showSignOut={false} />
+					</div>
+				</SettingsSection>
 			) : null}
 		</div>
 	);

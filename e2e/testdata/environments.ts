@@ -8,6 +8,7 @@ export type CondaSandbox = {
 	pkgsDir: string;
 	condarcPath: string;
 	sortEnvsDirs: readonly [string, string, string];
+	channelUrl: string;
 };
 
 /** Settings → Conda Environments (kilo.environments) copy and the sandbox's environment names. */
@@ -64,6 +65,27 @@ export const environmentsData = {
 		emptyDescription: "Try a different name or location.",
 		clearLabel: "Clear search",
 	},
+	/** A real noarch conda package, vendored on the fixture's offline channel. */
+	packageActions: {
+		packageName: "pybind11-abi",
+		packageVersion: "5",
+		/** Product channels offered by default; the test deselects them. */
+		defaultsChannel: "defaults",
+		condaForgeChannel: "conda-forge",
+		/** Empty environment the package is installed into. */
+		packageEnvName: "e2e-packages-add",
+		/** Empty environment the package is installed into before being removed. */
+		removeEnvName: "e2e-packages-remove",
+		/** Empty environment deleted through its row menu. */
+		deleteEnvName: "e2e-delete-me",
+		removeLabel: "Remove",
+	},
+	/**
+	 * Assertion budget for the bridge's solver preview and install/remove jobs.
+	 * A cold solver or package transaction can exceed Playwright's default
+	 * timeout even against the local channel; this is a wait bound, not a sleep.
+	 */
+	packageTimeoutMs: 180_000,
 	/** The real bridge applies an empty create offline; allow for its cold start. */
 	createTimeoutMs: 180_000,
 	/**

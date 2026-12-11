@@ -25,17 +25,38 @@ async function createCondaSandbox(): Promise<CondaSandbox> {
 		path.join(root, "sort-c"),
 	] as const;
 	await seedEnvironment(envsDir, environmentsData.seededEnvName);
+	await seedEnvironment(envsDir, environmentsData.packageActions.packageEnvName);
+	await seedEnvironment(envsDir, environmentsData.packageActions.removeEnvName);
+	await seedEnvironment(envsDir, environmentsData.packageActions.deleteEnvName);
 	// One environment per directory: sorting by name (alpha, MIKE, zulu) and by
 	// location (sort-a, sort-b, sort-c) then produce different orders. MIKE is
 	// all caps to pin the sort's case handling.
 	await seedEnvironment(sortEnvsDirs[0], environmentsData.sortEnvNames.zulu);
 	await seedEnvironment(sortEnvsDirs[1], environmentsData.sortEnvNames.alpha);
 	await seedEnvironment(sortEnvsDirs[2], environmentsData.sortEnvNames.mike);
-	// Keep a real create hermetic: no network and no default packages, so an
-	// environment with no requested packages needs no repodata.
+	// Keep real operations hermetic: offline, no default packages, and the
+	// vendored file:// channel holding the real package the add/remove flow installs.
+	const channelUrl = new URL("../testdata/conda-channel", import.meta.url).href;
 	const condarcPath = path.join(root, "condarc");
-	await writeFile(condarcPath, "offline: true\ncreate_default_packages: []\n");
-	return { envsDir, pkgsDir: path.join(root, "pkgs"), condarcPath, sortEnvsDirs };
+	await writeFile(
+		condarcPath,
+		[
+			"offline: true",
+			"create_default_packages: []",
+			"channel_priority: strict",
+			"default_channels: []",
+			"channels:",
+			`  - ${channelUrl}`,
+			"",
+		].join("\n"),
+	);
+	return {
+		envsDir,
+		pkgsDir: path.join(root, "pkgs"),
+		condarcPath,
+		sortEnvsDirs,
+		channelUrl,
+	};
 }
 
 export const test = settingsTest.extend<

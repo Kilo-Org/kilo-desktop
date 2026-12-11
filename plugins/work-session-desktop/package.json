@@ -1,0 +1,52 @@
+{
+	"name": "@kilo-desktop/plugin-work-session-desktop",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"description": "kilo.work-session-desktop — floating, resizable OS-style desktop windows arrangement for work session panes",
+	"author": "Anaconda, Inc.",
+	"license": "SEE LICENSE IN ../../LICENSE.md",
+	"exports": {
+		"./plugin.json": "./plugin.json",
+		"./web": "./src/web/index.ts",
+		"./contracts": "./src/contracts/index.ts"
+	},
+	"scripts": {
+		"check": "tsc --noEmit -p tsconfig.json",
+		"test": "vitest run",
+		"coverage": "vitest run --coverage"
+	},
+	"dependencies": {
+		"@kilo-desktop/kernel": "workspace:*",
+		"@kilo-desktop/plugin-work-sessions": "workspace:*",
+		"lucide-react": "catalog:"
+	},
+	"devDependencies": {
+		"@kilo-desktop/plugin-core": "workspace:*",
+		"@kilo-desktop/plugin-shell": "workspace:*",
+		"@kilo-desktop/ui": "workspace:*",
+		"@tailwindcss/vite": "^4.3.5",
+		"@testing-library/react": "^16.3.2",
+		"@types/node": "^26.6.11",
+		"@types/react": "^19.2.17",
+		"@types/react-dom": "^19.2.3",
+		"@vitejs/plugin-react": "^6.3.1",
+		"@vitest/browser": "5.1.2",
+		"@vitest/browser-playwright": "5.1.2",
+		"@vitest/coverage-v8": "catalog:",
+		"oxc-transform-react": "~0.158.0",
+		"playwright": "catalog:",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
+		"tailwindcss": "^4.3.5",
+		"typescript": "catalog:",
+		"vite": "catalog:",
+		"vitest": "catalog:",
+		"zod": "catalog:"
+	},
+	"peerDependencies": {
+		"@kilo-desktop/ui": "workspace:*",
+		"react": "^19.0.0",
+		"react-dom": "^19.0.0"
+	}
+}

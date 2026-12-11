@@ -604,6 +604,9 @@ importers:
       '@kilo-desktop/plugin-terminal':
         specifier: workspace:*
         version: link:../../plugins/terminal
+      '@kilo-desktop/plugin-work-session-desktop':
+        specifier: workspace:*
+        version: link:../../plugins/work-session-desktop
       '@kilo-desktop/plugin-work-sessions':
         specifier: workspace:*
         version: link:../../plugins/work-sessions
@@ -880,6 +883,9 @@ importers:
       '@kilo-desktop/plugin-terminal':
         specifier: workspace:*
         version: link:../../plugins/terminal
+      '@kilo-desktop/plugin-work-session-desktop':
+        specifier: workspace:*
+        version: link:../../plugins/work-session-desktop
       '@kilo-desktop/plugin-work-sessions':
         specifier: workspace:*
         version: link:../../plugins/work-sessions
@@ -2524,6 +2530,82 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  plugins/work-session-desktop:
+    dependencies:
+      '@kilo-desktop/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@kilo-desktop/plugin-work-sessions':
+        specifier: workspace:*
+        version: link:../work-sessions
+      lucide-react:
+        specifier: 'catalog:'
+        version: 1.89.0(@types/react@19.3.3)(react@19.3.1)
+    devDependencies:
+      '@kilo-desktop/plugin-core':
+        specifier: workspace:*
+        version: link:../core
+      '@kilo-desktop/plugin-shell':
+        specifier: workspace:*
+        version: link:../shell
+      '@kilo-desktop/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@tailwindcss/vite':
+        specifier: ^4.3.5
+        version: 4.3.5(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@testing-library/react':
+        specifier: ^16.3.2
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      '@types/react':
+        specifier: ^19.2.17
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: ^19.2.3
+        version: 19.3.0(@types/react@19.3.3)
+      '@vitejs/plugin-react':
+        specifier: ^6.3.1
+        version: 6.3.1(oxc-transform-react@0.158.0)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@vitest/browser':
+        specifier: 5.1.2
+        version: 5.1.2(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)
+      '@vitest/browser-playwright':
+        specifier: 5.1.2
+        version: 5.1.2(playwright@1.65.2)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)
+      '@vitest/coverage-v8':
+        specifier: 'catalog:'
+        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
+      oxc-transform-react:
+        specifier: ~0.158.0
+        version: 0.158.0
+      playwright:
+        specifier: 'catalog:'
+        version: 1.65.2
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
+      tailwindcss:
+        specifier: ^4.3.5
+        version: 4.3.5
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.2(@types/node@26.6.11)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+      zod:
+        specifier: ^4.6.6
+        version: 4.6.7
 
   plugins/work-sessions:
     dependencies:

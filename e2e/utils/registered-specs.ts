@@ -26,6 +26,7 @@ const AREA_OWNERS: Readonly<Record<string, string>> = {
 	anaconda: "kilo.anaconda",
 	nvidia: "kilo.nvidia",
 	"workspace-board": "kilo.workspace-board",
+	"work-session-desktop": "kilo.work-session-desktop",
 };
 
 /** Folders under `plugins/` (none when the folder is missing). */

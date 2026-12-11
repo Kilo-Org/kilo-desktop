@@ -1,0 +1,664 @@
+import { cleanup, fireEvent } from "@testing-library/react";
+import { TerminalIcon } from "lucide-react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
+
+import {
+	CHAT_LAYOUTS_FLAG,
+	createLayout,
+	movePaneToGroup,
+	PANE_MIN_WIDTH,
+	parseLayoutJson,
+	serializeLayout,
+	togglePin,
+	type PaneProps,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	pane as paneRecord,
+	paneKindPlugin,
+	panesOf,
+	renderWorkSessions,
+	workSession,
+	workspace,
+} from "@kilo-desktop/plugin-work-sessions/testing";
+
+import manifest from "../../plugin.json";
+import {
+	DESKTOP_ARRANGEMENT_ID,
+	DESKTOP_COMMANDS,
+	DESKTOP_LAYOUT_FLAG,
+	WORK_SESSION_DESKTOP_DEFINITIONS,
+} from "../contracts";
+import {
+	DESKTOP_PINNED_Z_BASE,
+	DESKTOP_WINDOW_MIN_HEIGHT,
+	readDesktopFrames,
+	writeDesktopFrames,
+} from "./desktop-layout";
+import { workSessionDesktopWebEntry } from "./index";
+
+beforeEach(async () => {
+	await page.viewport(1280, 800);
+});
+
+afterEach(() => {
+	cleanup();
+});
+
+const SESSION = workSession("wses_desk", { title: "Desktop experiment", workspaceId: "w-app" });
+const APP = workspace("w-app", "App", {
+	folders: [{ id: "f", path: "/projects/app", isPrimary: true, position: 0 }],
+});
+
+const desktopPlugin = {
+	manifest,
+	definitions: WORK_SESSION_DESKTOP_DEFINITIONS,
+	web: workSessionDesktopWebEntry,
+};
+
+const testPanesPlugin = paneKindPlugin("test.desktop", [
+	{
+		id: "agent",
+		metadata: { title: "Agent", launch: { newSession: true, inSession: true } },
+		component: ({ pane }: PaneProps) => <div data-qa-id={`pane-body-${pane.id}`}>{pane.id}</div>,
+		icon: ({ className }) => <TerminalIcon className={className} />,
+	},
+	{
+		id: "terminal",
+		metadata: { title: "Terminal", launch: { newSession: true, inSession: true } },
+		component: ({ pane }: PaneProps) => <div data-qa-id={`pane-body-${pane.id}`}>{pane.id}</div>,
+		icon: ({ className }) => <TerminalIcon className={className} />,
+	},
+	{
+		id: "frame",
+		metadata: { title: "Embedded", launch: { newSession: true, inSession: true } },
+		component: ({ pane }: PaneProps) => (
+			<iframe title={pane.title} srcDoc="<p>shell</p>" className="h-full w-full" />
+		),
+		icon: ({ className }) => <TerminalIcon className={className} />,
+	},
+]);
+
+function startTabDrag(source: HTMLElement) {
+	vi.spyOn(source, "setPointerCapture").mockImplementation(() => undefined);
+	vi.spyOn(source, "releasePointerCapture").mockImplementation(() => undefined);
+	vi.spyOn(source, "hasPointerCapture").mockReturnValue(true);
+	const rect = source.getBoundingClientRect();
+	const startX = rect.left + rect.width / 2;
+	const startY = rect.top + rect.height / 2;
+	fireEvent.pointerDown(source, { button: 0, pointerId: 1, clientX: startX, clientY: startY });
+	return {
+		move(x: number, y: number) {
+			fireEvent.pointerMove(source, { pointerId: 1, clientX: x, clientY: y });
+		},
+		dropAt(x: number, y: number) {
+			fireEvent.pointerUp(source, { pointerId: 1, clientX: x, clientY: y });
+		},
+	};
+}
+
+describe("kilo.work-session-desktop plugin", () => {
+	it("hides the Desktop header toggle when work-session-desktop flag is off", async () => {
+		await renderWorkSessions({
+			workSessions: [SESSION],
+			workspaces: [APP],
+			activeWorkspaceId: APP.id,
+			open: SESSION.id,
+			panes: {
+				[SESSION.id]: panesOf([paneRecord("a", "test.desktop/agent", { title: "Agent" })], {
+					activePaneId: "a",
+				}),
+			},
+			guests: [desktopPlugin, testPanesPlugin],
+		});
+
+		await expect.element(page.getByTestId("chat-pane-arrangement")).toBeVisible();
+		await expect.element(page.getByTestId("chat-pane-arrangement-desktop")).not.toBeInTheDocument();
+	});
+
+	it("toggles Desktop mode via the header button and command and preserves live pane DOM", async () => {
+		const { calls, host } = await renderWorkSessions({
+			flags: { [DESKTOP_LAYOUT_FLAG]: true },
+			workSessions: [SESSION],
+			workspaces: [APP],
+			activeWorkspaceId: APP.id,
+			open: SESSION.id,
+			panes: {
+				[SESSION.id]: panesOf(
+					[
+						paneRecord("a", "test.desktop/agent", { title: "Agent" }),
+						paneRecord("b", "test.desktop/terminal", { title: "Terminal" }),
+					],
+					{ activePaneId: "a" },
+				),
+			},
+			guests: [desktopPlugin, testPanesPlugin],
+		});
+
+		const desktopButton = page.getByTestId("chat-pane-arrangement-desktop");
+		await expect.element(desktopButton).toBeVisible();
+		await expect.element(desktopButton).toHaveAttribute("aria-pressed", "false");
+
+		const agentNode = document.body.querySelector("[data-qa-id='pane-body-a']");
+		const termNode = document.body.querySelector("[data-qa-id='pane-body-b']");
+		expect(agentNode).not.toBeNull();
+		expect(termNode).not.toBeNull();
+
+		await desktopButton.click();
+		await vi.waitFor(() =>
+			expect(calls.setArrangement).toHaveBeenCalledWith(DESKTOP_ARRANGEMENT_ID),
+		);
+		await expect.element(page.getByTestId("chat-pane-desktop-surface")).toBeVisible();
+		expect(document.body.querySelector("[data-qa-id='pane-body-a']")).toBe(agentNode);
+		expect(document.body.querySelector("[data-qa-id='pane-body-b']")).toBe(termNode);
+
+		await host.renderer.commands.execute(`${manifest.id}/${DESKTOP_COMMANDS.toggle}`);
+		await vi.waitFor(() => expect(calls.setArrangement).toHaveBeenCalledWith("tiles"));
+		await expect.element(desktopButton).toHaveAttribute("aria-pressed", "false");
+		expect(document.body.querySelector("[data-qa-id='pane-body-a']")).toBe(agentNode);
+	});
+
+	it("moves windows from titlebar or window controls, resizes with min bounds, and shows shield", async () => {
+		const initial = writeDesktopFrames(
+			createLayout([{ id: "a", kind: "agent", title: "Agent" }], "a"),
+			{
+				"group:a": { x: 40, y: 50, width: 320, height: 240, zIndex: 1 },
+			},
+		);
+		await renderWorkSessions({
+			flags: { [DESKTOP_LAYOUT_FLAG]: true },
+			workSessions: [SESSION],
+			workspaces: [APP],
+			activeWorkspaceId: APP.id,
+			open: SESSION.id,
+			panes: {
+				[SESSION.id]: panesOf([paneRecord("a", "test.desktop/agent", { title: "Agent" })], {
+					activePaneId: "a",
+					arrangement: DESKTOP_ARRANGEMENT_ID,
+					layout: serializeLayout(initial),
+				}),
+			},
+			guests: [desktopPlugin, testPanesPlugin],
+		});
+
+		await expect.element(page.getByTestId("chat-pane-desktop-surface")).toBeVisible();
+		const win = () => document.body.querySelector<HTMLElement>("[data-desktop-window='group:a']")!;
+
+		// Drag from empty titlebar region.
+		const dragHandle = document.body.querySelector<HTMLElement>(
+			"[data-qa-id='chat-pane-group-drag-group:a']",
+		)!;
+		fireEvent.pointerDown(dragHandle, { button: 0, pointerId: 1, clientX: 200, clientY: 60 });
+		expect(
+			document.body.querySelector("[data-qa-id='chat-pane-desktop-interaction-shield']"),
+		).not.toBeNull();
+		fireEvent.pointerMove(window, { pointerId: 1, clientX: 280, clientY: 110 });
+		fireEvent.pointerUp(window, { pointerId: 1, clientX: 280, clientY: 110 });
+		expect(Number.parseFloat(win().style.left)).toBe(120);
+		expect(Number.parseFloat(win().style.top)).toBe(100);
+
+		// Drag from window controls (over pin button) moves window without toggling pin.
+		const pinButton = document.body.querySelector<HTMLElement>(
+			"[data-qa-id='chat-pane-pin-group:a']",
+		)!;
+		fireEvent.pointerDown(pinButton, { button: 0, pointerId: 2, clientX: 140, clientY: 115 });
+		fireEvent.pointerMove(window, { pointerId: 2, clientX: 190, clientY: 155 });
+		fireEvent.pointerUp(window, { pointerId: 2, clientX: 190, clientY: 155 });
+		fireEvent.click(pinButton);
+		expect(Number.parseFloat(win().style.left)).toBe(170);
+		expect(Number.parseFloat(win().style.top)).toBe(140);
+		expect(win().dataset.pinned).toBeUndefined();
+
+		// Resize from se corner, then shrink past min from nw corner.
+		const se = document.body.querySelector<HTMLElement>(
+			"[data-qa-id='chat-pane-window-resize-group:a-se']",
+		)!;
+		fireEvent.pointerDown(se, { button: 0, pointerId: 3, clientX: 490, clientY: 380 });
+		fireEvent.pointerMove(window, { pointerId: 3, clientX: 550, clientY: 420 });
+		fireEvent.pointerUp(window, { pointerId: 3, clientX: 550, clientY: 420 });
+		expect(Number.parseFloat(win().style.width)).toBe(380);
+		expect(Number.parseFloat(win().style.height)).toBe(280);
+
+		const nw = document.body.querySelector<HTMLElement>(
+			"[data-qa-id='chat-pane-window-resize-group:a-nw']",
+		)!;
+		fireEvent.pointerDown(nw, { button: 0, pointerId: 4, clientX: 170, clientY: 140 });
+		fireEvent.pointerMove(window, { pointerId: 4, clientX: 900, clientY: 900 });
+		fireEvent.pointerUp(window, { pointerId: 4, clientX: 900, clientY: 900 });
+		expect(Number.parseFloat(win().style.width)).toBe(PANE_MIN_WIDTH);
+		expect(Number.parseFloat(win().style.height)).toBe(DESKTOP_WINDOW_MIN_HEIGHT);
+	});
+
+	it("raises background portaled pane bodies and background iframe windows, and pins always-on-top", async () => {
+		const initial = writeDesktopFrames(
+			createLayout(
+				[
+					{ id: "a", kind: "agent", title: "Agent" },
+					{ id: "f", kind: "tool", title: "Embedded" },
+				],
+				"f",
+			),
+			{
+				"group:a": { x: 20, y: 20, width: 320, height: 240, zIndex: 1 },
+				"group:f": { x: 140, y: 60, width: 320, height: 240, zIndex: 2 },
+			},
+		);
+		await renderWorkSessions({
+			flags: { [DESKTOP_LAYOUT_FLAG]: true },
+			workSessions: [SESSION],
+			workspaces: [APP],
+			activeWorkspaceId: APP.id,
+			open: SESSION.id,
+			panes: {
+				[SESSION.id]: panesOf(
+					[
+						paneRecord("a", "test.desktop/agent", { title: "Agent" }),
+						paneRecord("f", "test.desktop/frame", { title: "Embedded" }),
+					],
+					{
+						activePaneId: "f",
+						arrangement: DESKTOP_ARRANGEMENT_ID,
+						layout: serializeLayout(initial),
+					},
+				),
+			},
+			guests: [desktopPlugin, testPanesPlugin],
+		});
+
+		await expect.element(page.getByTestId("chat-pane-desktop-surface")).toBeVisible();
+		const winA = () => document.body.querySelector<HTMLElement>("[data-desktop-window='group:a']")!;
+		const winF = () => document.body.querySelector<HTMLElement>("[data-desktop-window='group:f']")!;
+
+		// Clicking inside the portaled body of background window A raises it above F.
+		const bodyA = document.body.querySelector<HTMLElement>("[data-qa-id='pane-body-a']")!;
+		fireEvent.pointerDown(bodyA, { button: 0 });
+		expect(Number(winA().dataset.windowZ)).toBeGreaterThan(Number(winF().dataset.windowZ));
+
+		// Now F is in the background with an iframe, so its focus shield is active and clicking it raises F.
+		const shieldF = document.body.querySelector<HTMLElement>(
+			"[data-qa-id='chat-pane-window-focus-shield-group:f']",
+		)!;
+		expect(getComputedStyle(shieldF).display).toBe("block");
+		fireEvent.pointerDown(shieldF, { button: 0 });
+		expect(Number(winF().dataset.windowZ)).toBeGreaterThan(Number(winA().dataset.windowZ));
+
+		// Pin A so it stays above F even after clicking F.
+		await page.getByTestId("chat-pane-pin-group:a").click();
+		expect(Number(winA().dataset.windowZ)).toBeGreaterThanOrEqual(DESKTOP_PINNED_Z_BASE);
+		fireEvent.pointerDown(winF(), { button: 0 });
+		expect(Number(winA().dataset.windowZ)).toBeGreaterThan(Number(winF().dataset.windowZ));
+	});
+
+	it("maximizes, minimizes in-place into a draggable chip without unmounting, and restores", async () => {
+		let initial = createLayout(
+			[
+				{ id: "a", kind: "agent", title: "Agent" },
+				{ id: "b", kind: "tool", title: "Terminal" },
+			],
+			"a",
+		);
+		initial = movePaneToGroup(initial, "b", "group:a");
+		initial = writeDesktopFrames(initial, {
+			"group:a": { x: 30, y: 40, width: 320, height: 240, zIndex: 1 },
+		});
+		await renderWorkSessions({
+			flags: { [DESKTOP_LAYOUT_FLAG]: true },
+			workSessions: [SESSION],
+			workspaces: [APP],
+			activeWorkspaceId: APP.id,
+			open: SESSION.id,
+			panes: {
+				[SESSION.id]: panesOf(
+					[
+						paneRecord("a", "test.desktop/agent", { title: "Agent" }),
+						paneRecord("b", "test.desktop/terminal", { title: "Terminal" }),
+					],
+					{
+						activePaneId: "b",
+						arrangement: DESKTOP_ARRANGEMENT_ID,
+						layout: serializeLayout(initial),
+					},
+				),
+			},
+			guests: [desktopPlugin, testPanesPlugin],
+		});
+
+		await expect.element(page.getByTestId("chat-pane-desktop-surface")).toBeVisible();
+		const winA = () => document.body.querySelector<HTMLElement>("[data-desktop-window='group:a']")!;
+		const bodyA = document.body.querySelector("[data-qa-id='pane-body-a']");
+
+		// Maximize a single desktop window and restore it.
+		await page.getByTestId("chat-pane-maximize-group:a").click();
+		expect(winA().style.left).toBe("");
+		await page.getByTestId("chat-pane-maximize-group:a").click();
+		expect(Number.parseFloat(winA().style.left)).toBe(30);
+
+		// Minimize in-place, move the collapsed chip, and restore at the new spot.
+		await page.getByTestId("chat-pane-minimize-group:a").click();
+		expect(winA().dataset.minimized).toBe("true");
+		expect(document.body.querySelector("[data-qa-id='pane-body-a']")).toBe(bodyA);
+		const chip = page.getByTestId("chat-pane-minimized-chip-group:a");
+		await expect.element(chip).toBeVisible();
+		await expect.element(chip).toHaveTextContent("Terminal+1");
+
+		fireEvent.pointerDown(chip.element(), { button: 0, pointerId: 8, clientX: 80, clientY: 55 });
+		fireEvent.pointerMove(window, { pointerId: 8, clientX: 180, clientY: 125 });
+		fireEvent.pointerUp(window, { pointerId: 8, clientX: 180, clientY: 125 });
+		expect(Number.parseFloat(winA().style.left)).toBe(130);
+		expect(Number.parseFloat(winA().style.top)).toBe(110);
+
+		await page.getByTestId("chat-pane-minimize-group:a").click();
+		expect(winA().dataset.minimized).toBeUndefined();
+		expect(Number.parseFloat(winA().style.left)).toBe(130);
+		expect(Number.parseFloat(winA().style.top)).toBe(110);
+		expect(Number.parseFloat(winA().style.width)).toBe(320);
+		expect(Number.parseFloat(winA().style.height)).toBe(240);
+	});
+
+	it("tears a tab off, flushes pending split before opening an agent, and seeds frames on move-pane-right", async () => {
+		let initial = createLayout(
+			[
+				{ id: "a", kind: "agent", title: "Agent" },
+				{ id: "b", kind: "tool", title: "Terminal" },
+			],
+			"a",
+		);
+		initial = movePaneToGroup(initial, "b", "group:a");
+		initial = writeDesktopFrames(initial, {
+			"group:a": { x: 20, y: 20, width: 320, height: 240, zIndex: 1 },
+		});
+		const { calls } = await renderWorkSessions({
+			flags: { [DESKTOP_LAYOUT_FLAG]: true },
+			workSessions: [SESSION],
+			workspaces: [APP],
+			activeWorkspaceId: APP.id,
+			open: SESSION.id,
+			panes: {
+				[SESSION.id]: panesOf(
+					[
+						paneRecord("a", "test.desktop/agent", { title: "Agent" }),
+						paneRecord("b", "test.desktop/terminal", { title: "Terminal" }),
+					],
+					{
+						activePaneId: "a",
+						arrangement: DESKTOP_ARRANGEMENT_ID,
+						layout: serializeLayout(initial),
+					},
+				),
+			},
+			guests: [desktopPlugin, testPanesPlugin],
+		});
+
+		await expect.element(page.getByTestId("chat-pane-desktop-surface")).toBeVisible();
+		const surfaceRect = document.body
+			.querySelector<HTMLElement>("[data-qa-id='chat-pane-desktop-surface']")!
+			.getBoundingClientRect();
+		const termTab = document.body.querySelector<HTMLElement>("[data-qa-id='chat-pane-tab-b']")!;
+
+		const dropX = surfaceRect.right - 40;
+		const dropY = surfaceRect.bottom - 40;
+		const detachDrag = startTabDrag(termTab);
+		detachDrag.move(dropX, dropY);
+		detachDrag.dropAt(dropX, dropY);
+		expect(document.body.querySelectorAll("[data-desktop-window]")).toHaveLength(2);
+
+		// Immediately open a new Agent in the original window before the 150ms debounce fires.
+		const origWindow = document.body.querySelector<HTMLElement>("[data-desktop-window='group:a']")!;
+		fireEvent.click(origWindow.querySelector<HTMLElement>("[data-qa-id='chat-pane-add-tab']")!);
+		await page.getByTestId("chat-pane-add-menu-test.desktop/agent").click();
+
+		await vi.waitFor(() => expect(calls.openPane).toHaveBeenCalled());
+		expect(calls.setLayout).toHaveBeenCalled();
+		expect(calls.setLayout.mock.invocationCallOrder[0]!).toBeLessThan(
+			calls.openPane.mock.invocationCallOrder[0]!,
+		);
+		const saved = parseLayoutJson(calls.setLayout.mock.lastCall?.[0])!;
+		expect(saved.groups.map((group) => group.id)).toEqual(["group:a", "group:b"]);
+		expect(readDesktopFrames(saved)["group:b"]).toBeDefined();
+	});
+
+	it("seeds desktop frames via onAfterDrop on move-pane-right and cancels a drag on Escape", async () => {
+		let initial = createLayout(
+			[
+				{ id: "a", kind: "agent", title: "Agent" },
+				{ id: "b", kind: "tool", title: "Terminal" },
+			],
+			"b",
+		);
+		initial = movePaneToGroup(initial, "b", "group:a");
+		initial = writeDesktopFrames(initial, {
+			"group:a": { x: 20, y: 20, width: 320, height: 240, zIndex: 1 },
+		});
+		const { calls, run } = await renderWorkSessions({
+			flags: { [DESKTOP_LAYOUT_FLAG]: true },
+			workSessions: [SESSION],
+			workspaces: [APP],
+			activeWorkspaceId: APP.id,
+			open: SESSION.id,
+			panes: {
+				[SESSION.id]: panesOf(
+					[
+						paneRecord("a", "test.desktop/agent", { title: "Agent" }),
+						paneRecord("b", "test.desktop/terminal", { title: "Terminal" }),
+					],
+					{
+						activePaneId: "b",
+						arrangement: DESKTOP_ARRANGEMENT_ID,
+						layout: serializeLayout(initial),
+					},
+				),
+			},
+			guests: [desktopPlugin, testPanesPlugin],
+		});
+
+		await expect.element(page.getByTestId("chat-pane-desktop-surface")).toBeVisible();
+		await run("move-pane-right", { paneId: "b" });
+		await vi.waitFor(() => expect(calls.setLayout).toHaveBeenCalled());
+		const saved = parseLayoutJson(calls.setLayout.mock.lastCall?.[0])!;
+		expect(saved.groups.map((group) => group.id)).toEqual(["group:a", "group:b"]);
+		expect(readDesktopFrames(saved)["group:a"]).toBeDefined();
+		expect(readDesktopFrames(saved)["group:b"]).toBeDefined();
+
+		// Starting a move and pressing Escape cancels and restores the window's position.
+		const winA = document.body.querySelector<HTMLElement>("[data-desktop-window='group:a']")!;
+		const dragHandle = document.body.querySelector<HTMLElement>(
+			"[data-qa-id='chat-pane-group-drag-group:a']",
+		)!;
+		fireEvent.pointerDown(dragHandle, { button: 0, pointerId: 9, clientX: 200, clientY: 30 });
+		fireEvent.pointerMove(window, { pointerId: 9, clientX: 360, clientY: 160 });
+		expect(Number.parseFloat(winA.style.left)).toBe(180);
+		fireEvent.keyDown(window, { key: "Escape" });
+		expect(Number.parseFloat(winA.style.left)).toBe(20);
+	});
+
+	it("falls back cleanly to tiles when kilo.work-session-desktop is not loaded (removability)", async () => {
+		await renderWorkSessions({
+			workSessions: [SESSION],
+			workspaces: [APP],
+			activeWorkspaceId: APP.id,
+			open: SESSION.id,
+			panes: {
+				[SESSION.id]: panesOf([paneRecord("a", "test.desktop/agent", { title: "Agent" })], {
+					activePaneId: "a",
+					arrangement: DESKTOP_ARRANGEMENT_ID,
+				}),
+			},
+			guests: [testPanesPlugin],
+		});
+
+		await expect.element(page.getByTestId("kilo-chat-pane-canvas")).toBeVisible();
+		await expect
+			.element(page.getByTestId("kilo-chat-pane-canvas"))
+			.toHaveAttribute("data-arrangement", "tiles");
+		await expect.element(page.getByTestId("pane-body-a")).toBeVisible();
+	});
+
+	it("saves and restores desktop window positions, sizes, pins, and minimized state via layout presets", async () => {
+		let initial = createLayout(
+			[
+				{ id: "a", kind: "agent", title: "Agent" },
+				{ id: "b", kind: "tool", title: "Terminal" },
+			],
+			"a",
+		);
+		initial = togglePin(initial, "group:a");
+		initial = writeDesktopFrames(initial, {
+			"group:a": { x: 40, y: 50, width: 360, height: 260, zIndex: DESKTOP_PINNED_Z_BASE + 1 },
+			"group:b": { x: 480, y: 120, width: 340, height: 240, zIndex: 1, minimized: true },
+		});
+
+		const { main } = await renderWorkSessions({
+			flags: { [DESKTOP_LAYOUT_FLAG]: true, [CHAT_LAYOUTS_FLAG]: true },
+			workSessions: [SESSION],
+			workspaces: [APP],
+			activeWorkspaceId: APP.id,
+			open: SESSION.id,
+			presets: [],
+			defaultPresetId: null,
+			panes: {
+				[SESSION.id]: panesOf(
+					[
+						paneRecord("a", "test.desktop/agent", { title: "Agent" }),
+						paneRecord("b", "test.desktop/terminal", { title: "Terminal" }),
+					],
+					{
+						activePaneId: "a",
+						arrangement: DESKTOP_ARRANGEMENT_ID,
+						layout: serializeLayout(initial),
+					},
+				),
+			},
+			guests: [desktopPlugin, testPanesPlugin],
+		});
+
+		await expect.element(page.getByTestId("chat-pane-desktop-surface")).toBeVisible();
+
+		// Drag window A immediately before saving (tests flushing pending desktop drags before capture).
+		const dragHandle = document.body.querySelector<HTMLElement>(
+			"[data-qa-id='chat-pane-group-drag-group:a']",
+		)!;
+		fireEvent.pointerDown(dragHandle, { button: 0, pointerId: 1, clientX: 200, clientY: 60 });
+		fireEvent.pointerMove(window, { pointerId: 1, clientX: 260, clientY: 100 });
+		fireEvent.pointerUp(window, { pointerId: 1, clientX: 260, clientY: 100 });
+
+		await page.getByTestId("chat-layouts-menu").click();
+		await page.getByTestId("chat-layout-save-current").click();
+		await page.getByTestId("chat-layout-name").fill("Floating desk");
+		await page.getByTestId("chat-layout-save").click();
+		await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+		const savedPreset = main.presets().state.presets[0]!;
+		expect(savedPreset.template.arrangement).toBe(DESKTOP_ARRANGEMENT_ID);
+		expect(savedPreset.template.arrangementData).toEqual({
+			[DESKTOP_ARRANGEMENT_ID]: {
+				frames: {
+					"group-1": { x: 100, y: 90, width: 360, height: 260, zIndex: DESKTOP_PINNED_Z_BASE + 1 },
+					"group-2": { x: 480, y: 120, width: 340, height: 240, zIndex: 1, minimized: true },
+				},
+			},
+		});
+
+		// Switch out to tiles, then apply the saved preset and confirm desktop geometry is restored.
+		await page.getByTestId("chat-pane-arrangement-desktop").click();
+		await expect.element(page.getByTestId("kilo-chat-pane-canvas")).toBeVisible();
+
+		await page.getByTestId("chat-layouts-menu").click();
+		await page.getByTestId(`chat-layout-apply-${savedPreset.id}`).click();
+		await expect.element(page.getByTestId("chat-pane-desktop-surface")).toBeVisible();
+
+		const win1 = document.body.querySelector<HTMLElement>(
+			"[data-desktop-window='preset:group-1']",
+		)!;
+		const win2 = document.body.querySelector<HTMLElement>(
+			"[data-desktop-window='preset:group-2']",
+		)!;
+		expect(Number.parseFloat(win1.style.left)).toBe(100);
+		expect(Number.parseFloat(win1.style.top)).toBe(90);
+		expect(Number.parseFloat(win1.style.width)).toBe(360);
+		expect(Number.parseFloat(win1.style.height)).toBe(260);
+		expect(Number(win1.dataset.windowZ)).toBeGreaterThanOrEqual(DESKTOP_PINNED_Z_BASE);
+		expect(Number.parseFloat(win2.style.left)).toBe(480);
+		expect(Number.parseFloat(win2.style.top)).toBe(120);
+		expect(win2.dataset.minimized).toBe("true");
+	});
+
+	it("restores saved desktop window frames when applying a default layout to a new empty work session", async () => {
+		const {
+			panesState,
+			run,
+			window: win,
+		} = await renderWorkSessions({
+			flags: { [DESKTOP_LAYOUT_FLAG]: true, [CHAT_LAYOUTS_FLAG]: true },
+			workSessions: [SESSION],
+			workspaces: [APP],
+			activeWorkspaceId: APP.id,
+			presets: [
+				{
+					id: "desk",
+					name: "Floating desk",
+					template: {
+						version: 2,
+						arrangement: DESKTOP_ARRANGEMENT_ID,
+						activePaneId: "slot-1",
+						slots: [
+							{ id: "slot-1", kind: "test.desktop/agent" },
+							{ id: "slot-2", kind: "test.desktop/terminal" },
+						],
+						groups: [
+							{ id: "group-1", tabs: ["slot-1"], activePaneId: "slot-1", width: 480, pinned: true },
+							{
+								id: "group-2",
+								tabs: ["slot-2"],
+								activePaneId: "slot-2",
+								width: 360,
+								pinned: false,
+							},
+						],
+						arrangementData: {
+							[DESKTOP_ARRANGEMENT_ID]: {
+								frames: {
+									"group-1": {
+										x: 100,
+										y: 90,
+										width: 360,
+										height: 260,
+										zIndex: DESKTOP_PINNED_Z_BASE + 1,
+									},
+									"group-2": {
+										x: 480,
+										y: 120,
+										width: 340,
+										height: 240,
+										zIndex: 1,
+										minimized: true,
+									},
+								},
+							},
+						},
+					},
+				},
+			],
+			defaultPresetId: "desk",
+			guests: [desktopPlugin, testPanesPlugin],
+		});
+
+		await expect.element(page.getByTestId("workbench-launcher")).toBeVisible();
+		await run("new-empty-work-session");
+		await vi.waitFor(() => expect(win().getState().activeWorkSessionId).not.toBeNull());
+		const createdId = win().getState().activeWorkSessionId!;
+		await vi.waitFor(() => expect(panesState(createdId)?.arrangement).toBe(DESKTOP_ARRANGEMENT_ID));
+		await expect.element(page.getByTestId("chat-pane-desktop-surface")).toBeVisible();
+
+		const createdLayout = parseLayoutJson(panesState(createdId)?.layout)!;
+		expect(readDesktopFrames(createdLayout)).toEqual({
+			"preset:group-1": {
+				x: 100,
+				y: 90,
+				width: 360,
+				height: 260,
+				zIndex: DESKTOP_PINNED_Z_BASE + 1,
+			},
+			"preset:group-2": { x: 480, y: 120, width: 340, height: 240, zIndex: 1, minimized: true },
+		});
+	});
+});

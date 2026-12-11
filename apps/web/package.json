@@ -33,6 +33,7 @@
 		"@kilo-desktop/plugin-notebook": "workspace:*",
 		"@kilo-desktop/plugin-shell": "workspace:*",
 		"@kilo-desktop/plugin-terminal": "workspace:*",
+		"@kilo-desktop/plugin-work-session-desktop": "workspace:*",
 		"@kilo-desktop/plugin-work-sessions": "workspace:*",
 		"@kilo-desktop/plugin-workspace-board": "workspace:*",
 		"@kilo-desktop/ui": "workspace:*",

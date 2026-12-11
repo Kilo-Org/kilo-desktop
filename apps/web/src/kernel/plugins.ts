@@ -25,6 +25,8 @@ import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import { shellWebEntry } from "@kilo-desktop/plugin-shell/web";
 import terminalManifest from "@kilo-desktop/plugin-terminal/plugin.json";
 import { terminalWebEntry } from "@kilo-desktop/plugin-terminal/web";
+import workSessionDesktopManifest from "@kilo-desktop/plugin-work-session-desktop/plugin.json";
+import { workSessionDesktopWebEntry } from "@kilo-desktop/plugin-work-session-desktop/web";
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import { workSessionsWebEntry } from "@kilo-desktop/plugin-work-sessions/web";
 import boardManifest from "@kilo-desktop/plugin-workspace-board/plugin.json";
@@ -45,6 +47,7 @@ export const WEB_ENTRIES: Readonly<Record<string, PluginEntry>> = {
 	[environmentsManifest.id]: environmentsWebEntry,
 	[anacondaManifest.id]: anacondaWebEntry,
 	[boardManifest.id]: boardWebEntry,
+	[workSessionDesktopManifest.id]: workSessionDesktopWebEntry,
 	[developerManifest.id]: developerWebEntry,
 	[domainMapManifest.id]: domainMapWebEntry,
 };

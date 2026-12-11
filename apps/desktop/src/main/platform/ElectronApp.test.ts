@@ -180,6 +180,44 @@ describe("ElectronApp", () => {
 		if (calls) expect(adopt).toHaveBeenCalledWith("/profiles", "Kilo Desktop");
 	});
 
+	it.each([
+		["failed", { outcome: "failed", error: new Error("EBUSY") }, "Kilo Desktop Preview"],
+		[
+			"skipped while the Preview profile is in use",
+			{ outcome: "skipped", reason: "preview-profile-in-use" },
+			"Kilo Desktop Preview",
+		],
+		[
+			"skipped while the shared profile is newer",
+			{ outcome: "skipped", reason: "shared-profile-newer" },
+			"Kilo Desktop",
+		],
+	] as const)(
+		"runs on the right profile when the adoption is %s",
+		(_label, adoption, userDataName) => {
+			// A fresh shared profile would look newer on the next launch and block the retry.
+			const makeDirectory = vi.fn();
+			const electronApp = {
+				isPackaged: true,
+				getPath: vi.fn(() => "/profiles"),
+				setName: vi.fn(),
+				setPath: vi.fn(),
+			};
+
+			configureAppProfile(
+				electronApp as never,
+				makeDirectory,
+				"preview",
+				["kilo-desktop"],
+				() => adoption,
+			);
+
+			const userData = path.join("/profiles", userDataName);
+			expect(makeDirectory).toHaveBeenCalledWith(userData);
+			expect(electronApp.setPath).toHaveBeenCalledWith("userData", userData);
+		},
+	);
+
 	it("preserves an explicit user-data directory", () => {
 		const makeDirectory = vi.fn();
 		const electronApp = {

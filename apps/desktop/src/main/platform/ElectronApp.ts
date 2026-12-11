@@ -5,7 +5,11 @@ import { app, type App, type RelaunchOptions } from "electron";
 
 import { getAppIdentity, type AppEnvironment, type AppIdentity } from "$config/app-identity.js";
 
-import { adoptPreviewProfile, type PreviewProfileAdoption } from "./PreviewProfileAdoption.js";
+import {
+	adoptPreviewProfile,
+	PREVIEW_PROFILE_NAME,
+	type PreviewProfileAdoption,
+} from "./PreviewProfileAdoption.js";
 
 export interface ElectronAppMetadata {
 	readonly appPath: string;
@@ -37,10 +41,23 @@ export function configureAppProfile(
 	const appData = electronApp.getPath("appData");
 	const adoption =
 		environment === "preview" ? adoptPreview(appData, identity.userDataName) : undefined;
-	const userData = path.join(appData, identity.userDataName);
+	const userData = path.join(
+		appData,
+		adoptionPending(adoption) ? PREVIEW_PROFILE_NAME : identity.userDataName,
+	);
 	makeDirectory(userData);
 	electronApp.setPath("userData", userData);
 	return adoption;
+}
+
+// While the Preview profile could not be adopted, this launch keeps running on
+// it: a fresh shared profile would look newer next launch and end the retries.
+// A pre-update build still holding it gets the second-instance hand-off.
+function adoptionPending(adoption: PreviewProfileAdoption | undefined): boolean {
+	return (
+		adoption?.outcome === "failed" ||
+		(adoption?.outcome === "skipped" && adoption.reason === "preview-profile-in-use")
+	);
 }
 
 export class ElectronApp {

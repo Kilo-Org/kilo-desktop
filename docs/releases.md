@@ -52,7 +52,8 @@ newest of `Local State`, `Preferences` and `preferences.json`): a `Kilo Desktop`
 `Kilo Desktop (backup <timestamp>)`, and the old path becomes a link to the shared folder, because
 chats started without a workspace keep absolute folders inside it. Nothing is merged or deleted.
 The adoption is skipped while a running build holds either folder's lock, and a failed step
-is rolled back and retried on the next launch. Stable builds never adopt; a Preview user who
+is rolled back and retried on the next launch; until then the build runs on the Preview profile, so a
+fresh shared profile never looks newer than it. Stable builds never adopt; a Preview user who
 switched to Stable before this can swap the folders by hand the same way. On the next launch
 kilo.work-sessions imports any older-format data in the adopted folder as usual. Cookies and other
 data Chromium encrypts with the macOS Keychain key may not decrypt after the product rename.

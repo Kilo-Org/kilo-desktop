@@ -41,7 +41,8 @@ const PRODUCT_NAMES = {
 } as const satisfies Readonly<Record<AppEnvironment, string>>;
 
 // Preview and Stable share a profile so workspaces and preferences follow a
-// track switch. Data in an earlier Preview-only profile is not migrated.
+// track switch. Data in an earlier Preview-only profile is adopted on first
+// launch when it was used last, never merged (PreviewProfileAdoption).
 const USER_DATA_NAMES = {
 	development: "Kilo Desktop Dev",
 	preview: "Kilo Desktop",

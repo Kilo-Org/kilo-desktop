@@ -32,7 +32,7 @@
 	"devDependencies": {
 		"@anaconda/playwright-utils": "workspace:*",
 		"@playwright/test": "catalog:",
-		"@types/node": "^26.6.11",
+		"@types/node": "^26.6.12",
 		"playwright": "catalog:",
 		"typescript": "catalog:"
 	},

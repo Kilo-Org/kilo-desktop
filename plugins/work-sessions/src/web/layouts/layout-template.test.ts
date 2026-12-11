@@ -113,7 +113,7 @@ function fakePanes(initial: WorkSessionPanes, options: { singleton?: string } = 
 			state = { ...state, layout: input.layout, activePaneId: input.activePaneId ?? null };
 		},
 	);
-	const setArrangement = vi.fn(async ({ arrangement }: { arrangement: "tiles" | "carousel" }) => {
+	const setArrangement = vi.fn(async ({ arrangement }: { arrangement: string }) => {
 		state = { ...state, arrangement };
 	});
 	const handle = {
@@ -523,5 +523,84 @@ describe("applying a template", () => {
 		expect(panes.open).not.toHaveBeenCalled();
 		expect(panes.setLayout).not.toHaveBeenCalled();
 		expect(panes.setArrangement).toHaveBeenCalled();
+	});
+});
+
+describe("per-arrangement template data hooks", () => {
+	const CUSTOM = "test.arrangements/floating";
+
+	const makeFloatingHooks = () => ({
+		captureTemplateData(layout: PaneLayout, groupIdMap: ReadonlyMap<string, string>) {
+			const raw = layout.arrangementData?.[CUSTOM] as Record<string, number> | undefined;
+			if (!raw) return undefined;
+			const mapped: Record<string, number> = {};
+			for (const [liveId, templateId] of groupIdMap) {
+				if (raw[liveId] !== undefined) mapped[templateId] = raw[liveId]!;
+			}
+			return Object.keys(mapped).length > 0 ? mapped : undefined;
+		},
+		restoreTemplateData(
+			data: unknown,
+			layout: PaneLayout,
+			groupIdMap: ReadonlyMap<string, string>,
+		): PaneLayout {
+			const raw = data as Record<string, number>;
+			const restored: Record<string, number> = {};
+			for (const [templateId, builtId] of groupIdMap) {
+				if (raw[templateId] !== undefined) restored[builtId] = raw[templateId]!;
+			}
+			return {
+				...layout,
+				arrangementData: { ...layout.arrangementData, [CUSTOM]: restored },
+			};
+		},
+	});
+
+	it("captures and restores arrangementData through hooks, excluding omitted and dropped groups", async () => {
+		const arrangements = new Map([[CUSTOM, makeFloatingHooks()]]);
+		const liveLayout: PaneLayout = {
+			...createLayout([
+				descriptor({ id: "doc", kind: "document", title: "notes.md" }),
+				descriptor({ id: "chat-src", kind: "agent", title: "Agent" }),
+				descriptor({ id: "pty", kind: "tool", title: "Terminal" }),
+			]),
+			arrangementData: {
+				[CUSTOM]: { "group:doc": 10, "group:chat-src": 20, "group:pty": 30 },
+			},
+		};
+		const source = session(
+			[pane("doc", FILE, "notes.md"), pane("chat-src", AGENT), pane("pty", TERMINAL)],
+			liveLayout,
+			{ arrangement: CUSTOM },
+		);
+
+		const { template } = captureLayoutTemplate(source, kinds, arrangements);
+		expect(template.arrangementData).toEqual({
+			[CUSTOM]: { "group-1": 20, "group-2": 30 },
+		});
+		expect(layoutTemplateSchema.safeParse(template).success).toBe(true);
+
+		// Applying on a fresh session restores arrangementData mapped to the built group IDs.
+		const target = fakePanes(EMPTY_WORK_SESSION_PANES);
+		await applyLayoutTemplate(target.handle, "s", template, kinds, { arrangements });
+		const restored = parseLayoutJson(target.state().layout)!;
+		expect(restored.arrangementData).toEqual({
+			[CUSTOM]: { "preset:group-1": 20, "preset:group-2": 30 },
+		});
+
+		// Applying without the arrangement plugin registered ignores arrangementData cleanly.
+		const withoutPlugin = fakePanes(EMPTY_WORK_SESSION_PANES);
+		await applyLayoutTemplate(withoutPlugin.handle, "s", template, kinds);
+		expect(parseLayoutJson(withoutPlugin.state().layout)?.arrangementData).toBeUndefined();
+	});
+
+	it("omits arrangementData when the arrangement hook returns undefined", () => {
+		const arrangements = new Map([[CUSTOM, makeFloatingHooks()]]);
+		const { template } = captureLayoutTemplate(
+			session([pane("t", TERMINAL)], undefined, { arrangement: CUSTOM }),
+			kinds,
+			arrangements,
+		);
+		expect(template).not.toHaveProperty("arrangementData");
 	});
 });

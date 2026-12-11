@@ -6,6 +6,10 @@ import { useEffect, useEffectEvent, type RefObject } from "react";
  * or focused; never access its document or intercept its first interaction.
  * The canvas owns the timer and listeners and releases them on unmount.
  */
+function isEmbeddedFrame(element: Element | null | undefined): element is Element {
+	return element?.tagName === "IFRAME" || element?.tagName === "WEBVIEW";
+}
+
 export function usePaneFrameFocus(
 	canvasRef: RefObject<HTMLElement | null>,
 	onActivate: (paneId: string) => void,
@@ -30,7 +34,7 @@ export function usePaneFrameFocus(
 			if (document.hidden) return;
 			if (hoveredFrame && !canvas.contains(hoveredFrame)) hoveredFrame = null;
 			const frame = document.activeElement;
-			const ownsFrame = frame?.tagName === "IFRAME" && canvas.contains(frame);
+			const ownsFrame = isEmbeddedFrame(frame) && canvas.contains(frame);
 			if (!ownsFrame) {
 				focusedFrame = null;
 			} else if (document.hasFocus() && frame !== focusedFrame) {
@@ -45,7 +49,7 @@ export function usePaneFrameFocus(
 			timer = hostWindow.setTimeout(checkFocus, 0);
 		};
 		const onPointerOver = (event: PointerEvent) => {
-			if (!(event.target instanceof Element) || event.target.tagName !== "IFRAME") return;
+			if (!(event.target instanceof Element) || !isEmbeddedFrame(event.target)) return;
 			hoveredFrame = event.target;
 			scheduleCheck();
 		};

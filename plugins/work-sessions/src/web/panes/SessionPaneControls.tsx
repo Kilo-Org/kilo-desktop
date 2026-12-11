@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 
-import { useDomainObject } from "@kilo-desktop/kernel/web";
+import { useDomainObject, useExtensions } from "@kilo-desktop/kernel/web";
 
-import { Panes, type WorkSession } from "../../contracts";
+import { arrangementIdOf, PaneArrangement, Panes, type WorkSession } from "../../contracts";
 import { NewPanePicker } from "../canvas/NewPanePicker";
 import { PaneLaunchToolbar } from "../canvas/PaneLaunchToolbar";
-import { PaneSessionChrome } from "../canvas/PaneSessionChrome";
+import { PaneSessionChrome, type PaneSessionArrangementOption } from "../canvas/PaneSessionChrome";
 import { launchPane, setArrangement, type PanePlacement } from "../shared/pane-actions";
 import { usePaneKinds } from "../shared/pane-kinds";
 import { reportFailure } from "../shared/report-failure";
@@ -29,7 +29,8 @@ function useLaunch(workSession: WorkSession) {
 
 /**
  * The open work session's header controls: "+" and pinned kinds for a new
- * pane, then `children` (plugins' `end` actions), then the carousel toggle, last.
+ * pane, then `children` (plugins' `end` actions), then the contributed
+ * pane arrangement toggles, last.
  */
 export function SessionPaneControls({
 	workSession,
@@ -39,10 +40,29 @@ export function SessionPaneControls({
 	readonly children?: ReactNode;
 }) {
 	const panes = useDomainObject(Panes);
+	const contributedArrangements = useExtensions(PaneArrangement);
 	const state = useWorkSessionPanes(workSession.id);
 	const { kinds, launch } = useLaunch(workSession);
 	const track = useTracker();
 	const addable = kinds.inSession.some((kind) => kind.addable);
+
+	const sorted = [...contributedArrangements].sort((a, b) => a.metadata.order - b.metadata.order);
+	const defaultEntry = sorted.find((entry) => entry.metadata.isDefault);
+	const defaultArrangement = defaultEntry ? arrangementIdOf(defaultEntry) : "tiles";
+	const toggleOptions: PaneSessionArrangementOption[] = [];
+	for (const entry of sorted) {
+		if (entry.metadata.isDefault || !entry.implementation) continue;
+		toggleOptions.push({
+			id: arrangementIdOf(entry),
+			title: entry.metadata.title,
+			...(entry.metadata.activeHint ? { activeHint: entry.metadata.activeHint } : {}),
+			icon: entry.implementation.icon,
+			...(entry.metadata.qaId ? { qaId: entry.metadata.qaId } : {}),
+			...(entry.metadata.iconQaId ? { iconQaId: entry.metadata.iconQaId } : {}),
+			...(entry.metadata.hintQaId ? { hintQaId: entry.metadata.hintQaId } : {}),
+		});
+	}
+
 	return (
 		<>
 			{addable ? (
@@ -56,6 +76,8 @@ export function SessionPaneControls({
 			{state.panes.length > 0 ? (
 				<PaneSessionChrome
 					arrangement={state.arrangement}
+					defaultArrangement={defaultArrangement}
+					arrangements={toggleOptions}
 					onArrangementChange={(arrangement) => {
 						if (!panes) return;
 						void setArrangement(panes, workSession.id, arrangement, track).catch(

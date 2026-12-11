@@ -8,7 +8,7 @@ import {
 	PinOffIcon,
 	XIcon,
 } from "lucide-react";
-import type { FC, ReactNode } from "react";
+import type { FC, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 
 import type { PaneDescriptor } from "@kilo-desktop/pane-layout";
 import { Button } from "@kilo-desktop/ui/components/button";
@@ -54,9 +54,13 @@ export const PaneTabStrip: FC<{
 	showPinned?: boolean;
 	pinned?: boolean;
 	onPin?: () => void;
+	pinLabel?: { readonly pin: string; readonly unpin: string };
 	poppedOutPaneIds?: ReadonlySet<string>;
 	onSelect: (paneId: string) => void;
 	onActivateGroup?: () => void;
+	onGroupPointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+	onGroupDoubleClick?: () => void;
+	onDetachPane?: (paneId: string, point: { x: number; y: number }) => void;
 	onPopOut?: (paneId: string) => void;
 	onDockPoppedOut?: (paneId: string) => void;
 	expanded?: boolean;
@@ -84,9 +88,13 @@ export const PaneTabStrip: FC<{
 	showPinned = false,
 	pinned = false,
 	onPin,
+	pinLabel = { pin: "Pin column", unpin: "Unpin column" },
 	poppedOutPaneIds,
 	onSelect,
 	onActivateGroup,
+	onGroupPointerDown,
+	onGroupDoubleClick,
+	onDetachPane,
 	onPopOut,
 	onDockPoppedOut,
 	expanded = false,
@@ -102,7 +110,7 @@ export const PaneTabStrip: FC<{
 	tabMenu,
 }) => {
 	const { stripRef, suppressClickRef, startPointerDrag, onPointerDrag, finishPointerDrag } =
-		usePaneDrag({ onDrop, canDrop });
+		usePaneDrag({ onDrop, canDrop, onDetachPane });
 
 	return (
 		<PaneTabScrollArea
@@ -303,7 +311,17 @@ export const PaneTabStrip: FC<{
 				})}
 			</TabsPrimitive.List>
 			{trailing}
-			{onDrop ? (
+			{onGroupPointerDown ? (
+				<button
+					type="button"
+					aria-label="Move window"
+					className="-my-1.5 -ml-1 min-w-8 flex-1 shrink-0 cursor-grab touch-none active:cursor-grabbing"
+					data-qa-id={`chat-pane-group-drag-${groupId}`}
+					onClick={() => onActivateGroup?.()}
+					onDoubleClick={() => onGroupDoubleClick?.()}
+					onPointerDown={onGroupPointerDown}
+				/>
+			) : onDrop ? (
 				<button
 					type="button"
 					aria-label="Drag pane group"
@@ -327,10 +345,10 @@ export const PaneTabStrip: FC<{
 				/>
 			) : null}
 			{showPinned && onPin ? (
-				<PaneTabTooltip content={pinned ? "Unpin column" : "Pin column"}>
+				<PaneTabTooltip content={pinned ? pinLabel.unpin : pinLabel.pin}>
 					<Toggle
 						size="sm"
-						aria-label={pinned ? "Unpin column" : "Pin column"}
+						aria-label={pinned ? pinLabel.unpin : pinLabel.pin}
 						pressed={pinned}
 						className={cn(
 							"relative ml-auto opacity-0 transition-opacity group-focus-within/pane-tabs:opacity-100 group-hover/pane-tabs:opacity-100 group-data-[selected]/pane-tabs:opacity-100",

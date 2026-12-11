@@ -224,8 +224,32 @@ describe("column behavior", () => {
 });
 
 describe("projection", () => {
-	it("exposes only tiles and carousel arrangements", () => {
+	it("exposes built-in tiles and carousel arrangements and projects custom plugin arrangements", () => {
 		expect(ARRANGEMENTS).toEqual(["tiles", "carousel"]);
+		const layout = createLayout([pane("a"), pane("b")]);
+		const projected = projectLayout(layout, "test.arrangements/floating", 800);
+		expect(projected.groups.map((group) => group.pane.id)).toEqual(["a", "b"]);
+		expect(projected.overflowIds).toEqual([]);
+	});
+
+	it("preserves opaque per-arrangement data across serialization and group edits", () => {
+		const layout = {
+			...createLayout([pane("a"), pane("b")]),
+			arrangementData: {
+				"test.arrangements/floating": { frames: { "group:a": { x: 10, y: 20 } } },
+			},
+		};
+		const reparsed = parseLayoutJson(serializeLayout(layout));
+		expect(reparsed).toEqual(layout);
+
+		const afterRemove = removePane(layout, "b");
+		expect(afterRemove.arrangementData).toEqual(layout.arrangementData);
+
+		const malformed = parseLayoutJson({
+			...layout,
+			arrangementData: ["not-an-object"],
+		});
+		expect(malformed?.arrangementData).toBeUndefined();
 	});
 
 	it("tiles fits every column proportionally even below minimum widths", () => {

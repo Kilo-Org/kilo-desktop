@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { defineDomainObject, method } from "@kilo-desktop/kernel";
 
-import { ARRANGEMENTS } from "../model/panes";
+import { paneArrangementSchema } from "../model/panes";
 
 /** The `kernel/flag` (a LaunchDarkly key) that turns layout presets on. */
 export const CHAT_LAYOUTS_FLAG = "chat-layouts";
@@ -11,15 +11,18 @@ export const CHAT_LAYOUTS_FLAG_KEY = `kernel/flag:${CHAT_LAYOUTS_FLAG}`;
 
 const presetId = z.string().trim().min(1).max(128);
 const presetName = z.string().trim().min(1).max(100);
+const ARRANGEMENT_DATA_MAX_BYTES = 50_000;
 
 /**
  * A saved arrangement of panes: slots name a pane kind, groups place them as
- * the canvas does (columns, tabs, vertical stacks, widths, pins).
+ * the canvas does (columns, tabs, vertical stacks, widths, pins), and
+ * `arrangementData` carries opaque per-arrangement template state keyed by
+ * arrangement id.
  */
 export const layoutTemplateSchema = z
 	.object({
 		version: z.literal(2),
-		arrangement: z.enum(ARRANGEMENTS),
+		arrangement: paneArrangementSchema,
 		activePaneId: presetId.optional(),
 		slots: z.array(z.object({ id: presetId, kind: z.string().min(1).max(256) })).max(64),
 		groups: z
@@ -38,9 +41,19 @@ export const layoutTemplateSchema = z
 				}),
 			)
 			.max(64),
+		arrangementData: z.record(paneArrangementSchema, z.unknown()).optional(),
 	})
 	.superRefine((template, ctx) => {
 		const issue = (message: string) => ctx.addIssue({ code: "custom", message });
+		if (template.arrangementData !== undefined) {
+			try {
+				if (JSON.stringify(template.arrangementData).length > ARRANGEMENT_DATA_MAX_BYTES) {
+					issue("Arrangement data exceeds the size limit.");
+				}
+			} catch {
+				issue("Arrangement data must be JSON-serializable.");
+			}
+		}
 		const slots = new Set(template.slots.map((slot) => slot.id));
 		if (slots.size !== template.slots.length) issue("Slot IDs must be unique.");
 		if (new Set(template.groups.map((group) => group.id)).size !== template.groups.length) {

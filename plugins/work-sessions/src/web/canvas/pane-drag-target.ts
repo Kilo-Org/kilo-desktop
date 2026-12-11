@@ -130,13 +130,16 @@ export function resolvePaneDrop(
 	scrolling: boolean,
 ): DropResolution {
 	let scroll: ScrollTarget;
+	const isFloating = drag.canvas.dataset.dragMode === "floating";
 	const canvasRect = drag.canvas.getBoundingClientRect();
 	const aboveCanvas =
+		!isFloating &&
 		point.y >= Math.max(0, canvasRect.top - CANVAS_TOP_DROP_SLOP) &&
 		point.y < canvasRect.top &&
 		point.x >= canvasRect.left &&
 		point.x <= canvasRect.right;
 	const onRightEdge =
+		!isFloating &&
 		point.x >= canvasRect.right - OUTER_COLUMN_EDGE &&
 		point.x <= canvasRect.right + PANE_GAP &&
 		point.y >= canvasRect.top &&
@@ -166,6 +169,11 @@ export function resolvePaneDrop(
 			};
 		});
 	const groups = targets.filter((target) => Boolean(target.element.dataset.paneGroupId));
+	const orderedGroups = isFloating
+		? [...groups].sort(
+				(a, b) => Number(b.element.dataset.windowZ ?? 0) - Number(a.element.dataset.windowZ ?? 0),
+			)
+		: groups;
 	const columnGroupsFor = groupColumns(groups);
 	const rightmostGroup = groups
 		.filter((target) => target.rect.left < canvasRect.right && target.rect.right > canvasRect.left)
@@ -188,7 +196,7 @@ export function resolvePaneDrop(
 		rightColumnGroups.find((target) => target.element !== ownGroup) ?? rightColumnGroups[0];
 	const group =
 		rightEdgeGroup ??
-		groups.find(
+		orderedGroups.find(
 			(target) =>
 				target.element.dataset.paneGroupId &&
 				(containsPoint(target) ||
@@ -197,13 +205,14 @@ export function resolvePaneDrop(
 						point.x >= target.rect.left &&
 						point.x <= target.rect.right)),
 		) ??
-		groups.find((target) => containsPoint(target, PANE_GAP));
+		(isFloating ? undefined : groups.find((target) => containsPoint(target, PANE_GAP)));
 	const groupStrip = targets.find(
 		(target) => target.element.dataset.paneGroupTabs === group?.element.dataset.paneGroupId,
 	);
 	const splitAbove =
-		aboveCanvas ||
-		Boolean(groupStrip && group && point.y >= group.rect.top && point.y < groupStrip.rect.top);
+		!isFloating &&
+		(aboveCanvas ||
+			Boolean(groupStrip && group && point.y >= group.rect.top && point.y < groupStrip.rect.top));
 	const liveStrip = groupStrip?.element.getBoundingClientRect();
 	const strip =
 		groupStrip &&
@@ -279,16 +288,18 @@ export function resolvePaneDrop(
 				? nextTab
 					? "before"
 					: "after"
-				: groupPosition === "above"
+				: isFloating || groupPosition === "above"
 					? "inside"
 					: groupPosition!;
-	if (!tab) {
+	if (!tab && !isFloating) {
 		const boundary = sharedEdgeTarget(target, position, groups, point.y);
 		({ element, rect } = boundary.target);
 		position = boundary.position;
 	}
 	const columnGroups =
-		!tab && (position === "before" || position === "after") ? columnGroupsFor(element) : [];
+		!tab && !isFloating && (position === "before" || position === "after")
+			? columnGroupsFor(element)
+			: [];
 	if (columnGroups.length > 1) {
 		const anchor =
 			columnGroups.find((candidate) => candidate.element !== ownGroup) ?? columnGroups[0]!;

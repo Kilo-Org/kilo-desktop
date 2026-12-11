@@ -20,6 +20,7 @@ import {
 	CleanupSection,
 	LayoutPresets,
 	NewWorkSessionOption,
+	PaneArrangement,
 	PaneKind,
 	PermissionAutoAnswer,
 	ResourceAction,
@@ -63,6 +64,7 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 	extensionPoints: [
 		Vcs,
 		Opener,
+		PaneArrangement,
 		PaneKind,
 		WorkSessionMenu,
 		WorkSessionDecoration,

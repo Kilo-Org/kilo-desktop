@@ -73,13 +73,19 @@ const SETS_SSL_VERIFY = /^ssl_verify\s*:/m;
  * Makes the bundled conda trust the operating-system certificate store.
  *
  * Interim: this belongs to the payload build, next to its own `condarc.d`
- * rule; once a payload sets
- * `ssl_verify` itself, this steps aside (and should be deleted).
+ * rule; once a payload sets `ssl_verify` itself, this steps aside (and should
+ * be deleted).
  *
  * `$CONDA_ROOT` files sit below the user's in conda's search path, so a
- * user's `ssl_verify` in `~/.condarc` still wins; only system-wide files
- * (`C:\ProgramData\conda`, `/etc/conda`) rank lower. An environment variable
- * (`CONDA_SSL_VERIFY`) was rejected because it overrides every config file.
+ * user's `ssl_verify` in `~/.condarc`, `$CONDARC` or `CONDA_SSL_VERIFY` still
+ * wins. An environment variable was rejected because it overrides every
+ * config file.
+ *
+ * Trust policy, not just precedence: system-wide files (`C:\ProgramData\conda`,
+ * `/etc/conda`) rank below `$CONDA_ROOT`, so an admin's machine-wide
+ * `ssl_verify` pinned to a narrow CA bundle is replaced by every root in the
+ * OS store, silently. Admins keep theirs by marking it `#!final` (conda then
+ * ignores later files) or setting it per user or through `CONDARC`.
  *
  * Runs on every staging, including an already-staged payload, so staged
  * directories from before this change pick it up.

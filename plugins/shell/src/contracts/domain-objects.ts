@@ -217,6 +217,11 @@ export const onboardingStateSchema = z.object({
 });
 export type OnboardingState = z.output<typeof onboardingStateSchema>;
 
+/** Onboarding was finished or skipped at the current version; an older outcome means the tour shows again. */
+export function isOnboardingFinished(state: OnboardingState): boolean {
+	return state.outcome !== null && (state.version ?? 1) >= ONBOARDING_VERSION;
+}
+
 /** Whether first-run onboarding was finished or skipped. */
 export const Onboarding = defineDomainObject({
 	id: "kilo.shell/onboarding",
@@ -233,6 +238,27 @@ export const Onboarding = defineDomainObject({
 		shown: z.object({}),
 		completed: z.object({}),
 		skipped: z.object({}),
+	},
+});
+
+// --- Survey prompt ---
+
+/**
+ * The invitation to take a product survey, shown once it is due: from the
+ * third day the app is launched on, after onboarding, while the
+ * `survey-prompt` flag is on. Accepting or declining answers it for good;
+ * leaving it unanswered shows it again next launch.
+ */
+export const SurveyPrompt = defineDomainObject({
+	id: "kilo.shell/survey-prompt",
+	home: "main",
+	description: "The invitation to take a product survey, and whether it shows now.",
+	state: z.object({ visible: z.boolean() }),
+	methods: {
+		/** Opens the survey in the browser and stops asking. */
+		accept: method(nothing, nothing),
+		/** Stops asking. */
+		decline: method(nothing, nothing),
 	},
 });
 
@@ -280,6 +306,7 @@ export const SHELL_DOMAIN_OBJECTS = [
 	Navigation,
 	Notifications,
 	Onboarding,
+	SurveyPrompt,
 	Legal,
 	ShellWindow,
 ];

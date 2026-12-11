@@ -155,6 +155,11 @@
 			"description": "Whether onboarding was finished or skipped."
 		},
 		{
+			"id": "survey-prompt",
+			"home": "main",
+			"description": "The invitation to take a product survey, and whether it shows now."
+		},
+		{
 			"id": "legal",
 			"home": "main",
 			"description": "The legal documents shipped with the app, shown in About → Legal."
@@ -284,6 +289,11 @@
 					"id": "user-plugins",
 					"description": "User plugins: loading the user's own plugins, and Settings → Plugins. Off, none load and the page is hidden (applies from the next launch).",
 					"default": false
+				},
+				{
+					"id": "survey-prompt",
+					"description": "Invites people to take the product survey, from their third launch day.",
+					"default": false
 				}
 			],
 			"kernel/telemetry-event": [
@@ -314,6 +324,18 @@
 				{
 					"id": "reading-preferences-snapshot",
 					"name": "Reading Preferences Snapshot"
+				},
+				{
+					"id": "survey-prompt-shown",
+					"name": "Survey Prompt Shown"
+				},
+				{
+					"id": "survey-prompt-accepted",
+					"name": "Survey Prompt Accepted"
+				},
+				{
+					"id": "survey-prompt-declined",
+					"name": "Survey Prompt Declined"
 				}
 			],
 			"kilo.shell/settings-category": [

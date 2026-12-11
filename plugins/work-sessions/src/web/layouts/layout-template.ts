@@ -1,8 +1,11 @@
 import {
 	ARTIFACT_PANE_PREFERRED_WIDTH,
 	descriptor,
+	flattenPanes,
 	getPaneColumns,
 	PANE_MIN_WIDTH,
+	parseLayoutJson,
+	serializeLayout,
 	type PaneGroup,
 	type PaneKind as LayoutKind,
 	type PaneLayout,
@@ -51,9 +54,55 @@ export function templateArrangementsOf(
 	const map = new Map<string, TemplateArrangementHooks>();
 	for (const entry of entries) {
 		if (!entry.implementation) continue;
-		map.set(arrangementIdOf(entry), entry.implementation);
+		const id = arrangementIdOf(entry);
+		if (!map.has(id)) map.set(id, entry.implementation);
 	}
 	return map;
+}
+
+function captureArrangementData(
+	arrangements: TemplateArrangements | undefined,
+	arrangement: string,
+	layout: PaneLayout,
+	groupIdMap: ReadonlyMap<string, string>,
+): unknown {
+	const capture = arrangements?.get(arrangement)?.captureTemplateData;
+	if (!capture) return undefined;
+	try {
+		const raw = capture(layout, groupIdMap);
+		if (raw === undefined || raw === null) return undefined;
+		const json = JSON.stringify(raw);
+		if (json === undefined) return undefined;
+		return JSON.parse(json) as unknown;
+	} catch {
+		return undefined;
+	}
+}
+
+function restoreArrangementData(
+	arrangements: TemplateArrangements | undefined,
+	arrangement: string,
+	savedData: unknown,
+	built: PaneLayout,
+	groupIdMap: ReadonlyMap<string, string>,
+): PaneLayout {
+	const restore = arrangements?.get(arrangement)?.restoreTemplateData;
+	if (savedData === undefined || savedData === null || !restore || built.groups.length === 0) {
+		return built;
+	}
+	try {
+		const restored = restore(structuredClone(savedData), built, groupIdMap);
+		const parsed = parseLayoutJson(serializeLayout(restored));
+		if (!parsed || parsed.groups.length === 0) return built;
+		const allowedPanes = new Set(flattenPanes(built).map((pane) => pane.id));
+		const restoredPanes = flattenPanes(parsed);
+		if (restoredPanes.length === 0 || restoredPanes.some((pane) => !allowedPanes.has(pane.id))) {
+			return built;
+		}
+		return parsed;
+	} catch {
+		return built;
+	}
 }
 
 export interface CapturedTemplate {
@@ -125,7 +174,7 @@ export function captureLayoutTemplate(
 		groups.push(...columnGroups);
 	}
 	const active = activePaneId ?? groups[0]?.activePaneId;
-	const captured = arrangements?.get(state.arrangement)?.captureTemplateData?.(layout, groupIdMap);
+	const captured = captureArrangementData(arrangements, state.arrangement, layout, groupIdMap);
 	return {
 		template: {
 			version: 2,
@@ -276,9 +325,7 @@ export function buildTemplateLayout(
 		sizes: Object.fromEntries(groups.map((group) => [group.id, group.preferredWidth])),
 	};
 	const savedData = template.arrangementData?.[template.arrangement];
-	const restore = arrangements?.get(template.arrangement)?.restoreTemplateData;
-	if (savedData === undefined || !restore || groups.length === 0) return built;
-	return restore(savedData, built, groupIdMap);
+	return restoreArrangementData(arrangements, template.arrangement, savedData, built, groupIdMap);
 }
 
 /**

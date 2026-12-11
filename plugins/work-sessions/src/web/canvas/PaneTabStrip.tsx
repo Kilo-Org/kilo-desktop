@@ -312,6 +312,7 @@ export const PaneTabStrip: FC<{
 			{onGroupPointerDown ? (
 				<button
 					type="button"
+					tabIndex={-1}
 					aria-label="Move window"
 					className="-my-1.5 -ml-1 min-w-8 flex-1 shrink-0 cursor-grab touch-none active:cursor-grabbing"
 					data-qa-id={`chat-pane-group-drag-${groupId}`}

@@ -229,6 +229,7 @@ describe("projection", () => {
 		const layout = createLayout([pane("a"), pane("b")]);
 		const projected = projectLayout(layout, "test.arrangements/floating", 800);
 		expect(projected.groups.map((group) => group.pane.id)).toEqual(["a", "b"]);
+		expect(projected.columns.map((column) => column.width)).toEqual([480, 480]);
 		expect(projected.overflowIds).toEqual([]);
 	});
 

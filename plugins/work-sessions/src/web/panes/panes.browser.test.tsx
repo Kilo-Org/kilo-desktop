@@ -1393,13 +1393,24 @@ describe("live pane titles", () => {
 });
 
 describe("pane arrangements", () => {
-	it("toggles a contributed pane-arrangement and keeps live panes mounted across mode switches", async () => {
+	it("toggles a contributed pane-arrangement and keeps live panes mounted without reloading iframes across mode switches", async () => {
 		const mounts = vi.fn();
+		const iframeLoads = vi.fn();
 		const StatefulPane = ({ pane: entry }: PaneProps) => {
 			useEffect(() => {
 				mounts(entry.id);
 			}, [entry.id]);
-			return <div data-qa-id={`stateful-${entry.id}`}>{entry.title}</div>;
+			return (
+				<div data-qa-id={`stateful-${entry.id}`}>
+					{entry.title}
+					<iframe
+						title={entry.title}
+						data-qa-id={`stateful-frame-${entry.id}`}
+						srcDoc="<!doctype html><p>live</p>"
+						onLoad={() => iframeLoads(entry.id)}
+					/>
+				</div>
+			);
 		};
 		const statefulPlugin = paneKindPlugin("test.stateful", [
 			{
@@ -1491,6 +1502,10 @@ describe("pane arrangements", () => {
 		});
 
 		await expect.element(page.getByTestId("stateful-p1")).toBeVisible();
+		await vi.waitFor(() => expect(iframeLoads).toHaveBeenCalledTimes(1));
+		const frameEl = page.getByTestId("stateful-frame-p1").element() as HTMLIFrameElement;
+		const frameWindow = frameEl.contentWindow as (Window & { __marker?: string }) | null;
+		if (frameWindow) frameWindow.__marker = "alive";
 		expect(mounts).toHaveBeenCalledTimes(1);
 
 		const toggle = page.getByRole("button", { name: "Custom Mode" });
@@ -1501,11 +1516,27 @@ describe("pane arrangements", () => {
 		await expect.element(page.getByTestId("stateful-p1")).toBeVisible();
 		expect(state().arrangement).toBe("test.arrangement/custom");
 		expect(mounts).toHaveBeenCalledTimes(1);
+		expect(iframeLoads).toHaveBeenCalledTimes(1);
+		expect(
+			(
+				(page.getByTestId("stateful-frame-p1").element() as HTMLIFrameElement).contentWindow as
+					| (Window & { __marker?: string })
+					| null
+			)?.__marker,
+		).toBe("alive");
 
 		await toggle.click();
 		await expect.element(page.getByTestId("custom-arrangement-canvas")).not.toBeInTheDocument();
 		await expect.element(page.getByTestId("stateful-p1")).toBeVisible();
 		expect(state().arrangement).toBe("tiles");
 		expect(mounts).toHaveBeenCalledTimes(1);
+		expect(iframeLoads).toHaveBeenCalledTimes(1);
+		expect(
+			(
+				(page.getByTestId("stateful-frame-p1").element() as HTMLIFrameElement).contentWindow as
+					| (Window & { __marker?: string })
+					| null
+			)?.__marker,
+		).toBe("alive");
 	});
 });

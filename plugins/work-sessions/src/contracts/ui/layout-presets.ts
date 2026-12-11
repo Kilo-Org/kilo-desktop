@@ -47,7 +47,8 @@ export const layoutTemplateSchema = z
 		const issue = (message: string) => ctx.addIssue({ code: "custom", message });
 		if (template.arrangementData !== undefined) {
 			try {
-				if (JSON.stringify(template.arrangementData).length > ARRANGEMENT_DATA_MAX_BYTES) {
+				const serialized = JSON.stringify(template.arrangementData);
+				if (new TextEncoder().encode(serialized).byteLength > ARRANGEMENT_DATA_MAX_BYTES) {
 					issue("Arrangement data exceeds the size limit.");
 				}
 			} catch {

@@ -26,7 +26,7 @@ export {
 	type PaneLayout,
 } from "@kilo-desktop/pane-layout";
 
-import type { PaneStatus } from "../model/panes";
+import { paneArrangementSchema, type PaneStatus } from "../model/panes";
 
 /** Manifest metadata for a `kilo.work-sessions/pane-arrangement` contribution. */
 export const paneArrangementMetadataSchema = z.object({
@@ -46,7 +46,7 @@ export const paneArrangementMetadataSchema = z.object({
 	 * when different from the contribution's qualified key (used by built-ins
 	 * `"tiles"` and `"carousel"` for backwards compatibility).
 	 */
-	arrangementId: z.string().min(1).optional(),
+	arrangementId: paneArrangementSchema.optional(),
 	/** Stable `data-qa-id` override for the header mode toggle button. */
 	qaId: z.string().min(1).optional(),
 	/** Stable `data-qa-id` override for the header mode icon. */
@@ -74,6 +74,11 @@ export interface PaneArrangementGroupTabStripOptions {
 	readonly onSelectPane?: (paneId: string) => void;
 	readonly onGroupPointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
 	readonly onGroupDoubleClick?: () => void;
+	/**
+	 * Called in `"floating"` drag mode when a tab is dropped onto empty surface space
+	 * outside its own group. `point` is relative to the top-left of the arrangement's
+	 * `[data-pane-arrangement-surface]` element, falling back to the canvas root when absent.
+	 */
 	readonly onDetachPane?: (paneId: string, point: { x: number; y: number }) => void;
 }
 
@@ -151,7 +156,9 @@ export interface PaneArrangementImplementation {
 	/**
 	 * Drag-and-drop mode for tabs inside this arrangement:
 	 * - `"columns"` (default): edge/column splitting, vertical stacking, right-edge drops
-	 * - `"floating"`: z-ordered window hit-testing, merge-inside only, tear-off onto empty surface
+	 * - `"floating"`: topmost window hit-testing by paint order (`z-index`, optional numeric
+	 *   `data-window-z` fallback on `[data-pane-group-id]` elements), merge-inside only,
+	 *   and tear-off onto empty `[data-pane-arrangement-surface]` space
 	 */
 	readonly dragMode?: "columns" | "floating";
 	/** Optional transform after a drop or `move-pane-*` command (e.g. seeding frames for a newly split group). */

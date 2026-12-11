@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	definePlugin,
 	KernelDataCollection,
+	KernelFlagSource,
 	KernelOs,
 	KernelPlugins,
 	KernelTelemetrySink,
+	type FlagValue,
 	type TelemetryEnvelope,
 } from "@kilo-desktop/kernel";
 import { createMainKernel } from "@kilo-desktop/kernel/main";
@@ -55,11 +57,40 @@ function telemetrySink() {
 	return { registration, events };
 }
 
+/** A flag source whose `survey-prompt` value a test changes while the app runs, as LaunchDarkly would. */
+function surveyFlag(initial: boolean) {
+	let values: Record<string, FlagValue> = { "survey-prompt": initial };
+	const listeners = new Set<() => void>();
+	const registration = {
+		manifest: testManifest("test.flag-source", {
+			contributes: { extensions: { "kernel/flag-source": [{ id: "source" }] } },
+		}),
+		entry: definePlugin({
+			register(sdk) {
+				sdk.extensions.implement(KernelFlagSource, "source", {
+					values: () => values,
+					subscribe: (listener) => {
+						listeners.add(listener);
+						return () => listeners.delete(listener);
+					},
+					identify: () => {},
+				});
+			},
+		}),
+	};
+	const set = (enabled: boolean) => {
+		values = { "survey-prompt": enabled };
+		for (const listener of listeners) listener();
+	};
+	return { registration, set };
+}
+
 async function boot(
 	options: {
 		record?: Partial<SurveyRecord>;
 		enabled?: boolean;
-		onboarded?: boolean;
+		/** The onboarding version recorded as finished; false while it isn't. */
+		onboarded?: number | false;
 		storage?: ReturnType<typeof createMemoryStorage>;
 		campaign?: typeof CAMPAIGN;
 		/** What the OS answers when asked to open the survey. */
@@ -68,12 +99,14 @@ async function boot(
 ) {
 	const storage = options.storage ?? createMemoryStorage("/data/kilo.shell");
 	if (options.record) storage.saved.set("survey-prompt", { ...options.record });
-	if (options.onboarded ?? true)
-		storage.saved.set("onboarding", { onboarding: { outcome: "skipped", version: 2 } });
+	const onboarded = options.onboarded ?? 2;
+	if (onboarded !== false)
+		storage.saved.set("onboarding", { onboarding: { outcome: "skipped", version: onboarded } });
 	const sink = telemetrySink();
+	const flag = surveyFlag(options.enabled ?? true);
 	const opened: string[] = [];
 	const kernel = createMainKernel({
-		host: createTestHost({ flagOverrides: { "survey-prompt": options.enabled ?? true } }),
+		host: createTestHost(),
 		registrations: [
 			{
 				manifest,
@@ -87,6 +120,7 @@ async function boot(
 				}),
 			},
 			sink.registration,
+			flag.registration,
 		],
 		hostServices: () => ({ storage }),
 	});
@@ -110,7 +144,7 @@ async function boot(
 	const prompt = kernel.kernelSdk.domainObjects.get(SurveyPrompt)!;
 	const visible = () => prompt.getState().visible;
 	const saved = () => storage.saved.get("survey-prompt") as SurveyRecord | undefined;
-	return { kernel, prompt, visible, saved, storage, opened, events: sink.events };
+	return { kernel, prompt, visible, saved, storage, opened, events: sink.events, flag };
 }
 
 const DUE: Partial<SurveyRecord> = { launchDays: 2, lastLaunchDay: "2026-12-01", answered: [] };
@@ -146,6 +180,28 @@ describe("survey prompt", () => {
 		await waitAfterLaunch();
 
 		expect(visible()).toBe(true);
+	});
+
+	it("waits for onboarding of the current version, not an outdated one the tour shows again", async () => {
+		const { visible } = await boot({ record: DUE, onboarded: 1 });
+
+		await waitAfterLaunch();
+
+		expect(visible()).toBe(false);
+	});
+
+	it("hides when the flag turns off, even mid-wait", async () => {
+		const shown = await boot({ record: DUE });
+		await waitAfterLaunch();
+		expect(shown.visible()).toBe(true);
+
+		shown.flag.set(false);
+		expect(shown.visible()).toBe(false);
+
+		const waiting = await boot({ record: DUE });
+		waiting.flag.set(false);
+		await waitAfterLaunch();
+		expect(waiting.visible()).toBe(false);
 	});
 
 	it("stays hidden while the flag is off", async () => {

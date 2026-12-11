@@ -217,6 +217,11 @@ export const onboardingStateSchema = z.object({
 });
 export type OnboardingState = z.output<typeof onboardingStateSchema>;
 
+/** Onboarding was finished or skipped at the current version; an older outcome means the tour shows again. */
+export function isOnboardingFinished(state: OnboardingState): boolean {
+	return state.outcome !== null && (state.version ?? 1) >= ONBOARDING_VERSION;
+}
+
 /** Whether first-run onboarding was finished or skipped. */
 export const Onboarding = defineDomainObject({
 	id: "kilo.shell/onboarding",

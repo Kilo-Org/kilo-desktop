@@ -1,6 +1,11 @@
 import { useEffect } from "react";
 
-import { useContextKey, useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
+import {
+	useContextKey,
+	useDomainObject,
+	useDomainObjectState,
+	useKernel,
+} from "@kilo-desktop/kernel/web";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 
 import { SurveyPrompt } from "../../contracts";
@@ -15,6 +20,7 @@ const selectVisible = (state: { visible: boolean }) => state.visible;
  * shows (desktop only). It stays until answered: no timeout, no swipe away.
  */
 export function SurveyPromptHost() {
+	const kernel = useKernel();
 	const desktop = useContextKey("kernel/desktop");
 	const prompt = useDomainObject(SurveyPrompt);
 	const visible = useDomainObjectState(SurveyPrompt, selectVisible) ?? false;
@@ -23,7 +29,9 @@ export function SurveyPromptHost() {
 		if (!desktop || !visible || !prompt) return;
 		const answer = (method: "accept" | "decline") => {
 			toast.dismiss(TOAST_ID);
-			void prompt.methods[method](undefined).catch(() => undefined);
+			void prompt.methods[method](undefined).catch((error: unknown) =>
+				kernel.kernelSdk.logger.warn(`Could not ${method} the survey invitation`, error),
+			);
 		};
 		toast.custom(
 			() => <SurveyCard onAccept={() => answer("accept")} onDecline={() => answer("decline")} />,
@@ -32,7 +40,7 @@ export function SurveyPromptHost() {
 		return () => {
 			toast.dismiss(TOAST_ID);
 		};
-	}, [desktop, visible, prompt]);
+	}, [desktop, visible, prompt, kernel]);
 
 	return null;
 }

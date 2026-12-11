@@ -1,6 +1,6 @@
 import { KernelFlags, KernelOs, mainHost, type PluginSdk } from "@kilo-desktop/kernel";
 
-import { Onboarding, SurveyPrompt } from "../../contracts";
+import { isOnboardingFinished, Onboarding, SurveyPrompt } from "../../contracts";
 import type { TrackShellEvent } from "../telemetry";
 import { SURVEY_CAMPAIGN, type SurveyCampaign } from "./campaign";
 import {
@@ -33,8 +33,9 @@ export interface SurveyPromptOptions {
  * off. Declining, or accepting once the survey opened, records the campaign as
  * answered, so only a new campaign id asks again; an unanswered prompt
  * (including one whose survey failed to open) shows again next launch. The
- * launch count is best effort: it runs in kilo.shell's register(), where a
- * storage failure must not fail the plugin.
+ * launch count and the saved answer are best effort: a storage failure is
+ * logged, never thrown (the count runs in kilo.shell's register(), where a
+ * throw would fail the plugin).
  */
 export function provideSurveyPrompt(
 	sdk: PluginSdk,
@@ -68,7 +69,7 @@ export function provideSurveyPrompt(
 				record: store.snapshot(),
 				campaign,
 				enabled: flags?.ready === true && flags.flags[SURVEY_PROMPT_FLAG]?.value === true,
-				onboarded: onboarding?.outcome != null,
+				onboarded: onboarding !== undefined && isOnboardingFinished(onboarding),
 			});
 		};
 
@@ -96,7 +97,13 @@ export function provideSurveyPrompt(
 		};
 
 		const answer = (event: "survey-prompt-accepted" | "survey-prompt-declined") => {
-			store.set(recordAnswer(store.snapshot(), campaign.id));
+			try {
+				store.set(recordAnswer(store.snapshot(), campaign.id));
+			} catch (error) {
+				sdk.logger.warn(
+					`Could not save the survey answer; the prompt will show again next launch: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			}
 			hide();
 			track(event, { campaign: campaign.id });
 		};

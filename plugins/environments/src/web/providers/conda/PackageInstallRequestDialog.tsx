@@ -62,11 +62,11 @@ type Stage =
  *    already provide it. The check can wait behind a running conda job.
  * 2. **Channel not configured**: install from it once, add it and install,
  *    or cancel. Adding a channel is the person's decision.
- * 3. **Target**: a new environment (named after the package) or an
+ * 3. **Target**: a new environment (named after the first package) or an
  *    existing one.
  *
  * It then hands over to Add packages or Create environment, opened with the
- * package selected and the link's channel ahead of the others.
+ * link's packages selected and its channel ahead of the others.
  */
 export function PackageInstallRequestDialog({
 	request,
@@ -107,9 +107,12 @@ export function PackageInstallRequestDialog({
 	}, [invalidChannel, onDone]);
 
 	const preset = (): PackageInstallPreset => {
-		const packages = [{ name: request.package, version: request.version ?? null }];
+		const packages = request.packages.map((pkg) => ({
+			name: pkg.name,
+			version: pkg.version ?? null,
+		}));
 		// Passed even when configured: it goes first, so conda installs the
-		// package from it rather than from another channel that also has it.
+		// packages from it rather than from another channel that also has them.
 		return channel ? { packages, channels: [channel] } : { packages };
 	};
 
@@ -211,11 +214,33 @@ function Spec({ children }: { children: ReactNode }) {
 	return <code className="text-foreground font-mono">{children}</code>;
 }
 
+function isSinglePackage(request: PackageInstallRequest): boolean {
+	return request.packages.length === 1;
+}
+
 function InstallTitle({ request }: { request: PackageInstallRequest }) {
+	if (isSinglePackage(request)) {
+		return (
+			<DialogTitle>
+				Install <Spec>{request.packages[0]!.spec}</Spec>
+			</DialogTitle>
+		);
+	}
 	return (
-		<DialogTitle>
-			Install <Spec>{request.spec}</Spec>
-		</DialogTitle>
+		<>
+			<DialogTitle>Install {request.packages.length} packages</DialogTitle>
+			<ul
+				className="flex flex-wrap gap-x-3 gap-y-1"
+				aria-label="Packages to install"
+				data-qa-id="environments-install-link-packages"
+			>
+				{request.packages.map((pkg) => (
+					<li key={pkg.name}>
+						<Spec>{pkg.spec}</Spec>
+					</li>
+				))}
+			</ul>
+		</>
 	);
 }
 
@@ -306,7 +331,8 @@ function ChannelStep({
 			<DialogHeader>
 				<DialogTitle>Channel not configured</DialogTitle>
 				<DialogDescription data-qa-id="environments-install-link-channel-description">
-					<Spec>{request.spec}</Spec> is from <Spec>{request.channel}</Spec>,{" "}
+					{isSinglePackage(request) ? <Spec>{request.packages[0]!.spec}</Spec> : "These packages"}{" "}
+					{isSinglePackage(request) ? "is" : "are"} from <Spec>{request.channel}</Spec>,{" "}
 					{exact
 						? "which is not one of your conda channels."
 						: "which does not match any of your conda channels by name."}
@@ -385,7 +411,7 @@ function TargetStep({
 	const [query, setQuery] = useState("");
 	const newEnvironmentDescriptionId = useId();
 	const existingHeadingId = useId();
-	const suggestedName = suggestEnvironmentName(request.package, envs.data ?? []);
+	const suggestedName = suggestEnvironmentName(request.packages[0]!.name, envs.data ?? []);
 	const visible = matchingEnvironments(envs.data ?? [], query);
 
 	return (
@@ -398,7 +424,8 @@ function TargetStep({
 							From <Spec>{request.channel}</Spec>.{" "}
 						</>
 					) : null}
-					Install it into a new environment or one you already have.
+					Install {isSinglePackage(request) ? "it" : "them"} into a new environment or one you
+					already have.
 				</DialogDescription>
 			</DialogHeader>
 			<div className="border-border hover:bg-muted rounded-lg border transition-colors">

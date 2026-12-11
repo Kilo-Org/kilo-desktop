@@ -131,4 +131,37 @@ describe("themeBootstrapScript", () => {
 		expect(properties.size).toBe(0);
 		expect(appTheme?.textContent).toBe(".anaconda{}");
 	});
+
+	it("restores a cached custom accent before paint and rejects malformed values", () => {
+		const { appTheme } = runBootstrap({
+			[APP_THEME_STORAGE_KEY]: JSON.stringify({
+				themeId: "ocean",
+				accentId: "#38bdf8",
+				customAccent: {
+					light: { color: "#046e9d", foreground: "#ffffff" },
+					dark: { color: "#38bdf8", foreground: "#071e2b" },
+				},
+			}),
+		});
+
+		expect(appTheme?.textContent).toContain(".ocean{}");
+		expect(appTheme?.textContent).toContain("html:root{--primary-ink:var(--primary);");
+		expect(appTheme?.textContent).toContain("--primary:#046e9d;--primary-foreground:#ffffff;");
+		expect(appTheme?.textContent).toContain(
+			'html:root[data-theme="dark"]{--primary-ink:var(--primary);',
+		);
+		expect(appTheme?.textContent).toContain("--primary:#38bdf8;--primary-foreground:#071e2b;");
+
+		const injected = runBootstrap({
+			[APP_THEME_STORAGE_KEY]: JSON.stringify({
+				themeId: "ocean",
+				accentId: "#38bdf8",
+				customAccent: {
+					light: { color: "#046e9d;}body{color:red", foreground: "#ffffff" },
+					dark: { color: "#38bdf8", foreground: "#071e2b" },
+				},
+			}),
+		});
+		expect(injected.appTheme?.textContent).toBe(".ocean{}");
+	});
 });

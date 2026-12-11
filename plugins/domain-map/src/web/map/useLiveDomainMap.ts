@@ -18,7 +18,7 @@ const LABEL_CLASS =
 	"px-1 text-[10px] font-medium text-white/85 [text-shadow:0_1px_2px_rgb(0_0_0/0.9)]";
 const PLANE_LABEL_CLASS = "text-[11px] font-semibold tracking-widest text-white/45 uppercase";
 const TOOLTIP_CLASS =
-	"rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md";
+	"rounded-md bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md";
 
 interface SceneView {
 	readonly scene: DomainMapScene | null;

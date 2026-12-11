@@ -20,7 +20,7 @@ import {
 	type Unstable_TriggerItem,
 } from "@assistant-ui/react";
 import { ChevronLeftIcon, ChevronRightIcon, SparklesIcon } from "lucide-react";
-import { menuRow, menuSeparator } from "@kilo-desktop/ui/lib/menu-styles";
+import { menuRow, menuSeparator, menuSurface } from "@kilo-desktop/ui/lib/menu-styles";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 type IconComponent = ComponentType<{ className?: string }>;
@@ -268,7 +268,8 @@ export const ComposerTriggerPopover: FC<ComposerTriggerPopoverProps> = ({
 			data-slot="composer-trigger-popover"
 			data-side={opensBelow ? "bottom" : "top"}
 			className={cn(
-				"aui-composer-trigger-popover bg-popover/95 text-popover-foreground absolute start-0 z-50 flex w-full max-h-[min(20rem,calc(100dvh-14rem))] flex-col overflow-hidden rounded-lg shadow-md ring-1 ring-foreground/10 backdrop-blur-sm",
+				"aui-composer-trigger-popover absolute start-0 z-50 flex max-h-[min(20rem,calc(100dvh-14rem))] w-full flex-col overflow-hidden",
+				menuSurface,
 				opensBelow ? "top-full mt-2" : "bottom-full mb-2",
 				className,
 			)}

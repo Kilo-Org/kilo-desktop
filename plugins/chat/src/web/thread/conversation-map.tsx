@@ -9,7 +9,7 @@ import {
 	type PointerEvent,
 } from "react";
 
-import { Tooltip, TooltipContent } from "@kilo-desktop/ui/components/tooltip";
+import { TOOLTIP_DELAY_MS, Tooltip, TooltipContent } from "@kilo-desktop/ui/components/tooltip";
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
@@ -22,8 +22,6 @@ export interface ConversationMapEntry {
 }
 
 const TICK = '[data-slot="conversation-map-tick"]';
-/** Hover delay before the first preview; moving between ticks then swaps it at once. */
-const PREVIEW_DELAY_MS = 120;
 
 type Preview = { index: number; anchor: HTMLElement };
 
@@ -123,7 +121,7 @@ export const ConversationMap = memo(function ConversationMap({
 						side={side}
 						sideOffset={10}
 						arrowClassName="hidden"
-						className="bg-popover text-popover-foreground border-border-subtle ring-foreground/10 pointer-events-none flex w-60 max-w-60 flex-col items-start gap-0 rounded-xl p-3.5 text-left shadow-md ring-1"
+						className="bg-popover text-popover-foreground pointer-events-none flex w-60 max-w-60 flex-col items-start gap-0 rounded-xl p-3.5 text-left shadow-md"
 					>
 						{/* `anywhere`, not `break-word`: only it lets a long path or rule shrink the
 						    line's min-content, which the card's `items-start` column sizes to. */}
@@ -173,7 +171,7 @@ function useTickPreview() {
 			);
 			return;
 		}
-		timer.current = setTimeout(() => setCurrent(next), PREVIEW_DELAY_MS);
+		timer.current = setTimeout(() => setCurrent(next), TOOLTIP_DELAY_MS);
 	};
 
 	return {

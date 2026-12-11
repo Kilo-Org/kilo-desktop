@@ -12,6 +12,7 @@ import {
 } from "@kilo-desktop/ui/components/dropdown-menu";
 import { Popover, PopoverTrigger } from "@kilo-desktop/ui/components/popover";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
@@ -201,13 +202,12 @@ const ActionButton: FC<
 			</TooltipIconButton>
 		);
 	}
-	return (
+	const buttonNode = (
 		<button
 			type="button"
 			disabled={button.disabled}
 			aria-label={label}
 			aria-busy={button.busy || undefined}
-			title={button.tooltip}
 			data-qa-id={`kilo-composer-action-${id}`}
 			style={accentStyle(button.color)}
 			className={cn(
@@ -224,6 +224,17 @@ const ActionButton: FC<
 				</span>
 			</span>
 		</button>
+	);
+	if (!button.tooltip) return buttonNode;
+	return (
+		<Tooltip>
+			<TooltipTrigger
+				render={button.disabled ? <span className="inline-flex shrink-0" /> : buttonNode}
+			>
+				{button.disabled ? buttonNode : undefined}
+			</TooltipTrigger>
+			<TooltipContent side="bottom">{button.tooltip}</TooltipContent>
+		</Tooltip>
 	);
 };
 
@@ -244,24 +255,38 @@ const ActionMenu: FC<{ id: string; title: string; menu: ComposerActionMenu }> = 
 	title,
 	menu,
 }) => {
+	const [open, setOpen] = useState(false);
 	if (menu.hidden) return null;
+	const trigger = (
+		<DropdownMenuTrigger
+			disabled={menu.disabled}
+			style={accentStyle(menu.color)}
+			className={cn(
+				modelSelectorTriggerVariants({ variant: "ghost", size: "sm" }),
+				"shrink-0",
+				menu.color && ACCENT_CLASS,
+			)}
+			data-qa-id={`kilo-${id}-selector-trigger`}
+			aria-label={menu.ariaLabel ?? title}
+			aria-busy={menu.busy || undefined}
+		>
+			<TriggerContent id={id} trigger={{ ...menu, busy: false }} />
+		</DropdownMenuTrigger>
+	);
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger
-				disabled={menu.disabled}
-				style={accentStyle(menu.color)}
-				className={cn(
-					modelSelectorTriggerVariants({ variant: "ghost", size: "sm" }),
-					"shrink-0",
-					menu.color && ACCENT_CLASS,
-				)}
-				data-qa-id={`kilo-${id}-selector-trigger`}
-				aria-label={menu.ariaLabel ?? title}
-				aria-busy={menu.busy || undefined}
-				title={menu.tooltip}
-			>
-				<TriggerContent id={id} trigger={{ ...menu, busy: false }} />
-			</DropdownMenuTrigger>
+		<DropdownMenu open={open} onOpenChange={setOpen}>
+			{menu.tooltip ? (
+				<Tooltip disabled={open}>
+					<TooltipTrigger
+						render={menu.disabled ? <span className="inline-flex shrink-0" /> : trigger}
+					>
+						{menu.disabled ? trigger : undefined}
+					</TooltipTrigger>
+					<TooltipContent side="bottom">{menu.tooltip}</TooltipContent>
+				</Tooltip>
+			) : (
+				trigger
+			)}
 			<DropdownMenuContent
 				align={menu.align ?? "start"}
 				side="bottom"
@@ -318,29 +343,42 @@ const ActionPopover: FC<
 	const [open, setOpen] = useState(false);
 	if (trigger.hidden) return null;
 	const { Content } = implementation;
+	const triggerNode = (
+		<PopoverTrigger
+			disabled={trigger.disabled}
+			style={accentStyle(trigger.color)}
+			className={cn(
+				modelSelectorTriggerVariants({ variant: "ghost", size: "sm" }),
+				"min-w-0",
+				trigger.color && ACCENT_CLASS,
+			)}
+			data-qa-id={`kilo-${id}-selector-trigger`}
+			aria-label={trigger.ariaLabel ?? title}
+			aria-busy={trigger.busy || undefined}
+			onKeyDown={(event) => {
+				if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+					event.preventDefault();
+					setOpen(true);
+				}
+			}}
+		>
+			<TriggerContent id={id} trigger={{ ...trigger, busy: false }} />
+		</PopoverTrigger>
+	);
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger
-				disabled={trigger.disabled}
-				style={accentStyle(trigger.color)}
-				className={cn(
-					modelSelectorTriggerVariants({ variant: "ghost", size: "sm" }),
-					"min-w-0",
-					trigger.color && ACCENT_CLASS,
-				)}
-				data-qa-id={`kilo-${id}-selector-trigger`}
-				aria-label={trigger.ariaLabel ?? title}
-				aria-busy={trigger.busy || undefined}
-				title={trigger.tooltip}
-				onKeyDown={(event) => {
-					if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-						event.preventDefault();
-						setOpen(true);
-					}
-				}}
-			>
-				<TriggerContent id={id} trigger={{ ...trigger, busy: false }} />
-			</PopoverTrigger>
+			{trigger.tooltip ? (
+				<Tooltip disabled={open}>
+					<TooltipTrigger
+						render={trigger.disabled ? <span className="inline-flex min-w-0" /> : triggerNode}
+					>
+						{trigger.disabled ? triggerNode : undefined}
+					</TooltipTrigger>
+					<TooltipContent side="bottom">{trigger.tooltip}</TooltipContent>
+				</Tooltip>
+			) : (
+				triggerNode
+			)}
 			<Content {...context} open={open} close={() => setOpen(false)} />
 		</Popover>
 	);

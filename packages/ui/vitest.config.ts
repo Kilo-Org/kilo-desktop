@@ -55,6 +55,8 @@ export default defineConfig({
 						"@base-ui/react/popover",
 						"@base-ui/react/slider",
 						"@base-ui/react/switch",
+						"@base-ui/react/toggle",
+						"@base-ui/react/toggle-group",
 						"@base-ui/react/tooltip",
 						"cmdk",
 						"dompurify",

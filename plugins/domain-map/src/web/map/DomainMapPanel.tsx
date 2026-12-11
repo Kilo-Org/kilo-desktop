@@ -13,6 +13,7 @@ import { Label } from "@kilo-desktop/ui/components/label";
 import { ResizableHandle } from "@kilo-desktop/ui/components/resizable";
 import { Switch } from "@kilo-desktop/ui/components/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kilo-desktop/ui/components/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { ActivityEntry } from "./activity-log";
@@ -375,30 +376,44 @@ export function DomainMapPanel() {
 						showFeeds={effective.showFeeds}
 					/>
 					<div className="absolute top-2 right-2 flex items-center gap-1">
-						<Button
-							variant="ghost"
-							size="icon-xs"
-							className="text-white/75 hover:bg-white/10 hover:text-white"
-							title="Reset camera"
-							aria-label="Reset camera"
-							disabled={!scene}
-							onClick={() => scene?.resetCamera()}
-							data-qa-id="domain-map-reset"
-						>
-							<RotateCcwIcon />
-						</Button>
-						<Button
-							variant="ghost"
-							size="icon-xs"
-							className="text-white/75 hover:bg-white/10 hover:text-white"
-							title={preferences.showLog ? "Hide inspector" : "Show inspector"}
-							aria-label={preferences.showLog ? "Hide inspector" : "Show inspector"}
-							aria-pressed={preferences.showLog}
-							onClick={() => mapPreferences.set({ showLog: !preferences.showLog })}
-							data-qa-id="domain-map-log-toggle"
-						>
-							<PanelRightIcon />
-						</Button>
+						<Tooltip>
+							<TooltipTrigger
+								render={
+									<Button
+										variant="ghost"
+										size="icon-xs"
+										className="text-white/75 hover:bg-white/10 hover:text-white"
+										aria-label="Reset camera"
+										disabled={!scene}
+										onClick={() => scene?.resetCamera()}
+										data-qa-id="domain-map-reset"
+									/>
+								}
+							>
+								<RotateCcwIcon />
+							</TooltipTrigger>
+							<TooltipContent side="bottom">Reset camera</TooltipContent>
+						</Tooltip>
+						<Tooltip>
+							<TooltipTrigger
+								render={
+									<Button
+										variant="ghost"
+										size="icon-xs"
+										className="text-white/75 hover:bg-white/10 hover:text-white"
+										aria-label={preferences.showLog ? "Hide inspector" : "Show inspector"}
+										aria-pressed={preferences.showLog}
+										onClick={() => mapPreferences.set({ showLog: !preferences.showLog })}
+										data-qa-id="domain-map-log-toggle"
+									/>
+								}
+							>
+								<PanelRightIcon />
+							</TooltipTrigger>
+							<TooltipContent side="bottom">
+								{preferences.showLog ? "Hide inspector" : "Show inspector"}
+							</TooltipContent>
+						</Tooltip>
 					</div>
 					<Legend
 						map={map}

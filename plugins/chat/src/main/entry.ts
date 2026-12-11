@@ -1,5 +1,6 @@
 import { definePlugin, type PluginEntry } from "@kilo-desktop/kernel";
 
+import { activateAgentTools } from "./agent-tools";
 import { activateAutoApprove } from "./auto-approve";
 import { activateChatPanes } from "./chat-panes";
 import { activateDrafts } from "./drafts";
@@ -30,6 +31,7 @@ export function createChatMainEntry(options: ChatMainOptions = {}): PluginEntry 
 			activateHtmlRender(sdk, options);
 			activateMediaViewers(sdk);
 			activateChatPanes(sdk);
+			activateAgentTools(sdk);
 		},
 	});
 }

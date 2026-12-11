@@ -1,12 +1,22 @@
 import { z } from "zod";
 
 import { defineDomainObject, method } from "@kilo-desktop/kernel";
+import { chatModelSchema } from "@kilo-desktop/plugin-core/contracts";
+
+/** Initial agent mode and/or model pre-selected for a draft agent pane. */
+export const draftSelectionSchema = z.object({
+	agent: z.string().min(1).optional(),
+	model: chatModelSchema.optional(),
+});
+export type DraftSelection = z.output<typeof draftSelectionSchema>;
 
 export const workSessionDraftsSchema = z.object({
 	/** Text for the work session's next agent pane to start with (a new chat prefilled before its pane exists). */
 	text: z.string(),
 	/** Each agent pane's unsent text, by pane id. */
 	panes: z.record(z.string(), z.string()).optional(),
+	/** Initial agent/model pre-selection for a draft pane, by pane id. */
+	paneSelections: z.record(z.string(), draftSelectionSchema).optional(),
 });
 export type WorkSessionDrafts = z.output<typeof workSessionDraftsSchema>;
 
@@ -43,6 +53,18 @@ export const Drafts = defineDomainObject({
 				workSessionId: z.string().min(1).optional(),
 				paneId: z.string().min(1).optional(),
 				text: z.string(),
+			}),
+			z.undefined(),
+		),
+		/**
+		 * Initial agent/model selection for a draft pane; null (or empty selection)
+		 * drops it without touching the user's global model preferences.
+		 */
+		setSelection: method(
+			z.object({
+				workSessionId: z.string().min(1),
+				paneId: z.string().min(1),
+				selection: draftSelectionSchema.nullable(),
 			}),
 			z.undefined(),
 		),

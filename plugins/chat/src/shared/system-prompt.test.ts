@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { HTML_RENDER_SYSTEM_PROMPT } from "../../contracts";
+import { HTML_RENDER_SYSTEM_PROMPT } from "../contracts";
 import { chatSystemPrompt, sessionFolders, workspaceSystemPrompt } from "./system-prompt";
 
 const FOLDERS = [

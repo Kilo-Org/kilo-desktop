@@ -39,6 +39,7 @@ export function useAgentSelection(
 	catalog: KiloAgentCatalog | undefined,
 	threadId?: string,
 	chats?: ChatSelections,
+	initialDraftAgent?: string,
 ) {
 	const scope = threadId ?? DRAFT_SCOPE;
 	const [ownChats] = useState(() => new ChatSelections());
@@ -46,7 +47,11 @@ export function useAgentSelection(
 	const [drafts] = useState(() => new SelectionRecords<AgentSelection>());
 	const store = threadId === undefined ? drafts : chatAgents;
 	const selections = useSelectionRecords(store);
-	const selection = selections[scope] ?? DEFAULT_SELECTION;
+	const draftDefault: AgentSelection = initialDraftAgent
+		? { agent: initialDraftAgent, dirty: false }
+		: DEFAULT_SELECTION;
+	const selection =
+		selections[scope] ?? (threadId === undefined ? draftDefault : DEFAULT_SELECTION);
 	const selectedAgent = selection.agent;
 	const selectedAgentRef = useLatestRef(selectedAgent);
 	const catalogRef = useLatestRef(catalog);
@@ -96,7 +101,7 @@ export function useAgentSelection(
 		const draft = drafts.getSnapshot()[DRAFT_SCOPE];
 		chatAgents.update((current) => ({
 			...current,
-			[id]: draft ?? { agent: DEFAULT_AGENT, dirty: true },
+			[id]: draft ?? { agent: draftDefault.agent, dirty: true },
 		}));
 	};
 

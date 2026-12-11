@@ -21,7 +21,7 @@ import { ComposerActionSlotView } from "../composer/composer-actions";
 import { focusComposerIn } from "../composer-focus";
 import type { CreatedChat } from "../runtime/chat-backend";
 import { ChatConnectionProvider } from "../runtime/chat-connection";
-import { chatSystemPrompt, sessionFolders } from "../runtime/system-prompt";
+import { chatSystemPrompt, sessionFolders } from "../../shared/system-prompt";
 
 import "../thread/composer.css";
 

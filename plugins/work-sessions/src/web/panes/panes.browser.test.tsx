@@ -1,11 +1,14 @@
 import { TerminalIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { KernelWindowView, KernelWindows } from "@kilo-desktop/kernel";
+import { definePlugin, KernelWindowView, KernelWindows } from "@kilo-desktop/kernel";
 import type { MainKernel, MainKernelHost } from "@kilo-desktop/kernel/main";
+import { testManifest } from "@kilo-desktop/kernel/testing";
 import { KernelProvider, RenderContribution, useDomainObject } from "@kilo-desktop/kernel/web";
 import { flattenPanes, parseLayoutJson } from "@kilo-desktop/pane-layout";
+import { Tabs } from "@kilo-desktop/ui/components/tabs";
 import { revealInFileManagerLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 import { render } from "@testing-library/react";
 
@@ -22,9 +25,11 @@ import {
 } from "../../testing";
 import {
 	EMPTY_WORK_SESSION_PANES,
+	PaneArrangement,
 	Panes,
 	ResourceAction,
 	type Pane,
+	type PaneArrangementProps,
 	type PaneProps,
 	type WorkSessionPanes,
 } from "../../contracts";
@@ -1384,5 +1389,154 @@ describe("live pane titles", () => {
 		for (const listener of listeners) listener();
 
 		await expect.element(header.getByText("Renamed chat")).toBeVisible();
+	});
+});
+
+describe("pane arrangements", () => {
+	it("toggles a contributed pane-arrangement and keeps live panes mounted without reloading iframes across mode switches", async () => {
+		const mounts = vi.fn();
+		const iframeLoads = vi.fn();
+		const StatefulPane = ({ pane: entry }: PaneProps) => {
+			useEffect(() => {
+				mounts(entry.id);
+			}, [entry.id]);
+			return (
+				<div data-qa-id={`stateful-${entry.id}`}>
+					{entry.title}
+					<iframe
+						title={entry.title}
+						data-qa-id={`stateful-frame-${entry.id}`}
+						srcDoc="<!doctype html><p>live</p>"
+						onLoad={() => iframeLoads(entry.id)}
+					/>
+				</div>
+			);
+		};
+		const statefulPlugin = paneKindPlugin("test.stateful", [
+			{
+				id: "live",
+				metadata: { title: "Live", launch: { inSession: true } },
+				component: StatefulPane,
+			},
+		]);
+
+		const CustomCanvas = ({
+			dockedLayout,
+			activeGroupId,
+			renderGroupTabStrip,
+			renderGroupBody,
+			getPaneInfo,
+			parkDescendants,
+		}: PaneArrangementProps) => {
+			const surfaceRef = useRef<HTMLDivElement>(null);
+			useLayoutEffect(
+				() => () => {
+					if (surfaceRef.current) parkDescendants(surfaceRef.current);
+				},
+				[parkDescendants],
+			);
+			return (
+				<div
+					ref={surfaceRef}
+					className="flex min-h-0 min-w-0 flex-1 flex-col"
+					data-qa-id="custom-arrangement-canvas"
+					data-pane-arrangement-surface=""
+				>
+					{dockedLayout.groups.map((group) => {
+						const active = group.id === activeGroupId;
+						const info = getPaneInfo(group.activePaneId);
+						return (
+							<Tabs
+								key={group.id}
+								value={group.activePaneId}
+								className="flex min-h-0 min-w-0 flex-1 flex-col"
+								data-pane-group-id={group.id}
+							>
+								<span data-qa-id={`custom-info-${group.activePaneId}`}>{info?.title}</span>
+								{renderGroupTabStrip(group.id, {
+									active,
+									selectedPaneId: group.activePaneId,
+								})}
+								{renderGroupBody(group.id, {
+									active,
+									selectedPaneId: group.activePaneId,
+								})}
+							</Tabs>
+						);
+					})}
+				</div>
+			);
+		};
+
+		const arrangementPlugin: GuestPlugin = {
+			manifest: testManifest("test.arrangement", {
+				requires: { "kilo.work-sessions/pane-arrangement": "optional" },
+				contributes: {
+					extensions: {
+						"kilo.work-sessions/pane-arrangement": [
+							{
+								id: "custom",
+								title: "Custom Mode",
+								activeHint: "Custom Mode active",
+								order: 30,
+							},
+						],
+					},
+				},
+			}),
+			web: definePlugin({
+				register(sdk) {
+					sdk.extensions.implement(PaneArrangement, "custom", {
+						icon: TerminalIcon,
+						component: CustomCanvas,
+						canExpandSinglePane: true,
+						dragMode: "floating",
+					});
+				},
+			}),
+		};
+
+		const { state } = await renderPanes({
+			extraPlugins: [statefulPlugin, arrangementPlugin],
+			panes: withPanes([pane("p1", "test.stateful/live", "Alpha")]),
+		});
+
+		await expect.element(page.getByTestId("stateful-p1")).toBeVisible();
+		await vi.waitFor(() => expect(iframeLoads).toHaveBeenCalledTimes(1));
+		const frameEl = page.getByTestId("stateful-frame-p1").element() as HTMLIFrameElement;
+		const frameWindow = frameEl.contentWindow as (Window & { __marker?: string }) | null;
+		if (frameWindow) frameWindow.__marker = "alive";
+		expect(mounts).toHaveBeenCalledTimes(1);
+
+		const toggle = page.getByRole("button", { name: "Custom Mode" });
+		await toggle.click();
+
+		await expect.element(page.getByTestId("custom-arrangement-canvas")).toBeVisible();
+		await expect.element(page.getByTestId("custom-info-p1")).toHaveTextContent("Alpha");
+		await expect.element(page.getByTestId("stateful-p1")).toBeVisible();
+		expect(state().arrangement).toBe("test.arrangement/custom");
+		expect(mounts).toHaveBeenCalledTimes(1);
+		expect(iframeLoads).toHaveBeenCalledTimes(1);
+		expect(
+			(
+				(page.getByTestId("stateful-frame-p1").element() as HTMLIFrameElement).contentWindow as
+					| (Window & { __marker?: string })
+					| null
+			)?.__marker,
+		).toBe("alive");
+
+		await toggle.click();
+		await expect.element(page.getByTestId("custom-arrangement-canvas")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("stateful-p1")).toBeVisible();
+		expect(state().arrangement).toBe("tiles");
+		expect(mounts).toHaveBeenCalledTimes(1);
+		expect(iframeLoads).toHaveBeenCalledTimes(1);
+		expect(
+			(
+				(page.getByTestId("stateful-frame-p1").element() as HTMLIFrameElement).contentWindow as
+					| (Window & { __marker?: string })
+					| null
+			)?.__marker,
+		).toBe("alive");
 	});
 });

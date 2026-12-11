@@ -1,4 +1,4 @@
-import type { Pane, PaneArrangement, WorkSession, WorkSessionPanes } from "../../contracts/model";
+import type { Pane, PaneArrangementId, WorkSession, WorkSessionPanes } from "../../contracts/model";
 
 /*
  * Origin's saved panes: its main window's localStorage key
@@ -88,7 +88,7 @@ function readEntry(entry: UnknownRecord, workSession: WorkSession): WorkSessionP
 	const panes = [...agent, ...tabs];
 	if (panes.length === 0) return null;
 	const active = typeof entry.activeTabId === "string" ? entry.activeTabId : null;
-	const arrangement: PaneArrangement = entry.arrangement === "carousel" ? "carousel" : "tiles";
+	const arrangement: PaneArrangementId = entry.arrangement === "carousel" ? "carousel" : "tiles";
 	return {
 		panes,
 		activePaneId: panes.some((pane) => pane.id === active) ? active : panes[0]!.id,

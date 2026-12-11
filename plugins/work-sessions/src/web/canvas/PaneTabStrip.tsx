@@ -8,7 +8,7 @@ import {
 	PinOffIcon,
 	XIcon,
 } from "lucide-react";
-import type { FC, ReactNode } from "react";
+import type { FC, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 
 import type { PaneDescriptor } from "@kilo-desktop/pane-layout";
 import { Button } from "@kilo-desktop/ui/components/button";
@@ -57,6 +57,8 @@ export const PaneTabStrip: FC<{
 	poppedOutPaneIds?: ReadonlySet<string>;
 	onSelect: (paneId: string) => void;
 	onActivateGroup?: () => void;
+	onGroupPointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+	onDetachPane?: (paneId: string, point: { x: number; y: number }) => void;
 	onPopOut?: (paneId: string) => void;
 	onDockPoppedOut?: (paneId: string) => void;
 	expanded?: boolean;
@@ -87,6 +89,8 @@ export const PaneTabStrip: FC<{
 	poppedOutPaneIds,
 	onSelect,
 	onActivateGroup,
+	onGroupPointerDown,
+	onDetachPane,
 	onPopOut,
 	onDockPoppedOut,
 	expanded = false,
@@ -102,7 +106,7 @@ export const PaneTabStrip: FC<{
 	tabMenu,
 }) => {
 	const { stripRef, suppressClickRef, startPointerDrag, onPointerDrag, finishPointerDrag } =
-		usePaneDrag({ onDrop, canDrop });
+		usePaneDrag({ onDrop, canDrop, onDetachPane });
 
 	return (
 		<PaneTabScrollArea
@@ -303,7 +307,17 @@ export const PaneTabStrip: FC<{
 				})}
 			</TabsPrimitive.List>
 			{trailing}
-			{onDrop ? (
+			{onGroupPointerDown ? (
+				<button
+					type="button"
+					tabIndex={-1}
+					aria-label="Move window"
+					className="-my-1.5 -ml-1 min-w-8 flex-1 shrink-0 cursor-grab touch-none active:cursor-grabbing"
+					data-qa-id={`chat-pane-group-drag-${groupId}`}
+					onClick={() => onActivateGroup?.()}
+					onPointerDown={onGroupPointerDown}
+				/>
+			) : onDrop ? (
 				<button
 					type="button"
 					aria-label="Drag pane group"

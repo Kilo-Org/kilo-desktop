@@ -103,6 +103,42 @@ describe("layout presets", () => {
 		).rejects.toMatchObject({ code: "VALIDATION" });
 	});
 
+	it("persists optional arrangementData on templates and rejects oversized payloads", async () => {
+		const { layouts, storage } = await boot();
+		const arrangementData = {
+			"test.arrangements/floating": {
+				frames: { g1: { x: 40, y: 50, width: 480, height: 360, zIndex: 1 } },
+			},
+		};
+
+		const saved = await layouts.methods.save({
+			name: "Floating",
+			template: {
+				...TEMPLATE,
+				arrangement: "test.arrangements/floating",
+				arrangementData,
+			},
+		});
+		expect(saved.template.arrangementData).toEqual(arrangementData);
+
+		const restarted = await boot({ storage });
+		expect(restarted.layouts.getState().presets[0]?.template.arrangementData).toEqual(
+			arrangementData,
+		);
+
+		await expect(
+			layouts.methods.save({
+				name: "Huge",
+				template: {
+					...TEMPLATE,
+					arrangementData: {
+						"test.arrangements/floating": { blob: "x".repeat(60_000) },
+					},
+				},
+			}),
+		).rejects.toMatchObject({ code: "VALIDATION" });
+	});
+
 	it("adopts origin's presets once, mapping slot types to pane kinds", async () => {
 		const v1 = (slots: { id: string; type: string }[]) => ({
 			version: 1,

@@ -1,6 +1,9 @@
+import { Columns2Icon, GalleryHorizontalIcon } from "lucide-react";
+
 import type { PluginSdk } from "@kilo-desktop/kernel";
 import { Main, TopBarAction, TopBarTitle } from "@kilo-desktop/plugin-shell/contracts";
 
+import { PaneArrangement } from "../../contracts";
 import {
 	ViewTopBarActions,
 	ViewTopBarTitle,
@@ -18,6 +21,8 @@ import { WorkSessionsMain } from "./WorkSessionsMain";
 export function activateCanvas(sdk: PluginSdk): void {
 	if (sdk.context.get("kernel/secondaryWindow")) return;
 	sdk.extensions.implement(Main, "work-sessions", { component: WorkSessionsMain });
+	sdk.extensions.implement(PaneArrangement, "tiles", { icon: Columns2Icon });
+	sdk.extensions.implement(PaneArrangement, "carousel", { icon: GalleryHorizontalIcon });
 	// Listed only while what they show is there (see plugin.json `when`), so the
 	// New Session page leaves the window's top bar empty.
 	sdk.extensions.implement(TopBarTitle, "session-title", WorkSessionTopBarTitle);

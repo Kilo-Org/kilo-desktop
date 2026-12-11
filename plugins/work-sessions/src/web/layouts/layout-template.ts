@@ -1,14 +1,24 @@
 import {
 	ARTIFACT_PANE_PREFERRED_WIDTH,
 	descriptor,
+	flattenPanes,
 	getPaneColumns,
 	PANE_MIN_WIDTH,
+	parseLayoutJson,
+	serializeLayout,
 	type PaneGroup,
 	type PaneKind as LayoutKind,
 	type PaneLayout,
 } from "@kilo-desktop/pane-layout";
 import type { EntityRef } from "@kilo-desktop/kernel";
-import type { LayoutTemplate, Pane, WorkSessionPanes } from "../../contracts";
+import {
+	arrangementIdOf,
+	type LayoutTemplate,
+	type Pane,
+	type PaneArrangementImplementation,
+	type PaneArrangementMetadata,
+	type WorkSessionPanes,
+} from "../../contracts";
 import { panesInOrder, saveLayout, sessionPanesOf, type PanesHandle } from "../shared/pane-actions";
 import { sessionLayout } from "../shared/session-layout";
 
@@ -23,6 +33,78 @@ export interface TemplateKinds {
 		}
 	>;
 	readonly layoutKindOf: (kind: string) => LayoutKind;
+}
+
+/** Optional per-arrangement capture/restore hooks keyed by persisted arrangement id. */
+export type TemplateArrangementHooks = Pick<
+	PaneArrangementImplementation,
+	"captureTemplateData" | "restoreTemplateData"
+>;
+
+export type TemplateArrangements = ReadonlyMap<string, TemplateArrangementHooks>;
+
+/** Maps contributed `kilo.work-sessions/pane-arrangement` entries by persisted arrangement id. */
+export function templateArrangementsOf(
+	entries: readonly {
+		readonly key: string;
+		readonly metadata: PaneArrangementMetadata;
+		readonly implementation?: PaneArrangementImplementation;
+	}[],
+): TemplateArrangements {
+	const map = new Map<string, TemplateArrangementHooks>();
+	for (const entry of entries) {
+		if (!entry.implementation) continue;
+		const id = arrangementIdOf(entry);
+		if (!map.has(id)) map.set(id, entry.implementation);
+	}
+	return map;
+}
+
+function captureArrangementData(
+	arrangements: TemplateArrangements | undefined,
+	arrangement: string,
+	layout: PaneLayout,
+	groupIdMap: ReadonlyMap<string, string>,
+): unknown {
+	const capture = arrangements?.get(arrangement)?.captureTemplateData;
+	if (!capture) return undefined;
+	try {
+		const raw = capture(layout, groupIdMap);
+		if (raw === undefined || raw === null) return undefined;
+		const json = JSON.stringify(raw);
+		if (json === undefined) return undefined;
+		return JSON.parse(json) as unknown;
+	} catch {
+		return undefined;
+	}
+}
+
+function restoreArrangementData(
+	arrangements: TemplateArrangements | undefined,
+	arrangement: string,
+	savedData: unknown,
+	built: PaneLayout,
+	groupIdMap: ReadonlyMap<string, string>,
+): PaneLayout {
+	const restore = arrangements?.get(arrangement)?.restoreTemplateData;
+	if (savedData === undefined || savedData === null || !restore || built.groups.length === 0) {
+		return built;
+	}
+	// The hook gets copies so in-place edits cannot corrupt the fallback layout
+	// or widen the allow-list it is checked against.
+	const allowedPanes = new Set(flattenPanes(built).map((pane) => pane.id));
+	try {
+		const restored = restore(structuredClone(savedData), structuredClone(built), groupIdMap);
+		const parsed = parseLayoutJson(serializeLayout(restored));
+		if (!parsed || parsed.groups.length === 0) return built;
+		const restoredPanes = flattenPanes(parsed);
+		if (restoredPanes.length === 0 || restoredPanes.some((pane) => !allowedPanes.has(pane.id))) {
+			return built;
+		}
+		return parsed;
+	} catch {
+		return built;
+	}
 }
 
 export interface CapturedTemplate {
@@ -47,12 +129,14 @@ function recreatable(kinds: TemplateKinds, kind: string | undefined): boolean {
 export function captureLayoutTemplate(
 	state: WorkSessionPanes,
 	kinds: TemplateKinds,
+	arrangements?: TemplateArrangements,
 ): CapturedTemplate {
 	const layout = sessionLayout(state, kinds.layoutKindOf);
 	const kindOf = new Map(state.panes.map((pane) => [pane.id, pane.kind]));
 	const slots: LayoutTemplate["slots"] = [];
 	const groups: TemplateGroup[] = [];
 	const omittedTitles: string[] = [];
+	const groupIdMap = new Map<string, string>();
 	let activePaneId: string | undefined;
 	for (const column of getPaneColumns(layout.groups, layout.sizes)) {
 		const columnGroups: TemplateGroup[] = [];
@@ -71,8 +155,10 @@ export function captureLayoutTemplate(
 			}
 			const tabs = [...ids.values()];
 			if (tabs.length === 0) continue;
+			const templateGroupId = `group-${groups.length + columnGroups.length + 1}`;
+			groupIdMap.set(group.id, templateGroupId);
 			columnGroups.push({
-				id: `group-${groups.length + columnGroups.length + 1}`,
+				id: templateGroupId,
 				tabs,
 				activePaneId: ids.get(group.activePaneId) ?? tabs[0]!,
 				width: column.width,
@@ -90,6 +176,7 @@ export function captureLayoutTemplate(
 		groups.push(...columnGroups);
 	}
 	const active = activePaneId ?? groups[0]?.activePaneId;
+	const captured = captureArrangementData(arrangements, state.arrangement, layout, groupIdMap);
 	return {
 		template: {
 			version: 2,
@@ -97,6 +184,7 @@ export function captureLayoutTemplate(
 			...(active === undefined ? {} : { activePaneId: active }),
 			slots,
 			groups,
+			...(captured === undefined ? {} : { arrangementData: { [state.arrangement]: captured } }),
 		},
 		omittedTitles,
 	};
@@ -131,6 +219,8 @@ export interface TemplateOptions {
 	 * declined). Panes that stay keep a column at the end.
 	 */
 	readonly close?: (pane: Pane) => Promise<boolean>;
+	/** Contributed `pane-arrangement` hooks used to restore `template.arrangementData`. */
+	readonly arrangements?: TemplateArrangements;
 }
 
 /**
@@ -181,18 +271,22 @@ export function buildTemplateLayout(
 	panesBySlot: ReadonlyMap<string, Pane>,
 	extras: readonly Pane[],
 	layoutKindOf: (kind: string) => LayoutKind,
+	arrangements?: TemplateArrangements,
 ): PaneLayout {
 	const place = (pane: Pane) =>
 		descriptor({ id: pane.id, kind: layoutKindOf(pane.kind), title: pane.title });
+	const groupIdMap = new Map<string, string>();
 	const groups: PaneGroup[] = template.groups.flatMap((group) => {
 		const tabs = group.tabs.flatMap((slotId) => {
 			const pane = panesBySlot.get(slotId);
 			return pane ? [place(pane)] : [];
 		});
 		if (tabs.length === 0) return [];
+		const builtId = `preset:${group.id}`;
+		groupIdMap.set(group.id, builtId);
 		return [
 			{
-				id: `preset:${group.id}`,
+				id: builtId,
 				tabs,
 				activePaneId: panesBySlot.get(group.activePaneId)?.id ?? tabs[0]!.id,
 				preferredWidth: Math.max(PANE_MIN_WIDTH, group.width),
@@ -227,11 +321,13 @@ export function buildTemplateLayout(
 	}
 	const templateActive =
 		template.activePaneId === undefined ? undefined : panesBySlot.get(template.activePaneId)?.id;
-	return {
+	const built: PaneLayout = {
 		groups,
 		activePaneId: templateActive ?? groups[0]?.activePaneId ?? "",
 		sizes: Object.fromEntries(groups.map((group) => [group.id, group.preferredWidth])),
 	};
+	const savedData = template.arrangementData?.[template.arrangement];
+	return restoreArrangementData(arrangements, template.arrangement, savedData, built, groupIdMap);
 }
 
 /**
@@ -244,7 +340,7 @@ export async function applyLayoutTemplate(
 	workSessionId: string,
 	template: LayoutTemplate,
 	kinds: TemplateKinds,
-	{ closed, close }: TemplateOptions = {},
+	{ closed, close, arrangements }: TemplateOptions = {},
 ): Promise<void> {
 	const plan = planLayoutTemplate(template, sessionPanesOf(panes, workSessionId), kinds, {
 		...(closed ? { closed } : {}),
@@ -271,7 +367,7 @@ export async function applyLayoutTemplate(
 		placed.add(pane.id);
 		bySlot.set(slotId, pane);
 	}
-	const layout = buildTemplateLayout(template, bySlot, kept, kinds.layoutKindOf);
+	const layout = buildTemplateLayout(template, bySlot, kept, kinds.layoutKindOf, arrangements);
 	if (layout.groups.length > 0) await saveLayout(panes, workSessionId, layout);
 	await panes.methods.setArrangement({ workSessionId, arrangement: template.arrangement });
 }

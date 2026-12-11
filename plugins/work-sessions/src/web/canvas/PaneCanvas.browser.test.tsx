@@ -14,6 +14,9 @@ import {
 	togglePin,
 } from "@kilo-desktop/pane-layout";
 
+import { Tabs } from "@kilo-desktop/ui/components/tabs";
+
+import type { PaneArrangementImplementation, PaneArrangementProps } from "../../contracts";
 import { PaneCanvas } from "./PaneCanvas";
 import { startPaneDrag } from "./test-helpers";
 import type { CanvasPaneKind } from "../shared/pane-kinds";
@@ -1922,5 +1925,309 @@ describe("PaneCanvas", () => {
 		expect(terminalTab?.querySelector("[data-slot='shortcut-hint']")).toHaveTextContent("⌘2");
 		expect(agentTab?.querySelector("[data-slot='shortcut-hint']")).toBeNull();
 		await expect.element(page.getByTestId("chat-pane-close-tab-terminal")).not.toBeVisible();
+	});
+
+	it("renders unregistered custom arrangements as tiled flex columns with resize handles", () => {
+		const layout = createLayout(
+			[
+				{ id: "agent", kind: "agent", title: "Chat" },
+				{ id: "terminal", kind: "tool", title: "Terminal" },
+			],
+			"agent",
+		);
+		const { baseElement } = render(
+			<div style={{ display: "flex", width: 900, height: 400 }}>
+				<PaneCanvas
+					arrangement="test.missing/custom"
+					kinds={[]}
+					layout={layout}
+					onLaunch={vi.fn()}
+					onLayoutChange={vi.fn()}
+					onSelectPane={vi.fn()}
+					renderPane={(paneId) => <div>{paneId}</div>}
+				/>
+			</div>,
+		);
+		const columns = baseElement.querySelectorAll<HTMLElement>("[data-column-id]");
+		expect(columns).toHaveLength(2);
+		expect(columns[0]?.style.width).toBe("");
+		expect(columns[0]?.style.flex).not.toBe("");
+		expect(columns[0]?.className).not.toContain("shrink-0");
+		expect(baseElement.querySelectorAll("[data-qa-id='chat-pane-resize']")).toHaveLength(1);
+	});
+
+	it("updates layout active tab by default and keeps park callbacks stable for contributed arrangements", async () => {
+		const initial = movePaneToGroup(
+			createLayout(
+				[
+					{ id: "agent", kind: "agent", title: "Chat" },
+					{ id: "terminal", kind: "tool", title: "Terminal" },
+				],
+				"agent",
+			),
+			"terminal",
+			"group:agent",
+		);
+		const onLayoutChange = vi.fn();
+		const onSelectPane = vi.fn();
+		const seenParkPanes = new Set<PaneArrangementProps["parkPanes"]>();
+		const seenParkDescendants = new Set<PaneArrangementProps["parkDescendants"]>();
+		const cleanupRuns = vi.fn();
+
+		const CustomArrangement = ({
+			dockedLayout,
+			activeGroupId,
+			renderGroupTabStrip,
+			renderGroupBody,
+			parkPanes,
+			parkDescendants,
+		}: PaneArrangementProps) => {
+			seenParkPanes.add(parkPanes);
+			seenParkDescendants.add(parkDescendants);
+			const surfaceRef = useRef<HTMLDivElement>(null);
+			useLayoutEffect(
+				() => () => {
+					cleanupRuns();
+					if (surfaceRef.current) parkDescendants(surfaceRef.current);
+				},
+				[parkDescendants],
+			);
+			return (
+				<div ref={surfaceRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
+					{dockedLayout.groups.map((group) => (
+						<Tabs
+							key={group.id}
+							value={group.activePaneId}
+							className="flex min-h-0 min-w-0 flex-1 flex-col"
+							data-pane-group-id={group.id}
+						>
+							{renderGroupTabStrip(group.id, {
+								active: group.id === activeGroupId,
+								selectedPaneId: group.activePaneId,
+							})}
+							{renderGroupBody(group.id, {
+								active: group.id === activeGroupId,
+								selectedPaneId: group.activePaneId,
+							})}
+						</Tabs>
+					))}
+				</div>
+			);
+		};
+
+		const activeArrangement: PaneArrangementImplementation = {
+			icon: TerminalIcon,
+			component: CustomArrangement,
+		};
+
+		const { baseElement, rerender } = render(
+			<div style={{ display: "flex", width: 900, height: 400 }}>
+				<PaneCanvas
+					arrangement="test.custom/mode"
+					activeArrangement={activeArrangement}
+					kinds={[]}
+					layout={initial}
+					onLaunch={vi.fn()}
+					onLayoutChange={onLayoutChange}
+					onSelectPane={onSelectPane}
+					renderPane={(paneId) => <div>{paneId}</div>}
+				/>
+			</div>,
+		);
+
+		await page.elementLocator(baseElement).getByTestId("chat-pane-tab-terminal").click();
+
+		expect(onLayoutChange).toHaveBeenCalledTimes(1);
+		expect(onLayoutChange.mock.calls[0]?.[0]?.activePaneId).toBe("terminal");
+		expect(onLayoutChange.mock.calls[0]?.[0]?.groups[0]?.activePaneId).toBe("terminal");
+		expect(onSelectPane).toHaveBeenCalledWith("terminal");
+
+		rerender(
+			<div style={{ display: "flex", width: 900, height: 400 }}>
+				<PaneCanvas
+					arrangement="test.custom/mode"
+					activeArrangement={activeArrangement}
+					kinds={[]}
+					layout={setActivePane(initial, "terminal")}
+					onLaunch={vi.fn()}
+					onLayoutChange={onLayoutChange}
+					onSelectPane={onSelectPane}
+					renderPane={(paneId) => <div>{paneId}</div>}
+				/>
+			</div>,
+		);
+
+		expect(seenParkPanes.size).toBe(1);
+		expect(seenParkDescendants.size).toBe(1);
+		expect(cleanupRuns).not.toHaveBeenCalled();
+	});
+
+	it("activates a custom arrangement pane on embedded iframe focus via renderGroupBody", async () => {
+		const layout = createLayout(
+			[
+				{ id: "agent", kind: "agent", title: "Chat" },
+				{ id: "preview", kind: "tool", title: "Preview" },
+			],
+			"agent",
+		);
+		const onLayoutChange = vi.fn();
+		const onSelectPane = vi.fn();
+		const onFrameFocus = vi.fn((current, paneId) => setActivePane(current, paneId));
+
+		const CustomArrangement = ({
+			dockedLayout,
+			activeGroupId,
+			renderGroupTabStrip,
+			renderGroupBody,
+		}: PaneArrangementProps) => (
+			<div className="flex min-h-0 min-w-0 flex-1 gap-2">
+				{dockedLayout.groups.map((group) => (
+					<Tabs
+						key={group.id}
+						value={group.activePaneId}
+						className="flex min-h-0 min-w-0 flex-1 flex-col"
+						data-pane-group-id={group.id}
+					>
+						{renderGroupTabStrip(group.id, {
+							active: group.id === activeGroupId,
+							selectedPaneId: group.activePaneId,
+						})}
+						{renderGroupBody(group.id, {
+							active: group.id === activeGroupId,
+							selectedPaneId: group.activePaneId,
+						})}
+					</Tabs>
+				))}
+			</div>
+		);
+
+		const { baseElement } = render(
+			<div style={{ display: "flex", width: 900, height: 400 }}>
+				<PaneCanvas
+					arrangement="test.custom/mode"
+					activeArrangement={{
+						icon: TerminalIcon,
+						component: CustomArrangement,
+						onFrameFocus,
+					}}
+					kinds={[]}
+					layout={layout}
+					onLaunch={vi.fn()}
+					onLayoutChange={onLayoutChange}
+					onSelectPane={onSelectPane}
+					renderPane={(paneId) =>
+						paneId === "preview" ? (
+							<iframe
+								title="Preview frame"
+								data-qa-id="custom-preview-frame"
+								srcDoc="<!doctype html><button>Inside</button>"
+								className="h-full w-full"
+							/>
+						) : (
+							<div>{paneId}</div>
+						)
+					}
+				/>
+			</div>,
+		);
+
+		const iframe = baseElement.querySelector<HTMLIFrameElement>(
+			"[data-qa-id='custom-preview-frame']",
+		)!;
+		expect(iframe).toBeTruthy();
+		fireEvent.pointerOver(iframe);
+		iframe.focus();
+
+		await vi.waitFor(() => {
+			expect(onFrameFocus).toHaveBeenCalledWith(layout, "preview", expect.any(Object));
+			expect(onSelectPane).toHaveBeenCalledWith("preview");
+		});
+	});
+
+	it("targets the topmost painted overlapping window when dragging in floating mode", async () => {
+		const layout = createLayout(
+			[
+				{ id: "source", kind: "agent", title: "Source" },
+				{ id: "back", kind: "tool", title: "Back" },
+				{ id: "front", kind: "tool", title: "Front" },
+			],
+			"source",
+		);
+		const onLayoutChange = vi.fn();
+
+		const FloatingArrangement = ({
+			dockedLayout,
+			activeGroupId,
+			renderGroupTabStrip,
+			renderGroupBody,
+		}: PaneArrangementProps) => (
+			<div
+				className="relative flex min-h-0 min-w-0 flex-1"
+				data-pane-arrangement-surface=""
+				style={{ width: 900, height: 400 }}
+			>
+				{dockedLayout.groups.map((group) => {
+					const pos =
+						group.id === "group:source"
+							? { left: 10, top: 10, width: 140, height: 120, zIndex: 1 }
+							: group.id === "group:back"
+								? { left: 160, top: 20, width: 200, height: 180, zIndex: 10 }
+								: { left: 160, top: 20, width: 200, height: 180, zIndex: 20 };
+					return (
+						<Tabs
+							key={group.id}
+							value={group.activePaneId}
+							className="absolute flex flex-col"
+							style={pos}
+							data-pane-group-id={group.id}
+						>
+							{renderGroupTabStrip(group.id, {
+								active: group.id === activeGroupId,
+								selectedPaneId: group.activePaneId,
+							})}
+							{renderGroupBody(group.id, {
+								active: group.id === activeGroupId,
+								selectedPaneId: group.activePaneId,
+							})}
+						</Tabs>
+					);
+				})}
+			</div>
+		);
+
+		const { baseElement } = render(
+			<div style={{ display: "flex", width: 900, height: 400 }}>
+				<PaneCanvas
+					arrangement="test.custom/floating"
+					activeArrangement={{
+						icon: TerminalIcon,
+						component: FloatingArrangement,
+						dragMode: "floating",
+					}}
+					kinds={[]}
+					layout={layout}
+					onLaunch={vi.fn()}
+					onLayoutChange={onLayoutChange}
+					onSelectPane={vi.fn()}
+					renderPane={(paneId) => <div>{paneId}</div>}
+				/>
+			</div>,
+		);
+
+		const sourceTab = baseElement.querySelector<HTMLElement>(
+			"[data-qa-id='chat-pane-tab-source']",
+		)!;
+		const frontGroup = baseElement.querySelector<HTMLElement>(
+			"[data-pane-group-id='group:front']",
+		)!;
+		const frontRect = frontGroup.getBoundingClientRect();
+		const drag = startPaneDrag(sourceTab);
+		drag.move(frontRect.left + frontRect.width / 2, frontRect.top + frontRect.height / 2);
+		drag.drop();
+
+		expect(onLayoutChange).toHaveBeenCalledTimes(1);
+		const next = onLayoutChange.mock.calls[0]?.[0];
+		const frontAfter = next.groups.find((g: { id: string }) => g.id === "group:front");
+		expect(frontAfter?.tabs.map((t: { id: string }) => t.id)).toEqual(["front", "source"]);
 	});
 });

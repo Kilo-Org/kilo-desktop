@@ -30,6 +30,8 @@ import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import { SHELL_DEFINITIONS } from "@kilo-desktop/plugin-shell/contracts";
 import terminalManifest from "@kilo-desktop/plugin-terminal/plugin.json";
 import { TERMINAL_DEFINITIONS } from "@kilo-desktop/plugin-terminal/contracts";
+import workSessionDesktopManifest from "@kilo-desktop/plugin-work-session-desktop/plugin.json";
+import { WORK_SESSION_DESKTOP_DEFINITIONS } from "@kilo-desktop/plugin-work-session-desktop/contracts";
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import { WORK_SESSIONS_DEFINITIONS } from "@kilo-desktop/plugin-work-sessions/contracts";
 
@@ -55,6 +57,7 @@ export const BUNDLED_PLUGINS: readonly BundledPlugin[] = [
 	{ manifest: anacondaManifest, definitions: ANACONDA_DEFINITIONS },
 	{ manifest: nvidiaManifest, definitions: NVIDIA_DEFINITIONS, mainOnly: true },
 	{ manifest: boardManifest, definitions: BOARD_DEFINITIONS },
+	{ manifest: workSessionDesktopManifest, definitions: WORK_SESSION_DESKTOP_DEFINITIONS },
 	{ manifest: developerManifest, definitions: DEVELOPER_DEFINITIONS },
 	{ manifest: domainMapManifest, definitions: DOMAIN_MAP_DEFINITIONS },
 ];

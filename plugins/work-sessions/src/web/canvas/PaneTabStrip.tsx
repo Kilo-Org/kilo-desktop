@@ -58,7 +58,6 @@ export const PaneTabStrip: FC<{
 	onSelect: (paneId: string) => void;
 	onActivateGroup?: () => void;
 	onGroupPointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-	onGroupDoubleClick?: () => void;
 	onDetachPane?: (paneId: string, point: { x: number; y: number }) => void;
 	onPopOut?: (paneId: string) => void;
 	onDockPoppedOut?: (paneId: string) => void;
@@ -91,7 +90,6 @@ export const PaneTabStrip: FC<{
 	onSelect,
 	onActivateGroup,
 	onGroupPointerDown,
-	onGroupDoubleClick,
 	onDetachPane,
 	onPopOut,
 	onDockPoppedOut,
@@ -317,7 +315,6 @@ export const PaneTabStrip: FC<{
 					className="-my-1.5 -ml-1 min-w-8 flex-1 shrink-0 cursor-grab touch-none active:cursor-grabbing"
 					data-qa-id={`chat-pane-group-drag-${groupId}`}
 					onClick={() => onActivateGroup?.()}
-					onDoubleClick={() => onGroupDoubleClick?.()}
 					onPointerDown={onGroupPointerDown}
 				/>
 			) : onDrop ? (

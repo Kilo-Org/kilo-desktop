@@ -966,7 +966,6 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 				pinned={sourceGroup.pinned}
 				{...(options.onPin ? { onPin: options.onPin } : {})}
 				{...(options.onGroupPointerDown ? { onGroupPointerDown: options.onGroupPointerDown } : {})}
-				{...(options.onGroupDoubleClick ? { onGroupDoubleClick: options.onGroupDoubleClick } : {})}
 				{...(options.onDetachPane ? { onDetachPane: options.onDetachPane } : {})}
 				{...(poppedOutPaneIds ? { poppedOutPaneIds } : {})}
 				{...(onPopOutPane ? { onPopOut: onPopOutPane } : {})}

@@ -73,7 +73,6 @@ export interface PaneArrangementGroupTabStripOptions {
 	readonly onActivateGroup?: () => void;
 	readonly onSelectPane?: (paneId: string) => void;
 	readonly onGroupPointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-	readonly onGroupDoubleClick?: () => void;
 	/**
 	 * Called in `"floating"` drag mode when a tab is dropped onto empty surface space
 	 * outside its own group. `point` is relative to the top-left of the arrangement's

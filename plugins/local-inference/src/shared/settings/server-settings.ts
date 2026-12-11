@@ -1,6 +1,9 @@
 import { z } from "zod";
 
+import { LOOPBACK_HOST } from "../loopback-origin";
 import { llamaFlagsFromRows, parseLlamaFlagRow } from "./model-settings";
+
+export { LOOPBACK_HOST };
 
 const FLAG_KEY = /^[a-z][a-z0-9-]*$/;
 
@@ -40,7 +43,6 @@ export function serverFlagsFromRows(
 	return result;
 }
 
-export const LOOPBACK_HOST = "127.0.0.1";
 export const LAN_BIND_HOST = "0.0.0.0";
 
 export const localModelLoadModeSchema = z.enum(["one", "all"]);

@@ -1,3 +1,4 @@
+import { loopbackOrigin } from "../shared/loopback-origin";
 import {
 	applyContextLimit,
 	LOCAL_PROVIDER_ID,
@@ -97,12 +98,4 @@ export function createContextSync(options: ContextSyncOptions): ContextSync {
 			// A failed sync must never fail the chat request it rides on.
 		}
 	};
-}
-
-/** `/props` sits on LocalChatProxy's loopback origin, never an external host. */
-function loopbackOrigin(baseUrl: string | undefined): string | undefined {
-	if (typeof baseUrl !== "string" || !URL.canParse(baseUrl)) return undefined;
-	const url = new URL(baseUrl);
-	if (url.protocol !== "http:" || url.hostname !== "127.0.0.1") return undefined;
-	return url.origin;
 }

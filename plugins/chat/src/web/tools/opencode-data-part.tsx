@@ -1,6 +1,8 @@
 import { WrenchIcon } from "lucide-react";
 import type { FC } from "react";
 
+import { COMPACTION_DATA_PART, CompactionCard } from "../compaction/compaction-card";
+
 type OpenCodeDataPartProps = {
 	name: string;
 	data: unknown;
@@ -19,7 +21,6 @@ const getSummary = (name: string, data: unknown) => {
 
 	if (name === "opencode-snapshot") return "Snapshot";
 	if (name === "opencode-retry") return "Retry";
-	if (name === "opencode-compaction") return "Compaction";
 	if (name === "opencode-agent") return "Agent event";
 
 	return name.replace(/^opencode-/, "").replace(/-/g, " ");
@@ -42,6 +43,7 @@ export const OpenCodeDataPart: FC<OpenCodeDataPartProps> = ({ name, data }) => {
 	if (isHiddenOpenCodeDataPart(name)) {
 		return null;
 	}
+	if (name === COMPACTION_DATA_PART) return <CompactionCard data={data} />;
 
 	const summary = getSummary(name, data);
 

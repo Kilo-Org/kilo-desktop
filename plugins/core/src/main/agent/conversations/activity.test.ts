@@ -157,6 +157,41 @@ describe("applying Kilo events", () => {
 		expect(apply(chats, status("ses-1", "busy"))["ses-1"]?.activity.lastError).toBeUndefined();
 	});
 
+	it("keeps the last context overflow across turns, unlike the last error", () => {
+		let chats = apply({}, status("ses-1", "busy"));
+		chats = applyKiloEvent(
+			chats,
+			{
+				type: "session.error",
+				properties: {
+					sessionID: "ses-1",
+					error: {
+						name: "ContextOverflowError",
+						data: { message: "request exceeds the available context size" },
+					},
+				},
+			},
+			NOW + 5,
+		);
+		expect(chats["ses-1"]?.activity.lastOverflow).toEqual({
+			message: "request exceeds the available context size",
+			at: NOW + 5,
+		});
+
+		chats = apply(chats, status("ses-1", "idle"));
+		chats = apply(chats, status("ses-1", "busy"));
+		chats = apply(chats, {
+			type: "session.error",
+			properties: { sessionID: "ses-1", error: { name: "APIError", data: { message: "x" } } },
+		});
+
+		expect(chats["ses-1"]?.activity.lastError?.name).toBe("APIError");
+		expect(chats["ses-1"]?.activity.lastOverflow).toEqual({
+			message: "request exceeds the available context size",
+			at: NOW + 5,
+		});
+	});
+
 	it("keeps the HTTP status, Kilo error code and request URL of a turn's failed request", () => {
 		let chats = apply({}, status("ses-1", "busy"));
 		chats = apply(chats, {

@@ -53,7 +53,14 @@ export const modelSamplingSettingsSchema = z.object({
 	presencePenalty: z.number().min(0).max(2).optional(),
 });
 
-export const modelContextLengthSchema = z.number().int().min(256).max(1_048_576);
+export const MIN_MODEL_CONTEXT_LENGTH = 256;
+export const MAX_MODEL_CONTEXT_LENGTH = 1_048_576;
+
+export const modelContextLengthSchema = z
+	.number()
+	.int()
+	.min(MIN_MODEL_CONTEXT_LENGTH)
+	.max(MAX_MODEL_CONTEXT_LENGTH);
 
 export const llamaFlagsSchema = z.record(
 	z.string().regex(FLAG_KEY),

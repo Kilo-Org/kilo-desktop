@@ -96,7 +96,7 @@ index 9f1e69a..7d8d2c6 100644
 +{"version":3,"file":"OpenCodeEventSource.js","names":[],"sources":["../src/OpenCodeEventSource.ts"],"sourcesContent":["import type { OpencodeClient } from \"@opencode-ai/sdk/v2/client\";\nimport type { OpenCodeServerEvent } from \"./types\";\n\ntype Listener = (event: OpenCodeServerEvent) => void;\n\nexport type OpenCodeEventSubscriber = (options: {\n  signal: AbortSignal;\n  sseMaxRetryAttempts: number;\n}) => Promise<{ stream: AsyncIterable<unknown> }>;\n\nconst asRecord = (value: unknown): Record<string, unknown> | null => {\n  return typeof value === \"object\" && value !== null\n    ? (value as Record<string, unknown>)\n    : null;\n};\n\nconst extractSessionId = (\n  type: string,\n  properties: Record<string, unknown>,\n): string | undefined => {\n  if (typeof properties.sessionID === \"string\") {\n    return properties.sessionID;\n  }\n\n  const info = asRecord(properties.info);\n  if (info) {\n    if (typeof info.sessionID === \"string\") {\n      return info.sessionID;\n    }\n\n    if (\n      (type === \"session.created\" ||\n        type === \"session.updated\" ||\n        type === \"session.deleted\") &&\n      typeof info.id === \"string\"\n    ) {\n      return info.id;\n    }\n  }\n\n  const part = asRecord(properties.part);\n  if (part && typeof part.sessionID === \"string\") {\n    return part.sessionID;\n  }\n\n  return undefined;\n};\n\nconst normalizeEventPayload = (event: unknown): OpenCodeServerEvent | null => {\n  const outer = asRecord(event);\n  if (!outer) return null;\n\n  const payload = asRecord(outer.payload);\n  const candidate = payload ?? outer;\n\n  if (\n    typeof candidate.type !== \"string\" ||\n    !(\"properties\" in candidate) ||\n    !asRecord(candidate.properties)\n  ) {\n    return null;\n  }\n\n  const normalized = {\n    type: candidate.type,\n    properties: candidate.properties as Record<string, unknown>,\n    directory: typeof outer.directory === \"string\" ? outer.directory : undefined,\n    sessionId: extractSessionId(\n      candidate.type,\n      candidate.properties as Record<string, unknown>,\n    ),\n    raw: event,\n  } satisfies OpenCodeServerEvent;\n\n  return normalized;\n};\n\nexport const STREAM_RECONNECTED_EVENT_TYPE = \"stream.reconnected\";\n\nexport class OpenCodeEventSource {\n  private readonly listeners = new Set<Listener>();\n  private readonly reconnectDelayMs = 1_000;\n  private readonly maxReconnectDelayMs = 30_000;\n  private abortController: AbortController | null = null;\n  private connectionPromise: Promise<void> | null = null;\n  private stopped = false;\n  private nextReconnectDelayMs = this.reconnectDelayMs;\n  private hadConnection = false;\n\n  private readonly client: OpencodeClient;\n  private readonly subscribeToEvents: OpenCodeEventSubscriber;\n  private readonly onEvent: ((event: OpenCodeServerEvent) => void) | undefined;\n\n  constructor(\n    client: OpencodeClient,\n    subscribeToEvents?: OpenCodeEventSubscriber,\n    onEvent?: (event: OpenCodeServerEvent) => void,\n  ) {\n    this.client = client;\n    this.subscribeToEvents =\n      subscribeToEvents ??\n      ((options) => this.client.event.subscribe(undefined, options));\n    this.onEvent = onEvent;\n  }\n\n  public subscribe(listener: Listener) {\n    this.listeners.add(listener);\n    this.connect();\n\n    return () => {\n      this.listeners.delete(listener);\n      if (this.listeners.size === 0) {\n        this.disconnect();\n      }\n    };\n  }\n\n  public dispose() {\n    this.stopped = true;\n    this.disconnect();\n  }\n\n  private emit(event: OpenCodeServerEvent) {\n    for (const listener of this.listeners) {\n      try {\n        listener(event);\n      } catch (error) {\n        console.error(\"[react-opencode] Listener threw an error\", error);\n      }\n    }\n  }\n\n  private connect() {\n    if (this.connectionPromise || this.stopped) return;\n    const connection = this.run().finally(() => {\n      if (this.connectionPromise === connection) {\n        this.connectionPromise = null;\n        if (!this.stopped && this.listeners.size > 0) {\n          this.connect();\n        }\n      }\n    });\n    this.connectionPromise = connection;\n  }\n\n  private disconnect() {\n    this.abortController?.abort();\n    this.abortController = null;\n  }\n\n  private async run() {\n    while (!this.stopped) {\n      if (this.listeners.size === 0) return;\n\n      const abortController = new AbortController();\n      this.abortController = abortController;\n      let failedToConnect = true;\n      let reconnectDelayMs = this.reconnectDelayMs;\n\n      try {\n        const subscription = await this.subscribeToEvents({\n          signal: abortController.signal,\n          sseMaxRetryAttempts: 1,\n        });\n        failedToConnect = false;\n        this.nextReconnectDelayMs = this.reconnectDelayMs;\n\n        if (this.hadConnection) {\n          this.emit({\n            type: STREAM_RECONNECTED_EVENT_TYPE,\n            sessionId: undefined,\n            raw: undefined,\n            properties: {},\n          });\n        }\n        this.hadConnection = true;\n\n        for await (const event of subscription.stream) {\n          if (abortController.signal.aborted || this.stopped) {\n            return;\n          }\n\n          const normalized = normalizeEventPayload(event);\n          if (!normalized) continue;\n          this.onEvent?.(normalized);\n          this.emit(normalized);\n        }\n        if (abortController.signal.aborted || this.stopped) {\n          return;\n        }\n      } catch (error) {\n        if (abortController.signal.aborted || this.stopped) return;\n        console.warn(\n          \"[react-opencode] OpenCode event stream disconnected\",\n          error,\n        );\n        if (failedToConnect) {\n          reconnectDelayMs = this.nextReconnectDelayMs;\n          this.nextReconnectDelayMs = Math.min(\n            this.nextReconnectDelayMs * 2,\n            this.maxReconnectDelayMs,\n          );\n        }\n      } finally {\n        if (this.abortController === abortController) {\n          this.abortController = null;\n        }\n      }\n\n      if (this.listeners.size === 0) return;\n\n      await new Promise((resolve) => setTimeout(resolve, reconnectDelayMs));\n    }\n  }\n}\n"],"mappings":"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"}
 \ No newline at end of file
 diff --git a/dist/OpenCodeThreadController.d.ts b/dist/OpenCodeThreadController.d.ts
-index 6ccaa3d798ab963f81b60cd8b436ebc45455875a..d771176edb6f8d73f94eac7fc741436bcf3254d1 100644
+index 6ccaa3d..d771176 100644
 --- a/dist/OpenCodeThreadController.d.ts
 +++ b/dist/OpenCodeThreadController.d.ts
 @@ -3,6 +3,8 @@ import { OpenCodeEventSource } from "./OpenCodeEventSource.js";
@@ -136,7 +136,7 @@ index 6ccaa3d798ab963f81b60cd8b436ebc45455875a..d771176edb6f8d73f94eac7fc741436b
  //# sourceMappingURL=OpenCodeThreadController.d.ts.map
 \ No newline at end of file
 diff --git a/dist/OpenCodeThreadController.js b/dist/OpenCodeThreadController.js
-index 81f121b24a9c1e80b42c52859e76dae3faae7512..43d35f39dffce236234ca89c2fda778c9270b037 100644
+index 81f121b..9062774 100644
 --- a/dist/OpenCodeThreadController.js
 +++ b/dist/OpenCodeThreadController.js
 @@ -103,13 +103,56 @@ const isSupportedDelta = (state, messageId, partId, field) => {
@@ -645,7 +645,7 @@ index 2ee4f06..013cb77 100644
  //# sourceMappingURL=openCodeMessageProjection.d.ts.map
 \ No newline at end of file
 diff --git a/dist/openCodeMessageProjection.js b/dist/openCodeMessageProjection.js
-index 014532f..7c755b4 100644
+index 014532f..bd1e0ed 100644
 --- a/dist/openCodeMessageProjection.js
 +++ b/dist/openCodeMessageProjection.js
 @@ -3,6 +3,10 @@ import { projectOpenCodePermissionApproval, projectResolvedOpenCodePermissionApp
@@ -659,11 +659,45 @@ index 014532f..7c755b4 100644
  const isAssistantMessage = (message) => {
  	return message?.role === "assistant";
  };
-@@ -134,12 +138,21 @@ const projectAssistantContent = (state, message) => {
+@@ -129,17 +133,54 @@ const convertFilePart = (part) => {
+ 		mimeType
+ 	};
+ };
++const compactionStatus = (state, info) => {
++	if (info.error) return "error";
++	if (info.finish) return "complete";
++	return getRunActivity(state).isActiveRun ? "running" : "incomplete";
++};
++// A compaction's summary as one card: why it ran (its request's `auto` /
++// `overflow`), what it kept word for word, and the summary, never as prose
++// merged into the next reply.
++const projectCompaction = (state, message, messageID, { info, request }) => makeDataPart("opencode-compaction", {
++	id: `compaction-${messageID}`,
++	messageID,
++	auto: request?.auto === true,
++	overflow: request?.overflow === true,
++	...typeof request?.tail_start_id === "string" ? { tailStartId: request.tail_start_id } : {},
++	summaryText: message.parts.filter((part) => part.messageID === messageID && part.type === "text").map((part) => part.text ?? "").join("\n\n").trim(),
++	status: compactionStatus(state, info),
++	...typeof info.time?.created === "number" ? { createdAt: info.time.created } : {}
++});
+ const projectAssistantContent = (state, message) => {
+ 	const content = [];
  	const stepStack = [];
  	const currentStepId = () => stepStack[stepStack.length - 1];
- 	for (const [index, part] of message.parts.entries()) switch (part.type) {
+-	for (const [index, part] of message.parts.entries()) switch (part.type) {
 -		case "text":
++	const projectedCompactions = /* @__PURE__ */ new Set();
++	for (const [index, part] of message.parts.entries()) {
++		const compaction = message.compactions?.get(part.messageID);
++		if (compaction) {
++			if (!projectedCompactions.has(part.messageID)) {
++				projectedCompactions.add(part.messageID);
++				content.push(projectCompaction(state, message, part.messageID, compaction));
++			}
++			continue;
++		}
++		switch (part.type) {
 +		case "text": {
 +			const text = part.text ?? "";
 +			if (part.synthetic) {
@@ -683,7 +717,7 @@ index 014532f..7c755b4 100644
  		case "reasoning":
  			{
  				const text = sanitizeReasoningText(part.text);
-@@ -157,21 +170,25 @@ const projectAssistantContent = (state, message) => {
+@@ -157,21 +198,25 @@ const projectAssistantContent = (state, message) => {
  		case "tool": {
  			const toolState = mapToolState(part.state);
  			const toolCallId = part.callID ?? part.id ?? `tool-${index}`;
@@ -710,7 +744,7 @@ index 014532f..7c755b4 100644
  				...currentStepId() ? { parentId: currentStepId() } : {}
  			});
  			break;
-@@ -220,9 +237,7 @@ const projectAssistantContent = (state, message) => {
+@@ -220,10 +265,10 @@ const projectAssistantContent = (state, message) => {
  				part
  			}, currentStepId()));
  			break;
@@ -718,10 +752,13 @@ index 014532f..7c755b4 100644
 -			content.push(makeUnsupportedPart(part, currentStepId()));
 -			break;
 +		default: content.push(makeUnsupportedPart(part, currentStepId()));
++		}
  	}
++	for (const [messageID, compaction] of message.compactions ?? []) if (!projectedCompactions.has(messageID)) content.push(projectCompaction(state, message, messageID, compaction));
  	return content;
  };
-@@ -261,20 +276,36 @@ const projectUserFileAttachment = (part) => {
+ const splitUserParts = (parts) => {
+@@ -261,20 +306,36 @@ const projectUserFileAttachment = (part) => {
  	};
  };
  const projectUserMessage = (message) => {
@@ -766,7 +803,7 @@ index 014532f..7c755b4 100644
  	if (!isAssistantMessage(message.info)) return;
  	if (hasPendingInteractionForMessage(state, message)) return {
  		type: "requires-action",
-@@ -282,6 +313,7 @@ const getMessageStatus = (state, message) => {
+@@ -282,6 +343,7 @@ const getMessageStatus = (state, message) => {
  	};
  	if (message.info.error) {
  		const error = message.info.error;
@@ -774,7 +811,7 @@ index 014532f..7c755b4 100644
  		const maybeMessage = isRecord(error) && isRecord(error.data) && typeof error.data.message === "string" ? error.data.message : void 0;
  		const fallbackMessage = typeof error === "string" ? error : isRecord(error) && typeof error.name === "string" ? error.name : "OpenCode run failed";
  		return {
-@@ -290,30 +322,56 @@ const getMessageStatus = (state, message) => {
+@@ -290,30 +352,100 @@ const getMessageStatus = (state, message) => {
  			error: maybeMessage ?? fallbackMessage
  		};
  	}
@@ -813,8 +850,30 @@ index 014532f..7c755b4 100644
 +		shadowParts: hasShadowParts ? steps.flatMap((step) => step.shadowParts ?? []) : void 0
 +	};
 +};
++const compactionRequestPart = (message) => message.info?.role === "user" ? message.parts.find((part) => part.type === "compaction") : void 0;
++const isCompactionSummary = (message) => message.info?.role === "assistant" && message.info.summary === true;
++// A compaction's summary steps by message id, with the request (the hidden
++// user message's `compaction` part) that says why it ran. Merged steps keep
++// only the last step's info, so parts find their summary by `messageID`.
++const groupCompactions = (sources, requests) => {
++	const compactions = /* @__PURE__ */ new Map();
++	const related = [];
++	for (const step of sources) {
++		if (!isCompactionSummary(step)) continue;
++		const request = requests.get(step.info.parentID);
++		compactions.set(step.id, {
++			info: step.info,
++			request: request?.part
++		});
++		if (request) related.push(request.message);
++	}
++	return {
++		compactions,
++		related
++	};
++};
 +const groupServerMessages = (messages) => {
-+	const groups = [];
++	const requests = /* @__PURE__ */ new Map();
  	for (const message of messages) {
 -		const previous = merged[merged.length - 1];
 -		if (previous?.info?.role === "assistant" && message.info?.role === "assistant") {
@@ -824,7 +883,15 @@ index 014532f..7c755b4 100644
 -				parts: [...previous.parts, ...message.parts],
 -				shadowParts: previous.shadowParts || message.shadowParts ? [...previous.shadowParts ?? [], ...message.shadowParts ?? []] : void 0
 -			};
-+		if (isBackgroundUserMessage(message) || isHiddenUserMessage(message)) continue;
++		const part = compactionRequestPart(message);
++		if (part) requests.set(message.id, {
++			message,
++			part
++		});
++	}
++	const groups = [];
++	for (const message of messages) {
++		if (isBackgroundUserMessage(message) || isHiddenUserMessage(message) || requests.has(message.id)) continue;
 +		const previous = groups[groups.length - 1];
 +		if (previous?.[0]?.info?.role === "assistant" && message.info?.role === "assistant") {
 +			previous.push(message);
@@ -834,18 +901,32 @@ index 014532f..7c755b4 100644
 +		groups.push([message]);
  	}
 -	return merged;
-+	return groups.map((sources) => ({
-+		id: sources[0].id,
-+		sources,
-+		message: sources[0]?.info?.role === "assistant" ? mergeAssistantSteps(sources) : sources[0]
-+	}));
++	return groups.map((sources) => {
++		if (sources[0]?.info?.role !== "assistant") return {
++			id: sources[0].id,
++			sources,
++			related: [],
++			message: sources[0]
++		};
++		const { compactions, related } = groupCompactions(sources, requests);
++		const merged = mergeAssistantSteps(sources);
++		return {
++			id: sources[0].id,
++			sources,
++			related,
++			message: compactions.size > 0 ? {
++				...merged,
++				compactions
++			} : merged
++		};
++	});
  };
 -const projectServerMessage = (state, message, timing) => {
 +const projectServerMessage = (state, id, message, timing, activity) => {
  	if (!message.info) return null;
  	const metadata = { custom: { opencode: {
  		originalMessage: message.info,
-@@ -322,11 +380,11 @@ const projectServerMessage = (state, message, timing) => {
+@@ -322,11 +454,11 @@ const projectServerMessage = (state, message, timing) => {
  	if (message.info.role === "assistant") {
  		const assistantInfo = message.info;
  		return {
@@ -859,7 +940,7 @@ index 014532f..7c755b4 100644
  			metadata: {
  				custom: {
  					...metadata.custom,
-@@ -343,7 +401,7 @@ const projectServerMessage = (state, message, timing) => {
+@@ -343,7 +475,7 @@ const projectServerMessage = (state, message, timing) => {
  	if (message.info.role === "user") {
  		const { content, attachments } = projectUserMessage(message);
  		return {
@@ -868,7 +949,7 @@ index 014532f..7c755b4 100644
  			role: "user",
  			createdAt: new Date(message.info.time?.created ?? Date.now()),
  			content,
-@@ -364,18 +422,87 @@ const projectPendingMessage = (pending) => ({
+@@ -364,18 +496,91 @@ const projectPendingMessage = (pending) => ({
  		error: pending.status === "failed" ? pending.error instanceof Error ? pending.error.message : String(pending.error ?? "Failed to send message") : void 0
  	} } }
  });
@@ -910,7 +991,11 @@ index 014532f..7c755b4 100644
 +const toThreadMessage = (message) => ExportedMessageRepository.fromArray([message]).messages[0].message;
 +const projectionInputs = (state, group, timing, activity) => {
 +	const { message } = group;
-+	const inputs = [...group.sources, timing];
++	const inputs = [
++		...group.sources,
++		...group.related,
++		timing
++	];
 +	if (message.info?.role !== "assistant") return inputs;
 +	const isActiveMessage = activity.lastAssistantId === message.id;
 +	inputs.push(isActiveMessage, isActiveMessage && activity.isActiveRun, state.interactions.permissions, state.interactions.questions.pending, _localMcpApps);
@@ -2632,7 +2717,7 @@ index 4acaaa7..8576332 100644
          }
          if (abortController.signal.aborted || this.stopped) {
 diff --git a/src/OpenCodeThreadController.ts b/src/OpenCodeThreadController.ts
-index 5ebfe4f59ba04cdfb9a4c5fc324b98e99716e850..8a4be521beef0b68a2cd9613ecb6ab13e995495f 100644
+index 5ebfe4f..c17a186 100644
 --- a/src/OpenCodeThreadController.ts
 +++ b/src/OpenCodeThreadController.ts
 @@ -216,13 +216,112 @@ const isSupportedDelta = (
@@ -3260,7 +3345,7 @@ index 0000000..3b30280
 +  }
 +}
 diff --git a/src/openCodeMessageProjection.ts b/src/openCodeMessageProjection.ts
-index 2c792f2..d496747 100644
+index 2c792f2..4882dce 100644
 --- a/src/openCodeMessageProjection.ts
 +++ b/src/openCodeMessageProjection.ts
 @@ -28,6 +28,22 @@ type ProjectedContentPart = Exclude<
@@ -3286,7 +3371,98 @@ index 2c792f2..d496747 100644
  const isAssistantMessage = (
    message: Message | undefined,
  ): message is AssistantMessage => {
-@@ -306,6 +322,7 @@ const projectAssistantContent = (
+@@ -269,16 +285,89 @@ const convertFilePart = (part: Extract<Part, { type: "file" }>) => {
+   };
+ };
+ 
+-const projectAssistantContent = (
++type ServerPart = OpenCodeServerMessage["parts"][number];
++type ServerAssistantInfo = Extract<
++  NonNullable<OpenCodeServerMessage["info"]>,
++  { role: "assistant" }
++>;
++
++/** A compaction summary step, with the request that says why it ran. */
++interface CompactionSummary {
++  readonly info: ServerAssistantInfo;
++  readonly request:
++    | (Extract<ServerPart, { type: "compaction" }> & { tail_start_id?: string })
++    | undefined;
++}
++
++/** A run of assistant steps, carrying the compaction summaries among them. */
++type GroupedServerMessage = OpenCodeServerMessage & {
++  readonly compactions?: ReadonlyMap<string, CompactionSummary>;
++};
++
++const partMessageId = (part: ServerPart): string | undefined =>
++  "messageID" in part && typeof part.messageID === "string"
++    ? part.messageID
++    : undefined;
++
++const compactionStatus = (
++  state: OpenCodeThreadState,
++  info: ServerAssistantInfo,
++): "error" | "complete" | "running" | "incomplete" => {
++  if (info.error) return "error";
++  if (info.finish) return "complete";
++  return getRunActivity(state).isActiveRun ? "running" : "incomplete";
++};
++
++// A compaction's summary as one card: why it ran (its request's `auto` /
++// `overflow`), what it kept word for word, and the summary, never as prose
++// merged into the next reply.
++const projectCompaction = (
+   state: OpenCodeThreadState,
+   message: OpenCodeServerMessage,
++  messageID: string,
++  { info, request }: CompactionSummary,
++): ProjectedContentPart =>
++  makeDataPart("opencode-compaction", {
++    id: `compaction-${messageID}`,
++    messageID,
++    auto: request?.auto === true,
++    overflow: request?.overflow === true,
++    ...(typeof request?.tail_start_id === "string"
++      ? { tailStartId: request.tail_start_id }
++      : {}),
++    summaryText: message.parts
++      .filter(
++        (part) => partMessageId(part) === messageID && part.type === "text",
++      )
++      .map((part) => (part.type === "text" ? (part.text ?? "") : ""))
++      .join("\n\n")
++      .trim(),
++    status: compactionStatus(state, info),
++    ...(typeof info.time?.created === "number"
++      ? { createdAt: info.time.created }
++      : {}),
++  });
++
++const projectAssistantContent = (
++  state: OpenCodeThreadState,
++  message: GroupedServerMessage,
+ ): ProjectedContentPart[] => {
+   const content: ProjectedContentPart[] = [];
+   const stepStack: string[] = [];
++  const projectedCompactions = new Set<string>();
+ 
+   const currentStepId = () => stepStack[stepStack.length - 1];
+ 
+   for (const [index, part] of message.parts.entries()) {
++    const messageID = partMessageId(part);
++    const compaction = messageID ? message.compactions?.get(messageID) : undefined;
++    if (messageID && compaction) {
++      if (!projectedCompactions.has(messageID)) {
++        projectedCompactions.add(messageID);
++        content.push(projectCompaction(state, message, messageID, compaction));
++      }
++      continue;
++    }
+     switch (part.type) {
+       case "text":
+         content.push({
+@@ -306,6 +395,7 @@ const projectAssistantContent = (
        case "tool": {
          const toolState = mapToolState(part.state);
          const toolCallId = part.callID ?? part.id ?? `tool-${index}`;
@@ -3294,7 +3470,7 @@ index 2c792f2..d496747 100644
          const childSessionId = getOpenCodeTaskSessionId(part);
          const childState = childSessionId
            ? state.childSessionsById[childSessionId]
-@@ -318,10 +335,33 @@ const projectAssistantContent = (
+@@ -318,10 +408,33 @@ const projectAssistantContent = (
          const resolvedPermission = permission
            ? undefined
            : getResolvedPermissionForToolCall(state, toolCallId);
@@ -3329,7 +3505,7 @@ index 2c792f2..d496747 100644
            args: toolState.args as never,
            argsText: toolState.argsText,
            ...(toolState.result !== undefined
-@@ -339,6 +379,7 @@ const projectAssistantContent = (
+@@ -339,6 +452,7 @@ const projectAssistantContent = (
                      ),
                  }
                : {}),
@@ -3337,7 +3513,20 @@ index 2c792f2..d496747 100644
            ...(currentStepId() ? { parentId: currentStepId() } : {}),
          });
          break;
-@@ -504,25 +545,66 @@ const projectUserFileAttachment = (
+@@ -449,6 +563,12 @@ const projectAssistantContent = (
+     }
+   }
+ 
++  for (const [messageID, compaction] of message.compactions ?? []) {
++    if (!projectedCompactions.has(messageID)) {
++      content.push(projectCompaction(state, message, messageID, compaction));
++    }
++  }
++
+   return content;
+ };
+ 
+@@ -504,25 +624,66 @@ const projectUserFileAttachment = (
  const projectUserMessage = (
    message: OpenCodeServerMessage,
  ): { content: ProjectedContentPart[]; attachments: ProjectedAttachment[] } => {
@@ -3408,7 +3597,7 @@ index 2c792f2..d496747 100644
  ): OpenCodeProjectedThreadMessage["status"] => {
    if (!isAssistantMessage(message.info)) {
      return undefined;
-@@ -537,6 +619,9 @@ const getMessageStatus = (
+@@ -537,6 +698,9 @@ const getMessageStatus = (
  
    if (message.info.error) {
      const error = message.info.error;
@@ -3418,7 +3607,7 @@ index 2c792f2..d496747 100644
      const maybeMessage =
        isRecord(error) &&
        isRecord(error.data) &&
-@@ -557,52 +642,112 @@ const getMessageStatus = (
+@@ -557,52 +721,166 @@ const getMessageStatus = (
      };
    }
  
@@ -3458,7 +3647,9 @@ index 2c792f2..d496747 100644
 +interface ServerMessageGroup {
 +  readonly id: string;
 +  readonly sources: readonly OpenCodeServerMessage[];
-+  readonly message: OpenCodeServerMessage;
++  /** Messages the projection also reads (a compaction's hidden request). */
++  readonly related: readonly OpenCodeServerMessage[];
++  readonly message: GroupedServerMessage;
 +}
  
 -  for (const message of messages) {
@@ -3471,7 +3662,7 @@ index 2c792f2..d496747 100644
 +      part.synthetic === true &&
 +      part.metadata?.background === true,
 +  );
-+
+ 
 +// Kilo-only context with nothing the person wrote (a fork's handoff note):
 +// projected, it would be an empty bubble with its own actions.
 +const isHiddenUserMessage = (message: OpenCodeServerMessage) =>
@@ -3501,16 +3692,63 @@ index 2c792f2..d496747 100644
 +      : undefined,
 +  };
 +};
- 
++
++interface CompactionRequest {
++  readonly message: OpenCodeServerMessage;
++  readonly part: NonNullable<CompactionSummary["request"]>;
++}
++
++const compactionRequestPart = (
++  message: OpenCodeServerMessage,
++): CompactionSummary["request"] =>
++  message.info?.role === "user"
++    ? (message.parts.find((part) => part.type === "compaction") as
++        | CompactionSummary["request"]
++        | undefined)
++    : undefined;
++
++const isCompactionSummary = (
++  message: OpenCodeServerMessage,
++): message is OpenCodeServerMessage & { info: ServerAssistantInfo } =>
++  message.info?.role === "assistant" && message.info.summary === true;
++
++// A compaction's summary steps by message id, with the request (the hidden
++// user message's `compaction` part) that says why it ran. Merged steps keep
++// only the last step's info, so parts find their summary by `messageID`.
++const groupCompactions = (
++  sources: readonly OpenCodeServerMessage[],
++  requests: ReadonlyMap<string, CompactionRequest>,
++) => {
++  const compactions = new Map<string, CompactionSummary>();
++  const related: OpenCodeServerMessage[] = [];
++  for (const step of sources) {
++    if (!isCompactionSummary(step)) continue;
++    const request = requests.get(step.info.parentID);
++    compactions.set(step.id, { info: step.info, request: request?.part });
++    if (request) related.push(request.message);
++  }
++  return { compactions, related };
++};
++
 +const groupServerMessages = (
 +  messages: readonly OpenCodeServerMessage[],
 +): ServerMessageGroup[] => {
++  const requests = new Map<string, CompactionRequest>();
++  for (const message of messages) {
++    const part = compactionRequestPart(message);
++    if (part) requests.set(message.id, { message, part });
++  }
 +  const groups: OpenCodeServerMessage[][] = [];
 +  for (const message of messages) {
-+    if (isBackgroundUserMessage(message) || isHiddenUserMessage(message)) continue;
-+    const previous = groups[groups.length - 1];
      if (
 -      previous?.info?.role === "assistant" &&
++      isBackgroundUserMessage(message) ||
++      isHiddenUserMessage(message) ||
++      requests.has(message.id)
++    )
++      continue;
++    const previous = groups[groups.length - 1];
++    if (
 +      previous?.[0]?.info?.role === "assistant" &&
        message.info?.role === "assistant"
      ) {
@@ -3532,14 +3770,19 @@ index 2c792f2..d496747 100644
    }
 -
 -  return merged;
-+  return groups.map((sources) => ({
-+    id: sources[0]!.id,
-+    sources,
-+    message:
-+      sources[0]?.info?.role === "assistant"
-+        ? mergeAssistantSteps(sources)
-+        : sources[0]!,
-+  }));
++  return groups.map((sources) => {
++    if (sources[0]?.info?.role !== "assistant") {
++      return { id: sources[0]!.id, sources, related: [], message: sources[0]! };
++    }
++    const { compactions, related } = groupCompactions(sources, requests);
++    const merged = mergeAssistantSteps(sources);
++    return {
++      id: sources[0]!.id,
++      sources,
++      related,
++      message: compactions.size > 0 ? { ...merged, compactions } : merged,
++    };
++  });
  };
  
  const projectServerMessage = (
@@ -3552,7 +3795,7 @@ index 2c792f2..d496747 100644
  ): OpenCodeProjectedThreadMessage | null => {
    if (!message.info) return null;
  
-@@ -618,11 +763,11 @@ const projectServerMessage = (
+@@ -618,11 +896,11 @@ const projectServerMessage = (
    if (message.info.role === "assistant") {
      const assistantInfo = message.info as AssistantMessage;
      return {
@@ -3566,7 +3809,7 @@ index 2c792f2..d496747 100644
        metadata: {
          custom: {
            ...metadata.custom,
-@@ -640,7 +785,7 @@ const projectServerMessage = (
+@@ -640,7 +918,7 @@ const projectServerMessage = (
    if (message.info.role === "user") {
      const { content, attachments } = projectUserMessage(message);
      return {
@@ -3575,7 +3818,7 @@ index 2c792f2..d496747 100644
        role: "user",
        createdAt: new Date(message.info.time?.created ?? Date.now()),
        content,
-@@ -675,39 +820,185 @@ const projectPendingMessage = (
+@@ -675,39 +953,185 @@ const projectPendingMessage = (
    },
  });
  
@@ -3694,7 +3937,7 @@ index 2c792f2..d496747 100644
 +  activity: RunActivity,
 +): unknown[] => {
 +  const { message } = group;
-+  const inputs: unknown[] = [...group.sources, timing];
++  const inputs: unknown[] = [...group.sources, ...group.related, timing];
 +  if (message.info?.role !== "assistant") return inputs;
 +  // Status reads the run's activity only for the turn's latest message.
 +  const isActiveMessage = activity.lastAssistantId === message.id;

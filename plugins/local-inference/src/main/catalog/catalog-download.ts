@@ -8,6 +8,8 @@ export interface CatalogDownloadArtifact {
 	readonly modelName: string;
 	readonly publisher: string;
 	readonly quantization: string;
+	/** The model's trained context window, when the catalog lists one. */
+	readonly contextWindowSize?: number;
 	/** The main file's name, when the catalog names it (split models need it). */
 	readonly fileName?: string;
 	readonly sizeBytes: number;

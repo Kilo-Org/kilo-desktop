@@ -17,7 +17,7 @@ import {
 	type LocalServerSettings,
 } from "../../shared/settings/server-settings";
 import { LLAMA_API_KEY_ENV, LOCAL_PROVIDER_SOURCE_ID } from "../integrations/kilo-constants";
-import { createProviderEntry } from "../integrations/kilo-provider-config";
+import { createProviderEntry, type LaunchRecipeLookup } from "../integrations/kilo-provider-config";
 import type { LlamaRouterConnection, LlamaRouterStatus } from "../runtime/LlamaRouterManager";
 import type { LocalModelRegistry } from "../models/LocalModelRegistry";
 
@@ -79,6 +79,10 @@ export interface LocalInferenceServiceOptions {
 		Record<string, readonly NetworkAddress[] | undefined>
 	>;
 	readonly getKilo: () => KiloCapability | null;
+	/** A model's launch recipe, so Kilo is told the context llama.cpp runs it with. */
+	readonly launchRecipe?: LaunchRecipeLookup;
+	/** Adds derived fields (the catalog's maximum context) to a registered model before it runs. */
+	readonly describeModel?: (model: LocalModel) => LocalModel;
 	/** Waits for `start()` before running the router (the kernel service starts it). */
 	readonly startHalted?: boolean;
 	readonly emit: (event: string, payload: unknown) => void;
@@ -184,7 +188,9 @@ export interface AddLocalModelInput {
  * written through `getKilo`).
  *
  * Provider registration is fast and happens before llama-server is ready so
- * Kilo's first spawn already sees `kilo-desktop-model-server`. Starting the router and
+ * Kilo's first spawn already sees `kilo-desktop-model-server`. The router and
+ * the entry see the same described models (`describeModel`), so the context
+ * the preset pins is the `limit` Kilo compacts against. Starting the router and
  * loading GGUF weights stay in the background until the first prompt.
  * Disconnect keeps registered GGUF files but unpublishes the provider and
  * stops the router until Start. Status is `stopping` while the process
@@ -300,7 +306,7 @@ export class LocalInferenceService {
 
 	async #releaseModelFile(modelId: string): Promise<void> {
 		if (this.#disposed || !isRouterStillRunning(this.#options.router.status)) return;
-		const remaining = this.list().filter((model) => model.id !== modelId && model.available);
+		const remaining = this.#runnable().filter((model) => model.id !== modelId);
 		const settings = this.serverSettings();
 		const routerSettings = compactServerSettings({
 			modelLoadMode: settings.modelLoadMode,
@@ -340,7 +346,7 @@ export class LocalInferenceService {
 		if (this.#options.router.status.status !== "ready") {
 			await this.reconcile();
 		}
-		await this.#options.router.prepareModel(modelId, this.list());
+		await this.#options.router.prepareModel(modelId, this.#runnable());
 	}
 
 	#run(operation: () => Promise<void>): Promise<void> {
@@ -375,7 +381,7 @@ export class LocalInferenceService {
 
 	async #publishProvider(): Promise<void> {
 		if (this.#disposed) return;
-		const available = this.list().filter((model) => model.available);
+		const available = this.#runnable();
 		const kilo = this.#options.getKilo();
 		if (kilo && !this.#envDispose) {
 			this.#envDispose = kilo.kiloService.serverEnv.contribute(LOCAL_PROVIDER_SOURCE_ID, {
@@ -397,7 +403,7 @@ export class LocalInferenceService {
 			proxyBindHost(settings.serveOnLocalNetwork),
 		);
 		if (!kilo) return;
-		const entry = createProviderEntry(available, `${proxy.baseUrl}/v1`);
+		const entry = createProviderEntry(available, `${proxy.baseUrl}/v1`, this.#options.launchRecipe);
 		if (kilo.kiloService.providerConfig.replace) {
 			await kilo.kiloService.providerConfig.replace(
 				LOCAL_PROVIDER_SOURCE_ID,
@@ -461,7 +467,7 @@ export class LocalInferenceService {
 		}
 		await this.#publishProvider();
 		if (this.#halted) return;
-		const available = this.list().filter((model) => model.available);
+		const available = this.#runnable();
 		if (available.length === 0) {
 			await this.#options.router.ensureRunning([]);
 			this.#error = undefined;
@@ -503,6 +509,14 @@ export class LocalInferenceService {
 		this.#options.proxy.close();
 		await this.#options.router.ensureRunning([]);
 		await this.#removeProvider();
+	}
+
+	/** The available models, as the router and Kilo see them. */
+	#runnable(): LocalModel[] {
+		const describe = this.#options.describeModel ?? ((model: LocalModel) => model);
+		return this.list()
+			.filter((model) => model.available)
+			.map(describe);
 	}
 
 	#emitModels(): void {

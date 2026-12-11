@@ -51,6 +51,8 @@ export interface KiloEvent {
 	readonly directory?: string | undefined;
 }
 
+const CONTEXT_OVERFLOW_ERROR = "ContextOverflowError";
+
 export const IDLE: ChatActivity = {
 	status: "idle",
 	pendingPermissionIds: [],
@@ -247,9 +249,14 @@ function applyToActivity(
 			return chatId ? applyStatus(chats, chatId, "idle", now) : chats;
 		case "session.error": {
 			const error = readError(properties.error);
-			return chatId && error
-				? withActivity(chats, chatId, (activity) => ({ ...activity, lastError: error }))
-				: chats;
+			if (!chatId || !error) return chats;
+			const overflow =
+				error.name === CONTEXT_OVERFLOW_ERROR ? { message: error.message, at: now } : undefined;
+			return withActivity(chats, chatId, (activity) => ({
+				...activity,
+				lastError: error,
+				...(overflow ? { lastOverflow: overflow } : {}),
+			}));
 		}
 		case "session.created":
 		case "session.updated": {

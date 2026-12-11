@@ -15,7 +15,7 @@ const LEGACY_OWNERSHIP_SIDECAR_FILENAMES = [
 	".anaconda-desktop-managed.json",
 ] as const;
 const OBSOLETE_LOCAL_PROVIDER_ENTRY_NAME = "anaconda-local";
-const SIDECAR_SCHEMA_VERSION = 4;
+const SIDECAR_SCHEMA_VERSION = 5;
 
 export type KiloConfigEntry = Readonly<Record<string, unknown>>;
 export type KiloMcpEntry = KiloConfigEntry;
@@ -26,7 +26,16 @@ export type KiloOwnedMcpEntry = {
 };
 export type KiloPermissionAction = "allow" | "ask" | "deny";
 /** The sections of Kilo's config whose entries Desktop writes, each entry owned by one source. */
-export type KiloConfigSection = "mcp" | "provider" | "permission" | "agent" | "command";
+export type KiloConfigSection =
+	| "mcp"
+	| "provider"
+	| "permission"
+	| "agent"
+	| "command"
+	| "compaction";
+/** The sections holding scalar settings Desktop may default when the person set none. */
+export type KiloDefaultSection = Extract<KiloConfigSection, "compaction">;
+export type KiloScalarValue = string | number | boolean;
 /** The sections whose entries are whole objects, written and pruned per source generically. */
 export type KiloEntrySection = Extract<KiloConfigSection, "mcp" | "agent" | "command">;
 
@@ -52,6 +61,8 @@ interface Sidecar {
 	readonly version: number;
 	readonly ownedEntryKeys: readonly string[];
 	readonly owners: Readonly<Record<string, string>>;
+	/** The value Desktop wrote for each owned default (`setDefault`); a different value is the person's. */
+	readonly defaults?: Readonly<Record<string, KiloScalarValue>>;
 }
 
 interface SidecarReadResult {
@@ -73,6 +84,24 @@ function noOwnership(): SidecarReadResult {
 
 function ownershipKey(section: KiloConfigSection, entryId: string): string {
 	return `${section}:${entryId}`;
+}
+
+function isScalar(value: unknown): value is KiloScalarValue {
+	return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+
+/** The recorded defaults of owned keys; omitted when there are none. */
+function withDefaults(sidecar: Sidecar, defaultsValue: unknown): Sidecar {
+	if (!defaultsValue || typeof defaultsValue !== "object" || Array.isArray(defaultsValue)) {
+		return sidecar;
+	}
+	const owned = new Set(sidecar.ownedEntryKeys);
+	const defaults = Object.fromEntries(
+		Object.entries(defaultsValue).filter(
+			(entry): entry is [string, KiloScalarValue] => owned.has(entry[0]) && isScalar(entry[1]),
+		),
+	);
+	return Object.keys(defaults).length > 0 ? { ...sidecar, defaults } : sidecar;
 }
 
 function sidecarFromKeys(
@@ -112,7 +141,10 @@ function parseSidecar(
 		if (Array.isArray(keysValue)) {
 			const keys = keysValue.filter((entry): entry is string => typeof entry === "string");
 			return {
-				sidecar: sidecarFromKeys(keys, parsedRecord.owners, (key) => key),
+				sidecar: withDefaults(
+					sidecarFromKeys(keys, parsedRecord.owners, (key) => key),
+					parsedRecord.defaults,
+				),
 				requiresMigration: parsedRecord.version !== SIDECAR_SCHEMA_VERSION,
 			};
 		}
@@ -165,6 +197,7 @@ function mergeLegacyOwnership(current: Sidecar, legacy: Sidecar): Sidecar {
 		version: SIDECAR_SCHEMA_VERSION,
 		ownedEntryKeys: Array.from(new Set([...current.ownedEntryKeys, ...legacy.ownedEntryKeys])),
 		owners: { ...legacy.owners, ...current.owners },
+		...(current.defaults ? { defaults: current.defaults } : {}),
 	};
 }
 
@@ -177,17 +210,20 @@ async function readSidecar(configDirectory: string): Promise<SidecarReadResult> 
 	// conservative choice: never overwrite an entry whose ownership is unclear.
 	if (current.kind === "unusable") return noOwnership();
 
+	// Read together, folded in order: the first legacy sidecar found wins below.
+	const legacySidecars = await Promise.all(
+		LEGACY_OWNERSHIP_SIDECAR_FILENAMES.map((filename) =>
+			readSidecarFile(path.join(configDirectory, filename), legacyFlatKey(filename)),
+		),
+	);
+
 	if (current.kind === "parsed") {
 		// A legacy sidecar beside the current one comes from an older build that
 		// ran after the rename (e.g. switching branches that share a profile).
 		// Its entries were still written by Desktop, so fold them in; ignoring
 		// them orphans those entries in kilo.jsonc forever.
 		let { sidecar, requiresMigration } = current.result;
-		for (const filename of LEGACY_OWNERSHIP_SIDECAR_FILENAMES) {
-			const legacy = await readSidecarFile(
-				path.join(configDirectory, filename),
-				legacyFlatKey(filename),
-			);
+		for (const legacy of legacySidecars) {
 			if (legacy.kind !== "parsed") continue;
 			sidecar = mergeLegacyOwnership(sidecar, legacy.result.sidecar);
 			requiresMigration = true;
@@ -195,11 +231,7 @@ async function readSidecar(configDirectory: string): Promise<SidecarReadResult> 
 		return { sidecar, requiresMigration };
 	}
 
-	for (const filename of LEGACY_OWNERSHIP_SIDECAR_FILENAMES) {
-		const legacy = await readSidecarFile(
-			path.join(configDirectory, filename),
-			legacyFlatKey(filename),
-		);
+	for (const legacy of legacySidecars) {
 		if (legacy.kind === "absent") continue;
 		if (legacy.kind === "unusable") return noOwnership();
 		return { sidecar: legacy.result.sidecar, requiresMigration: true };
@@ -338,7 +370,8 @@ function tryApplyModification(
  * Unknown entries and JSONC formatting remain user-owned; only sidecar-owned
  * MCP, agent, command, provider, and permission entries may be updated or
  * removed, and MCP, agent and command entries may be enumerated by their
- * owning source. Each section-qualified entry is bound to
+ * owning source. Scalar defaults (`setDefault`) are owned with the value
+ * written, so a value the person changes is theirs. Each section-qualified entry is bound to
  * the source that first claimed it. Flat historical ownership records are
  * migrated as MCP ownership. The queue prevents independent features and the
  * boot-time WebMCP initialization from losing each other's writes.
@@ -456,6 +489,22 @@ export class KiloConfigManager {
 		);
 	}
 
+	/**
+	 * Desktop's default for one scalar key (`compaction.threshold_percent`),
+	 * written only while the key is absent. The sidecar records the value
+	 * written: Desktop updates the key only while it still holds that value;
+	 * once the person changes it, the key is theirs and its ownership dropped.
+	 * Never removes the key, so a user-written value always wins.
+	 */
+	setDefault(
+		sourceId: string,
+		section: KiloDefaultSection,
+		key: string,
+		value: KiloScalarValue,
+	): Promise<KiloConfigMutationOutcome> {
+		return this.#enqueue(() => this.#setDefault(sourceId, section, key, value));
+	}
+
 	#enqueue<T>(operation: () => Promise<T>): Promise<T> {
 		const result = this.#pending.then(operation, operation);
 		this.#pending = result.then(
@@ -552,6 +601,62 @@ export class KiloConfigManager {
 		};
 	}
 
+	async #setDefault(
+		sourceId: string,
+		section: KiloDefaultSection,
+		name: string,
+		value: KiloScalarValue,
+	): Promise<KiloConfigMutationOutcome> {
+		if (!sourceId.trim()) return { kind: "skipped-error", reason: `${section} source id is empty` };
+		if (!name.trim()) return { kind: "skipped-error", reason: `${section} key is empty` };
+
+		await mkdir(this.#configDirectory, { recursive: true });
+		const filePath = path.join(this.#configDirectory, KILO_CONFIG_FILENAME);
+		const sidecarPath = path.join(this.#configDirectory, OWNERSHIP_SIDECAR_FILENAME);
+		const existing = await readExistingConfig(filePath);
+		if (existing.kind === "unparseable") {
+			this.#logger.warn(
+				`Refusing to touch ${filePath}: ${existing.reason}. Fix the file or delete it.`,
+			);
+			return { kind: "skipped-error", reason: existing.reason };
+		}
+		const sidecarResult = await readSidecar(this.#configDirectory);
+		const sidecar = sidecarResult.sidecar;
+		if (sidecarResult.requiresMigration) await migrateSidecar(this.#configDirectory, sidecar);
+
+		const root = existing.kind === "ok" ? existing.config.root : undefined;
+		const text = existing.kind === "ok" ? existing.config.text : "";
+		const current = readEntry(root, section, name);
+		const key = ownershipKey(section, name);
+		const owner = sidecar.owners[key];
+		const isOwned = sidecar.ownedEntryKeys.includes(key);
+		if (isOwned && owner !== undefined && owner !== sourceId) {
+			return { kind: "skipped", reason: "owned-by-other-source" };
+		}
+
+		if (current !== undefined) {
+			// An older build's sidecar keeps ownership but not the value: only Desktop's own value is adopted.
+			const written = sidecar.defaults?.[key] ?? (isOwned ? value : undefined);
+			if (!isOwned || !isEqual(current, written)) {
+				if (isOwned) await writeSidecar(sidecarPath, removeOwnership(sidecar, key));
+				this.#logger.info(`Leaving ${section}.${name} alone: the person set it.`);
+				return { kind: "skipped", reason: "entry-not-owned" };
+			}
+			if (isEqual(current, value)) {
+				if (sidecar.defaults?.[key] === undefined || owner === undefined) {
+					await writeSidecar(sidecarPath, assignDefault(sidecar, key, sourceId, value));
+				}
+				return { kind: "skipped", reason: "up-to-date" };
+			}
+		}
+
+		const next = tryApplyModification(text, section, name, value);
+		if (!next.ok) return { kind: "skipped-error", reason: next.reason };
+		await writeSidecar(sidecarPath, assignDefault(sidecar, key, sourceId, value));
+		await atomicWriteFile(filePath, next.text, { encoding: "utf8" });
+		return { kind: "written", reason: existing.kind === "absent" ? "created" : "updated" };
+	}
+
 	async #replaceProviderEntry(
 		sourceId: string,
 		entryName: string,
@@ -627,15 +732,31 @@ function assignOwnership(sidecar: Sidecar, key: string, sourceId: string): Sidec
 		version: SIDECAR_SCHEMA_VERSION,
 		ownedEntryKeys: Array.from(new Set([...sidecar.ownedEntryKeys, key])),
 		owners: { ...sidecar.owners, [key]: sourceId },
+		...(sidecar.defaults ? { defaults: sidecar.defaults } : {}),
+	};
+}
+
+function assignDefault(
+	sidecar: Sidecar,
+	key: string,
+	sourceId: string,
+	value: KiloScalarValue,
+): Sidecar {
+	return {
+		...assignOwnership(sidecar, key, sourceId),
+		defaults: { ...sidecar.defaults, [key]: value },
 	};
 }
 
 function removeOwnership(sidecar: Sidecar, key: string): Sidecar {
 	const owners = { ...sidecar.owners };
 	delete owners[key];
+	const defaults = { ...sidecar.defaults };
+	delete defaults[key];
 	return {
 		version: SIDECAR_SCHEMA_VERSION,
 		ownedEntryKeys: sidecar.ownedEntryKeys.filter((entry) => entry !== key),
 		owners,
+		...(Object.keys(defaults).length > 0 ? { defaults } : {}),
 	};
 }

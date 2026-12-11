@@ -54,7 +54,6 @@ export const PaneTabStrip: FC<{
 	showPinned?: boolean;
 	pinned?: boolean;
 	onPin?: () => void;
-	pinLabel?: { readonly pin: string; readonly unpin: string };
 	poppedOutPaneIds?: ReadonlySet<string>;
 	onSelect: (paneId: string) => void;
 	onActivateGroup?: () => void;
@@ -88,7 +87,6 @@ export const PaneTabStrip: FC<{
 	showPinned = false,
 	pinned = false,
 	onPin,
-	pinLabel = { pin: "Pin column", unpin: "Unpin column" },
 	poppedOutPaneIds,
 	onSelect,
 	onActivateGroup,
@@ -345,10 +343,10 @@ export const PaneTabStrip: FC<{
 				/>
 			) : null}
 			{showPinned && onPin ? (
-				<PaneTabTooltip content={pinned ? pinLabel.unpin : pinLabel.pin}>
+				<PaneTabTooltip content={pinned ? "Unpin column" : "Pin column"}>
 					<Toggle
 						size="sm"
-						aria-label={pinned ? pinLabel.unpin : pinLabel.pin}
+						aria-label={pinned ? "Unpin column" : "Pin column"}
 						pressed={pinned}
 						className={cn(
 							"relative ml-auto opacity-0 transition-opacity group-focus-within/pane-tabs:opacity-100 group-hover/pane-tabs:opacity-100 group-data-[selected]/pane-tabs:opacity-100",

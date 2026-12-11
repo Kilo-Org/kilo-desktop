@@ -861,15 +861,16 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 			column={column}
 			flexWeight={columnWeights.get(column.id) ?? column.width}
 			layout={layout}
-			arrangement={arrangement}
+			arrangement={effectiveBuiltinArrangement}
 			activeGroupId={activeGroupId}
 			{...(paneExpand.expandedGroupId ? { expandedGroupId: paneExpand.expandedGroupId } : {})}
 			showResize={
 				!paneExpand.isExpanded &&
-				(arrangement === "carousel" || (arrangement === "tiles" && index < siblings.length - 1))
+				(effectiveBuiltinArrangement === "carousel" ||
+					(effectiveBuiltinArrangement === "tiles" && index < siblings.length - 1))
 			}
 			flushResize={
-				arrangement === "carousel" &&
+				effectiveBuiltinArrangement === "carousel" &&
 				index === siblings.length - 1 &&
 				(!column.pinned || scrollingColumns.length === 0)
 			}
@@ -887,7 +888,7 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 					}
 				: {})}
 			onResize={(delta) => {
-				if (arrangement === "carousel") {
+				if (effectiveBuiltinArrangement === "carousel") {
 					onLayoutChange(carouselResize(layout, column, delta));
 					return;
 				}
@@ -975,7 +976,13 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 				{...(shortcutHints ? { shortcutHints } : {})}
 				{...(statusForPane ? { statusForPane } : {})}
 				{...(tabMenu ? { tabMenu } : {})}
-				onSelect={options.onSelectPane ?? onSelectPane}
+				onSelect={
+					options.onSelectPane ??
+					((paneId) => {
+						onLayoutChange(setActivePane(layout, paneId));
+						onSelectPane(paneId);
+					})
+				}
 				{...(options.onActivateGroup ? { onActivateGroup: options.onActivateGroup } : {})}
 				onDrop={onDrop}
 				{...(onClosePane ? { onClose: onClosePane } : {})}
@@ -1080,8 +1087,8 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 					renderGroupTabStrip={renderGroupTabStrip}
 					renderGroupBody={renderGroupBody}
 					getPaneInfo={getPaneInfo}
-					parkPanes={(paneIds) => contentRegistry.parkPanes(paneIds)}
-					parkDescendants={(element) => contentRegistry.parkDescendants(element)}
+					parkPanes={contentRegistry.parkPanes}
+					parkDescendants={contentRegistry.parkDescendants}
 				/>
 			) : (
 				<div

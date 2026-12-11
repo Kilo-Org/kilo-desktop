@@ -1,4 +1,3 @@
-import { GalleryHorizontalIcon } from "lucide-react";
 import type { ComponentType, FC } from "react";
 
 import type { Arrangement } from "@kilo-desktop/pane-layout";
@@ -19,29 +18,12 @@ export interface PaneSessionArrangementOption {
 	readonly hintQaId?: string;
 }
 
-const DEFAULT_OPTIONS: readonly PaneSessionArrangementOption[] = [
-	{
-		id: "carousel",
-		title: "Carousel",
-		activeHint: "Carousel · Shift + scroll to pan",
-		icon: GalleryHorizontalIcon,
-		qaId: "chat-pane-arrangement",
-		iconQaId: "chat-pane-arrangement-carousel",
-		hintQaId: "chat-pane-carousel-hint",
-	},
-];
-
 export const PaneSessionChrome: FC<{
 	arrangement: Arrangement;
 	defaultArrangement?: Arrangement;
-	arrangements?: readonly PaneSessionArrangementOption[];
+	arrangements: readonly PaneSessionArrangementOption[];
 	onArrangementChange: (arrangement: Arrangement) => void;
-}> = ({
-	arrangement,
-	defaultArrangement = "tiles",
-	arrangements = DEFAULT_OPTIONS,
-	onArrangementChange,
-}) => (
+}> = ({ arrangement, defaultArrangement = "tiles", arrangements, onArrangementChange }) => (
 	<>
 		{arrangements.map((option) => {
 			const active = arrangement === option.id;

@@ -71,6 +71,13 @@ export const LOCAL_AI_PROVIDER_ID = "kilo-desktop-model-server";
 /** Its `kilo.core/ai-provider` and `kilo.chat/model-source` contribution id. */
 export const LOCAL_MODEL_SERVER_CONTRIBUTION = "local-model-server";
 
+/**
+ * Its Kilo plugin, which keeps Kilo's context limit for a local model equal to
+ * the context llama.cpp runs it with. Contributed to `kilo.core/agent-extension`
+ * from `${resources}/local-inference-kilo-plugin/index.js`.
+ */
+export const CONTEXT_SYNC_KILO_PLUGIN_CONTRIBUTION = "context-sync";
+
 /** The settings section (`/settings/local-model-server`, origin's path). */
 export const LOCAL_MODEL_SERVER_SETTINGS_SECTION = "local-model-server";
 

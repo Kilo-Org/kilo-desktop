@@ -97,6 +97,7 @@ function ActiveSource({
 		status: state.status,
 		hasModels,
 		pending: state.pending,
+		...(state.contextWindows ? { contextWindows: state.contextWindows } : {}),
 		start: implementation.start,
 	});
 }

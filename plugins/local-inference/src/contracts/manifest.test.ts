@@ -12,6 +12,7 @@ import { WORK_SESSIONS_DEFINITIONS } from "@kilo-desktop/plugin-work-sessions/co
 
 import manifest from "../../plugin.json";
 import {
+	CONTEXT_SYNC_KILO_PLUGIN_CONTRIBUTION,
 	LlamaRuntime,
 	LOCAL_AI_PROVIDER_ID,
 	LOCAL_INFERENCE_DEFINITIONS,
@@ -94,6 +95,16 @@ describe("kilo.local-inference manifest", () => {
 		expect(contributions("kernel/telemetry-event").map((entry) => entry.id)).toEqual(
 			Object.values(LOCAL_INFERENCE_TELEMETRY_EVENTS),
 		);
+	});
+
+	it("adds its context-sync Kilo plugin from its resources", () => {
+		expect(contributions("kilo.core/agent-extension")).toEqual([
+			{
+				id: CONTEXT_SYNC_KILO_PLUGIN_CONTRIBUTION,
+				type: "kilo-plugin",
+				path: "${resources}/local-inference-kilo-plugin/index.js",
+			},
+		]);
 	});
 
 	it("keeps origin's agent tool and wire name, offered to external apps as origin's default did", () => {

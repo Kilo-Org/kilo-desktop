@@ -58,6 +58,7 @@ const ASSET_PACKAGES: Readonly<Record<string, string>> = {
 	[coreManifest.id]: "@kilo-desktop/plugin-core",
 	[terminalManifest.id]: "@kilo-desktop/plugin-terminal",
 	[notebookManifest.id]: "@kilo-desktop/plugin-notebook",
+	[localInferenceManifest.id]: "@kilo-desktop/plugin-local-inference",
 	[environmentsManifest.id]: "@kilo-desktop/plugin-environments",
 };
 

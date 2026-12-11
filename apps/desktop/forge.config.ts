@@ -36,6 +36,7 @@ import { listWorkspacePackageNames } from "./config/workspace-packages.js";
 import { getRpmVersion, LINUX_PACKAGE_FORMAT_FILE } from "./config/linux-package.js";
 import { createNotebookPackagingPlan } from "@kilo-desktop/plugin-notebook/packaging";
 import { createBridgePackagingPlan } from "@kilo-desktop/plugin-environments/packaging";
+import { createLocalInferencePackagingPlan } from "@kilo-desktop/plugin-local-inference/packaging";
 import {
 	ensureNodePtySpawnHelpersExecutable,
 	validateTerminalBundle,
@@ -82,6 +83,11 @@ const notebookPackaging = publishingSavedMakeResults ? undefined : createNoteboo
 // kilo.environments' conda bridge (staged by its prepare-assets) and the
 // third-party notices its payload carries.
 const bridgePackaging = publishingSavedMakeResults ? undefined : createBridgePackagingPlan();
+// kilo.local-inference's Kilo plugin (built by its prepare-assets), which the
+// Kilo server loads by file path.
+const localInferencePackaging = publishingSavedMakeResults
+	? undefined
+	: createLocalInferencePackagingPlan();
 const parcelWatcherBindingPackages = [
 	"@parcel/watcher-android-arm64",
 	"@parcel/watcher-darwin-arm64",
@@ -131,6 +137,7 @@ const extraResources = [
 	path.join(workspaceRoot, "plugins/terminal/resources/terminal"),
 	...(notebookPackaging?.extraResources ?? []),
 	...(bridgePackaging?.extraResources ?? []),
+	...(localInferencePackaging?.extraResources ?? []),
 ];
 
 // Vite `build.license` lists of every bundle that ships, read by
@@ -145,6 +152,7 @@ const shippedBundleLicenseFiles = (buildPath: string): string[] => [
 	...[
 		"plugins/terminal/resources/terminal/.vite/licenses.json",
 		"plugins/notebook/resources/kilo-plugin/.vite/licenses.json",
+		"plugins/local-inference/resources/local-inference-kilo-plugin/.vite/licenses.json",
 	].map((file) => path.join(workspaceRoot, file)),
 ];
 

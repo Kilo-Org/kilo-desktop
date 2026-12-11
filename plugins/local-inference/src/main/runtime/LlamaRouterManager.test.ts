@@ -597,4 +597,30 @@ describe("LlamaRouterManager", () => {
 			{ status: "ready", loadedModelIds: [] },
 		]);
 	});
+
+	it("records each loaded model's effective context window from llama.cpp's /models metadata", async () => {
+		const ctx = await setup();
+		const selected = model("qwen-1111");
+		const other = model("gemma-2222");
+		ctx.fetch.mockImplementation(async (url: string | URL | Request) => {
+			if (String(url).endsWith("/models")) {
+				return Response.json({
+					data: [
+						{ id: selected.id, status: { value: "loaded" }, meta: { n_ctx: 171_776 } },
+						{ id: other.id, status: { value: "unloaded" }, meta: { n_ctx: 8192 } },
+					],
+				});
+			}
+			return new Response("{}", { status: 200 });
+		});
+
+		await ctx.manager.prepareModel(selected.id, [selected, other]);
+
+		expect(ctx.manager.status).toEqual({
+			status: "ready",
+			loadedModelId: selected.id,
+			loadedModelIds: [selected.id],
+			loadedContextWindows: { [selected.id]: 171_776 },
+		});
+	});
 });

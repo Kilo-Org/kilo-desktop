@@ -203,6 +203,23 @@ export function buildCatalogFromModels(
 	};
 }
 
+export function attachSourceContextWindows(
+	catalog: KiloModelCatalog | undefined,
+	providerId: string | undefined,
+	contextWindows: Readonly<Record<string, number>> | undefined,
+): KiloModelCatalog | undefined {
+	if (!catalog || !providerId || !contextWindows) return catalog;
+	let changed = false;
+	const models = catalog.models.map((model) => {
+		if (model.providerID !== providerId) return model;
+		const contextWindow = contextWindows[model.modelID];
+		if (contextWindow === undefined || contextWindow === model.contextWindow) return model;
+		changed = true;
+		return { ...model, contextWindow };
+	});
+	return changed ? { ...catalog, models } : catalog;
+}
+
 export function attachGatewayModelDetails(
 	catalog: KiloModelCatalog | undefined,
 	details: readonly GatewayModelDetails[] | undefined,

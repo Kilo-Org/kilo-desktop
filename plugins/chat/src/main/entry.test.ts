@@ -38,6 +38,9 @@ describe("kilo.chat in main", () => {
 					.filter((contribution) => contribution.implementation)
 					.map((contribution) => contribution.key);
 			expect(keys(Tool)).toContain("kilo.chat/html_render");
+			expect(keys(Tool)).toContain("kilo.chat/list_models");
+			expect(keys(Tool)).toContain("kilo.chat/open_agent");
+			expect(keys(Tool)).toContain("kilo.chat/start_agent");
 			expect(keys(ToolApproval)).toContain("kilo.chat/auto-approve");
 		}
 		await kernel.flush();

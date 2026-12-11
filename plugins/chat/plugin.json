@@ -352,6 +352,25 @@
 					"title": "Show HTML page",
 					"readOnly": true,
 					"external": false
+				},
+				{
+					"id": "list_models",
+					"title": "List available models",
+					"readOnly": true,
+					"approval": "auto",
+					"external": false
+				},
+				{
+					"id": "open_agent",
+					"title": "Open agent tab",
+					"approval": "auto",
+					"external": false
+				},
+				{
+					"id": "start_agent",
+					"title": "Start agent tab",
+					"approval": "ask",
+					"external": false
 				}
 			],
 			"kilo.core/tool-approval": [
@@ -425,6 +444,16 @@
 					"tools": ["plan_exit"],
 					"standalone": true,
 					"category": "planning"
+				},
+				{
+					"id": "peer-agent",
+					"tools": ["kilo.chat/open_agent", "kilo.chat/start_agent"]
+				}
+			],
+			"kilo.chat/permission-renderer": [
+				{
+					"id": "start-agent",
+					"tools": ["kilo.chat/start_agent"]
 				}
 			],
 			"kilo.shell/takeover": [

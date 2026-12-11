@@ -1,11 +1,16 @@
 import type { ComponentType } from "react";
 
-import type { ToolRendererImplementation, ToolRendererProps } from "../../contracts";
+import {
+	PEER_AGENT_TOOL_RENDERER_ID,
+	type ToolRendererImplementation,
+	type ToolRendererProps,
+} from "../../contracts";
 import { HtmlRenderToolUI } from "../html-render/HtmlRenderToolUI";
 import { PlanAware, PlanExitTool } from "./plan-aware";
 import { ApplyPatchDiff } from "./tool-ui-apply-patch";
 import { BackgroundProcessTerminal, BashTerminal } from "./tool-ui-bash";
 import { EditDiff } from "./tool-ui-edit";
+import { PeerAgentToolUI } from "./tool-ui-peer-agent";
 import { GlobActivity, GrepActivity, ReadActivity } from "./tool-ui-read-search";
 import { SkillActivity } from "./tool-ui-skill";
 import { TaskActivity } from "./tool-ui-task";
@@ -51,4 +56,5 @@ export const BUILTIN_TOOL_RENDERERS: Readonly<Record<string, ToolRendererImpleme
 	todo: NOTHING,
 	"html-render": renders(HtmlRenderToolUI),
 	"plan-exit": renders(PlanExitTool),
+	[PEER_AGENT_TOOL_RENDERER_ID]: renders(PeerAgentToolUI),
 };

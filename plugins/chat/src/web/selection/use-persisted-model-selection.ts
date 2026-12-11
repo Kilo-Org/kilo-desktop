@@ -79,6 +79,11 @@ type ChatScope = {
 	readonly startedAsDraft?: boolean;
 	/** The pane opens an existing chat, so without a thread id it is still loading, not a draft. */
 	readonly opensChat?: boolean;
+	/** Optional initial model/effort pre-selected for a draft pane (without mutating global preferences). */
+	readonly initialDraft?: {
+		readonly model?: KiloModelRef | undefined;
+		readonly effort?: string | undefined;
+	};
 };
 
 function markLoaded(chatId: string) {
@@ -223,7 +228,7 @@ export function usePersistedModelSelection(
 	preferences?: PersistedModelPreferences,
 	onRemember?: RememberModelPreference,
 	onRecent?: (model: KiloModelRef) => void,
-	{ chats: windowChats, startedAsDraft = false, opensChat = false }: ChatScope = {},
+	{ chats: windowChats, startedAsDraft = false, opensChat = false, initialDraft }: ChatScope = {},
 ) {
 	const agent = agentDefault?.agent ?? "";
 	const draftScope = `draft:${agent}`;
@@ -257,7 +262,20 @@ export function usePersistedModelSelection(
 	const defaultSelection: SelectionState = defaultModel
 		? { ...DEFAULT_SELECTION, modelOverride: defaultModel, effort: defaultEffort }
 		: DEFAULT_SELECTION;
-	const draftSelection = draftSelections[draftScope] ?? defaultSelection;
+	const initialDraftModel = initialDraft?.model
+		? catalog
+			? resolvePreference(catalog, initialDraft.model)
+			: modelRef(initialDraft.model)
+		: undefined;
+	const draftDefaultModel = initialDraftModel ?? defaultModel;
+	const draftDefaultEffort = initialDraftModel
+		? (normalizeEffort(initialDraft?.effort) ??
+			rememberedAgentEffort(preferences, agent, initialDraftModel))
+		: defaultEffort;
+	const draftDefaultSelection: SelectionState = draftDefaultModel
+		? { ...DEFAULT_SELECTION, modelOverride: draftDefaultModel, effort: draftDefaultEffort }
+		: DEFAULT_SELECTION;
+	const draftSelection = draftSelections[draftScope] ?? draftDefaultSelection;
 	const chatSelection = threadId === undefined ? undefined : chatSelections[scope];
 	const awaitingKilo =
 		threadId === undefined
@@ -395,7 +413,7 @@ export function usePersistedModelSelection(
 		const draft = drafts.getSnapshot()[draftScope];
 		chats.models.update((current) => ({
 			...current,
-			[`${id}:${agent}`]: draft ?? { ...defaultSelection, dirty: true },
+			[`${id}:${agent}`]: draft ?? { ...draftDefaultSelection, dirty: true },
 		}));
 	};
 	const resetDraftModel = () => {

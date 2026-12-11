@@ -340,28 +340,9 @@ const TurnStoppedNote: FC<{ timing: TurnTiming | null }> = ({ timing }) => (
 
 /**
  * States, without judging the reply, that a turn claiming finished work
- * changed nothing and ran nothing. Reports itself once per turn, and only for
- * a turn that settled on screen (not one loaded from history).
+ * changed nothing and ran nothing.
  */
-const UnverifiedCompletionNote: FC<{
-	messageId: string;
-	agent: string | undefined;
-	chatOnlyModel: boolean;
-	settledOnScreen: boolean;
-}> = ({ messageId, agent, chatOnlyModel, settledOnScreen }) => {
-	const track = useTracker();
-	const trackedId = useRef<string | null>(null);
-	const report = useEffectEvent(() => {
-		track(CHAT_TELEMETRY_EVENTS.unverifiedCompletionShown, {
-			agent: agent ?? null,
-			chatOnlyModel,
-		});
-	});
-	useEffect(() => {
-		if (!settledOnScreen || trackedId.current === messageId) return;
-		trackedId.current = messageId;
-		report();
-	}, [settledOnScreen, messageId]);
+const UnverifiedCompletionNote: FC<{ chatOnlyModel: boolean }> = ({ chatOnlyModel }) => {
 	return (
 		<p
 			className="text-muted-foreground mt-2 flex items-start gap-1.5 text-xs"
@@ -375,6 +356,38 @@ const UnverifiedCompletionNote: FC<{
 		</p>
 	);
 };
+
+/**
+ * Reports an unverified-completion note once per message, and only for a turn
+ * that settled on screen (not one loaded from history). The latch lives with
+ * the message rather than the note, so a note that remounts when the same
+ * turn runs and settles again does not report twice.
+ */
+function useUnverifiedCompletionReport({
+	messageId,
+	shown,
+	agent,
+	chatOnlyModel,
+}: {
+	messageId: string;
+	shown: boolean;
+	agent: string | undefined;
+	chatOnlyModel: boolean;
+}) {
+	const track = useTracker();
+	const reportedId = useRef<string | null>(null);
+	const report = useEffectEvent(() => {
+		track(CHAT_TELEMETRY_EVENTS.unverifiedCompletionShown, {
+			agent: agent ?? null,
+			chatOnlyModel,
+		});
+	});
+	useEffect(() => {
+		if (!shown || reportedId.current === messageId) return;
+		reportedId.current = messageId;
+		report();
+	}, [shown, messageId]);
+}
 
 interface TurnMetadata {
 	readonly agent: string | undefined;
@@ -580,14 +593,16 @@ const AssistantMessage: FC = () => {
 	}
 	const unverifiedCompletion =
 		!isRunning && !interrupted && isUnverifiedCompletion(messageParts, status);
-	const turnAgent = useAuiState((s) => turnMetadata(s.message.metadata).agent);
-	const turnProviderId = useAuiState((s) => turnMetadata(s.message.metadata).model?.providerID);
-	const turnModelId = useAuiState((s) => turnMetadata(s.message.metadata).model?.modelID);
+	const metadata = useAuiState((s) => s.message.metadata);
+	const turn = unverifiedCompletion ? turnMetadata(metadata) : undefined;
 	const modelSource = useOptionalChatModelSelection()?.modelSource;
-	const chatOnlyModel =
-		turnProviderId !== undefined &&
-		turnModelId !== undefined &&
-		isChatOnlyModel(modelSource, { providerID: turnProviderId, modelID: turnModelId });
+	const chatOnlyModel = isChatOnlyModel(modelSource, turn?.model);
+	useUnverifiedCompletionReport({
+		messageId,
+		shown: unverifiedCompletion && settledOnScreen,
+		agent: turn?.agent,
+		chatOnlyModel,
+	});
 	const delegationToolCallIds = messageParts.flatMap((part) =>
 		part.type === "tool-call" && isDelegationTool(part.toolName) ? [part.toolCallId] : [],
 	);
@@ -689,14 +704,7 @@ const AssistantMessage: FC = () => {
 					{interrupted && !isRunning && !hasTurnWorkFold ? (
 						<TurnStoppedNote timing={timing} />
 					) : null}
-					{unverifiedCompletion ? (
-						<UnverifiedCompletionNote
-							messageId={messageId}
-							agent={turnAgent}
-							chatOnlyModel={chatOnlyModel}
-							settledOnScreen={settledOnScreen}
-						/>
-					) : null}
+					{unverifiedCompletion ? <UnverifiedCompletionNote chatOnlyModel={chatOnlyModel} /> : null}
 					{isRunning ? (
 						<AssistantWorkingIndicator
 							overlay={hasRenderablePart}

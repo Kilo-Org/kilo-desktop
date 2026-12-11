@@ -22,7 +22,10 @@ function deferred() {
 	return { promise, resolve };
 }
 
-function localSource(implementation: ModelSourceImplementation) {
+function localSource(
+	implementation: ModelSourceImplementation,
+	{ settingsSection = "local-model-server" }: { settingsSection?: string | null } = {},
+) {
 	const web: PluginEntry = {
 		register(sdk) {
 			sdk.extensions.implement(ModelSource, "local", implementation);
@@ -42,7 +45,7 @@ function localSource(implementation: ModelSourceImplementation) {
 							id: "local",
 							aiProviderId: LOCAL,
 							title: "Local Model Server",
-							settingsSection: "local-model-server",
+							...(settingsSection ? { settingsSection } : {}),
 						},
 					],
 				},
@@ -172,13 +175,40 @@ describe("the model-source point", () => {
 		await page.getByRole("option", { name: /Qwen/ }).click();
 		const hint = page.getByTestId("composer-chat-only-hint");
 		await expect
-			.element(hint, { timeout: 10_000 })
-			.toHaveTextContent(
-				"Chat only: this model can’t edit files or run commands.Turn on Coding tools",
-			);
+			.element(hint.getByText("Chat only: this model can’t edit files or run commands."), {
+				timeout: 10_000,
+			})
+			.toBeVisible();
+		// Announced when it appears.
+		await expect.element(hint).toHaveAttribute("role", "status");
+		await expect.element(page.getByRole("button", { name: "Turn on Coding tools" })).toBeVisible();
 
 		await page.getByTestId("composer-chat-only-hint-settings").click();
 		await vi.waitFor(() => expect(window.location.hash).toContain("/settings/local-model-server"));
+	});
+
+	it("offers no settings link when the source names no settings section", async () => {
+		await renderAgentPane({
+			models: modelsWithLocalModel,
+			plugins: [
+				localSource(
+					{
+						State: ({ children }) =>
+							children(state({ modelIds: ["qwen"], chatOnlyModelIds: ["qwen"] })),
+					},
+					{ settingsSection: null },
+				),
+			],
+		});
+
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByRole("option", { name: /Qwen/ }).click();
+		await expect
+			.element(page.getByTestId("composer-chat-only-hint"), { timeout: 10_000 })
+			.toBeVisible();
+		await expect
+			.element(page.getByTestId("composer-chat-only-hint-settings"))
+			.not.toBeInTheDocument();
 	});
 
 	it("shows no chat-only hint for a model with tools", async () => {

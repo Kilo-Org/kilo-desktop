@@ -105,6 +105,13 @@ describe("a reply that claims work the turn didn't do", () => {
 		await vi.waitFor(() =>
 			expect(shownEvents(host)).toEqual([{ agent: "code", chatOnlyModel: false }]),
 		);
+		// The same turn runs again and settles again: the note remounts.
+		host.server.emit("session.status", { sessionID: "ses_a", status: { type: "busy" } });
+		host.server.emit("message.updated", { info: running });
+		await expect.element(page.getByTestId(NOTE)).not.toBeInTheDocument();
+		host.server.emit("message.updated", { info: done.info });
+		host.server.emit("session.idle", { sessionID: "ses_a" });
+		await expect.element(page.getByTestId(NOTE)).toBeVisible();
 		host.rerender();
 		await expect.element(page.getByTestId(NOTE)).toBeVisible();
 		expect(shownEvents(host)).toHaveLength(1);

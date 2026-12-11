@@ -111,12 +111,16 @@ export const POLICY_CARD_INSTRUCTION =
 	"from another channel, pip or a URL.";
 
 /**
- * Sent only while conda is ready (its tools are hidden otherwise). A project
- * that defines its own conda environment keeps the person's choice of
- * environment; without one, the agent finds Python through the conda tools
- * before it says Python is missing. pip-only files (requirements.txt, a
- * pyproject.toml without pixi) define no conda environment, so they are not
- * listed. Names the tools as Kilo exposes them to the model.
+ * Sent only while conda is ready. A project that defines its own conda
+ * environment keeps the person's choice of environment; without one, the
+ * agent finds Python through the conda tools before it says Python is
+ * missing. pip-only files (requirements.txt, a pyproject.toml without pixi)
+ * define no conda environment, so they are not listed. Names the tools as
+ * Kilo exposes them to the model.
+ *
+ * Instructions are re-read on every prompt, but `disableTools` is fixed when
+ * a chat is created: a chat created before conda was ready keeps the tools
+ * denied. So the tool step is conditional on the agent actually having them.
  */
 export const CONDA_LOOKUP_INSTRUCTION =
 	"When the task needs Python, first check if the project defines its own conda environment: " +
@@ -125,9 +129,9 @@ export const CONDA_LOOKUP_INSTRUCTION =
 	"with a [tool.pixi] section, an environment folder in the project (such as .conda/), or a " +
 	"README or setup guide that names one (for example `conda activate <name>`). If the project " +
 	"defines one, ask the user if they want to use that environment before you use another one. " +
-	"If it does not, use the conda environment tools " +
-	`(${condaToolName("conda.envs.list")}, ${condaToolName("conda.packages.list")}) to find ` +
-	"Python interpreters and packages. Never say Python is not installed before you check.";
+	"If it does not and you have the conda environment tools " +
+	`(${condaToolName("conda.envs.list")}, ${condaToolName("conda.packages.list")}), use them to ` +
+	"find Python interpreters and packages. Never say Python is not installed before you check.";
 
 /**
  * Clone's counterpart to {@link POLICY_GUIDANCE}: the backend reports every

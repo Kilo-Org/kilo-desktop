@@ -234,7 +234,7 @@ describe("kilo.environments in main", () => {
 				/POLICY_BLOCKED, NOT_SIGNED_IN or CHANNEL_ACCESS_DENIED.*`policyNote: true`.*already shows the person a card/s,
 			),
 			expect.stringMatching(
-				/environment\.yml.*conda-lock\.yml.*pixi\.toml.*conda activate.*ask the user if they want to use that environment.*If it does not.*desktop_environments_conda_envs_list.*desktop_environments_conda_packages_list.*Never say Python is not installed/s,
+				/environment\.yml.*conda-lock\.yml.*pixi\.toml.*conda activate.*ask the user if they want to use that environment.*If it does not and you have the conda environment tools.*desktop_environments_conda_envs_list.*desktop_environments_conda_packages_list.*Never say Python is not installed/s,
 			),
 		]);
 		expect(config.instructions?.[0]).toMatch(/Do not repeat those details or the channel/);
@@ -249,6 +249,11 @@ describe("kilo.environments in main", () => {
 		expect(hidden.disableTools).toContain("desktop_environments_conda_setup_open");
 		// The lookup hint names tools the chat cannot call while conda is unavailable.
 		expect(hidden.instructions).toEqual([config.instructions?.[0]]);
+		// A chat created while hidden keeps the tools denied, but gets the hint once
+		// conda is ready; the hint only asks for the tools when the agent has them.
+		expect(config.instructions?.[1]).toMatch(
+			/If it does not and you have the conda environment tools/,
+		);
 	});
 
 	it("releases the bridge when its service stops, and disposes it on deactivation", async () => {

@@ -43,22 +43,25 @@ export const COMPLETION_CLAIM_PATTERNS: readonly RegExp[] = [
 	// "I've added…", "I have now implemented…", "I fixed…"
 	new RegExp(
 		String.raw`\bI(?:'ve|’ve| have)?\s+(?:now\s+|just\s+|also\s+|successfully\s+)?(?:${DONE_VERBS})\b`,
-		"i",
+		"gi",
 	),
 	// "…has been added", "changes have been made"
-	new RegExp(String.raw`\b(?:has|have)\s+been\s+(?:successfully\s+)?(?:${DONE_VERBS}|made)\b`, "i"),
+	new RegExp(
+		String.raw`\b(?:has|have)\s+been\s+(?:successfully\s+)?(?:${DONE_VERBS}|made)\b`,
+		"gi",
+	),
 	// "Feature added", "Bug fixed", "Tests updated"
 	new RegExp(
 		String.raw`\b(?:feature|function|method|bug|fix|change|changes|tests?|file|files|component|code|implementation|endpoint|support|readme|docs)\s+(?:is\s+|are\s+|now\s+)?(?:${DONE_VERBS}|done)\b`,
-		"i",
+		"gi",
 	),
 	// A result line: "Added a retry option", "Fixed the parser"
-	new RegExp(String.raw`^(?:${DONE_VERBS})\b`, "i"),
+	new RegExp(String.raw`^(?:${DONE_VERBS})\b`, "gi"),
 	// "All tests pass", "tests are passing", "Tests passed"
-	/\btests?\s+(?:are\s+|now\s+|all\s+)*(?:pass|passes|passing|passed|succeed|succeeded|green)\b/i,
+	/\btests?\s+(?:are\s+|now\s+|all\s+)*(?:pass|passes|passing|passed|succeed|succeeded|green)\b/gi,
 	// "Done.", "All done!"
-	/^(?:all\s+)?done\b/i,
-	/\ball set\b/i,
+	/^(?:all\s+)?done\b/gi,
+	/\ball set\b/gi,
 ];
 
 /**
@@ -85,10 +88,17 @@ function isHedged(beforeClaim: string): boolean {
 	return HEDGE_BEFORE_CLAIM.test(beforeClaim) || NEGATION_IN_CLAUSE.test(clause);
 }
 
-const FENCE = /^\s{0,3}(?:```|~~~)/;
+// CommonMark fences: a backtick opener's info string has no backticks.
+const FENCE_OPEN = /^\s{0,3}(`{3,}(?=[^`]*$)|~{3,})/;
 const HEADING = /^\s{0,3}#{1,6}(?:\s|$)/;
 const BLOCKQUOTE = /^\s{0,3}>/;
 const MARKDOWN_LINE_PREFIX = /^(?:[*\-+\s]|\d+[.)]\s)+/;
+
+/** A fence closes only on its own character, at least as long, with nothing after it. */
+function closesFence(line: string, opener: string): boolean {
+	const match = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(line);
+	return match !== null && match[1]![0] === opener[0] && match[1]!.length >= opener.length;
+}
 
 /**
  * The reply's own prose: code blocks (a changelog or commit message the
@@ -96,13 +106,18 @@ const MARKDOWN_LINE_PREFIX = /^(?:[*\-+\s]|\d+[.)]\s)+/;
  */
 function proseLines(text: string): string[] {
 	const lines: string[] = [];
-	let inFence = false;
+	let fence: string | undefined;
 	for (const line of text.split("\n")) {
-		if (FENCE.test(line)) {
-			inFence = !inFence;
+		if (fence !== undefined) {
+			if (closesFence(line, fence)) fence = undefined;
 			continue;
 		}
-		if (inFence || HEADING.test(line) || BLOCKQUOTE.test(line)) continue;
+		const opener = FENCE_OPEN.exec(line)?.[1];
+		if (opener !== undefined) {
+			fence = opener;
+			continue;
+		}
+		if (HEADING.test(line) || BLOCKQUOTE.test(line)) continue;
 		lines.push(line);
 	}
 	return lines;
@@ -117,11 +132,12 @@ function sentences(text: string): string[] {
 
 function sentenceClaimsCompletion(sentence: string): boolean {
 	if (sentence.endsWith("?")) return false;
-	return COMPLETION_CLAIM_PATTERNS.some((pattern) => {
-		const match = pattern.exec(sentence);
-		if (!match) return false;
-		return !isHedged(sentence.slice(0, match.index));
-	});
+	// Every match counts: a denied first clause must not hide a later claim.
+	return COMPLETION_CLAIM_PATTERNS.some((pattern) =>
+		Array.from(sentence.matchAll(pattern)).some(
+			(match) => !isHedged(sentence.slice(0, match.index)),
+		),
+	);
 }
 
 /** True when the reply says, in first person or result form, that work is finished. */

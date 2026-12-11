@@ -109,6 +109,14 @@ describe("claimsCompletion", () => {
 		expect(claimsCompletion(reply)).toBe(false);
 	});
 
+	it.each([
+		"Example:\n\n````md\n```md\n- Added a retry option\n```\n````",
+		"Example:\n\n~~~\n```\nAll tests pass.\n~~~",
+		"Example:\n\n```js\n``` not a fence close\nAdded a retry option\n```",
+	])("keeps a fence open until its own closing marker in %j", (reply) => {
+		expect(claimsCompletion(reply)).toBe(false);
+	});
+
 	it("still reads the text around a code block", () => {
 		expect(claimsCompletion("```ts\nconst a = 1;\n```\n\nI've updated the file.")).toBe(true);
 	});
@@ -137,6 +145,22 @@ describe("claimsCompletion", () => {
 		"I won't touch the docs: I have implemented the endpoint.",
 		"I can't reproduce it, but I've fixed the parser.",
 	])("matches a claim after a negated clause in %j", (reply) => {
+		expect(claimsCompletion(reply)).toBe(true);
+	});
+
+	it.each([
+		"I couldn't find a config, so I've created one.",
+		"I shouldn't have to, but I've added a fallback.",
+		"I won't touch the docs, but I have implemented the endpoint.",
+		"I wouldn't worry, I've fixed it.",
+	])("does not read a negated modal as a plan in %j", (reply) => {
+		expect(claimsCompletion(reply)).toBe(true);
+	});
+
+	it.each([
+		"No changes have been made, but the tests have been updated.",
+		"Nothing has been removed, and the parser has been updated.",
+	])("checks every claim in the sentence, not only the first, in %j", (reply) => {
 		expect(claimsCompletion(reply)).toBe(true);
 	});
 

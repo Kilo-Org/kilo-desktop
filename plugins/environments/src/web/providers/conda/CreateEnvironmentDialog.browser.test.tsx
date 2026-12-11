@@ -1,4 +1,5 @@
 import { act, cleanup } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -68,6 +69,7 @@ async function renderDialog(
 		envsDirs?: string[];
 		track?: (input: { event: string; data: Record<string, unknown> }) => unknown;
 		onClose?: () => void;
+		reopenable?: boolean;
 	} = {},
 ) {
 	const find = options.find ?? (() => [pkg("numpy", ["1.26.4", "1.25.0"]), pkg("pandas")]);
@@ -103,10 +105,33 @@ async function renderDialog(
 
 	return renderWithConda(
 		<>
-			<CreateEnvironmentDialog open onClose={onClose} />
+			{options.reopenable ? (
+				<ReopenableDialog onClose={onClose} />
+			) : (
+				<CreateEnvironmentDialog open onClose={onClose} />
+			)}
 			<ShellHostedToaster />
 		</>,
 		hostOptions,
+	);
+}
+
+// Stays mounted across close and reopen, as the environments panel keeps it.
+function ReopenableDialog({ onClose }: { onClose: () => void }) {
+	const [open, setOpen] = useState(true);
+	return (
+		<>
+			<button type="button" onClick={() => setOpen(true)}>
+				Reopen create
+			</button>
+			<CreateEnvironmentDialog
+				open={open}
+				onClose={() => {
+					setOpen(false);
+					onClose();
+				}}
+			/>
+		</>
 	);
 }
 
@@ -335,24 +360,32 @@ describe("CreateEnvironmentDialog (modal)", () => {
 		await expect.element(submit).toBeEnabled();
 	});
 
-	it("moves a running create to a toast when the dialog is dismissed", async () => {
+	it("moves a running create to a single toast when the dialog is dismissed", async () => {
 		const done = deferred<void>();
 		const onClose = vi.fn();
 		const create = async (): Promise<CondaEnvsCreateResult> => {
 			await done.promise;
 			return { jobId: "j", environment: { name: "myenv", prefix: "/opt/anaconda3/envs/myenv" } };
 		};
-		const { baseElement } = await renderDialog({ create, onClose });
-		const screen = page.elementLocator(baseElement);
+		await renderDialog({ create, onClose, reopenable: true });
+		const screen = page;
 
 		await userEvent.fill(screen.getByTestId("environments-create-name"), "myenv");
 		await userEvent.click(screen.getByTestId("environments-create-submit"));
 		await expect.element(screen.getByTestId("environments-create-background")).toBeVisible();
 		await userEvent.keyboard("{Escape}");
 		expect(onClose).toHaveBeenCalledOnce();
+
+		// Reopening shows the still-running create; dismissing it must not toast it again.
+		await userEvent.click(screen.getByRole("button", { name: "Reopen create" }));
+		await expect.element(screen.getByTestId("environments-create-background")).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		expect(onClose).toHaveBeenCalledTimes(2);
 		done.resolve();
 
-		await expect.element(page.getByText("The environment is ready to use.")).toBeVisible();
+		const success = screen.getByText("The environment is ready to use.");
+		await vi.waitFor(() => expect(success.elements().length).toBeGreaterThan(0));
+		expect(success.elements()).toHaveLength(1);
 	});
 
 	it("tells the user the prefix was taken when the create itself hits an existing env", async () => {

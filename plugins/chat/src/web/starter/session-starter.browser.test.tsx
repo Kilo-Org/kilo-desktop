@@ -201,6 +201,43 @@ describe("the New Session page's composer", () => {
 		expect(host.workSessions.calls.create).toHaveBeenCalledWith({ workspaceId: null });
 	});
 
+	it("opens a preparing worktree session at once and attaches its chat after handover", async () => {
+		let finishWorktree!: () => void;
+		const preparingUntil = new Promise<void>((resolve) => {
+			finishWorktree = resolve;
+		});
+		const host = await renderChat({
+			starter: { isolation: { kind: "new-copy", baseBranch: "main" }, preparingUntil },
+		});
+
+		await send("Build in worktree");
+		// Session opens immediately, before createChat resolves.
+		await vi.waitFor(() => expect(host.starter.open).toHaveBeenCalledWith("wses_new_1"));
+		expect(host.workSessions.calls.open).toHaveBeenCalledWith({
+			workSessionId: "wses_new_1",
+			kind: "kilo.chat/agent",
+		});
+		expect(host.server.requestsTo("POST", "/session/ses_new_1/prompt_async")).toHaveLength(0);
+
+		// Opening the work session unmounts the New Session page while git still works.
+		host.view.unmount();
+		finishWorktree();
+
+		await vi.waitFor(
+			() =>
+				expect(host.server.requestsTo("POST", "/session/ses_new_1/prompt_async")).toHaveLength(1),
+			{ timeout: 5_000 },
+		);
+		await vi.waitFor(() =>
+			expect(host.workSessions.calls.update).toHaveBeenCalledWith(
+				expect.objectContaining({
+					workSessionId: "wses_new_1",
+					object: expect.objectContaining({ id: "ses_new_1" }),
+				}),
+			),
+		);
+	});
+
 	it("keeps a draft across visiting another session and returning, and clears it once sent", async () => {
 		const host = await renderChat({ workSessionsWeb: testWebEntry });
 		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionsWindow)!;

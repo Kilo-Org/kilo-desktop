@@ -58,6 +58,41 @@ function rethrow(label: string, error: unknown): never {
 	throw new KernelError(code, `Could not ${label}: ${errorText(error)}`);
 }
 
+export interface NewCopyTarget {
+	readonly directory: string;
+	readonly vcs: VcsImplementation;
+}
+
+/** Validates synchronously that a new isolated copy can be created for `workspaceId`. */
+export function prepareNewCopy(sdk: IsolationSdk, workspaceId: string | null): NewCopyTarget {
+	const directory = primaryFolder(sdk, workspaceId);
+	const vcs = vcsOf(sdk);
+	if (!vcs) throw new KernelError("UNAVAILABLE", NO_VCS);
+	return { directory, vcs };
+}
+
+/** Runs the slow VCS copy creation against a validated target. */
+export async function createNewCopy(
+	sdk: IsolationSdk,
+	target: NewCopyTarget,
+	baseBranch?: string,
+): Promise<Placement> {
+	const created = await target.vcs
+		.createCopy({
+			directory: target.directory,
+			...(baseBranch ? { baseBranch } : {}),
+		})
+		.catch((error: unknown) => rethrow("create the copy", error));
+	if (created.warning) sdk.logger.warn(`Copy ${created.directory}: ${created.warning}`);
+	return {
+		isolation: "new-copy",
+		directory: created.directory,
+		branch: created.branch,
+		...(created.baseRef ? { baseRef: created.baseRef } : {}),
+		created: true,
+	};
+}
+
 /**
  * Creates or resolves the copy a new work session asks for. A requested copy
  * never degrades to the workspace's checkout: without version control, a
@@ -70,29 +105,14 @@ export async function placeWorkSession(
 ): Promise<Placement | undefined> {
 	if (!isolation) return undefined;
 	if (isolation.kind === "local") return { isolation: "local" };
-	const directory = primaryFolder(sdk, workspaceId);
-	const vcs = vcsOf(sdk);
-	if (!vcs) throw new KernelError("UNAVAILABLE", NO_VCS);
+	const target = prepareNewCopy(sdk, workspaceId);
 	if (isolation.kind === "existing-copy") {
-		const resolved = await vcs
-			.resolveCopy({ directory, copy: isolation.directory })
+		const resolved = await target.vcs
+			.resolveCopy({ directory: target.directory, copy: isolation.directory })
 			.catch((error: unknown) => rethrow("use the copy", error));
 		return { isolation: "existing-copy", directory: resolved.directory, branch: resolved.branch };
 	}
-	const created = await vcs
-		.createCopy({
-			directory,
-			...(isolation.baseBranch ? { baseBranch: isolation.baseBranch } : {}),
-		})
-		.catch((error: unknown) => rethrow("create the copy", error));
-	if (created.warning) sdk.logger.warn(`Copy ${created.directory}: ${created.warning}`);
-	return {
-		isolation: "new-copy",
-		directory: created.directory,
-		branch: created.branch,
-		...(created.baseRef ? { baseRef: created.baseRef } : {}),
-		created: true,
-	};
+	return createNewCopy(sdk, target, isolation.baseBranch);
 }
 
 /** Removes a copy this plugin created for a work session that couldn't be created. */

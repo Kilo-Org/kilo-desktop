@@ -107,6 +107,8 @@ function useModelCatalog() {
  */
 export function ComposerSelectionProvider({
 	draft,
+	chatId: initialChatId,
+	initialSelection,
 	onSelection,
 	children,
 }: {
@@ -116,11 +118,16 @@ export function ComposerSelectionProvider({
 	 * id once it loads, which must not count as a send.
 	 */
 	readonly draft: boolean;
+	/** Known chat id on first render, before the runtime reports `remoteId`. */
+	readonly chatId?: string | null | undefined;
+	/** Selection carried over from the New Session page while a worktree prepares. */
+	readonly initialSelection?: PromptSelection | undefined;
 	readonly onSelection: (selection: PromptSelection) => void;
 	readonly children: ReactNode;
 }) {
 	const { connection } = useChatConnection();
-	const chatId = useAuiState((state) => state.threadListItem.remoteId);
+	const remoteId = useAuiState((state) => state.threadListItem.remoteId);
+	const chatId = initialChatId ?? remoteId;
 	const agentCatalog = useKiloAgentCatalog(connection);
 	const modelCatalog = useModelCatalog();
 	const { catalog, handle: modelsHandle } = modelCatalog;
@@ -142,7 +149,12 @@ export function ComposerSelectionProvider({
 	// Captures whether the pane started as a draft, once: it must not follow `draft` later.
 	// react-doctor-disable-next-line react-doctor/no-derived-useState
 	const [startedAsDraft] = useState(draft);
-	const agentSelection = useAgentSelection(agentCatalog.data, chatId, chats);
+	const agentSelection = useAgentSelection(
+		agentCatalog.data,
+		chatId,
+		chats,
+		initialSelection?.agent,
+	);
 	const configuredAgent = findCatalogAgent(agentCatalog.data, agentSelection.agent);
 	// Until the agent catalog loads, the selected agent alone still finds the
 	// chat's model, which is kept per agent.
@@ -161,19 +173,32 @@ export function ComposerSelectionProvider({
 		preferences,
 		remember,
 		recordRecent,
-		{ chats, startedAsDraft, opensChat: !draft },
+		{
+			chats,
+			startedAsDraft,
+			opensChat: !draft,
+			...(initialSelection?.model
+				? {
+						initialDraft: {
+							agent: initialSelection.agent ?? "",
+							model: initialSelection.model,
+							effort: initialSelection.variant,
+						},
+					}
+				: {}),
+		},
 	);
 
 	const { promoteDraftAgent } = agentSelection;
 	const { promoteDraftModel } = modelSelection;
 	const shownChatId = useRef(chatId);
 	useLayoutEffect(() => {
-		if (startedAsDraft && !shownChatId.current && chatId) {
+		if (startedAsDraft && !shownChatId.current && chatId && !chats?.loaded.getSnapshot()[chatId]) {
 			promoteDraftAgent(chatId);
 			promoteDraftModel(chatId);
 		}
 		shownChatId.current = chatId;
-	}, [chatId, promoteDraftAgent, promoteDraftModel, startedAsDraft]);
+	}, [chatId, chats, promoteDraftAgent, promoteDraftModel, startedAsDraft]);
 
 	const { validatedModel, effort } = modelSelection;
 	const activeEffort = resolveModelEffort(

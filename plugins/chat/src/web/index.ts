@@ -5,6 +5,7 @@ import { Chats, KiloServer } from "@kilo-desktop/plugin-core/contracts";
 import {
 	PaneKind,
 	WorkSessionAction,
+	WorkSessions,
 	WorkSessionStarter,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
@@ -26,6 +27,7 @@ import { activateChatSaved } from "./saved/chat-saved";
 import { createFocusTakeover } from "./reading/reading-ui";
 import { ChatServices } from "./runtime/chat-services";
 import { createChatSessionStarter } from "./starter/ChatSessionStarter";
+import { clearAllPendingStarts, clearPendingStart } from "./starter/pending-start";
 import { createSubagentPane, SubagentIcon } from "./subagents/SubagentPane";
 import { BUILTIN_TOOL_RENDERERS } from "./tools/builtin-renderers";
 
@@ -55,7 +57,12 @@ export const chatWebEntry = definePlugin({
 			ctx.onDispose(() => {
 				chat.dispose();
 				queries.clear();
+				clearAllPendingStarts();
 			});
+			const unsubDeleted = ctx.domainObjects
+				.get(WorkSessions)
+				?.on("deleted", ({ workSession }) => clearPendingStart(workSession.id));
+			if (unsubDeleted) ctx.onDispose(unsubDeleted);
 			return { initialState: {}, methods: {} };
 		});
 		const focus = new ComposerFocus();

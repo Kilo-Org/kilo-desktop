@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { GitBranchIcon } from "lucide-react";
 
-import { useDomainObject } from "@kilo-desktop/kernel/web";
+import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import type { ComposerContext } from "@kilo-desktop/plugin-chat/contracts";
+import { WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { Repository } from "../../contracts";
 import { branchesQuery, repositoryTypeQuery } from "../shared/repository-queries";
@@ -37,10 +38,15 @@ function useBranchProbe(directory: string): Probe | null {
 	return { kind: "branch", branch: branches.data.currentBranch ?? "Detached HEAD" };
 }
 
-function BranchLabel({ directory }: { directory: string }) {
+function BranchLabel({
+	directory,
+	knownBranch,
+}: {
+	directory: string;
+	knownBranch: string | null;
+}) {
 	const probe = useBranchProbe(directory);
-	if (!probe) return null;
-	if (probe.kind === "missing") {
+	if (probe?.kind === "missing") {
 		return (
 			<InitializeGitButton
 				directory={directory}
@@ -49,16 +55,17 @@ function BranchLabel({ directory }: { directory: string }) {
 			/>
 		);
 	}
-	if (probe.kind !== "branch") return null;
+	const branch = probe ? (probe.kind === "branch" ? probe.branch : null) : knownBranch;
+	if (!branch) return null;
 	return (
 		<span
 			data-qa-id="git-branch-label"
-			aria-label={`Branch ${probe.branch}`}
-			title={probe.branch}
-			className="text-foreground/70 flex h-7 min-w-0 items-center gap-1.5 text-xs"
+			aria-label={`Branch ${branch}`}
+			title={branch}
+			className="text-foreground/70 flex h-7 min-w-0 items-center gap-1.5 text-xs transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none starting:opacity-0"
 		>
 			<GitBranchIcon className="text-foreground/40 size-3 shrink-0" aria-hidden />
-			<span className="truncate">{probe.branch}</span>
+			<span className="truncate">{branch}</span>
 		</span>
 	);
 }
@@ -69,7 +76,13 @@ function BranchLabel({ directory }: { directory: string }) {
  * Hidden until the branch is known. Rendered over the window's repository
  * cache (`withRepositoryQueries`).
  */
-export function GitBranchFooter({ directory }: ComposerContext) {
+export function GitBranchFooter({ directory, workSessionId }: ComposerContext) {
+	const knownBranch =
+		useDomainObjectState(WorkSessions, (state) =>
+			workSessionId
+				? (state.workSessions.find((session) => session.id === workSessionId)?.branch ?? null)
+				: null,
+		) ?? null;
 	if (!directory) return null;
-	return <BranchLabel directory={directory} />;
+	return <BranchLabel directory={directory} knownBranch={knownBranch} />;
 }

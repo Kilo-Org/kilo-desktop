@@ -262,6 +262,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 						return list.find((candidate) => candidate.id === id)!;
 					},
 					remove: unused("remove"),
+					retrySetup: unused("retrySetup"),
 					isolationOptions: () => null,
 				},
 			}));

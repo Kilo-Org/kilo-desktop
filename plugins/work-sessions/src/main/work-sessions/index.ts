@@ -14,11 +14,14 @@ import type { SqliteLoader } from "../origin-database";
 import { workSessionsStore } from "../storage/stores";
 import { followChats } from "./chats";
 import {
+	createNewCopy,
 	discardPlacement,
 	followVcs,
 	isolationOptions,
 	placeWorkSession,
+	prepareNewCopy,
 	removeWorkSessionCopy,
+	type NewCopyTarget,
 } from "./isolation";
 import { importOriginWorkSessions, reopenOriginArchives } from "./origin";
 import { WorkSessionRegistry } from "./registry";
@@ -54,6 +57,63 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 	const createId = options.createId ?? (() => `wses_${randomUUID()}`);
 	const now = options.now ?? Date.now;
 	const store = workSessionsStore(sdk);
+	const pendingSetups = new Map<string, Promise<WorkSession>>();
+
+	function runCopySetup(
+		ctx: DomainObjectContext<typeof WorkSessions>,
+		id: string,
+		target: NewCopyTarget,
+		baseBranch?: string,
+	): void {
+		const slot: { run?: Promise<WorkSession> } = {};
+		const clearPending = () => {
+			if (slot.run && pendingSetups.get(id) === slot.run) pendingSetups.delete(id);
+		};
+		const run = (async () => {
+			try {
+				const placement = await createNewCopy(ctx, target, baseBranch);
+				if (!registry.find(id)) {
+					clearPending();
+					await discardPlacement(ctx, placement);
+					throw new KernelError("NOT_FOUND", "Session was deleted.");
+				}
+				try {
+					clearPending();
+					return registry.change(id, {
+						directory: placement.directory ?? null,
+						branch: placement.branch ?? null,
+						...(placement.baseRef ? { baseRef: placement.baseRef } : {}),
+						copyCreated: true,
+						setup: undefined,
+						updatedAt: now(),
+					});
+				} catch (error) {
+					await discardPlacement(ctx, placement);
+					throw new KernelError("INTERNAL", `Could not save the session: ${errorText(error)}`);
+				}
+			} catch (error) {
+				clearPending();
+				if (registry.find(id)) {
+					try {
+						registry.change(id, {
+							setup: {
+								status: "failed",
+								...(baseBranch ? { baseBranch } : {}),
+								error: errorText(error),
+							},
+							updatedAt: now(),
+						});
+					} catch {
+						// Best effort when storage itself failed.
+					}
+				}
+				throw error;
+			}
+		})();
+		slot.run = run;
+		pendingSetups.set(id, run);
+		void run.catch(() => undefined);
+	}
 
 	let wsCtx: DomainObjectContext<typeof WorkSessions> | undefined;
 	const provider = sdk.domainObjects.provide(WorkSessions, (ctx) => {
@@ -62,7 +122,11 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 			initialState: { workSessions: store.snapshot().workSessions },
 			methods: {
 				create: async ({ workspaceId, title, isolation }) => {
-					const placement = await placeWorkSession(ctx, workspaceId ?? null, isolation);
+					const newCopyTarget =
+						isolation?.kind === "new-copy" ? prepareNewCopy(ctx, workspaceId ?? null) : null;
+					const placement = newCopyTarget
+						? undefined
+						: await placeWorkSession(ctx, workspaceId ?? null, isolation);
 					const timestamp = now();
 					const trimmed = title?.trim();
 					const workSession: WorkSession = {
@@ -78,9 +142,21 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 						chatIds: [],
 						createdAt: timestamp,
 						updatedAt: timestamp,
-						...(placement ? { isolation: placement.isolation } : {}),
-						...(placement?.baseRef ? { baseRef: placement.baseRef } : {}),
-						...(placement?.created ? { copyCreated: true } : {}),
+						...(newCopyTarget
+							? {
+									isolation: "new-copy" as const,
+									setup: {
+										status: "preparing" as const,
+										...(isolation?.kind === "new-copy" && isolation.baseBranch
+											? { baseBranch: isolation.baseBranch }
+											: {}),
+									},
+								}
+							: {
+									...(placement ? { isolation: placement.isolation } : {}),
+									...(placement?.baseRef ? { baseRef: placement.baseRef } : {}),
+									...(placement?.created ? { copyCreated: true } : {}),
+								}),
 					};
 					try {
 						registry.add(workSession);
@@ -88,10 +164,55 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 						if (placement) await discardPlacement(ctx, placement);
 						throw new KernelError("INTERNAL", `Could not save the session: ${errorText(error)}`);
 					}
+					if (newCopyTarget) {
+						runCopySetup(
+							ctx,
+							workSession.id,
+							newCopyTarget,
+							isolation?.kind === "new-copy" ? isolation.baseBranch : undefined,
+						);
+					}
 					return workSession;
 				},
+				retrySetup: async ({ id }) => {
+					if (pendingSetups.has(id)) {
+						throw new KernelError("CONFLICT", "Worktree setup is already running.");
+					}
+					const existing = requireWorkSession(id);
+					if (existing.isolation !== "new-copy" || existing.setup?.status !== "failed") {
+						throw new KernelError("VALIDATION", "Only a failed copy setup can be retried.");
+					}
+					const baseBranch = existing.setup.baseBranch;
+					const target = prepareNewCopy(ctx, existing.workspaceId);
+					const updated = registry.change(id, {
+						setup: {
+							status: "preparing",
+							...(baseBranch ? { baseBranch } : {}),
+						},
+						updatedAt: now(),
+					});
+					runCopySetup(ctx, id, target, baseBranch);
+					return updated;
+				},
 				createChat: async ({ id, agent, model, title }) => {
-					const workSession = requireWorkSession(id);
+					let workSession = requireWorkSession(id);
+					if (workSession.setup?.status === "preparing") {
+						const pending = pendingSetups.get(id);
+						if (!pending) {
+							throw new KernelError(
+								"UNAVAILABLE",
+								"The session's copy setup is no longer running.",
+							);
+						}
+						workSession = await pending;
+					}
+					workSession = requireWorkSession(id);
+					if (workSession.setup?.status === "failed") {
+						throw new KernelError("UNAVAILABLE", workSession.setup.error);
+					}
+					if (workSession.isolation === "new-copy" && !workSession.directory) {
+						throw new KernelError("UNAVAILABLE", "The session's copy isn't ready yet.");
+					}
 					const handle = chats.current();
 					if (!handle) {
 						throw new KernelError("UNAVAILABLE", "Chats are unavailable — Kilo is not running.");
@@ -179,6 +300,17 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 		};
 	});
 	const registry = new WorkSessionRegistry(store, provider);
+	for (const workSession of registry.list()) {
+		if (workSession.setup?.status === "preparing") {
+			registry.change(workSession.id, {
+				setup: {
+					status: "failed",
+					...(workSession.setup.baseBranch ? { baseBranch: workSession.setup.baseBranch } : {}),
+					error: "Worktree setup was interrupted.",
+				},
+			});
+		}
+	}
 
 	function requireWorkSession(id: string): WorkSession {
 		const workSession = registry.find(id);

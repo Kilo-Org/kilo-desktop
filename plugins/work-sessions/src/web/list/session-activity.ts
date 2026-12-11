@@ -124,6 +124,9 @@ export function activityOfSession(session: WorkSession): SessionActivity {
 		branch: session.branch ?? undefined,
 		createdAt: session.createdAt,
 		updatedAt: session.updatedAt,
+		...(session.setup?.status === "preparing"
+			? { status: "busy" as const, workingSince: session.createdAt }
+			: {}),
 		pendingPermissionIds: [],
 		pendingQuestionIds: [],
 	};

@@ -29,6 +29,24 @@ export function defaultWorkSessionTitle(createdAt: number): string {
 export const WORK_SESSION_ISOLATION_KINDS = ["local", "new-copy", "existing-copy"] as const;
 export type WorkSessionIsolationKind = (typeof WORK_SESSION_ISOLATION_KINDS)[number];
 
+/**
+ * State of a work session whose isolated copy is created asynchronously after
+ * the work session opens. Absent once the copy exists (or when none was needed).
+ */
+export const workSessionSetupSchema = z.discriminatedUnion("status", [
+	z.object({
+		status: z.literal("preparing"),
+		/** Base branch name requested for the new copy, if known. */
+		baseBranch: z.string().optional(),
+	}),
+	z.object({
+		status: z.literal("failed"),
+		baseBranch: z.string().optional(),
+		error: z.string(),
+	}),
+]);
+export type WorkSessionSetup = z.output<typeof workSessionSetupSchema>;
+
 export const workSessionSchema = z.object({
 	/** `wses_…` — never a chat id. */
 	id: z.string(),
@@ -62,6 +80,8 @@ export const workSessionSchema = z.object({
 	baseRef: z.string().optional(),
 	/** True when kilo.work-sessions created the copy (not one picked from existing ones). */
 	copyCreated: z.boolean().optional(),
+	/** Present while a new isolated copy is being created, or after creation failed. */
+	setup: workSessionSetupSchema.optional(),
 });
 export type WorkSession = z.output<typeof workSessionSchema>;
 
@@ -177,6 +197,11 @@ export const WorkSessions = defineDomainObject({
 		 * stamps are rewritten too). Fails for a work session without a copy.
 		 */
 		setBranch: method(workSessionIdInput.extend({ branch: z.string().min(1) }), workSessionSchema),
+		/**
+		 * Retries creating the isolated copy for a work session whose setup failed.
+		 * Moves `setup` back to `preparing` and returns immediately.
+		 */
+		retrySetup: method(workSessionIdInput, workSessionSchema),
 		/**
 		 * Deletes the work session and (best effort) its chats on the Kilo
 		 * server. `removeCopy` then removes its copy when no other work session

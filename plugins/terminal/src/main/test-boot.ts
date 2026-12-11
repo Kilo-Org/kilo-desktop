@@ -136,6 +136,7 @@ function fakeWorkSessionsMain(initial: Record<string, WorkSessionPanes>, primary
 						workSessions.emit("deleted", { workSession: { ...WORK_SESSION, id } });
 						return { deleted: true };
 					},
+					retrySetup: unused,
 					isolationOptions: () => null,
 				},
 			}));

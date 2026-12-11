@@ -163,7 +163,7 @@ describe("ElectronWindow theme chrome", () => {
 		expect(createdWindows[0]?.options.name).toBe("Test App");
 		expect(createdWindows[0]?.options.windowStatePersistence).toBe(true);
 		expect(createdWindows[0]?.options.titleBarOverlay).toMatchObject({
-			color: "#111111",
+			color: TRANSPARENT_WINDOW_BACKGROUND,
 			symbolColor: "#d4d4d4",
 			height: 47,
 		});
@@ -293,7 +293,7 @@ describe("ElectronWindow theme chrome", () => {
 		for (const window of createdWindows) {
 			expect(window.setBackgroundColor).toHaveBeenLastCalledWith("#282a36");
 			expect(window.setTitleBarOverlay).toHaveBeenLastCalledWith({
-				color: "#282a36",
+				color: TRANSPARENT_WINDOW_BACKGROUND,
 				symbolColor: "#f8f8f2",
 			});
 		}

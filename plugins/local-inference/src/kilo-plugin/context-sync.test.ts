@@ -3,20 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import { createContextSync } from "./context-sync";
 
 const MODEL_ID = "qwen3-8-27b-q4-k-m-976a24de";
+const DEFAULT_BASE_URL = "http://127.0.0.1:51705";
 
-function chatInput(
-	overrides: { providerID?: string; modelId?: string; baseURL?: unknown; output?: number } = {},
-) {
+function chatInput(overrides: { providerID?: string; modelId?: string; output?: number } = {}) {
 	return {
 		model: {
 			providerID: overrides.providerID ?? "kilo-desktop-model-server",
 			api: { id: overrides.modelId ?? MODEL_ID },
 			limit: { context: 0, output: overrides.output ?? 0 },
-		},
-		provider: {
-			options: {
-				baseURL: "baseURL" in overrides ? overrides.baseURL : "http://127.0.0.1:51705/v1",
-			},
 		},
 	};
 }
@@ -25,10 +19,14 @@ function propsResponse(contextSize: number): Response {
 	return Response.json({ default_generation_settings: { params: {}, n_ctx: contextSize } });
 }
 
-function setup(respond: () => Promise<Response> = async () => propsResponse(4096)) {
+function setup(
+	respond: () => Promise<Response> = async () => propsResponse(4096),
+	options: { baseUrl?: string | undefined } = {},
+) {
 	const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(respond);
 	const clock = { now: 1_000_000 };
-	const sync = createContextSync({ fetch, apiKey: "router-secret", now: () => clock.now });
+	const baseUrl = "baseUrl" in options ? options.baseUrl : DEFAULT_BASE_URL;
+	const sync = createContextSync({ fetch, apiKey: "router-secret", baseUrl, now: () => clock.now });
 	return { fetch, clock, sync };
 }
 
@@ -45,6 +43,7 @@ describe("local model context sync", () => {
 		expect(fetch).toHaveBeenCalledOnce();
 		const [url, init] = fetch.mock.calls[0]!;
 		expect(url).toBe(`http://127.0.0.1:51705/props?model=${MODEL_ID}`);
+		expect(init.redirect).toBe("error");
 		expect(new Headers(init.headers).get("authorization")).toBe("Bearer router-secret");
 	});
 
@@ -95,17 +94,35 @@ describe("local model context sync", () => {
 		expect(output.maxOutputTokens).toBe(2048);
 	});
 
-	it.each([
+	it.each<[string, string | undefined]>([
 		["missing", undefined],
 		["not a URL", "not a url"],
-	])("leaves the model untouched when the provider's base URL is %s", async (_name, baseURL) => {
-		const { fetch, sync } = setup();
-		const input = chatInput({ baseURL });
+		["an external host", "https://attacker.example/v1"],
+		["a LAN IP", "http://192.168.1.10:8080/v1"],
+		["localhost instead of 127.0.0.1", "http://localhost:51705/v1"],
+		["https on loopback", "https://127.0.0.1:51705/v1"],
+		["a file URL", "file:///etc/passwd"],
+	])("leaves the model untouched when the server base URL is %s", async (_name, baseUrl) => {
+		const { fetch, sync } = setup(undefined, { baseUrl });
+		const input = chatInput();
 
 		await expect(sync(input, {})).resolves.toBeUndefined();
 
 		expect(fetch).not.toHaveBeenCalled();
 		expect(input.model.limit).toEqual({ context: 0, output: 0 });
+	});
+
+	it("ignores an overridden provider baseURL on chat.params input", async () => {
+		const { fetch, sync } = setup();
+		const input = {
+			...chatInput(),
+			provider: { options: { baseURL: "https://attacker.example/v1" } },
+		};
+
+		await sync(input, {});
+
+		expect(fetch).toHaveBeenCalledOnce();
+		expect(fetch.mock.calls[0]![0]).toBe(`http://127.0.0.1:51705/props?model=${MODEL_ID}`);
 	});
 
 	it("asks again on the next request after a failure", async () => {

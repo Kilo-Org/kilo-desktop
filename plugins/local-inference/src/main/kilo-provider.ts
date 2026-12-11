@@ -1,13 +1,21 @@
 import type { AiProviderSource } from "@kilo-desktop/plugin-core/contracts";
 
 import type { KiloCapability } from "./inference/LocalInferenceService";
-import { LLAMA_API_KEY_ENV } from "./integrations/kilo-constants";
+import { LLAMA_API_KEY_ENV, LLAMA_BASE_URL_ENV } from "./integrations/kilo-constants";
+
+function originOf(entry: Readonly<Record<string, unknown>>): string | undefined {
+	const options = entry.options;
+	if (typeof options !== "object" || options === null) return undefined;
+	const baseURL = (options as { baseURL?: unknown }).baseURL;
+	if (typeof baseURL !== "string" || !URL.canParse(baseURL)) return undefined;
+	return new URL(baseURL).origin;
+}
 
 /**
  * The provider entry the service publishes, as kilo.core's `ai-provider`
  * source: `kilo` is what the service writes through (origin's capability
- * shape), `source` what kilo.core reads. The router's API key goes with the
- * entry as its env, so `serverEnv` keeps nothing.
+ * shape), `source` what kilo.core reads. The router's API key and proxy
+ * origin go with the entry as its env, so `serverEnv` keeps nothing.
  */
 export function createKiloProvider(apiKey: () => string): {
 	readonly kilo: KiloCapability;
@@ -31,7 +39,17 @@ export function createKiloProvider(apiKey: () => string): {
 			},
 		},
 		source: {
-			read: () => (entry ? { entry, env: { [LLAMA_API_KEY_ENV]: apiKey() } } : undefined),
+			read: () => {
+				if (!entry) return undefined;
+				const origin = originOf(entry);
+				return {
+					entry,
+					env: {
+						[LLAMA_API_KEY_ENV]: apiKey(),
+						...(origin ? { [LLAMA_BASE_URL_ENV]: origin } : {}),
+					},
+				};
+			},
 			subscribe: (onChange) => {
 				listeners.add(onChange);
 				return () => listeners.delete(onChange);

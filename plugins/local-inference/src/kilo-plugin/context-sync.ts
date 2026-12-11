@@ -11,13 +11,14 @@ const PROPS_TIMEOUT_MS = 1_500;
 
 export interface ChatParamsInput {
 	model: LimitedModel & { providerID: string; api: { id: string } };
-	provider?: { options?: { baseURL?: unknown } };
 }
 
 export interface ContextSyncOptions {
 	fetch(url: string, init: RequestInit): Promise<Response>;
 	/** The Local Model Server's API key, as the Kilo server's environment carries it. */
 	apiKey: string | undefined;
+	/** The Local Model Server's loopback base URL, as the Kilo server's environment carries it. */
+	baseUrl: string | undefined;
 	now?(): number;
 }
 
@@ -43,6 +44,7 @@ export type ContextSync = (input: ChatParamsInput, output: RequestParams) => Pro
  */
 export function createContextSync(options: ContextSyncOptions): ContextSync {
 	const now = options.now ?? Date.now;
+	const origin = loopbackOrigin(options.baseUrl);
 	const cache = new Map<string, { contextSize: number; expiresAt: number }>();
 
 	async function contextSizeAt(propsUrl: string): Promise<number | undefined> {
@@ -50,6 +52,7 @@ export function createContextSync(options: ContextSyncOptions): ContextSync {
 		if (cached && now() < cached.expiresAt) return cached.contextSize;
 		const response = await options.fetch(propsUrl, {
 			headers: options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {},
+			redirect: "error",
 			signal: AbortSignal.timeout(PROPS_TIMEOUT_MS),
 		});
 		if (!response.ok) return undefined;
@@ -61,9 +64,8 @@ export function createContextSync(options: ContextSyncOptions): ContextSync {
 
 	return async (input, output) => {
 		try {
-			if (input.model.providerID !== LOCAL_PROVIDER_ID) return;
-			const propsUrl = propsUrlFor(input);
-			if (!propsUrl) return;
+			if (!origin || input.model.providerID !== LOCAL_PROVIDER_ID) return;
+			const propsUrl = `${origin}/props?model=${encodeURIComponent(input.model.api.id)}`;
 			const contextSize = await contextSizeAt(propsUrl);
 			if (contextSize !== undefined) applyContextLimit(input.model, output, contextSize);
 		} catch {
@@ -72,9 +74,10 @@ export function createContextSync(options: ContextSyncOptions): ContextSync {
 	};
 }
 
-/** `/props` sits at the server root, beside the `/v1` the provider's base URL points at. */
-function propsUrlFor(input: ChatParamsInput): string | undefined {
-	const baseURL = input.provider?.options?.baseURL;
-	if (typeof baseURL !== "string" || !URL.canParse(baseURL)) return undefined;
-	return `${new URL(baseURL).origin}/props?model=${encodeURIComponent(input.model.api.id)}`;
+/** `/props` sits on LocalChatProxy's loopback origin, never an external host. */
+function loopbackOrigin(baseUrl: string | undefined): string | undefined {
+	if (typeof baseUrl !== "string" || !URL.canParse(baseUrl)) return undefined;
+	const url = new URL(baseUrl);
+	if (url.protocol !== "http:" || url.hostname !== "127.0.0.1") return undefined;
+	return url.origin;
 }

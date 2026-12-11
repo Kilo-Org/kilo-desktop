@@ -1,9 +1,15 @@
-import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 
 import { app, type App, type RelaunchOptions } from "electron";
 
 import { getAppIdentity, type AppEnvironment, type AppIdentity } from "$config/app-identity.js";
+
+import {
+	adoptPreviewProfile,
+	PREVIEW_PROFILE_NAME,
+	type PreviewProfileAdoption,
+} from "./PreviewProfileAdoption.js";
 
 export interface ElectronAppMetadata {
 	readonly appPath: string;
@@ -13,36 +19,6 @@ export interface ElectronAppMetadata {
 	readonly runningUnderArm64Translation: boolean;
 }
 
-const LEGACY_PROFILE_NAMES = {
-	development: ["Anaconda Agentic Desktop Dev", "Kilo Dev"],
-	preview: [
-		"Anaconda Agentic Desktop Canary",
-		"Anaconda Agentic Desktop Staging",
-		"Anaconda Agentic Desktop",
-		"Kilo Preview",
-	],
-	stable: ["Anaconda Agentic Desktop"],
-} as const satisfies Readonly<Record<AppEnvironment, readonly string[]>>;
-
-export function migrateAppProfile(
-	appDataDirectory: string,
-	environment: AppEnvironment,
-	targetName: string,
-	exists: (path: string) => boolean = existsSync,
-	rename: (oldPath: string, newPath: string) => void = renameSync,
-): string | undefined {
-	const target = path.join(appDataDirectory, targetName);
-	if (exists(target)) return undefined;
-
-	for (const sourceName of LEGACY_PROFILE_NAMES[environment]) {
-		const source = path.join(appDataDirectory, sourceName);
-		if (!exists(source)) continue;
-		rename(source, target);
-		return source;
-	}
-	return undefined;
-}
-
 export function configureAppProfile(
 	electronApp: App = app,
 	makeDirectory: (directory: string) => void = (directory) => {
@@ -50,7 +26,8 @@ export function configureAppProfile(
 	},
 	environment: AppEnvironment = electronApp.isPackaged ? RELEASE_TRACK : "development",
 	argv: readonly string[] = process.argv,
-): void {
+	adoptPreview: typeof adoptPreviewProfile = adoptPreviewProfile,
+): PreviewProfileAdoption | undefined {
 	const identity = getAppIdentity(environment);
 	electronApp.setName(identity.productName);
 	if (
@@ -58,14 +35,29 @@ export function configureAppProfile(
 			(argument) => argument === "--user-data-dir" || argument.startsWith("--user-data-dir="),
 		)
 	) {
-		return;
+		return undefined;
 	}
 
 	const appData = electronApp.getPath("appData");
-	migrateAppProfile(appData, environment, identity.userDataName);
-	const userData = path.join(appData, identity.userDataName);
+	const adoption =
+		environment === "preview" ? adoptPreview(appData, identity.userDataName) : undefined;
+	const userData = path.join(
+		appData,
+		adoptionPending(adoption) ? PREVIEW_PROFILE_NAME : identity.userDataName,
+	);
 	makeDirectory(userData);
 	electronApp.setPath("userData", userData);
+	return adoption;
+}
+
+// While the Preview profile could not be adopted, this launch keeps running on
+// it: a fresh shared profile would look newer next launch and end the retries.
+// A pre-update build still holding it gets the second-instance hand-off.
+function adoptionPending(adoption: PreviewProfileAdoption | undefined): boolean {
+	return (
+		adoption?.outcome === "failed" ||
+		(adoption?.outcome === "skipped" && adoption.reason === "preview-profile-in-use")
+	);
 }
 
 export class ElectronApp {

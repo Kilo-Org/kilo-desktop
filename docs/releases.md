@@ -20,29 +20,53 @@ configuration.
 | `preview` | Continuously consumable prerelease | Early adopters / testers | Scheduled cadence or manual `Release` run |
 | `stable`  | Stable customer release            | Customers                | Manual `Release` run from `main`          |
 
-Development has an isolated identity. Preview and Stable intentionally share one durable
-packaged identity so the About settings update-track selector (gated by the `update-track-switcher`
-feature flag) can move the installed app between tracks:
+Development has an isolated identity. Preview and Stable are one app on two update tracks, so
+the About settings update-track selector (gated by the `update-track-switcher` feature flag) can
+move the installed app between them:
 
 | Environment       | Product name | Identity suffix |
 | ----------------- | ------------ | --------------- |
 | Local development | Kilo Dev     | `dev`           |
-| `preview`         | Kilo Preview | none            |
+| `preview`         | Kilo         | none            |
 | `stable`          | Kilo         | none            |
 
 The development suffix is applied consistently to macOS bundle IDs, Windows Squirrel identities,
 Linux package and executable names, and Electron's application name. Preview and Stable share the
-same bundle ID, Squirrel identity, executable, protocol registration, single-instance scope, and
-default user-data directory. Installing one replaces the other. Track selection repoints the
-native update feed immediately and persists across restarts. Electron's native updater does not
-force downgrades, so a newer Preview installation returns to Stable only when the Stable channel
-publishes a version that sorts newer than the installed Preview.
+same product name, bundle ID, Squirrel identity, executable, and protocol registration, so
+installing one replaces the other on every platform. Release files are named the same on both
+tracks and are kept apart by the track's prefix; the version (`X.Y.Z-preview-…`), the DMG volume
+title and the macOS icon show which track a build belongs to. Preview builds released before the
+shared name installed as `Kilo Preview.app`, which an update may leave in place next to `Kilo.app`;
+remove the old bundle once you have confirmed which copy you are running.
 
-On first launch after the Kilo rename, Desktop atomically moves a matching pre-rename
-profile into the canonical `Kilo Desktop Dev`, `Kilo Desktop Preview`, or `Kilo Desktop`
-directory when that target does not already exist. Existing canonical profiles are never
-overwritten or merged. Chat reads also recognize the pre-rename ownership key so existing
-sessions remain visible; newly created sessions write only `kilo-desktop` metadata.
+They also share one user-data directory, `Kilo Desktop`, so workspaces, work sessions and
+preferences, including the selected update track, follow a track switch. Electron's single-instance
+lock is scoped to that directory, so Preview and Stable cannot run at the same time; launch with
+`--user-data-dir=<path>` for a separate copy. Chats and Kilo credentials live in the Kilo CLI's own
+data directory and were always shared. Saved data must stay readable by an older build: changes are
+additive, fields are never renamed or repurposed.
+
+Builds before the shared directory kept Preview's data in `Kilo Desktop Preview`. On first start, a
+Preview build adopts that folder as `Kilo Desktop` when it was used more recently (judged by the
+newest of `Local State`, `Preferences` and `preferences.json`): a `Kilo Desktop` it replaces is renamed to
+`Kilo Desktop (backup <timestamp>)`, and the old path becomes a link to the shared folder, because
+chats started without a workspace keep absolute folders inside it. Nothing is merged or deleted.
+The adoption is skipped while a running build holds either folder's lock, and a failed step
+is rolled back and retried on the next launch; until then the build runs on the Preview profile, so a
+fresh shared profile never looks newer than it. Stable builds never adopt; a Preview user who
+switched to Stable before this can swap the folders by hand the same way. On the next launch
+kilo.work-sessions imports any older-format data in the adopted folder as usual. Cookies and other
+data Chromium encrypts with the macOS Keychain key may not decrypt after the product rename.
+
+Track selection repoints the native update feed immediately and persists across restarts.
+Electron's native updater does not force downgrades, so a newer Preview installation returns to
+Stable only when the Stable channel publishes a version that sorts newer than the installed
+Preview.
+
+Profiles from before the Kilo rename (`Anaconda Agentic Desktop…`) are no longer moved into the
+`Kilo Desktop` directories; they are left in place. Chat reads still recognize the pre-rename
+ownership key so existing sessions remain visible; newly created sessions write only
+`kilo-desktop` metadata.
 
 ## Distribution matrix
 

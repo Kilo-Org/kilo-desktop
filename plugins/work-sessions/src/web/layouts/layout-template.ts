@@ -90,11 +90,13 @@ function restoreArrangementData(
 	if (savedData === undefined || savedData === null || !restore || built.groups.length === 0) {
 		return built;
 	}
+	// The hook gets copies so in-place edits cannot corrupt the fallback layout
+	// or widen the allow-list it is checked against.
+	const allowedPanes = new Set(flattenPanes(built).map((pane) => pane.id));
 	try {
-		const restored = restore(structuredClone(savedData), built, groupIdMap);
+		const restored = restore(structuredClone(savedData), structuredClone(built), groupIdMap);
 		const parsed = parseLayoutJson(serializeLayout(restored));
 		if (!parsed || parsed.groups.length === 0) return built;
-		const allowedPanes = new Set(flattenPanes(built).map((pane) => pane.id));
 		const restoredPanes = flattenPanes(parsed);
 		if (restoredPanes.length === 0 || restoredPanes.some((pane) => !allowedPanes.has(pane.id))) {
 			return built;

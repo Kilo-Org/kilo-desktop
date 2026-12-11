@@ -678,6 +678,63 @@ describe("per-arrangement template data hooks", () => {
 		expect(afterCorrupt.activePaneId).toBe("t");
 	});
 
+	it("keeps the fallback layout and pane allow-list safe from restore hooks that mutate the built layout", () => {
+		const template: LayoutTemplate = {
+			version: 2,
+			arrangement: CUSTOM,
+			slots: [{ id: "slot-1", kind: TERMINAL }],
+			groups: [
+				{ id: "group-1", tabs: ["slot-1"], activePaneId: "slot-1", width: 360, pinned: false },
+			],
+			arrangementData: { [CUSTOM]: { "group-1": { x: 10 } } },
+		};
+		const bySlot = new Map([["slot-1", pane("t", TERMINAL)]]);
+
+		const mutateThenThrow = new Map([
+			[
+				CUSTOM,
+				{
+					restoreTemplateData(_data: unknown, layout: PaneLayout): PaneLayout {
+						layout.groups[0]!.id = "mutated";
+						layout.activePaneId = "mutated";
+						throw new Error("bad restore");
+					},
+				},
+			],
+		]);
+		const afterThrow = buildTemplateLayout(
+			template,
+			bySlot,
+			[],
+			kinds.layoutKindOf,
+			mutateThenThrow,
+		);
+		expect(afterThrow.groups.map((group) => group.id)).toEqual(["preset:group-1"]);
+		expect(afterThrow.activePaneId).toBe("t");
+
+		const injectPhantom = new Map([
+			[
+				CUSTOM,
+				{
+					restoreTemplateData(_data: unknown, layout: PaneLayout): PaneLayout {
+						layout.groups[0]!.tabs.push(
+							descriptor({ id: "phantom", kind: "tool", title: "Phantom" }),
+						);
+						return layout;
+					},
+				},
+			],
+		]);
+		const afterPhantom = buildTemplateLayout(
+			template,
+			bySlot,
+			[],
+			kinds.layoutKindOf,
+			injectPhantom,
+		);
+		expect(flattenPanes(afterPhantom).map((placed) => placed.id)).toEqual(["t"]);
+	});
+
 	it("rejects arrangementData whose UTF-8 byte length exceeds 50,000 bytes", () => {
 		const template: LayoutTemplate = {
 			version: 2,

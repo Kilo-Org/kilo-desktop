@@ -293,7 +293,7 @@ export class LlamaRouterManager {
 		>;
 	readonly #intentional = new WeakSet<LlamaChildProcess>();
 	readonly #loads = new Map<string, Promise<void>>();
-	readonly #loaded = new Set<string>();
+	readonly #loaded = new Map<string, number | undefined>();
 	#status: LlamaRouterStatus = { status: "idle" };
 	#child: LlamaChildProcess | undefined;
 	#connection: LlamaRouterConnection | undefined;
@@ -508,10 +508,12 @@ export class LlamaRouterManager {
 		if (!connection) throw new Error("No local models are available.");
 		const generation = this.#generation;
 		this.#assertActiveLoad(generation, connection);
+		const loadedContextWindows = this.#loadedContextWindows();
 		this.#setStatus({
 			status: "loading-model",
 			modelId,
-			loadedModelIds: [...this.#loaded],
+			loadedModelIds: [...this.#loaded.keys()],
+			...(loadedContextWindows ? { loadedContextWindows } : {}),
 		});
 		try {
 			const response = await this.#options.fetch(`${connection.baseUrl}/models/load`, {
@@ -526,14 +528,15 @@ export class LlamaRouterManager {
 			if (!response.ok) {
 				throw new Error(`llama-server rejected model load with HTTP ${String(response.status)}.`);
 			}
-			const loadedModelIds = await this.#waitForModel(connection, modelId, generation);
+			const loadedModels = await this.#waitForModel(connection, modelId, generation);
 			this.#assertActiveLoad(generation, connection);
 			this.#loaded.clear();
-			for (const loadedModelId of loadedModelIds) this.#loaded.add(loadedModelId);
+			for (const loaded of loadedModels) this.#loaded.set(loaded.id, loaded.contextWindow);
 			this.#setStatus(this.#ready(modelId));
 		} catch (error) {
 			if (isCancelled(error)) throw error;
 			if (!this.#disposed && this.#generation === generation && this.#connection === connection) {
+				this.#loaded.clear();
 				this.#setStatus(publicError());
 			}
 			throw error;
@@ -567,7 +570,7 @@ export class LlamaRouterManager {
 		connection: LlamaRouterConnection,
 		modelId: string,
 		generation: number,
-	): Promise<string[]> {
+	): Promise<LoadedRouterModel[]> {
 		const deadline = Date.now() + this.#options.modelLoadTimeoutMs;
 		while (Date.now() < deadline) {
 			this.#assertActiveLoad(generation, connection);
@@ -577,9 +580,9 @@ export class LlamaRouterManager {
 				});
 				this.#assertActiveLoad(generation, connection);
 				if (response.ok) {
-					const loadedModelIds = parseLoadedModelIds(await response.json());
+					const loadedModels = parseLoadedModels(await response.json());
 					this.#assertActiveLoad(generation, connection);
-					if (loadedModelIds.includes(modelId)) return loadedModelIds;
+					if (loadedModels.some((entry) => entry.id === modelId)) return loadedModels;
 				}
 			} catch (error) {
 				if (isCancelled(error)) throw error;
@@ -625,25 +628,60 @@ export class LlamaRouterManager {
 		this.#options.onStatusChange(structuredClone(status));
 	}
 
-	#ready(loadedModelId?: string): LlamaRouterStatus {
-		const loadedModelIds = [...this.#loaded];
-		if (loadedModelId) {
-			return { status: "ready", loadedModelId, loadedModelIds };
+	#loadedContextWindows(): Record<string, number> | undefined {
+		const windows: Record<string, number> = {};
+		let count = 0;
+		for (const [id, contextWindow] of this.#loaded) {
+			if (contextWindow === undefined) continue;
+			windows[id] = contextWindow;
+			count += 1;
 		}
-		return { status: "ready", loadedModelIds };
+		return count > 0 ? windows : undefined;
+	}
+
+	#ready(loadedModelId?: string): LlamaRouterStatus {
+		const loadedModelIds = [...this.#loaded.keys()];
+		const loadedContextWindows = this.#loadedContextWindows();
+		return {
+			status: "ready",
+			...(loadedModelId ? { loadedModelId } : {}),
+			loadedModelIds,
+			...(loadedContextWindows ? { loadedContextWindows } : {}),
+		};
 	}
 }
 
-function parseLoadedModelIds(payload: unknown): string[] {
+interface LoadedRouterModel {
+	readonly id: string;
+	readonly contextWindow?: number | undefined;
+}
+
+const UNSAFE_MODEL_IDS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isValidLoadedModelId(id: unknown): id is string {
+	return typeof id === "string" && id.trim().length > 0 && !UNSAFE_MODEL_IDS.has(id);
+}
+
+function parseLoadedModels(payload: unknown): LoadedRouterModel[] {
 	if (!payload || typeof payload !== "object" || !("data" in payload)) return [];
 	const data = (payload as { data?: unknown }).data;
 	if (!Array.isArray(data)) return [];
 	return data.flatMap((entry) => {
 		if (!entry || typeof entry !== "object") return [];
-		const model = entry as { id?: unknown; status?: unknown };
-		if (typeof model.id !== "string") return [];
-		if (model.status === "loaded") return [model.id];
-		if (!model.status || typeof model.status !== "object") return [];
-		return (model.status as { value?: unknown }).value === "loaded" ? [model.id] : [];
+		const model = entry as { id?: unknown; status?: unknown; meta?: unknown };
+		if (!isValidLoadedModelId(model.id)) return [];
+		const isLoaded =
+			model.status === "loaded" ||
+			(typeof model.status === "object" &&
+				model.status !== null &&
+				(model.status as { value?: unknown }).value === "loaded");
+		if (!isLoaded) return [];
+		const nCtx =
+			typeof model.meta === "object" && model.meta !== null
+				? (model.meta as { n_ctx?: unknown }).n_ctx
+				: undefined;
+		const contextWindow =
+			typeof nCtx === "number" && Number.isInteger(nCtx) && nCtx > 0 ? nCtx : undefined;
+		return [{ id: model.id, ...(contextWindow !== undefined ? { contextWindow } : {}) }];
 	});
 }

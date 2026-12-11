@@ -9,6 +9,7 @@ import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import environmentsManifest from "@kilo-desktop/plugin-environments/plugin.json";
 import filesManifest from "@kilo-desktop/plugin-files/plugin.json";
 import gitManifest from "@kilo-desktop/plugin-git/plugin.json";
+import localInferenceManifest from "@kilo-desktop/plugin-local-inference/plugin.json";
 import notebookManifest from "@kilo-desktop/plugin-notebook/plugin.json";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import terminalManifest from "@kilo-desktop/plugin-terminal/plugin.json";
@@ -64,6 +65,14 @@ describe("bundled plugin wiring", () => {
 		expect(root).toBeDefined();
 		const manifest = JSON.parse(readFileSync(path.join(root!, "plugin.json"), "utf8"));
 		expect(manifest.id).toBe(environmentsManifest.id);
+	});
+
+	it("resolves kilo.local-inference's package folder, where its Kilo plugin is built into resources/", () => {
+		const root = bundledPluginRoot(localInferenceManifest.id);
+
+		expect(root).toBeDefined();
+		const manifest = JSON.parse(readFileSync(path.join(root!, "plugin.json"), "utf8"));
+		expect(manifest.id).toBe(localInferenceManifest.id);
 	});
 
 	it("has no package folder for plugins without resources", () => {

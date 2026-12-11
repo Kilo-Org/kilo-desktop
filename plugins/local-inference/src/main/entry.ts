@@ -19,6 +19,10 @@
  * - The provider entry and the router's API key (its env) are one
  *   `kilo.core/ai-provider` source; kilo.core writes the config and restarts
  *   the server, so nothing here re-registers when the router restarts.
+ * - The entry carries no context limit. The `context-sync` Kilo plugin
+ *   (`src/kilo-plugin`, a manifest-only `kilo.core/agent-extension`) reads it
+ *   from llama.cpp inside the Kilo server on each request, so a context
+ *   change does not restart Kilo.
  * - Origin's single domain object is split in two, its methods kept:
  *   `local-models` (installed models) and `model-server` (status, catalog
  *   downloads and the catalog's access). One `sync` mirrors the service's

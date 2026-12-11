@@ -17,6 +17,7 @@ import { ChatModelSelectionProvider, type ActiveModelSource } from "./ChatModelS
 import { KiloSessionSelectionSync } from "./KiloSessionSelectionSync";
 import {
 	attachGatewayModelDetails,
+	attachSourceContextWindows,
 	buildCatalogFromModels,
 	modelRefToId,
 	toModelRef,
@@ -249,6 +250,11 @@ function ModelSelectionValue({
 	readonly children: ReactNode;
 }) {
 	const start = source?.start;
+	const catalog = attachSourceContextWindows(
+		value.catalog,
+		source?.providerId,
+		source?.contextWindows,
+	);
 	const modelSource = source && {
 		...source,
 		start:
@@ -258,6 +264,6 @@ function ModelSelectionValue({
 				await refreshCatalog();
 			}),
 	};
-	const withSource = modelSource ? { ...value, modelSource } : value;
+	const withSource = modelSource ? { ...value, catalog, modelSource } : value;
 	return <ChatModelSelectionProvider value={withSource}>{children}</ChatModelSelectionProvider>;
 }

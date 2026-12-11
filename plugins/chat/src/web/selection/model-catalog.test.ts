@@ -4,6 +4,7 @@ import type { AiProvider, ModelInfo, ModelsState } from "@kilo-desktop/plugin-co
 
 import {
 	attachGatewayModelDetails,
+	attachSourceContextWindows,
 	buildCatalogFromModels,
 	isKiloGatewayProvider,
 	modelRefToId,
@@ -195,6 +196,53 @@ describe("model-catalog", () => {
 			"zeta",
 		]);
 		expect(catalog.providers[1]?.name).toBe("Local Model Server");
+	});
+
+	it("overlays a model source's live context windows onto its provider's models only", () => {
+		const catalog = buildCatalogFromModels(
+			state(
+				[aiProvider("kilo-desktop-model-server", "Local"), aiProvider("anthropic", "Anthropic")],
+				[
+					model("kilo-desktop-model-server", "qwen"),
+					model("kilo-desktop-model-server", "gemma"),
+					model("anthropic", "qwen", { contextWindow: 200_000 }),
+				],
+			),
+		);
+
+		const enriched = attachSourceContextWindows(catalog, "kilo-desktop-model-server", {
+			qwen: 171_776,
+		});
+
+		expect(
+			enriched?.models.find((entry) => entry.id === "kilo-desktop-model-server/qwen")
+				?.contextWindow,
+		).toBe(171_776);
+		expect(
+			enriched?.models.find((entry) => entry.id === "kilo-desktop-model-server/gemma")
+				?.contextWindow,
+		).toBeUndefined();
+		expect(enriched?.models.find((entry) => entry.id === "anthropic/qwen")?.contextWindow).toBe(
+			200_000,
+		);
+		expect(attachSourceContextWindows(catalog, "kilo-desktop-model-server", undefined)).toBe(
+			catalog,
+		);
+		expect(attachSourceContextWindows(catalog, "kilo-desktop-model-server", {})).toBe(catalog);
+	});
+
+	it("ignores inherited Object.prototype properties when overlaying context windows", () => {
+		const catalog = buildCatalogFromModels(
+			state(
+				[aiProvider("kilo-desktop-model-server", "Local")],
+				[model("kilo-desktop-model-server", "toString")],
+			),
+		);
+
+		const enriched = attachSourceContextWindows(catalog, "kilo-desktop-model-server", {});
+
+		expect(enriched).toBe(catalog);
+		expect(enriched?.models[0]?.contextWindow).toBeUndefined();
 	});
 
 	it("attaches gateway details only to matching Gateway models", () => {

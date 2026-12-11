@@ -26,15 +26,19 @@ const selectModelIds = (state: LocalModelsState) =>
 function LocalModelSourceState({ children }: ModelSourceStateProps) {
 	const status = useDomainObjectState(ModelServer, selectStatus);
 	const modelIds = useDomainObjectState(LocalModels, selectModelIds);
-	return children(
-		status === null || status === undefined || modelIds === null || modelIds === undefined
-			? PENDING
-			: {
-					status: parseLocalInferenceStatus(status),
-					modelIds: modelIds ? modelIds.split("\n") : [],
-					pending: false,
-				},
-	);
+	if (status === null || status === undefined || modelIds === null || modelIds === undefined) {
+		return children(PENDING);
+	}
+	const contextWindows =
+		status.status === "ready" || status.status === "loading-model"
+			? status.loadedContextWindows
+			: undefined;
+	return children({
+		status: parseLocalInferenceStatus(status),
+		modelIds: modelIds ? modelIds.split("\n") : [],
+		...(contextWindows ? { contextWindows } : {}),
+		pending: false,
+	});
 }
 
 /**

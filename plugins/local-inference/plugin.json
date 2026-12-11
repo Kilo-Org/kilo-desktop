@@ -8,6 +8,7 @@
 	"web": "./src/web/index.ts",
 	"requires": {
 		"kilo.core/ai-provider": "optional",
+		"kilo.core/agent-extension": "optional",
 		"kilo.core/tool": "optional",
 		"kilo.chat/model-source": "optional",
 		"kilo.shell/navigation": "optional",
@@ -71,6 +72,13 @@
 				{
 					"id": "local-model-server",
 					"aiProviderId": "kilo-desktop-model-server"
+				}
+			],
+			"kilo.core/agent-extension": [
+				{
+					"id": "context-sync",
+					"type": "kilo-plugin",
+					"path": "${resources}/local-inference-kilo-plugin/index.js"
 				}
 			],
 			"kilo.core/tool": [

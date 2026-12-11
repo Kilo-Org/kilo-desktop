@@ -18,6 +18,8 @@ export interface ModelSourceState {
 	readonly status: ModelSourceStatus | null;
 	/** Models the source has installed (the provider may not list them yet). */
 	readonly modelIds: readonly string[];
+	/** Effective context window (tokens) per loaded model id, when the source knows it. */
+	readonly contextWindows?: Readonly<Record<string, number>> | undefined;
 	/** True until `modelIds` is known. */
 	readonly pending: boolean;
 }

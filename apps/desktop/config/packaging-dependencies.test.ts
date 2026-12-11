@@ -243,6 +243,7 @@ describe("packaged production dependencies", () => {
 			".vite/build/.vite/licenses.preload.json",
 			"plugins/terminal/resources/terminal/.vite/licenses.json",
 			"plugins/notebook/resources/kilo-plugin/.vite/licenses.json",
+			"plugins/local-inference/resources/local-inference-kilo-plugin/.vite/licenses.json",
 		]) {
 			expect(forge).toContain(`"${bundle}"`);
 		}

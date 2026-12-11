@@ -10,9 +10,12 @@
 		"./plugin.json": "./plugin.json",
 		"./main": "./src/main/index.ts",
 		"./web": "./src/web/index.ts",
-		"./contracts": "./src/contracts/index.ts"
+		"./contracts": "./src/contracts/index.ts",
+		"./packaging": "./src/packaging/index.ts"
 	},
 	"scripts": {
+		"build-kilo-plugin": "node --import tsx scripts/build-kilo-plugin.ts",
+		"prepare-assets": "pnpm run build-kilo-plugin",
 		"check": "tsc --noEmit -p tsconfig.json",
 		"test": "vitest run",
 		"coverage": "vitest run --coverage"
@@ -46,6 +49,7 @@
 		"oxc-transform-react": "~0.158.0",
 		"playwright": "catalog:",
 		"tailwindcss": "^4.3.5",
+		"tsx": "^4.23.15",
 		"typescript": "catalog:",
 		"vite": "catalog:",
 		"vitest": "catalog:"

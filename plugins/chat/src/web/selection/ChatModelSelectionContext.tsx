@@ -14,6 +14,8 @@ export interface ActiveModelSource {
 	readonly hasModels: boolean;
 	/** True until the source's models are known. */
 	readonly pending: boolean;
+	/** Effective context window (tokens) per loaded model id, when the source knows it. */
+	readonly contextWindows?: Readonly<Record<string, number>> | undefined;
 	readonly start?: (() => Promise<void>) | undefined;
 }
 

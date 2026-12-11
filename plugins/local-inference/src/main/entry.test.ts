@@ -48,7 +48,10 @@ describe("kilo.local-inference in main", () => {
 			};
 			expect(entry.options.baseURL).toBe("http://127.0.0.1:42000/v1");
 			expect(Object.keys(entry.models)).toHaveLength(1);
-			expect(config.env).toEqual({ ANACONDA_LOCAL_LLAMA_API_KEY: "router-secret" });
+			expect(config.env).toEqual({
+				ANACONDA_LOCAL_LLAMA_API_KEY: "router-secret",
+				ANACONDA_LOCAL_LLAMA_BASE_URL: "http://127.0.0.1:42000",
+			});
 		}, WAIT);
 		expect(host.provider()!.metadata.aiProviderId).toBe(LOCAL_AI_PROVIDER_ID);
 		expect(host.router.ensureRunning).not.toHaveBeenCalledWith(

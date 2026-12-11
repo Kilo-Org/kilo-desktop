@@ -156,4 +156,36 @@ describe("the model-source point", () => {
 			.element(page.getByRole("button", { name: "Add a local model" }), { timeout: 10_000 })
 			.toBeVisible();
 	});
+
+	it("shows the model source's live context window in the composer's context popover", async () => {
+		const host = await renderAgentPane({
+			models: modelsWithLocalModel,
+			plugins: [
+				localSource({
+					State: ({ children }) =>
+						children(
+							state({
+								status: { status: "ready", loadedModelId: "qwen" },
+								modelIds: ["qwen"],
+								contextWindows: { qwen: 171_776 },
+							}),
+						),
+				}),
+			],
+		});
+
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByRole("option", { name: /Qwen/ }).click();
+		await send("Hello local");
+		await vi.waitFor(
+			() =>
+				expect(host.server.requestsTo("POST", "/session/ses_new_1/prompt_async")).toHaveLength(1),
+			{ timeout: 10_000 },
+		);
+
+		await page.getByRole("button", { name: "Context usage" }).click();
+		await expect
+			.element(page.getByTestId("kilo-composer-context-popover").getByText("0 / 171.8K"))
+			.toBeVisible();
+	});
 });

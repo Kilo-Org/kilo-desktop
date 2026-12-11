@@ -97,6 +97,68 @@ describe("claimsCompletion", () => {
 	])("does not match %j", (reply) => {
 		expect(claimsCompletion(reply)).toBe(false);
 	});
+
+	it.each([
+		"Here is the changelog:\n\n```md\n- Added a retry option\n- Fixed the parser\n```",
+		"Draft:\n\n~~~\nAll tests pass.\n~~~",
+		"Use this message:\n\n```\nfeat: add retry\n\nAdded a retry option.\n```\n\nShould I change it?",
+		"## Changed files\n\nThe parser lives in parser.ts.",
+		"### Removed in v3\n\nThe old flag is gone.",
+		"> I've added the feature.\n\nThat quote is from the issue.",
+	])("ignores code blocks, headings and quotes in %j", (reply) => {
+		expect(claimsCompletion(reply)).toBe(false);
+	});
+
+	it("still reads the text around a code block", () => {
+		expect(claimsCompletion("```ts\nconst a = 1;\n```\n\nI've updated the file.")).toBe(true);
+	});
+
+	it.each([
+		"No changes have been made.",
+		"Nothing has been changed yet.",
+		"No files have been updated.",
+		"The tests have not been updated.",
+		"None of the files were changed, and no tests pass yet.",
+		"I didn't change anything; the tests haven't passed.",
+		"I never added that option.",
+		"I cannot verify the tests pass.",
+		"I cannot run commands, so I cannot confirm the tests passed.",
+		"I cant verify the tests pass.",
+	])("does not match the negation %j", (reply) => {
+		expect(claimsCompletion(reply)).toBe(false);
+	});
+
+	it.each([
+		"No problem, I've added the retry option.",
+		"Sure, no worries — I fixed it.",
+		"I couldn't find a config, so I've created one.",
+		"Not sure about CI, but I've updated the tests.",
+		"I don't have access to your repo, but I've updated the function.",
+		"I won't touch the docs: I have implemented the endpoint.",
+		"I can't reproduce it, but I've fixed the parser.",
+	])("matches a claim after a negated clause in %j", (reply) => {
+		expect(claimsCompletion(reply)).toBe(true);
+	});
+
+	it("keeps a condition hypothetical across clauses", () => {
+		expect(claimsCompletion("If the tests pass, the feature is done.")).toBe(false);
+	});
+
+	it.each([
+		"Make sure lint and tests pass before merging.",
+		"Ensure the types check and the tests pass.",
+		"You need to update the mock so the tests pass.",
+		"I can update the config so the tests pass.",
+		"Make sure the tests pass, then it's all set.",
+		"I'll refactor the parser, and then the tests are updated.",
+		"Run `pnpm test` to confirm the tests pass.",
+		"Run the suite to check that all tests pass.",
+		"Re-run CI to verify the tests passed.",
+		"Use this to make the tests pass",
+		"Run it and see whether the tests pass.",
+	])("keeps a plan or instruction hedged across clauses in %j", (reply) => {
+		expect(claimsCompletion(reply)).toBe(false);
+	});
 });
 
 describe("isUnverifiedCompletion", () => {

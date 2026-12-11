@@ -37,7 +37,7 @@ const DONE_VERBS =
 /**
  * Completion-claim phrases, matched per sentence of the turn's last reply.
  * Questions are skipped, and so is a match preceded in its sentence by a
- * hedge (see {@link HEDGE_BEFORE_CLAIM}).
+ * hedge (see {@link isHedged}).
  */
 export const COMPLETION_CLAIM_PATTERNS: readonly RegExp[] = [
 	// "I've added…", "I have now implemented…", "I fixed…"
@@ -61,15 +61,56 @@ export const COMPLETION_CLAIM_PATTERNS: readonly RegExp[] = [
 	/\ball set\b/i,
 ];
 
-/** Words that turn a following claim into a plan, condition or instruction. */
+/**
+ * Conditions, plans and instructions make every claim after them in the
+ * sentence hypothetical, across clauses: "Make sure lint and tests pass",
+ * "You need to update the mock so the tests pass". "To" counts at the start
+ * ("To add X, …") or as a purpose ("Run it to confirm the tests pass"), so
+ * "I don't have access to your repo, but I've updated it" stays a claim.
+ * "Can't" is a denial, scoped to its clause like the other negations.
+ */
 const HEDGE_BEFORE_CLAIM =
-	/\b(?:will|would|should|could|can|might|may|need|needs|going|let|if|once|until|when|unless|make sure|ensure|to)\b|'ll\b|’ll\b/i;
+	/\b(?:if|once|until|when|unless|whether|will|would|should|could|can(?!['’]t)|might|may|need|needs|going|let|make sure|ensure)\b|\bto\s+(?:confirm|verify|check|see|make|ensure|get|keep)\b|['’]ll\b|^\s*to\b/i;
 
-const MARKDOWN_LINE_PREFIX = /^(?:[#>*\-+\s]|\d+[.)]\s|\*\*|__)+/;
+/**
+ * Denials only cancel a claim in their own clause: "No changes have been
+ * made" is not a claim, but "No problem, I've added it" is.
+ */
+const NEGATION_IN_CLAUSE = /\b(?:no|not|cannot|cant|nothing|none|never|neither|nor)\b|n['’]t\b/i;
+
+const CLAUSE_BREAK = /[,:—–]|\b(?:but|so|and|then)\b/i;
+
+function isHedged(beforeClaim: string): boolean {
+	const clause = beforeClaim.split(CLAUSE_BREAK).at(-1) ?? beforeClaim;
+	return HEDGE_BEFORE_CLAIM.test(beforeClaim) || NEGATION_IN_CLAUSE.test(clause);
+}
+
+const FENCE = /^\s{0,3}(?:```|~~~)/;
+const HEADING = /^\s{0,3}#{1,6}(?:\s|$)/;
+const BLOCKQUOTE = /^\s{0,3}>/;
+const MARKDOWN_LINE_PREFIX = /^(?:[*\-+\s]|\d+[.)]\s)+/;
+
+/**
+ * The reply's own prose: code blocks (a changelog or commit message the
+ * person asked for), headings and quoted text are content, not claims.
+ */
+function proseLines(text: string): string[] {
+	const lines: string[] = [];
+	let inFence = false;
+	for (const line of text.split("\n")) {
+		if (FENCE.test(line)) {
+			inFence = !inFence;
+			continue;
+		}
+		if (inFence || HEADING.test(line) || BLOCKQUOTE.test(line)) continue;
+		lines.push(line);
+	}
+	return lines;
+}
 
 function sentences(text: string): string[] {
-	return text
-		.split(/\n+|(?<=[.!?;])\s+/)
+	return proseLines(text)
+		.flatMap((line) => line.split(/(?<=[.!?;])\s+/))
 		.map((sentence) => sentence.replace(MARKDOWN_LINE_PREFIX, "").replaceAll(/[*_`]/g, "").trim())
 		.filter(Boolean);
 }
@@ -79,7 +120,7 @@ function sentenceClaimsCompletion(sentence: string): boolean {
 	return COMPLETION_CLAIM_PATTERNS.some((pattern) => {
 		const match = pattern.exec(sentence);
 		if (!match) return false;
-		return !HEDGE_BEFORE_CLAIM.test(sentence.slice(0, match.index));
+		return !isHedged(sentence.slice(0, match.index));
 	});
 }
 

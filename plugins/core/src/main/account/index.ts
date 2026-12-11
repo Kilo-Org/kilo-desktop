@@ -1,6 +1,7 @@
 import {
 	KernelError,
 	KernelIdentityProvider,
+	KernelOs,
 	KernelTelemetry,
 	KernelWindows,
 	type AccountSource,
@@ -30,7 +31,11 @@ import {
 import { kernelAccountFor } from "./identity";
 import { accountHash, TermsRecord, type TermsStorage } from "./terms";
 
-export { KiloUnauthorizedError, type KiloAccountClient } from "./account-service";
+export {
+	KiloUnauthorizedError,
+	type KiloAccountClient,
+	type ManagedAuthStatus,
+} from "./account-service";
 export type { PersistedTerms, TermsStorage } from "./terms";
 
 export interface AccountOptions {
@@ -38,10 +43,12 @@ export interface AccountOptions {
 	/** Where this device's terms acceptance is kept. */
 	readonly termsStorage: TermsStorage;
 	/**
-	 * Acceptances saved before kilo.core, newest first (kilo.account's, then
-	 * origin's kilo-ui's): each returns the saved JSON, or null when there is none.
+	 * Acceptances saved before kilo.core's own storage, newest first: each
+	 * returns the saved JSON, or null when there is none.
 	 */
 	readonly predecessorTerms?: readonly (() => string | null)[];
+	/** Opens the managed sign-in URL; defaults to the host's browser. */
+	readonly openUrl?: (url: string) => void;
 	readonly now?: () => number;
 }
 
@@ -51,8 +58,8 @@ const TERMS_ACCEPTED = "termsAccepted";
 /**
  * The account area: `kilo.core/account` and `kilo.core/terms`. The account
  * follows the Kilo server: it is read once the server is ready and re-read
- * after every sign-in, sign-out or organisation switch; `signedIn` mirrors
- * it, and it is the kernel's primary identity (`kilo-account`). Terms
+ * after every sign-in or sign-out; `signedIn` mirrors it, and it is the
+ * kernel's primary identity (`kilo-account`). Terms
  * acceptance is local (kv), and `termsAccepted` gates the Kilo server, so
  * the account can only be read after acceptance. Signing in after acceptance
  * links the acceptance to that account once. Sign-in, sign-out and terms
@@ -126,9 +133,15 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 		client: () => client,
 		onChange: (state) => {
 			accountCtx!.setState(state);
-			sdk.context.set(SIGNED_IN, state.signedIn === true);
+			sdk.context.set(SIGNED_IN, state.signedIn === true && state.signOutError === null);
 			for (const listener of identityListeners) listener();
-			linkSignedInAccount(state);
+			try {
+				linkSignedInAccount(state);
+			} catch (error) {
+				sdk.logger.warn(
+					`Could not link terms acceptance to signed-in account: ${errorMessage(error, "unknown error")}`,
+				);
+			}
 		},
 		onSignedIn: () => {
 			accountCtx!.emit("signed-in", {});
@@ -139,8 +152,13 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 			track("logged-out");
 		},
 		focusApp: () => focusApp(),
+		openUrl: (url) => {
+			if (options.openUrl) options.openUrl(url);
+			else openUrl(url);
+		},
 	});
 	let focusApp = () => {};
+	let openUrl = (_url: string) => {};
 	sdk.domainObjects.provide(KiloAccount, (ctx) => {
 		accountCtx = ctx;
 		focusApp = () =>
@@ -148,14 +166,20 @@ export function activateAccount(sdk: PluginSdk, options: AccountOptions): void {
 				.get(KernelWindows)
 				?.methods.focusMain(undefined)
 				.catch(() => undefined);
+		openUrl = (url) =>
+			void ctx.domainObjects
+				.get(KernelOs)
+				?.methods.openExternal({ url })
+				.catch(() => undefined);
 		return {
 			initialState: INITIAL_ACCOUNT,
 			methods: {
 				signIn: () => service.signIn(),
+				reconnect: () => service.reconnect(),
+				confirmSignIn: ({ attemptID }) => service.confirmSignIn(attemptID),
 				cancelSignIn: () => service.cancelSignIn(),
 				signOut: () => service.signOut(),
 				refresh: () => service.refresh(),
-				setOrganization: ({ organizationId }) => service.setOrganization(organizationId),
 			},
 			start() {
 				// The server is provided by another kilo.core area, usually after this one,

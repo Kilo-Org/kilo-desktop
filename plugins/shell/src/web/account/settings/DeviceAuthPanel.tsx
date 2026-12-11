@@ -15,28 +15,33 @@ export function formatTime(seconds: number): string {
 	return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
-/** Seconds left on the device code, ticking while the login is waiting. */
-export function useDeviceAuthCountdown(deviceAuth: DeviceSignInState): number {
-	const expiresIn = deviceAuth.expiresIn ?? 900;
+/**
+ * Seconds left on the device code, computed from the CLI's absolute deadline so
+ * leaving and returning to the panel continues the same countdown; absent
+ * without a deadline.
+ */
+export function useDeviceAuthCountdown(deviceAuth: DeviceSignInState): number | undefined {
+	const expiresAt = deviceAuth.expiresAt;
 	const status = deviceAuth.status;
-	const [remaining, setRemaining] = useState(expiresIn);
-	const [countdownFor, setCountdownFor] = useState({ status, expiresIn });
-	if (countdownFor.status !== status || countdownFor.expiresIn !== expiresIn) {
-		setCountdownFor({ status, expiresIn });
-		if (status === "waiting") setRemaining(expiresIn);
-	}
+	const [now, setNow] = useState(() => Date.now());
 
 	useEffect(() => {
-		if (status !== "waiting") return;
-		const started = Date.now();
+		if (status !== "waiting" || expiresAt === undefined) return;
+		const sync = window.setTimeout(() => setNow(Date.now()), 0);
 		const id = window.setInterval(() => {
-			const elapsed = Math.floor((Date.now() - started) / 1000);
-			setRemaining(Math.max(0, expiresIn - elapsed));
+			const current = Date.now();
+			setNow(current);
+			if (current >= expiresAt) window.clearInterval(id);
 		}, 1000);
-		return () => window.clearInterval(id);
-	}, [status, expiresIn]);
+		if (Date.now() >= expiresAt) window.clearInterval(id);
+		return () => {
+			window.clearTimeout(sync);
+			window.clearInterval(id);
+		};
+	}, [status, expiresAt]);
 
-	return remaining;
+	if (expiresAt === undefined) return undefined;
+	return Math.max(0, Math.ceil((expiresAt - now) / 1000));
 }
 
 /**
@@ -47,6 +52,7 @@ export function DeviceAuthPanel({
 	deviceAuth,
 	onCancel,
 	onRetry,
+	onConfirm,
 	onOpenBrowser,
 	onCopy,
 	embedded = false,
@@ -54,13 +60,13 @@ export function DeviceAuthPanel({
 	deviceAuth: DeviceSignInState;
 	onCancel: () => void;
 	onRetry: () => void;
+	/** Confirms the held managed reconnect for its attempt id. */
+	onConfirm?: (attemptID: string) => void;
 	onOpenBrowser: (url: string) => void;
 	onCopy: (text: string) => void;
 	/** Skip the outer frame when nested inside another bordered card. */
 	embedded?: boolean;
 }) {
-	const remaining = useDeviceAuthCountdown(deviceAuth);
-
 	if (deviceAuth.status === "initiating") {
 		return (
 			<Panel state="initiating" embedded={embedded}>
@@ -115,6 +121,55 @@ export function DeviceAuthPanel({
 		);
 	}
 
+	if (deviceAuth.status === "confirming") {
+		const account = deviceAuth.account;
+		return (
+			<Panel state="confirming" embedded={embedded}>
+				<div className={cn("flex flex-col gap-3", !embedded && "p-4")}>
+					<div>
+						<p className="text-sm font-medium">Confirm this Kilo account</p>
+						<p className="text-muted-foreground mt-1 text-sm break-words">
+							Kilo verified{" "}
+							{account?.name
+								? `${account.name} (${account.email})`
+								: (account?.email ?? "this account")}
+							. Attach it to this device?
+						</p>
+					</div>
+					{deviceAuth.error ? (
+						<p
+							className="text-destructive text-sm break-words"
+							data-qa-id="kilo-account-confirm-error"
+						>
+							{deviceAuth.error}
+						</p>
+					) : null}
+					<div className="flex flex-wrap items-center gap-2">
+						<Button
+							type="button"
+							size="sm"
+							disabled={!deviceAuth.attemptID || deviceAuth.busy === true}
+							onClick={() => deviceAuth.attemptID && onConfirm?.(deviceAuth.attemptID)}
+							data-qa-id="kilo-account-confirm"
+						>
+							{deviceAuth.busy ? "Confirming…" : "Confirm account"}
+						</Button>
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							disabled={deviceAuth.busy === true}
+							onClick={onCancel}
+							data-qa-id="kilo-account-cancel"
+						>
+							Cancel
+						</Button>
+					</div>
+				</div>
+			</Panel>
+		);
+	}
+
 	if (deviceAuth.status === "finishing") {
 		return (
 			<Panel state="finishing" embedded={embedded}>
@@ -132,6 +187,33 @@ export function DeviceAuthPanel({
 	}
 
 	if (deviceAuth.status !== "waiting") return null;
+
+	return (
+		<WaitingDeviceAuth
+			key={deviceAuth.expiresAt ?? "none"}
+			deviceAuth={deviceAuth}
+			embedded={embedded}
+			onCancel={onCancel}
+			onOpenBrowser={onOpenBrowser}
+			onCopy={onCopy}
+		/>
+	);
+}
+
+function WaitingDeviceAuth({
+	deviceAuth,
+	embedded,
+	onCancel,
+	onOpenBrowser,
+	onCopy,
+}: {
+	deviceAuth: DeviceSignInState;
+	embedded: boolean;
+	onCancel: () => void;
+	onOpenBrowser: (url: string) => void;
+	onCopy: (text: string) => void;
+}) {
+	const remaining = useDeviceAuthCountdown(deviceAuth);
 
 	return (
 		<Panel state="waiting" embedded={embedded}>
@@ -176,10 +258,18 @@ export function DeviceAuthPanel({
 					<span className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs whitespace-nowrap">
 						<Spinner className="size-3.5" />
 						<span>Waiting for approval</span>
-						<span aria-hidden="true">·</span>
-						<span className="tabular-nums" aria-label={`${formatTime(remaining)} remaining`}>
-							{formatTime(remaining)}
-						</span>
+						{remaining !== undefined ? (
+							<>
+								<span aria-hidden="true">·</span>
+								<span
+									className="tabular-nums"
+									data-qa-id="kilo-account-countdown"
+									aria-label={`${formatTime(remaining)} remaining`}
+								>
+									{formatTime(remaining)}
+								</span>
+							</>
+						) : null}
 					</span>
 
 					<div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:flex-nowrap sm:justify-end">

@@ -25,7 +25,12 @@ import { ACCOUNT_SETTINGS_SECTION, initialsFor, type DeviceSignInStatus } from "
 import { useKiloAccount } from "./use-kilo-account";
 
 /** Device sign-in statuses where the panel on the Account settings page owns the UI. */
-const ACTIVE_DEVICE_SIGN_IN: readonly DeviceSignInStatus[] = ["initiating", "waiting", "finishing"];
+const ACTIVE_DEVICE_SIGN_IN: readonly DeviceSignInStatus[] = [
+	"initiating",
+	"waiting",
+	"confirming",
+	"finishing",
+];
 
 function AccountSkeleton() {
 	return (
@@ -81,18 +86,34 @@ export function SidebarAccount() {
 	}
 
 	if (auth.signedIn === false) {
+		const fenced = Boolean(auth.signOutError);
+		const expired = auth.signInExpired;
+		const finishSignOut = fenced || expired;
+		const reconnect = auth.legacyAccount && !finishSignOut;
 		return (
 			<Button
 				type="button"
 				className="min-w-0 flex-1"
 				onClick={() => {
-					auth.signIn();
+					if (finishSignOut) auth.signOut();
+					else if (reconnect) auth.reconnect();
+					else auth.signIn();
 					openAccountSettings();
 				}}
-				data-qa-id="sidebar-kilo-login"
+				data-qa-id={
+					fenced
+						? "sidebar-kilo-signout-retry"
+						: expired
+							? "sidebar-kilo-logout"
+							: "sidebar-kilo-login"
+				}
 			>
-				<LogInIcon data-icon="inline-start" />
-				Sign in
+				{finishSignOut ? (
+					<LogOutIcon data-icon="inline-start" />
+				) : (
+					<LogInIcon data-icon="inline-start" />
+				)}
+				{fenced ? "Retry sign out" : expired ? "Sign out" : reconnect ? "Reconnect" : "Sign in"}
 			</Button>
 		);
 	}

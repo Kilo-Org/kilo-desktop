@@ -28,6 +28,16 @@ describe("deviceUserCode", () => {
 		);
 	});
 
+	it("does not extract a long poll secret from instructions when the URL carries no code", () => {
+		expect(
+			deviceUserCode({
+				url: "https://app.kilo.ai/device-auth",
+				instructions:
+					"Open https://app.kilo.ai/device-auth and enter code: 04jF-r2ARIPUwnvoNxQJ8oY1",
+			}),
+		).toBeUndefined();
+	});
+
 	it("is undefined when neither the URL nor the instructions carry a code", () => {
 		expect(deviceUserCode({ url: "https://app.kilo.ai/device" })).toBeUndefined();
 		expect(deviceUserCode({ url: "https://app.kilo.ai/device", instructions: undefined })).toBe(

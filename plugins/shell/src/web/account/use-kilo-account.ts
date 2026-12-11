@@ -21,16 +21,17 @@ export interface KiloAccountView {
 	/** Signed out because Kilo stopped accepting the sign-in. */
 	readonly signInExpired: boolean;
 	readonly deviceSignIn: DeviceSignInState;
-	readonly organizationError: AccountState["organizationError"];
 	readonly refreshing: boolean;
-	readonly switchingOrganization: boolean;
 	/** A managed sign-out that needs another try; the account state is unchanged. */
 	readonly signOutError: string | null;
+	/** A pre-UTS Kilo sign-in waits on the managed reconnect. */
+	readonly legacyAccount: boolean;
 	signIn(): void;
+	reconnect(): void;
+	confirmSignIn(attemptID: string): void;
 	cancelSignIn(): void;
 	signOut(): void;
 	refresh(): void;
-	setOrganization(organizationId: string | null): void;
 	openExternal(url: string): void;
 	copyText(text: string): void;
 }
@@ -42,10 +43,9 @@ const UNAVAILABLE: AccountState = {
 	profileError: null,
 	signInExpired: false,
 	deviceSignIn: { status: "idle" },
-	organizationError: null,
 	refreshing: false,
-	switchingOrganization: false,
 	signOutError: null,
+	legacyAccount: false,
 };
 
 const selectAccount = (state: AccountState) => state;
@@ -80,16 +80,15 @@ export function useKiloAccount(): KiloAccountView {
 		profileError: state.profileError,
 		signInExpired: state.signInExpired,
 		deviceSignIn: state.deviceSignIn,
-		organizationError: state.organizationError,
 		refreshing: state.refreshing,
-		switchingOrganization: state.switchingOrganization,
 		signOutError: state.signOutError,
+		legacyAccount: state.legacyAccount,
 		signIn: () => call((methods) => methods.signIn(undefined)),
+		reconnect: () => call((methods) => methods.reconnect(undefined)),
+		confirmSignIn: (attemptID) => call((methods) => methods.confirmSignIn({ attemptID })),
 		cancelSignIn: () => call((methods) => methods.cancelSignIn(undefined)),
 		signOut: () => call((methods) => methods.signOut(undefined)),
 		refresh: () => call((methods) => methods.refresh(undefined)),
-		setOrganization: (organizationId) =>
-			call((methods) => methods.setOrganization({ organizationId })),
 		openExternal: (url) => void os?.methods.openExternal({ url }).catch(ignore),
 		copyText: (text) => void clipboard?.methods.writeText({ text }).catch(ignore),
 	};

@@ -1,5 +1,5 @@
 import { cleanup } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import type { CondaStatus } from "../contracts/index";
@@ -151,6 +151,67 @@ describe("EnvironmentsPage", () => {
 
 			await expect.element(screen.getByTestId("environments-flag-off-message")).toBeVisible();
 			await expect.element(screen.getByTestId("kilo-auth-gate-signin")).not.toBeInTheDocument();
+		});
+
+		it("brings Account settings forward while a device sign-in shows an error", async () => {
+			const { baseElement, host } = await renderPage({
+				identity: {
+					...SIGNED_OUT,
+					deviceSignIn: { status: "error", error: "The code expired." },
+				},
+			});
+			const screen = page.elementLocator(baseElement);
+
+			await expect
+				.element(screen.getByTestId("kilo-auth-gate-sign-in-button"))
+				.toHaveTextContent("Continue in Account settings");
+			await expect
+				.element(
+					screen.getByText(
+						"Conda Environments needs you to finish connecting Kilo in Account settings.",
+					),
+				)
+				.toBeVisible();
+
+			await screen.getByTestId("kilo-auth-gate-sign-in-button").click();
+			await vi.waitFor(() => expect(host.settingsOpened).toEqual(["kilo.shell/account"]));
+			// The device flow already runs in Account settings; a second sign-in must not start.
+			expect(host.signIns).toHaveLength(0);
+		});
+
+		it("retries a sign-out that did not finish", async () => {
+			const { baseElement, host } = await renderPage({
+				identity: { ...SIGNED_OUT, signOutError: "Sign-out didn’t finish; retry" },
+			});
+			const screen = page.elementLocator(baseElement);
+
+			await expect
+				.element(screen.getByTestId("kilo-auth-gate-sign-in-button"))
+				.toHaveTextContent("Retry sign out");
+			await expect
+				.element(screen.getByText("Conda Environments needs you to finish signing out of Kilo."))
+				.toBeVisible();
+
+			await screen.getByTestId("kilo-auth-gate-sign-in-button").click();
+			await vi.waitFor(() => expect(host.signOuts).toHaveLength(1));
+			expect(host.signIns).toHaveLength(0);
+		});
+
+		it("gates the page with Retry sign out when signOutError is set while still signed in", async () => {
+			const { baseElement, host } = await renderPage({
+				identity: { ...SIGNED_IN, signOutError: "Sign-out didn’t finish; retry" },
+			});
+			const screen = page.elementLocator(baseElement);
+
+			await expect.element(screen.getByTestId("kilo-auth-gate-signin")).toBeVisible();
+			await expect.element(screen.getByTestId("environments-page")).not.toBeInTheDocument();
+			await expect
+				.element(screen.getByTestId("kilo-auth-gate-sign-in-button"))
+				.toHaveTextContent("Retry sign out");
+
+			await screen.getByTestId("kilo-auth-gate-sign-in-button").click();
+			await vi.waitFor(() => expect(host.signOuts).toHaveLength(1));
+			expect(host.settingsOpened).toEqual(["kilo.shell/account"]);
 		});
 	});
 

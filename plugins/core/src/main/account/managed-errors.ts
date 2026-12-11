@@ -1,28 +1,31 @@
 import { z } from "zod";
 
 /**
- * Typed failures the managed (UTS) account wire can report. The legacy CLI has
- * none of these envelopes, so every path here stays dormant for it.
+ * Typed failures the CLI's managed (UTS) account wire reports.
  */
 
 /** The failure reasons the CLI's managed account wire can name. */
 export const ManagedAccountFailure = z.enum([
-	"already_signed_in",
 	"account_busy",
+	"account_mismatch",
+	"already_signed_in",
 	"cancelled",
 	"denied",
 	"expired",
 	"inactive",
 	"invalid_request",
-	"revocation_pending",
-	"store_unavailable",
-	"unavailable",
-	"sign_in_progress",
 	"not_available_in_this_mode",
 	"rate_limited",
+	"reconnect_required",
+	"revocation_pending",
+	"sign_in_in_progress",
+	"store_inconsistent",
+	"store_prerequisite_absent",
+	"store_unavailable",
+	"unavailable",
 ]);
 
-/** The narrow managed status the CLI reports on auth-status; unknown shapes are not trusted. */
+/** The managed account status the CLI reports on auth-status. */
 export const ManagedAccountState = z.discriminatedUnion("state", [
 	z.object({ state: z.literal("pending") }),
 	z.object({ state: z.literal("signed_out") }),
@@ -34,6 +37,14 @@ export const ManagedAccountState = z.discriminatedUnion("state", [
 	}),
 ]);
 export type ManagedAccountStatus = z.output<typeof ManagedAccountState>;
+
+/** The account a managed attempt attached, or asks the person to confirm first. */
+export const ManagedReconnectProjection = z.object({
+	displayName: z.string(),
+	account: z.object({ email: z.string(), name: z.string().nullable().optional() }),
+	confirmationRequired: z.boolean(),
+});
+export type ManagedReconnectProjection = z.output<typeof ManagedReconnectProjection>;
 
 /** The CLI's own bound for a rate-limit interval. */
 export const MAX_RETRY_AFTER_SECONDS = 600;
@@ -61,6 +72,46 @@ export class ManagedRateLimited extends Error {
 	}
 }
 
+/** A managed sign-in is already running here or in another host. */
+export class ManagedSignInInProgress extends Error {
+	constructor() {
+		super("A Kilo sign-in is already in progress.");
+		this.name = "ManagedSignInInProgress";
+	}
+}
+
+/** An existing pre-UTS Kilo sign-in must go through the managed reconnect. */
+export class ManagedReconnectRequired extends Error {
+	constructor() {
+		super("Reconnect the existing Kilo sign-in first.");
+		this.name = "ManagedReconnectRequired";
+	}
+}
+
+/** The managed callback completed for a different account than the trusted prior one. */
+export class ManagedAccountMismatch extends Error {
+	constructor() {
+		super("That is a different Kilo account. This device stays disconnected.");
+		this.name = "ManagedAccountMismatch";
+	}
+}
+
+/** The managed attempt is no longer available to complete. */
+export class ManagedAttemptEnded extends Error {
+	constructor(readonly reason: "expired" | "cancelled" | "invalid_request" | "denied") {
+		super(
+			reason === "expired"
+				? "This sign-in attempt expired."
+				: reason === "cancelled"
+					? "This sign-in attempt was cancelled."
+					: reason === "denied"
+						? "Kilo browser sign-in was denied."
+						: "This sign-in attempt is no longer available.",
+		);
+		this.name = "ManagedAttemptEnded";
+	}
+}
+
 /** The managed sign-out failed; the account keeps whatever state the CLI reports. */
 export class ManagedSignOutFailed extends Error {
 	readonly reason: string;
@@ -69,5 +120,16 @@ export class ManagedSignOutFailed extends Error {
 		super("Sign-out did not finish.");
 		this.name = "ManagedSignOutFailed";
 		this.reason = reason;
+	}
+}
+
+/** The CLI started a managed attempt but returned an unusable verification URL. */
+export class ManagedInvalidAuthorizeResponse extends Error {
+	readonly attemptID: string;
+
+	constructor(attemptID: string) {
+		super("The Kilo CLI did not start a managed sign-in.");
+		this.name = "ManagedInvalidAuthorizeResponse";
+		this.attemptID = attemptID;
 	}
 }

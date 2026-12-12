@@ -104,7 +104,8 @@ export class EnvironmentsPage {
 	private readonly environmentDetailEmpty = () =>
 		this.environmentDetail().getByTestId("environments-conda-detail-empty");
 	private readonly environmentDetailAddPackage = () =>
-		this.environmentDetail().getByTestId("environments-conda-detail-add-pkg");
+		// The Settings modal portals the page header's actions out of the detail subtree.
+		getLocatorByTestId("settings-section-actions").getByTestId("environments-conda-detail-add-pkg");
 	private readonly addPackageDialog = () => getLocatorByTestId("environments-conda-add-pkg-dialog");
 	private readonly addPackageSearch = () => getLocatorByTestId("environments-conda-add-pkg-search");
 	private readonly addPackageChannelsButton = () =>

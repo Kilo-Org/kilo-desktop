@@ -73,6 +73,7 @@ import type {
 	ComposerActionStateProps,
 	ComposerActionTrigger,
 } from "../../contracts";
+import { useShellCopyText } from "../thread/use-shell-copy-text";
 import { KILO_PROVIDER_ID, TINKER_PROVIDER_ID } from "./provider-ids";
 import { isChatOnlyModel, useChatModelSelection } from "./ChatModelSelectionContext";
 import {
@@ -1842,6 +1843,7 @@ const EnkryptRiskIndicator: FC<{ value: number }> = ({ value }) => {
 
 const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 	const os = useDomainObject(KernelOs);
+	const copyText = useShellCopyText();
 	const [open, setOpen] = useState(false);
 	const [copied, setCopied] = useState(false);
 	const triggerRef = useRef<HTMLButtonElement>(null);
@@ -1891,16 +1893,22 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 			: undefined,
 	].filter((fact): fact is { label: string; value: string } => fact !== undefined);
 	const seenLabels = new Set(baseFacts.map((fact) => fact.label.toLowerCase()));
-	const facts = [
-		...baseFacts,
-		...(model.facts ?? []).filter((fact) => !seenLabels.has(fact.label.toLowerCase())),
-	];
+	const extraFacts: Array<{ label: string; value: string }> = [];
+	for (const fact of model.facts ?? []) {
+		const key = fact.label.toLowerCase();
+		if (seenLabels.has(key)) continue;
+		seenLabels.add(key);
+		extraFacts.push(fact);
+	}
+	const facts = [...baseFacts, ...extraFacts];
+	const popoverDescription =
+		details?.description ??
+		(model.description && model.description !== model.providerName ? model.description : undefined);
 	const showCopyId = model.providerID !== KILO_PROVIDER_ID && Boolean(model.modelID);
 	const idToCopy = showCopyId ? copyableModelId(model) : "";
 	const handleCopyId = () => {
 		if (!idToCopy) return;
-		void navigator.clipboard
-			?.writeText(idToCopy)
+		void copyText(idToCopy)
 			.then(() => setCopied(true))
 			.catch(() => undefined);
 	};
@@ -1932,6 +1940,8 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 				collisionAvoidance={MODEL_SELECTOR_COLLISION_AVOIDANCE}
 				className="max-h-[calc(100dvh-2rem)] w-80 gap-3.5 overflow-y-auto p-3"
 				data-qa-id={`kilo-model-info-popover-${model.id}`}
+				onClick={(event: MouseEvent<HTMLDivElement>) => event.stopPropagation()}
+				onPointerDown={(event: PointerEvent<HTMLDivElement>) => event.stopPropagation()}
 			>
 				<PopoverHeader className="gap-2">
 					<div className="flex items-center gap-2">
@@ -1949,9 +1959,11 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 						</span>
 						<PopoverTitle className="min-w-0 truncate text-sm">{model.name}</PopoverTitle>
 					</div>
-					<PopoverDescription className="text-xs leading-normal">
-						{details?.description ?? model.description ?? "Model details are unavailable."}
-					</PopoverDescription>
+					{popoverDescription || model.providerID === KILO_PROVIDER_ID ? (
+						<PopoverDescription className="text-xs leading-normal">
+							{popoverDescription ?? "Model details are unavailable."}
+						</PopoverDescription>
+					) : null}
 				</PopoverHeader>
 
 				{primaryMetric ? (
@@ -1976,9 +1988,11 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 				{facts.length > 0 ? (
 					<dl className="grid grid-cols-2 gap-x-5 gap-y-3">
 						{facts.map((fact) => (
-							<div key={fact.label} className="flex min-w-0 flex-col gap-0.5">
+							<div key={fact.label.toLowerCase()} className="flex min-w-0 flex-col gap-0.5">
 								<dt className="text-muted-foreground text-2xs">{fact.label}</dt>
-								<dd className="text-xs font-medium tabular-nums">{fact.value}</dd>
+								<dd className="text-xs font-medium [overflow-wrap:anywhere] break-words tabular-nums">
+									{fact.value}
+								</dd>
 							</div>
 						))}
 					</dl>
@@ -2013,6 +2027,9 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 								</>
 							)}
 						</Button>
+						<span className="sr-only" aria-live="polite">
+							{copied ? "Copied model ID" : ""}
+						</span>
 					</div>
 				) : null}
 

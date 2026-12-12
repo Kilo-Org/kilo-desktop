@@ -169,19 +169,38 @@ function parseModelKey(key: string | undefined): ModelRef | undefined {
 }
 
 const MAX_MODEL_FACTS = 12;
+const MAX_FACT_LABEL_LEN = 32;
+const MAX_FACT_VALUE_LEN = 64;
+
+function truncateFactText(raw: string, maxLen: number): string {
+	const cleaned = raw.trim();
+	return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 1)}…` : cleaned;
+}
 
 function parseFacts(raw: unknown): ModelFact[] | undefined {
 	if (!Array.isArray(raw)) return undefined;
 	const facts: ModelFact[] = [];
+	const seen = new Set<string>();
 	for (const entry of raw) {
 		if (facts.length >= MAX_MODEL_FACTS) break;
 		if (!isRecord(entry)) continue;
-		const label = typeof entry.label === "string" ? entry.label.trim() : "";
-		const value = typeof entry.value === "string" ? entry.value.trim() : "";
+		const label =
+			typeof entry.label === "string" ? truncateFactText(entry.label, MAX_FACT_LABEL_LEN) : "";
+		const value =
+			typeof entry.value === "string" ? truncateFactText(entry.value, MAX_FACT_VALUE_LEN) : "";
 		if (!label || !value) continue;
+		const key = label.toLowerCase();
+		if (seen.has(key)) continue;
+		seen.add(key);
 		facts.push({ label, value });
 	}
 	return facts.length > 0 ? facts : undefined;
+}
+
+function optionalText(value: unknown): string | undefined {
+	if (typeof value !== "string") return undefined;
+	const trimmed = value.trim();
+	return trimmed.length > 0 ? trimmed : undefined;
 }
 
 function modelInfo(
@@ -198,8 +217,8 @@ function modelInfo(
 			: undefined;
 	const inputPricePerMillion = nonNegative(model.cost?.input);
 	const outputPricePerMillion = nonNegative(model.cost?.output);
-	const description = model.options?.description?.trim();
-	const subtitle = model.options?.subtitle?.trim();
+	const description = optionalText(model.options?.description);
+	const subtitle = optionalText(model.options?.subtitle);
 	const facts = parseFacts(model.options?.facts);
 	return {
 		aiProviderId,

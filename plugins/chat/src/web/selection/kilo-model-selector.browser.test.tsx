@@ -51,11 +51,13 @@ async function renderSelector({
 	auth = signedInAuth,
 	login,
 	navigate = () => undefined,
+	onCopy,
 	selection,
 }: {
 	auth?: AccountState;
 	login?: () => void;
 	navigate?: (path: string, options?: { search?: Record<string, unknown> }) => void;
+	onCopy?: (copied: readonly string[]) => void;
 	selection: {
 		model: { providerID: string; modelID: string } | undefined;
 		setModel?: () => void;
@@ -118,6 +120,7 @@ async function renderSelector({
 	host.shell.calls.openSettings.mockImplementation((section) =>
 		navigate(`/settings/${section ?? ""}`, undefined),
 	);
+	onCopy?.(host.copied);
 	return host.screen;
 }
 
@@ -610,7 +613,11 @@ describe("KiloModelSelector", () => {
 			"thinkingmachines/Inkling-2-Mini:peft:262144:serving;tinker://run-3:train:0/sampler_weights/shared-checkpoint-sampler";
 		const baseId = "thinkingmachines/Inkling-2-Small:peft:262144:serving";
 
+		let copiedRef: readonly string[] = [];
 		const screen = await renderSelector({
+			onCopy: (copied) => {
+				copiedRef = copied;
+			},
 			selection: {
 				model: { providerID: "tinker", modelID: pagelingId },
 				catalog: {
@@ -714,6 +721,49 @@ describe("KiloModelSelector", () => {
 					.getByText("tinker://run-1:train:0/sampler_weights/pageling-1.3-small-sampler"),
 			)
 			.toBeVisible();
+
+		await screen.getByTestId(`kilo-model-info-copy-tinker/${pagelingId}`).click();
+		await expect
+			.element(screen.getByTestId(`kilo-model-info-copy-tinker/${pagelingId}`))
+			.toHaveTextContent("Copied");
+		expect(copiedRef).toEqual([
+			"tinker://run-1:train:0/sampler_weights/pageling-1.3-small-sampler",
+		]);
+	});
+
+	it("renders a clean info popover for non-Kilo BYOK providers without repeating the provider name as description", async () => {
+		const screen = await renderSelector({
+			selection: {
+				model: { providerID: "anthropic", modelID: "claude-sonnet-4" },
+				catalog: {
+					providers: [{ id: "anthropic", name: "Anthropic", connected: true }],
+					models: [
+						{
+							id: "anthropic/claude-sonnet-4",
+							name: "Claude Sonnet 4",
+							providerID: "anthropic",
+							providerName: "Anthropic",
+							modelID: "claude-sonnet-4",
+							description: "Anthropic",
+							inputPricePerMillion: 3,
+							outputPricePerMillion: 15,
+							contextWindow: 200_000,
+						},
+					],
+					defaults: { anthropic: "claude-sonnet-4" },
+				},
+				isCatalogPending: false,
+			},
+		});
+
+		await screen.getByTestId("kilo-model-selector-trigger").click();
+		await screen.getByTestId("kilo-model-info-anthropic/claude-sonnet-4").click();
+		const popover = screen.getByTestId("kilo-model-info-popover-anthropic/claude-sonnet-4");
+		await expect.element(popover).toBeVisible();
+		await expect.element(popover.getByText("$3.00/1M")).toBeVisible();
+		await expect.element(popover.getByText("$15.00/1M")).toBeVisible();
+		await expect.element(popover.getByText("200K tokens")).toBeVisible();
+		expect(popover.element().querySelector('[data-slot="popover-description"]')).toBeNull();
 	});
 
 	it("uses a neutral Your checkpoints section when Tinker checkpoints have only one retention kind", async () => {

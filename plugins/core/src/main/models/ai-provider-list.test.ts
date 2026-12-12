@@ -95,14 +95,22 @@ describe("mapAiProviderList", () => {
 								cost: { input: 0.3, output: 1.0 },
 								limit: { context: 262_144, output: 65_536 },
 								options: {
-									description: "Inkling 2 Small · Permanent · 2026-12-12",
+									description: "Inkling 2 Small · Expires: Never · 2026-12-12",
 									subtitle: "Inkling 2 Small · Dec 12",
 									facts: [
 										{ label: "Base model", value: "Inkling 2 Small" },
 										{ label: "Adapter", value: "LoRA r=32" },
+										{ label: "base model", value: "duplicate-ignored" },
 										{ label: "   ", value: "ignored" },
 										"not-an-object",
 									],
+								},
+							}),
+							malformed: model("malformed", {
+								name: "Malformed options",
+								options: {
+									description: 42 as unknown as string,
+									subtitle: { bad: true } as unknown as string,
 								},
 							}),
 						},
@@ -123,6 +131,8 @@ describe("mapAiProviderList", () => {
 				{ label: "Adapter", value: "LoRA r=32" },
 			],
 		});
+		expect(models["tinker/malformed"]?.description).toBeUndefined();
+		expect(models["tinker/malformed"]?.subtitle).toBeUndefined();
 		expect(modelsSchema.safeParse(models).success).toBe(true);
 	});
 

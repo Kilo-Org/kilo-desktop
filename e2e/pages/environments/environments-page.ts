@@ -113,8 +113,8 @@ export class EnvironmentsPage {
 	private readonly channelChooser = () => getLocatorByTestId("environments-channel-chooser");
 	private readonly channelOption = (channel: string) =>
 		getLocatorByTestId(`environments-channel-option-${channel}`);
-	private readonly localNoarchChannel = () =>
-		this.channelOption(`${this.sandbox.channelUrl}/noarch`);
+	// conda reports the configured channel verbatim (no platform subdir) in the chooser.
+	private readonly localChannel = () => this.channelOption(this.sandbox.channelUrl);
 	private readonly addPackageRow = (name: string) =>
 		getLocatorByTestId("environments-conda-add-pkg-row").filter({ hasText: name });
 	private readonly addPackageRowName = (name: string) =>
@@ -257,29 +257,29 @@ export class EnvironmentsPage {
 		await expectElementToBeVisible(this.channelChooser(), "The channel chooser should open");
 		// Wait for the configured channel before toggling: a late channel list
 		// re-seeds every channel when the selection has been emptied.
-		const localNoarch = this.localNoarchChannel();
+		const localChannel = this.localChannel();
 		await expectElementToBeVisible(
-			localNoarch,
+			localChannel,
 			"The configured vendored channel should be offered",
 		);
-		const defaults = this.channelOption(environmentsData.packageActions.defaultsChannel);
-		const condaForge = this.channelOption(environmentsData.packageActions.condaForgeChannel);
-		await expectElementToBeVisible(defaults, "The defaults channel should be offered");
-		await expectElementToBeVisible(condaForge, "The conda-forge channel should be offered");
-		await this.deselectChannel(environmentsData.packageActions.defaultsChannel);
-		await this.deselectChannel(environmentsData.packageActions.condaForgeChannel);
-		await expectElementToHaveAttribute(localNoarch, "aria-checked", "true", {
+		// conda's reported channels decide what the chooser offers: it may list the
+		// product channels (`defaults`, `conda-forge`) too, so only deselect those
+		// that are present, then keep the vendored channel as the sole selection.
+		await this.deselectChannelIfOffered(environmentsData.packageActions.defaultsChannel);
+		await this.deselectChannelIfOffered(environmentsData.packageActions.condaForgeChannel);
+		await expectElementToHaveAttribute(localChannel, "aria-checked", "true", {
 			message: "The vendored package channel should stay selected",
 		});
 		await pressPageKeyboard("Escape");
 		await expectElementToBeHidden(this.channelChooser(), "The channel chooser should close");
 	}
 
-	private async deselectChannel(channel: string): Promise<void> {
+	private async deselectChannelIfOffered(channel: string): Promise<void> {
 		const option = this.channelOption(channel);
-		await expectElementToBeVisible(option, `The ${channel} channel should be offered`);
+		// Probe only: the chooser offers product channels only when conda reports them.
+		if (!(await isElementVisible(option, { timeout: 0 }))) return;
 		await expectElementToHaveAttribute(option, "aria-checked", "true", {
-			message: `The ${channel} channel should start selected`,
+			message: `The ${channel} channel should start selected when offered`,
 		});
 		await click(option);
 		await expectElementToHaveAttribute(option, "aria-checked", "false", {

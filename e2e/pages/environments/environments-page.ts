@@ -7,6 +7,7 @@ import {
 	expectElementToBeHidden,
 	expectElementToBeVisible,
 	expectElementToContainText,
+	expectElementToHaveAttribute,
 	expectElementToHaveText,
 	expectElementToHaveValue,
 	expectElementValueToBeEmpty,
@@ -60,6 +61,12 @@ export class EnvironmentsPage {
 				getLocatorByText(name, { exact: true }),
 			),
 		});
+	private readonly rowActions = (prefix: string) =>
+		this.rowAt(prefix).getByTestId("environments-row-actions");
+	private readonly rowOpen = (prefix: string) =>
+		this.rowAt(prefix).getByTestId("environments-conda-row-open");
+	private readonly rowDeleteMenuItem = () => getLocatorByTestId("environments-row-delete");
+	private readonly deleteConfirmButton = () => getLocatorByTestId("environments-delete-submit");
 	private readonly controls = () => getLocatorByTestId("environments-controls");
 	private readonly newEnvironmentMenu = () => getLocatorByTestId("environments-new-menu");
 	private readonly createMenuItem = () => getLocatorByTestId("environments-create-item");
@@ -90,6 +97,39 @@ export class EnvironmentsPage {
 		this.rows().filter({ hasNotText: new RegExp(fragment, "i") });
 	private readonly matchingEnvironmentNames = (pattern: RegExp) =>
 		this.environmentNames().filter({ hasText: pattern });
+	private readonly environmentDetail = () => getLocatorByTestId("environments-conda-detail");
+	private readonly environmentDetailPackages = () =>
+		this.environmentDetail().getByTestId("environments-conda-detail-table");
+	private readonly environmentDetailEmpty = () =>
+		this.environmentDetail().getByTestId("environments-conda-detail-empty");
+	private readonly environmentDetailAddPackage = () =>
+		// The Settings modal portals the page header's actions out of the detail subtree.
+		getLocatorByTestId("settings-section-actions").getByTestId("environments-conda-detail-add-pkg");
+	private readonly addPackageDialog = () => getLocatorByTestId("environments-conda-add-pkg-dialog");
+	private readonly addPackageSearch = () => getLocatorByTestId("environments-conda-add-pkg-search");
+	private readonly addPackageChannelsButton = () =>
+		getLocatorByTestId("environments-conda-add-pkg-channels-btn");
+	private readonly channelChooser = () => getLocatorByTestId("environments-channel-chooser");
+	private readonly channelOption = (channel: string) =>
+		getLocatorByTestId(`environments-channel-option-${channel}`);
+	// conda reports the configured channel verbatim (no platform subdir) in the chooser.
+	private readonly localChannel = () => this.channelOption(this.sandbox.channelUrl);
+	private readonly addPackageRow = (name: string) =>
+		getLocatorByTestId("environments-conda-add-pkg-row").filter({ hasText: name });
+	private readonly addPackageRowName = (name: string) =>
+		this.addPackageRow(name).getByText(name, { exact: true });
+	private readonly addPackageInstall = () =>
+		getLocatorByTestId("environments-conda-add-pkg-install-btn");
+	private readonly detailPackageRow = (name: string) =>
+		this.environmentDetail().getByTestId("environments-conda-detail-row").filter({ hasText: name });
+	private readonly detailPackageActions = (name: string) =>
+		this.detailPackageRow(name).getByTestId("environments-conda-detail-row-actions");
+	private readonly removePackageMenuItem = () =>
+		getLocatorByRole("menuitem", {
+			name: new RegExp(`^${environmentsData.packageActions.removeLabel}`),
+		});
+	private readonly removePackageConfirm = () =>
+		getLocatorByTestId("environments-conda-remove-pkg-confirm-btn");
 
 	constructor(private readonly sandbox: CondaSandbox) {}
 
@@ -103,11 +143,13 @@ export class EnvironmentsPage {
 		await expectElementToBeVisible(this.provider().or(this.unavailableMessage()), {
 			message:
 				"Conda Environments should open once Kilo sign-in and the conda bridge status resolve",
+			// Shares the settled budget: sign-in and the bridge status may both be pending.
 			timeout: remaining(),
 		});
 		await this.throwIfShown(this.unavailableMessage(), "Conda Environments is unavailable");
 		await expectElementToBeVisible(this.list().or(this.emptyList()).or(this.loadError()), {
 			message: "The environment list should finish loading once the conda bridge is ready",
+			// Same shared budget: the list can load only after the bridge is ready.
 			timeout: remaining(),
 		});
 		await this.throwIfShown(this.loadError(), "Conda Environments failed to load");
@@ -117,6 +159,7 @@ export class EnvironmentsPage {
 	async verifyUnavailable(): Promise<void> {
 		await expectElementToBeVisible(this.pageRoot(), {
 			message: "The Conda Environments page should render",
+			// Settings can render before the plugin's unavailable status arrives.
 			timeout: environmentsData.settledTimeoutMs,
 		});
 		await expectElementToContainText(
@@ -124,6 +167,7 @@ export class EnvironmentsPage {
 			"Conda Environments is unavailable. The conda bridge payload was not found. Check the application logs for details.",
 			{
 				message: "The page should state why Conda Environments is unavailable",
+				// Same budget: the message appears with the unavailable status.
 				timeout: environmentsData.settledTimeoutMs,
 			},
 		);
@@ -162,6 +206,130 @@ export class EnvironmentsPage {
 			this.rowsWithout(fragment),
 			`Every listed environment should contain "${fragment}" in its name or prefix`,
 		);
+	}
+
+	/** Deletes an environment through its row menu and confirmation dialog. */
+	async deleteEnvironment(name: string): Promise<void> {
+		const prefix = path.join(this.sandbox.envsDir, name);
+		await click(this.rowActions(prefix));
+		await click(this.rowDeleteMenuItem());
+		await click(this.deleteConfirmButton());
+	}
+
+	/** The deleted environment is gone from the list. */
+	async verifyEnvironmentDeleted(name: string): Promise<void> {
+		const prefix = path.join(this.sandbox.envsDir, name);
+		await expectElementToBeHidden(this.rowAt(prefix), {
+			message: `Deleting "${name}" should remove its row`,
+			// The list invalidates only after the bridge's delete transaction finishes.
+			timeout: environmentsData.deleteTimeoutMs,
+		});
+	}
+
+	/** Opens an environment and waits for its package list to settle. */
+	async openEnvironment(name: string): Promise<void> {
+		const prefix = path.join(this.sandbox.envsDir, name);
+		await click(this.rowOpen(prefix));
+		await expectElementToBeVisible(
+			this.environmentDetail(),
+			`Opening "${name}" should show its environment detail`,
+		);
+		await expectElementToBeVisible(
+			this.environmentDetailPackages().or(this.environmentDetailEmpty()),
+			{
+				message: `The package list for "${name}" should finish loading`,
+				// The package list is fetched through the bridge after the detail opens.
+				timeout: environmentsData.packageTimeoutMs,
+			},
+		);
+	}
+
+	/** Opens the channel chooser and leaves only the vendored channel selected. */
+	async selectLocalPackageChannel(): Promise<void> {
+		await click(this.addPackageChannelsButton());
+		await expectElementToBeVisible(this.channelChooser(), "The channel chooser should open");
+		// Wait for the configured channel before toggling: a late channel list
+		// re-seeds every channel when the selection has been emptied.
+		const localChannel = this.localChannel();
+		await expectElementToBeVisible(
+			localChannel,
+			"The configured vendored channel should be offered",
+		);
+		// conda's reported channels decide what the chooser offers: it may list the
+		// product channels (`defaults`, `conda-forge`) too, so only deselect those
+		// that are present, then keep the vendored channel as the sole selection.
+		await this.deselectChannelIfOffered(environmentsData.packageActions.defaultsChannel);
+		await this.deselectChannelIfOffered(environmentsData.packageActions.condaForgeChannel);
+		await expectElementToHaveAttribute(localChannel, "aria-checked", "true", {
+			message: "The vendored package channel should stay selected",
+		});
+		await pressPageKeyboard("Escape");
+		await expectElementToBeHidden(this.channelChooser(), "The channel chooser should close");
+	}
+
+	private async deselectChannelIfOffered(channel: string): Promise<void> {
+		const option = this.channelOption(channel);
+		// Probe only: the chooser offers product channels only when conda reports them.
+		if (!(await isElementVisible(option, { timeout: 0 }))) return;
+		await expectElementToHaveAttribute(option, "aria-checked", "true", {
+			message: `The ${channel} channel should start selected when offered`,
+		});
+		await click(option);
+		await expectElementToHaveAttribute(option, "aria-checked", "false", {
+			message: `The ${channel} channel should be deselected`,
+		});
+	}
+
+	/** Installs the local channel's package through the Add Package dialog. */
+	async addPackage(environmentName: string, packageName: string): Promise<void> {
+		await this.openEnvironment(environmentName);
+		await click(this.environmentDetailAddPackage());
+		await expectElementToBeVisible(this.addPackageDialog(), "The Add Package dialog should open");
+		await this.selectLocalPackageChannel();
+		await fill(this.addPackageSearch(), packageName);
+		const row = this.addPackageRow(packageName);
+		await expectElementToBeVisible(row, {
+			message: `Search should find "${packageName}" in the local channel`,
+			// The bridge's repodata search runs before the row can render.
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await click(this.addPackageRowName(packageName));
+		await expectElementToBeEnabled(this.addPackageInstall(), {
+			message: "Install should enable once the solver preview finishes",
+			// Install enables only after the solver preview job returns.
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await click(this.addPackageInstall());
+	}
+
+	/** The install finished and the package is listed in the environment. */
+	async verifyPackageInstalled(packageName: string): Promise<void> {
+		await expectElementToBeHidden(this.addPackageDialog(), {
+			message: "The Add Package dialog should close after a successful install",
+			// The dialog closes after the install job's transaction completes.
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await expectElementToBeVisible(this.detailPackageRow(packageName), {
+			message: `The installed package "${packageName}" should appear in the environment`,
+			// The detail refetches its package list after the install.
+			timeout: environmentsData.packageTimeoutMs,
+		});
+	}
+
+	/** Removes an installed package through its row's Remove action. */
+	async removePackage(packageName: string): Promise<void> {
+		await click(this.detailPackageActions(packageName));
+		await click(this.removePackageMenuItem());
+		await click(this.removePackageConfirm());
+	}
+
+	/** The removed package is gone from the environment's package list. */
+	async verifyPackageRemoved(packageName: string): Promise<void> {
+		await expectElementToBeHidden(this.detailPackageRow(packageName), {
+			message: `Removing "${packageName}" should remove its row`,
+			// The detail refetches its package list after the removal.
+			timeout: environmentsData.packageTimeoutMs,
+		});
 	}
 
 	/** Filters the list by environment name or prefix. */
@@ -240,6 +408,7 @@ export class EnvironmentsPage {
 
 	/** Closes the toolbar menu if a test left it open, so Settings can be dismissed. */
 	async dismissSortMenuIfOpen(): Promise<void> {
+		// Probe only: no sort menu is open.
 		if (!(await isElementVisible(this.sortByMenuItem(), { timeout: 0 }))) return;
 		await this.closeSortMenu();
 	}
@@ -338,8 +507,16 @@ export class EnvironmentsPage {
 		await click(this.createSubmit());
 		await expectElementToContainText(this.createSuccess(), `${name} was created.`, {
 			message: `Creating "${name}" should finish successfully`,
+			// The real bridge solves and applies the create before the success text renders.
 			timeout: environmentsData.createTimeoutMs,
 		});
+	}
+
+	/** Creates an empty environment through the popup and closes it. */
+	async createEmptyEnvironment(name: string): Promise<void> {
+		await this.openCreateDialog();
+		await this.createEnvironment(name);
+		await this.cancelCreateDialog();
 	}
 
 	async cancelCreateDialog(): Promise<void> {
@@ -353,9 +530,11 @@ export class EnvironmentsPage {
 
 	/** Closes the popup when a test leaves it open, so the next test starts at the panel. */
 	async dismissCreateDialogIfOpen(): Promise<void> {
+		// Probe only: skip cleanup when no popup is open.
 		if (!(await isElementVisible(this.createDialog(), { timeout: 0 }))) return;
 		// The first Escape closes an open location list; a second closes the dialog if it remains.
 		await pressPageKeyboard("Escape");
+		// Probe only: Escape may already have closed the popup.
 		if (await isElementVisible(this.createDialog(), { timeout: 0 })) {
 			await pressPageKeyboard("Escape");
 		}
@@ -363,6 +542,7 @@ export class EnvironmentsPage {
 	}
 
 	private async throwIfShown(failure: Locator, reason: string): Promise<void> {
+		// Probe only: raise only when the failure state rendered.
 		if (await isElementVisible(failure, { timeout: 0 })) {
 			throw new Error(`${reason}: ${await getText(failure)}`);
 		}

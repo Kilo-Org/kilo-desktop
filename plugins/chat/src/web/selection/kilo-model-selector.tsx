@@ -246,10 +246,16 @@ function isTinkerCheckpoint(model: KiloCatalogModel): boolean {
 	return model.modelID.includes(";tinker://");
 }
 
+function tinkerCheckpointRetention(model: KiloCatalogModel): "saved" | "expiring" | "unknown" {
+	const expires = model.facts?.find((fact) => fact.label.toLowerCase() === "expires")?.value;
+	if (!expires) return "unknown";
+	return expires.trim().toLowerCase() === "never" ? "saved" : "expiring";
+}
+
 function tinkerModelSections(
 	models: readonly KiloCatalogModel[],
 ): CatalogModelSection[] | undefined {
-	const permanent: KiloCatalogModel[] = [];
+	const saved: KiloCatalogModel[] = [];
 	const expiring: KiloCatalogModel[] = [];
 	const otherCheckpoints: KiloCatalogModel[] = [];
 	const base: KiloCatalogModel[] = [];
@@ -259,26 +265,26 @@ function tinkerModelSections(
 			base.push(model);
 			continue;
 		}
-		if (model.description?.includes("Permanent")) {
-			permanent.push(model);
-		} else if (model.description?.includes("Expiring")) {
+		const retention = tinkerCheckpointRetention(model);
+		if (retention === "saved") {
+			saved.push(model);
+		} else if (retention === "expiring") {
 			expiring.push(model);
 		} else {
 			otherCheckpoints.push(model);
 		}
 	}
 
-	const checkpoints = [...permanent, ...expiring, ...otherCheckpoints];
+	const checkpoints = [...saved, ...otherCheckpoints, ...expiring];
 	if (checkpoints.length === 0) return undefined;
 
-	if (permanent.length > 0 && expiring.length > 0) {
+	if (saved.length > 0 && expiring.length > 0) {
 		return [
-			{
-				id: "tinker-permanent",
-				label: "Permanent checkpoints",
-				models: [...permanent, ...otherCheckpoints],
-			},
-			{ id: "tinker-expiring", label: "Recent experiments", models: expiring },
+			{ id: "tinker-saved", label: "Saved checkpoints", models: saved },
+			{ id: "tinker-expiring", label: "Expiring checkpoints", models: expiring },
+			...(otherCheckpoints.length > 0
+				? [{ id: "tinker-other", label: "Other checkpoints", models: otherCheckpoints }]
+				: []),
 			...(base.length > 0
 				? [{ id: "tinker-base", label: "Base serving models", models: base }]
 				: []),

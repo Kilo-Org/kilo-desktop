@@ -601,11 +601,13 @@ describe("KiloModelSelector", () => {
 			.toBeVisible();
 	});
 
-	it("groups Tinker Serving models into checkpoint and base serving sections", async () => {
+	it("groups Tinker Serving models by retention without mislabeling unknown checkpoints", async () => {
 		const pagelingId =
 			"thinkingmachines/Inkling-2-Small:peft:262144:serving;tinker://run-1:train:0/sampler_weights/pageling-1.3-small-sampler";
 		const pinklingId =
 			"thinkingmachines/Inkling-2-Mini:peft:262144:serving;tinker://run-2:train:0/sampler_weights/pinkling-v10-sampler";
+		const unknownId =
+			"thinkingmachines/Inkling-2-Mini:peft:262144:serving;tinker://run-3:train:0/sampler_weights/shared-checkpoint-sampler";
 		const baseId = "thinkingmachines/Inkling-2-Small:peft:262144:serving";
 
 		const screen = await renderSelector({
@@ -619,7 +621,7 @@ describe("KiloModelSelector", () => {
 							name: "pageling-1.3-small",
 							providerID: "tinker",
 							modelID: pagelingId,
-							description: "Inkling 2 Small · Permanent · 2026-12-12",
+							description: "Inkling 2 Small · Expires: Never · 2026-12-12",
 							subtitle: "Inkling 2 Small · Dec 12",
 							costTier: "low",
 							inputPricePerMillion: 0.3,
@@ -630,14 +632,23 @@ describe("KiloModelSelector", () => {
 								{ label: "Base model", value: "Inkling 2 Small" },
 								{ label: "Adapter", value: "LoRA r=32" },
 								{ label: "Size", value: "312 MB" },
+								{ label: "Expires", value: "Never" },
 							],
+						},
+						{
+							id: `tinker/${unknownId}`,
+							name: "shared-checkpoint",
+							providerID: "tinker",
+							modelID: unknownId,
+							description: "Tinker",
 						},
 						{
 							id: `tinker/${pinklingId}`,
 							name: "pinkling-v10",
 							providerID: "tinker",
 							modelID: pinklingId,
-							description: "Inkling 2 Mini · Expiring · 2026-12-09",
+							description: "Inkling 2 Mini · Expires Dec 20 · 2026-12-09",
+							facts: [{ label: "Expires", value: "Dec 20" }],
 						},
 						{
 							id: `tinker/${baseId}`,
@@ -654,12 +665,33 @@ describe("KiloModelSelector", () => {
 		});
 
 		await screen.getByTestId("kilo-model-selector-trigger").click();
+
+		const list = screen.getByTestId("kilo-model-selector-list").element();
+		const orderedQaIds = Array.from(
+			list.querySelectorAll(
+				'[data-qa-id^="kilo-model-section-"], [data-qa-id^="kilo-model-option-"]',
+			),
+		).map((el) => el.getAttribute("data-qa-id"));
+		expect(orderedQaIds).toEqual([
+			"kilo-model-section-tinker-saved",
+			`kilo-model-option-tinker/${pagelingId}`,
+			"kilo-model-section-tinker-expiring",
+			`kilo-model-option-tinker/${pinklingId}`,
+			"kilo-model-section-tinker-other",
+			`kilo-model-option-tinker/${unknownId}`,
+			"kilo-model-section-tinker-base",
+			`kilo-model-option-tinker/${baseId}`,
+		]);
+
 		await expect
-			.element(screen.getByTestId("kilo-model-section-tinker-permanent"))
-			.toHaveTextContent("Permanent checkpoints");
+			.element(screen.getByTestId("kilo-model-section-tinker-saved"))
+			.toHaveTextContent("Saved checkpoints");
 		await expect
 			.element(screen.getByTestId("kilo-model-section-tinker-expiring"))
-			.toHaveTextContent("Recent experiments");
+			.toHaveTextContent("Expiring checkpoints");
+		await expect
+			.element(screen.getByTestId("kilo-model-section-tinker-other"))
+			.toHaveTextContent("Other checkpoints");
 		await expect
 			.element(screen.getByTestId("kilo-model-section-tinker-base"))
 			.toHaveTextContent("Base serving models");
@@ -674,6 +706,7 @@ describe("KiloModelSelector", () => {
 		await expect.element(popover.getByText("$1.00/1M")).toBeVisible();
 		await expect.element(popover.getByText("LoRA r=32")).toBeVisible();
 		await expect.element(popover.getByText("312 MB")).toBeVisible();
+		await expect.element(popover.getByText("Never")).toBeVisible();
 		await expect
 			.element(
 				screen
@@ -681,6 +714,57 @@ describe("KiloModelSelector", () => {
 					.getByText("tinker://run-1:train:0/sampler_weights/pageling-1.3-small-sampler"),
 			)
 			.toBeVisible();
+	});
+
+	it("uses a neutral Your checkpoints section when Tinker checkpoints have only one retention kind", async () => {
+		const ckptId =
+			"thinkingmachines/Inkling-2-Small:peft:262144:serving;tinker://run-1:train:0/sampler_weights/only-checkpoint";
+		const baseId = "thinkingmachines/Inkling-2-Small:peft:262144:serving";
+
+		const screen = await renderSelector({
+			selection: {
+				model: { providerID: "tinker", modelID: ckptId },
+				catalog: {
+					providers: [{ id: "tinker", name: "Tinker", connected: true }],
+					models: [
+						{
+							id: `tinker/${ckptId}`,
+							name: "only-checkpoint",
+							providerID: "tinker",
+							modelID: ckptId,
+							description: "Tinker",
+						},
+						{
+							id: `tinker/${baseId}`,
+							name: "Inkling 2 Small",
+							providerID: "tinker",
+							modelID: baseId,
+							description: "Tinker Serving base model",
+						},
+					],
+					defaults: { tinker: ckptId },
+				},
+				isCatalogPending: false,
+			},
+		});
+
+		await screen.getByTestId("kilo-model-selector-trigger").click();
+
+		const list = screen.getByTestId("kilo-model-selector-list").element();
+		const orderedQaIds = Array.from(
+			list.querySelectorAll(
+				'[data-qa-id^="kilo-model-section-"], [data-qa-id^="kilo-model-option-"]',
+			),
+		).map((el) => el.getAttribute("data-qa-id"));
+		expect(orderedQaIds).toEqual([
+			"kilo-model-section-tinker-checkpoints",
+			`kilo-model-option-tinker/${ckptId}`,
+			"kilo-model-section-tinker-base",
+			`kilo-model-option-tinker/${baseId}`,
+		]);
+		await expect
+			.element(screen.getByTestId("kilo-model-section-tinker-checkpoints"))
+			.toHaveTextContent("Your checkpoints");
 	});
 
 	it("opens Gateway model information without selecting the model", async () => {

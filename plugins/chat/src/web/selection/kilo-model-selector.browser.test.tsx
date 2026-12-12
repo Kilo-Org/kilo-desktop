@@ -73,6 +73,12 @@ async function renderSelector({
 				recommendedIndex?: number;
 				providerName?: string;
 				description?: string;
+				subtitle?: string;
+				inputPricePerMillion?: number;
+				outputPricePerMillion?: number;
+				contextWindow?: number;
+				maxOutputTokens?: number;
+				facts?: readonly { label: string; value: string }[];
 				isFree?: boolean;
 				costTier?: "low" | "medium" | "high" | "very-high";
 				details?: GatewayModelDetails;
@@ -614,6 +620,17 @@ describe("KiloModelSelector", () => {
 							providerID: "tinker",
 							modelID: pagelingId,
 							description: "Inkling 2 Small · Permanent · 2026-12-12",
+							subtitle: "Inkling 2 Small · Dec 12",
+							costTier: "low",
+							inputPricePerMillion: 0.3,
+							outputPricePerMillion: 1.0,
+							contextWindow: 262_144,
+							maxOutputTokens: 65_536,
+							facts: [
+								{ label: "Base model", value: "Inkling 2 Small" },
+								{ label: "Adapter", value: "LoRA r=32" },
+								{ label: "Size", value: "312 MB" },
+							],
 						},
 						{
 							id: `tinker/${pinklingId}`,
@@ -646,6 +663,24 @@ describe("KiloModelSelector", () => {
 		await expect
 			.element(screen.getByTestId("kilo-model-section-tinker-base"))
 			.toHaveTextContent("Base serving models");
+		await expect
+			.element(screen.getByTestId(`kilo-model-subtitle-tinker/${pagelingId}`))
+			.toHaveTextContent("Inkling 2 Small · Dec 12");
+
+		await screen.getByTestId(`kilo-model-info-tinker/${pagelingId}`).click();
+		const popover = screen.getByTestId(`kilo-model-info-popover-tinker/${pagelingId}`);
+		await expect.element(popover).toBeVisible();
+		await expect.element(popover.getByText("$0.30/1M")).toBeVisible();
+		await expect.element(popover.getByText("$1.00/1M")).toBeVisible();
+		await expect.element(popover.getByText("LoRA r=32")).toBeVisible();
+		await expect.element(popover.getByText("312 MB")).toBeVisible();
+		await expect
+			.element(
+				screen
+					.getByTestId(`kilo-model-info-id-tinker/${pagelingId}`)
+					.getByText("tinker://run-1:train:0/sampler_weights/pageling-1.3-small-sampler"),
+			)
+			.toBeVisible();
 	});
 
 	it("opens Gateway model information without selecting the model", async () => {

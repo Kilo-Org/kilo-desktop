@@ -7,6 +7,7 @@ import {
 	CheckIcon,
 	ChevronDownIcon,
 	ChevronUpIcon,
+	CopyIcon,
 	InfoIcon,
 	ListFilterIcon,
 	PlusIcon,
@@ -1580,9 +1581,29 @@ function showsFreeLabel(model: KiloCatalogModel): boolean {
 	return isFreeCatalogModel(model) && model.hasByok !== true;
 }
 
-/** Rows with a second line (cost or Free) top-align the provider icon. */
+/** Rows with a second line (cost, Free, or subtitle) top-align the provider icon. */
 function hasSecondaryLine(model: KiloCatalogModel): boolean {
-	return showsCostIndicator(model) || showsFreeLabel(model);
+	return showsCostIndicator(model) || showsFreeLabel(model) || Boolean(model.subtitle);
+}
+
+function hasModelInfo(model: KiloCatalogModel): boolean {
+	if (model.providerID === KILO_PROVIDER_ID) return true;
+	return (
+		model.details !== undefined ||
+		model.inputPricePerMillion !== undefined ||
+		model.outputPricePerMillion !== undefined ||
+		model.contextWindow !== undefined ||
+		model.maxOutputTokens !== undefined ||
+		(model.facts !== undefined && model.facts.length > 0) ||
+		(model.description !== undefined &&
+			model.description.trim().length > 0 &&
+			model.description !== model.providerName)
+	);
+}
+
+function copyableModelId(model: KiloCatalogModel): string {
+	const checkpointIndex = model.modelID.indexOf(";tinker://");
+	return checkpointIndex >= 0 ? model.modelID.slice(checkpointIndex + 1) : model.modelID;
 }
 
 /**
@@ -1683,16 +1704,35 @@ const CatalogModelItem: FC<{
 					>
 						Free
 					</span>
+				) : showsCostIndicator(model) && model.subtitle ? (
+					<span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs leading-4">
+						<ModelCostIndicator
+							tier={model.costTier}
+							modelId={model.id}
+							disabled={tooltipsDisabled}
+						/>
+						<span aria-hidden="true">·</span>
+						<span className="min-w-0 truncate" data-qa-id={`kilo-model-subtitle-${model.id}`}>
+							{model.subtitle}
+						</span>
+					</span>
 				) : showsCostIndicator(model) ? (
 					<ModelCostIndicator
 						tier={model.costTier}
 						modelId={model.id}
 						disabled={tooltipsDisabled}
 					/>
+				) : model.subtitle ? (
+					<span
+						className="text-muted-foreground min-w-0 truncate text-xs leading-4"
+						data-qa-id={`kilo-model-subtitle-${model.id}`}
+					>
+						{model.subtitle}
+					</span>
 				) : null}
 			</span>
 			<span className="flex shrink-0 items-center gap-1">
-				{model.providerID === KILO_PROVIDER_ID ? <ModelInfoPopover model={model} /> : null}
+				{hasModelInfo(model) ? <ModelInfoPopover model={model} /> : null}
 				<Tooltip disabled={tooltipsDisabled}>
 					<TooltipTrigger
 						render={
@@ -1797,6 +1837,7 @@ const EnkryptRiskIndicator: FC<{ value: number }> = ({ value }) => {
 const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 	const os = useDomainObject(KernelOs);
 	const [open, setOpen] = useState(false);
+	const [copied, setCopied] = useState(false);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	useEffect(() => {
 		if (!open) return;
@@ -1806,40 +1847,57 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 		list.addEventListener("scroll", closeOnScroll, { passive: true });
 		return () => list.removeEventListener("scroll", closeOnScroll);
 	}, [open]);
+	useEffect(() => {
+		if (!copied) return;
+		const timer = window.setTimeout(() => setCopied(false), 1500);
+		return () => window.clearTimeout(timer);
+	}, [copied]);
 	const details = model.details;
 	const primaryMetric = primaryModelMetric(model);
-	const publisher = gatewayPublisherId(model);
+	const publisher = model.providerID === KILO_PROVIDER_ID ? gatewayPublisherId(model) : undefined;
 	const logoProvider = publisher && publisher !== "other" ? publisher : model.providerID;
 	const modelPageUrl = details?.modelPageSlug
 		? `${KILO_MODEL_PAGE_BASE_URL}${details.modelPageSlug}`
 		: undefined;
-	const facts = details
-		? [
-				details.inputPricePerMillion !== undefined
-					? { label: "Input", value: formatPrice(details.inputPricePerMillion) }
-					: undefined,
-				details.outputPricePerMillion !== undefined
-					? { label: "Output", value: formatPrice(details.outputPricePerMillion) }
-					: undefined,
-				details.averageAttemptCostUsd !== undefined
-					? { label: "Avg. attempt", value: formatDollars(details.averageAttemptCostUsd) }
-					: undefined,
-				details.contextWindow !== undefined
-					? { label: "Context", value: `${formatTokenLimit(details.contextWindow)} tokens` }
-					: undefined,
-				details.maxOutputTokens !== undefined
-					? { label: "Max output", value: `${formatTokenLimit(details.maxOutputTokens)} tokens` }
-					: undefined,
-				model.hasByok === true
-					? { label: "Billing", value: "BYOK" }
-					: details.isFree === true
-						? { label: "Billing", value: "Free" }
-						: undefined,
-				details.mayTrainOnYourPrompts !== undefined
-					? { label: "Prompt training", value: details.mayTrainOnYourPrompts ? "May" : "No" }
-					: undefined,
-			].filter((fact): fact is { label: string; value: string } => fact !== undefined)
-		: [];
+	const inputPrice = details?.inputPricePerMillion ?? model.inputPricePerMillion;
+	const outputPrice = details?.outputPricePerMillion ?? model.outputPricePerMillion;
+	const contextWindow = details?.contextWindow ?? model.contextWindow;
+	const maxOutputTokens = details?.maxOutputTokens ?? model.maxOutputTokens;
+	const baseFacts = [
+		inputPrice !== undefined ? { label: "Input", value: formatPrice(inputPrice) } : undefined,
+		outputPrice !== undefined ? { label: "Output", value: formatPrice(outputPrice) } : undefined,
+		details?.averageAttemptCostUsd !== undefined
+			? { label: "Avg. attempt", value: formatDollars(details.averageAttemptCostUsd) }
+			: undefined,
+		contextWindow !== undefined
+			? { label: "Context", value: `${formatTokenLimit(contextWindow)} tokens` }
+			: undefined,
+		maxOutputTokens !== undefined
+			? { label: "Max output", value: `${formatTokenLimit(maxOutputTokens)} tokens` }
+			: undefined,
+		model.hasByok === true
+			? { label: "Billing", value: "BYOK" }
+			: details?.isFree === true
+				? { label: "Billing", value: "Free" }
+				: undefined,
+		details?.mayTrainOnYourPrompts !== undefined
+			? { label: "Prompt training", value: details.mayTrainOnYourPrompts ? "May" : "No" }
+			: undefined,
+	].filter((fact): fact is { label: string; value: string } => fact !== undefined);
+	const seenLabels = new Set(baseFacts.map((fact) => fact.label.toLowerCase()));
+	const facts = [
+		...baseFacts,
+		...(model.facts ?? []).filter((fact) => !seenLabels.has(fact.label.toLowerCase())),
+	];
+	const showCopyId = model.providerID !== KILO_PROVIDER_ID && Boolean(model.modelID);
+	const idToCopy = showCopyId ? copyableModelId(model) : "";
+	const handleCopyId = () => {
+		if (!idToCopy) return;
+		void navigator.clipboard
+			?.writeText(idToCopy)
+			.then(() => setCopied(true))
+			.catch(() => undefined);
+	};
 
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
@@ -1895,7 +1953,7 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 						<span className="text-muted-foreground text-xs">{primaryMetric.label}</span>
 						<span className="text-sm font-medium tabular-nums">{primaryMetric.value}</span>
 					</div>
-				) : !details ? (
+				) : !details && facts.length === 0 ? (
 					<p className="text-muted-foreground text-xs">Detailed metrics are unavailable.</p>
 				) : null}
 
@@ -1918,6 +1976,38 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 							</div>
 						))}
 					</dl>
+				) : null}
+
+				{showCopyId ? (
+					<div
+						className="bg-muted/60 flex items-center gap-1.5 rounded-md border px-2 py-1.5"
+						data-qa-id={`kilo-model-info-id-${model.id}`}
+					>
+						<code className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-[11px]">
+							{idToCopy}
+						</code>
+						<Button
+							type="button"
+							size="xs"
+							variant="ghost"
+							className="h-6 shrink-0 gap-1 px-1.5 text-[11px]"
+							aria-label={`Copy ID for ${model.name}`}
+							data-qa-id={`kilo-model-info-copy-${model.id}`}
+							onClick={handleCopyId}
+						>
+							{copied ? (
+								<>
+									<CheckIcon className="size-3" aria-hidden="true" />
+									Copied
+								</>
+							) : (
+								<>
+									<CopyIcon className="size-3" aria-hidden="true" />
+									Copy
+								</>
+							)}
+						</Button>
+					</div>
 				) : null}
 
 				{modelPageUrl ? (

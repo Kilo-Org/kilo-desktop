@@ -7,6 +7,7 @@ import {
 	POPULAR_AI_PROVIDERS,
 	type AiProvider,
 	type AiProviderAuthMethod,
+	type ModelFact,
 	type ModelInfo,
 	type ModelRef,
 } from "../../contracts";
@@ -167,6 +168,22 @@ function parseModelKey(key: string | undefined): ModelRef | undefined {
 	return { aiProviderId: key.slice(0, slash), modelId: key.slice(slash + 1) };
 }
 
+const MAX_MODEL_FACTS = 12;
+
+function parseFacts(raw: unknown): ModelFact[] | undefined {
+	if (!Array.isArray(raw)) return undefined;
+	const facts: ModelFact[] = [];
+	for (const entry of raw) {
+		if (facts.length >= MAX_MODEL_FACTS) break;
+		if (!isRecord(entry)) continue;
+		const label = typeof entry.label === "string" ? entry.label.trim() : "";
+		const value = typeof entry.value === "string" ? entry.value.trim() : "";
+		if (!label || !value) continue;
+		facts.push({ label, value });
+	}
+	return facts.length > 0 ? facts : undefined;
+}
+
 function modelInfo(
 	aiProviderId: string,
 	model: KiloProviderModel,
@@ -179,8 +196,11 @@ function modelInfo(
 		model.recommendedIndex !== undefined && Number.isInteger(model.recommendedIndex)
 			? nonNegative(model.recommendedIndex)
 			: undefined;
+	const inputPricePerMillion = nonNegative(model.cost?.input);
 	const outputPricePerMillion = nonNegative(model.cost?.output);
 	const description = model.options?.description?.trim();
+	const subtitle = model.options?.subtitle?.trim();
+	const facts = parseFacts(model.options?.facts);
 	return {
 		aiProviderId,
 		modelId: model.id,
@@ -193,6 +213,9 @@ function modelInfo(
 		free: model.isFree === true,
 		...(recommendedIndex !== undefined ? { recommendedIndex } : {}),
 		...(description ? { description } : {}),
+		...(subtitle ? { subtitle } : {}),
+		...(facts ? { facts } : {}),
+		...(inputPricePerMillion !== undefined ? { inputPricePerMillion } : {}),
 		...(outputPricePerMillion !== undefined ? { outputPricePerMillion } : {}),
 		byok: aiProviderId === KILO_AI_PROVIDER_ID && model.hasUserByokAvailable === true,
 	};

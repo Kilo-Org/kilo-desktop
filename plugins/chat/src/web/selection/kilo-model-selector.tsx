@@ -1608,9 +1608,12 @@ function hasModelInfo(model: KiloCatalogModel): boolean {
 	);
 }
 
-function copyableModelId(model: KiloCatalogModel): string {
+function displayModelId(model: KiloCatalogModel): string {
 	const checkpointIndex = model.modelID.indexOf(";tinker://");
-	return checkpointIndex >= 0 ? model.modelID.slice(checkpointIndex + 1) : model.modelID;
+	if (checkpointIndex < 0) return model.modelID;
+	const checkpointPath = model.modelID.slice(checkpointIndex + 1);
+	const slash = checkpointPath.lastIndexOf("/");
+	return slash >= 0 ? `…/${checkpointPath.slice(slash + 1)}` : checkpointPath;
 }
 
 /**
@@ -1905,7 +1908,8 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 		details?.description ??
 		(model.description && model.description !== model.providerName ? model.description : undefined);
 	const showCopyId = model.providerID !== KILO_PROVIDER_ID && Boolean(model.modelID);
-	const idToCopy = showCopyId ? copyableModelId(model) : "";
+	const idToCopy = showCopyId ? model.modelID : "";
+	const idToShow = showCopyId ? displayModelId(model) : "";
 	const handleCopyId = () => {
 		if (!idToCopy) return;
 		void copyText(idToCopy)
@@ -2003,8 +2007,11 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 						className="bg-muted/60 flex items-center gap-1.5 rounded-md border px-2 py-1.5"
 						data-qa-id={`kilo-model-info-id-${model.id}`}
 					>
-						<code className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-[11px]">
-							{idToCopy}
+						<code
+							className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-[11px]"
+							title={idToCopy}
+						>
+							{idToShow}
 						</code>
 						<Button
 							type="button"

@@ -714,21 +714,15 @@ describe("KiloModelSelector", () => {
 		await expect.element(popover.getByText("LoRA r=32")).toBeVisible();
 		await expect.element(popover.getByText("312 MB")).toBeVisible();
 		await expect.element(popover.getByText("Never")).toBeVisible();
-		await expect
-			.element(
-				screen
-					.getByTestId(`kilo-model-info-id-tinker/${pagelingId}`)
-					.getByText("tinker://run-1:train:0/sampler_weights/pageling-1.3-small-sampler"),
-			)
-			.toBeVisible();
+		const idBox = screen.getByTestId(`kilo-model-info-id-tinker/${pagelingId}`);
+		await expect.element(idBox.getByText("…/pageling-1.3-small-sampler")).toBeVisible();
+		expect(idBox.element().querySelector("code")?.getAttribute("title")).toBe(pagelingId);
 
 		await screen.getByTestId(`kilo-model-info-copy-tinker/${pagelingId}`).click();
 		await expect
 			.element(screen.getByTestId(`kilo-model-info-copy-tinker/${pagelingId}`))
 			.toHaveTextContent("Copied");
-		expect(copiedRef).toEqual([
-			"tinker://run-1:train:0/sampler_weights/pageling-1.3-small-sampler",
-		]);
+		expect(copiedRef).toEqual([pagelingId]);
 	});
 
 	it("renders a clean info popover for non-Kilo BYOK providers without repeating the provider name as description", async () => {

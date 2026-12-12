@@ -79,4 +79,24 @@ describe("ProviderIcon", () => {
 		expect((color.element() as SVGElement).style.width).toBe("14px");
 		expect(nvidia.element().getAttribute("viewBox")).toBe("2 1 22 22");
 	});
+
+	it("renders the Tinker brand mark for Tinker and Thinking Machines in mono and color variants", async () => {
+		const { baseElement } = render(
+			<>
+				<ProviderIcon provider="tinker" title="Tinker mono" size={16} />
+				<ProviderIcon provider="thinkingmachines" variant="color" title="TML color" size={16} />
+			</>,
+		);
+		const screen = page.elementLocator(baseElement);
+
+		const mono = screen.getByRole("img", { name: "Tinker mono" });
+		const color = screen.getByRole("img", { name: "TML color" });
+		await expect.element(mono).toBeVisible();
+		await expect.element(color).toBeVisible();
+		expect(mono.element().getAttribute("data-slot")).toBe("tinker-logo");
+		expect(mono.element().querySelector("line")?.getAttribute("stroke")).toBe("currentColor");
+		expect(color.element().getAttribute("data-slot")).toBe("tinker-logo");
+		expect(color.element().querySelector("line")?.getAttribute("stroke")).toBe("#ef402c");
+		expect((color.element() as SVGElement).style.width).toBe("16px");
+	});
 });

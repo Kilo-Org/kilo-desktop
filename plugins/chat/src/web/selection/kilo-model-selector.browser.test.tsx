@@ -593,6 +593,59 @@ describe("KiloModelSelector", () => {
 			.toBeVisible();
 	});
 
+	it("groups Tinker Serving models into checkpoint and base serving sections", async () => {
+		const pagelingId =
+			"thinkingmachines/Inkling-2-Small:peft:262144:serving;tinker://run-1:train:0/sampler_weights/pageling-1.3-small-sampler";
+		const pinklingId =
+			"thinkingmachines/Inkling-2-Mini:peft:262144:serving;tinker://run-2:train:0/sampler_weights/pinkling-v10-sampler";
+		const baseId = "thinkingmachines/Inkling-2-Small:peft:262144:serving";
+
+		const screen = await renderSelector({
+			selection: {
+				model: { providerID: "tinker", modelID: pagelingId },
+				catalog: {
+					providers: [{ id: "tinker", name: "Tinker", connected: true }],
+					models: [
+						{
+							id: `tinker/${pagelingId}`,
+							name: "pageling-1.3-small",
+							providerID: "tinker",
+							modelID: pagelingId,
+							description: "Inkling 2 Small · Permanent · 2026-12-12",
+						},
+						{
+							id: `tinker/${pinklingId}`,
+							name: "pinkling-v10",
+							providerID: "tinker",
+							modelID: pinklingId,
+							description: "Inkling 2 Mini · Expiring · 2026-12-09",
+						},
+						{
+							id: `tinker/${baseId}`,
+							name: "Inkling 2 Small",
+							providerID: "tinker",
+							modelID: baseId,
+							description: "Tinker Serving base model",
+						},
+					],
+					defaults: { tinker: pagelingId },
+				},
+				isCatalogPending: false,
+			},
+		});
+
+		await screen.getByTestId("kilo-model-selector-trigger").click();
+		await expect
+			.element(screen.getByTestId("kilo-model-section-tinker-permanent"))
+			.toHaveTextContent("Permanent checkpoints");
+		await expect
+			.element(screen.getByTestId("kilo-model-section-tinker-expiring"))
+			.toHaveTextContent("Recent experiments");
+		await expect
+			.element(screen.getByTestId("kilo-model-section-tinker-base"))
+			.toHaveTextContent("Base serving models");
+	});
+
 	it("opens Gateway model information without selecting the model", async () => {
 		const setModel = vi.fn();
 		const screen = await renderSelector({

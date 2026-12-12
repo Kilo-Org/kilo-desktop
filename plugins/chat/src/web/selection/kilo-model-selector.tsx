@@ -72,7 +72,7 @@ import type {
 	ComposerActionStateProps,
 	ComposerActionTrigger,
 } from "../../contracts";
-import { KILO_PROVIDER_ID } from "./provider-ids";
+import { KILO_PROVIDER_ID, TINKER_PROVIDER_ID } from "./provider-ids";
 import { useChatModelSelection } from "./ChatModelSelectionContext";
 import {
 	isKiloGatewayProvider,
@@ -170,8 +170,8 @@ function isListNavigationKey(key: string): key is ListNavigationKey {
 }
 
 type CatalogModelSection = {
-	id: "auto" | "recommended" | "kilo";
-	label: "Auto models" | "Recommended" | "Kilo Gateway";
+	id: string;
+	label: string;
 	models: readonly KiloCatalogModel[];
 };
 
@@ -202,6 +202,7 @@ function gatewayPublisherLabel(model: KiloCatalogModel, id: string): string {
 	const separator = model.name.indexOf(": ");
 	if (separator > 0) return model.name.slice(0, separator);
 	if (id === "openai") return "OpenAI";
+	if (id === "thinkingmachines") return "Thinking Machines";
 	if (id === "xai") return "xAI";
 	return id
 		.split("-")
@@ -232,13 +233,60 @@ function kiloGatewayModelSections(models: readonly KiloCatalogModel[]): CatalogM
 	remaining.sort((left, right) => left.name.localeCompare(right.name));
 
 	return [
-		...(auto.length > 0 ? [{ id: "auto", label: "Auto models", models: auto } as const] : []),
+		...(auto.length > 0 ? [{ id: "auto", label: "Auto models", models: auto }] : []),
 		...(recommended.length > 0
-			? [{ id: "recommended", label: "Recommended", models: recommended } as const]
+			? [{ id: "recommended", label: "Recommended", models: recommended }]
 			: []),
-		...(remaining.length > 0
-			? [{ id: "kilo", label: "Kilo Gateway", models: remaining } as const]
-			: []),
+		...(remaining.length > 0 ? [{ id: "kilo", label: "Kilo Gateway", models: remaining }] : []),
+	];
+}
+
+function isTinkerCheckpoint(model: KiloCatalogModel): boolean {
+	return model.modelID.includes(";tinker://");
+}
+
+function tinkerModelSections(
+	models: readonly KiloCatalogModel[],
+): CatalogModelSection[] | undefined {
+	const permanent: KiloCatalogModel[] = [];
+	const expiring: KiloCatalogModel[] = [];
+	const otherCheckpoints: KiloCatalogModel[] = [];
+	const base: KiloCatalogModel[] = [];
+
+	for (const model of models) {
+		if (!isTinkerCheckpoint(model)) {
+			base.push(model);
+			continue;
+		}
+		if (model.description?.includes("Permanent")) {
+			permanent.push(model);
+		} else if (model.description?.includes("Expiring")) {
+			expiring.push(model);
+		} else {
+			otherCheckpoints.push(model);
+		}
+	}
+
+	const checkpoints = [...permanent, ...expiring, ...otherCheckpoints];
+	if (checkpoints.length === 0) return undefined;
+
+	if (permanent.length > 0 && expiring.length > 0) {
+		return [
+			{
+				id: "tinker-permanent",
+				label: "Permanent checkpoints",
+				models: [...permanent, ...otherCheckpoints],
+			},
+			{ id: "tinker-expiring", label: "Recent experiments", models: expiring },
+			...(base.length > 0
+				? [{ id: "tinker-base", label: "Base serving models", models: base }]
+				: []),
+		];
+	}
+
+	return [
+		{ id: "tinker-checkpoints", label: "Your checkpoints", models: checkpoints },
+		...(base.length > 0 ? [{ id: "tinker-base", label: "Base serving models", models: base }] : []),
 	];
 }
 
@@ -596,10 +644,13 @@ function useCatalogView(
 		searchQuery,
 		selectedCosts,
 	});
-	const modelSections =
-		kiloRailSelected && !isSearching && !hasGatewayFilters
+	const modelSections = !isSearching
+		? kiloRailSelected && !hasGatewayFilters
 			? kiloGatewayModelSections(visibleModels)
-			: undefined;
+			: activeRail === TINKER_PROVIDER_ID
+				? tinkerModelSections(visibleModels)
+				: undefined
+		: undefined;
 	const displayedModels = modelSections?.flatMap((section) => section.models) ?? visibleModels;
 	const showSignInItem = view.needsSignIn && !isCatalogPending && !isSearching && kiloRailSelected;
 	const sourceRailSelected = sourceProviderId !== undefined && activeRail === sourceProviderId;

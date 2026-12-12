@@ -104,6 +104,7 @@ import ZhipuMono from "@lobehub/icons/es/Zhipu/components/Mono.js";
 import { ServerIcon } from "lucide-react";
 
 import { AnacondaLogo } from "@kilo-desktop/ui/components/anaconda-logo";
+import { TinkerLogo } from "@kilo-desktop/ui/components/tinker-logo";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { resolveProviderIconId } from "../lib/provider-icon-id.js";
@@ -135,6 +136,28 @@ function AnacondaColor({ size, className, style, "aria-label": ariaLabel }: Lobe
 			className={className}
 			label={ariaLabel}
 			fill={ANACONDA_BRAND_GREEN}
+			style={size === undefined ? style : { width: size, height: size, ...style }}
+		/>
+	);
+}
+
+function TinkerMono({ size, className, style, "aria-label": ariaLabel }: LobeIconProps) {
+	return (
+		<TinkerLogo
+			className={className}
+			label={ariaLabel}
+			variant="mono"
+			style={size === undefined ? style : { width: size, height: size, ...style }}
+		/>
+	);
+}
+
+function TinkerColor({ size, className, style, "aria-label": ariaLabel }: LobeIconProps) {
+	return (
+		<TinkerLogo
+			className={className}
+			label={ariaLabel}
+			variant="color"
 			style={size === undefined ? style : { width: size, height: size, ...style }}
 		/>
 	);
@@ -212,6 +235,7 @@ const PROVIDER_ICONS: Record<string, ProviderIconEntry> = {
 	sambanova: { mono: SambaNovaMono, color: SambaNovaColor },
 	siliconflow: { mono: SiliconCloudMono, color: SiliconCloudColor },
 	snowflake: { mono: SnowflakeMono, color: SnowflakeColor },
+	tinker: { mono: TinkerMono, color: TinkerColor },
 	together: { mono: TogetherMono, color: TogetherColor },
 	upstage: { mono: UpstageMono, color: UpstageColor },
 	v0: { mono: V0Mono },

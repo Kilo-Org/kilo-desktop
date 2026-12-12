@@ -15,6 +15,9 @@ describe("resolveProviderIconId", () => {
 		expect(resolveProviderIconId("github-copilot")).toBe("githubcopilot");
 		expect(resolveProviderIconId("vercel-ai-gateway")).toBe("vercel");
 		expect(resolveProviderIconId("kilo-desktop-model-server")).toBe("local");
+		expect(resolveProviderIconId("thinkingmachines")).toBe("tinker");
+		expect(resolveProviderIconId("tinker")).toBe("tinker");
+		expect(resolveProviderIconId("tinker-serving")).toBe("tinker");
 	});
 
 	it("passes through unknown ids lowercased", () => {

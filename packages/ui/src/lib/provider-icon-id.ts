@@ -26,7 +26,6 @@ const PROVIDER_ICON_ALIASES: Record<string, string> = {
 	"vercel-ai-gateway": "vercel",
 	"azure-cognitive-services": "azure",
 	"snowflake-cortex": "snowflake",
-	thinkingmachines: "tinker",
 	"tinker-serving": "tinker",
 	togetherai: "together",
 	"ollama-cloud": "ollama",

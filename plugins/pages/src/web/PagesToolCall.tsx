@@ -1,0 +1,129 @@
+import { useEffect } from "react";
+import {
+	CheckIcon,
+	CircleAlertIcon,
+	ExternalLinkIcon,
+	FileTextIcon,
+	FolderIcon,
+	LoaderCircleIcon,
+	XIcon,
+} from "lucide-react";
+
+import { KernelOs } from "@kilo-desktop/kernel";
+import { useDomainObject } from "@kilo-desktop/kernel/web";
+import type {
+	ToolCallStatus,
+	ToolRendererImplementation,
+	ToolRendererProps,
+} from "@kilo-desktop/plugin-chat/contracts";
+import { cn } from "@kilo-desktop/ui/lib/utils";
+
+import { parsePagesToolCall } from "./page-call";
+import { pickPreferredUrl, rememberPages, useKnownPage } from "./page-title-cache";
+
+function isCancelledStatus(status: ToolCallStatus): boolean {
+	return status.type === "incomplete" && status.reason === "cancelled";
+}
+
+function isErrorStatus(status: ToolCallStatus, isError: boolean | undefined): boolean {
+	if (isError) return true;
+	return status.type === "incomplete" && status.reason !== "cancelled";
+}
+
+function StatusIcon({
+	status,
+	isError,
+	targetKind,
+}: {
+	status: ToolCallStatus;
+	isError: boolean | undefined;
+	targetKind: "page" | "project" | "collection";
+}) {
+	if (status.type === "running" || status.type === "requires-action") {
+		return <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />;
+	}
+	if (isCancelledStatus(status)) {
+		return <XIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />;
+	}
+	if (isErrorStatus(status, isError)) {
+		return <CircleAlertIcon className="text-destructive size-3.5 shrink-0" aria-hidden="true" />;
+	}
+	if (targetKind === "project") {
+		return <FolderIcon className="size-3.5 shrink-0" aria-hidden="true" />;
+	}
+	if (targetKind === "collection") {
+		return <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" />;
+	}
+	return <FileTextIcon className="size-3.5 shrink-0" aria-hidden="true" />;
+}
+
+/**
+ * Compact transcript row for a Pages MCP tool call. Displays the action verb,
+ * the resolved Page/Project title, and an external-link button that opens the
+ * page in the user's system browser via `kernel/os` (never in the app's
+ * embedded Browser pane).
+ */
+export function PagesToolCall({ Original, ...call }: ToolRendererProps) {
+	const os = useDomainObject(KernelOs);
+	const parsed = parsePagesToolCall(call);
+	const known = useKnownPage(parsed?.targetId);
+
+	useEffect(() => {
+		if (parsed && parsed.learned.length > 0) {
+			rememberPages(parsed.learned);
+		}
+	}, [parsed]);
+
+	if (!parsed) return <Original {...call} />;
+
+	const inFlight = call.status.type === "running" || call.status.type === "requires-action";
+	const cancelled = isCancelledStatus(call.status);
+	const verb = inFlight ? parsed.liveVerb : parsed.doneVerb;
+	const resolvedTitle = parsed.title ?? known?.title;
+	const resolvedUrl = pickPreferredUrl(known?.url, parsed.url);
+	const linkLabel =
+		resolvedTitle ??
+		(resolvedUrl ? (verb.toLowerCase().endsWith("project") ? "Open" : "Page") : undefined);
+
+	const openInBrowser = () => {
+		if (!resolvedUrl || !os) return;
+		void os.methods.openExternal({ url: resolvedUrl }).catch(() => undefined);
+	};
+
+	return (
+		<div
+			className="text-muted-foreground flex min-w-0 items-center gap-2 py-0.5 text-sm"
+			data-qa-id="pages-tool-call"
+		>
+			<StatusIcon status={call.status} isError={call.isError} targetKind={parsed.targetKind} />
+			<span
+				className={cn("flex min-w-0 items-center gap-1.5", cancelled && "line-through opacity-50")}
+			>
+				<span className="shrink-0 font-medium">{verb}</span>
+				{linkLabel ? (
+					resolvedUrl && os ? (
+						<button
+							type="button"
+							className="text-foreground/85 hover:text-foreground decoration-muted-foreground/40 hover:decoration-foreground/60 inline-flex min-w-0 items-center gap-1 truncate underline underline-offset-2 transition-colors"
+							onClick={openInBrowser}
+							title={resolvedUrl}
+							data-qa-id="pages-tool-call-open-link"
+						>
+							<span className="truncate">{linkLabel}</span>
+							<ExternalLinkIcon className="size-3 shrink-0 opacity-70" aria-hidden="true" />
+						</button>
+					) : (
+						<span className="truncate opacity-75">{linkLabel}</span>
+					)
+				) : null}
+				{parsed.detail ? (
+					<span className="shrink-0 text-xs opacity-60">{parsed.detail}</span>
+				) : null}
+			</span>
+		</div>
+	);
+}
+
+export const pagesToolRenderer: ToolRendererImplementation = {
+	component: PagesToolCall,
+};

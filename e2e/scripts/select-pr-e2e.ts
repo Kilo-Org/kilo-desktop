@@ -164,6 +164,7 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 		specDirectory("e2e", "specs", "nvidia"),
 		specDirectory("e2e", "specs", "local-inference"),
 	],
+	pages: [specDirectory("e2e", "specs", "pages")],
 	"workspace-board": [specDirectory("e2e", "specs", "workspace-board")],
 };
 

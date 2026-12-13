@@ -103,8 +103,11 @@ function textOf(part: unknown): string[] {
 /**
  * How calls to some tools look in the chat transcript. `tools` are desktop
  * tools by `kilo.core/tool` contribution key (`kilo.terminal/open`)
- * and Kilo's built-in tools by name (`bash`, `read`); the highest-priority
- * contribution for a tool renders it and is handed the next one as
+ * and Kilo's built-in tools by name (`bash`, `read`); `mcpTools` match any
+ * MCP server's tool by its local name after the `{server}_` prefix
+ * (`read_page` matches `pages_read_page`, `pagesdev_read_page`, …). Exact
+ * `tools` matches take precedence over `mcpTools`; within a match, the
+ * highest-priority contribution renders it and is handed the next one as
  * `Original`. `standalone` keeps the calls out of the activity groups and the
  * settled turn's fold (cards that stay actionable), and an implementation's
  * `isStandalone` does so for the calls it picks; `category` puts them in a
@@ -114,11 +117,16 @@ export const ToolRenderer = defineExtensionPoint({
 	id: "kilo.chat/tool-renderer",
 	kind: "additive",
 	description: "How calls to a tool look in the chat transcript.",
-	metadata: z.object({
-		tools: z.array(z.string().min(1)).min(1),
-		standalone: z.boolean().default(false),
-		category: toolCategorySchema.optional(),
-	}),
+	metadata: z
+		.object({
+			tools: z.array(z.string().min(1)).default([]),
+			mcpTools: z.array(z.string().min(1)).default([]),
+			standalone: z.boolean().default(false),
+			category: toolCategorySchema.optional(),
+		})
+		.refine((value) => value.tools.length > 0 || value.mcpTools.length > 0, {
+			message: "At least one entry in `tools` or `mcpTools` is required.",
+		}),
 	implementation: implementation<ToolRendererImplementation>("renderer"),
 });
 

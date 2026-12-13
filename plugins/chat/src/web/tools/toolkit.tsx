@@ -19,7 +19,7 @@ import { useResolvedToolCallStatus } from "../interactions/PendingInteractionsCo
 import { setHostableMcpApps, type HostableMcpApp } from "../mcp-apps/mcp-app-registry";
 import { toToolCallProps, type ToolCallProps } from "./tool-call";
 import { setStandaloneToolCalls, type StandaloneToolCall } from "./standalone-tool-calls";
-import { setContributedToolCategories } from "./tool-categories";
+import { getMcpRendererLocalName, setContributedToolCategories } from "./tool-categories";
 import { ToolCallFallback } from "./tool-ui-inline";
 
 type RendererContribution = Contribution<typeof ToolRenderer>;
@@ -82,12 +82,28 @@ export interface ContributedTools {
 	readonly categories: ReadonlyMap<string, ToolCategory>;
 	/** Which calls stand alone, by tool, as the tool's first renderer says (`isStandalone`). */
 	readonly standaloneCalls: ReadonlyMap<string, StandaloneToolCall>;
+	/** Renderers matched by local MCP tool name (after `{server}_`), used when no exact `tools` match exists. */
+	readonly mcpToolRenderers: ReadonlyMap<string, ToolCallMessagePartComponent>;
+	readonly mcpCategories: ReadonlyMap<string, ToolCategory>;
+	readonly mcpStandaloneCalls: ReadonlyMap<string, StandaloneToolCall>;
+}
+
+const ALWAYS_STANDALONE: StandaloneToolCall = () => true;
+
+let contributedMcpRenderers: ReadonlyMap<string, ToolCallMessagePartComponent> = new Map();
+
+/** Renderer contributed via `mcpTools` for a tool's local MCP name, when any. */
+export function getMcpToolRenderer(toolName: string): ToolCallMessagePartComponent | undefined {
+	const local = getMcpRendererLocalName(toolName);
+	return local ? contributedMcpRenderers.get(local) : undefined;
 }
 
 /** The transcript's render-only toolkit from `kilo.chat/tool-renderer` contributions. */
 export function buildToolkit(contributions: readonly RendererContribution[]): ContributedTools {
 	const byTool = new Map<string, RendererContribution[]>();
 	const categories = new Map<string, ToolCategory>();
+	const byMcpTool = new Map<string, RendererContribution[]>();
+	const mcpCategories = new Map<string, ToolCategory>();
 	for (const contribution of contributions) {
 		if (!contribution.implementation) continue;
 		for (const tool of contribution.metadata.tools.map(toolNameOf)) {
@@ -96,6 +112,13 @@ export function buildToolkit(contributions: readonly RendererContribution[]): Co
 			byTool.set(tool, chain);
 			const category = contribution.metadata.category;
 			if (category && !categories.has(tool)) categories.set(tool, category);
+		}
+		for (const local of contribution.metadata.mcpTools) {
+			const chain = byMcpTool.get(local) ?? [];
+			chain.push(contribution);
+			byMcpTool.set(local, chain);
+			const category = contribution.metadata.category;
+			if (category && !mcpCategories.has(local)) mcpCategories.set(local, category);
 		}
 	}
 	// Execution stays on the server: these are backend tools with renderers
@@ -112,12 +135,31 @@ export function buildToolkit(contributions: readonly RendererContribution[]): Co
 		const isStandalone = first.implementation?.isStandalone;
 		if (isStandalone) standaloneCalls.set(tool, isStandalone);
 	}
-	return { toolkit, categories, standaloneCalls };
+	const mcpToolRenderers = new Map<string, ToolCallMessagePartComponent>();
+	const mcpStandaloneCalls = new Map<string, StandaloneToolCall>();
+	for (const [local, chain] of byMcpTool) {
+		const first = chain[0]!;
+		mcpToolRenderers.set(local, partRenderer(rendererChain(chain)));
+		if (first.metadata.standalone) {
+			mcpStandaloneCalls.set(local, ALWAYS_STANDALONE);
+		} else if (first.implementation?.isStandalone) {
+			mcpStandaloneCalls.set(local, first.implementation.isStandalone);
+		}
+	}
+	return {
+		toolkit,
+		categories,
+		standaloneCalls,
+		mcpToolRenderers,
+		mcpCategories,
+		mcpStandaloneCalls,
+	};
 }
 
 /**
  * The window's tool renderers as the thread's toolkit. Contributed
- * categories, per-call standalone questions and MCP Apps are window-wide (pure grouping helpers and the
+ * categories, per-call standalone questions, local MCP tool renderers and MCP
+ * Apps are window-wide (pure grouping helpers, the fallback tool slot and the
  * patched projection read them), so they are published here too.
  */
 export function useContributedToolkit(): Toolkit {
@@ -126,14 +168,22 @@ export function useContributedToolkit(): Toolkit {
 	return publishToolkit(renderers, apps);
 }
 
-/** The toolkit, publishing its categories, standalone calls and hostable MCP Apps window-wide on the way. */
+/** The toolkit, publishing its categories, standalone calls, MCP renderers and hostable MCP Apps window-wide on the way. */
 function publishToolkit(
 	renderers: readonly RendererContribution[],
 	apps: readonly Contribution<typeof McpApp>[],
 ): Toolkit {
-	const { toolkit, categories, standaloneCalls } = buildToolkit(renderers);
-	setContributedToolCategories(categories);
-	setStandaloneToolCalls(standaloneCalls);
+	const {
+		toolkit,
+		categories,
+		standaloneCalls,
+		mcpToolRenderers,
+		mcpCategories,
+		mcpStandaloneCalls,
+	} = buildToolkit(renderers);
+	contributedMcpRenderers = mcpToolRenderers;
+	setContributedToolCategories(categories, mcpCategories);
+	setStandaloneToolCalls(standaloneCalls, mcpStandaloneCalls);
 	setHostableMcpApps(hostableMcpApps(apps));
 	return toolkit;
 }

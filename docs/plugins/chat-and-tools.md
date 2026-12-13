@@ -97,9 +97,11 @@ function GreetCard(props: ToolRendererProps) {
 
 - `tools` name desktop tools by their `kilo.core/tool` contribution key
   (`example.hello/greet`, never the wire name) and Kilo's built-in tools by
-  name (`bash`, `read`). The highest-priority renderer for a tool draws it
-  and gets the next one as `Original` — render it to wrap or decorate the
-  default.
+  name (`bash`, `read`). `mcpTools` match any MCP server's tool by its local
+  name after the `{server}_` prefix (`read_page` matches `pages_read_page`,
+  `pagesdev_read_page`, …); exact `tools` matches take precedence over
+  `mcpTools`. The highest-priority renderer for a tool draws it and gets the
+  next one as `Original` — render it to wrap or decorate the default.
 - `ToolRendererProps` is kilo.chat's own shape (`toolCallId`, `toolName`,
   `args`, `argsText`, `result`, `isError`, `status` running / complete /
   incomplete / requires-action), not the chat library's or Kilo's types.

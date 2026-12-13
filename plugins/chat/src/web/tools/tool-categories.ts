@@ -81,17 +81,50 @@ const TOOL_CATEGORY_BY_NAME: Record<string, ToolCategory> = {
 };
 
 let contributedCategories: ReadonlyMap<string, ToolCategory> = new Map();
+let contributedMcpCategories: ReadonlyMap<string, ToolCategory> = new Map();
+
+/** Splits a non-built-in `{server}_{local}` MCP wire name without checking contributed categories. */
+const parseMcpWireName = (toolName: string): { server: string; local: string } | undefined => {
+	if (TOOL_CATEGORY_BY_NAME[toolName.toLowerCase()]) return undefined;
+	const sep = toolName.indexOf("_");
+	if (sep <= 0) return undefined;
+	const server = toolName.slice(0, sep);
+	const local = toolName.slice(sep + 1);
+	if (!local) return undefined;
+	if (!/^[a-z][a-z0-9-]*$/i.test(server)) return undefined;
+	return { server: server.toLowerCase(), local };
+};
+
+/**
+ * Local MCP tool name for `mcpTools` renderer matching (excluding Kilo's own
+ * built-ins and the app's `desktop_*` tools, which match by exact key).
+ */
+export const getMcpRendererLocalName = (toolName: string): string | undefined => {
+	const parsed = parseMcpWireName(toolName);
+	if (!parsed || parsed.server === "desktop") return undefined;
+	return parsed.local;
+};
 
 /**
  * Categories `kilo.chat/tool-renderer` contributions give their tools (Kilo's
- * names, as called). Kilo's own tools keep theirs.
+ * names, as called, or local MCP tool names). Kilo's own tools keep theirs.
  */
-export function setContributedToolCategories(categories: ReadonlyMap<string, ToolCategory>): void {
+export function setContributedToolCategories(
+	categories: ReadonlyMap<string, ToolCategory>,
+	mcpCategories: ReadonlyMap<string, ToolCategory> = new Map(),
+): void {
 	contributedCategories = categories;
+	contributedMcpCategories = mcpCategories;
 }
 
-export const getToolCategory = (toolName: string): ToolCategory | undefined =>
-	TOOL_CATEGORY_BY_NAME[toolName.toLowerCase()] ?? contributedCategories.get(toolName);
+export const getToolCategory = (toolName: string): ToolCategory | undefined => {
+	const builtin = TOOL_CATEGORY_BY_NAME[toolName.toLowerCase()];
+	if (builtin) return builtin;
+	const exact = contributedCategories.get(toolName);
+	if (exact) return exact;
+	const local = getMcpRendererLocalName(toolName);
+	return local ? contributedMcpCategories.get(local) : undefined;
+};
 
 export const isAskQuestionTool = (toolName: string): boolean =>
 	getToolCategory(toolName) === "asking";

@@ -1,19 +1,26 @@
 import type { PartState } from "@assistant-ui/react";
 
 import type { ToolCallProps, ToolCallStatus } from "../../contracts";
+import { getMcpRendererLocalName } from "./tool-categories";
 
 /** A tool renderer's `isStandalone`: which of the tool's calls stand alone. */
 export type StandaloneToolCall = (call: ToolCallProps) => boolean;
 
 let standaloneCalls: ReadonlyMap<string, StandaloneToolCall> = new Map();
+let mcpStandaloneCalls: ReadonlyMap<string, StandaloneToolCall> = new Map();
 
 /**
  * The window's per-call standalone questions by tool name (as Kilo calls the
- * tools), from `kilo.chat/tool-renderer` implementations. Window-wide like
- * the contributed categories, since the pure grouping helpers read them.
+ * tools) and by local MCP tool name, from `kilo.chat/tool-renderer`
+ * implementations. Window-wide like the contributed categories, since the pure
+ * grouping helpers read them.
  */
-export function setStandaloneToolCalls(calls: ReadonlyMap<string, StandaloneToolCall>): void {
+export function setStandaloneToolCalls(
+	calls: ReadonlyMap<string, StandaloneToolCall>,
+	mcpCalls: ReadonlyMap<string, StandaloneToolCall> = new Map(),
+): void {
 	standaloneCalls = calls;
+	mcpStandaloneCalls = mcpCalls;
 }
 
 /**
@@ -23,7 +30,9 @@ export function setStandaloneToolCalls(calls: ReadonlyMap<string, StandaloneTool
  */
 export function isStandaloneToolCallPart(part: PartState): boolean {
 	if (part.type !== "tool-call") return false;
-	const isStandalone = standaloneCalls.get(part.toolName);
+	const exact = standaloneCalls.get(part.toolName);
+	const local = exact ? undefined : getMcpRendererLocalName(part.toolName);
+	const isStandalone = exact ?? (local ? mcpStandaloneCalls.get(local) : undefined);
 	if (!isStandalone) return false;
 	try {
 		return isStandalone({

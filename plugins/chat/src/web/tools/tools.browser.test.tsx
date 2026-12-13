@@ -485,6 +485,45 @@ describe("the tool-renderer point", () => {
 			expect(expectPresent('[data-qa-id="acme-framed"]').textContent).toMatch(/make|Build/),
 		);
 	});
+
+	it("matches mcpTools across MCP server aliases inside the folded activity group", async () => {
+		function ReadPage({ toolName, result }: ToolRendererProps) {
+			return (
+				<p data-qa-id={`acme-mcp-${toolName}`}>
+					{toolName}:{String(result)}
+				</p>
+			);
+		}
+		const mcpPlugin = contributor(
+			{
+				"kilo.chat/tool-renderer": [{ id: "read-page", mcpTools: ["read_page"] }],
+			},
+			{
+				web: {
+					register(sdk) {
+						sdk.extensions.implement(ToolRenderer, "read-page", { component: ReadPage });
+					},
+				},
+			},
+		);
+
+		await showChat(
+			chatWith([
+				toolPart("pages_read_page", { output: "Focus" }, "call_pages"),
+				toolPart("pagesdev_read_page", { output: "Plan" }, "call_pagesdev"),
+				reply("Done."),
+			]),
+			{ plugins: [mcpPlugin] },
+		);
+
+		await expandAll();
+		await expect
+			.element(page.getByTestId("acme-mcp-pages_read_page"))
+			.toHaveTextContent("pages_read_page:Focus");
+		await expect
+			.element(page.getByTestId("acme-mcp-pagesdev_read_page"))
+			.toHaveTextContent("pagesdev_read_page:Plan");
+	});
 });
 
 describe("the mcp-app point", () => {

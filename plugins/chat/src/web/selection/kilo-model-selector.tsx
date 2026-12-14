@@ -1738,6 +1738,17 @@ const EnkryptRiskIndicator: FC<{ value: number }> = ({ value }) => {
 	);
 };
 
+/** The desktop shell opens only absolute http(s) URLs; any other link would be dead. */
+function isOpenableUrl(href: string | undefined): href is string {
+	if (!href) return false;
+	try {
+		const { protocol } = new URL(href);
+		return protocol === "https:" || protocol === "http:";
+	} catch {
+		return false;
+	}
+}
+
 /** Gateway descriptions are markdown; their links open in the browser, not the app window. */
 const ModelDescription: FC<{ text: string; onOpenLink: (url: string) => void }> = ({
 	text,
@@ -1745,12 +1756,17 @@ const ModelDescription: FC<{ text: string; onOpenLink: (url: string) => void }> 
 }) => {
 	const components: Components = {
 		a: ({ node: _node, href, className, ...props }) =>
-			href ? (
+			isOpenableUrl(href) ? (
 				<ExternalLink
 					{...props}
 					href={href}
 					onOpen={onOpenLink}
+					// The popover is a React child of a model row: an activation that
+					// bubbles would also select that row's model (cmdk selects on Enter).
 					onClick={(event) => event.stopPropagation()}
+					onKeyDown={(event) => {
+						if (!isListNavigationKey(event.key)) event.stopPropagation();
+					}}
 					className={cn(
 						"text-primary-ink hover:text-primary-ink/80 underline underline-offset-2",
 						className,

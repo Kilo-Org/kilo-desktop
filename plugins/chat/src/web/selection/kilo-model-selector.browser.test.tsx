@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import type { AccountState } from "@kilo-desktop/plugin-core/contracts";
 import type { GatewayModelDetails } from "@kilo-desktop/plugin-core/contracts";
@@ -681,42 +682,53 @@ describe("KiloModelSelector", () => {
 		expect(setModel).not.toHaveBeenCalled();
 	});
 
-	it("renders a markdown model description and opens its links in the browser", async () => {
-		const setModel = vi.fn();
-		const host = await renderSelectorHost({
-			selection: {
-				model: { providerID: "kilo", modelID: "kilo-auto/free" },
-				setModel,
-				catalog: {
-					...kiloCatalog,
-					models: [
-						{
-							id: "kilo/kilo-auto/free",
-							name: "Auto Free",
-							providerID: "kilo",
-							modelID: "kilo-auto/free",
-							description:
-								"**Warning**: prompts may be logged. [Learn more](https://example.com/free-models)",
-							isFree: true,
-						},
-					],
+	it.each([{ activation: "click" }, { activation: "Enter" }])(
+		"renders a markdown model description and opens its links on $activation",
+		async ({ activation }) => {
+			const setModel = vi.fn();
+			const host = await renderSelectorHost({
+				selection: {
+					model: { providerID: "kilo", modelID: "kilo-auto/free" },
+					setModel,
+					catalog: {
+						...kiloCatalog,
+						models: [
+							{
+								id: "kilo/kilo-auto/free",
+								name: "Auto Free",
+								providerID: "kilo",
+								modelID: "kilo-auto/free",
+								description:
+									"**Warning**: prompts may be logged. [Learn more](https://example.com/free-models) or see [the docs](/docs).",
+								isFree: true,
+							},
+						],
+					},
+					isCatalogPending: false,
 				},
-				isCatalogPending: false,
-			},
-		});
-		const { screen } = host;
+			});
+			const { screen } = host;
 
-		await screen.getByTestId("kilo-model-selector-trigger").click();
-		await screen.getByTestId("kilo-model-info-kilo/kilo-auto/free").click();
-		const popover = screen.getByTestId("kilo-model-info-popover-kilo/kilo-auto/free");
-		await expect.element(popover).toBeVisible();
-		expect(popover.element().querySelector("strong")?.textContent).toBe("Warning");
+			await screen.getByTestId("kilo-model-selector-trigger").click();
+			await screen.getByTestId("kilo-model-info-kilo/kilo-auto/free").click();
+			const popover = screen.getByTestId("kilo-model-info-popover-kilo/kilo-auto/free");
+			await expect.element(popover).toBeVisible();
+			expect(popover.element().querySelector("strong")?.textContent).toBe("Warning");
+			await expect.element(popover.getByText("the docs")).toBeVisible();
+			await expect.element(popover.getByRole("link", { name: "the docs" })).not.toBeInTheDocument();
 
-		await popover.getByRole("link", { name: "Learn more" }).click();
+			const link = popover.getByRole("link", { name: "Learn more" });
+			if (activation === "click") {
+				await link.click();
+			} else {
+				link.element().focus();
+				await userEvent.keyboard("{Enter}");
+			}
 
-		await expect.poll(() => host.opened).toEqual(["https://example.com/free-models"]);
-		expect(setModel).not.toHaveBeenCalled();
-	});
+			await expect.poll(() => host.opened).toEqual(["https://example.com/free-models"]);
+			expect(setModel).not.toHaveBeenCalled();
+		},
+	);
 
 	it("uses the Kilo logo when a model publisher has no registered icon", async () => {
 		const screen = await renderSelector({

@@ -484,6 +484,8 @@ export function createLocalInferenceMainEntry(
 							const listed = await catalog.list(input?.source);
 							// A fresh snapshot can name the maximum context of older downloads;
 							// Kilo's `limit` and the router preset must follow it, not only the UI.
+							// Both read the cached snapshot, which only the newest read writes,
+							// so overlapping reads never reconcile to a stale one.
 							if (maxContextLengths() !== before) {
 								sync();
 								void service.reconcile().catch(() => undefined);

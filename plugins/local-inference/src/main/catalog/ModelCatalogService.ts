@@ -30,6 +30,10 @@ export class ModelCatalogService {
 	readonly #resolveSource: (key: string | undefined) => CatalogSourceEntry | null;
 	readonly #readHardwareProfile: () => Promise<LocalInferenceHardwareProfile>;
 	readonly #cachedCatalogs = new Map<string, ModelCatalog>();
+	/** Each catalog's newest read or invalidation; only that read may cache. */
+	readonly #generations = new Map<string, number>();
+	/** Bumped when every snapshot is forgotten. */
+	#epoch = 0;
 
 	constructor(
 		resolveSource: (key: string | undefined) => CatalogSourceEntry | null,
@@ -41,15 +45,35 @@ export class ModelCatalogService {
 
 	/** Forgets one catalog's snapshot (its account changed), or every snapshot. */
 	invalidate(key?: string): void {
-		if (key === undefined) this.#cachedCatalogs.clear();
-		else this.#cachedCatalogs.delete(key);
+		if (key === undefined) {
+			this.#cachedCatalogs.clear();
+			this.#epoch += 1;
+		} else {
+			this.#cachedCatalogs.delete(key);
+			this.#bumpGeneration(key);
+		}
 	}
 
+	/**
+	 * Reads overlap (a refetch under a new account while the last is in flight),
+	 * so only the newest read started since the last invalidation is cached: an
+	 * older or invalidated one finishing last never replaces it.
+	 */
 	async list(sourceKey?: string): Promise<ModelCatalog> {
 		const { key, source } = this.#requireSource(sourceKey);
+		const generation = this.#bumpGeneration(key);
+		const epoch = this.#epoch;
 		const catalog = modelCatalogSchema.parse(await source.list());
-		this.#cachedCatalogs.set(key, catalog);
+		if (this.#generations.get(key) === generation && this.#epoch === epoch) {
+			this.#cachedCatalogs.set(key, catalog);
+		}
 		return catalog;
+	}
+
+	#bumpGeneration(key: string): number {
+		const generation = (this.#generations.get(key) ?? 0) + 1;
+		this.#generations.set(key, generation);
+		return generation;
 	}
 
 	/**

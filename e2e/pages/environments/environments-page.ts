@@ -75,6 +75,8 @@ export class EnvironmentsPage {
 	private readonly createLocationInput = () => getLocatorByTestId("environments-create-location");
 	private readonly createSubmit = () => getLocatorByTestId("environments-create-submit");
 	private readonly createSuccess = () => getLocatorByTestId("environments-create-success");
+	private readonly createPackageRow = (name: string) =>
+		getLocatorByTestId("environments-create-package-row").filter({ hasText: name });
 	private readonly createPrefixError = () => getLocatorByTestId("environments-create-prefix-error");
 	private readonly createCancelButton = () =>
 		this.createDialog().getByRole("button", { name: "Cancel" });
@@ -105,6 +107,10 @@ export class EnvironmentsPage {
 	private readonly environmentDetailAddPackage = () =>
 		// The Settings modal portals the page header's actions out of the detail subtree.
 		getLocatorByTestId("settings-section-actions").getByTestId("environments-conda-detail-add-pkg");
+	// The badge rides the page header's title slot, which the Settings modal portals out of the
+	// detail subtree, so it is located by test id alone.
+	private readonly pythonVersionBadge = () =>
+		getLocatorByTestId("environments-conda-detail-python");
 	private readonly addPackageDialog = () => getLocatorByTestId("environments-conda-add-pkg-dialog");
 	private readonly addPackageSearch = () => getLocatorByTestId("environments-conda-add-pkg-search");
 	private readonly addPackageChannelsButton = () =>
@@ -118,6 +124,8 @@ export class EnvironmentsPage {
 		getLocatorByTestId("environments-conda-add-pkg-row").filter({ hasText: name });
 	private readonly addPackageRowName = (name: string) =>
 		this.addPackageRow(name).getByText(name, { exact: true });
+	private readonly addPackageCancelButton = () =>
+		this.addPackageDialog().getByRole("button", { name: "Cancel" });
 	private readonly addPackageInstall = () =>
 		getLocatorByTestId("environments-conda-add-pkg-install-btn");
 	private readonly detailPackageRow = (name: string) =>
@@ -244,6 +252,21 @@ export class EnvironmentsPage {
 		);
 	}
 
+	/** The detail page reflects the Python version in the environment's package list. */
+	async verifyPythonVersion(environmentName: string, version: string): Promise<void> {
+		await this.openEnvironment(environmentName);
+		await expectElementToContainText(this.pythonVersionBadge(), `Python ${version}`, {
+			message: `The environment should report Python ${version}`,
+		});
+	}
+
+	/** Opens an environment's Add Package dialog. */
+	async openAddPackageDialog(environmentName: string): Promise<void> {
+		await this.openEnvironment(environmentName);
+		await click(this.environmentDetailAddPackage());
+		await expectElementToBeVisible(this.addPackageDialog(), "The Add Package dialog should open");
+	}
+
 	/** Opens the channel chooser and leaves only the vendored channel selected. */
 	async selectLocalPackageChannel(): Promise<void> {
 		await click(this.addPackageChannelsButton());
@@ -267,6 +290,38 @@ export class EnvironmentsPage {
 		await expectElementToBeHidden(this.channelChooser(), "The channel chooser should close");
 	}
 
+	/**
+	 * The channel chooser offers exactly the configured channels. The sandbox configures only
+	 * the vendored channel, so it is listed and the product fallbacks are not.
+	 */
+	async verifyPackageChannels(): Promise<void> {
+		await click(this.addPackageChannelsButton());
+		await expectElementToBeVisible(this.channelChooser(), "The channel chooser should open");
+		await expectElementToBeVisible(
+			this.localChannel(),
+			"The configured vendored channel should be listed",
+		);
+		await expectElementToBeHidden(
+			this.channelOption(environmentsData.packageActions.defaultsChannel),
+			"A configured channel set should not add the defaults fallback",
+		);
+		await expectElementToBeHidden(
+			this.channelOption(environmentsData.packageActions.condaForgeChannel),
+			"A configured channel set should not add the conda-forge fallback",
+		);
+		await pressPageKeyboard("Escape");
+		await expectElementToBeHidden(this.channelChooser(), "The channel chooser should close");
+	}
+
+	/** Cancel closes the Add Package dialog without changing the environment. */
+	async cancelAddPackageDialog(): Promise<void> {
+		await click(this.addPackageCancelButton());
+		await expectElementToBeHidden(
+			this.addPackageDialog(),
+			"Cancel should close the Add Package dialog",
+		);
+	}
+
 	private async deselectChannelIfOffered(channel: string): Promise<void> {
 		const option = this.channelOption(channel);
 		// Probe only: the chooser offers product channels only when conda reports them.
@@ -282,9 +337,7 @@ export class EnvironmentsPage {
 
 	/** Installs the local channel's package through the Add Package dialog. */
 	async addPackage(environmentName: string, packageName: string): Promise<void> {
-		await this.openEnvironment(environmentName);
-		await click(this.environmentDetailAddPackage());
-		await expectElementToBeVisible(this.addPackageDialog(), "The Add Package dialog should open");
+		await this.openAddPackageDialog(environmentName);
 		await this.selectLocalPackageChannel();
 		await fill(this.addPackageSearch(), packageName);
 		const row = this.addPackageRow(packageName);
@@ -425,12 +478,25 @@ export class EnvironmentsPage {
 	 * arrive from the real bridge's `conda.info`, the one field the popup cannot render without.
 	 */
 	async openCreateDialog(): Promise<void> {
+		await this.openCreateDialogShell();
+		await this.waitForCreateLocation();
+	}
+
+	/**
+	 * Opens the Create environment popup and returns once it is visible, before waiting for the
+	 * location. The dialog's package search starts at mount, so a caller that measures the first
+	 * package page can start timing here, from the open, rather than after the location arrives.
+	 */
+	private async openCreateDialogShell(): Promise<void> {
 		await click(this.newEnvironmentMenu());
 		await click(this.createMenuItem());
 		await expectElementToBeVisible(
 			this.createDialog(),
 			"Create new should open the Create environment popup",
 		);
+	}
+
+	private async waitForCreateLocation(): Promise<void> {
 		await expectElementValueNotToBeEmpty(this.createLocationInput(), {
 			message: "The popup should fill its location from conda",
 		});
@@ -517,6 +583,24 @@ export class EnvironmentsPage {
 		await this.openCreateDialog();
 		await this.createEnvironment(name);
 		await this.cancelCreateDialog();
+	}
+
+	/**
+	 * The create dialog's first package page must render within `budgetMs` of the dialog opening.
+	 * Time from the open itself, not after the location field fills: the package search starts at
+	 * mount, so measuring only from the location wait would miss a load already underway. The row
+	 * wait then spends the remaining budget, so an over-budget load fails instead of getting a
+	 * fresh window.
+	 */
+	async verifyCreatePackageListLoadsWithin(packageName: string, budgetMs: number): Promise<void> {
+		await this.openCreateDialogShell();
+		const deadline = Date.now() + budgetMs;
+		const remaining = () => Math.max(deadline - Date.now(), 1);
+		await expectElementToBeVisible(this.createPackageRow(packageName), {
+			message: `The first package page should load within ${budgetMs}ms of the dialog opening`,
+			// The dialog's search starts at mount; the budget covers only its first page.
+			timeout: remaining(),
+		});
 	}
 
 	async cancelCreateDialog(): Promise<void> {

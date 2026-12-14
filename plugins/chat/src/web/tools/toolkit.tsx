@@ -1,4 +1,5 @@
 import type {
+	PartState,
 	ToolCallMessagePartComponent,
 	ToolCallMessagePartProps,
 	Toolkit,
@@ -12,6 +13,7 @@ import { toolWireName } from "@kilo-desktop/plugin-core/contracts";
 import {
 	McpApp,
 	ToolRenderer,
+	type ToolCallStatus,
 	type ToolCategory,
 	type ToolRendererImplementation,
 } from "../../contracts";
@@ -77,6 +79,8 @@ function partRenderer(Chain: ComponentType<ToolCallProps>): ToolCallMessagePartC
 	return memo(Part);
 }
 
+export type InlineToolCall = (call: ToolCallProps) => boolean;
+
 export interface ContributedTools {
 	readonly toolkit: Toolkit;
 	readonly categories: ReadonlyMap<string, ToolCategory>;
@@ -86,16 +90,44 @@ export interface ContributedTools {
 	readonly mcpToolRenderers: ReadonlyMap<string, ToolCallMessagePartComponent>;
 	readonly mcpCategories: ReadonlyMap<string, ToolCategory>;
 	readonly mcpStandaloneCalls: ReadonlyMap<string, StandaloneToolCall>;
+	/** Per-call inline predicates by exact tool name (`inline: true` or `isInline`). */
+	readonly inlineCalls: ReadonlyMap<string, InlineToolCall>;
+	/** Per-call inline predicates by local MCP tool name (`inline: true` or `isInline`). */
+	readonly mcpInlineCalls: ReadonlyMap<string, InlineToolCall>;
 }
 
-const ALWAYS_STANDALONE: StandaloneToolCall = () => true;
+const ALWAYS_TRUE: StandaloneToolCall = () => true;
 
 let contributedMcpRenderers: ReadonlyMap<string, ToolCallMessagePartComponent> = new Map();
+let contributedInlineCalls: ReadonlyMap<string, InlineToolCall> = new Map();
+let contributedMcpInlineCalls: ReadonlyMap<string, InlineToolCall> = new Map();
 
 /** Renderer contributed via `mcpTools` for a tool's local MCP name, when any. */
 export function getMcpToolRenderer(toolName: string): ToolCallMessagePartComponent | undefined {
 	const local = getMcpRendererLocalName(toolName);
 	return local ? contributedMcpRenderers.get(local) : undefined;
+}
+
+/** Whether a tool call's contributed renderer draws a self-describing row directly in an expanded activity group. */
+export function isInlineToolCallPart(part: PartState | undefined): boolean {
+	if (!part || part.type !== "tool-call") return false;
+	const exact = contributedInlineCalls.get(part.toolName);
+	const local = exact ? undefined : getMcpRendererLocalName(part.toolName);
+	const isInline = exact ?? (local ? contributedMcpInlineCalls.get(local) : undefined);
+	if (!isInline) return false;
+	try {
+		return isInline({
+			toolCallId: part.toolCallId,
+			toolName: part.toolName,
+			args: part.args,
+			argsText: part.argsText,
+			...(part.result === undefined ? {} : { result: part.result }),
+			...(part.isError === undefined ? {} : { isError: part.isError }),
+			status: part.status as ToolCallStatus,
+		});
+	} catch {
+		return false;
+	}
 }
 
 /** The transcript's render-only toolkit from `kilo.chat/tool-renderer` contributions. */
@@ -125,6 +157,7 @@ export function buildToolkit(contributions: readonly RendererContribution[]): Co
 	// only (not `externalTool()`, which needs the "use generative" compiler).
 	const toolkit: Toolkit = {};
 	const standaloneCalls = new Map<string, StandaloneToolCall>();
+	const inlineCalls = new Map<string, InlineToolCall>();
 	for (const [tool, chain] of byTool) {
 		const first = chain[0]!;
 		toolkit[tool] = {
@@ -134,16 +167,27 @@ export function buildToolkit(contributions: readonly RendererContribution[]): Co
 		};
 		const isStandalone = first.implementation?.isStandalone;
 		if (isStandalone) standaloneCalls.set(tool, isStandalone);
+		if (first.metadata.inline) {
+			inlineCalls.set(tool, ALWAYS_TRUE);
+		} else if (first.implementation?.isInline) {
+			inlineCalls.set(tool, first.implementation.isInline);
+		}
 	}
 	const mcpToolRenderers = new Map<string, ToolCallMessagePartComponent>();
 	const mcpStandaloneCalls = new Map<string, StandaloneToolCall>();
+	const mcpInlineCalls = new Map<string, InlineToolCall>();
 	for (const [local, chain] of byMcpTool) {
 		const first = chain[0]!;
 		mcpToolRenderers.set(local, partRenderer(rendererChain(chain)));
 		if (first.metadata.standalone) {
-			mcpStandaloneCalls.set(local, ALWAYS_STANDALONE);
+			mcpStandaloneCalls.set(local, ALWAYS_TRUE);
 		} else if (first.implementation?.isStandalone) {
 			mcpStandaloneCalls.set(local, first.implementation.isStandalone);
+		}
+		if (first.metadata.inline) {
+			mcpInlineCalls.set(local, ALWAYS_TRUE);
+		} else if (first.implementation?.isInline) {
+			mcpInlineCalls.set(local, first.implementation.isInline);
 		}
 	}
 	return {
@@ -153,6 +197,8 @@ export function buildToolkit(contributions: readonly RendererContribution[]): Co
 		mcpToolRenderers,
 		mcpCategories,
 		mcpStandaloneCalls,
+		inlineCalls,
+		mcpInlineCalls,
 	};
 }
 
@@ -180,8 +226,12 @@ function publishToolkit(
 		mcpToolRenderers,
 		mcpCategories,
 		mcpStandaloneCalls,
+		inlineCalls,
+		mcpInlineCalls,
 	} = buildToolkit(renderers);
 	contributedMcpRenderers = mcpToolRenderers;
+	contributedInlineCalls = inlineCalls;
+	contributedMcpInlineCalls = mcpInlineCalls;
 	setContributedToolCategories(categories, mcpCategories);
 	setStandaloneToolCalls(standaloneCalls, mcpStandaloneCalls);
 	setHostableMcpApps(hostableMcpApps(apps));

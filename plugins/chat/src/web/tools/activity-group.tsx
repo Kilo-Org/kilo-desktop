@@ -48,6 +48,7 @@ import { usePendingInteractions } from "../interactions/PendingInteractionsConte
 import { ReasoningText } from "../thread/reasoning";
 import { getGroupDiffStats } from "./tool-diff-stats";
 import { DiffCounts } from "./tool-ui-shared";
+import { isInlineToolCallPart } from "./toolkit";
 
 /**
  * Thinking segments reuse the reasoning scroll box — capped height with
@@ -871,7 +872,24 @@ const ActivitySubgroupImpl: FC<PropsWithChildren<{ group: GroupLike; kind: Activ
 		typeof soloPart.args?.command === "string" &&
 		soloPart.args.command.trim().length > 0;
 
+	const inlineRows =
+		segment.indices.length > 0 &&
+		segment.indices.every((index) => isInlineToolCallPart(parts[index]));
+
 	if (streamCollapsed && !statusActive && !isSettlingSegment) return null;
+
+	// Self-describing inline tool rows render directly in the expanded activity
+	// group without wrapping them in an extra collapsed subgroup disclosure.
+	if (inlineRows) {
+		if (streamCollapsed && !hasPendingPermission) return null;
+		return (
+			<ActivitySubgroupContext.Provider value={subgroupContext}>
+				<ActivitySubgroupManualOpenContext.Provider value={keepActivitySubgroupOpen}>
+					<div className="flex flex-col">{children}</div>
+				</ActivitySubgroupManualOpenContext.Provider>
+			</ActivitySubgroupContext.Provider>
+		);
+	}
 
 	// A single label-only activity is fully described by its header. Multiple
 	// items need a disclosure for their child list; asking is the exception

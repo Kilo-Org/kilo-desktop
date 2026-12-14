@@ -106,8 +106,10 @@ function GreetCard(props: ToolRendererProps) {
   `args`, `argsText`, `result`, `isError`, `status` running / complete /
   incomplete / requires-action), not the chat library's or Kilo's types.
 - `standalone: true` keeps calls out of activity groups and the settled
-  turn's fold (cards that stay actionable); `category` puts them in a
-  built-in group (`editing`, `terminal`, `web`…).
+  turn's fold (cards that stay actionable); `inline: true` (or `isInline(call)`
+  next to `component`) keeps calls inside the turn's fold and activity group
+  without wrapping them in a collapsed subgroup disclosure; `category` puts
+  them in a built-in group (`editing`, `terminal`, `web`…).
 - To pull out only some calls (a failure the person can fix), implement
   `isStandalone(call)` next to `component`; it is asked of the tool's
   highest-priority renderer. kilo.environments uses it for package policy and

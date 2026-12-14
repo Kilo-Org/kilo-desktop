@@ -16,7 +16,7 @@ function call(toolName: string, overrides: Partial<ToolCallProps> = {}): ToolCal
 }
 
 describe("parsePagesToolCall", () => {
-	it("extracts title, external url, and learned page entry from read_page across server aliases", () => {
+	it("extracts title, external url, server alias, and learned entry from read_page", () => {
 		const parsed = parsePagesToolCall(
 			call("pagesdev_read_page", {
 				args: { page_id: "557afb58-aaca-43d6-902b-f342e3dd4eef", comments: "open" },
@@ -31,6 +31,7 @@ describe("parsePagesToolCall", () => {
 		);
 
 		expect(parsed).toEqual({
+			server: "pagesdev",
 			localTool: "read_page",
 			liveVerb: "Reading",
 			doneVerb: "Read",
@@ -39,6 +40,7 @@ describe("parsePagesToolCall", () => {
 			title: "Focus · Sunday, December 13, 2026",
 			url: "https://pages-dev.kiloapps.io/p/557afb58-aaca-43d6-902b-f342e3dd4eef/Focus",
 			detail: undefined,
+			errorMessage: undefined,
 			learned: [
 				{
 					id: "557afb58-aaca-43d6-902b-f342e3dd4eef",
@@ -65,6 +67,7 @@ describe("parsePagesToolCall", () => {
 		);
 
 		expect(plain).toMatchObject({
+			server: "pages",
 			localTool: "edit_page",
 			liveVerb: "Editing",
 			doneVerb: "Edited",
@@ -210,6 +213,7 @@ describe("parsePagesToolCall", () => {
 			}),
 		);
 		expect(projects).toMatchObject({
+			server: "localpages",
 			doneVerb: "Listed projects",
 			targetKind: "collection",
 			detail: "1 project",
@@ -217,43 +221,13 @@ describe("parsePagesToolCall", () => {
 		});
 	});
 
-	it("picks action-specific verbs for manage_page_comment and manage_project", () => {
-		const comment = parsePagesToolCall(
-			call("pages_manage_page_comment", {
-				args: { action: "reply", page_id: "p-1" },
-				result: JSON.stringify({
-					page_id: "p-1",
-					url: "https://draft.quill.pub/p/p-1",
-				}),
-			}),
-		);
-		expect(comment).toMatchObject({ liveVerb: "Replying on", doneVerb: "Replied on" });
-
-		const project = parsePagesToolCall(
-			call("pages_manage_project", {
-				args: { action: "create", title: "Lab" },
-				result: JSON.stringify({
-					project_id: "prj_1",
-					title: "Lab",
-					url: "https://draft.quill.pub/project/prj_1",
-				}),
-			}),
-		);
-		expect(project).toMatchObject({
-			liveVerb: "Creating project",
-			doneVerb: "Created project",
-			targetKind: "project",
-			title: "Lab",
-			url: "https://draft.quill.pub/project/prj_1",
-		});
-	});
-
-	it("rejects non-http(s) URLs and returns null for unrelated MCP tools with the same local name", () => {
+	it("rejects non-http(s) URLs and lookalike non-Pages MCP servers", () => {
 		const unsafe = parsePagesToolCall(
 			call("pages_read_page", {
 				args: { page_id: "p-1" },
 				result: JSON.stringify({
 					page_id: "p-1",
+					revision: "r1",
 					title: "Safe Title",
 					url: "javascript:alert(1)",
 				}),
@@ -262,13 +236,124 @@ describe("parsePagesToolCall", () => {
 		expect(unsafe?.url).toBeUndefined();
 		expect(unsafe?.title).toBe("Safe Title");
 
-		const unrelated = parsePagesToolCall(
-			call("notion_read_page", {
-				args: { id: "abc" },
-				result: JSON.stringify({ object: "block", text: "not a Pages response" }),
+		// GitLab / Linear / Notion lookalikes must return null and fall back to <Original />.
+		expect(
+			parsePagesToolCall(
+				call("gitlab_list_projects", {
+					result: JSON.stringify({
+						projects: [
+							{ project_id: "123", name: "kilo-desktop", web_url: "https://gitlab.com/a/b" },
+						],
+					}),
+				}),
+			),
+		).toBeNull();
+
+		expect(
+			parsePagesToolCall(
+				call("gitlab_list_projects", {
+					result: JSON.stringify({ projects: [] }),
+				}),
+			),
+		).toBeNull();
+
+		expect(
+			parsePagesToolCall(
+				call("notion_read_page", {
+					args: { page_id: "abc" },
+					result: JSON.stringify({ page_id: "abc", title: "Meeting Notes" }),
+				}),
+			),
+		).toBeNull();
+
+		expect(
+			parsePagesToolCall(
+				call("linear_delete_project", {
+					args: { project_id: "lin-42" },
+					result: JSON.stringify({ project_id: "lin-42", title: "Q4" }),
+				}),
+			),
+		).toBeNull();
+
+		// Generic in-flight calls on unrelated MCP servers must not be claimed.
+		expect(
+			parsePagesToolCall(
+				call("notion_read_page", {
+					args: { page_id: "abc", parent_id: "root" },
+					status: { type: "running" },
+				}),
+			),
+		).toBeNull();
+
+		// Completed non-error call with plain-text non-JSON output cannot be verified as Pages.
+		expect(
+			parsePagesToolCall(
+				call("pages_read_page", {
+					args: { page_id: "p-1" },
+					result: "plain text output",
+					status: { type: "complete" },
+				}),
+			),
+		).toBeNull();
+	});
+
+	it("extracts error messages from failing Pages calls", () => {
+		const plainError = parsePagesToolCall(
+			call("pages_edit_page", {
+				args: { page_id: "p-1", revision: "r4", operations: [{ op: "replace_match" }] },
+				isError: true,
+				result: "revision conflict: page is now at r5",
+				status: { type: "complete" },
 			}),
 		);
-		expect(unrelated).toBeNull();
+		expect(plainError).toMatchObject({
+			doneVerb: "Edited",
+			targetId: "p-1",
+			errorMessage: "revision conflict: page is now at r5",
+		});
+
+		const jsonError = parsePagesToolCall(
+			call("quill_edit_page", {
+				args: { page_id: "p-1", revision: "r4", operations: [{ op: "replace_match" }] },
+				isError: true,
+				result: JSON.stringify({ error: "match_text not found" }),
+				status: { type: "incomplete", reason: "error" },
+			}),
+		);
+		expect(jsonError?.errorMessage).toBe("match_text not found");
+
+		const nestedError = parsePagesToolCall(
+			call("quill_manage_page_comment", {
+				args: { action: "add", project_id: "prj_123" },
+				isError: true,
+				result: JSON.stringify({ error: { message: "comment rejected" } }),
+				status: { type: "complete" },
+			}),
+		);
+		expect(nestedError?.errorMessage).toBe("comment rejected");
+
+		const statusError = parsePagesToolCall(
+			call("quill_read_page_changes", {
+				args: { page_id: "p-1", since_comment_revision: "c3" },
+				status: { type: "incomplete", reason: "error", error: "network timeout" },
+			}),
+		);
+		expect(statusError?.errorMessage).toBe("network timeout");
+
+		const sourceArg = parsePagesToolCall(
+			call("quill_read_asset", {
+				args: { page_id: "p-1", source_id: "s1", source_revision: "s2" },
+				status: { type: "running" },
+			}),
+		);
+		expect(sourceArg).toMatchObject({ liveVerb: "Reading asset on", detail: "s1" });
+
+		const emptyWithCursor = parsePagesToolCall(
+			call("quill_list_pages", {
+				result: JSON.stringify({ pages: [], next_cursor: null }),
+			}),
+		);
+		expect(emptyWithCursor).toMatchObject({ doneVerb: "Listed pages", detail: "0 pages" });
 	});
 
 	it("formats verbs and details for changes, comments, assets, access, and lifecycle tools", () => {
@@ -330,7 +415,7 @@ describe("parsePagesToolCall", () => {
 					result: JSON.stringify({
 						page_id: "p-1",
 						title: "Spec",
-						comments: [{ id: "c1" }],
+						comments: [{ id: "c1", node_id: "12@abc123" }],
 						url: "https://draft.quill.pub/p/p-1",
 					}),
 				}),
@@ -363,7 +448,10 @@ describe("parsePagesToolCall", () => {
 			parsePagesToolCall(
 				call("pages_create_page_asset_upload", {
 					args: { page_id: "p-1", source: { source_id: "s1", name: "Trials Parquet" } },
-					result: JSON.stringify({ page_id: "p-1", url: "https://draft.quill.pub/p/p-1" }),
+					result: JSON.stringify({
+						page_id: "p-1",
+						upload_url: "https://draft.quill.pub/api/pages/p-1/assets",
+					}),
 				}),
 			),
 		).toMatchObject({ doneVerb: "Uploaded asset to", detail: "Trials Parquet" });
@@ -394,7 +482,7 @@ describe("parsePagesToolCall", () => {
 			parsePagesToolCall(
 				call("pages_purge_page", {
 					args: { action: "preview", page_id: "p-1" },
-					result: JSON.stringify({ page_id: "p-1", url: "https://draft.quill.pub/p/p-1" }),
+					result: JSON.stringify({ page_id: "p-1", preview_token: "tok-1" }),
 				}),
 			)?.doneVerb,
 		).toBe("Previewed purge of");

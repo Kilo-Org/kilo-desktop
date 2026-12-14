@@ -524,6 +524,49 @@ describe("the tool-renderer point", () => {
 			.element(page.getByTestId("acme-mcp-pagesdev_read_page"))
 			.toHaveTextContent("pagesdev_read_page:Plan");
 	});
+
+	it("renders inline mcpTools rows directly inside the activity group without an extra subgroup fold", async () => {
+		function InlinePage({ toolName, result }: ToolRendererProps) {
+			return (
+				<p data-qa-id={`acme-inline-${toolName}`}>
+					{toolName}:{String(result)}
+				</p>
+			);
+		}
+		const inlinePlugin = contributor(
+			{
+				"kilo.chat/tool-renderer": [
+					{ id: "inline-page", mcpTools: ["create_page", "edit_page"], inline: true },
+				],
+			},
+			{
+				web: {
+					register(sdk) {
+						sdk.extensions.implement(ToolRenderer, "inline-page", { component: InlinePage });
+					},
+				},
+			},
+		);
+
+		await showChat(
+			chatWith([
+				toolPart("pages_create_page", { output: "Starters" }, "call_create"),
+				toolPart("pages_edit_page", { output: "Starters" }, "call_edit"),
+				reply("Done."),
+			]),
+			{ plugins: [inlinePlugin] },
+		);
+
+		// Open only the outer turn fold and the activity group — NO nested subgroup disclosure click.
+		await expandUntil([turnWork, button(/tools? used/i)], () => {
+			expect(expectPresent('[data-qa-id="acme-inline-pages_create_page"]').textContent).toBe(
+				"pages_create_page:Starters",
+			);
+			expect(expectPresent('[data-qa-id="acme-inline-pages_edit_page"]').textContent).toBe(
+				"pages_edit_page:Starters",
+			);
+		});
+	});
 });
 
 describe("the mcp-app point", () => {

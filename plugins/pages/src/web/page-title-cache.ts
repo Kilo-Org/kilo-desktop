@@ -1,6 +1,6 @@
 /**
- * Window-scoped cache of Pages titles and external URLs keyed by `page_id` or
- * `project_id`.
+ * Window-scoped cache of Pages titles and external URLs keyed by
+ * `${server}:${id}` (`page_id` or `project_id`).
  *
  * Ownership & rationale: Pages mutation responses (`edit_page`,
  * `read_page_changes`, `manage_page_comment`, `move_page`, `read_asset`)
@@ -11,6 +11,8 @@
  * before a title-bearing sibling still resolve once it mounts.
  *
  * Invariants:
+ * - Keyed by `${server}:${id}` so separate Pages MCP servers (`pages`,
+ *   `pagesdev`, `localpages`) never cross-pollinate titles or URLs.
  * - Bounded to `MAX_ENTRIES` (oldest evicted first) so long-running windows
  *   never accumulate unbounded memory.
  * - Merging never drops an already-known `title` or replaces a slugged URL
@@ -30,6 +32,10 @@ const MAX_ENTRIES = 500;
 const store = new Map<string, KnownPageInfo>();
 const listeners = new Set<() => void>();
 
+function cacheKey(server: string, id: string): string {
+	return `${server.toLowerCase()}:${id}`;
+}
+
 export function pickPreferredUrl(
 	existing: string | undefined,
 	incoming: string | undefined,
@@ -41,12 +47,14 @@ export function pickPreferredUrl(
 	return incoming;
 }
 
-/** Records learned page/project metadata and notifies subscribed rows on any change. */
-export function rememberPages(entries: readonly KnownPageEntry[]): void {
+/** Records learned page/project metadata for one MCP server and notifies subscribed rows on change. */
+export function rememberPages(server: string, entries: readonly KnownPageEntry[]): void {
+	if (!server) return;
 	let changed = false;
 	for (const entry of entries) {
 		if (!entry.id) continue;
-		const prev = store.get(entry.id);
+		const key = cacheKey(server, entry.id);
+		const prev = store.get(key);
 		const nextTitle = entry.title ?? prev?.title;
 		const nextUrl = pickPreferredUrl(prev?.url, entry.url);
 		if (prev && prev.title === nextTitle && prev.url === nextUrl) continue;
@@ -54,7 +62,7 @@ export function rememberPages(entries: readonly KnownPageEntry[]): void {
 			const oldest = store.keys().next().value;
 			if (oldest !== undefined) store.delete(oldest);
 		}
-		store.set(entry.id, { title: nextTitle, url: nextUrl });
+		store.set(key, { title: nextTitle, url: nextUrl });
 		changed = true;
 	}
 	if (changed) {
@@ -62,8 +70,11 @@ export function rememberPages(entries: readonly KnownPageEntry[]): void {
 	}
 }
 
-export function getKnownPage(id: string | undefined): KnownPageInfo | undefined {
-	return id ? store.get(id) : undefined;
+export function getKnownPage(
+	server: string | undefined,
+	id: string | undefined,
+): KnownPageInfo | undefined {
+	return server && id ? store.get(cacheKey(server, id)) : undefined;
 }
 
 export function subscribeKnownPages(listener: () => void): () => void {
@@ -73,12 +84,15 @@ export function subscribeKnownPages(listener: () => void): () => void {
 	};
 }
 
-/** Reactive lookup of a page or project's remembered title and URL. */
-export function useKnownPage(id: string | undefined): KnownPageInfo | undefined {
+/** Reactive lookup of a page or project's remembered title and URL within one MCP server. */
+export function useKnownPage(
+	server: string | undefined,
+	id: string | undefined,
+): KnownPageInfo | undefined {
 	return useSyncExternalStore(
 		subscribeKnownPages,
-		() => getKnownPage(id),
-		() => getKnownPage(id),
+		() => getKnownPage(server, id),
+		() => getKnownPage(server, id),
 	);
 }
 

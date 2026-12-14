@@ -9,6 +9,8 @@ export interface KnownPageEntry {
 }
 
 export interface ParsedPagesToolCall {
+	/** Normalized lowercase MCP server alias (prefix before `_`). */
+	readonly server: string;
 	readonly localTool: PagesMcpToolName;
 	readonly liveVerb: string;
 	readonly doneVerb: string;
@@ -21,12 +23,48 @@ export interface ParsedPagesToolCall {
 	readonly url?: string | undefined;
 	/** Compact secondary detail (query, result count, edit count, section, or source). */
 	readonly detail?: string | undefined;
+	/** Error detail extracted from a failing call's output or status. */
+	readonly errorMessage?: string | undefined;
 	/** `{ id, title, url }` entries learned from this call for the window's title cache. */
 	readonly learned: readonly KnownPageEntry[];
 }
 
 const KNOWN_TOOLS = new Set<string>(PAGES_MCP_TOOLS);
 const PAGES_PATH_RE = /\/(?:p|project)\/[^/]+/;
+const PAGES_UPLOAD_PATH_RE = /\/api\/(?:pages|projects)\//;
+const PAGES_PROJECT_ID_RE = /^prj_/;
+const PAGES_REVISION_RE = /^r\d+$/;
+const PAGES_COMMENT_REVISION_RE = /^c\d+$/;
+const PAGES_SOURCE_REVISION_RE = /^s\d+$/;
+const AUTOMERGE_NODE_ID_RE = /^\d+@[0-9a-f]+$/i;
+
+const PAGES_EDIT_OPS = new Set([
+	"set_title",
+	"set_footnote",
+	"insert_markdown",
+	"insert_image",
+	"set_image",
+	"insert_node",
+	"delete_node",
+	"replace_nodes",
+	"move_nodes",
+	"replace_match",
+	"format_match",
+	"set_node",
+	"set_source",
+	"delete_source",
+	"set_view",
+]);
+
+const PAGES_RECORD_KEYS = [
+	"trash_root_id",
+	"location_revision",
+	"document_id",
+	"preview_token",
+	"superseded",
+	"applied",
+	"content_updated_at",
+] as const;
 
 type JsonRecord = Record<string, unknown>;
 
@@ -72,32 +110,144 @@ function parseResultJson(result: unknown): JsonRecord | undefined {
 	}
 }
 
-function isPagesPayload(output: JsonRecord): boolean {
-	if (nonEmptyString(output.page_id) || nonEmptyString(output.project_id)) return true;
-	const url = safeExternalUrl(output.url);
+function hasPagesRecordSignature(record: JsonRecord): boolean {
+	const url = safeExternalUrl(record.url);
 	if (url && PAGES_PATH_RE.test(url)) return true;
-	if (Array.isArray(output.pages) || Array.isArray(output.projects)) return true;
-	if (Array.isArray(output.threads) && ("cursor" in output || "next_before" in output)) return true;
-	if (Array.isArray(output.results)) {
-		if (output.results.length === 0 && ("indexing" in output || "sort" in output)) return true;
-		return output.results.some(
-			(entry) => isRecord(entry) && Boolean(nonEmptyString(entry.page_id)),
+
+	const uploadUrl = safeExternalUrl(record.upload_url);
+	if (uploadUrl && PAGES_UPLOAD_PATH_RE.test(uploadUrl)) return true;
+
+	const projectId = nonEmptyString(record.project_id);
+	if (projectId && PAGES_PROJECT_ID_RE.test(projectId)) return true;
+
+	const revision = nonEmptyString(record.revision);
+	if (revision && PAGES_REVISION_RE.test(revision)) return true;
+
+	const commentRevision = nonEmptyString(record.comment_revision);
+	if (commentRevision && PAGES_COMMENT_REVISION_RE.test(commentRevision)) return true;
+
+	const sourceRevision = nonEmptyString(record.source_revision);
+	if (sourceRevision && PAGES_SOURCE_REVISION_RE.test(sourceRevision)) return true;
+
+	if (nonEmptyString(record.page_id)) {
+		if (PAGES_RECORD_KEYS.some((key) => key in record)) return true;
+		if (
+			Array.isArray(record.comments) &&
+			record.comments.some(
+				(item) => isRecord(item) && AUTOMERGE_NODE_ID_RE.test(nonEmptyString(item.node_id) ?? ""),
+			)
+		) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+function isPagesPayload(output: JsonRecord, server: string): boolean {
+	if (hasPagesRecordSignature(output)) return true;
+
+	if (Array.isArray(output.pages)) {
+		if (output.pages.length > 0) {
+			return output.pages.some((entry) => isRecord(entry) && hasPagesRecordSignature(entry));
+		}
+		return (
+			server.includes("page") ||
+			"next_cursor" in output ||
+			"has_more" in output ||
+			"in_trash" in output
 		);
 	}
+
+	if (Array.isArray(output.projects)) {
+		if (output.projects.length > 0) {
+			return output.projects.some((entry) => isRecord(entry) && hasPagesRecordSignature(entry));
+		}
+		return server.includes("page") || "next_cursor" in output || "has_more" in output;
+	}
+
+	if (Array.isArray(output.results)) {
+		if (output.results.length > 0) {
+			return output.results.some(
+				(entry) =>
+					isRecord(entry) &&
+					Boolean(nonEmptyString(entry.page_id)) &&
+					(hasPagesRecordSignature(entry) ||
+						"content_updated_at" in entry ||
+						Array.isArray(entry.sections)),
+			);
+		}
+		return server.includes("page") || "indexing" in output || "sort" in output;
+	}
+
+	if (Array.isArray(output.threads) && ("cursor" in output || "next_before" in output)) {
+		if (output.threads.length === 0) return server.includes("page");
+		return output.threads.some(
+			(entry) =>
+				isRecord(entry) &&
+				(hasPagesRecordSignature(entry) ||
+					AUTOMERGE_NODE_ID_RE.test(nonEmptyString(entry.node_id) ?? "") ||
+					server.includes("page")),
+		);
+	}
+
 	return false;
 }
 
 function looksLikePagesArgs(server: string, args: Readonly<Record<string, unknown>>): boolean {
+	const projectId = nonEmptyString(args.project_id);
+	if (projectId && PAGES_PROJECT_ID_RE.test(projectId)) return true;
+
+	const revision = nonEmptyString(args.revision) ?? nonEmptyString(args.since_revision);
+	if (revision && PAGES_REVISION_RE.test(revision)) return true;
+
+	const commentRevision = nonEmptyString(args.since_comment_revision);
+	if (commentRevision && PAGES_COMMENT_REVISION_RE.test(commentRevision)) return true;
+
+	const sourceRevision = nonEmptyString(args.source_revision);
+	if (sourceRevision && PAGES_SOURCE_REVISION_RE.test(sourceRevision)) return true;
+
 	if (
-		nonEmptyString(args.page_id) ||
-		nonEmptyString(args.project_id) ||
-		nonEmptyString(args.parent_id) ||
-		nonEmptyString(args.nonce) ||
-		Array.isArray(args.operations)
+		Array.isArray(args.operations) &&
+		args.operations.some((op) => isRecord(op) && PAGES_EDIT_OPS.has(nonEmptyString(op.op) ?? ""))
 	) {
 		return true;
 	}
+
 	return server.includes("page");
+}
+
+function isErrorCall(call: ToolCallProps): boolean {
+	if (call.isError) return true;
+	return call.status.type === "incomplete" && call.status.reason !== "cancelled";
+}
+
+function extractErrorMessage(
+	call: ToolCallProps,
+	output: JsonRecord | undefined,
+): string | undefined {
+	if (!isErrorCall(call)) return undefined;
+	if (output) {
+		const directError = nonEmptyString(output.error);
+		if (directError) return directError;
+		if (isRecord(output.error)) {
+			const nested = nonEmptyString(output.error.message);
+			if (nested) return nested;
+		}
+		const message = nonEmptyString(output.message) ?? nonEmptyString(output.detail);
+		if (message) return message;
+	}
+	const raw = toolResultText(call.result).trim();
+	if (raw) return raw;
+	if (call.status.type === "incomplete") {
+		const statusError = call.status.error;
+		if (typeof statusError === "string" && statusError.trim()) return statusError.trim();
+		if (isRecord(statusError)) {
+			const nested = nonEmptyString(statusError.message);
+			if (nested) return nested;
+		}
+	}
+	return undefined;
 }
 
 function setTitleFromOperations(args: Readonly<Record<string, unknown>>): string | undefined {
@@ -267,10 +417,26 @@ export function parsePagesToolCall(call: ToolCallProps): ParsedPagesToolCall | n
 	if (!split) return null;
 
 	const output = parseResultJson(call.result);
+	const errored = isErrorCall(call);
 	if (output) {
-		if (!isPagesPayload(output)) return null;
-	} else if (!looksLikePagesArgs(split.server, call.args)) {
-		return null;
+		if (
+			!isPagesPayload(output, split.server) &&
+			!(errored && looksLikePagesArgs(split.server, call.args))
+		) {
+			return null;
+		}
+	} else {
+		// Completed non-error calls with non-JSON output cannot be verified as Pages.
+		if (
+			call.status.type === "complete" &&
+			!errored &&
+			toolResultText(call.result).trim().length > 0
+		) {
+			return null;
+		}
+		if (!looksLikePagesArgs(split.server, call.args)) {
+			return null;
+		}
 	}
 
 	const isProjectOnlyTool = split.local === "manage_project" || split.local === "delete_project";
@@ -324,6 +490,7 @@ export function parsePagesToolCall(call: ToolCallProps): ParsedPagesToolCall | n
 	const { liveVerb, doneVerb } = verbsFor(split.local, call.args, targetKind);
 
 	return {
+		server: split.server,
 		localTool: split.local,
 		liveVerb,
 		doneVerb,
@@ -332,6 +499,7 @@ export function parsePagesToolCall(call: ToolCallProps): ParsedPagesToolCall | n
 		title,
 		url,
 		detail: detailFor(split.local, call.args, output),
+		errorMessage: extractErrorMessage(call, output),
 		learned,
 	};
 }

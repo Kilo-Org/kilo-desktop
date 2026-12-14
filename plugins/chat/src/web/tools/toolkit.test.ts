@@ -18,6 +18,7 @@ function renderer(
 		tools?: string[];
 		mcpTools?: string[];
 		standalone?: boolean;
+		inline?: boolean;
 		category?: "terminal";
 	},
 	implementation: ToolRendererImplementation = NOTHING,
@@ -28,7 +29,7 @@ function renderer(
 		pluginId: key.slice(0, key.indexOf("/")),
 		id: key.slice(key.indexOf("/") + 1),
 		priority: 0,
-		metadata: { tools: [], mcpTools: [], standalone: false, ...metadata },
+		metadata: { tools: [], mcpTools: [], standalone: false, inline: false, ...metadata },
 		implementation,
 		implementedRemotely: false,
 		source: "manifest",
@@ -137,6 +138,32 @@ describe("buildToolkit", () => {
 		expect(built.mcpStandaloneCalls.get("read_page")?.(call)).toBe(false);
 		expect(built.mcpStandaloneCalls.get("read_page")?.({ ...call, isError: true })).toBe(true);
 		expect(built.mcpStandaloneCalls.get("create_page")?.(call)).toBe(true);
+	});
+
+	it("records inline tool predicates for static inline and per-call isInline", () => {
+		const onlyPages = (call: ToolCallProps) => call.toolName.startsWith("pages_");
+		const built = buildToolkit([
+			renderer(
+				"kilo.pages/pages-tools",
+				{ mcpTools: ["read_page", "edit_page"] },
+				{ ...NOTHING, isInline: onlyPages },
+			),
+			renderer("kilo.other/custom", { tools: ["kilo.other/ping"], inline: true }),
+			renderer("kilo.other/folded", { mcpTools: ["search_docs"] }),
+		]);
+
+		const pagesCall: ToolCallProps = {
+			toolCallId: "call-1",
+			toolName: "pages_read_page",
+			args: {},
+			argsText: "{}",
+			status: { type: "complete" },
+		};
+		const notionCall: ToolCallProps = { ...pagesCall, toolName: "notion_read_page" };
+		expect(built.inlineCalls.get("desktop_other_ping")?.(pagesCall)).toBe(true);
+		expect(built.mcpInlineCalls.get("read_page")?.(pagesCall)).toBe(true);
+		expect(built.mcpInlineCalls.get("read_page")?.(notionCall)).toBe(false);
+		expect(built.mcpInlineCalls.get("search_docs")).toBeUndefined();
 	});
 });
 

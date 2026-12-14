@@ -87,20 +87,33 @@ function keptFromPreview(messages: ThreadMessages, messageId: string): string | 
 	return line.length > KEPT_PREVIEW_LENGTH ? `${line.slice(0, KEPT_PREVIEW_LENGTH - 1)}…` : line;
 }
 
+/** Why it ran, and only claims the summary exists once it does. */
 function reasonText(compaction: CompactionData): string {
+	const outcome =
+		compaction.status === "complete"
+			? "earlier messages were summarized"
+			: "Kilo began summarizing earlier messages";
 	if (compaction.overflow) {
-		return "The model's context limit was reached, so the reply above was cut off and earlier messages were summarized.";
+		return `The model's context limit was reached, so the reply above was cut off and ${outcome}.`;
 	}
-	if (compaction.auto) {
-		return "The context was nearly full, so earlier messages were summarized to make room.";
-	}
-	return "You compacted the conversation, so earlier messages were summarized.";
+	if (compaction.auto) return `The context was nearly full, so ${outcome} to make room.`;
+	return `You compacted the conversation, so ${outcome}.`;
 }
 
 function titleText(status: CompactionStatus): string {
 	if (status === "running") return "Summarizing conversation…";
 	if (status === "error") return "Couldn't summarize the conversation";
+	if (status === "incomplete") return "Summarization didn't finish";
 	return "Conversation summarized";
+}
+
+function StatusIcon({ status }: { status: CompactionStatus }) {
+	if (status === "running") return <Spinner className="size-3.5" />;
+	if (status === "error") return <TriangleAlertIcon className="text-destructive size-3.5" />;
+	if (status === "incomplete") {
+		return <TriangleAlertIcon className="text-muted-foreground size-3.5" />;
+	}
+	return <FoldVerticalIcon className="text-muted-foreground size-3.5" />;
 }
 
 /**
@@ -133,8 +146,6 @@ export function CompactionCard({ data }: { data: unknown }) {
 		(compaction.createdAt === undefined || lastOverflow.at <= compaction.createdAt)
 			? lastOverflow.message
 			: undefined;
-	const running = compaction.status === "running";
-
 	return (
 		<section
 			aria-label={titleText(compaction.status)}
@@ -142,13 +153,7 @@ export function CompactionCard({ data }: { data: unknown }) {
 			data-qa-id="chat-compaction-card"
 		>
 			<div className="flex items-center gap-2 font-medium">
-				{running ? (
-					<Spinner className="size-3.5" />
-				) : compaction.status === "error" ? (
-					<TriangleAlertIcon className="text-destructive size-3.5" />
-				) : (
-					<FoldVerticalIcon className="text-muted-foreground size-3.5" />
-				)}
+				<StatusIcon status={compaction.status} />
 				{titleText(compaction.status)}
 			</div>
 			<p className="text-muted-foreground">{reasonText(compaction)}</p>

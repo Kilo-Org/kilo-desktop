@@ -551,6 +551,57 @@ describe("ModelSettingsPanel", () => {
 		await expect.element(warning).not.toBeInTheDocument();
 	});
 
+	it("shows and warns about the context a raw flag runs the model with", async () => {
+		const { baseElement } = await renderSettings({
+			"models.list": async () => [
+				{
+					id: "model-alpha",
+					name: "Alpha 8B",
+					path: "/models/alpha.gguf",
+					available: true,
+					addedAt: 1,
+					maxContextLength: 8192,
+					settings: { llamaFlags: { "ctx-size": "16384" } },
+				},
+			],
+			"status.get": async () => ({ status: "ready", loadedModelIds: [] }),
+			"usage.get": async () => usageSnapshot,
+		});
+		const screen = page.elementLocator(baseElement);
+		await expandModel(baseElement, "model-alpha");
+
+		await expect
+			.element(screen.getByLabelText("Context length in tokens, automatic: 16K (default)"))
+			.toHaveAttribute("placeholder", "16K (default)");
+		await expect
+			.element(screen.getByTestId("local-model-settings-context-length-warning"))
+			.toMatchTextContent(/maximum of 8,192 tokens/);
+	});
+
+	it("warns when a recipe runs the model above its maximum", async () => {
+		const { baseElement } = await renderSettings({
+			"models.list": async () => [
+				{
+					id: "model-alpha",
+					name: "Alpha 8B",
+					path: "/models/alpha.gguf",
+					available: true,
+					addedAt: 1,
+					maxContextLength: 8192,
+					launchRecipe: { title: "Tuned", contextLength: 32_768 },
+				},
+			],
+			"status.get": async () => ({ status: "ready", loadedModelIds: [] }),
+			"usage.get": async () => usageSnapshot,
+		});
+		const screen = page.elementLocator(baseElement);
+		await expandModel(baseElement, "model-alpha");
+
+		await expect
+			.element(screen.getByTestId("local-model-settings-context-length-warning"))
+			.toMatchTextContent(/maximum of 8,192 tokens/);
+	});
+
 	it("shows no context warning when the model's maximum is unknown", async () => {
 		const { baseElement } = await renderSettings({
 			"models.list": async () => [

@@ -395,6 +395,11 @@ export function createLocalInferenceMainEntry(
 						: undefined);
 				return maxContextLength === undefined ? model : { ...model, maxContextLength };
 			};
+			const maxContextLengths = () =>
+				registry
+					.list()
+					.map((model) => `${model.id}=${withMaxContextLength(model).maxContextLength ?? ""}`)
+					.join("\n");
 			const withLaunchRecipe = (registered: LocalModel): LocalModel => {
 				const model = withMaxContextLength(registered);
 				const recipe = launchRecipes.recipeFor(model);
@@ -475,9 +480,14 @@ export function createLocalInferenceMainEntry(
 					hardwareProfile: () => hardware.read(),
 					listCatalog: (input) =>
 						guarded(async () => {
+							const before = maxContextLengths();
 							const listed = await catalog.list(input?.source);
-							// A fresh snapshot can name the maximum context of older downloads.
-							sync();
+							// A fresh snapshot can name the maximum context of older downloads;
+							// Kilo's `limit` and the router preset must follow it, not only the UI.
+							if (maxContextLengths() !== before) {
+								sync();
+								void service.reconcile().catch(() => undefined);
+							}
 							return listed;
 						}),
 					resolveCatalogAccess: async (input) => {

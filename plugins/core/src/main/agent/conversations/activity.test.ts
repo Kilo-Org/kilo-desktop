@@ -192,6 +192,20 @@ describe("applying Kilo events", () => {
 		});
 	});
 
+	it("caps the overflow message it keeps", () => {
+		const chats = apply(apply({}, status("ses-1", "busy")), {
+			type: "session.error",
+			properties: {
+				sessionID: "ses-1",
+				error: { name: "ContextOverflowError", data: { message: "x".repeat(100_000) } },
+			},
+		});
+
+		const message = chats["ses-1"]?.activity.lastOverflow?.message ?? "";
+		expect(message.length).toBe(500);
+		expect(message.endsWith("…")).toBe(true);
+	});
+
 	it("keeps the HTTP status, Kilo error code and request URL of a turn's failed request", () => {
 		let chats = apply({}, status("ses-1", "busy"));
 		chats = apply(chats, {

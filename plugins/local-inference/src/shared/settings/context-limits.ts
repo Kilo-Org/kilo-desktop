@@ -90,7 +90,8 @@ function resolveContextLength(
 ): { contextLength: number; source: ContextLengthSource } {
 	const flag = flagValueFor(flags, "contextLength");
 	if (flag !== undefined) {
-		// `0` (or anything unparsable) lets llama.cpp size it: the model's trained maximum.
+		// `0` (or anything unparsable) asks for the trained maximum; pinned here, as
+		// llama.cpp's own sizing can't be known when the catalog doesn't name it.
 		return {
 			contextLength:
 				positiveInteger(flag) ?? model.maxContextLength ?? DEFAULT_LOCAL_CONTEXT_LENGTH,
@@ -109,12 +110,15 @@ function resolveContextLength(
 /**
  * The one context size a local model runs with, written both to llama.cpp's
  * preset (`ctx-size`) and to Kilo's provider `limit`, so Kilo compacts before
- * llama.cpp refuses a request. A raw context flag counts as the value llama.cpp
- * runs with; otherwise the person's setting, the recipe's, then 32K capped by
- * the model's maximum. A value the person set above the maximum is kept.
+ * llama.cpp refuses a request. A raw context flag wins, clamped, with `0` or an
+ * unparsable value resolved to the model's maximum, else 32K; the preset writes
+ * this value in its place. Otherwise the person's setting, the recipe's, then
+ * 32K capped by the model's maximum. A value the person set above the maximum is kept.
  *
- * The output reserve is the response limit (setting, else a raw predict flag),
- * else 20% of the context, so Kilo's after-step check fires at about 80%.
+ * The output reserve is the response limit generation follows (the person's own
+ * predict flag, which makes the proxy drop `max_tokens`; else the setting, which
+ * the proxy sends as `max_tokens`; else a recipe's predict flag), else 20% of the
+ * context, so Kilo's after-step check fires at about 80%.
  */
 export function resolveContextLimits(
 	model: ContextLimitsModel,
@@ -123,8 +127,10 @@ export function resolveContextLimits(
 	const flags = effectiveLaunchFlags(model, recipe);
 	const resolved = resolveContextLength(model, recipe, flags);
 	const contextLength = clampContext(resolved.contextLength);
-	const responseLimit =
-		model.settings?.maxResponseTokens ?? positiveInteger(flagValueFor(flags, "maxResponseTokens"));
+	const responseLimit = hasLlamaFlagOverride(model.settings, "maxResponseTokens")
+		? positiveInteger(flagValueFor(model.settings?.llamaFlags ?? {}, "maxResponseTokens"))
+		: (model.settings?.maxResponseTokens ??
+			positiveInteger(flagValueFor(flags, "maxResponseTokens")));
 	const maxOutputTokens = Math.min(
 		contextLength,
 		responseLimit ?? Math.floor(contextLength * OUTPUT_RESERVE_RATIO),

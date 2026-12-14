@@ -345,16 +345,32 @@ describe("kilo.local-inference in main", () => {
 		});
 
 		it("derives an older download's maximum context from the catalog once it is read", async () => {
-			const catalog = catalogStandIn();
+			const catalog = catalogStandIn({ models: [catalogModel({ contextWindowSize: 8192 })] });
 			const host = await bootWithModel(
 				{ catalog: { modelId: "llama", quantizationId: "llama-q4" } },
 				[catalog.registration],
 			);
 			expect(host.models.getState().models[0]?.maxContextLength).toBeUndefined();
+			await vi.waitFor(
+				() => expect(publishedLimit(host)).toEqual({ context: 32_768, output: 6553 }),
+				WAIT,
+			);
 
 			await host.server.methods.listCatalog(undefined);
 
-			expect(host.models.getState().models[0]?.maxContextLength).toBe(131_072);
+			expect(host.models.getState().models[0]?.maxContextLength).toBe(8192);
+			await vi.waitFor(
+				() => expect(publishedLimit(host)).toEqual({ context: 8192, output: 1638 }),
+				WAIT,
+			);
+			await vi.waitFor(
+				() =>
+					expect(host.router.ensureRunning).toHaveBeenLastCalledWith(
+						[expect.objectContaining({ maxContextLength: 8192 })],
+						expect.anything(),
+					),
+				WAIT,
+			);
 		});
 	});
 

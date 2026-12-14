@@ -334,15 +334,19 @@ export function ModelSettingsPanel({
 
 	const recipe = model.launchRecipe;
 	const recipeFlags = serializeLlamaFlags(recipe?.llamaFlags ?? {});
+	// Both resolve as the runtime does, so a raw context flag (or the recipe's
+	// context) shows in the default and is checked against the maximum.
 	const contextLengthDefault = resolveContextLimits(
-		{ maxContextLength: model.maxContextLength },
+		{ maxContextLength: model.maxContextLength, settings: { llamaFlags: settings.llamaFlags } },
 		recipe ?? null,
 	).contextLength;
 	const contextLengthLabel = `${formatContextLength(contextLengthDefault)} (default)`;
+	const runningContextLength = resolveContextLimits(
+		{ maxContextLength: model.maxContextLength, settings },
+		recipe ?? null,
+	).contextLength;
 	const contextAboveModelMaximum =
-		settings.contextLength !== undefined &&
-		model.maxContextLength !== undefined &&
-		settings.contextLength > model.maxContextLength;
+		model.maxContextLength !== undefined && runningContextLength > model.maxContextLength;
 	const temperatureDefault =
 		recipe?.sampling?.temperature ?? LLAMA_CPP_SAMPLING_DEFAULTS.temperature;
 	const topPDefault = recipe?.sampling?.topP ?? LLAMA_CPP_SAMPLING_DEFAULTS.topP;

@@ -163,6 +163,60 @@ describe("projectOpenCodeThreadRepository with a projection cache", () => {
 		expect(stopped[1]).toBe(running[1]);
 	});
 
+	describe("compaction summaries", () => {
+		const compactionStatus = (message: ReturnType<typeof threadMessages>[number] | undefined) =>
+			(
+				message?.content.find(
+					(part) => part.type === "data" && part.name === "opencode-compaction",
+				) as { data: { status: string } } | undefined
+			)?.data.status;
+
+		const summary = (id: string, created: number) =>
+			assistant(id, created, [{ type: "text", text: "So far…" }], {
+				summary: true,
+				finish: undefined,
+			});
+
+		it("shows an earlier turn's unfinished summary as interrupted, during and after a later run", () => {
+			const cache = createOpenCodeProjectionCache();
+			const messages = [
+				user("msg-1", 1),
+				summary("msg-2", 2),
+				user("msg-3", 3),
+				assistant("msg-4", 4, [{ type: "text", text: "Work" }], { finish: undefined }),
+			];
+
+			const running = threadMessages(projectOpenCodeThreadRepository(stateOf(messages), {}, cache));
+			const stopped = threadMessages(
+				projectOpenCodeThreadRepository(
+					stateOf(messages, { sessionStatus: { type: "idle" } }),
+					{},
+					cache,
+				),
+			);
+
+			expect(compactionStatus(running[1])).toBe("incomplete");
+			expect(compactionStatus(stopped[1])).toBe("incomplete");
+		});
+
+		it("shows the live turn's summary running until its run stops", () => {
+			const cache = createOpenCodeProjectionCache();
+			const messages = [user("msg-1", 1), summary("msg-2", 2)];
+
+			const running = threadMessages(projectOpenCodeThreadRepository(stateOf(messages), {}, cache));
+			const stopped = threadMessages(
+				projectOpenCodeThreadRepository(
+					stateOf(messages, { sessionStatus: { type: "idle" } }),
+					{},
+					cache,
+				),
+			);
+
+			expect(compactionStatus(running[1])).toBe("running");
+			expect(compactionStatus(stopped[1])).toBe("incomplete");
+		});
+	});
+
 	it("re-projects a message when a permission is asked for one of its tools", () => {
 		const cache = createOpenCodeProjectionCache();
 		const { messages } = streaming();

@@ -184,4 +184,19 @@ describe("the compaction card", () => {
 		server.emit("session.status", { sessionID: "ses_a", status: { type: "idle" } });
 		await expect.element(card).toMatchTextContent(/Conversation summarized/);
 	});
+
+	it("says a summary that never finished didn't finish", async () => {
+		const messages = compactedChat({ auto: true });
+		const summary = messages.at(-1)!;
+		messages[messages.length - 1] = {
+			...summary,
+			info: { ...summary.info, finish: undefined },
+			parts: [],
+		};
+		const card = await showChat(messages);
+
+		await expect.element(card).toMatchTextContent(/Summarization didn't finish/);
+		await expect.element(card).not.toMatchTextContent(/Conversation summarized/);
+		await expect.element(card).not.toMatchTextContent(/messages were summarized/);
+	});
 });

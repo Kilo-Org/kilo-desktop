@@ -102,12 +102,27 @@ describe("resolveContextLimits", () => {
 				.maxOutputTokens,
 		).toBe(1024);
 		expect(resolveContextLimits({}, { llamaFlags: { n: "2048" } }).maxOutputTokens).toBe(2048);
+	});
+
+	// The proxy drops the request's max_tokens for the person's own predict flag,
+	// and sends the setting as max_tokens otherwise, over a recipe's flag.
+	it("reserves what generation follows: own predict flag, the setting, then the recipe's flag", () => {
 		expect(
 			resolveContextLimits(
 				{ settings: { maxResponseTokens: 300, llamaFlags: { predict: "1024" } } },
 				null,
 			).maxOutputTokens,
+		).toBe(1024);
+		expect(
+			resolveContextLimits({ settings: { maxResponseTokens: 300 } }, { llamaFlags: { n: "2048" } })
+				.maxOutputTokens,
 		).toBe(300);
+		expect(
+			resolveContextLimits(
+				{ settings: { maxResponseTokens: 300, llamaFlags: { "n-predict": "-1" } } },
+				null,
+			).maxOutputTokens,
+		).toBe(6553);
 	});
 
 	it("ignores an unlimited predict flag", () => {

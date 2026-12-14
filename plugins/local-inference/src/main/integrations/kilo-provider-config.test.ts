@@ -140,6 +140,37 @@ ctx-size = 16384
 `);
 	});
 
+	it.each([
+		["below the supported range", { c: "64" }, undefined, 256],
+		["left to llama.cpp with a known maximum", { "ctx-size": "0" }, 40_960, 40_960],
+		["left to llama.cpp with an unknown maximum", { "ctx-size": "0" }, undefined, 32_768],
+		["unparsable", { ctx: "auto" }, undefined, 32_768],
+		["named by two aliases", { c: "8192", "ctx-size": "16384" }, undefined, 8192],
+	])(
+		"runs a raw context flag %s at the context Kilo is told",
+		(_, llamaFlags, maxContextLength, context) => {
+			const model: LocalModel = {
+				...models[0]!,
+				...(maxContextLength === undefined ? {} : { maxContextLength }),
+				settings: { llamaFlags: { ...llamaFlags, "n-gpu-layers": "99" } },
+			};
+
+			expect(renderModelPreset([model])).toBe(`[qwen-3-a1b2c3d4]
+model = /models/Qwen 3.gguf
+ctx-size = ${String(context)}
+n-gpu-layers = 99
+`);
+			expect(
+				(
+					createProviderEntry([model], "http://127.0.0.1:1/v1").models as Record<
+						string,
+						{ limit: { context: number } }
+					>
+				)[model.id]?.limit.context,
+			).toBe(context);
+		},
+	);
+
 	it("creates one OpenAI-compatible provider containing every available model", () => {
 		expect(createProviderEntry(models, "http://127.0.0.1:43123/v1")).toEqual({
 			npm: "@ai-sdk/openai-compatible",

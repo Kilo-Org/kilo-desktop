@@ -1,9 +1,6 @@
 import type { LocalModel, ModelLaunchRecipe } from "../../contracts";
-import {
-	effectiveLaunchFlags,
-	flagValueFor,
-	resolveContextLimits,
-} from "../../shared/settings/context-limits";
+import { effectiveLaunchFlags, resolveContextLimits } from "../../shared/settings/context-limits";
+import { llamaFlagAliases } from "../../shared/settings/model-settings";
 import { LLAMA_API_KEY_ENV, LOCAL_PROVIDER_NAME } from "./kilo-constants";
 
 function available(models: readonly LocalModel[]): LocalModel[] {
@@ -13,18 +10,23 @@ function available(models: readonly LocalModel[]): LocalModel[] {
 /** A model's launch recipe, if a `launch-recipe` contribution has one. */
 export type LaunchRecipeLookup = (model: LocalModel) => ModelLaunchRecipe | null;
 
+const CONTEXT_FLAGS = new Set(llamaFlagAliases("contextLength"));
+
 /**
- * One preset section: the recipe's flags under the person's, and always a
- * context size (the one Kilo is told), unless a raw context flag sets it.
+ * One preset section: the recipe's flags under the person's, and always the
+ * context size Kilo is told. A raw context flag is replaced by that resolved
+ * value rather than passed on, so llama.cpp never runs a context (clamped,
+ * auto-sized, or picked from two aliases) other than the `limit` Kilo compacts against.
  */
 function renderPresetSection(model: LocalModel, recipe: ModelLaunchRecipe | null): string {
-	const lines = [`[${model.id}]`, `model = ${model.path}`];
+	const lines = [
+		`[${model.id}]`,
+		`model = ${model.path}`,
+		`ctx-size = ${String(resolveContextLimits(model, recipe).contextLength)}`,
+	];
 	const flags = effectiveLaunchFlags(model, recipe);
-	if (flagValueFor(flags, "contextLength") === undefined) {
-		lines.push(`ctx-size = ${String(resolveContextLimits(model, recipe).contextLength)}`);
-	}
 	for (const key of Object.keys(flags).toSorted()) {
-		lines.push(`${key} = ${flags[key]}`);
+		if (!CONTEXT_FLAGS.has(key)) lines.push(`${key} = ${flags[key]}`);
 	}
 	return `${lines.join("\n")}\n`;
 }

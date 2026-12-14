@@ -52,6 +52,16 @@ export interface KiloEvent {
 }
 
 const CONTEXT_OVERFLOW_ERROR = "ContextOverflowError";
+/**
+ * The overflow message outlives turns and rides in every chat summary, so
+ * one provider's oversized message is capped rather than pinned in full.
+ */
+const MAX_OVERFLOW_MESSAGE_LENGTH = 500;
+
+const capOverflowMessage = (message: string) =>
+	message.length > MAX_OVERFLOW_MESSAGE_LENGTH
+		? `${message.slice(0, MAX_OVERFLOW_MESSAGE_LENGTH - 1)}…`
+		: message;
 
 export const IDLE: ChatActivity = {
 	status: "idle",
@@ -251,7 +261,9 @@ function applyToActivity(
 			const error = readError(properties.error);
 			if (!chatId || !error) return chats;
 			const overflow =
-				error.name === CONTEXT_OVERFLOW_ERROR ? { message: error.message, at: now } : undefined;
+				error.name === CONTEXT_OVERFLOW_ERROR
+					? { message: capOverflowMessage(error.message), at: now }
+					: undefined;
 			return withActivity(chats, chatId, (activity) => ({
 				...activity,
 				lastError: error,

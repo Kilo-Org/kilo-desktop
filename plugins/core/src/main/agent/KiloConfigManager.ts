@@ -191,13 +191,14 @@ function legacyFlatKey(filename: string): "ownedEntryIds" | "managed" {
 	return filename.endsWith("-managed.json") ? "managed" : "ownedEntryIds";
 }
 
-/** Adds legacy-owned keys the current sidecar does not know; current owners win. */
+/** Adds legacy-owned keys and recorded defaults the current sidecar does not know; current wins. */
 function mergeLegacyOwnership(current: Sidecar, legacy: Sidecar): Sidecar {
+	const defaults = { ...legacy.defaults, ...current.defaults };
 	return {
 		version: SIDECAR_SCHEMA_VERSION,
 		ownedEntryKeys: Array.from(new Set([...current.ownedEntryKeys, ...legacy.ownedEntryKeys])),
 		owners: { ...legacy.owners, ...current.owners },
-		...(current.defaults ? { defaults: current.defaults } : {}),
+		...(Object.keys(defaults).length > 0 ? { defaults } : {}),
 	};
 }
 
@@ -635,6 +636,14 @@ export class KiloConfigManager {
 		}
 
 		if (current !== undefined) {
+			// Checked first: an owned key already holding this value is Desktop's, even when
+			// the sidecar's record lags (an older build dropped it, or recording it was interrupted).
+			if (isOwned && isEqual(current, value)) {
+				if (!isEqual(sidecar.defaults?.[key], value) || owner === undefined) {
+					await writeSidecar(sidecarPath, assignDefault(sidecar, key, sourceId, value));
+				}
+				return { kind: "skipped", reason: "up-to-date" };
+			}
 			// An older build's sidecar keeps ownership but not the value: only Desktop's own value is adopted.
 			const written = sidecar.defaults?.[key] ?? (isOwned ? value : undefined);
 			if (!isOwned || !isEqual(current, written)) {
@@ -642,18 +651,18 @@ export class KiloConfigManager {
 				this.#logger.info(`Leaving ${section}.${name} alone: the person set it.`);
 				return { kind: "skipped", reason: "entry-not-owned" };
 			}
-			if (isEqual(current, value)) {
-				if (sidecar.defaults?.[key] === undefined || owner === undefined) {
-					await writeSidecar(sidecarPath, assignDefault(sidecar, key, sourceId, value));
-				}
-				return { kind: "skipped", reason: "up-to-date" };
-			}
 		}
 
 		const next = tryApplyModification(text, section, name, value);
 		if (!next.ok) return { kind: "skipped-error", reason: next.reason };
-		await writeSidecar(sidecarPath, assignDefault(sidecar, key, sourceId, value));
+		// The sidecar never records a value the config doesn't hold yet, or an interrupted
+		// write would read as the person's edit. Ownership is claimed before the config is
+		// written (so a new key stays Desktop's), the value recorded only after.
+		if (!isOwned || owner !== sourceId) {
+			await writeSidecar(sidecarPath, assignOwnership(sidecar, key, sourceId));
+		}
 		await atomicWriteFile(filePath, next.text, { encoding: "utf8" });
+		await writeSidecar(sidecarPath, assignDefault(sidecar, key, sourceId, value));
 		return { kind: "written", reason: existing.kind === "absent" ? "created" : "updated" };
 	}
 

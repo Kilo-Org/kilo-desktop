@@ -17,7 +17,7 @@ export const notebookData = {
 	frame: {
 		title: "nteract notebook",
 		allowPattern: /clipboard-read/,
-		srcPattern: /^kilo-desktop(?:-dev)?:\/\/notebook\//,
+		srcPattern: /^kilo-desktop(?:-dev)?:\/\/notebook[/?]/,
 	},
 	copyPath: {
 		itemTestId: "pane-tab-menu-copy-path",

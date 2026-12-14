@@ -23,6 +23,7 @@ import {
 } from "@anaconda/playwright-utils";
 import { getPage } from "@anaconda/playwright-utils/page-utils";
 
+import { accountData } from "../../testdata/account.js";
 import { notebookData, notebookLocators, NOTEBOOK_KIND } from "../../testdata/notebook/notebook.js";
 import { removeWorkSession, renameWorkSession } from "../chat/agent-session.js";
 import { FilesPage } from "../files/files-page.js";
@@ -357,7 +358,10 @@ export class NotebookPage {
 	/** The Notebooks page lists both switches with their copy, and each one toggles. */
 	async verifyNotebookSettings(): Promise<void> {
 		const { autoCreateEnvironment, trustNewNotebooks } = notebookData.chrome;
-		await expectElementToBeVisible(this.settingsRoot(), "The Notebooks settings page should open");
+		await expectElementToBeVisible(this.settingsRoot(), {
+			message: "The Notebooks settings page should open",
+			timeout: accountData.settledTimeoutMs,
+		});
 		for (const setting of [autoCreateEnvironment, trustNewNotebooks]) {
 			const toggle = this.settingsSwitch(setting.id);
 			await expectElementToBeVisible(toggle, `The page should offer "${setting.title}"`);
@@ -389,7 +393,10 @@ export class NotebookPage {
 		await expectElementToContainText(
 			getLocatorByTestId("kilo-auth-gate-signin"),
 			"Notebooks requires a Kilo account. Sign in to continue.",
-			{ message: "A signed-out user should see the sign-in card on Notebooks" },
+			{
+				message: "A signed-out user should see the sign-in card on Notebooks",
+				timeout: accountData.settledTimeoutMs,
+			},
 		);
 		await expectElementToHaveCount(this.settingsRoot(), 0, {
 			message: "A signed-out user should not see the Notebooks settings",

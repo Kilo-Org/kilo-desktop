@@ -103,10 +103,12 @@ function ReopenableDialog({ onClose }: { onClose: () => void }) {
 
 function deferred<T>() {
 	let resolve!: (value: T) => void;
-	const promise = new Promise<T>((r) => {
-		resolve = r;
+	let reject!: (reason: unknown) => void;
+	const promise = new Promise<T>((res, rej) => {
+		resolve = res;
+		reject = rej;
 	});
-	return { promise, resolve };
+	return { promise, resolve, reject };
 }
 
 afterEach(() => {
@@ -362,31 +364,55 @@ describe("ImportEnvironmentDialog", () => {
 		expect(payload.name).toBeUndefined();
 	});
 
-	it("moves a running import to a single toast when the dialog is dismissed", async () => {
-		const result = deferred<CondaEnvsCreateFromFileResult>();
-		const onClose = vi.fn();
-		await renderDialog({ createFromFile: () => result.promise, onClose, reopenable: true });
-		const screen = page;
+	it.each([
+		{
+			outcome: "succeeds",
+			settle: (job: ReturnType<typeof deferred<CondaEnvsCreateFromFileResult>>) =>
+				job.resolve({ jobId: "j", environment: { name: "testenv", prefix: "/opt/envs/testenv" } }),
+			toastText: "The environment is ready to use.",
+		},
+		{
+			outcome: "fails",
+			settle: (job: ReturnType<typeof deferred<CondaEnvsCreateFromFileResult>>) =>
+				job.reject(new Error("solve failed")),
+			toastText: "Could not create testenv",
+		},
+	])(
+		"moves a running import to a single toast that reports when it $outcome",
+		async ({ settle, toastText }) => {
+			const result = deferred<CondaEnvsCreateFromFileResult>();
+			const onClose = vi.fn();
+			const readFile = vi.fn(() => ({ content: YAML_CONTENT, stagedHandle: STAGED_HANDLE }));
+			await renderDialog({
+				createFromFile: () => result.promise,
+				readFile,
+				onClose,
+				reopenable: true,
+			});
+			const screen = page;
 
-		await userEvent.click(screen.getByTestId("environments-import-browse"));
-		await userEvent.click(screen.getByTestId("environments-import-submit"));
-		await expect.element(screen.getByTestId("environments-import-background")).toBeVisible();
-		await userEvent.keyboard("{Escape}");
-		expect(onClose).toHaveBeenCalledOnce();
-		await expect.element(screen.getByText("Creating testenv…")).toBeVisible();
+			await userEvent.click(screen.getByTestId("environments-import-browse"));
+			await userEvent.click(screen.getByTestId("environments-import-submit"));
+			await expect.element(screen.getByTestId("environments-import-background")).toBeVisible();
+			await userEvent.keyboard("{Escape}");
+			expect(onClose).toHaveBeenCalledOnce();
+			await expect.element(screen.getByText("Creating testenv…")).toBeVisible();
 
-		// Reopening shows the still-running import; dismissing it must not toast it again.
-		await userEvent.click(screen.getByRole("button", { name: "Reopen import" }));
-		await expect.element(screen.getByTestId("environments-import-background")).toBeVisible();
-		await userEvent.keyboard("{Escape}");
-		expect(onClose).toHaveBeenCalledTimes(2);
+			// Reopening shows the still-running import; dismissing it must not toast it again.
+			await userEvent.click(screen.getByRole("button", { name: "Reopen import" }));
+			await expect.element(screen.getByTestId("environments-import-background")).toBeVisible();
+			await userEvent.keyboard("{Escape}");
+			expect(onClose).toHaveBeenCalledTimes(2);
 
-		result.resolve({ jobId: "j", environment: { name: "testenv", prefix: "/opt/envs/testenv" } });
-		const success = screen.getByText("The environment is ready to use.");
-		await vi.waitFor(() => expect(success.elements().length).toBeGreaterThan(0));
-		expect(success.elements()).toHaveLength(1);
-		expect(onClose).toHaveBeenCalledTimes(2);
-	});
+			settle(result);
+			const outcomeToast = screen.getByText(toastText);
+			await vi.waitFor(() => expect(outcomeToast.elements().length).toBeGreaterThan(0));
+			expect(outcomeToast.elements()).toHaveLength(1);
+			expect(onClose).toHaveBeenCalledTimes(2);
+			// A backgrounded failure must not re-stage the file into the dialog.
+			expect(readFile).toHaveBeenCalledOnce();
+		},
+	);
 
 	it("shows error toast when the import fails in the foreground", async () => {
 		const createFromFile = vi.fn((): never => {

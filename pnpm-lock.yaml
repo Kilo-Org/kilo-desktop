@@ -1488,8 +1488,8 @@ importers:
         specifier: 7.8.40
         version: 7.8.40(patch_hash=1c791b8e9a58193763283a24dd78791170ca7609b24a2601cdff52d97c7469cf)
       '@launchdarkly/node-client-sdk':
-        specifier: ^4.4.7
-        version: 4.4.7
+        specifier: ^4.4.8
+        version: 4.4.8
       '@modelcontextprotocol/server':
         specifier: 2.5.0
         version: 2.5.0
@@ -3693,14 +3693,14 @@ packages:
   '@launchdarkly/eventsource@0.2.7':
     resolution: {integrity: sha512-kZei8ttGbDk4mPJPNx4nZmxFi2ggtnXpqdCFk9r/C4G2qdYnSafcu68wGQZXVTCEdS8Hc3SUSVtWtoLbMc3n6Q==}
 
-  '@launchdarkly/js-client-sdk-common@1.35.6':
-    resolution: {integrity: sha512-vSBGrEXijnwLBZBZXCWBP2y9PH7WFpqwq3BsRQ8Qniupi35Ap5PKn7qQLtcVz7DBs6HXNGuXp2CBF7bdqSHIuA==}
+  '@launchdarkly/js-client-sdk-common@1.35.7':
+    resolution: {integrity: sha512-ytBKpE8F+rNP6rkjA67SYYPWzOFq0L0XS8WyKjUsxOXsNACY+Ak/jAMiA5w9XHMTuZdK2P7VF52p3uqXQvPO/g==}
 
   '@launchdarkly/js-sdk-common@2.33.0':
     resolution: {integrity: sha512-ov4m9nr3ITcuznvk3+arirV87jMWWPHy+6FfLKgY2ZGJ49o9JgR916wBjcxuAgu7lSCWWrUbGf2cuInkocSumA==}
 
-  '@launchdarkly/node-client-sdk@4.4.7':
-    resolution: {integrity: sha512-6ei2IjJcKCrI0xWUQS0Daa2X4BCvoz2qbjqC+Qw70ydTy+y8DeCXwR5rcekqBvqhCze/Vg5Zn0doZPtHEZ/uBQ==}
+  '@launchdarkly/node-client-sdk@4.4.8':
+    resolution: {integrity: sha512-2J+MZbgTO/E7uvZCGZo5qhpnj1Ofsu6WEIokm0UpQV/Fdy9U7lzTFb4gqLW/dWT5BqYQUWel+4WnYPImkgTQ3g==}
     engines: {node: '>=20'}
 
   '@lexical/a11y@0.54.0':
@@ -11290,16 +11290,16 @@ snapshots:
 
   '@launchdarkly/eventsource@0.2.7': {}
 
-  '@launchdarkly/js-client-sdk-common@1.35.6':
+  '@launchdarkly/js-client-sdk-common@1.35.7':
     dependencies:
       '@launchdarkly/js-sdk-common': 2.33.0
 
   '@launchdarkly/js-sdk-common@2.33.0': {}
 
-  '@launchdarkly/node-client-sdk@4.4.7':
+  '@launchdarkly/node-client-sdk@4.4.8':
     dependencies:
       '@launchdarkly/eventsource': 0.2.7
-      '@launchdarkly/js-client-sdk-common': 1.35.6
+      '@launchdarkly/js-client-sdk-common': 1.35.7
 
   '@lexical/a11y@0.54.0(typescript@7.0.2)':
     dependencies:

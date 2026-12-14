@@ -11,11 +11,13 @@ import type { GitPatchFile } from "@kilo-desktop/git-client";
 import {
 	GitErrorCode,
 	GitFileTooLargeError,
+	GitNoCommonAncestorError,
 	GitNotDetectedError,
 	UnsupportedGitVersionError,
 	isGitError,
 	isMaxBufferExceededError,
 } from "@kilo-desktop/git-client";
+import type { DiffMode } from "../../contracts/changes";
 import { githubRepositoryUrl } from "../../contracts/github-remote";
 import type {
 	GitBranch,
@@ -26,7 +28,11 @@ import type {
 	GitWorktreeResult,
 } from "../../contracts/models";
 import type { IBranch, RepositoryType, WorktreeEntry } from "@kilo-desktop/git-client";
-import { findDefaultBranch } from "./find-default-branch";
+import {
+	findDefaultBranch,
+	resolveCommittedDiffBase,
+	type ResolvedCommittedDiffBase,
+} from "./find-default-branch";
 import { hostPathIdentity, type PathIdentity } from "./path-identity";
 import {
 	BATCH_CHUNK_SIZE,
@@ -46,6 +52,19 @@ import {
 	unsupportedGitVersionToKernelError,
 } from "../shared/git-errors";
 import { WorktreeManager } from "./worktree-manager";
+
+export interface GitServicePatchResult extends GitPatchFile {
+	/** Resolved base branch display name in `committed` mode (e.g. `main` or `origin/main`). */
+	readonly baseRef?: string;
+}
+
+/** Committed diff base could not be resolved or shares no history with HEAD (HTTP 422). */
+export class GitDiffBaseError extends Error {
+	public constructor(message: string) {
+		super(message);
+		this.name = "GitDiffBaseError";
+	}
+}
 
 export interface GitPullRequest {
 	readonly number: number;
@@ -1576,9 +1595,48 @@ export class GitService {
 		}
 	}
 
+	async #resolveCommittedBase(workingDirectory: string): Promise<ResolvedCommittedDiffBase> {
+		const [branches, headBranch, remoteHead, configuredDefault] = await Promise.all([
+			this.#client.branches({ cwd: workingDirectory, prefixes: BRANCH_REF_PREFIXES }),
+			this.#client.headBranch({ cwd: workingDirectory }),
+			this.#client.remoteHead(DEFAULT_REMOTE_NAME, { cwd: workingDirectory }),
+			this.#client.globalConfigValue(DEFAULT_BRANCH_CONFIG_KEY),
+		]);
+		if (branches === null) {
+			throw new GitDiffBaseError("Could not determine a default branch to compare against.");
+		}
+		const allBranches: GitBranch[] = branches.map((branch) => ({
+			...branch,
+			kind: branchKind(branch.ref),
+		}));
+		const resolved = resolveCommittedDiffBase(
+			allBranches,
+			remoteHead,
+			configuredDefault,
+			headBranch?.name,
+		);
+		if (resolved === null) {
+			throw new GitDiffBaseError("Could not determine a default branch to compare against.");
+		}
+		// Verify the candidate ref peels to a commit before handing it to merge-base.
+		const verify = await this.#client.exec(
+			["rev-parse", "--verify", "--quiet", `${resolved.fullRef}^{commit}`],
+			"verify-committed-diff-base",
+			{ cwd: workingDirectory, successExitCodes: new Set([0, 1]) },
+		);
+		if (verify.exitCode !== 0) {
+			throw new GitDiffBaseError(
+				`Base branch "${resolved.displayName}" does not resolve to a commit.`,
+			);
+		}
+		return resolved;
+	}
+
 	/**
-	 * Generate the complete working-tree patch for `cwd` without touching the
-	 * user's real index (git-client stages into a throwaway temp index).
+	 * Generate a patch for `cwd` without touching the user's real index:
+	 * - `uncommitted` (default): working tree vs `HEAD` via throwaway temp index.
+	 * - `committed`: committed branch diff (`merge-base(base, HEAD)..HEAD`),
+	 *   carrying `baseRef` for the UI header.
 	 * `null` = not a git repository. The caller owns the returned patch file:
 	 * `releasePatch(patchPath)` removes it (the protocol handler hooks
 	 * stream close for that), and anything still in flight at teardown is
@@ -1587,10 +1645,45 @@ export class GitService {
 	 */
 	async createPatch(options: {
 		readonly cwd: string;
+		readonly mode?: DiffMode;
 		readonly unlimited?: boolean;
-	}): Promise<GitPatchFile | null> {
+	}): Promise<GitServicePatchResult | null> {
 		await this.#assertWithinWorkspaceFolders(options.cwd);
+		const mode = options.mode ?? "uncommitted";
 		try {
+			if (mode === "committed") {
+				const headProbe = await this.#client.exec(
+					["rev-parse", "--verify", "--quiet", "HEAD"],
+					"verify-committed-diff-head",
+					{ cwd: options.cwd, successExitCodes: new Set([0, 1, 128]) },
+				);
+				if (headProbe.exitCode === 128) return null;
+				if (headProbe.exitCode === 1) {
+					const patchPath = path.join(tmpdir(), `git-client-patch-${randomUUID()}.patch`);
+					await writeFile(patchPath, "");
+					this.#inFlightPatchPaths.add(patchPath);
+					return { patchPath, byteLength: 0 };
+				}
+				const resolved = await this.#resolveCommittedBase(options.cwd);
+				try {
+					const patch = await this.#client.createCommitRangePatch({
+						cwd: options.cwd,
+						base: resolved.fullRef,
+						...(options.unlimited ? { maxBytes: Number.POSITIVE_INFINITY } : {}),
+					});
+					if (patch === null) return null;
+					this.#inFlightPatchPaths.add(patch.patchPath);
+					return { ...patch, baseRef: resolved.displayName };
+				} catch (error) {
+					if (error instanceof GitNoCommonAncestorError) {
+						throw new GitDiffBaseError(
+							`No common history between "${resolved.displayName}" and HEAD. Fetch more history or switch branches.`,
+						);
+					}
+					throw error;
+				}
+			}
+
 			const patch = await this.#client.createWorkingDirectoryPatch({
 				cwd: options.cwd,
 				...(options.unlimited ? { maxBytes: Number.POSITIVE_INFINITY } : {}),
@@ -1599,6 +1692,7 @@ export class GitService {
 			this.#inFlightPatchPaths.add(patch.patchPath);
 			return patch;
 		} catch (error) {
+			if (error instanceof GitDiffBaseError) throw error;
 			throw gitUnavailableToKernelError(error);
 		}
 	}
@@ -1610,7 +1704,9 @@ export class GitService {
 	}
 
 	/**
-	 * Both sides of a working-tree file's contents for diff hunk expansion.
+	 * Both sides of a changed file's contents for diff hunk expansion:
+	 * - `uncommitted` (default): `HEAD` blob vs working tree on disk.
+	 * - `committed`: `merge-base(base, HEAD)` blob vs `HEAD` blob (ignores disk).
 	 * Null sides mean that side is absent (new/untracked file, deleted file,
 	 * unborn HEAD); a side over 50 MiB rejects with a `KernelError`.
 	 */
@@ -1618,6 +1714,7 @@ export class GitService {
 		readonly workingDirectory: string;
 		readonly path: string;
 		readonly oldPath?: string | undefined;
+		readonly mode?: DiffMode | undefined;
 	}): Promise<{ oldContents: string | null; newContents: string | null }> {
 		await this.#assertWithinWorkspaceFolders(options.workingDirectory);
 		assertInsideWorkingDirectory(options.workingDirectory, options.path);
@@ -1625,12 +1722,36 @@ export class GitService {
 			assertInsideWorkingDirectory(options.workingDirectory, options.oldPath);
 		}
 		try {
+			if (options.mode === "committed") {
+				const resolved = await this.#resolveCommittedBase(options.workingDirectory);
+				const mergeBase = await this.#client.resolveMergeBase({
+					cwd: options.workingDirectory,
+					base: resolved.fullRef,
+				});
+				if (mergeBase === null) {
+					throw new KernelError(
+						"BUSINESS",
+						`No common history between "${resolved.displayName}" and HEAD.`,
+					);
+				}
+				return await this.#client.getCommitRangeFileContents({
+					cwd: options.workingDirectory,
+					oldCommitish: mergeBase,
+					newCommitish: "HEAD",
+					path: options.path,
+					...(options.oldPath ? { oldPath: options.oldPath } : {}),
+				});
+			}
 			return await this.#client.getFileContents({
 				cwd: options.workingDirectory,
 				path: options.path,
 				...(options.oldPath ? { oldPath: options.oldPath } : {}),
 			});
 		} catch (error) {
+			if (error instanceof KernelError) throw error;
+			if (error instanceof GitDiffBaseError) {
+				throw new KernelError("BUSINESS", error.message);
+			}
 			if (error instanceof GitFileTooLargeError) {
 				throw new KernelError("BUSINESS", `"${error.path}" is too large to expand.`);
 			}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { GitBranch } from "../../contracts/models";
-import { findDefaultBranch } from "./find-default-branch";
+import { findDefaultBranch, resolveCommittedDiffBase } from "./find-default-branch";
 
 function local(name: string, upstream: string | null = null): GitBranch {
 	return { name, upstream, tip: { sha: "sha" }, ref: `refs/heads/${name}`, kind: "local" };
@@ -58,5 +58,58 @@ describe("findDefaultBranch", () => {
 		const branches = [local("feature")];
 
 		expect(findDefaultBranch(branches, "main", null)).toBe(undefined);
+	});
+});
+
+describe("resolveCommittedDiffBase", () => {
+	it("returns full refname and display name following GitHub Desktop order (local first)", () => {
+		const branches = [local("main", "origin/main"), remote("origin/main"), local("feature")];
+
+		expect(resolveCommittedDiffBase(branches, "main", null, "feature")).toEqual({
+			fullRef: "refs/heads/main",
+			displayName: "main",
+		});
+	});
+
+	it("switches to the local default branch's upstream when already checked out on the default branch", () => {
+		const branches = [local("main", "origin/main"), remote("origin/main")];
+
+		expect(resolveCommittedDiffBase(branches, "main", null, "main")).toEqual({
+			fullRef: "refs/remotes/origin/main",
+			displayName: "origin/main",
+		});
+	});
+
+	it("stays on the local default branch when checked out on it without an upstream", () => {
+		const branches = [local("main")];
+
+		expect(resolveCommittedDiffBase(branches, null, null, "main")).toEqual({
+			fullRef: "refs/heads/main",
+			displayName: "main",
+		});
+	});
+
+	it("falls back to master when origin/HEAD and main are absent", () => {
+		const branches = [local("master"), local("feature")];
+
+		expect(resolveCommittedDiffBase(branches, null, null, "feature")).toEqual({
+			fullRef: "refs/heads/master",
+			displayName: "master",
+		});
+	});
+
+	it("falls back to the sole local branch in a remote-less repository", () => {
+		const branches = [local("trunk")];
+
+		expect(resolveCommittedDiffBase(branches, null, null, "trunk")).toEqual({
+			fullRef: "refs/heads/trunk",
+			displayName: "trunk",
+		});
+	});
+
+	it("returns null when no default branch can be determined among multiple local branches", () => {
+		const branches = [local("trunk"), local("feature")];
+
+		expect(resolveCommittedDiffBase(branches, null, null, "feature")).toBeNull();
 	});
 });

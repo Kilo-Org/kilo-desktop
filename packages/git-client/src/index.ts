@@ -19,16 +19,30 @@ export {
 
 // High-level layer (git/, lib/, models/)
 export type { IStatusResult, StatusOptions, StatusExec } from "./git/status.js";
-export type { CreateWorkingDirectoryPatchOptions, GitPatchFile, PatchExec } from "./git/diff.js";
+export type {
+	CreateCommitRangePatchOptions,
+	CreateWorkingDirectoryPatchOptions,
+	GitPatchFile,
+	PatchExec,
+	ResolveMergeBaseOptions,
+} from "./git/diff.js";
 export {
 	DEFAULT_PATCH_MAX_BYTES,
+	GitNoCommonAncestorError,
 	GitPatchTooLargeError,
+	createCommitRangePatch,
 	createWorkingDirectoryPatch,
+	resolveMergeBase,
 } from "./git/diff.js";
-export type { GetFileContentsOptions, WorkingTreeFileContents } from "./git/file-contents.js";
+export type {
+	GetCommitRangeFileContentsOptions,
+	GetFileContentsOptions,
+	WorkingTreeFileContents,
+} from "./git/file-contents.js";
 export {
 	DEFAULT_FILE_CONTENTS_MAX_BYTES,
 	GitFileTooLargeError,
+	getCommitRangeFileContents,
 	getFileContents,
 } from "./git/file-contents.js";
 export type { GetBlobContentsOptions, ShowExec } from "./git/show.js";

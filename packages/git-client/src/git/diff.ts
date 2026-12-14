@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Stats } from "node:fs";
-import { copyFile, mkdtemp, rm, stat, utimes } from "node:fs/promises";
+import { copyFile, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -205,5 +205,139 @@ export async function createWorkingDirectoryPatch(
 		await rm(indexDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(
 			() => undefined,
 		);
+	}
+}
+
+export interface ResolveMergeBaseOptions {
+	/** Working directory override for this call. Defaults to the client's `path`. */
+	readonly cwd?: string;
+	/** Base ref or commitish (full refnames like `refs/heads/main` avoid tag ambiguity). */
+	readonly base: string;
+	/** Head ref or commitish. Defaults to `HEAD`. */
+	readonly head?: string;
+}
+
+export interface CreateCommitRangePatchOptions {
+	/** Working directory override for this call. Defaults to the client's `path`. */
+	readonly cwd?: string;
+	/** Base ref or commitish whose merge-base with `head` anchors the diff. */
+	readonly base: string;
+	/** Head ref or commitish. Defaults to `HEAD`. */
+	readonly head?: string;
+	/** Patch size limit in bytes. Larger patches throw `GitPatchTooLargeError`. Default 10 MiB. */
+	readonly maxBytes?: number;
+	/** Base directory for the patch file. Defaults to `os.tmpdir()`. */
+	readonly tempDir?: string;
+}
+
+/** `git merge-base` found no common ancestor (orphan branch or shallow history). */
+export class GitNoCommonAncestorError extends Error {
+	public constructor(
+		public readonly base: string,
+		public readonly head: string,
+	) {
+		super(`No common history between "${base}" and "${head}".`);
+		this.name = "GitNoCommonAncestorError";
+	}
+}
+
+function assertValidCommitish(value: string, label: string): void {
+	if (value.length === 0 || value.startsWith("-")) {
+		throw new Error(`Invalid ${label}: "${value}" must be non-empty and not start with "-".`);
+	}
+}
+
+/**
+ * Resolve the merge-base commit SHA between `base` and `head` (default `HEAD`).
+ * Returns `null` when the two refs share no common ancestor (`git merge-base` exit 1).
+ */
+export async function resolveMergeBase(
+	exec: PatchExec,
+	options: ResolveMergeBaseOptions,
+): Promise<string | null> {
+	const head = options.head ?? "HEAD";
+	assertValidCommitish(options.base, "base");
+	assertValidCommitish(head, "head");
+	const cwdOption = options.cwd ? { cwd: options.cwd } : {};
+	const result = await exec(["merge-base", options.base, head], "resolve-merge-base", {
+		...cwdOption,
+		successExitCodes: new Set([0, 1]),
+	});
+	if (result.exitCode === 1) {
+		return null;
+	}
+	const sha = result.stdout.trim();
+	return sha.length > 0 ? sha : null;
+}
+
+/**
+ * Produce a committed-only three-dot patch (`merge-base(base, head)..head`)
+ * without touching the working tree or index.
+ *
+ * Uses explicit `git merge-base` followed by `git diff <mergeBase> <head> --`
+ * instead of `git diff --merge-base` (Git 2.30+) or `--end-of-options` (Git 2.24+)
+ * so it stays compatible with `MINIMUM_GIT_VERSION` (2.17.0).
+ *
+ * Return semantics:
+ * - `null` — the working directory is not inside a git repository.
+ * - Zero-byte patch — unborn default `HEAD` or identical trees.
+ * - Throws `GitNoCommonAncestorError` when `base` and `head` have no common ancestor.
+ * - Throws `GitPatchTooLargeError` when the patch exceeds `maxBytes`.
+ */
+export async function createCommitRangePatch(
+	exec: PatchExec,
+	options: CreateCommitRangePatchOptions,
+): Promise<GitPatchFile | null> {
+	const maxBytes = options.maxBytes ?? DEFAULT_PATCH_MAX_BYTES;
+	const head = options.head ?? "HEAD";
+	assertValidCommitish(options.base, "base");
+	assertValidCommitish(head, "head");
+	const cwdOption = options.cwd ? { cwd: options.cwd } : {};
+	const patchPath = path.join(
+		options.tempDir ?? tmpdir(),
+		`git-client-patch-${randomUUID()}.patch`,
+	);
+
+	try {
+		const headProbe = await exec(["rev-parse", "--verify", "--quiet", head], "verify-head", {
+			...cwdOption,
+			successExitCodes: new Set([0, 1, 128]),
+		});
+		if (headProbe.exitCode === 128) {
+			return null;
+		}
+		if (headProbe.exitCode === 1) {
+			if (options.head !== undefined) {
+				throw new Error(`Unknown revision: "${options.head}" does not resolve to a commit.`);
+			}
+			// Unborn HEAD has no commits yet — valid empty diff.
+			await writeFile(patchPath, "");
+			return { patchPath, byteLength: 0 };
+		}
+
+		const mergeBase = await resolveMergeBase(exec, {
+			...(options.cwd ? { cwd: options.cwd } : {}),
+			base: options.base,
+			head,
+		});
+		if (mergeBase === null) {
+			throw new GitNoCommonAncestorError(options.base, head);
+		}
+
+		await exec(
+			["diff", "--no-ext-diff", "--no-color", "-M", `--output=${patchPath}`, mergeBase, head, "--"],
+			"write-commit-range-patch",
+			cwdOption,
+		);
+
+		const byteLength = (await stat(patchPath)).size;
+		if (byteLength > maxBytes) {
+			throw new GitPatchTooLargeError(byteLength, maxBytes);
+		}
+
+		return { patchPath, byteLength };
+	} catch (error) {
+		await rm(patchPath, { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined);
+		throw error;
 	}
 }

@@ -8,16 +8,21 @@ import {
 
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { Button } from "@kilo-desktop/ui/components/button";
+import { ToggleGroup, ToggleGroupItem } from "@kilo-desktop/ui/components/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
+import type { DiffMode } from "../../contracts";
 import { DiffSettingsMenu } from "./DiffSettingsMenu";
 
 interface GitDiffHeaderProps {
 	readonly addedLines: number;
 	readonly collapseMode: "expanded" | "collapsed";
 	readonly deletedLines: number;
+	readonly diffBaseRef: string | null;
 	readonly fileCount: number;
 	readonly loading: boolean;
+	readonly mode: DiffMode;
+	readonly onModeChange: (mode: DiffMode) => void;
 	readonly onToggleCollapseMode: () => void;
 	readonly onToggleTreeCollapsed: () => void;
 	/**
@@ -36,8 +41,11 @@ export function GitDiffHeader({
 	addedLines,
 	collapseMode,
 	deletedLines,
+	diffBaseRef,
 	fileCount,
 	loading,
+	mode,
+	onModeChange,
 	onToggleCollapseMode,
 	onToggleTreeCollapsed,
 	refreshError,
@@ -46,6 +54,35 @@ export function GitDiffHeader({
 	return (
 		<div className="flex h-10 shrink-0 items-center gap-2 px-2" data-qa-id="git-diff-header">
 			<div className="text-muted-foreground flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-xs">
+				<ToggleGroup
+					aria-label="Diff mode"
+					className="shrink-0"
+					data-qa-id="git-diff-mode-toggle"
+					onValueChange={(value) => {
+						const next = value[0];
+						if (next === "uncommitted" || next === "committed") onModeChange(next);
+					}}
+					size="sm"
+					spacing={0}
+					value={[mode]}
+					variant="outline"
+				>
+					<ToggleGroupItem data-qa-id="git-diff-mode-uncommitted" value="uncommitted">
+						Uncommitted
+					</ToggleGroupItem>
+					<ToggleGroupItem data-qa-id="git-diff-mode-committed" value="committed">
+						Committed
+					</ToggleGroupItem>
+				</ToggleGroup>
+				{mode === "committed" && diffBaseRef != null ? (
+					<span
+						className="text-muted-foreground min-w-0 truncate"
+						data-qa-id="git-diff-base-ref"
+						title={`Comparing against ${diffBaseRef}`}
+					>
+						vs {diffBaseRef}
+					</span>
+				) : null}
 				{refreshError != null ? (
 					<Tooltip>
 						<TooltipTrigger
@@ -78,9 +115,9 @@ export function GitDiffHeader({
 						<span className="text-success ml-2">+{addedLines}</span>
 						<span className="text-destructive ml-1">−{deletedLines}</span>
 					</span>
-				) : (
-					<span className="min-w-0 truncate">{loading ? "Loading changes…" : "Changes"}</span>
-				)}
+				) : loading ? (
+					<span className="min-w-0 truncate">Loading changes…</span>
+				) : null}
 				{loading ? <Spinner className="size-3.5 shrink-0" data-qa-id="git-diff-loading" /> : null}
 			</div>
 			<div className="flex shrink-0 items-center gap-1">

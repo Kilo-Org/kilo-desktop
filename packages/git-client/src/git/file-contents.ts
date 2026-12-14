@@ -108,3 +108,49 @@ export async function getFileContents(
 		newContents,
 	};
 }
+
+export interface GetCommitRangeFileContentsOptions {
+	/** Working directory override for this call. Defaults to the client's `path`. */
+	readonly cwd?: string;
+	/** Commitish the old side is read from via `git show` (e.g. a merge-base SHA). */
+	readonly oldCommitish: string;
+	/** Commitish the new side is read from via `git show`. Defaults to `HEAD`. */
+	readonly newCommitish?: string;
+	/** Repository-root-relative new path of the file. */
+	readonly path: string;
+	/** Repository-root-relative old path of the file (renames). */
+	readonly oldPath?: string;
+	/** Per-side size limit in bytes. Larger sides throw. Default 50 MiB. */
+	readonly maxBytes?: number;
+}
+
+/**
+ * Both sides of a committed file's contents (blob at `oldCommitish` vs blob at
+ * `newCommitish`, default `HEAD`), for expanding hunks in committed diffs without
+ * reading the working tree on disk.
+ */
+export async function getCommitRangeFileContents(
+	exec: ShowExec,
+	options: GetCommitRangeFileContentsOptions,
+): Promise<WorkingTreeFileContents> {
+	const cwd = options.cwd ?? process.cwd();
+	const maxBytes = options.maxBytes ?? DEFAULT_FILE_CONTENTS_MAX_BYTES;
+	const [oldContents, newContents] = await Promise.all([
+		getBlobContents(exec, {
+			cwd,
+			commitish: options.oldCommitish,
+			path: options.oldPath ?? options.path,
+			maxBytes,
+		}),
+		getBlobContents(exec, {
+			cwd,
+			commitish: options.newCommitish ?? "HEAD",
+			path: options.path,
+			maxBytes,
+		}),
+	]);
+	return {
+		oldContents: oldContents?.toString("utf8") ?? null,
+		newContents: newContents?.toString("utf8") ?? null,
+	};
+}

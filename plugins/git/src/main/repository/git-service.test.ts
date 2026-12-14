@@ -9,13 +9,14 @@ import {
 	GitError,
 	GitErrorCode,
 	GitFileTooLargeError,
+	GitNoCommonAncestorError,
 	GitNotDetectedError,
 	UnsupportedGitVersionError,
 } from "@kilo-desktop/git-client";
 import type { IGitStringResult, WorktreeEntry } from "@kilo-desktop/git-client";
 
 import type { GitClientSlice } from "../shared/git-client";
-import { GitService } from "./git-service";
+import { GitDiffBaseError, GitService } from "./git-service";
 import { createPathIdentity } from "./path-identity";
 import { absentFolders, folders } from "./test-workspace-access";
 
@@ -54,7 +55,10 @@ function clientOf(client: Partial<GitClientSlice>): GitClientSlice {
 		repositoryType: () => Promise.resolve({ kind: "missing" }),
 		initRepository: () => Promise.resolve(),
 		createWorkingDirectoryPatch: () => Promise.resolve(null),
+		resolveMergeBase: () => Promise.resolve(null),
+		createCommitRangePatch: () => Promise.resolve(null),
 		getFileContents: () => Promise.resolve({ oldContents: null, newContents: null }),
+		getCommitRangeFileContents: () => Promise.resolve({ oldContents: null, newContents: null }),
 		remoteHead: () => Promise.resolve(null),
 		globalConfigValue: () => Promise.resolve(null),
 		recentBranches: () => Promise.resolve([]),
@@ -71,6 +75,18 @@ function clientOf(client: Partial<GitClientSlice>): GitClientSlice {
 		exec: (() => Promise.resolve(null)) as unknown as GitClientSlice["exec"],
 		...client,
 	};
+}
+
+function fakeExec(exitCode: number, stdout = ""): GitClientSlice["exec"] {
+	return (() =>
+		Promise.resolve({
+			stdout,
+			stderr: "",
+			exitCode,
+			gitError: null,
+			gitErrorDescription: null,
+			path: "",
+		})) as unknown as GitClientSlice["exec"];
 }
 
 /** A status result with the given current branch and a clean tree. */
@@ -1159,9 +1175,150 @@ describe("GitService getDiffContents", () => {
 			message: XCODE_LICENSE_DESCRIPTION,
 		});
 	});
+
+	it("reads committed file contents from merge-base and HEAD blobs when mode is committed", async () => {
+		const getCommitRangeFileContents = vi.fn(() =>
+			Promise.resolve({ oldContents: "base\n", newContents: "committed\n" }),
+		);
+		const resolveMergeBase = vi.fn(() => Promise.resolve("abc123"));
+		const service = new GitService({
+			logger,
+			workspaces: folders("/repos/project"),
+			createClient: () =>
+				clientOf({
+					branches: () =>
+						Promise.resolve([
+							{ name: "main", upstream: "origin/main", tip: { sha: "1" }, ref: "refs/heads/main" },
+							{ name: "feature", upstream: null, tip: { sha: "2" }, ref: "refs/heads/feature" },
+						]),
+					headBranch: () => Promise.resolve({ name: "feature", upstream: null }),
+					remoteHead: () => Promise.resolve("main"),
+					globalConfigValue: () => Promise.resolve(null),
+					exec: fakeExec(0, "1\n"),
+					resolveMergeBase,
+					getCommitRangeFileContents,
+				}),
+		});
+
+		const result = await service.getDiffContents({
+			workingDirectory: "/repos/project",
+			path: "file.txt",
+			oldPath: "old.txt",
+			mode: "committed",
+		});
+
+		expect(result).toEqual({ oldContents: "base\n", newContents: "committed\n" });
+		expect(resolveMergeBase).toHaveBeenCalledWith({
+			cwd: "/repos/project",
+			base: "refs/heads/main",
+		});
+		expect(getCommitRangeFileContents).toHaveBeenCalledWith({
+			cwd: "/repos/project",
+			oldCommitish: "abc123",
+			newCommitish: "HEAD",
+			path: "file.txt",
+			oldPath: "old.txt",
+		});
+	});
 });
 
 describe("GitService createPatch", () => {
+	it("resolves the committed diff base and returns baseRef in committed mode", async () => {
+		const createCommitRangePatch = vi.fn(() =>
+			Promise.resolve({ patchPath: "/tmp/committed.patch", byteLength: 42 }),
+		);
+		const service = new GitService({
+			logger,
+			workspaces: folders("/repos/project"),
+			createClient: () =>
+				clientOf({
+					branches: () =>
+						Promise.resolve([
+							{ name: "main", upstream: "origin/main", tip: { sha: "1" }, ref: "refs/heads/main" },
+							{
+								name: "origin/main",
+								upstream: null,
+								tip: { sha: "1" },
+								ref: "refs/remotes/origin/main",
+							},
+						]),
+					headBranch: () => Promise.resolve({ name: "main", upstream: "origin/main" }),
+					remoteHead: () => Promise.resolve("main"),
+					globalConfigValue: () => Promise.resolve(null),
+					exec: fakeExec(0, "1\n"),
+					createCommitRangePatch,
+				}),
+		});
+
+		const patch = await service.createPatch({ cwd: "/repos/project", mode: "committed" });
+		expect(patch).toEqual({
+			patchPath: "/tmp/committed.patch",
+			byteLength: 42,
+			baseRef: "origin/main",
+		});
+		expect(createCommitRangePatch).toHaveBeenCalledWith({
+			cwd: "/repos/project",
+			base: "refs/remotes/origin/main",
+		});
+	});
+
+	it("returns a zero-byte patch for an unborn HEAD in committed mode", async () => {
+		const service = new GitService({
+			logger,
+			workspaces: folders("/repos/project"),
+			createClient: () =>
+				clientOf({
+					exec: fakeExec(1),
+				}),
+		});
+
+		const patch = await service.createPatch({ cwd: "/repos/project", mode: "committed" });
+		expect(patch?.byteLength).toBe(0);
+		if (patch) await service.releasePatch(patch.patchPath);
+	});
+
+	it("throws GitDiffBaseError when no default branch or no common ancestor exists", async () => {
+		const noDefaultService = new GitService({
+			logger,
+			workspaces: folders("/repos/project"),
+			createClient: () =>
+				clientOf({
+					branches: () =>
+						Promise.resolve([
+							{ name: "alpha", upstream: null, tip: { sha: "1" }, ref: "refs/heads/alpha" },
+							{ name: "beta", upstream: null, tip: { sha: "2" }, ref: "refs/heads/beta" },
+						]),
+					headBranch: () => Promise.resolve({ name: "beta", upstream: null }),
+					remoteHead: () => Promise.resolve(null),
+					globalConfigValue: () => Promise.resolve(null),
+					exec: fakeExec(0, "2\n"),
+				}),
+		});
+		await expect(
+			noDefaultService.createPatch({ cwd: "/repos/project", mode: "committed" }),
+		).rejects.toBeInstanceOf(GitDiffBaseError);
+
+		const orphanService = new GitService({
+			logger,
+			workspaces: folders("/repos/project"),
+			createClient: () =>
+				clientOf({
+					branches: () =>
+						Promise.resolve([
+							{ name: "main", upstream: null, tip: { sha: "1" }, ref: "refs/heads/main" },
+						]),
+					headBranch: () => Promise.resolve({ name: "orphan", upstream: null }),
+					remoteHead: () => Promise.resolve(null),
+					globalConfigValue: () => Promise.resolve(null),
+					exec: fakeExec(0, "1\n"),
+					createCommitRangePatch: () =>
+						Promise.reject(new GitNoCommonAncestorError("refs/heads/main", "HEAD")),
+				}),
+		});
+		await expect(
+			orphanService.createPatch({ cwd: "/repos/project", mode: "committed" }),
+		).rejects.toThrow(/Fetch more history/u);
+	});
 	it("lifts the patch size cap only when the user asks to show it anyway", async () => {
 		const createWorkingDirectoryPatch = vi.fn((_options: { cwd: string; maxBytes?: number }) =>
 			Promise.resolve({ patchPath: "/tmp/patch", byteLength: 10 }),

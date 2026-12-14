@@ -6,7 +6,7 @@ import { type CodeViewHandle, useStableCallback } from "@pierre/diffs/react";
 import useLatest from "react-use/esm/useLatest.js";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 
-import { PATCH_BYTE_LENGTH_HEADER } from "../../contracts";
+import { DIFF_BASE_REF_HEADER, PATCH_BYTE_LENGTH_HEADER, type DiffMode } from "../../contracts";
 import {
 	appendFileDiffToGitDiffData,
 	createGitDiffDataAccumulator,
@@ -52,6 +52,8 @@ export interface UsePatchLoaderOptions {
 	collapseMode: "expanded" | "collapsed";
 	/** Absolute workspace directory the diff is generated for. */
 	workspaceDirectory: string;
+	/** Which diff to load: working tree (`uncommitted`) or committed branch diff (`committed`). */
+	mode?: DiffMode;
 	/** Requests the patch without the size cap (the user's "Show anyway"). */
 	unlimited: boolean;
 	viewerRef: RefObject<CodeViewHandle<undefined, undefined> | null>;
@@ -59,6 +61,8 @@ export interface UsePatchLoaderOptions {
 
 export interface UsePatchLoaderResult {
 	applyCollapseModeToLoaded: (mode: "expanded" | "collapsed") => void;
+	/** Resolved base branch display name in `committed` mode (from `X-Diff-Base-Ref`), else null. */
+	diffBaseRef: string | null;
 	diffStats: GitDiffStats | null;
 	/** HTTP status of the failed request, or null for non-HTTP failures. */
 	errorStatus: number | null;
@@ -149,6 +153,7 @@ export interface UsePatchLoaderResult {
 export function usePatchLoader({
 	collapseMode,
 	workspaceDirectory,
+	mode = "uncommitted",
 	unlimited,
 	viewerRef,
 }: UsePatchLoaderOptions): UsePatchLoaderResult {
@@ -156,6 +161,7 @@ export function usePatchLoader({
 	const [treeSource, setTreeSource] = useState<GitDiffTreeSource | null>(null);
 	const [treeSourceDirectory, setTreeSourceDirectory] = useState<string | null>(null);
 	const [diffStats, setDiffStats] = useState<GitDiffStats | null>(null);
+	const [diffBaseRef, setDiffBaseRef] = useState<string | null>(null);
 	const [loadState, setLoadState] = useState<PatchLoadState>("fetching");
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 	const [errorStatus, setErrorStatus] = useState<number | null>(null);
@@ -293,6 +299,7 @@ export function usePatchLoader({
 					setTreeSource(null);
 					setTreeSourceDirectory(null);
 					setDiffStats(null);
+					setDiffBaseRef(null);
 					setErrorMessage(null);
 					setErrorStatus(null);
 					setErrorPatchByteLength(null);
@@ -301,8 +308,9 @@ export function usePatchLoader({
 				}
 
 				// Deliberately a raw fetch — see the hook doc comment.
+				const modeQuery = mode === "committed" ? "&mode=committed" : "";
 				const response = await fetch(
-					`kilo-git://diff/patch?cwd=${encodeURIComponent(workspaceDirectory)}${unlimited ? "&unlimited=1" : ""}`,
+					`kilo-git://diff/patch?cwd=${encodeURIComponent(workspaceDirectory)}${modeQuery}${unlimited ? "&unlimited=1" : ""}`,
 					{
 						cache: "no-store",
 						signal,
@@ -317,6 +325,9 @@ export function usePatchLoader({
 						parsePatchByteLength(response.headers),
 					);
 				}
+
+				const rawBaseRef = response.headers.get(DIFF_BASE_REF_HEADER)?.trim() ?? "";
+				const nextBaseRef = rawBaseRef.length > 0 ? rawBaseRef : null;
 
 				if (response.body == null) {
 					throw new Error(GENERIC_PATCH_LOAD_ERROR_MESSAGE);
@@ -515,6 +526,7 @@ export function usePatchLoader({
 				setErrorStatus(null);
 				setErrorPatchByteLength(null);
 				setRefreshError(null);
+				setDiffBaseRef(nextBaseRef);
 				setDiffStats({ ...accumulator.diffStats });
 				setLoadState("ready");
 			};
@@ -540,6 +552,7 @@ export function usePatchLoader({
 				setTreeSource(null);
 				setTreeSourceDirectory(null);
 				setDiffStats(null);
+				setDiffBaseRef(null);
 			};
 
 			await stream()
@@ -559,7 +572,7 @@ export function usePatchLoader({
 		return () => {
 			throttler.dispose();
 		};
-	}, [collapseModeRef, loadStateRef, unlimited, viewerRef, workspaceDirectory]);
+	}, [collapseModeRef, loadStateRef, mode, unlimited, viewerRef, workspaceDirectory]);
 
 	// A disposed throttler (folder switch, unmount) rejects the queue call;
 	// the superseding load owns the view by then, so there is nothing to do.
@@ -569,6 +582,7 @@ export function usePatchLoader({
 
 	return {
 		applyCollapseModeToLoaded,
+		diffBaseRef,
 		diffStats,
 		errorStatus,
 		errorMessage,

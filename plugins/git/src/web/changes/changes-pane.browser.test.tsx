@@ -513,4 +513,69 @@ index 0000000..3333333
 			.toHaveAttribute("aria-pressed", "false");
 		expect(localStorage.getItem("git.diffTreeCollapsed:v1")).toBe("false");
 	});
+
+	it("toggles between Uncommitted and Committed diffs and displays the resolved base branch", async () => {
+		const urls: string[] = [];
+		stubFetch((url) => {
+			urls.push(url);
+			if (url.includes("mode=committed")) {
+				return new Response(patchResponseStream(24, SECOND_PATCH), {
+					headers: { "X-Diff-Base-Ref": "origin/main" },
+				});
+			}
+			return new Response(patchResponseStream());
+		});
+
+		await renderView();
+		await waitForTreePath("README.md");
+		expect(document.querySelector('[data-qa-id="git-diff-base-ref"]')).toBeNull();
+
+		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-committed"]')!);
+		await waitForTreePath("src/later.ts");
+		await expect.element(page.getByTestId("git-diff-base-ref")).toHaveTextContent("vs origin/main");
+		expect(urls.some((url) => url.includes("mode=committed"))).toBe(true);
+
+		// Clicking the already-active toggle keeps Committed selected (no empty deselection).
+		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-committed"]')!);
+		await expect
+			.element(page.getByTestId("git-diff-mode-committed"))
+			.toHaveAttribute("aria-pressed", "true");
+
+		// Switching back to Uncommitted clears the base ref label and reloads the working tree diff.
+		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-uncommitted"]')!);
+		await waitForTreePath("README.md");
+		expect(document.querySelector('[data-qa-id="git-diff-base-ref"]')).toBeNull();
+	});
+
+	it("shows committed empty state and 422 base-resolution errors cleanly", async () => {
+		let committedStatus = 200;
+		stubFetch((url) => {
+			if (url.includes("mode=committed")) {
+				if (committedStatus === 422) {
+					return new Response("Could not determine a default branch to compare against.", {
+						status: 422,
+					});
+				}
+				return new Response("", { headers: { "X-Diff-Base-Ref": "main" } });
+			}
+			return new Response(patchResponseStream());
+		});
+
+		await renderView();
+		await waitForTreePath("README.md");
+
+		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-committed"]')!);
+		await expect
+			.element(page.getByTestId("git-diff-empty"))
+			.toHaveTextContent("No committed changes against main.");
+
+		committedStatus = 422;
+		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-uncommitted"]')!);
+		await waitForTreePath("README.md");
+		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-committed"]')!);
+		await expect
+			.element(page.getByTestId("git-diff-error"))
+			.toHaveTextContent("Could not determine a default branch to compare against.");
+		expect(document.querySelector('[data-qa-id="git-diff-init"]')).toBeNull();
+	});
 });

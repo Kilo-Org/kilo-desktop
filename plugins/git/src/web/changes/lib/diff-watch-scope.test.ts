@@ -85,4 +85,34 @@ describe("resolveDiffWatchScope", () => {
 			"**/.git/worktrees/\\(x\\)/*",
 		]);
 	});
+
+	it("skips working-tree watching and watches HEAD plus common refs in committed mode", () => {
+		expect(resolveDiffWatchScope("/repo", regular("/repo", "/repo/.git"), "committed")).toEqual({
+			workingTreeDirs: [],
+			workingTreeExcludes: [],
+			gitDirIncludes: [
+				"/repo/.git/HEAD",
+				"/repo/.git/refs/heads/**",
+				"/repo/.git/refs/remotes/**",
+				"/repo/.git/packed-refs",
+			],
+		});
+
+		expect(
+			resolveDiffWatchScope(
+				"/main/.kilo/worktrees/slug",
+				regular("/main/.kilo/worktrees/slug", "/main/.git/worktrees/slug1"),
+				"committed",
+			),
+		).toEqual({
+			workingTreeDirs: [],
+			workingTreeExcludes: [],
+			gitDirIncludes: [
+				"**/.git/worktrees/slug1/HEAD",
+				"**/.git/refs/heads/**",
+				"**/.git/refs/remotes/**",
+				"**/.git/packed-refs",
+			],
+		});
+	});
 });

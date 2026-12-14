@@ -645,7 +645,7 @@ index 2ee4f06..013cb77 100644
  //# sourceMappingURL=openCodeMessageProjection.d.ts.map
 \ No newline at end of file
 diff --git a/dist/openCodeMessageProjection.js b/dist/openCodeMessageProjection.js
-index 014532f..a7e9730 100644
+index 014532f..090029f 100644
 --- a/dist/openCodeMessageProjection.js
 +++ b/dist/openCodeMessageProjection.js
 @@ -3,6 +3,10 @@ import { projectOpenCodePermissionApproval, projectResolvedOpenCodePermissionApp
@@ -659,18 +659,19 @@ index 014532f..a7e9730 100644
  const isAssistantMessage = (message) => {
  	return message?.role === "assistant";
  };
-@@ -129,17 +133,57 @@ const convertFilePart = (part) => {
+@@ -129,17 +133,58 @@ const convertFilePart = (part) => {
  		mimeType
  	};
  };
 -const projectAssistantContent = (state, message) => {
-+// Only the live turn's summary can still be running: an unfinished one in an
-+// earlier group was interrupted. This keeps status within the projection
-+// cache's inputs, which carry run activity for the live turn alone.
-+const compactionStatus = (info, liveTurn) => {
++// Only a summary that is the live turn's latest step can still be running: an
++// unfinished one in an earlier group, or one a later step of its own group
++// followed, was interrupted. A merged group's id is its latest step's, so this
++// needs no run activity beyond the projection cache's inputs for the live turn.
++const compactionStatus = (info, isLatestLiveStep) => {
 +	if (info.error) return "error";
 +	if (info.finish) return "complete";
-+	return liveTurn ? "running" : "incomplete";
++	return isLatestLiveStep ? "running" : "incomplete";
 +};
 +// A compaction's summary as one card: why it ran (its request's `auto` /
 +// `overflow`), what it kept word for word, and the summary, never as prose
@@ -682,7 +683,7 @@ index 014532f..a7e9730 100644
 +	overflow: request?.overflow === true,
 +	...typeof request?.tail_start_id === "string" ? { tailStartId: request.tail_start_id } : {},
 +	summaryText: message.parts.filter((part) => part.messageID === messageID && part.type === "text").map((part) => part.text ?? "").join("\n\n").trim(),
-+	status: compactionStatus(info, liveTurn),
++	status: compactionStatus(info, liveTurn && messageID === message.id),
 +	...typeof info.time?.created === "number" ? { createdAt: info.time.created } : {}
 +});
 +const projectAssistantContent = (state, message, liveTurn = false) => {
@@ -721,7 +722,7 @@ index 014532f..a7e9730 100644
  		case "reasoning":
  			{
  				const text = sanitizeReasoningText(part.text);
-@@ -157,21 +201,25 @@ const projectAssistantContent = (state, message) => {
+@@ -157,21 +202,25 @@ const projectAssistantContent = (state, message) => {
  		case "tool": {
  			const toolState = mapToolState(part.state);
  			const toolCallId = part.callID ?? part.id ?? `tool-${index}`;
@@ -748,7 +749,7 @@ index 014532f..a7e9730 100644
  				...currentStepId() ? { parentId: currentStepId() } : {}
  			});
  			break;
-@@ -220,10 +268,10 @@ const projectAssistantContent = (state, message) => {
+@@ -220,10 +269,10 @@ const projectAssistantContent = (state, message) => {
  				part
  			}, currentStepId()));
  			break;
@@ -762,7 +763,7 @@ index 014532f..a7e9730 100644
  	return content;
  };
  const splitUserParts = (parts) => {
-@@ -261,20 +309,38 @@ const projectUserFileAttachment = (part) => {
+@@ -261,20 +310,38 @@ const projectUserFileAttachment = (part) => {
  	};
  };
  const projectUserMessage = (message) => {
@@ -809,7 +810,7 @@ index 014532f..a7e9730 100644
  	if (!isAssistantMessage(message.info)) return;
  	if (hasPendingInteractionForMessage(state, message)) return {
  		type: "requires-action",
-@@ -282,6 +348,7 @@ const getMessageStatus = (state, message) => {
+@@ -282,6 +349,7 @@ const getMessageStatus = (state, message) => {
  	};
  	if (message.info.error) {
  		const error = message.info.error;
@@ -817,7 +818,7 @@ index 014532f..a7e9730 100644
  		const maybeMessage = isRecord(error) && isRecord(error.data) && typeof error.data.message === "string" ? error.data.message : void 0;
  		const fallbackMessage = typeof error === "string" ? error : isRecord(error) && typeof error.name === "string" ? error.name : "OpenCode run failed";
  		return {
-@@ -290,30 +357,100 @@ const getMessageStatus = (state, message) => {
+@@ -290,30 +358,100 @@ const getMessageStatus = (state, message) => {
  			error: maybeMessage ?? fallbackMessage
  		};
  	}
@@ -932,7 +933,7 @@ index 014532f..a7e9730 100644
  	if (!message.info) return null;
  	const metadata = { custom: { opencode: {
  		originalMessage: message.info,
-@@ -322,11 +459,11 @@ const projectServerMessage = (state, message, timing) => {
+@@ -322,11 +460,11 @@ const projectServerMessage = (state, message, timing) => {
  	if (message.info.role === "assistant") {
  		const assistantInfo = message.info;
  		return {
@@ -947,7 +948,7 @@ index 014532f..a7e9730 100644
  			metadata: {
  				custom: {
  					...metadata.custom,
-@@ -343,7 +480,7 @@ const projectServerMessage = (state, message, timing) => {
+@@ -343,7 +481,7 @@ const projectServerMessage = (state, message, timing) => {
  	if (message.info.role === "user") {
  		const { content, attachments } = projectUserMessage(message);
  		return {
@@ -956,7 +957,7 @@ index 014532f..a7e9730 100644
  			role: "user",
  			createdAt: new Date(message.info.time?.created ?? Date.now()),
  			content,
-@@ -364,18 +501,90 @@ const projectPendingMessage = (pending) => ({
+@@ -364,18 +502,90 @@ const projectPendingMessage = (pending) => ({
  		error: pending.status === "failed" ? pending.error instanceof Error ? pending.error.message : String(pending.error ?? "Failed to send message") : void 0
  	} } }
  });
@@ -3351,7 +3352,7 @@ index 0000000..3b30280
 +  }
 +}
 diff --git a/src/openCodeMessageProjection.ts b/src/openCodeMessageProjection.ts
-index 2c792f2..8e1603d 100644
+index 2c792f2..0424e31 100644
 --- a/src/openCodeMessageProjection.ts
 +++ b/src/openCodeMessageProjection.ts
 @@ -28,6 +28,22 @@ type ProjectedContentPart = Exclude<
@@ -3377,7 +3378,7 @@ index 2c792f2..8e1603d 100644
  const isAssistantMessage = (
    message: Message | undefined,
  ): message is AssistantMessage => {
-@@ -269,16 +285,93 @@ const convertFilePart = (part: Extract<Part, { type: "file" }>) => {
+@@ -269,16 +285,94 @@ const convertFilePart = (part: Extract<Part, { type: "file" }>) => {
    };
  };
  
@@ -3405,16 +3406,17 @@ index 2c792f2..8e1603d 100644
 +    ? part.messageID
 +    : undefined;
 +
-+// Only the live turn's summary can still be running: an unfinished one in an
-+// earlier group was interrupted. This keeps status within the projection
-+// cache's inputs, which carry run activity for the live turn alone.
++// Only a summary that is the live turn's latest step can still be running: an
++// unfinished one in an earlier group, or one a later step of its own group
++// followed, was interrupted. A merged group's id is its latest step's, so this
++// needs no run activity beyond the projection cache's inputs for the live turn.
 +const compactionStatus = (
 +  info: ServerAssistantInfo,
-+  liveTurn: boolean,
++  isLatestLiveStep: boolean,
 +): "error" | "complete" | "running" | "incomplete" => {
 +  if (info.error) return "error";
 +  if (info.finish) return "complete";
-+  return liveTurn ? "running" : "incomplete";
++  return isLatestLiveStep ? "running" : "incomplete";
 +};
 +
 +// A compaction's summary as one card: why it ran (its request's `auto` /
@@ -3441,7 +3443,7 @@ index 2c792f2..8e1603d 100644
 +      .map((part) => (part.type === "text" ? (part.text ?? "") : ""))
 +      .join("\n\n")
 +      .trim(),
-+    status: compactionStatus(info, liveTurn),
++    status: compactionStatus(info, liveTurn && messageID === message.id),
 +    ...(typeof info.time?.created === "number"
 +      ? { createdAt: info.time.created }
 +      : {}),
@@ -3472,7 +3474,7 @@ index 2c792f2..8e1603d 100644
      switch (part.type) {
        case "text":
          content.push({
-@@ -306,6 +399,7 @@ const projectAssistantContent = (
+@@ -306,6 +400,7 @@ const projectAssistantContent = (
        case "tool": {
          const toolState = mapToolState(part.state);
          const toolCallId = part.callID ?? part.id ?? `tool-${index}`;
@@ -3480,7 +3482,7 @@ index 2c792f2..8e1603d 100644
          const childSessionId = getOpenCodeTaskSessionId(part);
          const childState = childSessionId
            ? state.childSessionsById[childSessionId]
-@@ -318,10 +412,33 @@ const projectAssistantContent = (
+@@ -318,10 +413,33 @@ const projectAssistantContent = (
          const resolvedPermission = permission
            ? undefined
            : getResolvedPermissionForToolCall(state, toolCallId);
@@ -3515,7 +3517,7 @@ index 2c792f2..8e1603d 100644
            args: toolState.args as never,
            argsText: toolState.argsText,
            ...(toolState.result !== undefined
-@@ -339,6 +456,7 @@ const projectAssistantContent = (
+@@ -339,6 +457,7 @@ const projectAssistantContent = (
                      ),
                  }
                : {}),
@@ -3523,7 +3525,7 @@ index 2c792f2..8e1603d 100644
            ...(currentStepId() ? { parentId: currentStepId() } : {}),
          });
          break;
-@@ -449,6 +567,12 @@ const projectAssistantContent = (
+@@ -449,6 +568,12 @@ const projectAssistantContent = (
      }
    }
  
@@ -3536,7 +3538,7 @@ index 2c792f2..8e1603d 100644
    return content;
  };
  
-@@ -504,25 +628,72 @@ const projectUserFileAttachment = (
+@@ -504,25 +629,72 @@ const projectUserFileAttachment = (
  const projectUserMessage = (
    message: OpenCodeServerMessage,
  ): { content: ProjectedContentPart[]; attachments: ProjectedAttachment[] } => {
@@ -3613,7 +3615,7 @@ index 2c792f2..8e1603d 100644
  ): OpenCodeProjectedThreadMessage["status"] => {
    if (!isAssistantMessage(message.info)) {
      return undefined;
-@@ -537,6 +708,9 @@ const getMessageStatus = (
+@@ -537,6 +709,9 @@ const getMessageStatus = (
  
    if (message.info.error) {
      const error = message.info.error;
@@ -3623,7 +3625,7 @@ index 2c792f2..8e1603d 100644
      const maybeMessage =
        isRecord(error) &&
        isRecord(error.data) &&
-@@ -557,52 +731,166 @@ const getMessageStatus = (
+@@ -557,52 +732,166 @@ const getMessageStatus = (
      };
    }
  
@@ -3811,7 +3813,7 @@ index 2c792f2..8e1603d 100644
  ): OpenCodeProjectedThreadMessage | null => {
    if (!message.info) return null;
  
-@@ -618,11 +906,15 @@ const projectServerMessage = (
+@@ -618,11 +907,15 @@ const projectServerMessage = (
    if (message.info.role === "assistant") {
      const assistantInfo = message.info as AssistantMessage;
      return {
@@ -3830,7 +3832,7 @@ index 2c792f2..8e1603d 100644
        metadata: {
          custom: {
            ...metadata.custom,
-@@ -640,7 +932,7 @@ const projectServerMessage = (
+@@ -640,7 +933,7 @@ const projectServerMessage = (
    if (message.info.role === "user") {
      const { content, attachments } = projectUserMessage(message);
      return {
@@ -3839,7 +3841,7 @@ index 2c792f2..8e1603d 100644
        role: "user",
        createdAt: new Date(message.info.time?.created ?? Date.now()),
        content,
-@@ -675,39 +967,185 @@ const projectPendingMessage = (
+@@ -675,39 +968,185 @@ const projectPendingMessage = (
    },
  });
  

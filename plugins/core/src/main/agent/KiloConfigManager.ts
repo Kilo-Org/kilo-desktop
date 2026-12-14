@@ -63,7 +63,15 @@ interface Sidecar {
 	readonly owners: Readonly<Record<string, string>>;
 	/** The value Desktop wrote for each owned default (`setDefault`); a different value is the person's. */
 	readonly defaults?: Readonly<Record<string, KiloScalarValue>>;
+	/**
+	 * The value Desktop is about to write for an owned default, recorded before
+	 * the config write and folded into `defaults` after it. A config holding it
+	 * means that write landed but recording it was interrupted.
+	 */
+	readonly pending?: Readonly<Record<string, KiloScalarValue>>;
 }
+
+type ScalarRecordKey = "defaults" | "pending";
 
 interface SidecarReadResult {
 	readonly sidecar: Sidecar;
@@ -90,18 +98,26 @@ function isScalar(value: unknown): value is KiloScalarValue {
 	return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 }
 
-/** The recorded defaults of owned keys; omitted when there are none. */
-function withDefaults(sidecar: Sidecar, defaultsValue: unknown): Sidecar {
-	if (!defaultsValue || typeof defaultsValue !== "object" || Array.isArray(defaultsValue)) {
-		return sidecar;
-	}
+/** Owned keys' recorded (or pending) scalar values; omitted when there are none. */
+function withScalarRecord(sidecar: Sidecar, field: ScalarRecordKey, value: unknown): Sidecar {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return sidecar;
 	const owned = new Set(sidecar.ownedEntryKeys);
-	const defaults = Object.fromEntries(
-		Object.entries(defaultsValue).filter(
+	const record = Object.fromEntries(
+		Object.entries(value).filter(
 			(entry): entry is [string, KiloScalarValue] => owned.has(entry[0]) && isScalar(entry[1]),
 		),
 	);
-	return Object.keys(defaults).length > 0 ? { ...sidecar, defaults } : sidecar;
+	return Object.keys(record).length > 0 ? { ...sidecar, [field]: record } : sidecar;
+}
+
+/** The sidecar with `field` set to `record`, or without it when empty. */
+function withRecord(
+	sidecar: Sidecar,
+	field: ScalarRecordKey,
+	record: Readonly<Record<string, KiloScalarValue>>,
+): Sidecar {
+	const { [field]: _previous, ...rest } = sidecar;
+	return Object.keys(record).length > 0 ? { ...rest, [field]: record } : rest;
 }
 
 function sidecarFromKeys(
@@ -141,9 +157,14 @@ function parseSidecar(
 		if (Array.isArray(keysValue)) {
 			const keys = keysValue.filter((entry): entry is string => typeof entry === "string");
 			return {
-				sidecar: withDefaults(
-					sidecarFromKeys(keys, parsedRecord.owners, (key) => key),
-					parsedRecord.defaults,
+				sidecar: withScalarRecord(
+					withScalarRecord(
+						sidecarFromKeys(keys, parsedRecord.owners, (key) => key),
+						"defaults",
+						parsedRecord.defaults,
+					),
+					"pending",
+					parsedRecord.pending,
 				),
 				requiresMigration: parsedRecord.version !== SIDECAR_SCHEMA_VERSION,
 			};
@@ -191,15 +212,18 @@ function legacyFlatKey(filename: string): "ownedEntryIds" | "managed" {
 	return filename.endsWith("-managed.json") ? "managed" : "ownedEntryIds";
 }
 
-/** Adds legacy-owned keys and recorded defaults the current sidecar does not know; current wins. */
+/** Adds legacy-owned keys and recorded values the current sidecar does not know; current wins. */
 function mergeLegacyOwnership(current: Sidecar, legacy: Sidecar): Sidecar {
-	const defaults = { ...legacy.defaults, ...current.defaults };
-	return {
+	const merged: Sidecar = {
 		version: SIDECAR_SCHEMA_VERSION,
 		ownedEntryKeys: Array.from(new Set([...current.ownedEntryKeys, ...legacy.ownedEntryKeys])),
 		owners: { ...legacy.owners, ...current.owners },
-		...(Object.keys(defaults).length > 0 ? { defaults } : {}),
 	};
+	return withRecord(
+		withRecord(merged, "defaults", { ...legacy.defaults, ...current.defaults }),
+		"pending",
+		{ ...legacy.pending, ...current.pending },
+	);
 }
 
 async function readSidecar(configDirectory: string): Promise<SidecarReadResult> {
@@ -372,7 +396,9 @@ function tryApplyModification(
  * MCP, agent, command, provider, and permission entries may be updated or
  * removed, and MCP, agent and command entries may be enumerated by their
  * owning source. Scalar defaults (`setDefault`) are owned with the value
- * written, so a value the person changes is theirs. Each section-qualified entry is bound to
+ * written, so a value the person changes is theirs; the value about to be
+ * written is recorded as pending before the config write, so an interrupted
+ * write and a person's edit stay distinguishable. Each section-qualified entry is bound to
  * the source that first claimed it. Flat historical ownership records are
  * migrated as MCP ownership. The queue prevents independent features and the
  * boot-time WebMCP initialization from losing each other's writes.
@@ -636,33 +662,31 @@ export class KiloConfigManager {
 		}
 
 		if (current !== undefined) {
-			// Checked first: an owned key already holding this value is Desktop's, even when
-			// the sidecar's record lags (an older build dropped it, or recording it was interrupted).
-			if (isOwned && isEqual(current, value)) {
-				if (!isEqual(sidecar.defaults?.[key], value) || owner === undefined) {
-					await writeSidecar(sidecarPath, assignDefault(sidecar, key, sourceId, value));
-				}
-				return { kind: "skipped", reason: "up-to-date" };
-			}
-			// An older build's sidecar keeps ownership but not the value: only Desktop's own value is adopted.
-			const written = sidecar.defaults?.[key] ?? (isOwned ? value : undefined);
-			if (!isOwned || !isEqual(current, written)) {
+			if (!isOwned || !desktopWrote(sidecar, key, current, value)) {
 				if (isOwned) await writeSidecar(sidecarPath, removeOwnership(sidecar, key));
 				this.#logger.info(`Leaving ${section}.${name} alone: the person set it.`);
 				return { kind: "skipped", reason: "entry-not-owned" };
+			}
+			if (isEqual(current, value)) {
+				const settled =
+					isEqual(sidecar.defaults?.[key], value) &&
+					sidecar.pending?.[key] === undefined &&
+					owner !== undefined;
+				if (!settled) {
+					await writeSidecar(sidecarPath, assignDefault(sidecar, key, sourceId, value));
+				}
+				return { kind: "skipped", reason: "up-to-date" };
 			}
 		}
 
 		const next = tryApplyModification(text, section, name, value);
 		if (!next.ok) return { kind: "skipped-error", reason: next.reason };
-		// The sidecar never records a value the config doesn't hold yet, or an interrupted
-		// write would read as the person's edit. Ownership is claimed before the config is
-		// written (so a new key stays Desktop's), the value recorded only after.
-		if (!isOwned || owner !== sourceId) {
-			await writeSidecar(sidecarPath, assignOwnership(sidecar, key, sourceId));
-		}
+		// Intent first, then the config, then the record: whichever write is
+		// interrupted, the next run can tell Desktop's value from the person's.
+		const intent = assignPending(sidecar, key, sourceId, value);
+		await writeSidecar(sidecarPath, intent);
 		await atomicWriteFile(filePath, next.text, { encoding: "utf8" });
-		await writeSidecar(sidecarPath, assignDefault(sidecar, key, sourceId, value));
+		await writeSidecar(sidecarPath, assignDefault(intent, key, sourceId, value));
 		return { kind: "written", reason: existing.kind === "absent" ? "created" : "updated" };
 	}
 
@@ -736,36 +760,86 @@ export class KiloConfigManager {
 	}
 }
 
+/**
+ * Whether an owned key's config value is one Desktop wrote: the recorded
+ * value, or a pending one whose write landed before recording it was
+ * interrupted. Never the value requested now, so a person's edit that happens
+ * to match a later default stays theirs. Only a sidecar an older build wrote
+ * (ownership, no values) falls back to adopting the requested value.
+ */
+function desktopWrote(
+	sidecar: Sidecar,
+	key: string,
+	current: unknown,
+	requested: KiloScalarValue,
+): boolean {
+	const recorded = sidecar.defaults?.[key];
+	const pending = sidecar.pending?.[key];
+	if (recorded === undefined && pending === undefined) return isEqual(current, requested);
+	return (
+		(recorded !== undefined && isEqual(current, recorded)) ||
+		(pending !== undefined && isEqual(current, pending))
+	);
+}
+
 function assignOwnership(sidecar: Sidecar, key: string, sourceId: string): Sidecar {
 	return {
+		...sidecar,
 		version: SIDECAR_SCHEMA_VERSION,
 		ownedEntryKeys: Array.from(new Set([...sidecar.ownedEntryKeys, key])),
 		owners: { ...sidecar.owners, [key]: sourceId },
-		...(sidecar.defaults ? { defaults: sidecar.defaults } : {}),
 	};
 }
 
+function withoutKey(
+	record: Readonly<Record<string, KiloScalarValue>> | undefined,
+	key: string,
+): Record<string, KiloScalarValue> {
+	const { [key]: _removed, ...rest } = record ?? {};
+	return rest;
+}
+
+/** Owns `key` and records `value` as the one about to be written, before the config write. */
+function assignPending(
+	sidecar: Sidecar,
+	key: string,
+	sourceId: string,
+	value: KiloScalarValue,
+): Sidecar {
+	return withRecord(assignOwnership(sidecar, key, sourceId), "pending", {
+		...sidecar.pending,
+		[key]: value,
+	});
+}
+
+/** Owns `key` and records `value` as written, settling any pending write. */
 function assignDefault(
 	sidecar: Sidecar,
 	key: string,
 	sourceId: string,
 	value: KiloScalarValue,
 ): Sidecar {
-	return {
-		...assignOwnership(sidecar, key, sourceId),
-		defaults: { ...sidecar.defaults, [key]: value },
-	};
+	return withRecord(
+		withRecord(assignOwnership(sidecar, key, sourceId), "defaults", {
+			...sidecar.defaults,
+			[key]: value,
+		}),
+		"pending",
+		withoutKey(sidecar.pending, key),
+	);
 }
 
 function removeOwnership(sidecar: Sidecar, key: string): Sidecar {
 	const owners = { ...sidecar.owners };
 	delete owners[key];
-	const defaults = { ...sidecar.defaults };
-	delete defaults[key];
-	return {
+	const unowned: Sidecar = {
 		version: SIDECAR_SCHEMA_VERSION,
 		ownedEntryKeys: sidecar.ownedEntryKeys.filter((entry) => entry !== key),
 		owners,
-		...(Object.keys(defaults).length > 0 ? { defaults } : {}),
 	};
+	return withRecord(
+		withRecord(unowned, "defaults", withoutKey(sidecar.defaults, key)),
+		"pending",
+		withoutKey(sidecar.pending, key),
+	);
 }

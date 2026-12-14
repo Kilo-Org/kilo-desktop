@@ -199,6 +199,21 @@ describe("projectOpenCodeThreadRepository with a projection cache", () => {
 			expect(compactionStatus(stopped[1])).toBe("incomplete");
 		});
 
+		it("shows a summary a later step of the same turn superseded as interrupted", () => {
+			const cache = createOpenCodeProjectionCache();
+			const messages = [
+				user("msg-1", 1),
+				summary("msg-2", 2),
+				assistant("msg-3", 3, [{ type: "text", text: "Work" }], { finish: undefined }),
+			];
+
+			const running = threadMessages(projectOpenCodeThreadRepository(stateOf(messages), {}, cache));
+
+			expect(running).toHaveLength(2);
+			expect(running[1]?.status).toEqual({ type: "running" });
+			expect(compactionStatus(running[1])).toBe("incomplete");
+		});
+
 		it("shows the live turn's summary running until its run stops", () => {
 			const cache = createOpenCodeProjectionCache();
 			const messages = [user("msg-1", 1), summary("msg-2", 2)];

@@ -22,6 +22,7 @@ export type { IStatusResult, StatusOptions, StatusExec } from "./git/status.js";
 export type {
 	CreateCommitRangePatchOptions,
 	CreateWorkingDirectoryPatchOptions,
+	GitCommitRangePatchFile,
 	GitPatchFile,
 	PatchExec,
 	ResolveMergeBaseOptions,

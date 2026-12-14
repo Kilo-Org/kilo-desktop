@@ -98,6 +98,24 @@ describe("resolveCommittedDiffBase", () => {
 		});
 	});
 
+	it("matches origin/main when origin/HEAD is unset and local main is absent", () => {
+		const branches = [remote("origin/main"), local("feature")];
+
+		expect(resolveCommittedDiffBase(branches, null, null, "feature")).toEqual({
+			fullRef: "refs/remotes/origin/main",
+			displayName: "origin/main",
+		});
+	});
+
+	it("falls back to main when origin/HEAD is unset and global init.defaultBranch differs", () => {
+		const branches = [local("main"), local("feature")];
+
+		expect(resolveCommittedDiffBase(branches, null, "develop", "feature")).toEqual({
+			fullRef: "refs/heads/main",
+			displayName: "main",
+		});
+	});
+
 	it("falls back to the sole local branch in a remote-less repository", () => {
 		const branches = [local("trunk")];
 

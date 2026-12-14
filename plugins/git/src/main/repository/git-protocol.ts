@@ -177,7 +177,7 @@ export function createGitProtocolHandler(
 		const baseRefHeaders: Record<string, string> =
 			patch.baseRef !== undefined
 				? {
-						[DIFF_BASE_REF_HEADER]: patch.baseRef,
+						[DIFF_BASE_REF_HEADER]: encodeURIComponent(patch.baseRef),
 						"Access-Control-Expose-Headers": DIFF_BASE_REF_HEADER,
 					}
 				: {};

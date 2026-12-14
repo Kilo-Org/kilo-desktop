@@ -31,6 +31,7 @@ import { getStatus } from "./git/status.js";
 import type {
 	CreateCommitRangePatchOptions,
 	CreateWorkingDirectoryPatchOptions,
+	GitCommitRangePatchFile,
 	GitPatchFile,
 	PatchExec,
 	ResolveMergeBaseOptions,
@@ -167,7 +168,9 @@ export interface GitClient {
 	 * to a temp file without touching the working tree or index. Resolves `null`
 	 * outside a repository; an unborn default `HEAD` yields a zero-byte patch.
 	 */
-	createCommitRangePatch(options: CreateCommitRangePatchOptions): Promise<GitPatchFile | null>;
+	createCommitRangePatch(
+		options: CreateCommitRangePatchOptions,
+	): Promise<GitCommitRangePatchFile | null>;
 	/**
 	 * Both sides of a working-tree file's contents (old side from
 	 * `commitish`, default `HEAD`, new side from disk), for diff hunk
@@ -428,7 +431,9 @@ class GitClientImpl implements GitClient {
 		return resolveMergeBase(exec, options);
 	}
 
-	createCommitRangePatch(options: CreateCommitRangePatchOptions): Promise<GitPatchFile | null> {
+	createCommitRangePatch(
+		options: CreateCommitRangePatchOptions,
+	): Promise<GitCommitRangePatchFile | null> {
 		const exec: PatchExec = (args, name, opts) =>
 			this.exec(args, name, options.cwd ? { ...opts, cwd: options.cwd } : opts);
 		return createCommitRangePatch(exec, options);

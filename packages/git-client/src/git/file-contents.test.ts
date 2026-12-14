@@ -195,4 +195,20 @@ describe("getCommitRangeFileContents", () => {
 			}),
 		).toEqual({ oldContents: "before\n", newContents: "after\n" });
 	});
+
+	it('reports side "new" when the newCommitish blob exceeds maxBytes', async () => {
+		const repoPath = await initialize("commit-range-too-large-new");
+		await makeCommit(repoPath, { entries: [{ path: "big.txt", contents: "small\n" }] });
+		const baseSha = (await gitExec(["rev-parse", "HEAD"], repoPath)).stdout.trim();
+		await makeCommit(repoPath, { entries: [{ path: "big.txt", contents: "x".repeat(1024) }] });
+
+		const client = createGitClient({ path: repoPath, logger: noopLogger });
+		await expect(
+			client.getCommitRangeFileContents({
+				oldCommitish: baseSha,
+				path: "big.txt",
+				maxBytes: 128,
+			}),
+		).rejects.toMatchObject({ name: "GitFileTooLargeError", side: "new", path: "big.txt" });
+	});
 });

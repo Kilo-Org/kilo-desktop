@@ -591,6 +591,10 @@ export class GitService {
 	 * OS-reaped (the OS temp directory).
 	 */
 	readonly #inFlightPatchPaths = new Set<string>();
+	readonly #committedBaseCache = new Map<
+		string,
+		{ readonly mergeBase: string; readonly headSha: string }
+	>();
 	readonly #worktrees: WorktreeManager;
 	#githubCliProbe: { status: GithubCliStatus; expiresAt: number } | null = null;
 	#githubCliProbePromise: Promise<{ status: GithubCliStatus }> | null = null;
@@ -1618,17 +1622,6 @@ export class GitService {
 		if (resolved === null) {
 			throw new GitDiffBaseError("Could not determine a default branch to compare against.");
 		}
-		// Verify the candidate ref peels to a commit before handing it to merge-base.
-		const verify = await this.#client.exec(
-			["rev-parse", "--verify", "--quiet", `${resolved.fullRef}^{commit}`],
-			"verify-committed-diff-base",
-			{ cwd: workingDirectory, successExitCodes: new Set([0, 1]) },
-		);
-		if (verify.exitCode !== 0) {
-			throw new GitDiffBaseError(
-				`Base branch "${resolved.displayName}" does not resolve to a commit.`,
-			);
-		}
 		return resolved;
 	}
 
@@ -1652,32 +1645,36 @@ export class GitService {
 		const mode = options.mode ?? "uncommitted";
 		try {
 			if (mode === "committed") {
-				const headProbe = await this.#client.exec(
-					["rev-parse", "--verify", "--quiet", "HEAD"],
-					"verify-committed-diff-head",
-					{ cwd: options.cwd, successExitCodes: new Set([0, 1, 128]) },
-				);
-				if (headProbe.exitCode === 128) return null;
-				if (headProbe.exitCode === 1) {
-					const patchPath = path.join(tmpdir(), `git-client-patch-${randomUUID()}.patch`);
-					await writeFile(patchPath, "");
-					this.#inFlightPatchPaths.add(patchPath);
-					return { patchPath, byteLength: 0 };
-				}
-				const resolved = await this.#resolveCommittedBase(options.cwd);
+				let resolved: ResolvedCommittedDiffBase | undefined;
 				try {
 					const patch = await this.#client.createCommitRangePatch({
 						cwd: options.cwd,
-						base: resolved.fullRef,
+						base: async () => {
+							resolved = await this.#resolveCommittedBase(options.cwd);
+							return resolved.fullRef;
+						},
 						...(options.unlimited ? { maxBytes: Number.POSITIVE_INFINITY } : {}),
 					});
-					if (patch === null) return null;
+					if (patch === null) {
+						this.#committedBaseCache.delete(options.cwd);
+						return null;
+					}
 					this.#inFlightPatchPaths.add(patch.patchPath);
-					return { ...patch, baseRef: resolved.displayName };
+					if (patch.mergeBase !== undefined) {
+						this.#committedBaseCache.set(options.cwd, {
+							mergeBase: patch.mergeBase,
+							headSha: patch.headSha ?? "HEAD",
+						});
+					} else {
+						this.#committedBaseCache.delete(options.cwd);
+					}
+					return resolved !== undefined ? { ...patch, baseRef: resolved.displayName } : patch;
 				} catch (error) {
+					this.#committedBaseCache.delete(options.cwd);
 					if (error instanceof GitNoCommonAncestorError) {
+						const displayName = resolved?.displayName ?? error.base;
 						throw new GitDiffBaseError(
-							`No common history between "${resolved.displayName}" and HEAD. Fetch more history or switch branches.`,
+							`No common history between "${displayName}" and HEAD. Fetch more history or switch branches.`,
 						);
 					}
 					throw error;
@@ -1723,21 +1720,26 @@ export class GitService {
 		}
 		try {
 			if (options.mode === "committed") {
-				const resolved = await this.#resolveCommittedBase(options.workingDirectory);
-				const mergeBase = await this.#client.resolveMergeBase({
-					cwd: options.workingDirectory,
-					base: resolved.fullRef,
-				});
-				if (mergeBase === null) {
-					throw new KernelError(
-						"BUSINESS",
-						`No common history between "${resolved.displayName}" and HEAD.`,
-					);
+				let range = this.#committedBaseCache.get(options.workingDirectory);
+				if (range === undefined) {
+					const resolved = await this.#resolveCommittedBase(options.workingDirectory);
+					const mergeBase = await this.#client.resolveMergeBase({
+						cwd: options.workingDirectory,
+						base: resolved.fullRef,
+					});
+					if (mergeBase === null) {
+						throw new KernelError(
+							"BUSINESS",
+							`No common history between "${resolved.displayName}" and HEAD.`,
+						);
+					}
+					range = { mergeBase, headSha: "HEAD" };
+					this.#committedBaseCache.set(options.workingDirectory, range);
 				}
 				return await this.#client.getCommitRangeFileContents({
 					cwd: options.workingDirectory,
-					oldCommitish: mergeBase,
-					newCommitish: "HEAD",
+					oldCommitish: range.mergeBase,
+					newCommitish: range.headSha,
 					path: options.path,
 					...(options.oldPath ? { oldPath: options.oldPath } : {}),
 				});

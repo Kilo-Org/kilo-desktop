@@ -220,14 +220,25 @@ export interface ResolveMergeBaseOptions {
 export interface CreateCommitRangePatchOptions {
 	/** Working directory override for this call. Defaults to the client's `path`. */
 	readonly cwd?: string;
-	/** Base ref or commitish whose merge-base with `head` anchors the diff. */
-	readonly base: string;
+	/**
+	 * Base ref or commitish whose merge-base with `head` anchors the diff, or a
+	 * lazy resolver invoked only after `head` resolves to a commit (skipping base
+	 * resolution for non-repositories and unborn HEAD).
+	 */
+	readonly base: string | (() => Promise<string>);
 	/** Head ref or commitish. Defaults to `HEAD`. */
 	readonly head?: string;
 	/** Patch size limit in bytes. Larger patches throw `GitPatchTooLargeError`. Default 10 MiB. */
 	readonly maxBytes?: number;
 	/** Base directory for the patch file. Defaults to `os.tmpdir()`. */
 	readonly tempDir?: string;
+}
+
+export interface GitCommitRangePatchFile extends GitPatchFile {
+	/** Resolved merge-base commit SHA when a non-unborn range diff was computed. */
+	readonly mergeBase?: string;
+	/** Resolved head commit SHA when a non-unborn range diff was computed. */
+	readonly headSha?: string;
 }
 
 /** `git merge-base` found no common ancestor (orphan branch or shallow history). */
@@ -287,10 +298,12 @@ export async function resolveMergeBase(
 export async function createCommitRangePatch(
 	exec: PatchExec,
 	options: CreateCommitRangePatchOptions,
-): Promise<GitPatchFile | null> {
+): Promise<GitCommitRangePatchFile | null> {
 	const maxBytes = options.maxBytes ?? DEFAULT_PATCH_MAX_BYTES;
 	const head = options.head ?? "HEAD";
-	assertValidCommitish(options.base, "base");
+	if (typeof options.base === "string") {
+		assertValidCommitish(options.base, "base");
+	}
 	assertValidCommitish(head, "head");
 	const cwdOption = options.cwd ? { cwd: options.cwd } : {};
 	const patchPath = path.join(
@@ -315,13 +328,15 @@ export async function createCommitRangePatch(
 			return { patchPath, byteLength: 0 };
 		}
 
+		const base = typeof options.base === "function" ? await options.base() : options.base;
+		assertValidCommitish(base, "base");
 		const mergeBase = await resolveMergeBase(exec, {
 			...(options.cwd ? { cwd: options.cwd } : {}),
-			base: options.base,
+			base,
 			head,
 		});
 		if (mergeBase === null) {
-			throw new GitNoCommonAncestorError(options.base, head);
+			throw new GitNoCommonAncestorError(base, head);
 		}
 
 		await exec(
@@ -335,7 +350,13 @@ export async function createCommitRangePatch(
 			throw new GitPatchTooLargeError(byteLength, maxBytes);
 		}
 
-		return { patchPath, byteLength };
+		const headSha = headProbe.stdout.trim();
+		return {
+			patchPath,
+			byteLength,
+			mergeBase,
+			...(headSha.length > 0 ? { headSha } : {}),
+		};
 	} catch (error) {
 		await rm(patchPath, { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined);
 		throw error;

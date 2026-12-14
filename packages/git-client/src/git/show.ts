@@ -19,6 +19,8 @@ export interface GetBlobContentsOptions {
 	readonly path: string;
 	/** Blob size limit in bytes. Larger blobs throw. Default 50 MiB. */
 	readonly maxBytes?: number;
+	/** Diff side reported in `GitFileTooLargeError` when `maxBytes` is exceeded. Defaults to `"old"`. */
+	readonly side?: "old" | "new";
 }
 
 /**
@@ -55,7 +57,7 @@ export async function getBlobContents(
 		return result.stdout;
 	} catch (error) {
 		if (isMaxBufferExceededError(error)) {
-			throw new GitFileTooLargeError("old", options.path);
+			throw new GitFileTooLargeError(options.side ?? "old", options.path);
 		}
 		throw error;
 	}

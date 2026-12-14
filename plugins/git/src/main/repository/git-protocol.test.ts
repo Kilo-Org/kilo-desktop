@@ -349,7 +349,7 @@ describe("createGitProtocolHandler", () => {
 			requestFor("kilo-git://diff/patch?cwd=/repo&mode=committed", DESKTOP_ORIGIN),
 		);
 		expect(response.status).toBe(200);
-		expect(response.headers.get(DIFF_BASE_REF_HEADER)).toBe("origin/main");
+		expect(response.headers.get(DIFF_BASE_REF_HEADER)).toBe(encodeURIComponent("origin/main"));
 		expect(response.headers.get("Access-Control-Expose-Headers")).toBe(DIFF_BASE_REF_HEADER);
 		expect(await response.text()).toBe("diff --git a/a.ts b/a.ts\n");
 		expect(createdPatchOptions).toEqual([{ cwd: "/repo", mode: "committed", unlimited: false }]);
@@ -367,6 +367,38 @@ describe("createGitProtocolHandler", () => {
 		expect(emptyResponse.status).toBe(200);
 		expect(emptyResponse.headers.get(DIFF_BASE_REF_HEADER)).toBe("main");
 		expect(emptyResponse.headers.get("Access-Control-Expose-Headers")).toBe(DIFF_BASE_REF_HEADER);
+	});
+
+	it("percent-encodes non-Latin-1 baseRef names in X-Diff-Base-Ref for streamed and empty responses", async () => {
+		const unicodeBase = "origin/リリース-🚀";
+		const nonEmpty = await createFilePatch("diff --git a/a.ts b/a.ts\n");
+		const nonEmptyFake = createFakeService(async () => ({ ...nonEmpty, baseRef: unicodeBase }));
+		const nonEmptyHandler = createGitProtocolHandler({
+			service: nonEmptyFake.service,
+			existsDirectory: alwaysExists,
+			allowedOrigins,
+		});
+		const response = await nonEmptyHandler(
+			requestFor("kilo-git://diff/patch?cwd=/repo&mode=committed", DESKTOP_ORIGIN),
+		);
+		expect(response.status).toBe(200);
+		expect(decodeURIComponent(response.headers.get(DIFF_BASE_REF_HEADER) ?? "")).toBe(unicodeBase);
+		await response.text();
+
+		const empty = await createFilePatch("");
+		const emptyFake = createFakeService(async () => ({ ...empty, baseRef: unicodeBase }));
+		const emptyHandler = createGitProtocolHandler({
+			service: emptyFake.service,
+			existsDirectory: alwaysExists,
+			allowedOrigins,
+		});
+		const emptyResponse = await emptyHandler(
+			requestFor("kilo-git://diff/patch?cwd=/repo&mode=committed", DESKTOP_ORIGIN),
+		);
+		expect(emptyResponse.status).toBe(200);
+		expect(decodeURIComponent(emptyResponse.headers.get(DIFF_BASE_REF_HEADER) ?? "")).toBe(
+			unicodeBase,
+		);
 	});
 
 	it("maps GitDiffBaseError and GitNoCommonAncestorError to 422", async () => {

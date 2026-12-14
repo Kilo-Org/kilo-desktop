@@ -92,6 +92,12 @@ export interface UsePatchLoaderResult {
 	 * act on a specific folder's paths must check it.
 	 */
 	treeSourceDirectory: string | null;
+	/**
+	 * Diff mode `treeSource` was built from. Lags `mode` for a commit after it
+	 * changes (the reset runs in an effect), so reveal guards must check it
+	 * alongside `treeSourceDirectory`.
+	 */
+	treeSourceMode: DiffMode | null;
 	viewerKey: number;
 }
 
@@ -160,6 +166,7 @@ export function usePatchLoader({
 	const [initialItems, setInitialItems] = useState<CodeViewItem<undefined>[]>([]);
 	const [treeSource, setTreeSource] = useState<GitDiffTreeSource | null>(null);
 	const [treeSourceDirectory, setTreeSourceDirectory] = useState<string | null>(null);
+	const [treeSourceMode, setTreeSourceMode] = useState<DiffMode | null>(null);
 	const [diffStats, setDiffStats] = useState<GitDiffStats | null>(null);
 	const [diffBaseRef, setDiffBaseRef] = useState<string | null>(null);
 	const [loadState, setLoadState] = useState<PatchLoadState>("fetching");
@@ -298,6 +305,7 @@ export function usePatchLoader({
 					setInitialItems([]);
 					setTreeSource(null);
 					setTreeSourceDirectory(null);
+					setTreeSourceMode(null);
 					setDiffStats(null);
 					setDiffBaseRef(null);
 					setErrorMessage(null);
@@ -327,7 +335,14 @@ export function usePatchLoader({
 				}
 
 				const rawBaseRef = response.headers.get(DIFF_BASE_REF_HEADER)?.trim() ?? "";
-				const nextBaseRef = rawBaseRef.length > 0 ? rawBaseRef : null;
+				let nextBaseRef: string | null = null;
+				if (rawBaseRef.length > 0) {
+					try {
+						nextBaseRef = decodeURIComponent(rawBaseRef);
+					} catch {
+						nextBaseRef = rawBaseRef;
+					}
+				}
 
 				if (response.body == null) {
 					throw new Error(GENERIC_PATCH_LOAD_ERROR_MESSAGE);
@@ -372,6 +387,7 @@ export function usePatchLoader({
 					setDiffStats({ ...accumulator.diffStats });
 					setTreeSource(snapshotGitDiffTreeSource(accumulator));
 					setTreeSourceDirectory(workspaceDirectory);
+					setTreeSourceMode(mode);
 				};
 
 				const publishPendingData = async () => {
@@ -513,9 +529,11 @@ export function usePatchLoader({
 					if (accumulator.items.length > 0) {
 						setTreeSource(snapshotGitDiffTreeSource(accumulator));
 						setTreeSourceDirectory(workspaceDirectory);
+						setTreeSourceMode(mode);
 					} else {
 						setTreeSource(null);
 						setTreeSourceDirectory(null);
+						setTreeSourceMode(null);
 					}
 				} else {
 					await publishPendingData();
@@ -551,6 +569,7 @@ export function usePatchLoader({
 				setInitialItems([]);
 				setTreeSource(null);
 				setTreeSourceDirectory(null);
+				setTreeSourceMode(null);
 				setDiffStats(null);
 				setDiffBaseRef(null);
 			};
@@ -596,6 +615,7 @@ export function usePatchLoader({
 		toggleItemCollapsed,
 		treeSource,
 		treeSourceDirectory,
+		treeSourceMode,
 		viewerKey,
 	};
 }

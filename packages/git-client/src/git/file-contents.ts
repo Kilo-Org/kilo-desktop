@@ -147,6 +147,7 @@ export async function getCommitRangeFileContents(
 			commitish: options.newCommitish ?? "HEAD",
 			path: options.path,
 			maxBytes,
+			side: "new",
 		}),
 	]);
 	return {

@@ -323,6 +323,7 @@ function GitDiffTabContent({
 		toggleItemCollapsed,
 		treeSource,
 		treeSourceDirectory,
+		treeSourceMode,
 		viewerKey,
 	} = usePatchLoader({
 		collapseMode,
@@ -649,7 +650,10 @@ function GitDiffTabContent({
 						onExpandItem={expandItem}
 						onSelectWorkspaceFolder={setChosenDirectory}
 						onRefresh={refresh}
-						{...(revealPath && revealRequest && treeSourceDirectory === effectiveDirectory
+						{...(revealPath &&
+						revealRequest &&
+						treeSourceDirectory === effectiveDirectory &&
+						treeSourceMode === diffMode
 							? { revealPath, revealRequest }
 							: {})}
 						source={treeSource}

@@ -577,4 +577,42 @@ describe("createCommitRangePatch", () => {
 		expect(await readPatchText(patch!)).toContain("+v2");
 		await removePatchFile(patch!);
 	});
+
+	it("skips a lazy base resolver for unborn HEAD and returns mergeBase/headSha on commits", async () => {
+		const repoPath = await initialize("commit-range-lazy-base");
+		const client = createGitClient({ path: repoPath, logger: noopLogger });
+		let resolverCalls = 0;
+
+		const unborn = await client.createCommitRangePatch({
+			base: async () => {
+				resolverCalls += 1;
+				return "refs/heads/main";
+			},
+		});
+		expect(unborn?.byteLength).toBe(0);
+		expect(unborn?.mergeBase).toBeUndefined();
+		expect(resolverCalls).toBe(0);
+		if (unborn) await removePatchFile(unborn);
+
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "v1\n" }] });
+		const baseSha = (await gitExec(["rev-parse", "HEAD"], repoPath)).stdout.trim();
+		const defaultBranch = (
+			await gitExec(["rev-parse", "--abbrev-ref", "HEAD"], repoPath)
+		).stdout.trim();
+		await gitExec(["checkout", "-b", "feature"], repoPath);
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "v2\n" }] });
+		const headSha = (await gitExec(["rev-parse", "HEAD"], repoPath)).stdout.trim();
+
+		const patch = await client.createCommitRangePatch({
+			base: async () => {
+				resolverCalls += 1;
+				return `refs/heads/${defaultBranch}`;
+			},
+		});
+		expect(resolverCalls).toBe(1);
+		expect(patch?.mergeBase).toBe(baseSha);
+		expect(patch?.headSha).toBe(headSha);
+		expect(await readPatchText(patch!)).toContain("+v2");
+		await removePatchFile(patch!);
+	});
 });

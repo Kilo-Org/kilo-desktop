@@ -65,6 +65,8 @@ function logPreviewAdoption(adoption: PreviewProfileAdoption | undefined): void 
 		logger.info("Adopted the Preview profile.", adoption.backup ? { backup: adoption.backup } : {});
 	} else if (adoption.outcome === "failed") {
 		logger.error("Could not adopt the Preview profile; will retry next launch.", adoption.error);
+	} else if (adoption.reason === "preview-profile-in-use") {
+		logger.info("The Preview profile is in use; running on it and retrying next launch.");
 	} else if (adoption.reason !== "no-preview-profile") {
 		logger.info(`Kept the shared profile: ${adoption.reason}.`);
 	}

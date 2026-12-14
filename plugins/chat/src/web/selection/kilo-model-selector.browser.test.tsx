@@ -47,7 +47,11 @@ function deferred<T>() {
 	return { promise, resolve };
 }
 
-async function renderSelector({
+async function renderSelector(options: Parameters<typeof renderSelectorHost>[0]) {
+	return (await renderSelectorHost(options)).screen;
+}
+
+async function renderSelectorHost({
 	auth = signedInAuth,
 	login,
 	navigate = () => undefined,
@@ -112,7 +116,7 @@ async function renderSelector({
 	host.shell.calls.openSettings.mockImplementation((section) =>
 		navigate(`/settings/${section ?? ""}`, undefined),
 	);
-	return host.screen;
+	return host;
 }
 
 function localSource(overrides: Partial<ActiveModelSource>): ActiveModelSource {
@@ -674,6 +678,43 @@ describe("KiloModelSelector", () => {
 			)
 			.toBeVisible();
 		await expect.element(screen.getByText("Detailed metrics are unavailable.")).toBeVisible();
+		expect(setModel).not.toHaveBeenCalled();
+	});
+
+	it("renders a markdown model description and opens its links in the browser", async () => {
+		const setModel = vi.fn();
+		const host = await renderSelectorHost({
+			selection: {
+				model: { providerID: "kilo", modelID: "kilo-auto/free" },
+				setModel,
+				catalog: {
+					...kiloCatalog,
+					models: [
+						{
+							id: "kilo/kilo-auto/free",
+							name: "Auto Free",
+							providerID: "kilo",
+							modelID: "kilo-auto/free",
+							description:
+								"**Warning**: prompts may be logged. [Learn more](https://example.com/free-models)",
+							isFree: true,
+						},
+					],
+				},
+				isCatalogPending: false,
+			},
+		});
+		const { screen } = host;
+
+		await screen.getByTestId("kilo-model-selector-trigger").click();
+		await screen.getByTestId("kilo-model-info-kilo/kilo-auto/free").click();
+		const popover = screen.getByTestId("kilo-model-info-popover-kilo/kilo-auto/free");
+		await expect.element(popover).toBeVisible();
+		expect(popover.element().querySelector("strong")?.textContent).toBe("Warning");
+
+		await popover.getByRole("link", { name: "Learn more" }).click();
+
+		await expect.poll(() => host.opened).toEqual(["https://example.com/free-models"]);
 		expect(setModel).not.toHaveBeenCalled();
 	});
 

@@ -29,7 +29,9 @@
  *   kilo.local-inference's live in `e2e/specs/local-inference`; it also runs
  *   the chat model selector spec (its model source) and the settings overview
  *   (its sign-in gated section).
- *   kilo.environments' live in `e2e/specs/environments`.
+ *   kilo.environments' live in `e2e/specs/environments`; it and kilo.notebook
+ *   also run kilo.shell's `uts-auth-signout-and-surfaces` spec, which drives
+ *   both sign-in gates through their signed-out, fence and expired states.
  *   kilo.anaconda's live in `e2e/specs/anaconda`; it also runs kilo.shell's
  *   account specs (its Anaconda row is in Settings → Account).
  *   kilo.nvidia's live in `e2e/specs/nvidia`; it also runs
@@ -141,6 +143,8 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 	notebook: [
 		specDirectory("e2e", "specs", "notebook"),
 		specDirectory("e2e", "specs", "chat") + "welcome-shortcuts",
+		// Its sign-in gate's signed-out, fence and expired states are driven there.
+		specDirectory("e2e", "specs", "shell") + "uts-auth-signout-and-surfaces",
 	],
 	marketplace: [specDirectory("e2e", "specs", "marketplace")],
 	"local-inference": [
@@ -149,7 +153,11 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 		specDirectory("e2e", "specs", "chat") + "chat-model-selector",
 		specDirectory("e2e", "specs", "shell") + "settings-overview",
 	],
-	environments: [specDirectory("e2e", "specs", "environments")],
+	environments: [
+		specDirectory("e2e", "specs", "environments"),
+		// Its sign-in gate's signed-out, fence and expired states are driven there.
+		specDirectory("e2e", "specs", "shell") + "uts-auth-signout-and-surfaces",
+	],
 	anaconda: [
 		specDirectory("e2e", "specs", "anaconda"),
 		specDirectory("e2e", "specs", "shell") + "account",

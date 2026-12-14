@@ -47,9 +47,24 @@ export function SignInStep({
 	auth: KiloAccountView;
 	onCopy: (text: string) => void;
 }) {
+	if (auth.signOutError) {
+		return (
+			<div className="flex flex-col gap-6">
+				<div className="flex flex-col items-start gap-2.5">
+					<span className="text-sm font-medium">Finish signing out of Kilo</span>
+					<span className="text-muted-foreground text-sm">{auth.signOutError}</span>
+					<Button type="button" onClick={auth.signOut} data-qa-id="kilo-account-signout-retry">
+						Retry sign out
+					</Button>
+				</div>
+			</div>
+		);
+	}
+
 	if (auth.deviceSignIn.status === "waiting") {
 		return (
 			<ApproveInBrowser
+				key={auth.deviceSignIn.expiresAt ?? "none"}
 				deviceAuth={auth.deviceSignIn}
 				onCancel={auth.cancelSignIn}
 				onOpenBrowser={auth.openExternal}
@@ -63,7 +78,8 @@ export function SignInStep({
 			<DeviceAuthPanel
 				deviceAuth={auth.deviceSignIn}
 				onCancel={auth.cancelSignIn}
-				onRetry={auth.signIn}
+				onRetry={auth.deviceSignIn.reconnect ? auth.reconnect : auth.signIn}
+				onConfirm={auth.confirmSignIn}
 				onOpenBrowser={auth.openExternal}
 				onCopy={onCopy}
 			/>
@@ -82,9 +98,25 @@ export function SignInStep({
 		);
 	}
 
+	if (auth.signedIn !== true && auth.signInExpired) {
+		return (
+			<div className="flex flex-col gap-6">
+				<div className="flex flex-col items-start gap-2.5">
+					<span className="text-sm font-medium">Your Kilo sign-in has expired</span>
+					<span className="text-muted-foreground text-sm">
+						Sign out of the stored Kilo grant, then sign in again.
+					</span>
+					<Button type="button" onClick={auth.signOut} data-qa-id="kilo-account-sign-out">
+						Sign out
+					</Button>
+				</div>
+			</div>
+		);
+	}
+
 	if (auth.signedIn === true) {
 		const name = auth.profile?.profile.name ?? auth.profile?.profile.email ?? "Kilo";
-		const email = auth.profile?.profile.name ? auth.profile.profile.email : null;
+		const email = auth.profile?.profile.name ? auth.profile?.profile.email : null;
 		return (
 			<div data-qa-id="onboarding-signed-in" className="flex items-center gap-4">
 				<span className="bg-success-surface text-success grid size-10 shrink-0 place-items-center rounded-full">
@@ -103,9 +135,13 @@ export function SignInStep({
 	return (
 		<div className="flex flex-col gap-6">
 			<div className="flex flex-col items-start gap-2.5">
-				<Button type="button" onClick={auth.signIn} data-qa-id="kilo-account-login">
+				<Button
+					type="button"
+					onClick={auth.legacyAccount ? auth.reconnect : auth.signIn}
+					data-qa-id={auth.legacyAccount ? "kilo-account-reconnect" : "kilo-account-login"}
+				>
 					<KiloMark className="size-4 text-current" />
-					Sign in with Kilo
+					{auth.legacyAccount ? "Reconnect Kilo" : "Sign in with Kilo"}
 					<ArrowUpRightIcon data-icon="inline-end" />
 				</Button>
 				<span className="text-muted-foreground text-xs">
@@ -180,10 +216,14 @@ function ApproveInBrowser({
 			<span className="text-muted-foreground -mt-2 flex items-center gap-2 text-xs">
 				<Spinner className="size-3.5" />
 				Waiting for approval
-				<span aria-hidden="true">·</span>
-				<span className="tabular-nums" aria-label={`${formatTime(remaining)} remaining`}>
-					{formatTime(remaining)}
-				</span>
+				{remaining !== undefined ? (
+					<>
+						<span aria-hidden="true">·</span>
+						<span className="tabular-nums" aria-label={`${formatTime(remaining)} remaining`}>
+							{formatTime(remaining)}
+						</span>
+					</>
+				) : null}
 			</span>
 
 			<div className="flex flex-wrap items-center gap-2">

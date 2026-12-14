@@ -799,6 +799,12 @@ export class KiloServerManager {
 				delete environment[name];
 				continue;
 			}
+			if (upper === "KILO_CLI_TOKEN_ISSUER") {
+				// The bundled CLI decides its own account issuer; a host shell must
+				// not hand it one, whichever case the inherited name uses.
+				delete environment[name];
+				continue;
+			}
 			if (INHERITED_KILO_CREDENTIAL_ENV.has(upper)) {
 				delete environment[name];
 				continue;

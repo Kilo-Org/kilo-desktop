@@ -86,10 +86,9 @@ export const SIGNED_IN: AccountState = {
 	profileError: null,
 	signInExpired: false,
 	deviceSignIn: { status: "idle" },
-	organizationError: null,
 	refreshing: false,
-	switchingOrganization: false,
 	signOutError: null,
+	legacyAccount: false,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
@@ -150,6 +149,8 @@ export async function bootEnvironmentsHost(options: EnvironmentsHostOptions = {}
 	const handlers = options.handlers ?? {};
 	const navigations: { path: string; search: Record<string, string> }[] = [];
 	const settingsOpened: (string | undefined)[] = [];
+	const signIns: unknown[] = [];
+	const signOuts: unknown[] = [];
 	const tracked: TrackedEvent[] = [];
 	let conda!: DomainObjectProvider<typeof Conda>;
 
@@ -188,11 +189,17 @@ export async function bootEnvironmentsHost(options: EnvironmentsHostOptions = {}
 			sdk.domainObjects.provide(KiloAccount, () => ({
 				initialState: initialIdentity,
 				methods: {
-					signIn: () => ({ signedIn: false }),
+					signIn: () => {
+						signIns.push(true);
+						return { signedIn: false };
+					},
+					reconnect: () => ({ signedIn: false }),
+					confirmSignIn: unused,
 					cancelSignIn: unused,
-					signOut: unused,
+					signOut: () => {
+						signOuts.push(true);
+					},
 					refresh: unused,
-					setOrganization: unused,
 				},
 			}));
 		},
@@ -337,6 +344,8 @@ export async function bootEnvironmentsHost(options: EnvironmentsHostOptions = {}
 		queryClient,
 		navigations,
 		settingsOpened,
+		signIns,
+		signOuts,
 		tracked,
 		wrap,
 		render: (element: ReactNode) => render(wrap(element)),

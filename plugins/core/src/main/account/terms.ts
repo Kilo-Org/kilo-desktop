@@ -25,8 +25,8 @@ export function inMemoryTerms(initial: PersistedTerms): TermsStorage {
 
 /**
  * An opaque key for an account, so its acceptance is reported once without
- * storing who it is. It matches the keys kilo.account and origin's kilo-ui
- * saved (and kilo.core adopts): origin hashed `userId || email.toLowerCase()`, and its session
+ * storing who it is. It matches the keys kilo.account saved (and kilo.core
+ * adopts): origin hashed `userId || email.toLowerCase()`, and its session
  * (built from the Kilo profile) never carried a userId.
  */
 export function accountHash(email: string): string {
@@ -88,11 +88,10 @@ export class TermsRecord {
 
 	/**
 	 * Takes over an acceptance saved before kilo.core (same shape), once and
-	 * without overwriting one made here. `predecessors` are read newest first
-	 * (kilo.account's, then origin's kilo-ui's); the first valid acceptance
-	 * wins. A reader returns null when it saved nothing; when one throws, the
-	 * adoption is left to retry next launch. An adopted acceptance is not a
-	 * new one, so nothing is reported for it.
+	 * without overwriting one made here. `predecessors` are read newest first;
+	 * the first valid acceptance wins. A reader returns null when it saved
+	 * nothing; when one throws, the adoption is left to retry next launch. An
+	 * adopted acceptance is not a new one, so nothing is reported for it.
 	 */
 	adoptPredecessors(predecessors: readonly (() => string | null)[]): void {
 		const saved = this.#store.snapshot();

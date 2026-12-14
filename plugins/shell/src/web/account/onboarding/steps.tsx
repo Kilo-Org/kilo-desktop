@@ -52,7 +52,7 @@ export const signInStep: OnboardingStepImplementation = { Step: SignInOnboarding
 
 function SignInOnboardingStep({ next, children }: OnboardingStepProps) {
 	const auth = useKiloAccount();
-	const signedIn = auth.signedIn === true;
+	const signedIn = auth.signedIn === true && !auth.signOutError;
 	return children({
 		title: signedIn ? "Signed in to Kilo" : "Sign in to Kilo",
 		subtitle: signedIn

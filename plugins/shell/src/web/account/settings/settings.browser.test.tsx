@@ -32,9 +32,18 @@ const WAITING = {
 		status: "waiting" as const,
 		code: "ABCD-1234",
 		verificationUrl: "https://app.kilo.ai/device",
-		expiresIn: 900,
+		expiresAt: Date.now() + 900_000,
 	},
 };
+
+/** Seconds the device panel's countdown says are left. */
+function countdownSeconds(): number {
+	const label =
+		page.getByTestId("kilo-account-countdown").element().getAttribute("aria-label") ?? "";
+	const match = /^(\d+):(\d{2}) remaining$/.exec(label);
+	if (!match) throw new Error(`The device panel should show a mm:ss countdown; saw "${label}"`);
+	return Number(match[1]) * 60 + Number(match[2]);
+}
 
 async function openAccountPanel(options: Parameters<typeof bootAccount>[0] = {}) {
 	const app = await bootAccount(options);
@@ -114,8 +123,8 @@ describe("Kilo account panel", () => {
 			.toHaveTextContent("Too many sign-in attempts. Try again in 42 seconds.");
 	});
 
-	it("shows the signed-in account's balance, organization and Kilo Pass", async () => {
-		const { methods, openExternal } = await openAccountPanel({ account: SIGNED_IN });
+	it("shows the signed-in account's balance and Kilo Pass", async () => {
+		const { openExternal } = await openAccountPanel({ account: SIGNED_IN });
 
 		await expect
 			.element(page.getByTestId("account-kilo-email"))
@@ -128,15 +137,6 @@ describe("Kilo account panel", () => {
 		await vi.waitFor(() =>
 			expect(openExternal).toHaveBeenCalledWith(
 				{ url: "https://app.kilo.ai/credits" },
-				expect.anything(),
-			),
-		);
-
-		await page.getByTestId("kilo-account-org").click();
-		await page.getByRole("option", { name: /Analytical Engines/ }).click();
-		await vi.waitFor(() =>
-			expect(methods.setOrganization).toHaveBeenCalledWith(
-				{ organizationId: "org-1" },
 				expect.anything(),
 			),
 		);
@@ -191,6 +191,69 @@ describe("Kilo account panel", () => {
 		await vi.waitFor(() => expect(methods.cancelSignIn).toHaveBeenCalled());
 	});
 
+	it("continues the device deadline after the panel remounts", async () => {
+		const deadline = Date.now() + 90_000;
+		const app = await bootAccount({
+			account: {
+				...SIGNED_OUT,
+				deviceSignIn: {
+					status: "waiting",
+					code: "ABCD-1234",
+					verificationUrl: "https://app.kilo.ai/device",
+					expiresAt: deadline,
+				},
+			},
+		});
+		const panel = app.host.renderSlot(AccountPanel);
+
+		await expect.element(page.getByTestId("kilo-account-countdown")).toBeVisible();
+		const before = countdownSeconds();
+		expect(before).toBeGreaterThan(80);
+		expect(before).toBeLessThanOrEqual(90);
+
+		// Leaving Account settings and returning remounts the panel after 31 s.
+		// With the CLI's absolute deadline it shows 31 s less, never the full
+		// interval again — a mounted duration would restart at `before`.
+		panel.unmount();
+		const clock = vi.spyOn(Date, "now");
+		try {
+			clock.mockReturnValue(deadline - (before - 31) * 1_000);
+			app.host.renderSlot(AccountPanel);
+			await vi.waitFor(() => expect(countdownSeconds()).toBe(before - 31));
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it("shows the current countdown on the first frame after transitioning from initiating to waiting", async () => {
+		const t0 = 1_700_000_000_000;
+		const clock = vi.spyOn(Date, "now");
+		try {
+			clock.mockReturnValue(t0);
+			const { setAccount } = await openAccountPanel({
+				account: { ...SIGNED_OUT, deviceSignIn: { status: "initiating" } },
+			});
+			await expect
+				.element(page.getByTestId("kilo-account-device-auth"))
+				.toHaveAttribute("data-state", "initiating");
+
+			clock.mockReturnValue(t0 + 20_000);
+			setAccount({
+				...SIGNED_OUT,
+				deviceSignIn: {
+					status: "waiting",
+					code: "ABCD-1234",
+					verificationUrl: "https://app.kilo.ai/device",
+					expiresAt: t0 + 20_000 + 60_000,
+				},
+			});
+			await expect.element(page.getByTestId("kilo-account-countdown")).toBeVisible();
+			expect(countdownSeconds()).toBe(60);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	it("shows sign-in starting and finishing", async () => {
 		const { setAccount, methods } = await openAccountPanel({
 			account: { ...SIGNED_OUT, deviceSignIn: { status: "initiating" } },
@@ -228,52 +291,53 @@ describe("Kilo account panel", () => {
 		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
 	});
 
-	it("keeps the signed-in view when an organization switch fails, until dismissed", async () => {
-		const { methods, setAccount } = await openAccountPanel({
-			account: {
-				...SIGNED_IN,
-				organizationError: { message: "Not a member.", organizationId: "org-1" },
-			},
-		});
-
-		await expect.element(page.getByText("Not a member.")).toBeVisible();
-		await expect.element(page.getByTestId("kilo-account-balance")).toBeInTheDocument();
-		await page.getByTestId("kilo-account-org-retry").click();
-		await vi.waitFor(() =>
-			expect(methods.setOrganization).toHaveBeenCalledWith(
-				{ organizationId: "org-1" },
-				expect.anything(),
-			),
-		);
-
-		await page.getByTestId("kilo-account-org-dismiss").click();
-		await expect.element(page.getByTestId("kilo-account-org-error")).not.toBeInTheDocument();
-		// Other account updates keep it hidden; the next switch's failure shows again.
-		setAccount({
-			...SIGNED_IN,
-			refreshing: true,
-			organizationError: { message: "Not a member.", organizationId: "org-1" },
-		});
-		await expect.element(page.getByTestId("kilo-account-refresh")).toBeDisabled();
-		await expect.element(page.getByTestId("kilo-account-org-error")).not.toBeInTheDocument();
-		setAccount({ ...SIGNED_IN, switchingOrganization: true });
-		await expect.element(page.getByTestId("kilo-account-org")).toBeDisabled();
-		setAccount({
-			...SIGNED_IN,
-			organizationError: { message: "Not a member.", organizationId: "org-1" },
-		});
-		await expect.element(page.getByTestId("kilo-account-org-error")).toBeVisible();
-	});
-
-	it("offers Kilo Pass to a personal account without one", async () => {
-		const { openExternal } = await openAccountPanel({
+	it("does not upsell Kilo Pass when the CLI omits subscription state", async () => {
+		await openAccountPanel({
 			account: { ...SIGNED_IN, profile: { ...PROFILE, kiloPass: null } },
 		});
 
-		await page.getByTestId("kilo-account-get-pass").click();
+		await expect.element(page.getByTestId("kilo-account-balance")).toBeInTheDocument();
+		await expect.element(page.getByTestId("kilo-account-get-pass")).not.toBeInTheDocument();
+	});
+
+	it("offers reconnect for a pre-UTS Kilo sign-in", async () => {
+		const { methods } = await openAccountPanel({
+			account: { ...SIGNED_OUT, legacyAccount: true },
+		});
+
+		await expect.element(page.getByTestId("account-kilo-reconnect")).toBeInTheDocument();
+		await expect.element(page.getByTestId("account-kilo-sign-in")).not.toBeInTheDocument();
+		await page.getByTestId("account-kilo-reconnect").click();
+		await vi.waitFor(() => expect(methods.reconnect).toHaveBeenCalled());
+	});
+
+	it("offers sign-out for an inactive grant", async () => {
+		const { methods } = await openAccountPanel({
+			account: { ...SIGNED_OUT, signInExpired: true },
+		});
+
+		await page.getByTestId("account-kilo-sign-out").click();
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+		await expect.element(page.getByTestId("account-kilo-sign-in")).not.toBeInTheDocument();
+	});
+
+	it("confirms the held managed account", async () => {
+		const { methods } = await openAccountPanel({
+			account: {
+				...SIGNED_OUT,
+				deviceSignIn: {
+					status: "confirming",
+					attemptID: "attempt-1",
+					account: { email: "ada@example.com", name: "Ada Lovelace" },
+				},
+			},
+		});
+
+		await expect.element(page.getByText("ada@example.com", { exact: false })).toBeVisible();
+		await page.getByTestId("kilo-account-confirm").click();
 		await vi.waitFor(() =>
-			expect(openExternal).toHaveBeenCalledWith(
-				{ url: "https://kilo.ai/pricing/kilo-pass" },
+			expect(methods.confirmSignIn).toHaveBeenCalledWith(
+				{ attemptID: "attempt-1" },
 				expect.anything(),
 			),
 		);
@@ -355,6 +419,21 @@ describe("Kilo Gateway panel hosted elsewhere", () => {
 
 		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
 	});
+
+	it("gives expired precedence over reconnect in the sign-in card copy and button", async () => {
+		const { methods } = await openHostedGateway({
+			account: { ...SIGNED_OUT, signInExpired: true, legacyAccount: true },
+		});
+
+		await expect
+			.element(gateway().getByText("Your Kilo sign-in has expired or was revoked"))
+			.toBeVisible();
+		await expect
+			.element(gateway().getByText("Reconnect your Kilo account"))
+			.not.toBeInTheDocument();
+		await gateway().getByTestId("kilo-account-sign-out").click();
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+	});
 });
 
 describe("Kilo Gateway AI provider panel", () => {
@@ -407,5 +486,46 @@ describe("Kilo Gateway AI provider panel", () => {
 		await expect
 			.element(row().getByTestId("kilo-account-settings"))
 			.toHaveAttribute("data-state", "loading");
+	});
+
+	it("signs out an inactive grant without offering a dead Sign in", async () => {
+		const { methods } = await openGatewayRow({
+			account: { ...SIGNED_OUT, signInExpired: true },
+		});
+
+		const header = row().getByTestId("kilo-provider-header-actions");
+		await expect.element(header.getByTestId("kilo-account-logout")).toBeInTheDocument();
+		await expect.element(row().getByTestId("kilo-account-login")).not.toBeInTheDocument();
+		await vi.waitFor(() =>
+			expect(row().element().textContent ?? "").toContain(
+				"Your sign-in has expired or was revoked. Sign out, then sign in again.",
+			),
+		);
+		await header.getByTestId("kilo-account-logout").click();
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+	});
+
+	it("retries a sign-out that did not finish without offering Sign in", async () => {
+		const { methods } = await openGatewayRow({
+			account: { ...SIGNED_OUT, signOutError: "Sign-out didn’t finish; retry" },
+		});
+
+		await expect.element(row().getByTestId("kilo-account-login")).not.toBeInTheDocument();
+		await expect
+			.element(row().getByTestId("kilo-provider-signout-message"))
+			.toHaveTextContent("Sign-out didn’t finish; retry");
+		await row().getByTestId("kilo-provider-signout-retry").click();
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+	});
+
+	it("reconnects a pre-UTS Kilo sign-in instead of offering Sign in", async () => {
+		const { methods } = await openGatewayRow({
+			account: { ...SIGNED_OUT, legacyAccount: true },
+		});
+
+		await expect.element(row().getByTestId("kilo-account-reconnect")).toBeInTheDocument();
+		await expect.element(row().getByTestId("kilo-account-login")).not.toBeInTheDocument();
+		await row().getByTestId("kilo-account-reconnect").click();
+		await vi.waitFor(() => expect(methods.reconnect).toHaveBeenCalled());
 	});
 });

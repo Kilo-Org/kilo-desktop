@@ -2,6 +2,7 @@ import {
 	hasLlamaFlagOverride,
 	isAppManagedLlamaFlag,
 	isSingleLineLlamaFlagValue,
+	LLAMA_OVERRIDABLE_MODEL_SETTINGS,
 	llamaFlagAliases,
 	MAX_MODEL_CONTEXT_LENGTH,
 	MIN_MODEL_CONTEXT_LENGTH,
@@ -14,8 +15,6 @@ export const DEFAULT_LOCAL_CONTEXT_LENGTH = 32_768;
 
 /** Share of the context reserved for the reply when no response limit is set. */
 const OUTPUT_RESERVE_RATIO = 0.2;
-
-const CONTEXT_FLAGS = llamaFlagAliases("contextLength");
 
 export interface ContextLimitsModel {
 	readonly settings?: LocalModelSettings | undefined;
@@ -36,10 +35,21 @@ export interface ContextLimits {
 	readonly source: ContextLengthSource;
 }
 
+/** The first alias of `setting` present in `flags` (the order `flagValueFor` reads), as an entry. */
+function firstAlias(
+	flags: Readonly<Record<string, string>>,
+	setting: LlamaOverridableModelSetting,
+): [string, string] | undefined {
+	const alias = llamaFlagAliases(setting).find((flag) => flags[flag] !== undefined);
+	return alias === undefined ? undefined : [alias, flags[alias]!];
+}
+
 /**
  * The llama.cpp flags a model runs with: the recipe's under the person's,
- * app-managed and multi-line flags dropped, and a recipe context flag dropped
- * when the person set their own context size (as a setting or a flag).
+ * app-managed and multi-line flags dropped. Each overridable setting keeps one
+ * alias, so the preset and the limits read the same value: the person's over
+ * the recipe's, and within one layer the first alias `flagValueFor` reads. A
+ * recipe context flag is also dropped when the person set a context length.
  */
 export function effectiveLaunchFlags(
 	model: ContextLimitsModel,
@@ -47,14 +57,17 @@ export function effectiveLaunchFlags(
 ): Record<string, string> {
 	const usable = ([key, value]: [string, string]) =>
 		!isAppManagedLlamaFlag(key) && isSingleLineLlamaFlagValue(value);
-	const ownEntries = Object.entries(model.settings?.llamaFlags ?? {}).filter(usable);
-	const ownContext =
-		model.settings?.contextLength !== undefined ||
-		hasLlamaFlagOverride(model.settings, "contextLength");
-	const recipeEntries = Object.entries(recipe?.llamaFlags ?? {}).filter(
-		(entry) => usable(entry) && !(ownContext && CONTEXT_FLAGS.includes(entry[0])),
-	);
-	return Object.fromEntries([...recipeEntries, ...ownEntries]);
+	const own = Object.fromEntries(Object.entries(model.settings?.llamaFlags ?? {}).filter(usable));
+	const recipeFlags = Object.fromEntries(Object.entries(recipe?.llamaFlags ?? {}).filter(usable));
+	const flags: Record<string, string> = { ...recipeFlags, ...own };
+	for (const setting of LLAMA_OVERRIDABLE_MODEL_SETTINGS) {
+		for (const alias of llamaFlagAliases(setting)) delete flags[alias];
+		const ownSetting = setting === "contextLength" && model.settings?.contextLength !== undefined;
+		const chosen =
+			firstAlias(own, setting) ?? (ownSetting ? undefined : firstAlias(recipeFlags, setting));
+		if (chosen) flags[chosen[0]] = chosen[1];
+	}
+	return flags;
 }
 
 /** The value of the first flag naming `setting`, when present. */

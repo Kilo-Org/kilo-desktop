@@ -117,6 +117,11 @@ export function llamaFlagAliases(setting: LlamaOverridableModelSetting): readonl
 	return MODEL_SETTING_FLAG_ALIASES[setting];
 }
 
+/** Every setting a raw llama.cpp flag can override, each with its aliases. */
+export const LLAMA_OVERRIDABLE_MODEL_SETTINGS = Object.keys(
+	MODEL_SETTING_FLAG_ALIASES,
+) as readonly LlamaOverridableModelSetting[];
+
 /** A flag the app sets itself (model path, port, …), never taken from settings or recipes. */
 export function isAppManagedLlamaFlag(key: string): boolean {
 	return APP_MANAGED_FLAGS.has(key);

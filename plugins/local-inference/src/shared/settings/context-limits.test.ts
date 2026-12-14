@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_LOCAL_CONTEXT_LENGTH, resolveContextLimits } from "./context-limits";
+import {
+	DEFAULT_LOCAL_CONTEXT_LENGTH,
+	effectiveLaunchFlags,
+	resolveContextLimits,
+} from "./context-limits";
 
 describe("resolveContextLimits", () => {
 	it("uses the person's context length setting first", () => {
@@ -137,5 +141,33 @@ describe("resolveContextLimits", () => {
 			resolveContextLimits({ settings: { contextLength: 4096, maxResponseTokens: 8192 } }, null)
 				.maxOutputTokens,
 		).toBe(4096);
+	});
+});
+
+describe("effectiveLaunchFlags", () => {
+	it("keeps one alias per setting: the person's over the recipe's", () => {
+		expect(
+			effectiveLaunchFlags(
+				{ settings: { llamaFlags: { "n-predict": "1024", "flash-attn": "on" } } },
+				{ llamaFlags: { n: "2048", temp: "0.6", "n-gpu-layers": "99" } },
+			),
+		).toEqual({ "n-predict": "1024", temp: "0.6", "flash-attn": "on", "n-gpu-layers": "99" });
+	});
+
+	it("keeps the alias the limits read when one layer names a setting twice", () => {
+		const flags = effectiveLaunchFlags(
+			{
+				settings: {
+					llamaFlags: { "ctx-size": "8192", c: "16384", temperature: "0.5", temp: "0.2" },
+				},
+			},
+			null,
+		);
+
+		expect(flags).toEqual({ c: "16384", temp: "0.2" });
+		expect(
+			resolveContextLimits({ settings: { llamaFlags: { "ctx-size": "8192", c: "16384" } } }, null)
+				.contextLength,
+		).toBe(16_384);
 	});
 });

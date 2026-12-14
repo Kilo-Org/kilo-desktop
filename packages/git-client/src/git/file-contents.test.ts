@@ -211,4 +211,31 @@ describe("getCommitRangeFileContents", () => {
 			}),
 		).rejects.toMatchObject({ name: "GitFileTooLargeError", side: "new", path: "big.txt" });
 	});
+
+	it("rejects empty or option-like commitishes", async () => {
+		const repoPath = await initialize("commit-range-invalid-commitish");
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "ok\n" }] });
+		const client = createGitClient({ path: repoPath, logger: noopLogger });
+
+		await expect(
+			client.getCommitRangeFileContents({ oldCommitish: "--output=/tmp/x", path: "file.txt" }),
+		).rejects.toThrow(/Invalid commitish/);
+		await expect(
+			client.getCommitRangeFileContents({ oldCommitish: "", path: "file.txt" }),
+		).rejects.toThrow(/Invalid commitish/);
+		await expect(
+			client.getCommitRangeFileContents({
+				oldCommitish: "HEAD",
+				newCommitish: "--output=/tmp/x",
+				path: "file.txt",
+			}),
+		).rejects.toThrow(/Invalid commitish/);
+		await expect(
+			client.getCommitRangeFileContents({
+				oldCommitish: "HEAD",
+				newCommitish: "",
+				path: "file.txt",
+			}),
+		).rejects.toThrow(/Invalid commitish/);
+	});
 });

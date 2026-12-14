@@ -1734,7 +1734,6 @@ export class GitService {
 						);
 					}
 					range = { mergeBase, headSha: "HEAD" };
-					this.#committedBaseCache.set(options.workingDirectory, range);
 				}
 				return await this.#client.getCommitRangeFileContents({
 					cwd: options.workingDirectory,

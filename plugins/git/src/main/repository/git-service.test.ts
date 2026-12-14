@@ -77,18 +77,6 @@ function clientOf(client: Partial<GitClientSlice>): GitClientSlice {
 	};
 }
 
-function fakeExec(exitCode: number, stdout = ""): GitClientSlice["exec"] {
-	return (() =>
-		Promise.resolve({
-			stdout,
-			stderr: "",
-			exitCode,
-			gitError: null,
-			gitErrorDescription: null,
-			path: "",
-		})) as unknown as GitClientSlice["exec"];
-}
-
 /** A status result with the given current branch and a clean tree. */
 function statusOn(currentBranch: string) {
 	return () =>
@@ -1194,7 +1182,6 @@ describe("GitService getDiffContents", () => {
 					headBranch: () => Promise.resolve({ name: "feature", upstream: null }),
 					remoteHead: () => Promise.resolve("main"),
 					globalConfigValue: () => Promise.resolve(null),
-					exec: fakeExec(0, "1\n"),
 					resolveMergeBase,
 					getCommitRangeFileContents,
 				}),
@@ -1219,6 +1206,14 @@ describe("GitService getDiffContents", () => {
 			path: "file.txt",
 			oldPath: "old.txt",
 		});
+
+		// Cold-cache fallback must not cache an unpinned { mergeBase, headSha: "HEAD" } pair.
+		await service.getDiffContents({
+			workingDirectory: "/repos/project",
+			path: "file.txt",
+			mode: "committed",
+		});
+		expect(resolveMergeBase).toHaveBeenCalledTimes(2);
 	});
 });
 

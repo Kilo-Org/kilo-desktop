@@ -116,6 +116,15 @@ describe("resolveCommittedDiffBase", () => {
 		});
 	});
 
+	it("falls back to main when origin/HEAD is dangling after a remote default rename", () => {
+		const branches = [remote("origin/main"), local("feature")];
+
+		expect(resolveCommittedDiffBase(branches, "master", null, "feature")).toEqual({
+			fullRef: "refs/remotes/origin/main",
+			displayName: "origin/main",
+		});
+	});
+
 	it("falls back to the sole local branch in a remote-less repository", () => {
 		const branches = [local("trunk")];
 

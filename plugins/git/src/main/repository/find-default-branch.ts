@@ -82,10 +82,11 @@ export function resolveCommittedDiffBase(
 	currentBranch: string | undefined,
 ): ResolvedCommittedDiffBase | null {
 	let candidateName = findDefaultBranch(branches, remoteHead, configuredDefault);
-	if (candidateName === undefined && remoteHead === null) {
-		// When origin/HEAD is unset, `findDefaultBranch` skips `origin/*` refs and
-		// only probes `configuredDefault ?? "main"`. Retry across both local and
-		// `origin/*` refs for `configuredDefault` (if set), `main`, and `master`.
+	if (candidateName === undefined) {
+		// When origin/HEAD is unset or dangling, `findDefaultBranch` may miss
+		// `origin/*` refs or probe only `configuredDefault ?? "main"`. Retry
+		// across both local and `origin/*` refs for `configuredDefault` (if set),
+		// `main`, and `master`.
 		const fallbacks = configuredDefault
 			? [configuredDefault, "main", "master"]
 			: ["main", "master"];

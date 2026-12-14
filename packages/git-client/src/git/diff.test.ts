@@ -615,4 +615,30 @@ describe("createCommitRangePatch", () => {
 		expect(await readPatchText(patch!)).toContain("+v2");
 		await removePatchFile(patch!);
 	});
+
+	it("pins the probed HEAD SHA when HEAD moves while resolving the lazy base", async () => {
+		const repoPath = await initialize("commit-range-pinned-head");
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "v1\n" }] });
+		const defaultBranch = (
+			await gitExec(["rev-parse", "--abbrev-ref", "HEAD"], repoPath)
+		).stdout.trim();
+		await gitExec(["checkout", "-b", "feature"], repoPath);
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "v2\n" }] });
+		const firstHeadSha = (await gitExec(["rev-parse", "HEAD"], repoPath)).stdout.trim();
+
+		const client = createGitClient({ path: repoPath, logger: noopLogger });
+		const patch = await client.createCommitRangePatch({
+			base: async () => {
+				// Simulate a concurrent commit moving HEAD before merge-base and diff run.
+				await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "v3\n" }] });
+				return `refs/heads/${defaultBranch}`;
+			},
+		});
+
+		expect(patch?.headSha).toBe(firstHeadSha);
+		const text = await readPatchText(patch!);
+		expect(text).toContain("+v2");
+		expect(text).not.toContain("+v3");
+		await removePatchFile(patch!);
+	});
 });

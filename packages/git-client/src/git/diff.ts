@@ -328,19 +328,30 @@ export async function createCommitRangePatch(
 			return { patchPath, byteLength: 0 };
 		}
 
+		const headSha = headProbe.stdout.trim();
+		const resolvedHead = headSha.length > 0 ? headSha : head;
 		const base = typeof options.base === "function" ? await options.base() : options.base;
 		assertValidCommitish(base, "base");
 		const mergeBase = await resolveMergeBase(exec, {
 			...(options.cwd ? { cwd: options.cwd } : {}),
 			base,
-			head,
+			head: resolvedHead,
 		});
 		if (mergeBase === null) {
 			throw new GitNoCommonAncestorError(base, head);
 		}
 
 		await exec(
-			["diff", "--no-ext-diff", "--no-color", "-M", `--output=${patchPath}`, mergeBase, head, "--"],
+			[
+				"diff",
+				"--no-ext-diff",
+				"--no-color",
+				"-M",
+				`--output=${patchPath}`,
+				mergeBase,
+				resolvedHead,
+				"--",
+			],
 			"write-commit-range-patch",
 			cwdOption,
 		);
@@ -350,7 +361,6 @@ export async function createCommitRangePatch(
 			throw new GitPatchTooLargeError(byteLength, maxBytes);
 		}
 
-		const headSha = headProbe.stdout.trim();
 		return {
 			patchPath,
 			byteLength,

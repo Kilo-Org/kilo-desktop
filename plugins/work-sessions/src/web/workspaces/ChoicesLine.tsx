@@ -1,6 +1,7 @@
 import { ChevronRightIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 export interface Choice {
@@ -33,26 +34,32 @@ export function ChoicesLine({
 							aria-hidden="true"
 						/>
 					) : null}
-					<button
-						type="button"
-						aria-label={changeLabel}
-						title={changeLabel}
-						data-qa-id={qaId}
-						onClick={onChange}
-						className={cn(
-							"focus-visible:ring-ring/50 flex h-7 min-w-0 items-center gap-1.5 rounded-lg px-2 text-sm transition-colors outline-none focus-visible:ring-3",
-							appearance === "filled"
-								? "bg-foreground/5 hover:bg-foreground/10"
-								: "bg-muted hover:bg-muted/70",
-						)}
-					>
-						{icon ? (
-							<span className="text-muted-foreground flex shrink-0" aria-hidden="true">
-								{icon}
-							</span>
-						) : null}
-						<span className="truncate">{label}</span>
-					</button>
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<button
+									type="button"
+									aria-label={changeLabel}
+									data-qa-id={qaId}
+									onClick={onChange}
+									className={cn(
+										"focus-visible:ring-ring/50 flex h-7 min-w-0 items-center gap-1.5 rounded-lg px-2 text-sm transition-colors outline-none focus-visible:ring-3",
+										appearance === "filled"
+											? "bg-foreground/5 hover:bg-foreground/10"
+											: "bg-muted hover:bg-muted/70",
+									)}
+								/>
+							}
+						>
+							{icon ? (
+								<span className="text-muted-foreground flex shrink-0" aria-hidden="true">
+									{icon}
+								</span>
+							) : null}
+							<span className="truncate">{label}</span>
+						</TooltipTrigger>
+						<TooltipContent side="bottom">{changeLabel}</TooltipContent>
+					</Tooltip>
 				</Fragment>
 			))}
 		</nav>

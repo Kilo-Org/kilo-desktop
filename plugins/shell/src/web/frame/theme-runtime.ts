@@ -1,5 +1,10 @@
 import type { PluginSdk } from "@kilo-desktop/kernel";
-import { getThemeAppearance, themeCss } from "@kilo-desktop/ui/themes/app-themes";
+import {
+	getThemeAppearance,
+	isCustomAccent,
+	resolveAccentPalette,
+	themeCss,
+} from "@kilo-desktop/ui/themes/app-themes";
 import {
 	APP_THEME_STORAGE_KEY,
 	normalizeTextSizes,
@@ -147,10 +152,17 @@ function applyToDocument(preferences: AppearanceState, mode: ResolvedColorScheme
 
 function cacheAppearance(preferences: AppearanceState): void {
 	try {
+		const customAccent = isCustomAccent(preferences.accentId)
+			? resolveAccentPalette(preferences.accentId)
+			: null;
 		localStorage.setItem(THEME_STORAGE_KEY, preferences.source);
 		localStorage.setItem(
 			APP_THEME_STORAGE_KEY,
-			JSON.stringify({ themeId: preferences.themeId, accentId: preferences.accentId }),
+			JSON.stringify({
+				themeId: preferences.themeId,
+				accentId: preferences.accentId,
+				...(customAccent ? { customAccent } : {}),
+			}),
 		);
 		localStorage.setItem(SIDEBAR_VIBRANCY_STORAGE_KEY, String(preferences.sidebarVibrancy));
 		localStorage.setItem(TEXT_SIZE_STORAGE_KEY, JSON.stringify(preferences.textSizes));

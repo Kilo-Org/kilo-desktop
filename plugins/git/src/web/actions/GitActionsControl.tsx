@@ -52,10 +52,6 @@ import { useRepositoryActions, type RepositoryActions } from "./use-repository-a
 const SPLIT_HALF_CLASS_NAME =
 	"hover:bg-(color:--state-selected) group-hover/split:bg-(color:--state-hover) group-has-[[aria-expanded=true]]/split:bg-(color:--state-hover)";
 
-// The app-wide TooltipProvider opens instantly; the app bar is crossed often,
-// so this hint waits for a deliberate hover.
-const OPEN_CHANGES_TOOLTIP_DELAY_MS = 500;
-
 const ACTION_ICONS: Record<
 	RepositoryActionKind | "commit" | "push" | "view-pr" | "create-pr",
 	LucideIcon
@@ -203,12 +199,46 @@ function GitActions({
 		actions.runQuickAction();
 	};
 
+	const primaryDisabled = actions.busy || actions.quickAction.disabledReason !== null;
+	const primaryTooltip =
+		actions.quickAction.disabledReason ??
+		(showPrimaryPullRequest && actions.pullRequest ? actions.pullRequest.title : null);
+	const primaryButton = (
+		<Button
+			type="button"
+			variant="ghost"
+			size="sm"
+			className={`${SPLIT_HALF_CLASS_NAME} rounded-l-md! rounded-r-none!`}
+			disabled={primaryDisabled}
+			aria-label={
+				showPrimaryPullRequest && actions.pullRequest
+					? `PR #${actions.pullRequest.number}: ${actions.pullRequest.title}`
+					: undefined
+			}
+			onClick={runQuickAction}
+			data-qa-id="git-action-primary"
+		>
+			{actions.busy ? (
+				<LoaderCircleIcon className="animate-spin" />
+			) : (
+				<PrimaryIcon className={showPrimaryPullRequest ? pullRequestClassName : undefined} />
+			)}
+			<span
+				className={`hidden xl:inline ${!actions.progressLabel && showPrimaryPullRequest && pullRequestClassName ? pullRequestClassName : ""}`}
+			>
+				{actions.progressLabel ??
+					(showPrimaryPullRequest && actions.pullRequest
+						? `PR #${actions.pullRequest.number}`
+						: actions.quickAction.label)}
+			</span>
+		</Button>
+	);
+
 	return (
 		<div className="mr-0.5 flex items-center gap-1 border-r-[0.5px] border-(--pane-hairline) pr-1.5">
 			{actions.stats && actions.hasChanges ? (
 				<Tooltip>
 					<TooltipTrigger
-						delay={OPEN_CHANGES_TOOLTIP_DELAY_MS}
 						render={
 							<Button
 								type="button"
@@ -234,38 +264,18 @@ function GitActions({
 				aria-label="Repository actions"
 				className="group/split [&>[data-slot]:first-child]:rounded-l-md! [&>[data-slot]:last-child]:rounded-r-md!"
 			>
-				<Button
-					type="button"
-					variant="ghost"
-					size="sm"
-					className={SPLIT_HALF_CLASS_NAME}
-					disabled={actions.busy || actions.quickAction.disabledReason !== null}
-					title={actions.quickAction.disabledReason ?? undefined}
-					aria-label={
-						showPrimaryPullRequest && actions.pullRequest
-							? `PR #${actions.pullRequest.number}: ${actions.pullRequest.title}`
-							: undefined
-					}
-					onClick={runQuickAction}
-					data-qa-id="git-action-primary"
-				>
-					{actions.busy ? (
-						<LoaderCircleIcon className="animate-spin" />
-					) : (
-						<PrimaryIcon className={showPrimaryPullRequest ? pullRequestClassName : undefined} />
-					)}
-					<span
-						className={`hidden xl:inline ${!actions.progressLabel && showPrimaryPullRequest && pullRequestClassName ? pullRequestClassName : ""}`}
-						title={
-							showPrimaryPullRequest && actions.pullRequest ? actions.pullRequest.title : undefined
-						}
-					>
-						{actions.progressLabel ??
-							(showPrimaryPullRequest && actions.pullRequest
-								? `PR #${actions.pullRequest.number}`
-								: actions.quickAction.label)}
-					</span>
-				</Button>
+				{primaryTooltip ? (
+					<Tooltip>
+						<TooltipTrigger
+							render={primaryDisabled ? <span className="inline-flex" /> : primaryButton}
+						>
+							{primaryDisabled ? primaryButton : undefined}
+						</TooltipTrigger>
+						<TooltipContent side="bottom">{primaryTooltip}</TooltipContent>
+					</Tooltip>
+				) : (
+					primaryButton
+				)}
 				<ButtonGroupSeparator className="bg-(color:--pane-hairline) opacity-0 transition-opacity group-hover/split:opacity-100 group-has-[[aria-expanded=true]]/split:opacity-100 data-vertical:my-1.5 data-vertical:w-[0.5px]" />
 				<DropdownMenu
 					onOpenChange={(open) => {
@@ -289,21 +299,32 @@ function GitActions({
 					<DropdownMenuContent align="end">
 						{actions.menu.map((action, index) => {
 							const Icon = ACTION_ICONS[action.id];
+							const menuItem = (
+								<DropdownMenuItem
+									disabled={action.disabledReason !== null}
+									onClick={() => {
+										if (action.id === "push" && confirmDefaultBranchPush()) return;
+										action.run();
+									}}
+									data-qa-id={`git-action-${action.id}`}
+								>
+									<Icon className={action.className} />
+									<span className={action.className}>{action.label}</span>
+								</DropdownMenuItem>
+							);
 							return (
 								<Fragment key={action.id}>
 									{index === 2 ? <DropdownMenuSeparator /> : null}
-									<DropdownMenuItem
-										disabled={action.disabledReason !== null}
-										title={action.disabledReason ?? undefined}
-										onClick={() => {
-											if (action.id === "push" && confirmDefaultBranchPush()) return;
-											action.run();
-										}}
-										data-qa-id={`git-action-${action.id}`}
-									>
-										<Icon className={action.className} />
-										<span className={action.className}>{action.label}</span>
-									</DropdownMenuItem>
+									{action.disabledReason ? (
+										<Tooltip>
+											<TooltipTrigger render={<span className="block" />}>
+												{menuItem}
+											</TooltipTrigger>
+											<TooltipContent side="left">{action.disabledReason}</TooltipContent>
+										</Tooltip>
+									) : (
+										menuItem
+									)}
 								</Fragment>
 							);
 						})}
@@ -339,21 +360,29 @@ function GitActions({
 							Close
 						</DialogClose>
 						{onAppendToChat ? (
-							<Button
-								data-qa-id="git-operation-error-fix-in-chat"
-								title="Add the error to your current chat draft without sending it"
-								onClick={() => {
-									const error = actions.operationError;
-									if (error === null) return;
-									onAppendToChat(
-										`Git error output:\n${error.details}\n\nHelp me diagnose and fix the Git ${error.operation} failure above in ${workspaceDirectory}.`,
-									);
-									actions.dismissOperationError();
-								}}
-							>
-								<MessageSquareIcon data-icon="inline-start" />
-								Fix in chat
-							</Button>
+							<Tooltip>
+								<TooltipTrigger
+									render={
+										<Button
+											data-qa-id="git-operation-error-fix-in-chat"
+											onClick={() => {
+												const error = actions.operationError;
+												if (error === null) return;
+												onAppendToChat(
+													`Git error output:\n${error.details}\n\nHelp me diagnose and fix the Git ${error.operation} failure above in ${workspaceDirectory}.`,
+												);
+												actions.dismissOperationError();
+											}}
+										/>
+									}
+								>
+									<MessageSquareIcon data-icon="inline-start" />
+									Fix in chat
+								</TooltipTrigger>
+								<TooltipContent side="top">
+									Add the error to your current chat draft without sending it
+								</TooltipContent>
+							</Tooltip>
 						) : null}
 					</DialogFooter>
 				</DialogContent>

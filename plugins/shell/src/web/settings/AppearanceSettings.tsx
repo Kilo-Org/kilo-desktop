@@ -1,8 +1,14 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { MonitorIcon, MoonIcon, RotateCcwIcon, SunIcon, type LucideIcon } from "lucide-react";
 
-import { ACCENTS, APP_THEMES, getThemeVariant } from "@kilo-desktop/ui/themes/app-themes";
+import {
+	ACCENTS,
+	APP_THEMES,
+	getThemeVariant,
+	isCustomAccent,
+	resolveAccentColor,
+} from "@kilo-desktop/ui/themes/app-themes";
 import {
 	DEFAULT_TEXT_SIZES,
 	TEXT_SIZE_RANGE,
@@ -56,6 +62,9 @@ export function AppearanceSettings() {
 		setAppTheme,
 	} = useAppearance();
 	const themeTarget = useSettingsTarget("kilo.shell/theme");
+	const customAccent = isCustomAccent(appTheme.accentId) ? appTheme.accentId : null;
+	const [lastCustom, setLastCustom] = useState(customAccent);
+	if (customAccent !== null && customAccent !== lastCustom) setLastCustom(customAccent);
 
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="appearance-settings">
@@ -154,6 +163,15 @@ export function AppearanceSettings() {
 									...(accent.id === "theme" ? {} : { color: accent[resolved].color }),
 									qaId: `appearance-accent-${accent.id}`,
 								}))}
+								custom={{
+									color: lastCustom,
+									displayColor: lastCustom
+										? (resolveAccentColor(lastCustom, resolved) ?? lastCustom)
+										: null,
+									defaultColor: "#3b82f6",
+									label: "Custom color",
+									qaId: "appearance-custom-accent",
+								}}
 							/>
 						</SummaryCard.Actions>
 					</SummaryCard.Row>
@@ -373,11 +391,10 @@ function resolvePreviewAccent(
 	scheme: "light" | "dark",
 	tokens: Record<string, string>,
 ): string {
-	if (accentId !== "theme") {
-		const picked = ACCENTS.find((item) => item.id === accentId);
-		if (picked) return picked[scheme].color;
-	}
-	return themeId === "kilo" ? (tokens["primary-brand"] ?? tokens.primary!) : tokens.primary!;
+	return (
+		resolveAccentColor(accentId, scheme) ??
+		(themeId === "kilo" ? (tokens["primary-brand"] ?? tokens.primary!) : tokens.primary!)
+	);
 }
 
 function DesktopBackdrop({ scheme }: { scheme: "light" | "dark" }) {

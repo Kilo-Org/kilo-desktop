@@ -12,6 +12,7 @@ import {
 import type { MainKernel } from "@kilo-desktop/kernel/main";
 import { createPluginHost } from "@kilo-desktop/kernel/testing/plugin-host";
 import { toast } from "@kilo-desktop/ui/components/sonner";
+import { SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_STORAGE_KEY } from "@kilo-desktop/ui/lib/sidebar-width";
 
 import manifest from "../../../plugin.json";
 import { SHELL_DEFINITIONS, SidebarNotice, UPDATE_TRACK_SWITCHER_FLAG } from "../../contracts";
@@ -156,6 +157,7 @@ const openAbout = (options: Parameters<typeof renderApp>[0] = {}) =>
 afterEach(() => {
 	vi.restoreAllMocks();
 	toast.dismiss();
+	localStorage.removeItem(SIDEBAR_WIDTH_STORAGE_KEY);
 });
 
 describe("update-ready notice", () => {
@@ -239,6 +241,23 @@ describe("update-ready notice", () => {
 			.toBeVisible();
 		await expect.element(popover.getByText("Reopen the file pane", { exact: true })).toBeVisible();
 		await expect.element(popover.getByText(/oxfmt|phoria2|dependency/i)).not.toBeInTheDocument();
+	});
+
+	it("stacks the heading above the action button so narrow sidebars stay readable", async () => {
+		localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(SIDEBAR_WIDTH_MIN));
+		await renderApp({ state: availableState });
+
+		const toggleLocator = page.getByTestId("update-notes-toggle");
+		const actionLocator = page.getByTestId("update-available-pill");
+		await expect.element(toggleLocator).toBeVisible();
+		await expect.element(actionLocator).toBeVisible();
+
+		const toggleRect = toggleLocator.element().getBoundingClientRect();
+		const actionRect = actionLocator.element().getBoundingClientRect();
+		const heading = page.getByText("Update available", { exact: true }).element();
+		expect(actionRect.top).toBeGreaterThanOrEqual(toggleRect.bottom);
+		expect(Math.abs(toggleRect.width - actionRect.width)).toBeLessThanOrEqual(1);
+		expect(heading.scrollWidth).toBeLessThanOrEqual(heading.clientWidth);
 	});
 
 	it("omits the notes toggle when a release only contains dependency bumps", async () => {

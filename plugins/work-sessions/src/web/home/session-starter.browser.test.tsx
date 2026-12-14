@@ -245,9 +245,8 @@ describe("the New Session page with a session starter", () => {
 
 		const terminal = page.getByTestId("launcher-pane-test.kinds/terminal");
 		await expect.element(terminal.getByText("Terminal", { exact: true })).toBeVisible();
-		await expect
-			.element(terminal)
-			.toHaveAttribute("title", "Run commands in an interactive shell.");
+		await terminal.hover();
+		await expect.element(page.getByText("Run commands in an interactive shell.")).toBeVisible();
 		expect(page.getByTestId("launcher-pane-test.kinds/agent").query()).toBeNull();
 		expect(follows(page.getByTestId("test-starter").element(), terminal.element())).toBe(true);
 		expect(page.getByTestId("launcher-start-session").query()).toBeNull();
@@ -258,7 +257,8 @@ describe("the New Session page with a session starter", () => {
 
 		const notebook = page.getByTestId("launcher-pane-test.kinds/notebook");
 		await expect.element(notebook).toBeDisabled();
-		await expect.element(notebook).toHaveAttribute("title", "Sign in to use notebooks.");
+		await notebook.hover({ force: true });
+		await expect.element(page.getByText("Sign in to use notebooks.")).toBeVisible();
 	});
 
 	it("shows a tool's open shortcut as keycaps on hover, and only for tools that have one", async () => {

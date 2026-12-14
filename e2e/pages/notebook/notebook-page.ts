@@ -4,8 +4,8 @@ import {
 	expectElementToBeEnabled,
 	expectElementToBeHidden,
 	expectElementToBeVisible,
-	expectElementToHaveAttribute,
 	getLocatorByTestId,
+	getLocatorByText,
 } from "@anaconda/playwright-utils";
 
 const NOTEBOOK_KIND = "kilo.notebook/notebook";
@@ -63,8 +63,10 @@ export class NotebookPage {
 			entry,
 			"A signed-out user should not be able to open a notebook",
 		);
-		await expectElementToHaveAttribute(entry, "title", UNAVAILABLE_HINT, {
-			message: "The Notebook entry should say why it is unavailable",
-		});
+		await entry.hover({ force: true });
+		await expectElementToBeVisible(
+			getLocatorByText(UNAVAILABLE_HINT),
+			"The Notebook entry should say why it is unavailable",
+		);
 	}
 }

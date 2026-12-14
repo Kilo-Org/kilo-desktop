@@ -536,6 +536,7 @@ export function KiloModelTrigger({ children }: ComposerActionStateProps<Composer
 			</ModelSelectorRoot>
 		),
 		ariaLabel: showLoadingPlaceholder ? "Loading models" : "Select model",
+		...(triggerModels[0]?.name ? { tooltip: triggerModels[0].name } : {}),
 		busy: isCatalogPending,
 		disabled: isCatalogError || (!isCatalogPending && models.length === 0 && !hasProviders),
 	});

@@ -514,7 +514,7 @@ index 0000000..3333333
 		expect(localStorage.getItem("git.diffTreeCollapsed:v1")).toBe("false");
 	});
 
-	it("toggles between Uncommitted and Committed diffs and displays the resolved base branch", async () => {
+	it("switches between Uncommitted and Committed diffs via the header Select", async () => {
 		const urls: string[] = [];
 		stubFetch((url) => {
 			urls.push(url);
@@ -528,23 +528,20 @@ index 0000000..3333333
 
 		await renderView();
 		await waitForTreePath("README.md");
-		expect(document.querySelector('[data-qa-id="git-diff-base-ref"]')).toBeNull();
+		await expect.element(page.getByTestId("git-diff-mode-select")).toHaveTextContent("Uncommitted");
 
+		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-select"]')!);
+		await expect.element(page.getByTestId("git-diff-mode-committed")).toBeVisible();
 		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-committed"]')!);
 		await waitForTreePath("src/later.ts");
-		await expect.element(page.getByTestId("git-diff-base-ref")).toHaveTextContent("vs origin/main");
+		await expect.element(page.getByTestId("git-diff-mode-select")).toHaveTextContent("Committed");
 		expect(urls.some((url) => url.includes("mode=committed"))).toBe(true);
 
-		// Clicking the already-active toggle keeps Committed selected (no empty deselection).
-		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-committed"]')!);
-		await expect
-			.element(page.getByTestId("git-diff-mode-committed"))
-			.toHaveAttribute("aria-pressed", "true");
-
-		// Switching back to Uncommitted clears the base ref label and reloads the working tree diff.
+		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-select"]')!);
+		await expect.element(page.getByTestId("git-diff-mode-uncommitted")).toBeVisible();
 		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-uncommitted"]')!);
 		await waitForTreePath("README.md");
-		expect(document.querySelector('[data-qa-id="git-diff-base-ref"]')).toBeNull();
+		await expect.element(page.getByTestId("git-diff-mode-select")).toHaveTextContent("Uncommitted");
 	});
 
 	it("shows committed empty state and 422 base-resolution errors cleanly", async () => {
@@ -564,14 +561,20 @@ index 0000000..3333333
 		await renderView();
 		await waitForTreePath("README.md");
 
+		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-select"]')!);
+		await expect.element(page.getByTestId("git-diff-mode-committed")).toBeVisible();
 		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-committed"]')!);
 		await expect
 			.element(page.getByTestId("git-diff-empty"))
 			.toHaveTextContent("No committed changes against main.");
 
 		committedStatus = 422;
+		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-select"]')!);
+		await expect.element(page.getByTestId("git-diff-mode-uncommitted")).toBeVisible();
 		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-uncommitted"]')!);
 		await waitForTreePath("README.md");
+		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-select"]')!);
+		await expect.element(page.getByTestId("git-diff-mode-committed")).toBeVisible();
 		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-committed"]')!);
 		await expect
 			.element(page.getByTestId("git-diff-error"))

@@ -476,7 +476,6 @@ function GitDiffTabContent({
 						addedLines={diffStats?.addedLines ?? 0}
 						collapseMode={collapseMode}
 						deletedLines={diffStats?.deletedLines ?? 0}
-						diffBaseRef={diffBaseRef}
 						fileCount={fileCount}
 						loading={busy}
 						mode={diffMode}

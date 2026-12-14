@@ -8,17 +8,28 @@ import {
 
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { Button } from "@kilo-desktop/ui/components/button";
-import { ToggleGroup, ToggleGroupItem } from "@kilo-desktop/ui/components/toggle-group";
+import {
+	Select,
+	SelectContent,
+	SelectGroup,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@kilo-desktop/ui/components/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
 import type { DiffMode } from "../../contracts";
 import { DiffSettingsMenu } from "./DiffSettingsMenu";
 
+const DIFF_MODE_OPTIONS: ReadonlyArray<{ readonly value: DiffMode; readonly label: string }> = [
+	{ value: "uncommitted", label: "Uncommitted" },
+	{ value: "committed", label: "Committed" },
+];
+
 interface GitDiffHeaderProps {
 	readonly addedLines: number;
 	readonly collapseMode: "expanded" | "collapsed";
 	readonly deletedLines: number;
-	readonly diffBaseRef: string | null;
 	readonly fileCount: number;
 	readonly loading: boolean;
 	readonly mode: DiffMode;
@@ -41,7 +52,6 @@ export function GitDiffHeader({
 	addedLines,
 	collapseMode,
 	deletedLines,
-	diffBaseRef,
 	fileCount,
 	loading,
 	mode,
@@ -54,35 +64,35 @@ export function GitDiffHeader({
 	return (
 		<div className="flex h-10 shrink-0 items-center gap-2 px-2" data-qa-id="git-diff-header">
 			<div className="text-muted-foreground flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-xs">
-				<ToggleGroup
-					aria-label="Diff mode"
-					className="shrink-0"
-					data-qa-id="git-diff-mode-toggle"
+				<Select
+					items={DIFF_MODE_OPTIONS}
+					value={mode}
 					onValueChange={(value) => {
-						const next = value[0];
-						if (next === "uncommitted" || next === "committed") onModeChange(next);
+						if (value === "uncommitted" || value === "committed") onModeChange(value);
 					}}
-					size="sm"
-					spacing={0}
-					value={[mode]}
-					variant="outline"
 				>
-					<ToggleGroupItem data-qa-id="git-diff-mode-uncommitted" value="uncommitted">
-						Uncommitted
-					</ToggleGroupItem>
-					<ToggleGroupItem data-qa-id="git-diff-mode-committed" value="committed">
-						Committed
-					</ToggleGroupItem>
-				</ToggleGroup>
-				{mode === "committed" && diffBaseRef != null ? (
-					<span
-						className="text-muted-foreground min-w-0 truncate"
-						data-qa-id="git-diff-base-ref"
-						title={`Comparing against ${diffBaseRef}`}
+					<SelectTrigger
+						aria-label="Diff mode"
+						className="shrink-0"
+						data-qa-id="git-diff-mode-select"
+						size="sm"
 					>
-						vs {diffBaseRef}
-					</span>
-				) : null}
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectGroup>
+							{DIFF_MODE_OPTIONS.map((option) => (
+								<SelectItem
+									key={option.value}
+									value={option.value}
+									data-qa-id={`git-diff-mode-${option.value}`}
+								>
+									{option.label}
+								</SelectItem>
+							))}
+						</SelectGroup>
+					</SelectContent>
+				</Select>
 				{refreshError != null ? (
 					<Tooltip>
 						<TooltipTrigger

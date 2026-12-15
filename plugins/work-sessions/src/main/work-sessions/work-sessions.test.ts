@@ -770,3 +770,63 @@ describe("importing origin's work sessions", () => {
 		expect(second.list()).toEqual([]);
 	});
 });
+
+describe("work sessions storage resilience", () => {
+	it("salvages sessions with an unknown isolation kind, skips malformed ones, and allows mutations", async () => {
+		const storage = storageWithWorkspaces();
+		const validSession = {
+			id: "wses_valid",
+			title: "Valid",
+			titleSource: "user",
+			pinned: false,
+			archived: false,
+			archiveChangedAt: 1,
+			workspaceId: "w1",
+			branch: null,
+			directory: "/projects/app",
+			chatIds: [],
+			createdAt: 1,
+			updatedAt: 1,
+		};
+		const futureIsolation = {
+			...validSession,
+			id: "wses_future",
+			title: "Future Isolation",
+			isolation: "remote-container",
+			futureExtra: { id: 1 },
+		};
+		storage.saved.set("work-sessions", {
+			workSessions: [null, { id: "wses_corrupt", title: 99 }, validSession, futureIsolation],
+			importedFromOrigin: true,
+			originImportVerified: true,
+			originArchivesReopened: true,
+		});
+
+		const { workSessions, list, byId } = await boot({ storage });
+
+		expect(list().map((entry) => entry.id)).toEqual(["wses_valid", "wses_future"]);
+		expect(byId("wses_future")).toMatchObject({ id: "wses_future", title: "Future Isolation" });
+		expect(byId("wses_future")?.isolation).toBeUndefined();
+
+		// Mutating another session succeeds and preserves the untouched future session raw on disk.
+		await workSessions.methods.rename({ id: "wses_valid", title: "Renamed" });
+		const persisted = storage.saved.get("work-sessions") as { workSessions: unknown[] };
+		expect(persisted.workSessions[1]).toEqual(futureIsolation);
+
+		// Mutating the salvaged session itself also succeeds.
+		await workSessions.methods.setPinned({ id: "wses_future", pinned: true });
+		expect(byId("wses_future")?.pinned).toBe(true);
+
+		const corruptStorage = storageWithWorkspaces();
+		corruptStorage.saved.set("work-sessions", {
+			workSessions: "bad",
+			importedFromOrigin: true,
+			originImportVerified: true,
+			originArchivesReopened: true,
+		});
+		const recovered = await boot({ storage: corruptStorage });
+		expect(recovered.list()).toEqual([]);
+		await recovered.workSessions.methods.create({ title: "Fresh" });
+		expect(recovered.list()).toHaveLength(1);
+	});
+});

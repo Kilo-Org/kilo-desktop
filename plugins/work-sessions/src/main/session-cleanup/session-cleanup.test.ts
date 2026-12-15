@@ -557,4 +557,29 @@ describe("session cleanup", () => {
 				),
 		).toEqual([]);
 	});
+
+	it("recovers from unknown actions or malformed values in persisted session-cleanup kv", async () => {
+		const storage = storageWithWorkspaces();
+		storage.saved.set("session-cleanup", {
+			rules: { [INACTIVE_SESSION_CLEANUP_RULE]: true, bad: "yes" },
+			actions: {
+				[INACTIVE_SESSION_CLEANUP_RULE]: "archive",
+				"future/rule": "snooze",
+			},
+			inactiveDays: 9999,
+			lastUserMessageAt: { wses_1: 123, wses_bad: "nope" },
+			restored: { wses_1: true, wses_bad: false },
+		});
+
+		const { sessionCleanup } = await boot({ storage });
+
+		expect(sessionCleanup.getState()).toEqual({
+			rules: { [INACTIVE_SESSION_CLEANUP_RULE]: true },
+			actions: { [INACTIVE_SESSION_CLEANUP_RULE]: "archive" },
+			inactiveDays: DEFAULT_INACTIVE_DAYS,
+		});
+
+		await sessionCleanup.methods.update({ inactiveDays: 14 });
+		expect(sessionCleanup.getState().inactiveDays).toBe(14);
+	});
 });

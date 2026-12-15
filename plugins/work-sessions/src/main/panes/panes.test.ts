@@ -330,6 +330,114 @@ describe("panes", () => {
 
 		expect(of()).toBeUndefined();
 	});
+
+	it("falls back unknown arrangement to tiles while preserving panes, layout, activePaneId, and untouched disk data across mutations", async () => {
+		const storage = storageWithWorkspaces();
+		const desktopPane = {
+			id: "pane_desktop_1",
+			kind: "test.panes/terminal",
+			title: "Terminal",
+			metadata: {},
+			ordinal: 1,
+		};
+		const desktopEntry = {
+			panes: [desktopPane],
+			activePaneId: desktopPane.id,
+			layout: '{"groups":[]}',
+			arrangement: "kilo.work-session-desktop/desktop",
+			arrangementData: { windows: { pane_desktop_1: { x: 0, y: 0, width: 640, height: 480 } } },
+		};
+		storage.saved.set("panes", {
+			byWorkSession: {
+				wses_desktop: desktopEntry,
+			},
+		});
+
+		const { panes, workSession, of } = await boot(storage);
+
+		expect(of("wses_desktop")).toEqual({
+			panes: [desktopPane],
+			activePaneId: desktopPane.id,
+			layout: '{"groups":[]}',
+			arrangement: "tiles",
+		});
+
+		// Mutating another work session succeeds and leaves the untouched desktop session intact on disk.
+		const opened = await panes.methods.open({
+			workSessionId: workSession.id,
+			kind: "test.panes/editor",
+		});
+		await panes.methods.setLayout({ workSessionId: workSession.id, layout: '{"groups":[1]}' });
+		await panes.methods.setArrangement({ workSessionId: workSession.id, arrangement: "carousel" });
+		await panes.methods.close({ workSessionId: workSession.id, paneId: opened.id });
+
+		const persisted = storage.saved.get("panes") as { byWorkSession: Record<string, unknown> };
+		expect(persisted.byWorkSession.wses_desktop).toEqual(desktopEntry);
+
+		// Mutating the normalized work session itself also succeeds and persists cleanly.
+		const second = await panes.methods.open({
+			workSessionId: "wses_desktop",
+			kind: "test.panes/editor",
+		});
+		await panes.methods.setArrangement({ workSessionId: "wses_desktop", arrangement: "carousel" });
+		await panes.methods.close({ workSessionId: "wses_desktop", paneId: desktopPane.id });
+
+		const restarted = await boot(storage);
+		expect(restarted.panesOf("wses_desktop")).toEqual({
+			panes: [second],
+			activePaneId: second.id,
+			layout: '{"groups":[]}',
+			arrangement: "carousel",
+		});
+	});
+
+	it("salvages valid panes from partially corrupt entries and skips unrecoverable entries", async () => {
+		const storage = storageWithWorkspaces();
+		const validPane = {
+			id: "pane_good",
+			kind: "test.panes/terminal",
+			title: "Terminal",
+			metadata: {},
+			ordinal: 1,
+		};
+		storage.saved.set("panes", {
+			byWorkSession: {
+				wses_partial: {
+					panes: [validPane, { id: "", kind: 42 }, null],
+					activePaneId: "pane_dropped",
+					layout: 123,
+					arrangement: "kilo.work-session-desktop/desktop",
+				},
+				wses_unrecoverable_null: null,
+				wses_unrecoverable_shape: { arrangement: "tiles" },
+			},
+		});
+
+		const { panes, workSession, of } = await boot(storage);
+
+		expect(of("wses_partial")).toEqual({
+			panes: [validPane],
+			activePaneId: validPane.id,
+			layout: null,
+			arrangement: "tiles",
+		});
+		expect(of("wses_unrecoverable_null")).toBeUndefined();
+		expect(of("wses_unrecoverable_shape")).toBeUndefined();
+
+		await panes.methods.open({ workSessionId: workSession.id, kind: "test.panes/terminal" });
+		expect(of()?.panes).toHaveLength(1);
+
+		// Corrupt top-level byWorkSession recovers to empty state.
+		const corruptStorage = storageWithWorkspaces();
+		corruptStorage.saved.set("panes", { byWorkSession: "not-a-record" });
+		const recovered = await boot(corruptStorage);
+		expect(recovered.panes.getState()).toEqual({ byWorkSession: {} });
+		await recovered.panes.methods.open({
+			workSessionId: recovered.workSession.id,
+			kind: "test.panes/terminal",
+		});
+		expect(recovered.of()?.panes).toHaveLength(1);
+	});
 });
 
 describe("pane telemetry", () => {

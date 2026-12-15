@@ -230,4 +230,117 @@ describe("layout presets", () => {
 			defaultPresetId: "preset-1",
 		});
 	});
+
+	it("normalizes presets with an unknown arrangement and extra fields, keeping untouched raw data on disk across mutations", async () => {
+		const storage = createMemoryStorage("/data/kilo.work-sessions");
+		const desktopPreset = {
+			id: "desktop-1",
+			name: "Desktop",
+			template: {
+				...TEMPLATE,
+				arrangement: "kilo.work-session-desktop/desktop",
+				arrangementData: { windows: { "slot-1": { x: 10, y: 20, width: 600, height: 400 } } },
+			},
+		};
+		const validPreset = { id: "valid-1", name: "Tiles", template: TEMPLATE };
+		storage.saved.set("layout-presets", {
+			presets: [validPreset, desktopPreset],
+			defaultPresetId: "desktop-1",
+			importedFromOrigin: true,
+		});
+
+		const { layouts } = await boot({ storage });
+
+		expect(layouts.getState()).toEqual({
+			presets: [
+				validPreset,
+				{
+					id: "desktop-1",
+					name: "Desktop",
+					template: { ...TEMPLATE, arrangement: "tiles" },
+				},
+			],
+			defaultPresetId: "desktop-1",
+		});
+
+		// Mutating an unrelated preset succeeds and keeps the untouched future preset intact on disk.
+		await layouts.methods.rename({ id: "valid-1", name: "Renamed Tiles" });
+		await layouts.methods.save({ name: "Added", template: TEMPLATE });
+		expect(layouts.getState().presets.map((preset) => [preset.id, preset.name])).toEqual([
+			["valid-1", "Renamed Tiles"],
+			["desktop-1", "Desktop"],
+			["preset-1", "Added"],
+		]);
+		const persisted = storage.saved.get("layout-presets") as { presets: unknown[] };
+		expect(persisted.presets[1]).toEqual(desktopPreset);
+
+		// Mutating or removing the normalized preset itself succeeds and persists cleanly.
+		await layouts.methods.rename({ id: "desktop-1", name: "Desktop Renamed" });
+		await layouts.methods.remove({ id: "valid-1" });
+		const restarted = await boot({ storage });
+		expect(restarted.layouts.getState()).toEqual({
+			presets: [
+				{
+					id: "desktop-1",
+					name: "Desktop Renamed",
+					template: { ...TEMPLATE, arrangement: "tiles" },
+				},
+				{ id: "preset-1", name: "Added", template: TEMPLATE },
+			],
+			defaultPresetId: "desktop-1",
+		});
+	});
+
+	it("skips malformed presets, clears defaultPresetId when its preset is dropped, and handles corrupt store shapes", async () => {
+		const storage = createMemoryStorage("/data/kilo.work-sessions");
+		const validPreset = { id: "good", name: "Good", template: TEMPLATE };
+		const incompatibleDesktop = {
+			id: "bad-desktop",
+			name: "Incompatible Desktop",
+			template: {
+				version: 2,
+				arrangement: "kilo.work-session-desktop/desktop",
+				arrangementData: { windows: {} },
+				slots: [{ id: "slot-1", kind: "kilo.chat/agent" }],
+				groups: [],
+			},
+		};
+		storage.saved.set("layout-presets", {
+			presets: [
+				null,
+				{ id: "broken", name: "" },
+				incompatibleDesktop,
+				validPreset,
+				{ id: "good", name: "Duplicate", template: TEMPLATE },
+			],
+			defaultPresetId: "bad-desktop",
+			importedFromOrigin: true,
+		});
+
+		const { layouts } = await boot({ storage });
+
+		expect(layouts.getState()).toEqual({
+			presets: [validPreset],
+			defaultPresetId: null,
+		});
+
+		await layouts.methods.setDefault({ id: "good" });
+		await layouts.methods.save({ name: "Second", template: TEMPLATE });
+		expect(layouts.getState()).toMatchObject({
+			presets: [{ id: "good" }, { id: "preset-1", name: "Second" }],
+			defaultPresetId: "good",
+		});
+
+		// Non-array presets and non-string defaultPresetId recover cleanly.
+		const corruptStorage = createMemoryStorage("/data/kilo.work-sessions");
+		corruptStorage.saved.set("layout-presets", {
+			presets: "not-an-array",
+			defaultPresetId: 42,
+			importedFromOrigin: true,
+		});
+		const recovered = await boot({ storage: corruptStorage });
+		expect(recovered.layouts.getState()).toEqual({ presets: [], defaultPresetId: null });
+		await recovered.layouts.methods.save({ name: "Fresh", template: TEMPLATE });
+		expect(recovered.layouts.getState().presets).toHaveLength(1);
+	});
 });

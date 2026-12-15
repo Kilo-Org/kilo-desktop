@@ -9,6 +9,7 @@ import {
 	normalizeWorkspaceIdentityColor,
 	updateWorkspaceInputSchema,
 	Workspaces,
+	workspaceSchema,
 	type Workspace,
 	type WorkspaceFolderInput,
 	type WorkspacesState,
@@ -47,8 +48,58 @@ export interface WorkspacesOptions {
 
 const HAS_WORKSPACES = "hasWorkspaces";
 
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
 const byName = (left: Workspace, right: Workspace) =>
 	left.name.localeCompare(right.name, undefined, { sensitivity: "base" });
+
+interface StoredWorkspaces {
+	readonly workspaces: Workspace[];
+	readonly activeId: string | null;
+	readonly rawById: Map<string, unknown>;
+}
+
+/**
+ * Reads persisted workspaces item by item so a malformed entry or stale
+ * `activeId` on disk never prevents activation or breaks later writes.
+ */
+export function readStoredWorkspaces(
+	raw: unknown,
+	warn: (message: string) => void = () => {},
+): StoredWorkspaces {
+	const record = isRecord(raw) ? raw : {};
+	const rawList = Array.isArray(record.workspaces) ? record.workspaces : null;
+	if (rawList === null && record.workspaces !== undefined) {
+		warn("Ignored malformed workspaces list in storage.");
+	}
+	const workspaces: Workspace[] = [];
+	const rawById = new Map<string, unknown>();
+	const seenIds = new Set<string>();
+	for (const entry of rawList ?? []) {
+		const parsed = workspaceSchema.safeParse(entry);
+		if (!parsed.success) {
+			const label = isRecord(entry) && typeof entry.id === "string" ? ` "${entry.id}"` : "";
+			warn(`Skipped invalid workspace${label} in storage.`);
+			continue;
+		}
+		if (seenIds.has(parsed.data.id)) {
+			warn(`Skipped duplicate workspace "${parsed.data.id}" in storage.`);
+			continue;
+		}
+		seenIds.add(parsed.data.id);
+		workspaces.push(parsed.data);
+		rawById.set(parsed.data.id, entry);
+	}
+	const rawActive = record.activeId;
+	const activeId = typeof rawActive === "string" && seenIds.has(rawActive) ? rawActive : null;
+	if (rawActive !== null && rawActive !== undefined && activeId === null) {
+		warn(
+			`Cleared active workspace id ${JSON.stringify(rawActive)} because no valid workspace matches it.`,
+		);
+	}
+	return { workspaces, activeId, rawById };
+}
 
 /**
  * Workspaces in main. They persist in the plugin's kv as one value, so each
@@ -68,6 +119,12 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 	const createId = options.createId ?? randomUUID;
 	const now = options.now ?? Date.now;
 	const store = workspacesStore(sdk);
+	const initialRaw = store.snapshot();
+	const initial = readStoredWorkspaces(initialRaw, (message) => sdk.logger.warn(message));
+	let currentWorkspaces = initial.workspaces;
+	let currentActiveId = initial.activeId;
+	let rawById = initial.rawById;
+
 	const { documentsDirectory } = options;
 	const newFolderLocation = createNewFolderLocation({
 		store: newFolderLocationStore(sdk),
@@ -75,14 +132,11 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 	});
 	let unavailable: string[] = [];
 
-	const snapshot = (): WorkspacesState => {
-		const saved = store.snapshot();
-		return {
-			workspaces: [...saved.workspaces].sort(byName),
-			activeId: saved.activeId,
-			unavailableFolderIds: unavailable,
-		};
-	};
+	const snapshot = (): WorkspacesState => ({
+		workspaces: [...currentWorkspaces].sort(byName),
+		activeId: currentActiveId,
+		unavailableFolderIds: unavailable,
+	});
 	const workspaces: DomainObjectProvider<typeof Workspaces> = sdk.domainObjects.provide(
 		Workspaces,
 		() => ({
@@ -97,8 +151,7 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 					}
 					save({ activeId: id });
 				},
-				authorize: ({ path: target, rule }) =>
-					authorizePath(store.snapshot().workspaces, target, rule),
+				authorize: ({ path: target, rule }) => authorizePath(currentWorkspaces, target, rule),
 				checkFolders: () => checkFolders(),
 				newFolderLocation: async () => ({ path: await newFolderLocation.get() }),
 				newFolderPath: ({ parentPath, name }) => ({ path: newFolderPath(parentPath, name) }),
@@ -106,7 +159,7 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 					newFolderLocation.remember(parentPath);
 				},
 				revealInFileManager: ({ path: target }) =>
-					revealInFileManager(sdk, store.snapshot().workspaces, target),
+					revealInFileManager(sdk, currentWorkspaces, target),
 			},
 		}),
 	);
@@ -116,12 +169,31 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 		workspaces.setState(state);
 		sdk.context.set(HAS_WORKSPACES, state.workspaces.length > 0);
 	}
-	function save(patch: Partial<PersistedWorkspaces>): void {
-		store.set(patch);
+	function save(patch: Partial<PersistedWorkspaces>, mutatedIds?: readonly string[]): void {
+		const nextWorkspaces = patch.workspaces ?? currentWorkspaces;
+		const nextActiveId = patch.activeId !== undefined ? patch.activeId : currentActiveId;
+		const nextRaw = new Map(rawById);
+		const nextIds = new Set(nextWorkspaces.map((workspace) => workspace.id));
+		for (const id of nextRaw.keys()) {
+			if (!nextIds.has(id)) nextRaw.delete(id);
+		}
+		for (const id of mutatedIds ?? []) nextRaw.delete(id);
+		const persistedPatch: Partial<PersistedWorkspaces> = patch.workspaces
+			? {
+					...patch,
+					workspaces: nextWorkspaces.map(
+						(workspace) => (nextRaw.get(workspace.id) ?? workspace) as Workspace,
+					),
+				}
+			: patch;
+		store.set(persistedPatch);
+		currentWorkspaces = nextWorkspaces;
+		currentActiveId = nextActiveId;
+		rawById = nextRaw;
 		publish();
 	}
 	function find(id: string): Workspace | undefined {
-		return store.snapshot().workspaces.find((workspace) => workspace.id === id);
+		return currentWorkspaces.find((workspace) => workspace.id === id);
 	}
 
 	function resolveName(raw: string | undefined, primary: string, excludeId?: string): string {
@@ -129,9 +201,8 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 		if (supplied) return supplied;
 		const base = path.basename(primary);
 		const taken = new Set(
-			store
-				.snapshot()
-				.workspaces.filter((workspace) => workspace.id !== excludeId)
+			currentWorkspaces
+				.filter((workspace) => workspace.id !== excludeId)
 				.map((workspace) => workspace.name.toLocaleLowerCase()),
 		);
 		if (!taken.has(base.toLocaleLowerCase())) return base;
@@ -195,7 +266,7 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 			createdAt: timestamp,
 			updatedAt: timestamp,
 		};
-		save({ workspaces: [...store.snapshot().workspaces, workspace] });
+		save({ workspaces: [...currentWorkspaces, workspace] }, [workspace.id]);
 		workspaces.emit("created", {
 			before: null,
 			after: workspace,
@@ -230,11 +301,14 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 			createdAt: before.createdAt,
 			updatedAt: now(),
 		};
-		save({
-			workspaces: store
-				.snapshot()
-				.workspaces.map((workspace) => (workspace.id === before.id ? after : workspace)),
-		});
+		save(
+			{
+				workspaces: currentWorkspaces.map((workspace) =>
+					workspace.id === before.id ? after : workspace,
+				),
+			},
+			[before.id],
+		);
 		workspaces.emit("updated", { before, after });
 		void checkFolders();
 		return after;
@@ -243,14 +317,16 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 	function remove(id: string): { deleted: boolean } {
 		const before = find(id);
 		if (!before) return { deleted: false };
-		const saved = store.snapshot();
-		const remaining = saved.workspaces.filter((workspace) => workspace.id !== id);
-		save({
-			workspaces: remaining,
-			// The active workspace moves to the next one by name, as origin did.
-			activeId:
-				saved.activeId === id ? ([...remaining].sort(byName)[0]?.id ?? null) : saved.activeId,
-		});
+		const remaining = currentWorkspaces.filter((workspace) => workspace.id !== id);
+		save(
+			{
+				workspaces: remaining,
+				// The active workspace moves to the next one by name, as origin did.
+				activeId:
+					currentActiveId === id ? ([...remaining].sort(byName)[0]?.id ?? null) : currentActiveId,
+			},
+			[id],
+		);
 		workspaces.emit("deleted", { before, after: null });
 		track(sdk, "workspace-removed", { folderCount: before.folders.length });
 		return { deleted: true };
@@ -258,7 +334,7 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 
 	let disposed = false;
 	async function checkFolders(): Promise<void> {
-		const next = await unavailableFolderIds(store.snapshot().workspaces);
+		const next = await unavailableFolderIds(currentWorkspaces);
 		if (disposed || JSON.stringify(next) === JSON.stringify(unavailable)) return;
 		unavailable = next;
 		publish();
@@ -276,10 +352,10 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 		clearInterval(folderTimer);
 	});
 
-	const mode = originImportMode(store.snapshot());
+	const mode = originImportMode(initialRaw);
 	if (options.originDatabase && mode !== "done") {
 		void importOrigin(sdk, options.originDatabase, options.loadSqlite, (imported) => {
-			const current = store.snapshot().workspaces;
+			const current = currentWorkspaces;
 			const existing = new Set(current.map((workspace) => workspace.id));
 			const merging =
 				mode === "import" ||

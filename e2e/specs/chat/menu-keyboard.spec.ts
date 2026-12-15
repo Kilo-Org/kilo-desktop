@@ -3,6 +3,7 @@ import {
 	CUSTOM_PROVIDER_ID,
 } from "../../pages/chat/chat-stub-provider-page.js";
 import { test } from "../../fixtures/chat.js";
+import { chatMenuKeyboardData } from "../../testdata/chat/menu-keyboard.js";
 
 /**
  * Keyboard handling of the welcome composer's `/` and `@` menus against the
@@ -10,26 +11,26 @@ import { test } from "../../fixtures/chat.js";
  * tests; this proves which keys reach the open menu and that plain text never
  * becomes one.
  *
- * `/in` narrows the catalog to a single row, so the ArrowDown movement is
- * asserted on a query with several rows and `/in` keeps the Escape/Enter flow.
- * A leading `/name` stays an open menu even when nothing matches, so the
- * unknown-command case has to be typed to see that (an empty) menu at all.
+ * The single-row query keeps the Escape/Enter flow deterministic, the
+ * multi-row query is what makes ArrowDown movement observable, and a leading
+ * `/name` stays an open menu even when nothing matches, so the unknown-command
+ * case has to be typed to see that (an empty) menu at all.
  */
 test.describe("Chat welcome menu keyboard", () => {
-	test("Escape closes the / menu and leaves /in unsent in the composer @smoke @packaged", async ({
+	test("Escape closes the / menu and leaves the typed command unsent in the composer @smoke @packaged", async ({
 		appShellPage,
 		chatComposerPage,
 	}) => {
 		await appShellPage.verifyShellIsLoaded();
 		await chatComposerPage.openDraft();
 
-		await chatComposerPage.typeSlashQuery("in");
+		await chatComposerPage.typeSlashQuery(chatMenuKeyboardData.slashQuery);
 		await chatComposerPage.verifyTriggerMenuOpen();
-		await chatComposerPage.verifyHighlightedMenuItem("init");
+		await chatComposerPage.verifyHighlightedMenuItem(chatMenuKeyboardData.slashCommand);
 		await chatComposerPage.pressKey("Escape");
 
 		await chatComposerPage.verifyTriggerMenuClosed();
-		await chatComposerPage.verifyComposerHoldsText("/in");
+		await chatComposerPage.verifyComposerHoldsText(chatMenuKeyboardData.slashDraft);
 		await chatComposerPage.verifyComposerHasNoChip();
 	});
 
@@ -40,30 +41,30 @@ test.describe("Chat welcome menu keyboard", () => {
 		await appShellPage.verifyShellIsLoaded();
 		await chatComposerPage.openDraft();
 
-		await chatComposerPage.typeSlashQuery("i");
-		await chatComposerPage.verifyHighlightedMenuItem("init");
+		await chatComposerPage.typeSlashQuery(chatMenuKeyboardData.multiRowQuery);
+		await chatComposerPage.verifyHighlightedMenuItem(chatMenuKeyboardData.slashCommand);
 		await chatComposerPage.pressKey("ArrowDown");
 
-		await chatComposerPage.verifyMenuItemNotHighlighted("init");
+		await chatComposerPage.verifyMenuItemNotHighlighted(chatMenuKeyboardData.slashCommand);
 		await chatComposerPage.verifyOneMenuItemHighlighted();
 	});
 
-	test("Enter on /in picks the highlighted command as a chip without sending @packaged", async ({
+	test("Enter picks the highlighted command as a chip without sending @packaged", async ({
 		appShellPage,
 		chatComposerPage,
 	}) => {
 		await appShellPage.verifyShellIsLoaded();
 		await chatComposerPage.openDraft();
 
-		await chatComposerPage.typeSlashQuery("in");
-		await chatComposerPage.verifyHighlightedMenuItem("init");
+		await chatComposerPage.typeSlashQuery(chatMenuKeyboardData.slashQuery);
+		await chatComposerPage.verifyHighlightedMenuItem(chatMenuKeyboardData.slashCommand);
 		await chatComposerPage.pressKey("Enter");
 
-		await chatComposerPage.verifyComposerCommand("init");
+		await chatComposerPage.verifyComposerCommand(chatMenuKeyboardData.slashCommand);
 		// The args landing proves the composer still accepts keys: a send Enter
 		// started would have left the starter inert.
-		await chatComposerPage.typeMessageSequentially(" build");
-		await chatComposerPage.verifyComposerHoldsText("build");
+		await chatComposerPage.typeMessageSequentially(chatMenuKeyboardData.commandArgumentTyped);
+		await chatComposerPage.verifyComposerHoldsText(chatMenuKeyboardData.commandArgument);
 		await chatComposerPage.verifyTriggerMenuClosed();
 		await chatComposerPage.verifyStillOnDraft();
 	});
@@ -75,12 +76,12 @@ test.describe("Chat welcome menu keyboard", () => {
 		await appShellPage.verifyShellIsLoaded();
 		await chatComposerPage.openDraft();
 
-		await chatComposerPage.typeMessageSequentially("@welcome-mention");
+		await chatComposerPage.typeMessageSequentially(chatMenuKeyboardData.mentionText);
 		await chatComposerPage.verifyTriggerMenuOpen();
 		await chatComposerPage.pressKey("Escape");
 
 		await chatComposerPage.verifyTriggerMenuClosed();
-		await chatComposerPage.verifyComposerHoldsText("@welcome-mention");
+		await chatComposerPage.verifyComposerHoldsText(chatMenuKeyboardData.mentionText);
 		await chatComposerPage.verifyComposerHasNoChip();
 	});
 
@@ -88,7 +89,7 @@ test.describe("Chat welcome menu keyboard", () => {
 		await appShellPage.verifyShellIsLoaded();
 		await chatComposerPage.openDraft();
 
-		await chatComposerPage.typeMessageSequentially(`see /tmp`);
+		await chatComposerPage.typeMessageSequentially(chatMenuKeyboardData.midSentenceText);
 
 		await chatComposerPage.verifyTriggerMenuClosed();
 	});
@@ -99,8 +100,8 @@ test.describe("Chat welcome menu keyboard", () => {
 		chatComposerPage,
 		chatModelSelectorPage,
 	}, testInfo) => {
-		const marker = `MENU-LITERAL-${testInfo.repeatEachIndex}-${testInfo.retry}`;
-		const prompt = `/nosuchcommand ${marker}`;
+		const marker = `${chatMenuKeyboardData.unknownMarkerPrefix}-${testInfo.repeatEachIndex}-${testInfo.retry}`;
+		const prompt = `${chatMenuKeyboardData.unknownCommand} ${marker}`;
 
 		await appShellPage.verifyShellIsLoaded();
 		await appShellPage.openSettings();
@@ -112,9 +113,11 @@ test.describe("Chat welcome menu keyboard", () => {
 		await chatModelSelectorPage.selectCustomProviderRail(CUSTOM_PROVIDER_ID);
 		await chatModelSelectorPage.selectModel(CUSTOM_MODEL_OPTION_ID);
 
-		await chatComposerPage.typeMessageSequentially("/nosuchcommand");
+		await chatComposerPage.typeMessageSequentially(chatMenuKeyboardData.unknownCommand);
 		await chatComposerPage.verifyTriggerMenuOpen();
-		await chatComposerPage.verifyTriggerMenuHasNoRows("No matching items");
+		await chatComposerPage.verifyTriggerMenuHasNoRows(
+			chatMenuKeyboardData.unknownCommandEmptyLabel,
+		);
 
 		await chatComposerPage.typeMessageSequentially(` ${marker}`);
 		await chatComposerPage.verifyTriggerMenuClosed();

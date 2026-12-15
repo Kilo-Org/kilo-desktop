@@ -105,14 +105,20 @@ export class NotebookPage {
 	async verifyNotebookAvailable(): Promise<void> {
 		const entry = this.launcherEntry();
 		await expectElementToBeVisible(entry, "The launcher should offer a Notebook pane");
-		await expectElementToBeEnabled(entry, "A signed-in user should be able to open a notebook");
+		await expectElementToBeEnabled(entry, {
+			message: "A signed-in user should be able to open a notebook",
+			timeout: accountData.settledTimeoutMs,
+		});
 	}
 
 	/** The launcher tile names the pane and shows its chord once hovered. */
 	async verifyLauncherCard(): Promise<void> {
 		const entry = this.launcherEntry();
 		await expectElementToBeVisible(entry, "The launcher should offer a Notebook pane");
-		await expectElementToBeEnabled(entry, "A signed-in user should be able to open a notebook");
+		await expectElementToBeEnabled(entry, {
+			message: "A signed-in user should be able to open a notebook",
+			timeout: accountData.settledTimeoutMs,
+		});
 		await expectElementToContainText(entry, notebookData.title, {
 			message: "The Notebook tile should display its title",
 		});
@@ -135,6 +141,10 @@ export class NotebookPage {
 	/** Starts a session with a notebook from the launcher tile; returns the pane id. */
 	async launchNotebook(): Promise<string> {
 		const existing = await this.#paneTabIds();
+		await expectElementToBeEnabled(this.launcherEntry(), {
+			message: "A signed-in user should be able to open a notebook",
+			timeout: accountData.settledTimeoutMs,
+		});
 		await click(this.launcherEntry());
 		await expectElementToBeVisible(
 			this.workbench(),

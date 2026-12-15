@@ -12,6 +12,7 @@ import {
 	type DomainObjectProvider,
 	type PluginEntry,
 	type PluginRegistration,
+	type SleepInhibitor,
 } from "@kilo-desktop/kernel";
 import {
 	createMemoryStorage,
@@ -88,6 +89,7 @@ export interface RenderInKernelOptions {
 	readonly workSessions?: FakeWorkSessionsMainOptions;
 	/** kilo.chat's main entry (e.g. `createChatMainEntry(…)` or one area); none by default. */
 	readonly chatMain?: PluginEntry;
+	readonly sleepInhibitor?: SleepInhibitor;
 	/** kilo.chat's window entry (one area); an empty one by default, as `ui` renders as kilo.chat. */
 	readonly chatWeb?: PluginEntry;
 	/** More main-side plugins. */
@@ -132,7 +134,7 @@ export async function renderInKernel(ui: ReactNode, options: RenderInKernelOptio
 		],
 		mainHostServices: (pluginId) =>
 			pluginId === manifest.id
-				? { storage }
+				? { storage, sleepInhibitor: options.sleepInhibitor }
 				: { storage: createMemoryStorage(`/data/${pluginId}`) },
 	});
 	host.main.kernelSdk.domainObjects.provide(KernelOs, () => ({

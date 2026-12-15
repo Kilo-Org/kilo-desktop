@@ -48,11 +48,20 @@ export function activateKeepAwake(sdk: PluginSdk): void {
 			handoffs.delete(id);
 		}
 
+		function releaseLease() {
+			const stop = release;
+			release = undefined;
+			try {
+				stop?.();
+			} catch (error) {
+				ctx.logger.warn("Could not release Keep Awake", error);
+			}
+		}
+
 		function setLease(wanted: boolean) {
-			if (!wanted && release) {
-				release();
-				release = undefined;
-			} else if (wanted && !release && !nativeError && sleepInhibitor) {
+			if (!wanted) {
+				releaseLease();
+			} else if (!release && !nativeError && sleepInhibitor) {
 				try {
 					release = sleepInhibitor.acquire();
 				} catch (error) {
@@ -178,16 +187,20 @@ export function activateKeepAwake(sdk: PluginSdk): void {
 			initialState: {
 				available: sleepInhibitor !== undefined,
 				enabled: false,
+				enabledRevision: 0,
 				active: false,
 				confirmed: store?.get("confirmed") === true,
 			},
 			methods: {
-				setEnabled({ enabled, confirmed }, caller) {
+				setEnabled({ enabled, confirmed, expectedRevision }, caller) {
 					if (caller.pluginId !== CHAT_PLUGIN_ID) {
 						throw new KernelError("PERMISSION_DENIED", "Only kilo.chat can change Keep Awake.");
 					}
 					if (!store)
 						throw new KernelError("UNAVAILABLE", "Keep Awake is unavailable on this host.");
+					// An intervening toggle wins, even if it returned to the original enabled value.
+					if (expectedRevision !== undefined && expectedRevision !== ctx.state.enabledRevision)
+						return;
 					if (enabled === ctx.state.enabled) return;
 					if (enabled && !ctx.state.confirmed) {
 						if (!confirmed)
@@ -195,7 +208,12 @@ export function activateKeepAwake(sdk: PluginSdk): void {
 						store.set({ confirmed: true });
 					}
 					nativeError = undefined;
-					ctx.update((state) => ({ ...state, enabled, confirmed: store.get("confirmed") }));
+					ctx.update((state) => ({
+						...state,
+						enabled,
+						enabledRevision: state.enabledRevision + 1,
+						confirmed: store.get("confirmed"),
+					}));
 					reconcile();
 				},
 			},
@@ -232,7 +250,7 @@ export function activateKeepAwake(sdk: PluginSdk): void {
 					stopChats?.();
 					stopQueues?.();
 					stopFollowing();
-					release?.();
+					releaseLease();
 				});
 			},
 		};

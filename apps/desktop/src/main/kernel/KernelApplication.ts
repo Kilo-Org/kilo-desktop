@@ -344,7 +344,7 @@ export class KernelApplication {
 			(webContentsId) => this.#windows.isTrustedWebContents(webContentsId),
 			this.#shell,
 		);
-		const sleepInhibitor = createSleepInhibitor(powerSaveBlocker);
+		const sleepInhibitor = createSleepInhibitor(powerSaveBlocker, this.#logger);
 		this.#disposers.push(sleepInhibitor.dispose);
 
 		const kernel = createMainKernel({

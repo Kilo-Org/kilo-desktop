@@ -48,6 +48,7 @@ export class ChatComposerPage {
 	private readonly directiveChip = () =>
 		this.composerRoot().locator('[data-slot="directive-text-chip"]');
 	private readonly sendButton = () => getLocatorByTestId("kilo-composer-send");
+	private readonly stopButton = () => this.agentPane().getByTestId("kilo-composer-stop");
 	private readonly userMessage = (text: string) =>
 		this.thread().locator('[data-role="user"]').getByText(text, { exact: true });
 	private readonly addAttachmentButton = () =>
@@ -137,7 +138,11 @@ export class ChatComposerPage {
 	}
 
 	async stopGenerating(): Promise<void> {
-		await click(this.agentPane().getByTestId("kilo-composer-stop"));
+		await click(this.stopButton());
+	}
+
+	async stopGeneratingIfRunning(): Promise<void> {
+		if (await this.stopButton().isVisible()) await this.stopGenerating();
 	}
 
 	async pressKey(key: string): Promise<void> {

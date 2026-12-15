@@ -95,6 +95,22 @@ describe("Keep Awake", () => {
 		expect(release).toHaveBeenCalledTimes(2);
 	});
 
+	it("turns off cleanly even when releasing the native lease throws", async () => {
+		const { awake, core, acquire, release } = await boot();
+		release.mockImplementationOnce(() => {
+			throw new Error("native stop failed");
+		});
+		core.setStatus("root", "busy");
+		await awake.methods.setEnabled({ enabled: true, confirmed: true });
+		await expect(awake.methods.setEnabled({ enabled: false })).resolves.toBeUndefined();
+		expect(awake.getState()).toMatchObject({ enabled: false, active: false });
+		core.setStatus("root", "retry");
+		expect(release).toHaveBeenCalledOnce();
+		await awake.methods.setEnabled({ enabled: true });
+		expect(acquire).toHaveBeenCalledTimes(2);
+		expect(awake.getState().active).toBe(true);
+	});
+
 	it("rechecks wakeups when a new worktree appears while a check is in flight", async () => {
 		const { awake, core } = await boot();
 		let resolveFirst!: (verified: boolean) => void;

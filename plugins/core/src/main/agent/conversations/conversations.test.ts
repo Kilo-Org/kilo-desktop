@@ -199,6 +199,55 @@ describe("pending chat wakeups", () => {
 		expect(state().chats.ses_root?.activity.pendingWakeups).toBe(1);
 	});
 
+	it.each(["unpublished", "directoryless"] as const)(
+		"rehydrates a worktree turn from a pending wakeup when the subagent is %s",
+		async (projection) => {
+			const directory = await realpath(await tempDir("kilo-wakeup-resume-child-"));
+			const chats = new FakeKiloChats();
+			const root = desktopChat("ses_root", { directory });
+			const child = desktopChat("ses_child", {
+				directory: projection === "unpublished" ? directory : null,
+				parentId: root.id,
+			});
+			chats.chats = [root];
+			const lookup = deferred<void>();
+			chats.getChat = async (id) => {
+				if (id !== child.id) return undefined;
+				lookup.resolve();
+				if (projection === "unpublished" && chats.subscriptions === 1) throw new Error("offline");
+				return child;
+			};
+			const { conversations, whenReady, state } = await boot({ chats });
+			await whenReady();
+			chats.push({ ...wakeup(child.id, 1), directory });
+			await lookup.promise;
+			if (projection === "unpublished") {
+				expect(state().chats[child.id]).toBeUndefined();
+			} else {
+				await eventually(() =>
+					expect(state().chats[child.id]).toMatchObject({
+						directory: null,
+						activity: { pendingWakeups: 1 },
+					}),
+				);
+			}
+			const dropped = deferred<void>();
+			const unsubscribe = conversations.subscribe(() => {
+				if (state().connected) return;
+				chats.byDirectory[directory] = { statuses: { [child.id]: { type: "busy" } } };
+				dropped.resolve();
+			});
+			chats.end();
+			await dropped.promise;
+			unsubscribe();
+
+			await eventually(() => expect(state().connected).toBe(true));
+			expect(chats.reads).toContain(`statuses ${directory}`);
+			expect(state().chats[child.id]?.activity).toMatchObject({ status: "busy" });
+			expect(state().chats[child.id]?.activity.pendingWakeups).toBeUndefined();
+		},
+	);
+
 	it("projects completion as zero when a snapshot beats the live wakeup event", async () => {
 		const directory = await realpath(await tempDir("kilo-wakeup-handoff-"));
 		const chats = new FakeKiloChats();
@@ -234,6 +283,52 @@ describe("pending chat wakeups", () => {
 		expect(state().chats.ses_child?.activity.pendingWakeups).toBe(1);
 		expect(chats.subscriptions).toBe(1);
 	});
+
+	it.each(["new", "reopened"] as const)(
+		"refreshes a %s directory that becomes live while a wakeup's lineage is being resolved",
+		async (kind) => {
+			const first = await realpath(await tempDir("kilo-wakeup-first-"));
+			const second = kind === "new" ? await realpath(await tempDir("kilo-wakeup-second-")) : first;
+			const chats = new FakeKiloChats();
+			const a = desktopChat("ses_a", { directory: first });
+			const b = desktopChat("ses_b", { directory: second });
+			const childA = desktopChat("ses_child_a", { directory: first, parentId: a.id });
+			const childB = desktopChat("ses_child_b", { directory: second, parentId: b.id });
+			chats.chats = [a, b];
+			const reading = deferred<void>();
+			const lineage = deferred<typeof childA>();
+			chats.getChat = async (id) => {
+				if (id !== childA.id) return id === childB.id ? childB : undefined;
+				reading.resolve();
+				return lineage.promise;
+			};
+			const wakeups = vi
+				.fn<typeof chats.wakeups>()
+				.mockResolvedValueOnce([{ sessionID: childA.id, pending: 1 }])
+				.mockResolvedValueOnce([{ sessionID: childB.id, pending: 1 }]);
+			chats.wakeups = wakeups;
+			const { conversations, whenReady, state } = await boot({ chats });
+			await whenReady();
+			chats.push({ ...status(a.id, "busy"), directory: first });
+			await eventually(() => expect(state().chats[a.id]?.activity.status).toBe("busy"));
+
+			const refresh = conversations.methods.refreshPendingWakeups(undefined);
+			await reading.promise;
+			if (kind === "reopened") {
+				chats.push({ type: "server.instance.disposed", directory: first, properties: {} });
+			}
+			chats.push({ ...status(b.id, "busy"), directory: second });
+			await eventually(() => expect(state().chats[b.id]?.activity.status).toBe("busy"));
+			lineage.resolve(childA);
+
+			await expect(refresh).resolves.toBe(true);
+			expect(wakeups.mock.calls.map(([directory]) => directory)).toEqual([first, second]);
+			expect(state().chats[childB.id]?.activity).toMatchObject({
+				status: "idle",
+				pendingWakeups: 1,
+			});
+		},
+	);
 
 	it("does not retry lineage for a wakeup whose session is confirmed missing", async () => {
 		const directory = await realpath(await tempDir("kilo-wakeup-missing-lineage-"));
@@ -281,9 +376,14 @@ describe("pending chat wakeups", () => {
 		chats.end();
 		await eventually(() => expect(chats.subscriptions).toBe(2));
 		await eventually(() => expect(state().connected).toBe(true));
-		expect(disconnected[0]).toMatchObject({ ready: true, connected: false });
-		expect(disconnected[0]?.chats.ses_child?.activity.pendingWakeups ?? 0).toBe(0);
-		expect(state().chats.ses_child?.activity.pendingWakeups ?? 0).toBe(0);
+		expect(disconnected[0]).toMatchObject({
+			ready: true,
+			connected: false,
+			chats: { ses_child: { activity: { status: "idle" } } },
+		});
+		expect(disconnected[0]?.chats.ses_child?.activity.pendingWakeups).toBeUndefined();
+		expect(state().chats.ses_child?.activity).toMatchObject({ status: "idle" });
+		expect(state().chats.ses_child?.activity.pendingWakeups).toBeUndefined();
 		expect(events.filter((event) => event.startsWith("turn-"))).toEqual([]);
 	});
 

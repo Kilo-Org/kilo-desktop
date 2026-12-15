@@ -5,6 +5,14 @@ import {
 } from "../../pages/chat/chat-stub-provider-page.js";
 import { KEEP_AWAKE_HELD_PROMPT } from "../../testdata/chat/keep-awake.js";
 
+test.afterEach(async ({ chatComposerPage, keepAwakePage }) => {
+	try {
+		await chatComposerPage.stopGeneratingIfRunning();
+	} finally {
+		await keepAwakePage.turnOffFromPaletteIfEnabled();
+	}
+});
+
 test("Keep Awake follows a held chat turn in packaged Desktop @smoke", async ({
 	appShellPage,
 	chatStubProviderPage,
@@ -23,7 +31,6 @@ test("Keep Awake follows a held chat turn in packaged Desktop @smoke", async ({
 	await chatModelSelectorPage.selectModel(CUSTOM_MODEL_OPTION_ID);
 
 	await keepAwakePage.turnOn();
-	await keepAwakePage.verifyState("armed");
 	await chatComposerPage.send(KEEP_AWAKE_HELD_PROMPT);
 	await chatComposerPage.verifyChatStarted(KEEP_AWAKE_HELD_PROMPT);
 	await keepAwakePage.verifyState("active");

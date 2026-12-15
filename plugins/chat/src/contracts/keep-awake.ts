@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import { defineDomainObject, method } from "@kilo-desktop/kernel";
 
+const enabledRevision = z.int().nonnegative();
+
 export const KeepAwake = defineDomainObject({
 	id: "kilo.chat/keep-awake",
 	home: "main",
@@ -9,13 +11,18 @@ export const KeepAwake = defineDomainObject({
 	state: z.object({
 		available: z.boolean(),
 		enabled: z.boolean(),
+		enabledRevision,
 		active: z.boolean(),
 		confirmed: z.boolean(),
 		error: z.string().optional(),
 	}),
 	methods: {
 		setEnabled: method(
-			z.object({ enabled: z.boolean(), confirmed: z.boolean().optional() }),
+			z.object({
+				enabled: z.boolean(),
+				confirmed: z.boolean().optional(),
+				expectedRevision: enabledRevision.optional(),
+			}),
 			z.undefined(),
 		),
 	},

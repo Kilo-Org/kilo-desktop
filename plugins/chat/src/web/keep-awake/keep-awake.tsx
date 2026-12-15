@@ -20,6 +20,7 @@ export function createToggleKeepAwake(sdk: PluginSdk) {
 		changing = true;
 		try {
 			const enabled = !state.enabled;
+			const expectedRevision = state.enabledRevision;
 			if (enabled && !state.confirmed) {
 				const dialogs = sdk.domainObjects.get(KernelDialogs);
 				const choice = await dialogs?.methods.message({
@@ -36,9 +37,9 @@ export function createToggleKeepAwake(sdk: PluginSdk) {
 					return;
 				}
 				if (choice.response !== 1) return;
-				await keepAwake.methods.setEnabled({ enabled, confirmed: true });
+				await keepAwake.methods.setEnabled({ enabled, confirmed: true, expectedRevision });
 			} else {
-				await keepAwake.methods.setEnabled({ enabled });
+				await keepAwake.methods.setEnabled({ enabled, expectedRevision });
 			}
 		} catch (error) {
 			sdk.logger.warn("Could not change Keep Awake", error);

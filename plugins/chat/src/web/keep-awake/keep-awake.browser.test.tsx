@@ -8,6 +8,8 @@ import { WorkSessionListAction } from "@kilo-desktop/plugin-work-sessions/contra
 import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 
 import { CHAT_COMMANDS, KeepAwake } from "../../contracts";
+import { activateKeepAwake } from "../../main/keep-awake";
+import { chatSummary } from "../../test/fake-core";
 import { renderInKernel } from "../../test/kernel-harness";
 import { chatWebEntry } from "../index";
 
@@ -34,30 +36,11 @@ async function boot(available = true) {
 	const message = vi.fn<DomainObjectMethods<typeof KernelDialogs>["message"]>(async () => ({
 		response: 0,
 	}));
-	const setEnabled =
-		vi.fn<(input: Parameters<DomainObjectMethods<typeof KeepAwake>["setEnabled"]>[0]) => void>();
-	let setActivity = (_active: boolean, _error?: string) => {};
+	const acquire = vi.fn(() => () => {});
 	const pair = await renderInKernel(<SessionListActions />, {
 		chatWeb: chatWebEntry,
-		chatMain: definePlugin({
-			register(sdk) {
-				sdk.context.set("keepAwakeAvailable", available);
-				const handle = sdk.domainObjects.provide(KeepAwake, () => ({
-					initialState: { available, enabled: false, active: false, confirmed: false },
-					methods: {
-						setEnabled(input) {
-							setEnabled(input);
-							handle.setState({
-								...handle.state,
-								enabled: input.enabled,
-								confirmed: handle.state.confirmed || input.confirmed === true,
-							});
-						},
-					},
-				}));
-				setActivity = (active, error) => handle.setState({ ...handle.state, active, error });
-			},
-		}),
+		chatMain: definePlugin({ register: activateKeepAwake }),
+		...(available ? { sleepInhibitor: { acquire } } : {}),
 	});
 	dispose = async () => {
 		await pair.renderer.deactivate();
@@ -72,11 +55,25 @@ async function boot(available = true) {
 		},
 	}));
 	await pair.main.flush();
-	return { ...pair, message, setEnabled, setActivity };
+	return {
+		...pair,
+		message,
+		acquire,
+		keepAwake: pair.main.kernelSdk.domainObjects.get(KeepAwake)!,
+		async openSecondary() {
+			const secondary = await pair.openWindow("secondary", { role: "secondary", params: {} });
+			const stopBoth = dispose;
+			dispose = async () => {
+				await secondary.deactivate();
+				await stopBoth?.();
+			};
+			return secondary;
+		},
+	};
 }
 
 it("offers first-use confirmation to keyboard and palette users without enabling on cancel", async () => {
-	const { renderer, message, setEnabled } = await boot();
+	const { renderer, message, keepAwake } = await boot();
 	const toggle = page.getByRole("button", { name: "Keep Awake", exact: true });
 	await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
 	await renderer.commands.execute(CHAT_COMMANDS.toggleKeepAwake);
@@ -88,24 +85,19 @@ it("offers first-use confirmation to keyboard and palette users without enabling
 			detail: expect.stringMatching(/files, networks and available credentials while locked/i),
 		}),
 	);
-	expect(setEnabled).not.toHaveBeenCalled();
+	expect(keepAwake.getState()).toMatchObject({ enabled: false, confirmed: false });
 
 	await userEvent.tab();
 	await expect.element(toggle).toHaveFocus();
 	await userEvent.keyboard("{Enter}");
 	await vi.waitFor(() => expect(message).toHaveBeenCalledTimes(2));
 	await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
-	expect(setEnabled).not.toHaveBeenCalled();
+	expect(keepAwake.getState()).toMatchObject({ enabled: false, confirmed: false });
 });
 
 it("shows armed, active and degraded status across windows and remembers acknowledgement", async () => {
-	const { view, openWindow, message, setEnabled, setActivity } = await boot();
-	const secondary = await openWindow("secondary", { role: "secondary", params: {} });
-	const stopBoth = dispose;
-	dispose = async () => {
-		await secondary.deactivate();
-		await stopBoth?.();
-	};
+	const { view, openSecondary, message, acquire, core, keepAwake } = await boot();
+	const secondary = await openSecondary();
 	const otherView = render(
 		<KernelProvider kernel={secondary}>
 			<SessionListActions />
@@ -120,20 +112,28 @@ it("shows armed, active and degraded status across windows and remembers acknowl
 	await toggle.click();
 	await expect.element(otherToggle).toHaveAttribute("aria-pressed", "true");
 	await expect.element(toggle).toHaveAccessibleDescription(/waiting for chat work/i);
-	expect(setEnabled).toHaveBeenCalledExactlyOnceWith({ enabled: true, confirmed: true });
+	expect(keepAwake.getState().confirmed).toBe(true);
 
-	setActivity(true);
+	const idle = chatSummary("chat");
+	const busy = { ...idle, activity: { ...idle.activity, status: "busy" as const } };
+	const chats = core.chats();
+	chats.setState({ ...chats.state, connected: true });
+	core.updateChat(busy);
 	await expect.element(toggle).toHaveAccessibleDescription(/preventing idle system sleep/i);
 	await expect.element(otherToggle).toHaveAccessibleDescription(/preventing idle system sleep/i);
 
-	const error = "Turn Keep Awake off and back on to retry.";
-	setActivity(false, error);
+	core.updateChat(idle);
+	acquire.mockImplementationOnce(() => {
+		throw new Error("Native Keep Awake unavailable");
+	});
+	core.updateChat(busy);
 	await expect
 		.element(otherToggle)
 		.toHaveAccessibleDescription(/not preventing idle system sleep/i);
-	await expect.element(otherToggle).toHaveAccessibleDescription(new RegExp(error));
+	await expect
+		.element(otherToggle)
+		.toHaveAccessibleDescription(/turn Keep Awake off and on to retry/i);
 	await expect.element(otherToggle).toHaveAttribute("aria-pressed", "true");
-	setActivity(false);
 
 	await secondary.commands.execute(CHAT_COMMANDS.toggleKeepAwake);
 	await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
@@ -141,7 +141,35 @@ it("shows armed, active and degraded status across windows and remembers acknowl
 	await otherToggle.click();
 	await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
 	expect(message).toHaveBeenCalledOnce();
-	expect(setEnabled).toHaveBeenLastCalledWith({ enabled: true });
+});
+
+it("keeps Keep Awake off when another window turns it on and off during a pending confirmation", async () => {
+	const { renderer, openSecondary, main, message, keepAwake } = await boot();
+	const secondary = await openSecondary();
+	const toggle = page.getByTestId("session-list-keep-awake");
+	await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+
+	let confirmFirst!: (choice: { response: number }) => void;
+	const firstDialog = new Promise<{ response: number }>((resolve) => (confirmFirst = resolve));
+	message.mockImplementationOnce(() => firstDialog).mockResolvedValueOnce({ response: 1 });
+	const pendingToggle = renderer.commands.execute(CHAT_COMMANDS.toggleKeepAwake);
+	try {
+		await vi.waitFor(() => expect(message).toHaveBeenCalledOnce());
+		await secondary.commands.execute(CHAT_COMMANDS.toggleKeepAwake);
+		await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+		await secondary.commands.execute(CHAT_COMMANDS.toggleKeepAwake);
+		await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+	} finally {
+		confirmFirst({ response: 1 });
+		await pendingToggle;
+	}
+	await main.flush();
+	expect(keepAwake.getState()).toMatchObject({ enabled: false, confirmed: true });
+	await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+
+	await renderer.commands.execute(CHAT_COMMANDS.toggleKeepAwake);
+	await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+	expect(message).toHaveBeenCalledTimes(2);
 });
 
 it("does not expose the sidebar action or command when the host cannot prevent sleep", async () => {

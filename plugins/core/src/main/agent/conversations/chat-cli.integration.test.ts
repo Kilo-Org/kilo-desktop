@@ -59,6 +59,7 @@ describe.skipIf(!kiloExecutable)("the bundled Kilo CLI's chat protocol", () => {
 	let stopServer: (() => Promise<unknown>) | undefined;
 	let connection: ServerConnection;
 	let streams: AbortController;
+	let streamReaders: Promise<void | { error: unknown }>[];
 
 	beforeEach(async () => {
 		// The server reports real paths (macOS's /var is /private/var).
@@ -66,14 +67,18 @@ describe.skipIf(!kiloExecutable)("the bundled Kilo CLI's chat protocol", () => {
 		project = path.join(home, "project");
 		await mkdir(project);
 		streams = new AbortController();
+		streamReaders = [];
 		connection = await serve();
 	}, START_TIMEOUT_MS);
 
 	afterEach(async () => {
-		await cleanUpAgents();
 		streams.abort();
+		const results = await Promise.all(streamReaders);
+		await cleanUpAgents();
 		await stopServer?.();
 		await rm(home, { recursive: true, force: true });
+		const errors = results.flatMap((result) => (result ? [result.error] : []));
+		if (errors.length > 0) throw new AggregateError(errors, "CLI event stream failed");
 	});
 
 	async function serve(): Promise<ServerConnection> {
@@ -132,6 +137,21 @@ describe.skipIf(!kiloExecutable)("the bundled Kilo CLI's chat protocol", () => {
 		});
 	}
 
+	function trackStream(read: (signal: AbortSignal) => Promise<void>) {
+		const { signal } = streams;
+		streamReaders.push(
+			read(signal).catch((error: unknown) => {
+				if (
+					signal.aborted &&
+					(error === signal.reason || (error instanceof Error && error.name === "AbortError"))
+				) {
+					return;
+				}
+				return { error };
+			}),
+		);
+	}
+
 	/** The global event stream, with or without the fork-sync skip header. */
 	async function subscribe(skipForkSync: boolean): Promise<EventSubscription> {
 		const subscription: EventSubscription = { messageSyncs: [], chatIds: new Set() };
@@ -139,20 +159,16 @@ describe.skipIf(!kiloExecutable)("the bundled Kilo CLI's chat protocol", () => {
 			signal: streams.signal,
 			...(skipForkSync ? { headers: { "x-kilo-sse-skip-fork-sync": "1" } } : {}),
 		});
-		void (async () => {
-			try {
-				for await (const event of response.stream as AsyncIterable<{ payload?: SyncPayload }>) {
-					const payload = event.payload;
-					const chatId = payload?.syncEvent?.aggregateID ?? payload?.properties?.sessionID;
-					if (chatId) subscription.chatIds.add(chatId);
-					if (payload?.type === "sync" && payload.syncEvent?.type?.startsWith("message.")) {
-						subscription.messageSyncs.push(payload);
-					}
+		trackStream(async () => {
+			for await (const event of response.stream as AsyncIterable<{ payload?: SyncPayload }>) {
+				const payload = event.payload;
+				const chatId = payload?.syncEvent?.aggregateID ?? payload?.properties?.sessionID;
+				if (chatId) subscription.chatIds.add(chatId);
+				if (payload?.type === "sync" && payload.syncEvent?.type?.startsWith("message.")) {
+					subscription.messageSyncs.push(payload);
 				}
-			} catch {
-				// Aborted when the test ends.
 			}
-		})();
+		});
 		return subscription;
 	}
 
@@ -326,15 +342,15 @@ describe.skipIf(!kiloExecutable)("the bundled Kilo CLI's chat protocol", () => {
 			});
 			const chatIds = new Set<string>();
 			const wakeups: KiloEvent[] = [];
-			void (async () => {
-				for await (const event of kilo.events(streams.signal)) {
+			trackStream(async (signal) => {
+				for await (const event of kilo.events(signal)) {
 					if (event.type === "session.wakeup") wakeups.push(event);
 					const id =
 						event.properties.sessionID ??
 						(event.properties.info as { id?: unknown } | undefined)?.id;
 					if (typeof id === "string") chatIds.add(id);
 				}
-			})();
+			});
 			await untilLive({ chatIds, messageSyncs: [] });
 			const chat = await kilo.createChat(directory, {
 				title: "Wakeup from the CLI",

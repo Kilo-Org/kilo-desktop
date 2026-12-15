@@ -132,24 +132,33 @@ export function createHostServices(
 /** The host tracks unreleased Electron leases so they cannot outlive app shutdown. */
 export function createSleepInhibitor(
 	blocker: Pick<Electron.PowerSaveBlocker, "start" | "stop">,
+	logger: { warn(message: string, error: unknown): void },
 ): SleepInhibitor & { dispose(): void } {
-	const releases = new Set<() => void>();
+	const active = new Set<number>();
 	let disposed = false;
 	return {
 		acquire() {
 			if (disposed) throw new KernelError("UNAVAILABLE", "Sleep inhibition is unavailable.");
 			const id = blocker.start("prevent-app-suspension");
-			const release = () => {
-				if (!releases.has(release)) return;
+			active.add(id);
+			return () => {
+				if (!active.has(id)) return;
+				// Keep failed releases tracked so shutdown can try them again.
 				blocker.stop(id);
-				releases.delete(release);
+				active.delete(id);
 			};
-			releases.add(release);
-			return release;
 		},
 		dispose() {
 			disposed = true;
-			for (const release of releases) release();
+			const ids = [...active];
+			active.clear();
+			for (const id of ids) {
+				try {
+					blocker.stop(id);
+				} catch (error) {
+					logger.warn("Could not release a sleep lease during shutdown", error);
+				}
+			}
 		},
 	};
 }

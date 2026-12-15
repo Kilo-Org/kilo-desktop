@@ -552,16 +552,16 @@ export function provideConversations(
 	async function refreshPendingWakeups(stream: NonNullable<typeof activeStream>): Promise<boolean> {
 		const { client, signal } = stream;
 		const expiryRevision = stream.wakeupExpiryRevision;
-		const scanned = new Set<string>();
+		const scannedInstances = new WeakSet<object>();
 		let complete = true;
+		let resolvedLineage = false;
 		let entries: MapIterator<[string, string[]]>;
 		async function readDirectory(): Promise<void> {
 			if (signal.aborted) return;
 			const next = entries.next();
 			if (next.done) return;
 			const [directory, ids] = next.value;
-			scanned.add(directory);
-			if (!(await readPendingWakeups(stream, directory, ids))) complete = false;
+			if (!(await readPendingWakeups(stream, directory, ids, scannedInstances))) complete = false;
 			return readDirectory();
 		}
 		while (!signal.aborted) {
@@ -570,25 +570,30 @@ export function provideConversations(
 				const candidate = chat.directory ?? store.chats[chat.id]?.directory;
 				if (!candidate || !path.isAbsolute(candidate)) continue;
 				const directory = path.resolve(candidate);
-				if (scanned.has(directory) || liveDirectories.get(directory)?.signal !== signal) continue;
+				const instance = liveDirectories.get(directory);
+				if (instance?.signal !== signal || scannedInstances.has(instance)) continue;
 				let ids = directories.get(directory);
 				if (!ids) directories.set(directory, (ids = []));
 				ids.push(chat.id);
 			}
 			if (directories.size === 0) {
-				await resolveLineage(client, signal, true);
+				if (!resolvedLineage) {
+					await resolveLineage(client, signal, true);
+					resolvedLineage = true;
+					// Live events can make more directories eligible during the lookup.
+					continue;
+				}
 				return (
 					complete &&
-					!signal.aborted &&
 					expiryRevision === stream.wakeupExpiryRevision &&
 					!chatsAwaitingLineage(store.chats, true).some((id) => !missingLineage.has(id))
 				);
 			}
+			resolvedLineage = false;
 			entries = directories.entries();
 			await Promise.all(
 				Array.from({ length: Math.min(WAKEUP_READ_CONCURRENCY, directories.size) }, readDirectory),
 			);
-			if (signal.aborted) return false;
 		}
 		return false;
 	}
@@ -597,9 +602,11 @@ export function provideConversations(
 		{ client, signal }: NonNullable<typeof activeStream>,
 		directory: string,
 		ids: readonly string[],
+		scannedInstances: WeakSet<object>,
 	): Promise<boolean> {
 		const instance = liveDirectories.get(directory);
-		if (instance?.signal !== signal) return true;
+		if (instance?.signal !== signal || scannedInstances.has(instance)) return true;
+		scannedInstances.add(instance);
 		try {
 			const stillCanonical = await stat(directory)
 				.then(
@@ -774,9 +781,10 @@ export function provideConversations(
 		}
 		// A wakeup can turn into a busy chat before the next stream connects.
 		// Retain its directory for hydration, not the wakeup or its sleep lease.
-		for (const chat of Object.values(provider.state.chats)) {
-			if (chat.activity.pendingWakeups && chat.directory) {
-				wakeupStatusHints.add(path.resolve(chat.directory));
+		for (const record of Object.values(store.chats)) {
+			const directory = record.info?.directory ?? record.directory;
+			if (record.activity.pendingWakeups && directory && path.isAbsolute(directory)) {
+				wakeupStatusHints.add(path.resolve(directory));
 			}
 		}
 		store.clearWakeups();

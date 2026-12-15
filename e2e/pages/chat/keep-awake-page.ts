@@ -19,16 +19,17 @@ export class KeepAwakePage {
 	async turnOn(): Promise<void> {
 		// Playwright cannot press buttons in an OS dialog. Intercept only this one,
 		// leaving all other native methods, including the actual sleep blocker, real.
-		await this.#app.evaluate(({ dialog }) => {
-			const original = dialog.showMessageBox.bind(dialog);
-			dialog.showMessageBox = (
+		const restore = await this.#app.evaluateHandle(({ dialog }) => {
+			const original = dialog.showMessageBox;
+			const showMessageBox = original.bind(dialog);
+			const intercept = (
 				...args:
 					| [options: Electron.MessageBoxOptions]
 					| [window: Electron.BaseWindow, options: Electron.MessageBoxOptions]
 			) => {
 				const options = args.length === 2 ? args[1] : args[0];
 				if (options.message !== "Turn on Keep Awake?") {
-					return args.length === 2 ? original(args[0], args[1]) : original(args[0]);
+					return args.length === 2 ? showMessageBox(args[0], args[1]) : showMessageBox(args[0]);
 				}
 				dialog.showMessageBox = original;
 				return Promise.resolve({
@@ -36,12 +37,35 @@ export class KeepAwakePage {
 					checkboxChecked: false,
 				});
 			};
+			dialog.showMessageBox = intercept;
+			return () => {
+				if (dialog.showMessageBox === intercept) dialog.showMessageBox = original;
+			};
 		});
-		await click(this.toggle());
+		try {
+			await click(this.toggle());
+			// The renderer requests confirmation asynchronously after the click.
+			await this.verifyState("armed");
+		} finally {
+			try {
+				await restore.evaluate((restoreDialog) => restoreDialog());
+			} finally {
+				await restore.dispose();
+			}
+		}
 	}
 
 	async turnOffFromPalette(): Promise<void> {
 		await runFromCommandPalette("kilo.chat/toggle-keep-awake");
+	}
+
+	async turnOffFromPaletteIfEnabled(): Promise<void> {
+		const toggle = this.toggle();
+		if (!(await toggle.isVisible()) || (await toggle.getAttribute("aria-pressed")) !== "true") {
+			return;
+		}
+		await this.turnOffFromPalette();
+		await this.verifyState("off");
 	}
 
 	async verifyState(state: "off" | "armed" | "active"): Promise<void> {

@@ -295,6 +295,7 @@ export class ConversationStore {
 	) {
 		const byChat = new Map<string, string[]>();
 		for (const request of read.requests) {
+			if (this.#deleted.has(request.sessionID)) continue;
 			byChat.set(request.sessionID, [...(byChat.get(request.sessionID) ?? []), request.id]);
 		}
 		const replace = read.complete && !raced;
@@ -333,7 +334,9 @@ export class ConversationStore {
 			});
 			if (activity) next[chatId] = { ...(next[chatId] ?? {}), activity };
 		};
-		for (const [chatId, status] of Object.entries(read.byChat)) apply(chatId, status.type);
+		for (const [chatId, status] of Object.entries(read.byChat)) {
+			if (!this.#deleted.has(chatId)) apply(chatId, status.type);
+		}
 		if (read.complete && !raced) {
 			for (const [chatId, record] of Object.entries(next)) {
 				if (isWorking(record.activity) && !(chatId in read.byChat)) apply(chatId, "idle");

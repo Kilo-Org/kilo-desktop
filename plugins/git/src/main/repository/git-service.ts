@@ -151,6 +151,7 @@ const FETCH_THROTTLE_MS = 60_000;
 const REPOSITORY_IDENTITY_TTL_MS = 5 * 60_000;
 const REPOSITORY_IDENTITY_FAILURE_TTL_MS = 30_000;
 const REPOSITORY_IDENTITY_CACHE_LIMIT = 100;
+const COMMITTED_BASE_CACHE_LIMIT = 100;
 const UNTRACKED_STATS_MAX_FILES = 500;
 const UNTRACKED_STATS_MAX_BYTES = 1024 * 1024;
 
@@ -591,9 +592,16 @@ export class GitService {
 	 * OS-reaped (the OS temp directory).
 	 */
 	readonly #inFlightPatchPaths = new Set<string>();
+	#committedPatchSeq = 0;
 	readonly #committedBaseCache = new Map<
 		string,
-		{ readonly mergeBase: string; readonly headSha: string }
+		{
+			readonly mergeBase: string;
+			readonly headSha: string;
+			readonly baseFullRef: string;
+			readonly baseSha: string;
+			readonly seq: number;
+		}
 	>();
 	readonly #worktrees: WorktreeManager;
 	#githubCliProbe: { status: GithubCliStatus; expiresAt: number } | null = null;
@@ -666,6 +674,7 @@ export class GitService {
 		await this.#assertWithinWorkspaceFolders(workingDirectory);
 		try {
 			await this.#client.exec(["commit", "-m", message], "commit", { cwd: workingDirectory });
+			this.#committedBaseCache.delete(workingDirectory);
 		} catch (error) {
 			throw gitActionErrorToKernelError(error);
 		}
@@ -723,6 +732,7 @@ export class GitService {
 				},
 			)
 			.finally(() => {
+				this.#committedBaseCache.delete(workingDirectory);
 				this.#fetches.set(workingDirectory, { promise: null, settledAt: Date.now() });
 			});
 		this.#fetches.set(workingDirectory, { promise, settledAt: entry?.settledAt ?? 0 });
@@ -759,6 +769,8 @@ export class GitService {
 			await this.#client.exec(["pull", "--ff-only"], "pull", { cwd: workingDirectory });
 		} catch (error) {
 			throw gitActionErrorToKernelError(error);
+		} finally {
+			this.#committedBaseCache.delete(workingDirectory);
 		}
 	}
 
@@ -1580,6 +1592,8 @@ export class GitService {
 			});
 		} catch (error) {
 			throw checkoutErrorToKernelError(error);
+		} finally {
+			this.#committedBaseCache.delete(workingDirectory);
 		}
 	}
 
@@ -1625,6 +1639,36 @@ export class GitService {
 		return resolved;
 	}
 
+	#setCommittedBaseCache(
+		cwd: string,
+		entry: {
+			readonly mergeBase: string;
+			readonly headSha: string;
+			readonly baseFullRef: string;
+			readonly baseSha: string;
+			readonly seq: number;
+		},
+	): void {
+		const existing = this.#committedBaseCache.get(cwd);
+		if (existing !== undefined && entry.seq < existing.seq) {
+			return;
+		}
+		this.#committedBaseCache.delete(cwd);
+		if (this.#committedBaseCache.size >= COMMITTED_BASE_CACHE_LIMIT) {
+			const oldest = this.#committedBaseCache.keys().next().value;
+			if (oldest !== undefined) this.#committedBaseCache.delete(oldest);
+		}
+		this.#committedBaseCache.set(cwd, entry);
+	}
+
+	#deleteCommittedBaseCacheIfCurrent(cwd: string, seq: number): void {
+		const existing = this.#committedBaseCache.get(cwd);
+		if (existing !== undefined && seq < existing.seq) {
+			return;
+		}
+		this.#committedBaseCache.delete(cwd);
+	}
+
 	/**
 	 * Generate a patch for `cwd` without touching the user's real index:
 	 * - `uncommitted` (default): working tree vs `HEAD` via throwaway temp index.
@@ -1645,6 +1689,7 @@ export class GitService {
 		const mode = options.mode ?? "uncommitted";
 		try {
 			if (mode === "committed") {
+				const seq = ++this.#committedPatchSeq;
 				let resolved: ResolvedCommittedDiffBase | undefined;
 				try {
 					const patch = await this.#client.createCommitRangePatch({
@@ -1656,21 +1701,30 @@ export class GitService {
 						...(options.unlimited ? { maxBytes: Number.POSITIVE_INFINITY } : {}),
 					});
 					if (patch === null) {
-						this.#committedBaseCache.delete(options.cwd);
+						this.#deleteCommittedBaseCacheIfCurrent(options.cwd, seq);
 						return null;
 					}
 					this.#inFlightPatchPaths.add(patch.patchPath);
-					if (patch.mergeBase !== undefined) {
-						this.#committedBaseCache.set(options.cwd, {
+					if (
+						patch.mergeBase !== undefined &&
+						patch.headSha !== undefined &&
+						resolved !== undefined
+					) {
+						this.#setCommittedBaseCache(options.cwd, {
 							mergeBase: patch.mergeBase,
-							headSha: patch.headSha ?? "HEAD",
+							headSha: patch.headSha,
+							baseFullRef: resolved.fullRef,
+							baseSha: resolved.tipSha,
+							seq,
 						});
 					} else {
-						this.#committedBaseCache.delete(options.cwd);
+						this.#deleteCommittedBaseCacheIfCurrent(options.cwd, seq);
 					}
 					return resolved !== undefined ? { ...patch, baseRef: resolved.displayName } : patch;
 				} catch (error) {
-					this.#committedBaseCache.delete(options.cwd);
+					if (error instanceof GitDiffBaseError || error instanceof GitNoCommonAncestorError) {
+						this.#deleteCommittedBaseCacheIfCurrent(options.cwd, seq);
+					}
 					if (error instanceof GitNoCommonAncestorError) {
 						const displayName = resolved?.displayName ?? error.base;
 						throw new GitDiffBaseError(
@@ -1720,12 +1774,42 @@ export class GitService {
 		}
 		try {
 			if (options.mode === "committed") {
-				let range = this.#committedBaseCache.get(options.workingDirectory);
+				let range: { readonly mergeBase: string; readonly headSha: string } | undefined;
+				const cached = this.#committedBaseCache.get(options.workingDirectory);
+				if (cached !== undefined) {
+					const check = await this.#client.exec(
+						["rev-parse", "HEAD", cached.baseFullRef],
+						"revalidate-committed-range",
+						{ cwd: options.workingDirectory, successExitCodes: new Set([0, 128]) },
+					);
+					if (check.exitCode === 0) {
+						const [currentHeadSha, currentBaseSha] = check.stdout.trim().split(/\r?\n/u);
+						if (currentHeadSha === cached.headSha && currentBaseSha === cached.baseSha) {
+							range = { mergeBase: cached.mergeBase, headSha: cached.headSha };
+						}
+					}
+					if (
+						range === undefined &&
+						this.#committedBaseCache.get(options.workingDirectory) === cached
+					) {
+						this.#committedBaseCache.delete(options.workingDirectory);
+					}
+				}
 				if (range === undefined) {
+					const headProbe = await this.#client.exec(
+						["rev-parse", "--verify", "--quiet", "HEAD"],
+						"resolve-committed-head",
+						{ cwd: options.workingDirectory, successExitCodes: new Set([0, 1, 128]) },
+					);
+					const headSha = headProbe.exitCode === 0 ? headProbe.stdout.trim() : "";
+					if (headSha.length === 0) {
+						return { oldContents: null, newContents: null };
+					}
 					const resolved = await this.#resolveCommittedBase(options.workingDirectory);
 					const mergeBase = await this.#client.resolveMergeBase({
 						cwd: options.workingDirectory,
 						base: resolved.fullRef,
+						head: headSha,
 					});
 					if (mergeBase === null) {
 						throw new KernelError(
@@ -1733,7 +1817,7 @@ export class GitService {
 							`No common history between "${resolved.displayName}" and HEAD.`,
 						);
 					}
-					range = { mergeBase, headSha: "HEAD" };
+					range = { mergeBase, headSha };
 				}
 				return await this.#client.getCommitRangeFileContents({
 					cwd: options.workingDirectory,
@@ -1762,6 +1846,7 @@ export class GitService {
 
 	/** Best-effort sweep of in-flight patch files (plugin teardown). */
 	async dispose(): Promise<void> {
+		this.#committedBaseCache.clear();
 		await Promise.all(
 			[...this.#inFlightPatchPaths].map((patchPath) =>
 				this.releasePatch(patchPath).catch(() => undefined),

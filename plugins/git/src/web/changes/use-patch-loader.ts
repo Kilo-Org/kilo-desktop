@@ -540,6 +540,10 @@ export function usePatchLoader({
 					publishTreeSource();
 				}
 
+				if (!isCurrentRequest()) {
+					return;
+				}
+
 				setErrorMessage(null);
 				setErrorStatus(null);
 				setErrorPatchByteLength(null);

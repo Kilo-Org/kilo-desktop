@@ -567,14 +567,20 @@ describe("createCommitRangePatch", () => {
 		const defaultBranch = (
 			await gitExec(["rev-parse", "--abbrev-ref", "HEAD"], repoPath)
 		).stdout.trim();
-		// Create a tag with the exact same short name as the default branch.
+		// Create a tag at v1 with the exact same short name as the default branch,
+		// then advance the branch to v2 so refs/tags/<branch> and refs/heads/<branch> diverge.
 		await gitExec(["tag", defaultBranch], repoPath);
+		await makeCommit(repoPath, { entries: [{ path: "base-only.txt", contents: "on-branch\n" }] });
+		const branchTipSha = (await gitExec(["rev-parse", "HEAD"], repoPath)).stdout.trim();
 		await gitExec(["checkout", "-b", "feature"], repoPath);
-		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "v2\n" }] });
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "v3\n" }] });
 
 		const client = createGitClient({ path: repoPath, logger: noopLogger });
 		const patch = await client.createCommitRangePatch({ base: `refs/heads/${defaultBranch}` });
-		expect(await readPatchText(patch!)).toContain("+v2");
+		const text = await readPatchText(patch!);
+		expect(patch?.mergeBase).toBe(branchTipSha);
+		expect(text).toContain("+v3");
+		expect(text).not.toContain("base-only.txt");
 		await removePatchFile(patch!);
 	});
 

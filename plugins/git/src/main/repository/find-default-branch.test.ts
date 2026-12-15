@@ -68,6 +68,7 @@ describe("resolveCommittedDiffBase", () => {
 		expect(resolveCommittedDiffBase(branches, "main", null, "feature")).toEqual({
 			fullRef: "refs/heads/main",
 			displayName: "main",
+			tipSha: "sha",
 		});
 	});
 
@@ -77,15 +78,37 @@ describe("resolveCommittedDiffBase", () => {
 		expect(resolveCommittedDiffBase(branches, "main", null, "main")).toEqual({
 			fullRef: "refs/remotes/origin/main",
 			displayName: "origin/main",
+			tipSha: "sha",
 		});
 	});
 
-	it("stays on the local default branch when checked out on it without an upstream", () => {
+	it("falls back to origin/<branch> when checked out on the default branch with no upstream configured", () => {
+		const branches = [local("main"), remote("origin/main")];
+
+		expect(resolveCommittedDiffBase(branches, "main", null, "main")).toEqual({
+			fullRef: "refs/remotes/origin/main",
+			displayName: "origin/main",
+			tipSha: "sha",
+		});
+	});
+
+	it("preserves the remote branch kind even when a local branch is literally named origin/main", () => {
+		const branches = [local("origin/main"), remote("origin/main"), local("feature")];
+
+		expect(resolveCommittedDiffBase(branches, "main", null, "feature")).toEqual({
+			fullRef: "refs/remotes/origin/main",
+			displayName: "origin/main",
+			tipSha: "sha",
+		});
+	});
+
+	it("stays on the local default branch when checked out on it without an upstream or origin ref", () => {
 		const branches = [local("main")];
 
 		expect(resolveCommittedDiffBase(branches, null, null, "main")).toEqual({
 			fullRef: "refs/heads/main",
 			displayName: "main",
+			tipSha: "sha",
 		});
 	});
 
@@ -95,6 +118,7 @@ describe("resolveCommittedDiffBase", () => {
 		expect(resolveCommittedDiffBase(branches, null, null, "feature")).toEqual({
 			fullRef: "refs/heads/master",
 			displayName: "master",
+			tipSha: "sha",
 		});
 	});
 
@@ -104,6 +128,7 @@ describe("resolveCommittedDiffBase", () => {
 		expect(resolveCommittedDiffBase(branches, null, null, "feature")).toEqual({
 			fullRef: "refs/remotes/origin/main",
 			displayName: "origin/main",
+			tipSha: "sha",
 		});
 	});
 
@@ -113,6 +138,7 @@ describe("resolveCommittedDiffBase", () => {
 		expect(resolveCommittedDiffBase(branches, null, "develop", "feature")).toEqual({
 			fullRef: "refs/heads/main",
 			displayName: "main",
+			tipSha: "sha",
 		});
 	});
 
@@ -122,6 +148,7 @@ describe("resolveCommittedDiffBase", () => {
 		expect(resolveCommittedDiffBase(branches, "master", null, "feature")).toEqual({
 			fullRef: "refs/remotes/origin/main",
 			displayName: "origin/main",
+			tipSha: "sha",
 		});
 	});
 
@@ -131,6 +158,7 @@ describe("resolveCommittedDiffBase", () => {
 		expect(resolveCommittedDiffBase(branches, null, null, "trunk")).toEqual({
 			fullRef: "refs/heads/trunk",
 			displayName: "trunk",
+			tipSha: "sha",
 		});
 	});
 

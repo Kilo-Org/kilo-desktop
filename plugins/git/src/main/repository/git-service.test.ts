@@ -11,6 +11,7 @@ import {
 	GitFileTooLargeError,
 	GitNoCommonAncestorError,
 	GitNotDetectedError,
+	GitPatchTooLargeError,
 	UnsupportedGitVersionError,
 } from "@kilo-desktop/git-client";
 import type { IGitStringResult, WorktreeEntry } from "@kilo-desktop/git-client";
@@ -1164,51 +1165,61 @@ describe("GitService getDiffContents", () => {
 		});
 	});
 
-	it("reads committed file contents from merge-base and HEAD blobs when mode is committed", async () => {
+	it("reads committed file contents from merge-base and pinned HEAD blobs when mode is committed", async () => {
 		const getCommitRangeFileContents = vi.fn(() =>
 			Promise.resolve({ oldContents: "base\n", newContents: "committed\n" }),
 		);
 		const resolveMergeBase = vi.fn(() => Promise.resolve("abc123"));
-		const service = new GitService({
-			logger,
-			workspaces: folders("/repos/project"),
-			createClient: () =>
-				clientOf({
-					branches: () =>
-						Promise.resolve([
-							{ name: "main", upstream: "origin/main", tip: { sha: "1" }, ref: "refs/heads/main" },
-							{ name: "feature", upstream: null, tip: { sha: "2" }, ref: "refs/heads/feature" },
-						]),
-					headBranch: () => Promise.resolve({ name: "feature", upstream: null }),
-					remoteHead: () => Promise.resolve("main"),
-					globalConfigValue: () => Promise.resolve(null),
-					resolveMergeBase,
-					getCommitRangeFileContents,
-				}),
-		});
+		const exec = vi.fn(async () => ({ stdout: "head-sha-999\n", stderr: "", exitCode: 0 }));
+		const result = await (async () => {
+			const service = new GitService({
+				logger,
+				workspaces: folders("/repos/project"),
+				createClient: () =>
+					clientOf({
+						exec: exec as unknown as GitClientSlice["exec"],
+						branches: () =>
+							Promise.resolve([
+								{
+									name: "main",
+									upstream: "origin/main",
+									tip: { sha: "1" },
+									ref: "refs/heads/main",
+								},
+								{ name: "feature", upstream: null, tip: { sha: "2" }, ref: "refs/heads/feature" },
+							]),
+						headBranch: () => Promise.resolve({ name: "feature", upstream: null }),
+						remoteHead: () => Promise.resolve("main"),
+						globalConfigValue: () => Promise.resolve(null),
+						resolveMergeBase,
+						getCommitRangeFileContents,
+					}),
+			});
+			const first = await service.getDiffContents({
+				workingDirectory: "/repos/project",
+				path: "file.txt",
+				oldPath: "old.txt",
+				mode: "committed",
+			});
+			return { first, service };
+		})();
 
-		const result = await service.getDiffContents({
-			workingDirectory: "/repos/project",
-			path: "file.txt",
-			oldPath: "old.txt",
-			mode: "committed",
-		});
-
-		expect(result).toEqual({ oldContents: "base\n", newContents: "committed\n" });
+		expect(result.first).toEqual({ oldContents: "base\n", newContents: "committed\n" });
 		expect(resolveMergeBase).toHaveBeenCalledWith({
 			cwd: "/repos/project",
 			base: "refs/heads/main",
+			head: "head-sha-999",
 		});
 		expect(getCommitRangeFileContents).toHaveBeenCalledWith({
 			cwd: "/repos/project",
 			oldCommitish: "abc123",
-			newCommitish: "HEAD",
+			newCommitish: "head-sha-999",
 			path: "file.txt",
 			oldPath: "old.txt",
 		});
 
-		// Cold-cache fallback must not cache an unpinned { mergeBase, headSha: "HEAD" } pair.
-		await service.getDiffContents({
+		// Cold-cache fallback does not populate the createPatch cache.
+		await result.service.getDiffContents({
 			workingDirectory: "/repos/project",
 			path: "file.txt",
 			mode: "committed",
@@ -1246,11 +1257,18 @@ describe("GitService createPatch", () => {
 		const getCommitRangeFileContents = vi.fn(() =>
 			Promise.resolve({ oldContents: "a\n", newContents: "b\n" }),
 		);
+		const exec = vi.fn(async (args: string[]) => {
+			if (args[0] === "rev-parse" && args[1] === "HEAD" && args[2] === "refs/remotes/origin/main") {
+				return { stdout: "head456\n1\n", stderr: "", exitCode: 0 };
+			}
+			return { stdout: "", stderr: "", exitCode: 0 };
+		});
 		const service = new GitService({
 			logger,
 			workspaces: folders("/repos/project"),
 			createClient: () =>
 				clientOf({
+					exec: exec as unknown as GitClientSlice["exec"],
 					branches,
 					headBranch: () => Promise.resolve({ name: "main", upstream: "origin/main" }),
 					remoteHead: () => Promise.resolve("main"),
@@ -1272,7 +1290,8 @@ describe("GitService createPatch", () => {
 		expect(resolvedBase).toBe("refs/remotes/origin/main");
 		expect(branches).toHaveBeenCalledTimes(1);
 
-		// Subsequent committed hunk expansion should reuse the cached mergeBase/headSha.
+		// Subsequent committed hunk expansion should reuse the cached mergeBase/headSha
+		// after revalidating HEAD and base ref SHAs.
 		const contents = await service.getDiffContents({
 			workingDirectory: "/repos/project",
 			path: "file.txt",
@@ -1287,6 +1306,216 @@ describe("GitService createPatch", () => {
 			newCommitish: "head456",
 			path: "file.txt",
 		});
+	});
+
+	it("re-resolves with a pinned HEAD SHA when cached HEAD or base moved, and invalidates on mutations", async () => {
+		let currentHeadSha = "head1";
+		let currentBaseSha = "base-tip-1";
+		const resolveMergeBase = vi.fn(() => Promise.resolve("mb2"));
+		const getCommitRangeFileContents = vi.fn(() =>
+			Promise.resolve({ oldContents: "old\n", newContents: "new\n" }),
+		);
+		const exec = vi.fn(async (args: string[]) => {
+			if (args[0] === "rev-parse" && args[1] === "HEAD" && args[2] === "refs/remotes/origin/main") {
+				return { stdout: `${currentHeadSha}\n${currentBaseSha}\n`, stderr: "", exitCode: 0 };
+			}
+			if (args[0] === "rev-parse" && args[1] === "--verify") {
+				return { stdout: `${currentHeadSha}\n`, stderr: "", exitCode: 0 };
+			}
+			return { stdout: "", stderr: "", exitCode: 0 };
+		});
+		const service = new GitService({
+			logger,
+			workspaces: folders("/repos/project"),
+			createClient: () =>
+				clientOf({
+					exec: exec as unknown as GitClientSlice["exec"],
+					branches: () =>
+						Promise.resolve([
+							{ name: "main", upstream: "origin/main", tip: { sha: "1" }, ref: "refs/heads/main" },
+							{
+								name: "origin/main",
+								upstream: null,
+								tip: { sha: currentBaseSha },
+								ref: "refs/remotes/origin/main",
+							},
+						]),
+					headBranch: () => Promise.resolve({ name: "main", upstream: "origin/main" }),
+					remoteHead: () => Promise.resolve("main"),
+					globalConfigValue: () => Promise.resolve(null),
+					createCommitRangePatch: async (options) => {
+						if (typeof options.base === "function") await options.base();
+						return {
+							patchPath: "/tmp/committed.patch",
+							byteLength: 10,
+							mergeBase: "mb1",
+							headSha: "head1",
+						};
+					},
+					resolveMergeBase,
+					getCommitRangeFileContents,
+				}),
+		});
+
+		await service.createPatch({ cwd: "/repos/project", mode: "committed" });
+
+		// Simulate HEAD moving externally: revalidation detects the mismatch and
+		// resolves merge-base + blobs against the same pinned HEAD SHA.
+		currentHeadSha = "head2";
+		await service.getDiffContents({
+			workingDirectory: "/repos/project",
+			path: "file.txt",
+			mode: "committed",
+		});
+		expect(resolveMergeBase).toHaveBeenCalledWith({
+			cwd: "/repos/project",
+			base: "refs/remotes/origin/main",
+			head: "head2",
+		});
+		expect(getCommitRangeFileContents).toHaveBeenCalledWith({
+			cwd: "/repos/project",
+			oldCommitish: "mb2",
+			newCommitish: "head2",
+			path: "file.txt",
+		});
+
+		// Re-populate cache, then simulate base ref moving (e.g. fetch updated origin/main).
+		currentHeadSha = "head1";
+		await service.createPatch({ cwd: "/repos/project", mode: "committed" });
+		currentBaseSha = "base-tip-2";
+		resolveMergeBase.mockClear();
+		await service.getDiffContents({
+			workingDirectory: "/repos/project",
+			path: "file.txt",
+			mode: "committed",
+		});
+		expect(resolveMergeBase).toHaveBeenCalledTimes(1);
+
+		// Re-populate cache, then mutate via commit() and verify cache is invalidated.
+		await service.createPatch({ cwd: "/repos/project", mode: "committed" });
+		await service.commit("/repos/project", "msg");
+		resolveMergeBase.mockClear();
+		await service.getDiffContents({
+			workingDirectory: "/repos/project",
+			path: "file.txt",
+			mode: "committed",
+		});
+		expect(resolveMergeBase).toHaveBeenCalledTimes(1);
+	});
+
+	it("preserves cached committed range on transient createPatch errors and ignores out-of-order settles", async () => {
+		let callCount = 0;
+		let releaseFirst!: () => void;
+		const firstGate = new Promise<void>((resolve) => {
+			releaseFirst = resolve;
+		});
+		const getCommitRangeFileContents = vi.fn(() =>
+			Promise.resolve({ oldContents: "a\n", newContents: "b\n" }),
+		);
+		const resolveMergeBase = vi.fn(() => Promise.resolve("cold-mb"));
+		let activeHeadSha = "head-new";
+		const exec = vi.fn(async (args: string[]) => {
+			if (args[0] === "rev-parse" && args[1] === "HEAD") {
+				return { stdout: `${activeHeadSha}\nbase-sha\n`, stderr: "", exitCode: 0 };
+			}
+			return { stdout: `${activeHeadSha}\n`, stderr: "", exitCode: 0 };
+		});
+		const service = new GitService({
+			logger,
+			workspaces: folders("/repos/project"),
+			createClient: () =>
+				clientOf({
+					exec: exec as unknown as GitClientSlice["exec"],
+					branches: () =>
+						Promise.resolve([
+							{ name: "main", upstream: null, tip: { sha: "base-sha" }, ref: "refs/heads/main" },
+						]),
+					headBranch: () => Promise.resolve({ name: "feature", upstream: null }),
+					remoteHead: () => Promise.resolve(null),
+					globalConfigValue: () => Promise.resolve(null),
+					createCommitRangePatch: async (options) => {
+						callCount += 1;
+						if (typeof options.base === "function") await options.base();
+						if (callCount === 1) {
+							await firstGate;
+							return {
+								patchPath: "/tmp/old.patch",
+								byteLength: 10,
+								mergeBase: "mb-old",
+								headSha: "head-old",
+							};
+						}
+						if (callCount === 2) {
+							return {
+								patchPath: "/tmp/new.patch",
+								byteLength: 10,
+								mergeBase: "mb-new",
+								headSha: "head-new",
+							};
+						}
+						throw new GitPatchTooLargeError(999, 100);
+					},
+					resolveMergeBase,
+					getCommitRangeFileContents,
+				}),
+		});
+
+		const firstPromise = service.createPatch({ cwd: "/repos/project", mode: "committed" });
+		const secondPromise = service.createPatch({ cwd: "/repos/project", mode: "committed" });
+		await secondPromise;
+		releaseFirst();
+		await firstPromise;
+
+		// A subsequent GitPatchTooLargeError must not evict the pinned range for the displayed patch.
+		await expect(
+			service.createPatch({ cwd: "/repos/project", mode: "committed" }),
+		).rejects.toBeInstanceOf(GitPatchTooLargeError);
+
+		await service.getDiffContents({
+			workingDirectory: "/repos/project",
+			path: "file.txt",
+			mode: "committed",
+		});
+		expect(resolveMergeBase).not.toHaveBeenCalled();
+		expect(getCommitRangeFileContents).toHaveBeenCalledWith({
+			cwd: "/repos/project",
+			oldCommitish: "mb-new",
+			newCommitish: "head-new",
+			path: "file.txt",
+		});
+
+		// dispose() clears the committed cache so subsequent calls take the cold path.
+		await service.dispose();
+		activeHeadSha = "head-after-dispose";
+		await service.getDiffContents({
+			workingDirectory: "/repos/project",
+			path: "file.txt",
+			mode: "committed",
+		});
+		expect(resolveMergeBase).toHaveBeenCalledTimes(1);
+	});
+
+	it("returns null contents on cold committed getDiffContents when HEAD is unborn", async () => {
+		const service = new GitService({
+			logger,
+			workspaces: folders("/repos/project"),
+			createClient: () =>
+				clientOf({
+					exec: vi.fn(async () => ({
+						stdout: "",
+						stderr: "",
+						exitCode: 1,
+					})) as unknown as GitClientSlice["exec"],
+				}),
+		});
+
+		await expect(
+			service.getDiffContents({
+				workingDirectory: "/repos/project",
+				path: "file.txt",
+				mode: "committed",
+			}),
+		).resolves.toEqual({ oldContents: null, newContents: null });
 	});
 
 	it("returns a zero-byte patch for an unborn HEAD in committed mode without resolving a base", async () => {

@@ -14,11 +14,11 @@ import type { GitBranch } from "../../contracts/models";
  * Returns the branch's contract `name` (a remote hit is e.g.
  * `origin/main`), or `undefined` when nothing matches.
  */
-export function findDefaultBranch(
+function findDefaultBranchObject(
 	branches: ReadonlyArray<GitBranch>,
 	remoteHead: string | null,
 	configuredDefault: string | null,
-): string | undefined {
+): GitBranch | undefined {
 	const defaultBranchName = remoteHead ?? configuredDefault ?? "main";
 	const remoteRef = remoteHead !== null ? `origin/${remoteHead}` : undefined;
 
@@ -52,7 +52,15 @@ export function findDefaultBranch(
 	// we consider local branches that are named the same as the default
 	// branch, and finally we look for the remote branch representing the
 	// default branch.
-	return localTrackingHit?.name ?? localHit?.name ?? remoteHit?.name;
+	return localTrackingHit ?? localHit ?? remoteHit;
+}
+
+export function findDefaultBranch(
+	branches: ReadonlyArray<GitBranch>,
+	remoteHead: string | null,
+	configuredDefault: string | null,
+): string | undefined {
+	return findDefaultBranchObject(branches, remoteHead, configuredDefault)?.name;
 }
 
 export interface ResolvedCommittedDiffBase {
@@ -60,6 +68,8 @@ export interface ResolvedCommittedDiffBase {
 	readonly fullRef: string;
 	/** Short display name shown in the Changes pane (`main`, `origin/main`, …). */
 	readonly displayName: string;
+	/** Commit SHA of the resolved base ref at resolution time (for cache revalidation). */
+	readonly tipSha: string;
 }
 
 /**
@@ -69,8 +79,8 @@ export interface ResolvedCommittedDiffBase {
  * remote) with GitButler's defensive fallbacks: if no `origin/HEAD` or `main`
  * matches, retries with `master`, and for a remote-less repository with a
  * single local branch, uses that branch. When `HEAD` is already on the
- * resolved local default branch and it tracks an upstream remote branch,
- * switches to that upstream so unpushed local commits remain visible.
+ * resolved local default branch, switches to its configured upstream (or
+ * `origin/<branch>` if present) so unpushed local commits remain visible.
  *
  * Expects the full (unfiltered) branch list so a local default branch's
  * remote-tracking ref is still present for the on-default-branch fallback.
@@ -81,8 +91,8 @@ export function resolveCommittedDiffBase(
 	configuredDefault: string | null,
 	currentBranch: string | undefined,
 ): ResolvedCommittedDiffBase | null {
-	let candidateName = findDefaultBranch(branches, remoteHead, configuredDefault);
-	if (candidateName === undefined) {
+	let candidate = findDefaultBranchObject(branches, remoteHead, configuredDefault);
+	if (candidate === undefined) {
 		// When origin/HEAD is unset or dangling, `findDefaultBranch` may miss
 		// `origin/*` refs or probe only `configuredDefault ?? "main"`. Retry
 		// across both local and `origin/*` refs for `configuredDefault` (if set),
@@ -91,43 +101,44 @@ export function resolveCommittedDiffBase(
 			? [configuredDefault, "main", "master"]
 			: ["main", "master"];
 		for (const fallback of fallbacks) {
-			candidateName = findDefaultBranch(branches, fallback, fallback);
-			if (candidateName !== undefined) break;
+			candidate = findDefaultBranchObject(branches, fallback, fallback);
+			if (candidate !== undefined) break;
 		}
 	}
-	if (candidateName === undefined) {
+	if (candidate === undefined) {
 		const hasRemotes = branches.some((branch) => branch.kind === "remote");
 		const locals = branches.filter((branch) => branch.kind === "local");
 		if (!hasRemotes && locals.length === 1 && locals[0] !== undefined) {
-			candidateName = locals[0].name;
+			candidate = locals[0];
 		}
 	}
-	if (candidateName === undefined) {
-		return null;
-	}
-
-	const candidate =
-		branches.find((branch) => branch.kind === "local" && branch.name === candidateName) ??
-		branches.find((branch) => branch.name === candidateName);
 	if (candidate === undefined) {
 		return null;
 	}
 
 	// When checked out directly on the resolved local default branch, diff against
-	// its configured upstream (e.g. `origin/main`) when present so unpushed commits show.
+	// its configured upstream (or `origin/<branch>` if unconfigured) when present
+	// so unpushed local commits remain visible.
 	if (
 		candidate.kind === "local" &&
 		currentBranch !== undefined &&
-		candidate.name === currentBranch &&
-		candidate.upstream !== null
+		candidate.name === currentBranch
 	) {
-		const upstreamBranch = branches.find(
-			(branch) => branch.kind === "remote" && branch.name === candidate.upstream,
-		);
+		const upstreamBranch =
+			(candidate.upstream !== null
+				? branches.find((branch) => branch.kind === "remote" && branch.name === candidate.upstream)
+				: undefined) ??
+			branches.find(
+				(branch) => branch.kind === "remote" && branch.name === `origin/${candidate.name}`,
+			);
 		if (upstreamBranch !== undefined) {
-			return { fullRef: upstreamBranch.ref, displayName: upstreamBranch.name };
+			return {
+				fullRef: upstreamBranch.ref,
+				displayName: upstreamBranch.name,
+				tipSha: upstreamBranch.tip.sha,
+			};
 		}
 	}
 
-	return { fullRef: candidate.ref, displayName: candidate.name };
+	return { fullRef: candidate.ref, displayName: candidate.name, tipSha: candidate.tip.sha };
 }

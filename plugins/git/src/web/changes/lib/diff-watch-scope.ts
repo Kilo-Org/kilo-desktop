@@ -13,6 +13,7 @@ export interface DiffWatchScope {
 }
 
 const LINKED_WORKTREE_GIT_DIR = /\/\.git\/worktrees\/([^/]+)$/u;
+const ANY_LINKED_WORKTREE_GIT_DIR = /^(.+)\/worktrees\/[^/]+$/u;
 const TRAILING_SLASHES = /\/+$/u;
 
 function toGlobPrefix(path: string): string {
@@ -51,6 +52,13 @@ function resolveGitDirPrefixes(topLevelWorkingDirectory: string, gitDir: string)
 			commonDirPrefix: "**/.git",
 		};
 	}
+	const nonDotGitCommonDir = ANY_LINKED_WORKTREE_GIT_DIR.exec(posixGitDir)?.[1];
+	if (nonDotGitCommonDir !== undefined) {
+		return {
+			headDirPrefix: escapeGlob(posixGitDir),
+			commonDirPrefix: escapeGlob(nonDotGitCommonDir),
+		};
+	}
 	const escaped = escapeGlob(posixGitDir);
 	return { headDirPrefix: escaped, commonDirPrefix: escaped };
 }
@@ -65,6 +73,7 @@ function gitDirIncludesForPrefixes(
 			`${commonDirPrefix}/refs/heads/**`,
 			`${commonDirPrefix}/refs/remotes/**`,
 			`${commonDirPrefix}/packed-refs`,
+			`${commonDirPrefix}/reftable/**`,
 		]);
 	}
 	return prefixes.map(({ headDirPrefix }) => `${headDirPrefix}/*`);

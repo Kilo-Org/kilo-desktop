@@ -515,11 +515,19 @@ index 0000000..3333333
 	});
 
 	it("switches between Uncommitted and Committed diffs via the header Select", async () => {
+		const committedPatch = `diff --git a/src/later.ts b/src/later.ts
+new file mode 100644
+index 0000000..5555555
+--- /dev/null
++++ b/src/later.ts
+@@ -0,0 +1 @@
++export const committed = true;
+`;
 		const urls: string[] = [];
 		stubFetch((url) => {
 			urls.push(url);
 			if (url.includes("mode=committed")) {
-				return new Response(patchResponseStream(24, SECOND_PATCH), {
+				return new Response(patchResponseStream(24, committedPatch), {
 					headers: { "X-Diff-Base-Ref": "origin/main" },
 				});
 			}

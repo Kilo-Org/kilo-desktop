@@ -5,7 +5,10 @@ import { getToolCategory, isDelegationTool } from "../tools/tool-categories";
  * Detects a settled turn whose reply claims finished work ("Feature added;
  * tests passing") although the turn changed nothing and ran nothing. The claim
  * check is a deliberately small phrase heuristic: the note it drives only
- * states facts about the turn, so a rare false match is harmless.
+ * states facts about the turn, so a rare false match is harmless. The note is
+ * only shown for a chat-only model (coding tools off), where it also follows
+ * an honest refusal ("I can't create the README.md file."), see
+ * {@link isActionRefusal}.
  */
 
 /** Structural view of an assistant-ui message part, so the helpers stay pure. */
@@ -162,6 +165,32 @@ export function turnDidWork(parts: readonly TurnPart[]): boolean {
 			typeof part.toolName === "string" &&
 			isWorkTool(part.toolName),
 	);
+}
+
+// "I can't create…", "I'm unable to run…", "I don't have access to your files"
+const INABILITY = String.raw`\bI(?:\s+(?:can['’]?t|cannot|can\s+not|am\s+(?:unable|not\s+able)\s+to|do\s+not\s+have|don['’]t\s+have|have\s+no)|['’]m\s+(?:unable|not\s+able)\s+to)\b`;
+const ACTION = String.raw`\b(?:create|edit|write|modify|change|delete|remove|rename|move|update|save|run|execute|install|add|fix|files?|commands?|file\s*system)\b`;
+const REFUSES_ACTION = new RegExp(String.raw`${INABILITY}[^.!?]*?${ACTION}`, "i");
+
+/** True when the reply says, in first person, that it can't change files or run commands. */
+export function refusesAction(text: string): boolean {
+	return sentences(text).some(
+		(sentence) => !sentence.endsWith("?") && REFUSES_ACTION.test(sentence),
+	);
+}
+
+/**
+ * A finished turn whose last reply refuses to change files or run commands,
+ * with no work behind it. Only meaningful for a model without tools: one with
+ * tools that refuses chose to.
+ */
+export function isActionRefusal(
+	parts: readonly TurnPart[],
+	status: TurnStatus | undefined,
+): boolean {
+	if (status?.type !== "complete") return false;
+	const reply = lastReplyText(parts);
+	return reply !== undefined && !turnDidWork(parts) && refusesAction(reply);
 }
 
 function lastReplyText(parts: readonly TurnPart[]): string | undefined {

@@ -117,7 +117,7 @@ import { MarkdownText } from "./markdown-text";
 import { Reasoning } from "./reasoning";
 import { TooltipIconButton } from "./tooltip-icon-button";
 import { useTracker } from "../shared/telemetry";
-import { isUnverifiedCompletion } from "./unverified-completion";
+import { isActionRefusal, isUnverifiedCompletion } from "./unverified-completion";
 import { useShellCopyText } from "./use-shell-copy-text";
 import {
 	AssistantWorkingIndicator,
@@ -339,23 +339,18 @@ const TurnStoppedNote: FC<{ timing: TurnTiming | null }> = ({ timing }) => (
 );
 
 /**
- * States, without judging the reply, that a turn claiming finished work
- * changed nothing and ran nothing.
+ * States, without judging the reply, that a chat-only model's turn (one that
+ * claims finished work or says it can't act) changed nothing and ran nothing.
  */
-const UnverifiedCompletionNote: FC<{ chatOnlyModel: boolean }> = ({ chatOnlyModel }) => {
-	return (
-		<p
-			className="text-muted-foreground mt-2 flex items-start gap-1.5 text-xs"
-			data-qa-id="kilo-turn-unverified-completion"
-		>
-			<TriangleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0" />
-			<span>
-				No files were changed and no commands were run in this turn.
-				{chatOnlyModel ? " This model has no coding tools." : null}
-			</span>
-		</p>
-	);
-};
+const UnverifiedCompletionNote: FC = () => (
+	<p
+		className="text-muted-foreground mt-2 flex items-start gap-1.5 text-xs"
+		data-qa-id="kilo-turn-unverified-completion"
+	>
+		<TriangleAlertIcon aria-hidden className="text-warning mt-px size-3.5 shrink-0" />
+		<span>No files were changed or commands run in this turn.</span>
+	</p>
+);
 
 /**
  * Reports an unverified-completion note once per message, and only for a turn
@@ -368,11 +363,14 @@ function useUnverifiedCompletionReport({
 	shown,
 	agent,
 	chatOnlyModel,
+	reason,
 }: {
 	messageId: string;
 	shown: boolean;
 	agent: string | undefined;
 	chatOnlyModel: boolean;
+	/** What the reply said: a completion it didn't do, or (chat-only) that it can't act. */
+	reason: "claim" | "refusal" | null;
 }) {
 	const track = useTracker();
 	const reportedId = useRef<string | null>(null);
@@ -380,6 +378,7 @@ function useUnverifiedCompletionReport({
 		track(CHAT_TELEMETRY_EVENTS.unverifiedCompletionShown, {
 			agent: agent ?? null,
 			chatOnlyModel,
+			reason,
 		});
 	});
 	useEffect(() => {
@@ -591,17 +590,23 @@ const AssistantMessage: FC = () => {
 		setAnimateWorkCollapse(wasRunning && !isRunning);
 		setSettledOnScreen(wasRunning && !isRunning);
 	}
-	const unverifiedCompletion =
-		!isRunning && !interrupted && isUnverifiedCompletion(messageParts, status);
+	const settled = !isRunning && !interrupted;
+	const claim = settled && isUnverifiedCompletion(messageParts, status);
+	const refusalCandidate = settled && !claim && isActionRefusal(messageParts, status);
 	const metadata = useAuiState((s) => s.message.metadata);
-	const turn = unverifiedCompletion ? turnMetadata(metadata) : undefined;
+	const turn = claim || refusalCandidate ? turnMetadata(metadata) : undefined;
 	const modelSource = useOptionalChatModelSelection()?.modelSource;
 	const chatOnlyModel = isChatOnlyModel(modelSource, turn?.model);
+	// Only a model without coding tools gets the note: its claim can't be true,
+	// and its refusal is the expected answer. Models with tools are left alone.
+	const noteReason = !chatOnlyModel ? null : claim ? "claim" : refusalCandidate ? "refusal" : null;
+	const unverifiedCompletion = noteReason !== null;
 	useUnverifiedCompletionReport({
 		messageId,
 		shown: unverifiedCompletion && settledOnScreen,
 		agent: turn?.agent,
 		chatOnlyModel,
+		reason: noteReason,
 	});
 	const delegationToolCallIds = messageParts.flatMap((part) =>
 		part.type === "tool-call" && isDelegationTool(part.toolName) ? [part.toolCallId] : [],
@@ -704,7 +709,7 @@ const AssistantMessage: FC = () => {
 					{interrupted && !isRunning && !hasTurnWorkFold ? (
 						<TurnStoppedNote timing={timing} />
 					) : null}
-					{unverifiedCompletion ? <UnverifiedCompletionNote chatOnlyModel={chatOnlyModel} /> : null}
+					{unverifiedCompletion ? <UnverifiedCompletionNote /> : null}
 					{isRunning ? (
 						<AssistantWorkingIndicator
 							overlay={hasRenderablePart}

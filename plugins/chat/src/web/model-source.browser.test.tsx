@@ -160,7 +160,46 @@ describe("the model-source point", () => {
 			.toBeVisible();
 	});
 
-	it("tells the person a chat-only model can't use tools, and opens its settings", async () => {
+	it("marks a chat-only model on its chip, explains why on hover, and opens its coding tools", async () => {
+		const openModelSettings = vi.fn(async () => undefined);
+		await renderAgentPane({
+			models: modelsWithLocalModel,
+			plugins: [
+				localSource({
+					State: ({ children }) =>
+						children(state({ modelIds: ["qwen"], chatOnlyModelIds: ["qwen"] })),
+					openModelSettings,
+				}),
+			],
+		});
+
+		const chip = page.getByTestId("kilo-model-selector-trigger");
+		await chip.click();
+		await page.getByRole("option", { name: /Qwen/ }).click();
+		const badge = chip.getByTestId("composer-chat-only-badge");
+		await expect.element(badge, { timeout: 10_000 }).toHaveTextContent("Chat only");
+		await expect
+			.element(chip)
+			.toHaveAttribute("aria-label", "Select model, chat only: coding tools are off");
+		await expect.element(page.getByTestId("composer-chat-only-hint")).not.toBeInTheDocument();
+
+		await userEvent.hover(badge);
+		const card = page.getByTestId("composer-chat-only-card");
+		await expect
+			.element(card, { timeout: 10_000 })
+			.toHaveTextContent(
+				"This local model can only chat" +
+					"Coding tools are turned off for this local model, so it can’t edit files or run commands." +
+					"Turn on coding tools",
+			);
+		await page.getByTestId("composer-chat-only-turn-on-tools").click();
+
+		await vi.waitFor(() => expect(openModelSettings).toHaveBeenCalledWith("qwen"));
+		// The card's click stays out of the chip it hangs from.
+		await expect.element(page.getByRole("option", { name: /Qwen/ })).not.toBeInTheDocument();
+	});
+
+	it("opens the source's settings section when it has no model deep link", async () => {
 		await renderAgentPane({
 			models: modelsWithLocalModel,
 			plugins: [
@@ -173,21 +212,15 @@ describe("the model-source point", () => {
 
 		await page.getByTestId("kilo-model-selector-trigger").click();
 		await page.getByRole("option", { name: /Qwen/ }).click();
-		const hint = page.getByTestId("composer-chat-only-hint");
-		await expect
-			.element(hint.getByText("Chat only: this model can’t edit files or run commands."), {
-				timeout: 10_000,
-			})
-			.toBeVisible();
-		// Announced when it appears.
-		await expect.element(hint).toHaveAttribute("role", "status");
-		await expect.element(page.getByRole("button", { name: "Turn on Coding tools" })).toBeVisible();
+		const badge = page.getByTestId("composer-chat-only-badge");
+		await expect.element(badge, { timeout: 10_000 }).toBeVisible();
+		await userEvent.hover(badge);
+		await page.getByTestId("composer-chat-only-turn-on-tools").click();
 
-		await page.getByTestId("composer-chat-only-hint-settings").click();
 		await vi.waitFor(() => expect(window.location.hash).toContain("/settings/local-model-server"));
 	});
 
-	it("offers no settings link when the source names no settings section", async () => {
+	it("offers no link when the source has neither a deep link nor a settings section", async () => {
 		await renderAgentPane({
 			models: modelsWithLocalModel,
 			plugins: [
@@ -203,15 +236,18 @@ describe("the model-source point", () => {
 
 		await page.getByTestId("kilo-model-selector-trigger").click();
 		await page.getByRole("option", { name: /Qwen/ }).click();
+		const badge = page.getByTestId("composer-chat-only-badge");
+		await expect.element(badge, { timeout: 10_000 }).toBeVisible();
+		await userEvent.hover(badge);
 		await expect
-			.element(page.getByTestId("composer-chat-only-hint"), { timeout: 10_000 })
+			.element(page.getByTestId("composer-chat-only-card"), { timeout: 10_000 })
 			.toBeVisible();
 		await expect
-			.element(page.getByTestId("composer-chat-only-hint-settings"))
+			.element(page.getByTestId("composer-chat-only-turn-on-tools"))
 			.not.toBeInTheDocument();
 	});
 
-	it("shows no chat-only hint for a model with tools", async () => {
+	it("shows no chat-only badge for a model with tools", async () => {
 		await renderAgentPane({
 			models: modelsWithLocalModel,
 			plugins: [
@@ -226,6 +262,9 @@ describe("the model-source point", () => {
 		await expect
 			.element(page.getByTestId("kilo-model-selector-trigger"), { timeout: 10_000 })
 			.toHaveTextContent("Qwen");
-		await expect.element(page.getByTestId("composer-chat-only-hint")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("composer-chat-only-badge")).not.toBeInTheDocument();
+		await expect
+			.element(page.getByTestId("kilo-model-selector-trigger"))
+			.toHaveAttribute("aria-label", "Select model");
 	});
 });

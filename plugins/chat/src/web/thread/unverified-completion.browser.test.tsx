@@ -82,12 +82,20 @@ const completedTool = (tool: string, input: Record<string, unknown>, output = "o
 const shownEvents = (host: Awaited<ReturnType<typeof showChat>>) =>
 	host.telemetry.events(CHAT_TELEMETRY_EVENTS.unverifiedCompletionShown);
 
-describe("a reply that claims work the turn didn't do", () => {
+/** Kilo recorded the local chat-only model for this reply. */
+const fromChatOnlyModel = (message: FakeMessage): FakeMessage => ({
+	...message,
+	info: { ...message.info, providerID: LOCAL, modelID: "qwen" },
+});
+
+const CHAT_ONLY = [chatOnlySource(["qwen"])];
+
+describe("a chat-only model's reply that claims work the turn didn't do", () => {
 	it("notes it when the turn settles, and reports it once", async () => {
-		const host = await showChat([userMessage("ses_a", "msg_1", "Add the feature")]);
+		const host = await showChat([userMessage("ses_a", "msg_1", "Add the feature")], CHAT_ONLY);
 		await expect.element(page.getByText("Add the feature")).toBeVisible();
 		await vi.waitFor(() => expect(host.server.openStreams).toBe(1));
-		const done = assistantMessage("ses_a", "msg_2", "msg_1", [reply(CLAIM)]);
+		const done = fromChatOnlyModel(assistantMessage("ses_a", "msg_2", "msg_1", [reply(CLAIM)]));
 		const running = { ...done.info, time: { created: Date.now() }, finish: undefined };
 
 		host.server.emit("session.status", { sessionID: "ses_a", status: { type: "busy" } });
@@ -101,9 +109,10 @@ describe("a reply that claims work the turn didn't do", () => {
 
 		await expect
 			.element(page.getByTestId(NOTE))
-			.toHaveTextContent("No files were changed and no commands were run in this turn.");
+			.toHaveTextContent("No files were changed or commands run in this turn.");
+		await expect.element(page.getByTestId(NOTE)).not.toHaveTextContent("coding tools");
 		await vi.waitFor(() =>
-			expect(shownEvents(host)).toEqual([{ agent: "code", chatOnlyModel: false }]),
+			expect(shownEvents(host)).toEqual([{ agent: "code", chatOnlyModel: true, reason: "claim" }]),
 		);
 		// The same turn runs again and settles again: the note remounts.
 		host.server.emit("session.status", { sessionID: "ses_a", status: { type: "busy" } });
@@ -118,76 +127,103 @@ describe("a reply that claims work the turn didn't do", () => {
 	});
 
 	it("notes a claim loaded from history without reporting it", async () => {
-		const host = await showChat([
-			userMessage("ses_a", "msg_1", "Add the feature"),
-			assistantMessage("ses_a", "msg_2", "msg_1", [
-				completedTool("read", { filePath: "/projects/app/a.ts" }),
-				reply(CLAIM),
-			]),
-		]);
+		const host = await showChat(
+			[
+				userMessage("ses_a", "msg_1", "Add the feature"),
+				fromChatOnlyModel(
+					assistantMessage("ses_a", "msg_2", "msg_1", [
+						completedTool("read", { filePath: "/projects/app/a.ts" }),
+						reply(CLAIM),
+					]),
+				),
+			],
+			CHAT_ONLY,
+		);
 
 		await expect.element(page.getByTestId(NOTE)).toBeVisible();
 		expect(shownEvents(host)).toEqual([]);
 	});
 
-	it("adds that a chat-only model has no coding tools", async () => {
-		const answered = assistantMessage("ses_a", "msg_2", "msg_1", [reply(CLAIM)]);
-		await showChat(
-			[
-				userMessage("ses_a", "msg_1", "Add the feature"),
-				{ ...answered, info: { ...answered.info, providerID: LOCAL, modelID: "qwen" } },
-			],
-			[chatOnlySource(["qwen"])],
+	it("notes its refusal to change files, and reports it as a refusal", async () => {
+		const host = await showChat(
+			[userMessage("ses_a", "msg_1", "Create a README.md file")],
+			CHAT_ONLY,
 		);
+		await expect.element(page.getByText("Create a README.md file")).toBeVisible();
+		await vi.waitFor(() => expect(host.server.openStreams).toBe(1));
+		const done = fromChatOnlyModel(
+			assistantMessage("ses_a", "msg_2", "msg_1", [reply("I can't create the README.md file.")]),
+		);
+
+		host.server.emit("session.status", { sessionID: "ses_a", status: { type: "busy" } });
+		host.server.emit("message.updated", {
+			info: { ...done.info, time: { created: Date.now() }, finish: undefined },
+		});
+		host.server.emit("message.part.updated", { part: done.parts[0] });
+		await expect.element(page.getByText("I can't create the README.md file.")).toBeVisible();
+		host.server.emit("message.updated", { info: done.info });
+		host.server.emit("session.idle", { sessionID: "ses_a" });
 
 		await expect
 			.element(page.getByTestId(NOTE))
-			.toHaveTextContent(
-				"No files were changed and no commands were run in this turn. This model has no coding tools.",
-			);
-	});
-
-	it("says nothing when the turn edited a file", async () => {
-		await showChat([
-			userMessage("ses_a", "msg_1", "Add the feature"),
-			assistantMessage("ses_a", "msg_2", "msg_1", [
-				completedTool("edit", {
-					filePath: "/projects/app/a.ts",
-					oldString: "a",
-					newString: "b",
-				}),
-				reply(CLAIM),
+			.toHaveTextContent("No files were changed or commands run in this turn.");
+		await vi.waitFor(() =>
+			expect(shownEvents(host)).toEqual([
+				{ agent: "code", chatOnlyModel: true, reason: "refusal" },
 			]),
-		]);
-
-		await expect.element(page.getByText(CLAIM)).toBeVisible();
-		await expect.element(page.getByTestId(NOTE)).not.toBeInTheDocument();
-	});
-
-	it("says nothing when the turn delegated to a subagent", async () => {
-		await showChat([
-			userMessage("ses_a", "msg_1", "Add the feature"),
-			assistantMessage("ses_a", "msg_2", "msg_1", [
-				completedTool(
-					"task",
-					{ description: "Add it", subagent_type: "general" },
-					"<task_result>ok</task_result>",
-				),
-				reply(CLAIM),
-			]),
-		]);
-
-		await expect.element(page.getByText(CLAIM)).toBeVisible();
-		await expect.element(page.getByTestId(NOTE)).not.toBeInTheDocument();
+		);
 	});
 
 	it("says nothing for a plain answer", async () => {
-		await showChat([
-			userMessage("ses_a", "msg_1", "Which Python?"),
-			assistantMessage("ses_a", "msg_2", "msg_1", [reply("The project uses Python 3.12.")]),
-		]);
+		await showChat(
+			[
+				userMessage("ses_a", "msg_1", "Which Python?"),
+				fromChatOnlyModel(
+					assistantMessage("ses_a", "msg_2", "msg_1", [reply("The project uses Python 3.12.")]),
+				),
+			],
+			CHAT_ONLY,
+		);
 
 		await expect.element(page.getByText("The project uses Python 3.12.")).toBeVisible();
+		await expect.element(page.getByTestId(NOTE)).not.toBeInTheDocument();
+	});
+});
+
+describe("a model with coding tools", () => {
+	it("gets no note when it claims work the turn didn't do", async () => {
+		const host = await showChat([
+			userMessage("ses_a", "msg_1", "Add the feature"),
+			assistantMessage("ses_a", "msg_2", "msg_1", [reply(CLAIM)]),
+		]);
+
+		await expect.element(page.getByText(CLAIM)).toBeVisible();
+		await expect.element(page.getByTestId(NOTE)).not.toBeInTheDocument();
+		expect(shownEvents(host)).toEqual([]);
+	});
+
+	it("gets no note when a local model has its coding tools on", async () => {
+		await showChat(
+			[
+				userMessage("ses_a", "msg_1", "Create test.py"),
+				fromChatOnlyModel(
+					assistantMessage("ses_a", "msg_2", "msg_1", [reply("I have created the test.py file.")]),
+				),
+			],
+			[chatOnlySource([])],
+		);
+
+		await expect.element(page.getByText("I have created the test.py file.")).toBeVisible();
+		await expect.element(page.getByTestId(NOTE)).not.toBeInTheDocument();
+	});
+
+	it("gets no note when it refuses", async () => {
+		await showChat([
+			userMessage("ses_a", "msg_1", "Delete the repo"),
+			assistantMessage("ses_a", "msg_2", "msg_1", [reply("I can't delete the repository.")]),
+		]);
+
+		await expect.element(page.getByText("I can't delete the repository.")).toBeVisible();
 		await expect.element(page.getByTestId(NOTE)).not.toBeInTheDocument();
 	});
 });

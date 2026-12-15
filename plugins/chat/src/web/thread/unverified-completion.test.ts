@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { setContributedToolCategories } from "../tools/tool-categories";
 import {
 	claimsCompletion,
+	isActionRefusal,
 	isUnverifiedCompletion,
+	refusesAction,
 	turnDidWork,
 	type TurnPart,
 } from "./unverified-completion";
@@ -182,6 +184,45 @@ describe("claimsCompletion", () => {
 		"Run it and see whether the tests pass.",
 	])("keeps a plan or instruction hedged across clauses in %j", (reply) => {
 		expect(claimsCompletion(reply)).toBe(false);
+	});
+});
+
+describe("refusesAction", () => {
+	it.each([
+		"I can't create the README.md file.",
+		"I can’t edit src/app.ts.",
+		"I cannot do that. I cannot create files or modify the file system.",
+		"I'm unable to run the tests.",
+		"I am not able to delete old-notes.txt.",
+		"Sorry, I can't rename the component for you.",
+		"I don't have access to your files.",
+		"Here is the content:\n\n```md\n# App\n```\n\nI can't save it to package.json, though.",
+	])("matches %j", (reply) => {
+		expect(refusesAction(reply)).toBe(true);
+	});
+
+	it.each([
+		"Python is a programming language.",
+		"You can create the file with `echo`.",
+		"Should I create the README.md file?",
+		"I can't recommend one library without more context.",
+		"I've created the README.md file.",
+		"",
+	])("does not match %j", (reply) => {
+		expect(refusesAction(reply)).toBe(false);
+	});
+});
+
+describe("isActionRefusal", () => {
+	it("flags a settled turn whose last reply refuses an action without doing work", () => {
+		expect(isActionRefusal([text("I can't create the README.md file.")], COMPLETE)).toBe(true);
+	});
+
+	it("does not flag a refusal after work, or a turn that has not settled", () => {
+		const refusal = text("I can't run the tests.");
+		expect(isActionRefusal([tool("edit"), refusal], COMPLETE)).toBe(false);
+		expect(isActionRefusal([refusal], { type: "running" })).toBe(false);
+		expect(isActionRefusal([refusal], undefined)).toBe(false);
 	});
 });
 

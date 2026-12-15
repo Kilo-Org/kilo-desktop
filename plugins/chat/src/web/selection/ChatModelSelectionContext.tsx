@@ -17,6 +17,8 @@ export interface ActiveModelSource {
 	/** Models served without tools or Kilo instructions (see `ModelSourceState`). */
 	readonly chatOnlyModelIds: readonly string[];
 	readonly start?: (() => Promise<void>) | undefined;
+	/** Opens one model's settings at its coding tools (see `ModelSourceImplementation`). */
+	readonly openModelSettings?: ((modelId: string) => Promise<void>) | undefined;
 }
 
 /** True when `model` is one its model source serves without tools or Kilo instructions. */

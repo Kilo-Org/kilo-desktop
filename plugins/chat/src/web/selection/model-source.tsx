@@ -99,5 +99,6 @@ function ActiveSource({
 		pending: state.pending,
 		chatOnlyModelIds: state.chatOnlyModelIds ?? [],
 		start: implementation.start,
+		openModelSettings: implementation.openModelSettings,
 	});
 }

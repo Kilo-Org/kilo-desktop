@@ -69,6 +69,7 @@ import {
 	ROUTER_DAEMON_KEY,
 	type LocalModel,
 	type LocalModelsState,
+	type ModelCatalog,
 	type ModelCatalogAccess,
 	type ModelCatalogSource,
 	type ModelCatalogSummary,
@@ -109,7 +110,12 @@ export interface LocalInferenceMainOptions {
 	readonly networkInterfaces?: ConstructorParameters<
 		typeof LocalInferenceService
 	>[0]["networkInterfaces"];
+	/** The clock for when models are added and catalogs were last read. */
+	readonly now?: () => number;
 }
+
+/** How long a catalog's tool-calling answers count as current before a background read. */
+const TOOL_CALLING_REFRESH_INTERVAL = 24 * 60 * 60 * 1000;
 
 const SIGN_IN_UNAVAILABLE = "Sign-in is unavailable.";
 
@@ -275,13 +281,17 @@ export function createLocalInferenceMainEntry(
 	options: LocalInferenceMainOptions = {},
 ): PluginEntry {
 	let runImport: (() => Promise<void>) | undefined;
+	let startRefreshing: (() => void) | undefined;
 	let teardown: (() => Promise<void>) | undefined;
 
 	return definePlugin({
 		async register(sdk) {
 			let activationStopped = false;
 			let disposed = false;
+			// Background catalog reads wait for start(), after imported models are in.
+			let refreshStarted = false;
 			runImport = undefined;
+			startRefreshing = undefined;
 			teardown = undefined;
 			const host = mainHost(sdk);
 			const storageDir = host.storage.dir;
@@ -298,7 +308,8 @@ export function createLocalInferenceMainEntry(
 					),
 				);
 			}
-			const registry = new LocalModelRegistry(store);
+			const now = options.now ?? Date.now;
+			const registry = new LocalModelRegistry(store, now);
 
 			let sync = () => {};
 			const ensureRouter = async () => {
@@ -363,21 +374,70 @@ export function createLocalInferenceMainEntry(
 			});
 			const usage = (options.usage ?? createLocalInferenceUsageCollector)();
 			const hardware = options.hardwareProfile ?? createHardwareProfileReader();
+			/** Installed models from the catalog `key` names (a ref without a source means the first). */
+			const installedFrom = (key: string) =>
+				registry
+					.list()
+					.filter(
+						(model) => model.catalog && catalogSources.resolve(model.catalog.source)?.key === key,
+					);
+			/**
+			 * Every catalog read saves what it says about its installed models'
+			 * tool calling: a stated answer or unknown replaces the saved one; a
+			 * model the catalog no longer lists keeps its last answer.
+			 */
+			const saveToolCalling = (key: string, read: ModelCatalog) => {
+				const entriesById = new Map(read.models.map((entry) => [entry.id, entry]));
+				const answers = new Map<string, boolean | undefined>();
+				for (const model of installedFrom(key)) {
+					const entry = entriesById.get(model.catalog!.modelId);
+					if (entry) answers.set(model.id, entry.capabilities.toolCalling);
+				}
+				if (registry.recordCatalogToolCalling(key, answers)) sync();
+			};
 			const catalog = new ModelCatalogService(
 				(key) => catalogSources.resolve(key),
 				() => hardware.read(),
+				saveToolCalling,
 			);
+			const refreshing = new Set<string>();
+			/**
+			 * Reads a catalog in the background, when signed in, if one of its
+			 * installed models has no saved answer or the last read is a day old.
+			 */
+			const refreshToolCalling = (key?: string) => {
+				for (const summary of catalogSources.state()) {
+					if (key !== undefined && summary.source !== key) continue;
+					if (summary.access.status !== "signed-in" || refreshing.has(summary.source)) continue;
+					const models = installedFrom(summary.source);
+					const checkedAt = registry.catalogCheckedAt(summary.source);
+					const stale =
+						checkedAt === undefined || now() - checkedAt >= TOOL_CALLING_REFRESH_INTERVAL;
+					const unknown = models.some((model) => model.catalog!.toolCalling === undefined);
+					if (models.length === 0 || (!stale && !unknown)) continue;
+					refreshing.add(summary.source);
+					void catalog
+						.list(summary.source)
+						.catch((error) =>
+							sdk.logger.warn(
+								`Could not refresh local models' capabilities from ${summary.source}: ${errorMessage(error)}`,
+							),
+						)
+						.finally(() => refreshing.delete(summary.source));
+				}
+			};
 			const catalogSources = followCatalogs(sdk, (key) => {
 				catalog.invalidate(key);
 				sync();
+				if (refreshStarted) refreshToolCalling(key);
 			});
 			sdk.onDispose(() => catalogSources.dispose());
 			/** The catalog a request names, or the first; `key` is stable across catalog changes. */
 			const catalogFor = (input: { source?: string | undefined } | undefined) =>
 				catalogSources.resolve(input?.source);
 			/**
-			 * A catalog model that can't call tools never gets coding tools: the
-			 * capability saved at download, else its catalog's cached entry.
+			 * A catalog model that can't call tools never gets coding tools: its
+			 * catalog's cached entry, else the answer saved on it.
 			 */
 			function modelLacksToolCalling(model: LocalModel): boolean {
 				if (!model.catalog) return false;
@@ -415,21 +475,7 @@ export function createLocalInferenceMainEntry(
 					},
 				};
 			};
-			/**
-			 * An older download has no tool-calling capability saved; once its
-			 * catalog has been read, the listed model carries the catalog's answer
-			 * (not persisted), so the composer and settings can show it.
-			 */
-			const withCatalogToolCalling = (model: LocalModel): LocalModel => {
-				if (!model.catalog || model.catalog.toolCalling !== undefined) return model;
-				const toolCalling = catalog.cachedModel(model.catalog.source, model.catalog.modelId)
-					?.capabilities.toolCalling;
-				return toolCalling === undefined
-					? model
-					: { ...model, catalog: { ...model.catalog, toolCalling } };
-			};
-			const listed = (model: LocalModel): LocalModel =>
-				withLaunchRecipe(withCatalogToolCalling(model));
+			const listed = withLaunchRecipe;
 			const listModelsWithRecipes = (): LocalModel[] => service.list().map(listed);
 			const modelsSnapshot = (): LocalModelsState => ({ models: listModelsWithRecipes() });
 			const serverSnapshot = (): ModelServerState => ({
@@ -496,12 +542,7 @@ export function createLocalInferenceMainEntry(
 					updateSettings: (input) => guarded(() => service.updateServerSettings(input)),
 					usage: () => usage.read(),
 					hardwareProfile: () => hardware.read(),
-					listCatalog: (input) =>
-						guarded(async () => {
-							const listedCatalog = await catalog.list(input?.source);
-							sync();
-							return listedCatalog;
-						}),
+					listCatalog: (input) => guarded(() => catalog.list(input?.source)),
 					resolveCatalogAccess: async (input) => {
 						await guarded(() => catalogFor(input)?.source.resolveAccess?.());
 					},
@@ -541,6 +582,11 @@ export function createLocalInferenceMainEntry(
 					sdk.logger.error(`Failed to import Anaconda Desktop models: ${errorMessage(error)}`);
 				}
 			};
+			startRefreshing = () => {
+				if (activationStopped) return;
+				refreshStarted = true;
+				refreshToolCalling();
+			};
 			const tools = localInferenceTools({
 				openSettings: async () => {
 					await sdk.domainObjects
@@ -579,9 +625,11 @@ export function createLocalInferenceMainEntry(
 		},
 		async start() {
 			await runImport?.();
+			startRefreshing?.();
 		},
 		async stop() {
 			runImport = undefined;
+			startRefreshing = undefined;
 			const dispose = teardown;
 			teardown = undefined;
 			await dispose?.();

@@ -190,6 +190,37 @@ describe("the model-source point", () => {
 		await expect.element(page.getByRole("option", { name: /Qwen/ })).not.toBeInTheDocument();
 	});
 
+	it("keeps the same chip when switching from a chat-only model to one that calls tools", async () => {
+		const gemma: ModelInfo = { ...qwen, modelId: "gemma", name: "Gemma" };
+		await renderAgentPane({
+			models: {
+				...modelsWithLocalModel,
+				models: { ...modelsWithLocalModel.models, [modelKey(gemma)]: gemma },
+			},
+			plugins: [
+				localSource({
+					State: ({ children }) =>
+						children(state({ modelIds: ["qwen", "gemma"], chatOnlyModelIds: ["gemma"] })),
+				}),
+			],
+		});
+		const chip = page.getByTestId("kilo-model-selector-trigger");
+		await chip.click();
+		await page.getByRole("option", { name: /Gemma/ }).click();
+		await expect
+			.element(chip.getByTestId("composer-chat-only-badge"), { timeout: 10_000 })
+			.toBeVisible();
+		const before = chip.element();
+
+		await chip.click();
+		await page.getByRole("option", { name: /Qwen/ }).click();
+
+		await expect.element(chip, { timeout: 10_000 }).toHaveTextContent("Qwen");
+		await expect.element(page.getByTestId("composer-chat-only-badge")).not.toBeInTheDocument();
+		// A rebuilt trigger would make the closing picker flash at the wrong place.
+		expect(chip.element()).toBe(before);
+	});
+
 	it("shows no chat-only badge for a model that calls tools", async () => {
 		await renderAgentPane({
 			models: modelsWithLocalModel,

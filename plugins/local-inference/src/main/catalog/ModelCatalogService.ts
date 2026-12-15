@@ -32,12 +32,17 @@ export class ModelCatalogService {
 	readonly #readHardwareProfile: () => Promise<LocalInferenceHardwareProfile>;
 	readonly #cachedCatalogs = new Map<string, ModelCatalog>();
 
+	readonly #onRead: (key: string, catalog: ModelCatalog) => void;
+
 	constructor(
 		resolveSource: (key: string | undefined) => CatalogSourceEntry | null,
 		readHardwareProfile: () => Promise<LocalInferenceHardwareProfile>,
+		/** Runs after every successful read, e.g. to save installed models' capabilities. */
+		onRead: (key: string, catalog: ModelCatalog) => void = () => {},
 	) {
 		this.#resolveSource = resolveSource;
 		this.#readHardwareProfile = readHardwareProfile;
+		this.#onRead = onRead;
 	}
 
 	/** Forgets one catalog's snapshot (its account changed), or every snapshot. */
@@ -50,6 +55,7 @@ export class ModelCatalogService {
 		const { key, source } = this.#requireSource(sourceKey);
 		const catalog = modelCatalogSchema.parse(await source.list());
 		this.#cachedCatalogs.set(key, catalog);
+		this.#onRead(key, catalog);
 		return catalog;
 	}
 

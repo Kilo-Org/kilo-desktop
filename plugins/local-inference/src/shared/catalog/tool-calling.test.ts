@@ -12,13 +12,16 @@ describe("lacksToolCalling", () => {
 		expect(lacksToolCalling({ catalog: { ...catalog, toolCalling: false } })).toBe(true);
 	});
 
-	it("prefers the saved capability over the catalog's current entry", () => {
+	it("prefers the catalog's current entry, the freshest answer, over the saved one", () => {
 		expect(lacksToolCalling({ catalog: { ...catalog, toolCalling: true } }, entry(false))).toBe(
-			false,
-		);
-		expect(lacksToolCalling({ catalog: { ...catalog, toolCalling: false } }, entry(true))).toBe(
 			true,
 		);
+		expect(lacksToolCalling({ catalog: { ...catalog, toolCalling: false } }, entry(true))).toBe(
+			false,
+		);
+		expect(
+			lacksToolCalling({ catalog: { ...catalog, toolCalling: false } }, entry(undefined)),
+		).toBe(false);
 	});
 
 	it("falls back to the catalog entry for older downloads", () => {

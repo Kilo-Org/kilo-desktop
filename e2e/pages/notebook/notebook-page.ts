@@ -93,6 +93,9 @@ export class NotebookPage {
 	private readonly frameBody = (paneId: string) => this.frame(paneId).contentFrame();
 	private readonly settingsRoot = () => getLocatorByTestId(notebookLocators.settings);
 	private readonly settingsSwitch = (id: string) => getLocatorByTestId(id);
+	/** The one status the editor shows for its kernel; a second match is a real ambiguity, not something to pick from. */
+	private readonly kernelStatus = (paneId: string) =>
+		this.frameBody(paneId).getByRole("status", { name: notebookData.frameUi.kernelStatus });
 	private readonly runtimeRetry = () => this.workbench().getByTestId(notebookLocators.runtimeRetry);
 
 	// --- Steps and assertions ---
@@ -366,15 +369,12 @@ export class NotebookPage {
 	/** Waits for the kernel to finish connecting, which the run steps depend on. */
 	async verifyKernelConnected(paneId: string): Promise<void> {
 		await this.verifyFrameVisible(paneId);
-		await expectElementToBeVisible(
-			this.frameBody(paneId).getByRole("status", { name: notebookData.frameUi.kernelStatus }),
-			{
-				message: "The notebook should report its kernel state",
-				timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
-			},
-		);
+		await expectElementToBeVisible(this.kernelStatus(paneId), {
+			message: "The notebook should report its kernel state",
+			timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
+		});
 		await expect
-			.poll(async () => this.#kernelStatus(paneId), {
+			.poll(async () => this.#kernelStatusLabel(paneId), {
 				message: "The notebook's kernel should finish connecting",
 				timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
 			})
@@ -435,36 +435,47 @@ export class NotebookPage {
 		});
 	}
 
-	/** The Notebooks page lists both switches with their copy, and each one toggles. */
+	/**
+	 * The Notebooks page lists both switches with their copy, and each one toggles.
+	 *
+	 * These settings persist in the worker's app, so they are captured first and
+	 * restored in `finally`: a failure part-way through must not leave a worker
+	 * with a different trust or environment setting for every later notebook spec.
+	 */
 	async verifyNotebookSettings(): Promise<void> {
 		const { autoCreateEnvironment, trustNewNotebooks } = notebookData.settings;
+		const settings = [autoCreateEnvironment, trustNewNotebooks];
 		await expectElementToBeVisible(this.settingsRoot(), {
 			message: "The Notebooks settings page should open",
 			timeout: accountData.settledTimeoutMs,
 		});
-		for (const setting of [autoCreateEnvironment, trustNewNotebooks]) {
+		const original = new Map<string, string>();
+		for (const setting of settings) {
 			const toggle = this.settingsSwitch(setting.id);
-			await expectElementToBeVisible(toggle, `The page should offer "${setting.title}"`);
-			await expectElementToHaveAttribute(toggle, "aria-label", setting.title, {
-				message: `"${setting.title}" should be labelled for assistive tech`,
+			await expectElementToBeVisible(toggle, {
+				message: `The page should offer "${setting.title}"`,
+				timeout: accountData.settledTimeoutMs,
 			});
-			await expectElementToBeVisible(
-				this.settingsRoot().getByText(setting.description, { exact: true }),
-				`The page should describe "${setting.title}"`,
-			);
-			const before = (await getAttribute(toggle, "aria-checked")) === "true";
-			await click(toggle);
-			await expect
-				.poll(() => getAttribute(toggle, "aria-checked"), {
-					message: `"${setting.title}" should flip when selected`,
-				})
-				.toBe(String(!before));
-			await click(toggle);
-			await expect
-				.poll(() => getAttribute(toggle, "aria-checked"), {
-					message: `"${setting.title}" should flip back`,
-				})
-				.toBe(String(before));
+			original.set(setting.id, (await getAttribute(toggle, "aria-checked")) ?? "");
+		}
+		try {
+			for (const setting of settings) {
+				const toggle = this.settingsSwitch(setting.id);
+				await expectElementToBeVisible(toggle, `The page should offer "${setting.title}"`);
+				await expectElementToHaveAttribute(toggle, "aria-label", setting.title, {
+					message: `"${setting.title}" should be labelled for assistive tech`,
+				});
+				await expectElementToBeVisible(
+					this.settingsRoot().getByText(setting.description, { exact: true }),
+					`The page should describe "${setting.title}"`,
+				);
+				await this.#setSwitch(setting.id, !(original.get(setting.id) === "true"), setting.title);
+				await this.#setSwitch(setting.id, original.get(setting.id) === "true", setting.title);
+			}
+		} finally {
+			for (const setting of settings) {
+				await this.#restoreSwitch(setting.id, original.get(setting.id), setting.title);
+			}
 		}
 	}
 
@@ -672,6 +683,22 @@ export class NotebookPage {
 
 	// --- Internals ---
 
+	/** Clicks a switch only if it is not already in `checked`, and waits for it to land. */
+	async #setSwitch(id: string, checked: boolean, title: string): Promise<void> {
+		const toggle = this.settingsSwitch(id);
+		if (((await getAttribute(toggle, "aria-checked")) === "true") !== checked) await click(toggle);
+		await expect
+			.poll(() => getAttribute(toggle, "aria-checked"), {
+				message: `"${title}" should be ${checked ? "on" : "off"}`,
+			})
+			.toBe(String(checked));
+	}
+
+	/** Best-effort restore: the page may be gone, and a failure here must not mask the original one. */
+	async #restoreSwitch(id: string, original: string | undefined, title: string): Promise<void> {
+		await this.#setSwitch(id, original === "true", title).catch(() => undefined);
+	}
+
 	/** Adds a notebook to the open session from its header's + menu; returns the pane id. */
 	private async addNotebookPane(): Promise<string> {
 		const existing = await this.#paneTabIds();
@@ -688,12 +715,8 @@ export class NotebookPage {
 	}
 
 	/** The kernel status the frame shows, as its status element names it. */
-	async #kernelStatus(paneId: string): Promise<string> {
-		return (
-			(await this.frameBody(paneId)
-				.getByRole("status", { name: notebookData.frameUi.kernelStatus })
-				.getAttribute("aria-label")) ?? ""
-		);
+	async #kernelStatusLabel(paneId: string): Promise<string> {
+		return (await getAttribute(this.kernelStatus(paneId), "aria-label")) ?? "";
 	}
 
 	async #rememberSession(): Promise<void> {

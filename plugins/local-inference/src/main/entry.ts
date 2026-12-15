@@ -75,6 +75,7 @@ import {
 	type ModelLaunchRecipe,
 	type ModelServerState,
 } from "../contracts";
+import { lacksToolCalling } from "../shared/catalog/tool-calling";
 import { isAppManagedLlamaFlag, type LocalModelSettings } from "../shared/settings/model-settings";
 import { ModelCatalogService, type CatalogSourceEntry } from "./catalog/ModelCatalogService";
 import { ModelDownloadManager } from "./catalog/ModelDownloadManager";
@@ -249,6 +250,11 @@ function withRecipeSampling(
 	return { ...recipe.sampling, ...settings };
 }
 
+function withoutCodingTools(settings: LocalModelSettings): LocalModelSettings {
+	const { includeKiloContext: _dropped, ...rest } = settings;
+	return rest;
+}
+
 /** llama.cpp from `LOCAL_LLAMA_SERVER_PATH`, else the `llama-runtime` contributions by priority. */
 function resolveExecutable(sdk: PluginSdk): Promise<string> {
 	const overridePath = process.env["LOCAL_LLAMA_SERVER_PATH"];
@@ -319,7 +325,6 @@ export function createLocalInferenceMainEntry(
 			};
 			const router = (options.createRouter ?? ((o) => new LlamaRouterManager(o)))(routerOptions);
 			const modelFor = (modelId: string) => registry.list().find((model) => model.id === modelId);
-			const settingsFor = (modelId: string) => modelFor(modelId)?.settings;
 			const samplingFor = (modelId: string) => {
 				const model = modelFor(modelId);
 				return model
@@ -336,7 +341,11 @@ export function createLocalInferenceMainEntry(
 					await service.prepareModel(modelId);
 				},
 				getSamplingSettings: samplingFor,
-				getIncludeKiloContext: (modelId) => settingsFor(modelId)?.includeKiloContext,
+				getIncludeKiloContext: (modelId) => {
+					const model = modelFor(modelId);
+					if (model && modelLacksToolCalling(model)) return false;
+					return model?.settings?.includeKiloContext;
+				},
 			};
 			const proxy = (options.createProxy ?? ((o) => new LocalChatProxy(o)))(proxyOptions);
 			const provider = createKiloProvider(() => router.apiKey);
@@ -366,6 +375,17 @@ export function createLocalInferenceMainEntry(
 			/** The catalog a request names, or the first; `key` is stable across catalog changes. */
 			const catalogFor = (input: { source?: string | undefined } | undefined) =>
 				catalogSources.resolve(input?.source);
+			/**
+			 * A catalog model that can't call tools never gets coding tools: the
+			 * capability saved at download, else its catalog's cached entry.
+			 */
+			function modelLacksToolCalling(model: LocalModel): boolean {
+				if (!model.catalog) return false;
+				return lacksToolCalling(
+					model,
+					catalog.cachedModel(model.catalog.source, model.catalog.modelId),
+				);
+			}
 			const withSource = <T extends { source?: string | undefined }>(input: T): T => {
 				if (input.source !== undefined) return input;
 				const first = catalogSources.resolve(undefined);
@@ -395,7 +415,22 @@ export function createLocalInferenceMainEntry(
 					},
 				};
 			};
-			const listModelsWithRecipes = (): LocalModel[] => service.list().map(withLaunchRecipe);
+			/**
+			 * An older download has no tool-calling capability saved; once its
+			 * catalog has been read, the listed model carries the catalog's answer
+			 * (not persisted), so the composer and settings can show it.
+			 */
+			const withCatalogToolCalling = (model: LocalModel): LocalModel => {
+				if (!model.catalog || model.catalog.toolCalling !== undefined) return model;
+				const toolCalling = catalog.cachedModel(model.catalog.source, model.catalog.modelId)
+					?.capabilities.toolCalling;
+				return toolCalling === undefined
+					? model
+					: { ...model, catalog: { ...model.catalog, toolCalling } };
+			};
+			const listed = (model: LocalModel): LocalModel =>
+				withLaunchRecipe(withCatalogToolCalling(model));
+			const listModelsWithRecipes = (): LocalModel[] => service.list().map(listed);
 			const modelsSnapshot = (): LocalModelsState => ({ models: listModelsWithRecipes() });
 			const serverSnapshot = (): ModelServerState => ({
 				status: service.status,
@@ -406,7 +441,7 @@ export function createLocalInferenceMainEntry(
 				initialState: modelsSnapshot(),
 				methods: {
 					listModels: () => listModelsWithRecipes(),
-					addModel: (input) => guarded(async () => withLaunchRecipe(await service.add(input))),
+					addModel: (input) => guarded(async () => listed(await service.add(input))),
 					removeModel: async ({ id, mode }) => {
 						const removed = await guarded(() => service.remove(id, mode));
 						if (!removed) throw new KernelError("NOT_FOUND", "Local model not found.");
@@ -415,7 +450,10 @@ export function createLocalInferenceMainEntry(
 					updateModel: ({ id, settings }) =>
 						guarded(async () => {
 							try {
-								return withLaunchRecipe(await service.update(id, settings));
+								const model = modelFor(id);
+								const allowed =
+									model && modelLacksToolCalling(model) ? withoutCodingTools(settings) : settings;
+								return listed(await service.update(id, allowed));
 							} catch (error) {
 								if (errorMessage(error) === "Local model not found.") {
 									throw new KernelError("NOT_FOUND", "Local model not found.");
@@ -458,7 +496,12 @@ export function createLocalInferenceMainEntry(
 					updateSettings: (input) => guarded(() => service.updateServerSettings(input)),
 					usage: () => usage.read(),
 					hardwareProfile: () => hardware.read(),
-					listCatalog: (input) => guarded(() => catalog.list(input?.source)),
+					listCatalog: (input) =>
+						guarded(async () => {
+							const listedCatalog = await catalog.list(input?.source);
+							sync();
+							return listedCatalog;
+						}),
 					resolveCatalogAccess: async (input) => {
 						await guarded(() => catalogFor(input)?.source.resolveAccess?.());
 					},

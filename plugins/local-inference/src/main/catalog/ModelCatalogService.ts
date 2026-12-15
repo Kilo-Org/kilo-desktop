@@ -4,6 +4,7 @@ import {
 	modelCatalogSchema,
 	type LocalInferenceHardwareProfile,
 	type ModelCatalog,
+	type ModelCatalogEntry,
 	type ModelCatalogFile,
 	type ModelCatalogSource,
 } from "../../contracts";
@@ -52,6 +53,14 @@ export class ModelCatalogService {
 		return catalog;
 	}
 
+	/** A model from the snapshot of a catalog already read, or undefined; never reads it. */
+	cachedModel(sourceKey: string | undefined, modelId: string): ModelCatalogEntry | undefined {
+		const entry = this.#resolveSource(sourceKey);
+		return entry
+			? this.#cachedCatalogs.get(entry.key)?.models.find((model) => model.id === modelId)
+			: undefined;
+	}
+
 	async resolveArtifact(identity: ModelDownloadIdentity): Promise<CatalogDownloadArtifact> {
 		const { key } = this.#requireSource(identity.source);
 		const find = (catalog: ModelCatalog | undefined) => {
@@ -80,6 +89,9 @@ export class ModelCatalogService {
 			quantizationId: resolved.quantization.id,
 			modelName: resolved.model.name,
 			publisher: resolved.model.publisher,
+			...(resolved.model.capabilities.toolCalling === undefined
+				? {}
+				: { toolCalling: resolved.model.capabilities.toolCalling }),
 			quantization: resolved.quantization.method,
 			...(resolved.quantization.fileName ? { fileName: resolved.quantization.fileName } : {}),
 			sizeBytes: resolved.quantization.sizeBytes,

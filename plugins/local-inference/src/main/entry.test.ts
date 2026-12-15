@@ -464,6 +464,77 @@ describe("kilo.local-inference in main", () => {
 		});
 	});
 
+	describe("coding tools for catalog models without tool calling", () => {
+		/** Boots with one catalog model registered as if downloaded; `catalog` is its saved ref. */
+		async function bootWithCatalogModel(
+			catalog: Record<string, unknown>,
+			models = [catalogModel()],
+		) {
+			const file = await gguf(await temporaryDirectory(), "catalog.gguf");
+			const stand = catalogStandIn({ models });
+			const host = await boot({
+				plugins: [stand.registration],
+				importAnacondaDesktopModels: async (add) => {
+					await add({
+						path: file,
+						name: "Catalog model",
+						catalog: { modelId: "llama", quantizationId: "llama-q4", ...catalog },
+					});
+				},
+			});
+			await vi.waitFor(() => expect(host.models.getState().models).toHaveLength(1), WAIT);
+			return { host, model: host.models.getState().models[0]! };
+		}
+
+		it("keeps them off, and refuses to save them on, when the download saved no tool calling", async () => {
+			const { host, model } = await bootWithCatalogModel({ toolCalling: false });
+
+			await expect(
+				host.models.methods.updateModel({
+					id: model.id,
+					settings: { includeKiloContext: true, temperature: 0.2 },
+				}),
+			).resolves.toEqual(expect.objectContaining({ settings: { temperature: 0.2 } }));
+			expect(host.proxy.includeKiloContext(model.id)).toBe(false);
+		});
+
+		it("keeps them off for an older download once its catalog says no tool calling", async () => {
+			const { host, model } = await bootWithCatalogModel({}, [
+				catalogModel({
+					capabilities: { chat: true, embedding: false, vision: false, toolCalling: false },
+				}),
+			]);
+			await host.models.methods.updateModel({
+				id: model.id,
+				settings: { includeKiloContext: true },
+			});
+			expect(host.proxy.includeKiloContext(model.id)).toBe(true);
+
+			await host.server.methods.listCatalog(undefined);
+
+			expect(host.proxy.includeKiloContext(model.id)).toBe(false);
+			// The listed model now says so too, for the composer and settings.
+			await vi.waitFor(
+				() =>
+					expect(host.models.getState().models[0]?.catalog).toMatchObject({
+						toolCalling: false,
+					}),
+				WAIT,
+			);
+		});
+
+		it("leaves them to the person when the model can call tools", async () => {
+			const { host, model } = await bootWithCatalogModel({ toolCalling: true });
+
+			await host.models.methods.updateModel({
+				id: model.id,
+				settings: { includeKiloContext: true },
+			});
+
+			expect(host.proxy.includeKiloContext(model.id)).toBe(true);
+		});
+	});
+
 	describe("launch recipes", () => {
 		const model = { id: "m", name: "M", path: "/m.gguf", available: true, addedAt: 0 };
 

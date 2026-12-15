@@ -93,8 +93,6 @@ export class NotebookPage {
 	private readonly frameBody = (paneId: string) => this.frame(paneId).contentFrame();
 	private readonly settingsRoot = () => getLocatorByTestId(notebookLocators.settings);
 	private readonly settingsSwitch = (id: string) => getLocatorByTestId(id);
-	private readonly permissionCard = () =>
-		getLocatorByTestId(notebookData.chrome.permissionCard.card);
 	private readonly runtimeRetry = () => this.workbench().getByTestId(notebookLocators.runtimeRetry);
 
 	// --- Steps and assertions ---
@@ -355,9 +353,79 @@ export class NotebookPage {
 		);
 	}
 
+	/** Waits for the kernel to finish connecting, which the run steps depend on. */
+	async verifyKernelConnected(paneId: string): Promise<void> {
+		await expectElementToBeVisible(
+			this.frameBody(paneId).getByRole("status", { name: notebookData.frameUi.kernelStatus }),
+			{
+				message: "The notebook should report its kernel state",
+				timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
+			},
+		);
+		await expect
+			.poll(async () => this.#kernelStatus(paneId), {
+				message: "The notebook's kernel should finish connecting",
+				timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
+			})
+			.toBe(notebookData.frameUi.idleKernelStatus);
+	}
+
+	/** The frame's toolbar, a fresh untitled notebook's cells, and a kernel that started on its own. */
+	async verifyNotebookShell(paneId: string): Promise<void> {
+		const ui = notebookData.frameUi;
+		const frame = this.frameBody(paneId);
+		for (const name of [ui.addCodeCell, ui.addMarkdownCell, ui.runAllCells]) {
+			await expectElementToBeVisible(frame.getByRole("button", { name, exact: true }), {
+				message: `The embedded notebook should offer "${name}"`,
+				timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
+			});
+		}
+		await expectElementToHaveCount(frame.getByRole("textbox"), 1, {
+			message: "A new notebook should open with one empty cell",
+		});
+		await expectElementToBeVisible(
+			frame.getByRole("button", { name: ui.interruptKernel, exact: true }),
+			{
+				message: "A trusted new notebook for this workspace should start its kernel on its own",
+				timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
+			},
+		);
+	}
+
+	/** Adds a markdown cell, types into it, and switches it between rendered and source. */
+	async verifyMarkdownCellRenders(paneId: string): Promise<void> {
+		const ui = notebookData.frameUi;
+		await click(
+			this.frameBody(paneId).getByRole("button", { name: ui.addMarkdownCell, exact: true }),
+		);
+		const editor = this.editorFrame(paneId);
+		const markdownCell = editor.getByRole("group", { name: "Cell 2" });
+		await expectElementToBeVisible(markdownCell, {
+			message: "Adding a markdown cell should add a second cell",
+			timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
+		});
+		await fill(markdownCell.getByRole("textbox"), "# Notebook heading");
+		await click(editor.getByRole("button", { name: "View rendered markdown", exact: true }));
+		// A rendered heading's accessible name adds its permalink ("Notebook heading Link to …").
+		await expectElementToBeVisible(
+			markdownCell.getByRole("heading", { name: /^Notebook heading/, level: 1 }),
+			{ message: "A markdown cell should render its heading once switched to rendered" },
+		);
+	}
+
+	/**
+	 * The notebook's editor: its frame carries the Files pane kilo.files opens in
+	 * the workspace column, so the editor is the region named "Notebook editor".
+	 */
+	editorFrame(paneId: string) {
+		return this.frameBody(paneId).getByRole("region", {
+			name: notebookData.frameUi.editorRegion,
+		});
+	}
+
 	/** The Notebooks page lists both switches with their copy, and each one toggles. */
 	async verifyNotebookSettings(): Promise<void> {
-		const { autoCreateEnvironment, trustNewNotebooks } = notebookData.chrome;
+		const { autoCreateEnvironment, trustNewNotebooks } = notebookData.settings;
 		await expectElementToBeVisible(this.settingsRoot(), {
 			message: "The Notebooks settings page should open",
 			timeout: accountData.settledTimeoutMs,
@@ -574,88 +642,6 @@ export class NotebookPage {
 		}
 	}
 
-	// --- Embedded notebook ---
-
-	/** Waits for the kernel to finish connecting, which the run steps depend on. */
-	async verifyKernelConnected(paneId: string): Promise<void> {
-		await expectElementToBeVisible(
-			this.frameBody(paneId).getByRole("status", { name: notebookData.frameUi.kernelStatus }),
-			{
-				message: "The notebook should report its kernel state",
-				timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
-			},
-		);
-		await expect
-			.poll(async () => this.#kernelStatus(paneId), {
-				message: "The notebook's kernel should finish connecting",
-				timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
-			})
-			.toBe(notebookData.frameUi.idleKernelStatus);
-	}
-
-	/** The frame's toolbar, a fresh untitled notebook's cells, and a kernel that started on its own. */
-	async verifyNotebookShell(paneId: string): Promise<void> {
-		const ui = notebookData.frameUi;
-		const frame = this.frameBody(paneId);
-		for (const name of [ui.addCodeCell, ui.addMarkdownCell, ui.runAllCells]) {
-			await expectElementToBeVisible(frame.getByRole("button", { name, exact: true }), {
-				message: `The embedded notebook should offer "${name}"`,
-				timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
-			});
-		}
-		await expectElementToHaveCount(frame.getByRole("textbox"), 1, {
-			message: "A new notebook should open with one empty cell",
-		});
-		await expectElementToBeVisible(
-			frame.getByRole("button", { name: ui.interruptKernel, exact: true }),
-			{
-				message: "A trusted new notebook for this workspace should start its kernel on its own",
-				timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
-			},
-		);
-	}
-
-	/** Adds a markdown cell, types into it, and switches it between rendered and source. */
-	async verifyMarkdownCellRenders(paneId: string): Promise<void> {
-		const ui = notebookData.frameUi;
-		await click(
-			this.frameBody(paneId).getByRole("button", { name: ui.addMarkdownCell, exact: true }),
-		);
-		const editor = this.editorFrame(paneId);
-		const markdownCell = editor.getByRole("group", { name: "Cell 2" });
-		await expectElementToBeVisible(markdownCell, {
-			message: "Adding a markdown cell should add a second cell",
-			timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
-		});
-		await fill(markdownCell.getByRole("textbox"), "# Notebook heading");
-		await click(editor.getByRole("button", { name: "View rendered markdown", exact: true }));
-		// A rendered heading's accessible name adds its permalink ("Notebook heading Link to …").
-		await expectElementToBeVisible(
-			markdownCell.getByRole("heading", { name: /^Notebook heading/, level: 1 }),
-			{ message: "A markdown cell should render its heading once switched to rendered" },
-		);
-	}
-
-	/** The kernel status the frame shows, as its status element names it. */
-	async #kernelStatus(paneId: string): Promise<string> {
-		return (
-			(await this.frameBody(paneId)
-				.getByRole("status", { name: notebookData.frameUi.kernelStatus })
-				.first()
-				.getAttribute("aria-label")) ?? ""
-		);
-	}
-
-	/**
-	 * The notebook's editor: its frame carries the Files pane kilo.files opens in
-	 * the workspace column, so the editor is the region named "Notebook editor".
-	 */
-	editorFrame(paneId: string) {
-		return this.frameBody(paneId).getByRole("region", {
-			name: notebookData.frameUi.editorRegion,
-		});
-	}
-
 	/** Closes the sessions this test opened, so the shared worker app starts the next one clean. */
 	async cleanup(): Promise<void> {
 		try {
@@ -672,7 +658,10 @@ export class NotebookPage {
 		}
 	}
 
-	async addNotebookPane(): Promise<string> {
+	// --- Internals ---
+
+	/** Adds a notebook to the open session from its header's + menu; returns the pane id. */
+	private async addNotebookPane(): Promise<string> {
 		const existing = await this.#paneTabIds();
 		await click(this.addPane());
 		await expectElementToBeVisible(this.launchPane(), "The + menu should offer Notebook");
@@ -680,10 +669,20 @@ export class NotebookPage {
 		return this.#waitForNewPaneId(existing);
 	}
 
-	async activeSessionId(): Promise<string> {
+	private async activeSessionId(): Promise<string> {
 		const id = await getAttribute(this.workbench(), "data-session-id");
 		if (!id) throw new Error("The open work session should carry its id");
 		return id;
+	}
+
+	/** The kernel status the frame shows, as its status element names it. */
+	async #kernelStatus(paneId: string): Promise<string> {
+		return (
+			(await this.frameBody(paneId)
+				.getByRole("status", { name: notebookData.frameUi.kernelStatus })
+				.first()
+				.getAttribute("aria-label")) ?? ""
+		);
 	}
 
 	async #rememberSession(): Promise<void> {

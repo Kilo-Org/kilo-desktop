@@ -4,21 +4,17 @@ import { notebookData } from "../../testdata/notebook/notebook.js";
 
 const settingsPage = new SettingsPage();
 
-// The two settings of the Notebooks page (`kilo.notebook/notebooks`).
+// The Notebooks settings page (`kilo.notebook/notebooks`) and its two switches.
 test.describe("Notebook settings @packaged", () => {
-	test.beforeEach(async ({ appShellPage }) => {
-		await appShellPage.verifyShellIsLoaded();
-		await appShellPage.openSettings();
-	});
-
-	test.afterEach(async ({ appShellPage }) => {
-		await appShellPage.leaveSettings();
-	});
-
 	test("Verify the Notebooks page lists both switches with their copy and toggles", async ({
+		appShellPage,
 		notebookPage,
 	}) => {
-		await settingsPage.openSection(notebookData.chrome.settingsSection);
+		await appShellPage.verifyShellIsLoaded();
+		await appShellPage.openSettings();
+		await settingsPage.openSection(notebookData.settings.section);
 		await notebookPage.verifyNotebookSettings();
+		await appShellPage.leaveSettings();
+		await appShellPage.verifyShellIsLoaded();
 	});
 });

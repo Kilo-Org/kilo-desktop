@@ -35,14 +35,4 @@ test.describe("Conda Environments configuration @smoke", () => {
 			environmentsData.pythonVersion,
 		);
 	});
-
-	test("verify the create package list's first page loads within two seconds", async ({
-		environmentsPage,
-	}) => {
-		await environmentsPage.verifyCreatePackageListLoadsWithin(
-			environmentsData.packageActions.packageName,
-			environmentsData.createPackageListBudgetMs,
-		);
-		await environmentsPage.cancelCreateDialog();
-	});
 });

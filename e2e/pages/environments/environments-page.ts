@@ -291,24 +291,22 @@ export class EnvironmentsPage {
 	}
 
 	/**
-	 * The channel chooser offers exactly the configured channels. The sandbox configures only
-	 * the vendored channel, so it is listed and the product fallbacks are not.
+	 * The channel chooser lists the configured vendored channel. The sandbox cannot fully isolate
+	 * conda's condarc search (`$CONDARC` is appended, not exclusive; a developer's `~/.condarc` can
+	 * still contribute channels), so this asserts the vendored channel is offered and selected,
+	 * not which other channels a merged config may add.
 	 */
 	async verifyPackageChannels(): Promise<void> {
 		await click(this.addPackageChannelsButton());
 		await expectElementToBeVisible(this.channelChooser(), "The channel chooser should open");
+		const localChannel = this.localChannel();
 		await expectElementToBeVisible(
-			this.localChannel(),
+			localChannel,
 			"The configured vendored channel should be listed",
 		);
-		await expectElementToBeHidden(
-			this.channelOption(environmentsData.packageActions.defaultsChannel),
-			"A configured channel set should not add the defaults fallback",
-		);
-		await expectElementToBeHidden(
-			this.channelOption(environmentsData.packageActions.condaForgeChannel),
-			"A configured channel set should not add the conda-forge fallback",
-		);
+		await expectElementToHaveAttribute(localChannel, "aria-checked", "true", {
+			message: "The configured vendored channel should start selected",
+		});
 		await pressPageKeyboard("Escape");
 		await expectElementToBeHidden(this.channelChooser(), "The channel chooser should close");
 	}
@@ -478,25 +476,12 @@ export class EnvironmentsPage {
 	 * arrive from the real bridge's `conda.info`, the one field the popup cannot render without.
 	 */
 	async openCreateDialog(): Promise<void> {
-		await this.openCreateDialogShell();
-		await this.waitForCreateLocation();
-	}
-
-	/**
-	 * Opens the Create environment popup and returns once it is visible, before waiting for the
-	 * location. The dialog's package search starts at mount, so a caller that measures the first
-	 * package page can start timing here, from the open, rather than after the location arrives.
-	 */
-	private async openCreateDialogShell(): Promise<void> {
 		await click(this.newEnvironmentMenu());
 		await click(this.createMenuItem());
 		await expectElementToBeVisible(
 			this.createDialog(),
 			"Create new should open the Create environment popup",
 		);
-	}
-
-	private async waitForCreateLocation(): Promise<void> {
 		await expectElementValueNotToBeEmpty(this.createLocationInput(), {
 			message: "The popup should fill its location from conda",
 		});
@@ -586,19 +571,29 @@ export class EnvironmentsPage {
 	}
 
 	/**
-	 * The create dialog's first package page must render within `budgetMs` of the dialog opening.
-	 * Time from the open itself, not after the location field fills: the package search starts at
-	 * mount, so measuring only from the location wait would miss a load already underway. The row
-	 * wait then spends the remaining budget, so an over-budget load fails instead of getting a
-	 * fresh window.
+	 * The create dialog's first package page must render within `budgetMs` of activating "Create
+	 * new". The dialog's package search starts when the dialog mounts, so the clock starts before
+	 * the menu click, and one deadline spans opening the dialog and the row appearing. Every wait
+	 * spends the remaining budget, and an exhausted budget fails even when the row is already
+	 * visible, so a slow load cannot slip past a fresh timeout.
 	 */
 	async verifyCreatePackageListLoadsWithin(packageName: string, budgetMs: number): Promise<void> {
-		await this.openCreateDialogShell();
 		const deadline = Date.now() + budgetMs;
-		const remaining = () => Math.max(deadline - Date.now(), 1);
+		const remaining = () => {
+			const left = deadline - Date.now();
+			if (left <= 0) {
+				throw new Error(`The first package page did not load within the ${budgetMs}ms budget`);
+			}
+			return left;
+		};
+		await click(this.newEnvironmentMenu());
+		await click(this.createMenuItem());
+		await expectElementToBeVisible(this.createDialog(), {
+			message: "Create new should open the Create environment popup",
+			timeout: remaining(),
+		});
 		await expectElementToBeVisible(this.createPackageRow(packageName), {
-			message: `The first package page should load within ${budgetMs}ms of the dialog opening`,
-			// The dialog's search starts at mount; the budget covers only its first page.
+			message: `The first package page should load within ${budgetMs}ms of opening the dialog`,
 			timeout: remaining(),
 		});
 	}

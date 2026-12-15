@@ -28,6 +28,10 @@ export type AttachmentFixture = {
 	contentMarker?: string;
 	/** Exact on-disk byte length, for fixtures whose fidelity check is "the right number of bytes arrived" rather than a decoded text marker. */
 	expectedByteLength?: number;
+	/** MIME type the browser `File` is given when the fixture is dropped onto the composer. */
+	mimeType?: string;
+	/** Decoded thumbnail width, used to identify an image tile among identical-looking siblings. */
+	pixelWidth?: number;
 };
 
 export const chatAttachmentData = {
@@ -36,6 +40,16 @@ export const chatAttachmentData = {
 		name: "sample-receipt.png",
 		promptMarker: "ATTACH-IMAGE-7f1c",
 		expectedByteLength: fileByteLength(path.join(FILES_DIR, "sample-receipt.png")),
+		mimeType: "image/png",
+		pixelWidth: 16,
+	},
+	/** Second, differently-sized PNG so a two-attachment send can tell the parts apart by byte length. */
+	photo: {
+		path: path.join(FILES_DIR, "sample-photo.png"),
+		name: "sample-photo.png",
+		expectedByteLength: fileByteLength(path.join(FILES_DIR, "sample-photo.png")),
+		mimeType: "image/png",
+		pixelWidth: 32,
 	},
 	pdf: {
 		path: path.join(FILES_DIR, "sample-document.pdf"),
@@ -69,8 +83,15 @@ export const chatAttachmentData = {
 	unsupported: {
 		path: path.join(FILES_DIR, "sample-unsupported.exe"),
 		name: "sample-unsupported.exe",
+		mimeType: "application/octet-stream",
 	},
 } as const satisfies Record<string, AttachmentFixture | Omit<AttachmentFixture, "promptMarker">>;
+
+/** Per-attempt marker prefixes the matrix spec suffixes with its repeat/retry indexes. */
+export const chatAttachmentMatrixMarkers = {
+	multiSend: "ATTACH-MULTI",
+	removeThenSend: "ATTACH-KEEP-ONE",
+} as const;
 
 /** Canned stub replies keyed by `promptMarker`, consumed by the mock chat-completions stub. */
 export const chatAttachmentStubReplies: Record<string, string> = {

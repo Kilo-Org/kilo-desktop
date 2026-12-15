@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import {
 	clear,
 	click,
@@ -42,6 +44,8 @@ export class ChatComposerPage {
 	// never share the window, and hidden ones are filtered out.
 	private readonly composerRoot = () =>
 		getLocatorByTestId("kilo-session-starter").or(this.agentPane());
+	private readonly composerShell = () =>
+		this.composerRoot().locator('[data-slot="aui_composer-shell"]');
 	private readonly thread = () => this.agentPane().getByTestId("kilo-chat-thread");
 	private readonly messageInput = () => getLocatorByRole("textbox", { name: "Message input" });
 	// The rich input's chips, e.g. a file mention or a server slash command.
@@ -98,6 +102,7 @@ export class ChatComposerPage {
 	private async openStarter(): Promise<void> {
 		await openNewSession();
 		await clear(this.messageInput());
+		await this.clearAttachments();
 	}
 
 	async typeMessage(text: string): Promise<void> {
@@ -220,6 +225,60 @@ export class ChatComposerPage {
 	/** Requires exactly one composer attachment. */
 	async removeAttachment(): Promise<void> {
 		await click(this.attachmentRemoveButton());
+	}
+
+	/**
+	 * Playwright has no OS drag, so dispatch the browser drop the dropzone
+	 * listens for: a DataTransfer holding a File built from the fixture's bytes.
+	 * The dropzone reads `dataTransfer.files` and runs the same adapter path as
+	 * the file picker.
+	 */
+	async dropAttachment(file: { path: string; name: string; mimeType?: string }): Promise<void> {
+		const base64 = readFileSync(file.path).toString("base64");
+		await this.composerShell().evaluate(
+			(element, payload) => {
+				const binary = atob(payload.base64);
+				const bytes = new Uint8Array(binary.length);
+				for (let index = 0; index < binary.length; index += 1) {
+					bytes[index] = binary.charCodeAt(index);
+				}
+				const dataTransfer = new DataTransfer();
+				dataTransfer.items.add(new File([bytes], payload.name, { type: payload.mimeType }));
+				element.dispatchEvent(
+					new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }),
+				);
+			},
+			{ base64, name: file.name, mimeType: file.mimeType ?? "" },
+		);
+	}
+
+	/**
+	 * Removes the composer attachment whose thumbnail is `pixelWidth` pixels
+	 * wide. Two image tiles carry no filename in the DOM (it lives only in the
+	 * tooltip) and their blob URLs are opaque, so the decoded thumbnail's own
+	 * dimensions are the identity; the click runs in-page against the match.
+	 */
+	async removeAttachmentWithThumbnailWidth(pixelWidth: number): Promise<void> {
+		await this.attachmentRoots().evaluateAll((roots, expectedWidth) => {
+			for (const root of roots) {
+				const thumb = root.querySelector<HTMLImageElement>(".aui-attachment-tile-image");
+				const remove = root.querySelector<HTMLButtonElement>(".aui-attachment-tile-remove");
+				if (!thumb || !remove || thumb.naturalWidth !== expectedWidth) continue;
+				remove.click();
+				return;
+			}
+			throw new Error(`No composer attachment thumbnail was ${expectedWidth}px wide`);
+		}, pixelWidth);
+	}
+
+	/** The launcher keeps a previous test's unsent attachments across New session. */
+	private async clearAttachments(): Promise<void> {
+		await this.attachmentRoots().evaluateAll((roots) => {
+			for (const root of roots) {
+				root.querySelector<HTMLButtonElement>(".aui-attachment-tile-remove")?.click();
+			}
+		});
+		await this.verifyAttachmentCount(0);
 	}
 
 	async verifySendFailureVisible(expectedMessage: string): Promise<void> {

@@ -155,6 +155,23 @@ export class ChatStubProviderPage {
 		).toBe(expectedByteLength);
 	}
 
+	/**
+	 * The request carried exactly these image parts (same byte lengths, any
+	 * order) — the multi-attachment counterpart to the single-image assertion
+	 * above, which stays strict for its one-file cases.
+	 */
+	async verifyCapturedImageByteLengths(
+		promptMarker: string,
+		expectedByteLengths: readonly number[],
+	): Promise<void> {
+		const captured = await this.waitForCapturedRequest(promptMarker);
+		const actual = captured.images.map((part) => part.byteLength).sort((a, b) => a - b);
+		expect(
+			actual,
+			"Model request image parts' decoded byte lengths should match the uploaded fixtures",
+		).toEqual([...expectedByteLengths].sort((a, b) => a - b));
+	}
+
 	/** The request carrying `promptMarker` assembled text that includes `expectedText`. */
 	async verifyCapturedPromptContains(promptMarker: string, expectedText: string): Promise<void> {
 		const captured = await this.waitForCapturedRequest(promptMarker);

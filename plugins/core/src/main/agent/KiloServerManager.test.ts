@@ -79,6 +79,7 @@ function createHarness(overrides: Partial<KiloServerManagerOptions> = {}) {
 		},
 		onStatusChange: (status) => statuses.push(status),
 		startupTimeoutMs: 2_000,
+		stderrDrainTimeoutMs: 100,
 		healthTimeoutMs: 2_000,
 		healthRequestTimeoutMs: 2_000,
 		healthRetryDelayMs: 1,
@@ -814,6 +815,84 @@ describe("KiloServerManager", () => {
 			detail: expect.stringContaining('provider "openai" rejected options'),
 		});
 		manager.dispose();
+	});
+
+	describe("when the Kilo v1 CLI stops because this computer has moved to Kilo v2 (exit code 78)", () => {
+		const movedOutput = [
+			"You've moved to v2, please update",
+			"To go back to Kilo v1, follow the restore steps: https://kilo.ai/docs/getting-started/restore-v1",
+			"Your Kilo v1 backup folder: /Users/me/.local/share/kilo-legacy-v1",
+		];
+
+		/** Exits like a real process: `exit` can come before the last stderr lines are read. */
+		const movedSpawn =
+			(lines: readonly string[] = movedOutput) =>
+			() => {
+				const child = new FakeChild();
+				queueMicrotask(() => {
+					child.exit(78);
+					for (const line of lines) child.stderr.write(`${line}\n`);
+					setTimeout(() => child.stderr.end(), 5);
+				});
+				return child;
+			};
+
+		it("reports the moved-to-v2 reason with the CLI's output, including lines read after the exit", async () => {
+			const { manager, statuses } = createHarness({ spawn: movedSpawn() });
+
+			await expect(manager.ensureRunning()).rejects.toMatchObject({
+				message: "Kilo v1 stopped because this computer has moved to Kilo v2.",
+			});
+			expect(statuses.at(-1)).toEqual({
+				status: "error",
+				reason: "moved-to-v2",
+				message: "Kilo v1 stopped because this computer has moved to Kilo v2.",
+				detail: movedOutput.join("\n"),
+			});
+			manager.dispose();
+		});
+
+		it("never reports a generic failure on the way", async () => {
+			const { manager, statuses } = createHarness({ spawn: movedSpawn() });
+
+			await manager.ensureRunning().catch(() => undefined);
+
+			const errors = statuses.filter((status) => status.status === "error");
+			expect(errors).toHaveLength(1);
+			expect(errors[0]).toMatchObject({ reason: "moved-to-v2" });
+			manager.dispose();
+		});
+
+		it("does not retry on another port when a restart finds the computer has moved", async () => {
+			const { manager, spawn, children } = createHarness();
+			await manager.ensureRunning();
+			spawn.mockImplementation(movedSpawn());
+
+			await expect(manager.restart()).rejects.toMatchObject({
+				message: "Kilo v1 stopped because this computer has moved to Kilo v2.",
+			});
+			expect(spawn).toHaveBeenCalledTimes(2);
+			expect(children).toHaveLength(1);
+			manager.dispose();
+		});
+
+		it("keeps other early exits generic", async () => {
+			const { manager, statuses } = createHarness({
+				spawn: () => {
+					const child = new FakeChild();
+					queueMicrotask(() => child.exit(77));
+					return child;
+				},
+			});
+
+			await manager.ensureRunning().catch(() => undefined);
+
+			expect(statuses.at(-1)).toEqual({
+				status: "error",
+				message: "Kilo server exited before becoming ready (code 77).",
+			});
+			manager.dispose();
+		});
 	});
 
 	it("omits detail from the error status when stderr is silent", async () => {

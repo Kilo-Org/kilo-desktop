@@ -187,6 +187,47 @@ describe("the Kilo server", () => {
 		await eventually(() => expect(daemonStatus(kernel)).toBe("ready"));
 	});
 
+	describe("once this computer has moved to Kilo v2", () => {
+		const moved = {
+			status: "error",
+			reason: "moved-to-v2",
+			message: "Kilo v1 stopped because this computer has moved to Kilo v2.",
+			detail: "You've moved to v2, please update",
+		} as const;
+
+		it("says so to everyone and starts nothing more until the user restarts Kilo", async () => {
+			vi.useFakeTimers({ shouldAdvanceTime: true });
+			const { kernel, server } = await boot([], { showWindow: false });
+			server.startFailure = moved;
+
+			await kernel.windowShown();
+			await vi.advanceTimersByTimeAsync(10_000);
+			await eventually(() => expect(daemonStatus(kernel)).toBe("failed"));
+
+			expect(serverOf(kernel).getState()).toEqual(moved);
+			expect(server.attempts).toBe(1);
+			await expect(serverOf(kernel).methods.connect(undefined)).rejects.toMatchObject({
+				message: moved.message,
+			});
+			expect(server.attempts).toBe(1);
+		});
+
+		it("tries again when the user restarts Kilo, after they went back to Kilo v1", async () => {
+			vi.useFakeTimers({ shouldAdvanceTime: true });
+			const { kernel, server } = await boot([], { showWindow: false });
+			server.startFailure = moved;
+			await kernel.windowShown();
+			await vi.advanceTimersByTimeAsync(10_000);
+			await eventually(() => expect(daemonStatus(kernel)).toBe("failed"));
+
+			server.startFailure = undefined;
+			await serverOf(kernel).methods.restart(undefined);
+
+			await eventually(() => expect(daemonStatus(kernel)).toBe("ready"));
+			expect(serverOf(kernel).getState()).toEqual({ status: "ready", version: "7.8.17" });
+		});
+	});
+
 	it("releases a directory's instance on the running server, and nothing while it is stopped", async () => {
 		const disposed: [unknown, string][] = [];
 		const disposeInstance = async (connection: unknown, directory: string) => {

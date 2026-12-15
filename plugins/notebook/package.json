@@ -57,7 +57,7 @@
 		"playwright": "catalog:",
 		"tailwindcss": "^4.3.5",
 		"tar": "^8.1.8",
-		"tsx": "^4.23.15",
+		"tsx": "^4.23.16",
 		"typescript": "catalog:",
 		"vite": "catalog:",
 		"vitest": "catalog:"

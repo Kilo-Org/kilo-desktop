@@ -285,6 +285,18 @@ export class SessionListPage {
 	}
 
 	/** Listed and not archived — restoring puts a session back here. */
+	/** The open session's sidebar tab: selected (aria-current, data-active) and named `title`. */
+	async verifyActiveTab(title: string): Promise<void> {
+		const row = this.openRow().filter({ hasText: title });
+		await expectElementToBeVisible(row, `The active session tab should be "${title}"`);
+		await expectElementToHaveAttribute(row, "data-active", "true", {
+			message: `The "${title}" row should carry the selected state`,
+		});
+		await expectElementToHaveText(row.getByTestId(SESSION_LIST.itemTitleTestId), title, {
+			message: `The active tab should be named "${title}"`,
+		});
+	}
+
 	async verifyActiveListed(title: string): Promise<void> {
 		await expectElementToBeVisible(
 			this.activeRow(title),

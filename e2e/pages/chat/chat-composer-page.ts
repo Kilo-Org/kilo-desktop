@@ -15,11 +15,13 @@ import {
 	getLocator,
 	getLocatorByRole,
 	getLocatorByTestId,
+	getPage,
 	pressLocatorKeyboard,
 	pressSequentially,
 	uploadFiles,
 } from "@anaconda/playwright-utils";
 
+import { boxOf } from "../../utils/boxes.js";
 import {
 	clearActiveWorkspace,
 	createAndActivateWorkspace,
@@ -48,6 +50,10 @@ export class ChatComposerPage {
 	private readonly composerShell = () =>
 		this.composerRoot().locator('[data-slot="aui_composer-shell"]');
 	private readonly thread = () => this.agentPane().getByTestId("kilo-chat-thread");
+	private readonly composerDock = () => this.agentPane().getByTestId("kilo-composer-dock");
+	private readonly composerFooter = () => this.agentPane().getByTestId("kilo-composer-footer");
+	private readonly sessionMode = () =>
+		this.composerFooter().getByTestId("kilo-composer-session-mode");
 	private readonly messageInput = () => getLocatorByRole("textbox", { name: "Message input" });
 	// The rich input's chips, e.g. a file mention or a server slash command.
 	private readonly directiveChip = () =>
@@ -374,6 +380,64 @@ export class ChatComposerPage {
 		await expectElementToBeEnabled(this.sendButton(), {
 			message: "Send should be enabled once the composer has text",
 		});
+	}
+
+	/** The first send replaced the starter with exactly one Agent pane and one transcript. */
+	async verifySingleActiveChat(): Promise<void> {
+		await expectElementToHaveCount(this.starter(), 0, {
+			message: "The starter should be gone once the chat is active",
+		});
+		await expectElementToHaveCount(this.agentPane(), 1, {
+			message: "Exactly one Agent pane should show the active chat",
+		});
+		await expectElementToHaveCount(getLocatorByTestId("kilo-chat-thread"), 1, {
+			message: "Exactly one chat transcript should be rendered",
+		});
+	}
+
+	/** The dock closes the pane bottom, clears the messages, and its footer sits below the composer. */
+	async verifyActiveChatLayout(): Promise<void> {
+		const pane = await boxOf(this.agentPane(), "The Agent pane");
+		const dock = await boxOf(this.composerDock(), "The composer dock");
+		const composer = await boxOf(this.composerShell(), "The composer");
+		const footer = await boxOf(this.composerFooter(), "The composer footer");
+		const user = await boxOf(this.thread().locator('[data-role="user"]'), "The user message");
+		const reply = await boxOf(this.assistantMessage(), "The assistant reply");
+		const viewport = await getPage().evaluate(() => ({
+			width: window.innerWidth,
+			height: window.innerHeight,
+		}));
+
+		expect(
+			dock.y,
+			"The composer dock should sit in the bottom part of the Agent pane",
+		).toBeGreaterThan(pane.y + pane.height * 0.6);
+		expect(
+			dock.y + dock.height,
+			"The composer dock should stay inside the Agent pane",
+		).toBeLessThanOrEqual(pane.y + pane.height + 1);
+		expect(composer.x, "The composer should start inside the window").toBeGreaterThanOrEqual(0);
+		expect(composer.y, "The composer should start inside the window").toBeGreaterThanOrEqual(0);
+		expect(
+			composer.x + composer.width,
+			"The composer should end inside the window",
+		).toBeLessThanOrEqual(viewport.width);
+		expect(
+			composer.y + composer.height,
+			"The composer should end inside the window",
+		).toBeLessThanOrEqual(viewport.height);
+		expect(
+			dock.y,
+			"The transcript's last message should end above the composer dock",
+		).toBeGreaterThanOrEqual(Math.max(user.y + user.height, reply.y + reply.height));
+		expect(footer.y, "The footer should sit below the composer").toBeGreaterThanOrEqual(
+			composer.y + composer.height,
+		);
+		expect(
+			footer.y + footer.height,
+			"The footer should stay inside the Agent pane",
+		).toBeLessThanOrEqual(pane.y + pane.height + 1);
+		await expectElementToBeVisible(this.sessionMode(), "The footer should show the session mode");
 	}
 
 	/** The first send started the session and its chat: the session opened with the message in its transcript. */

@@ -388,21 +388,6 @@ export class NotebookPage {
 		}
 	}
 
-	/** The Notebooks settings page sits behind the sign-in card, like the pane. */
-	async verifyNotebookSettingsNeedsSignIn(): Promise<void> {
-		await expectElementToContainText(
-			getLocatorByTestId("kilo-auth-gate-signin"),
-			"Notebooks requires a Kilo account. Sign in to continue.",
-			{
-				message: "A signed-out user should see the sign-in card on Notebooks",
-				timeout: accountData.settledTimeoutMs,
-			},
-		);
-		await expectElementToHaveCount(this.settingsRoot(), 0, {
-			message: "A signed-out user should not see the Notebooks settings",
-		});
-	}
-
 	async verifyNotebookNeedsSignIn(): Promise<void> {
 		const entry = this.launcherEntry();
 		await expectElementToBeVisible(entry, "The launcher should offer a Notebook pane");

@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 
 import { NotebookPage, type NotebookWorkspace } from "../pages/notebook/notebook-page.js";
-import { SIGNED_OUT_LAUNCH_ENV } from "../testdata/account.js";
 import { notebookData } from "../testdata/notebook/notebook.js";
 import { removePathAfterAppStops, test as shellTest } from "./shell.js";
 
@@ -63,13 +62,3 @@ export const test = shellTest.extend<{
 });
 
 export const { expect } = test;
-
-/**
- * The same notebook app, launched signed out, so pages behind kilo.core's
- * account show their sign-in card. Kept in a fixture rather than a `test.use`
- * so the shared notebook worker reappears for the other notebook specs.
- */
-export const signedOutTest = test.extend({
-	appIsolationKey: "notebook-signed-out-settings",
-	appLaunchEnv: [{ ...SIGNED_OUT_LAUNCH_ENV }, { scope: "worker" }],
-});

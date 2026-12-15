@@ -72,21 +72,15 @@ export function readStoredLayoutPresets(
 
 	const presets: LayoutPreset[] = [];
 	const rawById = new Map<string, unknown>();
-	const seenIds = new Set<string>();
 	let truncated = 0;
 
 	for (const entry of rawPresets ?? []) {
 		const parsed = parseStoredPreset(entry, warn);
 		if (!parsed) continue;
-		if (seenIds.has(parsed.id)) {
-			warn(`Skipped duplicate layout preset "${parsed.id}" in storage.`);
-			continue;
-		}
 		if (presets.length >= MAX_PRESETS) {
 			truncated += 1;
 			continue;
 		}
-		seenIds.add(parsed.id);
 		presets.push(parsed);
 		rawById.set(parsed.id, entry);
 	}
@@ -96,7 +90,7 @@ export function readStoredLayoutPresets(
 
 	const rawDefault = record.defaultPresetId;
 	const defaultPresetId =
-		typeof rawDefault === "string" && seenIds.has(rawDefault) ? rawDefault : null;
+		typeof rawDefault === "string" && rawById.has(rawDefault) ? rawDefault : null;
 	if (rawDefault !== null && rawDefault !== undefined && defaultPresetId === null) {
 		warn(
 			`Cleared defaultPresetId ${JSON.stringify(rawDefault)} because no valid layout preset matches it.`,

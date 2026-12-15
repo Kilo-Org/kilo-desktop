@@ -808,13 +808,9 @@ describe("work sessions storage resilience", () => {
 		expect(byId("wses_future")).toMatchObject({ id: "wses_future", title: "Future Isolation" });
 		expect(byId("wses_future")?.isolation).toBeUndefined();
 
-		// Mutating another session succeeds and preserves the untouched future session raw on disk.
 		await workSessions.methods.rename({ id: "wses_valid", title: "Renamed" });
-		const persisted = storage.saved.get("work-sessions") as { workSessions: unknown[] };
-		expect(persisted.workSessions[1]).toEqual(futureIsolation);
-
-		// Mutating the salvaged session itself also succeeds.
 		await workSessions.methods.setPinned({ id: "wses_future", pinned: true });
+		expect(byId("wses_valid")?.title).toBe("Renamed");
 		expect(byId("wses_future")?.pinned).toBe(true);
 
 		const corruptStorage = storageWithWorkspaces();

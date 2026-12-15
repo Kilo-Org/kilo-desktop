@@ -54,12 +54,6 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 const byName = (left: Workspace, right: Workspace) =>
 	left.name.localeCompare(right.name, undefined, { sensitivity: "base" });
 
-interface StoredWorkspaces {
-	readonly workspaces: Workspace[];
-	readonly activeId: string | null;
-	readonly rawById: Map<string, unknown>;
-}
-
 /**
  * Reads persisted workspaces item by item so a malformed entry or stale
  * `activeId` on disk never prevents activation or breaks later writes.
@@ -67,38 +61,26 @@ interface StoredWorkspaces {
 export function readStoredWorkspaces(
 	raw: unknown,
 	warn: (message: string) => void = () => {},
-): StoredWorkspaces {
+): { readonly workspaces: Workspace[]; readonly activeId: string | null } {
 	const record = isRecord(raw) ? raw : {};
-	const rawList = Array.isArray(record.workspaces) ? record.workspaces : null;
-	if (rawList === null && record.workspaces !== undefined) {
+	const workspaces: Workspace[] = [];
+	if (Array.isArray(record.workspaces)) {
+		for (const entry of record.workspaces) {
+			const parsed = workspaceSchema.safeParse(entry);
+			if (parsed.success) workspaces.push(parsed.data);
+			else warn("Skipped invalid workspace entry in storage.");
+		}
+	} else if (record.workspaces !== undefined) {
 		warn("Ignored malformed workspaces list in storage.");
 	}
-	const workspaces: Workspace[] = [];
-	const rawById = new Map<string, unknown>();
-	const seenIds = new Set<string>();
-	for (const entry of rawList ?? []) {
-		const parsed = workspaceSchema.safeParse(entry);
-		if (!parsed.success) {
-			const label = isRecord(entry) && typeof entry.id === "string" ? ` "${entry.id}"` : "";
-			warn(`Skipped invalid workspace${label} in storage.`);
-			continue;
-		}
-		if (seenIds.has(parsed.data.id)) {
-			warn(`Skipped duplicate workspace "${parsed.data.id}" in storage.`);
-			continue;
-		}
-		seenIds.add(parsed.data.id);
-		workspaces.push(parsed.data);
-		rawById.set(parsed.data.id, entry);
+	const activeId =
+		typeof record.activeId === "string" && workspaces.some((w) => w.id === record.activeId)
+			? record.activeId
+			: null;
+	if (record.activeId !== null && record.activeId !== undefined && activeId === null) {
+		warn(`Cleared stale active workspace id ${JSON.stringify(record.activeId)}.`);
 	}
-	const rawActive = record.activeId;
-	const activeId = typeof rawActive === "string" && seenIds.has(rawActive) ? rawActive : null;
-	if (rawActive !== null && rawActive !== undefined && activeId === null) {
-		warn(
-			`Cleared active workspace id ${JSON.stringify(rawActive)} because no valid workspace matches it.`,
-		);
-	}
-	return { workspaces, activeId, rawById };
+	return { workspaces, activeId };
 }
 
 /**
@@ -123,7 +105,6 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 	const initial = readStoredWorkspaces(initialRaw, (message) => sdk.logger.warn(message));
 	let currentWorkspaces = initial.workspaces;
 	let currentActiveId = initial.activeId;
-	let rawById = initial.rawById;
 
 	const { documentsDirectory } = options;
 	const newFolderLocation = createNewFolderLocation({
@@ -169,27 +150,10 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 		workspaces.setState(state);
 		sdk.context.set(HAS_WORKSPACES, state.workspaces.length > 0);
 	}
-	function save(patch: Partial<PersistedWorkspaces>, mutatedIds?: readonly string[]): void {
-		const nextWorkspaces = patch.workspaces ?? currentWorkspaces;
-		const nextActiveId = patch.activeId !== undefined ? patch.activeId : currentActiveId;
-		const nextRaw = new Map(rawById);
-		const nextIds = new Set(nextWorkspaces.map((workspace) => workspace.id));
-		for (const id of nextRaw.keys()) {
-			if (!nextIds.has(id)) nextRaw.delete(id);
-		}
-		for (const id of mutatedIds ?? []) nextRaw.delete(id);
-		const persistedPatch: Partial<PersistedWorkspaces> = patch.workspaces
-			? {
-					...patch,
-					workspaces: nextWorkspaces.map(
-						(workspace) => (nextRaw.get(workspace.id) ?? workspace) as Workspace,
-					),
-				}
-			: patch;
-		store.set(persistedPatch);
-		currentWorkspaces = nextWorkspaces;
-		currentActiveId = nextActiveId;
-		rawById = nextRaw;
+	function save(patch: Partial<PersistedWorkspaces>): void {
+		store.set(patch);
+		if (patch.workspaces !== undefined) currentWorkspaces = patch.workspaces;
+		if (patch.activeId !== undefined) currentActiveId = patch.activeId;
 		publish();
 	}
 	function find(id: string): Workspace | undefined {
@@ -266,7 +230,7 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 			createdAt: timestamp,
 			updatedAt: timestamp,
 		};
-		save({ workspaces: [...currentWorkspaces, workspace] }, [workspace.id]);
+		save({ workspaces: [...currentWorkspaces, workspace] });
 		workspaces.emit("created", {
 			before: null,
 			after: workspace,
@@ -301,14 +265,11 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 			createdAt: before.createdAt,
 			updatedAt: now(),
 		};
-		save(
-			{
-				workspaces: currentWorkspaces.map((workspace) =>
-					workspace.id === before.id ? after : workspace,
-				),
-			},
-			[before.id],
-		);
+		save({
+			workspaces: currentWorkspaces.map((workspace) =>
+				workspace.id === before.id ? after : workspace,
+			),
+		});
 		workspaces.emit("updated", { before, after });
 		void checkFolders();
 		return after;
@@ -318,15 +279,12 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 		const before = find(id);
 		if (!before) return { deleted: false };
 		const remaining = currentWorkspaces.filter((workspace) => workspace.id !== id);
-		save(
-			{
-				workspaces: remaining,
-				// The active workspace moves to the next one by name, as origin did.
-				activeId:
-					currentActiveId === id ? ([...remaining].sort(byName)[0]?.id ?? null) : currentActiveId,
-			},
-			[id],
-		);
+		save({
+			workspaces: remaining,
+			// The active workspace moves to the next one by name, as origin did.
+			activeId:
+				currentActiveId === id ? ([...remaining].sort(byName)[0]?.id ?? null) : currentActiveId,
+		});
 		workspaces.emit("deleted", { before, after: null });
 		track(sdk, "workspace-removed", { folderCount: before.folders.length });
 		return { deleted: true };

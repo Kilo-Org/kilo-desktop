@@ -15,8 +15,6 @@ import {
 	SessionCleanupRule,
 	Vcs,
 	WorkSessions,
-	inactiveDaysSchema,
-	sessionCleanupActionSchema,
 	type SessionCleanupAction,
 	type SessionCleanupState,
 	type WorkSession,
@@ -51,65 +49,6 @@ const isBusy = (chat: ChatSummary | undefined) =>
 	(chat.activity.status !== "idle" ||
 		chat.activity.pendingPermissionIds.length > 0 ||
 		chat.activity.pendingQuestionIds.length > 0);
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
-
-/**
- * Reads persisted session-cleanup settings defensively so an unknown future
- * action or damaged value on disk never prevents activation.
- */
-export function readStoredSessionCleanup(
-	raw: unknown,
-	warn: (message: string) => void = () => {},
-): PersistedSessionCleanup {
-	const record = isRecord(raw) ? raw : {};
-
-	const rules: Record<string, boolean> = {};
-	if (isRecord(record.rules)) {
-		for (const [key, value] of Object.entries(record.rules)) {
-			if (typeof value === "boolean") rules[key] = value;
-			else warn(`Skipped invalid session-cleanup rule setting for "${key}".`);
-		}
-	} else if (record.rules !== undefined) {
-		warn("Ignored malformed session-cleanup rules in storage.");
-	}
-
-	const actions: Record<string, SessionCleanupAction> = {};
-	if (isRecord(record.actions)) {
-		for (const [key, value] of Object.entries(record.actions)) {
-			const parsed = sessionCleanupActionSchema.safeParse(value);
-			if (parsed.success) actions[key] = parsed.data;
-			else warn(`Skipped unknown session-cleanup action ${JSON.stringify(value)} for "${key}".`);
-		}
-	} else if (record.actions !== undefined) {
-		warn("Ignored malformed session-cleanup actions in storage.");
-	}
-
-	const parsedDays = inactiveDaysSchema.safeParse(record.inactiveDays);
-	const inactiveDays = parsedDays.success ? parsedDays.data : DEFAULT_INACTIVE_DAYS;
-	if (!parsedDays.success && record.inactiveDays !== undefined) {
-		warn(
-			`Reset invalid session-cleanup inactiveDays ${JSON.stringify(record.inactiveDays)} to ${DEFAULT_INACTIVE_DAYS}.`,
-		);
-	}
-
-	const lastUserMessageAt: Record<string, number> = {};
-	if (isRecord(record.lastUserMessageAt)) {
-		for (const [key, value] of Object.entries(record.lastUserMessageAt)) {
-			if (typeof value === "number" && Number.isFinite(value)) lastUserMessageAt[key] = value;
-		}
-	}
-
-	const restored: Record<string, true> = {};
-	if (isRecord(record.restored)) {
-		for (const [key, value] of Object.entries(record.restored)) {
-			if (value === true) restored[key] = true;
-		}
-	}
-
-	return { rules, actions, inactiveDays, lastUserMessageAt, restored };
-}
 
 /**
  * Automatic session cleanup: the `kilo.work-sessions/session-cleanup` settings
@@ -154,7 +93,7 @@ export function activateSessionCleanup(
 		},
 	});
 	// Hydrate persisted state once; KV store snapshots read and parse JSON from disk synchronously.
-	const initial = readStoredSessionCleanup(store.snapshot(), (message) => sdk.logger.warn(message));
+	const initial = store.snapshot();
 	let lastUserMessageAt: Record<string, number> = { ...initial.lastUserMessageAt };
 	let restored: Record<string, true> = { ...initial.restored };
 	const dirtyWorktrees = new Map<
@@ -163,7 +102,7 @@ export function activateSessionCleanup(
 	>();
 	const initialSettings: SessionCleanupState = {
 		rules: { ...initial.rules },
-		actions: { ...initial.actions },
+		actions: { ...(initial.actions ?? {}) },
 		inactiveDays: initial.inactiveDays,
 	};
 

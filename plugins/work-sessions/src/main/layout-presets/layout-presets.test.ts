@@ -306,13 +306,7 @@ describe("layout presets", () => {
 			},
 		};
 		storage.saved.set("layout-presets", {
-			presets: [
-				null,
-				{ id: "broken", name: "" },
-				incompatibleDesktop,
-				validPreset,
-				{ id: "good", name: "Duplicate", template: TEMPLATE },
-			],
+			presets: [null, { id: "broken", name: "" }, incompatibleDesktop, validPreset],
 			defaultPresetId: "bad-desktop",
 			importedFromOrigin: true,
 		});

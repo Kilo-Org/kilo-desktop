@@ -42,10 +42,7 @@ function recordingLogger() {
 }
 
 /** Boots the production entry the way the host's removability test does: test host, nothing else. */
-async function bootProduction(
-	withCore: boolean,
-	storage = createMemoryStorage(path.join(root, "kilo.work-sessions")),
-) {
+async function bootProduction(withCore: boolean) {
 	const { logger, errors } = recordingLogger();
 	const kernel = createMainKernel({
 		host: createTestHost(),
@@ -53,7 +50,7 @@ async function bootProduction(
 			...(withCore ? [new FakeCore().registration] : []),
 			{ manifest, definitions: WORK_SESSIONS_DEFINITIONS, entry: workSessionsMainEntry },
 		],
-		hostServices: () => ({ storage }),
+		hostServices: () => ({ storage: createMemoryStorage(path.join(root, "kilo.work-sessions")) }),
 		logger,
 	});
 	await kernel.start();
@@ -78,64 +75,4 @@ describe("kilo.work-sessions in main", () => {
 			await kernel.stop();
 		},
 	);
-
-	it("activates cleanly when layout-presets and panes contain unknown arrangements from another branch", async () => {
-		const storage = createMemoryStorage(path.join(root, "kilo.work-sessions"));
-		storage.saved.set("layout-presets", {
-			presets: [
-				{
-					id: "desktop-preset",
-					name: "Desktop",
-					template: {
-						version: 2,
-						arrangement: "kilo.work-session-desktop/desktop",
-						arrangementData: { windows: {} },
-						slots: [{ id: "s1", kind: "kilo.chat/agent" }],
-						groups: [{ id: "g1", tabs: ["s1"], activePaneId: "s1", width: 480, pinned: false }],
-					},
-				},
-				{ id: "broken-preset", name: "Broken", template: { version: 99 } },
-			],
-			defaultPresetId: "broken-preset",
-			importedFromOrigin: true,
-		});
-		storage.saved.set("panes", {
-			byWorkSession: {
-				wses_desktop: {
-					panes: [
-						{
-							id: "pane_1",
-							kind: "kilo.chat/agent",
-							title: "Chat",
-							metadata: {},
-							ordinal: 1,
-						},
-					],
-					activePaneId: "pane_1",
-					layout: '{"groups":[]}',
-					arrangement: "kilo.work-session-desktop/desktop",
-					arrangementData: { windows: {} },
-				},
-			},
-		});
-
-		const { kernel, errors } = await bootProduction(true, storage);
-		const get = kernel.kernelSdk.domainObjects;
-
-		expect(kernel.pluginState("kilo.work-sessions")).toBe("active");
-		for (const domainObject of [Workspaces, FileWatcher, WorkSessions, Panes, LayoutPresets]) {
-			expect(get.get(domainObject), domainObject.id).not.toBeNull();
-		}
-		expect(get.get(LayoutPresets)!.getState()).toMatchObject({
-			presets: [{ id: "desktop-preset", template: { arrangement: "tiles" } }],
-			defaultPresetId: null,
-		});
-		expect(get.get(Panes)!.getState().byWorkSession.wses_desktop).toMatchObject({
-			activePaneId: "pane_1",
-			layout: '{"groups":[]}',
-			arrangement: "tiles",
-		});
-		expect(errors).toEqual([]);
-		await kernel.stop();
-	});
 });

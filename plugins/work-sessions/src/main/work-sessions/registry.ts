@@ -13,39 +13,25 @@ const KNOWN_ISOLATIONS: ReadonlySet<string> = new Set(WORK_SESSION_ISOLATION_KIN
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
-export interface StoredWorkSessions {
-	readonly workSessions: WorkSession[];
-	readonly rawById: Map<string, unknown>;
-}
-
 /**
  * Reads persisted work sessions item by item: unknown future `isolation`
- * values are omitted in memory so the session stays accessible, while the raw
- * entry is preserved on disk until that session is mutated or removed.
+ * values are omitted so the session stays accessible, and malformed entries
+ * are skipped rather than failing activation.
  */
 export function readStoredWorkSessions(
 	raw: unknown,
 	warn: (message: string) => void = () => {},
-): StoredWorkSessions {
+): WorkSession[] {
 	if (!Array.isArray(raw)) {
 		if (raw !== undefined) warn("Ignored malformed work sessions list in storage.");
-		return { workSessions: [], rawById: new Map() };
+		return [];
 	}
 	const workSessions: WorkSession[] = [];
-	const rawById = new Map<string, unknown>();
-	const seenIds = new Set<string>();
 	for (const entry of raw) {
 		const parsed = parseStoredWorkSession(entry, warn);
-		if (!parsed) continue;
-		if (seenIds.has(parsed.id)) {
-			warn(`Skipped duplicate work session "${parsed.id}" in storage.`);
-			continue;
-		}
-		seenIds.add(parsed.id);
-		workSessions.push(parsed);
-		rawById.set(parsed.id, entry);
+		if (parsed) workSessions.push(parsed);
 	}
-	return { workSessions, rawById };
+	return workSessions;
 }
 
 function parseStoredWorkSession(
@@ -70,8 +56,7 @@ function parseStoredWorkSession(
 		}
 	}
 
-	const label = isRecord(entry) && typeof entry.id === "string" ? ` "${entry.id}"` : "";
-	warn(`Skipped invalid work session${label} in storage.`);
+	warn("Skipped invalid work session entry in storage.");
 	return null;
 }
 
@@ -85,17 +70,15 @@ export class WorkSessionRegistry {
 	readonly #store: KvStore<PersistedWorkSessions>;
 	readonly #provider: DomainObjectProvider<typeof WorkSessions>;
 	#workSessions: WorkSession[];
-	#rawById: Map<string, unknown>;
 
 	constructor(
 		store: KvStore<PersistedWorkSessions>,
 		provider: DomainObjectProvider<typeof WorkSessions>,
-		initial: StoredWorkSessions,
+		initial: WorkSession[],
 	) {
 		this.#store = store;
 		this.#provider = provider;
-		this.#workSessions = initial.workSessions;
-		this.#rawById = initial.rawById;
+		this.#workSessions = initial;
 	}
 
 	list(): WorkSession[] {
@@ -114,28 +97,14 @@ export class WorkSessionRegistry {
 		return { ...this.#store.snapshot(), workSessions: this.#workSessions };
 	}
 
-	save(
-		next: WorkSession[],
-		patch: Partial<PersistedWorkSessions> = {},
-		mutatedIds?: readonly string[],
-	): void {
-		const nextRaw = new Map(this.#rawById);
-		const nextIds = new Set(next.map((workSession) => workSession.id));
-		for (const id of nextRaw.keys()) {
-			if (!nextIds.has(id)) nextRaw.delete(id);
-		}
-		for (const id of mutatedIds ?? []) nextRaw.delete(id);
-		const persistedList = next.map(
-			(workSession) => (nextRaw.get(workSession.id) ?? workSession) as WorkSession,
-		);
-		this.#store.set({ ...patch, workSessions: persistedList });
-		this.#rawById = nextRaw;
+	save(next: WorkSession[], patch: Partial<PersistedWorkSessions> = {}): void {
+		this.#store.set({ ...patch, workSessions: next });
 		this.#workSessions = next;
 		this.#provider.setState({ workSessions: next });
 	}
 
 	add(workSession: WorkSession): void {
-		this.save([...this.#workSessions, workSession], {}, [workSession.id]);
+		this.save([...this.#workSessions, workSession]);
 		this.announceCreated(workSession);
 	}
 
@@ -149,19 +118,13 @@ export class WorkSessionRegistry {
 		const after = { ...before, ...patch };
 		this.save(
 			this.#workSessions.map((workSession) => (workSession.id === id ? after : workSession)),
-			{},
-			[id],
 		);
 		this.#provider.emit("updated", { before, after });
 		return after;
 	}
 
 	remove(workSession: WorkSession): void {
-		this.save(
-			this.#workSessions.filter((candidate) => candidate.id !== workSession.id),
-			{},
-			[workSession.id],
-		);
+		this.save(this.#workSessions.filter((candidate) => candidate.id !== workSession.id));
 	}
 
 	announceDeleted(

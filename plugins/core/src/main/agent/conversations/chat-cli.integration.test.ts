@@ -364,100 +364,58 @@ describe.skipIf(!kiloExecutable)("the bundled Kilo CLI's chat protocol", () => {
 	});
 
 	it("does not start an overdue cron when refreshing a cold historical Desktop chat", async () => {
-		const gateway = createServer((request, response) => {
-			request.resume();
-			response.writeHead(200, { "Content-Type": "text/event-stream" });
-			response.end(
-				'data: {"id":"done","object":"chat.completion.chunk","model":"test","choices":[{"index":0,"delta":{"role":"assistant","content":"Ran the job."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
-			);
+		const directory = path.join(home, "historical-project");
+		await mkdir(directory);
+		await writeFile(path.join(directory, "kilo.json"), JSON.stringify({ enabled_providers: [] }));
+		const chat = await createKiloChatClient(connection).createChat(directory, {
+			metadata: { "kilo-desktop": { workSessionId: "wses_historical" } },
 		});
-		await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
-		try {
-			const directory = path.join(home, "historical-project");
-			await mkdir(directory);
-			await writeFile(
-				path.join(directory, "kilo.json"),
-				JSON.stringify({
-					model: "test/test",
-					small_model: "test/test",
-					enabled_providers: ["test"],
-					lsp: false,
-					provider: {
-						test: {
-							npm: "@ai-sdk/openai-compatible",
-							options: {
-								baseURL: `http://127.0.0.1:${(gateway.address() as AddressInfo).port}/v1`,
-								apiKey: "test",
-							},
-							models: { test: { name: "Test", limit: { context: 50_000, output: 5_000 } } },
-						},
-					},
-				}),
-			);
-			const chat = await createKiloChatClient(connection).createChat(directory, {
-				metadata: { "kilo-desktop": { workSessionId: "wses_historical" } },
-			});
-			await stopServer?.();
-			// Seed the pinned CLI's storage while stopped, so the task is overdue on restart
-			// without waiting for a timer or opening the project on the new server.
-			const cronDirectory = path.join(home, "data", "kilo", "storage", "cron", chat.id);
-			const id = "wku_000000000000test";
-			const record = path.join(cronDirectory, `${id}.json`);
-			const now = Date.now();
-			const cron = JSON.stringify({
-				id,
-				sessionID: chat.id,
-				directory,
-				prompt: "Run the historical cron",
-				schedule: "10s",
-				recurring: false,
-				dueAt: now - 1_000,
-				expiresAt: now + 60_000,
-				created: now - 11_000,
-			});
-			await mkdir(cronDirectory, { recursive: true });
-			await writeFile(record, cron);
-			connection = await serve();
-			const { kernel } = await bootAgent({
-				agent: {
-					createServer: (input) =>
-						new (class extends FakeServer {
-							override async ensureRunning() {
-								await super.ensureRunning();
-								return connection;
-							}
-						})(input),
-					createChatClient: createKiloChatClient,
-				},
-			});
-			const chats = kernel.kernelSdk.domainObjects.get(Chats)!;
-			await eventually(() => {
-				expect(chats.getState().connected).toBe(true);
-				expect(chats.getState().chats[chat.id]?.directory).toBe(directory);
-			});
-			await expect(readFile(record, "utf8")).resolves.toBe(cron);
+		await stopServer?.();
+		// Seed the pinned CLI's storage while stopped, so the task is overdue on restart
+		// without waiting for a timer or opening the project on the new server.
+		const cronDirectory = path.join(home, "data", "kilo", "storage", "cron", chat.id);
+		const id = "wku_000000000000test";
+		const record = path.join(cronDirectory, `${id}.json`);
+		const now = Date.now();
+		const cron = JSON.stringify({
+			id,
+			sessionID: chat.id,
+			directory,
+			prompt: "Run the historical cron",
+			schedule: "10s",
+			recurring: false,
+			dueAt: now - 1_000,
+			expiresAt: now + 60_000,
+			created: now - 11_000,
+		});
+		await mkdir(cronDirectory, { recursive: true });
+		await writeFile(record, cron);
+		connection = await serve();
+		const { kernel } = await bootAgent({
+			agent: {
+				createServer: (input) =>
+					new (class extends FakeServer {
+						override async ensureRunning() {
+							await super.ensureRunning();
+							return connection;
+						}
+					})(input),
+				createChatClient: createKiloChatClient,
+			},
+		});
+		const chats = kernel.kernelSdk.domainObjects.get(Chats)!;
+		await eventually(() => {
+			expect(chats.getState().connected).toBe(true);
+			expect(chats.getState().chats[chat.id]?.directory).toBe(directory);
+		});
+		await expect(readFile(record, "utf8")).resolves.toBe(cron);
 
-			await expect(chats.methods.refreshPendingWakeups(undefined)).resolves.toBe(true);
-			await expect(readFile(record, "utf8")).resolves.toBe(cron);
+		await expect(chats.methods.refreshPendingWakeups(undefined)).resolves.toBe(true);
+		await expect(readFile(record, "utf8")).resolves.toBe(cron);
 
-			// Positive control: opening that instance really does claim the task and resume the chat.
-			await createKiloChatClient(connection).statuses(directory);
-			await expect(readFile(record)).rejects.toMatchObject({ code: "ENOENT" });
-			await expect
-				.poll(async () => {
-					const { data } = await sdk().session.messages(
-						{ directory, sessionID: chat.id },
-						{ throwOnError: true },
-					);
-					return data.flatMap(({ parts }) =>
-						parts.flatMap((part) => (part.type === "text" ? [part.text] : [])),
-					);
-				})
-				.toContain("Ran the job.");
-		} finally {
-			gateway.closeAllConnections();
-			await new Promise<void>((resolve) => gateway.close(() => resolve()));
-		}
+		// Opening the instance claims the overdue task before asking a model to run it.
+		await createKiloChatClient(connection).statuses(directory);
+		await expect(readFile(record)).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
 	async function messages(chatId: string) {

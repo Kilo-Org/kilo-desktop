@@ -1,5 +1,7 @@
 import { vi } from "vitest";
 
+import { KernelError } from "@kilo-desktop/kernel";
+
 import type { AgentServerManager, ServerInput } from "../../main/agent";
 import { kiloInlineConfigContent } from "../../main/agent/kilo-inline-config";
 import { listManagedKiloPluginFiles } from "../../main/agent/managed-kilo-plugins";
@@ -28,6 +30,10 @@ export class FakeServer implements AgentServerManager {
 	#spawnedEndpoint: unknown;
 	#lastSpawnedInlineConfigContent: string | undefined;
 	startGate: Promise<void> = Promise.resolve();
+	/** Every start attempt, including failed ones (a spawn is counted only once ready). */
+	attempts = 0;
+	/** When set, each start fails with this status, as a CLI exiting during startup would. */
+	startFailure: Extract<KiloServerStatus, { status: "error" }> | undefined;
 
 	constructor(readonly input: ServerInput) {}
 
@@ -46,8 +52,13 @@ export class FakeServer implements AgentServerManager {
 	}
 	async ensureRunning() {
 		if (!this.isRunning) {
+			this.attempts += 1;
 			this.#set({ status: "starting" });
 			await this.startGate;
+			if (this.startFailure) {
+				this.#set(this.startFailure);
+				throw new KernelError("BUSINESS", this.startFailure.message);
+			}
 			this.#spawnedEnv = this.input.contributedEnv.getMergedEnv();
 			this.#spawnedEndpoint = this.input.webMcpEndpoint();
 			this.#lastSpawnedInlineConfigContent = await this.previewInlineConfigContent();

@@ -14,6 +14,7 @@ import { startKiloGatewayStub } from "./utils/kilo-gateway-stub.js";
 import { chatAttachmentStubReplies } from "./testdata/chat/attachments.js";
 import { chatFileMentionStubReplies } from "./testdata/chat/file-mentions.js";
 import { chatFirstSendFailureStubErrors } from "./testdata/chat/first-send-failures.js";
+import { KEEP_AWAKE_HELD_PROMPT } from "./testdata/chat/keep-awake.js";
 import { chatSendKeysStubReplies } from "./testdata/chat/send-keys.js";
 import { chatSmokeStubReplies, chatSmokeStubTitles } from "./testdata/chat/smoke.js";
 import { sessionEdgeStubApprovals } from "./testdata/work-sessions/session-edge.js";
@@ -58,7 +59,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 		},
 		chatSmokeStubTitles,
 		CHAT_COMPLETION_ERRORS,
-		sessionNegativeStubHolds,
+		[...sessionNegativeStubHolds, KEEP_AWAKE_HELD_PROMPT],
 		sessionEdgeStubApprovals,
 	);
 	process.env[CHAT_COMPLETIONS_STUB_URL_ENV] = chatCompletions.url;

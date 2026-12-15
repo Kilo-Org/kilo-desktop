@@ -8,6 +8,7 @@ import {
 	type MainHostServices,
 	type PluginHostServices,
 	type PluginManifest,
+	type SleepInhibitor,
 } from "@kilo-desktop/kernel";
 
 export interface HostServiceDeps {
@@ -32,6 +33,7 @@ export interface HostServiceDeps {
 		register(registration: EmbeddedHostRegistration): () => void;
 	};
 	readonly browser?: HostBrowser;
+	readonly sleepInhibitor?: SleepInhibitor;
 	readonly assets: {
 		/** Set when packaged: plugins' `resources/` folders ship here (forge `extraResource`). */
 		readonly packagedResourcesPath?: string;
@@ -119,9 +121,37 @@ export function createHostServices(
 		...(hostPermissions.has("browser-host") && deps.browser !== undefined
 			? { browser: deps.browser }
 			: {}),
+		...(hostPermissions.has("sleep-inhibitor") && deps.sleepInhibitor
+			? { sleepInhibitor: { acquire: deps.sleepInhibitor.acquire } }
+			: {}),
 		assets: { resolve: (subpath) => resolveAsset(deps.assets, pluginId, subpath) },
 	};
 	return services as unknown as PluginHostServices;
+}
+
+/** The host tracks unreleased Electron leases so they cannot outlive app shutdown. */
+export function createSleepInhibitor(
+	blocker: Pick<Electron.PowerSaveBlocker, "start" | "stop">,
+): SleepInhibitor & { dispose(): void } {
+	const releases = new Set<() => void>();
+	let disposed = false;
+	return {
+		acquire() {
+			if (disposed) throw new KernelError("UNAVAILABLE", "Sleep inhibition is unavailable.");
+			const id = blocker.start("prevent-app-suspension");
+			const release = () => {
+				if (!releases.has(release)) return;
+				blocker.stop(id);
+				releases.delete(release);
+			};
+			releases.add(release);
+			return release;
+		},
+		dispose() {
+			disposed = true;
+			for (const release of releases) release();
+		},
+	};
 }
 
 const RESOURCES_PREFIX = "resources/";

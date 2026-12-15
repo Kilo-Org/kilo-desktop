@@ -4,6 +4,7 @@ import { AutoApprove } from "./auto-approve";
 import { ClientSlashCommand, Composer, ComposerAction, ComposerMention } from "./composer";
 import { Drafts } from "./drafts";
 import { HtmlPages } from "./html-pages";
+import { KeepAwake } from "./keep-awake";
 import { MediaViewers } from "./media-viewers";
 import { ModelSource } from "./model-sources";
 import { ChatPanes, ChatWindow } from "./panes";
@@ -16,6 +17,7 @@ export * from "./commands";
 export * from "./composer";
 export * from "./drafts";
 export * from "./html-pages";
+export * from "./keep-awake";
 export * from "./media-viewers";
 export * from "./model-sources";
 export * from "./panes";
@@ -62,5 +64,6 @@ export const CHAT_DEFINITIONS: PluginDefinitions = {
 		MediaViewers,
 		ChatPanes,
 		ChatWindow,
+		KeepAwake,
 	],
 };

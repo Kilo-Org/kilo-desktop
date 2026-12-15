@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -11,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { PermissionRule, ServerConnection } from "../../../contracts";
 import { getKiloCliArtifact } from "../cli-distribution/artifacts.js";
+import type { KiloEvent } from "./activity";
 import { createKiloChatClient } from "./kilo-chat-client";
 
 const START_TIMEOUT_MS = 60_000;
@@ -45,10 +48,10 @@ interface EventSubscription {
 }
 
 /**
- * What the fakes copy from the bundled CLI's fork (FakeKiloChats and the chat
- * tests' FakeKiloServer): it guards an upgrade that changes it.
+ * What the fakes copy from the bundled CLI (FakeKiloChats and the chat tests'
+ * FakeKiloServer): this guards upgrades that change the protocol.
  */
-describe.skipIf(!kiloExecutable)("forking a chat in the bundled Kilo CLI", () => {
+describe.skipIf(!kiloExecutable)("the bundled Kilo CLI's chat protocol", () => {
 	let home: string;
 	let project: string;
 	let stopServer: (() => Promise<unknown>) | undefined;
@@ -89,6 +92,7 @@ describe.skipIf(!kiloExecutable)("forking a chat in the bundled Kilo CLI", () =>
 				KILO_DISABLE_AUTOUPDATE: "true",
 				KILO_DISABLE_MODELS_FETCH: "true",
 				KILO_DISABLE_LSP_DOWNLOAD: "true",
+				KILO_DISABLE_DEFAULT_PLUGINS: "true",
 			},
 		});
 		stopServer = () => {
@@ -245,6 +249,115 @@ describe.skipIf(!kiloExecutable)("forking a chat in the bundled Kilo CLI", () =>
 		await expect
 			.poll(async () => (await kilo.statuses(project))[fork.id]?.type ?? "idle")
 			.toBe("idle");
+	});
+
+	it("reports a scheduled wakeup on the global stream and only in its directory snapshot", async () => {
+		const chunks = [
+			{
+				role: "assistant",
+				tool_calls: [
+					{
+						index: 0,
+						id: "call_wakeup",
+						type: "function",
+						function: {
+							name: "schedule_wakeup",
+							arguments: JSON.stringify({ delay: "1h", prompt: "Check the result" }),
+						},
+					},
+				],
+			},
+			{ role: "assistant", content: "Scheduled." },
+		];
+		const gateway = createServer(async (request, response) => {
+			const received: Buffer[] = [];
+			for await (const used of request) received.push(used as Buffer);
+			const body = JSON.parse(Buffer.concat(received).toString()) as {
+				messages: { role: string }[];
+				tools?: { function: { name: string } }[];
+			};
+			const schedule =
+				body.tools?.some(({ function: tool }) => tool.name === "schedule_wakeup") &&
+				!body.messages.some(({ role }) => role === "tool");
+			const delta = chunks[schedule ? 0 : 1];
+			response.setHeader("Content-Type", "text/event-stream");
+			for (const choice of [
+				{ index: 0, delta, finish_reason: null },
+				{ index: 0, delta: {}, finish_reason: schedule ? "tool_calls" : "stop" },
+			]) {
+				response.write(
+					`data: ${JSON.stringify({ id: "chatcmpl-1", object: "chat.completion.chunk", model: "test", choices: [choice] })}\n\n`,
+				);
+			}
+			response.end("data: [DONE]\n\n");
+		});
+		await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+		try {
+			const directory = path.join(home, "wakeup-project");
+			const baseURL = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}/v1`;
+			await mkdir(directory);
+			await writeFile(
+				path.join(directory, "kilo.json"),
+				JSON.stringify({
+					model: "test/test",
+					small_model: "test/test",
+					enabled_providers: ["test"],
+					lsp: false,
+					provider: {
+						test: {
+							name: "Test",
+							npm: "@ai-sdk/openai-compatible",
+							options: { baseURL, apiKey: "test" },
+							models: {
+								test: { name: "Test", tool_call: true, limit: { context: 50_000, output: 5_000 } },
+							},
+						},
+					},
+				}),
+			);
+			const auth: (string | null)[] = [];
+			const kilo = createKiloChatClient(connection, (input, init) => {
+				const request = new Request(input, init);
+				auth.push(request.headers.get("authorization"));
+				return fetch(request);
+			});
+			const chatIds = new Set<string>();
+			const wakeups: KiloEvent[] = [];
+			void (async () => {
+				for await (const event of kilo.events(streams.signal)) {
+					if (event.type === "session.wakeup") wakeups.push(event);
+					const id =
+						event.properties.sessionID ??
+						(event.properties.info as { id?: unknown } | undefined)?.id;
+					if (typeof id === "string") chatIds.add(id);
+				}
+			})();
+			await untilLive({ chatIds, messageSyncs: [] });
+			const chat = await kilo.createChat(directory, {
+				title: "Wakeup from the CLI",
+				permission: [{ permission: "schedule_wakeup", pattern: "*", action: "allow" }],
+			});
+			await kilo.prompt(directory, chat.id, {
+				model: { providerID: "test", modelID: "test" },
+				parts: [{ type: "text", text: "Schedule the test wakeup" }],
+			});
+			const properties = { sessionID: chat.id, pending: 1 };
+			await expect
+				.poll(() => wakeups, { timeout: 10_000 })
+				.toContainEqual({
+					type: "session.wakeup",
+					directory,
+					properties,
+				});
+			await expect(kilo.wakeups(directory, streams.signal)).resolves.toEqual([properties]);
+			await expect(kilo.wakeups(project, streams.signal)).resolves.toEqual([]);
+			expect(auth).toEqual(
+				Array(2).fill(`Basic ${Buffer.from(`kilo:${PASSWORD}`).toString("base64")}`),
+			);
+		} finally {
+			gateway.closeAllConnections();
+			await new Promise<void>((resolve) => gateway.close(() => resolve()));
+		}
 	});
 
 	async function messages(chatId: string) {

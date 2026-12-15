@@ -2,13 +2,13 @@
 
 ## Document metadata
 
-| Field            | Value                                                                                                                                                                                                                                 |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Audience         | Customer security reviewers, technical due-diligence teams, and readers of the source code                                                                                                                                            |
-| Document version | 1.9                                                                                                                                                                                                                                   |
-| Document owner   | Kilo engineering                                                                                                                                                                                                                      |
-| Codebase version | General review: 0195dc5b (2026-11-10); release credential update: 2026-12-02; conda credentials update: 2026-12-03; NVIDIA model catalog update: 2026-12-03; conda policy lookups update: 2026-12-07; user plugins update: 2026-12-08 |
-| Review cadence   | Quarterly, and before material trust-boundary, data-flow, or distribution changes                                                                                                                                                     |
+| Field            | Value                                                                                                                                                                                                                                                                       |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Audience         | Customer security reviewers, technical due-diligence teams, and readers of the source code                                                                                                                                                                                  |
+| Document version | 1.10                                                                                                                                                                                                                                                                        |
+| Document owner   | Kilo engineering                                                                                                                                                                                                                                                            |
+| Codebase version | General review: 0195dc5b (2026-11-10); release credential update: 2026-12-02; conda credentials update: 2026-12-03; NVIDIA model catalog update: 2026-12-03; conda policy lookups update: 2026-12-07; user plugins update: 2026-12-08; OS power controls update: 2026-12-14 |
+| Review cadence   | Quarterly, and before material trust-boundary, data-flow, or distribution changes                                                                                                                                                                                           |
 
 ## Version history
 
@@ -24,6 +24,7 @@
 | 1.7     | 2026-12-03 | Integrations: an optional NVIDIA model catalog reads NVIDIA's published inference recipes and downloads models from Hugging Face, checked against the host's published hashes.                          |
 | 1.8     | 2026-12-07 | Conda policy lookups: the application asks the bundled conda bridge which organization package policies apply to the user's channels; the bridge reads them from Anaconda's services with the same key. |
 | 1.9     | 2026-12-08 | User plugins: users can run their own application plugins as trusted code, off by default and approved per plugin for its exact files.                                                                  |
+| 1.10    | 2026-12-14 | OS power controls: the application can request idle-sleep inhibition with user opt-in, without keeping the display on or changing screen lock policy.                                                   |
 
 ## Maintainer agent update prompt
 
@@ -473,6 +474,7 @@ Kilo Desktop provides application-level controls for renderer and content isolat
 - Commands they run in terminals, code they run in notebooks, and sites they open in the browser pane.
 - Whether to serve the local model server on the local network.
 - Securing their own machine, operating-system account, and disk.
+- Whether to allow ongoing work to inhibit idle system sleep. This is a desktop main-process capability gated by user opt-in; it does not change display sleep or screen lock policy. Locking the screen does not stop ongoing work or revoke the agent's existing access.
 
 ## 12. Environment-specific validation checklist
 

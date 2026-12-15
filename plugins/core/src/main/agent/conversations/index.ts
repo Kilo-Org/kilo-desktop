@@ -1,3 +1,6 @@
+import { stat } from "node:fs/promises";
+import path from "node:path";
+
 import {
 	KernelError,
 	type DomainObjectContext,
@@ -79,8 +82,11 @@ export interface ConversationsService {
 }
 
 const MAX_RECONNECT_DELAY_MS = 30_000;
+const WAKEUP_READ_CONCURRENCY = 4;
+const WAKEUP_READ_TIMEOUT_MS = 10_000;
 /** Bounds the ancestor walk for nested subagents (and any malformed parent cycle). */
 const MAX_LINEAGE_DEPTH = 8;
+const LINEAGE_READ_TIMEOUT_MS = 10_000;
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -119,7 +125,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
  *   settled and `ready` goes false until the next read. Chats stay listed.
  * - Subagent chats are listed once known (from events, or looked up by id
  *   while one is working or waiting on the user); only this app's root chats
- *   and their subagents are published.
+ *   and their subagents are published. Pending one-shot wakeups can also
+ *   reveal an idle subagent. Wakeup counts belong to the stream, not a turn.
  * - Per-chat events fire only while `ready`; the first read of a connection
  *   announces nothing (consumers read the state when `ready` turns true),
  *   later reads announce chats created or changed, never turns or prompts.
@@ -164,9 +171,12 @@ export function provideConversations(
 		| {
 				client: KiloChatClient;
 				connection: ServerConnection;
+				controller: AbortController;
 				signal: AbortSignal;
 				connected: boolean;
 				hydrated: boolean;
+				wakeupRefresh?: Promise<boolean>;
+				wakeupExpiryRevision: number;
 		  }
 		| undefined;
 
@@ -194,7 +204,12 @@ export function provideConversations(
 		chatsCtx = ctx;
 		if (!options.signedIn) signedIn = followSignedIn(ctx);
 		return {
-			initialState: { ready: false, chats: {}, declinedSignInTools: [...declinedSignIns.scopes] },
+			initialState: {
+				ready: false,
+				connected: false,
+				chats: {},
+				declinedSignInTools: [...declinedSignIns.scopes],
+			},
 			methods: {
 				create: async (input): Promise<ChatSummary> => {
 					const { client } = await connected();
@@ -381,6 +396,27 @@ export function provideConversations(
 				declineSignInTools: ({ pluginId }) => {
 					if (!signedIn.isSignedIn()) declinedSignIns.decline(pluginId);
 				},
+				refreshPendingWakeups: (_, caller) => {
+					if (caller.process !== "main") {
+						throw new KernelError(
+							"PERMISSION_DENIED",
+							"Only the main process can refresh wakeups.",
+						);
+					}
+					const stream = activeStream;
+					if (!provider.state.connected || !stream) return false;
+					return (stream.wakeupRefresh ??= refreshPendingWakeups(stream).finally(() => {
+						delete stream.wakeupRefresh;
+					}));
+				},
+				expirePendingWakeups: (_, caller) => {
+					if (caller.process !== "main") {
+						throw new KernelError("PERMISSION_DENIED", "Only the main process can expire wakeups.");
+					}
+					if (!activeStream || !store.expireWakeups()) return;
+					activeStream.wakeupExpiryRevision++;
+					publish({ activity: false });
+				},
 			},
 			start() {
 				let stopServer: (() => void) | undefined;
@@ -509,6 +545,71 @@ export function provideConversations(
 		return Object.fromEntries(Object.entries(held).filter(([id]) => !hidden.has(id)));
 	}
 
+	async function refreshPendingWakeups(stream: NonNullable<typeof activeStream>): Promise<boolean> {
+		const { client, signal } = stream;
+		const expiryRevision = stream.wakeupExpiryRevision;
+		const scanned = new Set<string>();
+		let complete = true;
+		let entries: MapIterator<[string, string[]]>;
+		async function readDirectory(): Promise<void> {
+			if (signal.aborted) return;
+			const next = entries.next();
+			if (next.done) return;
+			const [directory, ids] = next.value;
+			scanned.add(directory);
+			if (!(await readPendingWakeups(stream, directory, ids))) complete = false;
+			return readDirectory();
+		}
+		while (!signal.aborted) {
+			const directories = new Map<string, string[]>();
+			for (const chat of Object.values(provider.state.chats)) {
+				const candidate = chat.directory ?? store.chats[chat.id]?.directory;
+				if (!candidate || !path.isAbsolute(candidate)) continue;
+				const directory = path.resolve(candidate);
+				if (scanned.has(directory)) continue;
+				let ids = directories.get(directory);
+				if (!ids) directories.set(directory, (ids = []));
+				ids.push(chat.id);
+			}
+			if (directories.size === 0) return complete && expiryRevision === stream.wakeupExpiryRevision;
+			entries = directories.entries();
+			await Promise.all(
+				Array.from({ length: Math.min(WAKEUP_READ_CONCURRENCY, directories.size) }, readDirectory),
+			);
+			if (signal.aborted) return false;
+			await resolveLineage(client, signal, true);
+		}
+		return false;
+	}
+
+	async function readPendingWakeups(
+		{ client, signal }: NonNullable<typeof activeStream>,
+		directory: string,
+		ids: readonly string[],
+	): Promise<boolean> {
+		try {
+			const exists = await stat(directory).then(
+				(info) => info.isDirectory(),
+				(error: NodeJS.ErrnoException) => {
+					if (error.code === "ENOENT" || error.code === "ENOTDIR") return false;
+					throw error;
+				},
+			);
+			if (signal.aborted) return false;
+			const readSignal = AbortSignal.any([signal, AbortSignal.timeout(WAKEUP_READ_TIMEOUT_MS)]);
+			const since = store.wakeupRevision;
+			const rows = exists ? await client.wakeups(directory, readSignal) : [];
+			if (readSignal.aborted) return false;
+			if (store.hydrateWakeups(directory, ids, rows, since)) {
+				publish({ activity: false });
+				void resolveLineage(client, signal, true);
+			}
+			return true;
+		} catch {
+			return false;
+		}
+	}
+
 	async function decideApprovals(
 		tools: readonly { readonly key: string }[],
 		workSessionId: string | null,
@@ -551,8 +652,14 @@ export function provideConversations(
 		readonly deleted?: ChatSummary | undefined;
 	}) {
 		const before = provider.state.chats;
+		store.pruneWakeups();
 		const chats = publishChats(visibleChats());
-		provider.setState({ ready, chats, declinedSignInTools: [...declinedSignIns.scopes] });
+		provider.setState({
+			ready,
+			connected: ready && activeStream?.connected === true && activeStream.hydrated,
+			chats,
+			declinedSignInTools: [...declinedSignIns.scopes],
+		});
 		for (const id of drains.keys()) {
 			const chat = chats[id];
 			if (!chat || chat.parentId !== null || chat.activity.lastError) cancelDrain(id);
@@ -599,13 +706,17 @@ export function provideConversations(
 			});
 	}
 
-	function suspendDrains(signal: AbortSignal) {
+	function endStream(signal: AbortSignal) {
 		if (activeStream?.signal !== signal) return;
+		const { controller } = activeStream;
 		activeStream = undefined;
+		controller.abort();
 		for (const [id, request] of drains) {
 			drains.set(id, null);
 			request?.controller.abort();
 		}
+		store.clearWakeups();
+		publish({ activity: false });
 	}
 
 	function applyLive(event: KiloEvent): boolean {
@@ -645,6 +756,7 @@ export function provideConversations(
 		sync = undefined;
 		ready = false;
 		store.resetActivity();
+		store.clearWakeups();
 		publish({ activity: false });
 	}
 
@@ -659,14 +771,15 @@ export function provideConversations(
 				const stream = {
 					client,
 					connection,
+					controller: attempt,
 					signal: attempt.signal,
 					connected: false,
 					hydrated: false,
+					wakeupExpiryRevision: 0,
 				};
 				activeStream = stream;
 				const streaming = consume(client, attempt.signal);
-				streaming.catch(() => undefined);
-				await hydrate(client, connection, attempt.signal);
+				await Promise.race([streaming, hydrate(client, connection, attempt.signal)]);
 				if (signal.aborted) return;
 				delay = firstDelay;
 				if (activeStream === stream) {
@@ -679,17 +792,15 @@ export function provideConversations(
 					void retryUnfinishedForks(client, attempt.signal).catch((error: unknown) => {
 						sdk.logger.warn(`Could not clean up unfinished forks: ${errorText(error)}`);
 					});
-					if (!ready) {
-						ready = true;
-						publish({ activity: false });
-					}
+					ready = true;
+					publish({ activity: false });
 					for (const id of drains.keys()) requestDrain(id);
 				}
 				await streaming;
 			} catch (error) {
 				if (!signal.aborted) sdk.logger.warn(`Kilo chat stream stopped: ${errorText(error)}`);
 			} finally {
-				suspendDrains(attempt.signal);
+				endStream(attempt.signal);
 				attempt.abort();
 				signal.removeEventListener("abort", stopAttempt);
 			}
@@ -705,8 +816,13 @@ export function provideConversations(
 		try {
 			for await (const event of client.events(signal)) {
 				if (signal.aborted) return;
-				if (event.type === "server.connected" && activeStream?.signal === signal) {
+				if (
+					event.type === "server.connected" &&
+					activeStream?.signal === signal &&
+					!activeStream.connected
+				) {
 					activeStream.connected = true;
+					if (activeStream.hydrated) publish({ activity: false });
 					for (const id of drains.keys()) requestDrain(id);
 				}
 				const message = userMessages.observe(event);
@@ -737,7 +853,7 @@ export function provideConversations(
 				}
 			}
 		} finally {
-			suspendDrains(signal);
+			endStream(signal);
 		}
 	}
 
@@ -777,7 +893,10 @@ export function provideConversations(
 				const ids = chatsAwaitingLineage(store.chats).filter((id) => !lookedUp.has(id));
 				if (ids.length === 0) return;
 				for (const id of ids) lookedUp.add(id);
-				const found = await Promise.all(ids.map((id) => client.getChat(id).catch(() => undefined)));
+				const readSignal = AbortSignal.any([signal, AbortSignal.timeout(LINEAGE_READ_TIMEOUT_MS)]);
+				const found = await Promise.all(
+					ids.map((id) => client.getChat(id, readSignal).catch(() => undefined)),
+				);
 				const infos = found.filter((info) => info !== undefined);
 				if (infos.length === 0 || signal.aborted) return;
 				store.addInfos(infos);

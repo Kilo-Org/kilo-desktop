@@ -256,6 +256,11 @@ describe("UserPlugins — scanning", () => {
 			manifest("acme.keys", { permissions: { host: ["keychain"] } }),
 			/keychain/,
 		],
+		[
+			"the bundled-only sleep inhibitor",
+			manifest("acme.power", { permissions: { host: ["sleep-inhibitor"] } }),
+			/sleep-inhibitor/,
+		],
 	])("rejects a plugin with %s", async (_case, pluginManifest, message) => {
 		if (pluginManifest === undefined) {
 			await mkdir(path.join(directory, "broken"), { recursive: true });

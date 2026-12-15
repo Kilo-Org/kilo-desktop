@@ -157,6 +157,15 @@ const withActivity = (
 		return activity ? { ...record, activity } : null;
 	});
 
+export function applyPendingWakeups(chats: ChatRecords, id: string, pending: number | undefined) {
+	return withActivity(chats, id, (activity) => {
+		if (activity.pendingWakeups === pending) return null;
+		if (pending !== undefined) return { ...activity, pendingWakeups: pending };
+		const { pendingWakeups: _pendingWakeups, ...rest } = activity;
+		return rest;
+	});
+}
+
 type PendingKey = "pendingPermissionIds" | "pendingQuestionIds";
 
 const addPending = (key: PendingKey, id: string | undefined) => (activity: ChatActivity) =>
@@ -348,7 +357,12 @@ export function lineageOf(chats: ChatRecords, chatId: string): string[] {
 export function chatsAwaitingLineage(chats: ChatRecords): string[] {
 	const pending = new Set<string>();
 	for (const [id, record] of Object.entries(chats)) {
-		if (!isWorking(record.activity.status) && !needsAttention(record.activity)) continue;
+		if (
+			!isWorking(record.activity.status) &&
+			!needsAttention(record.activity) &&
+			!record.activity.pendingWakeups
+		)
+			continue;
 		const top = lineageOf(chats, id).at(-1)!;
 		if (!chats[top]?.info) pending.add(top);
 	}

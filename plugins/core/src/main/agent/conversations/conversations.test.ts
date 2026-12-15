@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { KernelDaemons, type DecisionAnswer, type PluginRegistration } from "@kilo-desktop/kernel";
@@ -18,7 +18,7 @@ import { bootAgent, cleanUpAgents, eventually, tempDir } from "../../../test/age
 import { desktopChat, FakeKiloChats, rawChat } from "../../../test/agent/fake-kilo-chats";
 import { FakeServer } from "../../../test/agent/fake-server";
 import { withWorktreeBranch } from ".";
-import type { CreateChatParams } from "./kilo-chat-client";
+import type { CreateChatParams, WakeupCount } from "./kilo-chat-client";
 
 afterEach(cleanUpAgents);
 
@@ -100,6 +100,197 @@ async function boot(
 const status = (sessionID: string, type: string) => ({
 	type: "session.status",
 	properties: { sessionID, status: { type } },
+});
+
+const wakeup = (sessionID: string, pending: number) => ({
+	type: "session.wakeup",
+	properties: { sessionID, pending },
+});
+
+function deferred<T>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((done) => {
+		resolve = done;
+	});
+	return { promise, resolve };
+}
+
+describe("pending chat wakeups", () => {
+	it("discovers an idle subagent on the live stream and invalidates its wakeups on disconnect", async () => {
+		const chats = new FakeKiloChats();
+		chats.chats = [desktopChat("ses_root"), desktopChat("ses_child", { parentId: "ses_root" })];
+		// The CLI lists roots on startup; the subagent's wakeup alone should reveal it.
+		chats.listChats = async () => chats.chats.filter((chat) => chat.parentId === null);
+		const { conversations, whenReady, state, events } = await boot({ chats });
+		await whenReady();
+		expect(state().connected).toBe(true);
+		expect(state().chats.ses_child).toBeUndefined();
+		chats.push(wakeup("ses_child", 2));
+		await eventually(() =>
+			expect(state().chats.ses_child?.activity).toMatchObject({
+				status: "idle",
+				pendingWakeups: 2,
+			}),
+		);
+		expect(events).toEqual(["created ses_child"]);
+		chats.push(wakeup("ses_child", 0));
+		await eventually(() => expect(state().chats.ses_child?.activity.pendingWakeups).toBe(0));
+		chats.push(wakeup("ses_child", 1));
+		await eventually(() => expect(state().chats.ses_child?.activity.pendingWakeups).toBe(1));
+		const disconnected: ReturnType<typeof state>[] = [];
+		conversations.subscribe(() => {
+			const next = state();
+			if (!next.connected) disconnected.push(next);
+		});
+		chats.end();
+		await eventually(() => expect(chats.subscriptions).toBe(2));
+		await eventually(() => expect(state().connected).toBe(true));
+		expect(disconnected[0]).toMatchObject({ ready: true, connected: false });
+		expect(disconnected[0]?.chats.ses_child?.activity.pendingWakeups ?? 0).toBe(0);
+		expect(state().chats.ses_child?.activity.pendingWakeups ?? 0).toBe(0);
+		expect(events.filter((event) => event.startsWith("turn-"))).toEqual([]);
+	});
+
+	it("refreshes only existing Desktop chat directories and discovers pre-existing subagent wakeups", async () => {
+		const scoped = await tempDir("kilo-wakeups-scoped-");
+		const unscoped = await tempDir("kilo-wakeups-unscoped-");
+		const other = await tempDir("kilo-wakeups-external-");
+		const chats = new FakeKiloChats();
+		chats.chats = [
+			desktopChat("ses_root", { directory: scoped }),
+			desktopChat("ses_duplicate", { directory: scoped }),
+			desktopChat("ses_child", { directory: scoped, parentId: "ses_root", metadata: null }),
+			desktopChat("ses_unscoped", { directory: unscoped, metadata: { "kilo-desktop": {} } }),
+			desktopChat("ses_missing", { directory: path.join(scoped, "removed-worktree") }),
+			desktopChat("ses_external", { directory: other, metadata: null }),
+		];
+		chats.listChats = async () => chats.chats.filter((chat) => chat.parentId === null);
+		const reads: string[] = [];
+		chats.wakeups = async (directory) => {
+			reads.push(directory);
+			return directory === scoped
+				? [{ sessionID: "ses_child", pending: 2 }]
+				: [{ sessionID: "ses_unscoped", pending: 1 }];
+		};
+		const { conversations, whenReady, state } = await boot({ chats });
+		await whenReady();
+		expect(reads).toEqual([]);
+		await expect(conversations.methods.refreshPendingWakeups(undefined)).resolves.toBe(true);
+		expect(reads.sort()).toEqual([scoped, unscoped].sort());
+		expect(state().chats.ses_child?.activity).toMatchObject({ status: "idle", pendingWakeups: 2 });
+		expect(state().chats.ses_unscoped?.activity.pendingWakeups).toBe(1);
+		expect(state().chats.ses_external).toBeUndefined();
+	});
+
+	it("does not restore a pending wakeup after a live zero or deletion overtakes a read", async () => {
+		const directory = await tempDir("kilo-wakeups-race-");
+		const chats = new FakeKiloChats();
+		chats.chats = ["ses_zero", "ses_deleted", "ses_unchanged"].map((id) =>
+			desktopChat(id, { directory }),
+		);
+		const reading = deferred<void>();
+		const reply = deferred<WakeupCount[]>();
+		let calls = 0;
+		chats.wakeups = async () => {
+			calls++;
+			reading.resolve();
+			return reply.promise;
+		};
+		const { conversations, whenReady, state } = await boot({ chats });
+		await whenReady();
+		const refresh = conversations.methods.refreshPendingWakeups(undefined);
+		await reading.promise;
+		const duplicate = conversations.methods.refreshPendingWakeups(undefined);
+		chats.push(wakeup("ses_zero", 0)); // Already zero in the projection, still a newer observation.
+		chats.push(status("ses_unchanged", "retry"));
+		await conversations.methods.delete({ id: "ses_deleted" });
+		await eventually(() => expect(state().chats.ses_unchanged?.activity.status).toBe("retry"));
+		reply.resolve(
+			["ses_zero", "ses_deleted", "ses_unchanged"].map((sessionID) => ({ sessionID, pending: 1 })),
+		);
+		await expect(Promise.all([refresh, duplicate])).resolves.toEqual([true, true]);
+		expect(calls).toBe(1);
+		expect(state().chats.ses_zero?.activity.pendingWakeups ?? 0).toBe(0);
+		expect(state().chats.ses_deleted).toBeUndefined();
+		expect(chats.reads).not.toContain("get ses_deleted");
+		expect(state().chats.ses_unchanged?.activity).toMatchObject({
+			status: "retry",
+			pendingWakeups: 1,
+		});
+	});
+
+	it("aborts a directory read on stream loss and does not use its late reply after reconnect", async () => {
+		const directory = await tempDir("kilo-wakeups-disconnect-");
+		const chats = new FakeKiloChats();
+		chats.chats = [desktopChat("ses_a", { directory })];
+		const reading = deferred<AbortSignal>();
+		const reply = deferred<WakeupCount[]>();
+		chats.wakeups = async (_, signal) => {
+			reading.resolve(signal);
+			return reply.promise;
+		};
+		const { conversations, whenReady, state } = await boot({ chats });
+		await whenReady();
+		const stale = conversations.methods.refreshPendingWakeups(undefined);
+		const signal = await reading.promise;
+		chats.end();
+		await eventually(() => expect(chats.subscriptions).toBe(2));
+		await eventually(() => expect(state().connected).toBe(true));
+		expect(signal.aborted).toBe(true);
+		chats.wakeups = async () => [{ sessionID: "ses_a", pending: 1 }];
+		await expect(conversations.methods.refreshPendingWakeups(undefined)).resolves.toBe(true);
+		reply.resolve([{ sessionID: "ses_a", pending: 2 }]);
+		await expect(stale).resolves.toBe(false);
+		expect(state().chats.ses_a?.activity.pendingWakeups).toBe(1);
+	});
+
+	it("expires only stale coverage and does not let an older in-flight read restore it", async () => {
+		let now = Date.now();
+		const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+		try {
+			const a = await tempDir("kilo-wakeups-stale-");
+			const b = await tempDir("kilo-wakeups-fresh-");
+			const chats = new FakeKiloChats();
+			chats.chats = [
+				desktopChat("ses_stale", { directory: a }),
+				desktopChat("ses_fresh", { directory: b }),
+			];
+			const aRows = [{ sessionID: "ses_stale", pending: 1 }];
+			const bRows = [{ sessionID: "ses_fresh", pending: 2 }];
+			chats.wakeups = async (directory) => (directory === a ? aRows : bRows);
+			const { conversations, whenReady, state } = await boot({ chats });
+			await whenReady();
+			await expect(conversations.methods.refreshPendingWakeups(undefined)).resolves.toBe(true);
+			now += 59_999;
+			chats.wakeups = async (directory) => {
+				if (directory === a) throw new Error("unavailable");
+				return bRows;
+			};
+			await expect(conversations.methods.refreshPendingWakeups(undefined)).resolves.toBe(false);
+			await conversations.methods.expirePendingWakeups(undefined);
+			expect(state().chats.ses_stale?.activity.pendingWakeups).toBe(1);
+			const reading = deferred<void>();
+			const reply = deferred<WakeupCount[]>();
+			chats.wakeups = async (directory) => {
+				if (directory !== a) return bRows;
+				reading.resolve();
+				return reply.promise;
+			};
+			const refresh = conversations.methods.refreshPendingWakeups(undefined);
+			await reading.promise;
+			now++;
+			await conversations.methods.expirePendingWakeups(undefined);
+			expect(state().chats.ses_stale?.activity.pendingWakeups).toBeUndefined();
+			expect(state().chats.ses_fresh?.activity.pendingWakeups).toBe(2);
+			reply.resolve(aRows);
+			await expect(refresh).resolves.toBe(false);
+			expect(state().chats.ses_stale?.activity.pendingWakeups).toBeUndefined();
+			await expect(conversations.methods.refreshPendingWakeups(undefined)).resolves.toBe(true);
+			expect(state().chats.ses_stale?.activity.pendingWakeups).toBe(1);
+		} finally {
+			clock.mockRestore();
+		}
+	});
 });
 
 describe("chat work completion", () => {
@@ -306,7 +497,7 @@ describe("following the server's chats", () => {
 		const chats = new FakeKiloChats();
 		chats.chats = [desktopChat("ses_a"), desktopChat("ses_cli", { metadata: {} })];
 		const { state, whenReady, release, events } = await boot({ chats, holdServer: true });
-		expect(state()).toEqual({ ready: false, chats: {}, declinedSignInTools: [] });
+		expect(state()).toEqual({ ready: false, connected: false, chats: {}, declinedSignInTools: [] });
 
 		release();
 		await whenReady();

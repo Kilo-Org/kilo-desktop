@@ -19,6 +19,7 @@ export const CHAT_COMMANDS = {
 	exitFocus: "kilo.chat/exit-focus",
 	/** Shown in keyboard help only: Focus handles ↑ ↓ itself. */
 	focusMove: "kilo.chat/focus-move",
+	toggleKeepAwake: "kilo.chat/toggle-keep-awake",
 } as const;
 
 /** kilo.chat's `kernel/telemetry-event` ids. */

@@ -259,21 +259,22 @@ plugin's files or kv; ask it through its domain object.
 Host primitives are kernel domain objects. Calling their methods needs the
 matching `permissions.host` entry; reading their state does not.
 
-| Permission        | Gives                                                                |
-| ----------------- | -------------------------------------------------------------------- |
-| `windows`         | `kernel/windows`: open, focus and close windows                      |
-| `dialogs`         | `kernel/dialogs`: open / save / message dialogs                      |
-| `clipboard`       | `kernel/clipboard`                                                   |
-| `os`              | `kernel/os`: open URLs, reveal files                                 |
-| `notifications`   | `kernel/notifications`: OS notifications                             |
-| `keychain`        | `kernel/keychain`: secrets                                           |
-| `appearance`      | `kernel/native-theme`                                                |
-| `app-menu`        | `kernel/app-menu`: the calling window's menu                         |
-| `updater`         | `kernel/updater`                                                     |
-| `data-collection` | `kernel/data-collection`: consent                                    |
-| `browser-host`    | `mainHost(sdk).browser`: the embedded browser                        |
-| `plugins`         | `kernel/plugins`: turn plugins on or off                             |
-| `embedded-hosts`  | Reserved; embedded frames are granted by `permissions.embeddedHosts` |
+| Permission        | Gives                                                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `windows`         | `kernel/windows`: open, focus and close windows                                                            |
+| `dialogs`         | `kernel/dialogs`: open / save / message dialogs                                                            |
+| `clipboard`       | `kernel/clipboard`                                                                                         |
+| `os`              | `kernel/os`: open URLs, reveal files                                                                       |
+| `notifications`   | `kernel/notifications`: OS notifications                                                                   |
+| `keychain`        | `kernel/keychain`: secrets                                                                                 |
+| `appearance`      | `kernel/native-theme`                                                                                      |
+| `app-menu`        | `kernel/app-menu`: the calling window's menu                                                               |
+| `updater`         | `kernel/updater`                                                                                           |
+| `data-collection` | `kernel/data-collection`: consent                                                                          |
+| `browser-host`    | `mainHost(sdk).browser`: the embedded browser                                                              |
+| `sleep-inhibitor` | `mainHost(sdk).sleepInhibitor`: an idle system sleep lease, desktop main only; not granted to user plugins |
+| `plugins`         | `kernel/plugins`: turn plugins on or off                                                                   |
+| `embedded-hosts`  | Reserved; embedded frames are granted by `permissions.embeddedHosts`                                       |
 
 `permissions.protocols` lists URL schemes the plugin serves (registered
 before the app is ready; `mainHost(sdk).protocol`), and

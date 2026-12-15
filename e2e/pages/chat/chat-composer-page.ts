@@ -136,6 +136,10 @@ export class ChatComposerPage {
 		await click(this.sendButton());
 	}
 
+	async stopGenerating(): Promise<void> {
+		await click(this.agentPane().getByTestId("kilo-composer-stop"));
+	}
+
 	async pressKey(key: string): Promise<void> {
 		await pressLocatorKeyboard(this.messageInput(), key);
 	}

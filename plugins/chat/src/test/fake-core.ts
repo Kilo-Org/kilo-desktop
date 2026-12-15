@@ -258,6 +258,8 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 				declinedSignInTools: [...(options.declinedSignInTools ?? [])],
 			},
 			methods: {
+				refreshPendingWakeups: () => false,
+				expirePendingWakeups: () => {},
 				create: (input) => {
 					calls.create(input);
 					if (options.createError) throw new KernelError("UNAVAILABLE", options.createError);

@@ -48,6 +48,8 @@ export const chatActivitySchema = z.object({
 	lastError: chatErrorSchema.optional(),
 	pendingPermissionIds: z.array(z.string()),
 	pendingQuestionIds: z.array(z.string()),
+	/** Pending one-shot schedule_wakeup tasks, independent of turn activity. */
+	pendingWakeups: z.number().int().nonnegative().optional(),
 });
 export type ChatActivity = z.output<typeof chatActivitySchema>;
 
@@ -174,6 +176,8 @@ export const Chats = defineDomainObject({
 	description: "Kilo chats (Kilo sessions): activity, prompts, permission requests and questions.",
 	state: z.object({
 		ready: z.boolean(),
+		/** A live event stream whose initial or reconnect resync has finished. */
+		connected: z.boolean().optional(),
 		chats: z.record(z.string(), chatSummarySchema),
 		/**
 		 * Plugins whose sign-in tools the person chose to go without: their
@@ -243,6 +247,10 @@ export const Chats = defineDomainObject({
 		 * refused tool) until the person signs in. Does nothing while signed in.
 		 */
 		declineSignInTools: method(z.object({ pluginId: z.string().min(1) }), nothing),
+		/** Main only. Returns whether every eligible directory was read on this live connection. */
+		refreshPendingWakeups: method(nothing, z.boolean()),
+		/** Main only. Drops positive counts that have not been observed for at least 60 seconds. */
+		expirePendingWakeups: method(nothing, nothing),
 	},
 	events: {
 		/** A chat joined the list. */

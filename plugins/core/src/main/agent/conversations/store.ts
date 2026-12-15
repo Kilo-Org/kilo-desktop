@@ -1,7 +1,12 @@
+import path from "node:path";
+
+import { hasKiloDesktopSessionMetadata } from "../../../contracts";
 import {
 	applyHydratedStatus,
 	applyKiloEvent,
+	applyPendingWakeups,
 	IDLE,
+	lineageOf,
 	resetActivity,
 	sameInfo,
 	type ChatActivity,
@@ -10,6 +15,7 @@ import {
 	type ChatRecords,
 	type KiloEvent,
 } from "./activity";
+import type { WakeupCount } from "./kilo-chat-client";
 
 export interface PendingRequest {
 	readonly id: string;
@@ -32,6 +38,7 @@ export interface ActivitySnapshot {
 }
 
 type PendingKey = "pendingPermissionIds" | "pendingQuestionIds";
+const WAKEUP_STALE_MS = 60_000;
 
 const isWorking = (activity: ChatActivity) =>
 	activity.status === "busy" || activity.status === "retry";
@@ -52,10 +59,17 @@ const chatIdOf = (event: KiloEvent): string | undefined => {
  * answered ids are remembered until a clean read). A read whose epoch is
  * current replaces what it covers; one that raced, or that could only reach
  * some directories, is merged instead.
+ *
+ * Wakeups use a separate revision clock: even an unchanged live zero fences
+ * a racing snapshot, but neither changes status/prompt hydration. A dropped
+ * stream clears the observations and their deletion fences together.
  */
 export class ConversationStore {
 	#chats: ChatRecords = {};
 	#epoch = 0;
+	#wakeupRevision = 0;
+	readonly #wakeups = new Map<string, { revision: number; observedAt: number }>();
+	readonly #deleted = new Set<string>();
 	readonly #touched = new Map<string, number>();
 	readonly #cleared: Record<PendingKey, Set<string>> = {
 		pendingPermissionIds: new Set(),
@@ -68,23 +82,48 @@ export class ConversationStore {
 		return this.#chats;
 	}
 
-	/** Bumps on every live change. */
+	/** Bumps on live changes to chat info, status or interactive prompts. */
 	get epoch(): number {
 		return this.#epoch;
 	}
 
+	get wakeupRevision(): number {
+		return this.#wakeupRevision;
+	}
+
 	apply(event: KiloEvent): boolean {
+		const chatId = chatIdOf(event);
+		if (event.type === "session.wakeup") {
+			const { pending } = event.properties;
+			if (!chatId || typeof pending !== "number" || !Number.isSafeInteger(pending) || pending < 0)
+				return false;
+			if (this.#cannotOwnWakeups(chatId)) return false;
+			const before = this.#chats[chatId];
+			const changed = this.#observeWakeup(
+				chatId,
+				pending || (before?.activity.pendingWakeups === undefined ? undefined : 0),
+			);
+			const record = this.#chats[chatId];
+			if (event.directory && record && !record.directory) {
+				this.#chats = { ...this.#chats, [chatId]: { ...record, directory: event.directory } };
+				return true;
+			}
+			return changed;
+		}
+		if (chatId && event.type === "session.deleted") {
+			this.#deleted.add(chatId);
+			this.#wakeups.delete(chatId);
+		}
 		const before = this.#chats;
 		const after = applyKiloEvent(before, event, this.now());
 		if (after === before) return false;
-		const chatId = chatIdOf(event);
 		this.#epoch += 1;
 		if (chatId) {
 			this.#touched.set(chatId, this.#epoch);
 			for (const key of ["pendingPermissionIds", "pendingQuestionIds"] as const) {
 				const was = before[chatId]?.activity[key] ?? [];
-				const now = after[chatId]?.activity[key] ?? [];
-				for (const id of was) if (!now.includes(id)) this.#cleared[key].add(id);
+				const now = new Set(after[chatId]?.activity[key]);
+				for (const id of was) if (!now.has(id)) this.#cleared[key].add(id);
 				for (const id of now) this.#cleared[key].delete(id);
 			}
 		}
@@ -155,8 +194,77 @@ export class ConversationStore {
 		this.#chats = resetActivity(this.#chats);
 	}
 
+	clearWakeups(): void {
+		for (const id of this.#wakeups.keys()) {
+			this.#chats = applyPendingWakeups(this.#chats, id, undefined);
+		}
+		this.#wakeups.clear();
+		this.#deleted.clear();
+	}
+
+	pruneWakeups(): void {
+		for (const id of this.#wakeups.keys()) {
+			if (this.#chats[id]?.activity.pendingWakeups !== undefined && this.#cannotOwnWakeups(id)) {
+				this.#observeWakeup(id, undefined);
+			}
+		}
+	}
+
+	expireWakeups(): boolean {
+		const cutoff = this.now() - WAKEUP_STALE_MS;
+		let changed = false;
+		for (const [id, observation] of this.#wakeups) {
+			if (observation.observedAt <= cutoff && this.#chats[id]?.activity.pendingWakeups) {
+				this.#observeWakeup(id, undefined);
+				changed = true;
+			}
+		}
+		return changed;
+	}
+
+	hydrateWakeups(
+		directory: string,
+		chatIds: readonly string[],
+		rows: readonly WakeupCount[],
+		sinceRevision: number,
+	): boolean {
+		const before = this.#chats;
+		const counts = new Map(rows.map(({ sessionID, pending }) => [sessionID, pending]));
+		for (const id of new Set([...chatIds, ...counts.keys()])) {
+			if (this.#cannotOwnWakeups(id) || (this.#wakeups.get(id)?.revision ?? 0) > sinceRevision)
+				continue;
+			const record = this.#chats[id];
+			const knownDirectory = record?.info?.directory ?? record?.directory;
+			if (knownDirectory && path.resolve(knownDirectory) !== directory) continue;
+			const pending = counts.get(id);
+			if (pending || record?.activity.pendingWakeups !== undefined) {
+				this.#observeWakeup(id, pending || undefined);
+			}
+		}
+		return before !== this.#chats;
+	}
+
+	#observeWakeup(id: string, pending: number | undefined): boolean {
+		this.#wakeups.set(id, { revision: ++this.#wakeupRevision, observedAt: this.now() });
+		const next = applyPendingWakeups(this.#chats, id, pending);
+		if (next === this.#chats) return false;
+		this.#chats = next;
+		return true;
+	}
+
+	#cannotOwnWakeups(id: string): boolean {
+		const top = lineageOf(this.#chats, id).at(-1)!;
+		const info = this.#chats[top]?.info;
+		return (
+			this.#deleted.has(id) ||
+			this.#deleted.has(top) ||
+			(info?.parentId === null && !hasKiloDesktopSessionMetadata(info.metadata))
+		);
+	}
+
 	#withInfos(next: Record<string, ChatRecord>, infos: readonly ChatInfo[]) {
 		for (const info of infos) {
+			if (this.#deleted.has(info.id)) continue;
 			const record = next[info.id];
 			if (record?.info && (record.info.updatedAt > info.updatedAt || sameInfo(record.info, info))) {
 				continue;

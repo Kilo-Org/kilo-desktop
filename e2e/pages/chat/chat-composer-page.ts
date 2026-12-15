@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 
+import { expect } from "@playwright/test";
 import {
 	clear,
 	click,
@@ -96,8 +97,9 @@ export class ChatComposerPage {
 	}
 
 	/**
-	 * The launcher stays mounted when New session is clicked on it, so text a
-	 * previous test typed but never sent would still be in the starter.
+	 * The launcher stays mounted when New session is clicked on it, so a
+	 * previous test's unsent text and attachments would still be in the
+	 * starter. Opening it clears both.
 	 */
 	private async openStarter(): Promise<void> {
 		await openNewSession();
@@ -228,10 +230,11 @@ export class ChatComposerPage {
 	}
 
 	/**
-	 * Playwright has no OS drag, so dispatch the browser drop the dropzone
-	 * listens for: a DataTransfer holding a File built from the fixture's bytes.
-	 * The dropzone reads `dataTransfer.files` and runs the same adapter path as
-	 * the file picker.
+	 * Playwright has no OS drag, so replay the browser drag the dropzone listens
+	 * for (`dragenter`, `dragover`, `drop`, same DataTransfer holding a File
+	 * built from the fixture's bytes), mirroring the composer's browser tests.
+	 * The dropzone then reads `dataTransfer.files` and runs the same adapter
+	 * path as the file picker.
 	 */
 	async dropAttachment(file: { path: string; name: string; mimeType?: string }): Promise<void> {
 		const base64 = readFileSync(file.path).toString("base64");
@@ -244,9 +247,11 @@ export class ChatComposerPage {
 				}
 				const dataTransfer = new DataTransfer();
 				dataTransfer.items.add(new File([bytes], payload.name, { type: payload.mimeType }));
-				element.dispatchEvent(
-					new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }),
-				);
+				for (const type of ["dragenter", "dragover", "drop"]) {
+					element.dispatchEvent(
+						new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }),
+					);
+				}
 			},
 			{ base64, name: file.name, mimeType: file.mimeType ?? "" },
 		);
@@ -259,16 +264,23 @@ export class ChatComposerPage {
 	 * dimensions are the identity; the click runs in-page against the match.
 	 */
 	async removeAttachmentWithThumbnailWidth(pixelWidth: number): Promise<void> {
-		await this.attachmentRoots().evaluateAll((roots, expectedWidth) => {
-			for (const root of roots) {
-				const thumb = root.querySelector<HTMLImageElement>(".aui-attachment-tile-image");
-				const remove = root.querySelector<HTMLButtonElement>(".aui-attachment-tile-remove");
-				if (!thumb || !remove || thumb.naturalWidth !== expectedWidth) continue;
-				remove.click();
-				return;
-			}
-			throw new Error(`No composer attachment thumbnail was ${expectedWidth}px wide`);
-		}, pixelWidth);
+		// Tiles mount and decode their blob-URL thumbnails asynchronously, so a
+		// first read can see no root, or `naturalWidth === 0`; retry the lookup.
+		await expect(async () => {
+			const removed = await this.attachmentRoots().evaluateAll((roots, expectedWidth) => {
+				for (const root of roots) {
+					const thumb = root.querySelector<HTMLImageElement>(".aui-attachment-tile-image");
+					const remove = root.querySelector<HTMLButtonElement>(".aui-attachment-tile-remove");
+					if (!thumb || !remove || thumb.naturalWidth !== expectedWidth) continue;
+					remove.click();
+					return true;
+				}
+				return false;
+			}, pixelWidth);
+			expect(removed, `A decoded ${pixelWidth}px-wide composer thumbnail should be removable`).toBe(
+				true,
+			);
+		}).toPass({ timeout: 15_000 });
 	}
 
 	/** The launcher keeps a previous test's unsent attachments across New session. */

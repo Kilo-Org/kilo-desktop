@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 const FILES_DIR = path.join(import.meta.dirname, "files");
@@ -6,6 +6,15 @@ const FILES_DIR = path.join(import.meta.dirname, "files");
 /** Reads the fixture's real on-disk size instead of hardcoding it, so content-fidelity assertions never drift from the committed file. */
 function fileByteLength(filePath: string): number {
 	return statSync(filePath).size;
+}
+
+/** Reads a PNG's IHDR width (big-endian bytes 16-19), so the fixture metadata can't drift from the committed file. */
+function pngWidth(filePath: string): number {
+	const header = readFileSync(filePath).subarray(0, 24);
+	if (header.length < 24 || header.toString("ascii", 1, 4) !== "PNG") {
+		throw new Error(`${filePath} is not a PNG`);
+	}
+	return header.readUInt32BE(16);
 }
 
 export type AttachmentFixture = {
@@ -41,7 +50,7 @@ export const chatAttachmentData = {
 		promptMarker: "ATTACH-IMAGE-7f1c",
 		expectedByteLength: fileByteLength(path.join(FILES_DIR, "sample-receipt.png")),
 		mimeType: "image/png",
-		pixelWidth: 16,
+		pixelWidth: pngWidth(path.join(FILES_DIR, "sample-receipt.png")),
 	},
 	/** Second, differently-sized PNG so a two-attachment send can tell the parts apart by byte length. */
 	photo: {
@@ -49,7 +58,7 @@ export const chatAttachmentData = {
 		name: "sample-photo.png",
 		expectedByteLength: fileByteLength(path.join(FILES_DIR, "sample-photo.png")),
 		mimeType: "image/png",
-		pixelWidth: 32,
+		pixelWidth: pngWidth(path.join(FILES_DIR, "sample-photo.png")),
 	},
 	pdf: {
 		path: path.join(FILES_DIR, "sample-document.pdf"),

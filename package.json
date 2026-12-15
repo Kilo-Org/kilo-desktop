@@ -68,7 +68,7 @@
 		"oxlint": "^1.97.0",
 		"react-doctor": "0.9.23",
 		"tsrs": "0.25.0-ts7.1.0-beta",
-		"tsx": "^4.23.15",
+		"tsx": "^4.23.16",
 		"turbo": "^2.11.14",
 		"typescript": "catalog:",
 		"vitest": "catalog:",

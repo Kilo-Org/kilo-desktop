@@ -365,6 +365,7 @@ export class NotebookPage {
 
 	/** Waits for the kernel to finish connecting, which the run steps depend on. */
 	async verifyKernelConnected(paneId: string): Promise<void> {
+		await this.verifyFrameVisible(paneId);
 		await expectElementToBeVisible(
 			this.frameBody(paneId).getByRole("status", { name: notebookData.frameUi.kernelStatus }),
 			{
@@ -382,6 +383,7 @@ export class NotebookPage {
 
 	/** The frame's toolbar, a fresh untitled notebook's cells, and a kernel that started on its own. */
 	async verifyNotebookShell(paneId: string): Promise<void> {
+		await this.verifyFrameVisible(paneId);
 		const ui = notebookData.frameUi;
 		const frame = this.frameBody(paneId);
 		for (const name of [ui.addCodeCell, ui.addMarkdownCell, ui.runAllCells]) {
@@ -690,7 +692,6 @@ export class NotebookPage {
 		return (
 			(await this.frameBody(paneId)
 				.getByRole("status", { name: notebookData.frameUi.kernelStatus })
-				.first()
 				.getAttribute("aria-label")) ?? ""
 		);
 	}

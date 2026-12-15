@@ -17,7 +17,6 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 import { useApprovePlan } from "../plan/use-approve-plan";
 
 import { useChatAgentSelection } from "../selection/ChatAgentSelectionContext";
-import { ComposerChatOnlyHint } from "../selection/composer-chat-only-hint";
 import { cycleCatalogAgent, OPTIMISTIC_AGENT_CATALOG } from "../selection/agent-catalog";
 import { useRunTypedClientSlashCommand } from "../slash-commands/client-slash-commands";
 import { ComposerSubagentStrip } from "../subagents/ComposerSubagentStrip";
@@ -108,7 +107,6 @@ export const Composer: FC<{ isDraft: boolean }> = ({ isDraft }) => {
 					<ComposerSubagentStrip />
 					<ComposerTaskList />
 					<ComposerQueue steerOnEnter={hasMessageQueue && isComposerEmpty} />
-					<ComposerChatOnlyHint />
 					<ComposerPrimitive.AttachmentDropzone
 						render={
 							<div

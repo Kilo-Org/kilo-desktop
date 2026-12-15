@@ -202,6 +202,16 @@ export class ConversationStore {
 		this.#deleted.clear();
 	}
 
+	clearDirectoryWakeups(directory: string): boolean {
+		const before = this.#chats;
+		for (const id of this.#wakeups.keys()) {
+			const record = before[id];
+			const location = record?.info?.directory ?? record?.directory;
+			if (location && path.resolve(location) === directory) this.#observeWakeup(id, undefined);
+		}
+		return before !== this.#chats;
+	}
+
 	pruneWakeups(): void {
 		for (const id of this.#wakeups.keys()) {
 			if (this.#chats[id]?.activity.pendingWakeups !== undefined && this.#cannotOwnWakeups(id)) {
@@ -238,7 +248,10 @@ export class ConversationStore {
 			if (knownDirectory && path.resolve(knownDirectory) !== directory) continue;
 			const pending = counts.get(id);
 			if (pending || record?.activity.pendingWakeups !== undefined) {
-				this.#observeWakeup(id, pending || undefined);
+				this.#observeWakeup(id, pending ?? 0);
+				if (!knownDirectory) {
+					this.#chats = { ...this.#chats, [id]: { ...this.#chats[id]!, directory } };
+				}
 			}
 		}
 		return before !== this.#chats;

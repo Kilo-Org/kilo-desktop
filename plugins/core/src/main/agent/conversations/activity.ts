@@ -354,13 +354,12 @@ export function lineageOf(chats: ChatRecords, chatId: string): string[] {
  * For each chat working or waiting on the user, the topmost ancestor whose
  * info is unknown: the next one to look up to learn whether it is this app's.
  */
-export function chatsAwaitingLineage(chats: ChatRecords): string[] {
+export function chatsAwaitingLineage(chats: ChatRecords, wakeupsOnly = false): string[] {
 	const pending = new Set<string>();
 	for (const [id, record] of Object.entries(chats)) {
 		if (
-			!isWorking(record.activity.status) &&
-			!needsAttention(record.activity) &&
-			!record.activity.pendingWakeups
+			!record.activity.pendingWakeups &&
+			(wakeupsOnly || (!isWorking(record.activity.status) && !needsAttention(record.activity)))
 		)
 			continue;
 		const top = lineageOf(chats, id).at(-1)!;

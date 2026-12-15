@@ -68,11 +68,11 @@ export type WakeupCount = z.output<typeof wakeupCountSchema>;
  */
 export interface KiloChatClient {
 	/** Every root chat, archived included, from every project. */
-	listChats(): Promise<ChatInfo[]>;
+	listChats(signal?: AbortSignal): Promise<ChatInfo[]>;
 	getChat(id: string, signal?: AbortSignal): Promise<ChatInfo | undefined>;
-	statuses(directory?: string): Promise<Record<string, { type: string }>>;
-	pendingPermissions(directory?: string): Promise<PendingRequest[]>;
-	pendingQuestions(directory?: string): Promise<PendingRequest[]>;
+	statuses(directory?: string, signal?: AbortSignal): Promise<Record<string, { type: string }>>;
+	pendingPermissions(directory?: string, signal?: AbortSignal): Promise<PendingRequest[]>;
+	pendingQuestions(directory?: string, signal?: AbortSignal): Promise<PendingRequest[]>;
 	wakeups(directory: string, signal: AbortSignal): Promise<WakeupCount[]>;
 	permissionRequests(directory: string): Promise<PermissionRequest[]>;
 	/** The server's global event stream, until `signal` aborts or the server ends it. */
@@ -154,32 +154,35 @@ export function createKiloChatClient(
 		},
 	});
 	const options = { throwOnError: true } as const;
+	const readOptions = (signal?: AbortSignal) => (signal ? { ...options, signal } : options);
 	const toInfo = (value: unknown) => {
 		const info = readChatInfo(value);
 		if (!info) throw new Error("The Kilo server returned an unreadable chat.");
 		return info;
 	};
 	return {
-		async listChats() {
+		async listChats(signal) {
 			const rows = await listAllSessionPages(async (query) => {
-				const { data } = await client.experimental.session.list(query, options);
+				const { data } = await client.experimental.session.list(query, readOptions(signal));
 				return (data ?? []) as unknown as { id: string; time: { updated: number } }[];
 			});
 			return rows.flatMap((row) => readChatInfo(row) ?? []);
 		},
 		async getChat(sessionID, signal) {
-			const { data } = await client.session.get(
+			const { data, response, error } = await client.session.get(
 				{ sessionID },
-				{ ...options, ...(signal ? { signal } : {}) },
+				{ ...(signal ? { signal } : {}) },
 			);
-			return readChatInfo(data);
+			if (response?.status === 404) return undefined;
+			if (error !== undefined) throw error;
+			return toInfo(data);
 		},
-		async statuses(directory) {
-			const { data } = await client.session.status(at(directory), options);
+		async statuses(directory, signal) {
+			const { data } = await client.session.status(at(directory), readOptions(signal));
 			return (data ?? {}) as Record<string, { type: string }>;
 		},
-		async pendingPermissions(directory) {
-			const { data } = await client.permission.list(at(directory), options);
+		async pendingPermissions(directory, signal) {
+			const { data } = await client.permission.list(at(directory), readOptions(signal));
 			return (data ?? []).map(({ id, sessionID }) => ({ id, sessionID }));
 		},
 		async permissionRequests(directory) {
@@ -192,8 +195,8 @@ export function createKiloChatClient(
 				metadata: { ...metadata },
 			}));
 		},
-		async pendingQuestions(directory) {
-			const { data } = await client.question.list(at(directory), options);
+		async pendingQuestions(directory, signal) {
+			const { data } = await client.question.list(at(directory), readOptions(signal));
 			return (data ?? []).map(({ id, sessionID }) => ({ id, sessionID }));
 		},
 		async wakeups(directory, signal) {

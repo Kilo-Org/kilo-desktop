@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -120,7 +120,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
  *   current statuses and pending prompts, which merge with what the stream
  *   said meanwhile (`ConversationStore`). Prompts and statuses live in the
  *   server's per-directory instances, so besides the default directory the
- *   read covers the directories of chats already working or waiting.
+ *   read covers the directories of chats already working or waiting and those
+ *   whose wakeups may have started a turn during a stream gap.
  * - A server that stops takes its turns and prompts with it: activity is
  *   settled and `ready` goes false until the next read. Chats stay listed.
  * - Subagent chats are listed once known (from events, or looked up by id
@@ -167,6 +168,9 @@ export function provideConversations(
 	let ready = false;
 	let current: { key: string; client: KiloChatClient; connection: ServerConnection } | undefined;
 	const drains = new Map<string, { token: string; controller: AbortController } | null>();
+	// /kilocode/wakeups boots a cold instance in the pinned CLI. Only current
+	// stream evidence permits snapshots; older sightings are for reconnect hints.
+	const liveDirectories = new Map<string, { readonly signal: AbortSignal }>();
 	let activeStream:
 		| {
 				client: KiloChatClient;
@@ -566,18 +570,25 @@ export function provideConversations(
 				const candidate = chat.directory ?? store.chats[chat.id]?.directory;
 				if (!candidate || !path.isAbsolute(candidate)) continue;
 				const directory = path.resolve(candidate);
-				if (scanned.has(directory)) continue;
+				if (scanned.has(directory) || liveDirectories.get(directory)?.signal !== signal) continue;
 				let ids = directories.get(directory);
 				if (!ids) directories.set(directory, (ids = []));
 				ids.push(chat.id);
 			}
-			if (directories.size === 0) return complete && expiryRevision === stream.wakeupExpiryRevision;
+			if (directories.size === 0) {
+				await resolveLineage(client, signal, true);
+				return (
+					complete &&
+					!signal.aborted &&
+					expiryRevision === stream.wakeupExpiryRevision &&
+					!chatsAwaitingLineage(store.chats, true).some((id) => !missingLineage.has(id))
+				);
+			}
 			entries = directories.entries();
 			await Promise.all(
 				Array.from({ length: Math.min(WAKEUP_READ_CONCURRENCY, directories.size) }, readDirectory),
 			);
 			if (signal.aborted) return false;
-			await resolveLineage(client, signal, true);
 		}
 		return false;
 	}
@@ -587,26 +598,70 @@ export function provideConversations(
 		directory: string,
 		ids: readonly string[],
 	): Promise<boolean> {
+		const instance = liveDirectories.get(directory);
+		if (instance?.signal !== signal) return true;
 		try {
-			const exists = await stat(directory).then(
-				(info) => info.isDirectory(),
-				(error: NodeJS.ErrnoException) => {
+			const stillCanonical = await stat(directory)
+				.then(
+					async (info) =>
+						info.isDirectory() && path.resolve(await realpath(directory)) === directory,
+				)
+				.catch((error: NodeJS.ErrnoException) => {
 					if (error.code === "ENOENT" || error.code === "ENOTDIR") return false;
 					throw error;
-				},
-			);
+				});
 			if (signal.aborted) return false;
+			if (liveDirectories.get(directory) !== instance) return true;
+			if (!stillCanonical) {
+				forgetLiveDirectories([directory]);
+				return true;
+			}
 			const readSignal = AbortSignal.any([signal, AbortSignal.timeout(WAKEUP_READ_TIMEOUT_MS)]);
 			const since = store.wakeupRevision;
-			const rows = exists ? await client.wakeups(directory, readSignal) : [];
+			const rows = await client.wakeups(directory, readSignal);
 			if (readSignal.aborted) return false;
+			if (liveDirectories.get(directory) !== instance) return true;
 			if (store.hydrateWakeups(directory, ids, rows, since)) {
 				publish({ activity: false });
-				void resolveLineage(client, signal, true);
 			}
 			return true;
 		} catch {
 			return false;
+		}
+	}
+
+	function noteLiveDirectory(candidate: string, signal: AbortSignal) {
+		// The CLI decodes the routed directory after reading the query parameter.
+		if (signal.aborted || !path.isAbsolute(candidate) || /%[\da-f]{2}/i.test(candidate)) return;
+		const directory = path.resolve(candidate);
+		if (liveDirectories.get(directory)?.signal !== signal)
+			liveDirectories.set(directory, { signal });
+	}
+
+	function forgetLiveDirectories(directories: Iterable<string>) {
+		let changed = false;
+		for (const directory of directories) {
+			liveDirectories.delete(directory);
+			if (store.clearDirectoryWakeups(directory)) changed = true;
+		}
+		if (changed) publish({ activity: false });
+	}
+
+	function observeDirectory(event: KiloEvent, signal: AbortSignal) {
+		if (event.type === "global.disposed") {
+			forgetLiveDirectories(liveDirectories.keys());
+		} else if (event.type === "server.instance.disposed") {
+			const directory = event.properties.directory ?? event.directory;
+			if (typeof directory === "string" && path.isAbsolute(directory)) {
+				forgetLiveDirectories([path.resolve(directory)]);
+			}
+		} else if (
+			event.directory &&
+			(event.type === "session.created" ||
+				event.type === "session.status" ||
+				event.type === "session.wakeup")
+		) {
+			noteLiveDirectory(event.directory, signal);
 		}
 	}
 
@@ -706,6 +761,8 @@ export function provideConversations(
 			});
 	}
 
+	const wakeupStatusHints = new Set<string>();
+
 	function endStream(signal: AbortSignal) {
 		if (activeStream?.signal !== signal) return;
 		const { controller } = activeStream;
@@ -714,6 +771,13 @@ export function provideConversations(
 		for (const [id, request] of drains) {
 			drains.set(id, null);
 			request?.controller.abort();
+		}
+		// A wakeup can turn into a busy chat before the next stream connects.
+		// Retain its directory for hydration, not the wakeup or its sleep lease.
+		for (const chat of Object.values(provider.state.chats)) {
+			if (chat.activity.pendingWakeups && chat.directory) {
+				wakeupStatusHints.add(path.resolve(chat.directory));
+			}
 		}
 		store.clearWakeups();
 		publish({ activity: false });
@@ -749,6 +813,8 @@ export function provideConversations(
 	}
 
 	function stop() {
+		liveDirectories.clear();
+		wakeupStatusHints.clear();
 		for (const id of drains.keys()) cancelDrain(id);
 		activeStream = undefined;
 		if (!sync) return;
@@ -781,7 +847,6 @@ export function provideConversations(
 				const streaming = consume(client, attempt.signal);
 				await Promise.race([streaming, hydrate(client, connection, attempt.signal)]);
 				if (signal.aborted) return;
-				delay = firstDelay;
 				if (activeStream === stream) {
 					stream.hydrated = true;
 					// `settle` counts this read synchronously: a search it didn't settle needs another.
@@ -796,7 +861,9 @@ export function provideConversations(
 					publish({ activity: false });
 					for (const id of drains.keys()) requestDrain(id);
 				}
-				await streaming;
+				await streaming.finally(() => {
+					if (stream.connected && stream.hydrated) delay = firstDelay;
+				});
 			} catch (error) {
 				if (!signal.aborted) sdk.logger.warn(`Kilo chat stream stopped: ${errorText(error)}`);
 			} finally {
@@ -816,6 +883,7 @@ export function provideConversations(
 		try {
 			for await (const event of client.events(signal)) {
 				if (signal.aborted) return;
+				observeDirectory(event, signal);
 				if (
 					event.type === "server.connected" &&
 					activeStream?.signal === signal &&
@@ -862,9 +930,25 @@ export function provideConversations(
 		connection: ServerConnection,
 		signal: AbortSignal,
 	) {
-		lookedUp.clear();
+		missingLineage.clear();
 		const since = store.epoch;
+		const defaultDirectory = path.resolve(connection.globalDirectory);
+		const hints = await Promise.all(
+			[...wakeupStatusHints].map(async (directory) => {
+				const lifetime = liveDirectories.get(directory);
+				const valid = lifetime && (await realpath(directory).catch(() => undefined)) === directory;
+				return { directory, lifetime, valid };
+			}),
+		);
+		if (signal.aborted) return;
 		const directories = new Set<string>();
+		for (const hint of hints) {
+			if (liveDirectories.get(hint.directory) !== hint.lifetime) continue;
+			if (!hint.valid) wakeupStatusHints.delete(hint.directory);
+			else if (hint.directory !== defaultDirectory) {
+				directories.add(hint.directory);
+			}
+		}
 		for (const record of Object.values(store.chats)) {
 			const directory = record.info?.directory ?? record.directory;
 			if (directory && directory !== connection.globalDirectory && isActive(record)) {
@@ -872,10 +956,21 @@ export function provideConversations(
 			}
 		}
 		const [chats, activity] = await Promise.all([
-			client.listChats(),
-			readActivity(client, [...directories]),
+			client.listChats(signal),
+			readActivity(client, [...directories], signal),
 		]);
 		if (signal.aborted) return;
+		const read = new Set(activity.statusDirectories);
+		for (const hint of hints) {
+			if (
+				hint.valid &&
+				read.has(hint.directory === defaultDirectory ? undefined : hint.directory) &&
+				liveDirectories.get(hint.directory) === hint.lifetime
+			) {
+				wakeupStatusHints.delete(hint.directory);
+				noteLiveDirectory(hint.directory, signal);
+			}
+		}
 		store.replaceRoots(chats, since);
 		store.hydrateActivity(activity, since);
 		publish({ activity: false });
@@ -884,21 +979,28 @@ export function provideConversations(
 
 	/** The lookup in flight; one whose stream was dropped is never joined, as it won't finish its work. */
 	let lineageRun: { readonly promise: Promise<void>; readonly signal: AbortSignal } | undefined;
-	const lookedUp = new Set<string>();
+	const missingLineage = new Set<string>();
 
 	function resolveLineage(client: KiloChatClient, signal: AbortSignal, live: boolean) {
 		if (lineageRun && !lineageRun.signal.aborted) return lineageRun.promise;
 		const promise: Promise<void> = (async () => {
+			const attempted = new Set<string>();
 			for (let depth = 0; depth < MAX_LINEAGE_DEPTH && !signal.aborted; depth++) {
-				const ids = chatsAwaitingLineage(store.chats).filter((id) => !lookedUp.has(id));
-				if (ids.length === 0) return;
-				for (const id of ids) lookedUp.add(id);
-				const readSignal = AbortSignal.any([signal, AbortSignal.timeout(LINEAGE_READ_TIMEOUT_MS)]);
-				const found = await Promise.all(
-					ids.map((id) => client.getChat(id, readSignal).catch(() => undefined)),
+				const ids = chatsAwaitingLineage(store.chats).filter(
+					(id) => !missingLineage.has(id) && !attempted.has(id),
 				);
-				const infos = found.filter((info) => info !== undefined);
-				if (infos.length === 0 || signal.aborted) return;
+				if (ids.length === 0) return;
+				for (const id of ids) attempted.add(id);
+				const readSignal = AbortSignal.any([signal, AbortSignal.timeout(LINEAGE_READ_TIMEOUT_MS)]);
+				const found = await Promise.allSettled(ids.map((id) => client.getChat(id, readSignal)));
+				if (signal.aborted) return;
+				const infos = found.flatMap((result, i) => {
+					if (result.status === "rejected") return [];
+					if (result.value) return [result.value];
+					missingLineage.add(ids[i]!);
+					return [];
+				});
+				if (infos.length === 0) return;
 				store.addInfos(infos);
 				publish({ activity: live && ready });
 			}
@@ -1001,13 +1103,14 @@ export function withWorktreeBranch(metadata: unknown, branch: string): Record<st
 async function readActivity(
 	client: KiloChatClient,
 	directories: readonly string[],
-): Promise<ActivitySnapshot> {
+	signal: AbortSignal,
+): Promise<ActivitySnapshot & { statusDirectories: readonly (string | undefined)[] }> {
 	const reads = await Promise.all(
 		[undefined, ...directories].map(async (directory) => {
 			const [statuses, permissions, questions] = await Promise.allSettled([
-				client.statuses(directory),
-				client.pendingPermissions(directory),
-				client.pendingQuestions(directory),
+				client.statuses(directory, signal),
+				client.pendingPermissions(directory, signal),
+				client.pendingQuestions(directory, signal),
 			]);
 			return { directory, statuses, permissions, questions };
 		}),
@@ -1037,6 +1140,9 @@ async function readActivity(
 	const permissions = requests("permissions");
 	const questions = requests("questions");
 	return {
+		statusDirectories: reads.flatMap(({ directory, statuses }) =>
+			statuses.status === "fulfilled" ? [directory] : [],
+		),
 		...(statuses.length > 0
 			? {
 					statuses: {

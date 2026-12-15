@@ -167,6 +167,7 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 	const tracked: TrackedEvent[] = [];
 	const navigations: { path: string; search: Record<string, string> }[] = [];
 	const settingsOpened: (string | undefined)[] = [];
+	const settingTargets: (string | undefined)[] = [];
 	const showItemInFolder = vi.fn((_input: { path: string }) => undefined);
 	const writeText = vi.fn((_input: { text: string }) => undefined);
 	let models!: DomainObjectProvider<typeof LocalModels>;
@@ -245,7 +246,10 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 							windows: { ...state.windows, [windowId]: { path, search } },
 						}));
 					},
-					openSettings: ({ section }) => void settingsOpened.push(section),
+					openSettings: ({ section, setting }) => {
+						settingsOpened.push(section);
+						settingTargets.push(setting);
+					},
 					goHome: () => undefined,
 					openDialog: () => undefined,
 					openTakeover: () => undefined,
@@ -357,6 +361,8 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 		tracked,
 		navigations,
 		settingsOpened,
+		/** The `setting` each `openSettings` call jumped to, alongside `settingsOpened`. */
+		settingTargets,
 		showItemInFolder,
 		writeText,
 		wrap,

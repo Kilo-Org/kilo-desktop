@@ -319,7 +319,7 @@ export function compactModelSettings(settings: LocalModelSettings): LocalModelSe
 	if (settings.presencePenalty !== undefined) next.presencePenalty = settings.presencePenalty;
 	if (settings.contextLength !== undefined) next.contextLength = settings.contextLength;
 	if (settings.maxResponseTokens !== undefined) next.maxResponseTokens = settings.maxResponseTokens;
-	if (settings.includeKiloContext) next.includeKiloContext = true;
+	if (settings.includeKiloContext === false) next.includeKiloContext = false;
 	if (settings.llamaFlags && Object.keys(settings.llamaFlags).length > 0) {
 		next.llamaFlags = { ...settings.llamaFlags };
 	}

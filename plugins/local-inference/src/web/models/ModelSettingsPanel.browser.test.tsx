@@ -2,12 +2,20 @@ import { cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import type { LocalModel, LocalModelSettings } from "../../contracts/index";
+import { SettingsTargetProvider } from "@kilo-desktop/ui/components/settings-page-header";
+
+import {
+	codingToolsSettingKey,
+	type LocalModel,
+	type LocalModelSettings,
+} from "../../contracts/index";
+import { bootLocalInferenceHost } from "../../test/local-inference-host";
 import {
 	expandModel,
 	renderSettings,
 	usageSnapshot,
 } from "../../test/render-local-model-server-settings";
+import { LocalModelServerSettings } from "../settings/LocalModelServerSettings";
 
 afterEach(() => {
 	cleanup();
@@ -244,7 +252,7 @@ describe("ModelSettingsPanel", () => {
 		await expect
 			.element(
 				screen.getByText(
-					"Off by default for faster local inference. Turn on to give this model the coding instructions and tools available in chat.",
+					"Gives this model Kilo’s coding instructions and tools so it can edit files and run commands. Turn off for faster, chat-only replies.",
 				),
 			)
 			.toBeVisible();
@@ -366,16 +374,54 @@ describe("ModelSettingsPanel", () => {
 			name: "Coding tools and instructions",
 		});
 
-		await expect.element(contextAndTools).toHaveAttribute("aria-checked", "false");
+		await expect.element(contextAndTools).toHaveAttribute("aria-checked", "true");
 		await contextAndTools.click();
 
-		await expect.element(contextAndTools).toHaveAttribute("aria-checked", "true");
+		await expect.element(contextAndTools).toHaveAttribute("aria-checked", "false");
 		await expect
 			.poll(() => updateModel)
 			.toHaveBeenCalledWith({
 				id: "model-alpha",
-				settings: { includeKiloContext: true },
+				settings: { includeKiloContext: false },
 			});
+	});
+
+	it("expands a model and focuses its coding tools switch when Settings opens to it", async () => {
+		const target = codingToolsSettingKey("org/beta.v2");
+		const onReached = vi.fn();
+		const host = await bootLocalInferenceHost({
+			handlers: {
+				"models.list": async () => [
+					{ id: "model-alpha", name: "Alpha 8B", path: "/a.gguf", available: true, addedAt: 1 },
+					{
+						id: "org/beta.v2",
+						name: "Beta 4B",
+						path: "/b.gguf",
+						available: true,
+						addedAt: 2,
+						settings: { includeKiloContext: false },
+					},
+				],
+				"status.get": async () => ({ status: "ready", loadedModelIds: [] }),
+				"usage.get": async () => usageSnapshot,
+			},
+			search: { setting: target },
+		});
+		const { baseElement } = host.render(
+			<SettingsTargetProvider value={{ target, onReached }}>
+				<LocalModelServerSettings />
+			</SettingsTargetProvider>,
+		);
+		const screen = page.elementLocator(baseElement);
+		const details = screen.getByTestId("local-model-details-org/beta.v2");
+		const codingTools = details.getByRole("switch", { name: "Coding tools and instructions" });
+
+		await expect.element(codingTools).toHaveFocus();
+		await expect.element(codingTools).toHaveAttribute("aria-checked", "false");
+		expect(onReached).toHaveBeenCalled();
+		await expect
+			.element(screen.getByTestId("local-model-details-model-alpha"))
+			.not.toBeInTheDocument();
 	});
 
 	it("saves pasted llama.cpp extra arguments for an expanded model", async () => {

@@ -65,7 +65,7 @@ describe("kilo.local-inference's renderer entry", () => {
 		]);
 	});
 
-	it("is the composer's model source: state, start and prepare", async () => {
+	it("is the composer's model source: state, start and prepare; tools on unless turned off", async () => {
 		const connect = vi.fn(async () => ({ ok: true }));
 		const prepare = vi.fn(async () => ({ ok: true }));
 		const host = await boot({ connect, prepare });
@@ -86,11 +86,11 @@ describe("kilo.local-inference's renderer entry", () => {
 		});
 		await expect
 			.element(page.getByTestId("source-probe"), WAIT)
-			.toHaveTextContent("ready:qwen-1|chat-only:qwen-1");
+			.toHaveTextContent("ready:qwen-1|chat-only:");
 		await host.update({
 			models: [
 				{ ...MODEL, settings: { includeKiloContext: true } },
-				{ ...MODEL, id: "llama-1" },
+				{ ...MODEL, id: "llama-1", settings: { includeKiloContext: false } },
 			],
 		});
 		await expect
@@ -101,6 +101,16 @@ describe("kilo.local-inference's renderer entry", () => {
 		await source!.implementation!.prepare!("qwen-1");
 		expect(connect).toHaveBeenCalledOnce();
 		expect(prepare).toHaveBeenCalledWith({ modelId: "qwen-1" });
+	});
+
+	it("opens a model's settings at its coding tools for the composer", async () => {
+		const host = await boot();
+		const [source] = host.renderer.extensions.list(ModelSource);
+
+		await source!.implementation!.openModelSettings!("org/qwen.v1");
+
+		expect(host.settingsOpened).toEqual(["local-model-server"]);
+		expect(host.settingTargets).toEqual(["kilo.local-inference/model.org/qwen.v1.coding-tools"]);
 	});
 
 	it("shows a loading toast while a model loads for a prompt", async () => {

@@ -108,6 +108,7 @@ import {
 } from "../models/model-filter";
 import { formatFileSize, modelDisplayName } from "../models/model-format";
 import { ServerSettings, ServerSettingsSkeleton } from "../server/ServerSettings";
+import { useModelSettingsTarget } from "./use-model-settings-target";
 import { SystemMonitor } from "../server/SystemMonitor";
 import {
 	presentServerStatus,
@@ -198,6 +199,8 @@ function LocalModelServerSettingsContent() {
 	const [lastExpandedModelId, setLastExpandedModelId] = useState<string>();
 	const [modelSearch, setModelSearch] = useState("");
 	const [modelSourceFilter, setModelSourceFilter] = useState<ModelSourceFilter>("all");
+	const targetModelId = useModelSettingsTarget();
+	const [appliedTargetModelId, setAppliedTargetModelId] = useState<string | null>(null);
 	const [modelFileError, setModelFileError] = useState<string>();
 	const [modelPendingDeletion, setModelPendingDeletion] = useState<LocalModel>();
 	useFollowLocalInference();
@@ -441,6 +444,15 @@ function LocalModelServerSettingsContent() {
 		setModelSearch("");
 		setModelSourceFilter("all");
 	};
+	// A deep link to one model's coding-tools switch opens that model's card
+	// (and clears filters hiding it) so the shell can scroll to the switch.
+	if (appliedTargetModelId !== targetModelId) {
+		setAppliedTargetModelId(targetModelId);
+		if (targetModelId !== null) {
+			setModelExpanded(targetModelId, true);
+			if (!visibleModelRows.some((model) => model.id === targetModelId)) clearModelFilters();
+		}
+	}
 	const loadedModelIds = new Set(
 		status.data?.status === "ready" || status.data?.status === "loading-model"
 			? status.data.loadedModelIds

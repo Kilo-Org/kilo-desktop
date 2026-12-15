@@ -1,4 +1,4 @@
-import { HTML_RENDER_SYSTEM_PROMPT } from "../../contracts";
+import { HTML_RENDER_SYSTEM_PROMPT } from "../contracts";
 
 export interface PromptFolder {
 	readonly path: string;

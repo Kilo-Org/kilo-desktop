@@ -45,7 +45,7 @@ import type { CreatedChat } from "./runtime/chat-backend";
 import { ChatConnectionProvider } from "./runtime/chat-connection";
 import type { ChatServices } from "./runtime/chat-services";
 import type { PromptPart } from "./runtime/prompt-options";
-import { chatSystemPrompt, sessionFolders, type PromptFolder } from "./runtime/system-prompt";
+import { chatSystemPrompt, sessionFolders, type PromptFolder } from "../shared/system-prompt";
 import { useChatRuntime } from "./runtime/use-chat-runtime";
 import { ComposerSelectionProvider, type PromptSelection } from "./selection/composer-selection";
 import { prepareForPrompt, useModelSourcesRef } from "./selection/model-source";
@@ -434,6 +434,8 @@ export function ChatThread({
 			<ComposerContextProvider composer={composer}>
 				<ComposerSelectionProvider
 					draft={options.chatId === null}
+					workSessionId={composer.workSessionId}
+					paneId={paneId}
 					onSelection={(next) => {
 						selection.current = next;
 					}}

@@ -1,12 +1,18 @@
 import { KernelError, type PluginSdk } from "@kilo-desktop/kernel";
-import { WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { Panes, WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { CHAT_PLUGIN_ID, Drafts, type WorkSessionDrafts } from "../../contracts";
+import {
+	CHAT_PLUGIN_ID,
+	Drafts,
+	type DraftSelection,
+	type WorkSessionDrafts,
+} from "../../contracts";
 
 /**
- * The `drafts` domain object: unsent composer text by work session and agent
- * pane, plus the New Session page's own draft, in main so the composer starts
- * from it in any window. In memory only, as before. A removed work session
+ * The `drafts` domain object: unsent composer text (and optional initial
+ * agent/model pre-selection) by work session and agent pane, plus the New
+ * Session page's own draft, in main so the composer starts from it in any
+ * window. In memory only, as before. A removed work session or closed pane
  * takes its drafts with it.
  */
 export function activateDrafts(sdk: PluginSdk): void {
@@ -32,9 +38,21 @@ export function activateDrafts(sdk: PluginSdk): void {
 					drafts: next ? { ...others, [workSessionId]: next } : others,
 				});
 			},
+			setSelection: ({ workSessionId, paneId, selection }, caller) => {
+				if (caller.pluginId !== CHAT_PLUGIN_ID) {
+					throw new KernelError("PERMISSION_DENIED", "Only kilo.chat keeps composer drafts.");
+				}
+				const { [workSessionId]: previous, ...others } = ctx.state.drafts;
+				const next = withSelection(previous, paneId, selection);
+				if (sameDrafts(previous, next)) return;
+				ctx.setState({
+					...ctx.state,
+					drafts: next ? { ...others, [workSessionId]: next } : others,
+				});
+			},
 		},
 		start() {
-			let stop = () => {};
+			let stopSessions = () => {};
 			ctx.domainObjects.track(WorkSessions, {
 				added: (workSessions) => {
 					const prune = () => {
@@ -48,12 +66,43 @@ export function activateDrafts(sdk: PluginSdk): void {
 							drafts: Object.fromEntries(Object.entries(drafts).filter(([id]) => live.has(id))),
 						});
 					};
-					stop = workSessions.subscribe(prune);
+					stopSessions = workSessions.subscribe(prune);
 				},
-				removed: () => stop(),
+				removed: () => stopSessions(),
+			});
+			let stopPanes = () => {};
+			ctx.domainObjects.track(Panes, {
+				added: (panes) => {
+					stopPanes = panes.on("closed", ({ workSessionId, pane }) => {
+						const previous = ctx.state.drafts[workSessionId];
+						if (!previous?.paneSelections?.[pane.id]) return;
+						const { [workSessionId]: _dropped, ...others } = ctx.state.drafts;
+						const next = withSelection(previous, pane.id, null);
+						ctx.setState({
+							...ctx.state,
+							drafts: next ? { ...others, [workSessionId]: next } : others,
+						});
+					});
+				},
+				removed: () => stopPanes(),
 			});
 		},
 	}));
+}
+
+function packDrafts(
+	text: string,
+	panes: Record<string, string> | undefined,
+	paneSelections: Record<string, DraftSelection> | undefined,
+): WorkSessionDrafts | undefined {
+	const hasPanes = panes !== undefined && Object.keys(panes).length > 0;
+	const hasSelections = paneSelections !== undefined && Object.keys(paneSelections).length > 0;
+	if (!text && !hasPanes && !hasSelections) return undefined;
+	return {
+		text,
+		...(hasPanes ? { panes } : {}),
+		...(hasSelections ? { paneSelections } : {}),
+	};
 }
 
 /** A work session's drafts with the pane's (or the work session's own) text set; undefined once all are empty. */
@@ -66,9 +115,25 @@ function withDraft(
 	const panes = { ...current?.panes };
 	if (paneId && text) panes[paneId] = text;
 	else if (paneId) delete panes[paneId];
-	const hasPanes = Object.keys(panes).length > 0;
-	if (!ownText && !hasPanes) return undefined;
-	return hasPanes ? { text: ownText, panes } : { text: ownText };
+	return packDrafts(ownText, panes, current?.paneSelections);
+}
+
+function withSelection(
+	current: WorkSessionDrafts | undefined,
+	paneId: string,
+	selection: DraftSelection | null,
+): WorkSessionDrafts | undefined {
+	const paneSelections = { ...current?.paneSelections };
+	const normalized =
+		selection && (selection.agent !== undefined || selection.model !== undefined)
+			? {
+					...(selection.agent !== undefined ? { agent: selection.agent } : {}),
+					...(selection.model !== undefined ? { model: selection.model } : {}),
+				}
+			: null;
+	if (normalized) paneSelections[paneId] = normalized;
+	else delete paneSelections[paneId];
+	return packDrafts(current?.text ?? "", current?.panes, paneSelections);
 }
 
 function sameDrafts(a: WorkSessionDrafts | undefined, b: WorkSessionDrafts | undefined): boolean {

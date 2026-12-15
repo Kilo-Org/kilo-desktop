@@ -74,6 +74,54 @@ describe("composer drafts", () => {
 		expect(drafts.getState()).toEqual({ drafts: {} });
 	});
 
+	it("keeps and clears per-pane draft agent/model selections alongside draft text", async () => {
+		const { chatSdk } = await bootChatMain();
+		const drafts = chatSdk.domainObjects.get(Drafts)!;
+
+		await drafts.methods.setSelection({
+			workSessionId: "wses_1",
+			paneId: "pane_a",
+			selection: {
+				agent: "architect",
+				model: { aiProviderId: "anthropic", modelId: "claude-opus", variant: "high" },
+			},
+		});
+		await drafts.methods.setText({ workSessionId: "wses_1", paneId: "pane_a", text: "Hello" });
+
+		expect(drafts.getState().drafts).toEqual({
+			wses_1: {
+				text: "",
+				panes: { pane_a: "Hello" },
+				paneSelections: {
+					pane_a: {
+						agent: "architect",
+						model: { aiProviderId: "anthropic", modelId: "claude-opus", variant: "high" },
+					},
+				},
+			},
+		});
+
+		await drafts.methods.setText({ workSessionId: "wses_1", paneId: "pane_a", text: "" });
+		expect(drafts.getState().drafts).toEqual({
+			wses_1: {
+				text: "",
+				paneSelections: {
+					pane_a: {
+						agent: "architect",
+						model: { aiProviderId: "anthropic", modelId: "claude-opus", variant: "high" },
+					},
+				},
+			},
+		});
+
+		await drafts.methods.setSelection({
+			workSessionId: "wses_1",
+			paneId: "pane_a",
+			selection: null,
+		});
+		expect(drafts.getState().drafts).toEqual({});
+	});
+
 	it("is kept by kilo.chat alone", async () => {
 		const { as } = await bootChatMain();
 		const drafts = as("kilo.core").get(Drafts)!;
@@ -81,5 +129,12 @@ describe("composer drafts", () => {
 		await expect(drafts.methods.setText({ workSessionId: "wses_1", text: "Hi" })).rejects.toThrow(
 			"Only kilo.chat keeps composer drafts.",
 		);
+		await expect(
+			drafts.methods.setSelection({
+				workSessionId: "wses_1",
+				paneId: "pane_a",
+				selection: { agent: "code" },
+			}),
+		).rejects.toThrow("Only kilo.chat keeps composer drafts.");
 	});
 });

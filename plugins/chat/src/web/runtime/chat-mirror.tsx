@@ -9,7 +9,7 @@ import { IMPLEMENTING_AGENT } from "../plan/use-approve-plan";
 import { useTranscriptAui } from "../thread/transcript-scope";
 import { ChatConnectionProvider } from "./chat-connection";
 import type { ChatServices } from "./chat-services";
-import { chatSystemPrompt } from "./system-prompt";
+import { chatSystemPrompt } from "../../shared/system-prompt";
 import { useChatRuntime } from "./use-chat-runtime";
 
 export interface ChatMirrorServices {

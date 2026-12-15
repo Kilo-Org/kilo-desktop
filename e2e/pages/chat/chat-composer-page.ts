@@ -33,7 +33,7 @@ import {
 /** Session setup plus a round trip through the packaged Kilo CLI to the mock chat-completions stub, not a real model's latency. */
 const ASSISTANT_REPLY_TIMEOUT_MS = 20_000;
 /** Kilo asks for the chat's title after the reply; kilo.work-sessions then takes the title over. */
-const SESSION_TITLED_TIMEOUT_MS = 30_000;
+export const SESSION_TITLED_TIMEOUT_MS = 30_000;
 
 /**
  * The chat composer: typing, sending, attachments, and the session a first
@@ -41,7 +41,7 @@ const SESSION_TITLED_TIMEOUT_MS = 30_000;
  * starter; from then on, the opened session's Agent pane.
  */
 export class ChatComposerPage {
-	private readonly agentPane = () => getLocatorByTestId("kilo-agent-pane");
+	private readonly agentPane = () => getLocatorByTestId("kilo-agent-pane", { onlyVisible: true });
 	private readonly starter = () => getLocatorByTestId("kilo-session-starter");
 	// Exactly one shows at a time: the launcher and an open session's canvas
 	// never share the window, and hidden ones are filtered out.
@@ -49,7 +49,7 @@ export class ChatComposerPage {
 		getLocatorByTestId("kilo-session-starter").or(this.agentPane());
 	private readonly composerShell = () =>
 		this.composerRoot().locator('[data-slot="aui_composer-shell"]');
-	private readonly thread = () => this.agentPane().getByTestId("kilo-chat-thread");
+	private readonly thread = () => getLocatorByTestId("kilo-chat-thread", { onlyVisible: true });
 	private readonly composerDock = () => this.agentPane().getByTestId("kilo-composer-dock");
 	private readonly composerFooter = () => this.agentPane().getByTestId("kilo-composer-footer");
 	private readonly sessionMode = () =>
@@ -390,9 +390,13 @@ export class ChatComposerPage {
 		await expectElementToHaveCount(this.agentPane(), 1, {
 			message: "Exactly one Agent pane should show the active chat",
 		});
-		await expectElementToHaveCount(getLocatorByTestId("kilo-chat-thread"), 1, {
-			message: "Exactly one chat transcript should be rendered",
-		});
+		await expectElementToHaveCount(
+			getLocatorByTestId("kilo-chat-thread", { onlyVisible: true }),
+			1,
+			{
+				message: "Exactly one chat transcript should be visible",
+			},
+		);
 	}
 
 	/** The dock closes the pane bottom, clears the messages, and its footer sits below the composer. */

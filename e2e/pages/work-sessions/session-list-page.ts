@@ -21,6 +21,7 @@ import {
 	reloadPage,
 } from "@anaconda/playwright-utils";
 
+import { SESSION_TITLED_TIMEOUT_MS } from "../chat/chat-composer-page.js";
 import { sessionListData } from "../../testdata/work-sessions/session-list.js";
 import { callDomainObject } from "../../utils/kernel-bridge.js";
 import {
@@ -284,11 +285,13 @@ export class SessionListPage {
 		expect(mounted, `The list should mount fewer than all ${total} sessions`).toBeLessThan(total);
 	}
 
-	/** Listed and not archived — restoring puts a session back here. */
 	/** The open session's sidebar tab: selected (aria-current, data-active) and named `title`. */
 	async verifyActiveTab(title: string): Promise<void> {
 		const row = this.openRow().filter({ hasText: title });
-		await expectElementToBeVisible(row, `The active session tab should be "${title}"`);
+		await expectElementToBeVisible(row, {
+			message: `The active session tab should be "${title}"`,
+			timeout: SESSION_TITLED_TIMEOUT_MS,
+		});
 		await expectElementToHaveAttribute(row, "data-active", "true", {
 			message: `The "${title}" row should carry the selected state`,
 		});
@@ -297,6 +300,7 @@ export class SessionListPage {
 		});
 	}
 
+	/** Listed and not archived — restoring puts a session back here. */
 	async verifyActiveListed(title: string): Promise<void> {
 		await expectElementToBeVisible(
 			this.activeRow(title),

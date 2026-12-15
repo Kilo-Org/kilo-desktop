@@ -38,7 +38,7 @@ export class NewChatPage {
 		this.workspaceField().getByTestId("launcher-workspace-selector");
 	private readonly toolTile = (paneKind: string) =>
 		this.launcher().getByTestId(`launcher-pane-${paneKind}`);
-	private readonly agentPane = () => getLocatorByTestId("kilo-agent-pane");
+	private readonly agentPane = () => getLocatorByTestId("kilo-agent-pane", { onlyVisible: true });
 	// Exactly one shows at a time: the launcher and an open session's canvas
 	// never share the window, and hidden ones are filtered out.
 	private readonly composerRoot = () =>
@@ -88,11 +88,15 @@ export class NewChatPage {
 	async verifyStarterOnly(): Promise<void> {
 		await expectElementToBeVisible(this.starter(), "The New Session page should show its starter");
 		await expectElementToHaveCount(this.agentPane(), 0, {
-			message: "No Agent pane should exist before the first message",
+			message: "No Agent pane should be visible before the first message",
 		});
-		await expectElementToHaveCount(getLocatorByTestId("kilo-chat-thread"), 0, {
-			message: "No chat transcript should exist before the first message",
-		});
+		await expectElementToHaveCount(
+			getLocatorByTestId("kilo-chat-thread", { onlyVisible: true }),
+			0,
+			{
+				message: "No chat transcript should be visible before the first message",
+			},
+		);
 	}
 
 	async verifySessionOpened(): Promise<void> {

@@ -76,6 +76,7 @@ export function GitDiffHeader({
 						className="shrink-0"
 						data-qa-id="git-diff-mode-select"
 						size="sm"
+						variant="ghost"
 					>
 						<SelectValue />
 					</SelectTrigger>

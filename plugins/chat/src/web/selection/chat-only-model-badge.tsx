@@ -1,0 +1,51 @@
+import { TriangleAlertIcon } from "lucide-react";
+import type { FC, SyntheticEvent } from "react";
+
+import {
+	PreviewCard,
+	PreviewCardContent,
+	PreviewCardTrigger,
+} from "@kilo-desktop/ui/components/preview-card";
+
+import { isChatOnlyModel, useChatModelSelection } from "./ChatModelSelectionContext";
+
+// The card is portaled, but React events still bubble to the model chip's
+// trigger button; without this a click inside the card opens the picker.
+const keepFromChip = (event: SyntheticEvent) => event.stopPropagation();
+
+/**
+ * On the model chip while the selected model is one its model source says
+ * cannot call tools: an amber "Chat only" badge whose hover card says why.
+ * There is no setting to change, so the card offers no action. The badge sits
+ * inside the chip's button, so keyboard and screen-reader users get the
+ * chip's aria-label instead of the card.
+ */
+export const ChatOnlyModelBadge: FC = () => {
+	const { model, modelSource } = useChatModelSelection();
+	if (!isChatOnlyModel(modelSource, model)) return null;
+	return (
+		<PreviewCard>
+			<PreviewCardTrigger
+				render={<span />}
+				className="bg-warning/15 text-warning inline-flex h-5 shrink-0 items-center gap-1 rounded-sm px-1.5 text-xs font-medium"
+				data-qa-id="composer-chat-only-badge"
+			>
+				<TriangleAlertIcon aria-hidden className="size-3" />
+				Chat only
+			</PreviewCardTrigger>
+			<PreviewCardContent
+				side="top"
+				className="gap-1"
+				onClick={keepFromChip}
+				onPointerDown={keepFromChip}
+				onMouseDown={keepFromChip}
+				data-qa-id="composer-chat-only-card"
+			>
+				<p className="font-medium">This local model can only chat</p>
+				<p className="text-muted-foreground text-xs whitespace-normal">
+					It doesn&rsquo;t support tool calling, so it can&rsquo;t edit files or run commands.
+				</p>
+			</PreviewCardContent>
+		</PreviewCard>
+	);
+};

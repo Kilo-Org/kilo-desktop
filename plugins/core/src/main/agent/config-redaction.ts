@@ -114,6 +114,31 @@ function redactParamList(rawParams: string): string {
 		.join("&");
 }
 
+function redactFragment(fragment: string): string {
+	return fragment
+		.split("&")
+		.map((pair) => {
+			const eqIdx = pair.indexOf("=");
+			if (eqIdx === -1) return pair;
+			const qIdx = pair.indexOf("?");
+			if (qIdx !== -1 && qIdx < eqIdx) {
+				return pair.slice(0, qIdx + 1) + redactFragment(pair.slice(qIdx + 1));
+			}
+			const paramName = pair.slice(0, eqIdx);
+			const paramValue = pair.slice(eqIdx + 1);
+			if (isEnvPlaceholder(paramValue)) return pair;
+			if (isSensitiveParamName(paramName)) {
+				return `${paramName}=${REDACTED}`;
+			}
+			const valQIdx = paramValue.indexOf("?");
+			if (valQIdx !== -1 && paramValue.includes("=", valQIdx + 1)) {
+				return `${paramName}=${paramValue.slice(0, valQIdx + 1)}${redactFragment(paramValue.slice(valQIdx + 1))}`;
+			}
+			return pair;
+		})
+		.join("&");
+}
+
 function redactUrl(rawUrl: string): string {
 	const schemeEnd = rawUrl.indexOf("://");
 	if (schemeEnd === -1) return rawUrl;
@@ -147,15 +172,8 @@ function redactUrl(rawUrl: string): string {
 		const query = scrubbedBeforeHash.slice(queryStart + 1);
 		scrubbedBeforeHash = scrubbedBeforeHash.slice(0, queryStart + 1) + redactParamList(query);
 	}
-
 	if (hashIdx !== -1 && fragment.includes("=")) {
-		const fragQueryStart = fragment.indexOf("?");
-		if (fragQueryStart !== -1 && !fragment.slice(0, fragQueryStart).includes("=")) {
-			fragment =
-				fragment.slice(0, fragQueryStart + 1) + redactParamList(fragment.slice(fragQueryStart + 1));
-		} else {
-			fragment = redactParamList(fragment);
-		}
+		fragment = redactFragment(fragment);
 	}
 
 	return hashIdx === -1 ? scrubbedBeforeHash : `${scrubbedBeforeHash}#${fragment}`;

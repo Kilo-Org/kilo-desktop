@@ -327,6 +327,8 @@ describe("config-redaction", () => {
 			callback: "https://example.com/cb#access_token=frag-secret&state=ok",
 			callbackWithQuestionInValue: "https://example.com/cb#access_token=abc?def&state=ok",
 			callbackWithNextQuery: "https://example.com/cb#access_token=frag-secret&next=/app?tab=1",
+			callbackWithNestedQuery: "https://example.com/cb#state=ok?access_token=secret",
+			callbackWithPathEquals: "https://example.com/app#/cb/x=1?token=secret",
 			callbackTrailingQ: "https://example.com/cb#access_token=frag-secret?",
 			spaCallback: "https://example.com/app#/oauth?id_token=jwt-secret&tab=1",
 			presigned:
@@ -338,6 +340,8 @@ describe("config-redaction", () => {
 			callback: `https://example.com/cb#access_token=${REDACTED}&state=ok`,
 			callbackWithQuestionInValue: `https://example.com/cb#access_token=${REDACTED}&state=ok`,
 			callbackWithNextQuery: `https://example.com/cb#access_token=${REDACTED}&next=/app?tab=1`,
+			callbackWithNestedQuery: `https://example.com/cb#state=ok?access_token=${REDACTED}`,
+			callbackWithPathEquals: `https://example.com/app#/cb/x=1?token=${REDACTED}`,
 			callbackTrailingQ: `https://example.com/cb#access_token=${REDACTED}`,
 			spaCallback: `https://example.com/app#/oauth?id_token=${REDACTED}&tab=1`,
 			presigned: `https://s3.example.com/obj?X-Amz-Signature=${REDACTED}&X-Amz-Security-Token=${REDACTED}&session_token=${REDACTED}&authorization=${REDACTED}&region=us-east-1`,

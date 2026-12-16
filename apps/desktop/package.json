@@ -80,7 +80,7 @@
 		"@electron-forge/plugin-fuses": "8.0.1",
 		"@electron-forge/plugin-vite": "8.0.1",
 		"@electron-forge/publisher-s3": "8.0.1",
-		"@electron-forge/shared-types": "8.0.1",
+		"@electron-forge/shared-types": "8.1.1",
 		"@electron/fuses": "^2.0.0",
 		"@kilo-desktop/vite-plugin-externalize-deps": "workspace:*",
 		"@playwright/test": "catalog:",

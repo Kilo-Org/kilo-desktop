@@ -249,11 +249,16 @@ export class LocalChatProxy {
 				});
 			let upstreamResponse = await send(forwardedBody);
 			// A model whose chat template can't render the history (tool turns
-			// from another model, say) gets simpler requests before failing.
-			for (const fallback of isChat ? strictTemplateFallbacks(forwardedBody) : []) {
-				if (upstreamResponse.ok) break;
+			// from another model, say) gets simpler requests before failing. They
+			// are built only after a template error, so a successful response is
+			// never held up, or lost, by rewriting the history.
+			let fallbacks: Buffer[] | undefined;
+			while (isChat && !upstreamResponse.ok) {
 				const errorText = await upstreamResponse.text();
-				if (!isChatTemplateError(errorText)) {
+				const fallback = isChatTemplateError(errorText)
+					? (fallbacks ??= strictTemplateFallbacks(forwardedBody)).shift()
+					: undefined;
+				if (!fallback) {
 					upstreamResponse = new Response(errorText, {
 						status: upstreamResponse.status,
 						statusText: upstreamResponse.statusText,

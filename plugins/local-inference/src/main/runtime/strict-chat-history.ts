@@ -86,8 +86,13 @@ function plainTurns(messages: readonly Message[]): Array<{ role: string; parts: 
 	});
 }
 
-export function strictChatHistory(messages: readonly Message[]): Message[] {
-	const turns = plainTurns(messages);
+/** Clients may send entries that are not message objects (`null`, strings…). */
+function isMessage(message: unknown): message is Message {
+	return message !== null && typeof message === "object" && !Array.isArray(message);
+}
+
+export function strictChatHistory(messages: readonly unknown[]): Message[] {
+	const turns = plainTurns(messages.filter(isMessage));
 	const systemParts = turns.filter((turn) => turn.role === "system").flatMap((turn) => turn.parts);
 	const merged: Array<{ role: string; parts: ContentPart[] }> = [];
 	for (const turn of turns) {
@@ -103,10 +108,11 @@ export function strictChatHistory(messages: readonly Message[]): Message[] {
 }
 
 /** True when `messages` has anything a strict template would reject. */
-export function needsStrictHistory(messages: readonly Message[]): boolean {
+export function needsStrictHistory(messages: readonly unknown[]): boolean {
 	let previous: unknown;
 	let seenTurn = false;
 	for (const message of messages) {
+		if (!isMessage(message)) return true;
 		if (message.role === "system") {
 			if (seenTurn) return true;
 			continue;

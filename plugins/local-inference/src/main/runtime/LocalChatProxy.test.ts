@@ -745,6 +745,7 @@ const FLATTENED_MESSAGES = [
 /** A strict-template llama.cpp: alternating roles only, optionally no tools at all. */
 function strictTemplate(body: ChatBody, { rejectsTools = false } = {}): boolean {
 	if (rejectsTools && body.tools !== undefined) return false;
+	if (body.messages.some((message) => !message)) return false;
 	const turns = body.messages.filter((message) => message.role !== "system");
 	return turns.every(
 		(message, index) =>
@@ -849,6 +850,29 @@ describe("LocalChatProxy with strict chat templates", () => {
 			},
 		});
 		expect(llama.received).toHaveLength(1);
+	});
+
+	it("returns a successful response even when the history has malformed messages", async () => {
+		const llama = await fakeLlama(() => true);
+		const body = { ...TOOL_HISTORY, messages: [...TOOL_HISTORY.messages, null as never] };
+
+		const { response, warn } = await sendThroughProxy(llama.url, body);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({ choices: [{ message: { content: "ok" } }] });
+		expect(llama.received).toHaveLength(1);
+		expect(warn).not.toHaveBeenCalled();
+	});
+
+	it("skips malformed messages when flattening the history for a retry", async () => {
+		const llama = await fakeLlama((body) => strictTemplate(body));
+		const body = { ...TOOL_HISTORY, messages: [null as never, ...TOOL_HISTORY.messages] };
+
+		const { response } = await sendThroughProxy(llama.url, body);
+
+		expect(response.status).toBe(200);
+		expect(llama.received).toHaveLength(2);
+		expect(llama.received[1]!.messages).toEqual(FLATTENED_MESSAGES);
 	});
 
 	it("returns the template error when even the simplest request fails", async () => {

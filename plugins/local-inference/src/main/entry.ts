@@ -368,7 +368,7 @@ export function createLocalInferenceMainEntry(
 				proxy,
 				getKilo: () => provider.kilo,
 				launchRecipe: (model) => launchRecipes.recipeFor(model),
-				describeModel: (model) => withMaxContextLength(model),
+				describeModel: (model) => withCodingToolsEnforced(withMaxContextLength(model)),
 				emit: () => sync(),
 				logger: sdk.logger,
 				startHalted: true,
@@ -395,7 +395,11 @@ export function createLocalInferenceMainEntry(
 					const entry = entriesById.get(model.catalog!.modelId);
 					if (entry) answers.set(model.id, entry.capabilities.toolCalling);
 				}
-				if (registry.recordCatalogToolCalling(key, answers)) sync();
+				if (registry.recordCatalogToolCalling(key, answers)) {
+					sync();
+					// Kilo's `limit` follows the answer (see `withCodingToolsEnforced`).
+					void service.reconcile().catch(() => undefined);
+				}
 			};
 			const catalog = new ModelCatalogService(
 				(key) => catalogSources.resolve(key),
@@ -448,6 +452,14 @@ export function createLocalInferenceMainEntry(
 					model,
 					catalog.cachedModel(model.catalog.source, model.catalog.modelId),
 				);
+			}
+			/**
+			 * A model that can't call tools as the router and Kilo's provider entry
+			 * see it: its prompt and tools replaced, as the proxy does.
+			 */
+			function withCodingToolsEnforced(model: LocalModel): LocalModel {
+				if (!modelLacksToolCalling(model)) return model;
+				return { ...model, settings: { ...model.settings, includeKiloContext: false } };
 			}
 			const withSource = <T extends { source?: string | undefined }>(input: T): T => {
 				if (input.source !== undefined) return input;

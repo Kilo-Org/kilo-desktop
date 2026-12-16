@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import type { LocalModel } from "../../contracts";
-import { createProviderEntry, renderModelPreset } from "./kilo-provider-config";
+import {
+	createProviderEntry,
+	hiddenContextWindows,
+	renderModelPreset,
+} from "./kilo-provider-config";
 
 const models: LocalModel[] = [
 	{
@@ -220,5 +224,24 @@ n-predict = 1024
 		expect(entry["models"]).toEqual({
 			"qwen-3-a1b2c3d4": expect.objectContaining({ limit: { context: 65_536, output: 1024 } }),
 		});
+	});
+
+	it("hides the context from Kilo when the proxy replaces its prompt and tools", () => {
+		const entry = createProviderEntry(
+			[{ ...models[0]!, settings: { includeKiloContext: false } }],
+			"http://127.0.0.1:43123/v1",
+		);
+		expect(entry["models"]).toEqual({
+			"qwen-3-a1b2c3d4": expect.objectContaining({ limit: { context: 0, output: 6553 } }),
+		});
+	});
+
+	it("states the real context of only the models it hides from Kilo", () => {
+		expect(
+			hiddenContextWindows([
+				{ ...models[0]!, settings: { includeKiloContext: false } },
+				{ ...models[0]!, id: "shown" },
+			]),
+		).toEqual({ "qwen-3-a1b2c3d4": 32_768 });
 	});
 });

@@ -45,7 +45,32 @@ export function renderModelPreset(
  * checks run: without it Kilo sees a context of 0 and only compacts after
  * llama.cpp refuses a request. `output` is always explicit, or Kilo would
  * reserve its 32K default and a small model would compact on every step.
+ *
+ * A model whose Kilo prompt and tools the proxy replaces (`includeKiloContext`
+ * off) is the exception: Kilo measures the prompt and tools it builds, which
+ * alone can pass the threshold of a small context, and compacting cannot
+ * shrink them, so every turn would end "Compaction exhausted". Its context
+ * is 0, so Kilo compacts only when llama.cpp reports the overflow.
  */
+function hidesContextFromKilo(model: LocalModel): boolean {
+	return model.settings?.includeKiloContext === false;
+}
+
+/**
+ * The context llama.cpp runs each model with, for the models whose entry
+ * hides it from Kilo, so kilo.core can still show it (`contextWindows`).
+ */
+export function hiddenContextWindows(
+	models: readonly LocalModel[],
+	recipeFor: LaunchRecipeLookup = () => null,
+): Record<string, number> {
+	return Object.fromEntries(
+		available(models)
+			.filter(hidesContextFromKilo)
+			.map((model) => [model.id, resolveContextLimits(model, recipeFor(model)).contextLength]),
+	);
+}
+
 export function createProviderEntry(
 	models: readonly LocalModel[],
 	baseURL: string,
@@ -61,12 +86,16 @@ export function createProviderEntry(
 		models: Object.fromEntries(
 			available(models).map((model) => {
 				const limits = resolveContextLimits(model, recipeFor(model));
+				const promptReplaced = hidesContextFromKilo(model);
 				return [
 					model.id,
 					{
 						name: model.name,
 						modalities: { input: ["text"], output: ["text"] },
-						limit: { context: limits.contextLength, output: limits.maxOutputTokens },
+						limit: {
+							context: promptReplaced ? 0 : limits.contextLength,
+							output: limits.maxOutputTokens,
+						},
 					},
 				];
 			}),

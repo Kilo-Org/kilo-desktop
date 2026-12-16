@@ -17,7 +17,11 @@ import {
 	type LocalServerSettings,
 } from "../../shared/settings/server-settings";
 import { LLAMA_API_KEY_ENV, LOCAL_PROVIDER_SOURCE_ID } from "../integrations/kilo-constants";
-import { createProviderEntry, type LaunchRecipeLookup } from "../integrations/kilo-provider-config";
+import {
+	createProviderEntry,
+	hiddenContextWindows,
+	type LaunchRecipeLookup,
+} from "../integrations/kilo-provider-config";
 import type { LlamaRouterConnection, LlamaRouterStatus } from "../runtime/LlamaRouterManager";
 import type { LocalModelRegistry } from "../models/LocalModelRegistry";
 
@@ -29,6 +33,12 @@ export const MODELS_CHANGED_EVENT = "models-changed";
  * (origin's capability shape; `createKiloProvider` adapts it to kilo.core's
  * `ai-provider`).
  */
+/** What goes with the provider entry but never into Kilo's config. */
+export interface ProviderEntryExtras {
+	/** The real context of models whose entry hides it from Kilo (`hiddenContextWindows`). */
+	readonly contextWindows: Readonly<Record<string, number>>;
+}
+
 export interface KiloCapability extends Record<string, unknown> {
 	kiloService: {
 		serverEnv: {
@@ -39,11 +49,13 @@ export interface KiloCapability extends Record<string, unknown> {
 				sourceId: string,
 				providerId: string,
 				entry: Readonly<Record<string, unknown>>,
+				extras?: ProviderEntryExtras,
 			): Promise<void>;
 			replace?(
 				sourceId: string,
 				providerId: string,
 				entry: Readonly<Record<string, unknown>>,
+				extras?: ProviderEntryExtras,
 			): Promise<void>;
 			remove(sourceId: string, providerId: string): Promise<void>;
 		};
@@ -404,17 +416,22 @@ export class LocalInferenceService {
 		);
 		if (!kilo) return;
 		const entry = createProviderEntry(available, `${proxy.baseUrl}/v1`, this.#options.launchRecipe);
+		const extras = {
+			contextWindows: hiddenContextWindows(available, this.#options.launchRecipe),
+		};
 		if (kilo.kiloService.providerConfig.replace) {
 			await kilo.kiloService.providerConfig.replace(
 				LOCAL_PROVIDER_SOURCE_ID,
 				LOCAL_AI_PROVIDER_ID,
 				entry,
+				extras,
 			);
 		} else {
 			await kilo.kiloService.providerConfig.set(
 				LOCAL_PROVIDER_SOURCE_ID,
 				LOCAL_AI_PROVIDER_ID,
 				entry,
+				extras,
 			);
 		}
 	}

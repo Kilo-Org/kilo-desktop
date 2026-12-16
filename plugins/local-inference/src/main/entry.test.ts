@@ -33,6 +33,14 @@ const ownMessages = (messages: unknown[][]) =>
 		([message]) => !String(message).startsWith("[kilo.local-inference] Contribution"),
 	);
 
+/** The `limit` Kilo's provider entry gives a model. */
+const publishedLimitOf = (host: Awaited<ReturnType<typeof boot>>, modelId: string) =>
+	(
+		host.provider()?.implementation?.read()?.entry as
+			| { models: Record<string, { limit?: unknown }> }
+			| undefined
+	)?.models[modelId]?.limit;
+
 describe("kilo.local-inference in main", () => {
 	it("publishes registered models as Kilo's provider before the router runs", async () => {
 		const storageDir = await temporaryDirectory();
@@ -311,11 +319,7 @@ describe("kilo.local-inference in main", () => {
 		}
 
 		const publishedLimit = (host: Awaited<ReturnType<typeof boot>>) =>
-			(
-				host.provider()?.implementation?.read()?.entry as
-					| { models: Record<string, { limit?: unknown }> }
-					| undefined
-			)?.models["m-1"]?.limit;
+			publishedLimitOf(host, "m-1");
 
 		it("tells Kilo the pinned context and output reserve of every model", async () => {
 			const host = await bootWithModel({});
@@ -690,6 +694,30 @@ describe("kilo.local-inference in main", () => {
 				}),
 			).resolves.toEqual(expect.objectContaining({ settings: { temperature: 0.2 } }));
 			expect(host.proxy.includeKiloContext(model.id)).toBe(false);
+		});
+
+		it("hides their context from Kilo, which would count the prompt and tools the proxy strips", async () => {
+			const { host, model } = await bootWithCatalogModel({ toolCalling: false }, undefined, {
+				access: { status: "signed-out" },
+			});
+
+			await vi.waitFor(
+				() => expect(publishedLimitOf(host, model.id)).toEqual({ context: 0, output: 6553 }),
+				WAIT,
+			);
+			// People still see the context llama.cpp runs with.
+			expect(host.provider()?.implementation?.read()?.contextWindows).toEqual({
+				[model.id]: 32_768,
+			});
+		});
+
+		it("shows Kilo the context again once a catalog read says the model calls tools", async () => {
+			const { host, model } = await bootWithCatalogModel({ toolCalling: false });
+
+			await vi.waitFor(
+				() => expect(publishedLimitOf(host, model.id)).toEqual({ context: 32_768, output: 6553 }),
+				WAIT,
+			);
 		});
 
 		it("leaves them to the person when the model can call tools", async () => {

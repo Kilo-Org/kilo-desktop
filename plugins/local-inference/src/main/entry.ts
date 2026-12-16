@@ -82,6 +82,7 @@ import { importOriginLocalInference, type OriginLocalInferenceStore } from "./im
 import { LocalInferenceService } from "./inference/LocalInferenceService";
 import { importAnacondaDesktopModels } from "./integrations/anaconda-desktop";
 import { createKiloProvider } from "./kilo-provider";
+import { createDefaultContextLookup } from "./models/default-context-length";
 import { LocalModelRegistry } from "./models/LocalModelRegistry";
 import { allocateLoopbackPort } from "./runtime/allocatePort";
 import { LlamaRouterManager, type LlamaRouterManagerOptions } from "./runtime/LlamaRouterManager";
@@ -308,9 +309,15 @@ export function createLocalInferenceMainEntry(
 				void service.reconcile().catch(() => undefined);
 			});
 			sdk.onDispose(() => launchRecipes.dispose());
+			const hardware = options.hardwareProfile ?? createHardwareProfileReader();
+			const defaultContextLength = createDefaultContextLookup({
+				readHardware: () => hardware.read(),
+				logger: sdk.logger,
+			});
 			const routerOptions: LlamaRouterManagerOptions = {
 				storageDir,
 				launchRecipe: (model) => launchRecipes.recipeFor(model),
+				defaultContextLength,
 				resolveExecutable: () => resolveExecutable(sdk),
 				allocatePort: allocateLoopbackPort,
 				fetch: host.net.fetch,
@@ -353,7 +360,6 @@ export function createLocalInferenceMainEntry(
 				...(options.networkInterfaces ? { networkInterfaces: options.networkInterfaces } : {}),
 			});
 			const usage = (options.usage ?? createLocalInferenceUsageCollector)();
-			const hardware = options.hardwareProfile ?? createHardwareProfileReader();
 			const catalog = new ModelCatalogService(
 				(key) => catalogSources.resolve(key),
 				() => hardware.read(),

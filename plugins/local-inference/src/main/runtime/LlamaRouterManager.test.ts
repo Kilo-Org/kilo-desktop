@@ -72,7 +72,11 @@ async function setup(
 	extras: Partial<
 		Pick<
 			LlamaRouterManagerOptions,
-			"healthTimeoutMs" | "modelLoadTimeoutMs" | "reclaimStaleRouters" | "stopTimeoutMs"
+			| "defaultContextLength"
+			| "healthTimeoutMs"
+			| "modelLoadTimeoutMs"
+			| "reclaimStaleRouters"
+			| "stopTimeoutMs"
 		>
 	> = {},
 ) {
@@ -596,5 +600,22 @@ describe("LlamaRouterManager", () => {
 			{ status: "starting" },
 			{ status: "ready", loadedModelIds: [] },
 		]);
+	});
+
+	it("writes resolved default ctx-size into models.ini and restarts if it changes", async () => {
+		let resolved = 32_768;
+		const defaultContextLength = vi.fn(async () => resolved);
+		const ctx = await setup(child(), { defaultContextLength });
+		ctx.spawn.mockImplementation(() => child());
+
+		await ctx.manager.ensureRunning([model()]);
+		const presetPath = path.join(ctx.root, "runtime", "models.ini");
+		expect(await readFile(presetPath, "utf8")).toContain("ctx-size = 32768\n");
+		expect(ctx.spawn).toHaveBeenCalledTimes(1);
+
+		resolved = 65_536;
+		await ctx.manager.ensureRunning([model()]);
+		expect(await readFile(presetPath, "utf8")).toContain("ctx-size = 65536\n");
+		expect(ctx.spawn).toHaveBeenCalledTimes(2);
 	});
 });

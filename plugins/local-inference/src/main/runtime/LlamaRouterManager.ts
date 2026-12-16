@@ -9,6 +9,7 @@ import type { Readable } from "node:stream";
 import { execa } from "execa";
 
 import type { LocalInferenceStatus, LocalModel } from "../../contracts";
+import { hasLlamaFlagOverride } from "../../shared/settings/model-settings";
 import { renderModelPreset, type LaunchRecipeLookup } from "../integrations/kilo-provider-config";
 import {
 	compactServerSettings,
@@ -61,6 +62,11 @@ export interface LlamaRouterManagerOptions {
 	readonly stopTimeoutMs?: number;
 	/** A model's `launch-recipe`, rendered into its preset section under the person's settings. */
 	readonly launchRecipe?: LaunchRecipeLookup;
+	/** Machine-sized default `ctx-size` when neither the person nor a recipe sets one. */
+	readonly defaultContextLength?: (
+		model: LocalModel,
+		settings: LocalServerSettings,
+	) => Promise<number | undefined>;
 }
 
 function defaultSpawn(
@@ -335,14 +341,21 @@ export class LlamaRouterManager {
 	): Promise<LlamaRouterConnection | null> {
 		if (this.#disposed) throw new Error("Local inference has been disposed.");
 		this.#settings = settings;
-		const nextPreset = renderModelPreset(models, this.#options.launchRecipe);
-		if (!nextPreset) {
+		const availableModels = available(models);
+		if (availableModels.length === 0) {
 			const inflight = this.#start;
 			await this.#stop();
 			if (inflight) await inflight.catch(() => undefined);
 			this.#setStatus({ status: "idle" });
 			return null;
 		}
+		const resolvedDefaults = this.#options.defaultContextLength
+			? await this.#resolveDefaultContexts(availableModels, settings)
+			: undefined;
+		if (this.#disposed) throw new Error("Local inference has been disposed.");
+		const nextPreset = renderModelPreset(availableModels, this.#options.launchRecipe, (model) =>
+			resolvedDefaults?.get(model.id),
+		);
 		const nextKey = routerKey(nextPreset, settings);
 		if (this.#connection && this.#key === nextKey) return this.#connection;
 		if (this.#start && this.#key === nextKey) return this.#start;
@@ -354,6 +367,40 @@ export class LlamaRouterManager {
 		return start.finally(() => {
 			if (this.#start === start) this.#start = undefined;
 		});
+	}
+
+	async #resolveDefaultContexts(
+		availableModels: readonly LocalModel[],
+		settings: LocalServerSettings,
+	): Promise<Map<string, number> | undefined> {
+		const resolve = this.#options.defaultContextLength;
+		if (!resolve) return undefined;
+		const targets = availableModels.filter((model) => {
+			if (
+				model.settings?.contextLength !== undefined ||
+				hasLlamaFlagOverride(model.settings, "contextLength")
+			) {
+				return false;
+			}
+			const recipe = this.#options.launchRecipe?.(model);
+			if (recipe?.contextLength !== undefined) return false;
+			if (
+				recipe?.llamaFlags &&
+				hasLlamaFlagOverride({ llamaFlags: recipe.llamaFlags }, "contextLength")
+			) {
+				return false;
+			}
+			return true;
+		});
+		if (targets.length === 0) return undefined;
+		const entries = await Promise.all(
+			targets.map(async (model) => [model.id, await resolve(model, settings)] as const),
+		);
+		const map = new Map<string, number>();
+		for (const [id, value] of entries) {
+			if (value !== undefined) map.set(id, value);
+		}
+		return map;
 	}
 
 	async prepareModel(modelId: string, models: readonly LocalModel[]): Promise<void> {

@@ -14,6 +14,9 @@ function available(models: readonly LocalModel[]): LocalModel[] {
 /** A model's launch recipe, if a `launch-recipe` contribution has one. */
 export type LaunchRecipeLookup = (model: LocalModel) => ModelLaunchRecipe | null;
 
+/** A machine-sized default context length when neither the person nor a recipe sets one. */
+export type DefaultContextLookup = (model: LocalModel) => number | undefined;
+
 const CONTEXT_FLAGS = llamaFlagAliases("contextLength");
 
 /**
@@ -37,10 +40,15 @@ function launchFlags(model: LocalModel, recipe: ModelLaunchRecipe | null): Recor
 	return Object.fromEntries([...recipeEntries, ...ownEntries]);
 }
 
-function renderPresetSection(model: LocalModel, recipe: ModelLaunchRecipe | null): string {
+function renderPresetSection(
+	model: LocalModel,
+	recipe: ModelLaunchRecipe | null,
+	defaultContextLength: number | undefined,
+): string {
 	const lines = [`[${model.id}]`, `model = ${model.path}`];
 	const flags = launchFlags(model, recipe);
-	const contextLength = model.settings?.contextLength ?? recipe?.contextLength;
+	const contextLength =
+		model.settings?.contextLength ?? recipe?.contextLength ?? defaultContextLength;
 	if (contextLength !== undefined && !CONTEXT_FLAGS.some((flag) => flags[flag] !== undefined)) {
 		lines.push(`ctx-size = ${String(contextLength)}`);
 	}
@@ -53,9 +61,10 @@ function renderPresetSection(model: LocalModel, recipe: ModelLaunchRecipe | null
 export function renderModelPreset(
 	models: readonly LocalModel[],
 	recipeFor: LaunchRecipeLookup = () => null,
+	defaultContextFor: DefaultContextLookup = () => undefined,
 ): string {
 	return available(models)
-		.map((model) => renderPresetSection(model, recipeFor(model)))
+		.map((model) => renderPresetSection(model, recipeFor(model), defaultContextFor(model)))
 		.join("\n");
 }
 

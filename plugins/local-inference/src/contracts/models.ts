@@ -37,6 +37,11 @@ export const localModelSchema = z.object({
 			publisher: z.string().min(1).max(200).optional(),
 			/** The `model-catalog` contribution key; models added before catalogs were keyed have none. */
 			source: z.string().min(1).optional(),
+			/**
+			 * The catalog's tool-calling capability when the model was downloaded;
+			 * `false` keeps its coding tools off. Absent for older downloads.
+			 */
+			toolCalling: z.boolean().optional(),
 			/** Downloaded files besides `path` a launch recipe may point llama.cpp at (drafts, projectors). */
 			files: z
 				.array(

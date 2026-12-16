@@ -1,6 +1,9 @@
 import { cleanup } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
+
+import { toast } from "@kilo-desktop/ui/components/sonner";
 
 import type {
 	CondaEnvsCreateFromFileInput,
@@ -8,7 +11,11 @@ import type {
 	CondaEnvsPickFileResult,
 	CondaEnvsReadFileResult,
 } from "../../../contracts/providers/conda";
-import { renderWithConda, type EnvironmentsHostOptions } from "../../../test/environments-host";
+import {
+	renderWithConda,
+	ShellHostedToaster,
+	type EnvironmentsHostOptions,
+} from "../../../test/environments-host";
 import { ImportEnvironmentDialog } from "./ImportEnvironmentDialog";
 
 const YAML_CONTENT = "name: testenv\ndependencies:\n  - numpy\n  - pandas\n";
@@ -22,14 +29,19 @@ async function renderDialog(
 	options: {
 		pickFile?: () => CondaEnvsPickFileResult;
 		readFile?: () => CondaEnvsReadFileResult | Promise<CondaEnvsReadFileResult>;
-		createFromFile?: (input: CondaEnvsCreateFromFileInput) => CondaEnvsCreateFromFileResult;
+		createFromFile?: (
+			input: CondaEnvsCreateFromFileInput,
+		) => CondaEnvsCreateFromFileResult | Promise<CondaEnvsCreateFromFileResult>;
 		onClose?: () => void;
+		reopenable?: boolean;
 	} = {},
 ) {
 	const pickFile = options.pickFile ?? (() => ({ filePath: "/tmp/env.yml" }));
 	const readFile =
 		options.readFile ?? (() => ({ content: YAML_CONTENT, stagedHandle: STAGED_HANDLE }));
-	const createFromFile: (input: CondaEnvsCreateFromFileInput) => CondaEnvsCreateFromFileResult =
+	const createFromFile: (
+		input: CondaEnvsCreateFromFileInput,
+	) => CondaEnvsCreateFromFileResult | Promise<CondaEnvsCreateFromFileResult> =
 		options.createFromFile ??
 		(() => ({ jobId: "j", environment: { name: "testenv", prefix: "/opt/envs/testenv" } }));
 
@@ -59,13 +71,50 @@ async function renderDialog(
 
 	return renderWithConda(
 		<>
-			<ImportEnvironmentDialog open onClose={onClose} />
+			{options.reopenable ? (
+				<ReopenableDialog onClose={onClose} />
+			) : (
+				<ImportEnvironmentDialog open onClose={onClose} />
+			)}
+			<ShellHostedToaster />
 		</>,
 		hostOptions,
 	);
 }
 
-afterEach(cleanup);
+// Stays mounted across close and reopen, as the environments panel keeps it.
+function ReopenableDialog({ onClose }: { onClose: () => void }) {
+	const [open, setOpen] = useState(true);
+	return (
+		<>
+			<button type="button" onClick={() => setOpen(true)}>
+				Reopen import
+			</button>
+			<ImportEnvironmentDialog
+				open={open}
+				onClose={() => {
+					setOpen(false);
+					onClose();
+				}}
+			/>
+		</>
+	);
+}
+
+function deferred<T>() {
+	let resolve!: (value: T) => void;
+	let reject!: (reason: unknown) => void;
+	const promise = new Promise<T>((res, rej) => {
+		resolve = res;
+		reject = rej;
+	});
+	return { promise, resolve, reject };
+}
+
+afterEach(() => {
+	toast.dismiss();
+	cleanup();
+});
 
 describe("ImportEnvironmentDialog", () => {
 	it("renders the import sheet with the drop zone visible", async () => {
@@ -314,6 +363,56 @@ describe("ImportEnvironmentDialog", () => {
 		// name should not be sent when field is empty
 		expect(payload.name).toBeUndefined();
 	});
+
+	it.each([
+		{
+			outcome: "succeeds",
+			settle: (job: ReturnType<typeof deferred<CondaEnvsCreateFromFileResult>>) =>
+				job.resolve({ jobId: "j", environment: { name: "testenv", prefix: "/opt/envs/testenv" } }),
+			toastText: "The environment is ready to use.",
+		},
+		{
+			outcome: "fails",
+			settle: (job: ReturnType<typeof deferred<CondaEnvsCreateFromFileResult>>) =>
+				job.reject(new Error("solve failed")),
+			toastText: "Could not create testenv",
+		},
+	])(
+		"moves a running import to a single toast that reports when it $outcome",
+		async ({ settle, toastText }) => {
+			const result = deferred<CondaEnvsCreateFromFileResult>();
+			const onClose = vi.fn();
+			const readFile = vi.fn(() => ({ content: YAML_CONTENT, stagedHandle: STAGED_HANDLE }));
+			await renderDialog({
+				createFromFile: () => result.promise,
+				readFile,
+				onClose,
+				reopenable: true,
+			});
+			const screen = page;
+
+			await userEvent.click(screen.getByTestId("environments-import-browse"));
+			await userEvent.click(screen.getByTestId("environments-import-submit"));
+			await expect.element(screen.getByTestId("environments-import-background")).toBeVisible();
+			await userEvent.keyboard("{Escape}");
+			expect(onClose).toHaveBeenCalledOnce();
+			await expect.element(screen.getByText("Creating testenv…")).toBeVisible();
+
+			// Reopening shows the still-running import; dismissing it must not toast it again.
+			await userEvent.click(screen.getByRole("button", { name: "Reopen import" }));
+			await expect.element(screen.getByTestId("environments-import-background")).toBeVisible();
+			await userEvent.keyboard("{Escape}");
+			expect(onClose).toHaveBeenCalledTimes(2);
+
+			settle(result);
+			const outcomeToast = screen.getByText(toastText);
+			await vi.waitFor(() => expect(outcomeToast.elements().length).toBeGreaterThan(0));
+			expect(outcomeToast.elements()).toHaveLength(1);
+			expect(onClose).toHaveBeenCalledTimes(2);
+			// A backgrounded failure must not re-stage the file into the dialog.
+			expect(readFile).toHaveBeenCalledOnce();
+		},
+	);
 
 	it("shows error toast when the import fails in the foreground", async () => {
 		const createFromFile = vi.fn((): never => {

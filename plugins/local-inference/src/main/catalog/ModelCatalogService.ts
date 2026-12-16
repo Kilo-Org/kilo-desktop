@@ -32,8 +32,10 @@ export class ModelCatalogService {
 	readonly #resolveSource: (key: string | undefined) => CatalogSourceEntry | null;
 	readonly #readHardwareProfile: () => Promise<LocalInferenceHardwareProfile>;
 	readonly #cachedCatalogs = new Map<string, ModelCatalog>();
-	readonly #invalidations = new Map<string, number>();
-	#invalidationsOfAll = 0;
+	/** Each catalog's newest read or invalidation; only that read may cache. */
+	readonly #generations = new Map<string, number>();
+	/** Bumped when every snapshot is forgotten. */
+	#epoch = 0;
 
 	readonly #onRead: (key: string, catalog: ModelCatalog) => void;
 
@@ -52,31 +54,36 @@ export class ModelCatalogService {
 	invalidate(key?: string): void {
 		if (key === undefined) {
 			this.#cachedCatalogs.clear();
-			this.#invalidationsOfAll += 1;
+			this.#epoch += 1;
 		} else {
 			this.#cachedCatalogs.delete(key);
-			this.#invalidations.set(key, (this.#invalidations.get(key) ?? 0) + 1);
+			this.#bumpGeneration(key);
 		}
 	}
 
 	/**
-	 * A read started before an `invalidate` may have been answered for the
-	 * previous account, so it neither replaces the snapshot nor reaches `onRead`
-	 * (which would save its stale answers and mark the catalog as checked).
+	 * Reads overlap (a refetch under a new account while the last is in flight),
+	 * so only the newest read started since the last invalidation is cached and
+	 * reaches `onRead`: an older or invalidated one finishing last may have been
+	 * answered for the previous account, so it neither replaces the snapshot nor
+	 * saves its stale answers (and marks the catalog as checked).
 	 */
 	async list(sourceKey?: string): Promise<ModelCatalog> {
 		const { key, source } = this.#requireSource(sourceKey);
-		const generation = this.#generation(key);
+		const generation = this.#bumpGeneration(key);
+		const epoch = this.#epoch;
 		const catalog = modelCatalogSchema.parse(await source.list());
-		if (generation === this.#generation(key)) {
+		if (this.#generations.get(key) === generation && this.#epoch === epoch) {
 			this.#cachedCatalogs.set(key, catalog);
 			this.#onRead(key, catalog);
 		}
 		return catalog;
 	}
 
-	#generation(key: string): string {
-		return `${this.#invalidationsOfAll}:${this.#invalidations.get(key) ?? 0}`;
+	#bumpGeneration(key: string): number {
+		const generation = (this.#generations.get(key) ?? 0) + 1;
+		this.#generations.set(key, generation);
+		return generation;
 	}
 
 	/** A model from the snapshot of a catalog already read, or undefined; never reads it. */
@@ -85,6 +92,15 @@ export class ModelCatalogService {
 		return entry
 			? this.#cachedCatalogs.get(entry.key)?.models.find((model) => model.id === modelId)
 			: undefined;
+	}
+
+	/**
+	 * A catalog model's context window from the last snapshot read, without
+	 * fetching: undefined when that catalog wasn't read yet, or doesn't list one.
+	 */
+	cachedContextWindow(sourceKey: string | undefined, modelId: string): number | undefined {
+		const size = this.cachedModel(sourceKey, modelId)?.contextWindowSize;
+		return size && size > 0 ? size : undefined;
 	}
 
 	async resolveArtifact(identity: ModelDownloadIdentity): Promise<CatalogDownloadArtifact> {
@@ -119,6 +135,9 @@ export class ModelCatalogService {
 				? {}
 				: { toolCalling: resolved.model.capabilities.toolCalling }),
 			quantization: resolved.quantization.method,
+			...(resolved.model.contextWindowSize > 0
+				? { contextWindowSize: resolved.model.contextWindowSize }
+				: {}),
 			...(resolved.quantization.fileName ? { fileName: resolved.quantization.fileName } : {}),
 			sizeBytes: resolved.quantization.sizeBytes,
 			sha256: resolved.quantization.sha256,

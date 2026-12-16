@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { KernelDaemons } from "@kilo-desktop/kernel";
+import { KernelDaemons, type PluginRegistration } from "@kilo-desktop/kernel";
 
 import {
 	LOCAL_AI_PROVIDER_ID,
@@ -32,6 +32,14 @@ const ownMessages = (messages: unknown[][]) =>
 	messages.filter(
 		([message]) => !String(message).startsWith("[kilo.local-inference] Contribution"),
 	);
+
+/** The `limit` Kilo's provider entry gives a model. */
+const publishedLimitOf = (host: Awaited<ReturnType<typeof boot>>, modelId: string) =>
+	(
+		host.provider()?.implementation?.read()?.entry as
+			| { models: Record<string, { limit?: unknown }> }
+			| undefined
+	)?.models[modelId]?.limit;
 
 describe("kilo.local-inference in main", () => {
 	it("publishes registered models as Kilo's provider before the router runs", async () => {
@@ -284,6 +292,96 @@ describe("kilo.local-inference in main", () => {
 		]);
 		await expect(host.server.methods.settings(undefined)).resolves.toMatchObject({ port: 8123 });
 		expect(host.storage.saved.get("models")).toMatchObject({ importedFromOrigin: true });
+	});
+
+	describe("context limits", () => {
+		/** Boots with one registered model (seeded through origin's registry). */
+		async function bootWithModel(
+			model: Record<string, unknown>,
+			plugins: readonly PluginRegistration[] = [],
+		) {
+			const root = await temporaryDirectory();
+			const originDir = path.join(root, "local-inference");
+			await mkdir(path.join(originDir, "models"), { recursive: true });
+			const file = await gguf(path.join(originDir, "models"), "m.gguf");
+			await writeFile(
+				path.join(originDir, "models.json"),
+				JSON.stringify({
+					models: [{ id: "m-1", name: "M", path: file, available: true, addedAt: 1, ...model }],
+					anacondaDesktopModelsImported: true,
+				}),
+			);
+			return boot({
+				storageDir: path.join(root, "kilo.local-inference"),
+				originStorageDir: (dir) => path.join(dir, "..", "local-inference"),
+				plugins,
+			});
+		}
+
+		const publishedLimit = (host: Awaited<ReturnType<typeof boot>>) =>
+			publishedLimitOf(host, "m-1");
+
+		it("tells Kilo the pinned context and output reserve of every model", async () => {
+			const host = await bootWithModel({});
+
+			await vi.waitFor(
+				() => expect(publishedLimit(host)).toEqual({ context: 32_768, output: 6553 }),
+				WAIT,
+			);
+		});
+
+		it("derives the maximum context recorded at download and caps the default by it", async () => {
+			const host = await bootWithModel({
+				catalog: { modelId: "small", quantizationId: "q4", contextWindowSize: 8192 },
+			});
+
+			expect(host.models.getState().models[0]?.maxContextLength).toBe(8192);
+			await vi.waitFor(
+				() => expect(publishedLimit(host)).toEqual({ context: 8192, output: 1638 }),
+				WAIT,
+			);
+			await vi.waitFor(
+				() =>
+					expect(host.router.ensureRunning).toHaveBeenCalledWith(
+						[expect.objectContaining({ maxContextLength: 8192 })],
+						expect.anything(),
+					),
+				WAIT,
+			);
+		});
+
+		it("derives an older download's maximum context from the catalog once it is read", async () => {
+			// Signed out, so the background tool-calling refresh doesn't read it at boot.
+			const catalog = catalogStandIn({
+				models: [catalogModel({ contextWindowSize: 8192 })],
+				access: { status: "signed-out" },
+			});
+			const host = await bootWithModel(
+				{ catalog: { modelId: "llama", quantizationId: "llama-q4" } },
+				[catalog.registration],
+			);
+			expect(host.models.getState().models[0]?.maxContextLength).toBeUndefined();
+			await vi.waitFor(
+				() => expect(publishedLimit(host)).toEqual({ context: 32_768, output: 6553 }),
+				WAIT,
+			);
+
+			await host.server.methods.listCatalog(undefined);
+
+			expect(host.models.getState().models[0]?.maxContextLength).toBe(8192);
+			await vi.waitFor(
+				() => expect(publishedLimit(host)).toEqual({ context: 8192, output: 1638 }),
+				WAIT,
+			);
+			await vi.waitFor(
+				() =>
+					expect(host.router.ensureRunning).toHaveBeenLastCalledWith(
+						[expect.objectContaining({ maxContextLength: 8192 })],
+						expect.anything(),
+					),
+				WAIT,
+			);
+		});
 	});
 
 	describe("the model catalog", () => {
@@ -596,6 +694,59 @@ describe("kilo.local-inference in main", () => {
 				}),
 			).resolves.toEqual(expect.objectContaining({ settings: { temperature: 0.2 } }));
 			expect(host.proxy.includeKiloContext(model.id)).toBe(false);
+		});
+
+		it("hides their context from Kilo, which would count the prompt and tools the proxy strips", async () => {
+			const { host, model } = await bootWithCatalogModel({ toolCalling: false }, undefined, {
+				access: { status: "signed-out" },
+			});
+
+			await vi.waitFor(
+				() => expect(publishedLimitOf(host, model.id)).toEqual({ context: 0, output: 6553 }),
+				WAIT,
+			);
+			// People still see the context llama.cpp runs with.
+			expect(host.provider()?.implementation?.read()?.contextWindows).toEqual({
+				[model.id]: 32_768,
+			});
+		});
+
+		it("shows Kilo the context again once a catalog read says the model calls tools", async () => {
+			const { host, model } = await bootWithCatalogModel({ toolCalling: false });
+
+			await vi.waitFor(
+				() => expect(publishedLimitOf(host, model.id)).toEqual({ context: 32_768, output: 6553 }),
+				WAIT,
+			);
+		});
+
+		it("republishes an older download's maximum context from a background read that leaves its tool calling as it was", async () => {
+			// Saved before the context window was recorded; the read repeats its tool calling.
+			const { host, stand, model } = await bootWithCatalogModel({ toolCalling: true }, [
+				catalogModel({ contextWindowSize: 8192 }),
+			]);
+
+			await vi.waitFor(() => expect(stand.source.list).toHaveBeenCalledOnce(), WAIT);
+			await vi.waitFor(
+				() => expect(publishedLimitOf(host, model.id)).toEqual({ context: 8192, output: 1638 }),
+				WAIT,
+			);
+			expect(host.models.getState().models[0]?.maxContextLength).toBe(8192);
+		});
+
+		it("shows an older download's maximum context again when a read after an account change repeats it", async () => {
+			const { host, stand } = await bootWithCatalogModel({ toolCalling: true }, [
+				catalogModel({ contextWindowSize: 8192 }),
+			]);
+			const listedMax = () => host.models.getState().models[0]?.maxContextLength;
+			await vi.waitFor(() => expect(listedMax()).toBe(8192), WAIT);
+
+			// The account change forgets the snapshot, so the maximum is unknown again.
+			stand.setAccess({ status: "signed-in", accountKey: "other" });
+			await vi.waitFor(() => expect(listedMax()).toBeUndefined(), WAIT);
+
+			await host.server.methods.listCatalog(undefined);
+			await vi.waitFor(() => expect(listedMax()).toBe(8192), WAIT);
 		});
 
 		it("leaves them to the person when the model can call tools", async () => {

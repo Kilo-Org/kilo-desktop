@@ -1,10 +1,6 @@
 import type { LocalModel, ModelLaunchRecipe } from "../../contracts";
-import {
-	hasLlamaFlagOverride,
-	isAppManagedLlamaFlag,
-	isSingleLineLlamaFlagValue,
-	llamaFlagAliases,
-} from "../../shared/settings/model-settings";
+import { effectiveLaunchFlags, resolveContextLimits } from "../../shared/settings/context-limits";
+import { llamaFlagAliases } from "../../shared/settings/model-settings";
 import { LLAMA_API_KEY_ENV, LOCAL_PROVIDER_NAME } from "./kilo-constants";
 
 function available(models: readonly LocalModel[]): LocalModel[] {
@@ -14,38 +10,23 @@ function available(models: readonly LocalModel[]): LocalModel[] {
 /** A model's launch recipe, if a `launch-recipe` contribution has one. */
 export type LaunchRecipeLookup = (model: LocalModel) => ModelLaunchRecipe | null;
 
-const CONTEXT_FLAGS = llamaFlagAliases("contextLength");
+const CONTEXT_FLAGS = new Set(llamaFlagAliases("contextLength"));
 
 /**
- * The recipe's flags under the person's: app-managed and multi-line flags are
- * dropped, and a context size the person set (as a setting or a flag)
- * replaces the recipe's.
+ * One preset section: the recipe's flags under the person's, and always the
+ * context size Kilo is told. A raw context flag is replaced by that resolved
+ * value rather than passed on, so llama.cpp never runs a context (clamped,
+ * auto-sized, or picked from two aliases) other than the `limit` Kilo compacts against.
  */
-function launchFlags(model: LocalModel, recipe: ModelLaunchRecipe | null): Record<string, string> {
-	const ownEntries = Object.entries(model.settings?.llamaFlags ?? {}).filter(
-		([key, value]) => !isAppManagedLlamaFlag(key) && isSingleLineLlamaFlagValue(value),
-	);
-	const ownContext =
-		model.settings?.contextLength !== undefined ||
-		hasLlamaFlagOverride(model.settings, "contextLength");
-	const recipeEntries = Object.entries(recipe?.llamaFlags ?? {}).filter(
-		([key, value]) =>
-			!isAppManagedLlamaFlag(key) &&
-			isSingleLineLlamaFlagValue(value) &&
-			!(ownContext && CONTEXT_FLAGS.includes(key)),
-	);
-	return Object.fromEntries([...recipeEntries, ...ownEntries]);
-}
-
 function renderPresetSection(model: LocalModel, recipe: ModelLaunchRecipe | null): string {
-	const lines = [`[${model.id}]`, `model = ${model.path}`];
-	const flags = launchFlags(model, recipe);
-	const contextLength = model.settings?.contextLength ?? recipe?.contextLength;
-	if (contextLength !== undefined && !CONTEXT_FLAGS.some((flag) => flags[flag] !== undefined)) {
-		lines.push(`ctx-size = ${String(contextLength)}`);
-	}
+	const lines = [
+		`[${model.id}]`,
+		`model = ${model.path}`,
+		`ctx-size = ${String(resolveContextLimits(model, recipe).contextLength)}`,
+	];
+	const flags = effectiveLaunchFlags(model, recipe);
 	for (const key of Object.keys(flags).toSorted()) {
-		lines.push(`${key} = ${flags[key]}`);
+		if (!CONTEXT_FLAGS.has(key)) lines.push(`${key} = ${flags[key]}`);
 	}
 	return `${lines.join("\n")}\n`;
 }
@@ -59,9 +40,41 @@ export function renderModelPreset(
 		.join("\n");
 }
 
+/**
+ * Kilo's provider entry. Every model carries `limit` so Kilo's overflow
+ * checks run: without it Kilo sees a context of 0 and only compacts after
+ * llama.cpp refuses a request. `output` is always explicit, or Kilo would
+ * reserve its 32K default and a small model would compact on every step.
+ *
+ * A model whose Kilo prompt and tools the proxy replaces (`includeKiloContext`
+ * off) is the exception: Kilo measures the prompt and tools it builds, which
+ * alone can pass the threshold of a small context, and compacting cannot
+ * shrink them, so every turn would end "Compaction exhausted". Its context
+ * is 0, so Kilo compacts only when llama.cpp reports the overflow.
+ */
+function hidesContextFromKilo(model: LocalModel): boolean {
+	return model.settings?.includeKiloContext === false;
+}
+
+/**
+ * The context llama.cpp runs each model with, for the models whose entry
+ * hides it from Kilo, so kilo.core can still show it (`contextWindows`).
+ */
+export function hiddenContextWindows(
+	models: readonly LocalModel[],
+	recipeFor: LaunchRecipeLookup = () => null,
+): Record<string, number> {
+	return Object.fromEntries(
+		available(models)
+			.filter(hidesContextFromKilo)
+			.map((model) => [model.id, resolveContextLimits(model, recipeFor(model)).contextLength]),
+	);
+}
+
 export function createProviderEntry(
 	models: readonly LocalModel[],
 	baseURL: string,
+	recipeFor: LaunchRecipeLookup = () => null,
 ): Readonly<Record<string, unknown>> {
 	return {
 		npm: "@ai-sdk/openai-compatible",
@@ -71,13 +84,21 @@ export function createProviderEntry(
 			headers: { Authorization: `Bearer {env:${LLAMA_API_KEY_ENV}}` },
 		},
 		models: Object.fromEntries(
-			available(models).map((model) => [
-				model.id,
-				{
-					name: model.name,
-					modalities: { input: ["text"], output: ["text"] },
-				},
-			]),
+			available(models).map((model) => {
+				const limits = resolveContextLimits(model, recipeFor(model));
+				const promptReplaced = hidesContextFromKilo(model);
+				return [
+					model.id,
+					{
+						name: model.name,
+						modalities: { input: ["text"], output: ["text"] },
+						limit: {
+							context: promptReplaced ? 0 : limits.contextLength,
+							output: limits.maxOutputTokens,
+						},
+					},
+				];
+			}),
 		),
 	};
 }

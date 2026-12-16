@@ -326,6 +326,12 @@ export interface AiProviderConfig {
 	 * process. `PATH`, proxies and `KILO_` / `XDG_` / loader variables are refused.
 	 */
 	readonly env?: Readonly<Record<string, string>>;
+	/**
+	 * Each model's real context window, by model id, for models whose entry
+	 * tells Kilo less (a `limit.context` of 0 turns Kilo's own overflow checks
+	 * off). Shown to people as the model's context; never written to Kilo.
+	 */
+	readonly contextWindows?: Readonly<Record<string, number>>;
 }
 
 export interface AiProviderSource {

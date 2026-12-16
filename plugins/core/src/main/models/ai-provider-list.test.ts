@@ -314,6 +314,28 @@ describe("mapAiProviderList", () => {
 		expect(models["acme/m"]).not.toHaveProperty("maxOutputTokens");
 	});
 
+	it("shows the context window a contributed AI provider states for a model whose entry hides it from Kilo", () => {
+		const { models } = mapAiProviderList({
+			list: {
+				all: [
+					provider("local-server", "custom", {
+						models: {
+							hidden: model("hidden", { limit: { context: 0, output: 6553 } }),
+							shown: model("shown", { limit: { context: 8192, output: 1638 } }),
+						},
+					}),
+				],
+				connected: ["local-server"],
+			},
+			config: {},
+			contributed: new Set(["local-server"]),
+			contributedContextWindows: { "local-server": { hidden: 32_768, shown: 65_536 } },
+		});
+		expect(models["local-server/hidden"]?.contextWindow).toBe(32_768);
+		// What Kilo lists wins.
+		expect(models["local-server/shown"]?.contextWindow).toBe(8192);
+	});
+
 	it("maps provider auth methods, description, priority, and treats OAuth-backed custom source as disconnectable oauth", () => {
 		const openaiOauth = provider("openai", "custom", {
 			name: "OpenAI",

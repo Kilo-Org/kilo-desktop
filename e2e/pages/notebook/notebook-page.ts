@@ -25,7 +25,18 @@ import { getPage } from "@anaconda/playwright-utils/page-utils";
 
 import { accountData } from "../../testdata/account.js";
 import { notebookData, notebookLocators, NOTEBOOK_KIND } from "../../testdata/notebook/notebook.js";
-import { removeWorkSession, renameWorkSession } from "../chat/agent-session.js";
+import {
+	removeWorkSession,
+	renameWorkSession,
+	waitForSessionStartedBySend,
+} from "../chat/agent-session.js";
+import { ChatComposerPage } from "../chat/chat-composer-page.js";
+import { ChatModelSelectorPage } from "../chat/chat-model-selector-page.js";
+import {
+	ChatStubProviderPage,
+	CUSTOM_MODEL_OPTION_ID,
+	CUSTOM_PROVIDER_ID,
+} from "../chat/chat-stub-provider-page.js";
 import { FilesPage } from "../files/files-page.js";
 import { KeyboardShortcutsPage } from "../shell/keyboard-shortcuts-page.js";
 import { SessionListPage } from "../work-sessions/session-list-page.js";
@@ -65,6 +76,9 @@ export class NotebookPage {
 	readonly #files = new FilesPage();
 	readonly #newWorkSession = new NewWorkSessionPage();
 	readonly #sessionList = new SessionListPage();
+	readonly #composer = new ChatComposerPage();
+	readonly #chatSettings = new ChatStubProviderPage();
+	readonly #modelSelector = new ChatModelSelectorPage();
 	readonly #createdSessionIds: string[] = [];
 
 	constructor(readonly electronApp: ElectronApplication) {
@@ -477,6 +491,45 @@ export class NotebookPage {
 				await this.#restoreSwitch(setting.id, original.get(setting.id), setting.title);
 			}
 		}
+	}
+
+	/** The model the stub answers, once the draft is pointed at it. */
+	async selectStubModel(): Promise<void> {
+		await this.#modelSelector.openModelSelector();
+		await this.#modelSelector.selectCustomProviderRail(CUSTOM_PROVIDER_ID);
+		await this.#modelSelector.selectModel(CUSTOM_MODEL_OPTION_ID);
+	}
+
+	/**
+	 * Starts a chat in `workspace`, sends `prompt` to the stub model, and opens
+	 * the notebook the chat is working in beside it, so the agent runs with a
+	 * notebook open.
+	 *
+	 * The draft is pointed at the stub explicitly: without a selection it falls
+	 * back to the Kilo Gateway default, which the gateway stub forwards upstream.
+	 * The first send opens the session asynchronously, so the pane is added only
+	 * after the session exists — otherwise the "new" tab found next can be the
+	 * Agent pane that opening created rather than the notebook.
+	 */
+	async openNotebookBesideChat(
+		workspace: NotebookWorkspace,
+		prompt: string,
+		appShellPage: { openSettings(): Promise<void>; leaveSettings(): Promise<void> },
+	): Promise<string> {
+		await appShellPage.openSettings();
+		await this.#chatSettings.configureStubProvider();
+		await appShellPage.leaveSettings();
+		await this.#composer.openDraftInWorkspace(workspace.path, workspace.name);
+		await this.selectStubModel();
+		await this.#composer.send(prompt);
+		await waitForSessionStartedBySend();
+		await this.#rememberSession();
+		return this.addNotebookPane();
+	}
+
+	/** The chat holding the prompt it was sent, found by the marker the prompt carried. */
+	async verifyChatHoldsPrompt(marker: string): Promise<void> {
+		await this.#composer.verifyChatStarted(marker);
 	}
 
 	async verifyNotebookNeedsSignIn(): Promise<void> {

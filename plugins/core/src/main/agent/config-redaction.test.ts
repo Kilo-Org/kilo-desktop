@@ -247,10 +247,11 @@ describe("config-redaction", () => {
 		});
 	});
 
-	it("preserves permission actions under secret-named tool or pattern keys in permission blocks", () => {
+	it("preserves permission actions and null delete sentinels under secret-named keys in permission blocks", () => {
 		const input = {
 			permission: {
 				desktop_auth_get_token: "ask",
+				desktop_credentials_export: null,
 				read: {
 					"*_private_key": "deny",
 					"*secret*": "deny",
@@ -263,6 +264,7 @@ describe("config-redaction", () => {
 						desktop_credentials_export: "deny",
 						bash: {
 							"*password*": "ask",
+							"*_private_key": null,
 						},
 					},
 				},
@@ -323,6 +325,8 @@ describe("config-redaction", () => {
 		].join("\n");
 		const input = {
 			callback: "https://example.com/cb#access_token=frag-secret&state=ok",
+			callbackWithNextQuery: "https://example.com/cb#access_token=frag-secret&next=/app?tab=1",
+			callbackTrailingQ: "https://example.com/cb#access_token=frag-secret?",
 			spaCallback: "https://example.com/app#/oauth?id_token=jwt-secret&tab=1",
 			presigned:
 				"https://s3.example.com/obj?X-Amz-Signature=sig123&X-Amz-Security-Token=sec456&session_token=sess789&authorization=auth000&region=us-east-1",
@@ -331,6 +335,8 @@ describe("config-redaction", () => {
 
 		expect(redactConfigObject(input)).toEqual({
 			callback: `https://example.com/cb#access_token=${REDACTED}&state=ok`,
+			callbackWithNextQuery: `https://example.com/cb#access_token=${REDACTED}&next=/app?tab=1`,
+			callbackTrailingQ: `https://example.com/cb#access_token=${REDACTED}?`,
 			spaCallback: `https://example.com/app#/oauth?id_token=${REDACTED}&tab=1`,
 			presigned: `https://s3.example.com/obj?X-Amz-Signature=${REDACTED}&X-Amz-Security-Token=${REDACTED}&session_token=${REDACTED}&authorization=${REDACTED}&region=us-east-1`,
 			pgp: `prefix ${REDACTED} suffix`,

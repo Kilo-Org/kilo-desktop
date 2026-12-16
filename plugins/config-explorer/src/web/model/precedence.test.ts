@@ -116,6 +116,8 @@ describe("globCovers", () => {
 		expect(globCovers("bash?", "bash*")).toBe(false);
 		expect(globCovers("foo*", "foo *")).toBe(true);
 		expect(globCovers("foo *", "foo*")).toBe(false);
+		expect(globCovers("git commit*", "git commit *")).toBe(false);
+		expect(globCovers("git *", "git commit *")).toBe(true);
 	});
 });
 

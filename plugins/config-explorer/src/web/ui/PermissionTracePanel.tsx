@@ -37,6 +37,7 @@ export function PermissionTracePanel({ model }: PermissionTracePanelProps) {
 	const [permission, setPermission] = useState("bash");
 	const [pattern, setPattern] = useState("tar -xf x.tar");
 	const permissionInputRef = useRef<HTMLInputElement>(null);
+	const focusInputOnCloseRef = useRef(false);
 
 	const trace = evaluatePermissionTrace(model, { permission, pattern });
 	const selectedTool = model.desktopTools.find((tool) => tool.wireName === permission);
@@ -56,7 +57,7 @@ export function PermissionTracePanel({ model }: PermissionTracePanelProps) {
 						if (!value) return;
 						if (value === "__custom__") {
 							if (selectedTool) setPermission("");
-							permissionInputRef.current?.focus();
+							focusInputOnCloseRef.current = true;
 							return;
 						}
 						setPermission(value);
@@ -73,7 +74,15 @@ export function PermissionTracePanel({ model }: PermissionTracePanelProps) {
 							{selectedTool ? selectedTool.wireName : "Choose kilo.core/tool…"}
 						</SelectValue>
 					</SelectTrigger>
-					<SelectContent>
+					<SelectContent
+						// Base UI returns focus to the trigger after popup unmount; route
+						// finalFocus directly to the manual input when Custom is chosen.
+						finalFocus={() => {
+							if (!focusInputOnCloseRef.current) return true;
+							focusInputOnCloseRef.current = false;
+							return permissionInputRef.current;
+						}}
+					>
 						<SelectItem value="__custom__">Custom permission…</SelectItem>
 						{model.desktopTools.map((tool) => (
 							<SelectItem key={tool.wireName} value={tool.wireName}>

@@ -365,8 +365,9 @@ describe("kilo.core/config-inspection", () => {
 		await rm(configFile, { force: true });
 		await mkdir(configFile, { recursive: true });
 		const unreadable = await inspection.methods.inspect(undefined);
+		expect(unreadable.configDir.path).toBe(configFile);
 		expect(unreadable.configDir.exists).toBe(true);
 		expect(unreadable.configDir.config).toBeNull();
-		expect(unreadable.configDir.parseError).toMatch(/Could not read/i);
+		expect(unreadable.configDir.parseError).toBe("Could not read configuration file.");
 	});
 });

@@ -291,6 +291,13 @@ function rawGlobCovers(superset: string, subset: string): boolean {
  */
 export function globCovers(superset: string, subset: string): boolean {
 	if (superset === "*" || superset === subset) return true;
+	// `matchesWildcard` normalizes non-space whitespace (tabs/newlines) to spaces
+	// for patterns ending in `" *"`. If `subset` normalizes whitespace while
+	// `superset` does not and requires literal whitespace (e.g. `"git commit*"`
+	// vs `"git commit *"`), `"git\tcommit foo"` matches `subset` but not `superset`.
+	if (subset.endsWith(" *") && !superset.endsWith(" *") && /\s/.test(superset)) {
+		return false;
+	}
 
 	const supersetBranches = superset.endsWith(" *") ? [superset.slice(0, -2), superset] : [superset];
 	const subsetBranches = subset.endsWith(" *") ? [subset.slice(0, -2), subset] : [subset];

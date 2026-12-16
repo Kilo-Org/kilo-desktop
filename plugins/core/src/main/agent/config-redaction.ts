@@ -149,13 +149,10 @@ function redactUrl(rawUrl: string): string {
 	}
 
 	if (hashIdx !== -1 && fragment.includes("=")) {
-		const fragQueryStart = fragment.indexOf("?");
-		if (fragQueryStart !== -1) {
-			fragment =
-				fragment.slice(0, fragQueryStart + 1) + redactParamList(fragment.slice(fragQueryStart + 1));
-		} else {
-			fragment = redactParamList(fragment);
-		}
+		fragment = fragment
+			.split("?")
+			.map((segment) => (segment.includes("=") ? redactParamList(segment) : segment))
+			.join("?");
 	}
 
 	return hashIdx === -1 ? scrubbedBeforeHash : `${scrubbedBeforeHash}#${fragment}`;
@@ -212,7 +209,10 @@ function redactRecursive(
 	if (typeof value === "string") {
 		return redactString(value, secret, inPermission);
 	}
-	if (value === null || typeof value !== "object") {
+	if (value === null) {
+		return inPermission ? null : secret ? REDACTED : null;
+	}
+	if (typeof value !== "object") {
 		return secret ? REDACTED : value;
 	}
 	if (Array.isArray(value)) {

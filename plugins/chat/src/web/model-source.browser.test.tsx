@@ -184,6 +184,14 @@ describe("the model-source point", () => {
 			.element(chip)
 			.toHaveAttribute("aria-label", "Select model, chat only: coding tools are off");
 		await expect.element(page.getByTestId("composer-chat-only-hint")).not.toBeInTheDocument();
+		// A long model name truncates in the chip; its tooltip still names it in full.
+		await userEvent.hover(chip);
+		await vi.waitFor(
+			() =>
+				expect(document.querySelector('[data-slot="tooltip-content"]')?.textContent).toBe("Qwen"),
+			{ timeout: 10_000 },
+		);
+		await userEvent.unhover(chip);
 
 		await userEvent.hover(badge);
 		const card = page.getByTestId("composer-chat-only-card");

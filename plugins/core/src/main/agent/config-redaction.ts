@@ -114,29 +114,35 @@ function redactParamList(rawParams: string): string {
 		.join("&");
 }
 
+function redactFragmentPair(pair: string): string {
+	let out = "";
+	let rest = pair;
+	while (rest.length > 0) {
+		const eqIdx = rest.indexOf("=");
+		if (eqIdx === -1) return out + rest;
+		const qIdx = rest.indexOf("?");
+		if (qIdx !== -1 && qIdx < eqIdx) {
+			out += rest.slice(0, qIdx + 1);
+			rest = rest.slice(qIdx + 1);
+			continue;
+		}
+		const paramName = rest.slice(0, eqIdx);
+		const paramValue = rest.slice(eqIdx + 1);
+		if (isEnvPlaceholder(paramValue)) return out + rest;
+		if (isSensitiveParamName(paramName)) return `${out}${paramName}=${REDACTED}`;
+		const valQIdx = paramValue.indexOf("?");
+		if (valQIdx !== -1 && paramValue.includes("=", valQIdx + 1)) {
+			out += `${paramName}=${paramValue.slice(0, valQIdx + 1)}`;
+			rest = paramValue.slice(valQIdx + 1);
+			continue;
+		}
+		return out + rest;
+	}
+	return out;
+}
+
 function redactFragment(fragment: string): string {
-	return fragment
-		.split("&")
-		.map((pair) => {
-			const eqIdx = pair.indexOf("=");
-			if (eqIdx === -1) return pair;
-			const qIdx = pair.indexOf("?");
-			if (qIdx !== -1 && qIdx < eqIdx) {
-				return pair.slice(0, qIdx + 1) + redactFragment(pair.slice(qIdx + 1));
-			}
-			const paramName = pair.slice(0, eqIdx);
-			const paramValue = pair.slice(eqIdx + 1);
-			if (isEnvPlaceholder(paramValue)) return pair;
-			if (isSensitiveParamName(paramName)) {
-				return `${paramName}=${REDACTED}`;
-			}
-			const valQIdx = paramValue.indexOf("?");
-			if (valQIdx !== -1 && paramValue.includes("=", valQIdx + 1)) {
-				return `${paramName}=${paramValue.slice(0, valQIdx + 1)}${redactFragment(paramValue.slice(valQIdx + 1))}`;
-			}
-			return pair;
-		})
-		.join("&");
+	return fragment.split("&").map(redactFragmentPair).join("&");
 }
 
 function redactUrl(rawUrl: string): string {

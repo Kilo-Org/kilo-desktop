@@ -348,4 +348,10 @@ describe("config-redaction", () => {
 			pgp: `prefix ${REDACTED} suffix`,
 		});
 	});
+
+	it("handles deeply nested `?` fragments iteratively without stack overflow", () => {
+		const deepQuestionFragment = `https://example.com/#${"?".repeat(20_000)}token=secret`;
+		const result = redactConfigObject({ url: deepQuestionFragment });
+		expect(result.url).toBe(`https://example.com/#${"?".repeat(20_000)}token=${REDACTED}`);
+	});
 });

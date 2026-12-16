@@ -22,7 +22,9 @@ export interface ModelSourceState {
 	readonly pending: boolean;
 	/**
 	 * Installed models the source sends without Kilo's coding instructions and
-	 * tools: only the workspace's instruction files (AGENTS.md) reach them.
+	 * tools. What reaches them is mainly the workspace's instruction files
+	 * (AGENTS.md), within the source's own prompt budget; a source may carry
+	 * some surrounding text along with those files.
 	 * The composer says so where it shows which instructions apply.
 	 */
 	readonly withoutCodingContext?: readonly string[];

@@ -69,7 +69,7 @@ function InstructionsTrigger({
 
 /**
  * Said when the chat's model comes from a model source (the Local Model
- * Server) that sends it only the workspace's instructions, without Kilo's
+ * Server) that sends it mainly the workspace's instructions, without Kilo's
  * coding instructions and tools; links to where that is changed.
  */
 function LocalModelNotice() {

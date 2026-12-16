@@ -96,6 +96,11 @@ export const environmentsData = {
 	 * invalidation lands, so allow the transaction to finish before failing.
 	 */
 	deleteTimeoutMs: 60_000,
+	/** Seeded environment whose conda-meta reports an installed Python. */
+	pythonEnvName: "e2e-python",
+	pythonVersion: "3.12.7",
+	/** Product budget for the create dialog's first package page. */
+	createPackageListBudgetMs: 2_000,
 	/** The real bridge applies an empty create offline; allow for its cold start. */
 	createTimeoutMs: 180_000,
 	/**

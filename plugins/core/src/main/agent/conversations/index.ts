@@ -76,6 +76,10 @@ export interface ConversationsService {
 	chatClient(
 		chatId: string,
 	): Promise<{ readonly client: KiloChatClient; readonly directory: string }>;
+	/** Summary for a known chat, if currently tracked. */
+	chatSummary(chatId: string): ChatSummary | undefined;
+	/** Read-only lookup of a chat's saved `session.permission` rules from the running server. */
+	chatPermission(chatId: string): Promise<readonly PermissionRule[]>;
 }
 
 const MAX_RECONNECT_DELAY_MS = 30_000;
@@ -845,6 +849,15 @@ export function provideConversations(
 		},
 		connected,
 		chatClient,
+		chatSummary(chatId) {
+			return provider.state.chats[chatId];
+		},
+		async chatPermission(chatId) {
+			const { client, directory } = await chatClient(chatId);
+			return serverCall("read the chat's permissions", () =>
+				client.getChatPermission(directory, chatId),
+			);
+		},
 	};
 }
 

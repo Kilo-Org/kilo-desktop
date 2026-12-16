@@ -25,8 +25,17 @@ import {
 import manifest from "../../plugin.json";
 import { DEVELOPER_DEFINITIONS, DEVELOPER_FLAG } from "../contracts";
 import { developerWebEntry } from "../web";
+import { DIAGNOSTICS_VISIBLE_STORAGE_KEY, diagnosticsVisibility } from "../web/visibility";
 
 export { contributor };
+
+export const PANEL = "right-sidebar-panel-kilo.developer/diagnostics";
+
+/** Resets persisted Diagnostics visibility back to its default (hidden). */
+export function resetDiagnosticsVisibility(): void {
+	localStorage.removeItem(DIAGNOSTICS_VISIBLE_STORAGE_KEY);
+	diagnosticsVisibility.load();
+}
 
 export const developer: GuestPlugin = {
 	manifest,
@@ -174,13 +183,14 @@ export async function openDiagnostics(
 	plugins: readonly GuestPlugin[] = [agentServer()],
 	options: ShellHostOptions = {},
 ) {
-	await page.viewport(1280, 800);
+	await page.viewport(1600, 1000);
 	const host = await renderShell([developer, ...plugins], {
 		...options,
 		flags: { [DEVELOPER_FLAG]: true, ...options.flags },
 	});
-	window.location.hash = "#/settings/diagnostics";
-	await expect.element(page.getByTestId("diagnostics-settings")).toBeVisible();
+	diagnosticsVisibility.set(true);
+	await page.getByTestId(PANEL).click();
+	await expect.element(page.getByTestId("diagnostics-panel")).toBeVisible();
 	return host;
 }
 

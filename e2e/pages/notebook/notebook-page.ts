@@ -13,6 +13,7 @@ import {
 	expectElementToContainText,
 	expectElementToHaveAttribute,
 	expectElementToHaveCount,
+	fill,
 	focus,
 	getAttribute,
 	getLocatorByTestId,
@@ -22,8 +23,20 @@ import {
 } from "@anaconda/playwright-utils";
 import { getPage } from "@anaconda/playwright-utils/page-utils";
 
+import { accountData } from "../../testdata/account.js";
 import { notebookData, notebookLocators, NOTEBOOK_KIND } from "../../testdata/notebook/notebook.js";
-import { removeWorkSession, renameWorkSession } from "../chat/agent-session.js";
+import {
+	removeWorkSession,
+	renameWorkSession,
+	waitForSessionStartedBySend,
+} from "../chat/agent-session.js";
+import { ChatComposerPage } from "../chat/chat-composer-page.js";
+import { ChatModelSelectorPage } from "../chat/chat-model-selector-page.js";
+import {
+	ChatStubProviderPage,
+	CUSTOM_MODEL_OPTION_ID,
+	CUSTOM_PROVIDER_ID,
+} from "../chat/chat-stub-provider-page.js";
 import { FilesPage } from "../files/files-page.js";
 import { KeyboardShortcutsPage } from "../shell/keyboard-shortcuts-page.js";
 import { SessionListPage } from "../work-sessions/session-list-page.js";
@@ -63,6 +76,9 @@ export class NotebookPage {
 	readonly #files = new FilesPage();
 	readonly #newWorkSession = new NewWorkSessionPage();
 	readonly #sessionList = new SessionListPage();
+	readonly #composer = new ChatComposerPage();
+	readonly #chatSettings = new ChatStubProviderPage();
+	readonly #modelSelector = new ChatModelSelectorPage();
 	readonly #createdSessionIds: string[] = [];
 
 	constructor(readonly electronApp: ElectronApplication) {
@@ -88,6 +104,12 @@ export class NotebookPage {
 	private readonly frame = (paneId: string) =>
 		this.pane(paneId).getByTestId(notebookLocators.frame);
 	private readonly runtimeError = () => this.workbench().getByTestId(notebookLocators.runtimeError);
+	private readonly frameBody = (paneId: string) => this.frame(paneId).contentFrame();
+	private readonly settingsRoot = () => getLocatorByTestId(notebookLocators.settings);
+	private readonly settingsSwitch = (id: string) => getLocatorByTestId(id);
+	/** The one status the editor shows for its kernel; a second match is a real ambiguity, not something to pick from. */
+	private readonly kernelStatus = (paneId: string) =>
+		this.frameBody(paneId).getByRole("status", { name: notebookData.frameUi.kernelStatus });
 	private readonly runtimeRetry = () => this.workbench().getByTestId(notebookLocators.runtimeRetry);
 
 	// --- Steps and assertions ---
@@ -100,14 +122,20 @@ export class NotebookPage {
 	async verifyNotebookAvailable(): Promise<void> {
 		const entry = this.launcherEntry();
 		await expectElementToBeVisible(entry, "The launcher should offer a Notebook pane");
-		await expectElementToBeEnabled(entry, "A signed-in user should be able to open a notebook");
+		await expectElementToBeEnabled(entry, {
+			message: "A signed-in user should be able to open a notebook",
+			timeout: accountData.settledTimeoutMs,
+		});
 	}
 
 	/** The launcher tile names the pane and shows its chord once hovered. */
 	async verifyLauncherCard(): Promise<void> {
 		const entry = this.launcherEntry();
 		await expectElementToBeVisible(entry, "The launcher should offer a Notebook pane");
-		await expectElementToBeEnabled(entry, "A signed-in user should be able to open a notebook");
+		await expectElementToBeEnabled(entry, {
+			message: "A signed-in user should be able to open a notebook",
+			timeout: accountData.settledTimeoutMs,
+		});
 		await expectElementToContainText(entry, notebookData.title, {
 			message: "The Notebook tile should display its title",
 		});
@@ -130,6 +158,10 @@ export class NotebookPage {
 	/** Starts a session with a notebook from the launcher tile; returns the pane id. */
 	async launchNotebook(): Promise<string> {
 		const existing = await this.#paneTabIds();
+		await expectElementToBeEnabled(this.launcherEntry(), {
+			message: "A signed-in user should be able to open a notebook",
+			timeout: accountData.settledTimeoutMs,
+		});
 		await click(this.launcherEntry());
 		await expectElementToBeVisible(
 			this.workbench(),
@@ -348,6 +380,158 @@ export class NotebookPage {
 		);
 	}
 
+	/** Waits for the kernel to finish connecting, which the run steps depend on. */
+	async verifyKernelConnected(paneId: string): Promise<void> {
+		await this.verifyFrameVisible(paneId);
+		await expectElementToBeVisible(this.kernelStatus(paneId), {
+			message: "The notebook should report its kernel state",
+			timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
+		});
+		await expect
+			.poll(async () => this.#kernelStatusLabel(paneId), {
+				message: "The notebook's kernel should finish connecting",
+				timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
+			})
+			.toBe(notebookData.frameUi.idleKernelStatus);
+	}
+
+	/** The frame's toolbar, a fresh untitled notebook's cells, and a kernel that started on its own. */
+	async verifyNotebookShell(paneId: string): Promise<void> {
+		await this.verifyFrameVisible(paneId);
+		const ui = notebookData.frameUi;
+		const frame = this.frameBody(paneId);
+		for (const name of [ui.addCodeCell, ui.addMarkdownCell, ui.runAllCells]) {
+			await expectElementToBeVisible(frame.getByRole("button", { name, exact: true }), {
+				message: `The embedded notebook should offer "${name}"`,
+				timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
+			});
+		}
+		await expectElementToHaveCount(frame.getByRole("textbox"), 1, {
+			message: "A new notebook should open with one empty cell",
+		});
+		await expectElementToBeVisible(
+			frame.getByRole("button", { name: ui.interruptKernel, exact: true }),
+			{
+				message: "A trusted new notebook for this workspace should start its kernel on its own",
+				timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
+			},
+		);
+	}
+
+	/** Adds a markdown cell, types into it, and switches it between rendered and source. */
+	async verifyMarkdownCellRenders(paneId: string): Promise<void> {
+		const ui = notebookData.frameUi;
+		await click(
+			this.frameBody(paneId).getByRole("button", { name: ui.addMarkdownCell, exact: true }),
+		);
+		const editor = this.editorFrame(paneId);
+		const markdownCell = editor.getByRole("group", { name: "Cell 2" });
+		await expectElementToBeVisible(markdownCell, {
+			message: "Adding a markdown cell should add a second cell",
+			timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
+		});
+		await fill(markdownCell.getByRole("textbox"), "# Notebook heading");
+		await click(editor.getByRole("button", { name: "View rendered markdown", exact: true }));
+		// A rendered heading's accessible name adds its permalink ("Notebook heading Link to …").
+		await expectElementToBeVisible(
+			markdownCell.getByRole("heading", { name: /^Notebook heading/, level: 1 }),
+			{ message: "A markdown cell should render its heading once switched to rendered" },
+		);
+	}
+
+	/**
+	 * The notebook's editor: its frame carries the Files pane kilo.files opens in
+	 * the workspace column, so the editor is the region named "Notebook editor".
+	 */
+	editorFrame(paneId: string) {
+		return this.frameBody(paneId).getByRole("region", {
+			name: notebookData.frameUi.editorRegion,
+		});
+	}
+
+	/**
+	 * The Notebooks page lists both switches with their copy, and each one toggles.
+	 *
+	 * These settings persist in the worker's app, so they are captured first and
+	 * restored in `finally`: a failure part-way through must not leave a worker
+	 * with a different trust or environment setting for every later notebook spec.
+	 */
+	async verifyNotebookSettings(): Promise<void> {
+		const { autoCreateEnvironment, trustNewNotebooks } = notebookData.settings;
+		const settings = [autoCreateEnvironment, trustNewNotebooks];
+		await expectElementToBeVisible(this.settingsRoot(), {
+			message: "The Notebooks settings page should open",
+			timeout: accountData.settledTimeoutMs,
+		});
+		const original = new Map<string, string>();
+		for (const setting of settings) {
+			const toggle = this.settingsSwitch(setting.id);
+			await expectElementToBeVisible(toggle, {
+				message: `The page should offer "${setting.title}"`,
+				timeout: accountData.settledTimeoutMs,
+			});
+			original.set(setting.id, (await getAttribute(toggle, "aria-checked")) ?? "");
+		}
+		try {
+			for (const setting of settings) {
+				const toggle = this.settingsSwitch(setting.id);
+				await expectElementToBeVisible(toggle, `The page should offer "${setting.title}"`);
+				await expectElementToHaveAttribute(toggle, "aria-label", setting.title, {
+					message: `"${setting.title}" should be labelled for assistive tech`,
+				});
+				await expectElementToBeVisible(
+					this.settingsRoot().getByText(setting.description, { exact: true }),
+					`The page should describe "${setting.title}"`,
+				);
+				await this.#setSwitch(setting.id, !(original.get(setting.id) === "true"), setting.title);
+				await this.#setSwitch(setting.id, original.get(setting.id) === "true", setting.title);
+			}
+		} finally {
+			for (const setting of settings) {
+				await this.#restoreSwitch(setting.id, original.get(setting.id), setting.title);
+			}
+		}
+	}
+
+	/** The model the stub answers, once the draft is pointed at it. */
+	async selectStubModel(): Promise<void> {
+		await this.#modelSelector.openModelSelector();
+		await this.#modelSelector.selectCustomProviderRail(CUSTOM_PROVIDER_ID);
+		await this.#modelSelector.selectModel(CUSTOM_MODEL_OPTION_ID);
+	}
+
+	/**
+	 * Starts a chat in `workspace`, sends `prompt` to the stub model, and opens
+	 * the notebook the chat is working in beside it, so the agent runs with a
+	 * notebook open.
+	 *
+	 * The draft is pointed at the stub explicitly: without a selection it falls
+	 * back to the Kilo Gateway default, which the gateway stub forwards upstream.
+	 * The first send opens the session asynchronously, so the pane is added only
+	 * after the session exists — otherwise the "new" tab found next can be the
+	 * Agent pane that opening created rather than the notebook.
+	 */
+	async openNotebookBesideChat(
+		workspace: NotebookWorkspace,
+		prompt: string,
+		appShellPage: { openSettings(): Promise<void>; leaveSettings(): Promise<void> },
+	): Promise<string> {
+		await appShellPage.openSettings();
+		await this.#chatSettings.configureStubProvider();
+		await appShellPage.leaveSettings();
+		await this.#composer.openDraftInWorkspace(workspace.path, workspace.name);
+		await this.selectStubModel();
+		await this.#composer.send(prompt);
+		await waitForSessionStartedBySend();
+		await this.#rememberSession();
+		return this.addNotebookPane();
+	}
+
+	/** The chat holding the prompt it was sent, found by the marker the prompt carried. */
+	async verifyChatHoldsPrompt(marker: string): Promise<void> {
+		await this.#composer.verifyChatStarted(marker);
+	}
+
 	async verifyNotebookNeedsSignIn(): Promise<void> {
 		const entry = this.launcherEntry();
 		await expectElementToBeVisible(entry, "The launcher should offer a Notebook pane");
@@ -552,6 +736,22 @@ export class NotebookPage {
 
 	// --- Internals ---
 
+	/** Clicks a switch only if it is not already in `checked`, and waits for it to land. */
+	async #setSwitch(id: string, checked: boolean, title: string): Promise<void> {
+		const toggle = this.settingsSwitch(id);
+		if (((await getAttribute(toggle, "aria-checked")) === "true") !== checked) await click(toggle);
+		await expect
+			.poll(() => getAttribute(toggle, "aria-checked"), {
+				message: `"${title}" should be ${checked ? "on" : "off"}`,
+			})
+			.toBe(String(checked));
+	}
+
+	/** Best-effort restore: the page may be gone, and a failure here must not mask the original one. */
+	async #restoreSwitch(id: string, original: string | undefined, title: string): Promise<void> {
+		await this.#setSwitch(id, original === "true", title).catch(() => undefined);
+	}
+
 	/** Adds a notebook to the open session from its header's + menu; returns the pane id. */
 	private async addNotebookPane(): Promise<string> {
 		const existing = await this.#paneTabIds();
@@ -565,6 +765,11 @@ export class NotebookPage {
 		const id = await getAttribute(this.workbench(), "data-session-id");
 		if (!id) throw new Error("The open work session should carry its id");
 		return id;
+	}
+
+	/** The kernel status the frame shows, as its status element names it. */
+	async #kernelStatusLabel(paneId: string): Promise<string> {
+		return (await getAttribute(this.kernelStatus(paneId), "aria-label")) ?? "";
 	}
 
 	async #rememberSession(): Promise<void> {

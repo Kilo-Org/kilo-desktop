@@ -27,6 +27,17 @@ describe("Kilo inline config", () => {
 		});
 	});
 
+	it("lists the user's global AGENTS.md as an instruction file", () => {
+		const file = path.join("/home/me", ".config", "kilo", "AGENTS.md");
+
+		expect(JSON.parse(kiloInlineConfigContent([], "https://api.kilo.ai", file))).toMatchObject({
+			instructions: [file],
+		});
+		expect(JSON.parse(kiloInlineConfigContent([], "https://api.kilo.ai"))).not.toHaveProperty(
+			"instructions",
+		);
+	});
+
 	it("flows the base URL into the indexing pin unchanged", () => {
 		expect(
 			JSON.parse(kiloInlineConfigContent([], "http://127.0.0.1:4999")).indexing.kilo.baseUrl,

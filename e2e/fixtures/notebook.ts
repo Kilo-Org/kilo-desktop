@@ -3,6 +3,7 @@ import { mkdtemp, realpath, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+import { ChatComposerPage } from "../pages/chat/chat-composer-page.js";
 import { NotebookPage, type NotebookWorkspace } from "../pages/notebook/notebook-page.js";
 import { notebookData } from "../testdata/notebook/notebook.js";
 import { removePathAfterAppStops, test as shellTest } from "./shell.js";
@@ -54,11 +55,14 @@ async function createNotebookWorkspace(): Promise<NotebookWorkspace> {
 export const test = shellTest.extend<{
 	notebookPage: NotebookPage;
 	notebookWorkspace: NotebookWorkspace;
+	chatComposerPage: ChatComposerPage;
 }>({
 	appIsolationKey: "notebook",
 	notebookPage: async ({ electronApp }, use) => use(new NotebookPage(electronApp)),
 	// oxlint-disable-next-line no-empty-pattern -- Playwright requires `{}` destructuring
 	notebookWorkspace: async ({}, use) => use(await createNotebookWorkspace()),
+	// oxlint-disable-next-line no-empty-pattern -- Playwright requires `{}` destructuring
+	chatComposerPage: async ({}, use) => use(new ChatComposerPage()),
 });
 
 export const { expect } = test;

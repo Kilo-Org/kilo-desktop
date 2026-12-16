@@ -39,6 +39,11 @@ export const localModelSchema = z.object({
 			source: z.string().min(1).optional(),
 			/** The model's trained context window, as the catalog listed it when downloaded. */
 			contextWindowSize: z.number().int().positive().optional(),
+			/**
+			 * The catalog's tool-calling capability when the model was downloaded;
+			 * `false` keeps its coding tools off. Absent for older downloads.
+			 */
+			toolCalling: z.boolean().optional(),
 			/** Downloaded files besides `path` a launch recipe may point llama.cpp at (drafts, projectors). */
 			files: z
 				.array(

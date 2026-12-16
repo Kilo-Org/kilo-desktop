@@ -1484,6 +1484,7 @@ export class ModelDownloadManager {
 				...(artifact.contextWindowSize === undefined
 					? {}
 					: { contextWindowSize: artifact.contextWindowSize }),
+				...(artifact.toolCalling === undefined ? {} : { toolCalling: artifact.toolCalling }),
 				...(files.length > 0 ? { files } : {}),
 			},
 			managedFile: true,

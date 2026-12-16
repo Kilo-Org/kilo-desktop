@@ -123,6 +123,7 @@ function localSource(overrides: Partial<ActiveModelSource>): ActiveModelSource {
 		status: null,
 		hasModels: false,
 		pending: false,
+		chatOnlyModelIds: [],
 		...overrides,
 	};
 }

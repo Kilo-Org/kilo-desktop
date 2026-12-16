@@ -156,4 +156,92 @@ describe("the model-source point", () => {
 			.element(page.getByRole("button", { name: "Add a local model" }), { timeout: 10_000 })
 			.toBeVisible();
 	});
+
+	it("marks a model without tool calling on its chip and explains why on hover", async () => {
+		await renderAgentPane({
+			models: modelsWithLocalModel,
+			plugins: [
+				localSource({
+					State: ({ children }) =>
+						children(state({ modelIds: ["qwen"], chatOnlyModelIds: ["qwen"] })),
+				}),
+			],
+		});
+
+		const chip = page.getByTestId("kilo-model-selector-trigger");
+		await chip.click();
+		await page.getByRole("option", { name: /Qwen/ }).click();
+		const badge = chip.getByTestId("composer-chat-only-badge");
+		await expect.element(badge, { timeout: 10_000 }).toHaveTextContent("Chat only");
+		await expect
+			.element(chip)
+			.toHaveAttribute(
+				"aria-label",
+				"Select model, chat only: no tool calling, can’t edit files or run commands",
+			);
+
+		await userEvent.hover(badge);
+		const card = page.getByTestId("composer-chat-only-card");
+		await expect
+			.element(card, { timeout: 10_000 })
+			.toHaveTextContent(
+				"This local model can only chat" +
+					"It doesn’t support tool calling, so it can’t edit files or run commands.",
+			);
+		await card.click();
+		// A click in the card stays out of the chip it hangs from.
+		await expect.element(page.getByRole("option", { name: /Qwen/ })).not.toBeInTheDocument();
+	});
+
+	it("keeps the same chip when switching from a chat-only model to one that calls tools", async () => {
+		const gemma: ModelInfo = { ...qwen, modelId: "gemma", name: "Gemma" };
+		await renderAgentPane({
+			models: {
+				...modelsWithLocalModel,
+				models: { ...modelsWithLocalModel.models, [modelKey(gemma)]: gemma },
+			},
+			plugins: [
+				localSource({
+					State: ({ children }) =>
+						children(state({ modelIds: ["qwen", "gemma"], chatOnlyModelIds: ["gemma"] })),
+				}),
+			],
+		});
+		const chip = page.getByTestId("kilo-model-selector-trigger");
+		await chip.click();
+		await page.getByRole("option", { name: /Gemma/ }).click();
+		await expect
+			.element(chip.getByTestId("composer-chat-only-badge"), { timeout: 10_000 })
+			.toBeVisible();
+		const before = chip.element();
+
+		await chip.click();
+		await page.getByRole("option", { name: /Qwen/ }).click();
+
+		await expect.element(chip, { timeout: 10_000 }).toHaveTextContent("Qwen");
+		await expect.element(page.getByTestId("composer-chat-only-badge")).not.toBeInTheDocument();
+		// A rebuilt trigger would make the closing picker flash at the wrong place.
+		expect(chip.element()).toBe(before);
+	});
+
+	it("shows no chat-only badge for a model that calls tools", async () => {
+		await renderAgentPane({
+			models: modelsWithLocalModel,
+			plugins: [
+				localSource({
+					State: ({ children }) => children(state({ modelIds: ["qwen"], chatOnlyModelIds: [] })),
+				}),
+			],
+		});
+
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByRole("option", { name: /Qwen/ }).click();
+		await expect
+			.element(page.getByTestId("kilo-model-selector-trigger"), { timeout: 10_000 })
+			.toHaveTextContent("Qwen");
+		await expect.element(page.getByTestId("composer-chat-only-badge")).not.toBeInTheDocument();
+		await expect
+			.element(page.getByTestId("kilo-model-selector-trigger"))
+			.toHaveAttribute("aria-label", "Select model");
+	});
 });

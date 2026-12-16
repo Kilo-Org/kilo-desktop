@@ -73,7 +73,8 @@ import type {
 	ComposerActionTrigger,
 } from "../../contracts";
 import { KILO_PROVIDER_ID } from "./provider-ids";
-import { useChatModelSelection } from "./ChatModelSelectionContext";
+import { isChatOnlyModel, useChatModelSelection } from "./ChatModelSelectionContext";
+import { ChatOnlyModelBadge } from "./chat-only-model-badge";
 import {
 	isKiloGatewayProvider,
 	modelRefToId,
@@ -509,34 +510,44 @@ export function KiloModelTrigger({ children }: ComposerActionStateProps<Composer
 			: listed;
 	const hasProviders = (catalog?.providers.length ?? 0) > 0 || modelSource !== undefined;
 	const showLoadingPlaceholder = (isCatalogPending || isSelectionPending) && !model;
+	const chatOnly = isChatOnlyModel(modelSource, model);
 	return children({
 		label: (
-			<ModelSelectorRoot
-				embedded
-				models={triggerModels}
-				{...(selectedId === undefined ? {} : { value: selectedId })}
-				{...(effort === undefined ? {} : { effort })}
-			>
-				<ModelSelectorValue
-					placeholder={
-						showLoadingPlaceholder ? (
-							<>
-								<span className="flex min-w-0 items-center gap-1.5" aria-hidden>
-									<Skeleton className="size-3.5 shrink-0 rounded-sm" />
-									<Skeleton className="h-3 w-24" />
-								</span>
-								<span className="sr-only">Loading models…</span>
-							</>
-						) : (
-							"Select model"
-						)
-					}
-					showEffort
-				/>
-			</ModelSelectorRoot>
+			<span className="flex min-w-0 items-center gap-1.5">
+				<ModelSelectorRoot
+					embedded
+					models={triggerModels}
+					{...(selectedId === undefined ? {} : { value: selectedId })}
+					{...(effort === undefined ? {} : { effort })}
+				>
+					<ModelSelectorValue
+						placeholder={
+							showLoadingPlaceholder ? (
+								<>
+									<span className="flex min-w-0 items-center gap-1.5" aria-hidden>
+										<Skeleton className="size-3.5 shrink-0 rounded-sm" />
+										<Skeleton className="h-3 w-24" />
+									</span>
+									<span className="sr-only">Loading models…</span>
+								</>
+							) : (
+								"Select model"
+							)
+						}
+						showEffort
+					/>
+				</ModelSelectorRoot>
+				<ChatOnlyModelBadge />
+			</span>
 		),
-		ariaLabel: showLoadingPlaceholder ? "Loading models" : "Select model",
-		...(triggerModels[0]?.name ? { tooltip: triggerModels[0].name } : {}),
+		// The badge's hover card is unreachable by keyboard and screen readers; the label carries its explanation.
+		ariaLabel: showLoadingPlaceholder
+			? "Loading models"
+			: chatOnly
+				? "Select model, chat only: no tool calling, can’t edit files or run commands"
+				: "Select model",
+		// The chat-only badge's hover card would fight the model-name tooltip.
+		...(triggerModels[0]?.name && !chatOnly ? { tooltip: triggerModels[0].name } : {}),
 		busy: isCatalogPending,
 		disabled: isCatalogError || (!isCatalogPending && models.length === 0 && !hasProviders),
 	});

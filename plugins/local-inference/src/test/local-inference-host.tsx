@@ -172,6 +172,7 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 	const writeText = vi.fn((_input: { text: string }) => undefined);
 	let models!: DomainObjectProvider<typeof LocalModels>;
 	let server!: DomainObjectProvider<typeof ModelServer>;
+	let navigation!: DomainObjectProvider<typeof Navigation>;
 	const accountState = options.identity === undefined ? SIGNED_IN : options.identity;
 
 	const handlerFor = (method: string): Handler | undefined =>
@@ -233,7 +234,7 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 
 	const shellMain = definePlugin({
 		register(sdk) {
-			const navigation = sdk.domainObjects.provide(Navigation, () => ({
+			navigation = sdk.domainObjects.provide(Navigation, () => ({
 				initialState: {
 					windows: {
 						[MAIN_WINDOW]: { path: "/settings/local-model-server", search: options.search ?? {} },
@@ -369,6 +370,17 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 		render: (element: ReactNode) => render(wrap(element)),
 		/** Main changed the domain objects' state. */
 		update,
+		/** The window's route search changed, e.g. the shell dropped `?setting=`. */
+		setSearch: (search: Record<string, string>) =>
+			act(async () => {
+				navigation.update((state) => ({
+					windows: {
+						...state.windows,
+						[MAIN_WINDOW]: { path: "/settings/local-model-server", search },
+					},
+				}));
+				await main.flush();
+			}),
 		/** `model-server`'s provider, for handlers that change its state as main would. */
 		get modelServer() {
 			return server;

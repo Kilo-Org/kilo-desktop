@@ -108,7 +108,7 @@ import {
 } from "../models/model-filter";
 import { formatFileSize, modelDisplayName } from "../models/model-format";
 import { ServerSettings, ServerSettingsSkeleton } from "../server/ServerSettings";
-import { useModelSettingsTarget } from "./use-model-settings-target";
+import { useModelSettingsTarget, useRevealLateModelTarget } from "./use-model-settings-target";
 import { SystemMonitor } from "../server/SystemMonitor";
 import {
 	presentServerStatus,
@@ -375,6 +375,7 @@ function LocalModelServerSettingsContent() {
 	const [modelListRendered, setModelListRendered] = useState(false);
 	if (!modelManagementLoading && !modelListRendered) setModelListRendered(true);
 	const modelManagementPending = modelManagementLoading && !modelListRendered;
+	useRevealLateModelTarget(targetModelId, modelManagementPending);
 	const visibleModelRows = filterLocalModels(modelRows, modelSearch, modelSourceFilter);
 	const activeModelSourceFilter =
 		modelSourceFilters.find((filter) => filter.value === modelSourceFilter) ??

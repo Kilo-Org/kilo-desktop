@@ -424,6 +424,43 @@ describe("ModelSettingsPanel", () => {
 			.not.toBeInTheDocument();
 	});
 
+	it("still focuses the coding tools switch when the list loads after Settings gave up on it", async () => {
+		const target = codingToolsSettingKey("org/beta.v2");
+		let listModels!: (models: LocalModel[]) => void;
+		const modelsListed = new Promise<LocalModel[]>((resolve) => {
+			listModels = resolve;
+		});
+		const host = await bootLocalInferenceHost({
+			handlers: {
+				"models.list": () => modelsListed,
+				"status.get": async () => ({ status: "ready", loadedModelIds: [] }),
+				"usage.get": async () => usageSnapshot,
+			},
+			search: { setting: target },
+		});
+		const settingsPage = (value: { target: string | null; onReached: () => void }) => (
+			<SettingsTargetProvider value={value}>
+				<LocalModelServerSettings />
+			</SettingsTargetProvider>
+		);
+		const { baseElement, rerender } = host.render(settingsPage({ target, onReached: () => {} }));
+		const screen = page.elementLocator(baseElement);
+		await expect.element(screen.getByRole("heading", { name: "Models" })).toBeVisible();
+
+		// The shell's wait for the row ran out before the model list arrived.
+		await host.setSearch({});
+		rerender(host.wrap(settingsPage({ target: null, onReached: () => {} })));
+		listModels([
+			{ id: "model-alpha", name: "Alpha 8B", path: "/a.gguf", available: true, addedAt: 1 },
+			{ id: "org/beta.v2", name: "Beta 4B", path: "/b.gguf", available: true, addedAt: 2 },
+		]);
+
+		const codingTools = screen
+			.getByTestId("local-model-details-org/beta.v2")
+			.getByRole("switch", { name: "Coding tools and instructions" });
+		await expect.element(codingTools).toHaveFocus();
+	});
+
 	it("saves pasted llama.cpp extra arguments for an expanded model", async () => {
 		const updateModel = vi.fn(async ({ id, settings }) => ({
 			id,

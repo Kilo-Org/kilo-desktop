@@ -123,6 +123,19 @@ describe("folderInstructionsOver", () => {
 		).resolves.toHaveLength(1);
 	});
 
+	it("doesn't refresh stale cached rules that just failed to refresh on every send", async () => {
+		const key = rulesQueryKey(server.connection, "/projects/lib");
+		queries.setQueryData(key, LIB_RULES, { updatedAt: Date.now() - 60_000 });
+		server.rulesFailingDirectories.add("/projects/lib");
+		const cached = ["Instructions from: /projects/lib/AGENTS.md\nBe terse."];
+
+		await expect(folderInstructionsOver(queries, connect, FOLDERS)).resolves.toEqual(cached);
+		await vi.waitFor(() => expect(queries.getQueryState(key)?.status).toBe("error"));
+		await expect(folderInstructionsOver(queries, connect, FOLDERS)).resolves.toEqual(cached);
+
+		expect(server.requestsTo("GET", "/config/rules")).toHaveLength(1);
+	});
+
 	it("doesn't connect when the workspace has no additional folder", async () => {
 		const connectSpy = vi.fn(connect);
 

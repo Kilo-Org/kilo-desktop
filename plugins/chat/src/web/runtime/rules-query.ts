@@ -14,8 +14,9 @@ import { readFolderRules, type FolderRules, type RulesReader } from "./workspace
  * `staleMs`, so the instructions don't drop out of a turn (and the system
  * prompt doesn't change) because a refresh was slow. Only a folder with
  * nothing cached is waited on, for at most `timeoutMs`; the read goes on to
- * fill the cache for the next turn. A folder whose read failed within
- * `staleMs` is skipped rather than read again on every send.
+ * fill the cache for the next turn. A folder whose read or refresh failed
+ * within `staleMs` isn't read again on every send: its cached rules (if
+ * any) are used as they are.
  */
 
 /** The cache key of a folder's rules on one Kilo server. */
@@ -63,14 +64,13 @@ export function cachedRulesReader(
 			staleTime: staleMs,
 		};
 		const state = queries.getQueryState<FolderRules | null>(queryKey);
+		const failedRecently = state?.status === "error" && Date.now() - state.errorUpdatedAt < staleMs;
 		if (state?.data !== undefined) {
 			// No-op while fresh; a failed refresh keeps the cached rules.
-			void queries.prefetchQuery(options);
+			if (!failedRecently) void queries.prefetchQuery(options);
 			return state.data ?? undefined;
 		}
-		if (state?.status === "error" && Date.now() - state.errorUpdatedAt < staleMs) {
-			return undefined;
-		}
+		if (failedRecently) return undefined;
 		const read = queries.fetchQuery(options).then((rules) => rules ?? undefined);
 		return withTimeout(read, timeoutMs);
 	};

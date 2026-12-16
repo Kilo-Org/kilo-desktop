@@ -1,16 +1,17 @@
 import { stat } from "node:fs/promises";
 
-import type { LocalInferenceHardwareProfile, LocalModel } from "../../contracts";
+import type { LocalInferenceHardwareProfile, LocalModel, ModelLaunchRecipe } from "../../contracts";
 import type { LocalServerSettings } from "../../shared/settings/server-settings";
+import { launchFlags } from "../integrations/kilo-provider-config";
 import {
 	estimateContextMemoryBytes,
+	KV_CELL_PADDING,
 	readGgufModelMetadataFromFile,
 	type GgufModelMetadata,
 } from "./gguf";
 
 const MEBIBYTE = 1024 ** 2;
 const GIBIBYTE = 1024 ** 3;
-const KV_CELL_PADDING = 256;
 
 export const DEFAULT_TARGET_CONTEXT_LENGTH = 131_072;
 export const DEFAULT_LLAMA_SERVER_PARALLEL = 4;
@@ -96,10 +97,11 @@ function parseParallelFlag(
 export function effectiveParallelSlots(
 	model: LocalModel,
 	serverSettings?: LocalServerSettings,
+	recipe: ModelLaunchRecipe | null = null,
 ): number {
 	return (
 		parseParallelFlag(serverSettings?.llamaFlags) ??
-		parseParallelFlag(model.settings?.llamaFlags) ??
+		parseParallelFlag(launchFlags(model, recipe)) ??
 		DEFAULT_LLAMA_SERVER_PARALLEL
 	);
 }
@@ -188,12 +190,16 @@ interface CachedMetadata {
  */
 export function createDefaultContextLookup(
 	options: DefaultContextLookupOptions,
-): (model: LocalModel, serverSettings?: LocalServerSettings) => Promise<number | undefined> {
+): (
+	model: LocalModel,
+	serverSettings?: LocalServerSettings,
+	recipe?: ModelLaunchRecipe | null,
+) => Promise<number | undefined> {
 	const readMetadata = options.readMetadata ?? readGgufModelMetadataFromFile;
 	const statFile = options.statFile ?? stat;
 	const cache = new Map<string, CachedMetadata>();
 
-	return async (model, serverSettings) => {
+	return async (model, serverSettings, recipe = null) => {
 		let primaryStat: FileStatSummary;
 		try {
 			primaryStat = await statFile(model.path);
@@ -226,7 +232,7 @@ export function createDefaultContextLookup(
 		}
 
 		const weightBytes = await totalWeightBytes(model, primaryStat.size, statFile);
-		const parallel = effectiveParallelSlots(model, serverSettings);
+		const parallel = effectiveParallelSlots(model, serverSettings, recipe);
 		return computeDefaultContextLength({
 			metadata: cached.metadata,
 			weightBytes,

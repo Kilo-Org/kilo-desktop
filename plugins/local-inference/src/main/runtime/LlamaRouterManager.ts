@@ -8,7 +8,7 @@ import type { Readable } from "node:stream";
 
 import { execa } from "execa";
 
-import type { LocalInferenceStatus, LocalModel } from "../../contracts";
+import type { LocalInferenceStatus, LocalModel, ModelLaunchRecipe } from "../../contracts";
 import {
 	hasExplicitContextLength,
 	renderModelPreset,
@@ -69,6 +69,7 @@ export interface LlamaRouterManagerOptions {
 	readonly defaultContextLength?: (
 		model: LocalModel,
 		settings: LocalServerSettings,
+		recipe: ModelLaunchRecipe | null,
 	) => Promise<number | undefined>;
 }
 
@@ -382,12 +383,14 @@ export class LlamaRouterManager {
 	): Promise<Map<string, number> | undefined> {
 		const resolve = this.#options.defaultContextLength;
 		if (!resolve) return undefined;
-		const targets = availableModels.filter(
-			(model) => !hasExplicitContextLength(model, this.#options.launchRecipe?.(model) ?? null),
-		);
+		const targets = availableModels
+			.map((model) => ({ model, recipe: this.#options.launchRecipe?.(model) ?? null }))
+			.filter(({ model, recipe }) => !hasExplicitContextLength(model, recipe));
 		if (targets.length === 0) return undefined;
 		const entries = await Promise.all(
-			targets.map(async (model) => [model.id, await resolve(model, settings)] as const),
+			targets.map(
+				async ({ model, recipe }) => [model.id, await resolve(model, settings, recipe)] as const,
+			),
 		);
 		const map = new Map<string, number>();
 		for (const [id, value] of entries) {

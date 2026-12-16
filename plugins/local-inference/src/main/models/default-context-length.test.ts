@@ -173,16 +173,32 @@ describe("default context length sizing", () => {
 		).toBe(2_048);
 	});
 
-	it("resolves effective parallel slots with router CLI overriding model flags and defaulting to 4", () => {
+	it("resolves effective parallel slots with router CLI > model > recipe flags and defaulting to 4", () => {
 		expect(effectiveParallelSlots(sampleModel())).toBe(4);
 		expect(
-			effectiveParallelSlots(sampleModel({ settings: { llamaFlags: { parallel: "1" } } })),
+			effectiveParallelSlots(sampleModel(), undefined, {
+				title: "Recipe",
+				llamaFlags: { parallel: "1" },
+			}),
 		).toBe(1);
 		expect(
-			effectiveParallelSlots(sampleModel({ settings: { llamaFlags: { parallel: "1" } } }), {
-				llamaFlags: { np: "2" },
-			}),
+			effectiveParallelSlots(
+				sampleModel({ settings: { llamaFlags: { parallel: "3" } } }),
+				undefined,
+				{ title: "Recipe", llamaFlags: { parallel: "1" } },
+			),
+		).toBe(3);
+		expect(
+			effectiveParallelSlots(
+				sampleModel({ settings: { llamaFlags: { parallel: "1" } } }),
+				{ llamaFlags: { np: "2" } },
+				{ title: "Recipe", llamaFlags: { parallel: "8" } },
+			),
 		).toBe(2);
+		// Multi-line flag values are dropped by launchFlags and must not be parsed as parallel slots.
+		expect(
+			effectiveParallelSlots(sampleModel({ settings: { llamaFlags: { parallel: "1\nfoo = 2" } } })),
+		).toBe(4);
 	});
 
 	it("caches parsed GGUF metadata by path + size + mtime and invalidates on change", async () => {

@@ -456,7 +456,7 @@ export async function readGgufModelMetadata(source: GgufByteSource): Promise<Ggu
 type GgufLayerKind = "full" | "swa" | "recurrent" | "none";
 
 /** llama.cpp pads KV cache sizes to 256 cells. */
-const KV_CELL_PADDING = 256;
+export const KV_CELL_PADDING = 256;
 /** llama.cpp's default `--ubatch-size`. */
 export const LLAMA_DEFAULT_UBATCH = 512;
 /** Vocabulary assumed when the header has none (conservative: larger than common vocabularies). */

@@ -74,6 +74,7 @@ async function setup(
 			LlamaRouterManagerOptions,
 			| "defaultContextLength"
 			| "healthTimeoutMs"
+			| "launchRecipe"
 			| "modelLoadTimeoutMs"
 			| "reclaimStaleRouters"
 			| "stopTimeoutMs"
@@ -631,6 +632,19 @@ describe("LlamaRouterManager", () => {
 		const presetPath = path.join(ctx.root, "runtime", "models.ini");
 		expect(defaultContextLength).toHaveBeenCalledOnce();
 		expect(await readFile(presetPath, "utf8")).toContain("ctx-size = 32768\n");
+	});
+
+	it("passes the model's launch recipe to defaultContextLength", async () => {
+		const recipe = { title: "Recipe", llamaFlags: { parallel: "1" } };
+		const defaultContextLength = vi.fn(async () => 32_768);
+		const ctx = await setup(child(), {
+			launchRecipe: () => recipe,
+			defaultContextLength,
+		});
+		const candidate = model();
+
+		await ctx.manager.ensureRunning([candidate], {});
+		expect(defaultContextLength).toHaveBeenCalledWith(candidate, {}, recipe);
 	});
 
 	it("cancels ensureRunning if stopped while resolving default context length", async () => {

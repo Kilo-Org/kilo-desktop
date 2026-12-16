@@ -24,7 +24,10 @@ const CONTEXT_FLAGS = llamaFlagAliases("contextLength");
  * dropped, and a context size the person set (as a setting or a flag)
  * replaces the recipe's.
  */
-function launchFlags(model: LocalModel, recipe: ModelLaunchRecipe | null): Record<string, string> {
+export function launchFlags(
+	model: LocalModel,
+	recipe: ModelLaunchRecipe | null,
+): Record<string, string> {
 	const ownEntries = Object.entries(model.settings?.llamaFlags ?? {}).filter(
 		([key, value]) => !isAppManagedLlamaFlag(key) && isSingleLineLlamaFlagValue(value),
 	);

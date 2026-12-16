@@ -1087,14 +1087,20 @@ function InstalledCard({
 
 				<SummaryCard.Actions className="gap-1.5">
 					{included ? (
-						<span
-							className="text-muted-foreground inline-flex size-7 items-center justify-center"
-							aria-label="Built in"
-							title="Built in"
-							data-qa-id={`marketplace-included-${item.type}-${item.id}`}
-						>
-							<LockIcon className="size-3.5" aria-hidden="true" />
-						</span>
+						<Tooltip>
+							<TooltipTrigger
+								render={
+									<span
+										className="text-muted-foreground inline-flex size-7 items-center justify-center"
+										aria-label="Built in"
+										data-qa-id={`marketplace-included-${item.type}-${item.id}`}
+									/>
+								}
+							>
+								<LockIcon className="size-3.5" aria-hidden="true" />
+							</TooltipTrigger>
+							<TooltipContent>Built in</TooltipContent>
+						</Tooltip>
 					) : null}
 					{item.type === "mcp" ? (
 						<span className={cn(HEADER_SLOT_CLASS, "w-[8.25rem] justify-center")}>

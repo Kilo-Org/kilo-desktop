@@ -20,6 +20,16 @@ export interface ModelSourceState {
 	readonly modelIds: readonly string[];
 	/** True until `modelIds` is known. */
 	readonly pending: boolean;
+	/**
+	 * Models that get no tools or Kilo instructions: they cannot edit files or
+	 * run commands. The composer marks the model chip when one is selected.
+	 */
+	readonly chatOnlyModelIds?: readonly string[];
+	/**
+	 * The chat-only models that cannot call tools at all, so their coding tools
+	 * cannot be turned on: the composer offers no "Turn on coding tools" link.
+	 */
+	readonly lockedChatOnlyModelIds?: readonly string[];
 }
 
 /**
@@ -37,6 +47,12 @@ export interface ModelSourceImplementation {
 	readonly start?: () => Promise<void>;
 	/** Loads a model before a prompt that uses it is sent. */
 	readonly prepare?: (modelId: string) => Promise<void>;
+	/**
+	 * Opens the settings of one model, at its coding tools when it is chat-only
+	 * (the composer's "Turn on coding tools" link). Without it the composer
+	 * opens `settingsSection`.
+	 */
+	readonly openModelSettings?: (modelId: string) => Promise<void>;
 }
 
 /**

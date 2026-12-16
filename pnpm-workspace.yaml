@@ -10,27 +10,27 @@ packages:
 
 catalog:
   "@pierre/diffs": 1.7.3
-  "@pierre/trees": 1.1.1
-  "@playwright/test": 1.65.2
+  "@pierre/trees": 1.3.0
+  "@playwright/test": 1.66.0
   # Every Sentry package must resolve to the exact @sentry/core pinned by
   # @sentry/electron, so the repo carries a single core.
   "@sentry/electron": 8.5.0
   "@sentry/react": 11.16.0
   "@sentry/vite-plugin": 11.16.0
   atomically: ^2.1.1
-  electron: ^45.6.1
+  electron: ^45.7.0
   electron-log: ^5.4.3
   execa: ^10.2.1
   p-limit: ^7.3.2
   semver: ^7.8.6
   which: ^7.0.0
   lodash: ^4.17.21
-  lucide-react: ^1.89.0
-  playwright: 1.65.2
+  lucide-react: ^1.91.0
+  playwright: 1.66.0
   react-use: ^17.6.1
   type-fest: ^6.0.3
   typescript: ^7.0.2
-  vite: ^8.4.2
+  vite: ^8.4.3
   vitest: 5.1.2
   "@vitest/coverage-v8": 5.1.2
   "@tanstack/react-query": ^5.108.7

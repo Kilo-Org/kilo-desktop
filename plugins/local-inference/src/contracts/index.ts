@@ -74,6 +74,29 @@ export const LOCAL_MODEL_SERVER_CONTRIBUTION = "local-model-server";
 /** The settings section (`/settings/local-model-server`, origin's path). */
 export const LOCAL_MODEL_SERVER_SETTINGS_SECTION = "local-model-server";
 
+const CODING_TOOLS_SETTING_PREFIX = `kilo.local-inference/model.`;
+const CODING_TOOLS_SETTING_SUFFIX = ".coding-tools";
+
+/**
+ * The `setting` target (shell's `?setting=`) of one model's "Coding tools and
+ * instructions" switch: opening settings with it expands that model's card.
+ */
+export function codingToolsSettingKey(modelId: string): string {
+	return `${CODING_TOOLS_SETTING_PREFIX}${modelId}${CODING_TOOLS_SETTING_SUFFIX}`;
+}
+
+/** The model id in a `codingToolsSettingKey`, or null. Ids may contain `.` or `/`. */
+export function parseCodingToolsSettingKey(key: string | null | undefined): string | null {
+	if (!key?.startsWith(CODING_TOOLS_SETTING_PREFIX) || !key.endsWith(CODING_TOOLS_SETTING_SUFFIX)) {
+		return null;
+	}
+	const modelId = key.slice(
+		CODING_TOOLS_SETTING_PREFIX.length,
+		-CODING_TOOLS_SETTING_SUFFIX.length,
+	);
+	return modelId || null;
+}
+
 /** The flag that shows the model catalog (origin's; off by default). */
 export const MODEL_CATALOG_FLAG = "local-model-catalog";
 

@@ -1481,6 +1481,7 @@ export class ModelDownloadManager {
 				quantizationId: artifact.quantizationId,
 				publisher: artifact.publisher,
 				...(artifact.source === undefined ? {} : { source: artifact.source }),
+				...(artifact.toolCalling === undefined ? {} : { toolCalling: artifact.toolCalling }),
 				...(files.length > 0 ? { files } : {}),
 			},
 			managedFile: true,

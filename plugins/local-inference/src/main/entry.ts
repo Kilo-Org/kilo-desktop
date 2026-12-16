@@ -402,19 +402,20 @@ export function createLocalInferenceMainEntry(
 			);
 			const refreshing = new Set<string>();
 			/**
-			 * Reads a catalog in the background, when signed in, if one of its
-			 * installed models has no saved answer or the last read is a day old.
+			 * Reads a catalog in the background, when signed in and it has
+			 * installed models, if it was never read or the last read is a day old.
+			 * A model still without an answer after a read waits for the next one:
+			 * some catalogs never state tool calling, and re-reading for them on
+			 * every start or catalog change would defeat the daily bound.
 			 */
 			const refreshToolCalling = (key?: string) => {
 				for (const summary of catalogSources.state()) {
 					if (key !== undefined && summary.source !== key) continue;
 					if (summary.access.status !== "signed-in" || refreshing.has(summary.source)) continue;
-					const models = installedFrom(summary.source);
 					const checkedAt = registry.catalogCheckedAt(summary.source);
 					const stale =
 						checkedAt === undefined || now() - checkedAt >= TOOL_CALLING_REFRESH_INTERVAL;
-					const unknown = models.some((model) => model.catalog!.toolCalling === undefined);
-					if (models.length === 0 || (!stale && !unknown)) continue;
+					if (!stale || installedFrom(summary.source).length === 0) continue;
 					refreshing.add(summary.source);
 					void catalog
 						.list(summary.source)

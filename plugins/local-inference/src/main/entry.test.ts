@@ -548,6 +548,25 @@ describe("kilo.local-inference in main", () => {
 			await vi.waitFor(() => expect(stand.source.list).toHaveBeenCalledTimes(2), WAIT);
 		});
 
+		it("reads the catalog at most once a day even when it never states the model's tool calling", async () => {
+			let now = 1_000 * HOUR;
+			const { host, stand } = await bootWithCatalogModel(
+				{},
+				[catalogModel({ capabilities: UNKNOWN })],
+				{ now: () => now },
+			);
+			await vi.waitFor(() => expect(stand.source.list).toHaveBeenCalledOnce(), WAIT);
+			expect(listedToolCalling(host)).toBeUndefined();
+
+			stand.setAccess({ status: "signed-in", accountKey: "account" });
+			await host.main.flush();
+			expect(stand.source.list).toHaveBeenCalledOnce();
+
+			now += 25 * HOUR;
+			stand.setAccess({ status: "signed-in", accountKey: "account" });
+			await vi.waitFor(() => expect(stand.source.list).toHaveBeenCalledTimes(2), WAIT);
+		});
+
 		it("waits for sign-in before reading the catalog", async () => {
 			const { host, stand } = await bootWithCatalogModel(
 				{},

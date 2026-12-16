@@ -517,10 +517,6 @@ export interface GgufMemoryEstimate {
 	readonly computeBytes: number;
 }
 
-export function hasRecurrentLayers(metadata: GgufModelMetadata): boolean {
-	return layerKinds(metadata).includes("recurrent");
-}
-
 /**
  * Estimates the memory llama.cpp allocates besides weights for `ctxTokens` of total context
  * (`--ctx-size` is the shared pool split across `--parallel` slots):

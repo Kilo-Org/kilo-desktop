@@ -632,4 +632,27 @@ describe("LlamaRouterManager", () => {
 		expect(defaultContextLength).toHaveBeenCalledOnce();
 		expect(await readFile(presetPath, "utf8")).toContain("ctx-size = 32768\n");
 	});
+
+	it("cancels ensureRunning if stopped while resolving default context length", async () => {
+		let releaseLookup!: (value: number | undefined) => void;
+		const defaultContextLength = vi.fn(
+			() =>
+				new Promise<number | undefined>((resolve) => {
+					releaseLookup = resolve;
+				}),
+		);
+		const ctx = await setup(child(), { defaultContextLength });
+
+		const starting = ctx.manager.ensureRunning([model()]);
+		await vi.waitFor(() => {
+			expect(defaultContextLength).toHaveBeenCalledOnce();
+		});
+
+		await ctx.manager.ensureRunning([]);
+		releaseLookup(32_768);
+
+		await expect(starting).rejects.toThrow("Local inference startup was cancelled.");
+		expect(ctx.spawn).not.toHaveBeenCalled();
+		expect(ctx.manager.status).toEqual({ status: "idle" });
+	});
 });

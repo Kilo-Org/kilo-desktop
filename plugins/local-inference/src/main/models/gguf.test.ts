@@ -10,7 +10,6 @@ import {
 	GGUF_LIMITS,
 	GgufFormatError,
 	GgufTruncatedError,
-	hasRecurrentLayers,
 	readGgufModelMetadata,
 	readGgufModelMetadataFromFile,
 	type GgufByteSource,
@@ -195,7 +194,6 @@ describe("gguf header reader and memory estimator", () => {
 			groupCount: 8,
 			innerSize: 8192,
 		});
-		expect(hasRecurrentLayers(metadata)).toBe(true);
 
 		const estimate = estimateContextMemory(metadata, 32_768, { parallel: 4 });
 		// 2 full-attention layers (layers 3 and 7), 6 recurrent layers

@@ -352,10 +352,14 @@ export class LlamaRouterManager {
 			this.#setStatus({ status: "idle" });
 			return null;
 		}
+		const generation = this.#generation;
 		const resolvedDefaults = this.#options.defaultContextLength
 			? await this.#resolveDefaultContexts(availableModels, settings)
 			: undefined;
 		if (this.#disposed) throw new Error("Local inference has been disposed.");
+		if (this.#generation !== generation) {
+			throw new Error("Local inference startup was cancelled.");
+		}
 		const nextPreset = renderModelPreset(availableModels, this.#options.launchRecipe, (model) =>
 			resolvedDefaults?.get(model.id),
 		);

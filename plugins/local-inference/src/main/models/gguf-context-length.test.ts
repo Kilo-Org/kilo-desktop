@@ -212,6 +212,24 @@ describe("cachedGgufContextLength", () => {
 		await expect(read(target)).resolves.toBe(4_096);
 	});
 
+	it("forgets a file's earlier versions once it's replaced", async () => {
+		const target = await file(model(8_192));
+		const first = new Date(2026, 0, 1);
+		const second = new Date(first.getTime() + 60_000);
+		await utimes(target, first, first);
+		const read = cachedGgufContextLength();
+		await expect(read(target)).resolves.toBe(8_192);
+
+		await writeFile(target, model(4_096));
+		await utimes(target, second, second);
+		await expect(read(target)).resolves.toBe(4_096);
+
+		// The first version's size and time again: read anew, not answered from the old entry.
+		await writeFile(target, model(16_384));
+		await utimes(target, first, first);
+		await expect(read(target)).resolves.toBe(16_384);
+	});
+
 	it("reads a file again after it couldn't be read, and says so", async () => {
 		const target = path.join(dir, "late.gguf");
 		const unreadable = vi.fn();

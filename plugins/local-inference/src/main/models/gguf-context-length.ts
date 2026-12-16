@@ -242,15 +242,15 @@ export async function ggufContextLength(path: string): Promise<number | undefine
 }
 
 /**
- * `ggufContextLength`, remembered per file version (path, size and
- * modification time) so a replaced file is read again. A read that failed
- * (a locked file, one still downloading, a mount not up) isn't remembered,
- * so the next request tries again.
+ * `ggufContextLength`, remembered for each path's latest file version (size
+ * and modification time) so a replaced file is read again and its earlier
+ * versions are forgotten. A read that failed (a locked file, one still
+ * downloading, a mount not up) isn't remembered, so the next request tries again.
  */
 export function cachedGgufContextLength(
 	onUnreadable?: (path: string) => void,
 ): (path: string) => Promise<number | undefined> {
-	const known = new Map<string, number | undefined>();
+	const known = new Map<string, { version: string; contextLength: number | undefined }>();
 	const inFlight = new Map<string, Promise<number | undefined>>();
 	return async (path) => {
 		const version = await stat(path)
@@ -260,12 +260,13 @@ export function cachedGgufContextLength(
 			onUnreadable?.(path);
 			return undefined;
 		}
-		if (known.has(version)) return known.get(version);
+		const entry = known.get(path);
+		if (entry?.version === version) return entry.contextLength;
 		let read = inFlight.get(version);
 		if (!read) {
 			read = readGgufContextLength(path).then(({ contextLength, settled }) => {
 				inFlight.delete(version);
-				if (settled) known.set(version, contextLength);
+				if (settled) known.set(path, { version, contextLength });
 				else onUnreadable?.(path);
 				return contextLength;
 			});

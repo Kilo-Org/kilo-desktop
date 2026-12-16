@@ -26,6 +26,8 @@ import { getPage } from "@anaconda/playwright-utils/page-utils";
 import { accountData } from "../../testdata/account.js";
 import { notebookData, notebookLocators, NOTEBOOK_KIND } from "../../testdata/notebook/notebook.js";
 import { removeWorkSession, renameWorkSession } from "../chat/agent-session.js";
+import { ChatComposerPage } from "../chat/chat-composer-page.js";
+import { ChatStubProviderPage } from "../chat/chat-stub-provider-page.js";
 import { FilesPage } from "../files/files-page.js";
 import { KeyboardShortcutsPage } from "../shell/keyboard-shortcuts-page.js";
 import { SessionListPage } from "../work-sessions/session-list-page.js";
@@ -65,6 +67,8 @@ export class NotebookPage {
 	readonly #files = new FilesPage();
 	readonly #newWorkSession = new NewWorkSessionPage();
 	readonly #sessionList = new SessionListPage();
+	readonly #composer = new ChatComposerPage();
+	readonly #chatSettings = new ChatStubProviderPage();
 	readonly #createdSessionIds: string[] = [];
 
 	constructor(readonly electronApp: ElectronApplication) {
@@ -442,6 +446,28 @@ export class NotebookPage {
 	 * restored in `finally`: a failure part-way through must not leave a worker
 	 * with a different trust or environment setting for every later notebook spec.
 	 */
+	/**
+	 * Starts a chat in `workspace`, sends `prompt`, and opens the notebook the
+	 * chat is working in beside it, so the agent runs with a notebook open.
+	 */
+	async openNotebookBesideChat(
+		workspace: NotebookWorkspace,
+		prompt: string,
+		appShellPage: { openSettings(): Promise<void>; leaveSettings(): Promise<void> },
+	): Promise<string> {
+		await appShellPage.openSettings();
+		await this.#chatSettings.configureStubProvider();
+		await appShellPage.leaveSettings();
+		await this.#composer.openDraftInWorkspace(workspace.path, workspace.name);
+		await this.#composer.send(prompt);
+		return this.addNotebookPane();
+	}
+
+	/** The chat holding the prompt it was sent, found by the marker the prompt carried. */
+	async verifyChatHoldsPrompt(marker: string): Promise<void> {
+		await this.#composer.verifyChatStarted(marker);
+	}
+
 	async verifyNotebookSettings(): Promise<void> {
 		const { autoCreateEnvironment, trustNewNotebooks } = notebookData.settings;
 		const settings = [autoCreateEnvironment, trustNewNotebooks];

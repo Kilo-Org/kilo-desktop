@@ -43,6 +43,13 @@ export interface FirstPromptHandoverOptions {
 	readonly prompt: () => QueuePromptOptions;
 	/** Keeps the message main couldn't take as the work session's draft. */
 	readonly keepDraft: (workSessionId: string, text: string) => void;
+	/** Called with the outgoing message and prompt options right before `createChat` runs. */
+	readonly onSending?: (message: UnsentMessage, prompt: QueuePromptOptions) => void;
+	/** Called after a detached handover finishes (whether enqueuing succeeded or fell back to draft). */
+	readonly onHandedOver?: (
+		chat: CreatedChat,
+		outcome: { readonly ok: boolean },
+	) => void | Promise<void>;
 	readonly onError: (error: unknown) => void;
 }
 
@@ -98,10 +105,12 @@ export function createFirstPromptHandover(
 				options.prompt(),
 			);
 			await queue.methods.enqueue({ chatId: chat.id, id: crypto.randomUUID(), prompt });
+			await options.onHandedOver?.(chat, { ok: true });
 		} catch (error) {
 			options.onError(error);
 			const draft = draftText(message);
 			if (chat.workSessionId && draft) options.keepDraft(chat.workSessionId, draft);
+			await options.onHandedOver?.(chat, { ok: false });
 		}
 	}
 
@@ -112,6 +121,7 @@ export function createFirstPromptHandover(
 		async createChat(create) {
 			const message = noted;
 			const takesBefore = takes;
+			if (message) options.onSending?.(message, options.prompt());
 			const chat = await create();
 			if (message && takes === takesBefore) {
 				kept = { chat, message };

@@ -12,6 +12,7 @@ import {
 
 import type { Pane, PaneImplementation, PaneProps, WorkSession } from "../../contracts";
 import { implementationOf, type PaneKinds } from "../shared/pane-kinds";
+import { WorkSessionSetupView } from "./WorkSessionSetupView";
 
 const selectComponent = (implementation: PaneImplementation) => implementation.component;
 
@@ -52,6 +53,9 @@ export const PaneView = memo(function PaneView({
 	const kind = kinds.byKey.get(pane.kind);
 	if (!kind || !implementationOf(kind)) return <UnavailablePane title={pane.title} />;
 	if (!visible && !kind.metadata.keepAlive) return null;
+	if (workSession.setup && !kind.metadata.supportsPreparing) {
+		return <WorkSessionSetupView workSession={workSession} setup={workSession.setup} />;
+	}
 	const props: PaneProps = {
 		workSessionId: workSession.id,
 		pane,

@@ -8,7 +8,7 @@ import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 
 import { PromptQueues } from "../../contracts";
 import { KiloAttachmentAdapter } from "./attachment-adapter";
-import { createChatBackend, type ChatBackendOptions } from "./chat-backend";
+import { createChatBackend, type ChatBackendOptions, type CreatedChat } from "./chat-backend";
 import { handleFailedEdit } from "./failed-edit";
 import { createFirstPromptHandover, type UnsentMessage } from "./first-prompt-handover";
 import { createMainPromptQueue } from "./main-prompt-queue";
@@ -30,6 +30,11 @@ export interface ChatRuntimeOptions extends Omit<ChatBackendOptions, "getSystem"
 	 */
 	readonly firstPromptHandover?: {
 		readonly keepDraft: (workSessionId: string, text: string) => void;
+		readonly onSending?: (message: UnsentMessage, prompt: QueuePromptOptions) => void;
+		readonly onHandedOver?: (
+			chat: CreatedChat,
+			outcome: { readonly ok: boolean },
+		) => void | Promise<void>;
 	};
 }
 
@@ -113,6 +118,10 @@ export function useChatRuntime(options: ChatRuntimeOptions): AssistantRuntime {
 					prompt: () => queuePromptOptions(latest.current),
 					keepDraft: (workSessionId, text) =>
 						latest.current.firstPromptHandover?.keepDraft(workSessionId, text),
+					onSending: (message, prompt) =>
+						latest.current.firstPromptHandover?.onSending?.(message, prompt),
+					onHandedOver: (chat, outcome) =>
+						latest.current.firstPromptHandover?.onHandedOver?.(chat, outcome),
 					onError: (error) => console.error("[kilo.chat] First message handover", error),
 				})
 			: null,
@@ -169,6 +178,13 @@ export function useChatRuntime(options: ChatRuntimeOptions): AssistantRuntime {
 			handleFailedEdit(error);
 		},
 	});
+	useEffect(() => {
+		if (!options.chatId || options.chatId === threadChatId.current) return;
+		threadChatId.current = options.chatId;
+		void runtime.threads.switchToThread(options.chatId).catch((error) => {
+			console.error("[kilo.chat] Could not attach chat", error);
+		});
+	}, [options.chatId, runtime]);
 	useEffect(
 		() => (handover ? followDraft(runtime, (message) => handover.noteDraft(message)) : undefined),
 		[handover, runtime],

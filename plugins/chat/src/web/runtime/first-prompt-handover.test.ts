@@ -46,7 +46,9 @@ function heldChat() {
 	return { create: () => created, finish };
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+const flush = async () => {
+	for (let i = 0; i < 6; i++) await Promise.resolve();
+};
 
 describe("createFirstPromptHandover", () => {
 	it("queues the message in main once the chat exists, when the thread went away first", async () => {
@@ -196,5 +198,39 @@ describe("createFirstPromptHandover", () => {
 		await flush();
 
 		expect(keepDraft).toHaveBeenCalledWith("wses_a", "Fix it");
+	});
+
+	it("reports outcome to onHandedOver on both success and failure", async () => {
+		const okCallback = vi.fn();
+		const okQueue = fakeQueue();
+		const okHandover = createFirstPromptHandover({
+			queue: () => okQueue.handle,
+			prompt: () => ({}),
+			keepDraft: vi.fn(),
+			onHandedOver: okCallback,
+			onError: vi.fn(),
+		});
+		okHandover.noteDraft({ text: "Ship it", attachments: [] });
+		await okHandover.createChat(async () => CHAT);
+		okHandover.detach();
+		await flush();
+		expect(okCallback).toHaveBeenCalledWith(CHAT, { ok: true });
+
+		const failCallback = vi.fn();
+		const failQueue = fakeQueue(async () => {
+			throw new Error("queue down");
+		});
+		const failHandover = createFirstPromptHandover({
+			queue: () => failQueue.handle,
+			prompt: () => ({}),
+			keepDraft: vi.fn(),
+			onHandedOver: failCallback,
+			onError: vi.fn(),
+		});
+		failHandover.noteDraft({ text: "Ship it", attachments: [] });
+		await failHandover.createChat(async () => CHAT);
+		failHandover.detach();
+		await flush();
+		expect(failCallback).toHaveBeenCalledWith(CHAT, { ok: false });
 	});
 });

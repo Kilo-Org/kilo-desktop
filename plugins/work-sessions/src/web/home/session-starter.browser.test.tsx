@@ -372,16 +372,13 @@ describe("the New Session page while a worktree is being created", () => {
 		return host;
 	}
 
-	it("says so over the page, which takes no input until the session is open", async () => {
+	it("keeps the page inert without a blocking overlay until the session is open", async () => {
 		const { workSessions, window } = await inNewWorktree();
 		const release = workSessions.holdNextCreate();
 
 		await page.getByTestId("launcher-pane-test.kinds/terminal").click();
 
-		const progress = page.getByTestId("launcher-isolation-progress");
-		await expect.element(progress).toHaveTextContent("Creating a worktree from main…");
-		await userEvent.keyboard("{Escape}");
-		await expect.element(progress).toBeVisible();
+		await expect.element(page.getByTestId("launcher-isolation-progress")).not.toBeInTheDocument();
 		await expect.element(page.getByTestId("launcher-body")).toHaveAttribute("inert");
 		await expect.element(page.getByTestId("launcher-pane-test.kinds/terminal")).toBeDisabled();
 		await expect.element(page.getByTestId("launcher-workspace-selector")).toBeDisabled();
@@ -393,7 +390,7 @@ describe("the New Session page while a worktree is being created", () => {
 		expect(workSessions.calls.create).toHaveBeenCalledTimes(1);
 	});
 
-	it("keeps waiting, over the page, until the starter opens the session it started", async () => {
+	it("keeps the page inert until the starter opens the session it started", async () => {
 		const { workSessions, window } = await inNewWorktree();
 		const release = workSessions.holdNextCreate();
 
@@ -405,14 +402,12 @@ describe("the New Session page while a worktree is being created", () => {
 		release();
 
 		await vi.waitFor(() => expect(started).toHaveLength(1), WAIT);
-		const progress = page.getByTestId("launcher-isolation-progress");
-		await expect.element(progress).toHaveTextContent("Opening the session…");
+		await expect.element(page.getByTestId("launcher-isolation-progress")).not.toBeInTheDocument();
 		await expect.element(page.getByTestId("launcher-body")).toHaveAttribute("inert");
 
 		await started[0]!.open();
 
 		await vi.waitFor(() => expect(window().getState().activeWorkSessionId).toBe("wses_1"), WAIT);
-		await expect.element(progress).not.toBeInTheDocument();
 		expect(workSessions.calls.create).toHaveBeenCalledTimes(1);
 	});
 

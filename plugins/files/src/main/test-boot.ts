@@ -173,6 +173,7 @@ function fakeWorkSessions(
 					setArchived: unused,
 					setBranch: unused,
 					remove: unused,
+					retrySetup: unused,
 					isolationOptions: () => null,
 				},
 			}));

@@ -10,10 +10,10 @@ export type CheckedOutBranch = { branch: string | undefined; observedAt: number 
  * its workspace's primary folder. Work sessions outside a workspace have none.
  */
 export function workSessionDirectory(
-	workSession: Pick<WorkSession, "workspaceId" | "directory">,
+	workSession: Pick<WorkSession, "workspaceId" | "directory" | "setup">,
 	workspaces: readonly Workspace[],
 ): string | null {
-	if (!workSession.workspaceId) return null;
+	if (!workSession.workspaceId || workSession.setup) return null;
 	return (
 		workSession.directory ??
 		workspaces

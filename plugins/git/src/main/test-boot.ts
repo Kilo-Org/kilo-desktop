@@ -262,6 +262,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 					rename: unused,
 					setPinned: unused,
 					setArchived: unused,
+					retrySetup: unused,
 					remove: ({ id, removeCopy, keepCopy }) => {
 						const provider = workSessions!;
 						const target = provider.state.workSessions.find((candidate) => candidate.id === id);

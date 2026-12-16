@@ -43,6 +43,30 @@ export function useTurnStartedAt(): number {
 	});
 }
 
+/** Kilo's 3×3 animated pixel-grid avatar and shimmer label for an in-flight status. */
+export const WorkingStatusContent: FC<{ readonly label: string }> = ({ label }) => (
+	<>
+		<AvatarGroup aria-hidden className="*:data-[slot=avatar]:ring-pane -space-x-1">
+			<Avatar className="size-6.5">
+				<AvatarFallback className="border-2 border-transparent">
+					<span className="grid grid-cols-[repeat(3,3px)] gap-[2.5px]">
+						{WORKING_INDICATOR_PIXEL_DELAYS.map((delay, index) => (
+							<span
+								key={index}
+								className="assistant-working-pixel size-[3px] rounded-[1px] bg-current"
+								style={{ animationDelay: `${delay}ms` }}
+							/>
+						))}
+					</span>
+				</AvatarFallback>
+			</Avatar>
+		</AvatarGroup>
+		<span aria-hidden className="shimmer shimmer-color-foreground font-normal">
+			{label}
+		</span>
+	</>
+);
+
 /**
  * "Considering next steps" (or the snapshot status) while a running turn is
  * between steps, revealed after a short delay so quick gaps don't flash.
@@ -98,24 +122,7 @@ export const AssistantWorkingIndicator: FC<{ active: boolean; overlay: boolean }
 			aria-label={isVisible ? label : undefined}
 			aria-hidden={!isVisible}
 		>
-			<AvatarGroup aria-hidden className="*:data-[slot=avatar]:ring-pane -space-x-1">
-				<Avatar className="size-6.5">
-					<AvatarFallback className="border-2 border-transparent">
-						<span className="grid grid-cols-[repeat(3,3px)] gap-[2.5px]">
-							{WORKING_INDICATOR_PIXEL_DELAYS.map((delay, index) => (
-								<span
-									key={index}
-									className="assistant-working-pixel size-[3px] rounded-[1px] bg-current"
-									style={{ animationDelay: `${delay}ms` }}
-								/>
-							))}
-						</span>
-					</AvatarFallback>
-				</Avatar>
-			</AvatarGroup>
-			<span aria-hidden className="shimmer shimmer-color-foreground font-normal">
-				{label}
-			</span>
+			<WorkingStatusContent label={label} />
 			{label === CONSIDERING_NEXT_STEPS ? null : (
 				<span aria-hidden className="font-mono text-xs tabular-nums opacity-60">
 					{formatElapsedTime(elapsedDeciseconds)}

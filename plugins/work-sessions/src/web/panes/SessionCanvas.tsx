@@ -23,6 +23,7 @@ import { useShortcutHints } from "../shared/shortcut-hints";
 import { useWorkSessionDirectory } from "../shared/use-active-work-session";
 import { PaneTabMenuItems } from "./PaneTabMenuItems";
 import { PaneView } from "./PaneView";
+import { WorkSessionSetupView } from "./WorkSessionSetupView";
 import { popOut, usePoppedOutPanes } from "./pop-outs";
 import { useWorkSessionPanes } from "./use-work-session-panes";
 
@@ -172,7 +173,13 @@ export function SessionCanvas({ workSession }: { readonly workSession: WorkSessi
 		).catch(failed(`open ${kind.title}`));
 	};
 
-	if (state.panes.length === 0) return <EmptySession hasKinds={kinds.inSession.length > 0} />;
+	if (state.panes.length === 0) {
+		return workSession.setup ? (
+			<WorkSessionSetupView workSession={workSession} setup={workSession.setup} />
+		) : (
+			<EmptySession hasKinds={kinds.inSession.length > 0} />
+		);
+	}
 	return (
 		// Islands carry their own surfaces, so the shell drops its card. The negative
 		// top margin cancels the groups' drop-zone padding, leaving the islands'

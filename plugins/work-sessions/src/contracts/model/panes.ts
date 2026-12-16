@@ -226,6 +226,8 @@ export const paneKindMetadataSchema = z.object({
 	singleton: z.boolean().default(false),
 	/** Stays mounted while hidden (terminals, web pages). */
 	keepAlive: z.boolean().default(false),
+	/** Renders its own preparing/failed UI while the work session's isolated copy is being created. */
+	supportsPreparing: z.boolean().default(false),
 	layoutKind: z.enum(PANE_LAYOUT_KINDS).default("tool"),
 	/** Where it is listed (the New Session page, the "+" menus): lower first; ties keep plugin order. */
 	order: z.number().default(100),

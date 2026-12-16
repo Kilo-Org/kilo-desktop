@@ -35,22 +35,44 @@ describe("creating a work session with isolation", () => {
 		expect(log).toEqual([]);
 	});
 
-	it("creates a copy in the workspace's primary folder, from the chosen base", async () => {
-		const { workSessions, log } = await boot();
+	it("creates a copy in the workspace's primary folder in the background, from the chosen base", async () => {
+		const { workSessions, byId, log } = await boot();
 
 		const created = await workSessions.methods.create({
 			workspaceId: "w1",
 			isolation: { kind: "new-copy", baseBranch: "develop" },
 		});
 
-		expect(log).toEqual(["create /projects/app from develop"]);
 		expect(created).toMatchObject({
 			isolation: "new-copy",
-			directory: COPY,
-			branch: "kilo/brave-fox",
-			baseRef: "origin/develop",
-			copyCreated: true,
+			directory: null,
+			branch: null,
+			setup: { status: "preparing", baseBranch: "develop" },
 		});
+		await eventually(() =>
+			expect(byId(created.id)).toMatchObject({
+				isolation: "new-copy",
+				directory: COPY,
+				branch: "kilo/brave-fox",
+				baseRef: "origin/develop",
+				copyCreated: true,
+			}),
+		);
+		expect(byId(created.id)?.setup).toBeUndefined();
+		expect(log).toEqual(["create /projects/app from develop"]);
+	});
+
+	it("waits for a preparing copy before creating a chat in it", async () => {
+		const { workSessions, byId } = await boot();
+		const created = await workSessions.methods.create({
+			workspaceId: "w1",
+			isolation: { kind: "new-copy" },
+		});
+
+		const chat = await workSessions.methods.createChat({ id: created.id });
+
+		expect(chat.directory).toBe(COPY);
+		expect(byId(created.id)?.setup).toBeUndefined();
 	});
 
 	it("records a renamed copy branch, rewriting its chats' stamps, only for a work session in a copy", async () => {
@@ -95,23 +117,42 @@ describe("creating a work session with isolation", () => {
 		expect(created.copyCreated).toBeUndefined();
 	});
 
-	it("creates no work session when the copy can't be made, saying why", async () => {
-		const { workSessions, vcs } = await boot();
+	it("records a failed setup on new-copy failure and lets retrySetup recover", async () => {
+		const { workSessions, vcs, byId } = await boot();
 		vcs.failCreate = true;
 
-		await expect(
-			workSessions.methods.create({ workspaceId: "w1", isolation: { kind: "new-copy" } }),
-		).rejects.toMatchObject({
-			code: "CONFLICT",
-			message: "Could not create the copy: worktree add failed",
+		const created = await workSessions.methods.create({
+			workspaceId: "w1",
+			isolation: { kind: "new-copy", baseBranch: "main" },
 		});
+		await eventually(() =>
+			expect(byId(created.id)?.setup).toEqual({
+				status: "failed",
+				baseBranch: "main",
+				error: "Could not create the copy: worktree add failed",
+			}),
+		);
+		await expect(workSessions.methods.createChat({ id: created.id })).rejects.toMatchObject({
+			code: "UNAVAILABLE",
+		});
+
+		vcs.failCreate = false;
+		await workSessions.methods.retrySetup({ id: created.id });
+		await eventually(() =>
+			expect(byId(created.id)).toMatchObject({
+				directory: COPY,
+				branch: "kilo/brave-fox",
+				copyCreated: true,
+			}),
+		);
+		expect(byId(created.id)?.setup).toBeUndefined();
+
 		await expect(
 			workSessions.methods.create({
 				workspaceId: "w1",
 				isolation: { kind: "existing-copy", directory: "/elsewhere" },
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		expect(workSessions.getState().workSessions).toEqual([]);
 	});
 
 	it("never falls back to the checkout for a copy it can't place", async () => {
@@ -128,7 +169,7 @@ describe("creating a work session with isolation", () => {
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
-	it("removes the copy it created when the work session can't be saved", async () => {
+	it("doesn't create a copy when the initial preparing session can't be saved", async () => {
 		const failing = storageWithWorkspaces();
 		const kv = failing.kv.bind(failing);
 		failing.kv = ((options) =>
@@ -145,7 +186,89 @@ describe("creating a work session with isolation", () => {
 		await expect(
 			workSessions.methods.create({ workspaceId: "w1", isolation: { kind: "new-copy" } }),
 		).rejects.toMatchObject({ code: "INTERNAL", message: expect.stringContaining("disk full") });
-		expect(log).toEqual(["create /projects/app from default", `remove ${COPY}`]);
+		expect(log).toEqual([]);
+	});
+
+	it("removes the created copy when a preparing session is deleted before setup finishes", async () => {
+		const { workSessions, vcs, log } = await boot();
+		let release!: () => void;
+		vcs.holdCreate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const created = await workSessions.methods.create({
+			workspaceId: "w1",
+			isolation: { kind: "new-copy" },
+		});
+		await workSessions.methods.remove({ id: created.id });
+		release();
+
+		await eventually(() =>
+			expect(log).toEqual(["create /projects/app from default", `remove ${COPY}`]),
+		);
+	});
+
+	it("marks a stored preparing session as failed on startup so retrySetup can recover it", async () => {
+		const storage = storageWithWorkspaces();
+		storage.saved.set("work-sessions", {
+			workSessions: [
+				{
+					id: "wses_interrupted",
+					title: "Interrupted",
+					titleSource: "user",
+					pinned: false,
+					archived: false,
+					archiveChangedAt: 1,
+					workspaceId: "w1",
+					branch: null,
+					directory: null,
+					chatIds: [],
+					createdAt: 1,
+					updatedAt: 1,
+					isolation: "new-copy",
+					setup: { status: "preparing", baseBranch: "main" },
+				},
+			],
+		});
+		const { workSessions, byId } = await boot({ storage });
+
+		expect(byId("wses_interrupted")?.setup).toEqual({
+			status: "failed",
+			baseBranch: "main",
+			error: "Worktree setup was interrupted.",
+		});
+
+		await workSessions.methods.retrySetup({ id: "wses_interrupted" });
+		await eventually(() =>
+			expect(byId("wses_interrupted")).toMatchObject({
+				directory: COPY,
+				branch: "kilo/brave-fox",
+				copyCreated: true,
+			}),
+		);
+		expect(byId("wses_interrupted")?.setup).toBeUndefined();
+	});
+
+	it("refuses a concurrent retrySetup while setup is already running", async () => {
+		const { workSessions, vcs, byId } = await boot();
+		vcs.failCreate = true;
+		const created = await workSessions.methods.create({
+			workspaceId: "w1",
+			isolation: { kind: "new-copy" },
+		});
+		await eventually(() => expect(byId(created.id)?.setup?.status).toBe("failed"));
+
+		vcs.failCreate = false;
+		let release!: () => void;
+		vcs.holdCreate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		await workSessions.methods.retrySetup({ id: created.id });
+		await expect(workSessions.methods.retrySetup({ id: created.id })).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+
+		release();
+		await eventually(() => expect(byId(created.id)?.setup).toBeUndefined());
 	});
 
 	it("keeps an isolated work session's place whatever its chats report", async () => {

@@ -246,6 +246,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 						if (heldIsolation?.workspaceId === workspaceId) await heldIsolation.until;
 						return initial.isolation ?? null;
 					},
+					retrySetup: ({ id }) => change(id, { setup: { status: "preparing" } }, () => {}),
 				},
 			}),
 		);

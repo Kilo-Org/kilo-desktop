@@ -54,7 +54,8 @@ export class WorkSessionRegistry {
 	change(id: string, patch: Partial<WorkSession>): WorkSession {
 		const before = this.find(id);
 		if (!before) throw new KernelError("NOT_FOUND", "Session not found.");
-		const after = { ...before, ...patch };
+		const after: WorkSession = { ...before, ...patch };
+		if ("setup" in patch && patch.setup === undefined) delete after.setup;
 		this.save(this.list().map((workSession) => (workSession.id === id ? after : workSession)));
 		this.#provider.emit("updated", { before, after });
 		return after;

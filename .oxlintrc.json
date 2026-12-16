@@ -384,7 +384,6 @@
 			{
 				"allow": {
 					"e2e/pages/chat/chat-stub-provider-page.ts": 1,
-					"plugins/chat/src/web/runtime/first-prompt-handover.test.ts": 11,
 					"plugins/chat/src/web/runtime/history-prefetch.test.ts": 1,
 					"plugins/chat/src/web/runtime/main-prompt-queue.test.ts": 18,
 					"plugins/chat/src/web/runtime/opencode-reattach-patch.test.ts": 3,

@@ -243,6 +243,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 					setArchived: unused("setArchived"),
 					setBranch: unused("setBranch"),
 					remove: unused("remove"),
+					retrySetup: unused("retrySetup"),
 					isolationOptions: () => null,
 				},
 			}));

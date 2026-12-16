@@ -122,6 +122,8 @@ export interface ChatHostOptions {
 		readonly isolation?: WorkSessionIsolation;
 		/** Holds each start until it settles, as a worktree still being made does. */
 		readonly holdStart?: Promise<unknown>;
+		/** Starts the work session in the background (`preparing: true`) and holds `createChat` until this settles. */
+		readonly preparingUntil?: Promise<unknown>;
 	};
 }
 
@@ -177,6 +179,7 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 			},
 		},
 		...(options.unavailableFolderIds ? { unavailableFolderIds: options.unavailableFolderIds } : {}),
+		...(options.starter?.preparingUntil ? { holdCreateChat: options.starter.preparingUntil } : {}),
 	});
 	const core = fakeCore({
 		server,
@@ -279,6 +282,7 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 	function Starter({
 		isolation,
 		holdStart,
+		preparingUntil,
 		focusRequest,
 	}: NonNullable<ChatHostOptions["starter"]> & { focusRequest: number }) {
 		const [starting, setStarting] = useState(false);
@@ -292,11 +296,13 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 			const created = await domain.methods
 				.create({ workspaceId, ...(isolation ? { isolation } : {}) })
 				.finally(() => setStarting(false));
+			const preparing = preparingUntil !== undefined;
 			return {
 				workSessionId: created.id,
-				directory: created.directory ?? directory,
+				directory: preparing ? null : (created.directory ?? directory),
 				workspaceId: created.workspaceId,
 				branch: created.branch,
+				...(preparing ? { preparing: true } : {}),
 				open: async () => starterCalls.open(created.id),
 				discard: async () => {
 					await domain.methods.remove({ id: created.id, removeCopy: true });

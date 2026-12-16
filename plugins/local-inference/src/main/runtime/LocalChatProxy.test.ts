@@ -811,6 +811,23 @@ describe("LocalChatProxy with strict chat templates", () => {
 		expect(llama.received[0]!.tools).toBeUndefined();
 	});
 
+	it("replaces developer instructions too for a model with coding tools off", async () => {
+		const llama = await fakeLlama((body) => strictTemplate(body));
+		const body = {
+			...TOOL_HISTORY,
+			messages: [{ role: "developer", content: "Kilo developer prompt" }, ...TOOL_HISTORY.messages],
+		};
+
+		const { response } = await sendThroughProxy(llama.url, body, false);
+
+		expect(response.status).toBe(200);
+		const systemMessages = llama.received[0]!.messages.filter(
+			(message) => message.role === "system" || message.role === "developer",
+		);
+		expect(systemMessages).toHaveLength(1);
+		expect(JSON.stringify(llama.received[0]!.messages)).not.toContain("Kilo developer prompt");
+	});
+
 	it("retries with flattened history, keeping tools, when the template rejects tool turns", async () => {
 		const llama = await fakeLlama((body) => strictTemplate(body));
 

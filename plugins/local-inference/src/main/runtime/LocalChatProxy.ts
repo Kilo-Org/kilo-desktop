@@ -378,11 +378,16 @@ function strictTemplateFallbacks(body: Buffer): Buffer[] {
 	].map((attempt) => Buffer.from(JSON.stringify(attempt)));
 }
 
+/** `developer` is the newer OpenAI name for `system`; both give way to the local prompt. */
+const INSTRUCTION_ROLES = new Set<unknown>(["system", "developer"]);
+
 function withoutSystemMessages(messages: unknown): Record<string, unknown>[] {
 	if (!Array.isArray(messages)) return [];
 	return messages.filter(
 		(message): message is Record<string, unknown> =>
-			!!message && typeof message === "object" && (message as { role?: unknown }).role !== "system",
+			!!message &&
+			typeof message === "object" &&
+			!INSTRUCTION_ROLES.has((message as { role?: unknown }).role),
 	);
 }
 

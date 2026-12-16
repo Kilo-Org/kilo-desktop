@@ -3,4 +3,5 @@
 # unless a later, more specific rule below matches instead.
 #
 *       @Kilo-Org/kilo-desktop
-/e2e/   @Kilo-Org/anaconda-qa
+# Owners on one line are alternatives: an approval from either team is enough.
+/e2e/   @Kilo-Org/kilo-desktop @Kilo-Org/anaconda-qa

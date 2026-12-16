@@ -28,6 +28,22 @@ describe("strictChatHistory", () => {
 		]);
 	});
 
+	it("opens with a user turn when the history starts with the assistant", () => {
+		expect(
+			strictChatHistory([
+				{ role: "system", content: "s" },
+				{ role: "user", content: "" },
+				{ role: "assistant", content: "Hi there." },
+				{ role: "user", content: "Hello" },
+			]),
+		).toEqual([
+			{ role: "system", content: "s" },
+			{ role: "user", content: "[Conversation continues]" },
+			{ role: "assistant", content: "Hi there." },
+			{ role: "user", content: "Hello" },
+		]);
+	});
+
 	it("keeps image parts as a part list", () => {
 		const image = { type: "image_url", image_url: { url: "data:image/png;base64,AA" } };
 		expect(
@@ -63,6 +79,12 @@ describe("needsStrictHistory", () => {
 		);
 		expect(needsStrictHistory([{ role: "user" }, { role: "user" }])).toBe(true);
 		expect(needsStrictHistory([{ role: "user" }, { role: "system" }])).toBe(true);
+	});
+
+	it("is true when the first turn after the system messages is not the user's", () => {
+		expect(needsStrictHistory([{ role: "system" }, { role: "assistant" }, { role: "user" }])).toBe(
+			true,
+		);
 	});
 });
 

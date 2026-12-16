@@ -101,6 +101,10 @@ export function strictChatHistory(messages: readonly unknown[]): Message[] {
 		if (previous?.role === turn.role) previous.parts.push(...turn.parts);
 		else merged.push({ role: turn.role, parts: [...turn.parts] });
 	}
+	// Strict templates count turns from a user one; keep the assistant's opening words.
+	if (merged[0]?.role === "assistant") {
+		merged.unshift({ role: "user", parts: [{ type: "text", text: "[Conversation continues]" }] });
+	}
 	return [
 		...(systemParts.length > 0 ? [{ role: "system", content: joinParts(systemParts) }] : []),
 		...merged.map((turn) => ({ role: turn.role, content: joinParts(turn.parts) })),
@@ -109,7 +113,8 @@ export function strictChatHistory(messages: readonly unknown[]): Message[] {
 
 /** True when `messages` has anything a strict template would reject. */
 export function needsStrictHistory(messages: readonly unknown[]): boolean {
-	let previous: unknown;
+	// The turn before the first one counts as the assistant's, so it must be the user's.
+	let previous: unknown = "assistant";
 	let seenTurn = false;
 	for (const message of messages) {
 		if (!isMessage(message)) return true;

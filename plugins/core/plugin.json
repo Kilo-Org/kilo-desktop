@@ -37,6 +37,11 @@
 			"description": "The Kilo CLI server: status, connection and restart."
 		},
 		{
+			"id": "config-inspection",
+			"home": "main",
+			"description": "Read-only, redacted inspection of Kilo's layered configuration and permissions."
+		},
+		{
 			"id": "account",
 			"home": "main",
 			"description": "The signed-in Kilo account: profile, organisations, sign-in and sign-out."

@@ -6,6 +6,8 @@ import {
 	KernelDaemons,
 	KernelDataCollection,
 	KernelError,
+	KernelFlags,
+	KERNEL_OWNER,
 	mainHost,
 	type DaemonContext,
 	type DomainObjectContext,
@@ -13,13 +15,16 @@ import {
 } from "@kilo-desktop/kernel";
 
 import {
+	CORE_PLUGIN_ID,
+	KiloConfigInspection,
 	KiloServer,
 	SERVER_CLIENT_PLUGINS,
 	SERVER_DAEMON_KEY,
 	type ServerConnection,
 	type ServerStatus,
 } from "../../contracts";
-import { onlyCallers } from "./callers";
+import { CONFIG_INSPECTION_PLUGINS, onlyCallers } from "./callers";
+import { inspectKiloConfig } from "./config-inspection";
 import { trackAiProviders, trackKiloExtensions, trackServerEnv } from "./contributions";
 import { ContributedEnvManager } from "./ContributedEnvManager";
 import { provideConversations, type KiloChatClient } from "./conversations";
@@ -60,6 +65,8 @@ export interface AgentServerManager {
 	setTelemetryEnabled(enabled: boolean): Promise<void>;
 	contributedEnvChangedSinceSpawn(): boolean;
 	webMcpEndpointChangedSinceSpawn(): boolean;
+	readonly lastSpawnedInlineConfigContent: string | undefined;
+	previewInlineConfigContent(): Promise<string>;
 	dispose(): void;
 }
 
@@ -99,6 +106,8 @@ export interface AgentLifecycle {
  * keeping the id keeps those entries ours.
  */
 const OWN_SOURCE_ID = MCP_ENTRY_SOURCE_ID;
+/** Kilo compacts at this share of the context unless the person set `compaction.threshold_percent`. */
+const DEFAULT_COMPACTION_THRESHOLD_PERCENT = 80;
 const SERVER = "server";
 
 function publicStatus(status: KiloServerStatus): ServerStatus {
@@ -293,6 +302,49 @@ export async function activateAgent(
 		sdk,
 	);
 
+	const configInspectionOnly = onlyCallers(
+		CONFIG_INSPECTION_PLUGINS,
+		"Only the Config Explorer can inspect Kilo configuration.",
+	);
+	sdk.domainObjects.provide(KiloConfigInspection, (ctx) => ({
+		initialState: {},
+		methods: {
+			inspect: (input, caller) => {
+				configInspectionOnly(caller);
+				if (caller.process !== "main") {
+					throw new KernelError(
+						"PERMISSION_DENIED",
+						"Kilo config inspection must be called from the main process.",
+					);
+				}
+				const isInternalCaller =
+					caller.pluginId === CORE_PLUGIN_ID || caller.pluginId === KERNEL_OWNER;
+				if (!isInternalCaller) {
+					const developerFlag = ctx.domainObjects.get(KernelFlags)?.getState().flags.developer;
+					if (developerFlag?.value !== true) {
+						throw new KernelError(
+							"PERMISSION_DENIED",
+							"Kilo config inspection requires the developer flag.",
+						);
+					}
+				}
+				return inspectKiloConfig(input, {
+					sdk,
+					userConfigDirectory: options.userConfigDirectory,
+					kiloConfig,
+					serverStatus: () => publicStatus(server.status),
+					isServerRunning: () => server.isRunning,
+					readInlineConfig: async () => {
+						const live = server.lastSpawnedInlineConfigContent;
+						if (live !== undefined) return { source: "live", raw: live };
+						return { source: "preview", raw: await server.previewInlineConfigContent() };
+					},
+					conversations,
+				});
+			},
+		},
+	}));
+
 	const providers = trackAiProviders(sdk, {
 		kiloConfig,
 		contributedEnv,
@@ -342,6 +394,15 @@ export async function activateAgent(
 			// Kilo's `suggest` tool has no UI here; left on it blocks the turn.
 			await step("Disabling Kilo's suggest tool", () =>
 				kiloConfig.setPermissionEntry(OWN_SOURCE_ID, "suggest", "deny"),
+			);
+			// Before the spawn, so no restart: Kilo compacts before the context fills.
+			await step("Defaulting Kilo's compaction threshold", () =>
+				kiloConfig.setDefault(
+					OWN_SOURCE_ID,
+					"compaction",
+					"threshold_percent",
+					DEFAULT_COMPACTION_THRESHOLD_PERCENT,
+				),
 			);
 			if (stopped) return;
 			await step("Starting the agent tool gateway", () => gateway.start());

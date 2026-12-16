@@ -267,6 +267,7 @@ describe("LocalInferenceService", () => {
 				options: expect.objectContaining({ baseURL: "http://127.0.0.1:44123/v1" }),
 				models: { [model.id]: expect.objectContaining({ name: "Tiny" }) },
 			}),
+			{ contextWindows: {} },
 		);
 
 		await expect(service.remove(model.id, "registry-only")).resolves.toBe(true);
@@ -658,6 +659,7 @@ describe("LocalInferenceService", () => {
 			expect.objectContaining({
 				options: expect.objectContaining({ baseURL: "http://127.0.0.1:44123/v1" }),
 			}),
+			{ contextWindows: {} },
 		);
 		service.dispose();
 	});
@@ -772,6 +774,7 @@ describe("LocalInferenceService", () => {
 			"local-inference",
 			"kilo-desktop-model-server",
 			expect.objectContaining({ name: "Local" }),
+			{ contextWindows: {} },
 		);
 	});
 

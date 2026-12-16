@@ -116,7 +116,11 @@ describe("the Kilo server", () => {
 		await eventually(() => expect(daemonStatus(kernel)).toBe("ready"));
 		expect(serverOf(kernel).getState()).toEqual({ status: "ready", version: "7.8.17" });
 		const config = await readJsonc(path.join(storage, CONFIG_FILE));
-		expect(config).toMatchObject({ permission: { suggest: "deny" } });
+		expect(config).toMatchObject({
+			permission: { suggest: "deny" },
+			compaction: { threshold_percent: 80 },
+		});
+		expect(server.restart).not.toHaveBeenCalled();
 	});
 
 	it("waits for the terms to be accepted before starting the server", async () => {

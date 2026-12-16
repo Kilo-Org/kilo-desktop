@@ -9,6 +9,8 @@ import browserManifest from "@kilo-desktop/plugin-browser/plugin.json";
 import { browserMainEntry } from "@kilo-desktop/plugin-browser/main";
 import chatManifest from "@kilo-desktop/plugin-chat/plugin.json";
 import { chatMainEntry } from "@kilo-desktop/plugin-chat/main";
+import configExplorerManifest from "@kilo-desktop/plugin-config-explorer/plugin.json";
+import { configExplorerMainEntry } from "@kilo-desktop/plugin-config-explorer/main";
 import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import { coreMainEntry } from "@kilo-desktop/plugin-core/main";
 import filesManifest from "@kilo-desktop/plugin-files/plugin.json";
@@ -51,6 +53,7 @@ export const MAIN_ENTRIES: Readonly<Record<string, PluginEntry>> = {
 	[anacondaManifest.id]: anacondaMainEntry,
 	[nvidiaManifest.id]: nvidiaMainEntry,
 	[boardManifest.id]: boardMainEntry,
+	[configExplorerManifest.id]: configExplorerMainEntry,
 };
 
 /** Packages of bundled plugins that ship files in `resources/`, by plugin id. */

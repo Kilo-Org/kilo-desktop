@@ -104,6 +104,7 @@ export class FakeKiloChats implements KiloChatClient {
 			updatedAt: 500,
 		};
 		this.chats.push(info);
+		if (params.permission) this.permissionsById[info.id] = [...params.permission];
 		return info;
 	}
 	async updateChat(directory: string, id: string, patch: object) {

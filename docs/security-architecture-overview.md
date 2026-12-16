@@ -2,13 +2,13 @@
 
 ## Document metadata
 
-| Field            | Value                                                                                                                                                                                                                                 |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Audience         | Customer security reviewers, technical due-diligence teams, and readers of the source code                                                                                                                                            |
-| Document version | 1.9                                                                                                                                                                                                                                   |
-| Document owner   | Kilo engineering                                                                                                                                                                                                                      |
-| Codebase version | General review: 0195dc5b (2026-11-10); release credential update: 2026-12-02; conda credentials update: 2026-12-03; NVIDIA model catalog update: 2026-12-03; conda policy lookups update: 2026-12-07; user plugins update: 2026-12-08 |
-| Review cadence   | Quarterly, and before material trust-boundary, data-flow, or distribution changes                                                                                                                                                     |
+| Field            | Value                                                                                                                                                                                                                                                                     |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Audience         | Customer security reviewers, technical due-diligence teams, and readers of the source code                                                                                                                                                                                |
+| Document version | 1.10                                                                                                                                                                                                                                                                      |
+| Document owner   | Kilo engineering                                                                                                                                                                                                                                                          |
+| Codebase version | General review: 0195dc5b (2026-11-10); release credential update: 2026-12-02; conda credentials update: 2026-12-03; NVIDIA model catalog update: 2026-12-03; conda policy lookups update: 2026-12-07; user plugins update: 2026-12-08; conda TLS trust update: 2026-12-11 |
+| Review cadence   | Quarterly, and before material trust-boundary, data-flow, or distribution changes                                                                                                                                                                                         |
 
 ## Version history
 
@@ -24,6 +24,7 @@
 | 1.7     | 2026-12-03 | Integrations: an optional NVIDIA model catalog reads NVIDIA's published inference recipes and downloads models from Hugging Face, checked against the host's published hashes.                          |
 | 1.8     | 2026-12-07 | Conda policy lookups: the application asks the bundled conda bridge which organization package policies apply to the user's channels; the bridge reads them from Anaconda's services with the same key. |
 | 1.9     | 2026-12-08 | User plugins: users can run their own application plugins as trusted code, off by default and approved per plugin for its exact files.                                                                  |
+| 1.10    | 2026-12-11 | Conda TLS trust: the bundled conda bridge validates package-channel certificates against the operating-system certificate store by default, above system-wide conda configuration and below the user's. |
 
 ## Maintainer agent update prompt
 
@@ -486,4 +487,5 @@ Before external publication or use as contractual evidence, validate the followi
 6. Default conda channel and package index configuration, and any organization-specific overrides.
 7. Behavior of bundled third-party components that this repository configures but does not implement — the Kilo CLI, conda bridge, notebook daemon, and local model runtime — including credential storage, permission handling, process environment handling, network behavior, and content isolation.
 8. The conda bridge's credential handling for Anaconda's governed package repository: that it presents only the signed-in user's Anaconda API key, sends no credential when the user is signed out, never sends repository tokens, uses that key with Anaconda's services only to read the organization package policies it reports, and that its packaged conda configuration is in effect. A system-wide conda configuration or an inherited conda root setting can bypass that configuration, in which case the Anaconda authentication plugin's own behavior applies.
-9. Current DPA, subprocessor list, and vendor assurance documentation for the services in section 9.
+9. The conda bridge's TLS trust for package channels: that its packaged conda configuration makes it validate certificates against the operating-system certificate store rather than its bundled CA list, and that a user's own conda certificate setting still takes precedence. A system-wide conda certificate setting ranks below the packaged configuration, so a machine-wide restriction to a narrower CA bundle is replaced by the operating-system store unless the administrator marks it final or sets it per user. Connections through an explicitly configured proxy use the bundled CA list until the bridge ships a conda release that applies the operating-system store to them.
+10. Current DPA, subprocessor list, and vendor assurance documentation for the services in section 9.

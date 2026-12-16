@@ -32,12 +32,23 @@ const ARCHIVE_COMMAND_PERMISSION: Readonly<Record<string, Record<string, Permiss
  *   a way no single value serves correctly.
  * - Loads Desktop's managed plugins (see `managed-kilo-plugins.ts`).
  * - Makes archive commands ask (see `ARCHIVE_COMMAND_PERMISSION`).
+ * - Lists the user's global `AGENTS.md` (`globalInstructionsFile`) as an
+ *   instruction file. Kilo looks for its global `AGENTS.md` in
+ *   `KILO_CONFIG_DIR` only once that is set, and Desktop sets it to its own
+ *   folder, so the CLI's `~/.config/kilo/AGENTS.md` would never load. Kilo
+ *   unions `instructions` across configs and skips a path that doesn't exist,
+ *   and reads the file on every turn, so edits apply without a restart.
  */
-export function kiloInlineConfigContent(pluginFiles: readonly string[], baseUrl: string): string {
+export function kiloInlineConfigContent(
+	pluginFiles: readonly string[],
+	baseUrl: string,
+	globalInstructionsFile?: string,
+): string {
 	const config: {
 		indexing: { kilo: { baseUrl: string } };
 		permission: typeof ARCHIVE_COMMAND_PERMISSION;
 		plugin?: string[];
+		instructions?: string[];
 	} = {
 		indexing: { kilo: { baseUrl } },
 		permission: ARCHIVE_COMMAND_PERMISSION,
@@ -45,5 +56,6 @@ export function kiloInlineConfigContent(pluginFiles: readonly string[], baseUrl:
 	if (pluginFiles.length > 0) {
 		config.plugin = pluginFiles.map((file) => pathToFileURL(file).href);
 	}
+	if (globalInstructionsFile) config.instructions = [globalInstructionsFile];
 	return JSON.stringify(config);
 }

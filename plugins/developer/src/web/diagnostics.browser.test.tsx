@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { KernelDaemon, KernelError, KernelFlags, KernelOs } from "@kilo-desktop/kernel";
@@ -12,10 +12,21 @@ import {
 	DEVELOPER_ON,
 	flagSource,
 	openDiagnostics,
+	PANEL,
 	pluginsHost,
+	resetDiagnosticsVisibility,
 	rowIds,
 } from "../test/diagnostics";
 import { DEVELOPER_FLAG, DEVELOPER_SETTINGS_CATEGORY } from "../contracts";
+import { DIAGNOSTICS_VISIBLE_STORAGE_KEY } from "./visibility";
+
+beforeEach(() => {
+	resetDiagnosticsVisibility();
+});
+
+afterEach(() => {
+	resetDiagnosticsVisibility();
+});
 
 describe("the Developer settings category", () => {
 	const sectionsIn = (id: string) =>
@@ -127,7 +138,74 @@ describe("the Developer settings category", () => {
 	});
 });
 
-describe("diagnostics settings", () => {
+describe("Diagnostics in the right sidebar", () => {
+	it("is hidden from the right sidebar by default when the developer flag is on, until enabled in Settings → Developer", async () => {
+		await page.viewport(1600, 1000);
+		await renderShell([developer, agentServer()], DEVELOPER_ON);
+		await expect.element(page.getByTestId("shell-main")).toBeVisible();
+		await expect.element(page.getByTestId(PANEL)).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("right-sidebar-rail")).not.toBeInTheDocument();
+
+		await page.getByTestId("nav-settings").click();
+		await expect.element(page.getByTestId("settings-group-developer")).toBeVisible();
+		await page.getByTestId("settings-section-diagnostics").click();
+		await expect.element(page.getByTestId("diagnostics-settings")).toBeVisible();
+
+		const toggle = page.getByTestId("diagnostics-visible-toggle");
+		await expect.element(toggle).not.toBeChecked();
+
+		await toggle.click();
+		await expect.element(toggle).toBeChecked();
+		await expect.element(page.getByTestId(PANEL)).toBeVisible();
+
+		await page.getByTestId("settings-close").click();
+		await expect.element(page.getByTestId("settings-modal")).not.toBeInTheDocument();
+
+		await page.getByTestId(PANEL).click();
+		await expect.element(page.getByTestId("right-sidebar")).toMatchTextContent("Diagnostics");
+		await expect.element(page.getByTestId("diagnostics-panel")).toBeVisible();
+
+		await page.getByTestId("nav-settings").click();
+		await expect.element(toggle).toBeVisible();
+		await toggle.click();
+		await expect.element(toggle).not.toBeChecked();
+		await expect.element(page.getByTestId("diagnostics-panel")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId(PANEL)).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("right-sidebar-rail")).not.toBeInTheDocument();
+	});
+
+	it("restores the right-sidebar icon on launch when previously enabled", async () => {
+		await renderShell([developer, agentServer()], {
+			...DEVELOPER_ON,
+			localAppearance: { [DIAGNOSTICS_VISIBLE_STORAGE_KEY]: "true" },
+		});
+
+		await expect.element(page.getByTestId(PANEL)).toBeVisible();
+	});
+
+	it("follows visibility updates made in another window via storage events", async () => {
+		await renderShell([developer, agentServer()], DEVELOPER_ON);
+		await expect.element(page.getByTestId(PANEL)).not.toBeInTheDocument();
+
+		localStorage.setItem(DIAGNOSTICS_VISIBLE_STORAGE_KEY, "true");
+		window.dispatchEvent(new StorageEvent("storage", { key: DIAGNOSTICS_VISIBLE_STORAGE_KEY }));
+
+		await expect.element(page.getByTestId(PANEL)).toBeVisible();
+	});
+
+	it("is absent while the developer flag is off, even if previously enabled", async () => {
+		await renderShell([developer, agentServer()], {
+			localAppearance: { [DIAGNOSTICS_VISIBLE_STORAGE_KEY]: "true" },
+		});
+		await expect.element(page.getByTestId("shell-main")).toBeVisible();
+
+		await expect.element(page.getByTestId(PANEL)).not.toBeInTheDocument();
+		await page.getByTestId("nav-settings").click();
+		await expect.element(page.getByTestId("settings-section-diagnostics")).not.toBeInTheDocument();
+	});
+});
+
+describe("diagnostics panel", () => {
 	it("shows the kernel, every plugin with its state, and problems", async () => {
 		const broken = contributor("acme.broken", {}, () => {
 			throw new Error("missing binary");
@@ -168,7 +246,7 @@ describe("diagnostics settings", () => {
 			.not.toBeInTheDocument();
 	});
 
-	it("leaves every column of a row room for its text at the settings page's width", async () => {
+	it("leaves every column of a row room for its text at the panel's width", async () => {
 		await openDiagnostics();
 		await page.getByTestId("diagnostics-tab-daemons").click();
 

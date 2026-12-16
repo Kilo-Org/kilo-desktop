@@ -1,4 +1,9 @@
-import { HTML_RENDER_SYSTEM_PROMPT } from "../contracts";
+import {
+	DESKTOP_CONTEXT_END,
+	DESKTOP_CONTEXT_START,
+	HTML_RENDER_SYSTEM_PROMPT,
+	VERIFY_BEFORE_CLAIMING_SYSTEM_PROMPT,
+} from "../contracts";
 
 export interface PromptFolder {
 	readonly path: string;
@@ -33,14 +38,25 @@ export function sessionFolders(
 }
 
 /**
- * The workspace context, when to show visuals (`html_render`), and kilo.core's
- * session-config instructions, as one system prompt.
+ * The workspace context, when to show visuals (`html_render`), checking before
+ * claiming work or a missing tool, and kilo.core's session-config
+ * instructions, as one system prompt between `DESKTOP_CONTEXT_START` and
+ * `DESKTOP_CONTEXT_END`: Kilo joins it into the same system message as its
+ * own prompt, and the local model proxy ends instruction blocks at those
+ * lines so none of this text is kept with Kilo's last block.
  */
 export function chatSystemPrompt(
 	folders: readonly PromptFolder[],
 	instructions: readonly string[],
 ): string {
-	return [workspaceSystemPrompt(folders), HTML_RENDER_SYSTEM_PROMPT, ...instructions]
+	return [
+		DESKTOP_CONTEXT_START,
+		workspaceSystemPrompt(folders),
+		HTML_RENDER_SYSTEM_PROMPT,
+		VERIFY_BEFORE_CLAIMING_SYSTEM_PROMPT,
+		...instructions,
+		DESKTOP_CONTEXT_END,
+	]
 		.filter((part): part is string => Boolean(part?.trim()))
 		.join("\n\n");
 }

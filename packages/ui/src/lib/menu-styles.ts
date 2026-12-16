@@ -1,3 +1,5 @@
+import "./menu-styles.css";
+
 /*
  * The dropdown standard, shared by DropdownMenu, Select, Combobox, Command and
  * Popover so every popup list reads the same: 32px rows, one highlight and
@@ -17,10 +19,12 @@ export const MENU_SIDE_OFFSET = 8;
  * Translucent like native menus so a popup separates from what's under it. The
  * edge line is an inset ring: an outer ring falls on the unblurred backdrop and
  * vanishes over light content. Solid where backdrop-filter is missing or macOS
- * "Reduce transparency" is on.
+ * "Reduce transparency" is on. `.kilo-menu-backdrop` (in `menu-styles.css`)
+ * applies the blur and forces backdrop alpha to 1 so Electron's transparent
+ * vibrancy sidebar blurs cleanly instead of bleeding through sharp text.
  */
 export const menuSurface =
-	"rounded-lg bg-popover text-popover-foreground shadow-md inset-ring inset-ring-foreground/10 supports-backdrop-filter:bg-popover/70 supports-backdrop-filter:backdrop-blur-md supports-backdrop-filter:backdrop-saturate-150 [@media(prefers-reduced-transparency:reduce)]:bg-popover! [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none!";
+	"rounded-lg bg-popover text-popover-foreground shadow-md inset-ring inset-ring-foreground/10 supports-backdrop-filter:bg-popover/70 kilo-menu-backdrop [@media(prefers-reduced-transparency:reduce)]:bg-popover!";
 
 export type MenuWidth = "default" | "rich";
 

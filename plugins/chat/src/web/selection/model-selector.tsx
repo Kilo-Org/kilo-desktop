@@ -347,11 +347,7 @@ function ModelSelectorValue({
 			className={cn("flex min-w-0 items-center gap-1.5", className)}
 		>
 			{selectedModel.icon && <ModelIcon>{selectedModel.icon}</ModelIcon>}
-			<span
-				data-slot="model-selector-name"
-				title={selectedModel.name}
-				className="min-w-0 truncate font-medium"
-			>
+			<span data-slot="model-selector-name" className="min-w-0 truncate font-medium">
 				{selectedModel.name}
 			</span>
 			{effortName && (

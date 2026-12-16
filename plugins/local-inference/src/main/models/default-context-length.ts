@@ -125,20 +125,40 @@ export function computeDefaultContextLength(input: {
 	return candidates[candidates.length - 1] ?? 4_096;
 }
 
+const SHARD_PATTERN = /^(.*-)00001(-of-(\d{5})\.gguf)$/i;
+const MAX_SHARD_COUNT = 1024;
+
 async function totalWeightBytes(
 	model: LocalModel,
 	primarySize: number,
 	statFile: (filePath: string) => Promise<FileStatSummary>,
 ): Promise<number> {
-	const extraFiles = model.catalog?.files ?? [];
-	if (extraFiles.length === 0) return primarySize;
 	const seen = new Set([model.path]);
 	const extraPaths: string[] = [];
-	for (const entry of extraFiles) {
-		if (seen.has(entry.path)) continue;
-		seen.add(entry.path);
-		extraPaths.push(entry.path);
+	const pushPath = (filePath: string) => {
+		if (seen.has(filePath)) return;
+		seen.add(filePath);
+		extraPaths.push(filePath);
+	};
+
+	for (const entry of model.catalog?.files ?? []) {
+		pushPath(entry.path);
 	}
+
+	const shardMatch = SHARD_PATTERN.exec(model.path);
+	if (shardMatch) {
+		const prefix = shardMatch[1] ?? "";
+		const suffix = shardMatch[2] ?? "";
+		const shardCount = Number.parseInt(shardMatch[3] ?? "", 10);
+		if (shardCount >= 2 && shardCount <= MAX_SHARD_COUNT) {
+			for (let index = 2; index <= shardCount; index += 1) {
+				pushPath(`${prefix}${String(index).padStart(5, "0")}${suffix}`);
+			}
+		}
+	}
+
+	const floor = model.sizeBytes ?? 0;
+	if (extraPaths.length === 0) return Math.max(primarySize, floor);
 	const sizes = await Promise.all(
 		extraPaths.map(async (filePath) => {
 			try {
@@ -149,7 +169,10 @@ async function totalWeightBytes(
 			}
 		}),
 	);
-	return sizes.reduce((sum, size) => sum + size, primarySize);
+	return Math.max(
+		sizes.reduce((sum, size) => sum + size, primarySize),
+		floor,
+	);
 }
 
 interface CachedMetadata {

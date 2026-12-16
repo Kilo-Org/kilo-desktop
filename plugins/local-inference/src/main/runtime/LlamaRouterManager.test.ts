@@ -618,4 +618,18 @@ describe("LlamaRouterManager", () => {
 		expect(await readFile(presetPath, "utf8")).toContain("ctx-size = 65536\n");
 		expect(ctx.spawn).toHaveBeenCalledTimes(2);
 	});
+
+	it("still resolves default ctx-size when an invalid multi-line ctx-size flag is dropped", async () => {
+		const defaultContextLength = vi.fn(async () => 32_768);
+		const ctx = await setup(child(), { defaultContextLength });
+		const withMultilineFlag: LocalModel = {
+			...model(),
+			settings: { llamaFlags: { "ctx-size": "16384\nmalicious = 1" } },
+		};
+
+		await ctx.manager.ensureRunning([withMultilineFlag]);
+		const presetPath = path.join(ctx.root, "runtime", "models.ini");
+		expect(defaultContextLength).toHaveBeenCalledOnce();
+		expect(await readFile(presetPath, "utf8")).toContain("ctx-size = 32768\n");
+	});
 });

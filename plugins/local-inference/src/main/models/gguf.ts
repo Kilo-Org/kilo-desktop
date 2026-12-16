@@ -74,6 +74,7 @@ export const GGUF_LIMITS = {
 	maxKeyBytes: 1024,
 	maxStringBytes: 4 * 1024 * 1024,
 	maxArrayLength: 16 * 1024 * 1024,
+	maxBlockCount: 4096,
 	readChunkBytes: 1024 * 1024,
 } as const;
 
@@ -114,6 +115,7 @@ const utf8Decoder = new TextDecoder("utf-8", { fatal: false });
 class BoundedReader {
 	readonly #source: GgufByteSource;
 	#buffer: Uint8Array = new Uint8Array(0);
+	#bufferView: DataView = new DataView(this.#buffer.buffer, 0, 0);
 	#bufferStart = 0;
 	position = 0;
 
@@ -141,6 +143,7 @@ class BoundedReader {
 			throw new GgufTruncatedError();
 		}
 		this.#buffer = bytes;
+		this.#bufferView = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 		this.#bufferStart = this.position;
 	}
 
@@ -220,6 +223,33 @@ class BoundedReader {
 		this.skip(length);
 	}
 
+	/**
+	 * Skips `count` sequential length-prefixed strings, reading length prefixes synchronously
+	 * from the cached chunk view and only awaiting `#ensure(8)` across chunk boundaries.
+	 */
+	async skipStringArray(count: number): Promise<void> {
+		let bufferEnd = this.#bufferStart + this.#buffer.byteLength;
+		for (let i = 0; i < count; i += 1) {
+			if (this.position < this.#bufferStart || this.position + 8 > bufferEnd) {
+				// Sequential cursor reads only refill when crossing a chunk boundary.
+				// react-doctor-disable-next-line react-doctor/async-await-in-loop
+				await this.#ensure(8);
+				bufferEnd = this.#bufferStart + this.#buffer.byteLength;
+			}
+			const offset = this.position - this.#bufferStart;
+			const low = this.#bufferView.getUint32(offset, true);
+			const high = this.#bufferView.getUint32(offset + 4, true);
+			this.position += 8;
+			if (high > 0x1f_ffff) {
+				throw new GgufFormatError("GGUF integer out of range");
+			}
+			if (high !== 0 || low > GGUF_LIMITS.maxStringBytes) {
+				throw new GgufFormatError("GGUF string exceeds the size cap");
+			}
+			this.skip(low);
+		}
+	}
+
 	skip(length: number): void {
 		if (this.position + length > GGUF_LIMITS.maxHeaderBytes) {
 			throw new GgufFormatError("GGUF header exceeds the size cap");
@@ -268,11 +298,7 @@ async function readValue(reader: BoundedReader, type: number, keep: boolean): Pr
 			throw new GgufFormatError("GGUF array exceeds the length cap");
 		}
 		if (elementType === GGUF_TYPE.String) {
-			for (let i = 0; i < count; i += 1) {
-				// GGUF strings are length-prefixed sequentially in the binary stream.
-				// react-doctor-disable-next-line react-doctor/async-await-in-loop
-				await reader.skipString();
-			}
+			await reader.skipStringArray(count);
 			return keep ? new GgufStringArray(count) : undefined;
 		}
 		const size = FIXED_SIZES[elementType];
@@ -371,9 +397,9 @@ export async function readGgufModelMetadata(source: GgufByteSource): Promise<Ggu
 	const blockCount = positiveInteger(get("block_count"));
 	const embeddingLength = positiveInteger(get("embedding_length"));
 	const headCount = positiveInteger(get("attention.head_count"));
-	if (!blockCount || !embeddingLength || !headCount) {
+	if (!blockCount || blockCount > GGUF_LIMITS.maxBlockCount || !embeddingLength || !headCount) {
 		throw new GgufFormatError(
-			"GGUF header is missing block_count, embedding_length or attention.head_count",
+			"GGUF header has invalid or missing block_count, embedding_length or attention.head_count",
 		);
 	}
 	const rawHeadCountKv = get("attention.head_count_kv");

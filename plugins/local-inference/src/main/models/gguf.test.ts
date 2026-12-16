@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
 	estimateContextMemory,
 	estimateContextMemoryBytes,
+	GGUF_LIMITS,
 	GgufFormatError,
 	GgufTruncatedError,
 	hasRecurrentLayers,
@@ -223,6 +224,40 @@ describe("gguf header reader and memory estimator", () => {
 		await expect(
 			readGgufModelMetadata(memorySource(buildGguf([], { kvCountOverride: 100_000n }))),
 		).rejects.toThrow(GgufFormatError);
+
+		await expect(
+			readGgufModelMetadata(
+				memorySource(
+					buildGguf([
+						{ key: "general.architecture", type: "string", value: "llama" },
+						{ key: "llama.block_count", type: "u32", value: GGUF_LIMITS.maxBlockCount + 1 },
+						{ key: "llama.embedding_length", type: "u32", value: 4096 },
+						{ key: "llama.attention.head_count", type: "u32", value: 32 },
+					]),
+				),
+			),
+		).rejects.toThrow(GgufFormatError);
+	});
+
+	it("skips string arrays spanning multiple read chunks without losing vocabSize", async () => {
+		const token = "x".repeat(4096);
+		const tokenCount = 300; // > 1.2 MiB, crosses the 1 MiB readChunkBytes boundary
+		const bytes = buildGguf([
+			{ key: "general.architecture", type: "string", value: "llama" },
+			{ key: "llama.block_count", type: "u32", value: 32 },
+			{ key: "llama.embedding_length", type: "u32", value: 4096 },
+			{ key: "llama.attention.head_count", type: "u32", value: 32 },
+			{
+				key: "tokenizer.ggml.tokens",
+				type: "string[]",
+				value: Array.from({ length: tokenCount }, () => token),
+			},
+			{ key: "llama.context_length", type: "u32", value: 65_536 },
+		]);
+
+		const metadata = await readGgufModelMetadata(memorySource(bytes));
+		expect(metadata.vocabSize).toBe(tokenCount);
+		expect(metadata.contextLength).toBe(65_536);
 	});
 
 	it("reads metadata from a real GGUF file on disk", async () => {

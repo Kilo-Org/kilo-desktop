@@ -234,4 +234,42 @@ describe("default context length sizing", () => {
 		expect(readMetadata).toHaveBeenCalledTimes(1);
 		expect(logger.warn).toHaveBeenCalledTimes(1);
 	});
+
+	it("includes sibling GGUF shards and model.sizeBytes floor in weight sizing", async () => {
+		const readMetadata = vi.fn(async () => qwenMetadata);
+		const logger = { warn: vi.fn() };
+
+		// Manually imported 3-shard model: each shard is 4 GiB (12 GiB total) on 24 GiB GPU (23 GiB usable).
+		// With only shard 1 (4 GiB) it would fit 131K (~22.8 GiB); with all 3 shards (12 GiB) it steps down to 65,536.
+		const statShard = vi.fn(async (filePath: string) => {
+			if (
+				filePath === "/models/qwen-00001-of-00003.gguf" ||
+				filePath === "/models/qwen-00002-of-00003.gguf" ||
+				filePath === "/models/qwen-00003-of-00003.gguf"
+			) {
+				return { size: 4 * GIB, mtimeMs: 100 };
+			}
+			throw new Error(`ENOENT: ${filePath}`);
+		});
+		const shardLookup = createDefaultContextLookup({
+			readHardware: async () => dedicatedGpu(24),
+			logger,
+			readMetadata,
+			statFile: statShard,
+		});
+		expect(await shardLookup(sampleModel({ path: "/models/qwen-00001-of-00003.gguf" }))).toBe(
+			65_536,
+		);
+		expect(statShard).toHaveBeenCalledWith("/models/qwen-00002-of-00003.gguf");
+		expect(statShard).toHaveBeenCalledWith("/models/qwen-00003-of-00003.gguf");
+
+		// Catalog-downloaded model where catalog.files omits shards but model.sizeBytes has the total (12 GiB)
+		const floorLookup = createDefaultContextLookup({
+			readHardware: async () => dedicatedGpu(24),
+			logger,
+			readMetadata,
+			statFile: async () => ({ size: 4 * GIB, mtimeMs: 100 }),
+		});
+		expect(await floorLookup(sampleModel({ sizeBytes: 12 * GIB }))).toBe(65_536);
+	});
 });

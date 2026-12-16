@@ -9,8 +9,11 @@ import type { Readable } from "node:stream";
 import { execa } from "execa";
 
 import type { LocalInferenceStatus, LocalModel } from "../../contracts";
-import { hasLlamaFlagOverride } from "../../shared/settings/model-settings";
-import { renderModelPreset, type LaunchRecipeLookup } from "../integrations/kilo-provider-config";
+import {
+	hasExplicitContextLength,
+	renderModelPreset,
+	type LaunchRecipeLookup,
+} from "../integrations/kilo-provider-config";
 import {
 	compactServerSettings,
 	renderRouterArgs,
@@ -375,23 +378,9 @@ export class LlamaRouterManager {
 	): Promise<Map<string, number> | undefined> {
 		const resolve = this.#options.defaultContextLength;
 		if (!resolve) return undefined;
-		const targets = availableModels.filter((model) => {
-			if (
-				model.settings?.contextLength !== undefined ||
-				hasLlamaFlagOverride(model.settings, "contextLength")
-			) {
-				return false;
-			}
-			const recipe = this.#options.launchRecipe?.(model);
-			if (recipe?.contextLength !== undefined) return false;
-			if (
-				recipe?.llamaFlags &&
-				hasLlamaFlagOverride({ llamaFlags: recipe.llamaFlags }, "contextLength")
-			) {
-				return false;
-			}
-			return true;
-		});
+		const targets = availableModels.filter(
+			(model) => !hasExplicitContextLength(model, this.#options.launchRecipe?.(model) ?? null),
+		);
 		if (targets.length === 0) return undefined;
 		const entries = await Promise.all(
 			targets.map(async (model) => [model.id, await resolve(model, settings)] as const),

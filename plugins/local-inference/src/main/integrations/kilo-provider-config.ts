@@ -40,6 +40,21 @@ function launchFlags(model: LocalModel, recipe: ModelLaunchRecipe | null): Recor
 	return Object.fromEntries([...recipeEntries, ...ownEntries]);
 }
 
+/**
+ * Whether either the person's settings or the launch recipe already specifies a context length
+ * (either via `contextLength` or via a valid single-line context flag).
+ */
+export function hasExplicitContextLength(
+	model: LocalModel,
+	recipe: ModelLaunchRecipe | null,
+): boolean {
+	if (model.settings?.contextLength !== undefined || recipe?.contextLength !== undefined) {
+		return true;
+	}
+	const flags = launchFlags(model, recipe);
+	return CONTEXT_FLAGS.some((flag) => flags[flag] !== undefined);
+}
+
 function renderPresetSection(
 	model: LocalModel,
 	recipe: ModelLaunchRecipe | null,

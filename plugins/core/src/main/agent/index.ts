@@ -6,6 +6,8 @@ import {
 	KernelDaemons,
 	KernelDataCollection,
 	KernelError,
+	KernelFlags,
+	KERNEL_OWNER,
 	mainHost,
 	type DaemonContext,
 	type DomainObjectContext,
@@ -13,13 +15,16 @@ import {
 } from "@kilo-desktop/kernel";
 
 import {
+	CORE_PLUGIN_ID,
+	KiloConfigInspection,
 	KiloServer,
 	SERVER_CLIENT_PLUGINS,
 	SERVER_DAEMON_KEY,
 	type ServerConnection,
 	type ServerStatus,
 } from "../../contracts";
-import { onlyCallers } from "./callers";
+import { CONFIG_INSPECTION_PLUGINS, onlyCallers } from "./callers";
+import { inspectKiloConfig } from "./config-inspection";
 import { trackAiProviders, trackKiloExtensions, trackServerEnv } from "./contributions";
 import { ContributedEnvManager } from "./ContributedEnvManager";
 import { provideConversations, type KiloChatClient } from "./conversations";
@@ -60,6 +65,8 @@ export interface AgentServerManager {
 	setTelemetryEnabled(enabled: boolean): Promise<void>;
 	contributedEnvChangedSinceSpawn(): boolean;
 	webMcpEndpointChangedSinceSpawn(): boolean;
+	readonly lastSpawnedInlineConfigContent: string | undefined;
+	previewInlineConfigContent(): Promise<string>;
 	dispose(): void;
 }
 
@@ -294,6 +301,49 @@ export async function activateAgent(
 		},
 		sdk,
 	);
+
+	const configInspectionOnly = onlyCallers(
+		CONFIG_INSPECTION_PLUGINS,
+		"Only the Config Explorer can inspect Kilo configuration.",
+	);
+	sdk.domainObjects.provide(KiloConfigInspection, (ctx) => ({
+		initialState: {},
+		methods: {
+			inspect: (input, caller) => {
+				configInspectionOnly(caller);
+				if (caller.process !== "main") {
+					throw new KernelError(
+						"PERMISSION_DENIED",
+						"Kilo config inspection must be called from the main process.",
+					);
+				}
+				const isInternalCaller =
+					caller.pluginId === CORE_PLUGIN_ID || caller.pluginId === KERNEL_OWNER;
+				if (!isInternalCaller) {
+					const developerFlag = ctx.domainObjects.get(KernelFlags)?.getState().flags.developer;
+					if (developerFlag?.value !== true) {
+						throw new KernelError(
+							"PERMISSION_DENIED",
+							"Kilo config inspection requires the developer flag.",
+						);
+					}
+				}
+				return inspectKiloConfig(input, {
+					sdk,
+					userConfigDirectory: options.userConfigDirectory,
+					kiloConfig,
+					serverStatus: () => publicStatus(server.status),
+					isServerRunning: () => server.isRunning,
+					readInlineConfig: async () => {
+						const live = server.lastSpawnedInlineConfigContent;
+						if (live !== undefined) return { source: "live", raw: live };
+						return { source: "preview", raw: await server.previewInlineConfigContent() };
+					},
+					conversations,
+				});
+			},
+		},
+	}));
 
 	const providers = trackAiProviders(sdk, {
 		kiloConfig,

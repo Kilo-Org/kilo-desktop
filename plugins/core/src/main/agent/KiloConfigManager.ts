@@ -1,4 +1,4 @@
-import { mkdir, readFile, unlink } from "node:fs/promises";
+import { mkdir, open, readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 
 import { writeFile as atomicWriteFile } from "atomically";
@@ -24,6 +24,14 @@ export type KiloOwnedMcpEntry = {
 	readonly id: string;
 	readonly sourceId: string | undefined;
 };
+export interface KiloConfigDirSnapshot {
+	readonly directory: string;
+	readonly path: string;
+	readonly exists: boolean;
+	readonly parsed: Record<string, unknown> | null;
+	readonly parseError?: string;
+	readonly owners: Readonly<Record<string, string>>;
+}
 export type KiloPermissionAction = "allow" | "ask" | "deny";
 /** The sections of Kilo's config whose entries Desktop writes, each entry owned by one source. */
 export type KiloConfigSection =
@@ -479,6 +487,117 @@ export class KiloConfigManager {
 			if (!entry.startsWith(prefix)) return [];
 			return [{ id: entry.slice(prefix.length), sourceId: sidecar.owners[entry] }];
 		});
+	}
+
+	/**
+	 * Read-only snapshot of `kilo.jsonc` and `.kilo-desktop-ownership.json`
+	 * without mutating or migrating disk state. Enforces an optional byte cap
+	 * and converts read errors into a layer-level `parseError` instead of throwing.
+	 */
+	async readSnapshot(options?: { readonly maxBytes?: number }): Promise<KiloConfigDirSnapshot> {
+		await this.#pending;
+		const filePath = path.join(this.#configDirectory, KILO_CONFIG_FILENAME);
+		const owners = await readSidecar(this.#configDirectory)
+			.then((result) => ({ ...result.sidecar.owners }))
+			.catch(() => ({}) as Record<string, string>);
+
+		let raw: string;
+		let handle: Awaited<ReturnType<typeof open>> | undefined;
+		try {
+			handle = await open(filePath, "r");
+			const info = await handle.stat();
+			if (!info.isFile()) {
+				return {
+					directory: this.#configDirectory,
+					path: filePath,
+					exists: true,
+					parsed: null,
+					parseError: "Could not read configuration file.",
+					owners,
+				};
+			}
+			if (options?.maxBytes !== undefined && info.size > options.maxBytes) {
+				return {
+					directory: this.#configDirectory,
+					path: filePath,
+					exists: true,
+					parsed: null,
+					parseError: `Config file exceeds ${options.maxBytes} byte inspection limit.`,
+					owners,
+				};
+			}
+			raw = await handle.readFile("utf8");
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (code === "ENOENT" || code === "ENOTDIR") {
+				return {
+					directory: this.#configDirectory,
+					path: filePath,
+					exists: false,
+					parsed: null,
+					owners,
+				};
+			}
+			return {
+				directory: this.#configDirectory,
+				path: filePath,
+				exists: true,
+				parsed: null,
+				parseError: "Could not read configuration file.",
+				owners,
+			};
+		} finally {
+			await handle?.close();
+		}
+
+		if (raw.trim() === "") {
+			return {
+				directory: this.#configDirectory,
+				path: filePath,
+				exists: true,
+				parsed: {},
+				owners,
+			};
+		}
+
+		const errors: ParseError[] = [];
+		const root = parseTree(raw, errors, { allowTrailingComma: true, disallowComments: false });
+		if (errors.length > 0) {
+			const detail = errors
+				.slice(0, 3)
+				.map((error) => `${printParseErrorCode(error.error)}@${error.offset}`)
+				.join(", ");
+			return {
+				directory: this.#configDirectory,
+				path: filePath,
+				exists: true,
+				parsed: null,
+				parseError: `JSONC parse error(s): ${detail}`,
+				owners,
+			};
+		}
+		if (!root || root.type !== "object") {
+			return {
+				directory: this.#configDirectory,
+				path: filePath,
+				exists: true,
+				parsed: null,
+				parseError: `top-level is not a JSON object (got ${root?.type ?? "empty"})`,
+				owners,
+			};
+		}
+		const value = nodeToValue(root);
+		const parsed =
+			value && typeof value === "object" && !Array.isArray(value)
+				? (value as Record<string, unknown>)
+				: {};
+		return {
+			directory: this.#configDirectory,
+			path: filePath,
+			exists: true,
+			parsed,
+			owners,
+		};
 	}
 
 	setProviderEntry(

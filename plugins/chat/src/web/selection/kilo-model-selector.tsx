@@ -1749,6 +1749,18 @@ function isOpenableUrl(href: string | undefined): href is string {
 	}
 }
 
+/**
+ * The info popover is a React child of a model row, so a link activation that
+ * bubbles would also select that row's model (cmdk selects on click and Enter).
+ * Other keys pass through so Escape still closes the popover.
+ */
+const keepLinkActivationInPopover = {
+	onClick: (event: MouseEvent<HTMLAnchorElement>) => event.stopPropagation(),
+	onKeyDown: (event: KeyboardEvent<HTMLAnchorElement>) => {
+		if (event.key === "Enter") event.stopPropagation();
+	},
+};
+
 /** Gateway descriptions are markdown; their links open in the browser, not the app window. */
 const ModelDescription: FC<{ text: string; onOpenLink: (url: string) => void }> = ({
 	text,
@@ -1761,12 +1773,7 @@ const ModelDescription: FC<{ text: string; onOpenLink: (url: string) => void }> 
 					{...props}
 					href={href}
 					onOpen={onOpenLink}
-					// The popover is a React child of a model row: an activation that
-					// bubbles would also select that row's model (cmdk selects on Enter).
-					onClick={(event) => event.stopPropagation()}
-					onKeyDown={(event) => {
-						if (event.key === "Enter") event.stopPropagation();
-					}}
+					{...keepLinkActivationInPopover}
 					className={cn(
 						"text-primary-ink hover:text-primary-ink/80 underline underline-offset-2",
 						className,
@@ -1918,6 +1925,7 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 					<ExternalLink
 						href={modelPageUrl}
 						onOpen={openExternal}
+						{...keepLinkActivationInPopover}
 						className={buttonVariants({ variant: "ghost", size: "xs", className: "ml-auto" })}
 					>
 						View on Kilo <ArrowRightIcon data-icon="inline-end" />

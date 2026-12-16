@@ -730,6 +730,49 @@ describe("KiloModelSelector", () => {
 		},
 	);
 
+	it.each([{ activation: "click" }, { activation: "Enter" }])(
+		"opens the Kilo model page on $activation without selecting the model",
+		async ({ activation }) => {
+			const setModel = vi.fn();
+			const host = await renderSelectorHost({
+				selection: {
+					model: { providerID: "kilo", modelID: "auto-frontier" },
+					setModel,
+					catalog: {
+						...kiloCatalog,
+						models: [
+							...kiloCatalog.models,
+							{
+								id: "kilo/openai/gpt-5",
+								name: "OpenAI: GPT-5",
+								providerID: "kilo",
+								modelID: "openai/gpt-5",
+								details: { modelId: "openai/gpt-5", modelPageSlug: "openai-gpt-5" },
+							},
+						],
+					},
+					isCatalogPending: false,
+				},
+			});
+			const { screen } = host;
+
+			await screen.getByTestId("kilo-model-selector-trigger").click();
+			await screen.getByTestId("kilo-model-info-kilo/openai/gpt-5").click();
+			const link = screen
+				.getByTestId("kilo-model-info-popover-kilo/openai/gpt-5")
+				.getByRole("link", { name: "View on Kilo" });
+			if (activation === "click") {
+				await link.click();
+			} else {
+				link.element().focus();
+				await userEvent.keyboard("{Enter}");
+			}
+
+			await expect.poll(() => host.opened).toEqual(["https://kilo.ai/models/openai-gpt-5"]);
+			expect(setModel).not.toHaveBeenCalled();
+		},
+	);
+
 	it("closes model information on Escape from a description link", async () => {
 		const screen = await renderSelector({
 			selection: {

@@ -7,7 +7,8 @@
  * Model files are untrusted input read in the main process, so the parser is
  * bounded: it scans at most `MAX_SCAN_BYTES`, rejects counts the remaining
  * bytes couldn't hold, rejects arrays of arrays (llama.cpp doesn't accept
- * them either), and caps key and architecture string lengths. Converters
+ * them either), caps key and architecture string lengths, and caps the
+ * contexts it keeps while the architecture is still unknown. Converters
  * write `general.*` and then the architecture's keys before the tokenizer
  * arrays, so the read usually stops within the first chunk; when they don't,
  * the scan still finds the key within the cap.
@@ -23,6 +24,8 @@ const MIN_GGUF_VERSION = 2;
 /** GGUF limits keys to 65,535 bytes. */
 const MAX_KEY_BYTES = 65_535;
 const MAX_ARCHITECTURE_BYTES = 256;
+/** Real files carry one or two (a projector's beside the model's); more is malformed. */
+const MAX_EARLY_CONTEXTS = 16;
 /** Smallest key/value pair: an empty key's 8-byte length, a 4-byte type, and a 1-byte value. */
 const MIN_PAIR_BYTES = 13;
 /** Smallest array element that isn't fixed-size: an empty string's 8-byte length. */
@@ -206,7 +209,8 @@ async function parse(file: FileHandle, size: number): Promise<number | undefined
 		const prefix = key?.endsWith(".context_length") ? key.slice(0, -".context_length".length) : "";
 		if (prefix && !prefix.includes(".")) {
 			if (architecture === prefix) return positive(await readInteger(reader, type));
-			if (architecture === undefined) {
+			if (architecture === undefined && Buffer.byteLength(prefix) <= MAX_ARCHITECTURE_BYTES) {
+				if (!early.has(prefix) && early.size >= MAX_EARLY_CONTEXTS) throw new Malformed();
 				early.set(prefix, positive(await readInteger(reader, type)));
 				continue;
 			}

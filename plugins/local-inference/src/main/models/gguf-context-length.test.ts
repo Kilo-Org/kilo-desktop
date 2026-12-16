@@ -4,7 +4,11 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { cachedGgufContextLength, ggufContextLength } from "./gguf-context-length";
+import {
+	cachedGgufContextLength,
+	ggufContextLength,
+	readGgufContextLength,
+} from "./gguf-context-length";
 
 const u32 = (value: number) => {
 	const buffer = Buffer.alloc(4);
@@ -102,6 +106,25 @@ describe("ggufContextLength", () => {
 		);
 
 		await expect(ggufContextLength(model)).resolves.toBe(8_192);
+	});
+
+	it("rejects a file with more pre-architecture contexts than any model has", async () => {
+		const decoys = Array.from({ length: 1_000 }, (_, index): Entry => [
+			`decoy${String(index)}.context_length`,
+			u32Value(1),
+		]);
+		const model = await file(
+			gguf([
+				...decoys,
+				["llama.context_length", u32Value(8_192)],
+				["general.architecture", stringValue("llama")],
+			]),
+		);
+
+		await expect(readGgufContextLength(model)).resolves.toEqual({
+			contextLength: undefined,
+			settled: true,
+		});
 	});
 
 	it("reads uint64 contexts", async () => {

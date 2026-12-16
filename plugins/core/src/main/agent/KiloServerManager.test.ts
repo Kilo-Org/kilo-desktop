@@ -1189,6 +1189,19 @@ describe("owned config environment", () => {
 		manager.dispose();
 	});
 
+	it("loads the user's global AGENTS.md, which KILO_CONFIG_DIR hides from Kilo", async () => {
+		const { manager, spawn } = createHarness({
+			environment: { PATH: "/bin", XDG_CONFIG_HOME: "/home/me/.config" },
+		});
+		onTestFinished(() => manager.dispose());
+
+		await manager.ensureRunning();
+		const content = JSON.parse(spawn.mock.calls[0]![2].env.KILO_CONFIG_CONTENT!) as {
+			instructions?: string[];
+		};
+		expect(content.instructions).toEqual([path.join("/home/me/.config", "kilo", "AGENTS.md")]);
+	});
+
 	it("requires approval for archive commands in Desktop's inline config", async () => {
 		const { manager, spawn } = createHarness({ environment: { PATH: "/bin" } });
 		onTestFinished(() => manager.dispose());

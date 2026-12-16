@@ -2,6 +2,7 @@ import { execFile as execFileCallback } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import type { EventEmitter } from "node:events";
 import { mkdir } from "node:fs/promises";
+import path from "node:path";
 import type { Readable } from "node:stream";
 import { createInterface } from "node:readline";
 import { promisify, stripVTControlCharacters } from "node:util";
@@ -14,6 +15,7 @@ import type { KiloServerConnection, KiloServerStatus } from "./types.js";
 import { KILO_CLI_VERSION } from "./cli-distribution/artifacts.js";
 import type { ContributedEnvManager } from "./ContributedEnvManager.js";
 import { kiloInlineConfigContent } from "./kilo-inline-config.js";
+import { resolveUserConfigDirectory } from "./user-config-directory.js";
 import { listManagedKiloPluginFiles } from "./managed-kilo-plugins.js";
 import { WEBMCP_ENDPOINT_TOKEN_ENV, WEBMCP_ENDPOINT_URL_ENV } from "./webmcp-relay-config.js";
 
@@ -712,7 +714,12 @@ export class KiloServerManager {
 
 	async #inlineConfigContent(): Promise<string> {
 		const files = await listManagedKiloPluginFiles(this.#options.managedPluginDirectory);
-		return kiloInlineConfigContent(files, this.#kiloBaseUrl());
+		// Read at every spawn: the login shell's XDG_CONFIG_HOME may arrive after activation.
+		const globalInstructions = path.join(
+			resolveUserConfigDirectory(this.#options.environment),
+			"AGENTS.md",
+		);
+		return kiloInlineConfigContent(files, this.#kiloBaseUrl(), globalInstructions);
 	}
 
 	#createEnvironment(password: string, configContent: string): NodeJS.ProcessEnv {

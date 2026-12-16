@@ -7,6 +7,8 @@ export interface CatalogDownloadArtifact {
 	readonly quantizationId: string;
 	readonly modelName: string;
 	readonly publisher: string;
+	/** The catalog's tool-calling capability, when it states one. */
+	readonly toolCalling?: boolean;
 	readonly quantization: string;
 	/** The main file's name, when the catalog names it (split models need it). */
 	readonly fileName?: string;

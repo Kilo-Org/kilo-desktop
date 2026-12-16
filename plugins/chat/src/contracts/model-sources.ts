@@ -25,6 +25,11 @@ export interface ModelSourceState {
 	 * run commands. The composer marks the model chip when one is selected.
 	 */
 	readonly chatOnlyModelIds?: readonly string[];
+	/**
+	 * The chat-only models that cannot call tools at all, so their coding tools
+	 * cannot be turned on: the composer offers no "Turn on coding tools" link.
+	 */
+	readonly lockedChatOnlyModelIds?: readonly string[];
 }
 
 /**

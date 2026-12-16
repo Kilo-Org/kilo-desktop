@@ -7,6 +7,7 @@ const LOCAL = "kilo-desktop-model-server";
 const source = {
 	providerId: LOCAL,
 	chatOnlyModelIds: ["qwen"],
+	lockedChatOnlyModelIds: [],
 } as unknown as ActiveModelSource;
 
 describe("isChatOnlyModel", () => {

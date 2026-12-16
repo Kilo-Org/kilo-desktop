@@ -124,6 +124,7 @@ function localSource(overrides: Partial<ActiveModelSource>): ActiveModelSource {
 		hasModels: false,
 		pending: false,
 		chatOnlyModelIds: [],
+		lockedChatOnlyModelIds: [],
 		...overrides,
 	};
 }

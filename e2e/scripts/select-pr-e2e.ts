@@ -128,6 +128,7 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 		specDirectory("e2e", "specs", "files"),
 		specDirectory("e2e", "specs", "chat") + "welcome-shortcuts",
 		specDirectory("e2e", "specs", "chat") + "file-mentions",
+		specDirectory("e2e", "specs", "chat") + "menu-keyboard",
 	],
 	terminal: [
 		specDirectory("e2e", "specs", "terminal"),
@@ -141,6 +142,8 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 	notebook: [
 		specDirectory("e2e", "specs", "notebook"),
 		specDirectory("e2e", "specs", "chat") + "welcome-shortcuts",
+		// The Notebooks page is one of the settings sections the overview opens signed out.
+		specDirectory("e2e", "specs", "shell") + "settings-overview",
 	],
 	marketplace: [specDirectory("e2e", "specs", "marketplace")],
 	"local-inference": [

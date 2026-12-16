@@ -541,7 +541,7 @@ export function KiloModelTrigger({ children }: ComposerActionStateProps<Composer
 		ariaLabel: showLoadingPlaceholder
 			? "Loading models"
 			: chatOnly
-				? "Select model, chat only: coding tools are off"
+				? "Select model, chat only: can’t edit files or run commands"
 				: "Select model",
 		...(triggerModels[0]?.name ? { tooltip: triggerModels[0].name } : {}),
 		busy: isCatalogPending,

@@ -6,14 +6,20 @@ import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 import { Popover, PopoverContent, PopoverTrigger } from "@kilo-desktop/ui/components/popover";
 
 import type { ComposerActionImplementation } from "../../contracts";
-import { isChatOnlyModel, useOptionalChatModelSelection } from "./ChatModelSelectionContext";
+import {
+	isChatOnlyModel,
+	isLockedChatOnlyModel,
+	useOptionalChatModelSelection,
+} from "./ChatModelSelectionContext";
 
 /**
  * Next to the model chip while the selected model is one its model source
- * serves without tools: an amber "Chat only" badge whose card says why and
- * links to the model's coding tools (the source's own deep link, else its
- * settings section). The badge is its own button, outside the chip's, so it
- * opens on hover, click, tap or Enter and its link is reachable by keyboard.
+ * serves without tools: an amber "Chat only" badge whose card says why. A
+ * model whose coding tools are turned off gets a link to turn them on (the
+ * source's own deep link, else its settings section); one that cannot call
+ * tools has nothing to change, so its card offers no action. The badge is its
+ * own button, outside the chip's, so it opens on hover, click, tap or Enter
+ * and its link is reachable by keyboard.
  */
 export const ChatOnlyModelBadge: FC = () => {
 	const selection = useOptionalChatModelSelection();
@@ -21,12 +27,15 @@ export const ChatOnlyModelBadge: FC = () => {
 	const model = selection?.model;
 	const source = selection?.modelSource;
 	if (!source || !model || !isChatOnlyModel(source, model)) return null;
+	const locked = isLockedChatOnlyModel(source, model);
 	const { openModelSettings, settingsSection } = source;
-	const turnOnTools = openModelSettings
-		? () => openModelSettings(model.modelID)
-		: navigation && settingsSection
-			? () => navigation.methods.openSettings({ section: settingsSection })
-			: undefined;
+	const turnOnTools = locked
+		? undefined
+		: openModelSettings
+			? () => openModelSettings(model.modelID)
+			: navigation && settingsSection
+				? () => navigation.methods.openSettings({ section: settingsSection })
+				: undefined;
 	return (
 		<Popover>
 			<PopoverTrigger
@@ -40,7 +49,9 @@ export const ChatOnlyModelBadge: FC = () => {
 			<PopoverContent side="top" className="gap-1" data-qa-id="composer-chat-only-card">
 				<p className="font-medium">This model can only chat</p>
 				<p className="text-muted-foreground text-xs whitespace-normal">
-					Coding tools are turned off for this model, so it can&rsquo;t edit files or run commands.
+					{locked
+						? "It doesn’t support tool calling, so it can’t edit files or run commands."
+						: "Coding tools are turned off for this model, so it can’t edit files or run commands."}
 				</p>
 				{turnOnTools ? (
 					<button

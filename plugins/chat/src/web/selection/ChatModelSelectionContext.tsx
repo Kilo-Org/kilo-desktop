@@ -16,9 +16,24 @@ export interface ActiveModelSource {
 	readonly pending: boolean;
 	/** Models served without tools or Kilo instructions (see `ModelSourceState`). */
 	readonly chatOnlyModelIds: readonly string[];
+	/** The chat-only models that cannot call tools (see `ModelSourceState`). */
+	readonly lockedChatOnlyModelIds: readonly string[];
 	readonly start?: (() => Promise<void>) | undefined;
 	/** Opens one model's settings at its coding tools (see `ModelSourceImplementation`). */
 	readonly openModelSettings?: ((modelId: string) => Promise<void>) | undefined;
+}
+
+function sourceLists(
+	source: ActiveModelSource | undefined,
+	model: KiloModelRef | undefined,
+	ids: (source: ActiveModelSource) => readonly string[],
+): boolean {
+	return (
+		source !== undefined &&
+		model !== undefined &&
+		model.providerID === source.providerId &&
+		ids(source).includes(model.modelID)
+	);
 }
 
 /** True when `model` is one its model source serves without tools or Kilo instructions. */
@@ -26,12 +41,15 @@ export function isChatOnlyModel(
 	source: ActiveModelSource | undefined,
 	model: KiloModelRef | undefined,
 ): boolean {
-	return (
-		source !== undefined &&
-		model !== undefined &&
-		model.providerID === source.providerId &&
-		source.chatOnlyModelIds.includes(model.modelID)
-	);
+	return sourceLists(source, model, (active) => active.chatOnlyModelIds);
+}
+
+/** True when `model` is chat-only because it cannot call tools, so it can't be changed. */
+export function isLockedChatOnlyModel(
+	source: ActiveModelSource | undefined,
+	model: KiloModelRef | undefined,
+): boolean {
+	return sourceLists(source, model, (active) => active.lockedChatOnlyModelIds);
 }
 
 type ChatModelSelectionStatus = {

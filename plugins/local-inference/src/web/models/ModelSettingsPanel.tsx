@@ -290,10 +290,13 @@ function SettingsTab({
  */
 export function ModelSettingsPanel({
 	model,
+	codingToolsUnavailable = false,
 	error,
 	onSave,
 }: {
 	model: LocalModel;
+	/** The model can't call tools (per its catalog): coding tools stay off and locked. */
+	codingToolsUnavailable?: boolean;
 	error?: string | undefined;
 	onSave: (settings: LocalModelSettings) => void;
 }) {
@@ -387,15 +390,22 @@ export function ModelSettingsPanel({
 								<FieldLabel htmlFor={`local-model-kilo-context-${model.id}`}>
 									Coding tools and instructions
 								</FieldLabel>
-								<FieldDescription>
-									Gives this model Kilo’s coding instructions and tools so it can edit files and run
-									commands. Turn off for faster, chat-only replies.
-								</FieldDescription>
+								{codingToolsUnavailable ? (
+									<FieldDescription data-qa-id="local-model-settings-kilo-context-unavailable">
+										This model doesn’t support tool calling, so it can’t use coding tools.
+									</FieldDescription>
+								) : (
+									<FieldDescription>
+										Gives this model Kilo’s coding instructions and tools so it can edit files and
+										run commands. Turn off for faster, chat-only replies.
+									</FieldDescription>
+								)}
 							</FieldContent>
 							<Switch
 								id={`local-model-kilo-context-${model.id}`}
 								className="self-center"
-								checked={settings.includeKiloContext !== false}
+								checked={!codingToolsUnavailable && settings.includeKiloContext !== false}
+								disabled={codingToolsUnavailable}
 								aria-label="Coding tools and instructions"
 								data-qa-id="local-model-settings-kilo-context"
 								onCheckedChange={(checked) => {

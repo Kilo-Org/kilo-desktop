@@ -65,6 +65,7 @@ import {
 	type LocalModelSettings,
 	type ModelCatalogEntry,
 } from "../../contracts/index";
+import { lacksToolCalling } from "../../shared/catalog/tool-calling";
 import { ConnectionDetails } from "../connections/ConnectionDetails";
 import {
 	localInferenceQueryKey,
@@ -701,6 +702,7 @@ function LocalModelServerSettingsContent() {
 									renderSettings={(model) => (
 										<ModelSettingsPanel
 											model={model}
+											codingToolsUnavailable={lacksToolCalling(model, catalogModels.get(model.id))}
 											error={
 												updateModel.variables?.id === model.id
 													? updateModel.error?.message

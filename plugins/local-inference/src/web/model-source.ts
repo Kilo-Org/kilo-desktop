@@ -15,6 +15,7 @@ import {
 	type LocalModelsState,
 	type ModelServerState,
 } from "../contracts/index";
+import { lacksToolCalling } from "../shared/catalog/tool-calling";
 import { parseLocalInferenceStatus } from "./local-model-loading-copy";
 
 const PENDING: ModelSourceState = { status: null, modelIds: [], pending: true };
@@ -25,18 +26,29 @@ const selectModelIds = (state: LocalModelsState) =>
 		.filter((model) => model.available)
 		.map((model) => model.id)
 		.join("\n");
-// The proxy strips tools and Kilo's instructions only when a model turns them off.
-const selectChatOnlyIds = (state: LocalModelsState) =>
+// Catalog models that can't call tools never get coding tools (see `lacksToolCalling`).
+const selectLockedChatOnlyIds = (state: LocalModelsState) =>
 	state.models
-		.filter((model) => model.available && model.settings?.includeKiloContext === false)
+		.filter((model) => model.available && lacksToolCalling(model))
 		.map((model) => model.id)
 		.join("\n");
-const splitIds = (ids: string) => (ids ? ids.split("\n") : []);
+// The proxy also strips tools and Kilo's instructions when a model turns them off.
+const selectChatOnlyIds = (state: LocalModelsState) =>
+	state.models
+		.filter(
+			(model) =>
+				model.available &&
+				(lacksToolCalling(model) || model.settings?.includeKiloContext === false),
+		)
+		.map((model) => model.id)
+		.join("\n");
+const splitIds = (ids: string | null | undefined) => (ids ? ids.split("\n") : []);
 
 function LocalModelSourceState({ children }: ModelSourceStateProps) {
 	const status = useDomainObjectState(ModelServer, selectStatus);
 	const modelIds = useDomainObjectState(LocalModels, selectModelIds);
-	const chatOnlyIds = useDomainObjectState(LocalModels, selectChatOnlyIds) ?? "";
+	const chatOnlyIds = useDomainObjectState(LocalModels, selectChatOnlyIds);
+	const lockedChatOnlyIds = useDomainObjectState(LocalModels, selectLockedChatOnlyIds);
 	return children(
 		status === null || status === undefined || modelIds === null || modelIds === undefined
 			? PENDING
@@ -45,15 +57,16 @@ function LocalModelSourceState({ children }: ModelSourceStateProps) {
 					modelIds: splitIds(modelIds),
 					pending: false,
 					chatOnlyModelIds: splitIds(chatOnlyIds),
+					lockedChatOnlyModelIds: splitIds(lockedChatOnlyIds),
 				},
 	);
 }
 
 /**
  * The Local Model Server in the composer (`kilo.chat/model-source`): its
- * status and installed models for the picker's rail, Start when the rail is
- * chosen, loading a model before a prompt for it is sent, and opening a
- * model's settings at its coding tools.
+ * status and installed models for the picker's rail (and which of them are
+ * chat-only, and why), Start when the rail is chosen, loading a model before a
+ * prompt for it is sent, and opening a model's settings at its coding tools.
  */
 export function localModelSource(
 	server: () => DomainObjectHandle<typeof ModelServer> | null,

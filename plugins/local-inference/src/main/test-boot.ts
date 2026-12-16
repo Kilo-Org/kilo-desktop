@@ -40,6 +40,7 @@ import {
 } from "../contracts";
 import { createLocalInferenceMainEntry, type LocalInferenceMainOptions } from "./entry";
 import type { LlamaRouterManagerOptions, LlamaRouterStatus } from "./runtime/LlamaRouterManager";
+import type { LocalChatProxyOptions } from "./runtime/LocalChatProxy";
 
 export const WAIT = { timeout: 5_000 };
 
@@ -110,6 +111,7 @@ export function fakeRouter() {
 
 export function fakeProxy() {
 	let port: number | undefined;
+	let options: LocalChatProxyOptions | undefined;
 	const connection = () => {
 		port = 42_000;
 		return Promise.resolve({ baseUrl: "http://127.0.0.1:42000", port: 42_000 });
@@ -119,14 +121,19 @@ export function fakeProxy() {
 	});
 	return {
 		close,
-		create: (() => ({
-			get port() {
-				return port;
-			},
-			ensureListening: connection,
-			ensureRunning: connection,
-			close,
-		})) satisfies NonNullable<LocalInferenceMainOptions["createProxy"]>,
+		/** Whether the entry tells the proxy to keep Kilo's prompt and tools for a model. */
+		includeKiloContext: (modelId: string) => options!.getIncludeKiloContext?.(modelId),
+		create: ((given) => {
+			options = given;
+			return {
+				get port() {
+					return port;
+				},
+				ensureListening: connection,
+				ensureRunning: connection,
+				close,
+			};
+		}) satisfies NonNullable<LocalInferenceMainOptions["createProxy"]>,
 	};
 }
 

@@ -175,7 +175,10 @@ describe("the model-source point", () => {
 		await expect.element(badge, { timeout: 10_000 }).toHaveTextContent("Chat only");
 		await expect
 			.element(chip)
-			.toHaveAttribute("aria-label", "Select model, chat only: no tool calling");
+			.toHaveAttribute(
+				"aria-label",
+				"Select model, chat only: no tool calling, can’t edit files or run commands",
+			);
 
 		await userEvent.hover(badge);
 		const card = page.getByTestId("composer-chat-only-card");

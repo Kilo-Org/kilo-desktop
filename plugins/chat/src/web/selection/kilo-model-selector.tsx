@@ -540,10 +540,11 @@ export function KiloModelTrigger({ children }: ComposerActionStateProps<Composer
 				<ChatOnlyModelBadge />
 			</span>
 		),
+		// The badge's hover card is unreachable by keyboard and screen readers; the label carries its explanation.
 		ariaLabel: showLoadingPlaceholder
 			? "Loading models"
 			: chatOnly
-				? "Select model, chat only: no tool calling"
+				? "Select model, chat only: no tool calling, can’t edit files or run commands"
 				: "Select model",
 		// The chat-only badge's hover card would fight the model-name tooltip.
 		...(triggerModels[0]?.name && !chatOnly ? { tooltip: triggerModels[0].name } : {}),

@@ -312,6 +312,7 @@ export class LlamaRouterManager {
 	#key = "";
 	#settings: LocalServerSettings = {};
 	#generation = 0;
+	#ensureRequestId = 0;
 	#executable: string | undefined;
 	#disposed = false;
 
@@ -345,6 +346,7 @@ export class LlamaRouterManager {
 	): Promise<LlamaRouterConnection | null> {
 		if (this.#disposed) throw new Error("Local inference has been disposed.");
 		this.#settings = settings;
+		const requestId = (this.#ensureRequestId += 1);
 		const availableModels = available(models);
 		if (availableModels.length === 0) {
 			const inflight = this.#start;
@@ -367,7 +369,14 @@ export class LlamaRouterManager {
 		const nextKey = routerKey(nextPreset, settings);
 		if (this.#connection && this.#key === nextKey) return this.#connection;
 		if (this.#start && this.#key === nextKey) return this.#start;
+		if (this.#ensureRequestId !== requestId) {
+			throw new Error("Local inference startup was cancelled.");
+		}
 		if (this.#child || this.#start) await this.#stop();
+		if (this.#disposed) throw new Error("Local inference has been disposed.");
+		if (this.#ensureRequestId !== requestId) {
+			throw new Error("Local inference startup was cancelled.");
+		}
 
 		this.#key = nextKey;
 		const start = this.#startRouter(models, nextPreset, settings);

@@ -669,4 +669,41 @@ describe("LlamaRouterManager", () => {
 		expect(ctx.spawn).not.toHaveBeenCalled();
 		expect(ctx.manager.status).toEqual({ status: "idle" });
 	});
+
+	it("cancels a superseded ensureRunning call started from idle instead of replacing the newer router", async () => {
+		let releaseLookup!: (value: number | undefined) => void;
+		const defaultContextLength = vi.fn(
+			() =>
+				new Promise<number | undefined>((resolve) => {
+					releaseLookup = resolve;
+				}),
+		);
+		const firstChild = child();
+		const ctx = await setup(firstChild, { defaultContextLength });
+		ctx.spawn.mockReturnValue(firstChild);
+
+		const staleModel = model("stale-model");
+		const newerModel: LocalModel = {
+			...model("newer-model"),
+			settings: { contextLength: 16_384 },
+		};
+
+		const staleStart = ctx.manager.ensureRunning([staleModel]);
+		await vi.waitFor(() => {
+			expect(defaultContextLength).toHaveBeenCalledOnce();
+		});
+
+		await expect(ctx.manager.ensureRunning([newerModel])).resolves.toMatchObject({
+			port: 43123,
+		});
+		releaseLookup(32_768);
+
+		await expect(staleStart).rejects.toThrow("Local inference startup was cancelled.");
+		expect(ctx.spawn).toHaveBeenCalledTimes(1);
+		expect(firstChild.killed).toBe(false);
+		const presetPath = path.join(ctx.root, "runtime", "models.ini");
+		const preset = await readFile(presetPath, "utf8");
+		expect(preset).toContain("[newer-model]");
+		expect(preset).not.toContain("[stale-model]");
+	});
 });

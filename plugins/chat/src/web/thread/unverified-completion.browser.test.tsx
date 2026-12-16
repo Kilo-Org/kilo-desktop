@@ -144,23 +144,25 @@ describe("a chat-only model's reply that claims work the turn didn't do", () => 
 		expect(shownEvents(host)).toEqual([]);
 	});
 
-	it("notes its refusal to change files, and reports it as a refusal", async () => {
+	it.each([
+		"I can't create the README.md file.",
+		// The refusal wins over the claim in the help that follows it.
+		"I can't create the README.md file. I've written the contents below.",
+	])("notes its refusal to change files, and reports it as a refusal: %j", async (refusal) => {
 		const host = await showChat(
 			[userMessage("ses_a", "msg_1", "Create a README.md file")],
 			CHAT_ONLY,
 		);
 		await expect.element(page.getByText("Create a README.md file")).toBeVisible();
 		await vi.waitFor(() => expect(host.server.openStreams).toBe(1));
-		const done = fromChatOnlyModel(
-			assistantMessage("ses_a", "msg_2", "msg_1", [reply("I can't create the README.md file.")]),
-		);
+		const done = fromChatOnlyModel(assistantMessage("ses_a", "msg_2", "msg_1", [reply(refusal)]));
 
 		host.server.emit("session.status", { sessionID: "ses_a", status: { type: "busy" } });
 		host.server.emit("message.updated", {
 			info: { ...done.info, time: { created: Date.now() }, finish: undefined },
 		});
 		host.server.emit("message.part.updated", { part: done.parts[0] });
-		await expect.element(page.getByText("I can't create the README.md file.")).toBeVisible();
+		await expect.element(page.getByText(refusal)).toBeVisible();
 		host.server.emit("message.updated", { info: done.info });
 		host.server.emit("session.idle", { sessionID: "ses_a" });
 

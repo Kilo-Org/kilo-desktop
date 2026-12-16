@@ -592,14 +592,16 @@ const AssistantMessage: FC = () => {
 	}
 	const settled = !isRunning && !interrupted;
 	const claim = settled && isUnverifiedCompletion(messageParts, status);
-	const refusalCandidate = settled && !claim && isActionRefusal(messageParts, status);
+	const refusalCandidate = settled && isActionRefusal(messageParts, status);
 	const metadata = useAuiState((s) => s.message.metadata);
 	const turn = claim || refusalCandidate ? turnMetadata(metadata) : undefined;
 	const modelSource = useOptionalChatModelSelection()?.modelSource;
 	const chatOnlyModel = isChatOnlyModel(modelSource, turn?.model);
 	// Only a model without coding tools gets the note: its claim can't be true,
 	// and its refusal is the expected answer. Models with tools are left alone.
-	const noteReason = !chatOnlyModel ? null : claim ? "claim" : refusalCandidate ? "refusal" : null;
+	// A refusal followed by help phrased as a claim ("I've written it below")
+	// still counts as a refusal.
+	const noteReason = !chatOnlyModel ? null : refusalCandidate ? "refusal" : claim ? "claim" : null;
 	const unverifiedCompletion = noteReason !== null;
 	useUnverifiedCompletionReport({
 		messageId,

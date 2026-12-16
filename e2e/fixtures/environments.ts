@@ -14,6 +14,29 @@ async function seedEnvironment(envsDir: string, name: string): Promise<void> {
 	await writeFile(path.join(meta, "history"), "");
 }
 
+async function seedPythonEnvironment(envsDir: string, name: string): Promise<void> {
+	await seedEnvironment(envsDir, name);
+	const version = environmentsData.pythonVersion;
+	await writeFile(
+		path.join(envsDir, name, "conda-meta", `python-${version}-h0.json`),
+		JSON.stringify({
+			name: "python",
+			version,
+			build: "h0",
+			build_number: 0,
+			channel: "defaults",
+			subdir: "noarch",
+			fn: `python-${version}-h0.conda`,
+			url: `https://repo.anaconda.com/pkgs/main/noarch/python-${version}-h0.conda`,
+			depends: [],
+			files: [],
+			paths_data: { paths_version: 1, paths: [] },
+			link: { source: `/tmp/kilo-e2e-python-${version}`, type: 1 },
+			requested_spec: "python",
+		}),
+	);
+}
+
 async function createCondaSandbox(): Promise<CondaSandbox> {
 	// The bridge reports realpaths (macOS temp dirs are /var → /private/var symlinks).
 	const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "kilo-e2e-conda-")));
@@ -25,6 +48,7 @@ async function createCondaSandbox(): Promise<CondaSandbox> {
 		path.join(root, "sort-c"),
 	] as const;
 	await seedEnvironment(envsDir, environmentsData.seededEnvName);
+	await seedPythonEnvironment(envsDir, environmentsData.pythonEnvName);
 	// One environment per directory: sorting by name (alpha, MIKE, zulu) and by
 	// location (sort-a, sort-b, sort-c) then produce different orders. MIKE is
 	// all caps to pin the sort's case handling.

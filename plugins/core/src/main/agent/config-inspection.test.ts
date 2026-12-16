@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,7 +10,11 @@ import { KiloConfigInspection, Tool, defineTool } from "../../contracts";
 import { bootAgent, cleanUpAgents, tempDir } from "../../test/agent/boot";
 import { FakeKiloChats } from "../../test/agent/fake-kilo-chats";
 import { REDACTED } from "./config-redaction";
-import { resolveProjectConfigFile } from "./config-inspection";
+import {
+	MAX_CONFIG_FILE_BYTES,
+	readRedactedConfigFile,
+	resolveProjectConfigFile,
+} from "./config-inspection";
 
 afterEach(async () => {
 	await cleanUpAgents();
@@ -244,6 +248,101 @@ describe("kilo.core/config-inspection", () => {
 			directory: null,
 			status: "server-stopped",
 			rules: [],
+		});
+	});
+
+	it("refuses symlinks in a project config that resolve outside the workspace root", async () => {
+		const outsideDir = await tempDir("kilo-outside-");
+		const secretFile = path.join(outsideDir, "secret.json");
+		await writeFile(secretFile, JSON.stringify({ secretNote: "must-never-be-read" }));
+
+		const projectDir = await tempDir("kilo-symlink-proj-");
+		await mkdir(path.join(projectDir, ".kilo"), { recursive: true });
+		await symlink(secretFile, path.join(projectDir, ".kilo", "kilo.json"));
+
+		const { kernel } = await bootAgent({ waitForServer: true });
+		const snapshot = await kernel.kernelSdk.domainObjects
+			.get(KiloConfigInspection)!
+			.methods.inspect({ directory: projectDir });
+
+		expect(snapshot.project?.config).toBeNull();
+		expect(snapshot.project?.rawRedacted).toBeNull();
+		expect(snapshot.project?.parseError).toMatch(/outside the workspace root/i);
+	});
+
+	it("merges coexisting project config files in ascending Kilo precedence order", async () => {
+		const projectDir = await tempDir("kilo-multi-proj-");
+		await mkdir(path.join(projectDir, ".kilo"), { recursive: true });
+		await writeFile(
+			path.join(projectDir, "kilo.json"),
+			JSON.stringify({
+				permission: { bash: "allow", edit: "ask" },
+				instructions: ["ROOT.md"],
+				model: "root/model",
+			}),
+		);
+		await writeFile(
+			path.join(projectDir, ".kilo", "kilo.jsonc"),
+			JSON.stringify({
+				permission: { edit: "deny" },
+				instructions: ["ROOT.md", ".kilo/EXTRA.md"],
+				model: "kilo/model",
+			}),
+		);
+
+		const { kernel } = await bootAgent({ waitForServer: true });
+		const snapshot = await kernel.kernelSdk.domainObjects
+			.get(KiloConfigInspection)!
+			.methods.inspect({ directory: projectDir });
+
+		expect(snapshot.project?.path).toBe(path.join(projectDir, ".kilo", "kilo.jsonc"));
+		expect(snapshot.project?.config).toEqual({
+			permission: { bash: "allow", edit: "deny" },
+			instructions: ["ROOT.md", ".kilo/EXTRA.md"],
+			model: "kilo/model",
+		});
+	});
+
+	it("refuses config files larger than the 1 MiB inspection limit", async () => {
+		const dir = await tempDir("kilo-large-");
+		const bigPath = path.join(dir, "kilo.json");
+		await writeFile(bigPath, " ".repeat(MAX_CONFIG_FILE_BYTES + 16));
+
+		const layer = await readRedactedConfigFile(bigPath);
+		expect(layer.exists).toBe(true);
+		expect(layer.config).toBeNull();
+		expect(layer.rawRedacted).toBeNull();
+		expect(layer.parseError).toMatch(/exceeds/i);
+	});
+
+	it("rejects unauthorized plugin callers and requires the developer flag for kilo.config-explorer", async () => {
+		const otherPlugin = testPlugin("acme.other", {});
+		const explorerPlugin = testPlugin("kilo.config-explorer", {});
+		const devFlagPlugin = testPlugin("kilo.developer", {
+			manifest: {
+				contributes: {
+					extensions: {
+						"kernel/flag": [{ id: "developer", description: "Developer tools.", default: false }],
+					},
+				},
+			},
+		});
+
+		const { kernel } = await bootAgent({
+			plugins: [otherPlugin, explorerPlugin, devFlagPlugin],
+			waitForServer: true,
+		});
+
+		const otherInspection = kernel.sdkFor("acme.other").domainObjects.get(KiloConfigInspection)!;
+		await expect(otherInspection.methods.inspect(undefined)).rejects.toMatchObject({
+			code: "PERMISSION_DENIED",
+		});
+
+		const explorerInspection = kernel
+			.sdkFor("kilo.config-explorer")
+			.domainObjects.get(KiloConfigInspection)!;
+		await expect(explorerInspection.methods.inspect(undefined)).rejects.toMatchObject({
+			code: "PERMISSION_DENIED",
 		});
 	});
 });

@@ -8,6 +8,7 @@
 	"license": "SEE LICENSE IN ../../LICENSE.md",
 	"exports": {
 		"./plugin.json": "./plugin.json",
+		"./main": "./src/main/index.ts",
 		"./web": "./src/web/index.ts",
 		"./contracts": "./src/contracts/index.ts"
 	},
@@ -21,28 +22,28 @@
 		"@kilo-desktop/plugin-core": "workspace:*",
 		"@kilo-desktop/plugin-shell": "workspace:*",
 		"@kilo-desktop/plugin-work-sessions": "workspace:*",
-		"lucide-react": "catalog:"
+		"lucide-react": "catalog:",
+		"zod": "catalog:"
 	},
 	"devDependencies": {
 		"@kilo-desktop/ui": "workspace:*",
 		"@tailwindcss/vite": "^4.3.5",
 		"@testing-library/react": "^16.3.2",
-		"@types/node": "^26.6.11",
+		"@types/node": "^26.6.12",
 		"@types/react": "^19.3.3",
 		"@types/react-dom": "^19.3.0",
 		"@vitejs/plugin-react": "^6.3.1",
 		"@vitest/browser": "5.1.2",
 		"@vitest/browser-playwright": "5.1.2",
 		"@vitest/coverage-v8": "catalog:",
-		"oxc-transform-react": "~0.158.0",
+		"oxc-transform-react": "~0.162.0",
 		"playwright": "catalog:",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",
 		"tailwindcss": "^4.3.5",
 		"typescript": "catalog:",
 		"vite": "catalog:",
-		"vitest": "catalog:",
-		"zod": "catalog:"
+		"vitest": "catalog:"
 	},
 	"peerDependencies": {
 		"@kilo-desktop/ui": "workspace:*",

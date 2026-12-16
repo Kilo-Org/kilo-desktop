@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { open, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { KernelError, type PluginSdk } from "@kilo-desktop/kernel";
@@ -19,20 +19,30 @@ import {
 } from "../../contracts";
 import { redactConfigObject } from "./config-redaction";
 import type { ConversationsService } from "./conversations";
-import { resolveGlobalConfigFile } from "./global-config-file";
+import { GLOBAL_CONFIG_CANDIDATES, resolveGlobalConfigFile } from "./global-config-file";
 import type { KiloConfigManager } from "./KiloConfigManager";
 
-/** Mirrors Kilo CLI project config file candidates in highest-first preference order. */
-const PROJECT_CONFIG_CANDIDATES = [
-	[".kilo", "kilo.jsonc"],
-	[".kilo", "kilo.json"],
-	["kilo.jsonc"],
-	["kilo.json"],
-	[".opencode", "opencode.jsonc"],
+/** Hard byte cap before reading any config file into main-process memory. */
+export const MAX_CONFIG_FILE_BYTES = 1024 * 1024;
+
+/** Shared Kilo/OpenCode config filenames (excluding legacy global-only `config.json`). */
+const SHARED_PROJECT_FILENAMES = GLOBAL_CONFIG_CANDIDATES.filter((name) => name !== "config.json");
+
+/**
+ * Project config filenames in ascending Kilo precedence order (lowest → highest).
+ * Root-level files load before `.opencode/` and `.kilo/`, and `opencode.json`
+ * loads before `opencode.jsonc`, `kilo.json`, `kilo.jsonc`.
+ */
+const PROJECT_CONFIG_LOAD_ORDER: readonly (readonly string[])[] = [
+	...[...SHARED_PROJECT_FILENAMES].reverse().map((name) => [name] as const),
 	[".opencode", "opencode.json"],
-	["opencode.jsonc"],
-	["opencode.json"],
-] as const;
+	[".opencode", "opencode.jsonc"],
+	[".kilo", "kilo.json"],
+	[".kilo", "kilo.jsonc"],
+];
+
+/** Top-level array keys that Kilo CLI concatenates and deduplicates across config files. */
+const CONCAT_ARRAY_KEYS = new Set(["plugin", "instructions"]);
 
 async function isFile(filePath: string): Promise<boolean> {
 	try {
@@ -42,22 +52,124 @@ async function isFile(filePath: string): Promise<boolean> {
 	}
 }
 
+function isContainedInRoot(canonicalRoot: string, canonicalTarget: string): boolean {
+	const rel = path.relative(canonicalRoot, canonicalTarget);
+	return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
 /**
- * Resolves a workspace directory's project Kilo config file: the first
- * existing candidate, or `<directory>/.kilo/kilo.json` when none exists yet.
+ * Resolves a workspace directory's highest-precedence project Kilo config file
+ * without following symlinks that escape `directory`.
  */
 export async function resolveProjectConfigFile(
 	directory: string,
-): Promise<{ readonly path: string; readonly exists: boolean }> {
-	for (const segments of PROJECT_CONFIG_CANDIDATES) {
+): Promise<{ readonly path: string; readonly exists: boolean; readonly escapedSymlink?: string }> {
+	let canonicalRoot: string;
+	try {
+		canonicalRoot = await realpath(directory);
+	} catch {
+		return { path: path.join(directory, ".kilo", "kilo.json"), exists: false };
+	}
+
+	for (let i = PROJECT_CONFIG_LOAD_ORDER.length - 1; i >= 0; i -= 1) {
+		const segments = PROJECT_CONFIG_LOAD_ORDER[i]!;
 		const candidate = path.join(directory, ...segments);
-		if (await isFile(candidate)) return { path: candidate, exists: true };
+		let candidateReal: string;
+		try {
+			candidateReal = await realpath(candidate);
+		} catch {
+			continue;
+		}
+		if (!isContainedInRoot(canonicalRoot, candidateReal)) {
+			return {
+				path: candidate,
+				exists: true,
+				escapedSymlink: "Config file resolves outside the workspace root.",
+			};
+		}
+		if (await isFile(candidateReal)) return { path: candidate, exists: true };
 	}
 	return { path: path.join(directory, ".kilo", "kilo.json"), exists: false };
 }
 
+/**
+ * Resolves every coexisting project config file inside `directory` in ascending
+ * Kilo load order, refusing any symlink that resolves outside `directory`.
+ */
+async function resolveProjectConfigFiles(directory: string): Promise<
+	| { readonly kind: "absent"; readonly fallbackPath: string }
+	| { readonly kind: "escaped"; readonly path: string; readonly reason: string }
+	| {
+			readonly kind: "found";
+			readonly files: readonly { readonly path: string; readonly realPath: string }[];
+	  }
+> {
+	let canonicalRoot: string;
+	try {
+		canonicalRoot = await realpath(directory);
+	} catch {
+		return { kind: "absent", fallbackPath: path.join(directory, ".kilo", "kilo.json") };
+	}
+
+	const files: { readonly path: string; readonly realPath: string }[] = [];
+	for (const segments of PROJECT_CONFIG_LOAD_ORDER) {
+		const candidate = path.join(directory, ...segments);
+		let candidateReal: string;
+		try {
+			candidateReal = await realpath(candidate);
+		} catch {
+			continue;
+		}
+		if (!isContainedInRoot(canonicalRoot, candidateReal)) {
+			return {
+				kind: "escaped",
+				path: candidate,
+				reason: "Config file resolves outside the workspace root.",
+			};
+		}
+		if (await isFile(candidateReal)) {
+			files.push({ path: candidate, realPath: candidateReal });
+		}
+	}
+
+	if (files.length === 0) {
+		return { kind: "absent", fallbackPath: path.join(directory, ".kilo", "kilo.json") };
+	}
+	return { kind: "found", files };
+}
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
 	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function mergeConfigObjects(
+	base: Record<string, unknown>,
+	override: Record<string, unknown>,
+	isRoot = true,
+): Record<string, unknown> {
+	const result: Record<string, unknown> = { ...base };
+	for (const [key, nextVal] of Object.entries(override)) {
+		const prevVal = result[key];
+		if (isPlainRecord(prevVal) && isPlainRecord(nextVal)) {
+			result[key] = mergeConfigObjects(prevVal, nextVal, false);
+		} else if (
+			isRoot &&
+			CONCAT_ARRAY_KEYS.has(key) &&
+			Array.isArray(prevVal) &&
+			Array.isArray(nextVal)
+		) {
+			const combined = [...prevVal];
+			for (const item of nextVal) {
+				if (!combined.some((existing) => existing === item)) {
+					combined.push(item);
+				}
+			}
+			result[key] = combined;
+		} else {
+			result[key] = nextVal;
+		}
+	}
+	return result;
 }
 
 function formatRedactedJson(record: Readonly<Record<string, unknown>>): string {
@@ -65,28 +177,43 @@ function formatRedactedJson(record: Readonly<Record<string, unknown>>): string {
 }
 
 /**
- * Reads and parses a JSONC config file, redacting secrets before anything
- * leaves main. On parse error, never returns raw file text so secrets in
- * malformed files cannot leak.
+ * Reads, size-checks (1 MiB cap), and parses a JSONC config file, redacting
+ * secrets before anything leaves main. On parse error, never returns raw file
+ * text so secrets in malformed files cannot leak.
  */
-export async function readRedactedConfigFile(
-	filePath: string,
-	existsHint?: boolean,
-): Promise<ConfigFileLayer> {
+export async function readRedactedConfigFile(filePath: string): Promise<ConfigFileLayer> {
 	let raw: string;
+	let handle: Awaited<ReturnType<typeof open>> | undefined;
 	try {
-		raw = await readFile(filePath, "utf8");
+		handle = await open(filePath, "r");
+		const info = await handle.stat();
+		if (!info.isFile()) {
+			return { path: filePath, exists: false, config: null, rawRedacted: null };
+		}
+		if (info.size > MAX_CONFIG_FILE_BYTES) {
+			return {
+				path: filePath,
+				exists: true,
+				config: null,
+				rawRedacted: null,
+				parseError: `Config file exceeds ${MAX_CONFIG_FILE_BYTES} byte inspection limit.`,
+			};
+		}
+		raw = await handle.readFile("utf8");
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "ENOENT" || code === "ENOTDIR") {
 			return { path: filePath, exists: false, config: null, rawRedacted: null };
 		}
 		return {
 			path: filePath,
-			exists: existsHint ?? true,
+			exists: true,
 			config: null,
 			rawRedacted: null,
 			parseError: "Could not read configuration file.",
 		};
+	} finally {
+		await handle?.close();
 	}
 
 	if (raw.trim() === "") {
@@ -124,6 +251,57 @@ export async function readRedactedConfigFile(
 		exists: true,
 		config: redacted,
 		rawRedacted: formatRedactedJson(redacted),
+	};
+}
+
+async function readProjectConfigLayer(directory: string): Promise<ConfigFileLayer> {
+	const resolved = await resolveProjectConfigFiles(directory);
+	if (resolved.kind === "absent") {
+		return { path: resolved.fallbackPath, exists: false, config: null, rawRedacted: null };
+	}
+	if (resolved.kind === "escaped") {
+		return {
+			path: resolved.path,
+			exists: true,
+			config: null,
+			rawRedacted: null,
+			parseError: resolved.reason,
+		};
+	}
+
+	const primaryPath = resolved.files.at(-1)!.path;
+	if (resolved.files.length === 1) {
+		const single = await readRedactedConfigFile(resolved.files[0]!.realPath);
+		return { ...single, path: primaryPath };
+	}
+
+	let merged: Record<string, unknown> = {};
+	const errors: string[] = [];
+	for (const file of resolved.files) {
+		const layer = await readRedactedConfigFile(file.realPath);
+		if (layer.parseError) {
+			errors.push(`${path.basename(file.path)}: ${layer.parseError}`);
+		} else if (layer.config) {
+			merged = mergeConfigObjects(merged, layer.config, true);
+		}
+	}
+
+	if (errors.length === resolved.files.length) {
+		return {
+			path: primaryPath,
+			exists: true,
+			config: null,
+			rawRedacted: null,
+			parseError: errors.join("; "),
+		};
+	}
+
+	return {
+		path: primaryPath,
+		exists: true,
+		config: merged,
+		rawRedacted: formatRedactedJson(merged),
+		...(errors.length > 0 ? { parseError: errors.join("; ") } : {}),
 	};
 }
 
@@ -248,34 +426,22 @@ export async function inspectKiloConfig(
 	}
 	const chatId = input?.chatId;
 
-	const [userFile, projectFile, configDir, inlineRaw, sessionPermission] = await Promise.all([
+	const [userFile, project, configDir, inlineRaw, sessionPermission] = await Promise.all([
 		resolveGlobalConfigFile(deps.userConfigDirectory),
-		directory ? resolveProjectConfigFile(directory) : Promise.resolve(null),
+		directory ? readProjectConfigLayer(directory) : Promise.resolve(null),
 		readConfigDirLayer(deps.kiloConfig),
 		deps.readInlineConfig(),
 		chatId ? readSessionPermissionLayer(chatId, deps) : Promise.resolve(null),
 	]);
 
-	const [userGlobal, project] = await Promise.all([
-		userFile.exists
-			? readRedactedConfigFile(userFile.path, true)
-			: Promise.resolve<ConfigFileLayer>({
-					path: userFile.path,
-					exists: false,
-					config: null,
-					rawRedacted: null,
-				}),
-		projectFile
-			? projectFile.exists
-				? readRedactedConfigFile(projectFile.path, true)
-				: Promise.resolve<ConfigFileLayer>({
-						path: projectFile.path,
-						exists: false,
-						config: null,
-						rawRedacted: null,
-					})
-			: Promise.resolve(null),
-	]);
+	const userGlobal: ConfigFileLayer = userFile.exists
+		? await readRedactedConfigFile(userFile.path)
+		: {
+				path: userFile.path,
+				exists: false,
+				config: null,
+				rawRedacted: null,
+			};
 
 	return {
 		inspectedAt: (deps.now ?? Date.now)(),

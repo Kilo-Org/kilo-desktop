@@ -20,7 +20,6 @@ export interface WorkspaceOption {
 export interface ChatOption {
 	readonly id: string;
 	readonly title: string;
-	readonly directory: string | null;
 }
 
 const NONE_VALUE = "__none__";

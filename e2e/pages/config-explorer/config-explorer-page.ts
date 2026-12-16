@@ -23,7 +23,7 @@ export class ConfigExplorerPage {
 	private readonly inlineLayer = () => getLocatorByTestId("config-explorer-layer-inline-content");
 	private readonly runtimeLayer = () =>
 		getLocatorByTestId("config-explorer-layer-runtime-approved");
-	private readonly traceToggle = () => getLocatorByTestId("config-explorer-trace-toggle");
+	private readonly traceTab = () => getLocatorByTestId("config-explorer-tab-trace");
 	private readonly traceWinnerAction = () =>
 		getLocatorByTestId("config-explorer-trace-winner-action");
 	private readonly traceWinnerLayer = () =>
@@ -87,7 +87,7 @@ export class ConfigExplorerPage {
 			this.runtimeLayer(),
 			"Layer 8 Runtime approved chip should be visible",
 		);
-		await click(this.traceToggle());
+		await click(this.traceTab());
 		await expectElementToContainText(
 			this.traceWinnerAction(),
 			"ask",

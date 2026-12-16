@@ -162,4 +162,113 @@ describe("config-redaction", () => {
 
 		expect(redactConfigValue(input)).toEqual(input);
 	});
+
+	it("propagates secret-key taint into nested objects and primitives while keeping {env:...} placeholders", () => {
+		const input = {
+			provider: {
+				gcp: {
+					options: {
+						credentials: {
+							client_email: "svc@example.iam.gserviceaccount.com",
+							key: "raw-nested-secret",
+							pin: 4242,
+							ref: "{env:GCP_CREDENTIAL}",
+						},
+						secret: {
+							value: "another-raw-secret",
+						},
+					},
+				},
+			},
+		};
+
+		expect(redactConfigObject(input)).toEqual({
+			provider: {
+				gcp: {
+					options: {
+						credentials: {
+							client_email: REDACTED,
+							key: REDACTED,
+							pin: REDACTED,
+							ref: "{env:GCP_CREDENTIAL}",
+						},
+						secret: {
+							value: REDACTED,
+						},
+					},
+				},
+			},
+		});
+	});
+
+	it("redacts embedded secrets, token-only URLs, query params, webhooks, channel tokens, and PEM keys", () => {
+		const fakeOpenAi = ["sk", "1234567890abcdefghijklmnop"].join("-");
+		const fakeGh = ["ghp", "A".repeat(24)].join("_");
+		const fakeGroq = ["gsk", "B".repeat(24)].join("_");
+		const fakePem = [
+			"-----BEGIN PRIVATE KEY-----",
+			"MIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEA",
+			"-----END PRIVATE KEY-----",
+		].join("\n");
+		const input = {
+			mcp: {
+				cli: {
+					command: [
+						"tool",
+						`--api-key=${fakeOpenAi}`,
+						`--header=Authorization: bearer ${"x".repeat(20)}`,
+						`https://${fakeGh}@github.com/org/repo.git`,
+						"https://api.example.com/v1?api_key=raw-query-secret&v=2&ref={env:API_KEY}",
+						"https://conda.anaconda.org/t/abcdefgh123456/main",
+						"https://hooks.slack.com/services/T000/B000/XXXX",
+						fakeGroq,
+						fakePem,
+					],
+				},
+			},
+		};
+
+		expect(redactConfigObject(input)).toEqual({
+			mcp: {
+				cli: {
+					command: [
+						"tool",
+						`--api-key=${REDACTED}`,
+						`--header=Authorization: bearer ${REDACTED}`,
+						`https://${REDACTED}@github.com/org/repo.git`,
+						`https://api.example.com/v1?api_key=${REDACTED}&v=2&ref={env:API_KEY}`,
+						`https://conda.anaconda.org/t/${REDACTED}/main`,
+						`https://hooks.slack.com/${REDACTED}`,
+						REDACTED,
+						REDACTED,
+					],
+				},
+			},
+		});
+	});
+
+	it("preserves permission actions under secret-named tool or pattern keys in permission blocks", () => {
+		const input = {
+			permission: {
+				desktop_auth_get_token: "ask",
+				read: {
+					"*_private_key": "deny",
+					"*secret*": "deny",
+					"*.ts": "allow",
+				},
+			},
+			agent: {
+				code: {
+					permission: {
+						desktop_credentials_export: "deny",
+						bash: {
+							"*password*": "ask",
+						},
+					},
+				},
+			},
+		};
+
+		expect(redactConfigObject(input)).toEqual(input);
+	});
 });

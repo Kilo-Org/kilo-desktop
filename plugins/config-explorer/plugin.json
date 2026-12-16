@@ -4,6 +4,7 @@
 	"displayName": "Config Explorer",
 	"version": "1.0.0",
 	"description": "Inspect Kilo's layered configuration and permission precedence stack in the right sidebar, with per-rule provenance and an interactive permission trace evaluator.",
+	"main": "./src/main/index.ts",
 	"web": "./src/web/index.ts",
 	"when": {
 		"all": ["kernel/flag:developer"]
@@ -11,6 +12,13 @@
 	"permissions": {
 		"host": ["os", "clipboard"]
 	},
+	"domainObjects": [
+		{
+			"id": "inspector",
+			"home": "main",
+			"description": "Authorizes workspace directories and forwards read-only config inspection to kilo.core."
+		}
+	],
 	"requires": {
 		"kilo.shell/right-sidebar-panel": "optional",
 		"kilo.shell/settings-section": "optional",

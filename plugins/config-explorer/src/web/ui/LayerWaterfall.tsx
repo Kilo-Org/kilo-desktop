@@ -40,12 +40,10 @@ export function LayerWaterfall({
 	onSelectLayer,
 	onRevealPath,
 }: LayerWaterfallProps) {
-	const activeCount = layers.filter((layer) => layer.status === "active").length;
-
 	return (
 		<TooltipProvider>
 			<aside
-				className="border-border-subtle flex w-60 shrink-0 flex-col gap-2 overflow-y-auto border-r p-3"
+				className="border-border-subtle flex w-72 shrink-0 flex-col gap-2 overflow-y-auto border-r p-3"
 				aria-label="Precedence stack (L1 lowest to L8 highest)"
 				data-qa-id="config-explorer-layer-waterfall"
 			>
@@ -70,9 +68,6 @@ export function LayerWaterfall({
 					)}
 				>
 					<span>All layers</span>
-					<span className="font-mono text-[11px] opacity-75">
-						{activeCount}/{layers.length}
-					</span>
 				</button>
 
 				<div className="relative flex flex-col gap-1">

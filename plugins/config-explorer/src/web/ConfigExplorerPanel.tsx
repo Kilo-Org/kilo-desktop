@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
-import { BracesIcon, CircleAlertIcon, ShieldCheckIcon, SlidersHorizontalIcon } from "lucide-react";
+import {
+	BracesIcon,
+	CircleAlertIcon,
+	PlayIcon,
+	ShieldCheckIcon,
+	SlidersHorizontalIcon,
+} from "lucide-react";
 
 import { KernelClipboard, KernelOs } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
@@ -12,6 +18,7 @@ import { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { Badge } from "@kilo-desktop/ui/components/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kilo-desktop/ui/components/tabs";
 
+import { ConfigExplorerInspector } from "../contracts";
 import {
 	filterConfigSectionsByLayer,
 	filterPermissionsByLayer,
@@ -21,10 +28,11 @@ import {
 import { ConfigTab } from "./ui/ConfigTab";
 import { LayerWaterfall } from "./ui/LayerWaterfall";
 import { PermissionsTab } from "./ui/PermissionsTab";
+import { PermissionTracePanel } from "./ui/PermissionTracePanel";
 import { RawLayersTab } from "./ui/RawLayersTab";
 import { ScopeBar, type ChatOption, type WorkspaceOption } from "./ui/ScopeBar";
 
-type ExplorerTab = "permissions" | "config" | "raw";
+type ExplorerTab = "permissions" | "config" | "raw" | "trace";
 
 const SERVER_STATUS_LABELS: Record<ConfigInspectionSnapshot["serverStatus"]["status"], string> = {
 	ready: "Server ready",
@@ -38,7 +46,8 @@ const SERVER_STATUS_LABELS: Record<ConfigInspectionSnapshot["serverStatus"]["sta
  * 8-layer configuration and permission precedence alongside live chats.
  */
 export function ConfigExplorerPanel() {
-	const inspection = useDomainObject(KiloConfigInspection);
+	const coreInspection = useDomainObject(KiloConfigInspection);
+	const inspector = useDomainObject(ConfigExplorerInspector);
 	const os = useDomainObject(KernelOs);
 	const clipboard = useDomainObject(KernelClipboard);
 
@@ -57,11 +66,6 @@ export function ConfigExplorerPanel() {
 		readonly snapshot: ConfigInspectionSnapshot | null;
 		readonly error: string | null;
 	}>({ key: "", snapshot: null, error: null });
-
-	const requestKey = `${selectedDirectory ?? ""}\0${selectedChatId ?? ""}\0${refreshNonce}`;
-	const loading = Boolean(inspection) && result.key !== requestKey;
-	const snapshot = result.snapshot;
-	const error = result.error;
 
 	const workspaceOptions: WorkspaceOption[] = workspaces
 		? workspaces
@@ -84,17 +88,32 @@ export function ConfigExplorerPanel() {
 				.map((chat) => ({
 					id: chat.id,
 					title: chat.title || chat.id,
-					directory: chat.directory,
 				}))
 		: [];
 
+	// Clear stale selections if a workspace folder or chat was deleted since it was selected.
+	const effectiveDirectory =
+		selectedDirectory && workspaceOptions.some((ws) => ws.directory === selectedDirectory)
+			? selectedDirectory
+			: null;
+	const effectiveChatId =
+		selectedChatId && chatOptions.some((chat) => chat.id === selectedChatId)
+			? selectedChatId
+			: null;
+
+	const inspectionAvailable = Boolean(coreInspection && inspector);
+	const requestKey = `${effectiveDirectory ?? ""}\0${effectiveChatId ?? ""}\0${refreshNonce}`;
+	const loading = inspectionAvailable && result.key !== requestKey;
+	const snapshot = result.snapshot;
+	const error = result.error;
+
 	useEffect(() => {
-		if (!inspection) return;
+		if (!coreInspection || !inspector) return;
 		let active = true;
-		inspection.methods
+		inspector.methods
 			.inspect({
-				...(selectedDirectory ? { directory: selectedDirectory } : {}),
-				...(selectedChatId ? { chatId: selectedChatId } : {}),
+				...(effectiveDirectory ? { directory: effectiveDirectory } : {}),
+				...(effectiveChatId ? { chatId: effectiveChatId } : {}),
 			})
 			.then((nextSnapshot) => {
 				if (!active) return;
@@ -111,9 +130,9 @@ export function ConfigExplorerPanel() {
 		return () => {
 			active = false;
 		};
-	}, [inspection, selectedDirectory, selectedChatId, requestKey]);
+	}, [coreInspection, inspector, effectiveDirectory, effectiveChatId, requestKey]);
 
-	if (!inspection) {
+	if (!inspectionAvailable) {
 		return (
 			<div
 				className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-4"
@@ -173,10 +192,10 @@ export function ConfigExplorerPanel() {
 
 				<ScopeBar
 					workspaces={workspaceOptions}
-					selectedDirectory={selectedDirectory}
+					selectedDirectory={effectiveDirectory}
 					onSelectDirectory={setSelectedDirectory}
 					chats={chatOptions}
-					selectedChatId={selectedChatId}
+					selectedChatId={effectiveChatId}
 					onSelectChatId={setSelectedChatId}
 					agents={model?.availableAgents ?? ["code"]}
 					selectedAgent={selectedAgent}
@@ -237,6 +256,14 @@ export function ConfigExplorerPanel() {
 									<BracesIcon className="size-3.5" aria-hidden="true" />
 									Raw
 								</TabsTrigger>
+								<TabsTrigger
+									value="trace"
+									className="px-3 text-xs"
+									data-qa-id="config-explorer-tab-trace"
+								>
+									<PlayIcon className="size-3.5" aria-hidden="true" />
+									Trace
+								</TabsTrigger>
 							</TabsList>
 						</div>
 
@@ -256,6 +283,10 @@ export function ConfigExplorerPanel() {
 									onRevealPath={revealPath}
 									writeClipboard={writeClipboard}
 								/>
+							</TabsContent>
+
+							<TabsContent value="trace" className="min-w-0">
+								<PermissionTracePanel model={model} />
 							</TabsContent>
 						</div>
 					</Tabs>

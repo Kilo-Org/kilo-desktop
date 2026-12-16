@@ -1,4 +1,10 @@
-import type { LayerId, LayerStatus, PermissionAction } from "../model/precedence";
+import {
+	LAYER_META,
+	LAYER_ORDER,
+	type LayerId,
+	type LayerStatus,
+	type PermissionAction,
+} from "../model/precedence";
 
 export const LAYER_BADGE_CLASS: Record<LayerId, string> = {
 	builtin: "border-border bg-muted text-muted-foreground",
@@ -11,27 +17,13 @@ export const LAYER_BADGE_CLASS: Record<LayerId, string> = {
 	"runtime-approved": "border-dashed border-destructive/35 bg-destructive/10 text-destructive",
 };
 
-export const LAYER_RANK: Record<LayerId, number> = {
-	builtin: 1,
-	"user-global": 2,
-	project: 3,
-	"config-dir": 4,
-	"inline-content": 5,
-	agent: 6,
-	session: 7,
-	"runtime-approved": 8,
-};
+export const LAYER_RANK: Record<LayerId, number> = Object.fromEntries(
+	LAYER_ORDER.map((id) => [id, LAYER_META[id].rank]),
+) as Record<LayerId, number>;
 
-export const LAYER_SHORT_LABEL: Record<LayerId, string> = {
-	builtin: "Built-in",
-	"user-global": "User global",
-	project: "Project",
-	"config-dir": "KILO_CONFIG_DIR",
-	"inline-content": "KILO_CONFIG_CONTENT",
-	agent: "Agent",
-	session: "session.permission",
-	"runtime-approved": "Runtime approved",
-};
+export const LAYER_SHORT_LABEL: Record<LayerId, string> = Object.fromEntries(
+	LAYER_ORDER.map((id) => [id, LAYER_META[id].shortLabel]),
+) as Record<LayerId, string>;
 
 export const ACTION_BADGE_CLASS: Record<PermissionAction, string> = {
 	allow: "border-success/30 bg-success-surface text-success",

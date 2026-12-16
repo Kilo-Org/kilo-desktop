@@ -358,4 +358,164 @@ describe("evaluatePermissionTrace", () => {
 		expect(modelSection?.kind).toBe("scalar");
 		expect(modelSection?.entries[0]?.value).toBe("anthropic/claude-sonnet");
 	});
+
+	it("evaluates pathological repeated-wildcard patterns in linear time without backtracking", () => {
+		const evilPattern = `${"*a".repeat(25)}*b`;
+		const evilInput = `${"a".repeat(80)}x`;
+		expect(matchesWildcard(evilInput, evilPattern)).toBe(false);
+		expect(matchesWildcard(`${"a".repeat(80)}b`, evilPattern)).toBe(true);
+	});
+
+	it("deep-merges Layers 2–5 permissions with Kilo's object-replaces-scalar and in-place key-order semantics", () => {
+		// Case 1: L3 object replaces L2 scalar `bash: "allow"` so non-matching bash commands fall back to L1 ask
+		const replacedScalar = resolveConfigExplorerModel(
+			makeSnapshot({
+				userGlobal: {
+					path: "/Users/dev/.config/kilo/kilo.json",
+					exists: true,
+					config: { permission: { bash: "allow" } },
+					rawRedacted: "{}",
+				},
+				project: {
+					path: "/repo/.kilo/kilo.json",
+					exists: true,
+					config: { permission: { bash: { "rm *": "deny" } } },
+					rawRedacted: "{}",
+				},
+			}),
+			{ agent: "code" },
+		);
+		expect(
+			evaluatePermissionTrace(replacedScalar, { permission: "bash", pattern: "echo hi" }).winner
+				?.action,
+		).toBe("ask");
+		expect(
+			evaluatePermissionTrace(replacedScalar, { permission: "bash", pattern: "rm -rf /tmp/x" })
+				.winner?.action,
+		).toBe("deny");
+
+		// Case 2: L3 updates existing `"*"` key in place before L2's `"git *"`, so `"git status"` stays allow
+		const inPlaceOrder = resolveConfigExplorerModel(
+			makeSnapshot({
+				userGlobal: {
+					path: "/Users/dev/.config/kilo/kilo.json",
+					exists: true,
+					config: { permission: { bash: { "*": "ask", "git *": "allow" } } },
+					rawRedacted: "{}",
+				},
+				project: {
+					path: "/repo/.kilo/kilo.json",
+					exists: true,
+					config: { permission: { bash: { "*": "deny" } } },
+					rawRedacted: "{}",
+				},
+			}),
+			{ agent: "code" },
+		);
+		const gitTrace = evaluatePermissionTrace(inPlaceOrder, {
+			permission: "bash",
+			pattern: "git status",
+		});
+		expect(gitTrace.winner?.action).toBe("allow");
+		expect(gitTrace.winner?.layer).toBe("user-global");
+	});
+
+	it("deduplicates concatenated array sections (instructions/plugin) and replaces non-concatenated arrays", () => {
+		const model = resolveConfigExplorerModel(
+			makeSnapshot({
+				userGlobal: {
+					path: "/Users/dev/.config/kilo/kilo.json",
+					exists: true,
+					config: {
+						instructions: ["AGENTS.md", "STYLE.md"],
+						disabled_providers: ["openai"],
+					},
+					rawRedacted: "{}",
+				},
+				project: {
+					path: "/repo/.kilo/kilo.json",
+					exists: true,
+					config: {
+						instructions: ["AGENTS.md", "PROJECT.md"],
+						disabled_providers: ["anthropic"],
+					},
+					rawRedacted: "{}",
+				},
+			}),
+			{ agent: "code" },
+		);
+
+		const instructions = model.configSections.find((s) => s.name === "instructions");
+		expect(instructions?.entries.map((e) => e.key)).toEqual([
+			"AGENTS.md",
+			"STYLE.md",
+			"PROJECT.md",
+		]);
+		const shared = instructions?.entries.find((e) => e.key === "AGENTS.md");
+		expect(shared?.winningLayer).toBe("project");
+		expect(shared?.contributions.map((c) => c.layer)).toEqual(["user-global", "project"]);
+
+		const disabled = model.configSections.find((s) => s.name === "disabled_providers");
+		expect(disabled?.entries).toHaveLength(1);
+		expect(disabled?.entries[0]?.value).toEqual(["anthropic"]);
+		expect(disabled?.entries[0]?.winningLayer).toBe("project");
+		expect(disabled?.entries[0]?.contributions.map((c) => c.layer)).toEqual([
+			"user-global",
+			"project",
+		]);
+	});
+
+	it("folds wildcard-covered rules under their winner and omits superseded losers as top-level rows", () => {
+		const model = resolveConfigExplorerModel(makeSnapshot(), { agent: "code" });
+
+		// L1 bash:tar * is superseded by L5 bash*:tar * and must not appear as its own top-level row
+		expect(
+			model.effectivePermissions.some(
+				(rule) =>
+					rule.layer === "builtin" && rule.permission === "bash" && rule.pattern === "tar *",
+			),
+		).toBe(false);
+
+		const tarWinner = model.effectivePermissions.find(
+			(rule) => rule.permission === "bash*" && rule.pattern === "tar *",
+		);
+		expect(tarWinner?.layer).toBe("inline-content");
+		expect(tarWinner?.action).toBe("ask");
+		expect(
+			tarWinner?.shadowed.some(
+				(s) => s.layer === "builtin" && s.permission === "bash" && s.pattern === "tar *",
+			),
+		).toBe(true);
+	});
+
+	it("orders effective permission winners and merged config entries from L1 to L8", () => {
+		const snapshot = makeSnapshot({
+			userGlobal: {
+				path: "/Users/dev/.config/kilo/kilo.json",
+				exists: true,
+				config: {
+					permission: { custom_user_perm: "allow" },
+					mcp: { z_global: { type: "remote", url: "https://z.example" } },
+				},
+				rawRedacted: "{}",
+			},
+			sessionPermission: {
+				chatId: "ses_1",
+				title: "Session",
+				directory: "/repo",
+				status: "loaded",
+				rules: [
+					{ permission: "desktop_environments_conda_envs_create", pattern: "*", action: "ask" },
+				],
+			},
+		});
+
+		const model = resolveConfigExplorerModel(snapshot, { agent: "code" });
+		const ranks = model.effectivePermissions.map((rule) => LAYER_ORDER.indexOf(rule.layer) + 1);
+		expect(ranks[0]).toBe(1);
+		expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+
+		const mcpEntries = model.configSections.find((s) => s.name === "mcp")?.entries ?? [];
+		expect(mcpEntries.map((e) => e.key)).toEqual(["z_global", "desktop"]);
+	});
 });

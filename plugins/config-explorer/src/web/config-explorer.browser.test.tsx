@@ -17,6 +17,7 @@ import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json
 
 import manifest from "../../plugin.json";
 import { CONFIG_EXPLORER_DEFINITIONS } from "../contracts";
+import { configExplorerMainEntry } from "../main";
 import { configExplorerWebEntry } from "./index";
 import { CONFIG_EXPLORER_VISIBLE_STORAGE_KEY, configExplorerVisibility } from "./visibility";
 
@@ -25,6 +26,7 @@ const RAIL_ICON = "right-sidebar-panel-kilo.config-explorer/config-explorer";
 const configExplorerPlugin: GuestPlugin = {
 	manifest,
 	definitions: CONFIG_EXPLORER_DEFINITIONS,
+	main: configExplorerMainEntry,
 	web: configExplorerWebEntry,
 };
 
@@ -273,7 +275,7 @@ async function bootExplorer(options: BootOptions = {}) {
 						},
 						remove: async () => ({ deleted: false }),
 						setActive: async () => {},
-						authorize: async () => ({ allowed: false }),
+						authorize: async ({ path }) => ({ allowed: path === "/work/repo" }),
 						checkFolders: async () => {},
 						newFolderLocation: async () => ({ path: null }),
 						newFolderPath: async () => ({ path: "/work/repo" }),
@@ -367,8 +369,8 @@ describe("kilo.config-explorer", () => {
 		expect(showItemInFolder).toHaveBeenCalledWith("/app/config/kilo/kilo.jsonc");
 		await page.getByTestId("config-explorer-layer-all").click();
 
-		// Expand collapsible trace evaluator: bash + tar -xf x.tar -> ask from Layer 5 KILO_CONFIG_CONTENT
-		await page.getByTestId("config-explorer-trace-toggle").click();
+		// Open Trace tab: bash + tar -xf x.tar -> ask from Layer 5 KILO_CONFIG_CONTENT
+		await page.getByTestId("config-explorer-tab-trace").click();
 		await expect
 			.element(page.getByTestId("config-explorer-trace-winner-action"))
 			.toHaveTextContent("ask");
@@ -407,9 +409,12 @@ describe("kilo.config-explorer", () => {
 			.element(page.getByTestId("config-explorer-trace-winner-layer"))
 			.toHaveTextContent("L7 session.permission");
 
-		// Filter permissions to `suggest` and expand shadowed rules (L4 deny beats L1 & L3 allow)
+		// Switch to Permissions tab & filter to `suggest`: winning L4 rule shows compact `L4` badge with crossed-out L1 & L3 losers underneath
+		await page.getByTestId("config-explorer-tab-permissions").click();
 		await page.getByTestId("config-explorer-permissions-search").fill("suggest");
-		await page.getByTestId("config-explorer-shadowed-toggle").click();
+		await expect
+			.element(page.getByTestId("config-explorer-rule-layer-badge"))
+			.toHaveTextContent("L4");
 		await expect.element(page.getByTestId("config-explorer-shadowed-list")).toBeVisible();
 
 		// Switch to Config tab and inspect merged `indexing` & `mcp` sections + shadowed lower layers
@@ -458,7 +463,7 @@ describe("kilo.config-explorer", () => {
 		// Action filter pills & trace preset buttons & Refresh
 		await page.getByTestId("config-explorer-action-filter-deny").click();
 		await page.getByTestId("config-explorer-action-filter-all").click();
-		await page.getByTestId("config-explorer-trace-toggle").click();
+		await page.getByTestId("config-explorer-tab-trace").click();
 		await page.getByTestId("config-explorer-trace-preset-suggest").click();
 		await expect
 			.element(page.getByTestId("config-explorer-trace-winner-action"))

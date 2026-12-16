@@ -1,0 +1,51 @@
+{
+	"manifestVersion": 1,
+	"id": "kilo.config-explorer",
+	"displayName": "Config Explorer",
+	"version": "1.0.0",
+	"description": "Inspect Kilo's layered configuration and permission precedence stack in the right sidebar, with per-rule provenance and an interactive permission trace evaluator.",
+	"web": "./src/web/index.ts",
+	"when": {
+		"all": ["kernel/flag:developer"]
+	},
+	"permissions": {
+		"host": ["os", "clipboard"]
+	},
+	"requires": {
+		"kilo.shell/right-sidebar-panel": "optional",
+		"kilo.shell/settings-section": "optional",
+		"kilo.core/config-inspection": "optional",
+		"kilo.core/chats": "optional",
+		"kilo.work-sessions/workspaces": "optional"
+	},
+	"contextKeys": [
+		{
+			"id": "visible",
+			"scope": "window",
+			"description": "True while the Config Explorer is enabled to show in the right sidebar."
+		}
+	],
+	"contributes": {
+		"extensions": {
+			"kilo.shell/right-sidebar-panel": [
+				{
+					"id": "config-explorer",
+					"title": "Config Explorer",
+					"width": 860,
+					"when": {
+						"all": ["kilo.config-explorer/visible"]
+					}
+				}
+			],
+			"kilo.shell/settings-section": [
+				{
+					"id": "config-explorer",
+					"title": "Config Explorer",
+					"description": "Show the Config Explorer panel in the right sidebar.",
+					"category": "kilo.developer/developer",
+					"priority": 20
+				}
+			]
+		}
+	}
+}

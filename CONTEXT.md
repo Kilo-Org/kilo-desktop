@@ -24,7 +24,7 @@ packages/
 ├── oxlint-plugin/ @kilo-desktop/oxlint-plugin Kilo Desktop's own oxlint rules that keep renderer code compilable by React Compiler
 └── vite-plugin-externalize-deps/            Vite plugin that keeps native/runtime deps out of the main bundle
 
-e2e/              @kilo-desktop/e2e          Playwright/Electron e2e (plugin-aware; kernel, kilo.core, kilo.shell, kilo.developer, kilo.domain-map, kilo.work-sessions, kilo.chat, kilo.git, kilo.files, kilo.terminal, kilo.browser, kilo.notebook, kilo.marketplace, kilo.local-inference, kilo.environments, kilo.anaconda, kilo.nvidia and kilo.workspace-board specs)
+e2e/              @kilo-desktop/e2e          Playwright/Electron e2e (plugin-aware; kernel, kilo.core, kilo.shell, kilo.developer, kilo.config-explorer, kilo.domain-map, kilo.work-sessions, kilo.chat, kilo.git, kilo.files, kilo.terminal, kilo.browser, kilo.notebook, kilo.marketplace, kilo.local-inference, kilo.environments, kilo.anaconda, kilo.nvidia and kilo.workspace-board specs)
 examples/
 ├── hello-plugin/ @kilo-desktop/example-hello example.hello: the example plugin for authors — workspace-built and tested, never bundled
 ├── right-panel-plugin/ @kilo-desktop/example-right-panel example.right-panel: example panels in the shell's right sidebar rail — never bundled
@@ -35,6 +35,7 @@ plugins/          Bundled plugins, in layers: kernel → kilo.core → kilo.shel
 ├── chat/         @kilo-desktop/plugin-chat  kilo.chat: the chat pane — a work session's chats with the agent, drawn from kilo.core
 ├── core/         @kilo-desktop/plugin-core  kilo.core: the Kilo CLI server and everything it knows (data only, no UI)
 ├── developer/    @kilo-desktop/plugin-developer kilo.developer: Settings → Developer → Diagnostics, behind the `developer` flag
+├── config-explorer/ @kilo-desktop/plugin-config-explorer kilo.config-explorer: Config Explorer panel in the shell's right sidebar inspecting Kilo's config & permission precedence, behind the `developer` flag
 ├── domain-map/   @kilo-desktop/plugin-domain-map kilo.domain-map: the app's domain objects in 3D, live, in the shell's right sidebar, behind the `developer` flag
 ├── environments/ @kilo-desktop/plugin-environments kilo.environments: conda environments and packages through the bundled conda bridge, for the person and the agent
 ├── files/        @kilo-desktop/plugin-files kilo.files: the Files pane — browse, edit, rename, trash and mention the files in a work session's workspace folders

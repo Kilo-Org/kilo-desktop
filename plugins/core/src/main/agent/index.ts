@@ -13,6 +13,7 @@ import {
 } from "@kilo-desktop/kernel";
 
 import {
+	KiloConfigInspection,
 	KiloServer,
 	SERVER_CLIENT_PLUGINS,
 	SERVER_DAEMON_KEY,
@@ -20,6 +21,7 @@ import {
 	type ServerStatus,
 } from "../../contracts";
 import { onlyCallers } from "./callers";
+import { inspectKiloConfig } from "./config-inspection";
 import { trackAiProviders, trackKiloExtensions, trackServerEnv } from "./contributions";
 import { ContributedEnvManager } from "./ContributedEnvManager";
 import { provideConversations, type KiloChatClient } from "./conversations";
@@ -27,11 +29,12 @@ import { provideGeneration } from "./conversations/generation";
 import { createUnscopedChatDirectory } from "./conversations/unscoped-directory";
 import { createInstanceDisposer, type InstanceDisposer } from "./dispose-instance";
 import { resolveGlobalConfigFile } from "./global-config-file";
+import { kiloInlineConfigContent } from "./kilo-inline-config";
 import { KiloConfigManager } from "./KiloConfigManager";
 import { KiloConfiguration } from "./KiloConfiguration";
 import { KiloPluginConfig } from "./KiloPluginConfig";
 import { KiloSkillConfig, kiloSkillDirectory } from "./KiloSkillConfig";
-import { removeLegacyKiloConfigPlugins } from "./managed-kilo-plugins";
+import { listManagedKiloPluginFiles, removeLegacyKiloConfigPlugins } from "./managed-kilo-plugins";
 import {
 	adoptKiloAgentStorage,
 	agentDirectories,
@@ -60,6 +63,8 @@ export interface AgentServerManager {
 	setTelemetryEnabled(enabled: boolean): Promise<void>;
 	contributedEnvChangedSinceSpawn(): boolean;
 	webMcpEndpointChangedSinceSpawn(): boolean;
+	readonly lastSpawnedInlineConfigContent?: string | undefined;
+	previewInlineConfigContent?(): Promise<string>;
 	dispose(): void;
 }
 
@@ -292,6 +297,36 @@ export async function activateAgent(
 		},
 		sdk,
 	);
+
+	sdk.domainObjects.provide(KiloConfigInspection, () => ({
+		initialState: {},
+		methods: {
+			inspect: (input) =>
+				inspectKiloConfig(input, {
+					sdk,
+					userConfigDirectory: options.userConfigDirectory,
+					kiloConfig,
+					serverStatus: () => publicStatus(server.status),
+					isServerRunning: () => server.isRunning,
+					readInlineConfig: async () => {
+						const live = server.lastSpawnedInlineConfigContent;
+						if (live !== undefined) return { source: "live", raw: live };
+						if (server.previewInlineConfigContent) {
+							return { source: "preview", raw: await server.previewInlineConfigContent() };
+						}
+						const files = await listManagedKiloPluginFiles(directories.managedPluginDirectory);
+						return {
+							source: "preview",
+							raw: kiloInlineConfigContent(
+								files,
+								process.env.KILO_API_URL ?? "https://api.kilo.ai",
+							),
+						};
+					},
+					conversations,
+				}),
+		},
+	}));
 
 	const providers = trackAiProviders(sdk, {
 		kiloConfig,

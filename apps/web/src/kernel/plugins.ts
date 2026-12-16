@@ -5,6 +5,8 @@ import browserManifest from "@kilo-desktop/plugin-browser/plugin.json";
 import { browserWebEntry } from "@kilo-desktop/plugin-browser/web";
 import chatManifest from "@kilo-desktop/plugin-chat/plugin.json";
 import { chatWebEntry } from "@kilo-desktop/plugin-chat/web";
+import configExplorerManifest from "@kilo-desktop/plugin-config-explorer/plugin.json";
+import { configExplorerWebEntry } from "@kilo-desktop/plugin-config-explorer/web";
 import developerManifest from "@kilo-desktop/plugin-developer/plugin.json";
 import { developerWebEntry } from "@kilo-desktop/plugin-developer/web";
 import domainMapManifest from "@kilo-desktop/plugin-domain-map/plugin.json";
@@ -46,5 +48,6 @@ export const WEB_ENTRIES: Readonly<Record<string, PluginEntry>> = {
 	[anacondaManifest.id]: anacondaWebEntry,
 	[boardManifest.id]: boardWebEntry,
 	[developerManifest.id]: developerWebEntry,
+	[configExplorerManifest.id]: configExplorerWebEntry,
 	[domainMapManifest.id]: domainMapWebEntry,
 };

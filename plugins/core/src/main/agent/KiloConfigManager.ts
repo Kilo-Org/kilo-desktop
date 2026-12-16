@@ -24,6 +24,14 @@ export type KiloOwnedMcpEntry = {
 	readonly id: string;
 	readonly sourceId: string | undefined;
 };
+export interface KiloConfigDirSnapshot {
+	readonly directory: string;
+	readonly path: string;
+	readonly exists: boolean;
+	readonly parsed: Record<string, unknown> | null;
+	readonly parseError?: string;
+	readonly owners: Readonly<Record<string, string>>;
+}
 export type KiloPermissionAction = "allow" | "ask" | "deny";
 /** The sections of Kilo's config whose entries Desktop writes, each entry owned by one source. */
 export type KiloConfigSection = "mcp" | "provider" | "permission" | "agent" | "command";
@@ -419,6 +427,48 @@ export class KiloConfigManager {
 			if (!entry.startsWith(prefix)) return [];
 			return [{ id: entry.slice(prefix.length), sourceId: sidecar.owners[entry] }];
 		});
+	}
+
+	/** Read-only snapshot of `kilo.jsonc` and `.kilo-desktop-ownership.json` without mutating or migrating disk state. */
+	async readSnapshot(): Promise<KiloConfigDirSnapshot> {
+		await this.#pending;
+		const filePath = path.join(this.#configDirectory, KILO_CONFIG_FILENAME);
+		const [existing, sidecarResult] = await Promise.all([
+			readExistingConfig(filePath),
+			readSidecar(this.#configDirectory),
+		]);
+		const owners = { ...sidecarResult.sidecar.owners };
+		if (existing.kind === "absent") {
+			return {
+				directory: this.#configDirectory,
+				path: filePath,
+				exists: false,
+				parsed: null,
+				owners,
+			};
+		}
+		if (existing.kind === "unparseable") {
+			return {
+				directory: this.#configDirectory,
+				path: filePath,
+				exists: true,
+				parsed: null,
+				parseError: existing.reason,
+				owners,
+			};
+		}
+		const value = existing.config.root ? nodeToValue(existing.config.root) : {};
+		const parsed =
+			value && typeof value === "object" && !Array.isArray(value)
+				? (value as Record<string, unknown>)
+				: {};
+		return {
+			directory: this.#configDirectory,
+			path: filePath,
+			exists: true,
+			parsed,
+			owners,
+		};
 	}
 
 	setProviderEntry(

@@ -20,6 +20,7 @@
 		"@kilo-desktop/plugin-anaconda": "workspace:*",
 		"@kilo-desktop/plugin-browser": "workspace:*",
 		"@kilo-desktop/plugin-chat": "workspace:*",
+		"@kilo-desktop/plugin-config-explorer": "workspace:*",
 		"@kilo-desktop/plugin-core": "workspace:*",
 		"@kilo-desktop/plugin-developer": "workspace:*",
 		"@kilo-desktop/plugin-domain-map": "workspace:*",

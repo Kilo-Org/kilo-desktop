@@ -1304,4 +1304,20 @@ describe("owned config environment", () => {
 		expect(environment.KILO_API_KEY).toBeUndefined();
 		manager.dispose();
 	});
+
+	it("records lastSpawnedInlineConfigContent while running and clears it on stop", async () => {
+		const { manager, spawn } = createHarness();
+		expect(manager.lastSpawnedInlineConfigContent).toBeUndefined();
+		const preview = await manager.previewInlineConfigContent();
+		expect(JSON.parse(preview)).toMatchObject({ permission: { "bash*": { "tar *": "ask" } } });
+
+		await manager.ensureRunning();
+		expect(manager.lastSpawnedInlineConfigContent).toBe(
+			spawn.mock.calls[0]![2].env.KILO_CONFIG_CONTENT,
+		);
+
+		await manager.stop();
+		expect(manager.lastSpawnedInlineConfigContent).toBeUndefined();
+		manager.dispose();
+	});
 });

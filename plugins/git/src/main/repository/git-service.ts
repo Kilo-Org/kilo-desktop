@@ -1823,6 +1823,7 @@ export class GitService {
 					}
 				}
 				if (range === undefined) {
+					const seq = ++this.#committedPatchSeq;
 					const headProbe = await this.#client.exec(
 						["rev-parse", "--verify", "--quiet", "HEAD"],
 						"resolve-committed-head",
@@ -1844,6 +1845,13 @@ export class GitService {
 							`No common history between "${resolved.displayName}" and HEAD.`,
 						);
 					}
+					this.#setCommittedBaseCache(options.workingDirectory, {
+						mergeBase,
+						headSha,
+						baseFullRef: resolved.fullRef,
+						baseSha: resolved.tipSha,
+						seq,
+					});
 					range = { mergeBase, headSha };
 				}
 				return await this.#client.getCommitRangeFileContents({

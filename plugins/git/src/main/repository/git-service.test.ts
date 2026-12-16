@@ -1170,7 +1170,12 @@ describe("GitService getDiffContents", () => {
 			Promise.resolve({ oldContents: "base\n", newContents: "committed\n" }),
 		);
 		const resolveMergeBase = vi.fn(() => Promise.resolve("abc123"));
-		const exec = vi.fn(async () => ({ stdout: "head-sha-999\n", stderr: "", exitCode: 0 }));
+		const exec = vi.fn(async (args: string[]) => {
+			if (args[0] === "rev-parse" && args[1] === "HEAD") {
+				return { stdout: "head-sha-999\n1\n", stderr: "", exitCode: 0 };
+			}
+			return { stdout: "head-sha-999\n", stderr: "", exitCode: 0 };
+		});
 		const result = await (async () => {
 			const service = new GitService({
 				logger,
@@ -1218,13 +1223,13 @@ describe("GitService getDiffContents", () => {
 			oldPath: "old.txt",
 		});
 
-		// Cold-cache fallback does not populate the createPatch cache.
+		// Cold-cache fallback repopulates the committed range cache for subsequent expansions.
 		await result.service.getDiffContents({
 			workingDirectory: "/repos/project",
 			path: "file.txt",
 			mode: "committed",
 		});
-		expect(resolveMergeBase).toHaveBeenCalledTimes(2);
+		expect(resolveMergeBase).toHaveBeenCalledTimes(1);
 	});
 });
 

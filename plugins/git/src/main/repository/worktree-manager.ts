@@ -917,7 +917,8 @@ export class WorktreeManager {
 		const fresh = base.freshRemoteBase ? remoteEntry(remoteBase) : undefined;
 		if (fresh !== undefined) return matched(fresh);
 		if (local !== undefined) return matched(local);
-		const tracking = remoteEntry(remoteBase) ?? remoteEntry(`origin/${baseName}`);
+		const tracking =
+			remoteEntry(remoteBase) ?? remoteEntry(`origin/${baseName}`) ?? remoteEntry(baseName);
 		if (tracking !== undefined) return matched(tracking);
 		return { name: baseName };
 	}

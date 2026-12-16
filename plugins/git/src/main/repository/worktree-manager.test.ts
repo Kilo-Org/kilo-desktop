@@ -402,6 +402,33 @@ describe("WorktreeManager", () => {
 				]);
 			});
 
+			it("records refs/remotes/<name> for an already remote-qualified base", async () => {
+				const mainRoot = createMainRoot();
+				const execLog: ExecCall[] = [];
+				const manager = managerWith(
+					worktreeClient(mainRoot, {
+						execLog,
+						remotes: () => Promise.resolve(["origin"]),
+						branches: (options) =>
+							Promise.resolve(
+								options?.prefixes?.includes("refs/remotes")
+									? [{ ...branchOf("origin/release"), ref: "refs/remotes/origin/release" }]
+									: [branchOf("main")],
+							),
+					}),
+				);
+
+				const result = await manager.createWorktree({
+					workingDirectory: mainRoot,
+					baseBranch: "origin/release",
+				});
+
+				expect(result.baseRef).toBe("origin/release");
+				expect(configWrites(execLog)).toEqual([
+					["config", `branch.${result.branch}.kilo-merge-base-ref`, "refs/remotes/origin/release"],
+				]);
+			});
+
 			it("records nothing when the worktree branches from the current HEAD", async () => {
 				const mainRoot = createMainRoot();
 				const execLog: ExecCall[] = [];

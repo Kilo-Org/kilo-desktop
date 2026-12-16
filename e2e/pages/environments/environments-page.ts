@@ -67,6 +67,12 @@ export class EnvironmentsPage {
 		this.rowAt(prefix).getByTestId("environments-conda-row-open");
 	private readonly rowDeleteMenuItem = () => getLocatorByTestId("environments-row-delete");
 	private readonly deleteConfirmButton = () => getLocatorByTestId("environments-delete-submit");
+	private readonly rowCloneMenuItem = () => getLocatorByTestId("environments-row-clone");
+	private readonly cloneDialog = () => getLocatorByTestId("environments-clone-dialog");
+	private readonly cloneNameInput = () => getLocatorByTestId("environments-clone-name");
+	private readonly cloneSubmit = () => getLocatorByTestId("environments-clone-submit");
+	private readonly cloneCancel = () => this.cloneDialog().getByRole("button", { name: "Cancel" });
+	private readonly cloneClose = () => this.cloneDialog().getByRole("button", { name: "Close" });
 	private readonly controls = () => getLocatorByTestId("environments-controls");
 	private readonly newEnvironmentMenu = () => getLocatorByTestId("environments-new-menu");
 	private readonly createMenuItem = () => getLocatorByTestId("environments-create-item");
@@ -163,6 +169,24 @@ export class EnvironmentsPage {
 		await this.throwIfShown(this.loadError(), "Conda Environments failed to load");
 	}
 
+	/**
+	 * The environment list must render within `budgetMs` of the page being shown. Times from this
+	 * call to the list (or its empty/error state) appearing, and fails if that exceeds the budget
+	 * even when the list is already rendered, so a slow load cannot pass on a warm render.
+	 */
+	async verifyEnvironmentListLoadsWithin(budgetMs: number): Promise<void> {
+		const start = Date.now();
+		await expectElementToBeVisible(this.list().or(this.emptyList()).or(this.loadError()), {
+			message: `The environment list should display within ${budgetMs}ms`,
+			timeout: budgetMs,
+		});
+		const elapsed = Date.now() - start;
+		if (elapsed > budgetMs) {
+			throw new Error(`The environment list took ${elapsed}ms, over the ${budgetMs}ms budget`);
+		}
+		await this.throwIfShown(this.loadError(), "Conda Environments failed to load");
+	}
+
 	/** The page states that the bridge payload is missing instead of rendering blank. */
 	async verifyUnavailable(): Promise<void> {
 		await expectElementToBeVisible(this.pageRoot(), {
@@ -231,6 +255,89 @@ export class EnvironmentsPage {
 			message: `Deleting "${name}" should remove its row`,
 			// The list invalidates only after the bridge's delete transaction finishes.
 			timeout: environmentsData.deleteTimeoutMs,
+		});
+	}
+
+	/** Opens the Clone dialog from the named environment's row menu. */
+	async openCloneDialog(sourceName: string): Promise<void> {
+		const prefix = path.join(this.sandbox.envsDir, sourceName);
+		await click(this.rowActions(prefix));
+		await click(this.rowCloneMenuItem());
+		await expectElementToBeVisible(this.cloneDialog(), "The Clone dialog should open");
+	}
+
+	/** Replaces the prefilled clone name. */
+	async typeCloneName(name: string): Promise<void> {
+		await fill(this.cloneNameInput(), name);
+	}
+
+	/** Submits the Clone dialog. */
+	async submitClone(): Promise<void> {
+		await click(this.cloneSubmit());
+	}
+
+	/** Cancels the Clone dialog and checks it closes without touching the list. */
+	async cancelCloneDialog(): Promise<void> {
+		await click(this.cloneCancel());
+		await expectElementToBeHidden(this.cloneDialog(), "Cancel should close the Clone dialog");
+	}
+
+	/** Dismisses the Clone dialog via its close (X) button. */
+	async closeCloneDialog(): Promise<void> {
+		await click(this.cloneClose());
+		await expectElementToBeHidden(
+			this.cloneDialog(),
+			"The close button should dismiss the Clone dialog",
+		);
+	}
+
+	/** Submitting an invalid name shows the name rule and keeps the dialog open. */
+	async verifyCloneNameRejected(message: string): Promise<void> {
+		await expectElementToContainText(
+			this.cloneDialog().getByText(message),
+			message,
+			// The dialog validates on submit; the error renders synchronously.
+			{ message: `The Clone dialog should reject the name: "${message}"` },
+		);
+		await expectElementToBeVisible(
+			this.cloneDialog(),
+			"The Clone dialog should stay open while the name is invalid",
+		);
+	}
+
+	/** Clones an environment through its row menu, renaming the copy to `newName`. */
+	async cloneEnvironment(sourceName: string, newName: string): Promise<void> {
+		await this.openCloneDialog(sourceName);
+		await this.typeCloneName(newName);
+		await this.submitClone();
+	}
+
+	/** The clone appears in the list under its new name, once the bridge finishes copying. */
+	async verifyEnvironmentCloned(newName: string): Promise<void> {
+		const prefix = path.join(this.sandbox.envsDir, newName);
+		const failure = getLocatorByTestId("environments-clone-error");
+		// The bridge either closes the dialog on success or leaves it open with an inline error, so
+		// wait for whichever settles first and fail fast with the error text instead of timing out.
+		await Promise.race([
+			expectElementToBeHidden(this.cloneDialog(), {
+				message: "The Clone dialog should close once the clone succeeds",
+				timeout: environmentsData.cloneTimeoutMs,
+			}),
+			expectElementToBeVisible(failure, {
+				message: `Cloning "${newName}" should not show an inline error`,
+				timeout: environmentsData.cloneTimeoutMs,
+			}),
+		]);
+		if (await isElementVisible(failure, { timeout: 0 })) {
+			throw new Error(`Cloning "${newName}" failed: ${await getText(failure)}`);
+		}
+		await expectElementToBeVisible(this.rowAt(prefix), {
+			message: `The cloned environment at "${prefix}" should be listed`,
+			// The list invalidates only after the bridge's clone transaction finishes.
+			timeout: environmentsData.cloneTimeoutMs,
+		});
+		await expectElementToHaveText(this.rowName(prefix), newName, {
+			message: `The cloned environment at "${prefix}" should be named "${newName}"`,
 		});
 	}
 
@@ -619,6 +726,18 @@ export class EnvironmentsPage {
 			await pressPageKeyboard("Escape");
 		}
 		await expectElementToBeHidden(this.createDialog(), "The popup should close between tests");
+	}
+
+	/** Closes the Clone dialog when a test leaves it open, so the next test starts at the panel. */
+	async dismissCloneDialogIfOpen(): Promise<void> {
+		// Probe only: skip cleanup when no dialog is open.
+		if (!(await isElementVisible(this.cloneDialog(), { timeout: 0 }))) return;
+		// Escape dismisses the modal, releasing the backdrop that would block the settings close.
+		await pressPageKeyboard("Escape");
+		await expectElementToBeHidden(
+			this.cloneDialog(),
+			"The Clone dialog should close between tests",
+		);
 	}
 
 	private async throwIfShown(failure: Locator, reason: string): Promise<void> {

@@ -83,6 +83,8 @@ export const environmentsData = {
 		removeEnvName: "e2e-packages-remove",
 		/** Empty environment deleted through its row menu. */
 		deleteEnvName: "e2e-delete-me",
+		/** Empty environment cloned through its row menu. */
+		cloneEnvName: "e2e-clone-me",
 		removeLabel: "Remove",
 	},
 	/**
@@ -96,6 +98,8 @@ export const environmentsData = {
 	 * invalidation lands, so allow the transaction to finish before failing.
 	 */
 	deleteTimeoutMs: 60_000,
+	/** The clone job runs through the bridge; the list invalidates once the copy finishes. */
+	cloneTimeoutMs: 60_000,
 	/** Seeded environment whose conda-meta reports an installed Python. */
 	pythonEnvName: "e2e-python",
 	pythonVersion: "3.12.7",
@@ -109,4 +113,6 @@ export const environmentsData = {
 	 * under the 360s test timeout so the shell and settings steps still fit.
 	 */
 	settledTimeoutMs: 270_000,
+	/** The page's warm SLA: once the list has loaded, re-opening the section shows it in 2s. */
+	pageLoadBudgetMs: 2_000,
 } as const;

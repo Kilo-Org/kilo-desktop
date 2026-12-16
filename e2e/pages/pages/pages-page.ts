@@ -1,24 +1,22 @@
-import {
-	click,
-	expectElementToBeVisible,
-	expectElementToContainText,
-	getLocatorByTestId,
-} from "@anaconda/playwright-utils";
+import { DiagnosticsPage } from "../developer/diagnostics-page.js";
 
-/** Verifies kilo.pages is active in Settings → Developer → Diagnostics. */
+/** Verifies kilo.pages is active in the right-sidebar Diagnostics panel. */
 export class PagesDiagnosticsPage {
-	private readonly settingsSection = () => getLocatorByTestId("settings-section-diagnostics");
-	private readonly panel = () => getLocatorByTestId("diagnostics-settings");
-	private readonly pluginRow = () => getLocatorByTestId("diagnostics-plugin-kilo.pages");
+	private readonly diagnostics = new DiagnosticsPage();
+
+	async setDiagnosticsEnabled(enabled: boolean): Promise<void> {
+		await this.diagnostics.setEnabledInSettings(enabled);
+	}
 
 	async openDiagnostics(): Promise<void> {
-		await click(this.settingsSection());
-		await expectElementToBeVisible(this.panel(), "Diagnostics should open from Settings");
+		await this.diagnostics.open();
+	}
+
+	async closeDiagnosticsIfOpen(): Promise<void> {
+		await this.diagnostics.closeIfOpen();
 	}
 
 	async verifyPagesPluginActive(): Promise<void> {
-		await expectElementToContainText(this.pluginRow(), "active", {
-			message: "kilo.pages should be active in Diagnostics",
-		});
+		await this.diagnostics.verifyPluginActive("kilo.pages");
 	}
 }

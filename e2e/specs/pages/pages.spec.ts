@@ -7,10 +7,15 @@ test.describe("Pages plugin @smoke", () => {
 	}) => {
 		await appShellPage.verifyShellIsLoaded();
 		await appShellPage.openSettings();
+		await pagesDiagnosticsPage.setDiagnosticsEnabled(true);
 		try {
+			await appShellPage.leaveSettings();
 			await pagesDiagnosticsPage.openDiagnostics();
 			await pagesDiagnosticsPage.verifyPagesPluginActive();
 		} finally {
+			await pagesDiagnosticsPage.closeDiagnosticsIfOpen();
+			await appShellPage.openSettingsIfClosed();
+			await pagesDiagnosticsPage.setDiagnosticsEnabled(false);
 			await appShellPage.leaveSettings();
 		}
 	});

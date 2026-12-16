@@ -38,10 +38,9 @@ export const ChatOnlyModelBadge: FC = () => {
 				Chat only
 			</PopoverTrigger>
 			<PopoverContent side="top" className="gap-1" data-qa-id="composer-chat-only-card">
-				<p className="font-medium">This local model can only chat</p>
+				<p className="font-medium">This model can only chat</p>
 				<p className="text-muted-foreground text-xs whitespace-normal">
-					Coding tools are turned off for this local model, so it can&rsquo;t edit files or run
-					commands.
+					Coding tools are turned off for this model, so it can&rsquo;t edit files or run commands.
 				</p>
 				{turnOnTools ? (
 					<button

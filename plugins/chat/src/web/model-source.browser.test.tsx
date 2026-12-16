@@ -198,8 +198,8 @@ describe("the model-source point", () => {
 		await expect
 			.element(card, { timeout: 10_000 })
 			.toHaveTextContent(
-				"This local model can only chat" +
-					"Coding tools are turned off for this local model, so it can’t edit files or run commands." +
+				"This model can only chat" +
+					"Coding tools are turned off for this model, so it can’t edit files or run commands." +
 					"Turn on coding tools",
 			);
 		await page.getByTestId("composer-chat-only-turn-on-tools").click();

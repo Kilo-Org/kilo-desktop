@@ -1,9 +1,8 @@
 /**
  * The line that starts each instruction-file block in a system prompt
  * (`Instructions from: <path>`). This copies Kilo's own format: Kilo writes
- * its loaded files this way, kilo.chat writes the additional folders' files
- * the same way, and kilo.local-inference keeps blocks by it when it sends a
- * compact prompt.
+ * its loaded files this way, and kilo.local-inference keeps blocks by it when
+ * it sends a compact prompt.
  */
 export const INSTRUCTIONS_HEADING = "Instructions from: ";
 

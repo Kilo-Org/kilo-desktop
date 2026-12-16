@@ -1,6 +1,7 @@
-import { InfoIcon, RotateCcwIcon } from "lucide-react";
+import { InfoIcon, RotateCcwIcon, TriangleAlertIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { Alert, AlertDescription } from "@kilo-desktop/ui/components/alert";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
 	Field,
@@ -24,6 +25,7 @@ import {
 	type LocalModel,
 	type LocalModelSettings,
 } from "../../contracts/index";
+import { resolveContextLimits } from "../../shared/settings/context-limits";
 import {
 	LLAMA_CPP_SAMPLING_DEFAULTS,
 	parseLlamaFlags,
@@ -32,7 +34,6 @@ import {
 } from "../../shared/settings/model-settings";
 import { modelDisplayName } from "./model-format";
 
-const DEFAULT_CONTEXT_LENGTH = 4096;
 const DEFAULT_MAX_RESPONSE_TOKENS = 4096;
 const MIN_CONTEXT_EXPONENT = 8;
 const MAX_CONTEXT_EXPONENT = 20;
@@ -53,6 +54,11 @@ function contextExponent(contextLength: number): number {
 
 function formatTokenCount(value: number): string {
 	return `${value.toLocaleString("en-US")} tokens`;
+}
+
+/** "32K" for whole multiples of 1,024, else the exact count. */
+function formatContextLength(value: number): string {
+	return value % 1024 === 0 ? `${value / 1024}K` : value.toLocaleString("en-US");
 }
 
 type NumericSettingSliderProps = {
@@ -337,9 +343,19 @@ export function ModelSettingsPanel({
 
 	const recipe = model.launchRecipe;
 	const recipeFlags = serializeLlamaFlags(recipe?.llamaFlags ?? {});
-	const contextLengthDefault = recipe?.contextLength ?? DEFAULT_CONTEXT_LENGTH;
-	const contextLengthLabel =
-		recipe?.contextLength !== undefined ? String(recipe.contextLength) : "Model default";
+	// Both resolve as the runtime does, so a raw context flag (or the recipe's
+	// context) shows in the default and is checked against the maximum.
+	const contextLengthDefault = resolveContextLimits(
+		{ maxContextLength: model.maxContextLength, settings: { llamaFlags: settings.llamaFlags } },
+		recipe ?? null,
+	).contextLength;
+	const contextLengthLabel = `${formatContextLength(contextLengthDefault)} (default)`;
+	const runningContextLength = resolveContextLimits(
+		{ maxContextLength: model.maxContextLength, settings },
+		recipe ?? null,
+	).contextLength;
+	const contextAboveModelMaximum =
+		model.maxContextLength !== undefined && runningContextLength > model.maxContextLength;
 	const temperatureDefault =
 		recipe?.sampling?.temperature ?? LLAMA_CPP_SAMPLING_DEFAULTS.temperature;
 	const topPDefault = recipe?.sampling?.topP ?? LLAMA_CPP_SAMPLING_DEFAULTS.topP;
@@ -434,6 +450,16 @@ export function ModelSettingsPanel({
 							qaId="local-model-settings-context-length"
 							onCommit={(value) => saveNumericSetting("contextLength", value)}
 						/>
+						{contextAboveModelMaximum ? (
+							<Alert data-qa-id="local-model-settings-context-length-warning">
+								<TriangleAlertIcon />
+								<AlertDescription>
+									This is more than the model&apos;s maximum of{" "}
+									{formatTokenCount(model.maxContextLength ?? 0)}. Replies may degrade past that
+									point.
+								</AlertDescription>
+							</Alert>
+						) : null}
 						<NumericSettingSlider
 							id={`local-model-temperature-${model.id}`}
 							label="Temperature"

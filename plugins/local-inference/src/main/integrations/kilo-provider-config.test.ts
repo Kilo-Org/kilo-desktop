@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import type { LocalModel } from "../../contracts";
-import { createProviderEntry, renderModelPreset } from "./kilo-provider-config";
+import {
+	createProviderEntry,
+	hiddenContextWindows,
+	renderModelPreset,
+} from "./kilo-provider-config";
 
 const models: LocalModel[] = [
 	{
@@ -21,9 +25,17 @@ const models: LocalModel[] = [
 ];
 
 describe("local provider configuration", () => {
-	it("renders only available models into llama.cpp router presets", () => {
+	it("renders only available models into llama.cpp router presets, pinning the context", () => {
 		expect(renderModelPreset(models)).toBe(`[qwen-3-a1b2c3d4]
 model = /models/Qwen 3.gguf
+ctx-size = 32768
+`);
+	});
+
+	it("caps the default context at the model's maximum", () => {
+		expect(renderModelPreset([{ ...models[0]!, maxContextLength: 8192 }])).toBe(`[qwen-3-a1b2c3d4]
+model = /models/Qwen 3.gguf
+ctx-size = 8192
 `);
 	});
 
@@ -88,6 +100,7 @@ spec-type = draft-mtp
 			),
 		).toBe(`[qwen-3-a1b2c3d4]
 model = /models/Qwen 3.gguf
+ctx-size = 32768
 batch-size = 2048
 n-gpu-layers = 99
 `);
@@ -131,6 +144,59 @@ ctx-size = 16384
 `);
 	});
 
+	it.each([
+		["below the supported range", { c: "64" }, undefined, 256],
+		["left to llama.cpp with a known maximum", { "ctx-size": "0" }, 40_960, 40_960],
+		["left to llama.cpp with an unknown maximum", { "ctx-size": "0" }, undefined, 32_768],
+		["unparsable", { ctx: "auto" }, undefined, 32_768],
+		["named by two aliases", { c: "8192", "ctx-size": "16384" }, undefined, 8192],
+	])(
+		"runs a raw context flag %s at the context Kilo is told",
+		(_, llamaFlags, maxContextLength, context) => {
+			const model: LocalModel = {
+				...models[0]!,
+				...(maxContextLength === undefined ? {} : { maxContextLength }),
+				settings: { llamaFlags: { ...llamaFlags, "n-gpu-layers": "99" } },
+			};
+
+			expect(renderModelPreset([model])).toBe(`[qwen-3-a1b2c3d4]
+model = /models/Qwen 3.gguf
+ctx-size = ${String(context)}
+n-gpu-layers = 99
+`);
+			expect(
+				(
+					createProviderEntry([model], "http://127.0.0.1:1/v1").models as Record<
+						string,
+						{ limit: { context: number } }
+					>
+				)[model.id]?.limit.context,
+			).toBe(context);
+		},
+	);
+
+	it("writes the person's predict flag over the recipe's alias, at the output Kilo reserves", () => {
+		const model: LocalModel = {
+			...models[0]!,
+			settings: { llamaFlags: { "n-predict": "1024" } },
+		};
+		const recipeFor = () => ({ title: "Tuned", llamaFlags: { n: "2048" } });
+
+		expect(renderModelPreset([model], recipeFor)).toBe(`[qwen-3-a1b2c3d4]
+model = /models/Qwen 3.gguf
+ctx-size = 32768
+n-predict = 1024
+`);
+		expect(
+			(
+				createProviderEntry([model], "http://127.0.0.1:1/v1", recipeFor).models as Record<
+					string,
+					{ limit: { output: number } }
+				>
+			)[model.id]?.limit.output,
+		).toBe(1024);
+	});
+
 	it("creates one OpenAI-compatible provider containing every available model", () => {
 		expect(createProviderEntry(models, "http://127.0.0.1:43123/v1")).toEqual({
 			npm: "@ai-sdk/openai-compatible",
@@ -143,8 +209,39 @@ ctx-size = 16384
 				"qwen-3-a1b2c3d4": {
 					name: "Qwen 3",
 					modalities: { input: ["text"], output: ["text"] },
+					limit: { context: 32_768, output: 6553 },
 				},
 			},
 		});
+	});
+
+	it("tells Kilo the same context llama.cpp runs with, and the response reserve", () => {
+		const entry = createProviderEntry(
+			[{ ...models[0]!, settings: { maxResponseTokens: 1024 } }],
+			"http://127.0.0.1:43123/v1",
+			() => ({ title: "Tuned", contextLength: 65_536, llamaFlags: {} }),
+		);
+		expect(entry["models"]).toEqual({
+			"qwen-3-a1b2c3d4": expect.objectContaining({ limit: { context: 65_536, output: 1024 } }),
+		});
+	});
+
+	it("hides the context from Kilo when the proxy replaces its prompt and tools", () => {
+		const entry = createProviderEntry(
+			[{ ...models[0]!, settings: { includeKiloContext: false } }],
+			"http://127.0.0.1:43123/v1",
+		);
+		expect(entry["models"]).toEqual({
+			"qwen-3-a1b2c3d4": expect.objectContaining({ limit: { context: 0, output: 6553 } }),
+		});
+	});
+
+	it("states the real context of only the models it hides from Kilo", () => {
+		expect(
+			hiddenContextWindows([
+				{ ...models[0]!, settings: { includeKiloContext: false } },
+				{ ...models[0]!, id: "shown" },
+			]),
+		).toEqual({ "qwen-3-a1b2c3d4": 32_768 });
 	});
 });

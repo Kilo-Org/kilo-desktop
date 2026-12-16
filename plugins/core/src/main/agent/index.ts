@@ -99,6 +99,8 @@ export interface AgentLifecycle {
  * keeping the id keeps those entries ours.
  */
 const OWN_SOURCE_ID = MCP_ENTRY_SOURCE_ID;
+/** Kilo compacts at this share of the context unless the person set `compaction.threshold_percent`. */
+const DEFAULT_COMPACTION_THRESHOLD_PERCENT = 80;
 const SERVER = "server";
 
 function publicStatus(status: KiloServerStatus): ServerStatus {
@@ -342,6 +344,15 @@ export async function activateAgent(
 			// Kilo's `suggest` tool has no UI here; left on it blocks the turn.
 			await step("Disabling Kilo's suggest tool", () =>
 				kiloConfig.setPermissionEntry(OWN_SOURCE_ID, "suggest", "deny"),
+			);
+			// Before the spawn, so no restart: Kilo compacts before the context fills.
+			await step("Defaulting Kilo's compaction threshold", () =>
+				kiloConfig.setDefault(
+					OWN_SOURCE_ID,
+					"compaction",
+					"threshold_percent",
+					DEFAULT_COMPACTION_THRESHOLD_PERCENT,
+				),
 			);
 			if (stopped) return;
 			await step("Starting the agent tool gateway", () => gateway.start());

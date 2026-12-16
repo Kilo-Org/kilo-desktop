@@ -34,6 +34,8 @@ export interface AiProviderListInput {
 	readonly config: KiloGlobalConfig;
 	/** AI providers contributed by plugins (`kilo.core/ai-provider`). */
 	readonly contributed: ReadonlySet<string>;
+	/** Context windows contributed AI providers state for models Kilo lists without one, by provider then model id. */
+	readonly contributedContextWindows?: Readonly<Record<string, Readonly<Record<string, number>>>>;
 	/** Auth methods reported by Kilo's `provider.auth` endpoint, keyed by provider id. */
 	readonly authMethods?: Readonly<Record<string, readonly KiloProviderAuthMethod[]>>;
 }
@@ -165,8 +167,13 @@ function parseModelKey(key: string | undefined): ModelRef | undefined {
 	return { aiProviderId: key.slice(0, slash), modelId: key.slice(slash + 1) };
 }
 
-function modelInfo(aiProviderId: string, model: KiloProviderModel): ModelInfo {
-	const contextWindow = positiveInteger(model.limit?.context);
+function modelInfo(
+	aiProviderId: string,
+	model: KiloProviderModel,
+	statedContextWindow?: number,
+): ModelInfo {
+	const contextWindow =
+		positiveInteger(model.limit?.context) ?? positiveInteger(statedContextWindow);
 	const maxOutputTokens = positiveInteger(model.limit?.output);
 	const recommendedIndex =
 		model.recommendedIndex !== undefined && Number.isInteger(model.recommendedIndex)
@@ -207,7 +214,11 @@ export function mapAiProviderList(input: AiProviderListInput): AiProviderListSta
 		aiProviders[provider.id] = row(provider, isConnected, input);
 		if (!isConnected) continue;
 		for (const model of Object.values(provider.models)) {
-			const info = modelInfo(provider.id, model);
+			const info = modelInfo(
+				provider.id,
+				model,
+				input.contributedContextWindows?.[provider.id]?.[model.id],
+			);
 			models[modelKey(info)] = info;
 		}
 	}

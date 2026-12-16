@@ -45,6 +45,68 @@ describe("ModelCatalogService", () => {
 		expect(catalogSource.list).toHaveBeenCalledTimes(2);
 	});
 
+	it("carries the model's context window into the artifact and its cached snapshot", async () => {
+		const unknown = catalogModel({ id: "unknown", contextWindowSize: 0 });
+		const service = new ModelCatalogService(
+			() => ({ key: "test/catalog", source: source([catalogModel(), unknown]) }),
+			hardware,
+		);
+		expect(service.cachedContextWindow(undefined, "llama")).toBeUndefined();
+
+		await expect(
+			service.resolveArtifact({ modelId: "llama", quantizationId: "llama-q4" }),
+		).resolves.toMatchObject({ contextWindowSize: 131_072 });
+		expect(service.cachedContextWindow(undefined, "llama")).toBe(131_072);
+		expect(service.cachedContextWindow("test/catalog", "unknown")).toBeUndefined();
+		expect(service.cachedContextWindow(undefined, "missing")).toBeUndefined();
+	});
+
+	describe("overlapping reads", () => {
+		/** A source whose reads resolve when the test says, each with its own context window. */
+		function deferredSource() {
+			const reads: Array<(contextWindowSize: number) => void> = [];
+			const catalogSource = source();
+			catalogSource.list.mockImplementation(
+				() =>
+					new Promise((resolve) =>
+						reads.push((contextWindowSize) => {
+							const models = [catalogModel({ contextWindowSize })];
+							resolve({ models, total: models.length });
+						}),
+					),
+			);
+			const service = new ModelCatalogService(
+				() => ({ key: "test/catalog", source: catalogSource }),
+				hardware,
+			);
+			return { service, reads };
+		}
+
+		it("keeps the newest read's snapshot when an older one finishes last", async () => {
+			const { service, reads } = deferredSource();
+			const older = service.list();
+			const newer = service.list();
+
+			reads[1]!(8192);
+			await newer;
+			reads[0]!(131_072);
+			await older;
+
+			expect(service.cachedContextWindow(undefined, "llama")).toBe(8192);
+		});
+
+		it("drops a read that was in flight when the catalog was invalidated", async () => {
+			const { service, reads } = deferredSource();
+			const stale = service.list();
+
+			service.invalidate("test/catalog");
+			reads[0]!(131_072);
+			await stale;
+
+			expect(service.cachedContextWindow(undefined, "llama")).toBeUndefined();
+		});
+	});
+
 	it("refuses a quantization the catalog no longer offers, or that does not fit", async () => {
 		const huge = catalogModel({
 			id: "huge",

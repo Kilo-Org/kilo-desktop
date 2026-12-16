@@ -367,6 +367,8 @@ export function createLocalInferenceMainEntry(
 				router,
 				proxy,
 				getKilo: () => provider.kilo,
+				launchRecipe: (model) => launchRecipes.recipeFor(model),
+				describeModel: (model) => withCodingToolsEnforced(withMaxContextLength(model)),
 				emit: () => sync(),
 				logger: sdk.logger,
 				startHalted: true,
@@ -382,23 +384,44 @@ export function createLocalInferenceMainEntry(
 						(model) => model.catalog && catalogSources.resolve(model.catalog.source)?.key === key,
 					);
 			/**
-			 * Every catalog read saves what it says about its installed models'
-			 * tool calling: a stated answer or unknown replaces the saved one; a
-			 * model the catalog no longer lists keeps its last answer.
+			 * Saves what a catalog read says about its installed models' tool
+			 * calling: a stated answer or unknown replaces the saved one; a model
+			 * the catalog no longer lists keeps its last answer. True when one changed.
 			 */
-			const saveToolCalling = (key: string, read: ModelCatalog) => {
+			const saveToolCalling = (key: string, read: ModelCatalog): boolean => {
 				const entriesById = new Map(read.models.map((entry) => [entry.id, entry]));
 				const answers = new Map<string, boolean | undefined>();
 				for (const model of installedFrom(key)) {
 					const entry = entriesById.get(model.catalog!.modelId);
 					if (entry) answers.set(model.id, entry.capabilities.toolCalling);
 				}
-				if (registry.recordCatalogToolCalling(key, answers)) sync();
+				return registry.recordCatalogToolCalling(key, answers);
+			};
+			/**
+			 * The maximum contexts in the last published models state (`sync`
+			 * records it), so a read that restores ones an invalidation cleared
+			 * still counts as a change.
+			 */
+			let publishedMaxContextLengths: string | undefined;
+			/**
+			 * Every catalog read (the settings page, the background refresh, a
+			 * download's artifact lookup) can change what Kilo's `limit` and the
+			 * router preset derive from it: a model's tool calling (see
+			 * `withCodingToolsEnforced`) or an older download's maximum context
+			 * (see `withMaxContextLength`). Only the newest read reaches here, so
+			 * overlapping reads never republish a stale snapshot.
+			 */
+			const onCatalogRead = (key: string, read: ModelCatalog) => {
+				const toolCallingChanged = saveToolCalling(key, read);
+				const maximaChanged = maxContextLengths() !== publishedMaxContextLengths;
+				if (!toolCallingChanged && !maximaChanged) return;
+				sync();
+				void service.reconcile().catch(() => undefined);
 			};
 			const catalog = new ModelCatalogService(
 				(key) => catalogSources.resolve(key),
 				() => hardware.read(),
-				saveToolCalling,
+				onCatalogRead,
 			);
 			const refreshing = new Set<string>();
 			/**
@@ -447,6 +470,14 @@ export function createLocalInferenceMainEntry(
 					catalog.cachedModel(model.catalog.source, model.catalog.modelId),
 				);
 			}
+			/**
+			 * A model that can't call tools as the router and Kilo's provider entry
+			 * see it: its prompt and tools replaced, as the proxy does.
+			 */
+			function withCodingToolsEnforced(model: LocalModel): LocalModel {
+				if (!modelLacksToolCalling(model)) return model;
+				return { ...model, settings: { ...model.settings, includeKiloContext: false } };
+			}
 			const withSource = <T extends { source?: string | undefined }>(input: T): T => {
 				if (input.source !== undefined) return input;
 				const first = catalogSources.resolve(undefined);
@@ -462,7 +493,25 @@ export function createLocalInferenceMainEntry(
 				logger: sdk.logger,
 			});
 
-			const withLaunchRecipe = (model: LocalModel): LocalModel => {
+			/**
+			 * The catalog's maximum context: recorded at download, else the
+			 * catalog's last snapshot (models downloaded before it was recorded).
+			 */
+			const withMaxContextLength = (model: LocalModel): LocalModel => {
+				const maxContextLength =
+					model.catalog?.contextWindowSize ??
+					(model.catalog
+						? catalog.cachedContextWindow(model.catalog.source, model.catalog.modelId)
+						: undefined);
+				return maxContextLength === undefined ? model : { ...model, maxContextLength };
+			};
+			const maxContextLengths = () =>
+				registry
+					.list()
+					.map((model) => `${model.id}=${withMaxContextLength(model).maxContextLength ?? ""}`)
+					.join("\n");
+			const withLaunchRecipe = (registered: LocalModel): LocalModel => {
+				const model = withMaxContextLength(registered);
 				const recipe = launchRecipes.recipeFor(model);
 				if (!recipe) return model;
 				const llamaFlags = Object.fromEntries(
@@ -561,6 +610,7 @@ export function createLocalInferenceMainEntry(
 				},
 			}));
 			sync = () => {
+				publishedMaxContextLengths = maxContextLengths();
 				models.setState(modelsSnapshot());
 				server.setState(serverSnapshot());
 			};

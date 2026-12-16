@@ -11,6 +11,7 @@ import {
 	FieldGroup,
 	FieldLabel,
 } from "@kilo-desktop/ui/components/field";
+import { useSettingsTarget } from "@kilo-desktop/ui/components/settings-page-header";
 import { SliderField } from "@kilo-desktop/ui/components/slider-field";
 import { Switch } from "@kilo-desktop/ui/components/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kilo-desktop/ui/components/tabs";
@@ -19,7 +20,11 @@ import { toggleVariants } from "@kilo-desktop/ui/components/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import type { LocalModel, LocalModelSettings } from "../../contracts/index";
+import {
+	codingToolsSettingKey,
+	type LocalModel,
+	type LocalModelSettings,
+} from "../../contracts/index";
 import { resolveContextLimits } from "../../shared/settings/context-limits";
 import {
 	LLAMA_CPP_SAMPLING_DEFAULTS,
@@ -309,6 +314,7 @@ export function ModelSettingsPanel({
 		serializeLlamaFlags(model.settings?.llamaFlags ?? {}),
 	);
 	const [extraArgumentsError, setExtraArgumentsError] = useState<string>();
+	const codingToolsTarget = useSettingsTarget(codingToolsSettingKey(model.id));
 
 	const commit = (next: LocalModelSettings) => {
 		latestSettings.current = next;
@@ -395,7 +401,7 @@ export function ModelSettingsPanel({
 
 				<TabsContent value="general" className="min-w-0">
 					<FieldGroup className="gap-4">
-						<Field orientation="horizontal">
+						<Field orientation="horizontal" {...codingToolsTarget}>
 							<FieldContent>
 								<FieldLabel htmlFor={`local-model-kilo-context-${model.id}`}>
 									Coding tools and instructions
@@ -406,15 +412,15 @@ export function ModelSettingsPanel({
 									</FieldDescription>
 								) : (
 									<FieldDescription>
-										Off by default for faster local inference. Turn on to give this model the coding
-										instructions and tools available in chat.
+										Gives this model Kilo’s coding instructions and tools so it can edit files and
+										run commands. Turn off for faster, chat-only replies.
 									</FieldDescription>
 								)}
 							</FieldContent>
 							<Switch
 								id={`local-model-kilo-context-${model.id}`}
 								className="self-center"
-								checked={!codingToolsUnavailable && settings.includeKiloContext === true}
+								checked={!codingToolsUnavailable && settings.includeKiloContext !== false}
 								disabled={codingToolsUnavailable}
 								aria-label="Coding tools and instructions"
 								data-qa-id="local-model-settings-kilo-context"

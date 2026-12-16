@@ -98,6 +98,8 @@ function ActiveSource({
 		hasModels,
 		pending: state.pending,
 		chatOnlyModelIds: state.chatOnlyModelIds ?? [],
+		lockedChatOnlyModelIds: state.lockedChatOnlyModelIds ?? [],
 		start: implementation.start,
+		openModelSettings: implementation.openModelSettings,
 	});
 }

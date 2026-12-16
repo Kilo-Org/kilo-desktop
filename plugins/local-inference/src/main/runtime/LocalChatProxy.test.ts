@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 describe("LocalChatProxy", () => {
-	it("replaces Kilo context and tools before forwarding local chat requests", async () => {
+	it("replaces Kilo context and tools when the model turns coding tools off", async () => {
 		let forwarded: unknown;
 		const upstreamPort = await allocateLoopbackPort();
 		const upstream = createServer(async (request, response) => {
@@ -53,6 +53,7 @@ describe("LocalChatProxy", () => {
 			allocatePort: allocateLoopbackPort,
 			fetch,
 			logger: { info() {}, warn() {}, error() {} },
+			getIncludeKiloContext: (modelId) => (modelId === "local-model" ? false : undefined),
 		});
 		servers.push(proxy);
 		const connection = await proxy.ensureRunning(`http://127.0.0.1:${String(upstreamPort)}`);
@@ -81,7 +82,7 @@ describe("LocalChatProxy", () => {
 				{
 					role: "system",
 					content:
-						"You are a helpful assistant running locally. Answer the user's request directly and concisely.",
+						'You are a helpful assistant running locally. You have no tools: you cannot read, create, edit, rename or delete files, or run commands or tests. Never claim you did. When a request needs one of those actions, begin your reply with one short sentence that names the action and its target, for example "I can\'t create the README.md file.", "I can\'t edit src/app.ts." or "I can\'t run the tests." Do not explain why or how the user could do it. After that sentence, help as far as you can without tools, for example by showing the file\'s content in a code block.',
 				},
 				{ role: "user", content: "hi" },
 			],
@@ -451,7 +452,7 @@ describe("LocalChatProxy", () => {
 		expect(forwarded).not.toHaveProperty("max_completion_tokens");
 	});
 
-	it("forwards Kilo context and tools when the model opts in", async () => {
+	it("forwards Kilo context and tools by default", async () => {
 		let forwarded: unknown;
 		const upstreamPort = await allocateLoopbackPort();
 		const upstream = createServer(async (request, response) => {
@@ -471,7 +472,7 @@ describe("LocalChatProxy", () => {
 			allocatePort: allocateLoopbackPort,
 			fetch,
 			logger: { info() {}, warn() {}, error() {} },
-			getIncludeKiloContext: (modelId) => modelId === "qwen-3-aaaa",
+			getIncludeKiloContext: () => undefined,
 			getSamplingSettings: (modelId) =>
 				modelId === "qwen-3-aaaa" ? { temperature: 0.2 } : undefined,
 		});
@@ -692,5 +693,212 @@ describe("LocalChatProxy", () => {
 		});
 
 		expect(response.status).toBe(502);
+	});
+});
+
+const TEMPLATE_ERROR =
+	"Unable to generate parser for this template. Automatic parser generation failed: Jinja Exception: Conversation roles must alternate user/assistant/user/assistant/...";
+
+type ChatBody = {
+	messages: Array<{ role: string; content?: unknown; tool_calls?: unknown }>;
+	tools?: unknown;
+};
+
+/**
+ * A chat history from a model with tools (Qwen wrote README.md), now sent to
+ * a model whose template only takes alternating user/assistant turns.
+ */
+const TOOL_HISTORY: ChatBody = {
+	messages: [
+		{ role: "system", content: "Kilo prompt" },
+		{ role: "user", content: "Create README.md" },
+		{
+			role: "assistant",
+			content: "",
+			tool_calls: [
+				{
+					id: "call_1",
+					type: "function",
+					function: { name: "write", arguments: '{"filePath":"README.md","content":"hi"}' },
+				},
+			],
+		},
+		{ role: "tool", tool_call_id: "call_1", content: "Wrote file successfully." } as never,
+		{ role: "assistant", content: "Created README.md." },
+		{ role: "user", content: [{ type: "text", text: "Change it to hi kilo desktop" }] },
+	],
+	tools: [{ type: "function", function: { name: "write" } }],
+};
+
+const FLATTENED_MESSAGES = [
+	{ role: "system", content: "Kilo prompt" },
+	{ role: "user", content: "Create README.md" },
+	{
+		role: "assistant",
+		content: '[Called tool write with {"filePath":"README.md","content":"hi"}]',
+	},
+	{ role: "user", content: "[Result of tool write]\nWrote file successfully." },
+	{ role: "assistant", content: "Created README.md." },
+	{ role: "user", content: "Change it to hi kilo desktop" },
+];
+
+/** A strict-template llama.cpp: alternating roles only, optionally no tools at all. */
+function strictTemplate(body: ChatBody, { rejectsTools = false } = {}): boolean {
+	if (rejectsTools && body.tools !== undefined) return false;
+	if (body.messages.some((message) => !message)) return false;
+	const turns = body.messages.filter((message) => message.role !== "system");
+	return turns.every(
+		(message, index) =>
+			message.role === (index % 2 === 0 ? "user" : "assistant") && message.tool_calls === undefined,
+	);
+}
+
+async function fakeLlama(accepts: (body: ChatBody) => boolean, error = TEMPLATE_ERROR) {
+	const received: ChatBody[] = [];
+	const port = await allocateLoopbackPort();
+	const upstream = createServer(async (request, response) => {
+		const chunks: Buffer[] = [];
+		for await (const chunk of request) chunks.push(Buffer.from(chunk));
+		const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as ChatBody;
+		received.push(body);
+		response.setHeader("Content-Type", "application/json");
+		if (accepts(body)) {
+			response.end(
+				JSON.stringify({ choices: [{ message: { role: "assistant", content: "ok" } }] }),
+			);
+		} else {
+			response.statusCode = 500;
+			response.end(JSON.stringify({ error: { code: 500, message: error, type: "server_error" } }));
+		}
+	});
+	servers.push(upstream);
+	await new Promise<void>((resolve) => upstream.listen(port, "127.0.0.1", resolve));
+	return { url: `http://127.0.0.1:${String(port)}`, received };
+}
+
+async function sendThroughProxy(
+	upstreamUrl: string,
+	body: ChatBody,
+	includeKiloContext: boolean | undefined = undefined,
+) {
+	const warn = vi.fn();
+	const proxy = new LocalChatProxy({
+		apiKey: "secret",
+		allocatePort: allocateLoopbackPort,
+		fetch,
+		logger: { info() {}, warn, error() {} },
+		getIncludeKiloContext: () => includeKiloContext,
+	});
+	servers.push(proxy);
+	const connection = await proxy.ensureRunning(upstreamUrl);
+	const response = await fetch(`${connection.baseUrl}/v1/chat/completions`, {
+		method: "POST",
+		headers: { Authorization: "Bearer secret", "Content-Type": "application/json" },
+		body: JSON.stringify({ model: "gemma", ...body }),
+	});
+	return { response, warn };
+}
+
+describe("LocalChatProxy with strict chat templates", () => {
+	it("flattens tool history for a model with coding tools off", async () => {
+		const llama = await fakeLlama((body) => strictTemplate(body));
+
+		const { response } = await sendThroughProxy(llama.url, TOOL_HISTORY, false);
+
+		expect(response.status).toBe(200);
+		expect(llama.received).toHaveLength(1);
+		expect(llama.received[0]!.messages.slice(1)).toEqual(FLATTENED_MESSAGES.slice(1));
+		expect(llama.received[0]!.tools).toBeUndefined();
+	});
+
+	it("replaces developer instructions too for a model with coding tools off", async () => {
+		const llama = await fakeLlama((body) => strictTemplate(body));
+		const body = {
+			...TOOL_HISTORY,
+			messages: [{ role: "developer", content: "Kilo developer prompt" }, ...TOOL_HISTORY.messages],
+		};
+
+		const { response } = await sendThroughProxy(llama.url, body, false);
+
+		expect(response.status).toBe(200);
+		const systemMessages = llama.received[0]!.messages.filter(
+			(message) => message.role === "system" || message.role === "developer",
+		);
+		expect(systemMessages).toHaveLength(1);
+		expect(JSON.stringify(llama.received[0]!.messages)).not.toContain("Kilo developer prompt");
+	});
+
+	it("retries with flattened history, keeping tools, when the template rejects tool turns", async () => {
+		const llama = await fakeLlama((body) => strictTemplate(body));
+
+		const { response, warn } = await sendThroughProxy(llama.url, TOOL_HISTORY);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({ choices: [{ message: { content: "ok" } }] });
+		expect(llama.received).toHaveLength(2);
+		expect(llama.received[0]!.messages).toEqual(TOOL_HISTORY.messages);
+		expect(llama.received[1]!.messages).toEqual(FLATTENED_MESSAGES);
+		expect(llama.received[1]!.tools).toEqual(TOOL_HISTORY.tools);
+		expect(warn).toHaveBeenCalledOnce();
+	});
+
+	it("drops the tools too when the template still cannot render them", async () => {
+		const llama = await fakeLlama((body) => strictTemplate(body, { rejectsTools: true }));
+
+		const { response } = await sendThroughProxy(llama.url, TOOL_HISTORY);
+
+		expect(response.status).toBe(200);
+		expect(llama.received).toHaveLength(3);
+		expect(llama.received[2]!.messages).toEqual(FLATTENED_MESSAGES);
+		expect(llama.received[2]!.tools).toBeUndefined();
+	});
+
+	it("passes other upstream errors through without retrying", async () => {
+		const llama = await fakeLlama(() => false, "the request exceeds the available context size");
+
+		const { response } = await sendThroughProxy(llama.url, TOOL_HISTORY);
+
+		expect(response.status).toBe(500);
+		expect(await response.json()).toEqual({
+			error: {
+				code: 500,
+				message: "the request exceeds the available context size",
+				type: "server_error",
+			},
+		});
+		expect(llama.received).toHaveLength(1);
+	});
+
+	it("returns a successful response even when the history has malformed messages", async () => {
+		const llama = await fakeLlama(() => true);
+		const body = { ...TOOL_HISTORY, messages: [...TOOL_HISTORY.messages, null as never] };
+
+		const { response, warn } = await sendThroughProxy(llama.url, body);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({ choices: [{ message: { content: "ok" } }] });
+		expect(llama.received).toHaveLength(1);
+		expect(warn).not.toHaveBeenCalled();
+	});
+
+	it("skips malformed messages when flattening the history for a retry", async () => {
+		const llama = await fakeLlama((body) => strictTemplate(body));
+		const body = { ...TOOL_HISTORY, messages: [null as never, ...TOOL_HISTORY.messages] };
+
+		const { response } = await sendThroughProxy(llama.url, body);
+
+		expect(response.status).toBe(200);
+		expect(llama.received).toHaveLength(2);
+		expect(llama.received[1]!.messages).toEqual(FLATTENED_MESSAGES);
+	});
+
+	it("returns the template error when even the simplest request fails", async () => {
+		const llama = await fakeLlama(() => false);
+
+		const { response } = await sendThroughProxy(llama.url, TOOL_HISTORY);
+
+		expect(response.status).toBe(500);
+		expect(JSON.stringify(await response.json())).toContain("Conversation roles must alternate");
+		expect(llama.received).toHaveLength(3);
 	});
 });

@@ -571,13 +571,15 @@ export class EnvironmentsPage {
 	}
 
 	/**
-	 * The create dialog's first package page must render within `budgetMs` of activating "Create
-	 * new". The dialog's package search starts when the dialog mounts, so the clock starts before
-	 * the menu click, and one deadline spans opening the dialog and the row appearing. Every wait
-	 * spends the remaining budget, and an exhausted budget fails even when the row is already
-	 * visible, so a slow load cannot slip past a fresh timeout.
+	 * The create dialog's first package page must render within `budgetMs` of opening the dialog.
+	 * The dialog's package search starts when it mounts, so the clock starts right before choosing
+	 * "Create new" (opening the New environment menu beforehand is unrelated dropdown latency and
+	 * is not charged to the budget). One deadline spans the dialog appearing and the row showing,
+	 * and an exhausted budget fails even when the row is already visible, so a slow load cannot
+	 * slip past a fresh timeout.
 	 */
 	async verifyCreatePackageListLoadsWithin(packageName: string, budgetMs: number): Promise<void> {
+		await click(this.newEnvironmentMenu());
 		const deadline = Date.now() + budgetMs;
 		const remaining = () => {
 			const left = deadline - Date.now();
@@ -586,7 +588,6 @@ export class EnvironmentsPage {
 			}
 			return left;
 		};
-		await click(this.newEnvironmentMenu());
 		await click(this.createMenuItem());
 		await expectElementToBeVisible(this.createDialog(), {
 			message: "Create new should open the Create environment popup",

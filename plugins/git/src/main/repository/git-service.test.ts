@@ -1228,6 +1228,85 @@ describe("GitService getDiffContents", () => {
 	});
 });
 
+describe("GitService committed diff base", () => {
+	const branchList = [
+		{ name: "main", upstream: "origin/main", tip: { sha: "local" }, ref: "refs/heads/main" },
+		{
+			name: "origin/main",
+			upstream: null,
+			tip: { sha: "main-tip" },
+			ref: "refs/remotes/origin/main",
+		},
+		{
+			name: "origin/release/1.0",
+			upstream: null,
+			tip: { sha: "release-tip" },
+			ref: "refs/remotes/origin/release/1.0",
+		},
+		{ name: "kilo/feature", upstream: null, tip: { sha: "head" }, ref: "refs/heads/kilo/feature" },
+	];
+
+	async function committedBase(recorded: string | null) {
+		let resolvedBase: string | undefined;
+		const exec = vi.fn(async (args: string[]) => {
+			if (args.join(" ") === "config --get branch.kilo/feature.kilo-merge-base-ref") {
+				return recorded === null
+					? { stdout: "", stderr: "", exitCode: 1 }
+					: { stdout: `${recorded}\n`, stderr: "", exitCode: 0 };
+			}
+			return { stdout: "", stderr: "", exitCode: 0 };
+		});
+		const service = new GitService({
+			logger,
+			workspaces: folders("/repos/project"),
+			createClient: () =>
+				clientOf({
+					exec: exec as unknown as GitClientSlice["exec"],
+					branches: () => Promise.resolve(branchList),
+					headBranch: () => Promise.resolve({ name: "kilo/feature", upstream: null }),
+					remoteHead: () => Promise.resolve("main"),
+					createCommitRangePatch: async (options) => {
+						resolvedBase = typeof options.base === "function" ? await options.base() : options.base;
+						return { patchPath: "/tmp/committed.patch", byteLength: 1 };
+					},
+				}),
+		});
+		const patch = await service.createPatch({ cwd: "/repos/project", mode: "committed" });
+		return { resolvedBase, baseRef: patch?.baseRef };
+	}
+
+	it("diffs against the ref recorded at worktree creation", async () => {
+		await expect(committedBase("refs/remotes/origin/release/1.0")).resolves.toEqual({
+			resolvedBase: "refs/remotes/origin/release/1.0",
+			baseRef: "origin/release/1.0",
+		});
+	});
+
+	it("falls back to the default branch's remote-tracking ref when nothing is recorded", async () => {
+		await expect(committedBase(null)).resolves.toEqual({
+			resolvedBase: "refs/remotes/origin/main",
+			baseRef: "origin/main",
+		});
+	});
+
+	it("falls back when the recorded ref no longer exists", async () => {
+		await expect(committedBase("refs/remotes/origin/gone")).resolves.toEqual({
+			resolvedBase: "refs/remotes/origin/main",
+			baseRef: "origin/main",
+		});
+	});
+
+	it.each(["main", "HEAD~3", "refs/tags/v1"])(
+		"ignores a malformed recorded value %s",
+		async (value) => {
+			await expect(committedBase(value)).resolves.toEqual({
+				resolvedBase: "refs/remotes/origin/main",
+				baseRef: "origin/main",
+			});
+		},
+	);
+});
+
 describe("GitService createPatch", () => {
 	it("resolves the committed diff base, returns baseRef, and caches mergeBase for getDiffContents", async () => {
 		let resolvedBase: string | undefined;

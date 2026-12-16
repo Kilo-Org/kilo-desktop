@@ -51,7 +51,7 @@ import {
 	ghErrorToKernelError,
 	unsupportedGitVersionToKernelError,
 } from "../shared/git-errors";
-import { WorktreeManager } from "./worktree-manager";
+import { WorktreeManager, mergeBaseRefConfigKey } from "./worktree-manager";
 
 export interface GitServicePatchResult extends GitPatchFile {
 	/** Resolved base branch display name in `committed` mode (e.g. `main` or `origin/main`). */
@@ -115,6 +115,7 @@ function isOwnHead(headRefName: unknown, branch: string, upstream: string | unde
 	);
 }
 
+const LOCAL_REF_PREFIX = "refs/heads/";
 const REMOTE_REF_PREFIX = "refs/remotes/";
 const BRANCH_REF_PREFIXES = ["refs/heads", "refs/remotes"] as const;
 /** The only remote this plugin's default-branch detection looks at (no fork model). */
@@ -1627,16 +1628,42 @@ export class GitService {
 			...branch,
 			kind: branchKind(branch.ref),
 		}));
-		const resolved = resolveCommittedDiffBase(
-			allBranches,
-			remoteHead,
-			configuredDefault,
-			headBranch?.name,
-		);
+		const recorded =
+			headBranch === null
+				? undefined
+				: await this.#recordedMergeBase(workingDirectory, headBranch.name, allBranches);
+		if (recorded !== undefined) {
+			return { fullRef: recorded.ref, displayName: recorded.name, tipSha: recorded.tip.sha };
+		}
+		const resolved = resolveCommittedDiffBase(allBranches, remoteHead, configuredDefault);
 		if (resolved === null) {
 			throw new GitDiffBaseError("Could not determine a default branch to compare against.");
 		}
 		return resolved;
+	}
+
+	/**
+	 * The branch the worktree recorded as its start point at creation, when
+	 * it is still a well-formed branch ref that exists. Anything else (unset,
+	 * malformed, deleted, unreadable) yields `undefined` so the caller falls
+	 * back to default-branch resolution.
+	 */
+	async #recordedMergeBase(
+		workingDirectory: string,
+		branch: string,
+		branches: ReadonlyArray<GitBranch>,
+	): Promise<GitBranch | undefined> {
+		const result = await this.#client
+			.exec(["config", "--get", mergeBaseRefConfigKey(branch)], "readMergeBaseRef", {
+				cwd: workingDirectory,
+				successExitCodes: new Set([0, 1]),
+			})
+			.catch(() => null);
+		const fullRef = result?.exitCode === 0 ? result.stdout.trim() : "";
+		if (!fullRef.startsWith(LOCAL_REF_PREFIX) && !fullRef.startsWith(REMOTE_REF_PREFIX)) {
+			return undefined;
+		}
+		return branches.find((candidate) => candidate.ref === fullRef);
 	}
 
 	#setCommittedBaseCache(

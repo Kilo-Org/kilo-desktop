@@ -123,6 +123,73 @@ describe("GitService repository actions (real git)", () => {
 		expect(context.pullRequestTemplate).toBe("## Problem");
 	});
 
+	describe("committed diff of a worktree created while local main is stale", () => {
+		async function staleCloneWorktree() {
+			const upstream = initRepo();
+			commitFile(upstream, "base.txt", "base\n", "initial");
+			const remote = tempDir();
+			git(remote, ["init", "--bare", "-b", "main"]);
+			git(upstream, ["remote", "add", "origin", remote]);
+			git(upstream, ["push", "origin", "main"]);
+
+			const clone = tempDir();
+			git(clone, ["clone", remote, "."]);
+			git(clone, ["config", "user.email", "git-plugin@example.com"]);
+			git(clone, ["config", "user.name", "Git Plugin Test"]);
+			git(clone, ["config", "commit.gpgsign", "false"]);
+
+			// Upstream moves on; the clone's local main is never pulled.
+			commitFile(upstream, "upstream-1.txt", "one\n", "Upstream one");
+			commitFile(upstream, "upstream-2.txt", "two\n", "Upstream two");
+			git(upstream, ["push", "origin", "main"]);
+
+			const gitService = service(clone);
+			const worktree = await gitService.createWorktree({
+				workingDirectory: clone,
+				baseBranch: "main",
+			});
+			return { gitService, worktree };
+		}
+
+		async function committedPatch(gitService: GitService, cwd: string) {
+			const patch = await gitService.createPatch({ cwd, mode: "committed" });
+			if (patch === null) throw new Error("not a repository");
+			const text = fs.readFileSync(patch.patchPath, "utf-8");
+			await gitService.releasePatch(patch.patchPath);
+			return { text, baseRef: patch.baseRef };
+		}
+
+		it("compares against the fetched origin/main, not the stale local main", async () => {
+			const { gitService, worktree } = await staleCloneWorktree();
+			expect(worktree.baseRef).toBe("origin/main");
+
+			await expect(committedPatch(gitService, worktree.directory)).resolves.toEqual({
+				text: "",
+				baseRef: "origin/main",
+			});
+
+			commitFile(worktree.directory, "mine.txt", "mine\n", "My change");
+			const after = await committedPatch(gitService, worktree.directory);
+			expect(after.text).toContain("mine.txt");
+			expect(after.text).not.toContain("upstream-");
+		});
+
+		it("still compares against origin/main when the recorded base is missing", async () => {
+			const { gitService, worktree } = await staleCloneWorktree();
+			git(worktree.directory, [
+				"config",
+				"--unset",
+				`branch.${worktree.branch}.kilo-merge-base-ref`,
+			]);
+
+			commitFile(worktree.directory, "mine.txt", "mine\n", "My change");
+			const after = await committedPatch(gitService, worktree.directory);
+			expect(after.baseRef).toBe("origin/main");
+			expect(after.text).toContain("mine.txt");
+			expect(after.text).not.toContain("upstream-");
+		});
+	});
+
 	it("truncates an oversized pull request diff instead of failing", async () => {
 		const repo = initRepo();
 		commitFile(repo, "base.txt", "base\n", "initial");

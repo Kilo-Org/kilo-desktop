@@ -73,23 +73,24 @@ export interface ResolvedCommittedDiffBase {
 }
 
 /**
- * Resolve the comparison base branch for Committed diff mode.
+ * Resolve the comparison base branch for Committed diff mode when no base
+ * was recorded at worktree creation.
  *
- * Uses GitHub Desktop's `findDefaultBranch` order (local tracking → local →
- * remote) with GitButler's defensive fallbacks: if no `origin/HEAD` or `main`
- * matches, retries with `master`, and for a remote-less repository with a
- * single local branch, uses that branch. When `HEAD` is already on the
- * resolved local default branch, switches to its configured upstream (or
- * `origin/<branch>` if present) so unpushed local commits remain visible.
+ * Finds the default branch with GitHub Desktop's `findDefaultBranch` plus
+ * GitButler's defensive fallbacks (retry `main`/`master`; the sole local
+ * branch of a remote-less repository), then — unlike Desktop — swaps a
+ * local hit for its remote-tracking ref (configured upstream, else
+ * `origin/<name>`) whenever one exists. Kilo worktrees branch from a freshly
+ * fetched remote ref (as in t3code), so a stale local default branch would
+ * otherwise drag unrelated upstream commits into the diff; this also keeps
+ * unpushed commits visible when checked out on the default branch itself.
  *
- * Expects the full (unfiltered) branch list so a local default branch's
- * remote-tracking ref is still present for the on-default-branch fallback.
+ * Expects the full (unfiltered) branch list so remote-tracking refs are present.
  */
 export function resolveCommittedDiffBase(
 	branches: ReadonlyArray<GitBranch>,
 	remoteHead: string | null,
 	configuredDefault: string | null,
-	currentBranch: string | undefined,
 ): ResolvedCommittedDiffBase | null {
 	let candidate = findDefaultBranchObject(branches, remoteHead, configuredDefault);
 	if (candidate === undefined) {
@@ -116,14 +117,7 @@ export function resolveCommittedDiffBase(
 		return null;
 	}
 
-	// When checked out directly on the resolved local default branch, diff against
-	// its configured upstream (or `origin/<branch>` if unconfigured) when present
-	// so unpushed local commits remain visible.
-	if (
-		candidate.kind === "local" &&
-		currentBranch !== undefined &&
-		candidate.name === currentBranch
-	) {
+	if (candidate.kind === "local") {
 		const upstreamBranch =
 			(candidate.upstream !== null
 				? branches.find((branch) => branch.kind === "remote" && branch.name === candidate.upstream)

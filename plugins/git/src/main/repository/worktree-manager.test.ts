@@ -352,6 +352,99 @@ describe("WorktreeManager", () => {
 			expect(result.baseRef).toBe("origin/main");
 		});
 
+		describe("recording the merge-base ref", () => {
+			const configWrites = (execLog: ExecCall[]) =>
+				execLog.filter((call) => call.args[0] === "config").map((call) => call.args);
+
+			it("records the full remote-tracking ref the worktree branched from", async () => {
+				const mainRoot = createMainRoot();
+				const execLog: ExecCall[] = [];
+				const manager = managerWith(
+					worktreeClient(mainRoot, {
+						execLog,
+						remotes: () => Promise.resolve(["origin"]),
+						branches: (options) =>
+							Promise.resolve(
+								options?.prefixes?.includes("refs/remotes")
+									? [{ ...branchOf("origin/main"), ref: "refs/remotes/origin/main" }]
+									: [branchOf("main")],
+							),
+					}),
+				);
+
+				const result = await manager.createWorktree({
+					workingDirectory: mainRoot,
+					baseBranch: "main",
+				});
+
+				expect(configWrites(execLog)).toEqual([
+					["config", `branch.${result.branch}.kilo-merge-base-ref`, "refs/remotes/origin/main"],
+				]);
+				expect(execLog.find((call) => call.args[0] === "config")?.options).toMatchObject({
+					cwd: mainRoot,
+				});
+			});
+
+			it("records refs/heads/<name> for a local base", async () => {
+				const mainRoot = createMainRoot();
+				const execLog: ExecCall[] = [];
+				const manager = managerWith(
+					worktreeClient(mainRoot, {
+						execLog,
+						branches: () => Promise.resolve([branchOf("main")]),
+					}),
+				);
+
+				const result = await manager.createWorktree({ workingDirectory: mainRoot });
+
+				expect(configWrites(execLog)).toEqual([
+					["config", `branch.${result.branch}.kilo-merge-base-ref`, "refs/heads/main"],
+				]);
+			});
+
+			it("records nothing when the worktree branches from the current HEAD", async () => {
+				const mainRoot = createMainRoot();
+				const execLog: ExecCall[] = [];
+				const manager = managerWith(worktreeClient(mainRoot, { execLog }));
+
+				await manager.createWorktree({ workingDirectory: mainRoot });
+
+				expect(configWrites(execLog)).toEqual([]);
+			});
+
+			it("records nothing when the base only resolves to an unverified bare name", async () => {
+				const mainRoot = createMainRoot();
+				const execLog: ExecCall[] = [];
+				const manager = managerWith(worktreeClient(mainRoot, { execLog }));
+
+				await manager.createWorktree({ workingDirectory: mainRoot, baseBranch: "feature" });
+
+				expect(configWrites(execLog)).toEqual([]);
+			});
+
+			it("still returns the worktree when the config write fails", async () => {
+				const mainRoot = createMainRoot();
+				const manager = managerWith(
+					worktreeClient(mainRoot, {
+						branches: () => Promise.resolve([branchOf("main")]),
+						execResponses: {
+							"config branch.kilo/aback-aardvark.kilo-merge-base-ref refs/heads/main": stringResult(
+								"",
+								255,
+							),
+						},
+					}),
+				);
+
+				await expect(manager.createWorktree({ workingDirectory: mainRoot })).resolves.toMatchObject(
+					{
+						branch: "kilo/aback-aardvark",
+						baseRef: "main",
+					},
+				);
+			});
+		});
+
 		it("keeps the user's GIT_SSH_COMMAND for the fetch", async () => {
 			const mainRoot = createMainRoot();
 			const execLog: ExecCall[] = [];

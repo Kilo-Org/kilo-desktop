@@ -315,7 +315,6 @@ export class LlamaRouterManager {
 	#ensureRequestId = 0;
 	#latestEnsure:
 		| {
-				readonly id: number;
 				readonly key: Promise<string | null>;
 				readonly result: Promise<LlamaRouterConnection | null>;
 		  }
@@ -361,7 +360,7 @@ export class LlamaRouterManager {
 		const result = this.#ensureRunning(models, settings, requestId, resolveKey).finally(() => {
 			resolveKey(null);
 		});
-		this.#latestEnsure = { id: requestId, key, result };
+		this.#latestEnsure = { key, result };
 		return result;
 	}
 

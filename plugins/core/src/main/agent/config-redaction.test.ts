@@ -349,9 +349,15 @@ describe("config-redaction", () => {
 		});
 	});
 
-	it("handles deeply nested `?` fragments iteratively without stack overflow", () => {
-		const deepQuestionFragment = `https://example.com/#${"?".repeat(20_000)}token=secret`;
-		const result = redactConfigObject({ url: deepQuestionFragment });
-		expect(result.url).toBe(`https://example.com/#${"?".repeat(20_000)}token=${REDACTED}`);
+	it("handles deeply nested `?` fragments in linear time without stack overflow", () => {
+		const manyQuestions = `https://example.com/#${"?".repeat(100_000)}token=secret`;
+		expect(redactConfigObject({ url: manyQuestions }).url).toBe(
+			`https://example.com/#${"?".repeat(100_000)}token=${REDACTED}`,
+		);
+
+		const chainedQueries = `https://example.com/#${"a=?".repeat(20_000)}token=secret`;
+		expect(redactConfigObject({ url: chainedQueries }).url).toBe(
+			`https://example.com/#${"a=?".repeat(20_000)}token=${REDACTED}`,
+		);
 	});
 });

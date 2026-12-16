@@ -115,30 +115,41 @@ function redactParamList(rawParams: string): string {
 }
 
 function redactFragmentPair(pair: string): string {
-	let out = "";
-	let rest = pair;
-	while (rest.length > 0) {
-		const eqIdx = rest.indexOf("=");
-		if (eqIdx === -1) return out + rest;
-		const qIdx = rest.indexOf("?");
-		if (qIdx !== -1 && qIdx < eqIdx) {
-			out += rest.slice(0, qIdx + 1);
-			rest = rest.slice(qIdx + 1);
+	const parts: string[] = [];
+	let cursor = 0;
+	while (cursor < pair.length) {
+		const eqIdx = pair.indexOf("=", cursor);
+		if (eqIdx === -1) {
+			parts.push(pair.slice(cursor));
+			return parts.join("");
+		}
+		const lastQBeforeEq = pair.lastIndexOf("?", eqIdx - 1);
+		if (lastQBeforeEq >= cursor) {
+			parts.push(pair.slice(cursor, lastQBeforeEq + 1));
+			cursor = lastQBeforeEq + 1;
 			continue;
 		}
-		const paramName = rest.slice(0, eqIdx);
-		const paramValue = rest.slice(eqIdx + 1);
-		if (isEnvPlaceholder(paramValue)) return out + rest;
-		if (isSensitiveParamName(paramName)) return `${out}${paramName}=${REDACTED}`;
-		const valQIdx = paramValue.indexOf("?");
-		if (valQIdx !== -1 && paramValue.includes("=", valQIdx + 1)) {
-			out += `${paramName}=${paramValue.slice(0, valQIdx + 1)}`;
-			rest = paramValue.slice(valQIdx + 1);
-			continue;
+		const paramName = pair.slice(cursor, eqIdx);
+		const valueStart = eqIdx + 1;
+		if (isSensitiveParamName(paramName)) {
+			const paramValue = pair.slice(valueStart);
+			parts.push(isEnvPlaceholder(paramValue) ? pair.slice(cursor) : `${paramName}=${REDACTED}`);
+			return parts.join("");
 		}
-		return out + rest;
+		const valQIdx = pair.indexOf("?", valueStart);
+		if (valQIdx !== -1) {
+			const nextEqIdx = pair.indexOf("=", valQIdx + 1);
+			if (nextEqIdx !== -1) {
+				const lastQBeforeNextEq = pair.lastIndexOf("?", nextEqIdx - 1);
+				parts.push(pair.slice(cursor, lastQBeforeNextEq + 1));
+				cursor = lastQBeforeNextEq + 1;
+				continue;
+			}
+		}
+		parts.push(pair.slice(cursor));
+		return parts.join("");
 	}
-	return out;
+	return parts.join("");
 }
 
 function redactFragment(fragment: string): string {

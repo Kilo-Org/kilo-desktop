@@ -416,10 +416,14 @@ export class ChatComposerPage {
 			dock.y,
 			"The composer dock should sit in the bottom part of the Agent pane",
 		).toBeGreaterThan(pane.y + pane.height * 0.6);
+		const outerDock = await boxOf(
+			this.composerDock().locator("xpath=../.."),
+			"The composer dock including its bottom padding",
+		);
 		expect(
-			dock.y + dock.height,
-			"The composer dock should stay inside the Agent pane",
-		).toBeLessThanOrEqual(pane.y + pane.height + 1);
+			Math.abs(outerDock.y + outerDock.height - (pane.y + pane.height)),
+			"The composer dock should reach the Agent pane bottom",
+		).toBeLessThanOrEqual(1);
 		expect(composer.x, "The composer should start inside the window").toBeGreaterThanOrEqual(0);
 		expect(composer.y, "The composer should start inside the window").toBeGreaterThanOrEqual(0);
 		expect(

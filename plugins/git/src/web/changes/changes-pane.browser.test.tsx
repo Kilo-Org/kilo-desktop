@@ -536,20 +536,26 @@ index 0000000..5555555
 
 		await renderView();
 		await waitForTreePath("README.md");
-		await expect.element(page.getByTestId("git-diff-mode-select")).toHaveTextContent("Uncommitted");
+		await expect
+			.element(page.getByTestId("git-diff-mode-select").getByText("Uncommitted"))
+			.toBeVisible();
 
-		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-select"]')!);
+		await page.getByTestId("git-diff-mode-select").click();
 		await expect.element(page.getByTestId("git-diff-mode-committed")).toBeVisible();
-		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-committed"]')!);
+		await page.getByTestId("git-diff-mode-committed").click();
 		await waitForTreePath("src/later.ts");
-		await expect.element(page.getByTestId("git-diff-mode-select")).toHaveTextContent("Committed");
+		await expect
+			.element(page.getByTestId("git-diff-mode-select").getByText("Committed"))
+			.toBeVisible();
 		expect(urls.some((url) => url.includes("mode=committed"))).toBe(true);
 
-		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-select"]')!);
+		await page.getByTestId("git-diff-mode-select").click();
 		await expect.element(page.getByTestId("git-diff-mode-uncommitted")).toBeVisible();
-		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-uncommitted"]')!);
+		await page.getByTestId("git-diff-mode-uncommitted").click();
 		await waitForTreePath("README.md");
-		await expect.element(page.getByTestId("git-diff-mode-select")).toHaveTextContent("Uncommitted");
+		await expect
+			.element(page.getByTestId("git-diff-mode-select").getByText("Uncommitted"))
+			.toBeVisible();
 	});
 
 	it("shows committed empty state and 422 base-resolution errors cleanly", async () => {
@@ -569,24 +575,28 @@ index 0000000..5555555
 		await renderView();
 		await waitForTreePath("README.md");
 
-		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-select"]')!);
+		await page.getByTestId("git-diff-mode-select").click();
 		await expect.element(page.getByTestId("git-diff-mode-committed")).toBeVisible();
-		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-committed"]')!);
+		await page.getByTestId("git-diff-mode-committed").click();
 		await expect
-			.element(page.getByTestId("git-diff-empty"))
-			.toHaveTextContent("No committed changes against main.");
+			.element(page.getByTestId("git-diff-empty").getByText("No committed changes against main."))
+			.toBeVisible();
 
 		committedStatus = 422;
-		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-select"]')!);
+		await page.getByTestId("git-diff-mode-select").click();
 		await expect.element(page.getByTestId("git-diff-mode-uncommitted")).toBeVisible();
-		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-uncommitted"]')!);
+		await page.getByTestId("git-diff-mode-uncommitted").click();
 		await waitForTreePath("README.md");
-		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-select"]')!);
+		await page.getByTestId("git-diff-mode-select").click();
 		await expect.element(page.getByTestId("git-diff-mode-committed")).toBeVisible();
-		fireEvent.click(document.querySelector('[data-qa-id="git-diff-mode-committed"]')!);
+		await page.getByTestId("git-diff-mode-committed").click();
 		await expect
-			.element(page.getByTestId("git-diff-error"))
-			.toHaveTextContent("Could not determine a default branch to compare against.");
+			.element(
+				page
+					.getByTestId("git-diff-error")
+					.getByText("Could not determine a default branch to compare against."),
+			)
+			.toBeVisible();
 		expect(document.querySelector('[data-qa-id="git-diff-init"]')).toBeNull();
 	});
 });

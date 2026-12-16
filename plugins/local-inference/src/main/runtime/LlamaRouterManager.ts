@@ -380,7 +380,6 @@ export class LlamaRouterManager {
 			this.#setStatus({ status: "idle" });
 			return null;
 		}
-		const generation = this.#generation;
 		const resolvedDefaults = this.#options.defaultContextLength
 			? await this.#resolveDefaultContexts(availableModels, settings)
 			: undefined;
@@ -394,9 +393,6 @@ export class LlamaRouterManager {
 		if (this.#start && this.#key === nextKey) return this.#start;
 		if (this.#ensureRequestId !== requestId) {
 			return this.#coalesceSupersededEnsure(nextKey);
-		}
-		if (this.#generation !== generation) {
-			throw new Error("Local inference startup was cancelled.");
 		}
 		if (this.#child || this.#start) await this.#stop();
 		if (this.#disposed) throw new Error("Local inference has been disposed.");
@@ -461,6 +457,8 @@ export class LlamaRouterManager {
 		models: readonly LocalModel[],
 		settings: LocalServerSettings = this.#settings,
 	): Promise<LlamaRouterConnection | null> {
+		this.#ensureRequestId += 1;
+		this.#latestEnsure = undefined;
 		await this.#stop();
 		return this.ensureRunning(models, settings);
 	}

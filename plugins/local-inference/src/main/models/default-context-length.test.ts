@@ -189,6 +189,12 @@ describe("default context length sizing", () => {
 			),
 		).toBe(3);
 		expect(
+			effectiveParallelSlots(sampleModel({ settings: { llamaFlags: { np: "1" } } }), undefined, {
+				title: "Recipe",
+				llamaFlags: { parallel: "8" },
+			}),
+		).toBe(1);
+		expect(
 			effectiveParallelSlots(
 				sampleModel({ settings: { llamaFlags: { parallel: "1" } } }),
 				{ llamaFlags: { np: "2" } },
@@ -198,6 +204,12 @@ describe("default context length sizing", () => {
 		// Multi-line flag values are dropped by launchFlags and must not be parsed as parallel slots.
 		expect(
 			effectiveParallelSlots(sampleModel({ settings: { llamaFlags: { parallel: "1\nfoo = 2" } } })),
+		).toBe(4);
+		expect(
+			effectiveParallelSlots(sampleModel(), undefined, {
+				title: "Recipe",
+				llamaFlags: { parallel: "1\nfoo = 2" },
+			}),
 		).toBe(4);
 	});
 

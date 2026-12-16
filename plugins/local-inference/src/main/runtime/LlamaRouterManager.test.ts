@@ -769,4 +769,44 @@ describe("LlamaRouterManager", () => {
 		expect(firstConn).toEqual(secondConn);
 		expect(ctx.spawn).toHaveBeenCalledTimes(2);
 	});
+
+	it("does not cancel a newer ensureRunning when a prior startup fails during context lookup", async () => {
+		let releaseLookup!: (value: number | undefined) => void;
+		const defaultContextLength = vi.fn(
+			() =>
+				new Promise<number | undefined>((resolve) => {
+					releaseLookup = resolve;
+				}),
+		);
+		const failingChild = child();
+		const healthyChild = child();
+		const ctx = await setup(failingChild, { defaultContextLength });
+		ctx.spawn.mockReturnValueOnce(failingChild).mockReturnValueOnce(healthyChild);
+		ctx.fetch.mockImplementation(async (url: string | URL | Request) => {
+			if (String(url).endsWith("/health") && ctx.spawn.mock.calls.length === 1) {
+				throw new Error("ECONNREFUSED");
+			}
+			return new Response("{}", { status: 200 });
+		});
+
+		const failingModel: LocalModel = {
+			...model("failing-model"),
+			settings: { contextLength: 16_384 },
+		};
+		const nextModel = model("next-model");
+
+		const first = ctx.manager.ensureRunning([failingModel]);
+		await vi.waitFor(() => expect(ctx.spawn).toHaveBeenCalledTimes(1));
+
+		const second = ctx.manager.ensureRunning([nextModel]);
+		await vi.waitFor(() => expect(defaultContextLength).toHaveBeenCalledOnce());
+
+		failingChild.crash();
+		await expect(first).rejects.toThrow("llama-server exited before becoming healthy.");
+
+		releaseLookup(32_768);
+		await expect(second).resolves.toMatchObject({ port: 43123 });
+		expect(ctx.spawn).toHaveBeenCalledTimes(2);
+		expect(ctx.manager.status).toEqual({ status: "ready", loadedModelIds: [] });
+	});
 });

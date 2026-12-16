@@ -101,7 +101,8 @@ export function effectiveParallelSlots(
 ): number {
 	return (
 		parseParallelFlag(serverSettings?.llamaFlags) ??
-		parseParallelFlag(launchFlags(model, recipe)) ??
+		parseParallelFlag(launchFlags(model, null)) ??
+		parseParallelFlag(launchFlags({ ...model, settings: undefined }, recipe)) ??
 		DEFAULT_LLAMA_SERVER_PARALLEL
 	);
 }

@@ -5,6 +5,7 @@ import {
 	createProviderEntry,
 	hiddenContextWindows,
 	renderModelPreset,
+	requestContextLength,
 } from "./kilo-provider-config";
 
 const models: LocalModel[] = [
@@ -142,6 +143,33 @@ n-gpu-layers = 99
 model = /models/Qwen 3.gguf
 ctx-size = 16384
 `);
+	});
+
+	describe("requestContextLength", () => {
+		it("is the context the preset runs the model with", () => {
+			expect(requestContextLength(models[0]!, null, {})).toBe(32_768);
+			expect(
+				requestContextLength({ ...models[0]!, settings: { contextLength: 16_384 } }, null, {}),
+			).toBe(16_384);
+			expect(requestContextLength({ ...models[0]!, maxContextLength: 8192 }, null, {})).toBe(8192);
+		});
+
+		it("splits the context across parallel slots unless the KV cache is unified", () => {
+			const model = { ...models[0]!, settings: { contextLength: 32_768 } };
+			expect(requestContextLength(model, null, { np: "4" })).toBe(8_192);
+			expect(requestContextLength(model, null, { parallel: "4", "kv-unified": "" })).toBe(32_768);
+		});
+
+		it("lets the model's own unified-KV flag override the server's, as its other flags do", () => {
+			const off = { ...models[0]!, settings: { contextLength: 32_768, llamaFlags: { kvu: "0" } } };
+			expect(requestContextLength(off, null, { np: "4", "kv-unified": "" })).toBe(8_192);
+
+			const on = {
+				...models[0]!,
+				settings: { contextLength: 32_768, llamaFlags: { kvu: "true" } },
+			};
+			expect(requestContextLength(on, null, { np: "4", "kv-unified": "0" })).toBe(32_768);
+		});
 	});
 
 	it.each([

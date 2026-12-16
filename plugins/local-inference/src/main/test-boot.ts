@@ -121,6 +121,8 @@ export function fakeProxy() {
 	});
 	return {
 		close,
+		/** The options the entry gave the proxy (how it reads each model's settings). */
+		options: () => options!,
 		/** Whether the entry tells the proxy to keep Kilo's prompt and tools for a model. */
 		includeKiloContext: (modelId: string) => options!.getIncludeKiloContext?.(modelId),
 		create: ((given) => {

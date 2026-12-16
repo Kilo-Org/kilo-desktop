@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { HTML_RENDER_SYSTEM_PROMPT, VERIFY_BEFORE_CLAIMING_SYSTEM_PROMPT } from "../../contracts";
+import {
+	DESKTOP_CONTEXT_END,
+	DESKTOP_CONTEXT_START,
+	HTML_RENDER_SYSTEM_PROMPT,
+	VERIFY_BEFORE_CLAIMING_SYSTEM_PROMPT,
+} from "../../contracts";
 import { chatSystemPrompt, sessionFolders, workspaceSystemPrompt } from "./system-prompt";
 
 const FOLDERS = [
@@ -18,22 +23,37 @@ describe("chat system prompts", () => {
 	it("has no workspace context without a primary folder", () => {
 		expect(workspaceSystemPrompt([])).toBeUndefined();
 		expect(chatSystemPrompt([], [" "])).toBe(
-			`${HTML_RENDER_SYSTEM_PROMPT}\n\n${VERIFY_BEFORE_CLAIMING_SYSTEM_PROMPT}`,
+			[
+				DESKTOP_CONTEXT_START,
+				HTML_RENDER_SYSTEM_PROMPT,
+				VERIFY_BEFORE_CLAIMING_SYSTEM_PROMPT,
+				DESKTOP_CONTEXT_END,
+			].join("\n\n"),
 		);
 	});
 
 	it("joins the context, when to show visuals, verifying before claiming and session instructions", () => {
 		expect(chatSystemPrompt([], ["One", "Two"])).toBe(
-			`${HTML_RENDER_SYSTEM_PROMPT}\n\n${VERIFY_BEFORE_CLAIMING_SYSTEM_PROMPT}\n\nOne\n\nTwo`,
+			[
+				DESKTOP_CONTEXT_START,
+				HTML_RENDER_SYSTEM_PROMPT,
+				VERIFY_BEFORE_CLAIMING_SYSTEM_PROMPT,
+				"One",
+				"Two",
+				DESKTOP_CONTEXT_END,
+			].join("\n\n"),
 		);
-		const prompt = chatSystemPrompt(FOLDERS, ["One"]);
-		expect(prompt.indexOf("Workspace context")).toBe(0);
-		expect(prompt.indexOf(HTML_RENDER_SYSTEM_PROMPT)).toBeGreaterThan(0);
-		expect(prompt.indexOf(VERIFY_BEFORE_CLAIMING_SYSTEM_PROMPT)).toBeGreaterThan(
-			prompt.indexOf(HTML_RENDER_SYSTEM_PROMPT),
-		);
-		expect(prompt.endsWith(`${VERIFY_BEFORE_CLAIMING_SYSTEM_PROMPT}\n\nOne`)).toBe(true);
 		expect(chatSystemPrompt(FOLDERS, [])).toContain("desktop_chat_html_render");
+	});
+
+	it("wraps everything in the Desktop context lines, session instructions last", () => {
+		const parts = chatSystemPrompt(FOLDERS, ["Session"]).split("\n\n");
+		expect(parts[0]).toBe(DESKTOP_CONTEXT_START);
+		expect(parts[1]).toContain("Workspace context");
+		expect(parts[2]).toBe(HTML_RENDER_SYSTEM_PROMPT);
+		expect(parts[3]).toBe(VERIFY_BEFORE_CLAIMING_SYSTEM_PROMPT);
+		expect(parts[4]).toBe("Session");
+		expect(parts.at(-1)).toBe(DESKTOP_CONTEXT_END);
 	});
 
 	it("asks the agent to read the README before saying a tool is missing, and to claim only work it did", () => {

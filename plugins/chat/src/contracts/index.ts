@@ -16,6 +16,7 @@ export * from "./commands";
 export * from "./composer";
 export * from "./drafts";
 export * from "./html-pages";
+export * from "./instructions";
 export * from "./media-viewers";
 export * from "./model-sources";
 export * from "./panes";

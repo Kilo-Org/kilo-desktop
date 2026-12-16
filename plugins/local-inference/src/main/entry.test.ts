@@ -13,6 +13,7 @@ import {
 	type LocalModel,
 	type ModelCatalogAccess,
 } from "../contracts";
+import { DEFAULT_LOCAL_CONTEXT_LENGTH } from "../shared/settings/context-limits";
 import { catalogModel, catalogStandIn } from "./test-catalog";
 import {
 	bootLocalInferenceMain as boot,
@@ -817,6 +818,23 @@ describe("kilo.local-inference in main", () => {
 				llamaFlags: { "spec-type": "draft-mtp" },
 			});
 			expect(host.models.getState().models[0]?.launchRecipe).toEqual(listed?.launchRecipe);
+		});
+
+		it("tells the proxy each model's context as its preset launches it", async () => {
+			const recipes = launchRecipeStandIn("test.recipes", () => null);
+			const host = await boot({ plugins: [recipes.registration] });
+			const added = await host.models.methods.addModel({
+				path: await gguf(await temporaryDirectory(), "a.gguf"),
+			});
+
+			expect(host.proxy.options().getContextLength?.(added.id)).toBe(DEFAULT_LOCAL_CONTEXT_LENGTH);
+
+			recipes.setRecipe(() => ({ title: "Tuned", contextLength: 16_384 }));
+			await vi.waitFor(
+				() => expect(host.proxy.options().getContextLength?.(added.id)).toBe(16_384),
+				WAIT,
+			);
+			expect(host.proxy.options().getContextLength?.("unknown")).toBeUndefined();
 		});
 
 		it("skips a launch recipe that violates the schema without breaking model sync", async () => {

@@ -83,6 +83,7 @@ import { ModelDownloadManager } from "./catalog/ModelDownloadManager";
 import { importOriginLocalInference, type OriginLocalInferenceStore } from "./import-origin";
 import { LocalInferenceService } from "./inference/LocalInferenceService";
 import { importAnacondaDesktopModels } from "./integrations/anaconda-desktop";
+import { requestContextLength } from "./integrations/kilo-provider-config";
 import { createKiloProvider } from "./kilo-provider";
 import { LocalModelRegistry } from "./models/LocalModelRegistry";
 import { allocateLoopbackPort } from "./runtime/allocatePort";
@@ -356,6 +357,15 @@ export function createLocalInferenceMainEntry(
 					const model = modelFor(modelId);
 					if (model && modelLacksToolCalling(model)) return false;
 					return model?.settings?.includeKiloContext;
+				},
+				getContextLength: (modelId) => {
+					const model = modelFor(modelId);
+					if (!model) return undefined;
+					return requestContextLength(
+						withMaxContextLength(model),
+						launchRecipes.recipeFor(model),
+						service.serverSettings().llamaFlags ?? {},
+					);
 				},
 			};
 			const proxy = (options.createProxy ?? ((o) => new LocalChatProxy(o)))(proxyOptions);

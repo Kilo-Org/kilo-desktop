@@ -413,7 +413,8 @@ export function ModelSettingsPanel({
 								) : (
 									<FieldDescription>
 										Gives this model Kilo’s coding instructions and tools so it can edit files and
-										run commands. Turn off for faster, chat-only replies.
+										run commands. Turn off for faster, chat-only replies; workspace instructions
+										(AGENTS.md) are still included, trimmed to fit the context length.
 									</FieldDescription>
 								)}
 							</FieldContent>

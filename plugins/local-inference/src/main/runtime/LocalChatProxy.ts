@@ -5,6 +5,11 @@ import {
 	type LocalModelSettings,
 } from "../../shared/settings/model-settings";
 import { LOOPBACK_HOST } from "../../shared/settings/server-settings";
+import {
+	extractInstructionBlocks,
+	localInstructionsBudget,
+	localSystemContent,
+} from "./instruction-blocks";
 import { isChatTemplateError, needsStrictHistory, strictChatHistory } from "./strict-chat-history";
 
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
@@ -69,6 +74,8 @@ export interface LocalChatProxyOptions {
 		  >
 		| undefined;
 	readonly getIncludeKiloContext?: (modelId: string) => boolean | undefined;
+	/** The model's context in tokens, as it is launched; sizes the instructions a compact prompt keeps. */
+	readonly getContextLength?: (modelId: string) => Promise<number | undefined> | number | undefined;
 }
 
 export interface LocalChatProxyConnection {
@@ -82,11 +89,14 @@ export interface LocalChatProxyConnection {
  * leaves the router on 127.0.0.1. Requests keep Kilo's full prompt and tools
  * by default; a model whose "Coding tools and instructions" is explicitly off
  * gets a compact chat-only system prompt with tools stripped, for faster
- * replies. When a model's chat template rejects the request (Gemma's only
- * takes alternating user/assistant turns, so tool turns left by another model
- * break it), the proxy retries with the history as plain text, then without
- * tools, before returning the error. Non-chat OpenAI-compatible routes pass
- * through unchanged. Chat
+ * replies. The compact prompt still keeps the workspace's instruction files
+ * (AGENTS.md, Kilo's `Instructions from:` blocks) after it, within a quarter
+ * of the model's context (`localInstructionsBudget`), because they are the
+ * person's own rules for the project. When a model's chat template rejects
+ * the request (Gemma's only takes alternating user/assistant turns, so tool
+ * turns left by another model break it), the proxy retries with the history
+ * as plain text, then without tools, before returning the error. Non-chat
+ * OpenAI-compatible routes pass through unchanged. Chat
  * completions load the requested GGUF first so curl and other clients work
  * while models are still cold (`--no-models-autoload`).
  */
@@ -232,12 +242,17 @@ export class LocalChatProxy {
 			if (modelId && this.#options.prepareModel) {
 				await this.#options.prepareModel(modelId);
 			}
+			const includeKiloContext = modelId
+				? this.#options.getIncludeKiloContext?.(modelId) !== false
+				: true;
 			const forwardedBody = isChat
 				? compactChatBody(body, {
 						...(modelId ? this.#options.getSamplingSettings?.(modelId) : undefined),
-						includeKiloContext: modelId
-							? this.#options.getIncludeKiloContext?.(modelId) !== false
-							: true,
+						includeKiloContext,
+						// Only a compact prompt keeps instructions within a budget.
+						instructionsBudget: includeKiloContext
+							? 0
+							: localInstructionsBudget(await this.#contextLength(modelId)),
 					})
 				: body;
 			const send = (attempt: Buffer) =>
@@ -306,6 +321,24 @@ export class LocalChatProxy {
 			}
 		} finally {
 			response.off("close", cancelUpstream);
+		}
+	}
+
+	/**
+	 * The model's context, which only sizes the instructions a compact prompt
+	 * keeps: a lookup that fails is logged and treated as unknown
+	 * (`localInstructionsBudget` then assumes a small context), not as a
+	 * failed request.
+	 */
+	async #contextLength(modelId: string | undefined): Promise<number | undefined> {
+		if (!modelId || !this.#options.getContextLength) return undefined;
+		try {
+			return await this.#options.getContextLength(modelId);
+		} catch (error) {
+			this.#options.logger.warn(
+				`Could not read the context of local model ${modelId}; sizing its instructions for a small context: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			return undefined;
 		}
 	}
 }
@@ -403,6 +436,7 @@ function compactChatBody(
 		maxResponseTokens?: number | undefined;
 		llamaFlags?: Record<string, string> | undefined;
 		includeKiloContext?: boolean;
+		instructionsBudget: number;
 	},
 ): Buffer {
 	const payload: unknown = JSON.parse(body.toString("utf8"));
@@ -416,7 +450,14 @@ function compactChatBody(
 				// Without tools, earlier tool turns are only text to the model; as
 				// text they also suit templates that reject tool roles.
 				messages: [
-					{ role: "system", content: LOCAL_SYSTEM_PROMPT },
+					{
+						role: "system",
+						content: localSystemContent(
+							LOCAL_SYSTEM_PROMPT,
+							extractInstructionBlocks(record.messages),
+							overlays.instructionsBudget,
+						),
+					},
 					...(needsStrictHistory(turns) ? strictChatHistory(turns) : turns),
 				],
 			};

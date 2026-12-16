@@ -278,6 +278,19 @@ describe("ModelDownloadManager", () => {
 		);
 	});
 
+	it("saves the catalog's tool-calling capability with the registered model", async () => {
+		const { manager, addModel } = await setup({}, [artifact({ toolCalling: false })]);
+
+		await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+		await waitForStatus(manager, "completed");
+
+		expect(addModel).toHaveBeenCalledWith(
+			expect.objectContaining({
+				catalog: expect.objectContaining({ modelId: "catalog-model", toolCalling: false }),
+			}),
+		);
+	});
+
 	it("removes a promoted artifact when model registration fails", async () => {
 		const addModel = vi.fn(async () => {
 			throw new Error("Registry unavailable");

@@ -20,6 +20,12 @@ export interface ModelSourceState {
 	readonly modelIds: readonly string[];
 	/** True until `modelIds` is known. */
 	readonly pending: boolean;
+	/**
+	 * Models that cannot call tools, so they get no coding tools: they cannot
+	 * edit files or run commands. The composer marks the model chip when one
+	 * is selected.
+	 */
+	readonly chatOnlyModelIds?: readonly string[];
 }
 
 /**

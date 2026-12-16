@@ -10,6 +10,8 @@ import {
 	LOCAL_MODEL_SERVER_SETTINGS_SECTION,
 	OPEN_SETTINGS_TOOL,
 	ROUTER_DAEMON_KEY,
+	type LocalModel,
+	type ModelCatalogAccess,
 } from "../contracts";
 import { catalogModel, catalogStandIn } from "./test-catalog";
 import {
@@ -461,6 +463,150 @@ describe("kilo.local-inference in main", () => {
 			});
 			await vi.waitFor(() => expect(second.source.downloadUrl).toHaveBeenCalled(), WAIT);
 			expect(first.source.downloadUrl).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("coding tools for catalog models without tool calling", () => {
+		const NO_TOOLS = { chat: true, embedding: false, vision: false, toolCalling: false };
+		const UNKNOWN = { chat: true, embedding: false, vision: false };
+		const HOUR = 60 * 60 * 1000;
+
+		/** Boots with one catalog model registered as if downloaded; `catalog` is its saved ref. */
+		async function bootWithCatalogModel(
+			catalog: Record<string, unknown>,
+			models = [catalogModel()],
+			options: { access?: ModelCatalogAccess; now?: () => number } = {},
+		) {
+			const file = await gguf(await temporaryDirectory(), "catalog.gguf");
+			const stand = catalogStandIn({
+				models,
+				...(options.access ? { access: options.access } : {}),
+			});
+			const host = await boot({
+				plugins: [stand.registration],
+				...(options.now ? { now: options.now } : {}),
+				importAnacondaDesktopModels: async (add) => {
+					await add({
+						path: file,
+						name: "Catalog model",
+						catalog: { modelId: "llama", quantizationId: "llama-q4", ...catalog },
+					});
+				},
+			});
+			await vi.waitFor(() => expect(host.models.getState().models).toHaveLength(1), WAIT);
+			return { host, stand, model: host.models.getState().models[0]! };
+		}
+		const listedToolCalling = (host: Awaited<ReturnType<typeof boot>>) =>
+			host.models.getState().models[0]?.catalog?.toolCalling;
+		const savedToolCalling = (host: Awaited<ReturnType<typeof boot>>) =>
+			(host.storage.saved.get("models") as { models: LocalModel[] }).models[0]?.catalog
+				?.toolCalling;
+
+		it("saves an older download's answer from its catalog soon after start, and enforces it", async () => {
+			const { host, stand, model } = await bootWithCatalogModel({}, [
+				catalogModel({ capabilities: NO_TOOLS }),
+			]);
+
+			await vi.waitFor(() => expect(listedToolCalling(host)).toBe(false), WAIT);
+			expect(savedToolCalling(host)).toBe(false);
+			expect(stand.source.list).toHaveBeenCalledOnce();
+			await host.models.methods.updateModel({
+				id: model.id,
+				settings: { includeKiloContext: true },
+			});
+			expect(host.proxy.includeKiloContext(model.id)).toBe(false);
+		});
+
+		it("follows the catalog's answer on every read, keeping it for a model the catalog dropped", async () => {
+			const { host, stand } = await bootWithCatalogModel({ toolCalling: false });
+			// The catalog now says the model calls tools.
+			await vi.waitFor(() => expect(savedToolCalling(host)).toBe(true), WAIT);
+
+			stand.setModels([]);
+			await host.server.methods.listCatalog(undefined);
+			expect(savedToolCalling(host)).toBe(true);
+
+			stand.setModels([catalogModel({ capabilities: UNKNOWN })]);
+			await host.server.methods.listCatalog(undefined);
+			await vi.waitFor(() => expect(listedToolCalling(host)).toBeUndefined(), WAIT);
+			expect(savedToolCalling(host)).toBeUndefined();
+		});
+
+		it("reads the catalog on its own at most once a day", async () => {
+			let now = 1_000 * HOUR;
+			const { host, stand } = await bootWithCatalogModel({ toolCalling: true }, undefined, {
+				now: () => now,
+			});
+			await vi.waitFor(() => expect(stand.source.list).toHaveBeenCalledOnce(), WAIT);
+
+			stand.setAccess({ status: "signed-in", accountKey: "account" });
+			await host.main.flush();
+			expect(stand.source.list).toHaveBeenCalledOnce();
+
+			now += 25 * HOUR;
+			stand.setAccess({ status: "signed-in", accountKey: "account" });
+			await vi.waitFor(() => expect(stand.source.list).toHaveBeenCalledTimes(2), WAIT);
+		});
+
+		it("reads the catalog at most once a day even when it never states the model's tool calling", async () => {
+			let now = 1_000 * HOUR;
+			const { host, stand } = await bootWithCatalogModel(
+				{},
+				[catalogModel({ capabilities: UNKNOWN })],
+				{ now: () => now },
+			);
+			await vi.waitFor(() => expect(stand.source.list).toHaveBeenCalledOnce(), WAIT);
+			expect(listedToolCalling(host)).toBeUndefined();
+
+			stand.setAccess({ status: "signed-in", accountKey: "account" });
+			await host.main.flush();
+			expect(stand.source.list).toHaveBeenCalledOnce();
+
+			now += 25 * HOUR;
+			stand.setAccess({ status: "signed-in", accountKey: "account" });
+			await vi.waitFor(() => expect(stand.source.list).toHaveBeenCalledTimes(2), WAIT);
+		});
+
+		it("waits for sign-in before reading the catalog", async () => {
+			const { host, stand } = await bootWithCatalogModel(
+				{},
+				[catalogModel({ capabilities: NO_TOOLS })],
+				{
+					access: { status: "signed-out" },
+				},
+			);
+			await host.main.flush();
+			expect(stand.source.list).not.toHaveBeenCalled();
+
+			stand.setAccess({ status: "signed-in", accountKey: "account" });
+
+			await vi.waitFor(() => expect(listedToolCalling(host)).toBe(false), WAIT);
+		});
+
+		it("keeps them off, and refuses to save them on, when the download saved no tool calling", async () => {
+			// Signed out, so only the saved answer is known.
+			const { host, model } = await bootWithCatalogModel({ toolCalling: false }, undefined, {
+				access: { status: "signed-out" },
+			});
+
+			await expect(
+				host.models.methods.updateModel({
+					id: model.id,
+					settings: { includeKiloContext: true, temperature: 0.2 },
+				}),
+			).resolves.toEqual(expect.objectContaining({ settings: { temperature: 0.2 } }));
+			expect(host.proxy.includeKiloContext(model.id)).toBe(false);
+		});
+
+		it("leaves them to the person when the model can call tools", async () => {
+			const { host, model } = await bootWithCatalogModel({ toolCalling: true });
+
+			await host.models.methods.updateModel({
+				id: model.id,
+				settings: { includeKiloContext: true },
+			});
+
+			expect(host.proxy.includeKiloContext(model.id)).toBe(true);
 		});
 	});
 

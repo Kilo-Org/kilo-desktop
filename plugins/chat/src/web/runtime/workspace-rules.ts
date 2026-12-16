@@ -44,20 +44,3 @@ export async function readFolderRules(
 		`Could not read instructions for ${directory}${response ? ` (${String(response.status)})` : ""}`,
 	);
 }
-
-/**
- * Creates or replaces the project `AGENTS.md` Kilo loads for `directory`,
- * answering the folder's rules after the write. Unconditional: the server
- * takes no precondition, so callers can't make it create-only.
- */
-export async function writeFolderRules(
-	connection: ServerConnection,
-	directory: string,
-	content: string,
-): Promise<FolderRules> {
-	const { data } = await directoryClient(connection, directory).config.rulesUpdate(
-		{ content },
-		{ throwOnError: true },
-	);
-	return { directory, target: data.target, files: data.files };
-}

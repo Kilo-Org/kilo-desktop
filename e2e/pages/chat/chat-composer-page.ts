@@ -490,22 +490,6 @@ export class ChatComposerPage {
 	}
 
 	/**
-	 * The footer under the open chat's composer names the instruction files
-	 * the packaged Kilo CLI reports for its folder (or that there are none):
-	 * the read resolved, rather than staying pending ("Instructions"), finding
-	 * no `config.rules` ("Instructions unavailable") or failing.
-	 */
-	async verifyInstructionsInFooter(): Promise<void> {
-		await expectElementToContainText(
-			this.agentPane()
-				.getByTestId("kilo-composer-footer")
-				.getByTestId("kilo-instructions-selector-trigger"),
-			/No instructions|\.md\b|\d+ instruction files/u,
-			{ message: "The composer footer should name the instructions Kilo reports for the chat" },
-		);
-	}
-
-	/**
 	 * The work session took its chat's title: its session list row and the
 	 * open session's header name it. Requires the session to be open.
 	 */

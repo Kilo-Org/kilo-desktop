@@ -6,7 +6,6 @@ import type {
 	ComposerActionImplementation,
 	ComposerActionStateProps,
 } from "../../contracts";
-import { instructionsAction } from "../instructions/instructions-action";
 import { agentAction } from "../selection/kilo-agent-selector";
 import { chatOnlyModelAction } from "../selection/chat-only-model-badge";
 import { approvalAction } from "../selection/kilo-approval-selector";
@@ -57,5 +56,4 @@ export const BUILTIN_COMPOSER_ACTIONS: Readonly<Record<string, ComposerActionImp
 	approval: approvalAction,
 	"unavailable-folders": unavailableFoldersFooterAction,
 	"unavailable-folders-draft": unavailableFoldersDraftAction,
-	instructions: instructionsAction,
 };

@@ -5,9 +5,8 @@ import type { ServerConnection } from "@kilo-desktop/plugin-core/contracts";
 import { readFolderRules, type FolderRules, type RulesReader } from "./workspace-rules";
 
 /*
- * The window's cache of a folder's instruction files (`config.rules`), shared
- * by the composer's Instructions popover and the system prompt each turn
- * sends: the popover's refetch and Create refresh what prompts read.
+ * The window's cache of a folder's instruction files (`config.rules`), read
+ * for the system prompt each turn sends.
  *
  * A turn never waits on a folder the cache can answer: cached rules are used
  * as they are and refreshed in the background once older than

@@ -32,7 +32,6 @@ test.describe("kilo.chat @smoke", () => {
 
 		await chatComposerPage.verifyChatStarted(chatSmokeData.prompt);
 		await chatComposerPage.verifyAssistantReplyVisible(chatSmokeData.reply);
-		await chatComposerPage.verifyInstructionsInFooter();
 		await chatComposerPage.verifySessionTitled(chatSmokeData.title);
 	});
 });

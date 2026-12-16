@@ -1,8 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
 
-import type { DomainObjectHandle } from "@kilo-desktop/kernel";
-import type { Navigation } from "@kilo-desktop/plugin-shell/contracts";
-
 import type { ModelSourceStatus } from "../../contracts";
 import type { ModelSelectorEffortOption } from "./model-selector";
 import type { KiloModelCatalog, KiloModelRef } from "./model-catalog";
@@ -53,25 +50,6 @@ export function isLockedChatOnlyModel(
 	model: KiloModelRef | undefined,
 ): boolean {
 	return sourceLists(source, model, (active) => active.lockedChatOnlyModelIds);
-}
-
-/**
- * Opens where a chat-only `model`'s coding tools are turned on: the source's
- * own deep link, else its settings section. Undefined when there is nothing
- * to change (the model can't call tools) or nowhere to go.
- */
-export function codingToolsOpener(
-	source: ActiveModelSource,
-	model: KiloModelRef,
-	navigation: DomainObjectHandle<typeof Navigation> | null,
-): (() => Promise<void>) | undefined {
-	if (isLockedChatOnlyModel(source, model)) return undefined;
-	const { openModelSettings, settingsSection } = source;
-	if (openModelSettings) return () => openModelSettings(model.modelID);
-	if (navigation && settingsSection) {
-		return () => navigation.methods.openSettings({ section: settingsSection });
-	}
-	return undefined;
 }
 
 type ChatModelSelectionStatus = {

@@ -380,7 +380,7 @@ export class FakeKiloServer {
 		}
 		if (url.pathname === "/config/rules") {
 			await this.rulesGate;
-			return this.#rules(request.method, recorded);
+			return this.#rules(recorded);
 		}
 		if (url.pathname === "/command") {
 			await this.commandsGate;
@@ -560,21 +560,15 @@ export class FakeKiloServer {
 	}
 
 	/**
-	 * `/config/rules` as Kilo serves it: the directory's project instruction
-	 * files (GET), or its `AGENTS.md` written with the given content (PUT).
+	 * `/config/rules` as Kilo serves it: the directory's project instruction files.
 	 */
-	#rules(method: string, recorded: RecordedRequest): Response {
+	#rules(recorded: RecordedRequest): Response {
 		if (this.rulesUnavailable) return json({ message: "Not found" }, 404);
 		const directory = recorded.directory ?? "/";
 		if (this.rulesFailureStatus !== undefined || this.rulesFailingDirectories.has(directory)) {
 			return json({ message: "Could not read rules" }, this.rulesFailureStatus ?? 500);
 		}
 		const target = `${directory.replace(/\/$/, "")}/AGENTS.md`;
-		if (method === "PUT") {
-			const { content } = recorded.body as { content: string };
-			const others = (this.rules[directory] ?? []).filter((file) => file.path !== target);
-			this.rules[directory] = [{ name: "AGENTS.md", path: target, content }, ...others];
-		}
 		const files = this.rules[directory];
 		return json({
 			scope: "project",

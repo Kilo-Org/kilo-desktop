@@ -7,7 +7,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@kilo-desktop/ui/compon
 
 import type { ComposerActionImplementation } from "../../contracts";
 import {
-	codingToolsOpener,
 	isChatOnlyModel,
 	isLockedChatOnlyModel,
 	useOptionalChatModelSelection,
@@ -29,7 +28,14 @@ export const ChatOnlyModelBadge: FC = () => {
 	const source = selection?.modelSource;
 	if (!source || !model || !isChatOnlyModel(source, model)) return null;
 	const locked = isLockedChatOnlyModel(source, model);
-	const turnOnTools = codingToolsOpener(source, model, navigation);
+	const { openModelSettings, settingsSection } = source;
+	const turnOnTools = locked
+		? undefined
+		: openModelSettings
+			? () => openModelSettings(model.modelID)
+			: navigation && settingsSection
+				? () => navigation.methods.openSettings({ section: settingsSection })
+				: undefined;
 	return (
 		<Popover>
 			<PopoverTrigger

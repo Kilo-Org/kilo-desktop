@@ -9,6 +9,7 @@ import {
 	type FolderRules,
 	type RulesFile,
 } from "../runtime/workspace-rules";
+import { parentOf, relativeTo } from "./folder-paths";
 
 /** A folder whose instruction files the chat gets. */
 export interface RulesFolder {
@@ -81,26 +82,6 @@ function rulesStatus(
 	if (reads.some((read) => read.isError)) return "error";
 	return "unavailable";
 }
-
-const trimSeparators = (path: string) => path.replace(/[\\/]+$/u, "");
-
-function relativeTo(folder: string, path: string): string {
-	const base = trimSeparators(folder);
-	for (const separator of ["/", "\\"]) {
-		if (path.startsWith(`${base}${separator}`)) return path.slice(base.length + 1);
-	}
-	return path;
-}
-
-/** A path compared regardless of separator style and (for Windows drives) case. */
-const comparable = (path: string) => {
-	const slashed = path.replaceAll("\\", "/").replace(/\/+$/u, "");
-	return /^[a-z]:\//iu.test(slashed) ? slashed.toLowerCase() : slashed;
-};
-const parentOf = (path: string) => {
-	const normalized = comparable(path);
-	return normalized.slice(0, normalized.lastIndexOf("/"));
-};
 
 /**
  * An existing instruction file that a new `AGENTS.md` at `target` would

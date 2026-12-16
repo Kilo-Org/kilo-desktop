@@ -313,6 +313,13 @@ export class LlamaRouterManager {
 	#settings: LocalServerSettings = {};
 	#generation = 0;
 	#ensureRequestId = 0;
+	#latestEnsure:
+		| {
+				readonly id: number;
+				readonly key: Promise<string | null>;
+				readonly result: Promise<LlamaRouterConnection | null>;
+		  }
+		| undefined;
 	#executable: string | undefined;
 	#disposed = false;
 
@@ -340,15 +347,33 @@ export class LlamaRouterManager {
 		return this.#options.apiKey;
 	}
 
-	async ensureRunning(
+	ensureRunning(
 		models: readonly LocalModel[],
 		settings: LocalServerSettings = this.#settings,
 	): Promise<LlamaRouterConnection | null> {
-		if (this.#disposed) throw new Error("Local inference has been disposed.");
+		if (this.#disposed) return Promise.reject(new Error("Local inference has been disposed."));
 		this.#settings = settings;
 		const requestId = (this.#ensureRequestId += 1);
+		let resolveKey!: (key: string | null) => void;
+		const key = new Promise<string | null>((resolve) => {
+			resolveKey = resolve;
+		});
+		const result = this.#ensureRunning(models, settings, requestId, resolveKey).finally(() => {
+			resolveKey(null);
+		});
+		this.#latestEnsure = { id: requestId, key, result };
+		return result;
+	}
+
+	async #ensureRunning(
+		models: readonly LocalModel[],
+		settings: LocalServerSettings,
+		requestId: number,
+		resolveKey: (key: string | null) => void,
+	): Promise<LlamaRouterConnection | null> {
 		const availableModels = available(models);
 		if (availableModels.length === 0) {
+			resolveKey(null);
 			const inflight = this.#start;
 			await this.#stop();
 			if (inflight) await inflight.catch(() => undefined);
@@ -367,15 +392,16 @@ export class LlamaRouterManager {
 			resolvedDefaults?.get(model.id),
 		);
 		const nextKey = routerKey(nextPreset, settings);
+		resolveKey(nextKey);
 		if (this.#connection && this.#key === nextKey) return this.#connection;
 		if (this.#start && this.#key === nextKey) return this.#start;
 		if (this.#ensureRequestId !== requestId) {
-			throw new Error("Local inference startup was cancelled.");
+			return this.#coalesceSupersededEnsure(nextKey);
 		}
 		if (this.#child || this.#start) await this.#stop();
 		if (this.#disposed) throw new Error("Local inference has been disposed.");
 		if (this.#ensureRequestId !== requestId) {
-			throw new Error("Local inference startup was cancelled.");
+			return this.#coalesceSupersededEnsure(nextKey);
 		}
 
 		this.#key = nextKey;
@@ -384,6 +410,14 @@ export class LlamaRouterManager {
 		return start.finally(() => {
 			if (this.#start === start) this.#start = undefined;
 		});
+	}
+
+	async #coalesceSupersededEnsure(nextKey: string): Promise<LlamaRouterConnection | null> {
+		const latest = this.#latestEnsure;
+		if (latest && (await latest.key) === nextKey) {
+			return latest.result;
+		}
+		throw new Error("Local inference startup was cancelled.");
 	}
 
 	async #resolveDefaultContexts(
@@ -438,6 +472,7 @@ export class LlamaRouterManager {
 		this.#child = undefined;
 		this.#connection = undefined;
 		this.#start = undefined;
+		this.#latestEnsure = undefined;
 		this.#loads.clear();
 		this.#loaded.clear();
 		this.#loadTail = Promise.resolve();

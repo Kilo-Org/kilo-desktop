@@ -706,4 +706,32 @@ describe("LlamaRouterManager", () => {
 		expect(preset).toContain("[newer-model]");
 		expect(preset).not.toContain("[stale-model]");
 	});
+
+	it("coalesces concurrent identical ensureRunning calls overlapping during default context lookup", async () => {
+		const resolvers: Array<(value: number | undefined) => void> = [];
+		const defaultContextLength = vi.fn(
+			() =>
+				new Promise<number | undefined>((resolve) => {
+					resolvers.push(resolve);
+				}),
+		);
+		const ctx = await setup(child(), { defaultContextLength });
+		const candidate = model();
+
+		const first = ctx.manager.ensureRunning([candidate]);
+		const second = ctx.manager.ensureRunning([candidate]);
+		await vi.waitFor(() => {
+			expect(resolvers).toHaveLength(2);
+		});
+
+		// Resolve the earlier request first while the newer request is still resolving.
+		resolvers[0]!(32_768);
+		await Promise.resolve();
+		resolvers[1]!(32_768);
+
+		const [firstConn, secondConn] = await Promise.all([first, second]);
+		expect(firstConn).toMatchObject({ port: 43123 });
+		expect(secondConn).toEqual(firstConn);
+		expect(ctx.spawn).toHaveBeenCalledTimes(1);
+	});
 });

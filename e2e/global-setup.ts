@@ -12,6 +12,7 @@ import { assertSharedHarnessDependencies } from "./utils/harness-dependencies.js
 import { prewarmKiloCli } from "./utils/kilo-cli-prewarm.js";
 import { startKiloGatewayStub } from "./utils/kilo-gateway-stub.js";
 import { chatAttachmentStubReplies } from "./testdata/chat/attachments.js";
+import { chatChromeStubReplies, chatChromeStubTitles } from "./testdata/chat/chrome-controls.js";
 import { chatFileMentionStubReplies } from "./testdata/chat/file-mentions.js";
 import { chatFirstSendFailureStubErrors } from "./testdata/chat/first-send-failures.js";
 import { chatSendKeysStubReplies } from "./testdata/chat/send-keys.js";
@@ -52,11 +53,12 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 	const chatCompletions = await startChatCompletionsStub(
 		{
 			...chatAttachmentStubReplies,
+			...chatChromeStubReplies,
 			...chatSendKeysStubReplies,
 			...chatSmokeStubReplies,
 			...chatFileMentionStubReplies,
 		},
-		chatSmokeStubTitles,
+		{ ...chatSmokeStubTitles, ...chatChromeStubTitles },
 		CHAT_COMPLETION_ERRORS,
 		sessionNegativeStubHolds,
 		sessionEdgeStubApprovals,

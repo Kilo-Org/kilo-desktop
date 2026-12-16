@@ -12,6 +12,7 @@ import {
 	expectElementToHaveAttribute,
 	expectElementToHaveCount,
 	fill,
+	getAttribute,
 	getLocator,
 	getLocatorByRole,
 	getLocatorByTestId,
@@ -20,6 +21,7 @@ import {
 	uploadFiles,
 } from "@anaconda/playwright-utils";
 
+import { verifyNamedChromeButton } from "../../utils/chrome-controls.js";
 import {
 	clearActiveWorkspace,
 	createAndActivateWorkspace,
@@ -430,5 +432,40 @@ export class ChatComposerPage {
 			getLocatorByTestId("session-breadcrumb").getByText(title, { exact: true }),
 			`The session header should name the session "${title}"`,
 		);
+	}
+
+	private readonly chatTab = (title: string) =>
+		getLocatorByRole("tab", { name: title, exact: true });
+
+	/** The chat's tab in the pane tab strip: named after the chat and reported as selected or not. */
+	async verifyChatTab(title: string, selected: boolean): Promise<void> {
+		const tab = this.chatTab(title);
+		await expectElementToBeVisible(tab, `The "${title}" chat tab should be in the tab strip`);
+		await expectElementToHaveAttribute(tab, "aria-selected", String(selected), {
+			message: `The "${title}" chat tab should ${selected ? "" : "not "}be reported as selected`,
+		});
+	}
+
+	/** The chat tab's controls (pop out and close) and the strip's "+", by accessible name. */
+	async verifyChatTabControls(title: string): Promise<void> {
+		await verifyNamedChromeButton(`Pop out ${title}`);
+		await verifyNamedChromeButton(`Close ${title}`);
+		await verifyNamedChromeButton("Add tab");
+	}
+
+	/** Activates the tab strip's "+" and launches an Agent pane as a new tab beside the chat. */
+	async addAgentTab(kindId: string): Promise<void> {
+		await click(getLocatorByTestId("chat-pane-add-tab"));
+		await click(getLocatorByTestId(`chat-pane-add-menu-${kindId}`));
+	}
+
+	/** Closes the tab named `title` through its own close control; another tab takes over. */
+	async closeChatTab(title: string): Promise<void> {
+		const qaId = (await getAttribute(this.chatTab(title), "data-qa-id")) ?? "";
+		if (!qaId.startsWith("chat-pane-tab-")) throw new Error(`Unexpected chat tab id "${qaId}"`);
+		await click(getLocatorByTestId(`chat-pane-close-tab-${qaId.slice("chat-pane-tab-".length)}`));
+		await expectElementToHaveCount(this.chatTab(title), 0, {
+			message: `The "${title}" chat tab should close`,
+		});
 	}
 }

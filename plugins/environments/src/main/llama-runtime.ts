@@ -5,7 +5,7 @@
 import { access } from "node:fs/promises";
 import os from "node:os";
 
-import si from "systeminformation";
+import { gpu } from "systeminformation";
 
 import type { LlamaRuntimeSource } from "@kilo-desktop/plugin-local-inference/contracts";
 
@@ -149,9 +149,8 @@ export function condaLlamaRuntime(options: CondaLlamaRuntimeOptions): LlamaRunti
 	};
 }
 
-async function detectGpus(): Promise<GpuController[]> {
-	const { controllers = [] } = await si.graphics();
-	return controllers;
+function detectGpus(): Promise<GpuController[]> {
+	return gpu();
 }
 
 function hasNvidia(gpus: readonly GpuController[]): boolean {

@@ -1,5 +1,10 @@
-import si from "systeminformation";
 import { describe, expect, it, vi } from "vitest";
+
+// systeminformation 6 exports non-configurable getters, so spying on the
+// module namespace fails; replace the module instead.
+const systemInformation = vi.hoisted(() => ({ gpu: vi.fn() }));
+
+vi.mock("systeminformation", () => systemInformation);
 
 import {
 	condaLlamaRuntime,
@@ -288,25 +293,15 @@ describe("readLlamaHost", () => {
 		expect(result.arch).toBe(process.arch);
 	});
 
-	it("probes system graphics when no GPU list is injected", async () => {
-		const graphics = vi.spyOn(si, "graphics").mockResolvedValue({
-			controllers: nvidia,
-		} as Awaited<ReturnType<typeof si.graphics>>);
-		try {
-			await expect(readLlamaHost()).resolves.toMatchObject({ gpus: nvidia });
-		} finally {
-			graphics.mockRestore();
-		}
+	it("probes the system GPUs when no GPU list is injected", async () => {
+		systemInformation.gpu.mockResolvedValueOnce(nvidia);
+
+		await expect(readLlamaHost()).resolves.toMatchObject({ gpus: nvidia });
 	});
 
-	it("treats a missing graphics controller list as no GPUs", async () => {
-		const graphics = vi
-			.spyOn(si, "graphics")
-			.mockResolvedValue({} as Awaited<ReturnType<typeof si.graphics>>);
-		try {
-			await expect(readLlamaHost()).resolves.toMatchObject({ gpus: [] });
-		} finally {
-			graphics.mockRestore();
-		}
+	it("treats an empty system GPU list as no GPUs", async () => {
+		systemInformation.gpu.mockResolvedValueOnce([]);
+
+		await expect(readLlamaHost()).resolves.toMatchObject({ gpus: [] });
 	});
 });

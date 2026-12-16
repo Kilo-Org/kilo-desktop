@@ -1,30 +1,25 @@
 import { TriangleAlertIcon } from "lucide-react";
-import type { FC, SyntheticEvent } from "react";
+import type { FC } from "react";
 
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
-import {
-	PreviewCard,
-	PreviewCardContent,
-	PreviewCardTrigger,
-} from "@kilo-desktop/ui/components/preview-card";
+import { Popover, PopoverContent, PopoverTrigger } from "@kilo-desktop/ui/components/popover";
 
-import { isChatOnlyModel, useChatModelSelection } from "./ChatModelSelectionContext";
-
-// The card is portaled, but React events still bubble to the model chip's
-// trigger button; without this a click inside the card opens the picker.
-const keepFromChip = (event: SyntheticEvent) => event.stopPropagation();
+import type { ComposerActionImplementation } from "../../contracts";
+import { isChatOnlyModel, useOptionalChatModelSelection } from "./ChatModelSelectionContext";
 
 /**
- * On the model chip while the selected model is one its model source serves
- * without tools: an amber "Chat only" badge whose hover card says why and
+ * Next to the model chip while the selected model is one its model source
+ * serves without tools: an amber "Chat only" badge whose card says why and
  * links to the model's coding tools (the source's own deep link, else its
- * settings section). The badge sits inside the chip's button, so keyboard and
- * screen-reader users get the chip's aria-label instead of the card.
+ * settings section). The badge is its own button, outside the chip's, so it
+ * opens on hover, click, tap or Enter and its link is reachable by keyboard.
  */
 export const ChatOnlyModelBadge: FC = () => {
-	const { model, modelSource: source } = useChatModelSelection();
+	const selection = useOptionalChatModelSelection();
 	const navigation = useDomainObject(Navigation);
+	const model = selection?.model;
+	const source = selection?.modelSource;
 	if (!source || !model || !isChatOnlyModel(source, model)) return null;
 	const { openModelSettings, settingsSection } = source;
 	const turnOnTools = openModelSettings
@@ -33,23 +28,16 @@ export const ChatOnlyModelBadge: FC = () => {
 			? () => navigation.methods.openSettings({ section: settingsSection })
 			: undefined;
 	return (
-		<PreviewCard>
-			<PreviewCardTrigger
-				render={<span />}
-				className="bg-warning/15 text-warning inline-flex h-5 shrink-0 items-center gap-1 rounded-sm px-1.5 text-xs font-medium"
+		<Popover>
+			<PopoverTrigger
+				openOnHover
+				className="bg-warning/15 text-warning focus-visible:ring-ring inline-flex h-5 shrink-0 items-center gap-1 self-center rounded-sm px-1.5 text-xs font-medium outline-none focus-visible:ring-2"
 				data-qa-id="composer-chat-only-badge"
 			>
 				<TriangleAlertIcon aria-hidden className="size-3" />
 				Chat only
-			</PreviewCardTrigger>
-			<PreviewCardContent
-				side="top"
-				className="gap-1"
-				onClick={keepFromChip}
-				onPointerDown={keepFromChip}
-				onMouseDown={keepFromChip}
-				data-qa-id="composer-chat-only-card"
-			>
+			</PopoverTrigger>
+			<PopoverContent side="top" className="gap-1" data-qa-id="composer-chat-only-card">
 				<p className="font-medium">This local model can only chat</p>
 				<p className="text-muted-foreground text-xs whitespace-normal">
 					Coding tools are turned off for this local model, so it can&rsquo;t edit files or run
@@ -65,7 +53,12 @@ export const ChatOnlyModelBadge: FC = () => {
 						Turn on coding tools
 					</button>
 				) : null}
-			</PreviewCardContent>
-		</PreviewCard>
+			</PopoverContent>
+		</Popover>
 	);
+};
+
+export const chatOnlyModelAction: ComposerActionImplementation = {
+	kind: "view",
+	Component: ChatOnlyModelBadge,
 };

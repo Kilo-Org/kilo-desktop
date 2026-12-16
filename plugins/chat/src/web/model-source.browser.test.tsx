@@ -176,8 +176,10 @@ describe("the model-source point", () => {
 		const chip = page.getByTestId("kilo-model-selector-trigger");
 		await chip.click();
 		await page.getByRole("option", { name: /Qwen/ }).click();
-		const badge = chip.getByTestId("composer-chat-only-badge");
+		const badge = page.getByTestId("composer-chat-only-badge");
 		await expect.element(badge, { timeout: 10_000 }).toHaveTextContent("Chat only");
+		// Its own control, so it can take focus and taps of its own.
+		await expect.element(chip.getByTestId("composer-chat-only-badge")).not.toBeInTheDocument();
 		await expect
 			.element(chip)
 			.toHaveAttribute("aria-label", "Select model, chat only: coding tools are off");
@@ -195,8 +197,35 @@ describe("the model-source point", () => {
 		await page.getByTestId("composer-chat-only-turn-on-tools").click();
 
 		await vi.waitFor(() => expect(openModelSettings).toHaveBeenCalledWith("qwen"));
-		// The card's click stays out of the chip it hangs from.
+		// The card's click stays out of the model picker.
 		await expect.element(page.getByRole("option", { name: /Qwen/ })).not.toBeInTheDocument();
+	});
+
+	it("opens a chat-only model's coding tools from the keyboard", async () => {
+		const openModelSettings = vi.fn(async () => undefined);
+		await renderAgentPane({
+			models: modelsWithLocalModel,
+			plugins: [
+				localSource({
+					State: ({ children }) =>
+						children(state({ modelIds: ["qwen"], chatOnlyModelIds: ["qwen"] })),
+					openModelSettings,
+				}),
+			],
+		});
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByRole("option", { name: /Qwen/ }).click();
+		const badge = page.getByRole("button", { name: "Chat only" });
+		await expect.element(badge, { timeout: 10_000 }).toBeVisible();
+
+		(badge.element() as HTMLElement).focus();
+		await userEvent.keyboard("{Enter}");
+		const turnOnTools = page.getByRole("button", { name: "Turn on coding tools" });
+		await expect.element(turnOnTools, { timeout: 10_000 }).toBeVisible();
+		(turnOnTools.element() as HTMLElement).focus();
+		await userEvent.keyboard("{Enter}");
+
+		await vi.waitFor(() => expect(openModelSettings).toHaveBeenCalledWith("qwen"));
 	});
 
 	it("opens the source's settings section when it has no model deep link", async () => {

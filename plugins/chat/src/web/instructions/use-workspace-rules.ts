@@ -159,8 +159,11 @@ export function useWorkspaceRules(folders: readonly RulesFolder[]): WorkspaceRul
 	const createPrimary =
 		connection && primary
 			? async (content: string) => {
-					// Re-read before writing: a file created since the cached read (AGENTS.md
-					// or another file Kilo loads instead) is opened, never shadowed or replaced.
+					// Re-read before writing so a file created since the cached read (AGENTS.md
+					// or another file Kilo loads instead) is opened rather than shadowed or
+					// replaced. This narrows the race but can't close it: `config.rules`'s
+					// write is an unconditional put with no exclusive-create precondition, so
+					// a file created between this read and the write is still overwritten.
 					const key = rulesQueryKey(connection, primary.path);
 					const settle = async (rules: FolderRules, path: string) => {
 						await queryClient.cancelQueries({ queryKey: key });

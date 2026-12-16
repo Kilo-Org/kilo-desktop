@@ -47,7 +47,8 @@ export async function readFolderRules(
 
 /**
  * Creates or replaces the project `AGENTS.md` Kilo loads for `directory`,
- * answering the folder's rules after the write.
+ * answering the folder's rules after the write. Unconditional: the server
+ * takes no precondition, so callers can't make it create-only.
  */
 export async function writeFolderRules(
 	connection: ServerConnection,

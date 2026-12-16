@@ -5,6 +5,7 @@ import { app, BrowserWindow, screen, type BrowserWindowConstructorOptions } from
 import { DEFAULT_APP_THEME_PREFERENCES, getThemeChrome } from "@kilo-desktop/ui/themes/app-themes";
 import {
 	chromeFor,
+	TRANSPARENT_WINDOW_BACKGROUND,
 	windowBackgroundFor,
 	type ThemeChromeColors,
 } from "@kilo-desktop/ui/themes/theme-tokens";
@@ -159,7 +160,7 @@ export class ElectronWindow {
 			// here rather than aborting the repaint of the remaining windows.
 			try {
 				window.setTitleBarOverlay({
-					color: chrome.background,
+					color: titleBarOverlayColor(chrome),
 					symbolColor: chrome.foreground,
 				});
 			} catch {
@@ -275,6 +276,13 @@ function systemMaterialOptions(): BrowserWindowConstructorOptions {
 	return {};
 }
 
+function titleBarOverlayColor(chrome: ThemeChromeColors): string {
+	// Transparent on Windows so the renderer's own shell/header paint shows
+	// through without a seam. Linux stays opaque because Wayland substitutes a
+	// grey system strip for #00000000.
+	return process.platform === "win32" ? TRANSPARENT_WINDOW_BACKGROUND : chrome.background;
+}
+
 function titleBarOptions(chrome: ThemeChromeColors): BrowserWindowConstructorOptions {
 	if (process.platform === "darwin") {
 		return {
@@ -290,7 +298,7 @@ function titleBarOptions(chrome: ThemeChromeColors): BrowserWindowConstructorOpt
 		titleBarStyle: "hidden",
 		titleBarOverlay: {
 			height: TITLEBAR_OVERLAY_HEIGHT,
-			color: chrome.background,
+			color: titleBarOverlayColor(chrome),
 			symbolColor: chrome.foreground,
 		},
 	};

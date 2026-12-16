@@ -6,7 +6,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LAN_BIND_HOST, LOOPBACK_HOST } from "../../shared/settings/server-settings";
 import { allocateLoopbackPort } from "./allocatePort";
 import { localInstructionsBudget } from "./instruction-blocks";
-import { LocalChatProxy, type LocalChatProxyConnection } from "./LocalChatProxy";
+import {
+	LocalChatProxy,
+	type LocalChatProxyConnection,
+	type LocalChatProxyOptions,
+} from "./LocalChatProxy";
 
 const servers: Array<{ close(): void }> = [];
 
@@ -175,6 +179,67 @@ describe("LocalChatProxy", () => {
 		expect(system).toContain(`${String(localInstructionsBudget(512))}-character budget`);
 		expect(system.length).toBeLessThan(localInstructionsBudget(512) + 1_000);
 		expect(system).not.toContain("x".repeat(2_000));
+	});
+
+	async function chatThroughProxy(options: Partial<LocalChatProxyOptions>) {
+		let forwarded: { messages: { role: string; content: string }[] } | undefined;
+		const upstreamPort = await allocateLoopbackPort();
+		const upstream = createServer(async (request, response) => {
+			const chunks: Buffer[] = [];
+			for await (const chunk of request) chunks.push(Buffer.from(chunk));
+			forwarded = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+			response.setHeader("Content-Type", "application/json");
+			response.end(JSON.stringify({ choices: [] }));
+		});
+		servers.push(upstream);
+		await new Promise<void>((resolve) => upstream.listen(upstreamPort, "127.0.0.1", resolve));
+		const proxy = new LocalChatProxy({
+			apiKey: "secret",
+			allocatePort: allocateLoopbackPort,
+			fetch,
+			logger: { info() {}, warn() {}, error() {} },
+			...options,
+		});
+		servers.push(proxy);
+		const connection = await proxy.ensureRunning(`http://127.0.0.1:${String(upstreamPort)}`);
+		const response = await fetch(`${connection.baseUrl}/v1/chat/completions`, {
+			method: "POST",
+			headers: { Authorization: "Bearer secret", "Content-Type": "application/json" },
+			body: JSON.stringify({
+				model: "local-model",
+				messages: [
+					{ role: "system", content: "Instructions from: /app/AGENTS.md\nUse tabs." },
+					{ role: "user", content: "hi" },
+				],
+			}),
+		});
+		return { response, forwarded: () => forwarded };
+	}
+
+	it("sends the chat with the small-context budget when the context lookup fails", async () => {
+		const warn = vi.fn();
+		const { response, forwarded } = await chatThroughProxy({
+			logger: { info() {}, warn, error() {} },
+			getIncludeKiloContext: () => false,
+			getContextLength: () => Promise.reject(new Error("registry unavailable")),
+		});
+
+		expect(response.status).toBe(200);
+		expect(forwarded()?.messages[0]?.content).toContain(
+			"Instructions from: /app/AGENTS.md\nUse tabs.",
+		);
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining("registry unavailable"));
+	});
+
+	it("doesn't look up the context of a model that keeps Kilo's prompt", async () => {
+		const getContextLength = vi.fn(() => 512);
+		const { response } = await chatThroughProxy({
+			getIncludeKiloContext: () => true,
+			getContextLength,
+		});
+
+		expect(response.status).toBe(200);
+		expect(getContextLength).not.toHaveBeenCalled();
 	});
 
 	it("rejects requests without the managed API key", async () => {

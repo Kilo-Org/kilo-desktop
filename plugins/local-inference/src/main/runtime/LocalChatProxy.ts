@@ -242,15 +242,17 @@ export class LocalChatProxy {
 			if (modelId && this.#options.prepareModel) {
 				await this.#options.prepareModel(modelId);
 			}
+			const includeKiloContext = modelId
+				? this.#options.getIncludeKiloContext?.(modelId) !== false
+				: true;
 			const forwardedBody = isChat
 				? compactChatBody(body, {
 						...(modelId ? this.#options.getSamplingSettings?.(modelId) : undefined),
-						includeKiloContext: modelId
-							? this.#options.getIncludeKiloContext?.(modelId) !== false
-							: true,
-						instructionsBudget: localInstructionsBudget(
-							modelId ? await this.#options.getContextLength?.(modelId) : undefined,
-						),
+						includeKiloContext,
+						// Only a compact prompt keeps instructions within a budget.
+						instructionsBudget: includeKiloContext
+							? 0
+							: localInstructionsBudget(await this.#contextLength(modelId)),
 					})
 				: body;
 			const send = (attempt: Buffer) =>
@@ -319,6 +321,24 @@ export class LocalChatProxy {
 			}
 		} finally {
 			response.off("close", cancelUpstream);
+		}
+	}
+
+	/**
+	 * The model's context, which only sizes the instructions a compact prompt
+	 * keeps: a lookup that fails is logged and treated as unknown
+	 * (`localInstructionsBudget` then assumes a small context), not as a
+	 * failed request.
+	 */
+	async #contextLength(modelId: string | undefined): Promise<number | undefined> {
+		if (!modelId || !this.#options.getContextLength) return undefined;
+		try {
+			return await this.#options.getContextLength(modelId);
+		} catch (error) {
+			this.#options.logger.warn(
+				`Could not read the context of local model ${modelId}; sizing its instructions for a small context: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			return undefined;
 		}
 	}
 }

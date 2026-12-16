@@ -50,7 +50,7 @@ function triggerLabel(rules: WorkspaceRules) {
 	}
 	const [only, ...others] = rules.loaded;
 	if (!only) return <span className="text-muted-foreground">No instructions</span>;
-	if (others.length === 0 && only.name === "AGENTS.md") return "AGENTS.md";
+	if (others.length === 0) return only.name;
 	return `${rules.loaded.length} instruction files`;
 }
 

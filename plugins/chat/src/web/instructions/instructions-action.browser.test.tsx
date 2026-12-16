@@ -128,6 +128,7 @@ describe("the footer's instructions", () => {
 		];
 		await renderChat({ server });
 
+		await expect.element(trigger()).toHaveTextContent("CLAUDE.md");
 		await trigger().click();
 		await expect.element(popover().getByText("CLAUDE.md", { exact: true })).toBeVisible();
 		await expect.element(popover().getByTestId("kilo-instructions-create")).not.toBeInTheDocument();

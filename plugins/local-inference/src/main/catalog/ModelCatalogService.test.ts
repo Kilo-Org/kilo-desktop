@@ -156,6 +156,46 @@ describe("ModelCatalogService", () => {
 		expect(catalogSource.list).toHaveBeenCalledTimes(1);
 	});
 
+	it.each([
+		["that catalog", "test/catalog"],
+		["every catalog", undefined],
+	])(
+		"neither keeps nor reports a read that finishes after %s is invalidated",
+		async (_label, invalidatedKey) => {
+			const catalogSource = source();
+			let finishStaleRead!: (list: Awaited<ReturnType<ModelCatalogSource["list"]>>) => void;
+			catalogSource.list.mockReturnValueOnce(
+				new Promise((resolve) => {
+					finishStaleRead = resolve;
+				}),
+			);
+			const onRead = vi.fn();
+			const service = new ModelCatalogService(
+				() => ({ key: "test/catalog", source: catalogSource }),
+				hardware,
+				onRead,
+			);
+
+			const staleRead = service.list();
+			service.invalidate(invalidatedKey);
+			catalogSource.list.mockResolvedValueOnce({
+				models: [catalogModel({ id: "nemotron" })],
+				total: 1,
+			});
+			await service.list();
+			finishStaleRead({ models: [catalogModel()], total: 1 });
+			await staleRead;
+
+			expect(service.cachedModel(undefined, "nemotron")).toMatchObject({ id: "nemotron" });
+			expect(service.cachedModel(undefined, "llama")).toBeUndefined();
+			expect(onRead).toHaveBeenCalledTimes(1);
+			expect(onRead).toHaveBeenCalledWith(
+				"test/catalog",
+				expect.objectContaining({ models: [expect.objectContaining({ id: "nemotron" })] }),
+			);
+		},
+	);
+
 	it("is unavailable without a catalog", async () => {
 		const service = new ModelCatalogService(() => null, hardware);
 		const unavailable = { code: "UNAVAILABLE", message: "No model catalog is available." };

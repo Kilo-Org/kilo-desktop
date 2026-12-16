@@ -24,13 +24,16 @@ export interface CatalogSourceEntry {
  * Downloads never trust renderer-supplied metadata; every artifact is
  * resolved again against this module's validated snapshot of its catalog.
  * Who may read a catalog (and how) is the contribution's business; it calls
- * back (and the entry calls `invalidate`) when that changes. A request
+ * back (and the entry calls `invalidate`) when that changes; a read still in
+ * flight across an `invalidate` is discarded rather than cached. A request
  * without a `source` means the first (highest-priority) catalog.
  */
 export class ModelCatalogService {
 	readonly #resolveSource: (key: string | undefined) => CatalogSourceEntry | null;
 	readonly #readHardwareProfile: () => Promise<LocalInferenceHardwareProfile>;
 	readonly #cachedCatalogs = new Map<string, ModelCatalog>();
+	readonly #invalidations = new Map<string, number>();
+	#invalidationsOfAll = 0;
 
 	readonly #onRead: (key: string, catalog: ModelCatalog) => void;
 
@@ -47,16 +50,33 @@ export class ModelCatalogService {
 
 	/** Forgets one catalog's snapshot (its account changed), or every snapshot. */
 	invalidate(key?: string): void {
-		if (key === undefined) this.#cachedCatalogs.clear();
-		else this.#cachedCatalogs.delete(key);
+		if (key === undefined) {
+			this.#cachedCatalogs.clear();
+			this.#invalidationsOfAll += 1;
+		} else {
+			this.#cachedCatalogs.delete(key);
+			this.#invalidations.set(key, (this.#invalidations.get(key) ?? 0) + 1);
+		}
 	}
 
+	/**
+	 * A read started before an `invalidate` may have been answered for the
+	 * previous account, so it neither replaces the snapshot nor reaches `onRead`
+	 * (which would save its stale answers and mark the catalog as checked).
+	 */
 	async list(sourceKey?: string): Promise<ModelCatalog> {
 		const { key, source } = this.#requireSource(sourceKey);
+		const generation = this.#generation(key);
 		const catalog = modelCatalogSchema.parse(await source.list());
-		this.#cachedCatalogs.set(key, catalog);
-		this.#onRead(key, catalog);
+		if (generation === this.#generation(key)) {
+			this.#cachedCatalogs.set(key, catalog);
+			this.#onRead(key, catalog);
+		}
 		return catalog;
+	}
+
+	#generation(key: string): string {
+		return `${this.#invalidationsOfAll}:${this.#invalidations.get(key) ?? 0}`;
 	}
 
 	/** A model from the snapshot of a catalog already read, or undefined; never reads it. */

@@ -97,7 +97,9 @@ function ActiveSource({
 		status: state.status,
 		hasModels,
 		pending: state.pending,
-		withoutCodingContext: state.withoutCodingContext,
+		chatOnlyModelIds: state.chatOnlyModelIds ?? [],
+		lockedChatOnlyModelIds: state.lockedChatOnlyModelIds ?? [],
 		start: implementation.start,
+		openModelSettings: implementation.openModelSettings,
 	});
 }

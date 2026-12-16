@@ -1,10 +1,24 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
 import { KernelDaemon } from "@kilo-desktop/kernel";
 import { SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
 
-import { agentServer, contributor, openDiagnostics, pluginsHost } from "../test/diagnostics";
+import {
+	agentServer,
+	contributor,
+	openDiagnostics,
+	pluginsHost,
+	resetDiagnosticsVisibility,
+} from "../test/diagnostics";
+
+beforeEach(() => {
+	resetDiagnosticsVisibility();
+});
+
+afterEach(() => {
+	resetDiagnosticsVisibility();
+});
 
 const inspector = () => page.getByTestId("diagnostics-inspector");
 const crumbs = () =>

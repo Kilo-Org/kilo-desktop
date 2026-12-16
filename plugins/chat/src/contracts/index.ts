@@ -22,6 +22,7 @@ export * from "./model-sources";
 export * from "./panes";
 export * from "./permission-renderer";
 export * from "./prompt-queues";
+export * from "./system-prompts";
 export * from "./transcript";
 
 /**

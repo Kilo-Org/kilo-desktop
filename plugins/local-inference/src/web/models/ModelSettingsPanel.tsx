@@ -1,6 +1,7 @@
-import { InfoIcon, RotateCcwIcon } from "lucide-react";
+import { InfoIcon, RotateCcwIcon, TriangleAlertIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { Alert, AlertDescription } from "@kilo-desktop/ui/components/alert";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
 	Field,
@@ -10,6 +11,7 @@ import {
 	FieldGroup,
 	FieldLabel,
 } from "@kilo-desktop/ui/components/field";
+import { useSettingsTarget } from "@kilo-desktop/ui/components/settings-page-header";
 import { SliderField } from "@kilo-desktop/ui/components/slider-field";
 import { Switch } from "@kilo-desktop/ui/components/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kilo-desktop/ui/components/tabs";
@@ -18,7 +20,12 @@ import { toggleVariants } from "@kilo-desktop/ui/components/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import type { LocalModel, LocalModelSettings } from "../../contracts/index";
+import {
+	codingToolsSettingKey,
+	type LocalModel,
+	type LocalModelSettings,
+} from "../../contracts/index";
+import { resolveContextLimits } from "../../shared/settings/context-limits";
 import {
 	LLAMA_CPP_SAMPLING_DEFAULTS,
 	parseLlamaFlags,
@@ -27,7 +34,6 @@ import {
 } from "../../shared/settings/model-settings";
 import { modelDisplayName } from "./model-format";
 
-const DEFAULT_CONTEXT_LENGTH = 4096;
 const DEFAULT_MAX_RESPONSE_TOKENS = 4096;
 const MIN_CONTEXT_EXPONENT = 8;
 const MAX_CONTEXT_EXPONENT = 20;
@@ -48,6 +54,11 @@ function contextExponent(contextLength: number): number {
 
 function formatTokenCount(value: number): string {
 	return `${value.toLocaleString("en-US")} tokens`;
+}
+
+/** "32K" for whole multiples of 1,024, else the exact count. */
+function formatContextLength(value: number): string {
+	return value % 1024 === 0 ? `${value / 1024}K` : value.toLocaleString("en-US");
 }
 
 type NumericSettingSliderProps = {
@@ -285,10 +296,13 @@ function SettingsTab({
  */
 export function ModelSettingsPanel({
 	model,
+	codingToolsUnavailable = false,
 	error,
 	onSave,
 }: {
 	model: LocalModel;
+	/** The model can't call tools (per its catalog): coding tools stay off and locked. */
+	codingToolsUnavailable?: boolean;
 	error?: string | undefined;
 	onSave: (settings: LocalModelSettings) => void;
 }) {
@@ -300,6 +314,7 @@ export function ModelSettingsPanel({
 		serializeLlamaFlags(model.settings?.llamaFlags ?? {}),
 	);
 	const [extraArgumentsError, setExtraArgumentsError] = useState<string>();
+	const codingToolsTarget = useSettingsTarget(codingToolsSettingKey(model.id));
 
 	const commit = (next: LocalModelSettings) => {
 		latestSettings.current = next;
@@ -328,9 +343,19 @@ export function ModelSettingsPanel({
 
 	const recipe = model.launchRecipe;
 	const recipeFlags = serializeLlamaFlags(recipe?.llamaFlags ?? {});
-	const contextLengthDefault = recipe?.contextLength ?? DEFAULT_CONTEXT_LENGTH;
-	const contextLengthLabel =
-		recipe?.contextLength !== undefined ? String(recipe.contextLength) : "Model default";
+	// Both resolve as the runtime does, so a raw context flag (or the recipe's
+	// context) shows in the default and is checked against the maximum.
+	const contextLengthDefault = resolveContextLimits(
+		{ maxContextLength: model.maxContextLength, settings: { llamaFlags: settings.llamaFlags } },
+		recipe ?? null,
+	).contextLength;
+	const contextLengthLabel = `${formatContextLength(contextLengthDefault)} (default)`;
+	const runningContextLength = resolveContextLimits(
+		{ maxContextLength: model.maxContextLength, settings },
+		recipe ?? null,
+	).contextLength;
+	const contextAboveModelMaximum =
+		model.maxContextLength !== undefined && runningContextLength > model.maxContextLength;
 	const temperatureDefault =
 		recipe?.sampling?.temperature ?? LLAMA_CPP_SAMPLING_DEFAULTS.temperature;
 	const topPDefault = recipe?.sampling?.topP ?? LLAMA_CPP_SAMPLING_DEFAULTS.topP;
@@ -376,21 +401,28 @@ export function ModelSettingsPanel({
 
 				<TabsContent value="general" className="min-w-0">
 					<FieldGroup className="gap-4">
-						<Field orientation="horizontal">
+						<Field orientation="horizontal" {...codingToolsTarget}>
 							<FieldContent>
 								<FieldLabel htmlFor={`local-model-kilo-context-${model.id}`}>
 									Coding tools and instructions
 								</FieldLabel>
-								<FieldDescription>
-									Off by default for faster local inference. Workspace instructions (AGENTS.md) are
-									always included, trimmed to fit the context length. Turn on to also give this
-									model Kilo&apos;s coding instructions and the tools available in chat.
-								</FieldDescription>
+								{codingToolsUnavailable ? (
+									<FieldDescription data-qa-id="local-model-settings-kilo-context-unavailable">
+										This model doesn’t support tool calling, so it can’t use coding tools.
+									</FieldDescription>
+								) : (
+									<FieldDescription>
+										Gives this model Kilo’s coding instructions and tools so it can edit files and
+										run commands. Turn off for faster, chat-only replies; workspace instructions
+										(AGENTS.md) are still included, trimmed to fit the context length.
+									</FieldDescription>
+								)}
 							</FieldContent>
 							<Switch
 								id={`local-model-kilo-context-${model.id}`}
 								className="self-center"
-								checked={settings.includeKiloContext === true}
+								checked={!codingToolsUnavailable && settings.includeKiloContext !== false}
+								disabled={codingToolsUnavailable}
 								aria-label="Coding tools and instructions"
 								data-qa-id="local-model-settings-kilo-context"
 								onCheckedChange={(checked) => {
@@ -419,6 +451,16 @@ export function ModelSettingsPanel({
 							qaId="local-model-settings-context-length"
 							onCommit={(value) => saveNumericSetting("contextLength", value)}
 						/>
+						{contextAboveModelMaximum ? (
+							<Alert data-qa-id="local-model-settings-context-length-warning">
+								<TriangleAlertIcon />
+								<AlertDescription>
+									This is more than the model&apos;s maximum of{" "}
+									{formatTokenCount(model.maxContextLength ?? 0)}. Replies may degrade past that
+									point.
+								</AlertDescription>
+							</Alert>
+						) : null}
 						<NumericSettingSlider
 							id={`local-model-temperature-${model.id}`}
 							label="Temperature"

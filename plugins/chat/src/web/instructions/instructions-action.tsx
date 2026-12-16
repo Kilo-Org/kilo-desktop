@@ -25,7 +25,11 @@ import type {
 	ComposerActionStateProps,
 	ComposerActionTrigger,
 } from "../../contracts";
-import { useOptionalChatModelSelection } from "../selection/ChatModelSelectionContext";
+import {
+	codingToolsOpener,
+	isChatOnlyModel,
+	useOptionalChatModelSelection,
+} from "../selection/ChatModelSelectionContext";
 import { AGENTS_MD_STARTER_TEMPLATE } from "./starter-template";
 import {
 	rulesFolders,
@@ -68,24 +72,18 @@ function InstructionsTrigger({
 }
 
 /**
- * Said when the chat's model comes from a model source (the Local Model
- * Server) that sends it mainly the workspace's instructions, without Kilo's
- * coding instructions and tools; links to where that is changed.
+ * Said when the chat's model is chat-only (`isChatOnlyModel`): its model
+ * source (the Local Model Server) sends it mainly the workspace's
+ * instructions, without Kilo's coding instructions and tools. Links to the
+ * model's coding tools setting unless the model can't call tools at all.
  */
 function LocalModelNotice() {
 	const selection = useOptionalChatModelSelection();
 	const navigation = useDomainObject(Navigation);
 	const source = selection?.modelSource;
 	const model = selection?.model;
-	if (
-		!source ||
-		!model ||
-		model.providerID !== source.providerId ||
-		!source.withoutCodingContext?.includes(model.modelID)
-	) {
-		return null;
-	}
-	const section = source.settingsSection;
+	if (!source || !model || !isChatOnlyModel(source, model)) return null;
+	const openSettings = codingToolsOpener(source, model, navigation);
 	return (
 		<div
 			role="note"
@@ -98,18 +96,14 @@ function LocalModelNotice() {
 					{source.title} gives this model these instructions only, without Kilo&apos;s coding
 					instructions and tools.
 				</span>
-				{navigation ? (
+				{openSettings ? (
 					<Button
 						type="button"
 						variant="link"
 						size="xs"
 						className="h-auto p-0"
 						data-qa-id="kilo-instructions-local-settings"
-						onClick={() =>
-							void navigation.methods
-								.openSettings(section ? { section } : {})
-								.catch(() => undefined)
-						}
+						onClick={() => void openSettings().catch(() => undefined)}
 					>
 						Change in model settings
 					</Button>

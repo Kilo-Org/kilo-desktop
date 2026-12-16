@@ -42,7 +42,7 @@ import { SettingsBreadcrumbs } from "./SettingsBreadcrumbs";
 import { SettingsSidebar } from "./SettingsSidebar";
 
 // Every page shares one centered column.
-const COLUMN = "mx-auto w-full max-w-3xl min-w-0";
+const COLUMN = "mx-auto w-full max-w-4xl min-w-0";
 
 const selectComponent = (implementation: SettingsSectionImplementation) => implementation.component;
 
@@ -109,43 +109,53 @@ export function SettingsLayout() {
 		>
 			<DialogContent
 				ref={popup}
-				initialFocus={popup}
+				initialFocus={() => {
+					if (!setting && window.matchMedia?.("(min-width: 768px)").matches) {
+						const search = popup.current?.querySelector<HTMLInputElement>("[data-settings-search]");
+						if (search) return search;
+					}
+					return popup.current;
+				}}
 				aria-label="Settings"
 				showCloseButton={false}
 				data-qa-id="settings-modal"
 				overlayClassName="data-open:animate-none!"
-				className="top-[calc(50%+var(--shell-titlebar-height,2.5rem)/2)] flex h-[min(60rem,calc(100dvh-var(--shell-titlebar-height,2.5rem)-2rem))] w-[min(80rem,calc(100vw-2rem))] max-w-none gap-0 overflow-hidden p-0 data-open:animate-none! sm:max-w-none"
+				className="top-[calc(50%+var(--shell-titlebar-height,2.5rem)/2)] flex h-[min(50rem,calc(100dvh-var(--shell-titlebar-height,2.5rem)-4rem))] w-[min(64rem,calc(100vw-4rem))] max-w-none gap-0 overflow-hidden p-0 [--settings-surface:var(--dialog-surface)] data-open:animate-none! sm:max-w-none"
 			>
 				<SettingsSidebar />
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col" data-qa-id="settings-page">
-					<header className="flex h-12 shrink-0 items-center gap-3 border-b pr-2 pl-6">
-						<div className="flex min-w-0 flex-1 items-center">
+					<header className="flex shrink-0 items-center justify-between gap-4 pt-3 pr-7 pb-1.5 pl-4">
+						<div className="flex min-h-8 min-w-0 flex-1 items-center pl-4">
 							<SettingsBreadcrumbs trail={trail} titleSlot={setTitleSlot} />
 						</div>
-						<DialogClose
-							aria-label="Close settings"
-							data-qa-id="settings-close"
-							render={<Button variant="ghost" size="icon-sm" />}
-						>
-							<XIcon />
-						</DialogClose>
+						<div className="flex shrink-0 items-center gap-2">
+							<div
+								ref={setActionsSlot}
+								className="peer flex shrink-0 items-center gap-2 empty:hidden"
+							/>
+							<span
+								aria-hidden="true"
+								className="bg-border-subtle h-4 w-px shrink-0 peer-empty:hidden"
+							/>
+							<DialogClose
+								aria-label="Close settings"
+								data-qa-id="settings-close"
+								className="text-muted-foreground hover:text-foreground -mr-1.5"
+								render={<Button variant="ghost" size="icon-sm" />}
+							>
+								<XIcon />
+							</DialogClose>
+						</div>
 					</header>
 					<div
 						ref={scroller}
-						className="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-x-hidden overflow-y-auto px-12 py-6"
+						className="scroll-fade-y mb-2 flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-x-hidden overflow-y-auto pt-1.5 pr-4 pb-7 pl-4"
 					>
 						<div className={cn(COLUMN, "flex flex-1 flex-col has-[[data-settings-fill]]:min-h-0")}>
-							{/* The page's description and buttons; hidden while the page sets neither. */}
-							<div className="mb-6 flex min-w-0 items-start justify-between gap-3 [&:not(:has(>*>*))]:hidden">
-								<div
-									ref={setDescriptionSlot}
-									className="text-muted-foreground min-w-0 flex-1 py-1 text-sm leading-snug"
-								/>
-								<div
-									ref={setActionsSlot}
-									className="flex shrink-0 items-center gap-2 empty:hidden"
-								/>
-							</div>
+							<div
+								ref={setDescriptionSlot}
+								className="text-muted-foreground mb-4 min-w-0 pl-4 text-sm leading-normal text-pretty empty:hidden"
+							/>
 							<SettingsTrailProvider value={trail}>
 								<SettingsHeaderSlotsProvider
 									value={{ title: titleSlot, description: descriptionSlot, actions: actionsSlot }}

@@ -2,12 +2,20 @@ import { cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import type { LocalModel, LocalModelSettings } from "../../contracts/index";
+import { SettingsTargetProvider } from "@kilo-desktop/ui/components/settings-page-header";
+
+import {
+	codingToolsSettingKey,
+	type LocalModel,
+	type LocalModelSettings,
+} from "../../contracts/index";
+import { bootLocalInferenceHost } from "../../test/local-inference-host";
 import {
 	expandModel,
 	renderSettings,
 	usageSnapshot,
 } from "../../test/render-local-model-server-settings";
+import { LocalModelServerSettings } from "../settings/LocalModelServerSettings";
 
 afterEach(() => {
 	cleanup();
@@ -126,13 +134,13 @@ describe("ModelSettingsPanel", () => {
 		const screen = page.elementLocator(baseElement);
 		await expandModel(baseElement, "model-alpha");
 		const contextLength = screen.getByLabelText(
-			"Context length in tokens, automatic: Model default",
+			"Context length in tokens, automatic: 32K (default)",
 		);
 		const temperature = screen.getByLabelText("Temperature value, automatic: 0.8");
 		const maxTokens = screen.getByLabelText("Max tokens value, automatic: Unlimited");
 
 		await expect.element(contextLength).toHaveValue(null);
-		await expect.element(contextLength).toHaveAttribute("placeholder", "Model default");
+		await expect.element(contextLength).toHaveAttribute("placeholder", "32K (default)");
 		await expect.element(temperature).toHaveValue(null);
 		await expect.element(temperature).toHaveAttribute("placeholder", "0.8");
 		await expect.element(maxTokens).toHaveValue(null);
@@ -244,7 +252,7 @@ describe("ModelSettingsPanel", () => {
 		await expect
 			.element(
 				screen.getByText(
-					"Off by default for faster local inference. Workspace instructions (AGENTS.md) are always included, trimmed to fit the context length. Turn on to also give this model Kilo's coding instructions and the tools available in chat.",
+					"Gives this model Kilo’s coding instructions and tools so it can edit files and run commands. Turn off for faster, chat-only replies; workspace instructions (AGENTS.md) are still included, trimmed to fit the context length.",
 				),
 			)
 			.toBeVisible();
@@ -366,16 +374,91 @@ describe("ModelSettingsPanel", () => {
 			name: "Coding tools and instructions",
 		});
 
-		await expect.element(contextAndTools).toHaveAttribute("aria-checked", "false");
+		await expect.element(contextAndTools).toHaveAttribute("aria-checked", "true");
 		await contextAndTools.click();
 
-		await expect.element(contextAndTools).toHaveAttribute("aria-checked", "true");
+		await expect.element(contextAndTools).toHaveAttribute("aria-checked", "false");
 		await expect
 			.poll(() => updateModel)
 			.toHaveBeenCalledWith({
 				id: "model-alpha",
-				settings: { includeKiloContext: true },
+				settings: { includeKiloContext: false },
 			});
+	});
+
+	it("expands a model and focuses its coding tools switch when Settings opens to it", async () => {
+		const target = codingToolsSettingKey("org/beta.v2");
+		const onReached = vi.fn();
+		const host = await bootLocalInferenceHost({
+			handlers: {
+				"models.list": async () => [
+					{ id: "model-alpha", name: "Alpha 8B", path: "/a.gguf", available: true, addedAt: 1 },
+					{
+						id: "org/beta.v2",
+						name: "Beta 4B",
+						path: "/b.gguf",
+						available: true,
+						addedAt: 2,
+						settings: { includeKiloContext: false },
+					},
+				],
+				"status.get": async () => ({ status: "ready", loadedModelIds: [] }),
+				"usage.get": async () => usageSnapshot,
+			},
+			search: { setting: target },
+		});
+		const { baseElement } = host.render(
+			<SettingsTargetProvider value={{ target, onReached }}>
+				<LocalModelServerSettings />
+			</SettingsTargetProvider>,
+		);
+		const screen = page.elementLocator(baseElement);
+		const details = screen.getByTestId("local-model-details-org/beta.v2");
+		const codingTools = details.getByRole("switch", { name: "Coding tools and instructions" });
+
+		await expect.element(codingTools).toHaveFocus();
+		await expect.element(codingTools).toHaveAttribute("aria-checked", "false");
+		expect(onReached).toHaveBeenCalled();
+		await expect
+			.element(screen.getByTestId("local-model-details-model-alpha"))
+			.not.toBeInTheDocument();
+	});
+
+	it("still focuses the coding tools switch when the list loads after Settings gave up on it", async () => {
+		const target = codingToolsSettingKey("org/beta.v2");
+		let listModels!: (models: LocalModel[]) => void;
+		const modelsListed = new Promise<LocalModel[]>((resolve) => {
+			listModels = resolve;
+		});
+		const host = await bootLocalInferenceHost({
+			handlers: {
+				"models.list": () => modelsListed,
+				"status.get": async () => ({ status: "ready", loadedModelIds: [] }),
+				"usage.get": async () => usageSnapshot,
+			},
+			search: { setting: target },
+		});
+		const settingsPage = (value: { target: string | null; onReached: () => void }) => (
+			<SettingsTargetProvider value={value}>
+				<LocalModelServerSettings />
+			</SettingsTargetProvider>
+		);
+		const { baseElement, rerender } = host.render(settingsPage({ target, onReached: () => {} }));
+		const screen = page.elementLocator(baseElement);
+		await expect.element(screen.getByRole("heading", { name: "Models" })).toBeVisible();
+
+		// The shell's wait for the row ran out before the model list arrived.
+		await host.setSearch({});
+		rerender(host.wrap(settingsPage({ target: null, onReached: () => {} })));
+		listModels([
+			{ id: "model-alpha", name: "Alpha 8B", path: "/a.gguf", available: true, addedAt: 1 },
+			{ id: "org/beta.v2", name: "Beta 4B", path: "/b.gguf", available: true, addedAt: 2 },
+		]);
+
+		const codingTools = screen
+			.getByTestId("local-model-details-org/beta.v2")
+			.getByRole("switch", { name: "Coding tools and instructions" });
+		await expect.element(codingTools).toHaveFocus();
 	});
 
 	it("saves pasted llama.cpp extra arguments for an expanded model", async () => {
@@ -476,8 +559,8 @@ describe("ModelSettingsPanel", () => {
 			.element(screen.getByTestId("local-model-settings-recipe-summary"))
 			.toHaveTextContent("Defaults from NVIDIA recipe. Any value you change overrides the recipe.");
 		await expect
-			.element(screen.getByLabelText("Context length in tokens, automatic: 163840"))
-			.toHaveAttribute("placeholder", "163840");
+			.element(screen.getByLabelText("Context length in tokens, automatic: 160K (default)"))
+			.toHaveAttribute("placeholder", "160K (default)");
 		await expect
 			.element(screen.getByLabelText("Temperature value, automatic: 0.6"))
 			.toHaveAttribute("placeholder", "0.6");
@@ -506,5 +589,123 @@ describe("ModelSettingsPanel", () => {
 			"--flash-attn on\n--spec-draft-model /models/draft.gguf\n--spec-type draft-dflash",
 		);
 		await expect.element(screen.getByLabelText("Extra Arguments")).toHaveValue("");
+	});
+
+	it("warns while the context length is above the model's maximum", async () => {
+		const updateModel = vi.fn(
+			async ({ id, settings }: { id: string; settings: LocalModelSettings }) => ({
+				id,
+				name: "Alpha 8B",
+				path: "/models/alpha.gguf",
+				available: true,
+				addedAt: 1,
+				maxContextLength: 8192,
+				settings,
+			}),
+		);
+		const { baseElement } = await renderSettings({
+			"models.list": async () => [
+				{
+					id: "model-alpha",
+					name: "Alpha 8B",
+					path: "/models/alpha.gguf",
+					available: true,
+					addedAt: 1,
+					maxContextLength: 8192,
+				},
+			],
+			"models.update": updateModel,
+			"status.get": async () => ({ status: "ready", loadedModelIds: [] }),
+			"usage.get": async () => usageSnapshot,
+		});
+		const screen = page.elementLocator(baseElement);
+		await expandModel(baseElement, "model-alpha");
+		const contextLength = screen.getByLabelText(
+			"Context length in tokens, automatic: 8K (default)",
+		);
+		const warning = screen.getByTestId("local-model-settings-context-length-warning");
+		await expect.element(warning).not.toBeInTheDocument();
+
+		await contextLength.fill("16384");
+		contextLength.element().blur();
+
+		await expect.element(warning).toMatchTextContent(/maximum of 8,192 tokens/);
+		await screen.getByRole("button", { name: "Reset Context length to automatic" }).click();
+		await expect.element(warning).not.toBeInTheDocument();
+	});
+
+	it("shows and warns about the context a raw flag runs the model with", async () => {
+		const { baseElement } = await renderSettings({
+			"models.list": async () => [
+				{
+					id: "model-alpha",
+					name: "Alpha 8B",
+					path: "/models/alpha.gguf",
+					available: true,
+					addedAt: 1,
+					maxContextLength: 8192,
+					settings: { llamaFlags: { "ctx-size": "16384" } },
+				},
+			],
+			"status.get": async () => ({ status: "ready", loadedModelIds: [] }),
+			"usage.get": async () => usageSnapshot,
+		});
+		const screen = page.elementLocator(baseElement);
+		await expandModel(baseElement, "model-alpha");
+
+		await expect
+			.element(screen.getByLabelText("Context length in tokens, automatic: 16K (default)"))
+			.toHaveAttribute("placeholder", "16K (default)");
+		await expect
+			.element(screen.getByTestId("local-model-settings-context-length-warning"))
+			.toMatchTextContent(/maximum of 8,192 tokens/);
+	});
+
+	it("warns when a recipe runs the model above its maximum", async () => {
+		const { baseElement } = await renderSettings({
+			"models.list": async () => [
+				{
+					id: "model-alpha",
+					name: "Alpha 8B",
+					path: "/models/alpha.gguf",
+					available: true,
+					addedAt: 1,
+					maxContextLength: 8192,
+					launchRecipe: { title: "Tuned", contextLength: 32_768 },
+				},
+			],
+			"status.get": async () => ({ status: "ready", loadedModelIds: [] }),
+			"usage.get": async () => usageSnapshot,
+		});
+		const screen = page.elementLocator(baseElement);
+		await expandModel(baseElement, "model-alpha");
+
+		await expect
+			.element(screen.getByTestId("local-model-settings-context-length-warning"))
+			.toMatchTextContent(/maximum of 8,192 tokens/);
+	});
+
+	it("shows no context warning when the model's maximum is unknown", async () => {
+		const { baseElement } = await renderSettings({
+			"models.list": async () => [
+				{
+					id: "model-alpha",
+					name: "Alpha 8B",
+					path: "/models/alpha.gguf",
+					available: true,
+					addedAt: 1,
+					settings: { contextLength: 1_048_576 },
+				},
+			],
+			"status.get": async () => ({ status: "ready", loadedModelIds: [] }),
+			"usage.get": async () => usageSnapshot,
+		});
+		const screen = page.elementLocator(baseElement);
+		await expandModel(baseElement, "model-alpha");
+
+		await expect.element(screen.getByLabelText("Context length in tokens")).toHaveValue(1_048_576);
+		await expect
+			.element(screen.getByTestId("local-model-settings-context-length-warning"))
+			.not.toBeInTheDocument();
 	});
 });

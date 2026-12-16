@@ -1,7 +1,21 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
-import { accounts, agentServer, flagSource, openDiagnostics } from "../test/diagnostics";
+import {
+	accounts,
+	agentServer,
+	flagSource,
+	openDiagnostics,
+	resetDiagnosticsVisibility,
+} from "../test/diagnostics";
+
+beforeEach(() => {
+	resetDiagnosticsVisibility();
+});
+
+afterEach(() => {
+	resetDiagnosticsVisibility();
+});
 
 const inspector = () => page.getByTestId("diagnostics-inspector");
 const crumbs = () =>
@@ -67,7 +81,9 @@ describe("diagnostics — flags", () => {
 
 		const detail = page.getByTestId("diagnostics-flag-developer");
 		await expect
-			.element(detail.getByText("Developer tools: Settings → Developer → Diagnostics."))
+			.element(
+				detail.getByText("Developer tools: Settings → Developer and its right-sidebar panels."),
+			)
 			.toBeVisible();
 		await expect.element(detail.getByText(/^The host's overrides/)).toBeVisible();
 		await expect

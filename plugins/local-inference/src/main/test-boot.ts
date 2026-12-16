@@ -111,6 +111,7 @@ export function fakeRouter() {
 
 export function fakeProxy() {
 	let port: number | undefined;
+	let options: LocalChatProxyOptions | undefined;
 	const connection = () => {
 		port = 42_000;
 		return Promise.resolve({ baseUrl: "http://127.0.0.1:42000", port: 42_000 });
@@ -118,11 +119,12 @@ export function fakeProxy() {
 	const close = vi.fn(() => {
 		port = undefined;
 	});
-	let options: LocalChatProxyOptions | undefined;
 	return {
 		close,
 		/** The options the entry gave the proxy (how it reads each model's settings). */
 		options: () => options!,
+		/** Whether the entry tells the proxy to keep Kilo's prompt and tools for a model. */
+		includeKiloContext: (modelId: string) => options!.getIncludeKiloContext?.(modelId),
 		create: ((given) => {
 			options = given;
 			return {

@@ -18,7 +18,7 @@ export function AiProvidersSettings() {
 	const panels = useExtensions(AiProviderPanel);
 	const featured =
 		panels.length > 0 ? (
-			<div className="divide-border divide-y" data-qa-id="ai-provider-panels">
+			<div className="divide-border-subtle divide-y" data-qa-id="ai-provider-panels">
 				{panels.map((panel) => (
 					<div key={panel.key} data-qa-id={`ai-provider-panel-${panel.key}`}>
 						<RenderContribution contribution={panel} />

@@ -46,7 +46,7 @@ function SourceProbe() {
 				<div data-qa-id="source-probe">
 					{state.pending
 						? "pending"
-						: `${state.status?.status}:${state.modelIds.join(",")}|compact:${(state.withoutCodingContext ?? []).join(",")}`}
+						: `${state.status?.status}:${state.modelIds.join(",")}|chat-only:${(state.chatOnlyModelIds ?? []).join(",")}|locked:${(state.lockedChatOnlyModelIds ?? []).join(",")}`}
 				</div>
 			)}
 		</State>
@@ -65,7 +65,7 @@ describe("kilo.local-inference's renderer entry", () => {
 		]);
 	});
 
-	it("is the composer's model source: state, start and prepare", async () => {
+	it("is the composer's model source: state, chat-only models (and why), start and prepare", async () => {
 		const connect = vi.fn(async () => ({ ok: true }));
 		const prepare = vi.fn(async () => ({ ok: true }));
 		const host = await boot({ connect, prepare });
@@ -79,25 +79,42 @@ describe("kilo.local-inference's renderer entry", () => {
 		host.render(<SourceProbe />);
 		await expect
 			.element(page.getByTestId("source-probe"), WAIT)
-			.toHaveTextContent("idle:|compact:");
+			.toHaveTextContent("idle:|chat-only:|locked:");
 		await host.update({
 			status: { status: "ready", loadedModelIds: [] },
 			models: [MODEL, { ...MODEL, id: "gone", available: false }],
 		});
 		await expect
 			.element(page.getByTestId("source-probe"), WAIT)
-			.toHaveTextContent("ready:qwen-1|compact:qwen-1");
+			.toHaveTextContent("ready:qwen-1|chat-only:|locked:");
 		await host.update({
-			models: [{ ...MODEL, settings: { includeKiloContext: true } }],
+			models: [
+				{ ...MODEL, settings: { includeKiloContext: true } },
+				{ ...MODEL, id: "llama-1", settings: { includeKiloContext: false } },
+				{ ...MODEL, id: "gemma-1", catalog: { ...MODEL.catalog!, toolCalling: false } },
+				{ ...MODEL, id: "imported-1", catalog: undefined },
+			],
 		});
 		await expect
 			.element(page.getByTestId("source-probe"), WAIT)
-			.toHaveTextContent("ready:qwen-1|compact:");
+			.toHaveTextContent(
+				"ready:qwen-1,llama-1,gemma-1,imported-1|chat-only:llama-1,gemma-1|locked:gemma-1",
+			);
 
 		await source!.implementation!.start!();
 		await source!.implementation!.prepare!("qwen-1");
 		expect(connect).toHaveBeenCalledOnce();
 		expect(prepare).toHaveBeenCalledWith({ modelId: "qwen-1" });
+	});
+
+	it("opens a model's settings at its coding tools for the composer", async () => {
+		const host = await boot();
+		const [source] = host.renderer.extensions.list(ModelSource);
+
+		await source!.implementation!.openModelSettings!("org/qwen.v1");
+
+		expect(host.settingsOpened).toEqual(["local-model-server"]);
+		expect(host.settingTargets).toEqual(["kilo.local-inference/model.org/qwen.v1.coding-tools"]);
 	});
 
 	it("shows a loading toast while a model loads for a prompt", async () => {

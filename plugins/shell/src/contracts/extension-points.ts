@@ -350,8 +350,9 @@ export const ShortcutsPanel = defineExtensionPoint({
 
 /**
  * A panel in Settings → Account, one per account the app can sign in to
- * (Kilo, Anaconda), ordered by `priority`. A panel that renders nothing
- * leaves no frame behind.
+ * (Kilo, Anaconda), ordered by `priority`. Each contributor renders its own
+ * card surface (`SUMMARY_CARD_SURFACE`); a panel that renders nothing leaves
+ * no frame behind.
  */
 export const AccountPanel = defineExtensionPoint({
 	id: "kilo.shell/account-panel",

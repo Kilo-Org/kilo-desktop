@@ -7,6 +7,7 @@ import {
 	DESKTOP_CONTEXT_START,
 	HTML_RENDER_SYSTEM_PROMPT,
 	INSTRUCTIONS_HEADING,
+	VERIFY_BEFORE_CLAIMING_SYSTEM_PROMPT,
 } from "../../contracts";
 import { cachedRulesReader, type RulesReadOptions } from "./rules-query";
 import type { RulesReader } from "./workspace-rules";
@@ -44,12 +45,13 @@ export function sessionFolders(
 }
 
 /**
- * The workspace context, when to show visuals (`html_render`), kilo.core's
- * session-config instructions, and the additional folders' instruction files,
- * as one system prompt between `DESKTOP_CONTEXT_START` and
- * `DESKTOP_CONTEXT_END`: Kilo joins it into the same system message as its
- * own prompt, and the local model proxy ends instruction blocks at those
- * lines so neither side's other text is kept with the other's blocks.
+ * The workspace context, when to show visuals (`html_render`), checking before
+ * claiming work or a missing tool, kilo.core's session-config instructions,
+ * and the additional folders' instruction files, as one system prompt between
+ * `DESKTOP_CONTEXT_START` and `DESKTOP_CONTEXT_END`: Kilo joins it into the
+ * same system message as its own prompt, and the local model proxy ends
+ * instruction blocks at those lines so neither side's other text is kept with
+ * the other's blocks.
  */
 export function chatSystemPrompt(
 	folders: readonly PromptFolder[],
@@ -60,6 +62,7 @@ export function chatSystemPrompt(
 		DESKTOP_CONTEXT_START,
 		workspaceSystemPrompt(folders),
 		HTML_RENDER_SYSTEM_PROMPT,
+		VERIFY_BEFORE_CLAIMING_SYSTEM_PROMPT,
 		...instructions,
 		...folderInstructions,
 		DESKTOP_CONTEXT_END,

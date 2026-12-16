@@ -11,7 +11,7 @@ import {
 } from "@kilo-desktop/kernel/web";
 
 import {
-	ONBOARDING_VERSION,
+	isOnboardingFinished,
 	Onboarding,
 	OnboardingStep,
 	type OnboardingState,
@@ -49,10 +49,6 @@ function offeredSteps(
 			? offered.has(step.key) || step === required
 			: isOffered(kernel, step.metadata.showWhen),
 	);
-}
-
-function finishedCurrentVersion(state: OnboardingState): boolean {
-	return state.outcome !== null && (state.version ?? 1) >= ONBOARDING_VERSION;
 }
 
 /** The first step whose `required` condition holds, re-evaluated as context keys change. */
@@ -105,7 +101,7 @@ export function OnboardingHost() {
 	};
 
 	const tourVisible =
-		desktop && state !== undefined && !closed && (!finishedCurrentVersion(state) || forced);
+		desktop && state !== undefined && !closed && (!isOnboardingFinished(state) || forced);
 	const current =
 		required ?? (tourVisible ? (steps.find((step) => step.key === chosen) ?? steps[0]) : undefined);
 	const index = current ? steps.indexOf(current) : -1;

@@ -38,4 +38,9 @@ export const CHAT_TELEMETRY_EVENTS = {
 	savedToastAction: "saved-toast-action",
 	selectionMenuUsed: "selection-menu-used",
 	savedActionFailed: "saved-action-failed",
+	/**
+	 * A settled turn claimed finished work without changing or running
+	 * anything: `{ agent, chatOnlyModel }`. Never carries message text.
+	 */
+	unverifiedCompletionShown: "unverified-completion-shown",
 } as const;

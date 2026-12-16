@@ -3,7 +3,11 @@ import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 
 import { Badge } from "@kilo-desktop/ui/components/badge";
 import { Collapsible, CollapsibleContent } from "@kilo-desktop/ui/components/collapsible";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import {
+	SUMMARY_CARD_DETAIL,
+	SUMMARY_CARD_SURFACE,
+	SummaryCard,
+} from "@kilo-desktop/ui/components/summary-card";
 import { Switch } from "@kilo-desktop/ui/components/switch";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
@@ -44,13 +48,14 @@ export function Panel({
 	readonly children: ReactNode;
 }) {
 	return (
-		<section className="flex min-w-0 flex-col gap-2">
-			{title ? <h2 className="text-sm font-medium">{title}</h2> : null}
-			{description ? <p className="text-muted-foreground text-xs">{description}</p> : null}
-			<div
-				className="border-border bg-card divide-border min-w-0 divide-y overflow-hidden rounded-lg border"
-				data-qa-id={testId}
-			>
+		<section className="flex min-w-0 flex-col gap-2.5">
+			{title || description ? (
+				<div className="flex flex-col gap-0.5 px-4">
+					{title ? <h2 className="text-sm font-medium">{title}</h2> : null}
+					{description ? <p className="text-muted-foreground text-xs">{description}</p> : null}
+				</div>
+			) : null}
+			<div className={SUMMARY_CARD_SURFACE} data-qa-id={testId}>
 				{children}
 			</div>
 		</section>
@@ -70,20 +75,12 @@ export function Details({
 	readonly className?: string;
 }) {
 	return (
-		<div
-			className={cn(
-				"border-border bg-background/60 flex flex-col gap-3 border-t px-3 py-3",
-				className,
-			)}
-			data-qa-id={testId}
-		>
-			{description ? <p className="text-muted-foreground text-sm">{description}</p> : null}
+		<div className={cn(SUMMARY_CARD_DETAIL, "flex flex-col gap-3", className)} data-qa-id={testId}>
+			{description ? <p className="text-muted-foreground text-xs">{description}</p> : null}
 			<dl className="flex flex-col gap-3 text-xs">
 				{items.map((item) => (
 					<div key={item.label} className="flex min-w-0 flex-col gap-1">
-						<dt className="text-foreground text-2xs font-semibold tracking-wide uppercase">
-							{item.label}
-						</dt>
+						<dt className="text-foreground text-xs font-medium">{item.label}</dt>
 						<dd className="flex min-w-0 flex-col gap-1 break-words">
 							{groupValues(item.values).map((group, index) => (
 								// Groups are derived fresh from static detail values and hold no state.

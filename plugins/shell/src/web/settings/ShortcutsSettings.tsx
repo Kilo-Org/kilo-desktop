@@ -13,7 +13,6 @@ import {
 } from "@kilo-desktop/kernel";
 import { useKernel } from "@kilo-desktop/kernel/web";
 import { Button } from "@kilo-desktop/ui/components/button";
-import { FieldContent, FieldLegend, FieldSet } from "@kilo-desktop/ui/components/field";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -23,10 +22,11 @@ import {
 } from "@kilo-desktop/ui/components/dropdown-menu";
 import {
 	SettingsPageHeader,
+	SettingsSection,
 	useSettingsTarget,
 } from "@kilo-desktop/ui/components/settings-page-header";
 import { SHORTCUT_CHIP, ShortcutLabels } from "@kilo-desktop/ui/components/shortcut-chip";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { groupShortcutCommands } from "../shared/shortcuts/shortcut-groups";
@@ -226,7 +226,7 @@ export function ShortcutsSettings() {
 			<SettingsPageHeader
 				actions={
 					<Button
-						variant="outline"
+						variant="secondary"
 						size="sm"
 						disabled={!hasOverrides}
 						onClick={() => void keybindings?.methods.resetAll(undefined)}
@@ -240,17 +240,12 @@ export function ShortcutsSettings() {
 			<ShortcutsPanels />
 			<div className="flex min-w-0 flex-col gap-6">
 				{groups.map((group) => (
-					<FieldSet
+					<SettingsSection
 						key={group.name}
-						aria-labelledby={`shortcut-group-${group.name}`}
-						className="min-w-0"
+						title={group.name}
+						headingId={`shortcut-group-${group.name}`}
 					>
-						<FieldContent>
-							<FieldLegend id={`shortcut-group-${group.name}`} variant="label" className="mb-0">
-								{group.name}
-							</FieldLegend>
-						</FieldContent>
-						<ul className="border-border bg-card divide-border divide-y overflow-hidden rounded-lg border">
+						<ul className={SUMMARY_CARD_SURFACE}>
 							{group.commands.map((command) => {
 								const overridden = command.key in overrides;
 								const enabled = overrides[command.key] !== null;
@@ -348,7 +343,7 @@ export function ShortcutsSettings() {
 								);
 							})}
 						</ul>
-					</FieldSet>
+					</SettingsSection>
 				))}
 			</div>
 		</div>

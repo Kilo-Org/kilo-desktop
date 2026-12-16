@@ -3,15 +3,17 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { KernelDaemons } from "@kilo-desktop/kernel";
+import { KernelDaemons, type PluginRegistration } from "@kilo-desktop/kernel";
 
 import {
 	LOCAL_AI_PROVIDER_ID,
 	LOCAL_MODEL_SERVER_SETTINGS_SECTION,
 	OPEN_SETTINGS_TOOL,
 	ROUTER_DAEMON_KEY,
+	type LocalModel,
+	type ModelCatalogAccess,
 } from "../contracts";
-import { UNSET_CONTEXT_ASSUMPTION_TOKENS } from "./integrations/kilo-provider-config";
+import { DEFAULT_LOCAL_CONTEXT_LENGTH } from "../shared/settings/context-limits";
 import { catalogModel, catalogStandIn } from "./test-catalog";
 import {
 	bootLocalInferenceMain as boot,
@@ -26,26 +28,19 @@ import {
 
 afterEach(stopLocalInferenceMains);
 
-/** A GGUF v3 header whose only metadata is `llama.context_length`. */
-function ggufWithContextLength(tokens: number): Buffer {
-	const key = Buffer.from("llama.context_length");
-	const header = Buffer.alloc(4 + 4 + 8 + 8 + 8);
-	header.write("GGUF", 0, "ascii");
-	header.writeUInt32LE(3, 4);
-	header.writeBigUInt64LE(0n, 8);
-	header.writeBigUInt64LE(1n, 16);
-	header.writeBigUInt64LE(BigInt(key.length), 24);
-	const value = Buffer.alloc(8);
-	value.writeUInt32LE(4, 0);
-	value.writeUInt32LE(tokens, 4);
-	return Buffer.concat([header, key, value]);
-}
-
 /** The kernel reports kilo.local-inference's manifest contributions to absent plugins; the entry says nothing. */
 const ownMessages = (messages: unknown[][]) =>
 	messages.filter(
 		([message]) => !String(message).startsWith("[kilo.local-inference] Contribution"),
 	);
+
+/** The `limit` Kilo's provider entry gives a model. */
+const publishedLimitOf = (host: Awaited<ReturnType<typeof boot>>, modelId: string) =>
+	(
+		host.provider()?.implementation?.read()?.entry as
+			| { models: Record<string, { limit?: unknown }> }
+			| undefined
+	)?.models[modelId]?.limit;
 
 describe("kilo.local-inference in main", () => {
 	it("publishes registered models as Kilo's provider before the router runs", async () => {
@@ -300,6 +295,96 @@ describe("kilo.local-inference in main", () => {
 		expect(host.storage.saved.get("models")).toMatchObject({ importedFromOrigin: true });
 	});
 
+	describe("context limits", () => {
+		/** Boots with one registered model (seeded through origin's registry). */
+		async function bootWithModel(
+			model: Record<string, unknown>,
+			plugins: readonly PluginRegistration[] = [],
+		) {
+			const root = await temporaryDirectory();
+			const originDir = path.join(root, "local-inference");
+			await mkdir(path.join(originDir, "models"), { recursive: true });
+			const file = await gguf(path.join(originDir, "models"), "m.gguf");
+			await writeFile(
+				path.join(originDir, "models.json"),
+				JSON.stringify({
+					models: [{ id: "m-1", name: "M", path: file, available: true, addedAt: 1, ...model }],
+					anacondaDesktopModelsImported: true,
+				}),
+			);
+			return boot({
+				storageDir: path.join(root, "kilo.local-inference"),
+				originStorageDir: (dir) => path.join(dir, "..", "local-inference"),
+				plugins,
+			});
+		}
+
+		const publishedLimit = (host: Awaited<ReturnType<typeof boot>>) =>
+			publishedLimitOf(host, "m-1");
+
+		it("tells Kilo the pinned context and output reserve of every model", async () => {
+			const host = await bootWithModel({});
+
+			await vi.waitFor(
+				() => expect(publishedLimit(host)).toEqual({ context: 32_768, output: 6553 }),
+				WAIT,
+			);
+		});
+
+		it("derives the maximum context recorded at download and caps the default by it", async () => {
+			const host = await bootWithModel({
+				catalog: { modelId: "small", quantizationId: "q4", contextWindowSize: 8192 },
+			});
+
+			expect(host.models.getState().models[0]?.maxContextLength).toBe(8192);
+			await vi.waitFor(
+				() => expect(publishedLimit(host)).toEqual({ context: 8192, output: 1638 }),
+				WAIT,
+			);
+			await vi.waitFor(
+				() =>
+					expect(host.router.ensureRunning).toHaveBeenCalledWith(
+						[expect.objectContaining({ maxContextLength: 8192 })],
+						expect.anything(),
+					),
+				WAIT,
+			);
+		});
+
+		it("derives an older download's maximum context from the catalog once it is read", async () => {
+			// Signed out, so the background tool-calling refresh doesn't read it at boot.
+			const catalog = catalogStandIn({
+				models: [catalogModel({ contextWindowSize: 8192 })],
+				access: { status: "signed-out" },
+			});
+			const host = await bootWithModel(
+				{ catalog: { modelId: "llama", quantizationId: "llama-q4" } },
+				[catalog.registration],
+			);
+			expect(host.models.getState().models[0]?.maxContextLength).toBeUndefined();
+			await vi.waitFor(
+				() => expect(publishedLimit(host)).toEqual({ context: 32_768, output: 6553 }),
+				WAIT,
+			);
+
+			await host.server.methods.listCatalog(undefined);
+
+			expect(host.models.getState().models[0]?.maxContextLength).toBe(8192);
+			await vi.waitFor(
+				() => expect(publishedLimit(host)).toEqual({ context: 8192, output: 1638 }),
+				WAIT,
+			);
+			await vi.waitFor(
+				() =>
+					expect(host.router.ensureRunning).toHaveBeenLastCalledWith(
+						[expect.objectContaining({ maxContextLength: 8192 })],
+						expect.anything(),
+					),
+				WAIT,
+			);
+		});
+	});
+
 	describe("the model catalog", () => {
 		it("shows no catalog while none is contributed", async () => {
 			const host = await boot();
@@ -480,6 +565,209 @@ describe("kilo.local-inference in main", () => {
 		});
 	});
 
+	describe("coding tools for catalog models without tool calling", () => {
+		const NO_TOOLS = { chat: true, embedding: false, vision: false, toolCalling: false };
+		const UNKNOWN = { chat: true, embedding: false, vision: false };
+		const HOUR = 60 * 60 * 1000;
+
+		/** Boots with one catalog model registered as if downloaded; `catalog` is its saved ref. */
+		async function bootWithCatalogModel(
+			catalog: Record<string, unknown>,
+			models = [catalogModel()],
+			options: { access?: ModelCatalogAccess; now?: () => number } = {},
+		) {
+			const file = await gguf(await temporaryDirectory(), "catalog.gguf");
+			const stand = catalogStandIn({
+				models,
+				...(options.access ? { access: options.access } : {}),
+			});
+			const host = await boot({
+				plugins: [stand.registration],
+				...(options.now ? { now: options.now } : {}),
+				importAnacondaDesktopModels: async (add) => {
+					await add({
+						path: file,
+						name: "Catalog model",
+						catalog: { modelId: "llama", quantizationId: "llama-q4", ...catalog },
+					});
+				},
+			});
+			await vi.waitFor(() => expect(host.models.getState().models).toHaveLength(1), WAIT);
+			return { host, stand, model: host.models.getState().models[0]! };
+		}
+		const listedToolCalling = (host: Awaited<ReturnType<typeof boot>>) =>
+			host.models.getState().models[0]?.catalog?.toolCalling;
+		const savedToolCalling = (host: Awaited<ReturnType<typeof boot>>) =>
+			(host.storage.saved.get("models") as { models: LocalModel[] }).models[0]?.catalog
+				?.toolCalling;
+
+		it("saves an older download's answer from its catalog soon after start, and enforces it", async () => {
+			const { host, stand, model } = await bootWithCatalogModel({}, [
+				catalogModel({ capabilities: NO_TOOLS }),
+			]);
+
+			await vi.waitFor(() => expect(listedToolCalling(host)).toBe(false), WAIT);
+			expect(savedToolCalling(host)).toBe(false);
+			expect(stand.source.list).toHaveBeenCalledOnce();
+			await host.models.methods.updateModel({
+				id: model.id,
+				settings: { includeKiloContext: true },
+			});
+			expect(host.proxy.includeKiloContext(model.id)).toBe(false);
+		});
+
+		it("follows the catalog's answer on every read, keeping it for a model the catalog dropped", async () => {
+			const { host, stand } = await bootWithCatalogModel({ toolCalling: false });
+			// The catalog now says the model calls tools.
+			await vi.waitFor(() => expect(savedToolCalling(host)).toBe(true), WAIT);
+
+			stand.setModels([]);
+			await host.server.methods.listCatalog(undefined);
+			expect(savedToolCalling(host)).toBe(true);
+
+			stand.setModels([catalogModel({ capabilities: UNKNOWN })]);
+			await host.server.methods.listCatalog(undefined);
+			await vi.waitFor(() => expect(listedToolCalling(host)).toBeUndefined(), WAIT);
+			expect(savedToolCalling(host)).toBeUndefined();
+		});
+
+		it("reads the catalog on its own at most once a day", async () => {
+			let now = 1_000 * HOUR;
+			const { host, stand } = await bootWithCatalogModel({ toolCalling: true }, undefined, {
+				now: () => now,
+			});
+			await vi.waitFor(() => expect(stand.source.list).toHaveBeenCalledOnce(), WAIT);
+
+			stand.setAccess({ status: "signed-in", accountKey: "account" });
+			await host.main.flush();
+			expect(stand.source.list).toHaveBeenCalledOnce();
+
+			now += 25 * HOUR;
+			stand.setAccess({ status: "signed-in", accountKey: "account" });
+			await vi.waitFor(() => expect(stand.source.list).toHaveBeenCalledTimes(2), WAIT);
+		});
+
+		it("reads the catalog at most once a day even when it never states the model's tool calling", async () => {
+			let now = 1_000 * HOUR;
+			const { host, stand } = await bootWithCatalogModel(
+				{},
+				[catalogModel({ capabilities: UNKNOWN })],
+				{ now: () => now },
+			);
+			await vi.waitFor(() => expect(stand.source.list).toHaveBeenCalledOnce(), WAIT);
+			expect(listedToolCalling(host)).toBeUndefined();
+
+			stand.setAccess({ status: "signed-in", accountKey: "account" });
+			await host.main.flush();
+			expect(stand.source.list).toHaveBeenCalledOnce();
+
+			now += 25 * HOUR;
+			stand.setAccess({ status: "signed-in", accountKey: "account" });
+			await vi.waitFor(() => expect(stand.source.list).toHaveBeenCalledTimes(2), WAIT);
+		});
+
+		it("waits for sign-in before reading the catalog", async () => {
+			const { host, stand } = await bootWithCatalogModel(
+				{},
+				[catalogModel({ capabilities: NO_TOOLS })],
+				{
+					access: { status: "signed-out" },
+				},
+			);
+			await host.main.flush();
+			expect(stand.source.list).not.toHaveBeenCalled();
+
+			stand.setAccess({ status: "signed-in", accountKey: "account" });
+
+			await vi.waitFor(() => expect(listedToolCalling(host)).toBe(false), WAIT);
+		});
+
+		it("keeps them off, and refuses to save them on, when the download saved no tool calling", async () => {
+			// Signed out, so only the saved answer is known.
+			const { host, model } = await bootWithCatalogModel({ toolCalling: false }, undefined, {
+				access: { status: "signed-out" },
+			});
+
+			await expect(
+				host.models.methods.updateModel({
+					id: model.id,
+					settings: { includeKiloContext: true, temperature: 0.2 },
+				}),
+			).resolves.toEqual(expect.objectContaining({ settings: { temperature: 0.2 } }));
+			expect(host.proxy.includeKiloContext(model.id)).toBe(false);
+		});
+
+		it("hides their context from Kilo, which would count the prompt and tools the proxy strips", async () => {
+			const { host, model } = await bootWithCatalogModel({ toolCalling: false }, undefined, {
+				access: { status: "signed-out" },
+			});
+
+			await vi.waitFor(
+				() => expect(publishedLimitOf(host, model.id)).toEqual({ context: 0, output: 6553 }),
+				WAIT,
+			);
+			// People still see the context llama.cpp runs with.
+			expect(host.provider()?.implementation?.read()?.contextWindows).toEqual({
+				[model.id]: 32_768,
+			});
+		});
+
+		it("shows Kilo the context again once a catalog read says the model calls tools", async () => {
+			const { host, model } = await bootWithCatalogModel({ toolCalling: false });
+
+			await vi.waitFor(
+				() => expect(publishedLimitOf(host, model.id)).toEqual({ context: 32_768, output: 6553 }),
+				WAIT,
+			);
+		});
+
+		it("republishes an older download's maximum context from a background read that leaves its tool calling as it was", async () => {
+			// Saved before the context window was recorded; the read repeats its tool calling.
+			const { host, stand, model } = await bootWithCatalogModel({ toolCalling: true }, [
+				catalogModel({ contextWindowSize: 8192 }),
+			]);
+
+			await vi.waitFor(() => expect(stand.source.list).toHaveBeenCalledOnce(), WAIT);
+			await vi.waitFor(
+				() => expect(publishedLimitOf(host, model.id)).toEqual({ context: 8192, output: 1638 }),
+				WAIT,
+			);
+			expect(host.models.getState().models[0]?.maxContextLength).toBe(8192);
+		});
+
+		it("shows an older download's maximum context again when a read after an account change repeats it", async () => {
+			const { host, stand } = await bootWithCatalogModel({ toolCalling: true }, [
+				catalogModel({ contextWindowSize: 8192 }),
+			]);
+			const listedMax = () => host.models.getState().models[0]?.maxContextLength;
+			await vi.waitFor(() => expect(listedMax()).toBe(8192), WAIT);
+
+			// The account change forgets the snapshot, so the maximum is unknown again.
+			stand.setAccess({ status: "signed-in", accountKey: "other" });
+			await vi.waitFor(() => expect(listedMax()).toBeUndefined(), WAIT);
+
+			await host.server.methods.listCatalog(undefined);
+			await vi.waitFor(() => expect(listedMax()).toBe(8192), WAIT);
+		});
+
+		it("leaves them to the person when the model can call tools", async () => {
+			const { host, model } = await bootWithCatalogModel({ toolCalling: true });
+
+			await host.models.methods.updateModel({
+				id: model.id,
+				settings: { includeKiloContext: false },
+			});
+			expect(host.proxy.includeKiloContext(model.id)).toBe(false);
+
+			await host.models.methods.updateModel({
+				id: model.id,
+				settings: { includeKiloContext: true },
+			});
+			// On is the default, so it is saved as no setting at all.
+			expect(host.proxy.includeKiloContext(model.id)).not.toBe(false);
+		});
+	});
+
 	describe("launch recipes", () => {
 		const model = { id: "m", name: "M", path: "/m.gguf", available: true, addedAt: 0 };
 
@@ -532,24 +820,21 @@ describe("kilo.local-inference in main", () => {
 			expect(host.models.getState().models[0]?.launchRecipe).toEqual(listed?.launchRecipe);
 		});
 
-		it("tells the proxy each model's context: as launched, else its training context, capped", async () => {
+		it("tells the proxy each model's context as its preset launches it", async () => {
 			const recipes = launchRecipeStandIn("test.recipes", () => null);
 			const host = await boot({ plugins: [recipes.registration] });
-			const file = path.join(await temporaryDirectory(), "trained.gguf");
-			await writeFile(file, ggufWithContextLength(40_960));
-			const added = await host.models.methods.addModel({ path: file });
+			const added = await host.models.methods.addModel({
+				path: await gguf(await temporaryDirectory(), "a.gguf"),
+			});
 
-			await expect(host.proxy.options().getContextLength?.(added.id)).resolves.toBe(
-				UNSET_CONTEXT_ASSUMPTION_TOKENS,
-			);
-			await expect(host.proxy.options().getContextLength?.(added.id)).resolves.toBeLessThan(40_960);
+			expect(host.proxy.options().getContextLength?.(added.id)).toBe(DEFAULT_LOCAL_CONTEXT_LENGTH);
 
 			recipes.setRecipe(() => ({ title: "Tuned", contextLength: 16_384 }));
 			await vi.waitFor(
-				() => expect(host.proxy.options().getContextLength?.(added.id)).resolves.toBe(16_384),
+				() => expect(host.proxy.options().getContextLength?.(added.id)).toBe(16_384),
 				WAIT,
 			);
-			await expect(host.proxy.options().getContextLength?.("unknown")).resolves.toBeUndefined();
+			expect(host.proxy.options().getContextLength?.("unknown")).toBeUndefined();
 		});
 
 		it("skips a launch recipe that violates the schema without breaking model sync", async () => {

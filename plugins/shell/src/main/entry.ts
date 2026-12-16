@@ -4,6 +4,7 @@ import { provideAppearance } from "./appearance";
 import { provideLegal, type LegalResources } from "./legal";
 import { provideNavigation } from "./navigation";
 import { provideNotifications } from "./notifications";
+import { provideSurveyPrompt, type SurveyPromptOptions } from "./feedback";
 import { provideOnboarding, type OnboardingOptions } from "./onboarding";
 import { provideReading, type ReadingOptions } from "./reading";
 import { originPath, shellTelemetry } from "./telemetry";
@@ -12,6 +13,7 @@ export interface ShellMainOptions extends OnboardingOptions {
 	/** The legal documents shipped beside the app; none when omitted. */
 	readonly legalResources?: (sdk: PluginSdk) => LegalResources;
 	readonly reading?: ReadingOptions;
+	readonly surveyPrompt?: SurveyPromptOptions;
 }
 
 const NO_LEGAL_RESOURCES: LegalResources = { locate: () => null, read: async () => null };
@@ -30,6 +32,7 @@ export function createShellMainEntry(options: ShellMainOptions = {}): PluginEntr
 					track(event);
 				},
 			});
+			provideSurveyPrompt(sdk, track, options.surveyPrompt);
 			provideNavigation(sdk, {
 				onPathChanged: (_windowId, path) => track("page-visit", { path: originPath(path) }),
 			});

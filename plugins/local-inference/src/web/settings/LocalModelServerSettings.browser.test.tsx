@@ -171,7 +171,7 @@ describe("LocalModelServerSettings", () => {
 	});
 
 	it("opens the catalog on the model from a models/install deep link", async () => {
-		const { baseElement } = await renderSettings(
+		await renderSettings(
 			{
 				"catalog.list": async () => ({ models: [catalogModel], total: 1 }),
 				"hardware.profile": async () => hardwareProfile,
@@ -185,7 +185,7 @@ describe("LocalModelServerSettings", () => {
 				search: { modelAction: "install", model: catalogModel.id },
 			}),
 		);
-		const dialog = page.elementLocator(baseElement).getByRole("dialog", {
+		const dialog = page.getByRole("dialog", {
 			name: "Anaconda Model Catalog",
 		});
 		await expect.element(dialog).toBeVisible();
@@ -194,7 +194,7 @@ describe("LocalModelServerSettings", () => {
 	});
 
 	it("keeps the details panel closed when a models/install deep link model is unknown", async () => {
-		const { baseElement } = await renderSettings(
+		await renderSettings(
 			{
 				"catalog.list": async () => ({ models: [catalogModel], total: 1 }),
 				"hardware.profile": async () => hardwareProfile,
@@ -208,7 +208,7 @@ describe("LocalModelServerSettings", () => {
 				search: { modelAction: "install", model: "missing-model" },
 			}),
 		);
-		const dialog = page.elementLocator(baseElement).getByRole("dialog", {
+		const dialog = page.getByRole("dialog", {
 			name: "Anaconda Model Catalog",
 		});
 		await expect.element(dialog.getByTestId("model-catalog-table")).toBeVisible();
@@ -302,7 +302,7 @@ describe("LocalModelServerSettings", () => {
 				resolveCatalog = resolve;
 			},
 		);
-		const { baseElement } = await renderSettings(
+		await renderSettings(
 			{
 				"catalog.list": () => catalogResponse,
 				"hardware.profile": async () => hardwareProfile,
@@ -316,7 +316,7 @@ describe("LocalModelServerSettings", () => {
 				search: { modelAction: "install", model: catalogModel.id },
 			}),
 		);
-		const dialog = page.elementLocator(baseElement).getByRole("dialog", {
+		const dialog = page.getByRole("dialog", {
 			name: "Anaconda Model Catalog",
 		});
 		await expect.element(dialog.getByTestId("model-catalog-detail-loading")).toBeVisible();
@@ -866,6 +866,92 @@ describe("LocalModelServerSettings", () => {
 		await expect
 			.element(screen.getByTestId("local-model-item-model-alpha"))
 			.toHaveAttribute("data-state", "summary");
+	});
+
+	describe("coding tools for a catalog model without tool calling", () => {
+		const installed = (catalog: LocalModel["catalog"], settings?: LocalModel["settings"]) => ({
+			id: "model-alpha",
+			name: "Alpha 8B",
+			path: "/models/alpha.gguf",
+			available: true,
+			addedAt: 1,
+			catalog,
+			...(settings ? { settings } : {}),
+		});
+		const codingTools = async (baseElement: HTMLElement) =>
+			(await expandModel(baseElement, "model-alpha")).getByRole("switch", {
+				name: "Coding tools and instructions",
+			});
+
+		it("turns them off and locks them when the download saved no tool calling", async () => {
+			const updateModel = vi.fn();
+			const { baseElement } = await renderSettings(
+				{
+					"models.list": async () => [
+						installed(
+							{ modelId: "catalog-model", quantizationId: "catalog-model-q4", toolCalling: false },
+							{ includeKiloContext: true },
+						),
+					],
+					"models.update": updateModel,
+					"status.get": async () => ({ status: "ready", loadedModelIds: [] }),
+					"usage.get": async () => usageSnapshot,
+				},
+				{},
+				authenticatedAuth,
+				undefined,
+				{ "local-model-catalog": false },
+			);
+			const toggle = await codingTools(baseElement);
+
+			await expect.element(toggle).toHaveAttribute("aria-checked", "false");
+			await expect.element(toggle).toBeDisabled();
+			await expect
+				.element(
+					page
+						.elementLocator(baseElement)
+						.getByTestId("local-model-settings-kilo-context-unavailable"),
+				)
+				.toHaveTextContent(
+					"This model doesn’t support tool calling, so it can’t use coding tools.",
+				);
+			expect(updateModel).not.toHaveBeenCalled();
+		});
+
+		it("locks them for an older download once its catalog says no tool calling", async () => {
+			const { baseElement } = await renderSettings({
+				"models.list": async () => [
+					installed({ modelId: "catalog-model", quantizationId: "catalog-model-q4" }),
+				],
+				"catalog.list": async () => ({ models: [catalogModel], total: 1 }),
+				"status.get": async () => ({ status: "ready", loadedModelIds: [] }),
+				"usage.get": async () => usageSnapshot,
+			});
+
+			const toggle = await codingTools(baseElement);
+
+			await expect.element(toggle).toBeDisabled();
+		});
+
+		it("leaves them to the person for an imported file", async () => {
+			const { baseElement } = await renderSettings({
+				"models.list": async () => [installed(undefined)],
+				"catalog.list": async () => ({ models: [catalogModel], total: 1 }),
+				"status.get": async () => ({ status: "ready", loadedModelIds: [] }),
+				"usage.get": async () => usageSnapshot,
+			});
+
+			const toggle = await codingTools(baseElement);
+
+			await expect.element(toggle).toBeEnabled();
+			await expect
+				.element(
+					page
+						.elementLocator(baseElement)
+						.getByTestId("local-model-settings-kilo-context-unavailable"),
+				)
+				.not.toBeInTheDocument();
+		});
 	});
 
 	it("searches models and filters them by catalog or imported source", async () => {

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import { FieldError } from "@kilo-desktop/ui/components/field";
 import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { Switch } from "@kilo-desktop/ui/components/switch";
 
 import {
@@ -93,27 +93,25 @@ function NotebookSettingsContent() {
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="notebook-settings">
 			<SettingsPageHeader />
-			<div className="bg-card min-w-0 overflow-hidden rounded-lg border">
-				<div className="divide-border divide-y">
-					<SettingRow
-						id="notebook-auto-create-environment"
-						title="Automatically create environment.yml"
-						description="Give new notebooks a shared conda environment in their workspace."
-						checked={settings.autoCreateEnvironmentFile}
-						disabled={disabled}
-						onCheckedChange={(checked) => update({ autoCreateEnvironmentFile: checked })}
-					/>
-					<SettingRow
-						id="notebook-trust-new-notebooks"
-						title="Trust new notebooks"
-						description="Skip the dependency approval prompt for new notebooks."
-						checked={settings.trustNewNotebooks}
-						disabled={disabled}
-						onCheckedChange={(checked) => update({ trustNewNotebooks: checked })}
-					/>
-				</div>
+			<div className={SUMMARY_CARD_SURFACE}>
+				<SettingRow
+					id="notebook-auto-create-environment"
+					title="Automatically create environment.yml"
+					description="Give new notebooks a shared conda environment in their workspace."
+					checked={settings.autoCreateEnvironmentFile}
+					disabled={disabled}
+					onCheckedChange={(checked) => update({ autoCreateEnvironmentFile: checked })}
+				/>
+				<SettingRow
+					id="notebook-trust-new-notebooks"
+					title="Trust new notebooks"
+					description="Skip the dependency approval prompt for new notebooks."
+					checked={settings.trustNewNotebooks}
+					disabled={disabled}
+					onCheckedChange={(checked) => update({ trustNewNotebooks: checked })}
+				/>
 			</div>
-			{error ? <FieldError className="text-sm">{error}</FieldError> : null}
+			{error ? <FieldError className="text-xs">{error}</FieldError> : null}
 		</div>
 	);
 }

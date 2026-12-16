@@ -4,9 +4,8 @@ import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-he
 import { AccountPanel } from "../../contracts";
 
 /**
- * Settings → Account: one bordered panel per contribution to
- * `kilo.shell/account-panel`, in priority order. Account plugins (Kilo,
- * Anaconda) own their panels' content; the shell only frames them.
+ * Settings → Account: renders each contribution to `kilo.shell/account-panel`
+ * in priority order. Each account plugin owns its card framing.
  */
 export function AccountSettings() {
 	const panels = useExtensions(AccountPanel);
@@ -15,7 +14,7 @@ export function AccountSettings() {
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="account-page">
 			<SettingsPageHeader />
 			<section
-				className="flex min-w-0 flex-col gap-4"
+				className="flex min-w-0 flex-col gap-6"
 				aria-label="Accounts"
 				data-qa-id="account-rows"
 			>
@@ -23,14 +22,14 @@ export function AccountSettings() {
 					<section
 						key={panel.key}
 						// `empty:hidden`: a panel may render nothing; don't leave an empty frame behind.
-						className="border-border bg-card min-w-0 overflow-hidden rounded-lg border empty:hidden"
+						className="min-w-0 empty:hidden"
 						data-qa-id={`account-panel-${panel.key}`}
 					>
 						<RenderContribution contribution={panel} />
 					</section>
 				))}
 				{panels.length === 0 ? (
-					<p className="text-muted-foreground text-sm" data-qa-id="account-none">
+					<p className="text-muted-foreground px-4 text-sm" data-qa-id="account-none">
 						No accounts are available to sign in to.
 					</p>
 				) : null}

@@ -21,13 +21,15 @@ export interface ModelSourceState {
 	/** True until `modelIds` is known. */
 	readonly pending: boolean;
 	/**
-	 * Installed models the source sends without Kilo's coding instructions and
-	 * tools. What reaches them is mainly the workspace's instruction files
-	 * (AGENTS.md), within the source's own prompt budget; a source may carry
-	 * some surrounding text along with those files.
-	 * The composer says so where it shows which instructions apply.
+	 * Models that get no tools or Kilo instructions: they cannot edit files or
+	 * run commands. The composer marks the model chip when one is selected.
 	 */
-	readonly withoutCodingContext?: readonly string[];
+	readonly chatOnlyModelIds?: readonly string[];
+	/**
+	 * The chat-only models that cannot call tools at all, so their coding tools
+	 * cannot be turned on: the composer offers no "Turn on coding tools" link.
+	 */
+	readonly lockedChatOnlyModelIds?: readonly string[];
 }
 
 /**
@@ -45,6 +47,12 @@ export interface ModelSourceImplementation {
 	readonly start?: () => Promise<void>;
 	/** Loads a model before a prompt that uses it is sent. */
 	readonly prepare?: (modelId: string) => Promise<void>;
+	/**
+	 * Opens the settings of one model, at its coding tools when it is chat-only
+	 * (the composer's "Turn on coding tools" link). Without it the composer
+	 * opens `settingsSection`.
+	 */
+	readonly openModelSettings?: (modelId: string) => Promise<void>;
 }
 
 /**

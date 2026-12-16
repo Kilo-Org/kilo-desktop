@@ -10,10 +10,18 @@ import {
 	localInstructionsBudget,
 	localSystemContent,
 } from "./instruction-blocks";
+import { isChatTemplateError, needsStrictHistory, strictChatHistory } from "./strict-chat-history";
 
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
+/**
+ * Replaces Kilo's instructions when a model's "Coding tools and instructions"
+ * is off: the request also loses its tools, so the model is told it has none
+ * rather than left to claim work it cannot do. Its refusal is one short
+ * sentence naming the action and its target ("I can't create the README.md
+ * file."); the composer's "Chat only" badge already says how to turn tools on.
+ */
 const LOCAL_SYSTEM_PROMPT =
-	"You are a helpful assistant running locally. Answer the user's request directly and concisely.";
+	'You are a helpful assistant running locally. You have no tools: you cannot read, create, edit, rename or delete files, or run commands or tests. Never claim you did. When a request needs one of those actions, begin your reply with one short sentence that names the action and its target, for example "I can\'t create the README.md file.", "I can\'t edit src/app.ts." or "I can\'t run the tests." Do not explain why or how the user could do it. After that sentence, help as far as you can without tools, for example by showing the file\'s content in a code block.';
 const STRIPPED_REQUEST_HEADERS = new Set([
 	"connection",
 	"content-length",
@@ -78,14 +86,17 @@ export interface LocalChatProxyConnection {
 /**
  * Owns the OpenAI-compatible boundary between Kilo, curl, and llama.cpp.
  * Listens on loopback by default; LAN serving rebinds this proxy only and
- * leaves the router on 127.0.0.1. Kilo's coding context is too large for
- * interactive local-model latency, so requests default to a compact system
- * prompt with tools stripped; the workspace's instruction files (AGENTS.md,
- * Kilo's `Instructions from:` blocks) are kept after it, within a quarter of
- * the model's context (`localInstructionsBudget`), because they are the
- * person's own rules for the project. Models can
- * opt into the full Kilo prompt and tools. Non-chat OpenAI-compatible routes
- * pass through unchanged. Chat
+ * leaves the router on 127.0.0.1. Requests keep Kilo's full prompt and tools
+ * by default; a model whose "Coding tools and instructions" is explicitly off
+ * gets a compact chat-only system prompt with tools stripped, for faster
+ * replies. The compact prompt still keeps the workspace's instruction files
+ * (AGENTS.md, Kilo's `Instructions from:` blocks) after it, within a quarter
+ * of the model's context (`localInstructionsBudget`), because they are the
+ * person's own rules for the project. When a model's chat template rejects
+ * the request (Gemma's only takes alternating user/assistant turns, so tool
+ * turns left by another model break it), the proxy retries with the history
+ * as plain text, then without tools, before returning the error. Non-chat
+ * OpenAI-compatible routes pass through unchanged. Chat
  * completions load the requested GGUF first so curl and other clients work
  * while models are still cold (`--no-models-autoload`).
  */
@@ -235,19 +246,44 @@ export class LocalChatProxy {
 				? compactChatBody(body, {
 						...(modelId ? this.#options.getSamplingSettings?.(modelId) : undefined),
 						includeKiloContext: modelId
-							? Boolean(this.#options.getIncludeKiloContext?.(modelId))
-							: false,
+							? this.#options.getIncludeKiloContext?.(modelId) !== false
+							: true,
 						instructionsBudget: localInstructionsBudget(
 							modelId ? await this.#options.getContextLength?.(modelId) : undefined,
 						),
 					})
 				: body;
-			const upstreamResponse = await this.#options.fetch(requestUrl, {
-				method: request.method ?? "GET",
-				headers,
-				signal: abort.signal,
-				...(forwardedBody.length > 0 ? { body: forwardedBody.toString("utf8") } : {}),
-			});
+			const send = (attempt: Buffer) =>
+				this.#options.fetch(requestUrl, {
+					method: request.method ?? "GET",
+					headers,
+					signal: abort.signal,
+					...(attempt.length > 0 ? { body: attempt.toString("utf8") } : {}),
+				});
+			let upstreamResponse = await send(forwardedBody);
+			// A model whose chat template can't render the history (tool turns
+			// from another model, say) gets simpler requests before failing. They
+			// are built only after a template error, so a successful response is
+			// never held up, or lost, by rewriting the history.
+			let fallbacks: Buffer[] | undefined;
+			while (isChat && !upstreamResponse.ok) {
+				const errorText = await upstreamResponse.text();
+				const fallback = isChatTemplateError(errorText)
+					? (fallbacks ??= strictTemplateFallbacks(forwardedBody)).shift()
+					: undefined;
+				if (!fallback) {
+					upstreamResponse = new Response(errorText, {
+						status: upstreamResponse.status,
+						statusText: upstreamResponse.statusText,
+						headers: upstreamResponse.headers,
+					});
+					break;
+				}
+				this.#options.logger.warn(
+					`Local model ${modelId ?? "(unknown)"} could not render the chat with its template; retrying with a simpler chat history.`,
+				);
+				upstreamResponse = await send(fallback);
+			}
 			response.statusCode = upstreamResponse.status;
 			for (const [name, value] of upstreamResponse.headers) {
 				if (!STRIPPED_RESPONSE_HEADERS.has(name.toLowerCase())) {
@@ -335,6 +371,39 @@ async function readBody(request: IncomingMessage): Promise<Buffer> {
 	return Buffer.concat(chunks);
 }
 
+/**
+ * Requests to try, in order, after a chat template error: the history as
+ * plain alternating turns (tools kept), then that history without tools.
+ */
+function strictTemplateFallbacks(body: Buffer): Buffer[] {
+	const payload: unknown = JSON.parse(body.toString("utf8"));
+	if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];
+	const record = payload as Record<string, unknown>;
+	if (!Array.isArray(record.messages)) return [];
+	const strict: Record<string, unknown> = {
+		...record,
+		messages: strictChatHistory(record.messages),
+	};
+	const { tools, tool_choice: _choice, parallel_tool_calls: _parallel, ...withoutTools } = strict;
+	return [
+		...(needsStrictHistory(record.messages) ? [strict] : []),
+		...(tools !== undefined ? [withoutTools] : []),
+	].map((attempt) => Buffer.from(JSON.stringify(attempt)));
+}
+
+/** `developer` is the newer OpenAI name for `system`; both give way to the local prompt. */
+const INSTRUCTION_ROLES = new Set<unknown>(["system", "developer"]);
+
+function withoutSystemMessages(messages: unknown): Record<string, unknown>[] {
+	if (!Array.isArray(messages)) return [];
+	return messages.filter(
+		(message): message is Record<string, unknown> =>
+			!!message &&
+			typeof message === "object" &&
+			!INSTRUCTION_ROLES.has((message as { role?: unknown }).role),
+	);
+}
+
 function compactChatBody(
 	body: Buffer,
 	overlays: {
@@ -353,10 +422,13 @@ function compactChatBody(
 	const payload: unknown = JSON.parse(body.toString("utf8"));
 	if (!payload || typeof payload !== "object" || Array.isArray(payload)) return body;
 	const record = payload as Record<string, unknown>;
+	const turns = withoutSystemMessages(record.messages);
 	const compact: Record<string, unknown> = overlays.includeKiloContext
 		? { ...record }
 		: {
 				...record,
+				// Without tools, earlier tool turns are only text to the model; as
+				// text they also suit templates that reject tool roles.
 				messages: [
 					{
 						role: "system",
@@ -366,15 +438,7 @@ function compactChatBody(
 							overlays.instructionsBudget,
 						),
 					},
-					...(Array.isArray(record.messages)
-						? record.messages.filter(
-								(message) =>
-									!message ||
-									typeof message !== "object" ||
-									!("role" in message) ||
-									message.role !== "system",
-							)
-						: []),
+					...(needsStrictHistory(turns) ? strictChatHistory(turns) : turns),
 				],
 			};
 	if (hasLlamaFlagOverride(overlays, "temperature")) delete compact.temperature;

@@ -46,7 +46,10 @@ import { McpConfigReview } from "./McpConfigReview";
 import { mcpConfigPreview } from "./mcp-config-preview";
 import { mcpLaunchCommand, missingCommand } from "./mcp-commands";
 import { MissingCommandAlert, MissingCommandFix, useMissingCommand } from "./MissingCommandHelp";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SettingsPageHeader,
+	SettingsSection,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import {
 	marketplaceQueryKey,
 	marketplaceQueryOptions,
@@ -71,7 +74,6 @@ import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components
 import { Badge } from "@kilo-desktop/ui/components/badge";
 import { Button, buttonVariants } from "@kilo-desktop/ui/components/button";
 import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
-import { Card } from "@kilo-desktop/ui/components/card";
 import { Collapsible, CollapsibleContent } from "@kilo-desktop/ui/components/collapsible";
 import {
 	Command,
@@ -97,9 +99,6 @@ import {
 	DropdownMenuItem,
 	DropdownMenuLabel,
 	DropdownMenuSeparator,
-	DropdownMenuSub,
-	DropdownMenuSubContent,
-	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@kilo-desktop/ui/components/dropdown-menu";
 import {
@@ -136,7 +135,13 @@ import {
 	SelectValue,
 } from "@kilo-desktop/ui/components/select";
 import { Skeleton, SkeletonText } from "@kilo-desktop/ui/components/skeleton";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import {
+	SUMMARY_CARD_DETAIL,
+	SUMMARY_CARD_EMPTY,
+	SUMMARY_CARD_FILL,
+	SUMMARY_CARD_SURFACE,
+	SummaryCard,
+} from "@kilo-desktop/ui/components/summary-card";
 import { Toggle } from "@kilo-desktop/ui/components/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
@@ -146,12 +151,7 @@ const TYPE_OPTIONS: Array<{ value: MarketplaceType; label: string; noun: string 
 	{ value: "mcp", label: "MCPs", noun: "MCPs" },
 	{ value: "skill", label: "Skills", noun: "skills" },
 ];
-const COUNT_CLASS = "inline-block min-w-[3ch] text-right text-2xs tabular-nums opacity-60";
-const TYPE_ICON_STYLES: Record<MarketplaceType, string> = {
-	agent: "text-emerald-500!",
-	mcp: "text-sky-500!",
-	skill: "text-amber-500!",
-};
+const COUNT_CLASS = "inline-block text-2xs tabular-nums opacity-60";
 const ITEM_NAME_COLLATOR = new Intl.Collator(undefined, {
 	numeric: true,
 	sensitivity: "base",
@@ -458,31 +458,42 @@ function TypeIcon({ type }: { type: MarketplaceType }) {
 }
 
 function MarketplaceItemIcon({ item }: { item: MarketplaceListItem }) {
+	return <TypeIcon type={item.type} />;
+}
+
+function TypeCount({
+	count,
+	loading,
+	stableWidth,
+}: {
+	count: number;
+	loading: boolean;
+	stableWidth?: boolean | undefined;
+}) {
 	return (
-		<span className={cn("contents", TYPE_ICON_STYLES[item.type])}>
-			<TypeIcon type={item.type} />
+		<span className={cn(COUNT_CLASS, "text-left", stableWidth ? "min-w-[3ch]" : "min-w-[2ch]")}>
+			{loading ? <SkeletonText className={stableWidth ? "w-[2ch]" : "w-[1ch]"} /> : count}
 		</span>
 	);
 }
 
-function TypeCount({ count, loading }: { count: number; loading: boolean }) {
-	return (
-		<span className={COUNT_CLASS}>{loading ? <SkeletonText className="w-[2ch]" /> : count}</span>
-	);
-}
+const TYPE_SEGMENT_CLASS =
+	"text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground aria-pressed:bg-foreground/[0.11] aria-pressed:text-foreground aria-pressed:hover:bg-foreground/[0.11] h-7 gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors duration-100";
 
 function TypeToggles({
 	selected,
 	total,
 	counts,
 	loading,
+	stableCountWidth,
 	onToggle,
 	onClear,
 }: {
-	selected: ReadonlySet<MarketplaceType>;
+	selected: MarketplaceType | null;
 	total: number;
 	counts: Record<MarketplaceType, number>;
 	loading: boolean;
+	stableCountWidth?: boolean | undefined;
 	onToggle(type: MarketplaceType): void;
 	onClear(): void;
 }) {
@@ -490,28 +501,30 @@ function TypeToggles({
 		<div
 			role="group"
 			aria-label="Marketplace item type"
-			className="flex max-w-full shrink-0 flex-wrap items-center gap-1"
+			className="bg-foreground/[0.045] flex h-8 max-w-full shrink-0 items-center gap-0.5 rounded-lg p-0.5"
 		>
 			<Toggle
-				size="sm"
-				pressed={selected.size === 0}
+				pressed={selected === null}
 				onPressedChange={onClear}
+				className={TYPE_SEGMENT_CLASS}
 				data-qa-id="marketplace-type-all"
 			>
-				All <TypeCount count={total} loading={loading} />
+				All <TypeCount count={total} loading={loading} stableWidth={stableCountWidth} />
 			</Toggle>
 			{TYPE_OPTIONS.map((option) => (
 				<Toggle
 					key={option.value}
-					size="sm"
-					pressed={selected.has(option.value)}
+					pressed={selected === option.value}
 					onPressedChange={() => onToggle(option.value)}
+					className={TYPE_SEGMENT_CLASS}
 					data-qa-id={`marketplace-type-${option.value}`}
 				>
-					<span className={cn("shrink-0 [&>svg]:size-3.5", TYPE_ICON_STYLES[option.value])}>
-						<TypeIcon type={option.value} />
-					</span>
-					{option.label} <TypeCount count={counts[option.value]} loading={loading} />
+					{option.label}{" "}
+					<TypeCount
+						count={counts[option.value]}
+						loading={loading}
+						stableWidth={stableCountWidth}
+					/>
 				</Toggle>
 			))}
 		</div>
@@ -585,7 +598,7 @@ function CategoryTile({
 			className="hover:bg-muted h-auto min-w-0 justify-start gap-2.5 px-2 py-2"
 			data-qa-id={qaId}
 		>
-			<span className="bg-card text-muted-foreground flex shrink-0 items-center justify-center rounded-md p-2 [&>svg]:size-4">
+			<span className="bg-foreground/[0.06] text-muted-foreground flex shrink-0 items-center justify-center rounded-md p-2 [&>svg]:size-4">
 				{icon}
 			</span>
 			<span className="text-left text-sm leading-tight">{label}</span>
@@ -638,44 +651,39 @@ function InstalledFilterMenu({
 				render={
 					<Button
 						type="button"
-						variant={customized ? "secondary" : "outline"}
-						size="icon-sm"
+						variant="secondary"
+						size="icon"
 						aria-label="Filter installed items"
 						data-qa-id="marketplace-filter-menu"
 						data-active={customized || undefined}
-						className="shrink-0"
+						className={cn(
+							"shrink-0",
+							customized && "bg-foreground/[0.11] text-foreground hover:bg-foreground/[0.15]",
+						)}
 					/>
 				}
 			>
-				<ListFilterIcon />
+				<ListFilterIcon aria-hidden="true" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="max-h-72">
 				<DropdownMenuGroup>
-					<DropdownMenuSub>
-						<DropdownMenuSubTrigger className="w-full" data-qa-id="marketplace-show-filter">
-							Show
-						</DropdownMenuSubTrigger>
-						<DropdownMenuSubContent>
-							<DropdownMenuGroup>
-								<DropdownMenuCheckboxItem
-									checked={showUser}
-									closeOnClick={false}
-									onCheckedChange={(checked) => onShowUserChange(checked === true)}
-									data-qa-id="marketplace-user-filter"
-								>
-									User
-								</DropdownMenuCheckboxItem>
-								<DropdownMenuCheckboxItem
-									checked={showBuiltIn}
-									closeOnClick={false}
-									onCheckedChange={(checked) => onShowBuiltInChange(checked === true)}
-									data-qa-id="marketplace-built-in-filter"
-								>
-									Built-in
-								</DropdownMenuCheckboxItem>
-							</DropdownMenuGroup>
-						</DropdownMenuSubContent>
-					</DropdownMenuSub>
+					<DropdownMenuLabel>Show</DropdownMenuLabel>
+					<DropdownMenuCheckboxItem
+						checked={showUser}
+						closeOnClick={false}
+						onCheckedChange={(checked) => onShowUserChange(checked === true)}
+						data-qa-id="marketplace-user-filter"
+					>
+						User
+					</DropdownMenuCheckboxItem>
+					<DropdownMenuCheckboxItem
+						checked={showBuiltIn}
+						closeOnClick={false}
+						onCheckedChange={(checked) => onShowBuiltInChange(checked === true)}
+						data-qa-id="marketplace-built-in-filter"
+					>
+						Built-in
+					</DropdownMenuCheckboxItem>
 				</DropdownMenuGroup>
 				{targets.length > 0 ? (
 					<>
@@ -880,7 +888,7 @@ function MarketplaceCardActions({
 				<TooltipTrigger render={<span className="inline-flex shrink-0" />}>
 					<Button
 						type="button"
-						variant="outline"
+						variant="secondary"
 						size="icon-sm"
 						className="size-7 opacity-0 transition-opacity group-focus-within/catalog-card:opacity-100 group-hover/catalog-card:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
 						disabled={!canInstall}
@@ -912,13 +920,15 @@ function MarketplaceCatalogCard({
 }) {
 	const canInstall = hasInstallableLocation(installations, targets);
 	return (
-		<Card
-			size="sm"
-			className="group/catalog-card hover:border-foreground/25 min-w-0 gap-3 p-3 transition-colors"
+		<div
+			className={cn(
+				"group/catalog-card hover:bg-foreground/[0.07] dark:hover:bg-foreground/[0.08] flex min-w-0 flex-col gap-3 rounded-lg p-3.5 transition-colors",
+				SUMMARY_CARD_FILL,
+			)}
 			data-qa-id={`marketplace-item-${item.type}-${item.id}`}
 		>
 			<div className="flex min-w-0 items-center gap-2.5">
-				<span className="border-border bg-background flex size-8 shrink-0 items-center justify-center rounded-md border [&_svg]:size-4">
+				<span className="bg-foreground/[0.06] text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md [&_svg]:size-4">
 					<MarketplaceItemIcon item={item} />
 				</span>
 				<h3
@@ -949,7 +959,7 @@ function MarketplaceCatalogCard({
 				categoryQaId={`marketplace-card-category-${item.type}-${item.id}`}
 				className="gap-1.5"
 			/>
-		</Card>
+		</div>
 	);
 }
 
@@ -1077,14 +1087,20 @@ function InstalledCard({
 
 				<SummaryCard.Actions className="gap-1.5">
 					{included ? (
-						<span
-							className="text-muted-foreground inline-flex size-7 items-center justify-center"
-							aria-label="Built in"
-							title="Built in"
-							data-qa-id={`marketplace-included-${item.type}-${item.id}`}
-						>
-							<LockIcon className="size-3.5" aria-hidden="true" />
-						</span>
+						<Tooltip>
+							<TooltipTrigger
+								render={
+									<span
+										className="text-muted-foreground inline-flex size-7 items-center justify-center"
+										aria-label="Built in"
+										data-qa-id={`marketplace-included-${item.type}-${item.id}`}
+									/>
+								}
+							>
+								<LockIcon className="size-3.5" aria-hidden="true" />
+							</TooltipTrigger>
+							<TooltipContent>Built in</TooltipContent>
+						</Tooltip>
 					) : null}
 					{item.type === "mcp" ? (
 						<span className={cn(HEADER_SLOT_CLASS, "w-[8.25rem] justify-center")}>
@@ -1131,11 +1147,7 @@ function InstalledCard({
 				</SummaryCard.Actions>
 			</SummaryCard.Row>
 			<CollapsibleContent>
-				<div
-					id={detailsId}
-					className="border-border bg-background/60 border-t p-4"
-					data-qa-id={detailsId}
-				>
+				<div id={detailsId} className={SUMMARY_CARD_DETAIL} data-qa-id={detailsId}>
 					<InstalledDetails
 						item={item}
 						installations={installations}
@@ -1205,7 +1217,7 @@ function InstalledDetails({
 					{canAddLocation ? (
 						<Button
 							type="button"
-							variant="outline"
+							variant="secondary"
 							size="icon-xs"
 							className="shrink-0"
 							aria-label="Add location"
@@ -1216,7 +1228,7 @@ function InstalledDetails({
 						</Button>
 					) : null}
 				</div>
-				<div className="border-border divide-border min-w-0 divide-y overflow-hidden rounded-lg border">
+				<div className="bg-foreground/[0.04] divide-border-subtle min-w-0 divide-y overflow-hidden rounded-lg">
 					{included ? (
 						<div className="flex min-w-0 items-center gap-2 px-2.5 py-1.5">
 							<LockIcon className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
@@ -1742,16 +1754,19 @@ export function MarketplaceSettings() {
 	const activeWorkspaceId = useActiveWorkspaceId();
 	const [search, setSearch] = useState("");
 	const [mode, setMode] = useState<MarketplaceMode>("installed");
-	const [types, setTypes] = useState<Record<MarketplaceMode, ReadonlySet<MarketplaceType>>>({
-		installed: new Set(),
-		browse: new Set(),
+	const [types, setTypes] = useState<Record<MarketplaceMode, MarketplaceType | null>>({
+		installed: null,
+		browse: null,
 	});
-	const selectedTypes = types[mode];
+	const selectedType = types[mode];
 	const toggleType = (value: MarketplaceType) => {
-		setTypes((current) => ({ ...current, [mode]: toggled(current[mode], value) }));
+		setTypes((current) => ({
+			...current,
+			[mode]: current[mode] === value ? null : value,
+		}));
 	};
 	const clearTypes = () => {
-		setTypes((current) => ({ ...current, [mode]: new Set() }));
+		setTypes((current) => ({ ...current, [mode]: null }));
 	};
 	const [browseCategories, setBrowseCategories] = useState<ReadonlySet<string>>(() => new Set());
 	const toggleBrowseCategory = (value: string) => {
@@ -1776,10 +1791,9 @@ export function MarketplaceSettings() {
 	const authenticateMcp = useMarketplaceMutation("authenticateMcp", { invalidates: ["list"] });
 	const snapshot = query.data;
 	const categoryOptions = [...new Set(snapshot?.items.map((item) => item.category))].toSorted();
-	const typeOption =
-		selectedTypes.size === 1
-			? TYPE_OPTIONS.find((option) => option.value === [...selectedTypes][0])
-			: undefined;
+	const typeOption = selectedType
+		? TYPE_OPTIONS.find((option) => option.value === selectedType)
+		: undefined;
 	const typeNoun = typeOption?.noun ?? "items";
 	const { searching, filtered, typeCounts } = useDeferredMarketplaceRows(snapshot, search, {
 		browseCategories,
@@ -1788,10 +1802,9 @@ export function MarketplaceSettings() {
 		showBuiltIn,
 		showUser,
 	});
-	const visible =
-		selectedTypes.size === 0
-			? filtered
-			: filtered.filter((row) => selectedTypes.has(row.item.type));
+	const visible = selectedType
+		? filtered.filter((row) => row.item.type === selectedType)
+		: filtered;
 	const installedKeys = new Set(snapshot?.installed.map((entry) => `${entry.type}:${entry.id}`));
 	if (revealKey) {
 		if (visible.some((row) => row.key === revealKey)) {
@@ -1821,7 +1834,7 @@ export function MarketplaceSettings() {
 		mode === "installed" && (!showUser || showBuiltIn || excludedWorkspaceIds.size > 0);
 	const hasFilters =
 		searching ||
-		selectedTypes.size > 0 ||
+		selectedType !== null ||
 		(mode === "browse" && browseCategories.size > 0) ||
 		installedFiltersCustomized;
 	const emptyTitle = hasFilters
@@ -1879,7 +1892,7 @@ export function MarketplaceSettings() {
 					<>
 						<Button
 							type="button"
-							variant="outline"
+							variant="secondary"
 							size="sm"
 							disabled={refresh.isPending || query.isPending}
 							onClick={() => refresh.mutate(input)}
@@ -1935,7 +1948,7 @@ export function MarketplaceSettings() {
 			{!catalogOpen ? (
 				<>
 					<div className="flex min-w-0 flex-wrap items-center gap-2">
-						<InputGroup size="sm" className="min-w-40 flex-1">
+						<InputGroup variant="filled" className="min-w-40 flex-1">
 							<InputGroupInput
 								type="search"
 								value={search}
@@ -1950,7 +1963,7 @@ export function MarketplaceSettings() {
 						</InputGroup>
 						<div className="ml-auto flex max-w-full items-center gap-2">
 							<TypeToggles
-								selected={selectedTypes}
+								selected={selectedType}
 								total={filtered.length}
 								counts={typeCounts}
 								loading={query.isPending}
@@ -1987,21 +2000,12 @@ export function MarketplaceSettings() {
 							>
 								{installedSections.map((section) =>
 									section.rows.length === 0 ? null : (
-										<FieldSet
+										<SettingsSection
 											key={section.value}
-											className="min-w-0"
-											aria-labelledby={`marketplace-installed-heading-${section.value}`}
+											title={section.label}
+											headingId={`marketplace-installed-heading-${section.value}`}
 										>
-											<div>
-												<FieldLegend
-													id={`marketplace-installed-heading-${section.value}`}
-													variant="label"
-													className="mb-0"
-												>
-													{section.label}
-												</FieldLegend>
-											</div>
-											<div className="border-border bg-card divide-border min-w-0 divide-y overflow-hidden rounded-lg border">
+											<div className={SUMMARY_CARD_SURFACE}>
 												{section.rows.map(({ item, installations, key }) => (
 													<InstalledCard
 														key={key}
@@ -2036,12 +2040,12 @@ export function MarketplaceSettings() {
 													/>
 												))}
 											</div>
-										</FieldSet>
+										</SettingsSection>
 									),
 								)}
 							</div>
 						) : (
-							<Empty className="border" data-qa-id="marketplace-empty">
+							<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="marketplace-empty">
 								<EmptyHeader>
 									<EmptyMedia variant="icon">
 										{hasFilters ? (
@@ -2057,8 +2061,7 @@ export function MarketplaceSettings() {
 									<EmptyContent>
 										<Button
 											type="button"
-											variant="outline"
-											size="sm"
+											variant="secondary"
 											onClick={clearFilters}
 											data-qa-id="marketplace-clear-filters"
 										>
@@ -2070,7 +2073,6 @@ export function MarketplaceSettings() {
 										<Button
 											type="button"
 											variant="secondary"
-											size="sm"
 											onClick={() => selectMode("browse")}
 											data-qa-id="marketplace-browse-empty"
 										>
@@ -2086,18 +2088,18 @@ export function MarketplaceSettings() {
 
 			<Dialog open={catalogOpen} onOpenChange={(open) => selectMode(open ? "browse" : "installed")}>
 				<DialogContent
-					className="@container h-[min(48rem,calc(100dvh-4rem))] grid-rows-[auto_auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:w-[calc(100%-4rem)] sm:max-w-6xl"
+					className="@container top-[calc(50%+var(--shell-titlebar-height,2.5rem)/2)] h-[min(46rem,calc(100dvh-var(--shell-titlebar-height,2.5rem)-6rem))] w-[min(60rem,calc(100vw-6rem))] max-w-none grid-rows-[auto_auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-none"
 					data-qa-id="marketplace-catalog-dialog"
 				>
-					<DialogHeader className="shrink-0 px-4 pt-4 pr-12 pb-6 text-left">
+					<DialogHeader className="shrink-0 px-6 pt-5 pr-12 pb-4 text-left">
 						<DialogTitle>Kilo Marketplace</DialogTitle>
 						<DialogDescription className="text-sm leading-tight">
 							Browse specialized agents, skills, and MCPs to add to Kilo.
 						</DialogDescription>
 					</DialogHeader>
-					<div className="grid w-full min-w-0 gap-4 px-4">
+					<div className="grid w-full min-w-0 gap-4 px-6">
 						<div className="flex min-w-0 flex-wrap items-center gap-2">
-							<InputGroup size="sm" className="min-w-40 flex-1">
+							<InputGroup variant="filled" className="min-w-40 flex-1">
 								<InputGroupInput
 									type="search"
 									value={search}
@@ -2111,10 +2113,11 @@ export function MarketplaceSettings() {
 								</InputGroupAddon>
 							</InputGroup>
 							<TypeToggles
-								selected={selectedTypes}
+								selected={selectedType}
 								total={filtered.length}
 								counts={typeCounts}
 								loading={query.isPending}
+								stableCountWidth
 								onToggle={toggleType}
 								onClear={clearTypes}
 							/>
@@ -2155,7 +2158,7 @@ export function MarketplaceSettings() {
 											data-qa-id={`marketplace-category-section-${section.value}`}
 										>
 											{/* min-h-7 reserves the View all button's height so headers don't shift when it hides. */}
-											<header className="flex min-h-7 min-w-0 items-center gap-2">
+											<header className="flex min-h-7 min-w-0 items-center gap-2 px-4">
 												<span className="text-muted-foreground shrink-0 [&>svg]:size-3.5">
 													<CategoryIcon category={section.value} />
 												</span>
@@ -2205,7 +2208,7 @@ export function MarketplaceSettings() {
 								})}
 							</div>
 						) : (
-							<Empty className="border" data-qa-id="marketplace-empty">
+							<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="marketplace-empty">
 								<EmptyHeader>
 									<EmptyMedia variant="icon">
 										{hasFilters ? (
@@ -2221,8 +2224,7 @@ export function MarketplaceSettings() {
 									<EmptyContent>
 										<Button
 											type="button"
-											variant="outline"
-											size="sm"
+											variant="secondary"
 											onClick={clearFilters}
 											data-qa-id="marketplace-clear-filters"
 										>
@@ -2287,7 +2289,7 @@ export function MarketplaceSettings() {
 
 function MarketplaceLoadError({ message, onRetry }: { message: string; onRetry?(): void }) {
 	return (
-		<Empty className="border" data-qa-id="marketplace-error">
+		<Empty className={SUMMARY_CARD_EMPTY} data-qa-id="marketplace-error">
 			<EmptyHeader>
 				<EmptyMedia variant="icon">
 					<CircleAlertIcon aria-hidden="true" />
@@ -2297,7 +2299,7 @@ function MarketplaceLoadError({ message, onRetry }: { message: string; onRetry?(
 			</EmptyHeader>
 			{onRetry ? (
 				<EmptyContent>
-					<Button type="button" variant="outline" onClick={onRetry}>
+					<Button type="button" variant="secondary" onClick={onRetry}>
 						<RefreshCwIcon data-icon="inline-start" aria-hidden="true" />
 						Try again
 					</Button>
@@ -2362,7 +2364,7 @@ function CatalogSectionPlaceholder({ cards, viewAll }: { cards: string[]; viewAl
 
 function CatalogCardPlaceholder() {
 	return (
-		<Card size="sm" className="min-w-0 gap-3 p-3">
+		<div className={cn(SUMMARY_CARD_FILL, "flex min-w-0 flex-col gap-3 rounded-lg p-3.5")}>
 			<div className="flex min-w-0 items-center gap-2.5">
 				<Skeleton className="size-8 shrink-0" />
 				<span className="min-w-0 text-sm font-medium">
@@ -2381,19 +2383,19 @@ function CatalogCardPlaceholder() {
 				<Skeleton className="size-7 shrink-0" />
 				<Skeleton className="h-5 w-16 rounded-4xl" />
 			</div>
-		</Card>
+		</div>
 	);
 }
 
 function InstalledSectionPlaceholder({ rows }: { rows: string[] }) {
 	return (
-		<FieldSet aria-hidden="true" className="min-w-0">
-			<div>
+		<FieldSet aria-hidden="true" className="min-w-0 gap-2.5">
+			<div className="px-4">
 				<FieldLegend variant="label" className="mb-0">
 					<SkeletonText className="w-16" />
 				</FieldLegend>
 			</div>
-			<div className="border-border bg-card divide-border min-w-0 divide-y overflow-hidden rounded-lg border">
+			<SummaryCard.Group>
 				{rows.map((row) => (
 					<SummaryCard.Row key={row}>
 						<SummaryCard.Icon>
@@ -2413,7 +2415,7 @@ function InstalledSectionPlaceholder({ rows }: { rows: string[] }) {
 						</SummaryCard.Actions>
 					</SummaryCard.Row>
 				))}
-			</div>
+			</SummaryCard.Group>
 		</FieldSet>
 	);
 }

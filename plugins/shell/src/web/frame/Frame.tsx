@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { SettingsIcon } from "lucide-react";
 
@@ -32,8 +33,9 @@ import {
 	TopBarAction,
 	TopBarTitle,
 } from "../../contracts";
-// Other areas' UI the frame places: the account entry, onboarding and shortcut search sync.
+// Other areas' UI the frame places: the account entry, onboarding, the survey prompt and shortcut search sync.
 import { SidebarAccount } from "../account/SidebarAccount";
+import { SurveyPromptHost } from "../feedback";
 import { OnboardingHost } from "../onboarding";
 import { ShortcutSettingsBridge } from "../settings";
 import { CommandPalette } from "./CommandPalette";
@@ -52,8 +54,15 @@ const DEFAULT_SIDEBAR_TOGGLE_LEFT = "0.75rem";
 /** Width reserved right of the toggle's left edge for the toggle. */
 const SIDEBAR_TOGGLE_CLEARANCE = "2.25rem";
 
-/** `--shell-toast-bottom` is set on the frame; narrow windows (sonner's mobile layout) use it too. */
+/** Narrow windows (sonner's mobile layout) use the same offset. */
 const TOAST_OFFSET = { bottom: "var(--shell-toast-bottom)" } as const;
+/**
+ * Toasts sit as far from the bottom as from the right (sonner's 24px), above the
+ * status bar while it shows. Set on the toast list itself: the toaster renders
+ * outside the frame, so it can't inherit a variable from it.
+ */
+const TOAST_BOTTOM_CLASS =
+	"[--shell-toast-bottom:24px] [:root:has([data-qa-id=shell-status-bar]>[data-slot=status-group]>*)_&]:[--shell-toast-bottom:calc(3rem+24px)]";
 
 const selectMode = (state: { mode: "light" | "dark" }) => state.mode;
 const NO_ACTIONS: readonly Contribution<typeof TopBarAction>[] = [];
@@ -127,8 +136,7 @@ export function Frame({ children }: { readonly children: ReactNode }) {
 		<SidebarProvider
 			hoverReveal
 			keyboardShortcut={false}
-			// Toasts sit as far from the bottom as from the right (sonner's 24px), above the status bar while it shows.
-			className="app-shell-glass h-svh min-h-0 [--shell-toast-bottom:24px] has-[[data-qa-id=shell-status-bar]>[data-slot=status-group]>*]:[--shell-toast-bottom:calc(3rem+24px)]"
+			className="app-shell-glass h-svh min-h-0"
 			style={style}
 		>
 			<SidebarToggleBridge />
@@ -156,7 +164,7 @@ export function Frame({ children }: { readonly children: ReactNode }) {
 				<SidebarContent>
 					<div className="contents" data-qa-id="app-sidebar-primary">
 						{navigator ? (
-							<div className="flex min-h-0 flex-1 flex-col gap-2 px-2">
+							<div className="flex min-h-0 flex-1 flex-col gap-2 pr-1 pl-2.5">
 								<RenderContribution contribution={navigator} />
 							</div>
 						) : null}
@@ -165,7 +173,7 @@ export function Frame({ children }: { readonly children: ReactNode }) {
 				<SidebarFooter
 					role="group"
 					aria-label="Account and settings"
-					className="gap-2 px-2 pt-[7px] pb-2"
+					className="gap-2 pt-[7px] pr-1 pb-2 pl-2.5"
 				>
 					<section aria-label="User controls" className="flex flex-col gap-2">
 						<SidebarNotices />
@@ -222,15 +230,24 @@ export function Frame({ children }: { readonly children: ReactNode }) {
 			<CommandPalette />
 			<KeyboardShortcutsDialog />
 			<ShortcutSettingsBridge />
-			<Toaster
-				theme={mode}
-				position="bottom-right"
-				offset={TOAST_OFFSET}
-				mobileOffset={TOAST_OFFSET}
-				closeButton
-			/>
+			{/*
+				Beside the dialogs at <body>, not inside #root: #root blurs behind a modal, and its filter
+				makes a stacking context that would trap toasts under the dialog, blurred.
+			*/}
+			{createPortal(
+				<Toaster
+					theme={mode}
+					position="bottom-right"
+					offset={TOAST_OFFSET}
+					mobileOffset={TOAST_OFFSET}
+					className={TOAST_BOTTOM_CLASS}
+					closeButton
+				/>,
+				document.body,
+			)}
 			<NotificationToasts />
 			<TakeoverHost />
+			<SurveyPromptHost />
 			<DialogsHost />
 			<OnboardingHost />
 		</SidebarProvider>

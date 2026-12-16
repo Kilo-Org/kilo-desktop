@@ -322,6 +322,8 @@ export function createMainKernel(options: MainKernelOptions): MainKernel {
 		stop() {
 			if (stopPromise) return stopPromise;
 			stopping = true;
+			plugins.onStopping();
+			flags.stop();
 			pluginLifecycle.markStopping();
 			const prepared = core.prepareDeactivate();
 			setPhase("stopping");
@@ -365,9 +367,10 @@ function providePlugins(
 	core: Kernel,
 	host: MainKernelHost,
 	disabledAtLaunch: string[],
-): { onActivated(): void } {
+): { onActivated(): void; onStopping(): void } {
 	let disabled = disabledAtLaunch;
 	let activated = false;
+	let stopping = false;
 	let applyCurrentFlags = () => {};
 	const snapshot = () => ({
 		plugins: Object.fromEntries(
@@ -443,7 +446,7 @@ function providePlugins(
 				ctx.domainObjects.track(KernelFlags, {
 					added: (flags) => {
 						const apply = (state: DomainObjectState<typeof KernelFlags>) => {
-							if (activated && state.ready) onFlags.call(host.userPlugins, state);
+							if (activated && !stopping && state.ready) onFlags.call(host.userPlugins, state);
 						};
 						applyCurrentFlags = () => apply(flags.getState());
 						applyCurrentFlags();
@@ -466,6 +469,9 @@ function providePlugins(
 		onActivated() {
 			activated = true;
 			applyCurrentFlags();
+		},
+		onStopping() {
+			stopping = true;
 		},
 	};
 }

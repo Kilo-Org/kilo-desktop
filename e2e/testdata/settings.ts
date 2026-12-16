@@ -10,9 +10,8 @@ export type SettingsSection = {
 	contentTestId?: string;
 };
 
-/** The settings categories (`kilo.shell/settings-category`). */
+/** The labeled settings categories (`kilo.shell/settings-category`); General sits unlabeled at the top. */
 export const SETTINGS_GROUPS = [
-	{ id: "general", label: "General" },
 	{ id: "ai", label: "AI" },
 	// kilo.developer runs behind the `developer` flag, which package:e2e forces on.
 	{ id: "developer", label: "Developer" },

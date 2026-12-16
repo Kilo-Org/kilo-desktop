@@ -734,6 +734,21 @@ describe("kilo.local-inference in main", () => {
 			expect(host.models.getState().models[0]?.maxContextLength).toBe(8192);
 		});
 
+		it("shows an older download's maximum context again when a read after an account change repeats it", async () => {
+			const { host, stand } = await bootWithCatalogModel({ toolCalling: true }, [
+				catalogModel({ contextWindowSize: 8192 }),
+			]);
+			const listedMax = () => host.models.getState().models[0]?.maxContextLength;
+			await vi.waitFor(() => expect(listedMax()).toBe(8192), WAIT);
+
+			// The account change forgets the snapshot, so the maximum is unknown again.
+			stand.setAccess({ status: "signed-in", accountKey: "other" });
+			await vi.waitFor(() => expect(listedMax()).toBeUndefined(), WAIT);
+
+			await host.server.methods.listCatalog(undefined);
+			await vi.waitFor(() => expect(listedMax()).toBe(8192), WAIT);
+		});
+
 		it("leaves them to the person when the model can call tools", async () => {
 			const { host, model } = await bootWithCatalogModel({ toolCalling: true });
 

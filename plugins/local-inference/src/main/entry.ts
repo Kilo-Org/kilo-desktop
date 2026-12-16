@@ -397,7 +397,11 @@ export function createLocalInferenceMainEntry(
 				}
 				return registry.recordCatalogToolCalling(key, answers);
 			};
-			/** The maximum contexts as last published, to tell whether a read changed them. */
+			/**
+			 * The maximum contexts in the last published models state (`sync`
+			 * records it), so a read that restores ones an invalidation cleared
+			 * still counts as a change.
+			 */
 			let publishedMaxContextLengths: string | undefined;
 			/**
 			 * Every catalog read (the settings page, the background refresh, a
@@ -409,9 +413,7 @@ export function createLocalInferenceMainEntry(
 			 */
 			const onCatalogRead = (key: string, read: ModelCatalog) => {
 				const toolCallingChanged = saveToolCalling(key, read);
-				const maxima = maxContextLengths();
-				const maximaChanged = maxima !== publishedMaxContextLengths;
-				publishedMaxContextLengths = maxima;
+				const maximaChanged = maxContextLengths() !== publishedMaxContextLengths;
 				if (!toolCallingChanged && !maximaChanged) return;
 				sync();
 				void service.reconcile().catch(() => undefined);
@@ -608,6 +610,7 @@ export function createLocalInferenceMainEntry(
 				},
 			}));
 			sync = () => {
+				publishedMaxContextLengths = maxContextLengths();
 				models.setState(modelsSnapshot());
 				server.setState(serverSnapshot());
 			};

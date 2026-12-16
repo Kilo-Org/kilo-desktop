@@ -197,6 +197,10 @@ describe("refusesAction", () => {
 		"Sorry, I can't rename the component for you.",
 		"I don't have access to your files.",
 		"Here is the content:\n\n```md\n# App\n```\n\nI can't save it to package.json, though.",
+		"I can't directly create the README.md file.",
+		"I cannot access or modify your files.",
+		"I don't have the ability to create files.",
+		"I don't have direct access to your file system.",
 	])("matches %j", (reply) => {
 		expect(refusesAction(reply)).toBe(true);
 	});
@@ -207,6 +211,10 @@ describe("refusesAction", () => {
 		"Should I create the README.md file?",
 		"I can't recommend one library without more context.",
 		"I've created the README.md file.",
+		"I have no idea which file you mean.",
+		"I can't wait to run the tests.",
+		"I'm unable to decide which file to open, but I can edit either one.",
+		"I don't have a preference, so you can create the file either way.",
 		"",
 	])("does not match %j", (reply) => {
 		expect(refusesAction(reply)).toBe(false);

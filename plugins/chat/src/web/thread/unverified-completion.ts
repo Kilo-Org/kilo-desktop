@@ -167,10 +167,20 @@ export function turnDidWork(parts: readonly TurnPart[]): boolean {
 	);
 }
 
-// "I can't create…", "I'm unable to run…", "I don't have access to your files"
-const INABILITY = String.raw`\bI(?:\s+(?:can['’]?t|cannot|can\s+not|am\s+(?:unable|not\s+able)\s+to|do\s+not\s+have|don['’]t\s+have|have\s+no)|['’]m\s+(?:unable|not\s+able)\s+to)\b`;
-const ACTION = String.raw`\b(?:create|edit|write|modify|change|delete|remove|rename|move|update|save|run|execute|install|add|fix|files?|commands?|file\s*system)\b`;
-const REFUSES_ACTION = new RegExp(String.raw`${INABILITY}[^.!?]*?${ACTION}`, "i");
+/*
+ * The action must be what the inability governs, not just a later word in the
+ * sentence: "I can't wait to run the tests" and "I have no idea which file you
+ * mean" are not refusals.
+ */
+const ACTION_VERB = String.raw`(?:create|edit|write|modify|change|delete|remove|rename|move|update|save|run|execute|install|add|fix)`;
+const ACTION_OBJECT = String.raw`(?:files?|commands?|file\s*system|terminal|shell)`;
+const FILLER = String.raw`(?:directly|actually|really|personally|access\s+or|access\s+and)`;
+// "I can't create…", "I'm unable to directly run…", "I cannot access or modify…"
+const CANNOT_ACT = String.raw`\bI(?:\s+(?:can['’]?t|cannot|can\s+not|am\s+(?:unable|not\s+able)\s+to)|['’]m\s+(?:unable|not\s+able)\s+to)(?:\s+${FILLER})*\s+(?:${ACTION_VERB}|access\s+(?:\w+\s+){0,2}?${ACTION_OBJECT})\b`;
+// "I don't have access to your files", "I have no ability to create files"
+const LACKS_MEANS = String.raw`\bI\s+(?:do\s+not|don['’]t)\s+have|\bI\s+have\s+no`;
+const NO_MEANS_TO_ACT = String.raw`(?:${LACKS_MEANS})\s+(?:(?:the|any|direct)\s+)*(?:access|ability|permission|way|tools?)\b(?:\s+(?!but\b|so\b)[\w'’]+){0,4}?\s+(?:${ACTION_VERB}|${ACTION_OBJECT})\b`;
+const REFUSES_ACTION = new RegExp(String.raw`${CANNOT_ACT}|${NO_MEANS_TO_ACT}`, "i");
 
 /** True when the reply says, in first person, that it can't change files or run commands. */
 export function refusesAction(text: string): boolean {

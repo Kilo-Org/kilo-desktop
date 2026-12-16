@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowRightIcon, CircleCheckIcon, InfoIcon } from "lucide-react";
 
 import { Badge } from "@kilo-desktop/ui/components/badge";
@@ -36,6 +36,7 @@ interface PermissionTracePanelProps {
 export function PermissionTracePanel({ model }: PermissionTracePanelProps) {
 	const [permission, setPermission] = useState("bash");
 	const [pattern, setPattern] = useState("tar -xf x.tar");
+	const permissionInputRef = useRef<HTMLInputElement>(null);
 
 	const trace = evaluatePermissionTrace(model, { permission, pattern });
 	const selectedTool = model.desktopTools.find((tool) => tool.wireName === permission);
@@ -52,7 +53,12 @@ export function PermissionTracePanel({ model }: PermissionTracePanelProps) {
 				<Select
 					value={selectedTool ? selectedTool.wireName : "__custom__"}
 					onValueChange={(value) => {
-						if (!value || value === "__custom__") return;
+						if (!value) return;
+						if (value === "__custom__") {
+							if (selectedTool) setPermission("");
+							permissionInputRef.current?.focus();
+							return;
+						}
 						setPermission(value);
 						setPattern("*");
 					}}
@@ -90,6 +96,7 @@ export function PermissionTracePanel({ model }: PermissionTracePanelProps) {
 						Permission / tool name
 					</label>
 					<Input
+						ref={permissionInputRef}
 						id="trace-permission-input"
 						value={permission}
 						onChange={(event) => setPermission(event.target.value)}

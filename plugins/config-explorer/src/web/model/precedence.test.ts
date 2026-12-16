@@ -4,6 +4,7 @@ import type { ConfigInspectionSnapshot } from "@kilo-desktop/plugin-core/contrac
 
 import {
 	evaluatePermissionTrace,
+	globCovers,
 	LAYER_ORDER,
 	matchesWildcard,
 	resolveConfigExplorerModel,
@@ -97,6 +98,24 @@ describe("matchesWildcard", () => {
 		expect(matchesWildcard("a1", "a?")).toBe(true);
 		expect(matchesWildcard("a12", "a?")).toBe(false);
 		expect(matchesWildcard("anything/with/slashes", "*")).toBe(true);
+
+		// Literal `*` in the input must still trigger the wildcard branch for backtracking
+		expect(matchesWildcard("rm *.log", "rm *")).toBe(true);
+		expect(matchesWildcard("a*xb", "a*b")).toBe(true);
+		expect(matchesWildcard("git add *", "git *")).toBe(true);
+	});
+});
+
+describe("globCovers", () => {
+	it("computes sound glob containment without false positives on metacharacters", () => {
+		expect(globCovers("git *", "git push *")).toBe(true);
+		expect(globCovers("git push *", "git *")).toBe(false);
+		expect(globCovers("git*", "git?")).toBe(true);
+		expect(globCovers("git?", "git*")).toBe(false);
+		expect(globCovers("bash*", "bash")).toBe(true);
+		expect(globCovers("bash?", "bash*")).toBe(false);
+		expect(globCovers("foo*", "foo *")).toBe(true);
+		expect(globCovers("foo *", "foo*")).toBe(false);
 	});
 });
 
@@ -517,5 +536,54 @@ describe("evaluatePermissionTrace", () => {
 
 		const mcpEntries = model.configSections.find((s) => s.name === "mcp")?.entries ?? [];
 		expect(mcpEntries.map((e) => e.key)).toEqual(["z_global", "desktop"]);
+	});
+
+	it("folds same-permission wildcard overrides (git * over git push *) and preserves non-contained globs (git* vs git?)", () => {
+		const snapshot = makeSnapshot({
+			userGlobal: {
+				path: "/Users/dev/.config/kilo/kilo.json",
+				exists: true,
+				config: {
+					permission: {
+						bash: {
+							"git push *": "deny",
+							"git*": "allow",
+						},
+					},
+				},
+				rawRedacted: "{}",
+			},
+			project: {
+				path: "/repo/.kilo/kilo.json",
+				exists: true,
+				config: {
+					permission: {
+						bash: {
+							"git *": "ask",
+						},
+						"bash*": {
+							"git?": "deny",
+						},
+					},
+				},
+				rawRedacted: "{}",
+			},
+		});
+
+		const model = resolveConfigExplorerModel(snapshot, { agent: "code" });
+
+		// Same-permission `bash` / `git *` covers earlier `bash` / `git push *`
+		expect(
+			model.effectivePermissions.find((r) => r.permission === "bash" && r.pattern === "git push *"),
+		).toBeUndefined();
+		const gitStar = model.effectivePermissions.find(
+			(r) => r.permission === "bash" && r.pattern === "git *",
+		);
+		expect(gitStar?.shadowed.some((s) => s.pattern === "git push *")).toBe(true);
+
+		// `bash*` / `git?` does NOT cover `bash` / `git*` (e.g. `github` matches `git*` but not `git?`)
+		expect(
+			model.effectivePermissions.find((r) => r.permission === "bash" && r.pattern === "git*"),
+		).toBeDefined();
 	});
 });

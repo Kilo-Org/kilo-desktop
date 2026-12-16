@@ -345,4 +345,28 @@ describe("kilo.core/config-inspection", () => {
 			code: "PERMISSION_DENIED",
 		});
 	});
+
+	it("enforces the 1 MiB cap and isolates read errors on KILO_CONFIG_DIR/kilo.jsonc", async () => {
+		const { kernel } = await bootAgent({ waitForServer: true });
+		const inspection = kernel.kernelSdk.domainObjects.get(KiloConfigInspection)!;
+		const baseline = await inspection.methods.inspect(undefined);
+		const configFile = baseline.configDir.path;
+
+		// Oversized KILO_CONFIG_DIR/kilo.jsonc returns a layer-level parseError instead of unbounded read
+		await writeFile(configFile, " ".repeat(MAX_CONFIG_FILE_BYTES + 16));
+		const oversized = await inspection.methods.inspect(undefined);
+		expect(oversized.configDir.exists).toBe(true);
+		expect(oversized.configDir.config).toBeNull();
+		expect(oversized.configDir.parseError).toMatch(/exceeds/i);
+		expect(oversized.inlineContent.config).toBeTruthy();
+
+		// Unreadable KILO_CONFIG_DIR/kilo.jsonc (replaced by directory) returns a layer-level parseError
+		const { rm } = await import("node:fs/promises");
+		await rm(configFile, { force: true });
+		await mkdir(configFile, { recursive: true });
+		const unreadable = await inspection.methods.inspect(undefined);
+		expect(unreadable.configDir.exists).toBe(true);
+		expect(unreadable.configDir.config).toBeNull();
+		expect(unreadable.configDir.parseError).toMatch(/Could not read/i);
+	});
 });

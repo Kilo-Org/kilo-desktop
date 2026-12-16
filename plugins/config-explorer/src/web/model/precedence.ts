@@ -201,7 +201,7 @@ function matchGlobLinear(str: string, pat: string): boolean {
 	let matchIdx = 0;
 
 	while (s < str.length) {
-		if (p < pat.length && (pat[p] === "?" || pat[p] === str[s])) {
+		if (p < pat.length && pat[p] !== "*" && (pat[p] === "?" || pat[p] === str[s])) {
 			s += 1;
 			p += 1;
 		} else if (p < pat.length && pat[p] === "*") {
@@ -242,6 +242,62 @@ export function matchesWildcard(value: string, pattern: string): boolean {
 		return false;
 	}
 	return matchGlobLinear(value, pattern);
+}
+
+/**
+ * Sound, linear-time glob containment check: returns true only when every
+ * concrete string matched by `subset` is guaranteed to be matched by `superset`.
+ * - `*` in `superset` matches 0+ tokens of any kind in `subset`
+ * - `?` in `superset` matches a literal character or `?` in `subset` (never `*`)
+ * - a literal char in `superset` matches only the identical literal char in `subset`
+ */
+function rawGlobCovers(superset: string, subset: string): boolean {
+	let s = 0;
+	let p = 0;
+	let starIdx = -1;
+	let matchIdx = 0;
+
+	while (s < subset.length) {
+		const sc = subset[s]!;
+		const pc = p < superset.length ? superset[p] : undefined;
+		if (pc === "*") {
+			starIdx = p;
+			matchIdx = s;
+			p += 1;
+		} else if (pc === "?" && sc !== "*") {
+			s += 1;
+			p += 1;
+		} else if (pc !== undefined && pc !== "?" && sc !== "*" && sc !== "?" && pc === sc) {
+			s += 1;
+			p += 1;
+		} else if (starIdx !== -1) {
+			p = starIdx + 1;
+			matchIdx += 1;
+			s = matchIdx;
+		} else {
+			return false;
+		}
+	}
+
+	while (p < superset.length && superset[p] === "*") {
+		p += 1;
+	}
+	return p === superset.length;
+}
+
+/**
+ * Sound containment for Kilo wildcard patterns (accounting for trailing `" *"`
+ * where `"foo *"` matches both bare `"foo"` and `"foo <args>"`).
+ */
+export function globCovers(superset: string, subset: string): boolean {
+	if (superset === "*" || superset === subset) return true;
+
+	const supersetBranches = superset.endsWith(" *") ? [superset.slice(0, -2), superset] : [superset];
+	const subsetBranches = subset.endsWith(" *") ? [subset.slice(0, -2), subset] : [subset];
+
+	return subsetBranches.every((subBranch) =>
+		supersetBranches.some((supBranch) => rawGlobCovers(supBranch, subBranch)),
+	);
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -526,15 +582,8 @@ function buildEffectivePermissions(
 		let coveringWinner: SourcedPermissionRule | undefined;
 		for (const later of exactWinners) {
 			if (later.order <= rule.order) continue;
-			const samePermission = later.permission === rule.permission;
-			if (samePermission && later.pattern !== "*") continue;
-			const laterMatchesPerm = samePermission || matchesWildcard(rule.permission, later.permission);
-			if (!laterMatchesPerm) continue;
-			const laterMatchesPattern =
-				later.pattern === rule.pattern ||
-				(later.pattern === "*" && rule.pattern !== "*") ||
-				matchesWildcard(rule.pattern, later.pattern);
-			if (laterMatchesPattern) {
+			if (!globCovers(later.permission, rule.permission)) continue;
+			if (globCovers(later.pattern, rule.pattern)) {
 				coveringWinner = later;
 			}
 		}

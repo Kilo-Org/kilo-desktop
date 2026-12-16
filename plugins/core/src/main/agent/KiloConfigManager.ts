@@ -1,4 +1,4 @@
-import { mkdir, readFile, unlink } from "node:fs/promises";
+import { mkdir, open, readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 
 import { writeFile as atomicWriteFile } from "atomically";
@@ -185,17 +185,19 @@ async function readSidecar(configDirectory: string): Promise<SidecarReadResult> 
 	// conservative choice: never overwrite an entry whose ownership is unclear.
 	if (current.kind === "unusable") return noOwnership();
 
+	const legacyReads = await Promise.all(
+		LEGACY_OWNERSHIP_SIDECAR_FILENAMES.map((filename) =>
+			readSidecarFile(path.join(configDirectory, filename), legacyFlatKey(filename)),
+		),
+	);
+
 	if (current.kind === "parsed") {
 		// A legacy sidecar beside the current one comes from an older build that
 		// ran after the rename (e.g. switching branches that share a profile).
 		// Its entries were still written by Desktop, so fold them in; ignoring
 		// them orphans those entries in kilo.jsonc forever.
 		let { sidecar, requiresMigration } = current.result;
-		for (const filename of LEGACY_OWNERSHIP_SIDECAR_FILENAMES) {
-			const legacy = await readSidecarFile(
-				path.join(configDirectory, filename),
-				legacyFlatKey(filename),
-			);
+		for (const legacy of legacyReads) {
 			if (legacy.kind !== "parsed") continue;
 			sidecar = mergeLegacyOwnership(sidecar, legacy.result.sidecar);
 			requiresMigration = true;
@@ -203,11 +205,7 @@ async function readSidecar(configDirectory: string): Promise<SidecarReadResult> 
 		return { sidecar, requiresMigration };
 	}
 
-	for (const filename of LEGACY_OWNERSHIP_SIDECAR_FILENAMES) {
-		const legacy = await readSidecarFile(
-			path.join(configDirectory, filename),
-			legacyFlatKey(filename),
-		);
+	for (const legacy of legacyReads) {
 		if (legacy.kind === "absent") continue;
 		if (legacy.kind === "unusable") return noOwnership();
 		return { sidecar: legacy.result.sidecar, requiresMigration: true };
@@ -429,35 +427,104 @@ export class KiloConfigManager {
 		});
 	}
 
-	/** Read-only snapshot of `kilo.jsonc` and `.kilo-desktop-ownership.json` without mutating or migrating disk state. */
-	async readSnapshot(): Promise<KiloConfigDirSnapshot> {
+	/**
+	 * Read-only snapshot of `kilo.jsonc` and `.kilo-desktop-ownership.json`
+	 * without mutating or migrating disk state. Enforces an optional byte cap
+	 * and converts read errors into a layer-level `parseError` instead of throwing.
+	 */
+	async readSnapshot(options?: { readonly maxBytes?: number }): Promise<KiloConfigDirSnapshot> {
 		await this.#pending;
 		const filePath = path.join(this.#configDirectory, KILO_CONFIG_FILENAME);
-		const [existing, sidecarResult] = await Promise.all([
-			readExistingConfig(filePath),
-			readSidecar(this.#configDirectory),
-		]);
-		const owners = { ...sidecarResult.sidecar.owners };
-		if (existing.kind === "absent") {
-			return {
-				directory: this.#configDirectory,
-				path: filePath,
-				exists: false,
-				parsed: null,
-				owners,
-			};
-		}
-		if (existing.kind === "unparseable") {
+		const owners = await readSidecar(this.#configDirectory)
+			.then((result) => ({ ...result.sidecar.owners }))
+			.catch(() => ({}) as Record<string, string>);
+
+		let raw: string;
+		let handle: Awaited<ReturnType<typeof open>> | undefined;
+		try {
+			handle = await open(filePath, "r");
+			const info = await handle.stat();
+			if (!info.isFile()) {
+				return {
+					directory: this.#configDirectory,
+					path: filePath,
+					exists: true,
+					parsed: null,
+					parseError: "Could not read configuration file.",
+					owners,
+				};
+			}
+			if (options?.maxBytes !== undefined && info.size > options.maxBytes) {
+				return {
+					directory: this.#configDirectory,
+					path: filePath,
+					exists: true,
+					parsed: null,
+					parseError: `Config file exceeds ${options.maxBytes} byte inspection limit.`,
+					owners,
+				};
+			}
+			raw = await handle.readFile("utf8");
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (code === "ENOENT" || code === "ENOTDIR") {
+				return {
+					directory: this.#configDirectory,
+					path: filePath,
+					exists: false,
+					parsed: null,
+					owners,
+				};
+			}
 			return {
 				directory: this.#configDirectory,
 				path: filePath,
 				exists: true,
 				parsed: null,
-				parseError: existing.reason,
+				parseError: "Could not read configuration file.",
+				owners,
+			};
+		} finally {
+			await handle?.close();
+		}
+
+		if (raw.trim() === "") {
+			return {
+				directory: this.#configDirectory,
+				path: filePath,
+				exists: true,
+				parsed: {},
 				owners,
 			};
 		}
-		const value = existing.config.root ? nodeToValue(existing.config.root) : {};
+
+		const errors: ParseError[] = [];
+		const root = parseTree(raw, errors, { allowTrailingComma: true, disallowComments: false });
+		if (errors.length > 0) {
+			const detail = errors
+				.slice(0, 3)
+				.map((error) => `${printParseErrorCode(error.error)}@${error.offset}`)
+				.join(", ");
+			return {
+				directory: this.#configDirectory,
+				path: filePath,
+				exists: true,
+				parsed: null,
+				parseError: `JSONC parse error(s): ${detail}`,
+				owners,
+			};
+		}
+		if (!root || root.type !== "object") {
+			return {
+				directory: this.#configDirectory,
+				path: filePath,
+				exists: true,
+				parsed: null,
+				parseError: `top-level is not a JSON object (got ${root?.type ?? "empty"})`,
+				owners,
+			};
+		}
+		const value = nodeToValue(root);
 		const parsed =
 			value && typeof value === "object" && !Array.isArray(value)
 				? (value as Record<string, unknown>)

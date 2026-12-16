@@ -336,7 +336,20 @@ function parseRedactedInlineConfig(raw: string, source: "live" | "preview"): Inl
 async function readConfigDirLayer(
 	kiloConfig: Pick<KiloConfigManager, "readSnapshot">,
 ): Promise<ConfigDirLayer> {
-	const snapshot = await kiloConfig.readSnapshot();
+	let snapshot: Awaited<ReturnType<KiloConfigManager["readSnapshot"]>>;
+	try {
+		snapshot = await kiloConfig.readSnapshot({ maxBytes: MAX_CONFIG_FILE_BYTES });
+	} catch {
+		return {
+			directory: "",
+			path: "",
+			exists: true,
+			config: null,
+			rawRedacted: null,
+			parseError: "Could not read KILO_CONFIG_DIR configuration file.",
+			owners: {},
+		};
+	}
 	if (!snapshot.exists || snapshot.parsed === null) {
 		return {
 			directory: snapshot.directory,

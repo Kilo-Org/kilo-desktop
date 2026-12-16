@@ -271,4 +271,69 @@ describe("config-redaction", () => {
 
 		expect(redactConfigObject(input)).toEqual(input);
 	});
+
+	it("still redacts non-action secret values nested under permission blocks", () => {
+		const input = {
+			permission: {
+				custom: {
+					password: "raw-password-value",
+					apiKey: "plain-secret",
+					legit: "ask",
+				},
+			},
+			agent: {
+				code: {
+					permission: {
+						extra: {
+							client_secret: "shh-secret",
+						},
+					},
+				},
+			},
+		};
+
+		expect(redactConfigObject(input)).toEqual({
+			permission: {
+				custom: {
+					password: REDACTED,
+					apiKey: REDACTED,
+					legit: "ask",
+				},
+			},
+			agent: {
+				code: {
+					permission: {
+						extra: {
+							client_secret: REDACTED,
+						},
+					},
+				},
+			},
+		});
+	});
+
+	it("scrubs sensitive URL fragment parameters, prefixed credential query params, and PGP private key blocks", () => {
+		const fakePgp = [
+			"-----BEGIN PGP PRIVATE KEY BLOCK-----",
+			"Version: GnuPG v2",
+			"",
+			"lQOYBGPfakeKeyMaterial+/=",
+			"=abcd",
+			"-----END PGP PRIVATE KEY BLOCK-----",
+		].join("\n");
+		const input = {
+			callback: "https://example.com/cb#access_token=frag-secret&state=ok",
+			spaCallback: "https://example.com/app#/oauth?id_token=jwt-secret&tab=1",
+			presigned:
+				"https://s3.example.com/obj?X-Amz-Signature=sig123&X-Amz-Security-Token=sec456&session_token=sess789&authorization=auth000&region=us-east-1",
+			pgp: `prefix ${fakePgp} suffix`,
+		};
+
+		expect(redactConfigObject(input)).toEqual({
+			callback: `https://example.com/cb#access_token=${REDACTED}&state=ok`,
+			spaCallback: `https://example.com/app#/oauth?id_token=${REDACTED}&tab=1`,
+			presigned: `https://s3.example.com/obj?X-Amz-Signature=${REDACTED}&X-Amz-Security-Token=${REDACTED}&session_token=${REDACTED}&authorization=${REDACTED}&region=us-east-1`,
+			pgp: `prefix ${REDACTED} suffix`,
+		});
+	});
 });

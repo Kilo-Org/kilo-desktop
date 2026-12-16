@@ -16,6 +16,7 @@ import {
 } from "@kilo-desktop/plugin-core/contracts";
 import { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { Badge } from "@kilo-desktop/ui/components/badge";
+import { toast } from "@kilo-desktop/ui/components/sonner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kilo-desktop/ui/components/tabs";
 
 import { ConfigExplorerInspector } from "../contracts";
@@ -63,9 +64,10 @@ export function ConfigExplorerPanel() {
 
 	const [result, setResult] = useState<{
 		readonly key: string;
+		readonly scopeKey: string;
 		readonly snapshot: ConfigInspectionSnapshot | null;
 		readonly error: string | null;
-	}>({ key: "", snapshot: null, error: null });
+	}>({ key: "", scopeKey: "", snapshot: null, error: null });
 
 	const workspaceOptions: WorkspaceOption[] = workspaces
 		? workspaces
@@ -102,10 +104,11 @@ export function ConfigExplorerPanel() {
 			: null;
 
 	const inspectionAvailable = Boolean(coreInspection && inspector);
-	const requestKey = `${effectiveDirectory ?? ""}\0${effectiveChatId ?? ""}\0${refreshNonce}`;
+	const scopeKey = `${effectiveDirectory ?? ""}\0${effectiveChatId ?? ""}`;
+	const requestKey = `${scopeKey}\0${refreshNonce}`;
 	const loading = inspectionAvailable && result.key !== requestKey;
-	const snapshot = result.snapshot;
-	const error = result.error;
+	const snapshot = result.scopeKey === scopeKey ? result.snapshot : null;
+	const error = result.scopeKey === scopeKey ? result.error : null;
 
 	useEffect(() => {
 		if (!coreInspection || !inspector) return;
@@ -117,20 +120,21 @@ export function ConfigExplorerPanel() {
 			})
 			.then((nextSnapshot) => {
 				if (!active) return;
-				setResult({ key: requestKey, snapshot: nextSnapshot, error: null });
+				setResult({ key: requestKey, scopeKey, snapshot: nextSnapshot, error: null });
 			})
 			.catch((caught: unknown) => {
 				if (!active) return;
 				setResult((prev) => ({
 					key: requestKey,
-					snapshot: prev.snapshot,
+					scopeKey,
+					snapshot: prev.scopeKey === scopeKey ? prev.snapshot : null,
 					error: caught instanceof Error ? caught.message : String(caught),
 				}));
 			});
 		return () => {
 			active = false;
 		};
-	}, [coreInspection, inspector, effectiveDirectory, effectiveChatId, requestKey]);
+	}, [coreInspection, inspector, effectiveDirectory, effectiveChatId, scopeKey, requestKey]);
 
 	if (!inspectionAvailable) {
 		return (
@@ -157,7 +161,15 @@ export function ConfigExplorerPanel() {
 		: [];
 	const revealPath = os
 		? (filePath: string) => {
-				void os.methods.showItemInFolder({ path: filePath });
+				void (async () => {
+					try {
+						await os.methods.showItemInFolder({ path: filePath });
+					} catch (cause) {
+						toast.error("Couldn't reveal file", {
+							description: cause instanceof Error ? cause.message : filePath,
+						});
+					}
+				})();
 			}
 		: undefined;
 	const writeClipboard = clipboard

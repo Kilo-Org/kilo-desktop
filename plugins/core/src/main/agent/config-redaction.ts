@@ -18,8 +18,9 @@ const NON_SECRET_TOKEN_KEY_PATTERN =
 const FULL_AUTH_SCHEME_PATTERN = /^(?:Bearer|Basic)\s+\S+$/i;
 const EMBEDDED_AUTH_SCHEME_PATTERN = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 
-const PRIVATE_KEY_PATTERN =
-	/-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY-----[A-Za-z0-9+/=\s\\]*(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY-----)?/g;
+const PRIVATE_KEY_BEGIN_PATTERN =
+	/-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: [A-Z0-9 ]{0,20})?-----/g;
+const PRIVATE_KEY_END_PATTERN = /-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: [A-Z0-9 ]{0,20})?-----/g;
 
 const WEBHOOK_URL_PATTERNS = [
 	/\b(https?:\/\/hooks\.slack\.com\/)[A-Za-z0-9/_-]+/gi,
@@ -30,7 +31,7 @@ const WEBHOOK_URL_PATTERNS = [
 const URL_PATTERN = /\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s"'<>]*/gi;
 const CHANNEL_TOKEN_PATTERN = /(\/t\/)[A-Za-z0-9_.-]{8,}/g;
 const SENSITIVE_QUERY_PARAM =
-	/^(?:key|api[_-]?key|apikey|token|access[_-]?token|refresh[_-]?token|auth|secret|client[_-]?secret|password|passwd|pwd|sig|signature)$/i;
+	/(?:^|[_-])(?:key|api[_-]?key|apikey|token|auth|authorization|secret|password|passwd|pwd|sig|signature|credential|credentials|cookie)(?:$|[_-])/i;
 
 /** Linear-time credential token matchers aligned with Sentry scrubbing patterns. */
 const SECRET_TOKEN_PATTERNS = [
@@ -66,6 +67,53 @@ function isEnvPlaceholder(value: string): boolean {
 	return ENV_PLACEHOLDER_PATTERN.test(value.trim());
 }
 
+function redactPrivateKeys(value: string): string {
+	if (!value.includes("PRIVATE KEY")) return value;
+	PRIVATE_KEY_BEGIN_PATTERN.lastIndex = 0;
+	let out = "";
+	let cursor = 0;
+	for (;;) {
+		PRIVATE_KEY_BEGIN_PATTERN.lastIndex = cursor;
+		const beginMatch = PRIVATE_KEY_BEGIN_PATTERN.exec(value);
+		if (!beginMatch) {
+			out += value.slice(cursor);
+			return out;
+		}
+		out += value.slice(cursor, beginMatch.index) + REDACTED;
+		const bodyStart = beginMatch.index + beginMatch[0].length;
+		PRIVATE_KEY_END_PATTERN.lastIndex = bodyStart;
+		const endMatch = PRIVATE_KEY_END_PATTERN.exec(value);
+		if (!endMatch) {
+			// Truncated private key block: redact through the end of the string.
+			return out;
+		}
+		cursor = endMatch.index + endMatch[0].length;
+	}
+}
+
+function isSensitiveParamName(paramName: string): boolean {
+	const normalized = normalizeKeyForMatch(paramName);
+	if (NON_SECRET_TOKEN_KEY_PATTERN.test(normalized)) return false;
+	return SENSITIVE_QUERY_PARAM.test(normalized) || SECRET_KEY_PATTERN.test(normalized);
+}
+
+function redactParamList(rawParams: string): string {
+	return rawParams
+		.split("&")
+		.map((pair) => {
+			const eqIdx = pair.indexOf("=");
+			if (eqIdx === -1) return pair;
+			const paramName = pair.slice(0, eqIdx);
+			const paramValue = pair.slice(eqIdx + 1);
+			if (isEnvPlaceholder(paramValue)) return pair;
+			if (isSensitiveParamName(paramName)) {
+				return `${paramName}=${REDACTED}`;
+			}
+			return pair;
+		})
+		.join("&");
+}
+
 function redactUrl(rawUrl: string): string {
 	const schemeEnd = rawUrl.indexOf("://");
 	if (schemeEnd === -1) return rawUrl;
@@ -89,26 +137,28 @@ function redactUrl(rawUrl: string): string {
 
 	result = result.replace(CHANNEL_TOKEN_PATTERN, `$1${REDACTED}`);
 
-	const queryStart = result.indexOf("?");
+	const hashIdx = result.indexOf("#");
+	const beforeHash = hashIdx === -1 ? result : result.slice(0, hashIdx);
+	let fragment = hashIdx === -1 ? "" : result.slice(hashIdx + 1);
+
+	let scrubbedBeforeHash = beforeHash;
+	const queryStart = scrubbedBeforeHash.indexOf("?");
 	if (queryStart !== -1) {
-		const hashIdx = result.indexOf("#", queryStart);
-		const queryEnd = hashIdx === -1 ? result.length : hashIdx;
-		const query = result.slice(queryStart + 1, queryEnd);
-		const redactedParams = query.split("&").map((pair) => {
-			const eqIdx = pair.indexOf("=");
-			if (eqIdx === -1) return pair;
-			const paramName = pair.slice(0, eqIdx);
-			const paramValue = pair.slice(eqIdx + 1);
-			if (isEnvPlaceholder(paramValue)) return pair;
-			if (SENSITIVE_QUERY_PARAM.test(paramName)) {
-				return `${paramName}=${REDACTED}`;
-			}
-			return pair;
-		});
-		result = result.slice(0, queryStart + 1) + redactedParams.join("&") + result.slice(queryEnd);
+		const query = scrubbedBeforeHash.slice(queryStart + 1);
+		scrubbedBeforeHash = scrubbedBeforeHash.slice(0, queryStart + 1) + redactParamList(query);
 	}
 
-	return result;
+	if (hashIdx !== -1 && fragment.includes("=")) {
+		const fragQueryStart = fragment.indexOf("?");
+		if (fragQueryStart !== -1) {
+			fragment =
+				fragment.slice(0, fragQueryStart + 1) + redactParamList(fragment.slice(fragQueryStart + 1));
+		} else {
+			fragment = redactParamList(fragment);
+		}
+	}
+
+	return hashIdx === -1 ? scrubbedBeforeHash : `${scrubbedBeforeHash}#${fragment}`;
 }
 
 function redactString(value: string, secretKey: boolean, inPermission: boolean): string {
@@ -118,7 +168,7 @@ function redactString(value: string, secretKey: boolean, inPermission: boolean):
 	if (secretKey) return REDACTED;
 	if (FULL_AUTH_SCHEME_PATTERN.test(trimmed)) return REDACTED;
 
-	let scrubbed = value.replace(PRIVATE_KEY_PATTERN, REDACTED);
+	let scrubbed = redactPrivateKeys(value);
 
 	if (scrubbed.includes("://")) {
 		for (const pattern of WEBHOOK_URL_PATTERNS) {
@@ -157,7 +207,7 @@ function redactRecursive(
 	context: TraversalContext,
 ): unknown {
 	const inPermission = context === "permission";
-	const secret = inSecret || (!inPermission && parentKey !== undefined && isSecretKey(parentKey));
+	const secret = inSecret || (parentKey !== undefined && isSecretKey(parentKey));
 
 	if (typeof value === "string") {
 		return redactString(value, secret, inPermission);

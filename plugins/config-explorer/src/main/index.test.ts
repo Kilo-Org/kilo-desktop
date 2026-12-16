@@ -37,9 +37,22 @@ function stubSnapshot(): ConfigInspectionSnapshot {
 	};
 }
 
-async function bootMain(options: { authorizedDirectories?: readonly string[] } = {}) {
+async function bootMain(
+	options: {
+		authorizedDirectories?: readonly string[];
+		includeWorkspaces?: boolean;
+		includeCore?: boolean;
+	} = {},
+) {
 	const allowed = new Set(options.authorizedDirectories ?? ["/work/repo"]);
+	const includeWorkspaces = options.includeWorkspaces ?? true;
+	const includeCore = options.includeCore ?? true;
 	const coreInspect = vi.fn(async () => stubSnapshot());
+	const authorize = vi.fn(
+		async ({ path, rule }: { readonly path: string; readonly rule: string }) => ({
+			allowed: rule === "folder" && allowed.has(path),
+		}),
+	);
 
 	const developerFlag = testPlugin("kilo.developer", {
 		manifest: {
@@ -56,6 +69,7 @@ async function bootMain(options: { authorizedDirectories?: readonly string[] } =
 		definitions: CORE_DEFINITIONS,
 		entry: {
 			register: (sdk: Parameters<NonNullable<typeof configExplorerMainEntry.register>>[0]) => {
+				if (!includeCore) return;
 				sdk.domainObjects.provide(KiloConfigInspection, () => ({
 					initialState: {},
 					methods: { inspect: coreInspect },
@@ -69,6 +83,7 @@ async function bootMain(options: { authorizedDirectories?: readonly string[] } =
 		definitions: WORK_SESSIONS_DEFINITIONS,
 		entry: {
 			register: (sdk: Parameters<NonNullable<typeof configExplorerMainEntry.register>>[0]) => {
+				if (!includeWorkspaces) return;
 				sdk.domainObjects.provide(Workspaces, () => ({
 					initialState: { workspaces: [], activeId: null, unavailableFolderIds: [] },
 					methods: {
@@ -80,7 +95,7 @@ async function bootMain(options: { authorizedDirectories?: readonly string[] } =
 						},
 						remove: async () => ({ deleted: false }),
 						setActive: async () => {},
-						authorize: async ({ path }) => ({ allowed: allowed.has(path) }),
+						authorize,
 						checkFolders: async () => {},
 						newFolderLocation: async () => ({ path: null }),
 						newFolderPath: async () => ({ path: "/work/repo" }),
@@ -116,12 +131,14 @@ async function bootMain(options: { authorizedDirectories?: readonly string[] } =
 		],
 	});
 
-	return { pair, coreInspect };
+	return { pair, coreInspect, authorize };
 }
 
 describe("kilo.config-explorer main entry", () => {
-	it("authorizes workspace folders before forwarding to kilo.core/config-inspection", async () => {
-		const { pair, coreInspect } = await bootMain({ authorizedDirectories: ["/work/repo"] });
+	it("authorizes workspace folders with rule 'folder' before forwarding to kilo.core/config-inspection", async () => {
+		const { pair, coreInspect, authorize } = await bootMain({
+			authorizedDirectories: ["/work/repo"],
+		});
 		try {
 			const inspector = pair.renderer
 				.sdkFor("kilo.config-explorer")
@@ -130,14 +147,48 @@ describe("kilo.config-explorer main entry", () => {
 			await expect(inspector.methods.inspect({ directory: "/work/repo" })).resolves.toMatchObject({
 				serverStatus: { status: "ready" },
 			});
+			expect(authorize).toHaveBeenCalledWith(
+				{ path: "/work/repo", rule: "folder" },
+				expect.anything(),
+			);
 			expect(coreInspect).toHaveBeenCalledWith({ directory: "/work/repo" }, expect.anything());
 
 			await expect(inspector.methods.inspect({ directory: "/etc/secret" })).rejects.toMatchObject({
 				code: "PERMISSION_DENIED",
 			});
+			expect(authorize).toHaveBeenCalledWith(
+				{ path: "/etc/secret", rule: "folder" },
+				expect.anything(),
+			);
 			expect(coreInspect).toHaveBeenCalledTimes(1);
 		} finally {
 			await pair.main.stop();
+		}
+	});
+
+	it("returns UNAVAILABLE when workspaces or kilo.core inspection are missing", async () => {
+		const { pair: noWsPair } = await bootMain({ includeWorkspaces: false });
+		try {
+			const inspector = noWsPair.renderer
+				.sdkFor("kilo.config-explorer")
+				.domainObjects.get(ConfigExplorerInspector)!;
+			await expect(inspector.methods.inspect({ directory: "/work/repo" })).rejects.toMatchObject({
+				code: "UNAVAILABLE",
+			});
+		} finally {
+			await noWsPair.main.stop();
+		}
+
+		const { pair: noCorePair } = await bootMain({ includeCore: false });
+		try {
+			const inspector = noCorePair.renderer
+				.sdkFor("kilo.config-explorer")
+				.domainObjects.get(ConfigExplorerInspector)!;
+			await expect(inspector.methods.inspect(undefined)).rejects.toMatchObject({
+				code: "UNAVAILABLE",
+			});
+		} finally {
+			await noCorePair.main.stop();
 		}
 	});
 

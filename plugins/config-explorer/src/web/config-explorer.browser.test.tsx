@@ -409,6 +409,13 @@ describe("kilo.config-explorer", () => {
 			.element(page.getByTestId("config-explorer-trace-winner-layer"))
 			.toHaveTextContent("L7 session.permission");
 
+		// Choosing "Custom permission…" while a tool is selected clears the permission input
+		await page.getByTestId("config-explorer-trace-tool-select").click();
+		await page.getByRole("option", { name: "Custom permission…" }).click();
+		await expect
+			.element(page.getByTestId("config-explorer-trace-permission-input"))
+			.toHaveValue("");
+
 		// Switch to Permissions tab & filter to `suggest`: winning L4 rule shows compact `L4` badge with crossed-out L1 & L3 losers underneath
 		await page.getByTestId("config-explorer-tab-permissions").click();
 		await page.getByTestId("config-explorer-permissions-search").fill("suggest");
@@ -490,5 +497,28 @@ describe("kilo.config-explorer", () => {
 		await expect
 			.element(page.getByTestId("config-explorer-error"))
 			.toHaveTextContent("inspection failed");
+	});
+
+	it("clears the previous scope snapshot when switching to a workspace whose inspection fails", async () => {
+		await bootExplorer({
+			inspect: async (input) => {
+				if (input?.directory) {
+					throw new KernelError("PERMISSION_DENIED", "workspace inspection denied");
+				}
+				return makeSnapshot(input);
+			},
+		});
+		await openConfigExplorerPanel();
+		await expect.element(page.getByTestId("config-explorer-layer-waterfall")).toBeVisible();
+
+		await page.getByTestId("config-explorer-workspace-select").click();
+		await page.getByRole("option", { name: "Acme Repo" }).click();
+
+		await expect
+			.element(page.getByTestId("config-explorer-error"))
+			.toHaveTextContent("workspace inspection denied");
+		await expect
+			.element(page.getByTestId("config-explorer-layer-waterfall"))
+			.not.toBeInTheDocument();
 	});
 });

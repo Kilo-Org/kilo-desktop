@@ -159,6 +159,17 @@ ctx-size = 16384
 			expect(requestContextLength(model, null, { np: "4" })).toBe(8_192);
 			expect(requestContextLength(model, null, { parallel: "4", "kv-unified": "" })).toBe(32_768);
 		});
+
+		it("lets the model's own unified-KV flag override the server's, as its other flags do", () => {
+			const off = { ...models[0]!, settings: { contextLength: 32_768, llamaFlags: { kvu: "0" } } };
+			expect(requestContextLength(off, null, { np: "4", "kv-unified": "" })).toBe(8_192);
+
+			const on = {
+				...models[0]!,
+				settings: { contextLength: 32_768, llamaFlags: { kvu: "true" } },
+			};
+			expect(requestContextLength(on, null, { np: "4", "kv-unified": "0" })).toBe(32_768);
+		});
 	});
 
 	it.each([

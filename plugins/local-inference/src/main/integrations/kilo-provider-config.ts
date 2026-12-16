@@ -12,12 +12,6 @@ export type LaunchRecipeLookup = (model: LocalModel) => ModelLaunchRecipe | null
 
 const CONTEXT_FLAGS = new Set(llamaFlagAliases("contextLength"));
 
-/**
- * One preset section: the recipe's flags under the person's, and always the
- * context size Kilo is told. A raw context flag is replaced by that resolved
- * value rather than passed on, so llama.cpp never runs a context (clamped,
- * auto-sized, or picked from two aliases) other than the `limit` Kilo compacts against.
- */
 const PARALLEL_FLAGS = ["np", "parallel"];
 const UNIFIED_KV_FLAGS = ["kvu", "kv-unified"];
 
@@ -27,14 +21,20 @@ function positiveFlag(flags: Readonly<Record<string, string>>, keys: readonly st
 	return value !== undefined && Number.isFinite(tokens) && tokens > 0 ? tokens : undefined;
 }
 
-function isOn(flags: Readonly<Record<string, string>>, keys: readonly string[]) {
-	return keys.some((key) => key in flags && !["0", "false", "off"].includes(flags[key]!));
+/** Whether `flags` turn a switch on or off; undefined when they don't name it. */
+function switchFlag(
+	flags: Readonly<Record<string, string>>,
+	keys: readonly string[],
+): boolean | undefined {
+	const key = keys.find((candidate) => candidate in flags);
+	return key === undefined ? undefined : !["0", "false", "off"].includes(flags[key]!);
 }
 
 /**
  * The context one request to `model` gets, in tokens: the context its preset
  * runs it with (`resolveContextLimits`), divided across parallel slots when
- * the KV cache isn't unified, as llama-server does.
+ * the KV cache isn't unified, as llama-server does. The model's own flags
+ * win over the server's, for the slots and the unified KV cache alike.
  */
 export function requestContextLength(
 	model: LocalModel,
@@ -45,10 +45,17 @@ export function requestContextLength(
 	const flags = effectiveLaunchFlags(model, recipe);
 	const slots =
 		positiveFlag(flags, PARALLEL_FLAGS) ?? positiveFlag(serverFlags, PARALLEL_FLAGS) ?? 1;
-	const unified = isOn(flags, UNIFIED_KV_FLAGS) || isOn(serverFlags, UNIFIED_KV_FLAGS);
+	const unified =
+		switchFlag(flags, UNIFIED_KV_FLAGS) ?? switchFlag(serverFlags, UNIFIED_KV_FLAGS) ?? false;
 	return unified || slots <= 1 ? total : Math.floor(total / slots);
 }
 
+/**
+ * One preset section: the recipe's flags under the person's, and always the
+ * context size Kilo is told. A raw context flag is replaced by that resolved
+ * value rather than passed on, so llama.cpp never runs a context (clamped,
+ * auto-sized, or picked from two aliases) other than the `limit` Kilo compacts against.
+ */
 function renderPresetSection(model: LocalModel, recipe: ModelLaunchRecipe | null): string {
 	const lines = [
 		`[${model.id}]`,

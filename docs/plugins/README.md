@@ -53,8 +53,9 @@ the points and domain objects declared in manifests and defined in each
 plugin's `./contracts` export, which is the one thing another plugin may
 import (`pnpm lint` checks this).
 
-To see this domain model in the running app, turn on the `developer` flag
-and open Settings → Developer → Diagnostics: its Extension points, Domain
+To see this domain model in the running app, turn on the `developer` flag,
+enable Diagnostics in Settings → Developer → Diagnostics, and open the
+Diagnostics panel from the right sidebar: its Extension points, Domain
 objects, Entities, Context keys and Flags tabs list every one, and any id
 there drills into its definition (kind, metadata, state, methods and events as
 TypeScript types), what contributes to it and whether each contribution is

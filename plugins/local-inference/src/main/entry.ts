@@ -384,27 +384,42 @@ export function createLocalInferenceMainEntry(
 						(model) => model.catalog && catalogSources.resolve(model.catalog.source)?.key === key,
 					);
 			/**
-			 * Every catalog read saves what it says about its installed models'
-			 * tool calling: a stated answer or unknown replaces the saved one; a
-			 * model the catalog no longer lists keeps its last answer.
+			 * Saves what a catalog read says about its installed models' tool
+			 * calling: a stated answer or unknown replaces the saved one; a model
+			 * the catalog no longer lists keeps its last answer. True when one changed.
 			 */
-			const saveToolCalling = (key: string, read: ModelCatalog) => {
+			const saveToolCalling = (key: string, read: ModelCatalog): boolean => {
 				const entriesById = new Map(read.models.map((entry) => [entry.id, entry]));
 				const answers = new Map<string, boolean | undefined>();
 				for (const model of installedFrom(key)) {
 					const entry = entriesById.get(model.catalog!.modelId);
 					if (entry) answers.set(model.id, entry.capabilities.toolCalling);
 				}
-				if (registry.recordCatalogToolCalling(key, answers)) {
-					sync();
-					// Kilo's `limit` follows the answer (see `withCodingToolsEnforced`).
-					void service.reconcile().catch(() => undefined);
-				}
+				return registry.recordCatalogToolCalling(key, answers);
+			};
+			/** The maximum contexts as last published, to tell whether a read changed them. */
+			let publishedMaxContextLengths: string | undefined;
+			/**
+			 * Every catalog read (the settings page, the background refresh, a
+			 * download's artifact lookup) can change what Kilo's `limit` and the
+			 * router preset derive from it: a model's tool calling (see
+			 * `withCodingToolsEnforced`) or an older download's maximum context
+			 * (see `withMaxContextLength`). Only the newest read reaches here, so
+			 * overlapping reads never republish a stale snapshot.
+			 */
+			const onCatalogRead = (key: string, read: ModelCatalog) => {
+				const toolCallingChanged = saveToolCalling(key, read);
+				const maxima = maxContextLengths();
+				const maximaChanged = maxima !== publishedMaxContextLengths;
+				publishedMaxContextLengths = maxima;
+				if (!toolCallingChanged && !maximaChanged) return;
+				sync();
+				void service.reconcile().catch(() => undefined);
 			};
 			const catalog = new ModelCatalogService(
 				(key) => catalogSources.resolve(key),
 				() => hardware.read(),
-				saveToolCalling,
+				onCatalogRead,
 			);
 			const refreshing = new Set<string>();
 			/**
@@ -575,20 +590,7 @@ export function createLocalInferenceMainEntry(
 					updateSettings: (input) => guarded(() => service.updateServerSettings(input)),
 					usage: () => usage.read(),
 					hardwareProfile: () => hardware.read(),
-					listCatalog: (input) =>
-						guarded(async () => {
-							const before = maxContextLengths();
-							const listed = await catalog.list(input?.source);
-							// A fresh snapshot can name the maximum context of older downloads;
-							// Kilo's `limit` and the router preset must follow it, not only the UI.
-							// Both read the cached snapshot, which only the newest read writes,
-							// so overlapping reads never reconcile to a stale one.
-							if (maxContextLengths() !== before) {
-								sync();
-								void service.reconcile().catch(() => undefined);
-							}
-							return listed;
-						}),
+					listCatalog: (input) => guarded(() => catalog.list(input?.source)),
 					resolveCatalogAccess: async (input) => {
 						await guarded(() => catalogFor(input)?.source.resolveAccess?.());
 					},

@@ -720,6 +720,20 @@ describe("kilo.local-inference in main", () => {
 			);
 		});
 
+		it("republishes an older download's maximum context from a background read that leaves its tool calling as it was", async () => {
+			// Saved before the context window was recorded; the read repeats its tool calling.
+			const { host, stand, model } = await bootWithCatalogModel({ toolCalling: true }, [
+				catalogModel({ contextWindowSize: 8192 }),
+			]);
+
+			await vi.waitFor(() => expect(stand.source.list).toHaveBeenCalledOnce(), WAIT);
+			await vi.waitFor(
+				() => expect(publishedLimitOf(host, model.id)).toEqual({ context: 8192, output: 1638 }),
+				WAIT,
+			);
+			expect(host.models.getState().models[0]?.maxContextLength).toBe(8192);
+		});
+
 		it("leaves them to the person when the model can call tools", async () => {
 			const { host, model } = await bootWithCatalogModel({ toolCalling: true });
 

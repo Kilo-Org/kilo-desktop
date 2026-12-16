@@ -14,11 +14,11 @@ test("an active chat's top bar, tab strip and right rail controls are named, foc
 	electronApp,
 }) => {
 	await appShellPage.verifyShellIsLoaded();
-	await appShellPage.openSettings();
-	await chatStubProviderPage.configureStubProvider();
-	await domainMapPage.setEnabledInSettings(true);
-	await appShellPage.leaveSettings();
 	try {
+		await appShellPage.openSettings();
+		await chatStubProviderPage.configureStubProvider();
+		await domainMapPage.setEnabledInSettings(true);
+		await appShellPage.leaveSettings();
 		await chatComposerPage.openDraft();
 		await chatModelSelectorPage.openModelSelector();
 		await chatModelSelectorPage.selectCustomProviderRail(CUSTOM_PROVIDER_ID);

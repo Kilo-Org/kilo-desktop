@@ -16,11 +16,18 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 export interface StoredWorkSessions {
 	readonly workSessions: WorkSession[];
 	/**
+	 * Raw persisted records keyed by id so future fields and unknown
+	 * `isolation` values survive writes (such as automatic `followChats`
+	 * `updatedAt` syncs) and restarts.
+	 */
+	readonly rawById: Map<string, unknown>;
+	/**
 	 * Sessions whose persisted `isolation` was an unknown future kind and had
 	 * to be omitted in memory; kept so `followChats` does not mistake them for
-	 * chat-adopted sessions and overwrite their `directory` and `branch`.
+	 * chat-adopted sessions and overwrite their `directory` and `branch`, and
+	 * so `save()` re-attaches the raw `isolation` value on disk.
 	 */
-	readonly unknownIsolationIds: ReadonlySet<string>;
+	readonly unknownIsolationById: Map<string, unknown>;
 }
 
 /**
@@ -34,25 +41,29 @@ export function readStoredWorkSessions(
 ): StoredWorkSessions {
 	if (!Array.isArray(raw)) {
 		if (raw !== undefined) warn("Ignored malformed work sessions list in storage.");
-		return { workSessions: [], unknownIsolationIds: new Set() };
+		return { workSessions: [], rawById: new Map(), unknownIsolationById: new Map() };
 	}
 	const workSessions: WorkSession[] = [];
-	const unknownIsolationIds = new Set<string>();
+	const rawById = new Map<string, unknown>();
+	const unknownIsolationById = new Map<string, unknown>();
 	for (const entry of raw) {
 		const parsed = parseStoredWorkSession(entry, warn);
 		if (!parsed) continue;
 		workSessions.push(parsed.workSession);
-		if (parsed.omittedIsolation) unknownIsolationIds.add(parsed.workSession.id);
+		rawById.set(parsed.workSession.id, entry);
+		if (parsed.unknownIsolation !== undefined) {
+			unknownIsolationById.set(parsed.workSession.id, parsed.unknownIsolation);
+		}
 	}
-	return { workSessions, unknownIsolationIds };
+	return { workSessions, rawById, unknownIsolationById };
 }
 
 function parseStoredWorkSession(
 	entry: unknown,
 	warn: (message: string) => void,
-): { readonly workSession: WorkSession; readonly omittedIsolation: boolean } | null {
+): { readonly workSession: WorkSession; readonly unknownIsolation?: unknown } | null {
 	const direct = workSessionSchema.safeParse(entry);
-	if (direct.success) return { workSession: direct.data, omittedIsolation: false };
+	if (direct.success) return { workSession: direct.data };
 
 	if (
 		isRecord(entry) &&
@@ -65,7 +76,7 @@ function parseStoredWorkSession(
 			warn(
 				`Work session "${fallback.data.id}" has unknown isolation ${JSON.stringify(unknownIsolation)}; omitting isolation.`,
 			);
-			return { workSession: fallback.data, omittedIsolation: true };
+			return { workSession: fallback.data, unknownIsolation };
 		}
 	}
 
@@ -82,7 +93,8 @@ function parseStoredWorkSession(
 export class WorkSessionRegistry {
 	readonly #store: KvStore<PersistedWorkSessions>;
 	readonly #provider: DomainObjectProvider<typeof WorkSessions>;
-	readonly #unknownIsolationIds: ReadonlySet<string>;
+	#rawById: Map<string, unknown>;
+	#unknownIsolationById: Map<string, unknown>;
 	#workSessions: WorkSession[];
 
 	constructor(
@@ -93,11 +105,12 @@ export class WorkSessionRegistry {
 		this.#store = store;
 		this.#provider = provider;
 		this.#workSessions = initial.workSessions;
-		this.#unknownIsolationIds = initial.unknownIsolationIds;
+		this.#rawById = initial.rawById;
+		this.#unknownIsolationById = initial.unknownIsolationById;
 	}
 
 	hasUnknownIsolation(id: string): boolean {
-		return this.#unknownIsolationIds.has(id);
+		return this.#unknownIsolationById.has(id);
 	}
 
 	list(): WorkSession[] {
@@ -117,7 +130,29 @@ export class WorkSessionRegistry {
 	}
 
 	save(next: WorkSession[], patch: Partial<PersistedWorkSessions> = {}): void {
-		this.#store.set({ ...patch, workSessions: next });
+		const nextIds = new Set(next.map((workSession) => workSession.id));
+		const nextRaw = new Map(this.#rawById);
+		const nextUnknownIsolation = new Map(this.#unknownIsolationById);
+		for (const id of nextRaw.keys()) {
+			if (!nextIds.has(id)) nextRaw.delete(id);
+		}
+		for (const id of nextUnknownIsolation.keys()) {
+			if (!nextIds.has(id)) nextUnknownIsolation.delete(id);
+		}
+		const persistedList = next.map((workSession) => {
+			const raw = nextRaw.get(workSession.id);
+			if (!isRecord(raw)) return workSession;
+			const preservedIsolation =
+				workSession.isolation === undefined && nextUnknownIsolation.has(workSession.id)
+					? { isolation: nextUnknownIsolation.get(workSession.id) }
+					: {};
+			const merged = { ...raw, ...workSession, ...preservedIsolation };
+			nextRaw.set(workSession.id, merged);
+			return merged as WorkSession;
+		});
+		this.#store.set({ ...patch, workSessions: persistedList });
+		this.#rawById = nextRaw;
+		this.#unknownIsolationById = nextUnknownIsolation;
 		this.#workSessions = next;
 		this.#provider.setState({ workSessions: next });
 	}

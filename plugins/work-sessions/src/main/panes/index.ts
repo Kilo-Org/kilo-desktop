@@ -309,22 +309,27 @@ export function activatePanes(sdk: PluginSdk, options: PanesOptions = {}): void 
 		next: WorkSessionPanes | null,
 		options: { readonly replaceArrangement?: boolean } = {},
 	): void {
+		if (FORBIDDEN_KEYS.has(workSessionId)) {
+			throw new KernelError("VALIDATION", `Invalid work session id "${workSessionId}".`);
+		}
 		const nextState = { ...panes.state.byWorkSession };
 		const nextRaw = new Map(rawByWorkSession);
 		if (next) {
 			nextState[workSessionId] = next;
 			const existingRaw = nextRaw.get(workSessionId);
-			const preserveArrangement =
-				!options.replaceArrangement &&
-				isRecord(existingRaw) &&
-				typeof existingRaw.arrangement === "string" &&
-				!KNOWN_ARRANGEMENTS.has(existingRaw.arrangement);
-			nextRaw.set(
-				workSessionId,
-				preserveArrangement
-					? { ...existingRaw, ...next, arrangement: existingRaw.arrangement }
-					: next,
-			);
+			if (isRecord(existingRaw)) {
+				const preserveArrangement =
+					!options.replaceArrangement &&
+					typeof existingRaw.arrangement === "string" &&
+					!KNOWN_ARRANGEMENTS.has(existingRaw.arrangement);
+				nextRaw.set(workSessionId, {
+					...existingRaw,
+					...next,
+					...(preserveArrangement ? { arrangement: existingRaw.arrangement } : {}),
+				});
+			} else {
+				nextRaw.set(workSessionId, next);
+			}
 		} else {
 			delete nextState[workSessionId];
 			nextRaw.delete(workSessionId);

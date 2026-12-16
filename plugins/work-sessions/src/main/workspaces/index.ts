@@ -151,9 +151,10 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 		sdk.context.set(HAS_WORKSPACES, state.workspaces.length > 0);
 	}
 	function save(patch: Partial<PersistedWorkspaces>): void {
-		store.set(patch);
+		const nextActiveId = patch.activeId !== undefined ? patch.activeId : currentActiveId;
+		store.set({ ...patch, activeId: nextActiveId });
 		if (patch.workspaces !== undefined) currentWorkspaces = patch.workspaces;
-		if (patch.activeId !== undefined) currentActiveId = patch.activeId;
+		currentActiveId = nextActiveId;
 		publish();
 	}
 	function find(id: string): Workspace | undefined {

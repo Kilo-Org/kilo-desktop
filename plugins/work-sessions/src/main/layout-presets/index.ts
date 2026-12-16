@@ -93,8 +93,8 @@ export function readStoredLayoutPresets(
 	}
 
 	const rawDefault = record.defaultPresetId;
-	const defaultPresetId =
-		typeof rawDefault === "string" && rawById.has(rawDefault) ? rawDefault : null;
+	const trimmedDefault = typeof rawDefault === "string" ? rawDefault.trim() : "";
+	const defaultPresetId = trimmedDefault && rawById.has(trimmedDefault) ? trimmedDefault : null;
 	if (rawDefault !== null && rawDefault !== undefined && defaultPresetId === null) {
 		warn(
 			`Cleared defaultPresetId ${JSON.stringify(rawDefault)} because no valid layout preset matches it.`,

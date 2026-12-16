@@ -882,6 +882,7 @@ describe("workspaces storage resilience", () => {
 			name: "Added",
 			folders: [{ path: extra, isPrimary: true }],
 		});
+		expect(storage.saved.get("workspaces")).toMatchObject({ activeId: null });
 		await workspaces.methods.setActive({ id: created.id });
 		expect(workspaces.getState()).toMatchObject({
 			workspaces: [

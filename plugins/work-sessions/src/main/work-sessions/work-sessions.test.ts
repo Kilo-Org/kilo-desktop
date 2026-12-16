@@ -830,6 +830,31 @@ describe("work sessions storage resilience", () => {
 		expect(byId("wses_valid")?.title).toBe("Renamed");
 		expect(byId("wses_future")?.pinned).toBe(true);
 
+		// Unknown isolation and future fields survive writes so a subsequent launch still guards directory/branch.
+		const persisted = storage.saved.get("work-sessions") as {
+			workSessions: Record<string, unknown>[];
+		};
+		expect(persisted.workSessions[1]).toMatchObject({
+			id: "wses_future",
+			pinned: true,
+			isolation: "remote-container",
+			futureExtra: { id: 1 },
+		});
+		const restartedCore = new FakeCore();
+		restartedCore.chats = [
+			chat("ses_future", {
+				directory: "/different/chat/dir",
+				worktreeBranch: "other-branch",
+				updatedAt: 200,
+			}),
+		];
+		const restarted = await boot({ storage, core: restartedCore });
+		await vi.waitFor(() => expect(restarted.byId("wses_future")?.updatedAt).toBe(200));
+		expect(restarted.byId("wses_future")).toMatchObject({
+			directory: "/isolated/container",
+			branch: "isolated-branch",
+		});
+
 		const corruptStorage = storageWithWorkspaces();
 		corruptStorage.saved.set("work-sessions", {
 			workSessions: "bad",

@@ -245,7 +245,7 @@ describe("layout presets", () => {
 		const validPreset = { id: "valid-1", name: "Tiles", template: TEMPLATE };
 		storage.saved.set("layout-presets", {
 			presets: [validPreset, desktopPreset],
-			defaultPresetId: "desktop-1",
+			defaultPresetId: " desktop-1 ",
 			importedFromOrigin: true,
 		});
 
@@ -279,15 +279,28 @@ describe("layout presets", () => {
 		const afterRename = storage.saved.get("layout-presets") as { presets: unknown[] };
 		expect(afterRename.presets[1]).toEqual({ ...desktopPreset, name: "Desktop Renamed" });
 
-		// Explicitly saving over the normalized preset replaces its template; removing another succeeds.
+		// Explicitly saving over the normalized preset replaces its template on disk.
+		const replacementTemplate = { ...TEMPLATE, arrangement: "carousel" as const };
+		await layouts.methods.save({
+			id: "desktop-1",
+			name: "Desktop Saved",
+			template: replacementTemplate,
+		});
+		const afterSave = storage.saved.get("layout-presets") as { presets: unknown[] };
+		expect(afterSave.presets[1]).toEqual({
+			id: "desktop-1",
+			name: "Desktop Saved",
+			template: replacementTemplate,
+		});
+
 		await layouts.methods.remove({ id: "valid-1" });
 		const restarted = await boot({ storage });
 		expect(restarted.layouts.getState()).toEqual({
 			presets: [
 				{
 					id: "desktop-1",
-					name: "Desktop Renamed",
-					template: { ...TEMPLATE, arrangement: "tiles" },
+					name: "Desktop Saved",
+					template: replacementTemplate,
 				},
 				{ id: "preset-1", name: "Added", template: TEMPLATE },
 			],

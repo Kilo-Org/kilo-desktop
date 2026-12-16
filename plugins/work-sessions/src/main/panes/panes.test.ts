@@ -347,9 +347,17 @@ describe("panes", () => {
 			arrangement: "kilo.work-session-desktop/desktop",
 			arrangementData: { windows: { pane_desktop_1: { x: 0, y: 0, width: 640, height: 480 } } },
 		};
+		const tilesWithFuture = {
+			panes: [desktopPane],
+			activePaneId: desktopPane.id,
+			layout: null,
+			arrangement: "tiles",
+			futureMeta: { version: 3 },
+		};
 		storage.saved.set("panes", {
 			byWorkSession: {
 				wses_desktop: desktopEntry,
+				wses_tiles_future: tilesWithFuture,
 			},
 		});
 
@@ -360,6 +368,20 @@ describe("panes", () => {
 			activePaneId: desktopPane.id,
 			layout: '{"groups":[]}',
 			arrangement: "tiles",
+		});
+
+		// Non-arrangement updates on a known-arrangement entry also preserve extra future fields.
+		await panes.methods.update({
+			workSessionId: "wses_tiles_future",
+			paneId: desktopPane.id,
+			status: "busy",
+		});
+		const persistedTilesFuture = storage.saved.get("panes") as {
+			byWorkSession: Record<string, Record<string, unknown>>;
+		};
+		expect(persistedTilesFuture.byWorkSession.wses_tiles_future).toMatchObject({
+			arrangement: "tiles",
+			futureMeta: { version: 3 },
 		});
 
 		// Mutating another work session succeeds and leaves the untouched desktop session intact on disk.
@@ -435,9 +457,6 @@ describe("panes", () => {
 
 		const { panes, workSession, of } = await boot(storage);
 
-		expect(Object.getPrototypeOf(panes.getState().byWorkSession)).toBe(Object.prototype);
-		expect(Object.hasOwn(panes.getState().byWorkSession, "__proto__")).toBe(false);
-		expect(Object.hasOwn(panes.getState().byWorkSession, "constructor")).toBe(false);
 		expect(of("wses_partial")).toEqual({
 			panes: [validPane],
 			activePaneId: validPane.id,
@@ -449,6 +468,15 @@ describe("panes", () => {
 
 		await panes.methods.open({ workSessionId: workSession.id, kind: "test.panes/terminal" });
 		expect(of()?.panes).toHaveLength(1);
+		const persistedAfterWrite = storage.saved.get("panes") as {
+			byWorkSession: Record<string, unknown>;
+		};
+		expect(Object.hasOwn(persistedAfterWrite.byWorkSession, "__proto__")).toBe(false);
+		expect(Object.hasOwn(persistedAfterWrite.byWorkSession, "constructor")).toBe(false);
+
+		await expect(
+			panes.methods.open({ workSessionId: "__proto__", kind: "test.panes/terminal" }),
+		).rejects.toThrow(/Invalid work session id/);
 
 		// Corrupt top-level byWorkSession recovers to empty state.
 		const corruptStorage = storageWithWorkspaces();

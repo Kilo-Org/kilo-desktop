@@ -325,6 +325,7 @@ describe("config-redaction", () => {
 		].join("\n");
 		const input = {
 			callback: "https://example.com/cb#access_token=frag-secret&state=ok",
+			callbackWithQuestionInValue: "https://example.com/cb#access_token=abc?def&state=ok",
 			callbackWithNextQuery: "https://example.com/cb#access_token=frag-secret&next=/app?tab=1",
 			callbackTrailingQ: "https://example.com/cb#access_token=frag-secret?",
 			spaCallback: "https://example.com/app#/oauth?id_token=jwt-secret&tab=1",
@@ -335,8 +336,9 @@ describe("config-redaction", () => {
 
 		expect(redactConfigObject(input)).toEqual({
 			callback: `https://example.com/cb#access_token=${REDACTED}&state=ok`,
+			callbackWithQuestionInValue: `https://example.com/cb#access_token=${REDACTED}&state=ok`,
 			callbackWithNextQuery: `https://example.com/cb#access_token=${REDACTED}&next=/app?tab=1`,
-			callbackTrailingQ: `https://example.com/cb#access_token=${REDACTED}?`,
+			callbackTrailingQ: `https://example.com/cb#access_token=${REDACTED}`,
 			spaCallback: `https://example.com/app#/oauth?id_token=${REDACTED}&tab=1`,
 			presigned: `https://s3.example.com/obj?X-Amz-Signature=${REDACTED}&X-Amz-Security-Token=${REDACTED}&session_token=${REDACTED}&authorization=${REDACTED}&region=us-east-1`,
 			pgp: `prefix ${REDACTED} suffix`,

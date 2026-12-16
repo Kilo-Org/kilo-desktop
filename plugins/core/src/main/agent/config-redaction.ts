@@ -149,10 +149,13 @@ function redactUrl(rawUrl: string): string {
 	}
 
 	if (hashIdx !== -1 && fragment.includes("=")) {
-		fragment = fragment
-			.split("?")
-			.map((segment) => (segment.includes("=") ? redactParamList(segment) : segment))
-			.join("?");
+		const fragQueryStart = fragment.indexOf("?");
+		if (fragQueryStart !== -1 && !fragment.slice(0, fragQueryStart).includes("=")) {
+			fragment =
+				fragment.slice(0, fragQueryStart + 1) + redactParamList(fragment.slice(fragQueryStart + 1));
+		} else {
+			fragment = redactParamList(fragment);
+		}
 	}
 
 	return hashIdx === -1 ? scrubbedBeforeHash : `${scrubbedBeforeHash}#${fragment}`;

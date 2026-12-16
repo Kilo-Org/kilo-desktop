@@ -374,11 +374,26 @@ describe("panes", () => {
 		const persisted = storage.saved.get("panes") as { byWorkSession: Record<string, unknown> };
 		expect(persisted.byWorkSession.wses_desktop).toEqual(desktopEntry);
 
-		// Mutating the normalized work session itself also succeeds and persists cleanly.
+		// Non-arrangement updates on the normalized work session keep its future arrangement and
+		// arrangementData intact on disk (e.g. automatic status updates from kilo.chat).
+		await panes.methods.update({
+			workSessionId: "wses_desktop",
+			paneId: desktopPane.id,
+			status: "busy",
+		});
 		const second = await panes.methods.open({
 			workSessionId: "wses_desktop",
 			kind: "test.panes/editor",
 		});
+		const persistedAfterNonArrangement = storage.saved.get("panes") as {
+			byWorkSession: Record<string, Record<string, unknown>>;
+		};
+		expect(persistedAfterNonArrangement.byWorkSession.wses_desktop).toMatchObject({
+			arrangement: "kilo.work-session-desktop/desktop",
+			arrangementData: desktopEntry.arrangementData,
+		});
+
+		// Explicit setArrangement replaces the arrangement on disk and persists cleanly.
 		await panes.methods.setArrangement({ workSessionId: "wses_desktop", arrangement: "carousel" });
 		await panes.methods.close({ workSessionId: "wses_desktop", paneId: desktopPane.id });
 
@@ -391,7 +406,7 @@ describe("panes", () => {
 		});
 	});
 
-	it("salvages valid panes from partially corrupt entries and skips unrecoverable entries", async () => {
+	it("salvages valid panes from partially corrupt entries, skips unrecoverable and unsafe keys", async () => {
 		const storage = storageWithWorkspaces();
 		const validPane = {
 			id: "pane_good",
@@ -400,8 +415,8 @@ describe("panes", () => {
 			metadata: {},
 			ordinal: 1,
 		};
-		storage.saved.set("panes", {
-			byWorkSession: {
+		const byWorkSessionWithProto = JSON.parse(
+			JSON.stringify({
 				wses_partial: {
 					panes: [validPane, { id: "", kind: 42 }, null],
 					activePaneId: "pane_dropped",
@@ -410,11 +425,19 @@ describe("panes", () => {
 				},
 				wses_unrecoverable_null: null,
 				wses_unrecoverable_shape: { arrangement: "tiles" },
-			},
-		});
+				constructor: { panes: [], activePaneId: null, layout: null, arrangement: "tiles" },
+			}).replace(
+				"{",
+				'{"__proto__":{"panes":[],"activePaneId":null,"layout":null,"arrangement":"tiles"},',
+			),
+		);
+		storage.saved.set("panes", { byWorkSession: byWorkSessionWithProto });
 
 		const { panes, workSession, of } = await boot(storage);
 
+		expect(Object.getPrototypeOf(panes.getState().byWorkSession)).toBe(Object.prototype);
+		expect(Object.hasOwn(panes.getState().byWorkSession, "__proto__")).toBe(false);
+		expect(Object.hasOwn(panes.getState().byWorkSession, "constructor")).toBe(false);
 		expect(of("wses_partial")).toEqual({
 			panes: [validPane],
 			activePaneId: validPane.id,

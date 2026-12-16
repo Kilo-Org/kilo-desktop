@@ -63,6 +63,7 @@ export function paneTypeOf(kind: string): string {
 }
 
 const KNOWN_ARRANGEMENTS: ReadonlySet<string> = new Set(ARRANGEMENTS);
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
@@ -70,11 +71,12 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 interface StoredPanes {
 	readonly byWorkSession: Record<string, WorkSessionPanes>;
 	/**
-	 * Raw persisted entries kept per work session so editing one work session
-	 * preserves untouched future-version entries (e.g. an optional arrangement
-	 * and its `arrangementData`) on disk.
+	 * Raw persisted entries kept per work session so editing another work
+	 * session—or applying non-arrangement updates to this one—preserves
+	 * future-version fields (such as an optional arrangement and its
+	 * `arrangementData`) on disk.
 	 */
-	readonly rawByWorkSession: Record<string, unknown>;
+	readonly rawByWorkSession: Map<string, unknown>;
 }
 
 /**
@@ -89,18 +91,37 @@ export function readStoredPanes(
 ): StoredPanes {
 	if (!isRecord(raw)) {
 		if (raw !== undefined) warn("Ignored malformed panes store (expected a record).");
-		return { byWorkSession: {}, rawByWorkSession: {} };
+		return { byWorkSession: {}, rawByWorkSession: new Map() };
 	}
 
 	const byWorkSession: Record<string, WorkSessionPanes> = {};
-	const rawByWorkSession: Record<string, unknown> = {};
+	const rawByWorkSession = new Map<string, unknown>();
 
 	for (const [workSessionId, entry] of Object.entries(raw)) {
+		if (FORBIDDEN_KEYS.has(workSessionId)) {
+			warn(`Skipped unsafe work session key "${workSessionId}" in panes storage.`);
+			continue;
+		}
 		const direct = workSessionPanesSchema.safeParse(entry);
 		if (direct.success) {
 			byWorkSession[workSessionId] = direct.data;
-			rawByWorkSession[workSessionId] = entry;
+			rawByWorkSession.set(workSessionId, entry);
 			continue;
+		}
+		if (
+			isRecord(entry) &&
+			typeof entry.arrangement === "string" &&
+			!KNOWN_ARRANGEMENTS.has(entry.arrangement)
+		) {
+			const fallback = workSessionPanesSchema.safeParse({ ...entry, arrangement: "tiles" });
+			if (fallback.success) {
+				warn(
+					`Work session "${workSessionId}" has unknown pane arrangement ${JSON.stringify(entry.arrangement)}; falling back to "tiles".`,
+				);
+				byWorkSession[workSessionId] = fallback.data;
+				rawByWorkSession.set(workSessionId, entry);
+				continue;
+			}
 		}
 		if (!isRecord(entry) || !Array.isArray(entry.panes)) {
 			warn(`Skipped malformed panes entry for work session "${workSessionId}".`);
@@ -113,11 +134,10 @@ export function readStoredPanes(
 			if (parsedPane.success) salvagedPanes.push(parsedPane.data);
 			else droppedPanes += 1;
 		}
-		const hasKnownArrangement =
-			typeof entry.arrangement === "string" && KNOWN_ARRANGEMENTS.has(entry.arrangement);
-		const arrangement: PaneArrangement = hasKnownArrangement
-			? (entry.arrangement as PaneArrangement)
-			: "tiles";
+		const arrangement: PaneArrangement =
+			typeof entry.arrangement === "string" && KNOWN_ARRANGEMENTS.has(entry.arrangement)
+				? (entry.arrangement as PaneArrangement)
+				: "tiles";
 		const rawActive = typeof entry.activePaneId === "string" ? entry.activePaneId : null;
 		const activePaneId =
 			rawActive !== null &&
@@ -127,30 +147,21 @@ export function readStoredPanes(
 					? (salvagedPanes[0]?.id ?? null)
 					: null;
 		const layout = typeof entry.layout === "string" ? entry.layout : null;
-		const salvaged: WorkSessionPanes = {
+		const salvaged = workSessionPanesSchema.safeParse({
 			panes: salvagedPanes,
 			activePaneId,
 			layout,
 			arrangement,
-		};
-		const onlyUnknownArrangement =
-			!hasKnownArrangement &&
-			typeof entry.arrangement === "string" &&
-			droppedPanes === 0 &&
-			(entry.activePaneId === null || typeof entry.activePaneId === "string") &&
-			(entry.layout === null || typeof entry.layout === "string");
-		if (onlyUnknownArrangement) {
-			warn(
-				`Work session "${workSessionId}" has unknown pane arrangement ${JSON.stringify(entry.arrangement)}; falling back to "tiles".`,
-			);
-			rawByWorkSession[workSessionId] = entry;
-		} else {
-			warn(
-				`Normalized malformed panes entry for work session "${workSessionId}"${droppedPanes > 0 ? ` (dropped ${droppedPanes} invalid pane(s))` : ""}.`,
-			);
-			rawByWorkSession[workSessionId] = salvaged;
+		});
+		if (!salvaged.success) {
+			warn(`Skipped unrecoverable panes entry for work session "${workSessionId}".`);
+			continue;
 		}
-		byWorkSession[workSessionId] = salvaged;
+		warn(
+			`Normalized malformed panes entry for work session "${workSessionId}"${droppedPanes > 0 ? ` (dropped ${droppedPanes} invalid pane(s))` : ""}.`,
+		);
+		byWorkSession[workSessionId] = salvaged.data;
+		rawByWorkSession.set(workSessionId, salvaged.data);
 	}
 
 	return { byWorkSession, rawByWorkSession };
@@ -176,7 +187,7 @@ export function activatePanes(sdk: PluginSdk, options: PanesOptions = {}): void 
 	const initial = readStoredPanes(store.snapshot().byWorkSession, (message) =>
 		sdk.logger.warn(message),
 	);
-	let rawByWorkSession: Record<string, unknown> = initial.rawByWorkSession;
+	let rawByWorkSession: Map<string, unknown> = initial.rawByWorkSession;
 
 	const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, (ctx) => ({
 		initialState: { byWorkSession: initial.byWorkSession },
@@ -236,15 +247,12 @@ export function activatePanes(sdk: PluginSdk, options: PanesOptions = {}): void 
 				});
 			},
 			setArrangement: ({ workSessionId, arrangement }) => {
-				write(workSessionId, { ...of(workSessionId), arrangement });
+				write(workSessionId, { ...of(workSessionId), arrangement }, { replaceArrangement: true });
 			},
 		},
 		start() {
 			ctx.domainObjects.get(WorkSessions)?.on("deleted", ({ workSession }) => {
-				if (
-					Object.hasOwn(panes.state.byWorkSession, workSession.id) ||
-					Object.hasOwn(rawByWorkSession, workSession.id)
-				) {
+				if (Object.hasOwn(panes.state.byWorkSession, workSession.id)) {
 					write(workSession.id, null);
 				}
 			});
@@ -292,19 +300,38 @@ export function activatePanes(sdk: PluginSdk, options: PanesOptions = {}): void 
 	}
 
 	function of(workSessionId: string): WorkSessionPanes {
-		return panes.state.byWorkSession[workSessionId] ?? EMPTY_WORK_SESSION_PANES;
+		return Object.hasOwn(panes.state.byWorkSession, workSessionId)
+			? panes.state.byWorkSession[workSessionId]!
+			: EMPTY_WORK_SESSION_PANES;
 	}
-	function write(workSessionId: string, next: WorkSessionPanes | null): void {
+	function write(
+		workSessionId: string,
+		next: WorkSessionPanes | null,
+		options: { readonly replaceArrangement?: boolean } = {},
+	): void {
 		const nextState = { ...panes.state.byWorkSession };
-		const nextRaw = { ...rawByWorkSession };
+		const nextRaw = new Map(rawByWorkSession);
 		if (next) {
 			nextState[workSessionId] = next;
-			nextRaw[workSessionId] = next;
+			const existingRaw = nextRaw.get(workSessionId);
+			const preserveArrangement =
+				!options.replaceArrangement &&
+				isRecord(existingRaw) &&
+				typeof existingRaw.arrangement === "string" &&
+				!KNOWN_ARRANGEMENTS.has(existingRaw.arrangement);
+			nextRaw.set(
+				workSessionId,
+				preserveArrangement
+					? { ...existingRaw, ...next, arrangement: existingRaw.arrangement }
+					: next,
+			);
 		} else {
 			delete nextState[workSessionId];
-			delete nextRaw[workSessionId];
+			nextRaw.delete(workSessionId);
 		}
-		store.set({ byWorkSession: nextRaw as Record<string, WorkSessionPanes> });
+		store.set({
+			byWorkSession: Object.fromEntries(nextRaw) as Record<string, WorkSessionPanes>,
+		});
 		rawByWorkSession = nextRaw;
 		panes.setState({ byWorkSession: nextState });
 	}

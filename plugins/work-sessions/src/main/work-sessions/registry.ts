@@ -13,6 +13,16 @@ const KNOWN_ISOLATIONS: ReadonlySet<string> = new Set(WORK_SESSION_ISOLATION_KIN
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
+export interface StoredWorkSessions {
+	readonly workSessions: WorkSession[];
+	/**
+	 * Sessions whose persisted `isolation` was an unknown future kind and had
+	 * to be omitted in memory; kept so `followChats` does not mistake them for
+	 * chat-adopted sessions and overwrite their `directory` and `branch`.
+	 */
+	readonly unknownIsolationIds: ReadonlySet<string>;
+}
+
 /**
  * Reads persisted work sessions item by item: unknown future `isolation`
  * values are omitted so the session stays accessible, and malformed entries
@@ -21,25 +31,28 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 export function readStoredWorkSessions(
 	raw: unknown,
 	warn: (message: string) => void = () => {},
-): WorkSession[] {
+): StoredWorkSessions {
 	if (!Array.isArray(raw)) {
 		if (raw !== undefined) warn("Ignored malformed work sessions list in storage.");
-		return [];
+		return { workSessions: [], unknownIsolationIds: new Set() };
 	}
 	const workSessions: WorkSession[] = [];
+	const unknownIsolationIds = new Set<string>();
 	for (const entry of raw) {
 		const parsed = parseStoredWorkSession(entry, warn);
-		if (parsed) workSessions.push(parsed);
+		if (!parsed) continue;
+		workSessions.push(parsed.workSession);
+		if (parsed.omittedIsolation) unknownIsolationIds.add(parsed.workSession.id);
 	}
-	return workSessions;
+	return { workSessions, unknownIsolationIds };
 }
 
 function parseStoredWorkSession(
 	entry: unknown,
 	warn: (message: string) => void,
-): WorkSession | null {
+): { readonly workSession: WorkSession; readonly omittedIsolation: boolean } | null {
 	const direct = workSessionSchema.safeParse(entry);
-	if (direct.success) return direct.data;
+	if (direct.success) return { workSession: direct.data, omittedIsolation: false };
 
 	if (
 		isRecord(entry) &&
@@ -52,7 +65,7 @@ function parseStoredWorkSession(
 			warn(
 				`Work session "${fallback.data.id}" has unknown isolation ${JSON.stringify(unknownIsolation)}; omitting isolation.`,
 			);
-			return fallback.data;
+			return { workSession: fallback.data, omittedIsolation: true };
 		}
 	}
 
@@ -69,16 +82,22 @@ function parseStoredWorkSession(
 export class WorkSessionRegistry {
 	readonly #store: KvStore<PersistedWorkSessions>;
 	readonly #provider: DomainObjectProvider<typeof WorkSessions>;
+	readonly #unknownIsolationIds: ReadonlySet<string>;
 	#workSessions: WorkSession[];
 
 	constructor(
 		store: KvStore<PersistedWorkSessions>,
 		provider: DomainObjectProvider<typeof WorkSessions>,
-		initial: WorkSession[],
+		initial: StoredWorkSessions,
 	) {
 		this.#store = store;
 		this.#provider = provider;
-		this.#workSessions = initial;
+		this.#workSessions = initial.workSessions;
+		this.#unknownIsolationIds = initial.unknownIsolationIds;
+	}
+
+	hasUnknownIsolation(id: string): boolean {
+		return this.#unknownIsolationIds.has(id);
 	}
 
 	list(): WorkSession[] {

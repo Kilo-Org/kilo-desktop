@@ -77,6 +77,10 @@ export function readStoredLayoutPresets(
 	for (const entry of rawPresets ?? []) {
 		const parsed = parseStoredPreset(entry, warn);
 		if (!parsed) continue;
+		if (rawById.has(parsed.id)) {
+			warn(`Skipped duplicate layout preset "${parsed.id}" in storage.`);
+			continue;
+		}
 		if (presets.length >= MAX_PRESETS) {
 			truncated += 1;
 			continue;
@@ -185,7 +189,7 @@ export async function activateLayoutPresets(
 								: current.presets.map((entry) => (entry.id === id ? preset : entry)),
 						defaultPresetId: makeDefault ? preset.id : current.defaultPresetId,
 					},
-					preset.id,
+					{ deleteId: preset.id },
 				);
 				return preset;
 			},
@@ -199,7 +203,7 @@ export async function activateLayoutPresets(
 							preset.id === id ? { ...preset, name } : preset,
 						),
 					},
-					id,
+					{ rename: { id, name } },
 				);
 			},
 			remove: ({ id }) => {
@@ -210,7 +214,7 @@ export async function activateLayoutPresets(
 						presets: current.presets.filter((preset) => preset.id !== id),
 						defaultPresetId: current.defaultPresetId === id ? null : current.defaultPresetId,
 					},
-					id,
+					{ deleteId: id },
 				);
 			},
 			setDefault: ({ id }) => {
@@ -221,9 +225,21 @@ export async function activateLayoutPresets(
 		},
 	}));
 
-	function write(next: LayoutPresetsState, mutatedId?: string): void {
+	function write(
+		next: LayoutPresetsState,
+		rawChange?: {
+			readonly deleteId?: string;
+			readonly rename?: { readonly id: string; readonly name: string };
+		},
+	): void {
 		const nextRaw = new Map(rawById);
-		if (mutatedId !== undefined) nextRaw.delete(mutatedId);
+		if (rawChange?.deleteId !== undefined) nextRaw.delete(rawChange.deleteId);
+		if (rawChange?.rename) {
+			const existing = nextRaw.get(rawChange.rename.id);
+			if (isRecord(existing)) {
+				nextRaw.set(rawChange.rename.id, { ...existing, name: rawChange.rename.name });
+			}
+		}
 		store.set({
 			presets: persistedPresets(next.presets, nextRaw),
 			defaultPresetId: next.defaultPresetId,

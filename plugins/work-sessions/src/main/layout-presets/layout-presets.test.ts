@@ -274,8 +274,12 @@ describe("layout presets", () => {
 		const persisted = storage.saved.get("layout-presets") as { presets: unknown[] };
 		expect(persisted.presets[1]).toEqual(desktopPreset);
 
-		// Mutating or removing the normalized preset itself succeeds and persists cleanly.
+		// Renaming the normalized preset updates its name while preserving its future template on disk.
 		await layouts.methods.rename({ id: "desktop-1", name: "Desktop Renamed" });
+		const afterRename = storage.saved.get("layout-presets") as { presets: unknown[] };
+		expect(afterRename.presets[1]).toEqual({ ...desktopPreset, name: "Desktop Renamed" });
+
+		// Explicitly saving over the normalized preset replaces its template; removing another succeeds.
 		await layouts.methods.remove({ id: "valid-1" });
 		const restarted = await boot({ storage });
 		expect(restarted.layouts.getState()).toEqual({
@@ -291,7 +295,7 @@ describe("layout presets", () => {
 		});
 	});
 
-	it("skips malformed presets, clears defaultPresetId when its preset is dropped, and handles corrupt store shapes", async () => {
+	it("skips malformed and duplicate presets, clears defaultPresetId when its preset is dropped, and handles corrupt store shapes", async () => {
 		const storage = createMemoryStorage("/data/kilo.work-sessions");
 		const validPreset = { id: "good", name: "Good", template: TEMPLATE };
 		const incompatibleDesktop = {
@@ -306,7 +310,13 @@ describe("layout presets", () => {
 			},
 		};
 		storage.saved.set("layout-presets", {
-			presets: [null, { id: "broken", name: "" }, incompatibleDesktop, validPreset],
+			presets: [
+				null,
+				{ id: "broken", name: "" },
+				incompatibleDesktop,
+				validPreset,
+				{ id: "good", name: "Duplicate", template: TEMPLATE },
+			],
 			defaultPresetId: "bad-desktop",
 			importedFromOrigin: true,
 		});

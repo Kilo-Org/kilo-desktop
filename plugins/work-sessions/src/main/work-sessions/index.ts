@@ -62,7 +62,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 	const provider = sdk.domainObjects.provide(WorkSessions, (ctx) => {
 		wsCtx = ctx;
 		return {
-			initialState: { workSessions: initial },
+			initialState: { workSessions: initial.workSessions },
 			methods: {
 				create: async ({ workspaceId, title, isolation }) => {
 					const placement = await placeWorkSession(ctx, workspaceId ?? null, isolation);

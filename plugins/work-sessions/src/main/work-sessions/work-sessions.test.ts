@@ -792,6 +792,9 @@ describe("work sessions storage resilience", () => {
 			...validSession,
 			id: "wses_future",
 			title: "Future Isolation",
+			directory: "/isolated/container",
+			branch: "isolated-branch",
+			chatIds: ["ses_future"],
 			isolation: "remote-container",
 			futureExtra: { id: 1 },
 		};
@@ -802,10 +805,24 @@ describe("work sessions storage resilience", () => {
 			originArchivesReopened: true,
 		});
 
-		const { workSessions, list, byId } = await boot({ storage });
+		const core = new FakeCore();
+		core.chats = [
+			chat("ses_future", {
+				directory: "/different/chat/dir",
+				worktreeBranch: "other-branch",
+				updatedAt: 99,
+			}),
+		];
+		const { workSessions, list, byId } = await boot({ storage, core });
+		await vi.waitFor(() => expect(byId("wses_future")?.updatedAt).toBe(99));
 
 		expect(list().map((entry) => entry.id)).toEqual(["wses_valid", "wses_future"]);
-		expect(byId("wses_future")).toMatchObject({ id: "wses_future", title: "Future Isolation" });
+		expect(byId("wses_future")).toMatchObject({
+			id: "wses_future",
+			title: "Future Isolation",
+			directory: "/isolated/container",
+			branch: "isolated-branch",
+		});
 		expect(byId("wses_future")?.isolation).toBeUndefined();
 
 		await workSessions.methods.rename({ id: "wses_valid", title: "Renamed" });

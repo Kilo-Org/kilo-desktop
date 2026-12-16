@@ -603,10 +603,16 @@ describe("kilo.local-inference in main", () => {
 
 			await host.models.methods.updateModel({
 				id: model.id,
+				settings: { includeKiloContext: false },
+			});
+			expect(host.proxy.includeKiloContext(model.id)).toBe(false);
+
+			await host.models.methods.updateModel({
+				id: model.id,
 				settings: { includeKiloContext: true },
 			});
-
-			expect(host.proxy.includeKiloContext(model.id)).toBe(true);
+			// On is the default, so it is saved as no setting at all.
+			expect(host.proxy.includeKiloContext(model.id)).not.toBe(false);
 		});
 	});
 

@@ -1,51 +1,74 @@
 import { TriangleAlertIcon } from "lucide-react";
-import type { FC, SyntheticEvent } from "react";
+import type { FC } from "react";
 
+import { useDomainObject } from "@kilo-desktop/kernel/web";
+import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
+import { Popover, PopoverContent, PopoverTrigger } from "@kilo-desktop/ui/components/popover";
+
+import type { ComposerActionImplementation } from "../../contracts";
 import {
-	PreviewCard,
-	PreviewCardContent,
-	PreviewCardTrigger,
-} from "@kilo-desktop/ui/components/preview-card";
-
-import { isChatOnlyModel, useChatModelSelection } from "./ChatModelSelectionContext";
-
-// The card is portaled, but React events still bubble to the model chip's
-// trigger button; without this a click inside the card opens the picker.
-const keepFromChip = (event: SyntheticEvent) => event.stopPropagation();
+	isChatOnlyModel,
+	isLockedChatOnlyModel,
+	useOptionalChatModelSelection,
+} from "./ChatModelSelectionContext";
 
 /**
- * On the model chip while the selected model is one its model source says
- * cannot call tools: an amber "Chat only" badge whose hover card says why.
- * There is no setting to change, so the card offers no action. The badge sits
- * inside the chip's button, so keyboard and screen-reader users get the
- * chip's aria-label instead of the card.
+ * Next to the model chip while the selected model is one its model source
+ * serves without tools: an amber "Chat only" badge whose card says why. A
+ * model whose coding tools are turned off gets a link to turn them on (the
+ * source's own deep link, else its settings section); one that cannot call
+ * tools has nothing to change, so its card offers no action. The badge is its
+ * own button, outside the chip's, so it opens on hover, click, tap or Enter
+ * and its link is reachable by keyboard.
  */
 export const ChatOnlyModelBadge: FC = () => {
-	const { model, modelSource } = useChatModelSelection();
-	if (!isChatOnlyModel(modelSource, model)) return null;
+	const selection = useOptionalChatModelSelection();
+	const navigation = useDomainObject(Navigation);
+	const model = selection?.model;
+	const source = selection?.modelSource;
+	if (!source || !model || !isChatOnlyModel(source, model)) return null;
+	const locked = isLockedChatOnlyModel(source, model);
+	const { openModelSettings, settingsSection } = source;
+	const turnOnTools = locked
+		? undefined
+		: openModelSettings
+			? () => openModelSettings(model.modelID)
+			: navigation && settingsSection
+				? () => navigation.methods.openSettings({ section: settingsSection })
+				: undefined;
 	return (
-		<PreviewCard>
-			<PreviewCardTrigger
-				render={<span />}
-				className="bg-warning/15 text-warning inline-flex h-5 shrink-0 items-center gap-1 rounded-sm px-1.5 text-xs font-medium"
+		<Popover>
+			<PopoverTrigger
+				openOnHover
+				className="bg-warning/15 text-warning focus-visible:ring-ring inline-flex h-5 shrink-0 items-center gap-1 self-center rounded-sm px-1.5 text-xs font-medium outline-none focus-visible:ring-2"
 				data-qa-id="composer-chat-only-badge"
 			>
 				<TriangleAlertIcon aria-hidden className="size-3" />
 				Chat only
-			</PreviewCardTrigger>
-			<PreviewCardContent
-				side="top"
-				className="gap-1"
-				onClick={keepFromChip}
-				onPointerDown={keepFromChip}
-				onMouseDown={keepFromChip}
-				data-qa-id="composer-chat-only-card"
-			>
-				<p className="font-medium">This local model can only chat</p>
+			</PopoverTrigger>
+			<PopoverContent side="top" className="gap-1" data-qa-id="composer-chat-only-card">
+				<p className="font-medium">This model can only chat</p>
 				<p className="text-muted-foreground text-xs whitespace-normal">
-					It doesn&rsquo;t support tool calling, so it can&rsquo;t edit files or run commands.
+					{locked
+						? "It doesn’t support tool calling, so it can’t edit files or run commands."
+						: "Coding tools are turned off for this model, so it can’t edit files or run commands."}
 				</p>
-			</PreviewCardContent>
-		</PreviewCard>
+				{turnOnTools ? (
+					<button
+						type="button"
+						className="text-foreground w-fit text-xs underline underline-offset-2"
+						onClick={() => void turnOnTools().catch(() => undefined)}
+						data-qa-id="composer-chat-only-turn-on-tools"
+					>
+						Turn on coding tools
+					</button>
+				) : null}
+			</PopoverContent>
+		</Popover>
 	);
+};
+
+export const chatOnlyModelAction: ComposerActionImplementation = {
+	kind: "view",
+	Component: ChatOnlyModelBadge,
 };

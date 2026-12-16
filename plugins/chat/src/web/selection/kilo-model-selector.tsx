@@ -74,7 +74,6 @@ import type {
 } from "../../contracts";
 import { KILO_PROVIDER_ID } from "./provider-ids";
 import { isChatOnlyModel, useChatModelSelection } from "./ChatModelSelectionContext";
-import { ChatOnlyModelBadge } from "./chat-only-model-badge";
 import {
 	isKiloGatewayProvider,
 	modelRefToId,
@@ -537,17 +536,14 @@ export function KiloModelTrigger({ children }: ComposerActionStateProps<Composer
 						showEffort
 					/>
 				</ModelSelectorRoot>
-				<ChatOnlyModelBadge />
 			</span>
 		),
-		// The badge's hover card is unreachable by keyboard and screen readers; the label carries its explanation.
 		ariaLabel: showLoadingPlaceholder
 			? "Loading models"
 			: chatOnly
-				? "Select model, chat only: no tool calling, can’t edit files or run commands"
+				? "Select model, chat only: can’t edit files or run commands"
 				: "Select model",
-		// The chat-only badge's hover card would fight the model-name tooltip.
-		...(triggerModels[0]?.name && !chatOnly ? { tooltip: triggerModels[0].name } : {}),
+		...(triggerModels[0]?.name ? { tooltip: triggerModels[0].name } : {}),
 		busy: isCatalogPending,
 		disabled: isCatalogError || (!isCatalogPending && models.length === 0 && !hasProviders),
 	});

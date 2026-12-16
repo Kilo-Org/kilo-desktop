@@ -1765,7 +1765,7 @@ const ModelDescription: FC<{ text: string; onOpenLink: (url: string) => void }> 
 					// bubbles would also select that row's model (cmdk selects on Enter).
 					onClick={(event) => event.stopPropagation()}
 					onKeyDown={(event) => {
-						if (!isListNavigationKey(event.key)) event.stopPropagation();
+						if (event.key === "Enter") event.stopPropagation();
 					}}
 					className={cn(
 						"text-primary-ink hover:text-primary-ink/80 underline underline-offset-2",

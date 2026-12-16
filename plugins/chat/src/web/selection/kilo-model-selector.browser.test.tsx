@@ -730,6 +730,35 @@ describe("KiloModelSelector", () => {
 		},
 	);
 
+	it("closes model information on Escape from a description link", async () => {
+		const screen = await renderSelector({
+			selection: {
+				model: { providerID: "kilo", modelID: "kilo-auto/free" },
+				catalog: {
+					...kiloCatalog,
+					models: [
+						{
+							id: "kilo/kilo-auto/free",
+							name: "Auto Free",
+							providerID: "kilo",
+							modelID: "kilo-auto/free",
+							description: "[Learn more](https://example.com/free-models)",
+						},
+					],
+				},
+				isCatalogPending: false,
+			},
+		});
+
+		await screen.getByTestId("kilo-model-selector-trigger").click();
+		await screen.getByTestId("kilo-model-info-kilo/kilo-auto/free").click();
+		const popover = screen.getByTestId("kilo-model-info-popover-kilo/kilo-auto/free");
+		popover.getByRole("link", { name: "Learn more" }).element().focus();
+		await userEvent.keyboard("{Escape}");
+
+		await expect.element(popover).not.toBeInTheDocument();
+	});
+
 	it("uses the Kilo logo when a model publisher has no registered icon", async () => {
 		const screen = await renderSelector({
 			selection: {

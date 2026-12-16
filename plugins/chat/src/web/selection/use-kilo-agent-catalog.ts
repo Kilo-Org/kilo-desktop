@@ -32,6 +32,40 @@ export async function fetchAgentCatalogForConnection(
 	return buildAgentCatalog(agents, defaultAgent);
 }
 
+const DIRECTORY_KEY_INDEX = 4;
+
+function agentCatalogQueryKey(
+	connection: KiloGlobalConnection | undefined,
+	directory: string | undefined,
+	connectionUpdatedAt: number,
+	account: unknown,
+) {
+	return [
+		"kilo.chat",
+		"app.agents",
+		connection?.baseUrl,
+		connection?.version,
+		directory,
+		connectionUpdatedAt,
+		account,
+	] as const;
+}
+
+/**
+ * Keeps the previous catalog on screen only while the directory stays the same
+ * (an account or connection change reads the agents again). Another directory
+ * has its own agents and `default_agent`, so the previous workspace's catalog
+ * must never stand in for it.
+ */
+export function keepCatalogWithinDirectory(
+	directory: string | undefined,
+	previousData: KiloAgentCatalog | undefined,
+	previousQueryKey: readonly unknown[] | undefined,
+): KiloAgentCatalog | undefined {
+	if (previousQueryKey?.[DIRECTORY_KEY_INDEX] !== directory) return undefined;
+	return keepPreviousData(previousData);
+}
+
 /**
  * The agents Kilo offers in `directory` (the chat's folder); the app's own
  * folder when the chat has none yet.
@@ -44,19 +78,11 @@ export function useKiloAgentCatalog(
 	const account = useKiloAccountKey();
 	const resolvedDirectory = directory ?? connection?.globalDirectory;
 	return useQuery({
-		queryKey: [
-			"kilo.chat",
-			"app.agents",
-			connection?.baseUrl,
-			connection?.version,
-			resolvedDirectory,
-			connectionUpdatedAt,
-			account,
-		],
+		queryKey: agentCatalogQueryKey(connection, resolvedDirectory, connectionUpdatedAt, account),
 		queryFn: () => fetchAgentCatalogForConnection(connection, resolvedDirectory),
 		enabled: connection !== undefined,
-		// Keeps the picker filled while an account change reads the agents again.
-		placeholderData: keepPreviousData,
+		placeholderData: (previousData, previousQuery) =>
+			keepCatalogWithinDirectory(resolvedDirectory, previousData, previousQuery?.queryKey),
 		retry: false,
 		staleTime: Number.POSITIVE_INFINITY,
 		gcTime: Number.POSITIVE_INFINITY,

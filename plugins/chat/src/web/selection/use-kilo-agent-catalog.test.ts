@@ -1,7 +1,12 @@
+import { BotIcon } from "lucide-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FakeKiloServer } from "../../test/fake-kilo-server";
-import { fetchAgentCatalogForConnection } from "./use-kilo-agent-catalog";
+import type { KiloAgentCatalog } from "./agent-catalog";
+import {
+	fetchAgentCatalogForConnection,
+	keepCatalogWithinDirectory,
+} from "./use-kilo-agent-catalog";
 
 let server: FakeKiloServer;
 
@@ -72,5 +77,30 @@ describe("fetchAgentCatalogForConnection", () => {
 
 		expect(names(catalog)).toEqual(["code", "plan", "ask", "debug"]);
 		expect(catalog.defaultAgent).toBe("code");
+	});
+});
+
+describe("keepCatalogWithinDirectory", () => {
+	const previous: KiloAgentCatalog = {
+		agents: [{ name: "reviewer", displayName: "Reviewer", icon: BotIcon }],
+		defaultAgent: "reviewer",
+	};
+	const keyFor = (directory: string, account: string) =>
+		["kilo.chat", "app.agents", "http://kilo", "1", directory, 0, account] as const;
+
+	it("keeps the previous catalog while the same directory is read again", () => {
+		expect(
+			keepCatalogWithinDirectory("/projects/app", previous, keyFor("/projects/app", "a")),
+		).toBe(previous);
+	});
+
+	it("drops the previous catalog when the directory changes", () => {
+		expect(
+			keepCatalogWithinDirectory("/projects/other", previous, keyFor("/projects/app", "a")),
+		).toBeUndefined();
+	});
+
+	it("has nothing to keep without a previous query", () => {
+		expect(keepCatalogWithinDirectory("/projects/app", undefined, undefined)).toBeUndefined();
 	});
 });

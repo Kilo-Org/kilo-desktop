@@ -734,4 +734,39 @@ describe("LlamaRouterManager", () => {
 		expect(secondConn).toEqual(firstConn);
 		expect(ctx.spawn).toHaveBeenCalledTimes(1);
 	});
+
+	it("coalesces concurrent identical ensureRunning calls when replacing a running router", async () => {
+		const resolvers: Array<(value: number | undefined) => void> = [];
+		const defaultContextLength = vi.fn(
+			() =>
+				new Promise<number | undefined>((resolve) => {
+					resolvers.push(resolve);
+				}),
+		);
+		const ctx = await setup(child(), { defaultContextLength });
+		ctx.spawn.mockImplementation(() => child());
+
+		const initialModel: LocalModel = {
+			...model("initial-model"),
+			settings: { contextLength: 16_384 },
+		};
+		await ctx.manager.ensureRunning([initialModel]);
+		expect(ctx.spawn).toHaveBeenCalledTimes(1);
+
+		const nextModel = model("next-model");
+		const first = ctx.manager.ensureRunning([nextModel]);
+		const second = ctx.manager.ensureRunning([nextModel]);
+		await vi.waitFor(() => {
+			expect(resolvers).toHaveLength(2);
+		});
+
+		// Resolve the newer request first so it stops the initial router and advances generation.
+		resolvers[1]!(32_768);
+		await expect(second).resolves.toMatchObject({ port: 43123 });
+		resolvers[0]!(32_768);
+
+		const [firstConn, secondConn] = await Promise.all([first, second]);
+		expect(firstConn).toEqual(secondConn);
+		expect(ctx.spawn).toHaveBeenCalledTimes(2);
+	});
 });

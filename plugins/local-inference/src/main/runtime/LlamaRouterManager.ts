@@ -385,9 +385,6 @@ export class LlamaRouterManager {
 			? await this.#resolveDefaultContexts(availableModels, settings)
 			: undefined;
 		if (this.#disposed) throw new Error("Local inference has been disposed.");
-		if (this.#generation !== generation) {
-			throw new Error("Local inference startup was cancelled.");
-		}
 		const nextPreset = renderModelPreset(availableModels, this.#options.launchRecipe, (model) =>
 			resolvedDefaults?.get(model.id),
 		);
@@ -397,6 +394,9 @@ export class LlamaRouterManager {
 		if (this.#start && this.#key === nextKey) return this.#start;
 		if (this.#ensureRequestId !== requestId) {
 			return this.#coalesceSupersededEnsure(nextKey);
+		}
+		if (this.#generation !== generation) {
+			throw new Error("Local inference startup was cancelled.");
 		}
 		if (this.#child || this.#start) await this.#stop();
 		if (this.#disposed) throw new Error("Local inference has been disposed.");

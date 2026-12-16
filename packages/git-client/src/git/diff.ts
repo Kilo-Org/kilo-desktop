@@ -4,6 +4,7 @@ import { copyFile, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { assertValidCommitish } from "./assert-valid-commitish.js";
 import type { IGitStringExecutionOptions, IGitStringResult } from "./core.js";
 
 /** Structural exec parameter — satisfied by `GitClient["exec"]` (string overload). */
@@ -139,11 +140,7 @@ export async function createWorkingDirectoryPatch(
 ): Promise<GitPatchFile | null> {
 	const maxBytes = options?.maxBytes ?? DEFAULT_PATCH_MAX_BYTES;
 	const commitish = options?.commitish ?? "HEAD";
-	// A dash-prefixed value would be parsed as an option by `rev-parse` /
-	// `read-tree` (e.g. `--upload-pack=…`), so reject it before any spawn.
-	if (commitish.startsWith("-")) {
-		throw new Error(`Invalid commitish: "${commitish}" must not start with "-".`);
-	}
+	assertValidCommitish(commitish);
 	const patchPath = path.join(
 		options?.tempDir ?? tmpdir(),
 		`git-client-patch-${randomUUID()}.patch`,
@@ -249,12 +246,6 @@ export class GitNoCommonAncestorError extends Error {
 	) {
 		super(`No common history between "${base}" and "${head}".`);
 		this.name = "GitNoCommonAncestorError";
-	}
-}
-
-function assertValidCommitish(value: string, label: string): void {
-	if (value.length === 0 || value.startsWith("-")) {
-		throw new Error(`Invalid ${label}: "${value}" must be non-empty and not start with "-".`);
 	}
 }
 

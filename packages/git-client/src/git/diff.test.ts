@@ -360,8 +360,8 @@ describe("createWorkingDirectoryPatch", () => {
 		expect(text).not.toContain("a.txt");
 	});
 
-	it("rejects a dash-prefixed commitish before any git exec", async () => {
-		// A dash-prefixed value would become an option to `rev-parse` /
+	it("rejects an empty or dash-prefixed commitish before any git exec", async () => {
+		// An empty or dash-prefixed value would become an option to `rev-parse` /
 		// `read-tree` (e.g. `--upload-pack=…`), so it must be rejected at
 		// the entry, not by the spawned git.
 		const exec = vi.fn(async () =>
@@ -370,7 +370,10 @@ describe("createWorkingDirectoryPatch", () => {
 
 		await expect(
 			createWorkingDirectoryPatch(exec, { commitish: "--upload-pack=evil" }),
-		).rejects.toThrow(/commitish/);
+		).rejects.toThrow(/Invalid commitish/);
+		await expect(createWorkingDirectoryPatch(exec, { commitish: "" })).rejects.toThrow(
+			/Invalid commitish/,
+		);
 		expect(exec).not.toHaveBeenCalled();
 	});
 

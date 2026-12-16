@@ -1,3 +1,4 @@
+import { assertValidCommitish } from "./assert-valid-commitish.js";
 import type { IGitBufferExecutionOptions, IGitBufferResult } from "./core.js";
 import { isMaxBufferExceededError } from "./core.js";
 import { GitErrorCode } from "../exec/errors.js";
@@ -36,11 +37,7 @@ export async function getBlobContents(
 	exec: ShowExec,
 	options: GetBlobContentsOptions,
 ): Promise<Buffer | null> {
-	if (options.commitish.length === 0 || options.commitish.startsWith("-")) {
-		throw new Error(
-			`Invalid commitish: "${options.commitish}" must be non-empty and not start with "-".`,
-		);
-	}
+	assertValidCommitish(options.commitish);
 	try {
 		const result = await exec(
 			["show", `${options.commitish}:${options.path}`],

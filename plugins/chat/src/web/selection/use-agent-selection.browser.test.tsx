@@ -174,6 +174,20 @@ describe("useAgentSelection", () => {
 		expect(result.current.agent).toBe("plan");
 	});
 
+	it("hydrates a promoted untouched draft from the Kilo session", () => {
+		const catalog = { ...OPTIMISTIC_AGENT_CATALOG, defaultAgent: "plan" };
+		const { result, rerender } = renderHook(
+			({ threadId }: { threadId: string | undefined }) => useAgentSelection(catalog, threadId),
+			{ initialProps: { threadId: undefined as string | undefined } },
+		);
+
+		act(() => result.current.promoteDraftAgent("thread-new"));
+		rerender({ threadId: "thread-new" });
+		act(() => result.current.hydrateThreadAgent("thread-new", "ask"));
+
+		expect(result.current.agent).toBe("ask");
+	});
+
 	it("keeps a chat's agent when its pane remounts", () => {
 		const chats = new ChatSelections();
 		const before = renderHook(() => useAgentSelection(undefined, "chat-a", chats));

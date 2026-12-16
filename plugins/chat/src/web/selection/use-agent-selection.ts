@@ -117,11 +117,7 @@ export function useAgentSelection(
 		const nextDefault = catalogDefaultAgent(catalogRef.current);
 		// An untouched draft hands over the default it showed; Kilo's record of the
 		// first prompt may still replace it, as it may a reset draft's.
-		const promoted: AgentSelection = !draft
-			? { agent: nextDefault, dirty: true }
-			: draft.dirty
-				? draft
-				: { agent: nextDefault, dirty: false };
+		const promoted: AgentSelection = draft?.dirty ? draft : { agent: nextDefault, dirty: false };
 		chatAgents.update((current) => ({
 			...current,
 			[id]: promoted,

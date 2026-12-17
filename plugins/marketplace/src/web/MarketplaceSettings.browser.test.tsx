@@ -79,6 +79,11 @@ async function renderPage(
 	});
 	const remove = vi.fn(async () => ({ ok: true as const, path: "/tmp/reviewer.md" }));
 	const authenticateMcp = vi.fn(async () => ({ ok: true as const }));
+	const reconnectMcp = vi.fn(async ({ id }: { id: string }) => ({
+		ok: true as const,
+		id,
+		status: { status: "connected" as const },
+	}));
 	const missingCommands = options.missingCommands ?? {};
 	const checkCommands = vi.fn(async ({ commands }: { commands: string[] }) => ({
 		missing: commands.flatMap((command) => {
@@ -94,7 +99,15 @@ async function renderPage(
 			: Promise.resolve(current),
 	);
 	const host = await bootMarketplaceHost({
-		handlers: { list, refresh, install, remove, authenticateMcp, checkCommands },
+		handlers: {
+			list,
+			refresh,
+			install,
+			remove,
+			authenticateMcp,
+			reconnectMcp,
+			checkCommands,
+		},
 		...(options.activeWorkspaceId ? { activeWorkspaceId: options.activeWorkspaceId } : {}),
 		...(options.chat === false ? {} : { startNewChat }),
 	});
@@ -113,6 +126,7 @@ async function renderPage(
 		install,
 		list,
 		openExternal,
+		reconnectMcp,
 		refresh,
 		remove,
 		releaseList() {
@@ -2244,5 +2258,50 @@ describe("MarketplaceSettings", () => {
 		await expect
 			.element(page.getByTestId("marketplace-authenticate-mcp-github-global"))
 			.not.toBeInTheDocument();
+	});
+
+	it("badges remote MCPs and offers Refresh tools on the card header and location rows", async () => {
+		const pages = {
+			type: "mcp" as const,
+			id: "pages",
+			name: "Pages",
+			description: "Remote Pages MCP",
+			category: "productivity",
+			url: "https://pages.example.com",
+			content: '{"type":"remote","url":"https://pages.example.com/mcp"}',
+		};
+		const { reconnectMcp, refresh } = await renderPage(
+			{
+				...snapshot,
+				items: [pages],
+				installed: [{ type: "mcp", id: "pages", scope: "global" }],
+				mcpStatuses: { pages: { status: "connected" } },
+				mcpInstallationStatuses: { "pages:global": { status: "connected" } },
+				mcpTransports: { pages: "remote" },
+			},
+			{ activeWorkspaceId: "workspace-1" },
+		);
+
+		await expect
+			.element(page.getByTestId("marketplace-mcp-remote-pages"))
+			.toHaveTextContent("Remote");
+		await expect
+			.element(page.getByTestId("marketplace-reconnect-mcp-header-pages"))
+			.toHaveTextContent("Refresh tools");
+
+		await page.getByTestId("marketplace-reconnect-mcp-header-pages").click();
+		await expect
+			.poll(() => reconnectMcp)
+			.toHaveBeenCalledWith({
+				id: "pages",
+				scope: "global",
+			});
+
+		await page.getByTestId("marketplace-card-trigger-mcp-pages").click();
+		await page.getByTestId("marketplace-reconnect-mcp-pages-global").click();
+		await expect.poll(() => reconnectMcp).toHaveBeenCalledTimes(2);
+
+		await page.getByTestId("marketplace-refresh").click();
+		await expect.poll(() => refresh).toHaveBeenCalledWith({ workspaceId: "workspace-1" });
 	});
 });

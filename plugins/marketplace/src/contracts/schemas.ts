@@ -104,6 +104,9 @@ export const marketplaceIncludedItemSchema = z.object({
 });
 export type MarketplaceIncludedItem = z.infer<typeof marketplaceIncludedItemSchema>;
 
+export const marketplaceMcpTransportSchema = z.enum(["remote", "local", "unknown"]);
+export type MarketplaceMcpTransport = z.infer<typeof marketplaceMcpTransportSchema>;
+
 export const marketplaceMcpStatusSchema = z.discriminatedUnion("status", [
 	z.object({ status: z.literal("connected") }),
 	z.object({ status: z.literal("disabled") }),
@@ -120,6 +123,7 @@ export const marketplaceSnapshotSchema = z.object({
 	included: z.array(marketplaceIncludedItemSchema),
 	mcpStatuses: z.record(z.string(), marketplaceMcpStatusSchema),
 	mcpInstallationStatuses: z.record(z.string(), marketplaceMcpStatusSchema).default({}),
+	mcpTransports: z.record(z.string(), marketplaceMcpTransportSchema).optional(),
 	errors: z.array(z.string()),
 	stale: z.boolean(),
 	fetchedAt: z.number().int().nonnegative().nullable(),
@@ -128,6 +132,7 @@ export type MarketplaceSnapshot = z.infer<typeof marketplaceSnapshotSchema>;
 
 export const marketplaceListInputSchema = z.object({
 	workspaceId: z.string().optional(),
+	directory: z.string().min(1).optional(),
 });
 
 export const marketplaceMutationInputSchema = z.object({
@@ -153,6 +158,21 @@ export const marketplaceMcpAuthenticateInputSchema = z.object({
 	id: z.string().min(1),
 	workspaceId: z.string().optional(),
 });
+
+export const marketplaceMcpReconnectInputSchema = z.object({
+	id: z.string().min(1),
+	directory: z.string().min(1).optional(),
+	workspaceId: z.string().min(1).optional(),
+	scope: marketplaceScopeSchema.optional(),
+});
+export type MarketplaceMcpReconnectInput = z.infer<typeof marketplaceMcpReconnectInputSchema>;
+
+export const marketplaceMcpReconnectResultSchema = z.object({
+	ok: z.literal(true),
+	id: z.string().min(1),
+	status: marketplaceMcpStatusSchema,
+});
+export type MarketplaceMcpReconnectResult = z.infer<typeof marketplaceMcpReconnectResultSchema>;
 
 /** A bare executable name resolved through PATH; paths and templates are never probed. */
 export const mcpCommandSchema = z.string().regex(/^[\w.+-]+$/);

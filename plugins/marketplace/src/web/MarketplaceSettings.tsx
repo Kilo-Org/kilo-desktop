@@ -33,6 +33,7 @@ import {
 	type MarketplaceItem,
 	type MarketplaceItemRef,
 	type MarketplaceMcpStatus,
+	type MarketplaceMcpTransport,
 	type MarketplaceMutationInput,
 	type MarketplaceSnapshot,
 	type MarketplaceTarget,
@@ -53,12 +54,14 @@ import {
 import {
 	marketplaceQueryKey,
 	marketplaceQueryOptions,
+	useActiveWorkSession,
 	useActiveWorkspaceId,
 	useMarketplace,
 	useMarketplaceMutation,
 	useOpenExternal,
 	useTrack,
 } from "./marketplace";
+import { describeMcpReconnectResult, showMcpToast } from "./mcp-refresh";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -990,14 +993,17 @@ type InstalledDetailsProps = {
 	targets: MarketplaceTarget[];
 	installationStatus: InstallationStatusLookup;
 	authenticatingWorkspaceId: string | null | undefined;
+	reconnectingDestination: string | undefined;
 	onAddLocation(item: MarketplaceItem): void;
 	onAuthenticate(id: string, workspaceId?: string): void;
+	onReconnectMcp(item: { id: string; name: string }, installation?: MarketplaceInstalled): void;
 	onRemove(item: MarketplaceItemRef & { name: string }, entry: MarketplaceInstalled): void;
 	onOpenLink(url: string): void;
 };
 
 type InstalledCardProps = Omit<InstalledDetailsProps, "installationStatus"> & {
 	mcpInstallationStatuses: Record<string, MarketplaceMcpStatus>;
+	mcpTransport: MarketplaceMcpTransport | undefined;
 	selectedMcpStatus: MarketplaceMcpStatus | undefined;
 	selectedWorkspaceId: string | null;
 	detailsOpen: boolean;
@@ -1010,12 +1016,15 @@ function InstalledCard({
 	targets,
 	detailsOpen,
 	mcpInstallationStatuses,
+	mcpTransport,
 	selectedMcpStatus,
 	selectedWorkspaceId,
 	authenticatingWorkspaceId,
+	reconnectingDestination,
 	onToggleDetails,
 	onAddLocation,
 	onAuthenticate,
+	onReconnectMcp,
 	onRemove,
 	onOpenLink,
 }: InstalledCardProps) {
@@ -1037,6 +1046,12 @@ function InstalledCard({
 	const primaryDestination = primaryInstallation
 		? installationKey(primaryInstallation)
 		: "included";
+	const primaryUnavailable =
+		primaryInstallation?.scope === "workspace" &&
+		!targets.some((target) => target.id === primaryInstallation.workspaceId);
+	const canHeaderReconnect =
+		item.type === "mcp" && (included || (installations.length === 1 && !primaryUnavailable));
+	const headerReconnecting = reconnectingDestination === primaryDestination;
 	const locationSummary = included
 		? includedLocationLabel(item)
 		: locationCount === 1
@@ -1067,6 +1082,11 @@ function InstalledCard({
 							<span className="truncate" data-qa-id={`marketplace-name-${item.type}-${item.id}`}>
 								{item.name}
 							</span>
+							{item.type === "mcp" && mcpTransport === "remote" ? (
+								<Badge variant="outline" data-qa-id={`marketplace-mcp-remote-${item.id}`}>
+									Remote
+								</Badge>
+							) : null}
 							{needsClientRegistration ? (
 								<Badge
 									variant="destructive"
@@ -1139,6 +1159,30 @@ function InstalledCard({
 							<span className="truncate">{locationSummary}</span>
 						</Badge>
 					</span>
+					{canHeaderReconnect ? (
+						<Tooltip>
+							<TooltipTrigger
+								render={
+									<Button
+										type="button"
+										variant="ghost"
+										size="xs"
+										disabled={headerReconnecting}
+										aria-label={`Refresh tools for ${item.name}`}
+										data-qa-id={`marketplace-reconnect-mcp-header-${item.id}`}
+										onClick={() => onReconnectMcp(item, primaryInstallation)}
+									>
+										<RefreshCwIcon
+											className={cn(headerReconnecting && "animate-spin")}
+											aria-hidden="true"
+										/>
+										<span className="hidden @xl:inline">Refresh tools</span>
+									</Button>
+								}
+							/>
+							<TooltipContent>Refresh tools for {item.name}</TooltipContent>
+						</Tooltip>
+					) : null}
 					<SummaryCard.Toggle
 						label={toggleLabel}
 						open={detailsOpen}
@@ -1154,8 +1198,10 @@ function InstalledCard({
 						targets={targets}
 						installationStatus={installationStatus}
 						authenticatingWorkspaceId={authenticatingWorkspaceId}
+						reconnectingDestination={reconnectingDestination}
 						onAddLocation={onAddLocation}
 						onAuthenticate={onAuthenticate}
+						onReconnectMcp={onReconnectMcp}
 						onRemove={onRemove}
 						onOpenLink={onOpenLink}
 					/>
@@ -1177,8 +1223,10 @@ function InstalledDetails({
 	targets,
 	installationStatus,
 	authenticatingWorkspaceId,
+	reconnectingDestination,
 	onAddLocation,
 	onAuthenticate,
+	onReconnectMcp,
 	onRemove,
 	onOpenLink,
 }: InstalledDetailsProps) {
@@ -1238,6 +1286,30 @@ function InstalledDetails({
 							>
 								{includedLocationLabel(item)}
 							</span>
+							{item.type === "mcp" ? (
+								<Tooltip>
+									<TooltipTrigger
+										render={
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon-xs"
+												className="shrink-0"
+												disabled={reconnectingDestination === "included"}
+												aria-label={`Refresh tools for ${item.name}`}
+												onClick={() => onReconnectMcp(item)}
+												data-qa-id={`marketplace-reconnect-mcp-${item.id}-included`}
+											>
+												<RefreshCwIcon
+													className={cn(reconnectingDestination === "included" && "animate-spin")}
+													aria-hidden
+												/>
+											</Button>
+										}
+									/>
+									<TooltipContent>Refresh tools</TooltipContent>
+								</Tooltip>
+							) : null}
 						</div>
 					) : (
 						installations.map((installation) => {
@@ -1246,6 +1318,7 @@ function InstalledDetails({
 							const authenticating =
 								status?.status === "needs_auth" &&
 								authenticatingWorkspaceId === (installation.workspaceId ?? null);
+							const reconnecting = reconnectingDestination === destination;
 							const unavailable =
 								installation.scope === "workspace" &&
 								!targets.some((target) => target.id === installation.workspaceId);
@@ -1305,6 +1378,30 @@ function InstalledDetails({
 										</span>
 									) : status?.status === "connected" ? (
 										<Badge variant="secondary">Connected</Badge>
+									) : null}
+									{item.type === "mcp" && !unavailable ? (
+										<Tooltip>
+											<TooltipTrigger
+												render={
+													<Button
+														type="button"
+														variant="ghost"
+														size="icon-xs"
+														className="shrink-0"
+														disabled={reconnecting}
+														aria-label={`Refresh tools for ${item.name} in ${location}`}
+														onClick={() => onReconnectMcp(item, installation)}
+														data-qa-id={`marketplace-reconnect-mcp-${item.id}-${destination}`}
+													>
+														<RefreshCwIcon
+															className={cn(reconnecting && "animate-spin")}
+															aria-hidden
+														/>
+													</Button>
+												}
+											/>
+											<TooltipContent>Refresh tools</TooltipContent>
+										</Tooltip>
 									) : null}
 									{unavailable ? (
 										<Tooltip>
@@ -1781,6 +1878,7 @@ export function MarketplaceSettings() {
 	const [revealKey, setRevealKey] = useState<string | null>(null);
 	const [openDetails, setOpenDetails] = useState<ReadonlySet<string>>(() => new Set());
 	const catalogViewportRef = useRef<HTMLElement>(null);
+	const activeSession = useActiveWorkSession();
 	const input = activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {};
 	const query = useQuery({
 		...marketplaceQueryOptions(client, "list", input),
@@ -1789,7 +1887,49 @@ export function MarketplaceSettings() {
 	const refresh = useMarketplaceMutation("refresh", { invalidates: ["list"] });
 	const remove = useMarketplaceMutation("remove", { invalidates: ["list"] });
 	const authenticateMcp = useMarketplaceMutation("authenticateMcp", { invalidates: ["list"] });
+	const reconnectMcp = useMarketplaceMutation("reconnectMcp", { invalidates: ["list"] });
+	const [reconnectingTarget, setReconnectingTarget] = useState<{
+		readonly id: string;
+		readonly destination: string;
+	} | null>(null);
 	const snapshot = query.data;
+
+	const handleReconnectMcp = (
+		item: { id: string; name: string },
+		installation?: MarketplaceInstalled,
+	) => {
+		const destination = installation ? installationKey(installation) : "included";
+		const matchingSessionDir =
+			activeSession.directory &&
+			(!installation ||
+				installation.scope === "global" ||
+				installation.workspaceId === activeSession.workspaceId)
+				? activeSession.directory
+				: undefined;
+		setReconnectingTarget({ id: item.id, destination });
+		reconnectMcp.mutate(
+			{
+				id: item.id,
+				...(installation?.scope === "workspace" && installation.workspaceId
+					? { workspaceId: installation.workspaceId }
+					: { scope: "global" as const }),
+				...(matchingSessionDir ? { directory: matchingSessionDir } : {}),
+			},
+			{
+				onSuccess: (result) => {
+					showMcpToast(describeMcpReconnectResult(item.name, result.status));
+				},
+				onError: (error) => {
+					showMcpToast({
+						tone: "error",
+						title: `Couldn't refresh tools for ${item.name}`,
+						...(error.message ? { description: error.message } : {}),
+					});
+				},
+				onSettled: () => setReconnectingTarget(null),
+			},
+		);
+	};
 	const categoryOptions = [...new Set(snapshot?.items.map((item) => item.category))].toSorted();
 	const typeOption = selectedType
 		? TYPE_OPTIONS.find((option) => option.value === selectedType)
@@ -1895,7 +2035,12 @@ export function MarketplaceSettings() {
 							variant="secondary"
 							size="sm"
 							disabled={refresh.isPending || query.isPending}
-							onClick={() => refresh.mutate(input)}
+							onClick={() =>
+								refresh.mutate({
+									...input,
+									...(activeSession.directory ? { directory: activeSession.directory } : {}),
+								})
+							}
 							data-qa-id="marketplace-refresh"
 						>
 							<RefreshCwIcon
@@ -2014,6 +2159,9 @@ export function MarketplaceSettings() {
 														targets={snapshot?.targets ?? []}
 														detailsOpen={openDetails.has(key)}
 														mcpInstallationStatuses={snapshot?.mcpInstallationStatuses ?? {}}
+														mcpTransport={
+															item.type === "mcp" ? snapshot?.mcpTransports?.[item.id] : undefined
+														}
 														selectedMcpStatus={
 															item.type === "mcp" ? snapshot?.mcpStatuses[item.id] : undefined
 														}
@@ -2021,6 +2169,11 @@ export function MarketplaceSettings() {
 														authenticatingWorkspaceId={
 															authenticateMcp.isPending && authenticateMcp.variables?.id === item.id
 																? (authenticateMcp.variables.workspaceId ?? null)
+																: undefined
+														}
+														reconnectingDestination={
+															reconnectMcp.isPending && reconnectingTarget?.id === item.id
+																? reconnectingTarget.destination
 																: undefined
 														}
 														onToggleDetails={() =>
@@ -2033,6 +2186,7 @@ export function MarketplaceSettings() {
 																...(workspaceId ? { workspaceId } : {}),
 															})
 														}
+														onReconnectMcp={handleReconnectMcp}
 														onRemove={(selected, entry) =>
 															setRemoving({ item: selected, installed: entry })
 														}

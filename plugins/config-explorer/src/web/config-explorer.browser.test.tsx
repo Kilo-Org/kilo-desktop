@@ -2,21 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { KernelClipboard, KernelError, KernelOs, type PluginSdk } from "@kilo-desktop/kernel";
-import { RenderContribution, useExtensions } from "@kilo-desktop/kernel/web";
 import {
 	Chats,
 	KiloConfigInspection,
 	type ConfigInspectionSnapshot,
 	type InspectConfigInput,
 } from "@kilo-desktop/plugin-core/contracts";
+import { developer as developerPlugin } from "@kilo-desktop/plugin-developer/testing";
 import {
-	DEVELOPER_DEFINITIONS,
-	DEVELOPER_SETTINGS_CATEGORY,
-	DeveloperToolRow,
-} from "@kilo-desktop/plugin-developer/contracts";
-import { SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
-import {
-	contributor,
 	expectSettingTargets,
 	renderShell,
 	type GuestPlugin,
@@ -40,51 +33,6 @@ const configExplorerPlugin: GuestPlugin = {
 	definitions: CONFIG_EXPLORER_DEFINITIONS,
 	main: configExplorerMainEntry,
 	web: configExplorerWebEntry,
-};
-
-function DeveloperToolsStub() {
-	const rows = useExtensions(DeveloperToolRow);
-	return (
-		<div data-qa-id="developer-tools-settings">
-			{rows.map((row) => (
-				<div key={row.key}>
-					<RenderContribution contribution={row} />
-				</div>
-			))}
-		</div>
-	);
-}
-
-const developerCategory: GuestPlugin = {
-	...contributor(
-		"kilo.developer",
-		{
-			"kernel/flag": [{ id: "developer", description: "Developer tools.", default: false }],
-			"kilo.shell/settings-category": [
-				{
-					id: "developer",
-					title: "Developer",
-					priority: 500,
-					when: { all: ["kernel/flag:developer"] },
-				},
-			],
-			"kilo.shell/settings-section": [
-				{
-					id: "tools",
-					title: "Tools",
-					category: DEVELOPER_SETTINGS_CATEGORY,
-					when: { all: ["kernel/flag:developer"] },
-				},
-			],
-		},
-		(sdk) => {
-			sdk.extensions.implement(SettingsSection, "tools", { component: DeveloperToolsStub });
-		},
-		{
-			extensionPoints: [{ id: "tool-row", kind: "additive" }],
-		},
-	),
-	definitions: DEVELOPER_DEFINITIONS,
 };
 
 function makeSnapshot(input?: InspectConfigInput): ConfigInspectionSnapshot {
@@ -332,11 +280,7 @@ async function bootExplorer(options: BootOptions = {}) {
 		},
 	};
 
-	const guests = [
-		developerCategory,
-		configExplorerPlugin,
-		...(includeCore ? [workspacesStub] : []),
-	];
+	const guests = [developerPlugin, configExplorerPlugin, ...(includeCore ? [workspacesStub] : [])];
 	const host = await renderShell(guests, { flags: { developer }, core: registerCore });
 
 	host.main.kernelSdk.domainObjects.provide(KernelOs, () => ({

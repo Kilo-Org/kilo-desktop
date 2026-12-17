@@ -22,12 +22,11 @@ import {
 	type ShellHostOptions,
 } from "@kilo-desktop/plugin-shell/testing";
 
-import manifest from "../../plugin.json";
-import { DEVELOPER_DEFINITIONS, DEVELOPER_FLAG } from "../contracts";
-import { developerWebEntry } from "../web";
+import { DEVELOPER_FLAG } from "../contracts";
 import { DIAGNOSTICS_VISIBLE_STORAGE_KEY, diagnosticsVisibility } from "../web/visibility";
+import { developer } from "./developer-host";
 
-export { contributor };
+export { contributor, developer };
 
 export const PANEL = "right-sidebar-panel-kilo.developer/diagnostics";
 
@@ -36,12 +35,6 @@ export function resetDiagnosticsVisibility(): void {
 	localStorage.removeItem(DIAGNOSTICS_VISIBLE_STORAGE_KEY);
 	diagnosticsVisibility.load();
 }
-
-export const developer: GuestPlugin = {
-	manifest,
-	definitions: DEVELOPER_DEFINITIONS,
-	web: developerWebEntry,
-};
 
 /** Forces the developer flag on, as the e2e build's flag overrides do. */
 export const DEVELOPER_ON: ShellHostOptions = { flags: { [DEVELOPER_FLAG]: true } };

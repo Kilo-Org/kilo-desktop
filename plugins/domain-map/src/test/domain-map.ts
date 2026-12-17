@@ -1,17 +1,10 @@
-import { createElement } from "react";
 import { expect } from "vitest";
 import { page } from "vitest/browser";
 import { z } from "zod";
 
 import { defineDomainObject, type DomainObjectProvider } from "@kilo-desktop/kernel";
 import { testManifest } from "@kilo-desktop/kernel/testing";
-import { RenderContribution, useExtensions } from "@kilo-desktop/kernel/web";
-import {
-	DEVELOPER_DEFINITIONS,
-	DEVELOPER_SETTINGS_CATEGORY,
-	DeveloperToolRow,
-} from "@kilo-desktop/plugin-developer/contracts";
-import { SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
+import { developer } from "@kilo-desktop/plugin-developer/testing";
 import { contributor, renderShell, type GuestPlugin } from "@kilo-desktop/plugin-shell/testing";
 
 import manifest from "../../plugin.json";
@@ -19,58 +12,12 @@ import { DOMAIN_MAP_DEFINITIONS } from "../contracts";
 import { domainMapWebEntry } from "../web";
 import { DOMAIN_MAP_VISIBLE_STORAGE_KEY, domainMapVisibility } from "../web/visibility";
 
+export { developer };
+
 export const domainMap: GuestPlugin = {
 	manifest,
 	definitions: DOMAIN_MAP_DEFINITIONS,
 	web: domainMapWebEntry,
-};
-
-function DeveloperToolsStub() {
-	const rows = useExtensions(DeveloperToolRow);
-	return createElement(
-		"div",
-		{ "data-qa-id": "developer-tools-settings" },
-		rows.map((row) =>
-			createElement(
-				"div",
-				{ key: row.key },
-				createElement(RenderContribution, { contribution: row }),
-			),
-		),
-	);
-}
-
-/** Declares the `developer` flag, Developer settings category, and Tools page, as kilo.developer does in the app. */
-export const developerFlag: GuestPlugin = {
-	...contributor(
-		"kilo.developer",
-		{
-			"kernel/flag": [{ id: "developer", description: "Developer tools.", default: false }],
-			"kilo.shell/settings-category": [
-				{
-					id: "developer",
-					title: "Developer",
-					priority: 100,
-					when: { all: ["kernel/flag:developer"] },
-				},
-			],
-			"kilo.shell/settings-section": [
-				{
-					id: "tools",
-					title: "Tools",
-					category: DEVELOPER_SETTINGS_CATEGORY,
-					when: { all: ["kernel/flag:developer"] },
-				},
-			],
-		},
-		(sdk) => {
-			sdk.extensions.implement(SettingsSection, "tools", { component: DeveloperToolsStub });
-		},
-		{
-			extensionPoints: [{ id: "tool-row", kind: "additive" }],
-		},
-	),
-	definitions: DEVELOPER_DEFINITIONS,
 };
 
 export const Clock = defineDomainObject({
@@ -190,7 +137,7 @@ export function resetDomainMapVisibility(): void {
 /** Boots the shell with the map enabled (flag on + opted in) and opens it from the right sidebar's rail. */
 export async function openDomainMap(plugins: readonly GuestPlugin[]) {
 	await page.viewport(1600, 1000);
-	const host = await renderShell([developerFlag, domainMap, ...plugins], {
+	const host = await renderShell([developer, domainMap, ...plugins], {
 		flags: { developer: true },
 	});
 	domainMapVisibility.set(true);

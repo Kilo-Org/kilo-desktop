@@ -16,8 +16,8 @@ import {
 
 const boot = bootEnvironmentsMain;
 
-const CPU = "llama.cpp==0.6.0=cpu_*";
-const METAL = "llama.cpp==0.6.0=mps_*";
+const CPU = "llama.cpp==1.1.1=cpu_*";
+const METAL = "llama.cpp==1.1.1=mps_*";
 const MAIN_URL = "https://repo.anaconda.com/pkgs/main";
 const APPLE_SILICON = {
 	platform: "darwin",

@@ -2,6 +2,7 @@ import { execFile as execFileCallback } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import type { EventEmitter } from "node:events";
 import { mkdir } from "node:fs/promises";
+import path from "node:path";
 import type { Readable } from "node:stream";
 import { createInterface } from "node:readline";
 import { promisify, stripVTControlCharacters } from "node:util";
@@ -14,6 +15,7 @@ import type { KiloServerConnection, KiloServerStatus } from "./types.js";
 import { KILO_CLI_VERSION } from "./cli-distribution/artifacts.js";
 import type { ContributedEnvManager } from "./ContributedEnvManager.js";
 import { kiloInlineConfigContent } from "./kilo-inline-config.js";
+import { resolveUserConfigDirectory } from "./user-config-directory.js";
 import { listManagedKiloPluginFiles } from "./managed-kilo-plugins.js";
 import { WEBMCP_ENDPOINT_TOKEN_ENV, WEBMCP_ENDPOINT_URL_ENV } from "./webmcp-relay-config.js";
 
@@ -295,6 +297,8 @@ export class KiloServerManager {
 	#lastSpawnedContributedEnv: Record<string, string> = {};
 	/** The tool endpoint the running server was spawned with. */
 	#lastSpawnedWebMcpEndpoint: { readonly url: string; readonly token: string } | undefined;
+	/** The inline `KILO_CONFIG_CONTENT` passed to the running server at its last spawn. */
+	#lastSpawnedInlineConfigContent: string | undefined;
 	constructor(options: KiloServerManagerOptions) {
 		this.#options = {
 			installation: options.installation,
@@ -340,6 +344,16 @@ export class KiloServerManager {
 
 	get isRunning(): boolean {
 		return this.#connection !== undefined;
+	}
+
+	/** The `KILO_CONFIG_CONTENT` JSON string passed to the currently running spawn, if any. */
+	get lastSpawnedInlineConfigContent(): string | undefined {
+		return this.#connection ? this.#lastSpawnedInlineConfigContent : undefined;
+	}
+
+	/** Computes what `KILO_CONFIG_CONTENT` would be for a fresh spawn right now. */
+	previewInlineConfigContent(): Promise<string> {
+		return this.#inlineConfigContent();
 	}
 
 	async setTelemetryEnabled(enabled: boolean): Promise<void> {
@@ -537,6 +551,7 @@ export class KiloServerManager {
 		if (this.#disposed) return;
 		this.#disposed = true;
 		this.#connection = undefined;
+		this.#lastSpawnedInlineConfigContent = undefined;
 		this.#setStatus({ status: "stopped" });
 		void this.#stop();
 	}
@@ -551,6 +566,7 @@ export class KiloServerManager {
 			await this.#ensureRuntimeDirectory();
 			const configContent = await this.#inlineConfigContent();
 			if (this.#disposed) throw new Error("Kilo Code has shut down.");
+			this.#lastSpawnedInlineConfigContent = configContent;
 			const environment = this.#createEnvironment(password, configContent);
 			const spawnedWithTelemetry = environment.KILO_TELEMETRY_LEVEL !== "off";
 			const args = [
@@ -712,7 +728,12 @@ export class KiloServerManager {
 
 	async #inlineConfigContent(): Promise<string> {
 		const files = await listManagedKiloPluginFiles(this.#options.managedPluginDirectory);
-		return kiloInlineConfigContent(files, this.#kiloBaseUrl());
+		// Read at every spawn: the login shell's XDG_CONFIG_HOME may arrive after activation.
+		const globalInstructions = path.join(
+			resolveUserConfigDirectory(this.#options.environment),
+			"AGENTS.md",
+		);
+		return kiloInlineConfigContent(files, this.#kiloBaseUrl(), globalInstructions);
 	}
 
 	#createEnvironment(password: string, configContent: string): NodeJS.ProcessEnv {
@@ -834,6 +855,7 @@ export class KiloServerManager {
 			if (this.#child !== child) return;
 			this.#child = undefined;
 			this.#connection = undefined;
+			this.#lastSpawnedInlineConfigContent = undefined;
 			if (this.#intentionalExits.has(child) || this.#disposed) return;
 			const detail = signal ? `signal ${signal}` : `exit code ${exitCode ?? "unknown"}`;
 			const message = `Kilo server exited unexpectedly (${detail}).`;
@@ -929,6 +951,7 @@ export class KiloServerManager {
 		const child = this.#child;
 		this.#child = undefined;
 		this.#connection = undefined;
+		this.#lastSpawnedInlineConfigContent = undefined;
 		if (!child) return;
 		await this.#terminate(child);
 		if (!this.#disposed) this.#setStatus({ status: "stopped" });

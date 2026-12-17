@@ -1,0 +1,1204 @@
+import type {
+	ConfigInspectionSnapshot,
+	DesktopToolInfo,
+	PermissionRule,
+} from "@kilo-desktop/plugin-core/contracts";
+
+export type PermissionAction = PermissionRule["action"];
+
+/**
+ * The 8 layers of Kilo's configuration and permission precedence stack,
+ * ordered lowest (1) → highest (8). Last match wins.
+ */
+export const LAYER_ORDER = [
+	"builtin",
+	"user-global",
+	"project",
+	"config-dir",
+	"inline-content",
+	"agent",
+	"session",
+	"runtime-approved",
+] as const;
+
+export type LayerId = (typeof LAYER_ORDER)[number];
+
+export interface LayerMetadata {
+	readonly id: LayerId;
+	readonly rank: number;
+	readonly label: string;
+	readonly shortLabel: string;
+}
+
+const LAYER_LABELS: Record<LayerId, { readonly label: string; readonly shortLabel: string }> = {
+	builtin: { label: "Built-in Kilo defaults", shortLabel: "Built-in" },
+	"user-global": { label: "User global config", shortLabel: "User global" },
+	project: { label: "Project config", shortLabel: "Project" },
+	"config-dir": { label: "KILO_CONFIG_DIR", shortLabel: "KILO_CONFIG_DIR" },
+	"inline-content": { label: "KILO_CONFIG_CONTENT", shortLabel: "KILO_CONFIG_CONTENT" },
+	agent: { label: "Per-agent", shortLabel: "Agent" },
+	session: { label: "Per-session (session.permission)", shortLabel: "session.permission" },
+	"runtime-approved": { label: "Runtime in-memory approved", shortLabel: "Runtime" },
+};
+
+/** Single canonical source of layer ranks and labels derived from `LAYER_ORDER`. */
+export const LAYER_META: Record<LayerId, LayerMetadata> = Object.fromEntries(
+	LAYER_ORDER.map((id, index) => [
+		id,
+		{
+			id,
+			rank: index + 1,
+			label: LAYER_LABELS[id].label,
+			shortLabel: LAYER_LABELS[id].shortLabel,
+		},
+	]),
+) as Record<LayerId, LayerMetadata>;
+
+export type LayerStatus = "active" | "empty" | "absent" | "unselected" | "error" | "runtime-only";
+
+export interface LayerSummary {
+	readonly id: LayerId;
+	readonly rank: number;
+	readonly label: string;
+	readonly shortLabel: string;
+	readonly description: string;
+	readonly status: LayerStatus;
+	readonly statusNote?: string;
+	readonly path?: string;
+	readonly canReveal?: boolean;
+	readonly permissionCount: number;
+	readonly configSectionCount: number;
+	readonly rawRedacted: string | null;
+	readonly parseError?: string;
+}
+
+export interface SourcedPermissionRule {
+	readonly id: string;
+	readonly permission: string;
+	readonly pattern: string;
+	readonly action: PermissionAction;
+	readonly layer: LayerId;
+	readonly order: number;
+	readonly owner?: string;
+	readonly toolKey?: string;
+	readonly toolTitle?: string;
+	readonly note?: string;
+}
+
+export interface EffectivePermissionRule extends SourcedPermissionRule {
+	/** Lower-precedence rules overridden by this winning rule (exact, deep-merged, or wildcard-covered). */
+	readonly shadowed: readonly SourcedPermissionRule[];
+}
+
+export interface ConfigEntryContribution {
+	readonly layer: LayerId;
+	readonly owner?: string;
+	readonly value: unknown;
+}
+
+export interface MergedConfigEntry {
+	readonly key: string;
+	readonly value: unknown;
+	readonly winningLayer: LayerId;
+	readonly owner?: string;
+	readonly contributions: readonly ConfigEntryContribution[];
+}
+
+export interface ConfigSectionView {
+	readonly name: string;
+	readonly kind: "map" | "list" | "scalar";
+	readonly entries: readonly MergedConfigEntry[];
+}
+
+export interface PermissionTraceMatch extends SourcedPermissionRule {
+	readonly isWinner: boolean;
+}
+
+export interface PermissionTrace {
+	readonly permission: string;
+	readonly pattern: string;
+	readonly matches: readonly PermissionTraceMatch[];
+	readonly winner: SourcedPermissionRule | null;
+	readonly runtimeCaveat: string;
+}
+
+export interface ConfigExplorerModel {
+	readonly agent: string;
+	readonly availableAgents: readonly string[];
+	readonly layers: readonly LayerSummary[];
+	readonly allPermissionRules: readonly SourcedPermissionRule[];
+	readonly effectivePermissions: readonly EffectivePermissionRule[];
+	readonly configSections: readonly ConfigSectionView[];
+	readonly desktopTools: readonly DesktopToolInfo[];
+}
+
+const DEFAULT_AGENTS = ["code", "architect", "ask", "debug", "orchestrator"] as const;
+
+const KNOWN_SECTION_ORDER = [
+	"mcp",
+	"provider",
+	"agent",
+	"command",
+	"plugin",
+	"indexing",
+	"model",
+	"small_model",
+	"instructions",
+] as const;
+
+/** Top-level array keys that Kilo CLI concatenates & deduplicates across layers. */
+const CONCAT_LIST_SECTIONS = new Set(["plugin", "instructions"]);
+
+const RUNTIME_CAVEAT =
+	'Clicking "Always allow" during a chat adds a Layer 8 in-memory rule to the running workspace instance in kilo serve. Runtime approved rules override Layers 1–7, are not queryable via Kilo\'s HTTP API, and reset when kilo serve restarts.';
+
+/**
+ * Representative built-in Kilo CLI default permission rules for primary agents
+ * (Layer 1, lowest precedence). Single source of truth for both the Raw tab
+ * and the Layer 1 ruleset.
+ */
+const BUILTIN_RAW_CONFIG = {
+	permission: {
+		"*": "allow",
+		doom_loop: "ask",
+		external_directory: "ask",
+		read: {
+			"*": "allow",
+			"*.env": "ask",
+			"*.env.*": "ask",
+			"*.env.example": "allow",
+		},
+		bash: {
+			"*": "ask",
+			"cat *": "allow",
+			"ls *": "allow",
+			"rg *": "allow",
+			"grep *": "allow",
+			"tar *": "allow",
+			"unzip *": "allow",
+			"gzip *": "allow",
+			"gunzip *": "allow",
+		},
+		suggest: "allow",
+		question: "allow",
+		plan_enter: "allow",
+		semantic_search: "allow",
+	},
+} as const;
+
+const BUILTIN_RULE_NOTES: Readonly<Record<string, string>> = {
+	"*\0*": "Default catch-all (includes MCP tools)",
+};
+
+/**
+ * Linear-time $O(|str| + |pat|)$ two-pointer glob matcher supporting `*`
+ * (zero or more of any character, including newlines) and `?` (any single char).
+ */
+function matchGlobLinear(str: string, pat: string): boolean {
+	let s = 0;
+	let p = 0;
+	let starIdx = -1;
+	let matchIdx = 0;
+
+	while (s < str.length) {
+		if (p < pat.length && pat[p] !== "*" && (pat[p] === "?" || pat[p] === str[s])) {
+			s += 1;
+			p += 1;
+		} else if (p < pat.length && pat[p] === "*") {
+			starIdx = p;
+			matchIdx = s;
+			p += 1;
+		} else if (starIdx !== -1) {
+			p = starIdx + 1;
+			matchIdx += 1;
+			s = matchIdx;
+		} else {
+			return false;
+		}
+	}
+
+	while (p < pat.length && pat[p] === "*") {
+		p += 1;
+	}
+	return p === pat.length;
+}
+
+/**
+ * Mirrors Kilo CLI's `Wildcard.match` semantics in linear time (immune to ReDoS):
+ * - `*` matches zero or more of any character (including newlines)
+ * - `?` matches any single character
+ * - A trailing ` *` makes the whitespace and arguments optional so `"tar *"` also matches bare `"tar"`.
+ */
+export function matchesWildcard(value: string, pattern: string): boolean {
+	if (pattern === "*") return true;
+	if (pattern.endsWith(" *")) {
+		const core = pattern.slice(0, -2);
+		if (matchGlobLinear(value, core)) return true;
+		if (matchGlobLinear(value, pattern)) return true;
+		// Also match non-space whitespace (tab/newline) after `core`, matching `(?:\s.*)?`.
+		if (/[\t\r\n\f\v]/.test(value)) {
+			return matchGlobLinear(value.replace(/\s/g, " "), `${core.replace(/\s/g, " ")} *`);
+		}
+		return false;
+	}
+	return matchGlobLinear(value, pattern);
+}
+
+/**
+ * Sound, linear-time glob containment check: returns true only when every
+ * concrete string matched by `subset` is guaranteed to be matched by `superset`.
+ * - `*` in `superset` matches 0+ tokens of any kind in `subset`
+ * - `?` in `superset` matches a literal character or `?` in `subset` (never `*`)
+ * - a literal char in `superset` matches only the identical literal char in `subset`
+ */
+function rawGlobCovers(superset: string, subset: string): boolean {
+	let s = 0;
+	let p = 0;
+	let starIdx = -1;
+	let matchIdx = 0;
+
+	while (s < subset.length) {
+		const sc = subset[s]!;
+		const pc = p < superset.length ? superset[p] : undefined;
+		if (pc === "*") {
+			starIdx = p;
+			matchIdx = s;
+			p += 1;
+		} else if (pc === "?" && sc !== "*") {
+			s += 1;
+			p += 1;
+		} else if (pc !== undefined && pc !== "?" && sc !== "*" && sc !== "?" && pc === sc) {
+			s += 1;
+			p += 1;
+		} else if (starIdx !== -1) {
+			p = starIdx + 1;
+			matchIdx += 1;
+			s = matchIdx;
+		} else {
+			return false;
+		}
+	}
+
+	while (p < superset.length && superset[p] === "*") {
+		p += 1;
+	}
+	return p === superset.length;
+}
+
+/**
+ * Sound containment for Kilo wildcard patterns (accounting for trailing `" *"`
+ * where `"foo *"` matches both bare `"foo"` and `"foo <args>"`).
+ */
+export function globCovers(superset: string, subset: string): boolean {
+	if (superset === "*" || superset === subset) return true;
+	// `matchesWildcard` normalizes non-space whitespace (tabs/newlines) to spaces
+	// for patterns ending in `" *"`. If `subset` normalizes whitespace while
+	// `superset` does not and requires literal whitespace (e.g. `"git commit*"`
+	// vs `"git commit *"`), `"git\tcommit foo"` matches `subset` but not `superset`.
+	if (subset.endsWith(" *") && !superset.endsWith(" *") && /\s/.test(superset)) {
+		return false;
+	}
+
+	const supersetBranches = superset.endsWith(" *") ? [superset.slice(0, -2), superset] : [superset];
+	const subsetBranches = subset.endsWith(" *") ? [subset.slice(0, -2), subset] : [subset];
+
+	return subsetBranches.every((subBranch) =>
+		supersetBranches.some((supBranch) => rawGlobCovers(supBranch, subBranch)),
+	);
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isPermissionAction(value: unknown): value is PermissionAction {
+	return value === "allow" || value === "ask" || value === "deny";
+}
+
+interface RawExtractedRule {
+	readonly permission: string;
+	readonly pattern: string;
+	readonly action: PermissionAction;
+}
+
+function extractPermissionRules(permissionConfig: unknown): RawExtractedRule[] {
+	if (isPermissionAction(permissionConfig)) {
+		return [{ permission: "*", pattern: "*", action: permissionConfig }];
+	}
+	if (!isPlainRecord(permissionConfig)) return [];
+	const rules: RawExtractedRule[] = [];
+	for (const [permission, entry] of Object.entries(permissionConfig)) {
+		if (isPermissionAction(entry)) {
+			rules.push({ permission, pattern: "*", action: entry });
+		} else if (isPlainRecord(entry)) {
+			for (const [pattern, action] of Object.entries(entry)) {
+				if (isPermissionAction(action)) {
+					rules.push({ permission, pattern, action });
+				}
+			}
+		}
+	}
+	return rules;
+}
+
+const BUILTIN_DEFAULT_RULES: readonly (RawExtractedRule & { readonly note?: string })[] =
+	extractPermissionRules(BUILTIN_RAW_CONFIG.permission).map((rule) => {
+		const note = BUILTIN_RULE_NOTES[`${rule.permission}\0${rule.pattern}`];
+		return note ? { ...rule, note } : rule;
+	});
+
+function deepMergeObjects(
+	base: Record<string, unknown>,
+	override: Record<string, unknown>,
+): Record<string, unknown> {
+	const result: Record<string, unknown> = { ...base };
+	for (const [key, value] of Object.entries(override)) {
+		const existing = result[key];
+		if (isPlainRecord(existing) && isPlainRecord(value)) {
+			result[key] = deepMergeObjects(existing, value);
+		} else {
+			result[key] = value;
+		}
+	}
+	return result;
+}
+
+function nonPermissionSectionKeys(config: Record<string, unknown> | null): string[] {
+	if (!config) return [];
+	return Object.keys(config).filter((key) => key !== "permission" && key !== "$schema");
+}
+
+function resolveToolOwner(
+	permission: string,
+	toolsByWireName: ReadonlyMap<string, DesktopToolInfo>,
+): { readonly owner?: string; readonly toolKey?: string; readonly toolTitle?: string } {
+	const tool = toolsByWireName.get(permission);
+	if (!tool) return {};
+	return { owner: tool.pluginId, toolKey: tool.key, toolTitle: tool.title };
+}
+
+function extractAgentPermissionFromConfig(
+	config: Record<string, unknown> | null,
+	agent: string,
+): unknown {
+	if (!config || !isPlainRecord(config.agent)) return undefined;
+	const agentEntry = config.agent[agent];
+	if (!isPlainRecord(agentEntry)) return undefined;
+	return agentEntry.permission;
+}
+
+function discoverAvailableAgents(configs: readonly (Record<string, unknown> | null)[]): string[] {
+	const seen = new Set<string>(DEFAULT_AGENTS);
+	for (const config of configs) {
+		if (!config || !isPlainRecord(config.agent)) continue;
+		for (const name of Object.keys(config.agent)) {
+			seen.add(name);
+		}
+	}
+	return [...seen];
+}
+
+interface PermissionMergeSource {
+	readonly layer: LayerId;
+	readonly raw: unknown;
+	readonly ownerFor?: (permission: string) => string | undefined;
+	readonly note?: string;
+}
+
+interface MergedPermLeaf {
+	readonly permission: string;
+	readonly pattern: string;
+	readonly action: PermissionAction;
+	readonly layer: LayerId;
+	readonly sourceSeq: number;
+	readonly owner?: string;
+	readonly toolKey?: string;
+	readonly toolTitle?: string;
+	readonly note?: string;
+	readonly shadowed: SourcedPermissionRule[];
+}
+
+type MergedPermEntry =
+	| { readonly kind: "scalar"; readonly leaf: MergedPermLeaf }
+	| { readonly kind: "map"; readonly leaves: Map<string, MergedPermLeaf> };
+
+function leafToShadowedRule(leaf: MergedPermLeaf): SourcedPermissionRule {
+	return {
+		id: `merged:${leaf.layer}:${leaf.sourceSeq}:${leaf.permission}:${leaf.pattern}`,
+		permission: leaf.permission,
+		pattern: leaf.pattern,
+		action: leaf.action,
+		layer: leaf.layer,
+		order: -100_000 + leaf.sourceSeq,
+		...(leaf.owner ? { owner: leaf.owner } : {}),
+		...(leaf.toolKey ? { toolKey: leaf.toolKey } : {}),
+		...(leaf.toolTitle ? { toolTitle: leaf.toolTitle } : {}),
+		...(leaf.note ? { note: leaf.note } : {}),
+	};
+}
+
+/**
+ * Deep-merges `permission` objects across Kilo config layers (Layers 2–5, or
+ * `agent.<name>.permission` across Layers 2–5) in JS key-insertion order,
+ * preserving per-leaf provenance and recording replaced/overwritten lower-layer
+ * entries as shadowed rules.
+ */
+function mergePermissionLayers(
+	sources: readonly PermissionMergeSource[],
+	toolsByWireName: ReadonlyMap<string, DesktopToolInfo>,
+): {
+	readonly active: readonly MergedPermLeaf[];
+	readonly countsByLayer: ReadonlyMap<LayerId, number>;
+} {
+	const merged = new Map<string, MergedPermEntry>();
+	const countsByLayer = new Map<LayerId, number>();
+	let sourceSeq = 0;
+
+	const makeLeaf = (
+		source: PermissionMergeSource,
+		permission: string,
+		pattern: string,
+		action: PermissionAction,
+		shadowed: SourcedPermissionRule[],
+	): MergedPermLeaf => {
+		const toolMeta = resolveToolOwner(permission, toolsByWireName);
+		const explicitOwner = source.ownerFor?.(permission);
+		const owner = explicitOwner ?? toolMeta.owner;
+		return {
+			permission,
+			pattern,
+			action,
+			layer: source.layer,
+			sourceSeq: sourceSeq++,
+			...(owner ? { owner } : {}),
+			...(toolMeta.toolKey ? { toolKey: toolMeta.toolKey } : {}),
+			...(toolMeta.toolTitle ? { toolTitle: toolMeta.toolTitle } : {}),
+			...(source.note ? { note: source.note } : {}),
+			shadowed,
+		};
+	};
+
+	const collectEntryRules = (entry: MergedPermEntry): SourcedPermissionRule[] => {
+		if (entry.kind === "scalar") {
+			return [...entry.leaf.shadowed, leafToShadowedRule(entry.leaf)];
+		}
+		const rules: SourcedPermissionRule[] = [];
+		for (const leaf of entry.leaves.values()) {
+			rules.push(...leaf.shadowed, leafToShadowedRule(leaf));
+		}
+		return rules;
+	};
+
+	for (const source of sources) {
+		if (source.raw === undefined) continue;
+		const normalized: Record<string, unknown> | null = isPermissionAction(source.raw)
+			? { "*": source.raw }
+			: isPlainRecord(source.raw)
+				? source.raw
+				: null;
+		if (!normalized) continue;
+
+		let layerCount = countsByLayer.get(source.layer) ?? 0;
+
+		for (const [permission, entry] of Object.entries(normalized)) {
+			if (isPermissionAction(entry)) {
+				layerCount += 1;
+				const prev = merged.get(permission);
+				const shadowed = prev ? collectEntryRules(prev) : [];
+				merged.set(permission, {
+					kind: "scalar",
+					leaf: makeLeaf(source, permission, "*", entry, shadowed),
+				});
+			} else if (isPlainRecord(entry)) {
+				const validPairs: Array<[string, PermissionAction]> = [];
+				for (const [pattern, action] of Object.entries(entry)) {
+					if (isPermissionAction(action)) validPairs.push([pattern, action]);
+				}
+				if (validPairs.length === 0) continue;
+
+				const prev = merged.get(permission);
+				if (prev?.kind === "map") {
+					for (const [pattern, action] of validPairs) {
+						layerCount += 1;
+						const prevLeaf = prev.leaves.get(pattern);
+						const shadowed = prevLeaf ? [...prevLeaf.shadowed, leafToShadowedRule(prevLeaf)] : [];
+						prev.leaves.set(pattern, makeLeaf(source, permission, pattern, action, shadowed));
+					}
+				} else {
+					const replacedScalar = prev?.kind === "scalar" ? collectEntryRules(prev) : [];
+					const leaves = new Map<string, MergedPermLeaf>();
+					for (const [pattern, action] of validPairs) {
+						layerCount += 1;
+						const shadowed = pattern === "*" ? [...replacedScalar] : [];
+						leaves.set(pattern, makeLeaf(source, permission, pattern, action, shadowed));
+					}
+					merged.set(permission, { kind: "map", leaves });
+				}
+			}
+		}
+
+		countsByLayer.set(source.layer, layerCount);
+	}
+
+	const active: MergedPermLeaf[] = [];
+	for (const entry of merged.values()) {
+		if (entry.kind === "scalar") {
+			active.push(entry.leaf);
+		} else {
+			for (const leaf of entry.leaves.values()) {
+				active.push(leaf);
+			}
+		}
+	}
+
+	return { active, countsByLayer };
+}
+
+function buildEffectivePermissions(
+	allRules: readonly SourcedPermissionRule[],
+	mergeShadowedById: ReadonlyMap<string, readonly SourcedPermissionRule[]>,
+): EffectivePermissionRule[] {
+	const byExactKey = new Map<string, SourcedPermissionRule[]>();
+	for (const rule of allRules) {
+		const key = `${rule.permission}\0${rule.pattern}`;
+		const list = byExactKey.get(key) ?? [];
+		list.push(rule);
+		byExactKey.set(key, list);
+	}
+
+	const exactWinners: SourcedPermissionRule[] = [];
+	const exactShadowedMap = new Map<string, SourcedPermissionRule[]>();
+	for (const [key, group] of byExactKey) {
+		const winner = group.at(-1)!;
+		exactWinners.push(winner);
+		const combinedShadowed: SourcedPermissionRule[] = [];
+		for (const member of group.slice(0, -1)) {
+			combinedShadowed.push(...(mergeShadowedById.get(member.id) ?? []), member);
+		}
+		combinedShadowed.push(...(mergeShadowedById.get(winner.id) ?? []));
+		exactShadowedMap.set(key, combinedShadowed);
+	}
+
+	exactWinners.sort((a, b) => a.order - b.order);
+
+	// Determine whether any higher-precedence rule completely supersedes each exact winner.
+	const coveredByWinnerId = new Map<string, SourcedPermissionRule>();
+	const wildcardShadowedByWinnerId = new Map<string, SourcedPermissionRule[]>();
+
+	for (const rule of exactWinners) {
+		let coveringWinner: SourcedPermissionRule | undefined;
+		for (const later of exactWinners) {
+			if (later.order <= rule.order) continue;
+			if (!globCovers(later.permission, rule.permission)) continue;
+			if (globCovers(later.pattern, rule.pattern)) {
+				coveringWinner = later;
+			}
+		}
+		if (coveringWinner) {
+			coveredByWinnerId.set(rule.id, coveringWinner);
+			const key = `${rule.permission}\0${rule.pattern}`;
+			const list = wildcardShadowedByWinnerId.get(coveringWinner.id) ?? [];
+			list.push(...(exactShadowedMap.get(key) ?? []), rule);
+			wildcardShadowedByWinnerId.set(coveringWinner.id, list);
+		}
+	}
+
+	// Keep only true active winning rules at top level; every superseded rule is
+	// attached as a crossed-out loser directly under its winning rule.
+	const winners: EffectivePermissionRule[] = [];
+	for (const rule of exactWinners) {
+		if (coveredByWinnerId.has(rule.id)) continue;
+		const key = `${rule.permission}\0${rule.pattern}`;
+		const seenIds = new Set<string>();
+		const shadowed: SourcedPermissionRule[] = [];
+		for (const candidate of [
+			...(exactShadowedMap.get(key) ?? []),
+			...(wildcardShadowedByWinnerId.get(rule.id) ?? []),
+		]) {
+			if (seenIds.has(candidate.id)) continue;
+			seenIds.add(candidate.id);
+			shadowed.push(candidate);
+		}
+		shadowed.sort(
+			(a, b) => LAYER_META[a.layer].rank - LAYER_META[b.layer].rank || a.order - b.order,
+		);
+		winners.push({ ...rule, shadowed });
+	}
+
+	// Order winners L1 → L8 so the list mirrors the top-to-bottom precedence stack.
+	winners.sort((a, b) => LAYER_META[a.layer].rank - LAYER_META[b.layer].rank || a.order - b.order);
+	return winners;
+}
+
+interface ConfigLayerInput {
+	readonly layer: LayerId;
+	readonly config: Record<string, unknown> | null;
+	readonly ownerFor?: (section: string, key: string) => string | undefined;
+}
+
+function buildConfigSections(layerInputs: readonly ConfigLayerInput[]): ConfigSectionView[] {
+	const sectionNames = new Set<string>();
+	for (const input of layerInputs) {
+		for (const key of nonPermissionSectionKeys(input.config)) {
+			sectionNames.add(key);
+		}
+	}
+
+	const orderedNames = [...sectionNames].sort((a, b) => {
+		const ia = KNOWN_SECTION_ORDER.indexOf(a as (typeof KNOWN_SECTION_ORDER)[number]);
+		const ib = KNOWN_SECTION_ORDER.indexOf(b as (typeof KNOWN_SECTION_ORDER)[number]);
+		if (ia !== -1 && ib !== -1) return ia - ib;
+		if (ia !== -1) return -1;
+		if (ib !== -1) return 1;
+		return a.localeCompare(b);
+	});
+
+	return orderedNames.map((sectionName) => {
+		const rawContributions: Array<{
+			readonly layer: LayerId;
+			readonly value: unknown;
+			readonly ownerFor?: ((section: string, key: string) => string | undefined) | undefined;
+		}> = [];
+		for (const input of layerInputs) {
+			if (!input.config || !(sectionName in input.config)) continue;
+			rawContributions.push({
+				layer: input.layer,
+				value: input.config[sectionName],
+				ownerFor: input.ownerFor,
+			});
+		}
+
+		const lastValue = rawContributions.at(-1)?.value;
+		if (isPlainRecord(lastValue)) {
+			const entryKeys = new Set<string>();
+			for (const item of rawContributions) {
+				if (isPlainRecord(item.value)) {
+					for (const key of Object.keys(item.value)) entryKeys.add(key);
+				}
+			}
+
+			const entries: MergedConfigEntry[] = [...entryKeys]
+				.sort((a, b) => a.localeCompare(b))
+				.map((key) => {
+					const contributions: ConfigEntryContribution[] = [];
+					let mergedValue: unknown;
+					let winningLayer: LayerId = rawContributions[0]!.layer;
+					let winningOwner: string | undefined;
+
+					for (const item of rawContributions) {
+						if (!isPlainRecord(item.value) || !(key in item.value)) continue;
+						const nextVal = item.value[key];
+						const owner = item.ownerFor?.(sectionName, key);
+						contributions.push({
+							layer: item.layer,
+							...(owner ? { owner } : {}),
+							value: nextVal,
+						});
+						if (isPlainRecord(mergedValue) && isPlainRecord(nextVal)) {
+							mergedValue = deepMergeObjects(mergedValue, nextVal);
+						} else {
+							mergedValue = nextVal;
+						}
+						winningLayer = item.layer;
+						if (owner) winningOwner = owner;
+					}
+
+					return {
+						key,
+						value: mergedValue,
+						winningLayer,
+						...(winningOwner ? { owner: winningOwner } : {}),
+						contributions,
+					};
+				});
+
+			entries.sort(
+				(a, b) =>
+					LAYER_META[a.winningLayer].rank - LAYER_META[b.winningLayer].rank ||
+					a.key.localeCompare(b.key),
+			);
+
+			return { name: sectionName, kind: "map" as const, entries };
+		}
+
+		if (Array.isArray(lastValue)) {
+			if (CONCAT_LIST_SECTIONS.has(sectionName)) {
+				// Kilo concatenates and deduplicates `plugin` and `instructions` across layers.
+				const byKey = new Map<
+					string,
+					{
+						value: unknown;
+						winningLayer: LayerId;
+						owner?: string;
+						contributions: ConfigEntryContribution[];
+					}
+				>();
+				let nonStringIndex = 0;
+				for (const item of rawContributions) {
+					if (!Array.isArray(item.value)) continue;
+					for (const element of item.value) {
+						const key = typeof element === "string" ? element : `[${nonStringIndex++}]`;
+						const owner = item.ownerFor?.(sectionName, key);
+						const contrib: ConfigEntryContribution = {
+							layer: item.layer,
+							...(owner ? { owner } : {}),
+							value: element,
+						};
+						const existing = byKey.get(key);
+						if (existing) {
+							existing.value = element;
+							existing.winningLayer = item.layer;
+							if (owner) existing.owner = owner;
+							existing.contributions.push(contrib);
+						} else {
+							byKey.set(key, {
+								value: element,
+								winningLayer: item.layer,
+								...(owner ? { owner } : {}),
+								contributions: [contrib],
+							});
+						}
+					}
+				}
+				const entries: MergedConfigEntry[] = [...byKey.entries()].map(([key, item]) => ({
+					key,
+					value: item.value,
+					winningLayer: item.winningLayer,
+					...(item.owner ? { owner: item.owner } : {}),
+					contributions: item.contributions,
+				}));
+				return { name: sectionName, kind: "list" as const, entries };
+			}
+
+			// Other array keys (e.g. `disabled_providers`, `enabled_providers`) are replaced by higher layers.
+			const contributions: ConfigEntryContribution[] = rawContributions.map((item) => {
+				const owner = item.ownerFor?.(sectionName, sectionName);
+				return {
+					layer: item.layer,
+					...(owner ? { owner } : {}),
+					value: item.value,
+				};
+			});
+			const winner = contributions.at(-1)!;
+			return {
+				name: sectionName,
+				kind: "list" as const,
+				entries: [
+					{
+						key: sectionName,
+						value: winner.value,
+						winningLayer: winner.layer,
+						...(winner.owner ? { owner: winner.owner } : {}),
+						contributions,
+					},
+				],
+			};
+		}
+
+		const contributions: ConfigEntryContribution[] = rawContributions.map((item) => {
+			const owner = item.ownerFor?.(sectionName, sectionName);
+			return {
+				layer: item.layer,
+				...(owner ? { owner } : {}),
+				value: item.value,
+			};
+		});
+		const winner = contributions.at(-1)!;
+		return {
+			name: sectionName,
+			kind: "scalar" as const,
+			entries: [
+				{
+					key: sectionName,
+					value: winner.value,
+					winningLayer: winner.layer,
+					...(winner.owner ? { owner: winner.owner } : {}),
+					contributions,
+				},
+			],
+		};
+	});
+}
+
+/**
+ * Resolves a redacted `ConfigInspectionSnapshot` into the 8-layer precedence
+ * waterfall, provenance-attributed effective permissions (with shadowed rules),
+ * and provenance-attributed merged config sections for the selected agent.
+ */
+export function resolveConfigExplorerModel(
+	snapshot: ConfigInspectionSnapshot,
+	options: { readonly agent: string },
+): ConfigExplorerModel {
+	const agent = options.agent.trim() || "code";
+	const toolsByWireName = new Map(snapshot.desktopTools.map((tool) => [tool.wireName, tool]));
+	const allRules: SourcedPermissionRule[] = [];
+	const mergeShadowedById = new Map<string, readonly SourcedPermissionRule[]>();
+	let order = 0;
+
+	const pushRule = (
+		layer: LayerId,
+		rule: {
+			readonly permission: string;
+			readonly pattern: string;
+			readonly action: PermissionAction;
+			readonly owner?: string;
+			readonly toolKey?: string;
+			readonly toolTitle?: string;
+			readonly note?: string;
+			readonly mergeShadowed?: readonly SourcedPermissionRule[];
+		},
+	) => {
+		const id = `${layer}:${order}:${rule.permission}:${rule.pattern}`;
+		allRules.push({
+			id,
+			permission: rule.permission,
+			pattern: rule.pattern,
+			action: rule.action,
+			layer,
+			order: order++,
+			...(rule.owner ? { owner: rule.owner } : {}),
+			...(rule.toolKey ? { toolKey: rule.toolKey } : {}),
+			...(rule.toolTitle ? { toolTitle: rule.toolTitle } : {}),
+			...(rule.note ? { note: rule.note } : {}),
+		});
+		if (rule.mergeShadowed && rule.mergeShadowed.length > 0) {
+			mergeShadowedById.set(id, rule.mergeShadowed);
+		}
+	};
+
+	// Layer 1: Built-in Kilo defaults
+	for (const rule of BUILTIN_DEFAULT_RULES) {
+		pushRule("builtin", rule);
+	}
+	const builtinPermCount = BUILTIN_DEFAULT_RULES.length;
+
+	// Layers 2–5: Deep-merged top-level config.permission (exact Kilo key-order & replacement semantics)
+	const mergedTopLevel = mergePermissionLayers(
+		[
+			{ layer: "user-global", raw: snapshot.userGlobal.config?.permission },
+			{ layer: "project", raw: snapshot.project?.config?.permission },
+			{
+				layer: "config-dir",
+				raw: snapshot.configDir.config?.permission,
+				ownerFor: (permission) => snapshot.configDir.owners[`permission:${permission}`],
+			},
+			{
+				layer: "inline-content",
+				raw: snapshot.inlineContent.config.permission,
+				ownerFor: (permission) =>
+					resolveToolOwner(permission, toolsByWireName).owner ?? "kilo.core",
+			},
+		],
+		toolsByWireName,
+	);
+	for (const leaf of mergedTopLevel.active) {
+		pushRule(leaf.layer, {
+			permission: leaf.permission,
+			pattern: leaf.pattern,
+			action: leaf.action,
+			...(leaf.owner ? { owner: leaf.owner } : {}),
+			...(leaf.toolKey ? { toolKey: leaf.toolKey } : {}),
+			...(leaf.toolTitle ? { toolTitle: leaf.toolTitle } : {}),
+			...(leaf.note ? { note: leaf.note } : {}),
+			mergeShadowed: leaf.shadowed,
+		});
+	}
+
+	const userGlobalPermCount = mergedTopLevel.countsByLayer.get("user-global") ?? 0;
+	const projectPermCount = mergedTopLevel.countsByLayer.get("project") ?? 0;
+	const configDirPermCount = mergedTopLevel.countsByLayer.get("config-dir") ?? 0;
+	const inlinePermCount = mergedTopLevel.countsByLayer.get("inline-content") ?? 0;
+
+	// Layer 6: Per-agent config (agent.<name>.permission deep-merged across Layers 2–5)
+	const agentSources: Array<{
+		readonly sourceLayer: LayerId;
+		readonly raw: unknown;
+		readonly owner?: string | undefined;
+	}> = [
+		{
+			sourceLayer: "user-global",
+			raw: extractAgentPermissionFromConfig(snapshot.userGlobal.config, agent),
+		},
+		{
+			sourceLayer: "project",
+			raw: extractAgentPermissionFromConfig(snapshot.project?.config ?? null, agent),
+		},
+		{
+			sourceLayer: "config-dir",
+			raw: extractAgentPermissionFromConfig(snapshot.configDir.config, agent),
+			owner: snapshot.configDir.owners[`agent:${agent}`],
+		},
+		{
+			sourceLayer: "inline-content",
+			raw: extractAgentPermissionFromConfig(snapshot.inlineContent.config, agent),
+			owner: "kilo.core",
+		},
+	];
+	const agentRawPermissionObjects: Record<string, unknown> = {};
+	const mergedAgent = mergePermissionLayers(
+		agentSources
+			.filter((entry) => entry.raw !== undefined)
+			.map((entry) => {
+				agentRawPermissionObjects[entry.sourceLayer] = entry.raw;
+				return {
+					layer: "agent" as const,
+					raw: entry.raw,
+					ownerFor: (permission: string) =>
+						resolveToolOwner(permission, toolsByWireName).owner ?? entry.owner,
+					note: `agent.${agent}.permission (from ${entry.sourceLayer})`,
+				};
+			}),
+		toolsByWireName,
+	);
+	for (const leaf of mergedAgent.active) {
+		pushRule("agent", {
+			permission: leaf.permission,
+			pattern: leaf.pattern,
+			action: leaf.action,
+			...(leaf.owner ? { owner: leaf.owner } : {}),
+			...(leaf.toolKey ? { toolKey: leaf.toolKey } : {}),
+			...(leaf.toolTitle ? { toolTitle: leaf.toolTitle } : {}),
+			...(leaf.note ? { note: leaf.note } : {}),
+			mergeShadowed: leaf.shadowed,
+		});
+	}
+	const agentPermCount = mergedAgent.active.length;
+
+	// Layer 7: Per-session session.permission
+	const sessionRules = snapshot.sessionPermission?.rules ?? [];
+	for (const rule of sessionRules) {
+		const toolMeta = resolveToolOwner(rule.permission, toolsByWireName);
+		const owner =
+			toolMeta.owner ?? (rule.permission === "external_directory" ? "kilo.core" : undefined);
+		pushRule("session", {
+			...rule,
+			...(owner ? { owner } : {}),
+			...(toolMeta.toolKey ? { toolKey: toolMeta.toolKey } : {}),
+			...(toolMeta.toolTitle ? { toolTitle: toolMeta.toolTitle } : {}),
+		});
+	}
+
+	const userGlobalSections = nonPermissionSectionKeys(snapshot.userGlobal.config);
+	const projectSections = nonPermissionSectionKeys(snapshot.project?.config ?? null);
+	const configDirSections = nonPermissionSectionKeys(snapshot.configDir.config);
+	const inlineSections = nonPermissionSectionKeys(snapshot.inlineContent.config);
+
+	const fileLayerStatus = (
+		layer: ConfigInspectionSnapshot["userGlobal"],
+		permCount: number,
+		sectionCount: number,
+	): LayerStatus => {
+		if (layer.parseError) return "error";
+		if (!layer.exists) return "absent";
+		return permCount + sectionCount > 0 ? "active" : "empty";
+	};
+
+	const sessionStatus = (): { readonly status: LayerStatus; readonly note?: string } => {
+		const sp = snapshot.sessionPermission;
+		if (!sp) return { status: "unselected", note: "Select a chat to inspect session.permission" };
+		if (sp.status === "server-stopped") {
+			return { status: "empty", note: "Kilo server is stopped" };
+		}
+		if (sp.status === "unavailable") {
+			return { status: "error", note: sp.error ?? "Unavailable" };
+		}
+		return sp.rules.length > 0
+			? { status: "active", note: sp.title }
+			: { status: "empty", note: `${sp.title} (no session rules)` };
+	};
+
+	const sessionMeta = sessionStatus();
+
+	const layers: LayerSummary[] = [
+		{
+			...LAYER_META.builtin,
+			description: 'Lowest precedence — default agent rules (MCP tools default to "allow").',
+			status: "active",
+			permissionCount: builtinPermCount,
+			configSectionCount: 0,
+			rawRedacted: JSON.stringify(BUILTIN_RAW_CONFIG, undefined, 2),
+		},
+		{
+			...LAYER_META["user-global"],
+			description: 'Shared with Kilo CLI & VS Code — where Kilo persists "Always allow" rules.',
+			status: fileLayerStatus(snapshot.userGlobal, userGlobalPermCount, userGlobalSections.length),
+			path: snapshot.userGlobal.path,
+			canReveal: snapshot.userGlobal.exists,
+			permissionCount: userGlobalPermCount,
+			configSectionCount: userGlobalSections.length,
+			rawRedacted: snapshot.userGlobal.rawRedacted,
+			...(snapshot.userGlobal.parseError ? { parseError: snapshot.userGlobal.parseError } : {}),
+		},
+		{
+			...LAYER_META.project,
+			description: "Workspace-level .kilo/kilo.json(c) or opencode.json(c).",
+			status: snapshot.project
+				? fileLayerStatus(snapshot.project, projectPermCount, projectSections.length)
+				: "unselected",
+			...(snapshot.project
+				? {
+						path: snapshot.project.path,
+						canReveal: snapshot.project.exists,
+						...(snapshot.project.parseError ? { parseError: snapshot.project.parseError } : {}),
+					}
+				: { statusNote: "Select a workspace folder to inspect project config" }),
+			permissionCount: projectPermCount,
+			configSectionCount: projectSections.length,
+			rawRedacted: snapshot.project?.rawRedacted ?? null,
+		},
+		{
+			...LAYER_META["config-dir"],
+			description:
+				"Desktop's app-owned kilo.jsonc, annotated with plugin ownership from .kilo-desktop-ownership.json.",
+			status: fileLayerStatus(snapshot.configDir, configDirPermCount, configDirSections.length),
+			path: snapshot.configDir.path,
+			canReveal: snapshot.configDir.exists,
+			permissionCount: configDirPermCount,
+			configSectionCount: configDirSections.length,
+			rawRedacted: snapshot.configDir.rawRedacted,
+			...(snapshot.configDir.parseError ? { parseError: snapshot.configDir.parseError } : {}),
+		},
+		{
+			...LAYER_META["inline-content"],
+			description:
+				snapshot.inlineContent.source === "live"
+					? "Desktop's live inline env config passed to the running kilo serve spawn."
+					: "Preview of Desktop's inline env config (kilo serve is currently stopped).",
+			status: inlinePermCount + inlineSections.length > 0 ? "active" : "empty",
+			statusNote:
+				snapshot.inlineContent.source === "live" ? "Live from running server" : "Preview (stopped)",
+			permissionCount: inlinePermCount,
+			configSectionCount: inlineSections.length,
+			rawRedacted: snapshot.inlineContent.rawRedacted,
+		},
+		{
+			...LAYER_META.agent,
+			label: `Per-agent (${agent})`,
+			shortLabel: `${LAYER_META.agent.shortLabel}: ${agent}`,
+			description: `Rules from agent.${agent}.permission override top-level permission blocks.`,
+			status: agentPermCount > 0 ? "active" : "empty",
+			statusNote:
+				agentPermCount > 0
+					? `${agentPermCount} override${agentPermCount === 1 ? "" : "s"} for ${agent}`
+					: `No agent.${agent}.permission overrides`,
+			permissionCount: agentPermCount,
+			configSectionCount: 0,
+			rawRedacted:
+				agentPermCount > 0 ? JSON.stringify(agentRawPermissionObjects, undefined, 2) : null,
+		},
+		{
+			...LAYER_META.session,
+			description: "Saved chatPermissionRules attached to the selected chat in Kilo.",
+			status: sessionMeta.status,
+			...(sessionMeta.note ? { statusNote: sessionMeta.note } : {}),
+			permissionCount: sessionRules.length,
+			configSectionCount: 0,
+			rawRedacted:
+				snapshot.sessionPermission?.status === "loaded"
+					? JSON.stringify(snapshot.sessionPermission.rules, undefined, 2)
+					: null,
+			...(snapshot.sessionPermission?.error
+				? { parseError: snapshot.sessionPermission.error }
+				: {}),
+		},
+		{
+			...LAYER_META["runtime-approved"],
+			description:
+				'Highest precedence — "Always allow" clicks in the active workspace instance (not queryable via API; lost on kilo serve restart).',
+			status: "runtime-only",
+			statusNote: "Runtime-only · not queryable via API",
+			permissionCount: 0,
+			configSectionCount: 0,
+			rawRedacted: null,
+		},
+	];
+
+	const configSections = buildConfigSections([
+		{ layer: "user-global", config: snapshot.userGlobal.config },
+		{ layer: "project", config: snapshot.project?.config ?? null },
+		{
+			layer: "config-dir",
+			config: snapshot.configDir.config,
+			ownerFor: (section, key) => snapshot.configDir.owners[`${section}:${key}`],
+		},
+		{
+			layer: "inline-content",
+			config: snapshot.inlineContent.config,
+			ownerFor: () => "kilo.core",
+		},
+	]);
+
+	const availableAgents = discoverAvailableAgents([
+		snapshot.userGlobal.config,
+		snapshot.project?.config ?? null,
+		snapshot.configDir.config,
+		snapshot.inlineContent.config,
+	]);
+
+	return {
+		agent,
+		availableAgents,
+		layers,
+		allPermissionRules: allRules,
+		effectivePermissions: buildEffectivePermissions(allRules, mergeShadowedById),
+		configSections,
+		desktopTools: snapshot.desktopTools,
+	};
+}
+
+/**
+ * Evaluates a `(permission, pattern)` query against every rule in Layers 1→7
+ * in Kilo's exact precedence order (last matching rule wins).
+ */
+export function evaluatePermissionTrace(
+	model: ConfigExplorerModel,
+	query: { readonly permission: string; readonly pattern: string },
+): PermissionTrace {
+	const permission = query.permission.trim();
+	const pattern = query.pattern.trim() || "*";
+	const rawMatches = model.allPermissionRules.filter(
+		(rule) =>
+			matchesWildcard(permission, rule.permission) && matchesWildcard(pattern, rule.pattern),
+	);
+	const winnerIndex = rawMatches.length - 1;
+	const matches: PermissionTraceMatch[] = rawMatches.map((rule, index) => ({
+		...rule,
+		isWinner: index === winnerIndex,
+	}));
+	return {
+		permission,
+		pattern,
+		matches,
+		winner: winnerIndex >= 0 ? rawMatches[winnerIndex]! : null,
+		runtimeCaveat: RUNTIME_CAVEAT,
+	};
+}
+
+/** Filters effective permission rules to those won or shadowed by a specific layer. */
+export function filterPermissionsByLayer(
+	rules: readonly EffectivePermissionRule[],
+	selectedLayer: LayerId | null,
+): readonly EffectivePermissionRule[] {
+	if (!selectedLayer) return rules;
+	return rules.filter(
+		(rule) =>
+			rule.layer === selectedLayer ||
+			rule.shadowed.some((shadow) => shadow.layer === selectedLayer),
+	);
+}
+
+/** Filters merged config sections to entries contributed by a specific layer. */
+export function filterConfigSectionsByLayer(
+	sections: readonly ConfigSectionView[],
+	selectedLayer: LayerId | null,
+): readonly ConfigSectionView[] {
+	if (!selectedLayer) return sections;
+	return sections
+		.map((section) => ({
+			...section,
+			entries: section.entries.filter((entry) =>
+				entry.contributions.some((contribution) => contribution.layer === selectedLayer),
+			),
+		}))
+		.filter((section) => section.entries.length > 0);
+}

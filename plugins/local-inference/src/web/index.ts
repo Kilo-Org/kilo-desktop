@@ -1,6 +1,6 @@
 import { definePlugin } from "@kilo-desktop/kernel";
 import { ModelSource } from "@kilo-desktop/plugin-chat/contracts";
-import { SettingsSection, StatusBarItem } from "@kilo-desktop/plugin-shell/contracts";
+import { Navigation, SettingsSection, StatusBarItem } from "@kilo-desktop/plugin-shell/contracts";
 import { ServerIcon } from "lucide-react";
 
 import {
@@ -31,7 +31,10 @@ export const localInferenceWebEntry = definePlugin({
 		sdk.extensions.implement(
 			ModelSource,
 			LOCAL_MODEL_SERVER_CONTRIBUTION,
-			localModelSource(() => sdk.domainObjects.get(ModelServer)),
+			localModelSource(
+				() => sdk.domainObjects.get(ModelServer),
+				() => sdk.domainObjects.get(Navigation),
+			),
 		);
 		sdk.extensions.implement(StatusBarItem, MODEL_LOADING_STATUS_ITEM, {
 			kind: "view",

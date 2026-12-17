@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const stsOrigin = "https://sts.kiloapps.io";
+const stsOrigin = "https://sts.kilo-sts.dev";
 const maxResponseBytes = 1024 * 1024;
 
 const apple = ["OSX_BUILD_CERTIFICATE_BASE64", "OSX_P12_PASSWORD", "OSX_NOTARIZATION_KEY"];

@@ -20,8 +20,9 @@
 		}
 	],
 	"requires": {
+		"kilo.developer/tool-row": "optional",
 		"kilo.shell/right-sidebar-panel": "optional",
-		"kilo.shell/settings-section": "optional",
+		"kilo.shell/setting": "optional",
 		"kilo.core/config-inspection": "optional",
 		"kilo.core/chats": "optional",
 		"kilo.work-sessions/workspaces": "optional"
@@ -35,6 +36,12 @@
 	],
 	"contributes": {
 		"extensions": {
+			"kilo.developer/tool-row": [
+				{
+					"id": "config-explorer",
+					"priority": 20
+				}
+			],
 			"kilo.shell/right-sidebar-panel": [
 				{
 					"id": "config-explorer",
@@ -45,13 +52,12 @@
 					}
 				}
 			],
-			"kilo.shell/settings-section": [
+			"kilo.shell/setting": [
 				{
 					"id": "config-explorer",
 					"title": "Config Explorer",
-					"description": "Show the Config Explorer panel in the right sidebar.",
-					"category": "kilo.developer/developer",
-					"priority": 20
+					"section": "kilo.developer/tools",
+					"keywords": ["config explorer", "developer", "permissions", "precedence"]
 				}
 			]
 		}

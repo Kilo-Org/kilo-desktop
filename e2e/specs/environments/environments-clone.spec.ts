@@ -58,7 +58,7 @@ test.describe("Conda Environments clone", () => {
 
 	test("verify the clone dialog can be cancelled", async ({ environmentsPage }) => {
 		await environmentsPage.openCloneDialog(environmentsData.seededEnvName);
-		await environmentsPage.cancelCloneDialog();
+		await environmentsPage.cancelCloneDialog(environmentsData.seededEnvName);
 		await environmentsPage.verifyEnvironmentListed(environmentsData.seededEnvName);
 	});
 
@@ -66,7 +66,7 @@ test.describe("Conda Environments clone", () => {
 		environmentsPage,
 	}) => {
 		await environmentsPage.openCloneDialog(environmentsData.seededEnvName);
-		await environmentsPage.closeCloneDialog();
+		await environmentsPage.closeCloneDialog(environmentsData.seededEnvName);
 		await environmentsPage.verifyEnvironmentListed(environmentsData.seededEnvName);
 	});
 });

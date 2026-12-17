@@ -19,7 +19,7 @@ import {
 	getText,
 	pressPageKeyboard,
 } from "@anaconda/playwright-utils";
-import type { Locator } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 
 import { type CondaSandbox, environmentsData } from "../../testdata/environments.js";
 
@@ -177,12 +177,27 @@ export class EnvironmentsPage {
 	async verifyEnvironmentListedByDeadline(name: string, deadline: number): Promise<void> {
 		const prefix = path.join(this.sandbox.envsDir, name);
 		const remaining = () => Math.max(deadline - Date.now(), 1);
-		await expectElementToBeVisible(this.rowAt(prefix).or(this.loadError()), {
-			message: `The environment list should show "${name}" by the load-time deadline`,
-			timeout: remaining(),
-		});
-		await this.throwIfShown(this.loadError(), "Conda Environments failed to load");
-		if (Date.now() > deadline) {
+		const row = this.rowAt(prefix);
+		const failure = this.loadError();
+		let settledAt = Number.POSITIVE_INFINITY;
+		// Poll for the row or the load error, whichever appears first, so no assertion keeps polling
+		// the losing outcome. Capture the settle time inside the poll, before any further work, so a
+		// late poll cannot push a passing render past the deadline.
+		await expect(async () => {
+			if (await failure.isVisible()) {
+				settledAt = Date.now();
+				return;
+			}
+			if (await row.isVisible()) {
+				settledAt = Date.now();
+				return;
+			}
+			throw new Error("The environment list is still loading");
+		}).toPass({ timeout: remaining() });
+		if (await failure.isVisible()) {
+			throw new Error(`Conda Environments failed to load: ${await getText(failure)}`);
+		}
+		if (settledAt > deadline) {
 			throw new Error(`The environment list did not show "${name}" within the load-time budget`);
 		}
 	}
@@ -276,19 +291,27 @@ export class EnvironmentsPage {
 		await click(this.cloneSubmit());
 	}
 
-	/** Cancels the Clone dialog and checks it closes without touching the list. */
-	async cancelCloneDialog(): Promise<void> {
+	/** Cancels the Clone dialog and checks it closes without creating the prefilled copy. */
+	async cancelCloneDialog(sourceName: string): Promise<void> {
 		await click(this.cloneCancel());
 		await expectElementToBeHidden(this.cloneDialog(), "Cancel should close the Clone dialog");
+		// The dialog prefills "${sourceName}-copy"; cancelling must not create it.
+		await expectElementToBeHidden(this.rowByName(`${sourceName}-copy`), {
+			message: "Cancelling the Clone dialog should not clone the environment",
+		});
 	}
 
-	/** Dismisses the Clone dialog via its close (X) button. */
-	async closeCloneDialog(): Promise<void> {
+	/** Dismisses the Clone dialog via its close (X) button without creating the copy. */
+	async closeCloneDialog(sourceName: string): Promise<void> {
 		await click(this.cloneClose());
 		await expectElementToBeHidden(
 			this.cloneDialog(),
 			"The close button should dismiss the Clone dialog",
 		);
+		// The dialog prefills "${sourceName}-copy"; closing must not create it.
+		await expectElementToBeHidden(this.rowByName(`${sourceName}-copy`), {
+			message: "Closing the Clone dialog should not clone the environment",
+		});
 	}
 
 	/** Submitting an invalid name shows the name rule and keeps the dialog open. */
@@ -315,19 +338,15 @@ export class EnvironmentsPage {
 	/** The clone appears in the list under its new name, once the bridge finishes copying. */
 	async verifyEnvironmentCloned(newName: string): Promise<void> {
 		const prefix = path.join(this.sandbox.envsDir, newName);
+		const dialog = this.cloneDialog();
 		const failure = getLocatorByTestId("environments-clone-error");
-		// The bridge either closes the dialog on success or leaves it open with an inline error, so
-		// wait for whichever settles first and fail fast with the error text instead of timing out.
-		await Promise.race([
-			expectElementToBeHidden(this.cloneDialog(), {
-				message: "The Clone dialog should close once the clone succeeds",
-				timeout: environmentsData.cloneTimeoutMs,
-			}),
-			expectElementToBeVisible(failure, {
-				message: `Cloning "${newName}" should not show an inline error`,
-				timeout: environmentsData.cloneTimeoutMs,
-			}),
-		]);
+		// The bridge either closes the dialog on success or leaves it open with an inline error.
+		// Poll for whichever settles first so no assertion keeps polling the losing outcome.
+		await expect(async () => {
+			if (!(await failure.isVisible()) && (await dialog.isVisible())) {
+				throw new Error("The Clone dialog is still open and shows no error");
+			}
+		}).toPass({ timeout: environmentsData.cloneTimeoutMs });
 		if (await failure.isVisible()) {
 			throw new Error(`Cloning "${newName}" failed: ${await getText(failure)}`);
 		}

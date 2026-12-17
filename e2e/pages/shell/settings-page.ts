@@ -6,7 +6,6 @@ import {
 	expectElementToHaveAttribute,
 	expectElementToHaveText,
 	getLocatorByTestId,
-	isElementVisible,
 } from "@anaconda/playwright-utils";
 
 import { accountData } from "../../testdata/account.js";
@@ -122,7 +121,8 @@ export class SettingsPage {
 
 	/** Returns the app to its main view when a test left Settings open. */
 	async returnToAppIfOpen(): Promise<void> {
-		if (!(await isElementVisible(this.sidebar(), { timeout: 0 }))) return;
+		// Probe only: skip when Settings is already closed.
+		if (!(await this.sidebar().isVisible())) return;
 		await click(this.closeButton());
 		await expectElementToBeHidden(this.sidebar(), "Close button should close Settings");
 	}

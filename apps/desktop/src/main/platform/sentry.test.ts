@@ -145,9 +145,10 @@ describe("initSentry", () => {
 
 	it("disables production tracing to stay within the shared Sentry span quota", () => {
 		const options = initWithPreferences(fakePreferences());
+		const samplingContext = {} as Parameters<NonNullable<typeof options.tracesSampler>>[0];
 
 		expect(options.tracesSampleRate).toBe(0);
-		expect(options.tracesSampler?.({} as Parameters<NonNullable<typeof options.tracesSampler>>[0])).toBe(0);
+		expect(options.tracesSampler?.(samplingContext)).toBe(0);
 		expect(options.ignoreSpans).toEqual([/.*/]);
 	});
 

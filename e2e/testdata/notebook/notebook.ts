@@ -55,8 +55,8 @@ export const notebookData = {
 	/** What a prepared workspace environment.yml should hold. */
 	environmentFile: {
 		name: "environment.yml",
-		channels: "  - defaults",
-		dependency: "  - ipykernel",
+		channels: "channels:\n  - defaults\n",
+		dependency: "dependencies:\n  - ipykernel\n",
 	},
 	workspace: {
 		namePrefix: "kilo-e2e-notebook-",

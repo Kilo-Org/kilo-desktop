@@ -17,7 +17,12 @@ import { notebookData } from "../../testdata/notebook/notebook.js";
 const { environmentFile } = notebookData;
 
 async function readEnvironmentFile(directory: string): Promise<string | undefined> {
-	return readFile(path.join(directory, environmentFile.name), "utf8").catch(() => undefined);
+	return readFile(path.join(directory, environmentFile.name), "utf8").catch(
+		(error: NodeJS.ErrnoException) => {
+			if (error.code === "ENOENT") return undefined;
+			throw error;
+		},
+	);
 }
 
 async function withWorkspace(

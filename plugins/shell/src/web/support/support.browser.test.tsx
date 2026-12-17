@@ -26,7 +26,7 @@ import {
 	type NotificationContent,
 } from "../../contracts";
 import { activateSupport } from "./index";
-import { OPEN_V1_RESTORE_STEPS_COMMAND, RESTART_SERVER_COMMAND } from "./server-failure-notice";
+import { RESTART_SERVER_COMMAND } from "./server-failure-notice";
 
 const CONFIG_PATH = "/Users/me/.config/kilo/kilo.jsonc";
 
@@ -120,11 +120,10 @@ async function bootSupport(options: BootOptions = {}) {
 		{ host: { desktop: true } },
 	);
 	const showItemInFolder = vi.fn(options.showItemInFolder ?? (() => {}));
-	const openExternal = vi.fn(() => true);
 	host.main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 		initialState: {},
 		methods: {
-			openExternal,
+			openExternal: () => true,
 			showItemInFolder,
 			showLogs: () => ({ revealed: true }),
 			logFilePath: () => "/logs/main.log",
@@ -135,7 +134,6 @@ async function bootSupport(options: BootOptions = {}) {
 		restart,
 		toasts,
 		showItemInFolder,
-		openExternal,
 		setStatus: (status: ServerStatus) => setStatus(status),
 		notices: () => notices(),
 	};
@@ -205,10 +203,13 @@ describe("Kilo server failures", () => {
 		);
 	});
 
-	it("says this computer has moved to Kilo v2 and opens the restore steps instead of offering a restart", async () => {
-		const { setStatus, notices, host, openExternal, restart } = await bootSupport({
+	it("does not post a sidebar notice for moved-to-v2 and dismisses any earlier server notice", async () => {
+		const { setStatus, notices } = await bootSupport({
 			status: { status: "starting" },
 		});
+
+		setStatus({ status: "error", message: "Kilo server exited unexpectedly (exit code 1)." });
+		await vi.waitFor(() => expect(Object.keys(notices())).toHaveLength(1));
 
 		setStatus({
 			status: "error",
@@ -216,29 +217,6 @@ describe("Kilo server failures", () => {
 			message: "Kilo v1 stopped because this computer has moved to Kilo v2.",
 			detail: "You've moved to v2, please update\nYour Kilo v1 backup folder: /backup",
 		});
-		await vi.waitFor(() =>
-			expect(Object.values(notices())).toEqual([
-				expect.objectContaining({
-					level: "error",
-					title: "You've moved to v2, please update",
-					description:
-						"This computer has moved to Kilo v2, and this version of Kilo Desktop still runs Kilo v1. To go back to Kilo v1, follow the restore steps.",
-					detail: "You've moved to v2, please update\nYour Kilo v1 backup folder: /backup",
-					action: { label: "Open restore steps", command: OPEN_V1_RESTORE_STEPS_COMMAND },
-				}),
-			]),
-		);
-
-		await host.renderer.commands.execute(OPEN_V1_RESTORE_STEPS_COMMAND);
-		await vi.waitFor(() =>
-			expect(openExternal).toHaveBeenCalledWith(
-				{ url: "https://kilo.ai/docs/getting-started/restore-v1" },
-				expect.anything(),
-			),
-		);
-		expect(restart).not.toHaveBeenCalled();
-
-		setStatus({ status: "ready", version: "7.8.17" });
 		await vi.waitFor(() => expect(notices()).toEqual({}));
 	});
 

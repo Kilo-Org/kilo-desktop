@@ -2,7 +2,7 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { ServerNoticePage } from "../../pages/shell/server-notice-page.js";
+import { MovedToV2Page } from "../../pages/shell/moved-to-v2-page.js";
 import { movedToV2Data } from "../../testdata/shell/moved-to-v2.js";
 import { test as shellTest } from "../shell.js";
 
@@ -19,7 +19,7 @@ function fakeMovedCli(): string {
  * override) pointing at the fake CLI, so no real Kilo data or marker file is
  * involved and the shared worker app keeps its real CLI.
  */
-export const test = shellTest.extend<{ serverNoticePage: ServerNoticePage }>({
+export const test = shellTest.extend<{ movedToV2Page: MovedToV2Page }>({
 	appIsolationKey: "moved-to-v2",
 	appLaunchEnv: [
 		// oxlint-disable-next-line no-empty-pattern -- Playwright requires `{}` destructuring
@@ -37,8 +37,8 @@ export const test = shellTest.extend<{ serverNoticePage: ServerNoticePage }>({
 		{ scope: "worker" },
 	],
 
-	serverNoticePage: async ({ electronApp }, use) => {
-		const page = new ServerNoticePage(electronApp);
+	movedToV2Page: async ({ electronApp }, use) => {
+		const page = new MovedToV2Page(electronApp);
 		await page.stubBrowser();
 		try {
 			await use(page);

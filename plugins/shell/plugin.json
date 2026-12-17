@@ -277,13 +277,6 @@
 					"title": "Restart Kilo",
 					"category": "Kilo",
 					"order": 10
-				},
-				{
-					"id": "open-v1-restore-steps",
-					"title": "Open the steps back to Kilo v1",
-					"category": "Kilo",
-					"order": 20,
-					"palette": false
 				}
 			],
 			"kernel/flag": [

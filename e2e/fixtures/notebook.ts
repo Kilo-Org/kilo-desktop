@@ -28,8 +28,13 @@ function execGit(cwd: string, args: string[]): void {
 	execFileSync("git", args, { cwd, stdio: "pipe" });
 }
 
-/** A workspace with a valid notebook and a plain file the opener must leave alone. */
-async function createNotebookWorkspace(): Promise<NotebookWorkspace> {
+/**
+ * A workspace with a valid notebook and a plain file the opener must leave
+ * alone, plus any `extraFiles` an environment case seeds.
+ */
+export async function createNotebookWorkspace(
+	extraFiles: readonly string[] = [],
+): Promise<NotebookWorkspace> {
 	// kilo.work-sessions stores folders by their realpath (macOS temp dirs are
 	// /var → /private/var symlinks), and watches those.
 	const workspacePath = await realpath(
@@ -38,6 +43,7 @@ async function createNotebookWorkspace(): Promise<NotebookWorkspace> {
 	removePathAfterAppStops(workspacePath);
 	await writeFile(path.join(workspacePath, notebookData.workspace.fileName), VALID_NOTEBOOK);
 	await writeFile(path.join(workspacePath, notebookData.workspace.plainFileName), "notes\n");
+	for (const file of extraFiles) await writeFile(path.join(workspacePath, file), "");
 	// A worktree root so the Files pane and its watcher behave as in use. Identity
 	// is repo-local and signing is disabled to stay deterministic anywhere.
 	execGit(workspacePath, ["init", "-b", "main"]);

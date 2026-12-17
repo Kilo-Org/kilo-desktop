@@ -21,7 +21,7 @@ import type {
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { parsePagesToolCall } from "./page-call";
-import { pickPreferredUrl, rememberPages, useKnownPage } from "./page-title-cache";
+import { pickPreferredUrl, rememberCallPages, useKnownPage } from "./page-title-cache";
 
 function isCancelledStatus(status: ToolCallStatus): boolean {
 	return status.type === "incomplete" && status.reason === "cancelled";
@@ -78,9 +78,9 @@ export function PagesToolCall({ Original, ...call }: ToolRendererProps) {
 
 	useEffect(() => {
 		if (parsed && parsed.learned.length > 0) {
-			rememberPages(parsed.server, parsed.learned);
+			rememberCallPages(call.toolCallId, parsed.server, parsed.learned);
 		}
-	}, [parsed]);
+	}, [call.toolCallId, parsed]);
 
 	if (!parsed) return <Original {...call} />;
 

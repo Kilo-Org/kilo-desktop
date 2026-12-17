@@ -144,17 +144,15 @@ export const isDelegationTool = (toolName: string): boolean => toolName.toLowerC
 
 /**
  * OpenCode/Kilo MCP tools are named `{server}_{toolName}`. Built-in tools with
- * underscores are already in {@link TOOL_CATEGORY_BY_NAME} and never match.
+ * underscores are already in {@link TOOL_CATEGORY_BY_NAME} and never match;
+ * exact-name category contributions (e.g. desktop tools) also stay non-MCP,
+ * while contributed MCP categories still preserve server/local-name parsing.
  */
 export const getMcpServerFromToolName = (toolName: string): string | undefined => {
-	if (getToolCategory(toolName)) return undefined;
-	const sep = toolName.indexOf("_");
-	if (sep <= 0) return undefined;
-	const server = toolName.slice(0, sep);
-	const rest = toolName.slice(sep + 1);
-	if (!rest) return undefined;
-	if (!/^[a-z][a-z0-9-]*$/i.test(server)) return undefined;
-	return server.toLowerCase();
+	const parsed = parseMcpWireName(toolName);
+	if (!parsed) return undefined;
+	if (contributedCategories.has(toolName)) return undefined;
+	return parsed.server;
 };
 
 export const isMcpActivityKind = (kind: ActivityKind): kind is McpActivityKind =>

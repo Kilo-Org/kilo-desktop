@@ -30,6 +30,7 @@ export interface KnownPageInfo {
 
 const MAX_ENTRIES = 500;
 const store = new Map<string, KnownPageInfo>();
+const appliedCalls = new Map<string, string>();
 const listeners = new Set<() => void>();
 
 function cacheKey(server: string, id: string): string {
@@ -96,7 +97,31 @@ export function useKnownPage(
 	);
 }
 
+/**
+ * Records learned metadata for one tool call at most once per `(toolCallId,
+ * payload)` so re-renders or remounts of older rows (e.g. toggling an activity
+ * fold) never overwrite a newer cached title with a stale snapshot.
+ */
+export function rememberCallPages(
+	toolCallId: string,
+	server: string,
+	entries: readonly KnownPageEntry[],
+): void {
+	if (!toolCallId || !server || entries.length === 0) return;
+	const signature = `${server.toLowerCase()}:${entries
+		.map((entry) => `${entry.id}\0${entry.title ?? ""}\0${entry.url ?? ""}`)
+		.join("\x1f")}`;
+	if (appliedCalls.get(toolCallId) === signature) return;
+	if (!appliedCalls.has(toolCallId) && appliedCalls.size >= MAX_ENTRIES) {
+		const oldest = appliedCalls.keys().next().value;
+		if (oldest !== undefined) appliedCalls.delete(oldest);
+	}
+	appliedCalls.set(toolCallId, signature);
+	rememberPages(server, entries);
+}
+
 /** Clears remembered entries (used by tests). */
 export function clearKnownPages(): void {
 	store.clear();
+	appliedCalls.clear();
 }

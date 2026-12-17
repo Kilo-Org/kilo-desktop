@@ -101,6 +101,7 @@ const ALWAYS_TRUE: StandaloneToolCall = () => true;
 let contributedMcpRenderers: ReadonlyMap<string, ToolCallMessagePartComponent> = new Map();
 let contributedInlineCalls: ReadonlyMap<string, InlineToolCall> = new Map();
 let contributedMcpInlineCalls: ReadonlyMap<string, InlineToolCall> = new Map();
+let contributedExactTools: ReadonlySet<string> = new Set();
 
 /** Renderer contributed via `mcpTools` for a tool's local MCP name, when any. */
 export function getMcpToolRenderer(toolName: string): ToolCallMessagePartComponent | undefined {
@@ -111,9 +112,12 @@ export function getMcpToolRenderer(toolName: string): ToolCallMessagePartCompone
 /** Whether a tool call's contributed renderer draws a self-describing row directly in an expanded activity group. */
 export function isInlineToolCallPart(part: PartState | undefined): boolean {
 	if (!part || part.type !== "tool-call") return false;
-	const exact = contributedInlineCalls.get(part.toolName);
-	const local = exact ? undefined : getMcpRendererLocalName(part.toolName);
-	const isInline = exact ?? (local ? contributedMcpInlineCalls.get(local) : undefined);
+	const isInline = contributedExactTools.has(part.toolName)
+		? contributedInlineCalls.get(part.toolName)
+		: (() => {
+				const local = getMcpRendererLocalName(part.toolName);
+				return local ? contributedMcpInlineCalls.get(local) : undefined;
+			})();
 	if (!isInline) return false;
 	try {
 		return isInline({
@@ -229,11 +233,13 @@ function publishToolkit(
 		inlineCalls,
 		mcpInlineCalls,
 	} = buildToolkit(renderers);
+	const exactTools = new Set(Object.keys(toolkit));
 	contributedMcpRenderers = mcpToolRenderers;
 	contributedInlineCalls = inlineCalls;
 	contributedMcpInlineCalls = mcpInlineCalls;
+	contributedExactTools = exactTools;
 	setContributedToolCategories(categories, mcpCategories);
-	setStandaloneToolCalls(standaloneCalls, mcpStandaloneCalls);
+	setStandaloneToolCalls(standaloneCalls, mcpStandaloneCalls, exactTools);
 	setHostableMcpApps(hostableMcpApps(apps));
 	return toolkit;
 }

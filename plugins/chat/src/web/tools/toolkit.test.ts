@@ -8,6 +8,14 @@ import {
 	type ToolCallProps,
 	type ToolRendererImplementation,
 } from "../../contracts";
+import { isStandaloneToolCallPart, setStandaloneToolCalls } from "./standalone-tool-calls";
+import {
+	formatToolDisplayName,
+	getMcpServerFromToolName,
+	getMcpToolLocalName,
+	getToolCategory,
+	setContributedToolCategories,
+} from "./tool-categories";
 import { buildToolkit, hostableMcpApps, toolNameOf } from "./toolkit";
 
 const NOTHING = { component: () => null };
@@ -173,6 +181,52 @@ describe("ToolRenderer metadata schema", () => {
 		expect(ToolRenderer.metadata.safeParse({ mcpTools: ["read_page"] }).success).toBe(true);
 		expect(ToolRenderer.metadata.safeParse({}).success).toBe(false);
 		expect(ToolRenderer.metadata.safeParse({ tools: [], mcpTools: [] }).success).toBe(false);
+	});
+});
+
+describe("MCP tool precedence and category display names", () => {
+	it("keeps MCP server and local-name resolution working when an mcpTools renderer sets a category", () => {
+		setContributedToolCategories(new Map(), new Map([["read_page", "reading"]]));
+		try {
+			expect(getToolCategory("pages_read_page")).toBe("reading");
+			expect(getMcpServerFromToolName("pages_read_page")).toBe("pages");
+			expect(getMcpToolLocalName("pages_read_page")).toBe("read_page");
+			expect(formatToolDisplayName("pages_read_page")).toBe("Read page");
+		} finally {
+			setContributedToolCategories(new Map(), new Map());
+		}
+	});
+
+	it("prevents an exact tools renderer from inheriting an mcpTools standalone predicate", () => {
+		setStandaloneToolCalls(
+			new Map(),
+			new Map([["read_page", () => true]]),
+			new Set(["pages_read_page"]),
+		);
+		try {
+			expect(
+				isStandaloneToolCallPart({
+					type: "tool-call",
+					toolCallId: "c1",
+					toolName: "pages_read_page",
+					args: {},
+					argsText: "{}",
+					status: { type: "complete" },
+				}),
+			).toBe(false);
+			expect(
+				isStandaloneToolCallPart({
+					type: "tool-call",
+					toolCallId: "c2",
+					toolName: "pagesdev_read_page",
+					args: {},
+					argsText: "{}",
+					status: { type: "complete" },
+				}),
+			).toBe(true);
+		} finally {
+			setStandaloneToolCalls(new Map(), new Map(), new Set());
+		}
 	});
 });
 

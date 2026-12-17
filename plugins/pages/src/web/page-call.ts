@@ -476,15 +476,18 @@ export function parsePagesToolCall(call: ToolCallProps): ParsedPagesToolCall | n
 	const url = safeExternalUrl(output?.url);
 
 	const learned: KnownPageEntry[] = [];
-	if (targetId && (title || url)) {
-		learned.push({ id: targetId, title, url });
-	}
-	if (split.local === "list_pages") {
-		learned.push(...collectEntries(output?.pages, "page_id"));
-	} else if (split.local === "search_pages") {
-		learned.push(...collectEntries(output?.results, "page_id"));
-	} else if (split.local === "list_projects") {
-		learned.push(...collectEntries(output?.projects, "project_id"));
+	const settledOk = call.status.type === "complete" && !errored;
+	if (settledOk) {
+		if (targetId && (title || url)) {
+			learned.push({ id: targetId, title, url });
+		}
+		if (split.local === "list_pages") {
+			learned.push(...collectEntries(output?.pages, "page_id"));
+		} else if (split.local === "search_pages") {
+			learned.push(...collectEntries(output?.results, "page_id"));
+		} else if (split.local === "list_projects") {
+			learned.push(...collectEntries(output?.projects, "project_id"));
+		}
 	}
 
 	const { liveVerb, doneVerb } = verbsFor(split.local, call.args, targetKind);

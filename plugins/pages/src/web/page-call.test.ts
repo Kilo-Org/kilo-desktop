@@ -354,6 +354,29 @@ describe("parsePagesToolCall", () => {
 			}),
 		);
 		expect(emptyWithCursor).toMatchObject({ doneVerb: "Listed pages", detail: "0 pages" });
+
+		// Running or failing calls must not push unapplied args titles into learned.
+		const failedRename = parsePagesToolCall(
+			call("pages_edit_page", {
+				args: {
+					page_id: "p-1",
+					revision: "r4",
+					operations: [{ op: "set_title", title: "Unapplied Title" }],
+				},
+				isError: true,
+				result: "revision conflict",
+				status: { type: "complete" },
+			}),
+		);
+		expect(failedRename?.learned).toEqual([]);
+
+		const runningCreate = parsePagesToolCall(
+			call("pages_create_page", {
+				args: { title: "In-Flight Draft", nonce: "n-2" },
+				status: { type: "running" },
+			}),
+		);
+		expect(runningCreate?.learned).toEqual([]);
 	});
 
 	it("formats verbs and details for changes, comments, assets, access, and lifecycle tools", () => {

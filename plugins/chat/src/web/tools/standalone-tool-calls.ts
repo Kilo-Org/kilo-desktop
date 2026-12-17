@@ -8,6 +8,7 @@ export type StandaloneToolCall = (call: ToolCallProps) => boolean;
 
 let standaloneCalls: ReadonlyMap<string, StandaloneToolCall> = new Map();
 let mcpStandaloneCalls: ReadonlyMap<string, StandaloneToolCall> = new Map();
+let exactRendererTools: ReadonlySet<string> = new Set();
 
 /**
  * The window's per-call standalone questions by tool name (as Kilo calls the
@@ -18,9 +19,11 @@ let mcpStandaloneCalls: ReadonlyMap<string, StandaloneToolCall> = new Map();
 export function setStandaloneToolCalls(
 	calls: ReadonlyMap<string, StandaloneToolCall>,
 	mcpCalls: ReadonlyMap<string, StandaloneToolCall> = new Map(),
+	exactTools: ReadonlySet<string> = new Set(),
 ): void {
 	standaloneCalls = calls;
 	mcpStandaloneCalls = mcpCalls;
+	exactRendererTools = exactTools;
 }
 
 /**
@@ -30,9 +33,14 @@ export function setStandaloneToolCalls(
  */
 export function isStandaloneToolCallPart(part: PartState): boolean {
 	if (part.type !== "tool-call") return false;
-	const exact = standaloneCalls.get(part.toolName);
-	const local = exact ? undefined : getMcpRendererLocalName(part.toolName);
-	const isStandalone = exact ?? (local ? mcpStandaloneCalls.get(local) : undefined);
+	const isStandalone = exactRendererTools.has(part.toolName)
+		? standaloneCalls.get(part.toolName)
+		: (() => {
+				const exact = standaloneCalls.get(part.toolName);
+				if (exact) return exact;
+				const local = getMcpRendererLocalName(part.toolName);
+				return local ? mcpStandaloneCalls.get(local) : undefined;
+			})();
 	if (!isStandalone) return false;
 	try {
 		return isStandalone({

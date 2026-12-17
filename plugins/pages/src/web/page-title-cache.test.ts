@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	clearKnownPages,
 	getKnownPage,
+	rememberCallPages,
 	rememberPages,
 	subscribeKnownPages,
 } from "./page-title-cache";
@@ -75,5 +76,14 @@ describe("page-title-cache", () => {
 		unsubscribe();
 		rememberPages("pages", [{ id: "page-2", title: "Other" }]);
 		expect(listener).toHaveBeenCalledTimes(2);
+	});
+
+	it("ignores re-applied snapshots for the same toolCallId so remounted older rows do not overwrite newer titles", () => {
+		rememberCallPages("call-old", "pages", [{ id: "page-1", title: "Draft" }]);
+		rememberCallPages("call-new", "pages", [{ id: "page-1", title: "Published" }]);
+		// Older row re-renders or remounts with its original snapshot.
+		rememberCallPages("call-old", "pages", [{ id: "page-1", title: "Draft" }]);
+
+		expect(getKnownPage("pages", "page-1")?.title).toBe("Published");
 	});
 });

@@ -66,7 +66,10 @@ export function initSentry(preferences: PreferencesStore): void {
 		// source maps upload under (config/sentry-release.ts).
 		release: SENTRY_RELEASE_NAME,
 		environment: RELEASE_TRACK,
-		tracesSampleRate: 0.1,
+		// Tracing is disabled in packaged builds to stay within the shared Sentry span quota.
+		tracesSampleRate: 0,
+		tracesSampler: () => 0,
+		ignoreSpans: [/.*/],
 		dataCollection: DATA_COLLECTION,
 		// Redact credentials and user-identifying data (OS username in file
 		// paths, machine hostname) from every error and breadcrumb before it
@@ -90,6 +93,8 @@ export function initSentry(preferences: PreferencesStore): void {
 		...(isDev && {
 			environment: "development",
 			tracesSampleRate: 1.0,
+			tracesSampler: undefined,
+			ignoreSpans: undefined,
 			defaultIntegrations: false,
 			// Logs are on by default (no `enableLogs` in v11); send them with `Sentry.logger.*`.
 			integrations: [Sentry.spotlightIntegration()],

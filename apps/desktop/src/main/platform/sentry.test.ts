@@ -143,6 +143,14 @@ describe("initSentry", () => {
 		expect(release).toBe("kilo-desktop@1.2.3");
 	});
 
+	it("disables production tracing to stay within the shared Sentry span quota", () => {
+		const options = initWithPreferences(fakePreferences());
+
+		expect(options.tracesSampleRate).toBe(0);
+		expect(options.tracesSampler?.({} as Parameters<NonNullable<typeof options.tracesSampler>>[0])).toBe(0);
+		expect(options.ignoreSpans).toEqual([/.*/]);
+	});
+
 	it("keeps the restrictive v10 data-collection defaults (no user info, cookies, or bodies)", () => {
 		const { dataCollection } = initWithPreferences(fakePreferences());
 

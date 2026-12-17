@@ -2450,7 +2450,7 @@ importers:
         version: link:../chat
       lucide-react:
         specifier: 'catalog:'
-        version: 1.91.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
     devDependencies:
       '@kilo-desktop/plugin-core':
         specifier: workspace:*

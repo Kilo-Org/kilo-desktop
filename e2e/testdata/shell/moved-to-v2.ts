@@ -9,12 +9,10 @@ export const movedToV2Data = {
 		"To go back to Kilo v1, follow the restore steps: https://kilo.ai/docs/getting-started/restore-v1",
 		`Your Kilo v1 backup folder: ${backupFolder}`,
 	],
-	noticeId: "kilo.shell/server-failure",
-	title: "You've moved to v2, please update",
-	description:
-		"This computer has moved to Kilo v2, and this version of Kilo Desktop still runs Kilo v1. To go back to Kilo v1, follow the restore steps.",
-	actionLabel: "Open restore steps",
+	title: "You've already started migrating to Kilo V2",
+	description: "Update Kilo Desktop to continue with Kilo V2.",
+	restoreLabel: "Restore your V1 backup",
 	restoreUrl: "https://kilo.ai/docs/getting-started/restore-v1",
 	/** The server daemon starts once the window shows; the fake CLI exits at once. */
-	noticeTimeoutMs: 60_000,
+	dialogTimeoutMs: 60_000,
 } as const;

@@ -33,11 +33,12 @@ import {
 	TopBarAction,
 	TopBarTitle,
 } from "../../contracts";
-// Other areas' UI the frame places: the account entry, onboarding, the survey prompt and shortcut search sync.
+// Other areas' UI the frame places: the account entry, onboarding, the survey prompt, shortcut search sync and the moved-to-v2 gate.
 import { SidebarAccount } from "../account/SidebarAccount";
 import { SurveyPromptHost } from "../feedback";
 import { OnboardingHost } from "../onboarding";
 import { ShortcutSettingsBridge } from "../settings";
+import { MovedToV2Dialog } from "../support";
 import { CommandPalette } from "./CommandPalette";
 import { DialogsHost } from "./DialogsHost";
 import { KeyboardShortcutsDialog } from "./KeyboardShortcutsDialog";
@@ -250,6 +251,7 @@ export function Frame({ children }: { readonly children: ReactNode }) {
 			<SurveyPromptHost />
 			<DialogsHost />
 			<OnboardingHost />
+			<MovedToV2Dialog />
 		</SidebarProvider>
 	);
 }

@@ -2,13 +2,25 @@ import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { KernelClipboard, KernelError, KernelOs, type PluginSdk } from "@kilo-desktop/kernel";
+import { RenderContribution, useExtensions } from "@kilo-desktop/kernel/web";
 import {
 	Chats,
 	KiloConfigInspection,
 	type ConfigInspectionSnapshot,
 	type InspectConfigInput,
 } from "@kilo-desktop/plugin-core/contracts";
-import { contributor, renderShell, type GuestPlugin } from "@kilo-desktop/plugin-shell/testing";
+import {
+	DEVELOPER_DEFINITIONS,
+	DEVELOPER_SETTINGS_CATEGORY,
+	DeveloperToolRow,
+} from "@kilo-desktop/plugin-developer/contracts";
+import { SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
+import {
+	contributor,
+	expectSettingTargets,
+	renderShell,
+	type GuestPlugin,
+} from "@kilo-desktop/plugin-shell/testing";
 import {
 	WORK_SESSIONS_DEFINITIONS,
 	Workspaces,
@@ -30,17 +42,50 @@ const configExplorerPlugin: GuestPlugin = {
 	web: configExplorerWebEntry,
 };
 
-const developerCategory = contributor("kilo.developer", {
-	"kernel/flag": [{ id: "developer", description: "Developer tools.", default: false }],
-	"kilo.shell/settings-category": [
+function DeveloperToolsStub() {
+	const rows = useExtensions(DeveloperToolRow);
+	return (
+		<div data-qa-id="developer-tools-settings">
+			{rows.map((row) => (
+				<div key={row.key}>
+					<RenderContribution contribution={row} />
+				</div>
+			))}
+		</div>
+	);
+}
+
+const developerCategory: GuestPlugin = {
+	...contributor(
+		"kilo.developer",
 		{
-			id: "developer",
-			title: "Developer",
-			priority: 500,
-			when: { all: ["kernel/flag:developer"] },
+			"kernel/flag": [{ id: "developer", description: "Developer tools.", default: false }],
+			"kilo.shell/settings-category": [
+				{
+					id: "developer",
+					title: "Developer",
+					priority: 500,
+					when: { all: ["kernel/flag:developer"] },
+				},
+			],
+			"kilo.shell/settings-section": [
+				{
+					id: "tools",
+					title: "Tools",
+					category: DEVELOPER_SETTINGS_CATEGORY,
+					when: { all: ["kernel/flag:developer"] },
+				},
+			],
 		},
-	],
-});
+		(sdk) => {
+			sdk.extensions.implement(SettingsSection, "tools", { component: DeveloperToolsStub });
+		},
+		{
+			extensionPoints: [{ id: "tool-row", kind: "additive" }],
+		},
+	),
+	definitions: DEVELOPER_DEFINITIONS,
+};
 
 function makeSnapshot(input?: InspectConfigInput): ConfigInspectionSnapshot {
 	const hasProject = Boolean(input?.directory);
@@ -325,25 +370,25 @@ describe("kilo.config-explorer", () => {
 		const { host } = await bootExplorer({ developer: false });
 		await page.getByTestId("nav-settings").click();
 		await expect.element(page.getByTestId("settings-section-nav")).toBeVisible();
-		await expect
-			.element(page.getByTestId("settings-section-config-explorer"))
-			.not.toBeInTheDocument();
+		await expect.element(page.getByTestId("settings-section-tools")).not.toBeInTheDocument();
 		await expect.element(page.getByTestId(RAIL_ICON)).not.toBeInTheDocument();
 		expect(host.main.pluginState("kilo.config-explorer")).toBe("inactive");
 	});
 
-	it("stays hidden from the right sidebar until toggled on in Settings → Developer → Config Explorer", async () => {
-		await bootExplorer();
+	it("stays hidden from the right sidebar until toggled on in Settings → Developer → Tools", async () => {
+		const { host } = await bootExplorer();
 		await expect.element(page.getByTestId(RAIL_ICON)).not.toBeInTheDocument();
 
 		await page.getByTestId("nav-settings").click();
-		await page.getByTestId("settings-section-config-explorer").click();
-		await expect.element(page.getByTestId("config-explorer-settings")).toBeVisible();
+		await page.getByTestId("settings-section-tools").click();
+		await expect.element(page.getByTestId("config-explorer-tool-row")).toBeVisible();
 		await page.getByTestId("config-explorer-visible-toggle").click();
 		await expect
 			.element(page.getByTestId("config-explorer-visible-toggle"))
 			.toHaveAttribute("aria-checked", "true");
 		await expect.element(page.getByTestId(RAIL_ICON)).toBeVisible();
+
+		await expectSettingTargets(host.renderer, "kilo.config-explorer");
 	});
 
 	it("renders the unified layer chips, provenance permissions, trace evaluator, config tab, and raw layers in the right sidebar", async () => {

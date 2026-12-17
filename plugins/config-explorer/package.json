@@ -3,7 +3,7 @@
 	"version": "1.0.0",
 	"private": true,
 	"type": "module",
-	"description": "kilo.config-explorer — Settings → Developer → Config Explorer, inspecting Kilo's layered config and permission precedence",
+	"description": "kilo.config-explorer — Config Explorer right-sidebar tool inspecting Kilo's layered config and permission precedence",
 	"author": "Anaconda, Inc.",
 	"license": "SEE LICENSE IN ../../LICENSE.md",
 	"exports": {
@@ -20,6 +20,7 @@
 	"dependencies": {
 		"@kilo-desktop/kernel": "workspace:*",
 		"@kilo-desktop/plugin-core": "workspace:*",
+		"@kilo-desktop/plugin-developer": "workspace:*",
 		"@kilo-desktop/plugin-shell": "workspace:*",
 		"@kilo-desktop/plugin-work-sessions": "workspace:*",
 		"lucide-react": "catalog:",

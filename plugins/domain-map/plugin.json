@@ -9,8 +9,9 @@
 		"all": ["kernel/flag:developer"]
 	},
 	"requires": {
+		"kilo.developer/tool-row": "optional",
 		"kilo.shell/right-sidebar-panel": "optional",
-		"kilo.shell/settings-section": "optional"
+		"kilo.shell/setting": "optional"
 	},
 	"contextKeys": [
 		{
@@ -21,6 +22,12 @@
 	],
 	"contributes": {
 		"extensions": {
+			"kilo.developer/tool-row": [
+				{
+					"id": "domain-map",
+					"priority": 10
+				}
+			],
 			"kilo.shell/right-sidebar-panel": [
 				{
 					"id": "domain-map",
@@ -31,12 +38,12 @@
 					}
 				}
 			],
-			"kilo.shell/settings-section": [
+			"kilo.shell/setting": [
 				{
 					"id": "domain-map",
 					"title": "Domain Map",
-					"description": "Show the live 3D Domain Map panel in the right sidebar.",
-					"category": "kilo.developer/developer"
+					"section": "kilo.developer/tools",
+					"keywords": ["domain map", "developer", "3d", "domain objects"]
 				}
 			]
 		}

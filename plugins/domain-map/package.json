@@ -18,6 +18,7 @@
 	},
 	"dependencies": {
 		"@kilo-desktop/kernel": "workspace:*",
+		"@kilo-desktop/plugin-developer": "workspace:*",
 		"@kilo-desktop/plugin-shell": "workspace:*",
 		"lucide-react": "catalog:",
 		"phoria2": "1.16.0"

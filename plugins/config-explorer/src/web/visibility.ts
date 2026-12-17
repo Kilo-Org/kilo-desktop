@@ -12,9 +12,9 @@ const defaultStorage = (): VisibilityStorage | undefined =>
  * right-sidebar panel contribution is shown (`kilo.config-explorer/visible`).
  *
  * Defaults to hidden so turning on the `developer` flag does not add the right
- * sidebar rail icon until the user opts in from Settings → Developer → Config
- * Explorer. Persists in `localStorage` across launches and degrades cleanly if
- * storage is unavailable.
+ * sidebar rail icon until the user opts in from Settings → Developer → Tools.
+ * Persists in `localStorage` across launches and degrades cleanly if storage
+ * is unavailable.
  */
 export class ConfigExplorerVisibility {
 	readonly #getStorage: () => VisibilityStorage | undefined;

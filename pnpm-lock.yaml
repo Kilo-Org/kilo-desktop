@@ -1496,6 +1496,9 @@ importers:
       '@kilo-desktop/plugin-core':
         specifier: workspace:*
         version: link:../core
+      '@kilo-desktop/plugin-developer':
+        specifier: workspace:*
+        version: link:../developer
       '@kilo-desktop/plugin-shell':
         specifier: workspace:*
         version: link:../shell
@@ -1713,6 +1716,9 @@ importers:
       '@kilo-desktop/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@kilo-desktop/plugin-developer':
+        specifier: workspace:*
+        version: link:../developer
       '@kilo-desktop/plugin-shell':
         specifier: workspace:*
         version: link:../shell

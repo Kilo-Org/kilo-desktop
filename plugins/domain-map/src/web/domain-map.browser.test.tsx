@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page, userEvent, type Locator } from "vitest/browser";
 
-import { renderShell } from "@kilo-desktop/plugin-shell/testing";
+import { expectSettingTargets, renderShell } from "@kilo-desktop/plugin-shell/testing";
 
 import {
 	chime,
@@ -50,9 +50,9 @@ describe("the Domain Map", () => {
 		resetDomainMapVisibility();
 	});
 
-	it("is hidden from the right sidebar by default when the developer flag is on, until enabled in Settings → Developer", async () => {
+	it("is hidden from the right sidebar by default when the developer flag is on, until enabled in Settings → Developer → Tools", async () => {
 		await page.viewport(1600, 1000);
-		await renderShell([developerFlag, domainMap, ticker().plugin], {
+		const { renderer } = await renderShell([developerFlag, domainMap, ticker().plugin], {
 			flags: { developer: true },
 		});
 		await expect.element(page.getByTestId("shell-main")).toBeVisible();
@@ -61,8 +61,8 @@ describe("the Domain Map", () => {
 
 		await page.getByTestId("nav-settings").click();
 		await expect.element(page.getByTestId("settings-group-developer")).toBeVisible();
-		await page.getByTestId("settings-section-domain-map").click();
-		await expect.element(page.getByTestId("domain-map-settings")).toBeVisible();
+		await page.getByTestId("settings-section-tools").click();
+		await expect.element(page.getByTestId("domain-map-tool-row")).toBeVisible();
 
 		const toggle = page.getByTestId("domain-map-visible-toggle");
 		await expect.element(toggle).not.toBeChecked();
@@ -84,6 +84,8 @@ describe("the Domain Map", () => {
 		await expect.element(page.getByTestId("domain-map-panel")).not.toBeInTheDocument();
 		await expect.element(page.getByTestId(PANEL)).not.toBeInTheDocument();
 		await expect.element(page.getByTestId("right-sidebar-rail")).not.toBeInTheDocument();
+
+		await expectSettingTargets(renderer, "kilo.domain-map");
 	});
 
 	it("restores the right-sidebar icon on launch when previously enabled", async () => {
@@ -124,7 +126,7 @@ describe("the Domain Map", () => {
 
 		await expect.element(page.getByTestId(PANEL)).not.toBeInTheDocument();
 		await page.getByTestId("nav-settings").click();
-		await expect.element(page.getByTestId("settings-section-domain-map")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("settings-section-tools")).not.toBeInTheDocument();
 	});
 
 	it("draws lines from domain objects to live subscribers", async () => {

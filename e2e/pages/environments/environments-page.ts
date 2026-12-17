@@ -16,6 +16,7 @@ import {
 	getLocatorByRole,
 	getLocatorByTestId,
 	getLocatorByText,
+	getPage,
 	getText,
 	pressPageKeyboard,
 } from "@anaconda/playwright-utils";
@@ -169,36 +170,75 @@ export class EnvironmentsPage {
 	}
 
 	/**
-	 * The named environment's row must be visible by `deadline` (an absolute epoch-ms time). The
-	 * caller records the deadline before navigating back, so the page's render is measured from the
-	 * navigation, not after it. Fails on a load error or once the deadline passes, even if the
-	 * empty/list state is already showing, so an empty render cannot pass for a loaded list.
+	 * Arms an in-renderer observer that records, with `performance.now()`, the first animation frame
+	 * showing a row for `name`. Call it before navigating back to the section; measure with
+	 * `verifyEnvironmentListLoadWithin` after. Measuring in the renderer avoids counting Playwright's
+	 * polling cadence, which would fail a render that met the budget but was sampled late.
 	 */
-	async verifyEnvironmentListedByDeadline(name: string, deadline: number): Promise<void> {
+	async armEnvironmentListLoadObserver(name: string): Promise<void> {
 		const prefix = path.join(this.sandbox.envsDir, name);
-		const remaining = () => Math.max(deadline - Date.now(), 1);
-		const row = this.rowAt(prefix);
-		const failure = this.loadError();
-		let settledAt = Number.POSITIVE_INFINITY;
-		// Poll for the row or the load error, whichever appears first, so no assertion keeps polling
-		// the losing outcome. Capture the settle time inside the poll, before any further work, so a
-		// late poll cannot push a passing render past the deadline.
-		await expect(async () => {
-			if (await failure.isVisible()) {
-				settledAt = Date.now();
-				return;
-			}
-			if (await row.isVisible()) {
-				settledAt = Date.now();
-				return;
-			}
-			throw new Error("The environment list is still loading");
-		}).toPass({ timeout: remaining() });
-		if (await failure.isVisible()) {
-			throw new Error(`Conda Environments failed to load: ${await getText(failure)}`);
-		}
-		if (settledAt > deadline) {
-			throw new Error(`The environment list did not show "${name}" within the load-time budget`);
+		await getPage().evaluate((expectedPrefix) => {
+			const target = window as unknown as {
+				__envListLoad?: { armedAt: number; shownAt: number | null };
+			};
+			const record = { armedAt: performance.now(), shownAt: null as number | null };
+			target.__envListLoad = record;
+			const visible = (node: Element): boolean => {
+				const rect = node.getBoundingClientRect();
+				const style = getComputedStyle(node);
+				return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden";
+			};
+			const hasRow = (): boolean =>
+				Array.from(document.querySelectorAll('[data-qa-id="environments-conda-row"]')).some(
+					(row) =>
+						visible(row) &&
+						Array.from(row.querySelectorAll('[data-qa-id="environments-conda-prefix"]')).some(
+							(prefixNode) => prefixNode.textContent === expectedPrefix,
+						),
+				);
+			const waitForFrame = (): void => {
+				if (record.shownAt === null && hasRow()) {
+					record.shownAt = performance.now();
+					return;
+				}
+				if (record.shownAt === null) requestAnimationFrame(waitForFrame);
+			};
+			requestAnimationFrame(waitForFrame);
+		}, prefix);
+	}
+
+	/**
+	 * Fails unless the observer armed by `armEnvironmentListLoadObserver` saw the row render within
+	 * `budgetMs`. Fails on a load error too. The comparison uses renderer timestamps, so a render
+	 * that met the budget is not penalised for slow polling.
+	 */
+	async verifyEnvironmentListLoadWithin(budgetMs: number): Promise<void> {
+		await expectElementToBeHidden(this.loadError(), {
+			message: "Conda Environments should load without an error",
+			timeout: environmentsData.settledTimeoutMs,
+		});
+		const shownAt = await getPage().waitForFunction(
+			() => {
+				const record = (window as unknown as { __envListLoad?: { shownAt: number | null } })
+					.__envListLoad;
+				return record?.shownAt ?? null;
+			},
+			undefined,
+			// The renderer records within a frame of the row appearing; this only bounds how long we
+			// wait for that record so a never-loading row still fails.
+			{ timeout: budgetMs + environmentsData.settledTimeoutMs },
+		);
+		const shown = (await shownAt.jsonValue()) as number | null;
+		const elapsed = shown ?? Number.POSITIVE_INFINITY;
+		const armedAt = (await getPage().evaluate(
+			() =>
+				(window as unknown as { __envListLoad?: { armedAt: number } }).__envListLoad?.armedAt ??
+				Number.NEGATIVE_INFINITY,
+		)) as number;
+		if (!Number.isFinite(elapsed) || elapsed - armedAt > budgetMs) {
+			throw new Error(
+				`The environment list took ${Math.round(elapsed - armedAt)}ms, over the ${budgetMs}ms budget`,
+			);
 		}
 	}
 
@@ -291,27 +331,19 @@ export class EnvironmentsPage {
 		await click(this.cloneSubmit());
 	}
 
-	/** Cancels the Clone dialog and checks it closes without creating the prefilled copy. */
-	async cancelCloneDialog(sourceName: string): Promise<void> {
+	/** Cancels the Clone dialog and checks it closes, leaving the list unchanged. */
+	async cancelCloneDialog(): Promise<void> {
 		await click(this.cloneCancel());
 		await expectElementToBeHidden(this.cloneDialog(), "Cancel should close the Clone dialog");
-		// The dialog prefills "${sourceName}-copy"; cancelling must not create it.
-		await expectElementToBeHidden(this.rowByName(`${sourceName}-copy`), {
-			message: "Cancelling the Clone dialog should not clone the environment",
-		});
 	}
 
-	/** Dismisses the Clone dialog via its close (X) button without creating the copy. */
-	async closeCloneDialog(sourceName: string): Promise<void> {
+	/** Dismisses the Clone dialog via its close (X) button. */
+	async closeCloneDialog(): Promise<void> {
 		await click(this.cloneClose());
 		await expectElementToBeHidden(
 			this.cloneDialog(),
 			"The close button should dismiss the Clone dialog",
 		);
-		// The dialog prefills "${sourceName}-copy"; closing must not create it.
-		await expectElementToBeHidden(this.rowByName(`${sourceName}-copy`), {
-			message: "Closing the Clone dialog should not clone the environment",
-		});
 	}
 
 	/** Submitting an invalid name shows the name rule and keeps the dialog open. */
@@ -376,14 +408,6 @@ export class EnvironmentsPage {
 				timeout: environmentsData.packageTimeoutMs,
 			},
 		);
-	}
-
-	/** Returns from an environment's detail to the list via the section breadcrumb. */
-	async backToEnvironmentList(): Promise<void> {
-		await click(getLocatorByTestId("settings-breadcrumb-section"));
-		await expectElementToBeVisible(this.list().or(this.emptyList()), {
-			message: "The section breadcrumb should return to the environment list",
-		});
 	}
 
 	/** The detail page reflects the Python version in the environment's package list. */

@@ -95,6 +95,20 @@ describe("CloneEnvironmentDialog", () => {
 		});
 	});
 
+	it("dismisses via the close button without calling clone", async () => {
+		const clone = vi.fn(notImplemented);
+		const onClose = vi.fn();
+		const { baseElement } = await renderDialog({ clone, onClose });
+		const screen = page.elementLocator(baseElement);
+
+		await userEvent.click(screen.getByRole("button", { name: "Close" }));
+
+		await vi.waitFor(() => {
+			expect(onClose).toHaveBeenCalledOnce();
+		});
+		expect(clone).not.toHaveBeenCalled();
+	});
+
 	it("shows validation error for empty name", async () => {
 		const { baseElement } = await renderDialog();
 		const screen = page.elementLocator(baseElement);

@@ -6,6 +6,7 @@ import {
 	expectElementToHaveAttribute,
 	expectElementToHaveText,
 	getLocatorByTestId,
+	pressPageKeyboard,
 } from "@anaconda/playwright-utils";
 
 import { accountData } from "../../testdata/account.js";
@@ -15,9 +16,13 @@ import {
 	type SettingsSection,
 } from "../../testdata/settings.js";
 
+/** Escape is retried for this long before Settings teardown is called failed. */
+const SETTINGS_CLOSE_TIMEOUT_MS = 15_000;
+
 export class SettingsPage {
 	private readonly settingsIcon = () => getLocatorByTestId("nav-settings");
 	private readonly sidebar = () => getLocatorByTestId("settings-sidebar");
+	private readonly modal = () => getLocatorByTestId("settings-modal");
 	private readonly closeButton = () => getLocatorByTestId("settings-close");
 	private readonly search = () => getLocatorByTestId("settings-search");
 	private readonly sectionNav = () => getLocatorByTestId("settings-section-nav");
@@ -119,12 +124,26 @@ export class SettingsPage {
 		);
 	}
 
-	/** Returns the app to its main view when a test left Settings open. */
+	/**
+	 * Returns the app to its main view when a test left Settings open. Closes via Escape rather
+	 * than the header's close button: that button sits next to the section's portaled title/actions
+	 * slots, which re-render (and re-create the button node) on the panel's query activity, so a
+	 * click can race a detach. Escape reaches the dialog regardless of those re-renders.
+	 */
 	async returnToAppIfOpen(): Promise<void> {
-		// Probe only: skip when Settings is already closed.
-		if (!(await this.sidebar().isVisible())) return;
-		await click(this.closeButton());
-		await expectElementToBeHidden(this.sidebar(), "Close button should close Settings");
+		const modal = this.modal();
+		// Only close when the modal is open: after Escape it enters its exit animation and stays
+		// visible, and a second Escape in that window would reach the main app and clear the session
+		// selection. Press once, then wait for the modal to finish closing. Treat a visible modal as
+		// open unless it is already closing (`data-closed`).
+		if (!(await modal.isVisible())) return;
+		if ((await modal.getAttribute("data-closed")) === null) {
+			await pressPageKeyboard("Escape");
+		}
+		await expectElementToBeHidden(modal, {
+			message: "Escape should close Settings",
+			timeout: SETTINGS_CLOSE_TIMEOUT_MS,
+		});
 	}
 
 	private async verifySectionActive(section: SettingsSection): Promise<void> {

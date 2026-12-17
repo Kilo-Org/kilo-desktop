@@ -28,13 +28,11 @@ test.describe("Conda Environments page load time @smoke", () => {
 		await settingsPage.openSection(ABOUT_SECTION);
 		await settingsPage.verifySectionOpened(ABOUT_SECTION);
 
-		// Record the deadline before navigating back, so the 2s covers the page's render itself.
-		const deadline = Date.now() + environmentsData.pageLoadBudgetMs;
+		// Arm the in-renderer observer before navigating back, so the 2s measures the page's render
+		// in the renderer rather than Playwright's polling cadence.
+		await environmentsPage.armEnvironmentListLoadObserver(environmentsData.seededEnvName);
 		await settingsPage.openSection(CONDA_ENVIRONMENTS_SECTION);
-		await environmentsPage.verifyEnvironmentListedByDeadline(
-			environmentsData.seededEnvName,
-			deadline,
-		);
+		await environmentsPage.verifyEnvironmentListLoadWithin(environmentsData.pageLoadBudgetMs);
 
 		await settingsPage.returnToAppIfOpen();
 	});

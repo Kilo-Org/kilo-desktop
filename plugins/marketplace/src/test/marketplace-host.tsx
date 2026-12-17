@@ -50,8 +50,12 @@ export interface MarketplaceHostOptions {
 	readonly handlers: MarketplaceHandlers;
 	/** kilo.work-sessions' active workspace (none by default). */
 	readonly activeWorkspaceId?: string;
-	/** kilo.work-sessions' active work session directory/workspace (none by default). */
-	readonly activeWorkSession?: { readonly directory: string; readonly workspaceId?: string };
+	/** kilo.work-sessions' active work session (none by default). */
+	readonly activeWorkSession?: {
+		readonly id?: string;
+		readonly directory: string | null;
+		readonly workspaceId?: string | null;
+	};
 	/** kilo.chat's composer `startChat`; leave undefined for a window without kilo.chat. */
 	readonly startNewChat?: (input: { text: string }) => Promise<void>;
 	readonly webEntry?: PluginEntry;
@@ -79,17 +83,21 @@ const workSessionsMain = (
 				methods: new Proxy({}, { get: () => unused }) as never,
 			}));
 			if (activeWorkSession) {
+				const sessionId = activeWorkSession.id ?? "wses_active";
 				sdk.domainObjects.provide(WorkSessions, () => ({
 					initialState: {
 						workSessions: [
 							{
-								id: "wses_active",
+								id: sessionId,
 								title: "Active session",
 								titleSource: "user" as const,
 								pinned: false,
 								archived: false,
 								archiveChangedAt: 0,
-								workspaceId: activeWorkSession.workspaceId ?? activeId,
+								workspaceId:
+									activeWorkSession.workspaceId !== undefined
+										? activeWorkSession.workspaceId
+										: activeId,
 								branch: null,
 								directory: activeWorkSession.directory,
 								chatIds: [],
@@ -117,7 +125,7 @@ const workSessionsWeb = (
 						sdk.domainObjects.provide(WorkSessionsWindow, () => ({
 							initialState: {
 								focus: null,
-								activeWorkSessionId: "wses_active",
+								activeWorkSessionId: activeWorkSession.id ?? "wses_active",
 								view: null,
 								detachedViews: [],
 							},

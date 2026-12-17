@@ -132,7 +132,7 @@ export type MarketplaceSnapshot = z.infer<typeof marketplaceSnapshotSchema>;
 
 export const marketplaceListInputSchema = z.object({
 	workspaceId: z.string().optional(),
-	directory: z.string().min(1).optional(),
+	workSessionId: z.string().min(1).optional(),
 });
 
 export const marketplaceMutationInputSchema = z.object({
@@ -154,14 +154,22 @@ export const marketplaceMutationResultSchema = z.object({
 	path: z.string().optional(),
 });
 
+/** An MCP server id safe to embed as a single URL path segment. */
+export const mcpServerIdSchema = z
+	.string()
+	.min(1)
+	.refine((id) => id !== "." && id !== ".." && !id.includes("/") && !id.includes("\\"), {
+		message: "Invalid MCP server id.",
+	});
+
 export const marketplaceMcpAuthenticateInputSchema = z.object({
-	id: z.string().min(1),
+	id: mcpServerIdSchema,
 	workspaceId: z.string().optional(),
 });
 
 export const marketplaceMcpReconnectInputSchema = z.object({
-	id: z.string().min(1),
-	directory: z.string().min(1).optional(),
+	id: mcpServerIdSchema,
+	workSessionId: z.string().min(1).optional(),
 	workspaceId: z.string().min(1).optional(),
 	scope: marketplaceScopeSchema.optional(),
 });

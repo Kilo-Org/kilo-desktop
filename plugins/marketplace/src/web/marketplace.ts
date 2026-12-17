@@ -96,9 +96,9 @@ export function useActiveWorkspaceId(): string | null {
 	return useDomainObjectState(Workspaces, (state) => state.activeId) ?? null;
 }
 
-/** The open work session's directory and workspace id, when one is open in this window. */
+/** The open work session's id and workspace id, when one is open in this window. */
 export function useActiveWorkSession(): {
-	readonly directory: string | null;
+	readonly id: string | null;
 	readonly workspaceId: string | null;
 } {
 	const activeId =
@@ -107,7 +107,7 @@ export function useActiveWorkSession(): {
 		activeId ? state.workSessions.find((candidate) => candidate.id === activeId) : undefined,
 	);
 	return {
-		directory: session?.directory ?? null,
+		id: session?.id ?? null,
 		workspaceId: session?.workspaceId ?? null,
 	};
 }

@@ -52,6 +52,11 @@ async function renderPage(
 	data: MarketplaceSnapshot = snapshot,
 	options: {
 		activeWorkspaceId?: string;
+		activeWorkSession?: {
+			readonly id?: string;
+			readonly directory: string | null;
+			readonly workspaceId?: string | null;
+		};
 		holdList?: boolean;
 		/** Missing launch commands mapped to the install commands main suggests for them. */
 		missingCommands?: Record<string, string[]>;
@@ -109,6 +114,7 @@ async function renderPage(
 			checkCommands,
 		},
 		...(options.activeWorkspaceId ? { activeWorkspaceId: options.activeWorkspaceId } : {}),
+		...(options.activeWorkSession ? { activeWorkSession: options.activeWorkSession } : {}),
 		...(options.chat === false ? {} : { startNewChat }),
 	});
 	const { baseElement } = host.render(<MarketplaceSettings />);
@@ -2303,5 +2309,123 @@ describe("MarketplaceSettings", () => {
 
 		await page.getByTestId("marketplace-refresh").click();
 		await expect.poll(() => refresh).toHaveBeenCalledWith({ workspaceId: "workspace-1" });
+	});
+
+	it("forwards active workSessionId only when it matches the workspace and scopes included MCPs to the active workspace", async () => {
+		const pages = {
+			type: "mcp" as const,
+			id: "pages",
+			name: "Pages",
+			description: "Remote Pages MCP",
+			category: "productivity",
+			url: "https://pages.example.com",
+			content: '{"type":"remote","url":"https://pages.example.com/mcp"}',
+		};
+		const matching = await renderPage(
+			{
+				...snapshot,
+				items: [pages],
+				installed: [{ type: "mcp", id: "pages", scope: "workspace", workspaceId: "workspace-1" }],
+				included: [
+					{
+						type: "mcp",
+						id: "project_remote",
+						name: "Project remote",
+						description: "Configured in workspace.",
+						category: "Custom",
+						installedIn: "Kilo",
+					},
+				],
+				mcpStatuses: {
+					pages: { status: "connected" },
+					project_remote: { status: "connected" },
+				},
+				mcpInstallationStatuses: { "pages:workspace-1": { status: "connected" } },
+				mcpTransports: { pages: "remote", project_remote: "remote" },
+			},
+			{
+				activeWorkspaceId: "workspace-1",
+				activeWorkSession: {
+					id: "wses_match",
+					directory: "/tmp/wt-1",
+					workspaceId: "workspace-1",
+				},
+			},
+		);
+
+		await page.getByTestId("marketplace-reconnect-mcp-header-pages").click();
+		await expect
+			.poll(() => matching.reconnectMcp)
+			.toHaveBeenCalledWith({
+				id: "pages",
+				workspaceId: "workspace-1",
+				workSessionId: "wses_match",
+			});
+
+		await page.getByTestId("marketplace-refresh").click();
+		await expect
+			.poll(() => matching.refresh)
+			.toHaveBeenCalledWith({
+				workspaceId: "workspace-1",
+				workSessionId: "wses_match",
+			});
+
+		// Built-in / included MCPs resolve against activeWorkspaceId when one is active.
+		await page.getByTestId("marketplace-filter-menu").click();
+		await page.getByTestId("marketplace-built-in-filter").click();
+		await page.getByTestId("marketplace-filter-menu").click();
+		await page.getByTestId("marketplace-reconnect-mcp-header-project_remote").click();
+		await expect
+			.poll(() => matching.reconnectMcp)
+			.toHaveBeenLastCalledWith({
+				id: "project_remote",
+				workspaceId: "workspace-1",
+				workSessionId: "wses_match",
+			});
+	});
+
+	it("omits workSessionId when the active session belongs to a different workspace", async () => {
+		const pages = {
+			type: "mcp" as const,
+			id: "pages",
+			name: "Pages",
+			description: "Remote Pages MCP",
+			category: "productivity",
+			url: "https://pages.example.com",
+			content: '{"type":"remote","url":"https://pages.example.com/mcp"}',
+		};
+		const foreign = await renderPage(
+			{
+				...snapshot,
+				items: [pages],
+				installed: [{ type: "mcp", id: "pages", scope: "workspace", workspaceId: "workspace-1" }],
+				mcpStatuses: { pages: { status: "connected" } },
+				mcpInstallationStatuses: { "pages:workspace-1": { status: "connected" } },
+				mcpTransports: { pages: "remote" },
+			},
+			{
+				activeWorkspaceId: "workspace-1",
+				activeWorkSession: {
+					id: "wses_other",
+					directory: "/tmp/wt-other",
+					workspaceId: "workspace-2",
+				},
+			},
+		);
+
+		await page.getByTestId("marketplace-reconnect-mcp-header-pages").click();
+		await expect
+			.poll(() => foreign.reconnectMcp)
+			.toHaveBeenCalledWith({
+				id: "pages",
+				workspaceId: "workspace-1",
+			});
+
+		await page.getByTestId("marketplace-refresh").click();
+		await expect
+			.poll(() => foreign.refresh)
+			.toHaveBeenCalledWith({
+				workspaceId: "workspace-1",
+			});
 	});
 });

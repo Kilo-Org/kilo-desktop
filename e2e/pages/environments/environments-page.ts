@@ -17,7 +17,6 @@ import {
 	getLocatorByTestId,
 	getLocatorByText,
 	getText,
-	isElementVisible,
 	pressPageKeyboard,
 } from "@anaconda/playwright-utils";
 import type { Locator } from "@playwright/test";
@@ -170,21 +169,22 @@ export class EnvironmentsPage {
 	}
 
 	/**
-	 * The environment list must render within `budgetMs` of the page being shown. Times from this
-	 * call to the list (or its empty/error state) appearing, and fails if that exceeds the budget
-	 * even when the list is already rendered, so a slow load cannot pass on a warm render.
+	 * The named environment's row must be visible by `deadline` (an absolute epoch-ms time). The
+	 * caller records the deadline before navigating back, so the page's render is measured from the
+	 * navigation, not after it. Fails on a load error or once the deadline passes, even if the
+	 * empty/list state is already showing, so an empty render cannot pass for a loaded list.
 	 */
-	async verifyEnvironmentListLoadsWithin(budgetMs: number): Promise<void> {
-		const start = Date.now();
-		await expectElementToBeVisible(this.list().or(this.emptyList()).or(this.loadError()), {
-			message: `The environment list should display within ${budgetMs}ms`,
-			timeout: budgetMs,
+	async verifyEnvironmentListedByDeadline(name: string, deadline: number): Promise<void> {
+		const prefix = path.join(this.sandbox.envsDir, name);
+		const remaining = () => Math.max(deadline - Date.now(), 1);
+		await expectElementToBeVisible(this.rowAt(prefix).or(this.loadError()), {
+			message: `The environment list should show "${name}" by the load-time deadline`,
+			timeout: remaining(),
 		});
-		const elapsed = Date.now() - start;
-		if (elapsed > budgetMs) {
-			throw new Error(`The environment list took ${elapsed}ms, over the ${budgetMs}ms budget`);
-		}
 		await this.throwIfShown(this.loadError(), "Conda Environments failed to load");
+		if (Date.now() > deadline) {
+			throw new Error(`The environment list did not show "${name}" within the load-time budget`);
+		}
 	}
 
 	/** The page states that the bridge payload is missing instead of rendering blank. */
@@ -328,7 +328,7 @@ export class EnvironmentsPage {
 				timeout: environmentsData.cloneTimeoutMs,
 			}),
 		]);
-		if (await isElementVisible(failure, { timeout: 0 })) {
+		if (await failure.isVisible()) {
 			throw new Error(`Cloning "${newName}" failed: ${await getText(failure)}`);
 		}
 		await expectElementToBeVisible(this.rowAt(prefix), {
@@ -357,6 +357,14 @@ export class EnvironmentsPage {
 				timeout: environmentsData.packageTimeoutMs,
 			},
 		);
+	}
+
+	/** Returns from an environment's detail to the list via the section breadcrumb. */
+	async backToEnvironmentList(): Promise<void> {
+		await click(getLocatorByTestId("settings-breadcrumb-section"));
+		await expectElementToBeVisible(this.list().or(this.emptyList()), {
+			message: "The section breadcrumb should return to the environment list",
+		});
 	}
 
 	/** The detail page reflects the Python version in the environment's package list. */
@@ -430,7 +438,7 @@ export class EnvironmentsPage {
 	private async deselectChannelIfOffered(channel: string): Promise<void> {
 		const option = this.channelOption(channel);
 		// Probe only: the chooser offers product channels only when conda reports them.
-		if (!(await isElementVisible(option, { timeout: 0 }))) return;
+		if (!(await option.isVisible())) return;
 		await expectElementToHaveAttribute(option, "aria-checked", "true", {
 			message: `The ${channel} channel should start selected when offered`,
 		});
@@ -567,7 +575,7 @@ export class EnvironmentsPage {
 	/** Closes the toolbar menu if a test left it open, so Settings can be dismissed. */
 	async dismissSortMenuIfOpen(): Promise<void> {
 		// Probe only: no sort menu is open.
-		if (!(await isElementVisible(this.sortByMenuItem(), { timeout: 0 }))) return;
+		if (!(await this.sortByMenuItem().isVisible())) return;
 		await this.closeSortMenu();
 	}
 
@@ -718,11 +726,11 @@ export class EnvironmentsPage {
 	/** Closes the popup when a test leaves it open, so the next test starts at the panel. */
 	async dismissCreateDialogIfOpen(): Promise<void> {
 		// Probe only: skip cleanup when no popup is open.
-		if (!(await isElementVisible(this.createDialog(), { timeout: 0 }))) return;
+		if (!(await this.createDialog().isVisible())) return;
 		// The first Escape closes an open location list; a second closes the dialog if it remains.
 		await pressPageKeyboard("Escape");
 		// Probe only: Escape may already have closed the popup.
-		if (await isElementVisible(this.createDialog(), { timeout: 0 })) {
+		if (await this.createDialog().isVisible()) {
 			await pressPageKeyboard("Escape");
 		}
 		await expectElementToBeHidden(this.createDialog(), "The popup should close between tests");
@@ -731,7 +739,7 @@ export class EnvironmentsPage {
 	/** Closes the Clone dialog when a test leaves it open, so the next test starts at the panel. */
 	async dismissCloneDialogIfOpen(): Promise<void> {
 		// Probe only: skip cleanup when no dialog is open.
-		if (!(await isElementVisible(this.cloneDialog(), { timeout: 0 }))) return;
+		if (!(await this.cloneDialog().isVisible())) return;
 		// Escape dismisses the modal, releasing the backdrop that would block the settings close.
 		await pressPageKeyboard("Escape");
 		await expectElementToBeHidden(
@@ -742,7 +750,7 @@ export class EnvironmentsPage {
 
 	private async throwIfShown(failure: Locator, reason: string): Promise<void> {
 		// Probe only: raise only when the failure state rendered.
-		if (await isElementVisible(failure, { timeout: 0 })) {
+		if (await failure.isVisible()) {
 			throw new Error(`${reason}: ${await getText(failure)}`);
 		}
 	}

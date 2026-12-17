@@ -1,6 +1,8 @@
 import { test } from "../../fixtures/environments.js";
 import { environmentsData } from "../../testdata/environments.js";
-import { CONDA_ENVIRONMENTS_SECTION } from "../../testdata/settings.js";
+import { CONDA_ENVIRONMENTS_SECTION, type SettingsSection } from "../../testdata/settings.js";
+
+const ABOUT_SECTION: SettingsSection = { id: "about", title: "About" };
 
 // The 2s budget is the page's warm SLA: sign-in and the bridge's cold start are budgeted by
 // `waitForEnvironmentsLoaded` (up to `settledTimeoutMs`), so the timing test runs against a warm
@@ -22,12 +24,17 @@ test.describe("Conda Environments page load time @smoke", () => {
 		await environmentsPage.waitForEnvironmentsLoaded();
 		await settingsPage.verifySectionOpened(CONDA_ENVIRONMENTS_SECTION);
 
-		// Navigate away and back so the list re-renders on a warm app, which the 2s SLA covers.
-		await settingsPage.openSection({ id: "about", title: "About" });
-		await settingsPage.openSection(CONDA_ENVIRONMENTS_SECTION);
+		// Leave to a different section and confirm it opened, so the list is really unmounted.
+		await settingsPage.openSection(ABOUT_SECTION);
+		await settingsPage.verifySectionOpened(ABOUT_SECTION);
 
-		await environmentsPage.verifyEnvironmentListLoadsWithin(environmentsData.pageLoadBudgetMs);
-		await environmentsPage.verifyEnvironmentListed(environmentsData.seededEnvName);
+		// Record the deadline before navigating back, so the 2s covers the page's render itself.
+		const deadline = Date.now() + environmentsData.pageLoadBudgetMs;
+		await settingsPage.openSection(CONDA_ENVIRONMENTS_SECTION);
+		await environmentsPage.verifyEnvironmentListedByDeadline(
+			environmentsData.seededEnvName,
+			deadline,
+		);
 
 		await settingsPage.returnToAppIfOpen();
 	});

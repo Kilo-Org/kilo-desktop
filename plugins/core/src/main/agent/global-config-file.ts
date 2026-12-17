@@ -4,7 +4,7 @@ import path from "node:path";
 import type { KiloGlobalConfigFile } from "./types.js";
 
 /** Mirrors the Kilo CLI's `globalConfigFile()` candidate order. */
-const GLOBAL_CONFIG_CANDIDATES = [
+export const GLOBAL_CONFIG_CANDIDATES = [
 	"kilo.jsonc",
 	"kilo.json",
 	"opencode.jsonc",

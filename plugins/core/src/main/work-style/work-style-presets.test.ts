@@ -6,6 +6,7 @@ import {
 	REVIEW_FIRST_PERMISSION,
 	type PermissionConfig,
 } from "./work-style-presets";
+import { evaluateShell } from "./test-shell-permission";
 import { mergePermission as applyKiloMerge } from "./test-work-style-client";
 
 const MACHINE_RULES: PermissionConfig = {
@@ -14,6 +15,37 @@ const MACHINE_RULES: PermissionConfig = {
 	external_directory: { "/Users/me/*": "allow", "/tmp/*": "allow" },
 	atlassian_searchJiraIssuesUsingJql: { "*": "allow" },
 };
+
+// The commands the pre-guard review-first `bash` table allowed outright.
+const LEGACY_READERS = [
+	"cat",
+	"head",
+	"tail",
+	"less",
+	"ls",
+	"tree",
+	"pwd",
+	"echo",
+	"wc",
+	"which",
+	"type",
+	"file",
+	"diff",
+	"du",
+	"df",
+	"date",
+	"uname",
+	"whoami",
+	"printenv",
+	"man",
+	"grep",
+	"rg",
+	"ag",
+	"uniq",
+	"cut",
+	"tr",
+	"jq",
+];
 
 describe("planWorkStylePatch", () => {
 	it("writes the review-first block into a global config with no permission rules", () => {
@@ -133,7 +165,76 @@ describe("planWorkStylePatch", () => {
 	});
 });
 
+describe("review-first bash rules", () => {
+	const bash = REVIEW_FIRST_PERMISSION.bash as Record<string, string>;
+
+	it.each([
+		"cat .env",
+		"cat ./config/.env.local",
+		"head -n5 .env",
+		"grep KEY .env",
+		"rg -n KEY sub/.env.prod -C2",
+		"tr -d , < .env",
+		"printenv",
+		"printenv API_KEY",
+		"diff .env .env.bak",
+		// Upstream allows the sample only as a lone operand.
+		"grep KEY .env.example",
+		"echo hi > out.txt",
+		"npm install",
+	])("asks before %s", (command) => {
+		expect(evaluateShell(bash, command)).toBe("ask");
+	});
+
+	it.each([
+		"cat .env.example",
+		"grep .env.example",
+		"cat README.md",
+		"rg -n process.env src/",
+		"ls -la",
+	])("allows %s", (command) => {
+		expect(evaluateShell(bash, command)).toBe("allow");
+	});
+
+	it.each([
+		"type .env",
+		"TYPE .\\.env.local",
+		"cat .\\.env",
+		"ls env:",
+		"ls Env:\\",
+		"cat env:API_KEY",
+		"type env:X",
+	])("asks before %s on Windows", (command) => {
+		expect(evaluateShell(bash, command, { ignoreCase: true })).toBe("ask");
+	});
+
+	it.each(["type .env.example", "type README.md", "ls C:\\src"])(
+		"allows %s on Windows",
+		(command) => {
+			expect(evaluateShell(bash, command, { ignoreCase: true })).toBe("allow");
+		},
+	);
+
+	it("keeps the catch-all first and the redirect guard last", () => {
+		const patterns = Object.keys(bash);
+		expect(patterns[0]).toBe("*");
+		expect(patterns.at(-1)).toBe("*>*");
+	});
+});
+
 describe("conflictingPermissionKeys", () => {
+	it("reports bash for a config holding the previous, unguarded review-first table", () => {
+		const unguarded = {
+			"*": "ask" as const,
+			...Object.fromEntries(LEGACY_READERS.map((command) => [`${command} *`, "allow" as const])),
+			"*>*": "ask" as const,
+		};
+
+		expect(
+			conflictingPermissionKeys({ ...structuredClone(REVIEW_FIRST_PERMISSION), bash: unguarded }),
+		).toEqual(["bash"]);
+	});
+
 	it("lists preset keys the global config sets to something else", () => {
 		expect(conflictingPermissionKeys(undefined)).toEqual([]);
 		expect(conflictingPermissionKeys(structuredClone(REVIEW_FIRST_PERMISSION))).toEqual([]);

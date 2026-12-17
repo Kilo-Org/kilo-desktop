@@ -17,12 +17,14 @@ export * from "./commands";
 export * from "./composer";
 export * from "./drafts";
 export * from "./html-pages";
+export * from "./instructions";
 export * from "./keep-awake";
 export * from "./media-viewers";
 export * from "./model-sources";
 export * from "./panes";
 export * from "./permission-renderer";
 export * from "./prompt-queues";
+export * from "./system-prompts";
 export * from "./transcript";
 
 /**

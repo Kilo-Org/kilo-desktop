@@ -5,6 +5,7 @@ import { ChatModeSelectorPage } from "../pages/chat/chat-mode-selector-page.js";
 import { ChatModelSelectorPage } from "../pages/chat/chat-model-selector-page.js";
 import { DesktopToolsPage } from "../pages/chat/desktop-tools-page.js";
 import { NewChatPage } from "../pages/chat/new-chat-page.js";
+import { DomainMapPage } from "../pages/domain-map/domain-map-page.js";
 import { ReadingPage } from "../pages/chat/reading-page.js";
 import { test as workSessionsTest } from "./work-sessions.js";
 
@@ -15,6 +16,7 @@ type ChatFixtures = {
 	chatModeSelectorPage: ChatModeSelectorPage;
 	chatModelSelectorPage: ChatModelSelectorPage;
 	desktopToolsPage: DesktopToolsPage;
+	domainMapPage: DomainMapPage;
 	newChatPage: NewChatPage;
 	readingPage: ReadingPage;
 };
@@ -49,6 +51,10 @@ export const test = workSessionsTest.extend<ChatFixtures>({
 	// oxlint-disable-next-line no-empty-pattern -- Playwright requires `{}` destructuring
 	desktopToolsPage: async ({}, use) => {
 		await use(new DesktopToolsPage());
+	},
+	// oxlint-disable-next-line no-empty-pattern -- Playwright requires `{}` destructuring
+	domainMapPage: async ({}, use) => {
+		await use(new DomainMapPage());
 	},
 	// oxlint-disable-next-line no-empty-pattern -- Playwright requires `{}` destructuring
 	newChatPage: async ({}, use) => {

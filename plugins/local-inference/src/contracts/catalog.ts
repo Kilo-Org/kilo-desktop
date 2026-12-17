@@ -4,7 +4,11 @@ export const modelCatalogCapabilitiesSchema = z.object({
 	chat: z.boolean(),
 	embedding: z.boolean(),
 	vision: z.boolean(),
-	toolCalling: z.boolean(),
+	/**
+	 * Whether the model can call tools. Omitted when the catalog does not know;
+	 * an explicit `false` keeps an installed model's coding tools off.
+	 */
+	toolCalling: z.boolean().optional(),
 });
 
 export type ModelCatalogCapabilities = z.infer<typeof modelCatalogCapabilitiesSchema>;
@@ -65,7 +69,6 @@ export const modelCatalogEntrySchema = z.object({
 		chat: false,
 		embedding: false,
 		vision: false,
-		toolCalling: false,
 	}),
 });
 

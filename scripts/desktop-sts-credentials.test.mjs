@@ -98,13 +98,13 @@ function runExchange(
 			assert.equal(options.redirect, 'manual');
 			assert.ok(options.signal instanceof AbortSignal);
 			if (requests++ === 0) {
-				assert.equal(url.href, 'https://oidc.example.invalid/request?api-version=2&audience=https%3A%2F%2Fsts.kiloapps.io');
+				assert.equal(url.href, 'https://oidc.example.invalid/request?api-version=2&audience=https%3A%2F%2Fsts.kilo-sts.dev');
 				assert.equal(options.headers.Authorization, 'Bearer ${requestToken}');
 				assert.equal(options.method, undefined);
 				return Response.json(${JSON.stringify(oidc)});
 			}
 			assert.equal(requests, 2);
-			assert.equal(url, 'https://sts.kiloapps.io/v1/bundle');
+			assert.equal(url, 'https://sts.kilo-sts.dev/v1/bundle');
 			assert.equal(options.method, 'POST');
 			assert.equal(options.headers.Authorization, 'Bearer ${oidcToken}');
 			assert.equal(options.headers['Content-Type'], 'application/json');

@@ -339,6 +339,13 @@
 					"priority": 200
 				},
 				{
+					"id": "chat-only-model",
+					"slot": "toolbar",
+					"kind": "view",
+					"title": "Chat-only model",
+					"priority": 190
+				},
+				{
 					"id": "approval",
 					"slot": "toolbar-end",
 					"kind": "menu",
@@ -508,6 +515,10 @@
 				{
 					"id": "saved-action-failed",
 					"name": "Saved Action Failed"
+				},
+				{
+					"id": "unverified-completion-shown",
+					"name": "Unverified Completion Shown"
 				}
 			],
 			"kilo.work-sessions/saved-source": [

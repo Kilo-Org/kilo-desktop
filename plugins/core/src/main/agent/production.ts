@@ -1,6 +1,3 @@
-import os from "node:os";
-import path from "node:path";
-
 import { mainHost, type PluginSdk } from "@kilo-desktop/kernel";
 
 import type { AgentOptions, ServerInput } from "./index";
@@ -8,18 +5,9 @@ import { createKiloChatClient } from "./conversations";
 import { resolveKiloInstallation } from "./installation";
 import { KiloServerManager, type KiloInstallation } from "./KiloServerManager";
 import { originExternalClientsFile } from "./tool-gateway";
+import { resolveUserConfigDirectory } from "./user-config-directory";
 
-/**
- * Mirrors the Kilo CLI's `Global.Path.config`, which uses `xdg-basedir` on
- * every platform (Windows included, not `%APPDATA%`). `||` because
- * xdg-basedir treats an empty `XDG_CONFIG_HOME` as unset.
- */
-export function resolveUserConfigDirectory(
-	env: NodeJS.ProcessEnv = process.env,
-	homeDirectory: string = os.homedir(),
-): string {
-	return path.join(env.XDG_CONFIG_HOME || path.join(homeDirectory, ".config"), "kilo");
-}
+export { resolveUserConfigDirectory };
 
 /**
  * Finds the bundled CLI when the server first spawns, so a missing binary

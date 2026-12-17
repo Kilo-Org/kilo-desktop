@@ -4,16 +4,24 @@ import {
 	expectElementToBeVisible,
 	expectElementToHaveAttribute,
 	expectPageToHaveTitle,
+	focus,
+	getLocatorByRole,
 	getLocatorByTestId,
+	pressLocatorKeyboard,
 } from "@anaconda/playwright-utils";
 import { getPage } from "@anaconda/playwright-utils/page-utils";
 import { expect } from "@playwright/test";
+import type { ElectronApplication } from "playwright";
+
+import { verifyNamedChromeButton } from "../../utils/chrome-controls.js";
 
 /** kilo.core reads the account through the Kilo server, whose cold start on CI can take over a minute. */
 const SIDEBAR_ACCOUNT_TIMEOUT_MS = 120_000;
 
 export class AppShellPage {
 	private readonly sidebar = () => getLocatorByTestId("app-sidebar");
+	private readonly railToggle = (title: string) =>
+		getLocatorByRole("button", { name: title, exact: true });
 
 	async verifyShellIsLoaded(): Promise<void> {
 		await expectElementToBeVisible(this.sidebar(), "App shell sidebar should be visible on boot");
@@ -133,5 +141,36 @@ export class AppShellPage {
 		await expectElementToBeHidden(getLocatorByTestId("settings-modal"), {
 			message: "Closing Settings should dismiss the modal",
 		});
+	}
+
+	async verifyChromeControls(names: readonly string[]): Promise<void> {
+		for (const name of names) await verifyNamedChromeButton(name);
+	}
+
+	/** Toggles the right panel with the keyboard; the panel follows the toggle. */
+	async toggleRightRailFromKeyboard(title: string, open: boolean): Promise<void> {
+		const toggle = this.railToggle(title);
+		await focus(toggle);
+		await pressLocatorKeyboard(toggle, "Enter");
+		await expect(toggle, `The "${title}" toggle should report pressed=${open}`).toHaveAttribute(
+			"aria-pressed",
+			String(open),
+		);
+		const panel = getLocatorByRole("complementary", { name: title, exact: true });
+		if (open) await expectElementToBeVisible(panel, `The "${title}" panel should show`);
+		else await expectElementToBeHidden(panel, `The "${title}" panel should hide`);
+	}
+
+	/**
+	 * The OS draws the window's maximize/restore and close-window controls outside
+	 * the DOM; assert the shared window still offers both instead of pressing them.
+	 */
+	async verifyWindowControlsEnabled(electronApp: ElectronApplication): Promise<void> {
+		const [closable, maximizable] = await electronApp.evaluate(({ BrowserWindow }) => {
+			const main = BrowserWindow.getAllWindows().find((window) => !window.isDestroyed());
+			return [main?.isClosable() ?? false, main?.isMaximizable() ?? false];
+		});
+		expect(closable, "The window should offer its close-window control").toBe(true);
+		expect(maximizable, "The window should offer its maximize/restore control").toBe(true);
 	}
 }

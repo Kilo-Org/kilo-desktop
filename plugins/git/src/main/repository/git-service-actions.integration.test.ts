@@ -22,7 +22,9 @@ function git(cwd: string, args: string[]): string {
 }
 
 function tempDir(): string {
-	const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "git-actions-")));
+	// `.native` expands Windows 8.3 short names (e.g. C:\Users\RUNNER~1) so the
+	// registered workspace folder matches the long path git worktree list returns.
+	const directory = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "git-actions-")));
 	directories.push(directory);
 	return directory;
 }

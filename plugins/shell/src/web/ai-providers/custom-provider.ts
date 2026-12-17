@@ -39,8 +39,8 @@ export interface ModelRow {
 	readonly supportsImages: boolean;
 	/** Kept from the saved model so an edit doesn't drop them; new models are named by their id. */
 	readonly name?: string;
-	readonly contextWindow?: number;
-	readonly maxOutputTokens?: number;
+	readonly contextWindow?: number | undefined;
+	readonly maxOutputTokens?: number | undefined;
 }
 
 export interface CustomProviderFormState {
@@ -129,6 +129,36 @@ export function formFromCustomAiProvider(provider: CustomAiProvider): CustomProv
 	};
 }
 
+/**
+ * A token limit typed into the form: a whole number, digit separators
+ * allowed; undefined for an empty or zero field, which leaves the limit unset.
+ */
+export function parseTokenLimit(text: string): number | undefined {
+	const digits = text.replace(/[\s,._]/g, "");
+	if (!/^\d+$/.test(digits)) return undefined;
+	const tokens = Number(digits);
+	return tokens > 0 && Number.isSafeInteger(tokens) ? tokens : undefined;
+}
+
+/** What's wrong with a model's limits: its max output must fit in its context. */
+export function tokenLimitError(model: ModelRow): string | null {
+	const { contextWindow, maxOutputTokens } = model;
+	if (!contextWindow || !maxOutputTokens || maxOutputTokens < contextWindow) return null;
+	return `Max output for "${model.id.trim()}" must be smaller than its context limit`;
+}
+
+/**
+ * The models Kilo will know no context limit for. Kilo reads a missing limit
+ * as 0, which turns its automatic compaction off, so a long session runs until
+ * the server refuses the request.
+ */
+export function modelsWithoutContextLimit(models: readonly ModelRow[]): string[] {
+	return models
+		.map((model) => ({ id: model.id.trim(), contextWindow: model.contextWindow }))
+		.filter((model) => model.id && !model.contextWindow)
+		.map((model) => model.id);
+}
+
 function isHttpUrl(value: string): boolean {
 	try {
 		const url = new URL(value);
@@ -153,6 +183,8 @@ export function toCustomAiProvider(
 	if (!isHttpUrl(baseUrl)) return { error: INVALID_BASE_URL };
 	const models = form.models.filter((model) => model.id.trim());
 	if (models.length === 0) return { error: "At least one model is required" };
+	const limitError = models.map(tokenLimitError).find((error) => error !== null);
+	if (limitError) return { error: limitError };
 	const headers = Object.fromEntries(
 		form.headers
 			.map((row) => [row.key.trim(), row.value.trim()] as const)

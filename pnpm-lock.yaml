@@ -481,8 +481,8 @@ importers:
         specifier: 8.0.1
         version: 8.0.1(supports-color@11.0.0)
       '@electron-forge/shared-types':
-        specifier: 8.0.1
-        version: 8.0.1(supports-color@11.0.0)
+        specifier: 8.1.1
+        version: 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron/fuses':
         specifier: ^2.0.0
         version: 2.1.3

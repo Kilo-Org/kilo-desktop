@@ -11,9 +11,8 @@ import { notebookData } from "../../testdata/notebook/notebook.js";
  * filesystem-only; the frame is not inspected.
  *
  * The decision is made before the frame connects, and the frame can take a
- * while (or fail on a cold runtime), so the file is the signal: a case that
- * expects the file polls for it, and a case that expects none waits only for
- * the notebook's room, which is the point preparation has run.
+ * while (or fail on a cold runtime), so each case waits for the notebook's
+ * room, which is the point preparation has run, rather than for the frame.
  */
 const { environmentFile } = notebookData;
 
@@ -53,6 +52,7 @@ test.describe("Notebook environment file @packaged", () => {
 		await appShellPage.verifyShellIsLoaded();
 		await withWorkspace([], async (workspace) => {
 			await notebookPage.openNotebookInWorkspace(workspace);
+			await notebookPage.verifyEnvironmentDecisionSettled();
 			await expect
 				.poll(() => readEnvironmentFile(workspace.path), {
 					message: "A new notebook in a plain workspace should write environment.yml",
@@ -62,8 +62,8 @@ test.describe("Notebook environment file @packaged", () => {
 			expect(contents, "The file should declare the default channel").toContain(
 				environmentFile.channels,
 			);
-			expect(contents, "The file should point its prefix inside the workspace").toMatch(
-				environmentFile.prefixLine,
+			expect(contents, "The file should point its prefix inside the workspace").toContain(
+				`prefix: ${JSON.stringify(path.join(workspace.path, ".conda"))}\n`,
 			);
 		});
 	});

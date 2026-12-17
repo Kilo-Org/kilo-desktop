@@ -57,7 +57,6 @@ export const notebookData = {
 		name: "environment.yml",
 		channels: "  - defaults",
 		dependency: "  - ipykernel",
-		prefixLine: /^prefix: ".*\/\.conda"$/m,
 	},
 	workspace: {
 		namePrefix: "kilo-e2e-notebook-",

@@ -29,7 +29,7 @@ describe("local provider configuration", () => {
 	it("renders only available models into llama.cpp router presets, pinning the context", () => {
 		expect(renderModelPreset(models)).toBe(`[qwen-3-a1b2c3d4]
 model = /models/Qwen 3.gguf
-ctx-size = 32768
+ctx-size = 65536
 `);
 	});
 
@@ -101,7 +101,7 @@ spec-type = draft-mtp
 			),
 		).toBe(`[qwen-3-a1b2c3d4]
 model = /models/Qwen 3.gguf
-ctx-size = 32768
+ctx-size = 65536
 batch-size = 2048
 n-gpu-layers = 99
 `);
@@ -147,7 +147,7 @@ ctx-size = 16384
 
 	describe("requestContextLength", () => {
 		it("is the context the preset runs the model with", () => {
-			expect(requestContextLength(models[0]!, null, {})).toBe(32_768);
+			expect(requestContextLength(models[0]!, null, {})).toBe(65_536);
 			expect(
 				requestContextLength({ ...models[0]!, settings: { contextLength: 16_384 } }, null, {}),
 			).toBe(16_384);
@@ -175,8 +175,8 @@ ctx-size = 16384
 	it.each([
 		["below the supported range", { c: "64" }, undefined, 256],
 		["left to llama.cpp with a known maximum", { "ctx-size": "0" }, 40_960, 40_960],
-		["left to llama.cpp with an unknown maximum", { "ctx-size": "0" }, undefined, 32_768],
-		["unparsable", { ctx: "auto" }, undefined, 32_768],
+		["left to llama.cpp with an unknown maximum", { "ctx-size": "0" }, undefined, 65_536],
+		["unparsable", { ctx: "auto" }, undefined, 65_536],
 		["named by two aliases", { c: "8192", "ctx-size": "16384" }, undefined, 8192],
 	])(
 		"runs a raw context flag %s at the context Kilo is told",
@@ -212,7 +212,7 @@ n-gpu-layers = 99
 
 		expect(renderModelPreset([model], recipeFor)).toBe(`[qwen-3-a1b2c3d4]
 model = /models/Qwen 3.gguf
-ctx-size = 32768
+ctx-size = 65536
 n-predict = 1024
 `);
 		expect(
@@ -237,7 +237,7 @@ n-predict = 1024
 				"qwen-3-a1b2c3d4": {
 					name: "Qwen 3",
 					modalities: { input: ["text"], output: ["text"] },
-					limit: { context: 32_768, output: 6553 },
+					limit: { context: 65_536, output: 13_107 },
 				},
 			},
 		});
@@ -260,7 +260,7 @@ n-predict = 1024
 			"http://127.0.0.1:43123/v1",
 		);
 		expect(entry["models"]).toEqual({
-			"qwen-3-a1b2c3d4": expect.objectContaining({ limit: { context: 0, output: 6553 } }),
+			"qwen-3-a1b2c3d4": expect.objectContaining({ limit: { context: 0, output: 13_107 } }),
 		});
 	});
 
@@ -270,6 +270,6 @@ n-predict = 1024
 				{ ...models[0]!, settings: { includeKiloContext: false } },
 				{ ...models[0]!, id: "shown" },
 			]),
-		).toEqual({ "qwen-3-a1b2c3d4": 32_768 });
+		).toEqual({ "qwen-3-a1b2c3d4": 65_536 });
 	});
 });

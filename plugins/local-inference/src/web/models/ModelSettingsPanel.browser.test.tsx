@@ -134,13 +134,13 @@ describe("ModelSettingsPanel", () => {
 		const screen = page.elementLocator(baseElement);
 		await expandModel(baseElement, "model-alpha");
 		const contextLength = screen.getByLabelText(
-			"Context length in tokens, automatic: 32K (default)",
+			"Context length in tokens, automatic: 64K (default)",
 		);
 		const temperature = screen.getByLabelText("Temperature value, automatic: 0.8");
 		const maxTokens = screen.getByLabelText("Max tokens value, automatic: Unlimited");
 
 		await expect.element(contextLength).toHaveValue(null);
-		await expect.element(contextLength).toHaveAttribute("placeholder", "32K (default)");
+		await expect.element(contextLength).toHaveAttribute("placeholder", "64K (default)");
 		await expect.element(temperature).toHaveValue(null);
 		await expect.element(temperature).toHaveAttribute("placeholder", "0.8");
 		await expect.element(maxTokens).toHaveValue(null);

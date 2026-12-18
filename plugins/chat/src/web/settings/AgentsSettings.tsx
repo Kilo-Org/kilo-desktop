@@ -1,7 +1,6 @@
 import {
 	BanIcon,
 	CircleAlertIcon,
-	ChevronRightIcon,
 	CopyIcon,
 	EllipsisIcon,
 	PencilIcon,
@@ -33,6 +32,7 @@ import {
 } from "@kilo-desktop/ui/components/dropdown-menu";
 import { FieldError } from "@kilo-desktop/ui/components/field";
 import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { agentAppearance } from "../selection/agent-catalog";
@@ -184,9 +184,9 @@ export function AgentsSettings() {
 						{agents.library.mine.length > 0 ? (
 							rowsFor("mine", agents.library.mine)
 						) : (
-							<p className="text-muted-foreground px-3 py-3 text-sm">
+							<li className="text-muted-foreground px-4 py-3 text-sm">
 								No agents yet. Create one, or duplicate a built-in agent to start from it.
-							</p>
+							</li>
 						)}
 					</AgentSection>
 					{agents.library.organization.length > 0 ? (
@@ -269,7 +269,9 @@ function AgentSection({
 				<h2 className="text-sm font-medium">{title}</h2>
 				<p className="text-muted-foreground text-sm leading-snug">{description}</p>
 			</div>
-			<div className="bg-card overflow-hidden rounded-lg border">{children}</div>
+			<ul className="bg-card divide-border divide-y overflow-hidden rounded-lg border">
+				{children}
+			</ul>
 		</section>
 	);
 }
@@ -294,86 +296,80 @@ function AgentRow({
 	// Same icon and colour as in the chat box's agent picker; the organization's keep their shield.
 	const appearance = agentAppearance(agent.name, agent.color);
 	const Icon = section === "organization" ? ShieldIcon : appearance.icon;
+	// As Settings › Environments: the whole row opens the agent, the ⋯ menu sits above it.
 	return (
-		<div
-			role="group"
-			aria-label={agent.displayName}
-			data-qa-id={`agents-row-${agent.name}`}
-			className={cn(
-				"border-border hover:bg-state-hover flex items-center gap-2 border-b px-3 py-2.5 transition-colors last:border-b-0",
-				agent.disabled && "opacity-60",
-			)}
-		>
-			<button
-				type="button"
-				onClick={onOpen}
-				aria-label={`Open ${agent.displayName}`}
-				className="flex min-w-0 flex-1 items-center gap-3 text-left"
+		<li className="hover:bg-state-hover transition-colors" data-qa-id={`agents-row-${agent.name}`}>
+			<SummaryCard.Row
+				role="group"
+				aria-label={agent.displayName}
+				className={cn(agent.disabled && "opacity-60")}
 			>
-				<span
-					className="flex size-8 shrink-0 items-center justify-center rounded-md border [&>svg]:size-4"
-					style={appearance.color ? { color: appearance.color } : undefined}
+				<SummaryCard.Button
+					className="focus-visible:ring-ring/50 rounded-md outline-none focus-visible:ring-[3px]"
+					aria-label={`Open ${agent.displayName}`}
+					onClick={onOpen}
 				>
-					<Icon aria-hidden />
-				</span>
-				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<span className="flex items-center gap-2 text-sm font-medium">
-						<span className="truncate">{agent.displayName}</span>
-						{agent.disabled ? <Badge variant="secondary">Disabled</Badge> : null}
-						{agent.hidden && !agent.disabled ? <Badge variant="outline">Hidden</Badge> : null}
-					</span>
-					{subtitle ? (
-						<span className="text-muted-foreground truncate text-xs" title={subtitle}>
-							{subtitle}
-						</span>
-					) : null}
-				</span>
-				<ChevronRightIcon className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
-			</button>
-			<DropdownMenu>
-				<DropdownMenuTrigger
-					render={<Button type="button" variant="ghost" size="icon-xs" />}
-					aria-label={`${agent.displayName} actions`}
-				>
-					<EllipsisIcon />
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-56">
-					{section === "mine" ? (
-						<DropdownMenuItem onClick={onOpen}>
-							<PencilIcon />
-							Edit
-						</DropdownMenuItem>
-					) : null}
-					{agent.disabled ? null : (
-						<DropdownMenuItem onClick={onDuplicate}>
-							<CopyIcon />
-							Duplicate
-						</DropdownMenuItem>
-					)}
-					{section === "mine" ? (
-						<>
-							<DropdownMenuSeparator />
-							<DropdownMenuItem variant="destructive" onClick={onDelete}>
-								<Trash2Icon />
-								Delete…
-							</DropdownMenuItem>
-						</>
-					) : null}
-					{section === "builtIn" ? (
-						<>
-							{agent.disabled ? null : <DropdownMenuSeparator />}
-							<DropdownMenuItem onClick={() => onSetDisabled(!agent.disabled)}>
-								<BanIcon />
-								{agent.disabled ? "Enable" : "Disable"}
-							</DropdownMenuItem>
-							<p className="text-muted-foreground px-2 py-1.5 text-xs leading-snug">
-								Built-in agents can't be deleted. Disabling hides it in every workspace in Kilo
-								Desktop. Kilo restarts to apply it.
-							</p>
-						</>
-					) : null}
-				</DropdownMenuContent>
-			</DropdownMenu>
-		</div>
+					<SummaryCard.Icon style={appearance.color ? { color: appearance.color } : undefined}>
+						<Icon aria-hidden />
+					</SummaryCard.Icon>
+					<SummaryCard.Content>
+						<SummaryCard.Title className="flex items-center gap-2">
+							<span className="truncate">{agent.displayName}</span>
+							{agent.disabled ? <Badge variant="secondary">Disabled</Badge> : null}
+							{agent.hidden && !agent.disabled ? <Badge variant="outline">Hidden</Badge> : null}
+						</SummaryCard.Title>
+						{subtitle ? (
+							<SummaryCard.Description title={subtitle}>{subtitle}</SummaryCard.Description>
+						) : null}
+					</SummaryCard.Content>
+				</SummaryCard.Button>
+				<SummaryCard.Actions>
+					<DropdownMenu>
+						<DropdownMenuTrigger
+							render={<Button type="button" variant="ghost" size="icon-sm" />}
+							aria-label={`${agent.displayName} actions`}
+						>
+							<EllipsisIcon />
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end" className="w-56">
+							{section === "mine" ? (
+								<DropdownMenuItem onClick={onOpen}>
+									<PencilIcon />
+									Edit
+								</DropdownMenuItem>
+							) : null}
+							{agent.disabled ? null : (
+								<DropdownMenuItem onClick={onDuplicate}>
+									<CopyIcon />
+									Duplicate
+								</DropdownMenuItem>
+							)}
+							{section === "mine" ? (
+								<>
+									<DropdownMenuSeparator />
+									<DropdownMenuItem variant="destructive" onClick={onDelete}>
+										<Trash2Icon />
+										Delete…
+									</DropdownMenuItem>
+								</>
+							) : null}
+							{section === "builtIn" ? (
+								<>
+									{agent.disabled ? null : <DropdownMenuSeparator />}
+									<DropdownMenuItem onClick={() => onSetDisabled(!agent.disabled)}>
+										<BanIcon />
+										{agent.disabled ? "Enable" : "Disable"}
+									</DropdownMenuItem>
+									<p className="text-muted-foreground px-2 py-1.5 text-xs leading-snug">
+										Built-in agents can't be deleted. Disabling hides it in every workspace in Kilo
+										Desktop. Kilo restarts to apply it.
+									</p>
+								</>
+							) : null}
+						</DropdownMenuContent>
+					</DropdownMenu>
+				</SummaryCard.Actions>
+			</SummaryCard.Row>
+		</li>
 	);
 }

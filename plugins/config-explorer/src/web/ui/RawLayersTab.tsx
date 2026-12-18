@@ -78,8 +78,9 @@ function RawLayerCard({
 				>
 					<TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
 					<span>
-						{layer.parseError} (Raw file text is withheld on parse error so unredacted secrets
-						cannot cross IPC.)
+						{layer.path
+							? `${layer.parseError} (Raw file text is withheld on parse error so unredacted secrets cannot cross IPC.)`
+							: layer.parseError}
 					</span>
 				</div>
 			) : layer.id === "runtime-approved" ? (

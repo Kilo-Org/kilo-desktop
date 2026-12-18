@@ -13,6 +13,8 @@ import {
 	type DesktopToolInfo,
 	type InlineConfigLayer,
 	type InspectConfigInput,
+	type InspectedAgent,
+	type InspectedAgentsLayer,
 	type PermissionRule,
 	type ServerStatus,
 	type SessionPermissionLayer,
@@ -315,7 +317,10 @@ export interface InspectKiloConfigDeps {
 		readonly source: "live" | "preview";
 		readonly raw: string;
 	}>;
-	readonly conversations: Pick<ConversationsService, "chatSummary" | "chatPermission">;
+	readonly conversations: Pick<
+		ConversationsService,
+		"chatSummary" | "chatPermission" | "listAgents"
+	>;
 	readonly now?: () => number;
 }
 
@@ -370,6 +375,31 @@ async function readConfigDirLayer(
 		rawRedacted: formatRedactedJson(redacted),
 		owners: { ...snapshot.owners },
 	};
+}
+
+async function readAgentsLayer(
+	directory: string | undefined,
+	deps: Pick<InspectKiloConfigDeps, "conversations" | "isServerRunning">,
+): Promise<InspectedAgentsLayer> {
+	if (!deps.isServerRunning()) {
+		return { status: "server-stopped", agents: [] };
+	}
+	try {
+		const agents: readonly InspectedAgent[] = await deps.conversations.listAgents(directory);
+		return {
+			status: "loaded",
+			agents: agents.map((agent) => ({
+				...agent,
+				permission: agent.permission.map((rule) => ({ ...rule })),
+			})),
+		};
+	} catch (error) {
+		return {
+			status: "unavailable",
+			agents: [],
+			error: error instanceof Error ? error.message : String(error),
+		};
+	}
 }
 
 async function readSessionPermissionLayer(
@@ -439,11 +469,12 @@ export async function inspectKiloConfig(
 	}
 	const chatId = input?.chatId;
 
-	const [userFile, project, configDir, inlineRaw, sessionPermission] = await Promise.all([
+	const [userFile, project, configDir, inlineRaw, agents, sessionPermission] = await Promise.all([
 		resolveGlobalConfigFile(deps.userConfigDirectory),
 		directory ? readProjectConfigLayer(directory) : Promise.resolve(null),
 		readConfigDirLayer(deps.kiloConfig),
 		deps.readInlineConfig(),
+		readAgentsLayer(directory, deps),
 		chatId ? readSessionPermissionLayer(chatId, deps) : Promise.resolve(null),
 	]);
 
@@ -463,6 +494,7 @@ export async function inspectKiloConfig(
 		project,
 		configDir,
 		inlineContent: parseRedactedInlineConfig(inlineRaw.raw, inlineRaw.source),
+		agents,
 		sessionPermission,
 		desktopTools: listDesktopTools(deps.sdk),
 	};

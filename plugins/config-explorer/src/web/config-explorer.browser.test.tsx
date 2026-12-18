@@ -119,6 +119,55 @@ function makeSnapshot(input?: InspectConfigInput): ConfigInspectionSnapshot {
 				2,
 			),
 		},
+		agents: {
+			status: "loaded",
+			agents: [
+				{
+					name: "code",
+					displayName: "Code",
+					mode: "primary",
+					native: true,
+					permission: [
+						{ permission: "*", pattern: "*", action: "allow" },
+						{ permission: "suggest", pattern: "*", action: "allow" },
+						{ permission: "bash", pattern: "*", action: "allow" },
+						{
+							permission: "desktop_environments_conda_envs_create",
+							pattern: "*",
+							action: "allow",
+						},
+						{ permission: "suggest", pattern: "*", action: "deny" },
+						{ permission: "bash*", pattern: "tar *", action: "ask" },
+						{ permission: "bash*", pattern: "unzip *", action: "ask" },
+					],
+				},
+				{
+					name: "plan",
+					displayName: "Plan",
+					mode: "primary",
+					native: true,
+					permission: [
+						{ permission: "*", pattern: "*", action: "allow" },
+						{ permission: "read", pattern: "*", action: "allow" },
+						{ permission: "grep", pattern: "*", action: "allow" },
+						{ permission: "glob", pattern: "*", action: "allow" },
+						{ permission: "bash", pattern: "*", action: "allow" },
+						{
+							permission: "desktop_environments_conda_envs_create",
+							pattern: "*",
+							action: "allow",
+						},
+						{ permission: "suggest", pattern: "*", action: "deny" },
+						{ permission: "bash*", pattern: "tar *", action: "ask" },
+						{ permission: "bash*", pattern: "unzip *", action: "ask" },
+						// Built-in plan overrides after top-level L2-L5 config
+						{ permission: "*", pattern: "*", action: "deny" },
+						{ permission: "edit", pattern: "*", action: "deny" },
+						{ permission: "edit", pattern: ".kilo/plans/*.md", action: "allow" },
+					],
+				},
+			],
+		},
 		sessionPermission: hasChat
 			? {
 					chatId: input!.chatId!,
@@ -510,5 +559,42 @@ describe("kilo.config-explorer", () => {
 		await expect
 			.element(page.getByTestId("config-explorer-layer-waterfall"))
 			.not.toBeInTheDocument();
+	});
+
+	it("surfaces built-in agent overrides in L6, collapses large shadowed lists, and traces them when switching to plan", async () => {
+		await bootExplorer();
+		await openConfigExplorerPanel();
+
+		await page.getByTestId("config-explorer-agent-select").click();
+		await page.getByRole("option", { name: "plan" }).click();
+
+		await expect
+			.element(page.getByTestId("config-explorer-layer-agent"))
+			.toHaveAttribute("data-layer-status", "active");
+
+		// Large shadowed list on `* : * -> deny` collapses behind a toggle button
+		await page.getByTestId("config-explorer-layer-agent").click();
+		await expect.element(page.getByTestId("config-explorer-shadowed-toggle")).toBeVisible();
+		await page.getByTestId("config-explorer-shadowed-toggle").click();
+		await expect.element(page.getByTestId("config-explorer-shadowed-list")).toBeVisible();
+
+		// Trace evaluates `edit` on source code as L6 deny, and plan markdown as L6 allow
+		await page.getByTestId("config-explorer-tab-trace").click();
+		await page.getByTestId("config-explorer-trace-permission-input").fill("edit");
+		await page.getByTestId("config-explorer-trace-pattern-input").fill("src/app.ts");
+		await expect
+			.element(page.getByTestId("config-explorer-trace-winner-action"))
+			.toHaveTextContent("deny");
+		await expect
+			.element(page.getByTestId("config-explorer-trace-winner-layer"))
+			.toHaveTextContent("L6 Agent");
+
+		await page.getByTestId("config-explorer-trace-pattern-input").fill(".kilo/plans/design.md");
+		await expect
+			.element(page.getByTestId("config-explorer-trace-winner-action"))
+			.toHaveTextContent("allow");
+		await expect
+			.element(page.getByTestId("config-explorer-trace-winner-layer"))
+			.toHaveTextContent("L6 Agent");
 	});
 });

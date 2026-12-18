@@ -152,7 +152,17 @@ export function ConfigExplorerPanel() {
 		);
 	}
 
-	const model = snapshot ? resolveConfigExplorerModel(snapshot, { agent: selectedAgent }) : null;
+	const initialModel = snapshot
+		? resolveConfigExplorerModel(snapshot, { agent: selectedAgent })
+		: null;
+	const effectiveAgent =
+		initialModel && !initialModel.availableAgents.includes(selectedAgent)
+			? (initialModel.availableAgents[0] ?? "code")
+			: selectedAgent;
+	const model =
+		snapshot && effectiveAgent !== selectedAgent
+			? resolveConfigExplorerModel(snapshot, { agent: effectiveAgent })
+			: initialModel;
 	const visiblePermissions = model
 		? filterPermissionsByLayer(model.effectivePermissions, selectedLayer)
 		: [];
@@ -210,7 +220,7 @@ export function ConfigExplorerPanel() {
 					selectedChatId={effectiveChatId}
 					onSelectChatId={setSelectedChatId}
 					agents={model?.availableAgents ?? ["code"]}
-					selectedAgent={selectedAgent}
+					selectedAgent={effectiveAgent}
 					onSelectAgent={setSelectedAgent}
 					loading={loading}
 					onRefresh={() => setRefreshNonce((value) => value + 1)}

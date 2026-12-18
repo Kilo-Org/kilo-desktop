@@ -7,7 +7,7 @@ import type {
 	StructuredPromptParams,
 } from "../../main/agent/conversations/kilo-chat-client";
 import type { PendingRequest } from "../../main/agent/conversations/store";
-import type { PermissionRequest, PermissionRule } from "../../contracts";
+import type { InspectedAgent, PermissionRequest, PermissionRule } from "../../contracts";
 
 export interface Write {
 	readonly call: string;
@@ -36,6 +36,9 @@ export class FakeKiloChats implements KiloChatClient {
 	quietForks = false;
 	/** Each chat's stored permission rules. */
 	permissionsById: Record<string, readonly PermissionRule[]> = {};
+	/** Resolved agents returned by `listAgents` (default and per-directory). */
+	agents: InspectedAgent[] = [];
+	agentsByDirectory: Record<string, InspectedAgent[]> = {};
 	readonly writes: Write[] = [];
 	readonly reads: string[] = [];
 	/** Settle HTTP separately from push(session.drained), including failures arriving after abort. */
@@ -140,6 +143,15 @@ export class FakeKiloChats implements KiloChatClient {
 		this.reads.push(`permission ${directory} ${id}`);
 		if (this.failing.has("getPermission")) throw new Error("offline");
 		return this.permissionsById[id] ?? [];
+	}
+	async listAgents(directory?: string) {
+		this.reads.push(`agents ${directory ?? "-"}`);
+		if (this.failing.has("listAgents")) throw new Error("offline");
+		const list = directory ? (this.agentsByDirectory[directory] ?? this.agents) : this.agents;
+		return list.map((agent) => ({
+			...agent,
+			permission: agent.permission.map((rule) => ({ ...rule })),
+		}));
 	}
 	/** Holds `call` (`fork`, `update`, `handoff`) after it is recorded until the returned release runs. */
 	hold(call: string): () => void {

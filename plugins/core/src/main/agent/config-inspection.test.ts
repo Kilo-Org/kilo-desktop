@@ -69,6 +69,18 @@ describe("kilo.core/config-inspection", () => {
 		);
 
 		const chats = new FakeKiloChats();
+		chats.agentsByDirectory[projectDir] = [
+			{
+				name: "plan",
+				displayName: "Plan",
+				mode: "primary",
+				native: true,
+				permission: [
+					{ permission: "*", pattern: "*", action: "deny" },
+					{ permission: "edit", pattern: ".kilo/plans/*.md", action: "allow" },
+				],
+			},
+		];
 		const toolPlugin = testPlugin("kilo.sample", {
 			manifest: {
 				contributes: {
@@ -178,6 +190,23 @@ describe("kilo.core/config-inspection", () => {
 			},
 		});
 
+		// Layer 6 live agents catalog from GET /agent scoped to the inspected directory
+		expect(snapshot.agents).toEqual({
+			status: "loaded",
+			agents: [
+				{
+					name: "plan",
+					displayName: "Plan",
+					mode: "primary",
+					native: true,
+					permission: [
+						{ permission: "*", pattern: "*", action: "deny" },
+						{ permission: "edit", pattern: ".kilo/plans/*.md", action: "allow" },
+					],
+				},
+			],
+		});
+
 		// Layer 7: Per-session permissions
 		expect(snapshot.sessionPermission?.status).toBe("loaded");
 		expect(snapshot.sessionPermission?.chatId).toBe(created.id);
@@ -241,6 +270,10 @@ describe("kilo.core/config-inspection", () => {
 		expect(snapshot.inlineContent.source).toBe("preview");
 		expect(snapshot.inlineContent.config).toMatchObject({
 			permission: { "bash*": { "tar *": "ask" } },
+		});
+		expect(snapshot.agents).toEqual({
+			status: "server-stopped",
+			agents: [],
 		});
 		expect(snapshot.sessionPermission).toEqual({
 			chatId: "ses_1",
@@ -369,5 +402,22 @@ describe("kilo.core/config-inspection", () => {
 		expect(unreadable.configDir.exists).toBe(true);
 		expect(unreadable.configDir.config).toBeNull();
 		expect(unreadable.configDir.parseError).toBe("Could not read configuration file.");
+	});
+
+	it("isolates live agent lookup failures into snapshot.agents without failing inspection", async () => {
+		const chats = new FakeKiloChats();
+		chats.failing.add("listAgents");
+		const { kernel } = await bootAgent({ chats, waitForServer: true });
+
+		const snapshot = await kernel.kernelSdk.domainObjects
+			.get(KiloConfigInspection)!
+			.methods.inspect(undefined);
+
+		expect(snapshot.agents).toMatchObject({
+			status: "unavailable",
+			agents: [],
+		});
+		expect(snapshot.agents.error).toBeTruthy();
+		expect(snapshot.inlineContent.config).toBeTruthy();
 	});
 });

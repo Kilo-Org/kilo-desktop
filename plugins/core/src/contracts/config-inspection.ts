@@ -52,6 +52,24 @@ export const sessionPermissionLayerSchema = z.object({
 });
 export type SessionPermissionLayer = z.output<typeof sessionPermissionLayerSchema>;
 
+export const inspectedAgentSchema = z.object({
+	name: z.string(),
+	displayName: z.string().optional(),
+	mode: z.enum(["primary", "subagent", "all"]),
+	native: z.boolean().optional(),
+	hidden: z.boolean().optional(),
+	/** Full resolved permission ruleset returned by Kilo's `GET /agent` for this agent. */
+	permission: z.array(permissionRuleSchema),
+});
+export type InspectedAgent = z.output<typeof inspectedAgentSchema>;
+
+export const inspectedAgentsLayerSchema = z.object({
+	status: z.enum(["loaded", "server-stopped", "unavailable"]),
+	agents: z.array(inspectedAgentSchema),
+	error: z.string().optional(),
+});
+export type InspectedAgentsLayer = z.output<typeof inspectedAgentsLayerSchema>;
+
 export const desktopToolInfoSchema = z.object({
 	key: z.string(),
 	pluginId: z.string(),
@@ -71,6 +89,7 @@ export const configInspectionSnapshotSchema = z.object({
 	project: configFileLayerSchema.nullable(),
 	configDir: configDirLayerSchema,
 	inlineContent: inlineConfigLayerSchema,
+	agents: inspectedAgentsLayerSchema,
 	sessionPermission: sessionPermissionLayerSchema.nullable(),
 	desktopTools: z.array(desktopToolInfoSchema),
 });

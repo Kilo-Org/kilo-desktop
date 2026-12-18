@@ -1,6 +1,7 @@
 import type {
 	ConfigInspectionSnapshot,
 	DesktopToolInfo,
+	InspectedAgent,
 	PermissionRule,
 } from "@kilo-desktop/plugin-core/contracts";
 
@@ -132,7 +133,7 @@ export interface ConfigExplorerModel {
 	readonly desktopTools: readonly DesktopToolInfo[];
 }
 
-const DEFAULT_AGENTS = ["code", "architect", "ask", "debug", "orchestrator"] as const;
+const DEFAULT_AGENTS = ["code", "plan", "ask", "debug", "orchestrator"] as const;
 
 const KNOWN_SECTION_ORDER = [
 	"mcp",
@@ -387,8 +388,25 @@ function extractAgentPermissionFromConfig(
 	return agentEntry.permission;
 }
 
-function discoverAvailableAgents(configs: readonly (Record<string, unknown> | null)[]): string[] {
-	const seen = new Set<string>(DEFAULT_AGENTS);
+function discoverAvailableAgents(
+	liveAgents: readonly InspectedAgent[],
+	configs: readonly (Record<string, unknown> | null)[],
+): string[] {
+	const seen = new Set<string>();
+	const selectable = liveAgents.filter((entry) => !entry.hidden);
+	if (selectable.length > 0) {
+		const liveNames = new Set(selectable.map((entry) => entry.name));
+		for (const curated of DEFAULT_AGENTS) {
+			if (liveNames.has(curated)) seen.add(curated);
+		}
+		for (const entry of selectable) {
+			seen.add(entry.name);
+		}
+	} else {
+		for (const curated of DEFAULT_AGENTS) {
+			seen.add(curated);
+		}
+	}
 	for (const config of configs) {
 		if (!config || !isPlainRecord(config.agent)) continue;
 		for (const name of Object.keys(config.agent)) {
@@ -396,6 +414,184 @@ function discoverAvailableAgents(configs: readonly (Record<string, unknown> | nu
 		}
 	}
 	return [...seen];
+}
+
+function rulesEqual(
+	a: PermissionRule,
+	b: Pick<PermissionRule, "permission" | "pattern" | "action">,
+): boolean {
+	return a.permission === b.permission && a.pattern === b.pattern && a.action === b.action;
+}
+
+function findAllSubsequences(
+	haystack: readonly PermissionRule[],
+	needle: readonly Pick<PermissionRule, "permission" | "pattern" | "action">[],
+): number[] {
+	if (needle.length === 0 || haystack.length < needle.length) return [];
+	const hits: number[] = [];
+	for (let i = 0; i <= haystack.length - needle.length; i += 1) {
+		let matched = true;
+		for (let j = 0; j < needle.length; j += 1) {
+			if (!rulesEqual(haystack[i + j]!, needle[j]!)) {
+				matched = false;
+				break;
+			}
+		}
+		if (matched) hits.push(i);
+	}
+	return hits;
+}
+
+function excludeRanges(
+	rules: readonly PermissionRule[],
+	ranges: readonly (readonly [number, number])[],
+): PermissionRule[] {
+	if (ranges.length === 0) return [...rules];
+	return rules.filter((_, index) => !ranges.some(([start, end]) => index >= start && index < end));
+}
+
+/**
+ * Keeps only the last occurrence of each identical `(permission, pattern, action)`
+ * triple within a single contiguous slice. Observationally identical under
+ * last-match-wins evaluation, while preventing self-shadowing duplicates (e.g.
+ * Kilo CLI emitting base defaults twice for `code`).
+ */
+function dedupeSliceKeepLast(rules: readonly PermissionRule[]): PermissionRule[] {
+	const lastIndex = new Map<string, number>();
+	for (let i = 0; i < rules.length; i += 1) {
+		const rule = rules[i]!;
+		lastIndex.set(`${rule.permission}\0${rule.pattern}\0${rule.action}`, i);
+	}
+	return rules.filter(
+		(rule, index) => lastIndex.get(`${rule.permission}\0${rule.pattern}\0${rule.action}`) === index,
+	);
+}
+
+interface DecomposedLiveAgent {
+	readonly hasLiveL1: boolean;
+	readonly l1Rules: readonly PermissionRule[];
+	readonly preConfig: readonly PermissionRule[];
+	readonly guardrails: readonly PermissionRule[];
+}
+
+function splitAgentTail(
+	tail: readonly PermissionRule[],
+	agentConfigLeaves: readonly MergedPermLeaf[],
+): {
+	readonly preConfig: readonly PermissionRule[];
+	readonly guardrails: readonly PermissionRule[];
+} {
+	if (agentConfigLeaves.length === 0) {
+		return { preConfig: dedupeSliceKeepLast(tail), guardrails: [] };
+	}
+	const aHits = findAllSubsequences(tail, agentConfigLeaves);
+	if (aHits.length === 0) {
+		return { preConfig: dedupeSliceKeepLast(tail), guardrails: [] };
+	}
+	const aLast = aHits.at(-1)!;
+	const earlierRanges = aHits
+		.slice(0, -1)
+		.map((start) => [start, start + agentConfigLeaves.length] as const);
+	return {
+		preConfig: dedupeSliceKeepLast(excludeRanges(tail.slice(0, aLast), earlierRanges)),
+		guardrails: dedupeSliceKeepLast(tail.slice(aLast + agentConfigLeaves.length)),
+	};
+}
+
+/**
+ * Splits a live agent's resolved `permission` array from `GET /agent` around the
+ * top-level config rules (L2–L5) and `agent.<name>.permission` (L6 config):
+ * - Rules before L2–L5 belong to L1 (overridable by global/project/Desktop config).
+ * - Rules after L2–L5 belong to L6 (built-in/definition overrides before
+ *   `agent.<name>.permission`, and non-overridable guardrails after it).
+ */
+function decomposeLiveAgentPermissions(
+	liveAgent: InspectedAgent,
+	topLevelLeaves: readonly MergedPermLeaf[],
+	agentConfigLeaves: readonly MergedPermLeaf[],
+	inlineSource: "live" | "preview",
+): DecomposedLiveAgent {
+	const liveRules = liveAgent.permission;
+	if (topLevelLeaves.length > 0) {
+		const tHits = findAllSubsequences(liveRules, topLevelLeaves);
+		if (tHits.length > 0) {
+			const tLast = tHits.at(-1)!;
+			const earlierRanges = tHits
+				.slice(0, -1)
+				.map((start) => [start, start + topLevelLeaves.length] as const);
+			const l1Rules = dedupeSliceKeepLast(excludeRanges(liveRules.slice(0, tLast), earlierRanges));
+			const tail = splitAgentTail(
+				liveRules.slice(tLast + topLevelLeaves.length),
+				agentConfigLeaves,
+			);
+			return { hasLiveL1: true, l1Rules, ...tail };
+		}
+
+		// If a disk config file was edited after `kilo serve` started, anchor on L5
+		// (`KILO_CONFIG_CONTENT`), which matches the running server's spawn env.
+		if (inlineSource === "live") {
+			const inlineLeaves = topLevelLeaves.filter((leaf) => leaf.layer === "inline-content");
+			const iHits = findAllSubsequences(liveRules, inlineLeaves);
+			if (iHits.length > 0) {
+				const iLast = iHits.at(-1)!;
+				const earlierRanges = iHits
+					.slice(0, -1)
+					.map((start) => [start, start + inlineLeaves.length] as const);
+				const prefix = excludeRanges(liveRules.slice(0, iLast), earlierRanges);
+				const nonInlineKeys = new Set(
+					topLevelLeaves
+						.filter((leaf) => leaf.layer !== "inline-content")
+						.map((leaf) => `${leaf.permission}\0${leaf.pattern}\0${leaf.action}`),
+				);
+				let trimEnd = prefix.length;
+				while (trimEnd > 0) {
+					const candidate = prefix[trimEnd - 1]!;
+					if (
+						!nonInlineKeys.has(`${candidate.permission}\0${candidate.pattern}\0${candidate.action}`)
+					) {
+						break;
+					}
+					trimEnd -= 1;
+				}
+				const l1Rules = dedupeSliceKeepLast(prefix.slice(0, trimEnd));
+				const tail = splitAgentTail(
+					liveRules.slice(iLast + inlineLeaves.length),
+					agentConfigLeaves,
+				);
+				return { hasLiveL1: true, l1Rules, ...tail };
+			}
+		}
+
+		// Agents that ignore top-level config (e.g. compaction/summary/title) override everything at L6.
+		return {
+			hasLiveL1: false,
+			l1Rules: [],
+			...splitAgentTail(liveRules, agentConfigLeaves),
+		};
+	}
+
+	if (agentConfigLeaves.length > 0) {
+		const aHits = findAllSubsequences(liveRules, agentConfigLeaves);
+		if (aHits.length > 0) {
+			const aLast = aHits.at(-1)!;
+			const earlierRanges = aHits
+				.slice(0, -1)
+				.map((start) => [start, start + agentConfigLeaves.length] as const);
+			return {
+				hasLiveL1: true,
+				l1Rules: dedupeSliceKeepLast(excludeRanges(liveRules.slice(0, aLast), earlierRanges)),
+				preConfig: [],
+				guardrails: dedupeSliceKeepLast(liveRules.slice(aLast + agentConfigLeaves.length)),
+			};
+		}
+	}
+
+	return {
+		hasLiveL1: true,
+		l1Rules: dedupeSliceKeepLast(liveRules),
+		preConfig: [],
+		guardrails: [],
+	};
 }
 
 interface PermissionMergeSource {
@@ -866,12 +1062,6 @@ export function resolveConfigExplorerModel(
 		}
 	};
 
-	// Layer 1: Built-in Kilo defaults
-	for (const rule of BUILTIN_DEFAULT_RULES) {
-		pushRule("builtin", rule);
-	}
-	const builtinPermCount = BUILTIN_DEFAULT_RULES.length;
-
 	// Layers 2–5: Deep-merged top-level config.permission (exact Kilo key-order & replacement semantics)
 	const mergedTopLevel = mergePermissionLayers(
 		[
@@ -891,25 +1081,8 @@ export function resolveConfigExplorerModel(
 		],
 		toolsByWireName,
 	);
-	for (const leaf of mergedTopLevel.active) {
-		pushRule(leaf.layer, {
-			permission: leaf.permission,
-			pattern: leaf.pattern,
-			action: leaf.action,
-			...(leaf.owner ? { owner: leaf.owner } : {}),
-			...(leaf.toolKey ? { toolKey: leaf.toolKey } : {}),
-			...(leaf.toolTitle ? { toolTitle: leaf.toolTitle } : {}),
-			...(leaf.note ? { note: leaf.note } : {}),
-			mergeShadowed: leaf.shadowed,
-		});
-	}
 
-	const userGlobalPermCount = mergedTopLevel.countsByLayer.get("user-global") ?? 0;
-	const projectPermCount = mergedTopLevel.countsByLayer.get("project") ?? 0;
-	const configDirPermCount = mergedTopLevel.countsByLayer.get("config-dir") ?? 0;
-	const inlinePermCount = mergedTopLevel.countsByLayer.get("inline-content") ?? 0;
-
-	// Layer 6: Per-agent config (agent.<name>.permission deep-merged across Layers 2–5)
+	// Layer 6 config sources: agent.<name>.permission deep-merged across Layers 2–5
 	const agentSources: Array<{
 		readonly sourceLayer: LayerId;
 		readonly raw: unknown;
@@ -950,6 +1123,71 @@ export function resolveConfigExplorerModel(
 			}),
 		toolsByWireName,
 	);
+
+	const liveAgent =
+		snapshot.agents.status === "loaded"
+			? snapshot.agents.agents.find((entry) => entry.name === agent)
+			: undefined;
+	const decomposedLive = liveAgent
+		? decomposeLiveAgentPermissions(
+				liveAgent,
+				mergedTopLevel.active,
+				mergedAgent.active,
+				snapshot.inlineContent.source,
+			)
+		: null;
+
+	// Layer 1: Built-in Kilo defaults (live pre-config agent defaults when available, else static fallback)
+	const liveL1Rules = decomposedLive?.hasLiveL1 ? decomposedLive.l1Rules : null;
+	if (liveL1Rules) {
+		for (const rule of liveL1Rules) {
+			const note = BUILTIN_RULE_NOTES[`${rule.permission}\0${rule.pattern}`];
+			pushRule("builtin", { ...rule, ...(note ? { note } : {}) });
+		}
+	} else {
+		for (const rule of BUILTIN_DEFAULT_RULES) {
+			pushRule("builtin", rule);
+		}
+	}
+	const builtinPermCount = liveL1Rules ? liveL1Rules.length : BUILTIN_DEFAULT_RULES.length;
+
+	// Push Layers 2–5 after Layer 1
+	for (const leaf of mergedTopLevel.active) {
+		pushRule(leaf.layer, {
+			permission: leaf.permission,
+			pattern: leaf.pattern,
+			action: leaf.action,
+			...(leaf.owner ? { owner: leaf.owner } : {}),
+			...(leaf.toolKey ? { toolKey: leaf.toolKey } : {}),
+			...(leaf.toolTitle ? { toolTitle: leaf.toolTitle } : {}),
+			...(leaf.note ? { note: leaf.note } : {}),
+			mergeShadowed: leaf.shadowed,
+		});
+	}
+
+	const userGlobalPermCount = mergedTopLevel.countsByLayer.get("user-global") ?? 0;
+	const projectPermCount = mergedTopLevel.countsByLayer.get("project") ?? 0;
+	const configDirPermCount = mergedTopLevel.countsByLayer.get("config-dir") ?? 0;
+	const inlinePermCount = mergedTopLevel.countsByLayer.get("inline-content") ?? 0;
+
+	// Layer 6: Per-agent overrides in exact Kilo evaluation order:
+	//   1) built-in / definition agent overrides applied after top-level config
+	//   2) agent.<name>.permission from config files (L2–L5)
+	//   3) non-overridable built-in agent guardrails re-applied after agent.<name>.permission
+	const preConfigRules = decomposedLive?.preConfig ?? [];
+	const guardrailRules = decomposedLive?.guardrails ?? [];
+	const preConfigNote =
+		liveAgent?.native === false ? "Agent definition override" : "Built-in agent override";
+	for (const rule of preConfigRules) {
+		const toolMeta = resolveToolOwner(rule.permission, toolsByWireName);
+		pushRule("agent", {
+			...rule,
+			...(toolMeta.owner ? { owner: toolMeta.owner } : {}),
+			...(toolMeta.toolKey ? { toolKey: toolMeta.toolKey } : {}),
+			...(toolMeta.toolTitle ? { toolTitle: toolMeta.toolTitle } : {}),
+			note: preConfigNote,
+		});
+	}
 	for (const leaf of mergedAgent.active) {
 		pushRule("agent", {
 			permission: leaf.permission,
@@ -962,7 +1200,19 @@ export function resolveConfigExplorerModel(
 			mergeShadowed: leaf.shadowed,
 		});
 	}
-	const agentPermCount = mergedAgent.active.length;
+	for (const rule of guardrailRules) {
+		const toolMeta = resolveToolOwner(rule.permission, toolsByWireName);
+		pushRule("agent", {
+			...rule,
+			...(toolMeta.owner ? { owner: toolMeta.owner } : {}),
+			...(toolMeta.toolKey ? { toolKey: toolMeta.toolKey } : {}),
+			...(toolMeta.toolTitle ? { toolTitle: toolMeta.toolTitle } : {}),
+			note: "Built-in agent guardrail",
+		});
+	}
+	const builtInAgentPermCount = preConfigRules.length + guardrailRules.length;
+	const configAgentPermCount = mergedAgent.active.length;
+	const agentPermCount = builtInAgentPermCount + configAgentPermCount;
 
 	// Layer 7: Per-session session.permission
 	const sessionRules = snapshot.sessionPermission?.rules ?? [];
@@ -1007,16 +1257,72 @@ export function resolveConfigExplorerModel(
 			: { status: "empty", note: `${sp.title} (no session rules)` };
 	};
 
+	const agentLayerMeta = (): {
+		readonly status: LayerStatus;
+		readonly note: string;
+		readonly rawRedacted: string | null;
+		readonly parseError?: string;
+	} => {
+		const kindLabel = liveAgent?.native === false ? "definition" : "built-in";
+		let rawRedacted: string | null = null;
+		if (builtInAgentPermCount > 0) {
+			const payload: Record<string, unknown> = {
+				...(preConfigRules.length > 0
+					? {
+							[liveAgent?.native === false ? "definitionOverrides" : "builtInOverrides"]:
+								preConfigRules,
+						}
+					: {}),
+				...(configAgentPermCount > 0 ? { configOverrides: agentRawPermissionObjects } : {}),
+				...(guardrailRules.length > 0 ? { guardrails: guardrailRules } : {}),
+			};
+			rawRedacted = JSON.stringify(payload, undefined, 2);
+		} else if (configAgentPermCount > 0) {
+			rawRedacted = JSON.stringify(agentRawPermissionObjects, undefined, 2);
+		}
+
+		if (agentPermCount > 0) {
+			const note =
+				builtInAgentPermCount > 0 && configAgentPermCount > 0
+					? `${agentPermCount} overrides for ${agent} (${builtInAgentPermCount} ${kindLabel} · ${configAgentPermCount} config)`
+					: builtInAgentPermCount > 0
+						? `${builtInAgentPermCount} ${kindLabel} override${builtInAgentPermCount === 1 ? "" : "s"} for ${agent}`
+						: `${configAgentPermCount} config override${configAgentPermCount === 1 ? "" : "s"} for ${agent}`;
+			return { status: "active", note, rawRedacted };
+		}
+		if (snapshot.agents.status === "server-stopped") {
+			return {
+				status: "empty",
+				note: "Kilo server is stopped (built-in agent overrides unavailable)",
+				rawRedacted: null,
+			};
+		}
+		if (snapshot.agents.status === "unavailable") {
+			const error = snapshot.agents.error ?? "Unavailable";
+			return { status: "error", note: error, rawRedacted: null, parseError: error };
+		}
+		return {
+			status: "empty",
+			note: `No per-agent overrides for ${agent}`,
+			rawRedacted: null,
+		};
+	};
+
+	const agentMeta = agentLayerMeta();
 	const sessionMeta = sessionStatus();
 
 	const layers: LayerSummary[] = [
 		{
 			...LAYER_META.builtin,
-			description: 'Lowest precedence — default agent rules (MCP tools default to "allow").',
+			description: liveL1Rules
+				? `Lowest precedence — built-in Kilo defaults for ${agent} (from running kilo serve).`
+				: 'Lowest precedence — default agent rules (MCP tools default to "allow").',
 			status: "active",
 			permissionCount: builtinPermCount,
 			configSectionCount: 0,
-			rawRedacted: JSON.stringify(BUILTIN_RAW_CONFIG, undefined, 2),
+			rawRedacted: liveL1Rules
+				? JSON.stringify(liveL1Rules, undefined, 2)
+				: JSON.stringify(BUILTIN_RAW_CONFIG, undefined, 2),
 		},
 		{
 			...LAYER_META["user-global"],
@@ -1075,16 +1381,13 @@ export function resolveConfigExplorerModel(
 			...LAYER_META.agent,
 			label: `Per-agent (${agent})`,
 			shortLabel: `${LAYER_META.agent.shortLabel}: ${agent}`,
-			description: `Rules from agent.${agent}.permission override top-level permission blocks.`,
-			status: agentPermCount > 0 ? "active" : "empty",
-			statusNote:
-				agentPermCount > 0
-					? `${agentPermCount} override${agentPermCount === 1 ? "" : "s"} for ${agent}`
-					: `No agent.${agent}.permission overrides`,
+			description: `Built-in agent overrides and agent.${agent}.permission rules override top-level permission blocks.`,
+			status: agentMeta.status,
+			statusNote: agentMeta.note,
 			permissionCount: agentPermCount,
 			configSectionCount: 0,
-			rawRedacted:
-				agentPermCount > 0 ? JSON.stringify(agentRawPermissionObjects, undefined, 2) : null,
+			rawRedacted: agentMeta.rawRedacted,
+			...(agentMeta.parseError ? { parseError: agentMeta.parseError } : {}),
 		},
 		{
 			...LAYER_META.session,
@@ -1128,12 +1431,15 @@ export function resolveConfigExplorerModel(
 		},
 	]);
 
-	const availableAgents = discoverAvailableAgents([
-		snapshot.userGlobal.config,
-		snapshot.project?.config ?? null,
-		snapshot.configDir.config,
-		snapshot.inlineContent.config,
-	]);
+	const availableAgents = discoverAvailableAgents(
+		snapshot.agents.status === "loaded" ? snapshot.agents.agents : [],
+		[
+			snapshot.userGlobal.config,
+			snapshot.project?.config ?? null,
+			snapshot.configDir.config,
+			snapshot.inlineContent.config,
+		],
+	);
 
 	return {
 		agent,

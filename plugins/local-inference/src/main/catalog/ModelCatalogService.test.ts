@@ -45,6 +45,68 @@ describe("ModelCatalogService", () => {
 		expect(catalogSource.list).toHaveBeenCalledTimes(2);
 	});
 
+	it("carries the model's context window into the artifact and its cached snapshot", async () => {
+		const unknown = catalogModel({ id: "unknown", contextWindowSize: 0 });
+		const service = new ModelCatalogService(
+			() => ({ key: "test/catalog", source: source([catalogModel(), unknown]) }),
+			hardware,
+		);
+		expect(service.cachedContextWindow(undefined, "llama")).toBeUndefined();
+
+		await expect(
+			service.resolveArtifact({ modelId: "llama", quantizationId: "llama-q4" }),
+		).resolves.toMatchObject({ contextWindowSize: 131_072 });
+		expect(service.cachedContextWindow(undefined, "llama")).toBe(131_072);
+		expect(service.cachedContextWindow("test/catalog", "unknown")).toBeUndefined();
+		expect(service.cachedContextWindow(undefined, "missing")).toBeUndefined();
+	});
+
+	describe("overlapping reads", () => {
+		/** A source whose reads resolve when the test says, each with its own context window. */
+		function deferredSource() {
+			const reads: Array<(contextWindowSize: number) => void> = [];
+			const catalogSource = source();
+			catalogSource.list.mockImplementation(
+				() =>
+					new Promise((resolve) =>
+						reads.push((contextWindowSize) => {
+							const models = [catalogModel({ contextWindowSize })];
+							resolve({ models, total: models.length });
+						}),
+					),
+			);
+			const service = new ModelCatalogService(
+				() => ({ key: "test/catalog", source: catalogSource }),
+				hardware,
+			);
+			return { service, reads };
+		}
+
+		it("keeps the newest read's snapshot when an older one finishes last", async () => {
+			const { service, reads } = deferredSource();
+			const older = service.list();
+			const newer = service.list();
+
+			reads[1]!(8192);
+			await newer;
+			reads[0]!(131_072);
+			await older;
+
+			expect(service.cachedContextWindow(undefined, "llama")).toBe(8192);
+		});
+
+		it("drops a read that was in flight when the catalog was invalidated", async () => {
+			const { service, reads } = deferredSource();
+			const stale = service.list();
+
+			service.invalidate("test/catalog");
+			reads[0]!(131_072);
+			await stale;
+
+			expect(service.cachedContextWindow(undefined, "llama")).toBeUndefined();
+		});
+	});
+
 	it("refuses a quantization the catalog no longer offers, or that does not fit", async () => {
 		const huge = catalogModel({
 			id: "huge",
@@ -112,6 +174,89 @@ describe("ModelCatalogService", () => {
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(service.list("test/missing")).rejects.toMatchObject({ code: "UNAVAILABLE" });
 	});
+
+	it("carries the model's tool-calling capability into the artifact, only when stated", async () => {
+		const noTools = catalogModel({
+			id: "gemma",
+			capabilities: { chat: true, embedding: false, vision: false, toolCalling: false },
+		});
+		const unknown = catalogModel({
+			id: "nemotron",
+			capabilities: { chat: true, embedding: false, vision: false },
+		});
+		const service = new ModelCatalogService(
+			() => ({ key: "test/catalog", source: source([catalogModel(), noTools, unknown]) }),
+			hardware,
+		);
+
+		await expect(
+			service.resolveArtifact({ modelId: "llama", quantizationId: "llama-q4" }),
+		).resolves.toMatchObject({ toolCalling: true });
+		await expect(
+			service.resolveArtifact({ modelId: "gemma", quantizationId: "llama-q4" }),
+		).resolves.toMatchObject({ toolCalling: false });
+		const artifact = await service.resolveArtifact({
+			modelId: "nemotron",
+			quantizationId: "llama-q4",
+		});
+		expect(artifact).not.toHaveProperty("toolCalling");
+	});
+
+	it("finds a model in a catalog it has already read, without reading it again", async () => {
+		const catalogSource = source();
+		const service = new ModelCatalogService(
+			(key) => (key === "test/other" ? null : { key: "test/catalog", source: catalogSource }),
+			hardware,
+		);
+
+		expect(service.cachedModel(undefined, "llama")).toBeUndefined();
+		await service.list();
+
+		expect(service.cachedModel(undefined, "llama")).toMatchObject({ id: "llama" });
+		expect(service.cachedModel("test/catalog", "missing")).toBeUndefined();
+		expect(service.cachedModel("test/other", "llama")).toBeUndefined();
+		expect(catalogSource.list).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		["that catalog", "test/catalog"],
+		["every catalog", undefined],
+	])(
+		"neither keeps nor reports a read that finishes after %s is invalidated",
+		async (_label, invalidatedKey) => {
+			const catalogSource = source();
+			let finishStaleRead!: (list: Awaited<ReturnType<ModelCatalogSource["list"]>>) => void;
+			catalogSource.list.mockReturnValueOnce(
+				new Promise((resolve) => {
+					finishStaleRead = resolve;
+				}),
+			);
+			const onRead = vi.fn();
+			const service = new ModelCatalogService(
+				() => ({ key: "test/catalog", source: catalogSource }),
+				hardware,
+				onRead,
+			);
+
+			const staleRead = service.list();
+			service.invalidate(invalidatedKey);
+			catalogSource.list.mockResolvedValueOnce({
+				models: [catalogModel({ id: "nemotron" })],
+				total: 1,
+			});
+			await service.list();
+			finishStaleRead({ models: [catalogModel()], total: 1 });
+			await staleRead;
+
+			expect(service.cachedModel(undefined, "nemotron")).toMatchObject({ id: "nemotron" });
+			expect(service.cachedModel(undefined, "llama")).toBeUndefined();
+			expect(onRead).toHaveBeenCalledTimes(1);
+			expect(onRead).toHaveBeenCalledWith(
+				"test/catalog",
+				expect.objectContaining({ models: [expect.objectContaining({ id: "nemotron" })] }),
+			);
+		},
+	);
 
 	it("is unavailable without a catalog", async () => {
 		const service = new ModelCatalogService(() => null, hardware);

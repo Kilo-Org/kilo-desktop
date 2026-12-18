@@ -78,8 +78,12 @@ function resolveEffort(
 	if (effort !== undefined && efforts.some((e) => e.id === effort)) {
 		return effort;
 	}
-	// No per-model default from the provider — prefer medium when present, else first.
-	return efforts.find((option) => option.id === "medium")?.id ?? efforts[0]?.id;
+	// No per-model default from the provider — prefer medium, then high, else the middle effort.
+	return (
+		efforts.find((option) => option.id === "medium")?.id ??
+		efforts.find((option) => option.id === "high")?.id ??
+		efforts[Math.floor(efforts.length / 2)]?.id
+	);
 }
 
 /**

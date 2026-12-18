@@ -39,6 +39,7 @@ function artifact(
 		modelName: "Catalog Model",
 		publisher: "google",
 		quantization: "Q4_K_M",
+		contextWindowSize: 32_768,
 		sizeBytes: bytes.byteLength,
 		sha256: createHash("sha256").update(bytes).digest("hex"),
 		...overrides,
@@ -262,6 +263,7 @@ describe("ModelDownloadManager", () => {
 				modelId: "catalog-model",
 				quantizationId: "catalog-model-q4",
 				publisher: "google",
+				contextWindowSize: 32_768,
 			},
 			managedFile: true,
 			sizeBytes: bytes.byteLength,
@@ -275,6 +277,19 @@ describe("ModelDownloadManager", () => {
 				{ status: "verifying", percentage: 99 },
 				{ status: "completed", percentage: 100 },
 			],
+		);
+	});
+
+	it("saves the catalog's tool-calling capability with the registered model", async () => {
+		const { manager, addModel } = await setup({}, [artifact({ toolCalling: false })]);
+
+		await manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" });
+		await waitForStatus(manager, "completed");
+
+		expect(addModel).toHaveBeenCalledWith(
+			expect.objectContaining({
+				catalog: expect.objectContaining({ modelId: "catalog-model", toolCalling: false }),
+			}),
 		);
 	});
 

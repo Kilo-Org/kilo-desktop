@@ -202,9 +202,17 @@ function UpdateNoticeBar(props: {
 						{versionInfo ? (
 							<div className="text-muted-foreground mb-2.5 flex items-center justify-between gap-2 text-xs">
 								<span className="font-medium">What&apos;s new</span>
-								<code title={versionInfo.full} className="font-mono tabular-nums">
-									{versionInfo.label}
-								</code>
+								<span className="flex items-center gap-1">
+									<code title={versionInfo.full} className="font-mono tabular-nums">
+										{versionInfo.label}
+									</code>
+									{versionInfo.channel ? (
+										<>
+											<span aria-hidden="true">·</span>
+											<span>{versionInfo.channel}</span>
+										</>
+									) : null}
+								</span>
 							</div>
 						) : null}
 						<div className="scroll-fade-y min-h-0 flex-1 overflow-y-auto pr-0.5">

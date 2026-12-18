@@ -48,6 +48,7 @@ import { usePendingInteractions } from "../interactions/PendingInteractionsConte
 import { ReasoningText } from "../thread/reasoning";
 import { getGroupDiffStats } from "./tool-diff-stats";
 import { DiffCounts } from "./tool-ui-shared";
+import { isInlineToolCallPart } from "./toolkit";
 
 /**
  * Thinking segments reuse the reasoning scroll box — capped height with
@@ -871,6 +872,10 @@ const ActivitySubgroupImpl: FC<PropsWithChildren<{ group: GroupLike; kind: Activ
 		typeof soloPart.args?.command === "string" &&
 		soloPart.args.command.trim().length > 0;
 
+	const inlineRows =
+		segment.indices.length > 0 &&
+		segment.indices.every((index) => isInlineToolCallPart(parts[index]));
+
 	if (streamCollapsed && !statusActive && !isSettlingSegment) return null;
 
 	// A single label-only activity is fully described by its header. Multiple
@@ -882,11 +887,12 @@ const ActivitySubgroupImpl: FC<PropsWithChildren<{ group: GroupLike; kind: Activ
 	// that stays manually expandable outside preview mode) must stay unmounted
 	// so their detail body does not flash while the outer collapsible closes.
 	const labelOnly =
-		(LABEL_ONLY_ACTIVITY_KINDS.has(kind) && (kind === "asking" || displayStats.count === 1)) ||
-		(kind !== "thinking" && displayRunning && !runningTerminalHasCommand) ||
-		(displayStats.count === 1 &&
-			!runningTerminalHasCommand &&
-			soloRowHidesItself(kind, parts[segment.indices[0]!]));
+		!inlineRows &&
+		((LABEL_ONLY_ACTIVITY_KINDS.has(kind) && (kind === "asking" || displayStats.count === 1)) ||
+			(kind !== "thinking" && displayRunning && !runningTerminalHasCommand) ||
+			(displayStats.count === 1 &&
+				!runningTerminalHasCommand &&
+				soloRowHidesItself(kind, parts[segment.indices[0]!])));
 	const streamExpandable =
 		kind === "thinking" || segment.indices.length > 1 || hasPendingPermission;
 	if (streamCollapsed && (!streamExpandable || (labelOnly && segment.indices.length <= 1))) {
@@ -894,16 +900,18 @@ const ActivitySubgroupImpl: FC<PropsWithChildren<{ group: GroupLike; kind: Activ
 	}
 
 	const label = active ? meta.liveLabel(stats) : meta.doneLabel(displayStats);
-	const disclosure = !labelOnly && !streamCollapsed;
-	const contentOpen = streamCollapsed
-		? true
-		: labelOnly
-			? kind !== "asking" && segment.indices.length > 1
-			: open;
+	const disclosure = !inlineRows && !labelOnly && !streamCollapsed;
+	const contentOpen =
+		inlineRows || streamCollapsed
+			? true
+			: labelOnly
+				? kind !== "asking" && segment.indices.length > 1
+				: open;
 
-	// One element tree whether the subgroup is a bare row, a streamed list or a
-	// disclosure: a tool finishing turns its label-only row into a disclosure,
-	// and a different tree would remount the rows under it.
+	// One element tree whether the subgroup is an inline row list, a bare row,
+	// a streamed list or a disclosure: a tool finishing can flip `inlineRows`
+	// or turn a label-only row into a disclosure, and a different tree would
+	// remount the rows under it.
 	return (
 		<ActivitySubgroupContext.Provider value={subgroupContext}>
 			<ActivitySubgroupManualOpenContext.Provider value={keepActivitySubgroupOpen}>
@@ -918,7 +926,7 @@ const ActivitySubgroupImpl: FC<PropsWithChildren<{ group: GroupLike; kind: Activ
 						setToggled(next);
 					}}
 				>
-					{streamCollapsed ? null : disclosure ? (
+					{streamCollapsed || inlineRows ? null : disclosure ? (
 						<CollapsibleTrigger className="text-muted-foreground hover:text-foreground flex max-w-full items-center gap-2 py-1 text-sm transition-colors">
 							<ActivityIconStack
 								items={[
@@ -969,7 +977,13 @@ const ActivitySubgroupImpl: FC<PropsWithChildren<{ group: GroupLike; kind: Activ
 						{kind === "thinking" && !labelOnly ? (
 							<ThinkingStreamText streaming={segment.running}>{children}</ThinkingStreamText>
 						) : (
-							<div className="border-border-subtle mt-0.5 mb-1 ml-[12.5px] flex flex-col border-l pl-3">
+							<div
+								className={
+									inlineRows
+										? "flex flex-col"
+										: "border-border-subtle mt-0.5 mb-1 ml-[12.5px] flex flex-col border-l pl-3"
+								}
+							>
 								{children}
 							</div>
 						)}

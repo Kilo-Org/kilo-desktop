@@ -220,9 +220,9 @@ describe("compactModelSettings", () => {
 			maxResponseTokens: 2048,
 			llamaFlags: { "flash-attn": "on" },
 		});
-		expect(compactModelSettings({ includeKiloContext: false })).toBeUndefined();
-		expect(compactModelSettings({ includeKiloContext: true })).toEqual({
-			includeKiloContext: true,
+		expect(compactModelSettings({ includeKiloContext: true })).toBeUndefined();
+		expect(compactModelSettings({ includeKiloContext: false })).toEqual({
+			includeKiloContext: false,
 		});
 	});
 });

@@ -9,6 +9,7 @@ import {
 	isElementVisible,
 } from "@anaconda/playwright-utils";
 
+import { accountData } from "../../testdata/account.js";
 import {
 	SETTINGS_GROUPS,
 	SETTINGS_SECTIONS,
@@ -104,7 +105,10 @@ export class SettingsPage {
 		await expectElementToContainText(
 			this.signInGate(),
 			`${section.title} requires a Kilo account. Sign in to continue.`,
-			{ message: `"${section.title}" should ask a signed-out user to sign in to Kilo` },
+			{
+				message: `"${section.title}" should ask a signed-out user to sign in to Kilo`,
+				timeout: accountData.settledTimeoutMs,
+			},
 		);
 		await expectElementToBeVisible(
 			this.signInButton(),

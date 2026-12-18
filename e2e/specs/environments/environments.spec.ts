@@ -9,9 +9,18 @@ test.describe("Conda environments @smoke", () => {
 	}) => {
 		await appShellPage.verifyShellIsLoaded();
 		await appShellPage.openSettings();
-		await diagnosticsPage.open();
-		await diagnosticsPage.verifyPluginActive("kilo.environments");
-		await diagnosticsPage.openDaemons();
-		await diagnosticsPage.verifyDaemonListed("kilo.environments/bridge");
+		await diagnosticsPage.setEnabledInSettings(true);
+		try {
+			await appShellPage.leaveSettings();
+			await diagnosticsPage.open();
+			await diagnosticsPage.verifyPluginActive("kilo.environments");
+			await diagnosticsPage.openDaemons();
+			await diagnosticsPage.verifyDaemonListed("kilo.environments/bridge");
+		} finally {
+			await diagnosticsPage.closeIfOpen();
+			await appShellPage.openSettingsIfClosed();
+			await diagnosticsPage.setEnabledInSettings(false);
+			await appShellPage.leaveSettings();
+		}
 	});
 });

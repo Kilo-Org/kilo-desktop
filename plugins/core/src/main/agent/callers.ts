@@ -28,3 +28,6 @@ export const PROMPT_ANSWERING_PLUGINS = ["kilo.chat"] as const;
 
 /** Change external AI apps: pairing hands out a token. kilo.shell draws their settings page. */
 export const EXTERNAL_APPS_SETTINGS_PLUGINS = ["kilo.shell"] as const;
+
+/** Read-only config and permission inspection for the Developer Config Explorer. */
+export const CONFIG_INSPECTION_PLUGINS = ["kilo.config-explorer"] as const;

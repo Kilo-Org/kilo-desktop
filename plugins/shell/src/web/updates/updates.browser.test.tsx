@@ -235,6 +235,7 @@ describe("update-ready notice", () => {
 		const popover = page.getByTestId("update-notes-popover");
 		await expect.element(popover).toBeVisible();
 		await expect.element(popover.getByText("v1.0.2", { exact: true })).toBeVisible();
+		await expect.element(popover.getByText("Preview", { exact: true })).toBeVisible();
 		await expect.element(popover.getByText("Reveal the app log", { exact: true })).toBeVisible();
 		await expect
 			.element(popover.getByText("Show kernel restart status", { exact: true }))

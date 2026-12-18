@@ -46,6 +46,13 @@ export const chatActivitySchema = z.object({
 	completedAt: z.number().optional(),
 	/** The last turn's failure, until the next turn starts. */
 	lastError: chatErrorSchema.optional(),
+	/**
+	 * The last time the model's context limit refused a request in this chat
+	 * (a `ContextOverflowError`), with the provider's message. Unlike
+	 * `lastError` it outlives the next turn: Kilo compacts and continues, and
+	 * the compaction shows why.
+	 */
+	lastOverflow: z.object({ message: z.string(), at: z.number() }).optional(),
 	pendingPermissionIds: z.array(z.string()),
 	pendingQuestionIds: z.array(z.string()),
 });

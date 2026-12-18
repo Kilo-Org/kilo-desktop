@@ -1,17 +1,20 @@
-import { ActivityIcon } from "lucide-react";
+import { ActivityIcon, WrenchIcon } from "lucide-react";
 
 import { definePlugin } from "@kilo-desktop/kernel";
 import { RightSidebarPanel, SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
 
+import { DeveloperToolRow } from "../contracts";
+import { DeveloperToolsSettings } from "./DeveloperToolsSettings";
 import { DiagnosticsPanel } from "./diagnostics/DiagnosticsPanel";
-import { DiagnosticsSettings } from "./DiagnosticsSettings";
+import { DiagnosticsToolRow } from "./DiagnosticsToolRow";
 import { DIAGNOSTICS_VISIBLE_STORAGE_KEY, diagnosticsVisibility } from "./visibility";
 
 /**
- * kilo.developer's renderer entry: Diagnostics as a panel in the shell's right
- * sidebar (hidden until enabled in Settings → Developer → Diagnostics), behind
- * the `developer` flag (its manifest `when`). The Developer settings category
- * and the flags it declares are manifest-only.
+ * kilo.developer's renderer entry: the Developer → Tools settings page and
+ * Diagnostics as a panel in the shell's right sidebar (hidden until enabled in
+ * Settings → Developer → Tools), behind the `developer` flag (its manifest
+ * `when`). The Developer settings category and the flags it declares are
+ * manifest-only.
  */
 export const developerWebEntry = definePlugin({
 	register(sdk) {
@@ -33,9 +36,10 @@ export const developerWebEntry = definePlugin({
 			component: DiagnosticsPanel,
 			icon: ActivityIcon,
 		});
-		sdk.extensions.implement(SettingsSection, "diagnostics", {
-			component: DiagnosticsSettings,
-			icon: ActivityIcon,
+		sdk.extensions.implement(SettingsSection, "tools", {
+			component: DeveloperToolsSettings,
+			icon: WrenchIcon,
 		});
+		sdk.extensions.implement(DeveloperToolRow, "diagnostics", DiagnosticsToolRow);
 	},
 });

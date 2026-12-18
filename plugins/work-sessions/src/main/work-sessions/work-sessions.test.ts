@@ -770,3 +770,101 @@ describe("importing origin's work sessions", () => {
 		expect(second.list()).toEqual([]);
 	});
 });
+
+describe("work sessions storage resilience", () => {
+	it("salvages sessions with an unknown isolation kind, skips malformed ones, and allows mutations", async () => {
+		const storage = storageWithWorkspaces();
+		const validSession = {
+			id: "wses_valid",
+			title: "Valid",
+			titleSource: "user",
+			pinned: false,
+			archived: false,
+			archiveChangedAt: 1,
+			workspaceId: "w1",
+			branch: null,
+			directory: "/projects/app",
+			chatIds: [],
+			createdAt: 1,
+			updatedAt: 1,
+		};
+		const futureIsolation = {
+			...validSession,
+			id: "wses_future",
+			title: "Future Isolation",
+			directory: "/isolated/container",
+			branch: "isolated-branch",
+			chatIds: ["ses_future"],
+			isolation: "remote-container",
+			futureExtra: { id: 1 },
+		};
+		storage.saved.set("work-sessions", {
+			workSessions: [null, { id: "wses_corrupt", title: 99 }, validSession, futureIsolation],
+			importedFromOrigin: true,
+			originImportVerified: true,
+			originArchivesReopened: true,
+		});
+
+		const core = new FakeCore();
+		core.chats = [
+			chat("ses_future", {
+				directory: "/different/chat/dir",
+				worktreeBranch: "other-branch",
+				updatedAt: 99,
+			}),
+		];
+		const { workSessions, list, byId } = await boot({ storage, core });
+		await vi.waitFor(() => expect(byId("wses_future")?.updatedAt).toBe(99));
+
+		expect(list().map((entry) => entry.id)).toEqual(["wses_valid", "wses_future"]);
+		expect(byId("wses_future")).toMatchObject({
+			id: "wses_future",
+			title: "Future Isolation",
+			directory: "/isolated/container",
+			branch: "isolated-branch",
+		});
+		expect(byId("wses_future")?.isolation).toBeUndefined();
+
+		await workSessions.methods.rename({ id: "wses_valid", title: "Renamed" });
+		await workSessions.methods.setPinned({ id: "wses_future", pinned: true });
+		expect(byId("wses_valid")?.title).toBe("Renamed");
+		expect(byId("wses_future")?.pinned).toBe(true);
+
+		// Unknown isolation and future fields survive writes so a subsequent launch still guards directory/branch.
+		const persisted = storage.saved.get("work-sessions") as {
+			workSessions: Record<string, unknown>[];
+		};
+		expect(persisted.workSessions[1]).toMatchObject({
+			id: "wses_future",
+			pinned: true,
+			isolation: "remote-container",
+			futureExtra: { id: 1 },
+		});
+		const restartedCore = new FakeCore();
+		restartedCore.chats = [
+			chat("ses_future", {
+				directory: "/different/chat/dir",
+				worktreeBranch: "other-branch",
+				updatedAt: 200,
+			}),
+		];
+		const restarted = await boot({ storage, core: restartedCore });
+		await vi.waitFor(() => expect(restarted.byId("wses_future")?.updatedAt).toBe(200));
+		expect(restarted.byId("wses_future")).toMatchObject({
+			directory: "/isolated/container",
+			branch: "isolated-branch",
+		});
+
+		const corruptStorage = storageWithWorkspaces();
+		corruptStorage.saved.set("work-sessions", {
+			workSessions: "bad",
+			importedFromOrigin: true,
+			originImportVerified: true,
+			originArchivesReopened: true,
+		});
+		const recovered = await boot({ storage: corruptStorage });
+		expect(recovered.list()).toEqual([]);
+		await recovered.workSessions.methods.create({ title: "Fresh" });
+		expect(recovered.list()).toHaveLength(1);
+	});
+});

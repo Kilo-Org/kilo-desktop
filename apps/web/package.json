@@ -32,6 +32,7 @@
 		"@kilo-desktop/plugin-local-inference": "workspace:*",
 		"@kilo-desktop/plugin-marketplace": "workspace:*",
 		"@kilo-desktop/plugin-notebook": "workspace:*",
+		"@kilo-desktop/plugin-pages": "workspace:*",
 		"@kilo-desktop/plugin-shell": "workspace:*",
 		"@kilo-desktop/plugin-terminal": "workspace:*",
 		"@kilo-desktop/plugin-work-sessions": "workspace:*",
@@ -41,7 +42,7 @@
 		"@sentry/react": "catalog:",
 		"@tanstack/react-query": "^5.108.7",
 		"lucide-react": "catalog:",
-		"motion": "^15.0.2",
+		"motion": "^15.0.3",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",
 		"zod": "catalog:"

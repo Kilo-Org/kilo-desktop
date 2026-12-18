@@ -26,6 +26,7 @@ const AREA_OWNERS: Readonly<Record<string, string>> = {
 	environments: "kilo.environments",
 	anaconda: "kilo.anaconda",
 	nvidia: "kilo.nvidia",
+	pages: "kilo.pages",
 	"workspace-board": "kilo.workspace-board",
 };
 

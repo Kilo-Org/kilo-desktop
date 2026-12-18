@@ -4,9 +4,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { KernelError } from "@kilo-desktop/kernel";
-import { GitPatchTooLargeError, type GitPatchFile } from "@kilo-desktop/git-client";
+import {
+	GitNoCommonAncestorError,
+	GitPatchTooLargeError,
+	type GitPatchFile,
+} from "@kilo-desktop/git-client";
 
+import { DIFF_BASE_REF_HEADER, type DiffMode } from "../../contracts";
 import { createGitProtocolHandler, type GitProtocolService } from "./git-protocol";
+import { GitDiffBaseError, type GitServicePatchResult } from "./git-service";
 
 const temporaryDirectories: string[] = [];
 
@@ -21,8 +27,8 @@ afterEach(async () => {
 });
 
 /** Fake service slice with a `releasePatch` spy and a controllable result. */
-function createFakeService(result: () => Promise<GitPatchFile | null>) {
-	const createdPatchOptions: { cwd: string; unlimited?: boolean }[] = [];
+function createFakeService(result: () => Promise<GitServicePatchResult | null>) {
+	const createdPatchOptions: { cwd: string; mode?: DiffMode; unlimited?: boolean }[] = [];
 	const releasePatch = vi.fn(async () => {});
 	const service: GitProtocolService = {
 		async createPatch(options) {
@@ -189,8 +195,8 @@ describe("createGitProtocolHandler", () => {
 		await handler(requestFor("kilo-git://diff/patch?cwd=/repo"));
 		await handler(requestFor("kilo-git://diff/patch?cwd=/repo&unlimited=1"));
 		expect(createdPatchOptions).toEqual([
-			{ cwd: "/repo", unlimited: false },
-			{ cwd: "/repo", unlimited: true },
+			{ cwd: "/repo", mode: "uncommitted", unlimited: false },
+			{ cwd: "/repo", mode: "uncommitted", unlimited: true },
 		]);
 	});
 
@@ -312,5 +318,107 @@ describe("createGitProtocolHandler", () => {
 			requestFor("kilo-git://diff/patch?cwd=/repo", DESKTOP_ORIGIN),
 		);
 		expect(prodResponse.headers.get("Access-Control-Allow-Origin")).toBe(DESKTOP_ORIGIN);
+	});
+
+	it("rejects an invalid mode parameter with 400", async () => {
+		const { service, createdPatchOptions } = createFakeService(async () => null);
+		const handler = createGitProtocolHandler({
+			service,
+			existsDirectory: alwaysExists,
+			allowedOrigins,
+		});
+		const response = await handler(requestFor("kilo-git://diff/patch?cwd=/repo&mode=invalid"));
+		expect(response.status).toBe(400);
+		expect(await response.text()).toContain("`mode`");
+		expect(createdPatchOptions).toEqual([]);
+	});
+
+	it("forwards mode=committed and exposes X-Diff-Base-Ref on streamed and empty responses", async () => {
+		const nonEmpty = await createFilePatch("diff --git a/a.ts b/a.ts\n");
+		const { service, createdPatchOptions } = createFakeService(async () => ({
+			...nonEmpty,
+			baseRef: "origin/main",
+		}));
+		const handler = createGitProtocolHandler({
+			service,
+			existsDirectory: alwaysExists,
+			allowedOrigins,
+		});
+
+		const response = await handler(
+			requestFor("kilo-git://diff/patch?cwd=/repo&mode=committed", DESKTOP_ORIGIN),
+		);
+		expect(response.status).toBe(200);
+		expect(response.headers.get(DIFF_BASE_REF_HEADER)).toBe(encodeURIComponent("origin/main"));
+		expect(response.headers.get("Access-Control-Expose-Headers")).toBe(DIFF_BASE_REF_HEADER);
+		expect(await response.text()).toBe("diff --git a/a.ts b/a.ts\n");
+		expect(createdPatchOptions).toEqual([{ cwd: "/repo", mode: "committed", unlimited: false }]);
+
+		const empty = await createFilePatch("");
+		const emptyFake = createFakeService(async () => ({ ...empty, baseRef: "main" }));
+		const emptyHandler = createGitProtocolHandler({
+			service: emptyFake.service,
+			existsDirectory: alwaysExists,
+			allowedOrigins,
+		});
+		const emptyResponse = await emptyHandler(
+			requestFor("kilo-git://diff/patch?cwd=/repo&mode=committed", DESKTOP_ORIGIN),
+		);
+		expect(emptyResponse.status).toBe(200);
+		expect(emptyResponse.headers.get(DIFF_BASE_REF_HEADER)).toBe("main");
+		expect(emptyResponse.headers.get("Access-Control-Expose-Headers")).toBe(DIFF_BASE_REF_HEADER);
+	});
+
+	it("percent-encodes non-Latin-1 baseRef names in X-Diff-Base-Ref for streamed and empty responses", async () => {
+		const unicodeBase = "origin/リリース-🚀";
+		const nonEmpty = await createFilePatch("diff --git a/a.ts b/a.ts\n");
+		const nonEmptyFake = createFakeService(async () => ({ ...nonEmpty, baseRef: unicodeBase }));
+		const nonEmptyHandler = createGitProtocolHandler({
+			service: nonEmptyFake.service,
+			existsDirectory: alwaysExists,
+			allowedOrigins,
+		});
+		const response = await nonEmptyHandler(
+			requestFor("kilo-git://diff/patch?cwd=/repo&mode=committed", DESKTOP_ORIGIN),
+		);
+		expect(response.status).toBe(200);
+		expect(decodeURIComponent(response.headers.get(DIFF_BASE_REF_HEADER) ?? "")).toBe(unicodeBase);
+		await response.text();
+
+		const empty = await createFilePatch("");
+		const emptyFake = createFakeService(async () => ({ ...empty, baseRef: unicodeBase }));
+		const emptyHandler = createGitProtocolHandler({
+			service: emptyFake.service,
+			existsDirectory: alwaysExists,
+			allowedOrigins,
+		});
+		const emptyResponse = await emptyHandler(
+			requestFor("kilo-git://diff/patch?cwd=/repo&mode=committed", DESKTOP_ORIGIN),
+		);
+		expect(emptyResponse.status).toBe(200);
+		expect(decodeURIComponent(emptyResponse.headers.get(DIFF_BASE_REF_HEADER) ?? "")).toBe(
+			unicodeBase,
+		);
+	});
+
+	it("maps GitDiffBaseError and GitNoCommonAncestorError to 422", async () => {
+		for (const error of [
+			new GitDiffBaseError("Could not determine a default branch to compare against."),
+			new GitNoCommonAncestorError("refs/heads/main", "HEAD"),
+		]) {
+			const { service } = createFakeService(async () => {
+				throw error;
+			});
+			const handler = createGitProtocolHandler({
+				service,
+				existsDirectory: alwaysExists,
+				allowedOrigins,
+			});
+			const response = await handler(
+				requestFor("kilo-git://diff/patch?cwd=/repo&mode=committed", DESKTOP_ORIGIN),
+			);
+			expect(response.status).toBe(422);
+			expect(await response.text()).toBe(error.message);
+		}
 	});
 });

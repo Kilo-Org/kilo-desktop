@@ -95,6 +95,7 @@ import { DelegationGroup } from "../tools/delegation-group";
 import { activityKindFromGroupKey, isDelegationTool } from "../tools/tool-categories";
 import { ToolCallSignInGate } from "../tools/tool-sign-in-card";
 import { ToolCallFallback } from "../tools/tool-ui-inline";
+import { getMcpToolRenderer } from "../tools/toolkit";
 import { TurnWorkFoldContext } from "../tools/turn-work-fold-context";
 import {
 	assistantWorkingIndicatorMode,
@@ -674,7 +675,10 @@ const AssistantMessage: FC = () => {
 									);
 								case "reasoning":
 									return <Reasoning {...part} />;
-								case "tool-call":
+								case "tool-call": {
+									const McpToolRenderer = part.toolUI
+										? undefined
+										: getMcpToolRenderer(part.toolName);
 									return (
 										<>
 											<ToolCallSignInGate
@@ -683,11 +687,17 @@ const AssistantMessage: FC = () => {
 												result={part.result}
 												isError={part.isError}
 											>
-												{part.toolUI ?? <ToolCallFallback {...part} />}
+												{part.toolUI ??
+													(McpToolRenderer ? (
+														<McpToolRenderer {...part} />
+													) : (
+														<ToolCallFallback {...part} />
+													))}
 											</ToolCallSignInGate>
 											<ToolImageAttachments toolCallId={part.toolCallId} />
 										</>
 									);
+								}
 								case "image":
 									return <AssistantImagePart image={part.image} filename={part.filename} />;
 								case "data":

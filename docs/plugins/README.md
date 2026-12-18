@@ -54,7 +54,7 @@ plugin's `./contracts` export, which is the one thing another plugin may
 import (`pnpm lint` checks this).
 
 To see this domain model in the running app, turn on the `developer` flag,
-enable Diagnostics in Settings → Developer → Diagnostics, and open the
+enable Diagnostics in Settings → Developer → Tools, and open the
 Diagnostics panel from the right sidebar: its Extension points, Domain
 objects, Entities, Context keys and Flags tabs list every one, and any id
 there drills into its definition (kind, metadata, state, methods and events as

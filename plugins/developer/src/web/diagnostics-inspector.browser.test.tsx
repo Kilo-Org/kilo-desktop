@@ -147,7 +147,7 @@ describe("diagnostics inspector — extension points", () => {
 		const status = (key: string) =>
 			page.getByTestId(`diagnostics-contribution-row-${key}`).getByTestId("diagnostics-status");
 		await expect.element(status("acme.extra/extra")).toHaveTextContent("active");
-		await expect.element(status("kilo.developer/diagnostics")).toHaveTextContent("active");
+		await expect.element(status("kilo.developer/tools")).toHaveTextContent("active");
 		await expect.element(status("acme.server/models")).toHaveTextContent("unimplemented");
 		await expect.element(status("acme.server/safe")).toHaveTextContent("inactive");
 	});

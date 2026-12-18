@@ -12,7 +12,7 @@ const defaultStorage = (): VisibilityStorage | undefined =>
  * panel contribution is shown (`kilo.domain-map/visible`).
  *
  * Defaults to hidden so turning on the `developer` flag does not add the right
- * sidebar rail until the user opts in from Settings → Developer → Domain Map.
+ * sidebar rail until the user opts in from Settings → Developer → Tools.
  * Persists in `localStorage` across launches and falls back cleanly if storage
  * is unavailable.
  */

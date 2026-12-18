@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { defineDomainObject, type DomainObjectProvider } from "@kilo-desktop/kernel";
 import { testManifest } from "@kilo-desktop/kernel/testing";
+import { developer } from "@kilo-desktop/plugin-developer/testing";
 import { contributor, renderShell, type GuestPlugin } from "@kilo-desktop/plugin-shell/testing";
 
 import manifest from "../../plugin.json";
@@ -11,17 +12,13 @@ import { DOMAIN_MAP_DEFINITIONS } from "../contracts";
 import { domainMapWebEntry } from "../web";
 import { DOMAIN_MAP_VISIBLE_STORAGE_KEY, domainMapVisibility } from "../web/visibility";
 
+export { developer };
+
 export const domainMap: GuestPlugin = {
 	manifest,
 	definitions: DOMAIN_MAP_DEFINITIONS,
 	web: domainMapWebEntry,
 };
-
-/** Declares the `developer` flag and Developer settings category, as kilo.developer does in the app. */
-export const developerFlag = contributor("kilo.developer", {
-	"kernel/flag": [{ id: "developer", description: "Developer tools.", default: false }],
-	"kilo.shell/settings-category": [{ id: "developer", title: "Developer", priority: 100 }],
-});
 
 export const Clock = defineDomainObject({
 	id: "acme.ticker/clock",
@@ -140,7 +137,7 @@ export function resetDomainMapVisibility(): void {
 /** Boots the shell with the map enabled (flag on + opted in) and opens it from the right sidebar's rail. */
 export async function openDomainMap(plugins: readonly GuestPlugin[]) {
 	await page.viewport(1600, 1000);
-	const host = await renderShell([developerFlag, domainMap, ...plugins], {
+	const host = await renderShell([developer, domainMap, ...plugins], {
 		flags: { developer: true },
 	});
 	domainMapVisibility.set(true);

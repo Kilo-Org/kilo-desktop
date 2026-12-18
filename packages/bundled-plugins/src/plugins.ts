@@ -28,6 +28,8 @@ import configExplorerManifest from "@kilo-desktop/plugin-config-explorer/plugin.
 import { CONFIG_EXPLORER_DEFINITIONS } from "@kilo-desktop/plugin-config-explorer/contracts";
 import domainMapManifest from "@kilo-desktop/plugin-domain-map/plugin.json";
 import { DOMAIN_MAP_DEFINITIONS } from "@kilo-desktop/plugin-domain-map/contracts";
+import pagesManifest from "@kilo-desktop/plugin-pages/plugin.json";
+import { PAGES_DEFINITIONS } from "@kilo-desktop/plugin-pages/contracts";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import { SHELL_DEFINITIONS } from "@kilo-desktop/plugin-shell/contracts";
 import terminalManifest from "@kilo-desktop/plugin-terminal/plugin.json";
@@ -60,4 +62,5 @@ export const BUNDLED_PLUGINS: readonly BundledPlugin[] = [
 	{ manifest: developerManifest, definitions: DEVELOPER_DEFINITIONS },
 	{ manifest: configExplorerManifest, definitions: CONFIG_EXPLORER_DEFINITIONS },
 	{ manifest: domainMapManifest, definitions: DOMAIN_MAP_DEFINITIONS },
+	{ manifest: pagesManifest, definitions: PAGES_DEFINITIONS },
 ];

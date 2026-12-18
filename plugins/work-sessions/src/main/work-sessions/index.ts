@@ -21,7 +21,7 @@ import {
 	removeWorkSessionCopy,
 } from "./isolation";
 import { importOriginWorkSessions, reopenOriginArchives } from "./origin";
-import { WorkSessionRegistry } from "./registry";
+import { readStoredWorkSessions, WorkSessionRegistry } from "./registry";
 
 export interface WorkSessionsOptions {
 	readonly createId?: () => string;
@@ -54,12 +54,15 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 	const createId = options.createId ?? (() => `wses_${randomUUID()}`);
 	const now = options.now ?? Date.now;
 	const store = workSessionsStore(sdk);
+	const initial = readStoredWorkSessions(store.snapshot().workSessions, (message) =>
+		sdk.logger.warn(message),
+	);
 
 	let wsCtx: DomainObjectContext<typeof WorkSessions> | undefined;
 	const provider = sdk.domainObjects.provide(WorkSessions, (ctx) => {
 		wsCtx = ctx;
 		return {
-			initialState: { workSessions: store.snapshot().workSessions },
+			initialState: { workSessions: initial.workSessions },
 			methods: {
 				create: async ({ workspaceId, title, isolation }) => {
 					const placement = await placeWorkSession(ctx, workspaceId ?? null, isolation);
@@ -178,7 +181,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 			},
 		};
 	});
-	const registry = new WorkSessionRegistry(store, provider);
+	const registry = new WorkSessionRegistry(store, provider, initial);
 
 	function requireWorkSession(id: string): WorkSession {
 		const workSession = registry.find(id);

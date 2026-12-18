@@ -1,13 +1,14 @@
 import { KernelError, type DomainObjectMethods, type KernelLogger } from "@kilo-desktop/kernel";
 
 import {
-	type Marketplace,
 	type MarketplaceIncludedItem,
 	type MarketplaceInstalled,
-	marketplaceMcpStatusSchema,
 	type MarketplaceMcpStatus,
+	type MarketplaceMcpTransport,
+	marketplaceMcpStatusSchema,
 	type MarketplaceMutationInput,
 	type MarketplaceTarget,
+	type Marketplace,
 	type McpMarketplaceItem,
 } from "../contracts/index";
 import { mcpInstallContent } from "../contracts/mcp-config";
@@ -25,12 +26,20 @@ export interface MarketplaceWorkspace {
 	readonly folders: ReadonlyArray<{ readonly path: string; readonly isPrimary: boolean }>;
 }
 
+export interface MarketplaceWorkSession {
+	readonly id: string;
+	readonly workspaceId: string | null;
+	readonly directory: string | null;
+}
+
 /** What the marketplace reads from the rest of the app (kilo.core, kilo.work-sessions). */
 export interface MarketplaceDependencies {
 	/** How to reach Kilo's server; rejects while it is unavailable. */
 	readonly connect: () => Promise<KiloConnection>;
 	/** The registered workspaces; null without kilo.work-sessions. */
 	readonly workspaces: () => readonly MarketplaceWorkspace[] | null;
+	/** The registered work sessions; optional/null without kilo.work-sessions. */
+	readonly workSessions?: () => readonly MarketplaceWorkSession[] | null;
 	/** MCP servers the app itself adds to Kilo (`kilo.core/mcp-server`). */
 	readonly desktopMcps: () => Promise<ReadonlyArray<{ readonly id: string }>>;
 	readonly fetch: typeof globalThis.fetch;
@@ -135,6 +144,37 @@ function operationError(error: unknown): never {
  * installs without checking). Global inventory is read from the mutation context
  * because Kilo invalidates discovery per directory.
  */
+const kiloConfigMcpSchema = z.object({
+	mcp: z.record(z.string(), z.unknown()).optional(),
+});
+
+function inferMcpTransport(entry: unknown): MarketplaceMcpTransport {
+	if (!entry || typeof entry !== "object") return "unknown";
+	const record = entry as Record<string, unknown>;
+	if (record.type === "remote" || typeof record.url === "string") return "remote";
+	if (record.type === "local" || Array.isArray(record.command)) return "local";
+	return "unknown";
+}
+
+function basicAuthHeader(connection: KiloConnection): string {
+	return `Basic ${Buffer.from(`${connection.username}:${connection.password}`).toString("base64")}`;
+}
+
+function uniqueDirectories(
+	directories: ReadonlyArray<string | undefined>,
+	globalDirectory: string,
+): Array<string | undefined> {
+	const seen = new Set<string>();
+	const result: Array<string | undefined> = [];
+	for (const directory of directories) {
+		const key = directory ?? globalDirectory;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		result.push(directory);
+	}
+	return result;
+}
+
 export function createMarketplaceApi(deps: MarketplaceDependencies): MarketplaceApi {
 	const targets = async (): Promise<MarketplaceTarget[]> => {
 		const listed = deps.workspaces();
@@ -266,18 +306,15 @@ export function createMarketplaceApi(deps: MarketplaceDependencies): Marketplace
 			return { included: [], configured: [], compatibilitySkillIds: new Set() };
 		}
 	};
-	const mcpStatuses = async (
-		selected: MarketplaceTarget | undefined,
+	const mcpStatusesForDirectory = async (
+		connection: KiloConnection,
+		directory: string | undefined,
 	): Promise<Record<string, MarketplaceMcpStatus>> => {
 		try {
-			const connection = await deps.connect();
 			const url = new URL("/mcp", connection.baseUrl);
-			if (selected) url.searchParams.set("directory", selected.directory);
-			const authorization = Buffer.from(`${connection.username}:${connection.password}`).toString(
-				"base64",
-			);
+			if (directory) url.searchParams.set("directory", directory);
 			const response = await deps.fetch(url, {
-				headers: { authorization: `Basic ${authorization}` },
+				headers: { authorization: basicAuthHeader(connection) },
 			});
 			if (!response.ok) throw new Error(`Kilo MCP status returned ${response.status}.`);
 			return z.record(z.string(), marketplaceMcpStatusSchema).parse(await response.json());
@@ -285,6 +322,100 @@ export function createMarketplaceApi(deps: MarketplaceDependencies): Marketplace
 			deps.logger.warn("Could not read Kilo MCP status.", { error });
 			return {};
 		}
+	};
+	const mcpStatuses = async (
+		selected: MarketplaceTarget | undefined,
+	): Promise<Record<string, MarketplaceMcpStatus>> => {
+		try {
+			const connection = await deps.connect();
+			return await mcpStatusesForDirectory(connection, selected?.directory);
+		} catch (error) {
+			deps.logger.warn("Could not read Kilo MCP status.", { error });
+			return {};
+		}
+	};
+	const resolveWorkSessionDirectory = (
+		workSessionId: string | undefined,
+		requiredWorkspaceId: string | undefined,
+	): string | undefined => {
+		if (!workSessionId) return undefined;
+		const session = deps.workSessions?.()?.find((candidate) => candidate.id === workSessionId);
+		if (!session) return undefined;
+		if (requiredWorkspaceId !== undefined && session.workspaceId !== requiredWorkspaceId) {
+			return undefined;
+		}
+		if (session.directory) return session.directory;
+		if (!session.workspaceId) return undefined;
+		return deps
+			.workspaces()
+			?.find((workspace) => workspace.id === session.workspaceId)
+			?.folders.find((folder) => folder.isPrimary)?.path;
+	};
+	const mcpTransportsForDirectory = async (
+		connection: KiloConnection,
+		directory: string | undefined,
+	): Promise<Record<string, MarketplaceMcpTransport>> => {
+		try {
+			const url = new URL("/config", connection.baseUrl);
+			if (directory) url.searchParams.set("directory", directory);
+			const response = await deps.fetch(url, {
+				headers: { authorization: basicAuthHeader(connection) },
+			});
+			if (!response.ok) {
+				deps.logger.warn("Could not read Kilo MCP config.", {
+					directory,
+					status: response.status,
+				});
+				return {};
+			}
+			const parsed = kiloConfigMcpSchema.safeParse(await response.json());
+			if (!parsed.success || !parsed.data.mcp) return {};
+			return Object.fromEntries(
+				Object.entries(parsed.data.mcp).map(([id, entry]) => [id, inferMcpTransport(entry)]),
+			);
+		} catch (error) {
+			deps.logger.warn("Could not read Kilo MCP config.", { directory, error });
+			return {};
+		}
+	};
+	const mcpLocationTransports = async (
+		connection: KiloConnection,
+		availableTargets: MarketplaceTarget[],
+		selected: MarketplaceTarget | undefined,
+	): Promise<Record<string, MarketplaceMcpTransport>> => {
+		const [globalTransports, ...workspaceTransports] = await Promise.all([
+			mcpTransportsForDirectory(connection, undefined),
+			...availableTargets.map((target) => mcpTransportsForDirectory(connection, target.directory)),
+		]);
+		const merged: Record<string, MarketplaceMcpTransport> = { ...globalTransports };
+		for (const transports of workspaceTransports) {
+			for (const [id, transport] of Object.entries(transports)) {
+				if (transport !== "unknown" || !(id in merged)) merged[id] = transport;
+			}
+		}
+		if (selected) {
+			const selectedIndex = availableTargets.indexOf(selected);
+			const selectedTransports =
+				selectedIndex >= 0 ? workspaceTransports[selectedIndex] : undefined;
+			if (selectedTransports) {
+				for (const [id, transport] of Object.entries(selectedTransports)) {
+					if (transport !== "unknown") merged[id] = transport;
+				}
+			}
+		}
+		return merged;
+	};
+	const connectMcpInDirectory = async (
+		connection: KiloConnection,
+		id: string,
+		directory: string | undefined,
+	): Promise<Response> => {
+		const url = new URL(`/mcp/${encodeURIComponent(id)}/connect`, connection.baseUrl);
+		if (directory) url.searchParams.set("directory", directory);
+		return deps.fetch(url, {
+			method: "POST",
+			headers: { authorization: basicAuthHeader(connection) },
+		});
 	};
 	const mcpLocationStatuses = async (availableTargets: MarketplaceTarget[]) => {
 		const [global, ...workspaces] = await Promise.all([
@@ -333,18 +464,20 @@ export function createMarketplaceApi(deps: MarketplaceDependencies): Marketplace
 		const selected = workspaceId
 			? availableTargets.find((target) => target.id === workspaceId)
 			: undefined;
-		const [catalogSnapshot, lists, runtime, locationStatuses, desktopEntries] = await Promise.all([
-			client.list(connection.globalDirectory),
-			Promise.all(
-				availableTargets.map(async (target) => ({
-					target,
-					result: await client.list(target.directory),
-				})),
-			),
-			runtimeItems(selected),
-			mcpLocationStatuses(availableTargets),
-			desktopMcps(),
-		]);
+		const [catalogSnapshot, lists, runtime, locationStatuses, mcpTransports, desktopEntries] =
+			await Promise.all([
+				client.list(connection.globalDirectory),
+				Promise.all(
+					availableTargets.map(async (target) => ({
+						target,
+						result: await client.list(target.directory),
+					})),
+				),
+				runtimeItems(selected),
+				mcpLocationStatuses(availableTargets),
+				mcpLocationTransports(connection, availableTargets, selected),
+				desktopMcps(),
+			]);
 		const globalInstallations = catalogSnapshot.global.map((entry): MarketplaceInstalled => ({
 			...entry,
 			scope: "global",
@@ -434,6 +567,7 @@ export function createMarketplaceApi(deps: MarketplaceDependencies): Marketplace
 			included: [...runtimeIncluded, ...included],
 			mcpStatuses: statuses,
 			mcpInstallationStatuses: mcpInstallationStatuses(locationStatuses),
+			mcpTransports,
 			errors: [
 				...new Set([...catalogSnapshot.errors, ...lists.flatMap(({ result }) => result.errors)]),
 			],
@@ -442,9 +576,81 @@ export function createMarketplaceApi(deps: MarketplaceDependencies): Marketplace
 		};
 	};
 
+	const reconnectRemoteMcps = async ({
+		workSessionId,
+		workspaceId,
+	}: {
+		workSessionId?: string | undefined;
+		workspaceId?: string | undefined;
+	}): Promise<void> => {
+		const [connection, availableTargets, desktopEntries] = await Promise.all([
+			deps.connect(),
+			targets(),
+			desktopMcps(),
+		]);
+		const selected = workspaceId
+			? availableTargets.find((target) => target.id === workspaceId)
+			: undefined;
+		const sessionDirectory = resolveWorkSessionDirectory(workSessionId, selected?.id);
+		const directories = uniqueDirectories(
+			[
+				...(sessionDirectory ? [sessionDirectory] : []),
+				...(selected ? [selected.directory] : []),
+				undefined,
+			],
+			connection.globalDirectory,
+		);
+		const desktopIds = new Set(desktopEntries.map((entry) => entry.id));
+		await Promise.all(
+			directories.map(async (targetDir) => {
+				const [statuses, transports] = await Promise.all([
+					mcpStatusesForDirectory(connection, targetDir),
+					mcpTransportsForDirectory(connection, targetDir),
+				]);
+				const remoteIds = Object.entries(statuses)
+					.filter(
+						([id, status]) =>
+							!desktopIds.has(id) && status.status !== "disabled" && transports[id] === "remote",
+					)
+					.map(([id]) => id);
+				await Promise.all(
+					remoteIds.map(async (id) => {
+						try {
+							const response = await connectMcpInDirectory(connection, id, targetDir);
+							if (!response.ok) {
+								deps.logger.warn("Could not reconnect remote MCP server.", {
+									id,
+									directory: targetDir,
+									status: response.status,
+								});
+							}
+						} catch (error) {
+							deps.logger.warn("Could not reconnect remote MCP server.", {
+								id,
+								directory: targetDir,
+								error,
+							});
+						}
+					}),
+				);
+			}),
+		);
+	};
+
 	return {
 		list: ({ workspaceId }) => snapshot(workspaceId).catch(operationError),
-		refresh: ({ workspaceId }) => snapshot(workspaceId).catch(operationError),
+		refresh: async ({ workspaceId, workSessionId }) => {
+			try {
+				await reconnectRemoteMcps({ workspaceId, workSessionId }).catch((error) => {
+					deps.logger.warn("Could not refresh remote MCP servers during marketplace refresh.", {
+						error,
+					});
+				});
+				return await snapshot(workspaceId);
+			} catch (error) {
+				return operationError(error);
+			}
+		},
 		install: async (input) => {
 			try {
 				const { connection, client } = await cli();
@@ -491,12 +697,9 @@ export function createMarketplaceApi(deps: MarketplaceDependencies): Marketplace
 				]);
 				const url = new URL(`/mcp/${encodeURIComponent(id)}/auth/authenticate`, connection.baseUrl);
 				if (selected) url.searchParams.set("directory", selected.directory);
-				const authorization = Buffer.from(`${connection.username}:${connection.password}`).toString(
-					"base64",
-				);
 				const response = await deps.fetch(url, {
 					method: "POST",
-					headers: { authorization: `Basic ${authorization}` },
+					headers: { authorization: basicAuthHeader(connection) },
 				});
 				if (!response.ok) {
 					throw new KernelError("BUSINESS", "Kilo could not start MCP sign-in.");
@@ -506,6 +709,58 @@ export function createMarketplaceApi(deps: MarketplaceDependencies): Marketplace
 					throw new KernelError("BUSINESS", status.error);
 				}
 				return { ok: true as const };
+			} catch (error) {
+				return operationError(error);
+			}
+		},
+		reconnectMcp: async ({ id, workSessionId, workspaceId, scope }) => {
+			try {
+				if (scope === "workspace" && !workspaceId) {
+					throw new KernelError("BUSINESS", "Select a workspace before continuing.");
+				}
+				const [connection, selected] = await Promise.all([
+					deps.connect(),
+					workspaceId ? resolveWorkspace(workspaceId) : undefined,
+				]);
+				const sessionDirectory = resolveWorkSessionDirectory(workSessionId, selected?.id);
+				const requested: Array<string | undefined> = selected
+					? [selected.directory, ...(sessionDirectory ? [sessionDirectory] : [])]
+					: [undefined, ...(sessionDirectory ? [sessionDirectory] : [])];
+				const directories = uniqueDirectories(requested, connection.globalDirectory);
+				const [primaryDir, ...extraDirs] = directories;
+				const [primaryResponse] = await Promise.all([
+					connectMcpInDirectory(connection, id, primaryDir),
+					...extraDirs.map(async (extraDir) => {
+						try {
+							const response = await connectMcpInDirectory(connection, id, extraDir);
+							if (!response.ok && response.status !== 404) {
+								deps.logger.warn("Could not reconnect MCP in secondary directory.", {
+									id,
+									directory: extraDir,
+									status: response.status,
+								});
+							}
+						} catch (error) {
+							deps.logger.warn("Could not reconnect MCP in secondary directory.", {
+								id,
+								directory: extraDir,
+								error,
+							});
+						}
+					}),
+				]);
+				if (primaryResponse.status === 404) {
+					throw new KernelError("NOT_FOUND", `MCP server "${id}" is not configured.`);
+				}
+				if (!primaryResponse.ok) {
+					throw new KernelError("BUSINESS", `Kilo could not reconnect MCP "${id}".`);
+				}
+				const statuses = await mcpStatusesForDirectory(connection, primaryDir);
+				const status: MarketplaceMcpStatus = statuses[id] ?? {
+					status: "failed",
+					error: "MCP server status was unavailable after reconnect.",
+				};
+				return { ok: true as const, id, status };
 			} catch (error) {
 				return operationError(error);
 			}

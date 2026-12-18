@@ -1402,8 +1402,8 @@ importers:
         specifier: ^5.108.7
         version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
       '@tanstack/react-virtual':
-        specifier: ^3.15.2
-        version: 3.15.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^3.15.3
+        version: 3.15.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -1820,8 +1820,8 @@ importers:
         specifier: ^5.108.7
         version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
       '@tanstack/react-virtual':
-        specifier: ^3.15.2
-        version: 3.15.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^3.15.3
+        version: 3.15.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
         specifier: 'catalog:'
         version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
@@ -2060,8 +2060,8 @@ importers:
         specifier: ^5.108.7
         version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
       '@tanstack/react-virtual':
-        specifier: ^3.15.2
-        version: 3.15.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^3.15.3
+        version: 3.15.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       cmdk:
         specifier: ^1.1.1
         version: 1.1.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2546,8 +2546,8 @@ importers:
         specifier: ^1.171.0
         version: 1.171.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-virtual':
-        specifier: ^3.15.2
-        version: 3.15.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^3.15.3
+        version: 3.15.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
         specifier: 'catalog:'
         version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
@@ -2725,8 +2725,8 @@ importers:
         specifier: ^2.6.0
         version: 2.6.0
       '@tanstack/react-virtual':
-        specifier: ^3.15.2
-        version: 3.15.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^3.15.3
+        version: 3.15.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@types/picomatch':
         specifier: ^4.0.3
         version: 4.0.3
@@ -6588,8 +6588,8 @@ packages:
       react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
       react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
 
-  '@tanstack/react-virtual@3.15.2':
-    resolution: {integrity: sha512-b+P6/6ee+cQBdUuEseYhwfIEDDB57r5oO6AkxzwNyRU4E/Eg2/DWfWkuEOddAUqVlabgA8Zayd8VF+4i3R752g==}
+  '@tanstack/react-virtual@3.15.3':
+    resolution: {integrity: sha512-wKsV7pkmzp0dtZ4NImBaTph4zxYNE8HGSIXod424L4crIFlLkcJU0fxIMeh0SFznTrMV3pXMD6BcNtrn9gCMjw==}
     peerDependencies:
       react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
       react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -6601,8 +6601,8 @@ packages:
   '@tanstack/store@0.11.2':
     resolution: {integrity: sha512-sJ4mjol8uQsHV0gOJzzjwXfh2Fwm+Sz0+8deqiTm4jGbMdjzNSW+xZCFm0kUa870uhd8yi+DpKnZb5Kc4apa0Q==}
 
-  '@tanstack/virtual-core@3.22.0':
-    resolution: {integrity: sha512-3Uej9W/UNzSpO931leTY82LeYfUNkRoZwwh57/ceAqvmq72Hk/LknLOapQEmEskKVX6+nTXMZSJwMtSVH32qSg==}
+  '@tanstack/virtual-core@3.22.1':
+    resolution: {integrity: sha512-2J0eSn/KcSCY9uhKQ9FjCKX3itD2U3rHDbI1cJt6c+0VmQI8Al1urfRsUsRlSS7KuFB4iKNdxg870nazEGUW8A==}
 
   '@testing-library/dom@10.4.2':
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
@@ -13712,9 +13712,9 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
       use-sync-external-store: 1.7.0(react@19.3.1)
 
-  '@tanstack/react-virtual@3.15.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@tanstack/react-virtual@3.15.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@tanstack/virtual-core': 3.22.0
+      '@tanstack/virtual-core': 3.22.1
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
@@ -13727,7 +13727,7 @@ snapshots:
 
   '@tanstack/store@0.11.2': {}
 
-  '@tanstack/virtual-core@3.22.0': {}
+  '@tanstack/virtual-core@3.22.1': {}
 
   '@testing-library/dom@10.4.2':
     dependencies:

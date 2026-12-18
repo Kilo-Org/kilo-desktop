@@ -39,6 +39,7 @@ import {
 } from "../chat/chat-stub-provider-page.js";
 import { FilesPage } from "../files/files-page.js";
 import { KeyboardShortcutsPage } from "../shell/keyboard-shortcuts-page.js";
+import { SettingsPage } from "../shell/settings-page.js";
 import { SessionListPage } from "../work-sessions/session-list-page.js";
 import { NewWorkSessionPage } from "../work-sessions/new-work-session-page.js";
 
@@ -78,6 +79,7 @@ export class NotebookPage {
 	readonly #sessionList = new SessionListPage();
 	readonly #composer = new ChatComposerPage();
 	readonly #chatSettings = new ChatStubProviderPage();
+	readonly #settings = new SettingsPage();
 	readonly #modelSelector = new ChatModelSelectorPage();
 	readonly #createdSessionIds: string[] = [];
 
@@ -527,6 +529,51 @@ export class NotebookPage {
 		return this.addNotebookPane();
 	}
 
+	/** Opens a notebook in a session started in `workspace`. */
+	async openNotebookInWorkspace(workspace: NotebookWorkspace): Promise<string> {
+		await this.#files.startSessionInWorkspace(workspace.path, workspace.name);
+		await this.#rememberSession();
+		return this.addNotebookPane();
+	}
+
+	/**
+	 * The decision is made before the frame connects, so the workspace column
+	 * reporting the runtime as available is the point the filesystem is settled.
+	 * For the cases that expect no file, waiting on the file itself would never
+	 * finish, and waiting on the frame would also wait on the kernel.
+	 */
+	async verifyEnvironmentDecisionSettled(): Promise<void> {
+		await expect
+			.poll(async () => this.#notebookRoomReady(), {
+				message: "The notebook's environment should be decided before its frame connects",
+				timeout: NOTEBOOK_BOOT_TIMEOUT_MS,
+			})
+			.toBe(true);
+	}
+
+	/**
+	 * Turns the environment setting on or off for the next notebook, leaving
+	 * Settings as it found it. It persists in the worker app, so a caller that
+	 * flips it must restore it afterwards.
+	 */
+	async setEnvironmentFileSetting(
+		on: boolean,
+		appShellPage: { openSettings(): Promise<void>; leaveSettings(): Promise<void> },
+	): Promise<void> {
+		const id = notebookData.settings.autoCreateEnvironment.id;
+		await appShellPage.openSettings();
+		await this.#settings.openSection(notebookData.settings.section);
+		const toggle = this.settingsSwitch(id);
+		const checked = (await getAttribute(toggle, "aria-checked")) === "true";
+		if (checked !== on) await click(toggle);
+		await expect
+			.poll(() => getAttribute(toggle, "aria-checked"), {
+				message: "The environment setting should be set",
+			})
+			.toBe(String(on));
+		await appShellPage.leaveSettings();
+	}
+
 	/** The chat holding the prompt it was sent, found by the marker the prompt carried. */
 	async verifyChatHoldsPrompt(marker: string): Promise<void> {
 		await this.#composer.verifyChatStarted(marker);
@@ -775,6 +822,17 @@ export class NotebookPage {
 	async #rememberSession(): Promise<void> {
 		const id = await this.activeSessionId();
 		if (!this.#createdSessionIds.includes(id)) this.#createdSessionIds.push(id);
+	}
+
+	/** The notebook's frame is requesting the app's notebook origin, i.e. its room exists. */
+	async #notebookRoomReady(): Promise<boolean> {
+		return getPage().evaluate(
+			(frameQaId) =>
+				[...document.querySelectorAll(`iframe[data-qa-id="${frameQaId}"]`)].some((frame) =>
+					(frame.getAttribute("src") ?? "").includes("notebook"),
+				),
+			notebookLocators.frame,
+		);
 	}
 
 	async #paneTabIds(): Promise<string[]> {

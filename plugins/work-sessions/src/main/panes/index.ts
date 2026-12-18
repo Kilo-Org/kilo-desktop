@@ -12,8 +12,10 @@ import {
 	createLayout,
 	descriptor,
 	findPaneGroup,
+	flattenPanes,
 	movePaneToGroup,
 	parseLayoutJson,
+	removePane,
 	serializeLayout,
 	setActivePane,
 } from "@kilo-desktop/pane-layout";
@@ -80,6 +82,29 @@ interface StoredPanes {
 }
 
 /**
+ * Drops closed or missing pane IDs from a serialized `PaneLayout` so persisted
+ * layouts never retain stale references, and clears `layout` when no panes
+ * remain. Non-PaneLayout strings (e.g. from another arrangement) pass through
+ * unchanged while panes exist.
+ */
+function pruneLayout(layout: string | null, panes: readonly Pane[]): string | null {
+	if (layout === null || panes.length === 0) return null;
+	const parsed = parseLayoutJson(layout);
+	if (!parsed) return layout;
+	const live = new Set(panes.map((pane) => pane.id));
+	const stale = flattenPanes(parsed).filter((entry) => !live.has(entry.id));
+	if (stale.length === 0) return layout;
+	let pruned = parsed;
+	for (const entry of stale) pruned = removePane(pruned, entry.id);
+	return pruned.groups.length > 0 ? serializeLayout(pruned) : null;
+}
+
+function withPrunedLayout(record: WorkSessionPanes): WorkSessionPanes {
+	const layout = pruneLayout(record.layout, record.panes);
+	return layout === record.layout ? record : { ...record, layout };
+}
+
+/**
  * Reads persisted panes per work session so an unknown arrangement (from an
  * optional plugin or another branch) falls back to `"tiles"` without losing
  * the session's open panes, layout, or active pane, and malformed panes or
@@ -104,8 +129,14 @@ export function readStoredPanes(
 		}
 		const direct = workSessionPanesSchema.safeParse(entry);
 		if (direct.success) {
-			byWorkSession[workSessionId] = direct.data;
-			rawByWorkSession.set(workSessionId, entry);
+			const normalized = withPrunedLayout(direct.data);
+			byWorkSession[workSessionId] = normalized;
+			rawByWorkSession.set(
+				workSessionId,
+				normalized.layout === direct.data.layout || !isRecord(entry)
+					? entry
+					: { ...entry, layout: normalized.layout },
+			);
 			continue;
 		}
 		if (
@@ -118,8 +149,14 @@ export function readStoredPanes(
 				warn(
 					`Work session "${workSessionId}" has unknown pane arrangement ${JSON.stringify(entry.arrangement)}; falling back to "tiles".`,
 				);
-				byWorkSession[workSessionId] = fallback.data;
-				rawByWorkSession.set(workSessionId, entry);
+				const normalized = withPrunedLayout(fallback.data);
+				byWorkSession[workSessionId] = normalized;
+				rawByWorkSession.set(
+					workSessionId,
+					normalized.layout === fallback.data.layout
+						? entry
+						: { ...entry, layout: normalized.layout },
+				);
 				continue;
 			}
 		}
@@ -146,7 +183,10 @@ export function readStoredPanes(
 				: droppedPanes > 0
 					? (salvagedPanes[0]?.id ?? null)
 					: null;
-		const layout = typeof entry.layout === "string" ? entry.layout : null;
+		const layout = pruneLayout(
+			typeof entry.layout === "string" ? entry.layout : null,
+			salvagedPanes,
+		);
 		const salvaged = workSessionPanesSchema.safeParse({
 			panes: salvagedPanes,
 			activePaneId,
@@ -231,18 +271,20 @@ export function activatePanes(sdk: PluginSdk, options: PanesOptions = {}): void 
 					current.activePaneId === paneId
 						? (rest[Math.min(index, rest.length - 1)]?.id ?? null)
 						: current.activePaneId;
-				write(workSessionId, { ...current, panes: rest, activePaneId });
+				const layout = pruneLayout(current.layout, rest);
+				write(workSessionId, { ...current, panes: rest, activePaneId, layout });
 				panes.emit("closed", { workSessionId, pane });
 				track(sdk, "pane-closed", { paneType: paneTypeOf(pane.kind) });
 				return { closed: true };
 			},
 			setLayout: ({ workSessionId, layout, activePaneId }) => {
+				if (!Object.hasOwn(panes.state.byWorkSession, workSessionId)) return;
 				const current = of(workSessionId);
 				const knownActive =
 					activePaneId === null || current.panes.some((pane) => pane.id === activePaneId);
 				write(workSessionId, {
 					...current,
-					layout,
+					layout: pruneLayout(layout, current.panes),
 					...(activePaneId !== undefined && knownActive ? { activePaneId } : {}),
 				});
 			},

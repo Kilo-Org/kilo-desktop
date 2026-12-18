@@ -1,3 +1,6 @@
+import { ref } from "@kilo-desktop/kernel";
+import { Chat } from "@kilo-desktop/plugin-core/contracts";
+
 import type { Pane, PaneArrangement, WorkSession, WorkSessionPanes } from "../../contracts/model";
 
 /*
@@ -73,6 +76,7 @@ function readEntry(entry: UnknownRecord, workSession: WorkSession): WorkSessionP
 	const tabs = Array.isArray(entry.tabs)
 		? entry.tabs.flatMap((tab) => readTab(tab, entry) ?? [])
 		: [];
+	const firstChatId = workSession.chatIds[0];
 	const agent: Pane[] =
 		entry.chatPaneOpen === false
 			? []
@@ -81,6 +85,7 @@ function readEntry(entry: UnknownRecord, workSession: WorkSession): WorkSessionP
 						id: agentPaneId(workSession.id),
 						kind: AGENT_PANE_KIND,
 						title: workSession.title,
+						...(firstChatId ? { object: ref(Chat, firstChatId) } : {}),
 						metadata: {},
 						ordinal: 1,
 					},

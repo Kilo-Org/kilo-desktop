@@ -282,6 +282,95 @@ describe("panes", () => {
 		});
 	});
 
+	it("prunes closed panes from the persisted layout and clears it when the last pane closes", async () => {
+		const { panes, workSession, of } = await boot();
+		const target = { workSessionId: workSession.id };
+		const first = await panes.methods.open({ ...target, kind: "test.panes/terminal" });
+		const second = await panes.methods.open({ ...target, kind: "test.panes/editor" });
+		const layout = createLayout([
+			{ id: first.id, kind: "tool", title: first.title },
+			{ id: second.id, kind: "document", title: second.title },
+		]);
+		await panes.methods.setLayout({ ...target, layout: serializeLayout(layout) });
+
+		await panes.methods.close({ ...target, paneId: first.id });
+		const afterFirstClose = parseLayoutJson(of()?.layout);
+		expect(afterFirstClose?.groups.flatMap((group) => group.tabs.map((tab) => tab.id))).toEqual([
+			second.id,
+		]);
+
+		await panes.methods.close({ ...target, paneId: second.id });
+		expect(of()?.panes).toEqual([]);
+		expect(of()?.layout).toBeNull();
+	});
+
+	it("drops stale pane references in setLayout and refuses to create a record for an unopened session", async () => {
+		const { panes, workSession, of } = await boot();
+		const target = { workSessionId: workSession.id };
+		const staleOnly = createLayout([{ id: "pane_gone", kind: "agent", title: "Gone" }]);
+
+		await panes.methods.setLayout({ ...target, layout: serializeLayout(staleOnly) });
+		expect(of()).toBeUndefined();
+
+		const live = await panes.methods.open({ ...target, kind: "test.panes/terminal" });
+		const mixed = createLayout([
+			{ id: "pane_gone", kind: "agent", title: "Gone" },
+			{ id: live.id, kind: "tool", title: live.title },
+		]);
+		await panes.methods.setLayout({ ...target, layout: serializeLayout(mixed) });
+		const pruned = parseLayoutJson(of()?.layout);
+		expect(pruned?.groups.flatMap((group) => group.tabs.map((tab) => tab.id))).toEqual([live.id]);
+
+		await panes.methods.close({ ...target, paneId: live.id });
+		await panes.methods.setLayout({ ...target, layout: serializeLayout(staleOnly) });
+		expect(of()?.layout).toBeNull();
+	});
+
+	it("prunes stale layout references when loading persisted panes", async () => {
+		const storage = storageWithWorkspaces();
+		const livePane = {
+			id: "pane_live",
+			kind: "test.panes/terminal",
+			title: "Terminal",
+			metadata: {},
+			ordinal: 1,
+		};
+		const mixedLayout = serializeLayout(
+			createLayout([
+				{ id: "pane_stale", kind: "agent", title: "Stale" },
+				{ id: livePane.id, kind: "tool", title: livePane.title },
+			]),
+		);
+		const emptiedLayout = serializeLayout(
+			createLayout([{ id: "pane_stale", kind: "agent", title: "Stale" }]),
+		);
+		storage.saved.set("panes", {
+			byWorkSession: {
+				wses_mixed: {
+					panes: [livePane],
+					activePaneId: livePane.id,
+					layout: mixedLayout,
+					arrangement: "tiles",
+				},
+				wses_emptied: {
+					panes: [],
+					activePaneId: null,
+					layout: emptiedLayout,
+					arrangement: "tiles",
+				},
+			},
+		});
+
+		const { of } = await boot(storage);
+
+		expect(
+			parseLayoutJson(of("wses_mixed")?.layout)?.groups.flatMap((group) =>
+				group.tabs.map((tab) => tab.id),
+			),
+		).toEqual([livePane.id]);
+		expect(of("wses_emptied")?.layout).toBeNull();
+	});
+
 	it("opens objects in the highest-priority matching opener's pane, reusing the object's pane", async () => {
 		const { panes, workSession, of } = await boot();
 		const open = (ref: { type: string; id: string }) =>

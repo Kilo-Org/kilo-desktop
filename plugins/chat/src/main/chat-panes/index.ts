@@ -183,11 +183,38 @@ export function activateChatPanes(sdk: PluginSdk): void {
 			const records = panes.getState().byWorkSession;
 			for (const workSession of candidates) {
 				const firstChatId = workSession.chatIds[0];
-				if (!firstChatId || records[workSession.id]) continue;
+				if (!firstChatId) continue;
+				const paneId = adoptedAgentPaneId(workSession.id);
+				const existing = records[workSession.id];
+				if (existing) {
+					const unlinkedAdopted = existing.panes.find(
+						(pane) =>
+							pane.id === paneId && pane.kind === AGENT_PANE_KIND && paneChatId(pane) === null,
+					);
+					if (
+						unlinkedAdopted &&
+						!existing.panes.some(
+							(pane) => pane.kind === AGENT_PANE_KIND && paneChatId(pane) === firstChatId,
+						)
+					) {
+						panes.methods
+							.update({
+								workSessionId: workSession.id,
+								paneId,
+								object: chatPaneObject(firstChatId),
+							})
+							.catch((error: unknown) =>
+								ctx.logger.warn(
+									`Could not link the agent pane of work session ${workSession.id}: ${errorText(error)}`,
+								),
+							);
+					}
+					continue;
+				}
 				panes.methods
 					.open({
 						workSessionId: workSession.id,
-						paneId: adoptedAgentPaneId(workSession.id),
+						paneId,
 						kind: AGENT_PANE_KIND,
 						title: workSession.title,
 						object: chatPaneObject(firstChatId),

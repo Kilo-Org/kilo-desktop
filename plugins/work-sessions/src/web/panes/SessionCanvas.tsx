@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { KernelWindows } from "@kilo-desktop/kernel";
-import { useContextKey, useDomainObject } from "@kilo-desktop/kernel/web";
+import { useContextKey, useDomainObject, useExtensions } from "@kilo-desktop/kernel/web";
 import { findPaneGroup, serializeLayout, type PaneLayout } from "@kilo-desktop/pane-layout";
 import { SHELL_CANVAS_ATTRIBUTE } from "@kilo-desktop/plugin-shell/contracts";
 import {
@@ -11,10 +11,23 @@ import {
 	EmptyTitle,
 } from "@kilo-desktop/ui/components/empty";
 
-import { Panes, type Pane, type WorkSession, type WorkSessionPanes } from "../../contracts";
+import {
+	arrangementIdOf,
+	PaneArrangement,
+	Panes,
+	type Pane,
+	type WorkSession,
+	type WorkSessionPanes,
+} from "../../contracts";
 import { PaneCanvas } from "../canvas/PaneCanvas";
 import { paneMoves } from "../canvas/pane-moves";
-import { closePane, launchPane, panesInOrder, saveLayout } from "../shared/pane-actions";
+import {
+	closePane,
+	launchPane,
+	panesInOrder,
+	registerLayoutFlush,
+	saveLayout,
+} from "../shared/pane-actions";
 import { implementationOf, usePaneKinds, type CanvasPaneKind } from "../shared/pane-kinds";
 import { usePaneTitles } from "../shared/pane-title";
 import { reportFailure } from "../shared/report-failure";
@@ -52,8 +65,12 @@ function useCoalescedLayoutSave(workSessionId: string, state: WorkSessionPanes) 
 	const [saver] = useState(() => new CoalescedLayoutSave());
 	const basis = saveBasisOf(state);
 	useEffect(() => saver.supersede(workSessionId, basis), [saver, workSessionId, basis]);
+	useEffect(
+		() => registerLayoutFlush(workSessionId, () => saver.flush(workSessionId)),
+		[saver, workSessionId],
+	);
 	// Leaving the session (or the canvas unmounting) saves what is waiting.
-	useEffect(() => () => saver.flush(workSessionId), [saver, workSessionId]);
+	useEffect(() => () => void saver.flush(workSessionId), [saver, workSessionId]);
 	return {
 		schedule: (panes: PanesHandle, layout: PaneLayout) =>
 			saver.schedule(panes, workSessionId, basis, layout),
@@ -77,12 +94,13 @@ class CoalescedLayoutSave {
 		readonly layout: PaneLayout;
 	} | null = null;
 	private timer: ReturnType<typeof setTimeout> | undefined;
+	private inFlight: Promise<void> | null = null;
 
 	schedule(panes: PanesHandle, workSessionId: string, basis: string, layout: PaneLayout) {
-		if (this.queued && this.queued.workSessionId !== workSessionId) this.flush();
+		if (this.queued && this.queued.workSessionId !== workSessionId) void this.flush();
 		this.queued = { panes, workSessionId, basis, layout };
 		clearTimeout(this.timer);
-		this.timer = setTimeout(() => this.flush(), LAYOUT_SAVE_DELAY_MS);
+		this.timer = setTimeout(() => void this.flush(), LAYOUT_SAVE_DELAY_MS);
 	}
 
 	/** The active pane the waiting save will record, if one waits. */
@@ -99,16 +117,23 @@ class CoalescedLayoutSave {
 	}
 
 	/** Saves the waiting layout now; with `workSessionId`, only if it belongs to that session. */
-	flush(workSessionId?: string) {
-		if (workSessionId !== undefined && this.queued?.workSessionId !== workSessionId) return;
+	flush(workSessionId?: string): Promise<void> {
+		if (workSessionId !== undefined && this.queued?.workSessionId !== workSessionId) {
+			return this.inFlight ?? Promise.resolve();
+		}
 		clearTimeout(this.timer);
 		this.timer = undefined;
 		const queued = this.queued;
 		this.queued = null;
-		if (!queued) return;
-		void saveLayout(queued.panes, queued.workSessionId, queued.layout).catch(
-			reportFailure("Could not save the layout", "The panes went back to where they were."),
-		);
+		if (!queued) return this.inFlight ?? Promise.resolve();
+		const run = () => saveLayout(queued.panes, queued.workSessionId, queued.layout);
+		const pending = (this.inFlight ? this.inFlight.then(run) : run())
+			.catch(reportFailure("Could not save the layout", "The panes went back to where they were."))
+			.finally(() => {
+				if (this.inFlight === pending) this.inFlight = null;
+			});
+		this.inFlight = pending;
+		return pending;
 	}
 }
 
@@ -121,7 +146,11 @@ class CoalescedLayoutSave {
  */
 export function SessionCanvas({ workSession }: { readonly workSession: WorkSession }) {
 	const panes = useDomainObject(Panes);
+	const contributedArrangements = useExtensions(PaneArrangement);
 	const state = useWorkSessionPanes(workSession.id);
+	const activeArrangement = contributedArrangements.find(
+		(entry) => entry.implementation !== undefined && arrangementIdOf(entry) === state.arrangement,
+	)?.implementation;
 	const kinds = usePaneKinds();
 	const titles = usePaneTitles(state.panes, kinds);
 	const titleOf = (pane: Pane) => titles.get(pane.id) ?? pane.title;
@@ -185,6 +214,7 @@ export function SessionCanvas({ workSession }: { readonly workSession: WorkSessi
 			<PaneCanvas
 				layout={layout}
 				arrangement={state.arrangement}
+				{...(activeArrangement ? { activeArrangement } : {})}
 				kinds={kinds.inSession}
 				onLayoutChange={changeLayout}
 				onSelectPane={(paneId) => {

@@ -12,7 +12,7 @@ import {
 import {
 	EMPTY_WORK_SESSION_PANES,
 	type Pane,
-	type PaneArrangement,
+	type PaneArrangementId,
 	type PaneImplementation,
 	type Panes,
 	type WorkSessionPanes,
@@ -27,6 +27,23 @@ export type PanePlacement =
 	| { readonly into: string }
 	| { readonly beside: "after" | "below" }
 	| undefined;
+
+const pendingLayoutFlushes = new Map<string, () => Promise<void>>();
+
+/** Registers a work session canvas's debounced layout saver so pane mutations flush it first. */
+export function registerLayoutFlush(workSessionId: string, flush: () => Promise<void>): () => void {
+	pendingLayoutFlushes.set(workSessionId, flush);
+	return () => {
+		if (pendingLayoutFlushes.get(workSessionId) === flush) {
+			pendingLayoutFlushes.delete(workSessionId);
+		}
+	};
+}
+
+/** Flushes any debounced canvas layout save before main-process pane mutations read the layout. */
+export async function flushPendingLayout(workSessionId: string): Promise<void> {
+	await pendingLayoutFlushes.get(workSessionId)?.();
+}
 
 export function sessionPanesOf(panes: PanesHandle, workSessionId: string): WorkSessionPanes {
 	return panes.getState().byWorkSession[workSessionId] ?? EMPTY_WORK_SESSION_PANES;
@@ -62,6 +79,7 @@ export async function launchPane(
 	layoutKindOf: (kind: string) => LayoutKind,
 	placement?: PanePlacement,
 ): Promise<LaunchedPane> {
+	await flushPendingLayout(workSessionId);
 	const before = sessionPanesOf(panes, workSessionId);
 	const anchor = sessionLayout(before, layoutKindOf);
 	const anchorGroup = anchor.activePaneId ? findPaneGroup(anchor, anchor.activePaneId) : undefined;
@@ -78,8 +96,15 @@ export async function launchPane(
 	const target = anchorGroup?.id;
 	if (!target) return { pane, opened };
 	const position: DropPosition = placement.beside;
+	const latest = sessionPanesOf(panes, workSessionId);
 	const layout = sessionLayout(
-		{ ...before, panes: [...before.panes, pane], activePaneId: pane.id },
+		{
+			...latest,
+			panes: latest.panes.some((existing) => existing.id === pane.id)
+				? latest.panes
+				: [...latest.panes, pane],
+			activePaneId: pane.id,
+		},
 		layoutKindOf,
 	);
 	await saveLayout(panes, workSessionId, movePane(layout, pane.id, target, position));
@@ -102,6 +127,7 @@ export async function closePane(
 	paneId: string,
 	implementationOf: (kind: string) => PaneImplementation | undefined,
 ): Promise<boolean> {
+	await flushPendingLayout(workSessionId);
 	const pane = sessionPanesOf(panes, workSessionId).panes.find(
 		(candidate) => candidate.id === paneId,
 	);
@@ -155,9 +181,10 @@ export async function closePanes(
 export async function setArrangement(
 	panes: PanesHandle,
 	workSessionId: string,
-	arrangement: PaneArrangement,
+	arrangement: PaneArrangementId,
 	track: Track,
 ): Promise<void> {
+	await flushPendingLayout(workSessionId);
 	await panes.methods.setArrangement({ workSessionId, arrangement });
 	track("layout-arrangement-changed", { arrangement });
 }

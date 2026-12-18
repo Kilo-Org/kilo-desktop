@@ -1,7 +1,7 @@
-import { useContextKey, useDomainObject } from "@kilo-desktop/kernel/web";
+import { useContextKey, useDomainObject, useExtensions } from "@kilo-desktop/kernel/web";
 
-import { CHAT_LAYOUTS_FLAG_KEY, LayoutPresets, Panes } from "../../contracts";
-import { applyLayoutTemplate } from "../layouts/layout-template";
+import { CHAT_LAYOUTS_FLAG_KEY, LayoutPresets, PaneArrangement, Panes } from "../../contracts";
+import { applyLayoutTemplate, templateArrangementsOf } from "../layouts/layout-template";
 import { sessionPanesOf } from "./pane-actions";
 import { usePaneKinds } from "./pane-kinds";
 import { reportFailure } from "./report-failure";
@@ -17,12 +17,13 @@ export function useDefaultLayout(): (workSessionId: string) => Promise<void> {
 	const presets = useDomainObject(LayoutPresets);
 	const panes = useDomainObject(Panes);
 	const kinds = usePaneKinds();
+	const arrangements = templateArrangementsOf(useExtensions(PaneArrangement));
 	return async (workSessionId) => {
 		if (!enabled || !presets || !panes) return;
 		const { presets: saved, defaultPresetId } = presets.getState();
 		const preset = saved.find((entry) => entry.id === defaultPresetId);
 		if (!preset || sessionPanesOf(panes, workSessionId).panes.length > 0) return;
-		await applyLayoutTemplate(panes, workSessionId, preset.template, kinds).catch(
+		await applyLayoutTemplate(panes, workSessionId, preset.template, kinds, { arrangements }).catch(
 			reportFailure("Could not apply the default layout", "The session started empty."),
 		);
 	};

@@ -103,6 +103,42 @@ describe("layout presets", () => {
 		).rejects.toMatchObject({ code: "VALIDATION" });
 	});
 
+	it("persists optional arrangementData on templates and rejects oversized payloads", async () => {
+		const { layouts, storage } = await boot();
+		const arrangementData = {
+			"test.arrangements/floating": {
+				frames: { g1: { x: 40, y: 50, width: 480, height: 360, zIndex: 1 } },
+			},
+		};
+
+		const saved = await layouts.methods.save({
+			name: "Floating",
+			template: {
+				...TEMPLATE,
+				arrangement: "test.arrangements/floating",
+				arrangementData,
+			},
+		});
+		expect(saved.template.arrangementData).toEqual(arrangementData);
+
+		const restarted = await boot({ storage });
+		expect(restarted.layouts.getState().presets[0]?.template.arrangementData).toEqual(
+			arrangementData,
+		);
+
+		await expect(
+			layouts.methods.save({
+				name: "Huge",
+				template: {
+					...TEMPLATE,
+					arrangementData: {
+						"test.arrangements/floating": { blob: "x".repeat(60_000) },
+					},
+				},
+			}),
+		).rejects.toMatchObject({ code: "VALIDATION" });
+	});
+
 	it("adopts origin's presets once, mapping slot types to pane kinds", async () => {
 		const v1 = (slots: { id: string; type: string }[]) => ({
 			version: 1,
@@ -231,7 +267,7 @@ describe("layout presets", () => {
 		});
 	});
 
-	it("normalizes presets with an unknown arrangement and extra fields, keeping untouched raw data on disk across mutations", async () => {
+	it("preserves custom arrangements and extra fields on disk across mutations, and falls back invalid arrangements to tiles", async () => {
 		const storage = createMemoryStorage("/data/kilo.work-sessions");
 		const desktopPreset = {
 			id: "desktop-1",
@@ -241,10 +277,19 @@ describe("layout presets", () => {
 				arrangement: "kilo.work-session-desktop/desktop",
 				arrangementData: { windows: { "slot-1": { x: 10, y: 20, width: 600, height: 400 } } },
 			},
+			futureMeta: { version: 3 },
+		};
+		const invalidArrangementPreset = {
+			id: "invalid-arr-1",
+			name: "Legacy",
+			template: {
+				...TEMPLATE,
+				arrangement: "",
+			},
 		};
 		const validPreset = { id: "valid-1", name: "Tiles", template: TEMPLATE };
 		storage.saved.set("layout-presets", {
-			presets: [validPreset, desktopPreset],
+			presets: [validPreset, desktopPreset, invalidArrangementPreset],
 			defaultPresetId: " desktop-1 ",
 			importedFromOrigin: true,
 		});
@@ -257,6 +302,11 @@ describe("layout presets", () => {
 				{
 					id: "desktop-1",
 					name: "Desktop",
+					template: desktopPreset.template,
+				},
+				{
+					id: "invalid-arr-1",
+					name: "Legacy",
 					template: { ...TEMPLATE, arrangement: "tiles" },
 				},
 			],
@@ -269,17 +319,18 @@ describe("layout presets", () => {
 		expect(layouts.getState().presets.map((preset) => [preset.id, preset.name])).toEqual([
 			["valid-1", "Renamed Tiles"],
 			["desktop-1", "Desktop"],
+			["invalid-arr-1", "Legacy"],
 			["preset-1", "Added"],
 		]);
 		const persisted = storage.saved.get("layout-presets") as { presets: unknown[] };
 		expect(persisted.presets[1]).toEqual(desktopPreset);
 
-		// Renaming the normalized preset updates its name while preserving its future template on disk.
+		// Renaming the preset updates its name while preserving its future fields on disk.
 		await layouts.methods.rename({ id: "desktop-1", name: "Desktop Renamed" });
 		const afterRename = storage.saved.get("layout-presets") as { presets: unknown[] };
 		expect(afterRename.presets[1]).toEqual({ ...desktopPreset, name: "Desktop Renamed" });
 
-		// Explicitly saving over the normalized preset replaces its template on disk.
+		// Explicitly saving over the preset replaces its entry on disk.
 		const replacementTemplate = { ...TEMPLATE, arrangement: "carousel" as const };
 		await layouts.methods.save({
 			id: "desktop-1",
@@ -294,6 +345,7 @@ describe("layout presets", () => {
 		});
 
 		await layouts.methods.remove({ id: "valid-1" });
+		await layouts.methods.remove({ id: "invalid-arr-1" });
 		const restarted = await boot({ storage });
 		expect(restarted.layouts.getState()).toEqual({
 			presets: [

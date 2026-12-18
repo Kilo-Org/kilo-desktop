@@ -16,6 +16,7 @@ import {
 type DropHandlers = {
 	canDrop?: ((drop: PaneDrop) => boolean) | undefined;
 	onDrop?: ((drop: PaneDrop) => void) | undefined;
+	onDetachPane?: ((paneId: string, point: { x: number; y: number }) => void) | undefined;
 };
 type Drag = {
 	origin: PaneDragSource;
@@ -33,7 +34,7 @@ type Drag = {
  * Layout changes commit once on drop, so previews never remount pane content.
  * Every cancellation path removes the preview and releases capture and timers.
  */
-export function usePaneDrag({ onDrop, canDrop }: DropHandlers) {
+export function usePaneDrag({ onDrop, canDrop, onDetachPane }: DropHandlers) {
 	const stripRef = useRef<HTMLDivElement>(null);
 	const dragRef = useRef<Drag | null>(null);
 	const suppressClickRef = useRef<Pick<PaneDrop, "kind" | "sourceId"> | null>(null);
@@ -147,8 +148,38 @@ export function usePaneDrag({ onDrop, canDrop }: DropHandlers) {
 		const drag = dragRef.current;
 		if (!drag || drag.pointerId !== event.pointerId) return;
 		const drop = drag.active?.target.drop;
+		const hadGhost = Boolean(drag.ghost);
+		const { kind, sourceId, source, canvas } = drag.origin;
 		cleanup();
-		if (!cancelled && drop) onDrop?.(drop);
+		if (cancelled) return;
+		if (drop) {
+			onDrop?.(drop);
+			return;
+		}
+		if (hadGhost && kind === "pane" && onDetachPane && canvas.dataset.dragMode === "floating") {
+			const surface =
+				canvas.querySelector<HTMLElement>("[data-pane-arrangement-surface]") ?? canvas;
+			const surfaceRect = surface.getBoundingClientRect();
+			const ownGroup = source.closest<HTMLElement>("[data-pane-group-id]");
+			const ownRect = ownGroup?.getBoundingClientRect();
+			const insideSurface =
+				event.clientX >= surfaceRect.left &&
+				event.clientX <= surfaceRect.right &&
+				event.clientY >= surfaceRect.top &&
+				event.clientY <= surfaceRect.bottom;
+			const insideOwnGroup =
+				ownRect !== undefined &&
+				event.clientX >= ownRect.left &&
+				event.clientX <= ownRect.right &&
+				event.clientY >= ownRect.top &&
+				event.clientY <= ownRect.bottom;
+			if (insideSurface && !insideOwnGroup) {
+				onDetachPane(sourceId, {
+					x: event.clientX - surfaceRect.left,
+					y: event.clientY - surfaceRect.top,
+				});
+			}
+		}
 	};
 
 	return { stripRef, suppressClickRef, startPointerDrag, onPointerDrag, finishPointerDrag };

@@ -1,5 +1,7 @@
 export const ARRANGEMENTS = ["tiles", "carousel"] as const;
-export type Arrangement = (typeof ARRANGEMENTS)[number];
+export type BuiltinArrangement = (typeof ARRANGEMENTS)[number];
+/** Open arrangement identifier: a built-in arrangement or a plugin contribution id. */
+export type Arrangement = string;
 
 export const PANE_KINDS = ["agent", "document", "notebook", "tool"] as const;
 export type PaneKind = (typeof PANE_KINDS)[number];
@@ -37,6 +39,8 @@ export type PaneLayout = {
 	groups: PaneGroup[];
 	activePaneId: string;
 	sizes: Record<string, number>;
+	/** Opaque per-arrangement state keyed by arrangement id, preserved across serialization and group edits. */
+	arrangementData?: Record<string, unknown>;
 };
 
 export type PaneColumn = {
@@ -779,19 +783,10 @@ export function projectLayout(
 		return { visible: [], groups: [], columns: [], overflowIds: [] };
 	}
 
-	let widths: Map<string, number>;
-	switch (arrangement) {
-		case "tiles":
-			widths = fittedWidths(columns, Math.max(0, viewportWidth), PANE_GAP);
-			break;
-		case "carousel":
-			widths = new Map(columns.map((column) => [column.id, column.width]));
-			break;
-		default: {
-			const exhaustive: never = arrangement;
-			return exhaustive;
-		}
-	}
+	const widths =
+		arrangement === "tiles"
+			? fittedWidths(columns, Math.max(0, viewportWidth), PANE_GAP)
+			: new Map(columns.map((column) => [column.id, column.width]));
 
 	const projectedColumns = columns.map((column) =>
 		projectColumn(column, widths.get(column.id) ?? column.width),
@@ -854,6 +849,13 @@ function parseGroup(value: unknown): PaneGroup | null {
 	return group;
 }
 
+function parseArrangementData(value: unknown): Record<string, unknown> | undefined {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+	const entries = Object.entries(value as Record<string, unknown>);
+	if (entries.length === 0) return undefined;
+	return Object.fromEntries(entries);
+}
+
 export function serializeLayout(layout: PaneLayout): string {
 	return JSON.stringify(layout);
 }
@@ -886,17 +888,20 @@ export function parseLayoutJson(value: unknown): PaneLayout | null {
 	}
 
 	const sizes: Record<string, number> = {};
+	const knownGroupIds = new Set(groupIds);
 	if (record.sizes && typeof record.sizes === "object" && !Array.isArray(record.sizes)) {
-		const knownGroupIds = new Set(groupIds);
 		for (const [id, width] of Object.entries(record.sizes as Record<string, unknown>)) {
 			if (knownGroupIds.has(id) && isFiniteNumber(width)) sizes[id] = width;
 		}
 	}
-	return {
+	const arrangementData = parseArrangementData(record.arrangementData);
+	const layout: PaneLayout = {
 		groups: compactPinnedColumns(normalizeGroups(list, sizes), sizes),
 		activePaneId: record.activePaneId,
 		sizes,
 	};
+	if (arrangementData) layout.arrangementData = arrangementData;
+	return layout;
 }
 
 export function preferredWidthForKind(kind: PaneKind): number {

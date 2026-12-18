@@ -262,7 +262,9 @@ describe("Manage workspaces", () => {
 
 		await manager().getByRole("button", { name: "Edit App" }).click();
 
-		await expect.element(formDialog().getByTestId("workspace-folder-unavailable")).toBeVisible();
+		await expect
+			.element(formDialog().getByTestId("workspace-folder-unavailable"))
+			.toHaveTextContent("This folder is unavailable.");
 	});
 });
 

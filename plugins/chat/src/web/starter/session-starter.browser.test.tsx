@@ -57,14 +57,30 @@ describe("the New Session page's composer", () => {
 		}
 	});
 
-	it("tucks a draft-footer warning under the composer", async () => {
-		await renderChat({ starter: {}, unavailableFolderIds: ["f-lib"] });
+	it("joins a draft-footer warning flush under the composer with copy and a settings action", async () => {
+		const host = await renderChat({ starter: {}, unavailableFolderIds: ["f-lib"] });
 
 		const footer = page.getByTestId("kilo-composer-draft-footer");
-		await expect.element(footer.getByTestId("kilo-composer-unavailable-folders")).toBeVisible();
+		const warning = footer.getByTestId("kilo-composer-unavailable-folders");
+		await expect.element(warning).toBeVisible();
+		await expect.element(warning.getByText("1 workspace folder is unavailable.")).toBeVisible();
 		const composer = document.querySelector(".aui-composer-root")!.getBoundingClientRect();
-		// Tucked: the strip starts under the composer's rounded bottom edge.
-		expect(footer.element().getBoundingClientRect().top).toBeLessThan(composer.bottom);
+		// Joined flush beneath the composer without overlapping its translucent bottom edge.
+		expect(footer.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			composer.bottom - 0.5,
+		);
+
+		await warning.getByRole("button", { name: "Open workspace settings" }).click();
+		expect(host.workspaceEdited).toHaveBeenCalledWith({ workspaceId: "w-app" });
+	});
+
+	it("pluralizes the draft-footer warning when multiple workspace folders are unavailable", async () => {
+		await renderChat({ starter: {}, unavailableFolderIds: ["f-app", "f-lib"] });
+
+		const warning = page
+			.getByTestId("kilo-composer-draft-footer")
+			.getByTestId("kilo-composer-unavailable-folders");
+		await expect.element(warning.getByText("2 workspace folders are unavailable.")).toBeVisible();
 	});
 
 	it("starts the work session on the first send, with the chat and an Agent pane for it, then opens it", async () => {

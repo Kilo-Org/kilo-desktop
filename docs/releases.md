@@ -91,7 +91,7 @@ it, so running it twice is harmless.
 Desktop's Kilo config ownership file (`.kilo-desktop-ownership.json`) follows the same rule. A
 build treats an ownership file with a higher version as read-only and reports changes to its
 entries as errors instead of rewriting it. Builds before this guard rewrite any other version as
-their own (4, or 5 from the Config Explorer on) and drop fields they don't know, so its version only
+their own (4, or 5 from #455 on) and drop fields they don't know, so its version only
 goes up together with the data version; until then, new fields must be safe for those builds to
 drop.
 

@@ -16,7 +16,7 @@ const LEGACY_OWNERSHIP_SIDECAR_FILENAMES = [
 ] as const;
 const OBSOLETE_LOCAL_PROVIDER_ENTRY_NAME = "anaconda-local";
 // Builds before the data version guard rewrite any other version as their own
-// (4, or 5 from the Config Explorer on), keeping only the fields they know.
+// (4, or 5 from #455 on), keeping only the fields they know.
 // Raise this only alongside the data version (apps/desktop dataVersion.ts),
 // which keeps older builds off newer data; until then, add only fields they
 // can safely drop.

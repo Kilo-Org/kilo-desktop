@@ -96,6 +96,50 @@ describe("agent panes for chat-adopted work sessions", () => {
 		]);
 		expect(workSessions!.calls.open).toHaveBeenCalledTimes(1);
 	});
+
+	it("repairs an adopted agent pane missing its chat object without touching user draft panes", async () => {
+		const { workSessions } = await bootChatMain({
+			chats: [chat("ses_a"), chat("ses_b")],
+			workSessions: {
+				workSessions: [
+					workSession({ id: "wses_broken", title: "Migrated", chatIds: ["ses_a"] }),
+					workSession({ id: "wses_draft", title: "Has draft", chatIds: ["ses_b"] }),
+				],
+				panes: {
+					wses_broken: record(
+						agentPane({ id: "agent:wses_broken", title: "New session", object: undefined }),
+					),
+					wses_draft: record(
+						agentPane({ id: "pane_user_draft", title: "Agent", object: undefined }),
+					),
+				},
+			},
+		});
+		await settle();
+
+		expect(workSessions!.panesOf("wses_broken").panes[0]?.object).toEqual(ref(Chat, "ses_a"));
+		expect(workSessions!.panesOf("wses_draft").panes[0]?.object).toBeUndefined();
+	});
+
+	it("ignores Object.prototype keys when checking existing pane records", async () => {
+		const { workSessions } = await bootChatMain({
+			chats: [chat("ses_proto"), chat("ses_ok")],
+			workSessions: {
+				workSessions: [
+					workSession({ id: "constructor", title: "Proto", chatIds: ["ses_proto"] }),
+					workSession({ id: "wses_ok", title: "Normal", chatIds: ["ses_ok"] }),
+				],
+				panes: {
+					wses_ok: record(
+						agentPane({ id: "agent:wses_ok", title: "New session", object: undefined }),
+					),
+				},
+			},
+		});
+		await settle();
+
+		expect(workSessions!.panesOf("wses_ok").panes[0]?.object).toEqual(ref(Chat, "ses_ok"));
+	});
 });
 
 describe("agent pane titles", () => {

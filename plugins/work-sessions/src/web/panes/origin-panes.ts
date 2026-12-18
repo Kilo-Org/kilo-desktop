@@ -76,6 +76,7 @@ async function reopen(
 			kind: pane.kind,
 			title: pane.title,
 			...(pane.iconKey ? { iconKey: pane.iconKey } : {}),
+			...(pane.object ? { object: pane.object } : {}),
 			metadata: pane.metadata,
 			activate: false,
 		});

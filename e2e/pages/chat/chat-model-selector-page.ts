@@ -174,10 +174,16 @@ export class ChatModelSelectorPage {
 	}
 
 	/** The selected model's name, read from the trigger so no list row has to be mounted. */
-	async readSelectedModelName(): Promise<string | null> {
+	async readSelectedModelName(): Promise<string> {
 		const value = this.trigger().locator('[data-slot="model-selector-value"]');
-		if ((await getAttribute(value, "data-model-selected")) !== "true") return null;
-		return (await getText(this.trigger().locator('[data-slot="model-selector-name"]'))).trim();
+		if ((await getAttribute(value, "data-model-selected")) !== "true") {
+			throw new Error("The composer has no selected model to capture.");
+		}
+		const name = (
+			await getText(this.trigger().locator('[data-slot="model-selector-name"]'))
+		).trim();
+		if (!name) throw new Error("The composer model selector shows no model name to capture.");
+		return name;
 	}
 
 	async verifyTriggerContains(text: string): Promise<void> {
@@ -192,12 +198,8 @@ export class ChatModelSelectorPage {
 		});
 	}
 
-	/** Re-selects the captured model by name; the picker must be open, and nothing is selected to restore otherwise. */
-	async restoreModel(name: string | null): Promise<void> {
-		if (!name) {
-			await this.closeWithEscape();
-			return;
-		}
+	/** Re-selects the captured model by name; the picker must be open. */
+	async restoreModel(name: string): Promise<void> {
 		await this.searchModels(name);
 		const option = getLocator('[data-qa-id^="kilo-model-option-"]').filter({ hasText: name });
 		await expectElementToHaveCount(option, 1, {

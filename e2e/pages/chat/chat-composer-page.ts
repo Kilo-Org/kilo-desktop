@@ -388,17 +388,14 @@ export class ChatComposerPage {
 		await clear(this.messageInput());
 	}
 
-	/** Each chrome control renders exactly once and lands inside the window. */
+	/** Each chrome control renders exactly once, inside the window and unobscured. */
 	async verifyComposerControlsInBounds(): Promise<void> {
 		const controls: Array<[string, Locator]> = [
-			["Add attachment", this.addAttachmentButton()],
-			["Send", this.sendButton()],
-			["agent selector", getLocatorByTestId("kilo-agent-selector-trigger", { onlyVisible: true })],
-			["model selector", getLocatorByTestId("kilo-model-selector-trigger", { onlyVisible: true })],
-			[
-				"approval selector",
-				getLocatorByTestId("kilo-approval-selector-trigger", { onlyVisible: true }),
-			],
+			["attach", this.addAttachmentButton()],
+			["send", this.sendButton()],
+			["agent", getLocatorByTestId("kilo-agent-selector-trigger", { onlyVisible: true })],
+			["model", getLocatorByTestId("kilo-model-selector-trigger", { onlyVisible: true })],
+			["approval", getLocatorByTestId("kilo-approval-selector-trigger", { onlyVisible: true })],
 		];
 		const viewport = await getPage().evaluate(() => ({
 			width: window.innerWidth,

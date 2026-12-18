@@ -45,7 +45,7 @@ test("composer controls render, stay in view, and restore their values @packaged
 	await chatModeSelectorPage.verifyTriggerLabel(modeLabels[defaultMode]);
 
 	await chatModelSelectorPage.openModelSelector();
-	const originalModel = await chatModelSelectorPage.readCurrentModelOptionId();
+	const originalModel = await chatModelSelectorPage.readSelectedModelName();
 	await chatModelSelectorPage.verifyMenuOpen();
 	await chatModelSelectorPage.selectCustomProviderRail(CUSTOM_PROVIDER_ID);
 	await chatModelSelectorPage.selectModel(CUSTOM_MODEL_OPTION_ID);

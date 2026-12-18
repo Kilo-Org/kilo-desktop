@@ -173,11 +173,11 @@ export class ChatModelSelectorPage {
 		await click(this.modelOption(modelId));
 	}
 
-	async readCurrentModelOptionId(): Promise<string | null> {
-		const selected = getLocator('[data-qa-id^="kilo-model-option-"][data-current="true"]');
-		if (!(await isElementVisible(selected))) return null;
-		const qaId = await getAttribute(selected, "data-qa-id");
-		return qaId ? qaId.slice(MODEL_OPTION_TEST_ID_PREFIX.length) : null;
+	/** The selected model's name, read from the trigger so no list row has to be mounted. */
+	async readSelectedModelName(): Promise<string | null> {
+		const value = this.trigger().locator('[data-slot="model-selector-value"]');
+		if ((await getAttribute(value, "data-model-selected")) !== "true") return null;
+		return (await getText(this.trigger().locator('[data-slot="model-selector-name"]'))).trim();
 	}
 
 	async verifyTriggerContains(text: string): Promise<void> {
@@ -192,14 +192,21 @@ export class ChatModelSelectorPage {
 		});
 	}
 
-	/** Re-selects modelId, searching for it first when the list is long; a no-op when it is undefined. */
-	async restoreModel(modelId: string | null): Promise<void> {
-		if (!modelId) {
+	/** Re-selects the captured model by name; the picker must be open, and nothing is selected to restore otherwise. */
+	async restoreModel(name: string | null): Promise<void> {
+		if (!name) {
 			await this.closeWithEscape();
 			return;
 		}
-		await this.searchModels(modelId);
-		await click(this.modelOption(modelId));
+		await this.searchModels(name);
+		const option = getLocator('[data-qa-id^="kilo-model-option-"]').filter({ hasText: name });
+		await expectElementToHaveCount(option, 1, {
+			message: `Searching for "${name}" should show exactly one model option`,
+		});
+		await click(option);
+		await expectElementToContainText(this.trigger(), name, {
+			message: `The model selector should show "${name}" again`,
+		});
 	}
 
 	async searchModels(query: string): Promise<void> {

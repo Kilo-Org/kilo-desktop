@@ -1,4 +1,3 @@
-import si from "systeminformation";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { LocalInferenceUsage } from "../../contracts";
@@ -10,6 +9,19 @@ import {
 	gpuMemoryBytesFromControllers,
 	usageFromSamples,
 } from "./resourceUsage";
+
+// systeminformation 6 exports non-configurable getters, so spying on the
+// module namespace fails; replace the module instead.
+const systemInformation = vi.hoisted(() => ({
+	cpuCurrentLoad: vi.fn(),
+	cpuCurrentSpeed: vi.fn(),
+	gpu: vi.fn(),
+	mem: vi.fn(),
+	powerShellStart: vi.fn(),
+	powerShellRelease: vi.fn(),
+}));
+
+vi.mock("systeminformation", () => systemInformation);
 
 const GIBIBYTE = 1024 ** 3;
 
@@ -26,6 +38,7 @@ const EMPTY_USAGE: LocalInferenceUsage = {
 
 afterEach(() => {
 	vi.restoreAllMocks();
+	for (const mock of Object.values(systemInformation)) mock.mockReset();
 });
 
 describe("LocalInferenceUsageCollector", () => {
@@ -53,9 +66,9 @@ describe("LocalInferenceUsageCollector", () => {
 
 describe("TieredUsageSampler", () => {
 	it("returns an empty snapshot when system probes fail", async () => {
-		vi.spyOn(si, "currentLoad").mockRejectedValue(new Error("CPU unavailable"));
-		vi.spyOn(si, "cpuCurrentSpeed").mockRejectedValue(new Error("CPU speed unavailable"));
-		vi.spyOn(si, "mem").mockRejectedValue(new Error("memory unavailable"));
+		systemInformation.cpuCurrentLoad.mockRejectedValue(new Error("CPU unavailable"));
+		systemInformation.cpuCurrentSpeed.mockRejectedValue(new Error("CPU speed unavailable"));
+		systemInformation.mem.mockRejectedValue(new Error("memory unavailable"));
 		const sampler = createTieredUsageSampler({
 			readGpu: async () => ({ memoryUsedBytes: null, memoryTotalBytes: null }),
 		});

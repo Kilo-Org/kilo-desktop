@@ -42,11 +42,15 @@ test.describe("Notebook environment file @packaged", () => {
 	const mustRestoreSetting = { value: false };
 
 	test.afterEach(async ({ appShellPage, notebookPage }, testInfo) => {
-		if (testInfo.status !== testInfo.expectedStatus) return;
+		// Restore the setting before anything can return early: it persists in the
+		// shared worker app, so a failure after it was turned off would otherwise
+		// leave every later notebook spec with a different environment. Best-effort,
+		// so a restore failure cannot mask the one that failed the test.
 		if (mustRestoreSetting.value) {
 			mustRestoreSetting.value = false;
-			await notebookPage.setEnvironmentFileSetting(true, appShellPage);
+			await notebookPage.setEnvironmentFileSetting(true, appShellPage).catch(() => undefined);
 		}
+		if (testInfo.status !== testInfo.expectedStatus) return;
 		await notebookPage.cleanup();
 	});
 

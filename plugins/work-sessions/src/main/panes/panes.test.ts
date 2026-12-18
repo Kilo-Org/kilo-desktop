@@ -371,6 +371,41 @@ describe("panes", () => {
 		expect(of("wses_emptied")?.layout).toBeNull();
 	});
 
+	it("leaves untouched unknown-arrangement disk layouts intact when loading or mutating other sessions", async () => {
+		const storage = storageWithWorkspaces();
+		const staleLayout = serializeLayout(
+			createLayout([{ id: "pane_stale", kind: "agent", title: "Stale" }]),
+		);
+		const emptyCustomDesktop = {
+			panes: [],
+			activePaneId: null,
+			layout: '{"desktopVersion":2}',
+			arrangement: "kilo.work-session-desktop/desktop",
+		};
+		const staleUnknownArrangement = {
+			panes: [],
+			activePaneId: null,
+			layout: staleLayout,
+			arrangement: "kilo.work-session-desktop/desktop",
+		};
+		storage.saved.set("panes", {
+			byWorkSession: {
+				wses_empty_custom: emptyCustomDesktop,
+				wses_stale_unknown: staleUnknownArrangement,
+			},
+		});
+
+		const { panes, workSession, of } = await boot(storage);
+
+		expect(of("wses_empty_custom")?.layout).toBe('{"desktopVersion":2}');
+		expect(of("wses_stale_unknown")?.layout).toBeNull();
+
+		await panes.methods.open({ workSessionId: workSession.id, kind: "test.panes/terminal" });
+		const persisted = storage.saved.get("panes") as { byWorkSession: Record<string, unknown> };
+		expect(persisted.byWorkSession.wses_empty_custom).toEqual(emptyCustomDesktop);
+		expect(persisted.byWorkSession.wses_stale_unknown).toEqual(staleUnknownArrangement);
+	});
+
 	it("opens objects in the highest-priority matching opener's pane, reusing the object's pane", async () => {
 		const { panes, workSession, of } = await boot();
 		const open = (ref: { type: string; id: string }) =>

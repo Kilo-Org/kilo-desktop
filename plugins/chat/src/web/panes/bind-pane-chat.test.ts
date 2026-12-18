@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { KernelError } from "@kilo-desktop/kernel";
+
 import { chatPaneObject } from "../../contracts";
 import { bindChatToPane } from "./bind-pane-chat";
 
@@ -37,8 +39,8 @@ describe("bindChatToPane", () => {
 		expect(onFailure).not.toHaveBeenCalled();
 	});
 
-	it("stops immediately on NOT_FOUND without retrying", async () => {
-		const notFound = Object.assign(new Error("Pane gone"), { code: "NOT_FOUND" });
+	it("stops immediately on KernelError NOT_FOUND without retrying", async () => {
+		const notFound = new KernelError("NOT_FOUND", "Pane gone");
 		const update = vi.fn().mockRejectedValue(notFound);
 		const wait = vi.fn(async () => {});
 		const onFailure = vi.fn();
@@ -55,6 +57,29 @@ describe("bindChatToPane", () => {
 		expect(update).toHaveBeenCalledTimes(1);
 		expect(wait).not.toHaveBeenCalled();
 		expect(onFailure).toHaveBeenCalledWith(notFound);
+	});
+
+	it("still retries unbranded errors that happen to carry code NOT_FOUND", async () => {
+		const unbranded = Object.assign(new Error("Transient lookup"), { code: "NOT_FOUND" });
+		const update = vi.fn().mockRejectedValueOnce(unbranded).mockResolvedValueOnce(undefined);
+		const waits: number[] = [];
+
+		const linked = await bindChatToPane(
+			{ methods: { update } as never },
+			"wses_1",
+			"pane_1",
+			"ses_1",
+			{
+				retryDelaysMs: [150, 500],
+				wait: async (ms) => {
+					waits.push(ms);
+				},
+			},
+		);
+
+		expect(linked).toBe(true);
+		expect(update).toHaveBeenCalledTimes(2);
+		expect(waits).toEqual([150]);
 	});
 
 	it("reports failure after exhausting retries or when panes is unavailable", async () => {

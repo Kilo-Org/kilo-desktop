@@ -185,7 +185,9 @@ export function activateChatPanes(sdk: PluginSdk): void {
 				const firstChatId = workSession.chatIds[0];
 				if (!firstChatId) continue;
 				const paneId = adoptedAgentPaneId(workSession.id);
-				const existing = records[workSession.id];
+				const existing = Object.hasOwn(records, workSession.id)
+					? records[workSession.id]
+					: undefined;
 				if (existing) {
 					const unlinkedAdopted = existing.panes.find(
 						(pane) =>

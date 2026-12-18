@@ -85,12 +85,13 @@ interface StoredPanes {
  * Drops closed or missing pane IDs from a serialized `PaneLayout` so persisted
  * layouts never retain stale references, and clears `layout` when no panes
  * remain. Non-PaneLayout strings (e.g. from another arrangement) pass through
- * unchanged while panes exist.
+ * unchanged.
  */
 function pruneLayout(layout: string | null, panes: readonly Pane[]): string | null {
-	if (layout === null || panes.length === 0) return null;
+	if (layout === null) return null;
 	const parsed = parseLayoutJson(layout);
 	if (!parsed) return layout;
+	if (panes.length === 0) return null;
 	const live = new Set(panes.map((pane) => pane.id));
 	const stale = flattenPanes(parsed).filter((entry) => !live.has(entry.id));
 	if (stale.length === 0) return layout;
@@ -151,12 +152,7 @@ export function readStoredPanes(
 				);
 				const normalized = withPrunedLayout(fallback.data);
 				byWorkSession[workSessionId] = normalized;
-				rawByWorkSession.set(
-					workSessionId,
-					normalized.layout === fallback.data.layout
-						? entry
-						: { ...entry, layout: normalized.layout },
-				);
+				rawByWorkSession.set(workSessionId, entry);
 				continue;
 			}
 		}

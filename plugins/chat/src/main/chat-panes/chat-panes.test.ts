@@ -120,6 +120,26 @@ describe("agent panes for chat-adopted work sessions", () => {
 		expect(workSessions!.panesOf("wses_broken").panes[0]?.object).toEqual(ref(Chat, "ses_a"));
 		expect(workSessions!.panesOf("wses_draft").panes[0]?.object).toBeUndefined();
 	});
+
+	it("ignores Object.prototype keys when checking existing pane records", async () => {
+		const { workSessions } = await bootChatMain({
+			chats: [chat("ses_proto"), chat("ses_ok")],
+			workSessions: {
+				workSessions: [
+					workSession({ id: "constructor", title: "Proto", chatIds: ["ses_proto"] }),
+					workSession({ id: "wses_ok", title: "Normal", chatIds: ["ses_ok"] }),
+				],
+				panes: {
+					wses_ok: record(
+						agentPane({ id: "agent:wses_ok", title: "New session", object: undefined }),
+					),
+				},
+			},
+		});
+		await settle();
+
+		expect(workSessions!.panesOf("wses_ok").panes[0]?.object).toEqual(ref(Chat, "ses_ok"));
+	});
 });
 
 describe("agent pane titles", () => {

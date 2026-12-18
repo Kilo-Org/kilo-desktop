@@ -1,4 +1,4 @@
-import type { DomainObjectHandle } from "@kilo-desktop/kernel";
+import { isKernelError, type DomainObjectHandle } from "@kilo-desktop/kernel";
 import type { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { chatPaneObject } from "../../contracts";
@@ -9,12 +9,6 @@ export interface BindPaneOptions {
 	readonly retryDelaysMs?: readonly number[];
 	readonly wait?: (ms: number) => Promise<void>;
 	readonly onFailure?: (error: unknown) => void;
-}
-
-function isNotFoundError(error: unknown): boolean {
-	return (
-		typeof error === "object" && error !== null && "code" in error && error.code === "NOT_FOUND"
-	);
 }
 
 function defaultWait(ms: number): Promise<void> {
@@ -40,7 +34,7 @@ async function attemptBind(
 		});
 		return { ok: true };
 	} catch (error) {
-		if (isNotFoundError(error) || attempt >= delays.length) {
+		if (isKernelError(error, "NOT_FOUND") || attempt >= delays.length) {
 			return { ok: false, error };
 		}
 		await wait(delays[attempt]!);

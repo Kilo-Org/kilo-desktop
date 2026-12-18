@@ -1,4 +1,4 @@
-/** The response-actions spec's stub exchange: reply and chat title keyed on `promptMarker`. */
+/** The response-actions spec's stub exchange, keyed on `promptMarker`. */
 export const chatResponseActionsData = {
 	promptMarker: "CHAT-RESP-ACTIONS-4e21",
 	prompt:

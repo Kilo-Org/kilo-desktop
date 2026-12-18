@@ -196,10 +196,10 @@ export async function activateAgent(
 		const force = configRestartRequested;
 		configRestartRequested = false;
 		const run = serverRun;
-		if (disposed || (!server.isRunning && !server.isStarting)) return;
+		if (disposed || movedToV2 || (!server.isRunning && !server.isStarting)) return;
 		// A spawn in flight may have read the env before this change.
 		if (server.isStarting) await server.ensureRunning().catch(() => undefined);
-		if (disposed || run !== serverRun) return;
+		if (disposed || movedToV2 || run !== serverRun) return;
 		const stale =
 			server.contributedEnvChangedSinceSpawn() || server.webMcpEndpointChangedSinceSpawn();
 		if (!force && !stale) return;

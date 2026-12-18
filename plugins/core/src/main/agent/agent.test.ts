@@ -271,6 +271,33 @@ describe("the Kilo server", () => {
 				version: "7.8.17",
 			});
 		});
+
+		it("does not let a debounced env restart respawn Kilo after an in-flight start hits moved-to-v2", async () => {
+			const env = serverEnvContributor("acme.env", { FOO: "1" });
+			const { kernel, server } = await boot([env.registration], {
+				showWindow: false,
+				agent: { envRestartDebounceMs: 1 },
+			});
+			let releaseStart!: () => void;
+			server.startGate = new Promise<void>((resolve) => {
+				releaseStart = resolve;
+			});
+			server.startFailure = moved;
+			const ensureSpy = vi.spyOn(server, "ensureRunning");
+
+			const shown = kernel.windowShown();
+			await eventually(() => expect(server.isStarting).toBe(true));
+
+			// Trigger a debounced restart while the first start is still in flight.
+			env.change({ FOO: "2" });
+			await eventually(() => expect(ensureSpy).toHaveBeenCalledTimes(2));
+
+			releaseStart();
+			await shown;
+			await eventually(() => expect(serverOf(kernel).getState()).toEqual(moved));
+
+			expect(server.restart).not.toHaveBeenCalled();
+		});
 	});
 
 	it("releases a directory's instance on the running server, and nothing while it is stopped", async () => {

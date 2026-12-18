@@ -3,7 +3,6 @@ const backupFolder = "/Users/e2e/.local/share/kilo-legacy-v1";
 
 export const movedToV2Data = {
 	exitCode: 78,
-	backupFolder,
 	cliOutput: [
 		"You've moved to v2, please update",
 		"To go back to Kilo v1, follow the restore steps: https://kilo.ai/docs/getting-started/restore-v1",

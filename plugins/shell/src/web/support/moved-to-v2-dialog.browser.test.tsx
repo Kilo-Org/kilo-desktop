@@ -41,31 +41,21 @@ const IDLE_UPDATER_STATE: UpdaterState = {
 interface HarnessOptions {
 	readonly status?: ServerStatus;
 	readonly updaterState?: UpdaterState | null;
-	readonly openExternal?: (url: string) => boolean | Promise<boolean>;
-	readonly check?: () => Promise<{ accepted: boolean; state: UpdaterState }>;
-	readonly install?: () => Promise<{ accepted: boolean; state: UpdaterState }>;
 	readonly restart?: () => void | Promise<void>;
 }
 
 async function bootMovedToV2Shell(options: HarnessOptions = {}) {
 	let setStatus: (status: ServerStatus) => void = () => {};
-	let setUpdater: (state: UpdaterState) => void = () => {};
 	const restart = vi.fn(options.restart ?? (() => {}));
-	const openExternal = vi.fn(options.openExternal ?? (() => true));
-	const check = vi.fn(
-		options.check ??
-			(async () => ({
-				accepted: true,
-				state: { ...(options.updaterState ?? IDLE_UPDATER_STATE), status: "up-to-date" as const },
-			})),
-	);
-	const install = vi.fn(
-		options.install ??
-			(async () => ({
-				accepted: true,
-				state: options.updaterState ?? IDLE_UPDATER_STATE,
-			})),
-	);
+	const openExternal = vi.fn((_url: string) => true);
+	const check = vi.fn(async () => ({
+		accepted: true,
+		state: { ...(options.updaterState ?? IDLE_UPDATER_STATE), status: "up-to-date" as const },
+	}));
+	const install = vi.fn(async () => ({
+		accepted: true,
+		state: options.updaterState ?? IDLE_UPDATER_STATE,
+	}));
 
 	const home = contributor(
 		"acme.home",
@@ -124,7 +114,6 @@ async function bootMovedToV2Shell(options: HarnessOptions = {}) {
 							},
 						},
 					}));
-				setUpdater = (next) => updater.setState(next);
 			}
 		},
 	});
@@ -136,7 +125,6 @@ async function bootMovedToV2Shell(options: HarnessOptions = {}) {
 		check,
 		install,
 		setStatus: (next: ServerStatus) => setStatus(next),
-		setUpdater: (next: UpdaterState) => setUpdater(next),
 	};
 }
 
@@ -212,17 +200,36 @@ describe("MovedToV2Dialog", () => {
 		await expect.element(page.getByTestId("moved-to-v2-dialog")).not.toBeInTheDocument();
 	});
 
-	it("checks for updates and shows the resulting status", async () => {
-		const { check } = await bootMovedToV2Shell();
+	it("checks for updates and offers a manual download fallback when up-to-date", async () => {
+		const { check, openExternal } = await bootMovedToV2Shell();
 
 		await page.getByTestId("moved-to-v2-update-check").click();
 		await vi.waitFor(() => expect(check).toHaveBeenCalledOnce());
 		await expect
 			.element(page.getByTestId("moved-to-v2-update-status"))
 			.toHaveTextContent("No newer version is available yet.");
+		await expect.element(page.getByTestId("moved-to-v2-update-download")).toBeVisible();
+		await page.getByTestId("moved-to-v2-update-download").click();
+		await vi.waitFor(() => expect(openExternal).toHaveBeenCalledWith(STABLE_DOWNLOADS_URL));
 	});
 
-	it("offers Restart to update when an update is already downloaded", async () => {
+	it("offers a manual download fallback when an update check fails", async () => {
+		const failed: UpdaterState = {
+			...IDLE_UPDATER_STATE,
+			status: "error",
+			message: "Could not reach the update server.",
+		};
+		const { openExternal } = await bootMovedToV2Shell({ updaterState: failed });
+
+		await expect
+			.element(page.getByTestId("moved-to-v2-update-status"))
+			.toHaveTextContent("Could not reach the update server.");
+		await expect.element(page.getByTestId("moved-to-v2-update-check")).toBeVisible();
+		await page.getByTestId("moved-to-v2-update-download").click();
+		await vi.waitFor(() => expect(openExternal).toHaveBeenCalledWith(STABLE_DOWNLOADS_URL));
+	});
+
+	it("confirms via InstallUpdateDialog before restarting to install a downloaded update", async () => {
 		const downloaded: UpdaterState = {
 			...IDLE_UPDATER_STATE,
 			status: "downloaded",
@@ -235,6 +242,11 @@ describe("MovedToV2Dialog", () => {
 			.element(page.getByTestId("moved-to-v2-update-status"))
 			.toHaveTextContent("Version 2.0.0 is ready to install.");
 		await page.getByTestId("moved-to-v2-update-install").click();
+		const confirmDialog = page.getByRole("alertdialog");
+		await expect.element(confirmDialog).toBeVisible();
+		expect(install).not.toHaveBeenCalled();
+
+		await confirmDialog.getByRole("button", { name: "Install and restart" }).click();
 		await vi.waitFor(() => expect(install).toHaveBeenCalledOnce());
 	});
 

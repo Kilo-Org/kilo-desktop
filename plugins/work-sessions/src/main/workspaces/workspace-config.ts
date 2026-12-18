@@ -1,0 +1,458 @@
+import { execFile } from "node:child_process";
+import { access, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+
+import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from "jsonc-parser";
+
+import { randomUUID } from "node:crypto";
+
+import { KernelError, type PluginSdk } from "@kilo-desktop/kernel";
+
+import {
+	WorkspaceConfig,
+	Workspaces,
+	type InstructionFile,
+	type PermissionRules,
+	type WorkspaceModels,
+	type WorkspaceConfigOverride,
+	type WorkspaceConfigSummary,
+} from "../../contracts/model";
+import { permissionDecisionLog, permissionRulesIn, toolPermissionAfter } from "./permissions";
+
+const run = promisify(execFile);
+
+/** Where the Kilo CLI looks for a project's config, most specific first. */
+const CONFIG_CANDIDATES = [
+	"kilo.jsonc",
+	"kilo.json",
+	".kilo/kilo.jsonc",
+	".kilo/kilo.json",
+	"opencode.jsonc",
+	"opencode.json",
+];
+
+/** Instruction files the Kilo CLI picks up by name, in a project and in the global config directory. */
+const DISCOVERED_WORKSPACE_FILES = ["AGENTS.md", "CLAUDE.md", "CONTEXT.md"];
+const DISCOVERED_GLOBAL_FILES = ["AGENTS.md"];
+
+export interface WorkspaceConfigOptions {
+	readonly createId?: () => string;
+	readonly now?: () => number;
+	/** The Kilo CLI's global config directory; defaults to `$XDG_CONFIG_HOME/kilo` or `~/.config/kilo`. */
+	readonly globalConfigDir?: string;
+}
+
+const defaultGlobalConfigDir = () =>
+	path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), ".config"), "kilo");
+
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/**
+ * Reads a workspace's own kilo.json on request (nothing is cached: the file
+ * belongs to the user and changes outside the app). Its settings are reported
+ * as differences from the app because project config overrides global config
+ * in the Kilo CLI. The only write is the workspace's `instructions` list,
+ * edited in place so the rest of the file (comments included) is untouched.
+ * Instruction files are listed the way the CLI reads them: files found by
+ * name, then `instructions` entries, workspace before global.
+ */
+export function activateWorkspaceConfig(
+	sdk: PluginSdk,
+	options: WorkspaceConfigOptions = {},
+): void {
+	const globalDir = options.globalConfigDir ?? defaultGlobalConfigDir();
+	const primaryFolder = (workspaceId: string) => {
+		const workspace = sdk.domainObjects
+			.get(Workspaces)
+			?.getState()
+			.workspaces.find((candidate) => candidate.id === workspaceId);
+		if (!workspace) throw new KernelError("NOT_FOUND", "Workspace not found.");
+		const primary = workspace.folders.find((folder) => folder.isPrimary) ?? workspace.folders[0];
+		if (!primary) throw new KernelError("VALIDATION", "This workspace has no folders.");
+		return primary.path;
+	};
+	const listFiles = async (workspaceId: string) => ({
+		files: [
+			...(await instructionFilesIn(
+				primaryFolder(workspaceId),
+				"workspace",
+				DISCOVERED_WORKSPACE_FILES,
+			)),
+			...(await instructionFilesIn(globalDir, "global", DISCOVERED_GLOBAL_FILES)),
+		],
+	});
+
+	const readRules = async (workspaceId: string): Promise<PermissionRules> => {
+		const [workspace, global] = await Promise.all([
+			readConfig(primaryFolder(workspaceId)),
+			readConfig(globalDir),
+		]);
+		return {
+			workspace: permissionRulesIn(workspace.permission),
+			global: permissionRulesIn(global.permission),
+		};
+	};
+	const setRule = async (
+		workspaceId: string,
+		tool: string,
+		pattern: string,
+		action: "allow" | "ask" | "deny" | undefined,
+	) => {
+		await editConfig(primaryFolder(workspaceId), (config) => {
+			const permission = isRecord(config.permission)
+				? config.permission
+				: typeof config.permission === "string"
+					? { "*": config.permission }
+					: undefined;
+			const next = toolPermissionAfter(permission?.[tool], pattern, action);
+			// A whole-config action ("permission": "ask") becomes a `*` entry before adding to it.
+			if (typeof config.permission === "string") {
+				const rest = { ...permission };
+				if (next === undefined) delete rest[tool];
+				else rest[tool] = next;
+				return [[["permission"], rest]];
+			}
+			const remaining = Object.keys(permission ?? {}).filter((key) => key !== tool);
+			if (next === undefined && remaining.length === 0) return [[["permission"], undefined]];
+			return [[["permission", tool], next]];
+		});
+		return readRules(workspaceId);
+	};
+
+	const decisions = permissionDecisionLog(sdk, {
+		createId: options.createId ?? randomUUID,
+		now: options.now ?? Date.now,
+	});
+	sdk.domainObjects.provide(WorkspaceConfig, (ctx) => ({
+		initialState: {},
+		start: () => decisions.follow(ctx, (event) => ctx.emit("permission-logged", event)),
+		methods: {
+			permissionRules: ({ workspaceId }) => readRules(workspaceId),
+			addPermissionRule: ({ workspaceId, rule }) =>
+				setRule(workspaceId, rule.tool, rule.pattern, rule.action),
+			removePermissionRule: ({ workspaceId, tool, pattern }) =>
+				setRule(workspaceId, tool, pattern, undefined),
+			permissionLog: ({ workspaceId }) => decisions.entries(workspaceId),
+			clearPermissionLog: ({ workspaceId }) => decisions.clear(workspaceId),
+			summary: ({ workspaceId }) => summarize(primaryFolder(workspaceId)),
+			instructionFiles: ({ workspaceId }) => listFiles(workspaceId),
+			addInstructionFiles: async ({ workspaceId, paths }) => {
+				const folder = primaryFolder(workspaceId);
+				await editInstructions(folder, (entries) => [
+					...new Set([...entries, ...paths.map((file) => entryFor(folder, file))]),
+				]);
+				return listFiles(workspaceId);
+			},
+			models: ({ workspaceId }) => readModels(primaryFolder(workspaceId), globalDir),
+			setModels: async ({ workspaceId, model, smallModel, effort }) => {
+				const folder = primaryFolder(workspaceId);
+				const { defaultAgent } = await readModels(folder, globalDir);
+				const valueOf = (next: string | null) => (next === null ? undefined : next);
+				await editConfig(folder, () => [
+					...(model === undefined ? [] : [[["model"], valueOf(model)] as const]),
+					...(smallModel === undefined ? [] : [[["small_model"], valueOf(smallModel)] as const]),
+					...(effort === undefined
+						? []
+						: [[["agent", defaultAgent, "variant"], valueOf(effort)] as const]),
+				]);
+				return readModels(folder, globalDir);
+			},
+			mcpServers: async ({ workspaceId }) => ({
+				servers: mcpServersIn(await readConfig(primaryFolder(workspaceId))),
+			}),
+			setMcpEnabled: async ({ workspaceId, name, enabled }) => {
+				const folder = primaryFolder(workspaceId);
+				await editConfig(folder, (config) => {
+					const servers = isRecord(config.mcp) ? config.mcp : {};
+					const current = servers[name];
+					const defined =
+						isRecord(current) && Object.keys(current).some((key) => key !== "enabled");
+					if (defined) return [[["mcp", name, "enabled"], enabled]];
+					if (!enabled) return [[["mcp", name], { enabled: false }]];
+					const others = Object.keys(servers).filter((key) => key !== name);
+					return [[others.length > 0 ? ["mcp", name] : ["mcp"], undefined]];
+				});
+				return { servers: mcpServersIn(await readConfig(folder)) };
+			},
+			agentDisabledIn: async ({ name }) => {
+				const workspaces = sdk.domainObjects.get(Workspaces)?.getState().workspaces ?? [];
+				const off = await Promise.all(
+					workspaces.map(async (workspace) => {
+						const primary =
+							workspace.folders.find((folder) => folder.isPrimary) ?? workspace.folders[0];
+						if (!primary) return false;
+						const config = await readConfig(primary.path);
+						const agents = isRecord(config.agent) ? config.agent : {};
+						const agent = agents[name];
+						return isRecord(agent) && agent.disable === true;
+					}),
+				);
+				return {
+					workspaceIds: workspaces
+						.filter((_, index) => off[index])
+						.map((workspace) => workspace.id),
+				};
+			},
+			setAgentEnabled: async ({ workspaceId, name, enabled }) => {
+				await editConfig(primaryFolder(workspaceId), (config) => {
+					const agents = isRecord(config.agent) ? config.agent : {};
+					const current = isRecord(agents[name]) ? agents[name] : {};
+					const rest = Object.keys(current).filter((key) => key !== "disable");
+					if (!enabled) return [[["agent", name, "disable"], true]];
+					if (rest.length > 0) return [[["agent", name, "disable"], undefined]];
+					const others = Object.keys(agents).filter((key) => key !== name);
+					return [[others.length > 0 ? ["agent", name] : ["agent"], undefined]];
+				});
+			},
+			removeInstructionFile: async ({ workspaceId, entry }) => {
+				await editInstructions(primaryFolder(workspaceId), (entries) =>
+					entries.filter((candidate) => candidate !== entry),
+				);
+				return listFiles(workspaceId);
+			},
+		},
+	}));
+}
+
+/** Inside the folder: relative, as people write kilo.json by hand. Outside: absolute. */
+function entryFor(folder: string, file: string): string {
+	const relative = path.relative(folder, file);
+	return relative && !relative.startsWith("..") && !path.isAbsolute(relative)
+		? relative.split(path.sep).join("/")
+		: file;
+}
+
+const isPattern = (entry: string) => /^[a-z]+:\/\//i.test(entry) || /[*?[\]{}]/.test(entry);
+
+async function exists(file: string): Promise<boolean> {
+	try {
+		await access(file);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+async function instructionFilesIn(
+	folder: string,
+	scope: InstructionFile["scope"],
+	discoveredNames: readonly string[],
+): Promise<InstructionFile[]> {
+	const display = (file: string) => (scope === "workspace" ? entryFor(folder, file) : file);
+	const files: InstructionFile[] = [];
+	const discovered = discoveredNames.map((name) => path.join(folder, name));
+	const discoveredExists = await Promise.all(discovered.map(exists));
+	for (const [index, file] of discovered.entries()) {
+		if (discoveredExists[index]) {
+			files.push({ entry: display(file), path: file, scope, source: "discovered", exists: true });
+		}
+	}
+	const config = await firstReadable(folder);
+	const parsed: unknown = config
+		? parse(config.contents, [], { allowTrailingComma: true })
+		: undefined;
+	const listed: unknown[] =
+		isRecord(parsed) && Array.isArray(parsed.instructions) ? parsed.instructions : [];
+	const resolved = listed.map((entry) =>
+		typeof entry === "string" && entry && !isPattern(entry)
+			? path.resolve(folder, entry.replace(/^~(?=\/)/, homedir()))
+			: null,
+	);
+	const listedExists = await Promise.all(resolved.map((file) => (file ? exists(file) : false)));
+	for (const [index, entry] of listed.entries()) {
+		if (typeof entry !== "string" || !entry) continue;
+		if (isPattern(entry)) {
+			files.push({ entry, path: null, scope, source: "config", exists: null });
+			continue;
+		}
+		const file = resolved[index]!;
+		if (files.some((known) => known.path === file)) continue;
+		files.push({
+			entry: display(file),
+			path: file,
+			scope,
+			source: "config",
+			exists: listedExists[index] ?? false,
+		});
+	}
+	return files;
+}
+
+type ConfigEdit = readonly [path: readonly (string | number)[], value: unknown];
+
+/**
+ * Applies edits to the folder's kilo.json in place (undefined removes a
+ * value), creating kilo.json when there is none. Refuses a file it can't
+ * parse rather than overwrite it.
+ */
+async function editConfig(
+	folder: string,
+	edits: (config: Record<string, unknown>) => readonly ConfigEdit[],
+): Promise<void> {
+	const found = await firstReadable(folder);
+	const filePath = found?.path ?? path.join(folder, "kilo.json");
+	let contents = found?.contents ?? "{}\n";
+	const errors: ParseError[] = [];
+	const config: unknown = parse(contents, errors, { allowTrailingComma: true });
+	if (errors.length > 0 || !isRecord(config)) {
+		throw new KernelError(
+			"VALIDATION",
+			`${path.basename(filePath)} couldn't be read, so it wasn't changed.`,
+		);
+	}
+	for (const [at, value] of edits(config)) {
+		contents = applyEdits(
+			contents,
+			modify(contents, [...at], value, {
+				formattingOptions: { insertSpaces: false, tabSize: 1, eol: "\n" },
+			}),
+		);
+	}
+	await writeFile(filePath, contents);
+}
+
+function editInstructions(folder: string, change: (entries: string[]) => string[]): Promise<void> {
+	return editConfig(folder, (config) => {
+		const current = Array.isArray(config.instructions)
+			? config.instructions.filter((entry): entry is string => typeof entry === "string")
+			: [];
+		const next = change(current);
+		return [[["instructions"], next.length > 0 ? next : undefined]];
+	});
+}
+
+function mcpServersIn(config: Record<string, unknown>) {
+	if (!isRecord(config.mcp)) return [];
+	return Object.entries(config.mcp).flatMap(([name, server]) => {
+		if (!isRecord(server) || name === "servers" || name === "timeout") return [];
+		return [
+			{
+				name,
+				enabled: server.enabled !== false,
+				defined: Object.keys(server).some((key) => key !== "enabled"),
+			},
+		];
+	});
+}
+
+async function readConfig(folder: string): Promise<Record<string, unknown>> {
+	const found = await firstReadable(folder);
+	const parsed: unknown = found
+		? parse(found.contents, [], { allowTrailingComma: true })
+		: undefined;
+	return isRecord(parsed) ? parsed : {};
+}
+
+const stringAt = (value: unknown) => (typeof value === "string" && value ? value : null);
+
+function modelValues(config: Record<string, unknown>, agent: string) {
+	const agents = isRecord(config.agent) ? config.agent : {};
+	const agentConfig = isRecord(agents[agent]) ? agents[agent] : {};
+	return {
+		model: stringAt(config.model),
+		smallModel: stringAt(config.small_model),
+		effort: stringAt(agentConfig.variant),
+	};
+}
+
+/** The CLI's own default agent, when neither kilo.json names one. */
+const CLI_DEFAULT_AGENT = "code";
+
+async function readModels(folder: string, globalDir: string): Promise<WorkspaceModels> {
+	const [workspace, global] = await Promise.all([readConfig(folder), readConfig(globalDir)]);
+	const defaultAgent =
+		stringAt(workspace.default_agent) ?? stringAt(global.default_agent) ?? CLI_DEFAULT_AGENT;
+	return {
+		workspace: modelValues(workspace, defaultAgent),
+		global: modelValues(global, defaultAgent),
+		defaultAgent,
+	};
+}
+
+async function summarize(primaryFolder: string): Promise<WorkspaceConfigSummary> {
+	const found = await firstReadable(primaryFolder);
+	if (!found) return { file: null, overrides: [] };
+	const file = {
+		path: found.path,
+		displayPath: path.join(path.basename(primaryFolder), path.relative(primaryFolder, found.path)),
+		tracked: await isTracked(primaryFolder, found.path),
+	};
+	const errors: ParseError[] = [];
+	const config: unknown = parse(found.contents, errors, { allowTrailingComma: true });
+	if (errors.length > 0 || !isRecord(config)) {
+		const reason = errors[0] ? printParseErrorCode(errors[0].error) : "not an object";
+		return { file, overrides: [], error: `${file.displayPath} couldn't be read (${reason}).` };
+	}
+	return { file, overrides: overridesIn(config) };
+}
+
+async function firstReadable(folder: string) {
+	for (const candidate of CONFIG_CANDIDATES) {
+		const filePath = path.join(folder, candidate);
+		try {
+			return { path: filePath, contents: await readFile(filePath, "utf8") };
+		} catch {
+			// Not there; try the next place the CLI looks.
+		}
+	}
+	return null;
+}
+
+async function isTracked(folder: string, filePath: string): Promise<boolean> {
+	try {
+		await run("git", ["ls-files", "--error-unmatch", "--", filePath], {
+			cwd: folder,
+			timeout: 2_000,
+		});
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function overridesIn(config: Record<string, unknown>): WorkspaceConfigOverride[] {
+	const overrides: WorkspaceConfigOverride[] = [];
+	const text = (key: string, setting: string, page: WorkspaceConfigOverride["page"]) => {
+		const value = config[key];
+		if (typeof value === "string" && value) overrides.push({ setting, page, value });
+	};
+	text("model", "Default model", "models");
+	text("small_model", "Small model", "models");
+	text("default_agent", "Default agent", "agents");
+
+	if (isRecord(config.agent) && Object.keys(config.agent).length > 0) {
+		const count = Object.keys(config.agent).length;
+		overrides.push({ setting: "Agents", page: "agents", value: plural(count, "agent") });
+	}
+	if (typeof config.permission === "string") {
+		overrides.push({ setting: "Permission rules", page: "permissions", value: config.permission });
+	} else if (isRecord(config.permission) && Object.keys(config.permission).length > 0) {
+		const count = Object.keys(config.permission).length;
+		overrides.push({
+			setting: "Permission rules",
+			page: "permissions",
+			value: plural(count, "rule"),
+		});
+	}
+	if (Array.isArray(config.instructions) && config.instructions.length > 0) {
+		const count = config.instructions.length;
+		overrides.push({ setting: "Instruction files", page: "memory", value: plural(count, "file") });
+	}
+	if (isRecord(config.mcp)) {
+		for (const [name, server] of Object.entries(config.mcp)) {
+			const off = isRecord(server) && server.enabled === false;
+			overrides.push({
+				setting: `${name} MCP`,
+				page: "tools",
+				value: off ? "Off in this workspace" : "Added in this workspace",
+			});
+		}
+	}
+	return overrides;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}

@@ -55,7 +55,7 @@ export const MOVE_PANE_TO_NEW_WINDOW_COMMAND = "kilo.work-sessions/move-pane-to-
 export const ADD_WORKSPACE_COMMAND = "kilo.work-sessions/add-workspace";
 /** Opens the workspace dialog's list of workspaces. */
 export const MANAGE_WORKSPACES_COMMAND = "kilo.work-sessions/manage-workspaces";
-/** Opens the workspace dialog to edit a workspace. Args `{ workspaceId }`. */
+/** Opens a workspace's settings (name, colour, folders and more). Args `{ workspaceId }`. */
 export const EDIT_WORKSPACE_COMMAND = "kilo.work-sessions/edit-workspace";
 /** Asks to delete a workspace. Args `{ workspaceId }`. */
 export const DELETE_WORKSPACE_COMMAND = "kilo.work-sessions/delete-workspace";

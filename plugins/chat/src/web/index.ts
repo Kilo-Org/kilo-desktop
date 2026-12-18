@@ -2,7 +2,10 @@ import { QueryClient } from "@tanstack/react-query";
 
 import { definePlugin, KernelCommand, type DomainObjectAccess } from "@kilo-desktop/kernel";
 import { Chats, KiloServer } from "@kilo-desktop/plugin-core/contracts";
+import { SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
+import { BotIcon } from "lucide-react";
 import {
+	ModelPicker,
 	PaneKind,
 	WorkSessionAction,
 	WorkSessionStarter,
@@ -25,6 +28,8 @@ import { activateChatReading } from "./reading/chat-reading";
 import { activateChatSaved } from "./saved/chat-saved";
 import { createFocusTakeover } from "./reading/reading-ui";
 import { ChatServices } from "./runtime/chat-services";
+import { SettingsModelPicker } from "./selection/SettingsModelPicker";
+import { AgentsSettings } from "./settings/AgentsSettings";
 import { createChatSessionStarter } from "./starter/ChatSessionStarter";
 import { createSubagentPane, SubagentIcon } from "./subagents/SubagentPane";
 import { BUILTIN_TOOL_RENDERERS } from "./tools/builtin-renderers";
@@ -88,6 +93,11 @@ export const chatWebEntry = definePlugin({
 		});
 		sdk.extensions.implement(PaneKind, "media", { component: MediaPane, icon: MediaIcon });
 		sdk.extensions.implement(WorkSessionAction, "agents", AgentsMenu);
+		sdk.extensions.implement(ModelPicker, "composer", SettingsModelPicker);
+		sdk.extensions.implement(SettingsSection, "agents", {
+			component: AgentsSettings,
+			icon: BotIcon,
+		});
 		sdk.extensions.implement(
 			WorkSessionStarter,
 			"composer",

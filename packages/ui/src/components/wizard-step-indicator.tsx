@@ -43,12 +43,13 @@ export function WizardStepIndicator<T extends string>({
 									disabled={busy || !canSelect(id)}
 									onClick={() => onSelect(id)}
 									className={cn(
-										"relative h-1 rounded-full outline-none transition-all duration-300 before:absolute before:-inset-y-2 before:-inset-x-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50",
+										"relative h-1 rounded-full outline-none transition-all duration-300 before:absolute before:-inset-y-2 before:-inset-x-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none",
+										// The current step stays bright: it isn't clickable only because it's open.
 										isActive
 											? "bg-foreground w-10"
 											: isDone
-												? "bg-muted-foreground/70 hover:bg-foreground/80 w-6"
-												: "bg-muted-foreground/25 hover:bg-muted-foreground/45 w-6",
+												? "bg-muted-foreground/70 hover:bg-foreground/80 w-6 disabled:opacity-50"
+												: "bg-muted-foreground/25 hover:bg-muted-foreground/45 w-6 disabled:opacity-50",
 									)}
 								/>
 							}

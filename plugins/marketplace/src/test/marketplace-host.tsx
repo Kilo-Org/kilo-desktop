@@ -31,7 +31,9 @@ import {
 	WORK_SESSIONS_DEFINITIONS,
 	WorkSessions,
 	WorkSessionsWindow,
+	WorkspaceConfig,
 	Workspaces,
+	type WorkspaceMcpServer,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 
@@ -47,7 +49,9 @@ export interface TrackedEvent {
 }
 
 export interface MarketplaceHostOptions {
-	readonly handlers: MarketplaceHandlers;
+	/** `workspaceTools` may be left out where a test doesn't use it. */
+	readonly handlers: Omit<MarketplaceHandlers, "workspaceTools"> &
+		Partial<Pick<MarketplaceHandlers, "workspaceTools">>;
 	/** kilo.work-sessions' active workspace (none by default). */
 	readonly activeWorkspaceId?: string;
 	/** kilo.work-sessions' active work session (none by default). */
@@ -59,6 +63,11 @@ export interface MarketplaceHostOptions {
 	/** kilo.chat's composer `startChat`; leave undefined for a window without kilo.chat. */
 	readonly startNewChat?: (input: { text: string }) => Promise<void>;
 	readonly webEntry?: PluginEntry;
+	/** kilo.work-sessions' per-workspace MCP switches, when the test uses them. */
+	readonly mcpSwitches?: {
+		servers: WorkspaceMcpServer[];
+		set(name: string, enabled: boolean): WorkspaceMcpServer[];
+	};
 }
 
 function asKernelError(error: unknown): KernelError {
@@ -73,6 +82,7 @@ const unused = () => {
 const workSessionsMain = (
 	activeId: string | null,
 	activeWorkSession?: MarketplaceHostOptions["activeWorkSession"],
+	mcpSwitches?: MarketplaceHostOptions["mcpSwitches"],
 ): PluginRegistration => ({
 	manifest: workSessionsManifest,
 	definitions: WORK_SESSIONS_DEFINITIONS,
@@ -107,6 +117,22 @@ const workSessionsMain = (
 						],
 					},
 					methods: new Proxy({}, { get: () => unused }) as never,
+				}));
+			}
+			if (mcpSwitches) {
+				let servers = mcpSwitches.servers;
+				sdk.domainObjects.provide(WorkspaceConfig, () => ({
+					initialState: {},
+					methods: new Proxy(
+						{
+							mcpServers: () => ({ servers }),
+							setMcpEnabled: ({ name, enabled }: { name: string; enabled: boolean }) => {
+								servers = mcpSwitches.set(name, enabled);
+								return { servers };
+							},
+						},
+						{ get: (target, key) => (target as Record<PropertyKey, unknown>)[key] ?? unused },
+					) as never,
 				}));
 			}
 		},
@@ -170,7 +196,7 @@ export async function bootMarketplaceHost(options: MarketplaceHostOptions) {
 	const marketplaceMain = definePlugin({
 		register(sdk) {
 			const methods = Object.fromEntries(
-				Object.entries(options.handlers).map(([name, handler]) => [
+				Object.entries({ workspaceTools: unused, ...options.handlers }).map(([name, handler]) => [
 					name,
 					async (input: never) => {
 						try {
@@ -208,7 +234,11 @@ export async function bootMarketplaceHost(options: MarketplaceHostOptions) {
 	const { main, renderer } = await createTestKernelPair({
 		main: [
 			shell,
-			workSessionsMain(options.activeWorkspaceId ?? null, options.activeWorkSession),
+			workSessionsMain(
+				options.activeWorkspaceId ?? null,
+				options.activeWorkSession,
+				options.mcpSwitches,
+			),
 			...(options.startNewChat ? [{ manifest: chatManifest, definitions: CHAT_DEFINITIONS }] : []),
 			telemetrySink,
 			{ manifest, definitions: MARKETPLACE_DEFINITIONS, entry: marketplaceMain },

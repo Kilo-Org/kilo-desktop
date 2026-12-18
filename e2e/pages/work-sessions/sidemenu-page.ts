@@ -71,8 +71,6 @@ export class SidemenuPage {
 		getLocatorByTestId(SESSION_LIST.workspaceAllCommandTestId);
 	private readonly workspaceUnscopedCommand = () =>
 		getLocatorByTestId(SESSION_LIST.workspaceUnscopedCommandTestId);
-	private readonly workspaceFormDialog = () =>
-		getLocatorByTestId(SESSION_LIST.workspaceFormDialogTestId);
 	private readonly workspaceFilter = () =>
 		getLocatorByRole("combobox", { name: sessionListData.workspaceFilterLabel });
 	private readonly unavailableWarning = () =>
@@ -303,8 +301,8 @@ export class SidemenuPage {
 
 	async verifyWorkspaceSettingsOpen(): Promise<void> {
 		await expectElementToBeVisible(
-			this.workspaceFormDialog().getByRole("heading", {
-				name: "Edit workspace",
+			getLocatorByTestId("workspace-settings-dialog").getByRole("heading", {
+				name: "Overview",
 			}),
 			"The warning should open the workspace's settings",
 		);

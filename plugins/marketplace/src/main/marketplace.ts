@@ -17,6 +17,7 @@ import { readFile } from "node:fs/promises";
 import which from "which";
 import { z } from "zod";
 import { parse as parseYaml } from "yaml";
+import { readWorkspaceInventory, workspaceToolsFrom } from "./workspace-tools";
 import { CliMarketplaceClient, CliMarketplaceError, type KiloConnection } from "./cli-marketplace";
 
 export interface MarketplaceWorkspace {
@@ -709,6 +710,31 @@ export function createMarketplaceApi(deps: MarketplaceDependencies): Marketplace
 					throw new KernelError("BUSINESS", status.error);
 				}
 				return { ok: true as const };
+			} catch (error) {
+				return operationError(error);
+			}
+		},
+		workspaceTools: async ({ workspaceId }) => {
+			try {
+				const target = await resolveWorkspace(workspaceId);
+				const connection = await deps.connect();
+				const authorization = Buffer.from(`${connection.username}:${connection.password}`).toString(
+					"base64",
+				);
+				const get = async (pathname: string) => {
+					const url = new URL(pathname, connection.baseUrl);
+					url.searchParams.set("directory", target.directory);
+					const response = await deps.fetch(url, {
+						headers: { authorization: `Basic ${authorization}` },
+					});
+					if (!response.ok) throw new Error(`Kilo ${pathname} returned ${response.status}.`);
+					return (await response.json()) as unknown;
+				};
+				const [listed, inventory] = await Promise.all([
+					snapshot(workspaceId),
+					readWorkspaceInventory(get),
+				]);
+				return { tools: await workspaceToolsFrom(target, listed, inventory, displayName) };
 			} catch (error) {
 				return operationError(error);
 			}

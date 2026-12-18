@@ -77,6 +77,11 @@
 			"id": "work-style",
 			"home": "main",
 			"description": "The work style: permission rules written to the user's global Kilo config."
+		},
+		{
+			"id": "agent-settings",
+			"home": "main",
+			"description": "Agents turned off in Kilo Desktop (the app's Kilo config)."
 		}
 	],
 	"extensionPoints": [

@@ -26,7 +26,8 @@
 		"kernel/notifications": "optional",
 		"kernel/keybindings": "optional",
 		"kernel/os": "optional",
-		"kernel/system": "optional"
+		"kernel/system": "optional",
+		"kilo.core/models": "optional"
 	},
 	"permissions": {
 		"host": ["dialogs", "windows", "notifications", "clipboard", "os"]
@@ -93,6 +94,11 @@
 			"entity": "kilo.work-sessions/workspace"
 		},
 		{
+			"id": "workspace-config",
+			"home": "main",
+			"description": "A workspace's own kilo.json and the settings in it that differ from the app's."
+		},
+		{
 			"id": "file-watcher",
 			"home": "main",
 			"description": "Watched workspace folders and the file changes in them."
@@ -131,6 +137,16 @@
 		}
 	],
 	"extensionPoints": [
+		{
+			"id": "model-picker",
+			"kind": "exclusive",
+			"description": "The model picker workspace settings shows for its model fields."
+		},
+		{
+			"id": "workspace-settings-page",
+			"kind": "additive",
+			"description": "A page in workspace settings."
+		},
 		{
 			"id": "vcs",
 			"kind": "exclusive",
@@ -316,7 +332,7 @@
 				{
 					"id": "notifications",
 					"title": "Notifications",
-					"description": "A sound, plus a system notification while Kilo is in the background. “When I'm not looking” skips the session you have open.",
+					"description": "A sound, plus a system notification while Kilo is in the background. \u201cWhen I'm not looking\u201d skips the session you have open.",
 					"priority": 72
 				},
 				{
@@ -987,7 +1003,7 @@
 				},
 				{
 					"id": "edit-workspace",
-					"title": "Edit workspace",
+					"title": "Workspace settings",
 					"category": "Workspaces",
 					"palette": false
 				},
@@ -1009,7 +1025,7 @@
 				{
 					"id": "carousel",
 					"title": "Carousel",
-					"activeHint": "Carousel · Shift + scroll to pan",
+					"activeHint": "Carousel \u00b7 Shift + scroll to pan",
 					"order": 10,
 					"arrangementId": "carousel",
 					"qaId": "chat-pane-arrangement",
@@ -1025,7 +1041,7 @@
 				},
 				{
 					"id": "session-cleanup",
-					"description": "Shows Settings → Cleanup and enables automatic session archiving/deletion and worktree cleanup.",
+					"description": "Shows Settings \u2192 Cleanup and enables automatic session archiving/deletion and worktree cleanup.",
 					"default": false
 				}
 			],

@@ -12,6 +12,7 @@ import {
 	marketplaceMutationInputSchema,
 	marketplaceMutationResultSchema,
 	marketplaceSnapshotSchema,
+	workspaceToolsSchema,
 } from "./schemas";
 
 export * from "./mcp-config";
@@ -62,6 +63,11 @@ export const Marketplace = defineDomainObject({
 		),
 		authenticateMcp: method(marketplaceMcpAuthenticateInputSchema, marketplaceMutationResultSchema),
 		reconnectMcp: method(marketplaceMcpReconnectInputSchema, marketplaceMcpReconnectResultSchema),
+		/**
+		 * The MCP servers, skills and commands agents have in one workspace:
+		 * the App library's and the workspace's own.
+		 */
+		workspaceTools: method(z.object({ workspaceId: z.string().min(1) }), workspaceToolsSchema),
 		checkCommands: method(
 			marketplaceCheckCommandsInputSchema,
 			marketplaceCheckCommandsResultSchema,

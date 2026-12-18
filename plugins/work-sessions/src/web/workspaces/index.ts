@@ -15,9 +15,9 @@ import { WorkspaceDialogsDialog } from "./WorkspaceDialogs";
 /**
  * The workspaces area: the workspace dialogs (a `kilo.shell/dialog`, opened
  * by the add / manage / edit / delete commands through kilo.shell's
- * navigation), the Local folder source of the New workspace dialog (through
- * its own `workspace-source` point) and the onboarding step that creates the
- * first workspace.
+ * navigation; "edit" opens the workspace's settings), the Local folder source
+ * of the New workspace dialog (through its own `workspace-source` point) and
+ * the onboarding step that creates the first workspace.
  */
 export function activateWorkspaces(sdk: PluginSdk): void {
 	sdk.extensions.implement(Dialog, "workspace-dialogs", WorkspaceDialogsDialog);

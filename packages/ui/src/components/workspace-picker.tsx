@@ -4,7 +4,7 @@ import {
 	FolderIcon,
 	FolderXIcon,
 	LayoutGridIcon,
-	PencilIcon,
+	SettingsIcon,
 	PlusIcon,
 	Trash2Icon,
 	TriangleAlertIcon,
@@ -63,6 +63,7 @@ export interface WorkspacePickerSource {
 	readonly isUnavailable: boolean;
 	hasUnavailableFolders(workspaceId: string): boolean;
 	openCreate(): void;
+	/** Opens the workspace's settings. */
 	openEdit(workspace: PickerWorkspace): void;
 	openDelete(workspace: PickerWorkspace): void;
 }
@@ -356,8 +357,8 @@ export function WorkspacePickerRoot({
 																openEdit(workspace);
 															}}
 														>
-															<PencilIcon />
-															Edit
+															<SettingsIcon />
+															Workspace settings
 														</DropdownMenuItem>
 														<DropdownMenuItem
 															variant="destructive"

@@ -12,6 +12,7 @@ import {
 	AgentExtension,
 	AiProviderPoint,
 	ExternalApps,
+	KiloAgentSettings,
 	KiloServer,
 	McpServer,
 	SERVER_DAEMON_KEY,
@@ -622,6 +623,129 @@ describe("agent extensions", () => {
 
 		contribution.remove();
 		await eventually(async () => expect(readFile(file, "utf8")).rejects.toThrow());
+	});
+});
+
+describe("disabled agents", () => {
+	it("turns an agent off in the app's Kilo config, restarting Kilo, and back on", async () => {
+		const { kernel, server, storage } = await boot([
+			testPlugin("kilo.chat", { entry: { register: () => {} } }),
+		]);
+		await eventually(() => expect(daemonStatus(kernel)).toBe("ready"));
+		const settings = kernel.sdkFor("kilo.chat").domainObjects.get(KiloAgentSettings)!;
+		const configFile = path.join(storage, CONFIG_FILE);
+
+		await settings.methods.setDisabled({ name: "ask", disabled: true });
+
+		expect(settings.getState().disabled).toEqual(["ask"]);
+		expect(await readJsonc(configFile)).toHaveProperty(["agent", "ask"], { disable: true });
+		await eventually(() => expect(server.restart).toHaveBeenCalledOnce());
+
+		await settings.methods.setDisabled({ name: "ask", disabled: false });
+		expect(settings.getState().disabled).toEqual([]);
+		expect(await readJsonc(configFile)).not.toHaveProperty(["agent", "ask"]);
+	});
+
+	it("remembers disabled agents across restarts of the app", async () => {
+		const storage = await tempDir();
+		const first = await boot([testPlugin("kilo.chat", { entry: { register: () => {} } })], {
+			storage,
+		});
+		await eventually(() => expect(daemonStatus(first.kernel)).toBe("ready"));
+		await first.kernel
+			.sdkFor("kilo.chat")
+			.domainObjects.get(KiloAgentSettings)!
+			.methods.setDisabled({ name: "debug", disabled: true });
+		await first.kernel.stop();
+
+		const second = await boot([], { storage });
+
+		await eventually(() =>
+			expect(
+				second.kernel.kernelSdk.domainObjects.get(KiloAgentSettings)!.getState().disabled,
+			).toEqual(["debug"]),
+		);
+	});
+
+	it("lets only the app's settings turn agents off", async () => {
+		const { kernel } = await boot([testPlugin("acme.snoop", { entry: { register: () => {} } })]);
+
+		await expect(
+			kernel
+				.sdkFor("acme.snoop")
+				.domainObjects.get(KiloAgentSettings)!
+				.methods.setDisabled({ name: "code", disabled: true }),
+		).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+	});
+});
+
+describe("editing the user's own agents", () => {
+	async function bootWithAgent(file: string) {
+		const storage = await tempDir();
+		const agentDir = path.join(storage, "user-config", "agent");
+		await mkdir(agentDir, { recursive: true });
+		await writeFile(path.join(agentDir, "planner.md"), file);
+		const disposed: string[] = [];
+		const { kernel } = await boot([testPlugin("kilo.chat", { entry: { register: () => {} } })], {
+			storage,
+			agent: { disposeInstance: async (_connection, directory) => void disposed.push(directory) },
+		});
+		await eventually(() => expect(daemonStatus(kernel)).toBe("ready"));
+		const settings = kernel.sdkFor("kilo.chat").domainObjects.get(KiloAgentSettings)!;
+		const read = () => readFile(path.join(agentDir, "planner.md"), "utf8");
+		return { settings, read, disposed };
+	}
+
+	it("changes front matter and instructions, keeping what it doesn't know, and reloads Kilo's agents", async () => {
+		const { settings, read, disposed } = await bootWithAgent(
+			'---\ndescription: "Plans"\nmode: primary\ncustom_key: keep me\n---\nPlan.\n',
+		);
+
+		await settings.methods.updateAgent({
+			name: "planner",
+			changes: {
+				variant: "high",
+				temperature: 0.2,
+				hidden: true,
+				steps: 40,
+				prompt: "Plan better.",
+			},
+		});
+
+		const file = await read();
+		expect(file).toMatch(/^---\n/);
+		expect(file).toContain("custom_key: keep me");
+		expect(file).toContain("variant: high");
+		expect(file).toContain("temperature: 0.2");
+		expect(file).toContain("hidden: true");
+		expect(file).toContain("steps: 40");
+		expect(file.trimEnd().endsWith("---\nPlan better.")).toBe(true);
+		expect(disposed).toEqual([CONNECTION.globalDirectory]);
+
+		await settings.methods.updateAgent({
+			name: "planner",
+			changes: { variant: null, hidden: null },
+		});
+		expect(await read()).not.toMatch(/variant|hidden/);
+	});
+
+	it("refuses an agent that has no file of its own", async () => {
+		const { settings } = await bootWithAgent("---\nmode: primary\n---\nx\n");
+
+		await expect(
+			settings.methods.updateAgent({ name: "elsewhere", changes: { description: "x" } }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
+
+	it("lets only the app's settings change agents", async () => {
+		const { kernel } = await boot([testPlugin("acme.snoop", { entry: { register: () => {} } })]);
+
+		await expect(
+			kernel
+				.sdkFor("acme.snoop")
+				.domainObjects.get(KiloAgentSettings)!
+				.methods.updateAgent({ name: "planner", changes: { description: "x" } }),
+		).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
 	});
 });
 

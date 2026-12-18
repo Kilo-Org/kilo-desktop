@@ -199,3 +199,22 @@ export type MissingMcpCommand = z.infer<typeof missingMcpCommandSchema>;
 export const marketplaceCheckCommandsResultSchema = z.object({
 	missing: z.array(missingMcpCommandSchema),
 });
+
+export const workspaceToolSchema = z.object({
+	type: z.enum(["mcp", "skill", "command"]),
+	id: z.string().min(1),
+	name: z.string().min(1),
+	description: z.string(),
+	/** Every workspace has it (the App library), or only this one. */
+	origin: z.enum(["app", "workspace"]),
+	/** Installed in this workspace through the Marketplace, so it can be removed here. */
+	removable: z.boolean(),
+	/** Where it lives in the workspace (a skill's folder, a command's file), when known. */
+	detail: z.string().optional(),
+	/** An MCP server's state in this workspace, as Kilo reports it. */
+	status: marketplaceMcpStatusSchema.optional(),
+});
+export type WorkspaceTool = z.infer<typeof workspaceToolSchema>;
+
+export const workspaceToolsSchema = z.object({ tools: z.array(workspaceToolSchema) });
+export type WorkspaceTools = z.infer<typeof workspaceToolsSchema>;

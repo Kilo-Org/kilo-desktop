@@ -10,4 +10,15 @@ test.describe("Workspaces @packaged", () => {
 		await workspacesPage.addWorkspaceFromPicker(watchedFolder.name);
 		await workspacesPage.verifyListed(watchedFolder.name);
 	});
+
+	test("renames a workspace from its settings", async ({
+		appShellPage,
+		workspacesPage,
+		watchedFolder,
+	}) => {
+		await appShellPage.verifyShellIsLoaded();
+		await workspacesPage.addWorkspaceFromPicker(watchedFolder.name);
+		await workspacesPage.renameFromSettings(watchedFolder.name, "Renamed workspace");
+		await workspacesPage.verifyListed("Renamed workspace");
+	});
 });

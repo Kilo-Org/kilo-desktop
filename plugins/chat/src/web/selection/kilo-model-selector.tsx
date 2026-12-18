@@ -718,10 +718,12 @@ function useCatalogView(
 	};
 }
 
-export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open" | "close">> = ({
-	open,
-	close,
-}) => {
+export const KiloModelSelectorContent: FC<
+	Pick<ComposerActionPopoverProps, "open" | "close"> & {
+		/** Leaves out the effort footer, where effort can't be chosen (default true). */
+		showEffort?: boolean;
+	}
+> = ({ open, close, showEffort = true }) => {
 	const navigation = useDomainObject(Navigation);
 	const { needsSignIn, signIn } = useKiloSignIn();
 	const selection = useChatModelSelection();
@@ -990,7 +992,7 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 						)}
 					</div>
 				</div>
-				{isCatalogPending || showLocalModelLoading ? null : (
+				{isCatalogPending || showLocalModelLoading || !showEffort ? null : (
 					<ModelSelectorEffort data-qa-id="kilo-model-selector-effort" />
 				)}
 			</ModelSelectorContent>

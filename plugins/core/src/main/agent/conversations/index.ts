@@ -371,9 +371,19 @@ export function provideConversations(
 				},
 				replyPermission: async ({ chatId, permissionId, reply, message, interactive }, caller) => {
 					promptAnswerersOnly(caller);
+					// Read what was asked first: once answered, the server forgets the request.
+					const asked = await askedPermission(chatId, permissionId);
 					await write(chatId, "answer the permission request", (client, directory) =>
 						client.replyPermission(directory, permissionId, reply, message, interactive),
 					);
+					provider.emit("permission-replied", {
+						chatId,
+						permissionId,
+						...(asked ? { permission: asked.permission } : {}),
+						patterns: asked?.patterns ?? [],
+						reply,
+						interactive: interactive === true,
+					});
 				},
 				replyQuestion: async ({ chatId, questionId, answers }, caller) => {
 					promptAnswerersOnly(caller);
@@ -413,6 +423,16 @@ export function provideConversations(
 	const stopDeclines = declinedSignIns.subscribe(() =>
 		provider.update((state) => ({ ...state, declinedSignInTools: [...declinedSignIns.scopes] })),
 	);
+
+	async function askedPermission(chatId: string, permissionId: string) {
+		try {
+			const { client, directory } = await chatClient(chatId);
+			const requests = await client.permissionRequests(directory);
+			return requests.find((request) => request.id === permissionId);
+		} catch {
+			return undefined;
+		}
+	}
 
 	async function unscopedDirectory(): Promise<string> {
 		if (!options.createUnscopedDirectory) {

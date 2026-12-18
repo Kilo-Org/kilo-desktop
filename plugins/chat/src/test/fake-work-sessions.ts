@@ -22,6 +22,7 @@ import {
 	SavedItems,
 	WorkSessions,
 	WorkSessionsWindow,
+	WorkspaceConfig,
 	Workspaces,
 	type Authorization,
 	type OpenPaneInput,
@@ -82,6 +83,8 @@ export interface FakeWorkSessionsMainOptions {
 	readonly panes?: Readonly<Record<string, WorkSessionPanes>>;
 	/** Folder ids reported missing. */
 	readonly unavailableFolderIds?: readonly string[];
+	/** Provides kilo.work-sessions' workspace settings (`WorkspaceConfig`), recording agent switches. */
+	readonly workspaceConfig?: boolean;
 	/** What `authorize` answers; allowed by default. */
 	readonly authorize?: (path: string) => Authorization;
 }
@@ -101,6 +104,8 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 		update: vi.fn(),
 		close: vi.fn(),
 		authorize: vi.fn(),
+		setAgentEnabled:
+			vi.fn<(input: { workspaceId: string; name: string; enabled: boolean }) => void>(),
 		setLayout: vi.fn(),
 	};
 	let workSessions!: DomainObjectProvider<typeof WorkSessions>;
@@ -161,6 +166,24 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 				revealInFileManager: () => ({ revealed: true }),
 			},
 		}));
+		if (options.workspaceConfig) {
+			sdk.domainObjects.provide(WorkspaceConfig, () => ({
+				initialState: {},
+				methods: new Proxy(
+					{
+						agentDisabledIn: () => ({ workspaceIds: [] }),
+						setAgentEnabled: (input: { workspaceId: string; name: string; enabled: boolean }) => {
+							calls.setAgentEnabled({
+								workspaceId: input.workspaceId,
+								name: input.name,
+								enabled: input.enabled,
+							});
+						},
+					},
+					{ get: (target, key) => (target as Record<PropertyKey, unknown>)[key] ?? unused },
+				) as never,
+			}));
+		}
 	}
 
 	function provideWorkSessions(sdk: PluginSdk) {

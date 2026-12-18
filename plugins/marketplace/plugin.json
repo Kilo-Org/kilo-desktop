@@ -13,7 +13,9 @@
 		"kilo.work-sessions/work-sessions": "optional",
 		"kilo.work-sessions/window": "optional",
 		"kilo.chat/composer": "optional",
-		"kilo.shell/settings-section": "optional"
+		"kilo.shell/settings-section": "optional",
+		"kilo.work-sessions/workspace-config": "optional",
+		"kilo.work-sessions/workspace-settings-page": "optional"
 	},
 	"permissions": {
 		"host": ["os", "clipboard"]
@@ -52,6 +54,14 @@
 				{
 					"id": "marketplace-item-removed",
 					"name": "Marketplace Item Removed"
+				}
+			],
+			"kilo.work-sessions/workspace-settings-page": [
+				{
+					"id": "tools",
+					"title": "Tools",
+					"group": "tools-and-context",
+					"fills": "tools"
 				}
 			]
 		}

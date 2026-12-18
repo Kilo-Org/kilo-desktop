@@ -1,5 +1,5 @@
-import { FolderIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { FolderIcon, PlusIcon, SettingsIcon, Trash2Icon } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import type { DialogProps } from "@kilo-desktop/plugin-shell/contracts";
@@ -13,7 +13,6 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@kilo-desktop/ui/components/alert-dialog";
-import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
 	Dialog,
@@ -39,8 +38,7 @@ import {
 	type WorkspacesState,
 } from "../../contracts";
 import { CreateWorkspaceDialog } from "./CreateWorkspaceDialog";
-import { WorkspaceFormFields } from "./WorkspaceFormFields";
-import { useFolderPicking, useWorkspaceForm } from "./useWorkspaceForm";
+import { WorkspaceSettingsDialog } from "./settings/WorkspaceSettingsDialog";
 import { workspaceGlyphStyle } from "./workspace-glyph-style";
 
 export type WorkspaceDialogState =
@@ -79,8 +77,17 @@ function WorkspaceDialogs({
 	if (props.dialog?.mode === "manage") return <ManageWorkspacesDialog {...props} />;
 	if (props.dialog?.mode === "delete")
 		return <DeleteWorkspaceDialog {...props} workspace={props.dialog.workspace} />;
-	if (props.dialog?.mode === "edit")
-		return <EditWorkspaceDialog {...props} workspace={props.dialog.workspace} />;
+	if (props.dialog?.mode === "edit") {
+		return (
+			<WorkspaceSettingsDialog
+				workspace={props.dialog.workspace}
+				workspaces={props.workspaces}
+				unavailableFolderIds={props.unavailableFolderIds}
+				onClose={onClose}
+				onWorkspaceChange={(workspace) => onDialogChange({ mode: "edit", workspace })}
+			/>
+		);
+	}
 	if (props.dialog?.mode === "create") return <CreateWorkspaceDialog onClose={onClose} />;
 	return null;
 }
@@ -129,10 +136,10 @@ function ManageWorkspacesDialog({
 											type="button"
 											variant="ghost"
 											size="icon-sm"
-											aria-label={`Edit ${workspace.name}`}
+											aria-label={`Workspace settings for ${workspace.name}`}
 											onClick={() => onDialogChange({ mode: "edit", workspace })}
 										>
-											<PencilIcon />
+											<SettingsIcon />
 										</Button>
 										<Button
 											type="button"
@@ -158,63 +165,6 @@ function ManageWorkspacesDialog({
 						Create workspace
 					</Button>
 				</DialogFooter>
-			</DialogContent>
-		</Dialog>
-	);
-}
-
-function EditWorkspaceDialog({
-	dialog,
-	onClose,
-	unavailableFolderIds,
-	workspace,
-}: WorkspaceDialogsProps & { workspace: Workspace }) {
-	const workspaces = useDomainObject(Workspaces);
-	const form = useWorkspaceForm({ workspace, shell: useFolderPicking() });
-	const [pending, setPending] = useState(false);
-	const unavailable = new Set(unavailableFolderIds);
-	const unavailablePaths = new Set(
-		workspace.folders.filter((folder) => unavailable.has(folder.id)).map((folder) => folder.path),
-	);
-
-	const save = async () => {
-		if (!workspaces) return;
-		setPending(true);
-		const fields = { name: form.name, color: form.color, folders: form.folders };
-		const persist = async () => {
-			await workspaces.methods.update({ id: workspace.id, ...fields });
-			onClose();
-		};
-		await persist()
-			.catch((reason: unknown) => form.setError(errorText(reason, "Could not save workspace.")))
-			.finally(() => setPending(false));
-	};
-	const mutation = { isPending: pending, mutate: () => void save() };
-
-	const submit = (event: FormEvent) => {
-		event.preventDefault();
-		if (!form.validate()) return;
-		mutation.mutate();
-	};
-
-	return (
-		<Dialog open={dialog !== null} onOpenChange={(open) => !open && onClose()}>
-			<DialogContent data-qa-id="workspace-form-dialog" className="sm:max-w-lg">
-				<form onSubmit={submit} className="contents">
-					<DialogHeader>
-						<DialogTitle>Edit workspace</DialogTitle>
-					</DialogHeader>
-					<WorkspaceFormFields {...form} unavailablePaths={unavailablePaths} />
-					<DialogFooter>
-						<Button type="button" variant="outline" onClick={onClose}>
-							Cancel
-						</Button>
-						<Button type="submit" disabled={mutation.isPending || form.folders.length === 0}>
-							{mutation.isPending ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
-							{mutation.isPending ? "Saving…" : "Save"}
-						</Button>
-					</DialogFooter>
-				</form>
 			</DialogContent>
 		</Dialog>
 	);

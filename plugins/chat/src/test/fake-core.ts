@@ -8,6 +8,8 @@ import { vi } from "vitest";
 
 import { KernelError, type DomainObjectProvider, type PluginSdk } from "@kilo-desktop/kernel";
 import {
+	Generation,
+	KiloAgentSettings,
 	Chats,
 	KiloAccount,
 	KiloServer,
@@ -121,8 +123,41 @@ export interface FakeCoreOptions {
 	readonly createError?: string;
 	/** Plugins whose sign-in tools are declined at launch. */
 	readonly declinedSignInTools?: readonly string[];
+	/** What kilo.core's `Generation.generate` answers. */
+	readonly generated?: Record<string, unknown>;
 	/** A chat was created (kilo.work-sessions' stand-in records it in its work session). */
 	readonly onChatCreated?: (chat: ChatSummary) => void;
+}
+
+/** An agent as Kilo lists it after its file changed (`null` removes a field). */
+function applyAgentChanges(
+	agent: Record<string, unknown>,
+	changes: Record<string, unknown>,
+): Record<string, unknown> {
+	const next = { ...agent };
+	for (const [key, value] of Object.entries(changes)) {
+		if (value === undefined) continue;
+		if (value === null) {
+			delete next[key];
+		} else if (key === "model" && typeof value === "string") {
+			const [providerID, ...modelID] = value.split("/");
+			next.model = { providerID, modelID: modelID.join("/") };
+		} else if (key === "permission" && typeof value === "object") {
+			next.permission = Object.entries(value as Record<string, unknown>).flatMap(
+				([permission, rule]) =>
+					typeof rule === "string"
+						? [{ permission, pattern: "*", action: rule }]
+						: Object.entries(rule as Record<string, string>).map(([pattern, action]) => ({
+								permission,
+								pattern,
+								action,
+							})),
+			);
+		} else {
+			next[key] = value;
+		}
+	}
+	return next;
 }
 
 const unavailable = () => {
@@ -137,6 +172,9 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 		fork: vi.fn<(input: { id: string; messageId: string }) => void>(),
 		prompt: vi.fn<(input: PromptChatInput) => void>(),
 		abort: vi.fn<(input: { id: string }) => void>(),
+		setAgentDisabled: vi.fn<(input: { name: string; disabled: boolean }) => void>(),
+		updateAgent: vi.fn<(input: { name: string; changes: Record<string, unknown> }) => void>(),
+		generate: vi.fn<(input: { prompt: string; directory: string }) => void>(),
 		chatConfig: vi.fn(),
 		replyPermission: vi.fn(),
 		replyQuestion: vi.fn(),
@@ -249,6 +287,39 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 				restart: () => undefined,
 				disposeInstance: () => undefined,
 				userConfigFile: () => ({ path: "/home/kilo/.config/kilo/kilo.json", exists: false }),
+			},
+		}));
+		sdk.domainObjects.provide(Generation, () => ({
+			initialState: {},
+			methods: {
+				generate: (input) => {
+					calls.generate(input);
+					if (!options.generated) throw new KernelError("UNAVAILABLE", "Not in this test.");
+					return options.generated;
+				},
+				generateBranchName: () => ({ branch: null }),
+			},
+		}));
+		let disabledAgents: string[] = [];
+		const agentSettings = sdk.domainObjects.provide(KiloAgentSettings, () => ({
+			initialState: { disabled: [] },
+			methods: {
+				updateAgent: ({ name, changes }) => {
+					calls.updateAgent({ name, changes });
+					server.agents = server.agents.map((agent) =>
+						agent.name === name ? applyAgentChanges(agent, changes) : agent,
+					);
+				},
+				setDisabled: ({ name, disabled }) => {
+					calls.setAgentDisabled({ name, disabled });
+					const current = disabledAgents.filter((agent) => agent !== name);
+					disabledAgents = disabled ? [...current, name].toSorted() : current;
+					agentSettings.setState({ disabled: disabledAgents });
+					// Kilo leaves an agent turned off out of what it lists.
+					server.agents = disabled
+						? server.agents.filter((agent) => agent.name !== name)
+						: server.agents;
+				},
 			},
 		}));
 		const provider: DomainObjectProvider<typeof Chats> = sdk.domainObjects.provide(Chats, () => ({

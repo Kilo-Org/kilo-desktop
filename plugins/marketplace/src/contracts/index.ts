@@ -7,6 +7,8 @@ import {
 	marketplaceCheckCommandsResultSchema,
 	marketplaceListInputSchema,
 	marketplaceMcpAuthenticateInputSchema,
+	marketplaceMcpReconnectInputSchema,
+	marketplaceMcpReconnectResultSchema,
 	marketplaceMutationInputSchema,
 	marketplaceMutationResultSchema,
 	marketplaceSnapshotSchema,
@@ -44,7 +46,7 @@ export const Marketplace = defineDomainObject({
 	id: "kilo.marketplace/marketplace",
 	home: "main",
 	description:
-		"Kilo's Marketplace across the app's workspaces: list, install, remove, MCP sign-in and launch-command checks.",
+		"Kilo's Marketplace across the app's workspaces: list, install, remove, MCP reconnect, sign-in and launch-command checks.",
 	state: z.object({}),
 	methods: {
 		list: method(marketplaceListInputSchema, marketplaceSnapshotSchema),
@@ -59,6 +61,7 @@ export const Marketplace = defineDomainObject({
 			marketplaceMutationResultSchema,
 		),
 		authenticateMcp: method(marketplaceMcpAuthenticateInputSchema, marketplaceMutationResultSchema),
+		reconnectMcp: method(marketplaceMcpReconnectInputSchema, marketplaceMcpReconnectResultSchema),
 		checkCommands: method(
 			marketplaceCheckCommandsInputSchema,
 			marketplaceCheckCommandsResultSchema,

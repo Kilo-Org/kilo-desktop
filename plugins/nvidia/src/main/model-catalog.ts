@@ -177,7 +177,8 @@ export function createNvidiaModelCatalog(options: NvidiaModelCatalogOptions): Mo
 				...(experimental ? ["experimental"] : []),
 			],
 			quantizations,
-			capabilities: { chat: true, embedding: false, vision, toolCalling: false },
+			// Recipes don't state tool calling; leaving it out keeps it unknown.
+			capabilities: { chat: true, embedding: false, vision },
 		};
 	};
 

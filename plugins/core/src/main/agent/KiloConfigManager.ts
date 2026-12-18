@@ -1,4 +1,4 @@
-import { mkdir, readFile, unlink } from "node:fs/promises";
+import { mkdir, open, readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 
 import { writeFile as atomicWriteFile } from "atomically";
@@ -15,7 +15,7 @@ const LEGACY_OWNERSHIP_SIDECAR_FILENAMES = [
 	".anaconda-desktop-managed.json",
 ] as const;
 const OBSOLETE_LOCAL_PROVIDER_ENTRY_NAME = "anaconda-local";
-const SIDECAR_SCHEMA_VERSION = 4;
+const SIDECAR_SCHEMA_VERSION = 5;
 
 export type KiloConfigEntry = Readonly<Record<string, unknown>>;
 export type KiloMcpEntry = KiloConfigEntry;
@@ -24,9 +24,26 @@ export type KiloOwnedMcpEntry = {
 	readonly id: string;
 	readonly sourceId: string | undefined;
 };
+export interface KiloConfigDirSnapshot {
+	readonly directory: string;
+	readonly path: string;
+	readonly exists: boolean;
+	readonly parsed: Record<string, unknown> | null;
+	readonly parseError?: string;
+	readonly owners: Readonly<Record<string, string>>;
+}
 export type KiloPermissionAction = "allow" | "ask" | "deny";
 /** The sections of Kilo's config whose entries Desktop writes, each entry owned by one source. */
-export type KiloConfigSection = "mcp" | "provider" | "permission" | "agent" | "command";
+export type KiloConfigSection =
+	| "mcp"
+	| "provider"
+	| "permission"
+	| "agent"
+	| "command"
+	| "compaction";
+/** The sections holding scalar settings Desktop may default when the person set none. */
+export type KiloDefaultSection = Extract<KiloConfigSection, "compaction">;
+export type KiloScalarValue = string | number | boolean;
 /** The sections whose entries are whole objects, written and pruned per source generically. */
 export type KiloEntrySection = Extract<KiloConfigSection, "mcp" | "agent" | "command">;
 
@@ -52,7 +69,17 @@ interface Sidecar {
 	readonly version: number;
 	readonly ownedEntryKeys: readonly string[];
 	readonly owners: Readonly<Record<string, string>>;
+	/** The value Desktop wrote for each owned default (`setDefault`); a different value is the person's. */
+	readonly defaults?: Readonly<Record<string, KiloScalarValue>>;
+	/**
+	 * The value Desktop is about to write for an owned default, recorded before
+	 * the config write and folded into `defaults` after it. A config holding it
+	 * means that write landed but recording it was interrupted.
+	 */
+	readonly pending?: Readonly<Record<string, KiloScalarValue>>;
 }
+
+type ScalarRecordKey = "defaults" | "pending";
 
 interface SidecarReadResult {
 	readonly sidecar: Sidecar;
@@ -73,6 +100,32 @@ function noOwnership(): SidecarReadResult {
 
 function ownershipKey(section: KiloConfigSection, entryId: string): string {
 	return `${section}:${entryId}`;
+}
+
+function isScalar(value: unknown): value is KiloScalarValue {
+	return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+
+/** Owned keys' recorded (or pending) scalar values; omitted when there are none. */
+function withScalarRecord(sidecar: Sidecar, field: ScalarRecordKey, value: unknown): Sidecar {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return sidecar;
+	const owned = new Set(sidecar.ownedEntryKeys);
+	const record = Object.fromEntries(
+		Object.entries(value).filter(
+			(entry): entry is [string, KiloScalarValue] => owned.has(entry[0]) && isScalar(entry[1]),
+		),
+	);
+	return Object.keys(record).length > 0 ? { ...sidecar, [field]: record } : sidecar;
+}
+
+/** The sidecar with `field` set to `record`, or without it when empty. */
+function withRecord(
+	sidecar: Sidecar,
+	field: ScalarRecordKey,
+	record: Readonly<Record<string, KiloScalarValue>>,
+): Sidecar {
+	const { [field]: _previous, ...rest } = sidecar;
+	return Object.keys(record).length > 0 ? { ...rest, [field]: record } : rest;
 }
 
 function sidecarFromKeys(
@@ -112,7 +165,15 @@ function parseSidecar(
 		if (Array.isArray(keysValue)) {
 			const keys = keysValue.filter((entry): entry is string => typeof entry === "string");
 			return {
-				sidecar: sidecarFromKeys(keys, parsedRecord.owners, (key) => key),
+				sidecar: withScalarRecord(
+					withScalarRecord(
+						sidecarFromKeys(keys, parsedRecord.owners, (key) => key),
+						"defaults",
+						parsedRecord.defaults,
+					),
+					"pending",
+					parsedRecord.pending,
+				),
 				requiresMigration: parsedRecord.version !== SIDECAR_SCHEMA_VERSION,
 			};
 		}
@@ -159,13 +220,18 @@ function legacyFlatKey(filename: string): "ownedEntryIds" | "managed" {
 	return filename.endsWith("-managed.json") ? "managed" : "ownedEntryIds";
 }
 
-/** Adds legacy-owned keys the current sidecar does not know; current owners win. */
+/** Adds legacy-owned keys and recorded values the current sidecar does not know; current wins. */
 function mergeLegacyOwnership(current: Sidecar, legacy: Sidecar): Sidecar {
-	return {
+	const merged: Sidecar = {
 		version: SIDECAR_SCHEMA_VERSION,
 		ownedEntryKeys: Array.from(new Set([...current.ownedEntryKeys, ...legacy.ownedEntryKeys])),
 		owners: { ...legacy.owners, ...current.owners },
 	};
+	return withRecord(
+		withRecord(merged, "defaults", { ...legacy.defaults, ...current.defaults }),
+		"pending",
+		{ ...legacy.pending, ...current.pending },
+	);
 }
 
 async function readSidecar(configDirectory: string): Promise<SidecarReadResult> {
@@ -177,17 +243,20 @@ async function readSidecar(configDirectory: string): Promise<SidecarReadResult> 
 	// conservative choice: never overwrite an entry whose ownership is unclear.
 	if (current.kind === "unusable") return noOwnership();
 
+	// Read together, folded in order: the first legacy sidecar found wins below.
+	const legacySidecars = await Promise.all(
+		LEGACY_OWNERSHIP_SIDECAR_FILENAMES.map((filename) =>
+			readSidecarFile(path.join(configDirectory, filename), legacyFlatKey(filename)),
+		),
+	);
+
 	if (current.kind === "parsed") {
 		// A legacy sidecar beside the current one comes from an older build that
 		// ran after the rename (e.g. switching branches that share a profile).
 		// Its entries were still written by Desktop, so fold them in; ignoring
 		// them orphans those entries in kilo.jsonc forever.
 		let { sidecar, requiresMigration } = current.result;
-		for (const filename of LEGACY_OWNERSHIP_SIDECAR_FILENAMES) {
-			const legacy = await readSidecarFile(
-				path.join(configDirectory, filename),
-				legacyFlatKey(filename),
-			);
+		for (const legacy of legacySidecars) {
 			if (legacy.kind !== "parsed") continue;
 			sidecar = mergeLegacyOwnership(sidecar, legacy.result.sidecar);
 			requiresMigration = true;
@@ -195,11 +264,7 @@ async function readSidecar(configDirectory: string): Promise<SidecarReadResult> 
 		return { sidecar, requiresMigration };
 	}
 
-	for (const filename of LEGACY_OWNERSHIP_SIDECAR_FILENAMES) {
-		const legacy = await readSidecarFile(
-			path.join(configDirectory, filename),
-			legacyFlatKey(filename),
-		);
+	for (const legacy of legacySidecars) {
 		if (legacy.kind === "absent") continue;
 		if (legacy.kind === "unusable") return noOwnership();
 		return { sidecar: legacy.result.sidecar, requiresMigration: true };
@@ -338,7 +403,10 @@ function tryApplyModification(
  * Unknown entries and JSONC formatting remain user-owned; only sidecar-owned
  * MCP, agent, command, provider, and permission entries may be updated or
  * removed, and MCP, agent and command entries may be enumerated by their
- * owning source. Each section-qualified entry is bound to
+ * owning source. Scalar defaults (`setDefault`) are owned with the value
+ * written, so a value the person changes is theirs; the value about to be
+ * written is recorded as pending before the config write, so an interrupted
+ * write and a person's edit stay distinguishable. Each section-qualified entry is bound to
  * the source that first claimed it. Flat historical ownership records are
  * migrated as MCP ownership. The queue prevents independent features and the
  * boot-time WebMCP initialization from losing each other's writes.
@@ -421,6 +489,117 @@ export class KiloConfigManager {
 		});
 	}
 
+	/**
+	 * Read-only snapshot of `kilo.jsonc` and `.kilo-desktop-ownership.json`
+	 * without mutating or migrating disk state. Enforces an optional byte cap
+	 * and converts read errors into a layer-level `parseError` instead of throwing.
+	 */
+	async readSnapshot(options?: { readonly maxBytes?: number }): Promise<KiloConfigDirSnapshot> {
+		await this.#pending;
+		const filePath = path.join(this.#configDirectory, KILO_CONFIG_FILENAME);
+		const owners = await readSidecar(this.#configDirectory)
+			.then((result) => ({ ...result.sidecar.owners }))
+			.catch(() => ({}) as Record<string, string>);
+
+		let raw: string;
+		let handle: Awaited<ReturnType<typeof open>> | undefined;
+		try {
+			handle = await open(filePath, "r");
+			const info = await handle.stat();
+			if (!info.isFile()) {
+				return {
+					directory: this.#configDirectory,
+					path: filePath,
+					exists: true,
+					parsed: null,
+					parseError: "Could not read configuration file.",
+					owners,
+				};
+			}
+			if (options?.maxBytes !== undefined && info.size > options.maxBytes) {
+				return {
+					directory: this.#configDirectory,
+					path: filePath,
+					exists: true,
+					parsed: null,
+					parseError: `Config file exceeds ${options.maxBytes} byte inspection limit.`,
+					owners,
+				};
+			}
+			raw = await handle.readFile("utf8");
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (code === "ENOENT" || code === "ENOTDIR") {
+				return {
+					directory: this.#configDirectory,
+					path: filePath,
+					exists: false,
+					parsed: null,
+					owners,
+				};
+			}
+			return {
+				directory: this.#configDirectory,
+				path: filePath,
+				exists: true,
+				parsed: null,
+				parseError: "Could not read configuration file.",
+				owners,
+			};
+		} finally {
+			await handle?.close();
+		}
+
+		if (raw.trim() === "") {
+			return {
+				directory: this.#configDirectory,
+				path: filePath,
+				exists: true,
+				parsed: {},
+				owners,
+			};
+		}
+
+		const errors: ParseError[] = [];
+		const root = parseTree(raw, errors, { allowTrailingComma: true, disallowComments: false });
+		if (errors.length > 0) {
+			const detail = errors
+				.slice(0, 3)
+				.map((error) => `${printParseErrorCode(error.error)}@${error.offset}`)
+				.join(", ");
+			return {
+				directory: this.#configDirectory,
+				path: filePath,
+				exists: true,
+				parsed: null,
+				parseError: `JSONC parse error(s): ${detail}`,
+				owners,
+			};
+		}
+		if (!root || root.type !== "object") {
+			return {
+				directory: this.#configDirectory,
+				path: filePath,
+				exists: true,
+				parsed: null,
+				parseError: `top-level is not a JSON object (got ${root?.type ?? "empty"})`,
+				owners,
+			};
+		}
+		const value = nodeToValue(root);
+		const parsed =
+			value && typeof value === "object" && !Array.isArray(value)
+				? (value as Record<string, unknown>)
+				: {};
+		return {
+			directory: this.#configDirectory,
+			path: filePath,
+			exists: true,
+			parsed,
+			owners,
+		};
+	}
+
 	setProviderEntry(
 		sourceId: string,
 		entryName: string,
@@ -454,6 +633,22 @@ export class KiloConfigManager {
 				adoptExisting: (current) => current === action,
 			}),
 		);
+	}
+
+	/**
+	 * Desktop's default for one scalar key (`compaction.threshold_percent`),
+	 * written only while the key is absent. The sidecar records the value
+	 * written: Desktop updates the key only while it still holds that value;
+	 * once the person changes it, the key is theirs and its ownership dropped.
+	 * Never removes the key, so a user-written value always wins.
+	 */
+	setDefault(
+		sourceId: string,
+		section: KiloDefaultSection,
+		key: string,
+		value: KiloScalarValue,
+	): Promise<KiloConfigMutationOutcome> {
+		return this.#enqueue(() => this.#setDefault(sourceId, section, key, value));
 	}
 
 	#enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -552,6 +747,68 @@ export class KiloConfigManager {
 		};
 	}
 
+	async #setDefault(
+		sourceId: string,
+		section: KiloDefaultSection,
+		name: string,
+		value: KiloScalarValue,
+	): Promise<KiloConfigMutationOutcome> {
+		if (!sourceId.trim()) return { kind: "skipped-error", reason: `${section} source id is empty` };
+		if (!name.trim()) return { kind: "skipped-error", reason: `${section} key is empty` };
+
+		await mkdir(this.#configDirectory, { recursive: true });
+		const filePath = path.join(this.#configDirectory, KILO_CONFIG_FILENAME);
+		const sidecarPath = path.join(this.#configDirectory, OWNERSHIP_SIDECAR_FILENAME);
+		const existing = await readExistingConfig(filePath);
+		if (existing.kind === "unparseable") {
+			this.#logger.warn(
+				`Refusing to touch ${filePath}: ${existing.reason}. Fix the file or delete it.`,
+			);
+			return { kind: "skipped-error", reason: existing.reason };
+		}
+		const sidecarResult = await readSidecar(this.#configDirectory);
+		const sidecar = sidecarResult.sidecar;
+		if (sidecarResult.requiresMigration) await migrateSidecar(this.#configDirectory, sidecar);
+
+		const root = existing.kind === "ok" ? existing.config.root : undefined;
+		const text = existing.kind === "ok" ? existing.config.text : "";
+		const current = readEntry(root, section, name);
+		const key = ownershipKey(section, name);
+		const owner = sidecar.owners[key];
+		const isOwned = sidecar.ownedEntryKeys.includes(key);
+		if (isOwned && owner !== undefined && owner !== sourceId) {
+			return { kind: "skipped", reason: "owned-by-other-source" };
+		}
+
+		if (current !== undefined) {
+			if (!isOwned || !desktopWrote(sidecar, key, current, value)) {
+				if (isOwned) await writeSidecar(sidecarPath, removeOwnership(sidecar, key));
+				this.#logger.info(`Leaving ${section}.${name} alone: the person set it.`);
+				return { kind: "skipped", reason: "entry-not-owned" };
+			}
+			if (isEqual(current, value)) {
+				const settled =
+					isEqual(sidecar.defaults?.[key], value) &&
+					sidecar.pending?.[key] === undefined &&
+					owner !== undefined;
+				if (!settled) {
+					await writeSidecar(sidecarPath, assignDefault(sidecar, key, sourceId, value));
+				}
+				return { kind: "skipped", reason: "up-to-date" };
+			}
+		}
+
+		const next = tryApplyModification(text, section, name, value);
+		if (!next.ok) return { kind: "skipped-error", reason: next.reason };
+		// Intent first, then the config, then the record: whichever write is
+		// interrupted, the next run can tell Desktop's value from the person's.
+		const intent = assignPending(sidecar, key, sourceId, value);
+		await writeSidecar(sidecarPath, intent);
+		await atomicWriteFile(filePath, next.text, { encoding: "utf8" });
+		await writeSidecar(sidecarPath, assignDefault(intent, key, sourceId, value));
+		return { kind: "written", reason: existing.kind === "absent" ? "created" : "updated" };
+	}
+
 	async #replaceProviderEntry(
 		sourceId: string,
 		entryName: string,
@@ -622,20 +879,86 @@ export class KiloConfigManager {
 	}
 }
 
+/**
+ * Whether an owned key's config value is one Desktop wrote: the recorded
+ * value, or a pending one whose write landed before recording it was
+ * interrupted. Never the value requested now, so a person's edit that happens
+ * to match a later default stays theirs. Only a sidecar an older build wrote
+ * (ownership, no values) falls back to adopting the requested value.
+ */
+function desktopWrote(
+	sidecar: Sidecar,
+	key: string,
+	current: unknown,
+	requested: KiloScalarValue,
+): boolean {
+	const recorded = sidecar.defaults?.[key];
+	const pending = sidecar.pending?.[key];
+	if (recorded === undefined && pending === undefined) return isEqual(current, requested);
+	return (
+		(recorded !== undefined && isEqual(current, recorded)) ||
+		(pending !== undefined && isEqual(current, pending))
+	);
+}
+
 function assignOwnership(sidecar: Sidecar, key: string, sourceId: string): Sidecar {
 	return {
+		...sidecar,
 		version: SIDECAR_SCHEMA_VERSION,
 		ownedEntryKeys: Array.from(new Set([...sidecar.ownedEntryKeys, key])),
 		owners: { ...sidecar.owners, [key]: sourceId },
 	};
 }
 
+function withoutKey(
+	record: Readonly<Record<string, KiloScalarValue>> | undefined,
+	key: string,
+): Record<string, KiloScalarValue> {
+	const { [key]: _removed, ...rest } = record ?? {};
+	return rest;
+}
+
+/** Owns `key` and records `value` as the one about to be written, before the config write. */
+function assignPending(
+	sidecar: Sidecar,
+	key: string,
+	sourceId: string,
+	value: KiloScalarValue,
+): Sidecar {
+	return withRecord(assignOwnership(sidecar, key, sourceId), "pending", {
+		...sidecar.pending,
+		[key]: value,
+	});
+}
+
+/** Owns `key` and records `value` as written, settling any pending write. */
+function assignDefault(
+	sidecar: Sidecar,
+	key: string,
+	sourceId: string,
+	value: KiloScalarValue,
+): Sidecar {
+	return withRecord(
+		withRecord(assignOwnership(sidecar, key, sourceId), "defaults", {
+			...sidecar.defaults,
+			[key]: value,
+		}),
+		"pending",
+		withoutKey(sidecar.pending, key),
+	);
+}
+
 function removeOwnership(sidecar: Sidecar, key: string): Sidecar {
 	const owners = { ...sidecar.owners };
 	delete owners[key];
-	return {
+	const unowned: Sidecar = {
 		version: SIDECAR_SCHEMA_VERSION,
 		ownedEntryKeys: sidecar.ownedEntryKeys.filter((entry) => entry !== key),
 		owners,
 	};
+	return withRecord(
+		withRecord(unowned, "defaults", withoutKey(sidecar.defaults, key)),
+		"pending",
+		withoutKey(sidecar.pending, key),
+	);
 }

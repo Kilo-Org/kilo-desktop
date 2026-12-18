@@ -53,7 +53,14 @@ export const modelSamplingSettingsSchema = z.object({
 	presencePenalty: z.number().min(0).max(2).optional(),
 });
 
-export const modelContextLengthSchema = z.number().int().min(256).max(1_048_576);
+export const MIN_MODEL_CONTEXT_LENGTH = 256;
+export const MAX_MODEL_CONTEXT_LENGTH = 1_048_576;
+
+export const modelContextLengthSchema = z
+	.number()
+	.int()
+	.min(MIN_MODEL_CONTEXT_LENGTH)
+	.max(MAX_MODEL_CONTEXT_LENGTH);
 
 export const llamaFlagsSchema = z.record(
 	z.string().regex(FLAG_KEY),
@@ -109,6 +116,11 @@ const MODEL_SETTING_FLAG_ALIASES: Record<LlamaOverridableModelSetting, readonly 
 export function llamaFlagAliases(setting: LlamaOverridableModelSetting): readonly string[] {
 	return MODEL_SETTING_FLAG_ALIASES[setting];
 }
+
+/** Every setting a raw llama.cpp flag can override, each with its aliases. */
+export const LLAMA_OVERRIDABLE_MODEL_SETTINGS = Object.keys(
+	MODEL_SETTING_FLAG_ALIASES,
+) as readonly LlamaOverridableModelSetting[];
 
 /** A flag the app sets itself (model path, port, …), never taken from settings or recipes. */
 export function isAppManagedLlamaFlag(key: string): boolean {
@@ -319,7 +331,7 @@ export function compactModelSettings(settings: LocalModelSettings): LocalModelSe
 	if (settings.presencePenalty !== undefined) next.presencePenalty = settings.presencePenalty;
 	if (settings.contextLength !== undefined) next.contextLength = settings.contextLength;
 	if (settings.maxResponseTokens !== undefined) next.maxResponseTokens = settings.maxResponseTokens;
-	if (settings.includeKiloContext) next.includeKiloContext = true;
+	if (settings.includeKiloContext === false) next.includeKiloContext = false;
 	if (settings.llamaFlags && Object.keys(settings.llamaFlags).length > 0) {
 		next.llamaFlags = { ...settings.llamaFlags };
 	}

@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+
+import { expect } from "@playwright/test";
 import {
 	clear,
 	click,
@@ -9,14 +12,18 @@ import {
 	expectElementToHaveAttribute,
 	expectElementToHaveCount,
 	fill,
+	getAttribute,
 	getLocator,
 	getLocatorByRole,
 	getLocatorByTestId,
+	getPage,
 	pressLocatorKeyboard,
 	pressSequentially,
 	uploadFiles,
 } from "@anaconda/playwright-utils";
 
+import { boxOf } from "../../utils/boxes.js";
+import { verifyNamedChromeButton } from "../../utils/chrome-controls.js";
 import {
 	clearActiveWorkspace,
 	createAndActivateWorkspace,
@@ -28,7 +35,7 @@ import {
 /** Session setup plus a round trip through the packaged Kilo CLI to the mock chat-completions stub, not a real model's latency. */
 const ASSISTANT_REPLY_TIMEOUT_MS = 20_000;
 /** Kilo asks for the chat's title after the reply; kilo.work-sessions then takes the title over. */
-const SESSION_TITLED_TIMEOUT_MS = 30_000;
+export const SESSION_TITLED_TIMEOUT_MS = 30_000;
 
 /**
  * The chat composer: typing, sending, attachments, and the session a first
@@ -36,17 +43,27 @@ const SESSION_TITLED_TIMEOUT_MS = 30_000;
  * starter; from then on, the opened session's Agent pane.
  */
 export class ChatComposerPage {
-	private readonly agentPane = () => getLocatorByTestId("kilo-agent-pane");
+	private readonly agentPane = () => getLocatorByTestId("kilo-agent-pane", { onlyVisible: true });
 	private readonly starter = () => getLocatorByTestId("kilo-session-starter");
 	// Exactly one shows at a time: the launcher and an open session's canvas
 	// never share the window, and hidden ones are filtered out.
 	private readonly composerRoot = () =>
 		getLocatorByTestId("kilo-session-starter").or(this.agentPane());
-	private readonly thread = () => this.agentPane().getByTestId("kilo-chat-thread");
+	private readonly composerShell = () =>
+		this.composerRoot().locator('[data-slot="aui_composer-shell"]');
+	private readonly thread = () => getLocatorByTestId("kilo-chat-thread", { onlyVisible: true });
+	private readonly composerDock = () => this.agentPane().getByTestId("kilo-composer-dock");
+	private readonly composerFooter = () => this.agentPane().getByTestId("kilo-composer-footer");
+	private readonly sessionMode = () =>
+		this.composerFooter().getByTestId("kilo-composer-session-mode");
 	private readonly messageInput = () => getLocatorByRole("textbox", { name: "Message input" });
 	// The rich input's chips, e.g. a file mention or a server slash command.
 	private readonly directiveChip = () =>
 		this.composerRoot().locator('[data-slot="directive-text-chip"]');
+	// assistant-ui renders this wrapper only while the composer holds an active `/` or `@` query.
+	private readonly triggerMenu = () => getLocator('[data-slot="composer-trigger-popover"]');
+	private readonly highlightedTriggerRow = () =>
+		this.triggerMenu().locator('[role="option"][aria-selected="true"]');
 	private readonly sendButton = () => getLocatorByTestId("kilo-composer-send");
 	private readonly userMessage = (text: string) =>
 		this.thread().locator('[data-role="user"]').getByText(text, { exact: true });
@@ -92,12 +109,14 @@ export class ChatComposerPage {
 	}
 
 	/**
-	 * The launcher stays mounted when New session is clicked on it, so text a
-	 * previous test typed but never sent would still be in the starter.
+	 * The launcher stays mounted when New session is clicked on it, so a
+	 * previous test's unsent text and attachments would still be in the
+	 * starter. Opening it clears both.
 	 */
 	private async openStarter(): Promise<void> {
 		await openNewSession();
 		await clear(this.messageInput());
+		await this.clearAttachments();
 	}
 
 	async typeMessage(text: string): Promise<void> {
@@ -207,6 +226,62 @@ export class ChatComposerPage {
 		});
 	}
 
+	async verifyComposerHasNoChip(): Promise<void> {
+		await expectElementToHaveCount(this.directiveChip(), 0, {
+			message: "The composer should hold no command or mention chip",
+		});
+	}
+
+	/** The `/` or `@` menu is showing its rows. */
+	async verifyTriggerMenuOpen(): Promise<void> {
+		await expectElementToBeVisible(this.triggerMenu(), {
+			message: "The composer's trigger menu should be open",
+		});
+	}
+
+	/** The `/` or `@` menu is dismissed, e.g. after Escape. */
+	async verifyTriggerMenuClosed(): Promise<void> {
+		await expectElementToBeHidden(this.triggerMenu(), {
+			message: "The composer's trigger menu should be closed",
+		});
+	}
+
+	/** The menu row the keyboard would pick on Enter. */
+	async verifyHighlightedMenuItem(label: string): Promise<void> {
+		await expectElementToContainText(this.highlightedTriggerRow(), label, {
+			message: `The menu's highlighted row should be "${label}"`,
+		});
+	}
+
+	async verifyMenuItemNotHighlighted(label: string): Promise<void> {
+		await expectElementToHaveAttribute(
+			getLocatorByRole("option", { name: label, exact: false }),
+			"aria-selected",
+			"false",
+			{ message: `The menu's "${label}" row should not be highlighted` },
+		);
+	}
+
+	async verifyOneMenuItemHighlighted(): Promise<void> {
+		await expectElementToHaveCount(this.highlightedTriggerRow(), 1, {
+			message: "The menu should highlight exactly one row",
+		});
+	}
+
+	/**
+	 * The menu settled with nothing to offer, e.g. an unknown `/` command. Its
+	 * resolved empty-state label (rather than the loading one) is what makes the
+	 * zero row count meaningful.
+	 */
+	async verifyTriggerMenuHasNoRows(emptyLabel: string): Promise<void> {
+		await expectElementToBeVisible(this.triggerMenu().getByText(emptyLabel, { exact: true }), {
+			message: `The trigger menu should show "${emptyLabel}" once its results settle`,
+		});
+		await expectElementToHaveCount(this.triggerMenu().locator('[role="option"]'), 0, {
+			message: "The trigger menu should show no rows",
+		});
+	}
+
 	/**
 	 * Clicks "Add attachment" (which synchronously creates and clicks a hidden
 	 * file input) then sets the file on that input directly, bypassing the
@@ -220,6 +295,70 @@ export class ChatComposerPage {
 	/** Requires exactly one composer attachment. */
 	async removeAttachment(): Promise<void> {
 		await click(this.attachmentRemoveButton());
+	}
+
+	/**
+	 * Playwright has no OS drag, so replay the browser drag the dropzone listens
+	 * for (`dragenter`, `dragover`, `drop`, same DataTransfer holding a File
+	 * built from the fixture's bytes), mirroring the composer's browser tests.
+	 * The dropzone then reads `dataTransfer.files` and runs the same adapter
+	 * path as the file picker.
+	 */
+	async dropAttachment(file: { path: string; name: string; mimeType?: string }): Promise<void> {
+		const base64 = readFileSync(file.path).toString("base64");
+		await this.composerShell().evaluate(
+			(element, payload) => {
+				const binary = atob(payload.base64);
+				const bytes = new Uint8Array(binary.length);
+				for (let index = 0; index < binary.length; index += 1) {
+					bytes[index] = binary.charCodeAt(index);
+				}
+				const dataTransfer = new DataTransfer();
+				dataTransfer.items.add(new File([bytes], payload.name, { type: payload.mimeType }));
+				for (const type of ["dragenter", "dragover", "drop"]) {
+					element.dispatchEvent(
+						new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }),
+					);
+				}
+			},
+			{ base64, name: file.name, mimeType: file.mimeType ?? "" },
+		);
+	}
+
+	/**
+	 * Removes the composer attachment whose thumbnail is `pixelWidth` pixels
+	 * wide. Two image tiles carry no filename in the DOM (it lives only in the
+	 * tooltip) and their blob URLs are opaque, so the decoded thumbnail's own
+	 * dimensions are the identity; the click runs in-page against the match.
+	 */
+	async removeAttachmentWithThumbnailWidth(pixelWidth: number): Promise<void> {
+		// Tiles mount and decode their blob-URL thumbnails asynchronously, so a
+		// first read can see no root, or `naturalWidth === 0`; retry the lookup.
+		await expect(async () => {
+			const removed = await this.attachmentRoots().evaluateAll((roots, expectedWidth) => {
+				for (const root of roots) {
+					const thumb = root.querySelector<HTMLImageElement>(".aui-attachment-tile-image");
+					const remove = root.querySelector<HTMLButtonElement>(".aui-attachment-tile-remove");
+					if (!thumb || !remove || thumb.naturalWidth !== expectedWidth) continue;
+					remove.click();
+					return true;
+				}
+				return false;
+			}, pixelWidth);
+			expect(removed, `A decoded ${pixelWidth}px-wide composer thumbnail should be removable`).toBe(
+				true,
+			);
+		}).toPass({ timeout: 15_000 });
+	}
+
+	/** The launcher keeps a previous test's unsent attachments across New session. */
+	private async clearAttachments(): Promise<void> {
+		await this.attachmentRoots().evaluateAll((roots) => {
+			for (const root of roots) {
+				root.querySelector<HTMLButtonElement>(".aui-attachment-tile-remove")?.click();
+			}
+		});
+		await this.verifyAttachmentCount(0);
 	}
 
 	async verifySendFailureVisible(expectedMessage: string): Promise<void> {
@@ -243,6 +382,72 @@ export class ChatComposerPage {
 		await expectElementToBeEnabled(this.sendButton(), {
 			message: "Send should be enabled once the composer has text",
 		});
+	}
+
+	/** The first send replaced the starter with exactly one Agent pane and one transcript. */
+	async verifySingleActiveChat(): Promise<void> {
+		await expectElementToHaveCount(this.starter(), 0, {
+			message: "The starter should be gone once the chat is active",
+		});
+		await expectElementToHaveCount(this.agentPane(), 1, {
+			message: "Exactly one Agent pane should show the active chat",
+		});
+		await expectElementToHaveCount(
+			getLocatorByTestId("kilo-chat-thread", { onlyVisible: true }),
+			1,
+			{
+				message: "Exactly one chat transcript should be visible",
+			},
+		);
+	}
+
+	/** The dock closes the pane bottom, clears the messages, and its footer sits below the composer. */
+	async verifyActiveChatLayout(): Promise<void> {
+		const pane = await boxOf(this.agentPane(), "The Agent pane");
+		const dock = await boxOf(this.composerDock(), "The composer dock");
+		const composer = await boxOf(this.composerShell(), "The composer");
+		const footer = await boxOf(this.composerFooter(), "The composer footer");
+		const user = await boxOf(this.thread().locator('[data-role="user"]'), "The user message");
+		const reply = await boxOf(this.assistantMessage(), "The assistant reply");
+		const viewport = await getPage().evaluate(() => ({
+			width: window.innerWidth,
+			height: window.innerHeight,
+		}));
+
+		expect(
+			dock.y,
+			"The composer dock should sit in the bottom part of the Agent pane",
+		).toBeGreaterThan(pane.y + pane.height * 0.6);
+		const outerDock = await boxOf(
+			this.composerDock().locator("xpath=../.."),
+			"The composer dock including its bottom padding",
+		);
+		expect(
+			Math.abs(outerDock.y + outerDock.height - (pane.y + pane.height)),
+			"The composer dock should reach the Agent pane bottom",
+		).toBeLessThanOrEqual(1);
+		expect(composer.x, "The composer should start inside the window").toBeGreaterThanOrEqual(0);
+		expect(composer.y, "The composer should start inside the window").toBeGreaterThanOrEqual(0);
+		expect(
+			composer.x + composer.width,
+			"The composer should end inside the window",
+		).toBeLessThanOrEqual(viewport.width);
+		expect(
+			composer.y + composer.height,
+			"The composer should end inside the window",
+		).toBeLessThanOrEqual(viewport.height);
+		expect(
+			dock.y,
+			"The transcript's last message should end above the composer dock",
+		).toBeGreaterThanOrEqual(Math.max(user.y + user.height, reply.y + reply.height));
+		expect(footer.y, "The footer should sit below the composer").toBeGreaterThanOrEqual(
+			composer.y + composer.height,
+		);
+		expect(
+			footer.y + footer.height,
+			"The footer should stay inside the Agent pane",
+		).toBeLessThanOrEqual(pane.y + pane.height + 1);
+		await expectElementToBeVisible(this.sessionMode(), "The footer should show the session mode");
 	}
 
 	/** The first send started the session and its chat: the session opened with the message in its transcript. */
@@ -299,5 +504,40 @@ export class ChatComposerPage {
 			getLocatorByTestId("session-breadcrumb").getByText(title, { exact: true }),
 			`The session header should name the session "${title}"`,
 		);
+	}
+
+	private readonly chatTab = (title: string) =>
+		getLocatorByRole("tab", { name: title, exact: true });
+
+	/** The chat's tab in the pane tab strip: named after the chat and reported as selected or not. */
+	async verifyChatTab(title: string, selected: boolean): Promise<void> {
+		const tab = this.chatTab(title);
+		await expectElementToBeVisible(tab, `The "${title}" chat tab should be in the tab strip`);
+		await expectElementToHaveAttribute(tab, "aria-selected", String(selected), {
+			message: `The "${title}" chat tab should ${selected ? "" : "not "}be reported as selected`,
+		});
+	}
+
+	/** The chat tab's controls (pop out and close) and the strip's "+", by accessible name. */
+	async verifyChatTabControls(title: string): Promise<void> {
+		await verifyNamedChromeButton(`Pop out ${title}`);
+		await verifyNamedChromeButton(`Close ${title}`);
+		await verifyNamedChromeButton("Add tab");
+	}
+
+	/** Activates the tab strip's "+" and launches an Agent pane as a new tab beside the chat. */
+	async addAgentTab(kindId: string): Promise<void> {
+		await click(getLocatorByTestId("chat-pane-add-tab"));
+		await click(getLocatorByTestId(`chat-pane-add-menu-${kindId}`));
+	}
+
+	/** Closes the tab named `title` through its own close control; another tab takes over. */
+	async closeChatTab(title: string): Promise<void> {
+		const qaId = (await getAttribute(this.chatTab(title), "data-qa-id")) ?? "";
+		if (!qaId.startsWith("chat-pane-tab-")) throw new Error(`Unexpected chat tab id "${qaId}"`);
+		await click(getLocatorByTestId(`chat-pane-close-tab-${qaId.slice("chat-pane-tab-".length)}`));
+		await expectElementToHaveCount(this.chatTab(title), 0, {
+			message: `The "${title}" chat tab should close`,
+		});
 	}
 }

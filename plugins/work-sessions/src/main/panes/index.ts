@@ -19,15 +19,15 @@ import {
 } from "@kilo-desktop/pane-layout";
 
 import {
-	ARRANGEMENTS,
 	EMPTY_WORK_SESSION_PANES,
 	Panes,
 	WorkSessions,
+	paneArrangementSchema,
 	paneSchema,
 	workSessionPanesSchema,
 	type OpenPaneInput,
 	type Pane,
-	type PaneArrangement,
+	type PaneArrangementId,
 	type PaneStatus,
 	type WorkSessionPanes,
 } from "../../contracts/model";
@@ -62,7 +62,6 @@ export function paneTypeOf(kind: string): string {
 	return bundled ? `${bundled[1]}.${bundled[2]}` : kind;
 }
 
-const KNOWN_ARRANGEMENTS: ReadonlySet<string> = new Set(ARRANGEMENTS);
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -72,18 +71,16 @@ interface StoredPanes {
 	readonly byWorkSession: Record<string, WorkSessionPanes>;
 	/**
 	 * Raw persisted entries kept per work session so editing another work
-	 * session—or applying non-arrangement updates to this one—preserves
-	 * future-version fields (such as an optional arrangement and its
-	 * `arrangementData`) on disk.
+	 * session—or applying updates to this one—preserves unknown future-version
+	 * fields on disk.
 	 */
 	readonly rawByWorkSession: Map<string, unknown>;
 }
 
 /**
- * Reads persisted panes per work session so an unknown arrangement (from an
- * optional plugin or another branch) falls back to `"tiles"` without losing
- * the session's open panes, layout, or active pane, and malformed panes or
- * entries never prevent activation or break subsequent writes.
+ * Reads persisted panes per work session so a malformed arrangement falls back
+ * to `"tiles"` without losing the session's open panes, layout, or active pane,
+ * and malformed panes or entries never prevent activation or break subsequent writes.
  */
 export function readStoredPanes(
 	raw: unknown,
@@ -108,15 +105,11 @@ export function readStoredPanes(
 			rawByWorkSession.set(workSessionId, entry);
 			continue;
 		}
-		if (
-			isRecord(entry) &&
-			typeof entry.arrangement === "string" &&
-			!KNOWN_ARRANGEMENTS.has(entry.arrangement)
-		) {
+		if (isRecord(entry) && !paneArrangementSchema.safeParse(entry.arrangement).success) {
 			const fallback = workSessionPanesSchema.safeParse({ ...entry, arrangement: "tiles" });
 			if (fallback.success) {
 				warn(
-					`Work session "${workSessionId}" has unknown pane arrangement ${JSON.stringify(entry.arrangement)}; falling back to "tiles".`,
+					`Work session "${workSessionId}" has invalid pane arrangement ${JSON.stringify(entry.arrangement)}; falling back to "tiles".`,
 				);
 				byWorkSession[workSessionId] = fallback.data;
 				rawByWorkSession.set(workSessionId, entry);
@@ -134,10 +127,10 @@ export function readStoredPanes(
 			if (parsedPane.success) salvagedPanes.push(parsedPane.data);
 			else droppedPanes += 1;
 		}
-		const arrangement: PaneArrangement =
-			typeof entry.arrangement === "string" && KNOWN_ARRANGEMENTS.has(entry.arrangement)
-				? (entry.arrangement as PaneArrangement)
-				: "tiles";
+		const parsedArrangement = paneArrangementSchema.safeParse(entry.arrangement);
+		const arrangement: PaneArrangementId = parsedArrangement.success
+			? parsedArrangement.data
+			: "tiles";
 		const rawActive = typeof entry.activePaneId === "string" ? entry.activePaneId : null;
 		const activePaneId =
 			rawActive !== null &&
@@ -320,8 +313,7 @@ export function activatePanes(sdk: PluginSdk, options: PanesOptions = {}): void 
 			if (isRecord(existingRaw)) {
 				const preserveArrangement =
 					!options.replaceArrangement &&
-					typeof existingRaw.arrangement === "string" &&
-					!KNOWN_ARRANGEMENTS.has(existingRaw.arrangement);
+					!paneArrangementSchema.safeParse(existingRaw.arrangement).success;
 				nextRaw.set(workSessionId, {
 					...existingRaw,
 					...next,

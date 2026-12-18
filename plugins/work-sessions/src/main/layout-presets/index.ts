@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 
 import { KernelError, type PluginSdk } from "@kilo-desktop/kernel";
 
-import { ARRANGEMENTS } from "../../contracts/model/panes";
+import { paneArrangementSchema } from "../../contracts/model/panes";
 import {
 	LayoutPresets,
 	layoutPresetSchema,
@@ -22,8 +22,6 @@ export interface LayoutPresetsOptions {
 const RETRY = Symbol("retry");
 
 const MAX_PRESETS = 100;
-
-const KNOWN_ARRANGEMENTS: ReadonlySet<string> = new Set(ARRANGEMENTS);
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
@@ -111,8 +109,7 @@ function parseStoredPreset(entry: unknown, warn: (message: string) => void): Lay
 	if (
 		isRecord(entry) &&
 		isRecord(entry.template) &&
-		typeof entry.template.arrangement === "string" &&
-		!KNOWN_ARRANGEMENTS.has(entry.template.arrangement)
+		!paneArrangementSchema.safeParse(entry.template.arrangement).success
 	) {
 		const fallback = layoutPresetSchema.safeParse({
 			...entry,
@@ -120,7 +117,7 @@ function parseStoredPreset(entry: unknown, warn: (message: string) => void): Lay
 		});
 		if (fallback.success) {
 			warn(
-				`Layout preset "${fallback.data.id}" has unknown arrangement ${JSON.stringify(entry.template.arrangement)}; falling back to "tiles".`,
+				`Layout preset "${fallback.data.id}" has invalid arrangement ${JSON.stringify(entry.template.arrangement)}; falling back to "tiles".`,
 			);
 			return fallback.data;
 		}

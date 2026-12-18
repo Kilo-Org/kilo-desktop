@@ -61,10 +61,10 @@ describe("resolveContextLimits", () => {
 		).toBe(DEFAULT_LOCAL_CONTEXT_LENGTH);
 	});
 
-	it("defaults to 32K when nothing sets a context length", () => {
+	it("defaults to 64K when nothing sets a context length", () => {
 		expect(resolveContextLimits({}, null)).toEqual({
-			contextLength: 32_768,
-			maxOutputTokens: 6553,
+			contextLength: 65_536,
+			maxOutputTokens: 13_107,
 			source: "default",
 		});
 	});
@@ -74,7 +74,7 @@ describe("resolveContextLimits", () => {
 			contextLength: 8192,
 			source: "default",
 		});
-		expect(resolveContextLimits({ maxContextLength: 131_072 }, null).contextLength).toBe(32_768);
+		expect(resolveContextLimits({ maxContextLength: 131_072 }, null).contextLength).toBe(65_536);
 	});
 
 	it("keeps a context length the person set above the model's maximum", () => {
@@ -126,14 +126,14 @@ describe("resolveContextLimits", () => {
 				{ settings: { maxResponseTokens: 300, llamaFlags: { "n-predict": "-1" } } },
 				null,
 			).maxOutputTokens,
-		).toBe(6553);
+		).toBe(13_107);
 	});
 
 	it("ignores an unlimited predict flag", () => {
 		expect(
 			resolveContextLimits({ settings: { llamaFlags: { "n-predict": "-1" } } }, null)
 				.maxOutputTokens,
-		).toBe(6553);
+		).toBe(13_107);
 	});
 
 	it("never reserves more output than the context holds", () => {

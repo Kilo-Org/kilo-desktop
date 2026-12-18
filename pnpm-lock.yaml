@@ -463,8 +463,8 @@ importers:
         specifier: 8.0.1
         version: 8.0.1(supports-color@11.0.0)
       '@electron-forge/maker-rpm':
-        specifier: 8.0.1
-        version: 8.0.1(supports-color@11.0.0)
+        specifier: 8.1.1
+        version: 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron-forge/maker-squirrel':
         specifier: 8.1.1
         version: 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
@@ -3336,8 +3336,8 @@ packages:
     resolution: {integrity: sha512-/FtNihspOpY+SKzyUClCsSgc+W4BJdHttA+eZh7mMs6DFNjJzO8xgJwOjLuHi1oVahrpRsw8UVRejs1wrk7YBw==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/maker-rpm@8.0.1':
-    resolution: {integrity: sha512-FAOUQeE3nzHfE0tE7vs2sWBDN1mspkpzoFQSJWk1qB3Qv9HF3iREYjzpV+AuGWe/zy0y5IK6mIx4GADdIlBaEg==}
+  '@electron-forge/maker-rpm@8.1.1':
+    resolution: {integrity: sha512-PpQvUkt9yIdgZc3rZzYZ2mHBRVKStferGOgWu2TYOOoupheDpwLdzIX9+VivRB5hnRe0u17PEmd56ePtKq7vHA==}
     engines: {node: '>= 22.13.0'}
 
   '@electron-forge/maker-squirrel@8.1.1':
@@ -11027,14 +11027,18 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/maker-rpm@8.0.1(supports-color@11.0.0)':
+  '@electron-forge/maker-rpm@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/maker-base': 8.0.1(supports-color@11.0.0)
-      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/maker-base': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
     optionalDependencies:
       electron-installer-redhat: 4.0.0(supports-color@11.0.0)
     transitivePeerDependencies:
+      - '@types/react'
+      - bufferutil
+      - react-devtools-core
       - supports-color
+      - utf-8-validate
 
   '@electron-forge/maker-squirrel@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:

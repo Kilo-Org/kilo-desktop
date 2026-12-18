@@ -128,6 +128,12 @@ export const aiProviderSchema = z.object({
 });
 export type AiProvider = z.output<typeof aiProviderSchema>;
 
+export const modelFactSchema = z.object({
+	label: z.string().min(1),
+	value: z.string().min(1),
+});
+export type ModelFact = z.output<typeof modelFactSchema>;
+
 export const modelSchema = modelRefSchema.extend({
 	name: z.string(),
 	/** Reasoning efforts it accepts, empty when it has none. */
@@ -142,6 +148,12 @@ export const modelSchema = modelRefSchema.extend({
 	recommendedIndex: z.number().int().nonnegative().optional(),
 	/** A line about it, from the AI provider. */
 	description: z.string().optional(),
+	/** Compact secondary line shown alongside the cost hint in model pickers. */
+	subtitle: z.string().optional(),
+	/** Provider-supplied key-value metadata shown in model detail popovers. */
+	facts: z.array(modelFactSchema).optional(),
+	/** USD per million input tokens, for model details. */
+	inputPricePerMillion: z.number().nonnegative().optional(),
 	/** USD per million output tokens, for a cost hint. */
 	outputPricePerMillion: z.number().nonnegative().optional(),
 	/** A Kilo Gateway model that can use one of the user's (or organisation's) own keys. */
@@ -326,6 +338,12 @@ export interface AiProviderConfig {
 	 * process. `PATH`, proxies and `KILO_` / `XDG_` / loader variables are refused.
 	 */
 	readonly env?: Readonly<Record<string, string>>;
+	/**
+	 * Each model's real context window, by model id, for models whose entry
+	 * tells Kilo less (a `limit.context` of 0 turns Kilo's own overflow checks
+	 * off). Shown to people as the model's context; never written to Kilo.
+	 */
+	readonly contextWindows?: Readonly<Record<string, number>>;
 }
 
 export interface AiProviderSource {

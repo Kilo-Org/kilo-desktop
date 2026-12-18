@@ -25,7 +25,6 @@ import { useDomainObject, useDomainObjectState, useKernel } from "@kilo-desktop/
 import { Badge } from "@kilo-desktop/ui/components/badge";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { PaneTabsList, PaneTabsTrigger } from "@kilo-desktop/ui/components/pane-tabs";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { Switch } from "@kilo-desktop/ui/components/switch";
 import { Tabs, TabsContent } from "@kilo-desktop/ui/components/tabs";
@@ -172,7 +171,7 @@ function PluginChanges({
 	const setDisabled = (pluginIds: string[]) => void plugins?.methods.setDisabled({ pluginIds });
 	return (
 		<Panel testId="diagnostics-plugin-changes">
-			<SummaryCard.Row>
+			<SummaryCard.Row className="flex-wrap">
 				<SummaryCard.Content>
 					<SummaryCard.Title>Plugin changes apply on restart</SummaryCard.Title>
 					<SummaryCard.Description>
@@ -266,12 +265,14 @@ function uniqueIssues(issues: readonly IssueRecord[]): IssueRecord[] {
 }
 
 /**
- * What's running: the kernel, plugins and daemons, flags and identity, and
- * any problems they reported, plus the domain model (extension points, domain
- * objects, entities, context keys) to drill into. The overview stays mounted, hidden, while the inspector shows an
- * target, so coming back finds its tab, filters and expanded rows as left.
+ * Diagnostics, in kilo.shell's right sidebar so it can be watched beside
+ * whatever the person is doing: the kernel, plugins and daemons, flags and
+ * identity, and any problems they reported, plus the domain model (extension
+ * points, domain objects, entities, context keys) to drill into. The overview
+ * stays mounted, hidden, while the inspector shows a target, so coming back
+ * finds its tab, filters and expanded rows as left.
  */
-export function DiagnosticsSettings() {
+export function DiagnosticsPanel() {
 	const kernel = useKernel();
 	const app = useDomainObjectState(KernelApp, selectApp);
 	const plugins = useDomainObjectState(KernelPlugins, selectPlugins);
@@ -295,22 +296,29 @@ export function DiagnosticsSettings() {
 
 	return (
 		<NavigationProvider go={go}>
-			<div className="flex min-w-0 flex-col gap-6" data-qa-id="diagnostics-settings">
-				<SettingsPageHeader
-					actions={
-						os ? (
-							<Button
-								variant="secondary"
-								data-qa-id="diagnostics-open-logs"
-								onClick={() => void os.methods.showLogs(undefined)}
-							>
-								Open logs
-							</Button>
-						) : null
-					}
-				/>
+			<div
+				className="@container flex min-h-0 min-w-0 flex-1 [scrollbar-gutter:stable] flex-col gap-5 overflow-y-auto p-4"
+				data-qa-id="diagnostics-panel"
+			>
+				<div className="flex items-start justify-between gap-3">
+					<p className="text-muted-foreground min-w-0 text-xs leading-relaxed">
+						What's running: the kernel, plugins and daemons, flags, identity, any problems, and the
+						domain model they share.
+					</p>
+					{os ? (
+						<Button
+							variant="secondary"
+							size="sm"
+							className="shrink-0"
+							data-qa-id="diagnostics-open-logs"
+							onClick={() => void os.methods.showLogs(undefined)}
+						>
+							Open logs
+						</Button>
+					) : null}
+				</div>
 				{inspecting ? <Inspector trail={trail} issues={issues} turnedOff={disabled} /> : null}
-				<div className="flex min-w-0 flex-col gap-6" hidden={inspecting}>
+				<div className="flex min-w-0 flex-col gap-5" hidden={inspecting}>
 					{app ? (
 						<Panel title="Kernel">
 							<ExpandableRow
@@ -362,7 +370,10 @@ export function DiagnosticsSettings() {
 						/>
 					) : null}
 					<Tabs defaultValue="plugins" className="min-w-0 gap-3" data-qa-id="diagnostics-tabs">
-						<PaneTabsList aria-label="Diagnostics" className="grid h-auto w-full grid-cols-4">
+						<PaneTabsList
+							aria-label="Diagnostics"
+							className="grid h-auto w-full grid-cols-2 @[34rem]:grid-cols-4"
+						>
 							<PaneTabsTrigger value="plugins" data-qa-id="diagnostics-tab-plugins">
 								<PuzzleIcon aria-hidden />
 								Plugins

@@ -102,7 +102,7 @@ export async function launchPane(
 			...latest,
 			panes: latest.panes.some((existing) => existing.id === pane.id)
 				? latest.panes
-				: [...before.panes, pane],
+				: [...latest.panes, pane],
 			activePaneId: pane.id,
 		},
 		layoutKindOf,

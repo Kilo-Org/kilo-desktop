@@ -8,6 +8,7 @@ import { page } from "vitest/browser";
 
 import {
 	definePlugin,
+	KernelClipboard,
 	KernelOs,
 	type DomainObjectProvider,
 	type PluginEntry,
@@ -106,6 +107,7 @@ export interface RenderInKernelOptions {
 export async function renderInKernel(ui: ReactNode, options: RenderInKernelOptions = {}) {
 	cleanup();
 	const opened: string[] = [];
+	const copied: string[] = [];
 	const workSessions = fakeWorkSessionsMain(options.workSessions);
 	const core = fakeCore({ ...options.core, onChatCreated: workSessions.attachChat });
 	const shell = fakeShellMain();
@@ -147,6 +149,14 @@ export async function renderInKernel(ui: ReactNode, options: RenderInKernelOptio
 			logFilePath: () => "/logs/main.log",
 		} as never,
 	}));
+	host.main.kernelSdk.domainObjects.provide(KernelClipboard, () => ({
+		initialState: {},
+		methods: {
+			writeText: ({ text }: { text: string }) => {
+				copied.push(text);
+			},
+		},
+	}));
 	await host.main.flush();
 	const view = render(
 		<KernelProvider kernel={host.renderer} as={manifest.id}>
@@ -165,6 +175,8 @@ export async function renderInKernel(ui: ReactNode, options: RenderInKernelOptio
 		signIn: core.calls.signIn,
 		/** URLs opened in the browser. */
 		opened,
+		/** Text written through `kernel/clipboard`. */
+		copied,
 		screen: page.elementLocator(view.baseElement),
 	};
 }

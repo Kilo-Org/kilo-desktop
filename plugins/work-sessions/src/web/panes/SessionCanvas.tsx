@@ -126,7 +126,8 @@ class CoalescedLayoutSave {
 		const queued = this.queued;
 		this.queued = null;
 		if (!queued) return this.inFlight ?? Promise.resolve();
-		const pending = saveLayout(queued.panes, queued.workSessionId, queued.layout)
+		const run = () => saveLayout(queued.panes, queued.workSessionId, queued.layout);
+		const pending = (this.inFlight ? this.inFlight.then(run) : run())
 			.catch(reportFailure("Could not save the layout", "The panes went back to where they were."))
 			.finally(() => {
 				if (this.inFlight === pending) this.inFlight = null;
@@ -148,7 +149,7 @@ export function SessionCanvas({ workSession }: { readonly workSession: WorkSessi
 	const contributedArrangements = useExtensions(PaneArrangement);
 	const state = useWorkSessionPanes(workSession.id);
 	const activeArrangement = contributedArrangements.find(
-		(entry) => arrangementIdOf(entry) === state.arrangement,
+		(entry) => entry.implementation !== undefined && arrangementIdOf(entry) === state.arrangement,
 	)?.implementation;
 	const kinds = usePaneKinds();
 	const titles = usePaneTitles(state.panes, kinds);

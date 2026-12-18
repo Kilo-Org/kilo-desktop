@@ -46,12 +46,22 @@ export function SessionPaneControls({
 	const track = useTracker();
 	const addable = kinds.inSession.some((kind) => kind.addable);
 
-	const sorted = [...contributedArrangements].sort((a, b) => a.metadata.order - b.metadata.order);
-	const defaultEntry = sorted.find((entry) => entry.metadata.isDefault);
+	const sorted = [...contributedArrangements]
+		.filter((entry) => entry.implementation !== undefined)
+		.sort((a, b) => a.metadata.order - b.metadata.order);
+	const unique: typeof sorted = [];
+	const seenIds = new Set<string>();
+	for (const entry of sorted) {
+		const id = arrangementIdOf(entry);
+		if (seenIds.has(id)) continue;
+		seenIds.add(id);
+		unique.push(entry);
+	}
+	const defaultEntry = unique.find((entry) => entry.metadata.isDefault);
 	const defaultArrangement = defaultEntry ? arrangementIdOf(defaultEntry) : "tiles";
 	const toggleOptions: PaneSessionArrangementOption[] = [];
-	for (const entry of sorted) {
-		if (entry.metadata.isDefault || !entry.implementation) continue;
+	for (const entry of unique) {
+		if (entry === defaultEntry || !entry.implementation) continue;
 		toggleOptions.push({
 			id: arrangementIdOf(entry),
 			title: entry.metadata.title,

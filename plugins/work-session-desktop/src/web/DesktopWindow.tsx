@@ -304,7 +304,6 @@ export const DesktopWindow: FC<{
 									onActivateGroup: onActivate,
 									onSelectPane,
 									...(!maximized ? { onGroupPointerDown: (event) => onStartMove(event) } : {}),
-									...(onToggleExpand ? { onGroupDoubleClick: () => onToggleExpand(pane.id) } : {}),
 									onDetachPane,
 								})}
 							</div>

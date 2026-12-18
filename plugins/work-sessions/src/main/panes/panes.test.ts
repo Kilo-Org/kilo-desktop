@@ -330,6 +330,171 @@ describe("panes", () => {
 
 		expect(of()).toBeUndefined();
 	});
+
+	it("preserves custom arrangements and extra fields on disk across mutations, and falls back invalid arrangements to tiles", async () => {
+		const storage = storageWithWorkspaces();
+		const desktopPane = {
+			id: "pane_desktop_1",
+			kind: "test.panes/terminal",
+			title: "Terminal",
+			metadata: {},
+			ordinal: 1,
+		};
+		const desktopEntry = {
+			panes: [desktopPane],
+			activePaneId: desktopPane.id,
+			layout: '{"groups":[]}',
+			arrangement: "kilo.work-session-desktop/desktop",
+			arrangementData: { windows: { pane_desktop_1: { x: 0, y: 0, width: 640, height: 480 } } },
+		};
+		const invalidArrangementEntry = {
+			panes: [desktopPane],
+			activePaneId: desktopPane.id,
+			layout: null,
+			arrangement: "",
+			futureMeta: { version: 3 },
+		};
+		storage.saved.set("panes", {
+			byWorkSession: {
+				wses_desktop: desktopEntry,
+				wses_invalid_arrangement: invalidArrangementEntry,
+			},
+		});
+
+		const { panes, workSession, of } = await boot(storage);
+
+		expect(of("wses_desktop")).toEqual({
+			panes: [desktopPane],
+			activePaneId: desktopPane.id,
+			layout: '{"groups":[]}',
+			arrangement: "kilo.work-session-desktop/desktop",
+		});
+		expect(of("wses_invalid_arrangement")).toEqual({
+			panes: [desktopPane],
+			activePaneId: desktopPane.id,
+			layout: null,
+			arrangement: "tiles",
+		});
+
+		// Non-arrangement updates on an entry with extra future fields preserve them on disk.
+		await panes.methods.update({
+			workSessionId: "wses_invalid_arrangement",
+			paneId: desktopPane.id,
+			status: "busy",
+		});
+		const persistedInvalid = storage.saved.get("panes") as {
+			byWorkSession: Record<string, Record<string, unknown>>;
+		};
+		expect(persistedInvalid.byWorkSession.wses_invalid_arrangement).toMatchObject({
+			arrangement: "",
+			futureMeta: { version: 3 },
+		});
+
+		// Mutating another work session succeeds and leaves the untouched desktop session intact on disk.
+		const opened = await panes.methods.open({
+			workSessionId: workSession.id,
+			kind: "test.panes/editor",
+		});
+		await panes.methods.setLayout({ workSessionId: workSession.id, layout: '{"groups":[1]}' });
+		await panes.methods.setArrangement({ workSessionId: workSession.id, arrangement: "carousel" });
+		await panes.methods.close({ workSessionId: workSession.id, paneId: opened.id });
+
+		const persisted = storage.saved.get("panes") as { byWorkSession: Record<string, unknown> };
+		expect(persisted.byWorkSession.wses_desktop).toEqual(desktopEntry);
+
+		// Non-arrangement updates on the normalized work session keep its future arrangement and
+		// arrangementData intact on disk (e.g. automatic status updates from kilo.chat).
+		await panes.methods.update({
+			workSessionId: "wses_desktop",
+			paneId: desktopPane.id,
+			status: "busy",
+		});
+		const second = await panes.methods.open({
+			workSessionId: "wses_desktop",
+			kind: "test.panes/editor",
+		});
+		const persistedAfterNonArrangement = storage.saved.get("panes") as {
+			byWorkSession: Record<string, Record<string, unknown>>;
+		};
+		expect(persistedAfterNonArrangement.byWorkSession.wses_desktop).toMatchObject({
+			arrangement: "kilo.work-session-desktop/desktop",
+			arrangementData: desktopEntry.arrangementData,
+		});
+
+		// Explicit setArrangement replaces the arrangement on disk and persists cleanly.
+		await panes.methods.setArrangement({ workSessionId: "wses_desktop", arrangement: "carousel" });
+		await panes.methods.close({ workSessionId: "wses_desktop", paneId: desktopPane.id });
+
+		const restarted = await boot(storage);
+		expect(restarted.panesOf("wses_desktop")).toEqual({
+			panes: [second],
+			activePaneId: second.id,
+			layout: '{"groups":[]}',
+			arrangement: "carousel",
+		});
+	});
+
+	it("salvages valid panes from partially corrupt entries, skips unrecoverable and unsafe keys", async () => {
+		const storage = storageWithWorkspaces();
+		const validPane = {
+			id: "pane_good",
+			kind: "test.panes/terminal",
+			title: "Terminal",
+			metadata: {},
+			ordinal: 1,
+		};
+		const byWorkSessionWithProto = JSON.parse(
+			JSON.stringify({
+				wses_partial: {
+					panes: [validPane, { id: "", kind: 42 }, null],
+					activePaneId: "pane_dropped",
+					layout: 123,
+					arrangement: "kilo.work-session-desktop/desktop",
+				},
+				wses_unrecoverable_null: null,
+				wses_unrecoverable_shape: { arrangement: "tiles" },
+				constructor: { panes: [], activePaneId: null, layout: null, arrangement: "tiles" },
+			}).replace(
+				"{",
+				'{"__proto__":{"panes":[],"activePaneId":null,"layout":null,"arrangement":"tiles"},',
+			),
+		);
+		storage.saved.set("panes", { byWorkSession: byWorkSessionWithProto });
+
+		const { panes, workSession, of } = await boot(storage);
+
+		expect(of("wses_partial")).toEqual({
+			panes: [validPane],
+			activePaneId: validPane.id,
+			layout: null,
+			arrangement: "kilo.work-session-desktop/desktop",
+		});
+		expect(of("wses_unrecoverable_null")).toBeUndefined();
+		expect(of("wses_unrecoverable_shape")).toBeUndefined();
+
+		await panes.methods.open({ workSessionId: workSession.id, kind: "test.panes/terminal" });
+		expect(of()?.panes).toHaveLength(1);
+		const persistedAfterWrite = storage.saved.get("panes") as {
+			byWorkSession: Record<string, unknown>;
+		};
+		expect(Object.hasOwn(persistedAfterWrite.byWorkSession, "__proto__")).toBe(false);
+		expect(Object.hasOwn(persistedAfterWrite.byWorkSession, "constructor")).toBe(false);
+
+		await expect(
+			panes.methods.open({ workSessionId: "__proto__", kind: "test.panes/terminal" }),
+		).rejects.toThrow(/Invalid work session id/);
+
+		// Corrupt top-level byWorkSession recovers to empty state.
+		const corruptStorage = storageWithWorkspaces();
+		corruptStorage.saved.set("panes", { byWorkSession: "not-a-record" });
+		const recovered = await boot(corruptStorage);
+		expect(recovered.panes.getState()).toEqual({ byWorkSession: {} });
+		await recovered.panes.methods.open({
+			workSessionId: recovered.workSession.id,
+			kind: "test.panes/terminal",
+		});
+		expect(recovered.of()?.panes).toHaveLength(1);
+	});
 });
 
 describe("pane telemetry", () => {

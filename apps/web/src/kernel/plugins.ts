@@ -5,6 +5,8 @@ import browserManifest from "@kilo-desktop/plugin-browser/plugin.json";
 import { browserWebEntry } from "@kilo-desktop/plugin-browser/web";
 import chatManifest from "@kilo-desktop/plugin-chat/plugin.json";
 import { chatWebEntry } from "@kilo-desktop/plugin-chat/web";
+import configExplorerManifest from "@kilo-desktop/plugin-config-explorer/plugin.json";
+import { configExplorerWebEntry } from "@kilo-desktop/plugin-config-explorer/web";
 import developerManifest from "@kilo-desktop/plugin-developer/plugin.json";
 import { developerWebEntry } from "@kilo-desktop/plugin-developer/web";
 import domainMapManifest from "@kilo-desktop/plugin-domain-map/plugin.json";
@@ -21,6 +23,8 @@ import marketplaceManifest from "@kilo-desktop/plugin-marketplace/plugin.json";
 import { marketplaceWebEntry } from "@kilo-desktop/plugin-marketplace/web";
 import notebookManifest from "@kilo-desktop/plugin-notebook/plugin.json";
 import { notebookWebEntry } from "@kilo-desktop/plugin-notebook/web";
+import pagesManifest from "@kilo-desktop/plugin-pages/plugin.json";
+import { pagesWebEntry } from "@kilo-desktop/plugin-pages/web";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import { shellWebEntry } from "@kilo-desktop/plugin-shell/web";
 import terminalManifest from "@kilo-desktop/plugin-terminal/plugin.json";
@@ -49,5 +53,7 @@ export const WEB_ENTRIES: Readonly<Record<string, PluginEntry>> = {
 	[boardManifest.id]: boardWebEntry,
 	[workSessionDesktopManifest.id]: workSessionDesktopWebEntry,
 	[developerManifest.id]: developerWebEntry,
+	[configExplorerManifest.id]: configExplorerWebEntry,
 	[domainMapManifest.id]: domainMapWebEntry,
+	[pagesManifest.id]: pagesWebEntry,
 };

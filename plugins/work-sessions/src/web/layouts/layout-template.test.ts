@@ -594,13 +594,158 @@ describe("per-arrangement template data hooks", () => {
 		expect(parseLayoutJson(withoutPlugin.state().layout)?.arrangementData).toBeUndefined();
 	});
 
-	it("omits arrangementData when the arrangement hook returns undefined", () => {
-		const arrangements = new Map([[CUSTOM, makeFloatingHooks()]]);
-		const { template } = captureLayoutTemplate(
-			session([pane("t", TERMINAL)], undefined, { arrangement: CUSTOM }),
-			kinds,
-			arrangements,
+	it("omits arrangementData when the arrangement hook returns undefined, null, or throws", () => {
+		const throwing = new Map([
+			[
+				CUSTOM,
+				{
+					captureTemplateData() {
+						throw new Error("boom");
+					},
+				},
+			],
+		]);
+		const nullish = new Map([
+			[
+				CUSTOM,
+				{
+					captureTemplateData: () => null,
+				},
+			],
+		]);
+		const base = session([pane("t", TERMINAL)], undefined, { arrangement: CUSTOM });
+		expect(captureLayoutTemplate(base, kinds, throwing).template).not.toHaveProperty(
+			"arrangementData",
 		);
-		expect(template).not.toHaveProperty("arrangementData");
+		expect(captureLayoutTemplate(base, kinds, nullish).template).not.toHaveProperty(
+			"arrangementData",
+		);
+	});
+
+	it("isolates savedData from in-place mutation and falls back to built layout when restore throws or returns invalid data", () => {
+		const savedFrames = { "group-1": { x: 10 } };
+		const template: LayoutTemplate = {
+			version: 2,
+			arrangement: CUSTOM,
+			slots: [{ id: "slot-1", kind: TERMINAL }],
+			groups: [
+				{ id: "group-1", tabs: ["slot-1"], activePaneId: "slot-1", width: 360, pinned: false },
+			],
+			arrangementData: { [CUSTOM]: savedFrames },
+		};
+		const bySlot = new Map([["slot-1", pane("t", TERMINAL)]]);
+
+		const mutating = new Map([
+			[
+				CUSTOM,
+				{
+					restoreTemplateData(data: unknown, layout: PaneLayout) {
+						(data as Record<string, { x: number }>)["group-1"]!.x = 999;
+						return { ...layout, arrangementData: { [CUSTOM]: data } };
+					},
+				},
+			],
+		]);
+		const restored = buildTemplateLayout(template, bySlot, [], kinds.layoutKindOf, mutating);
+		expect(restored.arrangementData).toEqual({ [CUSTOM]: { "group-1": { x: 999 } } });
+		expect(savedFrames["group-1"]?.x).toBe(10);
+
+		const throwing = new Map([
+			[
+				CUSTOM,
+				{
+					restoreTemplateData() {
+						throw new Error("bad restore");
+					},
+				},
+			],
+		]);
+		const afterThrow = buildTemplateLayout(template, bySlot, [], kinds.layoutKindOf, throwing);
+		expect(afterThrow.activePaneId).toBe("t");
+		expect(afterThrow.arrangementData).toBeUndefined();
+
+		const corrupt = new Map([
+			[
+				CUSTOM,
+				{
+					restoreTemplateData(_data: unknown, layout: PaneLayout) {
+						return { ...layout, activePaneId: "nonexistent" };
+					},
+				},
+			],
+		]);
+		const afterCorrupt = buildTemplateLayout(template, bySlot, [], kinds.layoutKindOf, corrupt);
+		expect(afterCorrupt.activePaneId).toBe("t");
+	});
+
+	it("keeps the fallback layout and pane allow-list safe from restore hooks that mutate the built layout", () => {
+		const template: LayoutTemplate = {
+			version: 2,
+			arrangement: CUSTOM,
+			slots: [{ id: "slot-1", kind: TERMINAL }],
+			groups: [
+				{ id: "group-1", tabs: ["slot-1"], activePaneId: "slot-1", width: 360, pinned: false },
+			],
+			arrangementData: { [CUSTOM]: { "group-1": { x: 10 } } },
+		};
+		const bySlot = new Map([["slot-1", pane("t", TERMINAL)]]);
+
+		const mutateThenThrow = new Map([
+			[
+				CUSTOM,
+				{
+					restoreTemplateData(_data: unknown, layout: PaneLayout): PaneLayout {
+						layout.groups[0]!.id = "mutated";
+						layout.activePaneId = "mutated";
+						throw new Error("bad restore");
+					},
+				},
+			],
+		]);
+		const afterThrow = buildTemplateLayout(
+			template,
+			bySlot,
+			[],
+			kinds.layoutKindOf,
+			mutateThenThrow,
+		);
+		expect(afterThrow.groups.map((group) => group.id)).toEqual(["preset:group-1"]);
+		expect(afterThrow.activePaneId).toBe("t");
+
+		const injectPhantom = new Map([
+			[
+				CUSTOM,
+				{
+					restoreTemplateData(_data: unknown, layout: PaneLayout): PaneLayout {
+						layout.groups[0]!.tabs.push(
+							descriptor({ id: "phantom", kind: "tool", title: "Phantom" }),
+						);
+						return layout;
+					},
+				},
+			],
+		]);
+		const afterPhantom = buildTemplateLayout(
+			template,
+			bySlot,
+			[],
+			kinds.layoutKindOf,
+			injectPhantom,
+		);
+		expect(flattenPanes(afterPhantom).map((placed) => placed.id)).toEqual(["t"]);
+	});
+
+	it("rejects arrangementData whose UTF-8 byte length exceeds 50,000 bytes", () => {
+		const template: LayoutTemplate = {
+			version: 2,
+			arrangement: CUSTOM,
+			slots: [{ id: "slot-1", kind: TERMINAL }],
+			groups: [
+				{ id: "group-1", tabs: ["slot-1"], activePaneId: "slot-1", width: 360, pinned: false },
+			],
+			// 20,000 3-byte UTF-8 characters = 60,000 bytes (> 50,000) while JS string length is 20,000.
+			arrangementData: { [CUSTOM]: "€".repeat(20_000) },
+		};
+		expect(layoutTemplateSchema.safeParse(template).success).toBe(false);
 	});
 });

@@ -169,10 +169,24 @@ export function resolvePaneDrop(
 			};
 		});
 	const groups = targets.filter((target) => Boolean(target.element.dataset.paneGroupId));
+	const windowZOf = (element: HTMLElement) => {
+		const value = Number(element.dataset.windowZ);
+		return Number.isFinite(value) ? value : 0;
+	};
+	const floatingHitGroup =
+		isFloating && typeof document.elementsFromPoint === "function"
+			? (() => {
+					const byElement = new Map(groups.map((target) => [target.element, target]));
+					for (const node of document.elementsFromPoint(point.x, point.y)) {
+						const container = node.closest<HTMLElement>("[data-pane-group-id]");
+						const match = container ? byElement.get(container) : undefined;
+						if (match) return match;
+					}
+					return undefined;
+				})()
+			: undefined;
 	const orderedGroups = isFloating
-		? [...groups].sort(
-				(a, b) => Number(b.element.dataset.windowZ ?? 0) - Number(a.element.dataset.windowZ ?? 0),
-			)
+		? [...groups].sort((a, b) => windowZOf(b.element) - windowZOf(a.element))
 		: groups;
 	const columnGroupsFor = groupColumns(groups);
 	const rightmostGroup = groups
@@ -196,6 +210,7 @@ export function resolvePaneDrop(
 		rightColumnGroups.find((target) => target.element !== ownGroup) ?? rightColumnGroups[0];
 	const group =
 		rightEdgeGroup ??
+		floatingHitGroup ??
 		orderedGroups.find(
 			(target) =>
 				target.element.dataset.paneGroupId &&

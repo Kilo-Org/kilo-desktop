@@ -105,8 +105,12 @@ export interface KiloProviderModel {
 	readonly capabilities?: { readonly reasoning?: boolean; readonly attachment?: boolean };
 	readonly isFree?: boolean;
 	readonly recommendedIndex?: number;
-	readonly options?: { readonly description?: string };
-	readonly cost?: { readonly output?: number };
+	readonly options?: {
+		readonly description?: string;
+		readonly subtitle?: string;
+		readonly facts?: unknown;
+	};
+	readonly cost?: { readonly input?: number; readonly output?: number };
 	readonly hasUserByokAvailable?: boolean;
 }
 

@@ -54,12 +54,10 @@ export const PaneTabStrip: FC<{
 	showPinned?: boolean;
 	pinned?: boolean;
 	onPin?: () => void;
-	pinLabel?: { readonly pin: string; readonly unpin: string };
 	poppedOutPaneIds?: ReadonlySet<string>;
 	onSelect: (paneId: string) => void;
 	onActivateGroup?: () => void;
 	onGroupPointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-	onGroupDoubleClick?: () => void;
 	onDetachPane?: (paneId: string, point: { x: number; y: number }) => void;
 	onPopOut?: (paneId: string) => void;
 	onDockPoppedOut?: (paneId: string) => void;
@@ -88,12 +86,10 @@ export const PaneTabStrip: FC<{
 	showPinned = false,
 	pinned = false,
 	onPin,
-	pinLabel = { pin: "Pin column", unpin: "Unpin column" },
 	poppedOutPaneIds,
 	onSelect,
 	onActivateGroup,
 	onGroupPointerDown,
-	onGroupDoubleClick,
 	onDetachPane,
 	onPopOut,
 	onDockPoppedOut,
@@ -314,11 +310,11 @@ export const PaneTabStrip: FC<{
 			{onGroupPointerDown ? (
 				<button
 					type="button"
+					tabIndex={-1}
 					aria-label="Move window"
 					className="-my-1.5 -ml-1 min-w-8 flex-1 shrink-0 cursor-grab touch-none active:cursor-grabbing"
 					data-qa-id={`chat-pane-group-drag-${groupId}`}
 					onClick={() => onActivateGroup?.()}
-					onDoubleClick={() => onGroupDoubleClick?.()}
 					onPointerDown={onGroupPointerDown}
 				/>
 			) : onDrop ? (
@@ -345,10 +341,10 @@ export const PaneTabStrip: FC<{
 				/>
 			) : null}
 			{showPinned && onPin ? (
-				<PaneTabTooltip content={pinned ? pinLabel.unpin : pinLabel.pin}>
+				<PaneTabTooltip content={pinned ? "Unpin column" : "Pin column"}>
 					<Toggle
 						size="sm"
-						aria-label={pinned ? pinLabel.unpin : pinLabel.pin}
+						aria-label={pinned ? "Unpin column" : "Pin column"}
 						pressed={pinned}
 						className={cn(
 							"relative ml-auto opacity-0 transition-opacity group-focus-within/pane-tabs:opacity-100 group-hover/pane-tabs:opacity-100 group-data-[selected]/pane-tabs:opacity-100",

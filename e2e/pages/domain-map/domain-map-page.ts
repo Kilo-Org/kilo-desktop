@@ -13,7 +13,7 @@ export class DomainMapPage {
 		getLocatorByTestId("right-sidebar-panel-kilo.domain-map/domain-map");
 	private readonly panel = () => getLocatorByTestId("domain-map-panel");
 	private readonly closeButton = () => getLocatorByTestId("right-sidebar-close");
-	private readonly settingsSection = () => getLocatorByTestId("settings-section-domain-map");
+	private readonly settingsSection = () => getLocatorByTestId("settings-section-tools");
 	private readonly visibleToggle = () => getLocatorByTestId("domain-map-visible-toggle");
 
 	/** Verifies the right-sidebar icon is not shown until opted into in Settings. */
@@ -24,12 +24,12 @@ export class DomainMapPage {
 		);
 	}
 
-	/** Toggles the Domain Map from Settings → Developer → Domain Map. */
+	/** Toggles the Domain Map from Settings → Developer → Tools. */
 	async setEnabledInSettings(enabled: boolean): Promise<void> {
 		await click(this.settingsSection());
 		await expectElementToBeVisible(
 			this.visibleToggle(),
-			"Settings → Developer → Domain Map should offer the visibility switch",
+			"Settings → Developer → Tools should offer the Domain Map visibility switch",
 		);
 		const target = String(enabled);
 		const current = await this.visibleToggle().getAttribute("aria-checked");

@@ -39,7 +39,9 @@ export function usePaneFrameFocus(
 				focusedFrame = null;
 			} else if (document.hasFocus() && frame !== focusedFrame) {
 				focusedFrame = frame;
-				const paneId = frame.closest<HTMLElement>("[data-pane-group-id]")?.dataset.paneId;
+				const paneId =
+					frame.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ??
+					frame.closest<HTMLElement>("[data-pane-group-id]")?.dataset.paneId;
 				if (paneId) activate(paneId);
 			}
 			if (ownsFrame || hoveredFrame) timer = hostWindow.setTimeout(checkFocus, 50);

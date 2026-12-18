@@ -478,8 +478,8 @@ importers:
         specifier: 8.0.1
         version: 8.0.1(supports-color@11.0.0)
       '@electron-forge/publisher-s3':
-        specifier: 8.0.1
-        version: 8.0.1(supports-color@11.0.0)
+        specifier: 8.1.1
+        version: 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron-forge/shared-types':
         specifier: 8.1.1
         version: 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
@@ -3374,20 +3374,16 @@ packages:
     resolution: {integrity: sha512-6A8bV6vZnCxttIrc6vbg8aUWX0nYEsJBqqQ0WuvKziv2suG+CI0MzTMwFoZB9ofdRjrhxyHJ71+9wUndmZDpYQ==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/publisher-base@8.0.1':
-    resolution: {integrity: sha512-b+Rm5/RAyVRYRWzFgtsh2LDjuqYDZAUVnm/3LjvwNOmt2lM/ET0nUENdlGPsvjEf55SwRAlgRiKXxYKApeaT8Q==}
-    engines: {node: '>= 22.13.0'}
-
   '@electron-forge/publisher-base@8.1.1':
     resolution: {integrity: sha512-Cr+JCjXJ5p9K54II8YWXfbR1v+p2LxANi31yjFCLvr28+qgZDVUhS8fHG3XHb0G2JwWKMDpbcjE71LM1I0qjKg==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/publisher-s3@8.0.1':
-    resolution: {integrity: sha512-UUpWobuZvT4NM46kqqdUDMa7xwYFXynM+Y0T6PjcyJtVNK3Uemqlsx0bTGGiE62+0maHU0REoVE9rG4Sl/FkqA==}
+  '@electron-forge/publisher-s3@8.1.1':
+    resolution: {integrity: sha512-Aycrp/ZSdD2hM+QfO3QPaTGOmwsb9g3BJZiqflwt3+5y9RIyITnjcwi110xug/QbQAKYBNNa75VYKXe/pRQ80Q==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/publisher-static@8.0.1':
-    resolution: {integrity: sha512-Mz9S7ZrtfpXypuJ2qnsyIX6sH3EQfBx6yQRQNgSg9L+uCsW651eLBeF2Tjrkk2haK2yf4HWdf/P2a1UlR64PSw==}
+  '@electron-forge/publisher-static@8.1.1':
+    resolution: {integrity: sha512-RTTtMo3zlzW9C61nwh3NArbiDG1DAd5JHFhbqRX8+FTs2lAkqYyi7s/5XAxMYCeNaMtuXgZTryBaP82eRlqSQw==}
     engines: {node: '>= 22.13.0'}
 
   '@electron-forge/shared-types@8.0.1':
@@ -11129,12 +11125,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/publisher-base@8.0.1(supports-color@11.0.0)':
-    dependencies:
-      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
-    transitivePeerDependencies:
-      - supports-color
-
   '@electron-forge/publisher-base@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
       '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
@@ -11145,23 +11135,31 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/publisher-s3@8.0.1(supports-color@11.0.0)':
+  '@electron-forge/publisher-s3@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
       '@aws-sdk/client-s3': 3.1096.0
       '@aws-sdk/lib-storage': 3.1096.0(@aws-sdk/client-s3@3.1096.0)
       '@aws-sdk/types': 3.974.2
-      '@electron-forge/publisher-static': 8.0.1(supports-color@11.0.0)
-      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/publisher-static': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
       debug: 4.4.3(supports-color@11.0.0)
     transitivePeerDependencies:
+      - '@types/react'
+      - bufferutil
+      - react-devtools-core
       - supports-color
+      - utf-8-validate
 
-  '@electron-forge/publisher-static@8.0.1(supports-color@11.0.0)':
+  '@electron-forge/publisher-static@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/publisher-base': 8.0.1(supports-color@11.0.0)
-      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/publisher-base': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
     transitivePeerDependencies:
+      - '@types/react'
+      - bufferutil
+      - react-devtools-core
       - supports-color
+      - utf-8-validate
 
   '@electron-forge/shared-types@8.0.1(supports-color@11.0.0)':
     dependencies:

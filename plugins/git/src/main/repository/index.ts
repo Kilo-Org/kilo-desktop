@@ -68,11 +68,12 @@ function provideRepository(
 			checkout: ({ directory, branch, create, startPoint, kind }) =>
 				service.checkout(directory, branch, create, startPoint, kind),
 			init: ({ directory }) => service.init(directory),
-			getDiffContents: ({ directory, path, oldPath }) =>
+			getDiffContents: ({ directory, path, oldPath, mode }) =>
 				service.getDiffContents({
 					workingDirectory: directory,
 					path,
 					...(oldPath === undefined ? {} : { oldPath }),
+					...(mode === undefined ? {} : { mode }),
 				}),
 			fetch: ({ directory }) => service.fetch(directory),
 			stageChanges: ({ directory }) => service.stageChanges(directory),

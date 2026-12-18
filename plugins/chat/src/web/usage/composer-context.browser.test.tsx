@@ -29,4 +29,19 @@ describe("ComposerContext", () => {
 	it("shows no share while the context window is unknown", async () => {
 		await expect.element(renderUsage(68_000, 0)).not.toBeInTheDocument();
 	});
+
+	it("shows Unknown for the context limit in the popover when the window is unknown", async () => {
+		const { baseElement } = render(
+			<ComposerContext
+				usage={{ used: 68_000, total: 0 }}
+				tokens={tokens}
+				rail={<span>$0.42</span>}
+			/>,
+		);
+		const root = page.elementLocator(baseElement);
+		await root.getByRole("button", { name: "Context usage" }).click();
+		const popover = root.getByTestId("kilo-composer-context-popover");
+		await expect.element(popover.getByText("68.0K / Unknown")).toBeVisible();
+		await expect.element(popover.getByText("0%")).not.toBeInTheDocument();
+	});
 });

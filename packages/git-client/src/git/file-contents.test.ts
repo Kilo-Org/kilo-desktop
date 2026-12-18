@@ -144,3 +144,98 @@ describe("getFileContents", () => {
 		).rejects.toMatchObject({ name: "GitFileTooLargeError", side: "new", path: "file.txt" });
 	});
 });
+
+describe("getCommitRangeFileContents", () => {
+	it("reads both sides from git blobs and ignores dirty working-tree edits", async () => {
+		const repoPath = await initialize("commit-range-contents");
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "base\n" }] });
+		const baseSha = (await gitExec(["rev-parse", "HEAD"], repoPath)).stdout.trim();
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "committed\n" }] });
+		await writeFile(join(repoPath, "file.txt"), "dirty-on-disk\n");
+
+		const contents = await createGitClient({
+			path: repoPath,
+			logger: noopLogger,
+		}).getCommitRangeFileContents({
+			oldCommitish: baseSha,
+			path: "file.txt",
+		});
+
+		expect(contents).toEqual({ oldContents: "base\n", newContents: "committed\n" });
+	});
+
+	it("handles added, deleted, and renamed files across commits", async () => {
+		const repoPath = await initialize("commit-range-rename-delete");
+		await makeCommit(repoPath, {
+			entries: [
+				{ path: "deleted.txt", contents: "bye\n" },
+				{ path: "old.txt", contents: "before\n" },
+			],
+		});
+		const baseSha = (await gitExec(["rev-parse", "HEAD"], repoPath)).stdout.trim();
+		await gitExec(["rm", "deleted.txt"], repoPath);
+		await gitExec(["mv", "old.txt", "new.txt"], repoPath);
+		await writeFile(join(repoPath, "new.txt"), "after\n");
+		await writeFile(join(repoPath, "added.txt"), "hello\n");
+		await gitExec(["add", "-A"], repoPath);
+		await gitExec(["commit", "-m", "changes"], repoPath);
+
+		const client = createGitClient({ path: repoPath, logger: noopLogger });
+		expect(
+			await client.getCommitRangeFileContents({ oldCommitish: baseSha, path: "added.txt" }),
+		).toEqual({ oldContents: null, newContents: "hello\n" });
+		expect(
+			await client.getCommitRangeFileContents({ oldCommitish: baseSha, path: "deleted.txt" }),
+		).toEqual({ oldContents: "bye\n", newContents: null });
+		expect(
+			await client.getCommitRangeFileContents({
+				oldCommitish: baseSha,
+				path: "new.txt",
+				oldPath: "old.txt",
+			}),
+		).toEqual({ oldContents: "before\n", newContents: "after\n" });
+	});
+
+	it('reports side "new" when the newCommitish blob exceeds maxBytes', async () => {
+		const repoPath = await initialize("commit-range-too-large-new");
+		await makeCommit(repoPath, { entries: [{ path: "big.txt", contents: "small\n" }] });
+		const baseSha = (await gitExec(["rev-parse", "HEAD"], repoPath)).stdout.trim();
+		await makeCommit(repoPath, { entries: [{ path: "big.txt", contents: "x".repeat(1024) }] });
+
+		const client = createGitClient({ path: repoPath, logger: noopLogger });
+		await expect(
+			client.getCommitRangeFileContents({
+				oldCommitish: baseSha,
+				path: "big.txt",
+				maxBytes: 128,
+			}),
+		).rejects.toMatchObject({ name: "GitFileTooLargeError", side: "new", path: "big.txt" });
+	});
+
+	it("rejects empty or option-like commitishes", async () => {
+		const repoPath = await initialize("commit-range-invalid-commitish");
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "ok\n" }] });
+		const client = createGitClient({ path: repoPath, logger: noopLogger });
+
+		await expect(
+			client.getCommitRangeFileContents({ oldCommitish: "--output=/tmp/x", path: "file.txt" }),
+		).rejects.toThrow(/Invalid commitish/);
+		await expect(
+			client.getCommitRangeFileContents({ oldCommitish: "", path: "file.txt" }),
+		).rejects.toThrow(/Invalid commitish/);
+		await expect(
+			client.getCommitRangeFileContents({
+				oldCommitish: "HEAD",
+				newCommitish: "--output=/tmp/x",
+				path: "file.txt",
+			}),
+		).rejects.toThrow(/Invalid commitish/);
+		await expect(
+			client.getCommitRangeFileContents({
+				oldCommitish: "HEAD",
+				newCommitish: "",
+				path: "file.txt",
+			}),
+		).rejects.toThrow(/Invalid commitish/);
+	});
+});

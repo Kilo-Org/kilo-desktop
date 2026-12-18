@@ -112,4 +112,21 @@ rename to new-name.txt
 		const nullNew = createLoader(() => ({ oldContents: "the old text", newContents: null }));
 		await expect(nullNew.loader(fileDiffFor(CHANGE_PATCH))).rejects.toThrow(/file\.txt/);
 	});
+
+	it("forwards mode=committed when created for committed diffs", async () => {
+		const requests: unknown[] = [];
+		const loader = createDiffFilesLoader(
+			async (args) => {
+				requests.push(args);
+				return { oldContents: "base", newContents: "committed" };
+			},
+			"/workspace/project",
+			"committed",
+		);
+
+		await loader(fileDiffFor(CHANGE_PATCH));
+		expect(requests).toEqual([
+			{ directory: "/workspace/project", path: "file.txt", mode: "committed" },
+		]);
+	});
 });

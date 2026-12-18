@@ -28,12 +28,27 @@ import type { DefaultBranchOptions, RepositoryType } from "./git/rev-parse.js";
 import { getDefaultBranch, getGitCommonDir, getRepositoryType } from "./git/rev-parse.js";
 import type { IStatusResult, StatusOptions } from "./git/status.js";
 import { getStatus } from "./git/status.js";
-import type { CreateWorkingDirectoryPatchOptions, GitPatchFile, PatchExec } from "./git/diff.js";
-import { createWorkingDirectoryPatch } from "./git/diff.js";
+import type {
+	CreateCommitRangePatchOptions,
+	CreateWorkingDirectoryPatchOptions,
+	GitCommitRangePatchFile,
+	GitPatchFile,
+	PatchExec,
+	ResolveMergeBaseOptions,
+} from "./git/diff.js";
+import {
+	createCommitRangePatch,
+	createWorkingDirectoryPatch,
+	resolveMergeBase,
+} from "./git/diff.js";
 import type { InitOptions } from "./git/init.js";
 import { initRepository } from "./git/init.js";
-import type { GetFileContentsOptions, WorkingTreeFileContents } from "./git/file-contents.js";
-import { getFileContents } from "./git/file-contents.js";
+import type {
+	GetCommitRangeFileContentsOptions,
+	GetFileContentsOptions,
+	WorkingTreeFileContents,
+} from "./git/file-contents.js";
+import { getCommitRangeFileContents, getFileContents } from "./git/file-contents.js";
 import { getGlobalConfigValue } from "./git/config.js";
 import type { RecentBranchesOptions } from "./git/reflog.js";
 import { getRecentBranches } from "./git/reflog.js";
@@ -144,6 +159,19 @@ export interface GitClient {
 		options?: CreateWorkingDirectoryPatchOptions,
 	): Promise<GitPatchFile | null>;
 	/**
+	 * Resolve the merge-base commit SHA between `options.base` and `options.head`
+	 * (default `HEAD`). Returns `null` when the two refs share no common ancestor.
+	 */
+	resolveMergeBase(options: ResolveMergeBaseOptions): Promise<string | null>;
+	/**
+	 * Write the committed-only three-dot patch (`merge-base(base, head)..head`)
+	 * to a temp file without touching the working tree or index. Resolves `null`
+	 * outside a repository; an unborn default `HEAD` yields a zero-byte patch.
+	 */
+	createCommitRangePatch(
+		options: CreateCommitRangePatchOptions,
+	): Promise<GitCommitRangePatchFile | null>;
+	/**
 	 * Both sides of a working-tree file's contents (old side from
 	 * `commitish`, default `HEAD`, new side from disk), for diff hunk
 	 * expansion. Null sides mean that side is absent (new/untracked file,
@@ -151,6 +179,13 @@ export interface GitClient {
 	 * directory for this call; it defaults to the client's `path`.
 	 */
 	getFileContents(options: GetFileContentsOptions): Promise<WorkingTreeFileContents>;
+	/**
+	 * Both sides of a committed file's contents (blob at `oldCommitish` vs blob at
+	 * `newCommitish`, default `HEAD`), for expanding hunks in committed diffs.
+	 */
+	getCommitRangeFileContents(
+		options: GetCommitRangeFileContentsOptions,
+	): Promise<WorkingTreeFileContents>;
 	/**
 	 * Local branches (refs/heads) of the repository, via `git for-each-ref`.
 	 * Resolves `null` when the working directory is not inside a git
@@ -390,10 +425,32 @@ class GitClientImpl implements GitClient {
 		return createWorkingDirectoryPatch(exec, options);
 	}
 
+	resolveMergeBase(options: ResolveMergeBaseOptions): Promise<string | null> {
+		const exec: PatchExec = (args, name, opts) =>
+			this.exec(args, name, options.cwd ? { ...opts, cwd: options.cwd } : opts);
+		return resolveMergeBase(exec, options);
+	}
+
+	createCommitRangePatch(
+		options: CreateCommitRangePatchOptions,
+	): Promise<GitCommitRangePatchFile | null> {
+		const exec: PatchExec = (args, name, opts) =>
+			this.exec(args, name, options.cwd ? { ...opts, cwd: options.cwd } : opts);
+		return createCommitRangePatch(exec, options);
+	}
+
 	getFileContents(options: GetFileContentsOptions): Promise<WorkingTreeFileContents> {
 		const cwd = options.cwd ?? this.path;
 		const exec: ShowExec = (args, name, opts) => this.exec(args, name, { ...opts, cwd });
 		return getFileContents(exec, { ...options, cwd });
+	}
+
+	getCommitRangeFileContents(
+		options: GetCommitRangeFileContentsOptions,
+	): Promise<WorkingTreeFileContents> {
+		const cwd = options.cwd ?? this.path;
+		const exec: ShowExec = (args, name, opts) => this.exec(args, name, { ...opts, cwd });
+		return getCommitRangeFileContents(exec, { ...options, cwd });
 	}
 
 	branches(options?: ForEachRefOptions): Promise<IBranch[] | null> {

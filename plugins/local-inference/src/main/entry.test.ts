@@ -326,7 +326,7 @@ describe("kilo.local-inference in main", () => {
 			const host = await bootWithModel({});
 
 			await vi.waitFor(
-				() => expect(publishedLimit(host)).toEqual({ context: 32_768, output: 6553 }),
+				() => expect(publishedLimit(host)).toEqual({ context: 65_536, output: 13_107 }),
 				WAIT,
 			);
 		});
@@ -363,7 +363,7 @@ describe("kilo.local-inference in main", () => {
 			);
 			expect(host.models.getState().models[0]?.maxContextLength).toBeUndefined();
 			await vi.waitFor(
-				() => expect(publishedLimit(host)).toEqual({ context: 32_768, output: 6553 }),
+				() => expect(publishedLimit(host)).toEqual({ context: 65_536, output: 13_107 }),
 				WAIT,
 			);
 
@@ -703,12 +703,12 @@ describe("kilo.local-inference in main", () => {
 			});
 
 			await vi.waitFor(
-				() => expect(publishedLimitOf(host, model.id)).toEqual({ context: 0, output: 6553 }),
+				() => expect(publishedLimitOf(host, model.id)).toEqual({ context: 0, output: 13_107 }),
 				WAIT,
 			);
 			// People still see the context llama.cpp runs with.
 			expect(host.provider()?.implementation?.read()?.contextWindows).toEqual({
-				[model.id]: 32_768,
+				[model.id]: 65_536,
 			});
 		});
 
@@ -716,7 +716,7 @@ describe("kilo.local-inference in main", () => {
 			const { host, model } = await bootWithCatalogModel({ toolCalling: false });
 
 			await vi.waitFor(
-				() => expect(publishedLimitOf(host, model.id)).toEqual({ context: 32_768, output: 6553 }),
+				() => expect(publishedLimitOf(host, model.id)).toEqual({ context: 65_536, output: 13_107 }),
 				WAIT,
 			);
 		});

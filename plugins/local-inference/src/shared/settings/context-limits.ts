@@ -11,7 +11,7 @@ import {
 } from "./model-settings";
 
 /** The context size Desktop runs a local model with when nothing else sets one. */
-export const DEFAULT_LOCAL_CONTEXT_LENGTH = 32_768;
+export const DEFAULT_LOCAL_CONTEXT_LENGTH = 65_536;
 
 /** Share of the context reserved for the reply when no response limit is set. */
 const OUTPUT_RESERVE_RATIO = 0.2;
@@ -124,9 +124,9 @@ function resolveContextLength(
  * The one context size a local model runs with, written both to llama.cpp's
  * preset (`ctx-size`) and to Kilo's provider `limit`, so Kilo compacts before
  * llama.cpp refuses a request. A raw context flag wins, clamped, with `0` or an
- * unparsable value resolved to the model's maximum, else 32K; the preset writes
+ * unparsable value resolved to the model's maximum, else 64K; the preset writes
  * this value in its place. Otherwise the person's setting, the recipe's, then
- * 32K capped by the model's maximum. A value the person set above the maximum is kept.
+ * 64K capped by the model's maximum. A value the person set above the maximum is kept.
  *
  * The output reserve is the response limit generation follows (the person's own
  * predict flag, which makes the proxy drop `max_tokens`; else the setting, which

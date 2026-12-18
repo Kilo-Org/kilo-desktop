@@ -214,8 +214,8 @@ catalogs:
       specifier: ^2.1.1
       version: 2.1.1
     electron:
-      specifier: ^45.7.0
-      version: 45.7.0
+      specifier: ^45.8.1
+      version: 45.8.1
     electron-log:
       specifier: ^5.4.3
       version: 5.4.4
@@ -226,8 +226,8 @@ catalogs:
       specifier: ^4.17.21
       version: 4.18.1
     lucide-react:
-      specifier: ^1.92.0
-      version: 1.92.0
+      specifier: ^1.94.0
+      version: 1.94.0
     p-limit:
       specifier: ^7.3.2
       version: 7.3.3
@@ -333,8 +333,8 @@ importers:
         specifier: ^4.23.16
         version: 4.23.16
       turbo:
-        specifier: ^2.11.14
-        version: 2.11.14
+        specifier: ^2.11.17
+        version: 2.11.17
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -454,35 +454,35 @@ importers:
         version: 4.6.7
     devDependencies:
       '@electron-forge/cli':
-        specifier: 8.1.1
-        version: 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+        specifier: 8.1.2
+        version: 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron-forge/maker-deb':
-        specifier: 8.1.1
-        version: 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+        specifier: 8.1.2
+        version: 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron-forge/maker-dmg':
-        specifier: 8.1.1
-        version: 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+        specifier: 8.1.2
+        version: 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron-forge/maker-rpm':
-        specifier: 8.1.1
-        version: 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+        specifier: 8.1.2
+        version: 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron-forge/maker-squirrel':
-        specifier: 8.1.1
-        version: 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+        specifier: 8.1.2
+        version: 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron-forge/maker-zip':
         specifier: 8.1.2
         version: 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron-forge/plugin-fuses':
-        specifier: 8.1.1
-        version: 8.1.1(@electron/fuses@2.1.3)(@types/react@19.3.4)(supports-color@11.0.0)
+        specifier: 8.1.2
+        version: 8.1.2(@electron/fuses@2.1.3)(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron-forge/plugin-vite':
-        specifier: 8.0.1
-        version: 8.0.1(supports-color@11.0.0)
+        specifier: 8.1.2
+        version: 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron-forge/publisher-s3':
-        specifier: 8.1.1
-        version: 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+        specifier: 8.1.2
+        version: 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron-forge/shared-types':
-        specifier: 8.1.1
-        version: 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+        specifier: 8.1.2
+        version: 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron/fuses':
         specifier: ^2.0.0
         version: 2.1.3
@@ -515,7 +515,7 @@ importers:
         version: 10.1.0
       electron:
         specifier: 'catalog:'
-        version: 45.7.0(supports-color@11.0.0)
+        version: 45.8.1(supports-color@11.0.0)
       electron-winstaller:
         specifier: 5.4.4
         version: 5.4.4(supports-color@11.0.0)
@@ -636,7 +636,7 @@ importers:
         version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       motion:
         specifier: ^15.0.3
         version: 15.0.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -758,7 +758,7 @@ importers:
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -785,7 +785,7 @@ importers:
         version: link:../../plugins/shell
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
     devDependencies:
       '@kilo-desktop/ui':
         specifier: workspace:*
@@ -977,7 +977,7 @@ importers:
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       oxc-transform-react:
         specifier: ~0.163.0
         version: 0.163.0
@@ -1052,7 +1052,7 @@ importers:
         version: 1.9.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@lobehub/icons':
         specifier: ^6.21.0
-        version: 6.21.0(lucide-react@1.92.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 6.21.0(lucide-react@1.94.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@lottiefiles/dotlottie-react':
         specifier: 0.22.4
         version: 0.22.4(react@19.3.1)
@@ -1076,7 +1076,7 @@ importers:
         version: 3.5.1
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       motion:
         specifier: ^15.0.3
         version: 15.0.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1188,7 +1188,7 @@ importers:
         version: 4.18.1
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       openid-client:
         specifier: ^6.9.1
         version: 6.9.1
@@ -1288,7 +1288,7 @@ importers:
         version: link:../../packages/ui
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -1408,8 +1408,8 @@ importers:
         specifier: ^5.108.7
         version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
       '@tanstack/react-virtual':
-        specifier: ^3.15.2
-        version: 3.15.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^3.15.3
+        version: 3.15.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -1418,7 +1418,7 @@ importers:
         version: 0.54.0(typescript@7.0.2)
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       motion:
         specifier: ^15.0.3
         version: 15.0.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1519,7 +1519,7 @@ importers:
         version: link:../work-sessions
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       zod:
         specifier: ^4.6.6
         version: 4.6.7
@@ -1663,7 +1663,7 @@ importers:
         version: link:../shell
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
     devDependencies:
       '@kilo-desktop/ui':
         specifier: workspace:*
@@ -1736,7 +1736,7 @@ importers:
         version: link:../shell
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       phoria2:
         specifier: 1.16.0
         version: 1.16.0
@@ -1826,11 +1826,11 @@ importers:
         specifier: ^5.108.7
         version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
       '@tanstack/react-virtual':
-        specifier: ^3.15.2
-        version: 3.15.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^3.15.3
+        version: 3.15.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -1838,8 +1838,8 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
       systeminformation:
-        specifier: 5.33.33
-        version: 5.33.33
+        specifier: 6.0.2
+        version: 6.0.2
       vscode-jsonrpc:
         specifier: ^10.0.2
         version: 10.0.2
@@ -1964,7 +1964,7 @@ importers:
         version: 17.0.0
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -2066,8 +2066,8 @@ importers:
         specifier: ^5.108.7
         version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
       '@tanstack/react-virtual':
-        specifier: ^3.15.2
-        version: 3.15.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^3.15.3
+        version: 3.15.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       cmdk:
         specifier: ^1.1.1
         version: 1.1.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2079,7 +2079,7 @@ importers:
         version: 1.3.1
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       p-limit:
         specifier: 'catalog:'
         version: 7.3.3
@@ -2164,7 +2164,7 @@ importers:
         version: link:../../packages/ui
       '@lobehub/icons':
         specifier: ^6.21.0
-        version: 6.21.0(lucide-react@1.92.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 6.21.0(lucide-react@1.94.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-query':
         specifier: ^5.108.7
         version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
@@ -2173,7 +2173,7 @@ importers:
         version: 10.2.1
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -2181,8 +2181,8 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
       systeminformation:
-        specifier: 5.33.33
-        version: 5.33.33
+        specifier: 6.0.2
+        version: 6.0.2
       zod:
         specifier: ^4.6.6
         version: 4.6.7
@@ -2261,7 +2261,7 @@ importers:
         version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -2352,7 +2352,7 @@ importers:
         version: 3.5.0
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -2462,7 +2462,7 @@ importers:
         version: link:../chat
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
     devDependencies:
       '@kilo-desktop/plugin-core':
         specifier: workspace:*
@@ -2552,11 +2552,11 @@ importers:
         specifier: ^1.171.0
         version: 1.171.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-virtual':
-        specifier: ^3.15.2
-        version: 3.15.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^3.15.3
+        version: 3.15.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       motion:
         specifier: ^15.0.3
         version: 15.0.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2647,7 +2647,7 @@ importers:
         version: 0.4.0-next.20.g1858a59
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       node-pty:
         specifier: 1.2.0-beta.19
         version: 1.2.0-beta.19
@@ -2717,7 +2717,7 @@ importers:
         version: link:../work-sessions
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
     devDependencies:
       '@kilo-desktop/plugin-core':
         specifier: workspace:*
@@ -2807,8 +2807,8 @@ importers:
         specifier: ^2.6.0
         version: 2.6.0
       '@tanstack/react-virtual':
-        specifier: ^3.15.2
-        version: 3.15.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^3.15.3
+        version: 3.15.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@types/picomatch':
         specifier: ^4.0.3
         version: 4.0.3
@@ -2820,7 +2820,7 @@ importers:
         version: 1.1.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       motion:
         specifier: ^15.0.3
         version: 15.0.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2908,7 +2908,7 @@ importers:
         version: link:../work-sessions
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       zod:
         specifier: ^4.6.6
         version: 4.6.7
@@ -3377,111 +3377,75 @@ packages:
   '@dotenvx/primitives@0.8.0':
     resolution: {integrity: sha512-VYJy0uhFm9zTJ1TxBaW/pA8bjbOM/OttaNMwZ1RHG4JKyRG7DhSdiqD1ipQoAyoD22olUtxbP78W9xY3Wd11bg==}
 
-  '@electron-forge/cli@8.1.1':
-    resolution: {integrity: sha512-IG74R9oQo7UYJUo7ie37k+ghv7dDYQGTIgsTFhyI8QaRA+afe2uatyivnET7+QDbUzvAFjVQZkH/luelxJQwcA==}
+  '@electron-forge/cli@8.1.2':
+    resolution: {integrity: sha512-wi/tnfFTSnwi+P433zB7woXjski5erQ2ogwC7ayAWhtSSqYoprkDz+sK6jzutgC1nV67YTM0qKqOySwdOwrNhg==}
     engines: {node: '>= 22.13.0'}
     hasBin: true
-
-  '@electron-forge/core-utils@8.0.1':
-    resolution: {integrity: sha512-lSPxwPt4Yum64NFzCLmE3E4TKtYWp63y5NguMYmm3VDOxIiGfw7kbcBcEvzHly3avbZDACeZfvpjF8SuKoUcMQ==}
-    engines: {node: '>= 22.13.0'}
-
-  '@electron-forge/core-utils@8.1.1':
-    resolution: {integrity: sha512-JM+lIrEtiihtUfG5tLYOsxdBGmIublyhDYFibMHGzRMVtNuUZTt29hqO+rWtmpddIbRPjlhFF77zYuxvwYhQ9g==}
-    engines: {node: '>= 22.13.0'}
 
   '@electron-forge/core-utils@8.1.2':
     resolution: {integrity: sha512-V20G+AwnoW85EQWTBXuUoEUD3/cHuUUK6mmgv8CEcWYfhZNEhz8OuTC/KBiiRlWln7xd+oIZsMw1IvnOo7v0mQ==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/core@8.1.1':
-    resolution: {integrity: sha512-wq94/a34T0IKCEKa7m7OhXEppSOMjYvcVUjaMOe6a2plMCW9A3x9awJ1GZRGJ7YytQi1VEEJ1mVwfrRT1kRbJg==}
-    engines: {node: '>= 22.13.0'}
-
-  '@electron-forge/maker-base@8.1.1':
-    resolution: {integrity: sha512-ZrHtg+KHq7PxZgEkB32vO4yATN2QogOYS8Ii3SrRAmW97b+WNoOWCJINF7FrmF+64F4W2HDYrjg7ezEzcGyC8g==}
+  '@electron-forge/core@8.1.2':
+    resolution: {integrity: sha512-40w0MHx7UH7/9WhSC45WbqYhw15kqJPRfxxJ4A5GwTCSlx4AtPRd8nVsJ1IFfUdTRl4D+mQyp96qFvr0OnyBWA==}
     engines: {node: '>= 22.13.0'}
 
   '@electron-forge/maker-base@8.1.2':
     resolution: {integrity: sha512-wvqm/wvDR/cWzBXNA6wyxV3XTE35fKavgV6xeGywaP0sZUvl1plEBrIQetJNQcOO5W6u2aydBWYPrms17DiGdA==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/maker-deb@8.1.1':
-    resolution: {integrity: sha512-V4rBCcnUjgve7QB3ly7MRxuIgpJeAFeqPGQeXztHlxwSpuVSjC7UgknfGusOAwEjmWwzPYMy8zEj/rHEs5+5Qg==}
+  '@electron-forge/maker-deb@8.1.2':
+    resolution: {integrity: sha512-VtzX89Bpp2jHJcEtjL9AjWpAE2aAuOOWaT/V+BGDOJXM+ZcTJa2lh017BM7denbUciftHUPbqvBbvsSTwhFffg==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/maker-dmg@8.1.1':
-    resolution: {integrity: sha512-hURMzR5gQR30xUKvU/yvMx8t/OFTfjY1vzlyaRph5mGAJfPf3ntiSqcnUXUGOpilFDiBh3CtkDi77M8svHxDfw==}
+  '@electron-forge/maker-dmg@8.1.2':
+    resolution: {integrity: sha512-Os2hPje0P/1JP1wXTzi7tU6qg2TUe5/NZ5PoUBBJGzIiJoWqN/nU/AvR3IupqhzDeIDm0fXztklpPo2ziRaghQ==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/maker-rpm@8.1.1':
-    resolution: {integrity: sha512-PpQvUkt9yIdgZc3rZzYZ2mHBRVKStferGOgWu2TYOOoupheDpwLdzIX9+VivRB5hnRe0u17PEmd56ePtKq7vHA==}
+  '@electron-forge/maker-rpm@8.1.2':
+    resolution: {integrity: sha512-PA1YR8qHH6wRv2Rbshr4RJ7aPWyGZi8GZRCrm8lAJrFr/+zY8uSiNA2b0z6atpo5lPw9Xfg+8QHnTV7Cs/d2Ow==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/maker-squirrel@8.1.1':
-    resolution: {integrity: sha512-iJ0JUoo5MKm6ixZoPLPInSBTJIMKKW1ww4Rptz1IVU6DcL12jIKpNfdbzJI1uBoqJOaxqOjVuJmYM8CwcRMBwQ==}
+  '@electron-forge/maker-squirrel@8.1.2':
+    resolution: {integrity: sha512-rXcwJw/FdiESo9LW7oRsAk3Qp0DnAzHwduUn8sY6iEZBa7mR3cv0XcwPXZ+7Ol75FbQ5ZoUcc2J3DQJSivNW0w==}
     engines: {node: '>= 22.13.0'}
 
   '@electron-forge/maker-zip@8.1.2':
     resolution: {integrity: sha512-OP0K19K20W+ZDhl6e+F+27iCZ6KDUh38DlFm5ZR5unCg5eJun42A4BRXVvCnvFVI8tCFZfa811OGp+SY25ofQg==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/multi-logger@8.1.1':
-    resolution: {integrity: sha512-KYIOc1ttXBKVuK0xDk4dkFOseGs/VFyXvocBtxYhiXrDTMWlSgsmIR7+zcLNczp5GTqKNu/AJqgxC3lTYHUk7A==}
-    engines: {node: '>= 22.13.0'}
-
   '@electron-forge/multi-logger@8.1.2':
     resolution: {integrity: sha512-7uHaPRyzWSI5sdfIXhOr4dvCYEXNVI1wztb4Xb3n57GU2kzv5AAQ+fil+rv379YoFaK1woMxkmN3Mkiw7139wg==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/plugin-base@8.0.1':
-    resolution: {integrity: sha512-lN0ZQyRmMNC/m/XV+Pc7mb/YnLlmSGzWb46McZrk5/vwDyS6t4ZqyA9LDpKs21chjEoQS7q7PLNDRuyh4Lb6KQ==}
+  '@electron-forge/plugin-base@8.1.2':
+    resolution: {integrity: sha512-Y+hrq5n5++LKPYHHmASh2DmwVcDqv3yAsEyw44yCiKhpXVBvpGYDy/QYwU2ZiP5daER8BM5YOTQE/Itwel0t9w==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/plugin-base@8.1.1':
-    resolution: {integrity: sha512-Nap42DzI4XrlcJY+W84yxi1Gp0/nn3Rh6iDn2nvejnn3/KVMLixxDCOcDaoOoV+Lm6ZwPB6mWYYnCTqgVEkTEg==}
-    engines: {node: '>= 22.13.0'}
-
-  '@electron-forge/plugin-fuses@8.1.1':
-    resolution: {integrity: sha512-cOsNmSOJlWzmO1hXlYNKs3LQ/3/ytJ/fBSOCvPInwXNr9XOwssQbkB0idqjIxyWGuxyT/xTkX9X+orcj0T+9rw==}
+  '@electron-forge/plugin-fuses@8.1.2':
+    resolution: {integrity: sha512-X7nmJ005LpDaWOVIhRSnQfKPzrU74+N1vKT1Gzf2E9ucRdSE1MQvpqxTqo40Icp22/B1bCSvIuis84SiROnrgQ==}
     engines: {node: '>= 22.13.0'}
     peerDependencies:
       '@electron/fuses': ^2.1.3
 
-  '@electron-forge/plugin-vite@8.0.1':
-    resolution: {integrity: sha512-6A8bV6vZnCxttIrc6vbg8aUWX0nYEsJBqqQ0WuvKziv2suG+CI0MzTMwFoZB9ofdRjrhxyHJ71+9wUndmZDpYQ==}
+  '@electron-forge/plugin-vite@8.1.2':
+    resolution: {integrity: sha512-uuzK5FVPPUPufvOLEWIwu4j2IbFcXwljubYEEIUj4k6dpLP/Xmc0iJB5P+ykZXk5Xhba48hEWFRhxAI3YEwZRg==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/publisher-base@8.1.1':
-    resolution: {integrity: sha512-Cr+JCjXJ5p9K54II8YWXfbR1v+p2LxANi31yjFCLvr28+qgZDVUhS8fHG3XHb0G2JwWKMDpbcjE71LM1I0qjKg==}
+  '@electron-forge/publisher-base@8.1.2':
+    resolution: {integrity: sha512-AeW+O5U7KX9g+cBZAhMOXJIWYN98u303bcSKnL1eKj6/hv+qSgDJ+Dhuu7aPQ/vEe4jrwdWETuB/cLnGu7pp2A==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/publisher-s3@8.1.1':
-    resolution: {integrity: sha512-Aycrp/ZSdD2hM+QfO3QPaTGOmwsb9g3BJZiqflwt3+5y9RIyITnjcwi110xug/QbQAKYBNNa75VYKXe/pRQ80Q==}
+  '@electron-forge/publisher-s3@8.1.2':
+    resolution: {integrity: sha512-WgOkUJnh0dtaCCD55ukAia0gLwdCm0bWTMNmoB/CRL4+WhZqMetw3oVHJ2e1Yzl0mVQBUF0p3u3wHuwiLqt91A==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/publisher-static@8.1.1':
-    resolution: {integrity: sha512-RTTtMo3zlzW9C61nwh3NArbiDG1DAd5JHFhbqRX8+FTs2lAkqYyi7s/5XAxMYCeNaMtuXgZTryBaP82eRlqSQw==}
-    engines: {node: '>= 22.13.0'}
-
-  '@electron-forge/shared-types@8.0.1':
-    resolution: {integrity: sha512-ErJ5an0HQnJhT3YkwbuogH+9YVi8icM7j2Lg1lkVaLjGa2JzKHCspMQ8rr2dUtPl6MSxhAWo6pAvRR9+b3nbbg==}
-    engines: {node: '>= 22.13.0'}
-
-  '@electron-forge/shared-types@8.1.1':
-    resolution: {integrity: sha512-hvE1fERMASPZMXxKLrlcMFj+QVYqWsHkN6lPgZ1ZPv998wFIoMstzFmMVxR6NYQ1kJVoNWbdkD6Y+0pRiPEQwg==}
+  '@electron-forge/publisher-static@8.1.2':
+    resolution: {integrity: sha512-5LVEW/6sk0QLrZGFxuV2hRQdYhe7LzDg2ZDWEBpzfs+vRBjeWwFE48JKQpS8bKbUSjbUalM7v0C8kMQ5tc8/hQ==}
     engines: {node: '>= 22.13.0'}
 
   '@electron-forge/shared-types@8.1.2':
     resolution: {integrity: sha512-BCdhmSgV6PH9EFoTsAuC8ptUa6Ymt1Inx4aOpV5NaCL7YwUOiD3yFuFxboO/LUYyjTj7mwEbPSp9E30TwSqU5g==}
-    engines: {node: '>= 22.13.0'}
-
-  '@electron-forge/tracer@8.0.1':
-    resolution: {integrity: sha512-vaUAFyD0QHlD90QdzW4hZh3oKCiTiPGmlWxvr3yBEgFFQr2iNw9t8l/dt0UrfbRMHnW9sGaoe6GzPGEpHbvImQ==}
-    engines: {node: '>= 22.13.0'}
-
-  '@electron-forge/tracer@8.1.1':
-    resolution: {integrity: sha512-uebeCms1p6XcO+fDybJv1TVZTZuxfPTQTQjc6BiMPLlfZSysU7hGJ+XZJ3GDnii11nKi9NhsPUp/ceDEE4uF+Q==}
     engines: {node: '>= 22.13.0'}
 
   '@electron-forge/tracer@8.1.2':
@@ -6706,8 +6670,8 @@ packages:
       react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
       react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
 
-  '@tanstack/react-virtual@3.15.2':
-    resolution: {integrity: sha512-b+P6/6ee+cQBdUuEseYhwfIEDDB57r5oO6AkxzwNyRU4E/Eg2/DWfWkuEOddAUqVlabgA8Zayd8VF+4i3R752g==}
+  '@tanstack/react-virtual@3.15.3':
+    resolution: {integrity: sha512-wKsV7pkmzp0dtZ4NImBaTph4zxYNE8HGSIXod424L4crIFlLkcJU0fxIMeh0SFznTrMV3pXMD6BcNtrn9gCMjw==}
     peerDependencies:
       react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
       react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -6719,8 +6683,8 @@ packages:
   '@tanstack/store@0.11.2':
     resolution: {integrity: sha512-sJ4mjol8uQsHV0gOJzzjwXfh2Fwm+Sz0+8deqiTm4jGbMdjzNSW+xZCFm0kUa870uhd8yi+DpKnZb5Kc4apa0Q==}
 
-  '@tanstack/virtual-core@3.22.0':
-    resolution: {integrity: sha512-3Uej9W/UNzSpO931leTY82LeYfUNkRoZwwh57/ceAqvmq72Hk/LknLOapQEmEskKVX6+nTXMZSJwMtSVH32qSg==}
+  '@tanstack/virtual-core@3.22.1':
+    resolution: {integrity: sha512-2J0eSn/KcSCY9uhKQ9FjCKX3itD2U3rHDbI1cJt6c+0VmQI8Al1urfRsUsRlSS7KuFB4iKNdxg870nazEGUW8A==}
 
   '@testing-library/dom@10.4.2':
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
@@ -6800,33 +6764,33 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@turbo/darwin-64@2.11.14':
-    resolution: {integrity: sha512-ti7YYdhZf2RemBVwDAl1fp3GfpnmSX/mT6tfMzAroFhg6r/b4fB+bTUGLCH8sHDe4Bg2uy91mM4ASsrc84NDRg==}
+  '@turbo/darwin-64@2.11.17':
+    resolution: {integrity: sha512-MpAFeWLH3DSXtT/N47Ix8LceqMuFXiPc9PBkRSu7vcx+0rUcQwzWP0SOfhxeceKxcoyT15H4LTxKb8JCwtrE8Q==}
     cpu: [x64]
     os: [darwin]
 
-  '@turbo/darwin-arm64@2.11.14':
-    resolution: {integrity: sha512-4kT3JrXkyn9DHvBmwkFJBxN1uz83cXoHl/JSlwyi2QADpVhb63Wj8ItRFNssOQcIl5siU44EL0eiXz7JIBQrng==}
+  '@turbo/darwin-arm64@2.11.17':
+    resolution: {integrity: sha512-vlLEfRblrxKhhe+V2GjogzaLK0r1KmHljcnll+ZPtfJ8Ywt9RANhey1i7P6wFgxU30My0MBW2Ud+aYiyXe0Gig==}
     cpu: [arm64]
     os: [darwin]
 
-  '@turbo/linux-64@2.11.14':
-    resolution: {integrity: sha512-AqmDeAQy8w4ABe4PQ9letFbE6OW/2VZu+O6yG9mxTPoXtc4kMR3sG6k4oJnzrt01bc7S5csVgxL80zqbp8NMOA==}
+  '@turbo/linux-64@2.11.17':
+    resolution: {integrity: sha512-5mMPoTqd0t/ysG/C8MwVzGtYvEd6D5X7TfUfLho7sgHwVkpo4qZCuK2xvkpA03dr54yVSDS0PDqdiR8eDylEaA==}
     cpu: [x64]
     os: [android, linux]
 
-  '@turbo/linux-arm64@2.11.14':
-    resolution: {integrity: sha512-iOWbqKASlqtE0hvOAgvdxZkAeC/oeZIzkGNpwjXFHZh+VpGo83PkB5e+LHY04f0/0xxOfCTD75fQ4QCKjGk6Mw==}
+  '@turbo/linux-arm64@2.11.17':
+    resolution: {integrity: sha512-Zn6KWvQHJXdhionK/dshA7AQSdu6x/vwpG2COXWJo6za3b93bHVYJnHilKbGtTuom+X1qMtmyySC2iLnKtW/Lw==}
     cpu: [arm64]
     os: [android, linux]
 
-  '@turbo/windows-64@2.11.14':
-    resolution: {integrity: sha512-Yg1b0RZLzcahJiaJKkYdPkFzZjrNBoffe+3moSXsXlHQQD5SW7hrn6xLhwtRdUCjK3wmQbaM9Dt/vKoNun2O5Q==}
+  '@turbo/windows-64@2.11.17':
+    resolution: {integrity: sha512-KMDGd+pWezbzjY8u7ThpDTUdAjMq0joj+SlfjgFCiMTf0vuQgvFE1YEd4vQydeHWYao7MZrvYIf2fJMrkA9IUw==}
     cpu: [x64]
     os: [win32]
 
-  '@turbo/windows-arm64@2.11.14':
-    resolution: {integrity: sha512-jPN+YTn5XkP7OY8Wh2qhdbF4XuBCFjIJDAwse2Vp3hHVCxGnosnKYr4bf7Mm1qECxWdeipFObb9WMhA3fvhEAA==}
+  '@turbo/windows-arm64@2.11.17':
+    resolution: {integrity: sha512-5/uqWt1QcGV9uMcIhAwVmr3iN4KiQNV6a16+MgXjl77Qqcg+guwerDfwvWoJ6vqEIz3oY6srD+NLbUWSNcGScQ==}
     cpu: [arm64]
     os: [win32]
 
@@ -7765,8 +7729,8 @@ packages:
     resolution: {integrity: sha512-j9ETcBGJaXxAY/b6UBpR7LZfjdU4BAO+yvr4ifqHEdyuc3UNCy91PDGkWKY5UQ4coHNYfnwFggrqD6QPeFGAlg==}
     engines: {node: '>=8.0.0'}
 
-  electron@45.7.0:
-    resolution: {integrity: sha512-NLIUxheb2Q0rw7f046PrNmL/ZcS16PVq3baFNS2qBkfnvB6W2KQc6vYxaUlbmWHHlQI7zagLGajCxzaXRwCxxw==}
+  electron@45.8.1:
+    resolution: {integrity: sha512-3d2izUW6e6NBlGMToQLQ6PUj4/MJx2xNmxpLjIC21cLIa012dkSgjbtmBnrmASXxmxhtDdXKh2TBLUe1YX3nyA==}
     engines: {node: '>= 22.12.0'}
     hasBin: true
 
@@ -8713,8 +8677,8 @@ packages:
   lru_map@0.4.1:
     resolution: {integrity: sha512-I+lBvqMMFfqaV8CJCISjI3wbjmwVu/VyOoU7+qtu9d7ioW5klMgsTTiUOUp+DJvfTTzKXoPbyC6YfgkNcyPSOg==}
 
-  lucide-react@1.92.0:
-    resolution: {integrity: sha512-132BJrvYBJKRNpi7NKbtgc/Lop5ZUIHf4QgbAObkyl3BJm14dozoOuTwxqjOitOqmaPL826wo3705qgeJmbiDQ==}
+  lucide-react@1.94.0:
+    resolution: {integrity: sha512-24k8ZpNKUwjFWDVjNwywaE6Do7tWZNidqAk2oRWxvRd8u6xVOnmrcqUHpnwAJey76Kv3HHGZb0F/doLvuunJSQ==}
     peerDependencies:
       '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -9849,6 +9813,12 @@ packages:
     os: [darwin, linux, win32, freebsd, openbsd, netbsd, sunos, android]
     hasBin: true
 
+  systeminformation@6.0.2:
+    resolution: {integrity: sha512-Gf4gIen6xdwP+fQ+zCszeEGl36TJOa0TsxkjGL4VO4yzMnwI2OJnPLiiux2E4As4ZxrvbVKSy60Cq0uvDS1naQ==}
+    engines: {node: '>=20.0.0'}
+    os: [darwin, linux, win32, freebsd, openbsd, netbsd, sunos, android]
+    hasBin: true
+
   tabbable@6.5.1:
     resolution: {integrity: sha512-dMCuwDUY6Noz3zVKLefBC4wq+aJV20yc7vWmM7uTNGwtQSFF5kX7OUIUsxuVajz/bdt5Xqdah3/0NLjth+cM5A==}
 
@@ -9974,12 +9944,13 @@ packages:
     engines: {node: '>=18.0.0'}
     hasBin: true
 
-  turbo@2.11.14:
-    resolution: {integrity: sha512-Gbr1JioMrSQDTDOsDiyTslb5SHtmsoG51U9N10umeX/in6wvQL0Ph978WyMR1e4nc6L9j/xPFLdq/wMJRuEHbw==}
+  turbo@2.11.17:
+    resolution: {integrity: sha512-ISA2d/v3zKaj1OCzV+KX6kAzjU44x0+1p6YrP+NYWzxm7L4CoXwxFAJhzpWEsMmTwOs8bFiV8ms8olpu8QTY0w==}
     hasBin: true
 
   tw-animate-css@1.4.0:
     resolution: {integrity: sha512-7bziOlRqH0hJx80h/3mbicLW7o8qLsH5+RaLR2t+OHM3D0JlWGODQKQ4cxbK7WlvmUxpcj6Kgu6EKqjrGFe3QQ==}
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   type-check@0.4.0:
     resolution: {integrity: sha512-XleUoc9uwGXqjWwXaUTZAmzMcFZ5858QA2vvx1Ur5xIcixXIP+8LnFDgRplU30us6teqdlskFfu+ae4K79Ooew==}
@@ -10969,41 +10940,15 @@ snapshots:
 
   '@dotenvx/primitives@0.8.0': {}
 
-  '@electron-forge/cli@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
+  '@electron-forge/cli@8.1.2(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/core': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/core-utils': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/core': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/core-utils': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron/get': 5.1.0(supports-color@11.0.0)
       commander: 11.1.0
       debug: 4.4.3(supports-color@11.0.0)
       listr2: 11.1.1
-      semver: 7.8.6
-    transitivePeerDependencies:
-      - '@types/react'
-      - bufferutil
-      - react-devtools-core
-      - supports-color
-      - utf-8-validate
-
-  '@electron-forge/core-utils@8.0.1(supports-color@11.0.0)':
-    dependencies:
-      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
-      '@electron/rebuild': 4.2.0(supports-color@11.0.0)
-      '@malept/cross-spawn-promise': 2.0.0
-      debug: 4.4.3(supports-color@11.0.0)
-      graceful-fs: 4.2.11
-      semver: 7.8.6
-    transitivePeerDependencies:
-      - supports-color
-
-  '@electron-forge/core-utils@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
-    dependencies:
-      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron/rebuild': 4.2.0(supports-color@11.0.0)
-      '@malept/cross-spawn-promise': 2.0.0
-      debug: 4.4.3(supports-color@11.0.0)
-      graceful-fs: 4.2.11
       semver: 7.8.6
     transitivePeerDependencies:
       - '@types/react'
@@ -11027,15 +10972,15 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/core@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
+  '@electron-forge/core@8.1.2(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/core-utils': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/maker-base': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/multi-logger': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/plugin-base': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/publisher-base': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/tracer': 8.1.1
+      '@electron-forge/core-utils': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/maker-base': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/multi-logger': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/plugin-base': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/publisher-base': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/tracer': 8.1.2
       '@electron/get': 5.1.0(supports-color@11.0.0)
       '@electron/packager': 20.3.0(supports-color@11.0.0)
       debug: 4.4.3(supports-color@11.0.0)
@@ -11043,17 +10988,6 @@ snapshots:
       jiti: 2.7.0
       listr2: 11.1.1
       semver: 7.8.6
-    transitivePeerDependencies:
-      - '@types/react'
-      - bufferutil
-      - react-devtools-core
-      - supports-color
-      - utf-8-validate
-
-  '@electron-forge/maker-base@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
-    dependencies:
-      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      which: 6.0.1
     transitivePeerDependencies:
       - '@types/react'
       - bufferutil
@@ -11072,10 +11006,10 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/maker-deb@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
+  '@electron-forge/maker-deb@8.1.2(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/maker-base': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/maker-base': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
     optionalDependencies:
       electron-installer-debian: 4.0.0(supports-color@11.0.0)
     transitivePeerDependencies:
@@ -11085,10 +11019,10 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/maker-dmg@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
+  '@electron-forge/maker-dmg@8.1.2(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/maker-base': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/maker-base': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
     optionalDependencies:
       electron-installer-dmg: 5.0.1(supports-color@11.0.0)
     transitivePeerDependencies:
@@ -11098,10 +11032,10 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/maker-rpm@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
+  '@electron-forge/maker-rpm@8.1.2(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/maker-base': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/maker-base': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
     optionalDependencies:
       electron-installer-redhat: 4.0.0(supports-color@11.0.0)
     transitivePeerDependencies:
@@ -11111,11 +11045,11 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/maker-squirrel@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
+  '@electron-forge/maker-squirrel@8.1.2(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/core-utils': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/maker-base': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/core-utils': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/maker-base': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
     optionalDependencies:
       electron-winstaller: 5.4.4(supports-color@11.0.0)
     transitivePeerDependencies:
@@ -11138,20 +11072,6 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/multi-logger@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
-    dependencies:
-      debug: 4.4.3(supports-color@11.0.0)
-      ink: 7.1.1(@types/react@19.3.4)(react@19.3.1)
-      react: 19.3.1
-      string-width: 8.2.2
-      wrap-ansi: 10.0.2
-    transitivePeerDependencies:
-      - '@types/react'
-      - bufferutil
-      - react-devtools-core
-      - supports-color
-      - utf-8-validate
-
   '@electron-forge/multi-logger@8.1.2(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
       debug: 4.4.3(supports-color@11.0.0)
@@ -11166,15 +11086,9 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/plugin-base@8.0.1(supports-color@11.0.0)':
+  '@electron-forge/plugin-base@8.1.2(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
-    transitivePeerDependencies:
-      - supports-color
-
-  '@electron-forge/plugin-base@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
-    dependencies:
-      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
     transitivePeerDependencies:
       - '@types/react'
       - bufferutil
@@ -11182,10 +11096,10 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/plugin-fuses@8.1.1(@electron/fuses@2.1.3)(@types/react@19.3.4)(supports-color@11.0.0)':
+  '@electron-forge/plugin-fuses@8.1.2(@electron/fuses@2.1.3)(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/plugin-base': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/plugin-base': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron/fuses': 2.1.3
     transitivePeerDependencies:
       - '@types/react'
@@ -11194,19 +11108,13 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/plugin-vite@8.0.1(supports-color@11.0.0)':
+  '@electron-forge/plugin-vite@8.1.2(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/core-utils': 8.0.1(supports-color@11.0.0)
-      '@electron-forge/plugin-base': 8.0.1(supports-color@11.0.0)
-      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/core-utils': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/plugin-base': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
       debug: 4.4.3(supports-color@11.0.0)
       listr2: 11.1.1
-    transitivePeerDependencies:
-      - supports-color
-
-  '@electron-forge/publisher-base@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
-    dependencies:
-      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
     transitivePeerDependencies:
       - '@types/react'
       - bufferutil
@@ -11214,13 +11122,23 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/publisher-s3@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
+  '@electron-forge/publisher-base@8.1.2(@types/react@19.3.4)(supports-color@11.0.0)':
+    dependencies:
+      '@electron-forge/shared-types': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+    transitivePeerDependencies:
+      - '@types/react'
+      - bufferutil
+      - react-devtools-core
+      - supports-color
+      - utf-8-validate
+
+  '@electron-forge/publisher-s3@8.1.2(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
       '@aws-sdk/client-s3': 3.1096.0
       '@aws-sdk/lib-storage': 3.1096.0(@aws-sdk/client-s3@3.1096.0)
       '@aws-sdk/types': 3.974.2
-      '@electron-forge/publisher-static': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/publisher-static': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
       debug: 4.4.3(supports-color@11.0.0)
     transitivePeerDependencies:
       - '@types/react'
@@ -11229,33 +11147,10 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/publisher-static@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
+  '@electron-forge/publisher-static@8.1.2(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/publisher-base': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-    transitivePeerDependencies:
-      - '@types/react'
-      - bufferutil
-      - react-devtools-core
-      - supports-color
-      - utf-8-validate
-
-  '@electron-forge/shared-types@8.0.1(supports-color@11.0.0)':
-    dependencies:
-      '@electron-forge/tracer': 8.0.1
-      '@electron/packager': 20.3.0(supports-color@11.0.0)
-      '@electron/rebuild': 4.2.0(supports-color@11.0.0)
-      listr2: 11.1.1
-    transitivePeerDependencies:
-      - supports-color
-
-  '@electron-forge/shared-types@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
-    dependencies:
-      '@electron-forge/multi-logger': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
-      '@electron-forge/tracer': 8.1.1
-      '@electron/packager': 20.3.0(supports-color@11.0.0)
-      '@electron/rebuild': 4.2.0(supports-color@11.0.0)
-      listr2: 11.1.1
+      '@electron-forge/publisher-base': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.1.2(@types/react@19.3.4)(supports-color@11.0.0)
     transitivePeerDependencies:
       - '@types/react'
       - bufferutil
@@ -11276,14 +11171,6 @@ snapshots:
       - react-devtools-core
       - supports-color
       - utf-8-validate
-
-  '@electron-forge/tracer@8.0.1':
-    dependencies:
-      chrome-trace-event: 1.0.4
-
-  '@electron-forge/tracer@8.1.1':
-    dependencies:
-      chrome-trace-event: 1.0.4
 
   '@electron-forge/tracer@8.1.2':
     dependencies:
@@ -11964,10 +11851,10 @@ snapshots:
     optionalDependencies:
       typescript: 7.0.2
 
-  '@lobehub/icons@6.21.0(lucide-react@1.92.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@lobehub/icons@6.21.0(lucide-react@1.94.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       es-toolkit: 1.52.0
-      lucide-react: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+      lucide-react: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       polished: 4.3.1
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
@@ -13908,9 +13795,9 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
       use-sync-external-store: 1.7.0(react@19.3.1)
 
-  '@tanstack/react-virtual@3.15.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@tanstack/react-virtual@3.15.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@tanstack/virtual-core': 3.22.0
+      '@tanstack/virtual-core': 3.22.1
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
@@ -13923,7 +13810,7 @@ snapshots:
 
   '@tanstack/store@0.11.2': {}
 
-  '@tanstack/virtual-core@3.22.0': {}
+  '@tanstack/virtual-core@3.22.1': {}
 
   '@testing-library/dom@10.4.2':
     dependencies:
@@ -13978,22 +13865,22 @@ snapshots:
   '@tsrs/win32-x64@0.25.0-ts7.1.0-beta':
     optional: true
 
-  '@turbo/darwin-64@2.11.14':
+  '@turbo/darwin-64@2.11.17':
     optional: true
 
-  '@turbo/darwin-arm64@2.11.14':
+  '@turbo/darwin-arm64@2.11.17':
     optional: true
 
-  '@turbo/linux-64@2.11.14':
+  '@turbo/linux-64@2.11.17':
     optional: true
 
-  '@turbo/linux-arm64@2.11.14':
+  '@turbo/linux-arm64@2.11.17':
     optional: true
 
-  '@turbo/windows-64@2.11.14':
+  '@turbo/windows-64@2.11.17':
     optional: true
 
-  '@turbo/windows-arm64@2.11.14':
+  '@turbo/windows-arm64@2.11.17':
     optional: true
 
   '@tybys/wasm-util@0.10.3':
@@ -14909,7 +14796,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  electron@45.7.0(supports-color@11.0.0):
+  electron@45.8.1(supports-color@11.0.0):
     dependencies:
       '@electron-internal/extract-zip': 1.0.4
       '@electron/get': 5.1.0(supports-color@11.0.0)
@@ -15920,7 +15807,7 @@ snapshots:
 
   lru_map@0.4.1: {}
 
-  lucide-react@1.92.0(@types/react@19.3.4)(react@19.3.1):
+  lucide-react@1.94.0(@types/react@19.3.4)(react@19.3.1):
     dependencies:
       react: 19.3.1
     optionalDependencies:
@@ -17531,6 +17418,8 @@ snapshots:
 
   systeminformation@5.33.33: {}
 
+  systeminformation@6.0.2: {}
+
   tabbable@6.5.1: {}
 
   tagged-tag@1.0.0: {}
@@ -17641,14 +17530,14 @@ snapshots:
     optionalDependencies:
       fsevents: 2.3.3
 
-  turbo@2.11.14:
+  turbo@2.11.17:
     optionalDependencies:
-      '@turbo/darwin-64': 2.11.14
-      '@turbo/darwin-arm64': 2.11.14
-      '@turbo/linux-64': 2.11.14
-      '@turbo/linux-arm64': 2.11.14
-      '@turbo/windows-64': 2.11.14
-      '@turbo/windows-arm64': 2.11.14
+      '@turbo/darwin-64': 2.11.17
+      '@turbo/darwin-arm64': 2.11.17
+      '@turbo/linux-64': 2.11.17
+      '@turbo/linux-arm64': 2.11.17
+      '@turbo/windows-64': 2.11.17
+      '@turbo/windows-arm64': 2.11.17
 
   tw-animate-css@1.4.0: {}
 

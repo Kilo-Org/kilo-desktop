@@ -35,6 +35,19 @@ function ConfigEntryRow({
 }) {
 	const [open, setOpen] = useState(false);
 	const shadowedContributions = entry.contributions.slice(0, -1);
+	const hasDiskDiff = entry.serverDrift === "value-differs" && entry.diskValue !== undefined;
+	const driftLabel =
+		entry.serverDrift === "value-differs"
+			? "Server ≠ disk"
+			: entry.serverDrift === "disk-only"
+				? "Pending reload"
+				: null;
+	const driftTitle =
+		entry.serverDrift === "value-differs"
+			? "Running kilo serve has a different value than disk config — restart/reload pending."
+			: entry.serverDrift === "disk-only"
+				? "Present in disk config but not loaded by running kilo serve yet."
+				: undefined;
 
 	return (
 		<Collapsible open={open} onOpenChange={setOpen}>
@@ -44,6 +57,7 @@ function ConfigEntryRow({
 				data-section={sectionName}
 				data-entry-key={entry.key}
 				data-winning-layer={entry.winningLayer}
+				data-drift={entry.serverDrift ?? "none"}
 			>
 				<div className="flex min-w-0 flex-wrap items-center gap-2">
 					<code className="text-foreground font-mono text-xs font-medium break-all">
@@ -51,8 +65,24 @@ function ConfigEntryRow({
 					</code>
 
 					<div className="ml-auto flex flex-wrap items-center gap-1.5">
+						{driftLabel ? (
+							<Badge
+								variant="outline"
+								title={driftTitle}
+								className="border-warning/30 bg-warning-surface text-warning h-5 px-2 text-[11px]"
+								data-qa-id="config-explorer-drift-badge"
+							>
+								{driftLabel}
+							</Badge>
+						) : null}
+
 						<Badge
 							variant="outline"
+							title={
+								entry.note
+									? `L${LAYER_RANK[entry.winningLayer]} ${LAYER_SHORT_LABEL[entry.winningLayer]} — ${entry.note}`
+									: `L${LAYER_RANK[entry.winningLayer]} ${LAYER_SHORT_LABEL[entry.winningLayer]}`
+							}
 							className={cn("h-5 px-2 text-[11px]", LAYER_BADGE_CLASS[entry.winningLayer])}
 						>
 							L{LAYER_RANK[entry.winningLayer]} {LAYER_SHORT_LABEL[entry.winningLayer]}
@@ -90,6 +120,18 @@ function ConfigEntryRow({
 				<pre className="bg-background/60 border-border-subtle max-h-48 overflow-auto rounded-md border px-2.5 py-2 font-mono text-[11px] leading-relaxed">
 					{formatCompactValue(entry.value)}
 				</pre>
+
+				{hasDiskDiff ? (
+					<div
+						className="border-warning/30 bg-warning-surface space-y-1 rounded-md border px-2.5 py-2"
+						data-qa-id="config-explorer-disk-diff"
+					>
+						<div className="text-warning text-[11px] font-medium">Disk value (pending reload)</div>
+						<pre className="text-foreground max-h-32 overflow-auto font-mono text-[11px] leading-relaxed">
+							{formatCompactValue(entry.diskValue)}
+						</pre>
+					</div>
+				) : null}
 
 				{shadowedContributions.length > 0 ? (
 					<CollapsibleContent>

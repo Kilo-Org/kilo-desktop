@@ -460,8 +460,8 @@ importers:
         specifier: 8.1.1
         version: 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron-forge/maker-dmg':
-        specifier: 8.0.1
-        version: 8.0.1(supports-color@11.0.0)
+        specifier: 8.1.1
+        version: 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
       '@electron-forge/maker-rpm':
         specifier: 8.1.1
         version: 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
@@ -3316,10 +3316,6 @@ packages:
     resolution: {integrity: sha512-wq94/a34T0IKCEKa7m7OhXEppSOMjYvcVUjaMOe6a2plMCW9A3x9awJ1GZRGJ7YytQi1VEEJ1mVwfrRT1kRbJg==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/maker-base@8.0.1':
-    resolution: {integrity: sha512-DNuGxgICA8RisFlq1zfu1jUAPGsB/8DDM0pJd/iWlpMYtgDvJS4jc/QZVfnMDQopWIVlFaiYwsLzPApqkA9j1g==}
-    engines: {node: '>= 22.13.0'}
-
   '@electron-forge/maker-base@8.1.1':
     resolution: {integrity: sha512-ZrHtg+KHq7PxZgEkB32vO4yATN2QogOYS8Ii3SrRAmW97b+WNoOWCJINF7FrmF+64F4W2HDYrjg7ezEzcGyC8g==}
     engines: {node: '>= 22.13.0'}
@@ -3332,8 +3328,8 @@ packages:
     resolution: {integrity: sha512-V4rBCcnUjgve7QB3ly7MRxuIgpJeAFeqPGQeXztHlxwSpuVSjC7UgknfGusOAwEjmWwzPYMy8zEj/rHEs5+5Qg==}
     engines: {node: '>= 22.13.0'}
 
-  '@electron-forge/maker-dmg@8.0.1':
-    resolution: {integrity: sha512-/FtNihspOpY+SKzyUClCsSgc+W4BJdHttA+eZh7mMs6DFNjJzO8xgJwOjLuHi1oVahrpRsw8UVRejs1wrk7YBw==}
+  '@electron-forge/maker-dmg@8.1.1':
+    resolution: {integrity: sha512-hURMzR5gQR30xUKvU/yvMx8t/OFTfjY1vzlyaRph5mGAJfPf3ntiSqcnUXUGOpilFDiBh3CtkDi77M8svHxDfw==}
     engines: {node: '>= 22.13.0'}
 
   '@electron-forge/maker-rpm@8.1.1':
@@ -10976,13 +10972,6 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/maker-base@8.0.1(supports-color@11.0.0)':
-    dependencies:
-      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
-      which: 6.0.1
-    transitivePeerDependencies:
-      - supports-color
-
   '@electron-forge/maker-base@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
       '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
@@ -11018,14 +11007,18 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@electron-forge/maker-dmg@8.0.1(supports-color@11.0.0)':
+  '@electron-forge/maker-dmg@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:
-      '@electron-forge/maker-base': 8.0.1(supports-color@11.0.0)
-      '@electron-forge/shared-types': 8.0.1(supports-color@11.0.0)
+      '@electron-forge/maker-base': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
+      '@electron-forge/shared-types': 8.1.1(@types/react@19.3.4)(supports-color@11.0.0)
     optionalDependencies:
       electron-installer-dmg: 5.0.1(supports-color@11.0.0)
     transitivePeerDependencies:
+      - '@types/react'
+      - bufferutil
+      - react-devtools-core
       - supports-color
+      - utf-8-validate
 
   '@electron-forge/maker-rpm@8.1.1(@types/react@19.3.4)(supports-color@11.0.0)':
     dependencies:

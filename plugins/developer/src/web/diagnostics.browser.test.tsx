@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
+import { z } from "zod";
 
-import { KernelDaemon, KernelError, KernelFlags, KernelOs } from "@kilo-desktop/kernel";
+import {
+	defineDomainObject,
+	KernelDaemon,
+	KernelError,
+	KernelFlags,
+	KernelOs,
+} from "@kilo-desktop/kernel";
 import { SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
 import { expectSettingTargets, renderShell } from "@kilo-desktop/plugin-shell/testing";
 
@@ -541,6 +548,49 @@ describe("diagnostics settings — tabs", () => {
 
 		await expect.element(page.getByTestId("diagnostics-plugin-changes")).toBeVisible();
 		await expect.element(restart).toBeEnabled();
+	});
+
+	it("reserves a scrollbar gutter so switching between short and overflowing tabs does not shift content", async () => {
+		const domainObjects = Array.from({ length: 30 }, (_, index) =>
+			defineDomainObject({
+				id: `acme.many-domains/item-${index}`,
+				home: "renderer",
+				state: z.object({}),
+				methods: {},
+			}),
+		);
+		const manyDomains = {
+			...contributor("acme.many-domains", {}, () => {}, {
+				domainObjects: domainObjects.map((_, index) => ({
+					id: `item-${index}`,
+					home: "renderer" as const,
+				})),
+			}),
+			definitions: { domainObjects },
+		};
+		await openDiagnostics([manyDomains], pluginsHost().options);
+		await expect.element(page.getByTestId("right-sidebar-resize")).toBeInTheDocument();
+
+		const panel = page.getByTestId("diagnostics-panel").element() as HTMLElement;
+		const sidebarBody = page.getByTestId("right-sidebar-body").element() as HTMLElement;
+		const tabs = page.getByTestId("diagnostics-tabs").element();
+
+		expect(getComputedStyle(panel).scrollbarGutter).toBe("stable");
+		expect(panel.offsetWidth - panel.clientWidth).toBeGreaterThan(0);
+		expect(panel.scrollHeight).toBeLessThanOrEqual(panel.clientHeight);
+		expect(sidebarBody.scrollHeight).toBeLessThanOrEqual(sidebarBody.clientHeight);
+		const before = tabs.getBoundingClientRect();
+
+		await page.getByTestId("diagnostics-tab-domains").click();
+		await expect.element(page.getByTestId("diagnostics-domains")).toBeVisible();
+
+		expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight);
+		expect(sidebarBody.scrollHeight).toBeLessThanOrEqual(sidebarBody.clientHeight);
+
+		const after = tabs.getBoundingClientRect();
+		expect(after.width).toBe(before.width);
+		expect(after.left).toBe(before.left);
+		expect(after.right).toBe(before.right);
 	});
 });
 

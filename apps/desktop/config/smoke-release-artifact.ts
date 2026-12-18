@@ -52,6 +52,26 @@ export function windowsAuthenticodeCheck(executable: string): {
 	};
 }
 
+/**
+ * Executables in the full nupkg that Windows runs on launch or update. Squirrel
+ * installs `Squirrel.exe` as Update.exe and the execution stub as the root
+ * launcher the shortcuts start; Smart App Control blocks launch if either is
+ * unsigned.
+ */
+function windowsSignedPayloadFiles(executableName: string): readonly string[] {
+	return [`${executableName}.exe`, `${executableName}_ExecutionStub.exe`, "Squirrel.exe"];
+}
+
+async function assertWindowsFileSigned(file: string): Promise<void> {
+	const authenticode = windowsAuthenticodeCheck(file);
+	const { stdout } = await execa(authenticode.file, authenticode.args, { env: authenticode.env });
+	try {
+		assertWindowsAuthenticodeSignature(JSON.parse(stdout) as WindowsAuthenticodeSignature);
+	} catch (error) {
+		throw new Error(`${path.basename(file)}: ${(error as Error).message}`, { cause: error });
+	}
+}
+
 async function walkFiles(directory: string): Promise<string[]> {
 	const entries = await readdir(directory, { withFileTypes: true });
 	const files = await Promise.all(
@@ -225,11 +245,11 @@ export async function smokeReleaseArtifact(platform: NodeJS.Platform): Promise<v
 			await mkdir(extractedDirectory);
 			await execa("tar", ["-xf", artifact, "-C", extractedDirectory]);
 			executable = await findFile(extractedDirectory, `${identity.executableName}.exe`);
-			const authenticode = windowsAuthenticodeCheck(executable);
-			const { stdout } = await execa(authenticode.file, authenticode.args, {
-				env: authenticode.env,
-			});
-			assertWindowsAuthenticodeSignature(JSON.parse(stdout) as WindowsAuthenticodeSignature);
+			for (const fileName of windowsSignedPayloadFiles(identity.executableName)) {
+				// Sequential keeps the failing file obvious in the log.
+				// react-doctor-disable-next-line react-doctor/async-await-in-loop
+				await assertWindowsFileSigned(await findFile(extractedDirectory, fileName));
+			}
 			await assertNativePeerCredentialAddon(path.join(path.dirname(executable), "resources"));
 			// The runner has the VC++ Redistributable in System32, so booting the
 			// app below cannot detect a binary that depends on it.

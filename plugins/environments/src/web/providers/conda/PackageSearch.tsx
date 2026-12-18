@@ -88,12 +88,21 @@ export interface PackageSelection {
 }
 
 /**
- * Packages a dialog opens with already selected (an install link's package),
+ * Packages a dialog opens with already selected (an install link's packages),
  * and channels it searches and installs from ahead of the configured ones.
  */
 export interface PackageInstallPreset {
 	readonly packages: readonly SelectedPackage[];
 	readonly channels?: readonly string[];
+}
+
+/**
+ * The search a preset dialog opens with: its one package, so its row shows.
+ * Searching for one of several would hide the others; the selected list
+ * shows them all.
+ */
+export function presetQuery(preset: PackageInstallPreset | undefined): string {
+	return preset?.packages.length === 1 ? preset.packages[0]!.name : "";
 }
 
 /**

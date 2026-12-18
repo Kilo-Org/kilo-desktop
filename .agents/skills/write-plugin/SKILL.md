@@ -26,7 +26,7 @@ Start from [examples/hello-plugin](../../../examples/hello-plugin). Read
    - **Extension points** it contributes to (check
      [docs/plugins/schema.md](../../../docs/plugins/schema.md)). Add a new
      point only when something outside the owner contributes to it.
-   - **Commands, context keys, object types and daemons.**
+   - **Commands, context keys, entities and daemons.**
 
    Use the `design-feature` skill (`.agents/skills/design-feature/SKILL.md`)
    and [Designing a feature](../../../docs/plugin-architecture.md#designing-a-feature).

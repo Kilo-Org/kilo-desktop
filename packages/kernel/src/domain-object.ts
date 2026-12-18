@@ -1,7 +1,7 @@
 import type { z } from "zod";
 
 import type { QualifiedId } from "./ids";
-import type { ObjectTypeDefinition } from "./object-type";
+import type { EntityDefinition } from "./entity";
 import type { HostPermission } from "./permissions";
 
 /**
@@ -40,8 +40,8 @@ export interface DomainObjectDefinition<
 	readonly homeCallersOnly?: boolean;
 	/** Finds one item of a collection by its key; every collection declares one. */
 	readonly lookup?: (state: z.output<TState>, key: string) => unknown;
-	/** The object type this collection resolves: `ObjectRef`s of this type are looked up here. */
-	readonly objectType?: ObjectTypeDefinition;
+	/** The entity this collection resolves: `EntityRef`s of this type are looked up here. */
+	readonly entity?: EntityDefinition;
 }
 
 // oxlint-disable-next-line typescript/no-explicit-any -- existential over domain type parameters
@@ -115,7 +115,7 @@ export function defineDomainObject<
 	readonly permission?: HostPermission;
 	readonly homeCallersOnly?: boolean;
 	readonly lookup?: (state: z.output<TState>, key: string) => unknown;
-	readonly objectType?: ObjectTypeDefinition;
+	readonly entity?: EntityDefinition;
 }): DomainObjectDefinition<TState, TMethods, TEvents> {
 	return {
 		...definition,

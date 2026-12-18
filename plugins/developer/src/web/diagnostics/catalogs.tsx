@@ -7,7 +7,7 @@ import {
 	listContextKeys,
 	listDomains,
 	listFlags,
-	listObjectTypes,
+	listEntities,
 	listPoints,
 	matches,
 } from "./domain-model";
@@ -103,22 +103,22 @@ export function DomainsCatalog() {
 	);
 }
 
-/** Every object type and the collection that resolves it. */
-export function ObjectTypesCatalog() {
+/** Every entity and the collection that resolves it. */
+export function EntitiesCatalog() {
 	const kernel = useKernel();
 	useKernelChanges();
 	const { go } = useNavigation();
 	const [query, setQuery] = useState("");
-	const entries = listObjectTypes(kernel, useMainDomainObjects()).filter((entry) =>
+	const entries = listEntities(kernel, useMainDomainObjects()).filter((entry) =>
 		matches(entry, query),
 	);
 	return (
-		<Catalog noun="object types" testId="object-types" query={query} onQueryChange={setQuery}>
+		<Catalog noun="entities" testId="entities" query={query} onQueryChange={setQuery}>
 			{entries.map((entry) => (
 				<NavigableRow
 					key={entry.id}
 					name={entry.id}
-					testId={`diagnostics-object-type-row-${entry.id}`}
+					testId={`diagnostics-entity-row-${entry.id}`}
 					columns={[
 						<code>{entry.id}</code>,
 						<code>{entry.owner}</code>,
@@ -132,7 +132,7 @@ export function ObjectTypesCatalog() {
 							}
 						/>
 					}
-					onOpen={() => go([{ kind: "objectType", id: entry.id }])}
+					onOpen={() => go([{ kind: "entity", id: entry.id }])}
 				/>
 			))}
 		</Catalog>

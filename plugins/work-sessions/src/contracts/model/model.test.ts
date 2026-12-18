@@ -4,7 +4,7 @@ import {
 	defaultWorkSessionTitle,
 	EMPTY_WORK_SESSION_PANES,
 	isOrphanedCopySession,
-	objectRefSchema,
+	entityRefSchema,
 	paneKey,
 	Panes,
 	WorkSessions,
@@ -87,10 +87,10 @@ describe("panes", () => {
 
 	it("show objects referred to by a qualified type", () => {
 		expect(
-			objectRefSchema.safeParse({ type: "kilo.work-sessions/file", id: "/a.ts" }).success,
+			entityRefSchema.safeParse({ type: "kilo.work-sessions/file", id: "/a.ts" }).success,
 		).toBe(true);
-		expect(objectRefSchema.safeParse({ type: "file", id: "/a.ts" }).success).toBe(false);
-		expect(objectRefSchema.safeParse({ type: "kilo.work-sessions/file", id: "" }).success).toBe(
+		expect(entityRefSchema.safeParse({ type: "file", id: "/a.ts" }).success).toBe(false);
+		expect(entityRefSchema.safeParse({ type: "kilo.work-sessions/file", id: "" }).success).toBe(
 			false,
 		);
 	});

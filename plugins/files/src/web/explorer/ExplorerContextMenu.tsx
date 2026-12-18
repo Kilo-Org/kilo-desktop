@@ -9,7 +9,7 @@ import {
 } from "@kilo-desktop/ui/components/action-menu-groups";
 import { DropdownMenu, DropdownMenuContent } from "@kilo-desktop/ui/components/dropdown-menu";
 
-import { absoluteFilePath, FILE_OBJECT_TYPE } from "../../contracts/panes.js";
+import { absoluteFilePath, FILE_ENTITY } from "../../contracts/panes.js";
 
 /** Marks the menu's portaled popups as part of the tree's menu, so clicks in them aren't "outside". */
 const MENU_ROOT = { "data-file-tree-context-menu-root": "true" } as const;
@@ -56,7 +56,7 @@ export function ExplorerContextMenu({
 		workSessionId,
 		resources: [
 			{
-				ref: { type: FILE_OBJECT_TYPE, id: absoluteFilePath(workspaceDirectory, entryPath(item)) },
+				ref: { type: FILE_ENTITY, id: absoluteFilePath(workspaceDirectory, entryPath(item)) },
 				directory: item.kind === "directory",
 			},
 		],

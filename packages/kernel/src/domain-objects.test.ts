@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { defineDomainObject, method } from "./domain-object";
 import { defineExtensionPoint, implementation } from "./extension-point";
-import { defineObjectType, ref } from "./object-type";
+import { defineEntity, ref } from "./entity";
 import { DisposableScope } from "./disposables";
 import type { DomainObjectProvider } from "./domain-object-registry";
 import { KernelError } from "./errors";
@@ -14,7 +14,7 @@ import { testPlugin } from "./test-fixtures";
 import { createTestKernelPair } from "./testing";
 import { createLinkedTransports } from "./transport";
 
-const CounterItem = defineObjectType({ id: "acme.host/counter-item" });
+const CounterItem = defineEntity({ id: "acme.host/counter-item" });
 
 const Counter = defineDomainObject({
 	id: "acme.host/counter",
@@ -31,7 +31,7 @@ const Counter = defineDomainObject({
 	},
 	events: { bumped: z.object({ count: z.number() }) },
 	lookup: (state, key) => state.items[key],
-	objectType: CounterItem,
+	entity: CounterItem,
 });
 
 const Guarded = defineDomainObject({
@@ -92,12 +92,12 @@ function provideCounter(sdk: PluginSdk): DomainObjectProvider<typeof Counter> {
 
 const hostManifest = {
 	domainObjects: [
-		{ id: "counter", home: "main", objectType: "acme.host/counter-item" },
+		{ id: "counter", home: "main", entity: "acme.host/counter-item" },
 		{ id: "guarded", home: "main" },
 		{ id: "clipboard", home: "main" },
 		{ id: "vault", home: "main" },
 	],
-	objectTypes: [{ id: "counter-item" }],
+	entities: [{ id: "counter-item" }],
 };
 
 function host(activate: (sdk: PluginSdk) => void = provideCounter) {
@@ -105,7 +105,7 @@ function host(activate: (sdk: PluginSdk) => void = provideCounter) {
 		manifest: hostManifest,
 		definitions: {
 			domainObjects: [Counter, Guarded, Clipboard, Vault],
-			objectTypes: [CounterItem],
+			entities: [CounterItem],
 		},
 		entry: { register: activate },
 	});
@@ -175,7 +175,7 @@ describe("domain registry — in process", () => {
 		expect(counter.methods.increment).toBe(counter.methods.increment);
 	});
 
-	it("resolves a reference through the collection that owns its object type", async () => {
+	it("resolves a reference through the collection that owns its entity", async () => {
 		const kernel = createKernel({ process: "main", registrations: [host(), guest("acme.guest")] });
 		await kernel.activate();
 		const sdk = kernel.sdkFor("acme.guest");
@@ -650,7 +650,7 @@ describe("actor-scoped domain objects and subscription tracking", () => {
 					},
 					definitions: {
 						domainObjects: [Counter, Guarded, Clipboard, Vault],
-						objectTypes: [CounterItem],
+						entities: [CounterItem],
 						extensionPoints: [ToolPoint],
 					},
 					entry: {
@@ -732,7 +732,7 @@ describe("actor-scoped domain objects and subscription tracking", () => {
 					manifest: hostManifest,
 					definitions: {
 						domainObjects: [Counter, Guarded, Clipboard, Vault],
-						objectTypes: [CounterItem],
+						entities: [CounterItem],
 					},
 					entry: { register: () => {} },
 				}),

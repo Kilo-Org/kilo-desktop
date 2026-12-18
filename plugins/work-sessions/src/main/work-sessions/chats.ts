@@ -107,7 +107,7 @@ export function followChats(
 			patch.title = chat.title;
 			patch.titleSource = "chat";
 		}
-		if (owner.isolation === undefined) {
+		if (owner.isolation === undefined && !registry.hasUnknownIsolation(owner.id)) {
 			if (chat.directory && chat.directory !== owner.directory) patch.directory = chat.directory;
 			if (chat.worktreeBranch !== owner.branch) patch.branch = chat.worktreeBranch;
 		}

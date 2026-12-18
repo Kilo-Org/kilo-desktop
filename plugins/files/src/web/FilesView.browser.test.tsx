@@ -8,7 +8,7 @@ import {
 	revealInFileManagerLabel,
 } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
-import { FILE_OBJECT_TYPE } from "../contracts/panes.js";
+import { FILE_ENTITY } from "../contracts/panes.js";
 import {
 	bootFilesHost,
 	filesPane,
@@ -56,7 +56,7 @@ function paneOf(props: ViewProps) {
 function openedFile(relativePath: string, workspaceDirectory = "/workspace") {
 	return {
 		workSessionId: WORK_SESSION_ID,
-		ref: { type: FILE_OBJECT_TYPE, id: `${workspaceDirectory}/${relativePath}` },
+		ref: { type: FILE_ENTITY, id: `${workspaceDirectory}/${relativePath}` },
 	};
 }
 

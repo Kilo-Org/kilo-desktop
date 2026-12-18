@@ -2,14 +2,42 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import type * as atomically from "atomically";
 import { parse } from "jsonc-parser";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
 	KILO_CONFIG_FILENAME,
 	OWNERSHIP_SIDECAR_FILENAME,
 	KiloConfigManager,
 } from "./KiloConfigManager.js";
+
+/**
+ * Fails an atomic write to a file with this name, as a crash or full disk
+ * would: the next one, or the one after `skip` successful writes to it.
+ */
+const faults = vi.hoisted(() => ({
+	failWriteTo: undefined as { name: string; skip: number } | undefined,
+}));
+vi.mock("atomically", async (importOriginal) => {
+	const actual = await importOriginal<typeof atomically>();
+	const writeFile = async (
+		filePath: string,
+		data: string,
+		options?: Exclude<Parameters<typeof atomically.writeFile>[2], (...args: never[]) => unknown>,
+	) => {
+		const fault = faults.failWriteTo;
+		if (fault && String(filePath).endsWith(fault.name)) {
+			if (fault.skip > 0) fault.skip -= 1;
+			else {
+				faults.failWriteTo = undefined;
+				throw new Error("interrupted write");
+			}
+		}
+		return actual.writeFile(filePath, data, options);
+	};
+	return { ...actual, writeFile };
+});
 
 const SOURCE_ONE = "feature-one";
 const SOURCE_TWO = "feature-two";
@@ -30,6 +58,7 @@ describe("KiloConfigManager", () => {
 	});
 
 	afterEach(async () => {
+		faults.failWriteTo = undefined;
 		await rm(tempDirectory, { recursive: true, force: true });
 	});
 
@@ -521,7 +550,7 @@ describe("KiloConfigManager", () => {
 			await readFile(path.join(configDirectory, OWNERSHIP_SIDECAR_FILENAME), "utf8"),
 		) as { version: number; ownedEntryKeys: string[]; owners: Record<string, string> };
 		expect(sidecar).toEqual({
-			version: 4,
+			version: 5,
 			ownedEntryKeys: ["mcp:shared", "provider:shared"],
 			owners: {
 				"mcp:shared": SOURCE_ONE,
@@ -535,7 +564,7 @@ describe("KiloConfigManager", () => {
 		const sidecarFile = path.join(configDirectory, OWNERSHIP_SIDECAR_FILENAME);
 		const config = `${JSON.stringify({ mcp: { shared: { type: "remote", url: "https://one.test/mcp" } } })}\n`;
 		const newer = `${JSON.stringify({
-			version: 5,
+			version: 6,
 			ownedEntryKeys: ["mcp:shared", "skill:review"],
 			owners: { "mcp:shared": SOURCE_ONE, "skill:review": SOURCE_TWO },
 			addedLater: { "mcp:shared": "kept" },
@@ -555,6 +584,9 @@ describe("KiloConfigManager", () => {
 		await expect(manager.setProviderEntry(SOURCE_TWO, "local", { name: "Local" })).resolves.toEqual(
 			NEWER_FORMAT,
 		);
+		await expect(manager.setDefault(SOURCE_TWO, "compaction", "auto", false)).resolves.toEqual(
+			NEWER_FORMAT,
+		);
 
 		expect(await readFile(sidecarFile, "utf8")).toBe(newer);
 		expect(await readFile(configFile, "utf8")).toBe(config);
@@ -565,7 +597,7 @@ describe("KiloConfigManager", () => {
 		const sidecarFile = path.join(configDirectory, OWNERSHIP_SIDECAR_FILENAME);
 		const config = `${JSON.stringify({ mcp: { shared: { type: "remote", url: "https://one.test/mcp" } } })}\n`;
 		const newer = `${JSON.stringify({
-			version: 5,
+			version: 6,
 			entries: [{ section: "mcp", name: "shared", owner: SOURCE_ONE }],
 		})}\n`;
 		await writeFile(configFile, config);
@@ -579,5 +611,245 @@ describe("KiloConfigManager", () => {
 
 		expect(await readFile(sidecarFile, "utf8")).toBe(newer);
 		expect(await readFile(configFile, "utf8")).toBe(config);
+	});
+
+	describe("Desktop defaults for scalar keys", () => {
+		const DEFAULTS = "kilo.core/defaults";
+		const sidecarFile = () => path.join(configDirectory, OWNERSHIP_SIDECAR_FILENAME);
+		const readSidecarJson = async () =>
+			JSON.parse(await readFile(sidecarFile(), "utf8")) as {
+				version: number;
+				ownedEntryKeys: string[];
+				owners: Record<string, string>;
+				defaults?: Record<string, unknown>;
+			};
+
+		it("writes the default when the key is absent and records the written value", async () => {
+			await writeFile(
+				path.join(configDirectory, KILO_CONFIG_FILENAME),
+				`{\n  // mine\n  "compaction": { "auto": true }\n}\n`,
+			);
+			const config = new KiloConfigManager(configDirectory);
+
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 80),
+			).resolves.toEqual({ kind: "written", reason: "updated" });
+
+			expect((await readConfig()).compaction).toEqual({ auto: true, threshold_percent: 80 });
+			expect(await readFile(path.join(configDirectory, KILO_CONFIG_FILENAME), "utf8")).toContain(
+				"// mine",
+			);
+			expect(await readSidecarJson()).toEqual({
+				version: 5,
+				ownedEntryKeys: ["compaction:threshold_percent"],
+				owners: { "compaction:threshold_percent": DEFAULTS },
+				defaults: { "compaction:threshold_percent": 80 },
+			});
+		});
+
+		it("keeps a value the person wrote and never takes it over", async () => {
+			await writeFile(
+				path.join(configDirectory, KILO_CONFIG_FILENAME),
+				`${JSON.stringify({ compaction: { threshold_percent: 60 } })}\n`,
+			);
+			const config = new KiloConfigManager(configDirectory);
+
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 80),
+			).resolves.toEqual({ kind: "skipped", reason: "entry-not-owned" });
+
+			expect((await readConfig()).compaction).toEqual({ threshold_percent: 60 });
+			await expect(readFile(sidecarFile(), "utf8")).rejects.toThrow(/ENOENT/);
+		});
+
+		it("is up to date on a second run, and updates a value Desktop still owns", async () => {
+			const config = new KiloConfigManager(configDirectory);
+			await config.setDefault(DEFAULTS, "compaction", "threshold_percent", 80);
+
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 80),
+			).resolves.toEqual({ kind: "skipped", reason: "up-to-date" });
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 75),
+			).resolves.toEqual({ kind: "written", reason: "updated" });
+
+			expect((await readConfig()).compaction).toEqual({ threshold_percent: 75 });
+			expect((await readSidecarJson()).defaults).toEqual({ "compaction:threshold_percent": 75 });
+		});
+
+		it("hands the key to the person once they change Desktop's value", async () => {
+			const config = new KiloConfigManager(configDirectory);
+			await config.setDefault(DEFAULTS, "compaction", "threshold_percent", 80);
+			await config.setMcpEntry(SOURCE_ONE, "one", { type: "remote" });
+			await writeFile(
+				path.join(configDirectory, KILO_CONFIG_FILENAME),
+				`${JSON.stringify({
+					mcp: { one: { type: "remote" } },
+					compaction: { threshold_percent: 70 },
+				})}\n`,
+			);
+
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 80),
+			).resolves.toEqual({ kind: "skipped", reason: "entry-not-owned" });
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 85),
+			).resolves.toEqual({ kind: "skipped", reason: "entry-not-owned" });
+
+			expect((await readConfig()).compaction).toEqual({ threshold_percent: 70 });
+			expect(await readSidecarJson()).toEqual({
+				version: 5,
+				ownedEntryKeys: ["mcp:one"],
+				owners: { "mcp:one": SOURCE_ONE },
+			});
+		});
+
+		it("adopts its own value from a sidecar an older build rewrote without the recorded value", async () => {
+			await writeFile(
+				path.join(configDirectory, KILO_CONFIG_FILENAME),
+				`${JSON.stringify({ compaction: { threshold_percent: 80 } })}\n`,
+			);
+			await writeFile(
+				sidecarFile(),
+				`${JSON.stringify({
+					version: 4,
+					ownedEntryKeys: ["compaction:threshold_percent"],
+					owners: { "compaction:threshold_percent": DEFAULTS },
+				})}\n`,
+			);
+			const config = new KiloConfigManager(configDirectory);
+
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 80),
+			).resolves.toEqual({ kind: "skipped", reason: "up-to-date" });
+			expect((await readSidecarJson()).defaults).toEqual({ "compaction:threshold_percent": 80 });
+		});
+
+		it("keeps the value a legacy sidecar recorded when folding it into the current one", async () => {
+			await writeFile(
+				path.join(configDirectory, KILO_CONFIG_FILENAME),
+				`${JSON.stringify({ compaction: { threshold_percent: 80 } })}\n`,
+			);
+			await writeFile(
+				sidecarFile(),
+				`${JSON.stringify({
+					version: 5,
+					ownedEntryKeys: ["mcp:desktop"],
+					owners: { "mcp:desktop": "kilo-server" },
+				})}\n`,
+			);
+			await writeFile(
+				path.join(configDirectory, LEGACY_OWNERSHIP_SIDECAR_FILENAME),
+				`${JSON.stringify({
+					version: 5,
+					ownedEntryKeys: ["compaction:threshold_percent"],
+					owners: { "compaction:threshold_percent": DEFAULTS },
+					defaults: { "compaction:threshold_percent": 80 },
+				})}\n`,
+			);
+			const config = new KiloConfigManager(configDirectory);
+
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 75),
+			).resolves.toEqual({ kind: "written", reason: "updated" });
+			expect((await readConfig()).compaction).toEqual({ threshold_percent: 75 });
+		});
+
+		it("retries a default whose config write was interrupted", async () => {
+			const config = new KiloConfigManager(configDirectory);
+			faults.failWriteTo = { name: KILO_CONFIG_FILENAME, skip: 0 };
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 80),
+			).rejects.toThrow("interrupted write");
+
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 80),
+			).resolves.toEqual({ kind: "written", reason: "created" });
+			expect((await readConfig()).compaction).toEqual({ threshold_percent: 80 });
+		});
+
+		it("retries an update whose config write was interrupted", async () => {
+			const config = new KiloConfigManager(configDirectory);
+			await config.setDefault(DEFAULTS, "compaction", "threshold_percent", 80);
+			faults.failWriteTo = { name: KILO_CONFIG_FILENAME, skip: 0 };
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 75),
+			).rejects.toThrow("interrupted write");
+
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 75),
+			).resolves.toEqual({ kind: "written", reason: "updated" });
+			expect((await readConfig()).compaction).toEqual({ threshold_percent: 75 });
+			expect((await readSidecarJson()).defaults).toEqual({ "compaction:threshold_percent": 75 });
+		});
+
+		it("adopts its own update when recording it in the sidecar was interrupted", async () => {
+			const config = new KiloConfigManager(configDirectory);
+			await config.setDefault(DEFAULTS, "compaction", "threshold_percent", 80);
+			faults.failWriteTo = { name: OWNERSHIP_SIDECAR_FILENAME, skip: 1 };
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 75),
+			).rejects.toThrow("interrupted write");
+
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 75),
+			).resolves.toEqual({ kind: "skipped", reason: "up-to-date" });
+			expect((await readSidecarJson()).defaults).toEqual({ "compaction:threshold_percent": 75 });
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 70),
+			).resolves.toEqual({ kind: "written", reason: "updated" });
+		});
+
+		it("still owns an update whose recording was interrupted when the default changes again", async () => {
+			const config = new KiloConfigManager(configDirectory);
+			await config.setDefault(DEFAULTS, "compaction", "threshold_percent", 80);
+			faults.failWriteTo = { name: OWNERSHIP_SIDECAR_FILENAME, skip: 1 };
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 75),
+			).rejects.toThrow("interrupted write");
+
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 70),
+			).resolves.toEqual({ kind: "written", reason: "updated" });
+			expect((await readConfig()).compaction).toEqual({ threshold_percent: 70 });
+			const sidecar = await readSidecarJson();
+			expect(sidecar.defaults).toEqual({ "compaction:threshold_percent": 70 });
+			expect(sidecar).not.toHaveProperty("pending");
+		});
+
+		it("leaves a person's edit that matches a later default theirs", async () => {
+			const config = new KiloConfigManager(configDirectory);
+			await config.setDefault(DEFAULTS, "compaction", "threshold_percent", 80);
+			await writeFile(
+				path.join(configDirectory, KILO_CONFIG_FILENAME),
+				`${JSON.stringify({ compaction: { threshold_percent: 85 } })}\n`,
+			);
+
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 85),
+			).resolves.toEqual({ kind: "skipped", reason: "entry-not-owned" });
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 90),
+			).resolves.toEqual({ kind: "skipped", reason: "entry-not-owned" });
+			expect((await readConfig()).compaction).toEqual({ threshold_percent: 85 });
+		});
+
+		it("skips an unparseable config with a warning", async () => {
+			const warnings: string[] = [];
+			await writeFile(path.join(configDirectory, KILO_CONFIG_FILENAME), "{ not json");
+			const config = new KiloConfigManager(configDirectory, {
+				info() {},
+				warn: (message: string) => warnings.push(message),
+				error() {},
+			});
+
+			await expect(
+				config.setDefault(DEFAULTS, "compaction", "threshold_percent", 80),
+			).resolves.toMatchObject({ kind: "skipped-error" });
+			expect(warnings.join("\n")).toContain("Refusing to touch");
+			expect(await readFile(path.join(configDirectory, KILO_CONFIG_FILENAME), "utf8")).toBe(
+				"{ not json",
+			);
+		});
 	});
 });

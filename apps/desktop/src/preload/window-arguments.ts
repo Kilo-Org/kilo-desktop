@@ -6,15 +6,25 @@ export const WINDOW_ARGUMENTS = {
 	role: "--kilo-window-role",
 	view: "--kilo-window-view",
 	params: "--kilo-window-params",
+	userPlugins: "--kilo-user-plugins",
 } as const;
 
-export function windowArguments(window: RendererWindow): string[] {
+export function windowArguments(
+	window: RendererWindow,
+	options: { readonly userPlugins?: boolean } = {},
+): string[] {
 	return [
 		`${WINDOW_ARGUMENTS.id}=${window.id}`,
 		`${WINDOW_ARGUMENTS.role}=${window.role}`,
 		...(window.view ? [`${WINDOW_ARGUMENTS.view}=${window.view}`] : []),
 		`${WINDOW_ARGUMENTS.params}=${encodeURIComponent(JSON.stringify(window.params))}`,
+		...(options.userPlugins ? [WINDOW_ARGUMENTS.userPlugins] : []),
 	];
+}
+
+/** Whether main loaded user plugins this launch, so the window should load them too. */
+export function readUserPluginsArgument(argv: readonly string[]): boolean {
+	return argv.includes(WINDOW_ARGUMENTS.userPlugins);
 }
 
 export function readWindowArguments(argv: readonly string[]): RendererWindow {

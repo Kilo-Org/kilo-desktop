@@ -27,12 +27,12 @@ function definitionItems(view: DomainView): DetailItem[] {
 			view.homeCallersOnly ? [{ text: `Only from the ${view.home} process` }] : [],
 		),
 		...item(
-			"Object type",
-			view.objectType
+			"Entity",
+			view.entity
 				? [
 						{
-							code: view.objectType,
-							link: { kind: "objectType", id: view.objectType },
+							code: view.entity,
+							link: { kind: "entity", id: view.entity },
 							note: "references of this type resolve to its items",
 						},
 					]

@@ -18,6 +18,9 @@ const HEADER_DENYLIST = ["forwarded", "-ip", "remote-", "via", "-user"];
 if (getKernelBridge()) {
 	init(
 		{
+			tracesSampleRate: 0,
+			tracesSampler: () => 0,
+			ignoreSpans: [/.*/],
 			dataCollection: {
 				userInfo: false,
 				cookies: false,

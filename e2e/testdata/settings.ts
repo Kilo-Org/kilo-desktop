@@ -10,9 +10,8 @@ export type SettingsSection = {
 	contentTestId?: string;
 };
 
-/** The settings categories (`kilo.shell/settings-category`). */
+/** The labeled settings categories (`kilo.shell/settings-category`); General sits unlabeled at the top. */
 export const SETTINGS_GROUPS = [
-	{ id: "general", label: "General" },
 	{ id: "ai", label: "AI" },
 	// kilo.developer runs behind the `developer` flag, which package:e2e forces on.
 	{ id: "developer", label: "Developer" },
@@ -31,18 +30,17 @@ export const CONDA_ENVIRONMENTS_SECTION: SettingsSection = {
 
 /**
  * Every bundled settings section (`kilo.shell/settings-section`), as origin
- * listed them, except `CONDA_ENVIRONMENTS_SECTION`. Diagnostics (kilo.developer),
- * Cleanup (kilo.work-sessions' `session-cleanup`), and External AI apps
- * (kilo.core's `external-api-apps-settings`) are flag-gated; `package:e2e` forces
- * all of them on. Notebooks is sign-in gated.
+ * listed them, except `CONDA_ENVIRONMENTS_SECTION`. Developer → Tools
+ * (kilo.developer), Cleanup (kilo.work-sessions' `session-cleanup`), and
+ * External AI apps (kilo.core's `external-api-apps-settings`) are flag-gated;
+ * `package:e2e` forces all of them on. Notebooks is sign-in gated.
  */
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 	{ id: "about", title: "About" },
 	{ id: "account", title: "Account" },
 	{ id: "appearance", title: "Appearance" },
 	{ id: "keyboard-shortcuts", title: "Shortcuts" },
-	{ id: "diagnostics", title: "Diagnostics" },
-	{ id: "domain-map", title: "Domain Map" },
+	{ id: "tools", title: "Tools", contentTestId: "developer-tools-settings" },
 	{
 		id: "notebooks",
 		title: "Notebooks",
@@ -52,6 +50,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 	{ id: "notifications", title: "Notifications" },
 	{ id: "cleanup", title: "Cleanup", contentTestId: "cleanup-settings" },
 	{ id: "privacy", title: "Privacy" },
+	// kilo.shell's `user-plugins` flag; `package:e2e` forces it on.
+	{ id: "user-plugins", title: "Plugins" },
 	{ id: "ai-providers", title: "AI Providers" },
 	{ id: "kilo-marketplace", title: "Agent Behavior" },
 	{

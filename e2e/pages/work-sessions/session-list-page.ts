@@ -21,6 +21,7 @@ import {
 	reloadPage,
 } from "@anaconda/playwright-utils";
 
+import { SESSION_TITLED_TIMEOUT_MS } from "../chat/chat-composer-page.js";
 import { sessionListData } from "../../testdata/work-sessions/session-list.js";
 import { callDomainObject } from "../../utils/kernel-bridge.js";
 import {
@@ -83,6 +84,15 @@ export class SessionListPage {
 	private readonly menuRestore = () => getLocatorByTestId(SESSION_LIST.menuRestoreTestId);
 	private readonly selectionHint = () => getLocatorByTestId(SESSION_LIST.selectionHintTestId);
 	private readonly emptyArea = () => this.inbox().getByTestId(SESSION_LIST.emptyAreaTestId);
+	private readonly rowInfo = (title: string): Locator =>
+		this.row(title).getByTestId(SESSION_LIST.itemInfoTestId);
+	private readonly shelfToggles = () =>
+		this.list().getByTestId(SESSION_LIST.shelfToggleTestIdPattern);
+	private readonly approvalGlyph = (title: string): Locator =>
+		this.row(title).getByRole("status", { name: sessionListData.approvalStatusLabel, exact: true });
+	private readonly archivedRows = () => this.list().getByTestId(SESSION_LIST.archivedItemTestId);
+	private readonly rowsStartingWith = (prefix: string): Locator =>
+		this.rowTitles().getByText(new RegExp(`^${prefix}`));
 	private readonly newSessionPage = () => getLocatorByTestId(SESSION_LIST.newSessionPageTestId);
 	private readonly workingGlyph = (title: string): Locator =>
 		this.row(title).getByRole("status", { name: sessionListData.workingStatusLabel, exact: true });
@@ -111,6 +121,18 @@ export class SessionListPage {
 			ids.push(created.id);
 		}
 		return ids;
+	}
+
+	/** Archives seeded sessions straight through the domain object (test setup). */
+	async archiveSessions(ids: readonly string[]): Promise<void> {
+		for (const id of ids) {
+			await callDomainObject({
+				domainId: "kilo.work-sessions/work-sessions",
+				method: "setArchived",
+				input: { id, archived: true },
+				caller: WORK_SESSIONS_CALLER,
+			});
+		}
 	}
 
 	/** Registers a workspace and makes it the active one (test setup). */
@@ -261,6 +283,21 @@ export class SessionListPage {
 		const mounted = await this.mountedRowCount();
 		expect(mounted, "The list should mount some rows").toBeGreaterThan(0);
 		expect(mounted, `The list should mount fewer than all ${total} sessions`).toBeLessThan(total);
+	}
+
+	/** The open session's sidebar tab: selected (aria-current, data-active) and named `title`. */
+	async verifyActiveTab(title: string): Promise<void> {
+		const row = this.openRow().filter({ hasText: title });
+		await expectElementToBeVisible(row, {
+			message: `The active session tab should be "${title}"`,
+			timeout: SESSION_TITLED_TIMEOUT_MS,
+		});
+		await expectElementToHaveAttribute(row, "data-active", "true", {
+			message: `The "${title}" row should carry the selected state`,
+		});
+		await expectElementToHaveText(row.getByTestId(SESSION_LIST.itemTitleTestId), title, {
+			message: `The active tab should be named "${title}"`,
+		});
 	}
 
 	/** Listed and not archived — restoring puts a session back here. */
@@ -516,6 +553,76 @@ export class SessionListPage {
 	/** The row shows the Working glyph while its chat has a turn in flight. */
 	async verifyWorking(title: string): Promise<void> {
 		await expectElementToBeVisible(this.workingGlyph(title), `${title} should show as working`);
+	}
+
+	/** The row's info line names its workspace, when the view shows it. */
+	async verifyRowLocation(title: string, location: string): Promise<void> {
+		await expectElementToHaveText(this.rowInfo(title), location, {
+			message: `${title} should be labelled with ${location}`,
+		});
+	}
+
+	async verifyNoRowLocation(title: string): Promise<void> {
+		await expectElementToBeHidden(this.rowInfo(title), {
+			message: `${title} should carry no workspace label`,
+		});
+	}
+
+	/** The row shows the approval glyph while its chat waits on the user. */
+	async verifyRequiresApproval(title: string): Promise<void> {
+		await expectElementToBeVisible(
+			this.approvalGlyph(title),
+			`${title} should show that it requires approval`,
+		);
+	}
+
+	/** The shelf headers' labels, top to bottom: which section a reader meets first. */
+	async verifyShelfOrder(labels: readonly string[]): Promise<void> {
+		await expectElementToHaveText(this.shelfToggles(), [...labels], {
+			message: `The list should show the ${labels.join(", ")} shelves in that order`,
+		});
+	}
+
+	/** How many listed rows have a title starting with `prefix`, such as timestamped defaults. */
+	async verifyRowsStartingWith(prefix: string, count: number): Promise<void> {
+		await expectElementToHaveCount(this.rowsStartingWith(prefix), count, {
+			message: `${count} rows should be titled "${prefix}…"`,
+		});
+	}
+
+	/** How many archived rows the shelf has mounted, for its virtualization. */
+	async archivedRowCount(): Promise<number> {
+		return getLocatorCount(this.archivedRows());
+	}
+
+	async verifyFewerArchivedRowsMountedThan(total: number): Promise<void> {
+		const mounted = await this.archivedRowCount();
+		expect(mounted, "The Archived shelf should mount some rows").toBeGreaterThan(0);
+		expect(
+			mounted,
+			`The shelf should mount fewer than all ${total} archived sessions`,
+		).toBeLessThan(total);
+	}
+
+	/**
+	 * Clicks the row menu's Pin (or Unpin) without waiting on the shelf, so a
+	 * test can fire toggles back to back the way a fast double click does.
+	 */
+	async togglePinWithoutWaiting(title: string): Promise<void> {
+		await this.openRowMenu(title);
+		await click(this.menuPin());
+	}
+
+	/** Clicks Archive without waiting for the row to move, for back-to-back toggles. */
+	async archiveWithoutWaiting(title: string): Promise<void> {
+		await this.openRowMenu(title);
+		await click(this.menuArchive());
+	}
+
+	/** Clicks Restore without waiting for the row to move, for back-to-back toggles. */
+	async restoreWithoutWaiting(title: string): Promise<void> {
+		await this.openRowMenu(title);
+		await click(this.menuRestore());
 	}
 
 	/** Asks to delete the whole selection from its menu, leaving the dialog open. */

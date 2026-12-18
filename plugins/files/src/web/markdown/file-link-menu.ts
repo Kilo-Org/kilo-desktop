@@ -8,7 +8,7 @@ import {
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import type { ActionMenuItem } from "@kilo-desktop/ui/components/action-menu-groups";
 
-import { absoluteFilePath, FILE_OBJECT_TYPE } from "../../contracts/panes.js";
+import { absoluteFilePath, FILE_ENTITY } from "../../contracts/panes.js";
 import type { MarkdownFileLinkTarget } from "./markdown-file-links.js";
 
 export function fileLinkResourceTarget(
@@ -21,7 +21,7 @@ export function fileLinkResourceTarget(
 		resources: [
 			{
 				ref: {
-					type: FILE_OBJECT_TYPE,
+					type: FILE_ENTITY,
 					id: absoluteFilePath(workspaceDirectory, relativePath),
 				},
 			},

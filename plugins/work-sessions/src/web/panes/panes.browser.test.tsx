@@ -298,6 +298,50 @@ describe("session panes", () => {
 		expect(frame().overflowY).toBe("visible");
 	});
 
+	it("keeps the tiled pane's right gap steady while the sidebar collapses and expands", async () => {
+		const { host } = await renderPanes({ panes: withPanes([pane("a")]) });
+		const islandLocator = page.getByTestId("chat-pane-island");
+		await expect.element(islandLocator).toBeVisible();
+		const island = islandLocator.element();
+		const gap = document.querySelector<HTMLElement>('[data-slot="sidebar-gap"]')!;
+		const initialGapWidth = gap.getBoundingClientRect().width;
+		expect(initialGapWidth).toBeGreaterThan(0);
+		await vi.waitFor(() => {
+			expect(
+				Math.abs(window.innerWidth - island.getBoundingClientRect().right - 8),
+			).toBeLessThanOrEqual(1);
+		});
+		const initialRightGap = window.innerWidth - island.getBoundingClientRect().right;
+
+		const trackRightGap = (settled: (gapWidth: number) => boolean) =>
+			new Promise<{ maxDrift: number; midFrames: number }>((resolve) => {
+				let maxDrift = 0;
+				let midFrames = 0;
+				const step = () => {
+					const gapWidth = gap.getBoundingClientRect().width;
+					const rightGap = window.innerWidth - island.getBoundingClientRect().right;
+					maxDrift = Math.max(maxDrift, Math.abs(rightGap - initialRightGap));
+					if (gapWidth > 1 && gapWidth < initialGapWidth - 1) midFrames += 1;
+					if (settled(gapWidth)) {
+						resolve({ maxDrift, midFrames });
+						return;
+					}
+					requestAnimationFrame(step);
+				};
+				requestAnimationFrame(step);
+			});
+
+		await host.renderer.commands.execute("kilo.shell/toggle-sidebar");
+		const collapse = await trackRightGap((width) => width <= 0.5);
+		expect(collapse.midFrames).toBeGreaterThan(0);
+		expect(collapse.maxDrift).toBeLessThanOrEqual(1);
+
+		await host.renderer.commands.execute("kilo.shell/toggle-sidebar");
+		const expand = await trackRightGap((width) => Math.abs(width - initialGapWidth) <= 0.5);
+		expect(expand.midFrames).toBeGreaterThan(0);
+		expect(expand.maxDrift).toBeLessThanOrEqual(1);
+	});
+
 	it("brings the shell's card back on the New Session page while a left work session stays mounted", async () => {
 		const other = workSession("wses_2", { title: "Other", workspaceId: APP.id });
 		const frame = () => getComputedStyle(page.getByTestId("shell-main").element());
@@ -1209,5 +1253,136 @@ describe("pane status", () => {
 
 		await panes.methods.update({ workSessionId: SESSION.id, paneId: "a", status: null });
 		await expect.element(page.getByTestId("chat-pane-tab-status-a")).not.toBeInTheDocument();
+	});
+});
+
+describe("live pane titles", () => {
+	it("shows a kind's live title on tabs and pop-outs without rewriting the saved pane", async () => {
+		const titles = new Map<string, string | undefined>([
+			["a", "Fix login"],
+			["b", undefined],
+		]);
+		const listeners = new Set<() => void>();
+		const setTitle = (id: string, title: string | undefined) => {
+			titles.set(id, title);
+			for (const listener of listeners) listener();
+		};
+		const titledPlugin = paneKindPlugin("test.titled", [
+			{
+				id: "agent",
+				metadata: { title: "Agent", launch: { inSession: true } },
+				component: ({ pane: entry }: PaneProps) => (
+					<div data-qa-id={`titled-${entry.id}`}>{entry.id}</div>
+				),
+				title: {
+					get: (entry) => titles.get(entry.id),
+					subscribe(listener) {
+						listeners.add(listener);
+						return () => listeners.delete(listener);
+					},
+				},
+			},
+		]);
+		const openedWindows: { title: string }[] = [];
+		const { state } = await renderPanes({
+			desktop: true,
+			extraPlugins: [titledPlugin],
+			panes: withPanes([
+				pane("a", "test.titled/agent", "Agent"),
+				pane("b", "test.titled/agent", "Agent 2"),
+			]),
+			windows: {
+				open: async (input) => {
+					openedWindows.push({ title: input.title });
+					return "win_pop";
+				},
+				focus: vi.fn(),
+				close: vi.fn(),
+				setHidden: vi.fn(),
+				focusMain: vi.fn(),
+			},
+		});
+
+		await expect.element(page.getByTestId("chat-pane-tab-a")).toHaveTextContent("Fix login");
+		await expect.element(page.getByTestId("chat-pane-tab-b")).toHaveTextContent("Agent 2");
+
+		setTitle("a", "Add tests");
+		setTitle("b", "New chat");
+
+		await expect.element(page.getByTestId("chat-pane-tab-a")).toHaveTextContent("Add tests");
+		await expect.element(page.getByTestId("chat-pane-tab-b")).toHaveTextContent("New chat");
+		// Saved pane titles stay untouched — no migration or disk rewrite.
+		expect(state().panes.map((entry) => [entry.id, entry.title])).toEqual([
+			["a", "Agent"],
+			["b", "Agent 2"],
+		]);
+
+		await page.getByRole("button", { name: "Pop out Add tests" }).click();
+		await vi.waitFor(() => expect(openedWindows).toEqual([{ title: "Add tests" }]));
+	});
+
+	it("updates a popped-out PaneWindowView header live and survives a throwing title source", async () => {
+		let current = "Live chat";
+		const listeners = new Set<() => void>();
+		const titledPlugin = paneKindPlugin("test.titled", [
+			{
+				id: "agent",
+				metadata: { title: "Agent", launch: { inSession: true } },
+				component: ({ pane: entry }: PaneProps) => (
+					<div data-qa-id={`titled-${entry.id}`}>{entry.id}</div>
+				),
+				title: {
+					get: () => current,
+					subscribe(listener) {
+						listeners.add(listener);
+						return () => listeners.delete(listener);
+					},
+				},
+			},
+			{
+				id: "broken",
+				metadata: { title: "Broken", launch: { inSession: true } },
+				component: ({ pane: entry }: PaneProps) => (
+					<div data-qa-id={`broken-${entry.id}`}>{entry.id}</div>
+				),
+				title: {
+					get: () => {
+						throw new Error("get failed");
+					},
+					subscribe: () => {
+						throw new Error("subscribe failed");
+					},
+				},
+			},
+		]);
+		const { host } = await renderPanes({
+			extraPlugins: [titledPlugin],
+			panes: withPanes([
+				pane("a", "test.titled/agent", "Agent"),
+				pane("b", "test.titled/broken", "Saved title"),
+			]),
+		});
+
+		await expect.element(page.getByTestId("chat-pane-tab-b")).toHaveTextContent("Saved title");
+
+		const view = host.renderer.extensions
+			.list(KernelWindowView)
+			.find((contribution) => contribution.key === "kilo.work-sessions/pane")!;
+		render(
+			<KernelProvider kernel={host.renderer}>
+				<RenderContribution
+					contribution={view}
+					props={{ params: { workSessionId: SESSION.id, paneId: "a" } }}
+				/>
+			</KernelProvider>,
+		);
+
+		const header = page.getByTestId("pane-window-header");
+		await expect.element(header.getByText("Live chat")).toBeVisible();
+
+		current = "Renamed chat";
+		for (const listener of listeners) listener();
+
+		await expect.element(header.getByText("Renamed chat")).toBeVisible();
 	});
 });

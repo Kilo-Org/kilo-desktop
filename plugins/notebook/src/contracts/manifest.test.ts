@@ -12,7 +12,7 @@ import { WORK_SESSIONS_DEFINITIONS } from "@kilo-desktop/plugin-work-sessions/co
 
 import manifest from "../../plugin.json";
 import {
-	FILE_OBJECT_TYPE,
+	FILE_ENTITY,
 	NOTEBOOK_COMMANDS,
 	NOTEBOOK_DEFINITIONS,
 	NOTEBOOK_HOST,
@@ -55,7 +55,7 @@ describe("kilo.notebook manifest", () => {
 			openCommand: NOTEBOOK_COMMANDS.open,
 		});
 		expect(contributions("kilo.work-sessions/opener")[0]).toMatchObject({
-			match: { type: FILE_OBJECT_TYPE, pattern: "*.ipynb" },
+			match: { type: FILE_ENTITY, pattern: "*.ipynb" },
 			pane: NOTEBOOK_PANE_KIND,
 		});
 		expect(keys("kernel/command")).toEqual(Object.values(NOTEBOOK_COMMANDS));

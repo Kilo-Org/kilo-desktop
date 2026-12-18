@@ -40,5 +40,5 @@ export const KERNEL_DEFINITIONS: PluginDefinitions = {
 		KernelTelemetrySink,
 	],
 	domainObjects: [...KERNEL_DOMAIN_OBJECTS, KernelIdentity, KernelFlags, KernelTelemetry],
-	objectTypes: [KernelWindow],
+	entities: [KernelWindow],
 };

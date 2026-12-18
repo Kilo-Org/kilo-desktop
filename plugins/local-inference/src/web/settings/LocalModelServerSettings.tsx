@@ -13,8 +13,12 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { KernelClipboard, KernelOs } from "@kilo-desktop/kernel";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SettingsPageHeader,
+	SettingsSection,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
+import { SUMMARY_CARD_SURFACE } from "@kilo-desktop/ui/components/summary-card";
 import { Alert, AlertAction, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
@@ -39,14 +43,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@kilo-desktop/ui/components/dropdown-menu";
-import {
-	Field,
-	FieldContent,
-	FieldDescription,
-	FieldError,
-	FieldLegend,
-	FieldSet,
-} from "@kilo-desktop/ui/components/field";
+import { Field, FieldError } from "@kilo-desktop/ui/components/field";
 import {
 	InputGroup,
 	InputGroupAddon,
@@ -68,6 +65,7 @@ import {
 	type LocalModelSettings,
 	type ModelCatalogEntry,
 } from "../../contracts/index";
+import { lacksToolCalling } from "../../shared/catalog/tool-calling";
 import { ConnectionDetails } from "../connections/ConnectionDetails";
 import {
 	localInferenceQueryKey,
@@ -111,6 +109,7 @@ import {
 } from "../models/model-filter";
 import { formatFileSize, modelDisplayName } from "../models/model-format";
 import { ServerSettings, ServerSettingsSkeleton } from "../server/ServerSettings";
+import { useModelSettingsTarget, useRevealLateModelTarget } from "./use-model-settings-target";
 import { SystemMonitor } from "../server/SystemMonitor";
 import {
 	presentServerStatus,
@@ -173,30 +172,6 @@ function ServerStatusToggle({
 	);
 }
 
-function ModelsHeading() {
-	return (
-		<FieldContent>
-			<FieldLegend id="models-heading" variant="label" className="mb-0">
-				Models
-			</FieldLegend>
-			<FieldDescription>Manage local models and configure how each one runs.</FieldDescription>
-		</FieldContent>
-	);
-}
-
-function RuntimeHeading() {
-	return (
-		<FieldContent>
-			<FieldLegend id="runtime-heading" variant="label" className="mb-0">
-				Runtime
-			</FieldLegend>
-			<FieldDescription>
-				Configure how the server runs, loads models, and accepts connections.
-			</FieldDescription>
-		</FieldContent>
-	);
-}
-
 function LocalModelServerSettingsContent() {
 	const client = useLocalInference();
 	const queryClient = useQueryClient();
@@ -225,6 +200,8 @@ function LocalModelServerSettingsContent() {
 	const [lastExpandedModelId, setLastExpandedModelId] = useState<string>();
 	const [modelSearch, setModelSearch] = useState("");
 	const [modelSourceFilter, setModelSourceFilter] = useState<ModelSourceFilter>("all");
+	const targetModelId = useModelSettingsTarget();
+	const [appliedTargetModelId, setAppliedTargetModelId] = useState<string | null>(null);
 	const [modelFileError, setModelFileError] = useState<string>();
 	const [modelPendingDeletion, setModelPendingDeletion] = useState<LocalModel>();
 	useFollowLocalInference();
@@ -399,6 +376,7 @@ function LocalModelServerSettingsContent() {
 	const [modelListRendered, setModelListRendered] = useState(false);
 	if (!modelManagementLoading && !modelListRendered) setModelListRendered(true);
 	const modelManagementPending = modelManagementLoading && !modelListRendered;
+	useRevealLateModelTarget(targetModelId, modelManagementPending);
 	const visibleModelRows = filterLocalModels(modelRows, modelSearch, modelSourceFilter);
 	const activeModelSourceFilter =
 		modelSourceFilters.find((filter) => filter.value === modelSourceFilter) ??
@@ -468,6 +446,15 @@ function LocalModelServerSettingsContent() {
 		setModelSearch("");
 		setModelSourceFilter("all");
 	};
+	// A deep link to one model's coding-tools switch opens that model's card
+	// (and clears filters hiding it) so the shell can scroll to the switch.
+	if (appliedTargetModelId !== targetModelId) {
+		setAppliedTargetModelId(targetModelId);
+		if (targetModelId !== null) {
+			setModelExpanded(targetModelId, true);
+			if (!visibleModelRows.some((model) => model.id === targetModelId)) clearModelFilters();
+		}
+	}
 	const loadedModelIds = new Set(
 		status.data?.status === "ready" || status.data?.status === "loading-model"
 			? status.data.loadedModelIds
@@ -539,7 +526,7 @@ function LocalModelServerSettingsContent() {
 					/>
 				}
 			/>
-			<div className="flex min-w-0 flex-col gap-8">
+			<div className="flex min-w-0 flex-col gap-6">
 				{statusError ? (
 					<Alert variant="destructive" data-qa-id="local-model-server-error">
 						<CircleAlertIcon aria-hidden="true" />
@@ -547,8 +534,7 @@ function LocalModelServerSettingsContent() {
 						<AlertAction>
 							<Button
 								type="button"
-								variant="outline"
-								size="sm"
+								variant="secondary"
 								disabled={retry.isPending || status.isFetching}
 								data-qa-id="local-model-server-retry"
 								onClick={() => {
@@ -565,86 +551,88 @@ function LocalModelServerSettingsContent() {
 						</AlertAction>
 					</Alert>
 				) : null}
-				<div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
-					<SystemMonitor usage={usage.data} loading={usage.isPending} />
-					<ConnectionDetails
-						connection={connection}
-						modelId={connectionModel?.id}
-						onCopy={copyConnectionDetail}
-					/>
-				</div>
-				<FieldSet className="mt-1 min-w-0" aria-labelledby="models-heading">
-					<div className="flex items-center justify-between gap-4">
-						<ModelsHeading />
-						<input
-							ref={modelFileInput}
-							type="file"
-							accept=".gguf"
-							className="hidden"
-							data-qa-id="local-model-server-file"
-							onChange={(event) => {
-								importModel(event.target.files?.[0]);
-								event.target.value = "";
-							}}
-						/>
-						<DropdownMenu>
-							<DropdownMenuTrigger
-								render={
-									<Button
-										type="button"
-										size="sm"
-										disabled={addModel.isPending}
-										data-qa-id="local-model-server-add-model"
-									/>
-								}
-							>
-								<PlusIcon data-icon="inline-start" aria-hidden="true" />
-								Add model
-								<ChevronDownIcon data-icon="inline-end" aria-hidden="true" />
-							</DropdownMenuTrigger>
-							<DropdownMenuContent align="end">
-								{showCatalogMenu ? (
-									<>
-										<DropdownMenuGroup>
-											<DropdownMenuLabel>Catalog</DropdownMenuLabel>
-											{catalogs.map((catalog) => (
-												<DropdownMenuItem
-													key={catalog.source}
-													data-qa-id={`local-model-server-open-catalog-${catalog.source}`}
-													onClick={() => {
-														openCatalog(undefined, catalog.source);
-													}}
-												>
-													<ProviderIcon
-														provider={catalog.icon ?? catalog.title}
-														variant="color"
-														size={14}
-														fallback={<LibraryIcon aria-hidden="true" />}
-													/>
-													{catalog.title}
-												</DropdownMenuItem>
-											))}
-										</DropdownMenuGroup>
-										<DropdownMenuSeparator />
-									</>
-								) : null}
-								<DropdownMenuGroup>
-									<DropdownMenuLabel>Import</DropdownMenuLabel>
-									<DropdownMenuItem
-										data-qa-id="local-model-server-import-gguf"
-										onClick={() => {
-											setModelFileError(undefined);
-											addModel.reset();
-											modelFileInput.current?.click();
-										}}
-									>
-										<FileUpIcon aria-hidden="true" />
-										Local GGUF
-									</DropdownMenuItem>
-								</DropdownMenuGroup>
-							</DropdownMenuContent>
-						</DropdownMenu>
-					</div>
+				<SystemMonitor usage={usage.data} loading={usage.isPending} />
+				<ConnectionDetails
+					connection={connection}
+					modelId={connectionModel?.id}
+					onCopy={copyConnectionDetail}
+				/>
+				<SettingsSection
+					title="Models"
+					headingId="models-heading"
+					actions={
+						<>
+							<input
+								ref={modelFileInput}
+								type="file"
+								accept=".gguf"
+								className="hidden"
+								data-qa-id="local-model-server-file"
+								onChange={(event) => {
+									importModel(event.target.files?.[0]);
+									event.target.value = "";
+								}}
+							/>
+							<DropdownMenu>
+								<DropdownMenuTrigger
+									render={
+										<Button
+											type="button"
+											size="sm"
+											disabled={addModel.isPending}
+											data-qa-id="local-model-server-add-model"
+										/>
+									}
+								>
+									<PlusIcon data-icon="inline-start" aria-hidden="true" />
+									Add model
+									<ChevronDownIcon data-icon="inline-end" aria-hidden="true" />
+								</DropdownMenuTrigger>
+								<DropdownMenuContent align="end">
+									{showCatalogMenu ? (
+										<>
+											<DropdownMenuGroup>
+												<DropdownMenuLabel>Catalog</DropdownMenuLabel>
+												{catalogs.map((catalog) => (
+													<DropdownMenuItem
+														key={catalog.source}
+														data-qa-id={`local-model-server-open-catalog-${catalog.source}`}
+														onClick={() => {
+															openCatalog(undefined, catalog.source);
+														}}
+													>
+														<ProviderIcon
+															provider={catalog.icon ?? catalog.title}
+															variant="color"
+															size={14}
+															fallback={<LibraryIcon aria-hidden="true" />}
+														/>
+														{catalog.title}
+													</DropdownMenuItem>
+												))}
+											</DropdownMenuGroup>
+											<DropdownMenuSeparator />
+										</>
+									) : null}
+									<DropdownMenuGroup>
+										<DropdownMenuLabel>Import</DropdownMenuLabel>
+										<DropdownMenuItem
+											data-qa-id="local-model-server-import-gguf"
+											onClick={() => {
+												setModelFileError(undefined);
+												addModel.reset();
+												modelFileInput.current?.click();
+											}}
+										>
+											<FileUpIcon aria-hidden="true" />
+											Local GGUF
+										</DropdownMenuItem>
+									</DropdownMenuGroup>
+								</DropdownMenuContent>
+							</DropdownMenu>
+						</>
+					}
+				>
 					{addModelError ? (
 						<Field data-invalid>
 							<FieldError>{addModelError}</FieldError>
@@ -653,20 +641,18 @@ function LocalModelServerSettingsContent() {
 					{modelManagementPending ? (
 						<ModelListSkeleton />
 					) : modelRows.length === 0 ? (
-						<div className="border-border bg-card rounded-lg border">
-							<NoModelsEmptyState failed={models.isError} catalogEnabled={showCatalogMenu} />
-						</div>
+						<NoModelsEmptyState failed={models.isError} catalogEnabled={showCatalogMenu} />
 					) : (
 						<div className="flex min-w-0 flex-col gap-3">
 							<div className="flex items-center gap-2" data-qa-id="local-model-list-controls">
-								<InputGroup size="sm" className="min-w-0 flex-1">
+								<InputGroup size="sm" variant="filled" className="min-w-0 flex-1">
 									<InputGroupInput
 										type="search"
 										aria-label="Search models"
 										placeholder="Search models"
 										value={modelSearch}
 										data-qa-id="local-model-search"
-										onChange={(event) => setModelSearch(event.currentTarget.value)}
+										onChange={(event) => setModelSearch(event.target.value)}
 									/>
 									<InputGroupAddon>
 										<SearchIcon aria-hidden="true" />
@@ -677,7 +663,7 @@ function LocalModelServerSettingsContent() {
 										render={
 											<Button
 												type="button"
-												variant={modelSourceFilter === "all" ? "outline" : "secondary"}
+												variant={modelSourceFilter === "all" ? "ghost" : "secondary"}
 												size="icon-sm"
 												aria-label={`Filter models: ${activeModelSourceFilter.label}`}
 												className="shrink-0"
@@ -716,6 +702,7 @@ function LocalModelServerSettingsContent() {
 									renderSettings={(model) => (
 										<ModelSettingsPanel
 											model={model}
+											codingToolsUnavailable={lacksToolCalling(model, catalogModels.get(model.id))}
 											error={
 												updateModel.variables?.id === model.id
 													? updateModel.error?.message
@@ -739,10 +726,9 @@ function LocalModelServerSettingsContent() {
 							)}
 						</div>
 					)}
-				</FieldSet>
-				<FieldSet className="min-w-0" aria-labelledby="runtime-heading">
-					<RuntimeHeading />
-					<div className="bg-card min-w-0 overflow-hidden rounded-lg border">
+				</SettingsSection>
+				<SettingsSection title="Runtime" headingId="runtime-heading">
+					<div className={SUMMARY_CARD_SURFACE}>
 						{serverSettings.isPending ? (
 							<ServerSettingsSkeleton />
 						) : (
@@ -756,7 +742,7 @@ function LocalModelServerSettingsContent() {
 							/>
 						)}
 					</div>
-				</FieldSet>
+				</SettingsSection>
 			</div>
 			<Dialog
 				open={catalogOpen}

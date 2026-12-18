@@ -1,7 +1,7 @@
 import type { DomainObjectHandle } from "@kilo-desktop/kernel";
 import type { Pane, Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { normalizeWebUrl, URL_OBJECT_TYPE } from "../contracts/index.js";
+import { normalizeWebUrl, URL_ENTITY } from "../contracts/index.js";
 
 export interface OpenedUrl {
 	readonly pane: Pane;
@@ -21,7 +21,7 @@ export async function openUrl(
 	const url = normalizeWebUrl(rawUrl);
 	const pane = await panes.methods.openObject({
 		workSessionId,
-		ref: { type: URL_OBJECT_TYPE, id: url },
+		ref: { type: URL_ENTITY, id: url },
 	});
 	if (!pane) throw new Error("No pane in this session opens web pages.");
 	return { pane, url };

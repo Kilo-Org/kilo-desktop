@@ -1,7 +1,7 @@
 import type { DomainObjectHandle } from "@kilo-desktop/kernel";
 import type { Pane, Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { FILE_OBJECT_TYPE, FILE_PANE_METADATA, FILES_PANE_KIND } from "../contracts/panes";
+import { FILE_ENTITY, FILE_PANE_METADATA, FILES_PANE_KIND } from "../contracts/panes";
 
 export interface OpenFileInput {
 	readonly workSessionId: string;
@@ -22,7 +22,7 @@ export async function openFile(
 ): Promise<Pane | null> {
 	const pane = await panes.methods.openObject({
 		workSessionId,
-		ref: { type: FILE_OBJECT_TYPE, id: path },
+		ref: { type: FILE_ENTITY, id: path },
 	});
 	if (!pane || pane.kind !== FILES_PANE_KIND || line === undefined) return pane;
 	const {

@@ -42,6 +42,20 @@ const readBackgroundAsSrgb = (element: Locator): Promise<number[]> =>
 		return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
 	});
 
+/** Resolves a CSS custom property color on the node as sRGB bytes. */
+const readColorVarAsSrgb = (element: Locator, variable: string): Promise<number[]> =>
+	element.evaluate((node, cssVar) => {
+		const probe = document.createElement("span");
+		probe.style.backgroundColor = `var(${cssVar})`;
+		node.appendChild(probe);
+		const resolved = getComputedStyle(probe).backgroundColor;
+		probe.remove();
+		const context = document.createElement("canvas").getContext("2d")!;
+		context.fillStyle = resolved;
+		context.fillRect(0, 0, 1, 1);
+		return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+	}, variable);
+
 const largestChannelGap = (a: number[], b: number[]): number =>
 	Math.max(...a.map((channel, index) => Math.abs(channel - b[index]!)));
 
@@ -76,15 +90,13 @@ export class AppearancePage {
 	// The "Aa" chip painted with the theme's own background.
 	private readonly colorThemeSwatch = (option: Locator) =>
 		option.locator('span[aria-hidden="true"]', { hasText: "Aa" });
-	// Painted with `bg-background`, so it shows the applied theme's background.
-	private readonly themedSurface = () => getLocatorByTestId("appearance-chat-text-preview");
 	private readonly accentSwatch = (accent: AccentColor) =>
 		getLocatorByTestId(`appearance-accent-${accent.id}`);
 	// Only colour swatches render a dot; text options such as "Theme" do not.
 	private readonly customAccentSwatches = () =>
 		getLocator('[data-qa-id^="appearance-accent-"]:has(> span[aria-hidden="true"])');
 	private readonly selectedThemeCard = () =>
-		getLocatorByTestId(`appearance-theme-${accentColor.selectedThemeCard}`);
+		getLocatorByTestId(`appearance-theme-${accentColor.selectedThemeCard}-preview`);
 	// The slider's filled part (`bg-primary`) and its thumb (`border-ring`) carry the accent.
 	private readonly sliderFill = (setting: TextSizeSetting) =>
 		this.sliderControl(setting).locator('[data-slot="slider-range"]');
@@ -257,7 +269,10 @@ export class AppearancePage {
 		await expect
 			.poll(
 				async () =>
-					largestChannelGap(await readBackgroundAsSrgb(this.themedSurface()), theme.background),
+					largestChannelGap(
+						await readColorVarAsSrgb(this.documentRoot(), "--background"),
+						theme.background,
+					),
 				{ message: `The app background should switch to the ${theme.name} palette` },
 			)
 			.toBeLessThanOrEqual(1);

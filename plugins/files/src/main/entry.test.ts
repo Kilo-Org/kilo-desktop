@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Tool } from "@kilo-desktop/plugin-core/contracts";
 
-import { FILE_OBJECT_TYPE, FILES_PANE_KIND } from "../contracts/panes";
+import { FILE_ENTITY, FILES_PANE_KIND } from "../contracts/panes";
 import {
 	bootFilesMain,
 	recordingLogger,
@@ -194,7 +194,7 @@ describe("the open agent tool", () => {
 		expect(opened).toEqual([
 			{
 				workSessionId: "s1",
-				ref: { type: FILE_OBJECT_TYPE, id: path.join(workspace, "src", "a.ts") },
+				ref: { type: FILE_ENTITY, id: path.join(workspace, "src", "a.ts") },
 			},
 		]);
 		expect(result).toEqual({
@@ -209,7 +209,7 @@ describe("the open agent tool", () => {
 			expect(panes()[0]).toMatchObject({
 				title: "a.ts",
 				iconKey: "a.ts",
-				object: { type: FILE_OBJECT_TYPE, id: path.join(workspace, "src", "a.ts") },
+				object: { type: FILE_ENTITY, id: path.join(workspace, "src", "a.ts") },
 				metadata: { line: "3", column: "2", revealRequest: expect.any(String) },
 			}),
 		);
@@ -305,7 +305,7 @@ describe("file panes other openers create", () => {
 			id: "page",
 			kind: "kilo.browser/browser",
 			title: "Browser",
-			object: { type: FILE_OBJECT_TYPE, id: file },
+			object: { type: FILE_ENTITY, id: file },
 			metadata: {},
 			ordinal: 1,
 		});
@@ -313,7 +313,7 @@ describe("file panes other openers create", () => {
 			id: "file",
 			kind: FILES_PANE_KIND,
 			title: "Files",
-			object: { type: FILE_OBJECT_TYPE, id: file },
+			object: { type: FILE_ENTITY, id: file },
 			metadata: {},
 			ordinal: 2,
 		});

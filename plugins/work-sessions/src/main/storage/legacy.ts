@@ -1,6 +1,6 @@
 import {
-	FileObjectType,
-	UrlObjectType,
+	FileEntity,
+	UrlEntity,
 	workSessionPanesSchema,
 	workSessionSchema,
 	workspaceSchema,
@@ -83,10 +83,10 @@ export function readLegacyWorkSessions(raw: unknown): PersistedWorkSessions {
 	};
 }
 
-/** Object types kilo.sessions' openers used, now owned by kilo.work-sessions. */
-const LEGACY_OBJECT_TYPES: Readonly<Record<string, string>> = {
-	"kilo.workspaces/file": FileObjectType.id,
-	"kilo.browser/url": UrlObjectType.id,
+/** Entity types kilo.sessions' openers used, now owned by kilo.work-sessions. Legacy panes persisted them as `metadata.objectType` / `metadata.objectId`. */
+const LEGACY_ENTITY_TYPES: Readonly<Record<string, string>> = {
+	"kilo.workspaces/file": FileEntity.id,
+	"kilo.browser/url": UrlEntity.id,
 };
 
 /** kilo.sessions' openers kept what a pane showed in its metadata; it is the pane's `object` now. */
@@ -97,7 +97,7 @@ function convertPane(raw: unknown): unknown {
 	return {
 		...raw,
 		metadata,
-		object: { type: LEGACY_OBJECT_TYPES[objectType] ?? objectType, id: objectId },
+		object: { type: LEGACY_ENTITY_TYPES[objectType] ?? objectType, id: objectId },
 	};
 }
 

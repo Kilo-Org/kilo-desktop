@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { FILE_OBJECT_TYPE } from "../contracts/index.js";
+import { FILE_ENTITY } from "../contracts/index.js";
 
 import { notebookHostConnectionArgs, notebookOriginFrom, nteractSrcFor } from "./notebook-frame.js";
 
@@ -44,7 +44,7 @@ describe("the notebook frame", () => {
 				workSessionId: "wses_1",
 				title: "analysis.ipynb",
 				directory: "/projects",
-				object: { type: FILE_OBJECT_TYPE, id: "/projects/analysis.ipynb" },
+				object: { type: FILE_ENTITY, id: "/projects/analysis.ipynb" },
 				metadata: {},
 			}),
 		).toEqual({

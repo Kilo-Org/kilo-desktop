@@ -7,16 +7,18 @@ import {
 	Loader2Icon,
 } from "lucide-react";
 
+import { cn } from "@kilo-desktop/ui/lib/utils";
+
 /**
  * Toast host. Theme-agnostic: the consuming app passes `theme` (e.g. from its
  * own color-scheme context) so the shared UI package stays decoupled from any
  * particular theming provider. Defaults to `"system"` when not provided.
  */
-const Toaster = ({ theme = "system", ...props }: ToasterProps) => {
+const Toaster = ({ theme = "system", className, ...props }: ToasterProps) => {
 	return (
 		<Sonner
 			theme={theme}
-			className="toaster group"
+			className={cn("toaster group", className)}
 			icons={{
 				success: <CircleCheckIcon className="size-4" />,
 				info: <InfoIcon className="size-4" />,

@@ -11,11 +11,17 @@ import {
 import { assertSharedHarnessDependencies } from "./utils/harness-dependencies.js";
 import { prewarmKiloCli } from "./utils/kilo-cli-prewarm.js";
 import { startKiloGatewayStub } from "./utils/kilo-gateway-stub.js";
+import {
+	chatActiveLayoutStubReplies,
+	chatActiveLayoutStubTitles,
+} from "./testdata/chat/active-chat-layout.js";
 import { chatAttachmentStubReplies } from "./testdata/chat/attachments.js";
+import { chatChromeStubReplies, chatChromeStubTitles } from "./testdata/chat/chrome-controls.js";
 import { chatFileMentionStubReplies } from "./testdata/chat/file-mentions.js";
 import { chatFirstSendFailureStubErrors } from "./testdata/chat/first-send-failures.js";
 import { chatSendKeysStubReplies } from "./testdata/chat/send-keys.js";
 import { chatSmokeStubReplies, chatSmokeStubTitles } from "./testdata/chat/smoke.js";
+import { sessionEdgeStubApprovals } from "./testdata/work-sessions/session-edge.js";
 import { sessionNegativeStubHolds } from "./testdata/work-sessions/session-negative.js";
 
 const CHAT_COMPLETION_ERRORS: Record<string, ChatCompletionsStubError> = {
@@ -50,14 +56,17 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 	process.env[KILO_GATEWAY_STUB_URL_ENV] = gateway.url;
 	const chatCompletions = await startChatCompletionsStub(
 		{
+			...chatActiveLayoutStubReplies,
 			...chatAttachmentStubReplies,
+			...chatChromeStubReplies,
 			...chatSendKeysStubReplies,
 			...chatSmokeStubReplies,
 			...chatFileMentionStubReplies,
 		},
-		chatSmokeStubTitles,
+		{ ...chatSmokeStubTitles, ...chatChromeStubTitles, ...chatActiveLayoutStubTitles },
 		CHAT_COMPLETION_ERRORS,
 		sessionNegativeStubHolds,
+		sessionEdgeStubApprovals,
 	);
 	process.env[CHAT_COMPLETIONS_STUB_URL_ENV] = chatCompletions.url;
 	const teardown = async () => {

@@ -54,7 +54,7 @@ export const HELLO_DEFINITIONS: PluginDefinitions = { domainObjects: [Greetings]
 - **Collections** are plural (`kilo.core/chats`) and always declare
   `lookup(state, key)`, so any plugin can read one item with
   `handle.lookup(key)`. A collection other plugins point at also names its
-  `objectType` (see below); a singleton is singular and has neither.
+  `entity` (see below); a singleton is singular and has neither.
 - Optional: `permission` makes non-owners need a host
   permission (used by the kernel's own objects), and `homeCallersOnly`
   refuses every call from another process (secrets that must never reach a
@@ -201,27 +201,27 @@ export function GreetingCount() {
 - Don't use React context to share data with other plugins; share it
   through a domain object.
 
-## Object types and references
+## Entities and references
 
 To point at one object across plugins — a drag, an opener, a mention — pass
-a typed reference (`ObjectRef`, `{ type, id }`) instead of an internal id.
-Its `type` is an **object type**: a singular name declared by the plugin that
-owns the concept, and resolved by that plugin's collection:
+an entity reference (`EntityRef`, `{ type, id }`) instead of an internal id.
+Its `type` names an **entity**: a domain concept with a singular name,
+declared by the plugin that owns it and resolved by that plugin's collection:
 
 ```jsonc
-"objectTypes": [{ "id": "chat", "description": "A Kilo chat." }],
-"domainObjects": [{ "id": "chats", "home": "main", "objectType": "kilo.core/chat" }]
+"entities": [{ "id": "chat", "description": "A Kilo chat." }],
+"domainObjects": [{ "id": "chats", "home": "main", "entity": "kilo.core/chat" }]
 ```
 
 ```ts
-import { defineObjectType, ref, isRef } from "@kilo-desktop/kernel";
+import { defineEntity, ref, isRef } from "@kilo-desktop/kernel";
 
-export const Chat = defineObjectType({ id: "kilo.core/chat" });
+export const Chat = defineEntity({ id: "kilo.core/chat" });
 export const Chats = defineDomainObject({
 	id: "kilo.core/chats",
 	// …
 	lookup: (state, id) => state.chats[id],
-	objectType: Chat,
+	entity: Chat,
 });
 
 const chatRef = ref(Chat, chatId); // { type: "kilo.core/chat", id }
@@ -229,11 +229,11 @@ if (isRef(Chat, value)) open(value.id);
 sdk.domainObjects.resolve(chatRef); // the item, through kilo.core/chats; null when gone
 ```
 
-A type with no collection (a file path, a URL) is declared the same way and
+An entity with no collection (a file path, a URL) is declared the same way and
 simply has no lookup. Discovery checks that each collection's manifest and
-contract agree on its object type, that the type is its own plugin's, that
+contract agree on its entity, that the type is its own plugin's, that
 only one collection resolves a type and that it declares a `lookup`. An
-extension point, a domain object, a context key and an object type of one
+extension point, a domain object, a context key and an entity of one
 plugin never share an id.
 
 Drag and drop uses references directly: `dragSourceProps([chatRef])` on the
@@ -246,7 +246,7 @@ The kernel provides `kernel/app` (phase, version, quit), `kernel/plugins`
 (states, issues, and turning plugins on or off from the next launch —
 `plugins` permission),
 `kernel/daemons` (status, `ensureStarted`, `restart`), `kernel/windows`
-(object type `kernel/window`), `kernel/system` (suspend / resume, online),
+(entity `kernel/window`), `kernel/system` (suspend / resume, online),
 `kernel/keybindings`, `kernel/domain-objects` and `kernel/extensions`
 (introspection for developer tooling), the product vocabulary below, and the
 permissioned host primitives listed in the

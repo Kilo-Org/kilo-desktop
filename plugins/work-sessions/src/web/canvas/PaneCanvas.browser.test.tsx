@@ -593,6 +593,52 @@ describe("PaneCanvas", () => {
 		expect(handleBox.top).toBeLessThanOrEqual(firstBox.top + 1);
 		expect(handleBox.bottom).toBeGreaterThanOrEqual(lastBox.bottom - 1);
 		expect(handleBox.height).toBeGreaterThanOrEqual(columnBox.height - 2);
+
+		const columnPill = handle?.querySelector<HTMLElement>("[data-slot='resize-pill']");
+		expect(columnPill).toBeTruthy();
+		expect(getComputedStyle(columnPill!).width).toBe("12px");
+		expect(getComputedStyle(columnPill!).height).toBe("36px");
+
+		const stackHandle = column?.querySelector<HTMLElement>("[data-qa-id='chat-pane-stack-resize']");
+		const stackPill = stackHandle?.querySelector<HTMLElement>("[data-slot='resize-pill']");
+		expect(stackPill).toBeTruthy();
+		expect(getComputedStyle(stackPill!).width).toBe("36px");
+		expect(getComputedStyle(stackPill!).height).toBe("12px");
+	});
+
+	it("flushes the rightmost carousel column resize indicator against its pane's outer edge", () => {
+		const layout = createLayout(
+			[
+				{ id: "agent", kind: "agent", title: "Chat" },
+				{ id: "files", kind: "document", title: "Files" },
+			],
+			"agent",
+		);
+		const { baseElement } = render(
+			<div style={{ display: "flex", width: 900, height: 400 }}>
+				<PaneCanvas
+					arrangement="carousel"
+					kinds={[]}
+					layout={layout}
+					onLaunch={vi.fn()}
+					onLayoutChange={vi.fn()}
+					onSelectPane={vi.fn()}
+					renderPane={(paneId) => <div>{paneId}</div>}
+				/>
+			</div>,
+		);
+		const firstHandle = baseElement.querySelector<HTMLElement>(
+			`[data-column-id='${layout.groups[0]!.id}'] > [data-qa-id='chat-pane-resize']`,
+		);
+		const lastHandle = baseElement.querySelector<HTMLElement>(
+			`[data-column-id='${layout.groups[1]!.id}'] > [data-qa-id='chat-pane-resize']`,
+		);
+		expect(firstHandle?.querySelector("[data-slot='resize-pill']")).toBeTruthy();
+		expect(lastHandle?.querySelector("[data-slot='resize-pill']")).toBeNull();
+		const lastIndicator = getComputedStyle(lastHandle!, "::before");
+		expect(lastIndicator.left).toBe("0px");
+		expect(lastIndicator.width).toBe("1px");
+		expect(lastIndicator.maskImage).toContain("linear-gradient");
 	});
 
 	it("spans the splitter beside a stacked neighbor across the full stack height", () => {

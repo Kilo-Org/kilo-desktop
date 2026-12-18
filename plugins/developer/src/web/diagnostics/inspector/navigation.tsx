@@ -3,24 +3,27 @@ import { createContext, useContext, useRef, useSyncExternalStore, type ReactNode
 import { KernelDomainObjects, type DomainObjectState } from "@kilo-desktop/kernel";
 import { useDomainObjectState, useKernel } from "@kilo-desktop/kernel/web";
 
-import { sameEntity, type EntityRef, type MainDomainObjects } from "../domain-model";
+import { sameTarget, type InspectorTarget, type MainDomainObjects } from "../domain-model";
 
 /**
  * Drill-down navigation inside Diagnostics. The inspector's breadcrumbs are
- * a trail of entities; a link opens its entity after the trail it sits in
+ * a trail of targets; a link opens its target after the trail it sits in
  * (an expanded plugin row's links sit under that plugin), and opening one
  * already on the trail goes back to it rather than repeating it.
  */
 interface Navigation {
-	readonly trail: readonly EntityRef[];
-	readonly go: (trail: readonly EntityRef[]) => void;
+	readonly trail: readonly InspectorTarget[];
+	readonly go: (trail: readonly InspectorTarget[]) => void;
 }
 
 const NavigationContext = createContext<Navigation>({ trail: [], go: () => {} });
 
-export function trailTo(trail: readonly EntityRef[], entity: EntityRef): EntityRef[] {
-	const index = trail.findIndex((candidate) => sameEntity(candidate, entity));
-	return index === -1 ? [...trail, entity] : trail.slice(0, index + 1);
+export function trailTo(
+	trail: readonly InspectorTarget[],
+	target: InspectorTarget,
+): InspectorTarget[] {
+	const index = trail.findIndex((candidate) => sameTarget(candidate, target));
+	return index === -1 ? [...trail, target] : trail.slice(0, index + 1);
 }
 
 /** Root of the navigation: `go` replaces the inspector's trail. */
@@ -28,19 +31,19 @@ export function NavigationProvider({
 	go,
 	children,
 }: {
-	readonly go: (trail: readonly EntityRef[]) => void;
+	readonly go: (trail: readonly InspectorTarget[]) => void;
 	readonly children: ReactNode;
 }) {
 	const value = { trail: [], go };
 	return <NavigationContext.Provider value={value}>{children}</NavigationContext.Provider>;
 }
 
-/** Links inside open the entity after `trail`. */
+/** Links inside open the target after `trail`. */
 export function TrailScope({
 	trail,
 	children,
 }: {
-	readonly trail: readonly EntityRef[];
+	readonly trail: readonly InspectorTarget[];
 	readonly children: ReactNode;
 }) {
 	const { go } = useContext(NavigationContext);
@@ -52,12 +55,12 @@ export function useNavigation(): Navigation {
 	return useContext(NavigationContext);
 }
 
-/** An entity's id that opens it in the inspector. */
-export function EntityLink({
-	entity,
+/** A target's id that opens it in the inspector. */
+export function TargetLink({
+	target,
 	children,
 }: {
-	readonly entity: EntityRef;
+	readonly target: InspectorTarget;
 	readonly children?: ReactNode;
 }) {
 	const { trail, go } = useNavigation();
@@ -65,10 +68,10 @@ export function EntityLink({
 		<button
 			type="button"
 			className="text-primary-ink text-2xs w-fit text-left font-mono underline-offset-4 hover:underline"
-			data-qa-id={`diagnostics-link-${entity.id}`}
-			onClick={() => go(trailTo(trail, entity))}
+			data-qa-id={`diagnostics-link-${target.id}`}
+			onClick={() => go(trailTo(trail, target))}
 		>
-			{children ?? entity.id}
+			{children ?? target.id}
 		</button>
 	);
 }

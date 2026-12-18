@@ -1,17 +1,15 @@
 import { CopyIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 import { useState } from "react";
 
-import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupButton,
-	InputGroupInput,
-} from "@kilo-desktop/ui/components/input-group";
+import { Button } from "@kilo-desktop/ui/components/button";
+import { SettingsSection } from "@kilo-desktop/ui/components/settings-page-header";
+import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { LocalConnectionInfo } from "../../contracts/index";
 import { ConnectionRequestPopover } from "./ConnectionRequestPopover";
 
-function ConnectionDetail({
+function ConnectionDetailRow({
 	id,
 	label,
 	value,
@@ -28,43 +26,48 @@ function ConnectionDetail({
 	const unavailable = value === undefined;
 
 	return (
-		<div className="flex min-w-0 flex-col gap-1.5">
-			<label htmlFor={id} className="text-muted-foreground text-xs font-medium">
-				{label}
-			</label>
-			<InputGroup>
-				<InputGroupInput
+		<SummaryCard.Row className="py-3">
+			<SummaryCard.Title className="shrink-0">
+				<label htmlFor={id}>{label}</label>
+			</SummaryCard.Title>
+			<div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
+				<input
 					id={id}
 					type={masked && !revealed && !unavailable ? "password" : "text"}
 					value={value ?? "Unavailable"}
 					readOnly
 					autoComplete="off"
 					spellCheck={false}
-					className="font-mono text-xs"
+					className={cn(
+						"text-muted-foreground min-w-0 flex-1 truncate bg-transparent pr-1.5 text-right font-mono text-xs outline-none select-all",
+						unavailable && "opacity-50",
+					)}
 				/>
-				<InputGroupAddon align="inline-end">
-					{masked ? (
-						<InputGroupButton
-							size="icon-xs"
-							disabled={unavailable}
-							aria-label={revealed ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
-							aria-pressed={revealed}
-							onClick={() => setRevealed((current) => !current)}
-						>
-							{revealed ? <EyeOffIcon /> : <EyeIcon />}
-						</InputGroupButton>
-					) : null}
-					<InputGroupButton
+				{masked ? (
+					<Button
+						type="button"
+						variant="secondary"
 						size="icon-xs"
 						disabled={unavailable}
-						aria-label={`Copy ${label.toLowerCase()}`}
-						onClick={() => value && onCopy(value)}
+						aria-label={revealed ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+						aria-pressed={revealed}
+						onClick={() => setRevealed((current) => !current)}
 					>
-						<CopyIcon />
-					</InputGroupButton>
-				</InputGroupAddon>
-			</InputGroup>
-		</div>
+						{revealed ? <EyeOffIcon /> : <EyeIcon />}
+					</Button>
+				) : null}
+				<Button
+					type="button"
+					variant="secondary"
+					size="icon-xs"
+					disabled={unavailable}
+					aria-label={`Copy ${label.toLowerCase()}`}
+					onClick={() => value && onCopy(value)}
+				>
+					<CopyIcon />
+				</Button>
+			</div>
+		</SummaryCard.Row>
 	);
 }
 
@@ -78,32 +81,29 @@ export function ConnectionDetails({
 	onCopy: (value: string) => void;
 }) {
 	return (
-		<section
-			aria-labelledby="server-details-heading"
-			className="min-w-0"
+		<SettingsSection
+			title="Connect"
+			headingId="server-details-heading"
+			actions={
+				<ConnectionRequestPopover connection={connection} modelId={modelId} onCopy={onCopy} />
+			}
 			data-qa-id="local-model-server-details"
 		>
-			<div className="flex min-w-0 flex-col gap-3">
-				<div className="flex min-w-0 items-center justify-between gap-2">
-					<h2 id="server-details-heading" className="text-sm font-medium">
-						Connect
-					</h2>
-					<ConnectionRequestPopover connection={connection} modelId={modelId} onCopy={onCopy} />
-				</div>
-				<ConnectionDetail
+			<SummaryCard.Group>
+				<ConnectionDetailRow
 					id="local-model-server-address"
-					label="Server Address"
+					label="Server address"
 					value={connection?.baseUrl}
 					onCopy={onCopy}
 				/>
-				<ConnectionDetail
+				<ConnectionDetailRow
 					id="local-model-server-api-key"
-					label="API Key"
+					label="API key"
 					value={connection?.apiKey}
 					masked
 					onCopy={onCopy}
 				/>
-			</div>
-		</section>
+			</SummaryCard.Group>
+		</SettingsSection>
 	);
 }

@@ -250,11 +250,11 @@ export function CustomProviderForm({
 	);
 
 	const cancelOrBack = onBack ? (
-		<Button type="button" variant="outline" disabled={pending} onClick={onBack}>
+		<Button type="button" variant="secondary" disabled={pending} onClick={onBack}>
 			Back
 		</Button>
 	) : (
-		<Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
+		<Button type="button" variant="secondary" disabled={pending} onClick={onCancel}>
 			Cancel
 		</Button>
 	);

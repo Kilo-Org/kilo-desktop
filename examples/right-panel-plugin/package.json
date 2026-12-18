@@ -13,6 +13,7 @@
 	},
 	"scripts": {
 		"check": "tsc --noEmit -p tsconfig.json",
+		"build:user-plugin": "vite build --config vite.user-plugin.config.ts",
 		"test": "vitest run",
 		"coverage": "vitest run --coverage"
 	},
@@ -30,8 +31,8 @@
 		"@kilo-desktop/ui": "workspace:*",
 		"@tailwindcss/vite": "^4.3.5",
 		"@testing-library/react": "^16.3.2",
-		"@types/node": "^26.6.11",
-		"@types/react": "^19.3.3",
+		"@types/node": "^26.6.12",
+		"@types/react": "^19.3.4",
 		"@types/react-dom": "^19.3.0",
 		"@vitejs/plugin-react": "^6.3.1",
 		"@vitest/browser": "5.1.2",

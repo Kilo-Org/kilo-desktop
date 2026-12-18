@@ -12,6 +12,7 @@ import {
 
 import type { WorkSession } from "../../contracts";
 import { usePaneKinds } from "../shared/pane-kinds";
+import { usePaneTitles } from "../shared/pane-title";
 import { useWorkSession, useWorkSessionDirectory } from "../shared/use-active-work-session";
 import { PaneView } from "./PaneView";
 import { useWorkSessionPanes } from "./use-work-session-panes";
@@ -42,7 +43,9 @@ function PaneWindowContent({
 	const kinds = usePaneKinds();
 	const directory = useWorkSessionDirectory(workSession);
 	const pane = state.panes.find((candidate) => candidate.id === paneId);
+	const titles = usePaneTitles(pane ? [pane] : [], kinds);
 	if (!pane) return <PaneGone />;
+	const title = titles.get(pane.id) ?? pane.title;
 	const dock = () => {
 		if (sdk.windowId) void windows?.methods.close({ windowId: sdk.windowId });
 	};
@@ -53,7 +56,7 @@ function PaneWindowContent({
 				className="drag-region border-border bg-card flex h-12 shrink-0 items-center gap-3 border-b pr-[calc(0.75rem+var(--window-controls-width))] pl-20"
 			>
 				<div className="flex min-w-0 flex-1 translate-y-0.5 items-baseline gap-2 text-sm">
-					<span className="truncate font-medium">{pane.title}</span>
+					<span className="truncate font-medium">{title}</span>
 					<span className="text-muted-foreground truncate">{workSession.title}</span>
 				</div>
 				<Button

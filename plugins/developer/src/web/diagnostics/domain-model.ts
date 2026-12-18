@@ -14,30 +14,30 @@ import { formatEvent, formatMethod, formatType } from "./schema-format";
 
 /**
  * The kernel's domain model — owners (plugins and the kernel), extension
- * points, domain objects, object types, context keys, flags and
+ * points, domain objects, entities, context keys, flags and
  * contributions — as Diagnostics' inspector shows it, read from discovery
  * (what is declared), this window's registries (what is live here) and the
  * kernel's introspection objects (what main sees).
  */
 
 /** Something the inspector can show; `owner` is a plugin or the kernel. */
-export interface EntityRef {
-	readonly kind: "owner" | "point" | "domain" | "objectType" | "contextKey" | "flag";
+export interface InspectorTarget {
+	readonly kind: "owner" | "point" | "domain" | "entity" | "contextKey" | "flag";
 	readonly id: string;
 }
 
-export const ownerRef = (id: string): EntityRef => ({ kind: "owner", id });
+export const ownerRef = (id: string): InspectorTarget => ({ kind: "owner", id });
 
-export function sameEntity(a: EntityRef, b: EntityRef): boolean {
+export function sameTarget(a: InspectorTarget, b: InspectorTarget): boolean {
 	return a.kind === b.kind && a.id === b.id;
 }
 
-/** The point, domain object, object type or context key a qualified id names, if one is declared. */
-export function entityFor(kernel: Kernel, id: string): EntityRef | undefined {
+/** The point, domain object, entity or context key a qualified id names, if one is declared. */
+export function targetFor(kernel: Kernel, id: string): InspectorTarget | undefined {
 	const { discovery } = kernel;
 	if (discovery.extensionPoints.has(id as QualifiedId)) return { kind: "point", id };
 	if (discovery.domainObjects.has(id as QualifiedId)) return { kind: "domain", id };
-	if (discovery.objectTypes.has(id as QualifiedId)) return { kind: "objectType", id };
+	if (discovery.entities.has(id as QualifiedId)) return { kind: "entity", id };
 	if (discovery.contextKeys.some((key) => key.id === id)) return { kind: "contextKey", id };
 	return undefined;
 }
@@ -254,8 +254,8 @@ export interface DomainView {
 	readonly permission?: string;
 	readonly homeCallersOnly: boolean;
 	readonly hasLookup: boolean;
-	/** The object type it resolves, for a collection. */
-	readonly objectType?: string;
+	/** The entity it resolves, for a collection. */
+	readonly entity?: string;
 	/** Provided right now: main-home as main reports it, renderer-home in this window. */
 	readonly provided: boolean;
 	readonly state: string;
@@ -280,7 +280,7 @@ export function describeDomain(
 		...(definition.permission ? { permission: definition.permission } : {}),
 		homeCallersOnly: definition.homeCallersOnly ?? false,
 		hasLookup: definition.lookup !== undefined,
-		...(definition.objectType ? { objectType: definition.objectType.id } : {}),
+		...(definition.entity ? { entity: definition.entity.id } : {}),
 		provided: isProvided(kernel, definition.id, definition.home, main),
 		state: formatType(definition.state),
 		methods: Object.entries(definition.methods as MethodSpecs).map(([name, spec]) =>
@@ -338,9 +338,9 @@ export function listDomains(kernel: Kernel, main?: MainDomainObjects): DomainEnt
 		.sort(byId);
 }
 
-// --- Object types ---
+// --- Entities ---
 
-export interface ObjectTypeView {
+export interface EntityView {
 	readonly id: string;
 	readonly owner: string;
 	readonly description?: string;
@@ -350,11 +350,11 @@ export interface ObjectTypeView {
 	readonly provided: boolean;
 }
 
-function objectTypeView(
+function entityView(
 	kernel: Kernel,
 	record: { owner: string; definition: { id: string; description?: string }; collection?: string },
 	main: MainDomainObjects | undefined,
-): ObjectTypeView {
+): EntityView {
 	const collection = record.collection as QualifiedId | undefined;
 	const home = collection && kernel.discovery.domainObjects.get(collection)?.definition.home;
 	return {
@@ -366,19 +366,19 @@ function objectTypeView(
 	};
 }
 
-export function listObjectTypes(kernel: Kernel, main?: MainDomainObjects): ObjectTypeView[] {
-	return [...kernel.discovery.objectTypes.values()]
-		.map((record) => objectTypeView(kernel, record, main))
+export function listEntities(kernel: Kernel, main?: MainDomainObjects): EntityView[] {
+	return [...kernel.discovery.entities.values()]
+		.map((record) => entityView(kernel, record, main))
 		.sort(byId);
 }
 
-export function describeObjectType(
+export function describeEntity(
 	kernel: Kernel,
 	id: string,
 	main?: MainDomainObjects,
-): ObjectTypeView | undefined {
-	const record = kernel.discovery.objectTypes.get(id as QualifiedId);
-	return record ? objectTypeView(kernel, record, main) : undefined;
+): EntityView | undefined {
+	const record = kernel.discovery.entities.get(id as QualifiedId);
+	return record ? entityView(kernel, record, main) : undefined;
 }
 
 // --- Context keys ---

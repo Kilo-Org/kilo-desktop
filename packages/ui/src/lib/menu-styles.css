@@ -1,0 +1,39 @@
+/*
+ * Chromium composites backdrop-filter output over the framebuffer with SrcOver.
+ * Over Electron's transparent vibrancy sidebar, the blurred backdrop has alpha < 1,
+ * so the sharp unblurred sidebar text underneath bleeds through. Merging the blurred
+ * backdrop over an opaque feFlood (colored by the active theme's --sidebar token via
+ * #kilo-menu-backdrop in apps/web/index.html) brings the filter output's alpha to 1
+ * without unpremultiplying near-transparent blur tails, while leaving opaque surfaces
+ * untouched.
+ */
+@layer components {
+	#kilo-menu-backdrop-svg {
+		position: fixed;
+		width: 0;
+		height: 0;
+		pointer-events: none;
+	}
+
+	#kilo-menu-backdrop feFlood {
+		flood-color: var(--sidebar);
+	}
+
+	@supports (backdrop-filter: blur(1px)) {
+		.kilo-menu-backdrop {
+			backdrop-filter: blur(var(--blur-md, 12px)) saturate(1.5);
+		}
+	}
+
+	@supports (backdrop-filter: blur(1px) url("#kilo-menu-backdrop")) {
+		:root:has(#kilo-menu-backdrop) .kilo-menu-backdrop {
+			backdrop-filter: blur(var(--blur-md, 12px)) saturate(1.5) url("#kilo-menu-backdrop");
+		}
+	}
+
+	@media (prefers-reduced-transparency: reduce) {
+		.kilo-menu-backdrop {
+			backdrop-filter: none !important;
+		}
+	}
+}

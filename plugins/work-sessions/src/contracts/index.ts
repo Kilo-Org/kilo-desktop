@@ -1,19 +1,19 @@
 import type { PluginDefinitions } from "@kilo-desktop/kernel";
 
 import {
-	FileObjectType,
+	FileEntity,
 	FileWatcher,
 	Opener,
-	PaneObjectType,
+	PaneEntity,
 	Panes,
 	SavedItems,
 	SessionCleanup,
 	SessionCleanupRule,
-	UrlObjectType,
+	UrlEntity,
 	Vcs,
-	WorkSessionObjectType,
+	WorkSessionEntity,
 	WorkSessions,
-	WorkspaceObjectType,
+	WorkspaceEntity,
 	Workspaces,
 } from "./model";
 import {
@@ -48,7 +48,7 @@ export * from "./ui";
  * page.
  *
  * The model (`./model`: zod schemas, the main-home domain objects, the `vcs`
- * and `opener` extension points, object types) carries no React, so main
+ * and `opener` extension points, entities) carries no React, so main
  * code — this plugin's and other plugins' — imports only from it. The UI
  * (`./ui`: renderer extension points and their props, each window's
  * `window` object, layout presets, commands) sits on top. Isolation is
@@ -90,11 +90,5 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 		SavedItems,
 		SessionCleanup,
 	],
-	objectTypes: [
-		WorkspaceObjectType,
-		WorkSessionObjectType,
-		PaneObjectType,
-		FileObjectType,
-		UrlObjectType,
-	],
+	entities: [WorkspaceEntity, WorkSessionEntity, PaneEntity, FileEntity, UrlEntity],
 };

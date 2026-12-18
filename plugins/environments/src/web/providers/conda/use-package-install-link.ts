@@ -8,7 +8,7 @@ import { useTrack } from "../../app";
 import { packageInstallLinkTelemetry, readPackageInstallLink } from "./package-install-link";
 import type { PackageInstallRequest } from "./PackageInstallRequestDialog";
 
-/** An install request taken off the route; `id` tells two requests for one package apart. */
+/** An install request taken off the route; `id` tells two requests for the same packages apart. */
 export type TakenPackageInstallRequest = PackageInstallRequest & { readonly id: number };
 
 /**

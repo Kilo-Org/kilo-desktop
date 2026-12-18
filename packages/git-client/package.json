@@ -17,7 +17,7 @@
 	},
 	"dependencies": {
 		"@types/semver": "^7",
-		"@types/which": "^3.0.4",
+		"@types/which": "^3.0.5",
 		"semver": "catalog:",
 		"which": "catalog:"
 	},

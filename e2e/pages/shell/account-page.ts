@@ -13,7 +13,6 @@ import { accountData } from "../../testdata/account.js";
 export class AccountPage {
 	private readonly accountPage = () => getLocatorByTestId("account-page");
 	private readonly pageHeading = () => getLocatorByTestId("settings-section-heading");
-	private readonly pageDescription = () => getLocatorByTestId("settings-section-description");
 	private readonly accountRows = () => getLocatorByTestId("account-rows");
 	private readonly kiloRow = () => getLocatorByTestId("account-kilo-row");
 	private readonly settledKiloRow = () =>
@@ -37,16 +36,6 @@ export class AccountPage {
 	async verifyPageHeading(): Promise<void> {
 		await expectElementToHaveText(this.pageHeading(), accountData.pageTitle, {
 			message: "Account page should open with its section heading",
-		});
-	}
-
-	async verifyPageDescription(): Promise<void> {
-		await expectElementToBeVisible(
-			this.pageDescription(),
-			"Account page header should show a description",
-		);
-		await expectElementToHaveText(this.pageDescription(), accountData.pageDescription, {
-			message: "Account page header should describe what the page manages",
 		});
 	}
 

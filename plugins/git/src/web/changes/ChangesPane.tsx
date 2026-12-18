@@ -8,7 +8,7 @@ import { useLocalStorage } from "react-use";
 import type { DomainObjectState } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState, useExtensions } from "@kilo-desktop/kernel/web";
 import {
-	FileObjectType,
+	FileEntity,
 	Opener,
 	Panes,
 	workSessionFolders,
@@ -200,7 +200,7 @@ function useFileHeaderActions(
 	const repository = useDomainObject(Repository);
 	const panes = useDomainObject(Panes);
 	const canOpenFiles = useExtensions(Opener).some(
-		(opener) => opener.metadata.match.type === FileObjectType.id,
+		(opener) => opener.metadata.match.type === FileEntity.id,
 	);
 	const { data: repositoryType } = useQuery(repositoryTypeQuery(repository, directory));
 	const topLevel =
@@ -214,7 +214,7 @@ function useFileHeaderActions(
 		if (!panes) throw new Error("Files can't be opened here.");
 		const pane = await panes.methods.openObject({
 			workSessionId,
-			ref: { type: FileObjectType.id, id: path },
+			ref: { type: FileEntity.id, id: path },
 		});
 		if (pane === null) throw new Error("No pane here opens this kind of file.");
 		return pane;

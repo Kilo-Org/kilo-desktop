@@ -10,7 +10,7 @@ import {
 	SelectValue,
 } from "@kilo-desktop/ui/components/select";
 import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 
 import type { ChatCue, NotificationMode } from "./chat-notifier";
 import { notificationPreferences, useNotificationPreferences } from "./notification-preferences";
@@ -38,7 +38,7 @@ export function NotificationSettings() {
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="notification-settings">
 			<SettingsPageHeader />
-			<section className="border-border bg-card divide-border min-w-0 divide-y overflow-hidden rounded-lg border">
+			<section className={SUMMARY_CARD_SURFACE}>
 				{CUES.map(({ cue, title, description }) => (
 					<div key={cue}>
 						<SummaryCard.Row>
@@ -51,7 +51,7 @@ export function NotificationSettings() {
 							<SummaryCard.Actions>
 								<Button
 									variant="ghost"
-									size="icon-sm"
+									size="icon"
 									aria-label={`Preview sound ${title.toLowerCase()}`}
 									onClick={() => playNotificationSound(cue)}
 									data-qa-id={`notification-preview-${cue}`}
@@ -67,6 +67,7 @@ export function NotificationSettings() {
 								>
 									<SelectTrigger
 										id={`notification-mode-${cue}`}
+										variant="secondary"
 										aria-label={title}
 										className="w-52"
 										data-qa-id={`notification-mode-${cue}`}

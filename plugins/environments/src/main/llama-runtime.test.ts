@@ -9,9 +9,9 @@ import {
 	type LlamaHost,
 } from "./llama-runtime";
 
-const CPU = "llama.cpp==0.6.0=cpu_*";
-const CUDA = "llama.cpp==0.6.0=cuda*";
-const METAL = "llama.cpp==0.6.0=mps_*";
+const CPU = "llama.cpp==1.1.1=cpu_*";
+const CUDA = "llama.cpp==1.1.1=cuda*";
+const METAL = "llama.cpp==1.1.1=mps_*";
 const INTEL_MAC = "llama.cpp>=9222";
 const MAIN_URL = "https://repo.anaconda.com/pkgs/main";
 

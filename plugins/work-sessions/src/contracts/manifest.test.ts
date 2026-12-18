@@ -24,20 +24,20 @@ describe("kilo.work-sessions manifest", () => {
 		expect(discover().issues).toEqual([]);
 	});
 
-	it("resolves each collection's object type, and owns the file and URL types", () => {
-		const { objectTypes } = discover();
+	it("resolves each collection's entity, and owns the file and URL types", () => {
+		const { entities } = discover();
 
-		expect(objectTypes.get("kilo.work-sessions/workspace")?.collection).toBe(
+		expect(entities.get("kilo.work-sessions/workspace")?.collection).toBe(
 			"kilo.work-sessions/workspaces",
 		);
-		expect(objectTypes.get("kilo.work-sessions/work-session")?.collection).toBe(
+		expect(entities.get("kilo.work-sessions/work-session")?.collection).toBe(
 			"kilo.work-sessions/work-sessions",
 		);
-		expect(objectTypes.get("kilo.work-sessions/pane")?.collection).toBe("kilo.work-sessions/panes");
-		expect(objectTypes.get("kilo.work-sessions/file")).toMatchObject({
+		expect(entities.get("kilo.work-sessions/pane")?.collection).toBe("kilo.work-sessions/panes");
+		expect(entities.get("kilo.work-sessions/file")).toMatchObject({
 			owner: "kilo.work-sessions",
 		});
-		expect(objectTypes.get("kilo.work-sessions/file")?.collection).toBeUndefined();
-		expect(objectTypes.get("kilo.work-sessions/url")?.collection).toBeUndefined();
+		expect(entities.get("kilo.work-sessions/file")?.collection).toBeUndefined();
+		expect(entities.get("kilo.work-sessions/url")?.collection).toBeUndefined();
 	});
 });

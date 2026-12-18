@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
 	defineDomainObject,
 	defineExtensionPoint,
-	defineObjectType,
+	defineEntity,
 	implementation,
 	method,
 	type PluginDefinitions,
@@ -74,6 +74,29 @@ export const LOCAL_MODEL_SERVER_CONTRIBUTION = "local-model-server";
 /** The settings section (`/settings/local-model-server`, origin's path). */
 export const LOCAL_MODEL_SERVER_SETTINGS_SECTION = "local-model-server";
 
+const CODING_TOOLS_SETTING_PREFIX = `kilo.local-inference/model.`;
+const CODING_TOOLS_SETTING_SUFFIX = ".coding-tools";
+
+/**
+ * The `setting` target (shell's `?setting=`) of one model's "Coding tools and
+ * instructions" switch: opening settings with it expands that model's card.
+ */
+export function codingToolsSettingKey(modelId: string): string {
+	return `${CODING_TOOLS_SETTING_PREFIX}${modelId}${CODING_TOOLS_SETTING_SUFFIX}`;
+}
+
+/** The model id in a `codingToolsSettingKey`, or null. Ids may contain `.` or `/`. */
+export function parseCodingToolsSettingKey(key: string | null | undefined): string | null {
+	if (!key?.startsWith(CODING_TOOLS_SETTING_PREFIX) || !key.endsWith(CODING_TOOLS_SETTING_SUFFIX)) {
+		return null;
+	}
+	const modelId = key.slice(
+		CODING_TOOLS_SETTING_PREFIX.length,
+		-CODING_TOOLS_SETTING_SUFFIX.length,
+	);
+	return modelId || null;
+}
+
 /** The flag that shows the model catalog (origin's; off by default). */
 export const MODEL_CATALOG_FLAG = "local-model-catalog";
 
@@ -112,7 +135,7 @@ const ok = z.object({ ok: z.literal(true) });
 // --- Installed models ---
 
 /** One installed GGUF model, resolved by `kilo.local-inference/local-models`; keyed by its id. */
-export const LocalModelObjectType = defineObjectType({
+export const LocalModelEntity = defineEntity({
 	id: "kilo.local-inference/local-model",
 	description: "A GGUF model installed in the Local Model Server, keyed by its id.",
 });
@@ -129,7 +152,7 @@ export const LocalModels = defineDomainObject({
 	description: "The GGUF models installed in the Local Model Server.",
 	state: localModelsStateSchema,
 	lookup: (state, id) => state.models.find((model) => model.id === id),
-	objectType: LocalModelObjectType,
+	entity: LocalModelEntity,
 	methods: {
 		listModels: method(z.undefined(), z.array(localModelSchema)),
 		addModel: method(
@@ -327,5 +350,5 @@ export const ModelServer = defineDomainObject({
 export const LOCAL_INFERENCE_DEFINITIONS: PluginDefinitions = {
 	extensionPoints: [ModelCatalogPoint, ModelLaunchRecipePoint, LlamaRuntime],
 	domainObjects: [LocalModels, ModelServer],
-	objectTypes: [LocalModelObjectType],
+	entities: [LocalModelEntity],
 };

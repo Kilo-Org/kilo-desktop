@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useDomainObject, dragSourceProps } from "@kilo-desktop/kernel/web";
 import {
-	WorkSessionObjectType,
+	WorkSessionEntity,
 	WorkSessions,
 	type WorkSession,
 	type WorkSessionRenderers,
@@ -46,7 +46,7 @@ export function BoardCard({
 }) {
 	const [renaming, setRenaming] = useState(false);
 	const triggerRef = useRef<HTMLButtonElement>(null);
-	const drag = dragSourceProps([{ type: WorkSessionObjectType.id, id: session.id }], {
+	const drag = dragSourceProps([{ type: WorkSessionEntity.id, id: session.id }], {
 		disabled: renaming,
 	});
 	const workspace = workspaces.find((candidate) => candidate.id === session.workspaceId);

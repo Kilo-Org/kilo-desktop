@@ -2,6 +2,7 @@ import type { PluginDefinitions } from "@kilo-desktop/kernel";
 
 import { KiloAccount, KiloTerms } from "./account";
 import { Chat, ChatConfigPoint, Chats } from "./chats";
+import { KiloConfigInspection } from "./config-inspection";
 import { ExternalApps } from "./external-apps";
 import { Generation } from "./generation";
 import { AiProviderPoint, Model, Models } from "./models";
@@ -12,6 +13,7 @@ import { KiloWorkStyle } from "./work-style";
 export * from "./account";
 export * from "./chat-stamp";
 export * from "./chats";
+export * from "./config-inspection";
 export * from "./external-apps";
 export * from "./generation";
 export * from "./models";
@@ -40,6 +42,7 @@ export const CORE_DEFINITIONS: PluginDefinitions = {
 	],
 	domainObjects: [
 		KiloServer,
+		KiloConfigInspection,
 		KiloAccount,
 		KiloTerms,
 		Chats,
@@ -48,5 +51,5 @@ export const CORE_DEFINITIONS: PluginDefinitions = {
 		ExternalApps,
 		KiloWorkStyle,
 	],
-	objectTypes: [Chat, Model],
+	entities: [Chat, Model],
 };

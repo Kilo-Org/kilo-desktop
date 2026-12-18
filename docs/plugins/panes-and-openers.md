@@ -174,5 +174,5 @@ field) so specific ones win: kilo.files opens any file at -100, so the
 notebook's `*.ipynb` and kilo.browser's `*.html` openers (at the default 0)
 come first. `openObject` returns null when no opener matches.
 
-Object types kilo.work-sessions owns for this: `kilo.work-sessions/file` (id:
+Entities kilo.work-sessions owns for this: `kilo.work-sessions/file` (id:
 absolute path) and `kilo.work-sessions/url` (id: URL).

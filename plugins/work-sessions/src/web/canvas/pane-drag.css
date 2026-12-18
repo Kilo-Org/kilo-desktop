@@ -7,6 +7,10 @@
 	cursor: grabbing;
 	user-select: none;
 }
+[data-pane-dragging] [data-qa-id="chat-pane-resize"],
+[data-pane-dragging] [data-qa-id="chat-pane-stack-resize"] {
+	pointer-events: none;
+}
 [data-dragging="true"] {
 	opacity: 0.28;
 }

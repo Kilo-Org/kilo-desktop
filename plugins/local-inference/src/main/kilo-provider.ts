@@ -1,6 +1,6 @@
 import type { AiProviderSource } from "@kilo-desktop/plugin-core/contracts";
 
-import type { KiloCapability } from "./inference/LocalInferenceService";
+import type { KiloCapability, ProviderEntryExtras } from "./inference/LocalInferenceService";
 import { LLAMA_API_KEY_ENV } from "./integrations/kilo-constants";
 
 /**
@@ -14,9 +14,14 @@ export function createKiloProvider(apiKey: () => string): {
 	readonly source: AiProviderSource;
 } {
 	let entry: Readonly<Record<string, unknown>> | undefined;
+	let contextWindows: ProviderEntryExtras["contextWindows"] = {};
 	const listeners = new Set<() => void>();
-	const publish = async (next: Readonly<Record<string, unknown>> | undefined) => {
+	const publish = async (
+		next: Readonly<Record<string, unknown>> | undefined,
+		extras?: ProviderEntryExtras,
+	) => {
 		entry = next;
+		contextWindows = extras?.contextWindows ?? {};
 		for (const listener of listeners) listener();
 	};
 	return {
@@ -24,14 +29,21 @@ export function createKiloProvider(apiKey: () => string): {
 			kiloService: {
 				serverEnv: { contribute: () => () => undefined },
 				providerConfig: {
-					set: (_source, _provider, next) => publish(next),
-					replace: (_source, _provider, next) => publish(next),
+					set: (_source, _provider, next, extras) => publish(next, extras),
+					replace: (_source, _provider, next, extras) => publish(next, extras),
 					remove: () => publish(undefined),
 				},
 			},
 		},
 		source: {
-			read: () => (entry ? { entry, env: { [LLAMA_API_KEY_ENV]: apiKey() } } : undefined),
+			read: () =>
+				entry
+					? {
+							entry,
+							env: { [LLAMA_API_KEY_ENV]: apiKey() },
+							...(Object.keys(contextWindows).length > 0 ? { contextWindows } : {}),
+						}
+					: undefined,
 			subscribe: (onChange) => {
 				listeners.add(onChange);
 				return () => listeners.delete(onChange);

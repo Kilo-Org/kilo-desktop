@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
 	BROWSER_PANE_METADATA,
-	FILE_OBJECT_TYPE,
-	objectRefOfUrl,
+	FILE_ENTITY,
+	entityRefOfUrl,
 	pageKey,
 	paneUrl,
 	titleOfObject,
-	URL_OBJECT_TYPE,
+	URL_ENTITY,
 } from "./index";
 import {
 	basename,
@@ -90,8 +90,8 @@ describe("pane URLs and objects", () => {
 		expect(paneUrl({ metadata: { [BROWSER_PANE_METADATA.url]: "https://a.example/" } })).toBe(
 			"https://a.example/",
 		);
-		expect(paneUrl(opened(URL_OBJECT_TYPE, "https://b.example/"))).toBe("https://b.example/");
-		expect(paneUrl(opened(FILE_OBJECT_TYPE, "/work/a b.html"))).toBe(
+		expect(paneUrl(opened(URL_ENTITY, "https://b.example/"))).toBe("https://b.example/");
+		expect(paneUrl(opened(FILE_ENTITY, "/work/a b.html"))).toBe(
 			"kilo-file://local/work/a%20b.html",
 		);
 		expect(paneUrl(opened("kilo.other/thing", "x"))).toBe("");
@@ -99,24 +99,22 @@ describe("pane URLs and objects", () => {
 	});
 
 	it("knows a page as a workspace file or a URL", () => {
-		expect(objectRefOfUrl(localFileUrl("/work/a.html"), false)).toEqual({
-			type: FILE_OBJECT_TYPE,
+		expect(entityRefOfUrl(localFileUrl("/work/a.html"), false)).toEqual({
+			type: FILE_ENTITY,
 			id: "/work/a.html",
 		});
-		expect(objectRefOfUrl("https://example.com/", false)).toEqual({
-			type: URL_OBJECT_TYPE,
+		expect(entityRefOfUrl("https://example.com/", false)).toEqual({
+			type: URL_ENTITY,
 			id: "https://example.com/",
 		});
 	});
 
 	it("titles an opened object with its host or file name", () => {
-		expect(titleOfObject({ type: URL_OBJECT_TYPE, id: "https://example.com:8080/a" })).toBe(
+		expect(titleOfObject({ type: URL_ENTITY, id: "https://example.com:8080/a" })).toBe(
 			"example.com:8080",
 		);
-		expect(titleOfObject({ type: FILE_OBJECT_TYPE, id: "C:\\work\\Index.html" })).toBe(
-			"Index.html",
-		);
-		expect(titleOfObject({ type: URL_OBJECT_TYPE, id: "not a url" })).toBeUndefined();
+		expect(titleOfObject({ type: FILE_ENTITY, id: "C:\\work\\Index.html" })).toBe("Index.html");
+		expect(titleOfObject({ type: URL_ENTITY, id: "not a url" })).toBeUndefined();
 		expect(titleOfObject({ type: "kilo.other/thing", id: "x" })).toBeUndefined();
 		expect(basename("/")).toBe("/");
 		expect(pageKey("s", "p")).toBe("s/p");

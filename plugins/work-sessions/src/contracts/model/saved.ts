@@ -7,7 +7,7 @@ export const SAVED_TEXT_MAX = 10_000;
 /** The largest anchor (a source's own JSON locating the passage). */
 export const SAVED_ANCHOR_MAX = 16_384;
 
-const objectRefSchema = z.object({ type: z.string().min(1), id: z.string().min(1) });
+const entityRefSchema = z.object({ type: z.string().min(1), id: z.string().min(1) });
 
 export const savedItemSchema = z.object({
 	id: z.string(),
@@ -15,7 +15,7 @@ export const savedItemSchema = z.object({
 	source: z.string().min(1),
 	workSessionId: z.string().min(1),
 	/** What it was saved from (a chat, a terminal). */
-	ref: objectRefSchema,
+	ref: entityRefSchema,
 	/** The source's title when saved, shown when `ref` no longer resolves. */
 	title: z.string(),
 	/** The saved text; empty for a bookmark. */

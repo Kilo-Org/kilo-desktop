@@ -1,6 +1,6 @@
-import { CpuIcon, GpuIcon, MemoryStickIcon, type LucideIcon } from "lucide-react";
-
 import { Skeleton } from "@kilo-desktop/ui/components/skeleton";
+import { SUMMARY_CARD_FILL } from "@kilo-desktop/ui/components/summary-card";
+import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { LocalInferenceUsage } from "../../contracts/index";
 
@@ -32,7 +32,7 @@ export function usageIndicatorClass(percent: number): string {
 function UsageMeter({ value }: { value: number }) {
 	const percent = Math.min(Math.max(value, 0), 100);
 	return (
-		<div className="bg-border h-1.5 overflow-hidden rounded-full" aria-hidden>
+		<div className="bg-foreground/10 h-1 overflow-hidden rounded-full" aria-hidden>
 			<div
 				className={`${usageIndicatorClass(percent)} h-full rounded-full transition-[width,background-color] duration-500`}
 				style={{ width: `${percent}%` }}
@@ -41,61 +41,46 @@ function UsageMeter({ value }: { value: number }) {
 	);
 }
 
-function UsageCard({
+function UsageMetric({
 	title,
-	Icon,
 	qaId,
-	value,
 	usedPercent,
+	detail,
 	subtitle,
-	showPercentInHeader = true,
 	loading,
 }: {
 	title: string;
-	Icon: LucideIcon;
 	qaId: string;
-	value: string;
 	usedPercent: number | null;
+	detail?: string | undefined;
 	subtitle?: string | undefined;
-	showPercentInHeader?: boolean;
 	loading: boolean;
 }) {
 	return (
-		<article
-			className="bg-card flex h-full min-w-0 flex-col rounded-xl border p-3"
-			data-qa-id={qaId}
-		>
-			<div className="flex min-w-0 items-center justify-between gap-2">
-				<div className="flex min-w-0 items-center gap-2">
-					<div className="bg-foreground/5 text-muted-foreground flex size-6 shrink-0 items-center justify-center rounded-md">
-						<Icon className="size-3.5" aria-hidden />
-					</div>
-					<h3 className="truncate text-xs font-medium">{title}</h3>
-				</div>
-				{showPercentInHeader ? (
-					loading ? (
-						<Skeleton className="h-4 w-10" />
-					) : (
-						<p className="text-muted-foreground text-2xs shrink-0 tabular-nums">
-							{usedPercent === null ? "—" : formatPercent(usedPercent)}
-						</p>
-					)
-				) : null}
-			</div>
-			<div className="mt-3 h-9 min-w-0">
+		<article className="flex min-w-0 flex-col gap-2 px-4 py-3" data-qa-id={qaId}>
+			<div className="flex min-w-0 items-baseline justify-between gap-2">
+				<h3 className="text-muted-foreground text-xs font-medium">{title}</h3>
 				{loading ? (
-					<Skeleton className="h-5 w-24" />
+					<Skeleton className="h-4 w-10" />
 				) : (
-					<>
-						<p className="truncate text-sm font-semibold tracking-tight tabular-nums">{value}</p>
-						{subtitle ? (
-							<p className="text-muted-foreground text-2xs truncate tabular-nums">{subtitle}</p>
-						) : null}
-					</>
+					<p className="text-foreground shrink-0 text-sm font-semibold tracking-tight tabular-nums">
+						{usedPercent === null ? "Unavailable" : formatPercent(usedPercent)}
+					</p>
 				)}
 			</div>
-			<div className="mt-auto pt-2">
-				<UsageMeter value={usedPercent ?? 0} />
+			<UsageMeter value={usedPercent ?? 0} />
+			<div className="text-muted-foreground flex min-h-4 min-w-0 items-center gap-1.5 text-xs tabular-nums">
+				{loading ? (
+					<Skeleton className="h-3.5 w-28" />
+				) : detail && subtitle ? (
+					<>
+						<span className="truncate">{detail}</span>
+						<span aria-hidden>·</span>
+						<span className="shrink-0">{subtitle}</span>
+					</>
+				) : subtitle ? (
+					<span className="truncate">{subtitle}</span>
+				) : null}
 			</div>
 		</article>
 	);
@@ -124,34 +109,32 @@ export function SystemMonitor({
 
 	return (
 		<section
-			aria-labelledby="system-monitor-heading"
+			aria-label="System Monitor"
 			className="flex min-w-0 flex-col"
 			data-qa-id="local-model-server-usage"
 		>
-			<h2 id="system-monitor-heading" className="text-sm font-medium">
-				System Monitor
-			</h2>
-			<div className="mt-3 grid min-w-0 flex-1 gap-2 sm:grid-cols-3">
-				<UsageCard
+			<div
+				className={cn(
+					SUMMARY_CARD_FILL,
+					"divide-border-subtle grid min-w-0 divide-y overflow-hidden rounded-lg sm:grid-cols-3 sm:divide-x sm:divide-y-0",
+				)}
+			>
+				<UsageMetric
 					title="CPU"
-					Icon={CpuIcon}
 					qaId="local-model-server-usage-cpu"
-					value={systemCpuPercent === null ? "Unavailable" : formatPercent(systemCpuPercent)}
 					usedPercent={systemCpuPercent}
 					subtitle={systemCpuPercent === null ? undefined : "System usage"}
-					showPercentInHeader={false}
 					loading={loading}
 				/>
-				<UsageCard
+				<UsageMetric
 					title="RAM"
-					Icon={MemoryStickIcon}
 					qaId="local-model-server-usage-ram"
-					value={
+					usedPercent={systemMemoryUsedPercent}
+					detail={
 						systemMemoryTotalBytes === 0
-							? "Unavailable"
+							? undefined
 							: formatBytePair(systemMemoryUsedBytes, systemMemoryTotalBytes)
 					}
-					usedPercent={systemMemoryUsedPercent}
 					subtitle={
 						systemMemoryTotalBytes === 0
 							? undefined
@@ -159,16 +142,15 @@ export function SystemMonitor({
 					}
 					loading={loading}
 				/>
-				<UsageCard
+				<UsageMetric
 					title="GPU"
-					Icon={GpuIcon}
 					qaId="local-model-server-usage-gpu"
-					value={
+					usedPercent={systemGpuMemoryUsedPercent}
+					detail={
 						systemGpuMemoryUsedBytes === null || systemGpuMemoryTotalBytes === null
-							? "Unavailable"
+							? undefined
 							: formatBytePair(systemGpuMemoryUsedBytes, systemGpuMemoryTotalBytes)
 					}
-					usedPercent={systemGpuMemoryUsedPercent}
 					subtitle={
 						systemGpuMemoryUsedBytes === null || systemGpuMemoryTotalBytes === null
 							? undefined

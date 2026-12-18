@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Prints the plugin schema of the kernel and the bundled plugins as Markdown
 // (docs/plugins/schema.md), so the docs follow the code: every plugin, extension
-// point, domain object, object type and context key. Owners, purposes, homes and
+// point, domain object, entity and context key. Owners, purposes, homes and
 // scopes come from each manifest; kinds, processes, methods, events and lookups
 // from the definitions in the owner's contracts; contributors and dependents
 // from every manifest's `contributes.extensions` and `requires` (runtime-only
@@ -118,10 +118,10 @@ async function schema() {
 		domainObject,
 		purpose: domainObject.description ?? "",
 	}));
-	const objectTypes = kernel.KERNEL_DEFINITIONS.objectTypes.map((objectType) => ({
+	const entities = kernel.KERNEL_DEFINITIONS.entities.map((entity) => ({
 		owner: "kernel",
-		id: objectType.id,
-		purpose: objectType.description ?? "",
+		id: entity.id,
+		purpose: entity.description ?? "",
 	}));
 	const contextKeys = kernel.KERNEL_CONTEXT_KEYS.map((key) => ({
 		owner: "kernel",
@@ -146,8 +146,8 @@ async function schema() {
 				purpose: entry.description ?? domainObject.description,
 			});
 		}
-		for (const entry of manifest.objectTypes ?? []) {
-			objectTypes.push({
+		for (const entry of manifest.entities ?? []) {
+			entities.push({
 				owner: manifest.id,
 				id: `${manifest.id}/${entry.id}`,
 				purpose: entry.description ?? "",
@@ -165,8 +165,8 @@ async function schema() {
 
 	const resolvedBy = new Map(
 		domainObjects
-			.filter(({ domainObject }) => domainObject.objectType)
-			.map(({ domainObject }) => [domainObject.objectType.id, domainObject.id]),
+			.filter(({ domainObject }) => domainObject.entity)
+			.map(({ domainObject }) => [domainObject.entity.id, domainObject.id]),
 	);
 
 	const sections = [
@@ -202,7 +202,7 @@ async function schema() {
 			]),
 		),
 		"## Domain objects",
-		"Home: the process that provides it (`renderer` objects are per window). A collection names the object type it resolves.",
+		"Home: the process that provides it (`renderer` objects are per window). A collection names the entity it resolves.",
 		table(
 			[
 				"Domain object",
@@ -218,17 +218,17 @@ async function schema() {
 				code(domainObject.id),
 				owner,
 				domainObject.home,
-				domainObject.objectType ? code(domainObject.objectType.id) : "—",
+				domainObject.entity ? code(domainObject.entity.id) : "—",
 				purpose,
 				Object.keys(domainObject.methods).map(code).join(", ") || "—",
 				Object.keys(domainObject.events).map(code).join(", ") || "—",
 				list(dependents.get(domainObject.id) ?? []),
 			]),
 		),
-		"## Object types",
+		"## Entities",
 		table(
-			["Object type", "Owner", "Resolved by", "Purpose"],
-			objectTypes.map(({ owner, id, purpose }) => [
+			["Entity", "Owner", "Resolved by", "Purpose"],
+			entities.map(({ owner, id, purpose }) => [
 				code(id),
 				owner,
 				resolvedBy.has(id) ? code(resolvedBy.get(id)) : "— (no collection)",

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { acceptsDrag, readDraggedRefs, writeDraggedRefs, type DataTransferLike } from "./dnd";
-import { defineObjectType, ref } from "./object-type";
+import { defineEntity, ref } from "./entity";
 
-const Session = defineObjectType({ id: "acme.sessions/session" });
-const File = defineObjectType({ id: "acme.files/file" });
-const Url = defineObjectType({ id: "acme.web/url" });
+const Session = defineEntity({ id: "acme.sessions/session" });
+const File = defineEntity({ id: "acme.files/file" });
+const Url = defineEntity({ id: "acme.web/url" });
 
 /** A minimal DataTransfer: formats are lowercased, as browsers do. */
 function fakeDataTransfer(): DataTransferLike & { readonly data: Map<string, string> } {
@@ -46,7 +46,7 @@ describe("object reference drag and drop", () => {
 		expect(acceptsDrag(transfer, [File])).toBe(false);
 	});
 
-	it("ignores payloads that are not object references", () => {
+	it("ignores payloads that are not entity references", () => {
 		const transfer = fakeDataTransfer();
 		transfer.setData("text/plain", "hello");
 

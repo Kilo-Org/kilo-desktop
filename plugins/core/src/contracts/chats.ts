@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
 	defineDomainObject,
 	defineExtensionPoint,
-	defineObjectType,
+	defineEntity,
 	implementation,
 	method,
 } from "@kilo-desktop/kernel";
@@ -18,7 +18,7 @@ import { modelRefSchema } from "./models";
  */
 
 /** One Kilo chat, resolved by `kilo.core/chats`. */
-export const Chat = defineObjectType({
+export const Chat = defineEntity({
 	id: "kilo.core/chat",
 	description: "A Kilo chat (a Kilo session), keyed by its session id.",
 });
@@ -46,6 +46,13 @@ export const chatActivitySchema = z.object({
 	completedAt: z.number().optional(),
 	/** The last turn's failure, until the next turn starts. */
 	lastError: chatErrorSchema.optional(),
+	/**
+	 * The last time the model's context limit refused a request in this chat
+	 * (a `ContextOverflowError`), with the provider's message. Unlike
+	 * `lastError` it outlives the next turn: Kilo compacts and continues, and
+	 * the compaction shows why.
+	 */
+	lastOverflow: z.object({ message: z.string(), at: z.number() }).optional(),
 	pendingPermissionIds: z.array(z.string()),
 	pendingQuestionIds: z.array(z.string()),
 });
@@ -182,7 +189,7 @@ export const Chats = defineDomainObject({
 		declinedSignInTools: z.array(z.string()),
 	}),
 	lookup: (state, id) => state.chats[id],
-	objectType: Chat,
+	entity: Chat,
 	methods: {
 		/** Creates a chat, waiting for the server, with this app's stamp and permission rules. */
 		create: method(createChatInputSchema, chatSummarySchema),

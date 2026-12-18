@@ -14,8 +14,7 @@ describe("readPackageInstallLink", () => {
 	it("reads a package with its source", () => {
 		expect(install({ package: "numpy", source: "dot-org" })).toEqual({
 			kind: "install",
-			package: "numpy",
-			spec: "numpy",
+			packages: [{ name: "numpy", spec: "numpy" }],
 			source: "dot-org",
 		});
 	});
@@ -23,17 +22,14 @@ describe("readPackageInstallLink", () => {
 	it("trims the package and pins a version as name=version", () => {
 		expect(install({ package: "  numpy ", version: " 1.26.4 " })).toEqual({
 			kind: "install",
-			package: "numpy",
-			version: "1.26.4",
-			spec: "numpy=1.26.4",
+			packages: [{ name: "numpy", version: "1.26.4", spec: "numpy=1.26.4" }],
 		});
 		expect(install({ package: "pytorch", version: "1!2.0.0+cpu" })).toMatchObject({
-			spec: "pytorch=1!2.0.0+cpu",
+			packages: [{ spec: "pytorch=1!2.0.0+cpu" }],
 		});
 		expect(install({ package: "numpy", version: "" })).toEqual({
 			kind: "install",
-			package: "numpy",
-			spec: "numpy",
+			packages: [{ name: "numpy", spec: "numpy" }],
 		});
 	});
 
@@ -60,8 +56,75 @@ describe("readPackageInstallLink", () => {
 	it("accepts the underscores conda allows in versions", () => {
 		expect(install({ package: "openjdk", version: "1.8.0_151" })).toMatchObject({
 			kind: "install",
-			version: "1.8.0_151",
-			spec: "openjdk=1.8.0_151",
+			packages: [{ version: "1.8.0_151", spec: "openjdk=1.8.0_151" }],
+		});
+	});
+
+	it("reads a comma-separated list of packages, each optionally pinned as name=version", () => {
+		expect(
+			install({ package: "matplotlib, pandas=2.2.3 ,scipy", channel: "main", source: "dot-org" }),
+		).toEqual({
+			kind: "install",
+			packages: [
+				{ name: "matplotlib", spec: "matplotlib" },
+				{ name: "pandas", version: "2.2.3", spec: "pandas=2.2.3" },
+				{ name: "scipy", spec: "scipy" },
+			],
+			channel: "defaults",
+			source: "dot-org",
+		});
+		expect(install({ package: "openjdk=1.8.0_151" })).toMatchObject({
+			packages: [{ name: "openjdk", version: "1.8.0_151", spec: "openjdk=1.8.0_151" }],
+		});
+	});
+
+	it("accepts up to 20 packages in one link", () => {
+		const names = Array.from({ length: 20 }, (_, index) => `pkg${index}`);
+		expect(install({ package: names.join(",") })).toMatchObject({
+			kind: "install",
+			packages: names.map((name) => ({ name, spec: name })),
+		});
+		expect(install({ package: [...names, "one-more"].join(",") })).toEqual({
+			kind: "invalid",
+			reason: "too-many-packages",
+		});
+	});
+
+	it("rejects the whole list when any entry is invalid or empty", () => {
+		for (const bad of [
+			"numpy,,pandas",
+			"numpy,",
+			",numpy",
+			"numpy, ",
+			"numpy,pandas>=2",
+			"numpy,a b",
+		]) {
+			expect(install({ package: bad })).toEqual({ kind: "invalid", reason: "invalid-package" });
+		}
+		for (const bad of [
+			"numpy,pandas=",
+			"numpy,pandas=>=2",
+			"numpy,pandas=2.*",
+			"numpy,pandas==2.2",
+		]) {
+			expect(install({ package: bad })).toEqual({ kind: "invalid", reason: "invalid-version" });
+		}
+	});
+
+	it("rejects a list that names a package twice", () => {
+		for (const bad of ["numpy,numpy", "numpy,pandas,numpy=1.26.4", "NumPy,numpy"]) {
+			expect(install({ package: bad })).toEqual({ kind: "invalid", reason: "duplicate-package" });
+		}
+	});
+
+	it("takes the version parameter only for a single package", () => {
+		expect(install({ package: "numpy,pandas", version: "1.26.4" })).toEqual({
+			kind: "invalid",
+			reason: "invalid-version",
+		});
+		expect(install({ package: "numpy=1.26.4", version: "1.26.4" })).toEqual({
+			kind: "invalid",
+			reason: "invalid-version",
 		});
 	});
 
@@ -182,11 +245,18 @@ describe("packageInstallLinkTelemetry", () => {
 		});
 		expect(packageInstallLinkTelemetry(link!)).toEqual({
 			event: "package-install-link-received",
-			data: { hasVersion: true, hasChannel: true, source: "dot-org" },
+			data: { packageCount: 1, hasVersion: true, hasChannel: true, source: "dot-org" },
 		});
 		expect(packageInstallLinkTelemetry(install({ package: "numpy" })!)).toEqual({
 			event: "package-install-link-received",
-			data: { hasVersion: false, hasChannel: false, source: "none" },
+			data: { packageCount: 1, hasVersion: false, hasChannel: false, source: "none" },
+		});
+	});
+
+	it("reports how many packages a link carried and whether any was pinned", () => {
+		expect(packageInstallLinkTelemetry(install({ package: "numpy,pandas=2.2.3" })!)).toEqual({
+			event: "package-install-link-received",
+			data: { packageCount: 2, hasVersion: true, hasChannel: false, source: "none" },
 		});
 	});
 

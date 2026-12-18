@@ -5,7 +5,7 @@ import { z } from "zod";
 import {
 	defineDomainObject,
 	defineExtensionPoint,
-	defineObjectType,
+	defineEntity,
 	KernelFlagSource,
 	KernelIdentityProvider,
 	KernelLinkedAccount,
@@ -22,17 +22,19 @@ import {
 	type ShellHostOptions,
 } from "@kilo-desktop/plugin-shell/testing";
 
-import manifest from "../../plugin.json";
-import { DEVELOPER_DEFINITIONS, DEVELOPER_FLAG } from "../contracts";
-import { developerWebEntry } from "../web";
+import { DEVELOPER_FLAG } from "../contracts";
+import { DIAGNOSTICS_VISIBLE_STORAGE_KEY, diagnosticsVisibility } from "../web/visibility";
+import { developer } from "./developer-host";
 
-export { contributor };
+export { contributor, developer };
 
-export const developer: GuestPlugin = {
-	manifest,
-	definitions: DEVELOPER_DEFINITIONS,
-	web: developerWebEntry,
-};
+export const PANEL = "right-sidebar-panel-kilo.developer/diagnostics";
+
+/** Resets persisted Diagnostics visibility back to its default (hidden). */
+export function resetDiagnosticsVisibility(): void {
+	localStorage.removeItem(DIAGNOSTICS_VISIBLE_STORAGE_KEY);
+	diagnosticsVisibility.load();
+}
 
 /** Forces the developer flag on, as the e2e build's flag overrides do. */
 export const DEVELOPER_ON: ShellHostOptions = { flags: { [DEVELOPER_FLAG]: true } };
@@ -111,7 +113,7 @@ export const ServerStatus = defineDomainObject({
 	methods: {},
 });
 
-export const Job = defineObjectType({ id: "acme.server/job", description: "One agent job." });
+export const Job = defineEntity({ id: "acme.server/job", description: "One agent job." });
 
 export const Jobs = defineDomainObject({
 	id: "acme.server/jobs",
@@ -119,10 +121,10 @@ export const Jobs = defineDomainObject({
 	description: "The agent's jobs.",
 	state: z.object({ jobs: z.record(z.string(), z.object({ title: z.string() })) }),
 	lookup: (state, id) => state.jobs[id],
-	objectType: Job,
+	entity: Job,
 });
 
-/** A plugin that offers a point, domain objects and an object type, contributes to several, runs a daemon and uses permissions. */
+/** A plugin that offers a point, domain objects and an entity, contributes to several, runs a daemon and uses permissions. */
 export function agentServer(): GuestPlugin {
 	return {
 		...contributor(
@@ -151,9 +153,9 @@ export function agentServer(): GuestPlugin {
 				extensionPoints: [{ id: "tool-panel", kind: "additive" }],
 				domainObjects: [
 					{ id: "status", home: "renderer" },
-					{ id: "jobs", home: "main", objectType: "acme.server/job" },
+					{ id: "jobs", home: "main", entity: "acme.server/job" },
 				],
-				objectTypes: [{ id: "job", description: "One agent job." }],
+				entities: [{ id: "job", description: "One agent job." }],
 				permissions: { host: ["os"] },
 				contextKeys: [{ id: "busy", description: "True while the agent works." }],
 				requires: {
@@ -165,7 +167,7 @@ export function agentServer(): GuestPlugin {
 		definitions: {
 			extensionPoints: [ToolPanel],
 			domainObjects: [ServerStatus, Jobs],
-			objectTypes: [Job],
+			entities: [Job],
 		},
 	};
 }
@@ -174,13 +176,14 @@ export async function openDiagnostics(
 	plugins: readonly GuestPlugin[] = [agentServer()],
 	options: ShellHostOptions = {},
 ) {
-	await page.viewport(1280, 800);
+	await page.viewport(1600, 1000);
 	const host = await renderShell([developer, ...plugins], {
 		...options,
 		flags: { [DEVELOPER_FLAG]: true, ...options.flags },
 	});
-	window.location.hash = "#/settings/diagnostics";
-	await expect.element(page.getByTestId("diagnostics-settings")).toBeVisible();
+	diagnosticsVisibility.set(true);
+	await page.getByTestId(PANEL).click();
+	await expect.element(page.getByTestId("diagnostics-panel")).toBeVisible();
 	return host;
 }
 

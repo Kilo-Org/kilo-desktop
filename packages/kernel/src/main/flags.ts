@@ -29,20 +29,24 @@ interface Declaration {
  * contribution: the kernel subscribes while it is bound and calls `identify`
  * with `kernel/identity` once initial plugin activation finishes (`start`),
  * then again whenever the identity or winning source changes. Each contributing
- * plugin owns closing its flag client in its `stop()` hook.
+ * plugin owns closing its flag client in its `stop()` hook; `stop()` freezes
+ * the last snapshot so tearing down the flag source at shutdown does not
+ * broadcast defaults.
  * Without a source, flags are `ready` at once with their defaults; with one,
  * `ready` waits for its first values.
  */
 export function provideFlags(
 	core: Kernel,
 	overrides: Readonly<Record<string, FlagValue>> = {},
-): { start(): void } {
+): { start(): void; stop(): void } {
 	const sdk = core.kernelSdk;
 	const declarations = collectDeclarations(core);
 
 	let source: FlagSource | undefined;
 	let stopSource: (() => void) | undefined;
+	let stopIdentity: (() => void) | undefined;
 	let started = false;
+	let stopped = false;
 
 	const snapshot = () => {
 		const values = source ? safely(() => source!.values(), null) : {};
@@ -79,7 +83,7 @@ export function provideFlags(
 		KernelFlags,
 		(ctx) => {
 			identify = () => {
-				if (!started || !source) return;
+				if (!started || stopped || !source) return;
 				const identity = ctx.domainObjects.get(KernelIdentity)?.getState();
 				if (!identity) return;
 				const failed = (error: unknown) =>
@@ -94,13 +98,14 @@ export function provideFlags(
 				initialState: snapshot(),
 				methods: {},
 				start() {
-					ctx.domainObjects.get(KernelIdentity)?.on("changed", identify);
+					stopIdentity = ctx.domainObjects.get(KernelIdentity)?.on("changed", identify);
 				},
 			};
 		},
 	);
 
 	const publish = () => {
+		if (stopped) return;
 		const previous = provider.state;
 		const next = snapshot();
 		const changed = [...declarations.keys()].filter(
@@ -116,6 +121,7 @@ export function provideFlags(
 	}
 
 	const follow = () => {
+		if (stopped) return;
 		const winner = core.extensions.exclusive(KernelFlagSource).winner?.implementation;
 		if (winner === source) return;
 		stopSource?.();
@@ -128,15 +134,26 @@ export function provideFlags(
 		publish();
 	};
 
-	core.extensions.subscribe((extensionPointId) => {
+	const stopExtensions = core.extensions.subscribe((extensionPointId) => {
 		if (extensionPointId === KernelFlagSource.id) follow();
 	});
 
 	return {
 		start() {
-			if (started) return;
+			if (started || stopped) return;
 			started = true;
 			identify();
+		},
+		stop() {
+			if (stopped) return;
+			stopped = true;
+			stopExtensions();
+			stopIdentity?.();
+			stopIdentity = undefined;
+			const unsubscribe = stopSource;
+			stopSource = undefined;
+			source = undefined;
+			if (unsubscribe) safely(unsubscribe, undefined);
 		},
 	};
 }

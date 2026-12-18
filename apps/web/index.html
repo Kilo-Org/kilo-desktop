@@ -6,6 +6,15 @@
 		<title>Kilo</title>
 	</head>
 	<body>
+		<svg id="kilo-menu-backdrop-svg" aria-hidden="true" width="0" height="0">
+			<filter id="kilo-menu-backdrop" color-interpolation-filters="sRGB">
+				<feFlood flood-opacity="1" result="bg" />
+				<feMerge>
+					<feMergeNode in="bg" />
+					<feMergeNode in="SourceGraphic" />
+				</feMerge>
+			</filter>
+		</svg>
 		<div id="root"></div>
 		<script type="module" src="/src/main.tsx"></script>
 	</body>

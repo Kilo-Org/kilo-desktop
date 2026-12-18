@@ -1,4 +1,4 @@
-import { isRef, ref, type ObjectRef } from "@kilo-desktop/kernel";
+import { isRef, ref, type EntityRef } from "@kilo-desktop/kernel";
 import { Chat } from "@kilo-desktop/plugin-core/contracts";
 
 import type { Pane, WorkSession } from "../../contracts";
@@ -15,7 +15,7 @@ export function closedChatsOf(
 	workSession: Pick<WorkSession, "id" | "chatIds">,
 	chats: ChatsById,
 	panes: readonly Pane[],
-	openerOf: (object: ObjectRef) => string | undefined,
+	openerOf: (object: EntityRef) => string | undefined,
 ): ClosedObject[] {
 	const shown = new Set(
 		panes.flatMap((pane) => (isRef(Chat, pane.object) ? [pane.object.id] : [])),

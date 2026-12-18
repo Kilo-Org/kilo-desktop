@@ -12,7 +12,7 @@ import type {
 } from "./domain-object";
 import { KernelError, serializeError } from "./errors";
 import { isQualifiedId, KERNEL_OWNER, type QualifiedId } from "./ids";
-import type { ObjectRef } from "./object-type";
+import type { EntityRef } from "./entity";
 import { WINDOW_KERNEL_PERMISSIONS } from "./permissions";
 import type { KernelTransport, TransportOrigin } from "./transport";
 
@@ -402,12 +402,12 @@ export class DomainObjectRegistry {
 	}
 
 	/**
-	 * Resolves a reference through the provided collection whose object type
+	 * Resolves a reference through the provided collection whose entity
 	 * it names; `null` when no collection resolves the type or the item is gone.
 	 */
-	resolve(reference: ObjectRef): unknown {
+	resolve(reference: EntityRef): unknown {
 		for (const entry of this.#entries.values()) {
-			if (entry.definition.objectType?.id === reference.type) return lookupIn(entry, reference.id);
+			if (entry.definition.entity?.id === reference.type) return lookupIn(entry, reference.id);
 		}
 		return null;
 	}

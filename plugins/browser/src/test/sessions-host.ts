@@ -30,7 +30,7 @@ import {
 	type WorkSessionPanes,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { BROWSER_PANE_KIND, FILE_OBJECT_TYPE } from "../contracts/index.js";
+import { BROWSER_PANE_KIND, FILE_ENTITY } from "../contracts/index.js";
 
 export const SESSION_ID = "wses_1";
 
@@ -289,7 +289,7 @@ export const filesOpener = testPlugin("kilo.files", {
 				"kilo.work-sessions/opener": [
 					{
 						id: "file",
-						match: { type: FILE_OBJECT_TYPE },
+						match: { type: FILE_ENTITY },
 						pane: "kilo.files/files",
 						priority: -100,
 					},

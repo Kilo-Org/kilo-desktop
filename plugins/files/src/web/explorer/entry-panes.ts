@@ -3,7 +3,7 @@ import { resolvePathInFolders } from "@kilo-desktop/plugin-work-sessions/contrac
 import {
 	absoluteFilePath,
 	basename,
-	FILE_OBJECT_TYPE,
+	FILE_ENTITY,
 	filePanePath,
 	FILES_PANE_KIND,
 	type FilePaneFacts,
@@ -27,7 +27,7 @@ interface PaneFacts extends FilePaneFacts {
 }
 
 function filePath(pane: PaneFacts): string | undefined {
-	if (pane.object?.type === FILE_OBJECT_TYPE) return pane.object.id;
+	if (pane.object?.type === FILE_ENTITY) return pane.object.id;
 	return pane.kind === FILES_PANE_KIND ? filePanePath(pane) : undefined;
 }
 
@@ -52,7 +52,7 @@ export function movedPath(path: string, from: string, to: string): string | null
 
 export interface RenamedPane {
 	readonly paneId: string;
-	readonly object: { readonly type: typeof FILE_OBJECT_TYPE; readonly id: string };
+	readonly object: { readonly type: typeof FILE_ENTITY; readonly id: string };
 	/** The new name, for a pane showing the renamed file itself (not one inside a renamed folder). */
 	readonly title?: string;
 }
@@ -64,11 +64,9 @@ export function renamedPanes(panes: readonly PaneFacts[], from: string, to: stri
 		const inside = path === undefined ? null : pathInside(path, from);
 		if (inside === null) return [];
 		if (inside === "") {
-			return [{ paneId: pane.id, object: { type: FILE_OBJECT_TYPE, id: to }, title: basename(to) }];
+			return [{ paneId: pane.id, object: { type: FILE_ENTITY, id: to }, title: basename(to) }];
 		}
-		return [
-			{ paneId: pane.id, object: { type: FILE_OBJECT_TYPE, id: absoluteFilePath(to, inside) } },
-		];
+		return [{ paneId: pane.id, object: { type: FILE_ENTITY, id: absoluteFilePath(to, inside) } }];
 	});
 }
 

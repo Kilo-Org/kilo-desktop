@@ -1,0 +1,41 @@
+{
+	"manifestVersion": 1,
+	"id": "example.user-hello",
+	"displayName": "User Hello",
+	"version": "0.1.0",
+	"description": "An example user plugin in plain JavaScript: a counter in main and a Settings page.",
+	"engines": {
+		"kilo-desktop": "^1.0"
+	},
+	"contracts": "./contracts.js",
+	"main": "./main.js",
+	"web": "./web.js",
+	"requires": {
+		"kilo.shell/settings-section": "optional"
+	},
+	"domainObjects": [
+		{
+			"id": "counter",
+			"home": "main",
+			"description": "How many times the button was pressed, saved across launches."
+		}
+	],
+	"contributes": {
+		"extensions": {
+			"kilo.shell/settings-section": [
+				{
+					"id": "user-hello",
+					"title": "User Hello",
+					"description": "An example user plugin's page."
+				}
+			],
+			"kernel/command": [
+				{
+					"id": "increment",
+					"title": "Count one more",
+					"category": "User Hello"
+				}
+			]
+		}
+	}
+}

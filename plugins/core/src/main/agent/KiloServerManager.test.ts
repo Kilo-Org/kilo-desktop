@@ -1189,6 +1189,19 @@ describe("owned config environment", () => {
 		manager.dispose();
 	});
 
+	it("loads the user's global AGENTS.md, which KILO_CONFIG_DIR hides from Kilo", async () => {
+		const { manager, spawn } = createHarness({
+			environment: { PATH: "/bin", XDG_CONFIG_HOME: "/home/me/.config" },
+		});
+		onTestFinished(() => manager.dispose());
+
+		await manager.ensureRunning();
+		const content = JSON.parse(spawn.mock.calls[0]![2].env.KILO_CONFIG_CONTENT!) as {
+			instructions?: string[];
+		};
+		expect(content.instructions).toEqual([path.join("/home/me/.config", "kilo", "AGENTS.md")]);
+	});
+
 	it("requires approval for archive commands in Desktop's inline config", async () => {
 		const { manager, spawn } = createHarness({ environment: { PATH: "/bin" } });
 		onTestFinished(() => manager.dispose());
@@ -1302,6 +1315,22 @@ describe("owned config environment", () => {
 		const environment = spawn.mock.calls[0]![2].env;
 		expect(environment.ANACONDA_API_KEY).toBe("contributed-key");
 		expect(environment.KILO_API_KEY).toBeUndefined();
+		manager.dispose();
+	});
+
+	it("records lastSpawnedInlineConfigContent while running and clears it on stop", async () => {
+		const { manager, spawn } = createHarness();
+		expect(manager.lastSpawnedInlineConfigContent).toBeUndefined();
+		const preview = await manager.previewInlineConfigContent();
+		expect(JSON.parse(preview)).toMatchObject({ permission: { "bash*": { "tar *": "ask" } } });
+
+		await manager.ensureRunning();
+		expect(manager.lastSpawnedInlineConfigContent).toBe(
+			spawn.mock.calls[0]![2].env.KILO_CONFIG_CONTENT,
+		);
+
+		await manager.stop();
+		expect(manager.lastSpawnedInlineConfigContent).toBeUndefined();
 		manager.dispose();
 	});
 });

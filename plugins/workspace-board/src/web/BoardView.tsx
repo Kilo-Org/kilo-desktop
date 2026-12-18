@@ -2,7 +2,7 @@ import { Fragment, useRef, useState, type DragEvent, type ReactNode } from "reac
 
 import { useDomainObjectState, useDropTarget } from "@kilo-desktop/kernel/web";
 import {
-	WorkSessionObjectType,
+	WorkSessionEntity,
 	WorkSessions,
 	Workspaces,
 	type WorkSession,
@@ -188,7 +188,7 @@ function BoardColumn({
 		);
 	};
 	const drop = useDropTarget({
-		accepts: [WorkSessionObjectType],
+		accepts: [WorkSessionEntity],
 		onOver: (event) => setDropIndex(indexAt(event.clientY)),
 		onLeave: () => setDropIndex(null),
 		onDrop: (refs, event) => {

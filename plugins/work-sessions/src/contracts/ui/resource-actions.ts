@@ -4,7 +4,7 @@ import {
 	defineExtensionPoint,
 	implementation,
 	type Contribution,
-	type ObjectRef,
+	type EntityRef,
 } from "@kilo-desktop/kernel";
 
 /**
@@ -16,7 +16,7 @@ import {
 
 /** One object an action acts on; `directory` marks a folder (file refs name both). */
 export interface Resource {
-	readonly ref: ObjectRef;
+	readonly ref: EntityRef;
 	readonly directory?: boolean;
 }
 

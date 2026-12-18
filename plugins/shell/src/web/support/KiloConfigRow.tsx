@@ -76,14 +76,13 @@ export function KiloConfigRow() {
 					) : !file.exists ? (
 						"No global config file has been created yet."
 					) : (
-						<code className="text-2xs break-all">{file.path}</code>
+						<code className="text-xs break-all">{file.path}</code>
 					)}
 				</SummaryCard.Description>
 			</SummaryCard.Content>
 			<SummaryCard.Actions>
 				<Button
-					size="sm"
-					variant="outline"
+					variant="secondary"
 					disabled={!file?.exists || !os}
 					data-qa-id="about-show-global-kilo-config"
 					onClick={() => file && void reveal(file.path)}

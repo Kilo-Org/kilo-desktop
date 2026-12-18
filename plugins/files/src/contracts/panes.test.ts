@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { absoluteFilePath, basename, FILE_OBJECT_TYPE, filePaneTarget } from "./panes";
+import { absoluteFilePath, basename, FILE_ENTITY, filePaneTarget } from "./panes";
 
 const FOLDERS = [
 	{ path: "/work/app", isPrimary: true },
@@ -12,7 +12,7 @@ const metadata = (entries: Record<string, string>) => ({ metadata: entries });
 
 describe("a Files pane's file", () => {
 	it("is the opened object's path, inside the deepest folder holding it", () => {
-		expect(filePaneTarget(opened(FILE_OBJECT_TYPE, "/work/docs/a/b.md"), FOLDERS)).toEqual({
+		expect(filePaneTarget(opened(FILE_ENTITY, "/work/docs/a/b.md"), FOLDERS)).toEqual({
 			workspaceDirectory: "/work/docs",
 			relativePath: "a/b.md",
 		});
@@ -33,11 +33,11 @@ describe("a Files pane's file", () => {
 		).toBeNull();
 	});
 
-	it("is none for an explorer, a folder, another object type or a path outside the folders", () => {
+	it("is none for an explorer, a folder, another entity or a path outside the folders", () => {
 		expect(filePaneTarget(metadata({ workspaceDirectory: "/work/app" }), FOLDERS)).toBeNull();
-		expect(filePaneTarget(opened(FILE_OBJECT_TYPE, "/work/app"), FOLDERS)).toBeNull();
+		expect(filePaneTarget(opened(FILE_ENTITY, "/work/app"), FOLDERS)).toBeNull();
 		expect(filePaneTarget(opened("kilo.browser/page", "/work/app/a"), FOLDERS)).toBeNull();
-		expect(filePaneTarget(opened(FILE_OBJECT_TYPE, "/etc/hosts"), FOLDERS)).toBeNull();
+		expect(filePaneTarget(opened(FILE_ENTITY, "/etc/hosts"), FOLDERS)).toBeNull();
 	});
 });
 

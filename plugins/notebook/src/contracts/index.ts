@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { defineDomainObject, method, type PluginDefinitions } from "@kilo-desktop/kernel";
-import { FileObjectType } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { FileEntity } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 export * from "./notebook-theme";
 
@@ -21,7 +21,7 @@ export const NOTEBOOK_PANE_KIND = "kilo.notebook/notebook";
 export const LEGACY_NOTEBOOK_TAB_ID = "notebook.notebook";
 
 /** kilo.work-sessions' file objects (an absolute path); `.ipynb` ones open here. */
-export const FILE_OBJECT_TYPE = FileObjectType.id;
+export const FILE_ENTITY = FileEntity.id;
 
 /** kilo.notebook's commands, by key (origin's id, so saved keybindings keep working). */
 export const NOTEBOOK_COMMANDS = {
@@ -106,7 +106,7 @@ export function notebookOpenState(
 export function notebookFileOf(pane: NotebookPaneFacts): string | undefined {
 	const path = pane.metadata[NOTEBOOK_PANE_METADATA.notebookPath];
 	if (path) return path;
-	return pane.object?.type === FILE_OBJECT_TYPE ? pane.object.id || undefined : undefined;
+	return pane.object?.type === FILE_ENTITY ? pane.object.id || undefined : undefined;
 }
 
 /** The daemon's id for a pane's notebook; undefined until main has given it one. */

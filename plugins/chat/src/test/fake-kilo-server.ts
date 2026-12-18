@@ -145,8 +145,12 @@ export class FakeKiloServer {
 		default: { acme: "fast-1" },
 		connected: ["acme"],
 	};
+	/** What `/agent` lists for a directory that has its own agents (`.kilo/agent`, a project `kilo.json`). */
+	agentsByDirectory: Record<string, Record<string, unknown>[]> = {};
 	/** Kilo's config: the model new chats use. */
 	config: Record<string, unknown> = { model: "acme/fast-1" };
+	/** Project config merged over `config` for a directory, as a project `kilo.json` is. */
+	configByDirectory: Record<string, Record<string, unknown>> = {};
 	/** What `/command` lists: Kilo's slash commands. */
 	commands: Record<string, unknown>[] = [
 		{
@@ -352,9 +356,15 @@ export class FakeKiloServer {
 			if (content === undefined) return json({ message: "No such file" }, 404);
 			return json(typeof content === "string" ? { type: "text", content } : content);
 		}
-		if (url.pathname === "/agent") return json(this.agents);
+		if (url.pathname === "/agent") {
+			const own = recorded.directory ? this.agentsByDirectory[recorded.directory] : undefined;
+			return json(own ?? this.agents);
+		}
 		if (url.pathname === "/provider") return json(this.providers);
-		if (url.pathname === "/config") return json(this.config);
+		if (url.pathname === "/config") {
+			const project = recorded.directory ? this.configByDirectory[recorded.directory] : undefined;
+			return json({ ...this.config, ...project });
+		}
 		if (url.pathname === "/command") {
 			await this.commandsGate;
 			return json(this.commands);

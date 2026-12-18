@@ -5,8 +5,8 @@ Reference material for packaging, publishing, and signing Kilo Desktop. See
 [architecture.md](architecture.md) for the repository architecture.
 
 Implementation lives in `apps/desktop/config/`: `release.ts` (channels, artifact keys,
-feed URLs), `signing.ts` (credential resolution), `windows-sign.ts` (post-make Windows
-signing), and `preflight-publish.ts` (publish validation).
+feed URLs), `signing.ts` (credential resolution), `windows-sign.ts` (AzureSignTool
+signing of every Windows binary), and `preflight-publish.ts` (publish validation).
 
 ## Release tracks
 
@@ -20,29 +20,54 @@ configuration.
 | `preview` | Continuously consumable prerelease | Early adopters / testers | Scheduled cadence or manual `Release` run |
 | `stable`  | Stable customer release            | Customers                | Manual `Release` run from `main`          |
 
-Development has an isolated identity. Preview and Stable intentionally share one durable
-packaged identity so the About settings update-track selector (gated by the `update-track-switcher`
-feature flag) can move the installed app between tracks:
+Development has an isolated identity. Preview and Stable are one app on two update tracks, so
+the About settings update-track selector (gated by the `update-track-switcher` feature flag) can
+move the installed app between them:
 
 | Environment       | Product name | Identity suffix |
 | ----------------- | ------------ | --------------- |
 | Local development | Kilo Dev     | `dev`           |
-| `preview`         | Kilo Preview | none            |
+| `preview`         | Kilo         | none            |
 | `stable`          | Kilo         | none            |
 
 The development suffix is applied consistently to macOS bundle IDs, Windows Squirrel identities,
 Linux package and executable names, and Electron's application name. Preview and Stable share the
-same bundle ID, Squirrel identity, executable, protocol registration, single-instance scope, and
-default user-data directory. Installing one replaces the other. Track selection repoints the
-native update feed immediately and persists across restarts. Electron's native updater does not
-force downgrades, so a newer Preview installation returns to Stable only when the Stable channel
-publishes a version that sorts newer than the installed Preview.
+same product name, bundle ID, Squirrel identity, executable, and protocol registration, so
+installing one replaces the other on every platform. Release files are named the same on both
+tracks and are kept apart by the track's prefix; the version (`X.Y.Z-preview-…`), the DMG volume
+title and the macOS icon show which track a build belongs to. Preview builds released before the
+shared name installed as `Kilo Preview.app`, which an update may leave in place next to `Kilo.app`;
+remove the old bundle once you have confirmed which copy you are running.
 
-On first launch after the Kilo rename, Desktop atomically moves a matching pre-rename
-profile into the canonical `Kilo Desktop Dev`, `Kilo Desktop Preview`, or `Kilo Desktop`
-directory when that target does not already exist. Existing canonical profiles are never
-overwritten or merged. Chat reads also recognize the pre-rename ownership key so existing
-sessions remain visible; newly created sessions write only `kilo-desktop` metadata.
+They also share one user-data directory, `Kilo Desktop`, so workspaces, work sessions and
+preferences, including the selected update track, follow a track switch. Electron's single-instance
+lock is scoped to that directory, so Preview and Stable cannot run at the same time; launch with
+`--user-data-dir=<path>` for a separate copy. Chats and Kilo credentials live in the Kilo CLI's own
+data directory and were always shared. Saved data must stay readable by an older build: changes are
+additive, and fields are renamed or repurposed only by raising the data version (see Data version).
+
+Builds before the shared directory kept Preview's data in `Kilo Desktop Preview`. On first start, a
+Preview build adopts that folder as `Kilo Desktop` when it was used more recently (judged by the
+newest of `Local State`, `Preferences` and `preferences.json`): a `Kilo Desktop` it replaces is renamed to
+`Kilo Desktop (backup <timestamp>)`, and the old path becomes a link to the shared folder, because
+chats started without a workspace keep absolute folders inside it. Nothing is merged or deleted.
+The adoption is skipped while a running build holds either folder's lock, and a failed step
+is rolled back and retried on the next launch; until then, a launch where the step failed or the
+Preview profile was locked runs on the Preview profile, so a fresh shared profile never looks newer
+than it. Stable builds never adopt; a Preview user who
+switched to Stable before this can swap the folders by hand the same way. On the next launch
+kilo.work-sessions imports any older-format data in the adopted folder as usual. Cookies and other
+data Chromium encrypts with the macOS Keychain key may not decrypt after the product rename.
+
+Track selection repoints the native update feed immediately and persists across restarts.
+Electron's native updater does not force downgrades, so a newer Preview installation returns to
+Stable only when the Stable channel publishes a version that sorts newer than the installed
+Preview.
+
+Profiles from before the Kilo rename (`Anaconda Agentic Desktop…`) are no longer moved into the
+`Kilo Desktop` directories; they are left in place. Chat reads still recognize the pre-rename
+ownership key so existing sessions remain visible; newly created sessions write only
+`kilo-desktop` metadata.
 
 ### Data version
 
@@ -65,9 +90,10 @@ it, so running it twice is harmless.
 
 Desktop's Kilo config ownership file (`.kilo-desktop-ownership.json`) follows the same rule. A
 build treats an ownership file with a higher version as read-only and reports changes to its
-entries as errors instead of rewriting it. Released builds (v1.0.0 on) rewrite any other version
-as 4 and drop fields they don't know, so its version only goes up together with the data version;
-until then, new fields must be safe for those builds to drop.
+entries as errors instead of rewriting it. Builds before this guard rewrite any other version as
+their own (4, or 5 from the Config Explorer on) and drop fields they don't know, so its version only
+goes up together with the data version; until then, new fields must be safe for those builds to
+drop.
 
 ## Distribution matrix
 
@@ -268,12 +294,14 @@ Official builds also need these service IDs. They are not committed, so source b
 forks report nothing and resolve feature flags to their defaults. `Build` and `Release` fail
 early when one is missing (`.github/actions/require-service-config`). Values shared by both
 tracks are repository-level variables; only the LaunchDarkly ID differs per environment.
+`VITE_SURVEY_URL` is optional and not checked: without it the survey prompt never shows.
 
 | Variable                           | Level                      | Meaning                                       |
 | ---------------------------------- | -------------------------- | --------------------------------------------- |
 | `VITE_SENTRY_DSN`                  | Repository                 | Sentry DSN for the desktop app                |
 | `VITE_BRIDGE_SENTRY_DSN`           | Repository                 | Sentry DSN passed to the conda bridge sidecar |
 | `VITE_POSTHOG_KEY`                 | Repository                 | PostHog project key for product telemetry     |
+| `VITE_SURVEY_URL`                  | Repository                 | Product survey link the survey prompt opens   |
 | `SENTRY_ORG`                       | Repository                 | Sentry org slug for source-map upload         |
 | `VITE_LAUNCHDARKLY_CLIENT_SIDE_ID` | `production` and `preview` | LaunchDarkly client-side ID for that track    |
 
@@ -364,6 +392,19 @@ GitHub Environments:
 | `AZURE_SUBSCRIPTION_ID` | Azure subscription                 |
 | `AZURE_KEY_VAULT_URI`   | Key Vault URI for `AzureSignTool`  |
 | `AZURE_CERT_NAME`       | Certificate name in Key Vault      |
+
+AzureSignTool signs in three places, all through `signWindowsFile`:
+
+1. The staged Kilo CLI (`plugins/core/scripts/fetch-cli.ts`).
+2. Every PE file in the packaged app, through the packager `windowsSign` hook.
+3. The files Squirrel creates after packaging: `Squirrel.exe` (installed as `Update.exe`),
+   the `<exe>_ExecutionStub.exe` launcher that the shortcuts start, and `Setup.exe`.
+   electron-winstaller sends these through a fake `signtool.exe` that serializes its options,
+   so it gets `hookModulePath` pointing at `windows-sign.ts` (loaded by plain `node`)
+   rather than a hook function.
+
+Smart App Control blocks a launch when any of these is unsigned. The release smoke test
+checks the signatures of the app executable, the stub, and `Squirrel.exe` in the full nupkg.
 
 Forge also accepts local/optional fallbacks:
 

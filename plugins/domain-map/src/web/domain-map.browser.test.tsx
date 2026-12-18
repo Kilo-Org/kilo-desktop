@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page, userEvent, type Locator } from "vitest/browser";
 
-import { renderShell } from "@kilo-desktop/plugin-shell/testing";
+import { expectSettingTargets, renderShell } from "@kilo-desktop/plugin-shell/testing";
 
 import {
 	chime,
-	developerFlag,
+	developer,
 	domainMap,
 	listener,
 	openDomainMap,
@@ -50,9 +50,9 @@ describe("the Domain Map", () => {
 		resetDomainMapVisibility();
 	});
 
-	it("is hidden from the right sidebar by default when the developer flag is on, until enabled in Settings → Developer", async () => {
+	it("is hidden from the right sidebar by default when the developer flag is on, until enabled in Settings → Developer → Tools", async () => {
 		await page.viewport(1600, 1000);
-		await renderShell([developerFlag, domainMap, ticker().plugin], {
+		const { renderer } = await renderShell([developer, domainMap, ticker().plugin], {
 			flags: { developer: true },
 		});
 		await expect.element(page.getByTestId("shell-main")).toBeVisible();
@@ -61,8 +61,8 @@ describe("the Domain Map", () => {
 
 		await page.getByTestId("nav-settings").click();
 		await expect.element(page.getByTestId("settings-group-developer")).toBeVisible();
-		await page.getByTestId("settings-section-domain-map").click();
-		await expect.element(page.getByTestId("domain-map-settings")).toBeVisible();
+		await page.getByTestId("settings-section-tools").click();
+		await expect.element(page.getByTestId("domain-map-tool-row")).toBeVisible();
 
 		const toggle = page.getByTestId("domain-map-visible-toggle");
 		await expect.element(toggle).not.toBeChecked();
@@ -84,10 +84,12 @@ describe("the Domain Map", () => {
 		await expect.element(page.getByTestId("domain-map-panel")).not.toBeInTheDocument();
 		await expect.element(page.getByTestId(PANEL)).not.toBeInTheDocument();
 		await expect.element(page.getByTestId("right-sidebar-rail")).not.toBeInTheDocument();
+
+		await expectSettingTargets(renderer, "kilo.domain-map");
 	});
 
 	it("restores the right-sidebar icon on launch when previously enabled", async () => {
-		await renderShell([developerFlag, domainMap, ticker().plugin], {
+		await renderShell([developer, domainMap, ticker().plugin], {
 			flags: { developer: true },
 			localAppearance: { [DOMAIN_MAP_VISIBLE_STORAGE_KEY]: "true" },
 		});
@@ -96,7 +98,7 @@ describe("the Domain Map", () => {
 	});
 
 	it("follows visibility updates made in another window via storage events", async () => {
-		await renderShell([developerFlag, domainMap, ticker().plugin], {
+		await renderShell([developer, domainMap, ticker().plugin], {
 			flags: { developer: true },
 		});
 		await expect.element(page.getByTestId(PANEL)).not.toBeInTheDocument();
@@ -117,14 +119,14 @@ describe("the Domain Map", () => {
 	});
 
 	it("is absent while the developer flag is off, even if previously enabled", async () => {
-		await renderShell([developerFlag, domainMap, ticker().plugin], {
+		await renderShell([developer, domainMap, ticker().plugin], {
 			localAppearance: { [DOMAIN_MAP_VISIBLE_STORAGE_KEY]: "true" },
 		});
 		await expect.element(page.getByTestId("shell-main")).toBeVisible();
 
 		await expect.element(page.getByTestId(PANEL)).not.toBeInTheDocument();
 		await page.getByTestId("nav-settings").click();
-		await expect.element(page.getByTestId("settings-section-domain-map")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("settings-section-tools")).not.toBeInTheDocument();
 	});
 
 	it("draws lines from domain objects to live subscribers", async () => {
@@ -168,7 +170,7 @@ describe("the Domain Map", () => {
 		// acme.listener runs only in the window, so it listens to the clock through its mirror.
 		await expect.element(page.getByTestId("domain-map-selected-mirror")).toBeVisible();
 
-		await page.getByTestId("domain-map-deselect").click();
+		pick(page.getByTestId("domain-map-deselect"));
 		await expect.element(selected).not.toBeInTheDocument();
 	});
 
@@ -416,9 +418,11 @@ describe("the Domain Map", () => {
 		await openDomainMap([clock.plugin, listener]);
 
 		// Rotating redraws every frame, which starves a software-WebGL test browser: on and straight off.
-		await page.getByTestId("domain-map-rotate").click();
-		await page.getByTestId("domain-map-rotate").click();
-		await expect.element(page.getByTestId("domain-map-rotate")).not.toBeChecked();
+		const rotate = page.getByTestId("domain-map-rotate");
+		await rotate.click();
+		await expect.element(rotate).toBeChecked();
+		pick(rotate);
+		await expect.element(rotate).not.toBeChecked();
 
 		for (const id of ["unprovided", "state"]) {
 			const toggle = page.getByTestId(`domain-map-${id}`);
@@ -426,8 +430,10 @@ describe("the Domain Map", () => {
 			await toggle.click();
 			await expect.element(toggle).not.toHaveAttribute("aria-checked", before ?? "");
 		}
+		const reset = page.getByTestId("domain-map-reset");
+		await expect.element(reset).toBeEnabled();
 		clock.tick();
-		await page.getByTestId("domain-map-reset").click();
+		pick(reset);
 
 		await expect.element(page.getByTestId("domain-map-canvas")).toBeVisible();
 		await expect.element(counts()).toMatchTextContent(/domain objects/);

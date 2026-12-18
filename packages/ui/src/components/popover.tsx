@@ -16,6 +16,8 @@ function PopoverContent({
 	className,
 	align = "center",
 	alignOffset = 0,
+	// local: anchor passthrough (not in stock), matching DropdownMenuContent and ComboboxContent.
+	anchor,
 	side = "bottom",
 	sideOffset = MENU_SIDE_OFFSET,
 	collisionAvoidance,
@@ -23,13 +25,14 @@ function PopoverContent({
 }: PopoverPrimitive.Popup.Props &
 	Pick<
 		PopoverPrimitive.Positioner.Props,
-		"align" | "alignOffset" | "collisionAvoidance" | "side" | "sideOffset"
+		"align" | "alignOffset" | "anchor" | "collisionAvoidance" | "side" | "sideOffset"
 	>) {
 	return (
 		<PopoverPrimitive.Portal>
 			<PopoverPrimitive.Positioner
 				align={align}
 				alignOffset={alignOffset}
+				anchor={anchor}
 				collisionAvoidance={collisionAvoidance}
 				side={side}
 				sideOffset={sideOffset}

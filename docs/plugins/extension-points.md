@@ -5,7 +5,7 @@ settings section, a pane kind, an agent tool. Points are named for what they
 mean in the product (`kilo.chat/composer-mention`, not `slot-2`). Design
 rationale: [plugin-architecture.md](../plugin-architecture.md#building-blocks).
 
-The catalog of every extension point, domain object, object type and
+The catalog of every extension point, domain object, entity and
 context key is generated from the manifests in [schema.md](./schema.md)
 (`pnpm docs:schema`, checked by `pnpm lint`). Each point's contract, in its
 owner's `src/contracts`, documents its fields.

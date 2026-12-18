@@ -52,6 +52,11 @@ async function renderPage(
 	data: MarketplaceSnapshot = snapshot,
 	options: {
 		activeWorkspaceId?: string;
+		activeWorkSession?: {
+			readonly id?: string;
+			readonly directory: string | null;
+			readonly workspaceId?: string | null;
+		};
 		holdList?: boolean;
 		/** Missing launch commands mapped to the install commands main suggests for them. */
 		missingCommands?: Record<string, string[]>;
@@ -79,6 +84,11 @@ async function renderPage(
 	});
 	const remove = vi.fn(async () => ({ ok: true as const, path: "/tmp/reviewer.md" }));
 	const authenticateMcp = vi.fn(async () => ({ ok: true as const }));
+	const reconnectMcp = vi.fn(async ({ id }: { id: string }) => ({
+		ok: true as const,
+		id,
+		status: { status: "connected" as const },
+	}));
 	const missingCommands = options.missingCommands ?? {};
 	const checkCommands = vi.fn(async ({ commands }: { commands: string[] }) => ({
 		missing: commands.flatMap((command) => {
@@ -94,8 +104,17 @@ async function renderPage(
 			: Promise.resolve(current),
 	);
 	const host = await bootMarketplaceHost({
-		handlers: { list, refresh, install, remove, authenticateMcp, checkCommands },
+		handlers: {
+			list,
+			refresh,
+			install,
+			remove,
+			authenticateMcp,
+			reconnectMcp,
+			checkCommands,
+		},
 		...(options.activeWorkspaceId ? { activeWorkspaceId: options.activeWorkspaceId } : {}),
+		...(options.activeWorkSession ? { activeWorkSession: options.activeWorkSession } : {}),
 		...(options.chat === false ? {} : { startNewChat }),
 	});
 	const { baseElement } = host.render(<MarketplaceSettings />);
@@ -113,6 +132,7 @@ async function renderPage(
 		install,
 		list,
 		openExternal,
+		reconnectMcp,
 		refresh,
 		remove,
 		releaseList() {
@@ -143,8 +163,6 @@ async function openInstalledFilters() {
 }
 
 async function openShowFilters() {
-	if (page.getByTestId("marketplace-user-filter").query()) return;
-	await page.getByTestId("marketplace-show-filter").click();
 	await expect.element(page.getByTestId("marketplace-user-filter")).toBeVisible();
 }
 
@@ -742,7 +760,7 @@ describe("MarketplaceSettings", () => {
 			.toBeVisible();
 	});
 
-	it("clips a collapsed header description at the first sentence", async () => {
+	it("uses the first sentence for the installed card summary and the full description in details", async () => {
 		await renderPage({
 			...snapshot,
 			items: [],
@@ -915,7 +933,8 @@ describe("MarketplaceSettings", () => {
 		});
 
 		await openInstalledFilters();
-		await expect.element(page.getByTestId("marketplace-user-filter")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("marketplace-user-filter")).toBeVisible();
+		await expect.element(page.getByTestId("marketplace-built-in-filter")).toBeVisible();
 		await expect.element(page.getByTestId("marketplace-reset-filters")).not.toBeInTheDocument();
 		await expect
 			.element(page.getByTestId("marketplace-workspace-filter-workspace-1"))
@@ -1807,16 +1826,27 @@ describe("MarketplaceSettings", () => {
 		await openBrowse();
 		await expect.element(page.getByTestId("marketplace-item-agent-reviewer")).toBeVisible();
 		await page.getByTestId("marketplace-type-agent").click();
-		await page.getByTestId("marketplace-type-skill").click();
-		await expect.element(page.getByTestId("marketplace-item-skill-notebooks")).toBeVisible();
-		await expect.element(page.getByTestId("marketplace-item-agent-reviewer")).toBeVisible();
 		await expect
 			.element(page.getByTestId("marketplace-type-agent"))
 			.toHaveAttribute("aria-pressed", "true");
+		await expect.element(page.getByTestId("marketplace-item-agent-reviewer")).toBeVisible();
+		await expect
+			.element(page.getByTestId("marketplace-item-skill-notebooks"))
+			.not.toBeInTheDocument();
+
+		await page.getByTestId("marketplace-type-skill").click();
+		await expect.element(page.getByTestId("marketplace-item-skill-notebooks")).toBeVisible();
+		await expect
+			.element(page.getByTestId("marketplace-item-agent-reviewer"))
+			.not.toBeInTheDocument();
+		await expect
+			.element(page.getByTestId("marketplace-type-agent"))
+			.toHaveAttribute("aria-pressed", "false");
 		await expect
 			.element(page.getByTestId("marketplace-type-skill"))
 			.toHaveAttribute("aria-pressed", "true");
 
+		await page.getByTestId("marketplace-type-all").click();
 		await page.getByTestId("marketplace-category-data").click();
 		await page.getByTestId("marketplace-category-engineering").click();
 		await expect.element(page.getByTestId("marketplace-item-skill-notebooks")).toBeVisible();
@@ -1825,7 +1855,6 @@ describe("MarketplaceSettings", () => {
 		await expect
 			.element(page.getByTestId("marketplace-category-all"))
 			.toHaveAttribute("aria-pressed", "true");
-		await page.getByTestId("marketplace-type-all").click();
 		await expect
 			.element(page.getByTestId("marketplace-type-all"))
 			.toHaveAttribute("aria-pressed", "true");
@@ -2235,5 +2264,168 @@ describe("MarketplaceSettings", () => {
 		await expect
 			.element(page.getByTestId("marketplace-authenticate-mcp-github-global"))
 			.not.toBeInTheDocument();
+	});
+
+	it("badges remote MCPs and offers Refresh tools on the card header and location rows", async () => {
+		const pages = {
+			type: "mcp" as const,
+			id: "pages",
+			name: "Pages",
+			description: "Remote Pages MCP",
+			category: "productivity",
+			url: "https://pages.example.com",
+			content: '{"type":"remote","url":"https://pages.example.com/mcp"}',
+		};
+		const { reconnectMcp, refresh } = await renderPage(
+			{
+				...snapshot,
+				items: [pages],
+				installed: [{ type: "mcp", id: "pages", scope: "global" }],
+				mcpStatuses: { pages: { status: "connected" } },
+				mcpInstallationStatuses: { "pages:global": { status: "connected" } },
+				mcpTransports: { pages: "remote" },
+			},
+			{ activeWorkspaceId: "workspace-1" },
+		);
+
+		await expect
+			.element(page.getByTestId("marketplace-mcp-remote-pages"))
+			.toHaveTextContent("Remote");
+		await expect
+			.element(page.getByTestId("marketplace-reconnect-mcp-header-pages"))
+			.toHaveTextContent("Refresh tools");
+
+		await page.getByTestId("marketplace-reconnect-mcp-header-pages").click();
+		await expect
+			.poll(() => reconnectMcp)
+			.toHaveBeenCalledWith({
+				id: "pages",
+				scope: "global",
+			});
+
+		await page.getByTestId("marketplace-card-trigger-mcp-pages").click();
+		await page.getByTestId("marketplace-reconnect-mcp-pages-global").click();
+		await expect.poll(() => reconnectMcp).toHaveBeenCalledTimes(2);
+
+		await page.getByTestId("marketplace-refresh").click();
+		await expect.poll(() => refresh).toHaveBeenCalledWith({ workspaceId: "workspace-1" });
+	});
+
+	it("forwards active workSessionId only when it matches the workspace and scopes included MCPs to the active workspace", async () => {
+		const pages = {
+			type: "mcp" as const,
+			id: "pages",
+			name: "Pages",
+			description: "Remote Pages MCP",
+			category: "productivity",
+			url: "https://pages.example.com",
+			content: '{"type":"remote","url":"https://pages.example.com/mcp"}',
+		};
+		const matching = await renderPage(
+			{
+				...snapshot,
+				items: [pages],
+				installed: [{ type: "mcp", id: "pages", scope: "workspace", workspaceId: "workspace-1" }],
+				included: [
+					{
+						type: "mcp",
+						id: "project_remote",
+						name: "Project remote",
+						description: "Configured in workspace.",
+						category: "Custom",
+						installedIn: "Kilo",
+					},
+				],
+				mcpStatuses: {
+					pages: { status: "connected" },
+					project_remote: { status: "connected" },
+				},
+				mcpInstallationStatuses: { "pages:workspace-1": { status: "connected" } },
+				mcpTransports: { pages: "remote", project_remote: "remote" },
+			},
+			{
+				activeWorkspaceId: "workspace-1",
+				activeWorkSession: {
+					id: "wses_match",
+					directory: "/tmp/wt-1",
+					workspaceId: "workspace-1",
+				},
+			},
+		);
+
+		await page.getByTestId("marketplace-reconnect-mcp-header-pages").click();
+		await expect
+			.poll(() => matching.reconnectMcp)
+			.toHaveBeenCalledWith({
+				id: "pages",
+				workspaceId: "workspace-1",
+				workSessionId: "wses_match",
+			});
+
+		await page.getByTestId("marketplace-refresh").click();
+		await expect
+			.poll(() => matching.refresh)
+			.toHaveBeenCalledWith({
+				workspaceId: "workspace-1",
+				workSessionId: "wses_match",
+			});
+
+		// Built-in / included MCPs resolve against activeWorkspaceId when one is active.
+		await page.getByTestId("marketplace-filter-menu").click();
+		await page.getByTestId("marketplace-built-in-filter").click();
+		await page.getByTestId("marketplace-filter-menu").click();
+		await page.getByTestId("marketplace-reconnect-mcp-header-project_remote").click();
+		await expect
+			.poll(() => matching.reconnectMcp)
+			.toHaveBeenLastCalledWith({
+				id: "project_remote",
+				workspaceId: "workspace-1",
+				workSessionId: "wses_match",
+			});
+	});
+
+	it("omits workSessionId when the active session belongs to a different workspace", async () => {
+		const pages = {
+			type: "mcp" as const,
+			id: "pages",
+			name: "Pages",
+			description: "Remote Pages MCP",
+			category: "productivity",
+			url: "https://pages.example.com",
+			content: '{"type":"remote","url":"https://pages.example.com/mcp"}',
+		};
+		const foreign = await renderPage(
+			{
+				...snapshot,
+				items: [pages],
+				installed: [{ type: "mcp", id: "pages", scope: "workspace", workspaceId: "workspace-1" }],
+				mcpStatuses: { pages: { status: "connected" } },
+				mcpInstallationStatuses: { "pages:workspace-1": { status: "connected" } },
+				mcpTransports: { pages: "remote" },
+			},
+			{
+				activeWorkspaceId: "workspace-1",
+				activeWorkSession: {
+					id: "wses_other",
+					directory: "/tmp/wt-other",
+					workspaceId: "workspace-2",
+				},
+			},
+		);
+
+		await page.getByTestId("marketplace-reconnect-mcp-header-pages").click();
+		await expect
+			.poll(() => foreign.reconnectMcp)
+			.toHaveBeenCalledWith({
+				id: "pages",
+				workspaceId: "workspace-1",
+			});
+
+		await page.getByTestId("marketplace-refresh").click();
+		await expect
+			.poll(() => foreign.refresh)
+			.toHaveBeenCalledWith({
+				workspaceId: "workspace-1",
+			});
 	});
 });

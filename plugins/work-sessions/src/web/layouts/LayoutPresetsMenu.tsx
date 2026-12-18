@@ -52,12 +52,7 @@ import {
 	ItemMedia,
 	ItemTitle,
 } from "@kilo-desktop/ui/components/item";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipProvider,
-	TooltipTrigger,
-} from "@kilo-desktop/ui/components/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
@@ -71,6 +66,7 @@ import {
 import { openerFor } from "../../contracts/model/openers";
 import { closePane, sessionPanesOf } from "../shared/pane-actions";
 import { implementationOf, usePaneKinds } from "../shared/pane-kinds";
+import { paneTitle } from "../shared/pane-title";
 import { notify } from "../shared/report-failure";
 import { useTracker } from "../shared/telemetry";
 import { closedChatsOf } from "./closed-chats";
@@ -126,7 +122,8 @@ function LayoutAction({
 
 const LIST_FORMAT = new Intl.ListFormat("en", { type: "conjunction" });
 
-const titlesOf = (panes: readonly Pane[]) => LIST_FORMAT.format(panes.map((pane) => pane.title));
+const titlesOf = (panes: readonly Pane[], titleOf: (pane: Pane) => string) =>
+	LIST_FORMAT.format(panes.map(titleOf));
 
 /**
  * What applying a layout closes: the panes it has no slot for, split into
@@ -136,9 +133,11 @@ const titlesOf = (panes: readonly Pane[]) => LIST_FORMAT.format(panes.map((pane)
 function ClosingPanes({
 	panes,
 	reopens,
+	titleOf,
 }: {
 	readonly panes: readonly Pane[];
 	readonly reopens: (pane: Pane) => boolean;
+	readonly titleOf: (pane: Pane) => string;
 }) {
 	const reopenable = panes.filter(reopens);
 	const lost = panes.filter((pane) => !reopens(pane));
@@ -146,13 +145,13 @@ function ClosingPanes({
 	return (
 		<>
 			<p>
-				This layout has no place for {titlesOf(panes)}, so applying it closes{" "}
+				This layout has no place for {titlesOf(panes, titleOf)}, so applying it closes{" "}
 				{verb(panes.length, "it", "them")}.
 			</p>
-			{reopenable.length > 0 ? <p>{titlesOf(reopenable)} can be reopened later.</p> : null}
+			{reopenable.length > 0 ? <p>{titlesOf(reopenable, titleOf)} can be reopened later.</p> : null}
 			{lost.length > 0 ? (
 				<p>
-					{titlesOf(lost)} can't be reopened: anything running or unsent in{" "}
+					{titlesOf(lost, titleOf)} can't be reopened: anything running or unsent in{" "}
 					{verb(lost.length, "it", "them")} is lost.
 				</p>
 			) : null}
@@ -309,22 +308,20 @@ export function LayoutPresetsMenu({ workSession }: WorkSessionActionProps) {
 	return (
 		<>
 			<DropdownMenu>
-				<TooltipProvider>
-					<Tooltip>
-						<TooltipTrigger
-							render={
-								<DropdownMenuTrigger
-									data-qa-id="chat-layouts-menu"
-									aria-label="Layouts"
-									render={<Button variant="ghost" size="icon-sm" disabled={pending} />}
-								/>
-							}
-						>
-							<PanelsTopLeftIcon className="size-3.5" aria-hidden />
-						</TooltipTrigger>
-						<TooltipContent side="bottom">Layouts</TooltipContent>
-					</Tooltip>
-				</TooltipProvider>
+				<Tooltip>
+					<TooltipTrigger
+						render={
+							<DropdownMenuTrigger
+								data-qa-id="chat-layouts-menu"
+								aria-label="Layouts"
+								render={<Button variant="ghost" size="icon-sm" disabled={pending} />}
+							/>
+						}
+					>
+						<PanelsTopLeftIcon className="size-3.5" aria-hidden />
+					</TooltipTrigger>
+					<TooltipContent side="bottom">Layouts</TooltipContent>
+				</Tooltip>
 				<DropdownMenuContent align="end">
 					<DropdownMenuGroup>
 						{presets.length === 0 ? (
@@ -392,150 +389,148 @@ export function LayoutPresetsMenu({ workSession }: WorkSessionActionProps) {
 								</EmptyHeader>
 							</Empty>
 						) : null}
-						<TooltipProvider>
-							<ItemGroup>
-								{presets.map((preset) => {
-									const isDefault = defaultPresetId === preset.id;
-									const defaultLabel = isDefault
-										? "Clear default layout"
-										: `Set ${preset.name} as default`;
-									return (
-										<Item
-											key={preset.id}
-											role="listitem"
-											variant="outline"
-											size="sm"
-											className="sm:flex-nowrap"
-										>
-											<ItemMedia variant="icon" className="text-muted-foreground">
-												<Tooltip>
-													<TooltipTrigger
-														render={
-															<Button
-																type="button"
-																variant="ghost"
-																size="icon-sm"
-																aria-label={defaultLabel}
-																aria-pressed={isDefault}
-																data-qa-id={`chat-layout-set-default-${preset.id}`}
-																disabled={pending}
-																onClick={() =>
-																	action.run(
-																		() => methods.setDefault({ id: isDefault ? null : preset.id }),
-																		() =>
-																			track("layout-preset-default-changed", {
-																				cleared: isDefault,
-																			}),
-																	)
-																}
-															/>
-														}
-													>
-														<StarIcon
-															aria-hidden
-															className={cn(isDefault && "fill-current text-yellow-500")}
+						<ItemGroup>
+							{presets.map((preset) => {
+								const isDefault = defaultPresetId === preset.id;
+								const defaultLabel = isDefault
+									? "Clear default layout"
+									: `Set ${preset.name} as default`;
+								return (
+									<Item
+										key={preset.id}
+										role="listitem"
+										variant="outline"
+										size="sm"
+										className="sm:flex-nowrap"
+									>
+										<ItemMedia variant="icon" className="text-muted-foreground">
+											<Tooltip>
+												<TooltipTrigger
+													render={
+														<Button
+															type="button"
+															variant="ghost"
+															size="icon-sm"
+															aria-label={defaultLabel}
+															aria-pressed={isDefault}
+															data-qa-id={`chat-layout-set-default-${preset.id}`}
+															disabled={pending}
+															onClick={() =>
+																action.run(
+																	() => methods.setDefault({ id: isDefault ? null : preset.id }),
+																	() =>
+																		track("layout-preset-default-changed", {
+																			cleared: isDefault,
+																		}),
+																)
+															}
 														/>
-													</TooltipTrigger>
-													<TooltipContent>{defaultLabel}</TooltipContent>
-												</Tooltip>
-											</ItemMedia>
-											<ItemContent className="min-w-0">
-												{renaming?.id === preset.id ? (
-													<form
-														onSubmit={(event) => {
-															event.preventDefault();
-															if (pending || !name.trim()) return;
-															action.run(
-																() => methods.rename({ id: preset.id, name: name.trim() }),
-																() => setRenaming(null),
-															);
-														}}
-													>
-														<Field orientation="horizontal">
-															<Input
-																aria-label="Layout name"
-																data-qa-id="chat-layout-name"
-																className="h-7"
-																value={name}
-																onChange={(event) => setName(event.target.value)}
-																maxLength={100}
-																disabled={pending}
-																autoFocus
-																onFocus={(event) => event.target.select()}
-																onKeyDown={(event) => {
-																	if (event.key !== "Escape") return;
-																	event.preventDefault();
-																	event.stopPropagation();
-																	if (!pending) cancelRename();
-																}}
-															/>
-															<Button
-																type="submit"
-																variant="ghost"
-																size="icon-sm"
-																aria-label="Save name"
-																data-qa-id="chat-layout-rename-save"
-																disabled={pending || !name.trim()}
-															>
-																<CheckIcon />
-															</Button>
-															<LayoutAction
-																label="Cancel rename"
-																qaId="chat-layout-rename-cancel"
-																disabled={pending}
-																onClick={cancelRename}
-															>
-																<XIcon />
-															</LayoutAction>
-														</Field>
-													</form>
-												) : (
-													<ItemTitle className="max-w-full">
-														<span className="truncate">{preset.name}</span>
-													</ItemTitle>
-												)}
-											</ItemContent>
-											{renaming?.id !== preset.id ? (
-												<ItemActions className="ml-auto gap-1">
-													<LayoutAction
-														disabled={pending || renaming !== null}
-														label={`Update ${preset.name} from current layout`}
-														qaId={`chat-layout-update-${preset.id}`}
-														onClick={() => openSave(preset)}
-													>
-														<SaveIcon />
-													</LayoutAction>
-													<LayoutAction
-														disabled={pending || renaming !== null}
-														label={`Rename ${preset.name}`}
-														qaId={`chat-layout-rename-${preset.id}`}
-														onClick={() => {
-															action.setError(null);
-															setRenaming(preset);
-															setName(preset.name);
-														}}
-													>
-														<PencilIcon />
-													</LayoutAction>
-													<LayoutAction
-														destructive
-														disabled={pending || renaming !== null}
-														label={`Delete ${preset.name}`}
-														qaId={`chat-layout-delete-${preset.id}`}
-														onClick={() => {
-															action.setError(null);
-															setDeleting(preset);
-														}}
-													>
-														<Trash2Icon />
-													</LayoutAction>
-												</ItemActions>
-											) : null}
-										</Item>
-									);
-								})}
-							</ItemGroup>
-						</TooltipProvider>
+													}
+												>
+													<StarIcon
+														aria-hidden
+														className={cn(isDefault && "fill-current text-yellow-500")}
+													/>
+												</TooltipTrigger>
+												<TooltipContent>{defaultLabel}</TooltipContent>
+											</Tooltip>
+										</ItemMedia>
+										<ItemContent className="min-w-0">
+											{renaming?.id === preset.id ? (
+												<form
+													onSubmit={(event) => {
+														event.preventDefault();
+														if (pending || !name.trim()) return;
+														action.run(
+															() => methods.rename({ id: preset.id, name: name.trim() }),
+															() => setRenaming(null),
+														);
+													}}
+												>
+													<Field orientation="horizontal">
+														<Input
+															aria-label="Layout name"
+															data-qa-id="chat-layout-name"
+															className="h-7"
+															value={name}
+															onChange={(event) => setName(event.target.value)}
+															maxLength={100}
+															disabled={pending}
+															autoFocus
+															onFocus={(event) => event.target.select()}
+															onKeyDown={(event) => {
+																if (event.key !== "Escape") return;
+																event.preventDefault();
+																event.stopPropagation();
+																if (!pending) cancelRename();
+															}}
+														/>
+														<Button
+															type="submit"
+															variant="ghost"
+															size="icon-sm"
+															aria-label="Save name"
+															data-qa-id="chat-layout-rename-save"
+															disabled={pending || !name.trim()}
+														>
+															<CheckIcon />
+														</Button>
+														<LayoutAction
+															label="Cancel rename"
+															qaId="chat-layout-rename-cancel"
+															disabled={pending}
+															onClick={cancelRename}
+														>
+															<XIcon />
+														</LayoutAction>
+													</Field>
+												</form>
+											) : (
+												<ItemTitle className="max-w-full">
+													<span className="truncate">{preset.name}</span>
+												</ItemTitle>
+											)}
+										</ItemContent>
+										{renaming?.id !== preset.id ? (
+											<ItemActions className="ml-auto gap-1">
+												<LayoutAction
+													disabled={pending || renaming !== null}
+													label={`Update ${preset.name} from current layout`}
+													qaId={`chat-layout-update-${preset.id}`}
+													onClick={() => openSave(preset)}
+												>
+													<SaveIcon />
+												</LayoutAction>
+												<LayoutAction
+													disabled={pending || renaming !== null}
+													label={`Rename ${preset.name}`}
+													qaId={`chat-layout-rename-${preset.id}`}
+													onClick={() => {
+														action.setError(null);
+														setRenaming(preset);
+														setName(preset.name);
+													}}
+												>
+													<PencilIcon />
+												</LayoutAction>
+												<LayoutAction
+													destructive
+													disabled={pending || renaming !== null}
+													label={`Delete ${preset.name}`}
+													qaId={`chat-layout-delete-${preset.id}`}
+													onClick={() => {
+														action.setError(null);
+														setDeleting(preset);
+													}}
+												>
+													<Trash2Icon />
+												</LayoutAction>
+											</ItemActions>
+										) : null}
+									</Item>
+								);
+							})}
+						</ItemGroup>
 					</div>
 					{errorAlert}
 					{pending ? <p role="status">Updating layouts...</p> : null}
@@ -564,7 +559,13 @@ export function LayoutPresetsMenu({ workSession }: WorkSessionActionProps) {
 					<AlertDialogHeader>
 						<AlertDialogTitle>Apply {confirming?.preset.name}?</AlertDialogTitle>
 						<AlertDialogDescription render={<div />} className="space-y-2">
-							{confirming ? <ClosingPanes panes={confirming.closing} reopens={reopens} /> : null}
+							{confirming ? (
+								<ClosingPanes
+									panes={confirming.closing}
+									reopens={reopens}
+									titleOf={(pane) => paneTitle(pane, implementationOf(kinds.byKey.get(pane.kind)))}
+								/>
+							) : null}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					{errorAlert}

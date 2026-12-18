@@ -31,3 +31,17 @@ be reconsidered if the payload size or platform matrix grows significantly.
   alive for headless consumers. It cannot self-heal (no runtime fetch).
 - `resolveBridge()` returns a discriminated `BridgeResolutionResult` so callers
   can log searched paths when the payload is not found.
+- Staging copies the payload as published, with one interim exception: it adds
+  `python/condarc.d/kilo-desktop-ssl-verify.yml` (`ssl_verify: truststore`).
+  It belongs in the payload build; staging skips it once a payload sets
+  `ssl_verify` itself.
+  Running the bridge straight from an unstaged `BRIDGE_PAYLOAD` directory does
+  not get it.
+- That default changes trust policy for managed machines. User config
+  (`~/.condarc`, `CONDARC`, `CONDA_SSL_VERIFY`) still overrides it, but
+  system-wide conda config (`C:\ProgramData\conda`, `/etc/conda`) ranks below
+  the payload's `condarc.d`. An admin who pinned `ssl_verify` machine-wide to a
+  narrow CA bundle gets every root in the OS certificate store instead, with no
+  notice. To keep a machine-wide value, mark it final
+  (`ssl_verify: /path/to/ca.pem  #!final`), or set it per user or through
+  `CONDARC` (a file named `.condarc`, `condarc` or ending in `.yml`/`.yaml`).

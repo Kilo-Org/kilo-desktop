@@ -19,7 +19,7 @@ const selectApp = (state: DomainObjectState<typeof KernelApp>) => state;
 const selectPlugins = (state: DomainObjectState<typeof KernelPlugins>) => state.plugins;
 
 const KERNEL_DESCRIPTION =
-	"The product-agnostic plugin runtime: the extension points, domain objects, object types and context keys every plugin can use.";
+	"The product-agnostic plugin runtime: the extension points, domain objects, entities and context keys every plugin can use.";
 
 /** A plugin, or the kernel: what it offers, contributes and needs. */
 export function OwnerDetail({

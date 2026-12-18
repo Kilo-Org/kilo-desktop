@@ -11,7 +11,7 @@ import {
 	type PaneLayout,
 } from "@kilo-desktop/pane-layout";
 
-import type { WorkSessionPanes } from "../../contracts";
+import type { Pane, WorkSessionPanes } from "../../contracts";
 
 /**
  * The canvas layout for a work session's panes: the saved layout with panes
@@ -22,6 +22,7 @@ import type { WorkSessionPanes } from "../../contracts";
 export function sessionLayout(
 	state: WorkSessionPanes,
 	layoutKindOf: (kind: string) => LayoutKind,
+	titleOf: (pane: Pane) => string = (pane) => pane.title,
 ): PaneLayout {
 	let layout = parseLayoutJson(state.layout) ?? createLayout([]);
 	const open = new Map(state.panes.map((pane) => [pane.id, pane]));
@@ -29,14 +30,12 @@ export function sessionLayout(
 		if (!open.has(placed.id)) layout = removePane(layout, placed.id);
 	}
 	for (const pane of state.panes) {
+		const title = titleOf(pane);
 		const placed = findPane(layout, pane.id);
 		if (!placed) {
-			layout = addPane(
-				layout,
-				descriptor({ id: pane.id, kind: layoutKindOf(pane.kind), title: pane.title }),
-			);
-		} else if (placed.title !== pane.title) {
-			layout = retitle(layout, pane.id, pane.title);
+			layout = addPane(layout, descriptor({ id: pane.id, kind: layoutKindOf(pane.kind), title }));
+		} else if (placed.title !== title) {
+			layout = retitle(layout, pane.id, title);
 		}
 	}
 	if (state.activePaneId && findPane(layout, state.activePaneId)) {

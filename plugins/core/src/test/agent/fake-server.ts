@@ -1,6 +1,8 @@
 import { vi } from "vitest";
 
 import type { AgentServerManager, ServerInput } from "../../main/agent";
+import { kiloInlineConfigContent } from "../../main/agent/kilo-inline-config";
+import { listManagedKiloPluginFiles } from "../../main/agent/managed-kilo-plugins";
 import type { KiloServerConnection, KiloServerStatus } from "../../main/agent/types";
 
 export const CONNECTION: KiloServerConnection = {
@@ -24,6 +26,7 @@ export class FakeServer implements AgentServerManager {
 	});
 	#spawnedEnv: Record<string, string> | undefined;
 	#spawnedEndpoint: unknown;
+	#lastSpawnedInlineConfigContent: string | undefined;
 	startGate: Promise<void> = Promise.resolve();
 
 	constructor(readonly input: ServerInput) {}
@@ -34,12 +37,20 @@ export class FakeServer implements AgentServerManager {
 	get isStarting() {
 		return this.status.status === "starting";
 	}
+	get lastSpawnedInlineConfigContent() {
+		return this.isRunning ? this.#lastSpawnedInlineConfigContent : undefined;
+	}
+	async previewInlineConfigContent() {
+		const files = await listManagedKiloPluginFiles(this.input.directories.managedPluginDirectory);
+		return kiloInlineConfigContent(files, CONNECTION.gatewayOrigin);
+	}
 	async ensureRunning() {
 		if (!this.isRunning) {
 			this.#set({ status: "starting" });
 			await this.startGate;
 			this.#spawnedEnv = this.input.contributedEnv.getMergedEnv();
 			this.#spawnedEndpoint = this.input.webMcpEndpoint();
+			this.#lastSpawnedInlineConfigContent = await this.previewInlineConfigContent();
 			this.spawns.push(this.#spawnedEnv);
 			this.endpoints.push(this.input.webMcpEndpoint());
 			this.#set({ status: "ready", baseUrl: CONNECTION.baseUrl, version: CONNECTION.version });
@@ -47,6 +58,7 @@ export class FakeServer implements AgentServerManager {
 		return CONNECTION;
 	}
 	async stop() {
+		this.#lastSpawnedInlineConfigContent = undefined;
 		this.#set({ status: "stopped" });
 	}
 	async setTelemetryEnabled(enabled: boolean) {

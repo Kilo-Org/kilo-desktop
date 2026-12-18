@@ -3,7 +3,7 @@ import {
 	KernelError,
 	mainHost,
 	type DomainObjectHandle,
-	type ObjectRef,
+	type EntityRef,
 	type PluginEntry,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
@@ -15,7 +15,7 @@ import {
 	BrowserPages,
 	DEFAULT_BROWSER_ICON_KEY,
 	normalizeBrowserUrl,
-	objectRefOfUrl,
+	entityRefOfUrl,
 	pageKey,
 	titleOfObject,
 	type BrowserPage,
@@ -49,7 +49,7 @@ function sameMetadata(a: Readonly<Record<string, string>>, b: Readonly<Record<st
 	return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 
-function sameObject(a: ObjectRef | undefined, b: ObjectRef) {
+function sameObject(a: EntityRef | undefined, b: EntityRef) {
 	return a?.type === b.type && a.id === b.id;
 }
 
@@ -75,7 +75,7 @@ export function createBrowserMainEntry(options: BrowserMainOptions = {}): Plugin
 				const pane =
 					panes && page.url ? findPane(panes, page.workSessionId, page.paneId) : undefined;
 				if (!panes || !pane) return;
-				const object = objectRefOfUrl(page.url, windows);
+				const object = entityRefOfUrl(page.url, windows);
 				const title = page.title.trim() || pane.title;
 				const iconKey = page.faviconUrl || DEFAULT_BROWSER_ICON_KEY;
 				const metadata = { ...pane.metadata, [BROWSER_PANE_METADATA.url]: page.url };

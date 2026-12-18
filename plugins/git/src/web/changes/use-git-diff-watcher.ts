@@ -13,7 +13,7 @@ import {
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 
-import { Repository } from "../../contracts";
+import { Repository, type DiffMode } from "../../contracts";
 import { repositoryTypeQuery } from "../shared/repository-queries";
 import { resolveDiffWatchScope } from "./lib/diff-watch-scope";
 import { Throttler } from "./lib/throttler";
@@ -92,6 +92,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 export interface UseGitDiffWatcherOptions {
 	/** Absolute workspace directory the diff is generated for. */
 	readonly directory: string;
+	/** Diff mode; `committed` watches git refs/HEAD only (skips working-tree edits). */
+	readonly mode?: DiffMode;
 	/** The loader's coalesced refresh; settles when the load it joined does. */
 	readonly refresh: () => Promise<void>;
 	/** Stops watching (no subscriptions, no scheduled refreshes). */
@@ -155,6 +157,7 @@ export interface UseGitDiffWatcherOptions {
  */
 export function useGitDiffWatcher({
 	directory,
+	mode = "uncommitted",
 	refresh,
 	paused,
 	visibility,
@@ -175,7 +178,7 @@ export function useGitDiffWatcher({
 	});
 
 	useEffect(() => {
-		coverChangesBefore(directory);
+		coverChangesBefore(`${directory}:${mode}`);
 		const throttler = new Throttler();
 		const runAutoRefresh = async (signal: AbortSignal): Promise<void> => {
 			await visibility.whenVisible(signal);
@@ -196,7 +199,7 @@ export function useGitDiffWatcher({
 		return () => {
 			throttler.dispose();
 		};
-	}, [changeCountRef, directory, pausedRef, refreshRef, visibility]);
+	}, [changeCountRef, directory, mode, pausedRef, refreshRef, visibility]);
 
 	useDebounce(
 		() => {
@@ -209,12 +212,12 @@ export function useGitDiffWatcher({
 
 	const repository = useDomainObject(Repository);
 	const { data: repositoryType } = useQuery(repositoryTypeQuery(repository, directory));
-	const scope = resolveDiffWatchScope(directory, repositoryType);
+	const scope = resolveDiffWatchScope(directory, repositoryType, mode);
 	const onFileChange = () => bumpChangeCount((count) => count + 1);
 	useFileChanges({
 		dirs: scope.workingTreeDirs,
 		excludes: scope.workingTreeExcludes,
-		enabled,
+		enabled: enabled && scope.workingTreeDirs.length > 0,
 		onFileChange,
 	});
 	useFileChanges({

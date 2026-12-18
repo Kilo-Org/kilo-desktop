@@ -1,4 +1,10 @@
-/** The Changes pane kind: one per work session, showing its folders' uncommitted changes. */
+import { z } from "zod";
+
+/** Which changes the Changes pane shows: working tree vs HEAD, or committed branch diff vs base. */
+export const diffModeSchema = z.enum(["uncommitted", "committed"]);
+export type DiffMode = z.output<typeof diffModeSchema>;
+
+/** The Changes pane kind: one per work session, showing its folders' uncommitted or committed changes. */
 export const CHANGES_PANE_KIND = "kilo.git/changes";
 
 /** Pane metadata an opener of the Changes pane may set. */

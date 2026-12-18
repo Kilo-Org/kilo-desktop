@@ -85,4 +85,81 @@ describe("resolveDiffWatchScope", () => {
 			"**/.git/worktrees/\\(x\\)/*",
 		]);
 	});
+
+	it("skips working-tree watching and watches HEAD plus common refs (and reftable) in committed mode", () => {
+		expect(resolveDiffWatchScope("/repo", regular("/repo", "/repo/.git"), "committed")).toEqual({
+			workingTreeDirs: [],
+			workingTreeExcludes: [],
+			gitDirIncludes: [
+				"/repo/.git/HEAD",
+				"/repo/.git/refs/heads/**",
+				"/repo/.git/refs/remotes/**",
+				"/repo/.git/packed-refs",
+				"/repo/.git/reftable/**",
+			],
+		});
+
+		expect(
+			resolveDiffWatchScope(
+				"/main/.kilo/worktrees/slug",
+				regular("/main/.kilo/worktrees/slug", "/main/.git/worktrees/slug1"),
+				"committed",
+			),
+		).toEqual({
+			workingTreeDirs: [],
+			workingTreeExcludes: [],
+			gitDirIncludes: [
+				"**/.git/worktrees/slug1/HEAD",
+				"**/.git/refs/heads/**",
+				"**/.git/refs/remotes/**",
+				"**/.git/packed-refs",
+				"**/.git/reftable/**",
+			],
+		});
+	});
+
+	it("resolves the common dir for bare, separate-git-dir, and submodule linked worktrees in committed mode", () => {
+		expect(
+			resolveDiffWatchScope(
+				"/worktrees/wt1",
+				regular("/worktrees/wt1", "/repos/foo.git/worktrees/wt1"),
+				"committed",
+			).gitDirIncludes,
+		).toEqual([
+			"/repos/foo.git/worktrees/wt1/HEAD",
+			"/repos/foo.git/refs/heads/**",
+			"/repos/foo.git/refs/remotes/**",
+			"/repos/foo.git/packed-refs",
+			"/repos/foo.git/reftable/**",
+		]);
+
+		expect(
+			resolveDiffWatchScope(
+				"/parent/sub-wt",
+				regular("/parent/sub-wt", "/parent/.git/modules/sub/worktrees/wt1"),
+				"committed",
+			).gitDirIncludes,
+		).toEqual([
+			"/parent/.git/modules/sub/worktrees/wt1/HEAD",
+			"/parent/.git/modules/sub/refs/heads/**",
+			"/parent/.git/modules/sub/refs/remotes/**",
+			"/parent/.git/modules/sub/packed-refs",
+			"/parent/.git/modules/sub/reftable/**",
+		]);
+
+		// Regular submodule (not a linked worktree): gitDir is its own common dir.
+		expect(
+			resolveDiffWatchScope(
+				"/parent/sub",
+				regular("/parent/sub", "/parent/.git/modules/sub"),
+				"committed",
+			).gitDirIncludes,
+		).toEqual([
+			"/parent/.git/modules/sub/HEAD",
+			"/parent/.git/modules/sub/refs/heads/**",
+			"/parent/.git/modules/sub/refs/remotes/**",
+			"/parent/.git/modules/sub/packed-refs",
+			"/parent/.git/modules/sub/reftable/**",
+		]);
+	});
 });

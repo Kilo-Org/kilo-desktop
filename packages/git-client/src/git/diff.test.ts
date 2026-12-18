@@ -13,7 +13,12 @@ import {
 	makeCommit,
 	noopLogger,
 } from "../test/util.js";
-import { createWorkingDirectoryPatch, GitPatchTooLargeError, type PatchExec } from "./diff.js";
+import {
+	createWorkingDirectoryPatch,
+	GitNoCommonAncestorError,
+	GitPatchTooLargeError,
+	type PatchExec,
+} from "./diff.js";
 import type { GitPatchFile } from "./diff.js";
 
 afterEach(cleanupTestDirs);
@@ -355,8 +360,8 @@ describe("createWorkingDirectoryPatch", () => {
 		expect(text).not.toContain("a.txt");
 	});
 
-	it("rejects a dash-prefixed commitish before any git exec", async () => {
-		// A dash-prefixed value would become an option to `rev-parse` /
+	it("rejects an empty or dash-prefixed commitish before any git exec", async () => {
+		// An empty or dash-prefixed value would become an option to `rev-parse` /
 		// `read-tree` (e.g. `--upload-pack=…`), so it must be rejected at
 		// the entry, not by the spawned git.
 		const exec = vi.fn(async () =>
@@ -365,7 +370,10 @@ describe("createWorkingDirectoryPatch", () => {
 
 		await expect(
 			createWorkingDirectoryPatch(exec, { commitish: "--upload-pack=evil" }),
-		).rejects.toThrow(/commitish/);
+		).rejects.toThrow(/Invalid commitish/);
+		await expect(createWorkingDirectoryPatch(exec, { commitish: "" })).rejects.toThrow(
+			/Invalid commitish/,
+		);
 		expect(exec).not.toHaveBeenCalled();
 	});
 
@@ -440,5 +448,206 @@ describe("createWorkingDirectoryPatch", () => {
 		expect(patch.patchPath.startsWith(`${baseDir}${sep}`)).toBe(true);
 		expect(patch.patchPath.endsWith(".patch")).toBe(true);
 		await removePatchFile(patch);
+	});
+});
+
+describe("createCommitRangePatch", () => {
+	it("diffs committed changes since merge-base and excludes working-tree edits and base-only commits", async () => {
+		const repoPath = await initialize("commit-range-basic");
+		await makeCommit(repoPath, {
+			entries: [
+				{ path: "shared.txt", contents: "base\n" },
+				{ path: "base-only.txt", contents: "base\n" },
+			],
+		});
+		const defaultBranch = (
+			await gitExec(["rev-parse", "--abbrev-ref", "HEAD"], repoPath)
+		).stdout.trim();
+		await gitExec(["checkout", "-b", "feature"], repoPath);
+		await makeCommit(repoPath, {
+			entries: [
+				{ path: "shared.txt", contents: "feature-committed\n" },
+				{ path: "added.txt", contents: "new file\n" },
+			],
+		});
+		// Advance the base branch so a two-dot diff would wrongly show base-only.txt.
+		await gitExec(["checkout", defaultBranch], repoPath);
+		await makeCommit(repoPath, {
+			entries: [{ path: "base-only.txt", contents: "advanced-on-base\n" }],
+		});
+		await gitExec(["checkout", "feature"], repoPath);
+		// Dirty the working tree with unstaged + untracked files — must be excluded.
+		await writeFile(join(repoPath, "shared.txt"), "uncommitted-edit\n");
+		await writeFile(join(repoPath, "untracked.txt"), "not committed\n");
+
+		const client = createGitClient({ path: repoPath, logger: noopLogger });
+		const patch = await client.createCommitRangePatch({ base: `refs/heads/${defaultBranch}` });
+		expect(patch).not.toBeNull();
+		const text = await readPatchText(patch!);
+		expect(text).toContain("diff --git a/shared.txt b/shared.txt");
+		expect(text).toContain("-base");
+		expect(text).toContain("+feature-committed");
+		expect(text).toContain("diff --git a/added.txt b/added.txt");
+		expect(text).not.toContain("uncommitted-edit");
+		expect(text).not.toContain("untracked.txt");
+		expect(text).not.toContain("base-only.txt");
+		await removePatchFile(patch!);
+	});
+
+	it("returns a zero-byte patch when HEAD equals the base commit", async () => {
+		const repoPath = await initialize("commit-range-empty");
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "same\n" }] });
+		const defaultBranch = (
+			await gitExec(["rev-parse", "--abbrev-ref", "HEAD"], repoPath)
+		).stdout.trim();
+
+		const client = createGitClient({ path: repoPath, logger: noopLogger });
+		const patch = await client.createCommitRangePatch({ base: `refs/heads/${defaultBranch}` });
+		expect(patch?.byteLength).toBe(0);
+		await removePatchFile(patch!);
+	});
+
+	it("returns a zero-byte patch on an unborn HEAD", async () => {
+		const repoPath = await initialize("commit-range-unborn");
+		const client = createGitClient({ path: repoPath, logger: noopLogger });
+		const patch = await client.createCommitRangePatch({ base: "refs/heads/main" });
+		expect(patch?.byteLength).toBe(0);
+		await removePatchFile(patch!);
+	});
+
+	it("returns null outside a git repository", async () => {
+		const dir = await createTestDir("commit-range-non-repo");
+		const client = createGitClient({ path: dir, logger: noopLogger });
+		expect(await client.createCommitRangePatch({ base: "refs/heads/main" })).toBeNull();
+	});
+
+	it("throws GitNoCommonAncestorError for unrelated histories (orphan branch)", async () => {
+		const repoPath = await initialize("commit-range-orphan");
+		await makeCommit(repoPath, { entries: [{ path: "main.txt", contents: "main\n" }] });
+		const defaultBranch = (
+			await gitExec(["rev-parse", "--abbrev-ref", "HEAD"], repoPath)
+		).stdout.trim();
+		await gitExec(["checkout", "--orphan", "orphan-branch"], repoPath);
+		await gitExec(["rm", "-rf", "."], repoPath);
+		await makeCommit(repoPath, { entries: [{ path: "orphan.txt", contents: "orphan\n" }] });
+
+		const client = createGitClient({ path: repoPath, logger: noopLogger });
+		await expect(
+			client.createCommitRangePatch({ base: `refs/heads/${defaultBranch}` }),
+		).rejects.toBeInstanceOf(GitNoCommonAncestorError);
+	});
+
+	it("rejects dash-prefixed base refs before spawning git", async () => {
+		const repoPath = await initialize("commit-range-dash");
+		const client = createGitClient({ path: repoPath, logger: noopLogger });
+		await expect(client.createCommitRangePatch({ base: "--all" })).rejects.toThrow(/Invalid base/u);
+	});
+
+	it("throws GitPatchTooLargeError and removes the temp patch when exceeding maxBytes", async () => {
+		const repoPath = await initialize("commit-range-too-large");
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "base\n" }] });
+		const defaultBranch = (
+			await gitExec(["rev-parse", "--abbrev-ref", "HEAD"], repoPath)
+		).stdout.trim();
+		await gitExec(["checkout", "-b", "feature"], repoPath);
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "x".repeat(500) }] });
+
+		const baseDir = await createTestDir("commit-range-limit");
+		const client = createGitClient({ path: repoPath, logger: noopLogger });
+		await expect(
+			client.createCommitRangePatch({
+				base: `refs/heads/${defaultBranch}`,
+				maxBytes: 10,
+				tempDir: baseDir,
+			}),
+		).rejects.toBeInstanceOf(GitPatchTooLargeError);
+		expect(await readdir(baseDir)).toEqual([]);
+	});
+
+	it("disambiguates a full refname when a tag shares the branch name", async () => {
+		const repoPath = await initialize("commit-range-tag-ambiguity");
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "v1\n" }] });
+		const defaultBranch = (
+			await gitExec(["rev-parse", "--abbrev-ref", "HEAD"], repoPath)
+		).stdout.trim();
+		// Create a tag at v1 with the exact same short name as the default branch,
+		// then advance the branch to v2 so refs/tags/<branch> and refs/heads/<branch> diverge.
+		await gitExec(["tag", defaultBranch], repoPath);
+		await makeCommit(repoPath, { entries: [{ path: "base-only.txt", contents: "on-branch\n" }] });
+		const branchTipSha = (await gitExec(["rev-parse", "HEAD"], repoPath)).stdout.trim();
+		await gitExec(["checkout", "-b", "feature"], repoPath);
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "v3\n" }] });
+
+		const client = createGitClient({ path: repoPath, logger: noopLogger });
+		const patch = await client.createCommitRangePatch({ base: `refs/heads/${defaultBranch}` });
+		const text = await readPatchText(patch!);
+		expect(patch?.mergeBase).toBe(branchTipSha);
+		expect(text).toContain("+v3");
+		expect(text).not.toContain("base-only.txt");
+		await removePatchFile(patch!);
+	});
+
+	it("skips a lazy base resolver for unborn HEAD and returns mergeBase/headSha on commits", async () => {
+		const repoPath = await initialize("commit-range-lazy-base");
+		const client = createGitClient({ path: repoPath, logger: noopLogger });
+		let resolverCalls = 0;
+
+		const unborn = await client.createCommitRangePatch({
+			base: async () => {
+				resolverCalls += 1;
+				return "refs/heads/main";
+			},
+		});
+		expect(unborn?.byteLength).toBe(0);
+		expect(unborn?.mergeBase).toBeUndefined();
+		expect(resolverCalls).toBe(0);
+		if (unborn) await removePatchFile(unborn);
+
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "v1\n" }] });
+		const baseSha = (await gitExec(["rev-parse", "HEAD"], repoPath)).stdout.trim();
+		const defaultBranch = (
+			await gitExec(["rev-parse", "--abbrev-ref", "HEAD"], repoPath)
+		).stdout.trim();
+		await gitExec(["checkout", "-b", "feature"], repoPath);
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "v2\n" }] });
+		const headSha = (await gitExec(["rev-parse", "HEAD"], repoPath)).stdout.trim();
+
+		const patch = await client.createCommitRangePatch({
+			base: async () => {
+				resolverCalls += 1;
+				return `refs/heads/${defaultBranch}`;
+			},
+		});
+		expect(resolverCalls).toBe(1);
+		expect(patch?.mergeBase).toBe(baseSha);
+		expect(patch?.headSha).toBe(headSha);
+		expect(await readPatchText(patch!)).toContain("+v2");
+		await removePatchFile(patch!);
+	});
+
+	it("pins the probed HEAD SHA when HEAD moves while resolving the lazy base", async () => {
+		const repoPath = await initialize("commit-range-pinned-head");
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "v1\n" }] });
+		const defaultBranch = (
+			await gitExec(["rev-parse", "--abbrev-ref", "HEAD"], repoPath)
+		).stdout.trim();
+		await gitExec(["checkout", "-b", "feature"], repoPath);
+		await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "v2\n" }] });
+		const firstHeadSha = (await gitExec(["rev-parse", "HEAD"], repoPath)).stdout.trim();
+
+		const client = createGitClient({ path: repoPath, logger: noopLogger });
+		const patch = await client.createCommitRangePatch({
+			base: async () => {
+				// Simulate a concurrent commit moving HEAD before merge-base and diff run.
+				await makeCommit(repoPath, { entries: [{ path: "file.txt", contents: "v3\n" }] });
+				return `refs/heads/${defaultBranch}`;
+			},
+		});
+
+		expect(patch?.headSha).toBe(firstHeadSha);
+		const text = await readPatchText(patch!);
+		expect(text).toContain("+v2");
+		expect(text).not.toContain("+v3");
+		await removePatchFile(patch!);
 	});
 });

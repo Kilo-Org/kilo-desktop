@@ -125,7 +125,6 @@ export class ChatApprovalSelectorPage {
 	async readApprovalLabel(): Promise<string> {
 		return (await getText(this.triggerLabel())).trim();
 	}
-
 	async verifyApprovalLabel(text: string): Promise<void> {
 		await expectElementToHaveText(this.triggerLabel(), text, {
 			message: `Approval selector should read "${text}"`,

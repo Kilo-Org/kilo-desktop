@@ -373,7 +373,6 @@ export class ChatComposerPage {
 		);
 	}
 
-	/** The attach control: role/name, focus order and visibility, our own chrome button. */
 	async verifyAttachControl(): Promise<void> {
 		await verifyNamedChromeButton("Add attachment");
 	}
@@ -397,34 +396,26 @@ export class ChatComposerPage {
 			["model", getLocatorByTestId("kilo-model-selector-trigger", { onlyVisible: true })],
 			["approval", getLocatorByTestId("kilo-approval-selector-trigger", { onlyVisible: true })],
 		];
-		const viewport = await getPage().evaluate(() => ({
-			width: window.innerWidth,
-			height: window.innerHeight,
-		}));
 		for (const [name, control] of controls) {
 			await expectElementToHaveCount(control, 1, {
 				message: `Exactly one ${name} control should render`,
 			});
-			const obscured = await control.evaluate((element) => {
+			const usable = await control.evaluate((element) => {
 				const rect = element.getBoundingClientRect();
 				const hit = document.elementFromPoint(
 					rect.left + rect.width / 2,
 					rect.top + rect.height / 2,
 				);
-				return hit !== null && !(hit === element || element.contains(hit));
+				const inWindow =
+					rect.left >= 0 &&
+					rect.top >= 0 &&
+					rect.right <= window.innerWidth &&
+					rect.bottom <= window.innerHeight;
+				return inWindow && hit !== null && (hit === element || element.contains(hit));
 			});
-			expect(obscured, `The ${name} control should not be obscured`).toBe(false);
-			const box = await boxOf(control, `The ${name} control`);
-			expect(box.x, `The ${name} control should start inside the window`).toBeGreaterThanOrEqual(0);
-			expect(box.y, `The ${name} control should start inside the window`).toBeGreaterThanOrEqual(0);
-			expect(
-				box.x + box.width,
-				`The ${name} control should end inside the window`,
-			).toBeLessThanOrEqual(viewport.width);
-			expect(
-				box.y + box.height,
-				`The ${name} control should end inside the window`,
-			).toBeLessThanOrEqual(viewport.height);
+			expect(usable, `The ${name} control should sit inside the window and not be obscured`).toBe(
+				true,
+			);
 		}
 	}
 

@@ -29,7 +29,6 @@ test("composer controls render, stay in view, and restore their values @packaged
 	await chatComposerPage.verifyComposerControlsInBounds();
 	await chatComposerPage.clearComposer();
 	await chatComposerPage.verifySendDisabled();
-
 	await chatModeSelectorPage.verifyTriggerLabel(modeLabels[defaultMode]);
 	await chatModeSelectorPage.openModeSelector();
 	await chatModeSelectorPage.verifyMenuOpen();
@@ -45,34 +44,30 @@ test("composer controls render, stay in view, and restore their values @packaged
 	await chatModeSelectorPage.verifyTriggerLabel(modeLabels[defaultMode]);
 
 	await chatModelSelectorPage.openModelSelector();
-	const originalModel = await chatModelSelectorPage.readSelectedModelName();
+	const originalModel = await chatModelSelectorPage.readSelectedModel();
 	await chatModelSelectorPage.verifyMenuOpen();
 	await chatModelSelectorPage.selectCustomProviderRail(CUSTOM_PROVIDER_ID);
 	await chatModelSelectorPage.selectModel(CUSTOM_MODEL_OPTION_ID);
-	await chatModelSelectorPage.verifyTriggerContains("e2e-stub-model");
 	await chatModelSelectorPage.openModelSelector();
-	await chatModelSelectorPage.verifySelectedOption(CUSTOM_MODEL_OPTION_ID);
+	await chatModelSelectorPage.verifySelectedModel(CUSTOM_MODEL_OPTION_ID, "e2e-stub-model");
 	await chatModelSelectorPage.closeWithEscape();
 	await chatModelSelectorPage.verifyMenuClosed();
-
 	const originalApproval = await chatApprovalSelectorPage.readApprovalLabel();
-	const originalApprovalMode = originalApproval === "Auto" ? "auto" : "manual";
-	const otherApprovalMode = originalApprovalMode === "auto" ? "manual" : "auto";
+	const originalMode = originalApproval === "Auto" ? "auto" : "manual";
+	const otherMode = originalMode === "auto" ? "manual" : "auto";
 	const selectApproval = async (mode: "auto" | "manual") =>
 		mode === "auto"
 			? chatApprovalSelectorPage.selectAutoApproval()
 			: chatApprovalSelectorPage.selectManualApproval();
 	await chatApprovalSelectorPage.openApprovalSelector();
-	await chatApprovalSelectorPage.verifyApprovalModeIsSelected(originalApprovalMode);
+	await chatApprovalSelectorPage.verifyApprovalModeIsSelected(originalMode);
 	await chatApprovalSelectorPage.closeWithEscape();
 	await chatApprovalSelectorPage.verifyApprovalMenuClosed();
 	await chatApprovalSelectorPage.openApprovalSelector();
-	await selectApproval(otherApprovalMode);
-	await chatApprovalSelectorPage.verifyApprovalLabel(
-		otherApprovalMode === "auto" ? "Auto" : "Manual",
-	);
+	await selectApproval(otherMode);
+	await chatApprovalSelectorPage.verifyApprovalLabel(otherMode === "auto" ? "Auto" : "Manual");
 	await chatApprovalSelectorPage.openApprovalSelector();
-	await selectApproval(originalApprovalMode);
+	await selectApproval(originalMode);
 	await chatApprovalSelectorPage.verifyApprovalLabel(originalApproval);
 
 	await chatModelSelectorPage.openModelSelector();

@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 import type { Locator } from "@playwright/test";
 import {
+	clear,
 	click,
 	clickByJS,
 	expectElementToBeHidden,
@@ -173,8 +174,16 @@ export class ChatModelSelectorPage {
 		await click(this.modelOption(modelId));
 	}
 
-	/** The selected model's name, read from the trigger so no list row has to be mounted. */
-	async readSelectedModelName(): Promise<string> {
+	/** The id of the mounted option the picker marks as current, if one is rendered. */
+	private async readMountedCurrentOptionId(): Promise<string | null> {
+		const selected = getLocator('[data-qa-id^="kilo-model-option-"][data-current="true"]');
+		if (!(await isElementVisible(selected))) return null;
+		const qaId = await getAttribute(selected, "data-qa-id");
+		return qaId ? qaId.slice(MODEL_OPTION_TEST_ID_PREFIX.length) : null;
+	}
+
+	/** The selected model's provider-qualified id and name, from the trigger and the current row. */
+	async readSelectedModel(): Promise<{ id: string; name: string }> {
 		const value = this.trigger().locator('[data-slot="model-selector-value"]');
 		if ((await getAttribute(value, "data-model-selected")) !== "true") {
 			throw new Error("The composer has no selected model to capture.");
@@ -183,31 +192,36 @@ export class ChatModelSelectorPage {
 			await getText(this.trigger().locator('[data-slot="model-selector-name"]'))
 		).trim();
 		if (!name) throw new Error("The composer model selector shows no model name to capture.");
-		return name;
+		let id = await this.readMountedCurrentOptionId();
+		if (!id) {
+			await this.searchModels(name);
+			id = await this.readMountedCurrentOptionId();
+			await clear(this.searchInput());
+		}
+		if (!id) throw new Error(`The selected model "${name}" could not be captured.`);
+		return { id, name };
 	}
 
-	async verifyTriggerContains(text: string): Promise<void> {
-		await expectElementToContainText(this.trigger(), text, {
-			message: `Model selector trigger should show "${text}"`,
+	/** The trigger names the selection and its option row is marked current. */
+	async verifySelectedModel(modelId: string, name: string): Promise<void> {
+		await expectElementToContainText(this.trigger(), name, {
+			message: `The model selector trigger should show "${name}"`,
 		});
-	}
-
-	async verifySelectedOption(modelId: string): Promise<void> {
 		await expectElementToHaveAttribute(this.modelOption(modelId), "data-current", "true", {
 			message: `Model option "${modelId}" should be the selected model`,
 		});
 	}
 
-	/** Re-selects the captured model by name; the picker must be open. */
-	async restoreModel(name: string): Promise<void> {
-		await this.searchModels(name);
-		const option = getLocator('[data-qa-id^="kilo-model-option-"]').filter({ hasText: name });
-		await expectElementToHaveCount(option, 1, {
-			message: `Searching for "${name}" should show exactly one model option`,
+	/** Re-selects the captured model by its provider-qualified id; the picker must be open. */
+	async restoreModel(model: { id: string; name: string }): Promise<void> {
+		await this.searchModels(model.id);
+		const option = this.modelOption(model.id);
+		await expectElementToBeVisible(option, {
+			message: `Searching for "${model.id}" should mount its model option`,
 		});
 		await click(option);
-		await expectElementToContainText(this.trigger(), name, {
-			message: `The model selector should show "${name}" again`,
+		await expectElementToContainText(this.trigger(), model.name, {
+			message: `The model selector should show "${model.name}" again`,
 		});
 	}
 

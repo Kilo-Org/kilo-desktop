@@ -248,6 +248,7 @@ describe("MovedToV2Dialog", () => {
 
 		await confirmDialog.getByRole("button", { name: "Install and restart" }).click();
 		await vi.waitFor(() => expect(install).toHaveBeenCalledOnce());
+		await expect.element(confirmDialog).not.toBeInTheDocument();
 	});
 
 	it("offers Download Kilo Desktop V2 on platforms that download updates in the browser", async () => {

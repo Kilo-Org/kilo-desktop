@@ -256,7 +256,10 @@ export function MovedToV2Dialog() {
 					open={confirmOpen}
 					state={updateState}
 					onOpenChange={setConfirmOpen}
-					onConfirm={() => void installUpdate()}
+					onConfirm={() => {
+						setConfirmOpen(false);
+						void installUpdate();
+					}}
 				/>
 			) : null}
 		</>

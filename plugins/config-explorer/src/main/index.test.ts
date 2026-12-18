@@ -32,6 +32,7 @@ function stubSnapshot(): ConfigInspectionSnapshot {
 			owners: {},
 		},
 		inlineContent: { source: "live", config: {}, rawRedacted: "{}" },
+		liveConfig: { status: "loaded", config: {}, rawRedacted: "{}" },
 		agents: { status: "loaded", agents: [] },
 		sessionPermission: null,
 		desktopTools: [],

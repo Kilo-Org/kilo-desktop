@@ -119,6 +119,34 @@ function makeSnapshot(input?: InspectConfigInput): ConfigInspectionSnapshot {
 				2,
 			),
 		},
+		liveConfig: {
+			status: "loaded",
+			config: {
+				mcp: {
+					desktop: {
+						type: "remote",
+						url: "http://127.0.0.1:54321/mcp",
+						headers: { Authorization: "[REDACTED]" },
+					},
+				},
+				agent: {
+					reviewer: {
+						permission: { edit: "deny" },
+					},
+				},
+				indexing: { kilo: { baseUrl: "https://api.kilo.ai" } },
+				plugin: ["@kilocode/kilo-indexing", "file:///app/kilo-plugins/caller-context.js"],
+				model: "anthropic/claude-sonnet-4-5",
+			},
+			rawRedacted: JSON.stringify(
+				{
+					plugin: ["@kilocode/kilo-indexing", "file:///app/kilo-plugins/caller-context.js"],
+					model: "anthropic/claude-sonnet-4-5",
+				},
+				undefined,
+				2,
+			),
+		},
 		agents: {
 			status: "loaded",
 			agents: [
@@ -596,5 +624,40 @@ describe("kilo.config-explorer", () => {
 		await expect
 			.element(page.getByTestId("config-explorer-trace-winner-layer"))
 			.toHaveTextContent("L6 Agent");
+	});
+
+	it("reconciles Config tab with live GET /config, flags disk drift, and renders effective server JSON in Raw layers", async () => {
+		await bootExplorer({
+			inspect: async (input) => {
+				const base = makeSnapshot(input);
+				return {
+					...base,
+					userGlobal: {
+						...base.userGlobal,
+						config: {
+							...base.userGlobal.config,
+							// Disk edited after server started -> drift against liveConfig.model
+							model: "anthropic/claude-opus-4-6",
+						},
+					},
+				};
+			},
+		});
+		await openConfigExplorerPanel();
+
+		await page.getByTestId("config-explorer-tab-config").click();
+		// Built-in plugin surfaced from GET /config alongside Desktop L5 plugin
+		await expect.element(page.getByText("@kilocode/kilo-indexing")).toBeVisible();
+		// Drift badge appears on model when disk model differs from running server's GET /config
+		const modelSection = page.getByTestId("config-explorer-section-model");
+		await expect
+			.element(modelSection.getByTestId("config-explorer-drift-badge"))
+			.toHaveTextContent("Server ≠ disk");
+		await expect.element(modelSection.getByText('"anthropic/claude-sonnet-4-5"')).toBeVisible();
+		await expect.element(modelSection.getByTestId("config-explorer-disk-diff")).toBeVisible();
+
+		// Raw layers tab shows the live redacted GET /config card
+		await page.getByTestId("config-explorer-tab-raw").click();
+		await expect.element(page.getByTestId("config-explorer-raw-live-config")).toBeVisible();
 	});
 });

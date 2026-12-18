@@ -94,6 +94,17 @@ async function fakeServer(
 					permission: [{ permission: "*", pattern: "*", action: "deny" }],
 				},
 			],
+			"/config": {
+				model: "anthropic/claude-sonnet-4-5",
+				plugin: ["@kilocode/kilo-indexing"],
+				mcp: {
+					corp: {
+						type: "remote",
+						url: "https://mcp.corp.local",
+						headers: { Authorization: "Bearer tok" },
+					},
+				},
+			},
 		};
 		response.end(JSON.stringify(bodies[url.pathname] ?? true));
 	});
@@ -388,5 +399,24 @@ describe("the Kilo chat client", () => {
 				permission: [{ permission: "*", pattern: "*", action: "deny" }],
 			},
 		]);
+	});
+
+	it("reads the server's merged effective config for a directory", async () => {
+		const { kilo, seen } = await connect();
+
+		const config = await kilo.getConfig("/projects/app");
+
+		expect(request(seen, "GET", "/config")).toMatchObject({ directory: "/projects/app" });
+		expect(config).toEqual({
+			model: "anthropic/claude-sonnet-4-5",
+			plugin: ["@kilocode/kilo-indexing"],
+			mcp: {
+				corp: {
+					type: "remote",
+					url: "https://mcp.corp.local",
+					headers: { Authorization: "Bearer tok" },
+				},
+			},
+		});
 	});
 });

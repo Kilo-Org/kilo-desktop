@@ -90,6 +90,8 @@ export interface KiloChatClient {
 	getChatPermission(directory: string, id: string): Promise<readonly PermissionRule[]>;
 	/** Resolved agent catalog (safe metadata + effective permission rules) for `directory`. */
 	listAgents(directory?: string): Promise<InspectedAgent[]>;
+	/** Effective merged config returned by Kilo's `GET /config` for `directory`. */
+	getConfig(directory?: string): Promise<Record<string, unknown>>;
 	/**
 	 * `archived: null` restores an archived chat; `metadata` replaces the
 	 * chat's metadata; `permission` is appended to the chat's rules, never
@@ -298,6 +300,12 @@ export function createKiloChatClient(connection: ServerConnection): KiloChatClie
 					},
 				];
 			});
+		},
+		async getConfig(directory) {
+			const { data } = await client.config.get(at(directory), options);
+			return data && typeof data === "object" && !Array.isArray(data)
+				? (data as Record<string, unknown>)
+				: {};
 		},
 		async generateBranchName(directory, sessionID, params) {
 			const { data } = await client.branchName.generate(

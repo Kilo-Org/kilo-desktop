@@ -83,6 +83,8 @@ export interface ConversationsService {
 	chatPermission(chatId: string): Promise<readonly PermissionRule[]>;
 	/** Read-only lookup of the running server's resolved agents and permission rules. */
 	listAgents(directory?: string): Promise<readonly InspectedAgent[]>;
+	/** Read-only lookup of the running server's merged effective config (`GET /config`). */
+	getConfig(directory?: string): Promise<Record<string, unknown>>;
 }
 
 const MAX_RECONNECT_DELAY_MS = 30_000;
@@ -864,6 +866,10 @@ export function provideConversations(
 		async listAgents(directory) {
 			const { client } = await connected();
 			return serverCall("list the server's agents", () => client.listAgents(directory));
+		},
+		async getConfig(directory) {
+			const { client } = await connected();
+			return serverCall("read the server's effective config", () => client.getConfig(directory));
 		},
 	};
 }

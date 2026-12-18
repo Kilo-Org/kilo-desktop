@@ -15,32 +15,53 @@ import {
 	type InspectConfigInput,
 	type InspectedAgent,
 	type InspectedAgentsLayer,
+	type LiveConfigLayer,
 	type PermissionRule,
 	type ServerStatus,
 	type SessionPermissionLayer,
 } from "../../contracts";
 import { redactConfigObject } from "./config-redaction";
 import type { ConversationsService } from "./conversations";
-import { GLOBAL_CONFIG_CANDIDATES, resolveGlobalConfigFile } from "./global-config-file";
+import { resolveGlobalConfigFile } from "./global-config-file";
 import type { KiloConfigManager } from "./KiloConfigManager";
 
 /** Hard byte cap before reading any config file into main-process memory. */
 export const MAX_CONFIG_FILE_BYTES = 1024 * 1024;
 
-/** Shared Kilo/OpenCode config filenames (excluding legacy global-only `config.json`). */
-const SHARED_PROJECT_FILENAMES = GLOBAL_CONFIG_CANDIDATES.filter((name) => name !== "config.json");
-
 /**
- * Project config filenames in ascending Kilo precedence order (lowest → highest).
- * Root-level files load before `.opencode/` and `.kilo/`, and `opencode.json`
- * loads before `opencode.jsonc`, `kilo.json`, `kilo.jsonc`.
+ * User-global config files in ascending Kilo CLI load order inside `~/.config/kilo/`.
+ * Verified empirically against bundled `kilo debug config`.
  */
-const PROJECT_CONFIG_LOAD_ORDER: readonly (readonly string[])[] = [
-	...[...SHARED_PROJECT_FILENAMES].reverse().map((name) => [name] as const),
+const GLOBAL_CONFIG_LOAD_ORDER: readonly string[] = [
+	"config.json",
+	"kilo.json",
+	"kilo.jsonc",
+	"opencode.json",
+	"opencode.jsonc",
+];
+
+/** Top-level root config files checked per directory from git root down to the workspace folder. */
+const PROJECT_ROOT_LEVEL_FILES: readonly (readonly string[])[] = [
+	["opencode.json"],
+	["opencode.jsonc"],
+	["kilo.json"],
+	["kilo.jsonc"],
+];
+
+/** Dot-directory config files checked per directory from git root down to the workspace folder. */
+const PROJECT_DOTDIR_FILES: readonly (readonly string[])[] = [
 	[".opencode", "opencode.json"],
 	[".opencode", "opencode.jsonc"],
+	[".kilo", "opencode.json"],
+	[".kilo", "opencode.jsonc"],
 	[".kilo", "kilo.json"],
 	[".kilo", "kilo.jsonc"],
+];
+
+/** Single-directory project config load order (lowest → highest). */
+const PROJECT_CONFIG_LOAD_ORDER: readonly (readonly string[])[] = [
+	...PROJECT_ROOT_LEVEL_FILES,
+	...PROJECT_DOTDIR_FILES,
 ];
 
 /** Top-level array keys that Kilo CLI concatenates and deduplicates across config files. */
@@ -51,6 +72,36 @@ async function isFile(filePath: string): Promise<boolean> {
 		return (await stat(filePath)).isFile();
 	} catch {
 		return false;
+	}
+}
+
+async function pathExists(targetPath: string): Promise<boolean> {
+	try {
+		await stat(targetPath);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Walks upward from `directory` to find the nearest enclosing `.git` root (file or
+ * directory, covering regular repos and worktrees). Returns directories in ascending
+ * `[gitRoot, ..., directory]` order, or `[directory]` if not inside a git repository.
+ */
+async function resolveProjectSearchDirs(directory: string): Promise<readonly string[]> {
+	const leafToRoot: string[] = [];
+	let current = path.resolve(directory);
+	for (;;) {
+		leafToRoot.push(current);
+		if (await pathExists(path.join(current, ".git"))) {
+			return leafToRoot.reverse();
+		}
+		const parent = path.dirname(current);
+		if (parent === current) {
+			return [path.resolve(directory)];
+		}
+		current = parent;
 	}
 }
 
@@ -106,23 +157,35 @@ async function resolveProjectConfigFiles(directory: string): Promise<
 			readonly files: readonly { readonly path: string; readonly realPath: string }[];
 	  }
 > {
-	let canonicalRoot: string;
+	const searchDirs = await resolveProjectSearchDirs(directory);
+	let canonicalBoundary: string;
 	try {
-		canonicalRoot = await realpath(directory);
+		canonicalBoundary = await realpath(searchDirs[0]!);
 	} catch {
 		return { kind: "absent", fallbackPath: path.join(directory, ".kilo", "kilo.json") };
 	}
 
+	const candidatePaths: string[] = [];
+	for (const dir of searchDirs) {
+		for (const segments of PROJECT_ROOT_LEVEL_FILES) {
+			candidatePaths.push(path.join(dir, ...segments));
+		}
+	}
+	for (const dir of searchDirs) {
+		for (const segments of PROJECT_DOTDIR_FILES) {
+			candidatePaths.push(path.join(dir, ...segments));
+		}
+	}
+
 	const files: { readonly path: string; readonly realPath: string }[] = [];
-	for (const segments of PROJECT_CONFIG_LOAD_ORDER) {
-		const candidate = path.join(directory, ...segments);
+	for (const candidate of candidatePaths) {
 		let candidateReal: string;
 		try {
 			candidateReal = await realpath(candidate);
 		} catch {
 			continue;
 		}
-		if (!isContainedInRoot(canonicalRoot, candidateReal)) {
+		if (!isContainedInRoot(canonicalBoundary, candidateReal)) {
 			return {
 				kind: "escaped",
 				path: candidate,
@@ -256,6 +319,62 @@ export async function readRedactedConfigFile(filePath: string): Promise<ConfigFi
 	};
 }
 
+async function readUserGlobalConfigLayer(userConfigDirectory: string): Promise<ConfigFileLayer> {
+	const existingFiles: string[] = [];
+	for (const fileName of GLOBAL_CONFIG_LOAD_ORDER) {
+		const candidate = path.join(userConfigDirectory, fileName);
+		if (await isFile(candidate)) {
+			existingFiles.push(candidate);
+		}
+	}
+
+	if (existingFiles.length === 0) {
+		const fallback = await resolveGlobalConfigFile(userConfigDirectory);
+		return {
+			path: fallback.path,
+			exists: false,
+			config: null,
+			rawRedacted: null,
+		};
+	}
+
+	const primaryPath = existingFiles.at(-1)!;
+	if (existingFiles.length === 1) {
+		return readRedactedConfigFile(primaryPath);
+	}
+
+	let merged: Record<string, unknown> = {};
+	const errors: string[] = [];
+	for (const filePath of existingFiles) {
+		const layer = await readRedactedConfigFile(filePath);
+		if (layer.parseError) {
+			errors.push(`${path.basename(filePath)}: ${layer.parseError}`);
+		} else if (layer.config) {
+			merged = mergeConfigObjects(merged, layer.config, false);
+		}
+	}
+
+	if (errors.length === existingFiles.length) {
+		return {
+			path: primaryPath,
+			files: existingFiles,
+			exists: true,
+			config: null,
+			rawRedacted: null,
+			parseError: errors.join("; "),
+		};
+	}
+
+	return {
+		path: primaryPath,
+		files: existingFiles,
+		exists: true,
+		config: merged,
+		rawRedacted: formatRedactedJson(merged),
+		...(errors.length > 0 ? { parseError: errors.join("; ") } : {}),
+	};
+}
+
 async function readProjectConfigLayer(directory: string): Promise<ConfigFileLayer> {
 	const resolved = await resolveProjectConfigFiles(directory);
 	if (resolved.kind === "absent") {
@@ -277,6 +396,7 @@ async function readProjectConfigLayer(directory: string): Promise<ConfigFileLaye
 		return { ...single, path: primaryPath };
 	}
 
+	const allPaths = resolved.files.map((file) => file.path);
 	let merged: Record<string, unknown> = {};
 	const errors: string[] = [];
 	for (const file of resolved.files) {
@@ -291,6 +411,7 @@ async function readProjectConfigLayer(directory: string): Promise<ConfigFileLaye
 	if (errors.length === resolved.files.length) {
 		return {
 			path: primaryPath,
+			files: allPaths,
 			exists: true,
 			config: null,
 			rawRedacted: null,
@@ -300,6 +421,7 @@ async function readProjectConfigLayer(directory: string): Promise<ConfigFileLaye
 
 	return {
 		path: primaryPath,
+		files: allPaths,
 		exists: true,
 		config: merged,
 		rawRedacted: formatRedactedJson(merged),
@@ -319,7 +441,7 @@ export interface InspectKiloConfigDeps {
 	}>;
 	readonly conversations: Pick<
 		ConversationsService,
-		"chatSummary" | "chatPermission" | "listAgents"
+		"chatSummary" | "chatPermission" | "listAgents" | "getConfig"
 	>;
 	readonly now?: () => number;
 }
@@ -375,6 +497,31 @@ async function readConfigDirLayer(
 		rawRedacted: formatRedactedJson(redacted),
 		owners: { ...snapshot.owners },
 	};
+}
+
+async function readLiveConfigLayer(
+	directory: string | undefined,
+	deps: Pick<InspectKiloConfigDeps, "conversations" | "isServerRunning">,
+): Promise<LiveConfigLayer> {
+	if (!deps.isServerRunning()) {
+		return { status: "server-stopped", config: null, rawRedacted: null };
+	}
+	try {
+		const raw = await deps.conversations.getConfig(directory);
+		const redacted = redactConfigObject(raw);
+		return {
+			status: "loaded",
+			config: redacted,
+			rawRedacted: formatRedactedJson(redacted),
+		};
+	} catch (error) {
+		return {
+			status: "unavailable",
+			config: null,
+			rawRedacted: null,
+			error: error instanceof Error ? error.message : String(error),
+		};
+	}
 }
 
 async function readAgentsLayer(
@@ -469,23 +616,16 @@ export async function inspectKiloConfig(
 	}
 	const chatId = input?.chatId;
 
-	const [userFile, project, configDir, inlineRaw, agents, sessionPermission] = await Promise.all([
-		resolveGlobalConfigFile(deps.userConfigDirectory),
-		directory ? readProjectConfigLayer(directory) : Promise.resolve(null),
-		readConfigDirLayer(deps.kiloConfig),
-		deps.readInlineConfig(),
-		readAgentsLayer(directory, deps),
-		chatId ? readSessionPermissionLayer(chatId, deps) : Promise.resolve(null),
-	]);
-
-	const userGlobal: ConfigFileLayer = userFile.exists
-		? await readRedactedConfigFile(userFile.path)
-		: {
-				path: userFile.path,
-				exists: false,
-				config: null,
-				rawRedacted: null,
-			};
+	const [userGlobal, project, configDir, inlineRaw, liveConfig, agents, sessionPermission] =
+		await Promise.all([
+			readUserGlobalConfigLayer(deps.userConfigDirectory),
+			directory ? readProjectConfigLayer(directory) : Promise.resolve(null),
+			readConfigDirLayer(deps.kiloConfig),
+			deps.readInlineConfig(),
+			readLiveConfigLayer(directory, deps),
+			readAgentsLayer(directory, deps),
+			chatId ? readSessionPermissionLayer(chatId, deps) : Promise.resolve(null),
+		]);
 
 	return {
 		inspectedAt: (deps.now ?? Date.now)(),
@@ -494,6 +634,7 @@ export async function inspectKiloConfig(
 		project,
 		configDir,
 		inlineContent: parseRedactedInlineConfig(inlineRaw.raw, inlineRaw.source),
+		liveConfig,
 		agents,
 		sessionPermission,
 		desktopTools: listDesktopTools(deps.sdk),

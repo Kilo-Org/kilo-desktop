@@ -301,6 +301,7 @@ export function ConfigExplorerPanel() {
 							<TabsContent value="raw" className="min-w-0">
 								<RawLayersTab
 									layers={model.layers}
+									liveConfig={model.liveConfig}
 									selectedLayer={selectedLayer}
 									onRevealPath={revealPath}
 									writeClipboard={writeClipboard}

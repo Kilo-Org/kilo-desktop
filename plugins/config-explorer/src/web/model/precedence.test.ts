@@ -57,6 +57,11 @@ function makeSnapshot(overrides: Partial<ConfigInspectionSnapshot> = {}): Config
 			},
 			rawRedacted: "{}",
 		},
+		liveConfig: {
+			status: "server-stopped",
+			config: null,
+			rawRedacted: null,
+		},
 		agents: {
 			status: "loaded",
 			agents: [],
@@ -865,5 +870,103 @@ describe("evaluatePermissionTrace", () => {
 		expect(unavailableModel.layers.find((l) => l.id === "agent")?.statusNote).toContain(
 			"connection refused",
 		);
+	});
+
+	it("reconciles Config sections against live GET /config (built-in entries, resolved env placeholders, and disk drift)", () => {
+		const snapshot = makeSnapshot({
+			userGlobal: {
+				path: "/Users/dev/.config/kilo/kilo.jsonc",
+				files: ["/Users/dev/.config/kilo/kilo.json", "/Users/dev/.config/kilo/kilo.jsonc"],
+				exists: true,
+				config: {
+					model: "anthropic/claude-opus-4-6",
+					pending_disk_key: "new-on-disk",
+				},
+				rawRedacted: "{}",
+			},
+			liveConfig: {
+				status: "loaded",
+				config: {
+					$schema: "https://app.kilo.ai/config.json",
+					// Empty built-in buckets should not clutter the Config tab
+					agent: {},
+					mode: {},
+					instruction_origins: {},
+					// Built-in Kilo plugins + Desktop inline plugin
+					plugin: [
+						"@kilocode/kilo-indexing",
+						"@kilocode/plugin-atomic-chat",
+						"file:///app/kilo-plugins/caller-context.js",
+					],
+					// Resolved {env:...} placeholders for mcp.desktop (NOT drift!)
+					mcp: {
+						desktop: {
+							type: "remote",
+							url: "http://127.0.0.1:54321/mcp",
+							enabled: true,
+						},
+					},
+					indexing: { kilo: { baseUrl: "https://api.kilo.ai" } },
+					// Server still has older model value than edited disk file -> value-differs drift
+					model: "anthropic/claude-sonnet-4-5",
+					// Markdown command loaded by kilo serve (not in JSON config files)
+					command: {
+						review: { description: "Review PR" },
+					},
+				},
+				rawRedacted: '{"model":"anthropic/claude-sonnet-4-5"}',
+			},
+		});
+
+		const model = resolveConfigExplorerModel(snapshot, { agent: "code" });
+
+		// Multi-file L2 metadata propagates onto the layer summary
+		expect(model.layers.find((l) => l.id === "user-global")?.files).toEqual([
+			"/Users/dev/.config/kilo/kilo.json",
+			"/Users/dev/.config/kilo/kilo.jsonc",
+		]);
+
+		// Built-in plugins appear alongside Desktop inline plugin, keeping L5 provenance on Desktop's plugin
+		const pluginSection = model.configSections.find((s) => s.name === "plugin");
+		expect(pluginSection?.entries.map((e) => [e.key, e.winningLayer, e.serverDrift])).toEqual([
+			["@kilocode/kilo-indexing", "builtin", "server-only"],
+			["@kilocode/plugin-atomic-chat", "builtin", "server-only"],
+			["file:///app/kilo-plugins/caller-context.js", "inline-content", undefined],
+		]);
+
+		// Resolved {env:...} placeholders on mcp.desktop show live resolved values without false drift
+		const mcpDesktop = model.configSections
+			.find((s) => s.name === "mcp")
+			?.entries.find((e) => e.key === "desktop");
+		expect(mcpDesktop?.winningLayer).toBe("config-dir");
+		expect(mcpDesktop?.owner).toBe("kilo.agent");
+		expect(mcpDesktop?.serverDrift).toBeUndefined();
+		expect(mcpDesktop?.value).toEqual({
+			type: "remote",
+			url: "http://127.0.0.1:54321/mcp",
+			enabled: true,
+		});
+
+		// Model differs between running server and disk -> displays live server value & flags value-differs
+		const modelEntry = model.configSections.find((s) => s.name === "model")?.entries[0];
+		expect(modelEntry?.value).toBe("anthropic/claude-sonnet-4-5");
+		expect(modelEntry?.diskValue).toBe("anthropic/claude-opus-4-6");
+		expect(modelEntry?.serverDrift).toBe("value-differs");
+		expect(modelEntry?.winningLayer).toBe("user-global");
+
+		// Disk-only key not yet loaded by running server is flagged disk-only
+		const pendingEntry = model.configSections.find((s) => s.name === "pending_disk_key")
+			?.entries[0];
+		expect(pendingEntry?.serverDrift).toBe("disk-only");
+
+		// Server-only non-empty section (`command`) is surfaced; empty `{}` sections are skipped
+		expect(model.configSections.find((s) => s.name === "command")?.entries[0]).toMatchObject({
+			key: "review",
+			winningLayer: "builtin",
+			serverDrift: "server-only",
+		});
+		expect(model.configSections.find((s) => s.name === "agent")).toBeUndefined();
+		expect(model.configSections.find((s) => s.name === "instruction_origins")).toBeUndefined();
+		expect(model.layers.find((l) => l.id === "builtin")?.configSectionCount).toBeGreaterThan(0);
 	});
 });

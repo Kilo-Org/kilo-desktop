@@ -39,6 +39,9 @@ export class FakeKiloChats implements KiloChatClient {
 	/** Resolved agents returned by `listAgents` (default and per-directory). */
 	agents: InspectedAgent[] = [];
 	agentsByDirectory: Record<string, InspectedAgent[]> = {};
+	/** Effective config returned by `getConfig` (default and per-directory). */
+	config: Record<string, unknown> = {};
+	configByDirectory: Record<string, Record<string, unknown>> = {};
 	readonly writes: Write[] = [];
 	readonly reads: string[] = [];
 	/** Settle HTTP separately from push(session.drained), including failures arriving after abort. */
@@ -152,6 +155,12 @@ export class FakeKiloChats implements KiloChatClient {
 			...agent,
 			permission: agent.permission.map((rule) => ({ ...rule })),
 		}));
+	}
+	async getConfig(directory?: string) {
+		this.reads.push(`config ${directory ?? "-"}`);
+		if (this.failing.has("getConfig")) throw new Error("offline");
+		const cfg = directory ? (this.configByDirectory[directory] ?? this.config) : this.config;
+		return structuredClone(cfg);
 	}
 	/** Holds `call` (`fork`, `update`, `handoff`) after it is recorded until the returned release runs. */
 	hold(call: string): () => void {

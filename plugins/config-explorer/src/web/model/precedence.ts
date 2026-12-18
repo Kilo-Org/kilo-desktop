@@ -66,6 +66,7 @@ export interface LayerSummary {
 	readonly status: LayerStatus;
 	readonly statusNote?: string;
 	readonly path?: string;
+	readonly files?: readonly string[];
 	readonly canReveal?: boolean;
 	readonly permissionCount: number;
 	readonly configSectionCount: number;
@@ -97,12 +98,20 @@ export interface ConfigEntryContribution {
 	readonly value: unknown;
 }
 
+export type ConfigServerDrift = "server-only" | "value-differs" | "disk-only";
+
 export interface MergedConfigEntry {
 	readonly key: string;
 	readonly value: unknown;
 	readonly winningLayer: LayerId;
 	readonly owner?: string;
 	readonly contributions: readonly ConfigEntryContribution[];
+	/** Set when live `GET /config` differs from what disk L2–L5 layers predict. */
+	readonly serverDrift?: ConfigServerDrift;
+	/** Disk-predicted value when `serverDrift === "value-differs"`. */
+	readonly diskValue?: unknown;
+	/** Provenance note for entries sourced directly from `kilo serve`. */
+	readonly note?: string;
 }
 
 export interface ConfigSectionView {
@@ -130,6 +139,7 @@ export interface ConfigExplorerModel {
 	readonly allPermissionRules: readonly SourcedPermissionRule[];
 	readonly effectivePermissions: readonly EffectivePermissionRule[];
 	readonly configSections: readonly ConfigSectionView[];
+	readonly liveConfig: ConfigInspectionSnapshot["liveConfig"];
 	readonly desktopTools: readonly DesktopToolInfo[];
 }
 
@@ -1016,6 +1026,257 @@ function buildConfigSections(layerInputs: readonly ConfigLayerInput[]): ConfigSe
 	});
 }
 
+const LIVE_SERVER_NOTE = "Loaded by kilo serve (GET /config)";
+const ENV_OR_FILE_PLACEHOLDER = /\{(?:env|file):[^}]+\}/;
+
+function isEmptyContainer(value: unknown): boolean {
+	if (Array.isArray(value)) return value.length === 0;
+	if (isPlainRecord(value)) return Object.keys(value).length === 0;
+	return false;
+}
+
+/**
+ * Compares a live `GET /config` value against a disk L2–L5 value, treating
+ * `{env:...}` / `{file:...}` placeholders on disk as resolved rather than drifted.
+ */
+function valuesMatchModuloEnv(liveVal: unknown, diskVal: unknown): boolean {
+	if (
+		typeof diskVal === "string" &&
+		ENV_OR_FILE_PLACEHOLDER.test(diskVal) &&
+		typeof liveVal === "string"
+	) {
+		return true;
+	}
+	if (Array.isArray(liveVal) && Array.isArray(diskVal)) {
+		return (
+			liveVal.length === diskVal.length &&
+			liveVal.every((item, idx) => valuesMatchModuloEnv(item, diskVal[idx]))
+		);
+	}
+	if (isPlainRecord(liveVal) && isPlainRecord(diskVal)) {
+		const liveKeys = Object.keys(liveVal);
+		const diskKeys = Object.keys(diskVal);
+		if (liveKeys.length !== diskKeys.length) return false;
+		return liveKeys.every(
+			(key) => key in diskVal && valuesMatchModuloEnv(liveVal[key], diskVal[key]),
+		);
+	}
+	return Object.is(liveVal, diskVal);
+}
+
+function compareSectionNames(a: string, b: string): number {
+	const ia = KNOWN_SECTION_ORDER.indexOf(a as (typeof KNOWN_SECTION_ORDER)[number]);
+	const ib = KNOWN_SECTION_ORDER.indexOf(b as (typeof KNOWN_SECTION_ORDER)[number]);
+	if (ia !== -1 && ib !== -1) return ia - ib;
+	if (ia !== -1) return -1;
+	if (ib !== -1) return 1;
+	return a.localeCompare(b);
+}
+
+function buildServerOnlySection(sectionName: string, liveVal: unknown): ConfigSectionView {
+	if (isPlainRecord(liveVal)) {
+		const entries: MergedConfigEntry[] = Object.keys(liveVal)
+			.sort((a, b) => a.localeCompare(b))
+			.map((key) => ({
+				key,
+				value: liveVal[key],
+				winningLayer: "builtin" as const,
+				contributions: [{ layer: "builtin" as const, value: liveVal[key] }],
+				serverDrift: "server-only" as const,
+				note: LIVE_SERVER_NOTE,
+			}));
+		return { name: sectionName, kind: "map", entries };
+	}
+	if (Array.isArray(liveVal)) {
+		if (CONCAT_LIST_SECTIONS.has(sectionName)) {
+			let nonStringIndex = 0;
+			const entries: MergedConfigEntry[] = liveVal.map((element) => {
+				const key = typeof element === "string" ? element : `[${nonStringIndex++}]`;
+				return {
+					key,
+					value: element,
+					winningLayer: "builtin" as const,
+					contributions: [{ layer: "builtin" as const, value: element }],
+					serverDrift: "server-only" as const,
+					note: LIVE_SERVER_NOTE,
+				};
+			});
+			return { name: sectionName, kind: "list", entries };
+		}
+		return {
+			name: sectionName,
+			kind: "list",
+			entries: [
+				{
+					key: sectionName,
+					value: liveVal,
+					winningLayer: "builtin",
+					contributions: [{ layer: "builtin", value: liveVal }],
+					serverDrift: "server-only",
+					note: LIVE_SERVER_NOTE,
+				},
+			],
+		};
+	}
+	return {
+		name: sectionName,
+		kind: "scalar",
+		entries: [
+			{
+				key: sectionName,
+				value: liveVal,
+				winningLayer: "builtin",
+				contributions: [{ layer: "builtin", value: liveVal }],
+				serverDrift: "server-only",
+				note: LIVE_SERVER_NOTE,
+			},
+		],
+	};
+}
+
+/**
+ * Reconciles disk-merged L2–L5 config sections against the running server's
+ * redacted `GET /config` payload so the Config tab always shows the actual
+ * effective server values while preserving L2–L5 provenance and highlighting drift.
+ */
+function reconcileConfigWithLiveServer(
+	diskSections: readonly ConfigSectionView[],
+	liveConfig: Record<string, unknown>,
+): ConfigSectionView[] {
+	const diskByName = new Map(diskSections.map((section) => [section.name, section]));
+	const allNames = new Set<string>(diskByName.keys());
+	for (const key of Object.keys(liveConfig)) {
+		if (key === "permission" || key === "$schema") continue;
+		if (!diskByName.has(key) && isEmptyContainer(liveConfig[key])) continue;
+		allNames.add(key);
+	}
+
+	const orderedNames = [...allNames].sort(compareSectionNames);
+	const result: ConfigSectionView[] = [];
+
+	for (const sectionName of orderedNames) {
+		const diskSection = diskByName.get(sectionName);
+		const hasLive = sectionName in liveConfig;
+		const liveVal = liveConfig[sectionName];
+
+		if (!diskSection) {
+			if (hasLive) result.push(buildServerOnlySection(sectionName, liveVal));
+			continue;
+		}
+
+		if (!hasLive) {
+			result.push({
+				...diskSection,
+				entries: diskSection.entries.map((entry) => ({
+					...entry,
+					serverDrift: "disk-only" as const,
+				})),
+			});
+			continue;
+		}
+
+		if (diskSection.kind === "map" && isPlainRecord(liveVal)) {
+			const reconciledEntries: MergedConfigEntry[] = [];
+			const seenKeys = new Set<string>();
+			for (const entry of diskSection.entries) {
+				seenKeys.add(entry.key);
+				if (!(entry.key in liveVal)) {
+					reconciledEntries.push({ ...entry, serverDrift: "disk-only" });
+				} else if (valuesMatchModuloEnv(liveVal[entry.key], entry.value)) {
+					reconciledEntries.push({ ...entry, value: liveVal[entry.key] });
+				} else {
+					reconciledEntries.push({
+						...entry,
+						value: liveVal[entry.key],
+						diskValue: entry.value,
+						serverDrift: "value-differs",
+					});
+				}
+			}
+			for (const key of Object.keys(liveVal).sort((a, b) => a.localeCompare(b))) {
+				if (seenKeys.has(key)) continue;
+				reconciledEntries.push({
+					key,
+					value: liveVal[key],
+					winningLayer: "builtin",
+					contributions: [{ layer: "builtin", value: liveVal[key] }],
+					serverDrift: "server-only",
+					note: LIVE_SERVER_NOTE,
+				});
+			}
+			reconciledEntries.sort(
+				(a, b) =>
+					LAYER_META[a.winningLayer].rank - LAYER_META[b.winningLayer].rank ||
+					a.key.localeCompare(b.key),
+			);
+			result.push({ name: sectionName, kind: "map", entries: reconciledEntries });
+			continue;
+		}
+
+		if (
+			diskSection.kind === "list" &&
+			CONCAT_LIST_SECTIONS.has(sectionName) &&
+			Array.isArray(liveVal)
+		) {
+			const diskByKey = new Map(diskSection.entries.map((entry) => [entry.key, entry]));
+			const liveKeys = new Set<string>();
+			const entries: MergedConfigEntry[] = [];
+			let nonStringIndex = 0;
+			for (const element of liveVal) {
+				const key = typeof element === "string" ? element : `[${nonStringIndex++}]`;
+				if (liveKeys.has(key)) continue;
+				liveKeys.add(key);
+				const diskEntry = diskByKey.get(key);
+				if (diskEntry) {
+					entries.push(diskEntry);
+				} else {
+					entries.push({
+						key,
+						value: element,
+						winningLayer: "builtin",
+						contributions: [{ layer: "builtin", value: element }],
+						serverDrift: "server-only",
+						note: LIVE_SERVER_NOTE,
+					});
+				}
+			}
+			for (const diskEntry of diskSection.entries) {
+				if (!liveKeys.has(diskEntry.key)) {
+					entries.push({ ...diskEntry, serverDrift: "disk-only" });
+				}
+			}
+			result.push({ name: sectionName, kind: "list", entries });
+			continue;
+		}
+
+		const firstDisk = diskSection.entries[0];
+		if (!firstDisk) {
+			result.push(buildServerOnlySection(sectionName, liveVal));
+			continue;
+		}
+		if (valuesMatchModuloEnv(liveVal, firstDisk.value)) {
+			result.push({
+				...diskSection,
+				entries: [{ ...firstDisk, value: liveVal }],
+			});
+		} else {
+			result.push({
+				...diskSection,
+				entries: [
+					{
+						...firstDisk,
+						value: liveVal,
+						diskValue: firstDisk.value,
+						serverDrift: "value-differs",
+					},
+				],
+			});
+		}
+	}
+
+	return result;
+}
+
 /**
  * Resolves a redacted `ConfigInspectionSnapshot` into the 8-layer precedence
  * waterfall, provenance-attributed effective permissions (with shadowed rules),
@@ -1308,6 +1569,28 @@ export function resolveConfigExplorerModel(
 		};
 	};
 
+	const diskConfigSections = buildConfigSections([
+		{ layer: "user-global", config: snapshot.userGlobal.config },
+		{ layer: "project", config: snapshot.project?.config ?? null },
+		{
+			layer: "config-dir",
+			config: snapshot.configDir.config,
+			ownerFor: (section, key) => snapshot.configDir.owners[`${section}:${key}`],
+		},
+		{
+			layer: "inline-content",
+			config: snapshot.inlineContent.config,
+			ownerFor: () => "kilo.core",
+		},
+	]);
+	const configSections =
+		snapshot.liveConfig.status === "loaded" && snapshot.liveConfig.config
+			? reconcileConfigWithLiveServer(diskConfigSections, snapshot.liveConfig.config)
+			: diskConfigSections;
+	const builtinConfigSectionCount = configSections.filter((section) =>
+		section.entries.some((entry) => entry.winningLayer === "builtin"),
+	).length;
+
 	const agentMeta = agentLayerMeta();
 	const sessionMeta = sessionStatus();
 
@@ -1319,7 +1602,7 @@ export function resolveConfigExplorerModel(
 				: 'Lowest precedence — default agent rules (MCP tools default to "allow").',
 			status: "active",
 			permissionCount: builtinPermCount,
-			configSectionCount: 0,
+			configSectionCount: builtinConfigSectionCount,
 			rawRedacted: liveL1Rules
 				? JSON.stringify(liveL1Rules, undefined, 2)
 				: JSON.stringify(BUILTIN_RAW_CONFIG, undefined, 2),
@@ -1329,6 +1612,7 @@ export function resolveConfigExplorerModel(
 			description: 'Shared with Kilo CLI & VS Code — where Kilo persists "Always allow" rules.',
 			status: fileLayerStatus(snapshot.userGlobal, userGlobalPermCount, userGlobalSections.length),
 			path: snapshot.userGlobal.path,
+			...(snapshot.userGlobal.files ? { files: snapshot.userGlobal.files } : {}),
 			canReveal: snapshot.userGlobal.exists,
 			permissionCount: userGlobalPermCount,
 			configSectionCount: userGlobalSections.length,
@@ -1337,13 +1621,14 @@ export function resolveConfigExplorerModel(
 		},
 		{
 			...LAYER_META.project,
-			description: "Workspace-level .kilo/kilo.json(c) or opencode.json(c).",
+			description: "Workspace-level .kilo/kilo.json(c) or opencode.json(c) (up to git root).",
 			status: snapshot.project
 				? fileLayerStatus(snapshot.project, projectPermCount, projectSections.length)
 				: "unselected",
 			...(snapshot.project
 				? {
 						path: snapshot.project.path,
+						...(snapshot.project.files ? { files: snapshot.project.files } : {}),
 						canReveal: snapshot.project.exists,
 						...(snapshot.project.parseError ? { parseError: snapshot.project.parseError } : {}),
 					}
@@ -1416,21 +1701,6 @@ export function resolveConfigExplorerModel(
 		},
 	];
 
-	const configSections = buildConfigSections([
-		{ layer: "user-global", config: snapshot.userGlobal.config },
-		{ layer: "project", config: snapshot.project?.config ?? null },
-		{
-			layer: "config-dir",
-			config: snapshot.configDir.config,
-			ownerFor: (section, key) => snapshot.configDir.owners[`${section}:${key}`],
-		},
-		{
-			layer: "inline-content",
-			config: snapshot.inlineContent.config,
-			ownerFor: () => "kilo.core",
-		},
-	]);
-
 	const availableAgents = discoverAvailableAgents(
 		snapshot.agents.status === "loaded" ? snapshot.agents.agents : [],
 		[
@@ -1448,6 +1718,7 @@ export function resolveConfigExplorerModel(
 		allPermissionRules: allRules,
 		effectivePermissions: buildEffectivePermissions(allRules, mergeShadowedById),
 		configSections,
+		liveConfig: snapshot.liveConfig,
 		desktopTools: snapshot.desktopTools,
 	};
 }

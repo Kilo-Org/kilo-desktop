@@ -239,6 +239,26 @@ export class KernelApplication {
 		);
 	}
 
+	/**
+	 * False when the app must not open the folder: a newer build wrote it after
+	 * main.ts checked, or a migration failed (its backup stays; it retries next
+	 * launch). Quitting releases the single-instance lock for the next launch.
+	 */
+	#upgradeDataFolder(): boolean {
+		try {
+			const dataFolder = upgradeDataFolder(this.#app.getPath("userData"), {
+				appVersion: this.#app.metadata.appVersion,
+			});
+			if (dataFolder.kind === "ready") return true;
+			this.#logger.warn(
+				`Not opening data a newer build wrote (data version ${dataFolder.dataVersion}).`,
+			);
+		} catch (error) {
+			this.#logger.error("Could not upgrade the data folder.", error);
+		}
+		return false;
+	}
+
 	async start(): Promise<void> {
 		this.#logAppSessionStart();
 		const identity = getAppIdentity(this.#app.metadata.isPackaged ? RELEASE_TRACK : "development");
@@ -247,9 +267,10 @@ export class KernelApplication {
 			this.#app.quit();
 			return;
 		}
-		upgradeDataFolder(this.#app.getPath("userData"), {
-			appVersion: this.#app.metadata.appVersion,
-		});
+		if (!this.#upgradeDataFolder()) {
+			this.#app.quit();
+			return;
+		}
 		this.#isDevelopment = !this.#app.metadata.isPackaged;
 		configureTrustedSchemes(this.#isDevelopment);
 		restoreNativeThemeFromPreferences(this.preferences);

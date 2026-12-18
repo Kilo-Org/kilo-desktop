@@ -122,6 +122,51 @@ describe("upgradeDataFolder", () => {
 		).toThrow("disk full");
 		expect(recorded()).toEqual({ dataVersion: 2, writtenBy: "1.5.0" });
 	});
+
+	it("keeps the first backup when a migration that failed partway is retried", () => {
+		const store = path.join(userData, "store.json");
+		writeFileSync(store, '{"old":true}');
+		const halfDone: DataMigration = {
+			to: 2,
+			files: ["store.json"],
+			migrate: (dir) => {
+				writeFileSync(path.join(dir, "store.json"), '{"half":true}');
+				throw new Error("disk full");
+			},
+		};
+		const upgrade = () =>
+			upgradeDataFolder(userData, {
+				appVersion: "1.5.0",
+				buildVersion: 2,
+				migrations: [halfDone],
+				now,
+			});
+
+		expect(upgrade).toThrow("disk full");
+		expect(upgrade).toThrow("disk full");
+
+		expect(
+			readFileSync(
+				path.join(userData, "backups", "data-version-2-2026-11-27T10-00-00Z", "store.json"),
+				"utf8",
+			),
+		).toBe('{"old":true}');
+	});
+
+	it("reports a folder a build with a higher data version wrote and leaves its record alone", () => {
+		record({ dataVersion: 3, writtenBy: "1.9.0" });
+
+		expect(
+			upgradeDataFolder(userData, { appVersion: "1.5.0", buildVersion: 2, migrations: [], now }),
+		).toEqual({ kind: "newer", dataVersion: 3, writtenBy: "1.9.0" });
+		expect(recorded()).toEqual({ dataVersion: 3, writtenBy: "1.9.0" });
+	});
+
+	it("reports the folder ready once it is at this build's data version", () => {
+		expect(
+			upgradeDataFolder(userData, { appVersion: "1.5.0", buildVersion: 1, migrations: [], now }),
+		).toEqual({ kind: "ready" });
+	});
 });
 
 describe("refuseNewerData", () => {
@@ -153,6 +198,15 @@ describe("refuseNewerData", () => {
 		await refuseNewerData({ kind: "newer", dataVersion: 3, writtenBy: null }, ui);
 
 		expect(ui.openExternal).not.toHaveBeenCalled();
+		expect(ui.quit).toHaveBeenCalledOnce();
+	});
+
+	it("still quits when the dialog can't be shown", async () => {
+		const ui = deps(0);
+		ui.showMessageBox.mockRejectedValue(new Error("no display"));
+
+		await refuseNewerData({ kind: "newer", dataVersion: 3, writtenBy: null }, ui);
+
 		expect(ui.quit).toHaveBeenCalledOnce();
 	});
 });

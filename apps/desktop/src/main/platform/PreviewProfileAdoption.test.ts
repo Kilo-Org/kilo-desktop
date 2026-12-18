@@ -15,6 +15,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { DATA_VERSION_FILE } from "./dataVersion.js";
 import { adoptPreviewProfile, type ProfileFileSystem } from "./PreviewProfileAdoption.js";
 
 const SHARED = "Kilo Desktop";
@@ -106,6 +107,19 @@ describe("adoptPreviewProfile", () => {
 		expect(adoptPreviewProfile(appData, SHARED, NOW, realFs())).toEqual({
 			outcome: "skipped",
 			reason: "shared-profile-newer",
+		});
+		expect(markerIn(SHARED)).toBe("stable");
+		expect(markerIn(PREVIEW)).toBe("preview");
+	});
+
+	it("keeps a shared profile a build with a higher data version wrote, however old the Preview profile's use", () => {
+		const shared = profile(SHARED, "stable", new Date("2026-11-01"));
+		writeFileSync(path.join(shared, DATA_VERSION_FILE), JSON.stringify({ dataVersion: 99 }));
+		profile(PREVIEW, "preview", new Date("2026-11-20"));
+
+		expect(adoptPreviewProfile(appData, SHARED, NOW, realFs())).toEqual({
+			outcome: "skipped",
+			reason: "shared-data-newer",
 		});
 		expect(markerIn(SHARED)).toBe("stable");
 		expect(markerIn(PREVIEW)).toBe("preview");

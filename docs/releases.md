@@ -51,7 +51,8 @@ Preview build adopts that folder as `Kilo Desktop` when it was used more recentl
 newest of `Local State`, `Preferences` and `preferences.json`): a `Kilo Desktop` it replaces is renamed to
 `Kilo Desktop (backup <timestamp>)`, and the old path becomes a link to the shared folder, because
 chats started without a workspace keep absolute folders inside it. Nothing is merged or deleted.
-The adoption is skipped while a running build holds either folder's lock, and a failed step
+The adoption is skipped while a running build holds either folder's lock, or when the shared folder
+holds data from a higher data version (see Data version), and a failed step
 is rolled back and retried on the next launch; until then, a launch where the step failed or the
 Preview profile was locked runs on the Preview profile, so a fresh shared profile never looks newer
 than it. Stable builds never adopt; a Preview user who
@@ -76,7 +77,9 @@ one by hand, and Preview and Stable share data. Saved data therefore changes add
 (new fields and files only). A change an older build can't read safely (a field renamed,
 repurposed or reformatted) raises `DATA_VERSION` in `apps/desktop/src/main/platform/dataVersion.ts`
 and adds a `DataMigration`, which backs up the files it changes to `backups/` in the data folder
-before migrating. The folder records the version in `data-version.json`. On launch, before anything
+before migrating. A migration can't yet change `preferences.json`, `kernel/native-theme.json` or
+`kernel/user-plugins.json`: they are open before the upgrade runs, so the first one that needs to
+moves the upgrade ahead of them. The folder records the version in `data-version.json`. On launch, before anything
 opens the folder, a build whose data version is lower than the folder's refuses to start and offers
 the latest download instead. Builds released before the guard can't check, so the first raise
 should ship at least one Stable release after it. The Kilo CLI's own database (chats, sign-in) is

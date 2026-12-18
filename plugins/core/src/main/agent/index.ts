@@ -278,6 +278,7 @@ export async function activateAgent(
 					const record = daemons()?.getState().daemons[SERVER_DAEMON_KEY];
 					if (record?.status === "failed" || record?.status === "stopped") {
 						await daemons()?.methods.restart({ key: SERVER_DAEMON_KEY });
+						if (movedToV2) throw movedToV2;
 					}
 					return server.ensureRunning();
 				},
@@ -312,6 +313,8 @@ export async function activateAgent(
 						next.message,
 						next.detail ? { detail: next.detail } : undefined,
 					);
+				} else if (next.status === "ready" || next.status === "error") {
+					movedToV2 = undefined;
 				}
 				status.setState(publicStatus(next));
 				if (next.status === "error") daemonContext?.fail(new Error(next.message));

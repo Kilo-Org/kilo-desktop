@@ -226,6 +226,51 @@ describe("the Kilo server", () => {
 			await eventually(() => expect(daemonStatus(kernel)).toBe("ready"));
 			expect(serverOf(kernel).getState()).toEqual({ status: "ready", version: "7.8.17" });
 		});
+
+		it("does not spawn a second time when connect restarts a failed daemon that discovers moved-to-v2", async () => {
+			vi.useFakeTimers({ shouldAdvanceTime: true });
+			const { kernel, server } = await boot([], { showWindow: false });
+			server.startFailure = { status: "error", message: "Initial generic crash." };
+			await kernel.windowShown();
+			await vi.advanceTimersByTimeAsync(10_000);
+			await eventually(() => expect(daemonStatus(kernel)).toBe("failed"));
+
+			const attemptsBeforeConnect = server.attempts;
+			server.startFailure = moved;
+			await expect(serverOf(kernel).methods.connect(undefined)).rejects.toMatchObject({
+				message: moved.message,
+			});
+			expect(server.attempts).toBe(attemptsBeforeConnect + 1);
+		});
+
+		it("clears movedToV2 when a racing restart recovers to ready after an in-flight start fails with moved-to-v2", async () => {
+			const { kernel, server } = await boot([], { showWindow: false });
+			let releaseStart!: () => void;
+			server.startGate = new Promise<void>((resolve) => {
+				releaseStart = resolve;
+			});
+			server.startFailure = moved;
+			// Mirror KiloServerManager.restart(): await the in-flight start before spawning anew.
+			server.restart.mockImplementation(async () => {
+				await server.startGate;
+				server.input.onStatusChange(moved);
+				server.startFailure = undefined;
+				await server.stop();
+				return server.ensureRunning();
+			});
+
+			const shown = kernel.windowShown();
+			await eventually(() => expect(server.isStarting).toBe(true));
+
+			const restartPromise = serverOf(kernel).methods.restart(undefined);
+			releaseStart();
+			await Promise.all([restartPromise, shown]);
+
+			expect(serverOf(kernel).getState()).toEqual({ status: "ready", version: "7.8.17" });
+			await expect(serverOf(kernel).methods.connect(undefined)).resolves.toMatchObject({
+				version: "7.8.17",
+			});
+		});
 	});
 
 	it("releases a directory's instance on the running server, and nothing while it is stopped", async () => {

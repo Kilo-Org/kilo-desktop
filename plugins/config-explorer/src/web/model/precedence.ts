@@ -426,6 +426,18 @@ function discoverAvailableAgents(
 	return [...seen];
 }
 
+export function discoverAvailableAgentsFromSnapshot(snapshot: ConfigInspectionSnapshot): string[] {
+	return discoverAvailableAgents(
+		snapshot.agents.status === "loaded" ? snapshot.agents.agents : [],
+		[
+			snapshot.userGlobal.config,
+			snapshot.project?.config ?? null,
+			snapshot.configDir.config,
+			snapshot.inlineContent.config,
+		],
+	);
+}
+
 function rulesEqual(
 	a: PermissionRule,
 	b: Pick<PermissionRule, "permission" | "pattern" | "action">,
@@ -487,25 +499,25 @@ interface DecomposedLiveAgent {
 function splitAgentTail(
 	tail: readonly PermissionRule[],
 	agentConfigLeaves: readonly MergedPermLeaf[],
+	liveAgentConfigLeaves: readonly MergedPermLeaf[],
 ): {
 	readonly preConfig: readonly PermissionRule[];
 	readonly guardrails: readonly PermissionRule[];
 } {
-	if (agentConfigLeaves.length === 0) {
-		return { preConfig: dedupeSliceKeepLast(tail), guardrails: [] };
+	const anchors = [agentConfigLeaves, liveAgentConfigLeaves].filter((anchor) => anchor.length > 0);
+	for (const anchor of anchors) {
+		const aHits = findAllSubsequences(tail, anchor);
+		if (aHits.length === 0) continue;
+		const aLast = aHits.at(-1)!;
+		const earlierRanges = aHits
+			.slice(0, -1)
+			.map((start) => [start, start + anchor.length] as const);
+		return {
+			preConfig: dedupeSliceKeepLast(excludeRanges(tail.slice(0, aLast), earlierRanges)),
+			guardrails: dedupeSliceKeepLast(tail.slice(aLast + anchor.length)),
+		};
 	}
-	const aHits = findAllSubsequences(tail, agentConfigLeaves);
-	if (aHits.length === 0) {
-		return { preConfig: dedupeSliceKeepLast(tail), guardrails: [] };
-	}
-	const aLast = aHits.at(-1)!;
-	const earlierRanges = aHits
-		.slice(0, -1)
-		.map((start) => [start, start + agentConfigLeaves.length] as const);
-	return {
-		preConfig: dedupeSliceKeepLast(excludeRanges(tail.slice(0, aLast), earlierRanges)),
-		guardrails: dedupeSliceKeepLast(tail.slice(aLast + agentConfigLeaves.length)),
-	};
+	return { preConfig: dedupeSliceKeepLast(tail), guardrails: [] };
 }
 
 /**
@@ -520,25 +532,33 @@ function decomposeLiveAgentPermissions(
 	topLevelLeaves: readonly MergedPermLeaf[],
 	agentConfigLeaves: readonly MergedPermLeaf[],
 	inlineSource: "live" | "preview",
+	liveTopLevelLeaves: readonly MergedPermLeaf[] = [],
+	liveAgentConfigLeaves: readonly MergedPermLeaf[] = [],
 ): DecomposedLiveAgent {
 	const liveRules = liveAgent.permission;
-	if (topLevelLeaves.length > 0) {
-		const tHits = findAllSubsequences(liveRules, topLevelLeaves);
+	const topLevelAnchors = [topLevelLeaves, liveTopLevelLeaves].filter(
+		(anchor) => anchor.length > 0,
+	);
+	for (const anchor of topLevelAnchors) {
+		const tHits = findAllSubsequences(liveRules, anchor);
 		if (tHits.length > 0) {
 			const tLast = tHits.at(-1)!;
 			const earlierRanges = tHits
 				.slice(0, -1)
-				.map((start) => [start, start + topLevelLeaves.length] as const);
+				.map((start) => [start, start + anchor.length] as const);
 			const l1Rules = dedupeSliceKeepLast(excludeRanges(liveRules.slice(0, tLast), earlierRanges));
 			const tail = splitAgentTail(
-				liveRules.slice(tLast + topLevelLeaves.length),
+				liveRules.slice(tLast + anchor.length),
 				agentConfigLeaves,
+				liveAgentConfigLeaves,
 			);
 			return { hasLiveL1: true, l1Rules, ...tail };
 		}
+	}
 
-		// If a disk config file was edited after `kilo serve` started, anchor on L5
-		// (`KILO_CONFIG_CONTENT`), which matches the running server's spawn env.
+	if (topLevelLeaves.length > 0) {
+		// If liveConfig was unavailable and disk config drifted after `kilo serve` started,
+		// anchor on L5 (`KILO_CONFIG_CONTENT`), which matches the running server's spawn env.
 		if (inlineSource === "live") {
 			const inlineLeaves = topLevelLeaves.filter((leaf) => leaf.layer === "inline-content");
 			const iHits = findAllSubsequences(liveRules, inlineLeaves);
@@ -567,6 +587,7 @@ function decomposeLiveAgentPermissions(
 				const tail = splitAgentTail(
 					liveRules.slice(iLast + inlineLeaves.length),
 					agentConfigLeaves,
+					liveAgentConfigLeaves,
 				);
 				return { hasLiveL1: true, l1Rules, ...tail };
 			}
@@ -576,22 +597,25 @@ function decomposeLiveAgentPermissions(
 		return {
 			hasLiveL1: false,
 			l1Rules: [],
-			...splitAgentTail(liveRules, agentConfigLeaves),
+			...splitAgentTail(liveRules, agentConfigLeaves, liveAgentConfigLeaves),
 		};
 	}
 
-	if (agentConfigLeaves.length > 0) {
-		const aHits = findAllSubsequences(liveRules, agentConfigLeaves);
+	const agentAnchors = [agentConfigLeaves, liveAgentConfigLeaves].filter(
+		(anchor) => anchor.length > 0,
+	);
+	for (const anchor of agentAnchors) {
+		const aHits = findAllSubsequences(liveRules, anchor);
 		if (aHits.length > 0) {
 			const aLast = aHits.at(-1)!;
 			const earlierRanges = aHits
 				.slice(0, -1)
-				.map((start) => [start, start + agentConfigLeaves.length] as const);
+				.map((start) => [start, start + anchor.length] as const);
 			return {
 				hasLiveL1: true,
 				l1Rules: dedupeSliceKeepLast(excludeRanges(liveRules.slice(0, aLast), earlierRanges)),
 				preConfig: [],
-				guardrails: dedupeSliceKeepLast(liveRules.slice(aLast + agentConfigLeaves.length)),
+				guardrails: dedupeSliceKeepLast(liveRules.slice(aLast + anchor.length)),
 			};
 		}
 	}
@@ -939,11 +963,10 @@ function buildConfigSections(layerInputs: readonly ConfigLayerInput[]): ConfigSe
 						contributions: ConfigEntryContribution[];
 					}
 				>();
-				let nonStringIndex = 0;
 				for (const item of rawContributions) {
 					if (!Array.isArray(item.value)) continue;
 					for (const element of item.value) {
-						const key = typeof element === "string" ? element : `[${nonStringIndex++}]`;
+						const key = concatListItemKey(element);
 						const owner = item.ownerFor?.(sectionName, key);
 						const contrib: ConfigEntryContribution = {
 							layer: item.layer,
@@ -1029,6 +1052,31 @@ function buildConfigSections(layerInputs: readonly ConfigLayerInput[]): ConfigSe
 const LIVE_SERVER_NOTE = "Loaded by kilo serve (GET /config)";
 const ENV_OR_FILE_PLACEHOLDER = /\{(?:env|file):[^}]+\}/;
 
+/**
+ * Stable identity key for elements inside concatenated list sections (`plugin`, `instructions`):
+ * plain strings key by value, Kilo plugin tuples `[spec, options]` key by specifier, and
+ * arbitrary structured values key by canonical JSON so list ordering shifts never collide.
+ */
+function concatListItemKey(element: unknown): string {
+	if (typeof element === "string") return element;
+	if (Array.isArray(element) && typeof element[0] === "string") return element[0];
+	try {
+		return JSON.stringify(element);
+	} catch {
+		return String(element);
+	}
+}
+
+function highestWinningLayer(entries: readonly MergedConfigEntry[]): LayerId {
+	let winner: LayerId = entries[0]?.winningLayer ?? "builtin";
+	for (const entry of entries) {
+		if (LAYER_META[entry.winningLayer].rank > LAYER_META[winner].rank) {
+			winner = entry.winningLayer;
+		}
+	}
+	return winner;
+}
+
 function isEmptyContainer(value: unknown): boolean {
 	if (Array.isArray(value)) return value.length === 0;
 	if (isPlainRecord(value)) return Object.keys(value).length === 0;
@@ -1089,18 +1137,14 @@ function buildServerOnlySection(sectionName: string, liveVal: unknown): ConfigSe
 	}
 	if (Array.isArray(liveVal)) {
 		if (CONCAT_LIST_SECTIONS.has(sectionName)) {
-			let nonStringIndex = 0;
-			const entries: MergedConfigEntry[] = liveVal.map((element) => {
-				const key = typeof element === "string" ? element : `[${nonStringIndex++}]`;
-				return {
-					key,
-					value: element,
-					winningLayer: "builtin" as const,
-					contributions: [{ layer: "builtin" as const, value: element }],
-					serverDrift: "server-only" as const,
-					note: LIVE_SERVER_NOTE,
-				};
-			});
+			const entries: MergedConfigEntry[] = liveVal.map((element) => ({
+				key: concatListItemKey(element),
+				value: element,
+				winningLayer: "builtin" as const,
+				contributions: [{ layer: "builtin" as const, value: element }],
+				serverDrift: "server-only" as const,
+				note: LIVE_SERVER_NOTE,
+			}));
 			return { name: sectionName, kind: "list", entries };
 		}
 		return {
@@ -1221,14 +1265,22 @@ function reconcileConfigWithLiveServer(
 			const diskByKey = new Map(diskSection.entries.map((entry) => [entry.key, entry]));
 			const liveKeys = new Set<string>();
 			const entries: MergedConfigEntry[] = [];
-			let nonStringIndex = 0;
 			for (const element of liveVal) {
-				const key = typeof element === "string" ? element : `[${nonStringIndex++}]`;
+				const key = concatListItemKey(element);
 				if (liveKeys.has(key)) continue;
 				liveKeys.add(key);
 				const diskEntry = diskByKey.get(key);
 				if (diskEntry) {
-					entries.push(diskEntry);
+					if (valuesMatchModuloEnv(element, diskEntry.value)) {
+						entries.push({ ...diskEntry, value: element });
+					} else {
+						entries.push({
+							...diskEntry,
+							value: element,
+							diskValue: diskEntry.value,
+							serverDrift: "value-differs",
+						});
+					}
 				} else {
 					entries.push({
 						key,
@@ -1246,6 +1298,36 @@ function reconcileConfigWithLiveServer(
 				}
 			}
 			result.push({ name: sectionName, kind: "list", entries });
+			continue;
+		}
+
+		// Handle shape mismatches where disk has a multi-entry map or concat list
+		// while the running server has a scalar/different shape (e.g. `lsp: false`).
+		if (
+			(diskSection.kind === "map" && !isPlainRecord(liveVal)) ||
+			(diskSection.kind === "list" &&
+				CONCAT_LIST_SECTIONS.has(sectionName) &&
+				!Array.isArray(liveVal))
+		) {
+			const fullDiskValue =
+				diskSection.kind === "map"
+					? Object.fromEntries(diskSection.entries.map((entry) => [entry.key, entry.value]))
+					: diskSection.entries.map((entry) => entry.value);
+			const winningLayer = highestWinningLayer(diskSection.entries);
+			result.push({
+				name: sectionName,
+				kind: Array.isArray(liveVal) ? "list" : isPlainRecord(liveVal) ? "map" : "scalar",
+				entries: [
+					{
+						key: sectionName,
+						value: liveVal,
+						diskValue: fullDiskValue,
+						winningLayer,
+						contributions: [{ layer: winningLayer, value: fullDiskValue }],
+						serverDrift: "value-differs",
+					},
+				],
+			});
 			continue;
 		}
 
@@ -1385,6 +1467,21 @@ export function resolveConfigExplorerModel(
 		toolsByWireName,
 	);
 
+	const liveServerConfig =
+		snapshot.liveConfig.status === "loaded" ? snapshot.liveConfig.config : null;
+	const liveTopLevelLeaves = liveServerConfig?.permission
+		? mergePermissionLayers(
+				[{ layer: "inline-content", raw: liveServerConfig.permission }],
+				toolsByWireName,
+			).active
+		: [];
+	const liveAgentRawPermission = extractAgentPermissionFromConfig(liveServerConfig, agent);
+	const liveAgentConfigLeaves =
+		liveAgentRawPermission !== undefined
+			? mergePermissionLayers([{ layer: "agent", raw: liveAgentRawPermission }], toolsByWireName)
+					.active
+			: [];
+
 	const liveAgent =
 		snapshot.agents.status === "loaded"
 			? snapshot.agents.agents.find((entry) => entry.name === agent)
@@ -1395,6 +1492,8 @@ export function resolveConfigExplorerModel(
 				mergedTopLevel.active,
 				mergedAgent.active,
 				snapshot.inlineContent.source,
+				liveTopLevelLeaves,
+				liveAgentConfigLeaves,
 			)
 		: null;
 

@@ -969,4 +969,154 @@ describe("evaluatePermissionTrace", () => {
 		expect(model.configSections.find((s) => s.name === "instruction_origins")).toBeUndefined();
 		expect(model.layers.find((l) => l.id === "builtin")?.configSectionCount).toBeGreaterThan(0);
 	});
+
+	it("anchors live agent decomposition on liveConfig.config when disk config drifted, preserving guardrails and preventing L1 leaks", () => {
+		const serverTopLevel = [
+			{ permission: "old_server_rule", pattern: "*", action: "allow" as const },
+			{ permission: "suggest", pattern: "*", action: "deny" as const },
+			{ permission: "bash*", pattern: "tar *", action: "ask" as const },
+			{ permission: "bash*", pattern: "unzip *", action: "ask" as const },
+			{ permission: "bash*", pattern: "gzip *", action: "ask" as const },
+			{ permission: "bash*", pattern: "gunzip *", action: "ask" as const },
+		];
+		const snapshot = makeSnapshot({
+			userGlobal: {
+				path: "/Users/dev/.config/kilo/kilo.jsonc",
+				exists: true,
+				config: {
+					// Disk was edited after server started (different top-level & agent.plan rules)
+					permission: { new_disk_rule: "allow" },
+					agent: {
+						plan: { permission: { edit: "allow" } },
+					},
+				},
+				rawRedacted: "{}",
+			},
+			liveConfig: {
+				status: "loaded",
+				config: {
+					permission: {
+						old_server_rule: "allow",
+						suggest: "deny",
+						"bash*": {
+							"tar *": "ask",
+							"unzip *": "ask",
+							"gzip *": "ask",
+							"gunzip *": "ask",
+						},
+					},
+					agent: {
+						plan: { permission: { webfetch: "allow" } },
+					},
+				},
+				rawRedacted: "{}",
+			},
+			agents: {
+				status: "loaded",
+				agents: [
+					{
+						name: "plan",
+						mode: "primary",
+						native: true,
+						permission: [
+							// L1
+							{ permission: "*", pattern: "*", action: "allow" },
+							// Running server's top-level permission (matches liveConfig, NOT disk)
+							...serverTopLevel,
+							// L6 built-in override
+							{ permission: "*", pattern: "*", action: "deny" },
+							// Running server's agent.plan.permission (matches liveConfig, NOT disk)
+							{ permission: "webfetch", pattern: "*", action: "allow" },
+							// L6 non-overridable guardrail
+							{ permission: "edit", pattern: "*", action: "deny" },
+							{ permission: "edit", pattern: ".kilo/plans/*.md", action: "allow" },
+						],
+					},
+				],
+			},
+		});
+
+		const model = resolveConfigExplorerModel(snapshot, { agent: "plan" });
+
+		// Stale server rule must NOT leak into L1 built-in defaults
+		const l1Rules = model.allPermissionRules.filter((r) => r.layer === "builtin");
+		expect(l1Rules.some((r) => r.permission === "old_server_rule")).toBe(false);
+		expect(l1Rules).toHaveLength(1);
+
+		// Plan's non-overridable edit guardrail must STILL beat disk agent.plan.permission.edit: allow
+		const editSrc = evaluatePermissionTrace(model, { permission: "edit", pattern: "src/app.ts" });
+		expect(editSrc.winner?.action).toBe("deny");
+		expect(editSrc.winner?.layer).toBe("agent");
+		expect(editSrc.winner?.note).toMatch(/guardrail/i);
+	});
+
+	it("reconciles tuple plugin entries by specifier with drift checks and preserves full disk value on map/scalar shape mismatch", () => {
+		const snapshot = makeSnapshot({
+			userGlobal: {
+				path: "/Users/dev/.config/kilo/kilo.jsonc",
+				exists: true,
+				config: {
+					plugin: [["@acme/plugin", { mode: "strict" }]],
+					lsp: {
+						ts: { command: ["tsls"] },
+						py: { command: ["pyls"] },
+					},
+				},
+				rawRedacted: "{}",
+			},
+			liveConfig: {
+				status: "loaded",
+				config: {
+					mcp: {
+						desktop: {
+							type: "remote",
+							url: "http://127.0.0.1:54321/mcp",
+							enabled: true,
+						},
+					},
+					indexing: { kilo: { baseUrl: "https://api.kilo.ai" } },
+					plugin: [
+						["@builtin/tuple", { v: 1 }],
+						["@acme/plugin", { mode: "relaxed" }],
+						"file:///app/kilo-plugins/caller-context.js",
+					],
+					lsp: false,
+				},
+				rawRedacted: "{}",
+			},
+		});
+
+		const model = resolveConfigExplorerModel(snapshot, { agent: "code" });
+
+		// Tuple plugin entries are keyed by specifier (no [0] collision) and flag option drift
+		const pluginSection = model.configSections.find((s) => s.name === "plugin");
+		const builtinTuple = pluginSection?.entries.find((e) => e.key === "@builtin/tuple");
+		expect(builtinTuple).toMatchObject({
+			value: ["@builtin/tuple", { v: 1 }],
+			winningLayer: "builtin",
+			serverDrift: "server-only",
+		});
+		const acmeTuple = pluginSection?.entries.find((e) => e.key === "@acme/plugin");
+		expect(acmeTuple).toMatchObject({
+			value: ["@acme/plugin", { mode: "relaxed" }],
+			diskValue: ["@acme/plugin", { mode: "strict" }],
+			winningLayer: "user-global",
+			serverDrift: "value-differs",
+		});
+
+		// Map-vs-scalar shape mismatch emits a single section-keyed entry with the full disk map
+		const lspSection = model.configSections.find((s) => s.name === "lsp");
+		expect(lspSection?.entries).toEqual([
+			expect.objectContaining({
+				key: "lsp",
+				value: false,
+				diskValue: {
+					ts: { command: ["tsls"] },
+					py: { command: ["pyls"] },
+				},
+				winningLayer: "user-global",
+				serverDrift: "value-differs",
+			}),
+		]);
+	});
 });

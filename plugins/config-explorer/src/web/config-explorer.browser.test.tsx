@@ -660,4 +660,28 @@ describe("kilo.config-explorer", () => {
 		await page.getByTestId("config-explorer-tab-raw").click();
 		await expect.element(page.getByTestId("config-explorer-raw-live-config")).toBeVisible();
 	});
+
+	it("surfaces liveConfig.error in Raw layers when GET /config is unavailable", async () => {
+		await bootExplorer({
+			inspect: async (input) => ({
+				...makeSnapshot(input),
+				liveConfig: {
+					status: "unavailable",
+					config: null,
+					rawRedacted: null,
+					error: "GET /config timed out",
+				},
+			}),
+		});
+		await openConfigExplorerPanel();
+
+		await page.getByTestId("config-explorer-tab-raw").click();
+		await expect
+			.element(
+				page
+					.getByTestId("config-explorer-raw-live-config-error")
+					.getByText("GET /config timed out"),
+			)
+			.toBeVisible();
+	});
 });

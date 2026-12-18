@@ -1,4 +1,5 @@
 import { open, realpath, stat } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 import { KernelError, type PluginSdk } from "@kilo-desktop/kernel";
@@ -22,23 +23,11 @@ import {
 } from "../../contracts";
 import { redactConfigObject } from "./config-redaction";
 import type { ConversationsService } from "./conversations";
-import { resolveGlobalConfigFile } from "./global-config-file";
+import { GLOBAL_CONFIG_LOAD_ORDER, resolveGlobalConfigFile } from "./global-config-file";
 import type { KiloConfigManager } from "./KiloConfigManager";
 
 /** Hard byte cap before reading any config file into main-process memory. */
 export const MAX_CONFIG_FILE_BYTES = 1024 * 1024;
-
-/**
- * User-global config files in ascending Kilo CLI load order inside `~/.config/kilo/`.
- * Verified empirically against bundled `kilo debug config`.
- */
-const GLOBAL_CONFIG_LOAD_ORDER: readonly string[] = [
-	"config.json",
-	"kilo.json",
-	"kilo.jsonc",
-	"opencode.json",
-	"opencode.jsonc",
-];
 
 /** Top-level root config files checked per directory from git root down to the workspace folder. */
 const PROJECT_ROOT_LEVEL_FILES: readonly (readonly string[])[] = [
@@ -86,20 +75,34 @@ async function pathExists(targetPath: string): Promise<boolean> {
 
 /**
  * Walks upward from `directory` to find the nearest enclosing `.git` root (file or
- * directory, covering regular repos and worktrees). Returns directories in ascending
- * `[gitRoot, ..., directory]` order, or `[directory]` if not inside a git repository.
+ * directory, covering regular repos and worktrees), stopping before the user's home
+ * directory or filesystem root so dotfiles repos (`~/.git`) are never treated as an
+ * enclosing workspace root. Returns directories in ascending `[gitRoot, ..., directory]`
+ * order, or `[directory]` if not inside a git repository.
  */
-async function resolveProjectSearchDirs(directory: string): Promise<readonly string[]> {
+async function resolveProjectSearchDirs(
+	directory: string,
+	homeDir = os.homedir(),
+): Promise<readonly string[]> {
+	const resolvedStart = path.resolve(directory);
+	const resolvedHome = path.resolve(homeDir);
 	const leafToRoot: string[] = [];
-	let current = path.resolve(directory);
+	let current = resolvedStart;
 	for (;;) {
+		// Never walk into $HOME or filesystem root as an enclosing ancestor repo
+		if (
+			current !== resolvedStart &&
+			(current === resolvedHome || path.dirname(current) === current)
+		) {
+			return [resolvedStart];
+		}
 		leafToRoot.push(current);
 		if (await pathExists(path.join(current, ".git"))) {
 			return leafToRoot.reverse();
 		}
 		const parent = path.dirname(current);
 		if (parent === current) {
-			return [path.resolve(directory)];
+			return [resolvedStart];
 		}
 		current = parent;
 	}
@@ -158,34 +161,40 @@ async function resolveProjectConfigFiles(directory: string): Promise<
 	  }
 > {
 	const searchDirs = await resolveProjectSearchDirs(directory);
-	let canonicalBoundary: string;
+	let canonicalEntries: readonly (readonly [string, string])[];
 	try {
-		canonicalBoundary = await realpath(searchDirs[0]!);
+		canonicalEntries = await Promise.all(
+			searchDirs.map(async (dir) => [dir, await realpath(dir)] as const),
+		);
 	} catch {
 		return { kind: "absent", fallbackPath: path.join(directory, ".kilo", "kilo.json") };
 	}
+	const canonicalDirByPath = new Map(canonicalEntries);
 
-	const candidatePaths: string[] = [];
+	const candidates: Array<{ readonly dir: string; readonly candidate: string }> = [];
 	for (const dir of searchDirs) {
 		for (const segments of PROJECT_ROOT_LEVEL_FILES) {
-			candidatePaths.push(path.join(dir, ...segments));
+			candidates.push({ dir, candidate: path.join(dir, ...segments) });
 		}
 	}
 	for (const dir of searchDirs) {
 		for (const segments of PROJECT_DOTDIR_FILES) {
-			candidatePaths.push(path.join(dir, ...segments));
+			candidates.push({ dir, candidate: path.join(dir, ...segments) });
 		}
 	}
 
 	const files: { readonly path: string; readonly realPath: string }[] = [];
-	for (const candidate of candidatePaths) {
+	for (const { dir, candidate } of candidates) {
 		let candidateReal: string;
 		try {
 			candidateReal = await realpath(candidate);
 		} catch {
 			continue;
 		}
-		if (!isContainedInRoot(canonicalBoundary, candidateReal)) {
+		// Enforce symlink containment within each candidate's own directory so a symlink
+		// in a nested workspace folder cannot escape into sibling folders or parent dirs.
+		const dirReal = canonicalDirByPath.get(dir)!;
+		if (!isContainedInRoot(dirReal, candidateReal)) {
 			return {
 				kind: "escaped",
 				path: candidate,

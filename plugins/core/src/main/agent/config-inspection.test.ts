@@ -536,4 +536,26 @@ describe("kilo.core/config-inspection", () => {
 			instructions: ["ROOT.md", "SUB.md"],
 		});
 	});
+
+	it("blocks symlinks in a nested repo folder that escape into a sibling directory under the git root", async () => {
+		const repoRoot = await tempDir("kilo-symlink-mono-");
+		const subDir = path.join(repoRoot, "packages", "app");
+		const siblingDir = path.join(repoRoot, "packages", "secrets");
+		await mkdir(path.join(repoRoot, ".git"), { recursive: true });
+		await mkdir(path.join(subDir, ".kilo"), { recursive: true });
+		await mkdir(siblingDir, { recursive: true });
+		const siblingSecret = path.join(siblingDir, "private.json");
+		await writeFile(siblingSecret, JSON.stringify({ secretNote: "sibling-must-not-be-read" }));
+		await symlink(siblingSecret, path.join(subDir, ".kilo", "kilo.json"));
+
+		const { kernel } = await bootAgent({ waitForServer: true });
+		const snapshot = await kernel.kernelSdk.domainObjects
+			.get(KiloConfigInspection)!
+			.methods.inspect({ directory: subDir });
+
+		expect(snapshot.project?.exists).toBe(true);
+		expect(snapshot.project?.config).toBeNull();
+		expect(snapshot.project?.rawRedacted).toBeNull();
+		expect(snapshot.project?.parseError).toMatch(/outside/i);
+	});
 });

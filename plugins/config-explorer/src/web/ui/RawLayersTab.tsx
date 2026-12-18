@@ -25,7 +25,34 @@ function EffectiveServerConfigCard({
 	readonly liveConfig: LiveConfigLayer;
 	readonly writeClipboard?: ((text: string) => Promise<void>) | undefined;
 }) {
-	if (liveConfig.status !== "loaded" || !liveConfig.rawRedacted) return null;
+	if (liveConfig.status === "server-stopped") return null;
+
+	if (liveConfig.status === "unavailable") {
+		return (
+			<div
+				className={cn(SUMMARY_CARD_FILL, "flex min-w-0 flex-col gap-3 rounded-lg p-4")}
+				data-qa-id="config-explorer-raw-live-config-error"
+			>
+				<div className="flex flex-wrap items-center gap-2">
+					<Badge
+						variant="outline"
+						className="border-destructive/30 bg-destructive/10 text-destructive font-mono"
+					>
+						Unavailable
+					</Badge>
+					<h3 className="text-sm font-medium">Effective server config (GET /config)</h3>
+				</div>
+				<div className="border-destructive/30 bg-destructive/10 text-destructive flex items-start gap-2 rounded-md border px-3 py-2 text-xs">
+					<TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+					<span>
+						{liveConfig.error ?? "Could not read effective config from running kilo serve."}
+					</span>
+				</div>
+			</div>
+		);
+	}
+
+	if (!liveConfig.rawRedacted) return null;
 
 	return (
 		<div

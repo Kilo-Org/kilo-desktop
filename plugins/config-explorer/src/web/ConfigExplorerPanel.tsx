@@ -21,6 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kilo-desktop/ui/compo
 
 import { ConfigExplorerInspector } from "../contracts";
 import {
+	discoverAvailableAgentsFromSnapshot,
 	filterConfigSectionsByLayer,
 	filterPermissionsByLayer,
 	resolveConfigExplorerModel,
@@ -152,17 +153,11 @@ export function ConfigExplorerPanel() {
 		);
 	}
 
-	const initialModel = snapshot
-		? resolveConfigExplorerModel(snapshot, { agent: selectedAgent })
-		: null;
-	const effectiveAgent =
-		initialModel && !initialModel.availableAgents.includes(selectedAgent)
-			? (initialModel.availableAgents[0] ?? "code")
-			: selectedAgent;
-	const model =
-		snapshot && effectiveAgent !== selectedAgent
-			? resolveConfigExplorerModel(snapshot, { agent: effectiveAgent })
-			: initialModel;
+	const availableAgents = snapshot ? discoverAvailableAgentsFromSnapshot(snapshot) : ["code"];
+	const effectiveAgent = availableAgents.includes(selectedAgent)
+		? selectedAgent
+		: (availableAgents[0] ?? "code");
+	const model = snapshot ? resolveConfigExplorerModel(snapshot, { agent: effectiveAgent }) : null;
 	const visiblePermissions = model
 		? filterPermissionsByLayer(model.effectivePermissions, selectedLayer)
 		: [];

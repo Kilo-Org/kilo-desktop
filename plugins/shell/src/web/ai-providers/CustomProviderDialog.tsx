@@ -4,9 +4,11 @@ import {
 	PlusIcon,
 	RotateCcwIcon,
 	Trash2Icon,
+	TriangleAlertIcon,
 } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 
+import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Badge } from "@kilo-desktop/ui/components/badge";
 import {
 	Table,
@@ -64,6 +66,9 @@ import {
 	findDuplicate,
 	formFromCustomAiProvider,
 	generateProviderID,
+	modelsWithoutContextLimit,
+	parseTokenLimit,
+	tokenLimitError,
 	toCustomAiProvider,
 	validateHeaders,
 	type CustomProviderFormState,
@@ -74,7 +79,7 @@ import {
 /** Same docs deep-link as Kilo VS Code / Cursor custom provider UI. */
 const CUSTOM_PROVIDER_DOCS_URL = "https://kilo.ai/docs/ai-providers#custom-provider";
 const MODEL_ROW_LAYOUT =
-	"grid min-w-0 grid-cols-[minmax(8rem,1fr)_5.5rem_5.5rem_3.5rem] items-center gap-2";
+	"grid min-w-0 grid-cols-[minmax(8rem,1fr)_6rem_6rem_5.5rem_5.5rem_3.5rem] items-center gap-2";
 const HEADER_ROW_LAYOUT =
 	"grid min-w-0 grid-cols-[minmax(8rem,1fr)_minmax(10rem,1.5fr)_3.5rem] items-center gap-2";
 
@@ -97,10 +102,40 @@ type CustomProviderFormProps = {
 };
 
 export const EMBEDDED_CUSTOM_PROVIDER_CONTENT_CLASS_NAME =
-	"max-h-[min(48rem,calc(100dvh-4rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0";
+	"sm:max-w-2xl max-h-[min(48rem,calc(100dvh-4rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0";
 
 function emptyModel(): ModelRow {
 	return { rowID: crypto.randomUUID(), id: "", reasoning: false, supportsImages: false };
+}
+
+/** A model's context or output limit in tokens; empty leaves it unset. */
+function TokenLimitInput({
+	value,
+	label,
+	placeholder,
+	qaId,
+	invalid = false,
+	onChange,
+}: {
+	value: number | undefined;
+	label: string;
+	placeholder: string;
+	qaId: string;
+	invalid?: boolean;
+	onChange(value: number | undefined): void;
+}) {
+	return (
+		<Input
+			inputMode="numeric"
+			className="tabular-nums"
+			value={value ?? ""}
+			placeholder={placeholder}
+			aria-label={label}
+			aria-invalid={invalid || undefined}
+			onChange={(event) => onChange(parseTokenLimit(event.target.value))}
+			data-qa-id={qaId}
+		/>
+	);
 }
 
 function emptyHeader(): HeaderRow {
@@ -137,6 +172,12 @@ export function CustomProviderForm({
 	);
 	const [modelDraft, setModelDraft] = useState<ModelRow>(emptyModel);
 	const [modelDraftError, setModelDraftError] = useState<string | null>(null);
+	/** The row whose max output `modelDraftError` is about ("draft" for the add row). */
+	const [oversizedOutputRow, setOversizedOutputRow] = useState<string | null>(null);
+	const showModelError = (error: string | null, outputRow: string | null = null) => {
+		setModelDraftError(error);
+		setOversizedOutputRow(outputRow);
+	};
 	const [headerDraft, setHeaderDraft] = useState<HeaderRow>(emptyHeader);
 	const [headerDraftError, setHeaderDraftError] = useState<string | null>(null);
 	const [localError, setLocalError] = useState<string | null>(null);
@@ -150,11 +191,16 @@ export function CustomProviderForm({
 	const addModel = () => {
 		const id = modelDraft.id.trim();
 		if (!id) {
-			setModelDraftError("Enter a model ID");
+			showModelError("Enter a model ID");
 			return;
 		}
 		if (form.models.some((model) => model.id === id)) {
-			setModelDraftError(`Model ID "${id}" is already added`);
+			showModelError(`Model ID "${id}" is already added`);
+			return;
+		}
+		const limitError = tokenLimitError({ ...modelDraft, id });
+		if (limitError) {
+			showModelError(limitError, "draft");
 			return;
 		}
 		setForm((current) => ({
@@ -162,7 +208,7 @@ export function CustomProviderForm({
 			models: [...current.models, { ...modelDraft, id }],
 		}));
 		setModelDraft(emptyModel());
-		setModelDraftError(null);
+		showModelError(null);
 	};
 
 	const addHeader = () => {
@@ -191,7 +237,13 @@ export function CustomProviderForm({
 		const models = [...form.models, ...pendingModel];
 		const model = findDuplicate(models.map((row) => row.id));
 		if (model) {
-			setModelDraftError(`Model ID "${model}" is already added`);
+			showModelError(`Model ID "${model}" is already added`);
+			return;
+		}
+		const oversized = models.find((row) => tokenLimitError(row) !== null);
+		if (oversized) {
+			const row = oversized.rowID === modelDraft.rowID ? "draft" : oversized.rowID;
+			showModelError(tokenLimitError(oversized), row);
 			return;
 		}
 		const pendingHeader =
@@ -233,6 +285,9 @@ export function CustomProviderForm({
 			models: current.models.map((row) => ({ ...row, ...patch })),
 		}));
 	};
+
+	const draftModels = modelDraft.id.trim() ? [modelDraft] : [];
+	const withoutContextLimit = modelsWithoutContextLimit([...form.models, ...draftModels]);
 
 	const allModelsSupportReasoning =
 		form.models.length > 0 && form.models.every((model) => model.reasoning);
@@ -403,7 +458,10 @@ export function CustomProviderForm({
 							<FieldLegend variant="label" className="mb-0">
 								Models
 							</FieldLegend>
-							<FieldDescription>Add each model ID exposed by this endpoint.</FieldDescription>
+							<FieldDescription>
+								Add each model ID exposed by this endpoint, with the context size the server runs it
+								with and, optionally, its maximum output, in tokens.
+							</FieldDescription>
 						</div>
 						<div className="border-border overflow-hidden rounded-lg border">
 							<div className="scroll-fade-y max-h-60 overflow-y-auto">
@@ -411,6 +469,12 @@ export function CustomProviderForm({
 									<TableHeader>
 										<TableRow>
 											<TableHead scope="col">Model ID</TableHead>
+											<TableHead scope="col" className="w-24">
+												Context
+											</TableHead>
+											<TableHead scope="col" className="w-24">
+												Max output
+											</TableHead>
 											<TableHead scope="col" className="w-[5.5rem] text-center">
 												Reasoning
 											</TableHead>
@@ -428,6 +492,8 @@ export function CustomProviderForm({
 												<TableCell className="text-muted-foreground font-medium">
 													All models
 												</TableCell>
+												<TableCell />
+												<TableCell />
 												<TableCell className="text-center">
 													<Checkbox
 														checked={allModelsSupportReasoning}
@@ -454,6 +520,31 @@ export function CustomProviderForm({
 													data-qa-id={`kilo-providers-model-row-${index}`}
 												>
 													<TableCell className="truncate font-mono">{model.id}</TableCell>
+													<TableCell>
+														<TokenLimitInput
+															value={model.contextWindow}
+															label={`Context limit for ${model.id}`}
+															placeholder="Unset"
+															qaId={`kilo-providers-model-context-${index}`}
+															onChange={(contextWindow) => {
+																updateModel(index, { contextWindow });
+																if (oversizedOutputRow === model.rowID) showModelError(null);
+															}}
+														/>
+													</TableCell>
+													<TableCell>
+														<TokenLimitInput
+															value={model.maxOutputTokens}
+															label={`Max output for ${model.id}`}
+															placeholder="Unset"
+															qaId={`kilo-providers-model-output-${index}`}
+															invalid={oversizedOutputRow === model.rowID}
+															onChange={(maxOutputTokens) => {
+																updateModel(index, { maxOutputTokens });
+																if (oversizedOutputRow === model.rowID) showModelError(null);
+															}}
+														/>
+													</TableCell>
 													<TableCell className="text-center">
 														<Checkbox
 															checked={model.reasoning}
@@ -512,10 +603,10 @@ export function CustomProviderForm({
 										className="min-w-40 flex-1"
 										placeholder="e.g. gpt-4.1"
 										value={modelDraft.id}
-										aria-invalid={Boolean(modelDraftError) || undefined}
+										aria-invalid={(Boolean(modelDraftError) && !oversizedOutputRow) || undefined}
 										onChange={(event) => {
 											setModelDraft((current) => ({ ...current, id: event.target.value }));
-											setModelDraftError(null);
+											showModelError(null);
 										}}
 										onKeyDown={(event) => {
 											if (event.key !== "Enter") return;
@@ -523,6 +614,27 @@ export function CustomProviderForm({
 											addModel();
 										}}
 										data-qa-id="kilo-providers-model-id-input"
+									/>
+									<TokenLimitInput
+										value={modelDraft.contextWindow}
+										label="Context limit for new model"
+										placeholder="e.g. 32768"
+										qaId="kilo-providers-model-context-input"
+										onChange={(contextWindow) => {
+											setModelDraft((current) => ({ ...current, contextWindow }));
+											if (oversizedOutputRow === "draft") showModelError(null);
+										}}
+									/>
+									<TokenLimitInput
+										value={modelDraft.maxOutputTokens}
+										label="Max output for new model"
+										placeholder="Optional"
+										qaId="kilo-providers-model-output-input"
+										invalid={oversizedOutputRow === "draft"}
+										onChange={(maxOutputTokens) => {
+											setModelDraft((current) => ({ ...current, maxOutputTokens }));
+											if (oversizedOutputRow === "draft") showModelError(null);
+										}}
 									/>
 									<div className="flex justify-center">
 										<Checkbox
@@ -560,6 +672,17 @@ export function CustomProviderForm({
 								{modelDraftError ? <FieldError>{modelDraftError}</FieldError> : null}
 							</Field>
 						</div>
+						{withoutContextLimit.length > 0 ? (
+							<Alert data-qa-id="kilo-providers-models-without-context">
+								<TriangleAlertIcon aria-hidden="true" className="text-warning" />
+								<AlertTitle>No context limit for {withoutContextLimit.join(", ")}</AlertTitle>
+								<AlertDescription className="text-xs">
+									Kilo won&apos;t compact these conversations in time, so a long session can stop
+									with an error once the server&apos;s limit is reached. Enter the context size the
+									server runs each model with (for llama.cpp, its --ctx-size).
+								</AlertDescription>
+							</Alert>
+						) : null}
 					</FieldSet>
 
 					<Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>

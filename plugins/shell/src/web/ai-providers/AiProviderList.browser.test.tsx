@@ -695,6 +695,100 @@ describe("AiProviderList", () => {
 		);
 	});
 
+	it("saves the context and output limits entered for each model", async () => {
+		const { screen, methods } = await renderList();
+		await openCustomDialog(screen);
+		await screen.getByTestId("kilo-providers-custom-name").fill("Local llama");
+		await screen.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:8080/v1");
+		await screen.getByTestId("kilo-providers-model-id-input").fill("qwen");
+		await screen.getByTestId("kilo-providers-model-context-input").fill("65536");
+		await screen.getByTestId("kilo-providers-model-output-input").fill("8192");
+		await screen.getByTestId("kilo-providers-add-model").click();
+		await screen.getByTestId("kilo-providers-model-id-input").fill("llama");
+		await screen.getByTestId("kilo-providers-add-model").click();
+		await screen.getByTestId("kilo-providers-model-context-1").fill("32768");
+		await screen.getByTestId("kilo-providers-custom-save").click();
+
+		await vi.waitFor(() =>
+			expect(methods.saveCustomAiProvider.mock.calls[0]?.[0]?.models).toEqual([
+				{
+					modelId: "qwen",
+					name: "qwen",
+					reasoning: false,
+					attachments: false,
+					contextWindow: 65_536,
+					maxOutputTokens: 8_192,
+				},
+				{
+					modelId: "llama",
+					name: "llama",
+					reasoning: false,
+					attachments: false,
+					contextWindow: 32_768,
+				},
+			]),
+		);
+	});
+
+	it("warns about models with no context limit until one is entered", async () => {
+		const { screen } = await renderList();
+		await openCustomDialog(screen);
+		const warning = screen.getByTestId("kilo-providers-models-without-context");
+		await expect.element(warning).not.toBeInTheDocument();
+
+		await screen.getByTestId("kilo-providers-model-id-input").fill("qwen");
+		await screen.getByTestId("kilo-providers-add-model").click();
+		await expect.element(warning).toBeVisible();
+		await expect.element(warning).toMatchTextContent(/qwen/);
+		await expect.element(warning).toMatchTextContent(/won.t compact/);
+
+		await screen.getByTestId("kilo-providers-model-context-0").fill("65536");
+		await expect.element(warning).not.toBeInTheDocument();
+	});
+
+	it("rejects adding a model whose max output doesn't fit in its context", async () => {
+		const { screen } = await renderList();
+		await openCustomDialog(screen);
+		await screen.getByTestId("kilo-providers-model-id-input").fill("qwen");
+		await screen.getByTestId("kilo-providers-model-context-input").fill("65536");
+		await screen.getByTestId("kilo-providers-model-output-input").fill("65537");
+		await screen.getByTestId("kilo-providers-add-model").click();
+
+		await expect
+			.element(screen.getByText('Max output for "qwen" must be smaller than its context limit'))
+			.toBeVisible();
+		await expect.element(screen.getByTestId("kilo-providers-model-row-0")).not.toBeInTheDocument();
+		await expect
+			.element(screen.getByTestId("kilo-providers-model-output-input"))
+			.toHaveAttribute("aria-invalid", "true");
+		await expect
+			.element(screen.getByTestId("kilo-providers-model-id-input"))
+			.not.toHaveAttribute("aria-invalid");
+	});
+
+	it("shows a listed model's oversized max output beside the models when saving", async () => {
+		const { screen, methods } = await renderList();
+		await openCustomDialog(screen);
+		await screen.getByTestId("kilo-providers-custom-name").fill("Local llama");
+		await screen.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:8080/v1");
+		await screen.getByTestId("kilo-providers-model-id-input").fill("qwen");
+		await screen.getByTestId("kilo-providers-add-model").click();
+		await screen.getByTestId("kilo-providers-model-context-0").fill("4096");
+		await screen.getByTestId("kilo-providers-model-output-0").fill("8192");
+		await screen.getByTestId("kilo-providers-custom-save").click();
+
+		await expect
+			.element(screen.getByTestId("kilo-providers-model-output-0"))
+			.toHaveAttribute("aria-invalid", "true");
+		await expect
+			.element(screen.getByTestId("kilo-providers-model-id-input"))
+			.not.toHaveAttribute("aria-invalid");
+		await expect
+			.element(screen.getByText('Max output for "qwen" must be smaller than its context limit'))
+			.toBeVisible();
+		expect(methods.saveCustomAiProvider).not.toHaveBeenCalled();
+	});
+
 	it("generates a unique provider id when the provider name is already in use", async () => {
 		const { screen, methods } = await renderList();
 		await openCustomDialog(screen);

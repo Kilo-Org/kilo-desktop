@@ -229,6 +229,8 @@ async function bootExplorer(options: BootOptions = {}) {
 				replyQuestion: async () => {},
 				rejectQuestion: async () => {},
 				declineSignInTools: async () => {},
+				refreshPendingWakeups: async () => false,
+				expirePendingWakeups: async () => {},
 			},
 		}));
 	};

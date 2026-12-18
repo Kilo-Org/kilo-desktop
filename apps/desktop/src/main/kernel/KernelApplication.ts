@@ -10,6 +10,7 @@ import {
 	nativeTheme,
 	net,
 	powerMonitor,
+	powerSaveBlocker,
 	session,
 } from "electron";
 
@@ -86,7 +87,7 @@ import {
 } from "./user-plugins.js";
 import { parseFlagOverrides } from "./flag-overrides.js";
 import { provideHostPrimitives, type NativeChrome } from "./host-primitives.js";
-import { createHostServices } from "./host-services.js";
+import { createHostServices, createSleepInhibitor } from "./host-services.js";
 import { bundledPluginRoot, bundledWebPluginIds, mainRegistrations } from "./plugins.js";
 
 const SAFE_MODE_SWITCH = "--safe-mode";
@@ -343,6 +344,8 @@ export class KernelApplication {
 			(webContentsId) => this.#windows.isTrustedWebContents(webContentsId),
 			this.#shell,
 		);
+		const sleepInhibitor = createSleepInhibitor(powerSaveBlocker, this.#logger);
+		this.#disposers.push(sleepInhibitor.dispose);
 
 		const kernel = createMainKernel({
 			registrations: [...mainRegistrations(), ...this.#userPlugins.registrations()],
@@ -415,6 +418,7 @@ export class KernelApplication {
 							},
 						},
 						browser,
+						sleepInhibitor,
 						assets: this.#app.metadata.isPackaged
 							? { packagedResourcesPath: process.resourcesPath, pluginRoot: () => undefined }
 							: { pluginRoot: bundledPluginRoot },

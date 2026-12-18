@@ -5,6 +5,7 @@ import { Chats, KiloServer } from "@kilo-desktop/plugin-core/contracts";
 import {
 	PaneKind,
 	WorkSessionAction,
+	WorkSessionListAction,
 	WorkSessionStarter,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
@@ -16,6 +17,7 @@ import { createCompactCommand } from "./compaction/compact-command";
 import { BUILTIN_COMPOSER_ACTIONS } from "./composer/builtin-actions";
 import { activateComposerFocus, ComposerFocus } from "./composer-focus";
 import { implementPermissionAutoAnswer } from "./interactions/visible-permissions";
+import { createToggleKeepAwake, KeepAwakeToggle } from "./keep-awake/keep-awake";
 import { handOverLegacyChoices } from "./legacy-hand-over";
 import { MediaIcon, MediaPane } from "./media/MediaPane";
 import { createAgentPaneTitleSource } from "./panes/agent-pane-title";
@@ -88,6 +90,8 @@ export const chatWebEntry = definePlugin({
 		});
 		sdk.extensions.implement(PaneKind, "media", { component: MediaPane, icon: MediaIcon });
 		sdk.extensions.implement(WorkSessionAction, "agents", AgentsMenu);
+		sdk.extensions.implement(WorkSessionListAction, "keep-awake", KeepAwakeToggle);
+		sdk.extensions.implement(KernelCommand, "toggle-keep-awake", createToggleKeepAwake(sdk));
 		sdk.extensions.implement(
 			WorkSessionStarter,
 			"composer",

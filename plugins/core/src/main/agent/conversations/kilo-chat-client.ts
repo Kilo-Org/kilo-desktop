@@ -1,4 +1,5 @@
 import { createKiloClient } from "@kilocode/sdk/v2/client";
+import { z } from "zod";
 
 import type { PermissionRequest, ServerConnection, PermissionRule } from "../../../contracts";
 import { readChatInfo, type ChatInfo, type KiloEvent } from "./activity";
@@ -53,6 +54,12 @@ export interface ChatCommandParams {
  */
 const SNAPSHOT_INITIALIZATION = "wait" as const;
 
+const wakeupCountSchema = z.object({
+	sessionID: z.string().min(1),
+	pending: z.number().int().nonnegative(),
+});
+export type WakeupCount = z.output<typeof wakeupCountSchema>;
+
 /**
  * The Kilo server's chats, as kilo.core reads and changes them. Calls that
  * take no directory are global (the list, lookups by id, the event stream) or
@@ -61,11 +68,12 @@ const SNAPSHOT_INITIALIZATION = "wait" as const;
  */
 export interface KiloChatClient {
 	/** Every root chat, archived included, from every project. */
-	listChats(): Promise<ChatInfo[]>;
-	getChat(id: string): Promise<ChatInfo | undefined>;
-	statuses(directory?: string): Promise<Record<string, { type: string }>>;
-	pendingPermissions(directory?: string): Promise<PendingRequest[]>;
-	pendingQuestions(directory?: string): Promise<PendingRequest[]>;
+	listChats(signal?: AbortSignal): Promise<ChatInfo[]>;
+	getChat(id: string, signal?: AbortSignal): Promise<ChatInfo | undefined>;
+	statuses(directory?: string, signal?: AbortSignal): Promise<Record<string, { type: string }>>;
+	pendingPermissions(directory?: string, signal?: AbortSignal): Promise<PendingRequest[]>;
+	pendingQuestions(directory?: string, signal?: AbortSignal): Promise<PendingRequest[]>;
+	wakeups(directory: string, signal: AbortSignal): Promise<WakeupCount[]>;
 	permissionRequests(directory: string): Promise<PermissionRequest[]>;
 	/** The server's global event stream, until `signal` aborts or the server ends it. */
 	events(signal: AbortSignal): AsyncIterable<KiloEvent>;
@@ -135,7 +143,10 @@ const at = (directory: string | undefined) => (directory ? { directory } : {});
 const SKIP_FORK_SYNC_HEADERS = { "x-kilo-sse-skip-fork-sync": "1" } as const;
 
 /** A `KiloChatClient` over the Kilo SDK. The client carries no directory: with one, listing is scoped to that project. */
-export function createKiloChatClient(connection: ServerConnection): KiloChatClient {
+export function createKiloChatClient(
+	connection: ServerConnection,
+	wakeupFetch?: typeof fetch,
+): KiloChatClient {
 	const client = createKiloClient({
 		baseUrl: connection.baseUrl,
 		headers: {
@@ -143,29 +154,35 @@ export function createKiloChatClient(connection: ServerConnection): KiloChatClie
 		},
 	});
 	const options = { throwOnError: true } as const;
+	const readOptions = (signal?: AbortSignal) => (signal ? { ...options, signal } : options);
 	const toInfo = (value: unknown) => {
 		const info = readChatInfo(value);
 		if (!info) throw new Error("The Kilo server returned an unreadable chat.");
 		return info;
 	};
 	return {
-		async listChats() {
+		async listChats(signal) {
 			const rows = await listAllSessionPages(async (query) => {
-				const { data } = await client.experimental.session.list(query, options);
+				const { data } = await client.experimental.session.list(query, readOptions(signal));
 				return (data ?? []) as unknown as { id: string; time: { updated: number } }[];
 			});
 			return rows.flatMap((row) => readChatInfo(row) ?? []);
 		},
-		async getChat(sessionID) {
-			const { data } = await client.session.get({ sessionID }, options);
-			return readChatInfo(data);
+		async getChat(sessionID, signal) {
+			const { data, response, error } = await client.session.get(
+				{ sessionID },
+				{ ...(signal ? { signal } : {}) },
+			);
+			if (response?.status === 404) return undefined;
+			if (error !== undefined) throw error;
+			return toInfo(data);
 		},
-		async statuses(directory) {
-			const { data } = await client.session.status(at(directory), options);
+		async statuses(directory, signal) {
+			const { data } = await client.session.status(at(directory), readOptions(signal));
 			return (data ?? {}) as Record<string, { type: string }>;
 		},
-		async pendingPermissions(directory) {
-			const { data } = await client.permission.list(at(directory), options);
+		async pendingPermissions(directory, signal) {
+			const { data } = await client.permission.list(at(directory), readOptions(signal));
 			return (data ?? []).map(({ id, sessionID }) => ({ id, sessionID }));
 		},
 		async permissionRequests(directory) {
@@ -178,9 +195,16 @@ export function createKiloChatClient(connection: ServerConnection): KiloChatClie
 				metadata: { ...metadata },
 			}));
 		},
-		async pendingQuestions(directory) {
-			const { data } = await client.question.list(at(directory), options);
+		async pendingQuestions(directory, signal) {
+			const { data } = await client.question.list(at(directory), readOptions(signal));
 			return (data ?? []).map(({ id, sessionID }) => ({ id, sessionID }));
+		},
+		async wakeups(directory, signal) {
+			const { data } = await client.kilocode.wakeups(
+				{ directory },
+				{ ...options, signal, ...(wakeupFetch ? { fetch: wakeupFetch } : {}) },
+			);
+			return z.array(wakeupCountSchema).parse(data);
 		},
 		async *events(signal) {
 			// The provider owns reconnect hydration and drain-token rotation.

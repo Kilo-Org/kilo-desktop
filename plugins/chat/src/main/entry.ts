@@ -4,6 +4,7 @@ import { activateAutoApprove } from "./auto-approve";
 import { activateChatPanes } from "./chat-panes";
 import { activateDrafts } from "./drafts";
 import { activateHtmlRender, type HtmlRenderOptions } from "./html-render";
+import { activateKeepAwake } from "./keep-awake";
 import { activateMediaViewers } from "./media-viewers";
 import { activatePromptQueues } from "./prompt-queues";
 
@@ -26,6 +27,7 @@ export function createChatMainEntry(options: ChatMainOptions = {}): PluginEntry 
 		register(sdk) {
 			activateAutoApprove(sdk);
 			activatePromptQueues(sdk);
+			activateKeepAwake(sdk);
 			activateDrafts(sdk);
 			activateHtmlRender(sdk, options);
 			activateMediaViewers(sdk);

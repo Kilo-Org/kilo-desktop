@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { manifestSchema, type MainHostServices } from "@kilo-desktop/kernel";
 
-import { createHostServices, type HostServiceDeps } from "./host-services.js";
+import { createHostServices, createSleepInhibitor, type HostServiceDeps } from "./host-services.js";
 
 function deps(): HostServiceDeps {
 	return {
@@ -89,6 +89,45 @@ describe("createHostServices", () => {
 		expect(services.protocol).toBeUndefined();
 		expect(services.embeddedHosts).toBeUndefined();
 		expect(services.browser).toBeUndefined();
+	});
+
+	it("only grants declared system-sleep leases and cleans them up once on release or shutdown", () => {
+		const start = vi.fn().mockReturnValueOnce(0).mockReturnValueOnce(1);
+		const stop = vi.fn().mockReturnValue(true);
+		const sleepInhibitor = createSleepInhibitor({ start, stop }, { warn: vi.fn() });
+		const host = { ...deps(), sleepInhibitor };
+		expect(servicesFor(host).sleepInhibitor).toBeUndefined();
+		const granted = servicesFor(host, { host: ["sleep-inhibitor"] }).sleepInhibitor!;
+		expect(granted).not.toHaveProperty("dispose");
+		const release = granted.acquire();
+		const releaseAtShutdown = granted.acquire();
+		expect(start.mock.calls).toEqual([["prevent-app-suspension"], ["prevent-app-suspension"]]);
+		release();
+		release();
+		sleepInhibitor.dispose();
+		releaseAtShutdown();
+		expect(stop.mock.calls).toEqual([[0], [1]]);
+		expect(() => granted.acquire()).toThrow(/unavailable/i);
+	});
+
+	it("tries every sleep release during shutdown even when one native stop throws", () => {
+		const error = new Error("native stop failed");
+		const start = vi.fn().mockReturnValueOnce(0).mockReturnValueOnce(1);
+		const stop = vi.fn((id: number) => {
+			if (id === 0) throw error;
+			return true;
+		});
+		const warn = vi.fn();
+		const inhibitor = createSleepInhibitor({ start, stop }, { warn });
+		const first = inhibitor.acquire();
+		const second = inhibitor.acquire();
+		expect(first).toThrow(error);
+		expect(() => inhibitor.dispose()).not.toThrow();
+		first();
+		second();
+		inhibitor.dispose();
+		expect(stop.mock.calls).toEqual([[0], [0], [1]]);
+		expect(warn).toHaveBeenCalledWith(expect.any(String), error);
 	});
 
 	it("only handles declared protocol schemes and embedded hosts", () => {

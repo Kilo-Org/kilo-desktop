@@ -66,6 +66,12 @@ export interface PluginEnvironment {
 	ready(): Promise<void>;
 }
 
+/** Prevents idle system sleep without keeping the display on. */
+export interface SleepInhibitor {
+	/** Returns an idempotent release function for this lease. */
+	acquire(): () => void;
+}
+
 export interface MainHostServices {
 	readonly storage: PluginStorage;
 	/** Absent where the host's environment is complete from the start (tests, development). */
@@ -76,6 +82,8 @@ export interface MainHostServices {
 	readonly embeddedHosts?: PluginEmbeddedHosts;
 	/** The embedded browser host (`browser-host` permission). */
 	readonly browser?: HostBrowser;
+	/** Desktop only, with the `sleep-inhibitor` permission. */
+	readonly sleepInhibitor?: SleepInhibitor;
 	/** Files the plugin ships, e.g. bundled binaries; absent where the host has none. */
 	readonly assets?: PluginAssets;
 }

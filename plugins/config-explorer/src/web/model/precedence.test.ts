@@ -57,6 +57,15 @@ function makeSnapshot(overrides: Partial<ConfigInspectionSnapshot> = {}): Config
 			},
 			rawRedacted: "{}",
 		},
+		liveConfig: {
+			status: "server-stopped",
+			config: null,
+			rawRedacted: null,
+		},
+		agents: {
+			status: "loaded",
+			agents: [],
+		},
 		sessionPermission: null,
 		desktopTools: [
 			{
@@ -587,5 +596,527 @@ describe("evaluatePermissionTrace", () => {
 		expect(
 			model.effectivePermissions.find((r) => r.permission === "bash" && r.pattern === "git*"),
 		).toBeDefined();
+	});
+
+	it("uses plan (not architect) in offline defaults and discovers non-hidden live agents in curated order", () => {
+		const stoppedModel = resolveConfigExplorerModel(
+			makeSnapshot({
+				agents: { status: "server-stopped", agents: [] },
+			}),
+			{ agent: "code" },
+		);
+		expect(stoppedModel.availableAgents).toEqual(["code", "plan", "ask", "debug", "orchestrator"]);
+		expect(stoppedModel.availableAgents).not.toContain("architect");
+		expect(stoppedModel.layers.find((l) => l.id === "agent")?.statusNote).toMatch(/stopped/i);
+
+		const liveModel = resolveConfigExplorerModel(
+			makeSnapshot({
+				agents: {
+					status: "loaded",
+					agents: [
+						{ name: "debug", mode: "primary", native: true, permission: [] },
+						{ name: "compaction", mode: "primary", native: true, hidden: true, permission: [] },
+						{ name: "explore", mode: "subagent", native: true, permission: [] },
+						{ name: "plan", mode: "primary", native: true, permission: [] },
+						{ name: "my-md-agent", mode: "primary", native: false, permission: [] },
+						{ name: "code", mode: "primary", native: true, permission: [] },
+					],
+				},
+			}),
+			{ agent: "code" },
+		);
+		expect(liveModel.availableAgents).toEqual(["code", "plan", "debug", "explore", "my-md-agent"]);
+	});
+
+	it("splits live built-in agent rules across L1 (pre-config) and L6 (built-in overrides, config overrides, guardrails)", () => {
+		const topLevelRules = [
+			{ permission: "edit", pattern: "*", action: "allow" as const },
+			{ permission: "bash", pattern: "*", action: "allow" as const },
+			{ permission: "suggest", pattern: "*", action: "deny" as const },
+			{ permission: "bash*", pattern: "tar *", action: "ask" as const },
+			{ permission: "bash*", pattern: "unzip *", action: "ask" as const },
+			{ permission: "bash*", pattern: "gzip *", action: "ask" as const },
+			{ permission: "bash*", pattern: "gunzip *", action: "ask" as const },
+		];
+		const snapshot = makeSnapshot({
+			userGlobal: {
+				path: "/Users/dev/.config/kilo/kilo.json",
+				exists: true,
+				config: {
+					permission: { edit: "allow", bash: "allow" },
+					agent: {
+						plan: { permission: { edit: "allow", webfetch: "deny" } },
+					},
+				},
+				rawRedacted: "{}",
+			},
+			agents: {
+				status: "loaded",
+				agents: [
+					{
+						name: "plan",
+						displayName: "Plan",
+						mode: "primary",
+						native: true,
+						permission: [
+							// L1 pre-config defaults
+							{ permission: "*", pattern: "*", action: "allow" },
+							{ permission: "bash", pattern: "*", action: "ask" },
+							// L2-L5 top-level config
+							...topLevelRules,
+							// L6 built-in agent overrides (after L2-L5)
+							{ permission: "*", pattern: "*", action: "deny" },
+							{ permission: "webfetch", pattern: "*", action: "allow" },
+							{ permission: "bash", pattern: "*", action: "deny" },
+							{ permission: "bash", pattern: "ls *", action: "allow" },
+							// L6 user agent.plan.permission
+							{ permission: "edit", pattern: "*", action: "allow" },
+							{ permission: "webfetch", pattern: "*", action: "deny" },
+							// L6 built-in guardrails (re-applied after agent.plan.permission)
+							{ permission: "edit", pattern: "*", action: "deny" },
+							{ permission: "edit", pattern: ".kilo/plans/*.md", action: "allow" },
+							{
+								permission: "external_directory",
+								pattern: "/data/kilo/tool-output/*",
+								action: "allow",
+							},
+						],
+					},
+					{
+						name: "orchestrator",
+						mode: "primary",
+						native: true,
+						permission: [
+							// L1 pre-config defaults (overridable by L2-L5)
+							{ permission: "*", pattern: "*", action: "deny" },
+							{ permission: "task", pattern: "*", action: "allow" },
+							// L2-L5 top-level config
+							...topLevelRules,
+							// L6 built-in agent override (beats L2 bash: allow)
+							{ permission: "bash", pattern: "*", action: "deny" },
+						],
+					},
+				],
+			},
+		});
+
+		const planModel = resolveConfigExplorerModel(snapshot, { agent: "plan" });
+		const agentLayer = planModel.layers.find((l) => l.id === "agent");
+		expect(agentLayer?.status).toBe("active");
+		expect(agentLayer?.permissionCount).toBe(9);
+		expect(agentLayer?.rawRedacted).toContain("builtInOverrides");
+		expect(agentLayer?.rawRedacted).toContain("configOverrides");
+		expect(agentLayer?.rawRedacted).toContain("guardrails");
+
+		// Built-in guardrail in L6 beats both L2 edit:allow and L6 agent.plan.permission.edit:allow
+		const editSrc = evaluatePermissionTrace(planModel, {
+			permission: "edit",
+			pattern: "src/app.ts",
+		});
+		expect(editSrc.winner?.action).toBe("deny");
+		expect(editSrc.winner?.layer).toBe("agent");
+		expect(editSrc.winner?.note).toMatch(/guardrail/i);
+
+		// Plan markdown edit allowlist wins for plan files
+		const editPlan = evaluatePermissionTrace(planModel, {
+			permission: "edit",
+			pattern: ".kilo/plans/design.md",
+		});
+		expect(editPlan.winner?.action).toBe("allow");
+		expect(editPlan.winner?.layer).toBe("agent");
+
+		// User agent.plan.permission webfetch:deny beats built-in plan webfetch:allow
+		const webfetch = evaluatePermissionTrace(planModel, {
+			permission: "webfetch",
+			pattern: "https://example.com",
+		});
+		expect(webfetch.winner?.action).toBe("deny");
+		expect(webfetch.winner?.layer).toBe("agent");
+		expect(webfetch.winner?.note).toContain("agent.plan.permission");
+
+		// Built-in plan bash:deny overrides L2 bash:allow and L5 bash*:tar *
+		const tarInPlan = evaluatePermissionTrace(planModel, {
+			permission: "bash",
+			pattern: "tar -xf x.tar",
+		});
+		expect(tarInPlan.winner?.action).toBe("deny");
+		expect(tarInPlan.winner?.layer).toBe("agent");
+
+		// Orchestrator: L2 edit:allow beats L1 *:*=deny, while L6 bash:deny beats L2 bash:allow
+		const orchModel = resolveConfigExplorerModel(snapshot, { agent: "orchestrator" });
+		expect(orchModel.layers.find((l) => l.id === "agent")?.status).toBe("active");
+		expect(orchModel.layers.find((l) => l.id === "agent")?.permissionCount).toBe(1);
+		expect(
+			evaluatePermissionTrace(orchModel, { permission: "edit", pattern: "src/a.ts" }).winner,
+		).toMatchObject({ action: "allow", layer: "user-global" });
+		expect(
+			evaluatePermissionTrace(orchModel, { permission: "bash", pattern: "ls -la" }).winner,
+		).toMatchObject({ action: "deny", layer: "agent" });
+	});
+
+	it("handles duplicated top-level config in code, deduplicates identical L1 rules, and surfaces markdown custom agents in L6", () => {
+		const topLevelRules = [
+			{ permission: "suggest", pattern: "*", action: "deny" as const },
+			{ permission: "bash*", pattern: "tar *", action: "ask" as const },
+			{ permission: "bash*", pattern: "unzip *", action: "ask" as const },
+			{ permission: "bash*", pattern: "gzip *", action: "ask" as const },
+			{ permission: "bash*", pattern: "gunzip *", action: "ask" as const },
+		];
+		const snapshot = makeSnapshot({
+			agents: {
+				status: "loaded",
+				agents: [
+					{
+						name: "code",
+						mode: "primary",
+						native: true,
+						permission: [
+							// Duplicated base defaults as Kilo CLI emits for `code`
+							{ permission: "*", pattern: "*", action: "allow" },
+							{ permission: "bash", pattern: "*", action: "ask" },
+							{ permission: "*", pattern: "*", action: "allow" },
+							{ permission: "bash", pattern: "*", action: "ask" },
+							// Duplicated T slice as Kilo CLI emits for `code`
+							...topLevelRules,
+							...topLevelRules,
+							// Genuine L6 built-in rules after the last T
+							{ permission: "semantic_search", pattern: "*", action: "allow" },
+						],
+					},
+					{
+						name: "custom-md",
+						mode: "primary",
+						native: false,
+						permission: [
+							{ permission: "*", pattern: "*", action: "allow" },
+							...topLevelRules,
+							{ permission: "edit", pattern: "*", action: "deny" },
+							{ permission: "bash", pattern: "*", action: "ask" },
+						],
+					},
+				],
+			},
+		});
+
+		const codeModel = resolveConfigExplorerModel(snapshot, { agent: "code" });
+		expect(codeModel.layers.find((l) => l.id === "builtin")?.permissionCount).toBe(2);
+		expect(codeModel.layers.find((l) => l.id === "agent")?.permissionCount).toBe(1);
+		// No bogus self-shadowing of identical L1 bash:*=ask
+		const bashStar = codeModel.effectivePermissions.find(
+			(r) => r.permission === "bash" && r.pattern === "*",
+		);
+		expect(bashStar?.shadowed).toEqual([]);
+		// L4 suggest:deny keeps its kio.agent owner and did not leak into L1
+		const suggest = codeModel.effectivePermissions.find((r) => r.permission === "suggest");
+		expect(suggest?.layer).toBe("config-dir");
+		expect(suggest?.owner).toBe("kilo.agent");
+
+		const mdModel = resolveConfigExplorerModel(snapshot, { agent: "custom-md" });
+		expect(mdModel.layers.find((l) => l.id === "agent")?.status).toBe("active");
+		expect(mdModel.layers.find((l) => l.id === "agent")?.permissionCount).toBe(2);
+		expect(
+			evaluatePermissionTrace(mdModel, { permission: "edit", pattern: "src/a.ts" }).winner,
+		).toMatchObject({ action: "deny", layer: "agent" });
+	});
+
+	it("falls back to L5 inline anchor when disk config drifted after kilo serve started, and handles unavailable agents", () => {
+		const inlineOnly = [
+			{ permission: "bash*", pattern: "tar *", action: "ask" as const },
+			{ permission: "bash*", pattern: "unzip *", action: "ask" as const },
+			{ permission: "bash*", pattern: "gzip *", action: "ask" as const },
+			{ permission: "bash*", pattern: "gunzip *", action: "ask" as const },
+		];
+		const driftedSnapshot = makeSnapshot({
+			userGlobal: {
+				path: "/Users/dev/.config/kilo/kilo.json",
+				exists: true,
+				// New rule added on disk after kilo serve started
+				config: { permission: { new_disk_rule: "allow" } },
+				rawRedacted: "{}",
+			},
+			agents: {
+				status: "loaded",
+				agents: [
+					{
+						name: "ask",
+						mode: "primary",
+						native: true,
+						permission: [
+							{ permission: "*", pattern: "*", action: "allow" },
+							{ permission: "suggest", pattern: "*", action: "deny" },
+							...inlineOnly,
+							{ permission: "*", pattern: "*", action: "deny" },
+							{ permission: "edit", pattern: "*", action: "deny" },
+						],
+					},
+				],
+			},
+		});
+
+		const askModel = resolveConfigExplorerModel(driftedSnapshot, { agent: "ask" });
+		expect(askModel.layers.find((l) => l.id === "agent")?.status).toBe("active");
+		expect(askModel.layers.find((l) => l.id === "agent")?.permissionCount).toBe(2);
+		expect(
+			evaluatePermissionTrace(askModel, { permission: "edit", pattern: "x.ts" }).winner,
+		).toMatchObject({ action: "deny", layer: "agent" });
+
+		const unavailableModel = resolveConfigExplorerModel(
+			makeSnapshot({
+				agents: { status: "unavailable", agents: [], error: "connection refused" },
+			}),
+			{ agent: "ask" },
+		);
+		expect(unavailableModel.layers.find((l) => l.id === "agent")?.status).toBe("error");
+		expect(unavailableModel.layers.find((l) => l.id === "agent")?.statusNote).toContain(
+			"connection refused",
+		);
+	});
+
+	it("reconciles Config sections against live GET /config (built-in entries, resolved env placeholders, and disk drift)", () => {
+		const snapshot = makeSnapshot({
+			userGlobal: {
+				path: "/Users/dev/.config/kilo/kilo.jsonc",
+				files: ["/Users/dev/.config/kilo/kilo.json", "/Users/dev/.config/kilo/kilo.jsonc"],
+				exists: true,
+				config: {
+					model: "anthropic/claude-opus-4-6",
+					pending_disk_key: "new-on-disk",
+				},
+				rawRedacted: "{}",
+			},
+			liveConfig: {
+				status: "loaded",
+				config: {
+					$schema: "https://app.kilo.ai/config.json",
+					// Empty built-in buckets should not clutter the Config tab
+					agent: {},
+					mode: {},
+					instruction_origins: {},
+					// Built-in Kilo plugins + Desktop inline plugin
+					plugin: [
+						"@kilocode/kilo-indexing",
+						"@kilocode/plugin-atomic-chat",
+						"file:///app/kilo-plugins/caller-context.js",
+					],
+					// Resolved {env:...} placeholders for mcp.desktop (NOT drift!)
+					mcp: {
+						desktop: {
+							type: "remote",
+							url: "http://127.0.0.1:54321/mcp",
+							enabled: true,
+						},
+					},
+					indexing: { kilo: { baseUrl: "https://api.kilo.ai" } },
+					// Server still has older model value than edited disk file -> value-differs drift
+					model: "anthropic/claude-sonnet-4-5",
+					// Markdown command loaded by kilo serve (not in JSON config files)
+					command: {
+						review: { description: "Review PR" },
+					},
+				},
+				rawRedacted: '{"model":"anthropic/claude-sonnet-4-5"}',
+			},
+		});
+
+		const model = resolveConfigExplorerModel(snapshot, { agent: "code" });
+
+		// Multi-file L2 metadata propagates onto the layer summary
+		expect(model.layers.find((l) => l.id === "user-global")?.files).toEqual([
+			"/Users/dev/.config/kilo/kilo.json",
+			"/Users/dev/.config/kilo/kilo.jsonc",
+		]);
+
+		// Built-in plugins appear alongside Desktop inline plugin, keeping L5 provenance on Desktop's plugin
+		const pluginSection = model.configSections.find((s) => s.name === "plugin");
+		expect(pluginSection?.entries.map((e) => [e.key, e.winningLayer, e.serverDrift])).toEqual([
+			["@kilocode/kilo-indexing", "builtin", "server-only"],
+			["@kilocode/plugin-atomic-chat", "builtin", "server-only"],
+			["file:///app/kilo-plugins/caller-context.js", "inline-content", undefined],
+		]);
+
+		// Resolved {env:...} placeholders on mcp.desktop show live resolved values without false drift
+		const mcpDesktop = model.configSections
+			.find((s) => s.name === "mcp")
+			?.entries.find((e) => e.key === "desktop");
+		expect(mcpDesktop?.winningLayer).toBe("config-dir");
+		expect(mcpDesktop?.owner).toBe("kilo.agent");
+		expect(mcpDesktop?.serverDrift).toBeUndefined();
+		expect(mcpDesktop?.value).toEqual({
+			type: "remote",
+			url: "http://127.0.0.1:54321/mcp",
+			enabled: true,
+		});
+
+		// Model differs between running server and disk -> displays live server value & flags value-differs
+		const modelEntry = model.configSections.find((s) => s.name === "model")?.entries[0];
+		expect(modelEntry?.value).toBe("anthropic/claude-sonnet-4-5");
+		expect(modelEntry?.diskValue).toBe("anthropic/claude-opus-4-6");
+		expect(modelEntry?.serverDrift).toBe("value-differs");
+		expect(modelEntry?.winningLayer).toBe("user-global");
+
+		// Disk-only key not yet loaded by running server is flagged disk-only
+		const pendingEntry = model.configSections.find((s) => s.name === "pending_disk_key")
+			?.entries[0];
+		expect(pendingEntry?.serverDrift).toBe("disk-only");
+
+		// Server-only non-empty section (`command`) is surfaced; empty `{}` sections are skipped
+		expect(model.configSections.find((s) => s.name === "command")?.entries[0]).toMatchObject({
+			key: "review",
+			winningLayer: "builtin",
+			serverDrift: "server-only",
+		});
+		expect(model.configSections.find((s) => s.name === "agent")).toBeUndefined();
+		expect(model.configSections.find((s) => s.name === "instruction_origins")).toBeUndefined();
+		expect(model.layers.find((l) => l.id === "builtin")?.configSectionCount).toBeGreaterThan(0);
+	});
+
+	it("anchors live agent decomposition on liveConfig.config when disk config drifted, preserving guardrails and preventing L1 leaks", () => {
+		const serverTopLevel = [
+			{ permission: "old_server_rule", pattern: "*", action: "allow" as const },
+			{ permission: "suggest", pattern: "*", action: "deny" as const },
+			{ permission: "bash*", pattern: "tar *", action: "ask" as const },
+			{ permission: "bash*", pattern: "unzip *", action: "ask" as const },
+			{ permission: "bash*", pattern: "gzip *", action: "ask" as const },
+			{ permission: "bash*", pattern: "gunzip *", action: "ask" as const },
+		];
+		const snapshot = makeSnapshot({
+			userGlobal: {
+				path: "/Users/dev/.config/kilo/kilo.jsonc",
+				exists: true,
+				config: {
+					// Disk was edited after server started (different top-level & agent.plan rules)
+					permission: { new_disk_rule: "allow" },
+					agent: {
+						plan: { permission: { edit: "allow" } },
+					},
+				},
+				rawRedacted: "{}",
+			},
+			liveConfig: {
+				status: "loaded",
+				config: {
+					permission: {
+						old_server_rule: "allow",
+						suggest: "deny",
+						"bash*": {
+							"tar *": "ask",
+							"unzip *": "ask",
+							"gzip *": "ask",
+							"gunzip *": "ask",
+						},
+					},
+					agent: {
+						plan: { permission: { webfetch: "allow" } },
+					},
+				},
+				rawRedacted: "{}",
+			},
+			agents: {
+				status: "loaded",
+				agents: [
+					{
+						name: "plan",
+						mode: "primary",
+						native: true,
+						permission: [
+							// L1
+							{ permission: "*", pattern: "*", action: "allow" },
+							// Running server's top-level permission (matches liveConfig, NOT disk)
+							...serverTopLevel,
+							// L6 built-in override
+							{ permission: "*", pattern: "*", action: "deny" },
+							// Running server's agent.plan.permission (matches liveConfig, NOT disk)
+							{ permission: "webfetch", pattern: "*", action: "allow" },
+							// L6 non-overridable guardrail
+							{ permission: "edit", pattern: "*", action: "deny" },
+							{ permission: "edit", pattern: ".kilo/plans/*.md", action: "allow" },
+						],
+					},
+				],
+			},
+		});
+
+		const model = resolveConfigExplorerModel(snapshot, { agent: "plan" });
+
+		// Stale server rule must NOT leak into L1 built-in defaults
+		const l1Rules = model.allPermissionRules.filter((r) => r.layer === "builtin");
+		expect(l1Rules.some((r) => r.permission === "old_server_rule")).toBe(false);
+		expect(l1Rules).toHaveLength(1);
+
+		// Plan's non-overridable edit guardrail must STILL beat disk agent.plan.permission.edit: allow
+		const editSrc = evaluatePermissionTrace(model, { permission: "edit", pattern: "src/app.ts" });
+		expect(editSrc.winner?.action).toBe("deny");
+		expect(editSrc.winner?.layer).toBe("agent");
+		expect(editSrc.winner?.note).toMatch(/guardrail/i);
+	});
+
+	it("reconciles tuple plugin entries by specifier with drift checks and preserves full disk value on map/scalar shape mismatch", () => {
+		const snapshot = makeSnapshot({
+			userGlobal: {
+				path: "/Users/dev/.config/kilo/kilo.jsonc",
+				exists: true,
+				config: {
+					plugin: [["@acme/plugin", { mode: "strict" }]],
+					lsp: {
+						ts: { command: ["tsls"] },
+						py: { command: ["pyls"] },
+					},
+				},
+				rawRedacted: "{}",
+			},
+			liveConfig: {
+				status: "loaded",
+				config: {
+					mcp: {
+						desktop: {
+							type: "remote",
+							url: "http://127.0.0.1:54321/mcp",
+							enabled: true,
+						},
+					},
+					indexing: { kilo: { baseUrl: "https://api.kilo.ai" } },
+					plugin: [
+						["@builtin/tuple", { v: 1 }],
+						["@acme/plugin", { mode: "relaxed" }],
+						"file:///app/kilo-plugins/caller-context.js",
+					],
+					lsp: false,
+				},
+				rawRedacted: "{}",
+			},
+		});
+
+		const model = resolveConfigExplorerModel(snapshot, { agent: "code" });
+
+		// Tuple plugin entries are keyed by specifier (no [0] collision) and flag option drift
+		const pluginSection = model.configSections.find((s) => s.name === "plugin");
+		const builtinTuple = pluginSection?.entries.find((e) => e.key === "@builtin/tuple");
+		expect(builtinTuple).toMatchObject({
+			value: ["@builtin/tuple", { v: 1 }],
+			winningLayer: "builtin",
+			serverDrift: "server-only",
+		});
+		const acmeTuple = pluginSection?.entries.find((e) => e.key === "@acme/plugin");
+		expect(acmeTuple).toMatchObject({
+			value: ["@acme/plugin", { mode: "relaxed" }],
+			diskValue: ["@acme/plugin", { mode: "strict" }],
+			winningLayer: "user-global",
+			serverDrift: "value-differs",
+		});
+
+		// Map-vs-scalar shape mismatch emits a single section-keyed entry with the full disk map
+		const lspSection = model.configSections.find((s) => s.name === "lsp");
+		expect(lspSection?.entries).toEqual([
+			expect.objectContaining({
+				key: "lsp",
+				value: false,
+				diskValue: {
+					ts: { command: ["tsls"] },
+					py: { command: ["pyls"] },
+				},
+				winningLayer: "user-global",
+				serverDrift: "value-differs",
+			}),
+		]);
 	});
 });

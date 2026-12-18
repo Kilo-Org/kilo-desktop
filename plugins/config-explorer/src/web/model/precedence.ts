@@ -1,6 +1,7 @@
 import type {
 	ConfigInspectionSnapshot,
 	DesktopToolInfo,
+	InspectedAgent,
 	PermissionRule,
 } from "@kilo-desktop/plugin-core/contracts";
 
@@ -65,6 +66,7 @@ export interface LayerSummary {
 	readonly status: LayerStatus;
 	readonly statusNote?: string;
 	readonly path?: string;
+	readonly files?: readonly string[];
 	readonly canReveal?: boolean;
 	readonly permissionCount: number;
 	readonly configSectionCount: number;
@@ -96,12 +98,20 @@ export interface ConfigEntryContribution {
 	readonly value: unknown;
 }
 
+export type ConfigServerDrift = "server-only" | "value-differs" | "disk-only";
+
 export interface MergedConfigEntry {
 	readonly key: string;
 	readonly value: unknown;
 	readonly winningLayer: LayerId;
 	readonly owner?: string;
 	readonly contributions: readonly ConfigEntryContribution[];
+	/** Set when live `GET /config` differs from what disk L2–L5 layers predict. */
+	readonly serverDrift?: ConfigServerDrift;
+	/** Disk-predicted value when `serverDrift === "value-differs"`. */
+	readonly diskValue?: unknown;
+	/** Provenance note for entries sourced directly from `kilo serve`. */
+	readonly note?: string;
 }
 
 export interface ConfigSectionView {
@@ -129,10 +139,11 @@ export interface ConfigExplorerModel {
 	readonly allPermissionRules: readonly SourcedPermissionRule[];
 	readonly effectivePermissions: readonly EffectivePermissionRule[];
 	readonly configSections: readonly ConfigSectionView[];
+	readonly liveConfig: ConfigInspectionSnapshot["liveConfig"];
 	readonly desktopTools: readonly DesktopToolInfo[];
 }
 
-const DEFAULT_AGENTS = ["code", "architect", "ask", "debug", "orchestrator"] as const;
+const DEFAULT_AGENTS = ["code", "plan", "ask", "debug", "orchestrator"] as const;
 
 const KNOWN_SECTION_ORDER = [
 	"mcp",
@@ -387,8 +398,25 @@ function extractAgentPermissionFromConfig(
 	return agentEntry.permission;
 }
 
-function discoverAvailableAgents(configs: readonly (Record<string, unknown> | null)[]): string[] {
-	const seen = new Set<string>(DEFAULT_AGENTS);
+function discoverAvailableAgents(
+	liveAgents: readonly InspectedAgent[],
+	configs: readonly (Record<string, unknown> | null)[],
+): string[] {
+	const seen = new Set<string>();
+	const selectable = liveAgents.filter((entry) => !entry.hidden);
+	if (selectable.length > 0) {
+		const liveNames = new Set(selectable.map((entry) => entry.name));
+		for (const curated of DEFAULT_AGENTS) {
+			if (liveNames.has(curated)) seen.add(curated);
+		}
+		for (const entry of selectable) {
+			seen.add(entry.name);
+		}
+	} else {
+		for (const curated of DEFAULT_AGENTS) {
+			seen.add(curated);
+		}
+	}
 	for (const config of configs) {
 		if (!config || !isPlainRecord(config.agent)) continue;
 		for (const name of Object.keys(config.agent)) {
@@ -396,6 +424,208 @@ function discoverAvailableAgents(configs: readonly (Record<string, unknown> | nu
 		}
 	}
 	return [...seen];
+}
+
+export function discoverAvailableAgentsFromSnapshot(snapshot: ConfigInspectionSnapshot): string[] {
+	return discoverAvailableAgents(
+		snapshot.agents.status === "loaded" ? snapshot.agents.agents : [],
+		[
+			snapshot.userGlobal.config,
+			snapshot.project?.config ?? null,
+			snapshot.configDir.config,
+			snapshot.inlineContent.config,
+		],
+	);
+}
+
+function rulesEqual(
+	a: PermissionRule,
+	b: Pick<PermissionRule, "permission" | "pattern" | "action">,
+): boolean {
+	return a.permission === b.permission && a.pattern === b.pattern && a.action === b.action;
+}
+
+function findAllSubsequences(
+	haystack: readonly PermissionRule[],
+	needle: readonly Pick<PermissionRule, "permission" | "pattern" | "action">[],
+): number[] {
+	if (needle.length === 0 || haystack.length < needle.length) return [];
+	const hits: number[] = [];
+	for (let i = 0; i <= haystack.length - needle.length; i += 1) {
+		let matched = true;
+		for (let j = 0; j < needle.length; j += 1) {
+			if (!rulesEqual(haystack[i + j]!, needle[j]!)) {
+				matched = false;
+				break;
+			}
+		}
+		if (matched) hits.push(i);
+	}
+	return hits;
+}
+
+function excludeRanges(
+	rules: readonly PermissionRule[],
+	ranges: readonly (readonly [number, number])[],
+): PermissionRule[] {
+	if (ranges.length === 0) return [...rules];
+	return rules.filter((_, index) => !ranges.some(([start, end]) => index >= start && index < end));
+}
+
+/**
+ * Keeps only the last occurrence of each identical `(permission, pattern, action)`
+ * triple within a single contiguous slice. Observationally identical under
+ * last-match-wins evaluation, while preventing self-shadowing duplicates (e.g.
+ * Kilo CLI emitting base defaults twice for `code`).
+ */
+function dedupeSliceKeepLast(rules: readonly PermissionRule[]): PermissionRule[] {
+	const lastIndex = new Map<string, number>();
+	for (let i = 0; i < rules.length; i += 1) {
+		const rule = rules[i]!;
+		lastIndex.set(`${rule.permission}\0${rule.pattern}\0${rule.action}`, i);
+	}
+	return rules.filter(
+		(rule, index) => lastIndex.get(`${rule.permission}\0${rule.pattern}\0${rule.action}`) === index,
+	);
+}
+
+interface DecomposedLiveAgent {
+	readonly hasLiveL1: boolean;
+	readonly l1Rules: readonly PermissionRule[];
+	readonly preConfig: readonly PermissionRule[];
+	readonly guardrails: readonly PermissionRule[];
+}
+
+function splitAgentTail(
+	tail: readonly PermissionRule[],
+	agentConfigLeaves: readonly MergedPermLeaf[],
+	liveAgentConfigLeaves: readonly MergedPermLeaf[],
+): {
+	readonly preConfig: readonly PermissionRule[];
+	readonly guardrails: readonly PermissionRule[];
+} {
+	const anchors = [agentConfigLeaves, liveAgentConfigLeaves].filter((anchor) => anchor.length > 0);
+	for (const anchor of anchors) {
+		const aHits = findAllSubsequences(tail, anchor);
+		if (aHits.length === 0) continue;
+		const aLast = aHits.at(-1)!;
+		const earlierRanges = aHits
+			.slice(0, -1)
+			.map((start) => [start, start + anchor.length] as const);
+		return {
+			preConfig: dedupeSliceKeepLast(excludeRanges(tail.slice(0, aLast), earlierRanges)),
+			guardrails: dedupeSliceKeepLast(tail.slice(aLast + anchor.length)),
+		};
+	}
+	return { preConfig: dedupeSliceKeepLast(tail), guardrails: [] };
+}
+
+/**
+ * Splits a live agent's resolved `permission` array from `GET /agent` around the
+ * top-level config rules (L2–L5) and `agent.<name>.permission` (L6 config):
+ * - Rules before L2–L5 belong to L1 (overridable by global/project/Desktop config).
+ * - Rules after L2–L5 belong to L6 (built-in/definition overrides before
+ *   `agent.<name>.permission`, and non-overridable guardrails after it).
+ */
+function decomposeLiveAgentPermissions(
+	liveAgent: InspectedAgent,
+	topLevelLeaves: readonly MergedPermLeaf[],
+	agentConfigLeaves: readonly MergedPermLeaf[],
+	inlineSource: "live" | "preview",
+	liveTopLevelLeaves: readonly MergedPermLeaf[] = [],
+	liveAgentConfigLeaves: readonly MergedPermLeaf[] = [],
+): DecomposedLiveAgent {
+	const liveRules = liveAgent.permission;
+	const topLevelAnchors = [topLevelLeaves, liveTopLevelLeaves].filter(
+		(anchor) => anchor.length > 0,
+	);
+	for (const anchor of topLevelAnchors) {
+		const tHits = findAllSubsequences(liveRules, anchor);
+		if (tHits.length > 0) {
+			const tLast = tHits.at(-1)!;
+			const earlierRanges = tHits
+				.slice(0, -1)
+				.map((start) => [start, start + anchor.length] as const);
+			const l1Rules = dedupeSliceKeepLast(excludeRanges(liveRules.slice(0, tLast), earlierRanges));
+			const tail = splitAgentTail(
+				liveRules.slice(tLast + anchor.length),
+				agentConfigLeaves,
+				liveAgentConfigLeaves,
+			);
+			return { hasLiveL1: true, l1Rules, ...tail };
+		}
+	}
+
+	if (topLevelLeaves.length > 0) {
+		// If liveConfig was unavailable and disk config drifted after `kilo serve` started,
+		// anchor on L5 (`KILO_CONFIG_CONTENT`), which matches the running server's spawn env.
+		if (inlineSource === "live") {
+			const inlineLeaves = topLevelLeaves.filter((leaf) => leaf.layer === "inline-content");
+			const iHits = findAllSubsequences(liveRules, inlineLeaves);
+			if (iHits.length > 0) {
+				const iLast = iHits.at(-1)!;
+				const earlierRanges = iHits
+					.slice(0, -1)
+					.map((start) => [start, start + inlineLeaves.length] as const);
+				const prefix = excludeRanges(liveRules.slice(0, iLast), earlierRanges);
+				const nonInlineKeys = new Set(
+					topLevelLeaves
+						.filter((leaf) => leaf.layer !== "inline-content")
+						.map((leaf) => `${leaf.permission}\0${leaf.pattern}\0${leaf.action}`),
+				);
+				let trimEnd = prefix.length;
+				while (trimEnd > 0) {
+					const candidate = prefix[trimEnd - 1]!;
+					if (
+						!nonInlineKeys.has(`${candidate.permission}\0${candidate.pattern}\0${candidate.action}`)
+					) {
+						break;
+					}
+					trimEnd -= 1;
+				}
+				const l1Rules = dedupeSliceKeepLast(prefix.slice(0, trimEnd));
+				const tail = splitAgentTail(
+					liveRules.slice(iLast + inlineLeaves.length),
+					agentConfigLeaves,
+					liveAgentConfigLeaves,
+				);
+				return { hasLiveL1: true, l1Rules, ...tail };
+			}
+		}
+
+		// Agents that ignore top-level config (e.g. compaction/summary/title) override everything at L6.
+		return {
+			hasLiveL1: false,
+			l1Rules: [],
+			...splitAgentTail(liveRules, agentConfigLeaves, liveAgentConfigLeaves),
+		};
+	}
+
+	const agentAnchors = [agentConfigLeaves, liveAgentConfigLeaves].filter(
+		(anchor) => anchor.length > 0,
+	);
+	for (const anchor of agentAnchors) {
+		const aHits = findAllSubsequences(liveRules, anchor);
+		if (aHits.length > 0) {
+			const aLast = aHits.at(-1)!;
+			const earlierRanges = aHits
+				.slice(0, -1)
+				.map((start) => [start, start + anchor.length] as const);
+			return {
+				hasLiveL1: true,
+				l1Rules: dedupeSliceKeepLast(excludeRanges(liveRules.slice(0, aLast), earlierRanges)),
+				preConfig: [],
+				guardrails: dedupeSliceKeepLast(liveRules.slice(aLast + anchor.length)),
+			};
+		}
+	}
+
+	return {
+		hasLiveL1: true,
+		l1Rules: dedupeSliceKeepLast(liveRules),
+		preConfig: [],
+		guardrails: [],
+	};
 }
 
 interface PermissionMergeSource {
@@ -733,11 +963,10 @@ function buildConfigSections(layerInputs: readonly ConfigLayerInput[]): ConfigSe
 						contributions: ConfigEntryContribution[];
 					}
 				>();
-				let nonStringIndex = 0;
 				for (const item of rawContributions) {
 					if (!Array.isArray(item.value)) continue;
 					for (const element of item.value) {
-						const key = typeof element === "string" ? element : `[${nonStringIndex++}]`;
+						const key = concatListItemKey(element);
 						const owner = item.ownerFor?.(sectionName, key);
 						const contrib: ConfigEntryContribution = {
 							layer: item.layer,
@@ -820,6 +1049,316 @@ function buildConfigSections(layerInputs: readonly ConfigLayerInput[]): ConfigSe
 	});
 }
 
+const LIVE_SERVER_NOTE = "Loaded by kilo serve (GET /config)";
+const ENV_OR_FILE_PLACEHOLDER = /\{(?:env|file):[^}]+\}/;
+
+/**
+ * Stable identity key for elements inside concatenated list sections (`plugin`, `instructions`):
+ * plain strings key by value, Kilo plugin tuples `[spec, options]` key by specifier, and
+ * arbitrary structured values key by canonical JSON so list ordering shifts never collide.
+ */
+function concatListItemKey(element: unknown): string {
+	if (typeof element === "string") return element;
+	if (Array.isArray(element) && typeof element[0] === "string") return element[0];
+	try {
+		return JSON.stringify(element);
+	} catch {
+		return String(element);
+	}
+}
+
+function highestWinningLayer(entries: readonly MergedConfigEntry[]): LayerId {
+	let winner: LayerId = entries[0]?.winningLayer ?? "builtin";
+	for (const entry of entries) {
+		if (LAYER_META[entry.winningLayer].rank > LAYER_META[winner].rank) {
+			winner = entry.winningLayer;
+		}
+	}
+	return winner;
+}
+
+function isEmptyContainer(value: unknown): boolean {
+	if (Array.isArray(value)) return value.length === 0;
+	if (isPlainRecord(value)) return Object.keys(value).length === 0;
+	return false;
+}
+
+/**
+ * Compares a live `GET /config` value against a disk L2–L5 value, treating
+ * `{env:...}` / `{file:...}` placeholders on disk as resolved rather than drifted.
+ */
+function valuesMatchModuloEnv(liveVal: unknown, diskVal: unknown): boolean {
+	if (
+		typeof diskVal === "string" &&
+		ENV_OR_FILE_PLACEHOLDER.test(diskVal) &&
+		typeof liveVal === "string"
+	) {
+		return true;
+	}
+	if (Array.isArray(liveVal) && Array.isArray(diskVal)) {
+		return (
+			liveVal.length === diskVal.length &&
+			liveVal.every((item, idx) => valuesMatchModuloEnv(item, diskVal[idx]))
+		);
+	}
+	if (isPlainRecord(liveVal) && isPlainRecord(diskVal)) {
+		const liveKeys = Object.keys(liveVal);
+		const diskKeys = Object.keys(diskVal);
+		if (liveKeys.length !== diskKeys.length) return false;
+		return liveKeys.every(
+			(key) => key in diskVal && valuesMatchModuloEnv(liveVal[key], diskVal[key]),
+		);
+	}
+	return Object.is(liveVal, diskVal);
+}
+
+function compareSectionNames(a: string, b: string): number {
+	const ia = KNOWN_SECTION_ORDER.indexOf(a as (typeof KNOWN_SECTION_ORDER)[number]);
+	const ib = KNOWN_SECTION_ORDER.indexOf(b as (typeof KNOWN_SECTION_ORDER)[number]);
+	if (ia !== -1 && ib !== -1) return ia - ib;
+	if (ia !== -1) return -1;
+	if (ib !== -1) return 1;
+	return a.localeCompare(b);
+}
+
+function buildServerOnlySection(sectionName: string, liveVal: unknown): ConfigSectionView {
+	if (isPlainRecord(liveVal)) {
+		const entries: MergedConfigEntry[] = Object.keys(liveVal)
+			.sort((a, b) => a.localeCompare(b))
+			.map((key) => ({
+				key,
+				value: liveVal[key],
+				winningLayer: "builtin" as const,
+				contributions: [{ layer: "builtin" as const, value: liveVal[key] }],
+				serverDrift: "server-only" as const,
+				note: LIVE_SERVER_NOTE,
+			}));
+		return { name: sectionName, kind: "map", entries };
+	}
+	if (Array.isArray(liveVal)) {
+		if (CONCAT_LIST_SECTIONS.has(sectionName)) {
+			const entries: MergedConfigEntry[] = liveVal.map((element) => ({
+				key: concatListItemKey(element),
+				value: element,
+				winningLayer: "builtin" as const,
+				contributions: [{ layer: "builtin" as const, value: element }],
+				serverDrift: "server-only" as const,
+				note: LIVE_SERVER_NOTE,
+			}));
+			return { name: sectionName, kind: "list", entries };
+		}
+		return {
+			name: sectionName,
+			kind: "list",
+			entries: [
+				{
+					key: sectionName,
+					value: liveVal,
+					winningLayer: "builtin",
+					contributions: [{ layer: "builtin", value: liveVal }],
+					serverDrift: "server-only",
+					note: LIVE_SERVER_NOTE,
+				},
+			],
+		};
+	}
+	return {
+		name: sectionName,
+		kind: "scalar",
+		entries: [
+			{
+				key: sectionName,
+				value: liveVal,
+				winningLayer: "builtin",
+				contributions: [{ layer: "builtin", value: liveVal }],
+				serverDrift: "server-only",
+				note: LIVE_SERVER_NOTE,
+			},
+		],
+	};
+}
+
+/**
+ * Reconciles disk-merged L2–L5 config sections against the running server's
+ * redacted `GET /config` payload so the Config tab always shows the actual
+ * effective server values while preserving L2–L5 provenance and highlighting drift.
+ */
+function reconcileConfigWithLiveServer(
+	diskSections: readonly ConfigSectionView[],
+	liveConfig: Record<string, unknown>,
+): ConfigSectionView[] {
+	const diskByName = new Map(diskSections.map((section) => [section.name, section]));
+	const allNames = new Set<string>(diskByName.keys());
+	for (const key of Object.keys(liveConfig)) {
+		if (key === "permission" || key === "$schema") continue;
+		if (!diskByName.has(key) && isEmptyContainer(liveConfig[key])) continue;
+		allNames.add(key);
+	}
+
+	const orderedNames = [...allNames].sort(compareSectionNames);
+	const result: ConfigSectionView[] = [];
+
+	for (const sectionName of orderedNames) {
+		const diskSection = diskByName.get(sectionName);
+		const hasLive = sectionName in liveConfig;
+		const liveVal = liveConfig[sectionName];
+
+		if (!diskSection) {
+			if (hasLive) result.push(buildServerOnlySection(sectionName, liveVal));
+			continue;
+		}
+
+		if (!hasLive) {
+			result.push({
+				...diskSection,
+				entries: diskSection.entries.map((entry) => ({
+					...entry,
+					serverDrift: "disk-only" as const,
+				})),
+			});
+			continue;
+		}
+
+		if (diskSection.kind === "map" && isPlainRecord(liveVal)) {
+			const reconciledEntries: MergedConfigEntry[] = [];
+			const seenKeys = new Set<string>();
+			for (const entry of diskSection.entries) {
+				seenKeys.add(entry.key);
+				if (!(entry.key in liveVal)) {
+					reconciledEntries.push({ ...entry, serverDrift: "disk-only" });
+				} else if (valuesMatchModuloEnv(liveVal[entry.key], entry.value)) {
+					reconciledEntries.push({ ...entry, value: liveVal[entry.key] });
+				} else {
+					reconciledEntries.push({
+						...entry,
+						value: liveVal[entry.key],
+						diskValue: entry.value,
+						serverDrift: "value-differs",
+					});
+				}
+			}
+			for (const key of Object.keys(liveVal).sort((a, b) => a.localeCompare(b))) {
+				if (seenKeys.has(key)) continue;
+				reconciledEntries.push({
+					key,
+					value: liveVal[key],
+					winningLayer: "builtin",
+					contributions: [{ layer: "builtin", value: liveVal[key] }],
+					serverDrift: "server-only",
+					note: LIVE_SERVER_NOTE,
+				});
+			}
+			reconciledEntries.sort(
+				(a, b) =>
+					LAYER_META[a.winningLayer].rank - LAYER_META[b.winningLayer].rank ||
+					a.key.localeCompare(b.key),
+			);
+			result.push({ name: sectionName, kind: "map", entries: reconciledEntries });
+			continue;
+		}
+
+		if (
+			diskSection.kind === "list" &&
+			CONCAT_LIST_SECTIONS.has(sectionName) &&
+			Array.isArray(liveVal)
+		) {
+			const diskByKey = new Map(diskSection.entries.map((entry) => [entry.key, entry]));
+			const liveKeys = new Set<string>();
+			const entries: MergedConfigEntry[] = [];
+			for (const element of liveVal) {
+				const key = concatListItemKey(element);
+				if (liveKeys.has(key)) continue;
+				liveKeys.add(key);
+				const diskEntry = diskByKey.get(key);
+				if (diskEntry) {
+					if (valuesMatchModuloEnv(element, diskEntry.value)) {
+						entries.push({ ...diskEntry, value: element });
+					} else {
+						entries.push({
+							...diskEntry,
+							value: element,
+							diskValue: diskEntry.value,
+							serverDrift: "value-differs",
+						});
+					}
+				} else {
+					entries.push({
+						key,
+						value: element,
+						winningLayer: "builtin",
+						contributions: [{ layer: "builtin", value: element }],
+						serverDrift: "server-only",
+						note: LIVE_SERVER_NOTE,
+					});
+				}
+			}
+			for (const diskEntry of diskSection.entries) {
+				if (!liveKeys.has(diskEntry.key)) {
+					entries.push({ ...diskEntry, serverDrift: "disk-only" });
+				}
+			}
+			result.push({ name: sectionName, kind: "list", entries });
+			continue;
+		}
+
+		// Handle shape mismatches where disk has a multi-entry map or concat list
+		// while the running server has a scalar/different shape (e.g. `lsp: false`).
+		if (
+			(diskSection.kind === "map" && !isPlainRecord(liveVal)) ||
+			(diskSection.kind === "list" &&
+				CONCAT_LIST_SECTIONS.has(sectionName) &&
+				!Array.isArray(liveVal))
+		) {
+			const fullDiskValue =
+				diskSection.kind === "map"
+					? Object.fromEntries(diskSection.entries.map((entry) => [entry.key, entry.value]))
+					: diskSection.entries.map((entry) => entry.value);
+			const winningLayer = highestWinningLayer(diskSection.entries);
+			result.push({
+				name: sectionName,
+				kind: Array.isArray(liveVal) ? "list" : isPlainRecord(liveVal) ? "map" : "scalar",
+				entries: [
+					{
+						key: sectionName,
+						value: liveVal,
+						diskValue: fullDiskValue,
+						winningLayer,
+						contributions: [{ layer: winningLayer, value: fullDiskValue }],
+						serverDrift: "value-differs",
+					},
+				],
+			});
+			continue;
+		}
+
+		const firstDisk = diskSection.entries[0];
+		if (!firstDisk) {
+			result.push(buildServerOnlySection(sectionName, liveVal));
+			continue;
+		}
+		if (valuesMatchModuloEnv(liveVal, firstDisk.value)) {
+			result.push({
+				...diskSection,
+				entries: [{ ...firstDisk, value: liveVal }],
+			});
+		} else {
+			result.push({
+				...diskSection,
+				entries: [
+					{
+						...firstDisk,
+						value: liveVal,
+						diskValue: firstDisk.value,
+						serverDrift: "value-differs",
+					},
+				],
+			});
+		}
+	}
+
+	return result;
+}
+
 /**
  * Resolves a redacted `ConfigInspectionSnapshot` into the 8-layer precedence
  * waterfall, provenance-attributed effective permissions (with shadowed rules),
@@ -866,12 +1405,6 @@ export function resolveConfigExplorerModel(
 		}
 	};
 
-	// Layer 1: Built-in Kilo defaults
-	for (const rule of BUILTIN_DEFAULT_RULES) {
-		pushRule("builtin", rule);
-	}
-	const builtinPermCount = BUILTIN_DEFAULT_RULES.length;
-
 	// Layers 2–5: Deep-merged top-level config.permission (exact Kilo key-order & replacement semantics)
 	const mergedTopLevel = mergePermissionLayers(
 		[
@@ -891,25 +1424,8 @@ export function resolveConfigExplorerModel(
 		],
 		toolsByWireName,
 	);
-	for (const leaf of mergedTopLevel.active) {
-		pushRule(leaf.layer, {
-			permission: leaf.permission,
-			pattern: leaf.pattern,
-			action: leaf.action,
-			...(leaf.owner ? { owner: leaf.owner } : {}),
-			...(leaf.toolKey ? { toolKey: leaf.toolKey } : {}),
-			...(leaf.toolTitle ? { toolTitle: leaf.toolTitle } : {}),
-			...(leaf.note ? { note: leaf.note } : {}),
-			mergeShadowed: leaf.shadowed,
-		});
-	}
 
-	const userGlobalPermCount = mergedTopLevel.countsByLayer.get("user-global") ?? 0;
-	const projectPermCount = mergedTopLevel.countsByLayer.get("project") ?? 0;
-	const configDirPermCount = mergedTopLevel.countsByLayer.get("config-dir") ?? 0;
-	const inlinePermCount = mergedTopLevel.countsByLayer.get("inline-content") ?? 0;
-
-	// Layer 6: Per-agent config (agent.<name>.permission deep-merged across Layers 2–5)
+	// Layer 6 config sources: agent.<name>.permission deep-merged across Layers 2–5
 	const agentSources: Array<{
 		readonly sourceLayer: LayerId;
 		readonly raw: unknown;
@@ -950,6 +1466,88 @@ export function resolveConfigExplorerModel(
 			}),
 		toolsByWireName,
 	);
+
+	const liveServerConfig =
+		snapshot.liveConfig.status === "loaded" ? snapshot.liveConfig.config : null;
+	const liveTopLevelLeaves = liveServerConfig?.permission
+		? mergePermissionLayers(
+				[{ layer: "inline-content", raw: liveServerConfig.permission }],
+				toolsByWireName,
+			).active
+		: [];
+	const liveAgentRawPermission = extractAgentPermissionFromConfig(liveServerConfig, agent);
+	const liveAgentConfigLeaves =
+		liveAgentRawPermission !== undefined
+			? mergePermissionLayers([{ layer: "agent", raw: liveAgentRawPermission }], toolsByWireName)
+					.active
+			: [];
+
+	const liveAgent =
+		snapshot.agents.status === "loaded"
+			? snapshot.agents.agents.find((entry) => entry.name === agent)
+			: undefined;
+	const decomposedLive = liveAgent
+		? decomposeLiveAgentPermissions(
+				liveAgent,
+				mergedTopLevel.active,
+				mergedAgent.active,
+				snapshot.inlineContent.source,
+				liveTopLevelLeaves,
+				liveAgentConfigLeaves,
+			)
+		: null;
+
+	// Layer 1: Built-in Kilo defaults (live pre-config agent defaults when available, else static fallback)
+	const liveL1Rules = decomposedLive?.hasLiveL1 ? decomposedLive.l1Rules : null;
+	if (liveL1Rules) {
+		for (const rule of liveL1Rules) {
+			const note = BUILTIN_RULE_NOTES[`${rule.permission}\0${rule.pattern}`];
+			pushRule("builtin", { ...rule, ...(note ? { note } : {}) });
+		}
+	} else {
+		for (const rule of BUILTIN_DEFAULT_RULES) {
+			pushRule("builtin", rule);
+		}
+	}
+	const builtinPermCount = liveL1Rules ? liveL1Rules.length : BUILTIN_DEFAULT_RULES.length;
+
+	// Push Layers 2–5 after Layer 1
+	for (const leaf of mergedTopLevel.active) {
+		pushRule(leaf.layer, {
+			permission: leaf.permission,
+			pattern: leaf.pattern,
+			action: leaf.action,
+			...(leaf.owner ? { owner: leaf.owner } : {}),
+			...(leaf.toolKey ? { toolKey: leaf.toolKey } : {}),
+			...(leaf.toolTitle ? { toolTitle: leaf.toolTitle } : {}),
+			...(leaf.note ? { note: leaf.note } : {}),
+			mergeShadowed: leaf.shadowed,
+		});
+	}
+
+	const userGlobalPermCount = mergedTopLevel.countsByLayer.get("user-global") ?? 0;
+	const projectPermCount = mergedTopLevel.countsByLayer.get("project") ?? 0;
+	const configDirPermCount = mergedTopLevel.countsByLayer.get("config-dir") ?? 0;
+	const inlinePermCount = mergedTopLevel.countsByLayer.get("inline-content") ?? 0;
+
+	// Layer 6: Per-agent overrides in exact Kilo evaluation order:
+	//   1) built-in / definition agent overrides applied after top-level config
+	//   2) agent.<name>.permission from config files (L2–L5)
+	//   3) non-overridable built-in agent guardrails re-applied after agent.<name>.permission
+	const preConfigRules = decomposedLive?.preConfig ?? [];
+	const guardrailRules = decomposedLive?.guardrails ?? [];
+	const preConfigNote =
+		liveAgent?.native === false ? "Agent definition override" : "Built-in agent override";
+	for (const rule of preConfigRules) {
+		const toolMeta = resolveToolOwner(rule.permission, toolsByWireName);
+		pushRule("agent", {
+			...rule,
+			...(toolMeta.owner ? { owner: toolMeta.owner } : {}),
+			...(toolMeta.toolKey ? { toolKey: toolMeta.toolKey } : {}),
+			...(toolMeta.toolTitle ? { toolTitle: toolMeta.toolTitle } : {}),
+			note: preConfigNote,
+		});
+	}
 	for (const leaf of mergedAgent.active) {
 		pushRule("agent", {
 			permission: leaf.permission,
@@ -962,7 +1560,19 @@ export function resolveConfigExplorerModel(
 			mergeShadowed: leaf.shadowed,
 		});
 	}
-	const agentPermCount = mergedAgent.active.length;
+	for (const rule of guardrailRules) {
+		const toolMeta = resolveToolOwner(rule.permission, toolsByWireName);
+		pushRule("agent", {
+			...rule,
+			...(toolMeta.owner ? { owner: toolMeta.owner } : {}),
+			...(toolMeta.toolKey ? { toolKey: toolMeta.toolKey } : {}),
+			...(toolMeta.toolTitle ? { toolTitle: toolMeta.toolTitle } : {}),
+			note: "Built-in agent guardrail",
+		});
+	}
+	const builtInAgentPermCount = preConfigRules.length + guardrailRules.length;
+	const configAgentPermCount = mergedAgent.active.length;
+	const agentPermCount = builtInAgentPermCount + configAgentPermCount;
 
 	// Layer 7: Per-session session.permission
 	const sessionRules = snapshot.sessionPermission?.rules ?? [];
@@ -1007,22 +1617,101 @@ export function resolveConfigExplorerModel(
 			: { status: "empty", note: `${sp.title} (no session rules)` };
 	};
 
+	const agentLayerMeta = (): {
+		readonly status: LayerStatus;
+		readonly note: string;
+		readonly rawRedacted: string | null;
+		readonly parseError?: string;
+	} => {
+		const kindLabel = liveAgent?.native === false ? "definition" : "built-in";
+		let rawRedacted: string | null = null;
+		if (builtInAgentPermCount > 0) {
+			const payload: Record<string, unknown> = {
+				...(preConfigRules.length > 0
+					? {
+							[liveAgent?.native === false ? "definitionOverrides" : "builtInOverrides"]:
+								preConfigRules,
+						}
+					: {}),
+				...(configAgentPermCount > 0 ? { configOverrides: agentRawPermissionObjects } : {}),
+				...(guardrailRules.length > 0 ? { guardrails: guardrailRules } : {}),
+			};
+			rawRedacted = JSON.stringify(payload, undefined, 2);
+		} else if (configAgentPermCount > 0) {
+			rawRedacted = JSON.stringify(agentRawPermissionObjects, undefined, 2);
+		}
+
+		if (agentPermCount > 0) {
+			const note =
+				builtInAgentPermCount > 0 && configAgentPermCount > 0
+					? `${agentPermCount} overrides for ${agent} (${builtInAgentPermCount} ${kindLabel} · ${configAgentPermCount} config)`
+					: builtInAgentPermCount > 0
+						? `${builtInAgentPermCount} ${kindLabel} override${builtInAgentPermCount === 1 ? "" : "s"} for ${agent}`
+						: `${configAgentPermCount} config override${configAgentPermCount === 1 ? "" : "s"} for ${agent}`;
+			return { status: "active", note, rawRedacted };
+		}
+		if (snapshot.agents.status === "server-stopped") {
+			return {
+				status: "empty",
+				note: "Kilo server is stopped (built-in agent overrides unavailable)",
+				rawRedacted: null,
+			};
+		}
+		if (snapshot.agents.status === "unavailable") {
+			const error = snapshot.agents.error ?? "Unavailable";
+			return { status: "error", note: error, rawRedacted: null, parseError: error };
+		}
+		return {
+			status: "empty",
+			note: `No per-agent overrides for ${agent}`,
+			rawRedacted: null,
+		};
+	};
+
+	const diskConfigSections = buildConfigSections([
+		{ layer: "user-global", config: snapshot.userGlobal.config },
+		{ layer: "project", config: snapshot.project?.config ?? null },
+		{
+			layer: "config-dir",
+			config: snapshot.configDir.config,
+			ownerFor: (section, key) => snapshot.configDir.owners[`${section}:${key}`],
+		},
+		{
+			layer: "inline-content",
+			config: snapshot.inlineContent.config,
+			ownerFor: () => "kilo.core",
+		},
+	]);
+	const configSections =
+		snapshot.liveConfig.status === "loaded" && snapshot.liveConfig.config
+			? reconcileConfigWithLiveServer(diskConfigSections, snapshot.liveConfig.config)
+			: diskConfigSections;
+	const builtinConfigSectionCount = configSections.filter((section) =>
+		section.entries.some((entry) => entry.winningLayer === "builtin"),
+	).length;
+
+	const agentMeta = agentLayerMeta();
 	const sessionMeta = sessionStatus();
 
 	const layers: LayerSummary[] = [
 		{
 			...LAYER_META.builtin,
-			description: 'Lowest precedence — default agent rules (MCP tools default to "allow").',
+			description: liveL1Rules
+				? `Lowest precedence — built-in Kilo defaults for ${agent} (from running kilo serve).`
+				: 'Lowest precedence — default agent rules (MCP tools default to "allow").',
 			status: "active",
 			permissionCount: builtinPermCount,
-			configSectionCount: 0,
-			rawRedacted: JSON.stringify(BUILTIN_RAW_CONFIG, undefined, 2),
+			configSectionCount: builtinConfigSectionCount,
+			rawRedacted: liveL1Rules
+				? JSON.stringify(liveL1Rules, undefined, 2)
+				: JSON.stringify(BUILTIN_RAW_CONFIG, undefined, 2),
 		},
 		{
 			...LAYER_META["user-global"],
 			description: 'Shared with Kilo CLI & VS Code — where Kilo persists "Always allow" rules.',
 			status: fileLayerStatus(snapshot.userGlobal, userGlobalPermCount, userGlobalSections.length),
 			path: snapshot.userGlobal.path,
+			...(snapshot.userGlobal.files ? { files: snapshot.userGlobal.files } : {}),
 			canReveal: snapshot.userGlobal.exists,
 			permissionCount: userGlobalPermCount,
 			configSectionCount: userGlobalSections.length,
@@ -1031,13 +1720,14 @@ export function resolveConfigExplorerModel(
 		},
 		{
 			...LAYER_META.project,
-			description: "Workspace-level .kilo/kilo.json(c) or opencode.json(c).",
+			description: "Workspace-level .kilo/kilo.json(c) or opencode.json(c) (up to git root).",
 			status: snapshot.project
 				? fileLayerStatus(snapshot.project, projectPermCount, projectSections.length)
 				: "unselected",
 			...(snapshot.project
 				? {
 						path: snapshot.project.path,
+						...(snapshot.project.files ? { files: snapshot.project.files } : {}),
 						canReveal: snapshot.project.exists,
 						...(snapshot.project.parseError ? { parseError: snapshot.project.parseError } : {}),
 					}
@@ -1075,16 +1765,13 @@ export function resolveConfigExplorerModel(
 			...LAYER_META.agent,
 			label: `Per-agent (${agent})`,
 			shortLabel: `${LAYER_META.agent.shortLabel}: ${agent}`,
-			description: `Rules from agent.${agent}.permission override top-level permission blocks.`,
-			status: agentPermCount > 0 ? "active" : "empty",
-			statusNote:
-				agentPermCount > 0
-					? `${agentPermCount} override${agentPermCount === 1 ? "" : "s"} for ${agent}`
-					: `No agent.${agent}.permission overrides`,
+			description: `Built-in agent overrides and agent.${agent}.permission rules override top-level permission blocks.`,
+			status: agentMeta.status,
+			statusNote: agentMeta.note,
 			permissionCount: agentPermCount,
 			configSectionCount: 0,
-			rawRedacted:
-				agentPermCount > 0 ? JSON.stringify(agentRawPermissionObjects, undefined, 2) : null,
+			rawRedacted: agentMeta.rawRedacted,
+			...(agentMeta.parseError ? { parseError: agentMeta.parseError } : {}),
 		},
 		{
 			...LAYER_META.session,
@@ -1113,27 +1800,15 @@ export function resolveConfigExplorerModel(
 		},
 	];
 
-	const configSections = buildConfigSections([
-		{ layer: "user-global", config: snapshot.userGlobal.config },
-		{ layer: "project", config: snapshot.project?.config ?? null },
-		{
-			layer: "config-dir",
-			config: snapshot.configDir.config,
-			ownerFor: (section, key) => snapshot.configDir.owners[`${section}:${key}`],
-		},
-		{
-			layer: "inline-content",
-			config: snapshot.inlineContent.config,
-			ownerFor: () => "kilo.core",
-		},
-	]);
-
-	const availableAgents = discoverAvailableAgents([
-		snapshot.userGlobal.config,
-		snapshot.project?.config ?? null,
-		snapshot.configDir.config,
-		snapshot.inlineContent.config,
-	]);
+	const availableAgents = discoverAvailableAgents(
+		snapshot.agents.status === "loaded" ? snapshot.agents.agents : [],
+		[
+			snapshot.userGlobal.config,
+			snapshot.project?.config ?? null,
+			snapshot.configDir.config,
+			snapshot.inlineContent.config,
+		],
+	);
 
 	return {
 		agent,
@@ -1142,6 +1817,7 @@ export function resolveConfigExplorerModel(
 		allPermissionRules: allRules,
 		effectivePermissions: buildEffectivePermissions(allRules, mergeShadowedById),
 		configSections,
+		liveConfig: snapshot.liveConfig,
 		desktopTools: snapshot.desktopTools,
 	};
 }

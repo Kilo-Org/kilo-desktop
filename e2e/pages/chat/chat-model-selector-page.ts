@@ -173,6 +173,35 @@ export class ChatModelSelectorPage {
 		await click(this.modelOption(modelId));
 	}
 
+	async readCurrentModelOptionId(): Promise<string | null> {
+		const selected = getLocator('[data-qa-id^="kilo-model-option-"][data-current="true"]');
+		if (!(await isElementVisible(selected))) return null;
+		const qaId = await getAttribute(selected, "data-qa-id");
+		return qaId ? qaId.slice(MODEL_OPTION_TEST_ID_PREFIX.length) : null;
+	}
+
+	async verifyTriggerContains(text: string): Promise<void> {
+		await expectElementToContainText(this.trigger(), text, {
+			message: `Model selector trigger should show "${text}"`,
+		});
+	}
+
+	async verifySelectedOption(modelId: string): Promise<void> {
+		await expectElementToHaveAttribute(this.modelOption(modelId), "data-current", "true", {
+			message: `Model option "${modelId}" should be the selected model`,
+		});
+	}
+
+	/** Re-selects modelId, searching for it first when the list is long; a no-op when it is undefined. */
+	async restoreModel(modelId: string | null): Promise<void> {
+		if (!modelId) {
+			await this.closeWithEscape();
+			return;
+		}
+		await this.searchModels(modelId);
+		await click(this.modelOption(modelId));
+	}
+
 	async searchModels(query: string): Promise<void> {
 		await fill(this.searchInput(), query);
 	}

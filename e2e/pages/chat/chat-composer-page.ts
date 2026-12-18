@@ -24,6 +24,7 @@ import {
 
 import { boxOf } from "../../utils/boxes.js";
 import { verifyNamedChromeButton } from "../../utils/chrome-controls.js";
+import type { Locator } from "@playwright/test";
 import {
 	clearActiveWorkspace,
 	createAndActivateWorkspace,
@@ -370,6 +371,64 @@ export class ChatComposerPage {
 			expectedMessage,
 			{ message: `The chat error should explain "${expectedMessage}"` },
 		);
+	}
+
+	/** The attach control: role/name, focus order and visibility, our own chrome button. */
+	async verifyAttachControl(): Promise<void> {
+		await verifyNamedChromeButton("Add attachment");
+	}
+
+	async verifySendAccessibleName(): Promise<void> {
+		await expectElementToHaveAttribute(this.sendButton(), "aria-label", "Send message", {
+			message: 'Send should expose the accessible name "Send message"',
+		});
+	}
+
+	async clearComposer(): Promise<void> {
+		await clear(this.messageInput());
+	}
+
+	/** Each chrome control renders exactly once and lands inside the window. */
+	async verifyComposerControlsInBounds(): Promise<void> {
+		const controls: Array<[string, Locator]> = [
+			["Add attachment", this.addAttachmentButton()],
+			["Send", this.sendButton()],
+			["agent selector", getLocatorByTestId("kilo-agent-selector-trigger", { onlyVisible: true })],
+			["model selector", getLocatorByTestId("kilo-model-selector-trigger", { onlyVisible: true })],
+			[
+				"approval selector",
+				getLocatorByTestId("kilo-approval-selector-trigger", { onlyVisible: true }),
+			],
+		];
+		const viewport = await getPage().evaluate(() => ({
+			width: window.innerWidth,
+			height: window.innerHeight,
+		}));
+		for (const [name, control] of controls) {
+			await expectElementToHaveCount(control, 1, {
+				message: `Exactly one ${name} control should render`,
+			});
+			const obscured = await control.evaluate((element) => {
+				const rect = element.getBoundingClientRect();
+				const hit = document.elementFromPoint(
+					rect.left + rect.width / 2,
+					rect.top + rect.height / 2,
+				);
+				return hit !== null && !(hit === element || element.contains(hit));
+			});
+			expect(obscured, `The ${name} control should not be obscured`).toBe(false);
+			const box = await boxOf(control, `The ${name} control`);
+			expect(box.x, `The ${name} control should start inside the window`).toBeGreaterThanOrEqual(0);
+			expect(box.y, `The ${name} control should start inside the window`).toBeGreaterThanOrEqual(0);
+			expect(
+				box.x + box.width,
+				`The ${name} control should end inside the window`,
+			).toBeLessThanOrEqual(viewport.width);
+			expect(
+				box.y + box.height,
+				`The ${name} control should end inside the window`,
+			).toBeLessThanOrEqual(viewport.height);
+		}
 	}
 
 	async verifySendDisabled(): Promise<void> {

@@ -11,6 +11,7 @@ import {
 	getLocator,
 	getLocatorByRole,
 	getLocatorByTestId,
+	getText,
 	pressPageKeyboard,
 	reloadPage,
 } from "@anaconda/playwright-utils";
@@ -119,6 +120,10 @@ export class ChatApprovalSelectorPage {
 	async cleanupCreatedChats(): Promise<void> {
 		for (const session of this.createdSessions) await removeWorkSession(session.workSessionId);
 		this.createdSessions = [];
+	}
+
+	async readApprovalLabel(): Promise<string> {
+		return (await getText(this.triggerLabel())).trim();
 	}
 
 	async verifyApprovalLabel(text: string): Promise<void> {

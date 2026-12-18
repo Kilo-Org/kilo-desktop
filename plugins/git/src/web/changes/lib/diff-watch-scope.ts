@@ -1,6 +1,6 @@
 import { escapeGlob, toPosixPath } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { KILO_WORKTREE_SEGMENTS, type GitRepositoryType } from "../../../contracts";
+import { KILO_WORKTREE_SEGMENTS, type DiffMode, type GitRepositoryType } from "../../../contracts";
 import { folderName } from "./folder-name";
 
 export interface DiffWatchScope {
@@ -13,6 +13,7 @@ export interface DiffWatchScope {
 }
 
 const LINKED_WORKTREE_GIT_DIR = /\/\.git\/worktrees\/([^/]+)$/u;
+const ANY_LINKED_WORKTREE_GIT_DIR = /^(.+)\/worktrees\/[^/]+$/u;
 const TRAILING_SLASHES = /\/+$/u;
 
 function toGlobPrefix(path: string): string {
@@ -27,18 +28,55 @@ function workingTreeExcludes(root: string): string[] {
 	];
 }
 
+interface GitDirPrefixes {
+	readonly headDirPrefix: string;
+	readonly commonDirPrefix: string;
+}
+
 /**
  * `gitDir` may be realpath'd (`/var` → `/private/var`) while watcher events
  * carry workspace-path form, so a glob is built from it only when no
  * syntactic form exists: a `.git` dir is re-anchored to the syntactic
  * top-level directory, and a linked worktree's admin dir is matched by name.
  */
-function gitDirInclude(topLevelWorkingDirectory: string, gitDir: string): string {
+function resolveGitDirPrefixes(topLevelWorkingDirectory: string, gitDir: string): GitDirPrefixes {
 	const posixGitDir = toPosixPath(gitDir).replace(TRAILING_SLASHES, "");
-	if (folderName(posixGitDir) === ".git") return `${toGlobPrefix(topLevelWorkingDirectory)}/.git/*`;
+	if (folderName(posixGitDir) === ".git") {
+		const prefix = `${toGlobPrefix(topLevelWorkingDirectory)}/.git`;
+		return { headDirPrefix: prefix, commonDirPrefix: prefix };
+	}
 	const worktreeName = LINKED_WORKTREE_GIT_DIR.exec(posixGitDir)?.[1];
-	if (worktreeName !== undefined) return `**/.git/worktrees/${escapeGlob(worktreeName)}/*`;
-	return `${escapeGlob(posixGitDir)}/*`;
+	if (worktreeName !== undefined) {
+		return {
+			headDirPrefix: `**/.git/worktrees/${escapeGlob(worktreeName)}`,
+			commonDirPrefix: "**/.git",
+		};
+	}
+	const nonDotGitCommonDir = ANY_LINKED_WORKTREE_GIT_DIR.exec(posixGitDir)?.[1];
+	if (nonDotGitCommonDir !== undefined) {
+		return {
+			headDirPrefix: escapeGlob(posixGitDir),
+			commonDirPrefix: escapeGlob(nonDotGitCommonDir),
+		};
+	}
+	const escaped = escapeGlob(posixGitDir);
+	return { headDirPrefix: escaped, commonDirPrefix: escaped };
+}
+
+function gitDirIncludesForPrefixes(
+	prefixes: ReadonlyArray<GitDirPrefixes>,
+	mode: DiffMode,
+): string[] {
+	if (mode === "committed") {
+		return prefixes.flatMap(({ headDirPrefix, commonDirPrefix }) => [
+			`${headDirPrefix}/HEAD`,
+			`${commonDirPrefix}/refs/heads/**`,
+			`${commonDirPrefix}/refs/remotes/**`,
+			`${commonDirPrefix}/packed-refs`,
+			`${commonDirPrefix}/reftable/**`,
+		]);
+	}
+	return prefixes.map(({ headDirPrefix }) => `${headDirPrefix}/*`);
 }
 
 /**
@@ -47,25 +85,33 @@ function gitDirInclude(topLevelWorkingDirectory: string, gitDir: string): string
  * tree-wide); otherwise it falls back to assuming `directory` is the repo
  * root, guessing a linked worktree's admin dir from the folder name, which
  * also covers a `git init` run after the view opened.
+ *
+ * In `committed` mode, working-tree edits cannot alter `merge-base..HEAD`,
+ * so `workingTreeDirs` is empty and `.git` watching narrows to `HEAD` plus
+ * the common `.git` dir's `refs/heads/**`, `refs/remotes/**`, and `packed-refs`.
  */
 export function resolveDiffWatchScope(
 	directory: string,
 	repositoryType: GitRepositoryType | undefined,
+	mode: DiffMode = "uncommitted",
 ): DiffWatchScope {
-	if (repositoryType?.kind !== "regular") {
-		return {
-			workingTreeDirs: [directory],
-			workingTreeExcludes: workingTreeExcludes(directory),
-			gitDirIncludes: [
-				`${toGlobPrefix(directory)}/.git/*`,
-				`**/.git/worktrees/${escapeGlob(folderName(directory))}/*`,
-			],
-		};
-	}
-	const { topLevelWorkingDirectory, gitDir } = repositoryType;
+	const isRegular = repositoryType?.kind === "regular";
+	const root = isRegular ? repositoryType.topLevelWorkingDirectory : directory;
+	const prefixes: GitDirPrefixes[] = isRegular
+		? [resolveGitDirPrefixes(repositoryType.topLevelWorkingDirectory, repositoryType.gitDir)]
+		: [
+				{
+					headDirPrefix: `${toGlobPrefix(directory)}/.git`,
+					commonDirPrefix: `${toGlobPrefix(directory)}/.git`,
+				},
+				{
+					headDirPrefix: `**/.git/worktrees/${escapeGlob(folderName(directory))}`,
+					commonDirPrefix: "**/.git",
+				},
+			];
 	return {
-		workingTreeDirs: [topLevelWorkingDirectory],
-		workingTreeExcludes: workingTreeExcludes(topLevelWorkingDirectory),
-		gitDirIncludes: [gitDirInclude(topLevelWorkingDirectory, gitDir)],
+		workingTreeDirs: mode === "committed" ? [] : [root],
+		workingTreeExcludes: mode === "committed" ? [] : workingTreeExcludes(root),
+		gitDirIncludes: gitDirIncludesForPrefixes(prefixes, mode),
 	};
 }

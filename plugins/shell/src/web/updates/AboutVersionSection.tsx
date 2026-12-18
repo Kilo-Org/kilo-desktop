@@ -29,17 +29,21 @@ import { awaitedStableVersion, STABLE_DOWNLOADS_URL } from "./awaitingStable";
 import { InstallUpdateDialog } from "./InstallUpdateDialog";
 import { hasVisibleReleaseNotes, ReleaseNotesList } from "./ReleaseNotesList";
 import { updateAvailableLabel } from "./updateActions";
+import { SwitchToPreviewDialog } from "./SwitchToPreviewDialog";
 import { useOpenDownload } from "./useOpenDownload";
 import { useUpdates } from "./useUpdates";
 
 /** One width for the update action and the track select, so they line up and labels don't resize them. */
 const ACTION_WIDTH = "w-36";
+/** A note under the track row, tucked up against the row's description. */
+const TRACK_NOTE_CLASS = "-mt-1.5 line-clamp-none px-4 pb-3.5 text-xs";
 
 /**
  * Settings → About's top block, contributed to `kilo.shell/about-section`:
  * the version, the update check, install or download (where the app can't
  * install updates itself), the update track (behind its
- * flag) and the release notes worth reading.
+ * flag; moving from Stable to Preview is confirmed first) and the release
+ * notes worth reading.
  */
 export function AboutVersionSection() {
 	const updates = useUpdates();
@@ -51,10 +55,16 @@ export function AboutVersionSection() {
 		state?.releaseNotes.find(hasVisibleReleaseNotes)?.version;
 	const [pending, setPending] = useState(false);
 	const [confirmOpen, setConfirmOpen] = useState(false);
+	const [confirmPreviewOpen, setConfirmPreviewOpen] = useState(false);
 	const openDownload = useOpenDownload();
 	const downloadUrl = state?.status === "available" ? state.downloadUrl : null;
 	const updateBusy = pending || state?.status === "checking" || state?.status === "downloading";
 	const stableVersion = state ? awaitedStableVersion(state) : null;
+	// Moving onto Preview can't be walked back (the updater never downgrades), so
+	// the track row says so on every combination except a Preview build that has
+	// already chosen Stable, which gets the awaiting-Stable note instead.
+	const showPreviewNote =
+		state?.enabled && !(state.installedTrack === "preview" && state.track === "stable");
 
 	const check = async () => {
 		if (!updates || pending) return;
@@ -72,8 +82,17 @@ export function AboutVersionSection() {
 		setPending(false);
 	};
 
-	const setTrack = async (track: string | null) => {
-		if (!updates || pending || !track || track === state?.track) return;
+	const requestTrack = (track: string | null) => {
+		if (!track || track === state?.track) return;
+		if (state?.track === "stable" && track === "preview") {
+			setConfirmPreviewOpen(true);
+			return;
+		}
+		void setTrack(track);
+	};
+
+	const setTrack = async (track: string) => {
+		if (!updates || pending || track === state?.track) return;
 		setPending(true);
 		try {
 			const result = await updates.setTrack(track);
@@ -190,7 +209,7 @@ export function AboutVersionSection() {
 										{ value: "stable", label: "Stable" },
 										{ value: "preview", label: "Preview" },
 									]}
-									onValueChange={(track) => void setTrack(track)}
+									onValueChange={requestTrack}
 								>
 									<SelectTrigger
 										id="update-track"
@@ -215,10 +234,19 @@ export function AboutVersionSection() {
 								</Select>
 							</SummaryCard.Actions>
 						</SummaryCard.Row>
-						{/* Below the row, not inside it, so the select keeps its place as this comes and goes. */}
+						{/* Below the row, not inside it, so the select keeps its place as these come and go. */}
+						{showPreviewNote ? (
+							<SummaryCard.Description
+								className={TRACK_NOTE_CLASS}
+								data-qa-id="update-track-preview-note"
+							>
+								Preview gets new features early. Once you're on a Preview build, switching back to
+								Stable waits for the next Stable release.
+							</SummaryCard.Description>
+						) : null}
 						{stableVersion ? (
 							<SummaryCard.Description
-								className="-mt-1.5 line-clamp-none px-4 pb-3.5 text-xs"
+								className={TRACK_NOTE_CLASS}
 								data-qa-id="update-track-awaiting-stable"
 							>
 								You're on a Preview build. You'll be offered Stable {stableVersion} or later once
@@ -265,6 +293,14 @@ export function AboutVersionSection() {
 					}}
 				/>
 			) : null}
+			<SwitchToPreviewDialog
+				open={confirmPreviewOpen}
+				onOpenChange={setConfirmPreviewOpen}
+				onConfirm={() => {
+					setConfirmPreviewOpen(false);
+					void setTrack("preview");
+				}}
+			/>
 		</>
 	);
 }

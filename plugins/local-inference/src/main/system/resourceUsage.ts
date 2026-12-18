@@ -1,6 +1,13 @@
 import { execFile } from "node:child_process";
 
-import si from "systeminformation";
+import {
+	cpuCurrentLoad,
+	cpuCurrentSpeed,
+	gpu,
+	mem,
+	powerShellRelease,
+	powerShellStart,
+} from "systeminformation";
 
 import type { LocalInferenceUsage } from "../../contracts";
 
@@ -57,8 +64,8 @@ export function createLocalInferenceUsageCollector(
 	options: LocalInferenceUsageCollectorOptions = {},
 ): LocalInferenceUsageCollector {
 	const platform = options.platform ?? process.platform;
-	const startPowerShell = options.startPowerShell ?? (() => si.powerShellStart());
-	const releasePowerShell = options.releasePowerShell ?? (() => si.powerShellRelease());
+	const startPowerShell = options.startPowerShell ?? (() => powerShellStart());
+	const releasePowerShell = options.releasePowerShell ?? (() => powerShellRelease());
 	const readUsage = options.readUsage ?? createTieredUsageSampler().read;
 	let powerShellStarted = false;
 
@@ -209,8 +216,7 @@ function readAppleGpuUsage(): Promise<GpuUsageSample> {
 async function readSystemGpuUsage(): Promise<GpuUsageSample> {
 	try {
 		if (process.platform === "darwin") return await readAppleGpuUsage();
-		const graphics = await si.graphics();
-		return gpuMemoryBytesFromControllers(graphics.controllers);
+		return gpuMemoryBytesFromControllers(await gpu());
 	} catch {
 		return { memoryUsedBytes: null, memoryTotalBytes: null };
 	}
@@ -218,7 +224,7 @@ async function readSystemGpuUsage(): Promise<GpuUsageSample> {
 
 async function readSystemCpuSpeedGHz(): Promise<number | null> {
 	try {
-		const speed = await si.cpuCurrentSpeed();
+		const speed = await cpuCurrentSpeed();
 		return Number.isFinite(speed.avg) && speed.avg > 0 ? speed.avg : null;
 	} catch {
 		return null;
@@ -227,7 +233,7 @@ async function readSystemCpuSpeedGHz(): Promise<number | null> {
 
 async function readSystemCpuPercent(): Promise<number> {
 	try {
-		return (await si.currentLoad()).currentLoad;
+		return (await cpuCurrentLoad()).currentLoad;
 	} catch {
 		return 0;
 	}
@@ -235,7 +241,7 @@ async function readSystemCpuPercent(): Promise<number> {
 
 async function readSystemMemory(): Promise<UsageSamples["memory"]> {
 	try {
-		const memory = await si.mem();
+		const memory = await mem();
 		return { total: memory.total, available: memory.available };
 	} catch {
 		return { total: 0, available: 0 };

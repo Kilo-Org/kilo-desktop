@@ -29,11 +29,11 @@
 		"@kilo-desktop/plugin-shell": "workspace:*",
 		"@kilo-desktop/ui": "workspace:*",
 		"@tanstack/react-query": "^5.108.7",
-		"@tanstack/react-virtual": "^3.15.2",
+		"@tanstack/react-virtual": "^3.15.3",
 		"lucide-react": "catalog:",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",
-		"systeminformation": "5.33.33",
+		"systeminformation": "6.0.2",
 		"vscode-jsonrpc": "^10.0.2",
 		"zod": "catalog:"
 	},

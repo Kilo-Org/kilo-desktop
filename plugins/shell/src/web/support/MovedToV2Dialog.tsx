@@ -19,6 +19,7 @@ import { toast } from "@kilo-desktop/ui/components/sonner";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 
 import { awaitedStableVersion, STABLE_DOWNLOADS_URL } from "../updates/awaitingStable";
+import { InstallUpdateDialog } from "../updates/InstallUpdateDialog";
 import { updateAvailableLabel } from "../updates/updateActions";
 import { useOpenDownload } from "../updates/useOpenDownload";
 import { useUpdates } from "../updates/useUpdates";
@@ -41,6 +42,7 @@ export function MovedToV2Dialog() {
 	const updates = useUpdates();
 	const openDownload = useOpenDownload();
 	const [updatePending, setUpdatePending] = useState(false);
+	const [confirmOpen, setConfirmOpen] = useState(false);
 	const [retrying, setRetrying] = useState(false);
 	const panel = useRef<HTMLDivElement>(null);
 
@@ -52,6 +54,11 @@ export function MovedToV2Dialog() {
 	const downloadUrl = updateState?.status === "available" ? updateState.downloadUrl : null;
 	const updateBusy =
 		updatePending || updateState?.status === "checking" || updateState?.status === "downloading";
+	const manualDownloadFallback =
+		!updateState?.enabled ||
+		awaitedStableVersion(updateState) !== null ||
+		updateState.status === "up-to-date" ||
+		updateState.status === "error";
 	const updateStatus = updateState ? getUpdateStatusMessage(updateState) : null;
 
 	const openRestoreSteps = async () => {
@@ -88,7 +95,7 @@ export function MovedToV2Dialog() {
 			const result = await updates.install();
 			if (!result.accepted || result.state.message) {
 				toast.error("Could not install update", {
-					description: result.state.message ?? undefined,
+					description: result.state.message ?? "The update is no longer ready to install.",
 				});
 			}
 		} catch (error) {
@@ -111,123 +118,148 @@ export function MovedToV2Dialog() {
 	};
 
 	return (
-		<Dialog
-			open
-			modal="trap-focus"
-			disablePointerDismissal
-			onOpenChange={(_next, details) => {
-				details.cancel();
-			}}
-		>
-			<DialogContent
-				ref={panel}
-				initialFocus={panel}
-				showCloseButton={false}
-				data-qa-id="moved-to-v2-dialog"
-				className="sm:max-w-lg"
+		<>
+			<Dialog
+				open
+				modal="trap-focus"
+				disablePointerDismissal
+				onOpenChange={(_next, details) => {
+					details.cancel();
+				}}
 			>
-				<DialogHeader className="gap-1.5">
-					<div className="flex items-center gap-2">
-						<TriangleAlertIcon aria-hidden="true" className="text-warning size-4 shrink-0" />
-						<DialogTitle>You&apos;ve already started migrating to Kilo V2</DialogTitle>
-					</div>
-					<DialogDescription>
-						This version of Kilo Desktop still runs Kilo V1 and can&apos;t open data migrated to
-						Kilo V2. Update Kilo Desktop to continue with Kilo V2.
-					</DialogDescription>
-				</DialogHeader>
+				<DialogContent
+					ref={panel}
+					initialFocus={panel}
+					showCloseButton={false}
+					data-qa-id="moved-to-v2-dialog"
+					className="sm:max-w-lg"
+				>
+					<DialogHeader className="gap-1.5">
+						<div className="flex items-center gap-2">
+							<TriangleAlertIcon aria-hidden="true" className="text-warning size-4 shrink-0" />
+							<DialogTitle>You&apos;ve already started migrating to Kilo V2</DialogTitle>
+						</div>
+						<DialogDescription>
+							This version of Kilo Desktop still runs Kilo V1 and can&apos;t open data migrated to
+							Kilo V2. Update Kilo Desktop to continue with Kilo V2.
+						</DialogDescription>
+					</DialogHeader>
 
-				<div className="flex flex-col gap-3">
-					<Alert variant="info" data-qa-id="moved-to-v2-v1-notice">
-						<InfoIcon aria-hidden="true" />
-						<AlertDescription>
-							Kilo V1 will no longer receive new features, bug fixes, or security updates.
-						</AlertDescription>
-					</Alert>
+					<div className="flex flex-col gap-3">
+						<Alert variant="info" data-qa-id="moved-to-v2-v1-notice">
+							<InfoIcon aria-hidden="true" />
+							<AlertDescription>
+								Kilo V1 will no longer receive new features, bug fixes, or security updates.
+							</AlertDescription>
+						</Alert>
 
-					{updateStatus ? (
-						<p
-							role="status"
-							data-qa-id="moved-to-v2-update-status"
-							className="text-muted-foreground text-xs"
-						>
-							{updateStatus}
+						{updateStatus ? (
+							<p
+								role="status"
+								data-qa-id="moved-to-v2-update-status"
+								className="text-muted-foreground text-xs"
+							>
+								{updateStatus}
+							</p>
+						) : null}
+
+						<p className="text-muted-foreground text-xs">
+							Need to go back to Kilo V1?{" "}
+							<ExternalLink
+								href={V1_RESTORE_STEPS_URL}
+								onOpen={() => void openRestoreSteps()}
+								data-qa-id="moved-to-v2-restore-steps"
+								className="text-foreground/80 hover:text-foreground underline underline-offset-3"
+							>
+								Restore your V1 backup
+							</ExternalLink>
+							, then select Try again.
 						</p>
-					) : null}
+					</div>
 
-					<p className="text-muted-foreground text-xs">
-						Need to go back to Kilo V1?{" "}
-						<ExternalLink
-							href={V1_RESTORE_STEPS_URL}
-							onOpen={() => void openRestoreSteps()}
-							data-qa-id="moved-to-v2-restore-steps"
-							className="text-foreground/80 hover:text-foreground underline underline-offset-3"
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="ghost"
+							disabled={!server || retrying}
+							data-qa-id="moved-to-v2-retry"
+							className="sm:mr-auto"
+							onClick={() => void retry()}
 						>
-							Restore your V1 backup
-						</ExternalLink>
-						, then select Try again.
-					</p>
-				</div>
-
-				<DialogFooter>
-					<Button
-						type="button"
-						variant="ghost"
-						disabled={!server || retrying}
-						data-qa-id="moved-to-v2-retry"
-						className="sm:mr-auto"
-						onClick={() => void retry()}
-					>
-						{retrying ? (
-							<Spinner data-icon="inline-start" aria-hidden="true" />
+							{retrying ? (
+								<Spinner data-icon="inline-start" aria-hidden="true" />
+							) : (
+								<RotateCwIcon data-icon="inline-start" aria-hidden="true" />
+							)}
+							{retrying ? "Checking…" : "Try again"}
+						</Button>
+						{updateState?.status === "downloaded" ? (
+							<Button
+								type="button"
+								disabled={updatePending}
+								data-qa-id="moved-to-v2-update-install"
+								onClick={() => setConfirmOpen(true)}
+							>
+								{updatePending ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
+								Restart to update
+							</Button>
+						) : downloadUrl ? (
+							<Button
+								type="button"
+								data-qa-id="moved-to-v2-update-download"
+								onClick={() => void openDownload(downloadUrl)}
+							>
+								<DownloadIcon data-icon="inline-start" aria-hidden="true" />
+								Download Kilo Desktop V2
+							</Button>
+						) : manualDownloadFallback ? (
+							<>
+								{updateState?.enabled ? (
+									<Button
+										type="button"
+										variant="outline"
+										disabled={updateBusy}
+										data-qa-id="moved-to-v2-update-check"
+										onClick={() => void checkForUpdates()}
+									>
+										{updateBusy ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
+										{getUpdateCheckLabel(updateState, updatePending)}
+									</Button>
+								) : null}
+								<ExternalLink
+									href={STABLE_DOWNLOADS_URL}
+									onOpen={(url) => void openDownload(url)}
+									className={buttonVariants()}
+									data-qa-id="moved-to-v2-update-download"
+								>
+									<DownloadIcon data-icon="inline-start" aria-hidden="true" />
+									Download Kilo Desktop V2
+								</ExternalLink>
+							</>
 						) : (
-							<RotateCwIcon data-icon="inline-start" aria-hidden="true" />
+							<Button
+								type="button"
+								disabled={updateBusy}
+								data-qa-id="moved-to-v2-update-check"
+								onClick={() => void checkForUpdates()}
+							>
+								{updateBusy ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
+								{getUpdateCheckLabel(updateState, updatePending)}
+							</Button>
 						)}
-						{retrying ? "Checking…" : "Try again"}
-					</Button>
-					{updateState?.status === "downloaded" ? (
-						<Button
-							type="button"
-							disabled={updatePending}
-							data-qa-id="moved-to-v2-update-install"
-							onClick={() => void installUpdate()}
-						>
-							{updatePending ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
-							Restart to update
-						</Button>
-					) : downloadUrl ? (
-						<Button
-							type="button"
-							data-qa-id="moved-to-v2-update-download"
-							onClick={() => void openDownload(downloadUrl)}
-						>
-							<DownloadIcon data-icon="inline-start" aria-hidden="true" />
-							Download Kilo Desktop V2
-						</Button>
-					) : updateState?.enabled ? (
-						<Button
-							type="button"
-							disabled={updateBusy}
-							data-qa-id="moved-to-v2-update-check"
-							onClick={() => void checkForUpdates()}
-						>
-							{updateBusy ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
-							{getUpdateCheckLabel(updateState, updatePending)}
-						</Button>
-					) : (
-						<ExternalLink
-							href={STABLE_DOWNLOADS_URL}
-							onOpen={(url) => void openDownload(url)}
-							className={buttonVariants()}
-							data-qa-id="moved-to-v2-update-download"
-						>
-							<DownloadIcon data-icon="inline-start" aria-hidden="true" />
-							Download Kilo Desktop V2
-						</ExternalLink>
-					)}
-				</DialogFooter>
-			</DialogContent>
-		</Dialog>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+
+			{updateState ? (
+				<InstallUpdateDialog
+					open={confirmOpen}
+					state={updateState}
+					onOpenChange={setConfirmOpen}
+					onConfirm={() => void installUpdate()}
+				/>
+			) : null}
+		</>
 	);
 }
 

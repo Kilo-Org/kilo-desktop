@@ -22,6 +22,7 @@ class FakeChild extends EventEmitter implements KiloChildProcess {
 	readonly stdout = new PassThrough();
 	readonly stderr = new PassThrough();
 	exitCode: number | null = null;
+	signalCode: NodeJS.Signals | null = null;
 	readonly kill = vi.fn((signal?: NodeJS.Signals | number) => {
 		this.exit(0, typeof signal === "string" ? signal : null);
 		return true;
@@ -33,8 +34,9 @@ class FakeChild extends EventEmitter implements KiloChildProcess {
 	}
 
 	exit(code: number | null, signal: NodeJS.Signals | null = null): void {
-		if (this.exitCode !== null) return;
-		this.exitCode = code ?? 0;
+		if (this.exitCode !== null || this.signalCode !== null) return;
+		this.exitCode = code ?? (signal ? null : 0);
+		this.signalCode = signal;
 		this.emit("exit", code, signal);
 	}
 }
@@ -890,6 +892,55 @@ describe("KiloServerManager", () => {
 			expect(statuses.at(-1)).toEqual({
 				status: "error",
 				message: "Kilo server exited before becoming ready (code 77).",
+			});
+			manager.dispose();
+		});
+
+		it("drains trailing stderr after a signal exit during startup", async () => {
+			const { manager, statuses } = createHarness({
+				spawn: () => {
+					const child = new FakeChild();
+					queueMicrotask(() => {
+						child.exit(null, "SIGABRT");
+						child.stderr.write("fatal signal diagnostic\n");
+						setTimeout(() => child.stderr.end(), 5);
+					});
+					return child;
+				},
+			});
+
+			await manager.ensureRunning().catch(() => undefined);
+
+			expect(statuses.at(-1)).toEqual({
+				status: "error",
+				message: "Kilo server exited before becoming ready (SIGABRT).",
+				detail: "fatal signal diagnostic",
+			});
+			manager.dispose();
+		});
+
+		it("does not swallow an exit 78 after the listening URL is already reported", async () => {
+			let activeChild!: FakeChild;
+			const { manager, statuses } = createHarness({
+				healthTimeoutMs: 50,
+				spawn: () => {
+					activeChild = new FakeChild();
+					queueMicrotask(() =>
+						activeChild.stdout.write("kilo server listening on http://127.0.0.1:4321\n"),
+					);
+					return activeChild;
+				},
+				fetch: vi.fn(async () => {
+					activeChild.exit(78);
+					throw new Error("connection refused");
+				}) as unknown as typeof globalThis.fetch,
+			});
+
+			await manager.ensureRunning().catch(() => undefined);
+
+			expect(statuses).toContainEqual({
+				status: "error",
+				message: "Kilo server exited unexpectedly (exit code 78).",
 			});
 			manager.dispose();
 		});

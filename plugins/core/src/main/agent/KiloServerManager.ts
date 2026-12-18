@@ -58,10 +58,15 @@ export interface KiloChildProcess {
 	readonly stdout: Readable | null;
 	readonly stderr: Readable | null;
 	readonly exitCode: number | null;
+	readonly signalCode?: NodeJS.Signals | null;
 	kill(signal?: NodeJS.Signals | number): boolean;
 	on: EventEmitter["on"];
 	once: EventEmitter["once"];
 	off: EventEmitter["off"];
+}
+
+function childExited(child: KiloChildProcess): boolean {
+	return child.exitCode !== null || child.signalCode != null;
 }
 
 export interface KiloLogger {
@@ -315,6 +320,8 @@ export class KiloServerManager {
 	readonly #intentionalExits = new WeakSet<KiloChildProcess>();
 	#status: KiloServerStatus = { status: "stopped" };
 	#child: KiloChildProcess | undefined;
+	/** Child currently inside `#waitForListeningUrl`, where exit 78 is translated to `KiloMovedToV2Error`. */
+	#awaitingListeningUrl: KiloChildProcess | undefined;
 	#connection: (KiloServerConnection & { pid: number }) | undefined;
 	#startPromise: Promise<KiloServerConnection> | undefined;
 	#disposed = false;
@@ -629,7 +636,13 @@ export class KiloServerManager {
 			stderrCollector = child.stderr ? new StderrCollector(child.stderr) : undefined;
 			if (!stderrCollector) child.stderr?.resume();
 
-			const baseUrl = await this.#waitForListeningUrl(child);
+			this.#awaitingListeningUrl = child;
+			let baseUrl: string;
+			try {
+				baseUrl = await this.#waitForListeningUrl(child);
+			} finally {
+				if (this.#awaitingListeningUrl === child) this.#awaitingListeningUrl = undefined;
+			}
 			const listeningAt = performance.now();
 			// Server is listening — stderr is no longer needed for diagnostics.
 			stderrCollector?.stop();
@@ -667,7 +680,7 @@ export class KiloServerManager {
 			);
 			return this.#publicConnection(connection);
 		} catch (error) {
-			if (child && child.exitCode !== null) {
+			if (child && childExited(child)) {
 				await stderrCollector?.drained(this.#options.stderrDrainTimeoutMs);
 			}
 			stderrCollector?.stop();
@@ -897,13 +910,13 @@ export class KiloServerManager {
 	#watchChild(child: KiloChildProcess): void {
 		child.on("exit", (exitCode, signal) => {
 			if (this.#child !== child) return;
-			const starting = this.#connection === undefined;
+			const awaitingListeningUrl = this.#awaitingListeningUrl === child;
 			this.#child = undefined;
 			this.#connection = undefined;
 			this.#lastSpawnedInlineConfigContent = undefined;
 			if (this.#intentionalExits.has(child) || this.#disposed) return;
-			// The start in progress reports this one with its cause, never as a generic crash.
-			if (starting && !signal && exitCode === MOVED_TO_V2_EXIT_CODE) return;
+			// `#waitForListeningUrl` reports this exit with its cause, never as a generic crash.
+			if (awaitingListeningUrl && !signal && exitCode === MOVED_TO_V2_EXIT_CODE) return;
 			const detail = signal ? `signal ${signal}` : `exit code ${exitCode ?? "unknown"}`;
 			const message = `Kilo server exited unexpectedly (${detail}).`;
 			this.#setStatus({ status: "error", message });
@@ -1010,7 +1023,7 @@ export class KiloServerManager {
 
 	async #terminate(child: KiloChildProcess): Promise<void> {
 		this.#intentionalExits.add(child);
-		if (child.exitCode !== null) return;
+		if (childExited(child)) return;
 		const pid = child.pid;
 		try {
 			if (this.#options.platform !== "win32" && pid) {
@@ -1037,7 +1050,7 @@ export class KiloServerManager {
 	}
 
 	#waitForExit(child: KiloChildProcess, timeoutMs: number): Promise<boolean> {
-		if (child.exitCode !== null) return Promise.resolve(true);
+		if (childExited(child)) return Promise.resolve(true);
 		return new Promise((resolve) => {
 			const onExit = () => {
 				clearTimeout(timeout);

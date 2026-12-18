@@ -1,0 +1,54 @@
+{
+	"manifestVersion": 1,
+	"id": "kilo.work-session-desktop",
+	"displayName": "Work Session Desktop",
+	"version": "1.0.0",
+	"description": "Floating, movable, resizable OS-style window arrangement for work session panes.",
+	"web": "./src/web/index.ts",
+	"requires": {
+		"kilo.work-sessions/pane-arrangement": "optional",
+		"kilo.work-sessions/panes": "optional",
+		"kilo.work-sessions/window": "optional"
+	},
+	"contributes": {
+		"extensions": {
+			"kernel/flag": [
+				{
+					"id": "work-session-desktop",
+					"description": "Enables the experimental Desktop pane arrangement where tab groups float as movable, resizable windows.",
+					"default": false
+				}
+			],
+			"kernel/command": [
+				{
+					"id": "toggle-desktop",
+					"title": "Toggle desktop mode",
+					"category": "Tabs",
+					"order": 41,
+					"keybinding": {
+						"mac": "Ctrl+Mod+D",
+						"default": "Ctrl+Alt+D"
+					},
+					"when": {
+						"all": ["kilo.work-sessions/workSessionActive", "kernel/flag:work-session-desktop"],
+						"none": ["kernel/secondaryWindow"]
+					}
+				}
+			],
+			"kilo.work-sessions/pane-arrangement": [
+				{
+					"id": "desktop",
+					"title": "Desktop",
+					"activeHint": "Desktop · Drag titlebar to move",
+					"order": 20,
+					"qaId": "chat-pane-arrangement-desktop",
+					"iconQaId": "chat-pane-arrangement-desktop-icon",
+					"hintQaId": "chat-pane-desktop-hint",
+					"when": {
+						"all": ["kernel/flag:work-session-desktop"]
+					}
+				}
+			]
+		}
+	}
+}

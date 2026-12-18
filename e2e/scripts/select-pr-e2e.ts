@@ -124,6 +124,7 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 		specDirectory("e2e", "specs", "chat"),
 		specDirectory("e2e", "specs", "git"),
 		specDirectory("e2e", "specs", "workspace-board"),
+		specDirectory("e2e", "specs", "work-session-desktop"),
 	],
 	chat: [specDirectory("e2e", "specs", "chat"), specDirectory("e2e", "specs", "work-sessions")],
 	git: [specDirectory("e2e", "specs", "git"), specDirectory("e2e", "specs", "work-sessions")],
@@ -166,6 +167,7 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 	],
 	pages: [specDirectory("e2e", "specs", "pages")],
 	"workspace-board": [specDirectory("e2e", "specs", "workspace-board")],
+	"work-session-desktop": [specDirectory("e2e", "specs", "work-session-desktop")],
 };
 
 /** Workspace packages owned by one plugin's behavior (`packages/<dir>` → `plugins/<dir>`). */

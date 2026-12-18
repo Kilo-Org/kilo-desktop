@@ -1,0 +1,8 @@
+@import "tailwindcss";
+@source "../../../../packages/ui";
+@source "../../../../packages/kernel/src";
+@source "../";
+@source "../../../shell/src/web";
+@source "../../../work-sessions/src/web";
+@custom-variant data-horizontal (&:where([data-orientation="horizontal"]));
+@custom-variant data-vertical (&:where([data-orientation="vertical"]));

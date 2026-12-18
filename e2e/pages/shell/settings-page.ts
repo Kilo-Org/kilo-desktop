@@ -1,11 +1,14 @@
 import {
 	click,
+	expect,
 	expectElementToBeHidden,
 	expectElementToBeVisible,
 	expectElementToContainText,
 	expectElementToHaveAttribute,
 	expectElementToHaveText,
+	fill,
 	getLocatorByTestId,
+	getPage,
 	pressPageKeyboard,
 } from "@anaconda/playwright-utils";
 
@@ -16,7 +19,7 @@ import {
 	type SettingsSection,
 } from "../../testdata/settings.js";
 
-/** Escape is retried for this long before Settings teardown is called failed. */
+/** Settings teardown fails (rather than hanging the test) if Escape does not close it in this time. */
 const SETTINGS_CLOSE_TIMEOUT_MS = 15_000;
 
 export class SettingsPage {
@@ -131,19 +134,24 @@ export class SettingsPage {
 	 * click can race a detach. Escape reaches the dialog regardless of those re-renders.
 	 */
 	async returnToAppIfOpen(): Promise<void> {
-		const modal = this.modal();
-		// Only close when the modal is open: after Escape it enters its exit animation and stays
-		// visible, and a second Escape in that window would reach the main app and clear the session
-		// selection. Press once, then wait for the modal to finish closing. Treat a visible modal as
-		// open unless it is already closing (`data-closed`).
-		if (!(await modal.isVisible())) return;
-		if ((await modal.getAttribute("data-closed")) === null) {
+		// `:not([data-closed])` excludes a modal already in its exit animation, so a retry's Escape
+		// can never reach the main app and clear the session selection. It is re-evaluated on every
+		// probe, so it never waits on a node that has detached.
+		const openModal = this.modal().and(getPage().locator(":not([data-closed])"));
+		await expect(async () => {
+			if (!(await openModal.isVisible())) return;
+			// A search with text swallows Escape (the sidebar clears it, and the layout cancels the
+			// close), so clear it before the press.
+			const search = this.search();
+			if ((await search.inputValue()) !== "") {
+				await fill(search, "");
+			}
 			await pressPageKeyboard("Escape");
-		}
-		await expectElementToBeHidden(modal, {
-			message: "Escape should close Settings",
-			timeout: SETTINGS_CLOSE_TIMEOUT_MS,
-		});
+			await expectElementToBeHidden(this.modal(), {
+				message: "Escape should close Settings",
+				timeout: 1_000,
+			});
+		}).toPass({ timeout: SETTINGS_CLOSE_TIMEOUT_MS });
 	}
 
 	private async verifySectionActive(section: SettingsSection): Promise<void> {

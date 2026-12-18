@@ -36,6 +36,7 @@ test.describe("Conda Environments clone", () => {
 
 		await environmentsPage.cloneEnvironment(name, cloneName);
 		await environmentsPage.verifyEnvironmentCloned(cloneName);
+		// The source stays listed: cloning a copy, not a rename.
 		await environmentsPage.verifyEnvironmentListed(name);
 	});
 
@@ -55,17 +56,18 @@ test.describe("Conda Environments clone", () => {
 		await environmentsPage.verifyCloneNameRejected("Name is required.");
 	});
 
-	test("verify the clone dialog can be cancelled", async ({ environmentsPage }) => {
+	test("verify the clone dialog can be cancelled without cloning", async ({ environmentsPage }) => {
 		await environmentsPage.openCloneDialog(environmentsData.seededEnvName);
+		// The dialog prefills "<source>-copy"; Cancel must not create it.
 		await environmentsPage.cancelCloneDialog();
-		await environmentsPage.verifyEnvironmentListed(environmentsData.seededEnvName);
+		await environmentsPage.verifyNoEnvironmentCloned(`${environmentsData.seededEnvName}-copy`);
 	});
 
-	test("verify the clone dialog can be dismissed with the close button", async ({
+	test("verify the clone dialog can be dismissed with the close button without cloning", async ({
 		environmentsPage,
 	}) => {
 		await environmentsPage.openCloneDialog(environmentsData.seededEnvName);
 		await environmentsPage.closeCloneDialog();
-		await environmentsPage.verifyEnvironmentListed(environmentsData.seededEnvName);
+		await environmentsPage.verifyNoEnvironmentCloned(`${environmentsData.seededEnvName}-copy`);
 	});
 });

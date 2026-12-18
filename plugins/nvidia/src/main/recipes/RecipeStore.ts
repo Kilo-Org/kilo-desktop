@@ -10,7 +10,7 @@ import { parseRecipeCatalog, type RecipeCatalog } from "./recipe-catalog";
  * carry launch commands, so a new revision is adopted by changing this pin,
  * not by whatever `main` holds at the time.
  */
-export const RECIPES_REVISION = "bb515086841e7a81e7d51925561338e7dee35023";
+export const RECIPES_REVISION = "9ba35fd7c76e1fcd09456fdd51e3ee9cd85f2e85";
 export const RECIPES_BASE_URL = `https://raw.githubusercontent.com/NVIDIA/local-ai-inference-recipes/${RECIPES_REVISION}/`;
 
 const CATALOG_FILE = "catalog.json";

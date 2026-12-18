@@ -72,7 +72,7 @@
 		"@runtimed/node-win32-arm64-msvc": "0.9.0"
 	},
 	"devDependencies": {
-		"@electron-forge/cli": "8.0.1",
+		"@electron-forge/cli": "8.1.1",
 		"@electron-forge/maker-deb": "8.1.1",
 		"@electron-forge/maker-dmg": "8.0.1",
 		"@electron-forge/maker-rpm": "8.0.1",

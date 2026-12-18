@@ -1,5 +1,6 @@
 import { autoUpdater, type FeedURLOptions } from "electron";
-import { gt } from "semver";
+import { gt, valid } from "semver";
+import { z } from "zod";
 
 import type { LinuxPackageFormat } from "$config/linux-package.js";
 import {
@@ -12,17 +13,31 @@ import {
 import { trackReleaseManifestSchema } from "$config/release-manifest.js";
 import { desktopReleaseNotesSchema, type DesktopReleaseNotes } from "$config/release-notes.js";
 
+import type { MacUpdate, MacUpdateFeed } from "./MacUpdateFeed.js";
 import { UpdateFeedError, type WindowsUpdateFeed } from "./WindowsUpdateFeed.js";
 
 const STARTUP_DELAY_MS = 15_000;
 const POLL_INTERVAL_MS = 10 * 60_000;
 const RELEASE_NOTES_RETRY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000] as const;
 const MAX_DOCUMENT_BYTES = 256 * 1024;
+/** Electron Forge appends every release to the macOS `RELEASES.json` and never prunes it. */
+const MAX_MAC_RELEASES_BYTES = 8 * 1024 * 1024;
 const MAX_RELEASE_NOTE_GROUPS = 6;
 const MAX_RELEASE_NOTE_ITEM_LENGTH = 220;
 const SUPPORTED_PLATFORMS = new Set<NodeJS.Platform>(["darwin", "win32", "linux"]);
 /** Platforms the app can't update itself on: it only checks and links the package. */
 const MANUAL_UPDATE_PLATFORMS = new Set<NodeJS.Platform>(["linux"]);
+/** The parts of a macOS `RELEASES.json` (Electron Forge's ZIP maker) the service reads. */
+const macReleasesFeedSchema = z.object({
+	currentRelease: z.string().refine((version) => valid(version) !== null),
+	releases: z.array(
+		z.object({
+			version: z.string(),
+			// Passed to Squirrel as is, so keys it reads beyond `url` survive.
+			updateTo: z.looseObject({ url: z.string() }),
+		}),
+	),
+});
 
 /** The updater's state, published to plugins as `kernel/updater`. */
 export interface DesktopUpdateState {
@@ -84,6 +99,8 @@ interface DesktopUpdaterServiceOptions {
 		error(message: string, error?: unknown): void;
 	};
 	readonly updater?: NativeUpdater;
+	/** macOS only: the local file Squirrel.Mac reads the chosen update from. */
+	readonly macFeed?: Pick<MacUpdateFeed, "url" | "write">;
 	/** Windows only: local mirror that Squirrel installs from instead of the remote feed. */
 	readonly windowsFeed?: Pick<WindowsUpdateFeed, "directory" | "prepare" | "clear">;
 	/** Linux only: the package format that installed this app; defaults to `deb`. */
@@ -108,6 +125,16 @@ interface DesktopUpdaterServiceOptions {
  * inside `check()`, so a newer release reaches "downloading" before Squirrel
  * runs, and an up-to-date result never invokes Squirrel at all.
  *
+ * On macOS the service also makes the version decision itself, by semver: a
+ * check reads the track's `RELEASES.json` and, when its `currentRelease` is
+ * newer, writes that release's update entry to a local file (`macFeed`) before
+ * running Squirrel. Squirrel.Mac reads only that file, in its default mode,
+ * which compares no versions, so it downloads exactly the release chosen here.
+ * Its own JSON-feed check would compare versions as strings, ranking a Preview
+ * build (`1.0.3-preview-…`) above the Stable release that follows it (`1.0.3`),
+ * and reading the remote feed a second time could pick up a different release
+ * than the one checked.
+ *
  * On Linux the system package manager owns the install, so the native updater
  * is never touched and nothing is downloaded or installed in-app. A check reads
  * the track's `latest.json` manifest and, when it names a newer version with a
@@ -126,6 +153,7 @@ export class DesktopUpdaterService {
 	readonly #manual: boolean;
 	readonly #updater: NativeUpdater;
 	readonly #windowsFeed: DesktopUpdaterServiceOptions["windowsFeed"];
+	readonly #macFeed: DesktopUpdaterServiceOptions["macFeed"];
 	readonly #feedAbort = new AbortController();
 	readonly #listeners: Array<{ event: string; listener: (...args: never[]) => void }> = [];
 	#startupTimer: ReturnType<typeof setTimeout> | undefined;
@@ -136,6 +164,8 @@ export class DesktopUpdaterService {
 	#manualCheck: { readonly abort: AbortController; readonly background: boolean } | null = null;
 	#disposed = false;
 	#latestReleaseNotes: DesktopReleaseNotes | null = null;
+	/** macOS: the newer release the last check chose and handed to Squirrel. */
+	#macReleaseVersion: string | null = null;
 	#state: DesktopUpdateState;
 
 	constructor(options: DesktopUpdaterServiceOptions) {
@@ -143,6 +173,7 @@ export class DesktopUpdaterService {
 		this.#manual = MANUAL_UPDATE_PLATFORMS.has(options.platform);
 		this.#updater = options.updater ?? (autoUpdater as unknown as NativeUpdater);
 		this.#windowsFeed = options.platform === "win32" ? options.windowsFeed : undefined;
+		this.#macFeed = options.platform === "darwin" ? options.macFeed : undefined;
 		const disabledReason = this.#disabledReason(options.track);
 		this.#state = {
 			enabled: disabledReason === null,
@@ -186,7 +217,7 @@ export class DesktopUpdaterService {
 			this.#checkInFlight = false;
 			this.#setState({
 				status: "downloading",
-				availableVersion: this.#latestReleaseNotes?.version ?? null,
+				availableVersion: this.#macReleaseVersion ?? this.#latestReleaseNotes?.version ?? null,
 				message: null,
 			});
 		});
@@ -225,6 +256,9 @@ export class DesktopUpdaterService {
 		this.#latestReleaseNotes = await this.#fetchReleaseNotes();
 		try {
 			if (this.#windowsFeed && !(await this.#prepareWindowsFeed(this.#windowsFeed))) {
+				return { accepted: true, state: this.#state };
+			}
+			if (this.#macFeed && !(await this.#prepareMacFeed(this.#macFeed))) {
 				return { accepted: true, state: this.#state };
 			}
 			this.#updater.checkForUpdates();
@@ -351,6 +385,12 @@ export class DesktopUpdaterService {
 		});
 		if (this.#disposed) return false;
 		if (prepared.kind === "ready") return true;
+		this.#reportUpToDate();
+		return false;
+	}
+
+	/** Ends a native-platform check that found nothing newer, without running Squirrel. */
+	#reportUpToDate(): void {
 		this.#checkInFlight = false;
 		this.#setState({
 			status: "up-to-date",
@@ -359,7 +399,6 @@ export class DesktopUpdaterService {
 			releaseNotes: [],
 			message: null,
 		});
-		return false;
 	}
 
 	async setTrack(track: ReleaseTrack): Promise<DesktopUpdateActionResult> {
@@ -398,6 +437,7 @@ export class DesktopUpdaterService {
 		}
 
 		this.#latestReleaseNotes = null;
+		this.#macReleaseVersion = null;
 		this.#state = {
 			...this.#state,
 			status: this.#state.enabled ? "idle" : "disabled",
@@ -448,7 +488,10 @@ export class DesktopUpdaterService {
 
 	#disabledReason(track: ReleaseTrack): string | null {
 		if (!this.#options.isPackaged) return "Update checks run only in packaged builds.";
-		if (!SUPPORTED_PLATFORMS.has(this.#options.platform)) {
+		if (
+			!SUPPORTED_PLATFORMS.has(this.#options.platform) ||
+			(this.#options.platform === "darwin" && !this.#options.macFeed)
+		) {
 			return "Updates are not available on this platform.";
 		}
 		if (!this.#options.publishUrls[track]) return unconfiguredTrackMessage(track);
@@ -466,11 +509,38 @@ export class DesktopUpdaterService {
 		return feedUrl;
 	}
 
+	/** Returns whether Squirrel should run, after pinning the newer release in the local feed. */
+	async #prepareMacFeed(
+		feed: NonNullable<DesktopUpdaterServiceOptions["macFeed"]>,
+	): Promise<boolean> {
+		this.#macReleaseVersion = null;
+		const parsed = macReleasesFeedSchema.safeParse(
+			await this.#fetchDocument(`${this.#remoteFeedUrl()}/RELEASES.json`, undefined, {
+				maxBytes: MAX_MAC_RELEASES_BYTES,
+			}),
+		);
+		if (!parsed.success) {
+			throw new Error("The macOS update feed did not match the expected schema.");
+		}
+		const { currentRelease, releases } = parsed.data;
+		if (!gt(currentRelease, this.#options.currentVersion)) {
+			if (!this.#disposed) this.#reportUpToDate();
+			return false;
+		}
+		const update = releases.find((release) => release.version === currentRelease)?.updateTo;
+		const updateHost = new URL(this.#options.publishUrls[this.#state.track]).origin;
+		if (!update || !isHostedAt(update.url, updateHost)) {
+			throw new Error(`The macOS update feed has no update for ${currentRelease} on its host.`);
+		}
+		await feed.write(update satisfies MacUpdate);
+		if (this.#disposed) return false;
+		this.#macReleaseVersion = currentRelease;
+		return true;
+	}
+
 	#feedOptions(track: ReleaseTrack = this.#state.track): FeedURLOptions {
 		const feedUrl = this.#remoteFeedUrl(track);
-		if (this.#options.platform === "darwin") {
-			return { url: `${feedUrl}/RELEASES.json`, serverType: "json" };
-		}
+		if (this.#macFeed) return { url: this.#macFeed.url, serverType: "default" };
 		return { url: this.#windowsFeed?.directory ?? feedUrl };
 	}
 
@@ -629,7 +699,11 @@ export class DesktopUpdaterService {
 	 * A small JSON document from the update host, parsed but not yet validated.
 	 * Gives up after five seconds, on dispose, or when `signal` aborts.
 	 */
-	async #fetchDocument(url: string, signal?: AbortSignal): Promise<unknown> {
+	async #fetchDocument(
+		url: string,
+		signal?: AbortSignal,
+		{ maxBytes = MAX_DOCUMENT_BYTES } = {},
+	): Promise<unknown> {
 		const response = await this.#options.fetch(url, {
 			headers: { Accept: "application/json" },
 			signal: AbortSignal.any([
@@ -642,7 +716,7 @@ export class DesktopUpdaterService {
 			throw new UpdateFeedError(`${url} returned HTTP ${response.status}.`, response.status);
 		}
 		const body = await response.text();
-		if (Buffer.byteLength(body, "utf8") > MAX_DOCUMENT_BYTES) {
+		if (Buffer.byteLength(body, "utf8") > maxBytes) {
 			throw new Error(`${url} exceeded the size limit.`);
 		}
 		return JSON.parse(body);

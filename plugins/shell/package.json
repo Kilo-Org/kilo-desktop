@@ -27,7 +27,7 @@
 		"@tanstack/react-router": "^1.171.0",
 		"@tanstack/react-virtual": "^3.15.2",
 		"lucide-react": "catalog:",
-		"motion": "^15.0.2",
+		"motion": "^15.0.3",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",
 		"zod": "catalog:"

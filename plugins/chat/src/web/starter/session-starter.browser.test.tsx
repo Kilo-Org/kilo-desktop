@@ -65,10 +65,10 @@ describe("the New Session page's composer", () => {
 		await expect.element(warning).toBeVisible();
 		await expect.element(warning.getByText("1 workspace folder is unavailable.")).toBeVisible();
 		const composer = document.querySelector(".aui-composer-root")!.getBoundingClientRect();
-		// Joined flush beneath the composer without overlapping its translucent bottom edge.
-		expect(footer.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
-			composer.bottom - 0.5,
-		);
+		const footerTop = footer.element().getBoundingClientRect().top;
+		// Joined flush beneath the composer without overlapping or leaving a gap.
+		expect(footerTop).toBeGreaterThanOrEqual(composer.bottom - 0.5);
+		expect(footerTop).toBeLessThanOrEqual(composer.bottom + 0.5);
 
 		await warning.getByRole("button", { name: "Open workspace settings" }).click();
 		expect(host.workspaceEdited).toHaveBeenCalledWith({ workspaceId: "w-app" });

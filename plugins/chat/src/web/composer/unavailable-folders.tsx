@@ -60,7 +60,7 @@ const UnavailableFoldersFooterIndicator: FC<ComposerContext> = ({ workspaceId })
 };
 
 /**
- * Full-width warning banner in the New Session composer's tucked draft footer
+ * Full-width warning banner in the New Session composer's draft footer
  * when kilo.work-sessions can't find some of the active workspace's folders.
  */
 const UnavailableFoldersDraftIndicator: FC<ComposerContext> = ({ workspaceId }) => {

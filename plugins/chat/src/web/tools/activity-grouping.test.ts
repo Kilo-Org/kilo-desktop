@@ -348,6 +348,36 @@ describe("finalReplyMarkdown", () => {
 		expect(finalReplyMarkdown(parts)).toBe("First paragraph\n\nSecond paragraph");
 	});
 
+	it("skips trailing non-work tool calls like hidden plan writes and standalone cards while stopping at foldable work", () => {
+		const hiddenPlanCallIds = new Set(["write-plan"]);
+		const standaloneContext: GroupByContext = {
+			toolUIs: { custom_card: [{ render: () => null, standalone: true }] },
+		};
+		expect(
+			finalReplyMarkdown(
+				[
+					toolPart("read-1", "read"),
+					textPart("Plan ready"),
+					toolPart("write-plan", "write"),
+					toolPart("card-1", "custom_card"),
+				],
+				standaloneContext,
+				{ hiddenPlanCallIds },
+			),
+		).toBe("Plan ready");
+		expect(
+			finalReplyMarkdown(
+				[
+					toolPart("card-1", "custom_card"),
+					textPart("Private progress"),
+					toolPart("bash-1", "bash"),
+					textPart("Final answer"),
+				],
+				standaloneContext,
+			),
+		).toBe("Final answer");
+	});
+
 	it("returns undefined when the turn ends in real work, reasoning, or a failed hoisted page", () => {
 		expect(finalReplyMarkdown([textPart("Progress"), toolPart("task-1", "task")])).toBeUndefined();
 		expect(

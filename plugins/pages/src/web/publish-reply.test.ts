@@ -16,6 +16,9 @@ it.each([
 	{ structuredContent: { url: "https://other.example.org/p/page" } },
 	{ structuredContent: { url: "https://draft.quill.pub/connect" } },
 	{ structuredContent: { url: "https://draft.quill.pub/p/%2e%2e/connect" } },
+	{ structuredContent: { url: "https://draft.quill.pub/p/123/..%2f..%2fconnect" } },
+	{ structuredContent: { url: "https://draft.quill.pub/p/123/..%5cconnect" } },
+	{ structuredContent: { url: "https://draft.quill.pub/p/123/a%00b" } },
 	{ structuredContent: { url: "https://draft.quill.pub/p/123?redirect=https://evil.example" } },
 	{ structuredContent: { url: "https://draft.quill.pub/p/123#frag" } },
 	{ structuredContent: { url: "javascript:alert(1)" } },
@@ -82,6 +85,15 @@ it("strips matching formatted or EOF H1s, keeps indented code blocks, and ignore
 		"Decision",
 	);
 	expect(call.mock.calls[2]?.[2].markdown).toBe(indentedCode);
+
+	const longHeading = `# ${"Quarterly partnership rollout ".repeat(3).trim()}\n\nBody`;
+	await publishReply(
+		call,
+		destination,
+		{ messageId: "h1-long", markdown: longHeading },
+		suggestedTitle(longHeading),
+	);
+	expect(call.mock.calls[3]?.[2].markdown).toBe("Body");
 });
 
 it("publishes body Markdown privately, replaying the same write after an uncertain result", async () => {

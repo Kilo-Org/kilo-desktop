@@ -78,7 +78,13 @@ function isSafePagePath(pathname: string): boolean {
 		if (!segment) return false;
 		try {
 			const decoded = decodeURIComponent(segment);
-			return decoded === "." || decoded === "..";
+			return (
+				decoded === "." ||
+				decoded === ".." ||
+				decoded.includes("/") ||
+				decoded.includes("\\") ||
+				stripControlChars(decoded) !== decoded
+			);
 		} catch {
 			return true;
 		}
@@ -96,17 +102,17 @@ function classifyErrorCode(code: unknown): PublishReplyErrorKind {
 	return "unknown";
 }
 
-function normalizeHeadingText(raw: string): string {
-	return stripControlChars(raw)
+function normalizeHeadingTitle(raw: string): string {
+	const cleaned = stripControlChars(raw.slice(0, 200))
 		.replace(/\*\*|`/g, "")
 		.trim();
+	return clampCodeUnits(cleaned, MAX_TITLE_LENGTH).trim();
 }
 
 export function suggestedTitle(markdown: string) {
 	const firstLine = (markdown.trimStart().split(/\r?\n/, 1)[0] ?? "").slice(0, 200);
 	const stripped = firstLine.replace(/^(?:#{1,6}\s+|>\s*)/, "").replace(/[ \t]+#+[ \t]*$/, "");
-	const cleaned = normalizeHeadingText(stripped);
-	return clampCodeUnits(cleaned, MAX_TITLE_LENGTH).trim() || "Kilo reply";
+	return normalizeHeadingTitle(stripped) || "Kilo reply";
 }
 
 export async function publishReply(
@@ -126,7 +132,7 @@ export async function publishReply(
 	// indented code block), keeping the heading if the person renamed the Page.
 	const markdown = reply.markdown.replace(
 		/^(?:[ \t]*\r?\n)* {0,3}# +([^\r\n]+?)(?:[ \t]+#+)?[ \t]*(?:\r?\n(?:[ \t]*\r?\n)*|$)/,
-		(match, heading: string) => (normalizeHeadingText(heading) === trimmedTitle ? "" : match),
+		(match, heading: string) => (normalizeHeadingTitle(heading) === trimmedTitle ? "" : match),
 	);
 	// Reopening the dialog after a lost response must replay the same receipt, not publish twice.
 	const key = JSON.stringify([

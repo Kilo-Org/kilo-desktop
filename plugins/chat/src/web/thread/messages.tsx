@@ -869,10 +869,13 @@ const MessageActionItems: FC<{
 }> = ({ connection, select }) => {
 	const actions = useExtensions(MessageAction);
 	const messageId = useAuiState((s) => s.message.id);
+	const hiddenPlanCallIds = usePlanHiddenCallIds(messageId);
 	const complete = useAuiState(
 		(s) => s.message.role === "assistant" && s.message.status?.type === "complete",
 	);
-	const markdown = useAuiState((s) => finalReplyMarkdown(s.message.parts));
+	const markdown = useAuiState((s) =>
+		finalReplyMarkdown(s.message.parts, { toolUIs: s.tools.toolUIs }, { hiddenPlanCallIds }),
+	);
 	if (!complete || !actions.length || !markdown) return null;
 
 	return actions.map((contribution) => {

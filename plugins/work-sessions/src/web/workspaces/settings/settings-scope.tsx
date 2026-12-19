@@ -1,11 +1,11 @@
 import { ArrowUpRightIcon } from "lucide-react";
 import { createContext, useContext, type ReactNode } from "react";
 
-import { useDomainObject } from "@kilo-desktop/kernel/web";
+import { RenderContribution, useDomainObject, useExtensions } from "@kilo-desktop/kernel/web";
 import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 import { Button } from "@kilo-desktop/ui/components/button";
 
-import type { Workspace } from "../../../contracts";
+import { ModelPicker, type ModelPickerProps, type Workspace } from "../../../contracts";
 
 /** What a settings page edits: one workspace's own kilo.json, or Global Defaults (the global one). */
 export type SettingsScope = { kind: "workspace"; workspace: Workspace } | { kind: "global" };
@@ -69,4 +69,14 @@ export function GlobalDefaultsLink({ page, label }: { page: GlobalDefaultsPage; 
 			<ArrowUpRightIcon />
 		</Button>
 	);
+}
+
+/**
+ * The model picker contribution (kilo.chat's), rendered as its own plugin so
+ * it reads the model catalog with its own access; null when there is none.
+ */
+export function useModelPicker(): ((props: ModelPickerProps) => ReactNode) | null {
+	const contribution = useExtensions(ModelPicker).find((entry) => entry.implementation);
+	if (!contribution) return null;
+	return (props) => <RenderContribution contribution={contribution} props={props} />;
 }

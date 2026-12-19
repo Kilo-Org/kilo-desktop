@@ -18,6 +18,7 @@ import {
 	Workspaces,
 } from "./model";
 import {
+	AgentLibrary,
 	CleanupSection,
 	LayoutPresets,
 	ModelPicker,
@@ -86,6 +87,7 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 		CleanupSection,
 		ModelPicker,
 		WorkspaceSettingsPage,
+		AgentLibrary,
 	],
 	domainObjects: [
 		Workspaces,

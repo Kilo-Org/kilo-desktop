@@ -62,7 +62,7 @@ type Dialog = { kind: "new"; copy?: LibraryAgent };
  * config folder and can be edited, duplicated and deleted; the organization's
  * can be duplicated; built-ins can be duplicated or turned off in the app.
  */
-export function AgentsSettings() {
+export function AgentsSettings({ title }: { title?: string } = {}) {
 	const agents = useAgentLibrary();
 	const { catalog } = useModelCatalog();
 	const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -161,6 +161,7 @@ export function AgentsSettings() {
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="agents-settings">
 			<SettingsPageHeader
+				{...(title ? { title } : {})}
 				actions={
 					<Button
 						type="button"

@@ -1,16 +1,16 @@
 import { ChevronDownIcon, RotateCcwIcon } from "lucide-react";
-import { useState, type ComponentType, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
-import { useDomainObjectState, useExtensions } from "@kilo-desktop/kernel/web";
+import { useDomainObjectState } from "@kilo-desktop/kernel/web";
 import { Models, type ModelsState } from "@kilo-desktop/plugin-core/contracts";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { FieldError } from "@kilo-desktop/ui/components/field";
 import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import { ModelPicker, type ModelPickerProps, type Workspace } from "../../../contracts";
+import type { ModelPickerProps, Workspace } from "../../../contracts";
 import { useWorkspaceModels } from "./useWorkspaceModels";
-import { GlobalDefaultsLink } from "./settings-scope";
+import { GlobalDefaultsLink, useModelPicker } from "./settings-scope";
 
 type Origin = "inherited" | "overridden" | "workspace-only";
 
@@ -35,9 +35,7 @@ const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
  */
 export function WorkspaceModels({ workspace }: { workspace: Workspace }) {
 	const { models, error, save } = useWorkspaceModels({ kind: "workspace", workspace });
-	const Picker = useExtensions(ModelPicker).find(
-		(contribution) => contribution.implementation,
-	)?.implementation;
+	const renderPicker = useModelPicker();
 	const names = useDomainObjectState(Models, selectModelNames);
 	const nameOf = (id: string | null) => (id ? (names?.[id]?.name ?? id) : null);
 
@@ -56,7 +54,7 @@ export function WorkspaceModels({ workspace }: { workspace: Workspace }) {
 				<div className="bg-card overflow-hidden rounded-lg border" data-qa-id="workspace-models">
 					<ModelRow
 						label="Default model"
-						Picker={Picker}
+						renderPicker={renderPicker}
 						workspaceValue={models.workspace.model}
 						globalValue={models.global.model}
 						effort={{
@@ -71,7 +69,7 @@ export function WorkspaceModels({ workspace }: { workspace: Workspace }) {
 					/>
 					<ModelRow
 						label="Small model"
-						Picker={Picker}
+						renderPicker={renderPicker}
 						workspaceValue={models.workspace.smallModel}
 						globalValue={models.global.smallModel}
 						nameOf={nameOf}
@@ -101,7 +99,7 @@ function OriginLabel({ origin, children }: { origin: Origin; children?: ReactNod
 
 function ModelRow({
 	label,
-	Picker,
+	renderPicker,
 	workspaceValue,
 	globalValue,
 	effort,
@@ -110,7 +108,7 @@ function ModelRow({
 	onReset,
 }: {
 	label: string;
-	Picker: ComponentType<ModelPickerProps> | undefined;
+	renderPicker: ((props: ModelPickerProps) => ReactNode) | null;
 	workspaceValue: string | null;
 	globalValue: string | null;
 	effort?: {
@@ -164,16 +162,16 @@ function ModelRow({
 				</span>
 			</div>
 			<div className="w-60 shrink-0">
-				{Picker ? (
-					<Picker
-						aria-label={label}
-						value={workspaceValue ?? globalValue}
-						onChange={(model) => {
+				{renderPicker ? (
+					renderPicker({
+						"aria-label": label,
+						value: workspaceValue ?? globalValue,
+						onChange: (model) => {
 							setUnlocked(false);
 							onChange(model);
-						}}
-						disabled={!editable}
-						{...(effort
+						},
+						disabled: !editable,
+						...(effort
 							? {
 									effort: effort.workspace ?? effort.global,
 									onEffortChange: (next: string) => {
@@ -181,8 +179,8 @@ function ModelRow({
 										effort.onChange(next);
 									},
 								}
-							: {})}
-					/>
+							: {}),
+					})
 				) : (
 					<StaticField text={nameOf(workspaceValue ?? globalValue) ?? "Kilo's default"} />
 				)}
@@ -202,7 +200,7 @@ function ModelRow({
 						type="button"
 						variant="outline"
 						size="sm"
-						disabled={!Picker}
+						disabled={!renderPicker}
 						aria-label={`Override ${label}`}
 						onClick={() => setUnlocked(true)}
 					>

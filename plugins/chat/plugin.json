@@ -35,7 +35,8 @@
 		"kilo.work-sessions/model-picker": "optional",
 		"kilo.shell/settings-section": "optional",
 		"kilo.core/agent-settings": "optional",
-		"kilo.work-sessions/workspace-config": "optional"
+		"kilo.work-sessions/workspace-config": "optional",
+		"kilo.work-sessions/agent-library": "optional"
 	},
 	"permissions": {
 		"host": ["clipboard", "os", "windows"],
@@ -528,6 +529,11 @@
 					"description": "Agents you can use in any workspace.",
 					"category": "kilo.shell/ai",
 					"priority": 110
+				}
+			],
+			"kilo.work-sessions/agent-library": [
+				{
+					"id": "agents"
 				}
 			]
 		}

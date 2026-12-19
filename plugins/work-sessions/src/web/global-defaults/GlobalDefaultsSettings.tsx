@@ -15,10 +15,13 @@ import {
 	useSettingsBreadcrumbs,
 	useSettingsTarget,
 	useSettingsTargetKey,
+	NestedSettingsTrail,
 } from "@kilo-desktop/ui/components/settings-page-header";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 
-import type { GlobalDefaultSetting } from "../../contracts";
+import { RenderContribution, useExtensions } from "@kilo-desktop/kernel/web";
+
+import { AgentLibrary, type GlobalDefaultSetting } from "../../contracts";
 import {
 	globalDefaultsSetting,
 	type GlobalDefaultsPage,
@@ -63,7 +66,7 @@ const GROUPS: readonly { title: string; pages: readonly PageInfo[] }[] = [
 			{
 				id: "agents",
 				title: "Agents",
-				description: "The agents every workspace can use",
+				description: "Mine, my organization's and Kilo's built-ins: every workspace has them",
 				icon: BotIcon,
 				settings: [],
 			},
@@ -185,27 +188,45 @@ function GlobalDefaultsLanding({ onOpen }: { onOpen(page: GlobalDefaultsPage): v
 }
 
 function GlobalDefaultsPageView({ page, onBack }: { page: PageInfo; onBack(): void }) {
+	return page.id === "agents" ? (
+		<GlobalAgents page={page} onBack={onBack} />
+	) : (
+		<GlobalSettingsPage page={page} onBack={onBack} />
+	);
+}
+
+/** Global Defaults › Agents: the agent library itself, drilling into agents below "Agents". */
+function GlobalAgents({ page, onBack }: { page: PageInfo; onBack(): void }) {
+	const library = useExtensions(AgentLibrary).find((entry) => entry.implementation);
+	const target = useSettingsTarget(globalDefaultsSetting(page.id));
+	return (
+		<div {...target} className="min-w-0">
+			<NestedSettingsTrail label={page.title} onSectionSelect={onBack}>
+				{library ? (
+					<RenderContribution contribution={library} props={{ title: page.title }} />
+				) : (
+					<GlobalElsewhere
+						title="Agents"
+						description="Agents in your Kilo settings folder and Kilo's built-ins are in every workspace. A workspace can turn one off."
+						section="kilo.chat/agents"
+						linkLabel="Open Agents"
+					/>
+				)}
+			</NestedSettingsTrail>
+		</div>
+	);
+}
+
+function GlobalSettingsPage({ page, onBack }: { page: PageInfo; onBack(): void }) {
 	// "Global Defaults › Models", where Global Defaults leads back to the pages.
 	useSettingsBreadcrumbs([{ label: page.title }], { onSectionSelect: onBack });
 	const target = useSettingsTarget(globalDefaultsSetting(page.id));
 	return (
-		<div
-			ref={target.ref}
-			data-setting={target["data-setting"]}
-			className="flex min-w-0 flex-col gap-6"
-		>
+		<div {...target} className="flex min-w-0 flex-col gap-6">
 			<SettingsPageHeader title={page.title} description={page.description} />
 			{page.id === "models" ? <GlobalModels /> : null}
 			{page.id === "memory" ? <GlobalInstructions /> : null}
 			{page.id === "permissions" ? <GlobalPermissions /> : null}
-			{page.id === "agents" ? (
-				<GlobalElsewhere
-					title="Agents"
-					description="Agents in your Kilo settings folder and Kilo's built-ins are in every workspace. A workspace can turn one off."
-					section="kilo.chat/agents"
-					linkLabel="Open Agents"
-				/>
-			) : null}
 			{page.id === "tools" ? (
 				<GlobalElsewhere
 					title="Tools"

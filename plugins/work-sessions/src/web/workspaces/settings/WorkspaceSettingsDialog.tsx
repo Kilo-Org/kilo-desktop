@@ -37,7 +37,8 @@ import {
 import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import { useExtensions } from "@kilo-desktop/kernel/web";
+import type { Contribution } from "@kilo-desktop/kernel";
+import { RenderContribution, useExtensions } from "@kilo-desktop/kernel/web";
 
 import {
 	WorkspaceSettingsPage,
@@ -64,6 +65,8 @@ type Page = {
 	upcoming?: string;
 	/** A contributed page (another plugin's `workspace-settings-page`). */
 	contributed?: WorkspaceSettingsPageImplementation;
+	/** Its contribution, to render it as its own plugin. */
+	contribution?: Contribution;
 	/** The built-in placeholder a contributed page replaces. */
 	fills?: BuiltInPageId;
 };
@@ -135,6 +138,7 @@ function usePageGroups(): readonly PageGroup[] {
 			title: contribution.metadata.title,
 			icon: contribution.implementation!.icon,
 			contributed: contribution.implementation!,
+			contribution,
 			...(contribution.metadata.fills ? { fills: contribution.metadata.fills } : {}),
 		});
 		const filled = new Map(
@@ -231,7 +235,13 @@ export function WorkspaceSettingsDialog({
 							) : page.id === "permissions" ? (
 								<WorkspacePermissions workspace={workspace} />
 							) : page.contributed ? (
-								<page.contributed.component workspace={workspace} />
+								<RenderContribution
+									contribution={page.contribution!}
+									props={{ workspace }}
+									select={(implementation: WorkspaceSettingsPageImplementation) =>
+										implementation.component
+									}
+								/>
 							) : (
 								<UpcomingPage page={page} />
 							)}

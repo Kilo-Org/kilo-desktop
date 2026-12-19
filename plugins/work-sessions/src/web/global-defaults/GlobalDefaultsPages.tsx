@@ -1,7 +1,7 @@
 import { PlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 
-import { useDomainObject, useDomainObjectState, useExtensions } from "@kilo-desktop/kernel/web";
+import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import { Models, type ModelsState } from "@kilo-desktop/plugin-core/contracts";
 import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 import { Badge } from "@kilo-desktop/ui/components/badge";
@@ -18,8 +18,8 @@ import {
 import { SettingsSection } from "@kilo-desktop/ui/components/settings-page-header";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 
-import { ModelPicker, type PermissionRuleEntry } from "../../contracts";
-import type { SettingsScope } from "../workspaces/settings/settings-scope";
+import type { PermissionRuleEntry } from "../../contracts";
+import { useModelPicker, type SettingsScope } from "../workspaces/settings/settings-scope";
 import { useInstructionFiles } from "../workspaces/settings/useInstructionFiles";
 import { useWorkspaceModels } from "../workspaces/settings/useWorkspaceModels";
 import { useWorkspacePermissions } from "../workspaces/settings/useWorkspacePermissions";
@@ -58,7 +58,7 @@ function DefaultRow({
 export function GlobalModels() {
 	const { models, error, save } = useWorkspaceModels(GLOBAL);
 	const overrides = useGlobalOverrides();
-	const Picker = useExtensions(ModelPicker).find((entry) => entry.implementation)?.implementation;
+	const renderPicker = useModelPicker();
 	const names = useDomainObjectState(Models, selectModelNames);
 	const nameOf = (id: string) => names?.[id]?.name ?? id;
 	const change = async (changes: Parameters<typeof save>[0]) => {
@@ -75,14 +75,14 @@ export function GlobalModels() {
 		onChange: (model: string) => void,
 		effort?: { value: string | null; onChange: (effort: string) => void },
 	) =>
-		Picker ? (
+		renderPicker ? (
 			<div className="w-56">
-				<Picker
-					aria-label={label}
-					value={value}
-					onChange={onChange}
-					{...(effort ? { effort: effort.value, onEffortChange: effort.onChange } : {})}
-				/>
+				{renderPicker({
+					"aria-label": label,
+					value,
+					onChange,
+					...(effort ? { effort: effort.value, onEffortChange: effort.onChange } : {}),
+				})}
 			</div>
 		) : (
 			<span className="text-sm">{value ? nameOf(value) : "Kilo's default"}</span>

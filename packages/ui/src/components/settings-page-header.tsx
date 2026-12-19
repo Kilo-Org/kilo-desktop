@@ -282,6 +282,50 @@ const SettingsTrailContext = createContext<SettingsTrailStore | null>(null);
 export const SettingsTrailProvider = SettingsTrailContext.Provider;
 
 /**
+ * Mounts a drilled-in page that drills in further itself (Global Defaults ›
+ * Agents › an agent): its own breadcrumbs go below `label`, which leads back
+ * to the page's top once it has drilled in, and the section's crumb runs
+ * `onSectionSelect`.
+ */
+export function NestedSettingsTrail({
+	label,
+	onSectionSelect,
+	children,
+}: {
+	label: string;
+	onSectionSelect?: () => void;
+	children: ReactNode;
+}) {
+	const outer = useContext(SettingsTrailContext);
+	const [inner] = useState(createSettingsTrailStore);
+	const latest = useRef(onSectionSelect);
+	useLayoutEffect(() => {
+		latest.current = onSectionSelect;
+	});
+	useLayoutEffect(() => {
+		if (!outer) return;
+		const publish = () => {
+			const child = inner.get();
+			const crumbs = child?.crumbs ?? [];
+			outer.set({
+				crumbs: [
+					crumbs.length > 0 ? { label, onSelect: () => child?.onSectionSelect?.() } : { label },
+					...crumbs,
+				],
+				onSectionSelect: () => latest.current?.(),
+			});
+		};
+		publish();
+		const stop = inner.subscribe(publish);
+		return () => {
+			stop();
+			outer.set(null);
+		};
+	}, [outer, inner, label]);
+	return <SettingsTrailContext.Provider value={inner}>{children}</SettingsTrailContext.Provider>;
+}
+
+/**
  * Adds the steps a section has drilled into (an environment, a catalog
  * model) to the Settings breadcrumbs, below the section's own crumb. Pass
  * `[]` on the section's top page. Crumb handlers may change every render;

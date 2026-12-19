@@ -139,6 +139,11 @@
 	],
 	"extensionPoints": [
 		{
+			"id": "agent-library",
+			"kind": "exclusive",
+			"description": "The agent library Global Defaults shows."
+		},
+		{
 			"id": "model-picker",
 			"kind": "exclusive",
 			"description": "The model picker workspace settings shows for its model fields."

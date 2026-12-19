@@ -9,6 +9,7 @@ import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-he
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { ModelPickerProps, Workspace } from "../../../contracts";
+import { SettingsGroup, SummaryCard } from "./settings-ui";
 import { useWorkspaceModels } from "./useWorkspaceModels";
 import { GlobalDefaultsLink, useModelPicker } from "./settings-scope";
 
@@ -42,43 +43,47 @@ export function WorkspaceModels({ workspace }: { workspace: Workspace }) {
 	return (
 		<div className="flex min-w-0 flex-col gap-6">
 			<SettingsPageHeader title="Models" description="Which models agents use in this workspace." />
-			<div className="bg-card flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border px-3 py-2.5">
-				<span className="text-muted-foreground flex-1 text-xs">
-					Every field shows where its value comes from
-				</span>
-				{(Object.keys(ORIGIN_STYLE) as Origin[]).map((origin) => (
-					<OriginLabel key={origin} origin={origin} />
-				))}
-			</div>
 			{models ? (
-				<div className="bg-card overflow-hidden rounded-lg border" data-qa-id="workspace-models">
-					<ModelRow
-						label="Default model"
-						renderPicker={renderPicker}
-						workspaceValue={models.workspace.model}
-						globalValue={models.global.model}
-						effort={{
-							workspace: models.workspace.effort,
-							global: models.global.effort,
-							agent: models.defaultAgent,
-							onChange: (effort) => void save({ effort }),
-						}}
-						nameOf={nameOf}
-						onChange={(model) => void save({ model })}
-						onReset={() => void save({ model: null, effort: null })}
-					/>
-					<ModelRow
-						label="Small model"
-						renderPicker={renderPicker}
-						workspaceValue={models.workspace.smallModel}
-						globalValue={models.global.smallModel}
-						nameOf={nameOf}
-						onChange={(smallModel) => void save({ smallModel })}
-						onReset={() => void save({ smallModel: null })}
-					/>
-					<UpcomingRow label="Subagent model" />
-					<UpcomingRow label="Reasoning effort overrides" />
-				</div>
+				<SettingsGroup
+					title="Default models"
+					description={
+						<span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+							Every field shows where its value comes from:
+							{(Object.keys(ORIGIN_STYLE) as Origin[]).map((origin) => (
+								<OriginLabel key={origin} origin={origin} />
+							))}
+						</span>
+					}
+				>
+					<SummaryCard.Group data-qa-id="workspace-models">
+						<ModelRow
+							label="Default model"
+							renderPicker={renderPicker}
+							workspaceValue={models.workspace.model}
+							globalValue={models.global.model}
+							effort={{
+								workspace: models.workspace.effort,
+								global: models.global.effort,
+								agent: models.defaultAgent,
+								onChange: (effort) => void save({ effort }),
+							}}
+							nameOf={nameOf}
+							onChange={(model) => void save({ model })}
+							onReset={() => void save({ model: null, effort: null })}
+						/>
+						<ModelRow
+							label="Small model"
+							renderPicker={renderPicker}
+							workspaceValue={models.workspace.smallModel}
+							globalValue={models.global.smallModel}
+							nameOf={nameOf}
+							onChange={(smallModel) => void save({ smallModel })}
+							onReset={() => void save({ smallModel: null })}
+						/>
+						<UpcomingRow label="Subagent model" />
+						<UpcomingRow label="Reasoning effort overrides" />
+					</SummaryCard.Group>
+				</SettingsGroup>
 			) : null}
 			{error ? <FieldError>{error}</FieldError> : null}
 		</div>
@@ -137,12 +142,8 @@ function ModelRow({
 		: "Global Defaults: Kilo's default";
 
 	return (
-		<div
-			role="group"
-			aria-label={label}
-			className="border-border flex items-center gap-4 border-b p-3 last:border-b-0"
-		>
-			<div className="flex min-w-0 flex-1 flex-col gap-1">
+		<div role="group" aria-label={label} className="flex items-center gap-4 px-4 py-3">
+			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 				<span className="text-sm font-medium">{label}</span>
 				<span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
 					{origin === "inherited" ? (
@@ -214,7 +215,7 @@ function ModelRow({
 
 function StaticField({ text }: { text: string }) {
 	return (
-		<div className="bg-muted/50 text-muted-foreground flex h-8 items-center gap-1.5 rounded-lg border pr-2 pl-2.5 text-sm">
+		<div className="bg-foreground/[0.04] text-muted-foreground flex h-8 items-center gap-1.5 rounded-lg pr-2 pl-2.5 text-sm">
 			<span className="min-w-0 flex-1 truncate">{text}</span>
 			<ChevronDownIcon className="size-3.5 shrink-0" aria-hidden />
 		</div>
@@ -223,8 +224,8 @@ function StaticField({ text }: { text: string }) {
 
 function UpcomingRow({ label }: { label: string }) {
 	return (
-		<div className="border-border flex items-center gap-4 border-b p-3 last:border-b-0">
-			<div className="flex min-w-0 flex-1 flex-col gap-1">
+		<div className="flex items-center gap-4 px-4 py-3">
+			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 				<span className="text-sm font-medium">{label}</span>
 				<span className="text-muted-foreground text-xs">Set per agent for now, under Agents</span>
 			</div>

@@ -6,6 +6,7 @@ import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-he
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { InstructionFile, Workspace } from "../../../contracts";
+import { SettingsGroup, SUMMARY_CARD_SURFACE, SummaryCard } from "./settings-ui";
 import { useInstructionFiles } from "./useInstructionFiles";
 import { GlobalDefaultsLink } from "./settings-scope";
 
@@ -23,65 +24,61 @@ export function WorkspaceMemoryInstructions({ workspace }: { workspace: Workspac
 				title="Memory & Instructions"
 				description="What agents read at the start of every session in this workspace."
 			/>
-			<section className="flex flex-col gap-4">
-				<h2 className="text-sm font-medium">Memory</h2>
-				<div className="bg-card flex items-center gap-2.5 rounded-lg border p-3">
-					<span className="flex size-8 shrink-0 items-center justify-center rounded-md border">
-						<BookOpenIcon className="text-muted-foreground size-4" aria-hidden />
+			<SettingsGroup title="Memory">
+				<SummaryCard.Group>
+					<SummaryCard.Row>
+						<SummaryCard.Icon>
+							<BookOpenIcon aria-hidden />
+						</SummaryCard.Icon>
+						<SummaryCard.Content>
+							<SummaryCard.Title>Coming soon</SummaryCard.Title>
+							<SummaryCard.Description className="line-clamp-none">
+								Notes agents keep about this project. Until then, put lasting notes in an
+								instruction file.
+							</SummaryCard.Description>
+						</SummaryCard.Content>
+					</SummaryCard.Row>
+				</SummaryCard.Group>
+			</SettingsGroup>
+			<SettingsGroup
+				title="Instruction files"
+				description={
+					<span className="flex items-center gap-1">
+						This workspace's files load first, then Global Defaults' files.
+						<GlobalDefaultsLink page="memory" label="Open instructions in Global Defaults" />
 					</span>
-					<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-						<span className="text-sm font-medium">Coming soon</span>
-						<span className="text-muted-foreground text-xs">
-							Notes agents keep about this project. Until then, put lasting notes in an instruction
-							file.
-						</span>
-					</div>
-				</div>
-			</section>
-			<section className="flex flex-col gap-4">
-				<h2 className="text-sm font-medium">Instructions</h2>
-				<div className="bg-card overflow-hidden rounded-lg border">
-					<div className="flex items-center gap-4 px-3 pt-3 pb-2">
-						<div className="flex min-w-0 flex-1 flex-col">
-							<span className="text-sm font-medium">Instruction files</span>
-							<span className="text-muted-foreground flex items-center gap-1 text-xs leading-snug">
-								This workspace's files load first, then Global Defaults' files.
-								<GlobalDefaultsLink page="memory" label="Open instructions in Global Defaults" />
-							</span>
-						</div>
-						{instructions.canAdd ? (
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								onClick={() => void instructions.addFiles()}
-							>
-								<PlusIcon data-icon="inline-start" aria-hidden />
-								Add file
-							</Button>
-						) : null}
-					</div>
-					<div className="px-3 pb-3">
-						{instructions.files === null ? null : instructions.files.length === 0 ? (
-							<p className="text-muted-foreground py-1 text-sm">
-								No instruction files yet. Add an AGENTS.md to the primary folder, or add a file
-								here.
-							</p>
-						) : (
-							<ul className="flex flex-col gap-1">
-								{instructions.files.map((file) => (
-									<InstructionFileRow
-										key={`${file.scope}:${file.entry}`}
-										file={file}
-										onRemove={() => instructions.removeFile(file.entry)}
-									/>
-								))}
-							</ul>
-						)}
-					</div>
-				</div>
+				}
+				actions={
+					instructions.canAdd ? (
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onClick={() => void instructions.addFiles()}
+						>
+							<PlusIcon data-icon="inline-start" aria-hidden />
+							Add file
+						</Button>
+					) : null
+				}
+			>
+				{instructions.files === null ? null : instructions.files.length === 0 ? (
+					<p className={cn(SUMMARY_CARD_SURFACE, "text-muted-foreground px-4 py-3 text-sm")}>
+						No instruction files yet. Add an AGENTS.md to the primary folder, or add a file here.
+					</p>
+				) : (
+					<ul className={SUMMARY_CARD_SURFACE}>
+						{instructions.files.map((file) => (
+							<InstructionFileRow
+								key={`${file.scope}:${file.entry}`}
+								file={file}
+								onRemove={() => instructions.removeFile(file.entry)}
+							/>
+						))}
+					</ul>
+				)}
 				{instructions.error ? <FieldError>{instructions.error}</FieldError> : null}
-			</section>
+			</SettingsGroup>
 		</div>
 	);
 }
@@ -97,10 +94,7 @@ function InstructionFileRow({ file, onRemove }: { file: InstructionFile; onRemov
 					? "Found automatically. Delete or rename the file to stop agents reading it."
 					: (file.path ?? file.entry)
 			}
-			className={cn(
-				"flex h-8 shrink-0 items-center gap-2 rounded-md pl-2.5",
-				isGlobal ? "bg-muted pr-2.5" : "border pr-1.5",
-			)}
+			className="flex h-11 items-center gap-2 pr-3 pl-4"
 		>
 			<span
 				className={cn(

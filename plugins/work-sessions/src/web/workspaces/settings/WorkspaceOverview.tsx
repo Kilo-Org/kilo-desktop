@@ -6,18 +6,18 @@ import {
 	PlusIcon,
 	XIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import { Button } from "@kilo-desktop/ui/components/button";
 import { FieldError } from "@kilo-desktop/ui/components/field";
 import { Input } from "@kilo-desktop/ui/components/input";
 import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { Workspace, WorkspaceConfigOverride, WorkspaceFolder } from "../../../contracts";
 import { workspaceGlyphStyle } from "../workspace-glyph-style";
 import { WorkspaceIdentityColorPicker } from "../WorkspaceIdentityColorPicker";
+import { SettingsGroup, SUMMARY_CARD_SURFACE, SummaryCard } from "./settings-ui";
 import { useWorkspaceConfig } from "./useWorkspaceConfig";
 import { useWorkspaceSettings } from "./useWorkspaceSettings";
 
@@ -52,8 +52,8 @@ export function WorkspaceOverview({
 				title="Workspace"
 				description="Name, color and folders for this workspace, and where its settings are stored. Changes save as you make them."
 			>
-				<div className="bg-card overflow-hidden rounded-lg border">
-					<SummaryCard.Row className="border-border border-b">
+				<SummaryCard.Group>
+					<SummaryCard.Row>
 						<SummaryCard.Content>
 							<SummaryCard.Title>
 								<label htmlFor="workspace-settings-name">Name</label>
@@ -82,7 +82,7 @@ export function WorkspaceOverview({
 							<WorkspaceIdentityColorPicker value={workspace.color} onChange={settings.setColor} />
 						</SummaryCard.Actions>
 					</SummaryCard.Row>
-				</div>
+				</SummaryCard.Group>
 			</SettingsGroup>
 			<SettingsGroup
 				title="Folders"
@@ -108,8 +108,9 @@ export function WorkspaceOverview({
 						settings.onDrop(event);
 					}}
 					className={cn(
-						"bg-card overflow-hidden rounded-lg border transition-colors",
-						isDragging && "border-primary-ink bg-primary/5 border-dashed",
+						SUMMARY_CARD_SURFACE,
+						"transition-colors",
+						isDragging && "bg-primary/10 ring-primary-ink ring-1 ring-dashed",
 					)}
 				>
 					{workspace.folders.map((folder) => (
@@ -127,13 +128,13 @@ export function WorkspaceOverview({
 						<button
 							type="button"
 							onClick={() => void settings.chooseFolders()}
-							className="hover:bg-state-hover flex w-full items-center gap-2 px-3 py-2.5 text-sm font-medium transition-colors"
+							className="hover:bg-state-hover flex w-full items-center gap-2 px-4 py-3 text-sm font-medium transition-colors"
 						>
 							<PlusIcon className="size-3.5" aria-hidden />
 							Add folder
 						</button>
 					) : (
-						<p className="text-muted-foreground px-3 py-2.5 text-sm">
+						<p className="text-muted-foreground px-4 py-3 text-sm">
 							Adding folders requires the desktop app.
 						</p>
 					)}
@@ -163,40 +164,43 @@ function ConfigFileSection({
 	onReveal: ((path: string) => void) | undefined;
 }) {
 	return (
-		<section className="flex flex-col gap-4" data-qa-id="workspace-config-file">
-			<h2 className="text-sm font-medium">Config file</h2>
-			<div className="bg-card flex items-center gap-2.5 rounded-lg border p-3">
-				<span className="flex size-8 shrink-0 items-center justify-center rounded-md border">
-					<FileBracesIcon className="size-4" aria-hidden />
-				</span>
-				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-					{file ? (
-						<>
-							<span className="truncate font-mono text-sm font-medium" title={file.path}>
-								{file.displayPath}
-							</span>
-							<span className="text-muted-foreground text-xs">
-								{file.tracked
-									? "Tracked by git. Changes here become team policy once committed."
-									: "Not tracked by git, so only you get these settings."}
-							</span>
-						</>
-					) : (
-						<>
-							<span className="text-sm font-medium">No kilo.json</span>
-							<span className="text-muted-foreground text-xs">
-								This workspace follows Global Defaults for everything.
-							</span>
-						</>
-					)}
-				</div>
-				{file && onReveal ? (
-					<Button type="button" variant="outline" size="sm" onClick={() => onReveal(file.path)}>
-						Show in folder
-					</Button>
-				) : null}
-			</div>
-		</section>
+		<SettingsGroup title="Config file" data-qa-id="workspace-config-file">
+			<SummaryCard.Group>
+				<SummaryCard.Row>
+					<SummaryCard.Icon>
+						<FileBracesIcon aria-hidden />
+					</SummaryCard.Icon>
+					<SummaryCard.Content>
+						{file ? (
+							<>
+								<SummaryCard.Title className="truncate font-mono" title={file.path}>
+									{file.displayPath}
+								</SummaryCard.Title>
+								<SummaryCard.Description>
+									{file.tracked
+										? "Tracked by git. Changes here become team policy once committed."
+										: "Not tracked by git, so only you get these settings."}
+								</SummaryCard.Description>
+							</>
+						) : (
+							<>
+								<SummaryCard.Title>No kilo.json</SummaryCard.Title>
+								<SummaryCard.Description>
+									This workspace follows Global Defaults for everything.
+								</SummaryCard.Description>
+							</>
+						)}
+					</SummaryCard.Content>
+					{file && onReveal ? (
+						<SummaryCard.Actions>
+							<Button type="button" variant="outline" size="sm" onClick={() => onReveal(file.path)}>
+								Show in folder
+							</Button>
+						</SummaryCard.Actions>
+					) : null}
+				</SummaryCard.Row>
+			</SummaryCard.Group>
+		</SettingsGroup>
 	);
 }
 
@@ -212,27 +216,23 @@ function OverridesSection({
 	onOpenPage(page: ConfigPage): void;
 }) {
 	return (
-		<section className="flex flex-col gap-4" data-qa-id="workspace-config-overrides">
-			<h2 className="text-sm font-medium">Different from Global Defaults</h2>
+		<SettingsGroup title="Different from Global Defaults" data-qa-id="workspace-config-overrides">
 			{error ? <FieldError>{error}</FieldError> : null}
 			{overrides.length === 0 ? (
 				error ? null : (
-					<p className="text-muted-foreground bg-card rounded-lg border px-3 py-3 text-sm">
+					<p className={cn(SUMMARY_CARD_SURFACE, "text-muted-foreground px-4 py-3 text-sm")}>
 						Nothing yet. Every setting comes from Global Defaults.
 					</p>
 				)
 			) : (
-				<ul className="bg-card overflow-hidden rounded-lg border">
+				<ul className={SUMMARY_CARD_SURFACE}>
 					{overrides.map((override) => (
-						<li
-							key={`${override.page}:${override.setting}`}
-							className="border-border border-b last:border-b-0"
-						>
+						<li key={`${override.page}:${override.setting}`}>
 							<button
 								type="button"
 								aria-label={`${override.setting}: ${override.value}`}
 								onClick={() => onOpenPage(override.page)}
-								className="hover:bg-state-hover group flex h-11 w-full items-center gap-2.5 px-3 text-left transition-colors"
+								className="hover:bg-state-hover group flex h-12 w-full items-center gap-2.5 px-4 text-left transition-colors"
 							>
 								<span className="w-50 shrink-0 truncate text-sm font-medium">
 									{override.setting}
@@ -254,27 +254,7 @@ function OverridesSection({
 					))}
 				</ul>
 			)}
-		</section>
-	);
-}
-
-function SettingsGroup({
-	title,
-	description,
-	children,
-}: {
-	title: string;
-	description: string;
-	children: ReactNode;
-}) {
-	return (
-		<section className="flex flex-col gap-4">
-			<div className="flex flex-col gap-0.5">
-				<h2 className="text-sm font-medium">{title}</h2>
-				<p className="text-muted-foreground text-sm leading-snug">{description}</p>
-			</div>
-			{children}
-		</section>
+		</SettingsGroup>
 	);
 }
 
@@ -316,7 +296,7 @@ function FolderRow({
 	onRemove(): void;
 }) {
 	return (
-		<SummaryCard.Row role="listitem" className="border-border border-b">
+		<SummaryCard.Row role="listitem">
 			<SummaryCard.Icon className={cn(unavailable ? "text-warning" : "text-muted-foreground")}>
 				{unavailable ? (
 					<FolderXIcon />

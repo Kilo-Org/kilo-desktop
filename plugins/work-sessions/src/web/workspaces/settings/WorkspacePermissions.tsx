@@ -22,6 +22,7 @@ import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-he
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { PermissionDecision, PermissionRuleEntry, Workspace } from "../../../contracts";
+import { SettingsGroup, SUMMARY_CARD_SURFACE } from "./settings-ui";
 import { useWorkspacePermissions } from "./useWorkspacePermissions";
 import { GlobalDefaultsLink } from "./settings-scope";
 
@@ -82,15 +83,16 @@ export function WorkspacePermissions({ workspace }: { workspace: Workspace }) {
 				title="Permissions"
 				description="What agents may do without asking in this workspace."
 			/>
-			<section className="flex flex-col gap-4" data-qa-id="workspace-permission-rules">
-				<div className="flex items-end gap-4">
-					<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-						<h2 className="text-sm font-medium">Auto-approve rules</h2>
-						<p className="text-muted-foreground flex items-center gap-1 text-sm leading-snug">
-							Workspace rules are checked first, then Global Defaults
-							<GlobalDefaultsLink page="permissions" label="Open rules in Global Defaults" />
-						</p>
-					</div>
+			<SettingsGroup
+				title="Auto-approve rules"
+				data-qa-id="workspace-permission-rules"
+				description={
+					<span className="flex items-center gap-1">
+						Workspace rules are checked first, then Global Defaults
+						<GlobalDefaultsLink page="permissions" label="Open rules in Global Defaults" />
+					</span>
+				}
+				actions={
 					<Button
 						type="button"
 						variant="outline"
@@ -101,8 +103,9 @@ export function WorkspacePermissions({ workspace }: { workspace: Workspace }) {
 						<PlusIcon data-icon="inline-start" aria-hidden />
 						Add rule
 					</Button>
-				</div>
-				<div className="bg-card overflow-hidden rounded-lg border">
+				}
+			>
+				<div className={SUMMARY_CARD_SURFACE}>
 					{adding ? (
 						<AddRuleRow
 							onCancel={() => setAdding(false)}
@@ -111,12 +114,12 @@ export function WorkspacePermissions({ workspace }: { workspace: Workspace }) {
 							}}
 						/>
 					) : null}
-					<table className="w-full">
+					<table className="[&_tr+tr]:border-border-subtle w-full [&_tr+tr]:border-t">
 						<thead>
 							<tr
 								className={cn(
 									COLUMNS,
-									"text-muted-foreground border-b px-3 py-2 text-left text-xs font-medium",
+									"text-muted-foreground px-4 py-2 text-left text-xs font-medium",
 								)}
 							>
 								<th className="font-medium">Tool</th>
@@ -146,7 +149,7 @@ export function WorkspacePermissions({ workspace }: { workspace: Workspace }) {
 						<button
 							type="button"
 							onClick={() => setShowAllGlobal((shown) => !shown)}
-							className="text-muted-foreground hover:bg-state-hover hover:text-foreground w-full px-3 py-2.5 text-left text-xs font-medium transition-colors"
+							className="text-muted-foreground hover:bg-state-hover hover:text-foreground w-full px-4 py-3 text-left text-xs font-medium transition-colors"
 						>
 							{showAllGlobal
 								? "Show fewer Global Defaults rules"
@@ -156,12 +159,12 @@ export function WorkspacePermissions({ workspace }: { workspace: Workspace }) {
 					{permissions.rules &&
 					permissions.rules.workspace.length + permissions.rules.global.length === 0 &&
 					!adding ? (
-						<p className="text-muted-foreground px-3 py-3 text-sm">
+						<p className="text-muted-foreground px-4 py-3 text-sm">
 							No rules yet. Agents ask before running commands or editing files.
 						</p>
 					) : null}
 				</div>
-			</section>
+			</SettingsGroup>
 			<DecisionLog
 				entries={permissions.log}
 				onClear={() => void permissions.clearLog()}
@@ -184,10 +187,7 @@ function RuleRow({
 	const isGlobal = source === "global";
 	const action = ACTION_STYLE[rule.action];
 	return (
-		<tr
-			data-qa-id="workspace-permission-rule"
-			className={cn(COLUMNS, "border-border h-10 border-b px-3 text-sm last:border-b-0")}
-		>
+		<tr data-qa-id="workspace-permission-rule" className={cn(COLUMNS, "h-11 px-4 text-sm")}>
 			<td className={cn("truncate font-mono text-xs", isGlobal && "text-muted-foreground")}>
 				{rule.tool}
 			</td>
@@ -246,11 +246,7 @@ function AddRuleRow({
 			onAdd({ tool: tool.trim(), pattern: pattern.trim(), action });
 	};
 	return (
-		<form
-			aria-label="New rule"
-			onSubmit={submit}
-			className={cn(COLUMNS, "bg-muted/30 border-b px-3 py-2")}
-		>
+		<form aria-label="New rule" onSubmit={submit} className={cn(COLUMNS, "px-4 py-3")}>
 			<Input
 				aria-label="Tool"
 				value={tool}
@@ -310,34 +306,32 @@ function DecisionLog({
 }) {
 	const now = useNow(60_000);
 	return (
-		<section className="flex flex-col gap-4" data-qa-id="workspace-permission-log">
-			<div className="flex items-end gap-4">
-				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<h2 className="text-sm font-medium">Decision log</h2>
-					<p className="text-muted-foreground text-sm leading-snug">
-						Every approval and block in this workspace's chats. Kept on this computer only.
-					</p>
-				</div>
-				{entries && entries.length > 0 ? (
+		<SettingsGroup
+			title="Decision log"
+			data-qa-id="workspace-permission-log"
+			description="Every approval and block in this workspace's chats. Kept on this computer only."
+			actions={
+				entries && entries.length > 0 ? (
 					<Button type="button" variant="ghost" size="sm" onClick={onClear}>
 						Clear log
 					</Button>
-				) : null}
-			</div>
-			<div className="bg-card overflow-hidden rounded-lg border">
+				) : null
+			}
+		>
+			<div className={SUMMARY_CARD_SURFACE}>
 				{entries === null ? null : entries.length === 0 ? (
-					<p className="text-muted-foreground px-3 py-3 text-sm">
+					<p className="text-muted-foreground px-4 py-3 text-sm">
 						No decisions yet. Approvals and blocks from chats in this workspace show up here.
 					</p>
 				) : (
-					<ul>
+					<ul className="divide-border-subtle divide-y">
 						{entries.map((entry) => (
 							<DecisionRow key={entry.id} entry={entry} now={now} onMakeRule={onMakeRule} />
 						))}
 					</ul>
 				)}
 			</div>
-		</section>
+		</SettingsGroup>
 	);
 }
 
@@ -357,7 +351,7 @@ function DecisionRow({
 	return (
 		<li
 			data-qa-id="workspace-permission-decision"
-			className="border-border flex h-11 items-center gap-3 border-b px-3 text-sm last:border-b-0"
+			className="flex h-12 items-center gap-3 px-4 text-sm"
 		>
 			<span className="text-muted-foreground w-16 shrink-0 text-xs">{timeAgo(entry.at, now)}</span>
 			<span className="w-20 shrink-0 truncate font-mono text-xs">{tool ?? "—"}</span>

@@ -35,6 +35,7 @@ import {
 	InputGroupInput,
 } from "@kilo-desktop/ui/components/input-group";
 import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import { SUMMARY_CARD_EMPTY } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { Contribution } from "@kilo-desktop/kernel";
@@ -199,13 +200,10 @@ export function WorkspaceSettingsDialog({
 			<Dialog open onOpenChange={(open) => !open && onClose()}>
 				<DialogContent
 					data-qa-id="workspace-settings-dialog"
-					className="flex h-[min(52rem,calc(100%-4rem))] w-[min(80rem,calc(100%-4rem))] gap-0 overflow-hidden rounded-[14px] p-0 sm:max-w-none"
+					className="flex h-[min(50rem,calc(100dvh-4rem))] w-[min(64rem,calc(100vw-4rem))] max-w-none gap-0 overflow-hidden p-0 sm:max-w-none"
 				>
 					<DialogTitle className="sr-only">{`${workspace.name} settings`}</DialogTitle>
-					<nav
-						aria-label="Workspace settings"
-						className="bg-muted/40 flex w-60 shrink-0 flex-col gap-2 border-r p-2"
-					>
+					<nav aria-label="Workspace settings" className="flex w-52 shrink-0 flex-col gap-3 p-3">
 						<SettingsNav
 							groups={groups}
 							pageId={page.id}
@@ -219,8 +217,8 @@ export function WorkspaceSettingsDialog({
 							}
 						/>
 					</nav>
-					<div className="min-w-0 flex-1 overflow-y-auto">
-						<div className="mx-auto w-full max-w-3xl px-6 py-6 lg:px-12">
+					<div className="scroll-fade-y min-w-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto pt-12 pr-4 pb-7 pl-4">
+						<div className="mx-auto w-full max-w-3xl">
 							{page.id === "overview" ? (
 								<WorkspaceOverview
 									workspace={workspace}
@@ -275,7 +273,7 @@ function SettingsNav({
 
 	return (
 		<>
-			<InputGroup className="h-8 shrink-0 rounded-lg">
+			<InputGroup className="bg-foreground/[0.05] hover:bg-foreground/[0.07] focus-within:bg-foreground/[0.08] has-[[data-slot=input-group-control]:focus-visible]:ring-foreground/15 h-8 shrink-0 rounded-lg border-0 shadow-none has-[[data-slot=input-group-control]:focus-visible]:ring-1">
 				<InputGroupAddon>
 					<SearchIcon aria-hidden />
 				</InputGroupAddon>
@@ -284,15 +282,15 @@ function SettingsNav({
 					value={query}
 					onChange={(event) => setQuery(event.currentTarget.value)}
 					aria-label="Search workspace settings"
-					placeholder="Search workspace settings"
+					placeholder="Search"
 					data-qa-id="workspace-settings-search"
 				/>
 			</InputGroup>
 			{switcher}
-			<div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+			<div className="scroll-fade-y -mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1">
 				{filtered.map((group) => (
 					<div key={group.title} className="flex flex-col gap-px">
-						<div className="text-foreground/60 flex h-7 items-center px-2 text-sm font-medium">
+						<div className="text-sidebar-foreground/60 flex h-6 items-center px-2 text-xs font-medium">
 							{group.title}
 						</div>
 						{group.pages.map(({ id, title, icon: Icon }) => (
@@ -304,7 +302,7 @@ function SettingsNav({
 								onClick={() => onPageChange(id)}
 								className={cn(
 									"hover:bg-state-hover flex h-8 items-center gap-2 rounded-lg px-2 text-left text-sm transition-colors [&_svg]:size-3.5 [&_svg]:shrink-0",
-									id === pageId && "bg-state-selected hover:bg-state-selected font-medium",
+									id === pageId && "bg-state-selected hover:bg-state-selected",
 								)}
 							>
 								<Icon aria-hidden />
@@ -332,7 +330,7 @@ function WorkspaceSwitcher({
 			<DropdownMenuTrigger
 				data-qa-id="workspace-settings-picker"
 				aria-label={`Workspace: ${workspace.name}`}
-				className="bg-background hover:bg-state-hover flex h-9 shrink-0 items-center gap-2 rounded-lg border pr-2 pl-2.5 text-sm font-medium transition-colors"
+				className="bg-foreground/[0.05] hover:bg-foreground/[0.07] flex h-8 shrink-0 items-center gap-2 rounded-lg pr-2 pl-2.5 text-sm font-medium transition-colors"
 			>
 				<FolderIcon
 					className="size-3.5 shrink-0"
@@ -370,7 +368,7 @@ function UpcomingPage({ page }: { page: Page }) {
 	return (
 		<div className="flex min-w-0 flex-col gap-6">
 			<SettingsPageHeader title={page.title} description={null} />
-			<Empty className="border">
+			<Empty className={SUMMARY_CARD_EMPTY}>
 				<EmptyHeader>
 					<EmptyMedia variant="icon">
 						<Icon aria-hidden />

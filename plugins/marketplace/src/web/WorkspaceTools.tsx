@@ -16,7 +16,11 @@ import {
 	InputGroupAddon,
 	InputGroupInput,
 } from "@kilo-desktop/ui/components/input-group";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SettingsPageHeader,
+	SettingsSection,
+} from "@kilo-desktop/ui/components/settings-page-header";
+import { SUMMARY_CARD_SURFACE } from "@kilo-desktop/ui/components/summary-card";
 import { Switch } from "@kilo-desktop/ui/components/switch";
 import { Toggle } from "@kilo-desktop/ui/components/toggle";
 import { cn } from "@kilo-desktop/ui/lib/utils";
@@ -146,7 +150,10 @@ export function WorkspaceTools({ workspace }: WorkspaceSettingsPageProps) {
 				}
 			/>
 			<div className="flex min-w-0 flex-wrap items-center gap-2">
-				<InputGroup size="sm" className="min-w-40 flex-1">
+				<InputGroup
+					size="sm"
+					className="bg-foreground/[0.05] hover:bg-foreground/[0.07] focus-within:bg-foreground/[0.08] has-[[data-slot=input-group-control]:focus-visible]:ring-foreground/15 min-w-40 flex-1 border-0 shadow-none has-[[data-slot=input-group-control]:focus-visible]:ring-1"
+				>
 					<InputGroupInput
 						type="search"
 						value={search}
@@ -195,7 +202,7 @@ export function WorkspaceTools({ workspace }: WorkspaceSettingsPageProps) {
 			{remove.error ? <FieldError>{remove.error.message}</FieldError> : null}
 
 			{tools.isPending ? null : visible.length === 0 ? (
-				<p className="text-muted-foreground bg-card rounded-lg border px-3 py-3 text-sm">
+				<p className={cn(SUMMARY_CARD_SURFACE, "text-muted-foreground px-4 py-3 text-sm")}>
 					{all.length === 0
 						? "No tools yet. Add one from the Kilo Marketplace."
 						: "No tools match. Try a different search or filter."}
@@ -205,9 +212,8 @@ export function WorkspaceTools({ workspace }: WorkspaceSettingsPageProps) {
 					const rows = visible.filter((tool) => tool.type === section.type);
 					if (rows.length === 0) return null;
 					return (
-						<section key={section.type} className="flex flex-col gap-3" aria-label={section.title}>
-							<h2 className="text-sm font-medium">{section.title}</h2>
-							<div className="bg-card overflow-hidden rounded-lg border">
+						<SettingsSection key={section.type} title={section.title} aria-label={section.title}>
+							<div className={SUMMARY_CARD_SURFACE}>
 								{rows.map((tool) => (
 									<ToolRow
 										key={`${tool.type}:${tool.id}`}
@@ -236,7 +242,7 @@ export function WorkspaceTools({ workspace }: WorkspaceSettingsPageProps) {
 									/>
 								))}
 							</div>
-						</section>
+						</SettingsSection>
 					);
 				})
 			)}
@@ -294,9 +300,9 @@ function ToolRow({
 			role="group"
 			aria-label={tool.name}
 			data-qa-id={`workspace-tool-${tool.type}-${tool.id}`}
-			className="border-border flex items-center gap-3 border-b px-3 py-2.5 last:border-b-0"
+			className="flex items-center gap-3 px-4 py-3"
 		>
-			<span className="flex size-8 shrink-0 items-center justify-center rounded-md border">
+			<span className="bg-foreground/[0.06] flex size-8 shrink-0 items-center justify-center rounded-md">
 				<ToolIcon type={tool.type} />
 			</span>
 			<div className="flex min-w-0 flex-1 flex-col gap-0.5">

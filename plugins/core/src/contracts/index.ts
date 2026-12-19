@@ -11,6 +11,7 @@ import { AgentExtension, McpServer, ServerEnv, Tool, ToolApproval } from "./tool
 import { KiloWorkStyle } from "./work-style";
 
 export * from "./account";
+export * from "./chat-directory";
 export * from "./chat-stamp";
 export * from "./chats";
 export * from "./config-inspection";

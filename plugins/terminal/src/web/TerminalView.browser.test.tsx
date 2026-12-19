@@ -51,6 +51,22 @@ describe("TerminalView", () => {
 		expect(opened.mock.calls[0]![0]).not.toHaveProperty("cwd");
 	});
 
+	it("starts a no-workspace session's terminal in its worktree folder", async () => {
+		stubTerminalOrigin();
+		const { opened } = await renderTerminalHost({
+			workspaceId: null,
+			directory: "/workspaces/app/.kilo/worktrees/kilo-tortoiseshell-band",
+		});
+		await expect.element(page.getByTestId("terminal-frame")).toBeVisible();
+
+		await readyFrame();
+
+		await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce());
+		expect(opened.mock.calls[0]![0]).toMatchObject({
+			cwd: "/workspaces/app/.kilo/worktrees/kilo-tortoiseshell-band",
+		});
+	});
+
 	it("connects the trusted frame to the pane's shell in the session's folder", async () => {
 		stubTerminalOrigin();
 		document.documentElement.style.setProperty("--pane-surface", "#181818");

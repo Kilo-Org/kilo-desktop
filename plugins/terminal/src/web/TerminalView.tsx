@@ -3,6 +3,7 @@ import { CircleAlertIcon, SquareTerminalIcon } from "lucide-react";
 
 import type { DomainObjectState } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState, useSdk } from "@kilo-desktop/kernel/web";
+import { isUnscopedChatDirectory } from "@kilo-desktop/plugin-core/contracts";
 import { Theme } from "@kilo-desktop/plugin-shell/contracts";
 import type { PaneProps } from "@kilo-desktop/plugin-work-sessions/contracts";
 import {
@@ -102,8 +103,12 @@ function TerminalNotice({
  */
 export function TerminalView({ workSessionId, pane, workspaceId, directory }: PaneProps) {
 	const sdk = useSdk();
-	// Without a workspace the session's folder is a chat's internal scratch folder; start at home.
-	const cwd = workspaceId === null ? null : directory;
+	// A session without a workspace can still run in a worktree or legacy folder; only an
+	// unscoped chat's internal scratch folder starts at home.
+	const cwd =
+		directory !== null && (workspaceId !== null || !isUnscopedChatDirectory(directory))
+			? directory
+			: null;
 	const terminals = useDomainObject(Terminals);
 	const theme = useDomainObjectState(Theme, selectTheme);
 	const viewRef = useRef<HTMLDivElement>(null);

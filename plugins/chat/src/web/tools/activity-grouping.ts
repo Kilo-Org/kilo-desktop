@@ -279,3 +279,31 @@ export const createTurnWorkGroupBy = (
 		);
 	};
 };
+
+/**
+ * The assistant's final answer text after its last real work step.
+ * Ignores hidden todo updates and completed answer-hoisted visuals (`html_render`,
+ * images, hidden step markers) so they neither leak earlier progress narration
+ * nor hide a completed reply.
+ */
+export function finalReplyMarkdown(parts: readonly PartState[]): string | undefined {
+	const chunks: string[] = [];
+	for (let index = parts.length - 1; index >= 0; index -= 1) {
+		const part = parts[index]!;
+		if (part.type === "text") {
+			if (part.text.trim()) chunks.push(part.text);
+			continue;
+		}
+		if (part.type === "reasoning") {
+			if (part.text.trim()) break;
+			continue;
+		}
+		if (part.type === "tool-call") {
+			if (isComposerProjectedPart(part) || (isFoldHoistedPart(part) && showsHoistedPage(part))) {
+				continue;
+			}
+			break;
+		}
+	}
+	return chunks.length ? chunks.reverse().join("\n\n") : undefined;
+}

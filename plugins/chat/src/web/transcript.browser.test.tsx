@@ -216,6 +216,48 @@ describe("the message-action point", () => {
 		await expect.element(page.getByRole("menuitem", { name: "Export as Markdown" })).toBeEnabled();
 	});
 
+	it("ignores a stale close callback after another selection opens", async () => {
+		const closers: Array<() => void> = [];
+		const actionPlugin = contributor(
+			{ "kilo.chat/message-action": [{ id: "delayed", title: "Delayed close" }] },
+			{
+				web: {
+					register(sdk) {
+						sdk.extensions.implement(MessageAction, "delayed", {
+							icon: FileIcon,
+							Dialog({ close }) {
+								closers.push(close);
+								return (
+									<Dialog open onOpenChange={(open) => !open && close()}>
+										<DialogContent>
+											<DialogTitle>Delayed dialog</DialogTitle>
+										</DialogContent>
+									</Dialog>
+								);
+							},
+						});
+					},
+				},
+			},
+		);
+		await showChat(chatWith([reply("Answer")]), { plugins: [actionPlugin] });
+		await page.getByTestId("chat-message-more").click();
+		await page.getByRole("menuitem", { name: "Delayed close" }).click();
+		const dialog = page.getByRole("dialog", { name: "Delayed dialog" });
+		await expect.element(dialog).toBeVisible();
+		const firstClose = closers[0]!;
+		await dialog.getByRole("button", { name: "Close" }).click();
+		await expect.element(dialog).not.toBeInTheDocument();
+
+		await page.getByTestId("chat-message-more").click();
+		await page.getByRole("menuitem", { name: "Delayed close" }).click();
+		await expect.element(dialog).toBeVisible();
+		await act(async () => {
+			firstClose();
+		});
+		await expect.element(dialog).toBeVisible();
+	});
+
 	it("does not offer contributed actions for a stopped reply", async () => {
 		const messages = chatWith([reply("Partial answer")]);
 		messages[1]!.info.error = { name: "MessageAbortedError", data: { message: "Aborted" } };

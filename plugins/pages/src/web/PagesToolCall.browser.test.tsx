@@ -23,7 +23,12 @@ import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json
 import { WORK_SESSIONS_DEFINITIONS } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import manifest from "../../plugin.json";
-import { PAGES_DEFINITIONS, PAGES_PLUGIN_ID, PAGES_TOOL_RENDERER_ID } from "../contracts";
+import {
+	PAGES_DEFINITIONS,
+	PAGES_PLUGIN_ID,
+	PAGES_PUBLISH_ACTION_ID,
+	PAGES_TOOL_RENDERER_ID,
+} from "../contracts";
 import { pagesWebEntry } from "./index";
 import { pagesToolRenderer } from "./PagesToolCall";
 import { clearKnownPages } from "./page-title-cache";
@@ -101,7 +106,7 @@ async function renderPublish(mcp: MessageActionMcp | null) {
 	const close = vi.fn();
 	const action = host.renderer.extensions
 		.list(MessageAction)
-		.find((entry) => entry.key === "kilo.pages/publish-to-pages")!;
+		.find((entry) => entry.key === `${PAGES_PLUGIN_ID}/${PAGES_PUBLISH_ACTION_ID}`)!;
 	expect(action.metadata.title).toBe("Publish to Pages");
 	expect(action.metadata.mcp?.tools).toEqual(["create_page"]);
 	render(
@@ -156,6 +161,13 @@ describe("Publish to Pages", () => {
 		await expect
 			.element(page.getByRole("status"))
 			.toMatchTextContent(/Connect a global Pages MCP server/);
+		await expect.element(page.getByTestId("pages-create")).not.toBeInTheDocument();
+	});
+	it("explains when the Kilo server is offline", async () => {
+		await renderPublish(null);
+		await expect
+			.element(page.getByRole("status"))
+			.toMatchTextContent(/Kilo server is not connected/);
 		await expect.element(page.getByTestId("pages-create")).not.toBeInTheDocument();
 	});
 	it("reports a refused write, then retries without leaking tool errors or losing an edited title", async () => {

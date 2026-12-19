@@ -7,7 +7,11 @@ const signInRequiredToolMessage = (audience: "kilo" | "external") =>
 	`${SIGN_IN_REQUIRED_TOOL_ERROR_CODE} The ${audience} caller is not signed in to Kilo.`;
 
 import { HTML_RENDER_TOOL_NAME as HTML_RENDER_AGENT_TOOL_NAME } from "../../contracts";
-import { createActivityGroupBy, createTurnWorkGroupBy } from "./activity-grouping";
+import {
+	createActivityGroupBy,
+	createTurnWorkGroupBy,
+	finalReplyMarkdown,
+} from "./activity-grouping";
 import { setStandaloneToolCalls } from "./standalone-tool-calls";
 
 const context: GroupByContext = {};
@@ -325,6 +329,39 @@ describe("createTurnWorkGroupBy", () => {
 			["group-turn-work", "group-delegation-0"],
 			["group-turn-work", "group-delegation-0"],
 		]);
+	});
+});
+
+describe("finalReplyMarkdown", () => {
+	it("joins consecutive trailing answer parts across hidden step markers and trailing todo/page parts", () => {
+		const parts = [
+			toolPart("read-1", "read"),
+			textPart("Checking files..."),
+			toolPart("bash-1", "bash"),
+			textPart("First paragraph"),
+			dataPart("opencode-step-finish"),
+			dataPart("opencode-step-start"),
+			textPart("Second paragraph"),
+			toolPart("todo-1", "todowrite"),
+			pagePart("page-1"),
+		];
+		expect(finalReplyMarkdown(parts)).toBe("First paragraph\n\nSecond paragraph");
+	});
+
+	it("returns undefined when the turn ends in real work, reasoning, or a failed hoisted page", () => {
+		expect(finalReplyMarkdown([textPart("Progress"), toolPart("task-1", "task")])).toBeUndefined();
+		expect(
+			finalReplyMarkdown([
+				textPart("Progress"),
+				{ type: "reasoning", text: "Thinking" } as PartState,
+			]),
+		).toBeUndefined();
+		expect(
+			finalReplyMarkdown([
+				textPart("Building chart"),
+				{ ...pagePart("page-1"), status: { type: "incomplete", reason: "error" } } as PartState,
+			]),
+		).toBeUndefined();
 	});
 });
 

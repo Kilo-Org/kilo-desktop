@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ExternalLinkIcon } from "lucide-react";
 
 import { KernelOs } from "@kilo-desktop/kernel";
@@ -27,22 +27,44 @@ import {
 } from "@kilo-desktop/ui/components/select";
 
 import { Textarea } from "@kilo-desktop/ui/components/textarea";
-import { publishReply, suggestedTitle, UnsupportedMarkdown } from "./publish-reply";
+import {
+	PublishReplyError,
+	publishReply,
+	suggestedTitle,
+	type PublishReplyErrorKind,
+} from "./publish-reply";
+
+const ERROR_MESSAGES: Record<PublishReplyErrorKind, string> = {
+	unsupported_markdown:
+		"Pages cannot import this Markdown. Remove unsupported formatting such as HTML and try again.",
+	auth: "Sign in to Pages and grant write access, then try again.",
+	quota: "Your Pages account has reached its Page limit.",
+	too_large: "This reply is too large for a single Page. Trim the Markdown and try again.",
+	rate_limited: "Pages rate-limited this request. Wait a moment and try again.",
+	nonce_conflict: "That request expired. Click Create page to try again.",
+	unknown:
+		"Could not confirm publication. Check your connection and write access, then retry without changing the content.",
+};
 
 function label(destination: MessageActionDestination) {
-	return `${new URL(destination.url).host} (${destination.id})`;
+	return `${URL.parse(destination.url)?.host ?? destination.url} (${destination.id})`;
 }
 
 export function PublishReplyDialog(props: MessageActionProps) {
 	const { mcp, close, messageId } = props;
-	const [markdown, setMarkdown] = useState(props.markdown);
 	const os = useDomainObject(KernelOs);
-	const [title, setTitle] = useState(() => suggestedTitle(markdown));
+	const [titleDraft, setTitleDraft] = useState<string | null>(null);
+	const [markdownDraft, setMarkdownDraft] = useState<string | null>(null);
 	const [servers, setServers] = useState<MessageActionDestination[]>();
 	const [selected, setSelected] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [link, setLink] = useState<string>();
 	const [error, setError] = useState<string>();
+	const publishingRef = useRef(false);
+	const openingRef = useRef(false);
+
+	const title = titleDraft ?? suggestedTitle(props.markdown);
+	const markdown = markdownDraft ?? props.markdown;
 	const destination =
 		servers?.length === 1 ? servers[0] : servers?.find((server) => server.id === selected);
 
@@ -64,24 +86,35 @@ export function PublishReplyDialog(props: MessageActionProps) {
 	}, [mcp]);
 
 	async function publish() {
-		if (!mcp || !destination || !title.trim() || !markdown.trim() || busy || link) return;
+		if (
+			!mcp ||
+			!destination ||
+			!title.trim() ||
+			!markdown.trim() ||
+			publishingRef.current ||
+			busy ||
+			link
+		) {
+			return;
+		}
+		publishingRef.current = true;
 		setBusy(true);
 		setError(undefined);
 		try {
 			setLink(await publishReply(mcp.call, destination, { messageId, markdown }, title.trim()));
 		} catch (cause) {
-			setError(
-				cause instanceof UnsupportedMarkdown
-					? "Pages cannot import this Markdown. Remove unsupported formatting such as HTML and try again."
-					: "Could not confirm publication. Check your connection and write access, then retry without changing the content.",
-			);
+			const kind = cause instanceof PublishReplyError ? cause.kind : "unknown";
+			setError(ERROR_MESSAGES[kind]);
 		}
+		publishingRef.current = false;
 		setBusy(false);
 	}
 
 	async function openPage() {
-		if (!link || !os) return;
+		if (!link || !os || openingRef.current) return;
+		openingRef.current = true;
 		const opened = await os.methods.openExternal({ url: link }).catch(() => false);
+		openingRef.current = false;
 		if (opened) close();
 		else setError("Could not open the browser. Use the link above.");
 	}
@@ -113,7 +146,11 @@ export function PublishReplyDialog(props: MessageActionProps) {
 					</DialogHeader>
 					{link ? (
 						<p className="text-muted-foreground break-all select-text">{link}</p>
-					) : !mcp || servers?.length === 0 ? (
+					) : !mcp ? (
+						<p role="status">
+							Kilo server is not connected. Wait for it to reconnect, then reopen Publish to Pages.
+						</p>
+					) : servers?.length === 0 ? (
 						<p role="status">
 							Connect a global Pages MCP server and sign in, then reopen Publish to Pages.
 						</p>
@@ -132,7 +169,7 @@ export function PublishReplyDialog(props: MessageActionProps) {
 									maxLength={59}
 									value={title}
 									disabled={busy}
-									onChange={(event) => setTitle(event.target.value)}
+									onChange={(event) => setTitleDraft(event.target.value)}
 								/>
 							</Field>
 							<Field>
@@ -143,7 +180,7 @@ export function PublishReplyDialog(props: MessageActionProps) {
 									className="max-h-56 min-h-28 font-mono"
 									value={markdown}
 									disabled={busy}
-									onChange={(event) => setMarkdown(event.target.value)}
+									onChange={(event) => setMarkdownDraft(event.target.value)}
 								/>
 							</Field>
 							{servers.length === 1 && destination ? (

@@ -141,9 +141,13 @@ item above Export as Markdown in a completed answer's **More** menu. Selecting
 it opens `Dialog` outside the menu with `{ messageId, markdown, close, mcp }`.
 Only that reply's answer text is included. Call `close()` when finished.
 
-For example, Pages adds [Publish to Pages to the reply menu](./publish-menu.png).
-Its [confirmation dialog](./publish-dialog.png) lets the user review the
-destination and edit the title and Markdown before sending anything to Pages.
+For example, Pages adds **Publish to Pages** to the reply menu and opens a
+confirmation dialog where the user reviews the destination and edits the title
+and Markdown before sending anything to Pages:
+
+![Publish to Pages in the reply menu](./publish-menu.png)
+
+![Publish to Pages confirmation dialog](./publish-dialog.png)
 
 For an MCP-backed action, declare `mcp: { urls: [...], tools: [...] }` in its
 metadata. `mcp.destinations()` lists matching connected global servers by id

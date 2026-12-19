@@ -90,6 +90,7 @@ import {
 	DELEGATION_GROUP_PREFIX,
 	createActivityGroupBy,
 	createTurnWorkGroupBy,
+	finalReplyMarkdown,
 } from "../tools/activity-grouping";
 import { DelegationGroup } from "../tools/delegation-group";
 import { activityKindFromGroupKey, isDelegationTool } from "../tools/tool-categories";
@@ -751,6 +752,7 @@ const AssistantMessage: FC = () => {
 };
 
 interface SelectedAction {
+	readonly openId: number;
 	readonly contribution: Contribution<typeof MessageAction>;
 	readonly props: MessageActionProps;
 }
@@ -758,6 +760,18 @@ interface SelectedAction {
 const AssistantActionBar: FC<{ hidden: boolean }> = ({ hidden }) => {
 	// An older reply's action bar unmounts as soon as the menu releases hover.
 	const [selected, setSelected] = useState<SelectedAction | null>(null);
+	const nextOpenId = useRef(0);
+	const selectAction: SelectAction = (contribution, snapshot) => {
+		const openId = ++nextOpenId.current;
+		setSelected({
+			openId,
+			contribution,
+			props: {
+				...snapshot,
+				close: () => setSelected((current) => (current?.openId === openId ? null : current)),
+			},
+		});
+	};
 	return (
 		<>
 			<ActionBarPrimitive.Root
@@ -772,10 +786,11 @@ const AssistantActionBar: FC<{ hidden: boolean }> = ({ hidden }) => {
 				<MessageCopyButton />
 				<BookmarkButton />
 				<ReadReplyButton />
-				<AssistantMoreMenu hidden={hidden} select={setSelected} />
+				<AssistantMoreMenu hidden={hidden} select={selectAction} />
 			</ActionBarPrimitive.Root>
 			{selected && (
 				<RenderContribution<MessageActionProps>
+					key={`${selected.contribution.key}:${selected.openId}`}
 					contribution={selected.contribution}
 					select={() => selected.contribution.implementation?.Dialog}
 					props={selected.props}
@@ -785,7 +800,10 @@ const AssistantActionBar: FC<{ hidden: boolean }> = ({ hidden }) => {
 	);
 };
 
-type SelectAction = (action: SelectedAction | null) => void;
+type SelectAction = (
+	contribution: Contribution<typeof MessageAction>,
+	snapshot: Omit<MessageActionProps, "close">,
+) => void;
 
 const AssistantMoreMenu: FC<{ hidden: boolean; select: SelectAction }> = ({ hidden, select }) => {
 	const { connection } = useChatConnection();
@@ -854,16 +872,7 @@ const MessageActionItems: FC<{
 	const complete = useAuiState(
 		(s) => s.message.role === "assistant" && s.message.status?.type === "complete",
 	);
-	// Standalone cards can leave earlier progress text unfolded. Only the final answer
-	// is publishable; a turn that ends in a tool or reasoning has no answer yet.
-	const markdown = useAuiState((s) => {
-		const last = s.message.parts.findLast(
-			(part) =>
-				part.type === "tool-call" ||
-				((part.type === "text" || part.type === "reasoning") && part.text.trim()),
-		);
-		return last?.type === "text" ? last.text : undefined;
-	});
+	const markdown = useAuiState((s) => finalReplyMarkdown(s.message.parts));
 	if (!complete || !actions.length || !markdown) return null;
 
 	return actions.map((contribution) => {
@@ -875,14 +884,10 @@ const MessageActionItems: FC<{
 				data-qa-id={`chat-message-action-${contribution.id}`}
 				className={MORE_ITEM_CLASS}
 				onSelect={() =>
-					select({
-						contribution,
-						props: {
-							markdown,
-							messageId,
-							close: () => select(null),
-							mcp: connection && mcp ? createMessageActionMcp(connection, mcp) : null,
-						},
+					select(contribution, {
+						markdown,
+						messageId,
+						mcp: connection && mcp ? createMessageActionMcp(connection, mcp) : null,
 					})
 				}
 			>

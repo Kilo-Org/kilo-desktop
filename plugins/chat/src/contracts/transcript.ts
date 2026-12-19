@@ -4,8 +4,8 @@ import { z } from "zod";
 import { defineExtensionPoint, implementation } from "@kilo-desktop/kernel";
 import type { MarkdownRendererExtension } from "@kilo-desktop/ui/lib/markdown-extension";
 
-import type { ComposerFolder } from "./composer";
-import type { MessageActionMcp } from "./message-action-mcp";
+import type { ComposerFolder, IconComponent } from "./composer";
+import { normalizeMcpEndpointUrl, type MessageActionMcp } from "./message-action-mcp";
 
 // --- tool-renderer ---
 
@@ -212,20 +212,24 @@ export interface MessageActionProps {
 }
 
 export interface MessageActionImplementation {
-	readonly icon: ComponentType<{ className?: string }>;
+	readonly icon: IconComponent;
 	readonly Dialog: ComponentType<MessageActionProps>;
 }
+
+const mcpEndpointUrlSchema = z
+	.string()
+	.refine((url) => normalizeMcpEndpointUrl(url) !== null, "Expected an HTTPS endpoint URL.");
 
 export const MessageAction = defineExtensionPoint({
 	id: "kilo.chat/message-action",
 	kind: "additive",
 	description: "An action in the More menu of a completed assistant reply.",
 	metadata: z.object({
-		title: z.string().min(1),
+		title: z.string().trim().min(1),
 		mcp: z
 			.object({
-				urls: z.array(z.string().min(1)),
-				tools: z.array(z.string().min(1)),
+				urls: z.array(mcpEndpointUrlSchema).min(1),
+				tools: z.array(z.string().trim().min(1)).min(1),
 			})
 			.optional(),
 	}),

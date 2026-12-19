@@ -46,6 +46,7 @@ export default defineConfig({
 						"@base-ui/react/input",
 						"@base-ui/react/select",
 						"@base-ui/react/separator",
+						"class-variance-authority",
 						"clsx",
 						"lucide-react",
 						"tailwind-merge",

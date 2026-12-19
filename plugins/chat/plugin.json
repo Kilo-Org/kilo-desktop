@@ -123,6 +123,11 @@
 			"description": "Remark plugins and component decorators for the transcript's markdown."
 		},
 		{
+			"id": "message-action",
+			"kind": "additive",
+			"description": "An action in the More menu of a completed assistant reply."
+		},
+		{
 			"id": "permission-renderer",
 			"kind": "additive",
 			"description": "Details and policies for the agent's permission requests and questions."

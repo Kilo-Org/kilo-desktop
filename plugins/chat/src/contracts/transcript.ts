@@ -5,6 +5,7 @@ import { defineExtensionPoint, implementation } from "@kilo-desktop/kernel";
 import type { MarkdownRendererExtension } from "@kilo-desktop/ui/lib/markdown-extension";
 
 import type { ComposerFolder } from "./composer";
+import type { MessageActionMcp } from "./message-action-mcp";
 
 // --- tool-renderer ---
 
@@ -197,4 +198,36 @@ export const MarkdownExtension = defineExtensionPoint({
 	kind: "additive",
 	description: "Remark plugins and component decorators for the transcript's markdown.",
 	implementation: implementation<MarkdownExtensionImplementation>("renderer"),
+});
+
+// --- message-action ---
+
+/** A snapshot of the selected answer, without the prompt or the turn's work. */
+export interface MessageActionProps {
+	readonly markdown: string;
+	readonly messageId: string;
+	readonly close: () => void;
+	/** Null when the action declares no MCP scope or the server isn't connected. */
+	readonly mcp: MessageActionMcp | null;
+}
+
+export interface MessageActionImplementation {
+	readonly icon: ComponentType<{ className?: string }>;
+	readonly Dialog: ComponentType<MessageActionProps>;
+}
+
+export const MessageAction = defineExtensionPoint({
+	id: "kilo.chat/message-action",
+	kind: "additive",
+	description: "An action in the More menu of a completed assistant reply.",
+	metadata: z.object({
+		title: z.string().min(1),
+		mcp: z
+			.object({
+				urls: z.array(z.string().min(1)),
+				tools: z.array(z.string().min(1)),
+			})
+			.optional(),
+	}),
+	implementation: implementation<MessageActionImplementation>("renderer"),
 });

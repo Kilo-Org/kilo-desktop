@@ -31,8 +31,8 @@ import {
 	type PropsWithChildren,
 } from "react";
 
-import type { DomainObjectState } from "@kilo-desktop/kernel";
-import { useDomainObjectState } from "@kilo-desktop/kernel/web";
+import type { Contribution, DomainObjectState } from "@kilo-desktop/kernel";
+import { RenderContribution, useDomainObjectState, useExtensions } from "@kilo-desktop/kernel/web";
 import { Chats, KiloAccount } from "@kilo-desktop/plugin-core/contracts";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
@@ -65,13 +65,13 @@ import {
 	TurnSavedImages,
 } from "../media/message-media";
 import { usePendingInteractions } from "../interactions/PendingInteractionsContext";
-import { useChatConnection } from "../runtime/chat-connection";
+import { useChatConnection, type ChatConnectionStatus } from "../runtime/chat-connection";
 import { usePlanHiddenCallIds, usePlanReady } from "../plan/use-plan-thread-projection";
 import {
 	useOpenCodeExtrasSlice,
 	useOptionalOpenCodeSession,
 } from "../runtime/use-optional-opencode-runtime-extras";
-import { CHAT_TELEMETRY_EVENTS } from "../../contracts";
+import { CHAT_TELEMETRY_EVENTS, MessageAction, type MessageActionProps } from "../../contracts";
 import {
 	isChatOnlyModel,
 	useOptionalChatModelSelection,
@@ -115,6 +115,7 @@ import {
 	turnErrorText,
 } from "./chat-error";
 import { MarkdownText } from "./markdown-text";
+import { createMessageActionMcp } from "./message-action-mcp";
 import { Reasoning } from "./reasoning";
 import { TooltipIconButton } from "./tooltip-icon-button";
 import { useTracker } from "../shared/telemetry";
@@ -749,19 +750,46 @@ const AssistantMessage: FC = () => {
 	);
 };
 
-const AssistantActionBar: FC<{ hidden: boolean }> = ({ hidden }) => (
-	<ActionBarPrimitive.Root
-		hideWhenRunning
-		autohide="not-last"
-		aria-hidden={hidden || undefined}
-		className={cn(
-			"aui-assistant-action-bar-root text-muted-foreground -ms-1 flex gap-1 transition-opacity duration-200",
-			hidden ? "pointer-events-none opacity-0" : "opacity-100",
-		)}
-	>
-		<MessageCopyButton />
-		<BookmarkButton />
-		<ReadReplyButton />
+interface SelectedAction {
+	readonly contribution: Contribution<typeof MessageAction>;
+	readonly props: MessageActionProps;
+}
+
+const AssistantActionBar: FC<{ hidden: boolean }> = ({ hidden }) => {
+	// An older reply's action bar unmounts as soon as the menu releases hover.
+	const [selected, setSelected] = useState<SelectedAction | null>(null);
+	return (
+		<>
+			<ActionBarPrimitive.Root
+				hideWhenRunning
+				autohide="not-last"
+				aria-hidden={hidden || undefined}
+				className={cn(
+					"aui-assistant-action-bar-root text-muted-foreground -ms-1 flex gap-1 transition-opacity duration-200",
+					hidden ? "pointer-events-none opacity-0" : "opacity-100",
+				)}
+			>
+				<MessageCopyButton />
+				<BookmarkButton />
+				<ReadReplyButton />
+				<AssistantMoreMenu hidden={hidden} select={setSelected} />
+			</ActionBarPrimitive.Root>
+			{selected && (
+				<RenderContribution<MessageActionProps>
+					contribution={selected.contribution}
+					select={() => selected.contribution.implementation?.Dialog}
+					props={selected.props}
+				/>
+			)}
+		</>
+	);
+};
+
+type SelectAction = (action: SelectedAction | null) => void;
+
+const AssistantMoreMenu: FC<{ hidden: boolean; select: SelectAction }> = ({ hidden, select }) => {
+	const { connection } = useChatConnection();
+	return (
 		<ActionBarMorePrimitive.Root>
 			<Tooltip disableHoverablePopup>
 				<TooltipTrigger
@@ -769,6 +797,7 @@ const AssistantActionBar: FC<{ hidden: boolean }> = ({ hidden }) => (
 						<ActionBarMorePrimitive.Trigger
 							render={
 								<Button
+									data-qa-id="chat-message-more"
 									variant="ghost"
 									size="icon"
 									className="aui-button-icon data-[state=open]:bg-muted size-6 p-1 active:scale-90"
@@ -794,13 +823,12 @@ const AssistantActionBar: FC<{ hidden: boolean }> = ({ hidden }) => (
 					menuWidth.default,
 				)}
 			>
+				{!hidden && <MessageActionItems connection={connection} select={select} />}
 				<ActionBarPrimitive.ExportMarkdown
 					render={
 						<ActionBarMorePrimitive.Item
-							className={cn(
-								"aui-action-bar-more-item hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground",
-								menuRow,
-							)}
+							data-qa-id="chat-message-export-markdown"
+							className={MORE_ITEM_CLASS}
 						/>
 					}
 				>
@@ -809,8 +837,64 @@ const AssistantActionBar: FC<{ hidden: boolean }> = ({ hidden }) => (
 				</ActionBarPrimitive.ExportMarkdown>
 			</ActionBarMorePrimitive.Content>
 		</ActionBarMorePrimitive.Root>
-	</ActionBarPrimitive.Root>
+	);
+};
+
+const MORE_ITEM_CLASS = cn(
+	"aui-action-bar-more-item hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground",
+	menuRow,
 );
+
+const MessageActionItems: FC<{
+	connection: ChatConnectionStatus["connection"];
+	select: SelectAction;
+}> = ({ connection, select }) => {
+	const actions = useExtensions(MessageAction);
+	const messageId = useAuiState((s) => s.message.id);
+	const complete = useAuiState(
+		(s) => s.message.role === "assistant" && s.message.status?.type === "complete",
+	);
+	// Standalone cards can leave earlier progress text unfolded. Only the final answer
+	// is publishable; a turn that ends in a tool or reasoning has no answer yet.
+	const markdown = useAuiState((s) => {
+		const last = s.message.parts.findLast(
+			(part) =>
+				part.type === "tool-call" ||
+				((part.type === "text" || part.type === "reasoning") && part.text.trim()),
+		);
+		return last?.type === "text" ? last.text : undefined;
+	});
+	if (!complete || !actions.length || !markdown) return null;
+
+	return actions.map((contribution) => {
+		if (!contribution.implementation) return null;
+		const { title, mcp } = contribution.metadata;
+		return (
+			<ActionBarMorePrimitive.Item
+				key={contribution.key}
+				data-qa-id={`chat-message-action-${contribution.id}`}
+				className={MORE_ITEM_CLASS}
+				onSelect={() =>
+					select({
+						contribution,
+						props: {
+							markdown,
+							messageId,
+							close: () => select(null),
+							mcp: connection && mcp ? createMessageActionMcp(connection, mcp) : null,
+						},
+					})
+				}
+			>
+				<RenderContribution
+					contribution={contribution}
+					select={() => contribution.implementation?.icon}
+				/>
+				{title}
+			</ActionBarMorePrimitive.Item>
+		);
+	});
+};
 
 const UserActionBar: FC = () => {
 	// Stays in the DOM so the bubble never reflows; hover fades it in.

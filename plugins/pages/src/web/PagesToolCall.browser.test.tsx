@@ -8,6 +8,9 @@ import { KernelProvider, RenderContribution } from "@kilo-desktop/kernel/web";
 import chatManifest from "@kilo-desktop/plugin-chat/plugin.json";
 import {
 	CHAT_DEFINITIONS,
+	MessageAction,
+	type MessageActionImplementation,
+	type MessageActionMcp,
 	ToolRenderer,
 	type ToolCallProps,
 	type ToolRendererImplementation,
@@ -45,10 +48,7 @@ function Original({ toolName }: ToolCallProps) {
 	return <p data-qa-id="chat-default-row">{toolName}</p>;
 }
 
-async function renderPagesCalls(
-	calls: readonly ToolCallProps[],
-	options: { provideOs?: boolean } = {},
-) {
+async function setupPages(options: { provideOs?: boolean } = {}) {
 	const openExternal = vi.fn((_url: string) => true);
 	const { provideOs = true } = options;
 	const host = await createPluginHost([
@@ -67,6 +67,14 @@ async function renderPagesCalls(
 			},
 		}));
 	}
+	return { host, openExternal };
+}
+
+async function renderPagesCalls(
+	calls: readonly ToolCallProps[],
+	options: { provideOs?: boolean } = {},
+) {
+	const { host, openExternal } = await setupPages(options);
 	const contribution = host.renderer.extensions
 		.list(ToolRenderer)
 		.find((candidate) => candidate.key === `${PAGES_PLUGIN_ID}/${PAGES_TOOL_RENDERER_ID}`)!;
@@ -87,6 +95,113 @@ async function renderPagesCalls(
 	);
 	return { host, openExternal };
 }
+
+async function renderPublish(mcp: MessageActionMcp | null) {
+	const { host, openExternal } = await setupPages();
+	const close = vi.fn();
+	const action = host.renderer.extensions
+		.list(MessageAction)
+		.find((entry) => entry.key === "kilo.pages/publish-to-pages")!;
+	expect(action.metadata.title).toBe("Publish to Pages");
+	expect(action.metadata.mcp?.tools).toEqual(["create_page"]);
+	render(
+		<KernelProvider kernel={host.renderer}>
+			<RenderContribution
+				contribution={action}
+				props={{ messageId: "reply-1", markdown: "# Choice\n\n**One**", mcp, close }}
+				select={(entry: MessageActionImplementation) => entry.Dialog}
+			/>
+		</KernelProvider>,
+	);
+	return { close, openExternal };
+}
+
+describe("Publish to Pages", () => {
+	const destination = { id: "reports", url: "https://draft.quill.pub/mcp" };
+	it("allows corrections to unsupported Markdown without changing the chat", async () => {
+		const call = vi
+			.fn()
+			.mockResolvedValueOnce({ isError: true, structuredContent: { code: "unsupported_markdown" } })
+			.mockResolvedValueOnce({ structuredContent: { url: "https://draft.quill.pub/p/123" } });
+		await renderPublish({ destinations: async () => [destination], call });
+		await page.getByTestId("pages-create").click();
+		await expect.element(page.getByRole("alert")).toMatchTextContent(/Markdown/);
+		await page.getByRole("textbox", { name: "Markdown" }).fill("Edited answer");
+		await page.getByTestId("pages-create").click();
+		await expect.element(page.getByTestId("pages-open")).toBeVisible();
+		expect(call.mock.calls[1]?.[2].markdown).toBe("Edited answer");
+	});
+	it("requires a choice between connections and cancels without a write", async () => {
+		const call = vi.fn();
+		const { close } = await renderPublish({
+			destinations: async () => [
+				destination,
+				{ id: "dev", url: "https://pages-dev.kiloapps.io/mcp" },
+			],
+			call,
+		});
+		const create = page.getByTestId("pages-create");
+		await expect.element(create).toBeDisabled();
+		await page.getByTestId("pages-destination").click();
+		await page.getByTestId("pages-server-dev").click();
+		await expect.element(create).toBeEnabled();
+		await page.getByTestId("pages-title").fill("   ");
+		await expect.element(create).toBeDisabled();
+		await page.getByTestId("pages-dismiss").click();
+		expect(close).toHaveBeenCalledOnce();
+		expect(call).not.toHaveBeenCalled();
+	});
+	it("explains how to connect when no supported server is available", async () => {
+		await renderPublish({ destinations: async () => [], call: vi.fn() });
+		await expect
+			.element(page.getByRole("status"))
+			.toMatchTextContent(/Connect a global Pages MCP server/);
+		await expect.element(page.getByTestId("pages-create")).not.toBeInTheDocument();
+	});
+	it("reports a refused write, then retries without leaking tool errors or losing an edited title", async () => {
+		const call = vi
+			.fn()
+			.mockResolvedValueOnce({
+				isError: true,
+				content: [{ type: "text", text: "sensitive detail" }],
+			})
+			.mockResolvedValueOnce({ structuredContent: { url: "https://draft.quill.pub/p/123" } });
+		await renderPublish({ destinations: async () => [destination], call });
+		await page.getByTestId("pages-title").fill("Decision");
+		await page.getByTestId("pages-create").click();
+		await expect.element(page.getByRole("alert")).toMatchTextContent(/Could not confirm/);
+		await expect.element(page.getByRole("alert")).not.toMatchTextContent(/sensitive detail/);
+		await page.getByTestId("pages-create").click();
+		await expect.element(page.getByTestId("pages-open")).toBeVisible();
+		expect(call.mock.calls[1]).toEqual(call.mock.calls[0]);
+		expect(call.mock.calls[1]?.[2]).toMatchObject({
+			title: "Decision",
+			markdown: "# Choice\n\n**One**",
+		});
+	});
+	it("requires confirmation, then opens the private Page only on request", async () => {
+		const url = "https://draft.quill.pub/p/doc/Choice";
+		const call = vi
+			.fn()
+			.mockResolvedValue({ content: [{ type: "text", text: JSON.stringify({ url }) }] });
+		const { openExternal } = await renderPublish({ destinations: async () => [destination], call });
+		await expect.element(page.getByRole("textbox", { name: "Page title" })).toHaveValue("Choice");
+		const create = page.getByRole("button", { name: "Create page" });
+		await expect.element(create).toBeEnabled();
+		expect(call).not.toHaveBeenCalled();
+		await create.click();
+		const open = page.getByRole("button", { name: "Open page" });
+		await expect.element(open).toBeVisible();
+		expect(call).toHaveBeenCalledExactlyOnceWith(destination, "create_page", {
+			title: "Choice",
+			markdown: "**One**",
+			nonce: expect.any(String),
+		});
+		expect(openExternal).not.toHaveBeenCalled();
+		await open.click();
+		await expect.poll(() => openExternal).toHaveBeenCalledWith(url);
+	});
+});
 
 describe("PagesToolCall", () => {
 	it("shows the page title and opens its URL externally via kernel/os on click", async () => {

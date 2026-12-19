@@ -31,8 +31,11 @@ import {
 	DropdownMenuTrigger,
 } from "@kilo-desktop/ui/components/dropdown-menu";
 import { FieldError } from "@kilo-desktop/ui/components/field";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import {
+	SettingsPageHeader,
+	SettingsSection,
+} from "@kilo-desktop/ui/components/settings-page-header";
+import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { agentAppearance } from "../selection/agent-catalog";
@@ -254,6 +257,7 @@ function DeleteAgentDialog({
 	);
 }
 
+/** A Settings list of agents: the shared section heading, a note, and a filled card (as Settings › Environments). */
 function AgentSection({
 	title,
 	description,
@@ -264,15 +268,10 @@ function AgentSection({
 	children: ReactNode;
 }) {
 	return (
-		<section className="flex flex-col gap-3" aria-label={title}>
-			<div className="flex flex-col gap-0.5">
-				<h2 className="text-sm font-medium">{title}</h2>
-				<p className="text-muted-foreground text-sm leading-snug">{description}</p>
-			</div>
-			<ul className="bg-card divide-border divide-y overflow-hidden rounded-lg border">
-				{children}
-			</ul>
-		</section>
+		<SettingsSection title={title}>
+			<p className="text-muted-foreground -mt-1 px-4 text-xs">{description}</p>
+			<ul className={SUMMARY_CARD_SURFACE}>{children}</ul>
+		</SettingsSection>
 	);
 }
 

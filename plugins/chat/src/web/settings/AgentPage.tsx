@@ -1,4 +1,5 @@
 import {
+	ArrowLeftIcon,
 	ChevronDownIcon,
 	CopyIcon,
 	EllipsisVerticalIcon,
@@ -107,6 +108,16 @@ export function AgentPage({
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="agent-page">
 			<header className="flex items-center gap-3 px-4">
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-sm"
+					aria-label="Back to agents"
+					onClick={onBack}
+					className="-ml-2"
+				>
+					<ArrowLeftIcon />
+				</Button>
 				<span
 					className="bg-foreground/[0.06] flex size-10 shrink-0 items-center justify-center rounded-lg [&>svg]:size-5"
 					style={appearance.color ? { color: appearance.color } : undefined}

@@ -179,71 +179,91 @@ export class EnvironmentsPage {
 	private static readonly LOAD_RESULT_GRACE_MS = 3_000;
 
 	/**
-	 * Arms an in-renderer observer that records, with `performance.now()`, the first animation frame
-	 * that paints `name`'s row, and the timestamp of the frame before it. Call it immediately before
-	 * clicking into the section; measure with `verifyEnvironmentListLoadWithin` after.
-	 *
-	 * The elapsed time is measured between those two frames. Playwright dispatches clicks as CDP
-	 * mouse events (no DOM `click`), so arming here is the last point before the click is sent; the
-	 * frame before the row and the row's frame are both sampled by the renderer, so the result
-	 * excludes Playwright's polling cadence without charging the click round trip to the budget.
+	 * Arms an in-renderer observer before navigating back into the section. It captures the start
+	 * time once, from the section link's click (a capture listener, so Playwright's round trip is
+	 * excluded), and records the first animation frame that paints `name`'s row. The loop stops on
+	 * match or after `LOAD_OBSERVER_MAX_WAIT_MS`.
 	 */
 	async armEnvironmentListLoadObserver(name: string): Promise<void> {
 		const prefix = path.join(this.sandbox.envsDir, name);
-		await getPage().evaluate((expectedPrefix) => {
-			type Record = { before: number | null; shownAt: number | null; rafId: number | null };
-			const target = window as unknown as { __envListLoad?: Record };
-			// Re-arming must not leave the previous loop running.
-			if (target.__envListLoad?.rafId != null) {
-				cancelAnimationFrame(target.__envListLoad.rafId);
-			}
-			const record: Record = { before: null, shownAt: null, rafId: null };
-			target.__envListLoad = record;
-			const visible = (node: Element): boolean => {
-				const rect = node.getBoundingClientRect();
-				const style = getComputedStyle(node);
-				return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden";
-			};
-			// Static test ids: evaluating in the page has no locator helpers, so these mirror the
-			// row/prefix ids used by the page object.
-			const hasRow = (): boolean =>
-				Array.from(document.querySelectorAll('[data-qa-id="environments-conda-row"]')).some(
-					(row) =>
-						visible(row) &&
-						Array.from(row.querySelectorAll('[data-qa-id="environments-conda-prefix"]')).some(
-							(prefixNode) => prefixNode.textContent === expectedPrefix,
-						),
-				);
-			// Bound the loop so a row that never appears (or a page error) does not poll the
-			// worker-shared app forever; the caller reads `stoppedAt` to stop waiting.
-			const giveUpAt = performance.now() + 60_000;
-			const tick = (): void => {
-				const now = performance.now();
-				if (hasRow()) {
-					record.shownAt = now;
-					record.rafId = null;
-					return;
+		await getPage().evaluate(
+			({ expectedPrefix, maxWaitMs }) => {
+				type Record = {
+					startedAt: number | null;
+					shownAt: number | null;
+					stopped: boolean;
+					rafId: number | null;
+				};
+				const target = window as unknown as {
+					__envListLoad?: Record;
+					__envListLoadClick?: EventListener | null;
+				};
+				// Re-arming must not leave the previous loop or listener running.
+				if (target.__envListLoad?.rafId != null) cancelAnimationFrame(target.__envListLoad.rafId);
+				if (target.__envListLoadClick) {
+					document.removeEventListener("click", target.__envListLoadClick, true);
 				}
-				if (now > giveUpAt) {
-					record.rafId = null;
-					return;
-				}
-				record.before = now;
+
+				const record: Record = { startedAt: null, shownAt: null, stopped: false, rafId: null };
+				target.__envListLoad = record;
+
+				// The start time is the click, captured once: never overwritten by later frames. Routing is
+				// hash-based, so match on the section's test id (the sidebar entry) rather than the href.
+				const onClick = (event: Event): void => {
+					const link = (event.target as Element | null)?.closest(
+						'[data-qa-id="settings-section-environments"]',
+					);
+					if (link) record.startedAt ??= performance.now();
+				};
+				document.addEventListener("click", onClick, true);
+				target.__envListLoadClick = onClick;
+
+				const visible = (node: Element): boolean => {
+					const rect = node.getBoundingClientRect();
+					const style = getComputedStyle(node);
+					return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden";
+				};
+				// Static test ids: evaluating in the page has no locator helpers, so these mirror the
+				// row/prefix ids used by the page object.
+				const hasRow = (): boolean =>
+					Array.from(document.querySelectorAll('[data-qa-id="environments-conda-row"]')).some(
+						(row) =>
+							visible(row) &&
+							Array.from(row.querySelectorAll('[data-qa-id="environments-conda-prefix"]')).some(
+								(prefixNode) => prefixNode.textContent === expectedPrefix,
+							),
+					);
+				// Bound the loop so a row that never appears (or a page error) does not poll the
+				// worker-shared app forever; the caller reads `stopped` to stop waiting.
+				const giveUpAt = performance.now() + maxWaitMs;
+				const tick = (): void => {
+					if (hasRow()) {
+						record.shownAt = performance.now();
+						record.stopped = true;
+						record.rafId = null;
+						return;
+					}
+					if (performance.now() > giveUpAt) {
+						record.stopped = true;
+						record.rafId = null;
+						return;
+					}
+					record.rafId = requestAnimationFrame(tick);
+				};
 				record.rafId = requestAnimationFrame(tick);
-			};
-			record.rafId = requestAnimationFrame(tick);
-		}, prefix);
+			},
+			{ expectedPrefix: prefix, maxWaitMs: environmentsData.settledTimeoutMs },
+		);
 	}
 
 	/**
-	 * Fails unless the observer armed by `armEnvironmentListLoadObserver` saw the row render within
-	 * `budgetMs` of the frame before it. Prefers the page's own load error over a generic timeout,
-	 * and stops at the budget plus a short grace instead of the full settled budget. The comparison
-	 * uses renderer timestamps, so a render that met the budget is not penalised for slow polling.
+	 * Fails unless the observer saw the seeded row within `budgetMs` of the section click (measured
+	 * in the renderer, so Playwright's polling cadence is excluded). Prefers the page's own load
+	 * error over a generic timeout, and stops after the budget plus a short grace.
 	 */
 	async verifyEnvironmentListLoadWithin(budgetMs: number): Promise<void> {
 		const timeout = budgetMs + EnvironmentsPage.LOAD_RESULT_GRACE_MS;
-		type Result = { before: number | null; shownAt: number; rafId: number | null };
+		type Result = { startedAt: number | null; shownAt: number | null; stopped: boolean };
 		let result: Result | undefined;
 		try {
 			const handle = await getPage().waitForFunction(
@@ -251,14 +271,14 @@ export class EnvironmentsPage {
 					const record = (
 						window as unknown as {
 							__envListLoad?: {
-								before: number | null;
+								startedAt: number | null;
 								shownAt: number | null;
-								rafId: number | null;
+								stopped: boolean;
 							};
 						}
 					).__envListLoad;
-					return record?.shownAt != null || record?.rafId === null
-						? record && { before: record.before, shownAt: record.shownAt, rafId: record.rafId }
+					return record && (record.shownAt != null || record.stopped)
+						? { startedAt: record.startedAt, shownAt: record.shownAt, stopped: record.stopped }
 						: null;
 				},
 				undefined,
@@ -269,12 +289,12 @@ export class EnvironmentsPage {
 			// Fall through: report the page's own error below rather than a generic timeout.
 		}
 		await this.throwIfShown(this.loadError(), "Conda Environments failed to load");
-		if (!result || result.shownAt === null || result.before === null) {
+		if (!result || result.shownAt === null || result.startedAt === null) {
 			throw new Error(
 				`The environment list did not render within ${budgetMs}ms of re-opening the section`,
 			);
 		}
-		const elapsed = result.shownAt - result.before;
+		const elapsed = result.shownAt - result.startedAt;
 		if (elapsed > budgetMs) {
 			throw new Error(
 				`The environment list took ${Math.round(elapsed)}ms, over the ${budgetMs}ms budget`,
@@ -398,16 +418,20 @@ export class EnvironmentsPage {
 	}
 
 	/**
-	 * Cancel and Close only dismiss the dialog; neither may start a clone. The list is re-read
-	 * after a delay because a copy that was created by mistake shows up late (the bridge copies
-	 * asynchronously, and the source row is always visible so it cannot prove anything).
+	 * Cancel and Close only dismiss the dialog; neither may start a clone. The row's absence is
+	 * checked over a settled window rather than once, because a copy started by mistake lands
+	 * late (the bridge copies asynchronously), and the source row is always visible so it proves
+	 * nothing.
 	 */
 	async verifyNoEnvironmentCloned(name: string): Promise<void> {
-		const prefix = this.clonedPrefix(name);
-		await expectElementToBeHidden(this.rowAt(prefix), {
-			message: `Dismissing the Clone dialog should not create "${name}"`,
-			timeout: environmentsData.cloneTimeoutMs,
-		});
+		const row = this.rowAt(this.clonedPrefix(name));
+		// `expectElementToBeHidden` resolves on the first probe when the row is absent, so re-check
+		// absence for a settled window: a copy started by mistake lands late, after that first probe.
+		await expect(async () => {
+			if (await row.isVisible()) {
+				throw new Error(`Dismissing the Clone dialog created "${name}"`);
+			}
+		}).toPass({ timeout: environmentsData.cloneTimeoutMs, intervals: [250, 500, 1_000] });
 	}
 
 	/** Clones an environment through its row menu, renaming the copy to `newName`. */
@@ -419,17 +443,20 @@ export class EnvironmentsPage {
 
 	/**
 	 * The clone closes the dialog and appears in the list under its new name, once the bridge
-	 * finishes copying. A bridge failure leaves the dialog open with an inline error; this reports
-	 * that text instead of timing out on the row assertion.
+	 * finishes copying. A bridge failure keeps the dialog open with an inline error (still
+	 * "visible"), so this settles on either outcome and reports the error text.
 	 */
 	async verifyEnvironmentCloned(newName: string): Promise<void> {
 		const prefix = this.clonedPrefix(newName);
+		const dialog = this.cloneDialog();
 		const failure = getLocatorByTestId("environments-clone-error");
-		// Settle on either outcome in one assertion: the dialog closes on success, or stays open
-		// with the inline error. The dialog is portaled, so it outlives the row once closed.
-		await expect(this.cloneDialog().or(failure)).toBeHidden({
-			timeout: environmentsData.cloneTimeoutMs,
-		});
+		await expect(async () => {
+			const dialogClosed = !(await dialog.isVisible());
+			const errorShown = await failure.isVisible();
+			if (!dialogClosed && !errorShown) {
+				throw new Error("The Clone dialog is still open without an inline error");
+			}
+		}).toPass({ timeout: environmentsData.cloneTimeoutMs, intervals: [250, 500, 1_000] });
 		await this.throwIfShown(failure, `Cloning "${newName}" failed`);
 		await expectElementToBeVisible(this.rowAt(prefix), {
 			message: `The cloned environment at "${prefix}" should be listed`,
@@ -815,23 +842,27 @@ export class EnvironmentsPage {
 		);
 	}
 
-	/** Closes the popup when a test leaves it open, so the next test starts at the panel. */
+	/**
+	 * Closes the popup when a test leaves it open, so the next test starts at the panel. The footer
+	 * Cancel is disabled while a create is pending, so this uses the dialog's enabled Close button:
+	 * it calls `handleOpenChange`, which moves a pending create to the background.
+	 */
 	async dismissCreateDialogIfOpen(): Promise<void> {
 		// Probe only: skip cleanup when no popup is open.
 		if (!(await this.createDialog().isVisible())) return;
-		// Cancel closes it regardless of where focus was (an open location list swallows Escape), and
-		// unlike Escape it cannot reach the app if the popup is already gone.
-		await click(this.createCancelButton());
+		await click(this.createDialog().getByRole("button", { name: "Close" }));
 		await expectElementToBeHidden(this.createDialog(), "The popup should close between tests");
 	}
 
-	/** Closes the Clone dialog when a test leaves it open, so the next test starts at the panel. */
+	/**
+	 * Closes the Clone dialog when a test leaves it open, so the next test starts at the panel. The
+	 * footer Cancel is disabled while a clone job is pending (which is exactly what a stuck clone
+	 * looks like), so this uses the Close button, which stays enabled.
+	 */
 	async dismissCloneDialogIfOpen(): Promise<void> {
 		// Probe only: skip cleanup when no dialog is open.
 		if (!(await this.cloneDialog().isVisible())) return;
-		// The dialog's own Cancel releases the backdrop that would block the settings close, and it
-		// cannot reach the app if the dialog is already gone.
-		await click(this.cloneDialog().getByRole("button", { name: "Cancel" }));
+		await click(this.cloneDialog().getByRole("button", { name: "Close" }));
 		await expectElementToBeHidden(
 			this.cloneDialog(),
 			"The Clone dialog should close between tests",

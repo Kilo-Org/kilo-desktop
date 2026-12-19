@@ -272,6 +272,47 @@ describe("the Kilo server", () => {
 			});
 		});
 
+		it("lets connect wait for the new start when a racing restart follows an in-flight start that hit moved-to-v2", async () => {
+			const { kernel, server } = await boot([], { showWindow: false });
+			let releaseStart!: () => void;
+			const firstStart = new Promise<void>((resolve) => {
+				releaseStart = resolve;
+			});
+			let releaseNewStart!: () => void;
+			const newStart = new Promise<void>((resolve) => {
+				releaseNewStart = resolve;
+			});
+			let markNewStartBegun!: () => void;
+			const newStartBegun = new Promise<void>((resolve) => {
+				markNewStartBegun = resolve;
+			});
+			server.startGate = firstStart;
+			server.startFailure = moved;
+			// Mirror KiloServerManager.restart(): await the in-flight start before spawning anew.
+			server.restart.mockImplementation(async () => {
+				await firstStart;
+				server.input.onStatusChange(moved);
+				server.startFailure = undefined;
+				server.startGate = newStart;
+				await server.stop();
+				const started = server.ensureRunning();
+				markNewStartBegun();
+				return started;
+			});
+
+			const shown = kernel.windowShown();
+			await eventually(() => expect(server.isStarting).toBe(true));
+			const restartPromise = serverOf(kernel).methods.restart(undefined);
+			releaseStart();
+			await newStartBegun;
+
+			const connecting = serverOf(kernel).methods.connect(undefined);
+			releaseNewStart();
+
+			await expect(connecting).resolves.toMatchObject({ version: "7.8.17" });
+			await Promise.all([restartPromise, shown]);
+		});
+
 		it("does not let a debounced env restart respawn Kilo after an in-flight start hits moved-to-v2", async () => {
 			const env = serverEnvContributor("acme.env", { FOO: "1" });
 			const { kernel, server } = await boot([env.registration], {

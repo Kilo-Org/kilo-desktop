@@ -313,7 +313,8 @@ export async function activateAgent(
 						next.message,
 						next.detail ? { detail: next.detail } : undefined,
 					);
-				} else if (next.status === "ready" || next.status === "error") {
+				} else if (next.status !== "stopped") {
+					// A new start (or its outcome) supersedes the last one; it latches again if it exits 78 too.
 					movedToV2 = undefined;
 				}
 				status.setState(publicStatus(next));

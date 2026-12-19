@@ -7,7 +7,11 @@ const signInRequiredToolMessage = (audience: "kilo" | "external") =>
 	`${SIGN_IN_REQUIRED_TOOL_ERROR_CODE} The ${audience} caller is not signed in to Kilo.`;
 
 import { HTML_RENDER_TOOL_NAME as HTML_RENDER_AGENT_TOOL_NAME } from "../../contracts";
-import { createActivityGroupBy, createTurnWorkGroupBy } from "./activity-grouping";
+import {
+	createActivityGroupBy,
+	createTurnWorkGroupBy,
+	finalReplyMarkdown,
+} from "./activity-grouping";
 import { setStandaloneToolCalls } from "./standalone-tool-calls";
 
 const context: GroupByContext = {};
@@ -325,6 +329,69 @@ describe("createTurnWorkGroupBy", () => {
 			["group-turn-work", "group-delegation-0"],
 			["group-turn-work", "group-delegation-0"],
 		]);
+	});
+});
+
+describe("finalReplyMarkdown", () => {
+	it("joins consecutive trailing answer parts across hidden step markers and trailing todo/page parts", () => {
+		const parts = [
+			toolPart("read-1", "read"),
+			textPart("Checking files..."),
+			toolPart("bash-1", "bash"),
+			textPart("First paragraph"),
+			dataPart("opencode-step-finish"),
+			dataPart("opencode-step-start"),
+			textPart("Second paragraph"),
+			toolPart("todo-1", "todowrite"),
+			pagePart("page-1"),
+		];
+		expect(finalReplyMarkdown(parts)).toBe("First paragraph\n\nSecond paragraph");
+	});
+
+	it("skips trailing non-work tool calls like hidden plan writes and standalone cards while stopping at foldable work", () => {
+		const hiddenPlanCallIds = new Set(["write-plan"]);
+		const standaloneContext: GroupByContext = {
+			toolUIs: { custom_card: [{ render: () => null, standalone: true }] },
+		};
+		expect(
+			finalReplyMarkdown(
+				[
+					toolPart("read-1", "read"),
+					textPart("Plan ready"),
+					toolPart("write-plan", "write"),
+					toolPart("card-1", "custom_card"),
+				],
+				standaloneContext,
+				{ hiddenPlanCallIds },
+			),
+		).toBe("Plan ready");
+		expect(
+			finalReplyMarkdown(
+				[
+					toolPart("card-1", "custom_card"),
+					textPart("Private progress"),
+					toolPart("bash-1", "bash"),
+					textPart("Final answer"),
+				],
+				standaloneContext,
+			),
+		).toBe("Final answer");
+	});
+
+	it("returns undefined when the turn ends in real work, reasoning, or a failed hoisted page", () => {
+		expect(finalReplyMarkdown([textPart("Progress"), toolPart("task-1", "task")])).toBeUndefined();
+		expect(
+			finalReplyMarkdown([
+				textPart("Progress"),
+				{ type: "reasoning", text: "Thinking" } as PartState,
+			]),
+		).toBeUndefined();
+		expect(
+			finalReplyMarkdown([
+				textPart("Building chart"),
+				{ ...pagePart("page-1"), status: { type: "incomplete", reason: "error" } } as PartState,
+			]),
+		).toBeUndefined();
 	});
 });
 

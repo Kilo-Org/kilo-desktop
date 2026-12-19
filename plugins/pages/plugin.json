@@ -3,10 +3,11 @@
 	"id": "kilo.pages",
 	"displayName": "Pages",
 	"version": "1.0.0",
-	"description": "Shows which Pages were read or updated in chat tool calls, with external links to open them in your browser.",
+	"description": "Publish a reply to Pages and open Pages from chat tool calls.",
 	"web": "./src/web/index.ts",
 	"requires": {
 		"kernel/os": "optional",
+		"kilo.chat/message-action": "optional",
 		"kilo.chat/tool-renderer": "optional"
 	},
 	"permissions": {
@@ -14,6 +15,16 @@
 	},
 	"contributes": {
 		"extensions": {
+			"kilo.chat/message-action": [
+				{
+					"id": "publish-to-pages",
+					"title": "Publish to Pages",
+					"mcp": {
+						"urls": ["https://pages-dev.kiloapps.io/mcp", "https://draft.quill.pub/mcp"],
+						"tools": ["create_page"]
+					}
+				}
+			],
 			"kilo.chat/tool-renderer": [
 				{
 					"id": "pages-tools",

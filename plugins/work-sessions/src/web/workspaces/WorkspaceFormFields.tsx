@@ -189,7 +189,7 @@ export function WorkspaceFormFields({
 												key={folder.path}
 												size="sm"
 												role="listitem"
-												className="flex-nowrap gap-2 px-2 py-1"
+												className="flex-col items-stretch gap-0.5 px-2 py-1"
 												render={
 													<motion.div
 														layout="position"
@@ -202,60 +202,62 @@ export function WorkspaceFormFields({
 													/>
 												}
 											>
-												<ItemMedia
-													variant="icon"
-													className={cn(unavailable ? "text-warning" : "text-muted-foreground")}
-												>
-													{unavailable ? <FolderXIcon /> : <FolderIcon />}
-												</ItemMedia>
-												<ItemContent className="min-w-0">
-													<Tooltip>
-														<TooltipTrigger
-															render={<ItemTitle className="max-w-full cursor-default" />}
-														>
-															{folderName(folder.path)}
-														</TooltipTrigger>
-														<TooltipContent className="max-w-sm font-mono break-all">
-															{folder.path}
-														</TooltipContent>
-													</Tooltip>
-													{unavailable ? (
-														<p
-															className="text-warning text-xs"
-															data-qa-id="workspace-folder-unavailable"
-														>
-															This folder is unavailable. Select its new location or remove it.
-														</p>
-													) : null}
-												</ItemContent>
-												<ItemActions className="gap-1">
-													{folder.isPrimary ? (
-														<span className="bg-primary-soft text-primary-soft-foreground rounded-full px-2 py-0.5 text-xs font-medium">
-															Primary
-														</span>
-													) : (
+												<div className="flex w-full flex-nowrap items-center gap-2">
+													<ItemMedia
+														variant="icon"
+														className={cn(unavailable ? "text-warning" : "text-muted-foreground")}
+													>
+														{unavailable ? <FolderXIcon /> : <FolderIcon />}
+													</ItemMedia>
+													<ItemContent className="min-w-0">
+														<Tooltip>
+															<TooltipTrigger
+																render={<ItemTitle className="max-w-full cursor-default" />}
+															>
+																{folderName(folder.path)}
+															</TooltipTrigger>
+															<TooltipContent className="max-w-sm font-mono break-all">
+																{folder.path}
+															</TooltipContent>
+														</Tooltip>
+													</ItemContent>
+													<ItemActions className="gap-1">
+														{folder.isPrimary ? (
+															<span className="bg-primary-soft text-primary-soft-foreground rounded-full px-2 py-0.5 text-xs font-medium">
+																Primary
+															</span>
+														) : (
+															<Button
+																type="button"
+																variant="ghost"
+																size="xs"
+																className="opacity-0 group-focus-within/item:opacity-100 group-hover/item:opacity-100"
+																onClick={() => makePrimary(folder.path)}
+															>
+																Make primary
+															</Button>
+														)}
 														<Button
 															type="button"
 															variant="ghost"
-															size="xs"
-															className="opacity-0 group-focus-within/item:opacity-100 group-hover/item:opacity-100"
-															onClick={() => makePrimary(folder.path)}
+															size="icon-xs"
+															aria-label={`Remove ${folder.path}`}
+															className="-mr-1.5"
+															disabled={!canPickDirectories && folders.length === 1}
+															onClick={() => removeFolder(folder.path)}
 														>
-															Make primary
+															<XIcon />
 														</Button>
-													)}
-													<Button
-														type="button"
-														variant="ghost"
-														size="icon-xs"
-														aria-label={`Remove ${folder.path}`}
-														className="-mr-1.5"
-														disabled={!canPickDirectories && folders.length === 1}
-														onClick={() => removeFolder(folder.path)}
+													</ItemActions>
+												</div>
+												{unavailable ? (
+													<p
+														className="text-warning pl-5.5 text-xs"
+														data-qa-id="workspace-folder-unavailable"
 													>
-														<XIcon />
-													</Button>
-												</ItemActions>
+														This folder is unavailable.
+													</p>
+												) : null}
 											</Item>
 										);
 									})}

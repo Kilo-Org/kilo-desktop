@@ -15,6 +15,11 @@ const LEGACY_OWNERSHIP_SIDECAR_FILENAMES = [
 	".anaconda-desktop-managed.json",
 ] as const;
 const OBSOLETE_LOCAL_PROVIDER_ENTRY_NAME = "anaconda-local";
+// Builds before the data version guard rewrite any other version as their own
+// (4, or 5 from #455 on), keeping only the fields they know.
+// Raise this only alongside the data version (apps/desktop dataVersion.ts),
+// which keeps older builds off newer data; until then, add only fields they
+// can safely drop.
 const SIDECAR_SCHEMA_VERSION = 5;
 
 export type KiloConfigEntry = Readonly<Record<string, unknown>>;
@@ -84,6 +89,8 @@ type ScalarRecordKey = "defaults" | "pending";
 interface SidecarReadResult {
 	readonly sidecar: Sidecar;
 	readonly requiresMigration: boolean;
+	/** Written by a newer build: read it, but never migrate or write it. */
+	readonly newer?: boolean;
 }
 
 interface ExistingConfig {
@@ -116,6 +123,14 @@ function withScalarRecord(sidecar: Sidecar, field: ScalarRecordKey, value: unkno
 		),
 	);
 	return Object.keys(record).length > 0 ? { ...sidecar, [field]: record } : sidecar;
+}
+
+function withScalarRecords(sidecar: Sidecar, parsed: Record<string, unknown>): Sidecar {
+	return withScalarRecord(
+		withScalarRecord(sidecar, "defaults", parsed.defaults),
+		"pending",
+		parsed.pending,
+	);
 }
 
 /** The sidecar with `field` set to `record`, or without it when empty. */
@@ -156,25 +171,35 @@ function sidecarFromKeys(
 function parseSidecar(
 	raw: string,
 	flatKey: "ownedEntryIds" | "managed",
-): { sidecar: Sidecar; requiresMigration: boolean } | undefined {
+): SidecarReadResult | undefined {
 	try {
 		const parsed: unknown = JSON.parse(raw);
 		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
 		const parsedRecord = parsed as Record<string, unknown>;
+		const version = typeof parsedRecord.version === "number" ? parsedRecord.version : 0;
 		const keysValue = parsedRecord.ownedEntryKeys;
-		if (Array.isArray(keysValue)) {
-			const keys = keysValue.filter((entry): entry is string => typeof entry === "string");
+		const keys = Array.isArray(keysValue)
+			? keysValue.filter((entry): entry is string => typeof entry === "string")
+			: undefined;
+		// Whatever shape a newer format has, it is never "owns nothing": that
+		// would let this build overwrite or delete it.
+		if (version > SIDECAR_SCHEMA_VERSION) {
 			return {
-				sidecar: withScalarRecord(
-					withScalarRecord(
-						sidecarFromKeys(keys, parsedRecord.owners, (key) => key),
-						"defaults",
-						parsedRecord.defaults,
-					),
-					"pending",
-					parsedRecord.pending,
+				sidecar: withScalarRecords(
+					sidecarFromKeys(keys ?? [], parsedRecord.owners, (key) => key),
+					parsedRecord,
 				),
-				requiresMigration: parsedRecord.version !== SIDECAR_SCHEMA_VERSION,
+				requiresMigration: false,
+				newer: true,
+			};
+		}
+		if (keys) {
+			return {
+				sidecar: withScalarRecords(
+					sidecarFromKeys(keys, parsedRecord.owners, (key) => key),
+					parsedRecord,
+				),
+				requiresMigration: version < SIDECAR_SCHEMA_VERSION,
 			};
 		}
 		const entryIdsValue = parsedRecord[flatKey];
@@ -251,6 +276,7 @@ async function readSidecar(configDirectory: string): Promise<SidecarReadResult> 
 	);
 
 	if (current.kind === "parsed") {
+		if (current.result.newer) return current.result;
 		// A legacy sidecar beside the current one comes from an older build that
 		// ran after the rename (e.g. switching branches that share a profile).
 		// Its entries were still written by Desktop, so fold them in; ignoring
@@ -686,6 +712,7 @@ export class KiloConfigManager {
 		}
 
 		const sidecarResult = await readSidecar(this.#configDirectory);
+		if (sidecarResult.newer) return this.#skipNewerFormat(section, entryName);
 		const sidecar = sidecarResult.sidecar;
 		if (sidecarResult.requiresMigration) {
 			await migrateSidecar(this.#configDirectory, sidecar);
@@ -747,6 +774,13 @@ export class KiloConfigManager {
 		};
 	}
 
+	/** This build could drop what a newer one added to the ownership file, so it leaves it be. */
+	#skipNewerFormat(section: string, entryName: string): KiloConfigMutationOutcome {
+		const reason = "a newer Kilo Desktop wrote the ownership file";
+		this.#logger.warn(`Leaving ${section}["${entryName}"] alone: ${reason}.`);
+		return { kind: "skipped-error", reason };
+	}
+
 	async #setDefault(
 		sourceId: string,
 		section: KiloDefaultSection,
@@ -767,6 +801,7 @@ export class KiloConfigManager {
 			return { kind: "skipped-error", reason: existing.reason };
 		}
 		const sidecarResult = await readSidecar(this.#configDirectory);
+		if (sidecarResult.newer) return this.#skipNewerFormat(section, name);
 		const sidecar = sidecarResult.sidecar;
 		if (sidecarResult.requiresMigration) await migrateSidecar(this.#configDirectory, sidecar);
 
@@ -828,6 +863,7 @@ export class KiloConfigManager {
 		}
 
 		const sidecarResult = await readSidecar(this.#configDirectory);
+		if (sidecarResult.newer) return this.#skipNewerFormat("provider", entryName);
 		let sidecar = sidecarResult.sidecar;
 		if (sidecarResult.requiresMigration) await migrateSidecar(this.#configDirectory, sidecar);
 

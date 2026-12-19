@@ -19,6 +19,8 @@ import { lstatSync, readlinkSync, renameSync, statSync, symlinkSync, type Stats 
 import { hostname } from "node:os";
 import path from "node:path";
 
+import { checkDataFolder } from "./dataVersion.js";
+
 export const PREVIEW_PROFILE_NAME = "Kilo Desktop Preview";
 
 export type PreviewProfileAdoption =
@@ -30,7 +32,8 @@ type SkipReason =
 	| "no-preview-profile"
 	| "preview-profile-in-use"
 	| "shared-profile-in-use"
-	| "shared-profile-newer";
+	| "shared-profile-newer"
+	| "shared-data-newer";
 
 export interface ProfileFileSystem {
 	lstat(target: string): Stats | undefined;
@@ -58,6 +61,11 @@ export function adoptPreviewProfile(
 	// A running post-share build keeps writing into an open folder even after
 	// it is renamed on macOS and Linux, so its data would land in the backup.
 	if (sharedExists && isProfileLocked(shared, fs)) return skipped("shared-profile-in-use");
+	// Data from a higher data version is left where it is, so the data version
+	// check refuses it instead of this build starting on the older Preview data.
+	if (sharedExists && checkDataFolder(shared).kind === "newer") {
+		return skipped("shared-data-newer");
+	}
 	if (sharedExists && lastUsed(shared, fs) > lastUsed(preview, fs)) {
 		return skipped("shared-profile-newer");
 	}

@@ -47,6 +47,7 @@ import {
 import { workspaceGlyphStyle } from "../workspace-glyph-style";
 import { WorkspaceMemoryInstructions } from "./WorkspaceMemoryInstructions";
 import { WorkspaceModels } from "./WorkspaceModels";
+import { LeaveForGlobalDefaults } from "./settings-scope";
 import { WorkspaceOverview } from "./WorkspaceOverview";
 import { WorkspacePermissions } from "./WorkspacePermissions";
 
@@ -167,12 +168,15 @@ function resolvePageId(groups: readonly PageGroup[], id: BuiltInPageId): PageId 
  */
 export function WorkspaceSettingsDialog({
 	workspace,
+	initialPage = "overview",
 	workspaces,
 	unavailableFolderIds,
 	onClose,
 	onWorkspaceChange,
 }: {
 	workspace: Workspace;
+	/** The page to open on: a built-in page id, e.g. `models`. */
+	initialPage?: string;
 	workspaces: readonly Workspace[];
 	unavailableFolderIds: readonly string[];
 	onClose(): void;
@@ -180,60 +184,62 @@ export function WorkspaceSettingsDialog({
 }) {
 	const groups = usePageGroups();
 	const pages = groups.flatMap((group) => group.pages);
-	const [pageId, setPageId] = useState<PageId>("overview");
+	const [pageId, setPageId] = useState<PageId>(initialPage);
 	const page = pages.find((candidate) => candidate.id === pageId) ?? pages[0]!;
 	const pageTitles = Object.fromEntries(
 		BUILT_IN_GROUPS.flatMap((group) => group.pages).map((builtIn) => [builtIn.id, builtIn.title]),
 	) as Record<BuiltInPageId, string>;
 
 	return (
-		<Dialog open onOpenChange={(open) => !open && onClose()}>
-			<DialogContent
-				data-qa-id="workspace-settings-dialog"
-				className="flex h-[min(52rem,calc(100%-4rem))] w-[min(80rem,calc(100%-4rem))] gap-0 overflow-hidden rounded-[14px] p-0 sm:max-w-none"
-			>
-				<DialogTitle className="sr-only">{`${workspace.name} settings`}</DialogTitle>
-				<nav
-					aria-label="Workspace settings"
-					className="bg-muted/40 flex w-60 shrink-0 flex-col gap-2 border-r p-2"
+		<LeaveForGlobalDefaults onLeave={onClose}>
+			<Dialog open onOpenChange={(open) => !open && onClose()}>
+				<DialogContent
+					data-qa-id="workspace-settings-dialog"
+					className="flex h-[min(52rem,calc(100%-4rem))] w-[min(80rem,calc(100%-4rem))] gap-0 overflow-hidden rounded-[14px] p-0 sm:max-w-none"
 				>
-					<SettingsNav
-						groups={groups}
-						pageId={page.id}
-						onPageChange={setPageId}
-						switcher={
-							<WorkspaceSwitcher
-								workspace={workspace}
-								workspaces={workspaces}
-								onWorkspaceChange={onWorkspaceChange}
-							/>
-						}
-					/>
-				</nav>
-				<div className="min-w-0 flex-1 overflow-y-auto">
-					<div className="mx-auto w-full max-w-3xl px-6 py-6 lg:px-12">
-						{page.id === "overview" ? (
-							<WorkspaceOverview
-								workspace={workspace}
-								unavailableFolderIds={unavailableFolderIds}
-								pageTitles={pageTitles}
-								onOpenPage={(id) => setPageId(resolvePageId(groups, id))}
-							/>
-						) : page.id === "memory" ? (
-							<WorkspaceMemoryInstructions workspace={workspace} />
-						) : page.id === "models" ? (
-							<WorkspaceModels workspace={workspace} />
-						) : page.id === "permissions" ? (
-							<WorkspacePermissions workspace={workspace} />
-						) : page.contributed ? (
-							<page.contributed.component workspace={workspace} />
-						) : (
-							<UpcomingPage page={page} />
-						)}
+					<DialogTitle className="sr-only">{`${workspace.name} settings`}</DialogTitle>
+					<nav
+						aria-label="Workspace settings"
+						className="bg-muted/40 flex w-60 shrink-0 flex-col gap-2 border-r p-2"
+					>
+						<SettingsNav
+							groups={groups}
+							pageId={page.id}
+							onPageChange={setPageId}
+							switcher={
+								<WorkspaceSwitcher
+									workspace={workspace}
+									workspaces={workspaces}
+									onWorkspaceChange={onWorkspaceChange}
+								/>
+							}
+						/>
+					</nav>
+					<div className="min-w-0 flex-1 overflow-y-auto">
+						<div className="mx-auto w-full max-w-3xl px-6 py-6 lg:px-12">
+							{page.id === "overview" ? (
+								<WorkspaceOverview
+									workspace={workspace}
+									unavailableFolderIds={unavailableFolderIds}
+									pageTitles={pageTitles}
+									onOpenPage={(id) => setPageId(resolvePageId(groups, id))}
+								/>
+							) : page.id === "memory" ? (
+								<WorkspaceMemoryInstructions workspace={workspace} />
+							) : page.id === "models" ? (
+								<WorkspaceModels workspace={workspace} />
+							) : page.id === "permissions" ? (
+								<WorkspacePermissions workspace={workspace} />
+							) : page.contributed ? (
+								<page.contributed.component workspace={workspace} />
+							) : (
+								<UpcomingPage page={page} />
+							)}
+						</div>
 					</div>
-				</div>
-			</DialogContent>
-		</Dialog>
+				</DialogContent>
+			</Dialog>
+		</LeaveForGlobalDefaults>
 	);
 }
 
@@ -361,7 +367,7 @@ function UpcomingPage({ page }: { page: Page }) {
 					</EmptyMedia>
 					<EmptyTitle>Coming soon</EmptyTitle>
 					<EmptyDescription>
-						{page.upcoming} Until then, this workspace uses your app settings.
+						{page.upcoming} Until then, this workspace follows Global Defaults.
 					</EmptyDescription>
 				</EmptyHeader>
 			</Empty>

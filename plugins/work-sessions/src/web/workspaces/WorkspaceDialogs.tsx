@@ -45,7 +45,7 @@ export type WorkspaceDialogState =
 	| null
 	| { mode: "manage" }
 	| { mode: "create" }
-	| { mode: "edit"; workspace: Workspace }
+	| { mode: "edit"; workspace: Workspace; page?: string }
 	| { mode: "delete"; workspace: Workspace };
 
 type WorkspaceDialogsProps = {
@@ -81,6 +81,7 @@ function WorkspaceDialogs({
 		return (
 			<WorkspaceSettingsDialog
 				workspace={props.dialog.workspace}
+				{...(props.dialog.page ? { initialPage: props.dialog.page } : {})}
 				workspaces={props.workspaces}
 				unavailableFolderIds={props.unavailableFolderIds}
 				onClose={onClose}
@@ -234,7 +235,10 @@ function resolveDialog(
 ): Exclude<WorkspaceDialogState, null> | null {
 	if (input.mode === "create" || input.mode === "manage") return input;
 	const workspace = workspaces.find((candidate) => candidate.id === input.workspaceId);
-	return workspace ? { mode: input.mode, workspace } : null;
+	if (!workspace) return null;
+	return input.mode === "edit" && input.page
+		? { mode: "edit", workspace, page: input.page }
+		: { mode: input.mode, workspace };
 }
 
 /**

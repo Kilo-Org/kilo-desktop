@@ -34,7 +34,14 @@ export function activateWorkspaces(sdk: PluginSdk): void {
 	command("manage-workspaces", () => ({ mode: "manage" }));
 	command("edit-workspace", (args) => {
 		const workspace = workspaceFromArgs(sdk, args);
-		return workspace ? { mode: "edit", workspaceId: workspace.id } : null;
+		if (!workspace) return null;
+		const page =
+			typeof args === "object" &&
+			args !== null &&
+			typeof (args as { page?: unknown }).page === "string"
+				? (args as { page: string }).page
+				: undefined;
+		return { mode: "edit", workspaceId: workspace.id, ...(page ? { page } : {}) };
 	});
 	command("delete-workspace", (args) => {
 		const workspace = workspaceFromArgs(sdk, args);

@@ -23,6 +23,7 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { PermissionDecision, PermissionRuleEntry, Workspace } from "../../../contracts";
 import { useWorkspacePermissions } from "./useWorkspacePermissions";
+import { GlobalDefaultsLink } from "./settings-scope";
 
 type Action = PermissionRuleEntry["action"];
 
@@ -39,7 +40,7 @@ const DECISION_STYLE: Record<PermissionDecision["decision"], { label: string; cl
 		blocked: { label: "Blocked", className: "text-destructive" },
 	};
 
-/** App rules shown before "Show all", so the decision log stays in view. */
+/** Global Defaults rules shown before "Show all", so the decision log stays in view. */
 const COLLAPSED_APP_RULES = 5;
 
 const COLUMNS = "grid grid-cols-[6.5rem_minmax(0,1fr)_6rem_8.5rem_1.75rem] items-center gap-3";
@@ -69,7 +70,7 @@ function timeAgo(at: number, now: number): string {
  * approval and block made in the workspace's chats.
  */
 export function WorkspacePermissions({ workspace }: { workspace: Workspace }) {
-	const permissions = useWorkspacePermissions(workspace);
+	const permissions = useWorkspacePermissions({ kind: "workspace", workspace });
 	const [adding, setAdding] = useState(false);
 	const [showAllGlobal, setShowAllGlobal] = useState(false);
 	const globalRules = permissions.rules?.global ?? [];
@@ -85,8 +86,9 @@ export function WorkspacePermissions({ workspace }: { workspace: Workspace }) {
 				<div className="flex items-end gap-4">
 					<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 						<h2 className="text-sm font-medium">Auto-approve rules</h2>
-						<p className="text-muted-foreground text-sm leading-snug">
-							Workspace rules are checked first, then App rules
+						<p className="text-muted-foreground flex items-center gap-1 text-sm leading-snug">
+							Workspace rules are checked first, then Global Defaults
+							<GlobalDefaultsLink page="permissions" label="Open rules in Global Defaults" />
 						</p>
 					</div>
 					<Button
@@ -146,7 +148,9 @@ export function WorkspacePermissions({ workspace }: { workspace: Workspace }) {
 							onClick={() => setShowAllGlobal((shown) => !shown)}
 							className="text-muted-foreground hover:bg-state-hover hover:text-foreground w-full px-3 py-2.5 text-left text-xs font-medium transition-colors"
 						>
-							{showAllGlobal ? "Show fewer App rules" : `Show all ${globalRules.length} App rules`}
+							{showAllGlobal
+								? "Show fewer Global Defaults rules"
+								: `Show all ${globalRules.length} Global Defaults rules`}
 						</button>
 					) : null}
 					{permissions.rules &&
@@ -207,7 +211,7 @@ function RuleRow({
 					)}
 					aria-hidden
 				/>
-				{isGlobal ? "From App" : "This workspace"}
+				{isGlobal ? "Global Defaults" : "This workspace"}
 			</td>
 			<td>
 				{onRemove ? (

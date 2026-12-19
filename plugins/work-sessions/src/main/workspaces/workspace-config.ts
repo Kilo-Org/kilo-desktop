@@ -9,10 +9,12 @@ import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from 
 import { randomUUID } from "node:crypto";
 
 import { KernelError, type PluginSdk } from "@kilo-desktop/kernel";
+import { KiloServer } from "@kilo-desktop/plugin-core/contracts";
 
 import {
 	WorkspaceConfig,
 	Workspaces,
+	type GlobalOverrides,
 	type InstructionFile,
 	type PermissionRules,
 	type WorkspaceModels,
@@ -38,6 +40,8 @@ const DISCOVERED_WORKSPACE_FILES = ["AGENTS.md", "CLAUDE.md", "CONTEXT.md"];
 const DISCOVERED_GLOBAL_FILES = ["AGENTS.md"];
 
 export interface WorkspaceConfigOptions {
+	/** Makes Kilo load a directory's config again; kilo.core's `disposeInstance` by default. */
+	readonly reloadDirectory?: (directory: string) => Promise<void>;
 	readonly createId?: () => string;
 	readonly now?: () => number;
 	/** The Kilo CLI's global config directory; defaults to `$XDG_CONFIG_HOME/kilo` or `~/.config/kilo`. */
@@ -73,34 +77,62 @@ export function activateWorkspaceConfig(
 		if (!primary) throw new KernelError("VALIDATION", "This workspace has no folders.");
 		return primary.path;
 	};
-	const listFiles = async (workspaceId: string) => ({
+	/** A workspace's primary folder, or the global config directory for Global Defaults (`null`). */
+	const folderOf = (scope: string | null) => (scope === null ? globalDir : primaryFolder(scope));
+	const workspaceFolders = () =>
+		(sdk.domainObjects.get(Workspaces)?.getState().workspaces ?? []).flatMap((workspace) => {
+			const primary = workspace.folders.find((folder) => folder.isPrimary) ?? workspace.folders[0];
+			return primary ? [{ workspaceId: workspace.id, folder: primary.path }] : [];
+		});
+	// Kilo reads config only when it loads a directory, so a change is picked up by reloading:
+	// the workspace's folder, or every workspace's for Global Defaults.
+	const reloadDirectory =
+		options.reloadDirectory ??
+		(async (directory: string) => {
+			await sdk.domainObjects.get(KiloServer)?.methods.disposeInstance({ directory });
+		});
+	const reload = async (scope: string | null) => {
+		const folders =
+			scope === null ? workspaceFolders().map((entry) => entry.folder) : [primaryFolder(scope)];
+		await Promise.all(
+			folders.map((folder) =>
+				reloadDirectory(folder).catch((error: unknown) =>
+					sdk.logger.warn("Could not reload Kilo's config", error),
+				),
+			),
+		);
+	};
+	const listFiles = async (scope: string | null) => ({
 		files: [
-			...(await instructionFilesIn(
-				primaryFolder(workspaceId),
-				"workspace",
-				DISCOVERED_WORKSPACE_FILES,
-			)),
+			...(scope === null
+				? []
+				: await instructionFilesIn(primaryFolder(scope), "workspace", DISCOVERED_WORKSPACE_FILES)),
 			...(await instructionFilesIn(globalDir, "global", DISCOVERED_GLOBAL_FILES)),
 		],
 	});
 
-	const readRules = async (workspaceId: string): Promise<PermissionRules> => {
-		const [workspace, global] = await Promise.all([
-			readConfig(primaryFolder(workspaceId)),
-			readConfig(globalDir),
-		]);
+	const readRules = async (scope: string | null): Promise<PermissionRules> => {
+		const global = permissionRulesIn((await readConfig(globalDir)).permission);
+		if (scope === null) return { workspace: global, global: [] };
+		const workspace = await readConfig(primaryFolder(scope));
+		return { workspace: permissionRulesIn(workspace.permission), global };
+	};
+	const scopedModels = async (scope: string | null): Promise<WorkspaceModels> => {
+		const models = await readModels(folderOf(scope), globalDir);
+		if (scope !== null) return models;
 		return {
-			workspace: permissionRulesIn(workspace.permission),
-			global: permissionRulesIn(global.permission),
+			workspace: models.global,
+			global: { model: null, smallModel: null, effort: null },
+			defaultAgent: models.defaultAgent,
 		};
 	};
 	const setRule = async (
-		workspaceId: string,
+		workspaceId: string | null,
 		tool: string,
 		pattern: string,
 		action: "allow" | "ask" | "deny" | undefined,
 	) => {
-		await editConfig(primaryFolder(workspaceId), (config) => {
+		await editConfig(folderOf(workspaceId), (config) => {
 			const permission = isRecord(config.permission)
 				? config.permission
 				: typeof config.permission === "string"
@@ -118,6 +150,7 @@ export function activateWorkspaceConfig(
 			if (next === undefined && remaining.length === 0) return [[["permission"], undefined]];
 			return [[["permission", tool], next]];
 		});
+		await reload(workspaceId);
 		return readRules(workspaceId);
 	};
 
@@ -139,15 +172,16 @@ export function activateWorkspaceConfig(
 			summary: ({ workspaceId }) => summarize(primaryFolder(workspaceId)),
 			instructionFiles: ({ workspaceId }) => listFiles(workspaceId),
 			addInstructionFiles: async ({ workspaceId, paths }) => {
-				const folder = primaryFolder(workspaceId);
+				const folder = folderOf(workspaceId);
 				await editInstructions(folder, (entries) => [
 					...new Set([...entries, ...paths.map((file) => entryFor(folder, file))]),
 				]);
+				await reload(workspaceId);
 				return listFiles(workspaceId);
 			},
-			models: ({ workspaceId }) => readModels(primaryFolder(workspaceId), globalDir),
+			models: ({ workspaceId }) => scopedModels(workspaceId),
 			setModels: async ({ workspaceId, model, smallModel, effort }) => {
-				const folder = primaryFolder(workspaceId);
+				const folder = folderOf(workspaceId);
 				const { defaultAgent } = await readModels(folder, globalDir);
 				const valueOf = (next: string | null) => (next === null ? undefined : next);
 				await editConfig(folder, () => [
@@ -157,7 +191,39 @@ export function activateWorkspaceConfig(
 						? []
 						: [[["agent", defaultAgent, "variant"], valueOf(effort)] as const]),
 				]);
-				return readModels(folder, globalDir);
+				await reload(workspaceId);
+				return scopedModels(workspaceId);
+			},
+			globalOverrides: async () => {
+				const global = await readConfig(globalDir);
+				const overrides: GlobalOverrides["overrides"] = {
+					model: [],
+					smallModel: [],
+					effort: [],
+					instructions: [],
+					permissions: [],
+					mcp: [],
+				};
+				await Promise.all(
+					workspaceFolders().map(async ({ workspaceId, folder }) => {
+						const config = await readConfig(folder);
+						const agent =
+							stringAt(config.default_agent) ?? stringAt(global.default_agent) ?? CLI_DEFAULT_AGENT;
+						const values = modelValues(config, agent);
+						const add = (setting: keyof typeof overrides, value: string | null) =>
+							value && overrides[setting].push({ workspaceId, value });
+						add("model", values.model);
+						add("smallModel", values.smallModel);
+						add("effort", values.effort);
+						const listed = Array.isArray(config.instructions) ? config.instructions.length : 0;
+						add("instructions", listed > 0 ? plural(listed, "file") : null);
+						const rules = permissionRulesIn(config.permission).length;
+						add("permissions", rules > 0 ? plural(rules, "rule") : null);
+						const servers = mcpServersIn(config).length;
+						add("mcp", servers > 0 ? plural(servers, "MCP") : null);
+					}),
+				);
+				return { overrides };
 			},
 			mcpServers: async ({ workspaceId }) => ({
 				servers: mcpServersIn(await readConfig(primaryFolder(workspaceId))),
@@ -174,6 +240,7 @@ export function activateWorkspaceConfig(
 					const others = Object.keys(servers).filter((key) => key !== name);
 					return [[others.length > 0 ? ["mcp", name] : ["mcp"], undefined]];
 				});
+				await reload(workspaceId);
 				return { servers: mcpServersIn(await readConfig(folder)) };
 			},
 			agentDisabledIn: async ({ name }) => {
@@ -205,11 +272,13 @@ export function activateWorkspaceConfig(
 					const others = Object.keys(agents).filter((key) => key !== name);
 					return [[others.length > 0 ? ["agent", name] : ["agent"], undefined]];
 				});
+				await reload(workspaceId);
 			},
 			removeInstructionFile: async ({ workspaceId, entry }) => {
-				await editInstructions(primaryFolder(workspaceId), (entries) =>
+				await editInstructions(folderOf(workspaceId), (entries) =>
 					entries.filter((candidate) => candidate !== entry),
 				);
+				await reload(workspaceId);
 				return listFiles(workspaceId);
 			},
 		},

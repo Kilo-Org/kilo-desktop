@@ -67,5 +67,10 @@ export const WORKSPACE_DIALOGS_KEY = "kilo.work-sessions/workspace-dialogs";
 export type WorkspaceDialogInput =
 	| { readonly mode: "create" }
 	| { readonly mode: "manage" }
-	| { readonly mode: "edit"; readonly workspaceId: string }
+	| {
+			readonly mode: "edit";
+			readonly workspaceId: string;
+			/** The workspace settings page to open on (`overview` by default), e.g. `models`. */
+			readonly page?: string;
+	  }
 	| { readonly mode: "delete"; readonly workspaceId: string };

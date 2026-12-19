@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KernelDialogs } from "@kilo-desktop/kernel";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 
-import { WorkspaceConfig, type InstructionFile, type Workspace } from "../../../contracts";
+import { WorkspaceConfig, type InstructionFile } from "../../../contracts";
+import { scopeId, scopeKey, type SettingsScope } from "./settings-scope";
 
 const errorMessage = (reason: unknown, fallback: string) =>
 	reason instanceof Error && reason.message ? reason.message : fallback;
@@ -14,17 +15,17 @@ const errorMessage = (reason: unknown, fallback: string) =>
  * workspace kilo.json's `instructions`; the list they return replaces the
  * cached one.
  */
-export function useInstructionFiles(workspace: Workspace) {
+export function useInstructionFiles(scope: SettingsScope) {
+	const workspaceId = scopeId(scope);
 	const config = useDomainObject(WorkspaceConfig);
 	const dialogs = useDomainObject(KernelDialogs);
 	const queryClient = useQueryClient();
-	const queryKey = ["kilo.work-sessions", "instruction-files", workspace.id, workspace.updatedAt];
+	const queryKey = ["kilo.work-sessions", "instruction-files", ...scopeKey(scope)];
 	const files = useQuery({
 		queryKey,
 		enabled: Boolean(config),
 		retry: false,
-		queryFn: async () =>
-			(await config!.methods.instructionFiles({ workspaceId: workspace.id })).files,
+		queryFn: async () => (await config!.methods.instructionFiles({ workspaceId })).files,
 	});
 	const change = useMutation({
 		mutationFn: (request: () => Promise<{ files: InstructionFile[] }>) => request(),
@@ -32,7 +33,10 @@ export function useInstructionFiles(workspace: Workspace) {
 	});
 	const run = (request: () => Promise<{ files: InstructionFile[] }>) =>
 		change.mutateAsync(request).catch(() => undefined);
-	const primaryFolder = workspace.folders.find((folder) => folder.isPrimary)?.path;
+	const primaryFolder =
+		scope.kind === "workspace"
+			? scope.workspace.folders.find((folder) => folder.isPrimary)?.path
+			: undefined;
 
 	return {
 		files: files.data ?? (files.error ? [] : null),
@@ -52,13 +56,11 @@ export function useInstructionFiles(workspace: Workspace) {
 				filters: [{ name: "Instructions", extensions: ["md", "mdc", "txt"] }],
 			});
 			if (picked.paths.length === 0) return;
-			await run(() =>
-				config.methods.addInstructionFiles({ workspaceId: workspace.id, paths: picked.paths }),
-			);
+			await run(() => config.methods.addInstructionFiles({ workspaceId, paths: picked.paths }));
 		},
 		removeFile: (entry: string) => {
 			if (!config) return;
-			void run(() => config.methods.removeInstructionFile({ workspaceId: workspace.id, entry }));
+			void run(() => config.methods.removeInstructionFile({ workspaceId, entry }));
 		},
 	};
 }

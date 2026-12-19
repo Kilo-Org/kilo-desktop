@@ -161,6 +161,14 @@ const FOCUSABLE =
 	'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 
 /**
+ * The `kilo.shell/setting` Settings was opened to (search or `openSettings`),
+ * or null: lets a section with its own sub-pages open the one that holds it.
+ */
+export function useSettingsTargetKey(): string | null {
+	return useContext(SettingsTargetContext).target ?? null;
+}
+
+/**
  * Marks the row a `kilo.shell/setting` lives in, by its contribution key
  * (`kilo.shell/theme`): spread the result on the row's root element. When
  * Settings is opened to that setting, the row scrolls into view, flashes, and

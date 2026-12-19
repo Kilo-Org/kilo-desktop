@@ -10,6 +10,7 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { ModelPicker, type ModelPickerProps, type Workspace } from "../../../contracts";
 import { useWorkspaceModels } from "./useWorkspaceModels";
+import { GlobalDefaultsLink } from "./settings-scope";
 
 type Origin = "inherited" | "overridden" | "workspace-only";
 
@@ -33,7 +34,7 @@ const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
  * `model-picker` point (kilo.chat's composer picker).
  */
 export function WorkspaceModels({ workspace }: { workspace: Workspace }) {
-	const { models, error, save } = useWorkspaceModels(workspace);
+	const { models, error, save } = useWorkspaceModels({ kind: "workspace", workspace });
 	const Picker = useExtensions(ModelPicker).find(
 		(contribution) => contribution.implementation,
 	)?.implementation;
@@ -89,7 +90,9 @@ export function WorkspaceModels({ workspace }: { workspace: Workspace }) {
 function OriginLabel({ origin, children }: { origin: Origin; children?: ReactNode }) {
 	const style = ORIGIN_STYLE[origin];
 	return (
-		<span className={cn("flex items-center gap-1.5 text-xs", style.text)}>
+		<span
+			className={cn("flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap", style.text)}
+		>
 			<span className={cn("size-1.5 shrink-0 rounded-full", style.dot)} aria-hidden />
 			{children ?? style.label}
 		</span>
@@ -132,8 +135,8 @@ function ModelRow({
 			: "overridden";
 	const globalEffort = effort?.global ? ` · ${capitalize(effort.global)}` : "";
 	const globalText = globalValue
-		? `Global: ${nameOf(globalValue)}${globalEffort}`
-		: "Global: Kilo's default";
+		? `Global Defaults: ${nameOf(globalValue)}${globalEffort}`
+		: "Global Defaults: Kilo's default";
 
 	return (
 		<div
@@ -145,11 +148,17 @@ function ModelRow({
 				<span className="text-sm font-medium">{label}</span>
 				<span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
 					{origin === "inherited" ? (
-						<OriginLabel origin="inherited">{globalText}</OriginLabel>
+						<>
+							<OriginLabel origin="inherited">{globalText}</OriginLabel>
+							<GlobalDefaultsLink page="models" label={`Open ${label} in Global Defaults`} />
+						</>
 					) : (
 						<>
 							<OriginLabel origin={origin} />
-							<span className="truncate">· {globalValue ? globalText : "no global value"}</span>
+							<span className="truncate">
+								· {globalValue ? globalText : "none in Global Defaults"}
+							</span>
+							<GlobalDefaultsLink page="models" label={`Open ${label} in Global Defaults`} />
 						</>
 					)}
 				</span>

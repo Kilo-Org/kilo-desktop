@@ -556,3 +556,110 @@ describe("workspace agent switches", () => {
 		expect(await read()).toEqual({ agent: { planner: { model: "a/b" }, other: { prompt: "x" } } });
 	});
 });
+
+describe("Global Defaults", () => {
+	async function setUp(
+		workspaceFiles: Record<string, string>,
+		globalFiles: Record<string, string> = {},
+	) {
+		const globalDir = path.join(root, "global-config");
+		await mkdir(globalDir, { recursive: true });
+		for (const [file, contents] of Object.entries(globalFiles)) {
+			await writeFile(path.join(globalDir, file), contents);
+		}
+		const dir = path.join(root, "app");
+		await mkdir(dir, { recursive: true });
+		for (const [file, contents] of Object.entries(workspaceFiles)) {
+			await writeFile(path.join(dir, file), contents);
+		}
+		const reloaded: string[] = [];
+		const { get, workspaces } = await bootWorkSessions({
+			storage: createMemoryStorage("/data/kilo.work-sessions"),
+			core: false,
+			options: {
+				workspaces: () => ({
+					folderCheckIntervalMs: 60_000,
+					globalConfigDir: globalDir,
+					reloadDirectory: async (directory: string) => void reloaded.push(directory),
+				}),
+			},
+		});
+		const created = await workspaces.methods.create({ folders: [{ path: dir, isPrimary: true }] });
+		const read = async () => JSON.parse(await readFile(path.join(globalDir, "kilo.json"), "utf8"));
+		return {
+			dir,
+			globalDir,
+			config: get.get(WorkspaceConfig)!.methods,
+			workspaceId: created.id,
+			read,
+			reloaded,
+		};
+	}
+
+	it("reads and writes the global config, reloading every workspace", async () => {
+		const { dir, config, read, reloaded } = await setUp(
+			{},
+			{ "kilo.json": JSON.stringify({ model: "a/sonnet" }) },
+		);
+
+		await expect(config.models({ workspaceId: null })).resolves.toMatchObject({
+			workspace: { model: "a/sonnet", smallModel: null },
+			global: { model: null },
+		});
+		await config.setModels({ workspaceId: null, smallModel: "a/haiku" });
+		await config.addPermissionRule({
+			workspaceId: null,
+			rule: { tool: "bash", pattern: "git *", action: "allow" },
+		});
+
+		expect(await read()).toEqual({
+			model: "a/sonnet",
+			small_model: "a/haiku",
+			permission: { bash: { "git *": "allow" } },
+		});
+		await expect(config.permissionRules({ workspaceId: null })).resolves.toEqual({
+			workspace: [{ tool: "bash", pattern: "git *", action: "allow" }],
+			global: [],
+		});
+		expect(reloaded).toEqual([dir, dir]);
+	});
+
+	it("lists only global instruction files for Global Defaults", async () => {
+		const { globalDir, config } = await setUp({ "AGENTS.md": "ws" }, { "AGENTS.md": "me" });
+
+		const { files } = await config.instructionFiles({ workspaceId: null });
+
+		expect(files.map((file) => [file.entry, file.scope])).toEqual([
+			[path.join(globalDir, "AGENTS.md"), "global"],
+		]);
+	});
+
+	it("reports the workspaces that override each default", async () => {
+		const { config, workspaceId } = await setUp({
+			"kilo.json": JSON.stringify({
+				model: "a/opus",
+				instructions: ["x.md"],
+				permission: { edit: "ask" },
+			}),
+		});
+
+		const { overrides } = await config.globalOverrides({});
+
+		expect(overrides).toEqual({
+			model: [{ workspaceId, value: "a/opus" }],
+			smallModel: [],
+			effort: [],
+			instructions: [{ workspaceId, value: "1 file" }],
+			permissions: [{ workspaceId, value: "1 rule" }],
+			mcp: [],
+		});
+	});
+
+	it("reloads the workspace's folder after a workspace change", async () => {
+		const { dir, config, workspaceId, reloaded } = await setUp({ "kilo.json": "{}" });
+
+		await config.setModels({ workspaceId, model: "a/opus" });
+
+		expect(reloaded).toEqual([dir]);
+	});
+});

@@ -8,8 +8,8 @@ import {
 	type PermissionDecision,
 	type PermissionRuleEntry,
 	type PermissionRules,
-	type Workspace,
 } from "../../../contracts";
+import { scopeId, scopeKey, type SettingsScope } from "./settings-scope";
 
 const message = (reason: unknown, fallback: string) =>
 	reason instanceof Error && reason.message ? reason.message : fallback;
@@ -20,11 +20,11 @@ const message = (reason: unknown, fallback: string) =>
  * the cached log as it arrives (subscribing to the domain object is the
  * effect's one job).
  */
-export function useWorkspacePermissions(workspace: Workspace) {
+export function useWorkspacePermissions(scope: SettingsScope) {
 	const config = useDomainObject(WorkspaceConfig);
 	const queryClient = useQueryClient();
-	const workspaceId = workspace.id;
-	const rulesKey = ["kilo.work-sessions", "permission-rules", workspaceId, workspace.updatedAt];
+	const workspaceId = scopeId(scope);
+	const rulesKey = ["kilo.work-sessions", "permission-rules", ...scopeKey(scope)];
 	const logKey = ["kilo.work-sessions", "permission-log", workspaceId];
 	const rules = useQuery({
 		queryKey: rulesKey,
@@ -34,12 +34,13 @@ export function useWorkspacePermissions(workspace: Workspace) {
 	});
 	const log = useQuery({
 		queryKey: logKey,
-		enabled: Boolean(config),
+		enabled: Boolean(config) && workspaceId !== null,
 		retry: false,
-		queryFn: async () => (await config!.methods.permissionLog({ workspaceId })).entries,
+		queryFn: async () =>
+			(await config!.methods.permissionLog({ workspaceId: workspaceId! })).entries,
 	});
 	useEffect(() => {
-		if (!config) return;
+		if (!config || workspaceId === null) return;
 		const stop = config.on("permission-logged", (event) => {
 			if (event.workspaceId !== workspaceId) return;
 			queryClient.setQueryData<PermissionDecision[]>(
@@ -74,7 +75,7 @@ export function useWorkspacePermissions(workspace: Workspace) {
 			config &&
 			void save(() => config.methods.removePermissionRule({ workspaceId, tool, pattern })),
 		clearLog: async () => {
-			if (!config) return;
+			if (!config || workspaceId === null) return;
 			await config.methods.clearPermissionLog({ workspaceId });
 			queryClient.setQueryData(logKey, []);
 		},

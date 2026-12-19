@@ -10,6 +10,7 @@ import {
 	type PluginEntry,
 } from "@kilo-desktop/kernel";
 import { KiloWorkStyle } from "@kilo-desktop/plugin-core/contracts";
+import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 import { renderShell, type GuestPlugin } from "@kilo-desktop/plugin-shell/testing";
 
 import manifest from "../../../plugin.json";
@@ -21,6 +22,7 @@ import {
 	type NewFolderDetails,
 	type Workspace,
 	type WorkspaceSourceProps,
+	type GlobalOverrides,
 	type InstructionFile,
 	type PermissionDecision,
 	type PermissionRules,
@@ -30,9 +32,15 @@ import {
 	type WorkspaceConfigSummary,
 	WorkspaceConfig,
 } from "../../contracts";
+import { activateGlobalDefaults } from "../global-defaults";
 import { activateWorkspaces } from "./index";
 
-const workspacesWebEntry = definePlugin({ register: activateWorkspaces });
+const workspacesWebEntry = definePlugin({
+	register(sdk) {
+		activateGlobalDefaults(sdk);
+		return activateWorkspaces(sdk);
+	},
+});
 
 /** Stands in for kilo.chat's model picker: a plain select of a few models. */
 const modelPickerPlugin = {
@@ -97,6 +105,15 @@ const APP: Workspace = {
 	updatedAt: 1,
 };
 
+const emptyOverrides: GlobalOverrides["overrides"] = {
+	model: [],
+	smallModel: [],
+	effort: [],
+	instructions: [],
+	permissions: [],
+	mcp: [],
+};
+
 /** Stands in for kilo.work-sessions' main workspaces area: workspaces kept in memory. */
 function fakeWorkspacesMain(
 	initial: Workspace[],
@@ -108,6 +125,7 @@ function fakeWorkspacesMain(
 		models?: WorkspaceModels;
 		permissionRules?: PermissionRules;
 		permissionLog?: PermissionDecision[];
+		overrides?: Partial<GlobalOverrides["overrides"]>;
 	} = {},
 ) {
 	const calls = {
@@ -118,6 +136,7 @@ function fakeWorkspacesMain(
 		addInstructionFiles: vi.fn(),
 		removeInstructionFile: vi.fn(),
 		setModels: vi.fn(),
+		setModelsIn: vi.fn(),
 		addPermissionRule: vi.fn(),
 		removePermissionRule: vi.fn(),
 	};
@@ -199,6 +218,7 @@ function fakeWorkspacesMain(
 			);
 			set(initial, null);
 			if (
+				options.overrides ||
 				options.config ||
 				options.instructionFiles ||
 				options.models ||
@@ -223,6 +243,12 @@ function fakeWorkspacesMain(
 						setMcpEnabled: () => ({ servers: [] }),
 						setAgentEnabled: () => undefined,
 						agentDisabledIn: () => ({ workspaceIds: [] }),
+						globalOverrides: () => ({
+							overrides: {
+								...emptyOverrides,
+								...options.overrides,
+							},
+						}),
 						permissionRules: () => rules,
 						addPermissionRule: ({ rule }) => {
 							calls.addPermissionRule(rule);
@@ -244,8 +270,9 @@ function fakeWorkspacesMain(
 							log = [];
 						},
 						models: () => models,
-						setModels: ({ workspaceId: _id, ...changes }) => {
+						setModels: ({ workspaceId, ...changes }) => {
 							calls.setModels(changes);
+							calls.setModelsIn(workspaceId);
 							const next = { ...models.workspace };
 							for (const [key, value] of Object.entries(changes)) {
 								if (value !== undefined) next[key as keyof typeof next] = value;
@@ -296,6 +323,7 @@ async function renderApp(
 		models?: WorkspaceModels;
 		permissionRules?: PermissionRules;
 		permissionLog?: PermissionDecision[];
+		overrides?: Partial<GlobalOverrides["overrides"]>;
 	} = {},
 ) {
 	const fake = fakeWorkspacesMain(options.workspaces ?? [], {
@@ -308,6 +336,7 @@ async function renderApp(
 		...(options.models ? { models: options.models } : {}),
 		...(options.permissionRules ? { permissionRules: options.permissionRules } : {}),
 		...(options.permissionLog ? { permissionLog: options.permissionLog } : {}),
+		...(options.overrides ? { overrides: options.overrides } : {}),
 	});
 	const open = vi.fn((input: { directory?: boolean }) => ({
 		paths: (input.directory === false ? options.pickedFiles : options.pickedFolders) ?? [],
@@ -573,7 +602,7 @@ describe("Workspace settings", () => {
 
 		await expect.element(settings().getByText("No kilo.json")).toBeVisible();
 		await expect
-			.element(settings().getByText("Nothing yet. Every setting comes from your app settings."))
+			.element(settings().getByText("Nothing yet. Every setting comes from Global Defaults."))
 			.toBeVisible();
 	});
 
@@ -660,7 +689,7 @@ describe("Workspace settings", () => {
 				defaultAgent: "code",
 			});
 			const row = settings().getByRole("group", { name: "Default model" });
-			await expect.element(row.getByText("Global: anthropic/sonnet")).toBeVisible();
+			await expect.element(row.getByText("Global Defaults: anthropic/sonnet")).toBeVisible();
 			await expect
 				.element(row.getByRole("combobox", { name: "Default model", exact: true }))
 				.toBeDisabled();
@@ -760,7 +789,7 @@ describe("Workspace settings", () => {
 			const rows = settings().getByTestId("workspace-permission-rule");
 
 			await expect.element(rows.nth(0).getByText("This workspace")).toBeVisible();
-			await expect.element(rows.nth(1).getByText("From App")).toBeVisible();
+			await expect.element(rows.nth(1).getByText("Global Defaults")).toBeVisible();
 			await expect
 				.element(settings().getByRole("button", { name: "Remove edit *" }))
 				.not.toBeInTheDocument();
@@ -781,7 +810,7 @@ describe("Workspace settings", () => {
 			await openPermissions({ permissionRules: { workspace: [], global } });
 
 			await expect.element(settings().getByText("cmd6 *")).not.toBeInTheDocument();
-			await settings().getByRole("button", { name: "Show all 8 App rules" }).click();
+			await settings().getByRole("button", { name: "Show all 8 Global Defaults rules" }).click();
 			await expect.element(settings().getByText("cmd6 *")).toBeVisible();
 		});
 
@@ -1381,5 +1410,72 @@ describe("onboarding workspace step", () => {
 
 		await expect.element(page.getByTestId("onboarding-overlay")).not.toBeInTheDocument();
 		expect(page.getByRole("heading", { name: "Create a workspace" }).elements()).toEqual([]);
+	});
+});
+
+describe("Global Defaults", () => {
+	const MODELS = {
+		workspace: { model: null, smallModel: null, effort: null },
+		global: { model: "anthropic/sonnet", smallModel: null, effort: null },
+		defaultAgent: "code",
+	};
+
+	it("opens Settings › Global Defaults › Models from an inherited model in workspace settings", async () => {
+		await page.viewport(1280, 900);
+		const { host } = await renderApp({ workspaces: [APP], models: MODELS });
+		await host.renderer.commands.execute("kilo.work-sessions/edit-workspace", {
+			workspaceId: "w-app",
+			page: "models",
+		});
+		await expect.element(settings().getByRole("heading", { name: "Models" })).toBeVisible();
+
+		await settings().getByRole("button", { name: "Open Default model in Global Defaults" }).click();
+
+		await expect.element(settings()).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("global-models")).toBeVisible();
+	});
+
+	it("lists the pages with who overrides them, and opens that workspace on the page", async () => {
+		await page.viewport(1280, 900);
+		const { host } = await renderApp({
+			workspaces: [APP],
+			models: MODELS,
+			overrides: { model: [{ workspaceId: "w-app", value: "anthropic/opus" }] },
+		});
+		await host.renderer
+			.sdkFor("kilo.work-sessions")
+			.domainObjects.get(Navigation)!
+			.methods.openSettings({ section: "kilo.work-sessions/global-defaults" });
+
+		const landing = page.getByTestId("global-defaults");
+		await expect
+			.element(landing.getByRole("button", { name: "Open Memory & Instructions" }))
+			.toBeVisible();
+		await landing.getByTestId("global-default-overrides").click();
+		await page.getByRole("button", { name: /App/ }).click();
+
+		await expect.element(settings().getByRole("heading", { name: "Models" })).toBeVisible();
+	});
+
+	it("saves a global model to Global Defaults, not a workspace", async () => {
+		await page.viewport(1280, 900);
+		const { host, calls } = await renderApp({ workspaces: [APP], models: MODELS });
+		await host.renderer
+			.sdkFor("kilo.work-sessions")
+			.domainObjects.get(Navigation)!
+			.methods.openSettings({
+				section: "kilo.work-sessions/global-defaults",
+				setting: "kilo.work-sessions/global-defaults-models",
+			});
+		const models = page.getByTestId("global-models");
+
+		await models
+			.getByRole("combobox", { name: "Small model", exact: true })
+			.selectOptions("anthropic/opus");
+
+		await vi.waitFor(() =>
+			expect(calls.setModels).toHaveBeenCalledWith({ smallModel: "anthropic/opus" }),
+		);
+		expect(calls.setModelsIn).toHaveBeenCalledWith(null);
 	});
 });

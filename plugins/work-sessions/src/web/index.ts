@@ -6,6 +6,7 @@ import { activateCanvas } from "./canvas";
 import { activateHome } from "./home";
 import { activateLayouts } from "./layouts";
 import { activateList } from "./list";
+import { activateGlobalDefaults } from "./global-defaults";
 import { activateNotifications } from "./notifications";
 import { activatePanes } from "./panes";
 import { activateResourceActions } from "./resource-actions";
@@ -35,6 +36,7 @@ export const workSessionsWebEntry = definePlugin({
 		activateList(windowSdk);
 		activateHome(sdk);
 		activateNotifications(windowSdk);
+		activateGlobalDefaults(windowSdk);
 		activateSessionCleanupSettings(sdk);
 		activateAppNavigation(sdk);
 		activateWorkspaces(windowSdk);

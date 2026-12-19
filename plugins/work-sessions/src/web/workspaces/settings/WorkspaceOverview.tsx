@@ -185,7 +185,7 @@ function ConfigFileSection({
 						<>
 							<span className="text-sm font-medium">No kilo.json</span>
 							<span className="text-muted-foreground text-xs">
-								This workspace uses your app settings for everything.
+								This workspace follows Global Defaults for everything.
 							</span>
 						</>
 					)}
@@ -213,12 +213,12 @@ function OverridesSection({
 }) {
 	return (
 		<section className="flex flex-col gap-4" data-qa-id="workspace-config-overrides">
-			<h2 className="text-sm font-medium">Different from App</h2>
+			<h2 className="text-sm font-medium">Different from Global Defaults</h2>
 			{error ? <FieldError>{error}</FieldError> : null}
 			{overrides.length === 0 ? (
 				error ? null : (
 					<p className="text-muted-foreground bg-card rounded-lg border px-3 py-3 text-sm">
-						Nothing yet. Every setting comes from your app settings.
+						Nothing yet. Every setting comes from Global Defaults.
 					</p>
 				)
 			) : (

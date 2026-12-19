@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 
-import { WorkspaceConfig, type Workspace, type WorkspaceModels } from "../../../contracts";
+import { WorkspaceConfig, type WorkspaceModels } from "../../../contracts";
+import { scopeId, scopeKey, type SettingsScope } from "./settings-scope";
 
 type ModelChanges = { model?: string | null; smallModel?: string | null; effort?: string | null };
 
@@ -14,19 +15,19 @@ const message = (reason: unknown, fallback: string) =>
  * changes. Null while loading. Changes save straight to the workspace's
  * kilo.json; what it holds afterwards replaces the cached models.
  */
-export function useWorkspaceModels(workspace: Workspace) {
+export function useWorkspaceModels(scope: SettingsScope) {
+	const workspaceId = scopeId(scope);
 	const config = useDomainObject(WorkspaceConfig);
 	const queryClient = useQueryClient();
-	const queryKey = ["kilo.work-sessions", "workspace-models", workspace.id];
+	const queryKey = ["kilo.work-sessions", "workspace-models", ...scopeKey(scope)];
 	const models = useQuery({
 		queryKey,
 		enabled: Boolean(config),
 		retry: false,
-		queryFn: () => config!.methods.models({ workspaceId: workspace.id }),
+		queryFn: () => config!.methods.models({ workspaceId }),
 	});
 	const save = useMutation({
-		mutationFn: (changes: ModelChanges) =>
-			config!.methods.setModels({ workspaceId: workspace.id, ...changes }),
+		mutationFn: (changes: ModelChanges) => config!.methods.setModels({ workspaceId, ...changes }),
 		onSuccess: (next: WorkspaceModels) => queryClient.setQueryData(queryKey, next),
 	});
 

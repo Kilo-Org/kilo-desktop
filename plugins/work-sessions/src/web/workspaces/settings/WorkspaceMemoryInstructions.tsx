@@ -7,6 +7,7 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { InstructionFile, Workspace } from "../../../contracts";
 import { useInstructionFiles } from "./useInstructionFiles";
+import { GlobalDefaultsLink } from "./settings-scope";
 
 /**
  * Workspace settings → Memory & Instructions: the instruction files agents
@@ -14,7 +15,7 @@ import { useInstructionFiles } from "./useInstructionFiles";
  * keep them.
  */
 export function WorkspaceMemoryInstructions({ workspace }: { workspace: Workspace }) {
-	const instructions = useInstructionFiles(workspace);
+	const instructions = useInstructionFiles({ kind: "workspace", workspace });
 
 	return (
 		<div className="flex min-w-0 flex-col gap-6">
@@ -43,8 +44,9 @@ export function WorkspaceMemoryInstructions({ workspace }: { workspace: Workspac
 					<div className="flex items-center gap-4 px-3 pt-3 pb-2">
 						<div className="flex min-w-0 flex-1 flex-col">
 							<span className="text-sm font-medium">Instruction files</span>
-							<span className="text-muted-foreground text-xs leading-snug">
-								This workspace's files load first, then global files.
+							<span className="text-muted-foreground flex items-center gap-1 text-xs leading-snug">
+								This workspace's files load first, then Global Defaults' files.
+								<GlobalDefaultsLink page="memory" label="Open instructions in Global Defaults" />
 							</span>
 						</div>
 						{instructions.canAdd ? (

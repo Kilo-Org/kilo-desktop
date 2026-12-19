@@ -106,6 +106,31 @@ const workspaceMcpServerSchema = z.object({
 export type WorkspaceMcpServer = z.output<typeof workspaceMcpServerSchema>;
 
 const workspaceInput = z.object({ workspaceId: z.string().min(1) });
+/**
+ * A workspace, or `null` for Global Defaults: the user's global Kilo config,
+ * which every workspace inherits until its own kilo.json sets a value. For
+ * `null`, results put the global values where a workspace's own would be.
+ */
+const scopeInput = z.object({ workspaceId: z.string().min(1).nullable() });
+
+export const GLOBAL_DEFAULT_SETTINGS = [
+	"model",
+	"smallModel",
+	"effort",
+	"instructions",
+	"permissions",
+	"mcp",
+] as const;
+export type GlobalDefaultSetting = (typeof GLOBAL_DEFAULT_SETTINGS)[number];
+
+const globalOverridesSchema = z.object({
+	/** Per setting, the workspaces whose kilo.json sets their own value, and what it is. */
+	overrides: z.record(
+		z.enum(GLOBAL_DEFAULT_SETTINGS),
+		z.array(z.object({ workspaceId: z.string(), value: z.string() })),
+	),
+});
+export type GlobalOverrides = z.output<typeof globalOverridesSchema>;
 const instructionFilesSchema = z.object({ files: z.array(instructionFileSchema) });
 
 /**
@@ -125,17 +150,17 @@ export const WorkspaceConfig = defineDomainObject({
 	methods: {
 		summary: method(workspaceInput, workspaceConfigSummarySchema),
 		/** Workspace files first, then global ones, in the order agents read them. */
-		instructionFiles: method(workspaceInput, instructionFilesSchema),
+		instructionFiles: method(scopeInput, instructionFilesSchema),
 		/** Adds files to the workspace kilo.json's `instructions`, creating kilo.json if needed. */
 		addInstructionFiles: method(
-			workspaceInput.extend({ paths: z.array(z.string().min(1)).min(1) }),
+			scopeInput.extend({ paths: z.array(z.string().min(1)).min(1) }),
 			instructionFilesSchema,
 		),
 		/** The workspace's models next to the global ones it inherits. */
-		models: method(workspaceInput, workspaceModelsSchema),
+		models: method(scopeInput, workspaceModelsSchema),
 		/** Sets (a string) or clears (null) workspace models; left-out fields stay as they are. */
 		setModels: method(
-			workspaceInput.extend({
+			scopeInput.extend({
 				model: z.string().min(1).nullable().optional(),
 				smallModel: z.string().min(1).nullable().optional(),
 				effort: z.string().min(1).nullable().optional(),
@@ -143,17 +168,19 @@ export const WorkspaceConfig = defineDomainObject({
 			workspaceModelsSchema,
 		),
 		/** The permission rules agents follow in the workspace, workspace first. */
-		permissionRules: method(workspaceInput, permissionRulesSchema),
+		permissionRules: method(scopeInput, permissionRulesSchema),
 		/** Adds (or replaces, for the same tool and pattern) a rule in the workspace's kilo.json. */
 		addPermissionRule: method(
-			workspaceInput.extend({ rule: permissionRuleEntrySchema }),
+			scopeInput.extend({ rule: permissionRuleEntrySchema }),
 			permissionRulesSchema,
 		),
 		/** Removes a rule from the workspace's kilo.json. */
 		removePermissionRule: method(
-			workspaceInput.extend({ tool: z.string().min(1), pattern: z.string().min(1) }),
+			scopeInput.extend({ tool: z.string().min(1), pattern: z.string().min(1) }),
 			permissionRulesSchema,
 		),
+		/** For each Global Default, the workspaces that override it. */
+		globalOverrides: method(z.object({}), globalOverridesSchema),
 		/** The permission decisions made in the workspace's chats, newest first. */
 		permissionLog: method(workspaceInput, z.object({ entries: z.array(permissionDecisionSchema) })),
 		clearPermissionLog: method(workspaceInput, z.undefined()),
@@ -183,7 +210,7 @@ export const WorkspaceConfig = defineDomainObject({
 		),
 		/** Removes an entry from the workspace kilo.json's `instructions`. */
 		removeInstructionFile: method(
-			workspaceInput.extend({ entry: z.string().min(1) }),
+			scopeInput.extend({ entry: z.string().min(1) }),
 			instructionFilesSchema,
 		),
 	},

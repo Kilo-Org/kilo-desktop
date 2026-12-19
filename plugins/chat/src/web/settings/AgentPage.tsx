@@ -2,7 +2,7 @@ import {
 	ArrowLeftIcon,
 	ChevronDownIcon,
 	CopyIcon,
-	EllipsisVerticalIcon,
+	EllipsisIcon,
 	MinusIcon,
 	PlusIcon,
 	ShieldIcon,
@@ -133,7 +133,7 @@ export function AgentPage({
 						render={<Button type="button" variant="ghost" size="icon-sm" />}
 						aria-label={`${agent.displayName} actions`}
 					>
-						<EllipsisVerticalIcon />
+						<EllipsisIcon />
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="end" className="w-48">
 						<DropdownMenuItem onClick={onDuplicate}>

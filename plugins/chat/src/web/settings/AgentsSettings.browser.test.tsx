@@ -236,9 +236,6 @@ describe("Settings → Agents", () => {
 		await expect.element(page.getByRole("menuitem", { name: "Duplicate" })).toBeVisible();
 		await expect.element(page.getByRole("menuitem", { name: "Delete…" })).not.toBeInTheDocument();
 		await userEvent.keyboard("{Escape}");
-
-		await agentPage().getByRole("button", { name: "Back to agents" }).click();
-		await expect.element(section("Built-in")).toBeVisible();
 	});
 
 	it("duplicates a built-in agent under a new name, and offers no Edit or Delete for it", async () => {

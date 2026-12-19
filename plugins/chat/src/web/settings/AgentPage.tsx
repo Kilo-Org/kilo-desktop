@@ -1,5 +1,4 @@
 import {
-	ArrowLeftIcon,
 	ChevronDownIcon,
 	CopyIcon,
 	EllipsisVerticalIcon,
@@ -18,7 +17,11 @@ import {
 	type WorkspacesState,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { Button } from "@kilo-desktop/ui/components/button";
-import { useSettingsBreadcrumbs } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SettingsSection,
+	useSettingsBreadcrumbs,
+} from "@kilo-desktop/ui/components/settings-page-header";
+import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -103,18 +106,9 @@ export function AgentPage({
 
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="agent-page">
-			<header className="flex items-start gap-3">
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon-sm"
-					aria-label="Back to agents"
-					onClick={onBack}
-				>
-					<ArrowLeftIcon />
-				</Button>
+			<header className="flex items-center gap-3 px-4">
 				<span
-					className="flex size-10 shrink-0 items-center justify-center rounded-lg border [&>svg]:size-5"
+					className="bg-foreground/[0.06] flex size-10 shrink-0 items-center justify-center rounded-lg [&>svg]:size-5"
 					style={appearance.color ? { color: appearance.color } : undefined}
 				>
 					<Icon aria-hidden />
@@ -170,24 +164,22 @@ export function AgentPage({
 			/>
 
 			<Group title="Instructions">
-				<div className="flex flex-col gap-3 p-3">
-					<LabeledText
-						label="When to use it"
-						hint="Orchestrator reads this to decide when to hand work to this agent."
-						value={agent.description ?? ""}
-						disabled={!editable}
-						onCommit={(description) =>
-							description.trim() && change({ description: description.trim() })
-						}
-					/>
-					<LabeledText
-						label="Prompt"
-						multiline
-						value={agent.prompt ?? ""}
-						disabled={!editable}
-						onCommit={(prompt) => prompt.trim() && change({ prompt })}
-					/>
-				</div>
+				<LabeledText
+					label="When to use it"
+					hint="Orchestrator reads this to decide when to hand work to this agent."
+					value={agent.description ?? ""}
+					disabled={!editable}
+					onCommit={(description) =>
+						description.trim() && change({ description: description.trim() })
+					}
+				/>
+				<LabeledText
+					label="Prompt"
+					multiline
+					value={agent.prompt ?? ""}
+					disabled={!editable}
+					onCommit={(prompt) => prompt.trim() && change({ prompt })}
+				/>
 			</Group>
 
 			<Group title="Limits and tuning" description="Most agents work well with the defaults">
@@ -271,6 +263,7 @@ function Subtitle({ agent, section }: { agent: LibraryAgent; section: AgentSecti
 	);
 }
 
+/** A titled Settings card: the shared section heading over a filled group of rows. */
 function Group({
 	title,
 	description,
@@ -281,15 +274,12 @@ function Group({
 	children: ReactNode;
 }) {
 	return (
-		<section className="flex flex-col gap-3" aria-label={title}>
-			<div className="flex flex-col gap-0.5">
-				<h2 className="text-sm font-medium">{title}</h2>
-				{description ? <p className="text-muted-foreground text-[13px]">{description}</p> : null}
-			</div>
-			<div className="bg-card divide-border divide-y overflow-hidden rounded-lg border">
-				{children}
-			</div>
-		</section>
+		<SettingsSection title={title}>
+			{description ? (
+				<p className="text-muted-foreground -mt-1 px-4 text-xs">{description}</p>
+			) : null}
+			<SummaryCard.Group>{children}</SummaryCard.Group>
+		</SettingsSection>
 	);
 }
 
@@ -303,13 +293,13 @@ function Row({
 	children: ReactNode;
 }) {
 	return (
-		<div className="flex min-h-14 items-center gap-4 px-3 py-2.5">
-			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-				<span className="text-sm font-medium">{title}</span>
-				{description ? <span className="text-muted-foreground text-xs">{description}</span> : null}
-			</div>
-			{children}
-		</div>
+		<SummaryCard.Row>
+			<SummaryCard.Content>
+				<SummaryCard.Title>{title}</SummaryCard.Title>
+				{description ? <SummaryCard.Description>{description}</SummaryCard.Description> : null}
+			</SummaryCard.Content>
+			<SummaryCard.Actions>{children}</SummaryCard.Actions>
+		</SummaryCard.Row>
 	);
 }
 
@@ -381,16 +371,15 @@ function WhereItCanWrite({
 		else onChange("read-only", []);
 	};
 	return (
-		<section className="flex flex-col gap-3" aria-label="Where it can write">
-			<div className="flex items-end gap-4">
-				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<h2 className="text-sm font-medium">Where it can write</h2>
-					<p className="text-muted-foreground text-[13px]">
-						{agent.access === "full"
-							? "Anywhere, and it runs commands without asking"
-							: "Everything else is read-only for this agent"}
-					</p>
-				</div>
+		<Group title="Where it can write">
+			<Row
+				title="What it can do"
+				description={
+					agent.access === "full"
+						? "Anywhere, and it runs commands without asking"
+						: "Everything else is read-only for this agent"
+				}
+			>
 				<Segmented
 					label="What it can do"
 					options={Object.values(ACCESS_LABELS)}
@@ -399,14 +388,15 @@ function WhereItCanWrite({
 					onChange={(label) => {
 						const access = (Object.keys(ACCESS_LABELS) as AgentAccess[]).find(
 							(key) => ACCESS_LABELS[key] === label,
-						)!;
+						);
+						if (!access) return;
 						if (access === "some-paths") setPaths(paths.length > 0 ? paths : pathRows([""]));
 						else onChange(access, []);
 					}}
 				/>
-			</div>
+			</Row>
 			{agent.access === "some-paths" || (paths.length > 0 && paths.every((row) => !row.path)) ? (
-				<div className="bg-card flex flex-col gap-1.5 rounded-lg border p-3">
+				<div className="flex flex-col gap-1.5 px-4 py-3">
 					{paths.map((row, index) => (
 						<div key={row.id} className="relative">
 							<Input
@@ -456,7 +446,7 @@ function WhereItCanWrite({
 					)}
 				</div>
 			) : null}
-		</section>
+		</Group>
 	);
 }
 
@@ -486,8 +476,8 @@ function LabeledText({
 		if (draft !== value) onCommit(draft);
 	};
 	return (
-		<div className="flex flex-col gap-1.5">
-			<label htmlFor={id} className="text-xs font-medium">
+		<div className="flex flex-col gap-1.5 px-4 py-3">
+			<label htmlFor={id} className="text-sm font-medium">
 				{label}
 			</label>
 			{multiline ? (
@@ -616,7 +606,7 @@ function MoreOptions({
 	}
 	return (
 		<Collapsible>
-			<CollapsibleTrigger className="hover:bg-state-hover group flex h-10 w-full items-center gap-1.5 px-3 text-[13px] font-medium">
+			<CollapsibleTrigger className="hover:bg-state-hover group flex h-11 w-full items-center gap-1.5 px-4 text-sm font-medium">
 				<ChevronDownIcon
 					className="size-3.5 -rotate-90 transition-transform group-data-[panel-open]:rotate-0"
 					aria-hidden
@@ -626,8 +616,8 @@ function MoreOptions({
 					Some models ignore temperature
 				</span>
 			</CollapsibleTrigger>
-			<CollapsibleContent className="divide-border divide-y border-t">
-				<div className="flex items-center gap-4 py-2.5 pr-3 pl-8">
+			<CollapsibleContent className="divide-border-subtle border-border-subtle divide-y border-t">
+				<div className="flex items-center gap-4 py-3 pr-4 pl-9">
 					<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 						<span className="text-sm font-medium">Temperature</span>
 						<span className="text-muted-foreground text-xs">
@@ -656,7 +646,7 @@ function MoreOptions({
 						</div>
 					</div>
 				</div>
-				<div className="flex items-center gap-4 py-2.5 pr-3 pl-8">
+				<div className="flex items-center gap-4 py-3 pr-4 pl-9">
 					<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 						<span className="text-sm font-medium">Hidden</span>
 						<span className="text-muted-foreground text-xs">
@@ -670,7 +660,7 @@ function MoreOptions({
 						onCheckedChange={onHidden}
 					/>
 				</div>
-				<div className="flex items-center gap-4 py-2.5 pr-3 pl-8">
+				<div className="flex items-center gap-4 py-3 pr-4 pl-9">
 					<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 						<span className="text-sm font-medium">Disabled</span>
 						<span className="text-muted-foreground text-xs">

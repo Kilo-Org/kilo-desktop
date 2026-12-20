@@ -51,6 +51,163 @@ export interface ChatCommandParams {
 	readonly variant?: string | undefined;
 }
 
+export interface SessionDetail {
+	readonly id: string;
+	readonly title: string;
+	readonly directory: string | null;
+	readonly parentID: string | null;
+	readonly metadata: unknown;
+	readonly agent?: string | undefined;
+	readonly model?:
+		| {
+				readonly id: string;
+				readonly providerID: string;
+				readonly variant?: string | undefined;
+		  }
+		| undefined;
+	readonly time: {
+		readonly created: number;
+		readonly updated: number;
+		readonly compacting?: number | undefined;
+		readonly archived?: number | undefined;
+	};
+}
+
+export interface RawSessionMessageInfo {
+	readonly id?: string | undefined;
+	readonly role: string;
+	readonly time?:
+		| {
+				readonly created?: number | undefined;
+				readonly completed?: number | undefined;
+		  }
+		| undefined;
+	readonly agent?: string | undefined;
+	readonly providerID?: string | undefined;
+	readonly modelID?: string | undefined;
+	readonly variant?: string | undefined;
+	readonly cost?: number | undefined;
+	readonly tokens?:
+		| {
+				readonly total?: number | undefined;
+				readonly input?: number | undefined;
+				readonly output?: number | undefined;
+				readonly reasoning?: number | undefined;
+				readonly cache?:
+					| {
+							readonly read?: number | undefined;
+							readonly write?: number | undefined;
+					  }
+					| undefined;
+		  }
+		| undefined;
+	readonly error?:
+		| {
+				readonly name?: string | undefined;
+				readonly message?: string | undefined;
+				readonly data?: { readonly message?: unknown } | undefined;
+		  }
+		| undefined;
+}
+
+export interface RawSessionPart {
+	readonly type: string;
+	readonly time?:
+		| {
+				readonly start?: number | undefined;
+				readonly end?: number | undefined;
+				readonly elapsed?: number | undefined;
+				readonly created?: number | undefined;
+		  }
+		| undefined;
+	readonly tokens?:
+		| {
+				readonly total?: number | undefined;
+				readonly input?: number | undefined;
+				readonly output?: number | undefined;
+				readonly reasoning?: number | undefined;
+				readonly cache?:
+					| {
+							readonly read?: number | undefined;
+							readonly write?: number | undefined;
+					  }
+					| undefined;
+		  }
+		| undefined;
+	readonly metrics?:
+		| {
+				readonly prompt?: number | undefined;
+				readonly generation?: number | undefined;
+		  }
+		| undefined;
+	readonly auto?: boolean | undefined;
+	readonly overflow?: boolean | undefined;
+	readonly tool?: string | undefined;
+	readonly state?:
+		| {
+				readonly status?: string | undefined;
+				readonly time?:
+					| {
+							readonly start?: number | undefined;
+							readonly end?: number | undefined;
+							readonly compacted?: number | undefined;
+					  }
+					| undefined;
+		  }
+		| undefined;
+}
+
+export interface SessionMessageEntry {
+	readonly info: RawSessionMessageInfo;
+	readonly parts: readonly RawSessionPart[];
+}
+
+export interface RawCatalogSkill {
+	readonly name?: unknown;
+	readonly description?: unknown;
+	readonly location?: unknown;
+	readonly trusted?: unknown;
+	readonly content?: unknown;
+}
+
+export interface RawCatalogCommand {
+	readonly name?: unknown;
+	readonly description?: unknown;
+	readonly source?: unknown;
+	readonly agent?: unknown;
+	readonly model?: unknown;
+	readonly subtask?: unknown;
+	readonly hints?: unknown;
+	readonly template?: unknown;
+}
+
+export interface RawCatalogAgent {
+	readonly name?: unknown;
+	readonly displayName?: unknown;
+	readonly description?: unknown;
+	readonly mode?: unknown;
+	readonly source?: unknown;
+	readonly native?: unknown;
+	readonly hidden?: unknown;
+	readonly deprecated?: unknown;
+	readonly model?: unknown;
+	readonly prompt?: unknown;
+	readonly permission?: unknown;
+	readonly options?: unknown;
+}
+
+export interface RawCatalogMcpStatus {
+	readonly status?: unknown;
+	readonly error?: unknown;
+}
+
+export interface RawAgentCatalog {
+	readonly skills: readonly RawCatalogSkill[];
+	readonly commands: readonly RawCatalogCommand[];
+	readonly agents: readonly RawCatalogAgent[];
+	readonly mcp: Readonly<Record<string, RawCatalogMcpStatus>>;
+}
+
 /**
  * Sent with every prompt and command so a slow snapshot waits silently
  * instead of asking "Snapshot is slow — disable snapshots?": every chat shares
@@ -92,6 +249,20 @@ export interface KiloChatClient {
 	listAgents(directory?: string): Promise<InspectedAgent[]>;
 	/** Effective merged config returned by Kilo's `GET /config` for `directory`. */
 	getConfig(directory?: string): Promise<Record<string, unknown>>;
+	/** Detailed session record (`GET /session/:id`), or undefined when the server reports not found. */
+	sessionSummary(sessionID: string, directory?: string): Promise<SessionDetail | undefined>;
+	/** Session messages and parts (`GET /session/:id/message`), or undefined when not found. */
+	sessionMessages(
+		sessionID: string,
+		directory?: string,
+	): Promise<readonly SessionMessageEntry[] | undefined>;
+	/** Child sessions (`GET /session/:id/children`), or undefined when not found. */
+	sessionChildren(
+		sessionID: string,
+		directory?: string,
+	): Promise<readonly SessionDetail[] | undefined>;
+	/** Skills, commands, agents and live MCP server status for `directory`. */
+	catalog(directory?: string): Promise<RawAgentCatalog>;
 	/**
 	 * `archived: null` restores an archived chat; `metadata` replaces the
 	 * chat's metadata; `permission` is appended to the chat's rules, never
@@ -135,6 +306,68 @@ export interface KiloChatClient {
 }
 
 const at = (directory: string | undefined) => (directory ? { directory } : {});
+
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+	typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined;
+
+const asNonEmptyString = (value: unknown): string | undefined =>
+	typeof value === "string" && value.length > 0 ? value : undefined;
+
+const asFiniteNumber = (value: unknown): number | undefined =>
+	typeof value === "number" && Number.isFinite(value) ? value : undefined;
+
+function isNotFoundError(error: unknown): boolean {
+	const check = (value: unknown): boolean => {
+		const record = asRecord(value);
+		if (!record) return false;
+		if (record.name === "NotFoundError" || record._tag === "NotFoundError") return true;
+		if (record.status === 404 || record.statusCode === 404) return true;
+		if (record.body !== undefined && check(record.body)) return true;
+		return false;
+	};
+	if (check(error)) return true;
+	if (error instanceof Error && error.cause !== undefined && check(error.cause)) return true;
+	return false;
+}
+
+export function readSessionDetail(value: unknown): SessionDetail | undefined {
+	const raw = asRecord(value);
+	const id = asNonEmptyString(raw?.id);
+	const time = asRecord(raw?.time);
+	const created = asFiniteNumber(time?.created);
+	if (!raw || !id || created === undefined) return undefined;
+	const updated = asFiniteNumber(time?.updated) ?? created;
+	const compacting = asFiniteNumber(time?.compacting);
+	const archived = asFiniteNumber(time?.archived);
+	const agent = asNonEmptyString(raw.agent);
+	const rawModel = asRecord(raw.model);
+	const modelId = asNonEmptyString(rawModel?.id);
+	const modelProviderID = asNonEmptyString(rawModel?.providerID);
+	const modelVariant = asNonEmptyString(rawModel?.variant);
+	const model =
+		modelId && modelProviderID
+			? {
+					id: modelId,
+					providerID: modelProviderID,
+					...(modelVariant !== undefined ? { variant: modelVariant } : {}),
+				}
+			: undefined;
+	return {
+		id,
+		title: typeof raw.title === "string" ? raw.title : "",
+		directory: asNonEmptyString(raw.directory) ?? null,
+		parentID: asNonEmptyString(raw.parentID) ?? null,
+		metadata: raw.metadata ?? null,
+		...(agent !== undefined ? { agent } : {}),
+		...(model !== undefined ? { model } : {}),
+		time: {
+			created,
+			updated,
+			...(compacting !== undefined ? { compacting } : {}),
+			...(archived !== undefined ? { archived } : {}),
+		},
+	};
+}
 
 /**
  * A fork replays its whole copied transcript twice on `/global/event`: as the
@@ -306,6 +539,50 @@ export function createKiloChatClient(connection: ServerConnection): KiloChatClie
 			return data && typeof data === "object" && !Array.isArray(data)
 				? (data as Record<string, unknown>)
 				: {};
+		},
+		async sessionSummary(sessionID, directory) {
+			try {
+				const { data } = await client.session.get({ sessionID, ...at(directory) }, options);
+				return readSessionDetail(data);
+			} catch (error) {
+				if (isNotFoundError(error)) return undefined;
+				throw error;
+			}
+		},
+		async sessionMessages(sessionID, directory) {
+			try {
+				const { data } = await client.session.messages({ sessionID, ...at(directory) }, options);
+				return (data ?? []) as unknown as readonly SessionMessageEntry[];
+			} catch (error) {
+				if (isNotFoundError(error)) return undefined;
+				throw error;
+			}
+		},
+		async sessionChildren(sessionID, directory) {
+			try {
+				const { data } = await client.session.children({ sessionID, ...at(directory) }, options);
+				return (data ?? []).flatMap((item) => readSessionDetail(item) ?? []);
+			} catch (error) {
+				if (isNotFoundError(error)) return undefined;
+				throw error;
+			}
+		},
+		async catalog(directory) {
+			const query = at(directory);
+			const [skillsRes, commandsRes, agentsRes, mcpRes] = await Promise.all([
+				client.app.skills(query, options),
+				client.command.list(query, options),
+				client.app.agents(query, options),
+				client.mcp.status(query, options),
+			]);
+			return {
+				skills: (skillsRes.data ?? []) as readonly RawCatalogSkill[],
+				commands: (commandsRes.data ?? []) as readonly RawCatalogCommand[],
+				agents: (agentsRes.data ?? []) as readonly RawCatalogAgent[],
+				mcp: ((mcpRes.data && typeof mcpRes.data === "object" && !Array.isArray(mcpRes.data)
+					? mcpRes.data
+					: {}) ?? {}) as Readonly<Record<string, RawCatalogMcpStatus>>,
+			};
 		},
 		async generateBranchName(directory, sessionID, params) {
 			const { data } = await client.branchName.generate(

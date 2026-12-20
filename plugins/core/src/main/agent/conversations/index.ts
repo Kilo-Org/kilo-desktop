@@ -49,7 +49,20 @@ import { UserMessageTracker } from "./user-messages";
 import { wireModel, wireParts } from "./wire";
 import { ConversationStore, type ActivitySnapshot, type PendingRequest } from "./store";
 
-export { createKiloChatClient, type KiloChatClient } from "./kilo-chat-client";
+export {
+	createKiloChatClient,
+	type KiloChatClient,
+	type RawAgentCatalog,
+	type RawCatalogAgent,
+	type RawCatalogCommand,
+	type RawCatalogMcpStatus,
+	type RawCatalogSkill,
+	type RawSessionMessageInfo,
+	type RawSessionPart,
+	type SessionDetail,
+	type SessionMessageEntry,
+} from "./kilo-chat-client";
+export type { KiloEvent } from "./activity";
 
 export interface ConversationsOptions {
 	readonly createClient: (connection: ServerConnection) => KiloChatClient;
@@ -85,6 +98,8 @@ export interface ConversationsService {
 	listAgents(directory?: string): Promise<readonly InspectedAgent[]>;
 	/** Read-only lookup of the running server's merged effective config (`GET /config`). */
 	getConfig(directory?: string): Promise<Record<string, unknown>>;
+	/** Subscribes to raw events from the server's single global event stream. */
+	onServerEvent(listener: (event: KiloEvent) => void): () => void;
 }
 
 const MAX_RECONNECT_DELAY_MS = 30_000;
@@ -332,7 +347,9 @@ export function provideConversations(
 					await write(id, "delete the chat", (client, directory) =>
 						client.deleteChat(directory, id),
 					);
-					applyLive({ type: "session.deleted", properties: { info: { id } } });
+					const deleted: KiloEvent = { type: "session.deleted", properties: { info: { id } } };
+					applyLive(deleted);
+					notifyServerEvent(deleted);
 				},
 				prompt: async (input, caller) => {
 					promptersOnly(caller);
@@ -709,6 +726,17 @@ export function provideConversations(
 	}
 
 	const userMessages = new UserMessageTracker();
+	const serverEventListeners = new Set<(event: KiloEvent) => void>();
+
+	function notifyServerEvent(event: KiloEvent): void {
+		for (const listener of [...serverEventListeners]) {
+			try {
+				listener(event);
+			} catch (error) {
+				sdk.logger.warn(`Server event listener failed: ${errorText(error)}`);
+			}
+		}
+	}
 
 	async function consume(client: KiloChatClient, signal: AbortSignal) {
 		try {
@@ -720,6 +748,7 @@ export function provideConversations(
 				}
 				const message = userMessages.observe(event);
 				if (applyLive(event) && ready) void resolveLineage(client, signal, true);
+				notifyServerEvent(event);
 				if (event.type === "session.drained") {
 					const id = event.properties.sessionID;
 					const request = typeof id === "string" ? drains.get(id) : undefined;
@@ -842,6 +871,7 @@ export function provideConversations(
 
 	sdk.onDispose(() => {
 		stopDeclines();
+		serverEventListeners.clear();
 	});
 
 	return {
@@ -870,6 +900,12 @@ export function provideConversations(
 		async getConfig(directory) {
 			const { client } = await connected();
 			return serverCall("read the server's effective config", () => client.getConfig(directory));
+		},
+		onServerEvent(listener) {
+			serverEventListeners.add(listener);
+			return () => {
+				serverEventListeners.delete(listener);
+			};
 		},
 	};
 }

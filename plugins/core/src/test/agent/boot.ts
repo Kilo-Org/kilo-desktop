@@ -25,7 +25,9 @@ import {
 	CORE_DEFINITIONS,
 	EXTERNAL_AI_APPS_FLAG,
 	KiloAccount,
+	Models,
 	type AccountState,
+	type ModelInfo,
 } from "../../contracts";
 import { activateAgent, type AgentLifecycle, type AgentOptions } from "../../main/agent";
 import { FakeKiloChats } from "./fake-kilo-chats";
@@ -118,6 +120,8 @@ export interface BootOptions {
 	 * expands `${resources}` to `<folder>/resources`); others have no assets.
 	 */
 	readonly pluginRoots?: Readonly<Record<string, string>>;
+	/** Seeded `kilo.core/models` state for tests exercising context-window lookups. */
+	readonly models?: Readonly<Record<string, ModelInfo>>;
 }
 
 export interface BootedAgent {
@@ -178,6 +182,42 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 				},
 				identify: () => undefined,
 			});
+			if (options.models) {
+				const seeded = { ...options.models };
+				sdk.domainObjects.provide(Models, () => ({
+					initialState: {
+						ready: true,
+						followingAccount: false,
+						aiProviders: {},
+						models: seeded,
+						defaults: {},
+						preferences: {
+							byAgent: {},
+							variants: {},
+							recent: [],
+							favorites: [],
+							autoFreeModels: false,
+						},
+						gatewayCatalog: { details: [], fetchedAt: null },
+					},
+					methods: {
+						refresh: async () => {},
+						refreshGatewayCatalog: async () => {},
+						remember: async () => {},
+						recordRecent: async () => {},
+						setFavorite: async () => {},
+						setAutoFreeModels: async () => {},
+						connectAiProvider: async () => {},
+						authorizeAiProviderOAuth: async () => ({ url: "", instructions: "", method: "auto" }),
+						completeAiProviderOAuth: async () => {},
+						cancelAiProviderOAuth: async () => {},
+						disconnectAiProvider: async () => {},
+						saveCustomAiProvider: async () => {},
+						customAiProvider: async () => null,
+						presentEnv: async () => ({ names: [] }),
+					},
+				}));
+			}
 			agent = await activateAgent(sdk, {
 				createServer: (input) => (server = new FakeServer(input)),
 				createChatClient: () => chats,

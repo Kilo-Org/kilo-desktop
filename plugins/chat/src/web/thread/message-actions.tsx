@@ -3,7 +3,9 @@ import { createContext, useContext, useEffect, useState, type FC } from "react";
 
 import type { Contribution } from "@kilo-desktop/kernel";
 import { RenderContribution, useExtensions, useKernel } from "@kilo-desktop/kernel/web";
-import { menuRow } from "@kilo-desktop/ui/lib/menu-styles";
+import { Button } from "@kilo-desktop/ui/components/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
+import { menuRow, menuRowDisabled } from "@kilo-desktop/ui/lib/menu-styles";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
@@ -90,6 +92,35 @@ const BarButton: FC<DrawProps> = ({ contribution, context, button }) => {
 	if (button.hidden) return null;
 	const Icon = button.icon;
 	const label = button.ariaLabel ?? contribution.metadata.title;
+	const run = () =>
+		runAction(contribution, button, context, (command, args) =>
+			kernel.commands.execute(command, args),
+		);
+	if (!Icon) {
+		return (
+			<Tooltip disableHoverablePopup>
+				<TooltipTrigger
+					render={
+						<Button
+							variant="ghost"
+							size="xs"
+							aria-label={label}
+							aria-pressed={button.pressed}
+							disabled={button.disabled}
+							data-qa-id={`chat-message-action-${contribution.id}`}
+							className="aui-button-icon active:scale-90"
+							onClick={run}
+						/>
+					}
+				>
+					{label}
+				</TooltipTrigger>
+				<TooltipContent side="bottom" className="pointer-events-none">
+					{button.tooltip ?? label}
+				</TooltipContent>
+			</Tooltip>
+		);
+	}
 	return (
 		<TooltipIconButton
 			tooltip={button.tooltip ?? label}
@@ -97,13 +128,9 @@ const BarButton: FC<DrawProps> = ({ contribution, context, button }) => {
 			aria-pressed={button.pressed}
 			disabled={button.disabled}
 			data-qa-id={`chat-message-action-${contribution.id}`}
-			onClick={() =>
-				runAction(contribution, button, context, (command, args) =>
-					kernel.commands.execute(command, args),
-				)
-			}
+			onClick={run}
 		>
-			{Icon ? <Icon className="size-3.5" /> : null}
+			<Icon className="size-3.5" />
 		</TooltipIconButton>
 	);
 };
@@ -120,6 +147,7 @@ const MoreItem: FC<DrawProps> = ({ contribution, context, button }) => {
 			className={cn(
 				"aui-action-bar-more-item hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground",
 				menuRow,
+				menuRowDisabled,
 			)}
 			onSelect={() =>
 				runAction(contribution, button, context, (command, args) =>

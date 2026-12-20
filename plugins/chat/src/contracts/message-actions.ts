@@ -38,7 +38,7 @@ export interface MessageActionButton {
 	/** For `more`: the item's text; the contribution's title by default. */
 	readonly label?: string;
 	readonly disabled?: boolean;
-	/** Drawn pressed, for a toggle (`aria-pressed`). */
+	/** For `bar`: drawn pressed, for a toggle (`aria-pressed`). */
 	readonly pressed?: boolean;
 	/**
 	 * For `bar`: keeps the action bar showing while true, even when the reply

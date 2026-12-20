@@ -1,6 +1,6 @@
 import { BookmarkIcon, Volume2Icon } from "lucide-react";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { KernelCommand, type PluginEntry } from "@kilo-desktop/kernel";
@@ -16,11 +16,16 @@ import { agentPane, chatSummary } from "../../test/chat-host";
 import { assistantMessage, FakeKiloServer, userMessage } from "../../test/fake-kilo-server";
 import { renderChat } from "../../test/render-chat";
 
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
 interface TestAction {
 	readonly id: string;
 	readonly title: string;
 	readonly slot?: "bar" | "more";
 	readonly command?: string;
+	readonly priority?: number;
 	readonly implementation?: MessageActionImplementation;
 }
 
@@ -49,11 +54,12 @@ function actionsPlugin(
 			requires: { "kilo.chat/message-action": "optional", "kernel/command": "optional" },
 			contributes: {
 				extensions: {
-					"kilo.chat/message-action": actions.map(({ id, title, slot, command }) => ({
+					"kilo.chat/message-action": actions.map(({ id, title, slot, command, priority }) => ({
 						id,
 						title,
 						...(slot ? { slot } : {}),
 						...(command ? { command } : {}),
+						...(priority !== undefined ? { priority } : {}),
 					})),
 					"kernel/command": Object.keys(commands).map((id) => ({ id, title: id })),
 				},
@@ -128,6 +134,9 @@ describe("the message-action point", () => {
 		await vi.waitFor(() =>
 			expect(command).toHaveBeenCalledWith(expect.objectContaining({ messageId: "msg_2" })),
 		);
+		const save = page.getByRole("button", { name: "Save reply" }).element();
+		expect(save.textContent).toBe("Save reply");
+		expect(save.querySelector(".aui-sr-only")).toBeNull();
 	});
 
 	it("draws the action from its Button's state, and leaves out a hidden one", async () => {
@@ -254,11 +263,12 @@ describe("the message-action point", () => {
 	it("ships kilo.chat's Copy and Export through the point, ahead of other plugins' actions", async () => {
 		await showChat(
 			actionsPlugin([
-				{ id: "save", title: "Save reply", implementation: { run: () => {} } },
+				{ id: "save", title: "Save reply", priority: 500, implementation: { run: () => {} } },
 				{
 					id: "bookmark",
 					title: "Bookmark reply",
 					slot: "more",
+					priority: 500,
 					implementation: { run: () => {} },
 				},
 			]),
@@ -271,6 +281,7 @@ describe("the message-action point", () => {
 		expect(barActions).toEqual(["chat-message-action-copy", "chat-message-action-save"]);
 
 		await page.getByRole("button", { name: "More" }).click();
+		await expect.element(page.getByRole("menuitem", { name: "Export as Markdown" })).toBeVisible();
 		const items = page
 			.getByRole("menuitem")
 			.elements()

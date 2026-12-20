@@ -285,8 +285,6 @@ export class KernelApplication {
 			this.#app.quit();
 			return;
 		}
-		writeRunningInstance(this.#storageRoot, { ...instance, pid: process.pid });
-		this.#disposers.push(() => clearRunningInstance(this.#storageRoot, process.pid));
 		this.#isDevelopment = !this.#app.metadata.isPackaged;
 		configureTrustedSchemes(this.#isDevelopment);
 		restoreNativeThemeFromPreferences(this.preferences);
@@ -305,7 +303,12 @@ export class KernelApplication {
 		const kernel = this.#createKernel(identity.squirrelName, safeMode);
 		this.#kernel = kernel;
 		this.#watchAppUrls(kernel, instance);
+		// Advertise this instance only after the `second-instance` listener is
+		// attached so a launch arriving during `#userPlugins.load()` shows its
+		// own dialog instead of handing off to an unattached listener.
+		writeRunningInstance(this.#storageRoot, { ...instance, pid: process.pid });
 		this.#disposers.push(
+			() => clearRunningInstance(this.#storageRoot, process.pid),
 			this.#app.on("before-quit", (event: { preventDefault(): void }) => this.#onBeforeQuit(event)),
 		);
 

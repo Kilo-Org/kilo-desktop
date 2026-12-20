@@ -113,6 +113,11 @@
 			"description": "How calls to a tool look in the chat transcript."
 		},
 		{
+			"id": "message-action",
+			"kind": "additive",
+			"description": "A button or More-menu item on an agent reply."
+		},
+		{
 			"id": "mcp-app",
 			"kind": "additive",
 			"description": "An interactive MCP App widget shown for a tool's calls."
@@ -342,6 +347,20 @@
 					"kind": "view",
 					"title": "Unavailable workspace folders",
 					"priority": 200
+				}
+			],
+			"kilo.chat/message-action": [
+				{
+					"id": "copy",
+					"slot": "bar",
+					"title": "Copy",
+					"priority": 1000
+				},
+				{
+					"id": "export",
+					"slot": "more",
+					"title": "Export as Markdown",
+					"priority": 1000
 				}
 			],
 			"kilo.chat/client-slash-command": [

@@ -230,6 +230,7 @@ describe("kilo.terminal in main", () => {
 
 		await expect(fake.deps!.resolveCwd(primary)).resolves.toBe(primary);
 		await expect(fake.deps!.resolveCwd(elsewhere)).rejects.toMatchObject({ code: "VALIDATION" });
+		await expect(fake.deps!.resolveCwd(elsewhere, true)).resolves.toBe(await realpath(os.tmpdir()));
 		await expect(fake.deps!.resolveCwd()).resolves.toBe(await realpath(os.tmpdir()));
 	});
 

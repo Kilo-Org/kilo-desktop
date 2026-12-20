@@ -64,6 +64,7 @@ describe("TerminalView", () => {
 		await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce());
 		expect(opened.mock.calls[0]![0]).toMatchObject({
 			cwd: "/workspaces/app/.kilo/worktrees/kilo-tortoiseshell-band",
+			fallbackToHome: true,
 		});
 	});
 

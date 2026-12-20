@@ -55,7 +55,7 @@ interface Session {
 export interface TerminalSessionManagerOptions {
 	readonly adapter: PtyAdapter;
 	readonly storageDir: string;
-	readonly resolveCwd: (cwd?: string) => Promise<string>;
+	readonly resolveCwd: (cwd?: string, fallbackToHome?: boolean) => Promise<string>;
 	/**
 	 * Settles once the process environment is complete. A shell keeps the
 	 * environment it starts with, so a terminal restored as the window opens
@@ -101,7 +101,7 @@ export class TerminalSessionManager {
 	readonly #closedSessionKeys = new Set<string>();
 	readonly #adapter: PtyAdapter;
 	readonly #storageDir: string;
-	readonly #resolveCwd: (cwd?: string) => Promise<string>;
+	readonly #resolveCwd: (cwd?: string, fallbackToHome?: boolean) => Promise<string>;
 	readonly #environmentReady: () => Promise<void>;
 	readonly #platform: NodeJS.Platform;
 	readonly #env: NodeJS.ProcessEnv;
@@ -135,7 +135,7 @@ export class TerminalSessionManager {
 	async attach(port: KernelPort, args: TerminalConnectionArgs): Promise<void> {
 		const key = sessionKey(args.sessionId, args.terminalId);
 		this.#assertAttachable(key);
-		const cwd = await this.#resolveCwd(args.cwd);
+		const cwd = await this.#resolveCwd(args.cwd, args.fallbackToHome);
 		this.#assertAttachable(key);
 		let session = this.#sessions.get(key);
 		if (!session) session = await this.#getOrCreateSession(key, args, cwd);

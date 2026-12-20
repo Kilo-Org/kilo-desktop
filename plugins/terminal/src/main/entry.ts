@@ -46,7 +46,7 @@ export interface TerminalManagerDeps {
 	readonly storageDir: string;
 	/** Settles once the process environment is complete; shells start after it. */
 	readonly environmentReady: () => Promise<void>;
-	readonly resolveCwd: (cwd?: string) => Promise<string>;
+	readonly resolveCwd: (cwd?: string, fallbackToHome?: boolean) => Promise<string>;
 	readonly onSessionExited: (identity: TerminalIdentity, exit: TerminalExit) => void;
 	readonly onLabelChanged: (identity: TerminalIdentity, label: string) => void;
 	readonly logger: KernelLogger;

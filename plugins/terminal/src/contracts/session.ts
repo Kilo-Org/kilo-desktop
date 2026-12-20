@@ -18,6 +18,8 @@ export type TerminalIdentity = z.infer<typeof terminalIdentitySchema>;
 export const terminalConnectionArgsSchema = terminalIdentitySchema.extend({
 	protocolVersion: z.literal(TERMINAL_PROTOCOL_VERSION),
 	cwd: z.string().min(1).max(32_768).optional(),
+	/** Start at home when `cwd` isn't authorised (a session without a workspace). */
+	fallbackToHome: z.boolean().optional(),
 	cols: z.number().int().min(2).max(1_000),
 	rows: z.number().int().min(1).max(500),
 	initialLabel: terminalLabelSchema,

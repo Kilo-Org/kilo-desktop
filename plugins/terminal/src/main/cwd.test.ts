@@ -83,6 +83,22 @@ describe("terminal cwd resolution", () => {
 		});
 	});
 
+	it("falls back to home for a no-workspace folder that isn't authorised or doesn't exist", async () => {
+		const root = await tempRoot("terminal-fallback-");
+		const home = path.join(root, "home");
+		const folder = path.join(root, "folder");
+		await mkdir(home);
+		await mkdir(folder);
+		const { handle } = workspacesAuthorizing(() => ({ allowed: false }));
+		const resolve = createTerminalCwdResolver(() => handle, home);
+
+		await expect(resolve(folder, true)).resolves.toBe(await realpath(home));
+		await expect(resolve(path.join(root, "missing"), true)).resolves.toBe(await realpath(home));
+		await expect(createTerminalCwdResolver(() => null, home)(folder, true)).resolves.toBe(
+			await realpath(home),
+		);
+	});
+
 	it("fails closed when workspaces aren't available", async () => {
 		await expect(createTerminalCwdResolver(() => null)(os.tmpdir())).rejects.toMatchObject({
 			code: "UNAVAILABLE",

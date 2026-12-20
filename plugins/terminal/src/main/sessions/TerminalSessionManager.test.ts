@@ -84,7 +84,7 @@ async function setup(
 	options: {
 		inspectForegroundProcess?: (terminalPid: number) => Promise<string | null>;
 		processPollIntervalMs?: number;
-		resolveCwd?: (cwd?: string) => Promise<string>;
+		resolveCwd?: (cwd?: string, fallbackToHome?: boolean) => Promise<string>;
 		logger?: { error(message: string, ...args: unknown[]): void };
 		platform?: NodeJS.Platform;
 		onSessionExited?: (
@@ -200,6 +200,15 @@ describe("TerminalSessionManager", () => {
 		} finally {
 			await manager.dispose();
 		}
+	});
+
+	it("forwards the home fallback flag to cwd resolution", async () => {
+		const resolveCwd = vi.fn(async (cwd?: string) => cwd ?? "/home/test-user");
+		const { args, manager } = await setup({ resolveCwd });
+
+		await manager.attach(new FakePort(), { ...args, fallbackToHome: true });
+		expect(resolveCwd).toHaveBeenCalledWith("/workspace", true);
+		await manager.dispose();
 	});
 
 	it("routes input, resize, clear, restart, and exit state", async () => {

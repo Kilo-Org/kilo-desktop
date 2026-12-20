@@ -13,25 +13,31 @@ import type { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
 export function createTerminalCwdResolver(
 	workspaces: () => DomainObjectHandle<typeof Workspaces> | null,
 	homeDirectory = homedir(),
-): (cwd?: string) => Promise<string> {
-	return async (cwd) => {
-		if (cwd === undefined) {
-			try {
-				return await realpath(homeDirectory);
-			} catch {
-				throw new KernelError("VALIDATION", "The user home directory does not exist.");
-			}
+): (cwd?: string, fallbackToHome?: boolean) => Promise<string> {
+	const home = async () => {
+		try {
+			return await realpath(homeDirectory);
+		} catch {
+			throw new KernelError("VALIDATION", "The user home directory does not exist.");
 		}
+	};
+	return async (cwd, fallbackToHome) => {
+		if (cwd === undefined) return home();
 		const handle = workspaces();
-		if (!handle) throw new KernelError("UNAVAILABLE", "Workspaces aren't available.");
+		if (!handle) {
+			if (fallbackToHome) return home();
+			throw new KernelError("UNAVAILABLE", "Workspaces aren't available.");
+		}
 		let canonical: string;
 		try {
 			canonical = await realpath(cwd);
 		} catch {
+			if (fallbackToHome) return home();
 			throw new KernelError("VALIDATION", "The terminal workspace does not exist.");
 		}
 		const authorization = await handle.methods.authorize({ path: canonical, rule: "primary" });
 		if (!authorization.allowed) {
+			if (fallbackToHome) return home();
 			throw new KernelError("VALIDATION", "Terminal cwd is not a registered primary workspace.");
 		}
 		return authorization.path ?? canonical;

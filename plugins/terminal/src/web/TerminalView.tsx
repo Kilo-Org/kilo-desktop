@@ -176,6 +176,7 @@ export function TerminalView({ workSessionId, pane, workspaceId, directory }: Pa
 					sessionId: terminalSessionId,
 					terminalId,
 					...(!reconnecting && cwd ? { cwd } : {}),
+					...(!reconnecting && cwd && workspaceId === null ? { fallbackToHome: true } : {}),
 					cols: INITIAL_COLS,
 					rows: INITIAL_ROWS,
 					initialLabel: defaultLabel,
@@ -220,6 +221,7 @@ export function TerminalView({ workSessionId, pane, workspaceId, directory }: Pa
 		sdk,
 		terminalId,
 		terminalSessionId,
+		workspaceId,
 	]);
 
 	if (!terminals) {

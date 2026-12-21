@@ -34,11 +34,12 @@ test.describe("Conda Environments page load time", () => {
 		await settingsPage.openSection(aboutSection);
 		await settingsPage.verifySectionOpened(aboutSection);
 
-		// Arm the in-renderer observer immediately before navigating back: it records the frame
-		// before the seeded row and the frame that paints it, so only the page's own render time is
-		// charged to the 2s budget.
+		// Arm the in-renderer observer immediately before navigating back: it records the section
+		// entry's activation and the first frame that paints the seeded row, so only the page's own
+		// render time is charged to the 2s budget.
 		await environmentsPage.armEnvironmentListLoadObserver(environmentsData.seededEnvName);
-		await settingsPage.openSection(CONDA_ENVIRONMENTS_SECTION);
-		await environmentsPage.verifyEnvironmentListLoadWithin(environmentsData.pageLoadBudgetMs);
+		await environmentsPage.openSectionAgainAndVerifyListLoadWithin(
+			environmentsData.pageLoadBudgetMs,
+		);
 	});
 });

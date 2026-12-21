@@ -53,9 +53,9 @@ const GROUPS: readonly { title: string; pages: readonly PageInfo[] }[] = [
 			{
 				id: "memory",
 				title: "Memory & Instructions",
-				description: "Instruction files every workspace reads",
+				description: "Memory model, instruction files and commit message prompt",
 				icon: BookOpenIcon,
-				settings: ["instructions"],
+				settings: ["instructions", "memoryModel", "commitPrompt"],
 				verb: "Extended",
 			},
 		],

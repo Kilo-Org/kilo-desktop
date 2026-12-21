@@ -13,9 +13,9 @@ import { SettingsGroup, SummaryCard } from "./settings-ui";
 import { useWorkspaceModels } from "./useWorkspaceModels";
 import { GlobalDefaultsLink, useModelPicker } from "./settings-scope";
 
-type Origin = "inherited" | "overridden" | "workspace-only";
+export type Origin = "inherited" | "overridden" | "workspace-only";
 
-const ORIGIN_STYLE: Record<Origin, { label: string; text: string; dot: string }> = {
+export const ORIGIN_STYLE: Record<Origin, { label: string; text: string; dot: string }> = {
 	inherited: {
 		label: "Inherited",
 		text: "text-muted-foreground",
@@ -90,7 +90,7 @@ export function WorkspaceModels({ workspace }: { workspace: Workspace }) {
 	);
 }
 
-function OriginLabel({ origin, children }: { origin: Origin; children?: ReactNode }) {
+export function OriginLabel({ origin, children }: { origin: Origin; children?: ReactNode }) {
 	const style = ORIGIN_STYLE[origin];
 	return (
 		<span

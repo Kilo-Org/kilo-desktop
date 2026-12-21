@@ -9,7 +9,12 @@ import {
 	type DomainObjectProvider,
 	type PluginEntry,
 } from "@kilo-desktop/kernel";
-import { KiloWorkStyle } from "@kilo-desktop/plugin-core/contracts";
+import {
+	KiloProjectMemory,
+	KiloWorkStyle,
+	type MemoryNote,
+	type ProjectMemory,
+} from "@kilo-desktop/plugin-core/contracts";
 import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 import { renderShell, type GuestPlugin } from "@kilo-desktop/plugin-shell/testing";
 
@@ -24,6 +29,7 @@ import {
 	type WorkspaceSourceProps,
 	type GlobalOverrides,
 	type InstructionFile,
+	type MemorySettings,
 	type PermissionDecision,
 	type PermissionRules,
 	type WorkspaceModels,
@@ -112,6 +118,8 @@ const emptyOverrides: GlobalOverrides["overrides"] = {
 	instructions: [],
 	permissions: [],
 	mcp: [],
+	memoryModel: [],
+	commitPrompt: [],
 };
 
 /** Stands in for kilo.work-sessions' main workspaces area: workspaces kept in memory. */
@@ -126,6 +134,7 @@ function fakeWorkspacesMain(
 		permissionRules?: PermissionRules;
 		permissionLog?: PermissionDecision[];
 		overrides?: Partial<GlobalOverrides["overrides"]>;
+		memorySettings?: MemorySettings;
 	} = {},
 ) {
 	const calls = {
@@ -137,6 +146,7 @@ function fakeWorkspacesMain(
 		removeInstructionFile: vi.fn(),
 		setModels: vi.fn(),
 		setModelsIn: vi.fn(),
+		setMemorySettings: vi.fn(),
 		addPermissionRule: vi.fn(),
 		removePermissionRule: vi.fn(),
 	};
@@ -218,6 +228,7 @@ function fakeWorkspacesMain(
 			);
 			set(initial, null);
 			if (
+				options.memorySettings ||
 				options.overrides ||
 				options.config ||
 				options.instructionFiles ||
@@ -226,6 +237,10 @@ function fakeWorkspacesMain(
 				options.permissionLog
 			) {
 				let rules: PermissionRules = options.permissionRules ?? { workspace: [], global: [] };
+				let memory: MemorySettings = options.memorySettings ?? {
+					own: { memoryModel: null, commitPrompt: null },
+					inherited: { memoryModel: null, commitPrompt: null },
+				};
 				let log = options.permissionLog ?? [];
 				let models: WorkspaceModels = options.models ?? {
 					workspace: { model: null, smallModel: null, effort: null },
@@ -249,6 +264,16 @@ function fakeWorkspacesMain(
 								...options.overrides,
 							},
 						}),
+						memorySettings: () => memory,
+						setMemorySettings: ({ workspaceId: _id, ...changes }) => {
+							calls.setMemorySettings(changes);
+							const next = { ...memory.own };
+							for (const [key, value] of Object.entries(changes)) {
+								if (value !== undefined) next[key as keyof typeof next] = value;
+							}
+							memory = { ...memory, own: next };
+							return memory;
+						},
 						permissionRules: () => rules,
 						addPermissionRule: ({ rule }) => {
 							calls.addPermissionRule(rule);
@@ -324,8 +349,11 @@ async function renderApp(
 		permissionRules?: PermissionRules;
 		permissionLog?: PermissionDecision[];
 		overrides?: Partial<GlobalOverrides["overrides"]>;
+		memorySettings?: MemorySettings;
+		memory?: ProjectMemory;
 	} = {},
 ) {
+	const memoryCalls = { setEnabled: vi.fn(), remember: vi.fn(), forget: vi.fn() };
 	const fake = fakeWorkspacesMain(options.workspaces ?? [], {
 		...(options.unavailable ? { unavailable: options.unavailable } : {}),
 		...(options.newFolderLocation === undefined
@@ -337,6 +365,7 @@ async function renderApp(
 		...(options.permissionRules ? { permissionRules: options.permissionRules } : {}),
 		...(options.permissionLog ? { permissionLog: options.permissionLog } : {}),
 		...(options.overrides ? { overrides: options.overrides } : {}),
+		...(options.memorySettings ? { memorySettings: options.memorySettings } : {}),
 	});
 	const open = vi.fn((input: { directory?: boolean }) => ({
 		paths: (input.directory === false ? options.pickedFiles : options.pickedFolders) ?? [],
@@ -360,6 +389,41 @@ async function renderApp(
 					initialState: { style: null },
 					methods: { conflicts: () => ({ keys: [] }), apply: () => undefined },
 				}));
+				let memory: ProjectMemory = options.memory ?? {
+					enabled: false,
+					folder: "/data/memory/app",
+					notes: [],
+				};
+				const note = (text: string, group: MemoryNote["group"]): MemoryNote => ({
+					id: `${group}.md:Facts:${text}`,
+					key: text.toLowerCase().replace(/\W+/g, "_"),
+					group,
+					section: "Facts",
+					text,
+					updatedAt: Date.now(),
+				});
+				sdk.domainObjects.provide(KiloProjectMemory, () => ({
+					initialState: {},
+					methods: {
+						read: () => memory,
+						setEnabled: ({ enabled }) => {
+							memoryCalls.setEnabled(enabled);
+							memory = { ...memory, enabled };
+							return memory;
+						},
+						remember: ({ text, group, replaces }) => {
+							memoryCalls.remember({ text, group, replaces });
+							const kept = memory.notes.filter((entry) => entry.key !== replaces);
+							memory = { ...memory, notes: [...kept, note(text, group)] };
+							return memory;
+						},
+						forget: ({ key }) => {
+							memoryCalls.forget(key);
+							memory = { ...memory, notes: memory.notes.filter((entry) => entry.key !== key) };
+							return memory;
+						},
+					},
+				}));
 			},
 			onboarding: options.onboarding ?? false,
 			...(options.localStorage ? { localAppearance: options.localStorage } : {}),
@@ -374,7 +438,7 @@ async function renderApp(
 	);
 	const run = (command: "add-workspace" | "manage-workspaces") =>
 		host.renderer.commands.execute(`kilo.work-sessions/${command}`);
-	return { ...fake, open, host, run };
+	return { ...fake, open, host, run, memoryCalls };
 }
 
 const createDialog = () => page.getByTestId("workspace-create-dialog");
@@ -663,6 +727,67 @@ describe("Workspace settings", () => {
 			await settings().getByRole("button", { name: "Remove docs/style.md" }).click();
 			await expect.element(settings().getByText("docs/style.md")).not.toBeInTheDocument();
 			expect(calls.removeInstructionFile).toHaveBeenCalledWith("docs/style.md");
+		});
+
+		it("turns memory on, then adds, edits and forgets notes", async () => {
+			const { memoryCalls } = await openPage({ instructionFiles: [] });
+			const memory = settings().getByTestId("workspace-memory");
+			await expect.element(memory.getByRole("button", { name: "New memory" })).toBeDisabled();
+
+			await memory.getByRole("switch", { name: "Use memory" }).click();
+			await vi.waitFor(() => expect(memoryCalls.setEnabled).toHaveBeenCalledWith(true));
+			await expect.element(memory.getByText(/outside the repo/)).toBeVisible();
+
+			await memory.getByRole("button", { name: "New memory" }).click();
+			await page.getByRole("textbox", { name: "Memory" }).fill("Use pnpm, never npm");
+			await page.getByRole("button", { name: "Save" }).click();
+			await expect.element(memory.getByText("Use pnpm, never npm")).toBeVisible();
+
+			await memory.getByRole("button", { name: "Memory note actions" }).click();
+			await page.getByRole("menuitem", { name: "Edit" }).click();
+			await page.getByRole("textbox", { name: "Memory" }).fill("Use pnpm 10, never npm");
+			await page.getByRole("button", { name: "Save" }).click();
+			await expect.element(memory.getByText("Use pnpm 10, never npm")).toBeVisible();
+			expect(memoryCalls.remember).toHaveBeenLastCalledWith({
+				text: "Use pnpm 10, never npm",
+				group: "project",
+				replaces: "use_pnpm_never_npm",
+			});
+
+			await memory.getByRole("button", { name: "Memory note actions" }).click();
+			await page.getByRole("menuitem", { name: "Forget" }).click();
+			await expect.element(memory.getByText("Use pnpm 10, never npm")).not.toBeInTheDocument();
+		});
+
+		it("inherits the memory model from Global Defaults and overrides the commit prompt", async () => {
+			const { calls } = await openPage({
+				instructionFiles: [],
+				memorySettings: {
+					own: { memoryModel: null, commitPrompt: null },
+					inherited: { memoryModel: "anthropic/sonnet", commitPrompt: null },
+				},
+			});
+			const model = settings().getByRole("group", { name: "Memory model" });
+			await expect.element(model.getByText("Global Defaults: anthropic/sonnet")).toBeVisible();
+			await expect
+				.element(model.getByRole("button", { name: "Open in Global Defaults" }))
+				.toBeVisible();
+
+			await settings()
+				.getByRole("textbox", { name: "Commit message prompt" })
+				.fill("Use Conventional Commits.");
+			await userEvent.keyboard("{Tab}");
+
+			await vi.waitFor(() =>
+				expect(calls.setMemorySettings).toHaveBeenCalledWith({
+					commitPrompt: "Use Conventional Commits.",
+				}),
+			);
+			const prompt = settings().getByRole("group", { name: "Commit message prompt" });
+			await expect.element(prompt.getByText("Workspace only")).toBeVisible();
+			await expect
+				.element(prompt.getByRole("button", { name: "Reset Commit message prompt" }))
+				.toBeVisible();
 		});
 
 		it("explains how to start when there are no instruction files", async () => {
@@ -1477,5 +1602,33 @@ describe("Global Defaults", () => {
 			expect(calls.setModels).toHaveBeenCalledWith({ smallModel: "anthropic/opus" }),
 		);
 		expect(calls.setModelsIn).toHaveBeenCalledWith(null);
+	});
+
+	it("sets the global commit prompt and shows who overrides the memory model", async () => {
+		await page.viewport(1280, 900);
+		const { host, calls } = await renderApp({
+			workspaces: [APP],
+			overrides: { memoryModel: [{ workspaceId: "w-app", value: "anthropic/opus" }] },
+		});
+		await host.renderer
+			.sdkFor("kilo.work-sessions")
+			.domainObjects.get(Navigation)!
+			.methods.openSettings({
+				section: "kilo.work-sessions/global-defaults",
+				setting: "kilo.work-sessions/global-defaults-memory",
+			});
+		const model = page.getByRole("group", { name: "Memory model" });
+
+		await expect.element(model.getByText("Overridden in 1")).toBeVisible();
+		await page
+			.getByRole("textbox", { name: "Commit message prompt" })
+			.fill("Use Conventional Commits.");
+		await userEvent.keyboard("{Tab}");
+
+		await vi.waitFor(() =>
+			expect(calls.setMemorySettings).toHaveBeenCalledWith({
+				commitPrompt: "Use Conventional Commits.",
+			}),
+		);
 	});
 });

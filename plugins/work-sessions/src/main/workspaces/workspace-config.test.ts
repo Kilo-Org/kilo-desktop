@@ -652,6 +652,42 @@ describe("Global Defaults", () => {
 			instructions: [{ workspaceId, value: "1 file" }],
 			permissions: [{ workspaceId, value: "1 rule" }],
 			mcp: [],
+			memoryModel: [],
+			commitPrompt: [],
+		});
+	});
+
+	it("sets the memory model and commit prompt for a workspace, next to the global ones", async () => {
+		const { dir, config, workspaceId } = await setUp(
+			{ "kilo.json": JSON.stringify({ commit_message: { prompt: "Old" } }) },
+			{ "kilo.json": JSON.stringify({ memory_model: "a/haiku" }) },
+		);
+
+		await expect(config.memorySettings({ workspaceId })).resolves.toEqual({
+			own: { memoryModel: null, commitPrompt: "Old" },
+			inherited: { memoryModel: "a/haiku", commitPrompt: null },
+		});
+		await config.setMemorySettings({ workspaceId, memoryModel: "a/opus", commitPrompt: null });
+
+		expect(JSON.parse(await readFile(path.join(dir, "kilo.json"), "utf8"))).toEqual({
+			memory_model: "a/opus",
+		});
+		const { overrides } = await config.globalOverrides({});
+		expect(overrides.memoryModel).toEqual([{ workspaceId, value: "a/opus" }]);
+	});
+
+	it("sets the global memory model and commit prompt for Global Defaults", async () => {
+		const { config, read } = await setUp({});
+
+		await config.setMemorySettings({
+			workspaceId: null,
+			commitPrompt: "Use Conventional Commits.",
+		});
+
+		expect(await read()).toEqual({ commit_message: { prompt: "Use Conventional Commits." } });
+		await expect(config.memorySettings({ workspaceId: null })).resolves.toEqual({
+			own: { memoryModel: null, commitPrompt: "Use Conventional Commits." },
+			inherited: { memoryModel: null, commitPrompt: null },
 		});
 	});
 

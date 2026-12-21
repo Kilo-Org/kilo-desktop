@@ -82,6 +82,11 @@
 			"id": "agent-settings",
 			"home": "main",
 			"description": "Agents turned off in Kilo Desktop (the app's Kilo config)."
+		},
+		{
+			"id": "project-memory",
+			"home": "main",
+			"description": "Kilo's project memory: notes agents keep about a project."
 		}
 	],
 	"extensionPoints": [

@@ -20,6 +20,7 @@ import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 
 import type { PermissionRuleEntry } from "../../contracts";
 import { useModelPicker, type SettingsScope } from "../workspaces/settings/settings-scope";
+import { MemoryDefaultsRows } from "../workspaces/settings/MemoryDefaultsRows";
 import { useInstructionFiles } from "../workspaces/settings/useInstructionFiles";
 import { useWorkspaceModels } from "../workspaces/settings/useWorkspaceModels";
 import { useWorkspacePermissions } from "../workspaces/settings/useWorkspacePermissions";
@@ -173,6 +174,8 @@ export function GlobalModels() {
 export function GlobalInstructions() {
 	const instructions = useInstructionFiles(GLOBAL);
 	const overrides = useGlobalOverrides();
+	const names = useDomainObjectState(Models, selectModelNames);
+	const nameOf = (id: string) => names?.[id]?.name ?? id;
 	const open = overrides.openWorkspace
 		? (workspaceId: string) => void overrides.openWorkspace?.(workspaceId, "memory")
 		: undefined;
@@ -182,11 +185,21 @@ export function GlobalInstructions() {
 	};
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="global-instructions">
-			<SettingsSection title="Memory">
+			<SettingsSection title="Instructions">
+				<p className="text-muted-foreground -mt-1 px-4 text-xs">
+					Memory notes belong to each workspace; turn memory on in a workspace's settings.
+				</p>
 				<SummaryCard.Group>
-					<DefaultRow
-						title="Memory"
-						description="Coming soon. Notes agents keep about a project; until then, put lasting notes in an instruction file."
+					<MemoryDefaultsRows
+						scope={GLOBAL}
+						badge={(setting) => (
+							<OverridesBadge
+								overrides={overrides.of(setting)}
+								pageTitle="Memory & Instructions"
+								nameOf={nameOf}
+								onOpen={open}
+							/>
+						)}
 					/>
 				</SummaryCard.Group>
 			</SettingsSection>

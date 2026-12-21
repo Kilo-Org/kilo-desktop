@@ -47,7 +47,7 @@ const COLLAPSED_APP_RULES = 5;
 const COLUMNS = "grid grid-cols-[6.5rem_minmax(0,1fr)_6rem_8.5rem_1.75rem] items-center gap-3";
 
 /** The current time, refreshed every `intervalMs` so relative times stay current. */
-function useNow(intervalMs: number): number {
+export function useNow(intervalMs: number): number {
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
 		const timer = setInterval(() => setNow(Date.now()), intervalMs);
@@ -56,7 +56,7 @@ function useNow(intervalMs: number): number {
 	return now;
 }
 
-function timeAgo(at: number, now: number): string {
+export function timeAgo(at: number, now: number): string {
 	const minutes = Math.round((now - at) / 60_000);
 	if (minutes < 1) return "Just now";
 	if (minutes < 60) return `${minutes}m ago`;

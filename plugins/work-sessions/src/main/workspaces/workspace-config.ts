@@ -16,6 +16,7 @@ import {
 	Workspaces,
 	type GlobalOverrides,
 	type InstructionFile,
+	type MemorySettings,
 	type PermissionRules,
 	type WorkspaceModels,
 	type WorkspaceConfigOverride,
@@ -126,6 +127,12 @@ export function activateWorkspaceConfig(
 			defaultAgent: models.defaultAgent,
 		};
 	};
+	const readMemorySettings = async (scope: string | null): Promise<MemorySettings> => {
+		const global = memoryValues(await readConfig(globalDir));
+		if (scope === null)
+			return { own: global, inherited: { memoryModel: null, commitPrompt: null } };
+		return { own: memoryValues(await readConfig(primaryFolder(scope))), inherited: global };
+	};
 	const setRule = async (
 		workspaceId: string | null,
 		tool: string,
@@ -194,6 +201,26 @@ export function activateWorkspaceConfig(
 				await reload(workspaceId);
 				return scopedModels(workspaceId);
 			},
+			memorySettings: ({ workspaceId }) => readMemorySettings(workspaceId),
+			setMemorySettings: async ({ workspaceId, memoryModel, commitPrompt }) => {
+				const valueOf = (next: string | null) => (next === null ? undefined : next);
+				await editConfig(folderOf(workspaceId), (config) => {
+					const commit = isRecord(config.commit_message) ? config.commit_message : {};
+					const otherCommitKeys = Object.keys(commit).filter((key) => key !== "prompt");
+					return [
+						...(memoryModel === undefined
+							? []
+							: [[["memory_model"], valueOf(memoryModel)] as const]),
+						...(commitPrompt === undefined
+							? []
+							: commitPrompt === null && otherCommitKeys.length === 0
+								? [[["commit_message"], undefined] as const]
+								: [[["commit_message", "prompt"], valueOf(commitPrompt)] as const]),
+					];
+				});
+				await reload(workspaceId);
+				return readMemorySettings(workspaceId);
+			},
 			globalOverrides: async () => {
 				const global = await readConfig(globalDir);
 				const overrides: GlobalOverrides["overrides"] = {
@@ -203,6 +230,8 @@ export function activateWorkspaceConfig(
 					instructions: [],
 					permissions: [],
 					mcp: [],
+					memoryModel: [],
+					commitPrompt: [],
 				};
 				await Promise.all(
 					workspaceFolders().map(async ({ workspaceId, folder }) => {
@@ -221,6 +250,9 @@ export function activateWorkspaceConfig(
 						add("permissions", rules > 0 ? plural(rules, "rule") : null);
 						const servers = mcpServersIn(config).length;
 						add("mcp", servers > 0 ? plural(servers, "MCP") : null);
+						const memory = memoryValues(config);
+						add("memoryModel", memory.memoryModel);
+						add("commitPrompt", memory.commitPrompt ? "Custom prompt" : null);
 					}),
 				);
 				return { overrides };
@@ -404,6 +436,11 @@ function mcpServersIn(config: Record<string, unknown>) {
 			},
 		];
 	});
+}
+
+function memoryValues(config: Record<string, unknown>) {
+	const commit = isRecord(config.commit_message) ? config.commit_message : {};
+	return { memoryModel: stringAt(config.memory_model), commitPrompt: stringAt(commit.prompt) };
 }
 
 async function readConfig(folder: string): Promise<Record<string, unknown>> {

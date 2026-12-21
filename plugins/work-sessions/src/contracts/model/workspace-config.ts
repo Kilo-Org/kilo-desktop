@@ -93,6 +93,20 @@ export const permissionDecisionSchema = z.object({
 });
 export type PermissionDecision = z.output<typeof permissionDecisionSchema>;
 
+const memoryValuesSchema = z.object({
+	/** `memory_model`: the model that saves memory notes; the session's when null. */
+	memoryModel: z.string().nullable(),
+	/** `commit_message.prompt`: replaces Kilo's commit message instructions; Kilo's own when null. */
+	commitPrompt: z.string().nullable(),
+});
+export const memorySettingsSchema = z.object({
+	/** What this scope's kilo.json sets (Global Defaults: the global one). */
+	own: memoryValuesSchema,
+	/** What Global Defaults sets, which a workspace inherits; empty for Global Defaults itself. */
+	inherited: memoryValuesSchema,
+});
+export type MemorySettings = z.output<typeof memorySettingsSchema>;
+
 /** How many decisions each workspace keeps; older ones drop off. */
 export const PERMISSION_LOG_LIMIT = 500;
 
@@ -120,6 +134,8 @@ export const GLOBAL_DEFAULT_SETTINGS = [
 	"instructions",
 	"permissions",
 	"mcp",
+	"memoryModel",
+	"commitPrompt",
 ] as const;
 export type GlobalDefaultSetting = (typeof GLOBAL_DEFAULT_SETTINGS)[number];
 
@@ -178,6 +194,16 @@ export const WorkspaceConfig = defineDomainObject({
 		removePermissionRule: method(
 			scopeInput.extend({ tool: z.string().min(1), pattern: z.string().min(1) }),
 			permissionRulesSchema,
+		),
+		/** The memory model and commit message prompt, next to what is inherited. */
+		memorySettings: method(scopeInput, memorySettingsSchema),
+		/** Sets (a string) or clears (null) them; left-out fields stay as they are. */
+		setMemorySettings: method(
+			scopeInput.extend({
+				memoryModel: z.string().min(1).nullable().optional(),
+				commitPrompt: z.string().min(1).nullable().optional(),
+			}),
+			memorySettingsSchema,
 		),
 		/** For each Global Default, the workspaces that override it. */
 		globalOverrides: method(z.object({}), globalOverridesSchema),

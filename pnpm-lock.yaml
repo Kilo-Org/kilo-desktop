@@ -1582,8 +1582,8 @@ importers:
         specifier: 7.10.0
         version: 7.10.0(patch_hash=59d8f79112617078b22b09f079ecda9c7ed8c0d57d63acf5380131dcec03f77d)
       '@launchdarkly/node-client-sdk':
-        specifier: ^4.4.8
-        version: 4.4.8
+        specifier: ^4.5.0
+        version: 4.5.0
       '@modelcontextprotocol/server':
         specifier: 2.5.0
         version: 2.5.0
@@ -3866,17 +3866,17 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@launchdarkly/eventsource@0.2.7':
-    resolution: {integrity: sha512-kZei8ttGbDk4mPJPNx4nZmxFi2ggtnXpqdCFk9r/C4G2qdYnSafcu68wGQZXVTCEdS8Hc3SUSVtWtoLbMc3n6Q==}
+  '@launchdarkly/eventsource@0.2.8':
+    resolution: {integrity: sha512-NHbkOV1uO2y6ipUpd1kpUGDg3RoEIVwJXGP+schAx8yp78iIlZVScG8wKLHZomgw+SmqTPxMYBv89zKg0WXhvA==}
 
-  '@launchdarkly/js-client-sdk-common@1.35.7':
-    resolution: {integrity: sha512-ytBKpE8F+rNP6rkjA67SYYPWzOFq0L0XS8WyKjUsxOXsNACY+Ak/jAMiA5w9XHMTuZdK2P7VF52p3uqXQvPO/g==}
+  '@launchdarkly/js-client-sdk-common@1.36.0':
+    resolution: {integrity: sha512-oOFJ5MgQfd4DBe18fVtt52yfdHP3HeblrlTYloCMxStmon9USRFhz8GIe6T2YshFNd4PtGv+0ZFZfOEfGVk1wA==}
 
-  '@launchdarkly/js-sdk-common@2.33.0':
-    resolution: {integrity: sha512-ov4m9nr3ITcuznvk3+arirV87jMWWPHy+6FfLKgY2ZGJ49o9JgR916wBjcxuAgu7lSCWWrUbGf2cuInkocSumA==}
+  '@launchdarkly/js-sdk-common@2.34.0':
+    resolution: {integrity: sha512-Up2h8ctiu9vMAR4xaoAr7S+xVaIT6vjIMiTg2424XCdwliTT6k08Swq1N3y6ttZG3NZ0gW2LDKsznN2Za3vB0g==}
 
-  '@launchdarkly/node-client-sdk@4.4.8':
-    resolution: {integrity: sha512-2J+MZbgTO/E7uvZCGZo5qhpnj1Ofsu6WEIokm0UpQV/Fdy9U7lzTFb4gqLW/dWT5BqYQUWel+4WnYPImkgTQ3g==}
+  '@launchdarkly/node-client-sdk@4.5.0':
+    resolution: {integrity: sha512-IxYpxHXpJBMnE1sd8Gb4zqdaZkA8ic6rmie116OtSpfHV0EiwG6oA4G1Lox0GwtH8OYxf9QPtFVt+vBQq8KsWA==}
     engines: {node: '>=20'}
 
   '@lexical/a11y@0.54.0':
@@ -11523,18 +11523,18 @@ snapshots:
   '@koromix/koffi-win32-x64@3.5.0':
     optional: true
 
-  '@launchdarkly/eventsource@0.2.7': {}
+  '@launchdarkly/eventsource@0.2.8': {}
 
-  '@launchdarkly/js-client-sdk-common@1.35.7':
+  '@launchdarkly/js-client-sdk-common@1.36.0':
     dependencies:
-      '@launchdarkly/js-sdk-common': 2.33.0
+      '@launchdarkly/js-sdk-common': 2.34.0
 
-  '@launchdarkly/js-sdk-common@2.33.0': {}
+  '@launchdarkly/js-sdk-common@2.34.0': {}
 
-  '@launchdarkly/node-client-sdk@4.4.8':
+  '@launchdarkly/node-client-sdk@4.5.0':
     dependencies:
-      '@launchdarkly/eventsource': 0.2.7
-      '@launchdarkly/js-client-sdk-common': 1.35.7
+      '@launchdarkly/eventsource': 0.2.8
+      '@launchdarkly/js-client-sdk-common': 1.36.0
 
   '@lexical/a11y@0.54.0(typescript@7.0.2)':
     dependencies:

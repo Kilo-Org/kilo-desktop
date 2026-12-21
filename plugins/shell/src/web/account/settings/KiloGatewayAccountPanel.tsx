@@ -4,21 +4,33 @@ import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components
 import { Button, buttonVariants } from "@kilo-desktop/ui/components/button";
 import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
 import { Progress } from "@kilo-desktop/ui/components/progress";
+import {
+	Select,
+	SelectContent,
+	SelectGroup,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@kilo-desktop/ui/components/select";
 import { SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { ButtonSkeleton } from "@kilo-desktop/ui/components/button-skeleton";
-import { DeviceAuthPanel } from "./DeviceAuthPanel";
+import { DeviceAuthPanel, OrganizationSwitchPanel } from "./DeviceAuthPanel";
 import { useKiloAccount, type KiloAccountView } from "../use-kilo-account";
 import { KiloSignInCard } from "./KiloSignInCard";
 import {
+	buildOrgOptions,
 	formatBalance,
 	formatPassShort,
 	formatRenewalDate,
 	isPersonalAccount,
 	KILO_CREDITS_URL,
+	organizationIdFromValue,
 	passUsagePercent,
+	resolveCurrentOrgValue,
+	resolveOrganizationAccess,
 } from "../kilo-account";
 import type { KiloProfile } from "@kilo-desktop/plugin-core/contracts";
 
@@ -165,8 +177,88 @@ function SignedInView({
 }) {
 	const formattedBalance = profile.balance ? formatBalance(profile.balance.balance) : null;
 	const [balanceWhole, balanceCents] = formattedBalance ? formattedBalance.split(".") : [];
+	const orgOptions = buildOrgOptions(profile);
+	const currentOrgValue = resolveCurrentOrgValue(profile);
+	const orgAccess = resolveOrganizationAccess(profile);
+	const orgSwitch = auth.organizationSwitch;
+	const switchingOrg =
+		orgSwitch.status === "starting" ||
+		orgSwitch.status === "waiting" ||
+		orgSwitch.status === "finishing";
+	const lockedAlreadySelected =
+		profile.clientContext?.status === "available" &&
+		profile.clientContext.lockedOrganizationId !== null &&
+		orgOptions.length === 1 &&
+		currentOrgValue === orgOptions[0]?.value;
+
 	return (
 		<>
+			{orgSwitch.status !== "idle" ? (
+				<div className="p-4">
+					<OrganizationSwitchPanel
+						embedded
+						organizationSwitch={orgSwitch}
+						onCancel={auth.cancelOrganizationSwitch}
+						onRetry={auth.selectOrganization}
+						onDismiss={auth.dismissOrganizationError}
+						onOpenBrowser={auth.openExternal}
+						onCopy={auth.copyText}
+					/>
+				</div>
+			) : null}
+
+			{orgSwitch.status === "idle" && orgAccess.status === "needs_authorization" ? (
+				<div className="p-4" data-qa-id="kilo-account-org-required">
+					<Alert>
+						<CircleAlertIcon aria-hidden="true" />
+						<AlertTitle>Organization authorization required</AlertTitle>
+						<AlertDescription>
+							<p className="break-words">
+								{orgAccess.organizations.length === 1
+									? `Authorize ${orgAccess.organizations[0]!.name} to use Kilo Gateway models.`
+									: "Select and authorize an organization below to use Kilo Gateway models."}
+							</p>
+							{orgAccess.organizations.length === 1 ? (
+								<div className="mt-2 flex items-center gap-2">
+									<Button
+										type="button"
+										onClick={() => auth.selectOrganization(orgAccess.organizations[0]!.id)}
+										data-qa-id="kilo-account-org-authorize"
+									>
+										Authorize {orgAccess.organizations[0]!.name}
+									</Button>
+								</div>
+							) : null}
+						</AlertDescription>
+					</Alert>
+				</div>
+			) : null}
+
+			{orgAccess.status === "blocked" ? (
+				<div className="p-4" data-qa-id="kilo-account-org-blocked">
+					<Alert variant="destructive">
+						<CircleAlertIcon aria-hidden="true" />
+						<AlertTitle>Organization access blocked</AlertTitle>
+						<AlertDescription>
+							<p className="break-words">{orgAccess.message}</p>
+						</AlertDescription>
+					</Alert>
+				</div>
+			) : null}
+
+			{orgAccess.status === "context_unavailable" ? (
+				<div className="p-4" data-qa-id="kilo-account-org-context-error">
+					<AccountError
+						qa="kilo-account-org-context-alert"
+						title="Could not load organization access"
+						message={orgAccess.message}
+						retrying={auth.refreshing}
+						onRetry={auth.refresh}
+						retryQa="kilo-account-org-context-retry"
+					/>
+				</div>
+			) : null}
+
 			{profile.balance ? (
 				<div data-qa-id="kilo-account-balance">
 					<SummaryCard.Row className="p-4">
@@ -216,6 +308,59 @@ function SignedInView({
 						<SignOutButton onLogout={auth.signOut} />
 					</SummaryCard.Actions>
 				</SummaryCard.Row>
+			) : null}
+
+			{orgOptions.length > 0 ? (
+				<div>
+					<SummaryCard.Row className="p-4">
+						<SummaryCard.Content>
+							<SummaryCard.Title>Organization</SummaryCard.Title>
+							<SummaryCard.Description>
+								Active account for requests and billing.
+							</SummaryCard.Description>
+						</SummaryCard.Content>
+						<SummaryCard.Actions>
+							<Select
+								items={orgOptions.map((o) => ({ value: o.value, label: o.label }))}
+								value={currentOrgValue}
+								disabled={switchingOrg || lockedAlreadySelected}
+								onValueChange={(next) => {
+									if (next == null || next === currentOrgValue) return;
+									auth.selectOrganization(organizationIdFromValue(next));
+								}}
+							>
+								<SelectTrigger
+									variant="secondary"
+									aria-label="Organization"
+									data-qa-id="kilo-account-org"
+									className="w-52"
+								>
+									<SelectValue>
+										{(value) =>
+											orgOptions.find((o) => o.value === value)?.label ?? "Select organization"
+										}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									<SelectGroup>
+										{orgOptions.map((option) => (
+											<SelectItem key={option.value} value={option.value}>
+												<span className="flex min-w-0 flex-col">
+													<span className="truncate">{option.label}</span>
+													{option.description ? (
+														<span className="text-muted-foreground truncate text-xs">
+															{option.description}
+														</span>
+													) : null}
+												</span>
+											</SelectItem>
+										))}
+									</SelectGroup>
+								</SelectContent>
+							</Select>
+						</SummaryCard.Actions>
+					</SummaryCard.Row>
+				</div>
 			) : null}
 
 			{isPersonalAccount(profile) && profile.kiloPass ? (

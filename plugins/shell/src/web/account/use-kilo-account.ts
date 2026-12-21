@@ -5,6 +5,7 @@ import {
 	type AccountState,
 	type DeviceSignInState,
 	type KiloProfile,
+	type OrganizationSwitchState,
 } from "@kilo-desktop/plugin-core/contracts";
 
 export interface KiloAccountView {
@@ -21,6 +22,7 @@ export interface KiloAccountView {
 	/** Signed out because Kilo stopped accepting the sign-in. */
 	readonly signInExpired: boolean;
 	readonly deviceSignIn: DeviceSignInState;
+	readonly organizationSwitch: OrganizationSwitchState;
 	readonly refreshing: boolean;
 	/** A managed sign-out that needs another try; the account state is unchanged. */
 	readonly signOutError: string | null;
@@ -30,6 +32,9 @@ export interface KiloAccountView {
 	reconnect(): void;
 	confirmSignIn(attemptID: string): void;
 	cancelSignIn(): void;
+	selectOrganization(organizationId: string | null): void;
+	cancelOrganizationSwitch(): void;
+	dismissOrganizationError(): void;
 	signOut(): void;
 	refresh(): void;
 	openExternal(url: string): void;
@@ -43,6 +48,7 @@ const UNAVAILABLE: AccountState = {
 	profileError: null,
 	signInExpired: false,
 	deviceSignIn: { status: "idle" },
+	organizationSwitch: { status: "idle" },
 	refreshing: false,
 	signOutError: null,
 	legacyAccount: false,
@@ -80,6 +86,7 @@ export function useKiloAccount(): KiloAccountView {
 		profileError: state.profileError,
 		signInExpired: state.signInExpired,
 		deviceSignIn: state.deviceSignIn,
+		organizationSwitch: state.organizationSwitch,
 		refreshing: state.refreshing,
 		signOutError: state.signOutError,
 		legacyAccount: state.legacyAccount,
@@ -87,6 +94,10 @@ export function useKiloAccount(): KiloAccountView {
 		reconnect: () => call((methods) => methods.reconnect(undefined)),
 		confirmSignIn: (attemptID) => call((methods) => methods.confirmSignIn({ attemptID })),
 		cancelSignIn: () => call((methods) => methods.cancelSignIn(undefined)),
+		selectOrganization: (organizationId) =>
+			call((methods) => methods.selectOrganization({ organizationId })),
+		cancelOrganizationSwitch: () => call((methods) => methods.cancelOrganizationSwitch(undefined)),
+		dismissOrganizationError: () => call((methods) => methods.dismissOrganizationError(undefined)),
 		signOut: () => call((methods) => methods.signOut(undefined)),
 		refresh: () => call((methods) => methods.refresh(undefined)),
 		openExternal: (url) => void os?.methods.openExternal({ url }).catch(ignore),

@@ -60,6 +60,9 @@ const signedInAccount: KiloAccountClient = {
 		confirmationRequired: false,
 	}),
 	cancel: async () => {},
+	startOrganization: async () => ({ status: "completed" }),
+	completeOrganization: async () => {},
+	cancelOrganization: async () => {},
 	signOut: async () => {},
 	dispose: async () => {},
 };

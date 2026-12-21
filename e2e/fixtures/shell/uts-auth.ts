@@ -18,6 +18,7 @@ async function startUtsAuthStub(electronApp: ElectronApplication): Promise<UtsAu
 		await stub.attach(electronApp);
 		await stub.reset();
 		await stub.cancelSignIn();
+		await stub.cancelOrganizationSwitch();
 		await stub.refreshAccount();
 		await stub.reset();
 	} catch (error) {
@@ -33,6 +34,7 @@ async function stopUtsAuthStub(stub: UtsAuthStub): Promise<void> {
 	try {
 		await stub.reset();
 		await stub.cancelSignIn();
+		await stub.cancelOrganizationSwitch();
 		await stub.refreshAccount().catch(() => undefined);
 	} finally {
 		// Closing always runs: it also detaches the Electron main bridge, even when

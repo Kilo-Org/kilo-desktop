@@ -103,7 +103,20 @@ export class UtsAuthPage {
 	private readonly sidebarSignOutRetry = () => getLocatorByTestId("sidebar-kilo-signout-retry");
 	private readonly sidebarSigningIn = () => getLocatorByTestId("sidebar-kilo-signing-in");
 	private readonly sidebarProfileError = () => getLocatorByTestId("sidebar-kilo-profile-error");
+	private readonly sidebarOrgRequired = () => getLocatorByTestId("sidebar-kilo-org-required");
+	private readonly sidebarAuthorizingOrg = () => getLocatorByTestId("sidebar-kilo-authorizing-org");
 	private readonly sidebarMenuSettings = () => getLocatorByTestId("sidebar-kilo-settings");
+
+	private readonly orgSelect = () => getLocatorByTestId("kilo-account-org");
+	private readonly orgRequiredBanner = () => getLocatorByTestId("kilo-account-org-required");
+	private readonly orgAuthorizeButton = () => getLocatorByTestId("kilo-account-org-authorize");
+	private readonly orgAuthPanel = () => getLocatorByTestId("kilo-account-org-auth");
+	private readonly orgDeviceCode = () => getLocatorByTestId("kilo-account-org-device-code");
+	private readonly orgCopyCode = () => getLocatorByTestId("kilo-account-org-copy-code");
+	private readonly orgCancel = () => getLocatorByTestId("kilo-account-org-cancel");
+	private readonly orgErrorMessage = () => getLocatorByTestId("kilo-account-org-error-message");
+	private readonly orgRetry = () => getLocatorByTestId("kilo-account-org-retry");
+	private readonly orgDismiss = () => getLocatorByTestId("kilo-account-org-dismiss");
 
 	private readonly signInGate = () => getLocatorByTestId("kilo-auth-gate-signin");
 	private readonly gateButton = () => getLocatorByTestId("kilo-auth-gate-sign-in-button");
@@ -1053,6 +1066,94 @@ export class UtsAuthPage {
 			const values = (globalThis as unknown as Record<string, unknown>)[name];
 			return Array.isArray(values) ? (values as string[]) : [];
 		}, key);
+	}
+
+	// — Organization authorization and switching ————————————————————————
+
+	async verifyOrgRequiredBanner(): Promise<void> {
+		await expectElementToBeVisible(this.orgRequiredBanner(), {
+			message: "Required organization banner should appear when personal access is disabled",
+			timeout: utsAuthTimeouts.uiMs,
+		});
+	}
+
+	async clickAuthorizeOrg(): Promise<void> {
+		await click(this.orgAuthorizeButton());
+	}
+
+	async verifyOrgWaiting(code: string): Promise<void> {
+		await expectElementToBeVisible(this.orgAuthPanel(), {
+			message: "Organization authorization panel should be visible",
+			timeout: utsAuthTimeouts.uiMs,
+		});
+		await expectElementToHaveAttribute(this.orgAuthPanel(), "data-state", "waiting", {
+			message: "Organization authorization panel should be waiting",
+		});
+		await expectElementToHaveText(this.orgDeviceCode(), code, {
+			message: `Organization device code should be ${code}`,
+		});
+	}
+
+	async clickOrgCopyCode(): Promise<void> {
+		await click(this.orgCopyCode());
+	}
+
+	async clickOrgCancel(): Promise<void> {
+		await click(this.orgCancel());
+	}
+
+	async verifyOrgAuthIdle(): Promise<void> {
+		await expectElementToBeHidden(this.orgAuthPanel(), {
+			message: "Organization authorization panel should disappear once settled",
+			timeout: utsAuthTimeouts.uiMs,
+		});
+	}
+
+	async verifyOrgError(expectedText: string): Promise<void> {
+		await expectElementToBeVisible(this.orgErrorMessage(), {
+			message: "Organization switch error should be visible",
+			timeout: utsAuthTimeouts.uiMs,
+		});
+		await expectElementToContainText(this.orgErrorMessage(), expectedText, {
+			message: `Organization switch error should contain ${expectedText}`,
+		});
+	}
+
+	async clickOrgRetry(): Promise<void> {
+		await click(this.orgRetry());
+	}
+
+	async clickOrgDismiss(): Promise<void> {
+		await click(this.orgDismiss());
+	}
+
+	async verifyOrgSelectorLabel(label: string): Promise<void> {
+		await expectElementToBeVisible(this.orgSelect(), {
+			message: "Organization selector should be visible",
+			timeout: utsAuthTimeouts.uiMs,
+		});
+		await expectElementToContainText(this.orgSelect(), label, {
+			message: `Organization selector should show ${label}`,
+		});
+	}
+
+	async selectOrganizationOption(label: string): Promise<void> {
+		await click(this.orgSelect());
+		await click(getLocator(`[role="option"]:has-text("${label}")`));
+	}
+
+	async verifySidebarAuthorizingOrg(): Promise<void> {
+		await expectElementToBeVisible(this.sidebarAuthorizingOrg(), {
+			message: "Sidebar should indicate organization authorization is in progress",
+			timeout: utsAuthTimeouts.uiMs,
+		});
+	}
+
+	async verifySidebarOrgRequired(): Promise<void> {
+		await expectElementToBeVisible(this.sidebarOrgRequired(), {
+			message: "Sidebar should flag that organization authorization is required",
+			timeout: utsAuthTimeouts.uiMs,
+		});
 	}
 
 	private async clearBridgeList(key: string): Promise<void> {

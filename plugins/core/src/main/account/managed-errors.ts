@@ -9,12 +9,14 @@ export const ManagedAccountFailure = z.enum([
 	"account_busy",
 	"account_mismatch",
 	"already_signed_in",
+	"browser_unavailable",
 	"cancelled",
 	"denied",
 	"expired",
 	"inactive",
 	"invalid_request",
 	"not_available_in_this_mode",
+	"organization_access_blocked",
 	"rate_limited",
 	"reconnect_required",
 	"revocation_pending",
@@ -24,6 +26,27 @@ export const ManagedAccountFailure = z.enum([
 	"store_unavailable",
 	"unavailable",
 ]);
+
+/** The wire reply from `POST /kilo/organization/start?scope=policy`. */
+export const ManagedOrganizationStartResponse = z.discriminatedUnion("status", [
+	z.object({ status: z.literal("completed") }),
+	z.object({
+		status: z.literal("pending"),
+		attemptID: z.string().min(1),
+		kind: z.literal("browser"),
+		url: z.string(),
+	}),
+	z.object({
+		status: z.literal("pending"),
+		attemptID: z.string().min(1),
+		kind: z.literal("device"),
+		url: z.string(),
+		completeUrl: z.string().optional(),
+		code: z.string().min(1),
+		expiresAt: z.number().finite(),
+	}),
+]);
+export type ManagedOrganizationStart = z.output<typeof ManagedOrganizationStartResponse>;
 
 /** The managed account status the CLI reports on auth-status. */
 export const ManagedAccountState = z.discriminatedUnion("state", [
@@ -131,5 +154,43 @@ export class ManagedInvalidAuthorizeResponse extends Error {
 		super("The Kilo CLI did not start a managed sign-in.");
 		this.name = "ManagedInvalidAuthorizeResponse";
 		this.attemptID = attemptID;
+	}
+}
+
+/** The CLI started an organization switch attempt but returned an unusable verification URL. */
+export class ManagedInvalidOrganizationStartResponse extends Error {
+	readonly attemptID: string;
+
+	constructor(attemptID: string) {
+		super("The Kilo CLI did not start organization authorization.");
+		this.name = "ManagedInvalidOrganizationStartResponse";
+		this.attemptID = attemptID;
+	}
+}
+
+/** Reasons from the CLI that cannot succeed by retrying the same organization switch. */
+const NON_RETRYABLE_ORG_REASONS: Readonly<Record<string, true>> = {
+	organization_locked: true,
+	locked_elsewhere: true,
+	lock_conflict: true,
+	locked_organization_access_blocked: true,
+	personal_account_disabled: true,
+	organization_unknown: true,
+	policy_update_required: true,
+	policy_invalid: true,
+	not_available_in_this_mode: true,
+};
+
+/** A typed failure reported by the CLI's managed organization-switch endpoints. */
+export class ManagedOrganizationError extends Error {
+	readonly reason: string | undefined;
+	readonly retryable: boolean;
+
+	constructor(reason: string | undefined, message: string, retryable?: boolean) {
+		super(message);
+		this.name = "ManagedOrganizationError";
+		this.reason = reason;
+		this.retryable =
+			retryable ?? !(reason !== undefined && Object.hasOwn(NON_RETRYABLE_ORG_REASONS, reason));
 	}
 }

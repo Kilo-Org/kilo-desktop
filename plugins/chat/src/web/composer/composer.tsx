@@ -15,6 +15,7 @@ import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { useApprovePlan } from "../plan/use-approve-plan";
+import { ComposerResumeShelf } from "../resume/ComposerResumeShelf";
 
 import { useChatAgentSelection } from "../selection/ChatAgentSelectionContext";
 import { cycleCatalogAgent, OPTIMISTIC_AGENT_CATALOG } from "../selection/agent-catalog";
@@ -107,6 +108,7 @@ export const Composer: FC<{ isDraft: boolean }> = ({ isDraft }) => {
 					<ComposerSubagentStrip />
 					<ComposerTaskList />
 					<ComposerQueue steerOnEnter={hasMessageQueue && isComposerEmpty} />
+					{!isDraft ? <ComposerResumeShelf /> : null}
 					<ComposerPrimitive.AttachmentDropzone
 						render={
 							<div

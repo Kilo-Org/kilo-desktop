@@ -53,6 +53,9 @@ function chatError(error: unknown): { name: string; message: string } | undefine
 const json = (value: unknown, status = 200) =>
 	new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
 
+/** The server's reply when a resume names a turn it would not continue. */
+const CANNOT_RESUME = "This session cannot be resumed in its current state.";
+
 /**
  * The transcript orders messages by `time.created` (ids only break ties), so
  * stamping fixtures with `Date.now()` made a conversation's order depend on
@@ -370,6 +373,27 @@ export class FakeKiloServer {
 			return json(this.commands);
 		}
 		if (url.pathname === "/kilo/auth-status") return json({ authenticated: false });
+		const [, kiloNs, kiloResource, kiloId, kiloAction] = url.pathname.split("/");
+		if (
+			kiloNs === "kilocode" &&
+			kiloResource === "session" &&
+			kiloId &&
+			kiloAction === "resume" &&
+			request.method === "POST"
+		) {
+			const chatId = decodeURIComponent(kiloId);
+			const chat = this.chats.get(chatId);
+			if (!chat) return json({ _tag: "NotFoundError", message: "No such chat" }, 404);
+			if (this.resumeError) {
+				const { status, message } = this.resumeError;
+				return json({ _tag: "InvalidRequestError", message }, status);
+			}
+			if (!this.canResume(chat, (recorded.body as { messageID?: string })?.messageID)) {
+				return json({ _tag: "InvalidRequestError", message: CANNOT_RESUME }, 400);
+			}
+			if (this.resumeGate) await this.resumeGate;
+			return json(true);
+		}
 		if (url.pathname === "/project/current") {
 			return json({
 				id: "project",
@@ -404,7 +428,10 @@ export class FakeKiloServer {
 				);
 				return new Response(null, { status: 204 });
 			}
-			this.#accept(chat, recorded.body as { parts?: Record<string, unknown>[] });
+			this.#accept(
+				chat,
+				recorded.body as { messageID?: string; parts?: Record<string, unknown>[] },
+			);
 			return new Response(null, { status: 204 });
 		}
 		if (action === "abort") return json(true);
@@ -444,16 +471,37 @@ export class FakeKiloServer {
 		return new Response(JSON.stringify(chat.messages.slice(start, end)), { headers });
 	}
 
+	/** Optional failure returned for `POST /kilocode/session/:id/resume`. */
+	resumeError: { status: number; message: string } | undefined;
+	/** Optional gate that holds `POST /kilocode/session/:id/resume` pending. */
+	resumeGate: Promise<void> | undefined;
+
+	/** Whether the chat's trailing turn is one the server would resume, as it checks. */
+	canResume(chat: FakeChat, messageID: string | undefined): boolean {
+		const last = chat.messages.at(-1);
+		return last?.info.role === "assistant" && last.info.id === messageID;
+	}
+
 	/** Records the prompt as the chat's next user message and publishes it, as Kilo does. */
-	#accept(chat: FakeChat, body: { parts?: Record<string, unknown>[] }): void {
-		const id = `msg_user_${chat.messages.length + 1}`;
-		const text = (body.parts ?? [])
+	#accept(chat: FakeChat, body: { messageID?: string; parts?: Record<string, unknown>[] }): void {
+		const parts = body.parts ?? [];
+		// In-place re-prompt (existing messageID with empty parts) keeps the
+		// original user message and its parts rather than appending a duplicate.
+		if (
+			body.messageID &&
+			parts.length === 0 &&
+			chat.messages.some((message) => message.info.id === body.messageID)
+		) {
+			return;
+		}
+		const id = body.messageID ?? `msg_user_${chat.messages.length + 1}`;
+		const text = parts
 			.filter((part) => part.type === "text")
 			.map((part) => String(part.text))
 			.join("");
 		const typed = userMessage(chat.id, id, text);
 		// A hidden note (a fork's handoff) keeps its synthetic flag, as Kilo stores it.
-		const message = body.parts?.some((part) => part.synthetic === true)
+		const message = parts.some((part) => part.synthetic === true)
 			? { ...typed, parts: typed.parts.map((part) => ({ ...part, synthetic: true })) }
 			: typed;
 		chat.messages.push(message);

@@ -678,7 +678,7 @@ describe("organization selection and required authorization", () => {
 
 		const selector = page.getByTestId("kilo-account-org");
 		await expect.element(selector).toBeVisible();
-		await expect.element(selector).toHaveTextContent(/Analytical Engines/);
+		await expect.element(selector.getByText("Analytical Engines")).toBeVisible();
 		await expect.element(selector).toBeDisabled();
 	});
 });

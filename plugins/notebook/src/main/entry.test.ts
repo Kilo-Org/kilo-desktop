@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -13,8 +13,10 @@ import {
 } from "@kilo-desktop/kernel";
 import {
 	AgentExtension,
+	ChatConfigPoint,
 	ServerEnv,
 	Tool,
+	type ChatConfig,
 	type ServerEnvSource,
 } from "@kilo-desktop/plugin-core/contracts";
 
@@ -323,7 +325,7 @@ describe("kilo.notebook in main", () => {
 		expect(broken.storage.saved.get("notebook-state")?.importedFromOrigin).not.toBe(true);
 	});
 
-	it("prepares a new notebook's environment once", async () => {
+	it("inspects the workspace environment without eagerly creating environment.yml", async () => {
 		const workspace = await tempDir("notebook-workspace-");
 		const host = await boot({ entry: { homeDirectory: os.tmpdir() } });
 
@@ -331,13 +333,16 @@ describe("kilo.notebook in main", () => {
 			notebookId: NOTEBOOK_ID,
 			workingDirectory: workspace,
 		});
-		const again = await host.notebooks.methods.prepareEnvironment({
+
+		expect(first).toEqual({ outcome: "skipped" });
+		await expect(readFile(path.join(workspace, "environment.yml"))).rejects.toThrow();
+
+		await writeFile(path.join(workspace, "environment.yml"), "name: demo\n");
+		const second = await host.notebooks.methods.prepareEnvironment({
 			notebookId: NOTEBOOK_ID,
 			workingDirectory: workspace,
 		});
-
-		expect(first).toMatchObject({ outcome: "created" });
-		expect(again).toMatchObject({ outcome: "existing" });
+		expect(second).toEqual({ outcome: "existing", path: path.join(workspace, "environment.yml") });
 	});
 
 	it("gives the Kilo server the notebook tool plugin and where the runtime is", async () => {
@@ -642,6 +647,7 @@ describe("kilo.notebook in main", () => {
 			withoutWorkSessions: true,
 			withoutCore: true,
 			withoutShell: true,
+			workspaceConda: false,
 			logger: logger satisfies KernelLogger,
 		});
 
@@ -768,6 +774,162 @@ describe("kilo.notebook in main", () => {
 				signInPrompt: { title: "Sign in to use embedded notebooks?" },
 			});
 			expect(host.tool("list_open").metadata.readOnly).toBe(true);
+		});
+	});
+
+	describe("KD-owned conda handover & EnvironmentHost lease", () => {
+		it("spawns runtimed with conda pool disabled and registers HostManaged + CondaFirst lease", async () => {
+			const close = vi.fn(async () => undefined);
+			const openEnvironmentHostRegistration = vi.fn(async () => ({ close }));
+			const host = await boot({
+				entry: { openEnvironmentHostRegistration },
+			});
+
+			const daemons = host.main.kernelSdk.domainObjects.get(KernelDaemons)!;
+			await daemons.methods.ensureStarted({ key: RUNTIMED_DAEMON_KEY });
+
+			expect(host.services.options().daemonSpawnArgs).toEqual(["run", "--conda-pool-size", "0"]);
+			expect(host.services.options().daemonSpawnEnv).toEqual({
+				RUNTIMED_ENVIRONMENT_HOST_GRACE_SECS: "10",
+			});
+			expect(openEnvironmentHostRegistration).toHaveBeenCalledWith({
+				socketPath: SOCKET_PATH,
+				condaMode: "host_managed",
+				projectFileOrder: "conda_first",
+			});
+			await host.main.stop();
+			expect(close).toHaveBeenCalledOnce();
+		});
+
+		it("contributes chat-config instructions steering notebook packages through KD conda tools", async () => {
+			const host = await boot();
+			const contribution = host.main.kernelSdk.extensions
+				.list(ChatConfigPoint)
+				.find((entry) => entry.key === "kilo.notebook/notebook-conda")!;
+			const config = (
+				contribution.implementation as { configure: (ctx: { workSessionId: string }) => ChatConfig }
+			).configure({ workSessionId: SESSION_ID });
+			expect(config.instructions?.join("\n")).toContain("desktop_environments_conda_envs_create");
+			expect(config.instructions?.join("\n")).toContain("notebooks_dependencies");
+		});
+
+		it("links environment.yml when desktop_notebook_open receives conda_env_name in an unconfigured workspace", async () => {
+			const workspace = await tempDir("notebook-open-conda-");
+			const host = await boot({ entry: { homeDirectory: os.tmpdir() } });
+			const sessions = host.sessions;
+			sessions.setWorkSessionDirectory?.(SESSION_ID, workspace);
+
+			await host.callTool("open", {
+				conda_env_name: "pandas-learn",
+				conda_packages: ["ipykernel", "pandas"],
+			});
+
+			const yml = await readFile(path.join(workspace, "environment.yml"), "utf8");
+			expect(yml).toContain("name: pandas-learn\n");
+			expect(yml).toContain("  - pandas\n");
+		});
+
+		it("inspects, creates default workspace conda env + environment.yml, and triggers kernel start", async () => {
+			const workspace = await tempDir("notebook-handover-");
+			const host = await boot({ entry: { homeDirectory: os.tmpdir() } });
+			await host.notebooks.methods.status(undefined);
+
+			const inspected = await host.notebooks.methods.inspectEnvironment({
+				notebookId: NOTEBOOK_ID,
+				workingDirectory: workspace,
+			});
+			expect(inspected).toMatchObject({
+				status: "needs-create-default",
+				channels: ["defaults"],
+			});
+
+			const ready = await host.notebooks.methods.setupEnvironment({
+				notebookId: NOTEBOOK_ID,
+				workingDirectory: workspace,
+				action: "create-default",
+				envName: inspected.envName,
+				channels: ["defaults"],
+			});
+			expect(ready.status).toBe("ready");
+			expect(host.services.kernelStarts).toContain(NOTEBOOK_ID);
+			expect(await readFile(path.join(workspace, "environment.yml"), "utf8")).toContain(
+				`name: ${inspected.envName}\n`,
+			);
+		});
+
+		it("builds an unbuilt environment.yml, surfaces policy blocks verbatim, and handles host setup requests", async () => {
+			const workspace = await tempDir("notebook-yml-handover-");
+			await writeFile(
+				path.join(workspace, "environment.yml"),
+				"name: proj-env\nchannels:\n  - acme/main\ndependencies:\n  - ipykernel\n  - pandas\n",
+			);
+			await writeFile(path.join(workspace, "pyproject.toml"), "[project]\n");
+			let failPolicy = true;
+			const host = await boot({
+				entry: { homeDirectory: os.tmpdir() },
+				workspaceConda: {
+					buildFromEnvironmentYml: async () => {
+						if (failPolicy) {
+							throw new KernelError(
+								"CONFLICT",
+								'POLICY_BLOCKED: pandas blocked\n[policy] {"blocked":[{"package":"pandas","version":"2.2.0","channel":"acme/main","org":"acme","policy":"CVE block","policyId":"pol-1","reason":"Blocked CVE"}]}',
+							);
+						}
+						return { name: "proj-env", prefix: "/opt/conda/envs/proj-env" };
+					},
+				},
+			});
+			await host.notebooks.methods.status(undefined);
+
+			host.services.options().onEnvironmentSetupRequested?.({
+				notebookId: NOTEBOOK_ID,
+				reason: "CondaEnvYmlMissing",
+				workingDirectory: workspace,
+				ymlPath: path.join(workspace, "environment.yml"),
+			});
+			await vi.waitFor(
+				() =>
+					expect(host.notebooks.getState().envHandover[NOTEBOOK_ID]).toMatchObject({
+						status: "needs-build-yml",
+						envName: "proj-env",
+						alternatives: ["pyproject.toml"],
+					}),
+				WAIT,
+			);
+
+			const errored = await host.notebooks.methods.setupEnvironment({
+				notebookId: NOTEBOOK_ID,
+				workingDirectory: workspace,
+				action: "build-yml",
+			});
+			expect(errored.status).toBe("error");
+			expect(errored.error).toContain("POLICY_BLOCKED:");
+
+			failPolicy = false;
+			const built = await host.notebooks.methods.setupEnvironment({
+				notebookId: NOTEBOOK_ID,
+				workingDirectory: workspace,
+				action: "build-yml",
+			});
+			expect(built.status).toBe("ready");
+			expect(host.services.kernelStarts).toContain(NOTEBOOK_ID);
+		});
+
+		it("steps aside completely when only non-conda markers exist", async () => {
+			const workspace = await tempDir("notebook-uv-only-");
+			await writeFile(path.join(workspace, "pyproject.toml"), "[project]\n");
+			const host = await boot({ entry: { homeDirectory: os.tmpdir() } });
+
+			const inspected = await host.notebooks.methods.inspectEnvironment({
+				notebookId: NOTEBOOK_ID,
+				workingDirectory: workspace,
+			});
+			expect(inspected).toEqual({
+				status: "non-conda",
+				workingDirectory: workspace,
+				nonCondaPath: path.join(workspace, "pyproject.toml"),
+				alternatives: ["pyproject.toml"],
+			});
 		});
 	});
 });

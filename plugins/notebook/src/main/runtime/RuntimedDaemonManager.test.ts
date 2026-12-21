@@ -127,6 +127,31 @@ describe("RuntimedDaemonManager", () => {
 		}
 	});
 
+	it("forwards configured spawnArgs and spawnEnv when spawning the bundled daemon", async () => {
+		const child = new FakeChild();
+		const spawn = vi.mocked(childProcesses.spawn).mockReturnValue(child.asChildProcess());
+		let probes = 0;
+		const manager = createManager({
+			binaryPath: "/resources/runtimed-nightly",
+			socketPath: "/tmp/runtimed-test.sock",
+			allowSpawn: true,
+			spawnArgs: ["run", "--conda-pool-size", "0"],
+			spawnEnv: { RUNTIMED_ENVIRONMENT_HOST_GRACE_SECS: "10" },
+			probe: async () => ++probes > 1,
+			sleep: async () => undefined,
+			now: () => 0,
+			pollIntervalMs: 10,
+			readyTimeoutMs: 100,
+		});
+		try {
+			expect(await manager.ensureAvailable()).toMatchObject({ status: "bundled" });
+			expect(spawn.mock.calls[0]?.[1]).toEqual(["run", "--conda-pool-size", "0"]);
+			expect(spawn.mock.calls[0]?.[2]?.env?.["RUNTIMED_ENVIRONMENT_HOST_GRACE_SECS"]).toBe("10");
+		} finally {
+			await manager.dispose();
+		}
+	});
+
 	it("never spawns for an explicit attach-only endpoint", async () => {
 		const spawnProcess = vi.fn();
 		const manager = createManager({

@@ -80,11 +80,24 @@ export interface NotebookTitleChanged {
 	readonly title: string;
 }
 
+export interface NotebookEnvSetupRequest {
+	readonly notebookId: string;
+	readonly reason: string;
+	readonly workingDirectory?: string;
+	readonly ymlPath?: string;
+	readonly envName?: string;
+	readonly prefix?: string;
+	readonly channels?: readonly string[];
+	readonly dependencies?: readonly string[];
+}
+
 export interface ElectronNotebookHostServiceOptions {
 	readonly platform: NotebookHostPlatform;
 	readonly runtimeChannel?: BuildChannel;
 	readonly socketPath?: string;
 	readonly runtimedBinaryPath?: string;
+	readonly daemonSpawnArgs?: readonly string[];
+	readonly daemonSpawnEnv?: Readonly<Record<string, string>>;
 	readonly createDaemonManager?: (
 		options: ConstructorParameters<typeof RuntimedDaemonManager>[0],
 	) => RuntimedDaemonManagerLike;
@@ -102,6 +115,7 @@ export interface ElectronNotebookHostServiceOptions {
 		readonly untitled: boolean;
 	}) => void;
 	readonly onNotebookDisconnected?: (notebookId: string) => void;
+	readonly onEnvironmentSetupRequested?: (request: NotebookEnvSetupRequest) => void;
 }
 
 export interface RuntimedDaemonManagerLike {
@@ -305,11 +319,13 @@ export class ElectronNotebookHostService {
 	readonly #openedFileRelays = new Map<string, OpenedFileRelay>();
 	readonly #onNotebookConnected: ElectronNotebookHostServiceOptions["onNotebookConnected"];
 	readonly #onNotebookDisconnected: ElectronNotebookHostServiceOptions["onNotebookDisconnected"];
+	readonly #onEnvironmentSetupRequested: ElectronNotebookHostServiceOptions["onEnvironmentSetupRequested"];
 
 	constructor(options: ElectronNotebookHostServiceOptions) {
 		this.#platform = options.platform;
 		this.#onNotebookConnected = options.onNotebookConnected;
 		this.#onNotebookDisconnected = options.onNotebookDisconnected;
+		this.#onEnvironmentSetupRequested = options.onEnvironmentSetupRequested;
 		this.#socketPath =
 			options.socketPath ??
 			resolveDaemonSocketPath({ channel: options.runtimeChannel ?? "stable" });
@@ -349,6 +365,8 @@ export class ElectronNotebookHostService {
 			probe: async () => (await queryDaemonInfo({ socketPath: this.#socketPath })) !== null,
 			authenticatePeer,
 			logger: this.#platform.logger,
+			...(options.daemonSpawnArgs ? { spawnArgs: options.daemonSpawnArgs } : {}),
+			...(options.daemonSpawnEnv ? { spawnEnv: options.daemonSpawnEnv } : {}),
 		});
 	}
 
@@ -615,6 +633,14 @@ export class ElectronNotebookHostService {
 		return promise;
 	}
 
+	/** Asks the embedded nteract frame to start or retry its Python kernel once KD finishes setting up the env. */
+	triggerKernelStart(notebookId: string): boolean {
+		const session = this.#sessions.get(notebookId);
+		if (!session?.server) return false;
+		session.server.emit("command", { id: "kernel.start", payload: undefined });
+		return true;
+	}
+
 	#handler(
 		session: NotebookHostSession,
 		windowId: string,
@@ -719,6 +745,10 @@ export class ElectronNotebookHostService {
 				case "settings.rotateInstallId":
 					return randomUUID();
 				default: {
+					if ((method as string) === "conda.requestEnvironmentSetup") {
+						this.#handleEnvironmentSetupRequest(session, params);
+						return { accepted: true };
+					}
 					const unsupported: never = method;
 					throw new Error(`Unsupported Electron notebook host method: ${String(unsupported)}`);
 				}
@@ -727,10 +757,41 @@ export class ElectronNotebookHostService {
 		return {
 			invoke: invoke as ElectronNotebookHostHandler["invoke"],
 			notify: ({ method, params }) => {
+				if ((method as string) === "conda.requestEnvironmentSetup") {
+					this.#handleEnvironmentSetupRequest(session, params);
+					return;
+				}
 				const level = method.slice("log.".length) as "debug" | "info" | "warn" | "error";
 				this.#platform.logger[level](params.message);
 			},
 		};
+	}
+
+	#handleEnvironmentSetupRequest(session: NotebookHostSession, params: unknown): void {
+		const record = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
+		const workingDirectory =
+			typeof record.workingDirectory === "string"
+				? record.workingDirectory
+				: this.#defaultSaveDirectories.get(session.notebookId);
+		const stringArray = (value: unknown): string[] | undefined =>
+			Array.isArray(value)
+				? value.filter((item): item is string => typeof item === "string" && item.length > 0)
+				: undefined;
+		const channels = stringArray(record.channels);
+		const dependencies = stringArray(record.dependencies);
+		this.#onEnvironmentSetupRequested?.({
+			notebookId: session.notebookId,
+			reason:
+				typeof record.reason === "string" && record.reason.length > 0
+					? record.reason
+					: "CondaEnvYmlMissing",
+			...(workingDirectory ? { workingDirectory } : {}),
+			...(typeof record.ymlPath === "string" ? { ymlPath: record.ymlPath } : {}),
+			...(typeof record.envName === "string" ? { envName: record.envName } : {}),
+			...(typeof record.prefix === "string" ? { prefix: record.prefix } : {}),
+			...(channels ? { channels } : {}),
+			...(dependencies ? { dependencies } : {}),
+		});
 	}
 
 	#emitDirty(session: NotebookHostSession): void {

@@ -45,6 +45,7 @@ export const NOTEBOOK_KILO_PLUGIN_CONTRIBUTION = "kilo-plugin";
  * `@runtimed/node` and the daemon's socket are.
  */
 export const NOTEBOOK_SERVER_ENV_CONTRIBUTION = "runtimed";
+export const NOTEBOOK_CONDA_CHAT_CONFIG = "notebook-conda";
 export const NOTEBOOK_SERVER_ENV = {
 	runtimedNodePath: "NTERACT_RUNTIMED_NODE_PATH",
 	socketPath: "RUNTIMED_SOCKET_PATH",
@@ -199,6 +200,43 @@ export type NotebookEnvironmentPreparation = z.infer<typeof notebookEnvironmentP
 const notebookIdSchema = z.string().uuid();
 const absolutePath = z.string().min(1).max(32_768);
 
+export const notebookEnvHandoverStatusSchema = z.enum([
+	"checking",
+	"needs-create-default",
+	"needs-build-yml",
+	"needs-ipykernel",
+	"needs-channel",
+	"running",
+	"ready",
+	"error",
+	"non-conda",
+	"dismissed",
+]);
+export type NotebookEnvHandoverStatus = z.infer<typeof notebookEnvHandoverStatusSchema>;
+
+export const notebookEnvHandoverStateSchema = z.object({
+	status: notebookEnvHandoverStatusSchema,
+	workingDirectory: absolutePath.optional(),
+	ymlPath: absolutePath.optional(),
+	envName: z.string().optional(),
+	prefix: absolutePath.optional(),
+	channels: z.array(z.string()).optional(),
+	dependencies: z.array(z.string()).optional(),
+	/** Non-conda env files coexisting alongside environment.yml when Conda is selected. */
+	alternatives: z.array(z.string()).optional(),
+	nonCondaPath: absolutePath.optional(),
+	progressMessage: z.string().optional(),
+	error: z.string().optional(),
+});
+export type NotebookEnvHandoverState = z.infer<typeof notebookEnvHandoverStateSchema>;
+
+export const notebookEnvSetupActionSchema = z.enum([
+	"create-default",
+	"build-yml",
+	"install-ipykernel",
+]);
+export type NotebookEnvSetupAction = z.infer<typeof notebookEnvSetupActionSchema>;
+
 /** What a pane's frame opens the `host` port with. */
 export const notebookConnectionArgsSchema = z.object({
 	notebookId: notebookIdSchema,
@@ -224,6 +262,7 @@ export const Notebooks = defineDomainObject({
 	state: z.object({
 		settings: notebookSettingsSchema,
 		dirty: z.record(z.string(), z.boolean()),
+		envHandover: z.record(z.string(), notebookEnvHandoverStateSchema),
 	}),
 	methods: {
 		status: method(z.undefined(), notebookStatusSchema),
@@ -231,13 +270,41 @@ export const Notebooks = defineDomainObject({
 		save: method(z.object({ notebookId: notebookIdSchema }), notebookSaveResultSchema),
 		updateSettings: method(notebookSettingsSchema.partial(), notebookSettingsSchema),
 		/**
-		 * Runs once per new (untitled) notebook before it connects, so the daemon
-		 * discovers the workspace environment.yml on its first kernel launch.
+		 * Inspects the workspace environment for a notebook without eagerly creating
+		 * files or building conda environments.
 		 */
 		prepareEnvironment: method(
 			z.object({ notebookId: notebookIdSchema, workingDirectory: absolutePath }),
 			notebookEnvironmentPreparationSchema,
 		),
+		/** Inspects workspace env state (conda vs uv/pixi/pip vs default) and updates `envHandover`. */
+		inspectEnvironment: method(
+			z.object({ notebookId: notebookIdSchema, workingDirectory: absolutePath }),
+			notebookEnvHandoverStateSchema,
+		),
+		/** Executes KD-owned conda environment creation/build/ipykernel install and triggers kernel launch. */
+		setupEnvironment: method(
+			z.object({
+				notebookId: notebookIdSchema,
+				workingDirectory: absolutePath,
+				action: notebookEnvSetupActionSchema,
+				envName: z.string().min(1).optional(),
+				packages: z.array(z.string().min(1)).optional(),
+				channels: z.array(z.string().min(1)).optional(),
+			}),
+			notebookEnvHandoverStateSchema,
+		),
+		/** Adds a named channel (e.g. `defaults`) and re-inspects the workspace environment. */
+		addDefaultChannel: method(
+			z.object({
+				notebookId: notebookIdSchema,
+				workingDirectory: absolutePath,
+				channel: z.string().min(1),
+			}),
+			notebookEnvHandoverStateSchema,
+		),
+		/** Dismisses an interactive handover prompt for this notebook pane. */
+		dismissEnvironmentHandover: method(z.object({ notebookId: notebookIdSchema }), z.undefined()),
 		/** Gives a pane its notebook if it has none yet (opening its file); safe to repeat. */
 		resolvePane: method(
 			z.object({ workSessionId: z.string().min(1), paneId: z.string().min(1) }),

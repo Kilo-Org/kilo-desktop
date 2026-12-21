@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import { discoverPlugins, KERNEL_CONTEXT_KEYS, KERNEL_DEFINITIONS } from "@kilo-desktop/kernel";
+import anacondaManifest from "@kilo-desktop/plugin-anaconda/plugin.json";
+import { ANACONDA_DEFINITIONS } from "@kilo-desktop/plugin-anaconda/contracts";
 import chatManifest from "@kilo-desktop/plugin-chat/plugin.json";
 import { CHAT_DEFINITIONS } from "@kilo-desktop/plugin-chat/contracts";
 import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import { CORE_DEFINITIONS, toolWireName } from "@kilo-desktop/plugin-core/contracts";
+import environmentsManifest from "@kilo-desktop/plugin-environments/plugin.json";
+import { ENVIRONMENTS_DEFINITIONS } from "@kilo-desktop/plugin-environments/contracts";
+import localInferenceManifest from "@kilo-desktop/plugin-local-inference/plugin.json";
+import { LOCAL_INFERENCE_DEFINITIONS } from "@kilo-desktop/plugin-local-inference/contracts";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import { SHELL_DEFINITIONS } from "@kilo-desktop/plugin-shell/contracts";
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
@@ -14,6 +20,7 @@ import manifest from "../../plugin.json";
 import {
 	FILE_ENTITY,
 	NOTEBOOK_COMMANDS,
+	NOTEBOOK_CONDA_CHAT_CONFIG,
 	NOTEBOOK_DEFINITIONS,
 	NOTEBOOK_HOST,
 	NOTEBOOK_KILO_PLUGIN_CONTRIBUTION,
@@ -30,6 +37,9 @@ describe("kilo.notebook manifest", () => {
 		discoverPlugins(
 			[
 				{ manifest: coreManifest, definitions: CORE_DEFINITIONS },
+				{ manifest: anacondaManifest, definitions: ANACONDA_DEFINITIONS },
+				{ manifest: localInferenceManifest, definitions: LOCAL_INFERENCE_DEFINITIONS },
+				{ manifest: environmentsManifest, definitions: ENVIRONMENTS_DEFINITIONS },
 				{ manifest: shellManifest, definitions: SHELL_DEFINITIONS },
 				{ manifest: workSessionsManifest, definitions: WORK_SESSIONS_DEFINITIONS },
 				{ manifest: chatManifest, definitions: CHAT_DEFINITIONS },
@@ -75,6 +85,9 @@ describe("kilo.notebook manifest", () => {
 		]);
 		expect(contributions("kilo.core/server-env").map((entry) => entry.id)).toEqual([
 			NOTEBOOK_SERVER_ENV_CONTRIBUTION,
+		]);
+		expect(contributions("kilo.core/chat-config").map((entry) => entry.id)).toEqual([
+			NOTEBOOK_CONDA_CHAT_CONFIG,
 		]);
 	});
 

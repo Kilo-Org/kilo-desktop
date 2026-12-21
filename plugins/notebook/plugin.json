@@ -8,8 +8,12 @@
 	"web": "./src/web/index.ts",
 	"requires": {
 		"kilo.core/tool": "optional",
+		"kilo.core/chat-config": "optional",
 		"kilo.core/agent-extension": "optional",
 		"kilo.core/server-env": "optional",
+		"kilo.anaconda/account": "optional",
+		"kilo.environments/conda": "optional",
+		"kilo.environments/workspace-conda": "optional",
 		"kilo.work-sessions/work-sessions": "optional",
 		"kilo.work-sessions/workspaces": "optional",
 		"kilo.work-sessions/panes": "optional",
@@ -17,6 +21,7 @@
 		"kilo.work-sessions/pane-kind": "optional",
 		"kilo.work-sessions/opener": "optional",
 		"kilo.chat/permission-renderer": "optional",
+		"kilo.shell/navigation": "optional",
 		"kilo.shell/theme": "optional",
 		"kilo.shell/settings-section": "optional"
 	},
@@ -93,6 +98,11 @@
 			"kilo.core/server-env": [
 				{
 					"id": "runtimed"
+				}
+			],
+			"kilo.core/chat-config": [
+				{
+					"id": "notebook-conda"
 				}
 			],
 			"kilo.core/tool": [

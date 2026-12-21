@@ -38,6 +38,7 @@ export function createFakeHostServices() {
 	const started = vi.fn(async () => daemon);
 	const opened = vi.fn((path: string) => openFile(path));
 	const saved = vi.fn(async (_notebookId: string) => saveResult);
+	const kernelStarts: string[] = [];
 
 	const create = (options: ElectronNotebookHostServiceOptions): NotebookHostServiceLike => {
 		created.push(options);
@@ -62,6 +63,10 @@ export function createFakeHostServices() {
 			save: saved,
 			setDefaultSaveDirectory: (notebookId, directory) =>
 				defaultSaveDirectories.set(notebookId, directory),
+			triggerKernelStart: (notebookId) => {
+				kernelStarts.push(notebookId);
+				return true;
+			},
 			connect: async (port, args, windowId) => {
 				connections.push({ port, args, windowId });
 			},
@@ -74,6 +79,7 @@ export function createFakeHostServices() {
 		created,
 		connections,
 		defaultSaveDirectories,
+		kernelStarts,
 		started,
 		opened,
 		saved,

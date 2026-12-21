@@ -2229,12 +2229,18 @@ importers:
       '@kilo-desktop/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@kilo-desktop/plugin-anaconda':
+        specifier: workspace:*
+        version: link:../anaconda
       '@kilo-desktop/plugin-chat':
         specifier: workspace:*
         version: link:../chat
       '@kilo-desktop/plugin-core':
         specifier: workspace:*
         version: link:../core
+      '@kilo-desktop/plugin-environments':
+        specifier: workspace:*
+        version: link:../environments
       '@kilo-desktop/plugin-shell':
         specifier: workspace:*
         version: link:../shell

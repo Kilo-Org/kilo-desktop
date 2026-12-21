@@ -64,6 +64,7 @@ import {
 	CondaRuntime as CondaRuntimeDomain,
 	ENVIRONMENTS_FLAG,
 	ENVIRONMENTS_SETTINGS_SECTION,
+	WorkspaceConda,
 	type CondaStatus,
 } from "../contracts/index";
 import { buildCondaCliPermissionRules, condaToolName } from "../shared/conda-permissions";
@@ -83,6 +84,7 @@ import {
 	type CondaBridge,
 } from "./providers/conda/SharedCondaBridge";
 import { condaTools, POLICY_CARD_INSTRUCTION } from "./tools";
+import { createWorkspaceCondaService } from "./workspace-conda";
 
 export interface EnvironmentsMainOptions {
 	/** Finds the bundled bridge; defaults to the plugin's `resources/bridge` (or `BRIDGE_PAYLOAD`). */
@@ -164,6 +166,8 @@ export function createEnvironmentsMainEntry(options: EnvironmentsMainOptions = {
 				: undefined;
 			let bridge!: CondaBridge;
 			let methods!: CondaMethods;
+			let condaQueue!: JobQueue;
+			let startBridgeFn!: () => Promise<void>;
 			const conda = sdk.domainObjects.provide(Conda, (ctx) => {
 				bridge = createBridge(
 					{ ...sdk, domainObjects: { ...sdk.domainObjects, ...ctx.domainObjects } },
@@ -178,6 +182,7 @@ export function createEnvironmentsMainEntry(options: EnvironmentsMainOptions = {
 					emit: (event) => ctx.emit("job-progress", event),
 					logger: ctx.logger,
 				});
+				condaQueue = queue;
 				ctx.onDispose(() => queue.dispose());
 				const service = createCondaService({
 					backend: bridgeBackend(bridge),
@@ -208,6 +213,7 @@ export function createEnvironmentsMainEntry(options: EnvironmentsMainOptions = {
 					// own chance, since the backend spawns a bridge on demand.
 					await daemons.methods.ensureStarted({ key: BRIDGE_DAEMON_KEY }).catch(() => undefined);
 				};
+				startBridgeFn = startBridge;
 
 				const assertReady = () => {
 					const status = ctx.state.status;
@@ -282,6 +288,25 @@ export function createEnvironmentsMainEntry(options: EnvironmentsMainOptions = {
 				return {
 					initialState: {},
 					methods: { ensureEnvironment: (input) => runtime.ensureEnvironment(input) },
+				};
+			});
+
+			sdk.domainObjects.provide(WorkspaceConda, (ctx) => {
+				const workspaceQueue = new JobQueue({
+					emit: (event) => ctx.emit("job-progress", event),
+					logger: ctx.logger,
+				});
+				ctx.onDispose(() => workspaceQueue.dispose());
+				const service = createWorkspaceCondaService({
+					backend: bridgeBackend(bridge),
+					queue: workspaceQueue,
+					isAvailable: () => resolveLaunch() !== null,
+					ensureStarted: () => startBridgeFn(),
+					onMutation: () => condaQueue.clearReadCache("conda"),
+				});
+				return {
+					initialState: {},
+					methods: service,
 				};
 			});
 

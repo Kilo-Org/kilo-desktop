@@ -16,6 +16,13 @@ import {
 } from "@kilo-desktop/kernel";
 import { createTestKernelPair } from "@kilo-desktop/kernel/testing";
 import { KernelProvider, RenderContribution } from "@kilo-desktop/kernel/web";
+import {
+	ANACONDA_DEFINITIONS,
+	AnacondaAccount,
+	type AnacondaAccountResult,
+	type AnacondaAccountState,
+} from "@kilo-desktop/plugin-anaconda/contracts";
+import anacondaManifest from "@kilo-desktop/plugin-anaconda/plugin.json";
 import chatManifest from "@kilo-desktop/plugin-chat/plugin.json";
 import { CHAT_DEFINITIONS } from "@kilo-desktop/plugin-chat/contracts";
 import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
@@ -49,6 +56,8 @@ import {
 	NOTEBOOK_DEFINITIONS,
 	NOTEBOOK_PANE_KIND,
 	Notebooks,
+	type NotebookEnvHandoverState,
+	type NotebookEnvSetupAction,
 	type NotebookEnvironmentPreparation,
 	type NotebookSaveResult,
 	type NotebookSettings,
@@ -76,6 +85,24 @@ export interface NotebooksFake {
 		notebookId: string;
 		workingDirectory: string;
 	}) => NotebookEnvironmentPreparation | Promise<NotebookEnvironmentPreparation>;
+	inspectEnvironment?: (input: {
+		notebookId: string;
+		workingDirectory: string;
+	}) => NotebookEnvHandoverState | Promise<NotebookEnvHandoverState>;
+	setupEnvironment?: (input: {
+		notebookId: string;
+		workingDirectory: string;
+		action: NotebookEnvSetupAction;
+		envName?: string | undefined;
+		packages?: string[] | undefined;
+		channels?: string[] | undefined;
+	}) => NotebookEnvHandoverState | Promise<NotebookEnvHandoverState>;
+	addDefaultChannel?: (input: {
+		notebookId: string;
+		workingDirectory: string;
+		channel: string;
+	}) => NotebookEnvHandoverState | Promise<NotebookEnvHandoverState>;
+	dismissEnvironmentHandover?: (input: { notebookId: string }) => void | Promise<void>;
 	resolvePane?: (input: { workSessionId: string; paneId: string }) => void | Promise<void>;
 }
 
@@ -98,6 +125,7 @@ export interface NotebookHostOptions {
 	readonly panes?: readonly Pane[];
 	/** kilo.core's account; null leaves it unprovided (kilo.core without its account). */
 	readonly account?: AccountState | null;
+	readonly anacondaSignIn?: () => AnacondaAccountResult | Promise<AnacondaAccountResult>;
 	readonly mode?: "light" | "dark";
 	readonly notebooks?: NotebooksFake;
 	readonly settings?: NotebookSettings;
@@ -112,11 +140,16 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 		status: 0,
 		save: [] as unknown[],
 		prepare: [] as unknown[],
+		inspect: [] as unknown[],
+		setup: [] as unknown[],
+		addDefaultChannel: [] as unknown[],
+		dismissHandover: [] as unknown[],
 		resolve: [] as unknown[],
 	};
 	let notebooks!: DomainObjectProvider<typeof Notebooks>;
 	const sessions = createSessionsHost(options.panes ?? [notebookPane("pane_a")]);
 	const signIns: unknown[] = [];
+	const anacondaSignIns: unknown[] = [];
 	const openedPanes: { kind: string }[] = [];
 	let theme!: DomainObjectProvider<typeof Theme>;
 	let account: DomainObjectProvider<typeof KiloAccount> | undefined;
@@ -179,10 +212,37 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 			sdk.context.set("paneTargetActive", true);
 		},
 	});
+	const anacondaMain: PluginEntry = definePlugin({
+		register(sdk) {
+			const initial: AnacondaAccountState = {
+				session: { status: "anonymous" },
+				signingIn: false,
+			};
+			sdk.domainObjects.provide(AnacondaAccount, () => ({
+				initialState: initial,
+				methods: {
+					session: async () => initial.session,
+					refresh: async () => initial.session,
+					signIn: async () => {
+						anacondaSignIns.push(true);
+						return (await options.anacondaSignIn?.()) ?? { ok: true };
+					},
+					cancelSignIn: () => undefined,
+					signOut: async () => ({ ok: true }),
+					apiKey: () => null,
+					siteDomain: () => "anaconda.com",
+				},
+			}));
+		},
+	});
 	const notebookMain: PluginEntry = definePlugin({
 		register(sdk) {
 			notebooks = sdk.domainObjects.provide(Notebooks, () => ({
-				initialState: { settings: options.settings ?? DEFAULT_NOTEBOOK_SETTINGS, dirty: {} },
+				initialState: {
+					settings: options.settings ?? DEFAULT_NOTEBOOK_SETTINGS,
+					dirty: {},
+					envHandover: {},
+				},
 				methods: {
 					status: async () => {
 						calls.status += 1;
@@ -206,6 +266,63 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 						calls.prepare.push(input);
 						return (await fake.prepareEnvironment?.(input)) ?? { outcome: "skipped" };
 					},
+					inspectEnvironment: async (input) => {
+						calls.inspect.push(input);
+						const next =
+							(await fake.inspectEnvironment?.(input)) ??
+							({
+								status: "ready",
+								workingDirectory: input.workingDirectory,
+							} satisfies NotebookEnvHandoverState);
+						notebooks.update((state) => ({
+							...state,
+							envHandover: { ...state.envHandover, [input.notebookId]: next },
+						}));
+						return next;
+					},
+					setupEnvironment: async (input) => {
+						calls.setup.push(input);
+						const next =
+							(await fake.setupEnvironment?.(input)) ??
+							({
+								status: "ready",
+								workingDirectory: input.workingDirectory,
+							} satisfies NotebookEnvHandoverState);
+						notebooks.update((state) => ({
+							...state,
+							envHandover: { ...state.envHandover, [input.notebookId]: next },
+						}));
+						return next;
+					},
+					addDefaultChannel: async (input) => {
+						calls.addDefaultChannel.push(input);
+						const next =
+							(await fake.addDefaultChannel?.(input)) ??
+							({
+								status: "needs-create-default",
+								workingDirectory: input.workingDirectory,
+								channels: [input.channel],
+							} satisfies NotebookEnvHandoverState);
+						notebooks.update((state) => ({
+							...state,
+							envHandover: { ...state.envHandover, [input.notebookId]: next },
+						}));
+						return next;
+					},
+					dismissEnvironmentHandover: async (input) => {
+						calls.dismissHandover.push(input);
+						await fake.dismissEnvironmentHandover?.(input);
+						notebooks.update((state) => ({
+							...state,
+							envHandover: {
+								...state.envHandover,
+								[input.notebookId]: {
+									...state.envHandover[input.notebookId],
+									status: "dismissed",
+								},
+							},
+						}));
+					},
 					resolvePane: async (input) => {
 						calls.resolve.push(input);
 						await fake.resolvePane?.(input);
@@ -215,6 +332,10 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 		},
 	});
 	const core: PluginRegistration = { manifest: coreManifest, definitions: CORE_DEFINITIONS };
+	const anaconda: PluginRegistration = {
+		manifest: anacondaManifest,
+		definitions: ANACONDA_DEFINITIONS,
+	};
 	const shell: PluginRegistration = { manifest: shellManifest, definitions: SHELL_DEFINITIONS };
 	const chat: PluginRegistration = { manifest: chatManifest, definitions: CHAT_DEFINITIONS };
 	const workSessions: PluginRegistration = {
@@ -224,6 +345,7 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 	const { main, renderer } = await createTestKernelPair({
 		main: [
 			{ ...core, entry: coreMain },
+			{ ...anaconda, entry: anacondaMain },
 			shell,
 			chat,
 			sessions.registration,
@@ -235,6 +357,7 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 		],
 		renderer: [
 			core,
+			anaconda,
 			{ ...shell, entry: shellWeb },
 			chat,
 			{ ...workSessions, entry: workSessionsWeb },
@@ -279,9 +402,18 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 		calls,
 		sessions,
 		signIns,
+		anacondaSignIns,
 		openedPanes,
 		paneKind,
 		currentPane,
+		setEnvHandover: (notebookId: string, next: NotebookEnvHandoverState) =>
+			act(async () => {
+				notebooks.update((state) => ({
+					...state,
+					envHandover: { ...state.envHandover, [notebookId]: next },
+				}));
+				await main.flush();
+			}),
 		setDirty: (notebookId: string, dirty: boolean) =>
 			act(async () => {
 				notebooks.update((state) => ({

@@ -457,6 +457,63 @@ function formatKernelError(error: KernelError): string {
 	return [error.reason, error.details].filter(Boolean).join(": ");
 }
 
+const CONDA_MANAGED_BY_KD_ERROR =
+	"Conda environments and packages for notebooks are managed by Kilo Desktop (with organization policies), " +
+	"not nteract's built-in solver. Use desktop_environments_conda_envs_create or " +
+	"desktop_environments_conda_packages_install (and pass conda_env_name to desktop_notebook_open or update environment.yml) instead.";
+
+async function assertNotHostManagedConda(
+	session: Session,
+	requestedPackageManager?: "uv" | "conda" | "pixi",
+): Promise<void> {
+	if (requestedPackageManager === "conda") {
+		throw new Error(CONDA_MANAGED_BY_KD_ERROR);
+	}
+	if (requestedPackageManager === "uv" || requestedPackageManager === "pixi") {
+		return;
+	}
+	const [depStatus, runtimeStatus] = await Promise.all([
+		typeof session.getDependencyStatus === "function"
+			? session.getDependencyStatus().catch(() => null)
+			: Promise.resolve(null),
+		typeof session.getRuntimeStatus === "function"
+			? session.getRuntimeStatus().catch(() => null)
+			: Promise.resolve(null),
+	]);
+	const dep =
+		depStatus && typeof depStatus === "object"
+			? (depStatus as {
+					packageManager?: unknown;
+					conda?: { dependencies?: unknown[]; channels?: unknown[] };
+				})
+			: undefined;
+	const rt =
+		runtimeStatus && typeof runtimeStatus === "object"
+			? (runtimeStatus as { envSource?: unknown; errorReason?: unknown })
+			: undefined;
+	if (dep?.packageManager === "uv" || dep?.packageManager === "pixi") {
+		return;
+	}
+	if (
+		typeof rt?.envSource === "string" &&
+		(rt.envSource.startsWith("uv") || rt.envSource.startsWith("pixi"))
+	) {
+		return;
+	}
+	const hasInlineConda =
+		(dep?.conda?.dependencies?.length ?? 0) > 0 || (dep?.conda?.channels?.length ?? 0) > 0;
+	if (
+		dep?.packageManager === "conda" ||
+		hasInlineConda ||
+		(typeof rt?.envSource === "string" && rt.envSource.startsWith("conda")) ||
+		rt?.errorReason === "CondaEnvYmlMissing" ||
+		rt?.errorReason === "HostCondaSetupRequired" ||
+		rt?.errorReason === "CondaHostManaged"
+	) {
+		throw new Error(CONDA_MANAGED_BY_KD_ERROR);
+	}
+}
+
 // Auxiliary context for other tools: a status read failure must not mask their result.
 async function readKernelError(session: Session): Promise<KernelError | undefined> {
 	try {
@@ -657,6 +714,7 @@ export function createNteractKiloPlugin(dependencies: PluginDependencies = {}) {
 				const session = await sessions.open(args.notebook_id, context);
 				await requireExecutionApproval(context, args.notebook_id, { kind: "run", code: args.code });
 				if (args.dependencies?.length) {
+					await assertNotHostManagedConda(session);
 					await requireDependencyApproval(context, session, args.notebook_id, {
 						kind: "add",
 						packages: args.dependencies,
@@ -877,7 +935,8 @@ export function createNteractKiloPlugin(dependencies: PluginDependencies = {}) {
 			package_manager?: "uv" | "conda" | "pixi";
 		}> = {
 			description:
-				"Inspect or update the notebook environment. Add and remove synchronize immediately. " +
+				"Inspect or update uv/pixi notebook environments. For conda notebooks (the default), " +
+				"use desktop_environments_conda_* tools instead of this tool. Add and remove synchronize immediately. " +
 				"Adding, removing, or approving asks the user first whenever it would approve packages " +
 				"the machine has not approved yet, including dependencies the notebook already declares; " +
 				"suspected typosquats are flagged in that prompt. Status reports what is waiting for approval.",
@@ -893,6 +952,9 @@ export function createNteractKiloPlugin(dependencies: PluginDependencies = {}) {
 				}
 				const packages = args.packages ?? [];
 				const session = await sessions.open(args.notebook_id, context);
+				if (args.action === "add" || args.action === "remove" || args.action === "sync") {
+					await assertNotHostManagedConda(session, args.package_manager);
+				}
 				const editOptions = args.package_manager
 					? { packageManager: args.package_manager }
 					: undefined;

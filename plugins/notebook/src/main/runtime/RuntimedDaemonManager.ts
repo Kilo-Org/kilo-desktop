@@ -65,6 +65,8 @@ export interface RuntimedDaemonManagerOptions {
 	 */
 	readonly authenticatePeer: AuthenticatePeer;
 	readonly logger?: Pick<KernelLogger, "info" | "warn">;
+	readonly spawnArgs?: readonly string[];
+	readonly spawnEnv?: Readonly<Record<string, string>>;
 	readonly spawnProcess?: (binaryPath: string) => ChildProcess;
 	readonly sleep?: (ms: number) => Promise<void>;
 	readonly now?: () => number;
@@ -93,6 +95,8 @@ export class RuntimedDaemonManager {
 	readonly #probe: () => Promise<boolean>;
 	readonly #authenticatePeer: AuthenticatePeer;
 	readonly #logger: Pick<KernelLogger, "info" | "warn">;
+	readonly #spawnArgs: readonly string[];
+	readonly #spawnEnv: Readonly<Record<string, string>>;
 	readonly #spawnProcess: (binaryPath: string) => ChildProcess;
 	readonly #sleep: (ms: number) => Promise<void>;
 	readonly #now: () => number;
@@ -119,14 +123,16 @@ export class RuntimedDaemonManager {
 		this.#probe = options.probe;
 		this.#authenticatePeer = options.authenticatePeer;
 		this.#logger = options.logger ?? noopLogger;
+		this.#spawnArgs = options.spawnArgs ? [...options.spawnArgs] : [];
+		this.#spawnEnv = options.spawnEnv ? { ...options.spawnEnv } : {};
 		this.#spawnProcess =
 			options.spawnProcess ??
 			((binaryPath) => {
-				const env = { ...process.env };
+				const env = { ...process.env, ...this.#spawnEnv };
 				delete env["RUNTIMED_DEV"];
 				delete env["RUNTIMED_WORKSPACE_PATH"];
 				delete env["RUNTIMED_SOCKET_PATH"];
-				return spawn(binaryPath, [], {
+				return spawn(binaryPath, [...this.#spawnArgs], {
 					stdio: "ignore",
 					detached: false,
 					env,

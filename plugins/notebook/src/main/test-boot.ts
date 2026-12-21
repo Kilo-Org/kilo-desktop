@@ -22,6 +22,14 @@ import {
 } from "@kilo-desktop/kernel/testing";
 import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import { CORE_DEFINITIONS, Tool, type ToolCallContext } from "@kilo-desktop/plugin-core/contracts";
+import environmentsManifest from "@kilo-desktop/plugin-environments/plugin.json";
+import {
+	ENVIRONMENTS_DEFINITIONS,
+	WorkspaceConda,
+	type CondaEnv,
+	type CondaPackage,
+	type WorkspaceChannelSummaryResult,
+} from "@kilo-desktop/plugin-environments/contracts";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import { SHELL_DEFINITIONS } from "@kilo-desktop/plugin-shell/contracts";
 import { Panes, type Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
@@ -36,10 +44,41 @@ export const NEW_ID = "11111111-2222-4333-8444-555555555555";
 export const SOCKET_PATH = "/tmp/runtimed.sock";
 export const RUNTIMED_NODE_ENTRY = "/app.asar.unpacked/node_modules/@runtimed/node/index.cjs";
 
+export interface WorkspaceCondaStub {
+	readonly channelSummary?: () =>
+		| WorkspaceChannelSummaryResult
+		| Promise<WorkspaceChannelSummaryResult>;
+	readonly listEnvironments?: () => CondaEnv[] | Promise<CondaEnv[]>;
+	readonly listPackages?: (input: {
+		name?: string;
+		prefix?: string;
+	}) => CondaPackage[] | Promise<CondaPackage[]>;
+	readonly createWorkspaceEnv?: (input: {
+		name: string;
+		packages?: string[] | undefined;
+		channels?: string[] | undefined;
+	}) => CondaEnv | Promise<CondaEnv>;
+	readonly buildFromEnvironmentYml?: (input: {
+		file: string;
+		name?: string | undefined;
+		prefix?: string | undefined;
+		ensureIpykernel?: boolean | undefined;
+		channels?: string[] | undefined;
+	}) => CondaEnv | Promise<CondaEnv>;
+	readonly installIntoTarget?: (input: {
+		name?: string | undefined;
+		prefix?: string | undefined;
+		packages: string[];
+		channels?: string[] | undefined;
+	}) => void | Promise<void>;
+	readonly addChannel?: (input: { channel: string }) => string[] | Promise<string[]>;
+}
+
 export interface BootOptions {
 	readonly useDefaultSocket?: boolean;
 	readonly panes?: readonly Pane[];
 	readonly entry?: Partial<NotebookMainOptions>;
+	readonly workspaceConda?: WorkspaceCondaStub | false;
 	/** Leaves kilo.work-sessions (and the files opener) out. */
 	readonly withoutWorkSessions?: boolean;
 	readonly withoutCore?: boolean;
@@ -87,9 +126,81 @@ export async function bootNotebookMain(options: BootOptions = {}) {
 			? []
 			: [stub({ manifest: shellManifest, definitions: SHELL_DEFINITIONS }, withEntry)]),
 	];
+	const environmentsStub = options.workspaceConda;
+	const environmentsRegistration: PluginRegistration | null =
+		environmentsStub === false
+			? null
+			: {
+					manifest: environmentsManifest,
+					definitions: ENVIRONMENTS_DEFINITIONS,
+					entry: definePlugin({
+						register(sdk) {
+							const channels = ["defaults"];
+							const envs: CondaEnv[] = [];
+							sdk.domainObjects.provide(WorkspaceConda, () => ({
+								initialState: {},
+								methods: {
+									channelSummary: async () =>
+										(await environmentsStub?.channelSummary?.()) ?? {
+											available: true,
+											channels: [...channels],
+											channelPolicies: { channels: [] },
+											envsDirs: ["/opt/conda/envs"],
+										},
+									listEnvironments: async () =>
+										(await environmentsStub?.listEnvironments?.()) ?? [...envs],
+									listPackages: async (input) => ({
+										envName: input.name ?? input.prefix ?? "",
+										packages: (await environmentsStub?.listPackages?.({
+											...(input.name !== undefined ? { name: input.name } : {}),
+											...(input.prefix !== undefined ? { prefix: input.prefix } : {}),
+										})) ?? [
+											{ name: "ipykernel", version: "6.29.5", build: "0", channel: "defaults" },
+										],
+									}),
+									createWorkspaceEnv: async (input) => {
+										const environment = (await environmentsStub?.createWorkspaceEnv?.(input)) ?? {
+											name: input.name,
+											prefix: `/opt/conda/envs/${input.name}`,
+										};
+										envs.push(environment);
+										return { jobId: "job-create", environment };
+									},
+									buildFromEnvironmentYml: async (input) => {
+										const environment = (await environmentsStub?.buildFromEnvironmentYml?.(
+											input,
+										)) ?? {
+											name: input.name ?? "proj",
+											prefix: input.prefix ?? `/opt/conda/envs/${input.name ?? "proj"}`,
+										};
+										envs.push(environment);
+										return { jobId: "job-file", environment };
+									},
+									installIntoTarget: async (input) => {
+										await environmentsStub?.installIntoTarget?.(input);
+										return {
+											jobId: "job-install",
+											envName: input.name ?? input.prefix ?? "",
+											installed: [],
+										};
+									},
+									addChannel: async (input) => {
+										if (environmentsStub?.addChannel) {
+											return environmentsStub.addChannel(input);
+										}
+										if (!channels.includes(input.channel)) channels.push(input.channel);
+										return [...channels];
+									},
+									cancelJob: async ({ jobId }) => ({ jobId, cancelled: false }),
+								},
+							}));
+						},
+					}),
+				};
 	const { main, renderer } = await createTestKernelPair({
 		main: [
 			...points(true),
+			...(environmentsRegistration ? [environmentsRegistration] : []),
 			...(options.withoutWorkSessions ? [] : [sessions.registration, filesOpener]),
 			{
 				manifest,

@@ -1,37 +1,66 @@
 /**
- * Gives new notebooks a workspace-owned conda environment.
+ * Inspects a notebook's workspace for Python environment intent and manages
+ * linking `environment.yml` to a Kilo-managed named conda environment on demand.
  *
- * runtimed picks a notebook's environment by walking up from its working
- * directory to the nearest project file. For an untitled notebook in a
- * workspace with none, it would otherwise build a hidden environment in its own
- * cache. Writing `environment.yml` with a `prefix` inside the workspace makes
- * the daemon build the environment there instead, shared by every notebook in
- * the folder.
- *
- * Invariants:
- * - The file must exist before the notebook's room is created: the daemon
- *   auto-launches (and detects project files) as soon as the first peer joins.
- * - Existing project files are never overwritten or shadowed; discovery mirrors
- *   the daemon's walk so a parent project keeps control of its notebooks.
- * - A workspace that already has a uv environment (`uv.lock` or `.venv`) is left
- *   alone: its owner has chosen uv, and a conda file would take over its notebooks.
- * - Each notebook is decided once, and with the setting off nothing is written,
- *   so turning it on later never retrofits notebooks that already launched.
- * - Only default-trusted packages and channels are declared, so building the
- *   environment needs no dependency approval.
+ * Precedence rules (matching `runtimed` under `CondaFirst`):
+ * - Walk up from the workspace directory to `.git`, stopping before `$HOME`.
+ * - At each directory level, `environment.yml` / `environment.yaml` wins over
+ *   non-conda markers (`pyproject.toml`, `pixi.toml`, `uv.lock`, `.venv`,
+ *   `requirements.txt`, `Pipfile`). Coexisting non-conda markers are reported in
+ *   `alternatives` so the UI can tell the person which environment is used.
+ * - If no conda file exists anywhere in the walk, any non-conda marker means the
+ *   person explicitly chose something else; KD steps aside and lets nteract
+ *   handle it.
+ * - If nothing exists, Conda is the default, created strictly on demand when
+ *   requested by the user or agent — never eagerly for arbitrary workspaces.
  */
 import { constants } from "node:fs";
-import { access, stat, writeFile } from "node:fs/promises";
+import { access, readFile, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import type { NotebookEnvironmentPreparation, NotebookSettings } from "../../contracts";
 
-/** runtimed's precedence within one directory (`crates/runtimed/src/project_file.rs`). */
-const PROJECT_FILES = ["pyproject.toml", "pixi.toml", "environment.yml", "environment.yaml"];
+export const CONDA_PROJECT_FILES = ["environment.yml", "environment.yaml"] as const;
+export const NON_CONDA_PROJECT_FILES = [
+	"pyproject.toml",
+	"pixi.toml",
+	"uv.lock",
+	".venv/pyvenv.cfg",
+	"requirements.txt",
+	"Pipfile",
+] as const;
 
 export const ENVIRONMENT_FILE_NAME = "environment.yml";
-export const ENVIRONMENT_PREFIX_DIRECTORY = ".conda";
+
+export interface ParsedEnvironmentYml {
+	readonly name?: string;
+	readonly prefix?: string;
+	readonly channels: readonly string[];
+	readonly dependencies: readonly string[];
+}
+
+export type WorkspaceEnvironmentInspection =
+	| {
+			readonly kind: "conda";
+			readonly ymlPath: string;
+			readonly parsed: ParsedEnvironmentYml;
+			readonly alternatives: readonly string[];
+	  }
+	| {
+			readonly kind: "non-conda";
+			readonly path: string;
+			readonly alternatives: readonly string[];
+	  }
+	| {
+			readonly kind: "none";
+			readonly directory: string;
+			readonly suggestedEnvName: string;
+	  }
+	| {
+			readonly kind: "invalid";
+			readonly reason: string;
+	  };
 
 async function exists(target: string): Promise<boolean> {
 	try {
@@ -42,63 +71,241 @@ async function exists(target: string): Promise<boolean> {
 	}
 }
 
+function unquoteYamlScalar(value: string): string {
+	const trimmed = value.trim();
+	if (
+		(trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
+		(trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
+	) {
+		return trimmed.slice(1, -1);
+	}
+	return trimmed.replace(/\s+#.*$/, "").trim();
+}
+
+export function parseEnvironmentYml(content: string, ymlDir: string): ParsedEnvironmentYml {
+	let name: string | undefined;
+	let prefix: string | undefined;
+	const channels: string[] = [];
+	const dependencies: string[] = [];
+	let section: "channels" | "dependencies" | "pip" | null = null;
+
+	for (const rawLine of content.split(/\r?\n/)) {
+		const trimmed = rawLine.trim();
+		if (!trimmed || trimmed.startsWith("#")) continue;
+
+		const indent = rawLine.length - rawLine.trimStart().length;
+		if (indent === 0) {
+			section = null;
+			const colon = trimmed.indexOf(":");
+			if (colon <= 0) continue;
+			const key = trimmed.slice(0, colon).trim();
+			const rest = trimmed.slice(colon + 1).trim();
+			if (key === "name" && rest) {
+				name = unquoteYamlScalar(rest);
+			} else if (key === "prefix" && rest) {
+				const rawPrefix = unquoteYamlScalar(rest);
+				if (rawPrefix) {
+					prefix = path.isAbsolute(rawPrefix) ? rawPrefix : path.resolve(ymlDir, rawPrefix);
+				}
+			} else if (key === "channels") {
+				section = "channels";
+			} else if (key === "dependencies") {
+				section = "dependencies";
+			}
+			continue;
+		}
+
+		if (trimmed.startsWith("- ")) {
+			const item = unquoteYamlScalar(trimmed.slice(2));
+			if (!item) continue;
+			if (section === "channels") {
+				channels.push(item);
+			} else if (section === "dependencies") {
+				if (item === "pip:" || item.startsWith("pip:")) {
+					section = "pip";
+				} else {
+					dependencies.push(item);
+				}
+			}
+		} else if (section === "dependencies" && trimmed === "pip:") {
+			section = "pip";
+		}
+	}
+
+	return {
+		...(name ? { name } : {}),
+		...(prefix ? { prefix } : {}),
+		channels,
+		dependencies,
+	};
+}
+
+function alternativeLabel(marker: string): string {
+	return marker === ".venv/pyvenv.cfg" ? ".venv" : marker;
+}
+
 /**
- * Nearest project file the daemon would select for `directory`. The walk stops
- * at a `.git` root, and at the home directory without checking it.
+ * Finds the winning project file under Conda-first precedence, plus any
+ * coexisting non-conda markers in the same walk.
  */
 export async function findProjectFile(
 	directory: string,
 	homeDirectory: string = os.homedir(),
 ): Promise<string | undefined> {
-	let current = path.resolve(directory);
-	const home = path.resolve(homeDirectory);
-	for (;;) {
-		if (current === home) return undefined;
-		for (const name of PROJECT_FILES) {
-			const candidate = path.join(current, name);
-			if (await exists(candidate)) return candidate;
-		}
-		if (await exists(path.join(current, ".git"))) return undefined;
-		const parent = path.dirname(current);
-		if (parent === current) return undefined;
-		current = parent;
-	}
-}
-
-/** A uv lockfile or virtual environment directly in the workspace. */
-export async function findUvEnvironment(directory: string): Promise<string | undefined> {
-	for (const candidate of [
-		path.join(directory, "uv.lock"),
-		path.join(directory, ".venv", "pyvenv.cfg"),
-	]) {
-		if (await exists(candidate)) return candidate;
-	}
+	const inspected = await inspectWorkspaceEnvironment(directory, homeDirectory);
+	if (inspected.kind === "conda") return inspected.ymlPath;
+	if (inspected.kind === "non-conda") return inspected.path;
 	return undefined;
 }
 
-/**
- * The daemon resolves `prefix` verbatim (never against the file's directory),
- * so it has to be absolute. JSON string quoting is valid YAML for any path.
- */
-export function environmentFileContents(directory: string): string {
-	const prefix = path.join(directory, ENVIRONMENT_PREFIX_DIRECTORY);
-	return [
-		"# Notebooks in this folder share one conda environment.",
-		`# The environment is built in ${ENVIRONMENT_PREFIX_DIRECTORY}/ the first time a notebook starts.`,
-		"channels:",
-		"  - defaults",
-		"dependencies:",
-		"  - ipykernel",
-		`prefix: ${JSON.stringify(prefix)}`,
-		"",
-	].join("\n");
+export async function inspectWorkspaceEnvironment(
+	workingDirectory: string,
+	homeDirectory: string = os.homedir(),
+): Promise<WorkspaceEnvironmentInspection> {
+	if (!path.isAbsolute(workingDirectory)) {
+		return { kind: "invalid", reason: "The workspace directory must be absolute." };
+	}
+	// react-doctor-disable-next-line react-doctor/path-traversal-risk
+	const directory = path.resolve(workingDirectory);
+	try {
+		if (!(await stat(directory)).isDirectory()) {
+			return { kind: "invalid", reason: "The workspace path is not a directory." };
+		}
+	} catch {
+		return { kind: "invalid", reason: "The workspace directory does not exist." };
+	}
+
+	const home = path.resolve(homeDirectory);
+	let current = directory;
+	let firstNonCondaPath: string | undefined;
+	const nonCondaLabels = new Set<string>();
+
+	for (;;) {
+		if (current === home) break;
+
+		const [condaMatches, nonCondaMatches, hasGit] = await Promise.all([
+			Promise.all(
+				CONDA_PROJECT_FILES.map(async (fileName) => {
+					const candidate = path.join(current, fileName);
+					return (await exists(candidate)) ? candidate : undefined;
+				}),
+			),
+			Promise.all(
+				NON_CONDA_PROJECT_FILES.map(async (marker) => {
+					const candidate = path.join(current, marker);
+					return (await exists(candidate))
+						? { candidate, label: alternativeLabel(marker) }
+						: undefined;
+				}),
+			),
+			exists(path.join(current, ".git")),
+		]);
+
+		const condaPath = condaMatches.find((match): match is string => match !== undefined);
+		for (const match of nonCondaMatches) {
+			if (!match) continue;
+			firstNonCondaPath ??= match.candidate;
+			nonCondaLabels.add(match.label);
+		}
+
+		if (condaPath) {
+			let parsed: ParsedEnvironmentYml = { channels: [], dependencies: [] };
+			try {
+				const raw = await readFile(condaPath, "utf8");
+				parsed = parseEnvironmentYml(raw, path.dirname(condaPath));
+			} catch {
+				// Keep empty parsed info if file could not be read; bridge/caller handles validation.
+			}
+			return {
+				kind: "conda",
+				ymlPath: condaPath,
+				parsed,
+				alternatives: [...nonCondaLabels],
+			};
+		}
+
+		if (hasGit) break;
+		const parent = path.dirname(current);
+		if (parent === current) break;
+		current = parent;
+	}
+
+	if (firstNonCondaPath) {
+		return {
+			kind: "non-conda",
+			path: firstNonCondaPath,
+			alternatives: [...nonCondaLabels],
+		};
+	}
+
+	return {
+		kind: "none",
+		directory,
+		suggestedEnvName: suggestWorkspaceEnvName(directory),
+	};
 }
 
-/** Creates environment.yml; never replaces a file that appeared concurrently. */
-export async function createEnvironmentFile(directory: string): Promise<string> {
-	const target = path.join(directory, ENVIRONMENT_FILE_NAME);
-	await writeFile(target, environmentFileContents(directory), { flag: "wx" });
-	return target;
+/** Derives a valid, readable conda environment name from a workspace directory. */
+export function suggestWorkspaceEnvName(directory: string): string {
+	const raw = path.basename(path.resolve(directory)).toLowerCase();
+	const sanitized = raw
+		.replace(/[^a-z0-9._-]+/g, "-")
+		.replace(/^[^a-z0-9]+/, "")
+		.replace(/-+$/, "");
+	return sanitized.length > 0 ? sanitized.slice(0, 64) : "kilo-notebook";
+}
+
+export function pickUniqueEnvName(base: string, existingNames: ReadonlySet<string>): string {
+	if (!existingNames.has(base)) return base;
+	for (let index = 2; index < 10_000; index++) {
+		const candidate = `${base}-${index}`;
+		if (!existingNames.has(candidate)) return candidate;
+	}
+	return `${base}-${Date.now()}`;
+}
+
+export function workspaceEnvironmentFileContents(options: {
+	readonly envName: string;
+	readonly channels?: readonly string[];
+	readonly packages?: readonly string[];
+}): string {
+	const channels = options.channels && options.channels.length > 0 ? options.channels : [];
+	const packages =
+		options.packages && options.packages.length > 0 ? options.packages : ["ipykernel"];
+	const lines = [
+		"# Conda environment for notebooks in this workspace (managed by Kilo Desktop).",
+		`name: ${options.envName}`,
+	];
+	if (channels.length > 0) {
+		lines.push("channels:");
+		for (const channel of channels) lines.push(`  - ${channel}`);
+	}
+	lines.push("dependencies:");
+	for (const pkg of packages) lines.push(`  - ${pkg}`);
+	lines.push("");
+	return lines.join("\n");
+}
+
+/** Writes `<directory>/environment.yml` pointing to a named conda env if no file exists yet. */
+export async function linkWorkspaceEnvironmentFile(options: {
+	readonly directory: string;
+	readonly envName: string;
+	readonly channels?: readonly string[];
+	readonly packages?: readonly string[];
+}): Promise<{ readonly path: string; readonly created: boolean }> {
+	const target = path.join(options.directory, ENVIRONMENT_FILE_NAME);
+	if (await exists(target)) return { path: target, created: false };
+	const yamlPath = path.join(options.directory, "environment.yaml");
+	if (await exists(yamlPath)) return { path: yamlPath, created: false };
+	try {
+		await writeFile(target, workspaceEnvironmentFileContents(options), { flag: "wx" });
+		return { path: target, created: true };
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+			return { path: target, created: false };
+		}
+		throw error;
+	}
 }
 
 export interface NotebookPreparationState {
@@ -126,52 +333,20 @@ export class WorkspaceEnvironment {
 
 	async prepare(request: PrepareEnvironmentRequest): Promise<NotebookEnvironmentPreparation> {
 		const { state } = this.#options;
-		// The workspace is the user's own folder, not a server-owned base: it is
-		// rejected unless absolute and an existing directory before any file access.
-		// react-doctor-disable-next-line react-doctor/path-traversal-risk
-		const directory = path.resolve(request.workingDirectory);
-		if (!path.isAbsolute(request.workingDirectory)) {
-			return { outcome: "failed", reason: "The workspace directory must be absolute." };
+		const inspected = await inspectWorkspaceEnvironment(
+			request.workingDirectory,
+			this.#options.homeDirectory,
+		);
+		if (inspected.kind === "invalid") {
+			return { outcome: "failed", reason: inspected.reason };
 		}
-		try {
-			if (!(await stat(directory)).isDirectory()) {
-				return { outcome: "failed", reason: "The workspace path is not a directory." };
-			}
-		} catch {
-			return { outcome: "failed", reason: "The workspace directory does not exist." };
+		state.markPrepared(request.notebookId);
+		if (inspected.kind === "conda") {
+			return { outcome: "existing", path: inspected.ymlPath };
 		}
-
-		const existing = await findProjectFile(directory, this.#options.homeDirectory);
-		if (existing) {
-			state.markPrepared(request.notebookId);
-			return { outcome: "existing", path: existing };
+		if (inspected.kind === "non-conda") {
+			return { outcome: "uv", path: inspected.path };
 		}
-		const uvEnvironment = await findUvEnvironment(directory);
-		if (uvEnvironment) {
-			state.markPrepared(request.notebookId);
-			return { outcome: "uv", path: uvEnvironment };
-		}
-		if (
-			state.isPrepared(request.notebookId) ||
-			!this.#options.settings().autoCreateEnvironmentFile
-		) {
-			state.markPrepared(request.notebookId);
-			return { outcome: "skipped" };
-		}
-		const target = path.join(directory, ENVIRONMENT_FILE_NAME);
-		try {
-			const created = await createEnvironmentFile(directory);
-			state.markPrepared(request.notebookId);
-			return { outcome: "created", path: created };
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-				state.markPrepared(request.notebookId);
-				return { outcome: "existing", path: target };
-			}
-			return {
-				outcome: "failed",
-				reason: `Could not create ${ENVIRONMENT_FILE_NAME}: ${error instanceof Error ? error.message : String(error)}`,
-			};
-		}
+		return { outcome: "skipped" };
 	}
 }

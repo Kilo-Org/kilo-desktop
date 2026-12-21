@@ -79,6 +79,7 @@ export interface SessionsHost {
 	readonly registration: PluginRegistration;
 	panes(workSessionId?: string): WorkSessionPanes;
 	setPanes(panes: readonly Pane[], workSessionId?: string): void;
+	setWorkSessionDirectory(workSessionId: string, directory: string | null): void;
 	close(paneId: string, workSessionId?: string): Promise<void>;
 	deleteSession(workSessionId?: string): void;
 	readonly updates: unknown[];
@@ -239,6 +240,13 @@ export function createSessionsHost(initialPanes: readonly Pane[] = []): Sessions
 		panes: (workSessionId = SESSION_ID) => of(workSessionId),
 		setPanes: (next, workSessionId = SESSION_ID) =>
 			write(workSessionId, { ...of(workSessionId), panes: [...next] }),
+		setWorkSessionDirectory: (workSessionId, directory) => {
+			workSessions.setState({
+				workSessions: workSessions.state.workSessions.map((ws) =>
+					ws.id === workSessionId ? { ...ws, directory } : ws,
+				),
+			});
+		},
 		close: async (paneId, workSessionId = SESSION_ID) => {
 			await sdkRef.domainObjects.get(Panes)!.methods.close({ workSessionId, paneId });
 		},

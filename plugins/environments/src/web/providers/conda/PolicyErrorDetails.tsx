@@ -11,16 +11,16 @@ import { Button } from "@kilo-desktop/ui/components/button";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import type {
-	EnvironmentsErrorCode,
-	PolicyBlockedPackage,
-	PolicyNotice,
+import {
+	blockedPackageBy,
+	POLICY_NOTE_MESSAGE,
+	type EnvironmentsErrorCode,
+	type PolicyBlockedPackage,
+	type PolicyNotice,
 } from "../../../contracts/common";
 import { keyedBlockedPackages, needsAnacondaSignIn } from "./environments-error-message";
 
-/** Shown for a solve failure the bridge flagged with `policy_note`. */
-export const POLICY_NOTE_MESSAGE =
-	"Your organization's package policy may have removed a package this change depends on.";
+export { POLICY_NOTE_MESSAGE };
 
 export interface PolicyErrorDetailsProps {
 	/** The failure's code (from `parseEnvironmentsErrorMessage` or `friendlyEnvironmentsError`). */
@@ -66,17 +66,12 @@ function BlockedPackages({ blocked }: { blocked: readonly PolicyBlockedPackage[]
 					<span className="text-foreground font-medium">
 						{entry.version ? `${entry.package} ${entry.version}` : entry.package}
 					</span>
-					<span>{blockedBy(entry)}</span>
+					<span>{blockedPackageBy(entry)}</span>
 					{entry.reason ? <span>Reason: {entry.reason}</span> : null}
 				</li>
 			))}
 		</ul>
 	);
-}
-
-function blockedBy({ policy, org }: PolicyBlockedPackage): string {
-	const by = policy ? `Blocked by the policy “${policy}”` : "Blocked by a package policy";
-	return org ? `${by} in ${org}` : by;
 }
 
 const selectSigningIn = (state: { signingIn: boolean }) => state.signingIn;

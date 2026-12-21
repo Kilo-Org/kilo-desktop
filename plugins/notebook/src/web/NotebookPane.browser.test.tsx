@@ -272,28 +272,136 @@ describe("the Notebook pane", () => {
 			.toBeVisible();
 	});
 
-	it("prepares a new notebook's environment in the session's folder before connecting", async () => {
+	it("inspects the workspace environment without blocking the notebook frame, and auto-creates default conda envs", async () => {
 		vi.stubEnv("VITE_NTERACT_ORIGIN", DESKTOP_ORIGIN);
-		let finish!: () => void;
+		let finishSetup!: () => void;
 		const host = await renderPane(
 			notebookPane("pane_a", { notebookId: NOTEBOOK_ID }),
 			{
 				notebooks: {
-					prepareEnvironment: () =>
+					inspectEnvironment: () => ({
+						status: "needs-create-default",
+						workingDirectory: "/projects",
+						envName: "projects",
+						channels: ["defaults"],
+						dependencies: ["ipykernel"],
+					}),
+					setupEnvironment: () =>
 						new Promise((resolve) => {
-							finish = () => resolve({ outcome: "created", path: "/projects/environment.yml" });
+							finishSetup = () =>
+								resolve({
+									status: "ready",
+									workingDirectory: "/projects",
+									envName: "projects",
+								});
 						}),
 				},
 			},
 			"/projects",
 		);
 
-		await expect.element(page.getByTestId("notebook-environment-preparing")).toBeVisible();
-		expect(host.calls.prepare).toEqual([
-			{ notebookId: NOTEBOOK_ID, workingDirectory: "/projects" },
-		]);
-		finish();
 		await expect.element(page.getByTestId("notebook-frame")).toBeVisible();
+		await vi.waitFor(
+			() =>
+				expect(host.calls.inspect).toEqual([
+					{ notebookId: NOTEBOOK_ID, workingDirectory: "/projects" },
+				]),
+			WAIT,
+		);
+		await expect.element(page.getByTestId("notebook-env-handover")).toBeVisible();
+		await vi.waitFor(
+			() =>
+				expect(host.calls.setup).toEqual([
+					{
+						notebookId: NOTEBOOK_ID,
+						workingDirectory: "/projects",
+						action: "create-default",
+						envName: "projects",
+						channels: ["defaults"],
+					},
+				]),
+			WAIT,
+		);
+		finishSetup();
+		await vi.waitFor(
+			() => expect(document.querySelector('[data-qa-id="notebook-env-handover"]')).toBeNull(),
+			WAIT,
+		);
+	});
+
+	it("surfaces unbuilt environment.yml handover, policy blocks, sign-in, no-channels, and coexisting notices in KD", async () => {
+		vi.stubEnv("VITE_NTERACT_ORIGIN", DESKTOP_ORIGIN);
+		const host = await renderPane(
+			notebookPane("pane_a", { notebookId: NOTEBOOK_ID }),
+			{
+				notebooks: {
+					inspectEnvironment: () => ({
+						status: "needs-build-yml",
+						workingDirectory: "/projects",
+						ymlPath: "/projects/environment.yml",
+						envName: "learn-pandas",
+						channels: ["acme/main", "defaults"],
+						dependencies: ["ipykernel", "pandas"],
+						alternatives: ["pyproject.toml"],
+					}),
+					setupEnvironment: async (input) => {
+						if (input.action === "build-yml") {
+							return {
+								status: "error",
+								workingDirectory: "/projects",
+								ymlPath: "/projects/environment.yml",
+								envName: "learn-pandas",
+								alternatives: ["pyproject.toml"],
+								error:
+									'POLICY_BLOCKED: pandas blocked\n[policy] {"blocked":[{"package":"pandas","version":"2.2.0","channel":"acme/main","org":"acme","policy":"CVE block","policyId":"pol-1","reason":"Vulnerability CVE-2026-0001"}]}',
+							};
+						}
+						return { status: "ready", workingDirectory: "/projects" };
+					},
+				},
+			},
+			"/projects",
+		);
+
+		await expect.element(page.getByTestId("notebook-env-title")).toBeVisible();
+		await expect
+			.element(page.getByTestId("notebook-env-coexisting-notice"))
+			.toHaveTextContent("Using Conda (environment.yml). Also found: pyproject.toml");
+		expect(
+			document.querySelector('[data-qa-id="notebook-env-coexisting-notice"]')?.textContent,
+		).not.toContain("taking precedence");
+
+		await page.getByTestId("notebook-env-create").click();
+		await expect
+			.element(page.getByTestId("notebook-env-error-title"))
+			.toHaveTextContent("Blocked by your organization's policy");
+		await expect.element(page.getByText("Reason: Vulnerability CVE-2026-0001")).toBeVisible();
+
+		await host.setEnvHandover(NOTEBOOK_ID, {
+			status: "error",
+			workingDirectory: "/projects",
+			ymlPath: "/projects/environment.yml",
+			error:
+				'NOT_SIGNED_IN: Sign in required\n[policy] {"refused":{"org":"acme","channel":"acme/main"}}',
+		});
+		await expect.element(page.getByTestId("notebook-env-anaconda-signin")).toBeVisible();
+		await page.getByTestId("notebook-env-anaconda-signin").click();
+		await vi.waitFor(() => expect(host.anacondaSignIns).toHaveLength(1), WAIT);
+
+		await host.setEnvHandover(NOTEBOOK_ID, {
+			status: "needs-channel",
+			workingDirectory: "/projects",
+			envName: "projects",
+			channels: [],
+		});
+		await page.getByTestId("notebook-env-use-defaults").click();
+		await vi.waitFor(
+			() =>
+				expect(host.calls.addDefaultChannel).toEqual([
+					{ notebookId: NOTEBOOK_ID, workingDirectory: "/projects", channel: "defaults" },
+				]),
+			WAIT,
+		);
 	});
 
 	it("pushes the window's appearance into the framed notebook", async () => {

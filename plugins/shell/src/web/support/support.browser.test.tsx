@@ -203,6 +203,23 @@ describe("Kilo server failures", () => {
 		);
 	});
 
+	it("does not post a sidebar notice for moved-to-v2 and dismisses any earlier server notice", async () => {
+		const { setStatus, notices } = await bootSupport({
+			status: { status: "starting" },
+		});
+
+		setStatus({ status: "error", message: "Kilo server exited unexpectedly (exit code 1)." });
+		await vi.waitFor(() => expect(Object.keys(notices())).toHaveLength(1));
+
+		setStatus({
+			status: "error",
+			reason: "moved-to-v2",
+			message: "Kilo v1 stopped because this computer has moved to Kilo v2.",
+			detail: "You've moved to v2, please update\nYour Kilo v1 backup folder: /backup",
+		});
+		await vi.waitFor(() => expect(notices()).toEqual({}));
+	});
+
 	it("reports a server that already failed when the window opens", async () => {
 		const { notices } = await bootSupport({ status: { status: "error" } });
 		await vi.waitFor(() =>

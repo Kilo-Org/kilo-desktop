@@ -12,6 +12,7 @@ import {
 import type { MainKernel } from "@kilo-desktop/kernel/main";
 import { createPluginHost } from "@kilo-desktop/kernel/testing/plugin-host";
 import { toast } from "@kilo-desktop/ui/components/sonner";
+import { SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_STORAGE_KEY } from "@kilo-desktop/ui/lib/sidebar-width";
 
 import manifest from "../../../plugin.json";
 import { SHELL_DEFINITIONS, SidebarNotice, UPDATE_TRACK_SWITCHER_FLAG } from "../../contracts";
@@ -156,6 +157,7 @@ const openAbout = (options: Parameters<typeof renderApp>[0] = {}) =>
 afterEach(() => {
 	vi.restoreAllMocks();
 	toast.dismiss();
+	localStorage.removeItem(SIDEBAR_WIDTH_STORAGE_KEY);
 });
 
 describe("update-ready notice", () => {
@@ -233,12 +235,30 @@ describe("update-ready notice", () => {
 		const popover = page.getByTestId("update-notes-popover");
 		await expect.element(popover).toBeVisible();
 		await expect.element(popover.getByText("v1.0.2", { exact: true })).toBeVisible();
+		await expect.element(popover.getByText("Preview", { exact: true })).toBeVisible();
 		await expect.element(popover.getByText("Reveal the app log", { exact: true })).toBeVisible();
 		await expect
 			.element(popover.getByText("Show kernel restart status", { exact: true }))
 			.toBeVisible();
 		await expect.element(popover.getByText("Reopen the file pane", { exact: true })).toBeVisible();
 		await expect.element(popover.getByText(/oxfmt|phoria2|dependency/i)).not.toBeInTheDocument();
+	});
+
+	it("stacks the heading above the action button so narrow sidebars stay readable", async () => {
+		localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(SIDEBAR_WIDTH_MIN));
+		await renderApp({ state: availableState });
+
+		const toggleLocator = page.getByTestId("update-notes-toggle");
+		const actionLocator = page.getByTestId("update-available-pill");
+		await expect.element(toggleLocator).toBeVisible();
+		await expect.element(actionLocator).toBeVisible();
+
+		const toggleRect = toggleLocator.element().getBoundingClientRect();
+		const actionRect = actionLocator.element().getBoundingClientRect();
+		const heading = page.getByText("Update available", { exact: true }).element();
+		expect(actionRect.top).toBeGreaterThanOrEqual(toggleRect.bottom);
+		expect(Math.abs(toggleRect.width - actionRect.width)).toBeLessThanOrEqual(1);
+		expect(heading.scrollWidth).toBeLessThanOrEqual(heading.clientWidth);
 	});
 
 	it("omits the notes toggle when a release only contains dependency bumps", async () => {
@@ -597,7 +617,7 @@ describe("About settings", () => {
 		}
 	});
 
-	it("changes the update track", async () => {
+	it("switches from Stable to Preview once the switch is confirmed", async () => {
 		const setTrack = vi.fn((track: string) => ({
 			accepted: true,
 			state: { ...idleState, track },
@@ -607,10 +627,39 @@ describe("About settings", () => {
 		await page.getByTestId("update-track").click();
 		await page.getByTestId("update-track-preview").click();
 
+		const dialog = page.getByTestId("update-track-preview-dialog");
+		await expect.element(dialog.getByText("Switch to Preview builds?")).toBeVisible();
+		await expect
+			.element(dialog.getByText(/stay on Preview until a newer Stable release comes out/))
+			.toBeVisible();
+		await expect.element(page.getByTestId("update-track-preview-cancel")).toHaveFocus();
+		expect(setTrack).not.toHaveBeenCalled();
+
+		await page.getByTestId("update-track-preview-confirm").click();
+
 		await vi.waitFor(() => expect(setTrack).toHaveBeenCalledWith("preview"));
+		await expect.element(dialog).not.toBeInTheDocument();
 		await expect
 			.element(page.getByTestId("update-track").getByText("Preview", { exact: true }))
 			.toBeInTheDocument();
+	});
+
+	it("stays on Stable when the switch to Preview is cancelled", async () => {
+		const setTrack = vi.fn((track: string) => ({
+			accepted: true,
+			state: { ...idleState, track },
+		}));
+		await openAbout({ state: idleState, updater: { setTrack } });
+
+		await page.getByTestId("update-track").click();
+		await page.getByTestId("update-track-preview").click();
+		await page.getByTestId("update-track-preview-cancel").click();
+
+		await expect.element(page.getByTestId("update-track-preview-dialog")).not.toBeInTheDocument();
+		await expect
+			.element(page.getByTestId("update-track").getByText("Stable", { exact: true }))
+			.toBeInTheDocument();
+		expect(setTrack).not.toHaveBeenCalled();
 	});
 
 	it("explains a refused track change", async () => {
@@ -626,8 +675,21 @@ describe("About settings", () => {
 
 		await page.getByTestId("update-track").click();
 		await page.getByTestId("update-track-preview").click();
+		await page.getByTestId("update-track-preview-confirm").click();
 
 		await expect.element(page.getByText("Switching update tracks is not enabled.")).toBeVisible();
+	});
+
+	it("explains that leaving Preview waits for the next Stable release", async () => {
+		const stableInstallOnPreview: UpdateState = { ...idleState, track: "preview" };
+		for (const state of [idleState, stableInstallOnPreview, previewInstallState]) {
+			await openAbout({ state });
+			await expect
+				.element(page.getByTestId("update-track-preview-note"))
+				.toHaveTextContent(
+					"Preview gets new features early. Once you're on a Preview build, switching back to Stable waits for the next Stable release.",
+				);
+		}
 	});
 
 	it("explains that a Preview installation moves to Stable with the next Stable release", async () => {
@@ -642,11 +704,14 @@ describe("About settings", () => {
 		await page.getByTestId("update-track").click();
 		await page.getByTestId("update-track-stable").click();
 
+		// Leaving Preview needs no confirmation: nothing downloads until Stable catches up.
+		await expect.element(page.getByTestId("update-track-preview-dialog")).not.toBeInTheDocument();
 		await vi.waitFor(() =>
 			expect(page.getByTestId("update-track-awaiting-stable").element().textContent).toContain(
 				"You'll be offered Stable 1.2.3 or later once it's released.",
 			),
 		);
+		await expect.element(page.getByTestId("update-track-preview-note")).not.toBeInTheDocument();
 		await expect
 			.element(page.getByTestId("update-status-message"))
 			.toHaveTextContent("Waiting for Stable 1.2.3 or later.");
@@ -669,6 +734,7 @@ describe("About settings", () => {
 			.element(page.getByTestId("update-status-message"))
 			.toHaveTextContent("Version 1.2.3 is ready to install.");
 		await expect.element(page.getByTestId("update-track-awaiting-stable")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("update-track-preview-note")).not.toBeInTheDocument();
 	});
 
 	it("offers the track only while the switcher flag is on", async () => {

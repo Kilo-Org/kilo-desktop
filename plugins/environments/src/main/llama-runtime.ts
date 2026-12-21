@@ -5,7 +5,7 @@
 import { access } from "node:fs/promises";
 import os from "node:os";
 
-import si from "systeminformation";
+import { gpu } from "systeminformation";
 
 import type { LlamaRuntimeSource } from "@kilo-desktop/plugin-local-inference/contracts";
 
@@ -27,9 +27,9 @@ const FROM_DEFAULTS = { channels: ["defaults"], channelUrls: [MAIN_URL] };
 // install is reused. Anaconda's 0.3.x and 0.4.x builds ship without
 // subprocess support, which llama-server's router mode requires. Check every
 // subdir in pkgs/main publishes the build before bumping the pin.
-const CPU: LlamaFlavor = { spec: "llama.cpp==0.6.0=cpu_*", ...FROM_DEFAULTS };
-const CUDA: LlamaFlavor = { spec: "llama.cpp==0.6.0=cuda*", ...FROM_DEFAULTS };
-const METAL: LlamaFlavor = { spec: "llama.cpp==0.6.0=mps_*", ...FROM_DEFAULTS };
+const CPU: LlamaFlavor = { spec: "llama.cpp==1.1.1=cpu_*", ...FROM_DEFAULTS };
+const CUDA: LlamaFlavor = { spec: "llama.cpp==1.1.1=cuda*", ...FROM_DEFAULTS };
+const METAL: LlamaFlavor = { spec: "llama.cpp==1.1.1=mps_*", ...FROM_DEFAULTS };
 // pkgs/main has no osx-64 build.
 const INTEL_MAC: LlamaFlavor = {
 	spec: "llama.cpp>=9222",
@@ -149,9 +149,8 @@ export function condaLlamaRuntime(options: CondaLlamaRuntimeOptions): LlamaRunti
 	};
 }
 
-async function detectGpus(): Promise<GpuController[]> {
-	const { controllers = [] } = await si.graphics();
-	return controllers;
+function detectGpus(): Promise<GpuController[]> {
+	return gpu();
 }
 
 function hasNvidia(gpus: readonly GpuController[]): boolean {

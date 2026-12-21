@@ -72,6 +72,39 @@ async function fakeServer(
 			"/question": [{ id: "que_1", sessionID: "ses_a", questions: [] }],
 			"/session": { ...chat, id: "ses_new" },
 			"/session/ses_new/message": { info: { structured: { message: "Fix it" } }, parts: [] },
+			"/agent": [
+				{
+					name: "plan",
+					displayName: "Plan",
+					mode: "primary",
+					native: true,
+					prompt: "secret system prompt",
+					options: { apiKey: "sk-must-not-leak" },
+					permission: [
+						{ permission: "*", pattern: "*", action: "deny" },
+						{ permission: "edit", pattern: ".kilo/plans/*.md", action: "allow" },
+						{ permission: "broken", pattern: "*", action: "bogus" },
+					],
+				},
+				{
+					name: "compaction",
+					mode: "primary",
+					native: true,
+					hidden: true,
+					permission: [{ permission: "*", pattern: "*", action: "deny" }],
+				},
+			],
+			"/config": {
+				model: "anthropic/claude-sonnet-4-5",
+				plugin: ["@kilocode/kilo-indexing"],
+				mcp: {
+					corp: {
+						type: "remote",
+						url: "https://mcp.corp.local",
+						headers: { Authorization: "Bearer tok" },
+					},
+				},
+			},
 		};
 		response.end(JSON.stringify(bodies[url.pathname] ?? true));
 	});
@@ -339,5 +372,51 @@ describe("the Kilo chat client", () => {
 		expect(events).toEqual([
 			{ type: "session.idle", properties: { sessionID: "ses_a" }, directory: "/projects/app" },
 		]);
+	});
+
+	it("lists agents for a directory and returns only safe metadata and valid permission rules", async () => {
+		const { kilo, seen } = await connect();
+
+		const agents = await kilo.listAgents("/projects/app");
+
+		expect(request(seen, "GET", "/agent")).toMatchObject({ directory: "/projects/app" });
+		expect(agents).toEqual([
+			{
+				name: "plan",
+				displayName: "Plan",
+				mode: "primary",
+				native: true,
+				permission: [
+					{ permission: "*", pattern: "*", action: "deny" },
+					{ permission: "edit", pattern: ".kilo/plans/*.md", action: "allow" },
+				],
+			},
+			{
+				name: "compaction",
+				mode: "primary",
+				native: true,
+				hidden: true,
+				permission: [{ permission: "*", pattern: "*", action: "deny" }],
+			},
+		]);
+	});
+
+	it("reads the server's merged effective config for a directory", async () => {
+		const { kilo, seen } = await connect();
+
+		const config = await kilo.getConfig("/projects/app");
+
+		expect(request(seen, "GET", "/config")).toMatchObject({ directory: "/projects/app" });
+		expect(config).toEqual({
+			model: "anthropic/claude-sonnet-4-5",
+			plugin: ["@kilocode/kilo-indexing"],
+			mcp: {
+				corp: {
+					type: "remote",
+					url: "https://mcp.corp.local",
+					headers: { Authorization: "Bearer tok" },
+				},
+			},
+		});
 	});
 });

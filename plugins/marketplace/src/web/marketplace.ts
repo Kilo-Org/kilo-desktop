@@ -13,7 +13,11 @@ import {
 } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import { Composer } from "@kilo-desktop/plugin-chat/contracts";
-import { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	WorkSessions,
+	WorkSessionsWindow,
+	Workspaces,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { Marketplace, type MARKETPLACE_TELEMETRY_EVENTS } from "../contracts/index";
 
@@ -90,6 +94,22 @@ export function useTrack(): (
 /** kilo.work-sessions' active workspace (origin's `kilo-ui.active-workspace`); null without one. */
 export function useActiveWorkspaceId(): string | null {
 	return useDomainObjectState(Workspaces, (state) => state.activeId) ?? null;
+}
+
+/** The open work session's id and workspace id, when one is open in this window. */
+export function useActiveWorkSession(): {
+	readonly id: string | null;
+	readonly workspaceId: string | null;
+} {
+	const activeId =
+		useDomainObjectState(WorkSessionsWindow, (state) => state.activeWorkSessionId) ?? null;
+	const session = useDomainObjectState(WorkSessions, (state) =>
+		activeId ? state.workSessions.find((candidate) => candidate.id === activeId) : undefined,
+	);
+	return {
+		id: session?.id ?? null,
+		workspaceId: session?.workspaceId ?? null,
+	};
 }
 
 /** Opens a link in the person's browser. */

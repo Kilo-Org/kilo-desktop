@@ -18,6 +18,7 @@ import {
 	toolWireName,
 	type ChatConfigContext,
 	type ChatSummary,
+	type InspectedAgent,
 	type PermissionRule,
 	type PromptChatInput,
 	type ResolvedChatConfig,
@@ -76,6 +77,14 @@ export interface ConversationsService {
 	chatClient(
 		chatId: string,
 	): Promise<{ readonly client: KiloChatClient; readonly directory: string }>;
+	/** Summary for a known chat, if currently tracked. */
+	chatSummary(chatId: string): ChatSummary | undefined;
+	/** Read-only lookup of a chat's saved `session.permission` rules from the running server. */
+	chatPermission(chatId: string): Promise<readonly PermissionRule[]>;
+	/** Read-only lookup of the running server's resolved agents and permission rules. */
+	listAgents(directory?: string): Promise<readonly InspectedAgent[]>;
+	/** Read-only lookup of the running server's merged effective config (`GET /config`). */
+	getConfig(directory?: string): Promise<Record<string, unknown>>;
 }
 
 const MAX_RECONNECT_DELAY_MS = 30_000;
@@ -845,6 +854,23 @@ export function provideConversations(
 		},
 		connected,
 		chatClient,
+		chatSummary(chatId) {
+			return provider.state.chats[chatId];
+		},
+		async chatPermission(chatId) {
+			const { client, directory } = await chatClient(chatId);
+			return serverCall("read the chat's permissions", () =>
+				client.getChatPermission(directory, chatId),
+			);
+		},
+		async listAgents(directory) {
+			const { client } = await connected();
+			return serverCall("list the server's agents", () => client.listAgents(directory));
+		},
+		async getConfig(directory) {
+			const { client } = await connected();
+			return serverCall("read the server's effective config", () => client.getConfig(directory));
+		},
 	};
 }
 

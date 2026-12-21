@@ -264,6 +264,15 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		);
 	}
 
+	function contributedContextWindows(): Record<string, Readonly<Record<string, number>>> {
+		const windows: Record<string, Readonly<Record<string, number>>> = {};
+		for (const contribution of sdk.extensions.list(AiProviderPoint)) {
+			const stated = contribution.implementation?.read()?.contextWindows;
+			if (stated) windows[contribution.metadata.aiProviderId] = stated;
+		}
+		return windows;
+	}
+
 	function assertManagedHere(aiProviderId: string): void {
 		if (aiProviderId === KILO_AI_PROVIDER_ID) {
 			throw new KernelError("BUSINESS", "Kilo's gateway is connected by signing in to Kilo.");
@@ -340,6 +349,7 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 			list,
 			config,
 			contributed: contributedAiProviders(),
+			contributedContextWindows: contributedContextWindows(),
 			authMethods,
 		});
 		models.update(({ configuredModel: _previous, ...state }) => ({

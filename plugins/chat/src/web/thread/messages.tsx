@@ -19,9 +19,11 @@ import {
 	CopyIcon,
 	DownloadIcon,
 	EllipsisIcon,
+	TriangleAlertIcon,
 } from "lucide-react";
 import {
 	useEffect,
+	useEffectEvent,
 	useLayoutEffect,
 	useRef,
 	useState,
@@ -69,8 +71,12 @@ import {
 	useOpenCodeExtrasSlice,
 	useOptionalOpenCodeSession,
 } from "../runtime/use-optional-opencode-runtime-extras";
-import { useOptionalChatModelSelection } from "../selection/ChatModelSelectionContext";
-import { isKiloGatewayProvider } from "../selection/model-catalog";
+import { CHAT_TELEMETRY_EVENTS } from "../../contracts";
+import {
+	isChatOnlyModel,
+	useOptionalChatModelSelection,
+} from "../selection/ChatModelSelectionContext";
+import { isKiloGatewayProvider, isKiloModelRef } from "../selection/model-catalog";
 import { useKiloSignIn } from "../selection/use-kilo-sign-in";
 import { useDelegationRevealNonce } from "../subagents/delegation-reveal-store";
 import { useSubagentActivity } from "../subagents/SubagentActivityContext";
@@ -89,6 +95,7 @@ import { DelegationGroup } from "../tools/delegation-group";
 import { activityKindFromGroupKey, isDelegationTool } from "../tools/tool-categories";
 import { ToolCallSignInGate } from "../tools/tool-sign-in-card";
 import { ToolCallFallback } from "../tools/tool-ui-inline";
+import { getMcpToolRenderer } from "../tools/toolkit";
 import { TurnWorkFoldContext } from "../tools/turn-work-fold-context";
 import {
 	assistantWorkingIndicatorMode,
@@ -110,6 +117,8 @@ import {
 import { MarkdownText } from "./markdown-text";
 import { Reasoning } from "./reasoning";
 import { TooltipIconButton } from "./tooltip-icon-button";
+import { useTracker } from "../shared/telemetry";
+import { isActionRefusal, isUnverifiedCompletion } from "./unverified-completion";
 import { useShellCopyText } from "./use-shell-copy-text";
 import {
 	AssistantWorkingIndicator,
@@ -330,6 +339,78 @@ const TurnStoppedNote: FC<{ timing: TurnTiming | null }> = ({ timing }) => (
 	</p>
 );
 
+/**
+ * States, without judging the reply, that a chat-only model's turn (one that
+ * claims finished work or says it can't act) changed nothing and ran nothing.
+ */
+const UnverifiedCompletionNote: FC = () => (
+	<p
+		className="text-muted-foreground mt-2 flex items-start gap-1.5 text-xs"
+		data-qa-id="kilo-turn-unverified-completion"
+	>
+		<TriangleAlertIcon aria-hidden className="text-warning mt-px size-3.5 shrink-0" />
+		<span>No files were changed or commands run in this turn.</span>
+	</p>
+);
+
+/**
+ * Reports an unverified-completion note once per message, and only for a turn
+ * that settled on screen (not one loaded from history). The latch lives with
+ * the message rather than the note, so a note that remounts when the same
+ * turn runs and settles again does not report twice.
+ */
+function useUnverifiedCompletionReport({
+	messageId,
+	shown,
+	agent,
+	chatOnlyModel,
+	reason,
+}: {
+	messageId: string;
+	shown: boolean;
+	agent: string | undefined;
+	chatOnlyModel: boolean;
+	/** What the reply said: a completion it didn't do, or (chat-only) that it can't act. */
+	reason: "claim" | "refusal" | null;
+}) {
+	const track = useTracker();
+	const reportedId = useRef<string | null>(null);
+	const report = useEffectEvent(() => {
+		track(CHAT_TELEMETRY_EVENTS.unverifiedCompletionShown, {
+			agent: agent ?? null,
+			chatOnlyModel,
+			reason,
+		});
+	});
+	useEffect(() => {
+		if (!shown || reportedId.current === messageId) return;
+		reportedId.current = messageId;
+		report();
+	}, [shown, messageId]);
+}
+
+interface TurnMetadata {
+	readonly agent: string | undefined;
+	readonly model: { providerID: string; modelID: string } | undefined;
+}
+
+/** The agent and model Kilo recorded for a turn. */
+function turnMetadata(metadata: { custom?: unknown } | undefined): TurnMetadata {
+	const custom = metadata?.custom as
+		| {
+				modelID?: unknown;
+				providerID?: unknown;
+				opencode?: { originalMessage?: { agent?: unknown } };
+		  }
+		| undefined;
+	const agent = custom?.opencode?.originalMessage?.agent;
+	const model = { providerID: custom?.providerID, modelID: custom?.modelID };
+	return {
+		agent: typeof agent === "string" ? agent : undefined,
+		model: isKiloModelRef(model) ? model : undefined,
+	};
+}
+
 /** When a settled turn began and, once recorded, ended; null while it runs. */
 interface TurnTiming {
 	readonly startedAt: number;
@@ -503,10 +584,33 @@ const AssistantMessage: FC = () => {
 	// True from the render in which the turn ends until the fold latches it on
 	// mount, so a later remount does not replay the collapse.
 	const [animateWorkCollapse, setAnimateWorkCollapse] = useState(false);
+	// Unlike the fold's flag, stays set until the turn runs again.
+	const [settledOnScreen, setSettledOnScreen] = useState(false);
 	if (wasRunning !== isRunning) {
 		setWasRunning(isRunning);
 		setAnimateWorkCollapse(wasRunning && !isRunning);
+		setSettledOnScreen(wasRunning && !isRunning);
 	}
+	const settled = !isRunning && !interrupted;
+	const claim = settled && isUnverifiedCompletion(messageParts, status);
+	const refusalCandidate = settled && isActionRefusal(messageParts, status);
+	const metadata = useAuiState((s) => s.message.metadata);
+	const turn = claim || refusalCandidate ? turnMetadata(metadata) : undefined;
+	const modelSource = useOptionalChatModelSelection()?.modelSource;
+	const chatOnlyModel = isChatOnlyModel(modelSource, turn?.model);
+	// Only a model without coding tools gets the note: its claim can't be true,
+	// and its refusal is the expected answer. Models with tools are left alone.
+	// A refusal followed by help phrased as a claim ("I've written it below")
+	// still counts as a refusal.
+	const noteReason = !chatOnlyModel ? null : refusalCandidate ? "refusal" : claim ? "claim" : null;
+	const unverifiedCompletion = noteReason !== null;
+	useUnverifiedCompletionReport({
+		messageId,
+		shown: unverifiedCompletion && settledOnScreen,
+		agent: turn?.agent,
+		chatOnlyModel,
+		reason: noteReason,
+	});
 	const delegationToolCallIds = messageParts.flatMap((part) =>
 		part.type === "tool-call" && isDelegationTool(part.toolName) ? [part.toolCallId] : [],
 	);
@@ -571,7 +675,10 @@ const AssistantMessage: FC = () => {
 									);
 								case "reasoning":
 									return <Reasoning {...part} />;
-								case "tool-call":
+								case "tool-call": {
+									const McpToolRenderer = part.toolUI
+										? undefined
+										: getMcpToolRenderer(part.toolName);
 									return (
 										<>
 											<ToolCallSignInGate
@@ -580,11 +687,17 @@ const AssistantMessage: FC = () => {
 												result={part.result}
 												isError={part.isError}
 											>
-												{part.toolUI ?? <ToolCallFallback {...part} />}
+												{part.toolUI ??
+													(McpToolRenderer ? (
+														<McpToolRenderer {...part} />
+													) : (
+														<ToolCallFallback {...part} />
+													))}
 											</ToolCallSignInGate>
 											<ToolImageAttachments toolCallId={part.toolCallId} />
 										</>
 									);
+								}
 								case "image":
 									return <AssistantImagePart image={part.image} filename={part.filename} />;
 								case "data":
@@ -608,6 +721,7 @@ const AssistantMessage: FC = () => {
 					{interrupted && !isRunning && !hasTurnWorkFold ? (
 						<TurnStoppedNote timing={timing} />
 					) : null}
+					{unverifiedCompletion ? <UnverifiedCompletionNote /> : null}
 					{isRunning ? (
 						<AssistantWorkingIndicator
 							overlay={hasRenderablePart}

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { Kbd, KbdGroup } from "@kilo-desktop/ui/components/kbd";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
 import type { CanvasPaneKind } from "../shared/pane-kinds";
 import { useCommandShortcut } from "../shared/use-command-shortcut";
@@ -47,13 +48,14 @@ function ToolTile({
 	readonly starting: boolean;
 	readonly onStart: (kind: CanvasPaneKind) => void;
 }) {
-	return (
+	const isDisabled = disabled || Boolean(kind.unavailableHint);
+	const tooltip = kind.unavailableHint ?? kind.description;
+	const button = (
 		<button
 			type="button"
-			disabled={disabled || Boolean(kind.unavailableHint)}
-			className="group bg-foreground/6 hover:bg-foreground/9 focus-visible:ring-ring/50 disabled:hover:bg-foreground/6 @container flex h-11 min-w-0 items-center gap-1.5 rounded-[10px] ps-3 pe-2 text-start text-[13px] transition-colors outline-none focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50"
+			disabled={isDisabled}
+			className="group bg-foreground/6 hover:bg-foreground/9 focus-visible:ring-ring/50 disabled:hover:bg-foreground/6 @container flex h-11 w-full min-w-0 items-center gap-1.5 rounded-[10px] ps-3 pe-2 text-start text-[13px] transition-colors outline-none focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50"
 			data-qa-id={`launcher-pane-${kind.id}`}
-			title={kind.unavailableHint ?? kind.description}
 			onClick={() => onStart(kind)}
 		>
 			{starting ? (
@@ -64,6 +66,15 @@ function ToolTile({
 			<span className="whitespace-nowrap">{kind.title}</span>
 			<ShortcutKeys commandId={kind.openCommand} />
 		</button>
+	);
+	if (!tooltip) return button;
+	return (
+		<Tooltip>
+			<TooltipTrigger render={isDisabled ? <span className="flex min-w-0" /> : button}>
+				{isDisabled ? button : undefined}
+			</TooltipTrigger>
+			<TooltipContent side="bottom">{tooltip}</TooltipContent>
+		</Tooltip>
 	);
 }
 

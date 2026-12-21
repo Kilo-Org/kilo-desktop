@@ -58,14 +58,16 @@ export const paneSchema = z.object({
 export type Pane = z.output<typeof paneSchema>;
 
 export const ARRANGEMENTS = ["tiles", "carousel"] as const;
-export type PaneArrangement = (typeof ARRANGEMENTS)[number];
+export const paneArrangementSchema = z.string().min(1).max(160);
+/** Open arrangement identifier: `"tiles"`, `"carousel"`, or a `kilo.work-sessions/pane-arrangement` contribution key. */
+export type PaneArrangementId = z.output<typeof paneArrangementSchema>;
 
 export const workSessionPanesSchema = z.object({
 	panes: z.array(paneSchema),
 	activePaneId: z.string().nullable(),
 	/** The serialized pane layout (groups, splits, sizes); null until the canvas saves one. */
 	layout: z.string().nullable(),
-	arrangement: z.enum(ARRANGEMENTS),
+	arrangement: paneArrangementSchema,
 });
 export type WorkSessionPanes = z.output<typeof workSessionPanesSchema>;
 
@@ -168,7 +170,7 @@ export const Panes = defineDomainObject({
 			z.undefined(),
 		),
 		setArrangement: method(
-			z.object({ workSessionId: z.string().min(1), arrangement: z.enum(ARRANGEMENTS) }),
+			z.object({ workSessionId: z.string().min(1), arrangement: paneArrangementSchema }),
 			z.undefined(),
 		),
 	},

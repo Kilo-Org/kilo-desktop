@@ -21,6 +21,15 @@ const models: ModelOption[] = [
 			{ id: "max", name: "Max" },
 		],
 	},
+	{
+		id: "no-medium",
+		name: "GLM-5.3",
+		efforts: [
+			{ id: "low", name: "Low" },
+			{ id: "high", name: "High" },
+			{ id: "max", name: "Max" },
+		],
+	},
 ];
 
 describe("resolveModelEffort", () => {
@@ -39,8 +48,10 @@ describe("resolveModelEffort", () => {
 		expect(resolveModelEffort(models, "reasoning", "max")).toBe("medium");
 	});
 
-	it("defaults to the first effort when medium is unavailable", () => {
+	it("defaults to high or the middle effort when medium is unavailable", () => {
 		expect(resolveModelEffort(models, "high-only", undefined)).toBe("high");
 		expect(resolveModelEffort(models, "high-only", "low")).toBe("high");
+		expect(resolveModelEffort(models, "no-medium", undefined)).toBe("high");
+		expect(resolveModelEffort(models, "no-medium", "medium")).toBe("high");
 	});
 });

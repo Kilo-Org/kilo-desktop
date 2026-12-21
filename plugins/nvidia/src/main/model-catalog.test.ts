@@ -46,6 +46,8 @@ describe("the NVIDIA model catalog", () => {
 			tags: ["nvidia-recipe", "recommended"],
 			capabilities: { vision: true, chat: true },
 		});
+		// Recipes don't say whether a model calls tools, so its coding tools stay unlocked.
+		expect(qwen!.capabilities).not.toHaveProperty("toolCalling");
 		expect(gemma).toMatchObject({ numParameters: 26_000_000_000, activeParameters: 4_000_000_000 });
 		const dflash = qwen!.quantizations.find((entry) => entry.id.endsWith("vision-dflash2"))!;
 		expect(dflash).toEqual({

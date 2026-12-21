@@ -11,7 +11,7 @@ describe("hardware profiles", () => {
 				{
 					cpu: { brand: "M4 Pro", manufacturer: "Apple" },
 					memory: { total: 24 * GIBIBYTE },
-					graphics: { controllers: [] },
+					gpus: [],
 				},
 				"darwin",
 			),
@@ -30,18 +30,16 @@ describe("hardware profiles", () => {
 			{
 				cpu: { brand: "Ryzen 9", manufacturer: "AMD" },
 				memory: { total: 64 * GIBIBYTE },
-				graphics: {
-					controllers: [
-						{ vendor: "Intel", model: "Integrated", vram: 512, vramDynamic: true, bus: "" },
-						{
-							vendor: "NVIDIA",
-							model: "NVIDIA GeForce RTX 4090",
-							vram: 24 * 1024,
-							vramDynamic: false,
-							bus: "",
-						},
-					],
-				},
+				gpus: [
+					{ vendor: "Intel", model: "Integrated", vram: 512, vramDynamic: true, bus: "" },
+					{
+						vendor: "NVIDIA",
+						model: "NVIDIA GeForce RTX 4090",
+						vram: 24 * 1024,
+						vramDynamic: false,
+						bus: "",
+					},
+				],
 			},
 			"linux",
 		);
@@ -59,7 +57,7 @@ describe("hardware profiles", () => {
 		const readSnapshots = vi.fn(async () => ({
 			cpu: { brand: "Generic CPU", manufacturer: "Generic" },
 			memory: { total: 16 * GIBIBYTE },
-			graphics: { controllers: [] },
+			gpus: [],
 		}));
 		const reader = createHardwareProfileReader({ platform: "linux", readSnapshots });
 
@@ -77,7 +75,7 @@ describe("hardware profiles", () => {
 			.mockResolvedValueOnce({
 				cpu: { brand: "Generic CPU", manufacturer: "Generic" },
 				memory: { total: 16 * GIBIBYTE },
-				graphics: { controllers: [] },
+				gpus: [],
 			});
 		const reader = createHardwareProfileReader({ platform: "linux", readSnapshots });
 
@@ -94,18 +92,16 @@ describe("hardware profiles", () => {
 			{
 				cpu: { brand: "Ryzen 7", manufacturer: "AMD" },
 				memory: { total: 32 * GIBIBYTE },
-				graphics: {
-					controllers: [
-						{
-							vendor: "AMD",
-							model: "Radeon RX 7900 XTX",
-							vram: null,
-							vramDynamic: false,
-							memoryTotal: 24 * 1024,
-							bus: "",
-						},
-					],
-				},
+				gpus: [
+					{
+						vendor: "AMD",
+						model: "Radeon RX 7900 XTX",
+						vram: null,
+						vramDynamic: false,
+						memoryTotal: 24 * 1024,
+						bus: "",
+					},
+				],
 			},
 			"win32",
 		);
@@ -123,16 +119,15 @@ describe("hardware profiles", () => {
 			{
 				cpu: { brand: "NVIDIA Grace", manufacturer: "NVIDIA" },
 				memory: { total: 128 * GIBIBYTE },
-				graphics: {
-					controllers: [
-						{
-							model: "NVIDIA RTX Spark N1X",
-							vendor: "NVIDIA",
-							vram: 16 * 1024,
-							vramDynamic: false,
-						} as never,
-					],
-				},
+				gpus: [
+					{
+						model: "NVIDIA RTX Spark N1X",
+						vendor: "NVIDIA",
+						vram: 16 * 1024,
+						vramDynamic: false,
+						bus: "",
+					},
+				],
 			},
 			"win32",
 		);
@@ -153,7 +148,7 @@ describe("hardware profiles", () => {
 				system: { manufacturer: "NVIDIA", model: "GB10-1-A" },
 				cpu: { brand: "NVIDIA Grace", manufacturer: "NVIDIA" },
 				memory: { total: 128 * GIBIBYTE },
-				graphics: { controllers: [] },
+				gpus: [],
 			},
 			"linux",
 		);
@@ -173,17 +168,15 @@ describe("hardware profiles", () => {
 			{
 				cpu: { brand: "Intel Core Ultra", manufacturer: "Intel" },
 				memory: { total: 32 * GIBIBYTE },
-				graphics: {
-					controllers: [
-						{
-							vendor: "Intel",
-							model: "Intel Iris Xe Graphics",
-							vram: 512,
-							vramDynamic: true,
-							bus: "",
-						},
-					],
-				},
+				gpus: [
+					{
+						vendor: "Intel",
+						model: "Intel Iris Xe Graphics",
+						vram: 512,
+						vramDynamic: true,
+						bus: "",
+					},
+				],
 			},
 			"linux",
 		);
@@ -202,7 +195,7 @@ describe("hardware profiles", () => {
 				system: { manufacturer: "Framework", model: "Desktop" },
 				cpu: { brand: "AMD Ryzen AI MAX+ 395", manufacturer: "AMD" },
 				memory: { total: 128 * GIBIBYTE },
-				graphics: { controllers: [] },
+				gpus: [],
 			},
 			"linux",
 		);
@@ -222,7 +215,7 @@ describe("hardware profiles", () => {
 				system: { manufacturer: "Raspberry Pi Foundation", model: "Raspberry Pi 5 Model B" },
 				cpu: { brand: "Cortex-A76", manufacturer: "ARM" },
 				memory: { total: 8 * GIBIBYTE },
-				graphics: { controllers: [] },
+				gpus: [],
 			},
 			"linux",
 		);
@@ -239,11 +232,7 @@ describe("hardware profiles", () => {
 			{
 				cpu: { brand: "", manufacturer: "Acme" },
 				memory: { total: 8 * GIBIBYTE },
-				graphics: {
-					controllers: [
-						{ vendor: "Acme", model: "Integrated", vram: 0, vramDynamic: false, bus: "" },
-					],
-				},
+				gpus: [{ vendor: "Acme", model: "Integrated", vram: 0, vramDynamic: false, bus: "" }],
 			},
 			"linux",
 		);

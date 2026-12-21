@@ -11,6 +11,7 @@ import { CORE_DEFINITIONS, KiloServer, McpServer } from "@kilo-desktop/plugin-co
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import {
 	WORK_SESSIONS_DEFINITIONS,
+	WorkSessions,
 	Workspaces,
 	type Workspace,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
@@ -35,6 +36,12 @@ interface TestWorkspace {
 	readonly folders: ReadonlyArray<{ readonly path: string; readonly isPrimary: boolean }>;
 }
 
+interface TestWorkSession {
+	readonly id: string;
+	readonly workspaceId: string | null;
+	readonly directory: string | null;
+}
+
 const defaultConnection: KiloConnection = {
 	baseUrl: "http://127.0.0.1:4321",
 	username: "kilo",
@@ -53,6 +60,7 @@ async function bootMarketplace(
 		readonly fetch?: typeof globalThis.fetch;
 		readonly connection?: KiloConnection;
 		readonly workspaces?: ReadonlyArray<TestWorkspace>;
+		readonly workSessions?: ReadonlyArray<TestWorkSession>;
 		readonly desktopMcps?: readonly string[];
 	} = {},
 ) {
@@ -100,6 +108,25 @@ async function bootMarketplace(
 					},
 					methods: new Proxy({}, { get: () => unused }) as never,
 				}));
+				if (options.workSessions) {
+					sdk.domainObjects.provide(WorkSessions, () => ({
+						initialState: {
+							workSessions: options.workSessions!.map((session) => ({
+								...session,
+								title: "Session",
+								titleSource: "user" as const,
+								pinned: false,
+								archived: false,
+								archiveChangedAt: 0,
+								branch: null,
+								chatIds: [],
+								createdAt: 1,
+								updatedAt: 1,
+							})),
+						},
+						methods: new Proxy({}, { get: () => unused }) as never,
+					}));
+				}
 			},
 		}),
 	};
@@ -539,5 +566,163 @@ describe("kilo.marketplace in main", () => {
 		).resolves.toEqual({
 			missing: [{ command: "npx", installCommands: nodeInstall[process.platform] ?? [] }],
 		});
+	});
+
+	it("reconnects enabled remote MCP servers per directory when refreshing the marketplace", async () => {
+		const connects: Array<{ id: string; directory: string }> = [];
+		const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+			const url = new URL(String(input));
+			const directory = url.searchParams.get("directory") ?? "global";
+			if (url.pathname === "/kilocode/marketplace") {
+				return json({ items: [], installed: { project: {}, global: {} } });
+			}
+			if (url.pathname === "/agent" || url.pathname === "/skill") {
+				return json([]);
+			}
+			if (url.pathname === "/mcp") {
+				return json({
+					desktop: { status: "connected" },
+					pages: { status: "connected" },
+					...(directory === "/tmp/demo" ? { demo_remote: { status: "connected" } } : {}),
+					...(directory === "/tmp/other" ? { other_remote: { status: "connected" } } : {}),
+					local_cli: { status: "connected" },
+					paused_remote: { status: "disabled" },
+				});
+			}
+			if (url.pathname === "/config") {
+				return json({
+					mcp: {
+						desktop: { type: "remote", url: "http://127.0.0.1:1234/mcp" },
+						pages: { type: "remote", url: "https://pages.example.com/mcp" },
+						...(directory === "/tmp/demo"
+							? { demo_remote: { type: "remote", url: "https://demo.example.com/mcp" } }
+							: {}),
+						...(directory === "/tmp/other"
+							? { other_remote: { type: "remote", url: "https://other.example.com/mcp" } }
+							: {}),
+						local_cli: { type: "local", command: ["node", "server.js"] },
+						paused_remote: {
+							type: "remote",
+							url: "https://paused.example.com/mcp",
+							enabled: false,
+						},
+					},
+				});
+			}
+			const match = url.pathname.match(/^\/mcp\/([^/]+)\/connect$/);
+			if (match && init?.method === "POST") {
+				connects.push({
+					id: decodeURIComponent(match[1]!),
+					directory,
+				});
+				return json(true);
+			}
+			throw new Error(`Unexpected request: ${url}`);
+		});
+		const mainSdk = await bootMarketplace({
+			fetch,
+			desktopMcps: ["desktop"],
+			workspaces: [
+				{ id: "demo", name: "Demo", folders: [{ path: "/tmp/demo", isPrimary: true }] },
+				{ id: "other", name: "Other", folders: [{ path: "/tmp/other", isPrimary: true }] },
+			],
+			workSessions: [{ id: "wses_wt", workspaceId: "demo", directory: "/tmp/demo-wt" }],
+		});
+
+		const refreshed = (await mainSdk.invoke("marketplace.refresh", {
+			workspaceId: "demo",
+			workSessionId: "wses_wt",
+		})) as { mcpTransports?: Record<string, string> };
+
+		expect(connects).toHaveLength(4);
+		expect(connects).toEqual(
+			expect.arrayContaining([
+				{ id: "pages", directory: "/tmp/demo-wt" },
+				{ id: "pages", directory: "/tmp/demo" },
+				{ id: "demo_remote", directory: "/tmp/demo" },
+				{ id: "pages", directory: "global" },
+			]),
+		);
+		expect(refreshed.mcpTransports).toMatchObject({
+			pages: "remote",
+			demo_remote: "remote",
+			other_remote: "remote",
+			local_cli: "local",
+		});
+	});
+
+	it("reconnects a single MCP server scoped safely without leaking global or invalid ids", async () => {
+		const connects: string[] = [];
+		let statusAfterReconnect: { status: "connected" } | { status: "failed"; error: string } = {
+			status: "connected",
+		};
+		const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+			const url = new URL(String(input));
+			if (url.pathname === "/mcp/pages/connect" && init?.method === "POST") {
+				connects.push(url.searchParams.get("directory") ?? "global");
+				return json(true);
+			}
+			if (url.pathname === "/mcp/missing/connect" && init?.method === "POST") {
+				return new Response("not found", { status: 404 });
+			}
+			if (url.pathname === "/mcp") {
+				return json({ pages: statusAfterReconnect });
+			}
+			throw new Error(`Unexpected request: ${url}`);
+		});
+		const mainSdk = await bootMarketplace({
+			fetch,
+			workspaces: [{ id: "demo", name: "Demo", folders: [{ path: "/tmp/demo", isPrimary: true }] }],
+			workSessions: [
+				{ id: "wses_wt", workspaceId: "demo", directory: "/tmp/demo-wt" },
+				{ id: "wses_local", workspaceId: "demo", directory: null },
+			],
+		});
+
+		// Global reconnect also reconnects a local work session (resolved via workspace primary folder).
+		await expect(
+			mainSdk.invoke("marketplace.reconnectMcp", {
+				id: "pages",
+				scope: "global",
+				workSessionId: "wses_local",
+			}),
+		).resolves.toEqual({ ok: true, id: "pages", status: { status: "connected" } });
+		expect(connects).toEqual(["global", "/tmp/demo"]);
+
+		// Workspace reconnect without a work session hits ONLY the workspace directory (never global).
+		connects.length = 0;
+		await expect(
+			mainSdk.invoke("marketplace.reconnectMcp", {
+				id: "pages",
+				workspaceId: "demo",
+			}),
+		).resolves.toEqual({ ok: true, id: "pages", status: { status: "connected" } });
+		expect(connects).toEqual(["/tmp/demo"]);
+
+		// Workspace reconnect with a matching worktree session hits workspace + worktree only.
+		connects.length = 0;
+		statusAfterReconnect = { status: "failed", error: "503 Service Unavailable" };
+		await expect(
+			mainSdk.invoke("marketplace.reconnectMcp", {
+				id: "pages",
+				workspaceId: "demo",
+				workSessionId: "wses_wt",
+			}),
+		).resolves.toEqual({
+			ok: true,
+			id: "pages",
+			status: { status: "failed", error: "503 Service Unavailable" },
+		});
+		expect(connects).toEqual(["/tmp/demo", "/tmp/demo-wt"]);
+
+		await expect(
+			mainSdk.invoke("marketplace.reconnectMcp", { id: "pages", scope: "workspace" }),
+		).rejects.toMatchObject({ code: "BUSINESS" });
+
+		await expect(mainSdk.invoke("marketplace.reconnectMcp", { id: ".." })).rejects.toThrow();
+
+		await expect(
+			mainSdk.invoke("marketplace.reconnectMcp", { id: "missing" }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 });

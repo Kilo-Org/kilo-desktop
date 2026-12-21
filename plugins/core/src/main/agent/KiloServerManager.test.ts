@@ -22,6 +22,7 @@ class FakeChild extends EventEmitter implements KiloChildProcess {
 	readonly stdout = new PassThrough();
 	readonly stderr = new PassThrough();
 	exitCode: number | null = null;
+	signalCode: NodeJS.Signals | null = null;
 	readonly kill = vi.fn((signal?: NodeJS.Signals | number) => {
 		this.exit(0, typeof signal === "string" ? signal : null);
 		return true;
@@ -33,8 +34,9 @@ class FakeChild extends EventEmitter implements KiloChildProcess {
 	}
 
 	exit(code: number | null, signal: NodeJS.Signals | null = null): void {
-		if (this.exitCode !== null) return;
-		this.exitCode = code ?? 0;
+		if (this.exitCode !== null || this.signalCode !== null) return;
+		this.exitCode = code ?? (signal ? null : 0);
+		this.signalCode = signal;
 		this.emit("exit", code, signal);
 	}
 }
@@ -79,6 +81,7 @@ function createHarness(overrides: Partial<KiloServerManagerOptions> = {}) {
 		},
 		onStatusChange: (status) => statuses.push(status),
 		startupTimeoutMs: 2_000,
+		stderrDrainTimeoutMs: 100,
 		healthTimeoutMs: 2_000,
 		healthRequestTimeoutMs: 2_000,
 		healthRetryDelayMs: 1,
@@ -816,6 +819,133 @@ describe("KiloServerManager", () => {
 		manager.dispose();
 	});
 
+	describe("when the Kilo v1 CLI stops because this computer has moved to Kilo v2 (exit code 78)", () => {
+		const movedOutput = [
+			"You've moved to v2, please update",
+			"To go back to Kilo v1, follow the restore steps: https://kilo.ai/docs/getting-started/restore-v1",
+			"Your Kilo v1 backup folder: /Users/me/.local/share/kilo-legacy-v1",
+		];
+
+		/** Exits like a real process: `exit` can come before the last stderr lines are read. */
+		const movedSpawn =
+			(lines: readonly string[] = movedOutput) =>
+			() => {
+				const child = new FakeChild();
+				queueMicrotask(() => {
+					child.exit(78);
+					for (const line of lines) child.stderr.write(`${line}\n`);
+					setTimeout(() => child.stderr.end(), 5);
+				});
+				return child;
+			};
+
+		it("reports the moved-to-v2 reason with the CLI's output, including lines read after the exit", async () => {
+			const { manager, statuses } = createHarness({ spawn: movedSpawn() });
+
+			await expect(manager.ensureRunning()).rejects.toMatchObject({
+				message: "Kilo v1 stopped because this computer has moved to Kilo v2.",
+			});
+			expect(statuses.at(-1)).toEqual({
+				status: "error",
+				reason: "moved-to-v2",
+				message: "Kilo v1 stopped because this computer has moved to Kilo v2.",
+				detail: movedOutput.join("\n"),
+			});
+			manager.dispose();
+		});
+
+		it("never reports a generic failure on the way", async () => {
+			const { manager, statuses } = createHarness({ spawn: movedSpawn() });
+
+			await manager.ensureRunning().catch(() => undefined);
+
+			const errors = statuses.filter((status) => status.status === "error");
+			expect(errors).toHaveLength(1);
+			expect(errors[0]).toMatchObject({ reason: "moved-to-v2" });
+			manager.dispose();
+		});
+
+		it("does not retry on another port when a restart finds the computer has moved", async () => {
+			const { manager, spawn, children } = createHarness();
+			await manager.ensureRunning();
+			spawn.mockImplementation(movedSpawn());
+
+			await expect(manager.restart()).rejects.toMatchObject({
+				message: "Kilo v1 stopped because this computer has moved to Kilo v2.",
+			});
+			expect(spawn).toHaveBeenCalledTimes(2);
+			expect(children).toHaveLength(1);
+			manager.dispose();
+		});
+
+		it("keeps other early exits generic", async () => {
+			const { manager, statuses } = createHarness({
+				spawn: () => {
+					const child = new FakeChild();
+					queueMicrotask(() => child.exit(77));
+					return child;
+				},
+			});
+
+			await manager.ensureRunning().catch(() => undefined);
+
+			expect(statuses.at(-1)).toEqual({
+				status: "error",
+				message: "Kilo server exited before becoming ready (code 77).",
+			});
+			manager.dispose();
+		});
+
+		it("drains trailing stderr after a signal exit during startup", async () => {
+			const { manager, statuses } = createHarness({
+				spawn: () => {
+					const child = new FakeChild();
+					queueMicrotask(() => {
+						child.exit(null, "SIGABRT");
+						child.stderr.write("fatal signal diagnostic\n");
+						setTimeout(() => child.stderr.end(), 5);
+					});
+					return child;
+				},
+			});
+
+			await manager.ensureRunning().catch(() => undefined);
+
+			expect(statuses.at(-1)).toEqual({
+				status: "error",
+				message: "Kilo server exited before becoming ready (SIGABRT).",
+				detail: "fatal signal diagnostic",
+			});
+			manager.dispose();
+		});
+
+		it("does not swallow an exit 78 after the listening URL is already reported", async () => {
+			let activeChild!: FakeChild;
+			const { manager, statuses } = createHarness({
+				healthTimeoutMs: 50,
+				spawn: () => {
+					activeChild = new FakeChild();
+					queueMicrotask(() =>
+						activeChild.stdout.write("kilo server listening on http://127.0.0.1:4321\n"),
+					);
+					return activeChild;
+				},
+				fetch: vi.fn(async () => {
+					activeChild.exit(78);
+					throw new Error("connection refused");
+				}) as unknown as typeof globalThis.fetch,
+			});
+
+			await manager.ensureRunning().catch(() => undefined);
+
+			expect(statuses).toContainEqual({
+				status: "error",
+				message: "Kilo server exited unexpectedly (exit code 78).",
+			});
+			manager.dispose();
+		});
+	});
+
 	it("omits detail from the error status when stderr is silent", async () => {
 		const { manager, statuses } = createHarness({
 			spawn: () => {
@@ -1189,6 +1319,19 @@ describe("owned config environment", () => {
 		manager.dispose();
 	});
 
+	it("loads the user's global AGENTS.md, which KILO_CONFIG_DIR hides from Kilo", async () => {
+		const { manager, spawn } = createHarness({
+			environment: { PATH: "/bin", XDG_CONFIG_HOME: "/home/me/.config" },
+		});
+		onTestFinished(() => manager.dispose());
+
+		await manager.ensureRunning();
+		const content = JSON.parse(spawn.mock.calls[0]![2].env.KILO_CONFIG_CONTENT!) as {
+			instructions?: string[];
+		};
+		expect(content.instructions).toEqual([path.join("/home/me/.config", "kilo", "AGENTS.md")]);
+	});
+
 	it("requires approval for archive commands in Desktop's inline config", async () => {
 		const { manager, spawn } = createHarness({ environment: { PATH: "/bin" } });
 		onTestFinished(() => manager.dispose());
@@ -1319,6 +1462,22 @@ describe("owned config environment", () => {
 		const environment = spawn.mock.calls[0]![2].env;
 		expect(environment.ANACONDA_API_KEY).toBe("contributed-key");
 		expect(environment.KILO_API_KEY).toBeUndefined();
+		manager.dispose();
+	});
+
+	it("records lastSpawnedInlineConfigContent while running and clears it on stop", async () => {
+		const { manager, spawn } = createHarness();
+		expect(manager.lastSpawnedInlineConfigContent).toBeUndefined();
+		const preview = await manager.previewInlineConfigContent();
+		expect(JSON.parse(preview)).toMatchObject({ permission: { "bash*": { "tar *": "ask" } } });
+
+		await manager.ensureRunning();
+		expect(manager.lastSpawnedInlineConfigContent).toBe(
+			spawn.mock.calls[0]![2].env.KILO_CONFIG_CONTENT,
+		);
+
+		await manager.stop();
+		expect(manager.lastSpawnedInlineConfigContent).toBeUndefined();
 		manager.dispose();
 	});
 });

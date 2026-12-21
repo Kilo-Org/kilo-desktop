@@ -22,17 +22,19 @@ import {
 	type ShellHostOptions,
 } from "@kilo-desktop/plugin-shell/testing";
 
-import manifest from "../../plugin.json";
-import { DEVELOPER_DEFINITIONS, DEVELOPER_FLAG } from "../contracts";
-import { developerWebEntry } from "../web";
+import { DEVELOPER_FLAG } from "../contracts";
+import { DIAGNOSTICS_VISIBLE_STORAGE_KEY, diagnosticsVisibility } from "../web/visibility";
+import { developer } from "./developer-host";
 
-export { contributor };
+export { contributor, developer };
 
-export const developer: GuestPlugin = {
-	manifest,
-	definitions: DEVELOPER_DEFINITIONS,
-	web: developerWebEntry,
-};
+export const PANEL = "right-sidebar-panel-kilo.developer/diagnostics";
+
+/** Resets persisted Diagnostics visibility back to its default (hidden). */
+export function resetDiagnosticsVisibility(): void {
+	localStorage.removeItem(DIAGNOSTICS_VISIBLE_STORAGE_KEY);
+	diagnosticsVisibility.load();
+}
 
 /** Forces the developer flag on, as the e2e build's flag overrides do. */
 export const DEVELOPER_ON: ShellHostOptions = { flags: { [DEVELOPER_FLAG]: true } };
@@ -174,13 +176,14 @@ export async function openDiagnostics(
 	plugins: readonly GuestPlugin[] = [agentServer()],
 	options: ShellHostOptions = {},
 ) {
-	await page.viewport(1280, 800);
+	await page.viewport(1600, 1000);
 	const host = await renderShell([developer, ...plugins], {
 		...options,
 		flags: { [DEVELOPER_FLAG]: true, ...options.flags },
 	});
-	window.location.hash = "#/settings/diagnostics";
-	await expect.element(page.getByTestId("diagnostics-settings")).toBeVisible();
+	diagnosticsVisibility.set(true);
+	await page.getByTestId(PANEL).click();
+	await expect.element(page.getByTestId("diagnostics-panel")).toBeVisible();
 	return host;
 }
 

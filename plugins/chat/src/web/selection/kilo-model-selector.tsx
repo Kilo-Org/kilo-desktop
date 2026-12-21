@@ -7,6 +7,7 @@ import {
 	CheckIcon,
 	ChevronDownIcon,
 	ChevronUpIcon,
+	CopyIcon,
 	InfoIcon,
 	ListFilterIcon,
 	PlusIcon,
@@ -72,8 +73,9 @@ import type {
 	ComposerActionStateProps,
 	ComposerActionTrigger,
 } from "../../contracts";
-import { KILO_PROVIDER_ID } from "./provider-ids";
-import { useChatModelSelection } from "./ChatModelSelectionContext";
+import { useShellCopyText } from "../thread/use-shell-copy-text";
+import { KILO_PROVIDER_ID, TINKER_PROVIDER_ID } from "./provider-ids";
+import { isChatOnlyModel, useChatModelSelection } from "./ChatModelSelectionContext";
 import {
 	isKiloGatewayProvider,
 	modelRefToId,
@@ -170,8 +172,8 @@ function isListNavigationKey(key: string): key is ListNavigationKey {
 }
 
 type CatalogModelSection = {
-	id: "auto" | "recommended" | "kilo";
-	label: "Auto models" | "Recommended" | "Kilo Gateway";
+	id: string;
+	label: string;
 	models: readonly KiloCatalogModel[];
 };
 
@@ -202,6 +204,7 @@ function gatewayPublisherLabel(model: KiloCatalogModel, id: string): string {
 	const separator = model.name.indexOf(": ");
 	if (separator > 0) return model.name.slice(0, separator);
 	if (id === "openai") return "OpenAI";
+	if (id === "thinkingmachines") return "Thinking Machines";
 	if (id === "xai") return "xAI";
 	return id
 		.split("-")
@@ -232,13 +235,66 @@ function kiloGatewayModelSections(models: readonly KiloCatalogModel[]): CatalogM
 	remaining.sort((left, right) => left.name.localeCompare(right.name));
 
 	return [
-		...(auto.length > 0 ? [{ id: "auto", label: "Auto models", models: auto } as const] : []),
+		...(auto.length > 0 ? [{ id: "auto", label: "Auto models", models: auto }] : []),
 		...(recommended.length > 0
-			? [{ id: "recommended", label: "Recommended", models: recommended } as const]
+			? [{ id: "recommended", label: "Recommended", models: recommended }]
 			: []),
-		...(remaining.length > 0
-			? [{ id: "kilo", label: "Kilo Gateway", models: remaining } as const]
-			: []),
+		...(remaining.length > 0 ? [{ id: "kilo", label: "Kilo Gateway", models: remaining }] : []),
+	];
+}
+
+function isTinkerCheckpoint(model: KiloCatalogModel): boolean {
+	return model.modelID.includes(";tinker://");
+}
+
+function tinkerCheckpointRetention(model: KiloCatalogModel): "saved" | "expiring" | "unknown" {
+	const expires = model.facts?.find((fact) => fact.label.toLowerCase() === "expires")?.value;
+	if (!expires) return "unknown";
+	return expires.trim().toLowerCase() === "never" ? "saved" : "expiring";
+}
+
+function tinkerModelSections(
+	models: readonly KiloCatalogModel[],
+): CatalogModelSection[] | undefined {
+	const saved: KiloCatalogModel[] = [];
+	const expiring: KiloCatalogModel[] = [];
+	const otherCheckpoints: KiloCatalogModel[] = [];
+	const base: KiloCatalogModel[] = [];
+
+	for (const model of models) {
+		if (!isTinkerCheckpoint(model)) {
+			base.push(model);
+			continue;
+		}
+		const retention = tinkerCheckpointRetention(model);
+		if (retention === "saved") {
+			saved.push(model);
+		} else if (retention === "expiring") {
+			expiring.push(model);
+		} else {
+			otherCheckpoints.push(model);
+		}
+	}
+
+	const checkpoints = [...saved, ...otherCheckpoints, ...expiring];
+	if (checkpoints.length === 0) return undefined;
+
+	if (saved.length > 0 && expiring.length > 0) {
+		return [
+			{ id: "tinker-saved", label: "Saved checkpoints", models: saved },
+			{ id: "tinker-expiring", label: "Expiring checkpoints", models: expiring },
+			...(otherCheckpoints.length > 0
+				? [{ id: "tinker-other", label: "Other checkpoints", models: otherCheckpoints }]
+				: []),
+			...(base.length > 0
+				? [{ id: "tinker-base", label: "Base serving models", models: base }]
+				: []),
+		];
+	}
+
+	return [
+		{ id: "tinker-checkpoints", label: "Your checkpoints", models: checkpoints },
+		...(base.length > 0 ? [{ id: "tinker-base", label: "Base serving models", models: base }] : []),
 	];
 }
 
@@ -509,33 +565,41 @@ export function KiloModelTrigger({ children }: ComposerActionStateProps<Composer
 			: listed;
 	const hasProviders = (catalog?.providers.length ?? 0) > 0 || modelSource !== undefined;
 	const showLoadingPlaceholder = (isCatalogPending || isSelectionPending) && !model;
+	const chatOnly = isChatOnlyModel(modelSource, model);
 	return children({
 		label: (
-			<ModelSelectorRoot
-				embedded
-				models={triggerModels}
-				{...(selectedId === undefined ? {} : { value: selectedId })}
-				{...(effort === undefined ? {} : { effort })}
-			>
-				<ModelSelectorValue
-					placeholder={
-						showLoadingPlaceholder ? (
-							<>
-								<span className="flex min-w-0 items-center gap-1.5" aria-hidden>
-									<Skeleton className="size-3.5 shrink-0 rounded-sm" />
-									<Skeleton className="h-3 w-24" />
-								</span>
-								<span className="sr-only">Loading models…</span>
-							</>
-						) : (
-							"Select model"
-						)
-					}
-					showEffort
-				/>
-			</ModelSelectorRoot>
+			<span className="flex min-w-0 items-center gap-1.5">
+				<ModelSelectorRoot
+					embedded
+					models={triggerModels}
+					{...(selectedId === undefined ? {} : { value: selectedId })}
+					{...(effort === undefined ? {} : { effort })}
+				>
+					<ModelSelectorValue
+						placeholder={
+							showLoadingPlaceholder ? (
+								<>
+									<span className="flex min-w-0 items-center gap-1.5" aria-hidden>
+										<Skeleton className="size-3.5 shrink-0 rounded-sm" />
+										<Skeleton className="h-3 w-24" />
+									</span>
+									<span className="sr-only">Loading models…</span>
+								</>
+							) : (
+								"Select model"
+							)
+						}
+						showEffort
+					/>
+				</ModelSelectorRoot>
+			</span>
 		),
-		ariaLabel: showLoadingPlaceholder ? "Loading models" : "Select model",
+		ariaLabel: showLoadingPlaceholder
+			? "Loading models"
+			: chatOnly
+				? "Select model, chat only: can’t edit files or run commands"
+				: "Select model",
+		...(triggerModels[0]?.name ? { tooltip: triggerModels[0].name } : {}),
 		busy: isCatalogPending,
 		disabled: isCatalogError || (!isCatalogPending && models.length === 0 && !hasProviders),
 	});
@@ -595,10 +659,13 @@ function useCatalogView(
 		searchQuery,
 		selectedCosts,
 	});
-	const modelSections =
-		kiloRailSelected && !isSearching && !hasGatewayFilters
+	const modelSections = !isSearching
+		? kiloRailSelected && !hasGatewayFilters
 			? kiloGatewayModelSections(visibleModels)
-			: undefined;
+			: activeRail === TINKER_PROVIDER_ID
+				? tinkerModelSections(visibleModels)
+				: undefined
+		: undefined;
 	const displayedModels = modelSections?.flatMap((section) => section.models) ?? visibleModels;
 	const showSignInItem = view.needsSignIn && !isCatalogPending && !isSearching && kiloRailSelected;
 	const sourceRailSelected = sourceProviderId !== undefined && activeRail === sourceProviderId;
@@ -1521,9 +1588,32 @@ function showsFreeLabel(model: KiloCatalogModel): boolean {
 	return isFreeCatalogModel(model) && model.hasByok !== true;
 }
 
-/** Rows with a second line (cost or Free) top-align the provider icon. */
+/** Rows with a second line (cost, Free, or subtitle) top-align the provider icon. */
 function hasSecondaryLine(model: KiloCatalogModel): boolean {
-	return showsCostIndicator(model) || showsFreeLabel(model);
+	return showsCostIndicator(model) || showsFreeLabel(model) || Boolean(model.subtitle);
+}
+
+function hasModelInfo(model: KiloCatalogModel): boolean {
+	if (model.providerID === KILO_PROVIDER_ID) return true;
+	return (
+		model.details !== undefined ||
+		model.inputPricePerMillion !== undefined ||
+		model.outputPricePerMillion !== undefined ||
+		model.contextWindow !== undefined ||
+		model.maxOutputTokens !== undefined ||
+		(model.facts !== undefined && model.facts.length > 0) ||
+		(model.description !== undefined &&
+			model.description.trim().length > 0 &&
+			model.description !== model.providerName)
+	);
+}
+
+function displayModelId(model: KiloCatalogModel): string {
+	const checkpointIndex = model.modelID.indexOf(";tinker://");
+	if (checkpointIndex < 0) return model.modelID;
+	const checkpointPath = model.modelID.slice(checkpointIndex + 1);
+	const slash = checkpointPath.lastIndexOf("/");
+	return slash >= 0 ? `…/${checkpointPath.slice(slash + 1)}` : checkpointPath;
 }
 
 /**
@@ -1624,16 +1714,35 @@ const CatalogModelItem: FC<{
 					>
 						Free
 					</span>
+				) : showsCostIndicator(model) && model.subtitle ? (
+					<span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs leading-4">
+						<ModelCostIndicator
+							tier={model.costTier}
+							modelId={model.id}
+							disabled={tooltipsDisabled}
+						/>
+						<span aria-hidden="true">·</span>
+						<span className="min-w-0 truncate" data-qa-id={`kilo-model-subtitle-${model.id}`}>
+							{model.subtitle}
+						</span>
+					</span>
 				) : showsCostIndicator(model) ? (
 					<ModelCostIndicator
 						tier={model.costTier}
 						modelId={model.id}
 						disabled={tooltipsDisabled}
 					/>
+				) : model.subtitle ? (
+					<span
+						className="text-muted-foreground min-w-0 truncate text-xs leading-4"
+						data-qa-id={`kilo-model-subtitle-${model.id}`}
+					>
+						{model.subtitle}
+					</span>
 				) : null}
 			</span>
 			<span className="flex shrink-0 items-center gap-1">
-				{model.providerID === KILO_PROVIDER_ID ? <ModelInfoPopover model={model} /> : null}
+				{hasModelInfo(model) ? <ModelInfoPopover model={model} /> : null}
 				<Tooltip disabled={tooltipsDisabled}>
 					<TooltipTrigger
 						render={
@@ -1737,7 +1846,9 @@ const EnkryptRiskIndicator: FC<{ value: number }> = ({ value }) => {
 
 const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 	const os = useDomainObject(KernelOs);
+	const copyText = useShellCopyText();
 	const [open, setOpen] = useState(false);
+	const [copied, setCopied] = useState(false);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	useEffect(() => {
 		if (!open) return;
@@ -1747,40 +1858,64 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 		list.addEventListener("scroll", closeOnScroll, { passive: true });
 		return () => list.removeEventListener("scroll", closeOnScroll);
 	}, [open]);
+	useEffect(() => {
+		if (!copied) return;
+		const timer = window.setTimeout(() => setCopied(false), 1500);
+		return () => window.clearTimeout(timer);
+	}, [copied]);
 	const details = model.details;
 	const primaryMetric = primaryModelMetric(model);
-	const publisher = gatewayPublisherId(model);
+	const publisher = model.providerID === KILO_PROVIDER_ID ? gatewayPublisherId(model) : undefined;
 	const logoProvider = publisher && publisher !== "other" ? publisher : model.providerID;
 	const modelPageUrl = details?.modelPageSlug
 		? `${KILO_MODEL_PAGE_BASE_URL}${details.modelPageSlug}`
 		: undefined;
-	const facts = details
-		? [
-				details.inputPricePerMillion !== undefined
-					? { label: "Input", value: formatPrice(details.inputPricePerMillion) }
-					: undefined,
-				details.outputPricePerMillion !== undefined
-					? { label: "Output", value: formatPrice(details.outputPricePerMillion) }
-					: undefined,
-				details.averageAttemptCostUsd !== undefined
-					? { label: "Avg. attempt", value: formatDollars(details.averageAttemptCostUsd) }
-					: undefined,
-				details.contextWindow !== undefined
-					? { label: "Context", value: `${formatTokenLimit(details.contextWindow)} tokens` }
-					: undefined,
-				details.maxOutputTokens !== undefined
-					? { label: "Max output", value: `${formatTokenLimit(details.maxOutputTokens)} tokens` }
-					: undefined,
-				model.hasByok === true
-					? { label: "Billing", value: "BYOK" }
-					: details.isFree === true
-						? { label: "Billing", value: "Free" }
-						: undefined,
-				details.mayTrainOnYourPrompts !== undefined
-					? { label: "Prompt training", value: details.mayTrainOnYourPrompts ? "May" : "No" }
-					: undefined,
-			].filter((fact): fact is { label: string; value: string } => fact !== undefined)
-		: [];
+	const inputPrice = details?.inputPricePerMillion ?? model.inputPricePerMillion;
+	const outputPrice = details?.outputPricePerMillion ?? model.outputPricePerMillion;
+	const contextWindow = details?.contextWindow ?? model.contextWindow;
+	const maxOutputTokens = details?.maxOutputTokens ?? model.maxOutputTokens;
+	const baseFacts = [
+		inputPrice !== undefined ? { label: "Input", value: formatPrice(inputPrice) } : undefined,
+		outputPrice !== undefined ? { label: "Output", value: formatPrice(outputPrice) } : undefined,
+		details?.averageAttemptCostUsd !== undefined
+			? { label: "Avg. attempt", value: formatDollars(details.averageAttemptCostUsd) }
+			: undefined,
+		contextWindow !== undefined
+			? { label: "Context", value: `${formatTokenLimit(contextWindow)} tokens` }
+			: undefined,
+		maxOutputTokens !== undefined
+			? { label: "Max output", value: `${formatTokenLimit(maxOutputTokens)} tokens` }
+			: undefined,
+		model.hasByok === true
+			? { label: "Billing", value: "BYOK" }
+			: details?.isFree === true
+				? { label: "Billing", value: "Free" }
+				: undefined,
+		details?.mayTrainOnYourPrompts !== undefined
+			? { label: "Prompt training", value: details.mayTrainOnYourPrompts ? "May" : "No" }
+			: undefined,
+	].filter((fact): fact is { label: string; value: string } => fact !== undefined);
+	const seenLabels = new Set(baseFacts.map((fact) => fact.label.toLowerCase()));
+	const extraFacts: Array<{ label: string; value: string }> = [];
+	for (const fact of model.facts ?? []) {
+		const key = fact.label.toLowerCase();
+		if (seenLabels.has(key)) continue;
+		seenLabels.add(key);
+		extraFacts.push(fact);
+	}
+	const facts = [...baseFacts, ...extraFacts];
+	const popoverDescription =
+		details?.description ??
+		(model.description && model.description !== model.providerName ? model.description : undefined);
+	const showCopyId = model.providerID !== KILO_PROVIDER_ID && Boolean(model.modelID);
+	const idToCopy = showCopyId ? model.modelID : "";
+	const idToShow = showCopyId ? displayModelId(model) : "";
+	const handleCopyId = () => {
+		if (!idToCopy) return;
+		void copyText(idToCopy)
+			.then(() => setCopied(true))
+			.catch(() => undefined);
+	};
 
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
@@ -1809,6 +1944,8 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 				collisionAvoidance={MODEL_SELECTOR_COLLISION_AVOIDANCE}
 				className="max-h-[calc(100dvh-2rem)] w-80 gap-3.5 overflow-y-auto p-3"
 				data-qa-id={`kilo-model-info-popover-${model.id}`}
+				onClick={(event: MouseEvent<HTMLDivElement>) => event.stopPropagation()}
+				onPointerDown={(event: PointerEvent<HTMLDivElement>) => event.stopPropagation()}
 			>
 				<PopoverHeader className="gap-2">
 					<div className="flex items-center gap-2">
@@ -1826,9 +1963,11 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 						</span>
 						<PopoverTitle className="min-w-0 truncate text-sm">{model.name}</PopoverTitle>
 					</div>
-					<PopoverDescription className="text-xs leading-normal">
-						{details?.description ?? model.description ?? "Model details are unavailable."}
-					</PopoverDescription>
+					{popoverDescription || model.providerID === KILO_PROVIDER_ID ? (
+						<PopoverDescription className="text-xs leading-normal">
+							{popoverDescription ?? "Model details are unavailable."}
+						</PopoverDescription>
+					) : null}
 				</PopoverHeader>
 
 				{primaryMetric ? (
@@ -1836,7 +1975,7 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 						<span className="text-muted-foreground text-xs">{primaryMetric.label}</span>
 						<span className="text-sm font-medium tabular-nums">{primaryMetric.value}</span>
 					</div>
-				) : !details ? (
+				) : !details && facts.length === 0 ? (
 					<p className="text-muted-foreground text-xs">Detailed metrics are unavailable.</p>
 				) : null}
 
@@ -1853,12 +1992,52 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 				{facts.length > 0 ? (
 					<dl className="grid grid-cols-2 gap-x-5 gap-y-3">
 						{facts.map((fact) => (
-							<div key={fact.label} className="flex min-w-0 flex-col gap-0.5">
+							<div key={fact.label.toLowerCase()} className="flex min-w-0 flex-col gap-0.5">
 								<dt className="text-muted-foreground text-2xs">{fact.label}</dt>
-								<dd className="text-xs font-medium tabular-nums">{fact.value}</dd>
+								<dd className="text-xs font-medium [overflow-wrap:anywhere] break-words tabular-nums">
+									{fact.value}
+								</dd>
 							</div>
 						))}
 					</dl>
+				) : null}
+
+				{showCopyId ? (
+					<div
+						className="bg-muted/60 flex items-center gap-1.5 rounded-md border px-2 py-1.5"
+						data-qa-id={`kilo-model-info-id-${model.id}`}
+					>
+						<code
+							className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-[11px]"
+							title={idToCopy}
+						>
+							{idToShow}
+						</code>
+						<Button
+							type="button"
+							size="xs"
+							variant="ghost"
+							className="h-6 shrink-0 gap-1 px-1.5 text-[11px]"
+							aria-label={`Copy ID for ${model.name}`}
+							data-qa-id={`kilo-model-info-copy-${model.id}`}
+							onClick={handleCopyId}
+						>
+							{copied ? (
+								<>
+									<CheckIcon className="size-3" aria-hidden="true" />
+									Copied
+								</>
+							) : (
+								<>
+									<CopyIcon className="size-3" aria-hidden="true" />
+									Copy
+								</>
+							)}
+						</Button>
+						<span className="sr-only" aria-live="polite">
+							{copied ? "Copied model ID" : ""}
+						</span>
+					</div>
 				) : null}
 
 				{modelPageUrl ? (

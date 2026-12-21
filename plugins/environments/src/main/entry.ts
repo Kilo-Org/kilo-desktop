@@ -82,7 +82,7 @@ import {
 	SharedCondaBridge,
 	type CondaBridge,
 } from "./providers/conda/SharedCondaBridge";
-import { condaTools, POLICY_CARD_INSTRUCTION } from "./tools";
+import { CONDA_LOOKUP_INSTRUCTION, condaTools, POLICY_CARD_INSTRUCTION } from "./tools";
 
 export interface EnvironmentsMainOptions {
 	/** Finds the bundled bridge; defaults to the plugin's `resources/bridge` (or `BRIDGE_PAYLOAD`). */
@@ -313,11 +313,17 @@ export function createEnvironmentsMainEntry(options: EnvironmentsMainOptions = {
 			const toolNames = Object.keys(tools).map(condaToolName);
 			const cliRules = buildCondaCliPermissionRules();
 			sdk.extensions.implement(ChatConfigPoint, CONDA_CHAT_CONFIG, {
-				configure: () => ({
-					permissions: cliRules,
-					instructions: [POLICY_CARD_INSTRUCTION],
-					...(conda.state.status === "ready" ? {} : { disableTools: toolNames }),
-				}),
+				configure: () =>
+					conda.state.status === "ready"
+						? {
+								permissions: cliRules,
+								instructions: [POLICY_CARD_INSTRUCTION, CONDA_LOOKUP_INSTRUCTION],
+							}
+						: {
+								permissions: cliRules,
+								instructions: [POLICY_CARD_INSTRUCTION],
+								disableTools: toolNames,
+							},
 			});
 
 			sdk.extensions.implement(

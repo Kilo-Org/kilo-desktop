@@ -115,8 +115,11 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 		// The side menu specs assert kilo.shell's sidebar chrome (its rail,
 		// titlebar, Settings entry and account dock) around the session list.
 		specDirectory("e2e", "specs", "work-sessions"),
+		// Drives the shell's top bar controls and the right sidebar rail.
+		specDirectory("e2e", "specs", "chat") + "chat-chrome-controls",
 	],
 	developer: [specDirectory("e2e", "specs", "developer")],
+	"config-explorer": [specDirectory("e2e", "specs", "config-explorer")],
 	"domain-map": [specDirectory("e2e", "specs", "domain-map")],
 	"work-sessions": [
 		specDirectory("e2e", "specs", "work-sessions"),
@@ -130,6 +133,7 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 		specDirectory("e2e", "specs", "files"),
 		specDirectory("e2e", "specs", "chat") + "welcome-shortcuts",
 		specDirectory("e2e", "specs", "chat") + "file-mentions",
+		specDirectory("e2e", "specs", "chat") + "menu-keyboard",
 	],
 	terminal: [
 		specDirectory("e2e", "specs", "terminal"),
@@ -145,6 +149,8 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 		specDirectory("e2e", "specs", "chat") + "welcome-shortcuts",
 		// Its sign-in gate's signed-out, fence and expired states are driven there.
 		specDirectory("e2e", "specs", "shell") + "uts-auth-signout-and-surfaces",
+		// The Notebooks page is one of the settings sections the overview opens signed out.
+		specDirectory("e2e", "specs", "shell") + "settings-overview",
 	],
 	marketplace: [specDirectory("e2e", "specs", "marketplace")],
 	"local-inference": [
@@ -166,6 +172,7 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 		specDirectory("e2e", "specs", "nvidia"),
 		specDirectory("e2e", "specs", "local-inference"),
 	],
+	pages: [specDirectory("e2e", "specs", "pages")],
 	"workspace-board": [specDirectory("e2e", "specs", "workspace-board")],
 };
 

@@ -78,8 +78,12 @@ function resolveEffort(
 	if (effort !== undefined && efforts.some((e) => e.id === effort)) {
 		return effort;
 	}
-	// No per-model default from the provider — prefer medium when present, else first.
-	return efforts.find((option) => option.id === "medium")?.id ?? efforts[0]?.id;
+	// No per-model default from the provider — prefer medium, then high, else the middle effort.
+	return (
+		efforts.find((option) => option.id === "medium")?.id ??
+		efforts.find((option) => option.id === "high")?.id ??
+		efforts[Math.floor(efforts.length / 2)]?.id
+	);
 }
 
 /**
@@ -347,11 +351,7 @@ function ModelSelectorValue({
 			className={cn("flex min-w-0 items-center gap-1.5", className)}
 		>
 			{selectedModel.icon && <ModelIcon>{selectedModel.icon}</ModelIcon>}
-			<span
-				data-slot="model-selector-name"
-				title={selectedModel.name}
-				className="min-w-0 truncate font-medium"
-			>
+			<span data-slot="model-selector-name" className="min-w-0 truncate font-medium">
 				{selectedModel.name}
 			</span>
 			{effortName && (

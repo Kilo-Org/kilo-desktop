@@ -40,6 +40,16 @@ export function isManagedBranch(branch: string): boolean {
 }
 
 /**
+ * Git config key holding the full ref (`refs/remotes/origin/main`,
+ * `refs/heads/main`) a worktree branch was created from — the Committed
+ * diff's base (t3code's `t3-merge-base-ref`). Living under `branch.<name>`,
+ * git moves it on `branch -m` and drops it on `branch -D`.
+ */
+export function mergeBaseRefConfigKey(branch: string): string {
+	return `branch.${branch}.kilo-merge-base-ref`;
+}
+
+/**
  * Worktree failures are user-facing copy (missing base branch, locked
  * worktree, …): git's parsed description must survive the IPC boundary, so
  * `GitError`s map to `KernelError`s instead of being scrubbed to a
@@ -416,10 +426,22 @@ export class WorktreeManager {
 		for (let attempt = 0; ; attempt++) {
 			const branch = await this.#pickBranchName(workingDirectory, worktreesDir, requestedBranch);
 			const directory = join(worktreesDir, branch.replaceAll("/", "-"));
-			const baseRef = await this.#resolveBaseRef(workingDirectory, baseName, {
+			const base = await this.#resolveBaseRef(workingDirectory, baseName, {
 				remote,
 				freshRemoteBase,
 			});
+			const baseRef = base?.name;
+			const created = async (): Promise<GitWorktreeResult> => {
+				if (base?.fullRef !== undefined) {
+					await this.#recordMergeBaseRef(workingDirectory, branch, base.fullRef);
+				}
+				return {
+					directory,
+					branch,
+					...(warning === undefined ? {} : { warning }),
+					...(baseRef === undefined ? {} : { baseRef }),
+				};
+			};
 
 			// Before registering anything: the exclude entry is harmless when
 			// no worktree exists yet, but a failed write after `addWorktree`
@@ -447,25 +469,33 @@ export class WorktreeManager {
 						.worktrees({ cwd: workingDirectory })
 						.then((entries) => entries.some((entry) => this.#paths.same(entry.path, directory)))
 						.catch(() => false);
-					if (registered) {
-						return {
-							directory,
-							branch,
-							...(warning === undefined ? {} : { warning }),
-							...(baseRef === undefined ? {} : { baseRef }),
-						};
-					}
+					if (registered) return created();
 				}
 				if (attempt === 0 && isAlreadyExistsError(error)) continue;
 				throw error;
 			}
 
-			return {
-				directory,
-				branch,
-				...(warning === undefined ? {} : { warning }),
-				...(baseRef === undefined ? {} : { baseRef }),
-			};
+			return created();
+		}
+	}
+
+	/**
+	 * Best-effort: without the recorded ref the Committed diff falls back to
+	 * the default branch's remote-tracking ref, so a failure only warns.
+	 */
+	async #recordMergeBaseRef(
+		workingDirectory: string,
+		branch: string,
+		fullRef: string,
+	): Promise<void> {
+		try {
+			await this.#client.exec(
+				["config", mergeBaseRefConfigKey(branch), fullRef],
+				"recordMergeBaseRef",
+				{ cwd: workingDirectory },
+			);
+		} catch (error) {
+			this.#logger.warn(`Failed to record the merge-base ref of ${branch}: ${String(error)}`);
 		}
 	}
 
@@ -858,13 +888,14 @@ export class WorktreeManager {
 	 * the fallback chain (local → the resolved remote's tracking ref → the
 	 * `origin/` convention → the bare name, so git surfaces its own error
 	 * for a deleted base). `undefined` means "current HEAD" (`worktree add`
-	 * defaults to HEAD).
+	 * defaults to HEAD). `fullRef` is the matched ref's full name, absent for
+	 * the unverified bare-name fallback.
 	 */
 	async #resolveBaseRef(
 		workingDirectory: string,
 		baseName: string | null | undefined,
 		base: { remote: string | undefined; freshRemoteBase: boolean },
-	): Promise<string | undefined> {
+	): Promise<{ name: string; fullRef?: string } | undefined> {
 		if (baseName === null || baseName === undefined) return undefined;
 		const remoteBase = base.remote === undefined ? undefined : `${base.remote}/${baseName}`;
 
@@ -875,18 +906,21 @@ export class WorktreeManager {
 			this.#client.branches({ cwd: workingDirectory }),
 			this.#client.branches({ cwd: workingDirectory, prefixes: ["refs/remotes"] }),
 		]);
-		const localNames = new Set((branches ?? []).map((branch) => branch.name));
-		const remoteRefs = (remoteEntries ?? []).map((b) => b.name);
+		const local = (branches ?? []).find((branch) => branch.name === baseName);
+		const remoteEntry = (name: string | undefined) =>
+			name === undefined ? undefined : (remoteEntries ?? []).find((b) => b.name === name);
+		const matched = (entry: { name: string; ref: string }) => ({
+			name: entry.name,
+			fullRef: entry.ref,
+		});
 
-		if (base.freshRemoteBase && remoteBase !== undefined && remoteRefs.includes(remoteBase)) {
-			return remoteBase;
-		}
-		if (localNames.has(baseName)) return baseName;
-		if (remoteBase !== undefined && remoteRefs.includes(remoteBase)) {
-			return remoteBase;
-		}
-		if (remoteRefs.includes(`origin/${baseName}`)) return `origin/${baseName}`;
-		return baseName;
+		const fresh = base.freshRemoteBase ? remoteEntry(remoteBase) : undefined;
+		if (fresh !== undefined) return matched(fresh);
+		if (local !== undefined) return matched(local);
+		const tracking =
+			remoteEntry(remoteBase) ?? remoteEntry(`origin/${baseName}`) ?? remoteEntry(baseName);
+		if (tracking !== undefined) return matched(tracking);
+		return { name: baseName };
 	}
 
 	/**

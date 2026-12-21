@@ -19,6 +19,8 @@ export interface PersistedLocalModels extends Record<string, unknown> {
 	anacondaDesktopModelsImported?: boolean;
 	enabled?: boolean;
 	settings?: LocalServerSettings;
+	/** When each catalog (by contribution key) was last read, for its models' capabilities. */
+	catalogCheckedAt?: Record<string, number>;
 }
 
 function slug(value: string): string {
@@ -228,6 +230,42 @@ export class LocalModelRegistry {
 		};
 		this.#store.set({ models: [...this.list(), model] });
 		return model;
+	}
+
+	/** When `catalogKey` was last read, or undefined if never. */
+	catalogCheckedAt(catalogKey: string): number | undefined {
+		return this.#store.snapshot().catalogCheckedAt?.[catalogKey];
+	}
+
+	/**
+	 * Saves what a catalog read says about its installed models' tool calling
+	 * (by local model id; undefined means unknown) and when it was read.
+	 * Returns true when a model's saved answer changed.
+	 */
+	recordCatalogToolCalling(
+		catalogKey: string,
+		toolCallingById: ReadonlyMap<string, boolean | undefined>,
+	): boolean {
+		let changed = false;
+		const models = this.list().map((model) => {
+			if (!model.catalog || !toolCallingById.has(model.id)) return model;
+			const toolCalling = toolCallingById.get(model.id);
+			if (model.catalog.toolCalling === toolCalling) return model;
+			changed = true;
+			const { toolCalling: _previous, ...catalog } = model.catalog;
+			return {
+				...model,
+				catalog: toolCalling === undefined ? catalog : { ...catalog, toolCalling },
+			};
+		});
+		this.#store.set({
+			...(changed ? { models } : {}),
+			catalogCheckedAt: {
+				...this.#store.snapshot().catalogCheckedAt,
+				[catalogKey]: this.#now(),
+			},
+		});
+		return changed;
 	}
 
 	remove(id: string): boolean {

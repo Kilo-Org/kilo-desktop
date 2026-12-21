@@ -1,17 +1,18 @@
 import { OrbitIcon } from "lucide-react";
 
 import { definePlugin } from "@kilo-desktop/kernel";
-import { RightSidebarPanel, SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
+import { DeveloperToolRow } from "@kilo-desktop/plugin-developer/contracts";
+import { RightSidebarPanel } from "@kilo-desktop/plugin-shell/contracts";
 
-import { DomainMapSettings } from "./DomainMapSettings";
+import { DomainMapToolRow } from "./DomainMapToolRow";
 import { DomainMapPanel } from "./map/DomainMapPanel";
 import { mapPreferences } from "./map/preferences";
 import { DOMAIN_MAP_VISIBLE_STORAGE_KEY, domainMapVisibility } from "./visibility";
 
 /**
  * kilo.domain-map's renderer entry: the Domain Map as a panel in the shell's
- * right sidebar (hidden until enabled in Settings → Developer → Domain Map),
- * behind the `developer` flag (its manifest `when`).
+ * right sidebar (hidden until enabled in Settings → Developer → Tools), behind
+ * the `developer` flag (its manifest `when`).
  */
 export const domainMapWebEntry = definePlugin({
 	register(sdk) {
@@ -34,9 +35,6 @@ export const domainMapWebEntry = definePlugin({
 			component: DomainMapPanel,
 			icon: OrbitIcon,
 		});
-		sdk.extensions.implement(SettingsSection, "domain-map", {
-			component: DomainMapSettings,
-			icon: OrbitIcon,
-		});
+		sdk.extensions.implement(DeveloperToolRow, "domain-map", DomainMapToolRow);
 	},
 });

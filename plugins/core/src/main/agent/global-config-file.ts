@@ -3,13 +3,28 @@ import path from "node:path";
 
 import type { KiloGlobalConfigFile } from "./types.js";
 
-/** Mirrors the Kilo CLI's `globalConfigFile()` candidate order. */
-const GLOBAL_CONFIG_CANDIDATES = [
+/**
+ * Single-file lookup/creation order for opening or creating the user's global
+ * Kilo config (`kilo.jsonc` is the default when no file exists yet).
+ */
+export const GLOBAL_CONFIG_CANDIDATES = [
 	"kilo.jsonc",
 	"kilo.json",
 	"opencode.jsonc",
 	"opencode.json",
 	"config.json",
+] as const;
+
+/**
+ * Ascending merge load order used by Kilo CLI when multiple global config files
+ * coexist inside `~/.config/kilo/` (verified empirically against `kilo debug config`).
+ */
+export const GLOBAL_CONFIG_LOAD_ORDER = [
+	"config.json",
+	"kilo.json",
+	"kilo.jsonc",
+	"opencode.json",
+	"opencode.jsonc",
 ] as const;
 
 async function isFile(filePath: string): Promise<boolean> {

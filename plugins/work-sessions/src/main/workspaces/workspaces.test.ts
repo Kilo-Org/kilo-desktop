@@ -850,3 +850,56 @@ describe("the hasVcs key", () => {
 		expect(kernel.kernelSdk.context.get(HAS_VCS_KEY)).toBe(false);
 	});
 });
+
+describe("workspaces storage resilience", () => {
+	it("skips malformed workspace entries, clears stale activeId, and supports later mutations", async () => {
+		const app = await folder("app");
+		const extra = await folder("extra");
+		const storage = createMemoryStorage("/data/kilo.work-sessions");
+		const validWorkspace = {
+			id: "w_good",
+			name: "Good",
+			folders: [{ id: "f1", path: app, isPrimary: true, position: 0 }],
+			createdAt: 1,
+			updatedAt: 1,
+			futureField: { note: "from-newer-branch" },
+		};
+		storage.saved.set("workspaces", {
+			workspaces: [null, { id: "w_bad", name: "" }, validWorkspace],
+			activeId: "w_bad",
+			importedFromOrigin: true,
+			originImportVerified: true,
+		});
+
+		const { workspaces } = await boot({ storage });
+
+		expect(workspaces.getState()).toMatchObject({
+			workspaces: [{ id: "w_good", name: "Good" }],
+			activeId: null,
+		});
+
+		const created = await workspaces.methods.create({
+			name: "Added",
+			folders: [{ path: extra, isPrimary: true }],
+		});
+		expect(storage.saved.get("workspaces")).toMatchObject({ activeId: null });
+		await workspaces.methods.setActive({ id: created.id });
+		expect(workspaces.getState()).toMatchObject({
+			workspaces: [
+				{ id: created.id, name: "Added" },
+				{ id: "w_good", name: "Good" },
+			],
+			activeId: created.id,
+		});
+
+		const corruptStorage = createMemoryStorage("/data/kilo.work-sessions");
+		corruptStorage.saved.set("workspaces", {
+			workspaces: "not-an-array",
+			activeId: 123,
+			importedFromOrigin: true,
+			originImportVerified: true,
+		});
+		const recovered = await boot({ storage: corruptStorage });
+		expect(recovered.workspaces.getState()).toMatchObject({ workspaces: [], activeId: null });
+	});
+});

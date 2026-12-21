@@ -525,6 +525,56 @@ describe("RuntimedDaemonManager", () => {
 		}
 	});
 
+	it("reports readiness again after an automatic restart", async () => {
+		vi.useFakeTimers();
+		try {
+			let listening = false;
+			const ready: string[] = [];
+			const spawned: FakeChild[] = [];
+			const manager = createManager({
+				binaryPath: "/resources/runtimed-nightly",
+				probe: async () => listening,
+				spawnProcess: () => {
+					const next = new FakeChild();
+					spawned.push(next);
+					listening = true;
+					return next.asChildProcess();
+				},
+				onReady: (state) => ready.push(state.status),
+				sleep: async () => undefined,
+				now: () => 0,
+				readyTimeoutMs: 50,
+				pollIntervalMs: 1,
+			});
+
+			await manager.ensureAvailable();
+			expect(ready).toEqual(["bundled"]);
+			listening = false;
+			spawned[0]!.exit(1);
+			await vi.runAllTimersAsync();
+			expect(ready).toEqual(["bundled", "bundled"]);
+			await manager.dispose();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("announces an attached external daemon once, not on every ensure", async () => {
+		const ready: string[] = [];
+		const manager = createManager({
+			binaryPath: "/resources/runtimed-nightly",
+			probe: async () => true,
+			onReady: (state) => ready.push(state.status),
+		});
+
+		await manager.ensureAvailable();
+		await manager.ensureAvailable();
+		await manager.ensureAvailable();
+
+		expect(ready).toEqual(["external"]);
+		await manager.dispose();
+	});
+
 	it("returns the current state when already bundled or disposed", async () => {
 		let probes = 0;
 		const { manager } = build({ probe: async () => ++probes > 1 });

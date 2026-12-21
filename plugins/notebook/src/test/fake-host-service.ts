@@ -43,7 +43,15 @@ export function createFakeHostServices() {
 	const create = (options: ElectronNotebookHostServiceOptions): NotebookHostServiceLike => {
 		created.push(options);
 		return {
-			start: started,
+			start: async () => {
+				const state = await started();
+				// A real service reports readiness from its daemon manager, including
+				// on a restart the manager performs on its own.
+				if (state.status === "external" || state.status === "bundled") {
+					options.onDaemonReady?.();
+				}
+				return state;
+			},
 			status: async (): Promise<NotebookStatus> =>
 				daemon.status === "external" || daemon.status === "bundled"
 					? {

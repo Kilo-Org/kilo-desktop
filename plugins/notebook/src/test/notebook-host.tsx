@@ -58,7 +58,6 @@ import {
 	Notebooks,
 	type NotebookEnvHandoverState,
 	type NotebookEnvSetupAction,
-	type NotebookEnvironmentPreparation,
 	type NotebookSaveResult,
 	type NotebookSettings,
 	type NotebookStatus,
@@ -81,10 +80,6 @@ export interface NotebooksFake {
 		autoCreateEnvironmentFile?: boolean | undefined;
 		trustNewNotebooks?: boolean | undefined;
 	}) => NotebookSettings | Promise<NotebookSettings>;
-	prepareEnvironment?: (input: {
-		notebookId: string;
-		workingDirectory: string;
-	}) => NotebookEnvironmentPreparation | Promise<NotebookEnvironmentPreparation>;
 	inspectEnvironment?: (input: {
 		notebookId: string;
 		workingDirectory: string;
@@ -103,6 +98,7 @@ export interface NotebooksFake {
 		channel: string;
 	}) => NotebookEnvHandoverState | Promise<NotebookEnvHandoverState>;
 	dismissEnvironmentHandover?: (input: { notebookId: string }) => void | Promise<void>;
+	cancelEnvironmentSetup?: (input: { notebookId: string; jobId: string }) => void | Promise<void>;
 	resolvePane?: (input: { workSessionId: string; paneId: string }) => void | Promise<void>;
 }
 
@@ -139,11 +135,11 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 	const calls = {
 		status: 0,
 		save: [] as unknown[],
-		prepare: [] as unknown[],
 		inspect: [] as unknown[],
 		setup: [] as unknown[],
 		addDefaultChannel: [] as unknown[],
 		dismissHandover: [] as unknown[],
+		cancelHandover: [] as unknown[],
 		resolve: [] as unknown[],
 	};
 	let notebooks!: DomainObjectProvider<typeof Notebooks>;
@@ -262,10 +258,6 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 						notebooks.update((state) => ({ ...state, settings: next }));
 						return next;
 					},
-					prepareEnvironment: async (input) => {
-						calls.prepare.push(input);
-						return (await fake.prepareEnvironment?.(input)) ?? { outcome: "skipped" };
-					},
 					inspectEnvironment: async (input) => {
 						calls.inspect.push(input);
 						const next =
@@ -308,6 +300,10 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 							envHandover: { ...state.envHandover, [input.notebookId]: next },
 						}));
 						return next;
+					},
+					cancelEnvironmentSetup: async (input) => {
+						calls.cancelHandover.push(input);
+						await fake.cancelEnvironmentSetup?.(input);
 					},
 					dismissEnvironmentHandover: async (input) => {
 						calls.dismissHandover.push(input);

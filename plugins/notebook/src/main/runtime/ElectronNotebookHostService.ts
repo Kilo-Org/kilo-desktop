@@ -116,6 +116,8 @@ export interface ElectronNotebookHostServiceOptions {
 	}) => void;
 	readonly onNotebookDisconnected?: (notebookId: string) => void;
 	readonly onEnvironmentSetupRequested?: (request: NotebookEnvSetupRequest) => void;
+	/** Called whenever the daemon becomes ready again, including its own restarts. */
+	readonly onDaemonReady?: () => void;
 }
 
 export interface RuntimedDaemonManagerLike {
@@ -367,6 +369,7 @@ export class ElectronNotebookHostService {
 			logger: this.#platform.logger,
 			...(options.daemonSpawnArgs ? { spawnArgs: options.daemonSpawnArgs } : {}),
 			...(options.daemonSpawnEnv ? { spawnEnv: options.daemonSpawnEnv } : {}),
+			...(options.onDaemonReady ? { onReady: () => options.onDaemonReady?.() } : {}),
 		});
 	}
 

@@ -21,6 +21,7 @@ import {
 	NOTEBOOK_PANE_METADATA,
 	NOTEBOOK_THEME_READY_MESSAGE_TYPE,
 	NTERACT_ELECTRON_HOST_PROTOCOL_VERSION,
+	notebookFileOf,
 	notebookIdOf,
 	notebookOpenState,
 	Notebooks,
@@ -40,10 +41,15 @@ type RuntimeState =
 const RUNTIME_CHECKING: RuntimeState = { status: "checking" };
 const RUNTIME_AVAILABLE: RuntimeState = { status: "available" };
 
+/**
+ * Setup the pane starts on its own, and only for a notebook created in this
+ * session: creating the workspace's first environment is part of making a new
+ * notebook. Installing into an environment that already exists (and any
+ * notebook opened from disk) waits for an explicit click on the banner.
+ */
 const AUTO_SETUP_ACTION = {
 	"needs-create-default": "create-default",
 	"needs-build-yml": "build-yml",
-	"needs-ipykernel": "install-ipykernel",
 } as const satisfies Partial<Record<string, NotebookEnvSetupAction>>;
 
 const selectMode = (state: { mode: "light" | "dark" }) => state.mode;
@@ -175,6 +181,7 @@ function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
 
 	useEffect(() => {
 		if (!desktopFrame || !notebookId || !directory || !notebooks || !handover) return;
+		if (notebookFileOf(pane)) return;
 		if (!(handover.status in AUTO_SETUP_ACTION)) return;
 		const action = AUTO_SETUP_ACTION[handover.status as keyof typeof AUTO_SETUP_ACTION];
 		const key = `${notebookId}\u0000${directory}\u0000${action}`;
@@ -191,7 +198,7 @@ function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
 					: {}),
 			})
 			.catch(() => undefined);
-	}, [desktopFrame, directory, handover, notebookId, notebooks]);
+	}, [desktopFrame, directory, handover, notebookId, notebooks, pane]);
 
 	useEffect(() => {
 		if (!frameSrc || !notebookId) return;
@@ -381,6 +388,12 @@ function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
 							onDismiss={() => {
 								void notebooks.methods
 									.dismissEnvironmentHandover({ notebookId })
+									.catch(() => undefined);
+							}}
+							onCancel={() => {
+								if (!handover.jobId) return;
+								void notebooks.methods
+									.cancelEnvironmentSetup({ notebookId, jobId: handover.jobId })
 									.catch(() => undefined);
 							}}
 						/>

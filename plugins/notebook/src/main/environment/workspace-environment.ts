@@ -11,15 +11,17 @@
  * - If no conda file exists anywhere in the walk, any non-conda marker means the
  *   person explicitly chose something else; KD steps aside and lets nteract
  *   handle it.
- * - If nothing exists, Conda is the default, created strictly on demand when
- *   requested by the user or agent — never eagerly for arbitrary workspaces.
+ * - If nothing exists, Conda is the default: the Notebook pane creates the
+ *   environment automatically for a notebook created in this session, and only
+ *   on an explicit click for a notebook opened from disk. Installing into an
+ *   environment that already exists is always an explicit action.
  */
 import { constants } from "node:fs";
 import { access, readFile, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import type { NotebookEnvironmentPreparation, NotebookSettings } from "../../contracts";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
 export const CONDA_PROJECT_FILES = ["environment.yml", "environment.yaml"] as const;
 export const NON_CONDA_PROJECT_FILES = [
@@ -71,71 +73,51 @@ async function exists(target: string): Promise<boolean> {
 	}
 }
 
-function unquoteYamlScalar(value: string): string {
-	const trimmed = value.trim();
-	if (
-		(trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
-		(trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
-	) {
-		return trimmed.slice(1, -1);
-	}
-	return trimmed.replace(/\s+#.*$/, "").trim();
+function stringValue(value: unknown): string | undefined {
+	return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
+function stringList(value: unknown): string[] {
+	return Array.isArray(value)
+		? value.flatMap((entry) => {
+				const item = stringValue(entry);
+				return item ? [item] : [];
+			})
+		: [];
+}
+
+/**
+ * Reads `environment.yml` with a real YAML parser: environment files in the
+ * wild use flow sequences, quoting and anchors that a line scanner drops.
+ * Non-conda shapes (a missing or malformed document) yield empty fields and
+ * the caller falls back to the bridge's own reading of the file.
+ */
 export function parseEnvironmentYml(content: string, ymlDir: string): ParsedEnvironmentYml {
-	let name: string | undefined;
-	let prefix: string | undefined;
-	const channels: string[] = [];
-	const dependencies: string[] = [];
-	let section: "channels" | "dependencies" | "pip" | null = null;
-
-	for (const rawLine of content.split(/\r?\n/)) {
-		const trimmed = rawLine.trim();
-		if (!trimmed || trimmed.startsWith("#")) continue;
-
-		const indent = rawLine.length - rawLine.trimStart().length;
-		if (indent === 0) {
-			section = null;
-			const colon = trimmed.indexOf(":");
-			if (colon <= 0) continue;
-			const key = trimmed.slice(0, colon).trim();
-			const rest = trimmed.slice(colon + 1).trim();
-			if (key === "name" && rest) {
-				name = unquoteYamlScalar(rest);
-			} else if (key === "prefix" && rest) {
-				const rawPrefix = unquoteYamlScalar(rest);
-				if (rawPrefix) {
-					prefix = path.isAbsolute(rawPrefix) ? rawPrefix : path.resolve(ymlDir, rawPrefix);
-				}
-			} else if (key === "channels") {
-				section = "channels";
-			} else if (key === "dependencies") {
-				section = "dependencies";
-			}
-			continue;
-		}
-
-		if (trimmed.startsWith("- ")) {
-			const item = unquoteYamlScalar(trimmed.slice(2));
-			if (!item) continue;
-			if (section === "channels") {
-				channels.push(item);
-			} else if (section === "dependencies") {
-				if (item === "pip:" || item.startsWith("pip:")) {
-					section = "pip";
-				} else {
-					dependencies.push(item);
-				}
-			}
-		} else if (section === "dependencies" && trimmed === "pip:") {
-			section = "pip";
-		}
+	let document: unknown;
+	try {
+		document = parseYaml(content);
+	} catch {
+		return { channels: [], dependencies: [] };
 	}
+	const env = document && typeof document === "object" ? (document as Record<string, unknown>) : {};
 
+	const name = stringValue(env["name"]);
+	const rawPrefix = stringValue(env["prefix"]);
+	const prefix = rawPrefix
+		? path.isAbsolute(rawPrefix)
+			? rawPrefix
+			: path.resolve(ymlDir, rawPrefix)
+		: undefined;
+	const dependencies = Array.isArray(env["dependencies"])
+		? env["dependencies"].flatMap((entry) => {
+				const spec = stringValue(entry);
+				return spec ? [spec] : [];
+			})
+		: [];
 	return {
 		...(name ? { name } : {}),
 		...(prefix ? { prefix } : {}),
-		channels,
+		channels: stringList(env["channels"]),
 		dependencies,
 	};
 }
@@ -272,18 +254,10 @@ export function workspaceEnvironmentFileContents(options: {
 	const channels = options.channels && options.channels.length > 0 ? options.channels : [];
 	const packages =
 		options.packages && options.packages.length > 0 ? options.packages : ["ipykernel"];
-	const lines = [
-		"# Conda environment for notebooks in this workspace (managed by Kilo Desktop).",
-		`name: ${options.envName}`,
-	];
-	if (channels.length > 0) {
-		lines.push("channels:");
-		for (const channel of channels) lines.push(`  - ${channel}`);
-	}
-	lines.push("dependencies:");
-	for (const pkg of packages) lines.push(`  - ${pkg}`);
-	lines.push("");
-	return lines.join("\n");
+	const document: Record<string, unknown> = { name: options.envName };
+	if (channels.length > 0) document["channels"] = [...channels];
+	document["dependencies"] = [...packages];
+	return `# Conda environment for notebooks in this workspace (managed by Kilo Desktop).\n${stringifyYaml(document)}`;
 }
 
 /** Writes `<directory>/environment.yml` pointing to a named conda env if no file exists yet. */
@@ -305,48 +279,5 @@ export async function linkWorkspaceEnvironmentFile(options: {
 			return { path: target, created: false };
 		}
 		throw error;
-	}
-}
-
-export interface NotebookPreparationState {
-	isPrepared(notebookId: string): boolean;
-	markPrepared(notebookId: string): void;
-}
-
-export interface PrepareEnvironmentRequest {
-	readonly notebookId: string;
-	readonly workingDirectory: string;
-}
-
-export interface WorkspaceEnvironmentOptions {
-	readonly settings: () => Pick<NotebookSettings, "autoCreateEnvironmentFile">;
-	readonly state: NotebookPreparationState;
-	readonly homeDirectory?: string;
-}
-
-export class WorkspaceEnvironment {
-	readonly #options: WorkspaceEnvironmentOptions;
-
-	constructor(options: WorkspaceEnvironmentOptions) {
-		this.#options = options;
-	}
-
-	async prepare(request: PrepareEnvironmentRequest): Promise<NotebookEnvironmentPreparation> {
-		const { state } = this.#options;
-		const inspected = await inspectWorkspaceEnvironment(
-			request.workingDirectory,
-			this.#options.homeDirectory,
-		);
-		if (inspected.kind === "invalid") {
-			return { outcome: "failed", reason: inspected.reason };
-		}
-		state.markPrepared(request.notebookId);
-		if (inspected.kind === "conda") {
-			return { outcome: "existing", path: inspected.ymlPath };
-		}
-		if (inspected.kind === "non-conda") {
-			return { outcome: "uv", path: inspected.path };
-		}
-		return { outcome: "skipped" };
 	}
 }

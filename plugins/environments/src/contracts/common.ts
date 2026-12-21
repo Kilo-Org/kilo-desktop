@@ -375,7 +375,7 @@ export const FRIENDLY_MESSAGE: Record<EnvironmentsErrorCode, string> = {
 	CHANNEL_NOT_FOUND:
 		"A selected channel could not be reached. Check the channel name and your connection.",
 	NO_CHANNELS_CONFIGURED:
-		"No conda channels are configured, so there is nothing to install from. Add a channel, or install from Anaconda's `defaults` channel.",
+		'No conda channels are configured, so there is nothing to install from. Add a channel, or install from Anaconda\'s "defaults" channel.',
 	SOLVE_FAILED:
 		"Could not resolve a compatible set of packages. Try removing a package or relaxing a version.",
 	INVALID_MATCHSPEC:

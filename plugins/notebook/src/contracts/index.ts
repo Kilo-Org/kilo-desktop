@@ -185,18 +185,6 @@ export const DEFAULT_NOTEBOOK_SETTINGS: NotebookSettings = {
 	trustNewNotebooks: false,
 };
 
-export const notebookEnvironmentPreparationSchema = z.discriminatedUnion("outcome", [
-	/** A project file already selects this notebook's environment. */
-	z.object({ outcome: z.literal("existing"), path: z.string().min(1) }),
-	z.object({ outcome: z.literal("created"), path: z.string().min(1) }),
-	/** The workspace already has a uv environment (`uv.lock` or `.venv`). */
-	z.object({ outcome: z.literal("uv"), path: z.string().min(1) }),
-	/** Auto-create is off, or this notebook was prepared before without a file. */
-	z.object({ outcome: z.literal("skipped") }),
-	z.object({ outcome: z.literal("failed"), reason: z.string() }),
-]);
-export type NotebookEnvironmentPreparation = z.infer<typeof notebookEnvironmentPreparationSchema>;
-
 const notebookIdSchema = z.string().uuid();
 const absolutePath = z.string().min(1).max(32_768);
 
@@ -209,10 +197,19 @@ export const notebookEnvHandoverStatusSchema = z.enum([
 	"running",
 	"ready",
 	"error",
+	/** Conda management is not available in this build; the pane stays quiet. */
+	"unavailable",
 	"non-conda",
 	"dismissed",
 ]);
 export type NotebookEnvHandoverStatus = z.infer<typeof notebookEnvHandoverStatusSchema>;
+
+export const notebookEnvSetupActionSchema = z.enum([
+	"create-default",
+	"build-yml",
+	"install-ipykernel",
+]);
+export type NotebookEnvSetupAction = z.infer<typeof notebookEnvSetupActionSchema>;
 
 export const notebookEnvHandoverStateSchema = z.object({
 	status: notebookEnvHandoverStatusSchema,
@@ -227,15 +224,12 @@ export const notebookEnvHandoverStateSchema = z.object({
 	nonCondaPath: absolutePath.optional(),
 	progressMessage: z.string().optional(),
 	error: z.string().optional(),
+	/** The setup action whose failure this state reports, so Retry repeats it. */
+	attemptedAction: notebookEnvSetupActionSchema.optional(),
+	/** The running conda job, for Cancel. */
+	jobId: z.string().min(1).optional(),
 });
 export type NotebookEnvHandoverState = z.infer<typeof notebookEnvHandoverStateSchema>;
-
-export const notebookEnvSetupActionSchema = z.enum([
-	"create-default",
-	"build-yml",
-	"install-ipykernel",
-]);
-export type NotebookEnvSetupAction = z.infer<typeof notebookEnvSetupActionSchema>;
 
 /** What a pane's frame opens the `host` port with. */
 export const notebookConnectionArgsSchema = z.object({
@@ -269,14 +263,6 @@ export const Notebooks = defineDomainObject({
 		/** Asks the notebook to save (its UI may ask where); settles when it did or couldn't. */
 		save: method(z.object({ notebookId: notebookIdSchema }), notebookSaveResultSchema),
 		updateSettings: method(notebookSettingsSchema.partial(), notebookSettingsSchema),
-		/**
-		 * Inspects the workspace environment for a notebook without eagerly creating
-		 * files or building conda environments.
-		 */
-		prepareEnvironment: method(
-			z.object({ notebookId: notebookIdSchema, workingDirectory: absolutePath }),
-			notebookEnvironmentPreparationSchema,
-		),
 		/** Inspects workspace env state (conda vs uv/pixi/pip vs default) and updates `envHandover`. */
 		inspectEnvironment: method(
 			z.object({ notebookId: notebookIdSchema, workingDirectory: absolutePath }),
@@ -305,6 +291,11 @@ export const Notebooks = defineDomainObject({
 		),
 		/** Dismisses an interactive handover prompt for this notebook pane. */
 		dismissEnvironmentHandover: method(z.object({ notebookId: notebookIdSchema }), z.undefined()),
+		/** Cancels the running conda setup job for this notebook, if it is still running. */
+		cancelEnvironmentSetup: method(
+			z.object({ notebookId: notebookIdSchema, jobId: z.string().min(1) }),
+			z.undefined(),
+		),
 		/** Gives a pane its notebook if it has none yet (opening its file); safe to repeat. */
 		resolvePane: method(
 			z.object({ workSessionId: z.string().min(1), paneId: z.string().min(1) }),

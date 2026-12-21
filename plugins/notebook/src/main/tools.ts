@@ -4,6 +4,10 @@ import { z } from "zod";
 
 import { KernelError, type DomainObjectHandle } from "@kilo-desktop/kernel";
 import {
+	environmentNameSchema,
+	matchSpecSchema,
+} from "@kilo-desktop/plugin-environments/contracts";
+import {
 	defineTool,
 	type ToolCallContext,
 	type ToolImplementation,
@@ -56,16 +60,14 @@ function requirePanes(options: NotebookToolsOptions): DomainObjectHandle<typeof 
 }
 
 const openInput = z.object({
-	conda_env_name: z
-		.string()
-		.min(1)
+	conda_env_name: environmentNameSchema
 		.optional()
 		.describe(
 			"Optional name of a conda environment you created or selected via desktop_environments_conda_*. " +
 				"When provided and the workspace has no environment file yet, links <workspace>/environment.yml to this environment.",
 		),
 	conda_packages: z
-		.array(z.string().min(1))
+		.array(matchSpecSchema)
 		.optional()
 		.describe("Optional packages to declare in the linked environment.yml when creating it."),
 });

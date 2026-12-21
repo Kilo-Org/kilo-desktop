@@ -67,6 +67,12 @@ export interface RuntimedDaemonManagerOptions {
 	readonly logger?: Pick<KernelLogger, "info" | "warn">;
 	readonly spawnArgs?: readonly string[];
 	readonly spawnEnv?: Readonly<Record<string, string>>;
+	/**
+	 * Invoked whenever a trusted daemon becomes ready, including a restart the
+	 * manager performs on its own after the child exits. Hosts that hold an
+	 * in-memory lease on the daemon re-establish it here.
+	 */
+	readonly onReady?: (state: RuntimedDaemonState) => void;
 	readonly spawnProcess?: (binaryPath: string) => ChildProcess;
 	readonly sleep?: (ms: number) => Promise<void>;
 	readonly now?: () => number;
@@ -97,6 +103,7 @@ export class RuntimedDaemonManager {
 	readonly #logger: Pick<KernelLogger, "info" | "warn">;
 	readonly #spawnArgs: readonly string[];
 	readonly #spawnEnv: Readonly<Record<string, string>>;
+	readonly #onReady: ((state: RuntimedDaemonState) => void) | undefined;
 	readonly #spawnProcess: (binaryPath: string) => ChildProcess;
 	readonly #sleep: (ms: number) => Promise<void>;
 	readonly #now: () => number;
@@ -115,6 +122,8 @@ export class RuntimedDaemonManager {
 	#readyAt: number | undefined;
 	#disposed = false;
 	#disposePromise: Promise<void> | undefined;
+	/** True once readiness was reported for the daemon now running. */
+	#readyAnnounced = false;
 
 	constructor(options: RuntimedDaemonManagerOptions) {
 		this.#binaryPath = options.binaryPath;
@@ -125,6 +134,7 @@ export class RuntimedDaemonManager {
 		this.#logger = options.logger ?? noopLogger;
 		this.#spawnArgs = options.spawnArgs ? [...options.spawnArgs] : [];
 		this.#spawnEnv = options.spawnEnv ? { ...options.spawnEnv } : {};
+		this.#onReady = options.onReady;
 		this.#spawnProcess =
 			options.spawnProcess ??
 			((binaryPath) => {
@@ -166,6 +176,8 @@ export class RuntimedDaemonManager {
 	async #ensure(): Promise<RuntimedDaemonState> {
 		this.#state = { status: "probing" };
 		const ready = await this.#probe();
+		// The daemon we announced is gone: the next ready state is a new lease.
+		if (!ready) this.#readyAnnounced = false;
 		if (this.#disposed) return this.#state;
 		if (ready) return this.#attachExternal();
 		if (this.#socketPath) {
@@ -204,6 +216,7 @@ export class RuntimedDaemonManager {
 		if (!decision.trusted) return this.#fail(decision.reason);
 		this.#logger.info("Using the runtimed daemon already listening on the shared endpoint.");
 		this.#state = { status: "external" };
+		this.#notifyReady();
 		return this.#state;
 	}
 
@@ -291,6 +304,7 @@ export class RuntimedDaemonManager {
 				this.#readyAt = this.#now();
 				this.#state = { status: "bundled", pid };
 				this.#logger.info(`Started bundled runtimed daemon (pid ${pid}).`);
+				this.#notifyReady();
 				return this.#state;
 			}
 			if (exited || child.exitCode !== null || child.signalCode !== null) {
@@ -325,6 +339,7 @@ export class RuntimedDaemonManager {
 			return;
 		}
 
+		this.#readyAnnounced = false;
 		this.#logger.warn(`Bundled runtimed daemon exited (${describeExit({ code, signal }, child)}).`);
 		const readyAt = this.#readyAt;
 		this.#readyAt = undefined;
@@ -345,6 +360,16 @@ export class RuntimedDaemonManager {
 			if (!this.#disposed) void this.ensureAvailable();
 		}, delay);
 		this.#restartTimer.unref?.();
+	}
+
+	#notifyReady(): void {
+		if (this.#readyAnnounced) return;
+		this.#readyAnnounced = true;
+		try {
+			this.#onReady?.(this.#state);
+		} catch (error) {
+			this.#logger.warn(`runtimed ready callback failed: ${messageOf(error)}`);
+		}
 	}
 
 	#fail(reason: string): RuntimedDaemonState {

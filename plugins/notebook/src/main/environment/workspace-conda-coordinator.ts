@@ -96,6 +96,8 @@ function withDefaults(packages: readonly string[] | undefined): readonly string[
 export class WorkspaceCondaCoordinator {
 	readonly #options: WorkspaceCondaCoordinatorOptions;
 	readonly #inFlightByDir = new Map<string, Promise<NotebookEnvHandoverState>>();
+	/** Panes whose prompt the person dismissed, until their notebook disconnects. */
+	readonly #dismissed = new Set<string>();
 
 	constructor(options: WorkspaceCondaCoordinatorOptions) {
 		this.#options = options;
@@ -108,7 +110,24 @@ export class WorkspaceCondaCoordinator {
 		const { notebookId, workingDirectory } = input;
 		const previous = this.#options.getState(notebookId);
 		if (previous?.status === "running") return previous;
+		if (this.#dismissed.has(notebookId)) {
+			const dismissed: NotebookEnvHandoverState = {
+				...previous,
+				status: "dismissed",
+				workingDirectory,
+			};
+			this.#emit(notebookId, dismissed);
+			return dismissed;
+		}
 
+		return this.#inspectFresh(notebookId, workingDirectory);
+	}
+
+	/** Inspects without the running/dismissed guards: used after a cancelled job. */
+	async #inspectFresh(
+		notebookId: string,
+		workingDirectory: string,
+	): Promise<NotebookEnvHandoverState> {
 		this.#emit(notebookId, { status: "checking", workingDirectory });
 		const inspected = await inspectWorkspaceEnvironment(
 			workingDirectory,
@@ -127,6 +146,7 @@ export class WorkspaceCondaCoordinator {
 		readonly packages?: readonly string[];
 		readonly channels?: readonly string[];
 	}): Promise<NotebookEnvHandoverState> {
+		this.#dismissed.delete(input.notebookId);
 		const key = normalizePrefix(input.workingDirectory);
 		const existing = this.#inFlightByDir.get(key);
 		if (existing) {
@@ -153,9 +173,8 @@ export class WorkspaceCondaCoordinator {
 		const conda = this.#options.workspaceConda();
 		if (!conda) {
 			const unavailable: NotebookEnvHandoverState = {
-				status: "error",
+				status: "unavailable",
 				workingDirectory: input.workingDirectory,
-				error: "PROVIDER_NOT_READY: Conda environment management is unavailable.",
 			};
 			this.#emit(input.notebookId, unavailable);
 			return unavailable;
@@ -180,6 +199,7 @@ export class WorkspaceCondaCoordinator {
 	}
 
 	dismiss(notebookId: string): void {
+		this.#dismissed.add(notebookId);
 		const current = this.#options.getState(notebookId);
 		this.#emit(notebookId, {
 			...current,
@@ -187,21 +207,30 @@ export class WorkspaceCondaCoordinator {
 		});
 	}
 
+	/** Forgets a disconnected notebook's dismissal, so reopening its pane prompts again. */
+	forget(notebookId: string): void {
+		this.#dismissed.delete(notebookId);
+	}
+
+	async cancelEnvironmentSetup(input: {
+		readonly notebookId: string;
+		readonly jobId: string;
+	}): Promise<void> {
+		const conda = this.#options.workspaceConda();
+		await conda?.methods.cancelJob({ jobId: input.jobId }).catch(() => undefined);
+	}
+
 	async handleHostSetupRequest(request: NotebookEnvSetupRequest): Promise<void> {
 		if (!request.workingDirectory) return;
 		const current = this.#options.getState(request.notebookId);
 		if (current?.status === "running") return;
+		// A dismissed prompt stays dismissed: the person already declined Kilo's setup.
+		if (this.#dismissed.has(request.notebookId)) return;
 
-		const next = await this.inspectEnvironment({
+		await this.inspectEnvironment({
 			notebookId: request.notebookId,
 			workingDirectory: request.workingDirectory,
 		});
-		if (next.status === "dismissed") {
-			this.#emit(request.notebookId, {
-				...next,
-				status: request.ymlPath ? "needs-build-yml" : "needs-create-default",
-			});
-		}
 	}
 
 	async #resolveInspectionState(
@@ -226,11 +255,7 @@ export class WorkspaceCondaCoordinator {
 
 		const conda = this.#options.workspaceConda();
 		if (!conda) {
-			return {
-				status: "error",
-				workingDirectory,
-				error: "PROVIDER_NOT_READY: Conda environment management is unavailable.",
-			};
+			return { status: "unavailable", workingDirectory };
 		}
 
 		let summary;
@@ -249,11 +274,7 @@ export class WorkspaceCondaCoordinator {
 		}
 
 		if (!summary.available) {
-			return {
-				status: "error",
-				workingDirectory,
-				error: "PROVIDER_NOT_READY: Conda bridge payload is unavailable.",
-			};
+			return { status: "unavailable", workingDirectory };
 		}
 
 		if (inspected.kind === "conda") {
@@ -361,9 +382,9 @@ export class WorkspaceCondaCoordinator {
 		if (!conda) {
 			const unavailable: NotebookEnvHandoverState = {
 				...previous,
-				status: "error",
+				status: "unavailable",
 				workingDirectory: input.workingDirectory,
-				error: "PROVIDER_NOT_READY: Conda environment management is unavailable.",
+				error: undefined,
 			};
 			this.#emit(input.notebookId, unavailable);
 			return unavailable;
@@ -395,17 +416,21 @@ export class WorkspaceCondaCoordinator {
 			status: "running",
 			workingDirectory: input.workingDirectory,
 			progressMessage: initialMessage,
+			attemptedAction: input.action,
+			jobId: undefined,
 			error: undefined,
 		});
 
 		const stopProgress = conda.on("job-progress", (event) => {
-			if (event.status !== "running" || !event.message) return;
 			const current = this.#options.getState(input.notebookId);
 			if (current?.status !== "running") return;
-			this.#emit(input.notebookId, {
-				...current,
-				progressMessage: event.message,
-			});
+			if (event.status === "running") {
+				this.#emit(input.notebookId, {
+					...current,
+					jobId: event.jobId,
+					...(event.message ? { progressMessage: event.message } : {}),
+				});
+			}
 		});
 
 		try {
@@ -533,6 +558,9 @@ export class WorkspaceCondaCoordinator {
 		} catch (error) {
 			const message = errorMessage(error);
 			const parsed = parseEnvironmentsErrorMessage(message);
+			if (parsed?.code === "JOB_CANCELLED") {
+				return this.#inspectFresh(input.notebookId, input.workingDirectory);
+			}
 			if (parsed?.code === "NO_CHANNELS_CONFIGURED") {
 				const needsChannel: NotebookEnvHandoverState = {
 					...previous,
@@ -540,6 +568,8 @@ export class WorkspaceCondaCoordinator {
 					workingDirectory: input.workingDirectory,
 					error: message,
 					progressMessage: undefined,
+					jobId: undefined,
+					attemptedAction: input.action,
 				};
 				this.#emit(input.notebookId, needsChannel);
 				return needsChannel;
@@ -550,6 +580,8 @@ export class WorkspaceCondaCoordinator {
 				workingDirectory: input.workingDirectory,
 				error: message,
 				progressMessage: undefined,
+				jobId: undefined,
+				attemptedAction: input.action,
 			};
 			this.#emit(input.notebookId, failed);
 			return failed;

@@ -37,6 +37,7 @@ export interface NotebookEnvHandoverBannerProps {
 	readonly onSetup: (action: NotebookEnvSetupAction) => void;
 	readonly onUseDefaults: () => void;
 	readonly onDismiss: () => void;
+	readonly onCancel: () => void;
 }
 
 const selectSigningIn = (state: { signingIn: boolean }) => state.signingIn;
@@ -71,6 +72,7 @@ export function NotebookEnvHandoverBanner({
 	onSetup,
 	onUseDefaults,
 	onDismiss,
+	onCancel,
 }: NotebookEnvHandoverBannerProps) {
 	const [noticeDismissed, setNoticeDismissed] = useState(false);
 	const [showDetail, setShowDetail] = useState(false);
@@ -85,6 +87,7 @@ export function NotebookEnvHandoverBanner({
 	if (
 		handover.status === "checking" ||
 		handover.status === "non-conda" ||
+		handover.status === "unavailable" ||
 		handover.status === "dismissed"
 	) {
 		return null;
@@ -132,7 +135,20 @@ export function NotebookEnvHandoverBanner({
 						<span className="text-muted-foreground shrink-0">({handover.envName})</span>
 					) : null}
 				</div>
-				<CoexistingNotice ymlPath={handover.ymlPath} alternatives={handover.alternatives} />
+				<div className="flex items-center gap-2">
+					<CoexistingNotice ymlPath={handover.ymlPath} alternatives={handover.alternatives} />
+					{handover.jobId ? (
+						<Button
+							type="button"
+							variant="outline"
+							size="xs"
+							data-qa-id="notebook-env-cancel"
+							onClick={onCancel}
+						>
+							Cancel
+						</Button>
+					) : null}
+				</div>
 			</div>
 		);
 	}
@@ -191,7 +207,7 @@ export function NotebookEnvHandoverBanner({
 				</div>
 				<p className="text-muted-foreground">
 					{friendly?.message ??
-						"I recommend Anaconda's `defaults` channel — Anaconda's secure & governed package repository. Use `defaults` or configure channels in Conda settings."}
+						'No conda channels are configured for this environment. Add a channel in Conda settings, or use Anaconda\'s "defaults" channel.'}
 				</p>
 				<CoexistingNotice ymlPath={handover.ymlPath} alternatives={handover.alternatives} />
 			</div>
@@ -207,7 +223,8 @@ export function NotebookEnvHandoverBanner({
 		const blocked = friendly.policy?.blocked ?? [];
 		const showPolicyNote = friendly.policy?.policyNote === true;
 		const signInNeeded = needsAnacondaSignIn(friendly.code);
-		const retryAction: NotebookEnvSetupAction = handover.ymlPath ? "build-yml" : "create-default";
+		const retryAction: NotebookEnvSetupAction =
+			handover.attemptedAction ?? (handover.ymlPath ? "build-yml" : "create-default");
 
 		const handleSignIn = async () => {
 			if (!anacondaAccount) return;

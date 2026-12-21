@@ -129,13 +129,21 @@ function defaultResolveBridge(sdk: PluginSdk): BridgeLaunchInfo | null {
 
 /** A backend that acquires the bridge on each call, so a released bridge is replaced. */
 function bridgeBackend(bridge: CondaBridge): CondaBackend {
+	return lazyBridgeBackend(() => bridge);
+}
+
+/**
+ * A backend whose bridge is resolved per call: the workspace-conda domain object
+ * may be provided before the conda one has assigned its bridge.
+ */
+function lazyBridgeBackend(resolveBridge: () => CondaBridge): CondaBackend {
 	return new Proxy({} as CondaBackend, {
 		get:
 			(_target, method: string) =>
 			(...args: unknown[]) =>
-				(bridge.acquire() as unknown as Record<string, (...input: unknown[]) => unknown>)[method]!(
-					...args,
-				),
+				(resolveBridge().acquire() as unknown as Record<string, (...input: unknown[]) => unknown>)[
+					method
+				]!(...args),
 	});
 }
 
@@ -298,7 +306,7 @@ export function createEnvironmentsMainEntry(options: EnvironmentsMainOptions = {
 				});
 				ctx.onDispose(() => workspaceQueue.dispose());
 				const service = createWorkspaceCondaService({
-					backend: bridgeBackend(bridge),
+					backend: lazyBridgeBackend(() => bridge),
 					queue: workspaceQueue,
 					isAvailable: () => resolveLaunch() !== null,
 					ensureStarted: () => startBridgeFn(),

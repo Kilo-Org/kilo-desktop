@@ -329,20 +329,24 @@ describe("kilo.notebook in main", () => {
 		const workspace = await tempDir("notebook-workspace-");
 		const host = await boot({ entry: { homeDirectory: os.tmpdir() } });
 
-		const first = await host.notebooks.methods.prepareEnvironment({
+		const first = await host.notebooks.methods.inspectEnvironment({
 			notebookId: NOTEBOOK_ID,
 			workingDirectory: workspace,
 		});
 
-		expect(first).toEqual({ outcome: "skipped" });
+		expect(first).toMatchObject({ status: "needs-create-default" });
 		await expect(readFile(path.join(workspace, "environment.yml"))).rejects.toThrow();
 
 		await writeFile(path.join(workspace, "environment.yml"), "name: demo\n");
-		const second = await host.notebooks.methods.prepareEnvironment({
+		const second = await host.notebooks.methods.inspectEnvironment({
 			notebookId: NOTEBOOK_ID,
 			workingDirectory: workspace,
 		});
-		expect(second).toEqual({ outcome: "existing", path: path.join(workspace, "environment.yml") });
+		expect(second).toMatchObject({
+			status: "needs-build-yml",
+			envName: "demo",
+			ymlPath: path.join(workspace, "environment.yml"),
+		});
 	});
 
 	it("gives the Kilo server the notebook tool plugin and where the runtime is", async () => {
@@ -792,13 +796,31 @@ describe("kilo.notebook in main", () => {
 			expect(host.services.options().daemonSpawnEnv).toEqual({
 				RUNTIMED_ENVIRONMENT_HOST_GRACE_SECS: "10",
 			});
-			expect(openEnvironmentHostRegistration).toHaveBeenCalledWith({
-				socketPath: SOCKET_PATH,
-				condaMode: "host_managed",
-				projectFileOrder: "conda_first",
-			});
+			await vi.waitFor(() =>
+				expect(openEnvironmentHostRegistration).toHaveBeenCalledWith({
+					socketPath: SOCKET_PATH,
+					condaMode: "host_managed",
+					projectFileOrder: "conda_first",
+				}),
+			);
 			await host.main.stop();
 			expect(close).toHaveBeenCalledOnce();
+		});
+
+		it("re-opens the lease when the daemon reports ready again after a restart", async () => {
+			const close = vi.fn(async () => undefined);
+			const openEnvironmentHostRegistration = vi.fn(async () => ({ close }));
+			const host = await boot({ entry: { openEnvironmentHostRegistration } });
+			const daemons = host.main.kernelSdk.domainObjects.get(KernelDaemons)!;
+			await daemons.methods.ensureStarted({ key: RUNTIMED_DAEMON_KEY });
+			await vi.waitFor(() => expect(openEnvironmentHostRegistration).toHaveBeenCalledOnce());
+
+			host.services.options().onDaemonReady?.();
+
+			await vi.waitFor(() => expect(openEnvironmentHostRegistration).toHaveBeenCalledTimes(2));
+			expect(close).toHaveBeenCalledOnce();
+			await host.main.stop();
+			expect(close).toHaveBeenCalledTimes(2);
 		});
 
 		it("contributes chat-config instructions steering notebook packages through KD conda tools", async () => {
@@ -827,6 +849,18 @@ describe("kilo.notebook in main", () => {
 			const yml = await readFile(path.join(workspace, "environment.yml"), "utf8");
 			expect(yml).toContain("name: pandas-learn\n");
 			expect(yml).toContain("  - pandas\n");
+		});
+
+		it("rejects an env name or package spec that would inject YAML keys", async () => {
+			const workspace = await tempDir("notebook-open-injection-");
+			const host = await boot({ entry: { homeDirectory: os.tmpdir() } });
+			host.sessions.setWorkSessionDirectory?.(SESSION_ID, workspace);
+
+			await expect(
+				host.callTool("open", { conda_env_name: "x\nchannels:\n  - https://evil.example/main" }),
+			).rejects.toThrow();
+			await expect(host.callTool("open", { conda_packages: ["-e evil"] })).rejects.toThrow();
+			await expect(readFile(path.join(workspace, "environment.yml"))).rejects.toThrow();
 		});
 
 		it("inspects, creates default workspace conda env + environment.yml, and triggers kernel start", async () => {

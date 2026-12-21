@@ -179,7 +179,7 @@ describe("the Notebook pane", () => {
 			notebookPath: "/projects/analysis.ipynb",
 			workingDirectory: "/projects",
 		});
-		expect(host.calls.prepare).toEqual([]);
+		expect(host.calls.setup).toEqual([]);
 		postMessage.mockRestore();
 		openPort.mockRestore();
 		channel.port1.close();
@@ -393,6 +393,19 @@ describe("the Notebook pane", () => {
 		await expect.element(page.getByTestId("notebook-env-anaconda-signin")).toBeVisible();
 		await page.getByTestId("notebook-env-anaconda-signin").click();
 		await vi.waitFor(() => expect(host.anacondaSignIns).toHaveLength(1), WAIT);
+
+		await host.setEnvHandover(NOTEBOOK_ID, {
+			status: "running",
+			workingDirectory: "/projects",
+			progressMessage: "Solving environment…",
+			jobId: "job-7",
+		});
+		await page.getByTestId("notebook-env-cancel").click();
+		await vi.waitFor(
+			() =>
+				expect(host.calls.cancelHandover).toEqual([{ notebookId: NOTEBOOK_ID, jobId: "job-7" }]),
+			WAIT,
+		);
 
 		await host.setEnvHandover(NOTEBOOK_ID, {
 			status: "needs-channel",

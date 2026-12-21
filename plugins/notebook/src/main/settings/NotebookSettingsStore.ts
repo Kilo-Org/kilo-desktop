@@ -108,14 +108,6 @@ export class NotebookStateStore {
 		this.#add("createdNotebookIds", notebookId);
 	}
 
-	isPrepared(notebookId: string): boolean {
-		return idList(this.#store.get("preparedNotebookIds")).includes(notebookId);
-	}
-
-	markPrepared(notebookId: string): void {
-		this.#add("preparedNotebookIds", notebookId);
-	}
-
 	get importedFromOrigin(): boolean {
 		return this.#store.get("importedFromOrigin") === true;
 	}

@@ -11,10 +11,7 @@ import {
 	parseEnvironmentYml,
 	pickUniqueEnvName,
 	suggestWorkspaceEnvName,
-	WorkspaceEnvironment,
 } from "./workspace-environment";
-
-const NOTEBOOK_ID = "2c7f2b1e-7e0a-4c1f-9d57-6a8b2f0c9e11";
 
 let home: string;
 let workspace: string;
@@ -28,19 +25,6 @@ beforeEach(async () => {
 afterEach(async () => {
 	await rm(home, { recursive: true, force: true });
 });
-
-function preparer(autoCreateEnvironmentFile = true) {
-	const prepared = new Set<string>();
-	const environment = new WorkspaceEnvironment({
-		settings: () => ({ autoCreateEnvironmentFile }),
-		state: {
-			isPrepared: (id) => prepared.has(id),
-			markPrepared: (id) => void prepared.add(id),
-		},
-		homeDirectory: home,
-	});
-	return { environment, prepared };
-}
 
 describe("findProjectFile (Conda-first)", () => {
 	it("prefers environment.yml over pyproject.toml and pixi.toml at the same directory level", async () => {
@@ -167,28 +151,42 @@ describe("YAML & naming helpers", () => {
 	});
 });
 
-describe("WorkspaceEnvironment (inspect-only)", () => {
-	it("never writes environment.yml eagerly when preparing a clean workspace", async () => {
-		const { environment } = preparer();
-		const result = await environment.prepare({
-			notebookId: NOTEBOOK_ID,
-			workingDirectory: workspace,
+describe("parseEnvironmentYml (YAML, not a line scanner)", () => {
+	it("reads flow sequences and quoted scalars", () => {
+		const parsed = parseEnvironmentYml(
+			"name: 'flow env'\nchannels: [acme/main, defaults]\ndependencies: [ipykernel, 'pandas>=2']\n",
+			workspace,
+		);
+		expect(parsed).toEqual({
+			name: "flow env",
+			channels: ["acme/main", "defaults"],
+			dependencies: ["ipykernel", "pandas>=2"],
 		});
-		expect(result).toEqual({ outcome: "skipped" });
-		await expect(readFile(path.join(workspace, "environment.yml"))).rejects.toThrow();
 	});
 
-	it("reports an unusable workspace instead of throwing", async () => {
-		const { environment } = preparer();
+	it("ignores nested pip requirements and malformed documents", () => {
+		expect(
+			parseEnvironmentYml(
+				"name: demo\ndependencies:\n  - ipykernel\n  - pip:\n    - rich\n",
+				workspace,
+			).dependencies,
+		).toEqual(["ipykernel"]);
+		expect(parseEnvironmentYml("name: [unclosed", workspace)).toEqual({
+			channels: [],
+			dependencies: [],
+		});
+	});
+});
 
-		expect(
-			await environment.prepare({
-				notebookId: NOTEBOOK_ID,
-				workingDirectory: path.join(workspace, "missing"),
-			}),
-		).toMatchObject({ outcome: "failed" });
-		expect(
-			await environment.prepare({ notebookId: NOTEBOOK_ID, workingDirectory: "relative/dir" }),
-		).toMatchObject({ outcome: "failed" });
+describe("workspaceEnvironmentFileContents", () => {
+	it("quotes unsafe names instead of injecting YAML keys", async () => {
+		const injected = "x\nchannels:\n  - https://evil.example/main";
+		await linkWorkspaceEnvironmentFile({ directory: workspace, envName: injected });
+		const text = await readFile(path.join(workspace, "environment.yml"), "utf8");
+		expect(text).not.toContain("\nchannels:\n  - https://evil");
+		const parsed = parseEnvironmentYml(text, workspace);
+		expect(parsed.name).toBe(injected);
+		expect(parsed.channels).toEqual([]);
+		expect(parsed.dependencies).toEqual(["ipykernel"]);
 	});
 });

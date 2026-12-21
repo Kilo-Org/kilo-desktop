@@ -77,7 +77,6 @@ import { findRuntimedArtifact, NTERACT_RELEASE } from "../packaging/artifacts.js
 import { resolveNotebookBundleRoot } from "./embedding/notebook-bundle-path.js";
 import { electronMainPort } from "./electron-port.js";
 import { WorkspaceCondaCoordinator } from "./environment/workspace-conda-coordinator.js";
-import { WorkspaceEnvironment } from "./environment/workspace-environment.js";
 import { importOriginNotebookData } from "./import-origin.js";
 import { NotebookPanes } from "./notebook-panes.js";
 import type {
@@ -283,7 +282,6 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 							trust.refresh();
 							return next;
 						},
-						prepareEnvironment: (request) => workspaceEnvironment.prepare(request),
 						inspectEnvironment: (request) => getCoordinator().inspectEnvironment(request),
 						setupEnvironment: (request) =>
 							getCoordinator().setupEnvironment({
@@ -298,6 +296,7 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 						dismissEnvironmentHandover: ({ notebookId }) => {
 							getCoordinator().dismiss(notebookId);
 						},
+						cancelEnvironmentSetup: (request) => getCoordinator().cancelEnvironmentSetup(request),
 						resolvePane: async ({ workSessionId, paneId }) => {
 							await notebookPanes.resolve(workSessionId, paneId);
 						},
@@ -317,12 +316,6 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 						),
 				);
 			}
-
-			const workspaceEnvironment = new WorkspaceEnvironment({
-				settings: () => settings.get(),
-				state: notebookState,
-				...(options.homeDirectory ? { homeDirectory: options.homeDirectory } : {}),
-			});
 
 			const reportTelemetryError = () =>
 				sdk.logger.warn("Notebook telemetry permission reconciliation failed.");
@@ -421,6 +414,7 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 					},
 					onNotebookDisconnected: (notebookId) => {
 						trust.untrack(notebookId);
+						coordinator.forget(notebookId);
 						setDirty(notebookId, false);
 						notebooks.update((state) => {
 							if (!(notebookId in state.envHandover)) return state;
@@ -431,6 +425,15 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 					},
 					onEnvironmentSetupRequested: (request) => {
 						void coordinator.handleHostSetupRequest(request);
+					},
+					onDaemonReady: () => {
+						// A restarted daemon has forgotten the lease; re-open it so it keeps
+						// deferring conda work to Kilo Desktop.
+						void environmentHost.refresh().catch((error: unknown) => {
+							sdk.logger.warn(
+								`Notebook environment-host re-registration failed: ${errorMessage(error)}`,
+							);
+						});
 					},
 				}));
 			};
@@ -475,13 +478,10 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 
 			sdk.extensions.implement(KernelDaemon, "runtimed", {
 				start: async () => {
+					// `onDaemonReady` registers the environment-host lease, including after
+					// the daemon manager restarts its child on its own.
 					const state = await acquire().start();
 					if (state.status === "failed") throw new KernelError("UNAVAILABLE", state.reason);
-					await environmentHost.ensureRegistered().catch((error: unknown) => {
-						sdk.logger.warn(
-							`Notebook environment-host registration failed: ${errorMessage(error)}`,
-						);
-					});
 				},
 				stop: release,
 			});

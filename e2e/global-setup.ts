@@ -20,6 +20,7 @@ import { chatChromeStubReplies, chatChromeStubTitles } from "./testdata/chat/chr
 import { chatFileMentionStubReplies } from "./testdata/chat/file-mentions.js";
 import { chatFirstSendFailureStubErrors } from "./testdata/chat/first-send-failures.js";
 import { chatMultiTurnStubReplies, chatMultiTurnStubTitles } from "./testdata/chat/multi-turn.js";
+import * as responseActions from "./testdata/chat/response-actions.js";
 import { chatSendKeysStubReplies } from "./testdata/chat/send-keys.js";
 import { chatSmokeStubReplies, chatSmokeStubTitles } from "./testdata/chat/smoke.js";
 import { sessionEdgeStubApprovals } from "./testdata/work-sessions/session-edge.js";
@@ -64,6 +65,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 			...chatSmokeStubReplies,
 			...chatFileMentionStubReplies,
 			...chatMultiTurnStubReplies,
+			...responseActions.stubReplies,
 		},
 		{
 			...chatSmokeStubTitles,

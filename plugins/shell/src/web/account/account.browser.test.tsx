@@ -353,7 +353,7 @@ describe("onboarding required organization gating", () => {
 				profileError: "Could not load your Kilo account",
 			},
 		});
-		renderOnboardingStep(app.host, "sign-in");
+		renderOnboardingStep(app.host, "sign-in", vi.fn());
 
 		await expect.element(page.getByTestId("onboarding-profile-error")).toBeVisible();
 		await expect.element(page.getByTestId("onboarding-continue")).not.toBeInTheDocument();

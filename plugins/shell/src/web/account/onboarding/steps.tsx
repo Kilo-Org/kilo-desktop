@@ -54,21 +54,32 @@ export const signInStep: OnboardingStepImplementation = { Step: SignInOnboarding
 function SignInOnboardingStep({ next, children }: OnboardingStepProps) {
 	const auth = useKiloAccount();
 	const signedIn = auth.signedIn === true && !auth.signOutError;
+	const profileMissing = signedIn && auth.profile === null;
 	const orgAccess = resolveOrganizationAccess(auth.profile);
 	const orgBusy = auth.organizationSwitch.status !== "idle";
-	const ready = signedIn && orgAccess.status === "ready" && !orgBusy;
-	const awaitingOrg = signedIn && !ready;
-	return children({
-		title: ready
-			? "Signed in to Kilo"
+	const ready = signedIn && !profileMissing && orgAccess.status === "ready" && !orgBusy;
+	const awaitingOrg = signedIn && !profileMissing && !ready;
+	const title = ready
+		? "Signed in to Kilo"
+		: profileMissing
+			? auth.profileError
+				? "Could not load your Kilo account"
+				: "Finishing Kilo sign-in"
 			: awaitingOrg
 				? "Authorize your organization"
-				: "Sign in to Kilo",
-		subtitle: ready
-			? "Frontier models, credits, and your team's settings are ready to use."
+				: "Sign in to Kilo";
+	const subtitle = ready
+		? "Frontier models, credits, and your team's settings are ready to use."
+		: profileMissing
+			? auth.profileError
+				? "Retry loading your account details before continuing."
+				: "Loading your Kilo account details…"
 			: awaitingOrg
 				? "Complete organization authorization to unlock Kilo Gateway models."
-				: "One account for frontier models, credits, and your team's settings. You can skip this and connect later from Settings → AI Providers.",
+				: "One account for frontier models, credits, and your team's settings. You can skip this and connect later from Settings → AI Providers.";
+	return children({
+		title,
+		subtitle,
 		body: <SignInStep auth={auth} onCopy={auth.copyText} />,
 		aside: <SignInShowcase />,
 		// One way forward: Continue once signed in and authorized, otherwise Skip.

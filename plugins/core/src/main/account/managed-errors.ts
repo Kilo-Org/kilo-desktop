@@ -157,11 +157,11 @@ export class ManagedInvalidAuthorizeResponse extends Error {
 	}
 }
 
-/** The CLI started an organization switch attempt but returned an unusable verification URL. */
+/** The CLI started an organization switch attempt but returned an unusable reply or verification URL. */
 export class ManagedInvalidOrganizationStartResponse extends Error {
-	readonly attemptID: string;
+	readonly attemptID: string | undefined;
 
-	constructor(attemptID: string) {
+	constructor(attemptID: string | undefined) {
 		super("The Kilo CLI did not start organization authorization.");
 		this.name = "ManagedInvalidOrganizationStartResponse";
 		this.attemptID = attemptID;
@@ -174,6 +174,7 @@ const NON_RETRYABLE_ORG_REASONS: Readonly<Record<string, true>> = {
 	locked_elsewhere: true,
 	lock_conflict: true,
 	locked_organization_access_blocked: true,
+	organization_access_blocked: true,
 	personal_account_disabled: true,
 	organization_unknown: true,
 	policy_update_required: true,

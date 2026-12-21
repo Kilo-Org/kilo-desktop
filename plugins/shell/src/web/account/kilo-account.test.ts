@@ -131,6 +131,24 @@ describe("account helpers", () => {
 		});
 
 		expect(activeOrganizationName(baseProfile({ currentOrgId: "org-1" }))).toBe("Acme");
+
+		const lockedMulti = baseProfile({
+			currentOrgId: "ORG-1",
+			clientContext: {
+				status: "available",
+				organizations: [
+					{ id: "org-1", managed: true },
+					{ id: "org-2", managed: false },
+				],
+				hasPersonalAccount: false,
+				lockedOrganizationId: "org-1",
+				lockedOrganization: { name: "Acme", status: "available" },
+			},
+		});
+		expect(buildOrgOptions(lockedMulti)).toEqual([
+			{ value: "org-1", label: "Acme", description: "Admin" },
+		]);
+		expect(resolveCurrentOrgValue(lockedMulti)).toBe("org-1");
 	});
 });
 

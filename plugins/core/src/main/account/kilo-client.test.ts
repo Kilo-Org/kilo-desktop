@@ -635,5 +635,44 @@ describe("the Kilo account client's policy-scoped profile and organization wire"
 			await listen([], {}, { orgCancel: { status: 409, body: { error: "invalid_request" } } }),
 		);
 		await expect(goneCancel.cancelOrganization("org-att-1")).resolves.toBeUndefined();
+
+		const blocked = createKiloAccountClient(
+			await listen(
+				[],
+				{},
+				{ orgStart: { status: 403, body: { reason: "organization_access_blocked" } } },
+			),
+		);
+		const blockedErr = await blocked
+			.startOrganization("org-kilo", new AbortController().signal)
+			.catch((error: unknown) => error);
+		expect(blockedErr).toBeInstanceOf(ManagedOrganizationError);
+		expect((blockedErr as ManagedOrganizationError).retryable).toBe(false);
+
+		const protoKey = createKiloAccountClient(
+			await listen([], {}, { orgStart: { status: 409, body: { reason: "constructor" } } }),
+		);
+		const protoErr = await protoKey
+			.startOrganization("org-kilo", new AbortController().signal)
+			.catch((error: unknown) => error);
+		expect(protoErr).toBeInstanceOf(ManagedOrganizationError);
+		expect((protoErr as ManagedOrganizationError).message).toBe(
+			"Could not switch Kilo organization (HTTP 409).",
+		);
+
+		const badShape = createKiloAccountClient(
+			await listen([], {}, {}, {}, true, {}, undefined, {
+				status: "pending",
+				attemptID: "org-malformed-1",
+				kind: "device",
+			}),
+		);
+		const badShapeErr = await badShape
+			.startOrganization("org-kilo", new AbortController().signal)
+			.catch((error: unknown) => error);
+		expect(badShapeErr).toBeInstanceOf(ManagedInvalidOrganizationStartResponse);
+		expect((badShapeErr as ManagedInvalidOrganizationStartResponse).attemptID).toBe(
+			"org-malformed-1",
+		);
 	});
 });

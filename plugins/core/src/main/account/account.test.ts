@@ -40,8 +40,10 @@ import {
 import type { OrganizationStartResult } from "./account-service";
 import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
 import {
+	ManagedAccountMismatch,
 	ManagedAttemptEnded,
 	ManagedInvalidAuthorizeResponse,
+	ManagedInvalidOrganizationStartResponse,
 	ManagedOrganizationError,
 	ManagedRateLimited,
 	ManagedSignOutFailed,
@@ -2465,6 +2467,211 @@ describe("managed organization authorization and switching", () => {
 
 		await accountOf(kernel).methods.dismissOrganizationError(undefined);
 		expect(accountOf(kernel).getState().organizationSwitch.status).toBe("idle");
+	});
+
+	it("abandons and cancels an in-flight organization switch when sign-in expires", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.profileResult = PERSONAL_DISABLED_UNSELECTED;
+		account.orgStartResult = {
+			status: "pending",
+			kind: "device",
+			attemptID: "org-expire-1",
+			url: "https://uts.kiloapps.io/device#user_code=EXPR-1234",
+			code: "EXPR-1234",
+			expiresAt: Date.now() + 300_000,
+		};
+		const { kernel, chats } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+
+		const switching = accountOf(kernel).methods.selectOrganization({ organizationId: KILO_ORG.id });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().organizationSwitch.status).toBe("waiting"),
+		);
+
+		chats.emitError({ message: "Unauthorized", statusCode: 401 });
+		await expect(switching).resolves.toEqual({ switched: false });
+		expect(account.orgCancelCalls).toEqual(["org-expire-1"]);
+		expect(accountOf(kernel).getState().signInExpired).toBe(true);
+		expect(accountOf(kernel).getState().organizationSwitch.status).toBe("idle");
+
+		// A late approval from the abandoned flow must not overwrite signInExpired.
+		account.profileResult = PERSONAL_DISABLED_AUTHORIZED;
+		account.approveOrganization();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(accountOf(kernel).getState().signInExpired).toBe(true);
+		expect(accountOf(kernel).getState().signedIn).toBe(false);
+	});
+
+	it("reconciles profile state after cancelling an organization switch that already committed", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.profileResult = PERSONAL_DISABLED_UNSELECTED;
+		account.orgStartResult = {
+			status: "pending",
+			kind: "device",
+			attemptID: "org-race-cancel",
+			url: "https://uts.kiloapps.io/device#user_code=RACE-1111",
+			code: "RACE-1111",
+			expiresAt: Date.now() + 300_000,
+		};
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+
+		const switching = accountOf(kernel).methods.selectOrganization({ organizationId: KILO_ORG.id });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().organizationSwitch.status).toBe("waiting"),
+		);
+
+		// CLI already committed the org just before Desktop's Cancel arrives.
+		account.profileResult = PERSONAL_DISABLED_AUTHORIZED;
+		await accountOf(kernel).methods.cancelOrganizationSwitch(undefined);
+		await expect(switching).resolves.toEqual({ switched: false });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().profile?.currentOrgId).toBe(KILO_ORG.id),
+		);
+	});
+
+	it("retains attemptID during reconcile reads so concurrent cancel still cancels the server attempt", async () => {
+		let releaseProfile!: () => void;
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.profileResult = PERSONAL_DISABLED_UNSELECTED;
+		account.orgStartResult = {
+			status: "pending",
+			kind: "device",
+			attemptID: "org-reconcile-cancel",
+			url: "https://uts.kiloapps.io/device#user_code=RECN-1234",
+			code: "RECN-1234",
+			expiresAt: Date.now() + 300_000,
+		};
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+
+		const switching = accountOf(kernel).methods.selectOrganization({ organizationId: KILO_ORG.id });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().organizationSwitch.status).toBe("waiting"),
+		);
+
+		// Hold the reconcile profile read open while the user clicks Cancel.
+		const origProfile = account.profile.bind(account);
+		let held = false;
+		account.profile = async () => {
+			if (!held) {
+				held = true;
+				await new Promise<void>((resolve) => {
+					releaseProfile = resolve;
+				});
+			}
+			return origProfile();
+		};
+		account.failOrganization(new Error("connection reset"));
+		await vi.waitFor(() => expect(held).toBe(true));
+
+		await accountOf(kernel).methods.cancelOrganizationSwitch(undefined);
+		expect(account.orgCancelCalls).toEqual(["org-reconcile-cancel"]);
+		releaseProfile();
+		await expect(switching).resolves.toEqual({ switched: false });
+	});
+
+	it("does not report a false failure when refresh runs concurrently with org switch finishing", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.profileResult = PROFILE;
+		account.orgStartResult = { status: "completed" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+
+		const origProfile = account.profile.bind(account);
+		let firstFinishRead = true;
+		account.profile = async () => {
+			if (firstFinishRead) {
+				firstFinishRead = false;
+				// Trigger an overlapping refresh while the finishing read is in flight and await it.
+				await accountOf(kernel).methods.refresh(undefined);
+			}
+			return origProfile();
+		};
+		account.profileResult = { ...PROFILE, currentOrgId: "org-1" };
+
+		await expect(
+			accountOf(kernel).methods.selectOrganization({ organizationId: "org-1" }),
+		).resolves.toEqual({ switched: true });
+		expect(accountOf(kernel).getState().organizationSwitch.status).toBe("idle");
+		expect(accountOf(kernel).getState().profile?.currentOrgId).toBe("org-1");
+	});
+
+	it("cancels invalid start replies and uses organization-specific error copy", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.profileResult = PROFILE;
+		account.orgStartResult = new ManagedInvalidOrganizationStartResponse("org-bad-parse");
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+
+		await expect(
+			accountOf(kernel).methods.selectOrganization({ organizationId: "org-1" }),
+		).resolves.toEqual({ switched: false });
+		expect(account.orgCancelCalls).toEqual(["org-bad-parse"]);
+
+		account.orgStartResult = new ManagedRateLimited(30);
+		await accountOf(kernel).methods.selectOrganization({ organizationId: "org-1" });
+		expect(accountOf(kernel).getState().organizationSwitch).toMatchObject({
+			status: "error",
+			error: "Too many organization authorization attempts. Try again in 30 seconds.",
+		});
+
+		account.orgStartResult = new ManagedAttemptEnded("denied");
+		await accountOf(kernel).methods.selectOrganization({ organizationId: "org-1" });
+		expect(accountOf(kernel).getState().organizationSwitch).toMatchObject({
+			status: "error",
+			error: "Organization authorization was denied in your browser.",
+		});
+
+		account.orgStartResult = new ManagedAccountMismatch();
+		await accountOf(kernel).methods.selectOrganization({ organizationId: "org-1" });
+		expect(accountOf(kernel).getState().organizationSwitch).toMatchObject({
+			status: "error",
+			error:
+				"The browser approved organization authorization for a different Kilo account. Sign in to the matching account and try again.",
+		});
+	});
+
+	it("defers single required-org auto-start until a post-sign-in profile refresh succeeds", async () => {
+		const account = new FakeKiloAccount();
+		account.profileResult = new Error("transient profile outage");
+		account.orgStartResult = {
+			status: "pending",
+			kind: "device",
+			attemptID: "org-deferred-1",
+			url: "https://uts.kiloapps.io/device#user_code=DEFR-5678",
+			code: "DEFR-5678",
+			expiresAt: Date.now() + 300_000,
+		};
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		const signingIn = accountOf(kernel).methods.signIn(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
+		account.approve();
+		await expect(signingIn).resolves.toEqual({ signedIn: true });
+		expect(accountOf(kernel).getState().profile).toBeNull();
+		expect(account.orgStartCalls).toEqual([]);
+
+		// Recovering the profile triggers the single required-org auto-start once.
+		account.profileResult = PERSONAL_DISABLED_UNSELECTED;
+		await accountOf(kernel).methods.refresh(undefined);
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().organizationSwitch).toMatchObject({
+				status: "waiting",
+				organizationId: KILO_ORG.id,
+				code: "DEFR-5678",
+			}),
+		);
+		expect(account.orgStartCalls).toEqual([KILO_ORG.id]);
 	});
 });
 

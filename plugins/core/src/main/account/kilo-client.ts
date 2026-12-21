@@ -95,7 +95,9 @@ function organizationFailureError(response: Response, body: unknown, fallback: s
 	}
 	const message =
 		wireMessage(body) ??
-		(reason !== undefined ? ORG_ERROR_MESSAGES[reason] : undefined) ??
+		(reason !== undefined && Object.hasOwn(ORG_ERROR_MESSAGES, reason)
+			? ORG_ERROR_MESSAGES[reason]
+			: undefined) ??
 		`${fallback} (HTTP ${response.status}).`;
 	return new ManagedOrganizationError(reason, message);
 }
@@ -311,11 +313,10 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			}
 			const parsed = ManagedOrganizationStartResponse.safeParse(body);
 			if (!parsed.success) {
-				throw new ManagedOrganizationError(
-					undefined,
-					"The Kilo CLI did not start organization authorization.",
-					true,
-				);
+				const rawAttemptID = wireField(body, "attemptID");
+				const attemptID =
+					typeof rawAttemptID === "string" && rawAttemptID.length > 0 ? rawAttemptID : undefined;
+				throw new ManagedInvalidOrganizationStartResponse(attemptID);
 			}
 			const data = parsed.data;
 			if (data.status === "completed") return data;

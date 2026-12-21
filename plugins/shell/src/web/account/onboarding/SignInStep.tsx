@@ -133,6 +133,39 @@ export function SignInStep({
 				/>
 			);
 		}
+		if (auth.profile === null) {
+			if (auth.profileError) {
+				return (
+					<div data-qa-id="onboarding-profile-error" className="flex flex-col gap-3">
+						<span className="text-sm font-medium">Could not load your Kilo account</span>
+						<span className="text-muted-foreground text-sm">{auth.profileError}</span>
+						<div className="flex items-center gap-2">
+							<Button
+								type="button"
+								variant="secondary"
+								disabled={auth.refreshing}
+								onClick={auth.refresh}
+								data-qa-id="kilo-account-profile-retry"
+							>
+								{auth.refreshing ? "Retrying…" : "Try again"}
+							</Button>
+							<Button type="button" variant="ghost" onClick={auth.signOut}>
+								Sign out
+							</Button>
+						</div>
+					</div>
+				);
+			}
+			return (
+				<div
+					data-qa-id="onboarding-loading-profile"
+					className="text-muted-foreground flex items-center gap-3 text-sm"
+				>
+					<Spinner />
+					Loading your Kilo account…
+				</div>
+			);
+		}
 		const orgAccess = resolveOrganizationAccess(auth.profile);
 		if (orgAccess.status === "needs_authorization") {
 			return (

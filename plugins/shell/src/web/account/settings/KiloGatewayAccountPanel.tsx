@@ -31,6 +31,7 @@ import {
 	passUsagePercent,
 	resolveCurrentOrgValue,
 	resolveOrganizationAccess,
+	sameOrganizationId,
 } from "../kilo-account";
 import type { KiloProfile } from "@kilo-desktop/plugin-core/contracts";
 
@@ -188,8 +189,7 @@ function SignedInView({
 	const lockedAlreadySelected =
 		profile.clientContext?.status === "available" &&
 		profile.clientContext.lockedOrganizationId !== null &&
-		orgOptions.length === 1 &&
-		currentOrgValue === orgOptions[0]?.value;
+		sameOrganizationId(profile.currentOrgId, profile.clientContext.lockedOrganizationId);
 
 	return (
 		<>
@@ -325,7 +325,7 @@ function SignedInView({
 								value={currentOrgValue}
 								disabled={switchingOrg || lockedAlreadySelected}
 								onValueChange={(next) => {
-									if (next == null || next === currentOrgValue) return;
+									if (next == null || sameOrganizationId(next, currentOrgValue)) return;
 									auth.selectOrganization(organizationIdFromValue(next));
 								}}
 							>
@@ -337,7 +337,8 @@ function SignedInView({
 								>
 									<SelectValue>
 										{(value) =>
-											orgOptions.find((o) => o.value === value)?.label ?? "Select organization"
+											orgOptions.find((o) => sameOrganizationId(o.value, value))?.label ??
+											"Select organization"
 										}
 									</SelectValue>
 								</SelectTrigger>

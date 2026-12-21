@@ -646,4 +646,39 @@ describe("organization selection and required authorization", () => {
 		await page.getByTestId("kilo-account-org-dismiss").click();
 		await vi.waitFor(() => expect(methods.dismissOrganizationError).toHaveBeenCalled());
 	});
+
+	it("restricts locked multi-org accounts to the locked org and matches currentOrgId case-insensitively", async () => {
+		await openAccountPanel({
+			account: {
+				...SIGNED_IN,
+				profile: {
+					...PROFILE,
+					currentOrgId: "ORG-1",
+					profile: {
+						...PROFILE.profile,
+						organizations: [
+							{ id: "org-1", name: "Analytical Engines", role: "owner" },
+							{ id: "org-2", name: "Other Org", role: "member" },
+						],
+						hasPersonalAccount: false,
+					},
+					clientContext: {
+						status: "available",
+						organizations: [
+							{ id: "org-1", managed: true },
+							{ id: "org-2", managed: false },
+						],
+						hasPersonalAccount: false,
+						lockedOrganizationId: "org-1",
+						lockedOrganization: { name: "Analytical Engines", status: "available" },
+					},
+				},
+			},
+		});
+
+		const selector = page.getByTestId("kilo-account-org");
+		await expect.element(selector).toBeVisible();
+		await expect.element(selector).toHaveTextContent("Analytical Engines");
+		await expect.element(selector).toBeDisabled();
+	});
 });

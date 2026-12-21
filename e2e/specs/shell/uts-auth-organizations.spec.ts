@@ -138,10 +138,38 @@ test.describe("UTS managed organization authorization", () => {
 		utsAuth,
 		utsAuthPage,
 	}) => {
+		const callback = utsAuth.gate("callback");
+		const orgStart = utsAuth.gate("orgStart");
+		const orgComplete = utsAuth.gate("orgComplete");
+		const orgCancel = utsAuth.gate("orgCancel");
+
+		await utsAuthPage.clickSignIn();
+		await utsAuthPage.verifyWaiting(UTS_DEVICE_CODE);
+
 		utsAuth.setAuthStatus(managedStatus.signedIn);
 		utsAuth.setProfile(personalDisabledPendingOrgProfile);
-		await utsAuth.refreshAccount();
+		const callbackGate = await callback;
+		await callbackGate.respond(200, true);
 
+		const startGate = await orgStart;
+		await startGate.respond(200, {
+			status: "pending",
+			attemptID: UTS_ORG_ATTEMPT_ID,
+			kind: "device",
+			url: "https://uts.kilo.test/device",
+			completeUrl: UTS_ORG_DEVICE_URL,
+			code: UTS_ORG_DEVICE_CODE,
+			expiresAt: Date.now() + 300_000,
+		});
+		await utsAuthPage.verifyOrgWaiting(UTS_ORG_DEVICE_CODE);
+
+		const completeGate = await orgComplete;
+		await utsAuthPage.clickOrgCancel();
+		const cancelGate = await orgCancel;
+		await cancelGate.respond(200, true);
+		await completeGate.waitForAbort();
+
+		await utsAuthPage.verifyOrgAuthIdle();
 		await utsAuthPage.verifyOrgRequiredBanner();
 		await utsAuthPage.verifySidebarOrgRequired();
 

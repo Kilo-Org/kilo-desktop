@@ -344,4 +344,20 @@ describe("onboarding required organization gating", () => {
 		await page.getByTestId("onboarding-continue").click();
 		expect(next).toHaveBeenCalled();
 	});
+
+	it("holds Continue in onboarding when signed in but profile failed to load", async () => {
+		const app = await bootAccount({
+			account: {
+				...SIGNED_IN,
+				profile: null,
+				profileError: "Could not load your Kilo account",
+			},
+		});
+		renderOnboardingStep(app.host, "sign-in");
+
+		await expect.element(page.getByTestId("onboarding-profile-error")).toBeVisible();
+		await expect.element(page.getByTestId("onboarding-continue")).not.toBeInTheDocument();
+		await page.getByTestId("kilo-account-profile-retry").click();
+		await vi.waitFor(() => expect(app.methods.refresh).toHaveBeenCalled());
+	});
 });

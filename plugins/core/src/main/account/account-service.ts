@@ -198,6 +198,28 @@ export function errorMessage(error: unknown, fallback: string): string {
 	return fallback;
 }
 
+function organizationSwitchErrorMessage(error: unknown): string {
+	if (error instanceof ManagedRateLimited) {
+		return `Too many organization authorization attempts. Try again in ${error.retryAfterSeconds} seconds.`;
+	}
+	if (error instanceof ManagedAccountMismatch) {
+		return "The browser approved organization authorization for a different Kilo account. Sign in to the matching account and try again.";
+	}
+	if (error instanceof ManagedAttemptEnded) {
+		if (error.reason === "expired") {
+			return "This organization authorization attempt expired. Try again.";
+		}
+		if (error.reason === "cancelled") {
+			return "This organization authorization attempt was cancelled.";
+		}
+		if (error.reason === "denied") {
+			return "Organization authorization was denied in your browser.";
+		}
+		return "This organization authorization attempt is no longer available. Try again.";
+	}
+	return errorMessage(error, "Could not switch Kilo organization.");
+}
+
 export interface AccountServiceOptions {
 	readonly client: () => KiloAccountClient | undefined;
 	readonly onChange: (state: AccountState) => void;
@@ -266,6 +288,8 @@ export class AccountService {
 	#orgSwitching:
 		| { readonly organizationId: string | null; readonly promise: Promise<{ switched: boolean }> }
 		| undefined;
+	/** Deferred single required-org auto-start when sign-in finished before the profile could load. */
+	#pendingAutoOrgStart = false;
 	constructor(options: AccountServiceOptions) {
 		this.#options = options;
 	}
@@ -278,6 +302,7 @@ export class AccountService {
 	setConnection(connection: AccountState["connection"]): void {
 		if (this.#disposed || connection === this.#state.connection) return;
 		if (connection !== "connected") {
+			this.#pendingAutoOrgStart = false;
 			this.#abandonSignIn();
 			this.#abandonOrganizationSwitch();
 			// A read already in flight must not publish an account after the server went away.
@@ -620,6 +645,7 @@ export class AccountService {
 			}
 			return Promise.resolve({ switched: true });
 		}
+		this.#pendingAutoOrgStart = false;
 		const op = this.#runOrganizationSwitch(client, organizationId).finally(() => {
 			if (this.#orgSwitching?.promise === op) this.#orgSwitching = undefined;
 		});
@@ -631,9 +657,26 @@ export class AccountService {
 	cancelOrganizationSwitch(): void {
 		const client = this.#options.client();
 		const attemptID = this.#orgAttemptID;
+		const wasActive =
+			attemptID !== undefined ||
+			this.#orgSwitching !== undefined ||
+			this.#state.organizationSwitch.status !== "idle";
+		this.#pendingAutoOrgStart = false;
 		this.#abandonOrganizationSwitch();
-		if (client && attemptID !== undefined) {
-			void client.cancelOrganization(attemptID).catch(() => undefined);
+		const generation = this.#orgSwitch;
+		if (!client) return;
+		if (attemptID !== undefined) {
+			void client
+				.cancelOrganization(attemptID)
+				.catch(() => undefined)
+				.finally(() => {
+					if (this.#disposed || generation !== this.#orgSwitch) return;
+					if (this.#options.client() === client) void this.#read(client);
+				});
+			return;
+		}
+		if (wasActive && !this.#disposed) {
+			void this.#read(client);
 		}
 	}
 
@@ -683,6 +726,7 @@ export class AccountService {
 		const client = this.#options.client();
 		if (!client) return;
 		const signOutOp = ++this.#signOutOp;
+		this.#pendingAutoOrgStart = false;
 		this.#abandonSignIn();
 		const pendingOrgAttempt = this.#orgAttemptID;
 		this.#abandonOrganizationSwitch();
@@ -837,10 +881,9 @@ export class AccountService {
 					(this.#state.profile !== null &&
 						this.#state.profile.profile.email.toLowerCase() === verifiedEmail.toLowerCase()));
 			if (attributed) this.#options.onSignedIn();
-			const requiredOrg =
-				this.#state.signedIn === true && this.#state.signOutError === null
-					? singleRequiredOrganization(this.#state.profile)
-					: undefined;
+			const canAutoStart = this.#state.signedIn === true && this.#state.signOutError === null;
+			const requiredOrg = canAutoStart ? singleRequiredOrganization(this.#state.profile) : undefined;
+			this.#pendingAutoOrgStart = canAutoStart && this.#state.profile === null;
 			if (requiredOrg) {
 				// Start single required-org authorization immediately so SSO/personal-disabled
 				// accounts flow straight into approval without leaving the app model-less.
@@ -1025,10 +1068,13 @@ export class AccountService {
 			if (neededInteraction) this.#options.focusApp();
 			this.#set({ organizationSwitch: { status: "finishing", ...targetMeta } });
 			await client.dispose().catch(() => undefined);
-			await this.#read(client);
+			if (!current()) return { switched: false };
+			const readOutcome = await this.#readAuthoritative(client, current);
 			if (!current()) return { switched: false };
 			const confirmed =
-				this.#state.signedIn === true && organizationMatches(this.#state.profile, organizationId);
+				readOutcome.kind !== "stale" &&
+				this.#state.signedIn === true &&
+				organizationMatches(this.#state.profile, organizationId);
 			if (confirmed) {
 				this.#set({ organizationSwitch: ORG_IDLE });
 				return { switched: true };
@@ -1064,7 +1110,6 @@ export class AccountService {
 			if (error instanceof KiloUnauthorizedError) {
 				this.#orgAttemptID = undefined;
 				this.#markExpired();
-				this.#set({ organizationSwitch: ORG_IDLE });
 				return { switched: false };
 			}
 			// A dropped or 500 reply during completion may hide a committed switch; reconcile once.
@@ -1074,28 +1119,26 @@ export class AccountService {
 				error instanceof ManagedRateLimited ||
 				(error instanceof ManagedOrganizationError && !error.retryable);
 			if (!terminal) {
-				const pendingID = this.#orgAttemptID;
-				this.#orgAttemptID = undefined;
-				await this.#read(client);
+				// Keep #orgAttemptID intact while reconciling so Cancel / Sign-out still cancels it on the CLI.
+				const reconciled = await this.#readAuthoritative(client, current);
 				if (!current()) return { switched: false };
 				if (
+					reconciled.kind !== "stale" &&
 					this.#state.signedIn === true &&
 					organizationMatches(this.#state.profile, organizationId)
 				) {
+					this.#orgAttemptID = undefined;
 					await client.dispose().catch(() => undefined);
-					await this.#read(client);
-					if (current()) this.#set({ organizationSwitch: ORG_IDLE });
+					if (!current()) return { switched: false };
+					await this.#readAuthoritative(client, current);
+					if (!current()) return { switched: false };
+					this.#set({ organizationSwitch: ORG_IDLE });
 					return { switched: true };
 				}
-				// Re-retain attemptID if we never proved it dead so Cancel / Retry cleans it up.
-				if (pendingID !== undefined) this.#orgAttemptID = pendingID;
 			} else {
 				this.#orgAttemptID = undefined;
 			}
-			const message =
-				error instanceof ManagedRateLimited
-					? error.userMessage
-					: errorMessage(error, "Could not switch Kilo organization.");
+			const message = organizationSwitchErrorMessage(error);
 			const retryable = error instanceof ManagedOrganizationError ? error.retryable : true;
 			this.#set({
 				organizationSwitch: {
@@ -1220,6 +1263,13 @@ export class AccountService {
 			signInExpired: false,
 		});
 		this.#needsReconcile = false;
+		if (this.#pendingAutoOrgStart && accountStatus.signOutError === null) {
+			this.#pendingAutoOrgStart = false;
+			const requiredOrg = singleRequiredOrganization(profile);
+			if (requiredOrg) {
+				void this.selectOrganization(requiredOrg.id);
+			}
+		}
 		return record({ kind: "signed_in" });
 	}
 
@@ -1233,6 +1283,13 @@ export class AccountService {
 	 * Kilo CLI and VS Code keep them too. Signing in again replaces them.
 	 */
 	#markExpired(patch: Partial<Pick<AccountState, "signOutError" | "legacyAccount">> = {}): void {
+		this.#pendingAutoOrgStart = false;
+		const client = this.#options.client();
+		const attemptID = this.#orgAttemptID;
+		this.#abandonOrganizationSwitch();
+		if (client && attemptID !== undefined) {
+			void client.cancelOrganization(attemptID).catch(() => undefined);
+		}
 		this.#set({
 			signedIn: false,
 			profile: null,

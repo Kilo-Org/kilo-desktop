@@ -79,13 +79,36 @@ export function formatRenewalDate(iso: string): string {
 	return date.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
+export function sameOrganizationId(
+	a: string | null | undefined,
+	b: string | null | undefined,
+): boolean {
+	if (a == null || b == null) return a == null && b == null;
+	return a.toLowerCase() === b.toLowerCase();
+}
+
 export function buildOrgOptions(profile: KiloProfile, personalLabel = "Personal"): OrgOption[] {
 	const orgs = profile.profile.organizations ?? [];
 	const context = profile.clientContext;
-	const locked = context?.status === "available" && context.lockedOrganizationId !== null;
+	if (context?.status === "available" && context.lockedOrganizationId !== null) {
+		const lockedId = context.lockedOrganizationId;
+		const match = orgs.find((org) => sameOrganizationId(org.id, lockedId));
+		if (match) {
+			return [
+				{
+					value: match.id,
+					label: match.name,
+					description: formatOrganizationRole(match.role),
+				},
+			];
+		}
+		if (context.lockedOrganization) {
+			return [{ value: lockedId, label: context.lockedOrganization.name }];
+		}
+		return [];
+	}
 	if (orgs.length === 0) return [];
 	const personal =
-		!locked &&
 		profile.profile.hasPersonalAccount !== false &&
 		(context?.status !== "available" || context.hasPersonalAccount);
 	return [
@@ -104,7 +127,12 @@ export function buildOrgOptions(profile: KiloProfile, personalLabel = "Personal"
  * triggers authorization.
  */
 export function resolveCurrentOrgValue(profile: KiloProfile): string | null {
-	if (profile.currentOrgId) return profile.currentOrgId;
+	if (profile.currentOrgId) {
+		const matched = buildOrgOptions(profile).find((option) =>
+			sameOrganizationId(option.value, profile.currentOrgId),
+		);
+		return matched ? matched.value : profile.currentOrgId;
+	}
 	const context = profile.clientContext;
 	const locked = context?.status === "available" && context.lockedOrganizationId !== null;
 	const personal =

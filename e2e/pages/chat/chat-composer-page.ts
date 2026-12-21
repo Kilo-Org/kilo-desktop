@@ -24,6 +24,7 @@ import {
 
 import { boxOf } from "../../utils/boxes.js";
 import { verifyNamedChromeButton } from "../../utils/chrome-controls.js";
+import type { Locator } from "@playwright/test";
 import {
 	clearActiveWorkspace,
 	createAndActivateWorkspace,
@@ -370,6 +371,52 @@ export class ChatComposerPage {
 			expectedMessage,
 			{ message: `The chat error should explain "${expectedMessage}"` },
 		);
+	}
+
+	async verifyAttachControl(): Promise<void> {
+		await verifyNamedChromeButton("Add attachment");
+	}
+
+	async verifySendAccessibleName(): Promise<void> {
+		await expectElementToHaveAttribute(this.sendButton(), "aria-label", "Send message", {
+			message: 'Send should expose the accessible name "Send message"',
+		});
+	}
+
+	async clearComposer(): Promise<void> {
+		await clear(this.messageInput());
+	}
+
+	/** Each chrome control renders exactly once, inside the window and unobscured. */
+	async verifyComposerControlsInBounds(): Promise<void> {
+		const controls: Array<[string, Locator]> = [
+			["attach", this.addAttachmentButton()],
+			["send", this.sendButton()],
+			["agent", getLocatorByTestId("kilo-agent-selector-trigger", { onlyVisible: true })],
+			["model", getLocatorByTestId("kilo-model-selector-trigger", { onlyVisible: true })],
+			["approval", getLocatorByTestId("kilo-approval-selector-trigger", { onlyVisible: true })],
+		];
+		for (const [name, control] of controls) {
+			await expectElementToHaveCount(control, 1, {
+				message: `Exactly one ${name} control should render`,
+			});
+			const usable = await control.evaluate((element) => {
+				const rect = element.getBoundingClientRect();
+				const hit = document.elementFromPoint(
+					rect.left + rect.width / 2,
+					rect.top + rect.height / 2,
+				);
+				const inWindow =
+					rect.left >= 0 &&
+					rect.top >= 0 &&
+					rect.right <= window.innerWidth &&
+					rect.bottom <= window.innerHeight;
+				return inWindow && hit !== null && (hit === element || element.contains(hit));
+			});
+			expect(usable, `The ${name} control should sit inside the window and not be obscured`).toBe(
+				true,
+			);
+		}
 	}
 
 	async verifySendDisabled(): Promise<void> {

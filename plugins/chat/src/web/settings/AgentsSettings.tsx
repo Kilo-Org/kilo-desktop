@@ -43,6 +43,7 @@ import { useModelCatalog } from "../selection/composer-selection";
 import type { AgentLibrary, LibraryAgent } from "./agent-library";
 import { AgentPage } from "./AgentPage";
 import { toast } from "@kilo-desktop/ui/components/sonner";
+import { GlobalDefaultAgent } from "./GlobalDefaultAgent";
 import { NewAgentDialog } from "./NewAgentDialog";
 import { useAgentLibrary } from "./useAgentLibrary";
 
@@ -62,7 +63,10 @@ type Dialog = { kind: "new"; copy?: LibraryAgent };
  * config folder and can be edited, duplicated and deleted; the organization's
  * can be duplicated; built-ins can be duplicated or turned off in the app.
  */
-export function AgentsSettings({ title }: { title?: string } = {}) {
+export function AgentsSettings({
+	title,
+	showDefaultAgent = false,
+}: { title?: string; showDefaultAgent?: boolean } = {}) {
 	const agents = useAgentLibrary();
 	const { catalog } = useModelCatalog();
 	const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -184,6 +188,7 @@ export function AgentsSettings({ title }: { title?: string } = {}) {
 			{actionError ? <FieldError>{actionError}</FieldError> : null}
 			{agents.library ? (
 				<>
+					{showDefaultAgent ? <GlobalDefaultAgent library={agents.library} /> : null}
 					<AgentSection title="My agents" description="Saved on this machine. Only you see these.">
 						{agents.library.mine.length > 0 ? (
 							rowsFor("mine", agents.library.mine)

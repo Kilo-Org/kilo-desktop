@@ -6,6 +6,8 @@ import { defineExtensionPoint, implementation } from "@kilo-desktop/kernel";
 export interface AgentLibraryProps {
 	/** The page's title in the breadcrumbs, e.g. "Agents". */
 	readonly title?: string;
+	/** Shows the default agent every workspace starts with (Global Defaults). */
+	readonly showDefaultAgent?: boolean;
 }
 
 /**

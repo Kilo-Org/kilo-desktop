@@ -203,7 +203,10 @@ function GlobalAgents({ page, onBack }: { page: PageInfo; onBack(): void }) {
 		<div {...target} className="min-w-0">
 			<NestedSettingsTrail label={page.title} onSectionSelect={onBack}>
 				{library ? (
-					<RenderContribution contribution={library} props={{ title: page.title }} />
+					<RenderContribution
+						contribution={library}
+						props={{ title: page.title, showDefaultAgent: true }}
+					/>
 				) : (
 					<GlobalElsewhere
 						title="Agents"

@@ -136,6 +136,7 @@ export const GLOBAL_DEFAULT_SETTINGS = [
 	"mcp",
 	"memoryModel",
 	"commitPrompt",
+	"defaultAgent",
 ] as const;
 export type GlobalDefaultSetting = (typeof GLOBAL_DEFAULT_SETTINGS)[number];
 
@@ -205,6 +206,18 @@ export const WorkspaceConfig = defineDomainObject({
 			}),
 			memorySettingsSchema,
 		),
+		/** The agent new sessions start with (`default_agent`), next to what is inherited. */
+		defaultAgent: method(
+			scopeInput,
+			z.object({ own: z.string().nullable(), inherited: z.string().nullable() }),
+		),
+		/** Sets (a name) or clears (null) the scope's default agent. */
+		setDefaultAgent: method(
+			scopeInput.extend({ agent: z.string().min(1).nullable() }),
+			z.object({ own: z.string().nullable(), inherited: z.string().nullable() }),
+		),
+		/** The agents a workspace's kilo.json turns off (`agent.<name>.disable`). */
+		disabledAgents: method(workspaceInput, z.object({ names: z.array(z.string()) })),
 		/** For each Global Default, the workspaces that override it. */
 		globalOverrides: method(z.object({}), globalOverridesSchema),
 		/** The permission decisions made in the workspace's chats, newest first. */

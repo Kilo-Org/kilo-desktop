@@ -127,6 +127,14 @@ export function activateWorkspaceConfig(
 			defaultAgent: models.defaultAgent,
 		};
 	};
+	const readDefaultAgent = async (scope: string | null) => {
+		const global = stringAt((await readConfig(globalDir)).default_agent);
+		if (scope === null) return { own: global, inherited: null };
+		return {
+			own: stringAt((await readConfig(primaryFolder(scope))).default_agent),
+			inherited: global,
+		};
+	};
 	const readMemorySettings = async (scope: string | null): Promise<MemorySettings> => {
 		const global = memoryValues(await readConfig(globalDir));
 		if (scope === null)
@@ -201,6 +209,23 @@ export function activateWorkspaceConfig(
 				await reload(workspaceId);
 				return scopedModels(workspaceId);
 			},
+			defaultAgent: ({ workspaceId }) => readDefaultAgent(workspaceId),
+			setDefaultAgent: async ({ workspaceId, agent }) => {
+				await editConfig(folderOf(workspaceId), () => [
+					[["default_agent"], agent === null ? undefined : agent],
+				]);
+				await reload(workspaceId);
+				return readDefaultAgent(workspaceId);
+			},
+			disabledAgents: async ({ workspaceId }) => {
+				const config = await readConfig(primaryFolder(workspaceId));
+				const agents = isRecord(config.agent) ? config.agent : {};
+				return {
+					names: Object.entries(agents)
+						.filter(([, agent]) => isRecord(agent) && agent.disable === true)
+						.map(([name]) => name),
+				};
+			},
 			memorySettings: ({ workspaceId }) => readMemorySettings(workspaceId),
 			setMemorySettings: async ({ workspaceId, memoryModel, commitPrompt }) => {
 				const valueOf = (next: string | null) => (next === null ? undefined : next);
@@ -232,6 +257,7 @@ export function activateWorkspaceConfig(
 					mcp: [],
 					memoryModel: [],
 					commitPrompt: [],
+					defaultAgent: [],
 				};
 				await Promise.all(
 					workspaceFolders().map(async ({ workspaceId, folder }) => {
@@ -253,6 +279,7 @@ export function activateWorkspaceConfig(
 						const memory = memoryValues(config);
 						add("memoryModel", memory.memoryModel);
 						add("commitPrompt", memory.commitPrompt ? "Custom prompt" : null);
+						add("defaultAgent", stringAt(config.default_agent));
 					}),
 				);
 				return { overrides };

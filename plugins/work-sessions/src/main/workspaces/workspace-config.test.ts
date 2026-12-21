@@ -654,6 +654,7 @@ describe("Global Defaults", () => {
 			mcp: [],
 			memoryModel: [],
 			commitPrompt: [],
+			defaultAgent: [],
 		});
 	});
 
@@ -689,6 +690,29 @@ describe("Global Defaults", () => {
 			own: { memoryModel: null, commitPrompt: "Use Conventional Commits." },
 			inherited: { memoryModel: null, commitPrompt: null },
 		});
+	});
+
+	it("sets a workspace's default agent next to the global one, and lists its switched-off agents", async () => {
+		const { config, workspaceId } = await setUp(
+			{
+				"kilo.json": JSON.stringify({ agent: { ask: { disable: true }, plan: { model: "a/b" } } }),
+			},
+			{ "kilo.json": JSON.stringify({ default_agent: "code" }) },
+		);
+
+		await expect(config.defaultAgent({ workspaceId })).resolves.toEqual({
+			own: null,
+			inherited: "code",
+		});
+		await config.setDefaultAgent({ workspaceId, agent: "plan" });
+		await expect(config.defaultAgent({ workspaceId })).resolves.toEqual({
+			own: "plan",
+			inherited: "code",
+		});
+		await expect(config.disabledAgents({ workspaceId })).resolves.toEqual({ names: ["ask"] });
+		expect((await config.globalOverrides({})).overrides.defaultAgent).toEqual([
+			{ workspaceId, value: "plan" },
+		]);
 	});
 
 	it("reloads the workspace's folder after a workspace change", async () => {

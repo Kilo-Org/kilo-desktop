@@ -6,6 +6,7 @@ import { SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
 import { BotIcon } from "lucide-react";
 import {
 	AgentLibrary,
+	WorkspaceSettingsPage,
 	ModelPicker,
 	PaneKind,
 	WorkSessionAction,
@@ -31,6 +32,7 @@ import { createFocusTakeover } from "./reading/reading-ui";
 import { ChatServices } from "./runtime/chat-services";
 import { SettingsModelPicker } from "./selection/SettingsModelPicker";
 import { AgentsSettings } from "./settings/AgentsSettings";
+import { WorkspaceAgentsPage } from "./settings/WorkspaceAgentsPage";
 import { createChatSessionStarter } from "./starter/ChatSessionStarter";
 import { createSubagentPane, SubagentIcon } from "./subagents/SubagentPane";
 import { BUILTIN_TOOL_RENDERERS } from "./tools/builtin-renderers";
@@ -100,6 +102,10 @@ export const chatWebEntry = definePlugin({
 			icon: BotIcon,
 		});
 		sdk.extensions.implement(AgentLibrary, "agents", AgentsSettings);
+		sdk.extensions.implement(WorkspaceSettingsPage, "agents", {
+			component: WorkspaceAgentsPage,
+			icon: BotIcon,
+		});
 		sdk.extensions.implement(
 			WorkSessionStarter,
 			"composer",

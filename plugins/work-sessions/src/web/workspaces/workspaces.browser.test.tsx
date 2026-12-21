@@ -120,6 +120,7 @@ const emptyOverrides: GlobalOverrides["overrides"] = {
 	mcp: [],
 	memoryModel: [],
 	commitPrompt: [],
+	defaultAgent: [],
 };
 
 /** Stands in for kilo.work-sessions' main workspaces area: workspaces kept in memory. */
@@ -264,6 +265,9 @@ function fakeWorkspacesMain(
 								...options.overrides,
 							},
 						}),
+						defaultAgent: () => ({ own: null, inherited: null }),
+						setDefaultAgent: () => ({ own: null, inherited: null }),
+						disabledAgents: () => ({ names: [] }),
 						memorySettings: () => memory,
 						setMemorySettings: ({ workspaceId: _id, ...changes }) => {
 							calls.setMemorySettings(changes);

@@ -362,4 +362,33 @@ describe("Settings → Agents", () => {
 		);
 		expect(shared.map((request) => request.directory)).toEqual(["/projects/app"]);
 	});
+
+	it("sets the default agent every workspace starts with, in Global Defaults", async () => {
+		const server = new FakeKiloServer();
+		server.agents = [
+			{ name: "code", mode: "primary", native: true },
+			{ name: "ask", mode: "primary", native: true },
+		];
+		server.install();
+		await page.viewport(1280, 900);
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const host = await renderInKernel(
+			<QueryClientProvider client={client}>
+				<AgentsSettings showDefaultAgent />
+			</QueryClientProvider>,
+			{ core: { server }, workSessions: { workspaceConfig: true } },
+		);
+		const row = page.getByRole("group", { name: "Default agent" });
+		await expect.element(row.getByText("Used by all")).toBeVisible();
+
+		await row.getByRole("combobox", { name: "Default agent" }).click();
+		await page.getByRole("option", { name: "Ask" }).click();
+
+		await vi.waitFor(() =>
+			expect(host.workSessions.calls.setDefaultAgent).toHaveBeenCalledWith({
+				workspaceId: null,
+				agent: "ask",
+			}),
+		);
+	});
 });

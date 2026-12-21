@@ -235,7 +235,7 @@ export function WorkspaceSettingsDialog({
 							) : page.contributed ? (
 								<RenderContribution
 									contribution={page.contribution!}
-									props={{ workspace }}
+									props={{ workspace, onLeave: onClose }}
 									select={(implementation: WorkspaceSettingsPageImplementation) =>
 										implementation.component
 									}

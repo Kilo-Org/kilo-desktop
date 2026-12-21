@@ -1,7 +1,7 @@
 import { createKiloClient } from "@kilocode/sdk/v2/client";
 
 import { profileSchema, type ServerConnection } from "../../contracts";
-import { errorMessage, KiloUnauthorizedError, type KiloAccountClient } from "./account-service";
+import { KiloUnauthorizedError, type KiloAccountClient } from "./account-service";
 import {
 	DEFAULT_RETRY_AFTER_SECONDS,
 	ManagedAccountMismatch,

@@ -732,11 +732,12 @@ describe("Workspace settings", () => {
 		it("turns memory on, then adds, edits and forgets notes", async () => {
 			const { memoryCalls } = await openPage({ instructionFiles: [] });
 			const memory = settings().getByTestId("workspace-memory");
-			await expect.element(memory.getByRole("button", { name: "New memory" })).toBeDisabled();
+			await expect.element(memory.getByText(/Memory is off in this workspace/)).toBeVisible();
+			await expect.element(memory.getByText(/outside the repo/)).toBeVisible();
 
 			await memory.getByRole("switch", { name: "Use memory" }).click();
 			await vi.waitFor(() => expect(memoryCalls.setEnabled).toHaveBeenCalledWith(true));
-			await expect.element(memory.getByText(/outside the repo/)).toBeVisible();
+			await expect.element(memory.getByRole("switch", { name: "Use memory" })).toBeChecked();
 
 			await memory.getByRole("button", { name: "New memory" }).click();
 			await page.getByRole("textbox", { name: "Memory" }).fill("Use pnpm, never npm");
@@ -788,6 +789,17 @@ describe("Workspace settings", () => {
 			await expect
 				.element(prompt.getByRole("button", { name: "Reset Commit message prompt" }))
 				.toBeVisible();
+		});
+
+		it("turns memory on when a note is added while it's off", async () => {
+			const { memoryCalls } = await openPage({ instructionFiles: [] });
+
+			await settings().getByRole("button", { name: "New memory" }).click();
+			await page.getByRole("textbox", { name: "Memory" }).fill("Use pnpm");
+			await page.getByRole("button", { name: "Save" }).click();
+
+			await expect.element(settings().getByText("Use pnpm", { exact: true })).toBeVisible();
+			expect(memoryCalls.setEnabled).toHaveBeenCalledWith(true);
 		});
 
 		it("explains how to start when there are no instruction files", async () => {

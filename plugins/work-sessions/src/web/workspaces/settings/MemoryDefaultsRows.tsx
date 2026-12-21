@@ -23,9 +23,12 @@ const selectModelNames = (state: ModelsState) => state.models;
 export function MemoryDefaultsRows({
 	scope,
 	badge,
+	between,
 }: {
 	scope: SettingsScope;
 	badge?: (setting: "memoryModel" | "commitPrompt") => ReactNode;
+	/** Rows shown between the memory model and the commit message prompt (instruction files). */
+	between?: ReactNode;
 }) {
 	const { settings, error, save } = useMemorySettings(scope);
 	const renderPicker = useModelPicker();
@@ -98,6 +101,7 @@ export function MemoryDefaultsRows({
 					{badge ? <span className="flex w-32 justify-end">{badge("memoryModel")}</span> : null}
 				</SummaryCard.Actions>
 			</SummaryCard.Row>
+			{between}
 			<CommitPromptRow
 				value={own.commitPrompt}
 				placeholder={inherited.commitPrompt ?? "Kilo's own: Conventional Commits"}

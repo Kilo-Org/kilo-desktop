@@ -28,7 +28,10 @@ import {
 } from "@kilo-desktop/ui/components/select";
 import { Switch } from "@kilo-desktop/ui/components/switch";
 import { Textarea } from "@kilo-desktop/ui/components/textarea";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SettingsPageHeader,
+	SettingsSection,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { InstructionFile, Workspace } from "../../../contracts";
@@ -36,6 +39,7 @@ import { SettingsGroup, SUMMARY_CARD_SURFACE, SummaryCard } from "./settings-ui"
 import { MemoryDefaultsRows } from "./MemoryDefaultsRows";
 import { useInstructionFiles } from "./useInstructionFiles";
 import { useProjectMemory } from "./useProjectMemory";
+import { OriginLabel } from "./WorkspaceModels";
 import { timeAgo, useNow } from "./WorkspacePermissions";
 import { GlobalDefaultsLink } from "./settings-scope";
 
@@ -68,15 +72,19 @@ export function WorkspaceMemoryInstructions({ workspace }: { workspace: Workspac
 				title="Memory & Instructions"
 				description="Notes agents keep about this project and read at the start of every session."
 			/>
-			<SettingsGroup
-				title="Memory"
+			<SettingsSection
+				title={
+					<span className="flex items-center gap-2">
+						Memory
+						<OriginLabel origin="workspace-only" />
+					</span>
+				}
 				data-qa-id="workspace-memory"
 				actions={
 					<Button
 						type="button"
-						variant="outline"
 						size="sm"
-						disabled={!enabled || memory.busy}
+						disabled={!memory.memory || memory.busy}
 						onClick={() => setEditing({})}
 					>
 						<PlusIcon data-icon="inline-start" aria-hidden />
@@ -84,6 +92,18 @@ export function WorkspaceMemoryInstructions({ workspace }: { workspace: Workspac
 					</Button>
 				}
 			>
+				<p className="text-muted-foreground -mt-1 flex items-center gap-1 px-4 text-xs">
+					Kept on this computer, outside the repo, so git never shares it.
+					{memory.reveal ? (
+						<button
+							type="button"
+							onClick={memory.reveal}
+							className="text-foreground decoration-foreground/30 underline underline-offset-2"
+						>
+							Show in folder
+						</button>
+					) : null}
+				</p>
 				<ul className={SUMMARY_CARD_SURFACE}>
 					<li>
 						<SummaryCard.Row>
@@ -103,28 +123,11 @@ export function WorkspaceMemoryInstructions({ workspace }: { workspace: Workspac
 							</SummaryCard.Actions>
 						</SummaryCard.Row>
 					</li>
-					{memory.memory ? (
-						<li>
-							<SummaryCard.Row>
-								<SummaryCard.Content>
-									<SummaryCard.Description className="line-clamp-none">
-										Kept on this computer, outside the repo, so git never shares it. Turning memory
-										off keeps the notes.
-									</SummaryCard.Description>
-								</SummaryCard.Content>
-								{memory.reveal ? (
-									<SummaryCard.Actions>
-										<Button type="button" variant="ghost" size="sm" onClick={memory.reveal}>
-											Show in folder
-										</Button>
-									</SummaryCard.Actions>
-								) : null}
-							</SummaryCard.Row>
-						</li>
-					) : null}
-					{enabled && notes.length === 0 ? (
+					{notes.length === 0 ? (
 						<li className="text-muted-foreground px-4 py-3 text-sm">
-							No notes yet. Agents add them as they learn about the project, or add one here.
+							{enabled
+								? "No notes yet. Agents add them as they learn about the project, or add one with New memory."
+								: "Memory is off in this workspace. Turn it on, or add a note with New memory."}
 						</li>
 					) : null}
 					{notes.map((note) => (
@@ -139,55 +142,28 @@ export function WorkspaceMemoryInstructions({ workspace }: { workspace: Workspac
 					))}
 				</ul>
 				{memory.error ? <FieldError>{memory.error}</FieldError> : null}
-			</SettingsGroup>
+			</SettingsSection>
 			<SettingsGroup title="Instructions">
 				<SummaryCard.Group>
-					<MemoryDefaultsRows scope={scope} />
-				</SummaryCard.Group>
-			</SettingsGroup>
-			<SettingsGroup
-				title="Instruction files"
-				description={
-					<span className="flex items-center gap-1">
-						This workspace's files load first, then Global Defaults' files.
-						<GlobalDefaultsLink page="memory" label="Open instructions in Global Defaults" />
-					</span>
-				}
-				actions={
-					instructions.canAdd ? (
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							onClick={() => void instructions.addFiles()}
-						>
-							<PlusIcon data-icon="inline-start" aria-hidden />
-							Add file
-						</Button>
-					) : null
-				}
-			>
-				{instructions.files === null ? null : instructions.files.length === 0 ? (
-					<p className={cn(SUMMARY_CARD_SURFACE, "text-muted-foreground px-4 py-3 text-sm")}>
-						No instruction files yet. Add an AGENTS.md to the primary folder, or add a file here.
-					</p>
-				) : (
-					<ul className={SUMMARY_CARD_SURFACE}>
-						{instructions.files.map((file) => (
-							<InstructionFileRow
-								key={`${file.scope}:${file.entry}`}
-								file={file}
-								onRemove={() => instructions.removeFile(file.entry)}
+					<MemoryDefaultsRows
+						scope={scope}
+						between={
+							<InstructionFilesField
+								files={instructions.files}
+								canAdd={instructions.canAdd}
+								onAdd={() => void instructions.addFiles()}
+								onRemove={instructions.removeFile}
 							/>
-						))}
-					</ul>
-				)}
+						}
+					/>
+				</SummaryCard.Group>
 				{instructions.error ? <FieldError>{instructions.error}</FieldError> : null}
 			</SettingsGroup>
 			{editing ? (
 				<MemoryNoteDialog
 					{...(editing.note ? { note: editing.note } : {})}
 					onSave={async (text, group) => {
+						if (!enabled && !(await memory.setEnabled(true))) return;
 						if (await memory.save(text, group, editing.note?.key)) setEditing(null);
 					}}
 					onClose={() => setEditing(null)}
@@ -322,6 +298,56 @@ function MemoryNoteDialog({
 	);
 }
 
+/** Instruction files, as one field of the Instructions card: this workspace's, then Global Defaults'. */
+function InstructionFilesField({
+	files,
+	canAdd,
+	onAdd,
+	onRemove,
+}: {
+	files: readonly InstructionFile[] | null;
+	canAdd: boolean;
+	onAdd(): void;
+	onRemove(entry: string): void;
+}) {
+	return (
+		<div className="flex flex-col" data-qa-id="instruction-files">
+			<SummaryCard.Row>
+				<SummaryCard.Content>
+					<SummaryCard.Title>Instruction files</SummaryCard.Title>
+					<SummaryCard.Description className="flex items-center gap-1">
+						This workspace's files load first, then Global Defaults' files.
+						<GlobalDefaultsLink page="memory" label="Open instructions in Global Defaults" />
+					</SummaryCard.Description>
+				</SummaryCard.Content>
+				{canAdd ? (
+					<SummaryCard.Actions>
+						<Button type="button" variant="outline" size="sm" onClick={onAdd}>
+							<PlusIcon data-icon="inline-start" aria-hidden />
+							Add file
+						</Button>
+					</SummaryCard.Actions>
+				) : null}
+			</SummaryCard.Row>
+			{files === null ? null : files.length === 0 ? (
+				<p className="text-muted-foreground -mt-1 px-4 pb-3 text-sm">
+					No instruction files yet. Add an AGENTS.md to the primary folder, or add a file here.
+				</p>
+			) : (
+				<ul className="-mt-1 flex flex-col gap-1 px-4 pb-3">
+					{files.map((file) => (
+						<InstructionFileRow
+							key={`${file.scope}:${file.entry}`}
+							file={file}
+							onRemove={() => onRemove(file.entry)}
+						/>
+					))}
+				</ul>
+			)}
+		</div>
+	);
+}
+
 function InstructionFileRow({ file, onRemove }: { file: InstructionFile; onRemove(): void }) {
 	const isGlobal = file.scope === "global";
 	const removable = !isGlobal && file.source === "config";
@@ -333,7 +359,10 @@ function InstructionFileRow({ file, onRemove }: { file: InstructionFile; onRemov
 					? "Found automatically. Delete or rename the file to stop agents reading it."
 					: (file.path ?? file.entry)
 			}
-			className="flex h-11 items-center gap-2 pr-3 pl-4"
+			className={cn(
+				"flex h-8 items-center gap-2 rounded-md pl-2.5",
+				isGlobal ? "bg-foreground/[0.03] pr-2.5" : "bg-foreground/[0.06] pr-1.5",
+			)}
 		>
 			<span
 				className={cn(

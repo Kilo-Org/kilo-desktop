@@ -23,16 +23,15 @@ test.beforeEach(async ({ appShellPage, utsAuthPage }) => {
 });
 
 test.describe("UTS managed sign-in", () => {
-	test("verifies transport reachability of the pinned bundled Kilo CLI while the stub is detached @smoke", async ({
+	test("verifies the managed-wire contract of the pinned bundled Kilo CLI while the stub is detached @smoke", async ({
 		utsAuth,
 		utsAuthPage,
 	}) => {
 		// The launch env names a case-variant issuer the Kilo server manager must
 		// scrub; the real CLI still answers, so the app settles signed out rather
-		// than crashing or hanging on the account read. This is a transport-only
-		// check of the pinned 7.8.40 binary: real managed-wire contract assertions
-		// and an isolated OS credential store replace it once a compatible managed
-		// CLI (> 7.8.44) is bundled.
+		// than crashing or hanging on the account read. With the stub detached,
+		// the pinned CLI itself must answer with the managed (UTS) account wire
+		// this app requires: a `uts` block reporting the fresh profile signed out.
 		await utsAuth.verifyLaunchEnvValue(
 			"kilo_cli_token_issuer",
 			"legacy",
@@ -49,8 +48,9 @@ test.describe("UTS managed sign-in", () => {
 		);
 		// With only the bundled CLI answering, prove it is the pinned binary the
 		// server manager started and that its own loopback account route returns
-		// HTTP 200 JSON behind the app's Basic credential. The UI's signed-out row
-		// alone cannot tell that apart from a failed read.
+		// the managed-wire contract (HTTP 200 JSON with a signed-out `uts` block)
+		// behind the app's Basic credential. The UI's signed-out row alone cannot
+		// tell that apart from a failed read or a legacy-wire answer.
 		await utsAuthPage.verifyRealCliAccountStatus();
 		await utsAuth.attach();
 		await utsAuth.refreshAccount();

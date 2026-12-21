@@ -932,15 +932,14 @@ export class UtsAuthPage {
 	}
 
 	/**
-	 * Proves the real bundled CLI answers the account read: the server manager
-	 * started the pinned binary, it answers its loopback auth-status route with
-	 * HTTP 200 JSON behind its Basic credential, and the pinned version is the
-	 * one running. Run with the auth stub detached, so only the real CLI answers.
-	 *
-	 * Transport reachability only: the pinned 7.8.40 predates the managed wire,
-	 * so the body can hold no `uts` block. Real managed-wire contract assertions
-	 * and an isolated OS credential store replace this once a compatible managed
-	 * CLI (> 7.8.44) is bundled.
+	 * Proves the real bundled CLI answers the account read on the managed
+	 * (UTS) wire: the server manager started the pinned binary, it answers its
+	 * loopback auth-status route with HTTP 200 JSON behind its Basic
+	 * credential, the pinned version is the one running, and the body carries
+	 * a `uts` block reporting this fresh profile signed out. Run with the auth
+	 * stub detached, so only the real CLI answers. The per-profile XDG and
+	 * `KILO_TEST_HOME` launch env keep the CLI's account store isolated, so a
+	 * signed-out answer is the only correct one here.
 	 */
 	async verifyRealCliAccountStatus(): Promise<void> {
 		const connection = await this.serverConnection();
@@ -993,9 +992,15 @@ export class UtsAuthPage {
 				`The pinned Kilo CLI should report the account as signed out; got ${answer.text}`,
 			);
 		}
-		if ("uts" in status) {
+		const uts = status.uts;
+		if (typeof uts !== "object" || uts === null || Array.isArray(uts)) {
 			throw new Error(
-				`The pinned 7.8.40 Kilo CLI reported a managed uts block; got ${answer.text}`,
+				`The pinned Kilo CLI should report a managed uts block; got ${answer.text}`,
+			);
+		}
+		if ((uts as Record<string, unknown>).state !== "signed_out") {
+			throw new Error(
+				`The pinned Kilo CLI should report the managed account as signed out; got ${answer.text}`,
 			);
 		}
 	}

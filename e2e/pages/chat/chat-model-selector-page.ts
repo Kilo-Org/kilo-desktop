@@ -78,6 +78,10 @@ function formatTokenLimit(value: number): string {
  */
 export class ChatModelSelectorPage {
 	private readonly trigger = () => getLocatorByTestId(chatModelSelectorData.locators.triggerTestId);
+	private readonly modelValue = () => this.trigger().locator('[data-slot="model-selector-value"]');
+	private readonly modelName = () => this.trigger().locator('[data-slot="model-selector-name"]');
+	private readonly currentModelOption = () =>
+		getLocator('[data-qa-id^="kilo-model-option-"][data-current="true"]');
 	private readonly menu = () => getLocatorByTestId(chatModelSelectorData.locators.menuTestId);
 	/** Base UI marks a popup `data-closed` while its exit animation runs. */
 	private readonly closingMenu = () => this.menu().and(getLocator("[data-closed]"));
@@ -176,7 +180,7 @@ export class ChatModelSelectorPage {
 
 	/** The id of the mounted option the picker marks as current, if one is rendered. */
 	private async readMountedCurrentOptionId(): Promise<string | null> {
-		const selected = getLocator('[data-qa-id^="kilo-model-option-"][data-current="true"]');
+		const selected = this.currentModelOption();
 		if (!(await isElementVisible(selected))) return null;
 		const qaId = await getAttribute(selected, "data-qa-id");
 		return qaId ? qaId.slice(MODEL_OPTION_TEST_ID_PREFIX.length) : null;
@@ -184,13 +188,10 @@ export class ChatModelSelectorPage {
 
 	/** The selected model's provider-qualified id and name, from the trigger and the current row. */
 	async readSelectedModel(): Promise<{ id: string; name: string }> {
-		const value = this.trigger().locator('[data-slot="model-selector-value"]');
-		if ((await getAttribute(value, "data-model-selected")) !== "true") {
+		if ((await getAttribute(this.modelValue(), "data-model-selected")) !== "true") {
 			throw new Error("The composer has no selected model to capture.");
 		}
-		const name = (
-			await getText(this.trigger().locator('[data-slot="model-selector-name"]'))
-		).trim();
+		const name = (await getText(this.modelName())).trim();
 		if (!name) throw new Error("The composer model selector shows no model name to capture.");
 		let id = await this.readMountedCurrentOptionId();
 		if (!id) {

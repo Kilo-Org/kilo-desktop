@@ -1,8 +1,13 @@
 import { useState } from "react";
-import { SearchIcon } from "lucide-react";
+import { ChevronDownIcon, SearchIcon } from "lucide-react";
 
 import { Badge } from "@kilo-desktop/ui/components/badge";
 import { Button } from "@kilo-desktop/ui/components/button";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@kilo-desktop/ui/components/collapsible";
 import { Input } from "@kilo-desktop/ui/components/input";
 import { SUMMARY_CARD_SURFACE } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
@@ -13,6 +18,7 @@ import {
 	type EffectivePermissionRule,
 	type LayerId,
 	type PermissionAction,
+	type SourcedPermissionRule,
 } from "../model/precedence";
 import {
 	ACTION_BADGE_CLASS,
@@ -24,8 +30,63 @@ import {
 type ActionFilter = "all" | PermissionAction;
 
 const ACTION_FILTERS: readonly ActionFilter[] = ["all", "allow", "ask", "deny"];
+const INLINE_SHADOWED_LIMIT = 4;
+
+function ShadowedRuleList({ losers }: { readonly losers: readonly SourcedPermissionRule[] }) {
+	return (
+		<div
+			className="border-border-subtle mt-0.5 space-y-1 border-l-2 pl-3"
+			data-qa-id="config-explorer-shadowed-list"
+		>
+			{losers.map((shadow) => (
+				<div
+					key={shadow.id}
+					className="text-muted-foreground flex min-w-0 items-center gap-2 text-xs"
+				>
+					<Badge
+						variant="outline"
+						className={cn(
+							"h-4 shrink-0 px-1.5 font-mono text-[10px] uppercase line-through opacity-75",
+							ACTION_BADGE_CLASS[shadow.action],
+						)}
+					>
+						{shadow.action}
+					</Badge>
+					<code
+						title={`${shadow.permission} : ${shadow.pattern}`}
+						className="min-w-0 truncate font-mono text-[11px] line-through"
+					>
+						{shadow.permission} : {shadow.pattern}
+					</code>
+					<div className="ml-auto flex shrink-0 items-center gap-1.5">
+						{shadow.owner ? (
+							<Badge variant="secondary" className="h-4 px-1.5 font-mono text-[10px]">
+								{shadow.owner}
+							</Badge>
+						) : null}
+						<Badge
+							variant="outline"
+							title={
+								shadow.note
+									? `L${LAYER_RANK[shadow.layer]} ${LAYER_SHORT_LABEL[shadow.layer]} — ${shadow.note}`
+									: `L${LAYER_RANK[shadow.layer]} ${LAYER_SHORT_LABEL[shadow.layer]}`
+							}
+							className={cn(
+								"h-4 px-1.5 font-mono text-[10px] opacity-80",
+								LAYER_BADGE_CLASS[shadow.layer],
+							)}
+						>
+							L{LAYER_RANK[shadow.layer]}
+						</Badge>
+					</div>
+				</div>
+			))}
+		</div>
+	);
+}
 
 function PermissionRuleRow({ rule }: { readonly rule: EffectivePermissionRule }) {
+	const [shadowedOpen, setShadowedOpen] = useState(false);
 	const losers = rule.shadowed;
 	const detailTitle = [
 		rule.toolTitle ? `${rule.toolTitle}${rule.toolKey ? ` (${rule.toolKey})` : ""}` : null,
@@ -94,51 +155,31 @@ function PermissionRuleRow({ rule }: { readonly rule: EffectivePermissionRule })
 				</div>
 			</div>
 
-			{losers.length > 0 ? (
-				<div
-					className="border-border-subtle mt-0.5 space-y-1 border-l-2 pl-3"
-					data-qa-id="config-explorer-shadowed-list"
-				>
-					{losers.map((shadow) => (
-						<div
-							key={shadow.id}
-							className="text-muted-foreground flex min-w-0 items-center gap-2 text-xs"
-						>
-							<Badge
-								variant="outline"
-								className={cn(
-									"h-4 shrink-0 px-1.5 font-mono text-[10px] uppercase line-through opacity-75",
-									ACTION_BADGE_CLASS[shadow.action],
-								)}
-							>
-								{shadow.action}
-							</Badge>
-							<code
-								title={`${shadow.permission} : ${shadow.pattern}`}
-								className="min-w-0 truncate font-mono text-[11px] line-through"
-							>
-								{shadow.permission} : {shadow.pattern}
-							</code>
-							<div className="ml-auto flex shrink-0 items-center gap-1.5">
-								{shadow.owner ? (
-									<Badge variant="secondary" className="h-4 px-1.5 font-mono text-[10px]">
-										{shadow.owner}
-									</Badge>
-								) : null}
-								<Badge
-									variant="outline"
-									title={`L${LAYER_RANK[shadow.layer]} ${LAYER_SHORT_LABEL[shadow.layer]}`}
-									className={cn(
-										"h-4 px-1.5 font-mono text-[10px] opacity-80",
-										LAYER_BADGE_CLASS[shadow.layer],
-									)}
-								>
-									L{LAYER_RANK[shadow.layer]}
-								</Badge>
-							</div>
-						</div>
-					))}
-				</div>
+			{losers.length > 0 && losers.length <= INLINE_SHADOWED_LIMIT ? (
+				<ShadowedRuleList losers={losers} />
+			) : losers.length > INLINE_SHADOWED_LIMIT ? (
+				<Collapsible open={shadowedOpen} onOpenChange={setShadowedOpen}>
+					<CollapsibleTrigger
+						render={
+							<Button
+								type="button"
+								variant="ghost"
+								size="xs"
+								className="text-muted-foreground h-5 w-fit gap-1 px-1.5 text-[11px]"
+								data-qa-id="config-explorer-shadowed-toggle"
+							/>
+						}
+					>
+						{losers.length} overridden rules
+						<ChevronDownIcon
+							className={cn("size-3 transition-transform", shadowedOpen && "rotate-180")}
+							aria-hidden="true"
+						/>
+					</CollapsibleTrigger>
+					<CollapsibleContent>
+						<ShadowedRuleList losers={losers} />
+					</CollapsibleContent>
+				</Collapsible>
 			) : null}
 		</div>
 	);

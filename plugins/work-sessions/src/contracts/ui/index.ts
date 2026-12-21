@@ -3,6 +3,7 @@ export * from "./commands";
 export * from "./layout-presets";
 export * from "./new-work-session";
 export * from "./notifications";
+export * from "./pane-arrangement";
 export * from "./pane-kind";
 export * from "./resource-actions";
 export * from "./window";

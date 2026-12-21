@@ -69,6 +69,28 @@ describe("kilo.core/config-inspection", () => {
 		);
 
 		const chats = new FakeKiloChats();
+		chats.configByDirectory[projectDir] = {
+			plugin: ["@kilocode/kilo-indexing"],
+			mcp: {
+				corp: {
+					type: "remote",
+					url: "https://mcp.corp.local",
+					headers: { Authorization: "Bearer live-secret-token" },
+				},
+			},
+		};
+		chats.agentsByDirectory[projectDir] = [
+			{
+				name: "plan",
+				displayName: "Plan",
+				mode: "primary",
+				native: true,
+				permission: [
+					{ permission: "*", pattern: "*", action: "deny" },
+					{ permission: "edit", pattern: ".kilo/plans/*.md", action: "allow" },
+				],
+			},
+		];
 		const toolPlugin = testPlugin("kilo.sample", {
 			manifest: {
 				contributes: {
@@ -178,6 +200,37 @@ describe("kilo.core/config-inspection", () => {
 			},
 		});
 
+		// Live effective config from GET /config with secrets redacted before IPC
+		expect(snapshot.liveConfig.status).toBe("loaded");
+		expect(snapshot.liveConfig.config).toEqual({
+			plugin: ["@kilocode/kilo-indexing"],
+			mcp: {
+				corp: {
+					type: "remote",
+					url: "https://mcp.corp.local",
+					headers: { Authorization: REDACTED },
+				},
+			},
+		});
+		expect(snapshot.liveConfig.rawRedacted).not.toContain("live-secret-token");
+
+		// Layer 6 live agents catalog from GET /agent scoped to the inspected directory
+		expect(snapshot.agents).toEqual({
+			status: "loaded",
+			agents: [
+				{
+					name: "plan",
+					displayName: "Plan",
+					mode: "primary",
+					native: true,
+					permission: [
+						{ permission: "*", pattern: "*", action: "deny" },
+						{ permission: "edit", pattern: ".kilo/plans/*.md", action: "allow" },
+					],
+				},
+			],
+		});
+
 		// Layer 7: Per-session permissions
 		expect(snapshot.sessionPermission?.status).toBe("loaded");
 		expect(snapshot.sessionPermission?.chatId).toBe(created.id);
@@ -241,6 +294,15 @@ describe("kilo.core/config-inspection", () => {
 		expect(snapshot.inlineContent.source).toBe("preview");
 		expect(snapshot.inlineContent.config).toMatchObject({
 			permission: { "bash*": { "tar *": "ask" } },
+		});
+		expect(snapshot.liveConfig).toEqual({
+			status: "server-stopped",
+			config: null,
+			rawRedacted: null,
+		});
+		expect(snapshot.agents).toEqual({
+			status: "server-stopped",
+			agents: [],
 		});
 		expect(snapshot.sessionPermission).toEqual({
 			chatId: "ses_1",
@@ -369,5 +431,131 @@ describe("kilo.core/config-inspection", () => {
 		expect(unreadable.configDir.exists).toBe(true);
 		expect(unreadable.configDir.config).toBeNull();
 		expect(unreadable.configDir.parseError).toBe("Could not read configuration file.");
+	});
+
+	it("isolates live agent and config lookup failures without failing inspection", async () => {
+		const chats = new FakeKiloChats();
+		chats.failing.add("listAgents");
+		chats.failing.add("getConfig");
+		const { kernel } = await bootAgent({ chats, waitForServer: true });
+
+		const snapshot = await kernel.kernelSdk.domainObjects
+			.get(KiloConfigInspection)!
+			.methods.inspect(undefined);
+
+		expect(snapshot.agents).toMatchObject({
+			status: "unavailable",
+			agents: [],
+		});
+		expect(snapshot.agents.error).toBeTruthy();
+		expect(snapshot.liveConfig).toMatchObject({
+			status: "unavailable",
+			config: null,
+			rawRedacted: null,
+		});
+		expect(snapshot.liveConfig.error).toBeTruthy();
+		expect(snapshot.inlineContent.config).toBeTruthy();
+	});
+
+	it("merges coexisting user-global files in Kilo load order and walks L3 ancestors up to the git root", async () => {
+		const repoRoot = await tempDir("kilo-mono-");
+		const subDir = path.join(repoRoot, "packages", "web");
+		await mkdir(path.join(repoRoot, ".git"), { recursive: true });
+		await mkdir(path.join(repoRoot, ".kilo"), { recursive: true });
+		await mkdir(path.join(subDir, ".kilo"), { recursive: true });
+
+		await writeFile(
+			path.join(repoRoot, "kilo.json"),
+			JSON.stringify({
+				permission: { root_only: "allow", shared: "ask" },
+				instructions: ["ROOT.md"],
+			}),
+		);
+		await writeFile(
+			path.join(subDir, ".kilo", "kilo.jsonc"),
+			JSON.stringify({
+				permission: { shared: "deny", sub_only: "allow" },
+				instructions: ["SUB.md"],
+			}),
+		);
+
+		const { kernel, storage } = await bootAgent({ waitForServer: true });
+		const userConfigDir = path.join(storage, "user-config");
+		await mkdir(userConfigDir, { recursive: true });
+		await writeFile(
+			path.join(userConfigDir, "config.json"),
+			JSON.stringify({ permission: { from_cfg: "allow", override_me: "ask" } }),
+		);
+		await writeFile(
+			path.join(userConfigDir, "kilo.json"),
+			JSON.stringify({ permission: { from_kilo_json: "allow", override_me: "deny" } }),
+		);
+		await writeFile(
+			path.join(userConfigDir, "kilo.jsonc"),
+			JSON.stringify({ permission: { from_kilo_jsonc: "allow" } }),
+		);
+		await writeFile(
+			path.join(userConfigDir, "opencode.json"),
+			JSON.stringify({ permission: { from_oc_json: "allow" } }),
+		);
+
+		const snapshot = await kernel.kernelSdk.domainObjects
+			.get(KiloConfigInspection)!
+			.methods.inspect({ directory: subDir });
+
+		// L2 merges all coexisting files in userConfigDirectory in Kilo's load order
+		expect(snapshot.userGlobal.exists).toBe(true);
+		expect(snapshot.userGlobal.files).toEqual([
+			path.join(userConfigDir, "config.json"),
+			path.join(userConfigDir, "kilo.json"),
+			path.join(userConfigDir, "kilo.jsonc"),
+			path.join(userConfigDir, "opencode.json"),
+		]);
+		expect(snapshot.userGlobal.config).toEqual({
+			permission: {
+				from_cfg: "allow",
+				override_me: "deny",
+				from_kilo_json: "allow",
+				from_kilo_jsonc: "allow",
+				from_oc_json: "allow",
+			},
+		});
+
+		// L3 merges repo-root kilo.json -> nested subDir/.kilo/kilo.jsonc
+		expect(snapshot.project?.exists).toBe(true);
+		expect(snapshot.project?.files).toEqual([
+			path.join(repoRoot, "kilo.json"),
+			path.join(subDir, ".kilo", "kilo.jsonc"),
+		]);
+		expect(snapshot.project?.config).toEqual({
+			permission: {
+				root_only: "allow",
+				shared: "deny",
+				sub_only: "allow",
+			},
+			instructions: ["ROOT.md", "SUB.md"],
+		});
+	});
+
+	it("blocks symlinks in a nested repo folder that escape into a sibling directory under the git root", async () => {
+		const repoRoot = await tempDir("kilo-symlink-mono-");
+		const subDir = path.join(repoRoot, "packages", "app");
+		const siblingDir = path.join(repoRoot, "packages", "secrets");
+		await mkdir(path.join(repoRoot, ".git"), { recursive: true });
+		await mkdir(path.join(subDir, ".kilo"), { recursive: true });
+		await mkdir(siblingDir, { recursive: true });
+		const siblingSecret = path.join(siblingDir, "private.json");
+		await writeFile(siblingSecret, JSON.stringify({ secretNote: "sibling-must-not-be-read" }));
+		await symlink(siblingSecret, path.join(subDir, ".kilo", "kilo.json"));
+
+		const { kernel } = await bootAgent({ waitForServer: true });
+		const snapshot = await kernel.kernelSdk.domainObjects
+			.get(KiloConfigInspection)!
+			.methods.inspect({ directory: subDir });
+
+		expect(snapshot.project?.exists).toBe(true);
+		expect(snapshot.project?.config).toBeNull();
+		expect(snapshot.project?.rawRedacted).toBeNull();
+		expect(snapshot.project?.parseError).toMatch(/outside/i);
 	});
 });

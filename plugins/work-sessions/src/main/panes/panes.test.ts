@@ -282,6 +282,142 @@ describe("panes", () => {
 		});
 	});
 
+	it("prunes closed panes from the persisted layout and clears it when the last pane closes", async () => {
+		const { panes, workSession, of } = await boot();
+		const target = { workSessionId: workSession.id };
+		const first = await panes.methods.open({ ...target, kind: "test.panes/terminal" });
+		const second = await panes.methods.open({ ...target, kind: "test.panes/editor" });
+		const layout = createLayout([
+			{ id: first.id, kind: "tool", title: first.title },
+			{ id: second.id, kind: "document", title: second.title },
+		]);
+		await panes.methods.setLayout({ ...target, layout: serializeLayout(layout) });
+
+		await panes.methods.close({ ...target, paneId: first.id });
+		const afterFirstClose = parseLayoutJson(of()?.layout);
+		expect(afterFirstClose?.groups.flatMap((group) => group.tabs.map((tab) => tab.id))).toEqual([
+			second.id,
+		]);
+
+		await panes.methods.close({ ...target, paneId: second.id });
+		expect(of()?.panes).toEqual([]);
+		expect(of()?.layout).toBeNull();
+	});
+
+	it("drops stale pane references in setLayout and refuses to create a record for an unopened session", async () => {
+		const { panes, workSession, of } = await boot();
+		const target = { workSessionId: workSession.id };
+		const staleOnly = createLayout([{ id: "pane_gone", kind: "agent", title: "Gone" }]);
+
+		await panes.methods.setLayout({ ...target, layout: serializeLayout(staleOnly) });
+		expect(of()).toBeUndefined();
+
+		const live = await panes.methods.open({ ...target, kind: "test.panes/terminal" });
+		const mixed = createLayout([
+			{ id: "pane_gone", kind: "agent", title: "Gone" },
+			{ id: live.id, kind: "tool", title: live.title },
+		]);
+		await panes.methods.setLayout({ ...target, layout: serializeLayout(mixed) });
+		const pruned = parseLayoutJson(of()?.layout);
+		expect(pruned?.groups.flatMap((group) => group.tabs.map((tab) => tab.id))).toEqual([live.id]);
+
+		await panes.methods.close({ ...target, paneId: live.id });
+		await panes.methods.setLayout({ ...target, layout: serializeLayout(staleOnly) });
+		expect(of()?.layout).toBeNull();
+	});
+
+	it("prunes stale layout references when loading persisted panes", async () => {
+		const storage = storageWithWorkspaces();
+		const livePane = {
+			id: "pane_live",
+			kind: "test.panes/terminal",
+			title: "Terminal",
+			metadata: {},
+			ordinal: 1,
+		};
+		const mixedLayout = serializeLayout(
+			createLayout([
+				{ id: "pane_stale", kind: "agent", title: "Stale" },
+				{ id: livePane.id, kind: "tool", title: livePane.title },
+			]),
+		);
+		const emptiedLayout = serializeLayout(
+			createLayout([{ id: "pane_stale", kind: "agent", title: "Stale" }]),
+		);
+		storage.saved.set("panes", {
+			byWorkSession: {
+				wses_mixed: {
+					panes: [livePane],
+					activePaneId: livePane.id,
+					layout: mixedLayout,
+					arrangement: "tiles",
+				},
+				wses_emptied: {
+					panes: [],
+					activePaneId: null,
+					layout: emptiedLayout,
+					arrangement: "tiles",
+				},
+			},
+		});
+
+		const { of } = await boot(storage);
+
+		expect(
+			parseLayoutJson(of("wses_mixed")?.layout)?.groups.flatMap((group) =>
+				group.tabs.map((tab) => tab.id),
+			),
+		).toEqual([livePane.id]);
+		expect(of("wses_emptied")?.layout).toBeNull();
+	});
+
+	it("leaves non-PaneLayout and invalid-arrangement raw disk layouts intact when loading or mutating other sessions", async () => {
+		const storage = storageWithWorkspaces();
+		const staleLayout = serializeLayout(
+			createLayout([{ id: "pane_stale", kind: "agent", title: "Stale" }]),
+		);
+		const emptyCustomDesktop = {
+			panes: [],
+			activePaneId: null,
+			layout: '{"desktopVersion":2}',
+			arrangement: "kilo.work-session-desktop/desktop",
+		};
+		const staleCustomArrangement = {
+			panes: [],
+			activePaneId: null,
+			layout: staleLayout,
+			arrangement: "kilo.work-session-desktop/desktop",
+		};
+		const staleInvalidArrangement = {
+			panes: [],
+			activePaneId: null,
+			layout: staleLayout,
+			arrangement: "",
+		};
+		storage.saved.set("panes", {
+			byWorkSession: {
+				wses_empty_custom: emptyCustomDesktop,
+				wses_stale_custom: staleCustomArrangement,
+				wses_stale_invalid: staleInvalidArrangement,
+			},
+		});
+
+		const { panes, workSession, of } = await boot(storage);
+
+		expect(of("wses_empty_custom")?.layout).toBe('{"desktopVersion":2}');
+		expect(of("wses_stale_custom")?.layout).toBeNull();
+		expect(of("wses_stale_invalid")?.layout).toBeNull();
+
+		await panes.methods.open({ workSessionId: workSession.id, kind: "test.panes/terminal" });
+		const persisted = storage.saved.get("panes") as { byWorkSession: Record<string, unknown> };
+		expect(persisted.byWorkSession.wses_empty_custom).toEqual(emptyCustomDesktop);
+		expect(persisted.byWorkSession.wses_stale_custom).toEqual({
+			...staleCustomArrangement,
+			layout: null,
+		});
+		expect(persisted.byWorkSession.wses_stale_invalid).toEqual(staleInvalidArrangement);
+	});
+
 	it("opens objects in the highest-priority matching opener's pane, reusing the object's pane", async () => {
 		const { panes, workSession, of } = await boot();
 		const open = (ref: { type: string; id: string }) =>
@@ -331,7 +467,7 @@ describe("panes", () => {
 		expect(of()).toBeUndefined();
 	});
 
-	it("falls back unknown arrangement to tiles while preserving panes, layout, activePaneId, and untouched disk data across mutations", async () => {
+	it("preserves custom arrangements and extra fields on disk across mutations, and falls back invalid arrangements to tiles", async () => {
 		const storage = storageWithWorkspaces();
 		const desktopPane = {
 			id: "pane_desktop_1",
@@ -347,17 +483,17 @@ describe("panes", () => {
 			arrangement: "kilo.work-session-desktop/desktop",
 			arrangementData: { windows: { pane_desktop_1: { x: 0, y: 0, width: 640, height: 480 } } },
 		};
-		const tilesWithFuture = {
+		const invalidArrangementEntry = {
 			panes: [desktopPane],
 			activePaneId: desktopPane.id,
 			layout: null,
-			arrangement: "tiles",
+			arrangement: "",
 			futureMeta: { version: 3 },
 		};
 		storage.saved.set("panes", {
 			byWorkSession: {
 				wses_desktop: desktopEntry,
-				wses_tiles_future: tilesWithFuture,
+				wses_invalid_arrangement: invalidArrangementEntry,
 			},
 		});
 
@@ -367,20 +503,26 @@ describe("panes", () => {
 			panes: [desktopPane],
 			activePaneId: desktopPane.id,
 			layout: '{"groups":[]}',
+			arrangement: "kilo.work-session-desktop/desktop",
+		});
+		expect(of("wses_invalid_arrangement")).toEqual({
+			panes: [desktopPane],
+			activePaneId: desktopPane.id,
+			layout: null,
 			arrangement: "tiles",
 		});
 
-		// Non-arrangement updates on a known-arrangement entry also preserve extra future fields.
+		// Non-arrangement updates on an entry with extra future fields preserve them on disk.
 		await panes.methods.update({
-			workSessionId: "wses_tiles_future",
+			workSessionId: "wses_invalid_arrangement",
 			paneId: desktopPane.id,
 			status: "busy",
 		});
-		const persistedTilesFuture = storage.saved.get("panes") as {
+		const persistedInvalid = storage.saved.get("panes") as {
 			byWorkSession: Record<string, Record<string, unknown>>;
 		};
-		expect(persistedTilesFuture.byWorkSession.wses_tiles_future).toMatchObject({
-			arrangement: "tiles",
+		expect(persistedInvalid.byWorkSession.wses_invalid_arrangement).toMatchObject({
+			arrangement: "",
 			futureMeta: { version: 3 },
 		});
 
@@ -461,7 +603,7 @@ describe("panes", () => {
 			panes: [validPane],
 			activePaneId: validPane.id,
 			layout: null,
-			arrangement: "tiles",
+			arrangement: "kilo.work-session-desktop/desktop",
 		});
 		expect(of("wses_unrecoverable_null")).toBeUndefined();
 		expect(of("wses_unrecoverable_shape")).toBeUndefined();

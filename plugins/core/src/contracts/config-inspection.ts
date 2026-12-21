@@ -17,6 +17,8 @@ export type InspectConfigInput = z.input<typeof inspectConfigInputSchema>;
 
 export const configFileLayerSchema = z.object({
 	path: z.string(),
+	/** All coexisting files merged for this layer when more than one exists. */
+	files: z.array(z.string()).optional(),
 	exists: z.boolean(),
 	/** Parsed, secret-redacted config object; null when absent or unparseable. */
 	config: z.record(z.string(), z.unknown()).nullable(),
@@ -52,6 +54,32 @@ export const sessionPermissionLayerSchema = z.object({
 });
 export type SessionPermissionLayer = z.output<typeof sessionPermissionLayerSchema>;
 
+export const inspectedAgentSchema = z.object({
+	name: z.string(),
+	displayName: z.string().optional(),
+	mode: z.enum(["primary", "subagent", "all"]),
+	native: z.boolean().optional(),
+	hidden: z.boolean().optional(),
+	/** Full resolved permission ruleset returned by Kilo's `GET /agent` for this agent. */
+	permission: z.array(permissionRuleSchema),
+});
+export type InspectedAgent = z.output<typeof inspectedAgentSchema>;
+
+export const inspectedAgentsLayerSchema = z.object({
+	status: z.enum(["loaded", "server-stopped", "unavailable"]),
+	agents: z.array(inspectedAgentSchema),
+	error: z.string().optional(),
+});
+export type InspectedAgentsLayer = z.output<typeof inspectedAgentsLayerSchema>;
+
+export const liveConfigLayerSchema = z.object({
+	status: z.enum(["loaded", "server-stopped", "unavailable"]),
+	config: z.record(z.string(), z.unknown()).nullable(),
+	rawRedacted: z.string().nullable(),
+	error: z.string().optional(),
+});
+export type LiveConfigLayer = z.output<typeof liveConfigLayerSchema>;
+
 export const desktopToolInfoSchema = z.object({
 	key: z.string(),
 	pluginId: z.string(),
@@ -71,6 +99,8 @@ export const configInspectionSnapshotSchema = z.object({
 	project: configFileLayerSchema.nullable(),
 	configDir: configDirLayerSchema,
 	inlineContent: inlineConfigLayerSchema,
+	liveConfig: liveConfigLayerSchema,
+	agents: inspectedAgentsLayerSchema,
 	sessionPermission: sessionPermissionLayerSchema.nullable(),
 	desktopTools: z.array(desktopToolInfoSchema),
 });

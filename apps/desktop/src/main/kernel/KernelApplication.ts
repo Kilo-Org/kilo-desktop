@@ -62,6 +62,7 @@ import {
 } from "../platform/featureStorage.js";
 import { HttpClient } from "../platform/HttpClient.js";
 import { createLogger, getLogFilePath } from "../platform/logger.js";
+import { MacUpdateFeed } from "../platform/MacUpdateFeed.js";
 import type { PreferencesStore } from "../platform/PreferencesStore.js";
 import { installProxyAgent } from "../platform/proxyAgent.js";
 import { signalReleaseSmokeReady } from "../platform/release-smoke.js";
@@ -530,6 +531,9 @@ export class KernelApplication {
 				this.#app.metadata.isPackaged && {
 					linuxPackageFormat: readLinuxPackageFormat(process.resourcesPath),
 				}),
+			...(process.platform === "darwin" && {
+				macFeed: new MacUpdateFeed(path.join(this.#storageRoot, "squirrel-mac-feed")),
+			}),
 			...(process.platform === "win32" && {
 				windowsFeed: new WindowsUpdateFeed({
 					directory: path.join(this.#storageRoot, "squirrel-feed"),

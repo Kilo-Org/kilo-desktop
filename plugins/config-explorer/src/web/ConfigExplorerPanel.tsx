@@ -21,6 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kilo-desktop/ui/compo
 
 import { ConfigExplorerInspector } from "../contracts";
 import {
+	discoverAvailableAgentsFromSnapshot,
 	filterConfigSectionsByLayer,
 	filterPermissionsByLayer,
 	resolveConfigExplorerModel,
@@ -152,7 +153,11 @@ export function ConfigExplorerPanel() {
 		);
 	}
 
-	const model = snapshot ? resolveConfigExplorerModel(snapshot, { agent: selectedAgent }) : null;
+	const availableAgents = snapshot ? discoverAvailableAgentsFromSnapshot(snapshot) : ["code"];
+	const effectiveAgent = availableAgents.includes(selectedAgent)
+		? selectedAgent
+		: (availableAgents[0] ?? "code");
+	const model = snapshot ? resolveConfigExplorerModel(snapshot, { agent: effectiveAgent }) : null;
 	const visiblePermissions = model
 		? filterPermissionsByLayer(model.effectivePermissions, selectedLayer)
 		: [];
@@ -210,7 +215,7 @@ export function ConfigExplorerPanel() {
 					selectedChatId={effectiveChatId}
 					onSelectChatId={setSelectedChatId}
 					agents={model?.availableAgents ?? ["code"]}
-					selectedAgent={selectedAgent}
+					selectedAgent={effectiveAgent}
 					onSelectAgent={setSelectedAgent}
 					loading={loading}
 					onRefresh={() => setRefreshNonce((value) => value + 1)}
@@ -291,6 +296,7 @@ export function ConfigExplorerPanel() {
 							<TabsContent value="raw" className="min-w-0">
 								<RawLayersTab
 									layers={model.layers}
+									liveConfig={model.liveConfig}
 									selectedLayer={selectedLayer}
 									onRevealPath={revealPath}
 									writeClipboard={writeClipboard}

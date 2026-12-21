@@ -181,11 +181,11 @@ class FakeKiloAccount implements KiloAccountClient {
 	}
 	completeOrganization(_attemptID: string, signal: AbortSignal) {
 		if (this.orgCompleteError) return Promise.reject(this.orgCompleteError);
-		const deferred = Promise.withResolvers<void>();
-		this.#orgApprove = deferred.resolve;
-		this.#orgReject = deferred.reject;
-		signal.addEventListener("abort", () => deferred.reject(new Error("aborted")));
-		return deferred.promise;
+		return new Promise<void>((resolve, reject) => {
+			this.#orgApprove = resolve;
+			this.#orgReject = reject;
+			signal.addEventListener("abort", () => reject(new Error("aborted")));
+		});
 	}
 	async cancelOrganization(attemptID?: string) {
 		this.orgCancelCalls.push(attemptID);

@@ -882,7 +882,9 @@ export class AccountService {
 						this.#state.profile.profile.email.toLowerCase() === verifiedEmail.toLowerCase()));
 			if (attributed) this.#options.onSignedIn();
 			const canAutoStart = this.#state.signedIn === true && this.#state.signOutError === null;
-			const requiredOrg = canAutoStart ? singleRequiredOrganization(this.#state.profile) : undefined;
+			const requiredOrg = canAutoStart
+				? singleRequiredOrganization(this.#state.profile)
+				: undefined;
 			this.#pendingAutoOrgStart = canAutoStart && this.#state.profile === null;
 			if (requiredOrg) {
 				// Start single required-org authorization immediately so SSO/personal-disabled

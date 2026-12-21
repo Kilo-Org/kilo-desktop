@@ -79,10 +79,7 @@ export function formatRenewalDate(iso: string): string {
 	return date.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
-export function buildOrgOptions(
-	profile: KiloProfile,
-	personalLabel = "Personal",
-): OrgOption[] {
+export function buildOrgOptions(profile: KiloProfile, personalLabel = "Personal"): OrgOption[] {
 	const orgs = profile.profile.organizations ?? [];
 	const context = profile.clientContext;
 	const locked = context?.status === "available" && context.lockedOrganizationId !== null;

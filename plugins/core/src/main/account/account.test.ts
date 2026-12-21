@@ -2338,7 +2338,9 @@ describe("managed organization authorization and switching", () => {
 		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
 
 		const signingIn = accountOf(kernel).methods.signIn(undefined);
-		await vi.waitFor(() => expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"));
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().deviceSignIn.status).toBe("waiting"),
+		);
 		account.approve();
 		await signingIn;
 

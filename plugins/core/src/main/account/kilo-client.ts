@@ -74,11 +74,7 @@ const ORG_ERROR_MESSAGES: Readonly<Record<string, string>> = {
 	unavailable: "Kilo account service is temporarily unavailable. Try again shortly.",
 };
 
-function organizationFailureError(
-	response: Response,
-	body: unknown,
-	fallback: string,
-): Error {
+function organizationFailureError(response: Response, body: unknown, fallback: string): Error {
 	if (response.status === 401) {
 		return new KiloUnauthorizedError(wireMessage(body) ?? "Your Kilo sign-in is inactive.");
 	}

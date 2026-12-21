@@ -583,9 +583,13 @@ describe("organization selection and required authorization", () => {
 			},
 		});
 
-		await expect.element(page.getByTestId("kilo-account-org-device-code")).toHaveTextContent("KILO-9876");
+		await expect
+			.element(page.getByTestId("kilo-account-org-device-code"))
+			.toHaveTextContent("KILO-9876");
 		await page.getByTestId("kilo-account-org-copy-code").click();
-		await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith({ text: "KILO-9876" }, expect.anything()));
+		await vi.waitFor(() =>
+			expect(writeText).toHaveBeenCalledWith({ text: "KILO-9876" }, expect.anything()),
+		);
 		await page.getByTestId("kilo-account-org-open-browser").click();
 		await vi.waitFor(() =>
 			expect(openExternal).toHaveBeenCalledWith(

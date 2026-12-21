@@ -518,9 +518,7 @@ describe("the Kilo account client's policy-scoped profile and organization wire"
 				lockedOrganizationId: null,
 			},
 		};
-		const client = createKiloAccountClient(
-			await listen(seen, {}, {}, {}, true, {}, policyProfile),
-		);
+		const client = createKiloAccountClient(await listen(seen, {}, {}, {}, true, {}, policyProfile));
 
 		const result = await client.profile();
 		expect(result.policyOrganization).toBe(true);
@@ -583,23 +581,14 @@ describe("the Kilo account client's policy-scoped profile and organization wire"
 
 	it("rejects non-web organization approval URLs while retaining attemptID", async () => {
 		const client = createKiloAccountClient(
-			await listen(
-				[],
-				{},
-				{},
-				{},
-				true,
-				{},
-				undefined,
-				{
-					status: "pending",
-					attemptID: "org-bad-url",
-					kind: "device",
-					url: "javascript:alert(1)",
-					code: "BCDF-GHJK",
-					expiresAt: 1_900_000_000_000,
-				},
-			),
+			await listen([], {}, {}, {}, true, {}, undefined, {
+				status: "pending",
+				attemptID: "org-bad-url",
+				kind: "device",
+				url: "javascript:alert(1)",
+				code: "BCDF-GHJK",
+				expiresAt: 1_900_000_000_000,
+			}),
 		);
 
 		const err = await client

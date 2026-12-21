@@ -6,6 +6,7 @@ import {
 	personalWithOrgProfile,
 	UTS_DEVICE_CODE,
 	UTS_DEVICE_URL,
+	UTS_DISPLAY_NAME,
 	UTS_EMAIL,
 	UTS_ORG_ATTEMPT_ID,
 	UTS_ORG_DEVICE_CODE,
@@ -157,7 +158,8 @@ onboardingTest.describe("UTS onboarding required organization gate", () => {
 	onboardingTest(
 		"blocks Continue in onboarding until the required organization is authorized",
 		async ({ utsAuth, utsAuthPage }) => {
-			await utsAuthPage.completeWelcomeStep();
+			await utsAuthPage.advancePastWelcome();
+			await utsAuthPage.verifySignInWithKiloStep();
 			const callback = utsAuth.gate("callback");
 			const orgStart = utsAuth.gate("orgStart");
 			const orgComplete = utsAuth.gate("orgComplete");
@@ -186,7 +188,7 @@ onboardingTest.describe("UTS onboarding required organization gate", () => {
 			const orgCompleteGate = await orgComplete;
 			await orgCompleteGate.respond(200, true);
 
-			await utsAuthPage.verifyOnboardingSignedIn();
+			await utsAuthPage.verifyOnboardingSignedIn(UTS_DISPLAY_NAME, UTS_EMAIL);
 			await utsAuthPage.clickOnboardingContinue();
 		},
 	);

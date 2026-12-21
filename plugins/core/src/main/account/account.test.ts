@@ -207,6 +207,8 @@ async function boot(
 						chats = sdk.domainObjects.provide(Chats, () => ({
 							initialState: { ready: true, chats: {}, declinedSignInTools: [] },
 							methods: {
+								refreshPendingWakeups: () => false,
+								expirePendingWakeups: () => {},
 								create: unused,
 								setWorktreeBranch: unused,
 								fork: unused,

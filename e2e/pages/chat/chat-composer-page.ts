@@ -65,6 +65,7 @@ export class ChatComposerPage {
 	private readonly highlightedTriggerRow = () =>
 		this.triggerMenu().locator('[role="option"][aria-selected="true"]');
 	private readonly sendButton = () => getLocatorByTestId("kilo-composer-send");
+	private readonly stopButton = () => this.agentPane().getByTestId("kilo-composer-stop");
 	private readonly userMessage = (text: string) =>
 		this.thread().locator('[data-role="user"]').getByText(text, { exact: true });
 	private readonly addAttachmentButton = () =>
@@ -153,6 +154,14 @@ export class ChatComposerPage {
 	async send(text: string): Promise<void> {
 		await this.typeMessage(text);
 		await click(this.sendButton());
+	}
+
+	async stopGenerating(): Promise<void> {
+		await click(this.stopButton());
+	}
+
+	async stopGeneratingIfRunning(): Promise<void> {
+		if (await this.stopButton().isVisible()) await this.stopGenerating();
 	}
 
 	async pressKey(key: string): Promise<void> {

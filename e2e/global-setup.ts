@@ -19,6 +19,7 @@ import { chatAttachmentStubReplies } from "./testdata/chat/attachments.js";
 import { chatChromeStubReplies, chatChromeStubTitles } from "./testdata/chat/chrome-controls.js";
 import { chatFileMentionStubReplies } from "./testdata/chat/file-mentions.js";
 import { chatFirstSendFailureStubErrors } from "./testdata/chat/first-send-failures.js";
+import { KEEP_AWAKE_HELD_PROMPT } from "./testdata/chat/keep-awake.js";
 import * as responseActions from "./testdata/chat/response-actions.js";
 import { chatSendKeysStubReplies } from "./testdata/chat/send-keys.js";
 import { chatSmokeStubReplies, chatSmokeStubTitles } from "./testdata/chat/smoke.js";
@@ -71,7 +72,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 			...chatActiveLayoutStubTitles,
 		},
 		CHAT_COMPLETION_ERRORS,
-		sessionNegativeStubHolds,
+		[...sessionNegativeStubHolds, KEEP_AWAKE_HELD_PROMPT],
 		sessionEdgeStubApprovals,
 	);
 	process.env[CHAT_COMPLETIONS_STUB_URL_ENV] = chatCompletions.url;

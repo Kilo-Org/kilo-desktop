@@ -32,7 +32,7 @@ examples/
 plugins/          Bundled plugins, in layers: kernel → kilo.core → kilo.shell → kilo.work-sessions → kilo.chat → features
 ├── anaconda/     @kilo-desktop/plugin-anaconda kilo.anaconda: the Anaconda account — browser sign-in, the Anaconda API key in the shared Anaconda keyring, its Account settings row — and Anaconda's model catalog for the Local Model Server
 ├── browser/      @kilo-desktop/plugin-browser kilo.browser: Browser panes — web pages, and a workspace's HTML files, in an embedded guest driven through the host's browser
-├── chat/         @kilo-desktop/plugin-chat  kilo.chat: the chat pane — a work session's chats with the agent, drawn from kilo.core
+├── chat/         @kilo-desktop/plugin-chat  kilo.chat: the chat experience — a work session's chats with the agent, drawn from kilo.core, and app-wide controls for their work
 ├── config-explorer/ @kilo-desktop/plugin-config-explorer kilo.config-explorer: Config Explorer panel in the shell's right sidebar inspecting Kilo's config & permission precedence, behind the `developer` flag
 ├── core/         @kilo-desktop/plugin-core  kilo.core: the Kilo CLI server and everything it knows (data only, no UI)
 ├── developer/    @kilo-desktop/plugin-developer kilo.developer: the Developer settings category and the Diagnostics panel in the shell's right sidebar, behind the `developer` flag

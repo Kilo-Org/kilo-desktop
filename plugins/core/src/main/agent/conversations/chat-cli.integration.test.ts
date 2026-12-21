@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -9,8 +11,11 @@ import { createKiloClient } from "@kilocode/sdk/v2/client";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { PermissionRule, ServerConnection } from "../../../contracts";
+import { Chats, type PermissionRule, type ServerConnection } from "../../../contracts";
+import { bootAgent, cleanUpAgents, eventually } from "../../../test/agent/boot";
+import { FakeServer } from "../../../test/agent/fake-server";
 import { getKiloCliArtifact } from "../cli-distribution/artifacts.js";
+import type { KiloEvent } from "./activity";
 import { createKiloChatClient } from "./kilo-chat-client";
 
 const START_TIMEOUT_MS = 60_000;
@@ -45,15 +50,16 @@ interface EventSubscription {
 }
 
 /**
- * What the fakes copy from the bundled CLI's fork (FakeKiloChats and the chat
- * tests' FakeKiloServer): it guards an upgrade that changes it.
+ * What the fakes copy from the bundled CLI (FakeKiloChats and the chat tests'
+ * FakeKiloServer): this guards upgrades that change the protocol.
  */
-describe.skipIf(!kiloExecutable)("forking a chat in the bundled Kilo CLI", () => {
+describe.skipIf(!kiloExecutable)("the bundled Kilo CLI's chat protocol", () => {
 	let home: string;
 	let project: string;
 	let stopServer: (() => Promise<unknown>) | undefined;
 	let connection: ServerConnection;
 	let streams: AbortController;
+	let streamReaders: Promise<void | { error: unknown }>[];
 
 	beforeEach(async () => {
 		// The server reports real paths (macOS's /var is /private/var).
@@ -61,13 +67,18 @@ describe.skipIf(!kiloExecutable)("forking a chat in the bundled Kilo CLI", () =>
 		project = path.join(home, "project");
 		await mkdir(project);
 		streams = new AbortController();
+		streamReaders = [];
 		connection = await serve();
 	}, START_TIMEOUT_MS);
 
 	afterEach(async () => {
 		streams.abort();
+		const results = await Promise.all(streamReaders);
+		await cleanUpAgents();
 		await stopServer?.();
 		await rm(home, { recursive: true, force: true });
+		const errors = results.flatMap((result) => (result ? [result.error] : []));
+		if (errors.length > 0) throw new AggregateError(errors, "CLI event stream failed");
 	});
 
 	async function serve(): Promise<ServerConnection> {
@@ -89,6 +100,7 @@ describe.skipIf(!kiloExecutable)("forking a chat in the bundled Kilo CLI", () =>
 				KILO_DISABLE_AUTOUPDATE: "true",
 				KILO_DISABLE_MODELS_FETCH: "true",
 				KILO_DISABLE_LSP_DOWNLOAD: "true",
+				KILO_DISABLE_DEFAULT_PLUGINS: "true",
 			},
 		});
 		stopServer = () => {
@@ -113,7 +125,7 @@ describe.skipIf(!kiloExecutable)("forking a chat in the bundled Kilo CLI", () =>
 			username: "kilo",
 			password: PASSWORD,
 			version: "",
-			globalDirectory: home,
+			globalDirectory: project,
 			gatewayOrigin: "https://api.kilo.ai",
 		};
 	}
@@ -125,6 +137,21 @@ describe.skipIf(!kiloExecutable)("forking a chat in the bundled Kilo CLI", () =>
 		});
 	}
 
+	function trackStream(read: (signal: AbortSignal) => Promise<void>) {
+		const { signal } = streams;
+		streamReaders.push(
+			read(signal).catch((error: unknown) => {
+				if (
+					signal.aborted &&
+					(error === signal.reason || (error instanceof Error && error.name === "AbortError"))
+				) {
+					return;
+				}
+				return { error };
+			}),
+		);
+	}
+
 	/** The global event stream, with or without the fork-sync skip header. */
 	async function subscribe(skipForkSync: boolean): Promise<EventSubscription> {
 		const subscription: EventSubscription = { messageSyncs: [], chatIds: new Set() };
@@ -132,20 +159,16 @@ describe.skipIf(!kiloExecutable)("forking a chat in the bundled Kilo CLI", () =>
 			signal: streams.signal,
 			...(skipForkSync ? { headers: { "x-kilo-sse-skip-fork-sync": "1" } } : {}),
 		});
-		void (async () => {
-			try {
-				for await (const event of response.stream as AsyncIterable<{ payload?: SyncPayload }>) {
-					const payload = event.payload;
-					const chatId = payload?.syncEvent?.aggregateID ?? payload?.properties?.sessionID;
-					if (chatId) subscription.chatIds.add(chatId);
-					if (payload?.type === "sync" && payload.syncEvent?.type?.startsWith("message.")) {
-						subscription.messageSyncs.push(payload);
-					}
+		trackStream(async () => {
+			for await (const event of response.stream as AsyncIterable<{ payload?: SyncPayload }>) {
+				const payload = event.payload;
+				const chatId = payload?.syncEvent?.aggregateID ?? payload?.properties?.sessionID;
+				if (chatId) subscription.chatIds.add(chatId);
+				if (payload?.type === "sync" && payload.syncEvent?.type?.startsWith("message.")) {
+					subscription.messageSyncs.push(payload);
 				}
-			} catch {
-				// Aborted when the test ends.
 			}
-		})();
+		});
 		return subscription;
 	}
 
@@ -245,6 +268,170 @@ describe.skipIf(!kiloExecutable)("forking a chat in the bundled Kilo CLI", () =>
 		await expect
 			.poll(async () => (await kilo.statuses(project))[fork.id]?.type ?? "idle")
 			.toBe("idle");
+	});
+
+	it("reports a scheduled wakeup on the global stream and only in its directory snapshot", async () => {
+		const chunks = [
+			{
+				role: "assistant",
+				tool_calls: [
+					{
+						index: 0,
+						id: "call_wakeup",
+						type: "function",
+						function: {
+							name: "schedule_wakeup",
+							arguments: JSON.stringify({ delay: "1h", prompt: "Check the result" }),
+						},
+					},
+				],
+			},
+			{ role: "assistant", content: "Scheduled." },
+		];
+		const gateway = createServer(async (request, response) => {
+			const received: Buffer[] = [];
+			for await (const used of request) received.push(used as Buffer);
+			const body = JSON.parse(Buffer.concat(received).toString()) as {
+				messages: { role: string }[];
+				tools?: { function: { name: string } }[];
+			};
+			const schedule =
+				body.tools?.some(({ function: tool }) => tool.name === "schedule_wakeup") &&
+				!body.messages.some(({ role }) => role === "tool");
+			const delta = chunks[schedule ? 0 : 1];
+			response.setHeader("Content-Type", "text/event-stream");
+			for (const choice of [
+				{ index: 0, delta, finish_reason: null },
+				{ index: 0, delta: {}, finish_reason: schedule ? "tool_calls" : "stop" },
+			]) {
+				response.write(
+					`data: ${JSON.stringify({ id: "chatcmpl-1", object: "chat.completion.chunk", model: "test", choices: [choice] })}\n\n`,
+				);
+			}
+			response.end("data: [DONE]\n\n");
+		});
+		await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+		try {
+			const directory = path.join(home, "wakeup-project");
+			const baseURL = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}/v1`;
+			await mkdir(directory);
+			await writeFile(
+				path.join(directory, "kilo.json"),
+				JSON.stringify({
+					model: "test/test",
+					small_model: "test/test",
+					enabled_providers: ["test"],
+					lsp: false,
+					provider: {
+						test: {
+							name: "Test",
+							npm: "@ai-sdk/openai-compatible",
+							options: { baseURL, apiKey: "test" },
+							models: {
+								test: { name: "Test", tool_call: true, limit: { context: 50_000, output: 5_000 } },
+							},
+						},
+					},
+				}),
+			);
+			const auth: (string | null)[] = [];
+			const kilo = createKiloChatClient(connection, (input, init) => {
+				const request = new Request(input, init);
+				auth.push(request.headers.get("authorization"));
+				return fetch(request);
+			});
+			const chatIds = new Set<string>();
+			const wakeups: KiloEvent[] = [];
+			trackStream(async (signal) => {
+				for await (const event of kilo.events(signal)) {
+					if (event.type === "session.wakeup") wakeups.push(event);
+					const id =
+						event.properties.sessionID ??
+						(event.properties.info as { id?: unknown } | undefined)?.id;
+					if (typeof id === "string") chatIds.add(id);
+				}
+			});
+			await untilLive({ chatIds, messageSyncs: [] });
+			const chat = await kilo.createChat(directory, {
+				title: "Wakeup from the CLI",
+				permission: [{ permission: "schedule_wakeup", pattern: "*", action: "allow" }],
+			});
+			await kilo.prompt(directory, chat.id, {
+				model: { providerID: "test", modelID: "test" },
+				parts: [{ type: "text", text: "Schedule the test wakeup" }],
+			});
+			const properties = { sessionID: chat.id, pending: 1 };
+			await expect
+				.poll(() => wakeups, { timeout: 10_000 })
+				.toContainEqual({
+					type: "session.wakeup",
+					directory,
+					properties,
+				});
+			await expect(kilo.wakeups(directory, streams.signal)).resolves.toEqual([properties]);
+			await expect(kilo.wakeups(project, streams.signal)).resolves.toEqual([]);
+			expect(auth).toEqual(
+				Array(2).fill(`Basic ${Buffer.from(`kilo:${PASSWORD}`).toString("base64")}`),
+			);
+		} finally {
+			gateway.closeAllConnections();
+			await new Promise<void>((resolve) => gateway.close(() => resolve()));
+		}
+	});
+
+	it("does not start an overdue cron when refreshing a cold historical Desktop chat", async () => {
+		const directory = path.join(home, "historical-project");
+		await mkdir(directory);
+		await writeFile(path.join(directory, "kilo.json"), JSON.stringify({ enabled_providers: [] }));
+		const chat = await createKiloChatClient(connection).createChat(directory, {
+			metadata: { "kilo-desktop": { workSessionId: "wses_historical" } },
+		});
+		await stopServer?.();
+		// Seed the pinned CLI's storage while stopped, so the task is overdue on restart
+		// without waiting for a timer or opening the project on the new server.
+		const cronDirectory = path.join(home, "data", "kilo", "storage", "cron", chat.id);
+		const id = "wku_000000000000test";
+		const record = path.join(cronDirectory, `${id}.json`);
+		const now = Date.now();
+		const cron = JSON.stringify({
+			id,
+			sessionID: chat.id,
+			directory,
+			prompt: "Run the historical cron",
+			schedule: "10s",
+			recurring: false,
+			dueAt: now - 1_000,
+			expiresAt: now + 60_000,
+			created: now - 11_000,
+		});
+		await mkdir(cronDirectory, { recursive: true });
+		await writeFile(record, cron);
+		connection = await serve();
+		const { kernel } = await bootAgent({
+			agent: {
+				createServer: (input) =>
+					new (class extends FakeServer {
+						override async ensureRunning() {
+							await super.ensureRunning();
+							return connection;
+						}
+					})(input),
+				createChatClient: createKiloChatClient,
+			},
+		});
+		const chats = kernel.kernelSdk.domainObjects.get(Chats)!;
+		await eventually(() => {
+			expect(chats.getState().connected).toBe(true);
+			expect(chats.getState().chats[chat.id]?.directory).toBe(directory);
+		});
+		await expect(readFile(record, "utf8")).resolves.toBe(cron);
+
+		await expect(chats.methods.refreshPendingWakeups(undefined)).resolves.toBe(true);
+		await expect(readFile(record, "utf8")).resolves.toBe(cron);
+
+		// Opening the instance claims the overdue task before asking a model to run it.
+		await createKiloChatClient(connection).statuses(directory);
+		await expect(readFile(record)).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
 	async function messages(chatId: string) {

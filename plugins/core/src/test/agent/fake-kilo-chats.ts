@@ -5,6 +5,7 @@ import type {
 	CreateChatParams,
 	KiloChatClient,
 	StructuredPromptParams,
+	WakeupCount,
 } from "../../main/agent/conversations/kilo-chat-client";
 import type { PendingRequest } from "../../main/agent/conversations/store";
 import type { InspectedAgent, PermissionRequest, PermissionRule } from "../../contracts";
@@ -81,6 +82,9 @@ export class FakeKiloChats implements KiloChatClient {
 	async pendingQuestions(directory?: string) {
 		this.reads.push(`questions ${directory ?? "-"}`);
 		return directory ? [] : this.questions;
+	}
+	async wakeups(_directory: string, _signal: AbortSignal): Promise<WakeupCount[]> {
+		return [];
 	}
 	async *events(signal: AbortSignal): AsyncIterable<KiloEvent> {
 		this.subscriptions += 1;

@@ -246,7 +246,7 @@ overrides:
 
 patchedDependencies:
   '@assistant-ui/react-opencode@0.2.17': cbda43873040994d76e5cc719a35322b1d4398cae4805da27ecf10bacb69197b
-  '@kilocode/sdk@7.8.40': 1c791b8e9a58193763283a24dd78791170ca7609b24a2601cdff52d97c7469cf
+  '@kilocode/sdk@7.10.0': 59d8f79112617078b22b09f079ecda9c7ed8c0d57d63acf5380131dcec03f77d
 
 importers:
 
@@ -1353,8 +1353,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
       '@kilocode/sdk':
-        specifier: 7.8.40
-        version: 7.8.40(patch_hash=1c791b8e9a58193763283a24dd78791170ca7609b24a2601cdff52d97c7469cf)
+        specifier: 7.10.0
+        version: 7.10.0(patch_hash=59d8f79112617078b22b09f079ecda9c7ed8c0d57d63acf5380131dcec03f77d)
       '@lexical/history':
         specifier: ^0.54.0
         version: 0.54.0(typescript@7.0.2)
@@ -1462,8 +1462,8 @@ importers:
   plugins/chat/opencode-sdk-compat:
     dependencies:
       '@kilocode/sdk':
-        specifier: 7.8.40
-        version: 7.8.40(patch_hash=1c791b8e9a58193763283a24dd78791170ca7609b24a2601cdff52d97c7469cf)
+        specifier: 7.10.0
+        version: 7.10.0(patch_hash=59d8f79112617078b22b09f079ecda9c7ed8c0d57d63acf5380131dcec03f77d)
     devDependencies:
       typescript:
         specifier: 'catalog:'
@@ -1554,8 +1554,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/kernel
       '@kilocode/sdk':
-        specifier: 7.8.40
-        version: 7.8.40(patch_hash=1c791b8e9a58193763283a24dd78791170ca7609b24a2601cdff52d97c7469cf)
+        specifier: 7.10.0
+        version: 7.10.0(patch_hash=59d8f79112617078b22b09f079ecda9c7ed8c0d57d63acf5380131dcec03f77d)
       '@launchdarkly/node-client-sdk':
         specifier: ^4.4.8
         version: 4.4.8
@@ -1610,20 +1610,20 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
     optionalDependencies:
       '@kilocode/cli-darwin-arm64':
-        specifier: 7.8.40
-        version: 7.8.40
+        specifier: 7.10.0
+        version: 7.10.0
       '@kilocode/cli-linux-arm64':
-        specifier: 7.8.40
-        version: 7.8.40
+        specifier: 7.10.0
+        version: 7.10.0
       '@kilocode/cli-linux-x64-baseline':
-        specifier: 7.8.40
-        version: 7.8.40
+        specifier: 7.10.0
+        version: 7.10.0
       '@kilocode/cli-windows-arm64':
-        specifier: 7.8.40
-        version: 7.8.40
+        specifier: 7.10.0
+        version: 7.10.0
       '@kilocode/cli-windows-x64-baseline':
-        specifier: 7.8.40
-        version: 7.8.40
+        specifier: 7.10.0
+        version: 7.10.0
 
   plugins/developer:
     dependencies:
@@ -3722,33 +3722,33 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@kilocode/cli-darwin-arm64@7.8.40':
-    resolution: {integrity: sha512-7gf3pazrRK2hqIe5OPkOF5xGXBYh6XDOk818+M3Ztw6FZhWueK5x238dTICkyStEYD16IKHpgML/99V1+WIZIg==}
+  '@kilocode/cli-darwin-arm64@7.10.0':
+    resolution: {integrity: sha512-SlhCGXtr2++cPkvQwp7IgRLyxdSMhVnm+lXeLRiwggP4qbRx3sn2kJYaAc9SV0C1VzuIKwI1xq623o4f4becig==}
     cpu: [arm64]
     os: [darwin]
 
-  '@kilocode/cli-linux-arm64@7.8.40':
-    resolution: {integrity: sha512-AmMZcm+A8n5f+9VWxjqiTe3Ss0mFkuezEuCmSoKrxoxBTSoHjpDvLFZkWx34QSYiIaRl6VPhaPSYWPY2qxdEow==}
+  '@kilocode/cli-linux-arm64@7.10.0':
+    resolution: {integrity: sha512-M1EN7eSDDrTukLiy80JoaMZdFX/IX0c7NhRV+NHvAMu2MxMrWiPJJdygbQURdsXYZZv5Mw4z3WMmpFv5+VvaFw==}
     cpu: [arm64]
     os: [linux]
 
-  '@kilocode/cli-linux-x64-baseline@7.8.40':
-    resolution: {integrity: sha512-ruikWHQNzrZWhTAlm/149js1H9vDWU/1ZplJuG9Yvy1UzGUb2zG8hdO/nguZ4Q0z+NQfcyeImvEO/w2Pktxtcg==}
+  '@kilocode/cli-linux-x64-baseline@7.10.0':
+    resolution: {integrity: sha512-3Gvvc5YZpYintYpyRkITFvXRGyuchDxiA4u2cVRizHjbUtIw4ugD0U4LhqfRouMRA9wm5ib1URd8DCR2PIAy3g==}
     cpu: [x64]
     os: [linux]
 
-  '@kilocode/cli-windows-arm64@7.8.40':
-    resolution: {integrity: sha512-I4JmTVSbzGPJW07Zx28pwrAX/9xn7DtnFDTDzj6AS2ARtB6XNI7W7C+OMzCtx9hH2ZzuXkBRsDujKOZ4wfGtiQ==}
+  '@kilocode/cli-windows-arm64@7.10.0':
+    resolution: {integrity: sha512-XY3Ql5ZjxmCFdXD5bM+KXH09MmmSp4uD21DDREcHHHm2Ryp4XWmwZe52yjleguFTzDXu5hLjMZN3FdDVj15IsA==}
     cpu: [arm64]
     os: [win32]
 
-  '@kilocode/cli-windows-x64-baseline@7.8.40':
-    resolution: {integrity: sha512-3AFeXN9tVyrLN34Ly2AwISfefpjoTvL0gUSmq9A1sVDtHCYWcbHrdwhWZA4BKjtKIsZU8Z2xE/CShKeACBb28w==}
+  '@kilocode/cli-windows-x64-baseline@7.10.0':
+    resolution: {integrity: sha512-3z2NA0vfPkFrSu4pd3APp+Y7ur44LQeexkIWzo00kBAIhmbCdavv745FR7tYqFdi0r+ripyNU1PagSbrTEHGmg==}
     cpu: [x64]
     os: [win32]
 
-  '@kilocode/sdk@7.8.40':
-    resolution: {integrity: sha512-8/bGG/bllVCDk9nUYH9AYPslznCcqcQKTwD/iait3zEj791IhwHVERhdHO2lTDMJTP4UJGvAcbMpnW0J8vqA8A==}
+  '@kilocode/sdk@7.10.0':
+    resolution: {integrity: sha512-7+jb73LKBArjOQ/BvGmfeH1Tt//XZ/t0mHfgvaQ712hmsaDqVu3F5pf6xsFZQ8ahH8gpSLBQzrQkA7pDJpAd/w==}
 
   '@koromix/koffi-android-arm64@3.5.0':
     resolution: {integrity: sha512-OlO3+WVHnJnOi3+1r8itk19zU+0GOfU2gTnnE8NXJ6LSZthLPUXGqCWwOmEiNX2BIrTsaGN8Vaw7AXB2vU8UGA==}
@@ -11428,22 +11428,22 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@kilocode/cli-darwin-arm64@7.8.40':
+  '@kilocode/cli-darwin-arm64@7.10.0':
     optional: true
 
-  '@kilocode/cli-linux-arm64@7.8.40':
+  '@kilocode/cli-linux-arm64@7.10.0':
     optional: true
 
-  '@kilocode/cli-linux-x64-baseline@7.8.40':
+  '@kilocode/cli-linux-x64-baseline@7.10.0':
     optional: true
 
-  '@kilocode/cli-windows-arm64@7.8.40':
+  '@kilocode/cli-windows-arm64@7.10.0':
     optional: true
 
-  '@kilocode/cli-windows-x64-baseline@7.8.40':
+  '@kilocode/cli-windows-x64-baseline@7.10.0':
     optional: true
 
-  '@kilocode/sdk@7.8.40(patch_hash=1c791b8e9a58193763283a24dd78791170ca7609b24a2601cdff52d97c7469cf)':
+  '@kilocode/sdk@7.10.0(patch_hash=59d8f79112617078b22b09f079ecda9c7ed8c0d57d63acf5380131dcec03f77d)':
     dependencies:
       cross-spawn: 7.1.0
 

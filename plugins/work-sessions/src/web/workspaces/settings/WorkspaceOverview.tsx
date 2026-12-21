@@ -311,7 +311,7 @@ function FolderRow({
 						className="text-warning line-clamp-none"
 						data-qa-id="workspace-folder-unavailable"
 					>
-						This folder is unavailable. Select its new location or remove it.
+						This folder is unavailable.
 					</SummaryCard.Description>
 				) : (
 					<SummaryCard.Description className="font-mono text-xs" title={folder.path}>

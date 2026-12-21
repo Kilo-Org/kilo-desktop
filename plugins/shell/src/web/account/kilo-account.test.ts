@@ -1,16 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
-	buildOrgOptions,
 	formatBalance,
 	formatPassShort,
 	formatRenewalDate,
 	initialsFor,
 	isPersonalAccount,
-	organizationIdFromValue,
 	passUsagePercent,
-	PERSONAL_ORG_VALUE,
-	resolveCurrentOrgValue,
 } from "./kilo-account";
 import type { KiloProfile } from "@kilo-desktop/plugin-core/contracts";
 
@@ -35,40 +31,7 @@ const baseProfile = (overrides: Partial<KiloProfile> = {}): KiloProfile => ({
 	...overrides,
 });
 
-describe("org helpers", () => {
-	it("builds personal + org options", () => {
-		const options = buildOrgOptions(baseProfile().profile);
-		expect(options).toEqual([
-			{ value: PERSONAL_ORG_VALUE, label: "Personal" },
-			{ value: "org-1", label: "Acme", description: "Admin" },
-			{ value: "org-2", label: "Beta", description: "Member" },
-		]);
-	});
-
-	it("omits personal when hasPersonalAccount is false", () => {
-		const options = buildOrgOptions({
-			...baseProfile().profile,
-			hasPersonalAccount: false,
-		});
-		expect(options.map((o) => o.value)).toEqual(["org-1", "org-2"]);
-	});
-
-	it("returns no options when there are no organizations", () => {
-		expect(buildOrgOptions({ email: "a@b.c", organizations: [] })).toEqual([]);
-	});
-
-	it("resolves the current org value", () => {
-		const profile = baseProfile({ currentOrgId: "org-2" });
-		const options = buildOrgOptions(profile.profile);
-		expect(resolveCurrentOrgValue(profile, options)).toBe("org-2");
-		expect(resolveCurrentOrgValue(baseProfile(), options)).toBe(PERSONAL_ORG_VALUE);
-	});
-
-	it("maps selector values to organization ids", () => {
-		expect(organizationIdFromValue(PERSONAL_ORG_VALUE)).toBeNull();
-		expect(organizationIdFromValue("org-1")).toBe("org-1");
-	});
-
+describe("account helpers", () => {
 	it("detects the personal account", () => {
 		expect(isPersonalAccount(baseProfile())).toBe(true);
 		expect(isPersonalAccount(baseProfile({ currentOrgId: "org-1" }))).toBe(false);

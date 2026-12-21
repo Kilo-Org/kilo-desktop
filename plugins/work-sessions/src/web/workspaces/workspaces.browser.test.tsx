@@ -612,7 +612,9 @@ describe("Workspace settings", () => {
 	it("marks folders that can't be read", async () => {
 		await openSettings({ unavailable: ["f-docs"] });
 
-		await expect.element(settings().getByTestId("workspace-folder-unavailable")).toBeVisible();
+		const unavailable = settings().getByTestId("workspace-folder-unavailable");
+		await expect.element(unavailable).toBeVisible();
+		await expect.element(unavailable).toHaveTextContent("This folder is unavailable.");
 	});
 
 	it("explains a change that can't be saved", async () => {

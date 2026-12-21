@@ -188,6 +188,160 @@ describe("the Kilo server", () => {
 		await eventually(() => expect(daemonStatus(kernel)).toBe("ready"));
 	});
 
+	describe("once this computer has moved to Kilo v2", () => {
+		const moved = {
+			status: "error",
+			reason: "moved-to-v2",
+			message: "Kilo v1 stopped because this computer has moved to Kilo v2.",
+			detail: "You've moved to v2, please update",
+		} as const;
+
+		it("says so to everyone and starts nothing more until the user restarts Kilo", async () => {
+			vi.useFakeTimers({ shouldAdvanceTime: true });
+			const { kernel, server } = await boot([], { showWindow: false });
+			server.startFailure = moved;
+
+			await kernel.windowShown();
+			await vi.advanceTimersByTimeAsync(10_000);
+			await eventually(() => expect(daemonStatus(kernel)).toBe("failed"));
+
+			expect(serverOf(kernel).getState()).toEqual(moved);
+			expect(server.attempts).toBe(1);
+			await expect(serverOf(kernel).methods.connect(undefined)).rejects.toMatchObject({
+				message: moved.message,
+			});
+			expect(server.attempts).toBe(1);
+		});
+
+		it("tries again when the user restarts Kilo, after they went back to Kilo v1", async () => {
+			vi.useFakeTimers({ shouldAdvanceTime: true });
+			const { kernel, server } = await boot([], { showWindow: false });
+			server.startFailure = moved;
+			await kernel.windowShown();
+			await vi.advanceTimersByTimeAsync(10_000);
+			await eventually(() => expect(daemonStatus(kernel)).toBe("failed"));
+
+			server.startFailure = undefined;
+			await serverOf(kernel).methods.restart(undefined);
+
+			await eventually(() => expect(daemonStatus(kernel)).toBe("ready"));
+			expect(serverOf(kernel).getState()).toEqual({ status: "ready", version: "7.8.17" });
+		});
+
+		it("does not spawn a second time when connect restarts a failed daemon that discovers moved-to-v2", async () => {
+			vi.useFakeTimers({ shouldAdvanceTime: true });
+			const { kernel, server } = await boot([], { showWindow: false });
+			server.startFailure = { status: "error", message: "Initial generic crash." };
+			await kernel.windowShown();
+			await vi.advanceTimersByTimeAsync(10_000);
+			await eventually(() => expect(daemonStatus(kernel)).toBe("failed"));
+
+			const attemptsBeforeConnect = server.attempts;
+			server.startFailure = moved;
+			await expect(serverOf(kernel).methods.connect(undefined)).rejects.toMatchObject({
+				message: moved.message,
+			});
+			expect(server.attempts).toBe(attemptsBeforeConnect + 1);
+		});
+
+		it("clears movedToV2 when a racing restart recovers to ready after an in-flight start fails with moved-to-v2", async () => {
+			const { kernel, server } = await boot([], { showWindow: false });
+			let releaseStart!: () => void;
+			server.startGate = new Promise<void>((resolve) => {
+				releaseStart = resolve;
+			});
+			server.startFailure = moved;
+			// Mirror KiloServerManager.restart(): await the in-flight start before spawning anew.
+			server.restart.mockImplementation(async () => {
+				await server.startGate;
+				server.input.onStatusChange(moved);
+				server.startFailure = undefined;
+				await server.stop();
+				return server.ensureRunning();
+			});
+
+			const shown = kernel.windowShown();
+			await eventually(() => expect(server.isStarting).toBe(true));
+
+			const restartPromise = serverOf(kernel).methods.restart(undefined);
+			releaseStart();
+			await Promise.all([restartPromise, shown]);
+
+			expect(serverOf(kernel).getState()).toEqual({ status: "ready", version: "7.8.17" });
+			await expect(serverOf(kernel).methods.connect(undefined)).resolves.toMatchObject({
+				version: "7.8.17",
+			});
+		});
+
+		it("lets connect wait for the new start when a racing restart follows an in-flight start that hit moved-to-v2", async () => {
+			const { kernel, server } = await boot([], { showWindow: false });
+			let releaseStart!: () => void;
+			const firstStart = new Promise<void>((resolve) => {
+				releaseStart = resolve;
+			});
+			let releaseNewStart!: () => void;
+			const newStart = new Promise<void>((resolve) => {
+				releaseNewStart = resolve;
+			});
+			let markNewStartBegun!: () => void;
+			const newStartBegun = new Promise<void>((resolve) => {
+				markNewStartBegun = resolve;
+			});
+			server.startGate = firstStart;
+			server.startFailure = moved;
+			// Mirror KiloServerManager.restart(): await the in-flight start before spawning anew.
+			server.restart.mockImplementation(async () => {
+				await firstStart;
+				server.input.onStatusChange(moved);
+				server.startFailure = undefined;
+				server.startGate = newStart;
+				await server.stop();
+				const started = server.ensureRunning();
+				markNewStartBegun();
+				return started;
+			});
+
+			const shown = kernel.windowShown();
+			await eventually(() => expect(server.isStarting).toBe(true));
+			const restartPromise = serverOf(kernel).methods.restart(undefined);
+			releaseStart();
+			await newStartBegun;
+
+			const connecting = serverOf(kernel).methods.connect(undefined);
+			releaseNewStart();
+
+			await expect(connecting).resolves.toMatchObject({ version: "7.8.17" });
+			await Promise.all([restartPromise, shown]);
+		});
+
+		it("does not let a debounced env restart respawn Kilo after an in-flight start hits moved-to-v2", async () => {
+			const env = serverEnvContributor("acme.env", { FOO: "1" });
+			const { kernel, server } = await boot([env.registration], {
+				showWindow: false,
+				agent: { envRestartDebounceMs: 1 },
+			});
+			let releaseStart!: () => void;
+			server.startGate = new Promise<void>((resolve) => {
+				releaseStart = resolve;
+			});
+			server.startFailure = moved;
+			const ensureSpy = vi.spyOn(server, "ensureRunning");
+
+			const shown = kernel.windowShown();
+			await eventually(() => expect(server.isStarting).toBe(true));
+
+			// Trigger a debounced restart while the first start is still in flight.
+			env.change({ FOO: "2" });
+			await eventually(() => expect(ensureSpy).toHaveBeenCalledTimes(2));
+
+			releaseStart();
+			await shown;
+			await eventually(() => expect(serverOf(kernel).getState()).toEqual(moved));
+
+			expect(server.restart).not.toHaveBeenCalled();
+		});
+	});
+
 	it("releases a directory's instance on the running server, and nothing while it is stopped", async () => {
 		const disposed: [unknown, string][] = [];
 		const disposeInstance = async (connection: unknown, directory: string) => {

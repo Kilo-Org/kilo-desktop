@@ -85,7 +85,7 @@ export function KiloAccountPanel() {
 						{/* Sign-out stays available whenever credentials exist, even when
 						    the profile fetch failed — otherwise that state is unrecoverable
 						    from this page. */}
-						{auth.signedIn === true ? (
+						{auth.signedIn === true || auth.signInExpired ? (
 							<Button
 								type="button"
 								variant="secondary"
@@ -96,17 +96,34 @@ export function KiloAccountPanel() {
 								Sign out
 							</Button>
 						) : null}
-						{!signedIn && !profileFailed && !showDeviceAuth && !auth.signOutError ? (
-							<Button
-								type="button"
-								variant="secondary"
-								disabled={auth.connectionUnavailable}
-								onClick={() => auth.signIn()}
-								data-qa-id="account-kilo-sign-in"
-							>
-								<LogInIcon data-icon="inline-start" />
-								Sign in
-							</Button>
+						{!signedIn &&
+						!profileFailed &&
+						!showDeviceAuth &&
+						!auth.signOutError &&
+						!auth.signInExpired ? (
+							auth.legacyAccount ? (
+								<Button
+									type="button"
+									variant="secondary"
+									disabled={auth.connectionUnavailable}
+									onClick={() => auth.reconnect()}
+									data-qa-id="account-kilo-reconnect"
+								>
+									<LogInIcon data-icon="inline-start" />
+									Reconnect
+								</Button>
+							) : (
+								<Button
+									type="button"
+									variant="secondary"
+									disabled={auth.connectionUnavailable}
+									onClick={() => auth.signIn()}
+									data-qa-id="account-kilo-sign-in"
+								>
+									<LogInIcon data-icon="inline-start" />
+									Sign in
+								</Button>
+							)
 						) : null}
 					</SummaryCard.Actions>
 				</SummaryCard.Row>
@@ -159,7 +176,8 @@ function kiloDescription(input: {
 	if (input.showDeviceAuth) return "Finish connecting your Kilo account.";
 	if (input.profileFailed) return "Your account is connected, but its profile could not be loaded.";
 	if (input.signedIn) return `Signed in as ${input.email ?? "your Kilo account"}`;
-	if (input.expired) return "Your sign-in has expired or was revoked. Sign in again.";
+	if (input.expired)
+		return "Your sign-in has expired or was revoked. Sign out, then sign in again.";
 	return "Not signed in.";
 }
 

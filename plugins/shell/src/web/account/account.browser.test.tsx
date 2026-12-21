@@ -330,7 +330,10 @@ describe("onboarding required organization gating", () => {
 		await expect.element(page.getByTestId("onboarding-continue")).not.toBeInTheDocument();
 		await page.getByTestId("kilo-account-org-authorize").click();
 		await vi.waitFor(() =>
-			expect(app.methods.selectOrganization).toHaveBeenCalledWith({ organizationId: "org-kilo" }),
+			expect(app.methods.selectOrganization).toHaveBeenCalledWith(
+				{ organizationId: "org-kilo" },
+				expect.anything(),
+			),
 		);
 
 		app.setAccount({

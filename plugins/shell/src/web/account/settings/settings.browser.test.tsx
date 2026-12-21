@@ -558,10 +558,13 @@ describe("organization selection and required authorization", () => {
 		await expect.element(page.getByTestId("kilo-account-org-required")).toBeVisible();
 		await expect
 			.element(page.getByTestId("account-kilo-email"))
-			.toHaveTextContent("Organization authorization required");
+			.toHaveTextContent("Signed in as gjennings@kilocode.ai · Organization authorization required");
 		await page.getByTestId("kilo-account-org-authorize").click();
 		await vi.waitFor(() =>
-			expect(methods.selectOrganization).toHaveBeenCalledWith({ organizationId: "org-kilo" }),
+			expect(methods.selectOrganization).toHaveBeenCalledWith(
+				{ organizationId: "org-kilo" },
+				expect.anything(),
+			),
 		);
 	});
 
@@ -621,7 +624,10 @@ describe("organization selection and required authorization", () => {
 			.toHaveTextContent("Temporary failure.");
 		await page.getByTestId("kilo-account-org-retry").click();
 		await vi.waitFor(() =>
-			expect(methods.selectOrganization).toHaveBeenCalledWith({ organizationId: "org-1" }),
+			expect(methods.selectOrganization).toHaveBeenCalledWith(
+				{ organizationId: "org-1" },
+				expect.anything(),
+			),
 		);
 
 		setAccount({

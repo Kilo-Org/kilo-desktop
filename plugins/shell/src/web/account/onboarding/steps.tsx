@@ -61,15 +61,9 @@ function SignInOnboardingStep({ next, children }: OnboardingStepProps) {
 	const orgBlocked = signedIn && !profileMissing && !orgBusy && orgAccess.status === "blocked";
 	const orgContextError =
 		signedIn && !profileMissing && !orgBusy && orgAccess.status === "context_unavailable";
-	const orgSwitchError =
-		signedIn && !profileMissing && auth.organizationSwitch.status === "error";
+	const orgSwitchError = signedIn && !profileMissing && auth.organizationSwitch.status === "error";
 	const awaitingOrg =
-		signedIn &&
-		!profileMissing &&
-		!ready &&
-		!orgBlocked &&
-		!orgContextError &&
-		!orgSwitchError;
+		signedIn && !profileMissing && !ready && !orgBlocked && !orgContextError && !orgSwitchError;
 	const title = ready
 		? "Signed in to Kilo"
 		: profileMissing

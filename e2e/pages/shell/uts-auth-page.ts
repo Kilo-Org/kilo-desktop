@@ -994,9 +994,7 @@ export class UtsAuthPage {
 		}
 		const uts = status.uts;
 		if (typeof uts !== "object" || uts === null || Array.isArray(uts)) {
-			throw new Error(
-				`The pinned Kilo CLI should report a managed uts block; got ${answer.text}`,
-			);
+			throw new Error(`The pinned Kilo CLI should report a managed uts block; got ${answer.text}`);
 		}
 		if ((uts as Record<string, unknown>).state !== "signed_out") {
 			throw new Error(

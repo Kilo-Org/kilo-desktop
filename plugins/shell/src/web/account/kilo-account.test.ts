@@ -103,6 +103,7 @@ describe("account helpers", () => {
 			},
 		});
 		expect(resolveOrganizationAccess(blocked)).toMatchObject({ status: "blocked" });
+		expect(buildOrgOptions(blocked)).toEqual([]);
 
 		const conflict = baseProfile({
 			currentOrgId: null,

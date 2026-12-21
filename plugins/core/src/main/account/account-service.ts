@@ -662,6 +662,7 @@ export class AccountService {
 			this.#orgSwitching !== undefined ||
 			this.#state.organizationSwitch.status !== "idle";
 		this.#pendingAutoOrgStart = false;
+		if (!wasActive) return;
 		this.#abandonOrganizationSwitch();
 		const generation = this.#orgSwitch;
 		if (!client) return;
@@ -675,7 +676,7 @@ export class AccountService {
 				});
 			return;
 		}
-		if (wasActive && !this.#disposed) {
+		if (!this.#disposed) {
 			void this.#read(client);
 		}
 	}
@@ -1092,7 +1093,10 @@ export class AccountService {
 			return { switched: false };
 		} catch (error) {
 			if (!current()) {
-				if (error instanceof ManagedInvalidOrganizationStartResponse) {
+				if (
+					error instanceof ManagedInvalidOrganizationStartResponse &&
+					error.attemptID !== undefined
+				) {
 					void client.cancelOrganization(error.attemptID).catch(() => undefined);
 				}
 				return { switched: false };
@@ -1110,7 +1114,6 @@ export class AccountService {
 				return { switched: false };
 			}
 			if (error instanceof KiloUnauthorizedError) {
-				this.#orgAttemptID = undefined;
 				this.#markExpired();
 				return { switched: false };
 			}

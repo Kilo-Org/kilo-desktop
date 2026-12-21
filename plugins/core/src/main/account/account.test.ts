@@ -2470,6 +2470,7 @@ describe("managed organization authorization and switching", () => {
 	});
 
 	it("abandons and cancels an in-flight organization switch when sign-in expires", async () => {
+		let resolveLateComplete!: () => void;
 		const account = new FakeKiloAccount();
 		account.authenticated = true;
 		account.profileResult = PERSONAL_DISABLED_UNSELECTED;
@@ -2481,6 +2482,11 @@ describe("managed organization authorization and switching", () => {
 			code: "EXPR-1234",
 			expiresAt: Date.now() + 300_000,
 		};
+		// Keep completeOrganization pending past abort so resolving it exercises the late-approval guard.
+		account.completeOrganization = () =>
+			new Promise<void>((resolve) => {
+				resolveLateComplete = resolve;
+			});
 		const { kernel, endTurn } = await boot({ account });
 		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
 
@@ -2496,21 +2502,47 @@ describe("managed organization authorization and switching", () => {
 			code: "INVALID_TOKEN",
 			url: KILO_GATEWAY_URL,
 		});
-		await expect(switching).resolves.toEqual({ switched: false });
 		expect(account.orgCancelCalls).toEqual(["org-expire-1"]);
 		expect(accountOf(kernel).getState().signInExpired).toBe(true);
 		expect(accountOf(kernel).getState().organizationSwitch.status).toBe("idle");
 
-		// A late approval from the abandoned flow must not overwrite signInExpired.
+		// A late approval from the abandoned flow must resolve switched:false without overwriting signInExpired.
 		account.profileResult = PERSONAL_DISABLED_AUTHORIZED;
-		account.approveOrganization();
-		await Promise.resolve();
-		await Promise.resolve();
+		resolveLateComplete();
+		await expect(switching).resolves.toEqual({ switched: false });
+		expect(account.disposed).not.toHaveBeenCalled();
 		expect(accountOf(kernel).getState().signInExpired).toBe(true);
 		expect(accountOf(kernel).getState().signedIn).toBe(false);
 	});
 
-	it("reconciles profile state after cancelling an organization switch that already committed", async () => {
+	it("cancels the held org attempt when completeOrganization fails with 401", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = true;
+		account.profileResult = PERSONAL_DISABLED_UNSELECTED;
+		account.orgStartResult = {
+			status: "pending",
+			kind: "device",
+			attemptID: "org-401-complete",
+			url: "https://uts.kiloapps.io/device#user_code=AUTH-4010",
+			code: "AUTH-4010",
+			expiresAt: Date.now() + 300_000,
+		};
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
+
+		const switching = accountOf(kernel).methods.selectOrganization({ organizationId: KILO_ORG.id });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState().organizationSwitch.status).toBe("waiting"),
+		);
+
+		account.failOrganization(new KiloUnauthorizedError("inactive"));
+		await expect(switching).resolves.toEqual({ switched: false });
+		expect(account.orgCancelCalls).toEqual(["org-401-complete"]);
+		expect(accountOf(kernel).getState().signInExpired).toBe(true);
+	});
+
+	it("reconciles profile state after cancelling an organization switch even if cancel is called twice", async () => {
+		let releaseCancel!: () => void;
 		const account = new FakeKiloAccount();
 		account.authenticated = true;
 		account.profileResult = PERSONAL_DISABLED_UNSELECTED;
@@ -2522,6 +2554,13 @@ describe("managed organization authorization and switching", () => {
 			code: "RACE-1111",
 			expiresAt: Date.now() + 300_000,
 		};
+		const origCancel = account.cancelOrganization.bind(account);
+		account.cancelOrganization = async (attemptID) => {
+			await new Promise<void>((resolve) => {
+				releaseCancel = resolve;
+			});
+			return origCancel(attemptID);
+		};
 		const { kernel } = await boot({ account });
 		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
 
@@ -2530,9 +2569,11 @@ describe("managed organization authorization and switching", () => {
 			expect(accountOf(kernel).getState().organizationSwitch.status).toBe("waiting"),
 		);
 
-		// CLI already committed the org just before Desktop's Cancel arrives.
+		// CLI already committed the org just before Desktop's Cancel arrives; a redundant Cancel must not drop reconciliation.
 		account.profileResult = PERSONAL_DISABLED_AUTHORIZED;
 		await accountOf(kernel).methods.cancelOrganizationSwitch(undefined);
+		await accountOf(kernel).methods.cancelOrganizationSwitch(undefined);
+		releaseCancel();
 		await expect(switching).resolves.toEqual({ switched: false });
 		await vi.waitFor(() =>
 			expect(accountOf(kernel).getState().profile?.currentOrgId).toBe(KILO_ORG.id),

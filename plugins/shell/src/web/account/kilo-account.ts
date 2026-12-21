@@ -91,6 +91,7 @@ export function buildOrgOptions(profile: KiloProfile, personalLabel = "Personal"
 	const orgs = profile.profile.organizations ?? [];
 	const context = profile.clientContext;
 	if (context?.status === "available" && context.lockedOrganizationId !== null) {
+		if (context.lockedOrganization?.status === "access_blocked") return [];
 		const lockedId = context.lockedOrganizationId;
 		const match = orgs.find((org) => sameOrganizationId(org.id, lockedId));
 		if (match) {

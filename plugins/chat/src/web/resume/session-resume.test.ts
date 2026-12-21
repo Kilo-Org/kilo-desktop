@@ -1,7 +1,7 @@
 import type { OpenCodeServerMessage, OpenCodeThreadState } from "@assistant-ui/react-opencode";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { FakeKiloServer } from "../../test/fake-kilo-server";
+import { FakeKiloServer, assistantMessage, userMessage } from "../../test/fake-kilo-server";
 import { resolveResumeTarget, resumeInterruptedSession, type ResumeGuards } from "./session-resume";
 
 const IDLE_GUARDS: ResumeGuards = {
@@ -177,6 +177,36 @@ describe("resolveResumeTarget", () => {
 		});
 	});
 
+	it("resumes the turn behind a background result nothing has answered, as the server does", () => {
+		const backgroundNote = {
+			id: "b1_p",
+			type: "text",
+			text: "Background job finished",
+			synthetic: true,
+			metadata: { background: true },
+		};
+
+		// The wake-up note is not the prompt: the interrupted reply behind it is the target.
+		const unfinished = makeState([
+			userMsg("u1"),
+			assistantMsg("a1", "u1"),
+			userMsg("b1", [backgroundNote]),
+		]);
+		expect(resolveResumeTarget(unfinished, IDLE_GUARDS)).toMatchObject({
+			kind: "assistant",
+			messageID: "a1",
+		});
+
+		// Answered, the note stays in the transcript and hides nothing.
+		const answered = makeState([
+			userMsg("u1"),
+			assistantMsg("a1", "u1", { finish: "stop" }),
+			userMsg("b1", [backgroundNote]),
+			assistantMsg("a2", "b1", { finish: "stop" }),
+		]);
+		expect(resolveResumeTarget(answered, IDLE_GUARDS)).toBeUndefined();
+	});
+
 	it("returns undefined for completed, non-abort-errored, plan_exit, summary, and subtask turns", () => {
 		const completed = makeState([userMsg("u1"), assistantMsg("a1", "u1", { finish: "stop" })]);
 		expect(resolveResumeTarget(completed, IDLE_GUARDS)).toBeUndefined();
@@ -305,7 +335,17 @@ describe("resolveResumeTarget", () => {
 describe("resumeInterruptedSession", () => {
 	it("resumes an interrupted assistant turn via kilocode.resumeSession and warms MCP first", async () => {
 		const server = new FakeKiloServer();
-		server.addChat({ id: "s1", directory: "/repo-resume", title: "Chat" });
+		server.addChat({
+			id: "s1",
+			directory: "/repo-resume",
+			title: "Chat",
+			messages: [
+				userMessage("s1", "msg_u1", "Do the work"),
+				assistantMessage("s1", "msg_a1", "msg_u1", [
+					{ type: "text", text: "Started...", time: { start: 1, end: 2 } },
+				]),
+			],
+		});
 		server.install();
 
 		await resumeInterruptedSession({
@@ -372,13 +412,19 @@ describe("resumeInterruptedSession", () => {
 		expect(sent.indexOf("GET /mcp")).toBeLessThan(sent.indexOf("POST /session/s2/prompt_async"));
 	});
 
-	it("throws when the server rejects the resume request", async () => {
+	it("throws with the server's message when the resume names a turn it will not continue", async () => {
 		const server = new FakeKiloServer();
-		server.addChat({ id: "s3", directory: "/repo-fail", title: "Chat" });
-		server.resumeError = {
-			status: 400,
-			message: "This session cannot be resumed in its current state.",
-		};
+		server.addChat({
+			id: "s3",
+			directory: "/repo-fail",
+			title: "Chat",
+			messages: [
+				userMessage("s3", "msg_u1", "Do the work"),
+				assistantMessage("s3", "msg_a1", "msg_u1", [
+					{ type: "text", text: "Done.", time: { start: 1, end: 2 } },
+				]),
+			],
+		});
 		server.install();
 
 		await expect(
@@ -389,9 +435,29 @@ describe("resumeInterruptedSession", () => {
 					reason: "stopped",
 					sessionID: "s3",
 					directory: "/repo-fail",
+					messageID: "msg_stale",
+				},
+			}),
+		).rejects.toThrow("This session cannot be resumed in its current state.");
+	});
+
+	it("throws with the server's message when resume fails", async () => {
+		const server = new FakeKiloServer();
+		server.addChat({ id: "s4", directory: "/repo-broken", title: "Chat" });
+		server.resumeError = { status: 500, message: "The session store is unavailable" };
+		server.install();
+
+		await expect(
+			resumeInterruptedSession({
+				connection: server.connection,
+				target: {
+					kind: "assistant",
+					reason: "stopped",
+					sessionID: "s4",
+					directory: "/repo-broken",
 					messageID: "msg_a1",
 				},
 			}),
-		).rejects.toBeDefined();
+		).rejects.toThrow("The session store is unavailable");
 	});
 });

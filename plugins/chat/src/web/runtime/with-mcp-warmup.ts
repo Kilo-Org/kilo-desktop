@@ -1,9 +1,10 @@
 import type { KiloClient } from "@kilocode/sdk/v2/client";
 
-const WARMED_METHODS: Record<PropertyKey, ReadonlySet<PropertyKey>> = {
-	session: new Set<PropertyKey>(["prompt", "promptAsync", "command", "shell"]),
-	kilocode: new Set<PropertyKey>(["resumeSession"]),
-};
+/** The client groups whose calls must wait for MCP, and the calls themselves. */
+const WARMED_METHODS: ReadonlyMap<PropertyKey, ReadonlySet<PropertyKey>> = new Map([
+	["session", new Set<PropertyKey>(["prompt", "promptAsync", "command", "shell"])],
+	["kilocode", new Set<PropertyKey>(["resumeSession"])],
+]);
 
 /** One wrapper per directory client, so it warms once when first wrapped. */
 const wrapped = new WeakMap<KiloClient, KiloClient>();
@@ -36,7 +37,7 @@ export function withMcpWarmup(client: KiloClient): KiloClient {
 	const proxy = new Proxy(client as object, {
 		get(target, prop, receiver) {
 			const value = Reflect.get(target, prop, receiver);
-			const methods = WARMED_METHODS[prop];
+			const methods = WARMED_METHODS.get(prop);
 			if (!methods || value === null || typeof value !== "object") return value;
 			return new Proxy(value as object, {
 				get(groupTarget, groupProp, groupReceiver) {

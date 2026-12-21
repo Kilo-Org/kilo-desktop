@@ -239,6 +239,14 @@ describe("ComposerResumeShelf", () => {
 		await expect.element(page.getByText("Could not resume the session")).toBeVisible();
 		await expect.element(resumeButton()).toBeEnabled();
 		await expect.element(resumeButton()).toHaveTextContent("Resume");
+
+		// The failure left the turn resumable: a second try reaches the server again.
+		server.resumeError = undefined;
+		await resumeButton().click();
+		await expect.element(resumeButton()).toBeDisabled();
+		await vi.waitFor(() => {
+			expect(server.requestsTo("POST", "/kilocode/session/ses_err/resume")).toHaveLength(2);
+		});
 	});
 
 	it("prepares a local model source before calling resumeSession", async () => {
@@ -397,7 +405,70 @@ describe("ComposerResumeShelf", () => {
 		await expect.element(shelf()).not.toBeInTheDocument();
 	});
 
-	it("stays hidden when a revert is pending or the session is busy", async () => {
+	it("stays hidden while a permission is pending, then offers Resume once it is answered", async () => {
+		const server = new FakeKiloServer();
+		server.addChat({
+			id: "ses_perm",
+			directory: "/projects/app",
+			title: "Permission",
+			messages: [
+				userMessage("ses_perm", "msg_u1", "Clean the build"),
+				interruptedAssistant("ses_perm", "msg_a1", "msg_u1", "Partial..."),
+			],
+		});
+		server.askPermission("ses_perm", {
+			id: "per_1",
+			permission: "bash",
+			patterns: ["rm -rf build"],
+		});
+
+		await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_perm") }),
+			chats: [chatSummary("ses_perm")],
+		});
+
+		await expect.element(page.getByTestId("kilo-permission-card")).toBeVisible();
+		await expect.element(shelf()).not.toBeInTheDocument();
+
+		await page.getByTestId("kilo-permission-once").click();
+		server.emit("permission.replied", {
+			sessionID: "ses_perm",
+			requestID: "per_1",
+			reply: "once",
+		});
+
+		await expect.element(page.getByTestId("kilo-composer-input")).toBeInTheDocument();
+		await expect.element(shelf()).toBeVisible();
+	});
+
+	it("stays hidden while the session is busy, and appears once it is idle", async () => {
+		const server = new FakeKiloServer();
+		server.addChat({
+			id: "ses_busy",
+			directory: "/projects/app",
+			title: "Busy",
+			messages: [
+				userMessage("ses_busy", "msg_u1", "Keep going"),
+				interruptedAssistant("ses_busy", "msg_a1", "msg_u1", "Partial..."),
+			],
+		});
+		server.emit("session.status", { sessionID: "ses_busy", status: { type: "busy" } });
+
+		await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_busy") }),
+			chats: [chatSummary("ses_busy")],
+		});
+
+		await expect.element(page.getByText("Partial...")).toBeVisible();
+		await expect.element(shelf()).not.toBeInTheDocument();
+
+		server.emit("session.idle", { sessionID: "ses_busy" });
+		await expect.element(shelf()).toBeVisible();
+	});
+
+	it("stays hidden when a revert is pending", async () => {
 		const server = new FakeKiloServer();
 		server.revertedTo.set("ses_rev", "msg_u1");
 		server.addChat({

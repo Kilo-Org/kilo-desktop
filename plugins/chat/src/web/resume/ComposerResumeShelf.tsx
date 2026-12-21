@@ -1,6 +1,6 @@
 import { useAuiState } from "@assistant-ui/react";
 import { PlayIcon, XIcon } from "lucide-react";
-import { useState, type FC } from "react";
+import { useState, useSyncExternalStore, type FC } from "react";
 
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
 import { Chats, type ServerConnection } from "@kilo-desktop/plugin-core/contracts";
@@ -13,29 +13,37 @@ import { useChatConnection } from "../runtime/chat-connection";
 import { selectOpenCodeExtras } from "../runtime/use-optional-opencode-runtime-extras";
 import { prepareForPrompt, useModelSourcesRef } from "../selection/model-source";
 import { useSubagentActivity } from "../subagents/SubagentActivityContext";
+import { turnErrorText } from "../thread/chat-error";
 import { ComposerShelf } from "../thread/composer-shelf";
 import { resolveResumeTarget, resumeInterruptedSession, type ResumeTarget } from "./session-resume";
 
-/** Tracks dismissed `${sessionID}:${messageID}` interrupted turns for this app session. */
+/**
+ * Interrupted turns the person dismissed, by `${sessionID}:${messageID}`. A
+ * store rather than state: a window can show the chat's composer twice, and
+ * every one of them must stop offering the same resume.
+ */
 const dismissedTargets = new Set<string>();
+const dismissalListeners = new Set<() => void>();
+
+const notifyDismissals = () => {
+	for (const listener of dismissalListeners) listener();
+};
+
+function dismissResumeTarget(key: string): void {
+	dismissedTargets.add(key);
+	notifyDismissals();
+}
+
+function subscribeToDismissals(listener: () => void): () => void {
+	dismissalListeners.add(listener);
+	return () => dismissalListeners.delete(listener);
+}
 
 /** Test-only reset — call in afterEach to start each test with clean dismissal state. */
 export function resetDismissedResumeTargets(): void {
 	dismissedTargets.clear();
+	notifyDismissals();
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" && value !== null;
-
-const resumeErrorDescription = (caught: unknown): string | undefined => {
-	if (caught instanceof Error && caught.message) return caught.message;
-	if (!isRecord(caught)) return undefined;
-	if (typeof caught.message === "string" && caught.message) return caught.message;
-	if (isRecord(caught.data) && typeof caught.data.message === "string" && caught.data.message) {
-		return caught.data.message;
-	}
-	return undefined;
-};
 
 type ResumeShelfRowProps = {
 	readonly target: ResumeTarget;
@@ -47,8 +55,11 @@ type ResumeShelfRowProps = {
  * Keyed per `${sessionID}:${messageID}` so `isSubmitting` stays latched across
  * the gap between HTTP 200 and SSE `session.status: busy`, and resets
  * automatically when the shelf unmounts (run started) or targets a new message.
- * Dismiss stays enabled: Kilo can accept an in-place re-prompt without starting
- * a run (a session a Stop paused), which would otherwise hold the latch for good.
+ *
+ * An unanswered prompt releases the latch as soon as the request settles: Kilo
+ * can store an in-place re-prompt without starting a run when a Stop paused the
+ * session, and no `busy` would ever come to clear it. The resume endpoint
+ * always starts the run it accepts, so an assistant turn keeps the latch.
  */
 const ResumeShelfRow: FC<ResumeShelfRowProps> = ({ target, connection, onDismiss }) => {
 	const modelSources = useModelSourcesRef();
@@ -56,25 +67,30 @@ const ResumeShelfRow: FC<ResumeShelfRowProps> = ({ target, connection, onDismiss
 
 	const label = target.reason === "stopped" ? "Response stopped" : "Response interrupted";
 
-	const handleResume = async () => {
+	const handleResume = () => {
 		if (isSubmitting) return;
 		setIsSubmitting(true);
-		try {
+		void (async () => {
 			if (target.model) {
 				await prepareForPrompt(target.model, modelSources.current);
 			}
 			await resumeInterruptedSession({ connection, target });
-		} catch (caught) {
-			setIsSubmitting(false);
-			const description = resumeErrorDescription(caught);
-			toast.error("Could not resume the session", description ? { description } : undefined);
-		}
+		})()
+			.then(() => {
+				if (target.kind === "user") setIsSubmitting(false);
+			})
+			.catch((caught: unknown) => {
+				const description = turnErrorText(caught);
+				toast.error("Could not resume the session", description ? { description } : undefined);
+				setIsSubmitting(false);
+			});
 	};
 
 	return (
 		<ComposerShelf data-qa-id="kilo-resume-shelf">
 			<div className="flex h-8 w-full items-center justify-between gap-2 pr-1 pl-3">
 				<span
+					role="status"
 					data-qa-id="kilo-resume-label"
 					className="text-muted-foreground min-w-0 truncate text-xs font-medium"
 				>
@@ -86,7 +102,7 @@ const ResumeShelfRow: FC<ResumeShelfRowProps> = ({ target, connection, onDismiss
 						variant="ghost"
 						size="xs"
 						disabled={isSubmitting}
-						onClick={() => void handleResume()}
+						onClick={handleResume}
 						data-qa-id="kilo-resume-button"
 						className="text-foreground hover:bg-muted/50 gap-1.5"
 					>
@@ -130,7 +146,6 @@ export const ComposerResumeShelf: FC = () => {
 	const { connection } = useChatConnection();
 	const { hasActiveSubagents } = useSubagentActivity();
 	const pendingInteractions = usePendingInteractions();
-	const [, setDismissVersion] = useState(0);
 
 	const hasPendingInteractions =
 		pendingInteractions.permissions.length > 0 || pendingInteractions.questions.length > 0;
@@ -143,20 +158,18 @@ export const ComposerResumeShelf: FC = () => {
 	});
 
 	const targetKey = target ? `${target.sessionID}:${target.messageID}` : undefined;
+	const dismissed = useSyncExternalStore(subscribeToDismissals, () =>
+		targetKey ? dismissedTargets.has(targetKey) : false,
+	);
 
-	if (!target || !targetKey || !connection || dismissedTargets.has(targetKey)) {
-		return null;
-	}
+	if (!target || !targetKey || !connection || dismissed) return null;
 
 	return (
 		<ResumeShelfRow
 			key={targetKey}
 			target={target}
 			connection={connection}
-			onDismiss={() => {
-				dismissedTargets.add(targetKey);
-				setDismissVersion((version) => version + 1);
-			}}
+			onDismiss={() => dismissResumeTarget(targetKey)}
 		/>
 	);
 };

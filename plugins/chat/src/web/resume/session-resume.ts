@@ -80,6 +80,27 @@ const isActiveRunState = (state: OpenCodeThreadState["runState"]): boolean =>
 	state.type === "streaming" || state.type === "cancelling" || state.type === "reverting";
 
 /**
+ * Drops background results nothing has answered, as the server's
+ * `KiloSessionContinuation.target` does before choosing the turn to resume:
+ * a job's wake-up note is not the prompt a resume belongs to.
+ */
+const withoutUnansweredBackground = (
+	messages: readonly OpenCodeServerMessage[],
+): OpenCodeServerMessage[] => {
+	const answered = new Set(
+		messages.flatMap((message) =>
+			message.info?.role === "assistant" ? [message.info.parentID] : [],
+		),
+	);
+	return messages.filter(
+		(message) =>
+			message.info?.role !== "user" ||
+			answered.has(message.info.id) ||
+			!message.parts.some(isBackgroundSyntheticPart),
+	);
+};
+
+/**
  * Resolves whether a chat's trailing turn was interrupted and can be resumed
  * without adding a new user prompt. Mirrors Kilo CLI's `KiloSessionContinuation.target`
  * and `resumeSession` handler guards, plus trailing unanswered user turns when
@@ -100,11 +121,12 @@ export function resolveResumeTarget(
 	const directory = nonEmptyString(state.session.directory);
 	if (!directory) return undefined;
 
-	const messages: OpenCodeServerMessage[] = [];
+	const ordered: OpenCodeServerMessage[] = [];
 	for (const id of state.messageOrder) {
 		const message = state.messagesById[id];
-		if (message) messages.push(message);
+		if (message) ordered.push(message);
 	}
+	const messages = withoutUnansweredBackground(ordered);
 	const last = messages.at(-1);
 	if (!last?.info) return undefined;
 
@@ -113,7 +135,7 @@ export function resolveResumeTarget(
 		const lastUserIndex = messages.findLastIndex((message) => message.info?.role === "user");
 		if (lastUserIndex < 0) return undefined;
 		const user = messages[lastUserIndex]!;
-		if (last.info.parentID !== user.id || lastUserIndex >= messages.length - 1) return undefined;
+		if (last.info.parentID !== user.id) return undefined;
 		if (user.parts.some(isBlockedUserPart)) return undefined;
 		if (hasCompletedPlanExit(messages.slice(lastUserIndex + 1))) return undefined;
 

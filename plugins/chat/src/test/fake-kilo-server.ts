@@ -53,6 +53,9 @@ function chatError(error: unknown): { name: string; message: string } | undefine
 const json = (value: unknown, status = 200) =>
 	new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
 
+/** The server's reply when a resume names a turn it would not continue. */
+const CANNOT_RESUME = "This session cannot be resumed in its current state.";
+
 /**
  * The transcript orders messages by `time.created` (ids only break ties), so
  * stamping fixtures with `Date.now()` made a conversation's order depend on
@@ -380,10 +383,13 @@ export class FakeKiloServer {
 		) {
 			const chatId = decodeURIComponent(kiloId);
 			const chat = this.chats.get(chatId);
-			if (!chat) return json({ name: "NotFoundError", data: { message: "No such chat" } }, 404);
+			if (!chat) return json({ _tag: "NotFoundError", message: "No such chat" }, 404);
 			if (this.resumeError) {
 				const { status, message } = this.resumeError;
-				return json({ name: "InvalidRequestError", message }, status);
+				return json({ _tag: "InvalidRequestError", message }, status);
+			}
+			if (!this.canResume(chat, (recorded.body as { messageID?: string })?.messageID)) {
+				return json({ _tag: "InvalidRequestError", message: CANNOT_RESUME }, 400);
 			}
 			if (this.resumeGate) await this.resumeGate;
 			return json(true);
@@ -469,6 +475,12 @@ export class FakeKiloServer {
 	resumeError: { status: number; message: string } | undefined;
 	/** Optional gate that holds `POST /kilocode/session/:id/resume` pending. */
 	resumeGate: Promise<void> | undefined;
+
+	/** Whether the chat's trailing turn is one the server would resume, as it checks. */
+	canResume(chat: FakeChat, messageID: string | undefined): boolean {
+		const last = chat.messages.at(-1);
+		return last?.info.role === "assistant" && last.info.id === messageID;
+	}
 
 	/** Records the prompt as the chat's next user message and publishes it, as Kilo does. */
 	#accept(chat: FakeChat, body: { messageID?: string; parts?: Record<string, unknown>[] }): void {

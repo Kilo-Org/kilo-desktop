@@ -2481,7 +2481,7 @@ describe("managed organization authorization and switching", () => {
 			code: "EXPR-1234",
 			expiresAt: Date.now() + 300_000,
 		};
-		const { kernel, chats } = await boot({ account });
+		const { kernel, endTurn } = await boot({ account });
 		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(true));
 
 		const switching = accountOf(kernel).methods.selectOrganization({ organizationId: KILO_ORG.id });
@@ -2489,7 +2489,13 @@ describe("managed organization authorization and switching", () => {
 			expect(accountOf(kernel).getState().organizationSwitch.status).toBe("waiting"),
 		);
 
-		chats.emitError({ message: "Unauthorized", statusCode: 401 });
+		endTurn({
+			name: "APIError",
+			message: "Unauthorized",
+			status: 401,
+			code: "INVALID_TOKEN",
+			url: KILO_GATEWAY_URL,
+		});
 		await expect(switching).resolves.toEqual({ switched: false });
 		expect(account.orgCancelCalls).toEqual(["org-expire-1"]);
 		expect(accountOf(kernel).getState().signInExpired).toBe(true);

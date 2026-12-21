@@ -14,8 +14,17 @@ function fakeClient() {
 		return { data: undefined };
 	});
 	const get = vi.fn(async () => ({ data: { id: "ses_1" } }));
-	const client = { mcp: { status }, session: { promptAsync, get } } as unknown as KiloClient;
-	return { client, calls, status, promptAsync, get };
+	const resumeSession = vi.fn(async (..._args: unknown[]) => {
+		calls.push("kilocode.resumeSession");
+		return { data: true };
+	});
+	const commandFiles = vi.fn(async () => ({ data: [] }));
+	const client = {
+		mcp: { status },
+		session: { promptAsync, get },
+		kilocode: { resumeSession, commandFiles },
+	} as unknown as KiloClient;
+	return { client, calls, status, promptAsync, get, resumeSession, commandFiles };
 }
 
 describe("withMcpWarmup", () => {
@@ -52,5 +61,26 @@ describe("withMcpWarmup", () => {
 		const withoutMcp = { session: { promptAsync } } as unknown as KiloClient;
 		await withMcpWarmup(withoutMcp).session.promptAsync({ sessionID: "ses_1", parts: [] });
 		expect(promptAsync).toHaveBeenCalledOnce();
+	});
+
+	it("requests MCP status before resuming an interrupted session and leaves other kilocode calls alone", async () => {
+		const { client, calls, status, commandFiles } = fakeClient();
+		const wrapped = withMcpWarmup(client);
+		calls.length = 0;
+		status.mockClear();
+
+		await wrapped.kilocode.resumeSession({ sessionID: "ses_1", messageID: "msg_1" });
+		await wrapped.kilocode.resumeSession({ sessionID: "ses_1", messageID: "msg_2" });
+		expect(calls).toEqual([
+			"mcp.status",
+			"kilocode.resumeSession",
+			"mcp.status",
+			"kilocode.resumeSession",
+		]);
+
+		status.mockClear();
+		await wrapped.kilocode.commandFiles();
+		expect(commandFiles).toHaveBeenCalledOnce();
+		expect(status).not.toHaveBeenCalled();
 	});
 });

@@ -26,6 +26,7 @@ test("a first prompt and two follow-ups stay in one open chat @packaged", async 
 	await chatComposerPage.verifySessionTitled(data.title);
 	await chatComposerPage.sendFollowUp(data.second.prompt, data.second.reply);
 	await chatComposerPage.sendFollowUp(data.third.prompt, data.third.reply);
+	await chatComposerPage.verifyChatIdle();
 	await chatComposerPage.verifyConversationOrder([data.first, data.second, data.third]);
 	await chatComposerPage.verifyChatTab(data.title, true);
 	await chatComposerPage.verifySessionTitled(data.title);

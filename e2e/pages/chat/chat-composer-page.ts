@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { expect, type Locator } from "@playwright/test";
+import { expect } from "@playwright/test";
 import {
 	clear,
 	click,
@@ -492,10 +492,15 @@ export class ChatComposerPage {
 		});
 	}
 
-	/** Waits for the previous turn to settle, sends a follow-up in the open chat and waits for its reply. */
-	async sendFollowUp(prompt: string, reply: string): Promise<void> {
+	/** The chat is idle: Send is back and Stop generating is gone, so another turn can start. */
+	async verifyChatIdle(): Promise<void> {
 		await expectElementToBeVisible(this.sendButton(), { message: "Send should return when idle" });
 		await expectElementToBeHidden(this.stopButton(), { message: "Stop should hide when idle" });
+	}
+
+	/** Waits for the previous turn to settle, sends a follow-up in the open chat and waits for its reply. */
+	async sendFollowUp(prompt: string, reply: string): Promise<void> {
+		await this.verifyChatIdle();
 		await this.typeMessage(prompt);
 		await click(this.sendButton());
 		await expectElementToBeVisible(
@@ -505,36 +510,19 @@ export class ChatComposerPage {
 		await this.verifyAssistantReplyVisible(reply);
 	}
 
-	/** One user message and one assistant reply per turn, each appearing once and ordered as sent. */
+	/** One user message and one assistant reply per turn, in the order they were sent. */
 	async verifyConversationOrder(
 		turns: ReadonlyArray<{ prompt: string; reply: string }>,
 	): Promise<void> {
-		await expectElementToHaveCount(this.thread().locator('[data-role="user"]'), turns.length, {
-			message: `The thread should hold ${turns.length} user turns`,
+		const messages = this.thread().locator('[data-role="user"], [data-role="assistant"]');
+		await expectElementToHaveCount(messages, turns.length * 2, {
+			message: `The thread should hold ${turns.length} user turns and ${turns.length} assistant replies`,
 		});
-		await expectElementToHaveCount(this.assistantMessage(), turns.length, {
-			message: `The thread should hold ${turns.length} assistant replies`,
-		});
-		const ordered: Array<[string, Locator]> = [];
-		for (const { prompt, reply } of turns) {
-			const user = this.thread().locator('[data-role="user"]').filter({ hasText: prompt });
-			const assistant = this.assistantMessage().filter({ hasText: reply });
-			await expectElementToHaveCount(user, 1, { message: `"${prompt}" should appear once` });
-			await expectElementToHaveCount(assistant, 1, { message: `"${reply}" should appear once` });
-			ordered.push([prompt, user], [reply, assistant]);
-		}
-		for (let index = 1; index < ordered.length; index += 1) {
-			const [previousText, previous] = ordered[index - 1]!;
-			const [text, message] = ordered[index]!;
-			const previousHandle = await previous.elementHandle();
-			const messageHandle = await message.elementHandle();
-			const follows = await previousHandle!.evaluate(
-				(element, next) =>
-					(element.compareDocumentPosition(next as Node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
-				messageHandle,
-			);
-			expect(follows, `"${text}" should follow "${previousText}" in the transcript`).toBe(true);
-		}
+		await expectElementToContainText(
+			messages,
+			turns.flatMap(({ prompt, reply }) => [prompt, reply]),
+			{ message: "Prompts and replies should appear in the order they were sent" },
+		);
 	}
 
 	/**

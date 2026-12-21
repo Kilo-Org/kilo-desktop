@@ -19,6 +19,7 @@ import { chatAttachmentStubReplies } from "./testdata/chat/attachments.js";
 import { chatChromeStubReplies, chatChromeStubTitles } from "./testdata/chat/chrome-controls.js";
 import { chatFileMentionStubReplies } from "./testdata/chat/file-mentions.js";
 import { chatFirstSendFailureStubErrors } from "./testdata/chat/first-send-failures.js";
+import * as responseActions from "./testdata/chat/response-actions.js";
 import { chatSendKeysStubReplies } from "./testdata/chat/send-keys.js";
 import { chatSmokeStubReplies, chatSmokeStubTitles } from "./testdata/chat/smoke.js";
 import { sessionEdgeStubApprovals } from "./testdata/work-sessions/session-edge.js";
@@ -62,8 +63,13 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 			...chatSendKeysStubReplies,
 			...chatSmokeStubReplies,
 			...chatFileMentionStubReplies,
+			...responseActions.stubReplies,
 		},
-		{ ...chatSmokeStubTitles, ...chatChromeStubTitles, ...chatActiveLayoutStubTitles },
+		{
+			...chatSmokeStubTitles,
+			...chatChromeStubTitles,
+			...chatActiveLayoutStubTitles,
+		},
 		CHAT_COMPLETION_ERRORS,
 		sessionNegativeStubHolds,
 		sessionEdgeStubApprovals,

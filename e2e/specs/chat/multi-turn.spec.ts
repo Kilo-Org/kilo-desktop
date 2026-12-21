@@ -32,12 +32,13 @@ test("a first prompt and two follow-ups stay in one open chat @packaged", async 
 	await chatComposerPage.verifySessionListedOnce(data.title);
 
 	await chatStubProviderPage.verifyCapturedTurn(data.second.marker, data.second.prompt, [
-		data.second.prompt,
+		data.first.prompt,
 		data.first.reply,
 	]);
 	await chatStubProviderPage.verifyCapturedTurn(data.third.marker, data.third.prompt, [
+		data.first.prompt,
+		data.first.reply,
 		data.second.prompt,
 		data.second.reply,
-		data.third.prompt,
 	]);
 });

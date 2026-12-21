@@ -367,18 +367,22 @@ GitHub Environments:
 | `AZURE_KEY_VAULT_URI`   | Key Vault URI for `AzureSignTool`  |
 | `AZURE_CERT_NAME`       | Certificate name in Key Vault      |
 
-AzureSignTool signs in three places, all through `signWindowsFile`:
+AzureSignTool signs in four places, all through `signWindowsFile`:
 
 1. The staged Kilo CLI (`plugins/core/scripts/fetch-cli.ts`).
-2. Every PE file in the packaged app, through the packager `windowsSign` hook.
-3. The files Squirrel creates after packaging: `Squirrel.exe` (installed as `Update.exe`),
+2. Every `.exe`, `.dll`, `.sys`, `.efi`, `.scr`, and `.node` PE file in the packaged app,
+   through the packager `windowsSign` hook (`@electron/windows-sign`).
+3. Every bundled Python native extension module (`.pyd`) in the packaged app, through
+   `signWindowsPydFiles` in `postPackage` (`@electron/windows-sign` skips `.pyd`).
+4. The files Squirrel creates after packaging: `Squirrel.exe` (installed as `Update.exe`),
    the `<exe>_ExecutionStub.exe` launcher that the shortcuts start, and `Setup.exe`.
    electron-winstaller sends these through a fake `signtool.exe` that serializes its options,
    so it gets `hookModulePath` pointing at `windows-sign.ts` (loaded by plain `node`)
    rather than a hook function.
 
-Smart App Control blocks a launch when any of these is unsigned. The release smoke test
-checks the signatures of the app executable, the stub, and `Squirrel.exe` in the full nupkg.
+Smart App Control blocks a launch or bridge startup when any of these is unsigned. The release
+smoke test checks the signatures of the app executable, the stub, `Squirrel.exe`, and all
+bundled `.pyd` files in the full nupkg.
 
 Forge also accepts local/optional fallbacks:
 

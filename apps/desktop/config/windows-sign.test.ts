@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -16,9 +16,11 @@ vi.mock("node:child_process", () => {
 });
 
 import {
+	findWindowsPydFiles,
 	hasAzureWindowsSigningCredentials,
 	hasExistingAuthenticodeSignature,
 	signWindowsFile,
+	signWindowsPydFiles,
 } from "./windows-sign.js";
 
 const temporaryDirectories: string[] = [];
@@ -229,6 +231,36 @@ describe("windows signing helpers", () => {
 		);
 	});
 
+	it("signs unsigned .pyd extension modules", async () => {
+		promisifiedExecFile.mockResolvedValue({ stdout: "", stderr: "" });
+		const unsignedPyd = await temporaryFile("_ctypes.pyd", buildMinimalPE({ certSize: 0 }));
+
+		await signWindowsFile(unsignedPyd, {
+			AZURE_KEY_VAULT_URI: "https://example.vault.azure.net/",
+			AZURE_CERT_NAME: "codesign",
+		});
+
+		expect(promisifiedExecFile).toHaveBeenCalledWith(
+			"AzureSignTool",
+			expect.arrayContaining([unsignedPyd]),
+			expect.objectContaining({ windowsHide: true }),
+		);
+	});
+
+	it("skips .pyd files that are not Windows PE binaries", async () => {
+		const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+		const filePath = await temporaryFile("not-pe.pyd", new Uint8Array([0x7f, 0x45, 0x4c, 0x46]));
+
+		await signWindowsFile(filePath, {
+			AZURE_KEY_VAULT_URI: "https://example.vault.azure.net/",
+			AZURE_CERT_NAME: "codesign",
+		});
+
+		expect(promisifiedExecFile).not.toHaveBeenCalled();
+		expect(log).toHaveBeenCalledWith(`Skipping non-Windows native module: ${filePath}`);
+		log.mockRestore();
+	});
+
 	it("skips empty stdout and stderr from AzureSignTool", async () => {
 		const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
 		const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -244,5 +276,38 @@ describe("windows signing helpers", () => {
 		expect(error).not.toHaveBeenCalled();
 		log.mockRestore();
 		error.mockRestore();
+	});
+});
+
+describe("signWindowsPydFiles", () => {
+	it("discovers and signs nested .pyd files in deterministic order", async () => {
+		const root = await mkdtemp(path.join(os.tmpdir(), "kilo-windows-pyd-"));
+		temporaryDirectories.push(root);
+
+		const dllsDir = path.join(root, "resources", "bridge", "python", "DLLs");
+		const siteDir = path.join(root, "resources", "bridge", "python", "Lib", "site-packages");
+		await mkdir(dllsDir, { recursive: true });
+		await mkdir(siteDir, { recursive: true });
+
+		const ctypesPyd = path.join(dllsDir, "_ctypes.pyd");
+		const hashlibPyd = path.join(dllsDir, "_hashlib.PYD");
+		const rustPyd = path.join(siteDir, "_rust.pyd");
+		await writeFile(ctypesPyd, buildMinimalPE());
+		await writeFile(hashlibPyd, buildMinimalPE());
+		await writeFile(rustPyd, buildMinimalPE());
+		// Non-.pyd files must be ignored (already handled by @electron/windows-sign or non-PE).
+		await writeFile(path.join(dllsDir, "sqlite3.dll"), buildMinimalPE());
+		await writeFile(path.join(siteDir, "module.py"), "print('hi')\n");
+
+		const expected = [ctypesPyd, hashlibPyd, rustPyd].sort((a, b) => a.localeCompare(b));
+		expect(await findWindowsPydFiles(root)).toEqual(expected);
+
+		const signed: string[] = [];
+		const result = await signWindowsPydFiles(root, async (filePath) => {
+			signed.push(filePath);
+		});
+
+		expect(result).toEqual(expected);
+		expect(signed).toEqual(expected);
 	});
 });

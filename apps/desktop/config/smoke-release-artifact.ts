@@ -8,6 +8,7 @@ import { execa } from "execa";
 
 import { getAppIdentity } from "./app-identity.js";
 import { getReleaseTrack } from "./release.js";
+import { findWindowsPydFiles } from "./windows-sign.js";
 import { assertVcRuntimeBundled } from "./windows-vc-runtime.js";
 
 const desktopRoot = path.resolve(import.meta.dirname, "..");
@@ -52,6 +53,23 @@ export function windowsAuthenticodeCheck(executable: string): {
 	};
 }
 
+export function windowsAuthenticodeBatchCheck(files: readonly string[]): {
+	file: string;
+	args: string[];
+	input: string;
+} {
+	return {
+		file: "pwsh",
+		args: [
+			"-NoProfile",
+			"-NonInteractive",
+			"-Command",
+			"$files = [Console]::In.ReadToEnd() | ConvertFrom-Json; @($files | ForEach-Object { $signature = Get-AuthenticodeSignature -LiteralPath $_; [PSCustomObject]@{ Path = $_; Status = $signature.Status.ToString(); StatusMessage = $signature.StatusMessage; SignerThumbprint = $signature.SignerCertificate.Thumbprint } }) | ConvertTo-Json -Compress -AsArray",
+		],
+		input: JSON.stringify(files),
+	};
+}
+
 /**
  * Executables in the full nupkg that Windows runs on launch or update. Squirrel
  * installs `Squirrel.exe` as Update.exe and the execution stub as the root
@@ -69,6 +87,29 @@ async function assertWindowsFileSigned(file: string): Promise<void> {
 		assertWindowsAuthenticodeSignature(JSON.parse(stdout) as WindowsAuthenticodeSignature);
 	} catch (error) {
 		throw new Error(`${path.basename(file)}: ${(error as Error).message}`, { cause: error });
+	}
+}
+
+async function assertWindowsPydFilesSigned(appDirectory: string): Promise<void> {
+	const pydFiles = await findWindowsPydFiles(appDirectory);
+	if (pydFiles.length === 0) return;
+	const check = windowsAuthenticodeBatchCheck(pydFiles);
+	const { stdout } = await execa(check.file, check.args, { input: check.input });
+	const signatures = JSON.parse(stdout) as Array<
+		WindowsAuthenticodeSignature & { readonly Path: string }
+	>;
+	if (signatures.length !== pydFiles.length) {
+		throw new Error(
+			`Expected ${pydFiles.length} Authenticode signature results for .pyd files; got ${signatures.length}.`,
+		);
+	}
+	for (const signature of signatures) {
+		try {
+			assertWindowsAuthenticodeSignature(signature);
+		} catch (error) {
+			const relative = path.relative(appDirectory, signature.Path);
+			throw new Error(`${relative}: ${(error as Error).message}`, { cause: error });
+		}
 	}
 }
 
@@ -250,6 +291,7 @@ export async function smokeReleaseArtifact(platform: NodeJS.Platform): Promise<v
 				// react-doctor-disable-next-line react-doctor/async-await-in-loop
 				await assertWindowsFileSigned(await findFile(extractedDirectory, fileName));
 			}
+			await assertWindowsPydFilesSigned(path.dirname(executable));
 			await assertNativePeerCredentialAddon(path.join(path.dirname(executable), "resources"));
 			// The runner has the VC++ Redistributable in System32, so booting the
 			// app below cannot detect a binary that depends on it.

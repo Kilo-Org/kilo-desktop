@@ -11,6 +11,7 @@ import {
 	seedDataCollectionOptOut,
 	smokeReleaseArtifact,
 	spawnReleaseCandidate,
+	windowsAuthenticodeBatchCheck,
 	windowsAuthenticodeCheck,
 	windowsProcessTreeKill,
 } from "./smoke-release-artifact.js";
@@ -115,6 +116,14 @@ describe("Windows Authenticode smoke check", () => {
 		expect(check.file).toBe("pwsh");
 		expect(check.env.KILO_RELEASE_SMOKE_EXECUTABLE).toBe("C:\\Kilo Preview.exe");
 		expect(check.env.PSModulePath).toBeUndefined();
+	});
+
+	it("batches .pyd signature checks into a single PowerShell 7 invocation via stdin", () => {
+		const files = ["C:\\app\\resources\\bridge\\python\\DLLs\\_ctypes.pyd", "C:\\app\\_queue.pyd"];
+		const check = windowsAuthenticodeBatchCheck(files);
+
+		expect(check.file).toBe("pwsh");
+		expect(JSON.parse(check.input)).toEqual(files);
 	});
 
 	it("accepts a signature trusted by Windows", () => {

@@ -1,5 +1,6 @@
 import { execFile as execFileCallback } from "node:child_process";
-import { open } from "node:fs/promises";
+import { open, readdir } from "node:fs/promises";
+import path from "node:path";
 import { promisify } from "node:util";
 
 const execFile = promisify(execFileCallback);
@@ -102,7 +103,7 @@ export async function hasExistingAuthenticodeSignature(filePath: string): Promis
  * Callers must only invoke this when Azure signing mode is selected; missing credentials fail hard.
  *
  * Skips:
- * - `.node` files that lack the MZ PE magic header (non-Windows native modules)
+ * - `.node` and `.pyd` files that lack the MZ PE magic header (non-Windows native modules)
  * - Binaries that already carry an Authenticode signature (e.g. vendored
  *   tcl86t.dll / tk86t.dll from the bridge payload)
  */
@@ -116,7 +117,11 @@ export async function signWindowsFile(
 	if (!vaultUri || !certName) {
 		throw new Error("Azure Windows signing requires AZURE_KEY_VAULT_URI and AZURE_CERT_NAME.");
 	}
-	if (filePath.toLowerCase().endsWith(".node") && !(await isWindowsPortableExecutable(filePath))) {
+	const lowerPath = filePath.toLowerCase();
+	if (
+		(lowerPath.endsWith(".node") || lowerPath.endsWith(".pyd")) &&
+		!(await isWindowsPortableExecutable(filePath))
+	) {
 		console.log(`Skipping non-Windows native module: ${filePath}`);
 		return;
 	}
@@ -141,6 +146,42 @@ export async function signWindowsFile(
 	if (stdout?.trim()) {
 		console.log(stdout);
 	}
+}
+
+/**
+ * Recursively finds all Python native extension modules (`.pyd`) under `rootDirectory`,
+ * returned in deterministic sorted order.
+ *
+ * `@electron/windows-sign` hardcodes `IS_PE_REGEX = /\.(exe|dll|sys|efi|scr|node)$/i`,
+ * so `.pyd` files (which are Windows PE DLLs loaded via `LoadLibraryEx`) are skipped
+ * during `@electron/packager` signing and blocked by Windows Smart App Control.
+ */
+export async function findWindowsPydFiles(rootDirectory: string): Promise<string[]> {
+	const entries = await readdir(rootDirectory, { withFileTypes: true });
+	const nested = await Promise.all(
+		entries.map(async (entry) => {
+			const entryPath = path.join(rootDirectory, entry.name);
+			if (entry.isDirectory()) return findWindowsPydFiles(entryPath);
+			return entry.isFile() && entry.name.toLowerCase().endsWith(".pyd") ? [entryPath] : [];
+		}),
+	);
+	return nested.flat().sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Signs every `.pyd` file under `rootDirectory` sequentially.
+ */
+export async function signWindowsPydFiles(
+	rootDirectory: string,
+	signFile: (filePath: string) => Promise<void> = signWindowsFile,
+): Promise<string[]> {
+	const pydFiles = await findWindowsPydFiles(rootDirectory);
+	for (const filePath of pydFiles) {
+		// The signing service takes one file at a time.
+		// react-doctor-disable-next-line react-doctor/async-await-in-loop
+		await signFile(filePath);
+	}
+	return pydFiles;
 }
 
 /**

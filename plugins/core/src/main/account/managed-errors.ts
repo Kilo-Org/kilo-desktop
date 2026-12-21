@@ -28,7 +28,7 @@ export const ManagedAccountFailure = z.enum([
 ]);
 
 /** The wire reply from `POST /kilo/organization/start?scope=policy`. */
-export const ManagedOrganizationStartResponse = z.discriminatedUnion("status", [
+export const ManagedOrganizationStartResponse = z.union([
 	z.object({ status: z.literal("completed") }),
 	z.object({
 		status: z.literal("pending"),

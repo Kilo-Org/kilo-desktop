@@ -92,10 +92,9 @@ function accountState(signedIn: boolean): AccountState {
 		profileError: null,
 		signInExpired: false,
 		deviceSignIn: { status: "idle" },
-		organizationError: null,
 		refreshing: false,
-		switchingOrganization: false,
 		signOutError: null,
+		legacyAccount: false,
 	};
 }
 
@@ -164,10 +163,11 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 				initialState: accountState(options.signedIn ?? true),
 				methods: {
 					signIn: async () => ({ signedIn: true }),
+					reconnect: async () => ({ signedIn: false }),
+					confirmSignIn: () => undefined,
 					cancelSignIn: () => undefined,
 					signOut: () => undefined,
 					refresh: () => undefined,
-					setOrganization: () => undefined,
 				},
 			}));
 			sdk.extensions.implement(KernelFlagSource, "launchdarkly", {

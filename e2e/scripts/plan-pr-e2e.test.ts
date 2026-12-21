@@ -41,6 +41,18 @@ describe("selectPrE2eGrep", () => {
 		assert.ok(!selectPrE2eGrep(changed, noOwnSpecs).includes("plugins"));
 	});
 
+	it("runs the account-surface spec for the plugins whose gates it drives", () => {
+		for (const changed of [
+			"plugins/notebook/src/web/KiloSignInGate.tsx",
+			"plugins/environments/src/web/EnvironmentsPage.tsx",
+		]) {
+			assert.ok(
+				select(changed).includes("uts-auth-signout-and-surfaces"),
+				`${changed} should run the account-surface spec: ${select(changed)}`,
+			);
+		}
+	});
+
 	it("runs smoke for shared inputs no plugin owns", () => {
 		assert.equal(select("pnpm-lock.yaml"), "@smoke");
 		assert.equal(select("packages/vite-plugin-externalize-deps/src/index.ts"), "@smoke");

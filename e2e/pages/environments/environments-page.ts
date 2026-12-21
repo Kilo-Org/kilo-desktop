@@ -1,3 +1,4 @@
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -179,45 +180,27 @@ export class EnvironmentsPage {
 	private static readonly LOAD_RESULT_GRACE_MS = 3_000;
 
 	/**
-	 * Arms an in-renderer observer before navigating back into the section. It captures the start
-	 * time once, from the section link's click (a capture listener, so Playwright's round trip is
-	 * excluded), and records the first animation frame that paints `name`'s row. The loop stops on
-	 * match or after `LOAD_OBSERVER_MAX_WAIT_MS`.
+	 * Arms an in-renderer observer before navigating back into the section. The start time is the
+	 * list's own paint marker (`__kiloListEnvironmentsPainted`, set by `EnvironmentsPanel` after the
+	 * row viewer re-renders a settled query), and the end is the first frame that shows `name`'s
+	 * row; between those, any re-render of the list with the previous rows is caught, because the
+	 * target row is absent only when the content actually reflects the fresh load. The observer
+	 * loop stops after `environmentsData.settledTimeoutMs` so a row that never paints cannot keep
+	 * polling the worker-shared app.
 	 */
 	async armEnvironmentListLoadObserver(name: string): Promise<void> {
 		const prefix = path.join(this.sandbox.envsDir, name);
 		await getPage().evaluate(
 			({ expectedPrefix, maxWaitMs }) => {
-				type Record = {
-					startedAt: number | null;
-					shownAt: number | null;
-					stopped: boolean;
-					rafId: number | null;
-				};
+				type Record = { startedAt: number | null; shownAt: number | null; rafId: number | null };
 				const target = window as unknown as {
 					__envListLoad?: Record;
-					__envListLoadClick?: EventListener | null;
+					__kiloListEnvironmentsPainted?: number;
 				};
-				// Re-arming must not leave the previous loop or listener running.
+				// Re-arming must not leave the previous loop running.
 				if (target.__envListLoad?.rafId != null) cancelAnimationFrame(target.__envListLoad.rafId);
-				if (target.__envListLoadClick) {
-					document.removeEventListener("click", target.__envListLoadClick, true);
-				}
-
-				const record: Record = { startedAt: null, shownAt: null, stopped: false, rafId: null };
+				const record: Record = { startedAt: null, shownAt: null, rafId: null };
 				target.__envListLoad = record;
-
-				// The start time is the click, captured once: never overwritten by later frames. Routing is
-				// hash-based, so match on the section's test id (the sidebar entry) rather than the href.
-				const onClick = (event: Event): void => {
-					const link = (event.target as Element | null)?.closest(
-						'[data-qa-id="settings-section-environments"]',
-					);
-					if (link) record.startedAt ??= performance.now();
-				};
-				document.addEventListener("click", onClick, true);
-				target.__envListLoadClick = onClick;
-
 				const visible = (node: Element): boolean => {
 					const rect = node.getBoundingClientRect();
 					const style = getComputedStyle(node);
@@ -234,17 +217,18 @@ export class EnvironmentsPage {
 							),
 					);
 				// Bound the loop so a row that never appears (or a page error) does not poll the
-				// worker-shared app forever; the caller reads `stopped` to stop waiting.
+				// worker-shared app forever; the caller reads the recorded timestamps to stop waiting.
 				const giveUpAt = performance.now() + maxWaitMs;
 				const tick = (): void => {
-					if (hasRow()) {
+					// The panel's marker is a list paint of a settled query; the row's frame is the
+					// moment that paint is visible, so both timestamps come from the same render cycle.
+					record.startedAt ??= target.__kiloListEnvironmentsPainted ?? null;
+					if (record.startedAt !== null && hasRow()) {
 						record.shownAt = performance.now();
-						record.stopped = true;
 						record.rafId = null;
 						return;
 					}
 					if (performance.now() > giveUpAt) {
-						record.stopped = true;
 						record.rafId = null;
 						return;
 					}
@@ -257,13 +241,14 @@ export class EnvironmentsPage {
 	}
 
 	/**
-	 * Fails unless the observer saw the seeded row within `budgetMs` of the section click (measured
-	 * in the renderer, so Playwright's polling cadence is excluded). Prefers the page's own load
-	 * error over a generic timeout, and stops after the budget plus a short grace.
+	 * Fails unless the observer saw the seeded row within `budgetMs` of the list's first paint. The
+	 * list's paint can never precede the section click (the panel mounts on navigation), so this
+	 * never charges the click round trip to the budget. Prefers the page's own load error over a
+	 * generic timeout, and stops at the budget plus a short grace.
 	 */
 	async verifyEnvironmentListLoadWithin(budgetMs: number): Promise<void> {
 		const timeout = budgetMs + EnvironmentsPage.LOAD_RESULT_GRACE_MS;
-		type Result = { startedAt: number | null; shownAt: number | null; stopped: boolean };
+		type Result = { startedAt: number | null; shownAt: number | null; rafId: number | null };
 		let result: Result | undefined;
 		try {
 			const handle = await getPage().waitForFunction(
@@ -273,12 +258,12 @@ export class EnvironmentsPage {
 							__envListLoad?: {
 								startedAt: number | null;
 								shownAt: number | null;
-								stopped: boolean;
+								rafId: number | null;
 							};
 						}
 					).__envListLoad;
-					return record && (record.shownAt != null || record.stopped)
-						? { startedAt: record.startedAt, shownAt: record.shownAt, stopped: record.stopped }
+					return record && (record.shownAt != null || record.rafId === null)
+						? { startedAt: record.startedAt, shownAt: record.shownAt, rafId: record.rafId }
 						: null;
 				},
 				undefined,
@@ -289,9 +274,9 @@ export class EnvironmentsPage {
 			// Fall through: report the page's own error below rather than a generic timeout.
 		}
 		await this.throwIfShown(this.loadError(), "Conda Environments failed to load");
-		if (!result || result.shownAt === null || result.startedAt === null) {
+		if (!result || result.startedAt === null || result.shownAt === null) {
 			throw new Error(
-				`The environment list did not render within ${budgetMs}ms of re-opening the section`,
+				`The environment list did not render within ${budgetMs}ms of the list's first paint`,
 			);
 		}
 		const elapsed = result.shownAt - result.startedAt;
@@ -418,20 +403,23 @@ export class EnvironmentsPage {
 	}
 
 	/**
-	 * Cancel and Close only dismiss the dialog; neither may start a clone. The row's absence is
-	 * checked over a settled window rather than once, because a copy started by mistake lands
-	 * late (the bridge copies asynchronously), and the source row is always visible so it proves
-	 * nothing.
+	 * Cancel and Close only dismiss the dialog; neither may start a clone. Absence on screen proves
+	 * nothing, since the copy would only appear once the clone settles, so this waits for that
+	 * outcome where it must end up: the sandbox's environment registry on disk.
 	 */
 	async verifyNoEnvironmentCloned(name: string): Promise<void> {
-		const row = this.rowAt(this.clonedPrefix(name));
-		// `expectElementToBeHidden` resolves on the first probe when the row is absent, so re-check
-		// absence for a settled window: a copy started by mistake lands late, after that first probe.
-		await expect(async () => {
-			if (await row.isVisible()) {
-				throw new Error(`Dismissing the Clone dialog created "${name}"`);
-			}
-		}).toPass({ timeout: environmentsData.cloneTimeoutMs, intervals: [250, 500, 1_000] });
+		await expect
+			.poll(async () => (await this.environmentsOnDisk()).includes(name), {
+				message: `Dismissing the Clone dialog should not create "${name}"`,
+				timeout: environmentsData.cloneTimeoutMs,
+				intervals: [250, 500, 1_000],
+			})
+			.toBe(false);
+	}
+
+	/** The names registered in the sandbox's `envs` directory — where any clone would have to land. */
+	private async environmentsOnDisk(): Promise<readonly string[]> {
+		return (await readdir(this.sandbox.envsDir).catch(() => [])).sort();
 	}
 
 	/** Clones an environment through its row menu, renaming the copy to `newName`. */

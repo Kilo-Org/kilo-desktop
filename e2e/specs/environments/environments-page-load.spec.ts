@@ -9,6 +9,10 @@ const aboutSection = SETTINGS_SECTIONS.find((section) => section.id === "about")
 // app that has already loaded the list once and then re-opens the section. Not `@smoke`: a
 // wall-clock assertion on a shared runner should not gate unrelated changes.
 test.describe("Conda Environments page load time", () => {
+	test.afterEach(async ({ settingsPage }) => {
+		await settingsPage.returnToAppIfOpen();
+	});
+
 	test("verify loading the Environments page displays the environment list within two seconds", async ({
 		appShellPage,
 		settingsPage,
@@ -36,7 +40,5 @@ test.describe("Conda Environments page load time", () => {
 		await environmentsPage.armEnvironmentListLoadObserver(environmentsData.seededEnvName);
 		await settingsPage.openSection(CONDA_ENVIRONMENTS_SECTION);
 		await environmentsPage.verifyEnvironmentListLoadWithin(environmentsData.pageLoadBudgetMs);
-
-		await settingsPage.returnToAppIfOpen();
 	});
 });

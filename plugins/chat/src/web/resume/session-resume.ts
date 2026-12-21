@@ -10,6 +10,8 @@ export type ResumeGuards = {
 	readonly isRunning: boolean;
 	readonly hasActiveSubagents: boolean;
 	readonly hasPendingInteractions: boolean;
+	/** Kilo reported the chat's last turn as failed (kilo.core's `lastError`). */
+	readonly hasTurnError: boolean;
 };
 
 export type ResumeTarget =
@@ -150,6 +152,9 @@ export function resolveResumeTarget(
 	}
 
 	if (last.info.role === "user") {
+		// A prompt Kilo failed to run (unknown model or agent) was not interrupted: the
+		// transcript already says why, and re-sending it would fail the same way.
+		if (guards.hasTurnError) return undefined;
 		if (last.parts.some(isBlockedUserPart) || last.parts.some(isBackgroundSyntheticPart)) {
 			return undefined;
 		}
@@ -159,7 +164,7 @@ export function resolveResumeTarget(
 		const modelRecord = isRecord(infoRecord.model) ? infoRecord.model : undefined;
 		const model = extractModel(modelRecord?.providerID, modelRecord?.modelID);
 		const agent = nonEmptyString(infoRecord.agent);
-		const variant = nonEmptyString(infoRecord.variant);
+		const variant = nonEmptyString(modelRecord?.variant);
 		const system = nonEmptyString(infoRecord.system);
 
 		return {

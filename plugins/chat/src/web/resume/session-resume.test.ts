@@ -8,6 +8,7 @@ const IDLE_GUARDS: ResumeGuards = {
 	isRunning: false,
 	hasActiveSubagents: false,
 	hasPendingInteractions: false,
+	hasTurnError: false,
 };
 
 function userMsg(
@@ -144,8 +145,7 @@ describe("resolveResumeTarget", () => {
 		const state = makeState([
 			userMsg("u1", [{ id: "u1_p", type: "text", text: "Start the refactor" }], {
 				agent: "plan",
-				model: { providerID: "acme", modelID: "deep-2" },
-				variant: "high",
+				model: { providerID: "acme", modelID: "deep-2", variant: "high" },
 				system: "Follow workspace rules",
 			}),
 		]);
@@ -160,6 +160,20 @@ describe("resolveResumeTarget", () => {
 			model: { providerID: "acme", modelID: "deep-2" },
 			variant: "high",
 			system: "Follow workspace rules",
+		});
+	});
+
+	it("does not offer an unanswered prompt Kilo reported as failed, which would fail the same way", () => {
+		const failedPrompt = makeState([userMsg("u1")]);
+		expect(
+			resolveResumeTarget(failedPrompt, { ...IDLE_GUARDS, hasTurnError: true }),
+		).toBeUndefined();
+
+		// An assistant turn carries its own error, so a chat-level error alone keeps it resumable.
+		const interrupted = makeState([userMsg("u1"), assistantMsg("a1", "u1")]);
+		expect(resolveResumeTarget(interrupted, { ...IDLE_GUARDS, hasTurnError: true })).toMatchObject({
+			kind: "assistant",
+			messageID: "a1",
 		});
 	});
 

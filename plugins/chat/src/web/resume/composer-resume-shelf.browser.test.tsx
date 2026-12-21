@@ -161,6 +161,34 @@ describe("ComposerResumeShelf", () => {
 		expect(server.chats.get("ses_user")?.messages).toHaveLength(1);
 	});
 
+	it("can still be dismissed when Kilo accepts the resume but starts no turn", async () => {
+		// A Stop pauses the session and an in-place re-prompt (empty parts) does not
+		// lift it, so Kilo stores the prompt without running it; the fake starts nothing too.
+		const server = new FakeKiloServer();
+		server.addChat({
+			id: "ses_paused",
+			directory: "/projects/app",
+			title: "Paused",
+			messages: [userMessage("ses_paused", "msg_u1", "Run the migration")],
+		});
+
+		await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_paused") }),
+			chats: [chatSummary("ses_paused")],
+		});
+
+		await resumeButton().click();
+		await vi.waitFor(() => {
+			expect(server.requestsTo("POST", "/session/ses_paused/prompt_async")).toHaveLength(1);
+		});
+		await expect.element(resumeButton()).toHaveTextContent("Resuming…");
+
+		await expect.element(dismissButton()).toBeEnabled();
+		await dismissButton().click();
+		await expect.element(shelf()).not.toBeInTheDocument();
+	});
+
 	it("dismisses the shelf for that interrupted message", async () => {
 		const server = new FakeKiloServer();
 		server.addChat({
@@ -335,6 +363,37 @@ describe("ComposerResumeShelf", () => {
 		});
 
 		await expect.element(page.getByText("Provider unavailable")).toBeVisible();
+		await expect.element(shelf()).not.toBeInTheDocument();
+	});
+
+	it("gives way to the error when Kilo reports the unanswered prompt as failed", async () => {
+		const server = new FakeKiloServer();
+		server.addChat({
+			id: "ses_failed",
+			directory: "/projects/app",
+			title: "Failed prompt",
+			messages: [userMessage("ses_failed", "msg_u1", "Run the migration")],
+		});
+
+		await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_failed") }),
+			chats: [chatSummary("ses_failed")],
+		});
+		await expect.element(shelf()).toBeVisible();
+
+		server.emit(
+			"session.error",
+			{
+				sessionID: "ses_failed",
+				error: { name: "UnknownError", data: { message: "Model not found: acme/gone." } },
+			},
+			"/projects/app",
+		);
+
+		await expect
+			.element(page.getByTestId("chat-message-error"))
+			.toHaveTextContent("Model not found: acme/gone.");
 		await expect.element(shelf()).not.toBeInTheDocument();
 	});
 

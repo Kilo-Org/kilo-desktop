@@ -2,7 +2,8 @@ import { useAuiState } from "@assistant-ui/react";
 import { PlayIcon, XIcon } from "lucide-react";
 import { useState, type FC } from "react";
 
-import type { ServerConnection } from "@kilo-desktop/plugin-core/contracts";
+import { useDomainObjectState } from "@kilo-desktop/kernel/web";
+import { Chats, type ServerConnection } from "@kilo-desktop/plugin-core/contracts";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
@@ -46,6 +47,8 @@ type ResumeShelfRowProps = {
  * Keyed per `${sessionID}:${messageID}` so `isSubmitting` stays latched across
  * the gap between HTTP 200 and SSE `session.status: busy`, and resets
  * automatically when the shelf unmounts (run started) or targets a new message.
+ * Dismiss stays enabled: Kilo can accept an in-place re-prompt without starting
+ * a run (a session a Stop paused), which would otherwise hold the latch for good.
  */
 const ResumeShelfRow: FC<ResumeShelfRowProps> = ({ target, connection, onDismiss }) => {
 	const modelSources = useModelSourcesRef();
@@ -98,7 +101,6 @@ const ResumeShelfRow: FC<ResumeShelfRowProps> = ({ target, connection, onDismiss
 						type="button"
 						variant="ghost"
 						size="icon-xs"
-						disabled={isSubmitting}
 						onClick={onDismiss}
 						aria-label="Dismiss resume notice"
 						data-qa-id="kilo-resume-dismiss"
@@ -120,6 +122,11 @@ const ResumeShelfRow: FC<ResumeShelfRowProps> = ({ target, connection, onDismiss
 export const ComposerResumeShelf: FC = () => {
 	const state = useAuiState((s) => selectOpenCodeExtras(s.thread.extras)?.state);
 	const isRunning = useAuiState((s) => s.thread.isRunning);
+	const chatId = useAuiState((s) => s.threadListItem.remoteId);
+	const hasTurnError =
+		useDomainObjectState(Chats, (chats) =>
+			chatId ? chats.chats[chatId]?.activity.lastError !== undefined : false,
+		) ?? false;
 	const { connection } = useChatConnection();
 	const { hasActiveSubagents } = useSubagentActivity();
 	const pendingInteractions = usePendingInteractions();
@@ -132,6 +139,7 @@ export const ComposerResumeShelf: FC = () => {
 		isRunning,
 		hasActiveSubagents,
 		hasPendingInteractions,
+		hasTurnError,
 	});
 
 	const targetKey = target ? `${target.sessionID}:${target.messageID}` : undefined;

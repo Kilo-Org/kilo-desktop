@@ -363,19 +363,25 @@ describe("the Notebook pane", () => {
 			"/projects",
 		);
 
-		await expect.element(page.getByTestId("notebook-env-title")).toBeVisible();
+		await expect
+			.element(page.getByTestId("notebook-env-error-title"))
+			.toHaveTextContent("Blocked by your organization's policy");
+		await expect.element(page.getByText("Reason: Vulnerability CVE-2026-0001")).toBeVisible();
 		await expect
 			.element(page.getByTestId("notebook-env-coexisting-notice"))
 			.toHaveTextContent("Using Conda (environment.yml). Also found: pyproject.toml");
 		expect(
 			document.querySelector('[data-qa-id="notebook-env-coexisting-notice"]')?.textContent,
 		).not.toContain("taking precedence");
-
-		await page.getByTestId("notebook-env-create").click();
-		await expect
-			.element(page.getByTestId("notebook-env-error-title"))
-			.toHaveTextContent("Blocked by your organization's policy");
-		await expect.element(page.getByText("Reason: Vulnerability CVE-2026-0001")).toBeVisible();
+		expect(host.calls.setup).toEqual([
+			{
+				notebookId: NOTEBOOK_ID,
+				workingDirectory: "/projects",
+				action: "build-yml",
+				envName: "learn-pandas",
+				channels: ["acme/main", "defaults"],
+			},
+		]);
 
 		await host.setEnvHandover(NOTEBOOK_ID, {
 			status: "error",

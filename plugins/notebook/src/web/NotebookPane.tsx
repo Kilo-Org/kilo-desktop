@@ -40,6 +40,12 @@ type RuntimeState =
 const RUNTIME_CHECKING: RuntimeState = { status: "checking" };
 const RUNTIME_AVAILABLE: RuntimeState = { status: "available" };
 
+const AUTO_SETUP_ACTION = {
+	"needs-create-default": "create-default",
+	"needs-build-yml": "build-yml",
+	"needs-ipykernel": "install-ipykernel",
+} as const satisfies Partial<Record<string, NotebookEnvSetupAction>>;
+
 const selectMode = (state: { mode: "light" | "dark" }) => state.mode;
 
 /**
@@ -168,16 +174,17 @@ function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
 	}, [desktopFrame, directory, notebookId, notebooks, runtime.status]);
 
 	useEffect(() => {
-		if (!desktopFrame || !notebookId || !directory || !notebooks) return;
-		if (handover?.status !== "needs-create-default") return;
-		const key = `${notebookId}\u0000${directory}`;
+		if (!desktopFrame || !notebookId || !directory || !notebooks || !handover) return;
+		if (!(handover.status in AUTO_SETUP_ACTION)) return;
+		const action = AUTO_SETUP_ACTION[handover.status as keyof typeof AUTO_SETUP_ACTION];
+		const key = `${notebookId}\u0000${directory}\u0000${action}`;
 		if (autoStartedRef.current === key) return;
 		autoStartedRef.current = key;
 		void notebooks.methods
 			.setupEnvironment({
 				notebookId,
 				workingDirectory: directory,
-				action: "create-default",
+				action,
 				...(handover.envName ? { envName: handover.envName } : {}),
 				...(handover.channels && handover.channels.length > 0
 					? { channels: handover.channels }
